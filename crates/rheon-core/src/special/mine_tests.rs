@@ -57,16 +57,16 @@ fn the_incomplete_gamma_meets_its_closed_forms() {
     let mut worst = [0.0f64; 4];
     for x in grid(1e-6, 700.0, 200) {
         // a = 1: the exponential distribution
-        worst[0] = worst[0].max(ulps(gamma_q(1.0, x), libm::exp(-x)));
-        worst[1] = worst[1].max(ulps(gamma_p(1.0, x), -libm::expm1(-x)));
+        worst[0] = worst[0].max(ulps(gammaincc(1.0, x), libm::exp(-x)));
+        worst[1] = worst[1].max(ulps(gammainc(1.0, x), -libm::expm1(-x)));
         // a = 1/2: P = erf(√x), Q = erfc(√x), with √x's rounding `s_lo`
         // corrected to first order (the rounded root alone moves erfc by
         // `x` ulps out here).
         let s = x.sqrt();
         let s_lo = s.mul_add(-s, x) / (2.0 * s);
         let slope = std::f64::consts::FRAC_2_SQRT_PI * libm::exp(-x) * s_lo;
-        worst[2] = worst[2].max(ulps(gamma_q(0.5, x), libm::erfc(s) - slope));
-        worst[3] = worst[3].max(ulps(gamma_p(0.5, x), libm::erf(s) + slope));
+        worst[2] = worst[2].max(ulps(gammaincc(0.5, x), libm::erfc(s) - slope));
+        worst[3] = worst[3].max(ulps(gammainc(0.5, x), libm::erf(s) + slope));
     }
     // The bounds are the measured worst (5, 5, 18, 6 ulps, x86-64 Linux,
     // 2026-11-23) rounded up: the closed forms are themselves the `libm`
@@ -85,12 +85,12 @@ fn the_incomplete_gamma_meets_its_closed_forms() {
                 sum += term;
             }
             let want = libm::exp(-x) * sum;
-            let got = gamma_q(f64::from(n), x);
+            let got = gammaincc(f64::from(n), x);
             assert!(
                 (got - want).abs() <= 1e-13 * want,
                 "Q({n}, {x}) {got} {want}"
             );
-            assert!((gamma_p(f64::from(n), x) + got - 1.0).abs() <= 2.0 * f64::EPSILON);
+            assert!((gammainc(f64::from(n), x) + got - 1.0).abs() <= 2.0 * f64::EPSILON);
         }
     }
 }
@@ -101,7 +101,7 @@ fn the_incomplete_beta_meets_its_closed_forms() {
     for x in grid(1e-8, 1.0 - 1e-8, 150) {
         for a in [0.05, 0.5, 2.0, 37.5] {
             // b = 1: I = xᵃ
-            worst[0] = worst[0].max(ulps(beta_inc(a, 1.0, x), libm::pow(x, a)));
+            worst[0] = worst[0].max(ulps(betainc(a, 1.0, x), libm::pow(x, a)));
             // a = 1: 1 − I = (1 − x)ᵇ
             // (1 − x)ᵇ, with `1 − x` exact from ½ up
             let comp = if x >= 0.5 {
@@ -115,7 +115,7 @@ fn the_incomplete_beta_meets_its_closed_forms() {
         // smaller tail (1 − I at √(1 − x), exact from ½ up) with the root's
         // rounding corrected to first order.
         let (v, got) = if x < 0.5 {
-            (x, beta_inc(0.5, 0.5, x))
+            (x, betainc(0.5, 0.5, x))
         } else {
             (1.0 - x, beta_inc_c(0.5, 0.5, x))
         };
@@ -135,7 +135,7 @@ fn the_incomplete_beta_meets_its_closed_forms() {
         // x and 1 − x both exact
         for x in [0.0078125, 0.25, 0.875, 0.9990234375] {
             let (l, r) = (
-                beta_inc(nu / 2.0, 0.5, x),
+                betainc(nu / 2.0, 0.5, x),
                 beta_inc_c(0.5, nu / 2.0, 1.0 - x),
             );
             assert!((l - r).abs() <= 1e-14 * l.max(1e-300), "{nu} {x}: {l} {r}");
@@ -150,7 +150,7 @@ fn the_inverses_return_their_arguments() {
             let x = gamma_p_inv(a, p);
             assert!(x.is_finite() && x >= 0.0, "P⁻¹({a}, {p}) = {x}");
             if x > 0.0 && x.is_normal() {
-                let back = gamma_p(a, x);
+                let back = gammainc(a, x);
                 assert!((back - p).abs() <= 1e-12 * p, "P({a}, P⁻¹) {back} vs {p}");
             }
             // For a small `a` the lower quantiles underflow: P(10⁻³, x) =
@@ -158,7 +158,7 @@ fn the_inverses_return_their_arguments() {
             let x = gamma_q_inv(a, p);
             assert!(x.is_finite() && x >= 0.0, "Q⁻¹({a}, {p}) = {x}");
             if x.is_normal() {
-                let back = gamma_q(a, x);
+                let back = gammaincc(a, x);
                 assert!((back - p).abs() <= 1e-12 * p, "Q({a}, Q⁻¹) {back} vs {p}");
             }
         }
@@ -177,7 +177,7 @@ fn the_inverses_return_their_arguments() {
             let x = beta_inc_inv(a, b, p);
             assert!((0.0..=1.0).contains(&x), "I⁻¹({a}, {b}, {p}) = {x}");
             if x.is_normal() {
-                let back = beta_inc(a, b, x);
+                let back = betainc(a, b, x);
                 // Above ½ the root sits near 1 for a large `a`, where `x`
                 // cannot hold `1 − x` to many digits: the documented call
                 // for that tail is the swapped one, checked below.
@@ -191,7 +191,7 @@ fn the_inverses_return_their_arguments() {
             // 1 − x = I⁻¹(b, a, 1 − p), with `1 − p` exact from ½ up
             if p >= 0.5 {
                 let y = beta_inc_inv(b, a, 1.0 - p);
-                let back = beta_inc(b, a, y);
+                let back = betainc(b, a, y);
                 assert!(
                     (back - (1.0 - p)).abs() <= 1e-12 * (1.0 - p),
                     "{a} {b} {p}: {y}"
@@ -221,26 +221,26 @@ fn the_inverses_return_their_arguments() {
 /// the domains a fit reads (`a` in `[1/500, 500]`, `x` in `[0, ∞]`).
 #[test]
 fn the_edges_are_their_limits_and_the_domains_have_no_nan() {
-    assert_eq!((gamma_p(0.0, 1.0), gamma_q(0.0, 1.0)), (1.0, 0.0));
-    assert_eq!((gamma_p(2.0, 0.0), gamma_q(2.0, 0.0)), (0.0, 1.0));
+    assert_eq!((gammainc(0.0, 1.0), gammaincc(0.0, 1.0)), (1.0, 0.0));
+    assert_eq!((gammainc(2.0, 0.0), gammaincc(2.0, 0.0)), (0.0, 1.0));
     assert_eq!(
-        (gamma_p(2.0, f64::INFINITY), gamma_q(2.0, f64::INFINITY)),
+        (gammainc(2.0, f64::INFINITY), gammaincc(2.0, f64::INFINITY)),
         (1.0, 0.0)
     );
-    assert!(gamma_p(-1.0, 1.0).is_nan() && gamma_p(1.0, -1.0).is_nan());
-    assert!(gamma_p(f64::NAN, 1.0).is_nan());
-    assert_eq!(gamma_p(1e-310, 2.0), 1.0);
+    assert!(gammainc(-1.0, 1.0).is_nan() && gammainc(1.0, -1.0).is_nan());
+    assert!(gammainc(f64::NAN, 1.0).is_nan());
+    assert_eq!(gammainc(1e-310, 2.0), 1.0);
     assert_eq!(gamma_p_inv(2.0, 0.0), 0.0);
     assert_eq!(gamma_p_inv(2.0, 1.0), f64::INFINITY);
     assert_eq!(gamma_q_inv(2.0, 0.0), f64::INFINITY);
     assert!(gamma_p_inv(0.0, 0.5).is_nan() && gamma_p_inv(1.0, 1.5).is_nan());
     assert_eq!(
-        (beta_inc(2.0, 3.0, 0.0), beta_inc(2.0, 3.0, 1.0)),
+        (betainc(2.0, 3.0, 0.0), betainc(2.0, 3.0, 1.0)),
         (0.0, 1.0)
     );
-    assert_eq!(beta_inc(0.0, 3.0, 0.5), 1.0);
-    assert_eq!(beta_inc(3.0, 0.0, 0.5), 0.0);
-    assert!(beta_inc(0.0, 0.0, 0.5).is_nan() && beta_inc(1.0, 1.0, 1.5).is_nan());
+    assert_eq!(betainc(0.0, 3.0, 0.5), 1.0);
+    assert_eq!(betainc(3.0, 0.0, 0.5), 0.0);
+    assert!(betainc(0.0, 0.0, 0.5).is_nan() && betainc(1.0, 1.0, 1.5).is_nan());
     assert_eq!(
         (beta_inc_inv(2.0, 3.0, 0.0), beta_inc_inv(2.0, 3.0, 1.0)),
         (0.0, 1.0)
@@ -252,7 +252,7 @@ fn the_edges_are_their_limits_and_the_domains_have_no_nan() {
             .into_iter()
             .chain([0.0, f64::INFINITY])
         {
-            let (p, q) = (gamma_p(a, x), gamma_q(a, x));
+            let (p, q) = (gammainc(a, x), gammaincc(a, x));
             assert!(
                 (0.0..=1.0).contains(&p) && (0.0..=1.0).contains(&q),
                 "{a} {x}: {p} {q}"
@@ -263,7 +263,7 @@ fn the_edges_are_their_limits_and_the_domains_have_no_nan() {
                 .into_iter()
                 .chain([0.0, 0.75, 0.999_999, 1.0])
             {
-                let i = beta_inc(a, b, x);
+                let i = betainc(a, b, x);
                 assert!((0.0..=1.0).contains(&i), "I({a}, {b}, {x}) = {i}");
             }
         }

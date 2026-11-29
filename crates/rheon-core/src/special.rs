@@ -10,23 +10,21 @@
 
 mod beta;
 mod gamma;
+
+pub use beta::{betainc, beta_inc_c, beta_inc_inv, ln_beta};
+pub use gamma::{
+    digamma, gamma_p_inv, gamma_q_inv, gammainc, gammaincc, ln_gamma, ln_gamma_1p, trigamma,
+};
 mod lanczos;
 mod normal;
 #[cfg(test)]
 mod mine_tests;
 
-pub use beta::{beta_inc, beta_inc_c, beta_inc_inv, ln_beta};
-pub use gamma::{gamma_p, gamma_p_inv, gamma_q, gamma_q_inv, ln_gamma_1p};
 pub use normal::{ln_basic, ndtri, norm_cdf, norm_ppf};
 pub(crate) use lanczos::ln_gamma_lanczos;
 
 const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_7;
 const INV_SQRT_2: f64 = std::f64::consts::FRAC_1_SQRT_2;
-const FPMIN: f64 = 1e-300;
-
-/// Stirling asymptotic correction `S(x)` for `x >= 20`, where `ln Γ(x) =
-/// (x - 1/2) ln x - x + ln √(2π) + S(x)` with remainder `< 1e-17`.
-#[inline]
 fn stirling_series(x: f64) -> f64 {
     let r = 1.0 / x;
     let r2 = r * r;
@@ -34,68 +32,12 @@ fn stirling_series(x: f64) -> f64 {
         + r2 * (-1.0 / 360.0 + r2 * (1.0 / 1260.0 + r2 * (-1.0 / 1680.0 + r2 * (1.0 / 1188.0)))))
 }
 
-/// `ln(1 + u) - u` without catastrophic cancellation near `u = 0`.
-#[inline]
 fn ln_1p_minus_u(u: f64) -> f64 {
     if u.abs() < 1e-3 {
         -u * u * (0.5 - u * (1.0 / 3.0 - u * (0.25 - u * (0.2 - u * (1.0 / 6.0 - u / 7.0)))))
     } else {
         libm::log1p(u) - u
     }
-}
-
-/// `ln Γ(x)` for `x > 0`; `NaN` for any non-positive or non-finite input.
-pub fn ln_gamma(mut x: f64) -> f64 {
-    if !(x > 0.0 && x.is_finite()) {
-        return f64::NAN;
-    }
-    let mut shift = 0.0;
-    while x < 20.0 {
-        shift += libm::log(x);
-        x += 1.0;
-    }
-    (x - 0.5) * libm::log(x) - x + LN_SQRT_2PI + stirling_series(x) - shift
-}
-
-/// Digamma `ψ(x) = d ln Γ(x) / dx` for `x > 0`; `NaN` otherwise.
-pub fn digamma(mut x: f64) -> f64 {
-    if !(x > 0.0 && x.is_finite()) {
-        return f64::NAN;
-    }
-    let mut shift = 0.0;
-    while x < 20.0 {
-        shift += 1.0 / x;
-        x += 1.0;
-    }
-    let r = 1.0 / x;
-    let r2 = r * r;
-    let series = r2
-        * (1.0 / 12.0
-            - r2 * (1.0 / 120.0 - r2 * (1.0 / 252.0 - r2 * (1.0 / 240.0 - r2 * (1.0 / 132.0)))));
-    libm::log(x) - 0.5 * r - series - shift
-}
-
-/// Trigamma `ψ₁(x) = d² ln Γ(x) / dx²` for `x > 0`; `NaN` otherwise.
-/// Pure arithmetic (no platform `libm`), shifted to `x >= 20` where the
-/// omitted asymptotic term is `< 1e-17`.
-pub fn trigamma(mut x: f64) -> f64 {
-    if !(x > 0.0 && x.is_finite()) {
-        return f64::NAN;
-    }
-    let mut shift = 0.0;
-    while x < 20.0 {
-        shift += 1.0 / (x * x);
-        x += 1.0;
-    }
-    let r = 1.0 / x;
-    let r2 = r * r;
-    let series = r
-        * r2
-        * (1.0 / 6.0
-            + r2 * (-1.0 / 30.0
-                + r2 * (1.0 / 42.0
-                    + r2 * (-1.0 / 30.0 + r2 * (5.0 / 66.0 - r2 * (691.0 / 2730.0))))));
-    r + 0.5 * r2 + series + shift
 }
 
 /// Cancellation-free `ψ₁(x) - ψ₁(x + 1/2)` for `x > 0`; `NaN` otherwise.
@@ -129,113 +71,6 @@ pub fn trigamma_half_diff(mut x: f64) -> f64 {
         - (691.0 / 2730.0) * pow_diff(13);
     d + 0.5 * (x + 0.25) * p * p * q * q + tail + shift
 }
-
-/// Cancellation-free `ln Γ(a + b) - ln Γ(a) - ln Γ(b)` for `a > 0, b > 0`.
-fn neg_ln_beta(a: f64, b: f64) -> f64 {
-    let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
-    if hi >= 20.0 && lo <= hi {
-        let u = lo / hi;
-        // ln Γ(hi + lo) - ln Γ(hi) = lo ln(hi) + hi (ln(1+u) - u) + (lo - 0.5) ln(1+u) + S(hi+lo) - S(hi)
-        let diff = lo * libm::log(hi)
-            + hi * ln_1p_minus_u(u)
-            + (lo - 0.5) * libm::log1p(u)
-            + (stirling_series(hi + lo) - stirling_series(hi));
-        diff - ln_gamma(lo)
-    } else {
-        ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b)
-    }
-}
-
-/// Modified Lentz continued fraction for `I_x(a, b)` when `x <= (a + 1) / (a + b + 2)`.
-fn betainc_cf(a: f64, b: f64, x: f64) -> f64 {
-    const EPS: f64 = 1e-15;
-    const MAX_ITER: usize = 4_000;
-    let qab = a + b;
-    let qap = a + 1.0;
-    let qam = a - 1.0;
-    let mut c = 1.0;
-    let mut d = 1.0 - qab * x / qap;
-    if d.abs() < FPMIN {
-        d = FPMIN;
-    }
-    d = 1.0 / d;
-    let mut h = d;
-    for m in 1..=MAX_ITER {
-        let mf = m as f64;
-        let m2 = 2.0 * mf;
-        let aa = mf * (b - mf) * x / ((qam + m2) * (a + m2));
-        d = 1.0 + aa * d;
-        if d.abs() < FPMIN {
-            d = FPMIN;
-        }
-        c = 1.0 + aa / c;
-        if c.abs() < FPMIN {
-            c = FPMIN;
-        }
-        d = 1.0 / d;
-        h *= d * c;
-        let aa = -(a + mf) * (qab + mf) * x / ((a + m2) * (qap + m2));
-        d = 1.0 + aa * d;
-        if d.abs() < FPMIN {
-            d = FPMIN;
-        }
-        c = 1.0 + aa / c;
-        if c.abs() < FPMIN {
-            c = FPMIN;
-        }
-        d = 1.0 / d;
-        let del = d * c;
-        h *= del;
-        if (del - 1.0).abs() <= EPS {
-            break;
-        }
-    }
-    h
-}
-
-/// Regularized incomplete beta `I_x(a, b)` given both `x` and `y = 1 - x` to
-/// avoid subtraction loss near `x = 1`.
-fn betainc_pair(a: f64, b: f64, x: f64, y: f64) -> f64 {
-    if !(a > 0.0 && a.is_finite() && b > 0.0 && b.is_finite() && x.is_finite() && y.is_finite())
-        || x < 0.0
-        || y < 0.0
-    {
-        return f64::NAN;
-    }
-    if x == 0.0 {
-        return 0.0;
-    }
-    if y == 0.0 {
-        return 1.0;
-    }
-    let ln_x = if y < 0.5 {
-        libm::log1p(-y)
-    } else {
-        libm::log(x)
-    };
-    let ln_y = if x < 0.5 {
-        libm::log1p(-x)
-    } else {
-        libm::log(y)
-    };
-    let ln_bt = neg_ln_beta(a, b) + a * ln_x + b * ln_y;
-    let bt = libm::exp(ln_bt);
-    if x < (a + 1.0) / (a + b + 2.0) {
-        (bt * betainc_cf(a, b, x) / a).clamp(0.0, 1.0)
-    } else {
-        (1.0 - bt * betainc_cf(b, a, y) / b).clamp(0.0, 1.0)
-    }
-}
-
-/// Regularized incomplete beta function `I_x(a, b)` for `a > 0`, `b > 0`,
-/// `0 <= x <= 1`.
-pub fn betainc(a: f64, b: f64, x: f64) -> f64 {
-    if !(0.0..=1.0).contains(&x) {
-        return f64::NAN;
-    }
-    betainc_pair(a, b, x, 1.0 - x)
-}
-
 /// Upper tail survival function `P(T_df > t)` of Student's t distribution with
 /// `df > 0` degrees of freedom.
 pub fn student_t_sf(t: f64, df: f64) -> f64 {
@@ -254,8 +89,8 @@ pub fn student_t_sf(t: f64, df: f64) -> f64 {
     let ta = t.abs();
     // For df >= 5e5, the three-term Cornish-Fisher expansion in 1/df is
     // accurate to < 5e-13 relative across |t| <= 8 and runs in O(1) time;
-    // below 5e5, `betainc_pair` uses cancellation-free (x, y) and converges
-    // well within MAX_ITER.
+    // below 5e5, `betainc` reads the tail's own (x, 1 − x) pair and converges
+    // well within its iteration cap.
     let tail = if df >= 5e5 {
         let z = 0.5 * libm::erfc(ta * INV_SQRT_2);
         let t2 = ta * ta;
@@ -281,8 +116,7 @@ pub fn student_t_sf(t: f64, df: f64) -> f64 {
         } else {
             let denom = df + t2;
             let x = df / denom;
-            let y = t2 / denom;
-            0.5 * betainc_pair(0.5 * df, 0.5, x, y)
+            0.5 * betainc(0.5 * df, 0.5, x)
         }
     };
     if t > 0.0 { tail } else { 1.0 - tail }
@@ -299,102 +133,6 @@ fn ln_gamma_prefactor(a: f64, x: f64) -> f64 {
     }
     -x + a * libm::log(x) - ln_gamma(a)
 }
-
-/// Pair `(P(a, x), Q(a, x))` of regularized lower and upper incomplete gamma
-/// functions for `a > 0, x >= 0`.
-fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
-    if !(a > 0.0 && a.is_finite() && x >= 0.0) || x.is_nan() {
-        return (f64::NAN, f64::NAN);
-    }
-    if x == 0.0 {
-        return (0.0, 1.0);
-    }
-    if x.is_infinite() {
-        return (1.0, 0.0);
-    }
-    // For astronomical shape parameters (a > 1e8), Temme's leading uniform
-    // asymptotic expansion is accurate to < 1e-12 in O(1) time.
-    if a > 1e8 {
-        let u = (x - a) / a;
-        let eta2 = 2.0 * (-ln_1p_minus_u(u));
-        let eta = if u >= 0.0 {
-            eta2.max(0.0).sqrt()
-        } else {
-            -eta2.max(0.0).sqrt()
-        };
-        let z = eta * (0.5 * a).sqrt();
-        let c0 = if u.abs() < 1e-4 {
-            -1.0 / 3.0 + u * (1.0 / 12.0 - u * (23.0 / 540.0 - u * 353.0 / 12960.0))
-        } else {
-            1.0 / u - 1.0 / eta
-        };
-        let corr = libm::exp(-0.5 * a * eta2 - LN_SQRT_2PI) / a.sqrt() * c0;
-        if eta >= 0.0 {
-            let q = (0.5 * libm::erfc(z) + corr).clamp(0.0, 1.0);
-            return (1.0 - q, q);
-        } else {
-            let p = (0.5 * libm::erfc(-z) - corr).clamp(0.0, 1.0);
-            return (p, 1.0 - p);
-        }
-    }
-
-    const EPS: f64 = 1e-15;
-    const MAX_ITER: usize = 25_000;
-    let lp = ln_gamma_prefactor(a, x);
-    let use_series = if a < 50.0 { x < a + 1.0 } else { x < a };
-    if use_series {
-        let mut ap = a;
-        let mut term = 1.0 / a;
-        let mut sum = term;
-        for _ in 0..MAX_ITER {
-            ap += 1.0;
-            term *= x / ap;
-            sum += term;
-            if term.abs() <= sum.abs() * EPS {
-                break;
-            }
-        }
-        let p = (libm::exp(lp) * sum).clamp(0.0, 1.0);
-        (p, 1.0 - p)
-    } else {
-        let mut b = x + 1.0 - a;
-        let mut c = 1.0 / FPMIN;
-        let mut d = 1.0 / b;
-        let mut h = d;
-        for i in 1..=MAX_ITER {
-            let fi = i as f64;
-            let an = -fi * (fi - a);
-            b += 2.0;
-            d = an * d + b;
-            if d.abs() < FPMIN {
-                d = FPMIN;
-            }
-            c = b + an / c;
-            if c.abs() < FPMIN {
-                c = FPMIN;
-            }
-            d = 1.0 / d;
-            let del = d * c;
-            h *= del;
-            if (del - 1.0).abs() <= EPS {
-                break;
-            }
-        }
-        let q = (libm::exp(lp) * h).clamp(0.0, 1.0);
-        (1.0 - q, q)
-    }
-}
-
-/// Regularized lower incomplete gamma function `P(a, x) = γ(a, x) / Γ(a)`.
-pub fn gammainc(a: f64, x: f64) -> f64 {
-    gamma_pq(a, x).0
-}
-
-/// Regularized upper incomplete gamma function `Q(a, x) = Γ(a, x) / Γ(a)`.
-pub fn gammaincc(a: f64, x: f64) -> f64 {
-    gamma_pq(a, x).1
-}
-
 /// Upper tail survival function `P(X > x)` of the chi-square distribution with
 /// `df > 0` degrees of freedom.
 pub fn chi2_sf(x: f64, df: f64) -> f64 {

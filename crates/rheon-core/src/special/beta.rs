@@ -210,7 +210,7 @@ fn beta_pair(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
 /// `I_x(a, b) = (1/B(a, b)) ∫₀ˣ t^(a−1) (1−t)^(b−1) dt`, `a, b ≥ 0` (not
 /// both 0), `x` in `[0, 1]`: the beta distribution's CDF. `a = 0` puts all
 /// the mass at 0 and `b = 0` at 1; NaN outside the domain.
-pub fn beta_inc(a: f64, b: f64, x: f64) -> f64 {
+pub fn betainc(a: f64, b: f64, x: f64) -> f64 {
     beta_pair(a, b, x, 1.0 - x).0
 }
 
@@ -220,7 +220,7 @@ pub fn beta_inc_c(a: f64, b: f64, x: f64) -> f64 {
     beta_pair(a, b, x, 1.0 - x).1
 }
 
-/// The inverse of [`beta_inc`] in `x`: the `x` in `[0, 1]` with
+/// The inverse of [`betainc`] in `x`: the `x` in `[0, 1]` with
 /// `I_x(a, b) = p`, `a, b > 0`, the beta distribution's quantile. `0` at
 /// `p = 0`, `1` at `p = 1`, NaN outside the domain. The upper tail's
 /// quantile, with its distance from 1 to full accuracy, is

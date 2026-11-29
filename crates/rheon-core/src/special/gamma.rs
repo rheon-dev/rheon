@@ -52,11 +52,15 @@ pub(super) fn stirling_tail(x: f64) -> f64 {
         + r2 * (-1.0 / 360.0 + r2 * (1.0 / 1260.0 + r2 * (-1.0 / 1680.0 + r2 * (1.0 / 1188.0)))))
 }
 
-/// `ln Γ(x)` for `x > 0`; `+∞` at `+∞` and at 0, NaN below 0. Below 20 the
+/// `ln Γ(x)` for `x > 0`; `+∞` at `+∞`, NaN at 0 and below. Below 20 the
 /// recurrence sums up to twenty logarithms, so the error there is absolute,
 /// up to about 100 ε, and not relative where `ln Γ` crosses 0 at 1 and 2:
 /// [`ln_gamma_1p`] keeps the digits there.
 pub fn ln_gamma(mut x: f64) -> f64 {
+    // The domain main's `ln_gamma` keeps: NaN at 0 and below.
+    if !(x > 0.0) {
+        return f64::NAN;
+    }
     if x == f64::INFINITY {
         return f64::INFINITY;
     }
@@ -70,6 +74,11 @@ pub fn ln_gamma(mut x: f64) -> f64 {
 
 /// The digamma function `ψ(x) = d ln Γ(x)/dx` for `x > 0`.
 pub fn digamma(mut x: f64) -> f64 {
+    // The domain main's `digamma` keeps: NaN at 0 and below (the loop below
+    // would not end there).
+    if !(x > 0.0) {
+        return f64::NAN;
+    }
     let mut shift = 0.0;
     while x < 20.0 {
         shift += 1.0 / x;
@@ -86,6 +95,10 @@ pub fn digamma(mut x: f64) -> f64 {
 /// The trigamma function `ψ′(x) = d² ln Γ(x)/dx²` for `x > 0`:
 /// `1/x + 1/(2x²) + Σₖ B₂ₖ/x²ᵏ⁺¹` from 20 up.
 pub fn trigamma(mut x: f64) -> f64 {
+    // The domain main's `trigamma` keeps: NaN at 0 and below.
+    if !(x > 0.0) {
+        return f64::NAN;
+    }
     let mut shift = 0.0;
     while x < 20.0 {
         shift += 1.0 / (x * x);
@@ -322,13 +335,13 @@ fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
 /// `P(a, x) = (1/Γ(a)) ∫₀ˣ tᵃ⁻¹ e⁻ᵗ dt`, `a ≥ 0`, `x ≥ 0`: the gamma
 /// distribution's CDF. `P(0, x) = 1` for `x > 0` (the limit); NaN outside
 /// the domain.
-pub fn gamma_p(a: f64, x: f64) -> f64 {
+pub fn gammainc(a: f64, x: f64) -> f64 {
     gamma_pq(a, x).0
 }
 
 /// The regularized upper incomplete gamma function `Q(a, x) = 1 − P(a, x)`,
 /// to full relative accuracy where it is small.
-pub fn gamma_q(a: f64, x: f64) -> f64 {
+pub fn gammaincc(a: f64, x: f64) -> f64 {
     gamma_pq(a, x).1
 }
 
@@ -452,14 +465,14 @@ pub(super) fn bisect(lo: f64, hi: f64, x: f64) -> f64 {
     }
 }
 
-/// The inverse of [`gamma_p`] in `x`: the `x ≥ 0` with `P(a, x) = p`, the
+/// The inverse of [`gammainc`] in `x`: the `x ≥ 0` with `P(a, x) = p`, the
 /// gamma distribution's quantile. `0` at `p = 0`, `+∞` at `p = 1`, NaN
 /// for `a ≤ 0` or `p` outside `[0, 1]`.
 pub fn gamma_p_inv(a: f64, p: f64) -> f64 {
     gamma_inv(a, p, false)
 }
 
-/// The inverse of [`gamma_q`] in `x`: the `x` with `Q(a, x) = q`, to full
+/// The inverse of [`gammaincc`] in `x`: the `x` with `Q(a, x) = q`, to full
 /// accuracy in the upper tail. `+∞` at `q = 0`, `0` at `q = 1`.
 pub fn gamma_q_inv(a: f64, q: f64) -> f64 {
     gamma_inv(a, q, true)

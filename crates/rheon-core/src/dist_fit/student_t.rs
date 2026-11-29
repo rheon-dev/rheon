@@ -57,7 +57,7 @@
 //! −(ν + t_α²)/(ν − 1) f(t_α)/α = −(1 + η t_α²)/(1 − η) f(t_α)/α`.
 
 use crate::special::{
-    beta_inc, beta_inc_c, beta_inc_inv, digamma, ln_beta, ndtri, norm_cdf, trigamma,
+    betainc, beta_inc_c, beta_inc_inv, digamma, ln_beta, ndtri, norm_cdf, trigamma,
 };
 
 /// Below this `η` (`ν > 32`) the series in `η` are read, above it the
@@ -315,7 +315,7 @@ pub(crate) fn cdf(z: f64, eta: f64) -> f64 {
     // P(Z ≤ −|z|) = ½ I_{1/(1+u)}(ν/2, ½) = ½ (1 − I_{u/(1+u)}(½, ν/2)),
     // with whichever argument is the smaller formed directly
     let tail = if u > 1.0 {
-        0.5 * beta_inc(0.5 / eta, 0.5, 1.0 / (1.0 + u))
+        0.5 * betainc(0.5 / eta, 0.5, 1.0 / (1.0 + u))
     } else {
         0.5 * beta_inc_c(0.5, 0.5 / eta, u / (1.0 + u))
     };
