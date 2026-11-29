@@ -1628,7 +1628,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 44] = [
+    const FROZEN: [&str; 45] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -1673,6 +1673,7 @@ fn the_variant_names_are_frozen() {
         "Bandit",
         "HalfSpaceTrees",
         "RandomCutForest",
+        "DistFit",
     ];
     assert_eq!(
         variants(),
@@ -1793,7 +1794,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 260] = [
+    const FORMS: [(&str, &[&str]); 271] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2141,6 +2142,43 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("dcc", &["model", "Dcc", "stage", "buffer"]),
         ("dcc_started", &["model", "Dcc", "stage", "qbar"]),
         ("dcc_started", &["model", "Dcc", "stage", "nbar"]),
+        // Schema 72, PLAN 558 part 5: `dist_fit`'s skewed t, a target's
+        // started fit (its four parameters, the surrogate's gradient and
+        // curvature) and a target still on its moments, under a fitted and a
+        // fixed location (the t's place, written empty before them, is held
+        // below).
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "0", "fit", "grad"],
+        ),
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "0", "fit", "curv"],
+        ),
+        ("dist_fit_skewt", &["model", "DistFit", "skewt", "1", "c3"]),
+        ("dist_fit_skewt", &["model", "DistFit", "skewt", "1", "c4"]),
+        (
+            "dist_fit_skewt_floc",
+            &["model", "DistFit", "skewt", "1", "fit", "theta"],
+        ),
+        // Schema 72, PLAN 558 part 5: `dist_fit`'s t, a target's started
+        // fit (its parameters, the surrogate's gradient and curvature) and a
+        // target still on its moments, under a fitted and a fixed location.
+        (
+            "dist_fit_t",
+            &["model", "DistFit", "t", "0", "fit", "theta"],
+        ),
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "grad"]),
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "curv"]),
+        ("dist_fit_t", &["model", "DistFit", "t", "1", "c4"]),
+        (
+            "dist_fit_t_floc",
+            &["model", "DistFit", "t", "1", "fit", "theta"],
+        ),
         ("dcc_started", &["model", "Dcc", "stage", "q"]),
         ("dcc_started", &["model", "Dcc", "stage", "dq"]),
         ("dcc_started", &["model", "Dcc", "stage", "h"]),
@@ -4992,4 +5030,30 @@ fn ewridge_parent_prior_fixture_writes_its_forms() {
             "{name}: must not write dynamic_prior"
         );
     }
+}
+
+/// `dist_fit`'s second target joins late, so its moments come without a fit,
+/// and the t's place (empty) is written before the skewed t's: both under the
+/// fixtures saved for each family.
+#[test]
+fn dist_fit_second_target_joins_late_and_the_t_place_is_empty() {
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dist_fit_skewt")
+        .expect("dist_fit_skewt");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let fit = at(&v, &["model", "DistFit", "skewt", "1", "fit"]).expect("the second target's fit");
+    assert!(fit.is_nil(), "dist_fit_skewt: the second target has started");
+    let t = at(&v, &["model", "DistFit", "t"]).expect("the t's place");
+    assert!(
+        t.as_array().is_some_and(Vec::is_empty),
+        "dist_fit_skewt: the t's place is not empty"
+    );
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dist_fit_t")
+        .expect("dist_fit_t");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let fit = at(&v, &["model", "DistFit", "t", "1", "fit"]).expect("the second target's fit");
+    assert!(fit.is_nil(), "dist_fit_t: the second target has started");
 }

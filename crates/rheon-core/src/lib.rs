@@ -92,6 +92,7 @@ pub mod ddsketch;
 mod ddsketch_model;
 mod deco;
 mod dependence;
+mod dist_fit;
 mod drift;
 mod ewclass;
 mod ewcov;
@@ -220,6 +221,7 @@ pub use corrchange::{
     ChangeNorm, CorrChange, CorrChangeCfg, CorrChangeKind, MAX_PERM, kolmogorov_cdf,
     kolmogorov_quantile,
 };
+pub use dist_fit::{DistFamily, DistFit, DistFitCfg, DistWithheld};
 pub use dcc::{DCC_PERSISTENCE_CAP, DCC_START_ROWS, Dcc, DccCfg, default_dcc_start_rows};
 pub use ddsketch::{
     DDSKETCH_MIN_ALPHA, DdSketch, Mapping as DdSketchMapping, Slot as DdSketchSlot,

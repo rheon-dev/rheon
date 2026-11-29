@@ -8,6 +8,18 @@
 //! - [`cm_eb_bound`] and [`cm_eb_chunk`] (the conjugate-mixture empirical
 //!   Bernstein uniform boundary of Howard, Ramdas, McAuliffe and Sekhon 2021).
 
+mod beta;
+mod gamma;
+mod lanczos;
+mod normal;
+#[cfg(test)]
+mod mine_tests;
+
+pub use beta::{beta_inc, beta_inc_c, beta_inc_inv, ln_beta};
+pub use gamma::{gamma_p, gamma_p_inv, gamma_q, gamma_q_inv, ln_gamma_1p};
+pub use normal::{ln_basic, ndtri, norm_cdf, norm_ppf};
+pub(crate) use lanczos::ln_gamma_lanczos;
+
 const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_7;
 const INV_SQRT_2: f64 = std::f64::consts::FRAC_1_SQRT_2;
 const FPMIN: f64 = 1e-300;

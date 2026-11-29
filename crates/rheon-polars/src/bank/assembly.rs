@@ -545,7 +545,7 @@ impl<'a> Sink<'a> {
 
     /// One field finished as its Arrow array.
     fn finish_field(&self, acc: Acc, f: &FieldMeta) -> Box<dyn ArrowArray> {
-        let (spec, n, labels) = (self.spec, self.n, &self.d.slot_labels);
+        let (n, labels) = (self.n, &self.d.slot_labels);
         // A field no run reached is all null.
         let acc = match acc {
             Acc::Later => Acc::Flat(F64Column::new(n)),

@@ -57,6 +57,12 @@ fn predict_is_the_step_without_the_step<M: OnlineModel + Clone>(
     // return kept here.
     let mut returns = vec![(1.0f64, 0.0f64); targets];
     let n_rows = if kind == "garch" { 600 } else { 400 };
+    // `dist_fit`'s skewed t: its variance must exist, and its skew is told
+    // from the normal's by a few rows only with an exponential's tail.
+    let skewt = matches!(
+        &m.state().model,
+        ModelState::DistFit(d) if d.cfg().family == DistFamily::SkewT
+    );
     for i in 0..n_rows {
         let x: Vec<f64> = (0..K).map(|_| lcg(&mut s) * 3.0).collect();
         let y: Vec<Option<f64>> = (0..targets)
@@ -72,6 +78,18 @@ fn predict_is_the_step_without_the_step<M: OnlineModel + Clone>(
                     return Some(*e);
                 }
                 let lin = 0.5 * (j as f64 + 1.0) + x[0] - 0.5 * x[1] + 0.1 * lcg(&mut s);
+                // `dist_fit`'s t reports its tail once the data tell it from
+                // the normal's, which the few rows a half-life of 20 holds
+                // do only for a heavy one: a normal over an exponential to
+                // the power ¾, of tail index 4/3.
+                if skewt {
+                    return Some(lin + 3.0 * (-lcg(&mut s).abs().max(1e-300).ln() - 1.0));
+                }
+                if kind == "dist_fit" {
+                    let z = (0..12).map(|_| 0.5 * lcg(&mut s)).sum::<f64>();
+                    let e = -lcg(&mut s).abs().max(1e-300).ln();
+                    return Some(lin + z / e);
+                }
                 Some(if binary { f64::from(lin > 0.5) } else { lin })
             })
             .collect();
@@ -94,6 +112,14 @@ fn predict_is_the_step_without_the_step<M: OnlineModel + Clone>(
         // `predict_with`, not `predict`: two models read a number out of
         // the targets slot, and the parity that matters is against the
         // answer the step gives for the same row (C1).
+        // The targets a skewed t withholds before this row (its reason is
+        // read from the state the row is predicted from).
+        let withheld: Vec<bool> = match &m.state().model {
+            ModelState::DistFit(f) if skewt => {
+                (0..targets).map(|j| f.withheld(j).is_some()).collect()
+            }
+            _ => Vec::new(),
+        };
         let p = m.predict_with(&x, &y, d);
         let step = m.step(&x, &y, d, w);
         same_step(kind, i, &p, &step);
@@ -110,13 +136,26 @@ fn predict_is_the_step_without_the_step<M: OnlineModel + Clone>(
             "{kind}: row {i}: step_into left another state than step"
         );
         let flagged_only = |slot: usize| ONLY_ON_A_FLAG.contains(&(kind, slot));
-        if step
-            .pred
-            .iter()
-            .enumerate()
-            .all(|(slot, v)| v.is_finite() || flagged_only(slot))
-        {
+        let all_ready = step.pred.iter().enumerate().all(|(slot, v)| {
+            v.is_finite()
+                || flagged_only(slot)
+                // A skewed t whose skew the data call normal reports an
+                // infinite `df`: the tail is the normal's, by design.
+                || (skewt && slot == 2 && *v == f64::INFINITY)
+        });
+        if all_ready {
             ready += 1;
+        } else if skewt {
+            // A row a skewed t does not report on must have a reason, per
+            // target: the target is withheld, or its own value is missing
+            // (`pit` and `log_score` score it and need it).
+            let explained = (0..targets).any(|j| {
+                withheld.get(j).copied().unwrap_or(false) || y.get(j).copied().flatten().is_none()
+            });
+            assert!(
+                explained,
+                "{kind}: row {i}: not every slot ready, with no withheld target and no missing value"
+            );
         }
     }
     // The stream must actually have exercised the ready path, or the test

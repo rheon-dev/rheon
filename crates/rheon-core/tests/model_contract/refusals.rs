@@ -260,6 +260,7 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             h,
         ),
         refused(Ftrl::new(ftrl_cfg()).unwrap(), "decay", zero(), h),
+        refused(DistFit::new(dist_fit_cfg()).unwrap(), "decay", zero(), h),
         refused(Sgd::new(sgd_cfg()).unwrap(), "decay", zero(), h),
         refused(Pa::new(pa_cfg()).unwrap(), "decay", zero(), h),
         refused(
@@ -896,6 +897,7 @@ const PROBED: &[(&str, &str)] = &[
     ("Expectile", "expectile"),
     ("Garch", "garch"),
     ("Dcc", "dcc"),
+    ("DistFit", "dist_fit"),
     ("Realized", "realized"),
     ("StreamPca", "pca"),
     ("PowerVariation", "power_variation"),

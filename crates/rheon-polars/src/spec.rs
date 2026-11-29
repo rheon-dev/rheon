@@ -3872,6 +3872,15 @@ impl Spec {
                     columns_counted(self.features.len())
                 ));
             }
+        } else if let ModelKind::DistFit { .. } = &self.model {
+            if !self.features.is_empty() {
+                no.refuse(format!(
+                    "spec {name:?}: dist_fit takes no features, but features lists {}: it fits \
+                     a distribution to each target on its own. Put the columns to fit in \
+                     targets, and leave out features.",
+                    columns_counted(self.features.len())
+                ));
+            }
         } else if self.features.is_empty() && !(columns_missing && self.model.is_unsupervised()) {
             columns_missing = true;
             no.refuse(format!(

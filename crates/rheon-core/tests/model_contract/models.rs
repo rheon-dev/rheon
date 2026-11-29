@@ -592,3 +592,30 @@ fn micro() {
     assert!((r.after_gap - (r.before_gap * 0.5f64.powi(10) + 1.0)).abs() < 1e-9);
     assert!(r.roundtrips);
 }
+
+fn dist_fit_cfg() -> DistFitCfg {
+    DistFitCfg {
+        n_targets: 1,
+        family: DistFamily::Normal,
+        decay: Decay::Halflife(20.0),
+        min_weight: 0.0,
+        quantiles: vec![0.05, 0.95],
+        es_levels: vec![0.05],
+        floc: None,
+    }
+}
+
+#[test]
+fn dist_fit() {
+    // A normal fit per target, no features: loc, scale, two quantiles, one
+    // shortfall, the PIT and the log score a target; `n_eff` the decayed
+    // weight of every row.
+    let m = DistFit::new(dist_fit_cfg()).unwrap();
+    assert_eq!(m.n_features(), 0, "dist_fit reads no features");
+    let r = probe_with(m, 1, Some(&DistFit::n_eff));
+    assert_eq!(r.kind, "dist_fit");
+    assert_eq!(r.n_targets, 1);
+    assert_eq!(r.n_outputs, 7);
+    assert_eq!(r.pred_len, 7);
+    assert!(r.roundtrips);
+}
