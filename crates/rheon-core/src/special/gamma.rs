@@ -58,7 +58,7 @@ pub(super) fn stirling_tail(x: f64) -> f64 {
 /// [`ln_gamma_1p`] keeps the digits there.
 pub fn ln_gamma(mut x: f64) -> f64 {
     // The domain main's `ln_gamma` keeps: NaN at 0 and below.
-    if !(x > 0.0) {
+    if x.is_nan() || x <= 0.0 {
         return f64::NAN;
     }
     if x == f64::INFINITY {
@@ -76,7 +76,7 @@ pub fn ln_gamma(mut x: f64) -> f64 {
 pub fn digamma(mut x: f64) -> f64 {
     // The domain main's `digamma` keeps: NaN at 0 and below (the loop below
     // would not end there).
-    if !(x > 0.0) {
+    if x.is_nan() || x <= 0.0 {
         return f64::NAN;
     }
     let mut shift = 0.0;
@@ -96,7 +96,7 @@ pub fn digamma(mut x: f64) -> f64 {
 /// `1/x + 1/(2x²) + Σₖ B₂ₖ/x²ᵏ⁺¹` from 20 up.
 pub fn trigamma(mut x: f64) -> f64 {
     // The domain main's `trigamma` keeps: NaN at 0 and below.
-    if !(x > 0.0) {
+    if x.is_nan() || x <= 0.0 {
         return f64::NAN;
     }
     let mut shift = 0.0;

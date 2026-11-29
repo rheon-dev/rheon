@@ -42,7 +42,7 @@
 //!
 //! Standardized moments are in units of `s = 1`; the callers scale them.
 
-use crate::special::{digamma, gammaincc, gamma_q_inv, ln_gamma, trigamma};
+use crate::special::{digamma, gamma_q_inv, gammaincc, ln_gamma, trigamma};
 
 /// `ln(s/σ) = ½ (ln Γ(g) − ln Γ(3g))`: the scipy scale per unit of standard
 /// deviation, with `g = 1/ν`.
@@ -126,7 +126,8 @@ pub(crate) fn lower_es(alpha: f64, nu: f64) -> f64 {
     let g = 1.0 / nu;
     // The point t_c with Q(g, t_c) = 2α, where P(Z ≤ −c) = α.
     let t_c = gamma_q_inv(g, 2.0 * alpha);
-    let ratio = (ln_gamma(2.0 * g) - ln_gamma(g)).exp() * gammaincc(2.0 * g, t_c) / gammaincc(g, t_c);
+    let ratio =
+        (ln_gamma(2.0 * g) - ln_gamma(g)).exp() * gammaincc(2.0 * g, t_c) / gammaincc(g, t_c);
     -ratio
 }
 

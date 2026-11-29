@@ -11,17 +11,17 @@
 mod beta;
 mod gamma;
 
-pub use beta::{betainc, beta_inc_c, beta_inc_inv, ln_beta};
+pub use beta::{beta_inc_c, beta_inc_inv, betainc, ln_beta};
 pub use gamma::{
     digamma, gamma_p_inv, gamma_q_inv, gammainc, gammaincc, ln_gamma, ln_gamma_1p, trigamma,
 };
 mod lanczos;
-mod normal;
 #[cfg(test)]
 mod mine_tests;
+mod normal;
 
-pub use normal::{ln_basic, ndtri, norm_cdf, norm_ppf};
 pub(crate) use lanczos::ln_gamma_lanczos;
+pub use normal::{ln_basic, ndtri, norm_cdf, norm_ppf};
 
 const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_7;
 const INV_SQRT_2: f64 = std::f64::consts::FRAC_1_SQRT_2;
@@ -149,14 +149,40 @@ pub fn chi2_sf(x: f64, df: f64) -> f64 {
 }
 
 /// Log of `P(a, x)`, returning `-inf` when `P(a, x) == 0`.
-#[inline]
+///
+/// Below `x = a + 1`, `P(a, x)` is `x^a e^{-x} / Γ(a)` times a positive
+/// series, and the log is taken of the prefactor's logarithm plus the log of
+/// that series: nothing underflows, where `P` itself does (at `a = 150`,
+/// `x = 10⁻⁶`, `P ≈ 10⁻¹¹⁶²`). Above it `P` is not small and the direct
+/// value's log is exact enough.
 fn ln_gammainc(a: f64, x: f64) -> f64 {
-    let p = gammainc(a, x);
-    if p <= 0.0 {
-        f64::NEG_INFINITY
-    } else {
-        libm::log(p)
+    if x.is_nan() || a.is_nan() || a <= 0.0 {
+        return f64::NAN;
     }
+    if x <= 0.0 {
+        return f64::NEG_INFINITY;
+    }
+    if x >= a + 1.0 {
+        let p = gammainc(a, x);
+        return if p <= 0.0 {
+            f64::NEG_INFINITY
+        } else {
+            libm::log(p)
+        };
+    }
+    // S = Σ_{n ≥ 0} x^n / (a (a+1) … (a+n)), a sum of positive terms ≥ 1/a
+    // that stops once a term is below the sum's rounding.
+    let mut term = 1.0 / a;
+    let mut sum = term;
+    let mut n = 1.0;
+    while term > sum * f64::EPSILON * 0.5 {
+        term *= x / (a + n);
+        sum += term;
+        n += 1.0;
+    }
+    // The prefactor's log, direct: the Stirling form of `ln_gamma_prefactor`
+    // loses about 1e-10 relative at a = 40, x = 10⁻⁶.
+    -x + a * libm::log(x) - ln_gamma(a) + libm::log(sum)
 }
 
 /// Precomputed constants for the gamma-exponential mixture boundary with scale

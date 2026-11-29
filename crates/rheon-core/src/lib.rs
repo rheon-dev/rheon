@@ -221,7 +221,6 @@ pub use corrchange::{
     ChangeNorm, CorrChange, CorrChangeCfg, CorrChangeKind, MAX_PERM, kolmogorov_cdf,
     kolmogorov_quantile,
 };
-pub use dist_fit::{DistFamily, DistFit, DistFitCfg, DistWithheld};
 pub use dcc::{DCC_PERSISTENCE_CAP, DCC_START_ROWS, Dcc, DccCfg, default_dcc_start_rows};
 pub use ddsketch::{
     DDSKETCH_MIN_ALPHA, DdSketch, Mapping as DdSketchMapping, Slot as DdSketchSlot,
@@ -233,6 +232,7 @@ pub use dependence::{
     DependenceCfg, DependenceMeasure, DependencePair,
     default_bin_warm_rows as dependence_default_bin_warm_rows,
 };
+pub use dist_fit::{DistFamily, DistFit, DistFitCfg, DistWithheld};
 pub use drift::{
     Adwin, AdwinCfg, AdwinRange, Cusum, Ddm, DriftDetector, Eddm, ErrorRate, Kswin, KswinCfg,
     PageHinkley, ks_critical_h, ks_equal_tail,

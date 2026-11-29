@@ -57,7 +57,7 @@
 //! −(ν + t_α²)/(ν − 1) f(t_α)/α = −(1 + η t_α²)/(1 − η) f(t_α)/α`.
 
 use crate::special::{
-    betainc, beta_inc_c, beta_inc_inv, digamma, ln_beta, ndtri, norm_cdf, trigamma,
+    beta_inc_c, beta_inc_inv, betainc, digamma, ln_beta, ndtri, norm_cdf, trigamma,
 };
 
 /// Below this `η` (`ν > 32`) the series in `η` are read, above it the

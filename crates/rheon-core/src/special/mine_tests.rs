@@ -234,10 +234,7 @@ fn the_edges_are_their_limits_and_the_domains_have_no_nan() {
     assert_eq!(gamma_p_inv(2.0, 1.0), f64::INFINITY);
     assert_eq!(gamma_q_inv(2.0, 0.0), f64::INFINITY);
     assert!(gamma_p_inv(0.0, 0.5).is_nan() && gamma_p_inv(1.0, 1.5).is_nan());
-    assert_eq!(
-        (betainc(2.0, 3.0, 0.0), betainc(2.0, 3.0, 1.0)),
-        (0.0, 1.0)
-    );
+    assert_eq!((betainc(2.0, 3.0, 0.0), betainc(2.0, 3.0, 1.0)), (0.0, 1.0));
     assert_eq!(betainc(0.0, 3.0, 0.5), 1.0);
     assert_eq!(betainc(3.0, 0.0, 0.5), 0.0);
     assert!(betainc(0.0, 0.0, 0.5).is_nan() && betainc(1.0, 1.0, 1.5).is_nan());
@@ -273,4 +270,32 @@ fn the_edges_are_their_limits_and_the_domains_have_no_nan() {
             assert!(!beta_inc_inv(a, 0.5, p).is_nan(), "I⁻¹({a}, ½, {p})");
         }
     }
+}
+
+#[test]
+fn ln_gammainc_is_finite_where_its_value_underflows() {
+    // a = 150, x = 10⁻⁶: P ≈ 10⁻¹¹⁶², below the smallest double, so `gammainc`
+    // reads 0. The log is −2677.346690537442 at 50 digits (mpmath).
+    let got = super::ln_gammainc(150.0, 1e-6);
+    assert!(got.is_finite(), "{got}");
+    assert!(
+        (got + 2677.346690537442).abs() <= 64.0 * f64::EPSILON * 2677.35,
+        "{got}"
+    );
+    // Below the underflow's edge and well above it, both sides of `x = a + 1`
+    // agree with the log of the direct value where that value is representable.
+    for (a, x) in [(5.0, 0.5), (5.0, 3.0), (5.0, 5.9)] {
+        let direct = super::gammainc(a, x).ln();
+        assert!(
+            (super::ln_gammainc(a, x) - direct).abs() <= 1e-13 * direct.abs().max(1.0),
+            "a={a} x={x}"
+        );
+    }
+    // Above `a + 1` the value is the direct one's log, to the bit.
+    assert_eq!(
+        super::ln_gammainc(5.0, 10.0).to_bits(),
+        super::gammainc(5.0, 10.0).ln().to_bits()
+    );
+    assert_eq!(super::ln_gammainc(5.0, 0.0), f64::NEG_INFINITY);
+    assert!(super::ln_gammainc(-1.0, 1.0).is_nan());
 }
