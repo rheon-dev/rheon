@@ -5321,7 +5321,6 @@ fn dist_fit_skewt_cfg(floc: Option<f64>) -> DistFitCfg {
     }
 }
 
-
 fn hoeffding_tree_classifier_cfg(max_state_bytes: Option<u64>) -> HoeffdingTreeClassifierCfg {
     HoeffdingTreeClassifierCfg {
         n_features: K,

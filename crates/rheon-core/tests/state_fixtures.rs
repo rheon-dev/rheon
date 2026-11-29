@@ -5043,7 +5043,10 @@ fn dist_fit_second_target_joins_late_and_the_t_place_is_empty() {
         .expect("dist_fit_skewt");
     let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
     let fit = at(&v, &["model", "DistFit", "skewt", "1", "fit"]).expect("the second target's fit");
-    assert!(fit.is_nil(), "dist_fit_skewt: the second target has started");
+    assert!(
+        fit.is_nil(),
+        "dist_fit_skewt: the second target has started"
+    );
     let t = at(&v, &["model", "DistFit", "t"]).expect("the t's place");
     assert!(
         t.as_array().is_some_and(Vec::is_empty),
