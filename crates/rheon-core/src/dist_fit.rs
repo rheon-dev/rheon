@@ -66,6 +66,7 @@ use serde::{Deserialize, Serialize};
 use crate::model::{OnlineModel, State, StateError, Step, check_schema};
 use crate::{Decay, EwDiag, ModelState};
 
+use ged::fit::{GedFit, GedStatus};
 use skewt_fit::SkewTFit;
 use t_fit::{TFit, TStatus};
 
@@ -82,6 +83,10 @@ pub enum DistFamily {
     /// `df` and the skew `lambda` as `arch`'s `SkewStudent` has them, fitted
     /// as the t is (`skewt_fit`).
     SkewT,
+    /// The generalized error distribution (scipy's `gennorm`): `loc` and
+    /// `scale` as the normal's, and the shape `ν` (`ν = 2` the normal),
+    /// fitted as the t is (`ged::fit`).
+    Ged,
 }
 
 /// Why a target reports nothing on a row ([`DistFit::withheld`]).
@@ -150,6 +155,7 @@ impl DistFitCfg {
             DistFamily::Normal => 0,
             DistFamily::StudentT => 1,
             DistFamily::SkewT => 2,
+            DistFamily::Ged => 1,
         }
     }
 
@@ -217,14 +223,19 @@ pub struct DistFit {
     /// written, under the others.
     #[serde(default)]
     skewt: Vec<SkewTFit>,
+    /// Each target's GED fit under the GED family; empty, and not written,
+    /// under the others.
+    #[serde(default)]
+    ged: Vec<GedFit>,
 }
 
 impl Serialize for DistFit {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
         let with_skewt = !self.skewt.is_empty();
+        let with_ged = !self.ged.is_empty();
         let with_t = with_skewt || !self.t.is_empty();
-        let n = 3 + usize::from(with_t) + usize::from(with_skewt);
+        let n = 3 + usize::from(with_t) + usize::from(with_skewt) + usize::from(with_ged);
         let mut st = s.serialize_struct("DistFit", n)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("w_sum", &self.w_sum)?;
@@ -238,6 +249,11 @@ impl Serialize for DistFit {
             st.serialize_field("skewt", &self.skewt)?;
         } else {
             st.skip_field("skewt")?;
+        }
+        if with_ged {
+            st.serialize_field("ged", &self.ged)?;
+        } else {
+            st.skip_field("ged")?;
         }
         st.end()
     }
@@ -257,11 +273,16 @@ impl DistFit {
             DistFamily::SkewT => (0..cfg.n_targets).map(|_| SkewTFit::new()).collect(),
             _ => Vec::new(),
         };
+        let ged = match cfg.family {
+            DistFamily::Ged => (0..cfg.n_targets).map(|_| GedFit::new()).collect(),
+            _ => Vec::new(),
+        };
         Ok(Self {
             fit: (0..cfg.n_targets).map(|_| EwDiag::new(1)).collect(),
             w_sum: 0.0,
             t,
             skewt,
+            ged,
             cfg,
         })
     }
@@ -283,6 +304,9 @@ impl DistFit {
             return (loc, scale);
         }
         if let Some((loc, scale, _, _)) = self.skewt.get(j).and_then(SkewTFit::params) {
+            return (loc, scale);
+        }
+        if let Some((loc, scale, _)) = self.ged.get(j).and_then(GedFit::params) {
             return (loc, scale);
         }
         let f = &self.fit[j];
@@ -310,9 +334,16 @@ impl DistFit {
             return Some(DistWithheld::DegenerateVariance);
         }
         let fixed = self.cfg.floc.is_some();
-        let status = match self.t.get(j) {
-            Some(t) => Some(t.status(w, fixed)),
-            None => self.skewt.get(j).map(|s| s.status(w, fixed)),
+        let status = if let Some(t) = self.t.get(j) {
+            Some(t.status(w, fixed))
+        } else if let Some(s) = self.skewt.get(j) {
+            Some(s.status(w, fixed))
+        } else {
+            self.ged.get(j).map(|g| match g.status(w, fixed) {
+                GedStatus::NotConverged => TStatus::NotConverged,
+                GedStatus::ShapeUnidentified => TStatus::ShapeUnidentified,
+                GedStatus::Identified => TStatus::Identified,
+            })
         };
         match status {
             None | Some(TStatus::Identified) => None,
@@ -340,6 +371,15 @@ impl DistFit {
             .get(j)
             .and_then(SkewTFit::params)
             .map(|(_, _, _, lam)| lam)
+    }
+
+    /// Target `j`'s GED shape `ν` as it stands, once its fit has started;
+    /// `None` under the other families.
+    pub fn nu(&self, j: usize) -> Option<f64> {
+        self.ged
+            .get(j)
+            .and_then(GedFit::params)
+            .map(|(_, _, nu)| nu)
     }
 
     /// The normal's `(loc, scale)` from the moments.
@@ -395,6 +435,21 @@ impl DistFit {
                     let z = (v - loc) / scale;
                     slots[per - 2] = sh.cdf(z);
                     slots[per - 1] = sh.log_density(z) - libm::log(scale);
+                }
+                continue;
+            }
+            if let Some((_, _, nu)) = self.ged.get(j).and_then(GedFit::params) {
+                for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                    *s = loc + scale * ged::ppf(p, nu);
+                }
+                for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                    *s = loc + scale * ged::lower_es(a, nu);
+                }
+                slots[2] = nu;
+                if let Some(v) = v {
+                    let z = (v - loc) / scale;
+                    slots[per - 2] = ged::cdf(z, nu);
+                    slots[per - 1] = ged::log_density(z, nu) - libm::log(scale);
                 }
                 continue;
             }
@@ -484,6 +539,7 @@ impl OnlineModel for DistFit {
         for (j, f) in self.fit.iter_mut().enumerate() {
             let mut t = self.t.get_mut(j);
             let mut sk = self.skewt.get_mut(j);
+            let mut ge = self.ged.get_mut(j);
             // A history the decay ages into the subnormal range is
             // forgotten, as one it ages to exactly 0 is: what is left of it
             // is below a double's resolution beside any row it meets.
@@ -495,12 +551,18 @@ impl OnlineModel for DistFit {
                 if let Some(s) = sk.as_deref_mut() {
                     *s = SkewTFit::new();
                 }
+                if let Some(g) = ge.as_deref_mut() {
+                    *g = GedFit::new();
+                }
             }
             if let Some(t) = t.as_deref_mut() {
                 t.decay(lam);
             }
             if let Some(s) = sk.as_deref_mut() {
                 s.decay(lam);
+            }
+            if let Some(g) = ge.as_deref_mut() {
+                g.decay(lam);
             }
             match y.get(j).copied().flatten() {
                 Some(v) if weight > 0.0 => {
@@ -510,6 +572,9 @@ impl OnlineModel for DistFit {
                     }
                     if let Some(s) = sk.as_deref_mut() {
                         s.learn_moments(f, v - shift, lam, weight);
+                    }
+                    if let Some(g) = ge.as_deref_mut() {
+                        g.count(weight);
                     }
                     f.update_one(v - shift, lam, weight);
                     if let Some(t) = t {
@@ -524,6 +589,13 @@ impl OnlineModel for DistFit {
                             s.learn(v, weight, w_before, fixed_loc);
                         } else {
                             s.try_start(f, self.cfg.floc);
+                        }
+                    }
+                    if let Some(g) = ge {
+                        if g.started() {
+                            g.learn(v, weight, w_before, fixed_loc);
+                        } else {
+                            g.try_start(f, self.cfg.floc);
                         }
                     }
                 }
@@ -555,10 +627,11 @@ impl OnlineModel for DistFit {
                 let m = (**m).clone();
                 crate::model::check_cfg("dist_fit", m.cfg.validate())?;
                 let n = m.cfg.n_targets;
-                let (n_t, n_skewt) = match m.cfg.family {
-                    DistFamily::Normal => (0, 0),
-                    DistFamily::StudentT => (n, 0),
-                    DistFamily::SkewT => (0, n),
+                let (n_t, n_skewt, n_ged) = match m.cfg.family {
+                    DistFamily::Normal => (0, 0, 0),
+                    DistFamily::StudentT => (n, 0, 0),
+                    DistFamily::SkewT => (0, n, 0),
+                    DistFamily::Ged => (0, 0, n),
                 };
                 if m.fit.len() != m.cfg.n_targets
                     || m.fit.iter().any(|f| f.k() != 1)
@@ -566,6 +639,8 @@ impl OnlineModel for DistFit {
                     || !m.t.iter().all(TFit::sound)
                     || m.skewt.len() != n_skewt
                     || !m.skewt.iter().all(SkewTFit::sound)
+                    || m.ged.len() != n_ged
+                    || !m.ged.iter().all(GedFit::sound)
                 {
                     return Err(crate::model::damaged(
                         "dist_fit",

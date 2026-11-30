@@ -78,7 +78,7 @@ const MIN_STEP: f64 = 1.0 / 1_073_741_824.0;
 
 /// Why a started GED fit reports less than all it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum GedStatus {
+pub(in crate::dist_fit) enum GedStatus {
     /// Not started, or the trusted share is under a half or the decrement is
     /// above the noise.
     NotConverged,
@@ -259,23 +259,23 @@ fn curvature_at(y: f64, theta: &[f64; 3]) -> [f64; 6] {
 }
 
 impl GedFit {
-    pub(super) fn new() -> Self {
+    pub(in crate::dist_fit) fn new() -> Self {
         Self { w2: 0.0, fit: None }
     }
 
-    pub(super) fn started(&self) -> bool {
+    pub(in crate::dist_fit) fn started(&self) -> bool {
         self.fit.is_some()
     }
 
     /// `(loc, scale, ν)`, once started.
-    pub(super) fn params(&self) -> Option<(f64, f64, f64)> {
+    pub(in crate::dist_fit) fn params(&self) -> Option<(f64, f64, f64)> {
         self.fit
             .as_ref()
             .map(|f| (f.theta[0], libm::exp(f.theta[1]), f.theta[2]))
     }
 
     /// Every sum ages by the row's decay `lam`; the fit does not move.
-    pub(super) fn decay(&mut self, lam: f64) {
+    pub(in crate::dist_fit) fn decay(&mut self, lam: f64) {
         self.w2 *= lam * lam;
         if let Some(f) = &mut self.fit {
             for v in &mut f.c_t {
@@ -290,7 +290,7 @@ impl GedFit {
 
     /// Every learned row's weight, before or after the start: `Σ ω²` takes
     /// its square.
-    pub(super) fn count(&mut self, w: f64) {
+    pub(in crate::dist_fit) fn count(&mut self, w: f64) {
         self.w2 += w * w;
     }
 
@@ -298,7 +298,7 @@ impl GedFit {
     /// `m` has taken it: whether it was taken. The shape starts at
     /// [`NU_START`]; the start's information must pin the scale to a standard
     /// error of at most [`START_SE`].
-    pub(super) fn try_start(&mut self, m: &EwDiag, floc: Option<f64>) -> bool {
+    pub(in crate::dist_fit) fn try_start(&mut self, m: &EwDiag, floc: Option<f64>) -> bool {
         let (hi, lo) = m.mean_pair(0);
         let mean = hi + lo;
         let var = match floc {
@@ -340,7 +340,7 @@ impl GedFit {
     /// Learn the row `y` of weight `w > 0`, the sums already decayed and
     /// `w_before` the weight of the rows before it at the row's decay. A row
     /// whose terms are not finite at the fit is not learned.
-    pub(super) fn learn(&mut self, y: f64, w: f64, w_before: f64, fixed_loc: bool) {
+    pub(in crate::dist_fit) fn learn(&mut self, y: f64, w: f64, w_before: f64, fixed_loc: bool) {
         let Some(st) = &mut self.fit else { return };
         let Some((ll0, sc0)) = eval(y, &st.theta) else {
             return;
@@ -422,7 +422,7 @@ impl GedFit {
 
     /// The fit's standing, read against the target's weight `w_sum`: the
     /// trusted-share decrement, then the shape's Wald test.
-    pub(super) fn status(&self, w_sum: f64, fixed_loc: bool) -> GedStatus {
+    pub(in crate::dist_fit) fn status(&self, w_sum: f64, fixed_loc: bool) -> GedStatus {
         let Some(st) = &self.fit else {
             return GedStatus::NotConverged;
         };
@@ -459,7 +459,7 @@ impl GedFit {
 
     /// Whether the state's numbers are of a shape and kind a fit can hold:
     /// a restored file's check.
-    pub(super) fn sound(&self) -> bool {
+    pub(in crate::dist_fit) fn sound(&self) -> bool {
         self.fit
             .as_ref()
             .is_none_or(|f| (NU_MIN..=NU_MAX).contains(&f.theta[2]) && f.w_t >= 0.0)

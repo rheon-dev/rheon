@@ -291,3 +291,37 @@ fn bad_settings_are_refused() {
         assert!(DistFit::new(c).is_err());
     }
 }
+
+/// The GED family, one target, no decay: a shuffled quantile grid of a heavy
+/// GED is recovered, its shape reported in the shape slot, and identified.
+#[test]
+fn the_ged_family_recovers_its_fit_and_reports_its_shape() {
+    let cfg = DistFitCfg {
+        n_targets: 1,
+        family: DistFamily::Ged,
+        decay: Decay::Halflife(f64::INFINITY),
+        min_weight: 0.0,
+        quantiles: vec![0.05, 0.5, 0.95],
+        es_levels: vec![0.05],
+        floc: None,
+    };
+    let mut m = DistFit::new(cfg).unwrap();
+    let n = 4_000usize;
+    let mut last = None;
+    for i in 0..n {
+        let k = (i * 7919) % n;
+        let y = 1.0 + 2.0 * ged::ppf((k as f64 + 0.5) / n as f64, 1.2);
+        last = Some(m.step(&[], &[Some(y)], 1.0, 1.0));
+    }
+    let (loc, scale) = m.params(0);
+    let nu = m.nu(0).expect("the GED fit has started");
+    assert!((loc - 1.0).abs() < 0.05, "loc {loc}");
+    assert!((scale - 2.0).abs() < 0.1, "scale {scale}");
+    assert!((nu - 1.2).abs() < 0.1, "ν {nu}");
+    assert_eq!(m.withheld(0), None);
+    // The shape slot follows the scale, as the t's df does.
+    let step = last.unwrap();
+    let per = m.cfg().slots();
+    assert_eq!(per, 4 + 1 + 3 + 1);
+    assert!(step.pred[2].is_finite() && step.pred[2] > 0.0);
+}
