@@ -645,6 +645,21 @@ def specs() -> list[dict]:
             gap_cap=6.0,
             group="g",
         ),
+        # A distribution fit takes no features: its target alone, a t tail and
+        # a shortfall level, on the clock and the group like the rest.
+        rp.spec.dist_fit(
+            "dist_fit",
+            targets=["y0"],
+            family="t",
+            quantiles=[0.05, 0.5],
+            es_levels=[0.05],
+            clock="t",
+            gap_cap=6.0,
+            half_life=25.0,
+            weight="w",
+            group="g",
+            min_weight=4.0,
+        ),
     ]
 
 

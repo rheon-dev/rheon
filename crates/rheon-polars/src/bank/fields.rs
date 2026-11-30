@@ -325,6 +325,7 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             | crate::ModelKind::CorrChange { .. }
             | crate::ModelKind::Bocpd { .. }
             | crate::ModelKind::Audit { .. }
+            | crate::ModelKind::DistFit { .. }
             | crate::ModelKind::Realized { .. }
             | crate::ModelKind::Pca { .. }
             | crate::ModelKind::PowerVariation { .. }

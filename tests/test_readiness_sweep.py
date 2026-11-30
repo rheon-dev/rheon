@@ -225,6 +225,7 @@ def _frame(kind: str) -> pl.DataFrame:
 #: rest write ``coef`` on every row, so the fit is compared on every row.
 NO_COEF = frozenset(
     {
+        "dist_fit",
         "seqtest",
         "bocpd",
         "corrchange",
