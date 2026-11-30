@@ -1460,6 +1460,7 @@ def test_each_kind_takes_every_stream_parameter_but_those_it_refuses():
     assert UNCLOCKED_KINDS == [
         "bandit",
         "deco",
+        "dist_fit",
         "gmm",
         "half_space_trees",
         "hoeffding_tree_classifier",

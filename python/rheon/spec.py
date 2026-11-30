@@ -26,8 +26,8 @@ shows them at work.
     ``features`` alone, ``bandit`` takes ``features``, ``reward`` and ``arm``,
     ``audit`` takes ``columns`` alone, and ``holt``, ``seqtest``, ``ar``,
     ``vector_ar``, ``garch``, ``hawkes``, ``dcc``, ``realized``,
-    ``power_variation``, ``tdigest``, ``ddsketch`` and
-    ``spectral`` take no features: each reads its targets alone. A target
+    ``power_variation``, ``tdigest``, ``ddsketch``, ``spectral`` and
+    ``dist_fit`` take no features: each reads its targets alone. A target
     computed from its own row's columns, such as a return against the mid,
     is a column: make it with Polars' ``with_columns`` before the bank. A log
     ratio ``(pl.col("price_5m") /
@@ -158,7 +158,7 @@ shows them at work.
            ``ar``, ``spectral``, ``sarima``, ``gmm``, ``isotonic``, ``krls``, ``vector_ar``,
            ``dependence``,
            ``hoeffding_tree_classifier``, ``hoeffding_tree_regressor``,
-           ``bandit``, ``half_space_trees``, ``random_cut_forest``
+           ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``
 ``emit_target_weight``
     Why: a row whose target is null teaches that target nothing but still
     adds to the shared ``weight_sum``, so a row can show ``weight_sum`` above

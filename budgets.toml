@@ -2268,7 +2268,7 @@ settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 1.125 }
 withheld_reason_y = { budget = 1.125 }
-withheld_reason_z = { budget = 1.0 }
+withheld_reason_z = { budget = 1.125 }
 
 # --- raises and sign-offs -------------------------------------------------------
 

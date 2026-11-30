@@ -573,6 +573,7 @@ def test_numpy_scalars_are_plain_numbers():
 
 BUILDERS = {
     rp.spec.ewridge: {},
+    rp.spec.dist_fit: dict(features=None),
     rp.spec.rls: {},
     rp.spec.lasso: dict(penalties=[0.1]),
     rp.spec.kalman: dict(coef_half_life=10.0),

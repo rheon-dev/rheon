@@ -1179,6 +1179,13 @@ def stem(
             "smoothed_for",
             "loglik",
             "mahal",
+            "loc",
+            "scale",
+            "df",
+            "lambda",
+            "pit",
+            "log_score",
+            "withheld_reason",
         ):
             if base == f"{pre}_{t}":
                 return f"{pre}_<t>"

@@ -498,6 +498,7 @@ def describe_api(cli: Path | None = None) -> str:
         ),
         ("half_space_trees", dict(features=["x0", "x1"])),
         ("random_cut_forest", dict(features=["x0", "x1"])),
+        ("dist_fit minimal", dict(targets=["y"], half_life=50.0)),
     ]:
         # An audit predicts nothing to withhold, and refuses a min_weight
         # (review 6, F-10).
@@ -1033,6 +1034,7 @@ ENUM_PROBES: list[
         {"known": {"initial_level": 1.0, "initial_trend": 0.0}},
     ),
     ("garch.dist", "garch", {}, "model.dist", "word"),
+    ("dist_fit.family", "dist_fit", {}, "model.family", "word"),
     # `"none"` runs no margin, so the margins' start is dropped for it.
     (
         "dcc.margins",

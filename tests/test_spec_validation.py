@@ -857,7 +857,7 @@ def test_fit_intercept_is_inert_on_every_kind_without_an_intercept():
         "hoeffding_tree_regressor",
         "sarima",
     }
-    assert len(inert) == 31, sorted(inert)
+    assert len(inert) == 32, sorted(inert)
 
     def run(name, flag):
         spec = {**_build(name), "fit_intercept": flag}

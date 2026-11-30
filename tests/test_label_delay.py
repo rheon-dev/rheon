@@ -1191,6 +1191,9 @@ STATE_READS: dict[str, frozenset[str]] = {
     # A variance and its forecast read the state alone; the standardized
     # residual reads the row's own target.
     "garch": frozenset({"var_y", "var_h5_y", "var_sum_h5_y"}),
+    # The location, scale and withheld reason read the fit the learned rows
+    # have made; the PIT and the log-score read the row's own target.
+    "dist_fit": frozenset({"loc_y", "scale_y", "withheld_reason_y"}),
     # The pairs' correlations read the state alone; the log-density reads
     # the row's own targets.
     "dcc": frozenset({"corr_y_x0"}),
@@ -1560,6 +1563,8 @@ DOUBLED: dict[str, dict] = {
     "garch": {},
     # The same: its recursion steps once a row, in the rows' order.
     "dcc": {},
+    # Its fit steps once a learned row, in the rows' order, as `garch`'s does.
+    "dist_fit": {},
     # A digest of the same rows, added in the same order.
     "tdigest": {},
     # A sketch of the same rows' buckets.
