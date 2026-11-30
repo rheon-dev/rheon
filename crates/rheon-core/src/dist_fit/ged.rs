@@ -131,5 +131,7 @@ pub(crate) fn lower_es(alpha: f64, nu: f64) -> f64 {
     -ratio
 }
 
+pub(super) mod fit;
+
 #[cfg(test)]
 mod tests;
