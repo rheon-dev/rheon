@@ -5490,6 +5490,17 @@ pub fn all() -> Vec<Case> {
         // started (its four parameters, the surrogate's gradient and
         // curvature, the moments and squared weights), the second, joined
         // late, still on its moments with no fit.
+        // PLAN 558 part 5: the GED fit, a target started and learning, the
+        // second joined late and still on its moments.
+        case!(
+            "dist_fit_ged",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_ged_cfg(None)).unwrap(),
+            0,
+            Targets::JoiningFrom(2, 50),
+            60
+        ),
         case!(
             "dist_fit_skewt",
             "DistFit",
@@ -5576,6 +5587,14 @@ fn dist_fit_cfg(floc: Option<f64>) -> DistFitCfg {
 fn dist_fit_t_cfg(floc: Option<f64>) -> DistFitCfg {
     DistFitCfg {
         family: DistFamily::StudentT,
+        decay: Decay::Halflife(200.0),
+        ..dist_fit_cfg(floc)
+    }
+}
+
+fn dist_fit_ged_cfg(floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        family: DistFamily::Ged,
         decay: Decay::Halflife(200.0),
         ..dist_fit_cfg(floc)
     }

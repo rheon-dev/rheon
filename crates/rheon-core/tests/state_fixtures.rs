@@ -1796,7 +1796,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 292] = [
+    const FORMS: [(&str, &[&str]); 299] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2557,6 +2557,30 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("gmm_buffer", &["model", "Gmm", "buf_w"]),
         ("gmm_buffer", &["model", "Gmm", "last_fit"]),
         ("gmm_buffer", &["model", "Gmm", "last_fewer"]),
+        // PLAN 558 part 5: the GED fit: a started target's anchor, trusted sums and
+        // fit, a late target still on its weight.
+        ("dist_fit_ged", &["model", "DistFit", "ged", "0", "w2"]),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "0", "fit", "w_t"],
+        ),
+        ("dist_fit_ged", &["model", "DistFit", "ged", "1", "w2"]),
     ];
     // Capped Hoeffding tree fixtures hold at least one cap-deactivated leaf.
     {
