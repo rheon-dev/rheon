@@ -22,7 +22,7 @@ def realized(
     window_size: float | Duration | None = None,
     closed: Literal["right", "both"] = "right",
     lm_window_rows: int | None = None,
-    lm_confidence: float = 0.99,
+    lm_alpha: float = 0.01,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Realized volatility and the jump tests on it, for each target, one
@@ -89,9 +89,9 @@ def realized(
         than 3 returns holds none. It is no warm-up: before ``K - 1``
         returns the mean is of the products there are. Default none: the
         volatility is read from the measures' own window or decay.
-    ``lm_confidence``
-        The confidence of Lee and Mykland's jump flag, above 0 and below 1.
-        Default 0.99.
+    ``lm_alpha``
+        The significance of Lee and Mykland's jump flag, above 0 and below 1:
+        the test's confidence is ``1 - lm_alpha``. Default 0.01.
     ``max_state_bytes``
         The bytes a group's state may hold, a window's rows included.
         ``window_rows`` and ``lm_window_rows`` fix the size, so it is checked
@@ -130,7 +130,7 @@ def realized(
         times it is a standard normal without a jump, a z-score. Null where
         the row has no return or the volatility is 0.
     ``lm_jump_<t>``
-        Per target: whether ``lm`` is a jump at confidence ``lm_confidence``, by
+        Per target: whether ``lm`` is a jump at significance ``lm_alpha``, by
         the paper's test (below). Null where ``lm`` is.
     ``weight_sum``
         The weight the model has accumulated before the row and before the
@@ -145,7 +145,7 @@ def realized(
     the problem for a window beside a decay, ``window_rows`` of 0 or past
     ``max_state_bytes``, ``window_size`` not finite or not above 0, both
     windows, ``closed="both"`` without ``window_size``, ``lm_window_rows`` below
-    3, ``lm_confidence`` not in ``(0, 1)``, and a ``max_state_bytes`` of 0 or past
+    3, ``lm_alpha`` not in ``(0, 1)``, and a ``max_state_bytes`` of 0 or past
     64 MiB.
 
     .. rubric:: The update
@@ -180,9 +180,9 @@ def realized(
 
         C_n = sqrt(2 ln n)/c - (ln π + ln ln n) / (2 c sqrt(2 ln n))
         S_n = 1 / (c sqrt(2 ln n))
-        lm_jump = (|lm| - C_n) / S_n > -ln(-ln lm_confidence)
+        lm_jump = (|lm| - C_n) / S_n > -ln(-ln(1 - lm_alpha))
 
-    ``lm_confidence = 0.99`` is a test at 1%, ``-ln(-ln 0.99) = 4.6001``. ``n``
+    ``lm_alpha = 0.01`` is a test at 1%, ``-ln(-ln 0.99) = 4.6001``. ``n``
     is the target's own count of returns, the ``n`` of the other measures,
     so the threshold is that of the stretch they are measured over; the
     flag is null where ``n`` is 1 or less, where ``C_n`` has no value.
@@ -241,6 +241,6 @@ def realized(
         model["closed"] = closed
     if lm_window_rows is not None:
         model["lm_window_rows"] = lm_window_rows
-    if lm_confidence != 0.99:
-        model["lm_confidence"] = lm_confidence
+    if lm_alpha != 0.01:
+        model["lm_alpha"] = lm_alpha
     return _common(name, model, targets=targets, features=[], **common)

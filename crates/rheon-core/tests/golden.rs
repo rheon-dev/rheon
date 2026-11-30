@@ -553,7 +553,7 @@ fn glm_golden() {
         min_weight: 3.0,
         refit_rows: 15,
         refit_clock: None,
-        step_cap: f64::INFINITY,
+        max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
     })
@@ -577,7 +577,7 @@ fn glm_cap_golden() {
         min_weight: 3.0,
         refit_rows: 0,
         refit_clock: None,
-        step_cap: 0.5,
+        max_step: 0.5,
         max_state_bytes: None,
         adaptive_refit: false,
     })
@@ -1021,7 +1021,7 @@ fn realized_golden() {
         window_clock: None,
         closed: WindowClosed::Right,
         lm_window_rows: Some(10),
-        lm_confidence: 0.99,
+        lm_alpha: 0.01,
         max_state_bytes: None,
     };
     let got = all(&mut Realized::new(cfg.clone()).unwrap());
@@ -1187,6 +1187,31 @@ fn vector_ar_golden() {
     check("vector_ar", &got, GOLDEN_VECTOR_AR);
 }
 
+/// `gmm` on the same stream's two features, one full component under decay:
+/// the row's log-density and Mahalanobis distance at the signature's rows,
+/// then the fitted mean and covariance. The stream's features are
+/// independent noise, so one component is what it holds; two would never
+/// start (`cluster/gmm_tests.rs` holds two on separated rows).
+#[test]
+fn gmm_golden() {
+    let mut m = Gmm::new(GmmCfg {
+        decay: Decay::Halflife(40.0),
+        ..GmmCfg::new(2, 1, GmmCovariance::Full)
+    })
+    .unwrap();
+    let mut got = signature(&mut m, 1);
+    let p = m.parameters().unwrap();
+    got.extend(&p.means);
+    got.extend(&p.covs);
+    let mut d = Gmm::new(GmmCfg {
+        decay: Decay::Halflife(40.0),
+        ..GmmCfg::new(2, 1, GmmCovariance::Diag)
+    })
+    .unwrap();
+    got.extend(signature(&mut d, 2));
+    check("gmm", &got, GOLDEN_GMM);
+}
+
 /// `spectral` on the same stream's target: its power at three frequencies
 /// under decay, its null target and its gap among the rows. Held to the
 /// golden tolerance, not the bit: the decay factor is the platform's
@@ -1230,6 +1255,49 @@ fn spectral_rows(decay: Decay) -> Vec<f64> {
     let mut got = signature_of(&mut m, 1, false);
     got.extend(&m.powers()[0]);
     got
+}
+
+/// `sarima` on the same stream, its two paths: the exact filter at given
+/// parameters, an ARIMA(1,1,1) with a seasonal autoregression at a season
+/// of 4 and the two features as regressors; and the estimator, an AR(1)
+/// with the regressors whose start is gated at a loose bound so it opens
+/// inside the stream, then its fit at the end. The null target is a slot
+/// not observed, and the gap of 25 clock units is 25 slots predicted
+/// through.
+#[test]
+fn sarima_golden() {
+    let cfg = |order, seasonal_order, params, estimate| SarimaCfg {
+        n_targets: 1,
+        n_features: 2,
+        order,
+        seasonal_order,
+        params,
+        spacing: 1.0,
+        min_weight: 0.0,
+        max_state_bytes: None,
+        estimate,
+    };
+    let given = SarimaParams {
+        exog: vec![1.5, -0.75],
+        ar: vec![0.3],
+        ma: vec![0.2],
+        seasonal_ar: vec![0.1],
+        seasonal_ma: vec![],
+        sigma2: 0.01,
+    };
+    let mut m = Sarima::new(cfg([1, 1, 1], [1, 0, 0, 4], vec![given], None)).unwrap();
+    let mut got = signature(&mut m, 0);
+    let estimate = SarimaEstimate {
+        // The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold
+        // at the default max_se.
+        max_se: 1e3,
+        ..SarimaEstimate::default()
+    };
+    let mut m = Sarima::new(cfg([1, 0, 0], [0, 0, 0, 0], vec![], Some(estimate))).unwrap();
+    got.extend(signature(&mut m, 0));
+    let fit = m.params(0).expect("the start opens inside the stream");
+    got.extend(fit.exog.iter().chain(&fit.ar).chain([&fit.sigma2]));
+    check("sarima", &got, GOLDEN_SARIMA);
 }
 
 /// `expectile` on the same stream: an upper expectile under decay whose
@@ -1302,14 +1370,14 @@ fn garch_signature(vol: GarchVol, dist: GarchDist, targeting: bool) -> Vec<f64> 
         dist,
         truncation: fig.then_some(20),
         variance_targeting: targeting,
-        start_rows: if fig { 2000 } else { 50 },
-        start_span: None,
+        warm_rows: if fig { 2000 } else { 50 },
+        warm_span: None,
         horizons: if vol == GarchVol::Egarch {
             Vec::new()
         } else {
             vec![4]
         },
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: Some(if fig { 40_000 } else { 1700 }),
         adaptive_start: false,
@@ -1367,7 +1435,7 @@ fn ddsketch_golden() {
     for (rows, clock) in [(None, None), (Some(40), None), (None, Some(80.0))] {
         let mut m = DdSketchModel::new(DdSketchModelCfg {
             n_targets: 1,
-            alpha: 0.01,
+            relative_accuracy: 0.01,
             levels: vec![0.05, 0.25, 0.95],
             window_rows: rows,
             window_clock: clock,
@@ -1746,7 +1814,7 @@ fn dependence_decayed_golden() {
 fn ddsketch_decayed_golden() {
     let mut m = DdSketchModel::new(DdSketchModelCfg {
         n_targets: 1,
-        alpha: 0.01,
+        relative_accuracy: 0.01,
         levels: vec![0.05, 0.25, 0.95],
         window_rows: None,
         window_clock: None,
@@ -1826,10 +1894,10 @@ fn garch_realistic(vol: GarchVol, dist: GarchDist, targeting: bool, ys: &[f64]) 
         dist,
         truncation: None,
         variance_targeting: targeting,
-        start_rows: 2000,
-        start_span: None,
+        warm_rows: 2000,
+        warm_span: None,
         horizons: vec![5, 1],
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -2014,10 +2082,10 @@ fn dcc_signature(
             dist: GarchDist::Normal,
             truncation: None,
             variance_targeting: false,
-            start_rows: 300,
-            start_span: None,
+            warm_rows: 300,
+            warm_span: None,
             horizons: Vec::new(),
-            max_horizon_work: None,
+            max_forecast_work: None,
             min_weight: 0.0,
             max_state_bytes: None,
             n_inputs: 0,
@@ -2025,8 +2093,8 @@ fn dcc_signature(
         }),
         params,
         decay,
-        start_rows: 200,
-        start_span: None,
+        warm_rows: 200,
+        warm_span: None,
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -2163,6 +2231,7 @@ fn ew_cov_golden() {
         window: None,
         window_every: None,
         max_rows_between_snapshots: None,
+        shrinkage: None,
     })
     .unwrap();
     check("ew_cov", &signature(&mut m, 4), GOLDEN_EW_COV);
@@ -2299,6 +2368,7 @@ fn ew_class_cfg(covariance: Covariance) -> EwClassCfg {
         window: None,
         window_every: None,
         max_rows_between_snapshots: None,
+        shrinkage: None,
     }
 }
 
@@ -2796,6 +2866,7 @@ fn ew_cov_paths_golden() {
         window: None,
         window_every: None,
         max_rows_between_snapshots: None,
+        shrinkage: None,
     };
     // Slots: corr, then lag_corr per lag and ordered pair; slot 3 is lag 1's
     // (x0, x1).
@@ -3044,7 +3115,7 @@ fn bandit_signature(policy: BanditPolicy) -> Vec<f64> {
         policy,
         alpha: 1.0,
         epsilon: 0.2,
-        l2: 1.0,
+        ridge: 1.0,
         fit_intercept: true,
         decay: Decay::Halflife(20.0),
         min_weight: 2.0,
@@ -3087,7 +3158,7 @@ fn bandit_lints_golden() {
 fn bandit_eps_greedy_golden() {
     check(
         "bandit_eps_greedy",
-        &bandit_signature(BanditPolicy::EpsGreedy),
+        &bandit_signature(BanditPolicy::EpsilonGreedy),
         GOLDEN_BANDIT_EPS_GREEDY,
     );
 }
@@ -3835,6 +3906,19 @@ const GOLDEN_PA_BOX: &[f64] = &[0.5262123538733023, 1.6796740252199436, 0.156626
 // Regenerated for task 278 (D-H, 2026-10-26): a row takes the larger of the
 // weighted line fit's gains and the textbook's, so the warm-up is the line
 // fit, where the weighted means pinned the trend to the first observation.
+const GOLDEN_SARIMA: &[f64] = &[
+    0.12945123562839456,
+    2.201818698115,
+    -0.0006974711280243184,
+    0.14105475476248386,
+    2.150765633195179,
+    -0.006261180310039083,
+    1.5220234589688477,
+    -0.742189446808477,
+    0.9261228002307538,
+    0.010217910240768178,
+];
+
 const GOLDEN_AR: &[f64] = &[
     0.20651737786601188,
     2.183823230103924,
@@ -5607,7 +5691,7 @@ fn moments_and_variations_below_the_bound_did_not_move() {
         window_clock: None,
         closed: WindowClosed::Right,
         lm_window_rows: Some(30),
-        lm_confidence: 0.99,
+        lm_alpha: 0.01,
         max_state_bytes: None,
     };
     let realized_forms = [
@@ -5693,14 +5777,14 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     }
     // Named-msgpack state digests for ewm_moments (first 3) and realized
     // (next 3) reflect renamed config fields (`emit_se`, `lm_window_rows`,
-    // `lm_confidence`); power_variation (last 3) is unchanged.
+    // `lm_alpha`); power_variation (last 3) is unchanged.
     let want: [u64; 9] = [
         0x0c4f_7464_eb0a_00e3,
         0x44d3_ac4b_e432_812e,
         0x2bcf_daf7_c7c3_a467,
-        0x39eb_6f6e_f795_284d,
-        0x8c6f_22d7_56da_07f1,
-        0xd4fc_abed_5db5_b2b6,
+        0xa193_0f58_a912_05fb,
+        0xc44b_117e_7ce7_857d,
+        0xb6ea_6ab8_b8eb_a208,
         0x6429_c0a1_3949_df3a,
         0xeffe_4f4a_b3e4_ecbc,
         0x4690_528a_0a6d_8c28,
@@ -5794,3 +5878,17 @@ const GOLDEN_DIST_FIT_LOG_SCORE: &[f64] =
     &[-1.042467858404618, -2.9111721140088753, -0.9865599151673602];
 const GOLDEN_DIST_FIT_T: &[f64] = &[f64::NAN, 0.9991329273243061, 0.9231340361574715];
 const GOLDEN_DIST_FIT_SKEWT: &[f64] = &[f64::NAN, 1.0639750328278947, 1.052534080974652];
+const GOLDEN_GMM: &[f64] = &[
+    -1.0729256327750933,
+    -2.4835567358111557,
+    -0.8356447539225859,
+    0.0020349675498298296,
+    0.10258104401329232,
+    0.3441423210807563,
+    -0.032364053365856044,
+    -0.032364053365856044,
+    0.3297016892820652,
+    0.9115068069900879,
+    2.070340820758845,
+    0.29201788667586726,
+];

@@ -312,7 +312,7 @@ PATHS = {
     "hawkes kernel_half_lives": lambda b, kw: "kernel_half_lives" in kw,
     **{
         f"a cadence as a span: {key}": (lambda k: lambda b, kw: k in kw)(key)
-        for key in ("refit_span", "huber_refit_span", "start_span")
+        for key in ("refit_span", "huber_refit_span", "warm_span")
     },
     "garch on returns it starts on": lambda b, kw: b == "garch" and "ra" in kw["targets"],
     "dcc on returns it starts on": lambda b, kw: b == "dcc" and "ra" in kw["targets"],

@@ -99,6 +99,7 @@ FAMILIES: tuple[Family, ...] = (
                 "glm",
                 "holt",
                 "ar",
+                "sarima",
                 "isotonic",
                 "krls",
                 "vector_ar",
@@ -140,7 +141,10 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "clustering",
         "spec",
-        tuple(f"{_SPEC}.{m}" for m in ("kmeans", "micro", "ew_class", "hoeffding_tree_classifier")),
+        tuple(
+            f"{_SPEC}.{m}"
+            for m in ("kmeans", "gmm", "micro", "ew_class", "hoeffding_tree_classifier")
+        ),
     ),
     Family(
         "bandits-anomaly",

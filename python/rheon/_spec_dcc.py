@@ -22,13 +22,13 @@ _SKIPPED_WHEN_ABSENT["dcc"] = frozenset(
         "dist",
         "truncation",
         "variance_targeting",
-        "margin_start_rows",
-        "margin_start_span",
-        "a",
-        "b",
-        "g",
-        "start_rows",
-        "start_span",
+        "margin_warm_rows",
+        "margin_warm_span",
+        "alpha",
+        "beta",
+        "gamma",
+        "warm_rows",
+        "warm_span",
         "max_state_bytes",
     }
 )
@@ -45,13 +45,13 @@ def dcc(
     dist: Literal["normal", "t", "skewt"] = "normal",
     truncation: int | None = None,
     variance_targeting: bool = False,
-    margin_start_rows: int | None = None,
-    margin_start_span: float | Duration | None = None,
-    a: float | None = None,
-    b: float | None = None,
-    g: float | None = None,
-    start_rows: int | None = None,
-    start_span: float | Duration | None = None,
+    margin_warm_rows: int | None = None,
+    margin_warm_span: float | Duration | None = None,
+    alpha: float | None = None,
+    beta: float | None = None,
+    gamma: float | None = None,
+    warm_rows: int | None = None,
+    warm_span: float | Duration | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """The full correlation matrix of several return series, moving every
@@ -79,7 +79,7 @@ def dcc(
 
     ``asymmetric``
         The asymmetric model (ADCC), whose correlations also answer joint
-        negative returns, through a third parameter ``g``. Default False.
+        negative returns, through a third parameter ``gamma``. Default False.
     ``margins``
         ``"garch"``, the default: each target is a return series,
         standardized by its own GARCH model (the parameters below, as
@@ -89,29 +89,30 @@ def dcc(
         The margins' process, innovations, FIGARCH lags and variance
         targeting, as :func:`garch` takes them. Refused with
         ``margins="none"``.
-    ``margin_start_rows``, ``margin_start_span``
-        The margins' start, as :func:`garch`'s ``start_rows`` and
-        ``start_span``. Adaptive doubling from 64 rows by default.
-    ``a``, ``b``, ``g``
-        The parameters, given: held rather than learned. Give ``a`` and
-        ``b``, and ``g`` for the asymmetric model, or none of them. ``a + b``
-        must be at most ``1 - 1e-4``; with ``g``, the model holds ``a + b +
-        δ g`` at that bound as the targets move (see the update).
-    ``start_rows``
+    ``margin_warm_rows``, ``margin_warm_span``
+        The margins' start, as :func:`garch`'s ``warm_rows`` and
+        ``warm_span``. Adaptive doubling from 64 rows by default.
+    ``alpha``, ``beta``, ``gamma``
+        The parameters, given: held rather than learned. Give ``alpha`` and
+        ``beta``, and ``gamma`` for the asymmetric model, or none of them.
+        ``alpha + beta`` must be at most ``1 - 1e-4``; with ``gamma``, the
+        model holds ``α + β + δ γ`` at that bound as the targets move (see
+        the update).
+    ``warm_rows``
         The rows the correlation's start buffers before its first fit
         attempt, after the margins' start: the targets are their means, and
         the parameters their batch quasi-likelihood's maximum. They report
-        no correlation. At least 1: when neither ``start_rows`` nor
-        ``start_span`` is given, the stage uses adaptive doubling from
+        no correlation. At least 1: when neither ``warm_rows`` nor
+        ``warm_span`` is given, the stage uses adaptive doubling from
         ``max(64, next_power_of_two(2 * k))`` rows for ``k`` series, waiting
         on the evidence rather than a fixed count. The start requires
         Kish effective sample size above ``k`` with a positive definite
         ``Q̄``; for learned parameters its fit is withheld
         (``withheld_reason`` ``not_identified``) until its likelihood-ratio
         statistic against constant correlation reaches χ² at 0.999 (13.8 for
-        ``a`` and ``b``, 16.3 with ``g``), its projected Newton gain is at
-        most ``10⁻⁶`` nats, shock feedback ``a + δ g > 0`` holds, the expected
-        Fisher-information standard errors of ``a``, ``b`` (and ``δ g`` for
+        ``alpha`` and ``beta``, 16.3 with ``gamma``), its projected Newton gain is at
+        most ``10⁻⁶`` nats, shock feedback ``α + δ γ > 0`` holds, the expected
+        Fisher-information standard errors of ``alpha``, ``beta`` (and ``δ γ`` for
         ADCC) at Kish's count are each at most ``1 / (2 √χ²₁(0.999)) ≈ 0.152``,
         and the positive intercept satisfies ``SE(ln(1 - P)) ≤ 2``. A start that fails any
         check keeps its rows and fits again once as many new rows have come
@@ -119,13 +120,13 @@ def dcc(
         then the latest rows it holds. No count of tries ends the wait.
         Under a decay give a half-life several times these rows: the rows'
         weights decay to the last, so the evidence a buffer holds stops
-        growing. Refused beside ``start_span``.
-    ``start_span``
+        growing. Refused beside ``warm_span``.
+    ``warm_span``
         The correlation's start as a span of the clock in place of
-        ``start_rows``: a number of the clock column's units, or a duration
+        ``warm_rows``: a number of the clock column's units, or a duration
         such as ``"1d"`` on a temporal clock. It closes at the first row at
         or past the span from its first row; a refit waits, as under
-        ``start_rows``, for as many new rows as the try before held.
+        ``warm_rows``, for as many new rows as the try before held.
     ``max_state_bytes``
         The bytes a group's state may hold, both starts' buffers included.
         A spec whose state is past it is refused; a first span is checked as
@@ -140,7 +141,7 @@ def dcc(
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#dcc>`_
     gives each field's type and when it is null:
 
-    ``variance_<t>``
+    ``var_<t>``
         With margins, per target: the GARCH variance of the row's return
         given the rows before it. Null before the margin's start.
     ``corr_<a>_<b>``
@@ -155,7 +156,7 @@ def dcc(
     ``settled_frac``, ``withheld_reason``
         As every model reports them (:mod:`rheon.spec`).
     ``coef``
-        After the row: ``a``, ``b`` and, for the asymmetric model, ``g``.
+        After the row: ``alpha``, ``beta`` and, for the asymmetric model, ``gamma``.
         Null before the start of a learned model. :func:`coef_index` names
         them.
 
@@ -165,8 +166,8 @@ def dcc(
     ``features``, which this model does not take; and ``ValueError`` naming
     the problem for fewer than two targets, ``margins`` not one of the words
     above or ``"none"`` beside a margin's parameter, a margin's parameter
-    :func:`garch` refuses, some of ``a``, ``b`` and ``g`` but not all, ``g``
-    without ``asymmetric``, a negative parameter or ``a + b`` past
+    :func:`garch` refuses, some of ``alpha``, ``beta`` and ``gamma`` but not all,
+    ``gamma`` without ``asymmetric``, a negative parameter or ``alpha + beta`` past
     ``1 - 1e-4``, a start below its floor or given both ways, and a state
     past ``max_state_bytes``.
 
@@ -177,14 +178,14 @@ def dcc(
 
     .. code-block:: text
 
-        Q_{t+1} = (1 - a - b) Q̄ - g N̄ + a z_t z_tᵀ + g n_t n_tᵀ + b Q_t
+        Q_{t+1} = (1 - α - β) Q̄ - γ N̄ + α z_t z_tᵀ + γ n_t n_tᵀ + β Q_t
         R_t     = diag(Q_t)^(-1/2) Q_t diag(Q_t)^(-1/2)
         Q̄ ← Q̄ + (w/W) (z zᵀ - Q̄),   N̄ ← N̄ + (w/W) (n nᵀ - N̄),   W ← λ W + w
 
-    ``g = 0`` is DCC(1,1). The parameters are held in ``a, b, g ≥ 0`` and
-    ``a + b + δ g ≤ 1 - 1e-4``, ``δ`` the largest eigenvalue of
-    ``Q̄^(-1/2) N̄ Q̄^(-1/2)``: exactly where the intercept ``(1 - a - b) Q̄ -
-    g N̄`` is positive semi-definite, so every ``Q_t`` is positive definite,
+    ``γ = 0`` is DCC(1,1). The parameters are held in ``α, β, γ ≥ 0`` and
+    ``α + β + δ γ ≤ 1 - 1e-4``, ``δ`` the largest eigenvalue of
+    ``Q̄^(-1/2) N̄ Q̄^(-1/2)``: exactly where the intercept ``(1 - α - β) Q̄ -
+    γ N̄`` is positive semi-definite, so every ``Q_t`` is positive definite,
     and where a covariance-stationary ``Q_t`` exists given innovations with
     a finite fourth moment. A GARCH margin with Student-t degrees of freedom
     at or below 4 has none, and the bank says so once. Learned, each row of
@@ -208,19 +209,19 @@ def dcc(
     .. rubric:: Example
 
     This code simulates two series whose correlation follows a DCC at
-    ``(a, b) = (0.04, 0.93)``, and prints the fit after 20,000 rows:
+    ``(alpha, beta) = (0.04, 0.93)``, and prints the fit after 20,000 rows:
 
     .. code-block:: python
 
         import numpy as np
 
         rng = np.random.default_rng(3)
-        a, b, qbar = 0.04, 0.93, np.array([[1.0, 0.5], [0.5, 1.0]])
+        alpha, beta, qbar = 0.04, 0.93, np.array([[1.0, 0.5], [0.5, 1.0]])
         q, rows = qbar.copy(), []
         for _ in range(20_000):
             d = np.sqrt(np.diag(q))
             z = np.linalg.cholesky(q / np.outer(d, d)) @ rng.standard_normal(2)
-            q = (1 - a - b) * qbar + a * np.outer(z, z) + b * q
+            q = (1 - alpha - beta) * qbar + alpha * np.outer(z, z) + beta * q
             rows.append(z)
         z = np.array(rows)
         pl.DataFrame({"x": z[:, 0], "y": z[:, 1]}).write_parquet("z.parquet")
@@ -231,13 +232,13 @@ def dcc(
         bank = rp.ModelBank([model])
         bank.fit(pl.scan_parquet("z.parquet"))
         coef = {row["term"]: row["coef"] for row in bank.coef().iter_rows(named=True)}
-        print(f"a: true 0.04, found {coef['a']:.2f}")
-        print(f"b: true 0.93, found {coef['b']:.2f}")
+        print(f"alpha: true 0.04, found {coef['alpha']:.2f}")
+        print(f"beta: true 0.93, found {coef['beta']:.2f}")
 
     .. code-block:: text
 
-        a: true 0.04, found 0.04
-        b: true 0.93, found 0.93
+        alpha: true 0.04, found 0.04
+        beta: true 0.93, found 0.93
 
     .. rubric:: See also
 
@@ -258,13 +259,13 @@ def dcc(
 
     **Two stages.** As in the batch method, the margins' estimation error
     is not carried into the correlation's: the quasi-likelihood is the
-    second stage's alone. When neither ``start_rows`` nor ``start_span`` is
+    second stage's alone. When neither ``warm_rows`` nor ``warm_span`` is
     given, adaptive doubling starts from ``max(64, next_power_of_two(2 k))``
     rows and doubles until Kish effective sample size exceeds ``k``, ``Q̄``
     is well-conditioned, the LR test and projected Newton gain pass, and the
     conservative Bollerslev-Wooldridge QML sandwich standard errors clear
     ``max_se ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076``,
-    ``SE(ln(a + δ g)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608``, and ``SE(ln(1 - P)) ≤ 2``.
+    ``SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608``, and ``SE(ln(1 - P)) ≤ 2``.
     """
     model: dict[str, Any] = {"type": "dcc"}
     # Each absent when not given, as the Rust spec leaves it out, so a bank
@@ -281,15 +282,15 @@ def dcc(
         model["truncation"] = truncation
     if variance_targeting:
         model["variance_targeting"] = True
-    if margin_start_rows is not None:
-        model["margin_start_rows"] = margin_start_rows
-    if margin_start_span is not None:
-        model["margin_start_span"] = margin_start_span
-    for key, value in (("a", a), ("b", b), ("g", g)):
+    if margin_warm_rows is not None:
+        model["margin_warm_rows"] = margin_warm_rows
+    if margin_warm_span is not None:
+        model["margin_warm_span"] = margin_warm_span
+    for key, value in (("alpha", alpha), ("beta", beta), ("gamma", gamma)):
         if value is not None:
             model[key] = value
-    if start_rows is not None:
-        model["start_rows"] = start_rows
-    if start_span is not None:
-        model["start_span"] = start_span
+    if warm_rows is not None:
+        model["warm_rows"] = warm_rows
+    if warm_span is not None:
+        model["warm_span"] = warm_span
     return _common(name, model, targets=targets, features=[], **common)

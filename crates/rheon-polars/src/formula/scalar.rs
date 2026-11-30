@@ -5,7 +5,7 @@
 //! The node is read from the compact tree a formula is written in:
 //!
 //! ```text
-//! ["invert", f, equals, lo, hi, {"increasing": true, "xtol": 2e-12, "rtol": 8.88e-16, "detail": false}]
+//! ["invert", f, equals, lo, hi, {"increasing": true, "abs_tol": 2e-12, "rel_tol": 8.88e-16, "detail": false}]
 //! ```
 //!
 //! `f` holds the unknown, the leaf `["unknown"]`; `equals`, `lo` and `hi`
@@ -15,7 +15,7 @@
 //! node is read. `increasing` is required: it is the direction the caller
 //! declares for `f` on the bracket, which names the side of the range a
 //! target lies on and catches a function that is not what was declared.
-//! `xtol` (above 0) and `rtol` (at least four machine epsilons) default to
+//! `abs_tol` (above 0) and `rel_tol` (at least four machine epsilons) default to
 //! `2e-12` and four machine epsilons.
 //!
 //! # The interpreter
@@ -442,7 +442,7 @@ impl Invert {
             ));
         };
         let (mut increasing, mut detail) = (None, false);
-        let (mut xtol, mut rtol) = (rheon_core::DEFAULT_XTOL, rheon_core::MIN_RTOL);
+        let (mut abs_tol, mut rel_tol) = (rheon_core::DEFAULT_ABS_TOL, rheon_core::MIN_REL_TOL);
         for (k, val) in params {
             let flag = || {
                 val.as_bool().ok_or_else(|| {
@@ -464,12 +464,12 @@ impl Invert {
             match k.as_str() {
                 "increasing" => increasing = Some(flag()?),
                 "detail" => detail = flag()?,
-                "xtol" => xtol = number()?,
-                "rtol" => rtol = number()?,
+                "abs_tol" => abs_tol = number()?,
+                "rel_tol" => rel_tol = number()?,
                 other => {
                     return Err(format!(
                         "invert: {other:?} is not one of its parameters, which are increasing, \
-                         xtol, rtol and detail. Remove {other:?}, or correct its name."
+                         abs_tol, rel_tol and detail. Remove {other:?}, or correct its name."
                     ));
                 }
             }
@@ -480,7 +480,7 @@ impl Invert {
              target out of range lies on, and catches a function that is not as declared."
                 .to_string()
         })?;
-        let tol = RootTolerance::new(xtol, rtol).map_err(|e| format!("invert: {e}."))?;
+        let tol = RootTolerance::new(abs_tol, rel_tol).map_err(|e| format!("invert: {e}."))?;
         Ok(Self {
             f,
             equals,
@@ -511,8 +511,8 @@ impl Invert {
             hi,
             {
                 "increasing": self.increasing,
-                "xtol": self.tol.xtol(),
-                "rtol": self.tol.rtol(),
+                "abs_tol": self.tol.abs_tol(),
+                "rel_tol": self.tol.rel_tol(),
                 "detail": self.detail,
             }
         ])

@@ -160,7 +160,7 @@ impl ProfileDef {
     /// The bytes one group's state of this operator holds.
     pub fn bytes(&self) -> u64 {
         if self.harmonics > 0 {
-            harm::gram_bytes(self.terms())
+            harm::gram_bytes(self.terms(), self.keeps_g2())
         } else {
             u64::from(self.bins) * BUCKET_BYTES
         }
@@ -169,6 +169,12 @@ impl ProfileDef {
     /// The harmonic form's terms, `2K + 1`.
     fn terms(&self) -> usize {
         2 * self.harmonics as usize + 1
+    }
+
+    /// Whether the harmonic form keeps `G₂` for a variance's residual
+    /// freedom: for a variance and a standard deviation.
+    fn keeps_g2(&self) -> bool {
+        self.stat != ProfileStat::Mean
     }
 
     /// Whether the buckets keep their rows or a sketch: under a window, or
@@ -185,7 +191,7 @@ impl ProfileDef {
             // Its clock, time, phase, value and weight, and the Gram and
             // moments a front row keeps.
             return if self.window.is_some() {
-                40 + harm::gram_bytes(self.terms())
+                40 + harm::gram_bytes(self.terms(), self.keeps_g2())
             } else {
                 0
             };

@@ -861,7 +861,7 @@ class TestEdgeCases:
                         "scale_ratio_moved",
                         "not_separated",
                         "level_beyond_sample",
-                        "input_negative",
+                        "feature_negative",
                     ]
                 ),
             }
@@ -1076,6 +1076,60 @@ class TestRefusals:
         c = rp.spec.seqtest("c", targets=["y"], a="grid", b="slow")
         with pytest.raises(ValueError, match=r'\["resid_y@h20", "resid_y@h400"\]'):
             rp.ModelBank([grid, sides[1], c])
+
+    def test_a_side_whose_label_waits_needs_a_test_that_waits_as_long(self):
+        # PLAN 584-tr (review item 7): a side's residual on a row needs its
+        # label, which under an embargo of 5 rows is released only 5 rows on.
+        # A test that counted the trial at the row would cross earlier than
+        # a live run could act on: refused, naming the remedy.
+        rng = np.random.default_rng(0)
+        x = rng.standard_normal((400, 2))
+        y = x[:, 0] - 0.5 * x[:, 1] + rng.standard_normal(400)
+        df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
+
+        def sides(**kw):
+            return [
+                rp.spec.ewridge("a", targets=["y"], features=["x0", "x1"], half_life=100.0, **kw),
+                rp.spec.ewridge("b", targets=["y"], features=["x0"], half_life=100.0, **kw),
+            ]
+
+        def test(**kw):
+            return rp.spec.seqtest("c", targets=["y"], a="a", b="b", **kw)
+
+        with pytest.raises(
+            ValueError,
+            match=(
+                r'spec "c": seqtest a = "a" sets embargo=5, so its residual on a row needs a '
+                r'label released only 5 later, but "c" has no embargo .* Set "c"\'s embargo to '
+                r'at least 5, on the same clock as "a"\.'
+            ),
+        ):
+            rp.ModelBank([*sides(embargo=5), test()])
+        with pytest.raises(ValueError, match=r'"c" has the shorter embargo=3'):
+            rp.ModelBank([*sides(embargo=5), test(embargo=3)])
+        # The remedy: the test's own embargo holds each trial to its release.
+        out = rp.ModelBank([*sides(embargo=5), test(embargo=5)]).fit_predict(df)
+        got = unnested(out, "c")
+        trials = (got["wins_a_y"].fill_null(0) + got["wins_b_y"].fill_null(0)).to_numpy()
+        # The trials a live run could have counted at row r: the rows both
+        # sides predicted whose label is released by then (row r releases row
+        # r - 5 before it is predicted), less the ties, which are no trial.
+        ra = out["a"].struct.field("resid_y").abs()
+        rb = out["b"].struct.field("resid_y").abs()
+        decided = ((ra != rb) & ra.is_not_null() & rb.is_not_null()).fill_null(False)
+        released = np.concatenate([[0], np.cumsum(decided.to_numpy())])
+        for r in range(4, 400):
+            assert trials[r] == released[r - 4], r
+        assert trials[200] == 188  # the review's measurement at row 200
+        # With no delay anywhere a label is known at its own row, and the
+        # trial is in the test from the row after it.
+        out = rp.ModelBank([*sides(), test()]).fit_predict(df)
+        got = unnested(out, "c")
+        trials = (got["wins_a_y"].fill_null(0) + got["wins_b_y"].fill_null(0)).to_numpy()
+        ra = out["a"].struct.field("resid_y").abs()
+        rb = out["b"].struct.field("resid_y").abs()
+        decided = ((ra != rb) & ra.is_not_null() & rb.is_not_null()).fill_null(False)
+        assert (trials[1:] == np.cumsum(decided.to_numpy())[:-1]).all()
 
     def test_the_eval_twin_refuses_the_same_things(self):
         df = regression(200, seed=42)

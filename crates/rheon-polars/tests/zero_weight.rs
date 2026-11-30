@@ -227,6 +227,23 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#""targets": ["y", "x1"], "features": ["x0"], "half_life": @50"#,
         ALL,
     ),
+    // Its slots are the clock's: a row of weight 0 counts in no clock, so
+    // it takes no slot. A slot is a row, or a quarter step of a clock, the
+    // stream's own; the bound loose, so the start opens in the stream: this
+    // checks the plumbing, not the accuracy, which the oracle tests hold at
+    // the default max_se.
+    (
+        "sarima",
+        r#"{"type": "sarima", "order": [1, 0, 1], "seasonal_order": [1, 0, 0, 4], "max_se": 1000.0}"#,
+        r#""targets": ["y"], "features": ["x0"]"#,
+        &[Clock::Rows],
+    ),
+    (
+        "sarima",
+        r#"{"type": "sarima", "order": [1, 0, 1], "seasonal_order": [1, 0, 0, 4], "spacing": @0.25, "max_se": 1000.0}"#,
+        r#""targets": ["y"], "features": ["x0"]"#,
+        CLOCKED,
+    ),
     // `hazard_rows`, a count of rows on every clock; `hazard`, the clock
     // time between changepoints on every clock, rows without one (task 547).
     (
@@ -481,31 +498,31 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     ),
     (
         "garch",
-        r#"{"type": "garch", "start_rows": 50, "forecast_rows": [2, 1]}"#,
+        r#"{"type": "garch", "warm_rows": 50, "forecast_rows": [2, 1]}"#,
         r#""targets": ["yg"], "features": []"#,
         ALL,
     ),
     (
         "garch_span",
-        r#"{"type": "garch", "start_span": @20}"#,
+        r#"{"type": "garch", "warm_span": @20}"#,
         r#""targets": ["yg"], "features": []"#,
         ALL,
     ),
     (
         "dcc",
-        r#"{"type": "dcc", "asymmetric": true, "margins": "none", "start_rows": 50}"#,
+        r#"{"type": "dcc", "asymmetric": true, "margins": "none", "warm_rows": 50}"#,
         r#""targets": ["y", "x0"], "features": [], "half_life": @50"#,
         ALL,
     ),
     (
         "dcc_margins",
-        r#"{"type": "dcc", "margin_start_rows": 50, "start_rows": 50}"#,
+        r#"{"type": "dcc", "margin_warm_rows": 50, "warm_rows": 50}"#,
         r#""targets": ["y", "x0"], "features": [], "half_life": "inf""#,
         ALL,
     ),
     (
         "dcc_span",
-        r#"{"type": "dcc", "margins": "none", "start_span": @20}"#,
+        r#"{"type": "dcc", "margins": "none", "warm_span": @20}"#,
         r#""targets": ["y", "x0"], "features": [], "half_life": @80"#,
         ALL,
     ),
@@ -529,7 +546,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     ),
     (
         "ddsketch",
-        r#"{"type": "ddsketch", "alpha": 0.02, "quantiles": [0.05, 0.25, 0.95]}"#,
+        r#"{"type": "ddsketch", "relative_accuracy": 0.02, "quantiles": [0.05, 0.25, 0.95]}"#,
         r#""targets": ["y", "x0"], "features": []"#,
         ALL,
     ),
@@ -621,6 +638,12 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         "glm",
         r#"{"type": "glm", "refit_rows": 60}"#,
         r#""targets": ["yb"], "features": ["x0", "x1"], "half_life": @50"#,
+        ALL,
+    ),
+    (
+        "gmm",
+        r#"{"type": "gmm", "n_components": 1}"#,
+        r#""targets": ["x0"], "features": ["x0", "x1"], "half_life": @50"#,
         ALL,
     ),
     (
@@ -787,19 +810,19 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     ),
     (
         "bandit_linucb",
-        r#"{"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "l2": 1.0, "seed": 7}"#,
+        r#"{"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "ridge": 1.0, "seed": 7}"#,
         r#""targets": ["y", "lab"], "features": ["x0", "x1"], "half_life": @50"#,
         ALL,
     ),
     (
         "bandit_lints",
-        r#"{"type": "bandit", "arms": ["a", "b"], "policy": "lints", "alpha": 0.5, "l2": 1.0, "seed": 7}"#,
+        r#"{"type": "bandit", "arms": ["a", "b"], "policy": "lints", "alpha": 0.5, "ridge": 1.0, "seed": 7}"#,
         r#""targets": ["y", "lab"], "features": ["x0", "x1"], "half_life": @50"#,
         ALL,
     ),
     (
         "bandit_eps_greedy",
-        r#"{"type": "bandit", "arms": ["a", "b"], "policy": "eps_greedy", "epsilon": 0.2, "l2": 1.0, "seed": 7}"#,
+        r#"{"type": "bandit", "arms": ["a", "b"], "policy": "epsilon_greedy", "epsilon": 0.2, "ridge": 1.0, "seed": 7}"#,
         r#""targets": ["y", "lab"], "features": ["x0", "x1"], "half_life": @50"#,
         ALL,
     ),
@@ -1200,7 +1223,7 @@ fn the_garch_specs_start_on_every_clock() {
             let spec = spec_of(&spec_text(name, model, rest, clock));
             let (out, _) = run(&spec, &with_df);
             let v = out
-                .column("variance_yg")
+                .column("var_yg")
                 .unwrap()
                 .as_materialized_series()
                 .clone();

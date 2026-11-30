@@ -1404,3 +1404,63 @@ def test_parent_prior_refusals() -> None:
         rp.ModelBank(
             [rp.spec.ewridge("c", **base, coef_prior="bad", prior_weight=5.0)]
         ).fit_predict(df_bad_len)
+
+
+def test_parent_prior_row_embargo_counts_the_childs_group_rows() -> None:
+    # PLAN 584-tr: without a clock an embargo counts the rows of its spec's
+    # group. A parent pooled over a grouped child's groups releases a label
+    # after that many bank rows, sooner than the child's group does, and its
+    # coefficients pass the label on: on the build before the fix, with two
+    # groups alternating and an embargo of 3, a target moved at row 60
+    # moved the child's predictions from row 63, three rows before row 66,
+    # where the child's own group releases it. That bank is refused, naming
+    # the remedy; the configs it accepts move nothing before the child's
+    # release.
+    rng = np.random.default_rng(0)
+    n, embargo, r = 120, 3, 60
+    x = rng.standard_normal((n, 2))
+    y = x[:, 0] - 0.5 * x[:, 1] + 0.3 * rng.standard_normal(n)
+    g = np.array(["A", "B"] * (n // 2))
+
+    def bank(parent_group: str | None, child_group: str | None) -> rp.ModelBank:
+        common: dict[str, Any] = dict(
+            targets=["y"], features=["x0", "x1"], half_life=50.0, ridge=0.05, embargo=embargo
+        )
+        pk = {} if parent_group is None else {"group": parent_group}
+        ck = {} if child_group is None else {"group": child_group}
+        return rp.ModelBank(
+            [
+                rp.spec.ewridge("p", **common, **pk),
+                rp.spec.ewridge("c", **common, **ck, prior_from="p", prior_weight=5.0),
+            ]
+        )
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            r'spec "c": child sets embargo=3 in rows of its group "g", but prior_from="p" '
+            r"counts its embargo in rows of the whole bank, which pass sooner, .* "
+            r'Give "p" group="g", or give both specs a clock and the embargo in its units\.'
+        ),
+    ):
+        bank(None, "g")
+    with pytest.raises(ValueError, match=r'counts its embargo in rows of group "h"'):
+        bank("h", "g")
+
+    def preds(b: rp.ModelBank, target: np.ndarray) -> np.ndarray:
+        df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": target, "g": g})
+        return b.fit_predict(df)["c"].struct.field("pred_y").to_numpy()
+
+    moved_y = y.copy()
+    moved_y[r] += 100.0
+    for parent_group, child_group in [("g", "g"), ("g", None), (None, None)]:
+        base = preds(bank(parent_group, child_group), y)
+        moved = preds(bank(parent_group, child_group), moved_y)
+        if child_group is None:
+            release = r + embargo
+        else:
+            same = np.flatnonzero(g == g[r])
+            release = int(same[np.searchsorted(same, r) + embargo])
+        # Exact equality, NaN beside NaN as equal (the warm-up predicts none).
+        changed = np.flatnonzero(~((base == moved) | (np.isnan(base) & np.isnan(moved))))
+        assert changed.size and changed[0] == release, (parent_group, child_group, changed[:4])

@@ -113,7 +113,7 @@ fn two_target_model() -> Glm {
         n_targets: 2,
         decay: Decay::Lam(0.5),
         refit_rows: 0,
-        step_cap: 1.0,
+        max_step: 1.0,
         ..cfg_of(GlmFamily::Poisson, 1, 0)
     })
     .unwrap()
@@ -146,7 +146,7 @@ fn a_solve_that_fails_in_a_learned_row_is_counted() {
     let mut m = Glm::new(GlmCfg {
         ridge: 1e-300,
         refit_rows: 0,
-        step_cap: 1.0,
+        max_step: 1.0,
         ..cfg_of(GlmFamily::Poisson, 1, 0)
     })
     .unwrap();
@@ -593,4 +593,98 @@ fn a_row_refused_at_the_cap_is_predicted_where_the_weight_has_reached_the_floor(
     let first = m.step(&data[0].0, &[Some(data[0].1)], 1.0, 1.0);
     assert!(m.state_over_cap().is_some());
     assert!(first.pred[0].is_nan(), "{:?}", first.pred);
+}
+
+/// The adaptive refit's bulk rule, each of its three conditions on both
+/// sides of its threshold. What the bulk determines alone is what a fit its
+/// few high-leverage rows pin fails: 0.94 of 2.82 at the 128-row fit a
+/// Tweedie power of 3 gave with a target near 0, where an outlier's left
+/// the bulk determining 2.96 of 2.99.
+#[test]
+fn the_bulk_rule_needs_the_bulk_to_determine_half_the_fit() {
+    let (n, edf) = (128, 2.815);
+    let need = 16.0 * edf;
+    assert!(bulk_settled(4, n, 128.0, edf, 2.8));
+    // The case it is for: few rows above the cut, every row's weight 1,
+    // and those few determining the fit.
+    assert!(!bulk_settled(4, n, 128.0, edf, 0.94));
+    // Each threshold, at it and just past it.
+    assert!(bulk_settled(4, n, need, edf, 0.5 * edf));
+    assert!(!bulk_settled(4, n, need, edf, 0.5 * edf * (1.0 - 1e-12)));
+    assert!(!bulk_settled(4, n, need * (1.0 - 1e-12), edf, edf));
+    assert!(bulk_settled(6, 120, 128.0, edf, edf));
+    assert!(!bulk_settled(7, 120, 128.0, edf, edf));
+}
+
+/// `edf_of` against its definition, `tr(G (G + r I)⁻¹)`, by the oracle's LU:
+/// a well-determined direction counts about 1, one the ridge dominates
+/// about 0.
+#[test]
+fn the_edf_of_an_information_is_its_trace_against_the_ridge() {
+    // G = [[400, 10, 0], [10, 50, 2], [0, 2, 0.01]], packed lower.
+    let g = [400.0, 10.0, 50.0, 0.0, 2.0, 0.01];
+    let full = [400.0, 10.0, 0.0, 10.0, 50.0, 2.0, 0.0, 2.0, 0.01];
+    let r = 1.0;
+    let mut tr = 0.0;
+    for e in 0..3 {
+        let mut a = full;
+        for i in 0..3 {
+            a[i * 3 + i] += r;
+        }
+        let mut unit = [0.0; 3];
+        unit[e] = 1.0;
+        let col = crate::oracle::solve(&a, &unit);
+        tr += full[e * 3..e * 3 + 3]
+            .iter()
+            .zip(&col)
+            .map(|(p, q)| p * q)
+            .sum::<f64>();
+    }
+    let (mut l, mut v) = (Vec::new(), Vec::new());
+    let got = edf_of(&g, r, 3, &mut l, &mut v).unwrap();
+    assert!((got - tr).abs() <= 1e-13, "{got} against {tr}");
+    assert!(got > 1.9 && got < 2.1, "{got}");
+    // No factor where `G + r I` has a pivot that is not positive.
+    assert!(edf_of(&[1.0, 2.0, 1.0], 0.0, 2, &mut l, &mut v).is_none());
+}
+
+/// A stream whose slopes only three rows of 256 inform: every other row's
+/// features within 0.006 of 0, so the bulk determines the intercept and
+/// those three rows, at a leverage near 1, the two slopes. The bulk's count
+/// rule alone (3 rows of 64 above half the cut, `n_kish` 64 against
+/// `16 · edf`) committed that fit at the check of 64 rows; the bulk alone
+/// determines about 1 of its 2.9 degrees of freedom, so the refit waits for
+/// rows that inform the slopes, and commits once they come.
+#[test]
+fn a_fit_only_its_few_high_leverage_rows_determine_is_not_committed() {
+    let c = GlmCfg {
+        adaptive_refit: true,
+        ..cfg_of(GlmFamily::Poisson, 2, 0)
+    };
+    let row = |i: usize| -> (Vec<f64>, f64) {
+        let x = match i {
+            5 => vec![3.0, 0.0],
+            40 => vec![0.0, 3.0],
+            50 => vec![3.0, 3.0],
+            _ => vec![
+                1e-3 * (((i * 7) % 11) as f64 - 5.0),
+                1e-3 * (((i * 5) % 13) as f64 - 6.0),
+            ],
+        };
+        (x, [1.0, 2.0, 1.0, 3.0, 0.0, 2.0, 1.0][i % 7])
+    };
+    let mut m = Glm::new(c.clone()).unwrap();
+    for i in 0..256 {
+        let (x, y) = row(i);
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    let st = m.refit_status()[0];
+    assert!(!st.done && st.learned == 256, "{st:?}");
+    // Rows whose features spread inform the slopes, and the refit commits.
+    let rest = stream_of(GlmFamily::Poisson, 3, 1024, 93);
+    for (x, y) in &rest {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    let st = m.refit_status()[0];
+    assert!(st.done && !st.failed, "{st:?}");
 }

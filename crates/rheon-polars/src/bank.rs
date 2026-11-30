@@ -2,7 +2,7 @@
 //! state, fan-out over (spec x group) on the bank's pool (pool.rs), versioned
 //! msgpack save/load.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use polars::chunked_array::builder::AnonymousOwnedListBuilder;
@@ -1183,15 +1183,28 @@ type Filled<'s> = Vec<(usize, Sink<'s>)>;
 
 /// What `process` returns: each task's runs, with its spec's index, the
 /// rows the streams closed with, the filled sinks, the run buffers a
-/// task was given or emptied into a sink and did not keep, and any parent
-/// prior captures for specs referenced by downstream `prior_from` children.
+/// task was given or emptied into a sink and did not keep, any parent
+/// prior captures for specs referenced by downstream `prior_from` children,
+/// and the refit reservations the tracked groups returned ([`Released`]).
 type Processed<'s> = (
     Vec<Runs>,
     Vec<ClosedRow>,
     Filled<'s>,
     Vec<Box<ChunkOut>>,
     Vec<(usize, ParentCapture)>,
+    Vec<Released>,
 );
+
+/// A group whose refit finished in the chunk, under a spec whose
+/// reservations are returned (`refit_release`): its spec's index, the chunk
+/// row it finished on ([`usize::MAX`] where the bank did not ask), and the
+/// bytes it had reserved.
+#[derive(Debug, Clone, Copy)]
+struct Released {
+    si: usize,
+    row: usize,
+    bytes: f64,
+}
 
 /// The runs one task hands back, each with its spec's index: usually one,
 /// which is held in the task's result, not in a list of its own (an
@@ -1248,7 +1261,7 @@ fn process<'s>(
     cols: &[SpecColumns],
     formulas: &[Option<FormulaBundle>],
     input_rows: &crate::arrow::InputRows,
-    mut sinks: Vec<Option<Sink<'s>>>,
+    sinks: &mut [Option<Sink<'s>>],
     spares: &mut Spares,
 ) -> Processed<'s> {
     type TaskOut<'s> = (
@@ -1257,6 +1270,7 @@ fn process<'s>(
         Option<(usize, Sink<'s>)>,
         Option<Box<ChunkOut>>,
         Option<(usize, ParentCapture)>,
+        Option<Released>,
     );
     let work: Vec<_> = work
         .into_iter()
@@ -1302,6 +1316,12 @@ fn process<'s>(
                 }
                 _ => Vec::new(),
             };
+            // Whether the bank follows the group's refit reservation, set
+            // for this chunk alone (`refit_release`), and the reservation it
+            // returns if the refit finishes here.
+            let watch = std::mem::take(&mut stream.refit_watch);
+            let mut waiting = watch.track && stream.refit_pending();
+            let mut released: Option<Released> = None;
             // The group's last accepted row in the chunk, which `coef` rides
             // on without a cadence, whichever run or session span it is in.
             let coef_at = crate::stream::last_accepted_for_chunk(
@@ -1357,7 +1377,12 @@ fn process<'s>(
                 let (n_models, n_slots) = (stream.n_models(), stream.n_slots());
                 let run_rows = ChunkOut::run_rows(spec, n_models, n_slots);
                 let mut off = start;
-                for run in idx[start..end].chunks(run_rows) {
+                while off < end {
+                    // While the bank asks which row the group's refit
+                    // finishes on, a row a run: chunk invariance makes it
+                    // the same computation as any other run.
+                    let one = waiting && watch.exact;
+                    let run = &idx[off..end.min(off + if one { 1 } else { run_rows })];
                     let mut out = run_buffers(spare.take(), spec, n_models, n_slots, run.len());
                     let prior_in = sc.prior.as_ref().map(|p| p.view(base + off));
                     let learn = |stream: &mut Stream,
@@ -1402,6 +1427,14 @@ fn process<'s>(
                     match r {
                         Ok(()) => {
                             stream.remember_last(&out);
+                            if waiting && !stream.refit_pending() {
+                                waiting = false;
+                                released = Some(Released {
+                                    si,
+                                    row: if one { run[0] } else { usize::MAX },
+                                    bytes: stream.refit_reservation() as f64,
+                                });
+                            }
                             match sink {
                                 Some(_) => pending = Some(out),
                                 None => outs.push((si, Ok(out))),
@@ -1450,6 +1483,7 @@ fn process<'s>(
                 sink.map(|s| (si, s)),
                 pending.or(spare),
                 capture.map(|c| (si, c)),
+                released,
             )
         },
     );
@@ -1458,14 +1492,16 @@ fn process<'s>(
     let mut filled = Vec::new();
     let mut left = Vec::new();
     let mut captures = Vec::new();
-    for (o, c, s, l, cap) in per_task {
+    let mut released = Vec::new();
+    for (o, c, s, l, cap, r) in per_task {
         outs.push(o);
         closed.extend(c);
         filled.extend(s);
         left.extend(l);
         captures.extend(cap);
+        released.extend(r);
     }
-    (outs, closed, filled, left, captures)
+    (outs, closed, filled, left, captures, released)
 }
 
 /// A sink for each spec that one stream serves in this work -- no group, or
@@ -1677,12 +1713,13 @@ use refusals::over_budget_message;
 pub(crate) use refusals::{CLOCK_ORDER_HOW_TO, clock_amount};
 use refusals::{backwards_clock, non_finite_step, over_budget, over_state_cap};
 
-/// Drop the streams a refused chunk materialized, `(spec index, key)` each.
-/// A new group's Huber refit buffers against its spec's `refit_budget`
-/// (docs/PLAN.md task 277): reserve the most they can hold
+/// A new group's refit buffers against its spec's `refit_budget`
+/// (docs/PLAN.md task 277), under a spec that keeps each reservation for
+/// the bank's life: reserve the most they can hold
 /// ([`Stream::refit_reservation`]), or, where that would pass the budget,
 /// give the group's refits up, count it in `summary()`'s
-/// `refit_given_up`, and raise the notice once a bank.
+/// `refit_given_up`, and raise the notice once a bank. A spec that returns
+/// them is `refit_release`'s.
 fn reserve_refits(
     spec: &Spec,
     key: &GroupKey,
@@ -1703,6 +1740,24 @@ fn reserve_refits(
         *reserved += need;
         return;
     }
+    give_up_refits(spec, key, stream, need, false, noticed, notices);
+}
+
+/// Give a new group's refits up past its spec's `refit_budget`, and raise
+/// the notice once a bank: [`reserve_refits`]'s, and under a spec whose
+/// reservations are returned (`returns`; `refit_release`), the resolver's.
+fn give_up_refits(
+    spec: &Spec,
+    key: &GroupKey,
+    stream: &mut Stream,
+    need: f64,
+    returns: bool,
+    noticed: &mut bool,
+    notices: &mut Vec<String>,
+) {
+    let Some(budget) = spec.model.refit_budget_mib() else {
+        return;
+    };
     stream.refit_give_up();
     if !*noticed {
         *noticed = true;
@@ -1717,7 +1772,16 @@ fn reserve_refits(
         // memory, before it holds a row, so the warning says what the refit
         // would hold.
         let need_kib = crate::figures::three_figures(need / 1024.0, crate::figures::Round::Up);
-        let opening = if spec.group.is_some() {
+        let opening = if spec.group.is_some() && returns {
+            format!(
+                "{group}, its groups' refits would hold more than refit_budget = {budget} MiB \
+                 at once, each group reserving {need_kib} KiB until its refit has run, so that \
+                 group gives up the refit and keeps the fit made in one pass, as does each new \
+                 group that arrives while the reservations fill the budget. The column \
+                 refit_given_up of ModelBank.summary() counts the targets that gave it up. To \
+                 refit more groups"
+            )
+        } else if spec.group.is_some() {
             format!(
                 "{group}, its groups' refits would hold more than refit_budget = {budget} MiB, \
                  each group reserving {need_kib} KiB, so that group and every new group after it \
@@ -2105,10 +2169,11 @@ struct BankFile<S = FileStates> {
     /// Skipped when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     resolvers: SavedResolvers,
-    /// `(spec index, bytes)`: the Huber refit buffers each spec's groups
-    /// have reserved against its `refit_budget` (docs/PLAN.md task 277),
-    /// for the specs that reserved any. Skipped when empty, so no other
-    /// file's bytes move.
+    /// `(spec index, bytes)`: the refit buffers each spec's groups hold
+    /// reserved against its `refit_budget` (docs/PLAN.md task 277), for the
+    /// specs that hold any; before schema 72 every reservation ever made
+    /// (`Bank::refit_reserved`). Skipped when empty, so no other file's
+    /// bytes move.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     refit_reserved: Vec<(usize, f64)>,
     /// The xxh3-64 of every byte before it, from schema 71
@@ -2202,14 +2267,16 @@ pub struct Bank {
     /// that keeps no prediction takes any embargo
     /// ([`Self::fit_predict_arrow_with`]).
     short_embargo: Vec<Option<String>>,
-    /// Per spec, the bytes its groups' Huber refit buffers have reserved
-    /// against its `refit_budget` (docs/PLAN.md task 277): each group as
-    /// the bank first sees it, in the order its rows first arrive, reserves
-    /// the most its buffers can hold, or, once that would pass the budget,
-    /// gives its refits up. A reservation is kept for the bank's life, so
-    /// which groups refit depends on that order alone, whatever the
-    /// chunking (hard rule 3), and the buffers never hold more than the
-    /// budget. State.
+    /// Per spec, the bytes its groups' refit buffers hold reserved against
+    /// its `refit_budget` (docs/PLAN.md task 277): each group as the bank
+    /// first sees it, in the order its rows first arrive, reserves the most
+    /// its buffers can hold, or, where that would pass the budget, gives its
+    /// refits up. A spec whose groups' models cannot start over returns a
+    /// reservation on the row its refit runs (`refit_release`, PLAN
+    /// 584-tr), and a new group is admitted against what is held at its
+    /// first row; any other keeps each for the bank's life. Either way which
+    /// groups refit depends on the rows alone, whatever the chunking (hard
+    /// rule 3), and the buffers never hold more than the budget. State.
     refit_reserved: Vec<f64>,
     /// Per spec, whether the notice of a group's refits given up past the
     /// budget has been raised; once a bank. Not state.
@@ -2248,6 +2315,9 @@ pub struct SpecDerived {
     /// True when at least one downstream `ewridge` references this spec via
     /// `prior_from`.
     is_prior_parent: bool,
+    /// Whether the spec's refit reservations are returned as each group's
+    /// refit runs ([`refit_release::returns_reservations`]).
+    returns_reservations: bool,
 }
 
 impl SpecDerived {
@@ -2285,6 +2355,7 @@ impl SpecDerived {
             compare: None,
             prior_parent: None,
             is_prior_parent: false,
+            returns_reservations: false,
         }
     }
 }
@@ -2423,9 +2494,11 @@ impl Bank {
             .collect::<Result<Vec<_>, _>>()?;
         let mut derived = specs
             .iter()
-            .map(|s| {
+            .zip(&clock_cfgs)
+            .map(|(s, cfg)| {
                 let mut d = SpecDerived::new(s);
                 d.compare = resolve_compare(&specs, s)?;
+                d.returns_reservations = refit_release::returns_reservations(s, cfg);
                 Ok(d)
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -3613,6 +3686,9 @@ impl Bank {
         // `fresh` remembers which, so that a refused chunk can take them
         // away again.
         let mut fresh: Vec<(usize, GroupKey)> = Vec::new();
+        // Per spec whose reservations are returned, the new groups held back
+        // for the rows before them to decide (`refit_release`).
+        let mut held_back: Vec<HashSet<GroupKey>> = vec![HashSet::new(); self.specs.len()];
         // The reservations as they stood, the once-a-bank notice's flags and
         // the notices waiting, for a refused chunk to restore: the groups it
         // created are forgotten, and a notice naming one, or a flag that
@@ -3639,14 +3715,23 @@ impl Bank {
                         let mut stream =
                             Stream::new_for(spec, crate::stream::draw_group_hash(spec, &key))
                                 .map_err(|e| polars_err!(ComputeError: "{}", e))?;
-                        reserve_refits(
+                        if !self.derived[si].returns_reservations {
+                            reserve_refits(
+                                spec,
+                                &key,
+                                &mut stream,
+                                &mut self.refit_reserved[si],
+                                &mut self.refit_noticed[si],
+                                &mut self.notices,
+                            );
+                        } else if !refit_release::admit_at_once(
                             spec,
-                            &key,
-                            &mut stream,
+                            &stream,
                             &mut self.refit_reserved[si],
-                            &mut self.refit_noticed[si],
-                            &mut self.notices,
-                        );
+                            !held_back[si].is_empty(),
+                        ) {
+                            held_back[si].insert(key.clone());
+                        }
                         let (at, _) = self.states[si].insert_full(key.clone(), stream);
                         fresh.push((si, key));
                         at
@@ -4029,41 +4114,76 @@ impl Bank {
             let mut layer_caps: Vec<Vec<ParentCapture>> =
                 (0..specs.len()).map(|_| Vec::new()).collect();
             if !w_layer.is_empty() {
-                let sinks_l = sinks(w_layer.iter().map(|w| w.0), specs, derived, n, clock_dtypes);
-                let (rows_l, closed_l, filled_l, left_l, caps_l) = process(
+                let mut sinks_l =
+                    sinks(w_layer.iter().map(|w| w.0), specs, derived, n, clock_dtypes);
+                // The groups held back for the rows before them run in later
+                // waves, once those rows have said which refits finished
+                // (`refit_release`); every other group runs in the first.
+                let (first, mut deferral) = refit_release::Deferral::split(
                     w_layer,
-                    specs,
-                    derived,
-                    cfgs,
-                    &cols,
-                    &formulas,
-                    chunk.rows(),
-                    sinks_l,
-                    &mut self.spares,
+                    |si| derived[si].returns_reservations,
+                    |si, key| held_back[si].contains(key),
                 );
-                closed.extend(closed_l);
-                for o in left_l {
-                    self.spares.give(o);
-                }
-                for (si, cap) in caps_l {
-                    layer_caps[si].push(cap);
-                }
-                for (si, r) in rows_l.into_iter().flatten() {
-                    match r {
-                        Ok(o) => per_spec_rows[si].push(o),
-                        Err(e) => {
-                            drop(layer_work);
-                            forget(&mut self.states, &mut self.resolvers, &fresh);
-                            refits_before.restore(
-                                &mut self.refit_reserved,
-                                &mut self.refit_noticed,
-                                &mut self.notices,
-                            );
-                            self.broken = Some(e.to_string());
-                            return Err(e);
+                let mut wave = Some(first).filter(|w| !w.is_empty());
+                let mut filled_l = Vec::new();
+                loop {
+                    let Some(w) = wave.take() else {
+                        match deferral.next_wave(
+                            specs,
+                            &mut self.refit_reserved,
+                            &mut self.refit_noticed,
+                            &mut self.notices,
+                        ) {
+                            Some(next) => {
+                                wave = Some(next);
+                                continue;
+                            }
+                            None => break,
+                        }
+                    };
+                    let (rows_l, closed_l, filled_w, left_l, caps_l, released_l) = process(
+                        w,
+                        specs,
+                        derived,
+                        cfgs,
+                        &cols,
+                        &formulas,
+                        chunk.rows(),
+                        &mut sinks_l,
+                        &mut self.spares,
+                    );
+                    deferral.observe(released_l);
+                    filled_l.extend(filled_w);
+                    closed.extend(closed_l);
+                    for o in left_l {
+                        self.spares.give(o);
+                    }
+                    for (si, cap) in caps_l {
+                        layer_caps[si].push(cap);
+                    }
+                    for (si, r) in rows_l.into_iter().flatten() {
+                        match r {
+                            Ok(o) => per_spec_rows[si].push(o),
+                            Err(e) => {
+                                drop(deferral);
+                                drop(layer_work);
+                                forget(&mut self.states, &mut self.resolvers, &fresh);
+                                refits_before.restore(
+                                    &mut self.refit_reserved,
+                                    &mut self.refit_noticed,
+                                    &mut self.notices,
+                                );
+                                self.broken = Some(e.to_string());
+                                return Err(e);
+                            }
                         }
                     }
                 }
+                // The reservations returned in the layer, whatever row.
+                for r in deferral.released() {
+                    self.refit_reserved[r.si] -= r.bytes;
+                }
+                drop(deferral);
                 if li == 0 && std::mem::take(&mut self.fail_after_learning) {
                     drop(layer_work);
                     return Err(polars_err!(ComputeError:
@@ -4992,6 +5112,16 @@ impl Bank {
                 }
             }
         }
+        // Before schema 72 a reservation was kept for the bank's life. Under
+        // a spec that now returns it as the refit runs (`refit_release`),
+        // the groups hold the reservations of the refits still waiting.
+        if found < refit_release::RETURNED_FROM_SCHEMA {
+            for (si, hm) in bank.states.iter().enumerate() {
+                if bank.derived[si].returns_reservations {
+                    bank.refit_reserved[si] = refit_release::waiting(hm.values());
+                }
+            }
+        }
         // A file from before the counter existed: every spec sees every row,
         // so the first spec's streams have the count, less any dropped group
         // and less the rows the null policy skipped. Saturating, as every
@@ -5076,6 +5206,7 @@ use arrays::{
 mod assembly;
 mod groups;
 mod prior;
+mod refit_release;
 use assembly::{Sink, assemble};
 use groups::{Groups, KeyRef, group_indices};
 

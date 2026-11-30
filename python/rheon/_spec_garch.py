@@ -22,10 +22,10 @@ def garch(
     dist: Literal["normal", "t", "skewt"] = "normal",
     truncation: int | None = None,
     variance_targeting: bool = False,
-    start_rows: int | None = None,
-    start_span: float | Duration | None = None,
+    warm_rows: int | None = None,
+    warm_span: float | Duration | None = None,
     forecast_rows: list[int] | dict[str, int] | None = None,
-    max_horizon_work: int | None = None,
+    max_forecast_work: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """A conditional variance for each target, from the GARCH family, fitted
@@ -61,7 +61,7 @@ def garch(
         ``π`` is at least 0 and an input must be at least 0, so the variance
         stays positive: a row with an input below 0 reports nothing and is
         learned as a row of weight 0 (``withheld_reason``
-        ``input_negative``), as a row with a null feature is. Under
+        ``feature_negative``), as a row with a null feature is. Under
         ``"egarch"`` the input enters the log-variance, and ``π`` and the
         input take any sign. ``"figarch"`` and ``variance_targeting`` take
         none. At most 8. Default none.
@@ -89,11 +89,11 @@ def garch(
         is not the safer choice: on persistent series (``α + β = 0.98``) it
         forecasts worse than the default, since its level rides on one
         running mean the whole stream shares. Default False.
-    ``start_rows``
+    ``warm_rows``
         The rows the start buffers before its first fit attempt, each
         target's own; they report nothing (``withheld_reason``
         ``below_warm_rows``). At least 1 for every process, with no fixed
-        row-count floor. When neither ``start_rows`` nor ``start_span`` is
+        row-count floor. When neither ``warm_rows`` nor ``warm_span`` is
         given, the start uses adaptive doubling from an initial batch of
         ``max(64, next_power_of_two(8 * n_free))`` rows (64 for standard
         forms). A start whose rows do not identify its process, by the
@@ -103,13 +103,13 @@ def garch(
         stepped from either. Either keeps its rows and fits again once as
         many new rows have come as it held: twice its rows while
         ``max_state_bytes`` holds them, then the latest rows it holds. No
-        count of tries ends the wait. Refused beside ``start_span``.
-    ``start_span``
-        The start as a span of the clock in place of ``start_rows``, in
+        count of tries ends the wait. Refused beside ``warm_span``.
+    ``warm_span``
+        The start as a span of the clock in place of ``warm_rows``, in
         clock units: a number of the clock column's units, or a duration
         such as ``"1d"`` on a temporal clock. It closes at the first row at
         or past the span from its first row, with no fixed row-count floor;
-        a try that does not start waits, as under ``start_rows``, for as
+        a try that does not start waits, as under ``warm_rows``, for as
         many new rows as it held. How many rows the span holds, the data
         decides, so its bytes are checked as the rows go in (see
         ``max_state_bytes``).
@@ -118,17 +118,17 @@ def garch(
         the row read, its own included: the variance of the return ``h - 1``
         rows past this one, and the sum of the variances over those ``h``
         rows, the variance of the ``h``-row return. Both are read before
-        the row is learned, from the rows before it, as ``variance_<t>`` is,
-        and horizon 1 is ``variance_<t>`` itself. A list labels each
+        the row is learned, from the rows before it, as ``var_<t>`` is,
+        and horizon 1 is ``var_<t>`` itself. A list labels each
         horizon's fields ``h<h>`` (``forecast_rows=[1, 5, 21]`` gives
-        ``variance_h5_<t>`` and ``variance_sum_h5_<t>``); a dict names them
-        (``forecast_rows={"week": 5, "month": 21}`` gives ``variance_month_<t>``).
+        ``var_h5_<t>`` and ``var_sum_h5_<t>``); a dict names them
+        (``forecast_rows={"week": 5, "month": 21}`` gives ``var_month_<t>``).
         Every process takes them, EGARCH included. They count rows, never a
         span of the clock: the recursion steps once a learned row, however
         far apart the rows are, so a span of the clock holds as many steps as
         the data puts in it and has no forecast. At most 64; a name must not
         begin with ``"sum"``. Default none.
-    ``max_horizon_work``
+    ``max_forecast_work``
         The work a target's forecasts may take a row, in multiply-adds: the
         largest horizon times one step's work, 4 for ``"garch"`` and
         ``"gjr"``, ``truncation + 2`` for ``"figarch"`` and 164 for
@@ -140,7 +140,7 @@ def garch(
     ``max_state_bytes``
         The bytes a group's state may hold, the start's buffer included (16
         bytes a row until it is fitted, and 8 more for each input). A spec
-        whose start or FIGARCH ring is past it is refused. A ``start_span``
+        whose start or FIGARCH ring is past it is refused. A ``warm_span``
         start is checked as the rows go in: the first row to take a group past half of it raises a
         warning, once for the group, and the row that would take it past
         the cap stops the run with an error naming the group and the bytes.
@@ -155,19 +155,19 @@ def garch(
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#garch>`_
     gives each field's type and when it is null:
 
-    ``variance_<t>``
+    ``var_<t>``
         Per target: the variance of the row's return given the rows before
         it, read before the row is learned. Null before the target's start
         is fitted, and below ``min_weight``.
-    ``std_resid_<t>``
+    ``zscore_<t>``
         Per target: the row's return over the square root of its variance,
         null where either is.
-    ``variance_<h>_<t>``
+    ``var_<h>_<t>``
         Per target and horizon: the variance of the return ``h - 1`` rows
-        past this one, from the same rows as ``variance_<t>``, each input
+        past this one, from the same rows as ``var_<t>``, each input
         past the row held at its weighted mean over the rows learned. Null
         where the variance is.
-    ``variance_sum_<h>_<t>``
+    ``var_sum_<h>_<t>``
         Per target and horizon: the sum of the variances over the ``h``
         rows from this one, this row's included. Null where the variance
         is.
@@ -191,10 +191,10 @@ def garch(
     than 8 of them, a t on
     ``egarch`` or ``figarch``, a skewed t on ``gjr``, ``variance_targeting``
     on any form but ``garch`` with normal innovations, ``truncation`` on a
-    process but FIGARCH or below 1, ``start_rows`` below its floor or beside
-    ``start_span``, ``start_span`` not finite or not above 0, a horizon below
+    process but FIGARCH or below 1, ``warm_rows`` below its floor or beside
+    ``warm_span``, ``warm_span`` not finite or not above 0, a horizon below
     1, given twice, more than 64 of them or a name beginning with ``"sum"``,
-    forecasts past ``max_horizon_work``, a ``max_horizon_work`` of 0 or past
+    forecasts past ``max_forecast_work``, a ``max_forecast_work`` of 0 or past
     2^30, ``half_life`` or ``lam``, and a state
     past ``max_state_bytes``, or a ``max_state_bytes`` of 0 or past 64 MiB.
 
@@ -337,8 +337,8 @@ def garch(
     process's bounds is at most ``10⁻⁶`` nats: ``½ gᵀ M⁻¹ g`` (``M`` the
     observed curvature) where the step stays inside them, and the step
     projected onto them in ``M``'s metric where it does not, so an optimum
-    on a bound (a GJR whose ``α`` is 0) is one. When neither ``start_rows``
-    nor ``start_span`` is given, adaptive doubling starts from 64 rows (or
+    on a bound (a GJR whose ``α`` is 0) is one. When neither ``warm_rows``
+    nor ``warm_span`` is given, adaptive doubling starts from 64 rows (or
     128 when exogenous inputs raise the parameter count past 8) and doubles
     until the checks below pass, bounded by ``max_state_bytes``.
 
@@ -373,7 +373,7 @@ def garch(
     require ``SE(ln(1 - P)) ≤ 2``, and all three GARCH/GJR forms require
     ``SE(ln feedback) ≤ 1 / Φ⁻¹(0.99) ≈ 0.43``. Above the unit-domain bound,
     a two-sided 99.9% confidence interval spans the parameter's entire domain.
-    When neither ``start_rows`` nor ``start_span`` is given (the adaptive
+    When neither ``warm_rows`` nor ``warm_span`` is given (the adaptive
     doubling default), the handoff to one-step online recursive estimation
     tightens those Fisher-SE bounds to keep the initial Hessian inside the
     quadratic basin: ``SE ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076`` on unit-domain
@@ -403,16 +403,16 @@ def garch(
         model["truncation"] = truncation
     if variance_targeting:
         model["variance_targeting"] = True
-    if start_rows is not None:
-        model["start_rows"] = start_rows
-    if start_span is not None:
-        model["start_span"] = start_span
+    if warm_rows is not None:
+        model["warm_rows"] = warm_rows
+    if warm_span is not None:
+        model["warm_span"] = warm_span
     if forecast_rows is not None:
         model["forecast_rows"] = (
             [[k, h] for k, h in forecast_rows.items()]
             if isinstance(forecast_rows, dict)
             else list(forecast_rows)
         )
-    if max_horizon_work is not None:
-        model["max_horizon_work"] = max_horizon_work
+    if max_forecast_work is not None:
+        model["max_forecast_work"] = max_forecast_work
     return _common(name, model, targets=targets, features=list(features or []), **common)

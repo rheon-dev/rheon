@@ -54,7 +54,7 @@ def _scipy_clamped_bspline(
     degree: int,
     *,
     include_bias: bool = True,
-    extrapolate: str = "constant",
+    extrapolation: str = "constant",
 ) -> np.ndarray:
     """Clamped B-spline design matrix from ``scipy.interpolate.BSpline``."""
     k_lo, k_hi = float(knots[0]), float(knots[-1])
@@ -62,7 +62,7 @@ def _scipy_clamped_bspline(
     m = len(t) - degree - 1
     x_cl = np.clip(x, k_lo, k_hi)
     mat = BSpline.design_matrix(x_cl, t, degree).toarray()
-    if extrapolate == "linear" and degree >= 1:
+    if extrapolation == "linear" and degree >= 1:
         lo_mask = x < k_lo
         hi_mask = x > k_hi
         if lo_mask.any() or hi_mask.any():
@@ -75,7 +75,7 @@ def _scipy_clamped_bspline(
                     mat[lo_mask, i] = sp(k_lo) + (x[lo_mask] - k_lo) * sp1(k_lo)
                 if hi_mask.any():
                     mat[hi_mask, i] = sp(k_hi) + (x[hi_mask] - k_hi) * sp1(k_hi)
-    elif extrapolate == "null":
+    elif extrapolation == "null":
         out_mask = (x < k_lo) | (x > k_hi)
         mat[out_mask, :] = np.nan
     return mat if include_bias else mat[:, 1:]
@@ -157,16 +157,16 @@ def test_bspline_matches_scipy_design_matrix(degree: int, include_bias: bool) ->
         assert float(np.max(np.abs(got.sum(axis=1) - 1.0))) < 1e-13
 
 
-@pytest.mark.parametrize("extrapolate", ["constant", "linear", "null"])
+@pytest.mark.parametrize("extrapolation", ["constant", "linear", "null"])
 @pytest.mark.parametrize("degree", [0, 1, 2, 3])
-def test_bspline_extrapolation_modes(extrapolate: str, degree: int) -> None:
+def test_bspline_extrapolation_modes(extrapolation: str, degree: int) -> None:
     knots = np.array([0.0, 0.3, 0.75, 1.0])
     xs = np.array([-1.5, -0.25, 0.0, 0.15, 0.3, 0.5, 0.75, 1.0, 1.4, 3.0])
     df = pl.DataFrame({"x": xs})
     out = df.select(
-        bspline("x", knots.tolist(), degree=degree, include_bias=True, extrapolate=extrapolate)
+        bspline("x", knots.tolist(), degree=degree, include_bias=True, extrapolation=extrapolation)
     )
-    if extrapolate == "null":
+    if extrapolation == "null":
         for row_idx in (0, 1, 8, 9):
             assert all(v is None for v in out.row(row_idx))
         inner = out.slice(2, 6).to_numpy()
@@ -174,7 +174,9 @@ def test_bspline_extrapolation_modes(extrapolate: str, degree: int) -> None:
         assert float(np.max(np.abs(inner - want_inner))) < 1e-13
     else:
         got = out.to_numpy()
-        want = _scipy_clamped_bspline(xs, knots, degree, include_bias=True, extrapolate=extrapolate)
+        want = _scipy_clamped_bspline(
+            xs, knots, degree, include_bias=True, extrapolation=extrapolation
+        )
         assert float(np.max(np.abs(got - want))) < 1e-13
         # Partition of unity holds even under constant and linear extrapolation!
         assert float(np.max(np.abs(got.sum(axis=1) - 1.0))) < 1e-13
@@ -190,9 +192,11 @@ def test_bspline_two_knots_boundary_only() -> None:
     # Degree 3 matches scipy Bernstein basis on [2, 5].
     for mode in ("constant", "linear"):
         got3 = df.select(
-            bspline("x", knots, degree=3, include_bias=False, extrapolate=mode)
+            bspline("x", knots, degree=3, include_bias=False, extrapolation=mode)
         ).to_numpy()
-        want3 = _scipy_clamped_bspline(xs, np.array(knots), 3, include_bias=False, extrapolate=mode)
+        want3 = _scipy_clamped_bspline(
+            xs, np.array(knots), 3, include_bias=False, extrapolation=mode
+        )
         assert float(np.max(np.abs(got3 - want3))) < 1e-13
 
 
@@ -372,7 +376,7 @@ def test_null_nan_and_inf_handling_across_all_operators() -> None:
     )
 
     for mode in ("constant", "linear", "null"):
-        out = df.select(bspline("x", [0.0, 0.5, 1.0], extrapolate=mode))
+        out = df.select(bspline("x", [0.0, 0.5, 1.0], extrapolation=mode))
         for col_name in out.columns:
             vals = out[col_name].to_list()
             assert vals[0] is None, f"bspline({mode}) turned null into {vals[0]}"
@@ -443,7 +447,7 @@ def test_basis_operators_stream_and_are_chunk_invariant() -> None:
         }
     )
     exprs = [
-        *bspline("x", [0.0, 0.5, 1.0, 1.5], extrapolate="linear"),
+        *bspline("x", [0.0, 0.5, 1.0, 1.5], extrapolation="linear"),
         *natural_spline("x", [0.0, 0.5, 1.0, 1.5]),
         *hinge("x", [0.0, 1.0]),
         *interactions(["x", "z", "w"], degree=2),
@@ -576,7 +580,7 @@ def test_basis_operators_run_without_numpy() -> None:
             "z": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
         }})
         out = df.select([
-            *mod.bspline("x", [0.0, 0.5, 1.0], extrapolate="linear"),
+            *mod.bspline("x", [0.0, 0.5, 1.0], extrapolation="linear"),
             *mod.natural_spline("x", [0.0, 0.5, 1.0]),
             *mod.hinge("x", [0.0, 0.5]),
             *mod.interactions(["x", "z"]),
@@ -650,7 +654,7 @@ def test_basis_refusals() -> None:
     with pytest.raises(ValueError, match="strictly increasing"):
         natural_spline("x", [1.0, 0.0])
 
-    # Bad degree / include_bias / extrapolate
+    # Bad degree / include_bias / extrapolation
     with pytest.raises(TypeError, match="degree must be an int"):
         bspline("x", [0.0, 1.0], degree=True)
     with pytest.raises(ValueError, match="between 0 and"):
@@ -661,15 +665,15 @@ def test_basis_refusals() -> None:
         bspline("x", [0.0, 1.0], degree=0, include_bias=False)
     with pytest.raises(TypeError, match="include_bias must be"):
         natural_spline("x", [0.0, 1.0], include_bias=1)  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="extrapolate must be a str"):
-        bspline("x", [0.0, 1.0], extrapolate=1)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="extrapolate must be one of"):
-        bspline("x", [0.0, 1.0], extrapolate="periodic")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="extrapolation must be a str"):
+        bspline("x", [0.0, 1.0], extrapolation=1)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="extrapolation must be one of"):
+        bspline("x", [0.0, 1.0], extrapolation="periodic")  # type: ignore[arg-type]
 
     # Bad interactions arguments
-    with pytest.raises(TypeError, match="cols must be a sequence"):
+    with pytest.raises(TypeError, match="inputs must be a sequence"):
         interactions("ab")
-    with pytest.raises(TypeError, match="cols must be a sequence"):
+    with pytest.raises(TypeError, match="inputs must be a sequence"):
         interactions(pl.col("a"))  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="between 2 and"):
         interactions(["a", "b"], degree=1)
@@ -727,10 +731,10 @@ def _grid_rheon_outputs() -> list[tuple[np.ndarray, np.ndarray, np.ndarray, np.n
         k_list = knots.tolist()
         df_x = pl.DataFrame({"x": xs})
         b_const = df_x.select(
-            bspline("x", k_list, degree=3, include_bias=True, extrapolate="constant")
+            bspline("x", k_list, degree=3, include_bias=True, extrapolation="constant")
         ).to_numpy()
         b_lin = df_x.select(
-            bspline("x", k_list, degree=3, include_bias=False, extrapolate="linear")
+            bspline("x", k_list, degree=3, include_bias=False, extrapolation="linear")
         ).to_numpy()
         ns_mat = df_x.select(natural_spline("x", k_list, include_bias=False)).to_numpy()
         df_f = pl.DataFrame({"a": feats[:, 0], "b": feats[:, 1], "c": feats[:, 2]})
@@ -766,10 +770,12 @@ def test_basis_operators_match_scipy_and_sklearn_over_50_seeds() -> None:
         knots, xs, feats = _seed_inputs(seed)
         rng = np.random.default_rng(99000 + seed)
 
-        want_const = _scipy_clamped_bspline(xs, knots, 3, include_bias=True, extrapolate="constant")
+        want_const = _scipy_clamped_bspline(
+            xs, knots, 3, include_bias=True, extrapolation="constant"
+        )
         bs_errs.append(float(np.max(np.abs(b_const - want_const))))
 
-        want_lin = _scipy_clamped_bspline(xs, knots, 3, include_bias=False, extrapolate="linear")
+        want_lin = _scipy_clamped_bspline(xs, knots, 3, include_bias=False, extrapolation="linear")
         bs_lin_errs.append(float(np.max(np.abs(b_lin - want_lin))))
 
         # Subspace parity vs sklearn SplineTransformer on interior points xs[:80].

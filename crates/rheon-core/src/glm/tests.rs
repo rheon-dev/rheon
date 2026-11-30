@@ -61,7 +61,7 @@ fn cfg(family: GlmFamily, nf: usize, refit_rows: u32) -> GlmCfg {
         min_weight: 0.0,
         refit_rows,
         refit_clock: None,
-        step_cap: f64::INFINITY,
+        max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
     }
@@ -151,7 +151,7 @@ fn the_increment_form_is_the_sums_form() {
     for family in [GlmFamily::Poisson, GlmFamily::Gamma] {
         let rows = stream(family, 4, 300, 3);
         let c = GlmCfg {
-            step_cap: 1.0,
+            max_step: 1.0,
             ..cfg(family, 3, 0)
         };
         let mut m = Glm::new(c.clone()).unwrap();
@@ -290,7 +290,7 @@ fn a_zero_weight_row_is_no_row_without_decay() {
     let rows = stream(GlmFamily::Gamma, 3, 600, 2);
     for refit in [0, 200] {
         let c = GlmCfg {
-            step_cap: default_glm_step_cap(refit),
+            max_step: default_glm_max_step(refit),
             ..cfg(GlmFamily::Gamma, 2, refit)
         };
         let w = |i: usize| if i.is_multiple_of(5) { 0.0 } else { 1.0 };
@@ -352,7 +352,7 @@ fn a_target_outside_the_support_is_absent() {
 #[test]
 fn the_cap_holds_a_rows_own_step() {
     let c = GlmCfg {
-        step_cap: 0.25,
+        max_step: 0.25,
         ..cfg(GlmFamily::Gamma, 2, 0)
     };
     let mut m = Glm::new(c).unwrap();
@@ -376,7 +376,7 @@ fn the_remedies_hold_the_start() {
     let rows = stream(GlmFamily::Gamma, 20, 2000, 6);
     let fit_of = |refit: u32, cap: f64, guarded: bool| {
         let mut m = Glm::new(GlmCfg {
-            step_cap: cap,
+            max_step: cap,
             ..cfg(GlmFamily::Gamma, 19, refit)
         })
         .unwrap();
@@ -443,10 +443,10 @@ fn cfg_validation_refuses_each_bad_field() {
     );
     refused(
         GlmCfg {
-            step_cap: 0.0,
+            max_step: 0.0,
             ..base.clone()
         },
-        "step_cap must be above 0",
+        "max_step must be above 0",
     );
     refused(
         GlmCfg {
@@ -588,8 +588,8 @@ fn the_default_refit_and_cap() {
         assert!(c.refit_bytes() <= GLM_GROUP_REFIT_CAP, "{nf} {t}");
         Glm::new(c).unwrap();
     }
-    assert_eq!(default_glm_step_cap(0), 1.0);
-    assert!(default_glm_step_cap(200).is_infinite());
+    assert_eq!(default_glm_max_step(0), 1.0);
+    assert!(default_glm_max_step(200).is_infinite());
 }
 
 /// The refit's buffers are the one part of the state whose size is not the

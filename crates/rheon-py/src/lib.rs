@@ -966,7 +966,7 @@ impl PyModelBank {
     /// is `"irf"`, `"orth_irf"`, `"fevd"`, `"stability"`, `"mean"`,
     /// `"order"` or `"causality"`.
     #[pyo3(signature = (
-        spec, group=None, table="irf", periods=10, se=false, caused=None, causing=None,
+        spec, group=None, table="irf", steps=10, se=false, caused=None, causing=None,
         kind=None
     ))]
     #[allow(clippy::too_many_arguments)]
@@ -975,7 +975,7 @@ impl PyModelBank {
         spec: usize,
         group: Option<Vec<Option<String>>>,
         table: &str,
-        periods: usize,
+        steps: usize,
         se: bool,
         caused: Option<Vec<String>>,
         causing: Option<Vec<String>>,
@@ -985,7 +985,7 @@ impl PyModelBank {
         let table =
             rheon_polars::rheon_core::VectorArTable::parse(table).map_err(PyValueError::new_err)?;
         let read = rheon_polars::VectorArRead {
-            periods,
+            steps,
             se,
             caused: caused.unwrap_or_default(),
             causing,
@@ -1769,6 +1769,65 @@ fn psquared_reads(values: Vec<f64>, levels: Vec<f64>) -> PyResult<Vec<Vec<Option
     Ok(out)
 }
 
+/// The SARIMA(X) filter at fixed parameters over one series, row by row:
+/// each row's prediction of the differenced value and of the value, from
+/// the rows before it (NaN where none can be formed). `params` is
+/// statsmodels' flat vector in `SARIMAX(...).param_names`' order, `exog`
+/// a row of regressors a row, and a null value a slot not observed. The
+/// core's filter itself, with no clock, weight or group: what the
+/// comparison with statsmodels' `SARIMAX.filter` runs, row for row.
+#[pyfunction]
+#[pyo3(signature = (y, order, seasonal_order, params, exog=None))]
+fn sarima_filter(
+    y: Vec<Option<f64>>,
+    order: [usize; 3],
+    seasonal_order: [usize; 4],
+    params: Vec<f64>,
+    exog: Option<Vec<Vec<f64>>>,
+) -> PyResult<(Vec<f64>, Vec<f64>)> {
+    use rheon_polars::rheon_core::{Sarima, SarimaCfg, SarimaParams};
+    let k = exog.as_ref().and_then(|x| x.first()).map_or(0, Vec::len);
+    if exog
+        .as_ref()
+        .is_some_and(|x| x.len() != y.len() || x.iter().any(|r| r.len() != k))
+    {
+        return Err(PyValueError::new_err(
+            "sarima_filter: exog must hold one row of the same length for each value of y. \
+             Give one row of features for each value of y.",
+        ));
+    }
+    let prm = SarimaParams::from_flat(&params, k, order, seasonal_order).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "sarima_filter: params holds {} values, which is not the orders' count. Give one \
+             value for each parameter of the orders, in SARIMAX's param_names order.",
+            params.len()
+        ))
+    })?;
+    let mut model = Sarima::new(SarimaCfg {
+        n_targets: 1,
+        n_features: k,
+        order,
+        seasonal_order,
+        params: vec![prm],
+        spacing: 1.0,
+        min_weight: 0.0,
+        // The most a group's state may hold: a season of 168 or more is
+        // filtered here whatever the bank's default cap would say.
+        max_state_bytes: Some(64 << 20),
+        estimate: None,
+    })
+    .map_err(PyValueError::new_err)?;
+    let (mut w_hat, mut y_hat) = (Vec::with_capacity(y.len()), Vec::with_capacity(y.len()));
+    let none: Vec<f64> = Vec::new();
+    for (t, v) in y.into_iter().enumerate() {
+        let x = exog.as_ref().map_or(&none, |x| &x[t]);
+        let (w, p) = model.filter_row(x, &[v.filter(|v| v.is_finite())], 0)[0];
+        w_hat.push(w);
+        y_hat.push(p);
+    }
+    Ok((w_hat, y_hat))
+}
+
 /// The merging t-digest's estimate at each of `levels` after every one of
 /// `values` (each of weight 1) at `compression`: the core's digest itself,
 /// with no clock, weight or group, which the agreement test with the
@@ -1826,13 +1885,13 @@ fn tdigest_tail_means(
 /// A store's buckets as `(key, weight)`, ascending by key.
 type Buckets = Vec<(i32, f64)>;
 
-/// The DDSketch's buckets after `values` (each of weight 1) at `alpha`: the
+/// The DDSketch's buckets after `values` (each of weight 1) at `relative_accuracy`: the
 /// positive store's and the negative store's `(key, weight)` pairs and the
 /// zero count, which the agreement test with the `ddsketch` package reads.
 #[pyfunction]
-fn ddsketch_buckets(values: Vec<f64>, alpha: f64) -> PyResult<(Buckets, Buckets, f64)> {
+fn ddsketch_buckets(values: Vec<f64>, relative_accuracy: f64) -> PyResult<(Buckets, Buckets, f64)> {
     use rheon_polars::rheon_core::{DdSketch, DdSketchMapping, DdSketchSlot};
-    let map = DdSketchMapping::new(alpha).map_err(PyValueError::new_err)?;
+    let map = DdSketchMapping::new(relative_accuracy).map_err(PyValueError::new_err)?;
     let mut d = DdSketch::default();
     for v in values.into_iter().filter(|v| v.is_finite()) {
         d.add(&map, DdSketchSlot::of(&map, v), 1.0, false);
@@ -1845,13 +1904,13 @@ fn ddsketch_buckets(values: Vec<f64>, alpha: f64) -> PyResult<(Buckets, Buckets,
 }
 
 /// The decayed DDSketch's positive buckets after `values` (each of weight
-/// 1, a clock step of 1 apart) at `alpha` and `half_life`, and the factor
+/// 1, a clock step of 1 apart) at `relative_accuracy` and `half_life`, and the factor
 /// each step multiplied by: the model's own decayed form, which the
 /// rounding-bound test holds against exact sums.
 #[pyfunction]
 fn ddsketch_decayed_buckets(
     values: Vec<f64>,
-    alpha: f64,
+    relative_accuracy: f64,
     half_life: f64,
 ) -> PyResult<(Buckets, f64)> {
     use rheon_polars::rheon_core::{
@@ -1860,7 +1919,7 @@ fn ddsketch_decayed_buckets(
     let decay = Decay::Halflife(half_life);
     let mut m = DdSketchModel::new(DdSketchModelCfg {
         n_targets: 1,
-        alpha,
+        relative_accuracy,
         levels: vec![0.25],
         window_rows: None,
         window_clock: None,
@@ -1878,31 +1937,31 @@ fn ddsketch_decayed_buckets(
     ))
 }
 
-/// The mapping's `gamma` and multiplier `ln 2 / ln gamma` at `alpha`, the
+/// The mapping's `gamma` and multiplier `ln 2 / ln gamma` at `relative_accuracy`, the
 /// two doubles its representatives are read from.
 #[pyfunction]
-fn ddsketch_mapping(alpha: f64) -> PyResult<(f64, f64)> {
-    let map =
-        rheon_polars::rheon_core::DdSketchMapping::new(alpha).map_err(PyValueError::new_err)?;
+fn ddsketch_mapping(relative_accuracy: f64) -> PyResult<(f64, f64)> {
+    let map = rheon_polars::rheon_core::DdSketchMapping::new(relative_accuracy)
+        .map_err(PyValueError::new_err)?;
     Ok((map.gamma(), map.multiplier()))
 }
 
-/// The representative of each of `keys` at `alpha`.
+/// The representative of each of `keys` at `relative_accuracy`.
 #[pyfunction]
-fn ddsketch_values(keys: Vec<i32>, alpha: f64) -> PyResult<Vec<f64>> {
-    let map =
-        rheon_polars::rheon_core::DdSketchMapping::new(alpha).map_err(PyValueError::new_err)?;
+fn ddsketch_values(keys: Vec<i32>, relative_accuracy: f64) -> PyResult<Vec<f64>> {
+    let map = rheon_polars::rheon_core::DdSketchMapping::new(relative_accuracy)
+        .map_err(PyValueError::new_err)?;
     Ok(keys.into_iter().map(|k| map.value(k)).collect())
 }
 
 /// The DDSketch's quantile and tail mean at each of `levels` after `values`
-/// of `weights` at `alpha`: the core's sketch itself, with no clock or
+/// of `weights` at `relative_accuracy`: the core's sketch itself, with no clock or
 /// group, which the agreement tests read.
 #[pyfunction]
 fn ddsketch_reads(
     values: Vec<f64>,
     weights: Vec<f64>,
-    alpha: f64,
+    relative_accuracy: f64,
     levels: Vec<f64>,
 ) -> PyResult<Vec<Option<(f64, f64)>>> {
     use rheon_polars::rheon_core::{DdSketch, DdSketchMapping, DdSketchSlot};
@@ -1912,7 +1971,7 @@ fn ddsketch_reads(
              weight a value.",
         ));
     }
-    let map = DdSketchMapping::new(alpha).map_err(PyValueError::new_err)?;
+    let map = DdSketchMapping::new(relative_accuracy).map_err(PyValueError::new_err)?;
     let mut d = DdSketch::default();
     for (v, w) in values.into_iter().zip(weights) {
         if v.is_finite() && w > 0.0 && w.is_finite() {
@@ -2303,6 +2362,7 @@ fn _rheon(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_spec, m)?)?;
     m.add_function(wrap_pyfunction!(parse_duration, m)?)?;
     m.add_function(wrap_pyfunction!(psquared_reads, m)?)?;
+    m.add_function(wrap_pyfunction!(sarima_filter, m)?)?;
     m.add_function(wrap_pyfunction!(tdigest_quantiles, m)?)?;
     m.add_function(wrap_pyfunction!(tdigest_tail_means, m)?)?;
     m.add_function(wrap_pyfunction!(tdigest_centroids, m)?)?;

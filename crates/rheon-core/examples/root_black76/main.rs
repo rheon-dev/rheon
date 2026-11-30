@@ -1,12 +1,12 @@
 //! The root-finder over rows read from stdin, one solve a line, for
 //! `tests/test_second_opinion_root.py` to hold to scipy's `brentq`.
 //!
-//! A line is `kind lo hi increasing xtol rtol p...`, whitespace-separated:
+//! A line is `kind lo hi increasing abs_tol rel_tol p...`, whitespace-separated:
 //!
-//! - `black76 lo hi inc xtol rtol F K tau df price`: the volatility at which
+//! - `black76 lo hi inc abs_tol rel_tol F K tau df price`: the volatility at which
 //!   Black-76's call is `price`; with `inc = 0` the solve is handed the
 //!   negation, `price − call`, declared decreasing;
-//! - `cubic lo hi inc xtol rtol c t`: the root of `x³ + c·x − t`, negated
+//! - `cubic lo hi inc abs_tol rel_tol c t`: the root of `x³ + c·x − t`, negated
 //!   likewise.
 //!
 //! Each output line is `root lo hi evaluations bound reason`: the root

@@ -192,13 +192,13 @@ def test_the_call_refuses_what_the_solve_cannot_read():
         rp.ops.invert(cubic, "y", 0.0, 1.0, increasing=1)
     with pytest.raises(TypeError, match="detail must be True or False"):
         rp.ops.invert(cubic, "y", 0.0, 1.0, increasing=True, detail="yes")
-    for xtol in (0.0, -1.0, math.inf, math.nan):
-        with pytest.raises(ValueError, match="xtol must be finite and above 0"):
-            rp.ops.invert(cubic, "y", 0.0, 1.0, increasing=True, xtol=xtol)
-    with pytest.raises(ValueError, match="rtol must be finite and at least"):
-        rp.ops.invert(cubic, "y", 0.0, 1.0, increasing=True, rtol=1e-16)
-    with pytest.raises(TypeError, match="xtol must be a number"):
-        rp.ops.invert(cubic, "y", 0.0, 1.0, increasing=True, xtol="small")
+    for abs_tol in (0.0, -1.0, math.inf, math.nan):
+        with pytest.raises(ValueError, match="abs_tol must be finite and above 0"):
+            rp.ops.invert(cubic, "y", 0.0, 1.0, increasing=True, abs_tol=abs_tol)
+    with pytest.raises(ValueError, match="rel_tol must be finite and at least"):
+        rp.ops.invert(cubic, "y", 0.0, 1.0, increasing=True, rel_tol=1e-16)
+    with pytest.raises(TypeError, match="abs_tol must be a number"):
+        rp.ops.invert(cubic, "y", 0.0, 1.0, increasing=True, abs_tol="small")
 
 
 def test_the_node_carries_every_parameter_and_reads_back():
@@ -211,7 +211,7 @@ def test_the_node_carries_every_parameter_and_reads_back():
         ["col", "y"],
         ["lit", -5.0],
         ["*", ["col", "hi"], ["lit", 2]],
-        {"increasing": True, "xtol": 2e-12, "rtol": 4 * 2.0**-52, "detail": False},
+        {"increasing": True, "abs_tol": 2e-12, "rel_tol": 4 * 2.0**-52, "detail": False},
     ]
     assert _formula.columns(node) == ["a", "y", "hi"]
     tree = _formula.to_tree(rp.ops.ewm_mean(pl.col("y"), half_life=1.0) - expr)

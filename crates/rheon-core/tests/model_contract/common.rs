@@ -275,6 +275,7 @@ const KEEPS_LAGS: &[&str] = &[
     "spectral",
     "vector_ar",
     "random_cut_forest",
+    "sarima",
 ];
 
 /// The model that counts a value that is not usable rather than refusing
@@ -301,7 +302,9 @@ const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch", "dist_fit"];
 /// would not be one if it forgot; `garch`, whose recursion is per
 /// observation and whose estimator weighs every row it learned; `tdigest`,
 /// a merging digest that cannot take a row out again; `ddsketch`, whose
-/// decayed form is refused (a window is its form that forgets). `probe_with` holds them to the sum where
+/// decayed form is refused (a window is its form that forgets); `sarima`,
+/// whose filter at fixed parameters weighs no row (decay is a weighted
+/// likelihood, not built). `probe_with` holds them to the sum where
 /// it holds every other model to rule 8's decayed recursion, so a model
 /// added here is a choice made in this file, not a default.
 const NO_DECAY: &[&str] = &[
@@ -314,6 +317,7 @@ const NO_DECAY: &[&str] = &[
     "half_space_trees",
     "random_cut_forest",
     "rcov",
+    "sarima",
     "seqtest",
     "tdigest",
 ];

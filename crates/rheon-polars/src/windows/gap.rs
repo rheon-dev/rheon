@@ -192,13 +192,13 @@ pub(super) fn refuse_backwards(
 
 /// `∫_a^b λ^(T - s) ds` for a backward kernel, `∫_a^b λ^(s - T) ds` for a
 /// forward one: the decayed mass of `[a, b]` seen from `T`, `a <= b`, the
-/// part of it on the far side of `T` none. Under a finite half-life it is
-/// the interval's own mass, `M(b − a)`, discounted from its near end to
-/// `T`: `λ^(T − b) M(b − a)` looking back, `λ^(a − T) M(b − a)` ahead. The
-/// difference `M(T − a) − M(T − b)` it was cancelled: both masses round to
-/// `h / ln 2` from about 54 half-lives on, and the interval weighed 0 where
-/// it was the only one (review 2026-11-23, WIN-1). With no decay the mass
-/// is the length, `M(T − a) − M(T − b)` as before.
+/// part of it on the far side of `T` none. With no decay the mass is the
+/// length, `M(T − a) − M(T − b)`. Under a finite half-life the difference of
+/// two masses from `T` cancels: both round to `h / ln 2` from about 54
+/// half-lives on, and the interval weighed 0 where it was the only one
+/// (review 2026-11-23, WIN-1). Looking back the mass is taken from the far
+/// end `a` instead ([`mass_back`]); looking ahead it is the interval's own
+/// mass `M(b − a)`, discounted from its near end, `λ^(a − T) M(b − a)`.
 #[inline]
 pub(super) fn mass_between(k: &KernelDef, t: f64, a: f64, b: f64) -> f64 {
     if b <= a {
@@ -212,7 +212,7 @@ pub(super) fn mass_between(k: &KernelDef, t: f64, a: f64, b: f64) -> f64 {
             if b <= a {
                 0.0
             } else {
-                k.discount(t - b) * k.mass(b - a)
+                mass_back(k, k.discount(t - a), b - a, || k.discount(t - b))
             }
         }
         Direction::Forward => {
@@ -226,8 +226,52 @@ pub(super) fn mass_between(k: &KernelDef, t: f64, a: f64, b: f64) -> f64 {
     }
 }
 
-/// [`mass_between`] with both factors taken through `memo`: a window's cut
-/// reads the same two distances for each operator of a kernel.
+/// A backward kernel's mass of `[a, b]` seen from `T >= b` under a finite
+/// half-life `h`, from the discount of its far end `far = λ^(T − a)`, its
+/// length `len = b − a > 0`, and the discount of its near end `λ^(T − b)`,
+/// asked only where it is used. With `u = len · ln 2 / h`,
+///
+/// ```text
+/// ∫_a^b λ^(T − s) ds = (h / ln 2)(λ^(T − b) − λ^(T − a)) = λ^(T − a) · (h / ln 2) · expm1(u)
+/// ```
+///
+/// The product is taken below one half-life (`u < ln 2`), where the
+/// difference would cancel, and the difference from one half-life on, where
+/// `λ^(T − b)` is at least twice `λ^(T − a)` so it loses at most a bit, and
+/// `expm1(u)` would overflow from about 1,000 half-lives. Below
+/// `MASS_LINEAR_BELOW` the mass is the length, as [`KernelDef::mass`] takes it.
+/// A window's cut reads the interval at the window's far edge, whose distance
+/// `T − a` is the window up to rounding, so `far` comes from a memo and a row
+/// makes one `expm1` or one `exp2`: the count of the old difference, which
+/// was 0.25 of a mean off, where the product from the near end
+/// (`λ^(T − b) M(b − a)`) took both. Against 60-digit arithmetic over half-lives
+/// from `1e-3` to `1e6`, windows from `1e-6` to 1,000 half-lives and
+/// intervals from `1e-9` of the window to all of it, the worst relative
+/// error is 4.5e-16 to one half-life, 1.6e-15 at 10, 1.2e-14 at 100 and
+/// 8.2e-14 at 1,000, at most 1.4 times the near-end product's (the
+/// exponent's own rounding, `d / h` rounded once, in every form). From a
+/// half-life of `2^511`, where masses are kept in a power-of-two unit, it is
+/// the near-end product.
+#[inline]
+pub(super) fn mass_back(k: &KernelDef, far: f64, len: f64, near: impl FnOnce() -> f64) -> f64 {
+    let h = k.half_life;
+    if h >= held_mass::MASS_SCALE_FROM {
+        return near() * k.mass(len);
+    }
+    let u = len * std::f64::consts::LN_2 / h;
+    if u < held_mass::MASS_LINEAR_BELOW {
+        far * len
+    } else if u < std::f64::consts::LN_2 {
+        far * ((h / std::f64::consts::LN_2) * u.exp_m1())
+    } else {
+        (h / std::f64::consts::LN_2) * (near() - far)
+    }
+}
+
+/// [`mass_between`] with its discounts taken through `memo`: a window's
+/// cut reads the same distance to its far edge for each operator of a
+/// kernel and, the window up to rounding, at every row (the four-entry
+/// `cut` table).
 #[inline]
 pub(super) fn mass_between_in(k: &KernelDef, memo: &mut DecayMemo, t: f64, a: f64, b: f64) -> f64 {
     if b <= a {
@@ -235,14 +279,17 @@ pub(super) fn mass_between_in(k: &KernelDef, memo: &mut DecayMemo, t: f64, a: f6
     }
     match k.direction {
         Direction::Backward if k.half_life.is_infinite() => {
-            k.mass_cut_in(t - a, memo) - k.mass_far_in(t - b, memo)
+            // No decay: the masses are lengths, and nothing cancels.
+            let length = |d: f64| if d <= 0.0 { 0.0 } else { d };
+            length(t - a) - k.mass_far_in(t - b, memo)
         }
         Direction::Backward => {
             let b = b.min(t);
             if b <= a {
                 0.0
             } else {
-                k.discount_slot(t - b, &mut memo.disc_cut) * k.mass_cut_in(b - a, memo)
+                let far = k.discount_cut_in(t - a, memo);
+                mass_back(k, far, b - a, || k.discount_slot(t - b, &mut memo.disc_cut))
             }
         }
         Direction::Forward => mass_between(k, t, a, b),

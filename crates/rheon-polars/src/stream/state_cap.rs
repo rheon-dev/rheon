@@ -110,19 +110,17 @@ fn window_words(spec: &Spec) -> (String, &'static str, &'static str) {
             "rows",
         ),
         ModelKind::Garch {
-            start_span: Some(s),
-            ..
+            warm_span: Some(s), ..
         }
         | ModelKind::Dcc {
-            start_span: Some(s),
-            ..
-        } => (format!("start_span = {s}"), "Shorten start_span", "rows"),
+            warm_span: Some(s), ..
+        } => (format!("warm_span = {s}"), "Shorten warm_span", "rows"),
         ModelKind::Dcc {
-            margin_start_span: Some(s),
+            margin_warm_span: Some(s),
             ..
         } => (
-            format!("margin_start_span = {s}"),
-            "Shorten margin_start_span",
+            format!("margin_warm_span = {s}"),
+            "Shorten margin_warm_span",
             "rows",
         ),
         ModelKind::DdSketch {

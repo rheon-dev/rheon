@@ -82,10 +82,10 @@ fn cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         dist,
         truncation: (vol == GarchVol::Figarch).then_some(100),
         variance_targeting: false,
-        start_rows: if vol == GarchVol::Figarch { 2000 } else { 500 },
-        start_span: None,
+        warm_rows: if vol == GarchVol::Figarch { 2000 } else { 500 },
+        warm_span: None,
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         n_inputs: 0,
         min_weight: 0.0,
         max_state_bytes: (vol == GarchVol::Figarch).then_some(40_000),
@@ -376,7 +376,7 @@ fn garch_6_a_damaged_state_is_refused() {
     refused(&bad, "figarch beta");
     // a start of a span holding more than the cap
     let mut c = cfg(GarchVol::Garch, GarchDist::Normal);
-    c.start_span = Some(1e9);
+    c.warm_span = Some(1e9);
     c.max_state_bytes = Some(4000);
     let mut m = Garch::new(c).unwrap();
     run(&mut m, &[0.1; 100], 1.0);
@@ -450,8 +450,8 @@ fn garch_7_a_targets_weight_is_the_weight_its_fit_rests_on() {
 fn garch_8_a_figarch_span_start_at_its_exact_cap_buffers() {
     let c = GarchCfg {
         truncation: Some(1000),
-        start_rows: 2000,
-        start_span: Some(100.0),
+        warm_rows: 2000,
+        warm_span: Some(100.0),
         max_state_bytes: Some(8232),
         ..cfg(GarchVol::Figarch, GarchDist::Normal)
     };
@@ -465,17 +465,17 @@ fn garch_8_a_figarch_span_start_at_its_exact_cap_buffers() {
     }
 }
 
-/// GARCH-8 (2): FIGARCH has no fixed row-count floor on `start_rows` (`>= 1`)
-/// or `start_span` (closes on the span, without the 50-row wait); instead it
+/// GARCH-8 (2): FIGARCH has no fixed row-count floor on `warm_rows` (`>= 1`)
+/// or `warm_span` (closes on the span, without the 50-row wait); instead it
 /// gates its start on the asymptotic standard error of `d` from the start's
 /// expected Fisher information at Kish's count, withholding as
 /// `not_identified` while `SE(d)` exceeds `1 / (2 z_{0.9995}) ≈ 0.152`.
 #[test]
 fn garch_8_figarch_short_starts_wait_on_d_se_with_no_row_floor() {
-    // 1. `start_span` closes at the span (21 rows), not at 50 rows, and
+    // 1. `warm_span` closes at the span (21 rows), not at 50 rows, and
     // withholds as `not_identified`.
     let c = GarchCfg {
-        start_span: Some(20.0),
+        warm_span: Some(20.0),
         ..cfg(GarchVol::Figarch, GarchDist::Normal)
     };
     let ys = figarch_series(60, 6);
@@ -488,7 +488,7 @@ fn garch_8_figarch_short_starts_wait_on_d_se_with_no_row_floor() {
             assert!(!m.started()[0] && m.no_effect());
         }
     }
-    // 2. `start_rows` accepts values below 2,000 and below 50 (down to 1),
+    // 2. `warm_rows` accepts values below 2,000 and below 50 (down to 1),
     // and withholds a short fit that passes both LR and soundness when
     // `SE(d)` is above the cut: on seed 6 at 244 rows (and 488 rows), both
     // LR and soundness pass (`SE(d)` 0.200 and 0.154 > 0.152), so without
@@ -496,21 +496,21 @@ fn garch_8_figarch_short_starts_wait_on_d_se_with_no_row_floor() {
     // `not_identified`.
     for n in [1usize, 10, 244, 488] {
         let mut c = cfg(GarchVol::Figarch, GarchDist::Normal);
-        c.start_rows = n;
+        c.warm_rows = n;
         c.max_state_bytes = Some(Garch::state_bytes(&c, n));
-        let mut m = Garch::new(c).expect("FIGARCH accepts start_rows >= 1");
+        let mut m = Garch::new(c).expect("FIGARCH accepts warm_rows >= 1");
         let ys = figarch_series(n + 5, 6);
         let out = run(&mut m, &ys, 1.0);
         assert!(!m.started()[0], "n={n}: should withhold on SE(d)");
         assert!(m.no_effect(), "n={n}: should name not_identified");
         assert!(out.iter().all(|r| r[0].is_nan()), "n={n}");
     }
-    // 3. A short `start_span` that buffers 244 rows (where LR and soundness
+    // 3. A short `warm_span` that buffers 244 rows (where LR and soundness
     // both pass on seed 6) is withheld as `not_identified` rather than
-    // starting prematurely, and a `start_span` over a series with enough
+    // starting prematurely, and a `warm_span` over a series with enough
     // rows eventually starts once `SE(d)` falls within the cut.
     let c = GarchCfg {
-        start_span: Some(243.0),
+        warm_span: Some(243.0),
         max_state_bytes: Some(128 * 1024),
         ..cfg(GarchVol::Figarch, GarchDist::Normal)
     };
@@ -538,7 +538,7 @@ fn garch_8_figarch_short_starts_wait_on_d_se_with_no_row_floor() {
     for seed in 1..=20u64 {
         let ys = gjr_series([0.05, 0.2, 0.0, 0.78], 65, seed, 1.0);
         let c = GarchCfg {
-            start_span: Some(60.0),
+            warm_span: Some(60.0),
             ..cfg(GarchVol::Figarch, GarchDist::Normal)
         };
         let mut m = Garch::new(c).unwrap();
@@ -779,7 +779,7 @@ fn garch_2_a_t_fit_at_its_shape_bound_starts_at_its_first_try() {
     for seed in 0..12u64 {
         let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 2000, 100 + seed, 1.0);
         let c = GarchCfg {
-            start_rows: 2000,
+            warm_rows: 2000,
             ..cfg(GarchVol::Garch, GarchDist::T)
         };
         let mut m = Garch::new(c).unwrap();

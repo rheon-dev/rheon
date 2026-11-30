@@ -564,8 +564,10 @@ def sgd(
     bytes for each target and each row of the count, in each instance of
     the model. An instance is the part of the model that fits one
     half-life, so a half-life grid reserves once per value. Under ``"rms"`` it is
-    ``(features + 20) * 8``. The group that would cross the bound, and every
-    new group after it, keeps its one-pass fit, with a readiness warning and
+    ``(features + 20) * 8``, returned on the row its refit runs unless the
+    spec can start a group's model over (as for :func:`huber`). A new group
+    whose reservation would take those held at its first row past the bound
+    keeps its one-pass fit, with a readiness warning and
     ``bank.summary()``'s ``refit_given_up``.
 
     **The target's level.** The coefficients start at 0, so the first

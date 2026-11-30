@@ -151,10 +151,12 @@ mod root;
 mod run_length;
 mod runs;
 mod sandwich;
+mod sarima;
 mod scores;
 mod scratch;
 mod seqtest;
 mod sgd;
+mod shrink;
 mod since;
 mod solve;
 mod spec_ext;
@@ -206,8 +208,9 @@ pub use clock_drift::ClockDrift;
 pub use clock_span::{DEFAULT_STATE_BYTES, STATE_BYTES_CEILING, check_max_state_bytes};
 pub use clock_steps::{ClockSteps, StepStat};
 pub use cluster::{
-    ClusterSummary, FeatureMoments, KMeans, KMeansCfg, LINK_FACTOR, LINK_FLOOR, LINK_QUANTILE,
-    Micro, MicroCfg, MicroCluster, SeedRule, SplitMix64, dist2, merged_radius2,
+    ClusterSummary, FeatureMoments, Gmm, GmmCfg, GmmCovariance, GmmFit, GmmRead, GmmWait, KMeans,
+    KMeansCfg, LINK_FACTOR, LINK_FLOOR, LINK_QUANTILE, Micro, MicroCfg, MicroCluster, SeedRule,
+    SplitMix64, dist2, merged_radius2,
 };
 pub use conformal::{Conformal, gauss_gain, ln_basic, norm_ppf};
 pub use conformal_variants::{
@@ -221,9 +224,9 @@ pub use corrchange::{
     ChangeNorm, CorrChange, CorrChangeCfg, CorrChangeKind, MAX_PERM, kolmogorov_cdf,
     kolmogorov_quantile,
 };
-pub use dcc::{DCC_PERSISTENCE_CAP, DCC_START_ROWS, Dcc, DccCfg, default_dcc_start_rows};
+pub use dcc::{DCC_PERSISTENCE_CAP, DCC_WARM_ROWS, Dcc, DccCfg, default_dcc_warm_rows};
 pub use ddsketch::{
-    DDSKETCH_MIN_ALPHA, DdSketch, Mapping as DdSketchMapping, Slot as DdSketchSlot,
+    DDSKETCH_MIN_RELATIVE_ACCURACY, DdSketch, Mapping as DdSketchMapping, Slot as DdSketchSlot,
 };
 pub use ddsketch_model::{DdSketchModel, DdSketchModelCfg};
 pub use deco::{Deco, DecoCfg, DecoDynamics};
@@ -262,12 +265,12 @@ pub use garch::{
     GarchDist, GarchVol, HORIZON_WORK as GARCH_HORIZON_WORK,
     HORIZON_WORK_CEILING as GARCH_HORIZON_WORK_CEILING, LIBM_CALL_COST as GARCH_LIBM_CALL_COST,
     MAX_HORIZONS as GARCH_MAX_HORIZONS, MIN_START_ROWS as GARCH_MIN_START_ROWS,
-    default_garch_start_rows,
+    default_garch_warm_rows,
 };
 pub use glm::{
     DEFAULT_GLM_REFIT_ROWS, GLM_GROUP_REFIT_CAP, GLM_REFIT_PASSES, Glm, GlmCfg,
-    adaptive_glm_refit_cap_rows, default_glm_adaptive_refit, default_glm_refit_rows,
-    default_glm_refit_rows_within, default_glm_step_cap,
+    adaptive_glm_refit_cap_rows, default_glm_adaptive_refit, default_glm_max_step,
+    default_glm_refit_rows, default_glm_refit_rows_within,
 };
 pub use hasher::{FixedHasher, FixedState};
 pub use hawkes::{
@@ -347,7 +350,7 @@ pub use rcov::{
     psi1, psi2,
 };
 pub use realized::{
-    BNS_THETA, BV_SCALE, DEFAULT_LM_CONFIDENCE as REALIZED_LM_CONFIDENCE,
+    BNS_THETA, BV_SCALE, DEFAULT_LM_ALPHA as REALIZED_LM_ALPHA,
     OUTPUTS_PER_TARGET as REALIZED_OUTPUTS, Realized, RealizedCfg, TQ_SCALE, TV_SCALE,
 };
 pub use refusals::{Refusals, STOPPED, STOPPED_MANY};
@@ -356,17 +359,22 @@ pub use robust::{
     HuberNorm, HuberScale, MAD_BAND_OCTAVES, NORMAL_Q3, Robust, RobustCfg, RobustLoss,
 };
 pub use root::{
-    Bounded, DEFAULT_XTOL, MIN_RTOL, RootReport, RootTolerance, Withheld as RootWithheld,
+    Bounded, DEFAULT_ABS_TOL, MIN_REL_TOL, RootReport, RootTolerance, Withheld as RootWithheld,
     find_root, itp_steps,
 };
 pub use run_length::{RunLength, RunValue};
 pub use runs::Runs;
 pub use sandwich::{RobustSeType, Sandwich};
+pub use sarima::{
+    MAX_GAP_SLOTS as SARIMA_MAX_GAP_SLOTS, Sarima, SarimaCfg, SarimaEstimate, SarimaParams,
+    SarimaWait,
+};
 pub use scores::{
     SlotIntervalScores, SlotScores, binary_log_loss, interval_width_winkler, pinball_loss,
 };
 pub use seqtest::{SLOTS as SEQTEST_SLOTS, SeqTest, SeqTestCfg};
 pub use sgd::{LearningRate, Sgd, SgdCfg, SgdLoss};
+pub use shrink::{Fourth, ShrinkState, Shrinkage};
 pub use solve::{SpdFactor, quad_forms_logdet, solve_spd};
 pub use spec_ext::{
     ArchLm, DEFAULT_ARCH_LM_LAGS, MAX_WHITE_FULL_K, MAX_WHITE_SQUARES_K, SPEC_DIAG_CAP_BYTES,
@@ -1151,6 +1159,11 @@ pub use window::{
 ///   carry a fixed-lag smoother, its ring under `smoother`, and a bank's
 ///   last row the smoother's fields, each written only where a spec sets
 ///   `smooth_lag`, so no state without one moved.
+///   Also at 72, before any release carried it (PLAN 584-tr): a bank's
+///   `refit_reserved` holds the reservations its groups hold, where it
+///   held every one it ever made, under a spec that returns a reservation
+///   as the group's refit runs. A bank of 71 or earlier loads with it read
+///   off its groups, the refits still waiting; the layout is the same.
 pub const SCHEMA_VERSION: u32 = 72;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

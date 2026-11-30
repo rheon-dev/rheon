@@ -267,15 +267,15 @@ fn a_malformed_node_is_refused_by_name() {
         "true or false",
     );
     refuse(
-        json!(["invert", x(), c("t"), l(0.0), l(1.0), {"increasing": true, "xtol": 0.0}]),
-        "xtol",
+        json!(["invert", x(), c("t"), l(0.0), l(1.0), {"increasing": true, "abs_tol": 0.0}]),
+        "abs_tol",
     );
     refuse(
-        json!(["invert", x(), c("t"), l(0.0), l(1.0), {"increasing": true, "rtol": 1e-17}]),
-        "rtol",
+        json!(["invert", x(), c("t"), l(0.0), l(1.0), {"increasing": true, "rel_tol": 1e-17}]),
+        "rel_tol",
     );
     refuse(
-        json!(["invert", x(), c("t"), l(0.0), l(1.0), {"increasing": true, "xtol": "a"}]),
+        json!(["invert", x(), c("t"), l(0.0), l(1.0), {"increasing": true, "abs_tol": "a"}]),
         "a number",
     );
     refuse(

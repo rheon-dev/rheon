@@ -265,7 +265,7 @@ fn ddsketch_and_corrchange_predict_at_and_on_rows() {
     let mut dd = DdSketchModel::new(DdSketchModelCfg {
         n_targets: 1,
         levels: vec![0.4],
-        alpha: 0.01,
+        relative_accuracy: 0.01,
         decay: Decay::Halflife(f64::INFINITY),
         window_rows: None,
         window_clock: Some(0.9),

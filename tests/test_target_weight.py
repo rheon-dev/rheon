@@ -1,4 +1,4 @@
-"""``emit_target_weight``: ``weight_<target>`` is the weight that target's
+"""``emit_target_weight``: ``weight_sum_<target>`` is the weight that target's
 ``min_weight`` gate reads (hard rule 8; docs/PLAN.md task 568).
 
 A row whose target is null teaches that target nothing but adds to the
@@ -43,7 +43,7 @@ def _gappy(model: str) -> pl.DataFrame:
 @pytest.mark.parametrize(("model", "extra"), SWEEP, ids=IDS)
 def test_the_field_is_the_weight_the_gate_reads(model, extra):
     out = _out(model, extra, _gappy(model))
-    own = out["weight_y0"].to_list()
+    own = out["weight_sum_y0"].to_list()
     shared = out["weight_sum"].to_list()
     reason = out["withheld_reason"].cast(pl.String).to_list()
     pred = next(c for c in out.columns if c.startswith("pred_y0"))
@@ -67,12 +67,14 @@ def test_the_field_is_named_and_indexed_per_target_and_instance():
     spec = rp.spec.ewridge(
         "m", targets=["y", "z"], features=["x0"], half_life=[50.0, 200.0], emit_target_weight=True
     )
-    index = rp.spec.output_index(spec).filter(pl.col("kind") == "weight")
+    index = rp.spec.output_index(spec).filter(
+        (pl.col("kind") == "weight_sum") & pl.col("target").is_not_null()
+    )
     assert index["field"].to_list() == [
-        "weight_y@h50",
-        "weight_z@h50",
-        "weight_y@h200",
-        "weight_z@h200",
+        "weight_sum_y@h50",
+        "weight_sum_z@h50",
+        "weight_sum_y@h200",
+        "weight_sum_z@h200",
     ]
     assert index["target"].to_list() == ["y", "z", "y", "z"]
     assert index["instance"].to_list() == ["@h50", "@h50", "@h200", "@h200"]

@@ -30,10 +30,10 @@ pub struct HoeffdingTreeClassifierSpec {
     /// Split criterion: `"info_gain"` (default), `"gini"`, or `"hellinger"` (binary only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split_criterion: Option<String>,
-    /// Leaf prediction mode: `"nba"` (default), `"nb"`, or `"majority"`.
+    /// Leaf prediction mode: `"adaptive"` (default), `"naive_bayes"`, or `"majority"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaf_prediction: Option<String>,
-    /// Minimum leaf weight before `"nb"` switches from majority class to Naive Bayes (default `0`).
+    /// Minimum leaf weight before `"naive_bayes"` switches from majority class to Naive Bayes (default `0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nb_threshold: Option<f64>,
     /// Candidate split thresholds evaluated per numeric feature (default `10`).
@@ -106,11 +106,11 @@ pub fn split_criterion_of(word: Option<&str>) -> Result<SplitCriterion, String> 
 /// Parse `leaf_prediction` word.
 pub fn leaf_prediction_of(word: Option<&str>) -> Result<LeafPrediction, String> {
     match word {
-        None | Some("nba") => Ok(LeafPrediction::NaiveBayesAdaptive),
+        None | Some("adaptive") => Ok(LeafPrediction::NaiveBayesAdaptive),
         Some("majority") => Ok(LeafPrediction::MajorityClass),
-        Some("nb") => Ok(LeafPrediction::NaiveBayes),
+        Some("naive_bayes") => Ok(LeafPrediction::NaiveBayes),
         Some(other) => Err(format!(
-            "hoeffding_tree_classifier: leaf_prediction must be \"nba\", \"nb\" or \
+            "hoeffding_tree_classifier: leaf_prediction must be \"adaptive\", \"naive_bayes\" or \
              \"majority\", but it is {other:?}. Use one of those words."
         )),
     }

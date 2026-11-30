@@ -96,18 +96,25 @@ HALF_LIFE = 40.0
 KINDS = sorted(set(MINIMAL) - {"audit"})
 #: Per kind, keywords beyond ``MINIMAL`` so a gate shows past the model's
 #: own warm-up: ``hmm`` and ``kmeans`` seed from 1,000 and 500 rows by
-#: default, longer than the stream.
+#: default, longer than the stream. ``gmm`` never starts two components on
+#: the stream's one cluster, so it fits one, which starts in its first rows.
 EXTRA: dict[str, dict[str, Any]] = {
     "hmm": {"warm_rows": 20},
     "kmeans": {"warm_rows": 20},
-    # `dcc` reports from its start, the registry's `start_rows=50` with the
+    "gmm": {"n_components": 1},
+    # `dcc` reports from its start, the registry's `warm_rows=50` with the
     # parameters given (no margins), and at a half-life of 25 rows its
     # weight there is about 27, so a floor of 30 withholds rows past the
     # start, until the weight passes it.
-    "dcc": {"margins": "none", "margin_start_rows": None, "half_life": 25.0},
+    "dcc": {"margins": "none", "margin_warm_rows": None, "half_life": 25.0},
     # `half_space_trees`'s first tumbling window (250 by default) is longer
     # than the looser `min_weight` gates; a 2-row window lets every gate show.
     "half_space_trees": {"window_rows": 2},
+    # `sarima`'s start opens where every standard error is under its bound,
+    # past this stream's rows at the default: a loose one opens it early.
+    # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
+    # the default max_se.
+    "sarima": {"max_se": 1e3},
 }
 #: The kinds that write no row of their own: they report through the state
 #: (``marginal``'s table, ``rcov``'s closed blocks).
@@ -126,6 +133,7 @@ NO_DECAY = frozenset(
         "hoeffding_tree_regressor",
         "half_space_trees",
         "random_cut_forest",
+        "sarima",
     }
 )
 SETTLED_KINDS = [k for k in KINDS if k not in NO_DECAY]
@@ -248,7 +256,7 @@ def _weight_column(kind: str) -> str | None:
 
 
 #: Per kind and gate, keywords beyond ``EXTRA`` so that gate shows past the
-#: model's own warm-up: ``dcc``'s start (the registry's ``start_rows=50``)
+#: model's own warm-up: ``dcc``'s start (the registry's ``warm_rows=50``)
 #: is past half of a half-life of 25 rows, so its settling gate needs one of
 #: 100.
 GATE_EXTRA: dict[tuple[str, str], dict[str, Any]] = {
@@ -823,9 +831,9 @@ EMBARGO: dict[str, Any] = dict(clock="t", gap_cap=5.0, embargo=3.0)
         )
         for k in sorted(REGRESSIONS)
         for name, _ in _gates(k)
-        # `ar` and `vector_ar` refuse an embargo: their lags would be older
-        # for the rows they predict than for the rows they learn.
-        for held in ((False,) if k in ("ar", "vector_ar") else (False, True))
+        # `ar`, `vector_ar` and `sarima` refuse an embargo: their lags would be
+        # older for the rows they predict than for the rows they learn.
+        for held in ((False,) if k in ("ar", "vector_ar", "sarima") else (False, True))
     ],
 )
 def test_the_residual_spread_never_moves_with_a_gate(kind: str, name: str, held: bool):

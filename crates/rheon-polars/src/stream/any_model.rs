@@ -17,6 +17,7 @@ pub enum AnyModel {
     Pa(Box<Pa>),
     Holt(Box<Holt>),
     KMeans(Box<KMeans>),
+    Gmm(Box<rheon_core::Gmm>),
     Micro(Box<Micro>),
     EwClass(Box<EwClass>),
     SeqTest(Box<SeqTest>),
@@ -50,6 +51,7 @@ pub enum AnyModel {
     Bandit(Box<rheon_core::Bandit>),
     HalfSpaceTrees(Box<rheon_core::HalfSpaceTrees>),
     RandomCutForest(Box<rheon_core::RandomCutForest>),
+    Sarima(Box<rheon_core::Sarima>),
 }
 
 /// A flush's shards, run on whichever pool the caller is in: the bank's
@@ -86,6 +88,7 @@ macro_rules! dispatch {
             AnyModel::Pa($m) => $body,
             AnyModel::Holt($m) => $body,
             AnyModel::KMeans($m) => $body,
+            AnyModel::Gmm($m) => $body,
             AnyModel::Micro($m) => $body,
             AnyModel::EwClass($m) => $body,
             AnyModel::SeqTest($m) => $body,
@@ -119,6 +122,7 @@ macro_rules! dispatch {
             AnyModel::Bandit($m) => $body,
             AnyModel::HalfSpaceTrees($m) => $body,
             AnyModel::RandomCutForest($m) => $body,
+            AnyModel::Sarima($m) => $body,
         }
     };
 }
@@ -598,8 +602,9 @@ impl AnyModel {
     /// withheld because its rows do not identify the model -- `garch`'s
     /// start, whose likelihood did not tell the variance process from a
     /// constant variance, and `dcc`'s, whose did not tell the correlation's
-    /// recursion from constant correlation, so they buffer more rows. One
-    /// dispatch a row answers both.
+    /// recursion from constant correlation, so they buffer more rows; and
+    /// `gmm`'s start by the condition that held it (`OwnWait::of_gmm`). One
+    /// dispatch a row answers each.
     /// Whether the model is one of the kinds [`Self::own_wait`] can answer
     /// for, so a row of every other kind is spared the dispatch. Keep it in
     /// step with that match: a kind missing here never reports its wait.
@@ -607,6 +612,7 @@ impl AnyModel {
         matches!(
             self,
             AnyModel::KMeans(_)
+                | AnyModel::Gmm(_)
                 | AnyModel::Hmm(_)
                 | AnyModel::Bocpd(_)
                 | AnyModel::Kalman(_)
@@ -617,6 +623,7 @@ impl AnyModel {
                 | AnyModel::Dependence(_)
                 | AnyModel::HalfSpaceTrees(_)
                 | AnyModel::RandomCutForest(_)
+                | AnyModel::Sarima(_)
         ) || matches!(self, AnyModel::Holt(m) if m.heuristic_start())
     }
 
@@ -636,8 +643,11 @@ impl AnyModel {
             AnyModel::VectorAr(m) if m.not_identified() => OwnWait::NotIdentified,
             AnyModel::Dependence(m) if m.warming() => OwnWait::Seeding,
             AnyModel::Dcc(m) => Self::start_wait(m.starting(), || m.no_effect()),
+            AnyModel::Gmm(m) => m.wait().map_or(OwnWait::None, OwnWait::of_gmm),
             AnyModel::HalfSpaceTrees(m) if m.warming() => OwnWait::Seeding,
             AnyModel::RandomCutForest(m) if m.warming() => OwnWait::Seeding,
+            // `sarima`'s start: buffering, or a fit withheld at its gate.
+            AnyModel::Sarima(m) => Self::start_wait(m.starting(), || m.unidentified()),
             _ => OwnWait::None,
         }
     }
@@ -793,7 +803,11 @@ impl AnyModel {
             | AnyModel::HoeffdingTreeRegressor(_)
             | AnyModel::Bandit(_)
             | AnyModel::HalfSpaceTrees(_)
-            | AnyModel::RandomCutForest(_) => 0,
+            | AnyModel::RandomCutForest(_)
+            | AnyModel::Sarima(_)
+            // A component its start cannot identify withholds the start, and
+            // a factorization that fails scores no row: neither fails.
+            | AnyModel::Gmm(_) => 0,
         }
     }
 
@@ -836,6 +850,9 @@ impl AnyModel {
             AnyModel::Holt(m) => Some(m.coefficients()),
             // The centres, k rows of p; absent until seeded.
             AnyModel::KMeans(m) => m.coefficients(),
+            // Each component's weight, mean and packed covariance, one row
+            // each; absent until the start.
+            AnyModel::Gmm(m) => m.coefficients(),
             // micro: one row per potential summary -- ragged, and absent
             // until there is one.
             AnyModel::Micro(m) => m.coefficients(),
@@ -897,6 +914,13 @@ impl AnyModel {
             AnyModel::HoeffdingTreeClassifier(_) | AnyModel::HoeffdingTreeRegressor(_) => None,
             AnyModel::Bandit(m) => Some(m.coefficients()),
             AnyModel::HalfSpaceTrees(_) | AnyModel::RandomCutForest(_) => None,
+            // Each target's parameters, statsmodels' order; not a number
+            // for a target whose start is not accepted yet, and absent, as
+            // `ar`'s, until some target's is: `coef` is null or complete.
+            AnyModel::Sarima(m) => {
+                let c = m.coefficients();
+                c.iter().flatten().any(|v| !v.is_nan()).then_some(c)
+            }
         }
     }
 

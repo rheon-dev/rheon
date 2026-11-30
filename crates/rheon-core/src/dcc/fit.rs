@@ -187,7 +187,7 @@ pub(super) const PARAM_SE_CUT: f64 = 0.151_951_356_363_333_54;
 /// matching `garch`'s `MEAN_REV_REL_SE_CUT`.
 pub(super) const INTERCEPT_REL_SE_CUT: f64 = 2.0;
 
-/// Adaptive RPEM handoff cuts (when neither `start_rows` nor `start_span` is
+/// Adaptive RPEM handoff cuts (when neither `warm_rows` nor `warm_span` is
 /// explicitly given), evaluated under conservative Bollerslev-Wooldridge QML
 /// standard errors so heavy-tailed innovations (`t(5)`) wait for the extra
 /// rows their larger score variance requires:

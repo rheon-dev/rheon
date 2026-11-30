@@ -5753,12 +5753,12 @@ p95 = 0.00186434
 ideal = 0.0
 n = 50
 worst = 0.00364724
-p95 = 0.00179464
+p95 = 0.00163478
 
 [case."convergence.glm.consistency_at_32000"]
 ideal = 0.0
 n = 50
-worst = 0.000475854
+worst = 0.000417268
 p95 = 0.000253538
 
 [case."convergence.glm.consistency_at_500"]
@@ -5771,7 +5771,7 @@ p95 = 0.00757233
 ideal = 0.0
 n = 50
 worst = 0.00128203
-p95 = 0.000758508
+p95 = 0.000600322
 
 [case."convergence.glm.start_200_at_3200"]
 ideal = 0.0
@@ -5826,14 +5826,14 @@ p95 = 0.00793371
 [case."convergence.expectile.consistency_at_2000"]
 ideal = 0.0
 n = 50
-worst = 0.00206443
-p95 = 0.0012354
+worst = 0.00126716
+p95 = 0.000617804
 
 [case."convergence.expectile.consistency_at_32000"]
 ideal = 0.0
 n = 50
-worst = 0.000174647
-p95 = 0.000166031
+worst = 0.000156621
+p95 = 0.000115439
 
 [case."convergence.expectile.consistency_at_500"]
 ideal = 0.0
@@ -5844,20 +5844,20 @@ p95 = 0.0116733
 [case."convergence.expectile.consistency_at_8000"]
 ideal = 0.0
 n = 50
-worst = 0.000811923
-p95 = 0.000425564
+worst = 0.000456264
+p95 = 0.000302309
 
 [case."convergence.expectile.large_level_at_8000"]
 ideal = 0.0
 n = 50
-worst = 0.000547255
-p95 = 0.000433347
+worst = 0.000367709
+p95 = 0.000299674
 
 [case."convergence.expectile.level_zero_at_8000"]
 ideal = 0.0
 n = 50
-worst = 0.000547255
-p95 = 0.000433345
+worst = 0.000367712
+p95 = 0.000299675
 
 [case."convergence.expectile.start_200_at_3200"]
 ideal = 0.0
@@ -5943,11 +5943,25 @@ tests = [
 oracles = { "numpy" = "2.5.2", "scipy" = "1.18.1" }
 dataset = ""
 
+# The SARIMA(X) filter at fixed parameters against SARIMAX.filter: three
+# specs up to s = 24, fifty seeds, 2,000 rows each. Its cost, measured
+# 2026-11-24 on a Linux x86-64 VM at a load of about 2: 62 s for the 150
+# filters and the simulations (SARIMAX 0.1 to 0.8 s a filter at 26 states).
+# s = 168 is left out of the grid for its cost: SARIMAX's dense filter at
+# 170 states took 492 s for 2,000 rows, so one spec at 600 rows sits in the
+# extended tier instead (test_a_season_of_168_is_sarimax_too).
+[group."sarima_filter.filter_grid"]
+tests = [
+    "tests/test_sarima_filter.py::test_fifty_seeds_of_each_spec_are_within_the_bound",
+]
+oracles = { "statsmodels" = "0.15.0" }
+dataset = ""
+
 [case."second_opinion_dcc.dcc_batch.adcc2_gap_se"]
 ideal = 0.0
 n = 50
 worst = 1.16594
-p95 = 0.70758
+p95 = 0.633817
 
 [case."second_opinion_dcc.dcc_batch.adcc2_outside_2se"]
 ideal = 0.0
@@ -5971,8 +5985,8 @@ p95 = 0.00693364
 [case."second_opinion_dcc.dcc_batch.adcc2_t5_gap_se"]
 ideal = 0.0
 n = 50
-worst = 1.95207
-p95 = 1.49376
+worst = 1.90822
+p95 = 1.20023
 
 [case."second_opinion_dcc.dcc_batch.adcc2_t5_outside_2se"]
 ideal = 0.0
@@ -5984,19 +5998,19 @@ p95 = 0.0
 [case."second_opinion_dcc.dcc_batch.adcc2_t5_persistence_gap"]
 ideal = 0.0
 n = 50
-worst = 0.0205891
-p95 = 0.0152674
+worst = 0.0199257
+p95 = 0.0104866
 
 [case."second_opinion_dcc.dcc_batch.adcc2_t5_rho_gap"]
 ideal = 0.0
 n = 50
-worst = 0.0168807
-p95 = 0.0152274
+worst = 0.0164686
+p95 = 0.0141724
 
 [case."second_opinion_dcc.dcc_batch.adcc3_gap_se"]
 ideal = 0.0
 n = 50
-worst = 0.907284
+worst = 0.808687
 p95 = 0.710007
 
 [case."second_opinion_dcc.dcc_batch.adcc3_outside_2se"]
@@ -6010,7 +6024,7 @@ p95 = 0.0
 ideal = 0.0
 n = 50
 worst = 0.00310648
-p95 = 0.00211815
+p95 = 0.00190838
 
 [case."second_opinion_dcc.dcc_batch.adcc3_rho_gap"]
 ideal = 0.0
@@ -6021,8 +6035,8 @@ p95 = 0.00809914
 [case."second_opinion_dcc.dcc_batch.dcc2_gap_se"]
 ideal = 0.0
 n = 50
-worst = 0.730268
-p95 = 0.679162
+worst = 0.657316
+p95 = 0.583903
 
 [case."second_opinion_dcc.dcc_batch.dcc2_outside_2se"]
 ideal = 0.0
@@ -6034,20 +6048,20 @@ p95 = 0.0
 [case."second_opinion_dcc.dcc_batch.dcc2_persistence_gap"]
 ideal = 0.0
 n = 50
-worst = 0.00783389
-p95 = 0.00639107
+worst = 0.00661272
+p95 = 0.00554068
 
 [case."second_opinion_dcc.dcc_batch.dcc2_rho_gap"]
 ideal = 0.0
 n = 50
-worst = 0.00891539
+worst = 0.00872976
 p95 = 0.00724214
 
 [case."second_opinion_dcc.dcc_batch.dcc3_gap_se"]
 ideal = 0.0
 n = 50
 worst = 0.740223
-p95 = 0.670321
+p95 = 0.630963
 
 [case."second_opinion_dcc.dcc_batch.dcc3_outside_2se"]
 ideal = 0.0
@@ -6072,7 +6086,7 @@ p95 = 0.00822545
 ideal = 0.0
 n = 50
 worst = 1.13219
-p95 = 0.774845
+p95 = 0.668874
 
 [case."second_opinion_dcc.dcc_batch.dcc3_t5_outside_2se"]
 ideal = 0.0
@@ -6085,13 +6099,13 @@ p95 = 0.0
 ideal = 0.0
 n = 50
 worst = 0.00352068
-p95 = 0.00265685
+p95 = 0.00250753
 
 [case."second_opinion_dcc.dcc_batch.dcc3_t5_rho_gap"]
 ideal = 0.0
 n = 50
-worst = 0.01465
-p95 = 0.0111056
+worst = 0.0142377
+p95 = 0.0108717
 
 [case."second_opinion_grids.realized_decay.bns_hl300_ulps"]
 ideal = 0.0
@@ -6181,7 +6195,7 @@ dataset = ""
 tests = [
     "tests/test_second_opinion_ets.py::TestFiftySeeds::test_holtwinters_known",
 ]
-oracles = { "statsmodels" = "0.15.0" }
+oracles = { "mpmath" = "1.4.1", "statsmodels" = "0.15.0" }
 dataset = ""
 
 [case."second_opinion_ets.ets_known.add_add_add_error"]
@@ -6268,48 +6282,6 @@ p95 = 6.0
 n = 50
 floor = 16.0
 
-[case."second_opinion_ets.holtwinters_known.add_add"]
-ideal = 0.0
-worst = 0.0
-p95 = 0.0
-n = 50
-floor = 5.0
-
-[case."second_opinion_ets.holtwinters_known.add_damped"]
-ideal = 0.0
-worst = 0.0
-p95 = 0.0
-n = 50
-floor = 5.0
-
-[case."second_opinion_ets.holtwinters_known.add_none"]
-ideal = 0.0
-worst = 0.0
-p95 = 0.0
-n = 50
-floor = 5.0
-
-[case."second_opinion_ets.holtwinters_known.mul_add"]
-ideal = 0.0
-worst = 0.0
-p95 = 0.0
-n = 50
-floor = 5.0
-
-[case."second_opinion_ets.holtwinters_known.mul_damped"]
-ideal = 0.0
-worst = 0.0
-p95 = 0.0
-n = 50
-floor = 5.0
-
-[case."second_opinion_ets.holtwinters_known.mul_none"]
-ideal = 0.0
-worst = 0.0
-p95 = 0.0
-n = 50
-floor = 5.0
-
 [group."second_opinion_garch.arch_grids"]
 tests = [
     "tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[egarch]",
@@ -6388,13 +6360,13 @@ dataset = ""
 [case."second_opinion_garch.arch_grids.egarch_985_d"]
 ideal = 0.0
 n = 50
-worst = 0.298821
+worst = 0.277853
 p95 = 0.142283
 
 [case."second_opinion_garch.arch_grids.egarch_985_excess_over_t"]
 ideal = 0.0
 n = 50
-worst = 2.6614
+worst = 1.92559
 p95 = 1.3729
 
 [case."second_opinion_garch.arch_grids.egarch_985_gap_se"]
@@ -6437,13 +6409,13 @@ p95 = 0.177283
 ideal = 0.0
 n = 50
 worst = 1.06728
-p95 = 0.488573
+p95 = 0.36595
 
 [case."second_opinion_garch.arch_grids.figarch_d_100k"]
 ideal = 0.0
 n = 50
-worst = 0.449163
-p95 = 0.27039
+worst = 0.433523
+p95 = 0.243648
 
 [case."second_opinion_garch.arch_grids.figarch_excess_over_t"]
 ideal = 0.0
@@ -6455,7 +6427,7 @@ p95 = 1.42992
 ideal = 0.0
 n = 50
 worst = 1.03103
-p95 = 0.858759
+p95 = 0.625532
 
 [case."second_opinion_garch.arch_grids.figarch_gap_se_100k"]
 ideal = 0.0
@@ -6466,13 +6438,13 @@ p95 = 0.423927
 [case."second_opinion_garch.arch_grids.garch_d"]
 ideal = 0.0
 n = 50
-worst = 0.731992
+worst = 0.709473
 p95 = 0.0993476
 
 [case."second_opinion_garch.arch_grids.garch_d_100k"]
 ideal = 0.0
 n = 50
-worst = 0.18352
+worst = 0.0647725
 p95 = 0.0566315
 
 [case."second_opinion_garch.arch_grids.garch_excess_over_t"]
@@ -6485,79 +6457,79 @@ p95 = 1.61691
 ideal = 0.0
 n = 50
 worst = 0.922582
-p95 = 0.369009
+p95 = 0.320176
 
 [case."second_opinion_garch.arch_grids.garch_gap_se_100k"]
 ideal = 0.0
 n = 50
-worst = 0.42828
-p95 = 0.280345
+worst = 0.304659
+p95 = 0.247149
 
 [case."second_opinion_garch.arch_grids.garch_skewt_d"]
 ideal = 0.0
 n = 50
-worst = 0.546037
+worst = 0.412281
 p95 = 0.346386
 
 [case."second_opinion_garch.arch_grids.garch_skewt_d_100k"]
 ideal = 0.0
 n = 50
-worst = 0.700236
-p95 = 0.227683
+worst = 0.508171
+p95 = 0.188295
 
 [case."second_opinion_garch.arch_grids.garch_skewt_excess_over_t"]
 ideal = 0.0
 n = 50
-worst = 1.38811
+worst = 1.32716
 p95 = 1.28807
 
 [case."second_opinion_garch.arch_grids.garch_skewt_gap_se"]
 ideal = 0.0
 n = 50
 worst = 0.75761
-p95 = 0.512353
+p95 = 0.473213
 
 [case."second_opinion_garch.arch_grids.garch_skewt_gap_se_100k"]
 ideal = 0.0
 n = 50
-worst = 0.505533
-p95 = 0.197105
+worst = 0.347151
+p95 = 0.12778
 
 [case."second_opinion_garch.arch_grids.garch_t_d"]
 ideal = 0.0
 n = 50
-worst = 0.569093
-p95 = 0.49575
+worst = 0.540903
+p95 = 0.232604
 
 [case."second_opinion_garch.arch_grids.garch_t_d_100k"]
 ideal = 0.0
 n = 50
-worst = 0.662714
-p95 = 0.23697
+worst = 0.62058
+p95 = 0.134885
 
 [case."second_opinion_garch.arch_grids.garch_t_excess_over_t"]
 ideal = 0.0
 n = 50
-worst = 1.84444
-p95 = 1.57793
+worst = 1.6183
+p95 = 1.17311
 
 [case."second_opinion_garch.arch_grids.garch_t_gap_se"]
 ideal = 0.0
 n = 50
-worst = 0.82251
-p95 = 0.67897
+worst = 0.683864
+p95 = 0.545358
 
 [case."second_opinion_garch.arch_grids.garch_t_gap_se_100k"]
 ideal = 0.0
 n = 50
 worst = 0.453397
-p95 = 0.333221
+p95 = 0.306544
 
 [case."second_opinion_garch.arch_grids.gjr_d"]
 ideal = 0.0
 n = 50
-worst = 0.162602
-p95 = 0.132657
+worst = 0.145364
+p95 = 0.125449
 
 [case."second_opinion_garch.arch_grids.gjr_d_100k"]
 ideal = 0.0
@@ -6569,12 +6541,12 @@ p95 = 0.0355871
 ideal = 0.0
 n = 50
 worst = 1.79348
-p95 = 1.67573
+p95 = 1.48672
 
 [case."second_opinion_garch.arch_grids.gjr_gap_se"]
 ideal = 0.0
 n = 50
-worst = 0.478396
+worst = 0.45859
 p95 = 0.372098
 
 [case."second_opinion_garch.arch_grids.gjr_gap_se_100k"]
@@ -6586,32 +6558,32 @@ p95 = 0.181373
 [case."second_opinion_garch.arch_grids.gjr_t_d"]
 ideal = 0.0
 n = 50
-worst = 0.814222
-p95 = 0.460961
+worst = 0.701982
+p95 = 0.392876
 
 [case."second_opinion_garch.arch_grids.gjr_t_d_100k"]
 ideal = 0.0
 n = 50
 worst = 0.325606
-p95 = 0.157148
+p95 = 0.131712
 
 [case."second_opinion_garch.arch_grids.gjr_t_excess_over_t"]
 ideal = 0.0
 n = 50
-worst = 1.547
-p95 = 1.44379
+worst = 1.46383
+p95 = 1.30113
 
 [case."second_opinion_garch.arch_grids.gjr_t_gap_se"]
 ideal = 0.0
 n = 50
 worst = 0.64028
-p95 = 0.478769
+p95 = 0.457885
 
 [case."second_opinion_garch.arch_grids.gjr_t_gap_se_100k"]
 ideal = 0.0
 n = 50
 worst = 0.25826
-p95 = 0.228291
+p95 = 0.223704
 
 [case."second_opinion_garch.arch_grids.start_hi_egarch_1000_short_in_set"]
 ideal = 0.0
@@ -6689,7 +6661,7 @@ p95 = 9.09495e-13
 [case."second_opinion_garch.arch_grids.start_hi_garch_skewt_500_short_in_set"]
 ideal = 0.0
 n = 50
-worst = 4.21642e-09
+worst = -9.09495e-13
 p95 = 3.41061e-13
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_t_1000_short_in_set"]
@@ -6697,6 +6669,7 @@ ideal = 0.0
 n = 50
 worst = 1.36424e-12
 p95 = 6.82121e-13
+floor = 1e-08
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_t_2000_short_in_set"]
 ideal = 0.0
@@ -6707,7 +6680,7 @@ p95 = -9.09495e-13
 [case."second_opinion_garch.arch_grids.start_hi_garch_t_500_short_in_set"]
 ideal = 0.0
 n = 50
-worst = 8.592e-09
+worst = 9.09495e-13
 p95 = 6.82121e-13
 
 [case."second_opinion_garch.arch_grids.start_hi_gjr_1000_short_in_set"]
@@ -6731,7 +6704,7 @@ p95 = 1.13687e-13
 [case."second_opinion_garch.arch_grids.start_hi_gjr_t_1000_short_in_set"]
 ideal = 0.0
 n = 50
-worst = 8.34461e-10
+worst = 6.21867e-10
 p95 = 4.54747e-13
 
 [case."second_opinion_garch.arch_grids.start_hi_gjr_t_2000_short_in_set"]
@@ -6806,18 +6779,21 @@ ideal = 0.0
 n = 50
 worst = 1.13687e-12
 p95 = 9.09495e-13
+floor = 1e-08
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_t_2000_short_in_set"]
 ideal = 0.0
 n = 50
 worst = 1.81899e-12
 p95 = 9.09495e-13
+floor = 1e-08
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_t_500_short_in_set"]
 ideal = 0.0
 n = 50
 worst = 9.09495e-13
 p95 = 4.54747e-13
+floor = 1e-08
 
 [case."second_opinion_garch.arch_grids.start_lo_gjr_1000_short_in_set"]
 ideal = 0.0
@@ -6855,25 +6831,25 @@ p95 = 1.36424e-12
 [case."second_opinion_garch.arch_grids.start_lo_gjr_t_500_short_in_set"]
 ideal = 0.0
 n = 50
-worst = 0.491158
-p95 = 1.16108e-09
+worst = 1.84116e-09
+p95 = 9.09495e-13
 
 [case."second_opinion_garch.arch_grids.targeted_d"]
 ideal = 0.0
 n = 50
-worst = 4.51416
-p95 = 3.8795
+worst = 3.93973
+p95 = 2.44819
 
 [case."second_opinion_garch.arch_grids.targeted_excess_over_refit"]
 ideal = 0.0
 n = 50
-worst = 4.78158
-p95 = 2.84612
+worst = 3.4651
+p95 = 2.38043
 
 [case."second_opinion_garch.arch_grids.targeted_gap_se"]
 ideal = 0.0
 n = 50
-worst = 1.64117
+worst = 1.30373
 p95 = 1.17559
 
 [case."second_opinion_garch.arch_grids.wait_clear_share"]
@@ -6881,6 +6857,7 @@ ideal = 1.0
 n = 1
 worst = 0.9026316
 p95 = 0.9026316
+tolerance = 0.06
 
 [case."second_opinion_garch.arch_grids.wait_differs_from_arch"]
 ideal = 0.0
@@ -6892,74 +6869,74 @@ p95 = 0.0
 [case."second_opinion_glm.glum_twenty.gamma_100000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.155377
-p95 = 0.155377
+worst = 0.0991161
+p95 = 0.0991161
 
 [case."second_opinion_glm.glum_twenty.gamma_100000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.153133
-p95 = 0.153133
+worst = 0.0968934
+p95 = 0.0968934
 
 [case."second_opinion_glm.glum_twenty.gamma_10000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.313427
-p95 = 0.313427
+worst = 0.152232
+p95 = 0.152232
 
 [case."second_opinion_glm.glum_twenty.gamma_10000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.306457
-p95 = 0.306457
+worst = 0.145282
+p95 = 0.145282
 
 [case."second_opinion_glm.glum_twenty.poisson_100000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.164562
-p95 = 0.164562
+worst = 0.126098
+p95 = 0.126098
 
 [case."second_opinion_glm.glum_twenty.poisson_100000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.16379
-p95 = 0.16379
+worst = 0.125039
+p95 = 0.125039
 
 [case."second_opinion_glm.glum_twenty.poisson_10000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.395275
-p95 = 0.395275
+worst = 0.228974
+p95 = 0.228974
 
 [case."second_opinion_glm.glum_twenty.poisson_10000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.392395
-p95 = 0.392395
+worst = 0.226407
+p95 = 0.226407
 
 [case."second_opinion_glm.glum_twenty.tweedie_100000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.26391
-p95 = 0.26391
+worst = 0.181405
+p95 = 0.181405
 
 [case."second_opinion_glm.glum_twenty.tweedie_100000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.263075
-p95 = 0.263075
+worst = 0.180566
+p95 = 0.180566
 
 [case."second_opinion_glm.glum_twenty.tweedie_10000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.536886
-p95 = 0.536886
+worst = 0.28702
+p95 = 0.28702
 
 [case."second_opinion_glm.glum_twenty.tweedie_10000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.534478
-p95 = 0.534478
+worst = 0.284726
+p95 = 0.284726
 
 [group."second_opinion_glm_canonical.canonical_links"]
 tests = [
@@ -6987,7 +6964,7 @@ dataset = ""
 ideal = 0.0
 n = 20
 worst = 0.297383
-p95 = 0.265848
+p95 = 0.255085
 
 [case."second_opinion_glm_canonical.canonical_links.base_nulls"]
 ideal = 0.0
@@ -7012,8 +6989,8 @@ p95 = 0.0
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge"]
 ideal = 0.0
 n = 20
-worst = 0.863096
-p95 = 0.282589
+worst = 0.790715
+p95 = 0.272517
 
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge_nulls"]
 ideal = 0.0
@@ -7032,14 +7009,14 @@ p95 = 1.16369
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 16.0
+worst = 15.0
 p95 = 14.0
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_tiny"]
 ideal = 0.0
 n = 20
 worst = 0.298736
-p95 = 0.262531
+p95 = 0.252359
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_tiny_nulls"]
 ideal = 0.0
@@ -7064,8 +7041,8 @@ p95 = 0.0
 [case."second_opinion_glm_canonical.canonical_links.heavy_noise"]
 ideal = 0.0
 n = 20
-worst = 0.376883
-p95 = 0.302341
+worst = 0.361623
+p95 = 0.290429
 
 [case."second_opinion_glm_canonical.canonical_links.heavy_noise_nulls"]
 ideal = 0.0
@@ -7077,7 +7054,7 @@ p95 = 0.0
 [case."second_opinion_glm_canonical.canonical_links.log_linear_truth"]
 ideal = 0.0
 n = 20
-worst = 0.339903
+worst = 0.266391
 p95 = 0.243035
 
 [case."second_opinion_glm_canonical.canonical_links.log_linear_truth_nulls"]
@@ -7130,7 +7107,7 @@ p95 = 0.0
 ideal = 0.0
 n = 20
 worst = 0.292221
-p95 = 0.256169
+p95 = 0.245663
 
 [case."second_opinion_glm_canonical.canonical_links.target_in_other_units_nulls"]
 ideal = 0.0
@@ -7142,8 +7119,8 @@ p95 = 0.0
 [case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros"]
 ideal = 0.0
 n = 20
-worst = 0.337516
-p95 = 0.284065
+worst = 0.29802
+p95 = 0.228359
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_nulls"]
 ideal = 0.0
@@ -7156,7 +7133,7 @@ p95 = 0.0
 ideal = 0.0
 n = 20
 worst = 0.392124
-p95 = 0.332522
+p95 = 0.281881
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_3_nulls"]
 ideal = 0.0
@@ -7168,21 +7145,21 @@ p95 = 0.0
 [case."second_opinion_glm_canonical.canonical_links.twenty_features"]
 ideal = 0.0
 n = 20
-worst = 0.845969
-p95 = 0.825419
+worst = 0.372317
+p95 = 0.368782
 
 [case."second_opinion_glm_canonical.canonical_links.twenty_features_nulls"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 1.0
-p95 = 1.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.weights_with_zeros"]
 ideal = 0.0
 n = 20
-worst = 0.324995
-p95 = 0.242906
+worst = 0.255551
+p95 = 0.234697
 
 [case."second_opinion_glm_canonical.canonical_links.weights_with_zeros_nulls"]
 ideal = 0.0
@@ -7416,74 +7393,110 @@ dataset = ""
 [case."kalman_nonlinear.filterpy_grid.binomial_ekf_coef"]
 ideal = 0.0
 n = 50
+worst = 1.17267e-15
+p95 = 8.32667e-16
 
 [case."kalman_nonlinear.filterpy_grid.binomial_ekf_pred"]
 ideal = 0.0
 n = 50
+worst = 3.33067e-16
+p95 = 2.22045e-16
 
 [case."kalman_nonlinear.filterpy_grid.binomial_ukf_merwe_coef"]
 ideal = 0.0
 n = 50
+worst = 9.99201e-16
+p95 = 8.32667e-16
 
 [case."kalman_nonlinear.filterpy_grid.binomial_ukf_merwe_pred"]
 ideal = 0.0
 n = 50
+worst = 3.33067e-16
+p95 = 2.22045e-16
 
 [case."kalman_nonlinear.filterpy_grid.binomial_ukf_scalar_index_coef"]
 ideal = 0.0
 n = 50
+worst = 8.88178e-16
+p95 = 7.77156e-16
 
 [case."kalman_nonlinear.filterpy_grid.binomial_ukf_scalar_index_pred"]
 ideal = 0.0
 n = 50
+worst = 3.33067e-16
+p95 = 2.22045e-16
 
 [case."kalman_nonlinear.filterpy_grid.gamma_ekf_coef"]
 ideal = 0.0
 n = 50
+worst = 8.88178e-16
+p95 = 7.21645e-16
 
 [case."kalman_nonlinear.filterpy_grid.gamma_ekf_pred"]
 ideal = 0.0
 n = 50
+worst = 6.55817e-16
+p95 = 6.33473e-16
 
 [case."kalman_nonlinear.filterpy_grid.gamma_ukf_merwe_coef"]
 ideal = 0.0
 n = 50
+worst = 6.66134e-16
+p95 = 6.10623e-16
 
 [case."kalman_nonlinear.filterpy_grid.gamma_ukf_merwe_pred"]
 ideal = 0.0
 n = 50
+worst = 7.49095e-16
+p95 = 6.50954e-16
 
 [case."kalman_nonlinear.filterpy_grid.gamma_ukf_scalar_index_coef"]
 ideal = 0.0
 n = 50
+worst = 8.88178e-16
+p95 = 5.55112e-16
 
 [case."kalman_nonlinear.filterpy_grid.gamma_ukf_scalar_index_pred"]
 ideal = 0.0
 n = 50
+worst = 9.49684e-16
+p95 = 7.15314e-16
 
 [case."kalman_nonlinear.filterpy_grid.poisson_ekf_coef"]
 ideal = 0.0
 n = 50
+worst = 8.32667e-16
+p95 = 6.66134e-16
 
 [case."kalman_nonlinear.filterpy_grid.poisson_ekf_pred"]
 ideal = 0.0
 n = 50
+worst = 6.54944e-16
+p95 = 6.25507e-16
 
 [case."kalman_nonlinear.filterpy_grid.poisson_ukf_merwe_coef"]
 ideal = 0.0
 n = 50
+worst = 6.66134e-16
+p95 = 5.55112e-16
 
 [case."kalman_nonlinear.filterpy_grid.poisson_ukf_merwe_pred"]
 ideal = 0.0
 n = 50
+worst = 9.04461e-16
+p95 = 6.30326e-16
 
 [case."kalman_nonlinear.filterpy_grid.poisson_ukf_scalar_index_coef"]
 ideal = 0.0
 n = 50
+worst = 7.86962e-16
+p95 = 5.55112e-16
 
 [case."kalman_nonlinear.filterpy_grid.poisson_ukf_scalar_index_pred"]
 ideal = 0.0
 n = 50
+worst = 6.73336e-16
+p95 = 6.03357e-16
 
 [group."krls.krls"]
 tests = [
@@ -7496,26 +7509,36 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 8.67967e-16
+p95 = 6.71948e-16
 
 [case."krls.krls.ald_uncapped_vs_kernel_ridge"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 1.304e-15
+p95 = 9.2472e-16
 
 [case."krls.krls.heldout_excess_mse_ratio"]
 ideal = 0.0
 n = 50
 floor = 0.001
+worst = 0.0171796
+p95 = 0.0148356
 
 [case."krls.krls.window_intercept_vs_nystroem_ridge"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 4.69972e-14
+p95 = 9.29333e-15
 
 [case."krls.krls.window_rows_vs_kernel_ridge"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 6.75874e-16
+p95 = 6.00309e-16
 
 [group."dependence.dependence"]
 tests = [
@@ -7528,33 +7551,47 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-14
+worst = 2.77556e-17
+p95 = 2.77556e-17
 
 [case."dependence.dependence.mi_abs_err"]
 ideal = 0.0
 n = 50
+worst = 0.032167
+p95 = 0.0287685
 
 [case."dependence.dependence.mi_sklearn_gap"]
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 4.996e-16
+p95 = 4.44089e-16
 
 [case."dependence.dependence.mm_abs_err"]
 ideal = 0.0
 n = 50
+worst = 0.0385476
+p95 = 0.0230046
 
 [case."dependence.dependence.spearman_gap"]
 ideal = 0.0
 n = 50
 floor = 1e-14
+worst = 5.55112e-17
+p95 = 2.77556e-17
 
 [case."dependence.dependence.xi_gap"]
 ideal = 0.0
 n = 50
 floor = 1e-14
+worst = 0.0
+p95 = 0.0
 
 [case."dependence.dependence.xi_parabola"]
 ideal = 1.0
 n = 50
+worst = 0.798245
+p95 = 0.80507
 
 [group."hoeffding_tree_classifier.river_parity"]
 tests = [
@@ -7573,22 +7610,32 @@ dataset = ""
 [case."hoeffding_tree_classifier.river_parity.binary_gini_majority_mean_prob_diff"]
 ideal = 0.0
 n = 50
+worst = 2.00869e-17
+p95 = 1.90906e-17
 
 [case."hoeffding_tree_classifier.river_parity.binary_ig_nba_mean_prob_diff"]
 ideal = 0.0
 n = 50
+worst = 1.45239e-16
+p95 = 1.42291e-16
 
 [case."hoeffding_tree_classifier.river_parity.multiclass_ig_nba_mean_prob_diff"]
 ideal = 0.0
 n = 50
+worst = 1.04842e-16
+p95 = 1.02206e-16
 
 [case."hoeffding_tree_regressor.river_accuracy.tail_mae_excess_vs_tebst"]
 ideal = 0.0
 n = 50
+worst = 0.207383
+p95 = 0.0708243
 
 [case."hoeffding_tree_regressor.river_accuracy.tail_mae_rheon"]
 ideal = 0.0
 n = 50
+worst = 0.506267
+p95 = 0.446376
 
 [group."bandit.mabwiser"]
 tests = [
@@ -7610,25 +7657,35 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 5e-12
+worst = 1.19904e-14
+p95 = 7.10543e-15
 
 [case."bandit.mabwiser.linucb_intercept"]
 ideal = 0.0
 n = 50
 floor = 5e-12
+worst = 8.88178e-15
+p95 = 6.21725e-15
 
 [case."bandit.mabwiser.linucb_no_intercept"]
 ideal = 0.0
 n = 50
 floor = 5e-12
+worst = 1.06581e-14
+p95 = 6.21725e-15
 
 [case."half_space_trees.river.auc_gap"]
 ideal = 0.0
 n = 50
 floor = 0.01
+worst = 0.0
+p95 = 0.0
 
 [case."half_space_trees.river.roc_auc"]
 ideal = 1.0
 n = 50
+worst = 1.0
+p95 = 1.0
 
 [group."linear_constraints.linear_constraints_oracle"]
 tests = [
@@ -7648,32 +7705,46 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 9.00849e-16
+p95 = 7.89303e-16
 
 [case."linear_constraints.linear_constraints_oracle.gram_solve_rel_err"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 9.66776e-16
+p95 = 8.23812e-16
 
 [case."linear_constraints.linear_constraints_oracle.rls_rel_err"]
 ideal = 0.0
 n = 50
 floor = 1e-08
+worst = 2.10488e-13
+p95 = 2.05191e-13
 
 [case."robust_se_types.robust_se_hc0_hc3_oracle.hc0_rel_gap"]
 ideal = 0.0
 n = 50
+worst = 0.0204339
+p95 = 0.0176112
 
 [case."robust_se_types.robust_se_hc0_hc3_oracle.hc1_rel_gap"]
 ideal = 0.0
 n = 50
+worst = 0.0204328
+p95 = 0.0176101
 
 [case."robust_se_types.robust_se_hc0_hc3_oracle.hc2_rel_gap"]
 ideal = 0.0
 n = 50
+worst = 0.0133467
+p95 = 0.012386
 
 [case."robust_se_types.robust_se_hc0_hc3_oracle.hc3_rel_gap"]
 ideal = 0.0
 n = 50
+worst = 0.029427
+p95 = 0.021169
 
 [group."conformal_variants.conformal_variants_oracles"]
 tests = [
@@ -7692,50 +7763,70 @@ dataset = ""
 [case."conformal_variants.conformal_variants_oracles.asym_cov_err_at_0p9"]
 ideal = 0.0
 n = 50
+worst = 0.015
+p95 = 0.0125
 
 [case."conformal_variants.conformal_variants_oracles.asym_width_ratio_vs_mapie"]
 ideal = 1.0
 n = 50
+worst = 0.801848
+p95 = 1.147802
 
 [case."conformal_variants.conformal_variants_oracles.conformal_p_vs_crepes"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 0.0
+p95 = 0.0
 
 [case."scores.scores_oracles.d2_pinball_eval_vs_sklearn"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 4.44089e-16
+p95 = 3.33067e-16
 
 [case."scores.scores_oracles.log_loss_stream_vs_sklearn"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 8.88178e-16
+p95 = 6.66134e-16
 
 [case."scores.scores_oracles.mae_stream_vs_river"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 6.66134e-16
+p95 = 6.66134e-16
 
 [case."scores.scores_oracles.pinball_stream_vs_sklearn"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 4.44089e-16
+p95 = 3.05311e-16
 
 [case."scores.scores_oracles.ssc_eval_vs_mapie"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 0.0
+p95 = 0.0
 
 [case."scores.scores_oracles.winkler_eval_vs_mapie"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 2.13163e-14
+p95 = 2.66454e-15
 
 [case."scores.scores_oracles.winkler_stream_exact"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 3.55271e-14
+p95 = 3.10862e-15
 [group."kalman_extras.filterpy_grid"]
 tests = [
     "tests/test_kalman_extras.py::test_kalman_extras_50_seed_filterpy_grid[drift_no_intercept-False-0.001-False-covariance]",
@@ -7749,50 +7840,74 @@ dataset = ""
 [case."kalman_extras.filterpy_grid.drift_no_intercept_coef"]
 ideal = 0.0
 n = 50
+worst = 1.0837e-15
+p95 = 7.42182e-16
 
 [case."kalman_extras.filterpy_grid.drift_no_intercept_loglik"]
 ideal = 0.0
 n = 50
+worst = 1.77636e-14
+p95 = 7.99361e-15
 
 [case."kalman_extras.filterpy_grid.drift_no_intercept_mahal"]
 ideal = 0.0
 n = 50
+worst = 3.9968e-15
+p95 = 3.10862e-15
 
 [case."kalman_extras.filterpy_grid.reverting_weighted_coef"]
 ideal = 0.0
 n = 50
+worst = 8.33013e-16
+p95 = 7.39531e-16
 
 [case."kalman_extras.filterpy_grid.reverting_weighted_loglik"]
 ideal = 0.0
 n = 50
+worst = 1.77636e-14
+p95 = 1.06581e-14
 
 [case."kalman_extras.filterpy_grid.reverting_weighted_mahal"]
 ideal = 0.0
 n = 50
+worst = 3.55271e-15
+p95 = 3.33067e-15
 
 [case."kalman_extras.filterpy_grid.ridge_intercept_coef"]
 ideal = 0.0
 n = 50
+worst = 9.29533e-16
+p95 = 6.96636e-16
 
 [case."kalman_extras.filterpy_grid.ridge_intercept_loglik"]
 ideal = 0.0
 n = 50
+worst = 9.32587e-15
+p95 = 7.10543e-15
 
 [case."kalman_extras.filterpy_grid.ridge_intercept_mahal"]
 ideal = 0.0
 n = 50
+worst = 5.77836e-15
+p95 = 4.82947e-15
 
 [case."kalman_extras.filterpy_grid.square_root_drift_coef"]
 ideal = 0.0
 n = 50
+worst = 1.76956e-15
+p95 = 1.26936e-15
 
 [case."kalman_extras.filterpy_grid.square_root_drift_loglik"]
 ideal = 0.0
 n = 50
+worst = 2.13163e-14
+p95 = 7.99361e-15
 
 [case."kalman_extras.filterpy_grid.square_root_drift_mahal"]
 ideal = 0.0
 n = 50
+worst = 3.55271e-15
+p95 = 3.10862e-15
 
 [group."features_2a_grids.ew_cov_raw_loglik"]
 tests = [
@@ -7826,71 +7941,99 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 1.04994e-15
+p95 = 5.3049e-16
 
 [case."features_2a_grids.ew_cov_raw_loglik.raw_cov_rel_err"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 1.69327e-15
+p95 = 1.48852e-15
 
 [case."features_2a_grids.forecast_comparison.cm_eb_abs_err"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 4.85167e-13
+p95 = 3.85247e-13
 
 [case."features_2a_grids.forecast_comparison.dm_max_err"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 1.01752e-15
+p95 = 9.99201e-16
 
 [case."features_2a_grids.forecast_comparison.gw_max_err"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 7.77156e-16
+p95 = 6.04603e-16
 
 [case."features_2a_grids.forecast_comparison.special_abs_err"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 7.41074e-15
+p95 = 2.94209e-15
 
 [case."features_2a_grids.spec_influence_ext.arch_lm_rel_err"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 7.05547e-14
+p95 = 3.80806e-14
 
 [case."features_2a_grids.spec_influence_ext.cooks_distance_rel_err"]
 ideal = 0.0
 n = 50
 floor = 1e-09
+worst = 5.9376e-13
+p95 = 1.15191e-13
 
 [case."features_2a_grids.spec_influence_ext.dfbetas_rel_err"]
 ideal = 0.0
 n = 50
 floor = 1e-09
+worst = 8.22198e-14
+p95 = 5.26523e-14
 
 [case."features_2a_grids.spec_influence_ext.spiegelhalter_rel_err"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 9.08905e-16
+p95 = 8.33674e-16
 
 [case."features_2a_grids.spec_influence_ext.white_rel_err"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 4.13355e-14
+p95 = 2.58815e-14
 
 [case."features_2a_grids.window_ops_exact.ewm_mean_adjust_abs_err"]
 ideal = 0.0
 n = 50
 floor = 1e-14
+worst = 2.22045e-16
+p95 = 1.66533e-16
 
 [case."features_2a_grids.window_ops_exact.rolling_quantile_abs_err"]
 ideal = 0.0
 n = 50
 floor = 1e-15
+worst = 0.0
+p95 = 0.0
 
 [case."features_2a_grids.window_ops_exact.rolling_rank_abs_err"]
 ideal = 0.0
 n = 50
 floor = 1e-15
+worst = 0.0
+p95 = 0.0
 
 [group."second_opinion_bocpd.bocpd_nb_known_var"]
 tests = [
@@ -7910,46 +8053,64 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 2.46426e-15
+p95 = 2.23609e-15
 
 [case."second_opinion_bocpd.bocpd_nb_known_var.mode_misses"]
 ideal = 0.0
 n = 50
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_bocpd.bocpd_nb_known_var.p_change_error"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 4.996e-15
+p95 = 3.88578e-15
 
 [case."second_opinion_bocpd.bocpd_nb_known_var.pred_error"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 4.34285e-15
+p95 = 3.30383e-15
 
 [case."second_opinion_bocpd.bocpd_nb_known_var.run_mean_error"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 5.67304e-15
+p95 = 5.31218e-15
 
 [case."second_opinion_hmm.hmm_extensions.partial_error"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 3.46945e-14
+p95 = 9.99201e-15
 
 [case."second_opinion_hmm.hmm_extensions.priors_error"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 3.75255e-14
+p95 = 2.55351e-14
 
 [case."second_opinion_hmm.hmm_extensions.smooth_error"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 1.75415e-14
+p95 = 1.4766e-14
 
 [case."second_opinion_hmm.hmm_extensions.spherical_error"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 1.34337e-14
+p95 = 4.77396e-15
 
 [group."regression_variants.averaged_sgd_pa"]
 tests = [
@@ -7990,101 +8151,141 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 1.9984e-15
+p95 = 1.33227e-15
 
 [case."regression_variants.averaged_sgd_pa.pa2_avg_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 1.55431e-15
+p95 = 1.11022e-15
 
 [case."regression_variants.averaged_sgd_pa.sgd_avg_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 1.33227e-15
+p95 = 1.33227e-15
 
 [case."regression_variants.ewridge_evidence.decayed_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 4.21885e-15
+p95 = 3.55271e-15
 
 [case."regression_variants.ewridge_evidence.decayed_pred_std_err"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 7.21645e-15
+p95 = 7.04992e-15
 
 [case."regression_variants.ewridge_evidence.default_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 3.77476e-15
+p95 = 2.88658e-15
 
 [case."regression_variants.ewridge_evidence.default_pred_std_err"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 1.91513e-14
+p95 = 1.62093e-14
 
 [case."regression_variants.ewridge_evidence.ml2_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 3.77476e-15
+p95 = 3.33067e-15
 
 [case."regression_variants.ewridge_evidence.ml2_pred_std_err"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 2.00395e-14
+p95 = 1.5099e-14
 
 [case."regression_variants.huber_redescending.andrews_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-07
+worst = 4.32443e-12
+p95 = 3.43525e-12
 
 [case."regression_variants.huber_redescending.hampel_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-07
+worst = 2.36144e-12
+p95 = 2.0699e-12
 
 [case."regression_variants.huber_redescending.ramsay_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-07
+worst = 3.64997e-12
+p95 = 3.47322e-12
 
 [case."regression_variants.huber_redescending.tukey_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-07
+worst = 3.87224e-12
+p95 = 3.47167e-12
 
 [case."regression_variants.lasso_positive.enet_pos_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 1.36557e-14
+p95 = 1.18516e-14
 
 [case."regression_variants.lasso_positive.lasso_small_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 1.62093e-14
+p95 = 5.66214e-15
 
 [case."regression_variants.lasso_positive.lasso_split_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 2.76112e-13
+p95 = 1.96954e-13
 
 [case."regression_variants.sgd_variants.elastic_optimal_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 1.9984e-15
+p95 = 1.11022e-15
 
 [case."regression_variants.sgd_variants.invariant_exact_err"]
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 4.44089e-16
+p95 = 2.22045e-16
 
 [case."regression_variants.sgd_variants.l1_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 5.55112e-17
+p95 = 5.55112e-17
 
 [case."regression_variants.sgd_variants.optimal_avg_coef_err"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 3.55271e-15
+p95 = 3.10862e-15
 
 [group."smaller_options_oracles.kmeans_centers_inertia"]
 tests = [
@@ -8097,16 +8298,22 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 1.9762e-14
+p95 = 1.92624e-14
 
 [case."smaller_options_oracles.kmeans_centers_inertia.assignment_mismatches"]
 ideal = 0.0
 n = 50
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."smaller_options_oracles.kmeans_centers_inertia.inertia_rel_gap"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 1.02583e-15
+p95 = 6.98684e-16
 
 [group."smaller_options_oracles.ew_class_priors_reg_vs"]
 tests = [
@@ -8119,11 +8326,15 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 4.54081e-14
+p95 = 1.55431e-14
 
 [case."smaller_options_oracles.ew_class_priors_reg_vs.gnb_priors_vs_abs_gap"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 4.71845e-15
+p95 = 3.44169e-15
 
 [group."smaller_options_oracles.holt_known_horizons"]
 tests = [
@@ -8136,11 +8347,15 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 0.0
+p95 = 0.0
 
 [case."smaller_options_oracles.holt_known_horizons.forecast_sum_abs_gap"]
 ideal = 0.0
 n = 50
 floor = 1e-11
+worst = 0.0
+p95 = 0.0
 
 [group."smaller_options_oracles.corrchange_holm"]
 tests = [
@@ -8153,11 +8368,15 @@ dataset = ""
 ideal = 0.0
 n = 50
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."smaller_options_oracles.corrchange_holm.holm_n_flagged_mismatches"]
 ideal = 0.0
 n = 50
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [group."smaller_options_oracles.feature_ks"]
 tests = [
@@ -8170,11 +8389,15 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 1.11022e-16
+p95 = 1.11022e-16
 
 [case."smaller_options_oracles.feature_ks.ks_p_exact_abs_gap"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 5.55112e-16
+p95 = 5.55112e-16
 
 [group."basis.spline_oracle"]
 tests = [
@@ -8187,31 +8410,43 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 3.33067e-16
+p95 = 3.33067e-16
 
 [case."basis.spline_oracle.bspline_linear_extrap_max_err"]
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 1.42109e-14
+p95 = 7.10543e-15
 
 [case."basis.spline_oracle.bspline_sklearn_subspace_err"]
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 2.94797e-15
+p95 = 1.6043e-15
 
 [case."basis.spline_oracle.interactions_poly_max_err"]
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 3.55271e-15
+p95 = 3.55271e-15
 
 [case."basis.spline_oracle.natural_spline_cubicspline_err"]
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 6.43929e-14
+p95 = 9.10383e-15
 
 [case."basis.spline_oracle.natural_spline_qr_max_err"]
 ideal = 0.0
 n = 50
 floor = 1e-13
+worst = 9.76996e-15
+p95 = 6.66134e-15
 
 [group."classification_metrics.continuous_stream"]
 tests = [
@@ -8230,53 +8465,75 @@ dataset = ""
 [case."classification_metrics.continuous_stream.balanced_pr_auc_err"]
 ideal = 0.0
 n = 50
+worst = 0.00261211
+p95 = 0.00253317
 
 [case."classification_metrics.continuous_stream.balanced_roc_auc_err"]
 ideal = 0.0
 n = 50
+worst = 0.000848343
+p95 = 0.000579147
 
 [case."classification_metrics.continuous_stream.brier_err"]
 ideal = 0.0
 n = 100
 floor = 1e-12
+worst = 1.27676e-15
+p95 = 9.15934e-16
 
 [case."classification_metrics.continuous_stream.ece_err"]
 ideal = 0.0
 n = 100
 floor = 1e-12
+worst = 5.27356e-16
+p95 = 4.02456e-16
 
 [case."classification_metrics.continuous_stream.imbalanced_pr_auc_err"]
 ideal = 0.0
 n = 50
+worst = 0.00137836
+p95 = 0.00125757
 
 [case."classification_metrics.continuous_stream.imbalanced_roc_auc_err"]
 ideal = 0.0
 n = 50
+worst = 0.000170268
+p95 = 0.000155224
 
 [case."classification_metrics.discrete_exact.brier_err"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 3.05311e-16
+p95 = 1.94289e-16
 
 [case."classification_metrics.discrete_exact.ece_err"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 1.38778e-16
+p95 = 9.71445e-17
 
 [case."classification_metrics.discrete_exact.mce_err"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 4.44089e-16
+p95 = 3.33067e-16
 
 [case."classification_metrics.discrete_exact.pr_auc_err"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 6.66134e-16
+p95 = 3.33067e-16
 
 [case."classification_metrics.discrete_exact.roc_auc_err"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 4.44089e-16
+p95 = 3.33067e-16
 
 [group."ewridge_bounds.ewridge_bounds_oracle"]
 tests = [
@@ -8289,16 +8546,22 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-06
+worst = 2.96702e-10
+p95 = 1.12793e-12
 
 [case."ewridge_bounds.ewridge_bounds_oracle.kkt_err"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 3.9968e-15
+p95 = 6.66134e-16
 
 [case."ewridge_bounds.ewridge_bounds_oracle.obj_gap"]
 ideal = 0.0
 n = 50
 floor = 1e-12
+worst = 1.77831e-15
+p95 = 5.71507e-16
 
 [group."parent_prior.parent_prior_oracle"]
 tests = [
@@ -8311,16 +8574,85 @@ dataset = ""
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 3.39006e-13
+p95 = 3.44747e-14
 
 [case."parent_prior.parent_prior_oracle.diag_rel_err"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 9.20738e-14
+p95 = 2.05302e-14
 
 [case."parent_prior.parent_prior_oracle.se_coef_rel_err"]
 ideal = 0.0
 n = 50
 floor = 1e-10
+worst = 9.77315e-14
+p95 = 1.72453e-14
+
+[case."sarima_filter.filter_grid.airline_7_ulps"]
+ideal = 0.0
+n = 50
+floor = 8.0
+worst = 0.0
+p95 = 0.0
+
+[case."sarima_filter.filter_grid.arma_24_ulps"]
+ideal = 0.0
+n = 50
+floor = 8.0
+worst = 2.0
+p95 = 2.0
+
+[case."sarima_filter.filter_grid.full_24_ulps"]
+ideal = 0.0
+n = 50
+floor = 8.0
+worst = 0.125
+p95 = 0.0
+
+[case."second_opinion_ets.holtwinters_known.add_add_exact"]
+ideal = 0.0
+n = 50
+floor = 12.0
+worst = 5.81109
+p95 = 5.65283
+
+[case."second_opinion_ets.holtwinters_known.add_damped_exact"]
+ideal = 0.0
+n = 50
+floor = 12.0
+worst = 5.55047
+p95 = 4.81873
+
+[case."second_opinion_ets.holtwinters_known.add_none_exact"]
+ideal = 0.0
+n = 50
+floor = 12.0
+worst = 4.52267
+p95 = 4.34846
+
+[case."second_opinion_ets.holtwinters_known.mul_add_exact"]
+ideal = 0.0
+n = 50
+floor = 12.0
+worst = 6.58978
+p95 = 6.40934
+
+[case."second_opinion_ets.holtwinters_known.mul_damped_exact"]
+ideal = 0.0
+n = 50
+floor = 12.0
+worst = 6.78538
+p95 = 6.1838
+
+[case."second_opinion_ets.holtwinters_known.mul_none_exact"]
+ideal = 0.0
+n = 50
+floor = 12.0
+worst = 5.5959
+p95 = 5.26446
 
 # --- raises
 
@@ -10626,3 +10958,75 @@ to = 0.392124
 date = 2026-11-28
 reason = "PLAN 587 (A4) replaced glm's fixed refit_rows = max(200, 10*k) default with an adaptive doubling batch IRLS refit gated on Kish effective sample size and leverage (max_i h_i <= 1/16); early high-leverage and canonical-link edge cases shift modestly when the initial batch closes adaptively while tightening twenty_features by 56% (nulls 1 to 0), log_linear_truth by 22%, weights_with_zeros by 21% and tweedie_1_5_zeros by 12% on darwin-arm64; CI's linux-x86_64 run sets the ledger's final numbers"
 changelog = "Adaptive first-principles start and refit gates replace fixed row windows in"
+
+# --- retired
+
+[[raised]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_t_500_short_in_set.floor"
+from = 0.0
+to = 1e-08
+date = 2026-11-29
+reason = "a round-off case: two CI runs of the same garch code on linux-x86_64 (runs 46296847878 on 6e30453c, 46328519361 on a864ba8d) read the start_lo_garch_t_* and start_hi_garch_t_1000 cases' worst seeds 5 to 8 ulps of the log-likelihood (2.27e-13 each) apart, and which of them passed moved between the runs, since arch's SciPy SLSQP optimum, which the shortfall is measured from, is computed on a runner whose CPU the run does not choose; the quantity is a difference of two log-likelihoods near 1e3, read at 2e-12 nats, six orders below the 1e-6 nats start bound; the 1e-8 floor of the other start cases, two orders below that bound, cannot mask a real start shortfall"
+changelog = "A case whose oracle agrees to round-off has a floor"
+
+[[raised]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_t_1000_short_in_set.floor"
+from = 0.0
+to = 1e-08
+date = 2026-11-29
+reason = "a round-off case: two CI runs of the same garch code on linux-x86_64 (runs 46296847878 on 6e30453c, 46328519361 on a864ba8d) read the start_lo_garch_t_* and start_hi_garch_t_1000 cases' worst seeds 5 to 8 ulps of the log-likelihood (2.27e-13 each) apart, and which of them passed moved between the runs, since arch's SciPy SLSQP optimum, which the shortfall is measured from, is computed on a runner whose CPU the run does not choose; the quantity is a difference of two log-likelihoods near 1e3, read at 2e-12 nats, six orders below the 1e-6 nats start bound; the 1e-8 floor of the other start cases, two orders below that bound, cannot mask a real start shortfall"
+changelog = "A case whose oracle agrees to round-off has a floor"
+
+[[raised]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_t_2000_short_in_set.floor"
+from = 0.0
+to = 1e-08
+date = 2026-11-29
+reason = "a round-off case: two CI runs of the same garch code on linux-x86_64 (runs 46296847878 on 6e30453c, 46328519361 on a864ba8d) read the start_lo_garch_t_* and start_hi_garch_t_1000 cases' worst seeds 5 to 8 ulps of the log-likelihood (2.27e-13 each) apart, and which of them passed moved between the runs, since arch's SciPy SLSQP optimum, which the shortfall is measured from, is computed on a runner whose CPU the run does not choose; the quantity is a difference of two log-likelihoods near 1e3, read at 2e-12 nats, six orders below the 1e-6 nats start bound; the 1e-8 floor of the other start cases, two orders below that bound, cannot mask a real start shortfall"
+changelog = "A case whose oracle agrees to round-off has a floor"
+
+[[raised]]
+key = "second_opinion_garch.arch_grids.start_hi_garch_t_1000_short_in_set.floor"
+from = 0.0
+to = 1e-08
+date = 2026-11-29
+reason = "a round-off case: two CI runs of the same garch code on linux-x86_64 (runs 46296847878 on 6e30453c, 46328519361 on a864ba8d) read the start_lo_garch_t_* and start_hi_garch_t_1000 cases' worst seeds 5 to 8 ulps of the log-likelihood (2.27e-13 each) apart, and which of them passed moved between the runs, since arch's SciPy SLSQP optimum, which the shortfall is measured from, is computed on a runner whose CPU the run does not choose; the quantity is a difference of two log-likelihoods near 1e3, read at 2e-12 nats, six orders below the 1e-6 nats start bound; the 1e-8 floor of the other start cases, two orders below that bound, cannot mask a real start shortfall"
+changelog = "A case whose oracle agrees to round-off has a floor"
+
+[[raised]]
+key = "second_opinion_garch.arch_grids.wait_clear_share.tolerance"
+from = 0.02
+to = 0.06
+date = 2026-11-29
+reason = "a case that moves with the runner's CPU: arch's own fits decide which of the 380 cases of the wait grid are clear (a statistic 0.5 or more from the cut, its fit in the bank's set), and the bank does not enter the count; two CI runs of the same code read 0.902632 (343 clear, run 46296847878) and 0.9 (342 clear, run 46328519361), 2.7% apart in the gap from 1, a fit at the persistence margin falling either side of it with the runner's rounding; macOS arm64 reads 0.902632; 6% is twice that spread, as for the quantile fit at the median"
+changelog = "A case that moves with the runner's CPU has its own tolerance"
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_known.add_add"
+date = 2026-11-29
+reason = "The grid held holt to statsmodels' ExponentialSmoothing within 5 ulps, but the two are two computations of the exact value, not one: holt's decays are its exp2, statsmodels' Python's 0.5 ** x (pow), and CI's Linux x86-64 read them 6 to 7 ulps apart in the damped and multiplicative forms (add_damped 6, mul_none 6, mul_add 7, mul_damped 7, 2026-11-29). holt is now held to the exact recursion at 50 digits (mpmath), in units of u(|v| + c) at the one-seed test's derived bound of 12, as the case of the same form ending _exact; statsmodels stays a second opinion, held to the exact value at 128 ulps."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_known.add_damped"
+date = 2026-11-29
+reason = "The grid held holt to statsmodels' ExponentialSmoothing within 5 ulps, but the two are two computations of the exact value, not one: holt's decays are its exp2, statsmodels' Python's 0.5 ** x (pow), and CI's Linux x86-64 read them 6 to 7 ulps apart in the damped and multiplicative forms (add_damped 6, mul_none 6, mul_add 7, mul_damped 7, 2026-11-29). holt is now held to the exact recursion at 50 digits (mpmath), in units of u(|v| + c) at the one-seed test's derived bound of 12, as the case of the same form ending _exact; statsmodels stays a second opinion, held to the exact value at 128 ulps."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_known.add_none"
+date = 2026-11-29
+reason = "The grid held holt to statsmodels' ExponentialSmoothing within 5 ulps, but the two are two computations of the exact value, not one: holt's decays are its exp2, statsmodels' Python's 0.5 ** x (pow), and CI's Linux x86-64 read them 6 to 7 ulps apart in the damped and multiplicative forms (add_damped 6, mul_none 6, mul_add 7, mul_damped 7, 2026-11-29). holt is now held to the exact recursion at 50 digits (mpmath), in units of u(|v| + c) at the one-seed test's derived bound of 12, as the case of the same form ending _exact; statsmodels stays a second opinion, held to the exact value at 128 ulps."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_known.mul_add"
+date = 2026-11-29
+reason = "The grid held holt to statsmodels' ExponentialSmoothing within 5 ulps, but the two are two computations of the exact value, not one: holt's decays are its exp2, statsmodels' Python's 0.5 ** x (pow), and CI's Linux x86-64 read them 6 to 7 ulps apart in the damped and multiplicative forms (add_damped 6, mul_none 6, mul_add 7, mul_damped 7, 2026-11-29). holt is now held to the exact recursion at 50 digits (mpmath), in units of u(|v| + c) at the one-seed test's derived bound of 12, as the case of the same form ending _exact; statsmodels stays a second opinion, held to the exact value at 128 ulps."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_known.mul_damped"
+date = 2026-11-29
+reason = "The grid held holt to statsmodels' ExponentialSmoothing within 5 ulps, but the two are two computations of the exact value, not one: holt's decays are its exp2, statsmodels' Python's 0.5 ** x (pow), and CI's Linux x86-64 read them 6 to 7 ulps apart in the damped and multiplicative forms (add_damped 6, mul_none 6, mul_add 7, mul_damped 7, 2026-11-29). holt is now held to the exact recursion at 50 digits (mpmath), in units of u(|v| + c) at the one-seed test's derived bound of 12, as the case of the same form ending _exact; statsmodels stays a second opinion, held to the exact value at 128 ulps."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_known.mul_none"
+date = 2026-11-29
+reason = "The grid held holt to statsmodels' ExponentialSmoothing within 5 ulps, but the two are two computations of the exact value, not one: holt's decays are its exp2, statsmodels' Python's 0.5 ** x (pow), and CI's Linux x86-64 read them 6 to 7 ulps apart in the damped and multiplicative forms (add_damped 6, mul_none 6, mul_add 7, mul_damped 7, 2026-11-29). holt is now held to the exact recursion at 50 digits (mpmath), in units of u(|v| + c) at the one-seed test's derived bound of 12, as the case of the same form ending _exact; statsmodels stays a second opinion, held to the exact value at 128 ulps."

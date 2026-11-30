@@ -5,7 +5,7 @@
 //! can be compared for speed and for identity. Alternate the two builds'
 //! binaries when timing a change, so that load moves both alike.
 //! WB_KIND=dt|f|i|none (`i`: an integer clock in milliseconds, so WB_WS and the half-life are in milliseconds: 60000) WB_WS=none|60s|60.0 WB_OPS=1|4|8 WB_GROUPS=0|N WB_ROWS=n WB_REPS=n WB_CHUNK=n
-//! WB_OPSET=mean|mixed|quant|msrq WB_PLAIN=0 (the plain-run loop off)
+//! WB_OPSET=mean|mixed|quant|msrq|profile WB_PLAIN=0 (the plain-run loop off); `profile` is `ewm_profile`'s harmonic form (WB_HARM, WB_PERIOD, WB_OP)
 //! Task 441: WB_REVERSE=1 makes the operators forward (`rewm_*`, which need a WB_WS); WB_OP=mean|sum|rate|quantile|std|var
 //! names the one operator of WB_OPS=1; `msrq` is mean, sum, rate, quantile (what a forward kernel can run).
 //! The features task 429 prices, each off by default: WB_CAP=on|off (a gap_cap is required with a clock; `fire` also
@@ -116,6 +116,24 @@ fn main() {
                 op
             };
             let op = op.as_str();
+            if opset == "profile" {
+                // WB_OPSET=profile: `ewm_profile`'s harmonic form, WB_HARM harmonics
+                // (default 1), stat WB_OP (mean, var or std), a period of WB_PERIOD
+                // (default 600 s; clock units off a datetime clock).
+                let harm: u32 = env("WB_HARM", "1").parse().unwrap();
+                let period = env("WB_PERIOD", "600");
+                let period: Value = if temporal {
+                    json!(format!("{period}s"))
+                } else {
+                    json!(period.parse::<f64>().unwrap())
+                };
+                let mut o =
+                    json!({"half_life": hl, "harmonics": harm, "period": period, "stat": one_op});
+                if let Some(w) = &wsv {
+                    o["window_size"] = w.clone();
+                }
+                return json!({"name": format!("f{i}"), "tree": ["ewm_profile", ["col", "mid"], o]});
+            }
             let mut o = json!({"half_life": hl});
             if closed != "right" {
                 o["closed"] = json!(closed);

@@ -40,7 +40,7 @@
 //! for, so no horizon is summed twice. The sum is compensated (TwoSum), so
 //! it is the variances' sum to about a rounding, however many rows it
 //! spans. The pass costs the largest horizon times one step's work
-//! ([`step_cost`]), held under `max_horizon_work` when the spec is built.
+//! ([`step_cost`]), held under `max_forecast_work` when the spec is built.
 
 use serde::{Deserialize, Deserializer};
 
@@ -49,10 +49,10 @@ use super::{GarchCfg, GarchVol, math};
 
 /// The most horizons a spec may ask for.
 pub const MAX_HORIZONS: usize = 64;
-/// `max_horizon_work` by default: the multiply-adds a target's forecasts
+/// `max_forecast_work` by default: the multiply-adds a target's forecasts
 /// may take a row, 2²⁰.
 pub const HORIZON_WORK: u64 = 1 << 20;
-/// The most `max_horizon_work` may be set to, 2³⁰.
+/// The most `max_forecast_work` may be set to, 2³⁰.
 pub const HORIZON_WORK_CEILING: u64 = 1 << 30;
 /// What one call of `exp` or `erfc` counts for in a step's work, in
 /// multiply-adds.
@@ -102,18 +102,18 @@ pub fn check(cfg: &GarchCfg) -> Result<(), String> {
             ));
         }
     }
-    let cap = cfg.max_horizon_work.unwrap_or(HORIZON_WORK);
+    let cap = cfg.max_forecast_work.unwrap_or(HORIZON_WORK);
     if cap == 0 {
         return Err(
-            "garch: max_horizon_work must be above 0, but it is 0. Give the multiply-adds a \
+            "garch: max_forecast_work must be above 0, but it is 0. Give the multiply-adds a \
              target's forecasts may take a row, or leave it out for 2^20 (1048576)."
                 .into(),
         );
     }
     if cap > HORIZON_WORK_CEILING {
         return Err(format!(
-            "garch: max_horizon_work may be at most {HORIZON_WORK_CEILING} (2^30), but it is \
-             {cap}. Every row pays it for every target. Set max_horizon_work to 2^30 or less."
+            "garch: max_forecast_work may be at most {HORIZON_WORK_CEILING} (2^30), but it is \
+             {cap}. Every row pays it for every target. Set max_forecast_work to 2^30 or less."
         ));
     }
     let w = work(cfg);
@@ -122,8 +122,8 @@ pub fn check(cfg: &GarchCfg) -> Result<(), String> {
         let hmax = hs.iter().copied().max().unwrap_or(0);
         return Err(format!(
             "garch: the forecasts to horizon {hmax} would take {w} multiply-adds a target a \
-             row ({hmax} rows of {c} each{}), past max_horizon_work of {cap}. Lower the largest \
-             horizon to {} or below, or raise max_horizon_work to {w}.",
+             row ({hmax} rows of {c} each{}), past max_forecast_work of {cap}. Lower the largest \
+             horizon to {} or below, or raise max_forecast_work to {w}.",
             match cfg.vol {
                 GarchVol::Egarch => format!(
                     ", four exp and erfc calls and an exp, each counted as {LIBM_CALL_COST}"

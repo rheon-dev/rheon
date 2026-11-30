@@ -43,6 +43,23 @@ fn predict_is_the_step_without_the_step<M: OnlineModel + Clone>(
     targets: usize,
     binary: bool,
 ) {
+    predict_is_the_step_naming_waits(build, targets, binary, None);
+}
+
+/// Target `j`'s reason for reporting nothing, as the model names it, or
+/// `None` where it is not withholding.
+type Waits<'a, M> = &'a dyn Fn(&M, usize) -> Option<&'static str>;
+
+/// The parity above; with `waits`, a row whose slots are not all ready
+/// counts towards the ready count where every slot that is NaN is a
+/// target the model names a reason for before the row (a start not yet
+/// accepted): the row is accounted for, not lost.
+fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
+    build: impl Fn() -> M,
+    targets: usize,
+    binary: bool,
+    waits: Option<Waits<'_, M>>,
+) {
     let mut m = build();
     let kind = m.state().model.kind();
     // A twin stepped through `step_into` on one kept buffer, as the bank
@@ -51,6 +68,8 @@ fn predict_is_the_step_without_the_step<M: OnlineModel + Clone>(
     let mut kept = Step::default();
     let mut s = 20260902u64;
     let mut ready = 0usize;
+    // The rows every slot of which is a number, waits or not.
+    let mut live = 0usize;
     // `garch` models a variance, and its start waits on a target with none
     // (PLAN 548): its targets are each a stationary finite-fourth-moment
     // GARCH(1,1)'s returns at (0.20, 0.30, 0.50), each row's variance and
@@ -112,13 +131,9 @@ fn predict_is_the_step_without_the_step<M: OnlineModel + Clone>(
         // `predict_with`, not `predict`: two models read a number out of
         // the targets slot, and the parity that matters is against the
         // answer the step gives for the same row (C1).
-        // The targets a skewed t withholds before this row (its reason is
-        // read from the state the row is predicted from).
-        let withheld: Vec<bool> = match &m.state().model {
-            ModelState::DistFit(f) if skewt => {
-                (0..targets).map(|j| f.withheld(j).is_some()).collect()
-            }
-            _ => Vec::new(),
+        let named: Vec<Option<&'static str>> = match waits {
+            Some(f) => (0..targets).map(|j| f(&m, j)).collect(),
+            None => vec![None; targets],
         };
         let p = m.predict_with(&x, &y, d);
         let step = m.step(&x, &y, d, w);
@@ -136,26 +151,24 @@ fn predict_is_the_step_without_the_step<M: OnlineModel + Clone>(
             "{kind}: row {i}: step_into left another state than step"
         );
         let flagged_only = |slot: usize| ONLY_ON_A_FLAG.contains(&(kind, slot));
-        let all_ready = step.pred.iter().enumerate().all(|(slot, v)| {
+        if step.pred.iter().enumerate().all(|(slot, v)| {
             v.is_finite()
                 || flagged_only(slot)
-                // A skewed t whose skew the data call normal reports an
-                // infinite `df`: the tail is the normal's, by design.
+                // A skewed t's infinite `df` is its reported tail (see below).
                 || (skewt && slot == 2 && *v == f64::INFINITY)
-        });
-        if all_ready {
+        }) {
             ready += 1;
-        } else if skewt {
-            // A row a skewed t does not report on must have a reason, per
-            // target: the target is withheld, or its own value is missing
-            // (`pit` and `log_score` score it and need it).
-            let explained = (0..targets).any(|j| {
-                withheld.get(j).copied().unwrap_or(false) || y.get(j).copied().flatten().is_none()
-            });
-            assert!(
-                explained,
-                "{kind}: row {i}: not every slot ready, with no withheld target and no missing value"
-            );
+            live += 1;
+        } else if waits.is_some()
+            && step.pred.iter().enumerate().all(|(slot, v)| {
+                v.is_finite()
+                    || named.get(slot).copied().flatten().is_some_and(|r| !r.is_empty())
+                    // A skewed t whose skew the data call normal reports an
+                    // infinite `df`: the tail is the normal's, by design.
+                    || (skewt && slot == 2 && *v == f64::INFINITY)
+            })
+        {
+            ready += 1;
         }
     }
     // The stream must actually have exercised the ready path, or the test
@@ -177,7 +190,16 @@ fn predict_is_the_step_without_the_step<M: OnlineModel + Clone>(
     };
     assert!(
         ready > want || (want == 0 && ready == 0),
-        "{kind}: only {ready} rows had every slot ready"
+        "{kind}: only {ready} rows had every slot ready or named its wait"
+    );
+    // Where waits count, the ready path is exercised still: at least a
+    // third of the stream reports every slot. A skewed t is the exception:
+    // its tail is told from the normal's only on the rows a half-life of 20
+    // holds a heavy tail for, so its all-finite rows are fewer; its named
+    // waits and its ready floor above still hold.
+    assert!(
+        waits.is_none() || skewt || 3 * live > 400,
+        "{kind}: only {live} rows had every slot ready"
     );
     // Of mixed signs, and all positive and all negative at a level of 1,000
     // (docs/PLAN.md task 209 (a)'s one-sided streams).

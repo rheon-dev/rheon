@@ -4,7 +4,7 @@ use crate::ddsketch::Mapping;
 fn cfg(n_targets: usize, levels: &[f64]) -> DdSketchModelCfg {
     DdSketchModelCfg {
         n_targets,
-        alpha: crate::EW_QUANTILE_ALPHA,
+        relative_accuracy: crate::EW_QUANTILE_ALPHA,
         levels: levels.to_vec(),
         window_rows: None,
         window_clock: None,
@@ -252,12 +252,12 @@ fn the_settings_are_checked() {
     assert!(ok(cfg(1, &[0.4, 0.4])).unwrap_err().contains("twice"));
     assert!(ok(cfg(1, &[0.05, 0.5])).unwrap_err().contains("lists 0.5"));
     assert!(ok(cfg(1, &[0.4999, 0.5001])).is_ok());
-    for (alpha, good) in [(9.9e-7, false), (1e-6, true), (0.5, true), (1.0, false)] {
+    for (relative_accuracy, good) in [(9.9e-7, false), (1e-6, true), (0.5, true), (1.0, false)] {
         let c = DdSketchModelCfg {
-            alpha,
+            relative_accuracy,
             ..cfg(1, &[0.4])
         };
-        assert_eq!(ok(c).is_ok(), good, "{alpha}");
+        assert_eq!(ok(c).is_ok(), good, "{relative_accuracy}");
     }
     assert!(
         ok(rows_cfg(1, &[0.4], 0))

@@ -65,6 +65,9 @@ MODELS = [
     ("krls", {"max_atoms": 20}),
     ("vector_ar", {"lags": 1, "ridge": 1e-3}),
     ("hoeffding_tree_regressor", {"grace_period": 20.0, "delta": 1e-2}),
+    # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
+    # the default max_se.
+    ("sarima", {"order": (1, 0, 0), "half_life": None, "max_se": 1e3}),
 ]
 IDS = [m[0] for m in MODELS]
 
@@ -346,6 +349,56 @@ def warmed_streams(
     # The drawn stream's `g0` rows follow the warm ones on its clock.
     rest = df.with_columns(
         t=pl.when(pl.col("g") == "g0").then(pl.col("t") + WARM_ROWS).otherwise("t")
+    )
+    return pl.concat([head, rest])
+
+
+#: The kinds whose first prediction waits on a start past `WARM_ROWS`:
+#: ``sarima``'s estimated start fits once Kish's count of its own rows passes
+#: its parameters and its standard errors are under its bound. Their streams
+#: are warmed until the first prediction, and some rows past it, rather than
+#: for a fixed count (`_warmed_until_scored`).
+WARMED_UNTIL_SCORED = frozenset({"sarima"})
+#: The rows past a warm-up's first prediction it keeps, so the drawn rows
+#: after it follow a start already stepping.
+PAST_THE_FIRST = 5
+
+
+def _warmed_until_scored(df: pl.DataFrame, spec: dict, seed: int, sign: str) -> pl.DataFrame:
+    """``df`` behind a warm-up of group `g0` grown until the model's first
+    prediction, then `PAST_THE_FIRST` rows more: rows a clock unit apart at
+    weight 1, ``y0`` the features' mean plus a unit of noise, on the
+    stream's side of zero (`SIGNS`). The warm-up is drawn long, fitted once,
+    and cut where its first prediction falls."""
+    rng = np.random.default_rng(seed)
+    side = SIGNS[sign]
+    n = 2_000
+
+    def signed(v: np.ndarray) -> np.ndarray:
+        if "sign" not in side:
+            return v
+        return side["sign"] * np.abs(v) + side["offset"]
+
+    x0, x1 = signed(rng.standard_normal(n)), signed(rng.standard_normal(n))
+    y0 = 0.5 * (x0 + x1) + rng.standard_normal(n)
+    head = pl.DataFrame(
+        {
+            "g": ["g0"] * n,
+            "t": np.arange(float(n)),
+            "x0": x0,
+            "x1": x1,
+            "y0": y0,
+            "w": [1.0] * n,
+            "s": ["s0"] * n,
+        },
+    ).cast(df.schema)
+    field = next(f for f in rp.spec.output_fields(spec) if f.startswith("pred_"))
+    preds = rp.ModelBank([spec]).fit_predict(head)["m"].struct.field(field).to_list()
+    first = next((i for i, p in enumerate(preds) if p is not None), None)
+    assert first is not None, f"no prediction in a warm-up of {n} rows"
+    head = head.head(first + 1 + PAST_THE_FIRST)
+    rest = df.with_columns(
+        t=pl.when(pl.col("g") == "g0").then(pl.col("t") + head.height).otherwise("t")
     )
     return pl.concat([head, rest])
 
@@ -660,6 +713,13 @@ class TestUniversalProperties:
             # same stream with itself (review round 5, E3).
             usable = df.select((~_missing("y0")).alias("ok"))["ok"].to_list()
             scored = [i for i in range(df.height) if preds[i] is not None and usable[i]]
+            if not scored and model in WARMED_UNTIL_SCORED:
+                df = _warmed_until_scored(df, spec, data.draw(st.integers(0, 2**32 - 1)), sign)
+                base = rp.ModelBank([spec]).fit_predict(df)
+                preds = base["m"].struct.field(field).to_list()
+                y = df["y0"].to_list()
+                usable = df.select((~_missing("y0")).alias("ok"))["ok"].to_list()
+                scored = [i for i in range(df.height) if preds[i] is not None and usable[i]]
             assert scored, f"no row scored, not even warm row {WARM_ROWS - 1}"
             idx = data.draw(st.sampled_from(scored), label="scored row")
             was = y[idx]
@@ -944,17 +1004,18 @@ def _moved(a: pl.DataFrame, b: pl.DataFrame) -> list[str]:
     )
 
 
-#: A switch a model takes that moves nothing by design: `holt` has no
-#: intercept to drop, and `test_spec_validation.py` pins `fit_intercept` as
-#: inert on it.
-#: `holt` fits a level and a trend, `isotonic` a curve, and
-#: `hoeffding_tree_regressor` a tree: none has an intercept for
-#: `fit_intercept` to act on, and a numeric `session_gap` moves nothing on a
-#: tree with no decay (`session_gap="reset"` resets it, tested in
+#: A switch a model takes that moves nothing by design: `holt` fits a level
+#: and a trend, `isotonic` a curve, and `hoeffding_tree_regressor` a tree:
+#: none has an intercept for `fit_intercept` to act on. `sarima` has none
+#: either (it is `SARIMAX`'s `trend="n"`; a constant is a feature of ones),
+#: and `test_spec_validation.py` pins `fit_intercept` as inert on each. A
+#: numeric `session_gap` moves nothing on a tree with no decay
+#: (`session_gap="reset"` resets it, tested in
 #: `test_clock_events_every_kind.py`).
 INERT = frozenset(
     {
         ("holt", "no intercept"),
+        ("sarima", "no intercept"),
         ("isotonic", "no intercept"),
         ("hoeffding_tree_regressor", "no intercept"),
         ("hoeffding_tree_regressor", "session"),
@@ -1399,6 +1460,7 @@ def test_each_kind_takes_every_stream_parameter_but_those_it_refuses():
     assert UNCLOCKED_KINDS == [
         "bandit",
         "deco",
+        "gmm",
         "half_space_trees",
         "hoeffding_tree_classifier",
         "pca",
@@ -1743,7 +1805,7 @@ class TestGarchOnReturns:
                 ),
                 label="form",
             )
-            spec = rp.spec.garch("m", targets=["y"], start_rows=50, weight="w", **form)
+            spec = rp.spec.garch("m", targets=["y"], warm_rows=50, weight="w", **form)
             one = rp.ModelBank([spec]).fit_predict(df)
             bank = rp.ModelBank([spec])
             many = pl.concat([bank.fit_predict(df.slice(i, chunk)) for i in range(0, n, chunk)])
@@ -1757,7 +1819,7 @@ class TestGarchOnReturns:
             )
             fields = one.select("m").unnest("m")
             _finite_or_null(fields)
-            started = fields["variance_y"].slice(GARCH_START).is_not_null().sum()
+            started = fields["var_y"].slice(GARCH_START).is_not_null().sum()
             assert started > 0, "the start never came"
 
         _given("mixed", prop, data=st.data(), chunk=CHUNKS)

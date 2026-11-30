@@ -14,7 +14,7 @@
 //!
 //! With `h = f` (or `−f` where `f` is declared decreasing), so that
 //! `h(a) < 0 < h(b)` on the bracket `[a, b]` holding the sign change, and
-//! `ε = xtol + rtol · min(|lo|, |hi|)` (`xtol` alone where `[lo, hi]` holds
+//! `ε = abs_tol + rel_tol · min(|lo|, |hi|)` (`abs_tol` alone where `[lo, hi]` holds
 //! 0), the `j`-th step (from 0) evaluates
 //!
 //! ```text
@@ -56,9 +56,9 @@
 //! **The bound is a consequence of the tolerance, not a cap.** The solve
 //! takes at most [`bound`](RootReport::bound) `= n_max + 4` evaluations: the
 //! two at the bracket's ends, `n_max` steps, and at most two for the
-//! certificate below. Since `xtol > 0`, `n½` is finite for every finite
+//! certificate below. Since `abs_tol > 0`, `n½` is finite for every finite
 //! bracket: at most about 2,100 (a bracket as wide as the doubles at a
-//! subnormal `xtol`). Reaching `n_max` steps without meeting the tolerance
+//! subnormal `abs_tol`). Reaching `n_max` steps without meeting the tolerance
 //! would be a defect of this solver, and it is reported as
 //! [`Withheld::BoundReached`] for a caller to raise as an error; the tests
 //! drive hundreds of thousands of brackets, the root, the bracket's width
@@ -128,67 +128,67 @@ impl Bounded {
 
 /// The smallest relative tolerance accepted: four machine epsilons, below
 /// which a bracket around a large root cannot narrow as asked.
-pub const MIN_RTOL: f64 = 4.0 * f64::EPSILON;
+pub const MIN_REL_TOL: f64 = 4.0 * f64::EPSILON;
 
 /// The default absolute tolerance: `2e-12`, in `x`'s units.
-pub const DEFAULT_XTOL: f64 = 2e-12;
+pub const DEFAULT_ABS_TOL: f64 = 2e-12;
 
 /// The solve's slack over bisection, in steps (the paper's `n₀`).
 const N0: u32 = 1;
 
-/// A solve's tolerance, checked when it is built: `xtol` finite and above
-/// 0, `rtol` finite and at least [`MIN_RTOL`].
+/// A solve's tolerance, checked when it is built: `abs_tol` finite and above
+/// 0, `rel_tol` finite and at least [`MIN_REL_TOL`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RootTolerance {
-    xtol: f64,
-    rtol: f64,
+    abs_tol: f64,
+    rel_tol: f64,
 }
 
 impl Default for RootTolerance {
-    /// `xtol = 2e-12` and `rtol` four machine epsilons.
+    /// `abs_tol = 2e-12` and `rel_tol` four machine epsilons.
     fn default() -> Self {
         Self {
-            xtol: DEFAULT_XTOL,
-            rtol: MIN_RTOL,
+            abs_tol: DEFAULT_ABS_TOL,
+            rel_tol: MIN_REL_TOL,
         }
     }
 }
 
 impl RootTolerance {
     /// The tolerance, or the reason it is refused.
-    pub fn new(xtol: f64, rtol: f64) -> Result<Self, String> {
-        if !(xtol.is_finite() && xtol > 0.0) {
+    pub fn new(abs_tol: f64, rel_tol: f64) -> Result<Self, String> {
+        if !(abs_tol.is_finite() && abs_tol > 0.0) {
             return Err(format!(
-                "xtol must be finite and above 0, got {xtol}: at 0 a bracket around a root \
+                "abs_tol must be finite and above 0, got {abs_tol}: at 0 a bracket around a root \
                  at 0 could never narrow to it"
             ));
         }
-        if !(rtol.is_finite() && rtol >= MIN_RTOL) {
+        if !(rel_tol.is_finite() && rel_tol >= MIN_REL_TOL) {
             return Err(format!(
-                "rtol must be finite and at least {MIN_RTOL:e} (four machine epsilons), got \
-                 {rtol}: below that a bracket around a large root cannot narrow as asked"
+                "rel_tol must be finite and at least {MIN_REL_TOL:e} (four machine epsilons), got \
+                 {rel_tol}: below that a bracket around a large root cannot narrow as asked"
             ));
         }
-        Ok(Self { xtol, rtol })
+        Ok(Self { abs_tol, rel_tol })
     }
 
     /// The absolute tolerance.
-    pub fn xtol(&self) -> f64 {
-        self.xtol
+    pub fn abs_tol(&self) -> f64 {
+        self.abs_tol
     }
 
     /// The relative tolerance.
-    pub fn rtol(&self) -> f64 {
-        self.rtol
+    pub fn rel_tol(&self) -> f64 {
+        self.rel_tol
     }
 
-    /// `ε` for the bracket `[lo, hi]`: `xtol + rtol · min(|lo|, |hi|)`, or
-    /// `xtol` alone where the bracket holds 0.
+    /// `ε` for the bracket `[lo, hi]`: `abs_tol + rel_tol · min(|lo|, |hi|)`, or
+    /// `abs_tol` alone where the bracket holds 0.
     pub fn eps(&self, lo: f64, hi: f64) -> f64 {
         if lo > 0.0 || hi < 0.0 {
-            self.xtol + self.rtol * lo.abs().min(hi.abs())
+            self.abs_tol + self.rel_tol * lo.abs().min(hi.abs())
         } else {
-            self.xtol
+            self.abs_tol
         }
     }
 }

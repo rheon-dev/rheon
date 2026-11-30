@@ -1051,7 +1051,7 @@ fn ar_reads_its_system_in_place() {
 /// each through `step_into` and `step` as the cheap models above are:
 /// `glm`, `expectile`'s one pass and `hawkes` allocate nothing a row into a
 /// kept buffer, `garch` nothing but a refit's rare working space (0.001 a
-/// row here, under `start_rows = 500` and the default refit cadence), and
+/// row here, under `warm_rows = 500` and the default refit cadence), and
 /// `step` one more, its `pred`. `expectile`'s window refits its rows
 /// exactly on each, and the refit forms its lists of sides and the fits
 /// it has met anew each time: 10.18 a row, measured, held here so that no

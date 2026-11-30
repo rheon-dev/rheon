@@ -1786,13 +1786,17 @@ impl EwRidge {
                         }
                     }
                     let is_intercept = |pos: usize| self.cfg.fit_intercept && pos == 0;
-                    if has_feature_sets || sup0.len() != k_total {
-                        sup0.clear();
-                        sup0.resize(k_total, f64::NAN);
-                        for (pos, &zi) in zidx.iter().enumerate() {
-                            if !is_intercept(pos) {
-                                sup0[zi] = 0.0;
-                            }
+                    // Written whole on every solve. The list is the thread's
+                    // (`SOLVE_BUFS`), so one of the same length can be another
+                    // model's -- an intercept where this one has a feature --
+                    // or this model's for another `zidx`: a test of its length
+                    // once kept those and gave the same rows another state on
+                    // another thread.
+                    sup0.clear();
+                    sup0.resize(k_total, f64::NAN);
+                    for (pos, &zi) in zidx.iter().enumerate() {
+                        if !is_intercept(pos) {
+                            sup0[zi] = 0.0;
                         }
                     }
                     let edf0 = solved
@@ -4276,6 +4280,24 @@ impl GramKish<'_> {
     }
 }
 
+/// `s.fill(NaN)`, a slot at a time for the one to four slots a row's
+/// predictions usually take: on macOS, `fill` of a pattern wider than a
+/// byte is a call to the C library's `memset_pattern16`, whatever the
+/// length, and that call was 3% of `ewridge`'s row at five features (task
+/// 583). The same writes, so the same bits.
+#[inline(always)]
+fn fill_nan(s: &mut [f64]) {
+    const N: f64 = f64::NAN;
+    match s {
+        [] => {}
+        [a] => *a = N,
+        [a, b] => (*a, *b) = (N, N),
+        [a, b, c] => (*a, *b, *c) = (N, N, N),
+        [a, b, c, d] => (*a, *b, *c, *d) = (N, N, N, N),
+        _ => s.fill(N),
+    }
+}
+
 impl EwRidge {
     /// [`OnlineModel::predict`], into the caller's buffer: what `step`
     /// reports, read before the row (task 270, M-4).
@@ -4307,7 +4329,7 @@ impl EwRidge {
             out.pred.clear();
             out.pred.resize(m * nc, f64::NAN);
         } else {
-            out.pred.fill(f64::NAN);
+            fill_nan(&mut out.pred);
         }
         let pred = &mut out.pred;
         if n_eff >= self.cfg.min_weight {

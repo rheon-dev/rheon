@@ -1792,8 +1792,8 @@ fn run_group_queue_one_narrow(
                         p.held_values[hr * n_out + o] = last_val;
                     }
                 }
-                for qi in 0..r {
-                    let hr = usize::try_from(bufs.seq[qi] - held_first).expect("a row is held");
+                for &queued in &bufs.seq[..r] {
+                    let hr = usize::try_from(queued - held_first).expect("a row is held");
                     if mark_drop {
                         p.held_meta[hr].drop = true;
                     }
@@ -1802,8 +1802,8 @@ fn run_group_queue_one_narrow(
                     }
                 }
             } else {
-                for qi in (began as usize)..r {
-                    let hr = usize::try_from(bufs.seq[qi] - held_first).expect("a row is held");
+                for &queued in &bufs.seq[began as usize..r] {
+                    let hr = usize::try_from(queued - held_first).expect("a row is held");
                     if mark_drop {
                         p.held_meta[hr].drop = true;
                     }

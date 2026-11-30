@@ -237,7 +237,7 @@ fn cfg(n: usize, half_life: f64) -> RealizedCfg {
         window_clock: None,
         closed: WindowClosed::Right,
         lm_window_rows: None,
-        lm_confidence: DEFAULT_LM_CONFIDENCE,
+        lm_alpha: DEFAULT_LM_ALPHA,
         max_state_bytes: None,
     }
 }

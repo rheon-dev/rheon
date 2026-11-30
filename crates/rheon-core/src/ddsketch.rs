@@ -2,11 +2,11 @@
 //! H. K. Lee, "DDSketch: a fast and fully-mergeable quantile sketch with
 //! relative-error guarantees", PVLDB 12(12), 2019), with the logarithmic
 //! mapping of the `ddsketch` package (Datadog, Apache-2.0) and dense stores,
-//! for a quantile and a tail mean within a relative accuracy `alpha` of the
+//! for a quantile and a tail mean within the relative accuracy `relative_accuracy` of the
 //! values themselves.
 //!
-//! **The mapping.** With `g = 2 alpha / (1 - alpha)` and
-//! `gamma = 1 + g = (1 + alpha) / (1 - alpha)`, the multiplier is
+//! **The mapping.** With `g = 2 relative_accuracy / (1 - relative_accuracy)` and
+//! `gamma = 1 + g = (1 + relative_accuracy) / (1 - relative_accuracy)`, the multiplier is
 //! `mu = ln 2 / ln(1 + g)` and a value `x > 0` goes to the bucket
 //!
 //! ```text
@@ -14,8 +14,8 @@
 //! value(k) = 2^(k / mu) 2 / (1 + gamma)       its representative
 //! ```
 //!
-//! `value(k) / gamma^k = 1 - alpha` and `value(k) / gamma^(k-1) = 1 + alpha`,
-//! so `|value(key(x)) - x| <= alpha x` for every `x` in the bucket. A value
+//! `value(k) / gamma^k = 1 - relative_accuracy` and `value(k) / gamma^(k-1) = 1 + relative_accuracy`,
+//! so `|value(key(x)) - x| <= relative_accuracy x` for every `x` in the bucket. A value
 //! below `-m` goes to a second store by `key(-x)`, read as `-value(k)`, and
 //! one within `m = f64::MIN_POSITIVE gamma` of 0 to a count of its own, read
 //! as 0: so the buckets sort in value order. These are the package's rules,
@@ -41,19 +41,19 @@
 //! and an `f64` weight each (and a `u32` row count under a window), 12 or
 //! 16 bytes. The buckets are the data's distinct ones, at most its
 //! log-range over `ln gamma` (about 1,470 a store for values spanning
-//! `10^-5` to `10^5` at the default `alpha`), never the stream's length; the
-//! range finite doubles span is about `744 / alpha` keys a store, so the
+//! `10^-5` to `10^5` at the default `relative_accuracy`), never the stream's length; the
+//! range finite doubles span is about `744 / relative_accuracy` keys a store, so the
 //! bound is the data's, checked as the rows go in.
 
 use serde::{Deserialize, Serialize};
 
 /// The default relative accuracy, `tanh(1/128)`: `gamma = e^(1/64)`, 64
 /// buckets to a factor of `e`, so `|value(key(x)) - x| <= 0.78% x`.
-pub const DDSKETCH_ALPHA: f64 = 0.007_812_341_060_101_111;
+pub const DDSKETCH_RELATIVE_ACCURACY: f64 = 0.007_812_341_060_101_111;
 
-/// The smallest `alpha` taken: below it a key past `2^29` in magnitude
+/// The smallest `relative_accuracy` taken: below it a key past `2^29` in magnitude
 /// would not fit the 32 bits a window's ring keeps a key in.
-pub const DDSKETCH_MIN_ALPHA: f64 = 1e-6;
+pub const DDSKETCH_MIN_RELATIVE_ACCURACY: f64 = 1e-6;
 
 const SQRT_HALF: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
@@ -142,7 +142,7 @@ pub fn exp2(y: f64) -> f64 {
 /// The logarithmic mapping of a relative accuracy (the module's).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Mapping {
-    alpha: f64,
+    relative_accuracy: f64,
     gamma: f64,
     /// `ln 2 / ln gamma`.
     multiplier: f64,
@@ -151,27 +151,27 @@ pub struct Mapping {
 }
 
 impl Mapping {
-    pub fn new(alpha: f64) -> Result<Self, String> {
-        if !(DDSKETCH_MIN_ALPHA..1.0).contains(&alpha) {
+    pub fn new(relative_accuracy: f64) -> Result<Self, String> {
+        if !(DDSKETCH_MIN_RELATIVE_ACCURACY..1.0).contains(&relative_accuracy) {
             return Err(format!(
-                "DdSketch: alpha must be at least {DDSKETCH_MIN_ALPHA} and below 1, but it is \
-                 {alpha}. alpha is the relative accuracy, so 0.01 reads every quantile within \
-                 1% of a value in its bucket. Give a value in that range, or leave alpha out \
+                "DdSketch: relative_accuracy must be at least {DDSKETCH_MIN_RELATIVE_ACCURACY} and below 1, but it is \
+                 {relative_accuracy}. A relative_accuracy of 0.01 reads every quantile within \
+                 1% of a value in its bucket. Give a value in that range, or leave relative_accuracy out \
                  for tanh(1/128), about 0.0078."
             ));
         }
-        let g = 2.0 * alpha / (1.0 - alpha);
+        let g = 2.0 * relative_accuracy / (1.0 - relative_accuracy);
         let gamma = 1.0 + g;
         Ok(Self {
-            alpha,
+            relative_accuracy,
             gamma,
             multiplier: std::f64::consts::LN_2 / ln_1p(g),
             min_possible: f64::MIN_POSITIVE * gamma,
         })
     }
 
-    pub fn alpha(&self) -> f64 {
-        self.alpha
+    pub fn relative_accuracy(&self) -> f64 {
+        self.relative_accuracy
     }
 
     pub fn gamma(&self) -> f64 {
@@ -208,9 +208,9 @@ impl Mapping {
         }
     }
 
-    /// Whether a restored mapping is the one its `alpha` gives.
+    /// Whether a restored mapping is the one its `relative_accuracy` gives.
     pub fn is_own(&self) -> bool {
-        Self::new(self.alpha).is_ok_and(|m| {
+        Self::new(self.relative_accuracy).is_ok_and(|m| {
             m.gamma.to_bits() == self.gamma.to_bits()
                 && m.multiplier.to_bits() == self.multiplier.to_bits()
                 && m.min_possible.to_bits() == self.min_possible.to_bits()
@@ -398,7 +398,7 @@ impl Slot {
     }
 
     /// The 32 bits a window's ring keeps a slot in: the key times 4 and a
-    /// tag (keys are under `2^29` in magnitude at `alpha >= 1e-6`), and
+    /// tag (keys are under `2^29` in magnitude at `relative_accuracy >= 1e-6`), and
     /// [`Slot::ABSENT`] for a row without the value.
     pub fn code(self) -> i32 {
         match self {

@@ -54,6 +54,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "krls",
         "vector_ar",
         "hoeffding_tree_regressor",
+        "sarima",
     ),
     "Moments and correlation": (
         "ew_cov",
@@ -74,6 +75,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
     ),
     "Clustering and classification": (
         "kmeans",
+        "gmm",
         "micro",
         "ew_class",
         "hoeffding_tree_classifier",
@@ -174,8 +176,8 @@ MEANING: dict[str, str] = {
     "score_<arm>": (
         "arm `<arm>`'s score under the active policy (UCB, Thompson sample, or greedy mean reward)"
     ),
-    "prob": (
-        'selection probability of the recommended arm under `policy="eps_greedy"`: '
+    "p_arm": (
+        'selection probability of the recommended arm under `policy="epsilon_greedy"`: '
         "`1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm"
     ),
     "log_e_pos_<t>": (
@@ -189,11 +191,11 @@ MEANING: dict[str, str] = {
         "node `<t>`'s intensity, its expected events per unit of the clock, just before this "
         "row's events, from the fit on the rows before"
     ),
-    "variance_<t>": (
+    "var_<t>": (
         "the variance of `<t>` on this row given the rows before it, read before the row is learned"
     ),
-    "std_resid_<t>": "`<t>` over the square root of its variance on this row",
-    "power_<t>_p<k>": (
+    "zscore_<t>": "`<t>` over the square root of its variance on this row",
+    "power_p<k>_<t>": (
         "the power of `<t>` at the `k`-th period, scipy's periodogram of the rows before this "
         "one with the decay's amplitudes as the window"
     ),
@@ -216,13 +218,13 @@ MEANING: dict[str, str] = {
         "returns before it; `sqrt(2/π)` times it is a standard normal without a jump"
     ),
     "lm_jump_<t>": (
-        "whether `lm_<t>` is a jump at confidence `lm_confidence`, by Lee and Mykland's test"
+        "whether `lm_<t>` is a jump at significance `lm_alpha`, by Lee and Mykland's test"
     ),
     "lrv_<t>": (
         "a term named `lrv`, here a Parzen kernel sum of `<t>`'s returns before this row at a "
         "bandwidth of 3: each term's field is named `<term>_<t>`"
     ),
-    "n_<t>": (
+    "n_kish_<t>": (
         "the count of `<t>`'s returns the terms are of: the returns a window holds, or Kish's "
         "effective count of their decayed weights"
     ),
@@ -234,12 +236,12 @@ MEANING: dict[str, str] = {
         "the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the "
         "same sketch: the lower tail at a level below 0.5, the upper above it"
     ),
-    "variance_<h>_<t>": (
+    "var_<h>_<t>": (
         "the variance of `<t>` `h - 1` rows past this one, horizon `h` of `forecast_rows`, from "
         "the same rows, each input past the row held at its weighted mean over the rows learned; "
-        "horizon 1 is `variance_<t>`"
+        "horizon 1 is `var_<t>`"
     ),
-    "variance_sum_<h>_<t>": (
+    "var_sum_<h>_<t>": (
         "the sum of the variances of `<t>` over the `h` rows from this one, this row's included: "
         "the variance of the `h`-row return"
     ),
@@ -400,7 +402,7 @@ ALSO_NULL: dict[str, str] = {
     "arm": WITHHELD,
     "score": WITHHELD,
     "score_<arm>": WITHHELD,
-    "prob": WITHHELD,
+    "p_arm": WITHHELD,
     "log_e_pos_<t>": WITHHELD,
     "log_e_neg_<t>": WITHHELD,
     "n_pos_<t>": WITHHELD,
@@ -410,8 +412,8 @@ ALSO_NULL: dict[str, str] = {
         "before every node has had an event, under a window while it holds no event of a node "
         "before the row, and while two of its terms cannot be told apart"
     ),
-    "variance_<t>": "while withheld, and before the target's start is fitted",
-    "std_resid_<t>": "where the variance is null, and where `<t>` is",
+    "var_<t>": "while withheld, and before the target's start is fitted",
+    "zscore_<t>": "where the variance is null, and where `<t>` is",
     "rv_<t>": WITHHELD,
     "bv_<t>": WITHHELD,
     "tv_<t>": WITHHELD,
@@ -423,7 +425,7 @@ ALSO_NULL: dict[str, str] = {
     ),
     "lm_jump_<t>": "where `lm_<t>` is, and where the count of returns is 1 or less",
     "lrv_<t>": WITHHELD,
-    "n_<t>": WITHHELD,
+    "n_kish_<t>": WITHHELD,
     "q<level>_<t>": (
         "while withheld, and while the rows before it do not identify the level "
         "(`level_beyond_sample`)"
@@ -432,9 +434,9 @@ ALSO_NULL: dict[str, str] = {
         "while withheld, and while the rows before it do not identify the level "
         "(`level_beyond_sample`)"
     ),
-    "power_<t>_p<k>": "while withheld, and before the target's first row",
-    "variance_<h>_<t>": "where the variance is null",
-    "variance_sum_<h>_<t>": "where the variance is null",
+    "power_p<k>_<t>": "while withheld, and before the target's first row",
+    "var_<h>_<t>": "where the variance is null",
+    "var_sum_<h>_<t>": "where the variance is null",
     "forecast_<h>_<t>": "where `pred_<t>` is",
     "forecast_sum_<h>_<t>": "where `pred_<t>` is",
     "forecast_var_<h>_<t>": "where `pred_<t>` is, and before there is a noise",
@@ -540,11 +542,25 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "mean collusive displacement (CoDisp) across the forest, non-negative and unbounded above "
         "(larger values denote stronger anomalies; 0 before any point is inserted)"
     ),
+    ("gmm", "cluster"): (
+        "the most responsible component, from 0, read before the row is learned from"
+    ),
+    ("gmm", "dist"): "the row's Mahalanobis distance to `cluster`'s component",
+    ("gmm", "loglik"): "the row's log-density under the mixture, `log f(x)`",
+    ("gmm", "withheld_reason"): (
+        "why the row's fields are null, as for every model, and two reasons only a `gmm` "
+        "spec's `Enum` holds, after the shared ones: `not_converged`, a start whose fit still "
+        "moves between tries of its buffer, and `above_max_state_bytes`, a buffer at its "
+        "`max_state_bytes` with no start, which is never forced. Before the start, "
+        "`below_warm_rows` until the start is first tried, then `not_identified` or "
+        "`not_separated` for the condition that failed"
+    ),
+    ("gmm", "p_<j>"): ("component `<j>`'s responsibility for the row, from 0; they sum to 1"),
 }
 
 #: A model whose rule for a stem differs from `ALSO_NULL`'s.
 ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
-    ("dcc", "variance_<t>"): "while withheld, and before the target's margin's start is fitted",
+    ("dcc", "var_<t>"): "while withheld, and before the target's margin's start is fitted",
     ("dcc", "corr_<a>_<b>"): (
         "while withheld, before the correlation's start is fitted, and while a learned start's "
         "rows do not identify its recursion (`not_identified`)"
@@ -579,6 +595,13 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
         "while withheld, before the first learned row, and under `window_size` when every "
         "learned row has aged out of the window (`not_identified`)"
     ),
+    **{
+        ("gmm", s): (
+            "while withheld, which includes every row before the start: the start waits until "
+            "its buffer identifies its components, tells them from one fewer and stops moving"
+        )
+        for s in ("cluster", "loglik", "dist", "p_<j>")
+    },
     ("hmm", "loglik"): UNTIL_SEEDED,
     ("half_space_trees", "score"): (
         "while withheld, including the first tumbling window of `window_rows` learned rows "
@@ -617,7 +640,7 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
             "half_life": None,
         },
     ),
-    "bandit": ('policy="eps_greedy"', {"policy": "eps_greedy"}),
+    "bandit": ('policy="epsilon_greedy"', {"policy": "epsilon_greedy"}),
     "hmm": ("smooth_lag=5", {"smooth_lag": 5}),
 }
 
@@ -719,7 +742,7 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "the data does not yet tell apart from a neighbor: the test of the equality of their two "
         "eigenvalues does not pass. `level_beyond_sample` is a `tdigest` or `ddsketch` level "
         "past what the rows before it identify, `1/(n + 1)` or `n/(n + 1)` of `n` rows. "
-        "`input_negative` is a `garch` row under GARCH or GJR with an input below 0, which its "
+        "`feature_negative` is a `garch` row under GARCH or GJR with an input below 0, which its "
         "variance equation cannot read: the row reports nothing and is learned as a row of "
         "weight 0. "
         "`target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` "
@@ -790,7 +813,7 @@ OPTIONAL: list[tuple[str, str]] = [
         " and the table of its two fields after this one",
     ),
     (
-        "`emit_target_weight`, every model's with a target: `weight_<t>`, the weight `<t>`'s"
+        "`emit_target_weight`, every model's with a target: `weight_sum_<t>`, the weight `<t>`'s"
         " `min_weight` reads, beside `weight_sum`",
         "[Warm-up gates](MODELS.md#warm-up-gates)",
     ),
@@ -1117,8 +1140,8 @@ def stem(
             "n_pos",
             "n_neg",
             "intensity",
-            "variance",
-            "std_resid",
+            "var",
+            "zscore",
             "rv",
             "bv",
             "tv",
@@ -1127,7 +1150,7 @@ def stem(
             "lm_jump",
             "lm",
             "lrv",
-            "n",
+            "n_kish",
             "smoothed_for",
             "loglik",
             "mahal",
@@ -1138,19 +1161,19 @@ def stem(
         for pre in ("forecast_sum", "forecast_var", "forecast"):
             if base.startswith(pre + "_") and base.endswith(f"_{t}"):
                 return f"{pre}_<h>_<t>"
-        if base.startswith("variance_sum_") and base.endswith(f"_{t}"):
-            return "variance_sum_<h>_<t>"
-        if base.startswith("variance_") and base.endswith(f"_{t}"):
-            return "variance_<h>_<t>"
+        if base.startswith("var_sum_") and base.endswith(f"_{t}"):
+            return "var_sum_<h>_<t>"
+        if base.startswith("var_") and base.endswith(f"_{t}"):
+            return "var_<h>_<t>"
         level, sep, column = base.partition("_")
         if sep and column == t:
             for pre in ("q", "es"):
                 if level.startswith(pre) and _is_number(level[len(pre) :]):
                     return f"{pre}<level>_<t>"
     for t in targets:
-        rest = base.removeprefix(f"power_{t}_p")
-        if rest != base and rest.isdigit():
-            return "power_<t>_p<k>"
+        rest = base.removeprefix("power_p").removesuffix(f"_{t}")
+        if base.startswith("power_p") and base.endswith(f"_{t}") and rest.isdigit():
+            return "power_p<k>_<t>"
     for pre in ("corr", "cov", "partial_corr"):
         if base.startswith(pre + "_"):
             return f"{pre}_<a>_<b>"
@@ -1168,7 +1191,9 @@ def stem(
             return f"causality<i>_{kind}"
     if base.startswith("dist_") and base[5:].isdigit():
         return "dist_<j>"
-    if base.startswith("p_") and base != "p_change":
+    if base.startswith("p_") and base[2:].isdigit():
+        return "p_<j>"
+    if base.startswith("p_") and base not in ("p_change", "p_arm"):
         return "p_<label>"
     if base.startswith("score_"):
         return "score_<arm>"

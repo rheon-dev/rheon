@@ -1301,8 +1301,8 @@ fn a_realized_window_past_its_state_cap_is_refused() {
         &["lm_window_rows must be at least 3"],
     );
     refused(
-        &spec(r#"{"type": "realized", "lm_confidence": 1.0}"#, "50.0"),
-        &["lm_confidence must be above 0 and below 1"],
+        &spec(r#"{"type": "realized", "lm_alpha": 1.0}"#, "50.0"),
+        &["lm_alpha must be above 0 and below 1"],
     );
     refused(
         &spec(r#"{"type": "realized", "closed": "both"}"#, "50.0"),
@@ -1358,7 +1358,7 @@ fn a_garch_past_its_state_cap_or_its_forms_is_refused() {
         &["does not take vol = \"gjr\""],
     );
     refused(
-        &spec(r#"{"type": "garch", "start_rows": 100, "start_span": 50.0}"#),
+        &spec(r#"{"type": "garch", "warm_rows": 100, "warm_span": 50.0}"#),
         &["Leave one of them out"],
     );
     refused(
@@ -1403,34 +1403,37 @@ fn a_dcc_past_its_state_cap_or_its_forms_is_refused() {
     };
     accepted(&spec(r#"{"type": "dcc"}"#, 2));
     accepted(&spec(r#"{"type": "dcc"}"#, 8));
-    // Under adaptive starts (PLAN 587), default margin_start_rows is 64, so
+    // Under adaptive starts (PLAN 587), default margin_warm_rows is 64, so
     // 9 targets fit easily inside the default 256 KiB cap; an explicit
     // 2,000-row margin start still exceeds it unless max_state_bytes is raised.
     accepted(&spec(r#"{"type": "dcc"}"#, 9));
     refused(
-        &spec(r#"{"type": "dcc", "margin_start_rows": 2000}"#, 9),
-        &["past max_state_bytes of 262144", "margins' start_rows"],
+        &spec(r#"{"type": "dcc", "margin_warm_rows": 2000}"#, 9),
+        &["past max_state_bytes of 262144", "margins' warm_rows"],
     );
     accepted(&spec(
-        r#"{"type": "dcc", "margin_start_rows": 2000, "max_state_bytes": 400000}"#,
+        r#"{"type": "dcc", "margin_warm_rows": 2000, "max_state_bytes": 400000}"#,
         9,
     ));
-    accepted(&spec(r#"{"type": "dcc", "a": 0.05, "b": 0.9}"#, 3));
+    accepted(&spec(r#"{"type": "dcc", "alpha": 0.05, "beta": 0.9}"#, 3));
     accepted(&spec(
-        r#"{"type": "dcc", "asymmetric": true, "a": 0.03, "b": 0.9, "g": 0.04}"#,
+        r#"{"type": "dcc", "asymmetric": true, "alpha": 0.03, "beta": 0.9, "gamma": 0.04}"#,
         3,
     ));
     refused(
-        &spec(r#"{"type": "dcc", "a": 0.05}"#, 3),
-        &["Give a and b, or leave every one out"],
+        &spec(r#"{"type": "dcc", "alpha": 0.05}"#, 3),
+        &["Give alpha and beta, or leave every one out"],
     );
     refused(
-        &spec(r#"{"type": "dcc", "a": 0.05, "b": 0.9, "g": 0.01}"#, 3),
+        &spec(
+            r#"{"type": "dcc", "alpha": 0.05, "beta": 0.9, "gamma": 0.01}"#,
+            3,
+        ),
         &["set asymmetric to true"],
     );
     refused(
-        &spec(r#"{"type": "dcc", "a": 0.5, "b": 0.5}"#, 3),
-        &["a + b must be at most 1 - 1e-4"],
+        &spec(r#"{"type": "dcc", "alpha": 0.5, "beta": 0.5}"#, 3),
+        &["alpha + beta must be at most 1 - 1e-4"],
     );
     refused(
         &spec(r#"{"type": "dcc", "margins": "arch"}"#, 2),
@@ -1441,20 +1444,17 @@ fn a_dcc_past_its_state_cap_or_its_forms_is_refused() {
         &["runs no GARCH margin"],
     );
     refused(
-        &spec(
-            r#"{"type": "dcc", "start_rows": 100, "start_span": 50.0}"#,
-            2,
-        ),
+        &spec(r#"{"type": "dcc", "warm_rows": 100, "warm_span": 50.0}"#, 2),
         &["Leave one of them out"],
     );
     refused(
-        &spec(r#"{"type": "dcc", "start_rows": 0}"#, 2),
-        &["start_rows must be at least 1"],
+        &spec(r#"{"type": "dcc", "warm_rows": 0}"#, 2),
+        &["warm_rows must be at least 1"],
     );
-    accepted(&spec(r#"{"type": "dcc", "start_rows": 1}"#, 2));
+    accepted(&spec(r#"{"type": "dcc", "warm_rows": 1}"#, 2));
     refused(
-        &spec(r#"{"type": "dcc", "start_rows": 0}"#, 3),
-        &["start_rows must be at least 1"],
+        &spec(r#"{"type": "dcc", "warm_rows": 0}"#, 3),
+        &["warm_rows must be at least 1"],
     );
     refused(&spec(r#"{"type": "dcc"}"#, 1), &["at least two targets"]);
     refused(
@@ -1578,15 +1578,15 @@ fn a_ddsketch_spec_builds_or_is_refused_by_name() {
     accepted(&spec(r#"{"type": "ddsketch", "quantiles": [0.25]}"#));
     for alpha in ["0.000001", "0.01", "0.5"] {
         accepted(&spec(&format!(
-            r#"{{"type": "ddsketch", "alpha": {alpha}, "quantiles": [0.01, 0.99]}}"#
+            r#"{{"type": "ddsketch", "relative_accuracy": {alpha}, "quantiles": [0.01, 0.99]}}"#
         )));
     }
     for alpha in ["0", "0.0000009", "1", "-0.1"] {
         refused(
             &spec(&format!(
-                r#"{{"type": "ddsketch", "alpha": {alpha}, "quantiles": [0.25]}}"#
+                r#"{{"type": "ddsketch", "relative_accuracy": {alpha}, "quantiles": [0.25]}}"#
             )),
-            &["alpha must be at least"],
+            &["relative_accuracy must be at least"],
         );
     }
     accepted(&spec(

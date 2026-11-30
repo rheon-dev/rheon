@@ -96,7 +96,7 @@ def power_variation(
             returns' weight, the count of returns at unit weights without a
             decay, so the term is Barndorff-Nielsen and Shephard's
             multipower variation: ``[1, 1]`` bipower variation, ``[4/3,
-            4/3, 4/3]`` tripower quarticity. The weight, not ``n``, makes
+            4/3, 4/3]`` tripower quarticity. The weight, not ``n_kish``, makes
             the quarticity over the bipower variation squared 1 at a
             constant volatility under any weights, as ``realized``'s.
             Default false, the plain sum. Refused beside a ``scale`` past
@@ -116,7 +116,7 @@ def power_variation(
         ``center``
             With ``kernel``: take each product about the mean of the returns
             the term is of, as the HAC long-run variance does; divide by
-            ``n`` for it. Default false.
+            ``n_kish`` for it. Default false.
         ``scale``
             ``K``: the term of the ``K``-step returns, the sums of ``K``
             consecutive returns, at every row, divided by ``K``, which is
@@ -156,8 +156,8 @@ def power_variation(
     ``<name>_<t>``
         Per term and target: the term's sum, ``rv_<t>`` for a term named
         ``rv`` and ``lrv_<t>`` for one named ``lrv``.
-    ``n_<t>``
-        Per target: the count of returns ``n`` the terms are of: Kish's
+    ``n_kish_<t>``
+        Per target: the count of returns ``n_kish`` the terms are of: Kish's
         effective count ``(Σ w)² / Σ w²`` of the returns' weights, decayed
         or in the window, which is the count itself at equal weights.
     ``weight_sum``
@@ -173,7 +173,7 @@ def power_variation(
     dict; and ``ValueError`` naming the problem for a term with neither or
     both of ``powers`` and ``kernel``, an option the other kind takes, a
     kernel without a bandwidth, a power not above 0, a scale of 0, two terms
-    of one name or a term named ``n``, a window beside a decay, a window
+    of one name or a term named ``n_kish``, a window beside a decay, a window
     past ``max_state_bytes``, and the window checks every model makes.
 
     .. rubric:: The update

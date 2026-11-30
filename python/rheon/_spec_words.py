@@ -238,7 +238,7 @@ _INF_OK: dict[str, frozenset[str]] = {
     "pa": frozenset({"c", "coef_min", "coef_max"}),
     "holt": frozenset({"trend_half_life", "seasonal_half_life", "damping_half_life"}),
     # No cap on a row's step; no bound on the refit buffers.
-    "glm": frozenset({"step_cap", "refit_budget"}),
+    "glm": frozenset({"max_step", "refit_budget"}),
     # No bound on the refit buffers.
     "expectile": frozenset({"refit_budget"}),
     # No bound on the bins' memory (docs/PLAN.md task 131).
@@ -286,10 +286,10 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "dist",
             "truncation",
             "variance_targeting",
-            "start_rows",
-            "start_span",
+            "warm_rows",
+            "warm_span",
             "forecast_rows",
-            "max_horizon_work",
+            "max_forecast_work",
             "max_state_bytes",
         }
     ),
@@ -322,9 +322,13 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "max_rows_between_solves",
         }
     ),
+    "sarima": frozenset({"seasonal_order", "spacing"}),
+    "gmm": frozenset({"reg_covar", "delta_bic", "n_init", "seed", "max_iter", "tol"}),
     "pca": frozenset({"n_components", "learning_rate", "max_state_bytes"}),
     "tdigest": frozenset({"compression", "max_state_bytes"}),
-    "ddsketch": frozenset({"alpha", "window_rows", "window_size", "closed", "max_state_bytes"}),
+    "ddsketch": frozenset(
+        {"relative_accuracy", "window_rows", "window_size", "closed", "max_state_bytes"}
+    ),
     "isotonic": frozenset(
         {
             "increasing",
@@ -413,7 +417,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
     "quantile": frozenset(
         {"quantile_refit_rows", "quantile_refit_span", "max_state_bytes", "refit_budget"}
     ),
-    "ew_cov": frozenset({"gram_threads"}),
+    "ew_cov": frozenset({"gram_threads", "shrinkage", "shrinkage_target"}),
     "marginal": frozenset(
         {
             "lags",
@@ -478,7 +482,9 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "emit_inertia",
         }
     ),
-    "ew_class": frozenset({"priors", "reg_param", "var_smoothing"}),
+    "ew_class": frozenset(
+        {"priors", "reg_param", "var_smoothing", "shrinkage", "shrinkage_target"}
+    ),
     "hmm": frozenset(
         {
             "warm_span",
@@ -510,12 +516,12 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "window_size",
             "closed",
             "lm_window_rows",
-            "lm_confidence",
+            "lm_alpha",
             "max_state_bytes",
         }
     ),
     "power_variation": frozenset({"window_rows", "window_size", "closed", "max_state_bytes"}),
-    "bandit": frozenset({"policy", "alpha", "epsilon", "l2", "seed", "max_state_bytes"}),
+    "bandit": frozenset({"policy", "alpha", "epsilon", "ridge", "seed", "max_state_bytes"}),
     "half_space_trees": frozenset(
         {"n_trees", "height", "window_rows", "limits", "seed", "max_state_bytes"}
     ),

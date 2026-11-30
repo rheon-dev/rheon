@@ -659,11 +659,11 @@ fn without_matched(v: &rmpv::Value) -> rmpv::Value {
 
 /// The `garch` cases of schema 71 saved within a start that had cleared its
 /// buffer: the start's rule of that schema tried at one, two and four times
-/// `start_rows` and then let every row go and buffered afresh, which no
+/// `warm_rows` and then let every row go and buffered afresh, which no
 /// count of tries ends now (Fable's W13 review, A2, for `garch`: a try that
 /// does not start keeps its rows). The rows let go are not in the state,
 /// so no build reaches the current fixture's state from it. It loads as it
-/// was, its buffer a first one (its next try at `start_rows`, at once where
+/// was, its buffer a first one (its next try at `warm_rows`, at once where
 /// it holds them), and goes on under the current rule: held to saving bytes
 /// that load back to the same, to its frozen continuation's `weight_sum` to
 /// the bit, and to a null wherever that continuation has one, since the
@@ -1628,7 +1628,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 45] = [
+    const FROZEN: [&str; 47] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -1674,6 +1674,8 @@ fn the_variant_names_are_frozen() {
         "HalfSpaceTrees",
         "RandomCutForest",
         "DistFit",
+        "Sarima",
+        "Gmm",
     ];
     assert_eq!(
         variants(),
@@ -1794,7 +1796,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 271] = [
+    const FORMS: [(&str, &[&str]); 292] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2105,7 +2107,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ),
         (
             "garch_figarch_realistic",
-            &["model", "Garch", "cfg", "max_horizon_work"],
+            &["model", "Garch", "cfg", "max_forecast_work"],
         ),
         ("garch_realistic", &["model", "Garch", "series", "0", "h"]),
         (
@@ -2494,6 +2496,67 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "random_cut_forest_shingle",
             &["model", "RandomCutForest", "shingle"],
         ),
+        // `sarima` (task 487): each target's ring and its flags, the
+        // filter's mean and covariance, the regressors' rings; filling,
+        // the ring alone.
+        ("sarima", &["model", "Sarima", "series", "1", "ys"]),
+        ("sarima", &["model", "Sarima", "series", "0", "a"]),
+        ("sarima", &["model", "Sarima", "series", "0", "p"]),
+        ("sarima", &["model", "Sarima", "xs", "1"]),
+        ("sarima", &["model", "Sarima", "cfg", "params", "1", "exog"]),
+        ("sarima_filling", &["model", "Sarima", "series", "0", "ys"]),
+        ("sarima_filling", &["model", "Sarima", "xs", "0"]),
+        // Estimated (task 487, part 3): a run's parameters, `R`, its rings
+        // and its regressors' filtered ring; a buffer's slots and their
+        // regressors before the start (in both fixtures; `sarima_estimated`
+        // holds a run and a buffer side by side).
+        (
+            "sarima_estimated",
+            &["model", "Sarima", "est", "0", "run", "x"],
+        ),
+        (
+            "sarima_estimated",
+            &["model", "Sarima", "est", "0", "run", "rm"],
+        ),
+        (
+            "sarima_estimated",
+            &["model", "Sarima", "est", "0", "run", "rings", "z"],
+        ),
+        (
+            "sarima_estimated",
+            &["model", "Sarima", "est", "0", "run", "rings", "xf", "1"],
+        ),
+        (
+            "sarima_buffering",
+            &["model", "Sarima", "est", "1", "buf", "w"],
+        ),
+        (
+            "sarima_buffering",
+            &["model", "Sarima", "est", "1", "buf", "xw"],
+        ),
+        (
+            "sarima_estimated",
+            &["model", "Sarima", "est", "1", "buf", "w"],
+        ),
+        // `gmm` (task 506): its started components, and before the start
+        // its buffer and the last try's fits with `K` and `K − 1`
+        // components (584).
+        ("gmm", &["model", "Gmm", "comps", "Full", "0", "w_sum"]),
+        (
+            "gmm_spherical",
+            &["model", "Gmm", "comps", "Spherical", "0", "w_sum"],
+        ),
+        (
+            "gmm_tied",
+            &["model", "Gmm", "comps", "Tied", "total", "w_sum"],
+        ),
+        (
+            "gmm_tied",
+            &["model", "Gmm", "comps", "Tied", "comps", "0", "w_sum"],
+        ),
+        ("gmm_buffer", &["model", "Gmm", "buf_w"]),
+        ("gmm_buffer", &["model", "Gmm", "last_fit"]),
+        ("gmm_buffer", &["model", "Gmm", "last_fewer"]),
     ];
     // Capped Hoeffding tree fixtures hold at least one cap-deactivated leaf.
     {
@@ -3838,6 +3901,140 @@ fn ew_covs_bias_is_written_in_both_values() {
         let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
         let got = at(&v, &["model", "EwCovModel", "cfg", "bias"]).and_then(rmpv::Value::as_bool);
         assert_eq!(got, Some(bias), "{name}");
+    }
+}
+
+/// Shrinkage's forms (schema 72, docs/PLAN.md task 511), each frozen
+/// non-empty: Ledoit and Wolf's fourth moments `t`, `f` and the kept Kish
+/// size; OAS's kept size, unwindowed and windowed; a fixed intensity with a
+/// given target, and toward `μ I` under a window; and the classifier's, a
+/// state a class, `tied` under Ledoit and Wolf's, `full` under OAS and a
+/// fixed intensity with a target under a window. The cfg's tail is written
+/// in each, the row cap as nil before a shrinkage that follows it.
+#[test]
+fn the_shrinkage_is_written_in_every_form() {
+    if regenerating() {
+        return;
+    }
+    shrinkage_forms(&|name: &str| {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    });
+}
+
+/// [`the_shrinkage_is_written_in_every_form`]'s checks on the states the
+/// cases write as this build runs them, with no file read: the cases hold
+/// every form, whichever platform wrote the fixtures.
+#[test]
+fn the_shrinkage_cases_write_every_form() {
+    let cases = cases::all();
+    shrinkage_forms(&|name: &str| {
+        let case = cases
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("{name}: no case"));
+        let (m, _) = saved(case);
+        rmpv::decode::read_value(&mut named(&m.state()).as_slice()).unwrap()
+    });
+}
+
+/// The shrinkage's forms in the states `model` gives by case name.
+fn shrinkage_forms(model: &dyn Fn(&str) -> rmpv::Value) {
+    for (name, estimator, fourth, window) in [
+        ("ew_cov_lw", "ledoit_wolf", true, false),
+        ("ew_cov_oas", "oas", false, false),
+        ("ew_cov_oas_window", "oas", false, true),
+        ("ew_cov_fixed", "fixed", false, false),
+        ("ew_cov_fixed_window", "fixed", false, true),
+    ] {
+        let v = model(name);
+        let m = at(&v, &["model", "EwCovModel"]).unwrap_or_else(|| panic!("{name}"));
+        let sh = at(m, &["cfg", "shrinkage"]).unwrap_or_else(|| panic!("{name}: no shrinkage"));
+        let tag = match sh {
+            rmpv::Value::String(s) => s.as_str().map(str::to_string),
+            rmpv::Value::Map(kv) => kv.first().and_then(|(k, _)| k.as_str()).map(str::to_string),
+            _ => None,
+        };
+        assert_eq!(tag.as_deref(), Some(estimator), "{name}");
+        if estimator == "fixed" {
+            let fixed = at(sh, &["fixed", "intensity"]).and_then(rmpv::Value::as_f64);
+            assert!(
+                fixed.is_some_and(|s| s > 0.0 && s < 1.0),
+                "{name}: {fixed:?}"
+            );
+        }
+        let st = at(m, &["shrink"]).unwrap_or_else(|| panic!("{name}: no shrink state"));
+        let kish = at(st, &["kish"]).and_then(rmpv::Value::as_f64);
+        assert!(kish.is_some_and(|n| n > 1.0), "{name}: kish {kish:?}");
+        let f = at(st, &["fourth"]).unwrap_or_else(|| panic!("{name}: no fourth"));
+        if fourth {
+            assert!(held(f) >= 4, "{name}: the fourth moments are empty");
+        } else {
+            assert!(f.is_nil(), "{name}: fourth moments it does not read");
+        }
+        assert_eq!(
+            at(m, &["win"]).is_some_and(|w| !w.is_nil()),
+            window,
+            "{name}"
+        );
+    }
+    let fixed = model("ew_cov_fixed");
+    let target = at(
+        &fixed,
+        &["model", "EwCovModel", "cfg", "shrinkage", "fixed", "target"],
+    )
+    .expect("the given target");
+    assert!(held(target) >= 5, "the target is empty");
+    // The classifier's, one state a class.
+    for (name, estimator, fourth, window) in [
+        ("ew_class_tied_lw", "ledoit_wolf", true, false),
+        ("ew_class_full_oas", "oas", false, false),
+        ("ew_class_fixed_window", "fixed", false, true),
+    ] {
+        let v = model(name);
+        let m = at(&v, &["model", "EwClass"]).unwrap_or_else(|| panic!("{name}"));
+        let sh = at(m, &["cfg", "shrinkage"]).unwrap_or_else(|| panic!("{name}: no shrinkage"));
+        let tag = match sh {
+            rmpv::Value::String(s) => s.as_str().map(str::to_string),
+            rmpv::Value::Map(kv) => kv.first().and_then(|(k, _)| k.as_str()).map(str::to_string),
+            _ => None,
+        };
+        assert_eq!(tag.as_deref(), Some(estimator), "{name}");
+        let states = at(m, &["shrink"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap_or_else(|| panic!("{name}: no shrink states"));
+        assert_eq!(states.len(), 3, "{name}");
+        for st in states {
+            let kish = at(st, &["kish"]).and_then(rmpv::Value::as_f64);
+            assert!(kish.is_some_and(|n| n > 1.0), "{name}: kish {kish:?}");
+            let f = at(st, &["fourth"]).unwrap_or_else(|| panic!("{name}: no fourth"));
+            if fourth {
+                assert!(held(f) >= 2, "{name}: the fourth moments are empty");
+            } else {
+                assert!(f.is_nil(), "{name}");
+            }
+        }
+        assert_eq!(
+            at(m, &["win"]).is_some_and(|w| !w.is_nil()),
+            window,
+            "{name}"
+        );
+    }
+    // A model without shrinkage writes neither field.
+    for name in ["ew_class", "ew_class_window"] {
+        let v = model(name);
+        let m = at(&v, &["model", "EwClass"]).unwrap();
+        assert!(at(m, &["shrink"]).is_none(), "{name}");
+        assert!(at(m, &["cfg", "shrinkage"]).is_none(), "{name}");
+    }
+    for name in ["ew_cov", "ew_cov_window"] {
+        let v = model(name);
+        let m = at(&v, &["model", "EwCovModel"]).unwrap();
+        assert!(at(m, &["shrink"]).is_none(), "{name}");
+        assert!(at(m, &["cfg", "shrinkage"]).is_none(), "{name}");
     }
 }
 

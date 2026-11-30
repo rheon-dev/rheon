@@ -555,7 +555,7 @@ fn ddsketch_window_scored_rows_read_at_stamp() {
     for span in (1..25).map(|k| k as f64 / 10.0) {
         let sp: Spec = serde_json::from_str(&format!(
             r#"{{"name": "m",
-                "model": {{"type": "ddsketch", "quantiles": [0.4], "alpha": 0.01, "window_size": {span}, "closed": "right"}},
+                "model": {{"type": "ddsketch", "quantiles": [0.4], "relative_accuracy": 0.01, "window_size": {span}, "closed": "right"}},
                 "targets": ["y"], "features": [],
                 "clock": "t", "weight": "w", "half_life": "inf", "gap_cap": 100.0,
                 "min_weight": 0.0}}"#
@@ -567,7 +567,7 @@ fn ddsketch_window_scored_rows_read_at_stamp() {
         let mut m = DdSketchModel::new(DdSketchModelCfg {
             n_targets: 1,
             levels: vec![0.4],
-            alpha: 0.01,
+            relative_accuracy: 0.01,
             decay: Decay::Halflife(f64::INFINITY),
             window_rows: None,
             window_clock: Some(span),

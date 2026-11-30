@@ -54,6 +54,13 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#""targets": ["y", "x1"], "features": ["x0"], "half_life": 50.0, "emit_se_coef": true"#,
     ),
     (
+        "sarima",
+        // The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold
+        // at the default max_se.
+        r#"{"type": "sarima", "order": [1, 0, 1], "seasonal_order": [1, 0, 0, 4], "max_se": 1000.0}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+    ),
+    (
         "audit",
         r#"{"type": "audit", "pairs": true}"#,
         r#""targets": ["x0"], "features": ["x0", "x1"]"#,
@@ -90,7 +97,7 @@ const SPECS: &[(&str, &str, &str)] = &[
     ),
     (
         "bandit",
-        r#"{"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "l2": 1.0, "seed": 7}"#,
+        r#"{"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "ridge": 1.0, "seed": 7}"#,
         r#""targets": ["y", "lab"], "features": ["x0", "x1"], "half_life": 50.0"#,
     ),
     (
@@ -140,12 +147,12 @@ const SPECS: &[(&str, &str, &str)] = &[
     ),
     (
         "garch",
-        r#"{"type": "garch", "vol": "gjr", "dist": "t", "start_rows": 50, "forecast_rows": [3, ["week", 5]]}"#,
+        r#"{"type": "garch", "vol": "gjr", "dist": "t", "warm_rows": 50, "forecast_rows": [3, ["week", 5]]}"#,
         r#""targets": ["yg", "x0"], "features": []"#,
     ),
     (
         "dcc",
-        r#"{"type": "dcc", "asymmetric": true, "margin_start_rows": 50, "start_rows": 50}"#,
+        r#"{"type": "dcc", "asymmetric": true, "margin_warm_rows": 50, "warm_rows": 50}"#,
         r#""targets": ["y", "x0"], "features": [], "half_life": 50.0"#,
     ),
     (
@@ -216,6 +223,11 @@ const SPECS: &[(&str, &str, &str)] = &[
     (
         "kmeans",
         r#"{"type": "kmeans", "n_clusters": 2}"#,
+        r#""targets": ["x0"], "features": ["x0", "x1"], "half_life": 50.0"#,
+    ),
+    (
+        "gmm",
+        r#"{"type": "gmm", "n_components": 1}"#,
         r#""targets": ["x0"], "features": ["x0", "x1"], "half_life": 50.0"#,
     ),
     (
@@ -782,7 +794,7 @@ fn garch_carries_a_started_fit_across_the_save() {
     let spec = vec![specs().swap_remove(at)];
     let variances = |cols: &[Column]| -> Vec<Option<f64>> {
         let s = cols[0].as_materialized_series().struct_().unwrap().clone();
-        let v = s.field_by_name("variance_yg").unwrap();
+        let v = s.field_by_name("var_yg").unwrap();
         v.f64().unwrap().iter().collect()
     };
     let started = |v: &Option<f64>| v.is_some_and(|x| x.is_finite() && x > 0.0);

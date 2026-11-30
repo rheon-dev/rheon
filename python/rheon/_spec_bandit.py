@@ -21,11 +21,11 @@ def bandit(
     arm: str,
     arms: list[str],
     reward: str,
-    policy: Literal["linucb", "lints", "eps_greedy"] = "linucb",
+    policy: Literal["linucb", "lints", "epsilon_greedy"] = "linucb",
     alpha: float | None = None,
     epsilon: float | None = None,
-    l2: float = 1.0,
-    seed: int = 0,
+    ridge: float = 1.0,
+    seed: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Disjoint linear contextual bandit over a logged arm and reward stream.
@@ -33,7 +33,7 @@ def bandit(
     Use it to recommend an arm from context features and evaluate linear
     bandit policies online over logged bandit feedback: LinUCB
     (``policy="linucb"``), linear Thompson sampling (``policy="lints"``), or
-    linear epsilon-greedy (``policy="eps_greedy"``). Each arm maintains its
+    linear epsilon-greedy (``policy="epsilon_greedy"``). Each arm maintains its
     own exponentially weighted ridge regression in square-root QR form, so
     every row's recommendation is read strictly before the row is learned.
 
@@ -76,25 +76,26 @@ def bandit(
              - linear Thompson sampling drawing ``theta_tilde_a ~ N(theta_a,
                alpha^2 (R_a' R_a)^-1)`` from the counter-based Philox draw
                stream and choosing ``argmax_a x' theta_tilde_a``
-           * - ``"eps_greedy"``
+           * - ``"epsilon_greedy"``
              - chooses a uniformly random arm with probability ``epsilon``
                and the greedy arm ``argmax_a x' theta_a`` with probability
                ``1 - epsilon``; emits the exact selection probability in
-               ``prob``
+               ``p_arm``
     ``alpha``
         Exploration multiplier (at least 0) for ``"linucb"`` and ``"lints"``.
         Default ``1.0`` for those policies; ``0.0`` recovers pure greedy
-        scoring. Refused under ``policy="eps_greedy"``.
+        scoring. Refused under ``policy="epsilon_greedy"``.
     ``epsilon``
         Uniform exploration probability in ``[0, 1]`` for
-        ``policy="eps_greedy"``. Default ``0.1``. Refused under
+        ``policy="epsilon_greedy"``. Default ``0.1``. Refused under
         ``policy="linucb"`` and ``policy="lints"``.
-    ``l2``
-        Per-arm ridge prior ``l2 > 0`` initializing ``R_a = sqrt(l2) * I``.
+    ``ridge``
+        Per-arm ridge prior ``ridge > 0`` initializing ``R_a = sqrt(ridge) * I``.
         Default ``1.0``.
     ``seed``
         Non-negative integer seed for the counter-based Philox4x64-10 draw
-        stream used by ``"lints"`` and ``"eps_greedy"``. Default ``0``.
+        stream used by ``"lints"`` and ``"epsilon_greedy"``. Default ``None``, which is 0, so a run
+        draws the same stream every time.
     ``max_state_bytes``
         Maximum serialized state size in bytes per group, at most 64 MiB.
         Default 256 KiB (``262_144``). Checked eagerly from the number of
@@ -115,9 +116,9 @@ def bandit(
     ``score_<arm>``
         One per arm in ``arms`` order: the arm's UCB score (``"linucb"``),
         Thompson sample (``"lints"``), or greedy mean reward
-        (``"eps_greedy"``).
-    ``prob``
-        Present only under ``policy="eps_greedy"``: the exact selection
+        (``"epsilon_greedy"``).
+    ``p_arm``
+        Present only under ``policy="epsilon_greedy"``: the exact selection
         probability of the recommended arm (``1 - epsilon + epsilon / K`` for
         the greedy arm, ``epsilon / K`` for a non-greedy exploratory arm).
     ``weight_sum``
@@ -140,10 +141,10 @@ def bandit(
     the problem for:
 
     - fewer than two ``arms``, a duplicate arm, or an empty arm name;
-    - a ``policy`` other than ``"linucb"``, ``"lints"`` or ``"eps_greedy"``;
-    - ``alpha`` given with ``policy="eps_greedy"``, or ``epsilon`` given with
+    - a ``policy`` other than ``"linucb"``, ``"lints"`` or ``"epsilon_greedy"``;
+    - ``alpha`` given with ``policy="epsilon_greedy"``, or ``epsilon`` given with
       ``policy="linucb"`` or ``"lints"``;
-    - ``alpha < 0``, ``epsilon`` outside ``[0, 1]``, or ``l2 <= 0``;
+    - ``alpha < 0``, ``epsilon`` outside ``[0, 1]``, or ``ridge <= 0``;
     - ``reward`` or ``arm`` also listed in ``features``, or equal to each
       other;
     - a list-valued ``min_weight``, ``emit_target_weight=True``, or a
@@ -155,7 +156,7 @@ def bandit(
     Each arm ``a`` maintains an upper-triangular square-root factor ``R_a``
     and transformed right-hand side ``u_a`` such that
     ``R_a' R_a = A_a`` and ``R_a' u_a = b_a``, initialized to
-    ``R_a = sqrt(l2) I`` and ``u_a = 0``. With ``z = [1, x]`` (when
+    ``R_a = sqrt(ridge) I`` and ``u_a = 0``. With ``z = [1, x]`` (when
     ``fit_intercept=True``) and decay ``λ`` from ``half_life`` or ``lam``:
 
     .. code-block:: text
@@ -164,7 +165,7 @@ def bandit(
         width_a = ||R_a^-T z||_2
         LinUCB:      score_a = z' theta_a + alpha * width_a
         LinTS:       score_a = z' (theta_a + alpha * R_a^-1 eps_a),   eps_a ~ N(0, I)
-        eps_greedy:  score_a = z' theta_a
+        epsilon_greedy:  score_a = z' theta_a
 
     On a row of weight ``w > 0`` with non-null ``(reward, arm) = (r, a*)``:
 
@@ -212,7 +213,7 @@ def bandit(
     .. rubric:: Notes
 
     **Deterministic draws.** Stochastic policies (``"lints"`` and
-    ``"eps_greedy"``) draw from a counter-based Philox4x64-10 stream keyed by
+    ``"epsilon_greedy"``) draw from a counter-based Philox4x64-10 stream keyed by
     ``(seed, group)`` and counter-indexed by spec name and learned-row count.
     Zero-weight rows and :meth:`~rheon.polars.ModelBank.predict` calls do not
     advance the counter, so scoring and stepping match to the last bit and
@@ -231,7 +232,7 @@ def bandit(
         "policy": policy,
         "alpha": alpha,
         "epsilon": epsilon,
-        "l2": l2,
+        "ridge": ridge,
         "seed": seed,
     }
     skipped = _SKIPPED_WHEN_ABSENT["bandit"]

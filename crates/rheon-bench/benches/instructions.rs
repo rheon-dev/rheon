@@ -99,6 +99,9 @@ const FAKETIME_ENV: [&str; 4] = [
 #[bench::kalman_ukf_merwe_k5(args = ("kalman_ukf_merwe_k5"), setup = model_setup)]
 #[bench::kalman_ukf_merwe_k20(args = ("kalman_ukf_merwe_k20"), setup = model_setup)]
 #[bench::ew_cov(args = ("ew_cov"), setup = model_setup)]
+#[bench::ew_cov_k5(args = ("ew_cov_k5"), setup = model_setup)]
+#[bench::ew_cov_lw_k5(args = ("ew_cov_lw_k5"), setup = model_setup)]
+#[bench::ew_cov_lw(args = ("ew_cov_lw"), setup = model_setup)]
 #[bench::lasso_k20(args = ("lasso_k20"), setup = model_setup)]
 #[bench::rls(args = ("rls"), setup = model_setup)]
 #[bench::quantile(args = ("quantile"), setup = model_setup)]
@@ -134,6 +137,7 @@ const FAKETIME_ENV: [&str; 4] = [
 #[bench::dependence(args = ("dependence"), setup = model_setup)]
 #[bench::hoeffding_tree_classifier(args = ("hoeffding_tree_classifier"), setup = model_setup)]
 #[bench::hoeffding_tree_regressor(args = ("hoeffding_tree_regressor"), setup = model_setup)]
+#[bench::sarima(args = ("sarima"), setup = model_setup)]
 fn model(mut run: ModelRun) -> ModelRun {
     black_box(rheon_budget_model_rows(black_box(&mut run)));
     run

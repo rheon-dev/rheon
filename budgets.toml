@@ -72,11 +72,11 @@ budget = 2223991
 
 [instructions.ewridge_k20]
 what = "ewridge, 20 features, 1 target, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 6484088
+budget = 5840808
 
 [instructions.ewridge_k200]
 what = "ewridge, 200 features, 1 target, half-life 1000, min_weight 200, the default schedule: AnyModel::step_into, into one kept Step"
-budget = 296186941
+budget = 262110578
 
 [instructions.ewridge_gram_t10]
 what = "ewridge, 50 features, 10 targets, gram_block_rows 64, pairwise, a solve every 400: AnyModel::step_into, into one kept Step, the targets folded into the block's merge"
@@ -112,7 +112,7 @@ budget = 31454774
 
 [instructions.pa]
 what = "pa, 20 features, standardized: AnyModel::step_into, into one kept Step"
-budget = 2302944
+budget = 2105938
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.glm_k20]
@@ -135,7 +135,7 @@ budget = 395356
 
 [instructions.bocpd]
 what = "bocpd, 4 features, diagonal, max_run 200, prune below 1e-6: AnyModel::step_into, into one kept Step"
-budget = 11426722
+budget = 10184554
 
 [instructions.kmeans]
 what = "kmeans, 4 features, 8 clusters, standardized: AnyModel::step_into, into one kept Step"
@@ -151,11 +151,11 @@ budget = 11225214
 
 [instructions.kalman_smooth_k5]
 what = "kalman, 5 features, coef half-life 2000, smooth_lag 10 with emit_smoothed_se: AnyModel::step_into, into one kept Step"
-budget = 59799502
+budget = 44844580
 
 [instructions.kalman_smooth_k20]
 what = "kalman, 20 features, coef half-life 2000, smooth_lag 10 with emit_smoothed_se: AnyModel::step_into, into one kept Step"
-budget = 983344388
+budget = 526487726
 
 [instructions.kalman_ekf_k5]
 what = "kalman EKF, Poisson log, 5 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
@@ -183,7 +183,19 @@ budget = 51271814
 
 [instructions.ew_cov]
 what = "ew_cov, 20 features, mean, std and corr: AnyModel::step_into, into one kept Step"
-budget = 8374026
+budget = 8206026
+
+[instructions.ew_cov_k5]
+what = "ew_cov, 5 features, mean, std and corr, no shrinkage (the shrinkage's control): AnyModel::step_into, into one kept Step"
+budget = 1760026
+
+[instructions.ew_cov_lw_k5]
+what = "ew_cov, 5 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
+budget = 3210026
+
+[instructions.ew_cov_lw]
+what = "ew_cov, 20 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
+budget = 13772026
 
 [instructions.lasso_k20]
 what = "lasso, 20 features, 1 target, half-life 1000, penalties 0.1, 0.01 and 0, the default cadence: AnyModel::step_into, into one kept Step"
@@ -195,7 +207,7 @@ budget = 4588704
 
 [instructions.corrchange_window_w100]
 what = "corrchange window, 4 features, two windows of 100 rows, 100 permutations redrawn every 250 rows: AnyModel::step"
-budget = 15488251
+budget = 12695503
 
 [instructions.clock_float]
 what = "ClockState::advance_stamped, a float clock, gap_cap 100"
@@ -207,7 +219,7 @@ budget = 218029
 
 [instructions.bank_seqtest]
 what = "Bank::fit_predict of one frame, seqtest: every per-row step of the bank around the cheapest model"
-budget = 2255740
+budget = 2309042
 
 [instructions.bank_ewridge_k5]
 what = "Bank::fit_predict of one frame, ewridge with 5 features"
@@ -215,7 +227,7 @@ budget = 5514913
 
 [instructions.bank_seqtest_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, seqtest, on a pool of one thread: what a (spec, group) task costs whatever its rows"
-budget = 10494412
+budget = 10736830
 
 [instructions.bank_ewridge_k5_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, ewridge with 5 features and a solve every 4 rows, on a pool of one thread"
@@ -246,7 +258,7 @@ budget = 3630540
 
 [instructions.holt]
 what = "holt, level and trend of one column, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 627026
+budget = 587026
 
 [instructions.marginal]
 what = "marginal, 20 features against one target, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -319,7 +331,7 @@ what = "ddsketch, one column at the default alpha, three levels: AnyModel::step_
 budget = 16534463
 [instructions.ar]
 what = "ar, an AR(5) with no features: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 6 x 6 Gram and its Cholesky a row; its budget is CI's first count"
-budget = 10206026
+budget = 9815026
 
 [instructions.vector_ar]
 what = "vector_ar, a VAR(2) of three series with a Granger test, solving every row: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 10 x 10 Gram, the fit's solve and one Cholesky factor read for the test a row; its budget is CI's first count"
@@ -343,7 +355,11 @@ budget = 1927097
 
 [instructions.spectral]
 what = "spectral, sixteen periods on an even clock: AnyModel::step_into, into one kept Step, a rotation and an add a period a row; its budget is CI's first count"
-budget = 3196883
+budget = 3116419
+
+[instructions.sarima]
+what = "sarima, an ARMA(1,1) with a seasonal ARMA(1,1) at a season of 24, no features, after its start: AnyModel::step_into, into one kept Step, its lags' rings and a step of the 4 x 4 information and the parameters a row; its budget is CI's first count"
+budget = 34117243
 
 [instructions.audit_continuous]
 what = "audit, one continuous column, 256 counters: AnyModel::step_into, into one kept Step, past the cap on nearly every row"
@@ -359,15 +375,15 @@ budget = 17906026
 
 [instructions.formula_target_held1k]
 what = "Bank::fit_predict of one frame, ewridge with 5 features, its target the mean of y0 over the next 1,250 clock units (about 1,000 rows) and an embargo of the same span: about a thousand rows held behind each"
-budget = 12706166
+budget = 12192205
 
 [instructions.window_ewm_mean_w10k]
 what = "WindowsRun::feed of one frame, ewm_mean over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window: a mean cutting its oldest row's held interval on every row; held within 2x of window_ewm_sum_w10k"
-budget = 2226254
+budget = 1751470
 
 [instructions.window_ewm_sum_w10k]
 what = "WindowsRun::feed of one frame, ewm_sum over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window"
-budget = 1538670
+budget = 1117347
 
 [instructions.window_ewm_quantile_w10k]
 what = "WindowsRun::feed of one frame, ewm_quantile at 0.5 over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window: the sketches walked an octave at a time on every row"
@@ -388,17 +404,17 @@ budget = 9027503
 
 [instructions.bars_volume]
 what = "Bars::feed of one frame, volume bars of 1,000 over sizes of 1 to 100 (about 20 rows a bar), with the open, high, low and close of the price, the volume and the rows: the exact running total, the crossing test and six aggregates a row, about 50 bars closed into the output; its budget is CI's first count (locally 1,735,679)"
-budget = 1730052
+budget = 1683322
 
 [instructions.bars_volume_groups100]
 what = "Bars::feed of one frame, as bars_volume, grouped over 100 groups, one row of each in turn after a warm-up of 20 rows a group: a row finds its group's open bar, about half the groups close one; its budget is CI's first count (locally 2,276,447)"
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 2275530
+budget = 2223846
 [instructions.window_ewm_mean_running]
 what = "WindowsRun::feed of one frame, ewm_mean of x0 with no window, half-life 1000: the running mean, the baseline of window_clock_step_running"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 599156
+budget = 585439
 [instructions.window_clock_step_running]
 what = "WindowsRun::feed of one frame, clock_step of the clock t with stat mean, half-life 1000, ungrouped: the decayed mean of the clock's steps, a row operator run before the empty clock-only window core; its difference from window_ewm_mean_running is a row of the clock step above a running mean"
 budget = 1739908
@@ -1674,16 +1690,16 @@ coef = { budget = 86.125 }
 learned_clock = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
-std_resid_y = { budget = 8.125 }
-std_resid_z = { budget = 8.125 }
-variance_y = { budget = 8.125 }
-variance_z = { budget = 8.125 }
+zscore_y = { budget = 8.125 }
+zscore_z = { budget = 8.125 }
+var_y = { budget = 8.125 }
+var_z = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 1.125 }
-variance_h3_y = { budget = 8.125 }
-variance_h3_z = { budget = 8.125 }
-variance_sum_h3_y = { budget = 8.125 }
-variance_sum_h3_z = { budget = 8.125 }
+var_h3_y = { budget = 8.125 }
+var_h3_z = { budget = 8.125 }
+var_sum_h3_y = { budget = 8.125 }
+var_sum_h3_z = { budget = 8.125 }
 
 [memory.dcc]
 coef = { budget = 31.525 }
@@ -1694,9 +1710,9 @@ learned_clock = { budget = 8.125 }
 loglik = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
-variance_x0 = { budget = 8.125 }
-variance_y = { budget = 8.125 }
-variance_z = { budget = 8.125 }
+var_x0 = { budget = 8.125 }
+var_y = { budget = 8.125 }
+var_z = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 1.0 }
 
@@ -1746,8 +1762,8 @@ bv_z = { budget = 8.125 }
 learned_clock = { budget = 8.125 }
 lrv_y = { budget = 8.0 }
 lrv_z = { budget = 8.0 }
-n_y = { budget = 8.0 }
-n_z = { budget = 8.0 }
+n_kish_y = { budget = 8.0 }
+n_kish_z = { budget = 8.0 }
 rv_y = { budget = 8.0 }
 rv_z = { budget = 8.0 }
 scored_clock = { budget = 8.0 }
@@ -1878,10 +1894,10 @@ se_coef = { budget = 100.6623 }
 
 [memory.spectral]
 learned_clock = { budget = 8.125 }
-power_y_p0 = { budget = 8.125 }
-power_y_p1 = { budget = 8.125 }
-power_z_p0 = { budget = 8.125 }
-power_z_p1 = { budget = 8.125 }
+power_p0_y = { budget = 8.125 }
+power_p1_y = { budget = 8.125 }
+power_p0_z = { budget = 8.125 }
+power_p1_z = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
@@ -1969,7 +1985,7 @@ calibration_wald_y = { budget = 8.125 }
 calibration_wald_z = { budget = 8.125 }
 causality0_p = { budget = 8.125 }
 causality0_stat = { budget = 8.125 }
-coef = { budget = 8.125 }
+coef = { budget = 129.629 }
 coverage_y = { budget = 8.125 }
 coverage_z = { budget = 8.125 }
 cusum_sq_y = { budget = 8.125 }
@@ -2006,7 +2022,7 @@ ramsey_reset_z = { budget = 8.125 }
 resid_y = { budget = 8.125 }
 resid_z = { budget = 8.125 }
 scored_clock = { budget = 8.125 }
-se_coef = { budget = 8.125 }
+se_coef = { budget = 131.5275 }
 settled_frac = { budget = 8.125 }
 sigma_y = { budget = 8.125 }
 sigma_z = { budget = 8.125 }
@@ -2127,10 +2143,22 @@ withheld_reason = { budget = 1.125 }
 arm = { budget = 1.0 }
 coef = { budget = 54.205 }
 learned_clock = { budget = 8.125 }
-prob = { budget = 8.0 }
+p_arm = { budget = 8.0 }
 score = { budget = 8.0 }
 score_down = { budget = 8.0 }
 score_up = { budget = 8.0 }
+scored_clock = { budget = 8.0 }
+settled_frac = { budget = 8.0 }
+weight_sum = { budget = 8.0 }
+withheld_reason = { budget = 1.125 }
+
+[memory.gmm]
+cluster = { budget = 8.125 }
+coef = { budget = 54.1882 }
+dist = { budget = 8.125 }
+learned_clock = { budget = 8.125 }
+loglik = { budget = 8.125 }
+p_0 = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
@@ -2634,6 +2662,22 @@ date = 2026-11-25
 reason = "PLAN 568 (73665942, emit_target_weight) on the bank's per-row path, +0.81%; the merges 49-61 of 9dc4d2ec's first-parent line (489/490 seasonal, 495 vector_ar, 496 the fixed-lag smoother, JSON-NaN), measured together because the merges between them do not compile until 38daeca8: the bank's per-row smoother checks (inst.o_smoothed) and VectorAr's arms in AnyModel, ModelState and Extra, and ewridge's solve counter, +0.69%; 488 (cc4c8b74) +0.67%; HAWKES-7 (beb638f5) +0.47%; 559 (16200192) +0.43%; traced by CI's Linux Valgrind counts (measuring Budgets runs on vm/budgets-bisect-*) at each first-parent merge from 13f5ffe4, the last passing Budgets run on main, to 9dc4d2ec. A recovery (the branch hoisted out of the loops, the rare path cold) is left for the profiling pass (task 586)"
 changelog = "The bank pays under 1% a row for each of the target-weight field, `ets`, the `hawkes` window fix, `vector_ar` and the fixed-lag smoother"
 
+[[raised]]
+key = "memory.vector_ar.coef"
+from = 8.125
+to = 129.629
+date = 2026-11-29
+reason = "not a growth: the budget was measured on a workload whose z was a constant (stream()'s GARCH loop reassigned the name; fixed in 075759d6), which is collinear with vector_ar's intercept, so its Gram was singular on every platform, every row was not_identified and the list was null on every row (8.125 bytes a row, the offsets and the validity). On the stream with z varying the model learns: 16 coefficients of 8 bytes on the 94.9% of rows that are not skipped or withheld, plus the offsets and validity, 129.629 bytes a row (se_coef 131.5275, the same terms and their standard errors); the bytes are the data's and the model's count, the same on every platform. Checked on the old stream, where it measured 8.125 again"
+changelog = "`vector_ar`'s `coef` and `se_coef` memory budgets"
+
+[[raised]]
+key = "memory.vector_ar.se_coef"
+from = 8.125
+to = 131.5275
+date = 2026-11-29
+reason = "not a growth: the budget was measured on a workload whose z was a constant (stream()'s GARCH loop reassigned the name; fixed in 075759d6), which is collinear with vector_ar's intercept, so its Gram was singular on every platform, every row was not_identified and the list was null on every row (8.125 bytes a row, the offsets and the validity). On the stream with z varying the model learns: 16 coefficients of 8 bytes on the 94.9% of rows that are not skipped or withheld, plus the offsets and validity, 129.629 bytes a row (se_coef 131.5275, the same terms and their standard errors); the bytes are the data's and the model's count, the same on every platform. Checked on the old stream, where it measured 8.125 again"
+changelog = "`vector_ar`'s `coef` and `se_coef` memory budgets"
+
 [[signoff]]
 key = "instructions.clock_temporal"
 version = "1.3.0"
@@ -2731,6 +2775,22 @@ to = 7787422
 date = 2026-11-20
 reason = "rule 5's twenty-second exception, the user's decision of 2026-11-20: hmm under full and diag forgets each state's covariance toward a stabilized prior (Kulhavy-Zarrop, P0 = d), which recovers a returning regime the decaying ridge lost (136 of 144 full runs against 60 on the study's grid) and ends three NaN faults; a row ages the states before its read, reads (W M + P0 diag(psi))/(W + P0), and tracks psi from the row's squared deviations. Measured on arm64 with this case's binary at both builds (main 6a594f88 against hmm-bd-default, bench profile, the mean of 40 blocks over three runs each): 6.217 to 7.158 million instructions a block, 1.1513 times; the budget is CI's 6,764,026 times that"
 changelog = "`hmm`'s stabilized prior costs time under"
+
+[[raised]]
+key = "instructions.bank_seqtest"
+from = 2255740
+to = 2309042
+date = 2026-11-29
+reason = "the per-group step-back policy (on_step_back = \"skip\", b975c3ec, PLAN 571): the bank's row plan carries whether a row is a stale step back, the clock's advance reports a skipped step back beside its reset, and the removed-time bound and a weight-0 row's plan each test the policy, a few instructions a row of seqtest, the cheapest model, whose step is the smallest share of the bank's. CI's count at wave-16 66a4949f; the bank's rows under the default policy take none of the skip's work, and nothing narrower was found to recover without a Valgrind run (W16)"
+changelog = "The per-group step-back policy costs the bank about 2% a row"
+
+[[raised]]
+key = "instructions.bank_seqtest_groups"
+from = 10494412
+to = 10736830
+date = 2026-11-29
+reason = "the per-group step-back policy (on_step_back = \"skip\", b975c3ec, PLAN 571): the bank's row plan carries whether a row is a stale step back, the clock's advance reports a skipped step back beside its reset, and the removed-time bound and a weight-0 row's plan each test the policy, a few instructions a row of seqtest, the cheapest model, whose step is the smallest share of the bank's. CI's count at wave-16 66a4949f; the bank's rows under the default policy take none of the skip's work, and nothing narrower was found to recover without a Valgrind run (W16)"
+changelog = "The per-group step-back policy costs the bank about 2% a row"
 
 [[signoff]]
 key = "instructions.corrchange_window_w100"

@@ -13,7 +13,7 @@ from rheon._kwargs import CommonKwargs
 from rheon._spec import TargetList, _checked, _common
 
 #: The default relative accuracy, ``tanh(1/128)``: ``gamma = e^(1/64)``.
-DDSKETCH_ALPHA = math.tanh(1.0 / 128.0)
+DDSKETCH_RELATIVE_ACCURACY = math.tanh(1.0 / 128.0)
 
 
 @_checked
@@ -22,7 +22,7 @@ def ddsketch(
     *,
     targets: TargetList,
     quantiles: list[float],
-    alpha: float = DDSKETCH_ALPHA,
+    relative_accuracy: float = DDSKETCH_RELATIVE_ACCURACY,
     window_rows: int | None = None,
     window_size: float | Duration | None = None,
     closed: Literal["right", "both"] = "right",
@@ -58,11 +58,11 @@ def ddsketch(
         tail's mean (the expected shortfall). A level below 0.5 reads the
         lower tail, one above it the upper; 0.5 itself has no tail of its
         own and is refused.
-    ``alpha``
+    ``relative_accuracy``
         The relative accuracy, at least ``1e-6`` and below 1: every quantile
-        read is within ``alpha`` of the exact one, relatively. Default
+        read is within ``relative_accuracy`` of the exact one, relatively. Default
         ``tanh(1/128)``, about 0.0078, 64 buckets to a factor of ``e``; 0.01
-        is the ``ddsketch`` package's default. Half the ``alpha`` doubles
+        is the ``ddsketch`` package's default. Half the ``relative_accuracy`` doubles
         the buckets a range of values takes.
     ``window_rows``
         Read the last this many rows of positive weight alone. Its ring of
@@ -116,7 +116,7 @@ def ddsketch(
     As every builder does (:mod:`rheon.spec`); ``TypeError`` for
     ``features``, which this model does not take; and ``ValueError`` naming
     the problem for an empty ``quantiles``, a level not above 0 and below
-    1, listed twice or of 0.5, an ``alpha`` below ``1e-6`` or not below 1, a
+    1, listed twice or of 0.5, a ``relative_accuracy`` below ``1e-6`` or not below 1, a
     ``window_rows`` of 0, a ``window_size`` not above 0 and finite, the two
     windows together, ``closed="both"`` without ``window_size``, a finite
     ``half_life`` or a ``lam`` below 1 beside a window, a ``window_rows``
@@ -132,7 +132,7 @@ def ddsketch(
     the weights by the clock step's factor ``f`` before it adds itself, each
     multiply and add rounded once. So a bucket formed ``k`` rows ago holds
     its exact decayed sum within a relative ``2 k u / (1 - 2 k u)``,
-    ``u = 2^-53``: about ``2.2e-12`` after 10,000 rows, far below ``alpha``.
+    ``u = 2^-53``: about ``2.2e-12`` after 10,000 rows, far below ``relative_accuracy``.
     No row can be taken out of such a weight exactly, which is why the
     window, not the decay, is the form that drops a row; the factor is the
     platform's, so a decayed sketch agrees across platforms within its last
@@ -140,9 +140,9 @@ def ddsketch(
 
     Each target ``t`` keeps a DDSketch ``D_t`` (Masson, Rim and Lee, 2019,
     with the ``ddsketch`` package's logarithmic mapping). With
-    ``gamma = (1 + alpha) / (1 - alpha)``, a value ``x > 0`` goes to the
+    ``gamma = (1 + relative_accuracy) / (1 - relative_accuracy)``, a value ``x > 0`` goes to the
     bucket ``k = ceil(log_gamma x)``, which covers ``(gamma^(k-1),
-    gamma^k]`` and reads ``2 gamma^k / (1 + gamma)``, within ``alpha`` of
+    gamma^k]`` and reads ``2 gamma^k / (1 + gamma)``, within ``relative_accuracy`` of
     every value in it; a negative value goes to a second store by its
     magnitude, and one within about ``2.2e-308`` of 0 to a count of its own. For a
     row of weight ``w`` and value ``y``:
@@ -159,7 +159,7 @@ def ddsketch(
     ``p = 0.5`` and ``(1 - p) W_t`` from the largest above it, ``c_k`` and
     ``r_k`` a bucket's weight and representative, ``C`` their running sum,
     and the bucket ``j`` the tail ends in counted at only the weight it
-    still needs. So ``es`` is within ``alpha`` times the tail's mean
+    still needs. So ``es`` is within ``relative_accuracy`` times the tail's mean
     magnitude of the exact tail mean. Under a window a row leaving takes
     its weight out of its bucket, and a bucket whose rows have all left
     holds exactly 0: the sketch is the one the window's rows alone build.
@@ -180,7 +180,7 @@ def ddsketch(
     **The state** is one double a bucket from the smallest to the largest
     key held in each of two stores a target (a 32-bit row count beside each
     under a window), about 1,400 buckets a store for values spanning
-    ``1e-5`` to ``1e5`` at the default ``alpha``: the data's range, never
+    ``1e-5`` to ``1e5`` at the default ``relative_accuracy``: the data's range, never
     the stream's length. A window adds its ring.
 
     .. rubric:: Example
@@ -216,7 +216,9 @@ def ddsketch(
     model: dict[str, Any] = {
         "type": "ddsketch",
         "quantiles": list(quantiles),
-        "alpha": None if alpha == DDSKETCH_ALPHA else alpha,
+        "relative_accuracy": None
+        if relative_accuracy == DDSKETCH_RELATIVE_ACCURACY
+        else relative_accuracy,
         "window_rows": window_rows,
         "window_size": window_size,
         "closed": None if closed == "right" else closed,

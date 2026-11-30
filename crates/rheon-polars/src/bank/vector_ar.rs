@@ -13,7 +13,7 @@ use crate::stream::AnyModel;
 #[derive(Debug, Clone, Default)]
 pub struct VectorArRead {
     /// Periods of the impulse responses and the decomposition.
-    pub periods: usize,
+    pub steps: usize,
     /// The impulse responses' standard errors beside them.
     pub se: bool,
     /// A test's caused series, its causing ones (absent: every other) and
@@ -70,9 +70,9 @@ impl Bank {
     /// A `vector_ar` spec's fit read as a frame ([`VectorArTable`]), led by
     /// `spec`, `group` and `instance`, per group in key order and instance:
     ///
-    /// - `Irf` and `OrthIrf`: `period` (0 to `periods`), `response`,
+    /// - `Irf` and `OrthIrf`: `period` (0 to `steps`), `response`,
     ///   `impulse`, `value` and, with `se`, `stderr`;
-    /// - `Fevd`: `horizon` (1 to `periods`), `response`, `shock`, `share`;
+    /// - `Fevd`: `horizon` (1 to `steps`), `response`, `shock`, `share`;
     /// - `Stability`: `root` (largest modulus first), `real`, `imag`,
     ///   `modulus`, `stable`;
     /// - `Mean`: `target`, `mean`;
@@ -181,7 +181,7 @@ fn fill(
     test: Option<&(rheon_core::VectorArTest, rheon_core::CausalityKind)>,
 ) -> Result<(), String> {
     let k = fit.k;
-    let h = read.periods;
+    let h = read.steps;
     match table {
         VectorArTable::Irf | VectorArTable::OrthIrf => {
             let orth = table == VectorArTable::OrthIrf;

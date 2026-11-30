@@ -47,26 +47,26 @@ fn exact(f: impl Fn(f64) -> f64) -> impl FnMut(f64) -> Bounded {
     move |x| Bounded::exact(f(x))
 }
 
-fn tol(xtol: f64, rtol: f64) -> RootTolerance {
-    RootTolerance::new(xtol, rtol).unwrap()
+fn tol(abs_tol: f64, rel_tol: f64) -> RootTolerance {
+    RootTolerance::new(abs_tol, rel_tol).unwrap()
 }
 
 // --- the tolerance ---------------------------------------------------------
 
 #[test]
 fn the_tolerance_is_refused_at_each_edge_and_taken_just_inside() {
-    assert!(RootTolerance::new(0.0, MIN_RTOL).is_err());
-    assert!(RootTolerance::new(-1e-12, MIN_RTOL).is_err());
-    assert!(RootTolerance::new(f64::NAN, MIN_RTOL).is_err());
-    assert!(RootTolerance::new(f64::INFINITY, MIN_RTOL).is_err());
-    assert!(RootTolerance::new(f64::from_bits(1), MIN_RTOL).is_ok());
-    assert!(RootTolerance::new(1e300, MIN_RTOL).is_ok());
-    assert!(RootTolerance::new(1e-12, MIN_RTOL.next_down()).is_err());
-    assert!(RootTolerance::new(1e-12, MIN_RTOL).is_ok());
+    assert!(RootTolerance::new(0.0, MIN_REL_TOL).is_err());
+    assert!(RootTolerance::new(-1e-12, MIN_REL_TOL).is_err());
+    assert!(RootTolerance::new(f64::NAN, MIN_REL_TOL).is_err());
+    assert!(RootTolerance::new(f64::INFINITY, MIN_REL_TOL).is_err());
+    assert!(RootTolerance::new(f64::from_bits(1), MIN_REL_TOL).is_ok());
+    assert!(RootTolerance::new(1e300, MIN_REL_TOL).is_ok());
+    assert!(RootTolerance::new(1e-12, MIN_REL_TOL.next_down()).is_err());
+    assert!(RootTolerance::new(1e-12, MIN_REL_TOL).is_ok());
     assert!(RootTolerance::new(1e-12, f64::NAN).is_err());
     assert!(RootTolerance::new(1e-12, f64::INFINITY).is_err());
     let d = RootTolerance::default();
-    assert_eq!((d.xtol(), d.rtol()), (2e-12, 4.0 * 2f64.powi(-52)));
+    assert_eq!((d.abs_tol(), d.rel_tol()), (2e-12, 4.0 * 2f64.powi(-52)));
 }
 
 #[test]
@@ -97,10 +97,10 @@ fn the_step_count_is_bisections_plus_one_on_each_side_of_a_power_of_two() {
 
 #[test]
 fn a_bracket_at_the_stop_takes_no_step_and_one_wider_takes_one() {
-    // `[0, hi]` holds 0, so `ε = xtol`; the stop is `2ε` plus eight machine
+    // `[0, hi]` holds 0, so `ε = abs_tol`; the stop is `2ε` plus eight machine
     // epsilons of `hi`.
     let e = 2f64.powi(-20);
-    let t = tol(e, MIN_RTOL);
+    let t = tol(e, MIN_REL_TOL);
     let f = exact(move |x| x - e / 4.0);
     let at = find_root(f, 0.0, 2.0 * e * (1.0 + 8.0 * f64::EPSILON), true, &t);
     assert_eq!(at.evaluations, 2);
@@ -289,7 +289,7 @@ fn a_step_outside_the_ends_values_beyond_both_bounds_is_not_monotone() {
 
 #[test]
 fn the_certificate_passes_where_the_signs_outgrow_the_rounding_and_withholds_where_not() {
-    let t = tol(1e-9, MIN_RTOL);
+    let t = tol(1e-9, MIN_REL_TOL);
     let eps = t.eps(-1.0, 1.0);
     let c = 0.123_456_789;
     let with = |err: f64| move |x: f64| Bounded::new(x - c, err);
@@ -383,7 +383,7 @@ fn random_case(rng: &mut SplitMix64) -> (usize, f64, f64, f64, f64, RootToleranc
     let (wl, wr) = (width(rng), width(rng));
     let (lo, hi) = (c - wl, c + wr);
     let k = span(rng, -3.0, 3.0) / wl.max(wr);
-    let t = tol(span(rng, -320.0, 0.0), MIN_RTOL * span(rng, 0.0, 12.0));
+    let t = tol(span(rng, -320.0, 0.0), MIN_REL_TOL * span(rng, 0.0, 12.0));
     ((rng.next_u64() % 6) as usize, c, k, lo, hi, t)
 }
 

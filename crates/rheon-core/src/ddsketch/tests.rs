@@ -53,12 +53,12 @@ fn the_series_are_the_math_librarys_within_four_ulps() {
     }
 }
 
-/// `alpha` on both sides of each edge, and the default's mapping: `gamma`
+/// `relative_accuracy` on both sides of each edge, and the default's mapping: `gamma`
 /// is `e^(1/64)`, 64 buckets to a factor of `e`.
 #[test]
 fn alpha_is_checked_on_both_sides() {
     for good in [
-        DDSKETCH_MIN_ALPHA,
+        DDSKETCH_MIN_RELATIVE_ACCURACY,
         0.01,
         crate::EW_QUANTILE_ALPHA,
         0.5,
@@ -68,21 +68,21 @@ fn alpha_is_checked_on_both_sides() {
     }
     for bad in [0.0, 9.9e-7, 1.0, 1.5, -0.01, f64::NAN, f64::INFINITY] {
         let err = Mapping::new(bad).unwrap_err();
-        assert!(err.contains("alpha must be at least"), "{err}");
+        assert!(err.contains("relative_accuracy must be at least"), "{err}");
     }
     let m = Mapping::new(crate::EW_QUANTILE_ALPHA).unwrap();
     assert!((m.gamma() - (1.0f64 / 64.0).exp()).abs() <= 4.0 * f64::EPSILON);
     assert!((m.multiplier - 64.0 * std::f64::consts::LN_2).abs() <= 1e-12);
 }
 
-/// Every value's representative is within `alpha` of it (the paper's
-/// guarantee), at the default, a coarse and a fine `alpha`, from the
+/// Every value's representative is within `relative_accuracy` of it (the paper's
+/// guarantee), at the default, a coarse and a fine `relative_accuracy`, from the
 /// smallest magnitude a bucket takes to the largest; a key's
 /// representative maps back to the key.
 #[test]
 fn every_value_is_within_alpha_of_its_representative() {
-    for alpha in [crate::EW_QUANTILE_ALPHA, 0.05, 1e-4] {
-        let m = Mapping::new(alpha).unwrap();
+    for relative_accuracy in [crate::EW_QUANTILE_ALPHA, 0.05, 1e-4] {
+        let m = Mapping::new(relative_accuracy).unwrap();
         let mut s = 7u64;
         for _ in 0..100_000 {
             let e = (lcg(&mut s) * 2_090.0 - 1_060.0).round() as i32;
@@ -93,10 +93,10 @@ fn every_value_is_within_alpha_of_its_representative() {
             let k = m.key(x);
             let r = m.value(k);
             assert!(
-                (r - x).abs() <= alpha * x * (1.0 + 1e-12),
-                "{alpha} {x:e}: {r:e}"
+                (r - x).abs() <= relative_accuracy * x * (1.0 + 1e-12),
+                "{relative_accuracy} {x:e}: {r:e}"
             );
-            assert_eq!(m.key(r), k, "{alpha} {x:e}");
+            assert_eq!(m.key(r), k, "{relative_accuracy} {x:e}");
         }
     }
 }
@@ -139,11 +139,11 @@ fn small_magnitudes_count_as_zero_and_negatives_by_magnitude() {
     assert_eq!(Slot::of(&m, -3.5), Slot::Neg(m.key(3.5)));
 }
 
-/// A slot's 32-bit code names it again, at the widest keys any `alpha`
+/// A slot's 32-bit code names it again, at the widest keys any `relative_accuracy`
 /// gives, and the absent code names none.
 #[test]
 fn a_slots_code_names_it_again() {
-    let m = Mapping::new(DDSKETCH_MIN_ALPHA).unwrap();
+    let m = Mapping::new(DDSKETCH_MIN_RELATIVE_ACCURACY).unwrap();
     let widest = m.key(f64::MAX / m.gamma());
     let narrowest = m.key(f64::from_bits(m.min_possible().to_bits() + 1));
     assert!(
@@ -188,7 +188,7 @@ fn exact(rows: &[(f64, f64)], p: f64) -> (f64, f64) {
     }
 }
 
-/// Each read is the exact one's bucket, and each tail mean within `alpha`
+/// Each read is the exact one's bucket, and each tail mean within `relative_accuracy`
 /// times the tail's mean magnitude of the exact tail mean (the paper's
 /// pairing argument), on streams of both signs, with weights of 1 and of
 /// many sizes.
@@ -318,7 +318,7 @@ fn a_misshapen_sketch_is_refused() {
     assert!(!bad.has_shape(true));
     assert!(
         !Mapping {
-            alpha: 0.01,
+            relative_accuracy: 0.01,
             gamma: 1.5,
             multiplier: m.multiplier,
             min_possible: m.min_possible

@@ -618,8 +618,14 @@ impl Factors {
         if self.held.is_empty() {
             return;
         }
-        for f in self.held.drain(..).flatten() {
-            self.work.give(f);
+        // Each slot emptied in place, the list kept at its length, so the
+        // next row's [`Self::set`] writes into it rather than sizing it again
+        // (task 583).
+        let Self { held, work, .. } = self;
+        for slot in held.iter_mut() {
+            if let Some(f) = slot.take() {
+                work.give(f);
+            }
         }
     }
 }
@@ -946,10 +952,12 @@ impl Hmm {
     /// leaves every state in its co-moments, which the next row tries again
     /// (`ensure_factors`), and fails as the co-moments' read fails.
     fn take_up_factors(&mut self) {
-        if self.factored()
+        // The width first: a state below it never takes up a factor, and
+        // this runs every row (task 583).
+        if self.cfg.n_features < Self::FACTOR_FROM
+            || self.factored()
             || !self.seeded
             || !self.allows_factor_form()
-            || self.cfg.n_features < Self::FACTOR_FROM
         {
             return;
         }
@@ -3109,6 +3117,7 @@ mod tests {
             window: None,
             window_every: None,
             max_rows_between_snapshots: None,
+            shrinkage: None,
         })
         .unwrap();
         let mut s = 3u64;

@@ -79,17 +79,17 @@ fn ln_gamma_at_the_series_edge() {
 /// retry buffer growth guard (`with <= cap && rows < bound`).
 #[test]
 fn span_cap_check_discard_next_and_retry_buffer_growth_bounds() {
-    // 2-target GARCH with `start_span` and a small `max_state_bytes` where `bound(&cfg) == 5`.
+    // 2-target GARCH with `warm_span` and a small `max_state_bytes` where `bound(&cfg) == 5`.
     let base_cfg = GarchCfg {
         n_targets: 2,
         vol: GarchVol::Garch,
         dist: GarchDist::Normal,
         truncation: None,
         variance_targeting: false,
-        start_rows: 1000,
-        start_span: Some(100.0),
+        warm_rows: 1000,
+        warm_span: Some(100.0),
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,

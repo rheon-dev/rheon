@@ -847,6 +847,7 @@ fn ew_cov_cfg() -> EwCovCfg {
         window: None,
         window_every: None,
         max_rows_between_snapshots: None,
+        shrinkage: None,
     }
 }
 
@@ -861,6 +862,7 @@ fn ew_class_cfg() -> EwClassCfg {
         window: None,
         window_every: None,
         max_rows_between_snapshots: None,
+        shrinkage: None,
     }
 }
 
@@ -953,7 +955,7 @@ fn glm_cfg(refit_rows: u32) -> GlmCfg {
         min_weight: 3.0,
         refit_rows,
         refit_clock: None,
-        step_cap: f64::INFINITY,
+        max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
     }
@@ -2238,6 +2240,109 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             40
         ),
+        // Shrinkage (schema 72, docs/PLAN.md task 511): each estimator's
+        // form -- Ledoit and Wolf's fourth moments and kept Kish size, OAS's
+        // kept size alone, a fixed intensity's target in the cfg -- and each
+        // under a window but Ledoit and Wolf's, which a window refuses.
+        case!(
+            "ew_cov_lw",
+            "EwCovModel",
+            EwCovModel,
+            EwCovModel::new(EwCovCfg {
+                stats: vec![EwCovStat::Var, EwCovStat::Corr, EwCovStat::Shrinkage],
+                mahal_quantiles: Vec::new(),
+                shrinkage: Some(rheon_core::Shrinkage::LedoitWolf),
+                ..ew_cov_cfg()
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            40
+        ),
+        case!(
+            "ew_cov_oas",
+            "EwCovModel",
+            EwCovModel,
+            EwCovModel::new(EwCovCfg {
+                stats: vec![EwCovStat::Var, EwCovStat::Mahal, EwCovStat::Shrinkage],
+                mahal_quantiles: Vec::new(),
+                lags: Vec::new(),
+                shrinkage: Some(rheon_core::Shrinkage::Oas),
+                ..ew_cov_cfg()
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            40
+        ),
+        case!(
+            "ew_cov_oas_window",
+            "EwCovModel",
+            EwCovModel,
+            EwCovModel::new(EwCovCfg {
+                bias: true,
+                stats: vec![EwCovStat::Var, EwCovStat::Corr, EwCovStat::Shrinkage],
+                mahal_quantiles: Vec::new(),
+                pca: 0,
+                pca_every: 0.0,
+                max_rows_between_pca: u32::MAX,
+                lags: Vec::new(),
+                window: WINDOW.0,
+                window_every: WINDOW.1,
+                max_rows_between_snapshots: WINDOW.2,
+                shrinkage: Some(rheon_core::Shrinkage::Oas),
+                ..ew_cov_cfg()
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            40
+        ),
+        case!(
+            "ew_cov_fixed",
+            "EwCovModel",
+            EwCovModel,
+            EwCovModel::new(EwCovCfg {
+                stats: vec![EwCovStat::Var, EwCovStat::PartialCorr, EwCovStat::Shrinkage],
+                mahal_quantiles: Vec::new(),
+                lags: Vec::new(),
+                shrinkage: Some(rheon_core::Shrinkage::Fixed {
+                    intensity: 0.2,
+                    target: Some(vec![2.0, 0.5, 1.5, 0.0, 0.25, 1.0]),
+                }),
+                ..ew_cov_cfg()
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            40
+        ),
+        case!(
+            "ew_cov_fixed_window",
+            "EwCovModel",
+            EwCovModel,
+            EwCovModel::new(EwCovCfg {
+                bias: true,
+                stats: vec![EwCovStat::Var, EwCovStat::Cov, EwCovStat::Shrinkage],
+                mahal_quantiles: Vec::new(),
+                pca: 0,
+                pca_every: 0.0,
+                max_rows_between_pca: u32::MAX,
+                lags: Vec::new(),
+                window: WINDOW.0,
+                window_every: WINDOW.1,
+                max_rows_between_snapshots: None,
+                shrinkage: Some(rheon_core::Shrinkage::Fixed {
+                    intensity: 0.35,
+                    target: None,
+                }),
+                ..ew_cov_cfg()
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            40
+        ),
         case!(
             "ew_cov_raw_loglik",
             "EwCovModel",
@@ -2505,7 +2610,7 @@ pub fn all() -> Vec<Case> {
                 family: GlmFamily::Tweedie,
                 refit_rows: 0,
                 refit_clock: None,
-                step_cap: 1.0,
+                max_step: 1.0,
                 ..glm_cfg(0)
             })
             .unwrap(),
@@ -2849,6 +2954,24 @@ pub fn all() -> Vec<Case> {
             Targets::Class(3),
             40
         ),
+        // Shrinkage (schema 72, docs/PLAN.md task 511): `tied` under Ledoit
+        // and Wolf's, each class's fourth moments and kept Kish size; `full`
+        // under OAS; and a fixed intensity with a given target under a
+        // window.
+        case!(
+            "ew_class_tied_lw",
+            "EwClass",
+            EwClass,
+            EwClass::new(EwClassCfg {
+                covariance: Covariance::Shared,
+                shrinkage: Some(rheon_core::Shrinkage::LedoitWolf),
+                ..ew_class_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Class(3),
+            40
+        ),
         // Fixed priors and non-fading variance floor (`var_smoothing`) on diagonal.
         case!(
             "ew_class_var_smoothing",
@@ -2866,6 +2989,42 @@ pub fn all() -> Vec<Case> {
                     var_smoothing: Some(1e-2),
                 },
             )
+            .unwrap(),
+            K,
+            Targets::Class(3),
+            40
+        ),
+        case!(
+            "ew_class_full_oas",
+            "EwClass",
+            EwClass,
+            EwClass::new(EwClassCfg {
+                shrinkage: Some(rheon_core::Shrinkage::Oas),
+                ..ew_class_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Class(3),
+            40
+        ),
+        case!(
+            "ew_class_fixed_window",
+            "EwClass",
+            EwClass,
+            EwClass::new(EwClassCfg {
+                window: WINDOW.0,
+                window_every: WINDOW.1,
+                max_rows_between_snapshots: None,
+                shrinkage: Some(rheon_core::Shrinkage::Fixed {
+                    intensity: 0.3,
+                    target: Some(
+                        (0..K)
+                            .flat_map(|i| (0..=i).map(move |j| if i == j { 1.0 } else { 0.1 }))
+                            .collect(),
+                    ),
+                }),
+                ..ew_class_cfg()
+            })
             .unwrap(),
             K,
             Targets::Class(3),
@@ -3966,7 +4125,7 @@ pub fn all() -> Vec<Case> {
             Garch::new(GarchCfg {
                 n_inputs: 0,
                 truncation: Some(20),
-                start_rows: 2000,
+                warm_rows: 2000,
                 // too small a cap to double its start: the fixture stays short
                 max_state_bytes: Some(90_000),
                 ..garch_cfg(GarchVol::Figarch, GarchDist::Normal)
@@ -4268,7 +4427,7 @@ pub fn all() -> Vec<Case> {
                 n_inputs: 0,
                 truncation: Some(20),
                 // a cap of its own on the forecasts' work: 22 a step to 10
-                max_horizon_work: Some(220),
+                max_forecast_work: Some(220),
                 ..realistic(GarchVol::Figarch, GarchDist::Normal)
             })
             .unwrap(),
@@ -4304,7 +4463,7 @@ pub fn all() -> Vec<Case> {
             Garch,
             Garch::new(GarchCfg {
                 n_inputs: 0,
-                start_span: Some(80.0),
+                warm_span: Some(80.0),
                 ..garch_cfg(GarchVol::Garch, GarchDist::T)
             })
             .unwrap(),
@@ -4333,7 +4492,7 @@ pub fn all() -> Vec<Case> {
             Dcc,
             Dcc::new(DccCfg {
                 decay: Decay::Halflife(4000.0),
-                start_rows: 400,
+                warm_rows: 400,
                 ..dcc_cfg(3, true, None)
             })
             .unwrap(),
@@ -4389,10 +4548,10 @@ pub fn all() -> Vec<Case> {
             Dcc::new(DccCfg {
                 margins: Some(GarchCfg {
                     horizons: Vec::new(),
-                    start_rows: 400,
+                    warm_rows: 400,
                     ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
                 }),
-                start_rows: 2000,
+                warm_rows: 2000,
                 ..dcc_cfg(2, false, None)
             })
             .unwrap(),
@@ -4411,7 +4570,7 @@ pub fn all() -> Vec<Case> {
             "Dcc",
             Dcc,
             Dcc::new(DccCfg {
-                start_span: Some(80.0),
+                warm_span: Some(80.0),
                 ..dcc_cfg(2, true, None)
             })
             .unwrap(),
@@ -4603,6 +4762,66 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             K,
             Targets::Linear(2),
+            40
+        ),
+        // A mixture of one full component, started within the rows: its
+        // components' weight, means and co-moments.
+        case!(
+            "gmm",
+            "Gmm",
+            Gmm,
+            Gmm::new(GmmCfg {
+                decay: decay(),
+                ..GmmCfg::new(3, 1, GmmCovariance::Full)
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            40
+        ),
+        // One spherical component and one tied, started within the rows:
+        // the spherical's `k` variances, and tied's total beside each
+        // component's weight and mean.
+        case!(
+            "gmm_spherical",
+            "Gmm",
+            Gmm,
+            Gmm::new(GmmCfg {
+                decay: decay(),
+                ..GmmCfg::new(3, 1, GmmCovariance::Spherical)
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            40
+        ),
+        case!(
+            "gmm_tied",
+            "Gmm",
+            Gmm,
+            Gmm::new(GmmCfg {
+                decay: decay(),
+                ..GmmCfg::new(3, 1, GmmCovariance::Tied)
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            40
+        ),
+        // Eight diagonal components over 40 rows, about five rows each,
+        // below the six parameters each carries: not yet identified, so
+        // the start's buffer and its last try's fit.
+        case!(
+            "gmm_buffer",
+            "Gmm",
+            Gmm,
+            Gmm::new(GmmCfg {
+                decay: decay(),
+                ..GmmCfg::new(3, 8, GmmCovariance::Diag)
+            })
+            .unwrap(),
+            3,
+            Targets::None,
             40
         ),
         // Two series' transforms at three frequencies.
@@ -5081,7 +5300,7 @@ pub fn all() -> Vec<Case> {
             "bandit_eps_greedy",
             "Bandit",
             Bandit,
-            Bandit::new(bandit_cfg(BanditPolicy::EpsGreedy)).unwrap(),
+            Bandit::new(bandit_cfg(BanditPolicy::EpsilonGreedy)).unwrap(),
             K,
             Targets::Bandit(3),
             40
@@ -5290,6 +5509,55 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             80
         ),
+        // A SARIMA(X) at fixed parameters over two targets: each target's
+        // ring past its differencing's fill, with slots not observed (nulls,
+        // zero weights, the clock's steps of 9) predicted through, and its
+        // filter's state and covariance.
+        case!(
+            "sarima",
+            "Sarima",
+            Sarima,
+            Sarima::new(sarima_cfg()).unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
+        // Saved two rows in: the differencing's ring still filling, the
+        // filter not yet begun.
+        case!(
+            "sarima_filling",
+            "Sarima",
+            Sarima,
+            Sarima::new(sarima_cfg()).unwrap(),
+            K,
+            Targets::Linear(2),
+            2
+        ),
+        // Its parameters estimated, saved 300 rows in: the first target's
+        // start accepted from its buffer and the recursion's steps since,
+        // its rings and `R`; the second, whose level its regressors leave
+        // to the autoregression, still buffering.
+        case!(
+            "sarima_estimated",
+            "Sarima",
+            Sarima,
+            Sarima::new(sarima_estimated_cfg()).unwrap(),
+            K,
+            Targets::Linear(2),
+            300
+        ),
+        // The same, saved 40 rows in: both targets buffering their starts
+        // (fits tried and withheld), the buffer's slots with gaps among
+        // them.
+        case!(
+            "sarima_buffering",
+            "Sarima",
+            Sarima,
+            Sarima::new(sarima_estimated_cfg()).unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
     ]
 }
 
@@ -5365,7 +5633,7 @@ fn bandit_cfg(policy: BanditPolicy) -> BanditCfg {
         policy,
         alpha: 1.0,
         epsilon: 0.15,
-        l2: 1.0,
+        ridge: 1.0,
         fit_intercept: true,
         decay: decay(),
         min_weight: 2.0,
@@ -5438,6 +5706,43 @@ fn vector_ar_cfg() -> VectorArCfg {
     }
 }
 
+/// SARIMA(1,1,1)(0,1,1,4) with the case's two features as regressors, each
+/// target its own parameters.
+fn sarima_cfg() -> SarimaCfg {
+    let params = |beta: f64| SarimaParams {
+        exog: vec![beta, -0.5],
+        ar: vec![0.4],
+        ma: vec![0.3],
+        seasonal_ar: vec![],
+        seasonal_ma: vec![-0.5],
+        sigma2: 0.8,
+    };
+    SarimaCfg {
+        n_targets: 2,
+        n_features: K,
+        order: [1, 1, 1],
+        seasonal_order: [0, 1, 1, 4],
+        params: vec![params(1.0), params(0.7)],
+        spacing: 1.0,
+        min_weight: 2.0,
+        max_state_bytes: None,
+        estimate: None,
+    }
+}
+
+/// ARIMA(1,0,0) with the case's two features as regressors, over two
+/// targets, its parameters estimated.
+fn sarima_estimated_cfg() -> SarimaCfg {
+    SarimaCfg {
+        order: [1, 0, 0],
+        seasonal_order: [0, 0, 0, 0],
+        params: vec![],
+        min_weight: 0.0,
+        estimate: Some(SarimaEstimate::default()),
+        ..sarima_cfg()
+    }
+}
+
 /// Rows before `dcc_margins`' save: past its margins' start, within the
 /// stage's.
 const CASE_DCC_MARGINS_BEFORE: usize = 1500;
@@ -5450,8 +5755,8 @@ fn dcc_cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
         margins: None,
         params,
         decay: Decay::Halflife(f64::INFINITY),
-        start_rows: 50,
-        start_span: None,
+        warm_rows: 50,
+        warm_span: None,
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -5502,7 +5807,7 @@ fn krls_cfg() -> KrlsCfg {
 fn ddsketch_cfg(window_rows: Option<usize>, window_clock: Option<f64>) -> DdSketchModelCfg {
     DdSketchModelCfg {
         n_targets: 2,
-        alpha: 0.02,
+        relative_accuracy: 0.02,
         levels: vec![0.1, 0.4, 0.9],
         window_rows,
         window_clock,
@@ -5647,8 +5952,8 @@ fn garch_cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         dist,
         truncation: None,
         variance_targeting: false,
-        start_rows: 50,
-        start_span: None,
+        warm_rows: 50,
+        warm_span: None,
         // EGARCH's states of schema 71 have no horizon; the others one,
         // at 3 rows (task 559 read them as these horizons)
         horizons: if vol == GarchVol::Egarch {
@@ -5656,7 +5961,7 @@ fn garch_cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         } else {
             vec![3]
         },
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -5668,7 +5973,7 @@ fn garch_cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
 fn realistic(vol: GarchVol, dist: GarchDist) -> GarchCfg {
     GarchCfg {
         n_inputs: 0,
-        start_rows: 2000,
+        warm_rows: 2000,
         horizons: vec![10, 1, 3],
         ..garch_cfg(vol, dist)
     }
@@ -5720,7 +6025,7 @@ fn realized_cfg() -> RealizedCfg {
         window_clock: None,
         closed: WindowClosed::Right,
         lm_window_rows: Some(10),
-        lm_confidence: 0.95,
+        lm_alpha: 0.05,
         max_state_bytes: None,
     }
 }

@@ -347,7 +347,34 @@ impl Spec {
                 max_rows_between_snapshots: _,
                 window_budget: _,
                 closed: _,
+                shrinkage,
+                shrinkage_target,
             } => {
+                // The shrinkage's own rules (an estimator's name, an
+                // intensity in [0, 1], a symmetric PSD target of `k` by `k`
+                // under a fixed one), each refused by the spec's name.
+                for e in crate::spec::shrinkage_refusals(
+                    &self.name,
+                    "ew_cov",
+                    shrinkage.as_ref(),
+                    shrinkage_target.as_deref(),
+                    self.k(),
+                    window.is_some(),
+                ) {
+                    no.refuse(e);
+                }
+                if shrinkage.is_none()
+                    && stats
+                        .as_ref()
+                        .is_some_and(|st| st.iter().any(|s| s == "shrinkage"))
+                {
+                    no.refuse(format!(
+                        "spec {:?}: \"shrinkage\" in stats needs shrinkage, but it is not set. \
+                         Set shrinkage to \"ledoit_wolf\", \"oas\" or a fixed intensity, or \
+                         leave \"shrinkage\" out of stats.",
+                        self.name
+                    ));
+                }
                 if let Some(w) = window
                     && (!w.value().is_finite() || w.value() <= 0.0)
                 {
@@ -358,7 +385,7 @@ impl Spec {
                         self.name
                     ));
                 }
-                const OK: [&str; 10] = [
+                const OK: [&str; 11] = [
                     "mean",
                     "var",
                     "std",
@@ -369,6 +396,7 @@ impl Spec {
                     "mahal",
                     "loglik",
                     "lag_corr",
+                    "shrinkage",
                 ];
                 if let Some(stats) = stats {
                     // `stats = []` stays legal: it is the accumulate-only use
@@ -834,7 +862,36 @@ impl Spec {
                 priors,
                 reg_param,
                 var_smoothing,
+                shrinkage,
+                shrinkage_target,
             } => {
+                for e in crate::spec::shrinkage_refusals(
+                    &self.name,
+                    "ew_class",
+                    shrinkage.as_ref(),
+                    shrinkage_target.as_deref(),
+                    self.k(),
+                    window.is_some(),
+                ) {
+                    no.refuse(e);
+                }
+                if shrinkage.is_some() && reg_param.is_some() {
+                    no.refuse(format!(
+                        "spec {:?}: shrinkage and reg_param cannot both be set: each regularizes \
+                         the same class covariance, so the two would compound. Leave one of \
+                         them out.",
+                        self.name
+                    ));
+                }
+                if shrinkage.is_some() && covariance_type.as_deref() == Some("diag") {
+                    no.refuse(format!(
+                        "spec {:?}: shrinkage needs covariance_type \"full\" or \"tied\", but \
+                         it is \"diag\": a diagonal class keeps its variances alone, which is no \
+                         matrix to shrink. Use covariance_type \"full\" or \"tied\", or leave \
+                         out shrinkage.",
+                        self.name
+                    ));
+                }
                 if let Some(w) = window
                     && (!w.value().is_finite() || w.value() <= 0.0)
                 {
@@ -1061,8 +1118,8 @@ impl Spec {
             // value is the model's own to check, here at the call, where the
             // state's size against its cap is known too.
             ModelKind::Garch {
-                start_rows,
-                start_span,
+                warm_rows,
+                warm_span,
                 ..
             } => {
                 if self.half_life.is_some() || self.lam.is_some() {
@@ -1073,9 +1130,9 @@ impl Spec {
                         self.name
                     ));
                 }
-                if start_rows.is_some() && start_span.is_some() {
+                if warm_rows.is_some() && warm_span.is_some() {
                     no.refuse(format!(
-                        "spec {:?}: start_rows (a count of rows) and start_span (a span of the \
+                        "spec {:?}: warm_rows (a count of rows) and warm_span (a span of the \
                      clock) both say where the start closes. Leave one of them out.",
                         self.name
                     ));
@@ -1105,24 +1162,24 @@ impl Spec {
             // the model's own to check, at the call, where the state's size
             // against its cap is known too.
             ModelKind::Dcc {
-                start_rows,
-                start_span,
-                margin_start_rows,
-                margin_start_span,
+                warm_rows,
+                warm_span,
+                margin_warm_rows,
+                margin_warm_span,
                 ..
             } => {
                 for (rows, span, r, sp) in [
                     (
-                        start_rows.is_some(),
-                        start_span.is_some(),
-                        "start_rows",
-                        "start_span",
+                        warm_rows.is_some(),
+                        warm_span.is_some(),
+                        "warm_rows",
+                        "warm_span",
                     ),
                     (
-                        margin_start_rows.is_some(),
-                        margin_start_span.is_some(),
-                        "margin_start_rows",
-                        "margin_start_span",
+                        margin_warm_rows.is_some(),
+                        margin_warm_span.is_some(),
+                        "margin_warm_rows",
+                        "margin_warm_span",
                     ),
                 ] {
                     if rows && span {
@@ -1156,6 +1213,23 @@ impl Spec {
                         .and_then(|cfg| cfg.validate())
                         .map_err(|e| {
                             format!("spec {:?}: {}", self.name, e.trim_start_matches("pca: "))
+                        }),
+                );
+            }
+            // Its features are checked with the shared checks; every value is
+            // the model's own to check, here at the call.
+            ModelKind::Gmm(_) => {
+                let decay = self
+                    .decays()
+                    .ok()
+                    .and_then(|d| d.first().map(|(_, d)| *d))
+                    .unwrap_or(rheon_core::Decay::Halflife(f64::INFINITY));
+                no.take(
+                    crate::stream::gmm_cfg(self, decay)
+                        .and_then(rheon_core::Gmm::new)
+                        .map(|_| ())
+                        .map_err(|e| {
+                            format!("spec {:?}: {}", self.name, e.trim_start_matches("gmm: "))
                         }),
                 );
             }
@@ -1308,6 +1382,31 @@ impl Spec {
             }
             ModelKind::HoeffdingTreeRegressor(_) => {
                 crate::spec::tree::validate_hoeffding_tree_regressor(self, decay_key, no);
+            }
+            // No decay: the estimate weighs every row it learned. Every
+            // other value is the model's own to check, here at the call,
+            // where the state's size against its cap is known too.
+            ModelKind::Sarima { .. } => {
+                if self.half_life.is_some() || self.lam.is_some() {
+                    no.refuse(format!(
+                        "spec {:?}: {decay_key} does not apply to sarima, whose estimate \
+                     weighs every row it has learned. Leave {decay_key} out.",
+                        self.name
+                    ));
+                }
+                // As `ar`'s: a row learned under an embargo reads lags one
+                // slot back, a row predicted the last values learned.
+                if self.embargo.is_some() {
+                    no.refuse(format!(
+                        "spec {:?}: embargo does not apply to sarima, whose lags are the \
+                     target's last slots: under a delay the rows it predicts would read older \
+                     lags than the rows it learns from. Leave embargo out.",
+                        self.name
+                    ));
+                }
+                no.take(crate::stream::sarima_cfg(self).map(|_| ()).map_err(|e| {
+                    format!("spec {:?}: {}", self.name, e.trim_start_matches("sarima: "))
+                }));
             }
             ModelKind::Ar { .. } => {
                 // A late target joins the lags late: a row learned under an
@@ -2872,6 +2971,29 @@ impl Spec {
                 }
                 (None, None) => {}
             }
+        }
+        // `break_wald`'s twin fits are at the breaks' memory and at four
+        // times it. Beside a model that decays nothing, that memory is the
+        // fit's unless `breaks_half_life` gives one, so both fits would read
+        // the whole stream and the field would be null on every row. One
+        // rule for every kind (review 2026-11-29, §3): an infinite memory
+        // the spec wrote keeps a null `break_wald` beside CUSUMs run once
+        // (Brown, Durbin and Evans' test), as `half_life=inf` does on a kind
+        // that decays; an infinite memory that is only the kind's nature is
+        // refused, naming `breaks_half_life`, as the feature health is.
+        if self.emit_breaks
+            && self.decays_nothing()
+            && !self.model.predicts_no_target()
+            && self.breaks_half_life.is_none()
+        {
+            no.refuse(format!(
+                "spec {name:?}: emit_breaks's break_wald compares a fit of the target at its \
+                 memory with one at four times that memory, but {} decays nothing, so without \
+                 breaks_half_life both read the whole stream and break_wald would be null on \
+                 every row. Set breaks_half_life to a finite value, or to inf for the CUSUMs \
+                 run once over the whole stream with break_wald null.",
+                self.model.kind_name()
+            ));
         }
         // Both choose across a target's slots, and one slot leaves nothing to
         // choose: `emit_averaged` there was the slot's own prediction under

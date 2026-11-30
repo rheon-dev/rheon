@@ -486,7 +486,7 @@ const MEAN_REV_REL_SE_CUT: f64 = 2.0;
 /// where `β` loses identification and online BHHH curvature stalls).
 const FEEDBACK_REL_SE_CUT: f64 = 0.429_858_324_783_993_3;
 
-/// Adaptive RPEM handoff cuts (when neither `start_rows` nor `start_span` is
+/// Adaptive RPEM handoff cuts (when neither `warm_rows` nor `warm_span` is
 /// explicitly given): after the batch start, the online estimator takes
 /// one-step recursive prediction-error updates with no subsequent batch refit.
 /// Requiring half the standard error (4× the Fisher information) on dynamics

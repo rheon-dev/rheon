@@ -29,7 +29,7 @@ import pytest
 from conftest import run_online
 from rheon import polars as rp
 from rheon.polars import stream
-from test_model_registry import MINIMAL
+from test_model_registry import MINIMAL, decays
 
 TIER = "mixed"
 
@@ -1048,12 +1048,15 @@ EVERY_KIND = pytest.mark.extended(reason="the sweep over every kind that takes a
 #: The kinds that refuse an embargo, and the words each refuses it in:
 #: `audit` counts what it is given and learns nothing a delay could hold
 #: back; `rcov` needs `group_close`, and a closed group cannot release the
-#: rows it still holds.
+#: rows it still holds; `ar` and `sarima` read the target's last values as
+#: lags, which a delay would make older for the rows predicted than for the
+#: rows learned.
 REFUSE_EMBARGO = {
     "audit": "embargo",
     "rcov": "group_close and embargo cannot both be set",
     "ar": "embargo does not apply to ar",
     "vector_ar": "embargo does not apply to vector_ar",
+    "sarima": "embargo does not apply to sarima",
 }
 
 #: A sweep name that is not a kind: `sgd`'s Huber loss, with the refit of
@@ -1132,10 +1135,14 @@ def kind_spec(kind: str, **kw) -> dict:
     if builder in ("kmeans", "hmm"):
         # Seeded inside the stream's first rows, so most rows are scored.
         a["warm_rows"] = 20
+    if builder == "gmm":
+        # These frames hold one cluster, which two components never separate:
+        # one component starts inside the stream's first rows.
+        a["n_components"] = 1
     if builder == "realized":
-        # A confidence low enough that some rows of these frames, which hold
+        # A significance high enough that some rows of these frames, which hold
         # no jump, are flagged: the flag reads the row's own return.
-        a["lm_confidence"] = 0.01
+        a["lm_alpha"] = 0.99
     a.update(kw)
     return getattr(rp.spec, builder)("m", **{k: v for k, v in a.items() if v is not None})
 
@@ -1183,7 +1190,7 @@ STATE_READS: dict[str, frozenset[str]] = {
     "ewm_moments": frozenset({"var"}),
     # A variance and its forecast read the state alone; the standardized
     # residual reads the row's own target.
-    "garch": frozenset({"variance_y", "variance_h5_y", "variance_sum_h5_y"}),
+    "garch": frozenset({"var_y", "var_h5_y", "var_sum_h5_y"}),
     # The pairs' correlations read the state alone; the log-density reads
     # the row's own targets.
     "dcc": frozenset({"corr_y_x0"}),
@@ -1191,15 +1198,18 @@ STATE_READS: dict[str, frozenset[str]] = {
     # Mykland's statistic and its flag read the row's own return.
     "realized": frozenset({"rv_y", "bv_y", "tv_y", "tq_y", "bns_y"}),
     # Every term and the count read the state alone.
-    "power_variation": frozenset({"rv_y", "lrv_y", "n_y"}),
+    "power_variation": frozenset({"rv_y", "lrv_y", "n_kish_y"}),
     # Each level and its tail mean read the digest alone.
     "tdigest": frozenset({"q0.05_y", "q0.25_y", "q0.95_y", "es0.05_y", "es0.25_y", "es0.95_y"}),
     # Each level and its tail mean read the sketch alone.
     "ddsketch": frozenset({"q0.05_y", "q0.25_y", "q0.95_y", "es0.05_y", "es0.25_y", "es0.95_y"}),
     # Its power reads the state alone.
-    "spectral": frozenset({"power_y_p0", "power_y_p1"}),
+    "spectral": frozenset({"power_p0_y", "power_p1_y"}),
     # Its dependence measures read the state alone.
     "dependence": frozenset({"mi_x0_y", "mi_x1_y"}),
+    # One component (`kind_spec`): the most responsible is it, at 1, once
+    # started, whatever the row.
+    "gmm": frozenset({"cluster", "p_0"}),
     "hmm": frozenset(
         {"filtered_state0", "filtered_state1", "predicted_state0", "predicted_state1", "state"}
     ),
@@ -1572,6 +1582,7 @@ DOUBLED: dict[str, dict] = {
     "expectile": {},
     "huber": {},
     "kmeans": {},
+    "gmm": {},
     "lasso": {},
     "marginal": {},
     "quantile": {},
@@ -1735,6 +1746,10 @@ def diagnostics(kind: str) -> dict:
     """`DIAGNOSTICS` as ``kind`` takes them."""
     if kind == "expectile":
         return {k: v for k, v in DIAGNOSTICS.items() if k not in OFF_MEAN}
+    if not decays(VARIANT_OF.get(kind, (kind, {}))[0]):
+        # Where nothing decays the break test's memory is the fit's, and both
+        # its fits read the whole stream: it is given a memory of its own.
+        return DIAGNOSTICS | {"breaks_half_life": 100.0}
     return DIAGNOSTICS
 
 

@@ -108,6 +108,35 @@ fn ar_recovers_from_bounded_extremes() {
     recovers_from_bounded_extremes(|| Ar::new(ar_cfg()).unwrap(), 2, Recovery::Twin(1e-6));
 }
 
+/// `sarima` decays nothing, so a bound row stays in what it keeps (its
+/// rings and its filter's state): held to finite predictions and an `n_eff`,
+/// and a state that restores as itself, at fixed parameters and estimated.
+#[test]
+fn sarima_recovers_from_bounded_extremes() {
+    stays_finite_over(&bounded_script(2), || Sarima::new(sarima_cfg()).unwrap());
+    stays_finite_over(&bounded_script(2), || Sarima::new(sarima_estimated_cfg()).unwrap());
+}
+
+/// `gmm` forgets by its decay, so a bound row washes out of its components
+/// and the tail is fitted as the twin's is, by the fit's own measure (the
+/// mean squared distance to the most responsible component). One component:
+/// the probes' independent columns hold no two clusters, so a mixture of two
+/// never starts on them, by design.
+#[test]
+fn gmm_recovers_from_bounded_extremes() {
+    recovers_from_bounded_extremes(
+        || {
+            Gmm::new(GmmCfg {
+                n_components: 1,
+                ..gmm_cfg()
+            })
+            .unwrap()
+        },
+        0,
+        Recovery::Fit(1e-6),
+    );
+}
+
 #[test]
 fn spectral_recovers_from_bounded_extremes() {
     recovers_from_bounded_extremes(|| Spectral::new(spectral_cfg()).unwrap(), 2, Recovery::Twin(1e-6));
@@ -432,7 +461,7 @@ fn bandit_recovers_from_bounded_extremes() {
         || Bandit::new(bandit_cfg()).unwrap(),
         Recovery::Twin(1e-9),
     );
-    for policy in [BanditPolicy::Lints, BanditPolicy::EpsGreedy] {
+    for policy in [BanditPolicy::Lints, BanditPolicy::EpsilonGreedy] {
         stays_finite_over(&rows, || {
             Bandit::new(BanditCfg {
                 policy,

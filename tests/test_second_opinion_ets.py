@@ -40,8 +40,9 @@ below (``_written_out``), and chunking and a save to the bank itself.
 
 The six seasonal forms over seeds 0-49 are the oracle grids
 (``TestFiftySeeds``), recorded in ``oracles.toml`` as
-``second_opinion_ets.*`` (Linux x86-64, 2026-11-24): ``ExponentialSmoothing``
-with the known start 0 ulps in every form; with the heuristic start at most
+``second_opinion_ets.*`` (Linux x86-64, 2026-11-24): with the known start,
+``holt`` against the exact recursion at 50 digits, in units of ``u·(|v| +
+c)``, and ``ExponentialSmoothing`` a second opinion; with the heuristic start at most
 4 to 7 ulps by form; ``ETSModel``, additive season, at most 4 (no trend), 6
 (additive) and 8 (damped) ulps under either error type.
 """
@@ -324,7 +325,7 @@ def _grid_pred(start: str, season, trend, damped, seed: int) -> np.ndarray:
 ledger.guard(
     "holtwinters_known",
     lambda: [_grid_pred("known", *f, s) for f in SEASONAL_FORMS for s in GRID_SEEDS],
-    oracles=["statsmodels"],
+    oracles=["mpmath", "statsmodels"],
     bits=52,
 )
 ledger.guard(
@@ -365,21 +366,36 @@ class TestFiftySeeds:
     under it the distance is the platforms' last bits in ``exp2`` and
     ``pow``, not a difference in the recursion."""
 
-    @pytest.mark.oracle_grid(reason="50 seeds x 6 seasonal forms against ExponentialSmoothing")
+    @pytest.mark.oracle_grid(
+        reason="50 seeds x 6 seasonal forms against the exact recursion; ExponentialSmoothing too"
+    )
     def test_holtwinters_known(self):
-        worst = {}
+        """``holt`` held to the exact recursion at 50 digits, each seed's
+        largest gap in units of ``u·(|v| + c)`` (``_within``, ``c`` its
+        condition in the four decays), recorded, at the bound the one-seed
+        test derives: 12. ``ExponentialSmoothing`` is the second opinion,
+        held to the same exact value at its own bound of 128 ulps, as in
+        the one-seed test. Its decays are Python's ``0.5 ** x``, the
+        platform's ``pow``, where ``holt``'s are its ``exp2``, and the two
+        sides are two computations of the exact value, not one: CI's Linux
+        x86-64 read them up to 7 ulps apart in the damped and multiplicative
+        forms (2026-11-29), past the 5 this grid once held ``holt`` to
+        against statsmodels, where macOS reads them equal."""
+        worst, second = {}, {}
         for f in SEASONAL_FORMS:
-            ulps = [
-                _ulps(
-                    _grid_pred("known", *f, s),
-                    np.asarray(_holtwinters(_series(600, f[0], s), *f).fittedvalues),
-                )
-                for s in GRID_SEEDS
-            ]
-            ledger.record("holtwinters_known", _form(*f), ulps, floor=5.0)
-            worst[_form(*f)] = max(ulps)
-        print(f"ExponentialSmoothing, known start, worst ulps: {worst}")
-        assert max(worst.values()) <= 5.0, worst
+            gaps, ulps = [], []
+            for s in GRID_SEEDS:
+                value, cond = _exact(*f, s)
+                gaps.append(_within(_grid_pred("known", *f, s), value[:-2], cond[:-2]))
+                fitted = _holtwinters(_series(600, f[0], s), *f).fittedvalues
+                ulps.append(_ulps(np.asarray(fitted), value[:-2]))
+            ledger.record("holtwinters_known", f"{_form(*f)}_exact", gaps, floor=12.0)
+            worst[_form(*f)] = max(gaps)
+            second[_form(*f)] = max(ulps)
+        print(f"holt, known start, worst units of u(|v| + c) from the exact: {worst}")
+        print(f"ExponentialSmoothing, known start, worst ulps from the exact: {second}")
+        assert max(worst.values()) <= 12.0, worst
+        assert max(second.values()) <= 128.0, second
 
     @pytest.mark.oracle_grid(reason="50 seeds x 6 seasonal forms, the heuristic start")
     def test_holtwinters_heuristic(self):
@@ -602,7 +618,7 @@ OTHER_REASONS = [
     "scale_ratio_moved",
     "not_separated",
     "level_beyond_sample",
-    "input_negative",
+    "feature_negative",
 ]
 
 

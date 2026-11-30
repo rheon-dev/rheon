@@ -121,7 +121,7 @@ Each question, the diagnostic that answers it, and its fields:
 | are its features healthy? | `emit_feature_health` | `spread_ratio_<feature>`, `mean_shift_<feature>` | [Are its features healthy?](#are-its-features-healthy) |
 | has a feature's distribution shifted? | `feature_ks_window_rows`, `feature_ks_recent_rows` | `ks_stat_<feature>`, `ks_p_<feature>` | [Are its features healthy?](#are-its-features-healthy) |
 | is another model better? | `emit_metrics`, `metric_quantiles`, `emit_selected`, `emit_averaged`; `rp.eval` | `ic_<t>`, `r2_<t>`, `hit_rate_<t>`, `mae_<t>`, `pinball_<t>`, `pinball_q<τ>_<t>`, `log_loss_<t>`, `width_<t>`, `winkler_<t>`, `selected_<t>`, `pred_<t>__selected`, `pred_<t>__averaged` | [Is another model better?](#is-another-model-better) |
-| is it ready? | `min_weight`, `min_settled_frac`, `max_error_inflation`, `emit_error_inflation`, `emit_target_weight` | `weight_sum`, `settled_frac`, `withheld_reason`, `error_inflation_<t>`, `weight_<t>` | [Is it ready?](#is-it-ready) |
+| is it ready? | `min_weight`, `min_settled_frac`, `max_error_inflation`, `emit_error_inflation`, `emit_target_weight` | `weight_sum`, `settled_frac`, `withheld_reason`, `error_inflation_<t>`, `weight_sum_<t>` | [Is it ready?](#is-it-ready) |
 | how wide is its error? | `emit_sigma`, `emit_zscore`, `resid_quantiles`, `conformal`, `conformal_symmetric`, `emit_conformal_p` | `sigma_<t>`, `zscore_<t>`, `abs_resid_q<p>_<t>`, `lo_<t>`, `hi_<t>`, `coverage_<t>`, `lo_c<lvl>_<t>`, `hi_c<lvl>_<t>`, `coverage_c<lvl>_<t>`, `conformal_p_<t>` | [How wide is its error?](#how-wide-is-its-error) |
 
 [Check a two-stage fit](how-to/check-a-two-stage-fit.md)
@@ -336,7 +336,7 @@ took 191 ns a row at 5 features and 326 ns at 20.
 The linear models are the family [Models](MODELS.md#linear-models) lists:
 `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `sgd`, `pa`,
 `ftrl`, `glm`, `expectile`, `holt` and `ar`, with `vector_ar`, `isotonic`,
-`krls` and `hoeffding_tree_regressor` beside them, which take the same residual switches. Those with features are
+`krls`, `sarima` and `hoeffding_tree_regressor` beside them, which take the same residual switches. Those with features are
 all but `holt`, and `ar` where it is given features. Any other model refuses a
 residual switch by name, and a model outside a switch's list refuses that
 switch and names the models that take it.
@@ -1217,9 +1217,9 @@ runs.
 
 - **`rp.eval.diebold_mariano`** also supports `loss="squared"|"absolute"|"pinball"|"linex"`
   (with `quantile` or `linex_a`), Harvey, Leybourne and Newbold's (1997)
-  small-sample scaling (`hln=True`), Student-t p-values (`reference="t"`), and
+  small-sample scaling (`harvey_correction=True`), Student-t p-values (`reference="t"`), and
   one-sided tests (`alternative="greater"|"less"`), while keeping the original
-  `hln=False`, `reference="normal"`, `alternative="two-sided"` defaults.
+  `harvey_correction=False`, `reference="normal"`, `alternative="two-sided"` defaults.
 - **`rp.eval.giacomini_white`** tests equal *conditional* predictive ability
   (Giacomini and White 2006) by testing `E[h_t · d_{t+1}] = 0` against
   instruments `h_t` (a constant, `instrument_lags` lags, and optional extra
@@ -1276,13 +1276,15 @@ prediction's `withheld_reason` names the gate that held it:
 | `min_settled_frac` | `below_min_settled_frac` |
 | `min_weight` | `below_min_weight` |
 | `max_error_inflation` | `above_max_error_inflation` |
-| `warm_rows` (`kmeans`, `hmm`, `bocpd`): the rows a model learns from before it has seeded its centers, states or prior; `kalman`'s rows before a target's prior is sized; the rows `garch` buffers for a target's start (`start_rows`, `start_span`), and `dcc` for its margins' and its own; the rows before `deco`'s standardizer holds more than five effective rows, while it has no level | `below_warm_rows` |
+| `warm_rows` (`kmeans`, `hmm`, `bocpd`): the rows a model learns from before it has seeded its centers, states or prior; `kalman`'s rows before a target's prior is sized; the rows `garch` buffers for a target's start (`warm_rows`, `warm_span`), and `dcc` for its margins' and its own; the rows before `deco`'s standardizer holds more than five effective rows, while it has no level | `below_warm_rows` |
 | none, the solve itself (`ewridge`): a fit whose normal equations are past the condition at which a solve keeps a digit, see [`ewridge`](MODELS.md#ewridge--exponentially-weighted-ridge-regression) | `ill_conditioned` |
 | none, the learning rate itself (`sgd`): a target whose recent steps' gains have a mean square above twice their mean, so each step grows its own row's residual and the fit diverges | `unstable_rate` |
 | none, the evidence itself (`garch`): a start whose likelihood-ratio statistic against a constant variance is under χ² at 0.999 for the restrictions that puts on the process, so its rows do not identify the process; it buffers more rows and refits, see [`garch`](MODELS.md#garch--how-large-will-the-next-return-be); `dcc`'s start, whose statistic against constant correlation falls short the same way, see [`dcc`](MODELS.md#dcc--how-do-the-correlations-move-from-row-to-row) | `not_identified` |
 | none, the check beside the statistic (`corrchange`, `kind="monitor"`): a span whose correlation statistic passed its critical value while the same CUSUM of `x̃² − ỹ²` passed it too, so the two columns' scale ratio moved and the statistic is off its null law; its `flag` is null | `scale_ratio_moved` |
 | none, the sample itself (`tdigest`, `ddsketch`): a quantile level past the expected level of the smallest or largest of the `n` rows before it, `1/(n + 1)` or `n/(n + 1)`, see [`tdigest`](MODELS.md#tdigest--where-do-this-columns-quantiles-stand) | `level_beyond_sample` |
-| none, the row itself (`garch` with inputs under GARCH or GJR): an input below 0, which the variance equation cannot read, since its term `π'x` could take the variance below 0; the row is learned as a row of weight 0 | `input_negative` |
+| none, the row itself (`garch` with inputs under GARCH or GJR): an input below 0, which the variance equation cannot read, since its term `π'x` could take the variance below 0; the row is learned as a row of weight 0 | `feature_negative` |
+| none, the start's convergence itself (`gmm`): a start whose fit, refitted at each doubling of its buffer, scores the rows added since the last try more than `3 p / n` above the last try's fit did, `p` its free parameters and `n` the buffer's effective size | `not_converged` |
+| none, the start's buffer itself (`gmm`): a buffer at its `max_state_bytes` with no start, which is never forced | `above_max_state_bytes` |
 
 The reasons are listed in their order of precedence, which is the order
 `withheld_reason` reports them in. `max_error_inflation` is on by default
@@ -1510,7 +1512,7 @@ Each claim on this page that is not measured here rests on one of these.
 | Engle, R. F. (1982). Autoregressive conditional heteroscedasticity with estimates of the variance of United Kingdom inflation. *Econometrica* 50(4), 987–1007. | `arch_lm` |
 | Gama, J., Medas, P., Castillo, G. and Rodrigues, P. (2004). Learning with drift detection. *Advances in Artificial Intelligence – SBIA 2004*, Lecture Notes in Computer Science 3171, 286–295. Springer. | `drift_kind="ddm"` |
 | Giacomini, R. and White, H. (2006). Tests of conditional predictive ability. *Econometrica* 74(6), 1545–1578. | `rp.eval.giacomini_white` |
-| Harvey, D., Leybourne, S. and Newbold, P. (1997). Testing the equality of prediction mean squared errors. *International Journal of Forecasting* 13(2), 281–291. | `hln=True` in `rp.eval.diebold_mariano` |
+| Harvey, D., Leybourne, S. and Newbold, P. (1997). Testing the equality of prediction mean squared errors. *International Journal of Forecasting* 13(2), 281–291. | `harvey_correction=True` in `rp.eval.diebold_mariano` |
 | Hinkley, D. V. (1971). Inference about the change-point from cumulative sum tests. *Biometrika* 58(3), 509–523. | the Page-Hinkley detector behind `drift` |
 | Howard, S. R., Ramdas, A., McAuliffe, J. and Sekhon, J. (2021). Time-uniform, nonparametric, nonasymptotic confidence sequences. *Annals of Statistics* 49(2), 1055–1080. | `method="cm_eb"` in `rp.eval.mean_seqtest` |
 | Jarque, C. M. and Bera, A. K. (1980). Efficient tests for normality, homoscedasticity and serial independence of regression residuals. *Economics Letters* 6(3), 255–259. | `jarque_bera` |

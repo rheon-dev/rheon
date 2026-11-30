@@ -701,6 +701,35 @@ def test_the_harmonic_form_is_withheld_where_its_rows_do_not_pin_the_curve():
     assert abs(out["m"][4] - 1.5) < 1e-9
 
 
+def test_the_harmonic_variance_is_null_where_the_fit_has_no_freedom_at_the_phase():
+    """One harmonic, three terms, a row every third of the period, each row
+    read before it joins (``closed="left"``). The fourth row reads phase 0
+    from three rows at three phases, and the fifth and sixth read phases a
+    single row holds although four and five rows are in: the fit passes
+    through that row, so the variance there is 0 whatever the noise, and
+    its sign was rounding's. A row count would read those two. From the
+    seventh row on each phase holds two rows, and the variance is read."""
+    n = 9
+    x = [100.3, 99.1, 100.8, 98.6, 99.5, 101.9, 100.0, 98.2, 101.1]
+    df = pl.DataFrame({"t": [float(i) for i in range(n)], "g": ["a"] * n, "x": x})
+    kw: dict[str, Any] = {"period": 3.0, "harmonics": 1, "half_life": float("inf")}
+    out = run(
+        df,
+        v=rp.ops.ewm_profile("x", stat="var", closed="left", **kw),
+        m=rp.ops.ewm_profile("x", closed="left", **kw),
+        _kw={"gap_cap": 1e9},
+    )
+    v = out["v"].to_list()
+    assert v[:6] == [None] * 6, v
+    # The fit at each phase is the mean of its two rows (the other phases
+    # pin the rest), so the variance is half their difference, squared.
+    for i in range(6, n):
+        want = ((x[i - 3] - x[i - 6]) / 2) ** 2
+        assert v[i] is not None and abs(v[i] - want) < 1e-9 * max(want, 1.0), (i, v[i], want)
+    # The mean is read from the fourth row on.
+    assert out["m"].to_list()[3] is not None
+
+
 def harmonic() -> dict[str, pl.Expr]:
     kw = {"period": "1d", "harmonics": 2, "half_life": "2d", "weight": "w"}
     return {

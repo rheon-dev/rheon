@@ -121,10 +121,10 @@ fn cfg_x(vol: GarchVol, q: usize) -> GarchCfg {
         dist: GarchDist::Normal,
         truncation: None,
         variance_targeting: false,
-        start_rows: 2000,
-        start_span: None,
+        warm_rows: 2000,
+        warm_span: None,
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: q,
@@ -515,7 +515,7 @@ fn the_state_round_trips_mid_start_and_after() {
 #[test]
 fn the_config_refuses_inputs_where_none_is_defined() {
     let mut c = cfg_x(GarchVol::Figarch, 1);
-    c.start_rows = 2000;
+    c.warm_rows = 2000;
     assert!(c.validate().unwrap_err().contains("figarch"));
     let c = GarchCfg {
         variance_targeting: true,

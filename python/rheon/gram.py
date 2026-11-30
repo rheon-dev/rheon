@@ -1533,7 +1533,7 @@ def solve(
     scalar = np.ndim(ridge) == 0
     k = len(_columns(g, "rheon.gram.solve"))
     if has_bounds:
-        lo, hi, sum_val, is_trivial = _parse_bounds(
+        lo, hi, sum_val, is_trivial = _parmax_ses(
             coef_min, coef_max, coef_sum, len(slots), "rheon.gram.solve"
         )
         if not is_trivial:
@@ -1617,7 +1617,7 @@ def solve(
     return out[0] if scalar else out
 
 
-def _parse_bounds(
+def _parmax_ses(
     coef_min: float | Sequence[float] | None,
     coef_max: float | Sequence[float] | None,
     coef_sum: float | None,

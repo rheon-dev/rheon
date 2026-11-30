@@ -73,7 +73,7 @@ import polars as pl
 import pytest
 
 from rheon import polars as rp
-from test_model_registry import REGRESSIONS
+from test_model_registry import REGRESSIONS, decays
 
 TIER = "mixed"
 
@@ -128,19 +128,26 @@ KINDS: dict[str, Builder] = {
     ),
     # One lag of every target beside the features.
     "vector_ar": lambda **kw: rp.spec.vector_ar("m", lags=1, **kw),
+    # The features as regressors of an AR(1). The bound loose: this checks
+    # the plumbing, not the accuracy, which the oracle tests hold at the
+    # default max_se.
+    "sarima": lambda **kw: rp.spec.sarima("m", order=(1, 0, 0), max_se=1e3, **kw),
 }
 
 ESSENTIAL_KINDS = ("ewridge", "sgd", "holt")
 #: The kinds with no features: they take ``targets`` only.
 NO_FEATURES = frozenset({"holt"})
-#: The kinds that refuse ``embargo``: ``ar``'s and ``vector_ar``'s lags are
-#: the targets' last values, which a delay would make older for the rows
-#: predicted than for the rows learned. Their clocked variant runs without
-#: one.
-NO_EMBARGO = frozenset({"ar", "vector_ar"})
+#: The kinds that refuse ``embargo``: ``ar``'s, ``vector_ar``'s and
+#: ``sarima``'s lags are the targets' last values, which a delay would make
+#: older for the rows predicted than for the rows learned. Their clocked
+#: variant runs without one.
+NO_EMBARGO = frozenset({"ar", "vector_ar", "sarima"})
 
-#: The kinds that take no decay (``half_life`` / ``min_settled_frac`` refused).
-NO_DECAY = frozenset({"hoeffding_tree_regressor"})
+#: The kinds that decay nothing (`test_model_registry.decays`): the spec
+#: gives them no half-life, so no grid of slots to choose or average across
+#: and no settling to gate on, and each diagnostic's memory is the fit's,
+#: unbounded, so a memory of ``inf`` is their default, not a knob.
+UNDECAYED = frozenset(k for k in KINDS if k in REGRESSIONS and not decays(k))
 
 #: Where a switch is taken by fewer than every linear kind (the builders'
 #: refusals; docs/DIAGNOSTICS.md, "What each costs, and which models take it").
@@ -159,12 +166,12 @@ TAKES: dict[str, frozenset[str]] = {
     "emit_robust_se": LEAST_SQUARES,
     # Bare `emit_feature_health` inherits the fit's memory, so a non-decaying
     # fit needs `feature_health_half_life` explicitly (tested as its own knob).
-    "emit_feature_health": WITH_FEATURES - NO_DECAY,
+    "emit_feature_health": WITH_FEATURES - UNDECAYED,
     "feature_health_half_life": WITH_FEATURES,
     "max_error_inflation": NOISE_GATE,
-    "min_settled_frac": ALL - NO_DECAY,
-    "emit_selected": ALL - NO_DECAY,
-    "emit_averaged": ALL - NO_DECAY,
+    "min_settled_frac": ALL - UNDECAYED,
+    "emit_selected": ALL - UNDECAYED,
+    "emit_averaged": ALL - UNDECAYED,
     # The mean's checks refuse an expectile off the mean (here 0.8), and
     # the checks of a constant, normal residual refuse a glm.
     "emit_calibration": ALL - {"expectile"},
@@ -195,6 +202,8 @@ class Case:
 
     def taken_by(self, kind: str) -> bool:
         key = self.needs or next(iter(self.kw))
+        if kind in UNDECAYED and (self.grid or key == "min_settled_frac"):
+            return False
         return kind in TAKES.get(key, ALL)
 
     def swept_on(self, kind: str) -> bool:
@@ -274,7 +283,7 @@ def _cases() -> list[Case]:
                     parent=parent,
                     grid=base.grid,
                     needs=base.needs,
-                    only=ALL - NO_DECAY,
+                    only=ALL - UNDECAYED,
                 )
             )
     # 0, which writes no `se_coef_hac`, is the default with no horizon.
@@ -314,7 +323,7 @@ def _everything(kind: str) -> dict[str, Any]:
         if c.gate or c.grid or c.parent is not None or not c.taken_by(kind):
             continue
         kw |= c.kw
-    if kind in NO_DECAY and kind in WITH_FEATURES:
+    if kind in UNDECAYED and kind in WITH_FEATURES:
         kw |= {
             "emit_feature_health": True,
             "feature_health_half_life": 30.0,
@@ -378,17 +387,20 @@ VARIANTS: dict[str, dict[str, Any]] = {
 
 
 def _spec(build: Builder, kind: str, variant: str, kw: dict[str, Any], grid: bool) -> dict:
-    full: dict[str, Any] = dict(
-        targets=["y", "y2"],
-        half_life=[60.0, 240.0] if grid else 120.0,
-        coef_every=0,
-        **VARIANTS[variant],
-    )
+    full: dict[str, Any] = dict(targets=["y", "y2"], coef_every=0, **VARIANTS[variant])
+    if kind not in UNDECAYED:
+        full["half_life"] = [60.0, 240.0] if grid else 120.0
     if kind not in NO_FEATURES:
         full["features"] = ["x0", "x1"]
     if kind in NO_EMBARGO:
         full.pop("embargo", None)
     full |= kw
+    # A diagnostic that compares its memory with a longer one reads nothing
+    # where its memory is the fit's, unbounded: the break test (null
+    # throughout) is given the base half-life's span. The feature health is
+    # refused there, which `TAKES` says by leaving the pair out.
+    if kind in UNDECAYED and full.get("emit_breaks"):
+        full.setdefault("breaks_half_life", 120.0)
     if variant == "clocked" and full.get("emit_drift") and "drift_threshold" not in full:
         # On a clock, the threshold is in sigma x clock units and has no
         # default; 20 is the row default's value.

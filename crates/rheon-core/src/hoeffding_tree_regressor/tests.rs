@@ -475,3 +475,67 @@ fn adaptive_recheck_skips_when_uncapped_and_scales_when_capped() {
         "save/load across adaptive recheck must stay bit-identical"
     );
 }
+
+/// `ceil_rows` is `ceil(x).max(1)` as a row count, saturating, for every
+/// kind of input: fractions, exact integers, the 2^53 and 4e18 edges, huge
+/// values, infinities and a NaN.
+#[test]
+fn ceil_rows_is_the_float_ceil_as_a_row_count() {
+    let reference = |x: f64| -> u64 {
+        let g = x.ceil().max(1.0);
+        if g >= u64::MAX as f64 {
+            u64::MAX
+        } else {
+            g as u64
+        }
+    };
+    let probes = [
+        -f64::INFINITY,
+        -1e300,
+        -3.0,
+        -0.5,
+        -0.0,
+        0.0,
+        5e-324,
+        0.1,
+        0.999_999_999_999,
+        1.0,
+        1.000_000_000_000_1,
+        1.5,
+        199.5,
+        200.0,
+        200.000_000_1,
+        1e9 + 0.5,
+        4503599627370495.5,
+        4503599627370496.0,
+        9007199254740991.0,
+        9007199254740992.0,
+        9007199254740994.0,
+        1e15 + 0.5,
+        1e18,
+        3.999_999_999_999_999_5e18,
+        4e18 - 1024.0,
+        4e18,
+        4e18 + 1024.0,
+        9.2e18,
+        1.8e19,
+        1.844_674_407_370_955_2e19,
+        1e30,
+        f64::MAX,
+        f64::INFINITY,
+        f64::NAN,
+    ];
+    for x in probes {
+        assert_eq!(ceil_rows(x), reference(x), "ceil_rows({x:e})");
+    }
+    let mut s = 7u64;
+    for _ in 0..20_000 {
+        let scale = 10f64.powi((lcg(&mut s).abs() * 18.0) as i32);
+        let x = lcg(&mut s) * scale;
+        assert_eq!(ceil_rows(x), reference(x), "ceil_rows({x:e})");
+    }
+    assert_eq!(ceil_rows(f64::NAN), 1);
+    assert_eq!(ceil_rows(0.25), 1);
+    assert_eq!(ceil_rows(200.0), 200);
+    assert_eq!(ceil_rows(200.5), 201);
+}

@@ -314,7 +314,7 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
             let c = GlmCfg {
                 link,
                 decay: Decay::Halflife(80.0),
-                step_cap: cap,
+                max_step: cap,
                 ..cfg_of(family, 2, refit)
             };
             let fam = c.family();
@@ -376,16 +376,16 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
     }
 }
 
-/// **The start's cap of 1 no longer holds these links' rows; `step_cap`
+/// **The start's cap of 1 no longer holds these links' rows; `max_step`
 /// does.** A refit given up keeps a log link's rows at the start's cap for
 /// good (`glm_3_a_given_up_refit_keeps_the_starts_cap`), since its one-pass
 /// start can run away; the exact step cannot, so under the inverse and
 /// power links a given-up target's first row moves its own `η` from 0 to
 /// the root, beyond 1 here (targets of a hundredth of the design's, a ridge
-/// of 0.01), uncapped. A spec's own `step_cap`
+/// of 0.01), uncapped. A spec's own `max_step`
 /// still holds each row's move to it: to 0.25 here, every row.
 #[test]
-fn the_starts_cap_is_lifted_and_step_cap_holds() {
+fn the_starts_cap_is_lifted_and_max_step_holds() {
     for (family, link, p) in CANONICAL {
         // Targets a hundredth of the design's, so the link at each is
         // tens to hundreds and the first rows' roots lie far past 1.
@@ -395,7 +395,7 @@ fn the_starts_cap_is_lifted_and_step_cap_holds() {
             .collect();
         for cap in [f64::INFINITY, 0.25] {
             let mut m = Glm::new(GlmCfg {
-                step_cap: cap,
+                max_step: cap,
                 ridge: 0.01,
                 ..canonical_cfg(family, link, p, 2, 50)
             })

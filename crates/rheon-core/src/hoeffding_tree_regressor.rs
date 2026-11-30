@@ -265,6 +265,29 @@ struct RegSplitCand {
     right: TargetVar,
 }
 
+/// `ceil(x)` as a row count, at least 1 and at most `u64::MAX` (a NaN is 1).
+///
+/// A float `ceil` is a library call on the baseline x86-64 target, which has
+/// no rounding instruction before SSE4.1, and a tree reads this on every
+/// learned row: below 4e18 the value is truncated to an `i64` and raised by
+/// one where the truncation cut something off, which is the same count in a
+/// few instructions. At 4e18 and above (and for a NaN) it is the float `ceil`
+/// as before.
+#[inline]
+pub(crate) fn ceil_rows(x: f64) -> u64 {
+    if x < 4.0e18 {
+        let t = x as i64;
+        (t + i64::from((t as f64) < x)).max(1) as u64
+    } else {
+        let g = x.ceil().max(1.0);
+        if g >= u64::MAX as f64 {
+            u64::MAX
+        } else {
+            g as u64
+        }
+    }
+}
+
 /// One target's regression tree.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct RegTree {
@@ -325,13 +348,14 @@ impl RegTree {
         reg_struct_bytes(self.leaves.len() + 1, self.branches.len() + 1) <= tree_cap
     }
 
+    /// `ceil(grace_period)` as a row count, at least 1: the factor every
+    /// recheck interval is a multiple of.
+    fn recheck_grace(cfg: &HoeffdingTreeRegressorCfg) -> u64 {
+        ceil_rows(cfg.grace_period)
+    }
+
     fn recheck_interval(&self, cfg: &HoeffdingTreeRegressorCfg) -> u64 {
-        let grace = cfg.grace_period.ceil().max(1.0);
-        let gp = if grace >= u64::MAX as f64 {
-            u64::MAX
-        } else {
-            grace as u64
-        };
+        let gp = Self::recheck_grace(cfg);
         let active = self.leaves.iter().filter(|l| l.active).count().max(1) as u64;
         gp.saturating_mul(active).max(1)
     }
@@ -371,7 +395,11 @@ impl RegTree {
     fn learn(&mut self, x: &[f64], y: f64, w: f64, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) {
         self.target_weight += w;
         self.rows_learned += 1;
-        if self.leaves.iter().any(|l| l.capped)
+        // The interval is `grace * active` (saturating), so a row count it
+        // divides is a multiple of `grace`: that cheap test first, and the
+        // leaves read only on those rows, not on every one.
+        if self.rows_learned.is_multiple_of(Self::recheck_grace(cfg))
+            && self.leaves.iter().any(|l| l.capped)
             && self.rows_learned.is_multiple_of(self.recheck_interval(cfg))
         {
             self.enforce_cap(cfg, tree_cap);

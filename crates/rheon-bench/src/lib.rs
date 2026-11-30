@@ -90,6 +90,13 @@ pub const MODEL_CASES: &[&str] = &[
     "kalman_ukf_merwe_k5",
     "kalman_ukf_merwe_k20",
     "ew_cov",
+    // The shrinkage's control (task 511): `ew_cov` at 5 features, the
+    // statistics `ew_cov`'s, no shrinkage, the count main has; and the
+    // same with Ledoit and Wolf's intensity at 5 and at 20 features, the
+    // fourth moments' step and the shrunk copy a row.
+    "ew_cov_k5",
+    "ew_cov_lw_k5",
+    "ew_cov_lw",
     "lasso_k20",
     // One case per model kind that had none, and the paths the review of
     // 2026-10-23 found costly (task 270 (e): J-3, slice M's table, F-2).
@@ -164,6 +171,11 @@ pub const MODEL_CASES: &[&str] = &[
     "hoeffding_tree_classifier",
     // Online Hoeffding tree regressor (1 target, 8 features, QO max_slots=32).
     "hoeffding_tree_regressor",
+    // An ARMA(1,1) with a seasonal ARMA(1,1) at a season of 24, no
+    // features, its start accepted in the warm-up: a row's prediction over
+    // its lags and the recursive prediction error's step of the 4 x 4
+    // information and the parameters.
+    "sarima",
 ];
 
 /// The one model case that reports on a single row of its block:
@@ -741,7 +753,7 @@ fn case_spec(id: &str) -> (Value, Shape) {
         "garch" => (
             json!({
                 "name": "m",
-                "model": {"type": "garch", "start_rows": 500},
+                "model": {"type": "garch", "warm_rows": 500},
                 "targets": ["y0"],
                 "features": [],
             }),
@@ -750,7 +762,7 @@ fn case_spec(id: &str) -> (Value, Shape) {
         "garch_figarch" => (
             json!({
                 "name": "m",
-                "model": {"type": "garch", "vol": "figarch", "start_rows": 2000, "max_state_bytes": 40000},
+                "model": {"type": "garch", "vol": "figarch", "warm_rows": 2000, "max_state_bytes": 40000},
                 "targets": ["y0"],
                 "features": [],
             }),
@@ -771,7 +783,7 @@ fn case_spec(id: &str) -> (Value, Shape) {
         "dcc_margins" => (
             json!({
                 "name": "m",
-                "model": {"type": "dcc", "asymmetric": true, "margin_start_rows": 300},
+                "model": {"type": "dcc", "asymmetric": true, "margin_warm_rows": 300},
                 "targets": ["y0", "y1", "y2"],
                 "features": [],
                 "half_life": "inf",
@@ -869,6 +881,19 @@ fn case_spec(id: &str) -> (Value, Shape) {
             s.remove("min_weight");
             (Value::Object(s.clone()), Shape::Linear)
         }
+        "ew_cov_k5" | "ew_cov_lw_k5" | "ew_cov_lw" => {
+            let k = if id == "ew_cov_lw" { 20 } else { 5 };
+            let model = if id == "ew_cov_k5" {
+                json!({"type": "ew_cov"})
+            } else {
+                json!({"type": "ew_cov", "shrinkage": "ledoit_wolf"})
+            };
+            let mut s = fit(model, k);
+            let s = s.as_object_mut().expect("an object");
+            s.remove("targets");
+            s.remove("min_weight");
+            (Value::Object(s.clone()), Shape::Linear)
+        }
         "bocpd" => (
             four(
                 json!({"type": "bocpd", "prune_below": 1e-6, "max_run": 200}),
@@ -934,6 +959,20 @@ fn case_spec(id: &str) -> (Value, Shape) {
                 1,
             );
             s.as_object_mut().expect("an object").remove("min_weight");
+            (s, Shape::Linear)
+        }
+        "sarima" => {
+            // The bound loose: this checks the plumbing, not the accuracy, which the oracle tests
+            // hold at the default max_se.
+            let mut s = fit(
+                json!({"type": "sarima", "order": [1, 0, 1],
+                    "seasonal_order": [1, 0, 1, 24], "max_se": 1000.0}),
+                0,
+            );
+            let o = s.as_object_mut().expect("an object");
+            for key in ["clock", "gap_cap", "half_life", "min_weight"] {
+                o.remove(key);
+            }
             (s, Shape::Linear)
         }
         "ar" => {

@@ -192,7 +192,7 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
     let lam: f64 = 0.9;
     let c = GlmCfg {
         decay: Decay::Lam(lam),
-        step_cap: f64::INFINITY,
+        max_step: f64::INFINITY,
         ..cfg_of(GlmFamily::Poisson, 2, 0)
     };
     let fam = c.family();
@@ -274,7 +274,7 @@ fn glm_3_a_given_up_refit_under_a_link_undefined_at_zero_learns() {
     }
 }
 
-/// GLM-3 (2): a spec that leaves `step_cap` out where the refit runs gets
+/// GLM-3 (2): a spec that leaves `max_step` out where the refit runs gets
 /// no cap, the refit replacing what the capped start left; a group that
 /// gives its refit up never has it replaced, and kept no cap from its first
 /// row (51671e2e), the runaway the start's cap is there to stop. It now
@@ -283,7 +283,7 @@ fn glm_3_a_given_up_refit_under_a_link_undefined_at_zero_learns() {
 #[test]
 fn glm_3_a_given_up_refit_keeps_the_starts_cap() {
     let c = cfg_of(GlmFamily::Gamma, 2, 200);
-    assert_eq!(c.step_cap, f64::INFINITY);
+    assert_eq!(c.max_step, f64::INFINITY);
     let rows = stream_of(GlmFamily::Gamma, 3, 300, 2);
     let moved = |m: &mut Glm, x: &[f64], y: f64| -> f64 {
         let before = dot_aug(&m.beta[0], x, true);
@@ -347,7 +347,7 @@ fn glm_4_a_gamma_deviance_whose_ratio_underflows_is_finite() {
 fn glm_4_the_reviews_rows_keep_every_coefficient_finite() {
     let c = GlmCfg {
         ridge: 1e-300,
-        step_cap: f64::INFINITY,
+        max_step: f64::INFINITY,
         ..cfg_of(GlmFamily::Gamma, 1, 0)
     };
     let mut m = Glm::new(c).unwrap();
@@ -385,7 +385,7 @@ fn glm_4_no_family_takes_an_infinite_target() {
 #[test]
 fn glm_5_a_row_whose_score_overflows_leaves_the_gram_as_it_was() {
     let c = GlmCfg {
-        step_cap: f64::INFINITY,
+        max_step: f64::INFINITY,
         ..cfg_of(GlmFamily::Gamma, 1, 0)
     };
     let mut m = Glm::new(c).unwrap();

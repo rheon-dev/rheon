@@ -53,6 +53,7 @@ pub use renamed::{RENAMED, RENAMED_VALUES, name_renamed};
 mod anomaly;
 mod bandit;
 mod dependence;
+mod gmm;
 mod kind;
 mod krls;
 mod moments;
@@ -61,8 +62,9 @@ mod vector_ar;
 pub use anomaly::{
     HalfSpaceTreesSpec, RandomCutForestSpec, half_space_trees_cfg, random_cut_forest_cfg,
 };
-pub use bandit::{BanditSpec, bandit_cfg, is_eps_greedy};
+pub use bandit::{BanditSpec, bandit_cfg, is_epsilon_greedy};
 pub use dependence::{DependenceSpec, dependence_cfg};
+pub use gmm::GmmSpec;
 pub use krls::{KrlsSpec, krls_cfg};
 pub(crate) use moments::moment_leg_column;
 pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moments_cfg};
@@ -596,7 +598,8 @@ pub enum ModelKind {
     /// `targets` is ignored; every column of interest goes in `features`.
     EwCov {
         /// Any of "mean", "var", "std", "cov", "raw_cov", "corr",
-        /// "partial_corr", "mahal", "loglik", "lag_corr" (the last with `lags`).
+        /// "partial_corr", "mahal", "loglik", "lag_corr" (with `lags`), "shrinkage"
+        /// (with `shrinkage`).
         /// Default: mean + std + corr.
         #[serde(default)]
         stats: Option<Vec<String>>,
@@ -673,6 +676,17 @@ pub enum ModelKind {
         /// MiB (review 2026-09-12, P4).
         #[serde(default)]
         window_budget: Option<WindowBudgetSpec>,
+        /// Shrink every second moment toward `μ I` or a given target
+        /// ([`rheon_core::EwCovCfg::shrinkage`], docs/PLAN.md task 511):
+        /// `"ledoit_wolf"`, `"oas"`, or a fixed intensity in `[0, 1]`.
+        /// Skipped when absent, so a spec without it writes its old bytes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shrinkage: Option<ShrinkSpec>,
+        /// The target of a fixed intensity, a symmetric positive
+        /// semidefinite `k × k` matrix in the features' units, row by row;
+        /// absent for `μ I`. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shrinkage_target: Option<Vec<Vec<f64>>>,
     },
     /// Stochastic gradient descent with pluggable losses (ENHANCEMENTS E16).
     /// O(k) per row, no solves, and the only model here that takes count
@@ -1090,6 +1104,14 @@ pub enum ModelKind {
         /// `var_smoothing * max_i total_var_i`. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         var_smoothing: Option<f64>,
+        /// Shrink each class's covariance ([`rheon_core::EwClassCfg::shrinkage`],
+        /// docs/PLAN.md task 511), as `ew_cov`'s `shrinkage`; refused under
+        /// `"diag"`. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shrinkage: Option<ShrinkSpec>,
+        /// The target of a fixed intensity, as `ew_cov`'s. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shrinkage_target: Option<Vec<Vec<f64>>>,
     },
     /// Sequential test of a sign by betting (docs/ENHANCEMENTS.md E42;
     /// PLAN §11a, task 30): per target, two e-processes, one for "positive"
@@ -1666,7 +1688,7 @@ pub enum ModelKind {
         /// is off where the refit runs and 1 where it does not; `"inf"` is
         /// no cap.
         #[serde(default)]
-        step_cap: Option<Num>,
+        max_step: Option<Num>,
         /// The MiB the refit buffers of all this spec's groups may reserve:
         /// absent is [`REFIT_BUDGET_MIB`], `inf` no bound.
         #[serde(default)]
@@ -1791,11 +1813,11 @@ pub enum ModelKind {
         variance_targeting: Option<bool>,
         /// The rows the start fits; absent is 2,000.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        start_rows: Option<usize>,
-        /// The start's span of the clock in place of `start_rows`: a number
+        warm_rows: Option<usize>,
+        /// The start's span of the clock in place of `warm_rows`: a number
         /// of the clock column's units, or a duration on a temporal clock.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        start_span: Option<Span>,
+        warm_span: Option<Span>,
         /// The forecasts' horizons in rows, each a count (its fields
         /// labelled `h<n>`) or a `[name, count]` pair (labelled by the
         /// name): the variance `count − 1` rows past the row and the sum of
@@ -1809,7 +1831,7 @@ pub enum ModelKind {
         /// The multiply-adds a target's forecasts may take a row; absent is
         /// 2^20.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_horizon_work: Option<u64>,
+        max_forecast_work: Option<u64>,
         /// The bytes a group's state may hold, the start's buffer included.
         /// Default 256 KB, at most 64 MiB.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1847,25 +1869,26 @@ pub enum ModelKind {
         variance_targeting: Option<bool>,
         /// The rows the margins' start fits; absent is 2,000.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        margin_start_rows: Option<usize>,
+        margin_warm_rows: Option<usize>,
         /// The margins' start as a span of the clock.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        margin_start_span: Option<Span>,
-        /// `a`, given: held rather than estimated, with `b` (and `g`).
+        margin_warm_span: Option<Span>,
+        /// `alpha`, given: held rather than estimated, with `beta` (and
+        /// `gamma`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        a: Option<f64>,
-        /// `b`, given.
+        alpha: Option<f64>,
+        /// `beta`, given.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        b: Option<f64>,
-        /// `g`, given, the asymmetric model's.
+        beta: Option<f64>,
+        /// `gamma`, given, the asymmetric model's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        g: Option<f64>,
+        gamma: Option<f64>,
         /// The rows the correlation's start fits; absent is 500.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        start_rows: Option<usize>,
+        warm_rows: Option<usize>,
         /// The correlation's start as a span of the clock.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        start_span: Option<Span>,
+        warm_span: Option<Span>,
         /// The bytes a group's state may hold, the starts' buffers
         /// included. Default 256 KB, at most 64 MiB.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1902,10 +1925,11 @@ pub enum ModelKind {
         /// absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lm_window_rows: Option<usize>,
-        /// The confidence of Lee and Mykland's flag, above 0 and below 1;
-        /// absent is 0.99. Skipped when absent.
+        /// The significance of Lee and Mykland's flag, above 0 and below 1
+        /// (its confidence is `1 - lm_alpha`); absent is 0.01. Skipped when
+        /// absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        lm_confidence: Option<f64>,
+        lm_alpha: Option<f64>,
         /// The bytes a group's state may hold, a window's rows included:
         /// `window_rows` is checked against it here, `window_size` as the
         /// rows go in. Default 256 KB, at most 64 MiB. Skipped when absent.
@@ -1983,7 +2007,7 @@ pub enum ModelKind {
         max_state_bytes: Option<u64>,
     },
     /// Quantiles and tail means of each target column from a DDSketch
-    /// (`rheon_core::DdSketchModel`), relative to the value within `alpha`:
+    /// (`rheon_core::DdSketchModel`), relative to the value within `relative_accuracy`:
     /// one sketch a target per group, read at each of `quantiles` before the
     /// row is added. Per target and level, `q<level>_<target>` and
     /// `es<level>_<target>`; no `pred` or `coef`. No features; a
@@ -1994,7 +2018,7 @@ pub enum ModelKind {
         /// The relative accuracy, at least 1e-6 and below 1; absent is
         /// `tanh(1/128)`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        alpha: Option<f64>,
+        relative_accuracy: Option<f64>,
         /// The levels read, each above 0 and below 1, and not 0.5.
         quantiles: Vec<f64>,
         /// Keep the last this many rows of positive weight alone. Skipped
@@ -2204,6 +2228,43 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         floc: Option<f64>,
     },
+    /// A seasonal ARIMA model with exogenous regressors per target,
+    /// SARIMAX, its parameters estimated online (`rheon_core::Sarima` with
+    /// `estimate` on): a buffered start fitted by conditional likelihood and
+    /// gated on its standard errors, then recursive prediction error. Per
+    /// target, the one-slot prediction; the parameters, statsmodels' order,
+    /// in `coef`. No decay.
+    #[serde(rename = "sarima")]
+    Sarima {
+        /// `(p, d, q)`.
+        order: [usize; 3],
+        /// `(P, D, Q, s)`; absent is no season.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seasonal_order: Option<[usize; 4]>,
+        /// `SARIMAX`'s stationarity transform; absent is on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enforce_stationarity: Option<bool>,
+        /// `SARIMAX`'s invertibility transform; absent is on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enforce_invertibility: Option<bool>,
+        /// The largest standard error a start is accepted with; absent is
+        /// 0.1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_se: Option<f64>,
+        /// Clock units a slot: a number of the clock column's units, or a
+        /// duration on a temporal clock; absent is 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spacing: Option<Span>,
+        /// The bytes a group's state may hold, the start's buffer included.
+        /// Default 256 KB, at most 64 MiB.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_state_bytes: Option<u64>,
+    },
+    /// A Gaussian mixture by exponentially weighted online EM
+    /// (`rheon_core::Gmm`), started from batch EM on a bounded buffer once
+    /// the buffer identifies and separates its components. No targets.
+    #[serde(rename = "gmm")]
+    Gmm(GmmSpec),
 }
 
 /// One term of a `power_variation` spec: its name, which names its fields
@@ -2277,6 +2338,124 @@ pub struct SpectralSpec {
     /// Past this many MiB the group's snapshots thin or refuse.
     #[serde(default)]
     pub window_budget: Option<WindowBudgetSpec>,
+}
+
+/// `ew_cov`'s and `ew_class`'s `shrinkage`: an estimator's name, or a
+/// fixed intensity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ShrinkSpec {
+    Intensity(f64),
+    Name(String),
+}
+
+/// The model's [`rheon_core::Shrinkage`] from a spec's `shrinkage` and
+/// `shrinkage_target` (a full `k × k` matrix, row by row, held symmetric
+/// here; the model checks its range and that it is positive
+/// semidefinite), or a refusal naming the parameter.
+pub(crate) fn shrinkage_of(
+    name: &str,
+    shrinkage: Option<&ShrinkSpec>,
+    target: Option<&[Vec<f64>]>,
+    k: usize,
+) -> Result<Option<rheon_core::Shrinkage>, String> {
+    let Some(sh) = shrinkage else {
+        return match target {
+            Some(_) => Err(format!(
+                "spec {name:?}: shrinkage_target needs a fixed shrinkage, but shrinkage is not \
+                 set. Set shrinkage to the target's share, such as 0.1, or leave out \
+                 shrinkage_target."
+            )),
+            None => Ok(None),
+        };
+    };
+    let named = |s: rheon_core::Shrinkage| match target {
+        Some(_) => Err(format!(
+            "spec {name:?}: shrinkage_target needs a fixed shrinkage, but shrinkage is {:?}: its \
+             intensity is derived for the identity scaled to the mean variance alone. Set \
+             shrinkage to a number, or leave out shrinkage_target.",
+            s.name()
+        )),
+        None => Ok(Some(s)),
+    };
+    match sh {
+        ShrinkSpec::Name(n) if n == "ledoit_wolf" => named(rheon_core::Shrinkage::LedoitWolf),
+        ShrinkSpec::Name(n) if n == "oas" => named(rheon_core::Shrinkage::Oas),
+        ShrinkSpec::Name(n) => Err(format!(
+            "spec {name:?}: shrinkage must be a number, \"ledoit_wolf\" or \"oas\", but it \
+             is {n:?}. Use one of those."
+        )),
+        ShrinkSpec::Intensity(s) => {
+            let target = match target {
+                None => None,
+                Some(rows) => {
+                    let square = rows.len() == k && rows.iter().all(|r| r.len() == k);
+                    if !square {
+                        return Err(format!(
+                            "spec {name:?}: shrinkage_target must be a {k} by {k} matrix, one \
+                             row a feature, but it has {} rows of {:?} numbers. Give one row for each feature, \
+                             each with one number for each feature.",
+                            rows.len(),
+                            rows.iter().map(Vec::len).collect::<Vec<_>>()
+                        ));
+                    }
+                    let mut packed = Vec::with_capacity(k * (k + 1) / 2);
+                    for (i, row) in rows.iter().enumerate() {
+                        for (j, &v) in row.iter().enumerate().take(i + 1) {
+                            if v != rows[j][i] {
+                                return Err(format!(
+                                    "spec {name:?}: shrinkage_target must be symmetric, but its \
+                                     entry ({i}, {j}) is {v} and ({j}, {i}) is {}. Give a covariance \
+                                     matrix as the target.",
+                                    rows[j][i]
+                                ));
+                            }
+                            packed.push(v);
+                        }
+                    }
+                    Some(packed)
+                }
+            };
+            Ok(Some(rheon_core::Shrinkage::Fixed {
+                intensity: *s,
+                target,
+            }))
+        }
+    }
+}
+
+/// The refusals of a spec's `shrinkage` and `shrinkage_target` for a
+/// model of `k` features (`model` names it in the core's messages): the
+/// parameters' own rules, the model's range and PSD check, and Ledoit and
+/// Wolf's intensity under a window. Each begins with the spec's name.
+pub(crate) fn shrinkage_refusals(
+    name: &str,
+    model: &str,
+    shrinkage: Option<&ShrinkSpec>,
+    target: Option<&[Vec<f64>]>,
+    k: usize,
+    windowed: bool,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    match shrinkage_of(name, shrinkage, target, k) {
+        Ok(Some(sh)) => {
+            if let Err(e) = sh.validate(model, k) {
+                let e = e.trim_start_matches(model).trim_start_matches(": ");
+                out.push(format!("spec {name:?}: {e}"));
+            }
+            if windowed && sh.needs_fourth() {
+                out.push(format!(
+                    "spec {name:?}: window_size and shrinkage \"ledoit_wolf\" cannot both be set \
+                     yet: the window does not cut the rows' fourth moments the intensity reads. \
+                     Use shrinkage \"oas\" or a fixed intensity under a window, or leave out \
+                     window_size."
+                ));
+            }
+        }
+        Ok(None) => {}
+        Err(e) => out.push(e),
+    }
+    out
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.
@@ -2453,7 +2632,7 @@ pub struct Spec {
     /// same rows at the same time. Default false.
     #[serde(default)]
     pub emit_clocks: bool,
-    /// Emit `weight_<target>` beside `weight_sum`, per instance: the weight
+    /// Emit `weight_sum_<target>` beside `weight_sum`, per instance: the weight
     /// that target's `min_weight` gate reads on the row (CLAUDE.md rule 8,
     /// S2; docs/PLAN.md task 568). Where the model keeps a weight per
     /// target ([`rheon_core::OnlineModel::target_n_eff_into`]) it is that
@@ -2991,13 +3170,11 @@ impl Spec {
         self.m() * self.forecast_kinds().len() * self.forecast_labels().len()
     }
 
-    /// Decay values, one per half-life grid entry (one model instance each).
-    pub fn decays(&self) -> Result<Vec<(String, Decay)>, String> {
-        // A model that takes no decay has one undecayed instance whatever
-        // `half_life` or `lam` hold: its own check refuses either given, and
-        // a second refusal here, of their values, would ask the reader to
-        // fix a setting the first tells them to leave out.
-        let decays_nothing = match &self.model {
+    /// Whether this spec's model takes no decay: its fit weighs every row
+    /// it has learned alike (or forgets by a rule of its own), whatever
+    /// `half_life` or `lam` hold.
+    pub fn decays_nothing(&self) -> bool {
+        match &self.model {
             ModelKind::SeqTest { .. }
             | ModelKind::Rcov { .. }
             | ModelKind::Bocpd { .. }
@@ -3007,11 +3184,20 @@ impl Spec {
             | ModelKind::HoeffdingTreeClassifier(_)
             | ModelKind::HoeffdingTreeRegressor(_)
             | ModelKind::HalfSpaceTrees(_)
+            | ModelKind::Sarima { .. }
             | ModelKind::RandomCutForest(_) => true,
             ModelKind::CorrChange { scalar, .. } => !scalar.unwrap_or(false),
             _ => false,
-        };
-        if decays_nothing {
+        }
+    }
+
+    /// Decay values, one per half-life grid entry (one model instance each).
+    pub fn decays(&self) -> Result<Vec<(String, Decay)>, String> {
+        // A model that takes no decay has one undecayed instance whatever
+        // `half_life` or `lam` hold: its own check refuses either given, and
+        // a second refusal here, of their values, would ask the reader to
+        // fix a setting the first tells them to leave out.
+        if self.decays_nothing() {
             return Ok(vec![(String::new(), Decay::Halflife(f64::INFINITY))]);
         }
         match (&self.half_life, self.lam) {
@@ -3256,11 +3442,17 @@ impl Spec {
             // A power is defined from the first row; nothing to wait for.
             ModelKind::Spectral(_) => 0.0,
             ModelKind::Dependence(_) => 0.0,
-            // Bandits act from the first row under their l2 prior; HST waits
+            // Bandits act from the first row under their ridge prior; HST waits
             // for its first tumbling window and RCF for its shingle buffer.
             ModelKind::Bandit(_) | ModelKind::HalfSpaceTrees(_) | ModelKind::RandomCutForest(_) => {
                 0.0
             }
+            // The start is the gate: nothing is reported before its fit is
+            // accepted, which waits on Kish's count and the standard errors.
+            ModelKind::Sarima { .. } => 0.0,
+            // The start is the gate: it waits until its buffer identifies,
+            // separates and settles its components, which no row count says.
+            ModelKind::Gmm(_) => 0.0,
             // The noise gate is this model's readiness gate
             // (docs/WARMUP-AND-CONVERGENCE.md §2.1): `max_error_inflation`
             // tracks the model where a count of weight cannot, and the
@@ -3889,8 +4081,12 @@ impl Spec {
                     columns_counted(self.features.len())
                 ));
             }
-        } else if matches!(self.model, ModelKind::Ar { .. } | ModelKind::VectorAr(_)) {
-            // Features are optional: a pure autoregression has none.
+        } else if matches!(
+            self.model,
+            ModelKind::Ar { .. } | ModelKind::VectorAr(_) | ModelKind::Sarima { .. }
+        ) {
+            // Features are optional: a pure autoregression has none, and
+            // `sarima`'s are its exogenous regressors.
         } else if matches!(self.model, ModelKind::Isotonic { .. }) {
             if self.features.len() != 1 {
                 columns_missing = self.features.is_empty();
@@ -4190,7 +4386,8 @@ impl Spec {
                     | ModelKind::Audit { .. }
                     | ModelKind::Garch { .. }
                     | ModelKind::HalfSpaceTrees(_)
-                    | ModelKind::RandomCutForest(_) => false,
+                    | ModelKind::RandomCutForest(_)
+                    | ModelKind::Sarima { .. } => false,
                     ModelKind::CorrChange { scalar, .. } => scalar.unwrap_or(false),
                     _ => true,
                 };
@@ -4263,6 +4460,10 @@ impl Spec {
                 ModelKind::Sgd { .. } | ModelKind::Pa { .. } | ModelKind::Ftrl { .. } => {
                     "a gradient fit keeps no second moments of the features to read a covariance \
                      from"
+                }
+                ModelKind::Sarima { .. } => {
+                    "its recursion keeps its parameters' information in the coordinates it \
+                     steps in, not their covariance in the reported ones"
                 }
                 _ => "it keeps no covariance of its coefficients",
             };

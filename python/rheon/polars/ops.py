@@ -442,7 +442,9 @@ def ewm_mean(
         ``False``.
     ``adjust``
         ``None`` (the default) computes the time-weighted mean (Polars'
-        ``ewm_mean_by``). ``True`` computes the point-mass EW mean, weighing
+        ``ewm_mean_by``), which is not Polars' ``ewm_mean`` default of
+        ``adjust=True``: pass ``True`` for that. ``True`` computes the
+        point-mass EW mean, weighing
         each observation by ``lam ** |tau_t - t_j|``: on a row-count clock
         (no ``clock`` column) this matches Polars' ``ewm_mean(adjust=True,
         ignore_nulls=False)`` on every non-null row, and on a clock column it
@@ -2916,8 +2918,10 @@ def ewm_profile(
         bytes (104 for a quantile), and a quantile's sketches 8 bytes a
         sketch bucket. The harmonic form's fit holds ``8 · (p(p + 1)/2 + 2p
         + 3)`` bytes, ``p = 2 · harmonics + 1`` (224 at two harmonics), and
-        under a ``window_size`` each row in the window adds that and 40 more
-        (264 at two harmonics), its share of the Grams the window keeps. The
+        ``8 · p(p + 1)/2`` more for a variance or a standard deviation (344
+        at two harmonics); under a ``window_size`` each row in the window
+        adds the fit's bytes and 40 more (264, and 384 for a variance, at two
+        harmonics), its share of the Grams the window keeps. The
         run warns once, as a :class:`~rheon.RheonWarning`, when a row takes
         a group past half of the cap, and refuses the row that would take it
         past the cap, naming the row.
@@ -2931,8 +2935,8 @@ def ewm_profile(
     row's weight fills the phase. The harmonic form is null where its rows
     are fewer than ``min_samples``, where they do not pin the curve down
     (fewer distinct phases than its terms, or as good as), and, for a
-    variance, where the fit of ``x²`` falls below the square of the fit of
-    ``x``.
+    variance, where the fit has no freedom left at the phase (below) or
+    where the fit of ``x²`` falls below the square of the fit of ``x``.
 
     .. rubric:: Raises
 
@@ -3014,8 +3018,16 @@ def ewm_profile(
     bin's are, ``φ`` the phase as a share of the period: with the basis
     ``z(φ)``, the Gram ``G = Σ w d z zᵀ`` and ``r = Σ w d z x``, the mean
     profile is ``z(φ)ᵀ G⁻¹ r``, and the variance the fit of ``x²`` less the
-    square of the fit of ``x``. The oracle is statsmodels' ``WLS`` on the
-    same basis.
+    square of the fit of ``x``. With ``G₂ = Σ (w d)² z zᵀ``, the share of
+    the rows' noise variance the variance keeps at ``φ`` is ``c(φ) = 1 −
+    z(φ)ᵀ G⁻¹ G₂ G⁻¹ z(φ)``: under rows of equal noise ``σ²`` the variance
+    is ``c(φ) σ²`` on average. Where the fit passes through the rows that
+    weigh at ``φ`` (as many rows as terms, or a phase held by one row while
+    the others have decayed away) ``c(φ)`` is 0 and the variance is 0
+    whatever the noise, its sign rounding's, so it is null where ``c(φ)``
+    is within ``1e-12`` of 0. On the indicator basis of a bin ``c`` is
+    ``(V1² − V2) / V1²``, the bin's own rule. The oracle is statsmodels'
+    ``WLS`` on the same basis.
 
     **A window** keeps each phase's rows in two stacks, the oldest with the
     moments of the rows newer than it, so a row leaves by dropping its own,
@@ -3397,8 +3409,8 @@ def invert(
     hi: str | float | pl.Expr,
     *,
     increasing: bool,
-    xtol: float = 2e-12,
-    rtol: float = 4 * 2.0**-52,
+    abs_tol: float = 2e-12,
+    rel_tol: float = 4 * 2.0**-52,
     detail: bool = False,
 ) -> pl.Expr:
     """Solve an equation of the row for one unknown: the ``x`` in ``[lo, hi]``
@@ -3432,10 +3444,10 @@ def invert(
         bracket, ``False`` where it falls. The direction names the side of
         the function's range a target outside it lies on, and catches a
         function that is not as declared.
-    ``xtol``
+    ``abs_tol``
         The absolute tolerance, in the unknown's units: finite and above 0.
         Default ``2e-12``.
-    ``rtol``
+    ``rel_tol``
         The relative tolerance: finite and at least four machine epsilons,
         ``8.881784197001252e-16``, the default.
     ``detail``
@@ -3461,14 +3473,14 @@ def invert(
     ``TypeError``
         ``f`` is neither a ``pl.Expr`` nor a function returning one; ``equals``,
         ``lo`` or ``hi`` is neither a column name, a number nor a
-        ``pl.Expr``; ``increasing`` or ``detail`` is not a bool; ``xtol``
-        or ``rtol`` is not a number.
+        ``pl.Expr``; ``increasing`` or ``detail`` is not a bool; ``abs_tol``
+        or ``rel_tol`` is not a number.
     ``ValueError``
         ``f`` does not hold the unknown; ``equals``, ``lo`` or ``hi``
         holds it; a part holds a window operator or a node the solve does not
         evaluate; the equation reads no column; ``lo`` and ``hi`` are
         numbers with ``lo`` not below ``hi``; a number is not finite;
-        ``xtol`` or ``rtol`` is out of its range.
+        ``abs_tol`` or ``rel_tol`` is out of its range.
 
     .. rubric:: Examples
 
@@ -3513,8 +3525,8 @@ def invert(
     no wider than ``eps 2^(n_max - j)``: never wider than bisection's after
     ``j - 1`` steps, while a smooth function converges as regula falsi does.
 
-    **The tolerance and the bound.** ``eps = xtol + rtol min(|lo|, |hi|)``,
-    or ``xtol`` alone where the bracket holds 0. The solve stops when ``b -
+    **The tolerance and the bound.** ``eps = abs_tol + rel_tol min(|lo|, |hi|)``,
+    or ``abs_tol`` alone where the bracket holds 0. The solve stops when ``b -
     a <= 2 eps + 8 u max(|a|, |b|)``, ``u`` the machine epsilon (or ``a``
     and ``b`` are adjacent doubles), or when an evaluation is exactly 0, and
     gives the midpoint: within ``eps + 5 u |x|`` of a sign change of the
@@ -3522,7 +3534,7 @@ def invert(
     it takes at most ``bound = n_max + 4`` evaluations: the two ends,
     ``n_max`` steps and two for the certificate below. The bound follows
     from the tolerance before the first step, so it is a property of the row
-    and not a cap: ``[1e-4, 5]`` at ``xtol=2e-12`` is at most 46.
+    and not a cap: ``[1e-4, 5]`` at ``abs_tol=2e-12`` is at most 46.
 
     **The certificate.** Each value carries a bound on its rounding error,
     by running error analysis: an operation adds half a unit in the last
@@ -3585,8 +3597,8 @@ def invert(
         lo,
         hi,
         increasing=increasing,
-        xtol=xtol,
-        rtol=rtol,
+        abs_tol=abs_tol,
+        rel_tol=rel_tol,
         detail=detail,
     )
 

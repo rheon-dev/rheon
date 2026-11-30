@@ -49,7 +49,9 @@ REASONS = {
     "scale_ratio_moved",
     "not_separated",
     "level_beyond_sample",
-    "input_negative",
+    "feature_negative",
+    "not_converged",
+    "above_max_state_bytes",
 }
 
 
@@ -334,10 +336,11 @@ def test_every_kind_settles_by_the_formula_and_withholds_until_it(name):
     writes a row, ``T = i - 1`` on a row-count clock (a group's first row
     decays by nothing), and ``min_settled_frac = 0.5`` withholds rows 0 to
     10, naming that gate, with the kind's first field null there, and no row
-    after them for that reason. `seqtest`, `bocpd`, `garch` and `tdigest`
-    take no half-life and are refused by name: an e-process does not
-    forget, a run-length posterior is what forgets, a GARCH recursion is per
-    observation, and a merging digest cannot take a row out. It was
+    after them for that reason. `seqtest`, `bocpd`, `garch`, `tdigest` and
+    `sarima` take no half-life and are refused by name: an e-process does
+    not forget, a run-length posterior is what forgets, a GARCH recursion is
+    per observation, a merging digest cannot take a row out, and a SARIMA
+    estimate weighs every row it has learned. It was
     value-tested on `ewridge` alone, the rest for the fields' presence
     (review 2026-10-06, TB7)."""
     kw: dict[str, object] = dict(
@@ -359,6 +362,7 @@ def test_every_kind_settles_by_the_formula_and_withholds_until_it(name):
         "hoeffding_tree_regressor",
         "half_space_trees",
         "random_cut_forest",
+        "sarima",
     ):
         with pytest.raises(ValueError, match=f"- half_life does not apply to {name}, "):
             build()
@@ -713,6 +717,21 @@ class TestInvariants:
             dtype
         )
         assert set(reasons(out)) <= REASONS | {None}
+
+    def test_only_a_gmm_specs_enum_holds_its_two_reasons(self):
+        own = ["not_converged", "above_max_state_bytes"]
+        df = frame(30)
+        g = rp.spec.gmm("g", features=["x0", "x1"], n_components=2, half_life=50.0)
+        out = rp.ModelBank([spec(), g]).fit_predict(df)
+
+        def categories(name: str) -> list[str]:
+            (dtype,) = [f.dtype for f in out.schema[name].fields if f.name == "withheld_reason"]
+            assert isinstance(dtype, pl.Enum), dtype
+            return dtype.categories.to_list()
+
+        shared = categories("m")
+        assert not set(own) & set(shared), shared
+        assert categories("g") == shared + own
 
     def test_field_order_and_names(self):
         s = spec(coef_every=1, emit_error_inflation=True)

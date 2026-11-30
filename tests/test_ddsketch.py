@@ -3,7 +3,7 @@
 PLAN 544, part 7. The core's sketch (``_rheon.ddsketch_buckets`` and
 ``_rheon.ddsketch_reads``: Masson, Rim and Lee's DDSketch with the
 ``ddsketch`` package's logarithmic mapping) and the ``ddsketch`` package
-3.0.1 (Datadog, Apache-2.0; ``DDSketch(alpha)``, a ``LogarithmicMapping``
+3.0.1 (Datadog, Apache-2.0; ``DDSketch(relative_accuracy)``, a ``LogarithmicMapping``
 and two unbounded ``DenseStore``) read the same seeded streams: normal,
 lognormal, Student-t(3) and Pareto(2.5).
 
@@ -21,13 +21,13 @@ What is held, and why each tolerance is what it is:
   bucket whose count passes it), ours the first bucket whose weight reaches
   ``p n``; at ``n = 100,001`` and ``p n`` not whole the two rules pick the
   same order statistic, so the reads agree within 2 ulps.
-- **Against exact**: each quantile within ``alpha`` of numpy's
+- **Against exact**: each quantile within ``relative_accuracy`` of numpy's
   ``inverted_cdf`` quantile, relatively (the paper's guarantee, not a
-  measurement); each tail mean within ``alpha`` times the tail's mean
+  measurement); each tail mean within ``relative_accuracy`` times the tail's mean
   magnitude of the exact tail mean, the partial-mass rule over the rows
   themselves (the pairing argument of the study's section 5).
 - **crick**: its t-digest at compression 1,000, a sketch of another kind,
-  reads the central quantiles of the smooth streams within ``2 alpha``
+  reads the central quantiles of the smooth streams within ``2 relative_accuracy``
   plus its own rank error turned into value.
 
 Below them, the ``ddsketch`` kind through the bank: the spec and its
@@ -77,8 +77,8 @@ def _ulps(a: float, b: float) -> int:
     return abs(int(np.float64(a).view(np.int64)) - int(np.float64(b).view(np.int64)))
 
 
-def _package(xs: np.ndarray, alpha: float) -> DDSketch:
-    sk = DDSketch(relative_accuracy=alpha)
+def _package(xs: np.ndarray, relative_accuracy: float) -> DDSketch:
+    sk = DDSketch(relative_accuracy=relative_accuracy)
     for x in xs.tolist():
         sk.add(x)
     return sk
@@ -121,19 +121,19 @@ mpmath.mp.prec = 200  # the exact values are formed to 60 digits
 
 class TestTheBucketsAreThePackages:
     @pytest.mark.parametrize("dist", DISTS)
-    @pytest.mark.parametrize("alpha", [ALPHA, 0.01, 0.05])
-    def test_every_key_and_count(self, dist: str, alpha: float) -> None:
+    @pytest.mark.parametrize("relative_accuracy", [ALPHA, 0.01, 0.05])
+    def test_every_key_and_count(self, dist: str, relative_accuracy: float) -> None:
         xs = _stream(dist, 0, 20_000)
         if dist == "normal":
             xs[::97] = 0.0
-        pos, neg, zero = native.ddsketch_buckets(xs.tolist(), alpha)
-        sk = _package(xs, alpha)
+        pos, neg, zero = native.ddsketch_buckets(xs.tolist(), relative_accuracy)
+        sk = _package(xs, relative_accuracy)
         assert dict(pos) == _store_dict(sk._store)
         assert dict(neg) == _store_dict(sk._negative_store)
         assert zero == sk._zero_count
 
-    @pytest.mark.parametrize("alpha", [ALPHA, 0.01, 1e-4])
-    def test_each_representative_within_two_ulps(self, alpha: float) -> None:
+    @pytest.mark.parametrize("relative_accuracy", [ALPHA, 0.01, 1e-4])
+    def test_each_representative_within_two_ulps(self, relative_accuracy: float) -> None:
         """Ours, a series that is the same bits on every platform, is held
         to the exact value of the representative `2^(k/mu) 2/(1 + gamma)`,
         computed by mpmath from our own two doubles (`mu`, `gamma`) and the
@@ -143,14 +143,14 @@ class TestTheBucketsAreThePackages:
         the exact value from its own doubles, which are not ours on every
         platform: its `mu` is `math.log(2) / math.log1p(...)`, the
         platform's, and on Windows Server 2022 the exact representative from
-        its `mu` at key -4979 (alpha 1e-4) was 3 ulps from ours, which the
+        its `mu` at key -4979 (relative_accuracy 1e-4) was 3 ulps from ours, which the
         same bits everywhere put within 2 of the exact one from our own.
         Its `math.pow` is within 1 ulp on macOS and Linux and within 3 on
         the Windows C runtime, so its bound is 4."""
-        sk = DDSketch(relative_accuracy=alpha)
+        sk = DDSketch(relative_accuracy=relative_accuracy)
         keys = list(range(-5_000, 5_001, 7))
-        ours = native.ddsketch_values(keys, alpha)
-        gamma, mu = native.ddsketch_mapping(alpha)
+        ours = native.ddsketch_values(keys, relative_accuracy)
+        gamma, mu = native.ddsketch_mapping(relative_accuracy)
         m = sk._mapping
         factor = mpmath.mpf(2.0 / (1 + gamma))
         factor_pkg = mpmath.mpf(2.0 / (1 + m.gamma))
@@ -189,7 +189,7 @@ class TestAgainstExact:
             assert (es <= q) if p < 0.5 else (es >= q)
 
     def test_a_coarser_alpha_is_coarser(self) -> None:
-        """The other side: at alpha 0.05 a quantile strays past the default's
+        """The other side: at relative_accuracy 0.05 a quantile strays past the default's
         bound, so the bound is the sketch's own and not a loose one."""
         xs = _stream("lognormal", 0)
         ones = [1.0] * N
@@ -212,7 +212,7 @@ class TestCrick:
         for p, (q, _) in zip((0.25, 0.5, 0.75), reads, strict=True):
             theirs = float(td.quantile(p))
             # Crick's rank error at compression 1,000, turned into value by
-            # the empirical quantile's slope, beside our relative alpha.
+            # the empirical quantile's slope, beside our relative relative_accuracy.
             lo, hi = np.quantile(s, [p - 1e-3, p + 1e-3])
             assert abs(q - theirs) <= 2 * ALPHA * abs(theirs) + (hi - lo), (p, q, theirs)
 
@@ -252,14 +252,22 @@ class TestTheSpec:
         assert s["model"] == {"type": "ddsketch", "quantiles": [0.4]}
         rp.ModelBank([s])
 
-    @pytest.mark.parametrize("alpha", [1e-6, 0.01, 0.5])
-    def test_alpha_builds(self, alpha: float) -> None:
-        rp.ModelBank([rp.spec.ddsketch("d", targets=["y"], quantiles=[0.4], alpha=alpha)])
+    @pytest.mark.parametrize("relative_accuracy", [1e-6, 0.01, 0.5])
+    def test_alpha_builds(self, relative_accuracy: float) -> None:
+        rp.ModelBank(
+            [
+                rp.spec.ddsketch(
+                    "d", targets=["y"], quantiles=[0.4], relative_accuracy=relative_accuracy
+                )
+            ]
+        )
 
-    @pytest.mark.parametrize("alpha", [0.0, 9.9e-7, 1.0, -0.1])
-    def test_alpha_out_of_range_is_refused(self, alpha: float) -> None:
-        with pytest.raises(ValueError, match="alpha must be at least"):
-            rp.spec.ddsketch("d", targets=["y"], quantiles=[0.4], alpha=alpha)
+    @pytest.mark.parametrize("relative_accuracy", [0.0, 9.9e-7, 1.0, -0.1])
+    def test_alpha_out_of_range_is_refused(self, relative_accuracy: float) -> None:
+        with pytest.raises(ValueError, match="relative_accuracy must be at least"):
+            rp.spec.ddsketch(
+                "d", targets=["y"], quantiles=[0.4], relative_accuracy=relative_accuracy
+            )
 
     @pytest.mark.parametrize("level", [0.0, 1.0, 1.5, -0.1])
     def test_a_level_outside_zero_and_one_is_refused(self, level: float) -> None:
@@ -355,8 +363,8 @@ class TestThroughTheBank:
 
     def test_a_row_window_is_its_last_rows(self) -> None:
         """Every row's reads over the last 40 rows of positive weight,
-        against numpy on exactly those rows: the quantile within alpha, the
-        tail mean within alpha of the tail's magnitude."""
+        against numpy on exactly those rows: the quantile within relative_accuracy, the
+        tail mean within relative_accuracy of the tail's magnitude."""
         df = _frame(2_000, 5).drop("g")
         s = ddsketch_spec("d", targets=["y"], quantiles=[0.1, 0.4, 0.9], window_rows=40, weight="w")
         out = _out(s, df)
@@ -494,7 +502,7 @@ class TestDecayed:
     """The decayed form is rounded: each bucket against its exact decayed
     sum, worked in fractions from the same factor, within the stated bound
     ``2 k u / (1 - 2 k u)``; and its reads against numpy's on the rows at
-    their decayed weights, within the sketch's alpha bounds."""
+    their decayed weights, within the sketch's relative_accuracy bounds."""
 
     def test_each_bucket_is_its_exact_sum_within_the_rounding_bound(self) -> None:
         from fractions import Fraction

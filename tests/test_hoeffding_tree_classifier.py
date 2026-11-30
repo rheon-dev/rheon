@@ -93,7 +93,7 @@ def _run_river_clf(
     delta: float = 1e-4,
     tau: float = 0.05,
     split_criterion: str = "info_gain",
-    leaf_prediction: str = "nba",
+    leaf_prediction: str = "adaptive",
     nb_threshold: int = 0,
     n_splits: int = 10,
     merit_preprune: bool = False,
@@ -102,7 +102,7 @@ def _run_river_clf(
     from river.tree import HoeffdingTreeClassifier
     from river.tree.splitter import GaussianSplitter
 
-    river_lp = "mc" if leaf_prediction == "majority" else leaf_prediction
+    river_lp = {"majority": "mc", "naive_bayes": "nb", "adaptive": "nba"}[leaf_prediction]
     tree = HoeffdingTreeClassifier(
         grace_period=grace_period,
         delta=delta,
@@ -182,7 +182,7 @@ def _clf_grid_case(seed: int, *, n_classes: int, split_criterion: str, leaf_pred
 def _clf_grid_outputs() -> dict[str, list[np.ndarray]]:
     return {
         "binary_ig_nba": [
-            _clf_grid_case(s, n_classes=2, split_criterion="info_gain", leaf_prediction="nba")
+            _clf_grid_case(s, n_classes=2, split_criterion="info_gain", leaf_prediction="adaptive")
             for s in GRID_SEEDS
         ],
         "binary_gini_majority": [
@@ -190,7 +190,7 @@ def _clf_grid_outputs() -> dict[str, list[np.ndarray]]:
             for s in GRID_SEEDS
         ],
         "multiclass_ig_nba": [
-            _clf_grid_case(s, n_classes=3, split_criterion="info_gain", leaf_prediction="nba")
+            _clf_grid_case(s, n_classes=3, split_criterion="info_gain", leaf_prediction="adaptive")
             for s in GRID_SEEDS
         ],
     }
@@ -206,10 +206,10 @@ ledger.guard("river_parity", _clf_grid_outputs, oracles=["river"])
 @pytest.mark.parametrize(
     ("n_classes", "split_criterion", "leaf_prediction", "weighted"),
     [
-        (2, "info_gain", "nba", False),
+        (2, "info_gain", "adaptive", False),
         (2, "gini", "majority", False),
-        (2, "info_gain", "nb", False),
-        (3, "info_gain", "nba", False),
+        (2, "info_gain", "naive_bayes", False),
+        (3, "info_gain", "adaptive", False),
         (3, "gini", "majority", True),
     ],
 )
@@ -295,9 +295,9 @@ def test_river_parity_50_seed_grid() -> None:
     """50-seed parity against river's HoeffdingTreeClassifier across binary
     info_gain+nba, binary gini+majority, and 3-class info_gain+nba."""
     cases = [
-        ("binary_ig_nba", 2, "info_gain", "nba"),
+        ("binary_ig_nba", 2, "info_gain", "adaptive"),
         ("binary_gini_majority", 2, "gini", "majority"),
-        ("multiclass_ig_nba", 3, "info_gain", "nba"),
+        ("multiclass_ig_nba", 3, "info_gain", "adaptive"),
     ]
     for case_name, n_classes, crit, lp in cases:
         classes = [f"c{c}" for c in range(n_classes)]

@@ -591,7 +591,7 @@ fn windows_invert_config() -> WindowsConfig {
     serde_json::from_str(
         r#"{"formulas": [
                {"name": "ahead", "tree": ["rewm_mean", ["col", "mid"], {"half_life": 5.0, "window_size": 10.0}]},
-               {"name": "root", "tree": ["invert", ["+", ["**", ["unknown"], ["lit", 3.0]], ["unknown"]], ["col", "mid"], ["lit", -10.0], ["lit", 10.0], {"increasing": true, "xtol": 1e-10, "rtol": 1e-12, "detail": false}]},
+               {"name": "root", "tree": ["invert", ["+", ["**", ["unknown"], ["lit", 3.0]], ["unknown"]], ["col", "mid"], ["lit", -10.0], ["lit", 10.0], {"increasing": true, "abs_tol": 1e-10, "rel_tol": 1e-12, "detail": false}]},
                {"name": "smooth", "tree": ["ewm_mean", ["invert", ["-", ["exp", ["unknown"]], ["lit", 1.0]], ["col", "mid"], ["lit", 0.0], ["lit", 10.0], {"increasing": true}], {"half_life": 5.0}]}
              ],
              "clock": "t", "gap_cap": 50.0}"#,
@@ -1148,7 +1148,7 @@ fn refit_span_run(bytes: &[u8], input: &DataFrame) -> Ran {
 /// square-root factor.
 fn since_2_0_specs() -> Vec<Spec> {
     [
-        r#"{"name": "vol", "model": {"type": "garch", "vol": "gjr", "dist": "t", "start_rows": 50, "forecast_rows": [3]}, "targets": ["r"], "features": [], "group": "g"}"#,
+        r#"{"name": "vol", "model": {"type": "garch", "vol": "gjr", "dist": "t", "warm_rows": 50, "forecast_rows": [3]}, "targets": ["r"], "features": [], "group": "g"}"#,
         r#"{"name": "events", "model": {"type": "hawkes", "kernel_decays": [0.8, 4.0], "window_size": 40.0}, "targets": ["e0", "e1"], "features": [], "clock": "t", "half_life": "inf", "gap_cap": 1e9, "min_weight": 0.0}"#,
         r#"{"name": "state", "model": {"type": "kalman", "q": [0.01, 0.01, 0.01], "obs_var": 0.25, "covariance_form": "square_root"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": "inf"}"#,
     ]
@@ -1214,7 +1214,7 @@ fn since_2_0_first() -> (Vec<u8>, DataFrame) {
     let mut bank = Bank::new(since_2_0_specs()).unwrap();
     let cols = bank.fit_predict(&df.slice(0, SINCE_SPLIT)).unwrap();
     let vol = cols[0].as_materialized_series().struct_().unwrap().clone();
-    let reported = vol.field_by_name("variance_r").unwrap();
+    let reported = vol.field_by_name("var_r").unwrap();
     let reported = reported.f64().unwrap();
     let g = df.column("g").unwrap().str().unwrap();
     let started = |group: &str| {
@@ -1280,13 +1280,13 @@ fn krls_specs() -> Vec<Spec> {
 }
 
 /// The specs of `bank_bandit_anomaly`: grouped contextual bandits (`linucb`,
-/// `lints`, `eps_greedy`) and streaming anomaly detectors (`half_space_trees`,
+/// `lints`, `epsilon_greedy`) and streaming anomaly detectors (`half_space_trees`,
 /// `random_cut_forest` with shingling).
 fn bandit_anomaly_specs() -> Vec<Spec> {
     [
-        r#"{"name": "b_ucb", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "l2": 1.0, "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "clock": "t", "half_life": 20.0, "gap_cap": 50.0, "group": "g"}"#,
-        r#"{"name": "b_ts", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "lints", "alpha": 0.5, "l2": 1.0, "seed": 11}, "targets": ["y", "arm"], "features": ["x0", "x1"], "clock": "t", "half_life": 20.0, "gap_cap": 50.0, "group": "g"}"#,
-        r#"{"name": "b_eps", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "eps_greedy", "epsilon": 0.2, "l2": 1.0, "seed": 13}, "targets": ["y", "arm"], "features": ["x0", "x1"], "clock": "t", "half_life": 20.0, "gap_cap": 50.0, "group": "g"}"#,
+        r#"{"name": "b_ucb", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "ridge": 1.0, "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "clock": "t", "half_life": 20.0, "gap_cap": 50.0, "group": "g"}"#,
+        r#"{"name": "b_ts", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "lints", "alpha": 0.5, "ridge": 1.0, "seed": 11}, "targets": ["y", "arm"], "features": ["x0", "x1"], "clock": "t", "half_life": 20.0, "gap_cap": 50.0, "group": "g"}"#,
+        r#"{"name": "b_eps", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "epsilon_greedy", "epsilon": 0.2, "ridge": 1.0, "seed": 13}, "targets": ["y", "arm"], "features": ["x0", "x1"], "clock": "t", "half_life": 20.0, "gap_cap": 50.0, "group": "g"}"#,
         r#"{"name": "hst", "model": {"type": "half_space_trees", "n_trees": 3, "height": 3, "window_rows": 10, "limits": {"x0": [-3.0, 3.0], "x1": [-3.0, 3.0]}, "seed": 5}, "targets": ["x0"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 50.0, "group": "g"}"#,
         r#"{"name": "rcf", "model": {"type": "random_cut_forest", "n_trees": 3, "tree_size": 12, "shingle_size": 2, "seed": 9}, "targets": ["x0"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 50.0, "group": "g"}"#,
     ]
@@ -4194,6 +4194,19 @@ fn same_within(what: &str, got: &DataFrame, want: &DataFrame, tol: f64, within: 
 /// fields that move (none: the whole column), and the bound.
 type Within = (&'static str, &'static [&'static str], f64);
 
+/// A withheld reason renamed since a set was frozen, by its old name and its
+/// new one (PLAN 589). The code a state's last row keeps is a name's
+/// position, which a rename leaves where it was, so a frozen output's old
+/// name reads as the new one.
+const RENAMED_REASONS: &[(&str, &str)] = &[("input_negative", "feature_negative")];
+
+fn current_reason(name: &str) -> &str {
+    RENAMED_REASONS
+        .iter()
+        .find(|(old, _)| *old == name)
+        .map_or(name, |&(_, new)| new)
+}
+
 fn same_series(what: &str, got: &Series, want: &Series, tol: f64) {
     // `withheld_reason`'s names only ever grow at the end -- the code a
     // state's last row keeps is a name's position, so a new reason takes
@@ -4202,7 +4215,7 @@ fn same_series(what: &str, got: &Series, want: &Series, tol: f64) {
     // compared by name.
     if let (DataType::Enum(g, _), DataType::Enum(w, _)) = (got.dtype(), want.dtype()) {
         let gc: Vec<&str> = g.categories().values_iter().collect();
-        let wc: Vec<&str> = w.categories().values_iter().collect();
+        let wc: Vec<&str> = w.categories().values_iter().map(current_reason).collect();
         assert!(
             wc.len() <= gc.len() && gc[..wc.len()] == wc[..],
             "{what}: the frozen names {wc:?} are not the start of {gc:?}"
@@ -4211,7 +4224,14 @@ fn same_series(what: &str, got: &Series, want: &Series, tol: f64) {
             got.cast(&DataType::String).unwrap(),
             want.cast(&DataType::String).unwrap(),
         );
-        assert!(gs.equals_missing(&ws), "{what}: {gs:?} against {ws:?}");
+        let names = |s: &Series| -> Vec<Option<String>> {
+            s.str()
+                .unwrap()
+                .iter()
+                .map(|v| v.map(|v| current_reason(v).to_owned()))
+                .collect()
+        };
+        assert!(names(&gs) == names(&ws), "{what}: {gs:?} against {ws:?}");
         return;
     }
     // A struct by its fields' names, each field then by its own dtype, so
@@ -4748,7 +4768,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     want
                 };
                 let want = whole_at_the_end_of_the_input(f.name, name, &want, &from_ipc(now));
-                let want = if old_scale {
+                // A group new after the load is admitted to its refit under
+                // this build's rule, whatever the kept schema: from 72 a
+                // finished refit returns its reservation (PLAN 584-tr).
+                let want = if old_scale || (schema < 72 && name == "summary") {
                     new_after_load(f.name, name, &from_ipc(f.input), &want, &from_ipc(now))
                 } else {
                     want
@@ -5305,8 +5328,13 @@ fn whole_at_the_end_of_the_input(
 /// rule moved since the kept schema (`kept_scale_rule`) its rows are held
 /// to the current fixture's numbers: `bank_refit`'s group `e`, from row
 /// 72 of the 96, whose MAD before its refit is read exactly from its
-/// buffer, where the 64 build read the sketch.
-const NEW_AFTER_LOAD: &[(&str, &str, &[&str])] = &[("bank_refit", "g", &["e"])];
+/// buffer, where the 64 build read the sketch. Its row of the summary too,
+/// in `bank_refit` and `bank_refit_64` of every schema before 72 (PLAN
+/// 584-tr): `a`'s refit has run before `e` arrives and returned its
+/// reservation, so `e` refits, where those builds kept `a`'s reservation
+/// for the bank's life and gave `e`'s refit up.
+const NEW_AFTER_LOAD: &[(&str, &str, &[&str])] =
+    &[("bank_refit", "g", &["e"]), ("bank_refit_64", "g", &["e"])];
 
 /// `want`, a kept fixture's frame `frame` (with [`moved_since`] applied),
 /// with the rows of the groups [`NEW_AFTER_LOAD`] names for kind `kind`
@@ -5322,10 +5350,11 @@ fn new_after_load(
     let Some((_, col, groups)) = NEW_AFTER_LOAD.iter().find(|(k, _, _)| *k == kind) else {
         return want.clone();
     };
-    if frame != "fit_predict" {
-        return want.clone();
-    }
-    let keys = input.column(col).unwrap().str().unwrap();
+    let keys = match frame {
+        "fit_predict" => input.column(col).unwrap().str().unwrap(),
+        "summary" => want.column("group").unwrap().str().unwrap(),
+        _ => return want.clone(),
+    };
     let new: BooleanChunked = keys
         .iter()
         .map(|g| Some(g.is_some_and(|g| groups.contains(&g))))
@@ -5393,3 +5422,27 @@ mod extra;
 #[path = "state_fixtures_extra/step_back.rs"]
 mod step_back_fixtures;
 use extra::dir;
+
+/// The `with_windows_profile_units` fixture freezes a harmonic variance's
+/// `G₂` beside its Gram (hard rule 5: a new form held non-empty): one
+/// harmonic, three terms, so each Gram's `g` holds `G`'s six entries and
+/// `G₂`'s six after them, and `G₂`'s are above 0.
+#[test]
+fn the_profile_units_fixture_freezes_the_harmonic_variances_second_gram() {
+    if regenerating() {
+        return;
+    }
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "with_windows_profile_units")
+        .expect("the with_windows_profile_units fixture");
+    let v = rmpv::decode::read_value(&mut unhex(f.state).as_slice()).unwrap();
+    let mut all = Vec::new();
+    leaves(&v, "", &mut all);
+    let harm: Vec<_> = all.iter().filter(|(p, _)| p.contains(".harm.")).collect();
+    assert!(
+        harm.iter()
+            .any(|(p, v)| p.ends_with(".g.11") && v.as_f64().is_some_and(|x| x > 0.0)),
+        "no harmonic Gram holds G₂ in the file"
+    );
+}

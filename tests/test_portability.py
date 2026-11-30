@@ -37,7 +37,7 @@ REASON_DTYPE = pl.Enum(
         "scale_ratio_moved",
         "not_separated",
         "level_beyond_sample",
-        "input_negative",
+        "feature_negative",
     ]
 )
 
@@ -387,6 +387,10 @@ class TestOutputSchemaStability:
         ("krls", {"features": ["x0", "x1"], "max_atoms": 20}),
         ("vector_ar", {"features": ["x0", "x1"], "lags": 2}),
         ("hoeffding_tree_regressor", {"features": ["x0", "x1"], "half_life": None}),
+        (
+            "sarima",
+            {"features": ["x0", "x1"], "order": (1, 0, 0), "half_life": None, "max_se": 1e3},
+        ),
     ]
 
     @pytest.mark.parametrize(("model", "kw"), _ALL_MODELS, ids=[m for m, _ in _ALL_MODELS])

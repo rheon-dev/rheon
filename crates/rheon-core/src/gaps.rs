@@ -233,12 +233,22 @@ impl Cross {
     /// The all-row mean and weight take the row, after every target has read
     /// it. The weight by `EwCov::update`'s recursion.
     pub(crate) fn advance(&mut self, z: &[f64], lam: f64, w: f64, b: f64) {
+        debug_assert_eq!(b.to_bits(), self.share(lam, w).to_bits());
         if b > 0.0 {
             use crate::comp::dev;
             // The history's share, for a history the decay all but forgot
             // (`crate::comp::step_toward`; review 2026-11-23, REG-7).
+            //
+            // `b` is the row's share over the same sum, `w/(λW + w)`, so the
+            // history keeps less than half only where `b` is at least a
+            // half, and `a` is formed only there: a division a row saved,
+            // the branch taken as before (task 583).
             let carried = lam * self.w;
-            let a = carried / (carried + w);
+            let a = if b >= 0.5 {
+                carried / (carried + w)
+            } else {
+                1.0
+            };
             if a < crate::comp::FORGOTTEN {
                 let u: Vec<f64> = (0..z.len())
                     .map(|i| dev(z[i], self.m[i], self.m_lo[i]))

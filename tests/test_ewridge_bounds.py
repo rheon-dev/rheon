@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 import pytest
-from scipy.optimize import Bounds, LinearConstraint, minimize
+from scipy.optimize import Bounds, LinearConstraint, brentq, minimize
 
 import ledger
 import rheon
@@ -31,6 +31,157 @@ def _decay_weights(
     return weights.astype(float) * np.power(0.5, dt / half_life)
 
 
+def _box_sum_qp(
+    h: np.ndarray,
+    c: np.ndarray,
+    lo: np.ndarray,
+    hi: np.ndarray,
+    coef_sum: float | None,
+) -> np.ndarray:
+    """``min 0.5 b' H b - c' b`` over ``lo <= b <= hi`` and ``sum(b) = coef_sum``, by SciPy.
+
+    SciPy computes the solution; this only checks it. SLSQP runs on the
+    equilibrated, normalized problem from a feasible start: the unconstrained
+    solution, projected onto the box and the sum. Its own stopping flag is not
+    the judge: on a well-conditioned problem it can stop at the optimum and
+    still report a line-search failure ("Positive directional derivative for
+    linesearch", seen on CI's Linux builds of SciPy and reproduced here on
+    most perturbations of one test's problem), and on another BLAS it can
+    report success short of it. So each candidate it gives, and trust-constr's
+    where SLSQP's does not satisfy the KKT conditions, is first polished on its
+    own active set (the coordinates at a bound held there, the equality-
+    constrained stationarity system on the rest solved by ``numpy.linalg``),
+    and the oracle asserts the KKT conditions themselves, to rounding.
+    """
+    scale = np.sqrt(np.maximum(np.diag(h), 0.0))
+    scale = np.where(scale > 0.0, scale, 1.0)
+    h_s = h / np.outer(scale, scale)
+    c_s = c / scale
+    # Normalize the objective's scale so SLSQP's line search stays well-conditioned.
+    obj_norm = max(
+        1.0, float(np.linalg.norm(c_s, ord=np.inf)), float(np.linalg.norm(h_s, ord=np.inf))
+    )
+    h_n = h_s / obj_norm
+    c_n = c_s / obj_norm
+
+    def objective(u: np.ndarray) -> tuple[float, np.ndarray]:
+        return 0.5 * float(u @ (h_n @ u)) - float(c_n @ u), h_n @ u - c_n
+
+    # A feasible start near the optimum: the unconstrained solution (least
+    # squares where H is singular), shifted by a common `mu` and clipped to
+    # the box, with `mu` the root that meets the sum (the sum is monotone in it).
+    b_free = np.linalg.lstsq(h, c, rcond=None)[0]
+    if coef_sum is None:
+        b0 = np.clip(b_free, lo, hi)
+    else:
+        target = float(coef_sum)
+
+        def excess(mu: float) -> float:
+            return float(np.sum(np.clip(b_free + mu, lo, hi))) - target
+
+        span = 1.0 + float(np.max(np.abs(b_free))) + abs(target)
+        mu_lo, mu_hi = -span, span
+        while excess(mu_lo) > 0.0:
+            mu_lo *= 2.0
+        while excess(mu_hi) < 0.0:
+            mu_hi *= 2.0
+        b0 = np.clip(b_free + brentq(excess, mu_lo, mu_hi, xtol=1e-15), lo, hi)
+    u0 = b0 * scale
+
+    bounds_s = [
+        (
+            None if np.isneginf(a) else float(a * sc),
+            None if np.isposinf(b) else float(b * sc),
+        )
+        for a, b, sc in zip(lo, hi, scale, strict=True)
+    ]
+    cons_s = []
+    if coef_sum is not None:
+        a_eq = 1.0 / scale
+        cons_s.append(
+            {
+                "type": "eq",
+                "fun": lambda u, a=a_eq, s=float(coef_sum): float(a @ u - s),
+                "jac": lambda _u, a=a_eq: a,
+            }
+        )
+
+    def polish(b: np.ndarray) -> np.ndarray:
+        """Solve the KKT system exactly on the active set ``b`` reads."""
+        tol_b = 1e-8 * (1.0 + np.abs(b))
+        at_lo = np.isfinite(lo) & (b <= lo + tol_b)
+        at_hi = np.isfinite(hi) & (b >= hi - tol_b) & ~at_lo
+        fixed = at_lo | at_hi
+        free = ~fixed
+        out = np.where(at_lo, lo, np.where(at_hi, hi, b))
+        nf = int(np.sum(free))
+        if nf == 0:
+            return out
+        rhs = c[free] - h[np.ix_(free, fixed)] @ out[fixed]
+        if coef_sum is None:
+            out[free] = np.linalg.lstsq(h[np.ix_(free, free)], rhs, rcond=None)[0]
+            return out
+        # [H_FF  -1] [b_F]   [c_F - H_FA b_A      ]
+        # [1'     0] [mu ] = [coef_sum - sum(b_A) ]
+        kkt = np.zeros((nf + 1, nf + 1))
+        kkt[:nf, :nf] = h[np.ix_(free, free)]
+        kkt[:nf, nf] = -1.0
+        kkt[nf, :nf] = 1.0
+        sol = np.linalg.lstsq(
+            kkt, np.append(rhs, float(coef_sum) - float(np.sum(out[fixed]))), rcond=None
+        )[0]
+        out[free] = sol[:nf]
+        return out
+
+    def best(b: np.ndarray) -> tuple[np.ndarray, float]:
+        raw = np.clip(b, lo, hi)
+        cands = [raw, polish(raw)]
+        errs = [_kkt_error(h, c, lo, hi, coef_sum, v) for v in cands]
+        i = int(np.argmin(errs))
+        return cands[i], errs[i]
+
+    res = minimize(
+        objective,
+        u0,
+        method="SLSQP",
+        jac=True,
+        bounds=bounds_s,
+        constraints=cons_s,
+        options={"ftol": 1e-13, "maxiter": 1500},
+    )
+    sol, err = best(res.x / scale)
+    if err > _QP_KKT_TOL:
+        tc_cons = (
+            [LinearConstraint(np.asarray(1.0 / scale)[None, :], float(coef_sum), float(coef_sum))]
+            if coef_sum is not None
+            else ()
+        )
+        tc_bounds = Bounds(
+            np.where(np.isneginf(lo), -np.inf, lo * scale),
+            np.where(np.isposinf(hi), np.inf, hi * scale),
+        )
+        res = minimize(
+            objective,
+            u0,
+            method="trust-constr",
+            jac=True,
+            hess=lambda _u: h_n,
+            bounds=tc_bounds,
+            constraints=tc_cons,
+            options={"gtol": 1e-12, "xtol": 1e-13, "maxiter": 2000},
+        )
+        tc_sol, tc_err = best(res.x / scale)
+        if tc_err < err:
+            sol, err = tc_sol, tc_err
+    assert err <= _QP_KKT_TOL, f"the SciPy QP oracle did not converge: KKT residual {err:.3e}"
+    return sol
+
+
+# The oracle's own KKT residual, as `_kkt_error` scales it: its polish solves
+# the KKT system to rounding, so a residual this large is a wrong active set.
+_QP_KKT_TOL = 1e-11
+
+
 def _scipy_ridge_qp(
     x: np.ndarray,
     y: np.ndarray,
@@ -50,6 +201,8 @@ def _scipy_ridge_qp(
 
     Computes the exact weighted ridge objective directly from ``(x, y, row_w)``
     without calling any ``rheon`` code, returning ``(coef, optimal_obj)``.
+    The bounded problem in the slopes is ``_box_sum_qp``'s, which asserts it
+    converged by the KKT conditions.
     """
     n, k = x.shape
     w_sum = float(np.sum(row_w))
@@ -73,38 +226,19 @@ def _scipy_ridge_qp(
         c = z.T @ (row_w * y)
         if coef_prior is not None:
             c = c + prior_scale * ridge * coef_prior
-        bounds = ([(None, None)] if fit_intercept else []) + [
-            (None if np.isneginf(a) else float(a), None if np.isposinf(b) else float(b))
-            for a, b in zip(lo, hi, strict=True)
-        ]
-        off = 1 if fit_intercept else 0
-        cons = []
-        if coef_sum is not None:
-            s_target = float(coef_sum)
-            a_eq = np.zeros(d)
-            a_eq[off:] = 1.0
-            cons.append(
-                {
-                    "type": "eq",
-                    "fun": lambda v, a=a_eq, s=s_target: float(a @ v - s),
-                    "jac": lambda _v, a=a_eq: a,
-                }
-            )
-        x0 = np.zeros(d)
-        if coef_sum is not None:
-            x0[off:] = coef_sum / k
-        x0[off:] = np.clip(x0[off:], lo, hi)
-        res = minimize(
-            lambda v: (0.5 * float(v @ (h @ v)) - float(c @ v), h @ v - c),
-            x0,
-            method="SLSQP",
-            jac=True,
-            bounds=bounds,
-            constraints=cons,
-            options={"ftol": 1e-15, "maxiter": 1000},
-        )
-        assert res.success, f"SLSQP failed: {res.message}"
-        return res.x, float(res.fun)
+        if fit_intercept:
+            # The intercept is unbounded, so it is eliminated exactly: at any
+            # slopes `b` its best value is `(c_0 - h_0s b) / h_00`, which leaves
+            # the slopes' problem with the Schur complement of `h_00`.
+            h00 = float(h[0, 0])
+            h_s0 = h[1:, 0]
+            h_r = h[1:, 1:] - np.outer(h_s0, h_s0) / h00
+            c_r = c[1:] - h_s0 * (float(c[0]) / h00)
+            slopes = _box_sum_qp(h_r, c_r, lo, hi, coef_sum)
+            coef = np.concatenate([[(float(c[0]) - float(h_s0 @ slopes)) / h00], slopes])
+        else:
+            coef = _box_sum_qp(h, c, lo, hi, coef_sum)
+        return coef, 0.5 * float(coef @ (h @ coef)) - float(c @ coef)
 
     if fit_intercept:
         mx = w_norm @ x
@@ -127,74 +261,7 @@ def _scipy_ridge_qp(
         slope_prior = coef_prior[1:] if fit_intercept else coef_prior
         c = c + pen * slope_prior
 
-    # Equilibrate for SciPy SLSQP numerical stability on extreme feature scales.
-    scale = np.sqrt(np.maximum(np.diag(h), 0.0))
-    scale = np.where(scale > 0.0, scale, 1.0)
-    h_s = h / np.outer(scale, scale)
-    c_s = c / scale
-    bounds_s = [
-        (
-            None if np.isneginf(a) else float(a * sc),
-            None if np.isposinf(b) else float(b * sc),
-        )
-        for a, b, sc in zip(lo, hi, scale, strict=True)
-    ]
-    cons_s = []
-    if coef_sum is not None:
-        s_target = float(coef_sum)
-        a_eq = 1.0 / scale
-        cons_s.append(
-            {
-                "type": "eq",
-                "fun": lambda u, a=a_eq, s=s_target: float(a @ u - s),
-                "jac": lambda _u, a=a_eq: a,
-            }
-        )
-
-    # Feasible initial guess in original units, then scaled.
-    b0_init = np.zeros(k)
-    if coef_sum is not None:
-        b0_init[:] = coef_sum / k
-    b0_init = np.clip(b0_init, lo, hi)
-    u0 = b0_init * scale
-
-    # Normalize objective scale so SLSQP's Fortran line search stays well-conditioned.
-    obj_norm = max(
-        1.0, float(np.linalg.norm(c_s, ord=np.inf)), float(np.linalg.norm(h_s, ord=np.inf))
-    )
-    h_n = h_s / obj_norm
-    c_n = c_s / obj_norm
-    res = minimize(
-        lambda u: (0.5 * float(u @ (h_n @ u)) - float(c_n @ u), h_n @ u - c_n),
-        u0,
-        method="SLSQP",
-        jac=True,
-        bounds=bounds_s,
-        constraints=cons_s,
-        options={"ftol": 1e-13, "maxiter": 1500},
-    )
-    if not res.success:
-        tc_cons = (
-            [LinearConstraint(np.asarray(1.0 / scale)[None, :], float(coef_sum), float(coef_sum))]
-            if coef_sum is not None
-            else ()
-        )
-        tc_bounds = Bounds(
-            np.where(np.isneginf(lo), -np.inf, lo * scale),
-            np.where(np.isposinf(hi), np.inf, hi * scale),
-        )
-        res = minimize(
-            lambda u: (0.5 * float(u @ (h_n @ u)) - float(c_n @ u), h_n @ u - c_n),
-            u0,
-            method="trust-constr",
-            jac=True,
-            hess=lambda _u: h_n,
-            bounds=tc_bounds,
-            constraints=tc_cons,
-            options={"gtol": 1e-12, "xtol": 1e-13, "maxiter": 2000},
-        )
-    assert res.success, f"SciPy QP failed: {res.message}"
-    slopes = np.clip(res.x / scale, lo, hi)
+    slopes = _box_sum_qp(h, c, lo, hi, coef_sum)
     obj = 0.5 * float(slopes @ (h @ slopes)) - float(c @ slopes)
     if fit_intercept:
         b0 = my - float(mx @ slopes)

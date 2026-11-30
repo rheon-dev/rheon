@@ -23,7 +23,7 @@ def half_space_trees(
     height: int = 8,
     window_rows: int = 250,
     limits: Mapping[str, Sequence[float]] | None = None,
-    seed: int = 0,
+    seed: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Streaming Half-Space Trees unsupervised anomaly detector.
@@ -61,7 +61,8 @@ def half_space_trees(
         to ``(0.0, 1.0)``. Keys not present in ``features`` are refused.
     ``seed``
         Non-negative integer seed for the counter-based Philox4x64-10 draw
-        stream that builds the trees. Default ``0``.
+        stream that builds the trees. Default ``None``, which is 0, so a run draws
+        the same trees every time.
     ``max_state_bytes``
         Maximum serialized state size in bytes per group, at most 64 MiB.
         Default 2 MiB (``2_097_152``). Enforced eagerly from
@@ -188,7 +189,7 @@ def random_cut_forest(
     n_trees: int = 40,
     tree_size: int = 256,
     shingle_size: int = 1,
-    seed: int = 0,
+    seed: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Streaming Robust Random Cut Forest unsupervised anomaly detector.
@@ -226,7 +227,8 @@ def random_cut_forest(
         ``shingle_size`` consecutive rows are present.
     ``seed``
         Non-negative integer seed for the counter-based Philox4x64-10 draw
-        stream that samples cuts. Default ``0``.
+        stream that samples cuts. Default ``None``, which is 0, so a run draws
+        the same cuts every time.
     ``max_state_bytes``
         Maximum serialized state size in bytes per group, at most 64 MiB.
         Default 9 MiB (``9_437_184``). Checked eagerly from ``n_trees``,

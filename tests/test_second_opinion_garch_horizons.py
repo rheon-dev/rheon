@@ -101,7 +101,7 @@ def _series(vol: str, n: int, seed: int) -> np.ndarray:
 
 def _bank(vol: str, ys: np.ndarray, forecast_rows: list[int] = HORIZONS, **kw) -> pl.DataFrame:
     spec = rp.spec.garch(
-        "m", targets=["y"], vol=vol, start_rows=N0, forecast_rows=forecast_rows, coef_every=0, **kw
+        "m", targets=["y"], vol=vol, warm_rows=N0, forecast_rows=forecast_rows, coef_every=0, **kw
     )
     return rp.ModelBank([spec]).fit_predict(pl.DataFrame({"y": ys})).unnest("m")
 
@@ -124,7 +124,7 @@ def _ulps(got: float, want: float) -> float:
 def test_the_forecasts_are_archs_analytic_forecast(vol):
     ys = _series(vol, 2600, 559)
     out = _bank(vol, ys, **({"truncation": 1000} if vol == "figarch" else {}))
-    var = out["variance_y"].fill_null(1.0).to_numpy()
+    var = out["var_y"].fill_null(1.0).to_numpy()
     coef = out["coef"].to_list()
     worst = 0.0
     for t in ROWS:
@@ -137,16 +137,16 @@ def test_the_forecasts_are_archs_analytic_forecast(vol):
         bounds = np.column_stack([np.zeros(t), np.full(t, np.inf)])
         fc = proc._analytic_forecast(theta, resids, 1.0, bounds, t - 1, max(HORIZONS)).forecasts
         for h in HORIZONS:
-            got = out[f"variance_h{h}_y"][t]
+            got = out[f"var_h{h}_y"][t]
             want = float(fc[0, h - 1])
             worst = max(worst, _ulps(got, want))
             assert _ulps(got, want) <= _bound(vol, h), (vol, t, h, got, want)
             want_sum = math.fsum(fc[0, :h])
-            got_sum = out[f"variance_sum_h{h}_y"][t]
+            got_sum = out[f"var_sum_h{h}_y"][t]
             assert _ulps(got_sum, want_sum) <= _bound(vol, h), (vol, t, h, got_sum, want_sum)
         # horizon 1 is the row's own variance, and arch's h.1 from row t - 1
-        assert out["variance_h1_y"][t] == out["variance_y"][t]
-        assert _ulps(out["variance_y"][t], float(fc[0, 0])) <= _bound(vol, 1)
+        assert out["var_h1_y"][t] == out["var_y"][t]
+        assert _ulps(out["var_y"][t], float(fc[0, 0])) <= _bound(vol, 1)
     print(f"{vol}: worst gap to arch, {worst:.1f} units in the last place")
 
 
@@ -154,7 +154,7 @@ def _egarch_against_simulation(draws: int, seed: int, resolve: bool) -> None:
     ys = _series("egarch", 2600, 560)
     hs = [1, 2, 3, 5, 10]
     out = _bank("egarch", ys, forecast_rows=hs)
-    var = out["variance_y"].fill_null(1.0).to_numpy()
+    var = out["var_y"].fill_null(1.0).to_numpy()
     coef = out["coef"].to_list()
     gen = np.random.default_rng(seed)
     for t in ROWS:
@@ -171,9 +171,9 @@ def _egarch_against_simulation(draws: int, seed: int, resolve: bool) -> None:
         se = paths.std(axis=0, ddof=1) / math.sqrt(draws)
         ln_mean = np.log(paths).mean(axis=0)
         # the first step is no draw: the row's own variance, by arch's ln and exp
-        assert _ulps(out["variance_y"][t], float(mean[0])) <= ULPS, t
+        assert _ulps(out["var_y"][t], float(mean[0])) <= ULPS, t
         for h in hs[1:]:
-            got = out[f"variance_h{h}_y"][t]
+            got = out[f"var_h{h}_y"][t]
             assert abs(got - mean[h - 1]) <= 4 * se[h - 1], (t, h, got, mean[h - 1], se[h - 1])
             if resolve:
                 # the draws resolve the convexity: exp(E ln s) lies far outside

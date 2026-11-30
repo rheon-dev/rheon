@@ -200,7 +200,7 @@ def bank_run(form: str, r: np.ndarray, targeting: bool = False):  # noqa: ANN201
         "g", targets=["r"], vol=vol, dist=dist, variance_targeting=targeting, coef_every=0
     )
     out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"r": r})).unnest("g")
-    pred = out["variance_r"].to_numpy().astype(float)
+    pred = out["var_r"].to_numpy().astype(float)
     coef = out["coef"].to_list()
     before = [None] + coef[:-1]
     return pred, before, np.asarray(coef[-1], dtype=float)
@@ -596,7 +596,7 @@ def best_in_set(am, a: np.ndarray, b: np.ndarray, starts: list[np.ndarray]) -> f
 
 
 def start_of(truth: str, form: str, r: np.ndarray, start: int) -> dict:
-    """The bank's start on `r` with `start_rows=start`: the reason its first
+    """The bank's start on `r` with `warm_rows=start`: the reason its first
     fit gave the row after it, the row it first reported on, and, where it
     reported, its fit against the best on the start's own rows by `arch`'s
     likelihood: `short`, `arch`'s own fits (from its default start and from
@@ -605,9 +605,9 @@ def start_of(truth: str, form: str, r: np.ndarray, start: int) -> dict:
     the set from the start's fit and from each of `arch`'s) less the start's
     fit; and whether `arch`'s best fit is in the bank's set."""
     vol, dist = vol_dist(truth, form)
-    spec = rp.spec.garch("g", targets=["r"], vol=vol, dist=dist, start_rows=start, coef_every=0)
+    spec = rp.spec.garch("g", targets=["r"], vol=vol, dist=dist, warm_rows=start, coef_every=0)
     out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"r": r})).unnest("g")
-    var = out["variance_r"].to_numpy().astype(float)
+    var = out["var_r"].to_numpy().astype(float)
     reason = out["withheld_reason"].cast(pl.String).to_list()
     got = {"first": reason[start], "n0": None, "short": None}
     if not np.isfinite(var).any():
@@ -876,7 +876,7 @@ def test_figarchs_wait_is_arch_likelihood_ratio_test():
         if abs(lr - LR_CUT["figarch"]) < 0.5 or not within_set(a, b, theta):
             continue
         clear.append((truth, lr))
-        spec = rp.spec.garch("g", targets=["r"], vol="figarch", start_rows=2000)
+        spec = rp.spec.garch("g", targets=["r"], vol="figarch", warm_rows=2000)
         out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"r": r})).unnest("g")
         waits = out["withheld_reason"].cast(pl.String)[2000] == "not_identified"
         if waits != (lr < LR_CUT["figarch"]):
@@ -905,9 +905,9 @@ def test_a_weighted_start_is_the_weighted_likelihoods_optimum(seed):
     the weights are read."""
     r = series_of("hi", "garch", 2001, seed)
     w = np.random.default_rng([578, seed]).choice([0.5, 1.0, 2.0, 4.0], len(r))
-    spec = rp.spec.garch("g", targets=["r"], weight="w", start_rows=2000, coef_every=0)
+    spec = rp.spec.garch("g", targets=["r"], weight="w", warm_rows=2000, coef_every=0)
     out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"r": r, "w": w})).unnest("g")
-    var = out["variance_r"].to_numpy().astype(float)
+    var = out["var_r"].to_numpy().astype(float)
     assert np.isfinite(var[2000]) and not np.isfinite(var[:2000]).any()
     theta = np.asarray(out["coef"].to_list()[1999], dtype=float)
     rows, ws = r[:2000], w[:2000]

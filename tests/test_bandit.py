@@ -84,16 +84,16 @@ def _mabwiser_scores(
     features: list[str],
     policy: str,
     alpha: float = 1.0,
-    l2: float = 1.0,
+    ridge: float = 1.0,
     fit_intercept: bool = True,
 ) -> dict[str, np.ndarray]:
     """Row-by-row out-of-sample per-arm scores from ``mabwiser.mab.MAB``."""
     X = np.column_stack([df[f].to_numpy() for f in features])
     Z = np.column_stack([np.ones(len(df)), X]) if fit_intercept else X
     lp = (
-        LearningPolicy.LinUCB(alpha=alpha, l2_lambda=l2)
+        LearningPolicy.LinUCB(alpha=alpha, l2_lambda=ridge)
         if policy == "linucb"
-        else LearningPolicy.LinGreedy(epsilon=0.0, l2_lambda=l2)
+        else LearningPolicy.LinGreedy(epsilon=0.0, l2_lambda=ridge)
     )
     mab = MAB(arms=arms, learning_policy=lp, seed=0)
     # Initialize per-arm models before row 0 so predict_expectations works
@@ -128,7 +128,7 @@ class TestAgainstMabwiser:
             features=["x0", "x1", "x2"],
             policy="linucb",
             alpha=alpha,
-            l2=1.0,
+            ridge=1.0,
             fit_intercept=fit_intercept,
             half_life=float("inf"),
         )
@@ -139,7 +139,7 @@ class TestAgainstMabwiser:
             features=["x0", "x1", "x2"],
             policy="linucb",
             alpha=alpha,
-            l2=1.0,
+            ridge=1.0,
             fit_intercept=fit_intercept,
         )
         for a in ARMS:
@@ -153,11 +153,11 @@ class TestAgainstMabwiser:
         assert np.allclose(out["score"].to_numpy(), score_mat[np.arange(len(df)), want_idx], atol=0)
 
     def test_linucb_l2_matches_mabwiser_after_every_arm_seen(self) -> None:
-        """At ``l2 != 1.0``, mabwiser's ``_RidgeRegression.init`` sets
-        ``A_inv = l2 * I`` instead of ``(1 / l2) * I`` until an arm's first
+        """At ``ridge != 1.0``, mabwiser's ``_RidgeRegression.init`` sets
+        ``A_inv = ridge * I`` instead of ``(1 / ridge) * I`` until an arm's first
         observation; once every arm has learned once, both agree to round-off."""
         df = _frame(100, seed=2)
-        l2 = 2.5
+        ridge = 2.5
         spec = rp.spec.bandit(
             "b",
             arm="action",
@@ -166,7 +166,7 @@ class TestAgainstMabwiser:
             features=["x0", "x1", "x2"],
             policy="linucb",
             alpha=1.1,
-            l2=l2,
+            ridge=ridge,
             half_life=float("inf"),
         )
         out = rp.ModelBank([spec]).fit_predict(df).unnest("b")
@@ -176,7 +176,7 @@ class TestAgainstMabwiser:
             features=["x0", "x1", "x2"],
             policy="linucb",
             alpha=1.1,
-            l2=l2,
+            ridge=ridge,
             fit_intercept=True,
         )
         seen: set[str] = set()
@@ -200,9 +200,9 @@ class TestAgainstMabwiser:
             arms=ARMS,
             reward="r",
             features=["x0", "x1", "x2"],
-            policy="eps_greedy",
+            policy="epsilon_greedy",
             epsilon=eps,
-            l2=1.0,
+            ridge=1.0,
             seed=7,
             half_life=float("inf"),
         )
@@ -211,8 +211,8 @@ class TestAgainstMabwiser:
             df,
             arms=ARMS,
             features=["x0", "x1", "x2"],
-            policy="eps_greedy",
-            l2=1.0,
+            policy="epsilon_greedy",
+            ridge=1.0,
             fit_intercept=True,
         )
         for a in ARMS:
@@ -221,7 +221,7 @@ class TestAgainstMabwiser:
         score_mat = np.column_stack([out[f"score_{a}"].to_numpy() for a in ARMS])
         greedy_arm = [ARMS[i] for i in np.argmax(score_mat, axis=1)]
         chosen_arm = out["arm"].to_list()
-        probs = out["prob"].to_numpy()
+        probs = out["p_arm"].to_numpy()
         p_greedy = 1.0 - eps + eps / len(ARMS)
         p_other = eps / len(ARMS)
         for i, (c, g, p) in enumerate(zip(chosen_arm, greedy_arm, probs, strict=True)):
@@ -235,10 +235,10 @@ class TestAgainstMabwiser:
 
 
 class TestPoliciesAndPhilox:
-    @pytest.mark.parametrize("policy", ["linucb", "lints", "eps_greedy"])
+    @pytest.mark.parametrize("policy", ["linucb", "lints", "epsilon_greedy"])
     def test_predict_matches_step_bit_for_bit_on_every_row(self, policy: str) -> None:
         df = _frame(60, seed=4)
-        extra = {"epsilon": 0.25} if policy == "eps_greedy" else {"alpha": 1.2}
+        extra = {"epsilon": 0.25} if policy == "epsilon_greedy" else {"alpha": 1.2}
         spec = rp.spec.bandit(
             "b",
             arm="action",
@@ -259,13 +259,13 @@ class TestPoliciesAndPhilox:
             assert pred["arm"].to_list() == step["arm"].to_list()
             for col in ["score", *(f"score_{a}" for a in ARMS)]:
                 assert np.array_equal(pred[col].to_numpy(), step[col].to_numpy())
-            if policy == "eps_greedy":
-                assert np.array_equal(pred["prob"].to_numpy(), step["prob"].to_numpy())
+            if policy == "epsilon_greedy":
+                assert np.array_equal(pred["p_arm"].to_numpy(), step["p_arm"].to_numpy())
 
-    @pytest.mark.parametrize("policy", ["linucb", "lints", "eps_greedy"])
+    @pytest.mark.parametrize("policy", ["linucb", "lints", "epsilon_greedy"])
     def test_zero_weight_leaves_state_and_draw_counter_identical(self, policy: str) -> None:
         df = _frame(40, seed=5)
-        extra = {"epsilon": 0.3} if policy == "eps_greedy" else {"alpha": 1.0}
+        extra = {"epsilon": 0.3} if policy == "epsilon_greedy" else {"alpha": 1.0}
         spec = rp.spec.bandit(
             "b",
             arm="action",
@@ -300,10 +300,10 @@ class TestPoliciesAndPhilox:
         assert np.array_equal(t1["score"].to_numpy(), t2["score"].to_numpy())
         assert np.array_equal(t1["weight_sum"].to_numpy(), t2["weight_sum"].to_numpy())
 
-    @pytest.mark.parametrize("policy", ["linucb", "lints", "eps_greedy"])
+    @pytest.mark.parametrize("policy", ["linucb", "lints", "epsilon_greedy"])
     def test_chunk_and_save_restore_invariance(self, policy: str) -> None:
         df = _frame(90, seed=6)
-        extra = {"epsilon": 0.2} if policy == "eps_greedy" else {"alpha": 1.0}
+        extra = {"epsilon": 0.2} if policy == "epsilon_greedy" else {"alpha": 1.0}
         spec = rp.spec.bandit(
             "b",
             arm="action",
@@ -391,7 +391,7 @@ class TestPoliciesAndPhilox:
         draws have mean ``z' beta_a`` and variance ``alpha^2 * z' A_a^-1 z``."""
         df = _frame(90, seed=8)
         alpha = 1.3
-        l2 = 1.5
+        ridge = 1.5
         query = df.slice(89, 1).drop("action", "r")
         train = df.slice(0, 89)
 
@@ -407,7 +407,7 @@ class TestPoliciesAndPhilox:
         for a in ARMS:
             mask = arm_arr == a
             Za, ra = Z[mask], r_arr[mask]
-            A = l2 * np.eye(Z.shape[1]) + Za.T @ Za
+            A = ridge * np.eye(Z.shape[1]) + Za.T @ Za
             A_inv = np.linalg.inv(A)
             beta = A_inv @ (Za.T @ ra)
             exact_mean[a] = float(z_q @ beta)
@@ -424,7 +424,7 @@ class TestPoliciesAndPhilox:
                 features=["x0", "x1", "x2"],
                 policy="lints",
                 alpha=alpha,
-                l2=l2,
+                ridge=ridge,
                 seed=seed,
                 half_life=float("inf"),
             )
@@ -440,7 +440,7 @@ class TestPoliciesAndPhilox:
             ratio = draws[a].var(ddof=1) / exact_var[a]
             assert 0.80 < ratio < 1.25, (a, ratio)
 
-    @pytest.mark.parametrize("policy", ["linucb", "lints", "eps_greedy"])
+    @pytest.mark.parametrize("policy", ["linucb", "lints", "epsilon_greedy"])
     def test_policies_recover_optimal_contextual_arm(self, policy: str) -> None:
         rng = np.random.default_rng(504_99)
         n_train, n_test = 600, 150
@@ -458,7 +458,7 @@ class TestPoliciesAndPhilox:
             }
         )
         test = pl.DataFrame({"x0": X[n_train:, 0], "x1": X[n_train:, 1]})
-        extra = {"epsilon": 0.05} if policy == "eps_greedy" else {"alpha": 0.25}
+        extra = {"epsilon": 0.05} if policy == "epsilon_greedy" else {"alpha": 0.25}
         spec = rp.spec.bandit(
             "b",
             arm="action",
@@ -540,7 +540,7 @@ class TestBankContractAndRefusals:
             reward="r",
             features=["x0", "x1"],
             policy="linucb",
-            l2=1.0,
+            ridge=1.0,
             half_life=float("inf"),
             min_weight=10.0,
             coef_every=0,
@@ -596,7 +596,7 @@ class TestBankContractAndRefusals:
         with pytest.raises(TypeError, match="targets"):
             rp.spec.bandit("b", targets=["r"], **base)  # type: ignore[call-arg]
         with pytest.raises(ValueError, match="alpha"):
-            rp.ModelBank([rp.spec.bandit("b", policy="eps_greedy", alpha=1.0, **base)])
+            rp.ModelBank([rp.spec.bandit("b", policy="epsilon_greedy", alpha=1.0, **base)])
         with pytest.raises(ValueError, match="epsilon"):
             rp.ModelBank([rp.spec.bandit("b", policy="linucb", epsilon=0.1, **base)])
         with pytest.raises(ValueError, match="epsilon"):
@@ -639,15 +639,15 @@ GRID_ROWS = 80
 
 GRID_FORMS: dict[str, tuple[dict[str, Any], float]] = {
     "linucb_intercept": (
-        {"policy": "linucb", "alpha": 0.75, "l2": 1.0, "fit_intercept": True},
+        {"policy": "linucb", "alpha": 0.75, "ridge": 1.0, "fit_intercept": True},
         5e-12,
     ),
     "linucb_no_intercept": (
-        {"policy": "linucb", "alpha": 1.25, "l2": 1.0, "fit_intercept": False},
+        {"policy": "linucb", "alpha": 1.25, "ridge": 1.0, "fit_intercept": False},
         5e-12,
     ),
     "eps_greedy_scores": (
-        {"policy": "eps_greedy", "epsilon": 0.15, "l2": 1.0, "fit_intercept": True},
+        {"policy": "epsilon_greedy", "epsilon": 0.15, "ridge": 1.0, "fit_intercept": True},
         5e-12,
     ),
 }
@@ -697,7 +697,7 @@ class TestFiftySeeds:
                 features=["x0", "x1", "x2"],
                 policy=cfg["policy"],
                 alpha=cfg.get("alpha", 1.0),
-                l2=cfg["l2"],
+                ridge=cfg["ridge"],
                 fit_intercept=cfg["fit_intercept"],
             )
             worst = max(float(np.max(np.abs(out[f"score_{a}"].to_numpy() - ref[a]))) for a in ARMS)

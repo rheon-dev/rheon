@@ -197,7 +197,7 @@ def _standard_errors(neg, th: np.ndarray) -> np.ndarray:  # noqa: ANN001
     return np.sqrt(np.diag(np.linalg.inv(h)))
 
 
-def _bank(vol: str, e: np.ndarray, x: np.ndarray, start_rows: int, dist: str = "normal") -> list:
+def _bank(vol: str, e: np.ndarray, x: np.ndarray, warm_rows: int, dist: str = "normal") -> list:
     df = pl.DataFrame({"y": e, "x1": x[:, 0], "x2": x[:, 1]})
     spec = rp.spec.garch(
         "m",
@@ -205,7 +205,7 @@ def _bank(vol: str, e: np.ndarray, x: np.ndarray, start_rows: int, dist: str = "
         features=["x1", "x2"],
         vol=vol,
         dist=dist,
-        start_rows=start_rows,
+        warm_rows=warm_rows,
         coef_every=0,
     )
     return rp.ModelBank([spec]).fit_predict(df).unnest("m")["coef"].to_list()

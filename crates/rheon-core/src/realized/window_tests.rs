@@ -24,7 +24,7 @@ fn cfg(n: usize) -> RealizedCfg {
         window_clock: None,
         closed: WindowClosed::Right,
         lm_window_rows: None,
-        lm_confidence: DEFAULT_LM_CONFIDENCE,
+        lm_alpha: DEFAULT_LM_ALPHA,
         max_state_bytes: None,
     }
 }
@@ -476,16 +476,16 @@ fn the_window_settings_are_checked() {
         "lm_window_rows must be at least 3",
     );
     refuse(
-        &|c| c.lm_confidence = 1.0,
-        "lm_confidence must be above 0 and below 1",
+        &|c| c.lm_alpha = 1.0,
+        "lm_alpha must be above 0 and below 1",
     );
     refuse(
-        &|c| c.lm_confidence = 0.0,
-        "lm_confidence must be above 0 and below 1",
+        &|c| c.lm_alpha = 0.0,
+        "lm_alpha must be above 0 and below 1",
     );
     let mut c = cfg(1);
     c.lm_window_rows = Some(3);
-    c.lm_confidence = 0.5;
+    c.lm_alpha = 0.5;
     c.window_rows = Some(1);
     assert!(Realized::new(c).is_ok());
 }

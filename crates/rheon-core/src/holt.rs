@@ -510,6 +510,21 @@ impl Holt {
         }
     }
 
+    /// Every observed target's forecasts at the horizons
+    /// ([`Self::forecasts_into`]), before the row moves any of them, each
+    /// at the clock since its last observation with this row's step
+    /// `d_clock` added, into `out`, the slots after the predictions.
+    #[cold]
+    #[inline(never)]
+    fn forecasts_before_row(&self, d_clock: f64, out: &mut [f64]) {
+        let per = 2 * self.cfg.horizons.len();
+        for (j, slots) in out.chunks_exact_mut(per).enumerate() {
+            if self.seen[j] {
+                self.forecasts_into(j, self.since[j] + d_clock, slots);
+            }
+        }
+    }
+
     pub fn level(&self) -> &[f64] {
         &self.level
     }
@@ -601,6 +616,16 @@ impl OnlineModel for Holt {
         let per = 2 * self.cfg.horizons.len();
         out.pred.clear();
         out.pred.resize(m * (1 + per), f64::NAN);
+        // The forecasts at horizons, from each target's level and trend as
+        // they stand before the row: a pass of their own, ahead of the loop
+        // that learns, since no target's update reads or moves another's,
+        // so the loop below keeps the shape it had without them: the
+        // horizons' branch inside it, taken on no row when none are asked
+        // for, cost the step 4% of its instructions (task 583).
+        if per > 0 && ready {
+            self.forecasts_before_row(d_clock, &mut out.pred[m..]);
+        }
+        let pred = &mut out.pred[..m];
         for (j, yv) in y.iter().enumerate().take(m) {
             let yj = yv.filter(|v| v.is_finite() && weight > 0.0);
             if !self.seen[j] {
@@ -622,11 +647,7 @@ impl OnlineModel for Holt {
             let s = self.since[j] + d_clock;
             let p = self.level[j] + self.trend[j] * s;
             if ready {
-                out.pred[j] = p;
-                if per > 0 {
-                    let at = m + j * per;
-                    self.forecasts_into(j, s, &mut out.pred[at..at + per]);
-                }
+                pred[j] = p;
             }
             let Some(yj) = yj else {
                 // Nothing to learn from: carry the clock to the next

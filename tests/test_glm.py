@@ -137,7 +137,7 @@ def test_a_target_outside_the_family_is_refused_naming_the_row(family, bad, what
         (dict(var_power=1.5), "var_power is the Tweedie family's power"),
         (dict(family="tweedie", var_power=2.0), "var_power must be above 1"),
         (dict(ridge=0.0), "ridge must be above 0"),
-        (dict(step_cap=0.0), "step_cap must be above 0"),
+        (dict(max_step=0.0), "max_step must be above 0"),
         (dict(refit_rows=2**21), "bytes a group, past the cap of 262144"),
         (dict(family="gamma", link="inverse", refit_rows=0), "needs refit_rows above 0"),
         (dict(refit_budget=0.0), "refit_budget must be above 0"),
@@ -166,10 +166,15 @@ def test_the_canonical_links_fit():
 
 def test_the_refit_budget_gives_the_later_groups_up():
     """Each group reserves its buffers when it first appears; past the
-    budget a group keeps the one-pass fit, and the summary counts it."""
-    df = pl.concat([counts(300, seed=g).with_columns(g=pl.lit(f"g{g}")) for g in range(4)]).sort(
-        "g", maintain_order=True
-    )
+    budget a group keeps the one-pass fit, and the summary counts it. The
+    groups' rows interleave, so every group arrives before any refit has
+    run and returned its reservation."""
+    df = pl.concat(
+        [
+            counts(300, seed=g).with_columns(g=pl.lit(f"g{g}"), i=pl.int_range(pl.len()))
+            for g in range(4)
+        ]
+    ).sort("i", maintain_order=True)
     # 3 features, 200 rows: 200 * 5 * 8 = 8,000 bytes a group.
     s = spec(group="g", refit_rows=200, refit_budget=2.5 * 8000 / 2**20)
     bank = rp.ModelBank([s])
@@ -183,6 +188,39 @@ def test_the_refit_budget_gives_the_later_groups_up():
     s = spec(group="g", refit_span=50.0, refit_budget=2.5 * 8000 / 2**20, max_state_bytes=8000)
     with pytest.warns(rp.ReadinessWarning, match="or lower max_state_bytes, the bytes each"):
         rp.ModelBank([s]).fit(df)
+
+
+def test_a_refit_that_has_run_returns_its_reservation():
+    """PLAN 584-tr (review item 2b (i)): a refit that has run holds no row,
+    so its group's reservation goes back to the budget on the row it ran.
+    Under a budget of one group's default adaptive refit, a group arriving
+    after the first one's refit ran refits too, and one arriving while it
+    waits gives its refit up; at any chunking and across a save."""
+    k = counts(6500, seed=1)
+    n = k.height
+    groups = ["a"] * 3000 + ["b"] * 3000 + ["c"] * 500
+    groups[5] = "early"  # arrives while a's refit waits
+    df = k.with_columns(g=pl.Series(groups))
+    # The adaptive refit reserves what max_state_bytes holds: 6,553 rows of
+    # 5 numbers, 262,120 bytes, so 1.5 times 256 KiB holds one group.
+    s = spec(group="g", refit_budget=1.5 * 262144 / 2**20)
+    bank = rp.ModelBank([s])
+    with pytest.warns(rp.ReadinessWarning, match='at group "early"'):
+        whole = bank.fit_predict(df)
+    given = dict(bank.summary().select("group", "refit_given_up").iter_rows())
+    assert given == {"a": 0, "early": 1, "b": 0, "c": 0}, given
+    for chunk in (7, 997, 3001):
+        b = rp.ModelBank([s])
+        with pytest.warns(rp.ReadinessWarning):
+            got = pl.concat([b.fit_predict(df.slice(i, chunk)) for i in range(0, n, chunk)])
+        assert numbers(got).equals(numbers(whole)), chunk
+    for cut in (2000, 3001, 6001):
+        a = rp.ModelBank([s])
+        with pytest.warns(rp.ReadinessWarning):
+            head = a.fit_predict(df.slice(0, cut))
+        b = rp.ModelBank.load_bytes(a.save_bytes())
+        got = pl.concat([head, b.fit_predict(df.slice(cut))])
+        assert numbers(got).equals(numbers(whole)), cut
 
 
 def test_a_refit_past_the_groups_cap_is_refused_at_the_call():
@@ -342,3 +380,31 @@ def test_a_glms_mean_checks_hold_their_level_on_an_exact_fit():
     out = out[1000:]
     assert (out["calibration_wald_y"] > 5.991).mean() < 0.1
     assert (out["cusum_y"].abs() > 1.96).mean() < 0.1
+
+
+@pytest.mark.parametrize("family", ["poisson", "gamma"])
+def test_a_cap_of_1_after_the_refit_is_free_on_calm_rows_and_bounds_a_far_target(family):
+    # PLAN 584-tr (review item 2a): the docstring's *A cap after the refit*.
+    # After the default refit no calm row moves its own eta by 1, so
+    # max_step=1 changes no prediction; one target 1000 times its draw is
+    # held, and the predictions after it stay nearer the truth.
+    beta = np.array([0.5, 0.3, -0.2, 0.1])
+    for seed in range(3):
+        rng = np.random.default_rng(seed)
+        x = rng.standard_normal((4000, 3))
+        mu = np.exp(beta[0] + x @ beta[1:])
+        y = rng.poisson(mu).astype(float) if family == "poisson" else rng.gamma(2.0, mu / 2.0)
+        frame = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "x2": x[:, 2], "y": y})
+
+        def pred(frame, **kw):
+            out = rp.ModelBank([spec(family=family, link="log", **kw)]).fit_predict(frame)
+            return out["m"].struct.field("pred_y").to_numpy()
+
+        assert np.array_equal(pred(frame), pred(frame, max_step=1.0), equal_nan=True), seed
+        y[2000] = max(y[2000], mu[2000]) * 1000.0
+        frame = frame.with_columns(pl.Series("y", y))
+        err = [
+            np.mean(np.abs(np.log(p[2001:2201] / mu[2001:2201])))
+            for p in (pred(frame), pred(frame, max_step=1.0))
+        ]
+        assert err[1] < err[0], (seed, err)

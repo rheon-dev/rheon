@@ -595,7 +595,7 @@ fn glm_cfg() -> GlmCfg {
         min_weight: 3.0,
         refit_rows: 10,
         refit_clock: None,
-        step_cap: f64::INFINITY,
+        max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
     }
@@ -644,7 +644,7 @@ fn glm() {
     // The cap's path, with no refit.
     let c = GlmCfg {
         refit_rows: 0,
-        step_cap: 1.0,
+        max_step: 1.0,
         family: GlmFamily::Gamma,
         ..glm_cfg()
     };
@@ -786,10 +786,10 @@ fn garch_cfg() -> GarchCfg {
         dist: GarchDist::Normal,
         truncation: None,
         variance_targeting: false,
-        start_rows: 50,
-        start_span: None,
+        warm_rows: 50,
+        warm_span: None,
         horizons: vec![3],
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: Some(1700),
         adaptive_start: false,
@@ -821,7 +821,7 @@ fn garch() {
             dist,
             horizons: vec![3],
             truncation: (vol == GarchVol::Figarch).then_some(30),
-            start_rows: if vol == GarchVol::Figarch { 2000 } else { 50 },
+            warm_rows: if vol == GarchVol::Figarch { 2000 } else { 50 },
             n_targets: 2,
             max_state_bytes: None,
             ..garch_cfg()
@@ -965,8 +965,8 @@ fn dcc_cfg() -> DccCfg {
         margins: None,
         params: Some(vec![0.03, 0.9, 0.04]),
         decay: Decay::Halflife(HALFLIFE),
-        start_rows: 50,
-        start_span: None,
+        warm_rows: 50,
+        warm_span: None,
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -998,7 +998,7 @@ fn dcc() {
         asymmetric: false,
         params: Some(vec![0.05, 0.9]),
         margins: Some(GarchCfg {
-            start_rows: 50,
+            warm_rows: 50,
             horizons: Vec::new(),
             n_targets: 3,
             max_state_bytes: None,

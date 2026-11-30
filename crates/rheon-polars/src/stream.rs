@@ -101,9 +101,9 @@ pub use dist_fit_rows::{DistFitRows, dist_withheld};
 pub(crate) use model_cfgs::solve_every_of;
 pub use model_cfgs::{
     BOCPD_HAZARD_ROWS, ar_cfg, audit_cfg, bocpd_cfg, corrchange_cfg, dcc_cfg, ddsketch_cfg,
-    deco_block_names, deco_cfg, dist_fit_cfg, expectile_cfg, garch_cfg, glm_cfg, hawkes_cfg,
-    hmm_cfg, huber_model, isotonic_cfg, pca_cfg, power_variation_cfg, quantile_model, rcov_cfg,
-    realized_cfg, sgd_model, spectral_cfg, tdigest_cfg,
+    deco_block_names, deco_cfg, dist_fit_cfg, expectile_cfg, garch_cfg, glm_cfg, gmm_cfg,
+    hawkes_cfg, hmm_cfg, huber_model, isotonic_cfg, pca_cfg, power_variation_cfg, quantile_model,
+    rcov_cfg, realized_cfg, sarima_cfg, sgd_model, spectral_cfg, tdigest_cfg,
 };
 
 /// One grid combo: the rendered label plus the machine values it encodes, so
@@ -197,6 +197,7 @@ pub fn combos(spec: &Spec) -> Vec<Combo> {
         | ModelKind::Pa { .. }
         | ModelKind::Holt { .. }
         | ModelKind::KMeans { .. }
+        | ModelKind::Gmm(_)
         | ModelKind::Micro { .. }
         | ModelKind::EwClass { .. }
         | ModelKind::SeqTest { .. }
@@ -220,6 +221,7 @@ pub fn combos(spec: &Spec) -> Vec<Combo> {
         | ModelKind::EwmMoments { .. }
         | ModelKind::Ar { .. }
         | ModelKind::VectorAr(_)
+        | ModelKind::Sarima { .. }
         | ModelKind::Spectral(_)
         | ModelKind::Isotonic { .. }
         | ModelKind::Krls(_)
@@ -822,6 +824,23 @@ pub enum OwnWait {
     None = 0,
     Seeding = REASON_WARM_ROWS,
     NotIdentified = REASON_NOT_IDENTIFIED,
+    NotSeparated = REASON_NOT_SEPARATED,
+    NotConverged = REASON_NOT_CONVERGED,
+    AboveMaxStateBytes = REASON_ABOVE_MAX_STATE_BYTES,
+}
+
+impl OwnWait {
+    /// `gmm`'s wait before its start, each condition by its own name.
+    fn of_gmm(w: rheon_core::GmmWait) -> Self {
+        use rheon_core::GmmWait as W;
+        match w {
+            W::WarmUp => Self::Seeding,
+            W::NotIdentified => Self::NotIdentified,
+            W::NotSeparated => Self::NotSeparated,
+            W::Moving => Self::NotConverged,
+            W::OverCap => Self::AboveMaxStateBytes,
+        }
+    }
 }
 
 /// The reasons a row's predictions are withheld, as `withheld_reason`
@@ -844,7 +863,7 @@ pub enum OwnWait {
 /// `not_separated` last (PLAN 505), `pca`'s wait for components whose eigenvalues
 /// the rows have not yet told apart; `level_beyond_sample` after it (task
 /// 544), a `tdigest` or `ddsketch` level its rows do not identify yet;
-/// `input_negative` after that (PLAN 559), a GARCH-X row under GARCH or GJR
+/// `feature_negative` after that (PLAN 559), a GARCH-X row under GARCH or GJR
 /// whose input is below 0, which its variance equation cannot read.
 /// An `isotonic` fit read at a feature outside the range of the rows
 /// learned, or before any, is `not_identified` (PLAN 573): the rows do not
@@ -863,19 +882,51 @@ pub const WITHHELD_REASONS: [&str; 12] = [
     "scale_ratio_moved",
     "not_separated",
     "level_beyond_sample",
-    "input_negative",
+    "feature_negative",
     "target_not_positive",
 ];
 
+/// `gmm`'s own reasons, after the shared ones every other spec's `Enum`
+/// holds (PLAN 506; the Mac, 2026-11-24): a start whose fit still moves
+/// between tries of its buffer, and a buffer at its `max_state_bytes` with
+/// no start. Only a `gmm` spec's `Enum` holds them, so every other spec's
+/// output keeps the dtype it had: a dtype is part of what a reader's code
+/// checks.
+pub const GMM_WITHHELD_REASONS: [&str; 2] = ["not_converged", "above_max_state_bytes"];
+
+/// The shared reasons a spec that is not a multiplicative `holt` names:
+/// every one but the last (`target_not_positive`).
+const SHARED_REASONS: usize = WITHHELD_REASONS.len() - 1;
+
+/// A `gmm` spec's categories: the shared reasons, then its own two, so a
+/// code is the same index into either list. (`target_not_positive` is a
+/// multiplicative `holt`'s alone, so a `gmm` does not hold it.)
+static GMM_REASON_ENUM: [&str; SHARED_REASONS + GMM_WITHHELD_REASONS.len()] = {
+    let mut out = [""; SHARED_REASONS + GMM_WITHHELD_REASONS.len()];
+    let mut i = 0;
+    while i < SHARED_REASONS {
+        out[i] = WITHHELD_REASONS[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < GMM_WITHHELD_REASONS.len() {
+        out[i + j] = GMM_WITHHELD_REASONS[j];
+        j += 1;
+    }
+    out
+};
+
 /// The categories of `spec`'s `withheld_reason` `Enum`: every reason but
 /// `target_not_positive`, and that one too on a `holt` with a multiplicative
-/// season, the one form that can name it. So the output of every other
-/// spec, a `holt` without a season included, keeps the `Enum` it had
-/// before the reason was added (task 488, the coordinator's answer 3): a
+/// season, the one form that can name it; on a `gmm`, every shared reason and
+/// then its own two, the one kind that can name them. So the output of every
+/// other spec, a `holt` without a season included, keeps the `Enum` it had
+/// before the reasons were added (task 488, the coordinator's answer 3): a
 /// dtype is part of what a reader's code checks. The codes are the same
-/// either way, since the reason is last.
+/// either way, since the reasons are last.
 pub fn withheld_reasons(spec: &Spec) -> &'static [&'static str] {
     match &spec.model {
+        ModelKind::Gmm(_) => &GMM_REASON_ENUM,
         ModelKind::Holt {
             seasonal: Some(season),
             ..
@@ -899,6 +950,11 @@ const REASON_NEGATIVE_INPUT: u8 = 11;
 /// was 0 or below (task 488). The one reason that names a row whose
 /// prediction stands: what it withholds is the row's update.
 const REASON_NOT_POSITIVE: u8 = 12;
+// `gmm`'s two follow the shared list, whatever its length: a code is the
+// index plus one into its own `Enum`, so they share the numbers of
+// `target_not_positive`, which no `gmm` names, and no spec holds both.
+const REASON_NOT_CONVERGED: u8 = SHARED_REASONS as u8 + 1;
+const REASON_ABOVE_MAX_STATE_BYTES: u8 = SHARED_REASONS as u8 + 2;
 
 /// The settled fraction at which a readiness notice judges a stream
 /// (docs/WARMUP-AND-CONVERGENCE.md §3): the one rule all three notices
@@ -1077,6 +1133,22 @@ pub struct Stream {
     /// Stale rows skipped under `on_step_back = "skip"` in the current chunk
     /// (transient; drained into a single per-spec summary notice at chunk end).
     skipped_step_back_chunk: u64,
+    /// How the bank follows this group's refit reservation through a chunk
+    /// (transient, set by the bank before each chunk's run).
+    pub(crate) refit_watch: RefitWatch,
+}
+
+/// How the bank follows a group's refit reservation through one chunk, for
+/// a spec whose reservations are returned as each group's refit runs
+/// (`bank::refit_release`): whether to say when the refit finished, and
+/// whether to find the row it finished on, by running the group a row at a
+/// time while it waits. Not state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct RefitWatch {
+    /// Say whether the group's refit finished in this chunk.
+    pub track: bool,
+    /// And on which row: one row a run until it has.
+    pub exact: bool,
 }
 
 /// Which bounded-state subsystem hit `max_state_bytes` on a row.
@@ -1193,6 +1265,14 @@ impl Stream {
     pub fn refit_give_up(&mut self) {
         self.persisted.refit_over_budget = true;
         self.models.iter_mut().for_each(|(_, m)| m.refit_give_up());
+    }
+
+    /// Whether a refit of this group's still holds its rows: begun and
+    /// neither run nor given up, in some model instance.
+    pub fn refit_pending(&self) -> bool {
+        self.models
+            .iter()
+            .any(|(_, m)| m.refit_status().iter().any(|s| !s.done))
     }
 
     /// Whether the bank gave this group's refits up past the budget.
@@ -1696,6 +1776,7 @@ impl Stream {
             check_cfgs,
             group_hash,
             skipped_step_back_chunk: 0,
+            refit_watch: RefitWatch::default(),
         })
         .inspect(|stream| {
             // The bank replays only the rings of a spec that says it keeps

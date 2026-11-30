@@ -61,7 +61,7 @@ def hoeffding_tree_classifier(
     delta: float = 1e-7,
     tau: float = 0.05,
     split_criterion: Literal["info_gain", "gini", "hellinger"] = "info_gain",
-    leaf_prediction: Literal["nba", "nb", "majority"] = "nba",
+    leaf_prediction: Literal["adaptive", "naive_bayes", "majority"] = "adaptive",
     nb_threshold: float = 0.0,
     n_splits: int = 10,
     min_branch_fraction: float = 0.01,
@@ -123,17 +123,17 @@ def hoeffding_tree_classifier(
     ``leaf_prediction``
         How each active leaf produces class probabilities:
 
-        - ``"nba"`` (default): Naive Bayes Adaptive, tracking cumulative
+        - ``"adaptive"`` (default): Naive Bayes Adaptive, tracking cumulative
           prequential accuracy of Naive Bayes versus majority class at the
           leaf and choosing whichever is ahead (ties go to Naive Bayes).
-        - ``"nb"``: Gaussian Naive Bayes once the leaf's total weight
+        - ``"naive_bayes"``: Gaussian Naive Bayes once the leaf's total weight
           reaches ``nb_threshold``, majority class before then.
         - ``"majority"``: leaf class proportions.
 
         Inactive (cap-deactivated) leaves always predict from their class
         counts.
     ``nb_threshold``
-        Minimum leaf weight before ``leaf_prediction="nb"`` switches from
+        Minimum leaf weight before ``leaf_prediction="naive_bayes"`` switches from
         majority class to Gaussian Naive Bayes. Default ``0.0``, finite and
         at least 0.
     ``n_splits``
@@ -261,7 +261,7 @@ def hoeffding_tree_classifier(
         "delta": None if delta == 1e-7 else delta,
         "tau": None if tau == 0.05 else tau,
         "split_criterion": None if split_criterion == "info_gain" else split_criterion,
-        "leaf_prediction": None if leaf_prediction == "nba" else leaf_prediction,
+        "leaf_prediction": None if leaf_prediction == "adaptive" else leaf_prediction,
         "nb_threshold": None if nb_threshold == 0.0 else nb_threshold,
         "n_splits": None if n_splits == 10 else n_splits,
         "min_branch_fraction": None if min_branch_fraction == 0.01 else min_branch_fraction,

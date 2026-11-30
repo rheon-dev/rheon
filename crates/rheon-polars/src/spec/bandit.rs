@@ -11,20 +11,20 @@ use super::{ModelKind, Spec};
 pub struct BanditSpec {
     /// Ordered arm names (`>= 2` unique non-empty names).
     pub arms: Vec<String>,
-    /// Policy word: `"linucb"` (default), `"lints"`, or `"eps_greedy"`.
+    /// Policy word: `"linucb"` (default), `"lints"`, or `"epsilon_greedy"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<String>,
     /// Exploration multiplier (`>= 0`) for `"linucb"` and `"lints"`; default `1.0`.
-    /// Refused when `policy = "eps_greedy"`.
+    /// Refused when `policy = "epsilon_greedy"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<f64>,
-    /// Uniform exploration probability in `[0, 1]` for `"eps_greedy"`; default `0.1`.
+    /// Uniform exploration probability in `[0, 1]` for `"epsilon_greedy"`; default `0.1`.
     /// Refused when `policy` is `"linucb"` or `"lints"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epsilon: Option<f64>,
-    /// Per-arm ridge prior `l2 > 0`; default `1.0`.
+    /// Per-arm ridge prior `ridge > 0`; default `1.0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub l2: Option<f64>,
+    pub ridge: Option<f64>,
     /// Philox4x64-10 draw stream seed; default `0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
@@ -39,17 +39,17 @@ pub fn policy_of(word: Option<&str>) -> Result<rheon_core::BanditPolicy, String>
     match word {
         None | Some("linucb") => Ok(P::Linucb),
         Some("lints") => Ok(P::Lints),
-        Some("eps_greedy") => Ok(P::EpsGreedy),
+        Some("epsilon_greedy") => Ok(P::EpsilonGreedy),
         Some(other) => Err(format!(
-            "bandit: policy must be \"linucb\", \"lints\" or \"eps_greedy\", but it is \
+            "bandit: policy must be \"linucb\", \"lints\" or \"epsilon_greedy\", but it is \
              {other:?}. Use one of those words."
         )),
     }
 }
 
-/// True when `spec` uses `"eps_greedy"` (the policy that emits `prob`).
-pub fn is_eps_greedy(b: &BanditSpec) -> bool {
-    b.policy.as_deref() == Some("eps_greedy")
+/// True when `spec` uses `"epsilon_greedy"` (the policy that emits `p_arm`).
+pub fn is_epsilon_greedy(b: &BanditSpec) -> bool {
+    b.policy.as_deref() == Some("epsilon_greedy")
 }
 
 /// Validate `BanditSpec`-specific constraints that sit above `BanditCfg::validate`.
@@ -89,10 +89,10 @@ pub(super) fn validate_bandit(spec: &Spec, b: &BanditSpec, no: &mut rheon_core::
         ));
     }
     match policy_of(b.policy.as_deref()) {
-        Ok(rheon_core::BanditPolicy::EpsGreedy) => {
+        Ok(rheon_core::BanditPolicy::EpsilonGreedy) => {
             if b.alpha.is_some() {
                 no.refuse(format!(
-                    "spec {name:?}: alpha does not apply to policy=\"eps_greedy\", which explores \
+                    "spec {name:?}: alpha does not apply to policy=\"epsilon_greedy\", which explores \
                      uniformly with probability epsilon. Leave alpha out, or use policy=\"linucb\" \
                      or policy=\"lints\"."
                 ));
@@ -103,7 +103,7 @@ pub(super) fn validate_bandit(spec: &Spec, b: &BanditSpec, no: &mut rheon_core::
                 let p = b.policy.as_deref().unwrap_or("linucb");
                 no.refuse(format!(
                     "spec {name:?}: epsilon does not apply to policy={p:?}, which explores using \
-                     alpha. Leave epsilon out, or use policy=\"eps_greedy\"."
+                     alpha. Leave epsilon out, or use policy=\"epsilon_greedy\"."
                 ));
             }
         }
@@ -149,7 +149,7 @@ pub fn bandit_cfg(
         policy,
         alpha: b.alpha.unwrap_or(1.0),
         epsilon: b.epsilon.unwrap_or(0.1),
-        l2: b.l2.unwrap_or(1.0),
+        ridge: b.ridge.unwrap_or(1.0),
         min_weight: spec.min_periods_or_default(),
         seed: b.seed.unwrap_or(0),
         group_hash,

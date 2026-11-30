@@ -327,6 +327,7 @@ def describe_api(cli: Path | None = None) -> str:
             ),
         ),
         ("kmeans", dict(features=["x0", "x1"], n_clusters=2, half_life=100.0)),
+        ("gmm", dict(features=["x0", "x1"], n_components=2, half_life=100.0)),
         ("micro", dict(features=["x0", "x1"], eps=0.3, half_life=100.0)),
         (
             "ew_class",
@@ -469,6 +470,10 @@ def describe_api(cli: Path | None = None) -> str:
             ),
         ),
         (
+            "sarima",
+            dict(targets=["y", "z"], features=["x0"], order=(1, 0, 1), seasonal_order=(1, 0, 0, 4)),
+        ),
+        (
             "deco blocked",
             dict(
                 features=["x0", "x1", "x2", "x3"],
@@ -481,13 +486,13 @@ def describe_api(cli: Path | None = None) -> str:
             dict(features=["x0", "x1"], arm="arm", arms=["a", "b"], reward="y", half_life=100.0),
         ),
         (
-            "bandit eps_greedy",
+            "bandit epsilon_greedy",
             dict(
                 features=["x0", "x1"],
                 arm="arm",
                 arms=["a", "b"],
                 reward="y",
-                policy="eps_greedy",
+                policy="epsilon_greedy",
                 half_life=100.0,
             ),
         ),
@@ -609,14 +614,14 @@ RESOLVED_VARIANTS: list[tuple[str, dict[str, object]]] = [
     ),
     ("hawkes", {"half_life": float("inf"), "window_size": 30.0, "closed": "both"}),
     ("hawkes", {"kernel_decays": None, "kernel_half_lives": [0.5, 4.0]}),
-    ("garch", {"vol": "figarch", "start_rows": 2000}),
+    ("garch", {"vol": "figarch", "warm_rows": 2000}),
     ("garch", {"variance_targeting": True, "forecast_rows": [5]}),
-    ("garch", {"vol": "egarch", "forecast_rows": {"week": 5}, "max_horizon_work": 5000}),
-    ("garch", {"start_rows": None, "start_span": 500.0}),
-    ("dcc", {"asymmetric": True, "a": 0.03, "b": 0.9, "g": 0.04}),
+    ("garch", {"vol": "egarch", "forecast_rows": {"week": 5}, "max_forecast_work": 5000}),
+    ("garch", {"warm_rows": None, "warm_span": 500.0}),
+    ("dcc", {"asymmetric": True, "alpha": 0.03, "beta": 0.9, "gamma": 0.04}),
     (
         "dcc",
-        {"margins": "none", "margin_start_rows": None, "start_rows": None, "start_span": 500.0},
+        {"margins": "none", "margin_warm_rows": None, "warm_rows": None, "warm_span": 500.0},
     ),
     (
         "dcc",
@@ -624,15 +629,15 @@ RESOLVED_VARIANTS: list[tuple[str, dict[str, object]]] = [
             "margins": "garch",
             "vol": "gjr",
             "dist": "t",
-            "margin_start_rows": None,
-            "margin_start_span": 900.0,
+            "margin_warm_rows": None,
+            "margin_warm_span": 900.0,
         },
     ),
     ("realized", {"half_life": float("inf"), "window_rows": 50}),
     ("realized", {"half_life": float("inf"), "window_size": 30.0, "closed": "both"}),
     ("ewm_moments", {"window_rows": 50, "emit_se": True}),
     ("bandit", {"policy": "lints"}),
-    ("bandit", {"policy": "eps_greedy"}),
+    ("bandit", {"policy": "epsilon_greedy"}),
     ("random_cut_forest", {"shingle_size": 4}),
 ]
 
@@ -1005,7 +1010,7 @@ ENUM_PROBES: list[
         "model.closed",
         "word",
     ),
-    ("garch.vol", "garch", {"start_rows": 2000}, "model.vol", "word"),
+    ("garch.vol", "garch", {"warm_rows": 2000}, "model.vol", "word"),
     # A season needs its size, its memory and a start other than the warm.
     (
         "holt.seasonal",
@@ -1035,7 +1040,7 @@ ENUM_PROBES: list[
         {},
         "model.margins",
         "word",
-        {"none": {"margin_start_rows": None}},
+        {"none": {"margin_warm_rows": None}},
     ),
     ("dcc.vol", "dcc", {"margins": "garch"}, "model.vol", "word"),
     ("dcc.dist", "dcc", {"margins": "garch"}, "model.dist", "word"),
@@ -1047,6 +1052,7 @@ ENUM_PROBES: list[
         "word",
     ),
     ("pca.method", "pca", {}, "model.method", "word"),
+    ("gmm.covariance_type", "gmm", {}, "model.covariance_type", "word"),
     (
         "power_variation.closed",
         "power_variation",
@@ -1114,9 +1120,18 @@ ENUM_PROBES: list[
         "word",
     ),
     ("ew_cov.gram_threads", "ew_cov", {}, "model.gram_threads", "word"),
-    # `mahal` and `partial_corr` need the prior, `lag_corr` the lags.
-    ("ew_cov.stats", "ew_cov", {"precision_prior": 1e-6, "lags": [1]}, "model.stats", "list"),
+    # `mahal` and `partial_corr` need the prior, `lag_corr` the lags,
+    # `shrinkage` the shrinkage.
+    (
+        "ew_cov.stats",
+        "ew_cov",
+        {"precision_prior": 1e-6, "lags": [1], "shrinkage": "oas"},
+        "model.stats",
+        "list",
+    ),
     ("ew_cov.window_budget", "ew_cov", {"window_size": 100.0}, "model.window_budget", "key"),
+    ("ew_cov.shrinkage", "ew_cov", {}, "model.shrinkage", "word"),
+    ("ew_class.shrinkage", "ew_class", {}, "model.shrinkage", "word"),
     ("ewridge.gram_threads", "ewridge", {}, "model.gram_threads", "word"),
     ("ewridge.ridge_scale", "ewridge", {}, "model.ridge_scale", "word"),
     ("ewridge.target_gaps", "ewridge", {}, "model.target_gaps", "word"),
@@ -1460,6 +1475,8 @@ def toml_keys_section(cli: Path | None) -> list[str]:
         out.extend(f"    {k}" for k in keys_in(_cli_refusal(cli, f"{BOGUS} = 0\n")))
     out.append("  [[specs]]:")
     out.extend(f"    {k}" for k in _door_keys({"name": "m", BOGUS: 0}))
+    out.append("  drift_options, by drift_kind:")
+    out.extend(f"    {kind}: {keys}" for kind, keys in _drift_option_keys())
     out.append("  [specs.model], by type:")
     for kind in sorted(native.model_kinds()):
         spec = {
@@ -1469,6 +1486,35 @@ def toml_keys_section(cli: Path | None) -> list[str]:
             "features": ["x0"],
         }
         out.append(f"    {kind}: {', '.join(_door_keys(spec))}")
+    return out
+
+
+def _drift_option_keys() -> list[tuple[str, str]]:
+    """Each `drift_kind`'s `drift_options` keys, as its own refusal of a key it
+    does not read names them: the keys are a table of their own (a key of one
+    kind is refused beside another), which the keys of `[specs.model]` do not
+    show. A key renamed in river's words, or added to a detector, is a diff
+    here. A kind that reads none (`page_hinkley`, `cusum`) says so."""
+    spec, _ = _registry_spec("ewridge", {"emit_drift": True})
+    kinds = taken_words(
+        "spec.drift_kind",
+        lambda word: _spec_refusal(
+            spec,
+            "drift_kind",
+            word,
+            {"drift_options": {"error_above": 1.0}} if word in ("ddm", "eddm") else None,
+        ),
+    )
+    out = []
+    for kind in sorted(kinds):
+        # A key every other kind reads, so `kind` refuses it and says what it
+        # reads; ADWIN reads `delta`, so it is given KSWIN's `alpha` instead.
+        foreign = "alpha" if kind == "adwin" else "delta"
+        message = _spec_refusal(spec, "drift_kind", kind, {"drift_options": {foreign: 0.5}})
+        m = re.search(rf'"{kind}" reads ([^.]*?)(?:, taking| ?\. Leave|\.|$)', message)
+        assert m, f"{kind}: no keys read from {message!r}"
+        keys = m.group(1)
+        out.append((kind, "none" if keys == "none" else ", ".join(sorted(keys.split(", ")))))
     return out
 
 

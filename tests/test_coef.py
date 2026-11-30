@@ -157,17 +157,19 @@ COEF_SPECS = [
         half_life=30,
         precision_prior=1.0,
     ),
+    # One component, which these rows' one cluster start inside the 200 rows.
+    rp.spec.gmm("m", features=["x1", "x2"], half_life=30, n_components=1),
     rp.spec.hmm("m", features=["x1", "x2"], half_life=30, n_components=2, precision_prior=0.1),
     rp.spec.deco("m", features=["x1", "x2"], half_life=30),
     # Each of ``y``'s positive rows an event of its node.
     rp.spec.hawkes("m", targets=["y", "y2"], kernel_decays=[1.0, 5.0], half_life=30),
-    rp.spec.garch("m", targets=["y", "y2"], vol="gjr", dist="t", start_rows=50),
+    rp.spec.garch("m", targets=["y", "y2"], vol="gjr", dist="t", warm_rows=50),
     rp.spec.dcc(
         "m",
         targets=["y", "y2"],
         asymmetric=True,
-        margin_start_rows=50,
-        start_rows=50,
+        margin_warm_rows=50,
+        warm_rows=50,
         half_life=30,
     ),
     # Each target on its own lags, the features beside them.
@@ -175,6 +177,18 @@ COEF_SPECS = [
     # Every target's lags in every equation, the features first.
     rp.spec.vector_ar("m", targets=["y", "y2"], features=["x1", "x2"], lags=2, half_life=30),
     rp.spec.bandit("m", features=["x1", "x2"], arm="c", arms=["a", "b"], reward="y", half_life=30),
+    # Each target a seasonal ARMA with the features as regressors; the bound
+    # loose enough that both starts open in 200 rows.
+    rp.spec.sarima(
+        "m",
+        targets=["y", "y2"],
+        features=["x1", "x2"],
+        order=(1, 0, 0),
+        seasonal_order=(0, 0, 1, 4),
+        # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold
+        # at the default max_se.
+        max_se=1e3,
+    ),
 ]
 
 

@@ -1,4 +1,4 @@
-//! `emit_target_weight` (docs/PLAN.md task 568): `weight_<target>` is the
+//! `emit_target_weight` (docs/PLAN.md task 568): `weight_sum_<target>` is the
 //! weight that target's `min_weight` gate reads (CLAUDE.md rule 8, S2).
 //!
 //! A row whose target is null teaches that target nothing but adds to the
@@ -173,8 +173,8 @@ fn the_field_is_the_weight_each_targets_gate_read() {
         let fs = fields(&feed(&mut bank, &df, N), "m");
         let (sum, wy, wy2) = (
             f64s(field(&fs, "weight_sum")),
-            f64s(field(&fs, "weight_y")),
-            f64s(field(&fs, "weight_y2")),
+            f64s(field(&fs, "weight_sum_y")),
+            f64s(field(&fs, "weight_sum_y2")),
         );
         let pred_y2 = f64s(field(&fs, "pred_y2"));
         let reason = field(&fs, "withheld_reason");
@@ -184,7 +184,7 @@ fn the_field_is_the_weight_each_targets_gate_read() {
             let close = |got: f64, want: f64| (got - want).abs() <= 1e-12 * want.max(1.0);
             assert!(
                 close(b, want_y2[i]),
-                "{model}: row {i}: weight_y2 {b} by hand {}",
+                "{model}: row {i}: weight_sum_y2 {b} by hand {}",
                 want_y2[i]
             );
             assert!(
@@ -198,14 +198,14 @@ fn the_field_is_the_weight_each_targets_gate_read() {
             let shared = if model.contains("rls") { b } else { s };
             assert!(
                 close(a, shared),
-                "{model}: row {i}: weight_y {a}, want {shared}"
+                "{model}: row {i}: weight_sum_y {a}, want {shared}"
             );
             // The gate: `y2`'s prediction is withheld exactly where its own
             // weight is below the floor, whatever `weight_sum` says.
             assert_eq!(
                 pred_y2[i].is_none(),
                 b < FLOOR,
-                "{model}: row {i}: weight_y2 {b}, pred_y2 {:?}",
+                "{model}: row {i}: weight_sum_y2 {b}, pred_y2 {:?}",
                 pred_y2[i]
             );
             if b < FLOOR {
@@ -273,7 +273,11 @@ fn a_model_with_no_weight_per_target_writes_weight_sum() {
                 "emit_target_weight": true{more}}}"#
         ))
         .unwrap_or_else(|e| panic!("{model}: {e}"));
-        let names: Vec<String> = s.targets.iter().map(|t| format!("weight_{t}")).collect();
+        let names: Vec<String> = s
+            .targets
+            .iter()
+            .map(|t| format!("weight_sum_{t}"))
+            .collect();
         let mut bank = Bank::new(vec![s]).unwrap_or_else(|e| panic!("{model}: {e}"));
         let fs = fields(&feed(&mut bank, &df, 37), "m");
         let sum = bits(field(&fs, "weight_sum"));
@@ -294,10 +298,10 @@ fn the_field_is_chunk_invariant() {
         s.half_life = serde_json::from_str("[6.0, 30.0]").unwrap();
         let whole = fields(&feed(&mut Bank::new(vec![s.clone()]).unwrap(), &df, N), "m");
         for name in [
-            "weight_y@h6",
-            "weight_y2@h6",
-            "weight_y@h30",
-            "weight_y2@h30",
+            "weight_sum_y@h6",
+            "weight_sum_y2@h6",
+            "weight_sum_y@h30",
+            "weight_sum_y2@h30",
         ] {
             assert!(field(&whole, name).null_count() == 0, "{model}: {name}");
         }
@@ -346,14 +350,14 @@ fn the_field_survives_a_save_and_load_to_the_bit() {
         );
         let last_fs = last.struct_().unwrap().fields_as_series();
         assert!(
-            field(&last_fs, "weight_y2").null_count() == 0,
-            "{model}: last row's weight_y2"
+            field(&last_fs, "weight_sum_y2").null_count() == 0,
+            "{model}: last row's weight_sum_y2"
         );
         let mut out = head;
         out.vstack_mut(&feed(&mut second, &df.slice(cut as i64, N - cut), 50))
             .unwrap();
         let resumed = fields(&out, "m");
-        for name in ["weight_sum", "weight_y", "weight_y2", "pred_y2"] {
+        for name in ["weight_sum", "weight_sum_y", "weight_sum_y2", "pred_y2"] {
             assert_eq!(
                 bits(field(&whole, name)),
                 bits(field(&resumed, name)),
@@ -386,7 +390,7 @@ fn the_switch_moves_nothing_else() {
             .filter(|n| without.iter().all(|g| g.name().as_str() != *n))
             .collect();
         added.sort_unstable();
-        assert_eq!(added, ["weight_y", "weight_y2"], "{model}");
+        assert_eq!(added, ["weight_sum_y", "weight_sum_y2"], "{model}");
         for f in &without {
             assert_eq!(
                 bits(f),
@@ -400,7 +404,7 @@ fn the_switch_moves_nothing_else() {
         let at = order.iter().position(|n| *n == "weight_sum").unwrap();
         assert_eq!(
             &order[at..at + 3],
-            ["weight_sum", "weight_y", "weight_y2"],
+            ["weight_sum", "weight_sum_y", "weight_sum_y2"],
             "{model}"
         );
         let text = serde_json::to_string(&off).unwrap();
@@ -446,13 +450,13 @@ fn a_model_with_no_target_refuses_the_switch_by_name() {
             "{model}: {e}"
         );
     }
-    // A target called `sum` would write a second `weight_sum`: refused as a
-    // duplicate field, as any clash of names is.
+    // A target called `sum` writes `weight_sum_sum` beside `weight_sum`: the
+    // target's weight carries the shared field's name, so no target's field
+    // can be the shared one.
     let s: Spec = serde_json::from_str(
         r#"{"name": "m", "model": {"type": "rls"}, "targets": ["y", "sum"],
             "features": ["x0"], "half_life": 20.0, "emit_target_weight": true}"#,
     )
     .unwrap();
-    let e = Bank::new(vec![s]).err().expect("a duplicate field");
-    assert!(e.contains("weight_sum"), "{e}");
+    Bank::new(vec![s]).expect("a target called sum builds");
 }

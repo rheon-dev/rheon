@@ -2,7 +2,7 @@
 variance equation against its definition written out in numpy, row by row,
 at the parameters the bank reports; the forecasts with the inputs held at
 their learned mean; a negative input under GARCH and GJR withheld as
-``input_negative``; and what the bank owes every model -- chunk invariance,
+``feature_negative``; and what the bank owes every model -- chunk invariance,
 a save mid-stream, zero weights, its refusals and its coefficient names.
 
 The definition, with ``x_t`` the row's own inputs:
@@ -91,7 +91,7 @@ def _frame(vol: str, n: int, seed: int) -> pl.DataFrame:
 
 def _spec(vol: str, **kw) -> dict:
     return rp.spec.garch(
-        "m", targets=["y"], features=["x1", "x2"], vol=vol, **{"start_rows": 500, **kw}
+        "m", targets=["y"], features=["x1", "x2"], vol=vol, **{"warm_rows": 500, **kw}
     )
 
 
@@ -107,7 +107,7 @@ def test_the_variance_is_the_definition_at_the_reported_parameters(vol):
     order under GARCH and GJR, EGARCH's `exp` and `ln` the platform's."""
     df = _frame(vol, 4000, 3)
     out = _out(_spec(vol, coef_every=0), df)
-    y, s = df["y"].to_numpy(), out["variance_y"].to_numpy()
+    y, s = df["y"].to_numpy(), out["var_y"].to_numpy()
     x = df.select("x1", "x2").to_numpy()
     coef = out["coef"].to_list()
     k = 3 if vol == "garch" else 4
@@ -148,7 +148,7 @@ def test_the_forecasts_hold_the_inputs_at_their_learned_mean(vol):
     df = _frame(vol, 1500, 5).drop("w")
     hs = [1, 3, 50]
     out = _out(_spec(vol, forecast_rows=hs, coef_every=0), df)
-    s, coef = out["variance_y"], out["coef"].to_list()
+    s, coef = out["var_y"], out["coef"].to_list()
     x = df.select("x1", "x2").to_numpy()
     k = 3 if vol == "garch" else 4
     for t in (900, 1200, 1498):
@@ -160,17 +160,17 @@ def test_the_forecasts_hold_the_inputs_at_their_learned_mean(vol):
         for _ in range(max(hs) - 1):
             f.append(omega + p * f[-1])
         for h in hs:
-            got = out[f"variance_h{h}_y"][t + 1]
+            got = out[f"var_h{h}_y"][t + 1]
             assert abs(got - f[h - 1]) <= 1e-12 * f[h - 1], (t, h, got, f[h - 1])
             want = math.fsum(f[:h])
-            assert abs(out[f"variance_sum_h{h}_y"][t + 1] - want) <= 1e-12 * want
-        assert out["variance_h1_y"][t + 1] == s[t + 1]
+            assert abs(out[f"var_sum_h{h}_y"][t + 1] - want) <= 1e-12 * want
+        assert out["var_h1_y"][t + 1] == s[t + 1]
 
 
 @pytest.mark.parametrize("vol", ["garch", "gjr", "egarch"])
 def test_a_negative_input_is_withheld_under_garch_and_gjr(vol):
     """Under GARCH and GJR an input below 0 is refused: the row reports
-    nothing, ``withheld_reason`` says ``input_negative``, and it is learned as
+    nothing, ``withheld_reason`` says ``feature_negative``, and it is learned as
     a row of weight 0, so every other row is what the stream with that row
     at weight 0 gives. Under EGARCH an input takes any sign."""
     n = 3000
@@ -183,17 +183,17 @@ def test_a_negative_input_is_withheld_under_garch_and_gjr(vol):
     s = _spec(vol, weight="w", coef_every=0)
     got = _out(s, neg)
     if vol == "egarch":
-        assert got["variance_y"][bad].is_not_null().all()
-        assert got["withheld_reason"].drop_nulls().ne("input_negative").all()
+        assert got["var_y"][bad].is_not_null().all()
+        assert got["withheld_reason"].drop_nulls().ne("feature_negative").all()
         return
     w = np.ones(n)
     w[bad] = 0.0
     zero = _out(s, neg.with_columns(pl.Series("w", w), pl.Series("x1", np.where(w > 0, x1, 0.0))))
-    assert got["withheld_reason"][bad].to_list() == ["input_negative"] * 3
-    assert got["variance_y"][bad].is_null().all()
-    assert got["std_resid_y"][bad].is_null().all()
+    assert got["withheld_reason"][bad].to_list() == ["feature_negative"] * 3
+    assert got["var_y"][bad].is_null().all()
+    assert got["zscore_y"][bad].is_null().all()
     keep = pl.Series(w > 0)
-    for f in ("variance_y", "std_resid_y", "coef", "weight_sum"):
+    for f in ("var_y", "zscore_y", "coef", "weight_sum"):
         assert got[f].filter(keep).equals(zero[f].filter(keep), null_equal=True), f
     assert got["weight_sum"][bad].to_list() == zero["weight_sum"][bad].to_list()
     # a reason the start's own rows outrank: before the start, they are
@@ -240,8 +240,8 @@ def test_a_rows_variance_reads_its_own_input_and_no_later_one():
         pl.when(pl.int_range(900) == 800).then(5.0).otherwise(pl.col("x1")).alias("x1")
     )
     b = _out(_spec("garch"), moved)
-    assert a["variance_y"][:800].equals(b["variance_y"][:800])
-    assert b["variance_y"][800] > a["variance_y"][800]
+    assert a["var_y"][:800].equals(b["var_y"][:800])
+    assert b["var_y"][800] > a["var_y"][800]
 
 
 def test_coef_names_each_input():
@@ -262,7 +262,7 @@ def test_coef_names_each_input():
 @pytest.mark.parametrize(
     ("kw", "says"),
     [
-        ({"vol": "figarch", "truncation": 30, "start_rows": 2000}, "figarch"),
+        ({"vol": "figarch", "truncation": 30, "warm_rows": 2000}, "figarch"),
         ({"variance_targeting": True}, "variance_targeting"),
     ],
 )

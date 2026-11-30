@@ -14,11 +14,11 @@
 //! The quantile at `p` is the representative of the first bucket, in value
 //! order, whose cumulative weight reaches `p W_t`: the exact quantile's
 //! bucket (numpy's `inverted_cdf` over the rows and their weights), so
-//! within `alpha` of it, relatively. The tail's mean is the
+//! within `relative_accuracy` of it, relatively. The tail's mean is the
 //! partial-mass rule over the buckets ([`crate::DdSketch::reads`]): each
 //! bucket wholly in the tail at its representative, the bucket the tail
 //! ends in at only the weight the tail still needs, so the mean is within
-//! `alpha` times the mean magnitude of the tail of the exact tail mean.
+//! `relative_accuracy` times the mean magnitude of the tail of the exact tail mean.
 //!
 //! **A window.** `window_rows = N` keeps the last `N` rows of positive
 //! weight; `window_clock = D` the rows of the last `D` clock units, decided
@@ -87,8 +87,8 @@ use crate::{Decay, WindowClosed};
 pub struct DdSketchModelCfg {
     /// One sketch per target column.
     pub n_targets: usize,
-    /// The relative accuracy, in [`crate::ddsketch::DDSKETCH_MIN_ALPHA`], 1).
-    pub alpha: f64,
+    /// The relative accuracy, in [`crate::ddsketch::DDSKETCH_MIN_RELATIVE_ACCURACY`], 1).
+    pub relative_accuracy: f64,
     /// The levels read, each in (0, 1), no two alike; per target, one
     /// quantile a level, then one tail mean a level, in this order.
     pub levels: Vec<f64>,
@@ -153,7 +153,7 @@ impl DdSketchModelCfg {
                     .into(),
             );
         }
-        Mapping::new(self.alpha).map_err(|e| e.replace("DdSketch:", "ddsketch:"))?;
+        Mapping::new(self.relative_accuracy).map_err(|e| e.replace("DdSketch:", "ddsketch:"))?;
         if self.levels.is_empty() {
             return Err(
                 "ddsketch: quantiles must list at least one level, but it is empty. \
@@ -292,7 +292,7 @@ pub struct DdSketchModel {
 impl DdSketchModel {
     pub fn new(cfg: DdSketchModelCfg) -> Result<Self, String> {
         cfg.validate()?;
-        let map = Mapping::new(cfg.alpha)?;
+        let map = Mapping::new(cfg.relative_accuracy)?;
         let n = cfg.n_targets;
         Ok(Self {
             map,
@@ -566,8 +566,8 @@ impl DdSketchModel {
                     })
             }
         };
-        self.map.alpha().to_bits() == self.cfg.alpha.to_bits()
-            && Mapping::new(self.cfg.alpha).is_ok_and(|m| m == self.map)
+        self.map.relative_accuracy().to_bits() == self.cfg.relative_accuracy.to_bits()
+            && Mapping::new(self.cfg.relative_accuracy).is_ok_and(|m| m == self.map)
             && self.sketches.len() == n
             && self.target_w.len() == n
             && self.target_w2.len() == n

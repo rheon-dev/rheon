@@ -1098,6 +1098,13 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             true,
         ),
         (
+            "gmm",
+            r#"{"type": "gmm", "n_components": 1}"#,
+            "[]",
+            r#"["x0", "x1"]"#,
+            true,
+        ),
+        (
             "hawkes",
             r#"{"type": "hawkes", "kernel_decays": [0.5, 2.0]}"#,
             r#"["y"]"#,
@@ -1131,7 +1138,7 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
         // Saved after its start, a t's shape beside the process.
         (
             "garch",
-            r#"{"type": "garch", "dist": "t", "start_rows": 50}"#,
+            r#"{"type": "garch", "dist": "t", "warm_rows": 50}"#,
             r#"["y"]"#,
             "[]",
             false,
@@ -1140,7 +1147,7 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
         // the targets, Q and its sensitivities.
         (
             "dcc",
-            r#"{"type": "dcc", "asymmetric": true, "margin_start_rows": 50, "start_rows": 50}"#,
+            r#"{"type": "dcc", "asymmetric": true, "margin_warm_rows": 50, "warm_rows": 50}"#,
             r#"["y", "x0"]"#,
             "[]",
             true,
@@ -1228,7 +1235,7 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
         ),
         (
             "bandit",
-            r#"{"type": "bandit", "arms": ["up", "down"], "policy": "linucb", "alpha": 1.0, "l2": 1.0, "seed": 7}"#,
+            r#"{"type": "bandit", "arms": ["up", "down"], "policy": "linucb", "alpha": 1.0, "ridge": 1.0, "seed": 7}"#,
             r#"["y", "lbl"]"#,
             r#"["x0", "x1"]"#,
             true,
@@ -1259,6 +1266,17 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             r#"{"type": "random_cut_forest", "n_trees": 2, "tree_size": 8, "shingle_size": 2, "seed": 7}"#,
             "[]",
             r#"["x0", "x1"]"#,
+            false,
+        ),
+        // Its starts accepted under a loose bound, its runs stepping.
+        (
+            "sarima",
+            // The bound loose: this checks the plumbing, not the accuracy, which the oracle tests
+            // hold at the default max_se.
+            r#"{"type": "sarima", "order": [1, 0, 1], "seasonal_order": [1, 0, 0, 4],
+                "max_se": 1000.0}"#,
+            r#"["y"]"#,
+            r#"["x0"]"#,
             false,
         ),
     ];

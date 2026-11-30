@@ -92,6 +92,8 @@ impl ModelKind {
         "bandit",
         "half_space_trees",
         "random_cut_forest",
+        "sarima",
+        "gmm",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -141,6 +143,8 @@ impl ModelKind {
             ModelKind::Bandit(_) => "bandit",
             ModelKind::HalfSpaceTrees(_) => "half_space_trees",
             ModelKind::RandomCutForest(_) => "random_cut_forest",
+            ModelKind::Sarima { .. } => "sarima",
+            ModelKind::Gmm(_) => "gmm",
         }
     }
 

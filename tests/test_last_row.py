@@ -43,6 +43,18 @@ def bank_row(table: pl.DataFrame, name: str, group: str, columns: list[str]) -> 
     )
 
 
+def same(want: pl.DataFrame, got: pl.DataFrame) -> bool:
+    """``equals``, exact, but for a column the table writes as strings where
+    the specs' ``Enum`` types differ (a ``gmm`` spec's holds two reasons of
+    its own): the frame's ``Enum`` is read as its strings."""
+    as_strings = [
+        c
+        for c in want.columns
+        if isinstance(want.schema[c], pl.Enum) and got.schema[c] == pl.String
+    ]
+    return want.with_columns(pl.col(as_strings).cast(pl.String)).equals(got)
+
+
 def without_coef(df: pl.DataFrame) -> pl.DataFrame:
     return df.select([c for c in df.columns if not c.startswith("coef")])
 
@@ -68,7 +80,7 @@ def test_it_is_the_frame_s_last_learned_row_for_every_model(fitted):
             want = frame_row(out, name, i)
             got = bank_row(table, name, g, want.columns)
             # `equals` is exact: same values, same nulls, same dtypes.
-            assert want.equals(got), f"{name} / {g}:\n{want}\n{got}"
+            assert same(want, got), f"{name} / {g}:\n{want}\n{got}"
     # Narrowed to one spec, by name or position, and to one group.
     ridge = bank.last_row("ridge")
     assert ridge.equals(table.filter(pl.col("spec") == "ridge").select(ridge.columns))
@@ -128,7 +140,7 @@ def test_predict_leaves_it_and_skipped_rows_step_back():
                 kept += 1
             else:
                 want = frame_row(out2, name, i)
-            assert want.equals(bank_row(after, name, g, want.columns)), f"{name} / {g}"
+            assert same(want, bank_row(after, name, g, want.columns)), f"{name} / {g}"
     assert kept == len(specs()) - 3, (
         "every spec but the two seqtests and the audit skipped a's rows"
     )
@@ -159,3 +171,16 @@ def test_a_spec_the_bank_has_not_got_and_a_group_it_has_not_seen(fitted):
     none = bank.last_row("kalman", group="zzz")
     assert none.height == 0
     assert none.columns == ["spec", "group", *rp.spec.output_fields(specs()[2])]
+
+
+def test_a_bank_with_a_gmm_writes_the_reasons_as_strings_and_one_without_keeps_the_enum():
+    """Polars stacks no two ``Enum`` types of different categories, and a
+    ``gmm``'s reasons hold two of its own: the table says them as strings
+    where the specs differ, and keeps the ``Enum`` where they do not."""
+    df = stream(60)
+    plain = rp.ModelBank([s for s in specs() if s["name"] != "gmm"][:2])
+    plain.fit_predict(df)
+    assert isinstance(plain.last_row().schema["withheld_reason"], pl.Enum)
+    mixed = rp.ModelBank([specs()[0], next(s for s in specs() if s["name"] == "gmm")])
+    mixed.fit_predict(df)
+    assert mixed.last_row().schema["withheld_reason"] == pl.String

@@ -175,18 +175,25 @@ MAD, and 20 KB under `"rms"`. A group shorter than `huber_refit_rows`
 never refits, and holds its rows to its end.
 
 **Each group reserves the most its buffers can hold when it first appears,
-and the group that would pass the bound, with every new group after it,
-gives its refit up.** Under the MAD, a group reserves `(features + 26) · 8`
+until its refit runs, and a new group that would take the reservations
+held at once past the bound gives its refit up.** Under the MAD, a group reserves `(features + 26) · 8`
 bytes for each target and each row of the count. Under `"rms"` it reserves
 `(features + 20) · 8`. The [`huber`
 docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber)'s
 Notes give both. A group that gives its refit up keeps its one-pass fit, and a
 [readiness warning](../GLOSSARY.md#warm-up-and-readiness) says so once.
 
-Each group's reservation is saved with the bank. So which groups refit
-depends neither on the chunking, nor on the order the groups run in, nor
-on a save and load between them. In exchange, once the bound is reached no
-later group refits, though the first groups' buffers have long been freed.
+A refit that has run holds no row, so its group returns the reservation
+on the row the refit runs, and a group that arrives after it can take the
+room. Which groups refit is decided on the rows: a new group refits when,
+at its first row, the reservations of the groups whose refits have not run
+leave room for its own. So it depends neither on the chunking, nor on the
+order the groups run in, nor on a save and load between them, which keeps
+the reservations held. A spec under `restart_after_step_back`,
+`session_gap="reset"`, `group_close="session"` or `drift_action="reset"`
+can start a group's model over, and the rebuilt model refits again, so
+there each reservation is kept for the bank's life. The groups below are
+shorter than the refit's 500 rows, so none returns its reservation.
 These figures are for `huber` over groups of 150 rows, with two targets
 and 20 features, fed from parquet. They give the peak resident memory
 after the fit, and the saved state's size, each the median of three runs,
@@ -233,9 +240,9 @@ print(f"groups that refit: {20 - given_up} of 20; the bound holds {2**20 // rese
 ```
 
 ```text
-spec "robust": at group "9", its groups' refits would hold more than refit_budget = 1 MiB, each
-group reserving 106 KiB, so that group and every new group after it give up the refit and keep the
-fit made in one pass.
+spec "robust": at group "9", its groups' refits would hold more than refit_budget = 1 MiB at once,
+each group reserving 106 KiB until its refit has run, so that group gives up the refit and keeps the
+fit made in one pass, as does each new group that arrives while the reservations fill the budget.
 groups that refit: 9 of 20; the bound holds 9
 ```
 

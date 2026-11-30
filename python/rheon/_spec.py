@@ -362,7 +362,7 @@ _FLOOR = {
     # side with its reason; a negative one was told "Set it to 0 or more"
     # (review 2026-11-23, PY-13). `window_rows`' floor is the model's own
     # above 1 where it has one (`expectile`: a row per coefficient), and
-    # `start_rows`' `garch`'s by its form, which the Rust side says.
+    # `warm_rows`' `garch`'s by its form, which the Rust side says.
     "horizon": ("1", "1 or more"),
     "truncation": ("1", "1 or more"),
     "window_events": ("1", "1 or more"),
@@ -371,7 +371,7 @@ _FLOOR = {
     "distinct_window_rows": ("1", "1 or more"),
     "conformal_p_window_rows": ("1", "1 or more"),
     "max_state_bytes": ("1", "1 or more"),
-    "start_rows": ("1", "1 or more, and to garch's least for its form"),
+    "warm_rows": ("1", "1 or more, and to garch's least for its form"),
     "n_trees": ("1", "1 or more"),
     "height": ("1", "1 to 16"),
     "tree_size": ("2", "2 or more"),
@@ -830,6 +830,7 @@ __all__ = [
     "garch",
     "dist_fit",
     "glm",
+    "gmm",
     "hawkes",
     "holt",
     "huber",
@@ -859,6 +860,7 @@ __all__ = [
     "bandit",
     "half_space_trees",
     "random_cut_forest",
+    "sarima",
 ]
 
 
@@ -1692,7 +1694,11 @@ def ewridge(
         ``features`` (in the same order), and ``fit_intercept``; the parent
         must fit linear feature coefficients on a single decay and ridge slot
         and must not have a shorter ``embargo`` or looser ``label_clock`` than
-        the child. Refused without ``prior_weight``, beside a column
+        the child. With no clock an embargo counts the rows of its spec's
+        group, so a grouped child's embargo needs a parent with the same
+        ``group``. A parent counting the whole bank's rows would learn each
+        target before the child's group releases it and pass it on in its
+        coefficients. Refused without ``prior_weight``, beside a column
         ``coef_prior``, or beside ``evidence = True``. Default none.
     ``prior_weight``
         Positive finite shrinkage strength, in pseudo-observation weight units
@@ -2837,7 +2843,10 @@ def ftrl(
         features' own units with the moments as they stand. Default
         ``False``: the features as they stand, where a feature measured in
         thousandths never clears an ``l1`` that one measured in thousands
-        clears with noise alone (*Standardizing* in Notes).
+        clears with noise alone (*Standardizing* in Notes). :func:`sgd` and
+        :func:`pa` default to ``True``; this model's default is ``False``
+        because it is what the 2.0.0 model did, and ``True`` would move every
+        2.0.0 output.
 
     ``min_weight`` counts the rows the target was present on, at their
     weights, decayed, where ``weight_sum`` counts every row. So rows with a
@@ -3113,6 +3122,7 @@ def ew_cov(
             "mahal",
             "loglik",
             "lag_corr",
+            "shrinkage",
         ]
     ]
     | None = None,
@@ -3129,6 +3139,8 @@ def ew_cov(
     snapshot_every: float | Duration | None = None,
     max_rows_between_snapshots: int | None = None,
     window_budget: dict[Literal["thin", "refuse"], float] | None = None,
+    shrinkage: Literal["ledoit_wolf", "oas"] | float | None = None,
+    shrinkage_target: list[list[float]] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Exponentially weighted moments of the feature columns, and the statistics read off them.
@@ -3153,17 +3165,18 @@ def ew_cov(
 
     ``stats``
         Which statistics to write, from ``mean``, ``var``, ``std``, ``cov``,
-        ``raw_cov``, ``corr``, ``partial_corr``, ``mahal``, ``loglik`` and
-        ``lag_corr``. Default ``["mean", "std", "corr"]``, so a single feature
-        needs ``stats`` without ``cov``, ``corr`` and ``partial_corr``, which
-        need two columns. ``raw_cov`` writes the uncentered second moment
-        ``E_w[x_i x_j] = C_ij + m_i m_j`` (divisor ``W`` regardless of
-        ``bias``) for every pair ``i <= j`` including diagonals, so it works
-        from one feature up. ``partial_corr``, ``mahal`` and ``loglik`` need
-        ``precision_prior``, ``lag_corr`` needs ``lags``, and
-        ``mahal_quantiles`` needs ``mahal``. ``[]`` writes no statistic, only
-        ``weight_sum``, ``settled_frac`` and ``withheld_reason``, and learns
-        all the same. The spec's value is then its state, read back with
+        ``raw_cov``, ``corr``, ``partial_corr``, ``mahal``, ``loglik``,
+        ``lag_corr`` and ``shrinkage``. Default ``["mean", "std", "corr"]``, so
+        a single feature needs ``stats`` without ``cov``, ``corr`` and
+        ``partial_corr``, which need two columns. ``raw_cov`` writes the
+        uncentered second moment ``E_w[x_i x_j] = C_ij + m_i m_j`` (divisor
+        ``W`` regardless of ``bias``) for every pair ``i <= j`` including
+        diagonals, so it works from one feature up. ``partial_corr``, ``mahal``
+        and ``loglik`` need ``precision_prior``, ``lag_corr`` needs ``lags``,
+        ``shrinkage`` needs ``shrinkage``, and ``mahal_quantiles`` needs
+        ``mahal``. ``[]`` writes no statistic, only ``weight_sum``,
+        ``settled_frac`` and ``withheld_reason``, and learns all the same. The
+        spec's value is then its state, read back with
         :meth:`rheon.polars.ModelBank.gram` and
         :meth:`rheon.polars.ModelBank.describe`. That is the form for a wide
         set of columns, where even the means are ``k`` values a row (``k`` the
@@ -3269,6 +3282,19 @@ def ew_cov(
         ring in MiB and thins or refuses past the bound. By default a
         snapshot on every row, and no budget. ``closed="both"`` and these
         three are refused without ``window_size``.
+    ``shrinkage``, ``shrinkage_target``
+        Shrink every second moment toward a target, ``(1 - s) S + s T``
+        (*Shrinkage* in Notes): ``"ledoit_wolf"`` or ``"oas"`` for an
+        intensity ``s`` estimated from the moments on each row, toward
+        ``T = mu * I`` with ``mu`` the mean variance; or a number from 0 to 1
+        for a fixed ``s``, toward ``mu * I`` or toward ``shrinkage_target``, a
+        symmetric positive semidefinite ``k x k`` matrix in the features'
+        units, row by row. ``var``, ``std``, ``cov``, ``corr``,
+        ``partial_corr``, ``mahal`` and the components read the shrunk
+        matrix, and ``mean`` is unchanged. Add ``"shrinkage"`` to ``stats``
+        to write ``s``. Default ``None``: no shrinkage, and the model as
+        without it to the bit. ``"ledoit_wolf"`` is refused beside
+        ``window_size``.
 
     .. rubric:: Output
 
@@ -3292,6 +3318,9 @@ def ew_cov(
         The row's Mahalanobis distance from the mean, the quantiles of its past
         values ``mahal_quantiles`` asks for, and the row's out-of-sample
         Gaussian log-density under the regularized covariance.
+    ``shrinkage``
+        The intensity ``s`` the second moments were shrunk by, under
+        ``shrinkage``.
     ``pc<j>_var``, ``pc<j>_share``, ``pc<j>_loading_<feature>``, ``pc<j>_score``
         Under ``pca``, as the table under ``pca`` says.
     ``weight_sum``
@@ -3341,6 +3370,11 @@ def ew_cov(
       and ``closed="both"``,
       ``snapshot_every``, ``max_rows_between_snapshots`` or
       ``window_budget`` without ``window_size``;
+    - a ``shrinkage`` that is neither ``"ledoit_wolf"``, ``"oas"`` nor a
+      number from 0 to 1, a ``shrinkage_target`` beside an estimator's name
+      or without ``shrinkage``, one not ``k x k``, not symmetric, not finite
+      or not positive semidefinite, ``"shrinkage"`` in ``stats`` without
+      ``shrinkage``, and ``"ledoit_wolf"`` beside ``window_size``;
     - a switch that reads residuals, such as ``emit_sigma``, and
       ``coef_every``.
 
@@ -3388,6 +3422,20 @@ def ew_cov(
     .. code-block:: text
 
         C_l' = a * C_l + a * b * (x_t - m) (x_{t-l} - m)'
+
+    Under ``shrinkage``, every second moment above reads ``C`` shrunk,
+    with ``p`` the features, ``mu = tr C / p``, ``|C|^2`` the sum of its
+    squared entries, ``n = W**2 / Q`` and ``F`` the weighted mean of
+    ``|x - m|**4``, kept beside ``C`` by its own step:
+
+    .. code-block:: text
+
+        C_s     = (1 - s) * C + s * T             T = mu * I, or shrinkage_target
+        delta_s = (|C|^2 - p * mu**2) / p
+        beta    = min(max((F - |C|^2) / (p * n), 0), delta_s)
+        s_lw    = beta / delta_s                   (0 where beta or delta_s is 0)
+        alpha   = |C|^2 / p**2
+        s_oas   = min((alpha + mu**2) / ((n + 1) * (alpha - mu**2 / p)), 1)
 
     .. rubric:: Example
 
@@ -3446,6 +3494,71 @@ def ew_cov(
     spec is a stream, a saved state, or the work: Polars recomputes each window,
     so its work grows with ``n`` rows times the rows of a window, where this
     model's grows with ``n``.
+
+    **Shrinkage.** A covariance of ``p`` features estimated from few rows
+    spreads its eigenvalues: the largest too large, the smallest too small,
+    and its inverse unstable. Pulling it toward ``mu * I`` with the same
+    trace trades that variance for a bias. ``"ledoit_wolf"`` is the
+    intensity of Ledoit and Wolf (2004), "A well-conditioned estimator for
+    large-dimensional covariance matrices", J. Multivariate Analysis 88,
+    section 3.3: it estimates the squared error the moments carry from the
+    rows' fourth moments. ``"oas"`` is the oracle-approximating shrinkage of
+    Chen, Wiesel, Eldar and Hero (2010), IEEE Trans. Signal Processing 58,
+    Eq. 23, in scikit-learn's form, which drops the paper's ``2/p`` terms:
+    ``s`` moves by ``O(1/p)`` against the paper, and scikit-learn's ``OAS``
+    gives the same number. With one feature both are 0. At unit weights and
+    no decay, the moments of the rows so far are scikit-learn's
+    ``LedoitWolf``, ``OAS`` and ``ShrunkCovariance`` on those rows, under
+    ``bias=True``, whose divisor is theirs; under ``bias=False`` the shrunk
+    matrix is multiplied by ``c``, which moves no ``s``.
+
+    Both intensities read Kish's effective size ``n = W**2 / Q``, not the
+    weight ``W`` that ``weight_sum`` and ``min_weight`` read. Each estimates
+    the variance of ``C`` as a weighted mean of the rows' ``z z'``, and a
+    weighted mean of independent terms has their variance over ``W**2 / Q``.
+    That size is free of the weights' units, where ``W`` is not (weights
+    multiplied by 1,000 would divide ``s`` by about 1,000), and it is the row
+    count at unit weights without decay. Under decay at unit weights one
+    clock unit apart it tends to about 2.885 half-lives, where ``W`` tends
+    to 1.443. ``n`` is kept as of the last row that learned, so a
+    row of weight 0 moves no shrunk output; under ``window_size`` it is the
+    hard window's ``W`` and ``Q``.
+
+    What it costs. ``"ledoit_wolf"`` keeps ``F`` and ``E[|z|**2 z]`` beside
+    the moments, ``8 * (p + 1)`` bytes, and steps them with each learned row,
+    which about doubles the row's arithmetic; every estimator keeps ``n``,
+    8 bytes; a ``shrinkage_target`` is ``8 * p * (p + 1) / 2`` bytes of the
+    configuration. None of it grows with the stream. Each row then reads
+    the shrunk matrix from a copy, and the estimators read ``tr C`` and
+    ``|C|^2``. Measured on one thread of a Linux x86-64 virtual machine
+    (release build, ``stats=["mean", "std", "corr"]``, half-life 500,
+    400,000 rows at ``p = 5`` and 100,000 at ``p = 20``, the best of 8 rounds
+    taken in alternating order, the machine's load about 1.5):
+
+    .. list-table::
+       :header-rows: 1
+       :widths: 22 26 26
+
+       * - ``shrinkage``
+         - ``p = 5``: ns a row (ratio)
+         - ``p = 20``: ns a row (ratio)
+       * - ``None``
+         - 70.4 (1)
+         - 278.3 (1)
+       * - a number
+         - 84.4 (1.20)
+         - 357.0 (1.28)
+       * - ``"oas"``
+         - 92.8 (1.32)
+         - 378.9 (1.36)
+       * - ``"ledoit_wolf"``
+         - 129.8 (1.84)
+         - 540.8 (1.94)
+
+    ``None`` keeps the outputs and the state of the model without
+    shrinkage, to the bit, at the same time a row (68.8 against 68.0 ns at
+    ``p = 5``, 274.7 against 274.9 at ``p = 20``, measured the same way
+    against the build before shrinkage).
 
     **Bias.** The factor ``c`` is ``n / (n - 1)`` at Kish's effective size
     ``n = W**2 / Q``, the number of equally weighted rows the moments are
@@ -3553,10 +3666,16 @@ def ew_cov(
         "snapshot_every": snapshot_every,
         "max_rows_between_snapshots": max_rows_between_snapshots,
         "window_budget": window_budget,
+        "shrinkage": shrinkage,
+        "shrinkage_target": shrinkage_target,
     }
-    # Written only when given, as the Rust spec skips it when absent.
+    # Written only when given, as the Rust spec skips them when absent.
     if gram_threads is None:
         del model["gram_threads"]
+    if shrinkage is None:
+        del model["shrinkage"]
+    if shrinkage_target is None:
+        del model["shrinkage_target"]
     targets = _mirror_target(name, "ew_cov", features, common, "its statistics are over")
     return _common(name, model, targets=targets, features=features, **common)
 
@@ -4053,8 +4172,14 @@ def seqtest(
       or either naming this spec.
 
     The bank refuses, by name, when it is built: a side that is not in the
-    bank or is itself a ``seqtest``, and a target either side has no
-    residual for.
+    bank or is itself a ``seqtest``, a target either side has no residual
+    for, and a side whose label waits longer than the test's. A side under
+    an ``embargo`` writes its residual on the row it scores, from a label
+    released only later, so a test that counted it there would cross its
+    level before anyone running live could act on the crossing. The test
+    then needs an ``embargo`` at least the side's, on the same clock (and,
+    with no clock, where the embargo counts rows, the same ``group``), or
+    the side's own ``label_clock`` and ``clock``.
 
     .. rubric:: The update
 
@@ -4339,8 +4464,10 @@ def marginal(
         0, and either key given is refused. ``refit_budget`` bounds the rows
         the refit holds over all of a spec's groups, in MiB, 320 by default
         and ``float("inf")`` for no bound. Each new group reserves its hold
-        when it first appears. The group that would pass the bound keeps the
-        one pass, as does every new group after it. A readiness warning says
+        when it first appears, and returns it on the row its refit runs,
+        unless the spec can start a group's model over (as for
+        :func:`huber`). A new group whose hold would take those held at its
+        first row past the bound keeps the one pass. A readiness warning says
         so once, and :meth:`rheon.polars.ModelBank.summary`'s
         ``refit_given_up`` counts their targets.
     ``shards``
@@ -4766,7 +4893,7 @@ from rheon._spec_audit import audit  # noqa: E402
 from rheon._spec_bandit import bandit  # noqa: E402
 from rheon._spec_changepoint import bocpd, corrchange  # noqa: E402
 from rheon._spec_class import ew_class  # noqa: E402
-from rheon._spec_cluster import kmeans, micro  # noqa: E402
+from rheon._spec_cluster import gmm, kmeans, micro  # noqa: E402
 from rheon._spec_dcc import dcc  # noqa: E402
 from rheon._spec_ddsketch import ddsketch  # noqa: E402
 from rheon._spec_deco import deco  # noqa: E402
@@ -4786,6 +4913,7 @@ from rheon._spec_power_variation import power_variation  # noqa: E402
 from rheon._spec_realized import realized  # noqa: E402
 from rheon._spec_regimes import hmm, rcov  # noqa: E402
 from rheon._spec_robust import huber, quantile  # noqa: E402
+from rheon._spec_sarima import sarima  # noqa: E402
 from rheon._spec_tdigest import tdigest  # noqa: E402
 from rheon._spec_tree import (  # noqa: E402
     hoeffding_tree_classifier,
@@ -4798,6 +4926,7 @@ UNSUPERVISED = frozenset(
     {
         "ew_cov",
         "kmeans",
+        "gmm",
         "micro",
         "deco",
         "rcov",

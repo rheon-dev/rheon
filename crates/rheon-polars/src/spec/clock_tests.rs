@@ -144,6 +144,7 @@ fn with_duration(owner: &str, field: &str) -> Spec {
                 "ewm_moments" => r#", "terms": {"m2": {"x": 2}}"#,
                 "ar" => r#", "lags": 2"#,
                 "vector_ar" => r#", "lags": 1"#,
+                "sarima" => r#", "order": [1, 0, 0]"#,
                 "spectral" if field != "periods" => r#", "periods": "1h""#,
                 _ => "",
             };

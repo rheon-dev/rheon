@@ -617,21 +617,21 @@ def clock_specs(draw, model: str, step: int, cap: int):
         # Task 492: the start as a span of the clock, or of rows; no decay.
         kw |= dict(targets=["y"])
         if draw(st.booleans()):
-            kw["start_span"] = steps(1, 30)
+            kw["warm_span"] = steps(1, 30)
         else:
-            kw["start_rows"] = draw(st.integers(50, 60))
+            kw["warm_rows"] = draw(st.integers(50, 60))
     elif model == "dcc":
         # Task 493: each start a span of the clock, or of rows; a decay on
         # the clock.
         kw |= dict(targets=["y", "x0"], half_life=steps(1, 30))
         if draw(st.booleans()):
-            kw["start_span"] = steps(1, 30)
+            kw["warm_span"] = steps(1, 30)
         else:
-            kw["start_rows"] = draw(st.integers(50, 60))
+            kw["warm_rows"] = draw(st.integers(50, 60))
         if draw(st.booleans()):
-            kw["margin_start_span"] = steps(1, 30)
+            kw["margin_warm_span"] = steps(1, 30)
         else:
-            kw["margin_start_rows"] = draw(st.integers(50, 60))
+            kw["margin_warm_rows"] = draw(st.integers(50, 60))
     elif model == "ewm_moments":
         # Task 554: lags on the clock as durations, as-of within a drawn
         # tolerance, a row lag beside them, a window of the clock or of
@@ -735,6 +735,14 @@ def clock_specs(draw, model: str, step: int, cap: int):
             else:
                 kw["bin_warm_rows"] = draw(st.integers(2, 8))
             kw |= maybe("rank_every", 1, 8)
+    elif model == "sarima":
+        # A slot a step of the column, its zero-weight rows in no clock and
+        # its skipped slots predicted through; no half-life and no embargo,
+        # both refused; the bound loose, so its start opens in a short stream.
+        # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold
+        # at the default max_se.
+        kw |= dict(targets=["y"], features=["x0", "x1"], order=(1, 0, 0), max_se=1e3)
+        kw["spacing"] = steps(1, 1)
     else:
         assert model == "rls", model
         kw |= xy | maybe("embargo", 1, 5)
@@ -860,11 +868,12 @@ DELAYED_ARGS: dict[str, dict] = {"kalman": {"coef_half_life": "1h"}}
 #: every regression, since ``embargo`` is a parameter they all share. Built
 #: from `test_model_registry.REGRESSIONS`, so a new regression is swept
 #: without an edit here (a hand-kept list held five of the ten), less
-#: ``ar`` and ``vector_ar``, which refuse ``embargo``: a delay would make
-#: their lags older for the rows they predict than for the rows they learn.
+#: ``ar``, ``vector_ar`` and ``sarima``, which refuse ``embargo``: a delay
+#: would make their lags older for the rows they predict than for the rows
+#: they learn.
 DELAYED_MODELS = {
     name: MINIMAL[name] | DELAYED_ARGS.get(name, {})
-    for name in sorted(REGRESSIONS - {"ar", "vector_ar"})
+    for name in sorted(REGRESSIONS - {"ar", "vector_ar", "sarima"})
 }
 
 
@@ -954,6 +963,7 @@ N_EFF_EXEMPT = {
     "random_cut_forest": (
         "which forgets by evicting the oldest point once a tree holds tree_size points"
     ),
+    "sarima": "whose estimate weighs every row it has learned",
 }
 
 #: The kinds with a rate for a parameter (``hawkes``' ``kernel_decays``, per
@@ -1117,9 +1127,9 @@ class TestGarchOnATemporalClock:
         )
         elapsed_400 = int(instants[399] - instants[0])
         if data.draw(st.booleans(), label="a span") and elapsed_400 > 0:
-            kw = {**form, "start_span": format_duration(elapsed_400)}
+            kw = {**form, "warm_span": format_duration(elapsed_400)}
         else:
-            kw = {**form, "start_rows": 50}
+            kw = {**form, "warm_rows": 50}
         spec = rp.spec.garch("m", targets=["y"], clock="t", gap_cap=format_duration(8 * step), **kw)
         one = rp.ModelBank([spec]).fit_predict(df)["m"]
         bank = rp.ModelBank([spec])
@@ -1131,7 +1141,7 @@ class TestGarchOnATemporalClock:
         head = kept.fit_predict(df.slice(0, split))["m"]
         tail = rp.ModelBank.load_bytes(kept.save_bytes()).fit_predict(df.slice(split))["m"]
         _assert_same_numbers(one, pl.concat([head, tail]))
-        assert one.struct.field("variance_y").is_not_null().any(), "the start never came"
+        assert one.struct.field("var_y").is_not_null().any(), "the start never came"
 
 
 class TestDccOnATemporalClock:
@@ -1165,16 +1175,16 @@ class TestDccOnATemporalClock:
         kw: dict = {
             "margins": "none",
             "half_life": format_duration(30 * step),
-            "a": 0.04,
-            "b": 0.90,
+            "alpha": 0.04,
+            "beta": 0.90,
             "asymmetric": asym,
         }
         if asym:
-            kw["g"] = 0.03
+            kw["gamma"] = 0.03
         if data.draw(st.booleans(), label="a span"):
-            kw["start_span"] = format_duration(GARCH_START * step)
+            kw["warm_span"] = format_duration(GARCH_START * step)
         else:
-            kw["start_rows"] = 50
+            kw["warm_rows"] = 50
         spec = rp.spec.dcc(
             "m", targets=["y0", "y1"], clock="t", gap_cap=format_duration(8 * step), **kw
         )

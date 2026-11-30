@@ -655,7 +655,7 @@ fn select_is_the_weighted_least_squares_of_each_order() {
     let mut s = 9;
     let ws: Vec<f64> = (0..y.len()).map(|_| 0.5 + lcg(&mut s)).collect();
     for (decay, weighted) in [(f64::INFINITY, false), (300.0, true)] {
-        for ic in [ArSelect::Aic, ArSelect::Bic] {
+        for ic in [ArSelect::Aic, ArSelect::Bic, ArSelect::Hqic] {
             let mut m = Ar::new(ArCfg {
                 select: Some(ic),
                 ..cfg((1..=6).collect(), 1, Decay::Halflife(decay))
@@ -678,6 +678,7 @@ fn select_is_the_weighted_least_squares_of_each_order() {
             let pen = |k: usize| match ic {
                 ArSelect::Aic => 2.0 * k as f64,
                 ArSelect::Bic => kish.ln() * k as f64,
+                ArSelect::Hqic => 2.0 * kish.ln().ln() * k as f64,
             };
             let fits: Vec<(Vec<f64>, f64)> = (0..=6).map(|q| order_fit(q, 6, &x, &y, &v)).collect();
             let crit: Vec<f64> = fits
@@ -711,7 +712,7 @@ fn select_is_the_weighted_least_squares_of_each_order() {
 fn under_a_window_select_reads_the_window_alone() {
     let (x, y) = series(1500, 61);
     let w = 100.0;
-    for ic in [ArSelect::Aic, ArSelect::Bic] {
+    for ic in [ArSelect::Aic, ArSelect::Bic, ArSelect::Hqic] {
         let mut m = Ar::new(ArCfg {
             select: Some(ic),
             window: Some(w),
@@ -732,6 +733,7 @@ fn under_a_window_select_reads_the_window_alone() {
             let pen = |k: usize| match ic {
                 ArSelect::Aic => 2.0 * k as f64,
                 ArSelect::Bic => kish.ln() * k as f64,
+                ArSelect::Hqic => 2.0 * kish.ln().ln() * k as f64,
             };
             let fits: Vec<(Vec<f64>, f64)> = (0..=6)
                 .map(|q| order_fit(q, 6, &x[..n], &y[..n], &v))

@@ -893,6 +893,81 @@ impl Bars {
         Ok(bars)
     }
 
+    /// A row whose clock `t` stepped back from its group's last row of any
+    /// weight (`back_any`) or of positive weight (`back_learned`): the order
+    /// check, for every row whatever its weight, against the group's last
+    /// row of any weight, and for a row of positive weight against its last
+    /// row of positive weight too, since a row of weight 0 is in no clock.
+    /// A step back past `restart_after_step_back` from the learned row
+    /// starts the stream over (`Some(true)`); under `on_step_back = "skip"`
+    /// one that does not is counted and the row skipped (`None`); otherwise
+    /// it is refused. Out of `feed`'s loop, which only a step back calls it
+    /// from.
+    #[cold]
+    #[inline(never)]
+    fn step_back(
+        &mut self,
+        key: &GroupKey,
+        t: Instant,
+        at: usize,
+        back_any: Option<Instant>,
+        back_learned: Option<Instant>,
+    ) -> PolarsResult<Option<bool>> {
+        #[derive(Clone, Copy)]
+        enum StepCheck {
+            Ok,
+            Restart,
+            Skip,
+        }
+        let cfg = &self.cfg;
+        let skip_step_back = cfg.on_step_back.as_deref() == Some("skip");
+        let check = |prev: Instant| -> PolarsResult<StepCheck> {
+            if t.partial_cmp(&prev) != Some(Ordering::Less) {
+                return Ok(StepCheck::Ok);
+            }
+            if cfg
+                .restart_after_step_back
+                .is_some_and(|r| span_past(prev, t, r))
+            {
+                return Ok(StepCheck::Restart);
+            }
+            if skip_step_back {
+                return Ok(StepCheck::Skip);
+            }
+            polars_bail!(ComputeError:
+            "{WHO}: clock column {:?} is {} at row {at} (counting from 0), below the \
+             previous row's {} in the same group. Sort the input by the clock{}.",
+            cfg.clock, t.show(&self.clock_dtype), prev.show(&self.clock_dtype),
+            if cfg.restart_after_step_back.is_some() {
+                ", or raise restart_after_step_back if the clock starts over here"
+            } else {
+                ", or give restart_after_step_back if the clock starts over on purpose"
+            });
+        };
+        let mut skipped = false;
+        let mut restart = false;
+        if let Some(prev) = back_any
+            && matches!(check(prev)?, StepCheck::Skip)
+        {
+            skipped = true;
+        }
+        if !skipped && let Some(last) = back_learned {
+            match check(last)? {
+                StepCheck::Skip => skipped = true,
+                StepCheck::Restart => restart = true,
+                StepCheck::Ok => {}
+            }
+        }
+        if skipped {
+            let entry = self.skipped_step_back.entry(key.clone()).or_insert(0);
+            *entry = entry.saturating_add(1);
+            self.skipped_step_back_run = self.skipped_step_back_run.saturating_add(1);
+            self.skipped_groups_run.insert(key.clone());
+            return Ok(None);
+        }
+        Ok(Some(restart))
+    }
+
     /// One chunk, in clock order within each group, stopping once `limit`
     /// bars are out: the rows after the one that gave the last of them are
     /// not read, so the state is the state after that row, wherever the
@@ -1033,67 +1108,31 @@ impl Bars {
                 }
                 self.admit(&key, at)?;
             }
-            let cfg = &self.cfg;
-            let skip_step_back = cfg.on_step_back.as_deref() == Some("skip");
-            #[derive(Clone, Copy)]
-            enum StepCheck {
-                Ok,
-                Restart,
-                Skip,
-            }
-            let check = |prev: Instant| -> PolarsResult<StepCheck> {
-                if t.partial_cmp(&prev) != Some(Ordering::Less) {
-                    return Ok(StepCheck::Ok);
-                }
-                if cfg
-                    .restart_after_step_back
-                    .is_some_and(|r| span_past(prev, t, r))
-                {
-                    return Ok(StepCheck::Restart);
-                }
-                if skip_step_back {
-                    return Ok(StepCheck::Skip);
-                }
-                polars_bail!(ComputeError:
-                "{WHO}: clock column {:?} is {} at row {at} (counting from 0), below the \
-                 previous row's {} in the same group. Sort the input by the clock{}.",
-                cfg.clock, t.show(&self.clock_dtype), prev.show(&self.clock_dtype),
-                if cfg.restart_after_step_back.is_some() {
-                    ", or raise restart_after_step_back if the clock starts over here"
-                } else {
-                    ", or give restart_after_step_back if the clock starts over on purpose"
-                });
-            };
-            let g = self.groups.get(&key).expect("admitted above");
-            let mut skipped = false;
-            if let Some(prev) = g.last_clock
-                && matches!(check(prev)?, StepCheck::Skip)
-            {
-                skipped = true;
-            }
-            let restart = if skipped || weight == 0.0 {
-                false
-            } else {
-                match g.time_last {
-                    Some(last) => match check(last)? {
-                        StepCheck::Skip => {
-                            skipped = true;
-                            false
-                        }
-                        StepCheck::Restart => true,
-                        StepCheck::Ok => false,
-                    },
-                    None => false,
-                }
-            };
-            if skipped {
-                let entry = self.skipped_step_back.entry(key.clone()).or_insert(0);
-                *entry = entry.saturating_add(1);
-                self.skipped_step_back_run = self.skipped_step_back_run.saturating_add(1);
-                self.skipped_groups_run.insert(key.clone());
-                continue;
-            }
+            // One lookup of the group a row: the checks read it, and the row
+            // writes it unless it is skipped. A row whose clock is at or past
+            // both of its group's clocks -- nearly every row -- is decided by
+            // the two comparisons alone; a step back goes to `step_back`, out
+            // of this loop, which decides a restart, a skip or the refusal.
             let g = self.groups.get_mut(&key).expect("admitted above");
+            let back =
+                |prev: Option<Instant>| prev.filter(|p| t.partial_cmp(p) == Some(Ordering::Less));
+            let back_any = back(g.last_clock);
+            let back_learned = if weight == 0.0 {
+                None
+            } else {
+                back(g.time_last)
+            };
+            let mut restart = false;
+            let g = if back_any.is_some() || back_learned.is_some() {
+                match self.step_back(&key, t, at, back_any, back_learned)? {
+                    Some(r) => restart = r,
+                    None => continue,
+                }
+                self.groups.get_mut(&key).expect("admitted above")
+            } else {
+                g
+            };
+            let cfg = &self.cfg;
             g.last_clock = Some(t);
             if weight == 0.0 {
                 continue;

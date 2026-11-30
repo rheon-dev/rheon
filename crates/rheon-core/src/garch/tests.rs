@@ -96,10 +96,10 @@ fn cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         dist,
         truncation: (vol == GarchVol::Figarch).then_some(100),
         variance_targeting: false,
-        start_rows: if vol == GarchVol::Figarch { 2000 } else { 500 },
-        start_span: None,
+        warm_rows: if vol == GarchVol::Figarch { 2000 } else { 500 },
+        warm_span: None,
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         // FIGARCH's start too big to double, so its tests stay short
         max_state_bytes: (vol == GarchVol::Figarch).then_some(40_000),
@@ -129,13 +129,13 @@ fn every_cfg() -> Vec<GarchCfg> {
 }
 
 /// The rows by which a config's start has started on its test series: a
-/// try at `start_rows` and, for a fit not yet at its optimum, at two and
+/// try at `warm_rows` and, for a fit not yet at its optimum, at two and
 /// four times it (FIGARCH's start, on its own process, at its first).
 fn start(c: &GarchCfg) -> usize {
     if c.vol == GarchVol::Figarch {
-        c.start_rows
+        c.warm_rows
     } else {
-        4 * c.start_rows
+        4 * c.warm_rows
     }
 }
 
@@ -350,7 +350,7 @@ fn a_row_is_predicted_before_it_is_learned() {
         let out = run(&mut m, &ys[..n0 + 100], &vec![1.0; n0 + 100]);
         let f = first_report(&out);
         assert!(
-            f >= c.start_rows && f.is_multiple_of(c.start_rows),
+            f >= c.warm_rows && f.is_multiple_of(c.warm_rows),
             "{c:?}: {f}"
         );
         assert!(out[..f].iter().all(|r| r[1].is_nan()), "{c:?}");
@@ -734,20 +734,20 @@ fn a_state_of_one_horizon_loads_as_its_horizons() {
     assert_eq!(back, c);
     for (old, want) in [(3u64, vec![3usize]), (1, vec![])] {
         // the map as a state of schema 71 wrote it: `horizon`, and neither
-        // `forecast_rows` nor `max_horizon_work`
+        // `forecast_rows` nor `max_forecast_work`
         let rmpv::Value::Map(entries) = rmpv::decode::read_value(&mut &named[..]).unwrap() else {
             panic!("a map")
         };
         let mut entries: Vec<(rmpv::Value, rmpv::Value)> = entries
             .into_iter()
-            .filter(|(k, _)| !matches!(k.as_str(), Some("forecast_rows" | "max_horizon_work")))
+            .filter(|(k, _)| !matches!(k.as_str(), Some("forecast_rows" | "max_forecast_work")))
             .collect();
         entries.push(("horizon".into(), old.into()));
         let mut bytes = Vec::new();
         rmpv::encode::write_value(&mut bytes, &rmpv::Value::Map(entries)).unwrap();
         let back: GarchCfg = rmp_serde::from_slice(&bytes).unwrap();
         assert_eq!(back.horizons, want, "horizon {old}");
-        assert_eq!(back.max_horizon_work, None);
+        assert_eq!(back.max_forecast_work, None);
     }
 }
 
@@ -807,7 +807,7 @@ fn the_state_is_bounded_by_its_settings() {
 #[test]
 fn a_clock_span_start_is_warned_of_at_half_the_cap_and_stopped_at_it() {
     let mut c = cfg(GarchVol::Garch, GarchDist::Normal);
-    c.start_span = Some(1e9);
+    c.warm_span = Some(1e9);
     c.max_state_bytes = Some(4000);
     let mut m = Garch::new(c).unwrap();
     let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 400, 20, 1.0);
@@ -839,7 +839,7 @@ fn a_clock_span_start_closes_at_its_span() {
     let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 1500, 21, 1.0);
     for (apart, span) in [(2.0, 100.0), (5.0, 100.0)] {
         let mut c = cfg(GarchVol::Garch, GarchDist::Normal);
-        c.start_span = Some(span);
+        c.warm_span = Some(span);
         let mut m = Garch::new(c).unwrap();
         // the rows each try closed at, and the rows it held
         let mut tries = Vec::new();
@@ -881,7 +881,7 @@ fn a_state_of_the_wrong_shape_is_refused() {
     let ys = t_series(900, 22, 1.0);
     let mut m = Garch::new(GarchCfg {
         n_inputs: 0,
-        start_rows: 100,
+        warm_rows: 100,
         ..cfg(GarchVol::Gjr, GarchDist::T)
     })
     .unwrap();
@@ -931,7 +931,7 @@ fn the_settings_are_checked() {
         },
         "at least 1",
     );
-    refused(&|c| c.start_rows = 0, "at least 1");
+    refused(&|c| c.warm_rows = 0, "at least 1");
     // No fixed row-count floor above 1 for any vol form: starts of 1 or 49 rows
     // are accepted and wait on the LR test, Newton decrement and Fisher SE gate.
     for vol in [
@@ -942,11 +942,11 @@ fn the_settings_are_checked() {
     ] {
         for r in [1, 49, 500] {
             let mut c = cfg(vol, GarchDist::Normal);
-            c.start_rows = r;
-            assert!(Garch::new(c).is_ok(), "{vol:?} start_rows={r}");
+            c.warm_rows = r;
+            assert!(Garch::new(c).is_ok(), "{vol:?} warm_rows={r}");
         }
     }
-    refused(&|c| c.start_span = Some(0.0), "start_span");
+    refused(&|c| c.warm_span = Some(0.0), "warm_span");
     refused(
         &|c| {
             c.vol = GarchVol::Gjr;
@@ -972,11 +972,11 @@ fn the_settings_are_checked() {
     refused(&|c| c.horizons = vec![5, 2, 5], "holds 5 twice");
     refused(&|c| c.horizons = (1..=65).collect(), "at most 64");
     refused(
-        &|c| c.max_horizon_work = Some(0),
-        "max_horizon_work must be above 0",
+        &|c| c.max_forecast_work = Some(0),
+        "max_forecast_work must be above 0",
     );
     refused(
-        &|c| c.max_horizon_work = Some((1 << 30) + 1),
+        &|c| c.max_forecast_work = Some((1 << 30) + 1),
         "at most 1073741824",
     );
     // the work: GARCH's 4 a step to 2^18 rows is 2^20, one more is past it
@@ -989,12 +989,12 @@ fn the_settings_are_checked() {
     refused(
         &|c| c.horizons = vec![(1 << 18) + 1],
         "would take 1048580 multiply-adds a target a row (262145 rows of 4 each), past \
-         max_horizon_work of 1048576. Lower the largest horizon to 262144",
+         max_forecast_work of 1048576. Lower the largest horizon to 262144",
     );
     assert!(
         ok(&|c| {
             c.horizons = vec![(1 << 18) + 1];
-            c.max_horizon_work = Some(1_048_580)
+            c.max_forecast_work = Some(1_048_580)
         })
         .is_ok()
     );
@@ -1016,7 +1016,7 @@ fn min_weight_gates_each_target_on_its_own_weight() {
     let mut c = cfg(GarchVol::Garch, GarchDist::Normal);
     c.n_targets = 2;
     c.min_weight = 700.0;
-    c.start_rows = 100;
+    c.warm_rows = 100;
     let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 800, 23, 1.0);
     let mut m = Garch::new(c).unwrap();
     for (t, y) in ys.iter().enumerate() {
@@ -1368,7 +1368,7 @@ fn a_start_waits_under_the_lr_cut_and_starts_over_it() {
             let lr = start_fit.lr;
             let c = GarchCfg {
                 n_inputs: 0,
-                start_rows: n,
+                warm_rows: n,
                 max_state_bytes: Some(Garch::state_bytes(&cfg(vol, GarchDist::Normal), n)),
                 ..cfg(vol, GarchDist::Normal)
             };
@@ -1394,7 +1394,7 @@ fn a_start_waits_under_the_lr_cut_and_starts_over_it() {
 #[test]
 fn a_start_waits_on_its_evidence_bounded_by_the_cap_alone() {
     let mut c = cfg(GarchVol::Gjr, GarchDist::Normal);
-    c.start_rows = 100;
+    c.warm_rows = 100;
     c.max_state_bytes = Some(Garch::state_bytes(&c, 700));
     let ys: Vec<f64> = (0..6000)
         .map(|t| if t % 2 == 0 { 1.0 } else { -1.0 })
@@ -1466,8 +1466,8 @@ fn a_fit_short_of_its_optimum_is_never_stepped_from() {
 #[test]
 fn a_start_on_a_bound_at_its_optimum_is_stepped_from() {
     let mut c = cfg(GarchVol::Gjr, GarchDist::Normal);
-    c.start_rows = 800;
-    let n0 = c.start_rows;
+    c.warm_rows = 800;
+    let n0 = c.warm_rows;
     let ys = gjr_series([0.05, 0.0, 0.15, 0.88], n0 + 10, 1, 1.0);
     let mut m = Garch::new(c).unwrap();
     for (t, y) in ys.iter().enumerate() {
@@ -1483,29 +1483,29 @@ fn a_start_on_a_bound_at_its_optimum_is_stepped_from() {
     assert_eq!(m.start_report()[0], (0, true));
 }
 
-/// A1 + A2: every volatility form accepts `start_rows` down to 1 and closes
-/// `start_span` without a 50-row wait, withholding short starts as
+/// A1 + A2: every volatility form accepts `warm_rows` down to 1 and closes
+/// `warm_span` without a 50-row wait, withholding short starts as
 /// `not_identified` until LR, Newton decrement, and the Fisher SE gate all
-/// pass; adaptive doubling from `default_garch_start_rows` identifies
+/// pass; adaptive doubling from `default_garch_warm_rows` identifies
 /// realistic series well before 2,000 rows while explicit overrides stand.
 #[test]
 fn adaptive_start_and_fisher_se_gate_hold_across_forms() {
     // Structural default start sizes: 64 for standard forms, scaling by
     // next_power_of_two(8 * n_free) when exogenous inputs widen the model.
     assert_eq!(
-        default_garch_start_rows(GarchVol::Garch, GarchDist::Normal, false, 0),
+        default_garch_warm_rows(GarchVol::Garch, GarchDist::Normal, false, 0),
         64
     );
     assert_eq!(
-        default_garch_start_rows(GarchVol::Gjr, GarchDist::T, false, 0),
+        default_garch_warm_rows(GarchVol::Gjr, GarchDist::T, false, 0),
         64
     );
     assert_eq!(
-        default_garch_start_rows(GarchVol::Figarch, GarchDist::Normal, false, 0),
+        default_garch_warm_rows(GarchVol::Figarch, GarchDist::Normal, false, 0),
         64
     );
     assert_eq!(
-        default_garch_start_rows(GarchVol::Garch, GarchDist::Normal, false, 6),
+        default_garch_warm_rows(GarchVol::Garch, GarchDist::Normal, false, 6),
         128
     );
 
@@ -1517,12 +1517,12 @@ fn adaptive_start_and_fisher_se_gate_hold_across_forms() {
     let (iss5, isn5, inn5) = dist::student_t_fisher_block(5.0);
     assert!(iss5 > 0.0 && inn5 > 0.0 && iss5 * inn5 > isn5 * isn5);
 
-    // Short start (10 rows) and short start_span (20 rows) withhold as
+    // Short start (10 rows) and short warm_span (20 rows) withhold as
     // `not_identified` without a 50-row floor on GARCH, GJR, and EGARCH.
     let ys_short = gjr_series([0.05, 0.12, 0.10, 0.80], 40, 31, 1.0);
     for vol in [GarchVol::Garch, GarchVol::Gjr, GarchVol::Egarch] {
         let mut c = cfg(vol, GarchDist::Normal);
-        c.start_rows = 10;
+        c.warm_rows = 10;
         let mut m = Garch::new(c).unwrap();
         for (t, y) in ys_short.iter().enumerate() {
             m.step(&[], &[Some(*y)], 1.0, 1.0);
@@ -1536,7 +1536,7 @@ fn adaptive_start_and_fisher_se_gate_hold_across_forms() {
         }
         // Clock span closing at 21 rows tries immediately (no 50-row floor).
         let mut cs = cfg(vol, GarchDist::Normal);
-        cs.start_span = Some(20.0);
+        cs.warm_span = Some(20.0);
         let mut ms = Garch::new(cs).unwrap();
         for (t, y) in ys_short.iter().enumerate() {
             ms.stamp_next(Stamp::from(t as f64));
@@ -1551,7 +1551,7 @@ fn adaptive_start_and_fisher_se_gate_hold_across_forms() {
         }
     }
 
-    // Adaptive doubling from default_garch_start_rows identifies realistic
+    // Adaptive doubling from default_garch_warm_rows identifies realistic
     // series cleanly before 2,000 rows and is power-of-two weight invariant.
     let ys = gjr_series([0.05, 0.12, 0.10, 0.80], 1600, 41, 1.0);
     for (vol, dist_kind) in [
@@ -1561,7 +1561,7 @@ fn adaptive_start_and_fisher_se_gate_hold_across_forms() {
         (GarchVol::Garch, GarchDist::T),
     ] {
         let mut c = cfg(vol, dist_kind);
-        c.start_rows = default_garch_start_rows(vol, dist_kind, false, 0);
+        c.warm_rows = default_garch_warm_rows(vol, dist_kind, false, 0);
         let mut a = Garch::new(c.clone()).unwrap();
         let mut b = Garch::new(c).unwrap();
         let mut started_at = None;
@@ -1595,7 +1595,7 @@ fn adaptive_start_and_fisher_se_gate_hold_across_forms() {
     // `adaptive_start`, and stays power-of-two weight invariant.
     let ys_long = gjr_series([0.05, 0.08, 0.0, 0.90], 4200, 43, 1.0);
     let mut c_adapt = cfg(GarchVol::Garch, GarchDist::Normal);
-    c_adapt.start_rows = default_garch_start_rows(GarchVol::Garch, GarchDist::Normal, false, 0);
+    c_adapt.warm_rows = default_garch_warm_rows(GarchVol::Garch, GarchDist::Normal, false, 0);
     c_adapt.adaptive_start = true;
     let m_adapt = Garch::new(c_adapt.clone()).unwrap();
     let rt: State = rmp_serde::from_slice(&rmp_serde::to_vec(&m_adapt.state()).unwrap()).unwrap();

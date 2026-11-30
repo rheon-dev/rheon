@@ -1657,7 +1657,7 @@ INVERT_NODES = (
 INVERT_XTOL = 2e-12
 
 #: The least relative tolerance of an invert: four machine epsilons.
-INVERT_MIN_RTOL = 4 * 2.0**-52
+INVERT_MIN_REL_TOL = 4 * 2.0**-52
 
 
 def _invert_nodes(who: str, part: str, tree: Any) -> None:
@@ -1746,8 +1746,8 @@ def invert_node(
     hi: Any,
     *,
     increasing: Any,
-    xtol: Any,
-    rtol: Any,
+    abs_tol: Any,
+    rel_tol: Any,
     detail: Any,
 ) -> pl.Expr:
     """The expression of :func:`~rheon.polars.ops.invert`: its function read
@@ -1798,19 +1798,19 @@ def invert_node(
                 f"False."
             )
     tol: dict[str, float] = {}
-    for key, value, least in (("xtol", xtol, 0.0), ("rtol", rtol, INVERT_MIN_RTOL)):
+    for key, value, least in (("abs_tol", abs_tol, 0.0), ("rel_tol", rel_tol, INVERT_MIN_REL_TOL)):
         if isinstance(value, bool) or not isinstance(value, numbers.Real):
             raise TypeError(
                 f"{who}: {key} must be a number, but it is of type {type(value).__name__}. Set "
                 f"{key} to a number."
             )
         x = float(value)
-        ok = math.isfinite(x) and (x > least if key == "xtol" else x >= least)
+        ok = math.isfinite(x) and (x > least if key == "abs_tol" else x >= least)
         if not ok:
-            need = "above 0" if key == "xtol" else f"at least {least!r} (four machine epsilons)"
+            need = "above 0" if key == "abs_tol" else f"at least {least!r} (four machine epsilons)"
             why = (
                 "at 0 a bracket around a root at 0 would never narrow to it"
-                if key == "xtol"
+                if key == "abs_tol"
                 else "below that a bracket around a large root cannot narrow as asked"
             )
             raise ValueError(
@@ -1818,7 +1818,12 @@ def invert_node(
                 f"within that range."
             )
         tol[key] = x
-    params = {"increasing": increasing, "xtol": tol["xtol"], "rtol": tol["rtol"], "detail": detail}
+    params = {
+        "increasing": increasing,
+        "abs_tol": tol["abs_tol"],
+        "rel_tol": tol["rel_tol"],
+        "detail": detail,
+    }
     node = [
         "invert",
         trees["function"],

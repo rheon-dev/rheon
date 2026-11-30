@@ -945,3 +945,17 @@ which no build reaches from the same rows. No release wrote such a state:
 `glm` is new since 2.0.0, whose schema was 67. `v71/glm_refit` (the refit
 still waiting, where the guard does not apply) is kept and converts to the
 current bytes exactly. No layout moved, and there is no schema bump.
+
+A thirty-seventh, the user's (2026-11-29, accepting review item 2b (i): "return a finished refit's reservation";
+PLAN 584-tr): under a spec whose groups' models cannot start over, a refit that has run returns its group's
+reservation against `refit_budget` on the row it runs, and a new group is admitted against the reservations held
+at its first row. A bank state of schema 71 or earlier held every reservation its bank ever made; it loads with
+the reservations of its refits still waiting, read off its groups, and a group first seen after the load is
+admitted by the new rule. The kept `bank_refit` and `bank_refit_64` of `v64/` to `v71/` convert to the current
+bytes exactly, and continue to their frozen continuation to the bit but in the rows of group `e` (new after the
+load, from row 72), whose summary row now counts its refit not given up (`a`'s refit has run and returned its
+room before `e` arrives), held to the current fixture's numbers by `NEW_AFTER_LOAD` (`crates/rheon-polars/tests/state_fixtures.rs`),
+as `e`'s `fit_predict` rows already were for v64. The current fixtures `bank_refit`, `bank_refit_64` (the
+reservations of the refits that ran before the save are returned) and `bank_regression_variants` (every refit ran before the save, so no
+reservation is held and the field is not written) regenerated (on macOS). No layout moved; the field's meaning
+did, from schema 72 (rheon-core's SCHEMA_VERSION note).

@@ -137,14 +137,14 @@ def test_lee_myklands_statistic_and_flag_are_intradayjumptests(n, step, by, per,
     critical value, which is the paper's for ``N = n + 1`` prices and
     ``β = 0.95``; the planted jumps are flagged and most rows are not, so
     both sides of the threshold are met. ``realized``'s own flag at
-    ``lm_confidence = 0.95`` reads its own ``n``, the returns before the row, and
+    ``lm_alpha = 0.05`` reads its own ``n``, the returns before the row, and
     agrees with ``intradayJumpTest``'s wherever the two thresholds do."""
     r = ref.sv_returns(n, 7 + k, True)
     p, _, rr = _prices_and_returns(r)
     out = _lm_hf(ro.FloatVector(p), step, by, per, k)
     z, crit = np.asarray(out[0]), float(out[1][0])
     assert abs(crit - C * ref.critical(n + 1, 0.95)) <= 1e-12 * crit
-    got = _fit(rr, lm_window_rows=k, lm_confidence=0.95)
+    got = _fit(rr, lm_window_rows=k, lm_alpha=0.05)
     lm = got["lm_r"].to_numpy()[:n]
     flag = got["lm_jump_r"].to_list()[:n]
     gaps = np.abs(C * lm[k:] - z[k:]) / np.spacing(np.abs(z[k:]))

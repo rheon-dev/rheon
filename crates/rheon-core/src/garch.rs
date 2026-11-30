@@ -96,9 +96,9 @@
 //! used only here: centred on its own running mean it has mean 0 at every
 //! level of the variance, so only the target identifies the level.
 //!
-//! **The start.** The first `start_rows` rows learned (2,000 by default;
+//! **The start.** The first `warm_rows` rows learned (2,000 by default;
 //! at least 50 for GARCH, GJR and EGARCH, and at least 1 for FIGARCH), or
-//! the rows of the first `start_span` of the clock (at least 50 for GARCH,
+//! the rows of the first `warm_span` of the clock (at least 50 for GARCH,
 //! GJR and EGARCH, and on the span itself for FIGARCH, up to and including
 //! the first row at or past the span), are buffered and report nothing;
 //! then the model's own optimizer (projected Newton run to its rounding,
@@ -167,7 +167,7 @@
 //! row's lags are the row before it, however far back on the clock that
 //! was, so a gap, a capped gap or a session change breaks nothing and no
 //! parameter of the process has a duration form. Only the start is a span,
-//! of rows (`start_rows`) or of the clock (`start_span`). A row's weight
+//! of rows (`warm_rows`) or of the clock (`warm_span`). A row's weight
 //! scales its evidence: its score and its information in `H` and the
 //! running means, and its term in the start's likelihood; scaling every
 //! weight changes nothing but `weight_sum`. A row of weight 0, or whose
@@ -212,9 +212,9 @@ mod filter;
 mod fit;
 mod guard;
 mod horizons;
-mod linalg;
+pub(crate) mod linalg;
 mod math;
-mod optim;
+pub(crate) mod optim;
 mod series;
 
 pub use horizons::{HORIZON_WORK, HORIZON_WORK_CEILING, LIBM_CALL_COST, MAX_HORIZONS};
@@ -225,18 +225,18 @@ use series::{Series, bound};
 pub const GARCH_MAX_STATE_BYTES: u64 = 256 * 1024;
 /// The most `max_state_bytes` may be set to: 64 MiB.
 pub const GARCH_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
-/// The fewest rows any GARCH start accepts (`start_rows >= 1`): short starts
+/// The fewest rows any GARCH start accepts (`warm_rows >= 1`): short starts
 /// that do not localize the process parameters withhold as `not_identified`
 /// via the LR test and Fisher-information SE gate rather than a row floor.
 pub const MIN_START_ROWS: usize = 1;
 
 /// Default initial batch size for adaptive doubling starts when neither
-/// `start_rows` nor `start_span` is given: `max(64, next_power_of_two(8 * n_free))`,
+/// `warm_rows` nor `warm_span` is given: `max(64, next_power_of_two(8 * n_free))`,
 /// where `64` is the smallest power of two above the information-theoretic
 /// unit-information floor `4 χ²₁(0.999) ≈ 43.3` for `SE ≤ 1/(2 √χ²₁(0.999))`.
 /// Tries double (`n0, 2 n0, 4 n0, …`) until LR, soundness and Fisher-SE
 /// localization all pass, bounded by `max_state_bytes`.
-pub fn default_garch_start_rows(
+pub fn default_garch_warm_rows(
     vol: GarchVol,
     dist: GarchDist,
     variance_targeting: bool,
@@ -328,13 +328,15 @@ pub struct GarchCfg {
     /// Huber-clipped score: `garch` with normal innovations only.
     #[serde(default)]
     pub variance_targeting: bool,
-    /// The start's rows, when `start_span` is not given.
-    pub start_rows: usize,
+    /// The start's rows, when `warm_span` is not given. A state of before
+    /// it was renamed holds `start_rows`.
+    #[serde(alias = "start_rows")]
+    pub warm_rows: usize,
     /// The start's span of the clock, in its units (seconds on a temporal
-    /// clock), in place of `start_rows`. How many rows that is, the data
-    /// decides.
-    #[serde(default)]
-    pub start_span: Option<f64>,
+    /// clock), in place of `warm_rows`. How many rows that is, the data
+    /// decides. A state of before it was renamed holds `start_span`.
+    #[serde(default, alias = "start_span")]
+    pub warm_span: Option<f64>,
     /// The forecasts' horizons in rows, each at least 1: horizon `h` is the
     /// variance `h − 1` rows past the row read and the sum of the
     /// variances over those `h` rows (`garch::horizons`). Empty reports
@@ -350,9 +352,10 @@ pub struct GarchCfg {
     /// The multiply-adds a target's forecasts may take a row: the largest
     /// horizon times one step's work ([`horizons::step_cost`]). `None` is
     /// [`HORIZON_WORK`]. Neither field is skipped when empty, so a state
-    /// written as an array (`rmp_serde::to_vec`) keeps its positions.
-    #[serde(default)]
-    pub max_horizon_work: Option<u64>,
+    /// written as an array (`rmp_serde::to_vec`) keeps its positions. A
+    /// state of before it was renamed holds `max_horizon_work`.
+    #[serde(default, alias = "max_horizon_work")]
+    pub max_forecast_work: Option<u64>,
     /// `weight_sum` before a row reports, each target's own.
     pub min_weight: f64,
     /// The bytes a group's state may hold, the start's buffer included;
@@ -365,7 +368,7 @@ pub struct GarchCfg {
     #[serde(default)]
     pub n_inputs: usize,
     /// Whether the start uses the tighter adaptive RPEM handoff Fisher-SE
-    /// gate (set when neither `start_rows` nor `start_span` was explicitly
+    /// gate (set when neither `warm_rows` nor `warm_span` was explicitly
     /// given). Omitted on wire when `false`, keeping every prior state
     /// fixture byte-identical.
     #[serde(default)]
@@ -388,10 +391,10 @@ impl Serialize for GarchCfg {
         s.serialize_field("dist", &self.dist)?;
         s.serialize_field("truncation", &self.truncation)?;
         s.serialize_field("variance_targeting", &self.variance_targeting)?;
-        s.serialize_field("start_rows", &self.start_rows)?;
-        s.serialize_field("start_span", &self.start_span)?;
+        s.serialize_field("warm_rows", &self.warm_rows)?;
+        s.serialize_field("warm_span", &self.warm_span)?;
         s.serialize_field("forecast_rows", &self.horizons)?;
-        s.serialize_field("max_horizon_work", &self.max_horizon_work)?;
+        s.serialize_field("max_forecast_work", &self.max_forecast_work)?;
         s.serialize_field("min_weight", &self.min_weight)?;
         s.serialize_field("max_state_bytes", &self.max_state_bytes)?;
         if len >= 12 {
@@ -548,21 +551,21 @@ impl GarchCfg {
                 ));
             }
         }
-        if self.start_span.is_none() && self.start_rows < MIN_START_ROWS {
+        if self.warm_span.is_none() && self.warm_rows < MIN_START_ROWS {
             return Err(format!(
-                "garch: start_rows must be at least {MIN_START_ROWS}, but it is {}. The start \
+                "garch: warm_rows must be at least {MIN_START_ROWS}, but it is {}. The start \
                  buffers these rows and waits until the likelihood-ratio test and \
-                 Fisher-information standard errors identify the process. Set start_rows to \
+                 Fisher-information standard errors identify the process. Set warm_rows to \
                  {MIN_START_ROWS} or more, or leave it out for the adaptive doubling default.",
-                self.start_rows,
+                self.warm_rows,
             ));
         }
-        if let Some(span) = self.start_span
+        if let Some(span) = self.warm_span
             && !(span.is_finite() && span > 0.0)
         {
             return Err(format!(
-                "garch: start_span must be a finite span above 0, but it is {span}. Give the \
-                 clock span the start buffers, or leave it out for start_rows."
+                "garch: warm_span must be a finite span above 0, but it is {span}. Give the \
+                 clock span the start buffers, or leave it out for warm_rows."
             ));
         }
         horizons::check(self)?;
@@ -583,10 +586,10 @@ impl GarchCfg {
                 ));
             }
         }
-        let rows = if self.start_span.is_some() {
+        let rows = if self.warm_span.is_some() {
             0
         } else {
-            self.start_rows
+            self.warm_rows
         };
         let bytes = Garch::state_bytes(self, rows);
         if bytes > self.cap() {
@@ -601,9 +604,9 @@ impl GarchCfg {
                     String::new()
                 },
                 if self.vol == GarchVol::Figarch {
-                    "truncation or start_rows"
+                    "truncation or warm_rows"
                 } else {
-                    "start_rows"
+                    "warm_rows"
                 },
             ));
         }
@@ -717,12 +720,12 @@ impl Garch {
     }
 
     /// The bytes the state would hold after buffering a row of weight `weight`
-    /// and targets `y`, if any target in its first `start_span` (`tried == 0`)
+    /// and targets `y`, if any target in its first `warm_span` (`tried == 0`)
     /// is buffering this row; `None` otherwise. Read-only, so both [`Garch`]
     /// and [`crate::Dcc`] can check the whole row against the cap before
     /// mutating any target or clock field.
     pub(crate) fn span_cap_check(&self, x: &[f64], y: &[Option<f64>], weight: f64) -> Option<u64> {
-        if !(weight > 0.0 && self.cfg.start_span.is_some()) || self.cfg.refuses_inputs(x) {
+        if !(weight > 0.0 && self.cfg.warm_span.is_some()) || self.cfg.refuses_inputs(x) {
             return None;
         }
         let mut total = self.bytes();
@@ -926,7 +929,7 @@ impl OnlineModel for Garch {
             }
             held.note(total, cap);
         }
-        let now = self.cfg.start_span.map(|_| {
+        let now = self.cfg.warm_span.map(|_| {
             self.own += d_clock;
             handed.unwrap_or(Stamp::from(self.own))
         });
@@ -999,7 +1002,7 @@ impl OnlineModel for Garch {
     /// A start of a clock span learns its rows' stamps: they decide where
     /// it closes.
     fn stamp_next(&mut self, stamp: Stamp) {
-        if self.cfg.start_span.is_some() {
+        if self.cfg.warm_span.is_some() {
             self.next = Some(stamp);
         }
     }

@@ -50,7 +50,7 @@ def _powers(spec: dict, df: pl.DataFrame, n_periods: int) -> np.ndarray:
     """The power at each period on the stream's last row, which reads every
     row before it."""
     last = rp.ModelBank([spec]).fit_predict(df).unnest("s")[-1]
-    return np.array([last[f"power_y_p{j}"][0] for j in range(n_periods)], dtype=float)
+    return np.array([last[f"power_p{j}_y"][0] for j in range(n_periods)], dtype=float)
 
 
 def _transform_bound(rows: int, mass: float) -> float:
@@ -189,7 +189,7 @@ def test_lomb_scargle_on_a_rectangular_window_is_scipys_unweighted(detrend):
             floating_mean=detrend,
         )  # fmt: skip
         for j, p in enumerate(periods):
-            got = out[f"power_y_p{j}"][end]
+            got = out[f"power_p{j}_y"][end]
             bound = _ls_bound(end, _spread(tau, p, detrend))
             assert abs(got - want[j]) <= bound, (end, p, got, want[j], bound)
 
@@ -233,7 +233,7 @@ def test_lomb_scargle_is_withheld_at_the_spread_threshold_and_scipys_above_it():
         clock="t", gap_cap=10.0, half_life=float("inf"),
     )  # fmt: skip
     last = rp.ModelBank([spec]).fit_predict(df).unnest("s")[-1]
-    got_above, got_below = last["power_y_p0"][0], last["power_y_p1"][0]
+    got_above, got_below = last["power_p0_y"][0], last["power_p1_y"][0]
     assert got_below is None
     assert got_above is not None
     want = float(lombscargle(tau, y[: n - 1], np.array([2 * np.pi / above]), normalize="normalize"))

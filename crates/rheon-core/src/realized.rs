@@ -112,8 +112,8 @@
 //! jump at i  ⇔  (|L_i| − C_n) / S_n > β*,   β* = −ln(−ln β)
 //! ```
 //!
-//! `β` the test's confidence, `P(ξ ≤ β*) = β` for the standard Gumbel `ξ`
-//! (`lm_confidence`, 0.99 by default, a test at 1%: `β* = 4.6001`). `n` is the
+//! `β = 1 − α` the test's confidence, `P(ξ ≤ β*) = β` for the standard Gumbel `ξ`
+//! (`lm_alpha`, the significance `α`, 0.01 by default, a test at 1%: `β* = 4.6001`). `n` is the
 //! target's own count of returns, the `n` of the other estimators (above),
 //! so the threshold is that of the stretch they are measured over; the flag
 //! is `NaN` where `L_i` is, or where `n ≤ 1`, where `C_n` has no value (`ln
@@ -190,11 +190,11 @@ pub const BNS_THETA: f64 = 0.608_993_753_862_133;
 /// `lm`, `lm_jump`.
 pub const OUTPUTS_PER_TARGET: usize = 7;
 
-/// Lee and Mykland's confidence `β` where none is set.
-pub const DEFAULT_LM_CONFIDENCE: f64 = 0.99;
+/// Lee and Mykland's significance `α` where none is set.
+pub const DEFAULT_LM_ALPHA: f64 = 0.01;
 
-fn default_lm_confidence() -> f64 {
-    DEFAULT_LM_CONFIDENCE
+fn default_lm_alpha() -> f64 {
+    DEFAULT_LM_ALPHA
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -224,9 +224,10 @@ pub struct RealizedCfg {
     /// there are. Without it, from the estimators' sums.
     #[serde(default)]
     pub lm_window_rows: Option<usize>,
-    /// The confidence `β` of Lee and Mykland's flag, above 0 and below 1.
-    #[serde(default = "default_lm_confidence")]
-    pub lm_confidence: f64,
+    /// The significance `α` of Lee and Mykland's flag, above 0 and below 1:
+    /// its test's confidence is `β = 1 − α`.
+    #[serde(default = "default_lm_alpha")]
+    pub lm_alpha: f64,
     /// The bytes a group's state may hold, a window's rows included; the
     /// default is [`crate::clock_span::DEFAULT_STATE_BYTES`].
     #[serde(default)]
@@ -289,12 +290,12 @@ impl RealizedCfg {
                  row. Give K of 3 or more, or leave it out to read it from the estimators."
             ));
         }
-        if !(self.lm_confidence > 0.0 && self.lm_confidence < 1.0) {
+        if !(self.lm_alpha > 0.0 && self.lm_alpha < 1.0) {
             no.refuse(format!(
-                "realized: lm_confidence must be above 0 and below 1, but it is {}. Give the \
-                 confidence of Lee and Mykland's test, such as 0.99, or leave it out for \
-                 0.99.",
-                self.lm_confidence
+                "realized: lm_alpha must be above 0 and below 1, but it is {}. Give the \
+                 significance of Lee and Mykland's test, such as 0.01, or leave it out for \
+                 0.01.",
+                self.lm_alpha
             ));
         }
         match crate::clock_span::check_max_state_bytes("realized", self.max_state_bytes) {
@@ -508,7 +509,7 @@ impl Realized {
             s.read(
                 y.get(j).copied().flatten(),
                 self.cfg.min_weight,
-                self.cfg.lm_confidence,
+                1.0 - self.cfg.lm_alpha,
                 pred,
             );
         }

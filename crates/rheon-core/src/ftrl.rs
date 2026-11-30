@@ -567,11 +567,12 @@ impl OnlineModel for Ftrl {
         // moments with the row admitted at one row's weight of the stream
         // (`Warmup::read_in_moments`), and the raw row `[1, x]` updates the
         // scaler after the targets learn, at the row's own weight.
-        let read = self.warmup.read_in_moments();
-        match &self.scaler {
-            None => self.zbuf[off..].copy_from_slice(x),
-            Some(sc) => {
-                let (admit, floor) = read;
+        // Read only beside a scaler: Kish's count and one row's weight are
+        // sums of squares kept at a power of two of their own, work a model
+        // without `standardize` never uses (task 583).
+        let read = self.scaler.as_ref().map(|_| self.warmup.read_in_moments());
+        match (&self.scaler, read) {
+            (Some(sc), Some((admit, floor))) => {
                 for (z, v) in self.zbuf[off..]
                     .iter_mut()
                     .zip(standardized(sc, off, x, lam, admit, floor))
@@ -583,6 +584,7 @@ impl OnlineModel for Ftrl {
                 }
                 self.rawbuf[off..].copy_from_slice(x);
             }
+            _ => self.zbuf[off..].copy_from_slice(x),
         }
 
         // The accumulators forget on the model's clock. Each target's decay
@@ -623,8 +625,8 @@ impl OnlineModel for Ftrl {
             // the row, and by no other target.
             self.w_target[j] = lam * self.w_target[j] + if taught { weight } else { 0.0 };
         }
-        if let Some(sc) = &mut self.scaler {
-            sc.update(&self.rawbuf, scaler_decay(sc, lam, weight, read.1), weight);
+        if let (Some(sc), Some((_, floor))) = (&mut self.scaler, read) {
+            sc.update(&self.rawbuf, scaler_decay(sc, lam, weight, floor), weight);
             self.warmup.learn(weight);
         }
         self.w_sum = lam * self.w_sum + weight;

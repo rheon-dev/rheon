@@ -82,7 +82,7 @@ def _frame(x: np.ndarray, seed: int = 1) -> pl.DataFrame:
 
 
 def _spec(k: int = 3, **kw) -> dict:
-    base = {"margins": "none", "start_rows": 100, "half_life": float("inf")}
+    base = {"margins": "none", "warm_rows": 100, "half_life": float("inf")}
     return rp.spec.dcc("m", targets=NAMES[:k], **{**base, **kw})
 
 
@@ -126,9 +126,9 @@ def _longhand(z: np.ndarray, theta, start: int, half_life: float = float("inf"))
 @pytest.mark.parametrize(
     "kw",
     [
-        {"a": 0.05, "b": 0.9},
-        {"asymmetric": True, "a": 0.03, "b": 0.93, "g": 0.03},
-        {"asymmetric": True, "a": 0.03, "b": 0.93, "g": 0.03, "half_life": 300.0},
+        {"alpha": 0.05, "beta": 0.9},
+        {"asymmetric": True, "alpha": 0.03, "beta": 0.93, "gamma": 0.03},
+        {"asymmetric": True, "alpha": 0.03, "beta": 0.93, "gamma": 0.03, "half_life": 300.0},
     ],
 )
 def test_the_correlation_is_the_definition(kw):
@@ -138,7 +138,7 @@ def test_the_correlation_is_the_definition(kw):
     z = _z(1200, 3)
     df = pl.DataFrame({n: z[:, j] for j, n in enumerate(NAMES)})
     out = _out(_spec(**kw), df)
-    theta = [kw["a"], kw["b"]] + ([kw["g"]] if "g" in kw else [])
+    theta = [kw["alpha"], kw["beta"]] + ([kw["gamma"]] if "gamma" in kw else [])
     corr, dens = _longhand(z, theta, 100, kw.get("half_life", float("inf")))
     got = out.select("corr_a_b", "corr_a_c", "corr_b_c").to_numpy()
     assert np.isnan(got[:100]).all() and out["loglik"][:100].is_null().all()
@@ -171,7 +171,7 @@ def test_a_rows_correlation_is_read_before_the_row():
     [
         {},
         {"asymmetric": True, "half_life": 200.0},
-        {"margins": "garch", "margin_start_rows": 60, "vol": "gjr"},
+        {"margins": "garch", "margin_warm_rows": 60, "vol": "gjr"},
     ],
 )
 def test_chunk_invariance(kw):
@@ -192,8 +192,8 @@ def test_chunk_invariance(kw):
     [
         {},
         {"asymmetric": True},
-        {"margins": "garch", "margin_start_rows": 60},
-        {"a": 0.04, "b": 0.9},
+        {"margins": "garch", "margin_warm_rows": 60},
+        {"alpha": 0.04, "beta": 0.9},
     ],
 )
 def test_a_save_goes_on_to_the_bit(kw):
@@ -213,7 +213,7 @@ def test_a_save_goes_on_to_the_bit(kw):
 
 
 @pytest.mark.parametrize(
-    "kw", [{"asymmetric": True}, {"margins": "garch", "margin_start_rows": 500, "half_life": 400.0}]
+    "kw", [{"asymmetric": True}, {"margins": "garch", "margin_warm_rows": 500, "half_life": 400.0}]
 )
 def test_a_zero_weight_row_counts_in_no_clock(kw):
     """The stream with rows of weight 0 gives every other row, to the bit,
@@ -270,28 +270,24 @@ def test_the_margins_are_garchs():
     the margins' start plus its own."""
     x = _returns(_z(2500, 10, k=2), 10)
     df = pl.DataFrame({"a": x[:, 0], "b": x[:, 1]})
-    d = _out(
-        rp.spec.dcc("m", targets=["a", "b"], half_life=float("inf"), margin_start_rows=300), df
-    )
-    g = _out(rp.spec.garch("m", targets=["a", "b"], start_rows=300), df)
-    assert d["variance_a"].equals(g["variance_a"], null_equal=True)
-    assert d["variance_b"].equals(g["variance_b"], null_equal=True)
+    d = _out(rp.spec.dcc("m", targets=["a", "b"], half_life=float("inf"), margin_warm_rows=300), df)
+    g = _out(rp.spec.garch("m", targets=["a", "b"], warm_rows=300), df)
+    assert d["var_a"].equals(g["var_a"], null_equal=True)
+    assert d["var_b"].equals(g["var_b"], null_equal=True)
     # the margins' start (300 rows, or twice or four times that where its fit
     # waited), then the correlation's adaptive doubling start from 64 rows
-    margin_first = max(
-        d["variance_a"].is_not_null().arg_max(), d["variance_b"].is_not_null().arg_max()
-    )
+    margin_first = max(d["var_a"].is_not_null().arg_max(), d["var_b"].is_not_null().arg_max())
     first = d["corr_a_b"].is_not_null().arg_max()
     delta = first - margin_first
     assert delta >= 64 and delta % 64 == 0 and (delta // 64) & (delta // 64 - 1) == 0, delta
-    # explicit start_rows overrides the adaptive doubling default
+    # explicit warm_rows overrides the adaptive doubling default
     d_explicit = _out(
         rp.spec.dcc(
             "m",
             targets=["a", "b"],
             half_life=float("inf"),
-            margin_start_rows=300,
-            start_rows=500,
+            margin_warm_rows=300,
+            warm_rows=500,
         ),
         df,
     )
@@ -306,17 +302,17 @@ def test_the_margins_are_garchs():
 @pytest.mark.parametrize(
     "kw, says",
     [
-        ({"a": 0.05}, "Give a and b, or leave every one out"),
-        ({"a": 0.05, "b": 0.9, "g": 0.01}, "set asymmetric to true"),
-        ({"a": 0.5, "b": 0.5}, r"a \+ b must be at most 1 - 1e-4"),
-        ({"a": -0.1, "b": 0.5}, "finite and at least 0"),
+        ({"alpha": 0.05}, "Give alpha and beta, or leave every one out"),
+        ({"alpha": 0.05, "beta": 0.9, "gamma": 0.01}, "set asymmetric to true"),
+        ({"alpha": 0.5, "beta": 0.5}, r"alpha \+ beta must be at most 1 - 1e-4"),
+        ({"alpha": -0.1, "beta": 0.5}, "finite and at least 0"),
         ({"margins": "none", "vol": "gjr"}, "runs no GARCH margin"),
         (
-            {"margins": "garch", "vol": "figarch", "margin_start_rows": 0},
-            "margin_start_rows must be at least 1",
+            {"margins": "garch", "vol": "figarch", "margin_warm_rows": 0},
+            "margin_warm_rows must be at least 1",
         ),
-        ({"start_rows": 0}, "start_rows must be at least 1"),
-        ({"start_rows": 100, "start_span": 10.0}, "Leave one of them out"),
+        ({"warm_rows": 0}, "warm_rows must be at least 1"),
+        ({"warm_rows": 100, "warm_span": 10.0}, "Leave one of them out"),
         ({"max_state_bytes": 1000}, "past max_state_bytes of 1000"),
     ],
 )
@@ -341,7 +337,7 @@ def test_a_margin_with_no_fourth_moment_is_said_once():
     x = _returns(rng.standard_t(3, size=(n, 2)) / np.sqrt(3.0), 12)
     df = pl.DataFrame({"a": x[:, 0], "b": x[:, 1]})
     s = rp.spec.dcc(
-        "m", targets=["a", "b"], dist="t", margin_start_rows=1000, half_life=float("inf")
+        "m", targets=["a", "b"], dist="t", margin_warm_rows=1000, half_life=float("inf")
     )
     with pytest.warns(rheon.RheonWarning, match=r"margin of target \"[ab]\".*at most 4") as seen:
         rp.ModelBank([s]).fit_predict(df)
@@ -363,7 +359,7 @@ def test_a_clock_span_start_is_warned_of_once_and_refused_at_the_cap():
         group="g",
         clock="t",
         gap_cap=1e9,
-        start_span=1e9,
+        warm_span=1e9,
         half_life=float("inf"),
         max_state_bytes=cap,
     )
@@ -380,12 +376,12 @@ def test_a_clock_span_start_is_warned_of_once_and_refused_at_the_cap():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         bank.fit_predict(rows("a", 30, 200))
-    with pytest.raises(Exception, match=r'group "a".*start_span.*above max_state_bytes of') as e:
+    with pytest.raises(Exception, match=r'group "a".*warm_span.*above max_state_bytes of') as e:
         bank.fit_predict(rows("a", 200, 230))
     assert str(cap) in str(e.value)
 
 
-def test_a_start_span_on_a_temporal_clock_is_a_duration():
+def test_a_warm_span_on_a_temporal_clock_is_a_duration():
     z = _z(400, 13, k=2)
     df = pl.DataFrame(
         {
@@ -397,12 +393,12 @@ def test_a_start_span_on_a_temporal_clock_is_a_duration():
         }
     )
     # the parameters given: the span alone decides where the start closes
-    s = _spec(k=2, clock="ts", gap_cap="1h", start_rows=None, start_span="2h", a=0.05, b=0.9)
+    s = _spec(k=2, clock="ts", gap_cap="1h", warm_rows=None, warm_span="2h", alpha=0.05, beta=0.9)
     out = _out(s, df)
     # the rows from the first through the first at or past two hours on
     assert out["corr_a_b"].is_not_null().arg_max() == 121
-    with pytest.raises(ValueError, match="start_span"):
-        rp.ModelBank([_spec(k=2, clock="ts", gap_cap="1h", start_rows=None, start_span=120.0)])
+    with pytest.raises(ValueError, match="warm_span"):
+        rp.ModelBank([_spec(k=2, clock="ts", gap_cap="1h", warm_rows=None, warm_span=120.0)])
 
 
 @pytest.mark.parametrize("asymmetric", [False, True])
@@ -413,7 +409,7 @@ def test_a_start_reports_only_a_recursion_its_rows_identify(asymmetric):
     and nothing is reported; on a realistic stream the same spec reports
     from its start's row."""
     null = _z(2000, 14, theta=(0.0, 0.0, 0.0))
-    s = _spec(start_rows=300, asymmetric=asymmetric)
+    s = _spec(warm_rows=300, asymmetric=asymmetric)
     out = _out(s, pl.DataFrame({n: null[:, j] for j, n in enumerate(NAMES)}))
     assert out["corr_a_b"].is_null().all() and out["coef"].list.get(0).is_null().all()
     reasons = out["withheld_reason"].cast(pl.String)

@@ -34,6 +34,7 @@ impl AnyModel {
             ModelState::Pa(_) => Ok(AnyModel::Pa(Box::new(Pa::restore(s)?))),
             ModelState::Holt(_) => Ok(AnyModel::Holt(Box::new(Holt::restore(s)?))),
             ModelState::KMeans(_) => Ok(AnyModel::KMeans(Box::new(KMeans::restore(s)?))),
+            ModelState::Gmm(_) => Ok(AnyModel::Gmm(Box::new(rheon_core::Gmm::restore(s)?))),
             ModelState::Micro(_) => Ok(AnyModel::Micro(Box::new(Micro::restore(s)?))),
             ModelState::EwClass(_) => Ok(AnyModel::EwClass(Box::new(EwClass::restore(s)?))),
             ModelState::SeqTest(_) => Ok(AnyModel::SeqTest(Box::new(SeqTest::restore(s)?))),
@@ -103,6 +104,9 @@ impl AnyModel {
             ModelState::RandomCutForest(_) => Ok(AnyModel::RandomCutForest(Box::new(
                 rheon_core::RandomCutForest::restore(s)?,
             ))),
+            ModelState::Sarima(_) => {
+                Ok(AnyModel::Sarima(Box::new(rheon_core::Sarima::restore(s)?)))
+            }
             // A kind only rheon-core builds, such as `ew_cov`'s bare running
             // sums: its name is the code's, so the message does not print it.
             _ => Err(StateError::Invalid(format!(

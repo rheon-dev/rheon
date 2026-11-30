@@ -193,6 +193,12 @@ def spec(kind: str, **kw: Any) -> dict:
         a["block_rows"] = 50
     if kind == "half_space_trees":
         a["window_rows"] = 40
+    if kind == "sarima":
+        # Its start opened inside the stream, so a restart has a start to
+        # fit again: the default bound is not reached in 400 rows.
+        # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold
+        # at the default max_se.
+        a["max_se"] = 1e3
     a.update(kw)
     a = {k: v for k, v in a.items() if v is not None}
     build = getattr(rp.spec, builder)
@@ -434,9 +440,10 @@ STEP_BLIND: frozenset[str] = frozenset(
 #: ``gap_cap`` does: ``rcov``'s block is split there (no product pairs two
 #: returns across it), ``corrchange`` abandons its span, windows or cycle,
 #: and ``ar`` and ``vector_ar`` empty their lags: the values either side
-#: are not adjacent.
+#: are not adjacent. ``sarima`` starts its series again there, and decays
+#: nothing, so the step a session change takes moves none of its numbers.
 BREAK_AT_A_SESSION: frozenset[str] = frozenset(
-    {"rcov", "corrchange", "ar", "spectral", "vector_ar"}
+    {"rcov", "corrchange", "ar", "spectral", "vector_ar", "sarima"}
 )
 #: Of those, the kinds that also decay: a session change is a break *and*
 #: a step of ``session_gap``, where a rewritten clock is a break only at a

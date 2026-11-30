@@ -79,7 +79,15 @@ const MASKS: u64 = 0x8ab94abb9163ebc2;
 /// removal) moved each state's version byte (14 -> 15) and its checksum;
 /// [`MASKS`] did not move, and every non-row-only `with_windows*` fixture
 /// moved only in its version byte and trailing checksum.
-const BITS: u64 = 0x2704a22941e190c8;
+///
+/// 0x2704a22941e190c8 until PLAN 584-tr (the trade-off review of
+/// 2026-11-29, item 1): a backward interval's mass is taken from its far
+/// end, `λ^(T − a) (h / ln 2) expm1(u)` below one half-life and `(h / ln 2)
+/// (λ^(T − b) − λ^(T − a))` from one on, where it was the near end's
+/// discount times the interval's own mass, so a window's cut makes one
+/// libm call a row. The CASE lines that move are the 184 with a window, by
+/// rounding, and none of the 52 without; [`MASKS`] did not move.
+const BITS: u64 = 0x54875b8d250bd781;
 /// Rows a case runs over.
 const ROWS: usize = 2000;
 

@@ -506,6 +506,42 @@ def test_feature_health_is_refused_where_it_would_be_null():
     assert out["spread_ratio_x0"].drop_nulls().len() > 600
 
 
+def test_the_break_test_is_refused_beside_a_kind_that_decays_nothing():
+    """``break_wald``'s twin fits are at the breaks' memory and four times
+    it. Beside a kind that decays nothing (``sarima``) that memory is the
+    fit's unless ``breaks_half_life`` gives one, so both fits would read the
+    whole stream and the field would be null on every row: ``emit_breaks``
+    with no ``breaks_half_life`` is refused there, naming the way out. Given
+    a finite memory it is taken and reads, and beside a kind that decays it
+    is taken as it was. An infinite memory the spec wrote is taken too, as
+    ``half_life=inf`` is on a kind that decays: the CUSUMs run once over the
+    whole stream, and ``break_wald``, whose two fits are then one, is null."""
+    sarima = dict(targets=["y"], features=["x0"], order=(1, 0, 0), emit_breaks=True)
+    with pytest.raises(ValueError, match="emit_breaks.*sarima decays nothing.*or to inf"):
+        rp.spec.sarima("m", **sarima)
+    df = _frame()
+    out = _run(df, _spec("emit_breaks"))
+    assert out["break_wald_y"].drop_nulls().len() > 600
+    given = rp.spec.sarima("m", **sarima, breaks_half_life=100.0)
+    assert _run(df, given)["break_wald_y"].drop_nulls().len() > 0
+    once = _run(df, rp.spec.sarima("m", **sarima, breaks_half_life=float("inf")))
+    assert once["break_wald_y"].drop_nulls().len() == 0
+    for f in ("studentized_y", "cusum_y", "cusum_sq_y"):
+        assert once[f].drop_nulls().len() > 400, f
+    # Run once, `cusum * sqrt(r)` is Brown, Durbin and Evans' path: the
+    # running sum of the studentized residuals over sqrt of their spread's
+    # rows, read before each row, so it is the cumulative sum of those
+    # before it over sqrt(r) times sqrt(r).
+    z = once["studentized_y"].to_numpy()
+    c = once["cusum_y"].to_numpy()
+    seen = ~np.isnan(z)
+    path = np.concatenate([[0.0], np.cumsum(np.where(seen, z, 0.0))])[:-1]
+    r = np.concatenate([[0], np.cumsum(seen)])[:-1]
+    read = ~np.isnan(c) & (r > 0)
+    assert read.sum() > 400
+    np.testing.assert_allclose(c[read] * np.sqrt(r[read]), path[read], rtol=1e-9, atol=1e-9)
+
+
 def test_feature_health_zero_weights_and_a_save():
     df = _frame().with_columns(pl.int_range(pl.len()).cast(pl.Float64).alias("t"))
     spec = _spec("emit_feature_health", clock="t", gap_cap=10.0)

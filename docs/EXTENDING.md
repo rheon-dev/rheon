@@ -442,7 +442,7 @@ and a half-life of the model's own are such parameters, and one value per
 slot is a `SpanList`. **A span a model takes as a count of rows takes a clock
 form beside it** wherever the quantity has a meaning on the clock. The count
 is `<name>_rows`, and its clock form `<name>_span` or `window_size`:
-`window_rows` and `window_size`, `start_rows` and `start_span`, `refit_rows`
+`window_rows` and `window_size`, `warm_rows` and `warm_span`, `refit_rows`
 and `refit_span`. The two are refused together. Where it has none (a lag of a
 recursion per observation, a detector's count of observations, a cap on
 state), say why in the docstring. Each goes into the tables of

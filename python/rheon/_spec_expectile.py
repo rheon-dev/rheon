@@ -135,9 +135,15 @@ def expectile(
         A bound in MiB on the refit buffers of all the spec's groups
         together, above 0, or ``inf`` for none. Default 320. Each new group
         reserves the most its targets' buffers can hold when it first
-        appears. The group that would cross the bound, and every new group
-        after it, gives its refit up and keeps its one-pass fit, which
-        ``bank.summary()``'s ``refit_given_up`` counts.
+        appears, and returns it on the row its refit runs, when the buffers
+        are freed. A new group whose reservation would take those held at
+        its first row past the bound gives its refit up and keeps its
+        one-pass fit, which ``bank.summary()``'s ``refit_given_up`` counts.
+        Under ``restart_after_step_back``, ``session_gap="reset"``,
+        ``group_close="session"`` or ``drift_action="reset"``, which can
+        start a group's model over and so its refit, a reservation is kept
+        for the life of the bank. Either way which groups refit depends on
+        the order of the rows alone, not on the chunking.
 
     .. rubric:: Output
 

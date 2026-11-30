@@ -56,8 +56,8 @@
 //! half-life it floors at `1 − λ`, a tracking estimator whose targets and
 //! information forget at the same rate.
 //!
-//! **The start.** The stage's first `start_rows` learned rows (500 by
-//! default), or the rows of its first `start_span` of the clock (up to and
+//! **The start.** The stage's first `warm_rows` learned rows (500 by
+//! default), or the rows of its first `warm_span` of the clock (up to and
 //! including the first at or past the span), are buffered and report no
 //! correlation; the targets are their weighted means, the parameters the
 //! batch quasi-likelihood's maximum over them with `Q_1 = Q̄` (projected
@@ -138,45 +138,46 @@ use region::{PERSISTENCE_CAP, delta, identity, inside, project, project_into};
 use rows::{WORK, advance, quad, read, score_info};
 
 /// Default initial batch size for the correlation stage's adaptive doubling
-/// start when neither `start_rows` nor `start_span` is given: `64`, the
+/// start when neither `warm_rows` nor `warm_span` is given: `64`, the
 /// smallest power of two above the unit-information floor
 /// `4 χ²₁(0.999) ≈ 43.3` for `SE ≤ 1 / (2 √χ²₁(0.999))`.
-pub const DCC_START_ROWS: usize = 64;
+pub const DCC_WARM_ROWS: usize = 64;
 
 /// Default initial batch size for the correlation stage of `n_targets`
-/// series when neither `start_rows` nor `start_span` is given:
+/// series when neither `warm_rows` nor `warm_span` is given:
 /// `max(64, next_power_of_two(2 * n_targets))`, ensuring `n_kish > k` for
 /// a strictly positive definite `Q̄` on the first try while doubling cleanly
 /// (`n0, 2 n0, 4 n0, …`) until LR, soundness and Fisher-SE localization
 /// pass, bounded by `max_state_bytes`.
-pub fn default_dcc_start_rows(n_targets: usize, _asymmetric: bool) -> usize {
-    DCC_START_ROWS.max((2 * n_targets.max(2)).next_power_of_two())
+pub fn default_dcc_warm_rows(n_targets: usize, _asymmetric: bool) -> usize {
+    DCC_WARM_ROWS.max((2 * n_targets.max(2)).next_power_of_two())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DccCfg {
     /// The series, one per target; at least 2.
     pub n_targets: usize,
-    /// The asymmetric model (ADCC), with `g` and `N̄`.
+    /// The asymmetric model (ADCC), with `gamma` and `N̄`.
     #[serde(default)]
     pub asymmetric: bool,
     /// Each series' GARCH margin: its `vol`, `dist`, `truncation`,
-    /// `variance_targeting`, `start_rows` and `start_span` are read; its
+    /// `variance_targeting`, `warm_rows` and `warm_span` are read; its
     /// `n_targets` is this model's, its horizon 1, its `min_weight` 0 and
     /// its cap this model's less the stage's fixed bytes. `None` takes the
     /// targets as standardized residuals already.
     #[serde(default)]
     pub margins: Option<GarchCfg>,
-    /// `(a, b)` or `(a, b, g)` given, held rather than estimated.
+    /// `(alpha, beta)` or `(alpha, beta, gamma)` given, held rather than
+    /// estimated.
     #[serde(default)]
     pub params: Option<Vec<f64>>,
     /// The targets', the weight's and the estimator's decay.
     pub decay: Decay,
-    /// The stage's start, when `start_span` is not given.
-    pub start_rows: usize,
+    /// The stage's start, when `warm_span` is not given.
+    pub warm_rows: usize,
     /// The stage's start as a span of the clock, in its units.
     #[serde(default)]
-    pub start_span: Option<f64>,
+    pub warm_span: Option<f64>,
     /// `weight_sum` before a row reports.
     pub min_weight: f64,
     /// The bytes a group's state may hold, the starts' buffers included;
@@ -184,8 +185,8 @@ pub struct DccCfg {
     #[serde(default)]
     pub max_state_bytes: Option<u64>,
     /// Whether the stage's start uses the tighter adaptive RPEM handoff
-    /// Bollerslev-Wooldridge SE gate (set when neither `start_rows` nor
-    /// `start_span` was explicitly given). Omitted on wire when `false`.
+    /// Bollerslev-Wooldridge SE gate (set when neither `warm_rows` nor
+    /// `warm_span` was explicitly given). Omitted on wire when `false`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub adaptive_start: bool,
 }
@@ -195,14 +196,15 @@ fn is_false(v: &bool) -> bool {
 }
 
 impl DccCfg {
-    /// The parameters: `(a, b)`, or `(a, b, g)` for the asymmetric model.
+    /// The parameters: `(alpha, beta)`, or `(alpha, beta, gamma)` for the asymmetric
+    /// model.
     pub fn n_params(&self) -> usize {
         2 + usize::from(self.asymmetric)
     }
 
     /// The parameters' names, in the order `coefficients` gives them.
     pub fn names(&self) -> &'static [&'static str] {
-        &["a", "b", "g"][..self.n_params()]
+        &["alpha", "beta", "gamma"][..self.n_params()]
     }
 
     /// Whether the parameters are estimated rather than given.
@@ -258,18 +260,18 @@ impl DccCfg {
     /// they come.
     pub fn peak_bytes(&self) -> u64 {
         let fixed = self.stage_bytes() + 32;
-        let stage_rows = if self.start_span.is_some() {
+        let stage_rows = if self.warm_span.is_some() {
             0
         } else {
-            self.start_rows as u64
+            self.warm_rows as u64
         };
         match self.margin_cfg() {
             None => fixed + stage_rows * self.row_bytes(),
             Some(m) => {
-                let m_rows = if m.start_span.is_some() {
+                let m_rows = if m.warm_span.is_some() {
                     0
                 } else {
-                    m.start_rows
+                    m.warm_rows
                 };
                 let first = Garch::state_bytes(&m, m_rows) + fixed;
                 let second = Garch::state_bytes(&m, 0) + fixed + stage_rows * self.row_bytes();
@@ -295,25 +297,25 @@ impl DccCfg {
                     self.names().join(", "),
                     p.len(),
                     if self.asymmetric {
-                        "a, b and g for the asymmetric model"
+                        "alpha, beta and gamma for the asymmetric model"
                     } else {
-                        "a and b"
+                        "alpha and beta"
                     },
                 ));
             }
             if p.iter().any(|v| !(v.is_finite() && *v >= 0.0)) {
                 return Err(format!(
                     "dcc: params must be finite and at least 0, but they are {p:?}. A negative \
-                     a, b or g can take the correlation matrix out of the positive definite \
+                     alpha, beta or gamma can take the correlation matrix out of the positive definite \
                      cone. Give values of 0 or more."
                 ));
             }
             let ab = p[0] + p[1];
             if ab.is_nan() || ab > PERSISTENCE_CAP {
                 return Err(format!(
-                    "dcc: a + b must be at most 1 - 1e-4, but it is {}. At 1 or more the \
-                     recursion's intercept (1 - a - b) Qbar is not positive definite, and Q \
-                     does not revert to its target. Lower a or b.",
+                    "dcc: alpha + beta must be at most 1 - 1e-4, but it is {}. At 1 or more the \
+                     recursion's intercept (1 - alpha - beta) Qbar is not positive definite, and Q \
+                     does not revert to its target. Lower alpha or beta.",
                     ab
                 ));
             }
@@ -321,19 +323,19 @@ impl DccCfg {
         if let Err(e) = self.decay.check() {
             return Err(format!("dcc: {e}"));
         }
-        if self.start_span.is_none() && self.start_rows == 0 {
+        if self.warm_span.is_none() && self.warm_rows == 0 {
             return Err(format!(
-                "dcc: start_rows must be at least 1, but it is 0. The start forms the targets \
-                 and fits the parameters on these rows. Set start_rows to 1 or more; \
-                 {DCC_START_ROWS} is the default."
+                "dcc: warm_rows must be at least 1, but it is 0. The start forms the targets \
+                 and fits the parameters on these rows. Set warm_rows to 1 or more; \
+                 {DCC_WARM_ROWS} is the default."
             ));
         }
-        if let Some(span) = self.start_span
+        if let Some(span) = self.warm_span
             && !(span.is_finite() && span > 0.0)
         {
             return Err(format!(
-                "dcc: start_span must be a finite span above 0, but it is {span}. Give the \
-                 clock span the start buffers, or leave it out for start_rows."
+                "dcc: warm_span must be a finite span above 0, but it is {span}. Give the \
+                 clock span the start buffers, or leave it out for warm_rows."
             ));
         }
         crate::model::check_min_weight("dcc", self.min_weight)?;
@@ -343,7 +345,7 @@ impl DccCfg {
             return Err(format!(
                 "dcc: its state would hold {peak} bytes, past max_state_bytes of {}, with {} \
                  targets: {} bytes for the correlation stage, {} a row of its start's buffer{}. \
-                 Lower start_rows{}, or raise max_state_bytes.",
+                 Lower warm_rows{}, or raise max_state_bytes.",
                 self.cap(),
                 self.n_targets,
                 self.stage_bytes(),
@@ -354,7 +356,7 @@ impl DccCfg {
                     ""
                 },
                 if self.margins.is_some() {
-                    " or the margins' start_rows"
+                    " or the margins' warm_rows"
                 } else {
                     ""
                 },
@@ -516,7 +518,7 @@ impl Dcc {
             stage: Stage::new(&cfg),
             margins,
             w_sum: 0.0,
-            place: cfg.start_span.map(|_| Place::default()),
+            place: cfg.warm_span.map(|_| Place::default()),
             over: None,
             warned: false,
             warning: None,
@@ -660,12 +662,12 @@ impl Dcc {
     /// Whether any start runs on a span of the clock, so the state's
     /// bytes are checked as rows go in.
     fn spans(&self) -> bool {
-        self.cfg.start_span.is_some()
+        self.cfg.warm_span.is_some()
             || self
                 .cfg
                 .margins
                 .as_ref()
-                .is_some_and(|m| m.start_span.is_some())
+                .is_some_and(|m| m.warm_span.is_some())
     }
 
     /// The margins' variances and residuals for the row into `vars` and
@@ -785,9 +787,9 @@ impl Dcc {
         let due = if s.tried > 0 {
             s.since >= s.tried
         } else {
-            match (self.cfg.start_span, now) {
+            match (self.cfg.warm_span, now) {
                 (Some(span), Some(now)) => start_due(&mut s.first, now, span, rows, 1),
-                _ => rows >= self.cfg.start_rows,
+                _ => rows >= self.cfg.warm_rows,
             }
         };
         if due {
@@ -1046,7 +1048,7 @@ impl OnlineModel for Dcc {
         let learns = weight > 0.0;
         let k = self.cfg.n_targets;
         // Once past the cap, or if either the margins' or stage's first
-        // `start_span` would pass the cap on this row, refuse atomically before
+        // `warm_span` would pass the cap on this row, refuse atomically before
         // advancing `place`, `margins`, `w_sum`, or `stage.pending`.
         let reject = |this: &mut Self, out: &mut Step| {
             if let Some(p) = this.place.as_mut() {
@@ -1075,7 +1077,7 @@ impl OnlineModel for Dcc {
             reject(self, out);
             return;
         }
-        if learns && !self.stage.started && self.cfg.start_span.is_some() && self.stage.tried == 0 {
+        if learns && !self.stage.started && self.cfg.warm_span.is_some() && self.stage.tried == 0 {
             let with = self.bytes() + self.cfg.row_bytes();
             let cap = self.cfg.cap();
             if with > cap {

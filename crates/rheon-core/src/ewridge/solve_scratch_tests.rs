@@ -392,3 +392,38 @@ fn a_system_with_no_kept_column_is_kept_empty_beside_one_that_was_solved() {
     assert!(systems[1].z.is_empty());
     assert!(systems[1].a.is_empty(), "{:?}", systems[1].a);
 }
+
+/// The bytes of a model of `k` features, with or without an intercept,
+/// over a seeded stream, solving every row.
+fn fitted_state(k: usize, fit_intercept: bool) -> Vec<u8> {
+    let mut m = EwRidge::new(cfg(k, (fit_intercept, false, false), false, None)).unwrap();
+    let mut s = 7;
+    for _ in 0..40 {
+        let x: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
+        let y: Vec<Option<f64>> = (0..3).map(|_| Some(lcg(&mut s))).collect();
+        m.step(&x, &y, 1.0, 1.0);
+    }
+    rmp_serde::to_vec_named(&m.state()).unwrap()
+}
+
+/// The readiness shares' starting values are the thread's list, and a list
+/// of the same length left by another model -- three features and no
+/// intercept, where this one has two and an intercept -- once stood in for
+/// this model's: its intercept's share read 0, not NaN, in the saved state,
+/// so two banks fed the same frame saved different bytes when their groups
+/// ran on threads with different histories. Polluted on purpose here: the
+/// model on this thread after the other is the model on a fresh thread.
+#[test]
+fn a_solve_on_a_thread_another_model_used_gives_the_fresh_threads_bytes() {
+    let fresh = std::thread::spawn(|| fitted_state(2, true)).join().unwrap();
+    let after = std::thread::spawn(|| {
+        let _ = fitted_state(3, false);
+        fitted_state(2, true)
+    })
+    .join()
+    .unwrap();
+    assert!(
+        fresh == after,
+        "the same rows saved other bytes after another model on the thread"
+    );
+}

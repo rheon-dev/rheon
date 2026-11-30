@@ -398,6 +398,7 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         [],
     ),
     ("kmeans", "kmeans", dict(features=["x1", "x2"], n_clusters=2, half_life=25.0, **CLOCK), []),
+    ("gmm", "gmm", dict(features=["x1", "x2"], n_components=1, half_life=25.0, **CLOCK), []),
     ("micro", "micro", dict(features=["x1", "x2"], eps=0.5, half_life=25.0, **CLOCK), []),
     (
         "ew_class",
@@ -455,7 +456,7 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
     (
         "garch",
         "garch",
-        dict(targets=["ra", "rb"], start_rows=50, forecast_rows=[3, 1], group="g", **CLOCK),
+        dict(targets=["ra", "rb"], warm_rows=50, forecast_rows=[3, 1], group="g", **CLOCK),
         [],
     ),
     # Three series' correlations, through GARCH margins, after both starts
@@ -466,8 +467,8 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         dict(
             targets=["ra", "rb", "rc"],
             asymmetric=True,
-            margin_start_rows=50,
-            start_rows=50,
+            margin_warm_rows=50,
+            warm_rows=50,
             half_life=50.0,
             **CLOCK,
         ),
@@ -565,6 +566,25 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
             bins=8,
             bin_warm_rows=20,
             window_rows=50,
+            group="g",
+            **CLOCK,
+        ),
+        [],
+    ),
+    # Each target a seasonal ARMA with the features as regressors, its
+    # parameters estimated; the bound loose enough that both starts open in
+    # a group's 133 rows, so the steps after them run too.
+    (
+        "sarima",
+        "sarima",
+        dict(
+            targets=["y", "z"],
+            features=["x0", "x1"],
+            order=(1, 0, 1),
+            seasonal_order=(1, 0, 0, 4),
+            # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests
+            # hold at the default max_se.
+            max_se=1e3,
             group="g",
             **CLOCK,
         ),
@@ -962,7 +982,7 @@ SINCE_2_0: list[tuple[str, str, dict, list[str]]] = [
         ),
         [],
     ),
-    ("garch_span", "garch", dict(targets=["ra", "rb"], start_span=60.0, **CLOCK), []),
+    ("garch_span", "garch", dict(targets=["ra", "rb"], warm_span=60.0, **CLOCK), []),
     (
         "bandit_lints",
         "bandit",
@@ -987,7 +1007,7 @@ SINCE_2_0: list[tuple[str, str, dict, list[str]]] = [
             arm="lab",
             arms=["down", "up"],
             reward="y",
-            policy="eps_greedy",
+            policy="epsilon_greedy",
             seed=7,
             group="g",
             half_life=25.0,
@@ -1415,7 +1435,7 @@ def activations(
             counts["bocpd folds the runs at max_run"] += int((mode == kw["max_run"] - 1).sum())
     if builder in ("garch", "dcc"):
         # A started fit: the rows with a variance (or a correlation) to read.
-        stem = "variance_" if builder == "garch" else "corr_"
+        stem = "var_" if builder == "garch" else "corr_"
         path = "garch predicts a variance" if builder == "garch" else "dcc predicts a correlation"
         fields = [f for f in out[name].struct.fields if f.startswith(stem)]
         counts[path] += sum(int(out[name].struct.field(f).is_not_null().sum()) for f in fields)

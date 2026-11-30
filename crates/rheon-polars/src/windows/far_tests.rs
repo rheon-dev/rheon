@@ -208,6 +208,57 @@ fn each_form_of_an_intervals_mass_is_its_integral() {
     }
 }
 
+/// A backward interval's mass is taken from its far end (`mass_back`):
+/// the length below `MASS_LINEAR_BELOW` of a half-life, the far end's
+/// discount times `(h / ln 2) expm1(u)` below one half-life, the
+/// difference of the ends' discounts from one on. Each side of each switch,
+/// and a far end 1,100 half-lives back, whose discount is 0, against the
+/// integral; through the memo the same bits. From a half-life of `2^511`
+/// it is the near end's discount times the interval's own mass.
+#[test]
+fn a_backward_mass_is_its_integral_on_each_side_of_each_switch() {
+    for h in [0.3, 1.0, 7.0, 1e6] {
+        let k = kernel(Direction::Backward, h, Some(1e9 * h), Closed::Right);
+        let mut memo = DecayMemo::default();
+        // `(far, len)`: the far end's distance from the row and the
+        // interval's length, in half-lives. The far end is at 0, so an
+        // interval of `1e-17` half-lives is one the doubles hold.
+        for (far, len) in [
+            (5.0, 1e-17),
+            (5.0, 1e-15),
+            (0.5, 0.25),
+            (2.0, 1.0 - 1e-12),
+            (2.0, 1.0),
+            (2.0, 1.0 + 1e-12),
+            (10.0, 3.0),
+            (100.0, 1e-3),
+            (100.0, 99.0),
+            (1100.0, 100.0),
+        ] {
+            let t = far * h;
+            let (a, b) = (0.0, len * h);
+            let what = format!("h {h}, [{a}, {b}] from {t}");
+            let want = mass_bf(&k, t, a, b);
+            let got = mass_between(&k, t, a, b);
+            assert!(want > 0.0 && got > 0.0, "{what}: {got:e} against {want:e}");
+            assert!(
+                (got - want).abs() <= 1e-12 * want,
+                "{what}: {got:e} against {want:e}"
+            );
+            for _ in 0..2 {
+                let memoed = mass_between_in(&k, &mut memo, t, a, b);
+                assert_eq!(memoed.to_bits(), got.to_bits(), "{what}, memo");
+            }
+        }
+    }
+    let k = kernel(Direction::Backward, 1e200, Some(1e300), Closed::Right);
+    let (t, a, b) = (3e200, 1e200, 2.5e200);
+    assert_eq!(
+        mass_between(&k, t, a, b).to_bits(),
+        (k.discount(t - b) * k.mass(b - a)).to_bits()
+    );
+}
+
 /// WIN-1: a backward mean read 54 half-lives after its last value. Its
 /// window's mass was `M(far) − M(near)`, which cancels to 0 once both
 /// masses round to `h / ln 2`, so a null row read the mean as null and the

@@ -539,7 +539,7 @@ fn a_window_is_the_definition_over_its_rows() {
 /// cadence's boundary never keeps a row older than the window: its read is
 /// the definition over the rows after its boundary, which are all inside.
 #[test]
-fn a_window_saves_and_its_coarse_boundary_keeps_no_older_row() {
+fn a_window_saves_and_its_coarmax_seary_keeps_no_older_row() {
     let n = 900;
     let x = signal(n, 53);
     let mut m = Spectral::new(SpectralCfg {

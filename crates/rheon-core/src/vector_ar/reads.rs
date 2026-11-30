@@ -261,13 +261,13 @@ impl VectorArFit {
     }
 
     /// `Φ_0 … Φ_H`, `(H + 1) × k × k`: statsmodels' `ma_rep(H)`.
-    pub fn ma_rep(&self, periods: usize) -> Vec<f64> {
+    pub fn ma_rep(&self, steps: usize) -> Vec<f64> {
         let k = self.k;
-        let mut phi = vec![0.0; (periods + 1) * k * k];
+        let mut phi = vec![0.0; (steps + 1) * k * k];
         for i in 0..k {
             phi[i * k + i] = 1.0;
         }
-        for i in 1..=periods {
+        for i in 1..=steps {
             let mut acc = vec![0.0; k * k];
             for j in 1..=i.min(self.order) {
                 let prev = &phi[(i - j) * k * k..(i - j + 1) * k * k];
@@ -290,9 +290,9 @@ impl VectorArFit {
 
     /// `Θ_i = Φ_i P`, `(H + 1) × k × k`: statsmodels' `orth_ma_rep(H)`.
     /// NaN where `Σ_u` is not positive definite.
-    pub fn orth_ma_rep(&self, periods: usize) -> Vec<f64> {
+    pub fn orth_ma_rep(&self, steps: usize) -> Vec<f64> {
         let k = self.k;
-        let phi = self.ma_rep(periods);
+        let phi = self.ma_rep(steps);
         let Some(p) = self.chol_sigma() else {
             return vec![f64::NAN; phi.len()];
         };
@@ -305,12 +305,12 @@ impl VectorArFit {
     /// [`Self::ma_rep`] (or [`Self::orth_ma_rep`] with `orth`): the square
     /// root of `Cov(vec Φ_i)`'s (or `Cov(vec Θ_i)`'s) diagonal, statsmodels'
     /// `irf(H).stderr(orth)`.
-    pub fn irf_stderr(&self, periods: usize, orth: bool) -> Vec<f64> {
+    pub fn irf_stderr(&self, steps: usize, orth: bool) -> Vec<f64> {
         let (k, q) = (self.k, self.order);
         let kq = k * q;
         let n = self.n_kish;
-        let phi = self.ma_rep(periods);
-        let mut out = vec![0.0; (periods + 1) * k * k];
+        let phi = self.ma_rep(steps);
+        let mut out = vec![0.0; (steps + 1) * k * k];
         let p = match (orth, self.chol_sigma()) {
             (true, None) => return vec![f64::NAN; out.len()],
             (_, p) => p,
@@ -337,9 +337,9 @@ impl VectorArFit {
         }
         let sig_lag: Vec<f64> = self.sinv_lags.iter().map(|v| v / n).collect();
         // `V_a = Pᵀ U_a` (or `U_a` alone), and `V_a Σ_lag`.
-        let mut v = Vec::with_capacity(periods);
-        let mut vs = Vec::with_capacity(periods);
-        for _ in 0..periods {
+        let mut v = Vec::with_capacity(steps);
+        let mut vs = Vec::with_capacity(steps);
+        for _ in 0..steps {
             let u = &pow[..k * kq];
             let va = match &p {
                 Some(p) if orth => mat_mul(&transpose(p, k, k), u, k, k, kq),
@@ -350,10 +350,10 @@ impl VectorArFit {
             pow = mat_mul(&pow, &comp_t, kq, kq, kq);
         }
         // `Φ_m Σ_u`.
-        let phis: Vec<Vec<f64>> = (0..=periods)
+        let phis: Vec<Vec<f64>> = (0..=steps)
             .map(|m| mat_mul(&phi[m * k * k..(m + 1) * k * k], &self.sigma_u, k, k, k))
             .collect();
-        for i in 1..=periods {
+        for i in 1..=steps {
             for a in 0..k {
                 for b in 0..k {
                     let mut s = 0.0;
@@ -375,7 +375,7 @@ impl VectorArFit {
         if orth && let Some(p) = &p {
             let m = self.sigma_vec_cov(p);
             let kk = k * k;
-            for i in 0..=periods {
+            for i in 0..=steps {
                 let ph = &phi[i * kk..(i + 1) * kk];
                 for a in 0..k {
                     for b in 0..k {
@@ -467,15 +467,15 @@ impl VectorArFit {
     /// The forecast-error variance decomposition, `k × H × k`: equation,
     /// horizon `1..=H`, shock, statsmodels' `fevd(H).decomp`. NaN where
     /// `Σ_u` is not positive definite.
-    pub fn fevd(&self, periods: usize) -> Vec<f64> {
+    pub fn fevd(&self, steps: usize) -> Vec<f64> {
         let k = self.k;
         let kk = k * k;
-        let theta = self.orth_ma_rep(periods);
-        let phi = self.ma_rep(periods);
-        let mut out = vec![0.0; k * periods * k];
+        let theta = self.orth_ma_rep(steps);
+        let phi = self.ma_rep(steps);
+        let mut out = vec![0.0; k * steps * k];
         let mut cum = vec![0.0; kk];
         let mut mse = vec![0.0; kk];
-        for h in 0..periods {
+        for h in 0..steps {
             let th = &theta[h * kk..(h + 1) * kk];
             for (c, t) in cum.iter_mut().zip(th) {
                 *c += t * t;
@@ -493,7 +493,7 @@ impl VectorArFit {
             }
             for e in 0..k {
                 for j in 0..k {
-                    out[(e * periods + h) * k + j] = cum[e * k + j] / mse[e * k + e];
+                    out[(e * steps + h) * k + j] = cum[e * k + j] / mse[e * k + e];
                 }
             }
         }

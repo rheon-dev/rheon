@@ -96,8 +96,8 @@ jobs:
         ar:: audit:: bandit:: bars:: bocpd:: breaks:: calibration:: cluster:: corrchange:: corrchange_tests:: dcc:: deco:: drift::
         ewclass:: ewcov::
         ewdiag:: ewridge:: exact:: expectile:: gaps:: garch:: glm:: gramfit:: hawkes:: hmm:: holt:: huber_refit::
-        kalman:: krls:: lasso:: margbins:: oracle:: pieces:: power_variation:: rcov:: realized:: rls:: robust:: sandwich::
-        seqtest:: sgd:: solve:: spectral::
+        kalman:: krls:: lasso:: margbins:: oracle:: pieces:: power_variation:: rcov:: realized:: rls:: robust:: sandwich:: sarima::
+        seqtest:: sgd:: shrink:: solve:: spectral::
         specification:: streampca:: vector_ar:: window_moments::
       # A release build, ten or more times faster than the debug build CI
       # tests, which matters under an emulator; with the debug build's
@@ -124,7 +124,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: true
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       # Intel SDE is free of charge "for any type of use" under the Intel
       # Simplified Software License, which permits redistributing it
@@ -248,7 +248,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: true
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - run: uv sync --locked

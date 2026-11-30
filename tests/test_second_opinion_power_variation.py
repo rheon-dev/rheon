@@ -128,7 +128,7 @@ def test_two_scale_realized_variance_composed_in_polars_is_hfhds(j, k):
     )
     df = pl.DataFrame({"r": [*map(float, r), None]})
     out = rp.ModelBank([spec]).fit_predict(df).unnest("v")
-    prices = pl.col("n_r") + 1
+    prices = pl.col("n_kish_r") + 1
     nbar = lambda s: (prices - s + 1) / s  # noqa: E731
     tsrv = out.select(pl.col("slow_r") - nbar(k) / nbar(j) * pl.col("fast_r")).item(-1, 0)
     assert abs(tsrv - want) <= 16 * np.spacing(abs(want)), (tsrv, want)

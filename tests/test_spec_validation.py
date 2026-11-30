@@ -849,13 +849,15 @@ def test_fit_intercept_is_inert_on_every_kind_without_an_intercept():
     from test_model_registry import MINIMAL, REGRESSIONS, _build
 
     # `holt` fits a level and a trend, `isotonic` a curve, and trees partition features:
-    # none has a linear intercept. `bandit` fits a per-arm linear model with an intercept.
+    # none has a linear intercept. `sarima` is `SARIMAX`'s `trend="n"`, a constant
+    # being a feature of ones. `bandit` fits a per-arm linear model with an intercept.
     inert = (frozenset(MINIMAL) - REGRESSIONS - {"bandit"}) | {
         "holt",
         "isotonic",
         "hoeffding_tree_regressor",
+        "sarima",
     }
-    assert len(inert) == 29, sorted(inert)
+    assert len(inert) == 31, sorted(inert)
 
     def run(name, flag):
         spec = {**_build(name), "fit_intercept": flag}
@@ -934,15 +936,15 @@ def test_each_drift_option_is_held_to_its_own_type():
 @pytest.mark.parametrize(
     ("builder", "key", "kw"),
     [
-        ("garch", "truncation", {"targets": ["y"], "start_rows": 50, "vol": "figarch"}),
-        ("garch", "start_rows", {"targets": ["y"]}),
+        ("garch", "truncation", {"targets": ["y"], "warm_rows": 50, "vol": "figarch"}),
+        ("garch", "warm_rows", {"targets": ["y"]}),
         ("hawkes", "window_events", {"targets": ["y"], "kernel_decays": [1.0], "half_life": 10.0}),
         ("ddsketch", "window_rows", {"targets": ["y"], "quantiles": [0.5]}),
         ("glm", "max_state_bytes", {"targets": ["y"], "features": ["x"], "half_life": 10.0}),
     ],
 )
 def test_a_count_below_its_floor_is_told_the_floor(builder, key, kw):
-    """PY-13 (2): six counts whose Rust floor is 1 (``start_rows``: at least 1,
+    """PY-13 (2): six counts whose Rust floor is 1 (``warm_rows``: at least 1,
     and ``garch``'s own least by its form) were told "Set it to 0 or more" for
     a negative value, and 0 was then refused."""
     with pytest.raises(ValueError, match=rf"{key} must be at least 1, but it is -1") as e:

@@ -384,7 +384,7 @@ fn normalized_terms_are_realized_measures() {
             window_clock: None,
             closed: WindowClosed::Right,
             lm_window_rows: None,
-            lm_confidence: crate::REALIZED_LM_CONFIDENCE,
+            lm_alpha: crate::REALIZED_LM_ALPHA,
             max_state_bytes: None,
         })
         .unwrap();

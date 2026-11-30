@@ -10,7 +10,7 @@
 //! row that reaches it is the span's last: a start or a refit over the
 //! first `D` of the clock holds the rows from its first through the first
 //! row at least `D` after it, so on the row clock, where each row is one
-//! unit and a row of weight 0 is none, `D + 1` rows. `garch`'s `start_span`,
+//! unit and a row of weight 0 is none, `D + 1` rows. `garch`'s `warm_span`,
 //! `expectile`'s and `glm`'s `refit_span` read it here.
 //!
 //! **The rows such a span holds** are the data's to number, so the state's

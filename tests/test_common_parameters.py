@@ -86,6 +86,15 @@ VARIANTS["random_cut_forest"] = ("random_cut_forest", {"n_trees": 8, "tree_size"
 
 # With the refit of its first rows, on by default (task 277).
 VARIANTS["sgd_huber"] = ("sgd", {"loss": "huber"})
+# Its start opens where every standard error is under the bound; on this
+# stream's 400 rows (100 a group) the default 0.1 is not reached, so a loose
+# bound opens it and the steps after it run.
+# The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at the
+# default max_se.
+VARIANTS["sarima"] = ("sarima", {"max_se": 1e3})
+# These streams hold no two clusters, which two components never separate, so
+# the mixture would never start: one component starts inside the first rows.
+VARIANTS["gmm"] = ("gmm", {"n_components": 1})
 
 KINDS = tuple(VARIANTS)
 ESSENTIAL = ("ewridge", "ew_cov", "kmeans")
@@ -125,9 +134,10 @@ RANDOM_FEATURE_ORDER = frozenset({"half_space_trees", "random_cut_forest"})
 RATES = frozenset({"hawkes"})
 #: A capped step is a break by design: ``corrchange`` abandons its span,
 #: ``rcov`` splits the block into stretches, ``ar`` and ``vector_ar`` empty
-#: their lags and ``spectral`` its transform.
+#: their lags, ``spectral`` its transform and ``sarima`` its series, fitting
+#: its start again.
 CAP_IS_A_BREAK = frozenset(
-    {"corrchange", "corrchange_scalar", "rcov", "ar", "spectral", "vector_ar"}
+    {"corrchange", "corrchange_scalar", "rcov", "ar", "spectral", "vector_ar", "sarima"}
 )
 #: The kinds that sum weight as a count, with what makes it exact: the
 #: ewridge readiness gate reads Kish's effective count, which copies change,
@@ -533,7 +543,12 @@ def _reordered(
     rfields = rp.spec.coef_fields(backward)
     for field in fields["field"].unique().to_list():
         names = fields.filter(pl.col("field") == field)["name"].to_list()
-        rnames = rfields.filter(pl.col("field") == field)["name"].to_list()
+        # A pair's name lists its two features in the order given, so the
+        # reversed run's is turned round, as the columns' are.
+        rnames = [
+            n.replace("x1_x0", "x0_x1")
+            for n in rfields.filter(pl.col("field") == field)["name"].to_list()
+        ]
         order = [rnames.index(n) for n in names]
         cols = [field] + (
             ["support_coef"] if field == "coef" and "support_coef" in out.columns else []

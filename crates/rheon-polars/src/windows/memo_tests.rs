@@ -60,9 +60,9 @@ fn a_memoed_discount_and_mass_are_the_unmemoed_ones() {
                     "far mass of {d} at {half_life}, pass {pass}"
                 );
                 assert_eq!(
-                    k.mass_cut_in(d, &mut memo).to_bits(),
-                    k.mass(d).to_bits(),
-                    "cut mass of {d} at {half_life}, pass {pass}"
+                    k.discount_cut_in(d, &mut memo).to_bits(),
+                    k.discount(d).to_bits(),
+                    "cut discount of the far edge, {d} at {half_life}, pass {pass}"
                 );
                 // The cut's discount, on its own slot.
                 assert_eq!(
@@ -131,12 +131,21 @@ fn a_queues_memo_answers_the_distance_it_holds_and_keeps_the_last() {
         fwd: None,
         cut: None,
     };
-    // A window's cut reads its discount from its own slot, not from the
-    // one the fold across a queue's anchors keeps: an interval `[1, 4]`
-    // seen from 6 is 2 from the row and 3 long.
+    // A window's cut reads its discounts from slots of its own, not from
+    // the one the fold across a queue's anchors keeps. An interval `[1, 4]`
+    // seen from 6 is 5 from the row at its far end and 3 long, under one
+    // half-life: the far end's discount times `(h / ln 2) expm1(u)`.
+    let c = 5.0 / std::f64::consts::LN_2;
+    let u = 3.0 * std::f64::consts::LN_2 / 5.0;
     assert_eq!(
         mass_between_in(&k, &mut memo, 6.0, 1.0, 4.0),
-        654.0 * k.mass(3.0)
+        k.discount(5.0) * (c * u.exp_m1())
+    );
+    // `[-10, 4]` is 16 long: the difference of its ends' discounts, the
+    // near end's (2 from the row) from its slot.
+    assert_eq!(
+        mass_between_in(&k, &mut memo, 6.0, -10.0, 4.0),
+        c * (654.0 - k.discount(16.0))
     );
     assert_eq!(memo.discount, (2.0f64.to_bits(), 123.0));
     assert_eq!(k.discount_in(2.0, &mut memo), 123.0);
@@ -180,11 +189,11 @@ fn a_queues_memo_answers_the_distance_it_holds_and_keeps_the_last() {
     );
 }
 
-/// The cut's mass keeps the last distance of each of four low-bit
+/// The cut's discount keeps the last distance of each of four low-bit
 /// classes, so the few values `tau - (tau - w)` takes are answered from
 /// the table, and a distance that is not held is the function's.
 #[test]
-fn the_cut_s_mass_holds_the_last_distance_of_each_of_four_classes() {
+fn the_cut_s_discount_holds_the_last_distance_of_each_of_four_classes() {
     let k = KernelDef {
         direction: Direction::Backward,
         half_life: 5.0,
@@ -199,7 +208,10 @@ fn the_cut_s_mass_holds_the_last_distance_of_each_of_four_classes() {
         .map(|i| f64::from_bits(60.0f64.to_bits() + i))
         .collect();
     for &d in &near {
-        assert_eq!(k.mass_cut_in(d, &mut memo).to_bits(), k.mass(d).to_bits());
+        assert_eq!(
+            k.discount_cut_in(d, &mut memo).to_bits(),
+            k.discount(d).to_bits()
+        );
     }
     // Planted values come back for the held distances: the table, not the function.
     let table = memo.cut.as_mut().expect("made at the first ask");
@@ -207,28 +219,39 @@ fn the_cut_s_mass_holds_the_last_distance_of_each_of_four_classes() {
         slot.1 = -1.0;
     }
     for &d in &near {
-        assert_eq!(k.mass_cut_in(d, &mut memo), -1.0);
+        assert_eq!(k.discount_cut_in(d, &mut memo), -1.0);
     }
     // A distance of a held class replaces that class's, and only it.
     let other = f64::from_bits(60.0f64.to_bits() + 4);
     assert_eq!(
-        k.mass_cut_in(other, &mut memo).to_bits(),
-        k.mass(other).to_bits()
+        k.discount_cut_in(other, &mut memo).to_bits(),
+        k.discount(other).to_bits()
     );
     assert_eq!(
-        k.mass_cut_in(near[0], &mut memo).to_bits(),
-        k.mass(near[0]).to_bits()
+        k.discount_cut_in(near[0], &mut memo).to_bits(),
+        k.discount(near[0]).to_bits()
     );
     for &d in &near[1..] {
-        assert_eq!(k.mass_cut_in(d, &mut memo), -1.0);
+        assert_eq!(k.discount_cut_in(d, &mut memo), -1.0);
     }
     // No distance and no decay are answered before the table.
-    assert_eq!(k.mass_cut_in(0.0, &mut memo), 0.0);
+    assert_eq!(k.discount_cut_in(0.0, &mut memo), 1.0);
     let inf = KernelDef {
         half_life: f64::INFINITY,
         ..k
     };
-    assert_eq!(inf.mass_cut_in(7.0, &mut memo), 7.0);
+    assert_eq!(inf.discount_cut_in(7.0, &mut memo), 1.0);
+    // A window's cut reads its far edge's discount from the table: the
+    // interval `[0.5, 1]` seen from 60.5, under one half-life.
+    let mut memo = DecayMemo::default();
+    let d = 60.5 - 0.5;
+    k.discount_cut_in(d, &mut memo);
+    memo.cut.as_mut().expect("made")[(d.to_bits() & 3) as usize].1 = 2.0;
+    let u = 0.5 * std::f64::consts::LN_2 / 5.0;
+    assert_eq!(
+        mass_between_in(&k, &mut memo, 60.5, 0.5, 1.0),
+        2.0 * ((5.0 / std::f64::consts::LN_2) * u.exp_m1())
+    );
 }
 
 /// A turn-over moves every row of `back` to `front`, the oldest on top,

@@ -9,13 +9,13 @@
 #![allow(clippy::needless_range_loop)]
 
 /// The index of `(i, j)` in a packed lower triangle.
-pub(super) fn tri(i: usize, j: usize) -> usize {
+pub(crate) fn tri(i: usize, j: usize) -> usize {
     let (i, j) = if i >= j { (i, j) } else { (j, i) };
     i * (i + 1) / 2 + j
 }
 
 /// A packed symmetric `n × n` matrix unpacked row-major.
-pub(super) fn unpack(h: &[f64], n: usize) -> Vec<f64> {
+pub(crate) fn unpack(h: &[f64], n: usize) -> Vec<f64> {
     let mut a = vec![0.0; n * n];
     for i in 0..n {
         for j in 0..n {
@@ -28,7 +28,7 @@ pub(super) fn unpack(h: &[f64], n: usize) -> Vec<f64> {
 /// The lower Cholesky factor of a row-major `n × n` matrix, `None` where a
 /// pivot is not a positive finite number (the matrix is not positive
 /// definite, or holds a value that is not a number).
-pub(super) fn cholesky(a: &[f64], n: usize) -> Option<Vec<f64>> {
+pub(crate) fn cholesky(a: &[f64], n: usize) -> Option<Vec<f64>> {
     let mut l = vec![0.0; n * n];
     for i in 0..n {
         for j in 0..=i {
@@ -50,7 +50,7 @@ pub(super) fn cholesky(a: &[f64], n: usize) -> Option<Vec<f64>> {
 }
 
 /// `L z = b` by forward substitution.
-pub(super) fn forward(l: &[f64], n: usize, b: &[f64]) -> Vec<f64> {
+pub(crate) fn forward(l: &[f64], n: usize, b: &[f64]) -> Vec<f64> {
     let mut z = b.to_vec();
     for i in 0..n {
         for k in 0..i {
@@ -62,7 +62,7 @@ pub(super) fn forward(l: &[f64], n: usize, b: &[f64]) -> Vec<f64> {
 }
 
 /// `Lᵀ x = z` by back substitution.
-pub(super) fn backward(l: &[f64], n: usize, z: &[f64]) -> Vec<f64> {
+pub(crate) fn backward(l: &[f64], n: usize, z: &[f64]) -> Vec<f64> {
     let mut x = z.to_vec();
     for i in (0..n).rev() {
         for k in i + 1..n {
@@ -75,14 +75,14 @@ pub(super) fn backward(l: &[f64], n: usize, z: &[f64]) -> Vec<f64> {
 
 /// `A x = b` for a row-major `A` that is positive definite, by Cholesky;
 /// `None` where it is not.
-pub(super) fn chol_solve(a: &[f64], n: usize, b: &[f64]) -> Option<Vec<f64>> {
+pub(crate) fn chol_solve(a: &[f64], n: usize, b: &[f64]) -> Option<Vec<f64>> {
     let l = cholesky(a, n)?;
     Some(backward(&l, n, &forward(&l, n, b)))
 }
 
 /// `A x = b` by Gaussian elimination with partial pivoting, `None` for a
 /// singular `A` or an answer that is not finite.
-pub(super) fn lu_solve(a: &[f64], n: usize, b: &[f64]) -> Option<Vec<f64>> {
+pub(crate) fn lu_solve(a: &[f64], n: usize, b: &[f64]) -> Option<Vec<f64>> {
     let mut m = a.to_vec();
     let mut x = b.to_vec();
     for c in 0..n {
@@ -116,7 +116,7 @@ pub(super) fn lu_solve(a: &[f64], n: usize, b: &[f64]) -> Option<Vec<f64>> {
 /// A matrix with each diagonal entry raised by `rel` of its own size: a
 /// ridge that scales with each parameter's units, so scaling a series
 /// leaves the step it gives unchanged.
-pub(super) fn ridged(a: &[f64], n: usize, rel: f64) -> Vec<f64> {
+pub(crate) fn ridged(a: &[f64], n: usize, rel: f64) -> Vec<f64> {
     let mut r = a.to_vec();
     for i in 0..n {
         r[i * n + i] += rel * r[i * n + i].abs();
@@ -163,7 +163,7 @@ pub(super) fn pivots_clear(a: &[f64], n: usize, floor: f64) -> bool {
 
 /// Half-spaces `A x ≥ b`, `A` row-major with `n` columns.
 #[derive(Debug, Clone)]
-pub(super) struct HalfSpaces {
+pub(crate) struct HalfSpaces {
     pub a: Vec<f64>,
     pub b: Vec<f64>,
     pub n: usize,
@@ -198,12 +198,21 @@ impl HalfSpaces {
     }
 
     /// The Euclidean projection of `x` onto the set by Dykstra's algorithm:
-    /// at most 2,000 sweeps, stopped when a sweep moves no coordinate by
-    /// `10⁻¹⁴` of the point's largest coordinate (or of 1, whichever is
-    /// larger: a variance level of `10⁸` moves by its own rounding, `10⁻⁸`,
-    /// at every sweep, so an unscaled stop never came; review 2026-11-23,
-    /// GARCH-10), then each constraint still broken by rounding pushed back
-    /// across its plane. `x` itself where it is in the set, to `1e-15`.
+    /// at most 2,000 sweeps, stopped when a sweep moves each coordinate by
+    /// less than `10⁻¹⁴` of its own size (or of 1, whichever is larger),
+    /// then each constraint still broken by rounding pushed back across its
+    /// plane. `x` itself where it is in the set, to `1e-15`.
+    ///
+    /// Each coordinate is held to its own size because the coordinates
+    /// carry different units: garch's `ω` is a variance, its other
+    /// parameters pure numbers. A variance level of `10⁸` moves by its own
+    /// rounding, `10⁻⁸`, at every sweep, so an unscaled stop never came
+    /// (review 2026-11-23, GARCH-10); a stop at `10⁻¹⁴` of the *largest*
+    /// coordinate then let the pure numbers stop `10⁻¹⁴ ω` short, `10⁻²`
+    /// at `ω = 10¹²`, the size of a standard error of `α`, so their
+    /// accuracy depended on the target's units, which the model is
+    /// equivariant to (review 2026-11-29, §6). Every set here bounds `ω`
+    /// alone, so the stop was the only place the units met.
     pub fn project(&self, x: &[f64]) -> Vec<f64> {
         if self.holds(x, 1e-15) {
             return x.to_vec();
@@ -213,7 +222,7 @@ impl HalfSpaces {
 
     /// Dykstra's sweeps from `x` and the cleanup [`Self::project`]
     /// describes, and whether a sweep reached the stop before the 2,000th.
-    /// `scaled`: the stop is `10⁻¹⁴` of the point's largest coordinate (at
+    /// `scaled`: the stop is `10⁻¹⁴` of each coordinate's own size (at
     /// least 1), as [`Self::project`] reads it; otherwise `10⁻¹⁴` itself, as
     /// [`Self::project_metric`] reads its coordinates, in the metric's units.
     fn dykstra(&self, x: &[f64], scaled: bool) -> (Vec<f64>, bool) {
@@ -242,16 +251,11 @@ impl HalfSpaces {
                     y[k] = z;
                 }
             }
-            let moved = y
-                .iter()
-                .zip(&prev)
-                .fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
-            let size = if scaled {
-                y.iter().fold(1.0f64, |m, v| m.max(v.abs()))
-            } else {
-                1.0
-            };
-            if moved < 1e-14 * size {
+            let still = y.iter().zip(&prev).all(|(a, b)| {
+                let size = if scaled { a.abs().max(1.0) } else { 1.0 };
+                (a - b).abs() < 1e-14 * size
+            });
+            if still {
                 stopped = true;
                 break;
             }
@@ -435,6 +439,50 @@ mod tests {
         // not a number, or no positive diagonal: no fit
         assert!(!pivots_clear(&[f64::NAN, 0.0, 0.0, 1.0], 2, 1e-10));
         assert!(!pivots_clear(&[0.0, 0.0, 0.0, 0.0], 2, 1e-10));
+    }
+
+    #[test]
+    fn the_pure_numbers_stop_on_their_own_scale_whatever_omegas() {
+        // GJR's set, θ = (ω, α, γ, β): ω's constraint touches ω alone, so the
+        // projection's (α, γ, β) is the projection of the point's (α, γ, β)
+        // onto the unit-free block, whatever ω. That block's projection by
+        // its optimality conditions (LU solves, no sweeps) is the reference.
+        // A stop read against the largest coordinate left them 10⁻¹⁴ ω
+        // short: 1.5·10⁻⁶ at ω = 10⁸ and 1.5·10⁻² at 10¹².
+        let block = HalfSpaces {
+            a: vec![
+                1.0, 0.0, 0.0, //
+                1.0, 1.0, 0.0, //
+                0.0, 0.0, 1.0, //
+                -1.0, -0.5, -1.0,
+            ],
+            b: vec![0.0, 0.0, 0.0, -(1.0 - 1e-4)],
+            n: 3,
+        };
+        let eye = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        for omega in [1e-6, 1.0, 1e4, 1e8, 1e12] {
+            let set = super::super::fit::gjr_set(omega * 1e-3);
+            let mut worst = 0.0f64;
+            for alpha in [-0.2, 0.1, 0.45] {
+                for gamma in [-0.6, 0.05, 0.4] {
+                    for beta in [0.5, 0.97, 1.3] {
+                        for scale in [0.9, 1.1] {
+                            let x = [omega * scale, alpha, gamma, beta];
+                            if set.holds(&x, 1e-15) {
+                                continue;
+                            }
+                            let y = set.project(&x);
+                            assert_eq!(y[0], x[0], "ω is in its bound: {omega:e}");
+                            let want = block.project_exact(&x[1..], &eye).unwrap();
+                            for (g, w) in y[1..].iter().zip(&want) {
+                                worst = worst.max((g - w).abs());
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(worst < 1e-12, "ω = {omega:e}: worst {worst:e}");
+        }
     }
 
     #[test]

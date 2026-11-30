@@ -18,9 +18,9 @@ exact spec you built.
 
 | family | models |
 |---|---|
-| [Linear models](MODELS.md#linear-models) | [`ewridge`](#ewridge) · [`rls`](#rls) · [`lasso`](#lasso) · [`kalman`](#kalman) · [`huber`](#huber) · [`quantile`](#quantile) · [`sgd`](#sgd) · [`pa`](#pa) · [`ftrl`](#ftrl) · [`glm`](#glm) · [`expectile`](#expectile) · [`holt`](#holt) · [`ar`](#ar) · [`isotonic`](#isotonic) · [`krls`](#krls) · [`vector_ar`](#vector_ar) · [`hoeffding_tree_regressor`](#hoeffding_tree_regressor) |
+| [Linear models](MODELS.md#linear-models) | [`ewridge`](#ewridge) · [`rls`](#rls) · [`lasso`](#lasso) · [`kalman`](#kalman) · [`huber`](#huber) · [`quantile`](#quantile) · [`sgd`](#sgd) · [`pa`](#pa) · [`ftrl`](#ftrl) · [`glm`](#glm) · [`expectile`](#expectile) · [`holt`](#holt) · [`ar`](#ar) · [`isotonic`](#isotonic) · [`krls`](#krls) · [`vector_ar`](#vector_ar) · [`hoeffding_tree_regressor`](#hoeffding_tree_regressor) · [`sarima`](#sarima) |
 | [Moments and correlation](MODELS.md#moments-and-correlation) | [`ew_cov`](#ew_cov) · [`ewm_moments`](#ewm_moments) · [`pca`](#pca) · [`marginal`](#marginal) · [`dependence`](#dependence) · [`deco`](#deco) · [`rcov`](#rcov) · [`audit`](#audit) · [`garch`](#garch) · [`dcc`](#dcc) · [`realized`](#realized) · [`power_variation`](#power_variation) · [`tdigest`](#tdigest) · [`ddsketch`](#ddsketch) · [`spectral`](#spectral) |
-| [Clustering and classification](MODELS.md#clustering-and-classification) | [`kmeans`](#kmeans) · [`micro`](#micro) · [`ew_class`](#ew_class) · [`hoeffding_tree_classifier`](#hoeffding_tree_classifier) |
+| [Clustering and classification](MODELS.md#clustering-and-classification) | [`kmeans`](#kmeans) · [`gmm`](#gmm) · [`micro`](#micro) · [`ew_class`](#ew_class) · [`hoeffding_tree_classifier`](#hoeffding_tree_classifier) |
 | [Sequential tests and regimes](MODELS.md#sequential-tests-and-regimes) | [`seqtest`](#seqtest) · [`corrchange`](#corrchange) · [`bocpd`](#bocpd) · [`hmm`](#hmm) · [`hawkes`](#hawkes) |
 | [Bandits and anomaly detection](MODELS.md#bandits-and-anomaly-detection) | [`bandit`](#bandit) · [`half_space_trees`](#half_space_trees) · [`random_cut_forest`](#random_cut_forest) |
 
@@ -138,7 +138,7 @@ Four fields appear in nearly every model's table, and are defined here once:
 |---|---|---|---|
 | `weight_sum` | `f64` | the accumulated weight before the model learns this row, and before the row's own decay | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row: `1 - 2^(-T/half_life)`, with `T` the decay time seen so far, so 0.5 at one half-life and 0.75 at two. `min_settled_frac` gates on it | where nothing decays |
-| `withheld_reason` | `enum` | why the row's predictions are null: `below_min_settled_frac`, `below_min_weight`, `above_max_error_inflation`, `below_warm_rows`, `ill_conditioned`, `unstable_rate`, `not_identified`, `scale_ratio_moved`, `not_separated`, `level_beyond_sample` or `input_negative`. That order is their precedence, so the first that applies is the one named. `below_warm_rows` is the model's own warm-up, the rows `kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for a target's start, the rows a `holt` heuristic start holds, in a `kalman` fit standardized with no intercept, the rows before any of a target's coefficients is sized, and the rows before `deco`'s standardizer holds more than five effective rows, while it has no level. `ill_conditioned` is an `ewridge` fit whose normal equations are too nearly singular for a solve to keep a digit. `unstable_rate` is an `sgd` target whose learning rate is past its stability bound: its recent steps' gains have a mean square above twice their mean, so each step grows its own row's residual and the fit diverges. `not_identified` is a `garch` start whose rows do not yet tell its variance process from a constant variance, so it buffers more, or a `hawkes` fit its events do not identify. `scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' scale ratio moved inside it, so its `flag` is null. `not_separated` is a `pca` component the data does not yet tell apart from a neighbor: the test of the equality of their two eigenvalues does not pass. `level_beyond_sample` is a `tdigest` or `ddsketch` level past what the rows before it identify, `1/(n + 1)` or `n/(n + 1)` of `n` rows. `input_negative` is a `garch` row under GARCH or GJR with an input below 0, which its variance equation cannot read: the row reports nothing and is learned as a row of weight 0. `target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` season's row whose target, or the level or seasonal factor its update would make, is 0 or below, which is predicted and not learned. Only that form's `enum` holds `target_not_positive`; every other spec's holds the reasons before it | where nothing was withheld |
+| `withheld_reason` | `enum` | why the row's predictions are null: `below_min_settled_frac`, `below_min_weight`, `above_max_error_inflation`, `below_warm_rows`, `ill_conditioned`, `unstable_rate`, `not_identified`, `scale_ratio_moved`, `not_separated`, `level_beyond_sample` or `feature_negative`. That order is their precedence, so the first that applies is the one named. `below_warm_rows` is the model's own warm-up, the rows `kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for a target's start, the rows a `holt` heuristic start holds, in a `kalman` fit standardized with no intercept, the rows before any of a target's coefficients is sized, and the rows before `deco`'s standardizer holds more than five effective rows, while it has no level. `ill_conditioned` is an `ewridge` fit whose normal equations are too nearly singular for a solve to keep a digit. `unstable_rate` is an `sgd` target whose learning rate is past its stability bound: its recent steps' gains have a mean square above twice their mean, so each step grows its own row's residual and the fit diverges. `not_identified` is a `garch` start whose rows do not yet tell its variance process from a constant variance, so it buffers more, or a `hawkes` fit its events do not identify. `scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' scale ratio moved inside it, so its `flag` is null. `not_separated` is a `pca` component the data does not yet tell apart from a neighbor: the test of the equality of their two eigenvalues does not pass. `level_beyond_sample` is a `tdigest` or `ddsketch` level past what the rows before it identify, `1/(n + 1)` or `n/(n + 1)` of `n` rows. `feature_negative` is a `garch` row under GARCH or GJR with an input below 0, which its variance equation cannot read: the row reports nothing and is learned as a row of weight 0. `target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` season's row whose target, or the level or seasonal factor its update would make, is 0 or below, which is predicted and not learned. Only that form's `enum` holds `target_not_positive`; every other spec's holds the reasons before it | where nothing was withheld |
 | `coef` | `list[f64]` | the numbers behind the fit, as one flat list written after the row is learned: a regression's coefficients, or what a model that is not a regression keeps in their place, such as its centers or state means. Its builder's docstring lays the list out. A model that solves on a schedule (`solve_every`) shows its latest solve. The entries of a target or class with no fit yet are null: a target no solve has fit, a `holt` target not yet observed, an `ew_class` class not yet seen. `hmm` writes zeros, not nulls, on its seeding rows before the last. `ewridge` does not run a solve that comes due while its weight is too far below the floor for any row to read it before the next one, so there it shows the last fit solved. Under an `embargo`, learning the row waits for the delay, so `coef` is written after the rows this row releases, and is the fit the next row is predicted with only when the next row releases none | on every row but those `coef_every` or `max_rows_between_coefs` fills, which with neither are each group's last row not skipped in each chunk; on an `ill_conditioned` row; and before the model has anything to report, such as a first solve |
 
 ## What is not listed
@@ -155,7 +155,7 @@ the docs set it:
 | `emit_error_inflation` and `emit_se_coef`, `ewridge`'s, `rls`'s and `kalman`'s | [Warm-up gates](MODELS.md#warm-up-gates) |
 | `emit_robust_se` (with optional `robust_se_types` for `hc0` to `hc3`), `ewridge`'s and `rls`'s | [Can its t be trusted?](DIAGNOSTICS.md#can-its-t-be-trusted) |
 | `emit_clocks`, every model's | [Learn targets known late](how-to/learn-targets-known-late.md#check-that-it-worked), and the table of its two fields after this one |
-| `emit_target_weight`, every model's with a target: `weight_<t>`, the weight `<t>`'s `min_weight` reads, beside `weight_sum` | [Warm-up gates](MODELS.md#warm-up-gates) |
+| `emit_target_weight`, every model's with a target: `weight_sum_<t>`, the weight `<t>`'s `min_weight` reads, beside `weight_sum` | [Warm-up gates](MODELS.md#warm-up-gates) |
 | `emit_huber_scale`, `huber`'s: `huber_scale_<t>`, the scale each row's cut is drawn in | [`huber`'s table](#huber), and its [entry](MODELS.md#huber--robust-regression) |
 | `emit_loglik` and `emit_mahal`, `kalman`'s: `loglik_<t>` and `mahal_<t>`, each target's out-of-sample Gaussian innovation log-likelihood and Mahalanobis distance | [`kalman`'s table](#kalman), and its [entry](MODELS.md#kalman--random-walk-β-dynamic-linear-model) |
 | `emit_n_atoms`, `krls`'s: `n_atoms`, the dictionary or window size before the row | [`krls`'s table](#krls), and its [entry](MODELS.md#krls--online-kernel-regression) |
@@ -423,6 +423,19 @@ The fields of `rp.spec.hoeffding_tree_regressor("m", targets=["y"], features=["x
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
 
+## `sarima`
+
+The fields of `rp.spec.sarima("m", targets=["y"], features=["x0"], order=(1, 0, 0))`:
+
+| field | dtype | what it holds | also null |
+|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
+| `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
+
 ## `ew_cov`
 
 The fields of `rp.spec.ew_cov("m", features=["x0", "x1"], half_life=50.0)`:
@@ -543,14 +556,14 @@ Under `distinct_precision=12`, it also writes:
 
 ## `garch`
 
-The fields of `rp.spec.garch("m", targets=["y"], start_rows=50, forecast_rows=[5])`:
+The fields of `rp.spec.garch("m", targets=["y"], warm_rows=50, forecast_rows=[5])`:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `variance_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted |
-| `std_resid_y` | `f64` | `<t>` over the square root of its variance on this row | where the variance is null, and where `<t>` is |
-| `variance_h5_y` | `f64` | the variance of `<t>` `h - 1` rows past this one, horizon `h` of `forecast_rows`, from the same rows, each input past the row held at its weighted mean over the rows learned; horizon 1 is `variance_<t>` | where the variance is null |
-| `variance_sum_h5_y` | `f64` | the sum of the variances of `<t>` over the `h` rows from this one, this row's included: the variance of the `h`-row return | where the variance is null |
+| `var_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted |
+| `zscore_y` | `f64` | `<t>` over the square root of its variance on this row | where the variance is null, and where `<t>` is |
+| `var_h5_y` | `f64` | the variance of `<t>` `h - 1` rows past this one, horizon `h` of `forecast_rows`, from the same rows, each input past the row held at its weighted mean over the rows learned; horizon 1 is `var_<t>` | where the variance is null |
+| `var_sum_h5_y` | `f64` | the sum of the variances of `<t>` over the `h` rows from this one, this row's included: the variance of the `h`-row return | where the variance is null |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
@@ -558,7 +571,7 @@ The fields of `rp.spec.garch("m", targets=["y"], start_rows=50, forecast_rows=[5
 
 ## `dcc`
 
-The fields of `rp.spec.dcc("m", targets=["y", "x0"], half_life=50.0, margins="none", a=0.05, b=0.9, start_rows=50)`:
+The fields of `rp.spec.dcc("m", targets=["y", "x0"], half_life=50.0, margins="none", alpha=0.05, beta=0.9, warm_rows=50)`:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
@@ -573,8 +586,8 @@ Under `margins="garch"`, it also writes:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `variance_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted |
-| `variance_x0` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted |
+| `var_y` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted |
+| `var_x0` | `f64` | the variance of `<t>` on this row given the rows before it, read before the row is learned | while withheld, and before the target's start is fitted |
 
 ## `realized`
 
@@ -588,7 +601,7 @@ The fields of `rp.spec.realized("m", targets=["y"], half_life=50.0, lm_window_ro
 | `tq_y` | `f64` | the tripower quarticity of `<t>`'s returns before this row | while withheld |
 | `bns_y` | `f64` | Barndorff-Nielsen and Shephard's adjusted ratio test of `<t>`'s returns before this row: a standard normal without jumps, large and positive with them | while withheld, and where `rv_<t>` or `bv_<t>` is 0 |
 | `lm_y` | `f64` | Lee and Mykland's statistic of this row's `<t>`: the return over the volatility of the returns before it; `sqrt(2/π)` times it is a standard normal without a jump | while withheld, where the row has no `<t>`, and where the volatility of the returns before it is 0 |
-| `lm_jump_y` | `bool` | whether `lm_<t>` is a jump at confidence `lm_confidence`, by Lee and Mykland's test | where `lm_<t>` is, and where the count of returns is 1 or less |
+| `lm_jump_y` | `bool` | whether `lm_<t>` is a jump at significance `lm_alpha`, by Lee and Mykland's test | where `lm_<t>` is, and where the count of returns is 1 or less |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
@@ -601,7 +614,7 @@ The fields of `rp.spec.power_variation("m", targets=["y"], half_life=50.0, terms
 |---|---|---|---|
 | `rv_y` | `f64` | the realized variance of `<t>`'s returns before this row, the sum of their squares | while withheld |
 | `lrv_y` | `f64` | a term named `lrv`, here a Parzen kernel sum of `<t>`'s returns before this row at a bandwidth of 3: each term's field is named `<term>_<t>` | while withheld |
-| `n_y` | `f64` | the count of `<t>`'s returns the terms are of: the returns a window holds, or Kish's effective count of their decayed weights | while withheld |
+| `n_kish_y` | `f64` | the count of `<t>`'s returns the terms are of: the returns a window holds, or Kish's effective count of their decayed weights | while withheld |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
@@ -644,8 +657,8 @@ The fields of `rp.spec.spectral("m", targets=["y"], half_life=50.0, periods=[8.0
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `power_y_p0` | `f64` | the power of `<t>` at the `k`-th period, scipy's periodogram of the rows before this one with the decay's amplitudes as the window | while withheld, and before the target's first row |
-| `power_y_p1` | `f64` | the power of `<t>` at the `k`-th period, scipy's periodogram of the rows before this one with the decay's amplitudes as the window | while withheld, and before the target's first row |
+| `power_p0_y` | `f64` | the power of `<t>` at the `k`-th period, scipy's periodogram of the rows before this one with the decay's amplitudes as the window | while withheld, and before the target's first row |
+| `power_p1_y` | `f64` | the power of `<t>` at the `k`-th period, scipy's periodogram of the rows before this one with the decay's amplitudes as the window | while withheld, and before the target's first row |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
@@ -671,6 +684,22 @@ Under `emit_distances=True, emit_inertia=True`, it also writes:
 | `dist_0` | `f64` | distance from the row to center `<j>`, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is |
 | `dist_1` | `f64` | distance from the row to center `<j>`, in EW standard deviations under `standardize` and in the features' own units otherwise | where `cluster` is |
 | `inertia` | `f64` | exponentially weighted sum of squared distances to the nearest center accumulated before this row | where `cluster` is |
+
+## `gmm`
+
+The fields of `rp.spec.gmm("m", features=["x0", "x1"], half_life=50.0, n_components=2)`:
+
+| field | dtype | what it holds | also null |
+|---|---|---|---|
+| `cluster` | `i64` | the most responsible component, from 0, read before the row is learned from | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving |
+| `loglik` | `f64` | the row's log-density under the mixture, `log f(x)` | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving |
+| `dist` | `f64` | the row's Mahalanobis distance to `cluster`'s component | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving |
+| `p_0` | `f64` | component `<j>`'s responsibility for the row, from 0; they sum to 1 | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving |
+| `p_1` | `f64` | component `<j>`'s responsibility for the row, from 0; they sum to 1 | while withheld, which includes every row before the start: the start waits until its buffer identifies its components, tells them from one fewer and stops moving |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
+| `withheld_reason` | `enum` | why the row's fields are null, as for every model, and two reasons only a `gmm` spec's `Enum` holds, after the shared ones: `not_converged`, a start whose fit still moves between tries of its buffer, and `above_max_state_bytes`, a buffer at its `max_state_bytes` with no start, which is never forced. Before the start, `below_warm_rows` until the start is first tried, then `not_identified` or `not_separated` for the condition that failed | where nothing was withheld |
+| `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
 
 ## `micro`
 
@@ -819,11 +848,11 @@ The fields of `rp.spec.bandit("m", features=["x0"], half_life=50.0, arm="arm", a
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
 | `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
 
-Under `policy="eps_greedy"`, it also writes:
+Under `policy="epsilon_greedy"`, it also writes:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `prob` | `f64` | selection probability of the recommended arm under `policy="eps_greedy"`: `1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm | while withheld |
+| `p_arm` | `f64` | selection probability of the recommended arm under `policy="epsilon_greedy"`: `1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm | while withheld |
 
 ## `half_space_trees`
 

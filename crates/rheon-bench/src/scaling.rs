@@ -221,7 +221,20 @@ pub const CELLS: &[Cell] = &[
     // under the byte cap state and per-row work stay bounded at any stream age.
     cell("hoeffding_tree_regressor.k", 4, 8, Pow(1), Pow(1)),
     cell("hoeffding_tree_regressor.targets", 1, 8, Pow(1), Pow(1)),
-    cell("hoeffding_tree_regressor.history", 1000, 8, Const, Const),
+    // A block is judged by the process's CPU time, which counts every
+    // thread's. At 200 rows a block of either tree ran 0.03 to 0.1 ms here,
+    // short enough that other threads' CPU in the same window, which this
+    // Mac never showed in ten runs, read the classifier's 8x history at
+    // 3.19x against its 2.83x on CI's macOS runner (2026-11-29). So their
+    // blocks are 2,000 rows (about 0.3 and 1 ms), on histories ten times as
+    // long, so a block stays a small share of the history it is read at.
+    cell("hoeffding_tree_regressor.history", 10_000, 8, Const, Const),
+    // Each target's run steps its lags' rings and the parameters' `n x n`
+    // information a row: in the season, `L = max(p + sP, q + sQ)` lags read
+    // and held; each target its own run; past the start its buffer is gone.
+    cell("sarima.season", 4, 8, Pow(1), Pow(1)),
+    cell("sarima.targets", 1, 8, Pow(1), Pow(1)),
+    cell("sarima.history", 1000, 8, Const, Const),
     cell("ew_cov.k", 4, 8, Pow(2), Pow(2)),
     cell("ew_cov.lags", 1, 8, Pow(1), Pow(1)),
     cell("ew_cov.window", 500, 8, Const, Pow(1)),
@@ -254,6 +267,13 @@ pub const CELLS: &[Cell] = &[
     cell("kmeans.clusters", 2, 8, Pow(1), Pow(1)),
     cell("kmeans.k", 4, 8, Pow(1), Pow(1)),
     cell("kmeans.history", 1000, 8, Const, Const),
+    // Online EM over full covariances: a row's responsibilities cost a
+    // triangular solve against each component's factor, so `K p^2` a row
+    // and `K p^2` numbers in the state; fixed with history once started.
+    // The stream's blobs are three, so up to three components start on it.
+    cell("gmm.components", 1, 3, Pow(1), Pow(1)),
+    cell("gmm.k", 2, 8, Pow(2), Pow(2)),
+    cell("gmm.history", 1000, 8, Const, Const),
     cell("micro.max_clusters", 8, 8, Pow(1), Pow(1)),
     cell("micro.history", 1000, 8, Const, Const),
     cell("ew_class.classes", 2, 8, Pow(1), Pow(1)),
@@ -264,7 +284,9 @@ pub const CELLS: &[Cell] = &[
     // under the byte cap state and per-row work stay bounded at any stream age.
     cell("hoeffding_tree_classifier.k", 4, 8, Pow(1), Pow(1)),
     cell("hoeffding_tree_classifier.classes", 2, 8, Pow(1), Pow(1)),
-    cell("hoeffding_tree_classifier.history", 1000, 8, Const, Const),
+    // Its blocks 2,000 rows on histories ten times as long, as the
+    // regressor's.
+    cell("hoeffding_tree_classifier.history", 10_000, 8, Const, Const),
     // Each row scores every arm (`K` triangular solves of `O(d²)`) and updates
     // the logged arm (`O(d²)`), holding `K` upper-triangular factors of `O(d²)`.
     cell("bandit.arms", 2, 8, Pow(1), Pow(1)),
@@ -949,6 +971,30 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             s["half_life"] = json!("inf");
             ModelCase::new(s, lin)
         }
+        // On the row clock, so every row is a slot; no decay; the bound
+        // loose, so the start opens in the warm-up and every block steps.
+        // The targets an AR(1) alone: target `j`'s level is `j`, which no
+        // constant takes up, and a seasonal ARMA's factors on it come near
+        // cancelling, so its start would wait past the warm-up.
+        ("sarima", "season" | "targets" | "history") => {
+            let season = if dim == "season" { n } else { 4 };
+            let t = if dim == "targets" { n } else { 1 };
+            // The bound loose: this checks the plumbing, not the accuracy, which the oracle tests
+            // hold at the default max_se.
+            let model = if dim == "targets" {
+                json!({"type": "sarima", "order": [1, 0, 0], "max_se": 1000.0})
+            } else {
+                json!({"type": "sarima", "order": [1, 0, 1],
+                    "seasonal_order": [1, 0, 1, season], "max_se": 1000.0})
+            };
+            let mut s = fit(model, 0, t);
+            let o = s.as_object_mut().expect("an object");
+            for key in ["clock", "gap_cap", "half_life", "min_weight"] {
+                o.remove(key);
+            }
+            let c = ModelCase::new(s, lin);
+            if dim == "history" { c.warm(n) } else { c }
+        }
         ("spectral", "periods" | "targets" | "history") => {
             let f = if dim == "periods" { n } else { 8 };
             let periods: Vec<f64> = (0..f).map(|k| 2.0 + k as f64).collect();
@@ -1053,7 +1099,11 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             obj.remove("half_life");
             obj.remove("min_weight");
             let c = ModelCase::new(s, lin).block(200);
-            if dim == "history" { c.warm(n) } else { c }
+            if dim == "history" {
+                c.warm(n).block(2_000)
+            } else {
+                c
+            }
         }
         ("ftrl", "k") => ModelCase::new(fit(json!({"type": "ftrl"}), n, 1), lin),
         ("ftrl", "history") => ModelCase::new(fit(json!({"type": "ftrl"}), 8, 1), lin).warm(n),
@@ -1204,6 +1254,19 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             untargeted(json!({"type": "kmeans", "n_clusters": 4}), n, true),
             Shape::Blobs,
         ),
+        ("gmm", "components") => ModelCase::new(
+            untargeted(json!({"type": "gmm", "n_components": n}), 4, true),
+            Shape::Blobs,
+        ),
+        ("gmm", "k") => ModelCase::new(
+            untargeted(json!({"type": "gmm", "n_components": 2}), n, true),
+            Shape::Blobs,
+        ),
+        ("gmm", "history") => ModelCase::new(
+            untargeted(json!({"type": "gmm", "n_components": 2}), 2, true),
+            Shape::Blobs,
+        )
+        .warm(n),
         ("kmeans", "history") => ModelCase::new(
             untargeted(json!({"type": "kmeans", "n_clusters": 8}), 4, true),
             Shape::Blobs,
@@ -1251,7 +1314,7 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             let mut model = json!({
                 "type": "hoeffding_tree_classifier",
                 "classes": labels,
-                "leaf_prediction": "nb",
+                "leaf_prediction": "naive_bayes",
                 "grace_period": grace,
                 "max_state_bytes": cap,
             });
@@ -1266,7 +1329,11 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             obj.remove("half_life");
             obj.remove("min_weight");
             let c = ModelCase::new(s, Shape::Classes(classes)).block(200);
-            if dim == "history" { c.warm(n) } else { c }
+            if dim == "history" {
+                c.warm(n).block(2_000)
+            } else {
+                c
+            }
         }
         ("bandit", "arms" | "k" | "history") => {
             let (arms, k) = match dim {
@@ -1280,7 +1347,7 @@ fn model_case(id: &str, n: usize) -> ModelCase {
                 "arms": names_arm,
                 "policy": "linucb",
                 "alpha": 1.0,
-                "l2": 1.0,
+                "ridge": 1.0,
                 "seed": 7,
             });
             let mut s = fit(model, k, 2);
@@ -1464,7 +1531,7 @@ fn model_case(id: &str, n: usize) -> ModelCase {
         }
         ("garch", "targets" | "truncation" | "history") => {
             let figarch = dim == "truncation";
-            let mut model = json!({"type": "garch", "start_rows": 50});
+            let mut model = json!({"type": "garch", "warm_rows": 50});
             if figarch {
                 model = json!({"type": "garch", "vol": "figarch", "truncation": n});
             }
@@ -1487,7 +1554,7 @@ fn model_case(id: &str, n: usize) -> ModelCase {
         ("dcc", "series" | "history") => {
             let s = json!({
                 "name": "m",
-                "model": {"type": "dcc", "margins": "none", "asymmetric": true, "start_rows": 200},
+                "model": {"type": "dcc", "margins": "none", "asymmetric": true, "warm_rows": 200},
                 "targets": names("y", if dim == "series" { n } else { 2 }),
                 "features": [],
                 "half_life": "inf",

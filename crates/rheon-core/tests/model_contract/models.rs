@@ -460,6 +460,7 @@ fn ew_cov_model_cfg() -> EwCovCfg {
         window: None,
         window_every: None,
         max_rows_between_snapshots: None,
+        shrinkage: None,
     }
 }
 
@@ -618,4 +619,40 @@ fn dist_fit() {
     assert_eq!(r.n_outputs, 7);
     assert_eq!(r.pred_len, 7);
     assert!(r.roundtrips);
+}
+
+/// The reason a `dist_fit` target withholds, by its name in the output
+/// (`withheld_reason_<t>`), for the parity helper's named waits.
+fn dist_withheld_name(m: &DistFit, j: usize) -> Option<&'static str> {
+    m.withheld(j).map(|r| match r {
+        DistWithheld::NoWeight => "no_weight",
+        DistWithheld::MinWeight => "min_weight",
+        DistWithheld::DegenerateVariance => "degenerate_variance",
+        DistWithheld::NotConverged => "not_converged",
+        DistWithheld::ShapeUnidentified => "shape_unidentified",
+    })
+}
+
+#[test]
+fn dist_fit_predict_is_the_step_naming_its_waits() {
+    // Every family, fitted and fixed location: a target a family withholds
+    // names its reason, and the parity holds for every row.
+    for family in [DistFamily::Normal, DistFamily::StudentT, DistFamily::SkewT] {
+        for floc in [None, Some(-1.0)] {
+            predict_is_the_step_naming_waits(
+                || {
+                    DistFit::new(DistFitCfg {
+                        n_targets: 1,
+                        family,
+                        floc,
+                        ..dist_fit_cfg()
+                    })
+                    .unwrap()
+                },
+                1,
+                false,
+                Some(&dist_withheld_name),
+            );
+        }
+    }
 }

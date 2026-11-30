@@ -146,8 +146,8 @@
     policy = 'linucb'
     alpha = None
     epsilon = None
-    l2 = 1.0
-    seed = 0
+    ridge = 1.0
+    seed = None
     common
   bocpd:
     name
@@ -206,19 +206,19 @@
     dist = 'normal'
     truncation = None
     variance_targeting = False
-    margin_start_rows = None
-    margin_start_span = None
-    a = None
-    b = None
-    g = None
-    start_rows = None
-    start_span = None
+    margin_warm_rows = None
+    margin_warm_span = None
+    alpha = None
+    beta = None
+    gamma = None
+    warm_rows = None
+    warm_span = None
     common
   ddsketch:
     name
     targets
     quantiles
-    alpha = 0.007812341058161014
+    relative_accuracy = 0.007812341058161014
     window_rows = None
     window_size = None
     closed = 'right'
@@ -264,6 +264,8 @@
     priors = None
     reg_param = None
     var_smoothing = None
+    shrinkage = None
+    shrinkage_target = None
     common
   ew_cov:
     name
@@ -282,6 +284,8 @@
     snapshot_every = None
     max_rows_between_snapshots = None
     window_budget = None
+    shrinkage = None
+    shrinkage_target = None
     common
   ewm_moments:
     name
@@ -358,10 +362,10 @@
     dist = 'normal'
     truncation = None
     variance_targeting = False
-    start_rows = None
-    start_span = None
+    warm_rows = None
+    warm_span = None
     forecast_rows = None
-    max_horizon_work = None
+    max_forecast_work = None
     common
   glm:
     name
@@ -373,8 +377,20 @@
     ridge = None
     refit_rows = None
     refit_span = None
-    step_cap = None
+    max_step = None
     refit_budget = None
+    common
+  gmm:
+    name
+    features
+    n_components
+    covariance_type = 'full'
+    reg_covar = 1e-06
+    delta_bic = 10.0
+    n_init = 1
+    seed = None
+    max_iter = 100
+    tol = 0.001
     common
   half_space_trees:
     name
@@ -383,7 +399,7 @@
     height = 8
     window_rows = 250
     limits = None
-    seed = 0
+    seed = None
     common
   hawkes:
     name
@@ -427,7 +443,7 @@
     delta = 1e-07
     tau = 0.05
     split_criterion = 'info_gain'
-    leaf_prediction = 'nba'
+    leaf_prediction = 'adaptive'
     nb_threshold = 0.0
     n_splits = 10
     min_branch_fraction = 0.01
@@ -669,7 +685,7 @@
     n_trees = 40
     tree_size = 256
     shingle_size = 1
-    seed = 0
+    seed = None
     common
   rcov:
     name
@@ -693,7 +709,7 @@
     window_size = None
     closed = 'right'
     lm_window_rows = None
-    lm_confidence = 0.99
+    lm_alpha = 0.01
     common
   rls:
     name
@@ -702,6 +718,17 @@
     delta = None
     coef_prior = None
     constraints = None
+    common
+  sarima:
+    name
+    targets
+    order
+    seasonal_order = None
+    features = None
+    enforce_stationarity = True
+    enforce_invertibility = True
+    max_se = 0.1
+    spacing = None
     common
   seqtest:
     name
@@ -841,11 +868,11 @@
     model.epsilon = 0.1
     model.fit_intercept = true
     model.group_hash = 0
-    model.l2 = 1.0
     model.min_weight = 0.0
     model.n_arms = 2
     model.n_features = 1
     model.policy = "linucb"
+    model.ridge = 1.0
     model.seed = 0
     model.slot = 16520866656637732840
     stream.breaks_half_life = 50.0
@@ -914,29 +941,29 @@
     stream.robust_se_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
-  dcc(a=0.05, b=0.9, half_life=50.0, targets=['y', 'x0']):
+  dcc(alpha=0.05, beta=0.9, half_life=50.0, targets=['y', 'x0']):
     model.adaptive_start = true
     model.asymmetric = false
     model.decay.Halflife = 50.0
     model.margins.adaptive_start = true
     model.margins.dist = "normal"
     model.margins.forecast_rows = []
-    model.margins.max_horizon_work = null
+    model.margins.max_forecast_work = null
     model.margins.max_state_bytes = null
     model.margins.min_weight = 0.0
     model.margins.n_inputs = 0
     model.margins.n_targets = 2
-    model.margins.start_rows = 64
-    model.margins.start_span = null
     model.margins.truncation = null
     model.margins.variance_targeting = false
     model.margins.vol = "garch"
+    model.margins.warm_rows = 64
+    model.margins.warm_span = null
     model.max_state_bytes = null
     model.min_weight = 0.0
     model.n_targets = 2
     model.params = [0.05, 0.9]
-    model.start_rows = 64
-    model.start_span = null
+    model.warm_rows = 64
+    model.warm_span = null
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
@@ -948,12 +975,12 @@
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   ddsketch(half_life=50.0, quantiles=[0.05, 0.25, 0.95], targets=['y']):
-    model.alpha = 0.00781234105816
     model.closed = "right"
     model.decay.Halflife = 50.0
     model.levels = [0.05, 0.25, 0.95]
     model.max_state_bytes = null
     model.n_targets = 1
+    model.relative_accuracy = 0.00781234105816
     model.window_clock = null
     model.window_rows = null
     stream.breaks_half_life = 50.0
@@ -1155,16 +1182,16 @@
     model.adaptive_start = true
     model.dist = "normal"
     model.forecast_rows = []
-    model.max_horizon_work = null
+    model.max_forecast_work = null
     model.max_state_bytes = null
     model.min_weight = 0.0
     model.n_inputs = 0
     model.n_targets = 1
-    model.start_rows = 64
-    model.start_span = null
     model.truncation = null
     model.variance_targeting = false
     model.vol = "garch"
+    model.warm_rows = 64
+    model.warm_span = null
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
@@ -1181,12 +1208,12 @@
     model.family = "poisson"
     model.fit_intercept = true
     model.link = "log"
+    model.max_step = "inf"
     model.min_weight = 2.0
     model.n_features = 1
     model.n_targets = 1
     model.refit_rows = 0
     model.ridge = 1.0
-    model.step_cap = "inf"
     model.var_power = 1.5
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
@@ -1195,6 +1222,29 @@
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
+    stream.robust_se_half_life = 50.0
+    stream.specification_half_life = 50.0
+    stream.tails_half_life = 50.0
+  gmm(features=['x0', 'x1'], half_life=50.0, n_components=2):
+    model.covariance = "full"
+    model.decay.Halflife = 50.0
+    model.delta_bic = 10.0
+    model.max_iter = 100
+    model.max_state_bytes = 262144
+    model.min_weight = 0.0
+    model.n_components = 2
+    model.n_features = 2
+    model.n_init = 1
+    model.reg_covar = 1e-06
+    model.seed = 0
+    model.tol = 0.001
+    stream.breaks_half_life = 50.0
+    stream.calibration_half_life = 200.0
+    stream.conformal_p_window_rows = 500
+    stream.feature_health_half_life = 50.0
+    stream.influence_half_life = 50.0
+    stream.max_error_inflation = "inf"
+    stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
@@ -1267,7 +1317,7 @@
   hoeffding_tree_classifier(classes=['a', 'b'], features=['x0'], label='y'):
     model.delta = 1e-07
     model.grace_period = 200.0
-    model.leaf_prediction = "nba"
+    model.leaf_prediction = "adaptive"
     model.max_depth = null
     model.max_share_to_split = 0.99
     model.max_state_bytes = null
@@ -1679,7 +1729,7 @@
   realized(half_life=50.0, targets=['y']):
     model.closed = "right"
     model.decay.Halflife = 50.0
-    model.lm_confidence = 0.99
+    model.lm_alpha = 0.01
     model.lm_window_rows = null
     model.max_state_bytes = null
     model.min_weight = 0.0
@@ -1714,6 +1764,27 @@
     stream.robust_se_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
+  sarima(features=['x0'], order=(1, 0, 0), targets=['y']):
+    model.estimate.enforce_invertibility = true
+    model.estimate.enforce_stationarity = true
+    model.max_state_bytes = null
+    model.min_weight = 0.0
+    model.n_features = 1
+    model.n_targets = 1
+    model.order = [1, 0, 0]
+    model.params = []
+    model.seasonal_order = [0, 0, 0, 0]
+    model.spacing = 1.0
+    stream.breaks_half_life = "inf"
+    stream.calibration_half_life = "inf"
+    stream.conformal_p_window_rows = 1000
+    stream.feature_health_half_life = "inf"
+    stream.influence_half_life = "inf"
+    stream.max_error_inflation = "inf"
+    stream.min_weight = [0.0]
+    stream.robust_se_half_life = "inf"
+    stream.specification_half_life = "inf"
+    stream.tails_half_life = "inf"
   seqtest(targets=['y']):
     model.min_weight = 0.0
     model.n_targets = 1
@@ -1878,7 +1949,7 @@
   glm(family='tweedie', features=['x0'], half_life=50.0, targets=['y']), the lines that differ from glm's:
     model.family = "tweedie"
   glm(features=['x0'], half_life=50.0, refit_rows=0, targets=['y']), the lines that differ from glm's:
-    model.step_cap = 1.0
+    model.max_step = 1.0
   expectile(expectile=0.8, features=['x0'], half_life=inf, targets=['y'], window_rows=50), the lines that differ from expectile's:
     model.decay.Halflife = "inf"
     model.window_rows = 50
@@ -1992,28 +2063,28 @@
     stream.tails_half_life = "inf"
   hawkes(half_life=50.0, kernel_half_lives=[0.5, 4.0], targets=['y']), the lines that differ from hawkes's:
     model.kernel_decays = [1.38629436112, 0.17328679514]
-  garch(start_rows=2000, targets=['y'], vol='figarch'), the lines that differ from garch's:
-    model.start_rows = 2000
+  garch(targets=['y'], vol='figarch', warm_rows=2000), the lines that differ from garch's:
     model.vol = "figarch"
+    model.warm_rows = 2000
   garch(forecast_rows=[5], targets=['y'], variance_targeting=True), the lines that differ from garch's:
     model.forecast_rows = [5]
     model.variance_targeting = true
-  garch(forecast_rows={'week': 5}, max_horizon_work=5000, targets=['y'], vol='egarch'), the lines that differ from garch's:
+  garch(forecast_rows={'week': 5}, max_forecast_work=5000, targets=['y'], vol='egarch'), the lines that differ from garch's:
     model.forecast_rows = [5]
-    model.max_horizon_work = 5000
+    model.max_forecast_work = 5000
     model.vol = "egarch"
-  garch(start_span=500.0, targets=['y']), the lines that differ from garch's:
-    model.start_span = 500.0
-  dcc(a=0.03, asymmetric=True, b=0.9, g=0.04, half_life=50.0, targets=['y', 'x0']), the lines that differ from dcc's:
+  garch(targets=['y'], warm_span=500.0), the lines that differ from garch's:
+    model.warm_span = 500.0
+  dcc(alpha=0.03, asymmetric=True, beta=0.9, gamma=0.04, half_life=50.0, targets=['y', 'x0']), the lines that differ from dcc's:
     model.asymmetric = true
     model.params = [0.03, 0.9, 0.04]
-  dcc(a=0.05, b=0.9, half_life=50.0, margins='none', start_span=500.0, targets=['y', 'x0']), the lines that differ from dcc's:
+  dcc(alpha=0.05, beta=0.9, half_life=50.0, margins='none', targets=['y', 'x0'], warm_span=500.0), the lines that differ from dcc's:
     model.margins = null
-    model.start_span = 500.0
-  dcc(a=0.05, b=0.9, dist='t', half_life=50.0, margin_start_span=900.0, margins='garch', targets=['y', 'x0'], vol='gjr'), the lines that differ from dcc's:
+    model.warm_span = 500.0
+  dcc(alpha=0.05, beta=0.9, dist='t', half_life=50.0, margin_warm_span=900.0, margins='garch', targets=['y', 'x0'], vol='gjr'), the lines that differ from dcc's:
     model.margins.dist = "t"
-    model.margins.start_span = 900.0
     model.margins.vol = "gjr"
+    model.margins.warm_span = 900.0
   realized(half_life=inf, targets=['y'], window_rows=50), the lines that differ from realized's:
     model.decay.Halflife = "inf"
     model.window_rows = 50
@@ -2042,8 +2113,8 @@
     model.window_rows = 50
   bandit(arm='arm', arms=['a', 'b'], features=['x0'], half_life=50.0, policy='lints', reward='y'), the lines that differ from bandit's:
     model.policy = "lints"
-  bandit(arm='arm', arms=['a', 'b'], features=['x0'], half_life=50.0, policy='eps_greedy', reward='y'), the lines that differ from bandit's:
-    model.policy = "eps_greedy"
+  bandit(arm='arm', arms=['a', 'b'], features=['x0'], half_life=50.0, policy='epsilon_greedy', reward='y'), the lines that differ from bandit's:
+    model.policy = "epsilon_greedy"
   random_cut_forest(features=['x0'], shingle_size=4), the lines that differ from random_cut_forest's:
     model.shingle_size = 4
 
@@ -2079,7 +2150,7 @@
   specs
   summary(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
   threads
-  vector_ar(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None, *, table: "Literal['irf', 'orth_irf', 'fevd', 'stability', 'mean', 'order', 'causality']" = 'irf', periods: 'int' = 10, se: 'bool' = False, caused: 'str | Iterable[str] | None' = None, causing: 'str | Iterable[str] | None' = None, kind: "Literal['f', 'wald', 'ssr_f', 'ssr_chi2', 'lr'] | None" = None) -> 'pl.DataFrame'
+  vector_ar(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None, *, table: "Literal['irf', 'orth_irf', 'fevd', 'stability', 'mean', 'order', 'causality']" = 'irf', steps: 'int' = 10, se: 'bool' = False, caused: 'str | Iterable[str] | None' = None, causing: 'str | Iterable[str] | None' = None, kind: "Literal['f', 'wald', 'ssr_f', 'ssr_chi2', 'lr'] | None" = None) -> 'pl.DataFrame'
   write_json(self, file: 'str | os.PathLike[str] | IO[str] | IO[bytes] | None' = None, *, pretty: 'bool' = True) -> 'str | None'
 
 [frame namespaces]  # lf.rheon.<method> -> LazyFrame; df.rheon.<method> -> DataFrame
@@ -2159,7 +2230,7 @@
     resid_y: Float64
     weight_sum: Float64
     settled_frac: Float64
-    withheld_reason: Enum[below_min_settled_frac, below_min_weight, above_max_error_inflation, below_warm_rows, ill_conditioned, unstable_rate, not_identified, scale_ratio_moved, not_separated, level_beyond_sample, input_negative]
+    withheld_reason: Enum[below_min_settled_frac, below_min_weight, above_max_error_inflation, below_warm_rows, ill_conditioned, unstable_rate, not_identified, scale_ratio_moved, not_separated, level_beyond_sample, feature_negative]
     coef: List[Float64]
     support_coef: List[Float64]
   ModelBank.marginal():
@@ -2417,7 +2488,7 @@
     clark_west(df: 'pl.DataFrame | pl.LazyFrame', *, big: 'str', small: 'str', targets: 'Sequence[str] | None' = None, big_suffix: 'str' = '', small_suffix: 'str' = '', lags: 'int' = 0, group: 'str | Iterable[str] | None' = None, half_life: 'float | None' = None, min_samples: 'int' = 30, name: 'str' = 'clark_west') -> 'pl.DataFrame | pl.LazyFrame'
     classification_metrics(df: 'pl.DataFrame | pl.LazyFrame', spec: 'str | dict | None' = None, *, pred: 'str | None' = None, target: 'str | None' = None, group: 'str | Iterable[str] | None' = None, targets: 'Sequence[str] | None' = None, weight: 'str | None' = None, min_samples: 'int' = 30, bins: 'int' = 10, compression: 'float' = 200.0, max_state_bytes: 'int | None' = None, chunk_size: 'int | None' = None) -> 'pl.DataFrame'
     compare_specs(df: 'pl.DataFrame | pl.LazyFrame', specs: 'Iterable[str | dict]', *, group: 'str | Iterable[str] | None' = None, targets: 'Sequence[str] | None' = None, min_samples: 'int' = 30, binary: 'bool | None' = None) -> 'pl.DataFrame'
-    diebold_mariano(df: 'pl.DataFrame | pl.LazyFrame', *, a: 'str', b: 'str', targets: 'Sequence[str] | None' = None, a_suffix: 'str' = '', b_suffix: 'str' = '', loss: 'LossSpec' = 'squared', quantile: 'float | None' = None, linex_a: 'float | None' = None, lags: 'int' = 0, hln: 'bool' = False, reference: "Literal['normal', 't']" = 'normal', alternative: "Literal['two-sided', 'greater', 'less']" = 'two-sided', group: 'str | Iterable[str] | None' = None, half_life: 'float | None' = None, min_samples: 'int' = 30, name: 'str' = 'diebold_mariano') -> 'pl.DataFrame | pl.LazyFrame'
+    diebold_mariano(df: 'pl.DataFrame | pl.LazyFrame', *, a: 'str', b: 'str', targets: 'Sequence[str] | None' = None, a_suffix: 'str' = '', b_suffix: 'str' = '', loss: 'LossSpec' = 'squared', quantile: 'float | None' = None, linex_a: 'float | None' = None, lags: 'int' = 0, harvey_correction: 'bool' = False, reference: "Literal['normal', 't']" = 'normal', alternative: "Literal['two-sided', 'greater', 'less']" = 'two-sided', group: 'str | Iterable[str] | None' = None, half_life: 'float | None' = None, min_samples: 'int' = 30, name: 'str' = 'diebold_mariano') -> 'pl.DataFrame | pl.LazyFrame'
     from_sums(s: 'pl.DataFrame', *, min_samples: 'int' = 30, binary: 'bool' = False) -> 'pl.DataFrame'
     giacomini_white(df: 'pl.DataFrame | pl.LazyFrame', *, a: 'str', b: 'str', targets: 'Sequence[str] | None' = None, a_suffix: 'str' = '', b_suffix: 'str' = '', loss: 'LossSpec' = 'squared', quantile: 'float | None' = None, linex_a: 'float | None' = None, lags: 'int' = 0, instrument_lags: 'int' = 1, instruments: 'Sequence[str] | None' = None, group: 'str | Iterable[str] | None' = None, half_life: 'float | None' = None, min_samples: 'int' = 30, name: 'str' = 'giacomini_white') -> 'pl.DataFrame | pl.LazyFrame'
     grid_search(source: 'pl.LazyFrame | pl.DataFrame', specs: 'dict[str, Any] | Sequence[dict[str, Any]] | Callable[..., dict[str, Any]]', param_grid: 'Mapping[str, Sequence[Any]] | None' = None, *, n_splits: 'int' = 5, gap: 'int' = 0, scoring: "Literal['mse', 'loglik']" = 'mse', chunk_size: 'int | None' = None, threads: 'int | None' = None) -> 'pl.DataFrame'
@@ -2446,7 +2517,7 @@
     subset(g: 'Gram', columns: 'Sequence[str | int]') -> 'Gram'
     vif(g: 'Gram', *, features: 'Sequence[str | int] | None' = None) -> 'Any'
   ops:
-    bspline(input: 'str | pl.Expr', knots: 'Sequence[float]', *, degree: 'int' = 3, include_bias: 'bool' = False, extrapolate: "Literal['constant', 'linear', 'null']" = 'constant', prefix: 'str | None' = None) -> 'list[pl.Expr]'
+    bspline(input: 'str | pl.Expr', knots: 'Sequence[float]', *, degree: 'int' = 3, include_bias: 'bool' = False, extrapolation: "Literal['constant', 'linear', 'null']" = 'constant', prefix: 'str | None' = None) -> 'list[pl.Expr]'
     calendar_fourier(clock: 'str', *, freq: 'str', order: 'int') -> 'list[pl.Expr]'
     clock_drift(arrival: 'str | pl.Expr', event: 'str | pl.Expr', *, half_life: 'float | Duration') -> 'pl.Expr'
     clock_lag(arrival: 'str | pl.Expr', event: 'str | pl.Expr', *, half_life: 'float | Duration') -> 'pl.Expr'
@@ -2467,8 +2538,8 @@
     fourier(clock: 'str', *, period: 'int | timedelta | str | pl.Expr', order: 'int', origin: 'int | date | datetime | None' = None) -> 'list[pl.Expr]'
     hinge(input: 'str | pl.Expr', knots: 'Sequence[float]', *, prefix: 'str | None' = None) -> 'list[pl.Expr]'
     increment(input: 'str | pl.Expr') -> 'pl.Expr'
-    interactions(cols: 'Sequence[str | pl.Expr]', *, degree: 'int' = 2, include_self: 'bool' = False, separator: 'str' = '_x_') -> 'list[pl.Expr]'
-    invert(f: 'pl.Expr | Callable[[pl.Expr], pl.Expr]', equals: 'str | float | pl.Expr', lo: 'str | float | pl.Expr', hi: 'str | float | pl.Expr', *, increasing: 'bool', xtol: 'float' = 2e-12, rtol: 'float' = 8.881784197001252e-16, detail: 'bool' = False) -> 'pl.Expr'
+    interactions(inputs: 'Sequence[str | pl.Expr]', *, degree: 'int' = 2, include_self: 'bool' = False, separator: 'str' = '_x_') -> 'list[pl.Expr]'
+    invert(f: 'pl.Expr | Callable[[pl.Expr], pl.Expr]', equals: 'str | float | pl.Expr', lo: 'str | float | pl.Expr', hi: 'str | float | pl.Expr', *, increasing: 'bool', abs_tol: 'float' = 2e-12, rel_tol: 'float' = 8.881784197001252e-16, detail: 'bool' = False) -> 'pl.Expr'
     mstl(input: 'str | pl.Expr', *, periods: 'list[int]', windows: 'list[int] | None' = None, iterate: 'int' = 2, component: "Literal['trend', 'seasonal', 'resid']" = 'trend', season: 'int | None' = None, window_rows: 'int | None' = None, lag: 'int | None' = None, closed: "Literal['left', 'right']" = 'left', trend: 'int | None' = None, low_pass: 'int | None' = None, seasonal_deg: 'int' = 1, trend_deg: 'int' = 1, low_pass_deg: 'int' = 1, seasonal_jump: 'int' = 1, trend_jump: 'int' = 1, low_pass_jump: 'int' = 1, robust: 'bool' = False, inner_iter: 'int | None' = None, outer_iter: 'int | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
     natural_spline(input: 'str | pl.Expr', knots: 'Sequence[float]', *, include_bias: 'bool' = False, prefix: 'str | None' = None) -> 'list[pl.Expr]'
     rolling_max(input: 'str | pl.Expr', *, window_size: 'float | Duration | None' = None, closed: "Literal['right', 'left', 'both', 'none']" = 'right', min_samples: 'int' = 1, partial: "Literal['keep', 'null', 'drop'] | None" = None, reverse: 'bool' = False, since: 'str | pl.Expr | None' = None, max_state_bytes: 'int | None' = None) -> 'pl.Expr'
@@ -2762,8 +2833,8 @@
     mean_shift_x0@h100: f64
     mean_shift_x1@h100: f64
     weight_sum@h100: f64
-    weight_y@h100: f64
-    weight_z@h100: f64
+    weight_sum_y@h100: f64
+    weight_sum_z@h100: f64
     settled_frac@h100: f64
     withheld_reason@h100: enum
     coef@h100: list[f64]
@@ -3036,8 +3107,8 @@
     mean_shift_x0@h500: f64
     mean_shift_x1@h500: f64
     weight_sum@h500: f64
-    weight_y@h500: f64
-    weight_z@h500: f64
+    weight_sum_y@h500: f64
+    weight_sum_z@h500: f64
     settled_frac@h500: f64
     withheld_reason@h500: enum
     coef@h500: list[f64]
@@ -3269,6 +3340,16 @@
     settled_frac: f64
     withheld_reason: enum
     coef: list[f64]
+  gmm minimal:
+    cluster: i64
+    loglik: f64
+    dist: f64
+    p_0: f64
+    p_1: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: enum
+    coef: list[f64]
   micro minimal:
     cluster: i64
     dist: f64
@@ -3418,22 +3499,22 @@
     withheld_reason: enum
     coef: list[f64]
   garch minimal:
-    variance_y: f64
-    std_resid_y: f64
-    variance_h3_y: f64
-    variance_sum_h3_y: f64
-    variance_z: f64
-    std_resid_z: f64
-    variance_h3_z: f64
-    variance_sum_h3_z: f64
+    var_y: f64
+    zscore_y: f64
+    var_h3_y: f64
+    var_sum_h3_y: f64
+    var_z: f64
+    zscore_z: f64
+    var_h3_z: f64
+    var_sum_h3_z: f64
     weight_sum: f64
     settled_frac: f64
     withheld_reason: enum
     coef: list[f64]
   dcc minimal:
-    variance_y: f64
-    variance_z: f64
-    variance_w: f64
+    var_y: f64
+    var_z: f64
+    var_w: f64
     corr_y_z: f64
     corr_y_w: f64
     corr_z_w: f64
@@ -3480,11 +3561,11 @@
     rv_y: f64
     bv_y: f64
     lrv_y: f64
-    n_y: f64
+    n_kish_y: f64
     rv_z: f64
     bv_z: f64
     lrv_z: f64
-    n_z: f64
+    n_kish_z: f64
     weight_sum: f64
     settled_frac: f64
     withheld_reason: enum
@@ -3613,10 +3694,10 @@
     withheld_reason: enum
     coef: list[f64]
   spectral minimal:
-    power_y_p0: f64
-    power_y_p1: f64
-    power_z_p0: f64
-    power_z_p1: f64
+    power_p0_y: f64
+    power_p1_y: f64
+    power_p0_z: f64
+    power_p1_z: f64
     weight_sum: f64
     settled_frac: f64
     withheld_reason: enum
@@ -3632,6 +3713,15 @@
     causality0_stat: f64
     causality0_p: f64
     order: i64
+  sarima minimal:
+    pred_y: f64
+    resid_y: f64
+    pred_z: f64
+    resid_z: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: enum
+    coef: list[f64]
   deco blocked:
     u_a: f64
     u_b: f64
@@ -3653,12 +3743,12 @@
     settled_frac: f64
     withheld_reason: enum
     coef: list[f64]
-  bandit eps_greedy:
+  bandit epsilon_greedy:
     arm: enum
     score: f64
     score_a: f64
     score_b: f64
-    prob: f64
+    p_arm: f64
     weight_sum: f64
     settled_frac: f64
     withheld_reason: enum
@@ -3753,6 +3843,7 @@
   ftrl: the shared columns only
   garch: the shared columns only
   glm: the shared columns only
+  gmm: the shared columns only
   half_space_trees: the shared columns only
   hawkes: the shared columns only
   hmm: the shared columns only
@@ -3846,6 +3937,7 @@
     rcov_psd_repaired: Boolean
   realized: the shared columns only
   rls: the shared columns only
+  sarima: the shared columns only
   seqtest: the shared columns only
   sgd: the shared columns only
   spectral: the shared columns only
@@ -3988,9 +4080,10 @@
   dcc.dist: normal, skewt, t
   realized.closed: both, right
   pca.method: ccipca, oja, svd
+  gmm.covariance_type: diag, full, spherical, tied
   power_variation.closed: both, right
   ewm_moments.kind: central, cumulant, raw, standardized
-  ar.select: aic, bic
+  ar.select: aic, bic, hqic
   spectral.method: dft, lomb_scargle
   spectral.scaling: density, spectrum
   spectral.closed: both, right
@@ -4005,10 +4098,12 @@
   ew_class.covariance_type: diag, full, tied
   ew_class.window_budget: refuse, thin
   hoeffding_tree_classifier.split_criterion: gini, hellinger, info_gain
-  hoeffding_tree_classifier.leaf_prediction: majority, nb, nba
+  hoeffding_tree_classifier.leaf_prediction: adaptive, majority, naive_bayes
   ew_cov.gram_threads: auto
-  ew_cov.stats: corr, cov, lag_corr, loglik, mahal, mean, partial_corr, raw_cov, std, var
+  ew_cov.stats: corr, cov, lag_corr, loglik, mahal, mean, partial_corr, raw_cov, shrinkage, std, var
   ew_cov.window_budget: refuse, thin
+  ew_cov.shrinkage: ledoit_wolf, oas
+  ew_class.shrinkage: ledoit_wolf, oas
   ewridge.gram_threads: auto
   ewridge.ridge_scale: mean, sum
   ewridge.target_gaps: own_rows, pairwise
@@ -4042,7 +4137,7 @@
   sgd.huber_scale: mad, rms
   sgd.loss: epsilon_insensitive, huber, logistic, poisson, quantile, squared
   sgd.schedule: adagrad, constant, inv_scaling, optimal
-  bandit.policy: eps_greedy, lints, linucb
+  bandit.policy: epsilon_greedy, lints, linucb
   rp.ops.ewm_mean.closed: both, left, none, right
   rp.ops.ewm_mean.partial: drop, keep, null
   rp.ops.ewm_quantile.closed: both, left, none, right
@@ -4063,8 +4158,8 @@
   rp.ops.ewm_rate(reverse=True).partial: drop, keep, null
   rp.ops.ewm_sum(reverse=True).closed: both, left, none, right
   rp.ops.ewm_sum(reverse=True).partial: drop, keep, null
-  withheld_reason, in precedence order: below_min_settled_frac, below_min_weight, above_max_error_inflation, below_warm_rows, ill_conditioned, unstable_rate, not_identified, scale_ratio_moved, not_separated, level_beyond_sample, input_negative
-  withheld_reason of a multiplicative holt season: below_min_settled_frac, below_min_weight, above_max_error_inflation, below_warm_rows, ill_conditioned, unstable_rate, not_identified, scale_ratio_moved, not_separated, level_beyond_sample, input_negative, target_not_positive
+  withheld_reason, in precedence order: below_min_settled_frac, below_min_weight, above_max_error_inflation, below_warm_rows, ill_conditioned, unstable_rate, not_identified, scale_ratio_moved, not_separated, level_beyond_sample, feature_negative
+  withheld_reason of a multiplicative holt season: below_min_settled_frac, below_min_weight, above_max_error_inflation, below_warm_rows, ill_conditioned, unstable_rate, not_identified, scale_ratio_moved, not_separated, level_beyond_sample, feature_negative, target_not_positive
   toml.input_format: csv, ipc, ndjson, parquet
   toml.output_format: csv, ipc, ndjson, parquet
   toml.output_layout: flat, struct
@@ -4169,24 +4264,32 @@
     targets
     weight
     white_interaction_terms
+  drift_options, by drift_kind:
+    adwin: clock, delta, grace_period, max_buckets, max_state_bytes, max_width, min_window_length, range, restart
+    cusum: none
+    ddm: drift_threshold, error_above, warm_start
+    eddm: beta, error_above, warm_start
+    kswin: alpha, max_state_bytes, restart, seed, stat_size, window_size
+    page_hinkley: none
   [specs.model], by type:
     ar: closed, lags, max_rows_between_snapshots, max_state_bytes, ridge, select, snapshot_every, window_budget, window_size
     audit: closed, distinct_cap, distinct_precision, distinct_window_rows, distinct_window_size, max_state_bytes, pairs
-    bandit: alpha, arms, epsilon, l2, max_state_bytes, policy, seed
+    bandit: alpha, arms, epsilon, max_state_bytes, policy, ridge, seed
     bocpd: covariance_prior, covariance_type, degrees_of_freedom_prior, hazard, hazard_col, hazard_k, hazard_kind, hazard_p, hazard_rows, max_run, max_state_bytes, mean_precision_prior, mean_prior, obs_var, prune_below, robust_beta, warm_rows, warm_span
     corrchange: alpha, alpha_adjust, bandwidth, boundary_gamma, change_action, crit, emit_n_flagged, kind, max_state_bytes, monitor_rows, monitor_span, n_perm, norm, perm_block, permute_every, permute_every_rows, scalar, seed, window_rows, window_size
-    dcc: a, asymmetric, b, dist, g, margin_start_rows, margin_start_span, margins, max_state_bytes, start_rows, start_span, truncation, variance_targeting, vol
-    ddsketch: alpha, closed, max_state_bytes, quantiles, window_rows, window_size
+    dcc: alpha, asymmetric, beta, dist, gamma, margin_warm_rows, margin_warm_span, margins, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
+    ddsketch: closed, max_state_bytes, quantiles, relative_accuracy, window_rows, window_size
     deco: alpha, beta, blocks, dynamics
     dependence: bin_edges, bin_rule, bin_warm_rows, bin_warm_span, bins, closed, max_state_bytes, measures, rank_every, rank_every_rows, target_bin_edges, target_bins, window_rows, window_size
-    ew_class: classes, closed, covariance_type, max_rows_between_snapshots, precision_prior, priors, reg_param, snapshot_every, var_smoothing, window_budget, window_size
-    ew_cov: bias, closed, gram_threads, lags, mahal_quantiles, max_rows_between_pcas, max_rows_between_snapshots, pca, pca_every, precision_prior, snapshot_every, stats, window_budget, window_size
+    ew_class: classes, closed, covariance_type, max_rows_between_snapshots, precision_prior, priors, reg_param, shrinkage, shrinkage_target, snapshot_every, var_smoothing, window_budget, window_size
+    ew_cov: bias, closed, gram_threads, lags, mahal_quantiles, max_rows_between_pcas, max_rows_between_snapshots, pca, pca_every, precision_prior, shrinkage, shrinkage_target, snapshot_every, stats, window_budget, window_size
     ewm_moments: bias, emit_se, kind, lag_tolerance, max_state_bytes, terms, window_rows, window_size
     ewridge: closed, coef_max, coef_min, coef_prior, coef_sum, constraints, evidence, evidence_prior, feature_sets, gram_block_rows, gram_threads, long_half_life, max_rows_between_snapshots, max_rows_between_solves, prior_from, prior_include_intercept, prior_weight, ridge, ridge_scale, session_shrink, snapshot_every, solve_every, standardize, target_gaps, window_budget, window_size
     expectile: closed, expectile, max_state_bytes, refit_budget, refit_rows, refit_span, ridge, window_rows, window_size
     ftrl: alpha, beta, l1, l2, loss, standardize, strict_binary
-    garch: dist, forecast_rows, max_horizon_work, max_state_bytes, start_rows, start_span, truncation, variance_targeting, vol
-    glm: family, link, max_state_bytes, refit_budget, refit_rows, refit_span, ridge, step_cap, var_power
+    garch: dist, forecast_rows, max_forecast_work, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
+    glm: family, link, max_state_bytes, max_step, refit_budget, refit_rows, refit_span, ridge, var_power
+    gmm: covariance_type, delta_bic, max_iter, max_state_bytes, n_components, n_init, reg_covar, seed, tol
     half_space_trees: height, limits, max_state_bytes, n_trees, seed, window_rows
     hawkes: closed, kernel_decays, kernel_half_lives, max_state_bytes, window_events, window_size
     hmm: covariance_prior, covariance_type, covariance_weight, covs, exog_tvtp, init, learn, max_state_bytes, means, means_weight, n_components, params, precision_prior, prior_rows, seed, smooth_lag, transition, transition_prior, tvtp_coef, warm_rows, warm_span
@@ -4207,8 +4310,9 @@
     quantile: max_rows_between_solves, max_state_bytes, quantile, quantile_eps, quantile_refit_rows, quantile_refit_span, refit_budget, ridge, solve_every, standardize
     random_cut_forest: max_state_bytes, n_trees, seed, shingle_size, tree_size
     rcov: bandwidth, block_rows, iv_stride, jitter, kernel, kind, max_bandwidth, noise_stride, preavg_rows, psd, theta
-    realized: closed, lm_confidence, lm_window_rows, max_state_bytes, window_rows, window_size
+    realized: closed, lm_alpha, lm_window_rows, max_state_bytes, window_rows, window_size
     rls: coef_prior, constraints, delta
+    sarima: enforce_invertibility, enforce_stationarity, max_se, max_state_bytes, order, seasonal_order, spacing
     seqtest: a, a_suffix, b, b_suffix
     sgd: average, clip_gradient, coef_max, coef_min, coef_sum, eps, huber_delta, huber_refit_rows, huber_refit_span, huber_scale, huber_scale_half_life, invariant, l1, l2, learning_rate, loss, max_state_bytes, power, quantile, refit_budget, schedule, standardize, strict_binary
     spectral: closed, detrend, max_rows_between_snapshots, max_state_bytes, method, periods, scaling, snapshot_every, spacing, window_budget, window_size

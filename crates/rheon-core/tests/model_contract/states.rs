@@ -45,6 +45,8 @@ fn every_state_kind_is_distinct_and_named() {
         "bandit",
         "half_space_trees",
         "random_cut_forest",
+        "sarima",
+        "gmm",
     ];
     let mut seen = std::collections::HashSet::new();
     for k in kinds {
@@ -102,6 +104,8 @@ fn every_state_kind_is_distinct_and_named() {
         Bandit::new(bandit_cfg()).unwrap().state(),
         HalfSpaceTrees::new(half_space_trees_cfg()).unwrap().state(),
         RandomCutForest::new(random_cut_forest_cfg()).unwrap().state(),
+        Sarima::new(sarima_cfg()).unwrap().state(),
+        Gmm::new(gmm_cfg()).unwrap().state(),
     ];
     let from_states: Vec<&str> = states.iter().map(|s| s.model.kind()).collect();
     assert_eq!(from_states, kinds);
@@ -191,6 +195,8 @@ fn one_state_of_each_kind() -> Vec<State> {
         Bandit::new(bandit_cfg()).unwrap().state(),
         HalfSpaceTrees::new(half_space_trees_cfg()).unwrap().state(),
         RandomCutForest::new(random_cut_forest_cfg()).unwrap().state(),
+        Sarima::new(sarima_cfg()).unwrap().state(),
+        Gmm::new(gmm_cfg()).unwrap().state(),
         State::new(ModelState::EwCov(Box::new(EwCov::new(1)))),
     ]
 }
@@ -380,4 +386,8 @@ fn every_model_hands_back_its_configuration() {
         &c,
         RandomCutForest::cfg,
     );
+    let c = sarima_cfg();
+    same(Sarima::new(c.clone()).unwrap(), &c, Sarima::cfg);
+    let c = gmm_cfg();
+    same(Gmm::new(c.clone()).unwrap(), &c, Gmm::cfg);
 }

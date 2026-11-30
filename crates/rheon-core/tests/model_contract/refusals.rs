@@ -329,9 +329,9 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
         ),
         refused(
             Dcc::new(dcc_cfg()).unwrap(),
-            "start_rows",
+            "warm_rows",
             0.into(),
-            "start_rows must be at least 1",
+            "warm_rows must be at least 1",
         ),
         refused(StreamPca::new(pca_cfg()).unwrap(), "decay", zero(), h),
         refused(
@@ -342,9 +342,9 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
         ),
         refused(
             DdSketchModel::new(ddsketch_cfg()).unwrap(),
-            "alpha",
+            "relative_accuracy",
             1.5.into(),
-            "alpha must be at least",
+            "relative_accuracy must be at least",
         ),
         refused(
             EwmMoments::new(ewm_moments_cfg()).unwrap(),
@@ -393,6 +393,13 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             1.into(),
             "tree_size must be at least 2",
         ),
+        refused(
+            Sarima::new(sarima_cfg()).unwrap(),
+            "spacing",
+            0.0.into(),
+            "spacing must be finite and above 0",
+        ),
+        refused(Gmm::new(gmm_cfg()).unwrap(), "decay", zero(), h),
     ];
     // Every model's `restore`: the twenty-one kinds, `robust` under both
     // losses.
@@ -845,6 +852,8 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             "random_cut_forest",
             share(RandomCutForest::new(random_cut_forest_cfg()).unwrap()),
         ),
+        ("sarima", share(Sarima::new(sarima_cfg()).unwrap())),
+        ("gmm", share(Gmm::new(gmm_cfg()).unwrap())),
     ];
     let reporting: Vec<&str> = shares
         .iter()
@@ -915,6 +924,8 @@ const PROBED: &[(&str, &str)] = &[
     ("Bandit", "bandit"),
     ("HalfSpaceTrees", "half_space_trees"),
     ("RandomCutForest", "random_cut_forest"),
+    ("Sarima", "sarima"),
+    ("Gmm", "gmm"),
 ];
 
 #[test]

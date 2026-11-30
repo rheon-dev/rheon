@@ -12,7 +12,7 @@ use rheon_core::{
 };
 use rheon_polars::{Bank, Spec};
 
-const NAMES: [&str; 6] = ["rv", "bv", "lrv", "rk", "sub", "n"];
+const NAMES: [&str; 6] = ["rv", "bv", "lrv", "rk", "sub", "n_kish"];
 
 /// The terms, in the spec's words: a sum of squares, normalized bipower
 /// variation, a centered Parzen sum, a flat-top Bartlett sum, and the sum of
@@ -212,7 +212,7 @@ fn the_banks_fields_are_the_models() {
             }
         }
         assert_eq!(bits(&field(&out, "weight_sum")), bits(&weight), "{model}");
-        let n = field(&out, "n_a");
+        let n = field(&out, "n_kish_a");
         assert!(
             n.iter().skip(1).all(|v| v.is_some_and(|x| x > 0.0)),
             "{model}"
@@ -384,8 +384,8 @@ fn a_terms_shape_is_checked_by_name() {
         r#"two terms are named "x""#,
     );
     refused(
-        r#"[{"name": "n", "powers": [2.0]}]"#,
-        r#"a term is named "n""#,
+        r#"[{"name": "n_kish", "powers": [2.0]}]"#,
+        r#"a term is named "n_kish""#,
     );
     refused(r#"[]"#, "at least one term");
     refused(r#"[{"name": "x", "powers": [-1.0]}]"#, "above 0");

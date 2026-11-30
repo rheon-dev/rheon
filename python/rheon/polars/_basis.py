@@ -31,7 +31,7 @@ import polars as pl
 from rheon._errors import WrongTypeError
 
 #: The extrapolation modes :func:`bspline` accepts.
-_EXTRAPOLATE_MODES = ("constant", "linear", "null")
+_EXTRAPOLATION_MODES = ("constant", "linear", "null")
 
 #: Upper bound on spline degree so the Cox-de Boor expression graph stays compact.
 _MAX_DEGREE = 10
@@ -285,19 +285,19 @@ def _linear_arm(x: pl.Expr, edge: float, val: float, slope: float) -> pl.Expr:
     return (x - edge) * slope + val
 
 
-def _wrap_extrapolate(
+def _wrap_extrapolation(
     x: pl.Expr,
     interior: pl.Expr,
     k_lo: float,
     k_hi: float,
-    extrapolate: Literal["constant", "linear", "null"],
+    extrapolation: Literal["constant", "linear", "null"],
     val_lo: float,
     slope_lo: float,
     val_hi: float,
     slope_hi: float,
 ) -> pl.Expr:
     """Preserve null and NaN and apply the chosen boundary extrapolation."""
-    if extrapolate == "constant":
+    if extrapolation == "constant":
         return (
             pl.when(x.is_null())
             .then(pl.lit(None, dtype=pl.Float64))
@@ -305,7 +305,7 @@ def _wrap_extrapolate(
             .then(pl.lit(float("nan"), dtype=pl.Float64))
             .otherwise(interior)
         )
-    if extrapolate == "null":
+    if extrapolation == "null":
         return (
             pl.when(x.is_null())
             .then(pl.lit(None, dtype=pl.Float64))
@@ -391,7 +391,7 @@ def bspline(
     *,
     degree: int = 3,
     include_bias: bool = False,
-    extrapolate: Literal["constant", "linear", "null"] = "constant",
+    extrapolation: Literal["constant", "linear", "null"] = "constant",
     prefix: str | None = None,
 ) -> list[pl.Expr]:
     """Clamped B-spline basis functions of a column, as plain Polars expressions.
@@ -435,8 +435,10 @@ def bspline(
         Whether to keep all ``K + degree - 1`` basis columns (which sum to 1
         on ``[k_0, k_{K-1}]``). Default ``False`` drops the first basis column
         so the columns can sit beside a model's intercept without
-        collinearity.
-    ``extrapolate``
+        collinearity. scikit-learn's ``SplineTransformer`` defaults to
+        ``True``; this default is ``False``, as patsy's ``bs``, because a
+        model fits its own intercept.
+    ``extrapolation``
         How values outside ``[k_0, k_{K-1}]`` are evaluated:
 
         - ``"constant"`` (default): clamp ``x`` to ``[k_0, k_{K-1}]`` so each
@@ -460,13 +462,13 @@ def bspline(
     ``TypeError``
         ``input`` is not a ``str`` or ``pl.Expr``; ``knots`` is not a sequence
         of real numbers; ``degree`` is not an int; ``include_bias`` is not a
-        bool; ``extrapolate`` is not a ``str``; or ``prefix`` is neither a
+        bool; ``extrapolation`` is not a ``str``; or ``prefix`` is neither a
         ``str`` nor ``None``.
     ``ValueError``
         ``knots`` has fewer than two values, holds a non-finite value, or is
         not strictly increasing; ``degree`` is outside 0 to 10; ``degree=0``
         with two knots and ``include_bias=False`` (which leaves no basis
-        column); ``extrapolate`` is not one of ``"constant"``, ``"linear"`` or
+        column); ``extrapolation`` is not one of ``"constant"``, ``"linear"`` or
         ``"null"``; or ``input`` or ``prefix`` is empty.
 
     .. rubric:: Examples
@@ -496,16 +498,16 @@ def bspline(
     knot_vals = _validate_knots(knots, min_count=2, who=who)
     deg = _check_int_range(degree, "degree", 0, _MAX_DEGREE, who)
     bias = _check_bool(include_bias, "include_bias", who)
-    if not isinstance(extrapolate, str):
+    if not isinstance(extrapolation, str):
         raise WrongTypeError(
-            f"{who}: extrapolate must be a str, but it is {extrapolate!r}. "
-            'Set extrapolate to "constant", "linear" or "null".'
+            f"{who}: extrapolation must be a str, but it is {extrapolation!r}. "
+            'Set extrapolation to "constant", "linear" or "null".'
         )
-    if extrapolate not in _EXTRAPOLATE_MODES:
+    if extrapolation not in _EXTRAPOLATION_MODES:
         raise ValueError(
-            f"{who}: extrapolate must be one of {', '.join(_EXTRAPOLATE_MODES)}, "
-            f"but it is {extrapolate!r}. "
-            'Set extrapolate to "constant", "linear" or "null".'
+            f"{who}: extrapolation must be one of {', '.join(_EXTRAPOLATION_MODES)}, "
+            f"but it is {extrapolation!r}. "
+            'Set extrapolation to "constant", "linear" or "null".'
         )
     n_basis = len(knot_vals) + deg - 1
     start = 0 if bias else 1
@@ -524,12 +526,12 @@ def bspline(
 
     out: list[pl.Expr] = []
     for out_idx, b_idx in enumerate(range(start, n_basis)):
-        expr = _wrap_extrapolate(
+        expr = _wrap_extrapolation(
             x,
             interior_exprs[b_idx],
             k_lo,
             k_hi,
-            extrapolate,
+            extrapolation,
             vals_lo[b_idx],
             slopes_lo[b_idx],
             vals_hi[b_idx],
@@ -582,7 +584,8 @@ def natural_spline(
         Whether to include the intercept direction (returning ``K`` columns).
         Default ``False`` drops the first B-spline column before the QR
         projection (returning ``K - 1`` columns, each zero at ``k_0``) so the
-        basis does not collinearize with a model's intercept.
+        basis does not collinearize with a model's intercept, which a model
+        here fits itself.
     ``prefix``
         Prefix for output column names, producing ``{prefix}_0``,
         ``{prefix}_1``, and so on. ``None`` (the default) uses ``{name}_ns``,
@@ -674,7 +677,7 @@ def natural_spline(
         nv_hi = math.fsum(v_hi_sub[i] * z_mat[i][j] for i in range(n_b))
         ns_hi = math.fsum(s_hi_sub[i] * z_mat[i][j] for i in range(n_b))
 
-        expr = _wrap_extrapolate(
+        expr = _wrap_extrapolation(
             x,
             interior,
             k_lo,
@@ -762,7 +765,7 @@ def hinge(
 
 
 def interactions(
-    cols: Sequence[str | pl.Expr],
+    inputs: Sequence[str | pl.Expr],
     *,
     degree: int = 2,
     include_self: bool = False,
@@ -779,7 +782,7 @@ def interactions(
 
     .. rubric:: Parameters
 
-    ``cols``
+    ``inputs``
         The columns to combine: a sequence of column names or single-column
         ``pl.Expr`` objects, with unique output names. At least two columns are
         required when ``include_self=False`` (and at least ``degree`` columns
@@ -803,11 +806,11 @@ def interactions(
     .. rubric:: Raises
 
     ``TypeError``
-        ``cols`` is a string or not a sequence, or holds an item that is
+        ``inputs`` is a string or not a sequence, or holds an item that is
         neither a ``str`` nor a ``pl.Expr``; ``degree`` is not an int;
         ``include_self`` is not a bool; or ``separator`` is not a ``str``.
     ``ValueError``
-        ``cols`` has too few items for ``degree`` and ``include_self``, has an
+        ``inputs`` has too few items for ``degree`` and ``include_self``, has an
         empty or multi-output entry, or has duplicate factor names; ``degree``
         is outside 2 to 6; ``separator`` is empty; or two generated output names
         collide under ``separator``.
@@ -833,10 +836,10 @@ def interactions(
       basis expansions that combine with ``interactions``.
     """
     who = "rp.ops.interactions"
-    if isinstance(cols, (str, bytes, pl.Expr)) or not isinstance(cols, Sequence):
+    if isinstance(inputs, (str, bytes, pl.Expr)) or not isinstance(inputs, Sequence):
         raise WrongTypeError(
-            f"{who}: cols must be a sequence of column names or expressions, but it is {cols!r}. "
-            "Pass a list or tuple of column names."
+            f"{who}: inputs must be a sequence of column names or expressions, but it is "
+            f"{inputs!r}. Pass a list or tuple of column names."
         )
     deg = _check_int_range(degree, "degree", 2, _MAX_INTERACTION_DEGREE, who)
     self_prod = _check_bool(include_self, "include_self", who)
@@ -853,11 +856,11 @@ def interactions(
 
     items: list[tuple[str, pl.Expr]] = []
     seen_inputs: set[str] = set()
-    for i, item in enumerate(cols):
+    for i, item in enumerate(inputs):
         if isinstance(item, str):
             if not item:
                 raise ValueError(
-                    f"{who}: cols[{i}] must be a non-empty column name, but it is ''. "
+                    f"{who}: inputs[{i}] must be a non-empty column name, but it is ''. "
                     "Pass non-empty column names."
                 )
             name = item
@@ -865,25 +868,25 @@ def interactions(
         elif isinstance(item, pl.Expr):
             if item.meta.has_multiple_outputs():
                 raise ValueError(
-                    f"{who}: cols[{i}] must expand to a single column, but it has multiple "
+                    f"{who}: inputs[{i}] must expand to a single column, but it has multiple "
                     "outputs. Pass one column per entry."
                 )
             try:
                 name = item.meta.output_name()
             except Exception as err:  # noqa: BLE001
                 raise ValueError(
-                    f"{who}: cols[{i}] has no single output name ({err}). "
+                    f"{who}: inputs[{i}] has no single output name ({err}). "
                     "Name the expression with .alias(...)."
                 ) from None
             expr = item.cast(pl.Float64)
         else:
             raise WrongTypeError(
-                f"{who}: cols[{i}] must be a column name or a pl.Expr, but it is {item!r}. "
+                f"{who}: inputs[{i}] must be a column name or a pl.Expr, but it is {item!r}. "
                 "Pass column names or single-column Polars expressions."
             )
         if name in seen_inputs:
             raise ValueError(
-                f"{who}: duplicate column {name!r} in cols. Remove duplicate entries from cols."
+                f"{who}: duplicate column {name!r} in inputs. Remove duplicate entries from inputs."
             )
         seen_inputs.add(name)
         items.append((name, expr))
@@ -892,11 +895,11 @@ def interactions(
     if len(items) < min_cols:
         if self_prod:
             raise ValueError(
-                f"{who}: cols must hold at least 1 column, but it is empty. "
+                f"{who}: inputs must hold at least 1 column, but it is empty. "
                 "Pass at least one column."
             )
         raise ValueError(
-            f"{who}: cols holds {len(items)} column(s), fewer than degree={deg} with "
+            f"{who}: inputs holds {len(items)} column(s), fewer than degree={deg} with "
             f"include_self=False. Pass at least {deg} columns, lower degree, or set "
             "include_self=True."
         )

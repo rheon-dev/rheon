@@ -890,7 +890,7 @@ fn glm_gamma_golden() {
         min_weight: 3.0,
         refit_rows: 15,
         refit_clock: None,
-        step_cap: f64::INFINITY,
+        max_step: f64::INFINITY,
         max_state_bytes: None,
         adaptive_refit: false,
     })
@@ -964,7 +964,7 @@ fn bandit_dominant_arm_golden() {
         policy: BanditPolicy::Linucb,
         alpha: 0.5,
         epsilon: 0.1,
-        l2: 1.0,
+        ridge: 1.0,
         fit_intercept: true,
         decay: Decay::Halflife(f64::INFINITY),
         min_weight: 0.0,

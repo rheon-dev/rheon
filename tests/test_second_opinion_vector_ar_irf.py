@@ -119,13 +119,13 @@ def test_the_reads_are_varresults_across_its_shapes(case):
     res = VAR(ys, exog=None if x is None else x[:, None]).fit(p, trend="c" if c["const"] else "n")
     irf = res.irf(h)
     b = _bound(_design(ys, p, x, c["const"]))
-    plain = bank.vector_ar(table="irf", periods=h, se=True)
-    orth = bank.vector_ar(table="orth_irf", periods=h, se=True)
+    plain = bank.vector_ar(table="irf", steps=h, se=True)
+    orth = bank.vector_ar(table="orth_irf", steps=h, se=True)
     assert _rel(_cube(plain, "value", k), irf.irfs) <= (h + 1) * b
     assert _rel(_cube(orth, "value", k), irf.orth_irfs) <= 2 * (h + 1) * b
     assert _rel(_cube(plain, "stderr", k), irf.stderr(orth=False)) <= 3 * (h + 1) * b
     assert _rel(_cube(orth, "stderr", k), irf.stderr(orth=True)) <= 4 * (h + 1) * b
-    fevd = bank.vector_ar(table="fevd", periods=h).sort("response", "horizon", "shock")
+    fevd = bank.vector_ar(table="fevd", steps=h).sort("response", "horizon", "shock")
     got = fevd["share"].to_numpy().reshape(k, h, k)
     want = res.fevd(h).decomp
     assert _rel(got, want) <= 2 * (h + 1) * b
@@ -147,7 +147,7 @@ def test_the_first_horizons_decomposition_is_the_cholesky_ordering():
     names = [f"y{i}" for i in range(k)]
     bank = rp.ModelBank([rp.spec.vector_ar("v", targets=names, lags=p, half_life=INF)])
     bank.fit(df)
-    fevd = bank.vector_ar(table="fevd", periods=h).sort("response", "horizon", "shock")
+    fevd = bank.vector_ar(table="fevd", steps=h).sort("response", "horizon", "shock")
     got = fevd["share"].to_numpy().reshape(k, h, k)
     want = VAR(df.select(names).to_numpy()).fit(p).fevd(h).decomp
     assert got[0, 0, 0] == pytest.approx(1.0, abs=8 * U) and want[0, 0, 0] == pytest.approx(1.0)
@@ -173,8 +173,8 @@ def test_the_reads_are_at_the_selected_order(ic):
     assert bank.vector_ar(table="order").filter("in_force")["order"][0] == order
     res = VAR(ys[pmax - order :]).fit(order)
     b = _bound(_design(ys[pmax - order :], order, None, True))
-    plain = bank.vector_ar(table="irf", periods=h)
+    plain = bank.vector_ar(table="irf", steps=h)
     assert _rel(_cube(plain, "value", k), res.irf(h).irfs) <= (h + 1) * b
-    fevd = bank.vector_ar(table="fevd", periods=h).sort("response", "horizon", "shock")
+    fevd = bank.vector_ar(table="fevd", steps=h).sort("response", "horizon", "shock")
     got = fevd["share"].to_numpy().reshape(k, h, k)
     assert _rel(got, res.fevd(h).decomp) <= 2 * (h + 1) * b

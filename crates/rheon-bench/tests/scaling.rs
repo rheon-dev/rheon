@@ -424,6 +424,7 @@ const SURFACES: &[&[&str]] = &[
     &[
         "hmm.",
         "kmeans.",
+        "gmm.",
         "micro.",
         "ew_class.",
         "hoeffding_tree_classifier.",
@@ -441,6 +442,7 @@ const SURFACES: &[&[&str]] = &[
         "tdigest.",
         "ddsketch.",
         "spectral.",
+        "sarima.",
     ],
     &["bank."],
     &["runner.", "windows.", "refresh.", "merge.", "gbdt."],

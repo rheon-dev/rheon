@@ -555,8 +555,11 @@ long weighs little against a fresh one. Under a `window_size` each phase
 keeps only its rows inside the window, in two stacks, so a row leaves
 without a subtraction, as it leaves `rp.ops.ewm_mean`'s window. The harmonic
 form is null where its rows do not pin the curve down (fewer distinct
-phases than its `2 · harmonics + 1` terms), and its variance where the fit
-of `x²` falls below the square of the fit of `x`.
+phases than its `2 · harmonics + 1` terms). Its variance is null where the
+fit of `x²` falls below the square of the fit of `x`. It is null too where
+the fit passes through the rows that weigh at the row's phase, since the
+variance there is 0 whatever the noise, as a bin one row's weight fills
+has none.
 
 **A group's state holds its phases, bounded by the period's shape and the
 window, never by the stream's length**, and held to `max_state_bytes`:
@@ -646,7 +649,7 @@ interaction columns as plain Polars expressions.** None holds state or reads
 across rows, so they need no `with_windows`, stream in any `LazyFrame` query,
 and give identical numbers under any chunking.
 
-- **`rp.ops.bspline(input, knots, *, degree=3, include_bias=False, extrapolate="constant")`**
+- **`rp.ops.bspline(input, knots, *, degree=3, include_bias=False, extrapolation="constant")`**
   builds clamped B-spline basis functions on strictly increasing knots
   `[k_0, ..., k_{K-1}]` (repeating both boundary knots with multiplicity
   `degree + 1`), matching `scipy.interpolate.BSpline.design_matrix` and R's
@@ -661,7 +664,7 @@ and give identical numbers under any chunking.
 - **`rp.ops.hinge(input, knots)`** emits only the piecewise-linear hinge columns
   `max(0, x - k)` for each knot `k` (leaving `input` itself to the model's
   feature list when a baseline slope is wanted).
-- **`rp.ops.interactions(cols, *, degree=2, include_self=False, separator="_x_")`**
+- **`rp.ops.interactions(inputs, *, degree=2, include_self=False, separator="_x_")`**
   emits every product of order `2` through `degree` in lexicographic order,
   matching the nonlinear columns of scikit-learn's `PolynomialFeatures`.
 

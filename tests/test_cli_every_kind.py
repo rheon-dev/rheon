@@ -659,7 +659,7 @@ CASES: list[Case] = [
         },
     ),
     Case(
-        "glm2", "glm", {**without(full2(refit_rows=0, step_cap=0.5), NOT_GLM), "targets": ["hit"]}
+        "glm2", "glm", {**without(full2(refit_rows=0, max_step=0.5), NOT_GLM), "targets": ["hit"]}
     ),
     # The first rows' refit over a span of the clock (task 538).
     Case(
@@ -827,13 +827,14 @@ CASES: list[Case] = [
         {
             **NOCOEF,
             "features": F3,
-            "stats": ["mean", "var", "std", "cov", "corr", "partial_corr", "mahal"],
+            "stats": ["mean", "var", "std", "cov", "corr", "partial_corr", "mahal", "shrinkage"],
             "bias": True,
             "precision_prior": 1e-6,
             "mahal_quantiles": [0.5, 0.99],
             "pca": 2,
             "pca_every": 5.0,
             "gram_threads": 2,
+            "shrinkage": "ledoit_wolf",
         },
     ),
     Case(
@@ -846,6 +847,8 @@ CASES: list[Case] = [
             "lags": [1, 3],
             "pca": 1,
             "max_rows_between_pcas": 6,
+            "shrinkage": 0.2,
+            "shrinkage_target": [[1.0, 0.1], [0.1, 2.0]],
         },
     ),
     Case(
@@ -871,6 +874,7 @@ CASES: list[Case] = [
             "covariance_type": "tied",
             "emit_target_weight": True,
             "precision_prior": 0.5,
+            "shrinkage": "oas",
         },
     ),
     Case(
@@ -896,6 +900,8 @@ CASES: list[Case] = [
             "label": "lab",
             "classes": ["down", "up"],
             "precision_prior": 1.0,
+            "shrinkage": 0.3,
+            "shrinkage_target": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         },
     ),
     Case(
@@ -1034,7 +1040,7 @@ CASES: list[Case] = [
             **CLOSE,
             "targets": ["y", "x0"],
             "lm_window_rows": 30,
-            "lm_confidence": 0.95,
+            "lm_alpha": 0.05,
             "emit_target_weight": True,
         },
     ),
@@ -1248,6 +1254,55 @@ CASES: list[Case] = [
             "window_budget": {"thin": 64.0},
         },
     ),
+    # Each target a seasonal ARMA with the features as regressors, its
+    # parameters estimated, every diagnostic on, its groups run to a close;
+    # no half-life (every learned
+    # row counts alike), so no gate on settling toward one either. A slot
+    # is half a clock unit, so every step is whole slots; the bound is loose
+    # so the starts open on this stream.
+    Case(
+        "sarima",
+        "sarima",
+        {
+            **{k: v for k, v in STREAM.items() if k not in ("half_life", "min_settled_frac")},
+            **OUTPUTS,
+            **CLOSE,
+            **XY,
+            "order": (1, 0, 1),
+            "seasonal_order": (1, 0, 0, 4),
+            # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests
+            # hold at the default max_se.
+            "max_se": 1e3,
+            "spacing": 0.5,
+            "max_state_bytes": 1 << 20,
+            "conformal_symmetric": False,
+        },
+    ),
+    # The other stream keys but the embargo, which `sarima` refuses, with
+    # differencing and both transforms off; a slot of two clock units, so
+    # most steps are one slot and the differences are observed.
+    Case(
+        "sarima_differenced",
+        "sarima",
+        {
+            **{k: v for k, v in STREAM2.items() if k not in ("lam", "embargo")},
+            **XY,
+            "order": (0, 1, 1),
+            "seasonal_order": (0, 1, 1, 4),
+            "enforce_stationarity": False,
+            "enforce_invertibility": False,
+            # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests
+            # hold at the default max_se.
+            "max_se": 1e3,
+            "spacing": 2.0,
+            # Drift resetting the fit, as the regressions' second sets do.
+            "emit_drift": True,
+            "drift_action": "reset",
+            "drift_threshold": 6.0,
+            "drift_delta": 0.005,
+            "max_state_bytes": 1 << 20,
+        },
+    ),
     # Each target a return series; no half-life (the recursion is per
     # observation), so no gate on settling toward one either.
     Case(
@@ -1258,9 +1313,9 @@ CASES: list[Case] = [
             "targets": ["y", "x0"],
             "vol": "gjr",
             "dist": "t",
-            "start_rows": 50,
+            "warm_rows": 50,
             "forecast_rows": [3, 5],
-            "max_horizon_work": 1000,
+            "max_forecast_work": 1000,
             "emit_target_weight": True,
             "max_state_bytes": 1 << 20,
         },
@@ -1277,8 +1332,8 @@ CASES: list[Case] = [
             "emit_target_weight": True,
             "vol": "gjr",
             "dist": "t",
-            "margin_start_rows": 50,
-            "start_rows": 50,
+            "margin_warm_rows": 50,
+            "warm_rows": 50,
             "max_state_bytes": 1 << 20,
         },
     ),
@@ -1292,8 +1347,8 @@ CASES: list[Case] = [
             "targets": ["y", "x0"],
             "vol": "figarch",
             "truncation": 50,
-            "margin_start_span": 40.0,
-            "start_rows": 50,
+            "margin_warm_span": 40.0,
+            "warm_rows": 50,
         },
     ),
     # Variance-targeted margins.
@@ -1303,8 +1358,8 @@ CASES: list[Case] = [
         {
             "targets": ["y", "x0"],
             "variance_targeting": True,
-            "margin_start_rows": 50,
-            "start_rows": 50,
+            "margin_warm_rows": 50,
+            "warm_rows": 50,
             "half_life": float("inf"),
             "clock": "t",
             "gap_cap": 6.0,
@@ -1321,10 +1376,10 @@ CASES: list[Case] = [
             "targets": ["y", "x0"],
             "margins": "none",
             "asymmetric": True,
-            "a": 0.03,
-            "b": 0.9,
-            "g": 0.04,
-            "start_span": 60.0,
+            "alpha": 0.03,
+            "beta": 0.9,
+            "gamma": 0.04,
+            "warm_span": 60.0,
             "half_life": float("inf"),
             "clock": "t",
             "gap_cap": 6.0,
@@ -1371,7 +1426,7 @@ CASES: list[Case] = [
             **{k: v for k, v in STREAM2.items() if k != "lam"},
             "targets": ["y"],
             "variance_targeting": True,
-            "start_rows": 60,
+            "warm_rows": 60,
         },
     ),
     # GARCH-X: features as inputs of EGARCH's variance equation, which
@@ -1384,7 +1439,7 @@ CASES: list[Case] = [
             "targets": ["y"],
             "features": ["x1", "x2"],
             "vol": "egarch",
-            "start_rows": 50,
+            "warm_rows": 50,
             "forecast_rows": [2],
             "max_state_bytes": 1 << 20,
         },
@@ -1399,7 +1454,7 @@ CASES: list[Case] = [
             "targets": ["y"],
             "vol": "figarch",
             "truncation": 50,
-            "start_span": 40.0,
+            "warm_span": 40.0,
             "clock": "t",
             "gap_cap": 6.0,
             "max_rows_between_coefs": 7,
@@ -1524,7 +1579,7 @@ CASES: list[Case] = [
             "delta": 1e-2,
             "tau": 0.05,
             "split_criterion": "gini",
-            "leaf_prediction": "nb",
+            "leaf_prediction": "naive_bayes",
             "nb_threshold": 5.0,
             "n_splits": 8,
             "min_branch_fraction": 0.02,
@@ -1600,7 +1655,7 @@ CASES: list[Case] = [
             **NODECAY,
             "targets": ["y", "x0"],
             "quantiles": [0.05, 0.25, 0.95],
-            "alpha": 0.01,
+            "relative_accuracy": 0.01,
             "window_rows": 60,
             "max_state_bytes": 1 << 20,
             "emit_target_weight": True,
@@ -1786,6 +1841,25 @@ CASES: list[Case] = [
             "scale_floor": 1e-3,
         },
     ),
+    Case(
+        "gmm",
+        "gmm",
+        {
+            **STREAM,
+            **CLOSE,
+            "features": ["x1", "x2"],
+            "n_components": 1,
+            "covariance_type": "diag",
+            "reg_covar": 1e-5,
+            "delta_bic": 6.0,
+            "n_init": 2,
+            "seed": 3,
+            "max_iter": 50,
+            "tol": 1e-4,
+            "max_state_bytes": 65536,
+        },
+    ),
+    Case("gmm2", "gmm", {**STREAM2, "features": ["x1", "x2"], "n_components": 1}),
     # Task 538: the warm-up and both cadences on the clock.
     Case(
         "kmeans3",
@@ -2132,7 +2206,7 @@ CASES += [
             "reward": "y",
             "policy": "linucb",
             "alpha": 1.5,
-            "l2": 0.5,
+            "ridge": 0.5,
             "seed": 7,
             "max_state_bytes": 262_144,
         },
@@ -2148,7 +2222,7 @@ CASES += [
             "reward": "y",
             "policy": "lints",
             "alpha": 0.5,
-            "l2": 1.0,
+            "ridge": 1.0,
             "seed": 11,
         },
     ),
@@ -2161,9 +2235,9 @@ CASES += [
             "arm": "lab",
             "arms": ["down", "up"],
             "reward": "y",
-            "policy": "eps_greedy",
+            "policy": "epsilon_greedy",
             "epsilon": 0.2,
-            "l2": 2.0,
+            "ridge": 2.0,
             "seed": 13,
         },
     ),

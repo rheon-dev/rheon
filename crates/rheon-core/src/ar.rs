@@ -144,13 +144,15 @@ pub struct ArCfg {
 /// The criterion an [`Ar`] chooses its order by, with Kish's effective
 /// count `n = W² / Σ w²` of the target's learned rows, decayed: for
 /// `p` parameters and residual sum of squares `RSS` (on the weights),
-/// `n ln(RSS) + 2p` (AIC) or `n ln(RSS) + p ln(n)` (BIC), each less the
-/// constants every order shares.
+/// `n ln(RSS) + 2p` (AIC), `n ln(RSS) + p ln(n)` (BIC) or `n ln(RSS) + 2p
+/// ln(ln(n))` (HQIC), each less the constants every order shares. HQIC reads
+/// `n` above 1 only, where `ln(ln(n))` has a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArSelect {
     Aic,
     Bic,
+    Hqic,
 }
 
 impl ArCfg {
@@ -518,6 +520,10 @@ impl Ar {
         if !(w > 0.0 && kish > 0.0) {
             return false;
         }
+        // `ln(ln(n))` has no value at `n <= 1`: no order is chosen.
+        if ic == ArSelect::Hqic && kish <= 1.0 {
+            return false;
+        }
         let mut best: Option<(f64, usize)> = None;
         let mut explained = r[..e].iter().map(|v| v * v).sum::<f64>();
         for q in 0..=p {
@@ -529,6 +535,7 @@ impl Ar {
             let pen = match ic {
                 ArSelect::Aic => 2.0,
                 ArSelect::Bic => kish.ln(),
+                ArSelect::Hqic => 2.0 * libm::log(libm::log(kish)),
             };
             // An order that fits exactly, its residual rounding at or below
             // 0, is the best there is: the first such wins.

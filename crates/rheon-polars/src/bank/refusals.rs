@@ -98,22 +98,20 @@ pub(super) fn over_state_cap(
                 "Shorten window_size, or give window_rows",
             ),
             ModelKind::Garch {
-                start_span: Some(s),
-                ..
+                warm_span: Some(s), ..
             }
             | ModelKind::Dcc {
-                start_span: Some(s),
-                ..
+                warm_span: Some(s), ..
             } => (
-                format!("the rows of its start inside start_span = {s}"),
-                "Shorten start_span",
+                format!("the rows of its start inside warm_span = {s}"),
+                "Shorten warm_span",
             ),
             ModelKind::Dcc {
-                margin_start_span: Some(s),
+                margin_warm_span: Some(s),
                 ..
             } => (
-                format!("the rows of its margins' start inside margin_start_span = {s}"),
-                "Shorten margin_start_span",
+                format!("the rows of its margins' start inside margin_warm_span = {s}"),
+                "Shorten margin_warm_span",
             ),
             ModelKind::Expectile {
                 refit_span: Some(s),

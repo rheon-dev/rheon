@@ -20,7 +20,7 @@ def ar(
     lags: int | list[int],
     features: list[str] | None = None,
     ridge: float | None = None,
-    select: Literal["aic", "bic"] | None = None,
+    select: Literal["aic", "bic", "hqic"] | None = None,
     window_size: float | Duration | None = None,
     closed: Literal["right", "both"] = "right",
     snapshot_every: float | Duration | None = None,
@@ -78,15 +78,17 @@ def ar(
         settings, never by the stream's length, so a spec past it is
         refused when it is built. Default 256 KB, ``262144``; at most 64 MiB.
     ``select``
-        Choose each target's order after every learned row: ``"aic"`` or
-        ``"bic"`` picks the ``q`` in ``0, ..., p`` whose lags ``1, ..., q``
+        Choose each target's order after every learned row: ``"aic"``,
+        ``"bic"`` or ``"hqic"`` picks the ``q`` in ``0, ..., p`` whose lags ``1, ..., q``
         (with the features) minimize the criterion, and the prediction and
         ``coef`` are that order's, its lags past ``q`` reported as 0. Every
         order is fitted on the same rows, those after the first ``p``
         values, as statsmodels' ``ar_select_order`` fits them. The count
         in the criterion is Kish's effective number of rows, ``(Σw)² /
         Σw²`` over the target's learned rows at their decayed weights: the
-        row count with no decay and unit weights. Needs ``lags`` as an order
+        row count with no decay and unit weights; ``"hqic"`` is withheld
+        while that count is 1 or less, where ``ln(ln(n))`` has no value, as
+        :func:`vector_ar`'s is. Needs ``lags`` as an order
         and ``ridge`` 0. Default none, every lag.
     ``window_size``
         Clock units of history each target's fit is read from, a hard
@@ -344,7 +346,7 @@ def spectral(
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#spectral>`_
     gives each field's type and when it is null:
 
-    ``power_<t>_p<k>``
+    ``power_p<k>_<t>``
         Per target and period, ``k`` its place in ``periods``: the power
         before the row. Null before the target's first row.
     ``weight_sum``
@@ -422,7 +424,7 @@ def spectral(
         spec = rp.spec.spectral("s", targets=["y"], periods=[24.0, 10.0], half_life=float("inf"))
         out = pl.scan_parquet("hourly.parquet").rheon.fit_predict([spec]).collect()
         last = out["s"][-1]
-        print(f"24 h: {last['power_y_p0']:.1f}, 10 h: {last['power_y_p1']:.1f}")
+        print(f"24 h: {last['power_p0_y']:.1f}, 10 h: {last['power_p1_y']:.1f}")
 
     .. code-block:: text
 

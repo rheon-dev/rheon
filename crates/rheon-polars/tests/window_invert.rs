@@ -82,8 +82,8 @@ fn the_node_is_read_and_written_back_by_the_grammar() {
     let node = Node::from_json(&invert()).unwrap();
     assert!(matches!(node, Node::Invert(_)), "{node:?}");
     let written = node.to_json();
-    assert_eq!(written[5]["xtol"], json!(rheon_core::DEFAULT_XTOL));
-    assert_eq!(written[5]["rtol"], json!(rheon_core::MIN_RTOL));
+    assert_eq!(written[5]["abs_tol"], json!(rheon_core::DEFAULT_ABS_TOL));
+    assert_eq!(written[5]["rel_tol"], json!(rheon_core::MIN_REL_TOL));
     assert_eq!(written[5]["detail"], json!(false));
     assert_eq!(
         written.as_array().unwrap()[1..5],

@@ -223,13 +223,16 @@ pub(super) fn step_increments(
         // over too (review R1, S4); under `on_step_back = "skip"`, a step back
         // that does not restart skips the stale row and leaves every state
         // untouched.
+        // Neither policy acts on a step back where neither is set, so the
+        // clocks are compared only where one is: the row's cost before the
+        // policy existed.
+        let acts = restarts || skips;
         let now_clock = clock.as_ref().map(|c| c[r]);
         let now_session = session.map(|s| s[r]);
-        let stream_session_changed =
-            !grouped && state[gi].session != now_session && state[gi].session.is_some();
-        if let (Some(now), Some(prev)) = (now_clock, *stream_clock)
+        if acts
+            && let (Some(now), Some(prev)) = (now_clock, *stream_clock)
             && now.is_before(prev)
-            && !stream_session_changed
+            && !(!grouped && state[gi].session != now_session && state[gi].session.is_some())
         {
             if restarts && back_past(prev, now, restart) {
                 for st in state.iter_mut() {
@@ -248,7 +251,8 @@ pub(super) fn step_increments(
         }
         let st = &mut state[gi];
         let mut new_start = st.session != now_session && st.session.is_some();
-        if let (Some(now), Some(prev)) = (now_clock, st.clock)
+        if acts
+            && let (Some(now), Some(prev)) = (now_clock, st.clock)
             && now.is_before(prev)
             && !new_start
         {

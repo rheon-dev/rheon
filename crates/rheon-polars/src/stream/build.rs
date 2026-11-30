@@ -470,6 +470,8 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             max_rows_between_snapshots,
             window_budget: _,
             closed: _,
+            shrinkage,
+            shrinkage_target,
         } => {
             let names = stats
                 .clone()
@@ -487,10 +489,11 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                     "mahal" => Ok(EwCovStat::Mahal),
                     "loglik" => Ok(EwCovStat::Loglik),
                     "lag_corr" => Ok(EwCovStat::LagCorr),
+                    "shrinkage" => Ok(EwCovStat::Shrinkage),
                     other => Err(format!(
                         "stats lists {other:?}, which is not an ew_cov statistic. Use \
                          \"mean\", \"var\", \"std\", \"cov\", \"raw_cov\", \"corr\", \
-                         \"partial_corr\", \"mahal\", \"loglik\" or \"lag_corr\"."
+                         \"partial_corr\", \"mahal\", \"loglik\", \"lag_corr\" or \"shrinkage\"."
                     )),
                 })
                 .collect::<Result<Vec<_>, String>>()?;
@@ -517,6 +520,12 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 window: window.as_ref().map(Span::value),
                 window_every: snapshot_every.as_ref().map(Span::value),
                 max_rows_between_snapshots: max_rows_between_snapshots.map(|r| r as usize),
+                shrinkage: crate::spec::shrinkage_of(
+                    &spec.name,
+                    shrinkage.as_ref(),
+                    shrinkage_target.as_deref(),
+                    spec.k(),
+                )?,
             };
             Ok(AnyModel::EwCov(Box::new(EwCovModel::new(cfg)?)))
         }
@@ -733,6 +742,8 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             priors,
             reg_param,
             var_smoothing,
+            shrinkage,
+            shrinkage_target,
         } => {
             let cfg = EwClassCfg {
                 n_features: spec.k(),
@@ -747,6 +758,12 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 window: window.as_ref().map(Span::value),
                 window_every: snapshot_every.as_ref().map(Span::value),
                 max_rows_between_snapshots: max_rows_between_snapshots.map(|r| r as usize),
+                shrinkage: crate::spec::shrinkage_of(
+                    &spec.name,
+                    shrinkage.as_ref(),
+                    shrinkage_target.as_deref(),
+                    spec.k(),
+                )?,
             };
             let opts = rheon_core::EwClassOpts {
                 priors: priors.clone(),
@@ -959,6 +976,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             realized_cfg(spec, decay)?,
         )?))),
 
+        ModelKind::Gmm(_) => Ok(AnyModel::Gmm(Box::new(rheon_core::Gmm::new(gmm_cfg(
+            spec, decay,
+        )?)?))),
         ModelKind::Pca { .. } => Ok(AnyModel::Pca(Box::new(rheon_core::StreamPca::new(
             pca_cfg(spec, decay)?,
         )?))),
@@ -987,6 +1007,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ))),
         ModelKind::Spectral(_) => Ok(AnyModel::Spectral(Box::new(rheon_core::Spectral::new(
             spectral_cfg(spec, decay)?,
+        )?))),
+        ModelKind::Sarima { .. } => Ok(AnyModel::Sarima(Box::new(rheon_core::Sarima::new(
+            sarima_cfg(spec)?,
         )?))),
         ModelKind::Ar { .. } => {
             let mut m = rheon_core::Ar::new(ar_cfg(spec, decay)?)?;

@@ -152,7 +152,14 @@ followed an autoregression at 0.9. Each side's evidence reached `ln 20` on
    point's, such as `"__r0.5@h500"` ([Find an output field by what it
    holds](find-an-output-field.md)). Without the suffix, the
    bank refuses the spec and lists the grid's residual fields.
-4. **Read `log_e_a_<t>` on each row,** and reject the first time it
+4. **When a side's label arrives late, give the `seqtest` spec the same
+   delay:** an `embargo` at least the side's, on the side's clock, or the
+   side's `label_clock`. A side under an `embargo` writes its residual on
+   the row it scores, from a label known only later, and a test that
+   counted that row there would reach `ln 20` before a live run could act.
+   The bank refuses a `seqtest` whose delay is shorter than a side's, and
+   names the `embargo` to set.
+5. **Read `log_e_a_<t>` on each row,** and reject the first time it
    reaches `ln 20`: that is the 5% level, however often you read it, under
    the null above.
    `log_e_b_<t>` is the evidence that `b` came closer.
@@ -189,7 +196,7 @@ kalman = rp.spec.kalman("kalman", half_life=500.0, coef_half_life=100.0, **commo
 closer = rp.spec.seqtest("closer", targets=["y"], a="kalman", b="ridge", group="stock")  # does kalman predict closer?
 out = drift.rheon.fit_predict([ridge, kalman, closer]).collect()
 
-# 4. The first row on which each side's evidence reaches ln 20, the 5% level, on each stock.
+# 5. The first row on which each side's evidence reaches ln 20, the 5% level, on each stock.
 evidence = out.select("t", "stock", pl.col("closer").struct.unnest())  # log_e_a_y, log_e_b_y, wins_a_y, wins_b_y
 for stock in ("moves", "still"):
     rows = evidence.filter(stock=stock)

@@ -243,13 +243,13 @@ def test_the_impulse_responses_and_decomposition_are_statsmodels():
         n = frame[first].n_unique()
         return frame[col].to_numpy().reshape(n, k, k)
 
-    plain = bank.vector_ar(table="irf", periods=h, se=True)
-    orth = bank.vector_ar(table="orth_irf", periods=h, se=True)
+    plain = bank.vector_ar(table="irf", steps=h, se=True)
+    orth = bank.vector_ar(table="orth_irf", steps=h, se=True)
     assert _rel(cube(plain, "value", "period"), irf.irfs) < 1e-11
     assert _rel(cube(orth, "value", "period"), irf.orth_irfs) < 1e-11
     assert _rel(cube(plain, "stderr", "period"), irf.stderr(orth=False)) < 1e-10
     assert _rel(cube(orth, "stderr", "period"), irf.stderr(orth=True)) < 1e-10
-    fevd = bank.vector_ar(table="fevd", periods=h)
+    fevd = bank.vector_ar(table="fevd", steps=h)
     got = fevd.sort("response", "horizon", "shock")["share"].to_numpy().reshape(k, h, k)
     assert _rel(got, res.fevd(h).decomp) < 1e-11
     roots = bank.vector_ar(table="stability")
@@ -299,10 +299,10 @@ def test_decay_is_weighted_least_squares_and_its_reads_are_varprocess():
     assert _rel(_params(out, k), want) < 1e-11
     # The reads, from the fit's own parameters.
     hh = 6
-    irf = bank.vector_ar(table="irf", periods=hh).sort("period", "response", "impulse")
+    irf = bank.vector_ar(table="irf", steps=hh).sort("period", "response", "impulse")
     ours = irf["value"].to_numpy().reshape(hh + 1, k, k)
     coefs = np.stack([want[1 + j * k : 1 + (j + 1) * k].T for j in range(p)])
-    orth = bank.vector_ar(table="orth_irf", periods=hh).sort("period", "response", "impulse")
+    orth = bank.vector_ar(table="orth_irf", steps=hh).sort("period", "response", "impulse")
     proc_ma = VARProcess(coefs, want[0], np.eye(k)).ma_rep(hh)
     assert _rel(ours, proc_ma) < 1e-10
     # Σ_u under decay: the residuals' weighted co-moments with Kish's count.
@@ -316,7 +316,7 @@ def test_decay_is_weighted_least_squares_and_its_reads_are_varprocess():
     proc = VARProcess(coefs, want[0], sigma)
     got_orth = orth["value"].to_numpy().reshape(hh + 1, k, k)
     assert _rel(got_orth, proc.orth_ma_rep(hh)) < 1e-9
-    fevd = bank.vector_ar(table="fevd", periods=hh).sort("response", "horizon", "shock")
+    fevd = bank.vector_ar(table="fevd", steps=hh).sort("response", "horizon", "shock")
     theta2 = np.cumsum(proc.orth_ma_rep(hh)[:hh] ** 2, axis=0)
     mse = proc.mse(hh)
     decomp = (theta2 / np.diagonal(mse, axis1=1, axis2=2)[:, :, None]).swapaxes(0, 1)

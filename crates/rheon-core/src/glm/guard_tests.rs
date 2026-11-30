@@ -270,7 +270,7 @@ fn the_rows_the_guard_leaves_are_the_fisher_steps_to_the_bit() {
                             } else {
                                 Decay::Lam(1.0)
                             },
-                            step_cap: cap,
+                            max_step: cap,
                             ..log_cfg(family, p, refit)
                         };
                         let fam = c.family();
@@ -358,14 +358,14 @@ fn runaways(seeds: std::ops::Range<u64>, default: bool) -> Vec<(usize, usize, u6
                 0
             };
             let c = GlmCfg {
-                step_cap: default_glm_step_cap(refit),
+                max_step: default_glm_max_step(refit),
                 ..log_cfg(family, p, refit)
             };
             let c = if default {
                 c
             } else {
                 GlmCfg {
-                    step_cap: f64::INFINITY,
+                    max_step: f64::INFINITY,
                     ..c
                 }
             };

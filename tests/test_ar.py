@@ -335,7 +335,7 @@ def _chosen(out: pl.DataFrame, p: int, exog: int) -> int:
     return int(nz[-1]) + 1 if nz.size else 0
 
 
-@pytest.mark.parametrize("ic", ["aic", "bic"])
+@pytest.mark.parametrize("ic", ["aic", "bic", "hqic"])
 @pytest.mark.parametrize("exog", [False, True])
 def test_select_is_ar_select_order_with_no_decay(ic, exog):
     """With no decay ``select`` chooses ``ar_select_order``'s order, every
@@ -364,7 +364,7 @@ def test_select_is_ar_select_order_with_no_decay(ic, exog):
     assert agree == 12, f"{ic}: {agree} of 12 orders agree"
 
 
-@pytest.mark.parametrize("ic", ["aic", "bic"])
+@pytest.mark.parametrize("ic", ["aic", "bic", "hqic"])
 def test_select_under_decay_is_weighted_least_squares_per_order(ic):
     """Under decay and weights, the order is the argmin over WLS fits per
     order (statsmodels) of ``n ln RSS + penalty``, ``n`` Kish's count of the
@@ -386,7 +386,7 @@ def test_select_under_decay_is_weighted_least_squares_per_order(ic):
         for q in range(7):
             design = np.column_stack([np.ones(n - 6), lagged[:, :q]])
             rss = WLS(y[6:], design, weights=v).fit().ssr
-            pen = 2.0 if ic == "aic" else np.log(kish)
+            pen = {"aic": 2.0, "bic": np.log(kish), "hqic": 2.0 * np.log(np.log(kish))}[ic]
             crit.append(kish * np.log(rss) + pen * (q + 1))
         assert got == int(np.argmin(crit)), (seed, got, crit)
 
@@ -397,7 +397,7 @@ def test_select_refusals():
     with pytest.raises(ValueError, match="Set ridge to 0"):
         rp.spec.ar("a", targets=["y"], lags=3, select="bic", ridge=0.1, half_life=10.0)
     with pytest.raises(ValueError, match="select"):
-        rp.spec.ar("a", targets=["y"], lags=3, select="hqic", half_life=10.0)  # type: ignore[arg-type]
+        rp.spec.ar("a", targets=["y"], lags=3, select="fpe", half_life=10.0)  # type: ignore[arg-type]
 
 
 def test_a_window_is_least_squares_on_its_rows():

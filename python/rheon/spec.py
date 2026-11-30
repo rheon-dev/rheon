@@ -21,7 +21,7 @@ shows them at work.
 ``targets``, ``features``
     Column names. A target is what the model predicts. A feature is what it
     reads from the same row. A model with no target (``ew_cov``, ``ewm_moments``,
-    ``kmeans``, ``micro``, ``pca``, ``deco``, ``bocpd``, ``corrchange``,
+    ``kmeans``, ``gmm``, ``micro``, ``pca``, ``deco``, ``bocpd``, ``corrchange``,
     ``hmm``, ``rcov``, ``half_space_trees`` and ``random_cut_forest``) takes
     ``features`` alone, ``bandit`` takes ``features``, ``reward`` and ``arm``,
     ``audit`` takes ``columns`` alone, and ``holt``, ``seqtest``, ``ar``,
@@ -155,14 +155,15 @@ shows them at work.
          - ``ewridge``, ``seqtest``, ``rcov``, ``hmm``, ``corrchange``,
            ``audit``, ``hawkes``, ``garch``, ``dcc``, ``realized``, ``pca``,
            ``power_variation``, ``tdigest``, ``ddsketch``, ``ewm_moments``,
-           ``ar``, ``spectral``, ``isotonic``, ``krls``, ``vector_ar``, ``dependence``,
+           ``ar``, ``spectral``, ``sarima``, ``gmm``, ``isotonic``, ``krls``, ``vector_ar``,
+           ``dependence``,
            ``hoeffding_tree_classifier``, ``hoeffding_tree_regressor``,
            ``bandit``, ``half_space_trees``, ``random_cut_forest``
 ``emit_target_weight``
     Why: a row whose target is null teaches that target nothing but still
     adds to the shared ``weight_sum``, so a row can show ``weight_sum`` above
     ``min_weight`` and ``withheld_reason = "below_min_weight"`` together.
-    What: write ``weight_<target>`` beside ``weight_sum``, per instance: the
+    What: write ``weight_sum_<target>`` beside ``weight_sum``, per instance: the
     weight that target's ``min_weight`` read on the row, with
     ``weight_sum``'s meaning (before the row, and inside the window under
     one). It is the target's own weight where the model keeps one, and
@@ -415,7 +416,7 @@ The clock parameters are ``half_life``, ``gap_cap``, ``restart_after_step_back``
 ``seasonal_half_life``, ``damping_half_life`` and ``period``, and
 ``huber_scale_half_life``,
 ``hawkes``' ``kernel_half_lives``, a list of them, ``garch``'s
-``start_span``, ``dcc``'s ``start_span`` and ``margin_start_span``,
+``warm_span``, ``dcc``'s ``warm_span`` and ``margin_warm_span``,
 ``spectral``'s ``periods`` and ``spacing``, ``glm``'s and
 ``expectile``'s ``refit_span``, and
 ``kmeans``' ``warm_span``, ``update_every`` and ``split_merge_every``,
@@ -503,8 +504,9 @@ releases none. A regression writes, with ``<t>`` a target:
     no gate did. ``below_min_settled_frac``, ``below_min_weight``,
     ``above_max_error_inflation``, ``below_warm_rows``, ``ill_conditioned``,
     ``unstable_rate``, ``not_identified``, ``scale_ratio_moved``, ``not_separated``,
-    ``level_beyond_sample``, ``input_negative`` and ``target_not_positive`` are named in that
-    order, the first that withheld anything.
+    ``level_beyond_sample``, ``feature_negative`` and ``target_not_positive`` are named in that
+    order, the first that withheld anything; a ``gmm`` spec's ``Enum`` alone adds
+    ``not_converged`` and ``above_max_state_bytes`` after them.
     ``below_warm_rows`` is the model's own warm-up: the rows ``kmeans``,
     ``hmm`` and ``bocpd`` hold to seed their centres, states or prior from
     (``warm_rows``), a count of rows, where ``min_weight`` is a weight, the
@@ -544,10 +546,16 @@ releases none. A regression writes, with ``<t>`` a target:
     ``tdigest`` or ``ddsketch`` level its rows do not identify yet: past the
     expected level of the smallest or largest row, ``1/(n + 1)`` and
     ``n/(n + 1)`` for ``n`` rows; the ``tdigest`` builder's docstring has
-    the rule. ``input_negative`` is a ``garch`` row
+    the rule. ``feature_negative`` is a ``garch`` row
     under ``vol="garch"`` or ``"gjr"`` with an input (a feature) below 0,
     which its variance equation cannot read: the row reports nothing and is
-    learned as a row of weight 0. Fields null for another reason,
+    learned as a row of weight 0. ``not_converged`` is a ``gmm`` start whose
+    fit still moves between tries of its buffer, and ``above_max_state_bytes``
+    a ``gmm`` buffer at its ``max_state_bytes`` with no start, which is never
+    forced; no other model names either, so no other spec's ``Enum`` holds
+    them. A ``gmm`` start also waits as ``not_identified`` and
+    ``not_separated``, and the ``gmm`` builder's docstring has each
+    condition. Fields null for another reason,
     such as a skipped row or a statistic not yet due, leave it null. An
     ``Enum`` rather than a string, because a string column costs sixteen
     bytes a row even when every value is null.
@@ -590,7 +598,7 @@ target, so their fields take no suffix:
     se_coef_hc0{instance}..se_coef_hc3{instance}, se_coef_hac{instance}  emit_robust_se
     dfbetas{instance}                           emit_dfbetas
     penalty_selected_{target}{instance}         lasso: the path point in force
-    weight_{target}{instance}                   emit_target_weight: its min_weight's weight
+    weight_sum_{target}{instance}               emit_target_weight: its min_weight's weight
     selected_{target}                           emit_selected: the chosen slot
     pred_{target}__selected                     emit_selected: its prediction
     pred_{target}__averaged                     emit_averaged
@@ -1019,8 +1027,13 @@ The diagnostics add, per slot:
        is the Wald distance between two least-squares fits of the target on
        the slot's features, one at the memory and one at four times it,
        over the exact variance of their difference, about ``chi2(k)`` with
-       no break and null run once. That variance is singular over fewer
-       than ``2k`` rows, whatever their weights, so it waits for them.
+       no break, and null where its memory is ``inf``, where both fits read
+       the whole stream. Beside a kind that decays nothing (``sarima``),
+       whose fit's memory is ``inf``, ``emit_breaks`` is refused unless
+       ``breaks_half_life`` is given: a finite one, or ``inf`` for the
+       CUSUMs run once over the whole stream with ``break_wald`` null.
+       That variance is singular over fewer than ``2k`` rows, whatever
+       their weights, so it waits for them.
        It is formed from the difference of the fits' inverse Grams,
        ``D = A_f - A_s``, as ``D H_ff D' + A_s E_2 A_s + C + C'`` with
        ``C = D (H_ff - H_fs) A_s`` and ``E_2 = H_ff + H_ss - H_fs - H_fs'``,
@@ -1300,6 +1313,7 @@ from rheon._spec import (
     ftrl,
     garch,
     glm,
+    gmm,
     half_space_trees,
     hawkes,
     hmm,
@@ -1324,6 +1338,7 @@ from rheon._spec import (
     rcov,
     realized,
     rls,
+    sarima,
     seqtest,
     sgd,
     spectral,
@@ -1343,6 +1358,7 @@ __all__ = [
     "garch",
     "dist_fit",
     "glm",
+    "gmm",
     "hawkes",
     "hmm",
     "holt",
@@ -1381,4 +1397,5 @@ __all__ = [
     "bandit",
     "half_space_trees",
     "random_cut_forest",
+    "sarima",
 ]

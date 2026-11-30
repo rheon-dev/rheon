@@ -131,38 +131,61 @@ fn marginal_round_trips_with_every_optional_part_present_or_absent() {
 /// named and never broke; the compact form is the rule's tripwire.
 #[test]
 fn ew_cov_round_trips_with_every_optional_part_present_or_absent() {
-    for lags in [vec![], vec![1usize]] {
-        for (window, every, rows) in WINDOWS {
-            // A window and lags are refused together (the lag ring keeps no
-            // snapshot; review 2026-09-12, C18).
-            if window.is_some() && !lags.is_empty() {
-                continue;
+    // Shrinkage (task 511) each way: none, and each estimator, the tail's
+    // two skipped fields with and without the window and the row cap
+    // before them.
+    let shrinks = [
+        None,
+        Some(rheon_core::Shrinkage::LedoitWolf),
+        Some(rheon_core::Shrinkage::Oas),
+        Some(rheon_core::Shrinkage::Fixed {
+            intensity: 0.25,
+            target: Some(vec![2.0, 0.5, 1.0]),
+        }),
+    ];
+    for shrinkage in shrinks {
+        for lags in [vec![], vec![1usize]] {
+            for (window, every, rows) in WINDOWS {
+                // A window and lags are refused together (the lag ring keeps no
+                // snapshot; review 2026-09-12, C18).
+                if window.is_some() && !lags.is_empty() {
+                    continue;
+                }
+                // Ledoit and Wolf's intensity is refused under a window.
+                if window.is_some() && shrinkage.as_ref().is_some_and(|s| s.needs_fourth()) {
+                    continue;
+                }
+                let cfg = rheon_core::EwCovCfg {
+                    bias: true,
+                    n_features: 2,
+                    decay: Decay::Halflife(10.0),
+                    stats: vec![rheon_core::EwCovStat::Mean, rheon_core::EwCovStat::Corr],
+                    min_weight: 0.0,
+                    precision_prior: None,
+                    mahal_quantiles: vec![],
+                    pca: 0,
+                    pca_every: 0.0,
+                    max_rows_between_pca: u32::MAX,
+                    lags: lags.clone(),
+                    window,
+                    window_every: every,
+                    max_rows_between_snapshots: rows,
+                    shrinkage: shrinkage.clone(),
+                };
+                roundtrip(&cfg, &format!("ew_cov cfg {shrinkage:?} rows={rows:?}"));
+                let mut m = rheon_core::EwCovModel::new(cfg).unwrap();
+                for i in 0..10 {
+                    let v = i as f64;
+                    OnlineModel::step(&mut m, &[v, -0.5 * v + 1.0], &[], v, 1.0);
+                }
+                roundtrip(
+                    &m,
+                    &format!(
+                        "ew_cov lags={lags:?} window={window:?} every={every:?} rows={rows:?} \
+                     shrinkage={shrinkage:?}"
+                    ),
+                );
             }
-            let cfg = rheon_core::EwCovCfg {
-                bias: true,
-                n_features: 2,
-                decay: Decay::Halflife(10.0),
-                stats: vec![rheon_core::EwCovStat::Mean, rheon_core::EwCovStat::Corr],
-                min_weight: 0.0,
-                precision_prior: None,
-                mahal_quantiles: vec![],
-                pca: 0,
-                pca_every: 0.0,
-                max_rows_between_pca: u32::MAX,
-                lags: lags.clone(),
-                window,
-                window_every: every,
-                max_rows_between_snapshots: rows,
-            };
-            let mut m = rheon_core::EwCovModel::new(cfg).unwrap();
-            for i in 0..10 {
-                let v = i as f64;
-                OnlineModel::step(&mut m, &[v, -0.5 * v + 1.0], &[], v, 1.0);
-            }
-            roundtrip(
-                &m,
-                &format!("ew_cov lags={lags:?} window={window:?} every={every:?} rows={rows:?}"),
-            );
         }
     }
 }
@@ -1413,6 +1436,7 @@ fn plan_525_models_round_trip_in_both_encodings() {
                 window,
                 window_every: window.map(|_| 3.0),
                 max_rows_between_snapshots: window.map(|_| 2),
+                shrinkage: None,
             };
             let mut m = rheon_core::EwClass::with_opts(cfg, opts.clone()).unwrap();
             for i in 0..10 {
@@ -1490,4 +1514,65 @@ fn plan_525_models_round_trip_in_both_encodings() {
         ks.update(&[i as f64, -(i as f64)], 1.0);
     }
     roundtrip(&ks, "feature_health_ks");
+}
+
+/// `ew_class`'s tail, as `ew_cov`'s (task 511): the window, the options
+/// (fixed priors, `reg_param`) and the shrinkage each present or absent,
+/// in both encodings, the cfg alone and the model with rows in it.
+#[test]
+fn ew_class_round_trips_with_every_optional_part_present_or_absent() {
+    let shrinks = [
+        None,
+        Some(rheon_core::Shrinkage::LedoitWolf),
+        Some(rheon_core::Shrinkage::Oas),
+        Some(rheon_core::Shrinkage::Fixed {
+            intensity: 0.25,
+            target: Some(vec![2.0, 0.5, 1.0]),
+        }),
+    ];
+    for shrinkage in shrinks {
+        for (window, every, rows) in WINDOWS {
+            if window.is_some() && shrinkage.as_ref().is_some_and(|s| s.needs_fourth()) {
+                continue;
+            }
+            for (covariance, opts) in [
+                (rheon_core::Covariance::Full, None),
+                (rheon_core::Covariance::Shared, None),
+                (
+                    rheon_core::Covariance::Full,
+                    Some(rheon_core::EwClassOpts {
+                        priors: Some(vec![0.4, 0.6]),
+                        // Beside a shrinkage it would regularize the same
+                        // covariance twice, which the model refuses.
+                        reg_param: shrinkage.is_none().then_some(0.1),
+                        var_smoothing: None,
+                    }),
+                ),
+            ] {
+                let cfg = rheon_core::EwClassCfg {
+                    n_features: 2,
+                    n_classes: 2,
+                    decay: Decay::Halflife(10.0),
+                    min_weight: 0.0,
+                    covariance,
+                    precision_prior: 0.1,
+                    window,
+                    window_every: every,
+                    max_rows_between_snapshots: rows,
+                    shrinkage: shrinkage.clone(),
+                };
+                let what = format!(
+                    "ew_class {covariance:?} window={window:?} every={every:?} rows={rows:?} shrinkage={shrinkage:?} opts={opts:?}"
+                );
+                roundtrip(&cfg, &what);
+                let mut m = rheon_core::EwClass::with_opts(cfg, opts.unwrap_or_default()).unwrap();
+                for i in 0..10 {
+                    let v = i as f64;
+                    let label = (i % 2) as f64;
+                    OnlineModel::step(&mut m, &[v, -0.5 * v + label], &[Some(label)], v, 1.0);
+                }
+                roundtrip(&m, &what);
+            }
+        }
+    }
 }

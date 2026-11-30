@@ -632,13 +632,16 @@ def test_check_places_every_regression():
     ``holt`` sits out: it fits a level and a trend to the target alone;
     ``ar`` and ``vector_ar``, whose rows before their lags fill teach nothing,
     so a count of their learned rows against their coefficients is not
-    ``few_rows``' reading; and ``isotonic``, which has no coefficients: its fit
+    ``few_rows``' reading; ``sarima``, whose start reports nothing until its
+    standard errors pass its gate, which is its own reading of too few rows;
+    and ``isotonic``, which has no coefficients: its fit
     is identified at a feature once rows lie on both sides of it, which it
     reports itself."""
     from test_model_registry import REGRESSIONS
 
     assert (
-        REGRESSIONS - {"holt", "ar", "isotonic", "krls", "vector_ar", "hoeffding_tree_regressor"}
+        REGRESSIONS
+        - {"holt", "ar", "isotonic", "krls", "vector_ar", "hoeffding_tree_regressor", "sarima"}
         == _check._REGRESSIONS
     )
     assert set(_check._UNCENTRED_LIMITS) <= _check._REGRESSIONS

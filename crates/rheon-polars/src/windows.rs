@@ -606,28 +606,21 @@ impl KernelDef {
         v
     }
 
-    /// [`Self::mass`] of the distance from a row to the window's far edge,
-    /// through the four entries of `memo.cut`, each the last distance whose
-    /// low two bits it is of: the same function of the same bits, so the same
-    /// bits.
+    /// [`Self::discount`] of the distance from a row to the window's far
+    /// edge, through the four entries of `memo.cut`, each the last distance
+    /// whose low two bits it is of: the same function of the same bits, so
+    /// the same bits.
     #[inline]
-    fn mass_cut_in(&self, t: f64, memo: &mut DecayMemo) -> f64 {
-        if t <= 0.0 {
-            return 0.0;
+    fn discount_cut_in(&self, d: f64, memo: &mut DecayMemo) -> f64 {
+        if self.half_life.is_infinite() || d == 0.0 {
+            return 1.0;
         }
-        let bits = t.to_bits();
+        let bits = d.to_bits();
         let slot = &mut memo.cut.get_or_insert_with(Default::default)[(bits & 3) as usize];
         if slot.0 == bits {
             return slot.1;
         }
-        let v = if self.half_life >= held_mass::MASS_SCALE_FROM {
-            if self.half_life.is_infinite() {
-                return t;
-            }
-            self.mass_huge(t)
-        } else {
-            self.mass_normal(t)
-        };
+        let v = (-(d / self.half_life)).exp2();
         *slot = (bits, v);
         v
     }
@@ -746,7 +739,7 @@ pub(crate) struct DecayMemo {
     disc_cut: (u64, f64),
     /// A forward kernel's close, which a backward kernel's queue never needs.
     fwd: Option<Box<FwdMemo>>,
-    /// A windowed backward kernel's cut: the mass of the distance from a
+    /// A windowed backward kernel's cut: the discount of the distance from a
     /// row to the window's far edge, which is the window up to the rounding
     /// of `tau - w` against `tau` (a few values, never the one before), made
     /// where a queue first has it.

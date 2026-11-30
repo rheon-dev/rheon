@@ -29,6 +29,7 @@ _NO_SOLVE_SCHEDULE = {
     "isotonic",
     "krls",
     "hoeffding_tree_regressor",
+    "sarima",
 }
 
 #: Every regression model, with the least it needs to be constructible.
@@ -51,6 +52,9 @@ MODELS = [
     ("krls", {"max_atoms": 20}),
     ("vector_ar", {"lags": 1, "ridge": 1e-3}),
     ("hoeffding_tree_regressor", {"grace_period": 20.0, "delta": 1e-2}),
+    # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
+    # the default max_se.
+    ("sarima", {"order": (1, 0, 0), "half_life": None, "max_se": 1e3}),
 ]
 
 
@@ -64,7 +68,9 @@ def _spec(model="ewridge", **kw):
         del d["features"]  # a model with no features keyword (holt)
     if model == "hoeffding_tree_regressor":
         d.pop("half_life", None)
-    return getattr(rp.spec, model)("m", **d)
+    # A keyword a model's entry sets to None it does not take (sarima's
+    # half-life).
+    return getattr(rp.spec, model)("m", **{k: v for k, v in d.items() if v is not None})
 
 
 def _run(df, spec=None):
@@ -106,7 +112,7 @@ class TestWeights:
             y = [float(v > 2.5) for v in y]
         x[at], y[at], w[at] = 99.0, (1.0 if binary else -500.0), 0.0
         df = pl.DataFrame({"x0": x, "y0": y, "w": w})
-        spec = _spec(model, weight="w", half_life=5.0, min_weight=0.0, **extra)
+        spec = _spec(model, **{"weight": "w", "half_life": 5.0, "min_weight": 0.0, **extra})
         out = _run(df, spec)
         nulled = _run(df.with_columns(y0=pl.when(pl.int_range(n) == at).then(None)
                                       .otherwise(pl.col("y0"))), spec)  # fmt: skip
@@ -135,8 +141,21 @@ class TestWeights:
             x0=np.linspace(1.0, 2.0, n),
             y0=np.linspace(2.0, 4.0, n),
         )
+        if model == "sarima":
+            # A target its feature gives exactly has innovations of variance
+            # 0, whose likelihood has no maximum: its start is withheld on
+            # every row (held in the sarima tests). A noisy one opens.
+            base["y0"] = base["y0"] + 0.1 * np.random.default_rng(4).standard_normal(n)
         spec = _spec(
-            model, weight="w", clock="t", gap_cap=5.0, half_life=50.0, min_weight=2.0, **extra
+            model,
+            **{
+                "weight": "w",
+                "clock": "t",
+                "gap_cap": 5.0,
+                "half_life": 50.0,
+                "min_weight": 2.0,
+                **extra,
+            },
         )
         lead = _run(pl.DataFrame({**base, "w": [0.0] * 3 + [1.0] * (n - 3)}), spec)
         none = _run(pl.DataFrame({**base, "w": [1.0] * n}), spec)

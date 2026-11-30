@@ -85,6 +85,9 @@ impl ModelKind {
             }
             | ModelKind::Bocpd {
                 max_state_bytes, ..
+            }
+            | ModelKind::Sarima {
+                max_state_bytes, ..
             } => *max_state_bytes,
             ModelKind::Spectral(s) => s.max_state_bytes,
             ModelKind::VectorAr(v) => v.max_state_bytes,
@@ -95,6 +98,7 @@ impl ModelKind {
             ModelKind::HalfSpaceTrees(h) => h.max_state_bytes,
             ModelKind::Bandit(b) => b.max_state_bytes,
             ModelKind::RandomCutForest(r) => r.max_state_bytes,
+            ModelKind::Gmm(g) => g.max_state_bytes,
             _ => None,
         }
     }
@@ -134,6 +138,8 @@ impl ModelKind {
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::Bandit(_)
                 | ModelKind::RandomCutForest(_)
+                | ModelKind::Sarima { .. }
+                | ModelKind::Gmm(_)
         )
     }
 }

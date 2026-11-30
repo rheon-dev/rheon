@@ -294,7 +294,14 @@ def _cmp_frame(seed: int, n: int = 160) -> pl.DataFrame:
 def _cmp_run(seed: int) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     df = _cmp_frame(seed)
     dm = rp.eval.diebold_mariano(
-        df, a="a", b="b", loss="pinball", quantile=0.75, lags=2, hln=True, reference="t"
+        df,
+        a="a",
+        b="b",
+        loss="pinball",
+        quantile=0.75,
+        lags=2,
+        harvey_correction=True,
+        reference="t",
     )
     gw = rp.eval.giacomini_white(df, a="a", b="b", lags=3, instrument_lags=1)
     ms = rp.eval.mean_seqtest(

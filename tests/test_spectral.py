@@ -59,7 +59,7 @@ def test_the_power_is_scipys_periodogram_with_the_decay_as_window(scaling, h):
     m = np.sum(a * x) / np.sum(a)
     f, p = periodogram(x - m, fs=1 / step, window=a, detrend=False, scaling=scaling)
     for j, k in enumerate(ks[1:]):
-        got = last[f"power_y_p{j}"][0]
+        got = last[f"power_p{j}_y"][0]
         assert got == pytest.approx(p[k], rel=1e-9), (k, got, p[k])
 
 
@@ -78,7 +78,7 @@ def test_on_an_uneven_clock_it_is_the_definition():
     )
     out = _out(spec, df)
     for end in (300, n - 1):
-        got = [out[f"power_y_p{j}"][end] for j in range(2)]
+        got = [out[f"power_p{j}_y"][end] for j in range(2)]
         tau, x, ww = t[:end], y[:end], w[:end]
         a = ww * 0.5 ** ((tau[-1] - tau) / h)
         m = np.sum(a * x) / np.sum(a)
@@ -114,11 +114,11 @@ def test_lomb_scargle_is_scipys_with_the_decay_as_weights(detrend, h):
             tau, x, 2 * np.pi / np.array(periods), normalize=True, weights=a,
             floating_mean=detrend,
         )  # fmt: skip
-        got = [out[f"power_y_p{j}"][end] for j in range(len(periods))]
+        got = [out[f"power_p{j}_y"][end] for j in range(len(periods))]
         assert got == pytest.approx(list(want), rel=1e-9), end
         assert all(0.0 <= g <= 1.0 for g in got)
     if detrend:
-        assert out["power_y_p0"][-1] > 10 * out["power_y_p1"][-1]
+        assert out["power_p0_y"][-1] > 10 * out["power_p1_y"][-1]
 
 
 def test_lomb_scargle_takes_a_period_past_the_even_clocks_limit():
@@ -129,7 +129,7 @@ def test_lomb_scargle_takes_a_period_past_the_even_clocks_limit():
     with pytest.raises(ValueError, match="Nyquist"):
         _out(rp.spec.spectral("s", targets=["y"], periods=[1.5], half_life=50.0), df)
     ls = rp.spec.spectral("s", targets=["y"], periods=[1.5], method="lomb_scargle", half_life=50.0)
-    assert _out(ls, df)["power_y_p0"][-1] >= 0.0
+    assert _out(ls, df)["power_p0_y"][-1] >= 0.0
     with pytest.raises(ValueError, match="finite"):
         _out(
             rp.spec.spectral(
@@ -178,7 +178,7 @@ def test_a_window_is_scipys_over_its_rows(method, h):
         x = df["y"].to_numpy()[end - rows : end]
         tau = df["t"].to_numpy()[end - rows : end]
         a = 0.5 ** ((tau[-1] - tau) / h)
-        got = [out[f"power_y_p{j}"][end] for j in range(len(ks))]
+        got = [out[f"power_p{j}_y"][end] for j in range(len(ks))]
         if method == "dft":
             m = np.sum(a * x) / np.sum(a)
             _, p = periodogram(x - m, fs=1 / step, window=a, detrend=False)
@@ -196,7 +196,7 @@ def test_a_cycle_stands_out():
     df = _signal(3000, 3)
     spec = rp.spec.spectral("s", targets=["y"], periods=[8.0, 5.0, 3.2], half_life=500.0)
     last = _out(spec, df)[-1]
-    p8, p5, p32 = (last[f"power_y_p{j}"][0] for j in range(3))
+    p8, p5, p32 = (last[f"power_p{j}_y"][0] for j in range(3))
     assert p8 > 20 * p5 and p32 > 5 * p5
 
 
@@ -242,9 +242,9 @@ def test_a_zero_weight_row_counts_in_no_clock():
     )  # fmt: skip
     full, thin = _out(s, df), _out(s, df.filter(~pl.Series(zero)))
     keep = full.filter(~pl.Series(zero))
-    for f in ("power_y_p0", "power_y_p1", "weight_sum"):
+    for f in ("power_p0_y", "power_p1_y", "weight_sum"):
         assert keep[f].equals(thin[f], null_equal=True), f
-    assert full["power_y_p0"].filter(pl.Series(zero)).drop_nulls().len() > 50
+    assert full["power_p0_y"].filter(pl.Series(zero)).drop_nulls().len() > 50
 
 
 def test_a_session_change_empties_the_transform():
@@ -254,13 +254,13 @@ def test_a_session_change_empties_the_transform():
         session_gap=1.0, half_life=float("inf"),
     )  # fmt: skip
     out = _out(s, df)
-    assert out["power_y_p0"][300] is None and out["power_y_p0"][301] is not None
+    assert out["power_p0_y"][300] is None and out["power_p0_y"][301] is not None
     second = _out(
         rp.spec.spectral("s", targets=["y"], periods=[8.0], half_life=float("inf")),
         df.slice(300),
     )
     np.testing.assert_allclose(
-        out["power_y_p0"][305:].to_numpy(), second["power_y_p0"][5:].to_numpy(), rtol=1e-9
+        out["power_p0_y"][305:].to_numpy(), second["power_p0_y"][5:].to_numpy(), rtol=1e-9
     )
 
 

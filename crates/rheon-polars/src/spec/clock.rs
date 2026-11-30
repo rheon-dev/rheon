@@ -93,8 +93,8 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
     ("audit", &["distinct_window_size"]),
     ("expectile", &["window_size", "refit_span"]),
     ("glm", &["refit_span"]),
-    ("garch", &["start_span"]),
-    ("dcc", &["start_span", "margin_start_span"]),
+    ("garch", &["warm_span"]),
+    ("dcc", &["warm_span", "margin_warm_span"]),
     ("realized", &["window_size"]),
     ("power_variation", &["window_size"]),
     ("ddsketch", &["window_size"]),
@@ -114,6 +114,7 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
         "dependence",
         &["window_size", "bin_warm_span", "rank_every"],
     ),
+    ("sarima", &["spacing"]),
 ];
 
 /// The parameters that are a rate *per* clock unit: a decay factor per unit
@@ -589,6 +590,9 @@ impl Spec {
                 put(&mut out, "window_size", s.window_size.as_ref());
                 put(&mut out, "snapshot_every", s.snapshot_every.as_ref());
             }
+            ModelKind::Sarima { spacing, .. } => {
+                put(&mut out, "spacing", spacing.as_ref());
+            }
             ModelKind::Ar {
                 window_size,
                 snapshot_every,
@@ -602,16 +606,16 @@ impl Spec {
                 put(&mut out, "window_size", v.window_size.as_ref());
                 put(&mut out, "snapshot_every", v.snapshot_every.as_ref());
             }
-            ModelKind::Garch { start_span, .. } => {
-                put(&mut out, "start_span", start_span.as_ref());
+            ModelKind::Garch { warm_span, .. } => {
+                put(&mut out, "warm_span", warm_span.as_ref());
             }
             ModelKind::Dcc {
-                start_span,
-                margin_start_span,
+                warm_span,
+                margin_warm_span,
                 ..
             } => {
-                put(&mut out, "start_span", start_span.as_ref());
-                put(&mut out, "margin_start_span", margin_start_span.as_ref());
+                put(&mut out, "warm_span", warm_span.as_ref());
+                put(&mut out, "margin_warm_span", margin_warm_span.as_ref());
             }
             ModelKind::DdSketch { window_size, .. }
             | ModelKind::Isotonic { window_size, .. }
@@ -809,7 +813,7 @@ impl ModelKind {
     }
 
     /// True for the models that learn from no target column: `ew_cov`,
-    /// `kmeans`, `micro`, `deco`, `rcov`, `hmm`, `corrchange`, `bocpd`,
+    /// `kmeans`, `gmm`, `micro`, `deco`, `rcov`, `hmm`, `corrchange`, `bocpd`,
     /// `audit` and `ewm_moments`,
     /// the list `_spec.py`'s `UNSUPERVISED` keeps too. Their `targets` mirror
     /// `features[0]` for plumbing, so a target that is also a feature is not
@@ -820,6 +824,7 @@ impl ModelKind {
             self,
             ModelKind::EwCov { .. }
                 | ModelKind::KMeans { .. }
+                | ModelKind::Gmm(_)
                 | ModelKind::Micro { .. }
                 | ModelKind::Deco { .. }
                 | ModelKind::Rcov { .. }

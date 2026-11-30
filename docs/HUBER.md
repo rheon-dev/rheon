@@ -337,10 +337,14 @@ refit 2,684, and 320 MiB refits 2,706. Each new
 group reserves `8·rows·(k + 26)` bytes a target of each model instance
 under the MAD scale, `8·rows·(k + 20)` under the RMS (a
 half-life grid reserves once per value) when it first appears, in
-first-appearance order, keeps the reservation for the bank's life and saves
-it with the bank, so admission is the same under any chunking; the group
-that would cross the bound and every later new group give their refits up
-(a notice once, `summary()`'s `refit_given_up`). Measured with 150-row
+first-appearance order, returns it on the row its refit runs (or keeps it for
+the bank's life where the spec can start a group's model over:
+`restart_after_step_back`, `session_gap="reset"`, `group_close="session"`,
+`drift_action="reset"`) and saves what it holds with the bank, so admission
+is the same under any chunking; a new group whose reservation would take
+those held at its first row past the bound gives its refit up (a notice
+once, `summary()`'s `refit_given_up`). The groups measured below never
+finish a refit, so no reservation is returned. Measured with 150-row
 groups, two targets and 20 features, fed from parquet
 (`scripts/huber/m7_refit_memory.py`; peak RSS after the fit; the saved
 state; the median of three runs, which spread by up to 120 MiB):

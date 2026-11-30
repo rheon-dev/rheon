@@ -74,7 +74,7 @@ EXCEPTIONS = {
         "frequency weights: w counts as w observations toward grace_period, min_child_weight "
         "and the Hoeffding bound"
     ),
-    "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from l2 * I: a sum-scale prior "
+    "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from ridge * I: a sum-scale prior "
     "a heavier stream outweighs sooner (like rls)",
 }
 

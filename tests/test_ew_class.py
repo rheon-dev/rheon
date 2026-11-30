@@ -857,6 +857,19 @@ class TestRefusals:
         with pytest.raises(ValueError, match=msg):
             spec(**kw)
 
+    def test_shrinkage_and_reg_param_are_each_accepted_and_refused_together(self):
+        """Both regularize the same class covariance, so the pair would
+        compound; each alone builds, and builds a bank that runs."""
+        X, lab = gaussians(60, seed=31, **THREE)
+        df = frame(X, lab)
+        for kw in ({"shrinkage": "oas"}, {"shrinkage": 0.2}, {"reg_param": 0.1}):
+            rp.ModelBank([spec(**kw)]).fit_predict(df)
+        for sh in ("oas", "ledoit_wolf", 0.2):
+            with pytest.raises(ValueError, match="shrinkage and reg_param cannot both be set"):
+                spec(shrinkage=sh, reg_param=0.1)
+            with pytest.raises(ValueError, match="shrinkage and reg_param cannot both be set"):
+                rp.ModelBank([spec(shrinkage=sh, reg_param=0.1)])
+
     def test_shapes_are_checked_by_name(self):
         def build(**kw):
             d = dict(features=["x0"], label="y", classes=["a", "b"], precision_prior=1.0)

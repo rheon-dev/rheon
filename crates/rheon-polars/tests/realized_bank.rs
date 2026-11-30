@@ -100,7 +100,7 @@ fn cfg(decay: f64) -> RealizedCfg {
         window_clock: None,
         closed: WindowClosed::Right,
         lm_window_rows: None,
-        lm_confidence: 0.99,
+        lm_alpha: 0.01,
         max_state_bytes: None,
     }
 }
@@ -137,12 +137,12 @@ fn the_banks_fields_are_the_models() {
             },
         ),
         (
-            r#", "window_size": 30.0, "closed": "both", "lm_confidence": 0.9"#,
+            r#", "window_size": 30.0, "closed": "both", "lm_alpha": 0.1"#,
             r#""half_life": "inf","#,
             RealizedCfg {
                 window_clock: Some(30.0),
                 closed: WindowClosed::Both,
-                lm_confidence: 0.9,
+                lm_alpha: 0.1,
                 ..cfg(f64::INFINITY)
             },
         ),

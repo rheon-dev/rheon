@@ -148,6 +148,10 @@ fn every_model_refuses_a_state_without_the_low_parts() {
             refuses_without_low_parts(|| KMeans::new(kmeans_cfg()).unwrap(), &none),
         ),
         (
+            "gmm",
+            refuses_without_low_parts(|| Gmm::new(gmm_cfg()).unwrap(), &none),
+        ),
+        (
             "micro",
             refuses_without_low_parts(|| Micro::new(micro_cfg()).unwrap(), &none),
         ),
@@ -1302,6 +1306,10 @@ mod generated {
             contract(|| KMeans::new(kmeans_cfg()).unwrap(), &rows, split)?;
         }
 
+        fn gmm_contract(rows in stream(0, false), split in 0usize..60) {
+            contract(|| Gmm::new(gmm_cfg()).unwrap(), &rows, split)?;
+        }
+
         #[test]
         fn micro(rows in stream(0, false), split in 0usize..60) {
             contract(|| Micro::new(micro_cfg()).unwrap(), &rows, split)?;
@@ -1614,7 +1622,7 @@ mod generated {
                     },
                 };
                 if use_span {
-                    c.start_span = Some(50.0);
+                    c.warm_span = Some(50.0);
                 }
                 Garch::new(c).unwrap()
             }, &rows, split)?;
@@ -1629,8 +1637,8 @@ mod generated {
                     vol: GarchVol::Figarch,
                     dist: GarchDist::Normal,
                     truncation: Some(20),
-                    start_rows: 2000,
-                    start_span: Some(50.0),
+                    warm_rows: 2000,
+                    warm_span: Some(50.0),
                     max_state_bytes: Some(4096),
                     ..garch_cfg()
                 };
@@ -1657,8 +1665,8 @@ mod generated {
                 let mut c = GarchCfg {
                     vol,
                     truncation: (vol == GarchVol::Figarch).then_some(20),
-                    start_rows: if vol == GarchVol::Figarch { 2000 } else { 50 },
-                    start_span: (use_span || vol == GarchVol::Figarch).then_some(10.0),
+                    warm_rows: if vol == GarchVol::Figarch { 2000 } else { 50 },
+                    warm_span: (use_span || vol == GarchVol::Figarch).then_some(10.0),
                     max_state_bytes: Some(4096),
                     ..garch_cfg()
                 };
@@ -1682,17 +1690,17 @@ mod generated {
                     0 => dcc_cfg(),
                     1 => DccCfg {
                         params: None,
-                        start_span: Some(50.0),
+                        warm_span: Some(50.0),
                         ..dcc_cfg()
                     },
                     _ => DccCfg {
                         asymmetric: false,
                         params: Some(vec![0.05, 0.9]),
-                        start_span: Some(50.0),
+                        warm_span: Some(50.0),
                         margins: Some(GarchCfg {
                             n_targets: 2,
                             horizons: Vec::new(),
-                            start_span: Some(50.0),
+                            warm_span: Some(50.0),
                             max_state_bytes: Some(4096),
                             ..garch_cfg()
                         }),
@@ -1940,8 +1948,28 @@ mod generated {
 
         #[test]
         fn bandit(rows in stream(2, true), split in 0usize..60, policy in 0usize..3) {
-            let p = [BanditPolicy::Linucb, BanditPolicy::Lints, BanditPolicy::EpsGreedy][policy];
+            let p = [BanditPolicy::Linucb, BanditPolicy::Lints, BanditPolicy::EpsilonGreedy][policy];
             contract(|| Bandit::new(BanditCfg { policy: p, ..bandit_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        #[test]
+        fn sarima(rows in stream(2, false), split in 0usize..60, estimated in proptest::bool::ANY) {
+            contract(|| {
+                let c = if estimated { sarima_estimated_cfg() } else { sarima_cfg() };
+                Sarima::new(c).unwrap()
+            }, &rows, split)?;
+        }
+
+        #[test]
+        fn gmm(rows in stream(0, false), split in 0usize..60, comps in 1usize..=2, diag in proptest::bool::ANY) {
+            contract(|| {
+                Gmm::new(GmmCfg {
+                    n_components: comps,
+                    covariance: if diag { GmmCovariance::Diag } else { GmmCovariance::Full },
+                    ..gmm_cfg()
+                })
+                .unwrap()
+            }, &rows, split)?;
         }
 
         #[test]
@@ -1990,7 +2018,7 @@ fn realized_cfg() -> RealizedCfg {
         window_clock: None,
         closed: WindowClosed::Right,
         lm_window_rows: Some(8),
-        lm_confidence: 0.99,
+        lm_alpha: 0.01,
         max_state_bytes: None,
     }
 }
@@ -2232,7 +2260,7 @@ fn power_variation_predict_is_the_step() {
 fn ddsketch_cfg() -> DdSketchModelCfg {
     DdSketchModelCfg {
         n_targets: 2,
-        alpha: 0.02,
+        relative_accuracy: 0.02,
         levels: vec![0.05, 0.25, 0.95],
         window_rows: None,
         window_clock: None,
@@ -2715,7 +2743,7 @@ fn bandit_cfg() -> BanditCfg {
         policy: BanditPolicy::Linucb,
         alpha: 1.0,
         epsilon: 0.1,
-        l2: 1.0,
+        ridge: 1.0,
         fit_intercept: true,
         decay: decay(),
         min_weight: 3.0,
@@ -2976,7 +3004,7 @@ fn bandit() {
     for (policy, want_out) in [
         (BanditPolicy::Linucb, 4),
         (BanditPolicy::Lints, 4),
-        (BanditPolicy::EpsGreedy, 5),
+        (BanditPolicy::EpsilonGreedy, 5),
     ] {
         let cfg = BanditCfg {
             policy,
@@ -2998,7 +3026,7 @@ fn bandit_predict_is_the_step() {
     for policy in [
         BanditPolicy::Linucb,
         BanditPolicy::Lints,
-        BanditPolicy::EpsGreedy,
+        BanditPolicy::EpsilonGreedy,
     ] {
         predict_is_the_step_without_the_step(
             move || {
@@ -3136,4 +3164,215 @@ fn random_cut_forest_predict_is_the_step() {
             false,
         );
     }
+}
+
+/// A SARIMA(1,1,1)(0,1,1,4) with the probe's two features as regressors,
+/// over two targets, at fixed parameters: each target's own.
+fn sarima_cfg() -> SarimaCfg {
+    let params = |beta: f64| SarimaParams {
+        exog: vec![beta, -0.5],
+        ar: vec![0.4],
+        ma: vec![0.3],
+        seasonal_ar: vec![],
+        seasonal_ma: vec![-0.5],
+        sigma2: 0.8,
+    };
+    SarimaCfg {
+        n_targets: 2,
+        n_features: K,
+        order: [1, 1, 1],
+        seasonal_order: [0, 1, 1, 4],
+        params: vec![params(1.0), params(0.7)],
+        spacing: 1.0,
+        min_weight: 3.0,
+        max_state_bytes: None,
+        estimate: None,
+    }
+}
+
+#[test]
+fn sarima() {
+    // A prediction per target from its filter, before the row; `n_eff`
+    // every row's weight summed, with no decay (rule 8); the rings and the
+    // filter's state are what `clear_lags` starts again.
+    let r = probe_with(Sarima::new(sarima_cfg()).unwrap(), 2, Some(&Sarima::n_eff));
+    assert_eq!(r.kind, "sarima");
+    assert_eq!(r.n_targets, 2);
+    assert_eq!(r.n_outputs, 2);
+    assert_eq!(r.pred_len, 2);
+    assert!(r.roundtrips);
+    assert!(!r.lags_are_a_no_op);
+    let arma = SarimaCfg {
+        order: [2, 0, 1],
+        seasonal_order: [0, 0, 0, 0],
+        params: vec![
+            SarimaParams {
+                exog: vec![1.0, -0.5],
+                ar: vec![0.5, -0.2],
+                ma: vec![0.3],
+                seasonal_ar: vec![],
+                seasonal_ma: vec![],
+                sigma2: 1.0,
+            };
+            2
+        ],
+        ..sarima_cfg()
+    };
+    assert!(probe_with(Sarima::new(arma).unwrap(), 2, Some(&Sarima::n_eff)).roundtrips);
+}
+
+/// `sarima_cfg` with no differencing: the stream's clock steps of several
+/// slots leave slots with no features, whose values a differencing over
+/// regressors cannot form, so that spec reports on too few rows for the
+/// parity's count (`sarima/tests.rs` holds it there, on a stream without
+/// regressors).
+fn sarima_arma_cfg() -> SarimaCfg {
+    let params = |beta: f64| SarimaParams {
+        exog: vec![beta, -0.5],
+        ar: vec![0.4],
+        ma: vec![0.3],
+        seasonal_ar: vec![],
+        seasonal_ma: vec![-0.5],
+        sigma2: 0.8,
+    };
+    SarimaCfg {
+        order: [1, 0, 1],
+        seasonal_order: [0, 0, 1, 4],
+        params: vec![params(1.0), params(0.7)],
+        ..sarima_cfg()
+    }
+}
+
+#[test]
+fn sarima_predict_is_the_step() {
+    predict_is_the_step_without_the_step(|| Sarima::new(sarima_arma_cfg()).unwrap(), 2, false);
+    predict_is_the_step_without_the_step(
+        || {
+            Sarima::new(SarimaCfg {
+                min_weight: 0.0,
+                ..sarima_arma_cfg()
+            })
+            .unwrap()
+        },
+        2,
+        false,
+    );
+}
+
+/// A regression on the probe's two features with ARMA(0,0) errors, its
+/// parameters estimated: each target buffers until its start is accepted,
+/// then steps. (The probe's targets carry a level the regressors do not,
+/// with no differencing and no constant, which an autoregression would
+/// take up with `phi` at its bound; and its 400 rows leave the start only
+/// a few dozen rows to open in for the ready count, which a moving average's
+/// standard error under its bound needs more than.)
+fn sarima_estimated_cfg() -> SarimaCfg {
+    SarimaCfg {
+        order: [0, 0, 0],
+        seasonal_order: [0, 0, 0, 0],
+        params: vec![],
+        estimate: Some(SarimaEstimate::default()),
+        ..sarima_cfg()
+    }
+}
+
+#[test]
+fn sarima_estimated() {
+    // The same contract with the parameters estimated: `n_eff` the plain
+    // sum (rule 8), the buffer and the run in the round trip, and the
+    // rings and the start what `clear_lags` starts again.
+    let r = probe_with(
+        Sarima::new(sarima_estimated_cfg()).unwrap(),
+        2,
+        Some(&Sarima::n_eff),
+    );
+    assert_eq!(r.kind, "sarima");
+    assert!(r.roundtrips);
+    assert!(!r.lags_are_a_no_op);
+}
+
+/// The ready count is every model's, 300 of 400 rows: a row before a
+/// target's start is accepted counts where the model names why that
+/// target waits (`Sarima::wait`), and the ready path itself must still
+/// carry a third of the stream.
+#[test]
+fn sarima_estimated_predict_is_the_step() {
+    let waits = |m: &Sarima, j: usize| m.wait(j).map(SarimaWait::name);
+    predict_is_the_step_naming_waits(
+        || {
+            Sarima::new(SarimaCfg {
+                min_weight: 0.0,
+                ..sarima_estimated_cfg()
+            })
+            .unwrap()
+        },
+        2,
+        false,
+        Some(&waits),
+    );
+}
+
+
+/// Two components of the probes' two features, full covariances, under the
+/// probes' half-life.
+fn gmm_cfg() -> GmmCfg {
+    GmmCfg {
+        decay: Decay::Halflife(HALFLIFE),
+        ..GmmCfg::new(K, 2, GmmCovariance::Full)
+    }
+}
+
+#[test]
+fn gmm() {
+    // A mixture, not a fit: no targets, three slots and a responsibility a
+    // component, and `n_eff` every learned row's weight, decayed (rule 8),
+    // before the start as after it.
+    for cov in [
+        GmmCovariance::Full,
+        GmmCovariance::Diag,
+        GmmCovariance::Spherical,
+        GmmCovariance::Tied,
+    ] {
+        let m = Gmm::new(GmmCfg {
+            covariance: cov,
+            ..gmm_cfg()
+        })
+        .unwrap();
+        assert_eq!(m.n_targets(), 0);
+        assert_eq!(m.n_features(), K);
+        assert_eq!(m.n_outputs(), 5);
+        let r = probe_with(m, 0, Some(&Gmm::n_eff));
+        assert_eq!(r.kind, "gmm");
+        assert_eq!(r.pred_len, r.n_outputs);
+        assert_eq!(r.n_eff[0], 0.0);
+        assert_eq!(r.n_eff[1], 1.0);
+        assert!((r.n_eff[2] - (0.5f64.powf(1.0 / HALFLIFE) + 1.0)).abs() < 1e-12);
+        assert!((r.after_gap - (r.before_gap * 0.5f64.powi(10) + 1.0)).abs() < 1e-9);
+        assert!(r.roundtrips);
+    }
+}
+
+#[test]
+fn gmm_predict_is_the_step() {
+    // One component: the probes' two independent columns of one spread hold
+    // no two clusters, so a mixture of two never starts on them, by design
+    // (the start's BIC condition); `cluster/gmm_tests.rs` holds two
+    // components on separated streams.
+    let one = || GmmCfg {
+        n_components: 1,
+        ..gmm_cfg()
+    };
+    predict_is_the_step_without_the_step(|| Gmm::new(one()).unwrap(), 0, false);
+    predict_is_the_step_without_the_step(
+        || {
+            Gmm::new(GmmCfg {
+                covariance: GmmCovariance::Diag,
+                min_weight: 3.0,
+                ..one()
+            })
+            .unwrap()
+        },
+        0,
+        false,
+    );
 }

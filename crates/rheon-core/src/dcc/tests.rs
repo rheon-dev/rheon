@@ -99,8 +99,8 @@ fn cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
         margins: None,
         params,
         decay: Decay::Halflife(f64::INFINITY),
-        start_rows: DCC_START_ROWS,
-        start_span: None,
+        warm_rows: DCC_WARM_ROWS,
+        warm_span: None,
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -136,7 +136,7 @@ fn the_reported_correlation_is_the_recursion_written_longhand() {
         let mut m = Dcc::new(cfg(k, asym, Some(params.clone()))).unwrap();
         let got = run(&mut m, &rows);
         // longhand
-        let n0 = DCC_START_ROWS;
+        let n0 = DCC_WARM_ROWS;
         let mean = |f: &dyn Fn(&[f64], usize, usize) -> f64, upto: usize| -> Vec<f64> {
             let mut out = vec![0.0; k * k];
             for i in 0..k {
@@ -342,7 +342,7 @@ fn given_parameters_are_held_in_the_set() {
             .is_ok()
     );
     let past = cfg(2, false, Some(vec![0.5, PERSISTENCE_CAP - 0.5 + 1e-12])).validate();
-    assert!(past.unwrap_err().contains("a + b must be at most"));
+    assert!(past.unwrap_err().contains("alpha + beta must be at most"));
     assert!(
         cfg(2, true, Some(vec![0.1, 0.8]))
             .validate()
@@ -368,7 +368,7 @@ fn adcc_at_g_zero_is_dcc() {
     }
 }
 
-/// The start fires on its row, not one before, at any `start_rows` from 1
+/// The start fires on its row, not one before, at any `warm_rows` from 1
 /// (0 refused): with the parameters given there is nothing to identify. The
 /// floor `min_weight` either side.
 #[test]
@@ -378,25 +378,25 @@ fn the_start_and_the_floor_hold_at_their_edges() {
     // the condition and not a floor
     for (start, first) in [(1, 2), (2, 2), (37, 37)] {
         let mut c = cfg(2, false, Some(vec![0.05, 0.9]));
-        c.start_rows = start;
+        c.warm_rows = start;
         let mut m = Dcc::new(c.clone()).unwrap();
         let out = run(&mut m, &rows);
         assert!(out[first - 1][0].is_nan(), "{start}");
         assert!(out[first][0].is_finite(), "{start}");
     }
     let mut c = cfg(2, false, None);
-    c.start_rows = 0;
+    c.warm_rows = 0;
     assert!(
         c.validate()
             .unwrap_err()
-            .contains("start_rows must be at least 1")
+            .contains("warm_rows must be at least 1")
     );
-    c.start_rows = 1;
+    c.warm_rows = 1;
     assert!(c.validate().is_ok());
     // min_weight: the row whose weight before it is the floor reports, the
     // one before it does not
     let mut c = cfg(2, false, Some(vec![0.05, 0.9]));
-    c.start_rows = 50;
+    c.warm_rows = 50;
     c.min_weight = 60.0;
     let mut m = Dcc::new(c).unwrap();
     let out = run(&mut m, &rows);
@@ -420,7 +420,7 @@ fn qbar_of(k: usize, n: usize, s: &mut u64) -> Vec<f64> {
 /// and its last pivot is an exact 0 computed with rounding: refused on
 /// every seed, where `s > 0` once passed some (k = 4, two rows). One row
 /// more spans, and is taken on every seed. With the parameters given and
-/// `start_rows = 1` the start tries at 1, 2, 4 and 8 rows, keeping the
+/// `warm_rows = 1` the start tries at 1, 2, 4 and 8 rows, keeping the
 /// buffer while it lacks rank, so the first report is at the first of
 /// those that holds `k` rows: k = 5 and 8 once cycled at 1, 2 and 4 rows
 /// for ever, or started on a rank-4 target. Two series the same, with
@@ -445,7 +445,7 @@ fn a_target_short_of_rank_is_refused_whatever_its_rounding() {
                 .map(|_| (0..k).map(|_| normal(&mut s)).collect())
                 .collect();
             let mut c = cfg(k, false, Some(vec![0.05, 0.9]));
-            c.start_rows = 1;
+            c.warm_rows = 1;
             let mut m = Dcc::new(c).unwrap();
             let out = run(&mut m, &rows);
             let first = out.iter().position(|p| p[0].is_finite());
@@ -455,7 +455,7 @@ fn a_target_short_of_rank_is_refused_whatever_its_rounding() {
     let mut s = 3;
     for params in [None, Some(vec![0.05, 0.9])] {
         let mut c = cfg(3, false, params);
-        c.start_rows = 20;
+        c.warm_rows = 20;
         let mut m = Dcc::new(c).unwrap();
         for _ in 0..600 {
             let (x, y) = (normal(&mut s), normal(&mut s));
@@ -487,9 +487,9 @@ fn a_start_reports_only_a_recursion_its_rows_identify() {
         let out = run(&mut m, &rows);
         let first = out.iter().position(|p| p[0].is_finite()).unwrap();
         assert!(
-            first >= DCC_START_ROWS
-                && first % DCC_START_ROWS == 0
-                && (first / DCC_START_ROWS).is_power_of_two(),
+            first >= DCC_WARM_ROWS
+                && first % DCC_WARM_ROWS == 0
+                && (first / DCC_WARM_ROWS).is_power_of_two(),
             "{asym}: started at {first}"
         );
         assert!(out[..first].iter().all(|p| p[0].is_nan()));
@@ -504,7 +504,7 @@ fn a_start_reports_only_a_recursion_its_rows_identify() {
         for seed in [1u64, 2, 3] {
             let null = adcc_stream(3, 4000, [0.0, 0.0, 0.0], 0.5, None, seed);
             let mut c = cfg(3, asym, None);
-            c.start_rows = 300;
+            c.warm_rows = 300;
             let mut m = Dcc::new(c).unwrap();
             let mut waits = 0;
             for (t, z) in null.iter().enumerate() {
@@ -632,7 +632,7 @@ fn the_state_is_bounded_by_its_formula_and_the_cap() {
             assert_eq!(m.bytes(), c.stage_bytes() + 32);
             assert_eq!(
                 c.peak_bytes(),
-                c.stage_bytes() + 32 + DCC_START_ROWS as u64 * 8 * (k + 2)
+                c.stage_bytes() + 32 + DCC_WARM_ROWS as u64 * 8 * (k + 2)
             );
         }
     }
@@ -669,10 +669,10 @@ fn a_save_and_load_continues_to_the_bit() {
         dist: GarchDist::Normal,
         truncation: None,
         variance_targeting: false,
-        start_rows: 2000,
-        start_span: None,
+        warm_rows: 2000,
+        warm_span: None,
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
@@ -728,10 +728,10 @@ fn the_margins_are_the_garch_models() {
         dist: GarchDist::Normal,
         truncation: None,
         variance_targeting: false,
-        start_rows: 1000,
-        start_span: None,
+        warm_rows: 1000,
+        warm_span: None,
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
@@ -756,9 +756,9 @@ fn the_margins_are_the_garch_models() {
     let from = rho_from.unwrap();
     let stage_rows = from - 1000;
     assert!(
-        stage_rows >= DCC_START_ROWS
-            && stage_rows % DCC_START_ROWS == 0
-            && (stage_rows / DCC_START_ROWS).is_power_of_two(),
+        stage_rows >= DCC_WARM_ROWS
+            && stage_rows % DCC_WARM_ROWS == 0
+            && (stage_rows / DCC_WARM_ROWS).is_power_of_two(),
         "{from}"
     );
     assert!((m.coefficients()[1] - 0.92).abs() < 0.1);
@@ -780,10 +780,10 @@ fn a_margin_with_no_fourth_moment_is_said_once() {
         dist: GarchDist::T,
         truncation: None,
         variance_targeting: false,
-        start_rows: 2000,
-        start_span: None,
+        warm_rows: 2000,
+        warm_span: None,
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
@@ -806,7 +806,7 @@ fn a_margin_with_no_fourth_moment_is_said_once() {
     }
     assert_eq!(said, 1);
     // t(10): not said
-    gcfg.start_rows = 2000;
+    gcfg.warm_rows = 2000;
     let mut c = cfg(k, false, None);
     c.margins = Some(gcfg);
     let mut m = Dcc::new(c).unwrap();
@@ -896,7 +896,7 @@ fn a_start_on_the_clock_closes_at_its_span_and_holds_the_cap() {
     let rows = adcc_stream(2, 400, [0.04, 0.92, 0.0], 0.4, None, 2);
     // given parameters: the span alone decides where the start closes
     let mut c = cfg(2, false, Some(vec![0.05, 0.9]));
-    c.start_span = Some(99.5);
+    c.warm_span = Some(99.5);
     let mut m = Dcc::new(c.clone()).unwrap();
     let mut opened = None;
     for (t, z) in rows.iter().enumerate() {
@@ -911,7 +911,7 @@ fn a_start_on_the_clock_closes_at_its_span_and_holds_the_cap() {
     // the cap: past half warned once, past the cap stopped
     let fixed = c.stage_bytes() + 32;
     c.max_state_bytes = Some(fixed + 100 * c.row_bytes());
-    c.start_span = Some(1e9);
+    c.warm_span = Some(1e9);
     let mut m = Dcc::new(c).unwrap();
     let mut warned = 0;
     for (t, z) in rows.iter().enumerate() {
@@ -958,7 +958,7 @@ fn a_degenerate_start_begins_again() {
     for params in [None, Some(vec![0.05, 0.9])] {
         let mut m = Dcc::new({
             let mut c = cfg(2, false, params);
-            c.start_rows = 50;
+            c.warm_rows = 50;
             c
         })
         .unwrap();
@@ -985,17 +985,17 @@ fn a_degenerate_start_begins_again() {
 fn with_margins_predict_is_the_step() {
     let rows = garch_returns(&adcc_stream(2, 3000, [0.04, 0.92, 0.0], 0.5, None, 29));
     let mut c = cfg(2, false, None);
-    c.start_rows = 200;
+    c.warm_rows = 200;
     c.margins = Some(GarchCfg {
         n_targets: 2,
         vol: GarchVol::Gjr,
         dist: GarchDist::T,
         truncation: None,
         variance_targeting: false,
-        start_rows: 1000,
-        start_span: None,
+        warm_rows: 1000,
+        warm_span: None,
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
@@ -1031,13 +1031,13 @@ fn with_margins_predict_is_the_step() {
 /// row leaving as each new one comes, each try on rows the last did not
 /// see; it is never cleared, never past the cap and never refused, and the
 /// wait is named on every row after the first try. A stream that its first
-/// few hundred rows do not identify, at `start_rows = 100`, is identified
-/// once its buffer holds enough rows, past four times `start_rows`, where a
+/// few hundred rows do not identify, at `warm_rows = 100`, is identified
+/// once its buffer holds enough rows, past four times `warm_rows`, where a
 /// cap of two refits once cleared it at 400 rows and began again.
 #[test]
 fn a_start_waits_on_its_evidence_bounded_by_the_cap_alone() {
     let mut c = cfg(3, false, None);
-    c.start_rows = 100;
+    c.warm_rows = 100;
     c.max_state_bytes = Some(c.stage_bytes() + 32 + 700 * c.row_bytes());
     let null = adcc_stream(3, 6000, [0.0, 0.0, 0.0], 0.5, None, 4);
     let mut m = Dcc::new(c.clone()).unwrap();
@@ -1151,16 +1151,16 @@ fn the_estimate_under_a_decay_finds_the_truth() {
 /// well-localized start.
 #[test]
 fn adaptive_start_and_kish_and_se_gate_hold() {
-    assert_eq!(default_dcc_start_rows(2, false), 64);
-    assert_eq!(default_dcc_start_rows(32, true), 64);
-    assert_eq!(default_dcc_start_rows(33, false), 128);
-    assert_eq!(default_dcc_start_rows(65, true), 256);
+    assert_eq!(default_dcc_warm_rows(2, false), 64);
+    assert_eq!(default_dcc_warm_rows(32, true), 64);
+    assert_eq!(default_dcc_warm_rows(33, false), 128);
+    assert_eq!(default_dcc_warm_rows(65, true), 256);
 
     // Concentrated weights: 64 rows have n_kish ≈ 1.0001 <= k = 3, so fitting
     // withholds as not_identified even though Q̄ is numerically positive definite.
     let rows = adcc_stream(3, 128, [0.05, 0.90, 0.0], 0.5, None, 71);
     let mut c = cfg(3, false, None);
-    c.start_rows = 64;
+    c.warm_rows = 64;
     let mut m = Dcc::new(c).unwrap();
     for (t, z) in rows[..64].iter().enumerate() {
         let w = if t == 0 { 1e6 } else { 1.0 };
@@ -1169,12 +1169,12 @@ fn adaptive_start_and_kish_and_se_gate_hold() {
     }
     assert!(!m.started() && m.no_effect(), "n_kish <= k must withhold");
 
-    // Adaptive doubling from default_dcc_start_rows starts cleanly before 500
-    // on a well-identified stream, while an explicit start_rows override stands.
+    // Adaptive doubling from default_dcc_warm_rows starts cleanly before 500
+    // on a well-identified stream, while an explicit warm_rows override stands.
     let long = adcc_stream(3, 1200, [0.05, 0.90, 0.04], 0.5, None, 73);
     for asym in [false, true] {
         let mut c = cfg(3, asym, None);
-        c.start_rows = default_dcc_start_rows(3, asym);
+        c.warm_rows = default_dcc_warm_rows(3, asym);
         let mut m = Dcc::new(c).unwrap();
         let out = run(&mut m, &long);
         let first = out.iter().position(|p| p[0].is_finite()).unwrap();
@@ -1191,7 +1191,7 @@ fn adaptive_start_and_kish_and_se_gate_hold() {
     // streams with power-of-two weight invariance.
     let t5_rows = adcc_stream(3, 2200, [0.05, 0.90, 0.0], 0.5, Some(5.0), 79);
     let mut c_adapt = cfg(3, false, None);
-    c_adapt.start_rows = default_dcc_start_rows(3, false);
+    c_adapt.warm_rows = default_dcc_warm_rows(3, false);
     c_adapt.adaptive_start = true;
     let mut m_a = Dcc::new(c_adapt.clone()).unwrap();
     let rt: State = rmp_serde::from_slice(&rmp_serde::to_vec(&m_a.state()).unwrap()).unwrap();
@@ -1216,12 +1216,12 @@ fn adaptive_start_and_kish_and_se_gate_hold() {
 /// Atomic cap checks in `Dcc::step_into`:
 /// - Margin `g_total == g.cfg().cap()` is admitted (`>` not `>=`), while
 ///   `g_total > g.cfg().cap()` records exact `g_total + stage_bytes + 32 + 8 * stage.buffer.len()`.
-/// - `learns && !started && start_span.is_some() && tried == 0` refuses breach on zero-weight rows.
+/// - `learns && !started && warm_span.is_some() && tried == 0` refuses breach on zero-weight rows.
 /// - `margins: None` checks `y.len() >= k && y[..k].iter().all(finite)` (not `||`).
 /// - `margins: Some(g)` checks `m.pred[2 * j + 1]` (std resid), not `m.pred[2 * j]` (variance).
 #[test]
 fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
-    // 1. Margins with `start_span`: exact cap boundary `g_total == g.cfg().cap()` admitted;
+    // 1. Margins with `warm_span`: exact cap boundary `g_total == g.cfg().cap()` admitted;
     //    `g_total > g.cfg().cap()` records exact `with = g_total + stage_bytes + 32 + 8 * buf_len`.
     let g_base = GarchCfg {
         n_targets: 2,
@@ -1229,10 +1229,10 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
         dist: GarchDist::Normal,
         truncation: None,
         variance_targeting: false,
-        start_rows: 1000,
-        start_span: Some(100.0),
+        warm_rows: 1000,
+        warm_span: Some(100.0),
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
@@ -1240,7 +1240,7 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
     };
     let mut c = cfg(2, false, None);
     c.margins = Some(g_base);
-    c.start_span = Some(100.0);
+    c.warm_span = Some(100.0);
     // Size cap so margins' own cap (`dcc.cap() - stage_bytes - 32`) fits exactly 3 buffered rows per target.
     let probe = Dcc::new(c.clone()).unwrap();
     let m_cap_3 = Garch::state_bytes(probe.margins.as_ref().unwrap().cfg(), 3);
@@ -1277,9 +1277,9 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
     m_breach.step(&[], &[Some(0.5), Some(-0.5)], 1.0, 1.0);
     assert_eq!(m_breach.state_over_cap(), Some((expected_with, dcc_cap)));
 
-    // 2. `margins: None`, `start_span: Some(100.0)`: cap fits exactly 3 rows in `stage`.
+    // 2. `margins: None`, `warm_span: Some(100.0)`: cap fits exactly 3 rows in `stage`.
     let mut c_none = cfg(2, false, None);
-    c_none.start_span = Some(100.0);
+    c_none.warm_span = Some(100.0);
     let cap_none = c_none.stage_bytes() + 32 + 3 * c_none.row_bytes();
     c_none.max_state_bytes = Some(cap_none);
     let mut m_none = Dcc::new(c_none).unwrap();
@@ -1313,16 +1313,16 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
         dist: GarchDist::Normal,
         truncation: None,
         variance_targeting: false,
-        start_rows: 100,
-        start_span: None,
+        warm_rows: 100,
+        warm_span: None,
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
         adaptive_start: false,
     });
-    c_ms.start_span = Some(10_000.0);
+    c_ms.warm_span = Some(10_000.0);
     let mut m_ms = Dcc::new(c_ms).unwrap();
     let mut t_step = 0usize;
     for z in &rows_ms {
@@ -1335,7 +1335,7 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
     }
     assert!(
         m_ms.stage.rows(m_ms.cfg()) >= 2 && !m_ms.started(),
-        "margins must have started while DCC is still in its start_span"
+        "margins must have started while DCC is still in its warm_span"
     );
     // Pin cap to current `bytes()` so any usable positive-weight row would exceed cap (`with > cap`).
     let cap_ms = m_ms.bytes();

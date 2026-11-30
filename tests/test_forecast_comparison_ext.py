@@ -107,8 +107,10 @@ def test_special_functions_match_mpmath_and_scipy():
     ],
 )
 @pytest.mark.parametrize("lags", [0, 3])
-@pytest.mark.parametrize("hln", [False, True])
-def test_diebold_mariano_matches_oracle_across_losses_hln_t_and_alternatives(loss_kw, lags, hln):
+@pytest.mark.parametrize("harvey_correction", [False, True])
+def test_diebold_mariano_matches_oracle_across_losses_hln_t_and_alternatives(
+    loss_kw, lags, harvey_correction
+):
     """Extended ``diebold_mariano`` matches ``dieboldmariano.dm_test`` across
     squared, absolute, pinball, and linex losses, HLN correction, t reference,
     and one-sided alternatives."""
@@ -133,17 +135,44 @@ def test_diebold_mariano_matches_oracle_across_losses_hln_t_and_alternatives(los
         return math.exp(a * e) - a * e - 1.0
 
     got_two = rp.eval.diebold_mariano(
-        df, a="a", b="b", lags=lags, hln=hln, reference="t", alternative="two-sided", **loss_kw
+        df,
+        a="a",
+        b="b",
+        lags=lags,
+        harvey_correction=harvey_correction,
+        reference="t",
+        alternative="two-sided",
+        **loss_kw,
     )
     got_gt = rp.eval.diebold_mariano(
-        df, a="a", b="b", lags=lags, hln=hln, reference="t", alternative="greater", **loss_kw
+        df,
+        a="a",
+        b="b",
+        lags=lags,
+        harvey_correction=harvey_correction,
+        reference="t",
+        alternative="greater",
+        **loss_kw,
     )
     got_lt = rp.eval.diebold_mariano(
-        df, a="a", b="b", lags=lags, hln=hln, reference="t", alternative="less", **loss_kw
+        df,
+        a="a",
+        b="b",
+        lags=lags,
+        harvey_correction=harvey_correction,
+        reference="t",
+        alternative="less",
+        **loss_kw,
     )
     # Note: dm_test sign is loss_a - loss_b, opposite to Rheon's loss_b - loss_a.
     want_stat, want_p2 = dm_test(
-        y, fa, fb, loss=lf, h=lags + 1, harvey_correction=hln, variance_estimator="bartlett"
+        y,
+        fa,
+        fb,
+        loss=lf,
+        h=lags + 1,
+        harvey_correction=harvey_correction,
+        variance_estimator="bartlett",
     )
     _, want_p_gt = dm_test(
         y,
@@ -151,7 +180,7 @@ def test_diebold_mariano_matches_oracle_across_losses_hln_t_and_alternatives(los
         fb,
         loss=lf,
         h=lags + 1,
-        harvey_correction=hln,
+        harvey_correction=harvey_correction,
         one_sided=True,
         variance_estimator="bartlett",
     )
@@ -166,24 +195,32 @@ def test_diebold_mariano_matches_oracle_across_losses_hln_t_and_alternatives(los
 
     # Streaming LazyFrame matches DataFrame
     lazy_two = rp.eval.diebold_mariano(
-        df.lazy(), a="a", b="b", lags=lags, hln=hln, reference="t", **loss_kw
+        df.lazy(),
+        a="a",
+        b="b",
+        lags=lags,
+        harvey_correction=harvey_correction,
+        reference="t",
+        **loss_kw,
     )
     assert np.isclose(lazy_two["dm"][0], got_two["dm"][0], rtol=1e-11)
     assert np.isclose(lazy_two["p_value"][0], got_two["p_value"][0], rtol=1e-11)
 
 
 def test_diebold_mariano_callable_loss_half_life_hln_and_refusals():
-    """Callable loss works; ``hln=True`` works beside ``half_life``; illegal
+    """Callable loss works; ``harvey_correction=True`` works beside ``half_life``; illegal
     option combinations are refused."""
     df = _two_spec_frame(seed=51, n=200)
     built_in = rp.eval.diebold_mariano(df, a="a", b="b", loss="absolute")
     custom = rp.eval.diebold_mariano(df, a="a", b="b", loss=lambda e: e.abs())
     assert built_in.equals(custom)
 
-    # half_life + hln=True works on both DataFrame and LazyFrame
-    ew_df = rp.eval.diebold_mariano(df, a="a", b="b", lags=2, half_life=30.0, hln=True)
+    # half_life + harvey_correction=True works on both DataFrame and LazyFrame
+    ew_df = rp.eval.diebold_mariano(
+        df, a="a", b="b", lags=2, half_life=30.0, harvey_correction=True
+    )
     ew_lf = rp.eval.diebold_mariano(
-        df.lazy(), a="a", b="b", lags=2, half_life=30.0, hln=True
+        df.lazy(), a="a", b="b", lags=2, half_life=30.0, harvey_correction=True
     ).collect()
     assert np.allclose(
         ew_df["diebold_mariano"].struct.field("dm_y").drop_nulls().to_numpy(),

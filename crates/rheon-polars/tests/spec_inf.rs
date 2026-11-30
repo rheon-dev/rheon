@@ -239,7 +239,7 @@ const SINCE_2_0: [(&str, &str, &str); 28] = [
         "var_power",
     ),
     ("", "type = \"glm\"\nridge = {}", "ridge"),
-    ("", "type = \"glm\"\nstep_cap = {}", "step_cap"),
+    ("", "type = \"glm\"\nmax_step = {}", "max_step"),
     ("", "type = \"glm\"\nrefit_budget = {}", "refit_budget"),
     ("", "type = \"glm\"\nrefit_span = {}", "refit_span"),
     ("", "type = \"expectile\"\nexpectile = {}", "expectile"),
@@ -275,18 +275,18 @@ const SINCE_2_0: [(&str, &str, &str); 28] = [
     ),
     (
         "features = []",
-        "type = \"garch\"\nstart_span = {}",
-        "start_span",
+        "type = \"garch\"\nwarm_span = {}",
+        "warm_span",
     ),
     (
         "targets = [\"y\", \"x0\"]\nfeatures = []\nhalf_life = 50.0",
-        "type = \"dcc\"\nmargin_start_span = {}",
-        "margin_start_span",
+        "type = \"dcc\"\nmargin_warm_span = {}",
+        "margin_warm_span",
     ),
     (
         "targets = [\"y\", \"x0\"]\nfeatures = []\nhalf_life = 50.0",
-        "type = \"dcc\"\nstart_span = {}",
-        "start_span",
+        "type = \"dcc\"\nwarm_span = {}",
+        "warm_span",
     ),
     (
         "features = [\"x0\"]\nclock = \"t\"\ngap_cap = 10.0",
@@ -360,7 +360,7 @@ fn nan_is_refused_by_name_in_every_setting_added_since_2_0() {
 
 /// Where `inf` names a limit among them: no cap on `glm`'s step, no bound
 /// on its refits' rows.
-const SINCE_2_0_INF_TAKEN: [&str; 2] = ["step_cap", "refit_budget"];
+const SINCE_2_0_INF_TAKEN: [&str; 2] = ["max_step", "refit_budget"];
 
 #[test]
 fn inf_is_refused_by_name_in_every_setting_added_since_2_0_that_it_names_nothing() {

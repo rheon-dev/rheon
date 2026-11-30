@@ -17,7 +17,7 @@
 use crate::bocpd::{Bocpd, BocpdCfg, BocpdEmission};
 use crate::cluster::{KMeans, KMeansCfg, SeedRule};
 use crate::corrchange::{ChangeNorm, CorrChange, CorrChangeCfg, CorrChangeKind};
-use crate::dcc::{DCC_START_ROWS, Dcc, DccCfg};
+use crate::dcc::{DCC_WARM_ROWS, Dcc, DccCfg};
 use crate::ddsketch_model::{DdSketchModel, DdSketchModelCfg};
 use crate::ewm_moments::{EwmMoments, EwmMomentsCfg, Leg, MomentKind, MomentTerm};
 use crate::expectile::{Expectile, ExpectileCfg};
@@ -28,7 +28,7 @@ use crate::hawkes::{Hawkes, HawkesCfg};
 use crate::hmm::{Hmm, HmmCfg, HmmCovariance};
 use crate::isotonic::{Isotonic, IsotonicCfg, OutOfBounds};
 use crate::power_variation::{PowerVariation, PowerVariationCfg, PvTerm, PvTermKind};
-use crate::realized::{DEFAULT_LM_CONFIDENCE, Realized, RealizedCfg};
+use crate::realized::{DEFAULT_LM_ALPHA, Realized, RealizedCfg};
 use crate::robust::{HuberScale, Robust, RobustCfg, RobustLoss};
 use crate::sgd::{LearningRate, Sgd, SgdCfg, SgdLoss};
 use crate::{Decay, OnlineModel, Stamp, Step, WindowClosed};
@@ -213,7 +213,7 @@ fn glm_refit_span_is_atomic() {
         min_weight: 0.0,
         refit_rows: 0,
         refit_clock: Some(1e9),
-        step_cap: f64::INFINITY,
+        max_step: f64::INFINITY,
         max_state_bytes: Some(cap),
         adaptive_refit: false,
     };
@@ -603,11 +603,11 @@ fn robust_refit_span_is_atomic() {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Garch (`start_span`, multi-target partial update + `own` + `w_sum`)
+// 5. Garch (`warm_span`, multi-target partial update + `own` + `w_sum`)
 // ---------------------------------------------------------------------------
 
 #[test]
-fn garch_start_span_is_atomic() {
+fn garch_warm_span_is_atomic() {
     let base = GarchCfg {
         n_inputs: 0,
         n_targets: 2,
@@ -615,10 +615,10 @@ fn garch_start_span_is_atomic() {
         dist: GarchDist::Normal,
         truncation: None,
         variance_targeting: false,
-        start_rows: 500,
-        start_span: Some(1e9),
+        warm_rows: 500,
+        warm_span: Some(1e9),
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -657,11 +657,11 @@ fn garch_start_span_is_atomic() {
 }
 
 // ---------------------------------------------------------------------------
-// 6. Dcc (`start_span`, standalone AND with GARCH margins)
+// 6. Dcc (`warm_span`, standalone AND with GARCH margins)
 // ---------------------------------------------------------------------------
 
 #[test]
-fn dcc_start_span_is_atomic() {
+fn dcc_warm_span_is_atomic() {
     // Case A: standalone DCC (`margins = None`), with decay so `pending` & `w_sum`
     // would visibly move if mutated before `admit`.
     let base = DccCfg {
@@ -670,8 +670,8 @@ fn dcc_start_span_is_atomic() {
         margins: None,
         params: Some(vec![0.05, 0.9]),
         decay: Decay::Lam(0.95),
-        start_rows: DCC_START_ROWS,
-        start_span: Some(1e9),
+        warm_rows: DCC_WARM_ROWS,
+        warm_span: Some(1e9),
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -704,7 +704,7 @@ fn dcc_start_span_is_atomic() {
         },
     );
 
-    // Case B: DCC with GARCH margins whose own `start_span` hits the cap.
+    // Case B: DCC with GARCH margins whose own `warm_span` hits the cap.
     let margin = GarchCfg {
         n_inputs: 0,
         n_targets: 2,
@@ -712,10 +712,10 @@ fn dcc_start_span_is_atomic() {
         dist: GarchDist::Normal,
         truncation: None,
         variance_targeting: false,
-        start_rows: 500,
-        start_span: Some(1e9),
+        warm_rows: 500,
+        warm_span: Some(1e9),
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -726,8 +726,8 @@ fn dcc_start_span_is_atomic() {
         margins: Some(margin.clone()),
         params: Some(vec![0.05, 0.9]),
         decay: Decay::Lam(0.95),
-        start_rows: DCC_START_ROWS,
-        start_span: Some(1e9),
+        warm_rows: DCC_WARM_ROWS,
+        warm_span: Some(1e9),
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -762,7 +762,7 @@ fn dcc_start_span_is_atomic() {
         },
     );
 
-    // Case C: DCC with started GARCH margins whose stage `start_span` hits the cap.
+    // Case C: DCC with started GARCH margins whose stage `warm_span` hits the cap.
     // If stage breaches, `margins` MUST NOT have stepped!
     let mut s = 17u64;
     let (mut v0, mut v1) = (1.0f64, 1.0f64);
@@ -784,10 +784,10 @@ fn dcc_start_span_is_atomic() {
         dist: GarchDist::Normal,
         truncation: None,
         variance_targeting: false,
-        start_rows: 300,
-        start_span: None,
+        warm_rows: 300,
+        warm_span: None,
         horizons: Vec::new(),
-        max_horizon_work: None,
+        max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -798,8 +798,8 @@ fn dcc_start_span_is_atomic() {
         margins: Some(margin_rows.clone()),
         params: Some(vec![0.05, 0.9]),
         decay: Decay::Lam(0.95),
-        start_rows: DCC_START_ROWS,
-        start_span: Some(1e9),
+        warm_rows: DCC_WARM_ROWS,
+        warm_span: Some(1e9),
         min_weight: 0.0,
         max_state_bytes: None,
         adaptive_start: false,
@@ -820,7 +820,7 @@ fn dcc_start_span_is_atomic() {
             break;
         }
     }
-    let idx = breach_idx.expect("stage start_span should hit cap once margins started");
+    let idx = breach_idx.expect("stage warm_span should hit cap once margins started");
     assert!(
         mc.margins().unwrap().started().iter().all(|&b| b),
         "margins must already be started so stage breach tests margins atomicity"
@@ -946,7 +946,7 @@ fn bocpd_warm_span_is_atomic() {
 }
 
 // ---------------------------------------------------------------------------
-// 9. KMeans (`warm_clock` / `start_span`)
+// 9. KMeans (`warm_clock` / `warm_span`)
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -1238,7 +1238,7 @@ fn ddsketch_model_cap_is_atomic() {
     // Case A: unbounded with decay, 2 targets.
     let mut probe = DdSketchModel::new(DdSketchModelCfg {
         n_targets: 2,
-        alpha: crate::EW_QUANTILE_ALPHA,
+        relative_accuracy: crate::EW_QUANTILE_ALPHA,
         levels: vec![0.4],
         window_rows: None,
         window_clock: None,
@@ -1257,7 +1257,7 @@ fn ddsketch_model_cap_is_atomic() {
     let cap_u = probe.bytes() + crate::ddsketch::Store::bucket_bytes(false);
     let mut mu = DdSketchModel::new(DdSketchModelCfg {
         n_targets: 2,
-        alpha: crate::EW_QUANTILE_ALPHA,
+        relative_accuracy: crate::EW_QUANTILE_ALPHA,
         levels: vec![0.4],
         window_rows: None,
         window_clock: None,
@@ -1296,7 +1296,7 @@ fn ddsketch_model_cap_is_atomic() {
     // row adds 2 brand-new buckets -> STILL breaches cap!).
     let base_w = DdSketchModelCfg {
         n_targets: 2,
-        alpha: crate::EW_QUANTILE_ALPHA,
+        relative_accuracy: crate::EW_QUANTILE_ALPHA,
         levels: vec![0.4],
         window_rows: None,
         window_clock: Some(5.0),
@@ -1556,7 +1556,7 @@ fn realized_window_clock_is_atomic() {
         window_clock: Some(10.0),
         closed: WindowClosed::Right,
         lm_window_rows: None,
-        lm_confidence: DEFAULT_LM_CONFIDENCE,
+        lm_alpha: DEFAULT_LM_ALPHA,
         max_state_bytes: None,
     };
     let cap = Realized::state_bytes(2, None, Some(4), true);

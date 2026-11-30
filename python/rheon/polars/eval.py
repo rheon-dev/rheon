@@ -1621,7 +1621,11 @@ def classification_metrics(
         (default 10; must be at least 1).
     ``compression``
         Merging t-digest compression parameter per class (default 200.0; must
-        be finite and at least 10.0).
+        be finite and at least 10.0). :func:`rheon.spec.tdigest` defaults to
+        100, whose rank error was measured at most 2.0e-3; this default is
+        200, which halves it (at most 9.3e-4, as that function's
+        documentation measures), because the digests rank every score to
+        give ROC-AUC and PR-AUC, for twice the state.
     ``max_state_bytes``
         Optional per-key byte budget (default 262,144; ceiling 64 MiB).
     ``chunk_size``
@@ -4498,7 +4502,7 @@ def _ew_test(
     stat: str,
     name: str,
     min_samples: int,
-    hln: bool = False,
+    harvey_correction: bool = False,
 ) -> pl.DataFrame: ...
 
 
@@ -4512,7 +4516,7 @@ def _ew_test(
     stat: str,
     name: str,
     min_samples: int,
-    hln: bool = False,
+    harvey_correction: bool = False,
 ) -> pl.LazyFrame: ...
 
 
@@ -4525,7 +4529,7 @@ def _ew_test(
     stat: str,
     name: str,
     min_samples: int,
-    hln: bool = False,
+    harvey_correction: bool = False,
 ) -> pl.DataFrame | pl.LazyFrame:
     """Per row, the same t statistic with each row before it weighed by
     ``λ^age``, ``λ = 0.5 ** (1 / half_life)``, one step per row that has a
@@ -4549,8 +4553,12 @@ def _ew_test(
     ``n_eff / (lags + 1) >= 4``.
     """
     if isinstance(df, pl.LazyFrame):
-        return _ew_query(df, values, keys, lags, half_life, stat, name, min_samples, hln)
-    return _ew_chunk(df, values, keys, lags, half_life, stat, name, min_samples, {}, hln)
+        return _ew_query(
+            df, values, keys, lags, half_life, stat, name, min_samples, harvey_correction
+        )
+    return _ew_chunk(
+        df, values, keys, lags, half_life, stat, name, min_samples, {}, harvey_correction
+    )
 
 
 def _ew_rounding(
@@ -4618,7 +4626,7 @@ def _ew_query(
     stat: str,
     name: str,
     min_samples: int,
-    hln: bool = False,
+    harvey_correction: bool = False,
 ) -> pl.LazyFrame:
     """:func:`_ew_test` over a query: a query of its rows with the record
     column added, read in one pass a chunk at a time when it runs.
@@ -4634,7 +4642,7 @@ def _ew_query(
     them. What it holds is one chunk, and per key and target ``lags``
     values and ``3 + 4 lags`` means and variances, not the query's rows."""
     schema = _ew_test(
-        _probe(lf), values, keys, lags, half_life, stat, name, min_samples, hln
+        _probe(lf), values, keys, lags, half_life, stat, name, min_samples, harvey_correction
     ).schema
     needed = set(keys).union(*(d.meta.root_names() for d in values.values()))
 
@@ -4643,7 +4651,16 @@ def _ew_query(
 
         def one(chunk: pl.DataFrame) -> pl.DataFrame:
             return _ew_chunk(
-                chunk, values, keys, lags, half_life, stat, name, min_samples, carry, hln
+                chunk,
+                values,
+                keys,
+                lags,
+                half_life,
+                stat,
+                name,
+                min_samples,
+                carry,
+                harvey_correction,
             )
 
         return one
@@ -4661,7 +4678,7 @@ def _ew_chunk(
     name: str,
     min_samples: int,
     carry: dict[str, tuple[pl.DataFrame, pl.DataFrame]],
-    hln: bool = False,
+    harvey_correction: bool = False,
 ) -> pl.DataFrame:
     """One chunk of :func:`_ew_query`, after the chunks whose counts, means,
     variances and last values ``carry`` holds per target; ``carry`` is
@@ -4818,7 +4835,7 @@ def _ew_chunk(
         # stream with tiny half_life (small n_eff) is properly withheld.
         live = (s > cut) & (n_eff >= float(min_samples)) & (df_nw >= float(_ROWS_PER_LAG))
         raw_stat = m * w1 / s.sqrt()
-        if hln:
+        if harvey_correction:
             raw_stat = raw_stat * hln_ew_factor_expr(w1, w2, lags)
         got = got.with_columns(pl.when(live).then(raw_stat).alias(out_col))
         base = base.join(got.select(idx, out_col), on=idx, how="left", maintain_order="left")
@@ -4905,7 +4922,7 @@ def diebold_mariano(
     quantile: float | None = None,
     linex_a: float | None = None,
     lags: int = 0,
-    hln: bool = False,
+    harvey_correction: bool = False,
     reference: Literal["normal", "t"] = "normal",
     alternative: Literal["two-sided", "greater", "less"] = "two-sided",
     group: str | Iterable[str] | None = None,
@@ -4928,7 +4945,7 @@ def diebold_mariano(
     quantile: float | None = None,
     linex_a: float | None = None,
     lags: int = 0,
-    hln: bool = False,
+    harvey_correction: bool = False,
     reference: Literal["normal", "t"] = "normal",
     alternative: Literal["two-sided", "greater", "less"] = "two-sided",
     group: str | Iterable[str] | None = None,
@@ -4951,7 +4968,7 @@ def diebold_mariano(
     quantile: float | None = None,
     linex_a: float | None = None,
     lags: int = 0,
-    hln: bool = False,
+    harvey_correction: bool = False,
     reference: Literal["normal", "t"] = "normal",
     alternative: Literal["two-sided", "greater", "less"] = "two-sided",
     group: str | Iterable[str] | None = None,
@@ -4974,7 +4991,7 @@ def diebold_mariano(
     quantile: float | None = None,
     linex_a: float | None = None,
     lags: int = 0,
-    hln: bool = False,
+    harvey_correction: bool = False,
     reference: Literal["normal", "t"] = "normal",
     alternative: Literal["two-sided", "greater", "less"] = "two-sided",
     group: str | Iterable[str] | None = None,
@@ -5041,6 +5058,12 @@ def diebold_mariano(
         5% on 15% of streams and ``lags=19`` on 21%, and on two rows
         ``lags=10`` read 11.7. The 4 is a rule of thumb; give a key many
         times ``lags`` rows.
+    ``harvey_correction``
+        ``True`` scales the statistic by Harvey, Leybourne and Newbold's
+        (1997) small-sample factor, which the ``dieboldmariano`` package
+        applies by default and R's ``dm.test`` always applies. Default
+        ``False``: the statistic is Diebold and Mariano's own. Read with
+        ``reference="t"``, as that paper does.
     ``group``
         :func:`seqtest`'s: the key columns to test each group apart.
     ``half_life``
@@ -5254,7 +5277,11 @@ def diebold_mariano(
     _frame(who, df, lazy=True)
     _check_min_samples(who, min_samples)
     hln_b, ref, alt = check_dm_options(
-        who, hln=hln, reference=reference, alternative=alternative, half_life=half_life
+        who,
+        harvey_correction=harvey_correction,
+        reference=reference,
+        alternative=alternative,
+        half_life=half_life,
     )
     probe = _probe(df)
     _check_columns(probe, who, group=group)
@@ -5267,7 +5294,9 @@ def diebold_mariano(
         _check_name(who, probe, name)
         return _ew_test(df, values, keys, lags, half_life, "dm", name, min_samples, hln_b)
     out = _hac_test(df, values, keys, lags, "dm", min_samples)
-    return apply_hln_and_pvalue(out, lags=lags, hln=hln_b, reference=ref, alternative=alt)
+    return apply_hln_and_pvalue(
+        out, lags=lags, harvey_correction=hln_b, reference=ref, alternative=alt
+    )
 
 
 @overload

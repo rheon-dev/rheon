@@ -211,13 +211,13 @@ def build_loss_diffs(
 def check_dm_options(
     who: str,
     *,
-    hln: object,
+    harvey_correction: object,
     reference: object,
     alternative: object,
     half_life: float | None,
 ) -> tuple[bool, Literal["normal", "t"], Literal["two-sided", "greater", "less"]]:
     """Validate the extended Diebold-Mariano options."""
-    hln_b = _check_bool(who, "hln", hln)
+    hln_b = _check_bool(who, "harvey_correction", harvey_correction)
     if not isinstance(reference, str) or reference not in _VALID_REFERENCES:
         msg = (
             f"{who}: reference must be one of {_VALID_REFERENCES}, but it is {reference!r}. "
@@ -258,13 +258,13 @@ def apply_hln_and_pvalue(
     out: pl.DataFrame,
     *,
     lags: int,
-    hln: bool,
+    harvey_correction: bool,
     reference: Literal["normal", "t"],
     alternative: Literal["two-sided", "greater", "less"],
 ) -> pl.DataFrame:
     """Apply optional Harvey-Leybourne-Newbold finite-sample scaling and
     compute ``p_value`` using the requested reference distribution and tail."""
-    if not hln and reference == "normal" and alternative == "two-sided":
+    if not harvey_correction and reference == "normal" and alternative == "two-sided":
         # Exact 2.0.0 path (0 ulp change).
         p = [
             None if z is None or math.isnan(z) else math.erfc(abs(z) / math.sqrt(2.0))
@@ -286,7 +286,7 @@ def apply_hln_and_pvalue(
             continue
         z = float(z_val)
         n = float(n_val)
-        if hln:
+        if harvey_correction:
             rad = (n + 1.0 - 2.0 * h + h * (h - 1.0) / n) / n
             if not (math.isfinite(rad) and rad > 0.0):
                 adj_dms.append(None)

@@ -42,7 +42,8 @@ pub struct FieldMeta {
     /// (docs/ENHANCEMENTS.md E56); `None` for every other field.
     pub lag: Option<usize>,
     /// The principal component an `ew_cov` `pc<j>_*` field is about, or a
-    /// `spectral` field's period, by its place in `periods`; `None` for
+    /// `spectral` field's period, by its place in `periods`, or the
+    /// mixture component a `gmm` `p_<j>` is about; `None` for
     /// every other field.
     pub component: Option<usize>,
     /// The hidden state an `hmm` posterior is about, `filtered_state<s>`
@@ -160,7 +161,7 @@ pub(super) enum Source {
     SmoothedStateList(usize),
     SmoothedForList(usize),
     LamSelected(usize),
-    /// `weight_<target>` under `emit_target_weight`: the weight the
+    /// `weight_sum_<target>` under `emit_target_weight`: the weight the
     /// target's `min_weight` gate read, per instance and target, laid out
     /// like `LamSelected` in the `target_weight` buffer (docs/PLAN.md task
     /// 568).
@@ -341,13 +342,13 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
     ) {
         return Vec::new();
     }
-    // dcc's `coef` is its parameters, `a`, `b` and the asymmetric model's
-    // `g`, one slot each and no target: `coef_a`.
+    // dcc's `coef` is its parameters, `alpha`, `beta` and the asymmetric
+    // model's `gamma`, one slot each and no target: `coef_alpha`.
     if let crate::ModelKind::Dcc { asymmetric, .. } = &spec.model {
         let names: &[&str] = if asymmetric.unwrap_or(false) {
-            &["a", "b", "g"]
+            &["alpha", "beta", "gamma"]
         } else {
-            &["a", "b"]
+            &["alpha", "beta"]
         };
         let mut out = Vec::new();
         for (suffix, d) in spec.decays().expect("validated") {
@@ -444,6 +445,14 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
                 ..slot(format!("cluster{j}"))
             })
             .collect(),
+        // One slot per component, its index in `cluster` as `kmeans`'
+        // centres are.
+        crate::ModelKind::Gmm(g) => (0..g.n_components)
+            .map(|j| Slot {
+                cluster: Some(j),
+                ..slot(format!("component{j}"))
+            })
+            .collect(),
         // One slot per hidden state, named as `kmeans` names its centres.
         crate::ModelKind::Hmm { k, .. } => (0..*k)
             .map(|j| Slot {
@@ -513,6 +522,24 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             t.extend(spec.targets.iter().map(|s| format!("lag{l}_{s}")));
         }
         t
+    } else if let crate::ModelKind::Sarima {
+        order,
+        seasonal_order,
+        ..
+    } = &spec.model
+    {
+        // statsmodels' `SARIMAX(...).param_names`: the features, `ar.L<i>`,
+        // `ma.L<i>`, `ar.S.L<s i>`, `ma.S.L<s i>`, then `sigma2`
+        // (`Sarima::coefficients`).
+        let [p, _, q] = *order;
+        let [sp, _, sq, s] = seasonal_order.unwrap_or([0; 4]);
+        let mut t = spec.features.clone();
+        t.extend((1..=p).map(|i| format!("ar.L{i}")));
+        t.extend((1..=q).map(|i| format!("ma.L{i}")));
+        t.extend((1..=sp).map(|i| format!("ar.S.L{}", s * i)));
+        t.extend((1..=sq).map(|i| format!("ma.S.L{}", s * i)));
+        t.push("sigma2".to_string());
+        t
     } else if let crate::ModelKind::Ar { lags, .. } = &spec.model {
         // The constant, each lag, then the features: `Ar::coefficients`.
         let mut t = Vec::with_capacity(spec.features.len() + 1);
@@ -521,6 +548,23 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
         }
         t.extend(lags.lags().iter().map(|l| format!("lag{l}")));
         t.extend(spec.features.iter().cloned());
+        t
+    } else if let crate::ModelKind::Gmm(g) = &spec.model {
+        // The weight, the mean, then the covariance packed as
+        // `Gmm::coefficients` packs it: the upper triangle by rows (tied's
+        // shared one on every component), the variances, or the one.
+        let f = &spec.features;
+        let mut t = vec!["weight".to_string()];
+        t.extend(f.iter().cloned());
+        match g.covariance_type.as_deref() {
+            Some("diag") => t.extend(f.iter().map(|a| format!("var_{a}"))),
+            Some("spherical") => t.push("var".to_string()),
+            _ => {
+                for (i, a) in f.iter().enumerate() {
+                    t.extend(f[i..].iter().map(|b| format!("cov_{a}_{b}")));
+                }
+            }
+        }
         t
     } else if matches!(
         spec.model,
@@ -792,7 +836,7 @@ pub fn output_index(spec: &Spec) -> Vec<FieldMeta> {
                 if spec.emit_target_weight {
                     for (t_i, t) in spec.targets.iter().enumerate() {
                         fields.push(like(
-                            FieldMeta::new(format!("weight_{t}{suffix}"), "weight")
+                            FieldMeta::new(format!("weight_sum_{t}{suffix}"), "weight_sum")
                                 .target(t)
                                 .src(Source::TargetWeight(mi * spec.m() + t_i)),
                         ));
@@ -1030,6 +1074,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                 "mahal" => rheon_core::EwCovStat::Mahal,
                 "loglik" => rheon_core::EwCovStat::Loglik,
                 "lag_corr" => rheon_core::EwCovStat::LagCorr,
+                "shrinkage" => rheon_core::EwCovStat::Shrinkage,
                 _ => rheon_core::EwCovStat::Corr,
             })
             .collect();
@@ -1061,7 +1106,9 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                         meta.push((name.clone(), vec![col.clone()], None, None, None));
                     }
                 }
-                rheon_core::EwCovStat::Mahal | rheon_core::EwCovStat::Loglik => {
+                rheon_core::EwCovStat::Mahal
+                | rheon_core::EwCovStat::Loglik
+                | rheon_core::EwCovStat::Shrinkage => {
                     meta.push((name.clone(), all.clone(), None, None, None));
                 }
                 rheon_core::EwCovStat::RawCov => {
@@ -1230,6 +1277,47 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                         .decay(suffix, d)
                         .src(Source::Stat(mi * n_slots + slot)),
                 ));
+            }
+            fields.push(
+                FieldMeta::new(format!("weight_sum{suffix}"), "weight_sum")
+                    .decay(suffix, d)
+                    .src(Source::NEff(mi)),
+            );
+            fields.push(
+                FieldMeta::new(format!("coef{suffix}"), "coef")
+                    .decay(suffix, d)
+                    .src(Source::Coef(mi)),
+            );
+        }
+        return fields;
+    }
+    // gmm is not a regression either: per instance, the most responsible
+    // component, the row's log-density, its distance to that component and
+    // each component's responsibility (read before the row is learned),
+    // `n_eff`, and the components as `coef`.
+    if let crate::ModelKind::Gmm(g) = &spec.model {
+        let labels = rheon_core::Gmm::labels(g.n_components);
+        let n_slots = labels.len();
+        let mut fields = Vec::new();
+        for (mi, (suffix, d)) in decays.iter().enumerate() {
+            for (slot, l) in labels.iter().enumerate() {
+                let at = mi * n_slots + slot;
+                // `cluster` is an index, so it comes out as an `i64`.
+                let src = if slot == 0 {
+                    Source::Id(at)
+                } else {
+                    Source::Stat(at)
+                };
+                let (kind, component) = match l.strip_prefix("p_") {
+                    Some(j) => ("p", j.parse().ok()),
+                    None => (l.as_str(), None),
+                };
+                let mut m = FieldMeta::new(format!("{l}{suffix}"), kind)
+                    .decay(suffix, d)
+                    .src(src);
+                m.columns = Some(spec.features.clone());
+                m.component = component;
+                fields.push(m);
             }
             fields.push(
                 FieldMeta::new(format!("weight_sum{suffix}"), "weight_sum")
@@ -1484,10 +1572,10 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
         return fields;
     }
     // bandit recommends an arm and scores every arm (read before the row is
-    // learned), plus `prob` under policy="eps_greedy", `weight_sum`, and per-arm
+    // learned), plus `p_arm` under policy="epsilon_greedy", `weight_sum`, and per-arm
     // linear coefficients in `coef`.
     if let crate::ModelKind::Bandit(b) = &spec.model {
-        let eps = crate::spec::is_eps_greedy(b);
+        let eps = crate::spec::is_epsilon_greedy(b);
         let n_slots = 2 + b.arms.len() + usize::from(eps);
         let reward = &spec.targets[0];
         let mut fields = Vec::new();
@@ -1521,7 +1609,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             }
             if eps {
                 fields.push(over(
-                    FieldMeta::new(format!("prob{suffix}"), "prob")
+                    FieldMeta::new(format!("p_arm{suffix}"), "p_arm")
                         .decay(suffix, d)
                         .target(reward)
                         .src(Source::Stat(mi * n_slots + 2 + b.arms.len())),
@@ -1606,7 +1694,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             if margins {
                 for t in &spec.targets {
                     fields.push(
-                        FieldMeta::new(format!("variance_{t}{suffix}"), "variance")
+                        FieldMeta::new(format!("var_{t}{suffix}"), "var")
                             .decay(suffix, d)
                             .target(t)
                             .src(Source::Stat(at)),
@@ -1678,10 +1766,14 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
         return fields;
     }
     // power_variation predicts no target's value: per instance and target,
-    // each named term of the returns before the row, then their count `n`;
+    // each named term of the returns before the row, then their count `n_kish`;
     // then `n_eff`. No `coef`.
     if let crate::ModelKind::PowerVariation { terms, .. } = &spec.model {
-        let names: Vec<&str> = terms.iter().map(|t| t.name.as_str()).chain(["n"]).collect();
+        let names: Vec<&str> = terms
+            .iter()
+            .map(|t| t.name.as_str())
+            .chain(["n_kish"])
+            .collect();
         let n_slots = names.len();
         let mut fields = Vec::new();
         for (mi, (suffix, d)) in decays.iter().enumerate() {
@@ -1761,26 +1853,26 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             for (t_i, t) in spec.targets.iter().enumerate() {
                 let at = |slot: usize| base + t_i * n_slots + slot;
                 fields.push(
-                    FieldMeta::new(format!("variance_{t}{suffix}"), "variance")
+                    FieldMeta::new(format!("var_{t}{suffix}"), "var")
                         .decay(suffix, d)
                         .target(t)
                         .src(Source::Stat(at(0))),
                 );
                 fields.push(
-                    FieldMeta::new(format!("std_resid_{t}{suffix}"), "std_resid")
+                    FieldMeta::new(format!("zscore_{t}{suffix}"), "zscore")
                         .decay(suffix, d)
                         .target(t)
                         .src(Source::Stat(at(1))),
                 );
                 for (k, l) in labels.iter().enumerate() {
                     fields.push(
-                        FieldMeta::new(format!("variance_{l}_{t}{suffix}"), "variance_at")
+                        FieldMeta::new(format!("var_{l}_{t}{suffix}"), "var_at")
                             .decay(suffix, d)
                             .target(t)
                             .src(Source::Stat(at(2 + 2 * k))),
                     );
                     fields.push(
-                        FieldMeta::new(format!("variance_sum_{l}_{t}{suffix}"), "variance_sum")
+                        FieldMeta::new(format!("var_sum_{l}_{t}{suffix}"), "var_sum")
                             .decay(suffix, d)
                             .target(t)
                             .src(Source::Stat(at(3 + 2 * k))),
@@ -1841,7 +1933,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             let base = mi * spec.targets.len() * n_slots;
             for (t_i, t) in spec.targets.iter().enumerate() {
                 for k in 0..n_slots {
-                    let mut m = FieldMeta::new(format!("power_{t}_p{k}{suffix}"), "power")
+                    let mut m = FieldMeta::new(format!("power_p{k}_{t}{suffix}"), "power")
                         .decay(suffix, d)
                         .target(t)
                         .src(Source::Stat(base + t_i * n_slots + k));

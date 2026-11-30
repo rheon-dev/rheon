@@ -54,6 +54,7 @@ MINIMAL: dict[str, dict[str, object]] = {
     "expectile": {"expectile": 0.8},
     "holt": {"features": None},
     "kmeans": {"targets": None, "features": ["x0", "x1"], "n_clusters": 2},
+    "gmm": {"targets": None, "features": ["x0", "x1"], "n_components": 2},
     "micro": {"targets": None, "features": ["x0", "x1"], "eps": 0.3},
     "ew_class": {"targets": None, "label": "y", "classes": ["a", "b"], "precision_prior": 1.0},
     "seqtest": {"features": None, "half_life": None},
@@ -82,7 +83,7 @@ MINIMAL: dict[str, dict[str, object]] = {
     },
     "audit": {"targets": None, "features": None, "half_life": None, "columns": ["x0", "x1"]},
     "hawkes": {"features": None, "kernel_decays": [1.0, 5.0]},
-    "garch": {"features": None, "half_life": None, "start_rows": 50, "forecast_rows": [5]},
+    "garch": {"features": None, "half_life": None, "warm_rows": 50, "forecast_rows": [5]},
     # The parameters given and no margins: these frames hold no correlation
     # dynamics or variance process for a start to identify, and a learned
     # start would withhold every row (`not_identified`).
@@ -90,9 +91,9 @@ MINIMAL: dict[str, dict[str, object]] = {
         "features": None,
         "targets": ["y", "x0"],
         "margins": "none",
-        "a": 0.05,
-        "b": 0.9,
-        "start_rows": 50,
+        "alpha": 0.05,
+        "beta": 0.9,
+        "warm_rows": 50,
     },
     "realized": {"features": None, "lm_window_rows": 30},
     "pca": {"targets": None, "features": ["x0", "y"], "n_components": 1},
@@ -127,7 +128,18 @@ MINIMAL: dict[str, dict[str, object]] = {
     },
     "half_space_trees": {"targets": None, "half_life": None},
     "random_cut_forest": {"targets": None, "half_life": None},
+    # No decay: its estimate weighs every row it has learned.
+    "sarima": {"order": (1, 0, 0), "half_life": None},
 }
+
+
+def decays(kind: str) -> bool:
+    """Whether ``kind`` takes a decay: the capability the sweeps that
+    presume one read. A kind that decays nothing gives ``half_life=None`` in
+    ``MINIMAL``, with its reason beside that entry (``sarima``'s estimate
+    weighs every row it has learned)."""
+    return MINIMAL[kind].get("half_life", 1.0) is not None
+
 
 #: The sweeps fit a numeric target, so the models that predict none --
 #: ``ew_cov`` (moments), ``kmeans`` and ``micro`` (assignments, no target),
@@ -141,8 +153,8 @@ MINIMAL: dict[str, dict[str, object]] = {
 #: and ``power_variation`` (measures of a target's variation, not its value),
 #: ``pca`` (components, no target), ``tdigest`` and ``ddsketch`` (a target's
 #: quantiles, read from the rows before it), ``ewm_moments`` (moments of
-#: the columns) and ``spectral`` (a target's power at chosen periods) -- sit
-#: them out.
+#: the columns), ``spectral`` (a target's power at chosen periods) and
+#: ``gmm`` (a mixture's components, no target) -- sit them out.
 REGRESSIONS = frozenset(MINIMAL) - {
     "ew_cov",
     "kmeans",
@@ -171,6 +183,7 @@ REGRESSIONS = frozenset(MINIMAL) - {
     "bandit",
     "half_space_trees",
     "random_cut_forest",
+    "gmm",
 }
 
 
@@ -368,6 +381,7 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "expectile",
             "holt",
             "kmeans",
+            "gmm",
             "micro",
             "ew_class",
             "seqtest",
@@ -396,6 +410,11 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "bandit",
             "half_space_trees",
             "random_cut_forest",
+            # Its regressors' coefficients are estimated with its lag
+            # polynomials by recursive prediction error: no least-squares
+            # leverage, and its information is kept in the coordinates it
+            # steps in, not as the reported coefficients' covariance.
+            "sarima",
         )
     },
 }

@@ -77,7 +77,7 @@ def _check(row: dict, r, om, bound: float, label: str) -> None:
         want = ref.term(r, om, spec)
         gap = _gap(row[f"{name}_r"], want, ref.scale_of(r, om, spec))
         assert gap <= bound, f"{label}: {name} {row[f'{name}_r']} against {want}, {gap:.1f}"
-    assert _gap(row["n_r"], n, 0.0) <= bound, f"{label}: n {row['n_r']} against {n}"
+    assert _gap(row["n_kish_r"], n, 0.0) <= bound, f"{label}: n {row['n_kish_r']} against {n}"
 
 
 def test_one_pass_is_the_definition_of_every_prefix():
@@ -243,7 +243,7 @@ def test_the_builder_writes_the_spec_and_names_the_fields():
     }
     assert rp.ModelBank([spec]).specs[0] == spec
     fields = rp.spec.output_fields(spec)
-    assert fields[:7] == ["rv_a", "lrv_a", "n_a", "rv_b", "lrv_b", "n_b", "weight_sum"]
+    assert fields[:7] == ["rv_a", "lrv_a", "n_kish_a", "rv_b", "lrv_b", "n_kish_b", "weight_sum"]
 
 
 @pytest.mark.parametrize(
@@ -254,7 +254,7 @@ def test_the_builder_writes_the_spec_and_names_the_fields():
         ({"x": {"kernel": "parzen"}}, "no bandwidth"),
         ({"x": {"powers": [2], "center": True}}, "belong to a kernel term"),
         ({"x": {"kernel": "bartlett", "bandwidth": 2, "normalize": True}}, "normalize belongs"),
-        ({"n": {"powers": [2]}}, 'a term is named "n"'),
+        ({"n_kish": {"powers": [2]}}, 'a term is named "n_kish"'),
         ({"x": {"powers": [0]}}, "above 0"),
         ({"x": {"powers": [2], "scale": 2, "normalize": True}}, "normalized at a scale"),
         ({"x": {"kernel": "bartlett", "bandwidth": 0, "flat_top": True}}, "flat-top"),

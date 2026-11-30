@@ -136,7 +136,7 @@ def output_index(spec: dict[str, Any]) -> pl.DataFrame:
         The lag, in learned rows, of an ``ew_cov`` ``lag_corr`` field.
     ``component``
         The principal component of an ``ew_cov`` ``pc<j>_*`` field, or the
-        period of a ``spectral`` ``power_<t>_p<k>`` field, ``k``, its place
+        period of a ``spectral`` ``power_p<k>_<t>`` field, ``k``, its place
         in ``periods``.
     ``state``
         The hidden state an ``hmm`` posterior is about (``filtered_state<s>``,

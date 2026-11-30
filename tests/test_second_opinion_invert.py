@@ -108,7 +108,7 @@ NODE = [
     ["col", "t"],
     ["lit", LO],
     ["lit", HI],
-    {"increasing": True, "xtol": XTOL, "rtol": RTOL, "detail": True},
+    {"increasing": True, "abs_tol": XTOL, "rel_tol": RTOL, "detail": True},
 ]
 
 
@@ -190,7 +190,9 @@ def test_rp_invert_agrees_with_brentq_wherever_it_certifies():
     ``2 eps + xtol + rtol |x| + 5 eps_mach |x|`` on every certified row
     (about ``6e-12`` here, the roots in ``[-4.9, 4.9]``). The largest gap
     measured is far inside it."""
-    expr = rp.ops.invert(_python_f, "t", LO, HI, increasing=True, xtol=XTOL, rtol=RTOL, detail=True)
+    expr = rp.ops.invert(
+        _python_f, "t", LO, HI, increasing=True, abs_tol=XTOL, rel_tol=RTOL, detail=True
+    )
     (column,) = expr.meta.root_names()
     assert json.loads(column[len(_formula.PREFIX) :]) == NODE
     a, b, roots, t, expect = _rows()
@@ -204,7 +206,7 @@ def test_rp_invert_agrees_with_brentq_wherever_it_certifies():
     # The plain form gives the detail's roots, to the bit.
     plain = rp.stream.with_windows(
         frame,
-        x=rp.ops.invert(_python_f, "t", LO, HI, increasing=True, xtol=XTOL, rtol=RTOL),
+        x=rp.ops.invert(_python_f, "t", LO, HI, increasing=True, abs_tol=XTOL, rel_tol=RTOL),
         level=rp.ops.ewm_mean("a", half_life=4.0),
     )
     assert plain["x"].to_list() == out["root"]

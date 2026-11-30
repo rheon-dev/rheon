@@ -10,6 +10,22 @@
 //! G⁻¹ r₁)²`, withheld where it is negative. A decay scales `G` and both
 //! moments alike, so it drops out of the coefficients.
 //!
+//! **A variance with no residual freedom at `φ` is withheld.** With
+//! `G₂ = Σ (w d)² z zᵀ`, the share of the noise variance the variance keeps
+//! at `φ` is `c(φ) = 1 − zᵀ G⁻¹ G₂ G⁻¹ z`: under rows of equal noise `σ²`,
+//! `E v(φ) = c(φ) σ²`. Where the fit passes through the rows that carry the
+//! weight at `φ` (as many rows as terms, or a phase held by one row while the
+//! others' weight has decayed away) `c(φ)` is 0, and `v(φ)` is 0 whatever the
+//! noise: rounding alone decides its sign, so it is no estimate. It is
+//! withheld where `|c(φ)|` is at most `PIVOT`. On the indicator basis of a
+//! bucket `c` is `(V1² − V2) / V1²`, so this is the bucket form's own rule
+//! that a bucket one row's weight fills (`V1² = V2`) reads no variance.
+//! `c(φ) = 1 − Σ aᵢ²` for the fit's weights `aᵢ` at `φ`, which sum to 1, so
+//! it is negative where the fit reaches far from its rows (a phase in a gap
+//! between them, where the weights swing either side of 0); such a read is
+//! not 0 by construction, and is kept as it was.
+//! `G₂` is kept only for a variance or a standard deviation.
+//!
 //! **Withheld** where the rows read are fewer than `min_samples`, or where
 //! `G` is not positive definite as it stands (fewer than `p` distinct
 //! phases, or as good as): its Cholesky factor meets a pivot at or below
@@ -100,8 +116,10 @@ pub(super) fn basis(k: u32, phi: f64, z: &mut Vec<f64>) {
 }
 
 /// The weighted Gram of `n` rows and their moments, seen from `tau`: `g`
-/// the upper triangle of `G` by rows, and `r1` and `r2` the moments of `x −
-/// c` and `(x − c)²`, `c` a shift near the rows' weighted mean.
+/// the upper triangle of `G` by rows, followed for a variance by that of
+/// `G₂ = Σ (w d)² z zᵀ` (one vector, so a decay or a merge moves both at
+/// once), and `r1` and `r2` the moments of `x − c` and `(x − c)²`, `c` a
+/// shift near the rows' weighted mean.
 ///
 /// The moments are taken about `c` because the variance is a difference:
 /// the fit of `x²` less the square of the fit of `x`. Of a level near 100
@@ -127,10 +145,11 @@ pub(super) struct Gram {
 }
 
 impl Gram {
-    pub(super) fn empty(p: usize) -> Self {
+    /// No rows, of `p` terms; `var` keeps `G₂`.
+    pub(super) fn empty(p: usize, var: bool) -> Self {
         Self {
             n: 0.0,
-            g: vec![0.0; p * (p + 1) / 2],
+            g: vec![0.0; p * (p + 1) / 2 * (1 + usize::from(var))],
             r1: vec![0.0; p],
             r2: vec![0.0; p],
             tau: f64::NAN,
@@ -138,22 +157,38 @@ impl Gram {
         }
     }
 
+    /// The length of `G`'s upper triangle; `g` is twice it where it holds `G₂`.
+    fn tri(&self) -> usize {
+        let p = self.p();
+        p * (p + 1) / 2
+    }
+
     fn p(&self) -> usize {
         self.r1.len()
+    }
+
+    /// No rows, shaped as this one.
+    fn cleared(&self, tau: f64) -> Gram {
+        Gram {
+            tau,
+            ..Gram::empty(self.p(), self.g.len() > self.tri())
+        }
     }
 
     /// Seen from `tau`, at or after its own.
     fn at(&self, k: &KernelDef, tau: f64) -> Gram {
         if self.n == 0.0 {
-            return Gram {
-                tau,
-                ..Gram::empty(self.p())
-            };
+            return self.cleared(tau);
         }
         let d = k.discount(tau - self.tau);
+        // `G₂` holds squared weights: a decay of `d` scales it by `d²`.
+        let (g, g2) = self.g.split_at(self.tri());
+        let mut scaled = Vec::with_capacity(self.g.len());
+        scaled.extend(g.iter().map(|v| v * d));
+        scaled.extend(g2.iter().map(|v| v * (d * d)));
         Gram {
             n: self.n,
-            g: self.g.iter().map(|v| v * d).collect(),
+            g: scaled,
             r1: self.r1.iter().map(|v| v * d).collect(),
             r2: self.r2.iter().map(|v| v * d).collect(),
             tau,
@@ -194,6 +229,16 @@ impl Gram {
             }
             self.r1[i] += wz * e;
             self.r2[i] += wz * e * e;
+        }
+        // `G₂`, where it is kept, follows `G`: `at` is where it starts.
+        if self.g.len() > at {
+            for i in 0..p {
+                let wwz = w * w * z[i];
+                for zj in &z[i..p] {
+                    self.g[at] += wwz * zj;
+                    at += 1;
+                }
+            }
         }
     }
 
@@ -262,6 +307,12 @@ impl Gram {
         if !var {
             return self.c + dev;
         }
+        // The residual freedom at `φ`, `c = 1 − gᵀ G₂ g` with `g = G⁻¹ z`:
+        // 0 to rounding, the variance is 0 by construction, its sign
+        // rounding's, and it is withheld.
+        if self.residual_share(&beta[(m - 1) * p..]).abs() <= PIVOT {
+            return f64::NAN;
+        }
         let v = dot(&beta[p..2 * p]) - dev * dev;
         if v.is_nan() || v < 0.0 {
             return f64::NAN;
@@ -271,6 +322,27 @@ impl Gram {
         } else {
             v
         }
+    }
+
+    /// `c(φ) = 1 − gᵀ G₂ g`, `g = G⁻¹ z(φ)`: the share of the rows' noise
+    /// variance a variance read at `φ` keeps. NaN where no `G₂` is kept.
+    fn residual_share(&self, g: &[f64]) -> f64 {
+        let p = self.p();
+        let mut at = self.tri();
+        if self.g.len() == at {
+            return f64::NAN;
+        }
+        let mut q = 0.0;
+        for i in 0..p {
+            // The diagonal once, each entry off it twice.
+            q += self.g[at] * g[i] * g[i];
+            at += 1;
+            for j in i + 1..p {
+                q += 2.0 * self.g[at] * g[i] * g[j];
+                at += 1;
+            }
+        }
+        1.0 - q
     }
 
     /// The fit's weight at basis `z`, `1 / (zᵀ G⁻¹ z)`; NaN where `G` is
@@ -293,8 +365,12 @@ impl Gram {
         }
     }
 
-    fn fits(&self, p: usize) -> bool {
-        self.g.len() == p * (p + 1) / 2 && self.r1.len() == p && self.r2.len() == p && self.n >= 0.0
+    fn fits(&self, p: usize, var: bool) -> bool {
+        let tri = p * (p + 1) / 2;
+        self.g.len() == tri * (1 + usize::from(var))
+            && self.r1.len() == p
+            && self.r2.len() == p
+            && self.n >= 0.0
     }
 }
 
@@ -323,7 +399,7 @@ impl Harm {
             rows: VecDeque::new(),
             front: 0,
             suffix: VecDeque::new(),
-            back: Gram::empty(def.terms()),
+            back: Gram::empty(def.terms(), def.keeps_g2()),
         }
     }
 
@@ -337,8 +413,8 @@ impl Harm {
         self.front <= self.rows.len()
             && self.suffix.len() == self.front
             && (def.window.is_some() || self.rows.is_empty())
-            && self.back.fits(p)
-            && self.suffix.iter().all(|g| g.fits(p))
+            && self.back.fits(p, def.keeps_g2())
+            && self.suffix.iter().all(|g| g.fits(p, def.keeps_g2()))
             && self
                 .rows
                 .iter()
@@ -381,7 +457,7 @@ impl Harm {
         if let Some(newest) = self.rows.back() {
             let mut acc = Gram {
                 tau: newest.tau,
-                ..Gram::empty(p)
+                ..Gram::empty(p, def.keeps_g2())
             };
             let mut z = Vec::with_capacity(p);
             let mut out = Vec::with_capacity(n);
@@ -394,7 +470,7 @@ impl Harm {
             out.reverse();
             self.suffix = out.into();
         }
-        self.back = Gram::empty(p);
+        self.back = Gram::empty(p, def.keeps_g2());
     }
 
     /// A row joins the back stack: its clock, time and phase in `at`,
@@ -423,7 +499,7 @@ impl Harm {
         let front = self.suffix.front().map_or_else(
             || Gram {
                 tau,
-                ..Gram::empty(def.terms())
+                ..Gram::empty(def.terms(), def.keeps_g2())
             },
             |g| g.at(k, tau),
         );
@@ -436,9 +512,10 @@ impl Harm {
 
 /// The bytes of one Gram and its moments: `p(p+1)/2 + 2p + 3` numbers,
 /// the Gram's upper triangle, the two moments, and the row count, time and
-/// shift.
-pub(super) fn gram_bytes(p: usize) -> u64 {
-    8 * (p * (p + 1) / 2 + 2 * p + 3) as u64
+/// shift; and for a variance (`var`) `G₂`'s upper triangle, `p(p+1)/2` more.
+pub(super) fn gram_bytes(p: usize, var: bool) -> u64 {
+    let tri = p * (p + 1) / 2;
+    8 * (tri * (1 + usize::from(var)) + 2 * p + 3) as u64
 }
 
 #[cfg(test)]
@@ -506,8 +583,8 @@ mod tests {
         };
         let grid = 2f64.powi(30);
         let mut tau = 0.0f64;
-        let (mut front, mut back) = (Gram::empty(3), Gram::empty(3));
-        let (mut front0, mut back0) = (Gram::empty(3), Gram::empty(3));
+        let (mut front, mut back) = (Gram::empty(3, true), Gram::empty(3, true));
+        let (mut front0, mut back0) = (Gram::empty(3, true), Gram::empty(3, true));
         let mut z = Vec::new();
         let (mut worst, mut compared) = (0.0f64, 0);
         for i in 0..400 {
@@ -524,7 +601,7 @@ mod tests {
             if i % 50 == 49 {
                 front = back.at(&k, tau).merge(&front.at(&k, tau));
                 front0 = back0.at(&k, tau).merge(&front0.at(&k, tau));
-                (back, back0) = (Gram::empty(3), Gram::empty(3));
+                (back, back0) = (Gram::empty(3, true), Gram::empty(3, true));
             }
             let all = |f: &Gram, b: &Gram| f.at(&k, tau).merge(&b.at(&k, tau));
             let (mine, reference) = (all(&front, &back), all(&front0, &back0));
@@ -561,7 +638,7 @@ mod tests {
             let p = 2 * k as usize + 1;
             let mut g = Gram {
                 tau: 0.0,
-                ..Gram::empty(p)
+                ..Gram::empty(p, false)
             };
             let mut z = Vec::new();
             for i in 0..n {
@@ -581,7 +658,7 @@ mod tests {
         // Fewer distinct phases than terms: no fit, and no weight.
         let mut g = Gram {
             tau: 0.0,
-            ..Gram::empty(5)
+            ..Gram::empty(5, false)
         };
         let mut z = Vec::new();
         for phi in [0.1, 0.4, 0.7] {
@@ -590,5 +667,177 @@ mod tests {
         }
         basis(2, 0.2, &mut z);
         assert!(g.n_eff(&z).is_nan());
+    }
+
+    /// A Gram of the rows `(phi, x, w)`, one harmonic, keeping `G₂`, seen
+    /// from where they were added (no decay between them).
+    fn gram_of(rows: &[(f64, f64, f64)]) -> Gram {
+        let mut g = Gram {
+            tau: 0.0,
+            ..Gram::empty(3, true)
+        };
+        let mut z = Vec::new();
+        for &(phi, x, w) in rows {
+            basis(1, phi, &mut z);
+            g.add(&z, x, w);
+        }
+        g
+    }
+
+    /// The variance read at `phi`, the variance before it is withheld (the
+    /// fit of `(x − c)²` less the square of the fit of `x − c`), and its
+    /// residual share `c(φ)`.
+    fn var_and_share(g: &Gram, phi: f64) -> (f64, f64, f64) {
+        let mut z = Vec::new();
+        basis(1, phi, &mut z);
+        let p = g.p();
+        let mut a = vec![0.0; p * p];
+        let mut at = 0;
+        for i in 0..p {
+            for j in i..p {
+                a[i * p + j] = g.g[at];
+                a[j * p + i] = g.g[at];
+                at += 1;
+            }
+        }
+        let mut b = g.r1.clone();
+        b.extend_from_slice(&g.r2);
+        b.extend_from_slice(&z);
+        let x = solve(&a, &b, p).expect("a definite Gram");
+        let dot = |c: &[f64]| c.iter().zip(&z).map(|(c, z)| c * z).sum::<f64>();
+        let dev = dot(&x[..p]);
+        let raw = dot(&x[p..2 * p]) - dev * dev;
+        (g.read(&var_def(), &z), raw, g.residual_share(&x[2 * p..]))
+    }
+
+    /// On `N` evenly spaced phases at equal weights `G = w diag(N, N/2, …)`
+    /// and `G₂ = w² diag(N, N/2, …)`, so `zᵀ G⁻¹ G₂ G⁻¹ z = p / N` at every
+    /// phase and `c(φ) = 1 − p / N`: 0 with as many rows as terms, where the
+    /// fit passes through every row and the variance is withheld, and `1 /
+    /// (p + 1)` with one row more, where it is read.
+    #[test]
+    fn the_residual_share_is_one_less_terms_over_rows_on_an_even_grid() {
+        for n in [3usize, 4, 6, 12] {
+            let rows: Vec<_> = (0..n)
+                .map(|i| (i as f64 / n as f64, 1.0 + (i % 3) as f64, 0.5))
+                .collect();
+            let g = gram_of(&rows);
+            for phi in [0.0, 1.0 / n as f64, 0.37] {
+                let (v, raw, c) = var_and_share(&g, phi);
+                let want = 1.0 - 3.0 / n as f64;
+                assert!(
+                    (c - want).abs() < 1e-12,
+                    "N={n} φ={phi}: c {c} against {want}"
+                );
+                // Withheld for want of freedom, or where the fit of the
+                // squares is below the square of the fit.
+                assert_eq!(v.is_nan(), n == 3 || raw < 0.0, "N={n} φ={phi}: v {v}");
+            }
+        }
+    }
+
+    /// The review's four cases (one harmonic, three terms; trade-off review
+    /// of 2026-11-29, item 4). A row count misses two of them: with four rows
+    /// a phase held by one row, or a fourth row whose weight has decayed
+    /// away, leaves the fit through that phase's row, and `c(φ)` is 0.
+    #[test]
+    fn a_variance_with_no_residual_freedom_is_withheld() {
+        let third = 1.0 / 3.0;
+        // Three rows, three phases: no freedom anywhere.
+        let g = gram_of(&[
+            (0.0, 100.3, 1.0),
+            (third, 99.1, 1.0),
+            (2.0 * third, 100.8, 1.0),
+        ]);
+        for phi in [0.0, third, 0.5] {
+            let (v, _, c) = var_and_share(&g, phi);
+            assert!(c.abs() <= PIVOT && v.is_nan(), "φ={phi}: v {v}, c {c}");
+        }
+        // Rows bunched in a tenth of the period, read across from them: the
+        // fit's weights there swing either side of 0, `Σ aᵢ² > 1` and `c(φ)`
+        // is well below 0. Not 0 by construction, so the variance is read
+        // (null only where the fit of the squares is below the square of the
+        // fit, as before).
+        let bunched = gram_of(&[
+            (0.0, 100.3, 1.0),
+            (0.03, 99.1, 1.0),
+            (0.06, 100.8, 1.0),
+            (0.09, 98.6, 1.0),
+            (0.1, 101.2, 1.0),
+        ]);
+        let (v, raw, c) = var_and_share(&bunched, 0.55);
+        assert!(c < -1.0, "across from the rows: c {c}");
+        assert_eq!(
+            v.is_nan(),
+            raw < 0.0,
+            "across from the rows: v {v}, raw {raw}"
+        );
+        // A fourth row at phase 0: phase 0 has two rows, a third none spare.
+        let four = [
+            (0.0, 100.3, 1.0),
+            (third, 99.1, 1.0),
+            (2.0 * third, 100.8, 1.0),
+            (0.0, 98.6, 1.0),
+        ];
+        let g = gram_of(&four);
+        let (v, _, c) = var_and_share(&g, third);
+        assert!(
+            c.abs() <= PIVOT && v.is_nan(),
+            "one row's phase: v {v}, c {c}"
+        );
+        let (v, _, c) = var_and_share(&g, 0.0);
+        assert!((c - 0.5).abs() < 1e-12, "two rows' phase: c {c}");
+        // The two rows at phase 0 differ by 1.7: the fit there is their mean,
+        // and the variance their mean square about it.
+        assert!((v - 0.85f64.powi(2)).abs() < 1e-9, "two rows' phase: v {v}");
+        // A fourth row at another phase, its weight decayed from 1 to 1e-30:
+        // the variance is read while the row has weight that counts, and
+        // withheld once `c(φ)` is rounding.
+        for (w4, read) in [(1.0, true), (1e-2, true), (1e-8, true), (1e-30, false)] {
+            let mut rows = four;
+            rows[3] = (0.1, 103.0, w4);
+            let (v, raw, c) = var_and_share(&gram_of(&rows), third);
+            assert_eq!(c.abs() > PIVOT, read, "fourth weight {w4}: c {c}");
+            assert_eq!(v.is_nan(), !read, "fourth weight {w4}: v {v}, c {c}");
+            // At 1e-30 the variance before it is withheld is rounding (5.6e-16
+            // on arm64 macOS, of either sign by platform), which was read.
+            if !read {
+                assert!(raw.abs() < 1e-12, "fourth weight {w4}: {raw}");
+            }
+        }
+    }
+
+    /// `c(φ)` is the share of the rows' noise variance the variance keeps:
+    /// under rows of equal noise `σ²` about a fixed curve, `E v(φ) = c(φ)
+    /// σ²`. Seven rows at fixed random phases and weights, read at 0.2,
+    /// over 20,000 draws of unit noise (`v` has a standard deviation near
+    /// its mean, so the mean is within 0.01 at five standard errors).
+    #[test]
+    fn the_mean_variance_is_the_residual_share_of_the_noise() {
+        let mut s = 7u64;
+        let mut u = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        };
+        let phases: Vec<f64> = (0..7).map(|_| u()).collect();
+        let weights: Vec<f64> = (0..7).map(|_| u() + 0.2).collect();
+        let (mut total, draws) = (0.0, 20_000);
+        let mut c = f64::NAN;
+        for _ in 0..draws {
+            let rows: Vec<_> = (0..7)
+                .map(|i| {
+                    // Box-Muller: unit normal noise about a level of 10.
+                    let e = (-2.0 * u().ln()).sqrt() * (std::f64::consts::TAU * u()).cos();
+                    (phases[i], 10.0 + e, weights[i])
+                })
+                .collect();
+            let (_, v, share) = var_and_share(&gram_of(&rows), 0.2);
+            total += v;
+            c = share;
+        }
+        let mean = total / f64::from(draws);
+        assert!((mean - c).abs() < 0.01, "mean v {mean} against c {c}");
     }
 }

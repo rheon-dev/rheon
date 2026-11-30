@@ -1,7 +1,7 @@
 //! Contextual linear bandits in square-root information (QR) form.
 //!
 //! Each arm `a in 0..K` keeps the upper-triangular Cholesky factor `R_a` of its
-//! decayed ridge information matrix `A_a = R_a' R_a` (`A_0 = l2 I`) and rotated
+//! decayed ridge information matrix `A_a = R_a' R_a` (`A_0 = ridge I`) and rotated
 //! right-hand side `u_a = R_a^-T b_a` (`b_0 = 0`), with cached coefficients
 //! `beta_a = R_a^-1 u_a`:
 //!
@@ -26,7 +26,7 @@
 //! - [`BanditPolicy::Lints`] (Agrawal and Goyal 2013):
 //!   `s_a = z' (beta_a + alpha * R_a^-1 z_draw) = z' beta_a + alpha * (R_a^-T z)' z_draw`
 //!   with `z_draw ~ N(0, I)` from Philox4x64-10 lane 1 at counter `n`.
-//! - [`BanditPolicy::EpsGreedy`]:
+//! - [`BanditPolicy::EpsilonGreedy`]:
 //!   `s_a = z' beta_a`; with probability `epsilon` (Philox lane 0) choose an arm
 //!   uniformly, else `argmax_a s_a`. Emits exact choice probability `prob`
 //!   (`1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` otherwise).
@@ -57,7 +57,7 @@ pub enum BanditPolicy {
     /// Disjoint Linear Thompson Sampling (Agrawal and Goyal 2013).
     Lints,
     /// Linear epsilon-greedy over per-arm ridge expectations.
-    EpsGreedy,
+    EpsilonGreedy,
 }
 
 impl BanditPolicy {
@@ -65,7 +65,7 @@ impl BanditPolicy {
         match self {
             BanditPolicy::Linucb => "linucb",
             BanditPolicy::Lints => "lints",
-            BanditPolicy::EpsGreedy => "eps_greedy",
+            BanditPolicy::EpsilonGreedy => "epsilon_greedy",
         }
     }
 
@@ -73,9 +73,9 @@ impl BanditPolicy {
         match s {
             "linucb" => Ok(BanditPolicy::Linucb),
             "lints" => Ok(BanditPolicy::Lints),
-            "eps_greedy" => Ok(BanditPolicy::EpsGreedy),
+            "epsilon_greedy" => Ok(BanditPolicy::EpsilonGreedy),
             other => Err(format!(
-                "policy must be \"linucb\", \"lints\" or \"eps_greedy\", but it is {other:?}. \
+                "policy must be \"linucb\", \"lints\" or \"epsilon_greedy\", but it is {other:?}. \
                  Use one of those words."
             )),
         }
@@ -92,10 +92,10 @@ pub struct BanditCfg {
     pub policy: BanditPolicy,
     /// Exploration width multiplier for `Linucb` and `Lints` (`>= 0`).
     pub alpha: f64,
-    /// Uniform exploration probability for `EpsGreedy` (`[0, 1]`).
+    /// Uniform exploration probability for `EpsilonGreedy` (`[0, 1]`).
     pub epsilon: f64,
-    /// Prior strength `A_0 = l2 * I` (`> 0`).
-    pub l2: f64,
+    /// Prior strength `A_0 = ridge * I` (`> 0`).
+    pub ridge: f64,
     pub min_weight: f64,
     /// Philox4x64-10 seed (default `0`).
     pub seed: u64,
@@ -117,11 +117,11 @@ impl BanditCfg {
     }
 
     /// Number of output slots written into [`Step::pred`]:
-    /// `[chosen_arm, chosen_score, score_0, ..., score_{K-1}]`, plus `[prob]`
-    /// for [`BanditPolicy::EpsGreedy`].
+    /// `[chosen_arm, chosen_score, score_0, ..., score_{K-1}]`, plus `[p_arm]`
+    /// for [`BanditPolicy::EpsilonGreedy`].
     #[inline]
     pub fn n_outputs(&self) -> usize {
-        2 + self.n_arms + usize::from(self.policy == BanditPolicy::EpsGreedy)
+        2 + self.n_arms + usize::from(self.policy == BanditPolicy::EpsilonGreedy)
     }
 
     /// Fixed per-group state bytes (`R` upper triangle + `u` per arm, plus `n`).
@@ -154,11 +154,11 @@ impl BanditCfg {
                 self.n_arms
             ));
         }
-        if !(self.l2.is_finite() && self.l2 > 0.0) {
+        if !(self.ridge.is_finite() && self.ridge > 0.0) {
             no.refuse(format!(
-                "bandit: l2 must be finite and above 0, but it is {}. Set l2 to a positive \
+                "bandit: ridge must be finite and above 0, but it is {}. Set ridge to a positive \
                  prior precision, such as the default 1.",
-                self.l2
+                self.ridge
             ));
         }
         match self.policy {
@@ -171,7 +171,7 @@ impl BanditCfg {
                     ));
                 }
             }
-            BanditPolicy::EpsGreedy => {
+            BanditPolicy::EpsilonGreedy => {
                 if !(self.epsilon.is_finite() && (0.0..=1.0).contains(&self.epsilon)) {
                     no.refuse(format!(
                         "bandit: epsilon must be between 0 and 1, but it is {}. Set epsilon to \
@@ -224,8 +224,8 @@ struct ArmState {
 }
 
 impl ArmState {
-    fn new(k: usize, l2: f64) -> Self {
-        let root = l2.sqrt();
+    fn new(k: usize, ridge: f64) -> Self {
+        let root = ridge.sqrt();
         let mut r = vec![0.0; packed_len(k)];
         for i in 0..k {
             r[base(k, i) + i] = root;
@@ -378,7 +378,9 @@ impl Bandit {
     pub fn new(cfg: BanditCfg) -> Result<Self, String> {
         cfg.validate()?;
         let k = cfg.k_total();
-        let arms = (0..cfg.n_arms).map(|_| ArmState::new(k, cfg.l2)).collect();
+        let arms = (0..cfg.n_arms)
+            .map(|_| ArmState::new(k, cfg.ridge))
+            .collect();
         Ok(Self {
             arms,
             w_sum: 0.0,
@@ -508,7 +510,7 @@ impl Bandit {
                 out.pred[0] = best_arm as f64;
                 out.pred[1] = best_score;
             }
-            BanditPolicy::EpsGreedy => {
+            BanditPolicy::EpsilonGreedy => {
                 let mut greedy_arm = 0usize;
                 let mut greedy_score = f64::NEG_INFINITY;
                 for (a, st) in self.arms.iter().enumerate() {
@@ -785,7 +787,7 @@ mod tests {
             policy,
             alpha: 1.0,
             epsilon: 0.1,
-            l2: 1.0,
+            ridge: 1.0,
             min_weight: 0.0,
             seed: 7,
             group_hash: 0,
@@ -864,8 +866,8 @@ mod tests {
             b.step(&x, &[Some(y), Some(arm as f64)], 1.0, 1.0);
         }
         // Check (alpha * R^-1)(alpha * R^-1)' == alpha^2 * (R' R)^-1 for each arm.
-        for a in 0..4 {
-            let st = &b.arms[a];
+        assert_eq!(b.arms.len(), 4);
+        for (a, st) in b.arms.iter().enumerate() {
             let mut ata = vec![0.0; k * k];
             for i in 0..k {
                 for j in 0..k {
@@ -906,8 +908,8 @@ mod tests {
     }
 
     #[test]
-    fn eps_greedy_emits_exact_probabilities_and_zero_weight_leaves_n_unchanged() {
-        let mut b = Bandit::new(cfg(BanditPolicy::EpsGreedy)).unwrap();
+    fn epsilon_greedy_emits_exact_probabilities_and_zero_weight_leaves_n_unchanged() {
+        let mut b = Bandit::new(cfg(BanditPolicy::EpsilonGreedy)).unwrap();
         // Train arm 2 to clearly dominate.
         for t in 0..30 {
             let x = [1.0, 0.5, -0.2];

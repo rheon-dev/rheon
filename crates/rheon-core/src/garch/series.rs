@@ -140,14 +140,14 @@ impl Series {
                 // no count of it, under its rule of a buffer under four
                 // times the start's rows (its next row tries again)
                 let most = if self.refits > 0 {
-                    cfg.start_rows << 2
+                    cfg.warm_rows << 2
                 } else {
-                    cfg.start_rows
+                    cfg.warm_rows
                 };
-                self.since == 0 && (cfg.start_span.is_some() || self.buffer.len() < most)
+                self.since == 0 && (cfg.warm_span.is_some() || self.buffer.len() < most)
             } else {
                 self.since < self.tried
-                    && (cfg.start_span.is_some() || self.buffer.len() as u64 <= bound(cfg))
+                    && (cfg.warm_span.is_some() || self.buffer.len() as u64 <= bound(cfg))
             }
     }
 
@@ -358,11 +358,11 @@ impl Series {
             return self.since >= self.tried;
         }
         let rows = self.buffer.len();
-        match (cfg.start_span, now, self.first) {
+        match (cfg.warm_span, now, self.first) {
             (Some(span), Some(now), Some(first)) => {
                 crate::clock_span::span_reached(now, first, span)
             }
-            _ => rows >= cfg.start_rows,
+            _ => rows >= cfg.warm_rows,
         }
     }
 
