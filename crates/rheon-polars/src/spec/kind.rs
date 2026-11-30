@@ -73,7 +73,6 @@ impl ModelKind {
         "hawkes",
         "expectile",
         "garch",
-        "dist_fit",
         "dcc",
         "realized",
         "pca",
@@ -92,6 +91,7 @@ impl ModelKind {
         "bandit",
         "half_space_trees",
         "random_cut_forest",
+        "dist_fit",
         "sarima",
         "gmm",
     ];
