@@ -17,7 +17,7 @@ def dist_fit(
     name: str,
     *,
     targets: TargetList,
-    family: Literal["normal", "t", "skewt"] = "normal",
+    family: Literal["normal", "t", "skewt", "ged"] = "normal",
     quantiles: list[float] | None = None,
     es_levels: list[float] | None = None,
     floc: float | None = None,
@@ -62,7 +62,11 @@ def dist_fit(
         - 2))`` where ``df > 2``; or ``"skewt"``, Hansen's skewed t as
         ``arch``'s ``SkewStudent`` has it, with ``loc`` its mean, ``scale``
         its standard deviation, ``df`` above 2 and ``lambda`` its skew,
-        between -0.99 and 0.99, 0 the t and above 0 a longer right tail.
+        between -0.99 and 0.99, 0 the t and above 0 a longer right tail;
+        or ``"ged"``, the generalized error distribution (``scipy.stats.gennorm``)
+        with ``loc`` and ``scale`` as the normal's and ``nu_<t>`` its shape
+        (``nu = 2`` the normal, ``nu = 1`` the Laplace), fitted by the same
+        guarded Fisher scoring as the t.
     ``quantiles``
         The levels of the quantiles to report, each above 0 and below 1,
         such as ``[0.05, 0.95]`` for a 90% band. Default none.
@@ -110,7 +114,7 @@ def dist_fit(
         to nothing), ``min_weight`` (under the floor) or
         ``degenerate_variance`` (every value learned was the same, or equal
         to ``floc``, so the scale is 0), each of which nulls every field.
-        Under ``family="t"`` or ``"skewt"``, two more: ``not_converged``
+        Under ``family="t"``, ``"skewt"`` or ``"ged"``, two more: ``not_converged``
         (the fit has not started, or is further from the maximum of its
         likelihood than noise alone would put it), which nulls every field,
         and ``shape_unidentified`` (the tail, and under ``"skewt"`` the skew
@@ -127,8 +131,8 @@ def dist_fit(
 
     As every builder does (:mod:`rheon.spec`); ``TypeError`` for
     ``features``, which this model does not take; and ``ValueError`` naming
-    the problem for a ``family`` other than ``"normal"``, ``"t"`` or
-    ``"skewt"``, a level of
+    the problem for a ``family`` other than ``"normal"``, ``"t"``, ``"skewt"``
+    or ``"ged"``, a level of
     ``quantiles`` or ``es_levels`` not above 0 and below 1, and a ``floc``
     that is not finite.
 

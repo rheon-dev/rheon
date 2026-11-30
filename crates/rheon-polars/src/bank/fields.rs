@@ -2002,6 +2002,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
         let core_family = match family.as_deref() {
             Some("t") => rheon_core::DistFamily::StudentT,
             Some("skewt") => rheon_core::DistFamily::SkewT,
+            Some("ged") => rheon_core::DistFamily::Ged,
             _ => rheon_core::DistFamily::Normal,
         };
         let reasons: Vec<String> = crate::stream::dist_withheld(core_family)
@@ -2011,6 +2012,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
         let shape = match core_family {
             rheon_core::DistFamily::StudentT => 1,
             rheon_core::DistFamily::SkewT => 2,
+            rheon_core::DistFamily::Ged => 1,
             _ => 0,
         };
         let n_slots = 5 + shape + qs.len() + es.len();
@@ -2028,7 +2030,13 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                 fields.push(stat("loc", "loc", 0));
                 fields.push(stat("scale", "scale", 1));
                 if shape > 0 {
-                    fields.push(stat("df", "df", 2));
+                    // The GED's shape is `nu_<t>`; the t's tail is `df_<t>`.
+                    let stem = if core_family == rheon_core::DistFamily::Ged {
+                        "nu"
+                    } else {
+                        "df"
+                    };
+                    fields.push(stat(stem, stem, 2));
                 }
                 if shape > 1 {
                     fields.push(stat("lambda", "lambda", 3));

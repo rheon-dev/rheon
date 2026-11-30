@@ -22,7 +22,9 @@ pub const DIST_WITHHELD: [&str; 5] = [
 /// first three under the normal, all five under the t and the skewed t.
 pub fn dist_withheld(family: rheon_core::DistFamily) -> &'static [&'static str] {
     match family {
-        rheon_core::DistFamily::StudentT | rheon_core::DistFamily::SkewT => &DIST_WITHHELD,
+        rheon_core::DistFamily::StudentT
+        | rheon_core::DistFamily::SkewT
+        | rheon_core::DistFamily::Ged => &DIST_WITHHELD,
         _ => &DIST_WITHHELD[..3],
     }
 }

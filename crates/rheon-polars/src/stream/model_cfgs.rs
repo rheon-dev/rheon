@@ -2358,9 +2358,10 @@ pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg,
         "normal" => rheon_core::DistFamily::Normal,
         "t" => rheon_core::DistFamily::StudentT,
         "skewt" => rheon_core::DistFamily::SkewT,
+        "ged" => rheon_core::DistFamily::Ged,
         other => {
             return Err(format!(
-                "dist_fit: family must be \"normal\", \"t\" or \"skewt\", but it is {other:?}. \
+                "dist_fit: family must be \"normal\", \"t\", \"skewt\" or \"ged\", but it is {other:?}. \
                  Use one of those words."
             ));
         }
