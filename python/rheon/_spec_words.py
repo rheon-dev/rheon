@@ -259,6 +259,7 @@ _INF_OK: dict[str, frozenset[str]] = {
 #: 2026-10-05, the TB5 leg). ``holt``'s ``trend`` is written only when off,
 #: and its seasonal forms' settings only when given.
 _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
+    "dist_fit": frozenset({"family", "quantiles", "es_levels", "floc"}),
     "*": frozenset(
         {
             "label_clock",
