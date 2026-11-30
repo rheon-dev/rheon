@@ -436,6 +436,14 @@ impl DistFit {
                 }
             }
         }
+        // A report is a number or nothing: a quantile or shortfall past the
+        // float range (a t tail at a tiny `df` on a large scale) overflows,
+        // and an infinity is not an answer the caller can use.
+        for v in pred.iter_mut() {
+            if v.is_infinite() {
+                *v = f64::NAN;
+            }
+        }
         out.n_eff = self.w_sum;
         out.extra = None;
     }
