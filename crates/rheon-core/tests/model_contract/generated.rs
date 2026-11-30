@@ -3309,6 +3309,8 @@ fn sarima_estimated_predict_is_the_step() {
         2,
         false,
         Some(&waits),
+        None,
+        HALFLIFE,
     );
 }
 

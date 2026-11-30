@@ -687,14 +687,14 @@ fn sgd_and_pa_zero_weight_rows_under_every_setting() {
         for &level in levels {
             zero_weight_rows_leave_no_nan(&build, 2, binary, "sgd", level);
         }
-        a_zero_weight_row_past_the_underflow_forgets(&build, 2, binary, "sgd");
+        a_zero_weight_row_past_the_underflow_forgets(&build, 2, binary, "sgd", HALFLIFE);
     }
     for cfg in pa_settings() {
         let build = move || Pa::new(cfg.clone()).unwrap();
         for level in [0.0, 1e3, -1e3] {
             zero_weight_rows_leave_no_nan(&build, 2, false, "pa", level);
         }
-        a_zero_weight_row_past_the_underflow_forgets(&build, 2, false, "pa");
+        a_zero_weight_row_past_the_underflow_forgets(&build, 2, false, "pa", HALFLIFE);
     }
 }
 

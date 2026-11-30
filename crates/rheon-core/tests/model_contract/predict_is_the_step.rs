@@ -43,7 +43,7 @@ fn predict_is_the_step_without_the_step<M: OnlineModel + Clone>(
     targets: usize,
     binary: bool,
 ) {
-    predict_is_the_step_naming_waits(build, targets, binary, None);
+    predict_is_the_step_naming_waits(build, targets, binary, None, None, HALFLIFE);
 }
 
 /// Target `j`'s reason for reporting nothing, as the model names it, or
@@ -59,6 +59,8 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
     targets: usize,
     binary: bool,
     waits: Option<Waits<'_, M>>,
+    identified_slot: Option<usize>,
+    half_life: f64,
 ) {
     let mut m = build();
     let kind = m.state().model.kind();
@@ -68,6 +70,10 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
     let mut kept = Step::default();
     let mut s = 20260902u64;
     let mut ready = 0usize;
+    // The rows, per target, where the identifiability condition held (the
+    // model reports `identified_slot`) and where it did not (withheld, named).
+    let mut identified_rows = 0usize;
+    let mut withheld_rows = 0usize;
     // The rows every slot of which is a number, waits or not.
     let mut live = 0usize;
     // `garch` models a variance, and its start waits on a target with none
@@ -137,6 +143,28 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
         };
         let p = m.predict_with(&x, &y, d);
         let step = m.step(&x, &y, d, w);
+        if let Some(sl) = identified_slot {
+            // The rule, per target and row: the slot is a number exactly where
+            // the target names no reason before the row, and a reason is named
+            // exactly where it is not a number.
+            let per = step.pred.len() / targets;
+            for j in 0..targets {
+                let v = step.pred[j * per + sl];
+                match named[j] {
+                    None => {
+                        identified_rows += 1;
+                        assert!(v.is_finite(), "{kind}: row {i}: target {j} identified, slot {sl} = {v}");
+                    }
+                    Some(r) => {
+                        withheld_rows += 1;
+                        assert!(
+                            v.is_nan() && !r.is_empty(),
+                            "{kind}: row {i}: target {j} withheld ({r}), slot {sl} = {v}"
+                        );
+                    }
+                }
+            }
+        }
         same_step(kind, i, &p, &step);
         if i % 3 == 0 {
             kept = stale_step(i / 3);
@@ -193,12 +221,18 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
         "{kind}: only {ready} rows had every slot ready or named its wait"
     );
     // Where waits count, the ready path is exercised still: at least a
-    // third of the stream reports every slot. A skewed t is the exception:
-    // its tail is told from the normal's only on the rows a half-life of 20
-    // holds a heavy tail for, so its all-finite rows are fewer; its named
-    // waits and its ready floor above still hold.
+    // third of the stream reports every slot. Where a slot's identifiability
+    // rule is checked on every row instead (`identified_slot`), that rule
+    // replaces the floor, and both sides of it must occur.
+    if identified_slot.is_some() {
+        assert!(
+            identified_rows > 0 && withheld_rows > 0,
+            "{kind}: the identifiability rule was not exercised on both sides: \
+             {identified_rows} identified rows, {withheld_rows} withheld"
+        );
+    }
     assert!(
-        waits.is_none() || skewt || 3 * live > 400,
+        waits.is_none() || identified_slot.is_some() || 3 * live > 400,
         "{kind}: only {live} rows had every slot ready"
     );
     // Of mixed signs, and all positive and all negative at a level of 1,000
@@ -206,7 +240,7 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
     for level in [0.0, 1e3, -1e3] {
         zero_weight_rows_leave_no_nan(&build, targets, binary, kind, level);
     }
-    a_zero_weight_row_past_the_underflow_forgets(&build, targets, binary, kind);
+    a_zero_weight_row_past_the_underflow_forgets(&build, targets, binary, kind, half_life);
     unusable_values_are_refused(&build, targets, binary, kind);
 }
 
@@ -243,6 +277,7 @@ fn a_zero_weight_row_past_the_underflow_forgets<M: OnlineModel>(
     targets: usize,
     binary: bool,
     kind: &'static str,
+    half_life: f64,
 ) {
     // `hawkes` reads the clock without an event as evidence -- `G₀₀` is the
     // time observed -- so where nothing decays (its window) a half-life more
@@ -277,10 +312,10 @@ fn a_zero_weight_row_past_the_underflow_forgets<M: OnlineModel>(
             })
             .collect()
     };
-    assert_eq!(decay().factor(1075.0 * HALFLIFE), 0.0);
-    assert!(decay().factor(1074.0 * HALFLIFE) > 0.0);
-    let forgot = run(1075.0 * HALFLIFE);
-    let aged = run(1074.0 * HALFLIFE);
+    assert_eq!(Decay::Halflife(half_life).factor(1075.0 * half_life), 0.0);
+    assert!(Decay::Halflife(half_life).factor(1074.0 * half_life) > 0.0);
+    let forgot = run(1075.0 * half_life);
+    let aged = run(1074.0 * half_life);
     assert!(
         forgot[0].n_eff == 0.0 || forgot[0].n_eff == aged[0].n_eff,
         "{kind}: the row after a zero-weight row 1075 half_lives on reports n_eff {}, a \

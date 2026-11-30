@@ -633,26 +633,59 @@ fn dist_withheld_name(m: &DistFit, j: usize) -> Option<&'static str> {
     })
 }
 
+/// `dist_fit`'s asymmetry slot: the skewed t's `lambda`, the slot after `df`
+/// (`loc`, `scale`, `df`, `lambda`, then the quantiles).
+const SKEW_SLOT: usize = 3;
+
+/// A skewed t built as the parity tests read it: one target, the given
+/// location, decay and family.
+fn dist_fit_family(family: DistFamily, floc: Option<f64>, decay: Decay) -> DistFit {
+    DistFit::new(DistFitCfg {
+        n_targets: 1,
+        family,
+        floc,
+        decay,
+        ..dist_fit_cfg()
+    })
+    .unwrap()
+}
+
 #[test]
 fn dist_fit_predict_is_the_step_naming_its_waits() {
     // Every family, fitted and fixed location: a target a family withholds
-    // names its reason, and the parity holds for every row.
+    // names its reason, and the parity holds for every row. The normal and
+    // the t keep the third-of-rows floor; the skewed t's rule is its
+    // identifiability: its `lambda` is a number on every row its own
+    // condition releases, and named-withheld on every other.
     for family in [DistFamily::Normal, DistFamily::StudentT, DistFamily::SkewT] {
         for floc in [None, Some(-1.0)] {
+            let slot = (family == DistFamily::SkewT).then_some(SKEW_SLOT);
             predict_is_the_step_naming_waits(
-                || {
-                    DistFit::new(DistFitCfg {
-                        n_targets: 1,
-                        family,
-                        floc,
-                        ..dist_fit_cfg()
-                    })
-                    .unwrap()
-                },
+                || dist_fit_family(family, floc, Decay::Halflife(20.0)),
                 1,
                 false,
                 Some(&dist_withheld_name),
+                slot,
+                HALFLIFE,
             );
         }
+    }
+}
+
+#[test]
+fn dist_fit_skewt_long_half_life_meets_the_floor() {
+    // A longer half-life holds the heavy tail on enough rows that a third of
+    // the stream reports every slot, so the third-of-rows floor applies to
+    // the skewed t as to the others: the floor is met as it stands, no rule
+    // replaces it.
+    for floc in [None, Some(-1.0)] {
+        predict_is_the_step_naming_waits(
+            || dist_fit_family(DistFamily::SkewT, floc, Decay::Halflife(60.0)),
+            1,
+            false,
+            Some(&dist_withheld_name),
+            None,
+            60.0,
+        );
     }
 }
