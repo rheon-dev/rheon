@@ -419,6 +419,7 @@ const SURFACES: &[&[&str]] = &[
         "deco.",
         "rcov.",
         "corrchange.",
+        "dist_fit.",
     ],
     &[
         "hmm.",
