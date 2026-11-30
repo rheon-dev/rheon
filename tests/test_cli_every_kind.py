@@ -2640,7 +2640,7 @@ def test_every_kind_and_key_is_covered():
     constructors = {
         n for n in dir(rp.spec) if not n.startswith("_") and callable(getattr(rp.spec, n))
     }
-    helpers = {"coef_fields", "coef_index", "output_fields", "output_index"}
+    helpers = {"coef_fields", "coef_index", "output_fields", "output_index", "to_json"}
     # Every model the spec builders make is a kind the TOML takes.
     assert set(kinds) <= constructors, set(kinds) - constructors
     assert {c for c in constructors - helpers if c in kinds} == set(kinds)

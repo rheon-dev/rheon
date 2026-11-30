@@ -26,6 +26,7 @@ use std::hint::black_box;
 
 use gungraun::prelude::*;
 use gungraun::{Callgrind, EntryPoint};
+use rheon_bench::poll::{PollRun, poll_setup, rheon_budget_poll_rows};
 use rheon_bench::scaling::{ScaleRun, rheon_budget_scale_rows, scale_setup};
 use rheon_bench::{
     BankRun, BarsCase, ClockRun, ModelRun, WindowsCase, bank_setup, bars_setup, clock_setup,
@@ -167,6 +168,17 @@ fn bank(mut run: BankRun) -> BankRun {
     run
 }
 
+// Twelve banks on the default pool of one thread, as the bank cases run:
+// each call's hand-off to the pool runs inline, on the entry's thread.
+#[library_benchmark(config = counted_from("rheon_budget_poll_rows"))]
+#[bench::poll_plain_12(args = ("poll_plain_12"), setup = poll_setup)]
+#[bench::poll_arrow_12(args = ("poll_arrow_12"), setup = poll_setup)]
+fn poll(mut run: PollRun) -> PollRun {
+    let pool = rheon_polars::pool().expect("the bank's pool, built by the setup");
+    black_box(pool.install(|| rheon_budget_poll_rows(black_box(&mut run))));
+    run
+}
+
 #[library_benchmark(config = counted_from("rheon_budget_windows_rows"))]
 #[bench::window_ewm_mean_w10k(args = ("window_ewm_mean_w10k"), setup = windows_setup)]
 #[bench::window_ewm_sum_w10k(args = ("window_ewm_sum_w10k"), setup = windows_setup)]
@@ -264,7 +276,7 @@ fn scaling(mut run: ScaleRun) -> ScaleRun {
 
 library_benchmark_group!(
     name = hot_paths,
-    benchmarks = [model, clock, bank, windows, bars, scaling]
+    benchmarks = [model, clock, bank, poll, windows, bars, scaling]
 );
 
 main!(library_benchmark_groups = hot_paths);

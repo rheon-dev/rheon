@@ -29,7 +29,7 @@ DIAGNOSTICS = REPO / "docs" / "DIAGNOSTICS.md"
 FORGET = REPO / "docs" / "how-to" / "forget-rows-past-a-window.md"
 TIME_AND_DECAY = REPO / "docs" / "explanation" / "time-and-decay.md"
 
-_HELPERS = {"output_fields", "output_index", "coef_fields", "coef_index"}
+_HELPERS = {"output_fields", "output_index", "coef_fields", "coef_index", "to_json"}
 
 
 def _builders() -> list[str]:

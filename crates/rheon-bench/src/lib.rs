@@ -18,6 +18,7 @@
 //! code and the toolchain alone. `cargo test` runs every case natively on
 //! every platform and checks that it reaches the path it is named for.
 
+pub mod poll;
 pub mod scaling;
 
 use polars::prelude::*;

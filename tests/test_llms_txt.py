@@ -40,6 +40,7 @@ BUILDERS = {n for n in dir(rp.spec) if not n.startswith("_")} - {
     "coef_fields",
     "coef_index",
     "output_index",
+    "to_json",
 }
 KINDS = set(_native.model_kinds())
 

@@ -34,6 +34,7 @@ fn the_bench_names_every_case_and_nothing_else() {
         .chain(WIDE_CASES)
         .chain(WINDOW_CASES)
         .chain(BAR_CASES)
+        .chain(rheon_bench::poll::POLL_CASES)
         .copied()
         .chain(scaled.iter().map(String::as_str))
         .collect();
@@ -400,4 +401,40 @@ fn every_wide_case_learns_its_block_in_runs_on_its_pool() {
         one.equals_missing(outs[1][0].as_materialized_series()),
         "one thread and four differ"
     );
+}
+
+/// The two poll cases feed the same rows to banks in the same state and
+/// end in the same states with the same outputs, so the difference of
+/// their counts is the plain columns' own work; and each call predicts.
+#[test]
+fn the_poll_cases_are_one_workload_two_ways() {
+    use rheon_bench::poll::{BANKS, POLLS, PollOut, poll_setup, rheon_budget_poll_rows};
+    let pool = rheon_polars::pool().expect("the default pool");
+    let mut plain = poll_setup("poll_plain_12");
+    let mut arrow = poll_setup("poll_arrow_12");
+    let (PollOut::Plain(a), PollOut::Arrow(b)) = (
+        pool.install(|| rheon_budget_poll_rows(&mut plain)),
+        pool.install(|| rheon_budget_poll_rows(&mut arrow)),
+    ) else {
+        panic!("each case returns its own form");
+    };
+    assert_eq!(a.len(), POLLS);
+    for (pa, pb) in a.iter().zip(&b) {
+        assert_eq!(pa.len(), BANKS);
+        for (oa, sb) in pa.iter().zip(pb) {
+            let ob = rheon_bank::arrow::output(oa.spec(), sb).expect("an output");
+            assert_eq!(oa, &ob);
+            let pred = oa.field("pred_y").expect("pred_y");
+            let have = (0..pred.len()).filter(|&i| pred.is_valid(i)).count();
+            assert!(
+                have * 2 > pred.len(),
+                "{}: {have} of {} predicted",
+                oa.spec(),
+                pred.len()
+            );
+        }
+    }
+    for (x, y) in plain.banks.iter().zip(&arrow.banks) {
+        assert_eq!(x.save_bytes().unwrap(), y.save_bytes().unwrap());
+    }
 }

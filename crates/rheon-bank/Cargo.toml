@@ -1,0 +1,36 @@
+[package]
+name = "rheon-bank"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The model bank for a Rust program: plain Rust columns in and out, the Spec JSON and state files the Python package writes."
+
+# Not published to crates.io in this release: a Rust program depends on it
+# by git or path (the crate docs say how). It is the supported Rust surface
+# of the workspace; `rheon-polars` and `rheon-core` stay internal.
+publish = false
+
+# A Rust library (`lib`, an rlib), the form Cargo builds and links into the
+# program that depends on it. No `dylib`: a Rust dylib has no stable ABI, so
+# it would tie the program to this workspace's exact compiler and standard
+# library on top of its Polars, and a single runner binary has no second
+# artifact to share one copy with (the crate docs, "Linking").
+
+[dependencies]
+rheon-polars.workspace = true
+# The frame a batch is held in, and the Arrow arrays the bank reads and
+# returns: the same pinned crates `rheon-polars` links, so nothing new is
+# linked (CLAUDE.md rule 12).
+polars.workspace = true
+polars-arrow = { version = "=0.55.2", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+# A spec's JSON error names the field, not an offset; already linked by
+# the Python extension.
+serde_path_to_error = "0.1"
+
+[dev-dependencies]
+rmp-serde.workspace = true
+serde_json.workspace = true

@@ -503,13 +503,22 @@ impl ArrowChunk {
 
     /// The dtype a temporal or integer clock column arrived with (tasks 152
     /// and 200); for an Arrow caller's chunk, which names no dtype, the
-    /// integer form it holds the column in, an `Int64` or a `UInt64`.
-    /// `None` for a float clock, or a column that is not a clock here.
+    /// form it holds the column in: an `Int64` or a `UInt64`, or, for
+    /// nanoseconds, a naive `Datetime("ns")`, the type they are. `None` for
+    /// a float clock, or a column that is not a clock here.
+    ///
+    /// The nanoseconds were `None` before PLAN 591, which made a bank fed
+    /// only Arrow chunks keep its clock as a number and write a temporal
+    /// clock's fields as nulls. The forms are looked for in the order
+    /// [`Self::clock`] reads them.
     pub fn clock_dtype(&self, name: &str) -> Option<DataType> {
         if let Some((_, d)) = self.clock_dtypes.iter().find(|(n, _)| n.as_str() == name) {
             return Some(d.clone());
         }
-        match self.find(name, |c| matches!(c, ArrowCol::I64(_) | ArrowCol::U64(_))) {
+        match self.find(name, |c| {
+            matches!(c, ArrowCol::Nanos(_) | ArrowCol::I64(_) | ArrowCol::U64(_))
+        }) {
+            Some(ArrowCol::Nanos(_)) => Some(DataType::Datetime(TimeUnit::Nanoseconds, None)),
             Some(ArrowCol::I64(_)) => Some(DataType::Int64),
             Some(ArrowCol::U64(_)) => Some(DataType::UInt64),
             _ => None,

@@ -117,6 +117,7 @@ loaded back, on any operating system, to go on learning or to serve.
 | [`ModelBank.load`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.load), [`ModelBank.load_bytes`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.load_bytes) | reads a state back, on any operating system; a query takes `load_state=` | [Resume from a saved state](how-to/resume-from-a-saved-state.md) · [Save a state](how-to/save-a-state.md) |
 | [`ModelBank.skip_learned`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.skip_learned) | keeps only the rows of an input the state has not learned, to resume on input that overlaps it | [Resume from a saved state](how-to/resume-from-a-saved-state.md) |
 | [`ModelBank.write_json`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.write_json) | writes the state as JSON, for a program without this library | [Read a state without this library](how-to/read-a-state-without-this-library.md) |
+| [`rheon.spec.to_json`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.to_json) | writes specs as the JSON a Rust program reads to build the same bank, through the `rheon-bank` crate | [Install](../README.md#install) |
 
 ## Reading a bank
 

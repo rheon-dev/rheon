@@ -267,7 +267,7 @@ def fullest(name: str) -> dict:
 
 
 #: What ``rheon.spec`` exports besides builders.
-HELPERS = {"output_fields", "coef_fields", "coef_index", "output_index"}
+HELPERS = {"output_fields", "coef_fields", "coef_index", "output_index", "to_json"}
 
 
 def _builders() -> set[str]:

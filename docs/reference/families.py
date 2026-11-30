@@ -163,6 +163,7 @@ FAMILIES: tuple[Family, ...] = (
             f"{_SPEC}.{m}" for m in ("output_fields", "output_index", "coef_fields", "coef_index")
         ),
     ),
+    Family("json", "spec", (f"{_SPEC}.to_json",)),
     Family(
         "stream",
         "stream",

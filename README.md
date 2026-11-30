@@ -361,6 +361,18 @@ uv run maturin develop --release -m crates/rheon-py/Cargo.toml
 The examples on the how-to, explanation and reference pages read made-up
 frames, built by the code on [Example data](docs/EXAMPLE-DATA.md).
 
+**A Rust program can run the same bank without Python**, through the
+`rheon-bank` crate in this repository. The crate takes columns as plain Rust
+slices and returns each output field as a plain vector. Its outputs are this
+package's to the bit, because it runs the same bank on the same columns. It
+reads the specs as JSON, which `rheon.spec.to_json(specs)` writes, and it
+also reads Python's `json.dumps` of a spec builder's dict. It reads and
+writes the same state files as `ModelBank.save` and `ModelBank.load`, byte
+for byte. The crate is not on crates.io: add it to `Cargo.toml` as a git
+dependency at a release tag. Its documentation (`cargo doc -p rheon-bank
+--open` in a checkout) shows the calls, and which interface moves when
+rheon takes a new Polars.
+
 ## What you can do with it
 
 **[HIGHLIGHTS.md](docs/HIGHLIGHTS.md) runs four use cases end to end:**

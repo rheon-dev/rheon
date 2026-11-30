@@ -16,6 +16,8 @@ publish = false
 
 [dependencies]
 rheon-polars.workspace = true
+# The poll cases: twelve banks through the plain columns and the Arrow calls.
+rheon-bank.workspace = true
 polars.workspace = true
 # `model_setup` builds rayon's global pool before the measured block
 # (task 292, P8); rayon is already linked, through rheon-core.

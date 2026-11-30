@@ -1,0 +1,329 @@
+//! The bank: a set of specs, each holding a stream of state a group.
+
+use rheon_polars::InputRows;
+
+use crate::error::{Error, ErrorKind};
+use crate::input::Batch;
+use crate::output::{Output, output};
+use crate::spec::Spec;
+
+/// A group's key: the text of its value in the spec's `group` column, as
+/// the Python package shows it (an integer key `17` is `"17"`), or no text
+/// for a null. A spec with no `group` has the one key `""`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct GroupKey(Option<String>);
+
+impl GroupKey {
+    /// The key of the group whose value's text is `key`.
+    #[must_use]
+    pub fn new(key: impl Into<String>) -> Self {
+        Self(Some(key.into()))
+    }
+
+    /// The key of the rows whose group value is null.
+    #[must_use]
+    pub fn null() -> Self {
+        Self(None)
+    }
+
+    /// The text, `None` for the null key.
+    #[must_use]
+    pub fn as_str(&self) -> Option<&str> {
+        self.0.as_deref()
+    }
+
+    fn of(k: rheon_polars::GroupKey) -> Self {
+        Self(k.0)
+    }
+
+    fn inner(&self) -> rheon_polars::GroupKey {
+        rheon_polars::GroupKey(self.0.clone())
+    }
+}
+
+/// A clock value as a stream keeps it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum Clock {
+    /// A number clock, in its own units.
+    F64(f64),
+    /// An integer clock, in its own units.
+    I64(i64),
+    /// A temporal clock (`Datetime`, `Date`, `Duration`), in nanoseconds:
+    /// since 1970-01-01 UTC for an instant or a date.
+    Nanos(i64),
+}
+
+/// A group a spec holds state for ([`Bank::groups`]).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct GroupInfo {
+    pub key: GroupKey,
+    /// The group's rows the stream took: every row routed to it but those
+    /// its missing values made it skip.
+    pub rows: u64,
+    /// The clock value the next row is measured from; `None` before the
+    /// first row and for a spec with no clock column.
+    pub last_clock: Option<Clock>,
+}
+
+/// A bank of specs fed one batch at a time: the Python package's
+/// `ModelBank`, with the same arithmetic, the same state files and the same
+/// refusals.
+///
+/// Every call over a batch reads each spec's columns from it, by name; a
+/// batch may hold columns no spec reads. A group's batches must arrive in
+/// the group's stream order, and the output does not depend on how a
+/// stream is cut into batches.
+pub struct Bank {
+    pub(crate) inner: rheon_polars::Bank,
+}
+
+impl std::fmt::Debug for Bank {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.inner.specs().iter().map(|s| s.name.as_str()).collect();
+        f.debug_struct("Bank")
+            .field("specs", &names)
+            .field("rows_fed", &self.inner.rows_fed())
+            .finish_non_exhaustive()
+    }
+}
+
+fn refused(kind: ErrorKind) -> impl Fn(String) -> Error {
+    move |e| Error::new(kind, e)
+}
+
+impl Bank {
+    /// A bank of `specs`, each checked and its models built now, so a
+    /// parameter the bank refuses is refused here and not at the first
+    /// batch.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Spec`]: no specs, two of one name, or a spec the bank
+    /// refuses.
+    pub fn new(specs: Vec<Spec>) -> Result<Self, Error> {
+        let specs = specs.into_iter().map(|s| s.0).collect();
+        rheon_polars::Bank::new(specs)
+            .map(|inner| Self { inner })
+            .map_err(refused(ErrorKind::Spec))
+    }
+
+    /// A bank from the bytes [`Self::save_bytes`] wrote, or the Python
+    /// `ModelBank.save` and `save_bytes` wrote, on any operating system: it
+    /// goes on from the row after the last one the saved bank learned.
+    ///
+    /// The file carries its specs. Given `expected`, the load is refused
+    /// unless they are the file's: how a job that resumes checks the state
+    /// it found belongs to the bank it means to run.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::State`]: not a bank's state, a state a newer build
+    /// wrote, or specs other than `expected`.
+    pub fn load_bytes(bytes: &[u8], expected: Option<&[Spec]>) -> Result<Self, Error> {
+        let expected: Option<Vec<rheon_polars::Spec>> =
+            expected.map(|s| s.iter().map(|s| s.0.clone()).collect());
+        rheon_polars::Bank::load_bytes(bytes, expected.as_deref())
+            .map(|inner| Self { inner })
+            .map_err(refused(ErrorKind::State))
+    }
+
+    /// The state as the bytes [`Self::load_bytes`] and the Python
+    /// `ModelBank.load` read: the bytes the Python `ModelBank.save_bytes`
+    /// writes for the same bank, byte for byte.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Refused`]: a refused batch left the bank unable to go on
+    /// (see [`Self::fit_predict`]).
+    pub fn save_bytes(&self) -> Result<Vec<u8>, Error> {
+        self.inner.save_bytes().map_err(refused(ErrorKind::Refused))
+    }
+
+    /// The specs, with every field the bank fills in.
+    #[must_use]
+    pub fn specs(&self) -> Vec<Spec> {
+        self.inner.specs().iter().cloned().map(Spec).collect()
+    }
+
+    /// Score `batch` against the bank as it stands, learning nothing: the
+    /// output [`Self::fit_predict`] would give, less what only learning
+    /// writes. A batch may leave out the targets. A group the bank has not
+    /// seen scores as nulls.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::fit_predict`]'s, less a missing target.
+    pub fn predict(&self, batch: &Batch) -> Result<Vec<Output>, Error> {
+        // Before the batch is read: a broken bank refuses whatever the
+        // batch holds, as the frame path does.
+        self.inner
+            .refuse_if_broken()
+            .map_err(|e| Error::from_polars(&e))?;
+        let chunk = self.chunk(batch)?;
+        let arrays = self
+            .inner
+            .predict_arrow(&chunk)
+            .map_err(|e| Error::from_polars(&e))?;
+        self.outputs(&arrays)
+    }
+
+    /// Predict each row of `batch`, then learn it: one [`Output`] a spec, in
+    /// spec order. A row's prediction comes from the state before its own
+    /// target is learned, so it is out of sample.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::ColumnNotFound`] for a column a spec reads that the
+    /// batch has not got; [`ErrorKind::WrongType`] for a column of a type
+    /// its role cannot read; [`ErrorKind::Duplicate`] for a spec named like
+    /// a column of the batch; [`ErrorKind::Refused`] for a clock that is
+    /// null or not finite or runs backwards in a group, a negative weight, a
+    /// label not among the declared classes, and the bank's other refusals,
+    /// each naming the spec, the column and the row. A refused batch leaves
+    /// the bank as it was, so the corrected batch can be fed, but for a
+    /// window past its budget under `drift_action = "reset"`, found only as
+    /// rows are learned: then every later call is refused, and the bank
+    /// goes on from its last saved state.
+    pub fn fit_predict(&mut self, batch: &Batch) -> Result<Vec<Output>, Error> {
+        let arrays = self.learn(batch, false)?;
+        self.outputs(&arrays)
+    }
+
+    /// Learn `batch` and keep no prediction: the Python `ModelBank.fit`.
+    /// Unlike [`Self::fit_predict`] this runs a spec whose embargo is
+    /// shorter than its formula targets' longest forward window, learning
+    /// each row once its window closes.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::fit_predict`]'s, less that refusal.
+    pub fn fit(&mut self, batch: &Batch) -> Result<(), Error> {
+        self.learn(batch, true).map(drop)
+    }
+
+    fn learn(
+        &mut self,
+        batch: &Batch,
+        learn_only: bool,
+    ) -> Result<Vec<polars_arrow::array::StructArray>, Error> {
+        self.inner
+            .refuse_if_broken()
+            .map_err(|e| Error::from_polars(&e))?;
+        let chunk = self.chunk(batch)?;
+        self.inner
+            .fit_predict_arrow_with(&chunk, learn_only)
+            .map_err(|e| Error::from_polars(&e))
+    }
+
+    /// `batch` as the chunk the bank reads, every type decided as the
+    /// frame path decides it: the same function builds it from the same
+    /// frame.
+    pub(crate) fn chunk(&self, batch: &Batch) -> Result<rheon_polars::ArrowChunk, Error> {
+        rheon_polars::chunk_from_frame_rows(
+            &batch.frame,
+            self.inner.specs(),
+            InputRows::from_base(batch.row_base),
+        )
+        .map_err(|e| Error::from_polars(&e))
+    }
+
+    pub(crate) fn outputs(
+        &self,
+        arrays: &[polars_arrow::array::StructArray],
+    ) -> Result<Vec<Output>, Error> {
+        self.inner
+            .specs()
+            .iter()
+            .zip(arrays)
+            .map(|(s, a)| output(&s.name, a))
+            .collect()
+    }
+
+    /// Per spec, in spec order, each group's count of solves that needed a
+    /// jitter or failed, as `(key, count)` in key order: a solve never
+    /// returns `NaN` silently, so this is how degenerate inputs show.
+    #[must_use]
+    pub fn solve_failures(&self) -> Vec<Vec<(GroupKey, u64)>> {
+        self.inner
+            .solve_failures()
+            .into_iter()
+            .map(|v| v.into_iter().map(|(k, n)| (GroupKey::of(k), n)).collect())
+            .collect()
+    }
+
+    /// Per spec, in spec order, the groups it holds state for, in key
+    /// order. A group's state lives until [`Self::drop_groups`] removes it,
+    /// so this is how a long-running bank finds the groups gone quiet.
+    #[must_use]
+    pub fn groups(&self) -> Vec<Vec<GroupInfo>> {
+        self.inner
+            .groups()
+            .into_iter()
+            .map(|v| {
+                v.into_iter()
+                    .map(|(key, rows, clock)| GroupInfo {
+                        key: GroupKey::of(key),
+                        rows,
+                        last_clock: clock.map(|c| match c {
+                            rheon_polars::rheon_core::ClockValue::F64(x) => Clock::F64(x),
+                            rheon_polars::rheon_core::ClockValue::I64(x) => Clock::I64(x),
+                            rheon_polars::rheon_core::ClockValue::Ns(x) => Clock::Nanos(x),
+                        }),
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The rows fed so far, over every batch and spec's groups: skipped
+    /// rows and dropped groups included.
+    #[must_use]
+    pub fn rows_fed(&self) -> u64 {
+        self.inner.rows_fed()
+    }
+
+    /// Forget these groups -- in every spec, or in spec `spec` (an index in
+    /// spec order) -- and return how many groups' states went. A group seen
+    /// again after it is dropped starts cold, as a group never seen does.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Argument`]: `spec` is not a spec's index.
+    pub fn drop_groups(&mut self, keys: &[GroupKey], spec: Option<usize>) -> Result<usize, Error> {
+        let keys: Vec<rheon_polars::GroupKey> = keys.iter().map(GroupKey::inner).collect();
+        self.inner
+            .drop_groups(&keys, spec)
+            .map_err(refused(ErrorKind::Argument))
+    }
+
+    /// Run on a pool of `threads` threads, or on the process's shared pool
+    /// for `None`. The numbers and the state are the same at any count.
+    ///
+    /// `Some(1)` keeps the bank's work on one core: a call too small to
+    /// gain from a pool -- under about 1,500 units of rows times each spec's
+    /// `(features + 1)^2`, or any call under 4,096 rows of one ungrouped
+    /// spec -- runs on the calling thread, and any other on the pool's one
+    /// thread while the caller waits. The bank's pool is then that one
+    /// thread, and the process's shared pool, sized to the machine, is not
+    /// started for it.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Argument`]: `Some(0)`, or a count the system will not
+    /// start threads for; the bank keeps its pool.
+    pub fn set_threads(&mut self, threads: Option<usize>) -> Result<(), Error> {
+        self.inner
+            .set_threads(threads)
+            .map_err(|e| Error::new(ErrorKind::Argument, e.to_string()))
+    }
+
+    /// The readiness notices raised since the last call -- a spec whose
+    /// diagnostic waits on a setting, a group whose fit is withheld for a
+    /// reason worth saying once -- each naming its spec. The Python package
+    /// issues them as warnings.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        self.inner.take_notices()
+    }
+}

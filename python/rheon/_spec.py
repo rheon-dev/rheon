@@ -131,6 +131,65 @@ def _json(spec: dict[str, Any] | list[dict[str, Any]]) -> str:
     return json.dumps(enc(spec, "spec", name(spec)))
 
 
+def to_json(spec: dict[str, Any] | Sequence[dict[str, Any]]) -> str:
+    """Write a spec, or a list of specs, as the JSON a program in another language reads.
+
+    Use it to hand specs built here to a Rust program that runs the same
+    bank through the ``rheon-bank`` crate: ``Spec::from_json`` reads one
+    spec's text, and ``Spec::list_from_json`` reads a list's, or one spec's.
+    It is the text :class:`rheon.polars.ModelBank` itself hands to its
+    native bank, so the bank the other program builds from it is this
+    package's, and a fresh one saves the same bytes. To carry a bank that
+    has learned, save it with :meth:`rheon.polars.ModelBank.save` instead:
+    the state file holds its specs.
+
+    .. rubric:: Parameters
+
+    ``spec``
+        A spec, as a builder of :mod:`rheon.spec` returns it, or a list or
+        tuple of them.
+
+    .. rubric:: Returns
+
+    The JSON text: one object for a spec, an array for a list. A parameter
+    at infinity, such as ``half_life=float("inf")``, is the string
+    ``"inf"``, since JSON has no word for an infinity, and a duration is its
+    text, such as ``"10m"``. Python's ``json.dumps`` of a builder's dict
+    writes an infinity as the bare word ``Infinity``, which ``rheon-bank``
+    reads too.
+
+    .. rubric:: Raises
+
+    ``ValueError``
+        A parameter is ``NaN``, which no parameter means anything by.
+    ``TypeError``
+        A value has no JSON form, such as a set, naming the spec and the
+        parameter.
+
+    .. rubric:: Examples
+
+    .. code-block:: python
+
+        import json
+
+        spec = rp.spec.ewridge("ridge", targets=["y"], features=["x"], half_life=float("inf"))
+        text = rp.spec.to_json([spec])
+        print(json.loads(text)[0]["half_life"])   # an infinity, as a string
+
+    .. code-block:: text
+
+        inf
+
+    .. rubric:: See also
+
+    - :meth:`rheon.polars.ModelBank.save`, the state file a Rust program
+      loads with ``Bank::load_bytes``.
+    """
+    if isinstance(spec, Mapping):
+        return _json(dict(spec))
+    return _json(list(spec))
+
+
 def _from_json(text: str) -> Any:
     """The inverse of :func:`_json`: the ``"inf"`` strings the Rust side writes
     for infinite numeric parameters become floats again, so a loaded bank's

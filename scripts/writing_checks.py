@@ -982,6 +982,8 @@ RUST_OPENERS: list[tuple[str, re.Pattern[str]]] = [
     ("error", re.compile(r"\b(?:bail|anyhow|format_err)!\(\s*$")),
     ("error", re.compile(r"\bok_or(?:_else)?\(\s*(?:\|\|\s*)?(?:format!\(\s*)?$")),
     ("error", re.compile(r"\bmap_err\(\s*\|[^|]*\|\s*(?:format!\(\s*)?$")),
+    # rheon-bank's errors: `Error::new(ErrorKind::Shape, format!("..."))`.
+    ("error", re.compile(r"\bError::new\(\s*ErrorKind::\w+,\s*(?:format!\(\s*)?$")),
     ("warning", re.compile(r"\bnotices?\.push\(\s*(?:format!\(\s*)?$")),
     ("printed", re.compile(r"\beprintln!\(\s*$")),
 ]
@@ -1017,7 +1019,7 @@ def rust_messages(src: str, path: str) -> list[Message]:
 
 #: The Rust sources whose messages reach a reader, and the crate whose
 #: strings are bodies its callers name.
-RUST_CRATES = ("rheon-core", "rheon-polars", "rheon-cli", "rheon-py")
+RUST_CRATES = ("rheon-core", "rheon-polars", "rheon-cli", "rheon-py", "rheon-bank")
 
 
 @cache

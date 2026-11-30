@@ -237,6 +237,15 @@ budget = 15680772
 what = "Bank::fit_predict of one frame of 8,192 rows, ew_cov's 230 statistics, on a pool of one thread: each run copied into the output as it ends, after the next is learned"
 budget = 94836157
 
+# Added with PLAN 591: no budget until CI's first count, which
+# `scripts/budgets.py apply` writes. The two count the same polls into banks
+# in the same state, so their difference is what the plain columns add.
+[instructions.poll_plain_12]
+what = "rheon-bank: two polls of 12 banks (ewridge or rls, 2 to 5 features, trips as groups, a Datetime clock, an embargo), 50 to 200 rows a bank a poll, on a pool of one thread: each call a Batch built from the runner's Vecs, fit_predict, the output as plain vectors"
+
+[instructions.poll_arrow_12]
+what = "rheon-bank: poll_plain_12's polls into banks in the same state, each call a fit_predict_arrow of Arrow arrays built before the count, the struct arrays as they come"
+
 # Added with the review of 2026-10-23 (task 270 (e)): no budget until CI's
 # first count, which `scripts/budgets.py apply` writes.
 

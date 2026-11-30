@@ -600,3 +600,40 @@ fn a_num_column_in_an_arrow_chunk_feeds_a_formula_target() {
         .unwrap();
     same(&want, got);
 }
+
+/// The type each Arrow clock form stands for, where the chunk names no
+/// dtype: nanoseconds a naive `Datetime("ns")`, integers their width, a
+/// float none; and a dtype the chunk names wins over the form (PLAN 591:
+/// the nanoseconds were `None`, so a bank fed only Arrow chunks wrote a
+/// temporal clock's fields as nulls).
+#[test]
+fn an_arrow_clock_form_names_its_type() {
+    let ns = || ArrowCol::Nanos(Int64Array::from_vec(vec![1, 2]));
+    let one = |col: ArrowCol| ArrowChunk::new(2, vec![("t", col)], vec!["t"]).unwrap();
+    assert_eq!(
+        one(ns()).clock_dtype("t"),
+        Some(DataType::Datetime(TimeUnit::Nanoseconds, None))
+    );
+    assert_eq!(
+        one(ArrowCol::I64(Int64Array::from_vec(vec![1, 2]))).clock_dtype("t"),
+        Some(DataType::Int64)
+    );
+    assert_eq!(
+        one(ArrowCol::U64(UInt64Array::from_vec(vec![1, 2]))).clock_dtype("t"),
+        Some(DataType::UInt64)
+    );
+    assert_eq!(one(ArrowCol::F64(nums(&[1.0, 2.0]))).clock_dtype("t"), None);
+    assert_eq!(
+        one(ns()).clock_dtype("x"),
+        None,
+        "a column the chunk has not got"
+    );
+    let named = one(ns()).with_clock_dtypes(vec![(
+        "t".into(),
+        DataType::Datetime(TimeUnit::Microseconds, None),
+    )]);
+    assert_eq!(
+        named.clock_dtype("t"),
+        Some(DataType::Datetime(TimeUnit::Microseconds, None))
+    );
+}

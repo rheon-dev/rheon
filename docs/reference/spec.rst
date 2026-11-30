@@ -65,6 +65,14 @@ sits in ``coef``.
 
 .. entries:: fields
 
+Specs for another program
+-------------------------
+
+A spec, or a list of them, as the JSON a Rust program reads to build the same
+bank.
+
+.. entries:: json
+
 Typed keyword sets
 ------------------
 

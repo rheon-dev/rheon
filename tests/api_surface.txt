@@ -793,6 +793,8 @@
     quantiles
     compression = 100.0
     common
+  to_json:
+    spec
   vector_ar:
     name
     targets
