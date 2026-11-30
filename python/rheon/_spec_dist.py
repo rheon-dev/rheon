@@ -64,9 +64,10 @@ def dist_fit(
         its standard deviation, ``df`` above 2 and ``lambda`` its skew,
         between -0.99 and 0.99, 0 the t and above 0 a longer right tail;
         or ``"ged"``, the generalized error distribution (``scipy.stats.gennorm``)
-        with ``loc`` and ``scale`` as the normal's and ``nu_<t>`` its shape
-        (``nu = 2`` the normal, ``nu = 1`` the Laplace), fitted by the same
-        guarded Fisher scoring as the t.
+        with ``loc`` the mean, ``scale`` scipy's ``scale`` (the density's, not
+        the standard deviation) and ``nu_<t>`` its shape (``nu = 2`` the normal,
+        ``nu = 1`` the Laplace), fitted by the same guarded Fisher scoring as
+        the t.
     ``quantiles``
         The levels of the quantiles to report, each above 0 and below 1,
         such as ``[0.05, 0.95]`` for a 90% band. Default none.

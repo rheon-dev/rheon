@@ -4833,13 +4833,15 @@ These models put a label on each row: a cluster found in the features alone,
 #### The generalized error distribution
 
 `family="ged"` fits the generalized error distribution (`scipy.stats.gennorm`).
-`loc` is the mean and `scale` is written as the normal's standard deviation
-would be; `nu_<t>` is the shape `ν`, with `ν = 2` the normal and `ν = 1` the
-Laplace. With `z = (y − loc)/scale` the density is
+`loc` is the mean, `scale` is scipy's `s`, and `nu_<t>` is the shape `ν`, with
+`ν = 2` the normal and `ν = 1` the Laplace. With `z = (y − loc)/scale` the
+density is
 
 ```
-f(y) = ν / (2 s Γ(1/ν)) · exp(−|z|^ν),    s = scale · √(Γ(1/ν)/Γ(3/ν))
+f(y) = ν / (2 scale Γ(1/ν)) · exp(−|z|^ν)
 ```
+
+The standard deviation is `scale · √(Γ(3/ν)/Γ(1/ν))`.
 
 The shape is fitted by Fisher scoring on each row. A target reports a fit only
 while the weight its fit has learned since its anchor is at least half the total.
