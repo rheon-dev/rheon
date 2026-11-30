@@ -134,6 +134,11 @@ FAMILIES: tuple[Family, ...] = (
         ),
     ),
     Family(
+        "distributions",
+        "spec",
+        (f"{_SPEC}.dist_fit",),
+    ),
+    Family(
         "sequential",
         "spec",
         tuple(f"{_SPEC}.{m}" for m in ("seqtest", "corrchange", "bocpd", "hawkes")),
