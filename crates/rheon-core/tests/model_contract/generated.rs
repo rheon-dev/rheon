@@ -1628,6 +1628,24 @@ mod generated {
             }, &rows, split)?;
         }
 
+        /// `dist_fit`: a normal, a t and a skewed t per target, on a stream of
+        /// one target's values with an adversarial tail, at each split.
+        #[test]
+        fn dist_fit(rows in garch_started_stream(K, 1), split in 0usize..80, mode in 0usize..3) {
+            contract(|| {
+                let cfg = match mode {
+                    0 => dist_fit_cfg(),
+                    1 => DistFitCfg { family: DistFamily::StudentT, ..dist_fit_cfg() },
+                    _ => DistFitCfg {
+                        family: DistFamily::SkewT,
+                        decay: Decay::Halflife(200.0),
+                        ..dist_fit_cfg()
+                    },
+                };
+                DistFit::new(cfg).unwrap()
+            }, &rows, split)?;
+        }
+
         /// `garch` FIGARCH under a span start and compact truncation, on a
         /// started return prefix followed by an adversarial tail.
         #[test]

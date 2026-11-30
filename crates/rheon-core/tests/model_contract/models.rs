@@ -651,7 +651,7 @@ fn dist_fit_family(family: DistFamily, floc: Option<f64>, decay: Decay) -> DistF
 }
 
 #[test]
-fn dist_fit_predict_is_the_step_naming_its_waits() {
+fn dist_fit_predict_is_the_step() {
     // Every family, fitted and fixed location: a target a family withholds
     // names its reason, and the parity holds for every row. The normal and
     // the t keep the third-of-rows floor; the skewed t's rule is its

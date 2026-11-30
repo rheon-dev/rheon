@@ -418,7 +418,14 @@ impl DistFit {
                         *s = loc + scale * student_t::ppf(p, eta);
                     }
                     for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                        *s = loc + scale * student_t::lower_es(a, eta);
+                        // A shortfall needs a mean: where the tail has none
+                        // (`df ≤ 1`) it is not a number, not an infinity.
+                        let e = student_t::lower_es(a, eta);
+                        *s = if e.is_finite() {
+                            loc + scale * e
+                        } else {
+                            f64::NAN
+                        };
                     }
                     slots[2] = 1.0 / eta;
                     if let Some(v) = v {

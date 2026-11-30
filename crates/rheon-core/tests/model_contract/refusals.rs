@@ -906,7 +906,6 @@ const PROBED: &[(&str, &str)] = &[
     ("Expectile", "expectile"),
     ("Garch", "garch"),
     ("Dcc", "dcc"),
-    ("DistFit", "dist_fit"),
     ("Realized", "realized"),
     ("StreamPca", "pca"),
     ("PowerVariation", "power_variation"),
@@ -924,6 +923,7 @@ const PROBED: &[(&str, &str)] = &[
     ("Bandit", "bandit"),
     ("HalfSpaceTrees", "half_space_trees"),
     ("RandomCutForest", "random_cut_forest"),
+    ("DistFit", "dist_fit"),
     ("Sarima", "sarima"),
     ("Gmm", "gmm"),
 ];
