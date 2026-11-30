@@ -98,3 +98,25 @@ def test_the_shape_is_unidentified_for_a_normal_and_identified_for_a_heavy_tail(
         - float(np.sum(stats.norm.logpdf(heavy, loc=loc, scale=sd / np.sqrt(2.0))))
     )
     assert lr > 3.841458820694124, lr
+
+
+@pytest.mark.parametrize("nu", [1.2, 4.0])
+def test_over_seeds_an_identified_fit_is_never_beyond_three_times_the_bound(nu):
+    for seed in range(6):
+        rng = np.random.default_rng(100 + seed)
+        y = stats.gennorm.rvs(nu, loc=1.0, scale=2.0, size=2000, random_state=rng)
+        loc, sd, got_nu, reason = _fit(y)
+        if reason is not None:
+            continue
+        ll_fit = _loglik(y, loc, sd, got_nu)
+
+        def neg(theta):
+            l, ls, n_ = theta
+            if n_ <= 0.55 or n_ > 200:
+                return 1e300
+            return -_loglik(y, l, math.exp(ls), n_)
+
+        res = optimize.minimize(neg, [loc, math.log(sd), got_nu], method="Nelder-Mead",
+                                options={"xatol": 1e-9, "fatol": 1e-9, "maxiter": 20000})
+        gain = 2.0 * (-res.fun - ll_fit)
+        assert gain < 3.0 * CHI2_95_3, f"seed {seed}: gain {gain:.3f}"
