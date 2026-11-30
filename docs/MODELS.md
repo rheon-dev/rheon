@@ -4830,6 +4830,24 @@ heavier tails than the normal's has a shortfall past it; a `pit` near 0 or
 
 These models put a label on each row: a cluster found in the features alone,
 
+#### The generalized error distribution
+
+`family="ged"` fits the generalized error distribution (`scipy.stats.gennorm`).
+`loc` is the mean and `scale` is written as the normal's standard deviation
+would be; `nu_<t>` is the shape `ν`, with `ν = 2` the normal and `ν = 1` the
+Laplace. With `z = (y − loc)/scale` the density is
+
+```
+f(y) = ν / (2 s Γ(1/ν)) · exp(−|z|^ν),    s = scale · √(Γ(1/ν)/Γ(3/ν))
+```
+
+The shape is fitted by Fisher scoring on each row. A target reports a fit only
+while the weight its fit has learned since its anchor is at least half the total.
+A regime change under decay therefore withholds the fit (`not_converged`) until
+the new regime carries that weight. A shape at the normal's value is
+`shape_unidentified`: `loc` and `scale` report, and `nu_<t>` does not.
+The guard is in `docs/records/GED-GUARD.md`.
+
 ### `dcc` — how do the correlations move from row to row?
 
 *API:* [`rheon.spec.dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) — *Rust:* [`dcc.rs`](../crates/rheon-core/src/dcc.rs) — *Outputs:* [fields](OUTPUTS.md#dcc)
