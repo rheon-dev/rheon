@@ -21,7 +21,7 @@ fn fit_rows(rows: &[f64], floc: Option<f64>) -> GedFit {
     for &v in rows {
         let x = v - shift;
         let w_before = f.n_eff();
-        g.learn_moments(&f, x, 1.0, 1.0);
+        g.count(1.0);
         f.update_one(x, 1.0, 1.0);
         if g.started() {
             g.learn(v, 1.0, w_before, floc.is_some());
@@ -109,32 +109,49 @@ fn the_expected_information_is_positive_on_the_search() {
 }
 
 #[test]
-fn the_kurtosis_inverts_to_the_shape_it_came_from() {
-    for nu in [0.7, 1.0, 1.5, 2.0, 3.0, 8.0] {
-        let got = shape_for_kappa(kappa(nu));
-        assert!((got - nu).abs() < 1e-9 * nu, "ν {nu}: {got}");
-    }
-    // Past the bounds the start is the bound it lies beyond.
-    assert_eq!(shape_for_kappa(kappa(NU_MIN) * 2.0), NU_MIN);
-    assert_eq!(shape_for_kappa(1.0), NU_MAX);
-}
-
-#[test]
 fn a_grid_sample_of_a_gaussian_is_recovered() {
     let rows = grid_sample(2_000, 1.0, 2.0, 2.0);
-    let (loc, scale, nu) = fit_rows(&rows, None).params().unwrap();
+    let g = fit_rows(&rows, None);
+    let (loc, scale, nu) = g.params().unwrap();
     assert!((loc - 1.0).abs() < 0.05, "loc {loc}");
     assert!((scale - 2.0).abs() < 0.1, "scale {scale}");
     assert!((nu - 2.0).abs() < 0.1, "ν {nu}");
+    assert_eq!(
+        g.status(rows.len() as f64, false),
+        GedStatus::ShapeUnidentified
+    );
 }
 
 #[test]
 fn a_grid_sample_of_a_heavy_ged_is_recovered() {
     let rows = grid_sample(4_000, 1.0, 2.0, 1.2);
-    let (loc, scale, nu) = fit_rows(&rows, None).params().unwrap();
+    let g = fit_rows(&rows, None);
+    let (loc, scale, nu) = g.params().unwrap();
     assert!((loc - 1.0).abs() < 0.05, "loc {loc}");
     assert!((scale - 2.0).abs() < 0.1, "scale {scale}");
     assert!((nu - 1.2).abs() < 0.1, "ν {nu}");
+    assert_eq!(g.status(rows.len() as f64, false), GedStatus::Identified);
+}
+
+#[test]
+fn the_start_is_the_normal_at_the_row_its_scale_is_pinned() {
+    // The start waits on the scale's standard error, a precision: on a few
+    // rows it does not fire, and when it does its shape is the normal's.
+    let rows = grid_sample(2_000, 1.0, 2.0, 1.2);
+    let mut f = EwDiag::new(1);
+    let mut g = GedFit::new();
+    let mut started_at = None;
+    for (i, &v) in rows.iter().enumerate() {
+        g.count(1.0);
+        f.update_one(v, 1.0, 1.0);
+        if !g.started() && g.try_start(&f, None) {
+            started_at = Some(i + 1);
+            break;
+        }
+    }
+    let row = started_at.expect("the start fires on this sample");
+    assert!(row > 2, "the start fired on row {row}");
+    assert_eq!(g.params().unwrap().2, NU_START);
 }
 
 #[test]
@@ -142,8 +159,32 @@ fn the_sound_check_refuses_a_shape_outside_the_search() {
     let mut g = GedFit::new();
     g.fit = Some(GedState {
         theta: [0.0, 0.0, 0.2],
-        grad: [0.0; 3],
-        curv: [1.0; 6],
+        anchor: [0.0, 0.0, 0.2],
+        g_t: [0.0; 3],
+        c_t: [1.0; 6],
+        w_t: 0.0,
     });
     assert!(!g.sound());
+}
+
+#[test]
+fn a_zero_weight_row_changes_nothing() {
+    let rows = grid_sample(1_000, 1.0, 2.0, 1.2);
+    let mut g = fit_rows(&rows, None);
+    let before = g.clone();
+    g.learn(0.37, 0.0, g.fit.as_ref().unwrap().w_t, false);
+    assert_eq!(g, before);
+}
+
+#[test]
+fn the_trusted_share_must_be_at_least_a_half() {
+    let rows = grid_sample(4_000, 1.0, 2.0, 1.2);
+    let g = fit_rows(&rows, None);
+    let w_sum = rows.len() as f64;
+    let mut under = g.clone();
+    under.fit.as_mut().unwrap().w_t = 0.49 * w_sum;
+    assert_eq!(under.status(w_sum, false), GedStatus::NotConverged);
+    let mut over = g.clone();
+    over.fit.as_mut().unwrap().w_t = 0.5 * w_sum;
+    assert_ne!(over.status(w_sum, false), GedStatus::NotConverged);
 }

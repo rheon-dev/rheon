@@ -1,20 +1,13 @@
 //! One target's generalized error fit for `dist_fit`: the weighted maximum
-//! likelihood of `θ = (loc, ln scale, ν)`, stepped one row at a time, as the
-//! Student's t's is (`t_fit`).
+//! likelihood of `θ = (loc, ln scale, ν)`, stepped one row at a time.
 //!
-//! **The start** is the method of moments on the kurtosis. For the standard
-//! GED, `κ(ν) = E z⁴ / (E z²)² = Γ(5/ν) Γ(1/ν) / Γ(3/ν)²`, decreasing in
-//! `ν`. The sample's `κ` is solved for `ν` by bisection on `ln ν` over the
-//! search's bounds, and the scale from the variance:
-//!
-//! ```text
-//! ν₀ = κ⁻¹(κ_sample),   ln s₀ = ½ ln σ² + ln(s/σ)(ν₀),   loc₀ = the mean (or floc)
-//! ```
-//!
-//! taken on the first learned row whose checks pass: a positive, finite
-//! variance and kurtosis, a finite start, and a scale the start's own
-//! information pins down: the standard error of `ln s` at most 1/4, a
-//! precision and not a count.
+//! **The start** is the normal's: `ν₀ = 2`, `loc₀` the mean (or `floc`) and
+//! `scale₀` from the variance, taken on the first learned row whose start
+//! information pins the scale down: the standard error of `ln scale` at most
+//! 1/4, a precision and not a count. The moment start on the kurtosis was
+//! replaced: on early data its `κ` lies past the search and the start
+//! jumped to the search's edge, so the rows after it were learned at
+//! `|z|^200` (the design record, `docs/records/GED-GUARD.md`).
 //!
 //! **Each learned row** of weight `w > 0` moves the fit to the maximum of the
 //! quadratic the rows before it make, at their decayed weight `λW` and the
@@ -25,30 +18,37 @@
 //! θ_n = argmax_θ  w log f(y_n; θ) − ½ λW (θ − θ_{n−1})ᵀ I(θ_{n−1}) (θ − θ_{n−1}),   ν ∈ [ν_min, ν_max]
 //! ```
 //!
-//! Each step is Fisher scoring on that objective: the direction solves
-//! `(λW I(θ_{n−1}) + w I(θ)) d = ∇`, and the step is halved until the
-//! objective rises, so every accepted step increases it. The row stops the
-//! iteration on its decrement, when the gain a further step promises is below
-//! `10⁻¹⁵ w`, or where halving finds no gain.
+//! Each step is Fisher scoring on that objective, halved until the objective
+//! rises; the row stops on its decrement, on a gain below `10⁻¹⁵ w`, or where
+//! halving finds no gain.
 //!
-//! **Convergence.** With `H = W I(θ)` and the surrogate of every learned row,
-//! `Σ ω [g_i − J_i (θ − θ_i)]` with `J_i` the row's expected information at
-//! the fit it was learned at, the Newton decrement `Gᵀ H⁻¹ G` is twice the log
-//! likelihood a step to the maximum would gain. The fit is converged while it
-//! is at most what sampling noise puts between the truth and the maximum at
-//! 95%, `χ²_p(0.95) Σω²/W`.
+//! **Convergence: the trusted-share decrement** (`docs/records/GED-GUARD.md`).
+//! The state keeps an anchor `θ_a` and three sums over the rows learned since
+//! the anchor: `G_T` (the score, transported to the current fit by the
+//! curvature), `C_T` (the curvature) and `W_T` (the weight). After a row moves
+//! the fit by `d`:
+//!
+//! ```text
+//! G_T ← G_T − C_T d + w g(y; θ),   C_T ← C_T + w J(y; θ),   W_T ← W_T + w
+//! ```
+//!
+//! with `J` the row's information: the location row is expected (`I_μμ`, zero
+//! cross terms), since the observed cross terms are unbounded at a data point
+//! where `ν < 1`. A fit that has moved away from its anchor is re-anchored:
+//! when `(θ − θ_a)ᵀ I(θ) (θ − θ_a) > 0.2` (twice the per-row Kullback–Leibler
+//! divergence), `θ_a ← θ` and the three sums are zeroed. The fit is converged
+//! iff `W_T ≥ W/2` and `(W/W_T²) G_Tᵀ I(θ)⁻¹ G_T ≤ χ²_p(0.95) Σω²/W`.
 //!
 //! **The shape.** The normal is `ν = 2`, an interior point of the parameter
-//! set. The Wald statistic `(ν − 2)² / Var(ν)`, with `Var(ν) = [H⁻¹]_νν Σω²/W`,
-//! is `χ²₁` under the normal; the shape is identified while it exceeds the
-//! `χ²₁` 95% quantile, 3.8415.
+//! set. The Wald statistic `(ν − 2)² / Var(ν)`, with `Var(ν) = [H⁻¹]_νν Σω²/W`
+//! and `H = W I(θ)`, is `χ²₁` under the normal; the shape is identified while
+//! it exceeds the `χ²₁` 95% quantile, 3.8415.
 
 use serde::{Deserialize, Serialize};
 
-use super::super::t_fit::third_fourth;
 use super::{expected_info, ln_scale_per_sigma, log_density, scores};
 use crate::EwDiag;
-use crate::special::{digamma, ln_gamma, trigamma};
+use crate::special::{digamma, trigamma};
 
 /// The shape's lower bound. `ν = ½` is where the location's information
 /// diverges (its score has variance `Γ(2 − 1/ν)/Γ(1/ν)`, finite only for
@@ -56,6 +56,8 @@ use crate::special::{digamma, ln_gamma, trigamma};
 pub(super) const NU_MIN: f64 = 0.55;
 /// The shape's upper bound: `ν = 200` is a box to within a part in 10⁵.
 pub(super) const NU_MAX: f64 = 200.0;
+/// The start's shape: the normal's.
+const NU_START: f64 = 2.0;
 /// `χ²_p`'s 0.95 quantile, `p = 1, 2, 3` (`scipy.stats.chi2.ppf(0.95, p)`).
 const CHI2_95: [f64; 3] = [
     3.841_458_820_694_124,
@@ -66,6 +68,8 @@ const CHI2_95: [f64; 3] = [
 const WALD_95: f64 = 3.841_458_820_694_124;
 /// The largest standard error of the start's `ln scale` at which it is taken.
 const START_SE: f64 = 0.25;
+/// The trust radius: `(θ − θ_a)ᵀ I (θ − θ_a)` above which the anchor moves.
+const TRUST_RADIUS2: f64 = 0.2;
 /// A safety bound on one row's iterations: the decrement or a failed
 /// halving stops it first.
 const MAX_NEWTON: usize = 64;
@@ -75,7 +79,8 @@ const MIN_STEP: f64 = 1.0 / 1_073_741_824.0;
 /// Why a started GED fit reports less than all it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum GedStatus {
-    /// Not started, or the decrement is above the noise.
+    /// Not started, or the trusted share is under a half or the decrement is
+    /// above the noise.
     NotConverged,
     /// Converged, but the Wald test does not tell the shape from the normal's.
     ShapeUnidentified,
@@ -88,10 +93,7 @@ pub(super) enum GedStatus {
 pub(crate) struct GedFit {
     /// `Σ ω²`, every learned row's squared weight, decayed by `λ²`.
     w2: f64,
-    /// The weighted central third and fourth moments, as the t's are.
-    c3: f64,
-    c4: f64,
-    /// The fit, from the moment start on.
+    /// The fit, from the start on.
     fit: Option<GedState>,
 }
 
@@ -99,10 +101,14 @@ pub(crate) struct GedFit {
 struct GedState {
     /// `(loc, ln scale, ν)`.
     theta: [f64; 3],
-    /// The surrogate's gradient at `theta`.
-    grad: [f64; 3],
-    /// Its curvature, `Σ ω J_i`, packed `[00, 01, 02, 11, 12, 22]`.
-    curv: [f64; 6],
+    /// The anchor, the fit the trusted sums are taken at.
+    anchor: [f64; 3],
+    /// The trusted score sum `G_T`.
+    g_t: [f64; 3],
+    /// The trusted curvature sum `C_T`, packed `[00, 01, 02, 11, 12, 22]`.
+    c_t: [f64; 6],
+    /// The trusted weight `W_T`.
+    w_t: f64,
 }
 
 type Mat = [[f64; 3]; 3];
@@ -128,7 +134,7 @@ fn mat_vec(m: &Mat, v: &[f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|i| dot(&m[i], v))
 }
 
-/// `Σ` as the packed upper triangle is added to `acc`, weighted by `w`.
+/// `acc += w p` on packed symmetric matrices.
 fn axpy(acc: &mut [f64; 6], w: f64, p: &[f64; 6]) {
     for (a, b) in acc.iter_mut().zip(p) {
         *a += w * b;
@@ -220,7 +226,7 @@ fn eval(y: f64, theta: &[f64; 3]) -> Option<(f64, [f64; 3])> {
 /// O_νν = g² + 2g³ψ(g) + g⁴ψ′(g) + T u²,   g = 1/ν
 /// ```
 ///
-/// `None` at `z = 0`, where the row's terms are not all finite.
+/// `None` at `z = 0`.
 fn obs_at(y: f64, theta: &[f64; 3]) -> Option<[f64; 6]> {
     let s = libm::exp(theta[1]);
     let a = theta[2];
@@ -241,41 +247,20 @@ fn obs_at(y: f64, theta: &[f64; 3]) -> Option<[f64; 6]> {
     o.iter().all(|v| v.is_finite()).then_some(o)
 }
 
-/// `κ(ν) = Γ(5/ν) Γ(1/ν) / Γ(3/ν)²`, the standardized GED's kurtosis.
-fn kappa(nu: f64) -> f64 {
-    let g = 1.0 / nu;
-    libm::exp(ln_gamma(5.0 * g) + ln_gamma(g) - 2.0 * ln_gamma(3.0 * g))
-}
-
-/// The shape whose kurtosis is `target`, by bisection on `ln ν` over the
-/// search's bounds: the bound it lies past when it is outside them.
-fn shape_for_kappa(target: f64) -> f64 {
-    if target >= kappa(NU_MIN) {
-        return NU_MIN;
+/// The row's curvature `J` for the trusted sum: the location row expected,
+/// zero cross terms (see the module docs), the rest observed. At a row where
+/// the observed is undefined (`z = 0`), the expected.
+fn curvature_at(y: f64, theta: &[f64; 3]) -> [f64; 6] {
+    let e = info_at(1.0, theta);
+    match obs_at(y, theta) {
+        Some(o) => [e[0], 0.0, 0.0, o[3], o[4], o[5]],
+        None => e,
     }
-    if target <= kappa(NU_MAX) {
-        return NU_MAX;
-    }
-    let (mut lo, mut hi) = (NU_MIN.ln(), NU_MAX.ln());
-    for _ in 0..100 {
-        let mid = 0.5 * (lo + hi);
-        if kappa(mid.exp()) > target {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    (0.5 * (lo + hi)).exp()
 }
 
 impl GedFit {
     pub(super) fn new() -> Self {
-        Self {
-            w2: 0.0,
-            c3: 0.0,
-            c4: 0.0,
-            fit: None,
-        }
+        Self { w2: 0.0, fit: None }
     }
 
     pub(super) fn started(&self) -> bool {
@@ -293,41 +278,41 @@ impl GedFit {
     pub(super) fn decay(&mut self, lam: f64) {
         self.w2 *= lam * lam;
         if let Some(f) = &mut self.fit {
-            for v in &mut f.curv {
+            for v in &mut f.c_t {
                 *v *= lam;
             }
-            for v in &mut f.grad {
+            for v in &mut f.g_t {
                 *v *= lam;
             }
+            f.w_t *= lam;
         }
     }
 
-    /// The third and fourth moments take the row `x` (already shifted by
-    /// `floc`) of weight `w > 0`, as the t's do.
-    pub(super) fn learn_moments(&mut self, m: &EwDiag, x: f64, lam: f64, w: f64) {
+    /// Every learned row's weight, before or after the start: `Σ ω²` takes
+    /// its square.
+    pub(super) fn count(&mut self, w: f64) {
         self.w2 += w * w;
-        (self.c3, self.c4) = third_fourth(self.c3, self.c4, m, x, lam, w);
     }
 
-    /// The moment start, tried on a learned row once the shared accumulator
-    /// `m` has taken it: whether it was taken.
+    /// The normal's start, tried on a learned row once the shared accumulator
+    /// `m` has taken it: whether it was taken. The shape starts at
+    /// [`NU_START`]; the start's information must pin the scale to a standard
+    /// error of at most [`START_SE`].
     pub(super) fn try_start(&mut self, m: &EwDiag, floc: Option<f64>) -> bool {
         let (hi, lo) = m.mean_pair(0);
         let mean = hi + lo;
-        let c2 = m.var(0);
-        let (loc, var, kappa_s) = match floc {
-            None => (mean, c2, self.c4 / (c2 * c2)),
-            Some(f) => {
-                let raw2 = c2 + mean * mean;
-                let m2 = mean * mean;
-                let raw4 = self.c4 + 4.0 * mean * self.c3 + 6.0 * m2 * c2 + m2 * m2;
-                (f, raw2, raw4 / (raw2 * raw2))
+        let var = match floc {
+            None => m.var(0),
+            Some(_) => {
+                // The second moment about `floc`, the mean of `y − floc` being `mean`.
+                m.var(0) + mean * mean
             }
         };
-        if !(var > 0.0 && var.is_finite() && kappa_s.is_finite() && kappa_s > 0.0) {
+        let loc = floc.unwrap_or(mean);
+        if !(var > 0.0 && var.is_finite()) {
             return false;
         }
-        let nu = shape_for_kappa(kappa_s);
+        let nu = NU_START;
         let ln_s = 0.5 * libm::log(var) + ln_scale_per_sigma(nu);
         if !ln_s.is_finite() {
             return false;
@@ -344,8 +329,10 @@ impl GedFit {
         }
         self.fit = Some(GedState {
             theta,
-            grad: [0.0; 3],
-            curv: info,
+            anchor: theta,
+            g_t: [0.0; 3],
+            c_t: [0.0; 6],
+            w_t: 0.0,
         });
         true
     }
@@ -411,42 +398,54 @@ impl GedFit {
                 break;
             }
         }
-        // The surrogate's gradient moves with the fit along its curvature
-        // (decayed, before the row joins it), then takes the row's score.
+        // The trusted sums take the row at the fit it was learned to: the
+        // score, transported from the fit before the row by the curvature.
         let d = delta(&cur);
-        let cd = mat_vec(&full(&st.curv), &d);
-        for ((gk, ek), ck) in st.grad.iter_mut().zip(&e.1).zip(&cd) {
+        let cd = mat_vec(&full(&st.c_t), &d);
+        for ((gk, ek), ck) in st.g_t.iter_mut().zip(&e.1).zip(&cd) {
             *gk += w * ek - ck;
         }
-        // The location's observed curvature is unbounded at a data point
-        // where `ν < 2` (`|z|^(ν−2)` at `z = 0`), so it is taken expected.
-        let mut obs = obs_at(y, &cur).unwrap_or_else(|| info_at(1.0, &cur));
-        obs[0] = info_at(1.0, &cur)[0];
-        axpy(&mut st.curv, w, &obs);
+        axpy(&mut st.c_t, w, &curvature_at(y, &cur));
+        st.w_t += w;
         st.theta = cur;
+        // The trust radius: a fit that has moved far from its anchor by the
+        // information's measure starts the sums again from itself.
+        let da = [0, 1, 2].map(|k| cur[k] - st.anchor[k]);
+        let radius2 = dot(&da, &mat_vec(&full(&info_at(1.0, &cur)), &da));
+        if radius2 > TRUST_RADIUS2 {
+            st.anchor = cur;
+            st.g_t = [0.0; 3];
+            st.c_t = [0.0; 6];
+            st.w_t = 0.0;
+        }
     }
 
-    /// The fit's standing, read against the target's weight `w_sum`.
+    /// The fit's standing, read against the target's weight `w_sum`: the
+    /// trusted-share decrement, then the shape's Wald test.
     pub(super) fn status(&self, w_sum: f64, fixed_loc: bool) -> GedStatus {
         let Some(st) = &self.fit else {
             return GedStatus::NotConverged;
         };
+        if !(w_sum > 0.0) || st.w_t < 0.5 * w_sum {
+            return GedStatus::NotConverged;
+        }
         let kish = self.w2 / w_sum;
-        let h = full(&info_at(w_sum, &st.theta));
-        let g = st.grad;
         let nu = st.theta[2];
+        let info = full(&info_at(1.0, &st.theta));
         let mut free = [!fixed_loc, true, true];
-        if (nu <= NU_MIN && g[2] <= 0.0) || (nu >= NU_MAX && g[2] >= 0.0) {
+        if (nu <= NU_MIN && st.g_t[2] <= 0.0) || (nu >= NU_MAX && st.g_t[2] >= 0.0) {
             free[2] = false;
         }
-        let Some(step) = solve(&h, &g, free) else {
+        let Some(x) = solve(&info, &st.g_t, free) else {
             return GedStatus::NotConverged;
         };
-        let dec = dot(&step, &g);
         let p = free.iter().filter(|f| **f).count();
-        if dec.is_nan() || dec > kish * CHI2_95[p - 1] {
+        let stat = w_sum / (st.w_t * st.w_t) * dot(&st.g_t, &x);
+        if stat.is_nan() || stat > kish * CHI2_95[p - 1] {
             return GedStatus::NotConverged;
         }
+        // The Wald test at the fit: `H = W I(θ)`.
+        let h = full(&info_at(w_sum, &st.theta));
         let Some(inv) = inv3(&h) else {
             return GedStatus::ShapeUnidentified;
         };
@@ -463,7 +462,7 @@ impl GedFit {
     pub(super) fn sound(&self) -> bool {
         self.fit
             .as_ref()
-            .is_none_or(|f| (NU_MIN..=NU_MAX).contains(&f.theta[2]))
+            .is_none_or(|f| (NU_MIN..=NU_MAX).contains(&f.theta[2]) && f.w_t >= 0.0)
     }
 }
 
