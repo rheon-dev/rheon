@@ -3610,6 +3610,8 @@ model that only the new build has is listed as an addition and passes.
 
 ### Performance
 
+- **`dist_fit`'s memory budget for `withheld_reason_z`** is 1.125 bytes a row, as a measuring run writes it: the 1.0 was an unmeasured placeholder; set from measurement.
+
 - **`rp.ops.ewm_profile`'s harmonic variance keeps a second Gram** for
   its residual freedom (the entry in Changed), `p(p + 1)/2` numbers more a
   Gram, held in the vector of the first so a decay and a merge move both
