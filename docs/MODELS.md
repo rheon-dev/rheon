@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Models
 
-The reference entry of each of the forty-six models a spec can name, by
+The reference entry of each of the forty-seven models a spec can name, by
 family, for a reader who knows which model they want to look up. A
 model's parameters, their defaults and its refusals are in its docstring,
 and the fields it writes in [OUTPUTS.md](OUTPUTS.md).
@@ -66,6 +66,7 @@ to start with for which question.
 | [`audit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.audit) · [entry](#audit--what-a-streams-columns-hold) | accumulate | what each column holds, counted in one pass: nulls, NaNs and infinities apart, repeated values, runs, persistence, tails and duplicated columns, and the clock's duplicate stamps and gaps, read back as a table and by `bank.check()` |
 | [`spectral`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral) · [entry](#spectral--how-strong-is-each-cycle) | accumulate | the power of each target at chosen periods, from an exponentially weighted Fourier transform on the clock, read as scipy's periodogram |
 | [`garch`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch) · [entry](#garch--how-large-will-the-next-return-be) | step | the GARCH family, a conditional variance for each return series: GARCH(1,1), GJR, EGARCH and FIGARCH, with normal, Student-t or skewed-t innovations, its parameters learned a row at a time after a start fitted by likelihood |
+| [`dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) · [entry](#dist_fit--what-values-will-the-target-take) | accumulate | a normal, Student's t or Hansen's skewed t distribution fitted to each target, exponentially weighted, and what it gives each row before the row is learned: quantiles, the lower-tail expected shortfall, the probability integral transform and the log score |
 | [`dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) · [entry](#dcc--how-do-the-correlations-move-from-row-to-row) | step | dynamic conditional correlation and its asymmetric form: the full correlation matrix of a few return series, each standardized by its own GARCH, moving every row, its two or three parameters given or learned a row at a time after a start fitted by quasi-likelihood |
 | [`realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized) · [entry](#realized--how-much-did-it-move-and-did-it-jump) | accumulate | realized volatility and the jump tests on it, for each return series: realized variance, bipower and tripower variation, tripower quarticity, Barndorff-Nielsen and Shephard's ratio test, and Lee and Mykland's statistic of each return with its flag |
 | [`power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation) · [entry](#power_variation--power-variation-and-kernel-weighted-autocovariance) | accumulate | power variation and kernel-weighted autocovariance sums, for each return series: named multipower terms, kernel sums (Bartlett, Parzen, Tukey-Hanning, rectangular; flat-top or centered) and subsampled scales, with their count of returns |
@@ -4605,6 +4606,229 @@ EGARCH or FIGARCH, APARCH, the generalized error distribution and a mean
 model: none has an online estimator checked against `arch`. A t on EGARCH
 would also have no variance forecast past one row: `E e^{c|z|}` is infinite
 for a t.
+
+### `dist_fit` — what values will the target take?
+
+*API:* [`rheon.spec.dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) — *Rust:* [`dist_fit.rs`](../crates/rheon-core/src/dist_fit.rs) — *Outputs:* [fields](OUTPUTS.md#dist_fit)
+
+A normal, Student's t or Hansen's skewed t distribution fitted to each
+target by weighted maximum likelihood, the older rows weighing less by the
+decay, and what the fit says of each row before the row is learned.
+
+Use `dist_fit` when the question is what values a series is likely to take,
+not what its mean will be. It gives a band to hold a reading to, a value at
+risk and the expected shortfall past it, and a score of how surprising each
+row was. Each target is fitted on its own. Every row reports, per target,
+the fit's `loc` and `scale`, a quantile at each level of `quantiles`, a
+lower-tail expected shortfall at each level of `es_levels`, and the row's
+own `pit` and `log_score`, all from the rows before it.
+
+Its parameters, their defaults and what each refuses are in its
+[docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit),
+and the fields it writes in [OUTPUTS.md](OUTPUTS.md#dist_fit). The
+parameters every spec takes are in [What every spec takes](#what-every-spec-takes),
+apart from `features`, which it refuses. A row's weight scales its term in
+the likelihood. A row of weight 0 counts in no clock and learns nothing; it
+is still read. A target that is null on a row learns nothing from it, and
+its own weight ages by the row's decay, so `min_weight` is each target's
+floor on the weight of the rows it was present on.
+
+#### The fit
+
+Per target, with `w` the row's weight and `λ = 0.5^(Δ / half_life)` the
+decay over the clock `Δ` since the last row that counted, the weighted
+moments step as Welford's, in the mean form:
+
+```
+W' = λ W + w,   a = λ W / W',   b = w / W'
+d  = y − m
+m' = m + b d
+c' = a c + a b d²
+```
+
+so `m` is the weighted mean of every learned row at its decayed weight, and
+`c` the weighted mean square about it. `loc = m` and `scale = √c`: the
+normal's maximum-likelihood fit, with no degrees-of-freedom correction, as
+`scipy.stats.norm.fit` gives it. Given `floc`, the location is fixed there
+instead, the moments are of `y − floc`, and `scale = √(c + m²)`, the root of
+the weighted mean square about `floc`.
+
+From that fit, with `Φ` the standard normal's distribution function and `φ`
+its density:
+
+```
+q_p       = loc + scale Φ⁻¹(p)
+es_α      = E[y | y ≤ q_α] = loc − scale φ(Φ⁻¹(α)) / α
+z         = (y − loc) / scale
+pit       = Φ(z)
+log_score = −ln scale − ½ ln 2π − ½ z²
+```
+
+A target with no weight yet, one under its `min_weight`, and one whose
+values have all been the same (a scale of 0, which nothing is divided by)
+reports nothing, and `withheld_reason_<t>` says which: `no_weight`,
+`min_weight` or `degenerate_variance`.
+
+The state is four numbers a target, its weight, its mean, the part of the
+mean that rounding leaves out and its second moment, beside the shared
+weight and clock: 32 bytes a target, whatever the stream's length or the
+levels asked for.
+
+#### Student's t
+
+`family="t"` fits Student's t in `scipy.stats.t`'s form: `loc`, `scale` and
+`df`, the degrees of freedom, which it writes as `df_<t>` after `scale_<t>`.
+Its `scale` is not the standard deviation, which is `scale √(df/(df − 2))`
+where `df > 2`. The tail is stepped on `η = 1/df`, between 0 (the normal)
+and 1 (Cauchy's tail). With `z = (y − loc)/scale` and `u = η z²`:
+
+```
+log f(y) = −ln B(df/2, ½) − ½ ln df − ln scale − ((1 + η)/(2η)) ln(1 + u)
+```
+
+There is no exact one-pass fit of the t, so the fit is recursive. It starts
+from the method of moments, with `κ` the weighted excess kurtosis: `η₀ =
+κ/(4κ + 6)` where `κ > 0` (else 0), `loc₀` the weighted mean and `scale₀ =
+√(c (1 − 2η₀))`. The start waits for the first row whose moments pin
+`ln scale` to a standard error of 1/4 by the t's own information, about 19
+rows of equal weight. Each row after it, of weight `w`, moves the fit
+`θ = (loc, ln scale, η)` to
+
+```
+θ' = argmax  w log f(y; θ) − ½ W (θ − θ_prev)ᵀ I(θ_prev) (θ − θ_prev)
+```
+
+with `W` the decayed weight of the rows before it and `I` the t's expected
+information per unit weight. That is the maximum of the rows before it, as
+the quadratic their information makes, together with the row's own exact
+log density, found by Newton's method. A row far out moves the tail only as
+far as its own density says. One step along its score would move it much
+further, since the score in `η` grows as `z⁴`. Against scipy's maximum of
+the same weighted likelihood, the fit was measured within 0.2% in `loc` and
+`scale` and 0.01 in `η`.
+
+The quantiles, shortfall, `pit` and `log_score` are the t's, by the
+regularized incomplete beta function. Two more reasons withhold. While the
+fit is further from the likelihood's maximum than sampling noise alone
+would put it, every field is null with `not_converged`. While a Wald test
+cannot tell the tail from the normal's (`η = 0` is on the boundary, where
+the statistic's law is `½χ²₀ + ½χ²₁`), `loc` and `scale` report and every
+field that reads the tail is null with `shape_unidentified`. On a normal
+stream that is most rows (18 streams of 20 at their end, in a test of
+3,000 rows each), and `family="normal"` is the fit to read. Each target
+keeps 120 bytes more under the t.
+
+#### Hansen's skewed t
+
+`family="skewt"` fits Hansen's (1994) skewed t, in the form `arch`'s
+`SkewStudent` has it: `loc` is the mean and `scale` the standard deviation,
+`df` the degrees of freedom, above 2, and `lambda` the skew, between −0.99
+and 0.99. It writes `df_<t>` and `lambda_<t>` after `scale_<t>`. `λ = 0` is
+the t, and a positive `λ` gives the longer tail on the right. With `z = (y −
+loc)/scale`:
+
+```
+c = Γ((df + 1)/2) / (√(π (df − 2)) Γ(df/2))
+a = 4 λ c (df − 2)/(df − 1),    b = √(1 + 3λ² − a²)
+x = b z + a,    q = 1 − λ where x < 0, else 1 + λ
+log f(y) = ln b + ln c − ln scale − ((df + 1)/2) ln(1 + (x/q)²/(df − 2))
+```
+
+`x` is a t of variance 1 whose left half is stretched by `1 − λ` and right
+half by `1 + λ`; `a` and `b` are its mean and standard deviation, which is
+what puts `z` at mean 0 and variance 1. The fit is the t's, one row at a
+time over `θ = (loc, ln s, η, λ)`, `η = 1/df` from 0 to 1/2.05, with the
+skewed t's own information, which is closed. `s = scale √(1 − 2η)` is the
+scale of the t inside the density. Near `df = 2` the standard deviation and
+the tail are nearly one direction of the likelihood, so a step on `ln
+scale` could move far along it for almost nothing. Its start is the method of
+moments for all but the skew: the weighted mean and standard deviation,
+`η₀` from the weighted kurtosis as the t's, and `λ₀ = 0`. The start waits
+until its moments pin both `ln scale` and `λ` to a standard error of 1/4 by
+that information, about 35 rows of equal weight. The weighted skewness is
+not matched. On so few rows it is noisy, and the family's skewness rises
+slowly in `λ`, so a matched `λ₀` lands far out (0.85 on some normal
+streams). The fit then spends half-lives walking back, and the convergence
+check withholds it all that time: 3,544 rows in 60 normal streams of 3,000,
+against none from `λ₀ = 0`.
+
+**Where the skew nears its bound.** The convergence check is strictest where
+`λ` is near ±0.99, and the rows it withholds report no fit. On Hansen
+streams with `η = 0.2` (`df = 5`), the share of rows withheld as
+`not_converged` was measured over 10 streams of 6,000 rows each, at a
+half-life of 1,500. It was 0.6% at `λ = 0`, 2.5% at 0.5 and 6.1% at 0.9.
+It was 10.3% at 0.95, 26.0% at 0.98 and 31.8% at 0.99. At `λ = 0.99` it was
+36.0% for `η = 0.1` and 32.7% for `η = 0.3`. Such a series is withheld for
+those rows rather than reported with a fit that has not converged.
+
+The quantiles, shortfall, `pit` and `log_score` are the t's on each half
+of `x`, rescaled. `not_converged` withholds as under the t. The shape is
+withheld with `shape_unidentified` while a joint Wald test cannot tell `(η,
+λ)` from the normal's `(0, 0)`. `η = 0` is on the boundary of the
+parameters, and Hansen's skew is regular at `λ = 0`, inside them, so the
+statistic's law under the normal is `½χ²₁ + ½χ²₂`, and its 95% quantile,
+5.1384, is the threshold. A skew the test finds with the normal's tail
+reports `df` as infinity. Against the maximum of the same weighted
+likelihood, with `arch`'s density and scipy's optimizer, the fit was
+measured within 0.5% of `scale` in `loc`, 2% in `scale`, 0.011 in `η` and
+0.005 in `λ`. Each target keeps 168 bytes more under the skewed t.
+
+#### Example
+
+**It finds the distribution it did not see made.** This code fits a normal
+to a series of mean 5 and standard deviation 2, and prints the fit and the
+5% quantile the last row was given:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Simulate the series: a normal of mean 5 and standard deviation 2.
+rng = np.random.default_rng(7)
+y = 5.0 + 2.0 * rng.standard_normal(20_000)
+pl.DataFrame({"y": y}).write_parquet("levels.parquet")
+
+# Fit it, each row reading the fit from the rows before it.
+fit = rp.spec.dist_fit("d", targets=["y"], quantiles=[0.05], half_life=5_000.0)
+out = rp.ModelBank([fit]).fit_predict(pl.read_parquet("levels.parquet")).unnest("d")
+
+# Read the last row's fit and quantile, and compare them with the truth.
+last = out.row(-1, named=True)
+print(f"loc {last['loc_y']:.2f}, scale {last['scale_y']:.2f}, q0.05 {last['q0.05_y']:.2f}")
+```
+
+```text
+loc 4.99, scale 1.98, q0.05 1.74
+```
+
+#### See also
+
+For the moments of several columns, or a variance that is forecast:
+
+- [`ew_cov`](#ew_cov--exponentially-weighted-moments), for the weighted
+  moments of several columns together, their covariances included.
+- [`garch`](#garch--how-large-will-the-next-return-be), for a variance
+  forecast from the rows' own clustering rather than averaged over a fixed
+  decay.
+
+#### Notes
+
+**It matches a two-pass weighted fit.** `loc` and `scale` are the weighted
+mean and standard deviation of every learned row at its decayed weight, to
+rounding. Statsmodels' `DescrStatsW` with `ddof=0` computes them in two
+passes from the same weights, and agreed to within `10⁻¹⁵` relative. The
+series had irregular gaps on the clock and unequal row weights, at levels
+from 0 to −1,000.
+
+**The shortfall moves with the fit alone.** The expected shortfall is the normal's
+closed form, so it moves with `loc` and `scale` alone. A series with
+heavier tails than the normal's has a shortfall past it; a `pit` near 0 or
+1 more often than its level says is how that shows.
+
+## Clustering and classification
+
+These models put a label on each row: a cluster found in the features alone,
 
 ### `dcc` — how do the correlations move from row to row?
 
