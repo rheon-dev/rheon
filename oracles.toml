@@ -6706,6 +6706,7 @@ ideal = 0.0
 n = 50
 worst = 6.21867e-10
 p95 = 4.54747e-13
+floor = 1e-08
 
 [case."second_opinion_garch.arch_grids.start_hi_gjr_t_2000_short_in_set"]
 ideal = 0.0
@@ -6827,12 +6828,14 @@ ideal = 0.0
 n = 50
 worst = 1.23691e-10
 p95 = 1.36424e-12
+floor = 1e-08
 
 [case."second_opinion_garch.arch_grids.start_lo_gjr_t_500_short_in_set"]
 ideal = 0.0
 n = 50
 worst = 1.84116e-09
 p95 = 9.09495e-13
+floor = 1e-08
 
 [case."second_opinion_garch.arch_grids.targeted_d"]
 ideal = 0.0
@@ -10958,6 +10961,30 @@ to = 0.392124
 date = 2026-11-28
 reason = "PLAN 587 (A4) replaced glm's fixed refit_rows = max(200, 10*k) default with an adaptive doubling batch IRLS refit gated on Kish effective sample size and leverage (max_i h_i <= 1/16); early high-leverage and canonical-link edge cases shift modestly when the initial batch closes adaptively while tightening twenty_features by 56% (nulls 1 to 0), log_linear_truth by 22%, weights_with_zeros by 21% and tweedie_1_5_zeros by 12% on darwin-arm64; CI's linux-x86_64 run sets the ledger's final numbers"
 changelog = "Adaptive first-principles start and refit gates replace fixed row windows in"
+
+[[raised]]
+key = "second_opinion_garch.arch_grids.start_lo_gjr_t_500_short_in_set.floor"
+from = 0.0
+to = 1e-08
+date = 2026-11-30
+reason = "a round-off case: arch's SciPy SLSQP optimum, which the shortfall is measured from, is computed on a runner whose CPU the run does not choose, and the gjr_t start cases read it a few times apart from run to run (3.59e-09 on CI (run 349919d2a), 1.84e-09 before it, 1.04e-09 on darwin-arm64); rheon's side is bit-identical (the case's fifty seeds' coefficients, variances and shortfalls read the same bits on darwin-arm64 at a580bca0 and at 349919d2a, whose garch linear algebra was rewritten in place), so the move is arch's; the quantity is a difference of two log-likelihoods near 1e3, three orders below the 1e-6 nats start bound; the 1e-8 floor of the other start cases cannot mask a real start shortfall"
+changelog = "A case whose oracle agrees to round-off has a floor"
+
+[[raised]]
+key = "second_opinion_garch.arch_grids.start_hi_gjr_t_1000_short_in_set.floor"
+from = 0.0
+to = 1e-08
+date = 2026-11-30
+reason = "a round-off case: arch's SciPy SLSQP optimum, which the shortfall is measured from, is computed on a runner whose CPU the run does not choose, and the gjr_t start cases read it a few times apart from run to run (6.22e-10 in the ledger, the same family of case as the one that read 3.59e-09); rheon's side is bit-identical (the case's fifty seeds' coefficients, variances and shortfalls read the same bits on darwin-arm64 at a580bca0 and at 349919d2a, whose garch linear algebra was rewritten in place), so the move is arch's; the quantity is a difference of two log-likelihoods near 1e3, three orders below the 1e-6 nats start bound; the 1e-8 floor of the other start cases cannot mask a real start shortfall"
+changelog = "A case whose oracle agrees to round-off has a floor"
+
+[[raised]]
+key = "second_opinion_garch.arch_grids.start_lo_gjr_t_2000_short_in_set.floor"
+from = 0.0
+to = 1e-08
+date = 2026-11-30
+reason = "a round-off case: arch's SciPy SLSQP optimum, which the shortfall is measured from, is computed on a runner whose CPU the run does not choose, and the gjr_t start cases read it a few times apart from run to run (1.24e-10 in the ledger, the same family of case as the one that read 3.59e-09); rheon's side is bit-identical (the case's fifty seeds' coefficients, variances and shortfalls read the same bits on darwin-arm64 at a580bca0 and at 349919d2a, whose garch linear algebra was rewritten in place), so the move is arch's; the quantity is a difference of two log-likelihoods near 1e3, three orders below the 1e-6 nats start bound; the 1e-8 floor of the other start cases cannot mask a real start shortfall"
+changelog = "A case whose oracle agrees to round-off has a floor"
 
 # --- retired
 
