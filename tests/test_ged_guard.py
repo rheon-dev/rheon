@@ -57,3 +57,44 @@ def test_an_identified_fit_is_within_the_bound_of_scipys_maximum(nu):
                             options={"xatol": 1e-9, "fatol": 1e-9, "maxiter": 20000})
     gain = 2.0 * (-res.fun - ll_fit)
     assert gain < 0.3 * bound, f"gain {gain:.3f} vs bound {bound:.3f}"
+
+
+def test_a_regime_change_under_decay_withholds_the_fit_until_the_new_regime_carries_the_weight():
+    rng = np.random.default_rng(11)
+    before = stats.gennorm.rvs(1.2, loc=1.0, scale=2.0, size=3000, random_state=rng)
+    after = stats.gennorm.rvs(1.2, loc=4.0, scale=8.0, size=1000, random_state=rng)
+    y = np.concatenate([before, after])
+    df = pl.DataFrame({"y": y, "t": np.arange(len(y), dtype=float)})
+    spec = rp.spec.dist_fit(
+        "m", targets=["y"], family="ged", quantiles=[0.05, 0.5], es_levels=[0.05],
+        half_life=500.0,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df)["m"]
+    reasons = out.struct.field("withheld_reason_y").to_list()
+    # Four times the scale and a shift of three, from row 3,000: a thousand rows
+    # later the new regime has not yet carried half the weight, and the fit is
+    # withheld as not converged (the record's measurement at row 4,000).
+    assert reasons[-1] == "not_converged", reasons[-1]
+
+
+def test_the_shape_is_unidentified_for_a_normal_and_identified_for_a_heavy_tail():
+    rng = np.random.default_rng(3)
+    normal = stats.norm.rvs(loc=1.0, scale=2.0, size=6000, random_state=rng)
+    loc, sd, nu, reason = _fit(normal)
+    # The normal's own gennorm likelihood at its shape ν = 2 (scale √2 s.d.), against
+    # scipy's normal: the likelihood ratio the record checks against χ²₁(0.95).
+    lr = 2.0 * (
+        float(np.sum(stats.gennorm.logpdf(normal, 2.0, loc=loc, scale=sd)))
+        - float(np.sum(stats.norm.logpdf(normal, loc=loc, scale=sd / np.sqrt(2.0))))
+    )
+    assert reason == "shape_unidentified", reason
+    assert lr < 3.841458820694124, lr
+
+    heavy = stats.gennorm.rvs(1.2, loc=1.0, scale=2.0, size=8000, random_state=rng)
+    loc, sd, nu, reason = _fit(heavy)
+    assert reason is None, reason
+    lr = 2.0 * (
+        float(np.sum(stats.gennorm.logpdf(heavy, nu, loc=loc, scale=sd)))
+        - float(np.sum(stats.norm.logpdf(heavy, loc=loc, scale=sd / np.sqrt(2.0))))
+    )
+    assert lr > 3.841458820694124, lr
