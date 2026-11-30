@@ -2149,6 +2149,78 @@ CASES: list[Case] = [
 
 #: ``huber`` and ``sgd(loss="huber")``, registered once task 277's refit of
 #: each target's first rows (schema 64) merged.
+# A distribution fit takes its target alone: its family, a quantile pair and a shortfall.
+CASES += [
+    Case(
+        "dist_fit",
+        "dist_fit",
+        {
+            **{
+                k: v
+                for k, v in STREAM.items()
+                if k not in ("features", "min_settled_frac", "max_rows_between_coefs", "coef_every")
+            },
+            "targets": ["y"],
+            "family": "t",
+            "quantiles": [0.05, 0.5],
+            "es_levels": [0.05],
+            "embargo": 2.0,
+        },
+    ),
+    # The gates and the step-back rule, each a key the fit takes beside its half-life.
+    Case(
+        "dist_fit_gates",
+        "dist_fit",
+        {
+            **{
+                k: v
+                for k, v in STREAM.items()
+                if k not in ("features", "max_rows_between_coefs", "coef_every")
+            },
+            "targets": ["y"],
+            "emit_target_weight": True,
+            "fit_intercept": False,
+            "restart_after_step_back": 10.0,
+            "on_step_back": "skip",
+        },
+    ),
+    # A decay by lambda, which takes the half-life's place.
+    Case(
+        "dist_fit_lam",
+        "dist_fit",
+        {
+            **{
+                k: v
+                for k, v in STREAM.items()
+                if k
+                not in (
+                    "features",
+                    "half_life",
+                    "min_settled_frac",
+                    "max_rows_between_coefs",
+                    "coef_every",
+                )
+            },
+            "targets": ["y"],
+            "lam": 0.95,
+        },
+    ),
+    # A fixed location: the normal's fit takes the mean from the data no more.
+    Case(
+        "dist_fit_floc",
+        "dist_fit",
+        {
+            **{
+                k: v
+                for k, v in STREAM.items()
+                if k not in ("features", "min_settled_frac", "max_rows_between_coefs", "coef_every")
+            },
+            "targets": ["y"],
+            "floc": 0.0,
+        },
+    ),
+]
+
 CASES += [
     Case(
         "huber",
