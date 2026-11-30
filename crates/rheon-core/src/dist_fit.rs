@@ -596,6 +596,7 @@ impl OnlineModel for DistFit {
 }
 
 mod ged;
+mod johnson_su;
 mod skew_t;
 mod skewt_fit;
 mod student_t;
