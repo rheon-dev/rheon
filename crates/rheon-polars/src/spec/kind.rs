@@ -73,6 +73,7 @@ impl ModelKind {
         "hawkes",
         "expectile",
         "garch",
+        "dist_fit",
         "dcc",
         "realized",
         "pca",
@@ -121,6 +122,7 @@ impl ModelKind {
             ModelKind::Hawkes { .. } => "hawkes",
             ModelKind::Expectile { .. } => "expectile",
             ModelKind::Garch { .. } => "garch",
+            ModelKind::DistFit { .. } => "dist_fit",
             ModelKind::Dcc { .. } => "dcc",
             ModelKind::Realized { .. } => "realized",
             ModelKind::Pca { .. } => "pca",
@@ -205,6 +207,7 @@ impl ModelKind {
                 | ModelKind::CorrChange { .. }
                 | ModelKind::Bocpd { .. }
                 | ModelKind::Audit { .. }
+                | ModelKind::DistFit { .. }
                 | ModelKind::Realized { .. }
                 | ModelKind::Pca { .. }
                 | ModelKind::PowerVariation { .. }
@@ -582,6 +585,7 @@ impl ModelKind {
                     | ModelKind::Marginal { .. }
                     | ModelKind::Hawkes { .. }
                     | ModelKind::Garch { .. }
+                    | ModelKind::DistFit { .. }
                     | ModelKind::Dcc { .. }
                     | ModelKind::Realized { .. }
                     | ModelKind::PowerVariation { .. }

@@ -1084,6 +1084,21 @@ impl Spec {
                     format!("spec {:?}: {}", self.name, e.trim_start_matches("garch: "))
                 }));
             }
+            // Its features are checked above; the decay and `min_weight` are
+            // the shared checks', and every value of its own the model's.
+            ModelKind::DistFit { .. } => {
+                no.take(
+                    crate::stream::dist_fit_cfg(self, rheon_core::Decay::Halflife(f64::INFINITY))
+                        .map(|_| ())
+                        .map_err(|e| {
+                            format!(
+                                "spec {:?}: {}",
+                                self.name,
+                                e.trim_start_matches("dist_fit: ")
+                            )
+                        }),
+                );
+            }
             // Its features are checked above. A decay is legal: it acts on
             // the targets, the weight and the estimator's gain. Each start
             // is rows or a span of the clock, not both; every other value is

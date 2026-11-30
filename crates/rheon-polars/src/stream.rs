@@ -96,11 +96,13 @@ pub use build::{build_models, build_models_for, draw_group_hash};
 use build::{build_one_for, constraint, huber_scale_of, resid_window};
 mod model_cfgs;
 use model_cfgs::read_floor;
+mod dist_fit_rows;
+pub use dist_fit_rows::{DistFitRows, dist_withheld};
 pub(crate) use model_cfgs::solve_every_of;
 pub use model_cfgs::{
     BOCPD_HAZARD_ROWS, ar_cfg, audit_cfg, bocpd_cfg, corrchange_cfg, dcc_cfg, ddsketch_cfg,
-    deco_block_names, deco_cfg, expectile_cfg, garch_cfg, glm_cfg, hawkes_cfg, hmm_cfg,
-    huber_model, isotonic_cfg, pca_cfg, power_variation_cfg, quantile_model, rcov_cfg,
+    deco_block_names, deco_cfg, dist_fit_cfg, expectile_cfg, garch_cfg, glm_cfg, hawkes_cfg,
+    hmm_cfg, huber_model, isotonic_cfg, pca_cfg, power_variation_cfg, quantile_model, rcov_cfg,
     realized_cfg, sgd_model, spectral_cfg, tdigest_cfg,
 };
 
@@ -209,6 +211,7 @@ pub fn combos(spec: &Spec) -> Vec<Combo> {
         | ModelKind::Hawkes { .. }
         | ModelKind::Expectile { .. }
         | ModelKind::Garch { .. }
+        | ModelKind::DistFit { .. }
         | ModelKind::Dcc { .. }
         | ModelKind::Realized { .. }
         | ModelKind::PowerVariation { .. }

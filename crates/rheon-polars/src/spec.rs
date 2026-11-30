@@ -2178,6 +2178,32 @@ pub enum ModelKind {
     /// Paper-cut Robust Random Cut Forest anomaly detector (`rheon_core::RandomCutForest`).
     #[serde(rename = "random_cut_forest")]
     RandomCutForest(RandomCutForestSpec),
+    /// An online fit of a distribution to each target, exponentially
+    /// weighted on the clock (`rheon_core::DistFit`): per target, the
+    /// weighted maximum-likelihood `loc` and `scale`, the quantile at each
+    /// level of `quantiles`, the lower-tail expected shortfall at each level
+    /// of `es_levels`, and the row's own `pit` and `log_score`, all read from
+    /// the fit before the row is learned; and why a target reports nothing,
+    /// `withheld_reason_<t>`. No features.
+    #[serde(rename = "dist_fit")]
+    DistFit {
+        /// The family: `"normal"`, the default; `"t"`, Student's t, which
+        /// adds `df_<t>` after `scale_<t>`; or `"skewt"`, Hansen's skewed t,
+        /// which adds `df_<t>` and `lambda_<t>`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        family: Option<String>,
+        /// The levels of the reported quantiles, each in `(0, 1)`. Absent is
+        /// none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quantiles: Option<Vec<f64>>,
+        /// The levels of the lower-tail expected shortfalls, each in
+        /// `(0, 1)`. Absent is none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        es_levels: Option<Vec<f64>>,
+        /// A fixed location, in place of fitting it. Absent fits it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        floc: Option<f64>,
+    },
 }
 
 /// One term of a `power_variation` spec: its name, which names its fields
@@ -3196,6 +3222,9 @@ impl Spec {
             ModelKind::Hawkes { .. } => 0.0,
             // The start is the gate: nothing is reported before it is fitted.
             ModelKind::Garch { .. } | ModelKind::Dcc { .. } => 0.0,
+            // The model withholds a target with no weight or a variance of
+            // 0 itself; a `min_weight` given is its floor and the bank's.
+            ModelKind::DistFit { .. } => 0.0,
             // Each estimator is defined from its first returns (a sum of
             // none is 0, and a test or a statistic whose sums are 0 is
             // `NaN`): no count of weight is the gate.
@@ -3869,6 +3898,15 @@ impl Spec {
                     "spec {name:?}: isotonic fits each target as a monotone function of one \
                      feature, but features lists {}. Name the one column to fit on, such as \
                      the score to calibrate, in features.",
+                    columns_counted(self.features.len())
+                ));
+            }
+        } else if let ModelKind::DistFit { .. } = &self.model {
+            if !self.features.is_empty() {
+                no.refuse(format!(
+                    "spec {name:?}: dist_fit takes no features, but features lists {}: it fits \
+                     a distribution to each target on its own. Put the columns to fit in \
+                     targets, and leave out features.",
                     columns_counted(self.features.len())
                 ));
             }

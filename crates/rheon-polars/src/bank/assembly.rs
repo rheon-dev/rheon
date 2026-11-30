@@ -545,7 +545,7 @@ impl<'a> Sink<'a> {
 
     /// One field finished as its Arrow array.
     fn finish_field(&self, acc: Acc, f: &FieldMeta) -> Box<dyn ArrowArray> {
-        let (n, labels) = (self.n, &self.d.slot_labels);
+        let (spec, n, labels) = (self.spec, self.n, &self.d.slot_labels);
         // A field no run reached is all null.
         let acc = match acc {
             Acc::Later => Acc::Flat(F64Column::new(n)),
@@ -559,6 +559,8 @@ impl<'a> Sink<'a> {
                     ModelKind::EwClass { classes, .. } => classes,
                     ModelKind::HoeffdingTreeClassifier(t) => &t.classes,
                     ModelKind::Bandit(b) => &b.arms,
+                    // A dist_fit target's reasons, the field's own names.
+                    ModelKind::DistFit { .. } => f.categories.as_deref().unwrap_or_default(),
                     _ => unreachable!("only classification and bandit models emit a label"),
                 };
                 col.finish_label_array_boxed(classes)
