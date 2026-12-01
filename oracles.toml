@@ -5623,13 +5623,13 @@ p95 = 0.0
 [case."second_opinion_hmm.hmm_batch_limit.covs_over_tolerance"]
 ideal = 0.0
 n = 50
-worst = 0.230516
+worst = 0.243947
 p95 = 0.0999406
 
 [case."second_opinion_hmm.hmm_batch_limit.means_over_tolerance"]
 ideal = 0.0
 n = 50
-worst = 0.0683633
+worst = 0.0721127
 p95 = 0.040873
 
 [case."second_opinion_hmm.hmm_batch_limit.transitions_over_tolerance"]
@@ -11027,6 +11027,22 @@ to = 0.06
 date = 2026-11-29
 reason = "a case that moves with the runner's CPU: arch's own fits decide which of the 380 cases of the wait grid are clear (a statistic 0.5 or more from the cut, its fit in the bank's set), and the bank does not enter the count; two CI runs of the same code read 0.902632 (343 clear, run 46296847878) and 0.9 (342 clear, run 46328519361), 2.7% apart in the gap from 1, a fit at the persistence margin falling either side of it with the runner's rounding; macOS arm64 reads 0.902632; 6% is twice that spread, as for the quantile fit at the median"
 changelog = "A case that moves with the runner's CPU has its own tolerance"
+
+[[raised]]
+key = "second_opinion_hmm.hmm_batch_limit.covs_over_tolerance.worst"
+from = 0.230516
+to = 0.243947
+date = 2026-12-01
+reason = "review 584 (M2-2, M2-3): under full each state forgets toward the pooled within-state covariance, where it forgot toward diag(psi), and the prior's scale takes each row winsorized at 5.646 psi; at no decay the prior's share fades as P0/(W + P0), but over these long streams of strongly correlated states the shrink's target is another matrix, so the online limit sits another distance from Baum-Welch's fit: worst seed of 50 measured on darwin-arm64, still under a quarter of the tolerance; the change buys 0.93 of rows in their true state where 0.51 were (8 features correlated at 0.8, half-life 30) and a prior scale one extreme row no longer moves 500-fold"
+changelog = "forgets each state toward the pooled within-state"
+
+[[raised]]
+key = "second_opinion_hmm.hmm_batch_limit.means_over_tolerance.worst"
+from = 0.0683633
+to = 0.0721127
+date = 2026-12-01
+reason = "review 584 (M2-2, M2-3): under full each state forgets toward the pooled within-state covariance, where it forgot toward diag(psi), and the prior's scale takes each row winsorized at 5.646 psi; at no decay the prior's share fades as P0/(W + P0), but over these long streams of strongly correlated states the shrink's target is another matrix, so the online limit sits another distance from Baum-Welch's fit: worst seed of 50 measured on darwin-arm64, still under a quarter of the tolerance; the change buys 0.93 of rows in their true state where 0.51 were (8 features correlated at 0.8, half-life 30) and a prior scale one extreme row no longer moves 500-fold"
+changelog = "forgets each state toward the pooled within-state"
 
 [[retired]]
 key = "second_opinion_ets.holtwinters_known.add_add"
