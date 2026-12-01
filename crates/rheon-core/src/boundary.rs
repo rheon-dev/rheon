@@ -286,10 +286,17 @@ fn solved_quantile(p: f64, gamma: f64, q0: f64) -> f64 {
 /// Recomputed on load like the quantile, never stored: the series calls
 /// `exp`.
 pub fn sup_inflation(nu: f64, alpha: f64) -> f64 {
-    if !(nu > 0.0) || nu.is_infinite() || !(alpha > 0.0 && alpha < 1.0) {
+    if nu.is_nan()
+        || nu <= 0.0
+        || nu.is_infinite()
+        || alpha.is_nan()
+        || alpha <= 0.0
+        || alpha >= 1.0
+    {
         return 1.0;
     }
-    static CACHE: OnceLock<Mutex<HashMap<u64, Vec<(f64, f64)>>>> = OnceLock::new();
+    type Tables = HashMap<u64, Vec<(f64, f64)>>;
+    static CACHE: OnceLock<Mutex<Tables>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let table = {
         let got = cache

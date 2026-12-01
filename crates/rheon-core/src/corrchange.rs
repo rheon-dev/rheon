@@ -1889,7 +1889,7 @@ impl CorrChange {
             (a + q, b + q * q)
         });
         let (m2, m4) = (m2 / t, m4 / t);
-        if !(m2 > 0.0) {
+        if m2.is_nan() || m2 <= 0.0 {
             return f64::NAN;
         }
         let kurt = m4 / (m2 * m2);

@@ -90,7 +90,7 @@ fn mean_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
         return (fixed_gain(lam, w), held);
     }
     let next = lam * held + w;
-    if !(next > 0.0) || next.is_infinite() {
+    if next.is_nan() || next <= 0.0 || next.is_infinite() {
         return (if next.is_infinite() { 0.0 } else { 1.0 }, next);
     }
     (w / next, next)

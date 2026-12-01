@@ -831,9 +831,7 @@ def test_xi_ties_are_scipys_mean_over_random_tie_breaks():
     spec = rp.spec.dependence("d", targets=["y"], features=["x"], measures=["xi"], window_rows=n)
     df = pl.DataFrame({"x": np.append(x, 0.0), "y": np.append(y, 0.0)})
     got = rp.ModelBank([spec]).fit_predict(df).unnest("d")["xi_x_y"][n]
-    draws = [
-        sp_stats.chatterjeexi(x + rng.uniform(0, 1e-6, n), y).statistic for _ in range(4000)
-    ]
+    draws = [sp_stats.chatterjeexi(x + rng.uniform(0, 1e-6, n), y).statistic for _ in range(4000)]
     assert abs(got - np.mean(draws)) < 4 * np.std(draws) / math.sqrt(4000) + 1e-12
     assert abs(got - _xi_tie_averaged(list(x), list(y))) < 1e-14
     assert abs(got) < 0.15

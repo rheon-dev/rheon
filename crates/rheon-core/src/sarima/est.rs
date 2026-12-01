@@ -528,6 +528,9 @@ pub(crate) struct Buffer {
     pub xw: VecDeque<f64>,
 }
 
+/// A slot's `(w, weight, xw)` as [`Buffer::slot`] reads it.
+type SlotOf<'a> = (Option<f64>, f64, Option<&'a [f64]>);
+
 /// One slot of a [`Buffer`] as [`Buffer::walk`] hands it: `(w, weight,
 /// xw)`, `w` `None` where not observed or of weight 0 and `xw` `None`
 /// where a regressor is not known; or a break.
@@ -566,12 +569,7 @@ impl Buffer {
 
     /// Entry `t` as a slot, `(w, weight, xw)`, its regressors copied into
     /// `x`; `None` for a run or a break.
-    fn slot<'a>(
-        &self,
-        t: usize,
-        k: usize,
-        x: &'a mut Vec<f64>,
-    ) -> Option<(Option<f64>, f64, Option<&'a [f64]>)> {
+    fn slot<'a>(&self, t: usize, k: usize, x: &'a mut Vec<f64>) -> Option<SlotOf<'a>> {
         let wt = self.weight[t];
         if wt < 0.0 {
             return None;
@@ -1111,7 +1109,7 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64) -> Result<Accepted, S
         units_r.resize(reduced.n(), 1.0);
         let lr = best_loglik(&reduced, buf, &units_r, &beta, &dead)
             .map_or(f64::INFINITY, |f0| 2.0 * (found.f - f0) * scale);
-        if !(lr >= PAIR_LR_CUT) {
+        if lr.is_nan() || lr < PAIR_LR_CUT {
             return Err(SarimaWait::NotIdentified);
         }
     }

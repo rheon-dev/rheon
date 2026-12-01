@@ -384,15 +384,19 @@ impl HawkesCfg {
                 (None, None) => Hawkes::state_bytes(n, u, None),
             };
             if bytes > cap {
-                let lower = if self.window_events.is_some() {
-                    "Lower window_events, give fewer targets or decays,"
+                no.refuse(if self.window_events.is_some() {
+                    format!(
+                        "hawkes: its state of {n} targets and {u} decays would hold {bytes} \
+                         bytes, past max_state_bytes of {cap}. Lower window_events, give fewer \
+                         targets or decays, or raise max_state_bytes."
+                    )
                 } else {
-                    "Give fewer targets or decays,"
-                };
-                no.refuse(format!(
-                    "hawkes: its state of {n} targets and {u} decays would hold {bytes} bytes, \
-                     past max_state_bytes of {cap}. {lower} or raise max_state_bytes.",
-                ));
+                    format!(
+                        "hawkes: its state of {n} targets and {u} decays would hold {bytes} \
+                         bytes, past max_state_bytes of {cap}. Give fewer targets or decays, or \
+                         raise max_state_bytes."
+                    )
+                });
             }
         }
         no.finish()

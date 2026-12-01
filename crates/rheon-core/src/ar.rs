@@ -612,7 +612,7 @@ impl Ar {
                 }
             }
         }
-        if !(n > 0.0) {
+        if n.is_nan() || n <= 0.0 {
             return None;
         }
         // `S_m⁻¹`'s diagonal from `L⁻¹`'s columns: `(S⁻¹)_ii = Σ_k (L⁻¹)_ki²`.

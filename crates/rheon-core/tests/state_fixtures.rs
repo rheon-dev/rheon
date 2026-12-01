@@ -711,9 +711,7 @@ fn moved_584(name: &str, got: &Out, want: &Out) -> Out {
     let mut out = want.clone();
     if name.starts_with("hawkes") {
         for (w, g) in out.pred.iter_mut().zip(&got.pred) {
-            if w.is_nan() && *g == 0.0 {
-                *w = 0.0;
-            } else if *w < 0.0 {
+            if (w.is_nan() && *g == 0.0) || *w < 0.0 {
                 *w = 0.0;
             } else if w.is_nan() && g.is_finite() && *g >= 0.0 {
                 // A struck node beside it: the others' intensities are

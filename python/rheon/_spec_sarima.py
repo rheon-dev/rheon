@@ -45,7 +45,7 @@ def sarima(
     estimate. A row whose target is null is a slot not observed: it keeps
     its place in the series and its features, so the seasonal lags after it
     stay aligned, and is predicted through, as ``SARIMAX`` predicts through
-    a missing value. A row of weight 0 counts in no clock: on a row clock it
+    a ``NaN``. A row of weight 0 counts in no clock: on a row clock it
     is no slot at all, so mark a missing slot with a null target, or use a
     clock column with ``spacing``, where the next row's step keeps its
     slot. ``fit_intercept`` has nothing to act on, ``SARIMAX``'s
@@ -94,7 +94,7 @@ def sarima(
         longer for a better start. A factor pair (``phi_p`` with
         ``theta_q``, ``Phi_P`` with ``Theta_Q``) must also pass a
         likelihood-ratio test against the fit with the pair removed, at
-        χ²₂'s 0.999 point: a cancelling pair, such as white noise under
+        χ²₂'s 0.999 point: a pair that cancels, such as white noise under
         ``order=(1, 0, 1)``, otherwise passes the standard errors wherever
         its fit lands near the unit circle.
     ``spacing``
@@ -267,9 +267,9 @@ def sarima(
     if spacing is not None:
         model["spacing"] = spacing
     if params is not None:
-        flat = list(params)
+        flat: list[Any] = list(params)
         model["params"] = (
-            [list(map(float, p)) for p in flat]
+            [[float(v) for v in p] for p in flat]
             if flat and isinstance(flat[0], (list, tuple))
             else [[float(v) for v in flat]]
         )

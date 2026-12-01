@@ -135,11 +135,11 @@ def holt(
         moving average and phase means are over a season of rows, which is
         a season of the clock only at one row a bucket: with a season the
         start holds on, its oldest row going, while two held rows share a
-        bucket (a bucket with no row, a null target, is passed over). As statsmodels', the line is fitted to the moving average,
-        whose first value sits ``⌊m/2⌋`` rows in, so its level reads
-        ``⌊m/2⌋`` buckets of trend high. With several targets the reason
-        can stand beside a fitted target's prediction while another still
-        holds.
+        bucket (a bucket with no row, a null target, is passed over). As
+        statsmodels', the line is fitted to the moving average, whose first
+        value sits ``⌊m/2⌋`` rows in, so its level reads ``⌊m/2⌋`` buckets
+        of trend high. With several targets the reason can stand beside a
+        fitted target's prediction while another still holds.
     ``initial_level``, ``initial_trend``, ``initial_seasonal``
         The known start's states, the state one step before the first row
         (a season's bucket, or without a season one clock unit, a second on

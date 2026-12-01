@@ -218,7 +218,5 @@ def test_a_temporal_clock_needs_spacing():
     spec = rp.spec.sarima("m", targets=["y"], order=(1, 0, 1), clock="t", gap_cap="1d")
     with pytest.raises(Exception, match="spacing"):
         rp.ModelBank([spec]).fit_predict(df)
-    ok = rp.spec.sarima(
-        "m", targets=["y"], order=(1, 0, 1), clock="t", gap_cap="1d", spacing="1h"
-    )
+    ok = rp.spec.sarima("m", targets=["y"], order=(1, 0, 1), clock="t", gap_cap="1d", spacing="1h")
     rp.ModelBank([ok]).fit_predict(df)

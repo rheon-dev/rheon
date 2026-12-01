@@ -1353,14 +1353,20 @@ def test_the_sequential_detector_is_fisher_z_by_numpy_and_scipy(gamma):
 
     def sup_cdf(x):
         a = math.pi**2 / (8 * x * x)
-        return 4 / math.pi * sum((-1) ** j * math.exp(-((2 * j + 1) ** 2) * a) / (2 * j + 1) for j in range(60))
+        return (
+            4
+            / math.pi
+            * sum((-1) ** j * math.exp(-((2 * j + 1) ** 2) * a) / (2 * j + 1) for j in range(60))
+        )
 
     from scipy import optimize, stats
 
     alpha = 0.05
     q0 = optimize.brentq(lambda c: 1 - sup_cdf(c) - alpha, 0.5, 10)
     s_q = np.sqrt(stats.gamma.ppf((np.arange(400) + 0.5) / 400, nu / 2, scale=2 / nu))
-    c_star = optimize.brentq(lambda c: np.mean([1 - sup_cdf(c * s) for s in s_q]) - alpha, q0, 10 * q0)
+    c_star = optimize.brentq(
+        lambda c: np.mean([1 - sup_cdf(c * s) for s in s_q]) - alpha, q0, 10 * q0
+    )
     assert ratio[0] == pytest.approx(c_star / q0, rel=1e-3)
 
 

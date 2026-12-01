@@ -178,8 +178,8 @@ fn a_null_row_empties_the_ring() {
         let fresh = run(&op, &rows[51..]);
         // Under `Left` the null row reads the ring as it stood before it.
         let from = if closed == Closed::Left { 51 } else { 50 };
-        for i in from..51 + 29 {
-            assert_eq!(out[i], None, "{closed:?}: row {i} while it refills");
+        for (i, o) in out.iter().enumerate().take(51 + 29).skip(from) {
+            assert_eq!(*o, None, "{closed:?}: row {i} while it refills");
         }
         for i in 51 + 29..rows.len() {
             assert_eq!(out[i], fresh[i - 51], "{closed:?}: row {i}");
