@@ -223,3 +223,40 @@ fn m8_10_an_upward_rows_move_rises_with_its_target() {
         last = moved;
     }
 }
+
+/// M10-15: **a log-link mean past the clip is withheld, not read at the
+/// clip.** The same Gamma stream in two units: its mean near 1.6 and the
+/// same times `2.5e14` (a notional in won). In the small units every row
+/// past the refit predicts; in the large ones the fitted `η` is near 33,
+/// past [`crate::family::ETA_CLIP`], where the build before read `e^30`,
+/// about 37 times low, on every row, and now none is predicted. At `1e12`
+/// times (`η` near 28, inside the clip) every row predicts the small
+/// units' prediction times `1e12`.
+#[test]
+fn m10_15_a_log_mean_past_the_clip_is_withheld() {
+    let rows = stream_of(GlmFamily::Gamma, 3, 600, 4);
+    let run = |scale: f64| {
+        let mut m = Glm::new(adaptive(GlmFamily::Gamma, 2)).unwrap();
+        rows.iter()
+            .map(|(x, y)| m.step(x, &[Some(y * scale)], 1.0, 1.0).pred[0])
+            .collect::<Vec<f64>>()
+    };
+    let unit = run(1.0);
+    let tail = 400..600;
+    assert!(unit[tail.clone()].iter().all(|p| p.is_finite()));
+    let inside = run(1e12);
+    for i in tail.clone() {
+        assert!(
+            (inside[i] - 1e12 * unit[i]).abs() <= 1e-6 * 1e12 * unit[i],
+            "row {i}: {} vs {}",
+            inside[i],
+            1e12 * unit[i]
+        );
+    }
+    let past = run(2.5e14);
+    assert!(
+        past[tail].iter().all(|p| p.is_nan()),
+        "{:?}",
+        &past[400..410]
+    );
+}

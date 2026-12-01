@@ -870,6 +870,24 @@ fn solve_ridged(
     x.iter().all(|v| v.is_finite())
 }
 
+/// The mean a fit at `η` predicts, `None` where the link gives none: the
+/// inverse and power links at `η ≤ 0`, and the log link at `|η|` at or past
+/// [`crate::family::ETA_CLIP`] (review 584, M10-15). The log link's mean is
+/// formed at the clipped `η`, so past it every row would read `e^±30`
+/// whatever the fit says: a Gamma of a notional with a mean of `4e14` read
+/// `1.07e13` on every row, 37 times low, with nothing to say why. Such a
+/// prediction is withheld instead, which the bank names
+/// `outside_link_range`; dividing the target by a power of ten brings its
+/// log-mean inside the range, and moves the intercept by the power's log
+/// alone. The logit's clip leaves a probability `1e-13` from its bound and
+/// withholds nothing.
+fn predicted_mean(fam: &Family, eta: f64) -> Option<f64> {
+    if fam.link == GlmLink::Log && !(eta.abs() < crate::family::ETA_CLIP) {
+        return None;
+    }
+    fam.mean(eta).map(|(_, mu)| mu)
+}
+
 /// `R` times a feature's mean square: the penalty on its slope, `R`
 /// pseudo-rows of that feature's own size, so that the fit of `x` and of
 /// `1000 x` predict the same. A feature that has been 0 on every row (or
@@ -1068,10 +1086,10 @@ impl Glm {
     }
 
     /// Target `j`'s mean at the fit as it stands, or NaN where the link
-    /// gives none.
+    /// gives none ([`predicted_mean`]).
     fn mean_of(&self, j: usize, x: &[f64]) -> f64 {
         let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
-        self.cfg.family().mean(eta).map_or(f64::NAN, |(_, mu)| mu)
+        predicted_mean(&self.cfg.family(), eta).unwrap_or(f64::NAN)
     }
 
     fn ensure_work(&mut self) {
@@ -2080,7 +2098,7 @@ impl OnlineModel for Glm {
             let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
             let mean = fam.mean(eta).map(|(_, mu)| mu);
             if self.w_target[j] >= self.cfg.min_weight {
-                out.pred[j] = mean.unwrap_or(f64::NAN);
+                out.pred[j] = predicted_mean(&fam, eta).unwrap_or(f64::NAN);
             }
             // The clock first: `G` decays on every row.
             let decayed = lam != 1.0;

@@ -894,6 +894,13 @@ pub const WITHHELD_REASONS: [&str; 12] = [
 /// checks.
 pub const GMM_WITHHELD_REASONS: [&str; 2] = ["not_converged", "above_max_state_bytes"];
 
+/// `glm`'s own reason, after the shared ones (review 584, M10-15): a fit
+/// whose link gives no mean at the row -- the inverse and power links at
+/// `η ≤ 0`, the log link past its clip of `±30`, where its mean would be
+/// read at the clip whatever the fit says. Only a `glm` spec's `Enum`
+/// holds it.
+pub const GLM_WITHHELD_REASONS: [&str; 1] = ["outside_link_range"];
+
 /// The shared reasons a spec that is not a multiplicative `holt` names:
 /// every one but the last (`target_not_positive`).
 const SHARED_REASONS: usize = WITHHELD_REASONS.len() - 1;
@@ -916,6 +923,18 @@ static GMM_REASON_ENUM: [&str; SHARED_REASONS + GMM_WITHHELD_REASONS.len()] = {
     out
 };
 
+/// A `glm` spec's categories: the shared reasons, then its own.
+static GLM_REASON_ENUM: [&str; SHARED_REASONS + GLM_WITHHELD_REASONS.len()] = {
+    let mut out = [""; SHARED_REASONS + GLM_WITHHELD_REASONS.len()];
+    let mut i = 0;
+    while i < SHARED_REASONS {
+        out[i] = WITHHELD_REASONS[i];
+        i += 1;
+    }
+    out[i] = GLM_WITHHELD_REASONS[0];
+    out
+};
+
 /// The categories of `spec`'s `withheld_reason` `Enum`: every reason but
 /// `target_not_positive`, and that one too on a `holt` with a multiplicative
 /// season, the one form that can name it; on a `gmm`, every shared reason and
@@ -927,6 +946,7 @@ static GMM_REASON_ENUM: [&str; SHARED_REASONS + GMM_WITHHELD_REASONS.len()] = {
 pub fn withheld_reasons(spec: &Spec) -> &'static [&'static str] {
     match &spec.model {
         ModelKind::Gmm(_) => &GMM_REASON_ENUM,
+        ModelKind::Glm { .. } => &GLM_REASON_ENUM,
         ModelKind::Holt {
             seasonal: Some(season),
             ..
@@ -955,6 +975,9 @@ const REASON_NOT_POSITIVE: u8 = 12;
 // `target_not_positive`, which no `gmm` names, and no spec holds both.
 const REASON_NOT_CONVERGED: u8 = SHARED_REASONS as u8 + 1;
 const REASON_ABOVE_MAX_STATE_BYTES: u8 = SHARED_REASONS as u8 + 2;
+/// `glm`'s, the same first code past the shared list: no spec holds it and
+/// another's.
+const REASON_OUTSIDE_LINK: u8 = SHARED_REASONS as u8 + 1;
 
 /// The settled fraction at which a readiness notice judges a stream
 /// (docs/WARMUP-AND-CONVERGENCE.md §3): the one rule all three notices
@@ -4234,6 +4257,7 @@ fn run_instance(
     let is_hawkes = matches!(inst.model.get(), AnyModel::Hawkes(_));
     let is_pca = matches!(inst.spec.model, ModelKind::Pca { .. });
     let is_isotonic = matches!(inst.spec.model, ModelKind::Isotonic { .. });
+    let is_glm = matches!(inst.spec.model, ModelKind::Glm { .. });
     let is_krls = matches!(inst.spec.model, ModelKind::Krls(_));
     let has_levels = matches!(
         inst.model.get(),
@@ -4943,6 +4967,12 @@ fn run_instance(
         // gate above has withheld the row: its only null past its floor.
         if reason == 0 && (is_isotonic || is_krls) && step.pred.iter().any(|p| p.is_nan()) {
             reason = REASON_NOT_IDENTIFIED;
+        }
+        // A `glm` fit whose link gives no mean at the row (review 584,
+        // M10-15), where nothing above was withheld: its only null past its
+        // floor.
+        if reason == 0 && is_glm && step.pred.iter().any(|p| p.is_nan()) {
+            reason = REASON_OUTSIDE_LINK;
         }
         // A row a multiplicative `holt` form could not learn from, its
         // prediction standing (task 488), where nothing above was withheld.
