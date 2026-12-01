@@ -487,8 +487,23 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             })
             .collect(),
     };
-    let terms: Vec<String> = if matches!(spec.model, crate::ModelKind::Holt { .. }) {
-        vec!["level".into(), "trend".into()]
+    let terms: Vec<String> = if let crate::ModelKind::Holt {
+        seasonal,
+        seasonal_periods,
+        ..
+    } = &spec.model
+    {
+        // `[level, trend]`, then under a season its `m` values, phase 0
+        // first (`Holt::coefficients`).
+        let m = if seasonal.is_some() {
+            seasonal_periods.unwrap_or(0)
+        } else {
+            0
+        };
+        ["level".to_string(), "trend".to_string()]
+            .into_iter()
+            .chain((0..m).map(|p| format!("seasonal_{p}")))
+            .collect()
     } else if matches!(spec.model, crate::ModelKind::Hawkes { .. }) {
         // `μ`, then `α` from each source node at each kernel, the source
         // outer: the order of `Hawkes::coefficients`.

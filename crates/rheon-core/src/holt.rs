@@ -375,6 +375,12 @@ pub struct Holt {
     /// at; NaN for one not learned since the start.
     #[serde(default)]
     season_at: Vec<Vec<f64>>,
+    /// Per target and phase, the weight its value has gathered, decayed on
+    /// the seasonal half-life over the clock since it was last learned: the
+    /// weighted mean's `W` its gain reads. NaN before its first learned row,
+    /// which sets it at the saturation of one row a visit.
+    #[serde(default)]
+    season_w: Vec<Vec<f64>>,
     /// The decayed clock, the sum of every step's `d_clock`: what a phase's
     /// clock since it was last learned is read on.
     #[serde(default)]
@@ -414,6 +420,7 @@ impl Holt {
             fit_spread: vec![0.0; m],
             season: Vec::new(),
             season_at: Vec::new(),
+            season_w: Vec::new(),
             clock: 0.0,
             origin: None,
             held: Vec::new(),
@@ -537,18 +544,24 @@ impl Holt {
         self.w_sum
     }
 
-    /// Reported as `coef`: `[level, trend]` per target, which is the whole
-    /// state and the only thing worth inspecting. NaN, which the stream
-    /// writes as null, for a target not yet observed: it has no level to
-    /// report, and the `[0, 0]` it reported was a level no row had given
-    /// (docs/OUTPUTS.md; PLAN task 97).
+    /// Reported as `coef`: `[level, trend]` per target, then under a
+    /// season its `m` seasonal values, phase 0 first: every number a
+    /// prediction reads, so a fitted season can be inspected and carried
+    /// into a known start. NaN, which the stream writes as null, for a
+    /// target not yet observed: it has no level to report, and the `[0, 0]`
+    /// it reported was a level no row had given (docs/OUTPUTS.md; PLAN task
+    /// 97).
     pub fn coefficients(&self) -> Vec<Vec<f64>> {
         (0..self.cfg.n_targets)
             .map(|j| {
+                let season = self.season.get(j).map_or(&[][..], Vec::as_slice);
                 if self.seen[j] {
-                    vec![self.level[j], self.trend[j]]
+                    [self.level[j], self.trend[j]]
+                        .into_iter()
+                        .chain(season.iter().copied())
+                        .collect()
                 } else {
-                    vec![f64::NAN, f64::NAN]
+                    vec![f64::NAN; 2 + season.len()]
                 }
             })
             .collect()
@@ -881,6 +894,7 @@ impl OnlineModel for Holt {
                         "its saved values have the wrong shape",
                     ));
                 }
+                m.reserve_held();
                 Ok(m)
             }
             other => Err(StateError::WrongModel {
