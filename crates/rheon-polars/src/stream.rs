@@ -1133,6 +1133,10 @@ pub struct Stream {
     /// Stale rows skipped under `on_step_back = "skip"` in the current chunk
     /// (transient; drained into a single per-spec summary notice at chunk end).
     skipped_step_back_chunk: u64,
+    /// Whether the group skipped a row in the current run of a deferred
+    /// summary ([`crate::Bank::set_defer_step_back`]), so the run's notice
+    /// counts each group once; not state.
+    skipped_in_run: bool,
     /// How the bank follows this group's refit reservation through a chunk
     /// (transient, set by the bank before each chunk's run).
     pub(crate) refit_watch: RefitWatch,
@@ -1475,6 +1479,17 @@ impl Stream {
         std::mem::take(&mut self.skipped_step_back_chunk)
     }
 
+    /// Mark the group as having skipped a row in this run; whether it was
+    /// not marked before.
+    pub fn mark_skipped_in_run(&mut self) -> bool {
+        !std::mem::replace(&mut self.skipped_in_run, true)
+    }
+
+    /// Clear the run's mark, at the end of a run.
+    pub fn clear_skipped_in_run(&mut self) {
+        self.skipped_in_run = false;
+    }
+
     /// Carry skipped stale-row count from a closed session span onto the new
     /// span's stream so the chunk's summary notice includes it.
     pub fn carry_skipped_step_back(&mut self, count: u64) {
@@ -1776,6 +1791,7 @@ impl Stream {
             check_cfgs,
             group_hash,
             skipped_step_back_chunk: 0,
+            skipped_in_run: false,
             refit_watch: RefitWatch::default(),
         })
         .inspect(|stream| {

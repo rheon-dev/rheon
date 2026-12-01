@@ -1925,6 +1925,27 @@ pub(crate) fn group_label(spec: &Spec, key: &GroupKey) -> String {
     }
 }
 
+/// The summary of the stale rows a spec skipped under `on_step_back =
+/// "skip"`, over `groups` groups.
+fn step_back_notice(spec: &Spec, rows: u64, groups: u64) -> String {
+    let row_word = if rows == 1 { "row" } else { "rows" };
+    if spec.group.is_some() {
+        let grp_word = if groups == 1 { "group" } else { "groups" };
+        format!(
+            "spec {:?}: skipped {rows} stale {row_word} across {groups} {grp_word} under \
+             on_step_back=\"skip\" (clock stepped backward; output rows left null and model \
+             state unchanged).",
+            spec.name
+        )
+    } else {
+        format!(
+            "spec {:?}: skipped {rows} stale {row_word} under on_step_back=\"skip\" (clock \
+             stepped backward; output rows left null and model state unchanged).",
+            spec.name
+        )
+    }
+}
+
 fn say_notices(notices: &mut Vec<String>, spec: &Spec, key: &GroupKey, stream: &mut Stream) {
     for notice in stream.take_notices(spec) {
         // A spec with no groups names none: its one stream's key is the
@@ -2256,6 +2277,14 @@ pub struct Bank {
     /// the notices such a call leaves ([`Self::fail_next_call_after_learning`]).
     /// Not state.
     fail_after_learning: bool,
+    /// Whether the summary of stale rows skipped under `on_step_back =
+    /// "skip"` waits for [`Self::take_step_back_summary`] rather than going
+    /// out a call: a query run is one run however it is chunked, so it warns
+    /// once (review 584, P6-13). Not state.
+    defer_step_back: bool,
+    /// Each spec's stale rows and groups since the run's last summary,
+    /// under `defer_step_back`. Not state.
+    step_back_run: Vec<(u64, u64)>,
     /// Run buffers kept from earlier chunks for small runs to fill again
     /// (task 270, G-1); not state.
     spares: Spares,
@@ -2574,6 +2603,8 @@ impl Bank {
             notices,
             notices_left: false,
             fail_after_learning: false,
+            defer_step_back: false,
+            step_back_run: Vec::new(),
             spares: Spares::default(),
             refit_reserved: vec![0.0; n_specs],
             refit_noticed: vec![false; n_specs],
@@ -3315,6 +3346,30 @@ impl Bank {
     /// two spans that raise the same notice say two texts (task 334).
     pub fn take_notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notices)
+    }
+
+    /// Hold the summary of stale rows skipped under `on_step_back = "skip"`
+    /// until [`Self::take_step_back_summary`], for a caller that feeds one
+    /// run in several calls (a query's chunks), or let it go out a call
+    /// again (`false`).
+    pub fn set_defer_step_back(&mut self, on: bool) {
+        self.defer_step_back = on;
+    }
+
+    /// The held summary, one notice a spec that skipped a row since the
+    /// last summary, each group counted once; the run's marks cleared.
+    pub fn take_step_back_summary(&mut self) -> Vec<String> {
+        let run = std::mem::take(&mut self.step_back_run);
+        for hm in &mut self.states {
+            for (_, stream) in hm.iter_mut() {
+                stream.clear_skipped_in_run();
+            }
+        }
+        run.iter()
+            .enumerate()
+            .filter(|(_, (rows, _))| *rows > 0)
+            .map(|(si, &(rows, groups))| step_back_notice(&self.specs[si], rows, groups))
+            .collect()
     }
 
     /// Switch the window budget's pre-pass off, for a test that holds its
@@ -4245,7 +4300,9 @@ impl Bank {
                     let n = stream.take_skipped_step_back();
                     if n > 0 {
                         skipped_rows = skipped_rows.saturating_add(n);
-                        skipped_groups += 1;
+                        if !self.defer_step_back || stream.mark_skipped_in_run() {
+                            skipped_groups += 1;
+                        }
                     }
                 }
             } else {
@@ -4255,34 +4312,25 @@ impl Bank {
                         let n = stream.take_skipped_step_back();
                         if n > 0 {
                             skipped_rows = skipped_rows.saturating_add(n);
-                            skipped_groups += 1;
+                            if !self.defer_step_back || stream.mark_skipped_in_run() {
+                                skipped_groups += 1;
+                            }
                         }
                     }
                 }
             }
             if skipped_rows > 0 {
-                let row_word = if skipped_rows == 1 { "row" } else { "rows" };
-                let msg = if spec.group.is_some() {
-                    let grp_word = if skipped_groups == 1 {
-                        "group"
-                    } else {
-                        "groups"
-                    };
-                    format!(
-                        "spec {:?}: skipped {skipped_rows} stale {row_word} across \
-                         {skipped_groups} {grp_word} under on_step_back=\"skip\" (clock stepped \
-                         backward; output rows left null and model state unchanged).",
-                        spec.name
-                    )
+                if self.defer_step_back {
+                    if self.step_back_run.len() < self.specs.len() {
+                        self.step_back_run.resize(self.specs.len(), (0, 0));
+                    }
+                    let (r, g) = &mut self.step_back_run[si];
+                    *r = r.saturating_add(skipped_rows);
+                    *g = g.saturating_add(skipped_groups);
                 } else {
-                    format!(
-                        "spec {:?}: skipped {skipped_rows} stale {row_word} under \
-                         on_step_back=\"skip\" (clock stepped backward; output rows left null and \
-                         model state unchanged).",
-                        spec.name
-                    )
-                };
-                self.notices.push(msg);
+                    self.notices
+                        .push(step_back_notice(spec, skipped_rows, skipped_groups));
+                }
             }
         }
         self.notices_left = false;

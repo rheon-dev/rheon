@@ -37,15 +37,18 @@ TIER = "essential"
 
 
 def _drop_stale(
-    df: pl.DataFrame, clock: str, group: str | None = None
+    df: pl.DataFrame, clock: str, group: str | None = None, weight: str | None = None
 ) -> tuple[pl.DataFrame, list[bool]]:
     """Return ``(monotonic_frame, is_stale_mask)`` where a row is stale iff its
-    clock is strictly below the maximum clock accepted so far in its group."""
+    clock is strictly below the maximum clock accepted so far in its group.
+    With ``weight``, a row of weight 0 is checked like any other but moves no
+    clock (hard rule 9), as the bank reads it."""
     last: dict[Any, Any] = {}
     stale: list[bool] = []
     clocks = df[clock].to_list()
     groups = df[group].to_list() if group is not None else [None] * df.height
-    for g, t in zip(groups, clocks, strict=True):
+    weights = df[weight].to_list() if weight is not None else [1.0] * df.height
+    for g, t, w in zip(groups, clocks, weights, strict=True):
         if t is None:
             stale.append(False)
             continue
@@ -54,7 +57,8 @@ def _drop_stale(
             stale.append(True)
         else:
             stale.append(False)
-            last[g] = t
+            if w:
+                last[g] = t
     keep = pl.Series("_keep", [not s for s in stale])
     return df.filter(keep), stale
 
@@ -997,7 +1001,9 @@ def test_bars_skip_matches_oracle_chunks_save_load_and_restart(kind: str, tmp_pa
             "w": [1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
         }
     )
-    clean, _ = _drop_stale(df, "t", "g")
+    # Review 584, P4b-3: the row at t=4 of "a" is in order, since the row at
+    # t=5 before it has weight 0 and moves no clock: two stale rows, not three.
+    clean, _ = _drop_stale(df, "t", "g", weight="w")
     kw: dict[str, Any] = dict(
         clock="t",
         kind=kind,
@@ -1017,7 +1023,7 @@ def test_bars_skip_matches_oracle_chunks_save_load_and_restart(kind: str, tmp_pa
     assert_frame_equal(got, want, check_exact=True)
 
     msgs = _step_back_warnings(caught)
-    assert len(msgs) == 1 and "bars" in msgs[0] and "3 stale rows" in msgs[0]
+    assert len(msgs) == 1 and "bars" in msgs[0] and "2 stale rows" in msgs[0]
 
     # Chunk invariance
     with warnings.catch_warnings(record=True):
@@ -1168,24 +1174,60 @@ def test_validation_and_state_mismatch_refusals(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="on_step_back"):
         rp.stream.merge({"a": df}, clock="t", on_step_back="error", load_state=mst)
 
+    # Review 584, P4b-8: the policy shapes nothing in a refresh_time or bars
+    # state but the skip counts, so either loads under the other.
     rst = tmp_path / "m_rt.state"
     rp.stream.refresh_time(
         df, series="s", names=["a", "b"], clock="t", value="x", on_step_back="skip", save_state=rst
     )
-    with pytest.raises(ValueError, match="on_step_back"):
-        rp.stream.refresh_time(
-            df,
-            series="s",
-            names=["a", "b"],
-            clock="t",
-            value="x",
-            on_step_back="error",
-            load_state=rst,
-        )
+    rp.stream.refresh_time(
+        df.slice(2),
+        series="s",
+        names=["a", "b"],
+        clock="t",
+        value="x",
+        on_step_back="error",
+        load_state=rst,
+    )
 
     bst = tmp_path / "m_bars.state"
     rp.stream.bars(df, clock="t", kind="count", threshold=2, on_step_back="skip", save_state=bst)
-    with pytest.raises(ValueError, match="on_step_back"):
-        rp.stream.bars(
-            df, clock="t", kind="count", threshold=2, on_step_back="error", load_state=bst
-        )
+    rp.stream.bars(
+        df.slice(2), clock="t", kind="count", threshold=2, on_step_back="error", load_state=bst
+    )
+
+
+def test_a_query_run_of_fit_predict_warns_of_skipped_rows_once() -> None:
+    """Review 584, P6-13: ``lf.rheon.fit_predict`` is one run however polars
+    chunks it, so it says its stale rows once, at the input's end, as the
+    stream functions do; it warned once a chunk, so ``chunk_size`` changed
+    the warnings, and under ``-W error`` the row the query stopped at.
+    ``ModelBank.fit_predict`` called a chunk at a time still warns a call."""
+    df = pl.DataFrame(
+        {
+            "t": [1.0, 2.0, 1.5, 3.0, 4.0, 3.5, 5.0, 6.0, 5.5, 7.0, 8.0, 7.5],
+            "x": [float(i) for i in range(12)],
+            "y": [float(i) for i in range(12)],
+        }
+    )
+    spec = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x"],
+        clock="t",
+        half_life=5.0,
+        gap_cap=10.0,
+        on_step_back="skip",
+    )
+    for chunk in (1, 3, None):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            df.lazy().rheon.fit_predict([spec], chunk_size=chunk).collect()
+        msgs = _step_back_warnings(caught)
+        assert msgs == [msgs[0]] and "skipped 4 stale rows" in msgs[0], (chunk, msgs)
+    bank = rp.ModelBank([spec])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for at in range(0, 12, 3):
+            bank.fit_predict(df.slice(at, 3))
+    assert len(_step_back_warnings(caught)) == 4

@@ -53,7 +53,7 @@ from rheon import _rheon as _native
 from rheon._errors import WrongTypeError
 from rheon._spec import _renamed_keywords, coef_fields, output_index, target_columns
 from rheon._threads import _check_threads
-from rheon._warnings import RheonWarning, _user_stacklevel
+from rheon._warnings import ReadinessWarning, RheonWarning, _user_stacklevel
 from rheon.polars._bank import ModelBank, _refuse_uint128
 
 if TYPE_CHECKING:
@@ -164,27 +164,29 @@ def _read_state(state: State | bytes) -> bytes:
         return f.read()
 
 
-def _save_path(save_state: State | None, who: str) -> str | None:
+def _save_path(save_state: State | None, who: str, key: str = "save_state") -> str | None:
     """The ``save_state`` path, checked while the plan is built: a directory
     that is not there, and a path that is itself a directory, are reported
     now, not after the stream (review 2026-10-05, YB7: the second failed once
     every row had been read). Raised here, so the error is the same on every
-    OS, where opening a directory raises a different one on Windows."""
+    OS, where opening a directory raises a different one on Windows. ``key``
+    is the parameter's name in the caller's signature, which the message
+    names (``save_checkpoint``'s is ``path``)."""
     if save_state is None:
         return None
     path = os.fspath(save_state)
     if path and os.path.isdir(path):
-        msg = f"{who}: save_state {path!r} is a folder, not a file. Name a file in it."
+        msg = f"{who}: {key} {path!r} is a folder, not a file. Name a file in it."
         raise IsADirectoryError(msg)
     # An empty path, or one ending in a separator, names no file: each was
     # taken here and failed once the stream had run (review 2026-11-23).
     if path == "" or path.endswith(("/", os.sep)):
-        msg = f"{who}: save_state {path!r} names no file. Name a file, such as 'run.state'."
+        msg = f"{who}: {key} {path!r} names no file. Name a file, such as 'run.state'."
         raise ValueError(msg)
     parent = os.path.dirname(os.path.abspath(path))
     if not os.path.isdir(parent):
         msg = (
-            f"{who}: save_state names a file in the folder {parent!r}, which does not exist. "
+            f"{who}: {key} names a file in the folder {parent!r}, which does not exist. "
             "Make the folder, or name a file in a folder that does."
         )
         raise FileNotFoundError(msg)
@@ -1006,11 +1008,11 @@ def _source(
     closed_schema = bank.closed_groups(drop=False).clear()
     _check_closed_format(closed_path, closed_schema, called)
 
-    def source(
+    def fed(
         with_columns: list[str] | None,
         predicate: pl.Expr | None,
         n_rows: int | None,
-        batch_size: int | None,
+        made: list[ModelBank],
     ) -> Iterator[pl.DataFrame]:
         this_run = _source_started()
         # Projection pushdown reaches the input: read only the columns the
@@ -1030,6 +1032,12 @@ def _source(
             wanted = set(with_columns) | needed
             plan = plan.select([c for c in in_schema if c in wanted])
         bank = make_bank()
+        made.append(bank)
+        # One run, however polars chunks it: the stale rows a run skips
+        # under `on_step_back="skip"` are said once, at its end (`source`
+        # below), as the stream functions say them, and not once a chunk, so
+        # `chunk_size` changes no warning either (review 584, P6-13).
+        bank._native.set_defer_step_back(True)
         seen = 0
         closed: list[pl.DataFrame] = []
         # A closed group's row is read into `closed_groups=` or saved with
@@ -1103,6 +1111,25 @@ def _source(
                 ),
                 stacklevel=_user_stacklevel(),
             )
+
+    def source(
+        with_columns: list[str] | None,
+        predicate: pl.Expr | None,
+        n_rows: int | None,
+        batch_size: int | None,
+    ) -> Iterator[pl.DataFrame]:
+        made: list[ModelBank] = []
+        try:
+            yield from fed(with_columns, predicate, n_rows, made)
+        finally:
+            # The bank may be the caller's own (`lf.rheon.predict(bank)`),
+            # so its summary goes back to a call at a time whatever ends
+            # the run.
+            for bank in made:
+                bank._native.set_defer_step_back(False)
+        for bank in made:
+            for notice in bank._native.take_step_back_summary():
+                warnings.warn(ReadinessWarning(notice), stacklevel=_user_stacklevel())
 
     # `is_pure` tells polars two occurrences of this scan in one plan are the
     # same node, which lets it drop one of them: in the source it is the only
