@@ -429,6 +429,16 @@ const MAX_BOUNDARY_GAMMA: f64 = 0.49;
 /// (review 2026-10-06, CD10); the ceiling of the lags (`MAX_LAG`).
 pub const MAX_PERM: usize = 1 << 20;
 
+/// `x`, a small positive bound a remedy sets a value at or above, to three
+/// significant figures rounded up (WRITING §11: a figure is rounded toward
+/// the side that keeps the remedy true).
+fn up_to_three(x: f64) -> String {
+    let step = 10f64.powi(x.log10().floor() as i32 - 2);
+    // A hair below the quotient first, so a value already at three figures
+    // (1.5e-10) is not rounded up a step by its last bit.
+    format!("{:.2e}", ((x / step) * (1.0 - 1e-12)).ceil() * step)
+}
+
 /// How many of `draws` permutation statistics may reach the observed one,
 /// plus one, before the window test stops flagging: `m = ⌊alpha·(draws +
 /// 1)⌋`. The permutation test counts the observed statistic among the
@@ -445,16 +455,6 @@ pub const MAX_PERM: usize = 1 << 20;
 /// level allows 29 (size 0.28 and 0.14). A level within that nudge under a
 /// multiple reads as the multiple, a size past it by four units of
 /// rounding at most. At 0 no statistic can flag.
-/// `x`, a small positive bound a remedy sets a value at or above, to three
-/// significant figures rounded up (WRITING §11: a figure is rounded toward
-/// the side that keeps the remedy true).
-fn up_to_three(x: f64) -> String {
-    let step = 10f64.powi(x.log10().floor() as i32 - 2);
-    // A hair below the quotient first, so a value already at three figures
-    // (1.5e-10) is not rounded up a step by its last bit.
-    format!("{:.2e}", ((x / step) * (1.0 - 1e-12)).ceil() * step)
-}
-
 pub fn perm_rejections(alpha: f64, draws: usize) -> usize {
     // `alpha < 1`, so the product is below `draws + 1` by more than the
     // nudge (`draws ≤ MAX_PERM`, `alpha ≤ 1 − u`): at most `draws`.
@@ -602,27 +602,6 @@ impl CorrChangeCfg {
                         self.span_rows
                     ));
                 }
-                // A period with no row the detector can read reports nothing,
-                // ever: a pair's Fisher `z` carries the information `k − 3`,
-                // none before the fourth monitored row; `scalar`'s mean needs
-                // a second row to differ from the first.
-                if self.monitor_clock.is_none() && !self.scalar && self.monitor_rows < 4 {
-                    no.refuse(format!(
-                        "corrchange: kind=\"sequential\" needs monitor_rows of at least 4, but it \
-                         is {}: each pair's monitored correlation is compared on Fisher's scale, \
-                         where k rows carry the information k - 3, so a period of fewer than four \
-                         rows reports nothing. Set monitor_rows to 4 or more.",
-                        self.monitor_rows
-                    ));
-                }
-                if self.monitor_clock.is_none() && self.scalar && self.monitor_rows < 2 {
-                    no.refuse(format!(
-                        "corrchange: kind=\"sequential\" needs monitor_rows of at least 2, but it \
-                         is {}: the monitored mean is compared from its second row. Set \
-                         monitor_rows to 2 or more.",
-                        self.monitor_rows
-                    ));
-                }
                 // Not up to 1/2: the critical value is solved for
                 // (`crate::boundary`), and the solve's work grows as 1/(1/2
                 // − γ). Measured under load on a release build, 0.9 s at
@@ -715,12 +694,15 @@ impl CorrChangeCfg {
                         self.span_rows
                     ));
                 }
-                if self.crit.is_none() && self.n_perm < 20 {
-                    no.refuse(format!(
-                        "corrchange: n_perm must be at least 20 for a permutation critical value, \
-                         but it is {}. Set n_perm to 20 or more, or give crit.",
-                        self.n_perm
-                    ));
+                // `n_perm` too few to flag at `alpha` is refused when the
+                // model is built (`perm_rejections`), by the condition: a
+                // floor of 20 refused 9 to 19 draws at alpha = 0.1, where
+                // the test can flag.
+                if self.crit.is_none() && self.n_perm == 0 {
+                    no.refuse(
+                        "corrchange: n_perm must be at least 1 for a permutation critical \
+                         value. Set n_perm, or give crit.",
+                    );
                 }
                 if self.n_perm > MAX_PERM {
                     no.refuse(format!(
@@ -1058,6 +1040,12 @@ pub struct CorrChange {
     /// The warning raised and not yet taken. Never state.
     #[serde(skip)]
     warning: Option<u64>,
+    /// `window`: a draw has been taken for the cadence in force, whether or
+    /// not it yielded a value. Written only where set, so a state saved
+    /// before it reads it unset and redraws where it held no value, as it
+    /// did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    perm_drawn: bool,
 }
 
 /// `window`'s buffers between rows, so a row allocates nothing (task 335,
@@ -1181,9 +1169,67 @@ fn below(rng: &mut SplitMix64, n: u64) -> u64 {
     below_by(n, || rng.next_u64())
 }
 
+/// The refusals a model is built with and a restored state is not: a
+/// sequential period with no row its detector can read reports nothing,
+/// ever (a pair's Fisher `z` carries the information `k − 3`, none before
+/// the fourth monitored row; `scalar`'s mean needs a second row to differ
+/// from the first). Not in `validate`, which `restore` runs: 2.0.0 took
+/// `monitor_rows` of 2 and up, and a state of that release with 2 or 3
+/// loads and reports nothing, as it did.
+fn check_new(cfg: &CorrChangeCfg) -> Result<(), String> {
+    // The row form's rows are capped by `window_rows`, not by
+    // `max_state_bytes`, which a clock form's are: held to the same ceiling
+    // a group's state has under every clock form, `8 d` bytes a row over
+    // the span (`monitor`), both windows (`window`), or the history and the
+    // period (`sequential`).
+    if cfg.span_clock.is_none() {
+        let width = if cfg.scalar { 1 } else { cfg.n_features } as u64;
+        let rows = match cfg.kind {
+            CorrChangeKind::Monitor => cfg.span_rows as u64,
+            CorrChangeKind::Window => 2 * cfg.span_rows as u64,
+            CorrChangeKind::Sequential => {
+                (cfg.span_rows as u64).saturating_add(cfg.monitor_rows as u64)
+            }
+        };
+        let bytes = rows.saturating_mul(8 * width);
+        if bytes > crate::clock_span::STATE_BYTES_CEILING {
+            return Err(format!(
+                "corrchange: window_rows of {} over {} features holds {bytes} bytes a group, past \
+                 the {} (64 MiB) a group's state may hold, beside every other group's. Shorten \
+                 window_rows (or monitor_rows), or use fewer features.",
+                cfg.span_rows,
+                cfg.n_features,
+                crate::clock_span::STATE_BYTES_CEILING
+            ));
+        }
+    }
+    if cfg.kind != CorrChangeKind::Sequential || cfg.monitor_clock.is_some() {
+        return Ok(());
+    }
+    if !cfg.scalar && cfg.monitor_rows < 4 {
+        return Err(format!(
+            "corrchange: kind=\"sequential\" needs monitor_rows of at least 4, but it is {}: \
+             each pair's monitored correlation is compared on Fisher's scale, where k rows \
+             carry the information k - 3, so a period of fewer than four rows reports \
+             nothing. Set monitor_rows to 4 or more.",
+            cfg.monitor_rows
+        ));
+    }
+    if cfg.scalar && cfg.monitor_rows < 2 {
+        return Err(format!(
+            "corrchange: kind=\"sequential\" needs monitor_rows of at least 2, but it is {}: \
+             the monitored mean is compared from its second row. Set monitor_rows to 2 or \
+             more.",
+            cfg.monitor_rows
+        ));
+    }
+    Ok(())
+}
+
 impl CorrChange {
     pub fn new(cfg: CorrChangeCfg) -> Result<Self, String> {
         cfg.validate()?;
+        check_new(&cfg)?;
         // Refused here and not in `validate`, which a restored state runs
         // too: a state saved with such a pair still loads, and reports no
         // critical value (task 278, ff).
@@ -1231,6 +1277,7 @@ impl CorrChange {
             over: None,
             warned: false,
             warning: None,
+            perm_drawn: false,
             cfg,
         })
     }
@@ -1863,11 +1910,15 @@ impl CorrChange {
             for bb in (a + 1)..d {
                 let m2b = mon.m2[bb] + dev[bb] * (row[bb] - mean[bb]);
                 let c = mon.cross[idx] + dev[a] * (row[bb] - mean[bb]);
-                // A correlation's rounding can put it a hair past `±1`, where
-                // `atanh` has no value: it is `±1` there, `z` infinite, and a
-                // period whose rows are collinear where the history's were
-                // not has changed.
-                let rho = crate::window_moments::pair_corr(c, m2a, m2b).clamp(-1.0, 1.0);
+                // `k` rows cannot evidence a correlation past their sample's
+                // resolution, about `1 − 1/(2k)`: four tied rows such as
+                // `(0,0),(1,1),(0,0),(−1,−1)` read `ρ̂ = 1` exactly, an
+                // infinite `z` and a flag on the fourth row of data in
+                // ticks, whatever the history. Bounded there, a true move to
+                // collinearity is still flagged, `z = ½ ln(4k − 1)` growing
+                // with the rows that show it.
+                let cap = 1.0 - 0.5 / kf;
+                let rho = crate::window_moments::pair_corr(c, m2a, m2b).clamp(-cap, cap);
                 let level = mon.level[idx];
                 let z = libm::atanh(rho) - mon.z_level[idx];
                 let ratio = (factor * z.abs() * (1.0 - level * level) / mon.scale[idx]) / w;
@@ -1929,7 +1980,16 @@ impl CorrChange {
                     saa += da * (r[a] - ma);
                     sbb += db * (r[b] - mb);
                     sab += da * (r[b] - mb);
-                    crate::window_moments::pair_corr(sab, saa, sbb)
+                    // As the detector reads them: no correlation of fewer
+                    // than four rows, whose Fisher `z` carries no
+                    // information (two rows read `±1` exactly), and each
+                    // bounded by its rows' resolution.
+                    if jf > 3.0 {
+                        let cap = 1.0 - 0.5 / jf;
+                        crate::window_moments::pair_corr(sab, saa, sbb).clamp(-cap, cap)
+                    } else {
+                        f64::NAN
+                    }
                 })
                 .collect()
         };
@@ -2481,6 +2541,11 @@ impl CorrChange {
     /// by `√2`, which turns 5% into 17%. On the row clock's windows the two
     /// are the same counts and the value is as drawn, to the bit.
     fn perm_crit_for(&self, n1: usize, n2: usize) -> Option<f64> {
+        // A window with fewer than two rows has no correlation: no critical
+        // value either, where `1/0` read an infinite one.
+        if n1 < 2 || n2 < 2 {
+            return None;
+        }
         let c = self.perm_crit?;
         Some(match self.perm_counts {
             Some([a, b]) if (a, b) != (n1 as u64, n2 as u64) => {
@@ -2555,9 +2620,12 @@ impl CorrChange {
                     }
                 }
                 let flag = flagged.is_finite() && crit.is_finite();
+                // Nothing was tested where there is no statistic or no
+                // critical value: no verdict, null, not "tested, unchanged".
+                let tested = stat.is_finite() && crit.is_finite();
                 pred[0] = stat;
                 pred[1] = crit;
-                pred[2] = if flag || !held {
+                pred[2] = if tested && (flag || !held) {
                     f64::from(flag)
                 } else {
                     f64::NAN
@@ -2568,7 +2636,7 @@ impl CorrChange {
                     pred[4] = (rows.len() - at) as f64;
                 }
                 if self.cfg.emit_n_flagged {
-                    pred[5] = if flag || !held {
+                    pred[5] = if tested && (flag || !held) {
                         n_flagged as f64
                     } else {
                         f64::NAN
@@ -2599,16 +2667,17 @@ impl CorrChange {
                 // reported, so `predict` and `step` see the same one.
                 let crit = self.cfg.crit.or_else(|| self.perm_crit_for(n1, n2));
                 let flag = matches!((stat.is_finite(), crit), (true, Some(c)) if stat > c);
+                let tested = stat.is_finite() && crit.is_some_and(f64::is_finite);
                 pred[0] = stat;
                 pred[1] = crit.unwrap_or(f64::NAN);
-                pred[2] = f64::from(flag);
+                pred[2] = if tested { f64::from(flag) } else { f64::NAN };
                 pred[3] = since as f64;
                 if flag {
                     // The second window, by construction.
                     pred[4] = n2 as f64;
                 }
                 if self.cfg.emit_n_flagged {
-                    pred[5] = f64::from(flag);
+                    pred[5] = pred[2];
                 }
             }
             CorrChangeKind::Sequential => {
@@ -2632,15 +2701,20 @@ impl CorrChange {
                 };
                 let crit = mon.crit;
                 let flag = !stat.is_nan() && crit.is_finite() && stat > crit;
+                let tested = !stat.is_nan() && crit.is_finite();
                 pred[0] = stat;
                 pred[1] = crit;
-                pred[2] = f64::from(flag);
+                pred[2] = if tested { f64::from(flag) } else { f64::NAN };
                 pred[3] = since as f64;
                 if flag {
                     pred[4] = self.sequential_since_change(mon, at);
                 }
                 if self.cfg.emit_n_flagged {
-                    pred[5] = self.sequential_n_flagged(mon, flag, crit, &mut pair_ratios) as f64;
+                    pred[5] = if tested {
+                        self.sequential_n_flagged(mon, flag, crit, &mut pair_ratios) as f64
+                    } else {
+                        f64::NAN
+                    };
                 }
             }
         }
@@ -2751,6 +2825,13 @@ impl CorrChange {
             if let Some(old) = self.ring.pop_front() {
                 self.work.spare = old;
             }
+            // Emptied: the critical value in force was drawn from rows
+            // that share none with what comes next, so it goes, as a reset
+            // drops it.
+            if self.ring.is_empty() {
+                self.restart_windows();
+                return;
+            }
         }
     }
 
@@ -2764,6 +2845,7 @@ impl CorrChange {
         self.perm_crit = None;
         self.perm_counts = None;
         self.since_perm = 0;
+        self.perm_drawn = false;
     }
 
     /// [`crate::OnlineModel::predict`] for a row whose place on the clock
@@ -2937,21 +3019,37 @@ impl crate::OnlineModel for CorrChange {
                     // for one more, and `1` redrew every other row (review
                     // 2026-10-06, CD11; docs/PLAN.md task 196, S1).
                     self.since_perm = self.since_perm.saturating_add(1);
-                    if self.perm_crit.is_none() || self.redraw_due() {
-                        // The earlier window's rows at this row's place: the
-                        // ring holds both windows, its aged rows gone.
-                        let n1 = match (key, self.cfg.span_clock) {
-                            (Some(now), Some(span)) => self
-                                .keys
-                                .iter()
-                                .take_while(|&&k| crate::WindowClosed::Right.has_left(now, k, span))
-                                .count(),
-                            _ => self.cfg.span_rows,
+                    // The earlier window's rows at this row's place: the
+                    // ring holds both windows, its aged rows gone.
+                    let n1 = match (key, self.cfg.span_clock) {
+                        (Some(now), Some(span)) => self
+                            .keys
+                            .iter()
+                            .take_while(|&&k| crate::WindowClosed::Right.has_left(now, k, span))
+                            .count(),
+                        _ => self.cfg.span_rows,
+                    };
+                    let n2 = self.ring.len() - n1;
+                    // A draw that yielded no value (a column flat over the
+                    // pool, which no arrangement correlates) is still the
+                    // draw for its cadence: redrawn every row, it cost
+                    // `n_perm` passes over the pool a row. And the held
+                    // value's rescale to a report's counts is first order:
+                    // where the counts are past twice or half the drawn
+                    // ones (a session's end), it is drawn again.
+                    let far = self.perm_counts.is_some_and(|[a, b]| {
+                        let off = |now: usize, then: u64| {
+                            let (now, then) = (now as f64, then as f64);
+                            now > 2.0 * then || 2.0 * now < then
                         };
+                        off(n1, a) || off(n2, b)
+                    });
+                    if (self.perm_crit.is_none() && !self.perm_drawn) || self.redraw_due() || far {
                         self.perm_crit = self.permutation_crit(n1);
                         self.perm_counts = key
-                            .map(|_| [n1 as u64, (self.ring.len() - n1) as u64])
+                            .map(|_| [n1 as u64, n2 as u64])
                             .filter(|_| self.perm_crit.is_some());
+                        self.perm_drawn = true;
                         self.since_perm = 0;
                         if let Some(s) = self.since_draw.as_mut() {
                             s.restart();

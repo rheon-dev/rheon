@@ -1917,7 +1917,25 @@ fn a_bad_configuration_is_refused_by_name() {
             n_perm: 2,
             ..cfg(2, CorrChangeKind::Window)
         },
-        "n_perm must be at least 20",
+        "too few for the permutation test to flag at alpha = 0.05. Set n_perm to 19",
+    );
+    // PLAN 584 M15-9: the floor is the condition, not 20: at alpha = 0.1, 9
+    // draws flag (`⌊0.1 · 10⌋ = 1`) and are taken; 8 do not.
+    assert!(
+        CorrChange::new(CorrChangeCfg {
+            n_perm: 9,
+            alpha: 0.1,
+            ..cfg(2, CorrChangeKind::Window)
+        })
+        .is_ok()
+    );
+    bad(
+        CorrChangeCfg {
+            n_perm: 8,
+            alpha: 0.1,
+            ..cfg(2, CorrChangeKind::Window)
+        },
+        "Set n_perm to 9",
     );
     bad(
         CorrChangeCfg {
@@ -3194,7 +3212,8 @@ fn a_row_on_every_mean_has_no_scalar_and_reports_nothing() {
 /// Task 252: a window whose every permuted statistic is undefined -- a
 /// column that never moves has no correlation in any arrangement --
 /// draws no critical value, and its rows report the statistic and the
-/// critical value as NaN and no flag.
+/// critical value as NaN and no verdict (PLAN 584 M15-10: a null flag,
+/// since nothing was tested).
 #[test]
 fn a_permutation_with_no_defined_statistic_draws_no_critical_value() {
     let w = 10;
@@ -3215,7 +3234,7 @@ fn a_permutation_with_no_defined_statistic_draws_no_critical_value() {
                 out.pred[0].is_nan() && out.pred[1].is_nan(),
                 "row {i}: {out:?}"
             );
-            assert_eq!(out.pred[2], 0.0, "row {i}: no flag");
+            assert!(out.pred[2].is_nan(), "row {i}: no verdict");
             reported += 1;
         }
         assert!(m.perm_crit.is_none(), "row {i}");
@@ -4095,4 +4114,84 @@ fn a_row_far_past_its_spread_is_scalarised() {
     let want = (s1 * s1 - s2) / ((d as f64 - 1.0) * s2);
     let got = m.scalarise(&jump);
     assert!((got - want).abs() <= 1e-12, "{got} against {want}");
+}
+
+/// PLAN 584 M15-5. A draw that yields no value is still the draw for its
+/// cadence: with a column flat over the pool and `permute_every_rows` of
+/// 50, the rows after the first draw take none until the cadence comes due
+/// (each was `n_perm` passes over the pool, 500 times the stated cost).
+#[test]
+fn a_draw_with_no_value_waits_for_its_cadence() {
+    let w = 10;
+    let mut m = CorrChange::new(CorrChangeCfg {
+        span_rows: w,
+        n_perm: 20,
+        permute_every_rows: 50,
+        ..cfg(2, CorrChangeKind::Window)
+    })
+    .unwrap();
+    let mut n = Normals::new(6);
+    for i in 0..2 * w + 30 {
+        m.step(&[n.normal(), 1.0], &[], f64::from(u8::from(i > 0)), 1.0);
+        if m.ring.len() >= 2 * w {
+            assert!(m.perm_drawn, "row {i}: drawn");
+        }
+    }
+    assert!(m.perm_crit.is_none());
+    assert_eq!(m.since_perm, 30, "no draw since the first");
+}
+
+/// PLAN 584 M15-4. A 2.0.0 state of `kind = "sequential"` with
+/// `monitor_rows` of 2 or 3 (taken then) loads, as rule 5's exception for
+/// the change of statistic says, and its periods report nothing; a new
+/// model with them is refused.
+#[test]
+fn a_released_sequential_state_with_two_monitor_rows_loads() {
+    let mut m = CorrChange::new(CorrChangeCfg {
+        span_rows: 20,
+        monitor_rows: 4,
+        ..cfg(3, CorrChangeKind::Sequential)
+    })
+    .unwrap();
+    let mut n = Normals::new(7);
+    for _ in 0..30 {
+        m.step(&[n.normal(), n.normal(), n.normal()], &[], 1.0, 1.0);
+    }
+    for rows in [2, 3] {
+        let mut old = m.clone();
+        old.cfg.monitor_rows = rows;
+        let state = old.state();
+        let mut back = CorrChange::restore(&state).expect("a released state loads");
+        for _ in 0..10 {
+            let out = back.step(&[n.normal(), n.normal(), n.normal()], &[], 1.0, 1.0);
+            assert!(out.pred[2].is_nan() || out.pred[2] == 0.0);
+        }
+        let mut c = back.cfg.clone();
+        c.monitor_rows = rows;
+        assert!(
+            CorrChange::new(c)
+                .unwrap_err()
+                .contains("monitor_rows of at least 4")
+        );
+    }
+}
+
+/// PLAN 584 M15-3. Tied data: rows rounded to a tick of one standard
+/// deviation at a correlation of 0.9, nothing changed: no monitored row
+/// reports an infinite statistic (four tied rows read `ρ̂ = 1` exactly).
+#[test]
+fn tied_rows_report_no_infinite_statistic() {
+    let mut n = Normals::new(8);
+    let mut m = CorrChange::new(CorrChangeCfg {
+        span_rows: 100,
+        monitor_rows: 100,
+        ..cfg(2, CorrChangeKind::Sequential)
+    })
+    .unwrap();
+    for _ in 0..3000 {
+        let a = n.normal();
+        let b = 0.9 * a + (1.0 - 0.81f64).sqrt() * n.normal();
+        let out = m.step(&[a.round(), b.round()], &[], 1.0, 1.0);
+        assert!(!out.pred[0].is_infinite(), "{:?}", out.pred);
+    }
 }
