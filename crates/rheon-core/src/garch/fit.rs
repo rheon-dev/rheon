@@ -590,9 +590,11 @@ pub(super) fn face_cov(
 }
 
 /// The standard error of coordinate `i` from a covariance [`face_cov`]
-/// gives: 0 for one an active constraint fixes, up to rounding.
+/// gives: 0 for one an active constraint fixes, up to rounding (a variance
+/// a hair below 0 by it read as 0); not a number where the entry is not.
 fn se_of(cov: &[f64], p: usize, i: usize) -> f64 {
-    cov[i * p + i].max(0.0).sqrt()
+    let v = cov[i * p + i];
+    if v.is_nan() { v } else { v.max(0.0).sqrt() }
 }
 
 /// Expected Fisher information matrix `(k + 1) × (k + 1)` in `(θ, ν)` for a
@@ -696,7 +698,7 @@ pub(super) fn localized(
 /// from the set's active constraints, not a test at a level. EGARCH's news
 /// term feeds back through `γ` where `α` is 0, and its `β` is held by
 /// [`localized`].
-fn feedback_free(vol: GarchVol, set: &HalfSpaces, theta: &[f64], units: &[f64]) -> bool {
+pub(super) fn feedback_free(vol: GarchVol, set: &HalfSpaces, theta: &[f64], units: &[f64]) -> bool {
     let on = active(set, theta, units);
     match vol {
         // rows: ω's floor, α ≥ 0, then β ≥ 0 (GARCH) or α + γ ≥ 0 (GJR)
@@ -762,8 +764,14 @@ fn targeted_localized(
         return false;
     }
     let rel_u2 = (u2_sum / w_sum).max(2.0);
-    let se_ln_v = ((1.0 - b) / mean_rev) * (rel_u2 / n_kish).sqrt();
-    se_ln_v.is_finite() && se_ln_v <= 2.0 * PARAM_SE_CUT
+    target_localized(((1.0 - b) / mean_rev) * (rel_u2 / n_kish).sqrt())
+}
+
+/// Whether the variance target's relative standard error, `SE(ln v̄)`,
+/// localizes it: at most `2 · PARAM_SE_CUT = 1 / Φ⁻¹(0.9995)`, a 99.9%
+/// interval within a factor of `e` either side (not a number does not).
+pub(super) fn target_localized(se_ln_v: f64) -> bool {
+    se_ln_v <= 2.0 * PARAM_SE_CUT
 }
 
 /// The gate of a GARCH, GJR or EGARCH fit, normal or with a t: the

@@ -5062,6 +5062,67 @@ pub fn all() -> Vec<Case> {
             Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
             300
         ),
+        // The default spec's start (review 584, M3-6): its first try at
+        // `default_garch_warm_rows`, 64, each later on twice the rows.
+        // Saved mid-doubling, its tries at 64 and 128 rows not identifying
+        // the linear targets, its buffer growing toward 256; and started on
+        // a GARCH process.
+        case!(
+            "garch_default",
+            "Garch",
+            Garch,
+            Garch::new(GarchCfg {
+                n_inputs: 0,
+                warm_rows: default_garch_warm_rows(GarchVol::Garch, GarchDist::Normal, false, 0),
+                ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
+            })
+            .unwrap(),
+            0,
+            Targets::Linear(2),
+            150
+        ),
+        case!(
+            "garch_default_started",
+            "Garch",
+            Garch,
+            Garch::new(GarchCfg {
+                n_inputs: 0,
+                warm_rows: default_garch_warm_rows(GarchVol::Garch, GarchDist::Normal, false, 0),
+                ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
+            })
+            .unwrap(),
+            0,
+            Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
+            1100
+        ),
+        // A `dcc`'s margins at their default start, and the correlation's
+        // as the default spec builds it: saved after the margins have
+        // started.
+        case!(
+            "dcc_margins_default",
+            "Dcc",
+            Dcc,
+            Dcc::new(DccCfg {
+                margins: Some(GarchCfg {
+                    horizons: Vec::new(),
+                    warm_rows: default_garch_warm_rows(
+                        GarchVol::Garch,
+                        GarchDist::Normal,
+                        false,
+                        0
+                    ),
+                    ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
+                }),
+                warm_rows: default_dcc_warm_rows(2, false),
+                // the correlation's start as the default spec builds it too
+                adaptive_start: true,
+                ..dcc_cfg(2, false, None)
+            })
+            .unwrap(),
+            0,
+            Targets::Correlated(2, true, true),
+            1100
+        ),
         // A VAR(2) of two targets with the features exogenous and a Granger
         // test, its coefficients' variances read: the ring, the fit and
         // what the last solve read, each test's statistic among it.

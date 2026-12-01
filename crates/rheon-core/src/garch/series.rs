@@ -217,9 +217,9 @@ impl Series {
     }
 
     /// Whether the series waits because its last start's fit did not
-    /// identify its process (LR under the cut, collinear inputs, or
-    /// FIGARCH's `SE(d)` past the cut): not started, and holding that
-    /// withheld fit.
+    /// identify its process (LR under the cut, a parameter not localized,
+    /// no shock feedback, or collinear inputs): not started, and holding
+    /// that withheld fit.
     pub fn no_effect(&self) -> bool {
         !self.started && self.theta.iter().all(|v| v.is_finite())
     }
@@ -244,11 +244,12 @@ impl Series {
     /// Fit the buffered rows. A fit whose likelihood-ratio statistic
     /// against constant variance is under the form's cut
     /// ([`super::fit::identified`]), or whose inputs are collinear, is
-    /// withheld and kept in `theta` to say why the series waits; a fit not
-    /// at its optimum by its Newton decrement inside the process's set, or
-    /// none with a finite likelihood, is not stepped from either, and says
-    /// nothing; for FIGARCH, an optimum whose `SE(d)` at Kish's count is
-    /// past [`super::fit::FIGARCH_D_SE_CUT`] is withheld in `theta` too.
+    /// withheld and kept in `theta` to say why the series waits
+    /// (`not_identified`); a fit not at its optimum by its Newton decrement
+    /// inside the process's set (or its null's), or none with a finite
+    /// likelihood, is not stepped from either, and leaves `theta` not a
+    /// number (`not_converged`); an optimum whose parameters are not
+    /// localized ([`super::fit::localized`]) is withheld in `theta` too.
     /// Any of these keeps its buffer, and the next try comes once as many
     /// new rows have come as this one held ([`Series::buffer_row`]).
     /// Otherwise the buffer is replayed at the fit: the filter from the
@@ -259,6 +260,18 @@ impl Series {
         self.buffer.rotate_left(self.head);
         self.xbuf.rotate_left(self.head * cfg.q());
         self.head = 0;
+        // FIGARCH's try reads at most the rows its work allows: the first
+        // span of a clock may have buffered more, and its oldest go
+        if cfg.vol == GarchVol::Figarch {
+            let most = super::figarch_try_rows(cfg.truncation()) as usize;
+            if self.buffer.len() > most {
+                let gone = self.buffer.len() - most;
+                let w: f64 = self.buffer[..gone].iter().map(|r| r[1]).sum();
+                self.buffer.drain(..gone);
+                self.w_sum = (self.w_sum - w).max(0.0);
+                self.dropped += gone as u64;
+            }
+        }
         let bc = backcast(&self.buffer);
         let v = mean_square(&self.buffer);
         // EGARCH's first `ln s` lag is the backcast's logarithm, so a
@@ -716,9 +729,16 @@ fn past(sum: f64, top: f64) -> bool {
 
 /// The rows a target's start may buffer: its share of what
 /// `max_state_bytes` holds, the most at which every target's series and the
-/// model's own bytes fit under it ([`super::Garch::state_bytes`]).
+/// model's own bytes fit under it ([`super::Garch::state_bytes`]); and for
+/// FIGARCH at most [`super::FIGARCH_TRY_WORK`] over its lags, the rows
+/// whose likelihood one evaluation of its try reads.
 pub(super) fn bound(cfg: &GarchCfg) -> u64 {
     let share = cfg.cap().saturating_sub(16) / cfg.n_targets as u64;
-    share.saturating_sub(super::Garch::series_bytes(cfg, 0) - 8 * cfg.truncation() as u64)
-        / (16 + 8 * cfg.q() as u64)
+    let by_bytes = share
+        .saturating_sub(super::Garch::series_bytes(cfg, 0) - 8 * cfg.truncation() as u64)
+        / (16 + 8 * cfg.q() as u64);
+    match cfg.vol {
+        GarchVol::Figarch => by_bytes.min(super::figarch_try_rows(cfg.truncation())),
+        _ => by_bytes,
+    }
 }

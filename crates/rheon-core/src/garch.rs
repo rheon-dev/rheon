@@ -59,7 +59,7 @@
 //! θ  ← Proj_H(θ + a_t H⁻¹ g_t)
 //! ```
 //!
-//! `a_t = 1/(n + 2000)` for unit weights after a 2,000-row start: the
+//! `a_t = 1/(n + n₀)` for unit weights after a start of `n₀` rows: the
 //! recursive prediction-error method, whose estimate agrees with the batch
 //! fit's to first order. `I_t` is the normal's expected information `½ ∂ln
 //! s ∂ln sᵀ`, or for a t the outer product of the whole score, the shape's
@@ -99,61 +99,84 @@
 //! used only here: centred on its own running mean it has mean 0 at every
 //! level of the variance, so only the target identifies the level.
 //!
-//! **The start.** The first `warm_rows` rows learned (2,000 by default;
-//! at least 50 for GARCH, GJR and EGARCH, and at least 1 for FIGARCH), or
-//! the rows of the first `warm_span` of the clock (at least 50 for GARCH,
-//! GJR and EGARCH, and on the span itself for FIGARCH, up to and including
-//! the first row at or past the span), are buffered and report nothing;
-//! then the model's own optimizer (projected Newton run to its rounding,
-//! `garch::optim`) fits them by the form's likelihood from a small grid,
-//! and the buffer is replayed at the fit to build `H` and the running
-//! means. Steps run from the next row. The buffer is 16 bytes a row; after
-//! the start it is gone.
+//! **The start.** The first `warm_rows` rows learned (by default
+//! [`default_garch_warm_rows`], 64 for the forms without inputs; at least
+//! 1), or the rows of the first `warm_span` of the clock (up to and
+//! including the first row at or past the span), are buffered and report
+//! nothing (`below_warm_rows`); then the model's own optimizer (projected
+//! Newton run to its rounding, `garch::optim`) fits them by the form's
+//! likelihood from a small grid, and the buffer is replayed at the fit to
+//! build `H` and the running means. Steps run from the next row. The buffer
+//! is `16 + 8q` bytes a row; after the start it is gone.
 //!
-//! **A start reports only a process its rows identify.** With no
-//! conditional variance to find, the likelihood is flat along a ridge (`β`
-//! is not identified once `α` is 0) and the fit is noise. So the fit is
-//! withheld unless its likelihood-ratio statistic against constant
-//! variance, `2 (f − f₀) Σw/Σw²` (`f₀` the normal's at the mean square, or
-//! the t's with its shape fitted; the weights at Kish's count, so scaling
-//! them changes nothing), reaches χ² at 0.999 for the degrees of freedom
-//! the process adds to one constant variance: 2 for GARCH(1,1), free or
-//! targeted (`α = β = 0`), 13.8; 3 for GJR and EGARCH (`α = γ = β = 0`)
-//! and FIGARCH, 16.3 (`d = 0` and `φ = β` are two equations, but leave
-//! its four parameters one variance, `ω/(1 − β)`, so three of them are the
-//! process's); and one more for each input (`π = 0`). With inputs the fit
-//! is withheld too while the start's information
-//! in the variance equation's parameters, scaled to a unit diagonal, fails
-//! the relative pivot rule: a pivot of its Cholesky factorization at or
-//! under `10⁻¹⁰` of its largest diagonal entry (`fit::PIVOT_FLOOR`), as the
-//! library's other definite solves read a system. An input constant over
-//! the start is `ω` again, and two inputs that move together are one. `π =
-//! 0`, where an input that explains nothing sits, is no bound that makes a
-//! start wait (`withheld_reason` names the wait, `not_identified`, as it
-//! does a start whose rows are all 0). A fit
-//! that passes is stepped from only at its
-//! optimum: the gain its Newton step predicts inside the process's set,
-//! `gᵀd − ½ dᵀ M d` for the step `d` projected onto the set in `M`'s
-//! metric (`½ gᵀ M⁻¹ g` where it stays inside), at most `10⁻⁶` nats at
-//! Kish's count, which an optimum on a face of the set (a GJR whose `α` is
-//! 0) meets as one inside it does. For FIGARCH, an optimum is stepped from
-//! only once its fractional differencing order `d ∈ [0, 1)` is localized
-//! inside its domain at the same `α = 0.001` level: the asymptotic
-//! standard error of `d` from the start's expected Gaussian Fisher
-//! information at Kish's count, `√((H_kish⁻¹)_dd)`, is at most
-//! `1 / (2 Φ⁻¹(0.9995)) = 1 / (2 √χ²₁(0.999)) ≈ 0.152`, so a two-sided
-//! 99.9% confidence interval for `d` cannot span the entire `[0, 1)`
-//! interval; while it fails (or `H_kish` is not positive definite), the
-//! start waits as `not_identified`. A try that does not start keeps its
+//! **A start reports only a process its rows identify, at one level, `α =
+//! 0.001`.** With no conditional variance to find, the likelihood is flat
+//! along a ridge (`β` is not identified once `α` is 0) and the fit is
+//! noise. So the fit is withheld (`not_identified`) unless:
+//!
+//! - its likelihood-ratio statistic against constant variance, `2 (f − f₀)
+//!   Σw/Σw²` (`f₀` the normal's at the mean square, or the t's with its
+//!   shape fitted and held to the same optimum rule as the fit; the
+//!   weights at Kish's count, so scaling them changes nothing), reaches χ²
+//!   at 0.999 for the degrees of freedom the process adds to one constant
+//!   variance: 2 for GARCH(1,1), free or targeted (`α = β = 0`), 13.8; 3
+//!   for GJR and EGARCH (`α = γ = β = 0`) and FIGARCH, 16.3 (`d = 0` and `φ
+//!   = β` are two equations, but leave its four parameters one variance,
+//!   `ω/(1 − β)`, so three of them are the process's); and one more for
+//!   each input (`π = 0`);
+//! - each dimensionless parameter is localized inside its domain: its
+//!   standard error at Kish's count at most `1 / (2 Φ⁻¹(0.9995)) = 1 / (2
+//!   √χ²₁(0.999)) ≈ 0.152` times its domain's width, so a two-sided 99.9%
+//!   interval cannot span the domain (GARCH's `α` and `β`; GJR's `α`, `γ`
+//!   and `β`; EGARCH's `α`, `γ` (width 2) and `β`; FIGARCH's `d`; a t's
+//!   tail index `2/ν`; a skewed t's `λ` (width 2); the targeted form's `α`,
+//!   `β` and `ln v̄`, within a factor of `e`). The standard errors are read
+//!   from the expected information (the normal's, the t's exact block; for
+//!   a skewed t, whose expected information is not the symmetric t's, the
+//!   outer product of its scores) restricted to the face of the set the
+//!   fit sits on: a constraint active at the fit, the persistence at `1 −
+//!   10⁻⁴` or `α` at 0, is held by the set at every step, not a hypothesis
+//!   the rows must reject, so the coordinate it fixes has no test and the
+//!   uncertainty is read along the face. `ω`, a level, and an input's `π`
+//!   have no domain to be localized in. A Wald test of `1 − P` would ask
+//!   for a precision the reported variance does not need (its relative
+//!   error from the parameters' averages `2k/n` whatever the persistence),
+//!   and on the face no number of rows passes it;
+//! - without inputs, the fit has shock feedback: not GARCH's `α` on its
+//!   bound, nor GJR's `α` and `α + γ` both (`β` is then not identified in
+//!   stationarity);
+//! - with inputs, the start's information in the variance equation's
+//!   parameters, scaled to a unit diagonal, passes the relative pivot rule:
+//!   no pivot of its Cholesky factorization at or under `10⁻¹⁰` of its
+//!   largest diagonal entry (`fit::PIVOT_FLOOR`), as the library's other
+//!   definite solves read a system. An input constant over the start is
+//!   `ω` again, and two inputs that move together are one. `π = 0`, where
+//!   an input that explains nothing sits, is no bound that makes a start
+//!   wait.
+//!
+//! A fit is stepped from only at its optimum: the gain its Newton step
+//! predicts inside the process's set, `gᵀd − ½ dᵀ M d` for the step `d`
+//! projected onto the set in `M`'s metric (`½ gᵀ M⁻¹ g` where it stays
+//! inside), at most `10⁻⁶` nats at Kish's count, which an optimum on a face
+//! of the set meets as one inside it does; the optimizer reaches a face's
+//! optimum by the same projected step. A try short of it, or with no finite
+//! likelihood, waits as `not_converged`. A try that does not start keeps its
 //! buffer: the next comes once as many new rows have come as it held, so
 //! twice the rows while `max_state_bytes` holds them (each target's share
-//! of it), and from then on the latest rows the share holds, the oldest
-//! leaving as each new one comes. Nothing is cleared, which could not cure
-//! a shortage of evidence, no count of tries ends the wait, and a fit short
-//! of its optimum is never stepped from: the wait after it is the start's
-//! own warm-up. How the iteration stopped decides nothing: a stop for want
-//! of an ascent at an optimum (decrement at the rounding, `10⁻¹²` or less)
-//! once doubled a start on one platform and not another.
+//! of it, [`GARCH_MAX_STATE_BYTES`] by default: 16,372 rows for one target
+//! of a form without inputs, 8,181 each for two), and from then on the
+//! latest rows the share holds, the oldest leaving as each new one comes.
+//! Nothing is cleared, which could not cure a shortage of evidence, and no
+//! count of tries ends the wait. How the iteration stopped decides nothing:
+//! a stop for want of an ascent at an optimum (decrement at the rounding,
+//! `10⁻¹²` or less) once doubled a start on one platform and not another.
+//! Measured on simulated GARCH(1,1) at `α` 0.05 and 0.10, five seeds each,
+//! with the start's own measurement test: the default starts at 256 to 1,024
+//! rows at persistence 0.99 and 128 to 512 at 0.999 (512 to 2,048 at 0.95),
+//! well inside the 16,372 rows the default cap holds, and over rows 20,000
+//! to 40,000 its mean log score is within `3.2·10⁻⁵` nats a row of a start
+//! at 16,000 rows (ahead of it from persistence 0.99), against `2.5` to
+//! `8·10⁻⁵` short of the process's own variance.
 //!
 //! **What a row reports**, per target, all before the row is learned
 //! (hard rule 2): the variance `s_t`; the standardized residual `z_t =
@@ -197,11 +220,16 @@
 //! buffer, `16 + 8q` bytes a row until it is fitted, and FIGARCH's ring, `8 M`: 168
 //! for `garch` (144 targeted), 216 for `gjr`, 728 for `egarch`, 208 and 256
 //! for `garch` with a t and a skewed t, 264 for `gjr` with a t, and `216 + 8
-//! M` (8,216 at `M = 1000`) for `figarch`, each with 32,000 for the default
-//! start's buffer until it is fitted (after a try that does not start, up
-//! to its share of `max_state_bytes`), and 16 for the model. A row
-//! costs `O(n³)` (the solve, `n ≤ 5`) and FIGARCH's `O(M)` pass for its
-//! weights and their derivatives.
+//! M` (8,216 at `M = 1000`) for `figarch`, each with the start's buffer,
+//! 1,024 bytes at the default's first try, until it is fitted (after a try
+//! that does not start, up to its share of `max_state_bytes`), and 16 for
+//! the model. A row costs `O(n³)` (the solve, `n ≤ 14`) and FIGARCH's
+//! `O(M)` pass for its weights and their derivatives. A start's try costs
+//! a few hundred evaluations of its likelihood, each `O(rows)` for GARCH,
+//! GJR and EGARCH and `O(rows × M)` for FIGARCH, whose try reads at most
+//! [`FIGARCH_TRY_WORK`]` / M` rows, the latest it holds: 2.7 s at that
+//! bound (16,000 rows at `M = 1000`, one Apple M-series core); the other
+//! forms' 16,000-row try is a small part of that.
 
 use std::cell::RefCell;
 
@@ -229,16 +257,19 @@ pub const GARCH_MAX_STATE_BYTES: u64 = 256 * 1024;
 /// The most `max_state_bytes` may be set to: 64 MiB.
 pub const GARCH_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
 /// The fewest rows any GARCH start accepts (`warm_rows >= 1`): short starts
-/// that do not localize the process parameters withhold as `not_identified`
-/// via the LR test and Fisher-information SE gate rather than a row floor.
+/// that do not identify the process withhold as `not_identified` by the
+/// likelihood-ratio test and the parameters' localization, not by a floor
+/// on the rows.
 pub const MIN_START_ROWS: usize = 1;
 
-/// Default initial batch size for adaptive doubling starts when neither
-/// `warm_rows` nor `warm_span` is given: `max(64, next_power_of_two(8 * n_free))`,
-/// where `64` is the smallest power of two above the information-theoretic
-/// unit-information floor `4 χ²₁(0.999) ≈ 43.3` for `SE ≤ 1/(2 √χ²₁(0.999))`.
-/// Tries double (`n0, 2 n0, 4 n0, …`) until LR, soundness and Fisher-SE
-/// localization all pass, bounded by `max_state_bytes`.
+/// The rows of the default start's first try, when neither `warm_rows` nor
+/// `warm_span` is given: `max(64, next_power_of_two(8 * n_free))`, where
+/// `64` is the smallest power of two above `4 χ²₁(0.999) ≈ 43.3`, the rows
+/// at which a parameter of unit information per row could first meet `SE
+/// ≤ 1/(2 √χ²₁(0.999))`. Tries double (`n0, 2 n0, 4 n0, …`) until the
+/// likelihood-ratio test, the optimum and the localization all pass,
+/// bounded by `max_state_bytes`; the gates are the same as an explicit
+/// `warm_rows` gets.
 pub fn default_garch_warm_rows(
     vol: GarchVol,
     dist: GarchDist,
@@ -254,6 +285,21 @@ pub fn default_garch_warm_rows(
 }
 /// FIGARCH's truncation by default, `arch`'s.
 pub const FIGARCH_TRUNCATION: usize = 1000;
+/// The lag terms one evaluation of FIGARCH's start likelihood may read,
+/// `2²⁴`: a try reads at most `2²⁴ / M` rows, each row's `M` lags. Every
+/// evaluation of its likelihood costs `O(rows × M)` and a fit takes a few
+/// hundred, so a try at this bound took 2.7 s (16,000 rows at `M = 1000`,
+/// one Apple M-series core, release build), and its time is linear in
+/// both; without it a try at the 64 MiB ceiling's four million rows would
+/// take about eleven minutes on the row that triggers it. At the default
+/// cap and lags the bytes bind first (about 15,800 rows).
+pub const FIGARCH_TRY_WORK: u64 = 1 << 24;
+
+/// The rows a FIGARCH try of `m` lags reads at most: [`FIGARCH_TRY_WORK`]
+/// over its lags.
+pub(crate) fn figarch_try_rows(m: usize) -> u64 {
+    FIGARCH_TRY_WORK / m.max(1) as u64
+}
 /// The most inputs a spec may give the variance equation.
 pub const MAX_INPUTS: usize = 8;
 /// The most parameters a variance equation holds: EGARCH's or GJR's four
@@ -574,6 +620,21 @@ impl GarchCfg {
                 ));
             }
         }
+        if self.vol == GarchVol::Figarch
+            && self.warm_span.is_none()
+            && self.warm_rows as u64 > figarch_try_rows(self.truncation())
+        {
+            return Err(format!(
+                "garch: a FIGARCH start reads at most {} rows at truncation {}, but warm_rows is \
+                 {}. Each evaluation of its likelihood reads every row's {} lags, and a fit \
+                 takes hundreds, so a try is held to {FIGARCH_TRY_WORK} lag terms an \
+                 evaluation. Lower warm_rows or truncation.",
+                figarch_try_rows(self.truncation()),
+                self.truncation(),
+                self.warm_rows,
+                self.truncation(),
+            ));
+        }
         let rows = if self.warm_span.is_some() {
             0
         } else {
@@ -779,9 +840,10 @@ impl Garch {
 
     /// Whether a target's series waits because its start's fit did not
     /// identify its variance process: its likelihood-ratio statistic against
-    /// a constant variance was under χ² of the restrictions at 0.999, its
-    /// inputs were collinear, or for FIGARCH the asymptotic standard error of
-    /// `d` exceeded `1 / (2 Φ⁻¹(0.9995))`, so it buffers more.
+    /// a constant variance was under χ² of the restrictions at 0.999, a
+    /// dimensionless parameter was not localized in its domain at the same
+    /// level, it had no shock feedback, or its inputs were collinear, so it
+    /// buffers more.
     pub fn no_effect(&self) -> bool {
         self.series.iter().any(|s| s.no_effect())
     }

@@ -31,6 +31,40 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`garch`'s start is judged at one level, on the face its fit sits on;
+  EGARCH's variance bound and its set are the condition's** (PLAN 584,
+  M3). The start's gates are the likelihood-ratio test at 0.999, the fit at
+  its optimum, and each dimensionless parameter localized in its domain at
+  the same level (`SE ≤ 0.152` times the domain's width), whatever
+  `warm_rows` says. The standard errors are read from the information
+  restricted to the face of the bounds the fit sits on: an active bound is
+  held at every step, not tested. Gone are the Wald tests of `ω`, the
+  shock feedback and `1 − P` against 0, and the default's halved and
+  thirded cuts: a GARCH whose optimum is on the persistence margin (the
+  repo's BTCUSDT one-minute returns) was withheld for good as
+  `not_identified`, and by default persistence 0.998 never started with
+  two targets. The default now starts at 256 to 1,024 rows at persistence
+  0.99 and 128 to 512 at 0.999 (simulated, five seeds), and its log score
+  over rows 20,000 to 40,000 is within `3.2e-5` nats a row of a start at
+  16,000 rows. The start's optimizer now reaches an optimum on a face (it
+  stopped up to 0.5 nats short on the persistence margin), the
+  constant-variance fit with a t is held to the same optimum rule, and a
+  start waiting on a fit short of its optimum is withheld as
+  `not_converged` (a new category in `garch`'s and `dcc`'s
+  `withheld_reason` `Enum`, at `gmm`'s code for it), no longer
+  `below_warm_rows`. A waiting start's buffer that grew again after a ring
+  is put back in order first; it fitted its rows out of order. EGARCH's
+  upper variance bound reads the running mean square beside the
+  0.94-weighted one and grows as `hi (1 + ln(s/hi))`: about 250 zero
+  returns took the variance up five orders of magnitude, in units that
+  depended on the returns'. EGARCH's set drops `α ≥ |γ|`, a proxy for the
+  contraction its guard holds, so a leverage-dominated series is fitted
+  as `arch` fits it. `GarchCfg` loses `adaptive_start` (schema 72,
+  unreleased). Moves: `garch.var_*`, `garch.zscore_*`, `garch.var_h*_*`,
+  `garch.var_sum_h*_*`, `garch.withheld_reason`, `garch.coef`,
+  `dcc.corr_*`, `dcc.loglik`, `dcc.var_*`, `dcc.withheld_reason`,
+  `dcc.coef`.
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted

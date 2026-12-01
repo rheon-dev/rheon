@@ -777,7 +777,10 @@ fn the_state_is_bounded_by_its_settings() {
         Garch::series_bytes(&cfg(GarchVol::Egarch, GarchDist::Normal), 0),
         216 + 512
     );
-    // the largest M a group of one target holds under the default cap
+    // the largest M a group of one target holds under the default cap, its
+    // start's rows within what a try reads at that M (`FIGARCH_TRY_WORK /
+    // M`, 419 at 40,000)
+    f.warm_rows = 400;
     f.truncation = Some(32_000);
     assert!(Garch::new(f.clone()).is_ok());
     f.truncation = Some(40_000);

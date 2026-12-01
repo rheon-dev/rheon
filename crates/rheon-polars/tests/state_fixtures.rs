@@ -1235,6 +1235,96 @@ fn since_2_0_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&since_2_0_specs(), bytes, input)
 }
 
+/// The specs of `bank_garch_default` (review 584, M3-6): `garch` and a
+/// `dcc`'s GARCH margins as their default specs build them, no
+/// `warm_rows`, so their starts double from 64 rows. Grouped: `a`, a
+/// GARCH series, has started before the save; `b`, returns with no
+/// conditional variance, has tried and waits, its buffer growing toward
+/// its next try (the form the default writes mid-doubling).
+fn garch_default_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "vol", "model": {"type": "garch"}, "targets": ["r"], "features": [], "group": "g"}"#,
+        r#"{"name": "corr", "model": {"type": "dcc", "margins": "garch"}, "targets": ["r", "s"], "features": [], "group": "g", "half_life": "inf"}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+const DEFAULT_N: usize = 600;
+const DEFAULT_SPLIT: usize = 480;
+
+/// Rows of two groups in turn: `a` two GARCH(1,1) series at `(0.05, 0.15,
+/// 0.8)`, correlated through a shared innovation; `b` two of independent
+/// normal returns. The normal draws are `libm`'s `log` and `cos`, so the
+/// frame is the same bits on every OS.
+fn garch_default_frame() -> DataFrame {
+    let mut normal = {
+        let mut r = lcg(31);
+        move || {
+            let (u, v) = ((r() + 1.0) / 2.0, (r() + 1.0) / 2.0);
+            (-2.0 * libm::log(1.0 - u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
+        }
+    };
+    let (omega, alpha, beta) = (0.05, 0.15, 0.8);
+    let mut var = [omega / (1.0 - alpha - beta); 2];
+    let mut prev = [0.0f64; 2];
+    let (mut g, mut r, mut s) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..DEFAULT_N {
+        let (z0, z1, z2) = (normal(), normal(), normal());
+        if i % 2 == 0 {
+            for j in 0..2 {
+                var[j] = omega + alpha * prev[j] * prev[j] + beta * var[j];
+            }
+            prev = [var[0].sqrt() * z0, var[1].sqrt() * (0.6 * z0 + 0.8 * z1)];
+            g.push("a");
+            r.push(prev[0]);
+            s.push(prev[1]);
+        } else {
+            g.push("b");
+            r.push(z1);
+            s.push(z2);
+        }
+    }
+    df!("g" => g, "r" => r, "s" => s).unwrap()
+}
+
+/// Saved at row 480: `a` (240 rows) has started, `b` (240) has tried and
+/// waits; the next 120 rows carry `b` to its next try.
+fn garch_default_first() -> (Vec<u8>, DataFrame) {
+    let df = garch_default_frame();
+    let mut bank = Bank::new(garch_default_specs()).unwrap();
+    let cols = bank.fit_predict(&df.slice(0, DEFAULT_SPLIT)).unwrap();
+    let vol = cols[0].as_materialized_series().struct_().unwrap().clone();
+    let reported = vol.field_by_name("var_r").unwrap();
+    let reported = reported.f64().unwrap();
+    let reason = vol.field_by_name("withheld_reason").unwrap();
+    let reason = reason.cast(&DataType::String).unwrap();
+    let reason = reason.str().unwrap();
+    let g = df.column("g").unwrap().str().unwrap();
+    let last = |group: &str| {
+        (0..DEFAULT_SPLIT)
+            .rev()
+            .find(|&i| g.get(i) == Some(group))
+            .unwrap()
+    };
+    let (a, b) = (last("a"), last("b"));
+    assert!(reported.get(a).is_some_and(f64::is_finite), "a has started");
+    assert_eq!(
+        reason.get(b),
+        Some("not_identified"),
+        "b has tried and waits"
+    );
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(DEFAULT_SPLIT as i64, DEFAULT_N - DEFAULT_SPLIT),
+    )
+}
+
+fn garch_default_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    bank_run_of(&garch_default_specs(), bytes, input)
+}
+
 /// The specs of `bank_audit_hll` (PLAN 509): `audit` with plain HLL++,
 /// `distinct_window_rows`, and `distinct_window_size` (`closed = "both"`),
 /// grouped on `frame()`.
@@ -3100,6 +3190,11 @@ fn kinds() -> Vec<Kind> {
             name: "bank_since_2_0",
             first: since_2_0_first,
             run: since_2_0_run,
+        },
+        Kind {
+            name: "bank_garch_default",
+            first: garch_default_first,
+            run: garch_default_run,
         },
         Kind {
             name: "bank_audit_hll",

@@ -399,3 +399,505 @@ fn m3_2_the_covariance_on_a_face_is_the_constrained_estimators() {
         }
     }
 }
+
+/// M3-7: each gate a start reads holds at its cut and fails a hair past it,
+/// on both sides: every coordinate [`super::fit::localized`] reads, at its
+/// domain's width (EGARCH's `γ` and a skewed t's `λ` 2, a t's tail index
+/// `2/ν` through `SE(ν)`); the target's `SE(ln v̄)`; the pivot floor the
+/// inputs are read under; and the cut is `1 / (2 Φ⁻¹(0.9995))`, its
+/// survival function 0.0005 a side.
+#[test]
+fn m3_7_each_gate_holds_at_its_cut_and_fails_past_it() {
+    use super::fit::{
+        CHI2_1_999, PARAM_SE_CUT, PIVOT_FLOOR, collinear, localized, target_localized,
+    };
+    let cut = PARAM_SE_CUT;
+    assert!((libm::erfc(1.0 / (2.0 * cut) / std::f64::consts::SQRT_2) - 0.001).abs() < 1e-15);
+    assert!((cut - 1.0 / (2.0 * CHI2_1_999.sqrt())).abs() < 1e-16);
+    let (under, over) = (1.0 - 1e-9, 1.0 + 1e-9);
+    // (form, coordinates p, the coordinate, its width, ν where it is the shape)
+    let cases: [(GarchVol, GarchDist, usize, usize, f64); 11] = [
+        (GarchVol::Garch, GarchDist::Normal, 3, 1, 1.0),
+        (GarchVol::Garch, GarchDist::Normal, 3, 2, 1.0),
+        (GarchVol::Gjr, GarchDist::Normal, 4, 1, 1.0),
+        (GarchVol::Gjr, GarchDist::Normal, 4, 2, 1.0),
+        (GarchVol::Gjr, GarchDist::Normal, 4, 3, 1.0),
+        (GarchVol::Egarch, GarchDist::Normal, 4, 1, 1.0),
+        (GarchVol::Egarch, GarchDist::Normal, 4, 2, 2.0),
+        (GarchVol::Egarch, GarchDist::Normal, 4, 3, 1.0),
+        (GarchVol::Figarch, GarchDist::Normal, 4, 2, 1.0),
+        (GarchVol::Garch, GarchDist::T, 4, 3, 0.0),
+        (GarchVol::Garch, GarchDist::Skewt, 5, 4, 2.0),
+    ];
+    let nu = 7.0;
+    for (vol, dist, p, i, width) in cases {
+        let k = vol.k();
+        let mut theta = vec![1.0, 0.1, 0.05, 0.8][..k].to_vec();
+        theta.extend(&[nu, -0.2][..p - k]);
+        // the coordinate's SE at which the gate is at its cut: ν's is the
+        // tail index's cut over 2/ν²
+        let at = if width == 0.0 {
+            cut * nu * nu / 2.0
+        } else {
+            cut * width
+        };
+        let cov = |se: f64| {
+            let mut c = vec![0.0; p * p];
+            c[i * p + i] = se * se;
+            c
+        };
+        assert!(
+            localized(vol, dist, k, &theta, &cov(at * under), p),
+            "{vol:?} {dist:?} {i}"
+        );
+        assert!(
+            !localized(vol, dist, k, &theta, &cov(at * over), p),
+            "{vol:?} {dist:?} {i}"
+        );
+    }
+    // a coordinate not read (ω, a level) moves nothing
+    let mut c = vec![0.0; 9];
+    c[0] = 1e6;
+    assert!(localized(
+        GarchVol::Garch,
+        GarchDist::Normal,
+        3,
+        &[1.0, 0.1, 0.8],
+        &c,
+        3
+    ));
+    // not a number fails
+    c[4] = f64::NAN;
+    assert!(!localized(
+        GarchVol::Garch,
+        GarchDist::Normal,
+        3,
+        &[1.0, 0.1, 0.8],
+        &c,
+        3
+    ));
+    // the target's relative error
+    assert!(target_localized(2.0 * cut * under));
+    assert!(!target_localized(2.0 * cut * over));
+    assert!(!target_localized(f64::NAN));
+    // the pivot rule the inputs are read under: [[1, r], [r, 1]]'s second
+    // pivot is 1 − r², at any scale of either parameter
+    for scale in [1e-6, 1.0, 1e6] {
+        let h = |pivot: f64| {
+            let r = (1.0 - pivot).sqrt();
+            vec![1.0, r * scale, r * scale, scale * scale]
+        };
+        assert!(!collinear(&h(2.0 * PIVOT_FLOOR), 2, 2), "{scale}");
+        assert!(collinear(&h(0.5 * PIVOT_FLOOR), 2, 2), "{scale}");
+    }
+}
+
+/// M3-7: a fit without inputs and with no shock feedback, on the face that
+/// takes it away, is withheld (`β` is not identified in stationarity); a
+/// GJR on `α`'s bound with `γ` carrying the feedback is not; an EGARCH's
+/// `γ` feeds back where `α` is 0.
+#[test]
+fn m3_7_no_feedback_is_read_from_the_face() {
+    use super::fit::{feedback_free, garch_set, gjr_set};
+    let u3 = [1.0, 1.0, 1.0];
+    let u4 = [1.0, 1.0, 1.0, 1.0];
+    let g = garch_set(1e-6);
+    assert!(feedback_free(GarchVol::Garch, &g, &[0.5, 0.0, 0.9], &u3));
+    assert!(!feedback_free(GarchVol::Garch, &g, &[0.5, 1e-6, 0.9], &u3));
+    let j = gjr_set(1e-6);
+    assert!(feedback_free(GarchVol::Gjr, &j, &[0.5, 0.0, 0.0, 0.9], &u4));
+    assert!(!feedback_free(
+        GarchVol::Gjr,
+        &j,
+        &[0.5, 0.0, 0.1, 0.9],
+        &u4
+    ));
+    assert!(!feedback_free(
+        GarchVol::Gjr,
+        &j,
+        &[0.5, 0.1, -0.1, 0.9],
+        &u4
+    ));
+    assert!(!feedback_free(
+        GarchVol::Egarch,
+        &super::fit::egarch_set(),
+        &[0.5, 0.0, 0.1, 0.9],
+        &u4
+    ));
+}
+
+/// A GARCH(1,1) series with standardized Student-t innovations of 6 degrees
+/// of freedom, `(ω, α, β)` at `theta`.
+fn t_series(theta: [f64; 3], n: usize, seed: u64) -> Vec<f64> {
+    let mut s = seed;
+    let (w, a, b) = (theta[0], theta[1], theta[2]);
+    let mut v = w / (1.0 - a - b);
+    let mut e: f64 = 0.0;
+    let mut out = Vec::with_capacity(n);
+    for t in 0..n + 500 {
+        v = w + a * e * e + b * v;
+        let chi: f64 = (0..6)
+            .map(|_| {
+                let x = normal(&mut s);
+                x * x
+            })
+            .sum();
+        let z = normal(&mut s) / (chi / 6.0).sqrt() * (4.0f64 / 6.0).sqrt();
+        e = v.sqrt() * z;
+        if t >= 500 {
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// A FIGARCH series of truncation 100 at `(ω, φ, d, β)`, after 3,000
+/// discarded rows.
+fn figarch_series(theta: [f64; 4], n: usize, seed: u64) -> Vec<f64> {
+    let mut s = seed;
+    let mut f = super::filter::Filter::new(GarchVol::Figarch, 4, 100, 1.0);
+    let mut dl = [0.0; 4];
+    let mut out = Vec::with_capacity(n);
+    for t in 0..n + 3000 {
+        let v = f.predict(GarchVol::Figarch, &theta, &[], &mut dl, 0.0);
+        let e = v.sqrt() * normal(&mut s);
+        f.push(GarchVol::Figarch, e, v, &dl);
+        if t >= 3000 {
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// The default spec of a form: its first try at [`default_garch_warm_rows`],
+/// the default cap, one target.
+fn default_of(vol: GarchVol, dist: GarchDist, targeted: bool) -> GarchCfg {
+    GarchCfg {
+        warm_rows: default_garch_warm_rows(vol, dist, targeted, 0),
+        variance_targeting: targeted,
+        truncation: (vol == GarchVol::Figarch).then_some(100),
+        ..one(vol, dist)
+    }
+}
+
+/// The row a model of `c` first reports on `ys`, if it does.
+fn first_report(c: &GarchCfg, ys: &[f64]) -> Option<usize> {
+    let mut m = Garch::new(c.clone()).unwrap();
+    run1(&mut m, ys).iter().position(|v| v.is_finite())
+}
+
+/// M3-7: the default configuration starts on each form's own process, every
+/// form and innovation and variance targeting: by the doubling from its
+/// first try, so at a power of two times it, and well inside what the
+/// default cap holds (16,372 rows for one target). One GARCH series at
+/// persistence 0.98 was all the default was held to.
+#[test]
+fn m3_7_the_default_start_starts_every_form_on_its_own_process() {
+    let n = 8192;
+    let cases: Vec<(GarchVol, GarchDist, bool, Vec<f64>)> = vec![
+        (
+            GarchVol::Garch,
+            GarchDist::Normal,
+            false,
+            gjr_series([0.02, 0.08, 0.0, 0.9], n, 1, 1.0),
+        ),
+        (
+            GarchVol::Gjr,
+            GarchDist::Normal,
+            false,
+            gjr_series([0.02, 0.03, 0.1, 0.9], n, 2, 1.0),
+        ),
+        (
+            GarchVol::Egarch,
+            GarchDist::Normal,
+            false,
+            egarch_series([0.15, -0.08, 0.97], 1.0, n, 3),
+        ),
+        (
+            GarchVol::Figarch,
+            GarchDist::Normal,
+            false,
+            figarch_series([0.03, 0.2, 0.4, 0.5], n, 4),
+        ),
+        (
+            GarchVol::Garch,
+            GarchDist::T,
+            false,
+            t_series([0.02, 0.08, 0.9], n, 5),
+        ),
+        (
+            GarchVol::Gjr,
+            GarchDist::T,
+            false,
+            t_series([0.02, 0.08, 0.9], n, 6),
+        ),
+        (
+            GarchVol::Garch,
+            GarchDist::Skewt,
+            false,
+            t_series([0.02, 0.08, 0.9], n, 7),
+        ),
+        (
+            GarchVol::Garch,
+            GarchDist::Normal,
+            true,
+            gjr_series([0.02, 0.08, 0.0, 0.9], n, 8, 1.0),
+        ),
+    ];
+    for (vol, dist, targeted, ys) in cases {
+        let c = default_of(vol, dist, targeted);
+        let n0 = c.warm_rows;
+        let at = first_report(&c, &ys);
+        let Some(at) = at else {
+            panic!("{vol:?} {dist:?} {targeted}: no start in {n} rows");
+        };
+        assert!(
+            at % n0 == 0 && (at / n0).is_power_of_two(),
+            "{vol:?} {dist:?} {targeted}: {at}"
+        );
+    }
+}
+
+/// M3-3's measurement, run by hand (`cargo test --release -p rheon-core --lib
+/// m3_3_measure -- --ignored --nocapture`): the default start's first report
+/// by persistence, and the handoff it makes, the mean log score over rows
+/// 20,000 to 40,000 against the process's own variance and against a start
+/// at 16,000 rows, about what the default cap holds (16,372).
+#[test]
+#[ignore = "a measurement, printed"]
+fn m3_3_measure() {
+    let n = 40_000;
+    let score = |vs: &[f64], ys: &[f64]| -> f64 {
+        let (mut s, mut c) = (0.0, 0.0);
+        for t in 20_000..n {
+            if vs[t].is_finite() {
+                s += -0.5 * (vs[t].ln() + ys[t] * ys[t] / vs[t]);
+                c += 1.0;
+            }
+        }
+        s / c
+    };
+    for alpha in [0.05, 0.10] {
+        for p in [0.95, 0.98, 0.99, 0.995, 0.998, 0.999] {
+            let mut starts = Vec::new();
+            let (mut gap_true, mut gap_late) = (0.0, 0.0);
+            for seed in 0..5u64 {
+                let theta = [1.0 - p, alpha, 0.0, p - alpha];
+                let ys = gjr_series(theta, n, 1000 + seed, 1.0);
+                // the process's own variance
+                let mut v = 1.0;
+                let mut truth = Vec::with_capacity(n);
+                let mut prev: f64 = 0.0;
+                for (t, &e) in ys.iter().enumerate() {
+                    if t > 0 {
+                        v = theta[0] + alpha * prev * prev + theta[3] * v;
+                    }
+                    truth.push(v);
+                    prev = e;
+                }
+                let c = default_of(GarchVol::Garch, GarchDist::Normal, false);
+                let mut m = Garch::new(c.clone()).unwrap();
+                let out = run1(&mut m, &ys);
+                starts.push(out.iter().position(|v| v.is_finite()));
+                let late = GarchCfg {
+                    warm_rows: 16_000,
+                    ..c
+                };
+                let mut ml = Garch::new(late).unwrap();
+                let out_late = run1(&mut ml, &ys);
+                let s = score(&out, &ys);
+                gap_true += score(&truth, &ys) - s;
+                gap_late += score(&out_late, &ys) - s;
+            }
+            eprintln!(
+                "alpha {alpha} P {p}: starts {starts:?}; per row, truth − default {:.2e}, 16000-row start − default {:.2e}",
+                gap_true / 5.0,
+                gap_late / 5.0
+            );
+        }
+    }
+}
+
+/// The largest form's set, GARCH with a skewed t and eight inputs, its
+/// shape's ranges beside it as the fit's decrement reads them: 16
+/// constraints on 13 coordinates.
+fn largest_set() -> super::linalg::HalfSpaces {
+    let base = super::fit::set_of(GarchVol::Garch, 8, 1e-6);
+    let n = base.n + 2;
+    let mut a = Vec::new();
+    for row in base.a.chunks(base.n) {
+        a.extend_from_slice(row);
+        a.extend([0.0, 0.0]);
+    }
+    let mut b = base.b.clone();
+    for (j, (lo, hi)) in [(2.05, 300.0), (-0.99, 0.99)].into_iter().enumerate() {
+        for (sign, bound) in [(1.0, lo), (-1.0f64, -hi)] {
+            let mut row = vec![0.0; n];
+            row[base.n + j] = sign;
+            a.extend(row);
+            b.push(bound);
+        }
+    }
+    super::linalg::HalfSpaces { a, b, n }
+}
+
+/// The exact projection of a point outside `set` in a metric of condition
+/// about 10⁶ against faer's solve of the same conditions
+/// (`crate::oracle::project_qp`, which solves every set).
+fn exact_against_faer(set: &super::linalg::HalfSpaces, points: usize, seed: u64) {
+    let n = set.n;
+    let mut seed = seed;
+    for _ in 0..points {
+        let mut x: Vec<f64> = (0..n).map(|_| normal(&mut seed)).collect();
+        x[0] = x[0].abs() + 0.1;
+        let mut m = vec![0.0; n * n];
+        for i in 0..n {
+            m[i * n + i] = 1.0 + 1e6 * lcg(&mut seed);
+        }
+        let got = set.project_exact(&x, &m).unwrap();
+        let want = crate::oracle::project_qp(&m, &x, &set.a, &set.b, 1e-12).unwrap();
+        for (g, w) in got.iter().zip(&want) {
+            assert!(
+                (g - w).abs() <= 1e-9 * (1.0 + w.abs()),
+                "{got:?} against {want:?}"
+            );
+        }
+    }
+}
+
+/// M3-14: the exact projection's cost as its docstring states it, at the
+/// largest form: 65,399 sets of at most 13, 36,860 once the shape's ranges'
+/// opposed pairs are skipped, 697 of at most three; and, returning the
+/// first set that meets the optimality conditions, it returns the
+/// minimizer faer's solve gives, on GJR's set with a t.
+#[test]
+fn m3_14_the_exact_projection_costs_what_it_says_and_finds_the_minimizer() {
+    let set = largest_set();
+    let (r, n) = (set.b.len(), set.n);
+    assert_eq!((r, n), (16, 13));
+    let opposed = |i: usize, j: usize| {
+        (0..n).all(|c| set.a[i * n + c] == -set.a[j * n + c]) && set.b[i] != -set.b[j]
+    };
+    let (mut all, mut kept, mut three) = (0, 0, 0);
+    for mask in 0u32..(1 << r) {
+        let s: Vec<usize> = (0..r).filter(|i| mask >> i & 1 == 1).collect();
+        if s.len() > n {
+            continue;
+        }
+        all += 1;
+        three += usize::from(s.len() <= 3);
+        if !s
+            .iter()
+            .enumerate()
+            .any(|(x, &i)| s[x + 1..].iter().any(|&j| opposed(i, j)))
+        {
+            kept += 1;
+        }
+    }
+    assert_eq!((all, kept, three), (65_399, 36_860, 697));
+    // GJR's set with a t's range beside it
+    let base = super::fit::gjr_set(1e-6);
+    let n = base.n + 1;
+    let mut a = Vec::new();
+    for row in base.a.chunks(base.n) {
+        a.extend_from_slice(row);
+        a.push(0.0);
+    }
+    let mut b = base.b.clone();
+    a.extend([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0]);
+    b.extend([2.05, -300.0]);
+    exact_against_faer(&super::linalg::HalfSpaces { a, b, n }, 40, 5);
+}
+
+/// M3-14 at the largest form, whose oracle solves all 65,399 sets a point.
+#[test]
+#[ignore = "extended: faer's oracle solves every one of 65,399 sets a point, 25 s a point unoptimized"]
+fn m3_14_the_largest_forms_exact_projection_is_the_minimizer() {
+    exact_against_faer(&largest_set(), 2, 7);
+}
+
+/// M3-11's measurement, run by hand (`cargo test --release -p rheon-core
+/// --lib m3_11_measure -- --ignored --nocapture`): the time of one FIGARCH
+/// try by its rows and lags.
+#[test]
+#[ignore = "a measurement, printed"]
+fn m3_11_measure() {
+    for m in [100usize, 1000] {
+        for rows in [2000usize, 4000, 8000, 16_000] {
+            let ys = figarch_series([0.03, 0.2, 0.4, 0.5], rows, 9);
+            let buf: Vec<[f64; 2]> = ys.iter().map(|&e| [e, 1.0]).collect();
+            let (bc, v) = (super::fit::backcast(&buf), super::fit::mean_square(&buf));
+            let t0 = std::time::Instant::now();
+            let got = super::fit::fit(
+                GarchVol::Figarch,
+                GarchDist::Normal,
+                false,
+                m,
+                &buf,
+                &[],
+                bc,
+                v,
+            );
+            let dt = t0.elapsed().as_secs_f64();
+            eprintln!(
+                "M {m} rows {rows}: {dt:.3} s, sound {:?}",
+                got.map(|g| (g.sound, g.se_ok))
+            );
+        }
+    }
+}
+
+/// M3-11: a FIGARCH try reads at most `FIGARCH_TRY_WORK / M` rows: the
+/// buffer's bound at the 64 MiB ceiling is that, not the four million rows
+/// the bytes allow; a `warm_rows` past it is refused; and a first span of
+/// the clock that buffered more fits its latest rows alone, the oldest let
+/// go with their weight.
+#[test]
+fn m3_11_a_figarch_try_reads_at_most_its_work_over_its_lags() {
+    use super::series::bound;
+    let big = GarchCfg {
+        truncation: Some(1000),
+        max_state_bytes: Some(GARCH_STATE_BYTES_CEILING),
+        ..one(GarchVol::Figarch, GarchDist::Normal)
+    };
+    assert_eq!(bound(&big), FIGARCH_TRY_WORK / 1000);
+    assert!(
+        bound(&GarchCfg {
+            vol: GarchVol::Garch,
+            truncation: None,
+            ..big.clone()
+        }) > 4_000_000
+    );
+    let over = GarchCfg {
+        warm_rows: (FIGARCH_TRY_WORK / 1000) as usize + 1,
+        ..big.clone()
+    };
+    assert!(over.validate().unwrap_err().contains("at most 16777 rows"));
+    let at = GarchCfg {
+        warm_rows: (FIGARCH_TRY_WORK / 1000) as usize,
+        ..big
+    };
+    at.validate().unwrap();
+    // a span's first try past the bound: M = 2¹⁶, so 256 rows
+    let m = 1 << 16;
+    let c = GarchCfg {
+        truncation: Some(m),
+        warm_rows: 1,
+        warm_span: Some(300.0),
+        max_state_bytes: Some(1 << 21),
+        ..one(GarchVol::Figarch, GarchDist::Normal)
+    };
+    let ys = figarch_series([0.03, 0.2, 0.4, 0.5], 400, 12);
+    let mut g = Garch::new(c).unwrap();
+    for (t, y) in ys.iter().enumerate() {
+        g.stamp_next(crate::Stamp::from(t as f64));
+        g.step(&[], &[Some(*y)], 1.0, 1.0);
+        let s = &g.series[0];
+        if s.refits + u32::from(s.started) > 0 {
+            assert_eq!(t, 300, "the span closes at its first row past it");
+            assert!(!s.started, "301 rows identify no FIGARCH here");
+            assert_eq!((s.buffer.len(), s.dropped, s.w_sum), (256, 45, 256.0));
+            break;
+        }
+    }
+}

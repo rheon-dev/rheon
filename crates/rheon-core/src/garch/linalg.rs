@@ -1,9 +1,13 @@
-//! The small dense algebra `garch` needs, on at most six parameters: a
-//! packed symmetric matrix, Cholesky and LU solves, the relative pivot
-//! rule, and the projections onto
-//! a set of half-spaces `A x ≥ b`, Euclidean and in a metric (Dykstra's
-//! algorithm). Nothing here allocates on a model's row but the projections,
-//! which run only on a step that leaves the admissible set.
+//! The small dense algebra `garch` needs, on at most fourteen coordinates
+//! (EGARCH's or GJR's four parameters, eight inputs' and a skewed t's two
+//! shape parameters): a packed symmetric matrix, Cholesky and LU solves,
+//! the relative pivot rule, the constraints active at a point and a basis
+//! of their face, and the projections onto a set of half-spaces `A x ≥ b`,
+//! Euclidean and in a metric (Dykstra's algorithm, and the exact solve of
+//! its optimality conditions). A model's step allocates here: the unpacked
+//! information matrix ([`unpack`]), the solve's vector ([`chol_solve`]) and
+//! the set it projects onto, each `O(n²)` at most; the projections only on
+//! a step that leaves the admissible set.
 
 // Index loops over a matrix's rows and columns read plainest as indices.
 #![allow(clippy::needless_range_loop)]
@@ -430,66 +434,90 @@ impl HalfSpaces {
 
     /// The projection in the metric `M` by its optimality conditions: each
     /// set `S` of at most `n` constraints, fewest first, taken as the active
-    /// one, `[M −A_Sᵀ; A_S 0] [y; λ] = [M x; b_S]` solved by LU, and of the
-    /// points in the set (each other constraint's slack at least `−10⁻¹²` of
-    /// its size) whose multipliers are all at least `−10⁻¹²` of the largest,
-    /// the one nearest `x` in the metric. The objective is strictly convex,
-    /// so that point is the minimizer. At most `Σ_{s ≤ n} C(r, s)` solves of
-    /// order `n + s` (99 at FIGARCH's 7 constraints on 4 parameters), run
-    /// only where Dykstra's sweeps fall short in [`Self::project_metric`].
-    /// `None` where no set gives one.
+    /// one, `[M −A_Sᵀ; A_S 0] [y; λ] = [M x; b_S]` solved by LU, until one
+    /// gives a point in the set (each other constraint's slack at least
+    /// `−10⁻¹²` of its size) whose multipliers are all at least `−10⁻¹²` of
+    /// the largest. The objective is strictly convex, so such a point, one
+    /// that meets the optimality conditions, is the minimizer, and the
+    /// first found is returned. A set holding two constraints that bound one
+    /// combination from both sides (`ν ≥ 2.05` and `ν ≤ 300`), which cannot
+    /// both be active, is skipped. So the solves, each of order `n + s`, are
+    /// at most `Σ_{s ≤ a} C(r, s)` for `r` constraints and `a` active at the
+    /// minimizer, and `Σ_{s ≤ n} C(r, s)` only where no set gives one: at
+    /// the largest form, GARCH with a skewed t and eight inputs (`r = 16`
+    /// with the shape's two ranges, `n = 13`), 36,860 sets once the ranges'
+    /// pairs are skipped, where 65,399 were all solved before (review 584,
+    /// M3-14); a minimizer with three active constraints is found within the
+    /// first 697. It runs only where Dykstra's sweeps fall short in
+    /// [`Self::project_metric`]. `None` where no set gives one.
     pub fn project_exact(&self, x: &[f64], m: &[f64]) -> Option<Vec<f64>> {
         let (n, r) = (self.n, self.rows());
         let mx: Vec<f64> = (0..n)
             .map(|i| (0..n).map(|j| m[i * n + j] * x[j]).sum())
             .collect();
-        let mut best: Option<(f64, Vec<f64>)> = None;
-        for mask in 0u32..(1 << r) {
-            let s: Vec<usize> = (0..r).filter(|i| mask >> i & 1 == 1).collect();
-            if s.len() > n {
-                continue;
-            }
-            let q = n + s.len();
-            let mut k = vec![0.0; q * q];
-            let mut rhs = vec![0.0; q];
-            for i in 0..n {
-                k[i * q..i * q + n].copy_from_slice(&m[i * n..(i + 1) * n]);
-                for (c, &row) in s.iter().enumerate() {
-                    k[i * q + n + c] = -self.a[row * n + i];
-                    k[(n + c) * q + i] = self.a[row * n + i];
-                }
-                rhs[i] = mx[i];
-            }
-            for (c, &row) in s.iter().enumerate() {
-                rhs[n + c] = self.b[row];
-            }
-            let Some(sol) = lu_solve(&k, q, &rhs) else {
-                continue;
-            };
-            let y = &sol[..n];
-            let inside = (0..r).filter(|i| !s.contains(i)).all(|i| {
-                let size: f64 = self
-                    .row(i)
+        // pairs of rows that bound one combination from both sides
+        let opposed = |i: usize, j: usize| {
+            self.row(i).iter().zip(self.row(j)).all(|(a, b)| a == &-b) && self.b[i] != -self.b[j]
+        };
+        for size in 0..=n.min(r) {
+            let mut s: Vec<usize> = (0..size).collect();
+            loop {
+                let skip = s
                     .iter()
-                    .zip(y.iter().zip(x))
-                    .map(|(a, (y, x))| a.abs() * (y.abs() + x.abs()))
-                    .sum::<f64>()
-                    + self.b[i].abs();
-                self.slack(i, y) >= -1e-12 * size
-            });
-            let top = sol[n..].iter().fold(1.0f64, |t, l| t.max(l.abs()));
-            if !inside || sol[n..].iter().any(|l| *l < -1e-12 * top) {
-                continue;
-            }
-            let d: Vec<f64> = y.iter().zip(x).map(|(y, x)| y - x).collect();
-            let obj: f64 = (0..n)
-                .map(|i| d[i] * (0..n).map(|j| m[i * n + j] * d[j]).sum::<f64>())
-                .sum();
-            if best.as_ref().is_none_or(|(o, _)| obj < *o) {
-                best = Some((obj, y.to_vec()));
+                    .enumerate()
+                    .any(|(a, &i)| s[a + 1..].iter().any(|&j| opposed(i, j)));
+                if !skip && let Some(y) = self.kkt(&s, x, m, &mx) {
+                    return Some(y);
+                }
+                // the next set of this size, in lexicographic order
+                let Some(at) = (0..size).rev().find(|&a| s[a] < r - size + a) else {
+                    break;
+                };
+                s[at] += 1;
+                for b in at + 1..size {
+                    s[b] = s[b - 1] + 1;
+                }
             }
         }
-        best.map(|(_, y)| y)
+        None
+    }
+
+    /// The point the optimality conditions give with the constraints `s`
+    /// active, where it is in the set and its multipliers are at 0 or above
+    /// ([`Self::project_exact`]); `None` otherwise.
+    fn kkt(&self, s: &[usize], x: &[f64], m: &[f64], mx: &[f64]) -> Option<Vec<f64>> {
+        let (n, r) = (self.n, self.rows());
+        let q = n + s.len();
+        let mut k = vec![0.0; q * q];
+        let mut rhs = vec![0.0; q];
+        for i in 0..n {
+            k[i * q..i * q + n].copy_from_slice(&m[i * n..(i + 1) * n]);
+            for (c, &row) in s.iter().enumerate() {
+                k[i * q + n + c] = -self.a[row * n + i];
+                k[(n + c) * q + i] = self.a[row * n + i];
+            }
+            rhs[i] = mx[i];
+        }
+        for (c, &row) in s.iter().enumerate() {
+            rhs[n + c] = self.b[row];
+        }
+        let sol = lu_solve(&k, q, &rhs)?;
+        let y = &sol[..n];
+        let inside = (0..r).filter(|i| !s.contains(i)).all(|i| {
+            let size: f64 = self
+                .row(i)
+                .iter()
+                .zip(y.iter().zip(x))
+                .map(|(a, (y, x))| a.abs() * (y.abs() + x.abs()))
+                .sum::<f64>()
+                + self.b[i].abs();
+            self.slack(i, y) >= -1e-12 * size
+        });
+        let top = sol[n..].iter().fold(1.0f64, |t, l| t.max(l.abs()));
+        if !inside || sol[n..].iter().any(|l| *l < -1e-12 * top) {
+            return None;
+        }
+        Some(y.to_vec())
     }
 }
 

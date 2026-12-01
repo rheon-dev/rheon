@@ -437,8 +437,9 @@ def test_a_clock_span_start_is_warned_of_once_and_refused_at_the_cap():
 
 def test_a_realistic_series_at_the_default_start():
     """A GARCH(1,1) at ``arch``'s oracle truth, ``(0.05, 0.08, 0.9)``, at the
-    default adaptive doubling start (from 64 rows): the initial rows are
-    withheld as ``below_warm_rows`` (and ``not_identified`` while doubling),
+    default start, its tries doubling from 64 rows: the initial rows are
+    withheld as ``below_warm_rows`` (and ``not_identified`` or
+    ``not_converged`` while doubling),
     with no coefficients; once identified, every variance is a number and the
     recursion at the parameters reported after the row before, and nothing is
     withheld."""
@@ -450,7 +451,7 @@ def test_a_realistic_series_at_the_default_start():
     assert 64 <= n0 <= 2048 and n0 % 64 == 0 and (n0 // 64) & (n0 // 64 - 1) == 0, n0
     assert np.isnan(s[:n0]).all() and np.isfinite(s[n0:]).all()
     assert reason[:64] == ["below_warm_rows"] * 64
-    assert all(r in ("below_warm_rows", "not_identified") for r in reason[64:n0])
+    assert all(r in ("not_identified", "not_converged") for r in reason[64:n0])
     assert reason[n0:] == [None] * (2600 - n0)
 
     def numbers(c) -> bool:  # noqa: ANN001

@@ -4396,52 +4396,55 @@ near 1) whose filter does contract.
 
 **The start.** The first `warm_rows` rows of a target, or the rows of its
 first `warm_span` of the clock, are fitted by projected Newton from a small
-grid and replayed at the fit to build `H`. By default the start doubles
-adaptively from `max(64, next_power_of_two(8 n_free))` rows (64 for standard
-forms). They report nothing, as `below_warm_rows`. The Newton runs until
-a step is at the parameters' rounding, so where it stops is not a matter of
-`ln`'s last bits. A fit is at its optimum when the gain its Newton step
-predicts inside the process's bounds is at most `10⁻⁶` nats. Where the step
-stays inside, that gain is the Newton decrement `½ gᵀ M⁻¹ g`, with `M` the
-observed curvature; where it does not, the step is projected onto the
-bounds in `M`'s metric. So an optimum on a bound, a GJR whose `α` is 0, is
-one.
+grid and replayed at the fit to build `H`. By default the first try reads
+`max(64, next_power_of_two(8 n_free))` rows (64 for the forms without
+inputs), each later try twice as many. They report nothing, as
+`below_warm_rows`. The Newton runs until a step is at the parameters'
+rounding, so where it stops is not a matter of `ln`'s last bits. A fit is
+at its optimum when the gain its Newton step predicts inside the process's
+bounds is at most `10⁻⁶` nats. Where the step stays inside, that gain is
+the Newton decrement `½ gᵀ M⁻¹ g`, with `M` the observed curvature; where it
+does not, the step is projected onto the bounds in `M`'s metric. So an
+optimum on a bound, a GJR whose `α` is 0 or a GARCH whose `α + β` is at its
+margin, is one, and the optimizer reaches it by the same projected step. A
+fit short of its optimum is never stepped from; its wait is named
+`not_converged`.
 
-**It reports only a process its rows identify.** On returns with no
-conditional variance the likelihood is flat along a ridge, where `β` is not
-identified once `α` is 0, and any fit there is noise. Every process takes
-`warm_rows` from 1 and closes `warm_span` on the span itself with no
-arbitrary row-count floor. A start's fit is stepped from only when its
-likelihood-ratio statistic against a constant variance, `2 (l_fit − l_const)`
-with the weights at Kish's count, reaches χ² at 0.999 for the restrictions a
-constant variance puts on the process. That is 13.8 for `garch` (`α = β = 0`),
-and 16.3 for `gjr`, `egarch` and `figarch` (three each); each input adds one,
-`π = 0`, so `garch` with one input waits for 16.3. `figarch`'s `d = 0` and
-`φ = β` leave its four parameters one variance, `ω/(1 − β)`, so three are
-the process's. Every process also withholds an optimum as `not_identified`
-until its dimensionless dynamics (and shape parameters, for a t or skewed t)
-are localized inside their domains at the same `α = 0.001` level, with
-non-degenerate shock feedback when there are no exogenous inputs. Using the
-positive-definite expected Fisher information at Kish's count, each
-unit-domain parameter must have
-`SE ≤ 1 / (2 Φ⁻¹(0.9995)) = 1 / (2 √χ²₁(0.999)) ≈ 0.152`. That bound applies
-to `α` and `β` for `garch` and targeted GARCH; `α`, `γ` and `β` for `gjr`;
-`α`, `γ/2` and `β` for `egarch`; `d` for `figarch`; `2/ν ∈ (0, 1)` for `t` and
-`skewt`; and `λ/2` for `skewt`. Without exogenous inputs, `garch`, `gjr` and `figarch` also require
-`SE(ln ω) ≤ 1 / Φ⁻¹(0.90) ≈ 0.78` (`SE(ln(1 − P))` under variance targeting,
-with `SE(ln v̄) ≤ 1 / Φ⁻¹(0.9995) ≈ 0.304` on the sample variance target).
-`garch` and `gjr` further require `SE(ln(1 − P)) ≤ 2`, and all three
-GARCH/GJR forms require `SE(ln feedback) ≤ 1 / Φ⁻¹(0.99) ≈ 0.43`.
-Above the unit-domain bound, a two-sided 99.9% confidence interval spans the
-parameter's entire domain. When neither `warm_rows` nor `warm_span` is given (the adaptive doubling
-default), handing off to one-step recursive estimation without later batch
-refits requires tighter quadratic-basin bounds. Unit-domain dynamics must meet
-`SE ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076` (`1 / (6 √χ²₁(0.999)) ≈ 0.051` on t /
-skewed-t shape, and `SE(φ), SE(β) ≤ 0.152` on `figarch`). Relative rate cuts
-tighten to `SE(ln ω) ≤ 1 / (2 Φ⁻¹(0.90)) ≈ 0.390` (`1 / Φ⁻¹(0.975) ≈ 0.510` on
-`figarch`), `SE(ln feedback) ≤ 1 / (2 Φ⁻¹(0.99)) ≈ 0.215`, and
-`SE(ln(1 − P)) ≤ 1 / Φ⁻¹(0.975) ≈ 0.510` (both including `egarch`).
-`π = 0` is where an input that explains nothing
+**It reports only a process its rows identify, at one level, 0.001.** On
+returns with no conditional variance the likelihood is flat along a ridge,
+where `β` is not identified once `α` is 0, and any fit there is noise. A
+start's fit is stepped from only when its likelihood-ratio statistic
+against a constant variance, `2 (l_fit − l_const)` with the weights at
+Kish's count, reaches χ² at 0.999 for the restrictions a constant variance
+puts on the process. That is 13.8 for `garch` (`α = β = 0`), and 16.3 for
+`gjr`, `egarch` and `figarch` (three each); each input adds one, `π = 0`,
+so `garch` with one input waits for 16.3. `figarch`'s `d = 0` and `φ = β`
+leave its four parameters one variance, `ω/(1 − β)`, so three are the
+process's. The constant-variance fit with a t is held to the same optimum
+rule as the process's. Each dimensionless parameter must also be localized
+in its domain at that level: its standard error at most `1 / (2 Φ⁻¹(0.9995))
+≈ 0.152` times the domain's width, beyond which a two-sided 99.9% interval
+spans the whole domain. That reads `α` and `β` for `garch` and targeted
+GARCH; `α`, `γ` and `β` for `gjr`; `α`, `γ/2` and `β` for `egarch`; `d` for
+`figarch`; the tail index `2/ν` for `t` and `skewt`; `λ/2` for `skewt`; and,
+under targeting, the target `v̄`, within a factor of `e`. The errors come
+from the expected information at Kish's count (for a skewed t, the outer
+product of its scores) restricted to the face of the bounds the fit sits
+on. A bound active at the fit, the persistence at its margin or `α` at 0,
+is held at every step, not a hypothesis the rows must reject, so the
+coordinate it fixes is not tested and the error is read along the bound.
+`ω`, a level, and an input's `π` have no domain to be localized in. No test
+asks for `1 − P` or `ω` to be told from 0: such a test passes on a face
+with no number of rows, and near one only with a precision the reported
+variance does not need, whose error from the parameters' averages `2k/n`
+whatever the persistence. Without inputs, a `garch` with `α` at 0, or a
+`gjr` with `α` and `α + γ` both at 0, has no shock feedback and waits.
+Measured on simulated GARCH(1,1) at `α` 0.05 and 0.10, five seeds each,
+the default starts at 256 to 1,024 rows at persistence 0.99 and at 128 to
+512 at 0.999 (512 to 2,048 at 0.95), well inside the 16,372 rows the default
+cap holds. Over rows 20,000 to 40,000 its mean log score is within
+`3.2·10⁻⁵` nats a row of a start at 16,000 rows, and ahead of it from
+persistence 0.99. `π = 0` is where an input that explains nothing
 sits, so a fit with a `π` at 0 is no bound that makes a start wait. A
 start with inputs also waits while its rows do not tell the inputs apart:
 an input constant over them is `ω` again, and two that move together are
@@ -4450,13 +4453,13 @@ parameters, scaled to a unit diagonal, fails the relative pivot rule the
 library's other definite solves read a system by. A pivot of its Cholesky
 factorization at or under `10⁻¹⁰` of the largest diagonal entry fails it.
 Until one does, its rows are withheld as `not_identified`, as are the
-rows of a start that holds only zeros. A fit that passes but is not at its optimum is never
-stepped from either; its wait is the start's own, `below_warm_rows`. A try
-that does not start keeps its rows and fits again once as many new rows
-have come as it held. That is twice its rows while `max_state_bytes` holds
-them (each target's share of it), then the latest rows the share holds, the
-oldest leaving as each new one comes. No count of tries ends the wait, and
-nothing is cleared, which could not cure a shortage of evidence.
+rows of a start that holds only zeros. A try that does not start keeps its
+rows and fits again once as many new rows have come as it held. That is
+twice its rows while `max_state_bytes` holds them (each target's share of
+it: 16,372 rows for one target at the default 256 KB, 8,181 each for two),
+then the latest rows the share holds, the oldest leaving as each new one
+comes. No count of tries ends the wait, and nothing is cleared, which could
+not cure a shortage of evidence.
 
 **Variance targeting** (`variance_targeting=True`, `vol="garch"` with
 normal innovations) sets the level by the running mean square, `ω = v̄ (1 −

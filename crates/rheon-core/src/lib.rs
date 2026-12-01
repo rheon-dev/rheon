@@ -261,8 +261,8 @@ pub use family::{ETA_CLIP, Family, FamilyMath, GlmFamily, GlmLink, LibmMath, Std
 pub use ftrl::{Ftrl, FtrlCfg, FtrlLoss};
 pub use gaps::{GramPart, TargetGaps};
 pub use garch::{
-    FIGARCH_TRUNCATION, GARCH_MAX_STATE_BYTES, GARCH_STATE_BYTES_CEILING, Garch, GarchCfg,
-    GarchDist, GarchVol, HORIZON_WORK as GARCH_HORIZON_WORK,
+    FIGARCH_TRUNCATION, FIGARCH_TRY_WORK, GARCH_MAX_STATE_BYTES, GARCH_STATE_BYTES_CEILING, Garch,
+    GarchCfg, GarchDist, GarchVol, HORIZON_WORK as GARCH_HORIZON_WORK,
     HORIZON_WORK_CEILING as GARCH_HORIZON_WORK_CEILING, LIBM_CALL_COST as GARCH_LIBM_CALL_COST,
     MAX_HORIZONS as GARCH_MAX_HORIZONS, MIN_START_ROWS as GARCH_MIN_START_ROWS,
     default_garch_warm_rows,
