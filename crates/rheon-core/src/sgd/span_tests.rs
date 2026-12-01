@@ -349,7 +349,7 @@ fn a_warned_flag_survives_a_save() {
     assert!(back.warned);
 }
 
-/// Review 2026-11-23, REG-2: an ageing row -- a target null -- adds a run
+/// Review 2026-11-23, REG-2, and review 584 M19-2: an ageing row -- a target null -- adds a run
 /// to the open buffer wherever its decay differs from the last run's, and
 /// was checked against no cap ([`crate::robust`]'s test of the same).
 #[test]
@@ -368,7 +368,10 @@ fn an_ageing_row_is_held_to_the_spans_cap() {
         let held: u64 = m.refit.iter().map(RefitBuf::held_bytes).sum();
         assert!(held <= cap, "row {i}: {held}");
     }
-    assert!(m.state_over_cap().is_some());
+    // The ageing rows fold into one run a learned row (review 584 M19-2).
+    assert!(m.state_over_cap().is_none());
+    let held: u64 = m.refit.iter().map(RefitBuf::held_bytes).sum();
+    assert!(held < 1024, "{held}");
 }
 
 /// STATE-3: a span refit whose buffered rows exceed `max_state_bytes` (or a
