@@ -7,8 +7,13 @@ fn lcg(state: &mut u64) -> f64 {
     (*state >> 11) as f64 / (1u64 << 53) as f64
 }
 
+/// river's settings, its `R = 1` among them: the form these tests hold to
+/// river's flags (the default is the window's range).
 fn cfg() -> AdwinCfg {
-    AdwinCfg::default()
+    AdwinCfg {
+        range: AdwinRange::Fixed(1.0),
+        ..AdwinCfg::default()
+    }
 }
 
 /// The window is the stream's last `width` rows: its sum, its sum of squared

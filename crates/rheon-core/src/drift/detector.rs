@@ -306,13 +306,14 @@ mod tests {
             assert!(a.restores_as(&fresh), "{a:?}");
         }
         // Each kind after 100 rows of steady noise: every number finite
-        // (a DDM's minimum is infinite before its first).
+        // (a DDM's minimum is infinite before its first, which needs an
+        // error and a non-error seen: one row in six is past 1).
         let damaged = |kind: usize, edit: &dyn Fn(&mut serde_json::Value)| {
             let fresh = every_kind().swap_remove(kind);
             let mut fed = fresh.clone();
             let mut s = 23u64;
             for _ in 0..100 {
-                fed.update(lcg(&mut s), 1.0, 1.0, 0.99);
+                fed.update(lcg(&mut s) * 1.2, 1.0, 1.0, 0.99);
             }
             assert!(fed.restores_as(&fresh));
             let mut v = serde_json::to_value(&fed).unwrap();

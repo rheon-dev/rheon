@@ -10,8 +10,9 @@
 //! s_t = sqrt(p_t (1 − p_t) / t)
 //! ```
 //!
-//! once `t > warm_start`: the minimum moves to `(p_t, s_t)` where `p_t + s_t ≤
-//! p_min + s_min`, and a drift is flagged where
+//! once `t > warm_start` and `s_t > 0`: the minimum moves to `(p_t, s_t)`
+//! where `p_t + s_t ≤ p_min + s_min`, and, once a minimum is held, a drift is
+//! flagged where
 //!
 //! ```text
 //! p_t + s_t > p_min + drift_threshold · s_min
@@ -19,6 +20,16 @@
 //!
 //! after which the detector starts again from no rows. river's warning
 //! level (`p_min + 2 s_min`) is not kept: nothing reads it.
+//!
+//! **Where this parts from river.** `s_t` is the plug-in deviation of a
+//! binomial rate, 0 at `p_t = 0` whatever `t` is, so a count of rows does not
+//! make it an estimate: river's minimum moves to `(0, 0)` after `warm_start`
+//! clean rows, and the first error then flags. On stationary streams of
+//! 100,000 rows at an error rate of 0.0027 (`|resid|` past three `sigma`) that
+//! was 26 flags a stream, a tenth of the errors. The minimum here moves only
+//! where the rate has a deviation, an error and a non-error both seen: 2.1
+//! flags a stream there. A stream that starts with an error inside its warm
+//! start flags as river's does.
 
 use serde::{Deserialize, Serialize};
 
@@ -103,7 +114,7 @@ impl Ddm {
         let (p, n) = (self.p, self.n);
         let s = (p * (1.0 - p) / n).sqrt();
         if n > self.warm_start as f64 {
-            if p + s <= self.ps_min {
+            if s > 0.0 && p + s <= self.ps_min {
                 self.p_min = p;
                 self.s_min = s;
                 self.ps_min = self.p_min + self.s_min;
@@ -120,6 +131,30 @@ impl Ddm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stream that starts clean holds no minimum until an error and a
+    /// non-error are both seen (review 584 M18-5): 31 clean rows then
+    /// errors at rows 50 and 120, which river flags at both, flag nothing;
+    /// and stationary streams at a rate of 0.0027 flag about twice in
+    /// 100,000 rows where river's rule flagged 26 times.
+    #[test]
+    fn a_clean_start_records_no_minimum_of_no_deviation() {
+        let mut d = Ddm::new(30, 3.0);
+        let flagged: Vec<u64> = (1..=200u64)
+            .filter(|&t| d.update(t == 50 || t == 120))
+            .collect();
+        assert!(flagged.is_empty(), "{flagged:?}");
+        assert!(d.min().1 > 0.0);
+        let mut flags = 0;
+        for seed in 1..=10u64 {
+            let mut d = Ddm::new(30, 3.0);
+            let mut s = seed;
+            flags += (0..100_000)
+                .filter(|_| d.update(lcg(&mut s) < 0.0027))
+                .count();
+        }
+        assert!(flags <= 10 * 6, "{flags}");
+    }
 
     /// At a `drift_threshold` of 1 or under, a stream whose error rate never
     /// moves flags on the first row past each warm start, where the minimum

@@ -106,7 +106,8 @@ pub struct DriftOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_width: Option<u64>,
     /// ADWIN's range `R` in its bound: a positive number in the residuals'
-    /// units, or `"window"`, the range the window holds. Default 1, river's.
+    /// units (river's is 1), or `"window"`, the range the window holds, the
+    /// default, the same in any unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<RangeOption>,
     /// ADWIN's and KSWIN's choice after a flag: start again empty (`true`,
@@ -416,8 +417,8 @@ impl Spec {
                         no.refuse(format!(
                             "spec {name:?}: drift_options' range must be a finite number above \
                              0 or \"window\", but it is {}. Set range to the range the \
-                             residuals' sizes lie in, in the target's units (1, river's, by \
-                             default), or to \"window\" for the range the window holds, which \
+                             residuals' sizes lie in, in the target's units (1 is river's), or \
+                             to \"window\" for the range the window holds (the default), which \
                              makes the test the same in any unit.",
                             num_label(*r)
                         ));

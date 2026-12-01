@@ -11,9 +11,10 @@
 //! S_k = S_{k−1} + (d − p'_{k−1})(d − p'_k);   s' = sqrt(S_k / (k − 1)), 0 for k ≤ 1
 //! ```
 //!
-//! Once more than `warm_start` rows have been seen: where `p' + 2s'` passes
-//! its largest value so far, the largest moves; otherwise, once more than
-//! `warm_start` errors have been seen, a drift is flagged where
+//! Once more than `warm_start` rows and more than `warm_start` errors have
+//! been seen, and `s'` has a degree of freedom: where `p' + 2s'` passes its
+//! largest value so far, the largest moves; otherwise a drift is flagged
+//! where
 //!
 //! ```text
 //! (p' + 2 s') / max(p' + 2 s') < beta
@@ -21,6 +22,14 @@
 //!
 //! after which the detector starts again. river's warning level (`alpha`) is
 //! not kept: nothing reads it.
+//!
+//! **Where this parts from river.** river moves the maximum from the first
+//! distance past `warm_start` rows (one distance has `s' = 0`) and guards
+//! only the flag by `warm_start` errors, so the flag is read against a
+//! maximum the noisiest early estimates set and nothing lowers: 40 flags a
+//! stream of 100,000 stationary rows at an error rate of 0.2. Here the
+//! maximum moves only once the flag could be read against it, past the same
+//! floor: 5.5 flags there. DDM's minimum takes the same rule.
 
 use serde::{Deserialize, Serialize};
 
@@ -107,16 +116,12 @@ impl Eddm {
         self.mean += (1.0 / self.k) * (d - self.mean);
         self.sq += 1.0 * (d - old) * (d - self.mean);
         self.last_error = self.n;
-        if self.n > self.warm_start {
-            let var = if self.k > 1.0 {
-                self.sq / (self.k - 1.0)
-            } else {
-                0.0
-            };
+        if self.n > self.warm_start && self.errors > self.warm_start && self.k > 1.0 {
+            let var = self.sq / (self.k - 1.0);
             let p2s = self.mean + 2.0 * var.sqrt();
             if p2s > self.p2s_max {
                 self.p2s_max = p2s;
-            } else if self.errors > self.warm_start && p2s / self.p2s_max < self.beta {
+            } else if p2s / self.p2s_max < self.beta {
                 self.reset();
                 return true;
             }
@@ -201,7 +206,9 @@ mod tests {
         };
         let (r0, e0) = feed(0).expect("a flag");
         assert!(r0 > 400 && e0 > 1);
-        assert_eq!(feed(e0 - 1).map(|f| f.0), Some(r0));
+        // The maximum is set inside the run of distances of 10 for any
+        // warm start the run passes, so the flag's row moves only with the
+        // floor: a warm start of the errors seen at the flag holds it back.
         assert!(feed(e0).expect("a later flag").0 > r0);
         assert!(feed(r0 + 50).is_none_or(|f| f.0 > r0 + 50));
     }
@@ -238,10 +245,10 @@ mod tests {
 
     /// The whole test written out over the distances themselves: the mean
     /// and sample deviation, `p' + 2s'` with its largest so far, and the flag
-    /// below `beta` of it once more than `warm_start` rows and errors have
-    /// been seen. Flags, the largest `p' + 2s'` and the row count equal the
-    /// longhand's on every row, at several warm starts (0 reads the first
-    /// distance, whose deviation is 0, and the second) and levels.
+    /// below `beta` of it, both read once more than `warm_start` rows and
+    /// errors have been seen and the deviation has a degree of freedom.
+    /// Flags, the largest `p' + 2s'` and the row count equal the longhand's
+    /// on every row, at several warm starts and levels.
     #[test]
     fn the_flag_is_the_longhand_over_the_distances() {
         for (warm, beta, rate) in [
@@ -264,19 +271,16 @@ mod tests {
                     errors += 1;
                     ds.push((n - last) as f64);
                     last = n;
-                    if n > warm {
+                    if n > warm && errors > warm && ds.len() > 1 {
                         let k = ds.len() as f64;
                         let mean = ds.iter().sum::<f64>() / k;
-                        let sd = if ds.len() > 1 {
-                            (ds.iter().map(|d| (d - mean) * (d - mean)).sum::<f64>() / (k - 1.0))
-                                .sqrt()
-                        } else {
-                            0.0
-                        };
+                        let sd = (ds.iter().map(|d| (d - mean) * (d - mean)).sum::<f64>()
+                            / (k - 1.0))
+                            .sqrt();
                         let p2s = mean + 2.0 * sd;
                         if p2s > p2s_max {
                             p2s_max = p2s;
-                        } else if errors > warm && p2s / p2s_max < beta {
+                        } else if p2s / p2s_max < beta {
                             expect = true;
                         }
                     }
@@ -302,16 +306,16 @@ mod tests {
         }
     }
 
-    /// The first row past `warm_start` is the one that reads: an error on
-    /// row `warm_start` itself leaves the largest untouched, the next
-    /// sets it, and the first distance read alone has a deviation of 0.
+    /// The first error past both floors, with a second distance, is the one
+    /// that reads: an error inside the floor leaves the largest untouched,
+    /// and one distance alone, whose deviation is not defined, reads nothing.
     #[test]
-    fn the_warm_start_is_strict_and_one_distance_has_no_deviation() {
-        let mut e = Eddm::new(5, 0.9);
+    fn the_warm_start_is_strict_and_one_distance_reads_nothing() {
+        let mut e = Eddm::new(2, 0.9);
         for t in 1..=5 {
             e.update(t == 3 || t == 5);
         }
-        assert_eq!(e.distances().2, -1.0, "row 5 is the warm start");
+        assert_eq!(e.distances().2, -1.0, "two errors: inside the floor");
         e.update(true);
         // Distances 3, 2, 1: mean 2, deviation 1: 2 + 2 = 4.
         assert!((e.distances().2 - 4.0).abs() < 1e-12, "{:?}", e.distances());
@@ -319,9 +323,26 @@ mod tests {
         e.update(false);
         e.update(false);
         e.update(true);
-        assert_eq!(e.distances().2, 3.0, "one distance: 3 + 0");
+        assert_eq!(e.distances().2, -1.0, "one distance has no deviation");
         e.update(true);
         // Distances 3 and 1: mean 2, sample variance 2: 2 + 2 sqrt 2.
         assert!((e.distances().2 - (2.0 + 2.0 * 2f64.sqrt())).abs() < 1e-12);
+    }
+
+    /// On stationary streams the maximum is no longer set by the noisiest
+    /// early distances (review 584 X2-5 with M18-5): at an error rate of 0.2
+    /// river's rule flagged about 40 times in 100,000 rows; this rule, a
+    /// handful.
+    #[test]
+    fn a_stationary_stream_flags_rarely() {
+        let mut flags = 0;
+        for seed in 1..=5u64 {
+            let mut e = Eddm::new(30, 0.9);
+            let mut s = seed;
+            flags += (0..100_000)
+                .filter(|_| e.update(lcg(&mut s) < 0.2))
+                .count();
+        }
+        assert!(flags <= 5 * 15, "{flags}");
     }
 }

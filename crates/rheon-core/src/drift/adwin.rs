@@ -34,16 +34,20 @@
 //!
 //! **The range.** The bound's second term is the paper's `(2/3) R d/m`, `R`
 //! the range the values lie in. The paper and river take values in `[0, 1]`
-//! and write `R = 1`, which is this detector's default (`AdwinRange::Fixed`
-//! of 1), river's to the bit; so it is not scale-free: the same stream in
-//! other units is cut sooner or later (river finds a threefold rise in the
-//! spread of `|N(0, σ)|` in 15 rows at `σ = 1`, in 655 at `σ = 0.01`, and
-//! not in 8,000 at `σ = 0.001`). A fixed `R` of the caller's states the
-//! values' range in their own units. `AdwinRange::Window` reads `R` as the
-//! range the window holds now, `max − min` over its buckets, each bucket
-//! keeping its values' least and greatest: then `ε` scales with the values,
-//! as `|u0/n0 − u1/n1|` does, and the flags are the same at any scale (to
-//! the bit at a power of two). A cut drops the oldest
+//! and write `R = 1` (`AdwinRange::Fixed` of 1, river's to the bit); that is
+//! not scale-free: the same stream in other units is cut sooner or later
+//! (river finds a threefold rise in the spread of `|N(0, σ)|` in 15 rows at
+//! `σ = 1`, in 655 at `σ = 0.01`, and not in 8,000 at `σ = 0.001`), and on
+//! `|t3|` errors it flags 15 times in 200,000 stationary rows. A fixed `R` of
+//! the caller's states the values' range in their own units. The default,
+//! `AdwinRange::Window`, reads `R` as the range the window holds now, `max −
+//! min` over its buckets, each bucket keeping its values' least and
+//! greatest: then `ε` scales with the values, as `|u0/n0 − u1/n1|` does, and
+//! the flags are the same at any scale (to the bit at a power of two): a bank
+//! applies one spec to targets and groups in different units, where one `R`
+//! in target units cannot be right for all. The paper's false-alarm bound
+//! holds for a range known before the data; for `|resid|`, which is
+//! unbounded, `R = 1` does not give it either. A cut drops the oldest
 //! bucket, of `n` rows, and takes `S` and `V` again from the buckets left,
 //! oldest first, by the pairwise merge of the compression above:
 //!
@@ -101,9 +105,10 @@ pub struct AdwinCfg {
 /// The range `R` the cut's bound takes (module doc, "The range").
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AdwinRange {
-    /// A range in the values' units: river's 1 by default.
+    /// A range in the values' units: river's 1.
     Fixed(f64),
-    /// The range the window holds now, `max − min`: scale-free.
+    /// The range the window holds now, `max − min`: scale-free, the
+    /// default.
     Window,
 }
 
@@ -117,7 +122,7 @@ impl Default for AdwinCfg {
             grace_period: 10,
             max_width: Adwin::DEFAULT_MAX_WIDTH,
             restart: true,
-            range: AdwinRange::Fixed(1.0),
+            range: AdwinRange::Window,
         }
     }
 }
