@@ -808,6 +808,108 @@ impl ConformalPRing {
 mod tests {
     use super::*;
 
+    fn slot_run(symmetric: bool, scale: f64, held: usize) -> ConformalSlot {
+        let mut c = ConformalSlot::new(&[0.8, 0.9], 0.05, symmetric).unwrap();
+        let mut s = 99u64;
+        for i in 0..400 {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let u = (s >> 11) as f64 / (1u64 << 53) as f64;
+            let resid = (u - 0.4) * 3.0;
+            let w = if i % 7 == 3 { 0.0 } else { (0.3 + u) * scale };
+            let resid = if i % 13 == 5 { f64::NAN } else { resid };
+            let (mut lo, mut hi) = (Vec::new(), Vec::new());
+            c.raw_offsets(1.0, &mut lo, &mut hi);
+            c.update_against(resid, 1.0, 0.99, w, None, Some((&lo, &hi)), held);
+        }
+        c
+    }
+
+    /// The multi-level trackers step by `w / w̄`, so scaling every weight
+    /// by a power of two leaves every offset and coverage to the bit; a
+    /// weightless or unusable row moves no offset (review 584 M18-10).
+    #[test]
+    fn a_conformal_slot_is_free_of_the_weights_scale() {
+        for symmetric in [true, false] {
+            let one = slot_run(symmetric, 1.0, 0);
+            for k in [-6, 5] {
+                let other = slot_run(symmetric, 2f64.powi(k), 0);
+                let (mut a, mut b, mut c, mut d) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                one.raw_offsets(1.0, &mut a, &mut b);
+                other.raw_offsets(1.0, &mut c, &mut d);
+                assert_eq!(a, c, "{symmetric} 2^{k}");
+                assert_eq!(b, d, "{symmetric} 2^{k}");
+                for li in 0..2 {
+                    assert_eq!(one.coverage(li), other.coverage(li));
+                }
+            }
+            let mut c = slot_run(symmetric, 1.0, 0);
+            let (mut lo, mut hi) = (Vec::new(), Vec::new());
+            c.raw_offsets(1.0, &mut lo, &mut hi);
+            for (r, w) in [(1.0, 0.0), (f64::NAN, 1.0), (1.0, f64::NAN)] {
+                c.update_against(r, 1.0, 0.99, w, None, Some((&lo, &hi)), 0);
+                let (mut l2, mut h2) = (Vec::new(), Vec::new());
+                c.raw_offsets(1.0, &mut l2, &mut h2);
+                assert_eq!((&lo, &hi), (&l2, &h2), "{symmetric} {r} {w}");
+            }
+        }
+    }
+
+    /// Rows waiting for their labels change the step (the delay-aware
+    /// rate, and the start's wait): the same residuals with five rows held
+    /// end on other offsets than with none, each a number.
+    #[test]
+    fn held_rows_change_the_conformal_step() {
+        for symmetric in [true, false] {
+            let offsets = |c: &ConformalSlot| {
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                c.raw_offsets(1.0, &mut a, &mut b);
+                a.into_iter().chain(b).collect::<Vec<f64>>()
+            };
+            let free = offsets(&slot_run(symmetric, 1.0, 0));
+            let held = offsets(&slot_run(symmetric, 1.0, 5));
+            assert!(
+                free.iter().chain(&held).all(|v| v.is_finite()),
+                "{symmetric}"
+            );
+            assert_ne!(free, held, "{symmetric}");
+        }
+    }
+
+    /// A residual exactly at the emitted bound is inside the interval, and
+    /// one exactly at the tracker's radius is no miss.
+    #[test]
+    fn the_bound_itself_is_a_hit() {
+        let mut c = Conformal::new(0.9, 0.05).unwrap();
+        let (mut lo, mut hi) = (Vec::new(), Vec::new());
+        let mut slot = ConformalSlot::Symmetric(vec![c.clone()]);
+        // Past the start, so the tracker steps.
+        for _ in 0..3 {
+            slot.raw_offsets(1.0, &mut lo, &mut hi);
+            slot.update_against(0.1, 1.0, 1.0, 1.0, None, Some((&lo, &hi)), 0);
+        }
+        slot.raw_offsets(1.0, &mut lo, &mut hi);
+        let ConformalSlot::Symmetric(v) = &mut slot else {
+            unreachable!()
+        };
+        c = v[0].clone();
+        let r = hi[0];
+        let before = c.coverage();
+        c.update_against_emitted(r, 1.0, 1.0, 1.0, None, Some((-lo[0], hi[0])), 0);
+        assert!(
+            c.coverage().unwrap() >= before.unwrap(),
+            "at the bound: a hit"
+        );
+        let mut d = c.clone();
+        let m0 = d.radius(1.0).unwrap();
+        d.update_against_emitted(m0, 1.0, 1.0, 1.0, None, Some((-m0, m0)), 0);
+        assert!(
+            d.radius(1.0).unwrap() <= m0,
+            "at the radius: no miss, the radius shrinks"
+        );
+    }
+
     #[test]
     fn signed_conformal_telescoping_identity_and_negative_multiplier() {
         let mut c = SignedConformal::new(0.9, 0.05).unwrap();

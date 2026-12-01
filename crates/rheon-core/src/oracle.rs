@@ -1481,7 +1481,10 @@ pub fn ks_equal_tail(r: usize, h: usize) -> f64 {
 /// none of `health_ks`' probabilities of a step.
 pub fn ks_unequal_tail(n1: usize, n2: usize, h: u64) -> f64 {
     use dashu_float::FBig;
-    assert!(n1 + n2 <= 120, "C(n1 + n2, n1) is exact in u128 only to 120");
+    assert!(
+        n1 + n2 <= 120,
+        "C(n1 + n2, n1) is exact in u128 only to 120"
+    );
     let g = {
         let (mut a, mut b) = (n1 as u64, n2 as u64);
         while b != 0 {
@@ -1500,7 +1503,8 @@ pub fn ks_unequal_tail(n1: usize, n2: usize, h: u64) -> f64 {
             count[i][j] = if i == 0 && j == 0 {
                 1
             } else {
-                (if i > 0 { count[i - 1][j] } else { 0 }) + (if j > 0 { count[i][j - 1] } else { 0 })
+                (if i > 0 { count[i - 1][j] } else { 0 })
+                    + (if j > 0 { count[i][j - 1] } else { 0 })
             };
         }
     }

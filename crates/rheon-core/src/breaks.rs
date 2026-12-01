@@ -4639,7 +4639,11 @@ mod review_2026_11_23 {
             }
             let g1 = b.lag0();
             let want = (g1 + 2.0 * bart) / g1;
-            assert_eq!(b.long_run().map(f64::to_bits), Some(want.to_bits()), "row {i}");
+            assert_eq!(
+                b.long_run().map(f64::to_bits),
+                Some(want.to_bits()),
+                "row {i}"
+            );
             assert!(want > 0.0, "row {i}");
             rows += 1;
         }

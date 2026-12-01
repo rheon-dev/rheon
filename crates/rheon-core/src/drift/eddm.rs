@@ -339,9 +339,7 @@ mod tests {
         for seed in 1..=5u64 {
             let mut e = Eddm::new(30, 0.9);
             let mut s = seed;
-            flags += (0..100_000)
-                .filter(|_| e.update(lcg(&mut s) < 0.2))
-                .count();
+            flags += (0..100_000).filter(|_| e.update(lcg(&mut s) < 0.2)).count();
         }
         assert!(flags <= 5 * 15, "{flags}");
     }

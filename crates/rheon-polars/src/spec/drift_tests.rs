@@ -203,8 +203,9 @@ fn the_bytes_are_held_to_the_cap_at_the_call() {
     // rows, 2,080 at the next level; its default, the window's range, keeps
     // each bucket's extent too, 3,848 bytes.
     passes(r#", "drift_kind": "adwin", "drift_options": {"range": 1, "max_state_bytes": 1976}"#);
-    let err =
-        refused(r#", "drift_kind": "adwin", "drift_options": {"range": 1, "max_state_bytes": 1975}"#);
+    let err = refused(
+        r#", "drift_kind": "adwin", "drift_options": {"range": 1, "max_state_bytes": 1975}"#,
+    );
     assert!(err.contains("Lower max_width"), "{err}");
     passes(r#", "drift_kind": "adwin", "drift_options": {"max_state_bytes": 3848}"#);
     let err = refused(r#", "drift_kind": "adwin", "drift_options": {"max_state_bytes": 3847}"#);

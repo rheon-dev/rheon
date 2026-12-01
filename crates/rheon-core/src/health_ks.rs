@@ -418,7 +418,16 @@ mod tests {
     #[test]
     fn the_unequal_exact_pass_is_the_lattice_count() {
         let (mut row, mut nxt) = (Vec::new(), Vec::new());
-        for (n1, n2) in [(3, 2), (2, 3), (7, 5), (12, 8), (40, 25), (25, 40), (60, 4), (9, 51)] {
+        for (n1, n2) in [
+            (3, 2),
+            (2, 3),
+            (7, 5),
+            (12, 8),
+            (40, 25),
+            (25, 40),
+            (60, 4),
+            (9, 51),
+        ] {
             let g = gcd(n1 as u64, n2 as u64);
             let lcm = n1 as u64 * n2 as u64 / g;
             for h in 1..=lcm {
