@@ -83,10 +83,7 @@
 //! same quantities from the Bollerslev-Wooldridge sandwich, the errors
 //! within half that bound and the feedback's relative error within `1 /
 //! Φ⁻¹(0.95)`, so heavy-tailed innovations wait for the rows their larger
-//! score variance needs. A persistence on its cap `1 − 10⁻⁴` is a bound the
-//! set holds at every step, so its distance is not tested there: a
-//! correlation level shift puts the optimum on it, and the test withheld
-//! such fits at a likelihood ratio ten to ninety times its cut. A fit that
+//! score variance needs. A fit that
 //! passes but is not at its optimum, the gain its projected Newton step
 //! predicts over `10⁻⁶` nats (the Newton decrement inside the set), is not
 //! stepped from either. A try that does not start keeps its

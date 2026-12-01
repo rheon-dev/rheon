@@ -60,10 +60,7 @@ model that only the new build has is listed as an addition and passes.
   the row that triggers it. A series far from unit scale (`v²` or `1/v²`
   past the normal doubles, as at `10⁻⁸⁰` or `10⁸⁰`) is read from its start
   in a power of two that brings its mean square near 1, so it starts and
-  reports as at 1; it never started. `dcc`'s start likewise reads no test
-  of `1 − P` on its persistence cap, where a correlation level shift puts
-  the optimum, and its explicit gate now asks for the shock feedback `a +
-  δ g` above 0. The default start keeps its tighter handoff
+  reports as at 1; it never started. The default start keeps its tighter handoff
   cuts: with every cut at one level, as an explicit `warm_rows` reads
   them, starts came at 128 to 2,048 rows and the online estimate was two
   to seven times as far from `arch`'s batch fit at 10,000 and 100,000

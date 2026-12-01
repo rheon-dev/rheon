@@ -163,9 +163,6 @@ pub(super) struct Fit {
     pub bw_max_se: f64,
     pub bw_feedback_rel_se: f64,
     pub bw_intercept_rel_se: f64,
-    /// The persistence `cᵀ θ` on its cap `1 − 10⁻⁴`, a bound the set holds
-    /// at every step: its distance `1 − P` has no relative test there.
-    pub on_cap: bool,
     /// Shock feedback `a + δ g` above 0: the recursion has something to
     /// step (`b` is not identified without it).
     pub feedback: bool,
@@ -234,7 +231,7 @@ impl Fit {
     pub(super) fn se_identified(&self) -> bool {
         self.max_se <= PARAM_SE_CUT
             && self.feedback
-            && (self.on_cap || self.intercept_rel_se <= INTERCEPT_REL_SE_CUT)
+            && self.intercept_rel_se <= INTERCEPT_REL_SE_CUT
     }
 
     /// Adaptive RPEM handoff gate under conservative Bollerslev-Wooldridge QML
@@ -242,7 +239,7 @@ impl Fit {
     pub(super) fn adaptive_se_identified(&self) -> bool {
         self.bw_max_se <= ADAPTIVE_PARAM_SE_CUT
             && self.bw_feedback_rel_se <= ADAPTIVE_FEEDBACK_REL_SE_CUT
-            && (self.on_cap || self.bw_intercept_rel_se <= ADAPTIVE_INTERCEPT_REL_SE_CUT)
+            && self.bw_intercept_rel_se <= ADAPTIVE_INTERCEPT_REL_SE_CUT
     }
 }
 
@@ -475,12 +472,9 @@ pub(super) fn fit(rows: &Rows<'_>, p: usize, delta: f64, work: &mut Work) -> Opt
             f64::INFINITY,
         ),
     };
-    let persistence: f64 = c.iter().zip(&theta).map(|(c, t)| c * t).sum();
-    let on_cap = persistence >= PERSISTENCE_CAP - 1e-9 * (1.0 - PERSISTENCE_CAP);
     let feedback = theta[0] + if p == 3 { c[2] * theta[2] } else { 0.0 } > 0.0;
     Some(Fit {
         theta,
-        on_cap,
         feedback,
         gain: if gain.is_nan() { f64::INFINITY } else { gain },
         lr,
