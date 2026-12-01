@@ -188,3 +188,54 @@ fn the_trusted_share_must_be_at_least_a_half() {
     over.fit.as_mut().unwrap().w_t = 0.5 * w_sum;
     assert_ne!(over.status(w_sum, false), GedStatus::NotConverged);
 }
+
+#[test]
+fn a_fit_that_moves_far_from_its_anchor_re_anchors_and_zeroes_the_trusted_sums() {
+    let rows = grid_sample(4_000, 1.0, 2.0, 1.2);
+    let mut g = fit_rows(&rows, None);
+    let before = g.fit.clone().unwrap();
+    // The trusted sums have accumulated, and the anchor is the fit as it was.
+    assert!(before.w_t > 0.0 || before.anchor != before.theta);
+    // A heavy row far in the tail moves the fit beyond the trust radius.
+    let w_before = g.fit.as_ref().unwrap().w_t;
+    g.count(1.0);
+    g.learn(1.0 + 200.0, 1e3, w_before + 1.0, false);
+    let after = g.fit.unwrap();
+    assert_eq!(after.anchor, after.theta, "the anchor moved to the fit");
+    assert_eq!(after.w_t, 0.0);
+    assert_eq!(after.g_t, [0.0; 3]);
+    assert_eq!(after.c_t, [0.0; 6]);
+}
+
+#[test]
+fn without_decay_the_trusted_gradient_tracks_the_exact_one() {
+    // With no decay, the trusted sums cover the rows since the anchor, and
+    // `G_T` is their score at the fit, transported along the curvature. It
+    // must agree with the exact score summed over those rows at the fit, to
+    // the sampling noise of that sum, `√(W_T I)`.
+    let rows = grid_sample(4_000, 1.0, 2.0, 1.2);
+    let g = fit_rows(&rows, None);
+    let st = g.fit.as_ref().unwrap();
+    let n = rows.len() as f64;
+    assert!(st.w_t > 0.0 && st.w_t <= n, "W_T {}", st.w_t);
+    // The trusted rows are the last `W_T` learned: one re-anchor at most has
+    // reset the sums, so these are the rows fed after it.
+    let trusted = (n - st.w_t).round() as usize;
+    let mut exact = [0.0f64; 3];
+    for &y in &rows[trusted..] {
+        let (_, sc) = eval(y, &st.theta).unwrap();
+        for k in 0..3 {
+            exact[k] += sc[k];
+        }
+    }
+    let info = full(&info_at(st.w_t, &st.theta));
+    for k in 0..3 {
+        let noise = info[k][k].sqrt();
+        assert!(
+            (st.g_t[k] - exact[k]).abs() < 3.0 * noise,
+            "coordinate {k}: tracked {} vs exact {} (noise {noise})",
+            st.g_t[k],
+            exact[k]
+        );
+    }
+}
