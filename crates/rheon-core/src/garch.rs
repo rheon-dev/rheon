@@ -777,10 +777,19 @@ impl Garch {
             .collect()
     }
 
-    /// Whether a target's series is buffering its start's rows, the model's
-    /// own warm-up, and not waiting on [`Self::no_effect`].
+    /// Whether a target's series is buffering its start's rows before its
+    /// first try, the model's own warm-up: not waiting on
+    /// [`Self::no_effect`] or [`Self::not_converged`].
     pub fn starting(&self) -> bool {
-        self.series.iter().any(|s| !s.started && !s.no_effect())
+        self.series.iter().any(|s| s.warming())
+    }
+
+    /// Whether a target's series waits because its last try's fit was not
+    /// at its optimum by its Newton decrement inside the set (or its null
+    /// model's was not), or no fit had a finite likelihood, so it buffers
+    /// more rows.
+    pub fn not_converged(&self) -> bool {
+        self.series.iter().any(|s| s.not_converged())
     }
 
     /// Whether a target's series waits because its start's fit did not

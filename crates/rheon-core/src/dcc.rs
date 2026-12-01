@@ -578,7 +578,16 @@ impl Dcc {
     /// Whether the model holds rows for a start, its own or its margins',
     /// and is not waiting on [`Self::no_effect`].
     pub fn starting(&self) -> bool {
-        !self.stage.started && !self.no_effect()
+        !self.stage.started && !self.no_effect() && !self.not_converged()
+    }
+
+    /// Whether the correlation's stage waits because a margin's start's fit
+    /// was not at its optimum, so it buffers more rows
+    /// ([`Garch::not_converged`]).
+    pub fn not_converged(&self) -> bool {
+        !self.stage.started
+            && !self.no_effect()
+            && self.margins.as_ref().is_some_and(Garch::not_converged)
     }
 
     /// Whether a fit is withheld because its rows did not identify it: the

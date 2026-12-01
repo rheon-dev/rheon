@@ -733,6 +733,23 @@ class TestInvariants:
         assert not set(own) & set(shared), shared
         assert categories("g") == shared + own
 
+    def test_a_garch_or_dcc_specs_enum_holds_not_converged(self):
+        # a start waiting on a fit not at its optimum names it (review 584,
+        # M3-10), at gmm's code for it; neither names gmm's other reason
+        df = frame(30).with_columns(r=pl.col("y"))
+        g = rp.spec.garch("v", targets=["r"])
+        c = rp.spec.dcc("c", targets=["y", "x0"], margins="garch")
+        out = rp.ModelBank([spec(), g, c]).fit_predict(df)
+
+        def categories(name: str) -> list[str]:
+            (dtype,) = [f.dtype for f in out.schema[name].fields if f.name == "withheld_reason"]
+            assert isinstance(dtype, pl.Enum), dtype
+            return dtype.categories.to_list()
+
+        shared = categories("m")
+        assert categories("v") == shared + ["not_converged"]
+        assert categories("c") == shared + ["not_converged"]
+
     def test_field_order_and_names(self):
         s = spec(coef_every=1, emit_error_inflation=True)
         assert rp.spec.output_fields(s) == [

@@ -224,6 +224,23 @@ impl Series {
         !self.started && self.theta.iter().all(|v| v.is_finite())
     }
 
+    /// Whether the series waits because its last try's fit was not at its
+    /// optimum (its decrement inside the set, or its null's, past
+    /// [`super::fit::SOUND_DECREMENT`]), or none had a finite likelihood:
+    /// tried, not started, and holding no withheld fit. More rows are what
+    /// it waits for, as in the warm-up, but the cause is the fit's, so it is
+    /// named apart (review 584, M3-10): an EGARCH whose optimum lies on the
+    /// guard's boundary can wait so for the whole stream.
+    pub fn not_converged(&self) -> bool {
+        !self.started && self.refits > 0 && !self.no_effect()
+    }
+
+    /// Whether the series is buffering its start's rows before its first
+    /// try, the model's own warm-up.
+    pub fn warming(&self) -> bool {
+        !self.started && self.refits == 0
+    }
+
     /// Fit the buffered rows. A fit whose likelihood-ratio statistic
     /// against constant variance is under the form's cut
     /// ([`super::fit::identified`]), or whose inputs are collinear, is

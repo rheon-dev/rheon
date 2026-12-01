@@ -609,6 +609,18 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "`not_separated` for the condition that failed"
     ),
     ("gmm", "p_<j>"): ("component `<j>`'s responsibility for the row, from 0; they sum to 1"),
+    ("garch", "withheld_reason"): (
+        "why the row's predictions are null, as for every model, and one reason only a "
+        "`garch` or `dcc` spec's `Enum` holds besides `gmm`'s, after the shared ones: "
+        "`not_converged`, a start whose fit is not at its optimum by its Newton decrement, "
+        "so it buffers more rows"
+    ),
+    ("dcc", "withheld_reason"): (
+        "why the row's predictions are null, as for every model, and one reason only a "
+        "`garch` or `dcc` spec's `Enum` holds besides `gmm`'s, after the shared ones: "
+        "`not_converged`, a margin's start whose fit is not at its optimum by its Newton "
+        "decrement, so it buffers more rows"
+    ),
 }
 
 #: A model whose rule for a stem differs from `ALSO_NULL`'s.
@@ -779,7 +791,8 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "precedence, so the first that applies is the one named. `below_warm_rows` is the "
         "model's own warm-up, the rows "
         "`kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for "
-        "a target's start, the rows a `holt` heuristic start holds, in a `kalman` fit "
+        "a target's start before its first try, the rows a `holt` heuristic start holds, in a "
+        "`kalman` fit "
         "standardized with no intercept, the rows before "
         "any of a target's coefficients is sized, and the rows before `deco`'s standardizer "
         "holds more than five effective rows, while it has no level. `ill_conditioned` is an "
@@ -788,8 +801,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`unstable_rate` is an `sgd` target whose learning rate is past its stability bound: its "
         "recent steps' gains have a mean square above twice their mean, so each step grows its "
         "own row's residual and the fit diverges. `not_identified` is a `garch` start whose rows "
-        "do not yet tell its variance process from a constant variance, so it buffers more, or "
-        "a `hawkes` fit its events do not identify. "
+        "do not yet tell its variance process from a constant variance, or do not yet localize "
+        "its parameters inside their ranges, so it buffers more, or a `hawkes` fit its events "
+        "do not identify. "
         "`scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' "
         "scale ratio moved inside it, so its `flag` is null. `not_separated` is a `pca` component "
         "the data does not yet tell apart from a neighbor: the test of the equality of their two "

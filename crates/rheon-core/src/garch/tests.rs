@@ -1473,7 +1473,7 @@ fn a_start_waits_on_its_evidence_bounded_by_the_cap_alone() {
 /// A fit short of its optimum is never stepped from (review W13, A2, for
 /// `garch`): a FIGARCH fitted to a GARCH series is not at its optimum by
 /// its decrement at 2,000 rows nor at the 2,485 the cap holds after them,
-/// so it waits, as the start's own warm-up and not `not_identified`, and
+/// so it waits, as `not_converged` and not `not_identified`, and
 /// starts only from a fit at its optimum. Before, a start whose cap could
 /// not hold twice its rows stepped from the fit it had.
 #[test]
@@ -1485,7 +1485,11 @@ fn a_fit_short_of_its_optimum_is_never_stepped_from() {
         let out = m.step(&[], &[Some(*y)], 1.0, 1.0);
         assert!(out.pred[0].is_nan(), "{t}");
         assert!(!m.started()[0], "{t}");
-        assert!(m.starting() && !m.no_effect(), "{t}");
+        // the warm-up until its first try; after it, `not_converged`
+        // (review 584, M3-10)
+        assert_eq!(m.starting(), t < 1999, "{t}");
+        assert_eq!(m.not_converged(), t >= 1999, "{t}");
+        assert!(!m.no_effect(), "{t}");
     }
     let (refits, sound) = m.start_report()[0];
     assert_eq!((refits, sound), (2, false));

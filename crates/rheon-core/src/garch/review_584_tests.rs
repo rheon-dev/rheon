@@ -204,3 +204,45 @@ fn m3_5_an_egarch_whose_leverage_passes_its_magnitude_is_fitted_off_the_old_face
     assert!(th[1] + th[2] < -0.02, "α + γ = {}: {th:?}", th[1] + th[2]);
     assert!(m.invertibility()[0] < 0.0);
 }
+
+/// A GJR series (`γ = 0` is a GARCH) of `n` rows after 500 discarded,
+/// normal innovations scaled by `scale`.
+fn gjr_series(theta: [f64; 4], n: usize, seed: u64, scale: f64) -> Vec<f64> {
+    let mut s = seed;
+    let (w, a, g, b) = (theta[0], theta[1], theta[2], theta[3]);
+    let mut v = w / (1.0 - a - 0.5 * g - b);
+    let mut e: f64 = 0.0;
+    let mut out = Vec::with_capacity(n);
+    for t in 0..n + 500 {
+        v = w + (a + if e < 0.0 { g } else { 0.0 }) * e * e + b * v;
+        e = v.sqrt() * normal(&mut s);
+        if t >= 500 {
+            out.push(e * scale);
+        }
+    }
+    out
+}
+
+/// M3-10: a start that waits because its fit is not at its optimum says so,
+/// `not_converged`, and not that it is warming up: a FIGARCH fitted to a
+/// GARCH series is short of its optimum at each try (2,000 rows, then the
+/// 2,485 the cap holds). Before the first try it is the warm-up.
+#[test]
+fn m3_10_a_start_short_of_its_optimum_waits_as_not_converged() {
+    let c = GarchCfg {
+        truncation: Some(100),
+        warm_rows: 2000,
+        max_state_bytes: Some(40_000),
+        ..one(GarchVol::Figarch, GarchDist::Normal)
+    };
+    let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 4500, 18, 1.0);
+    let mut m = Garch::new(c).unwrap();
+    for (t, y) in ys.iter().enumerate() {
+        m.step(&[], &[Some(*y)], 1.0, 1.0);
+        let tried = t + 1 >= 2000;
+        assert_eq!(m.starting(), !tried, "{t}");
+        assert_eq!(m.not_converged(), tried, "{t}");
+        assert!(!m.no_effect(), "{t}");
+    }
+    assert_eq!(m.start_report()[0], (2, false));
+}
