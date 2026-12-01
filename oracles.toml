@@ -5415,8 +5415,8 @@ n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y0_q01_ratio"]
 ideal = 1.0
-worst = 0.9634574
-p95 = 0.9642694
+worst = 0.943638
+p95 = 0.944843
 n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y0_q99_ratio"]
@@ -5433,8 +5433,8 @@ n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y1_q01_ratio"]
 ideal = 1.0
-worst = 0.9654968
-p95 = 0.9701017
+worst = 0.94531
+p95 = 0.950016
 n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y1_q99_ratio"]
@@ -11027,6 +11027,38 @@ to = 0.06
 date = 2026-11-29
 reason = "a case that moves with the runner's CPU: arch's own fits decide which of the 380 cases of the wait grid are clear (a statistic 0.5 or more from the cut, its fit in the bank's set), and the bank does not enter the count; two CI runs of the same code read 0.902632 (343 clear, run 46296847878) and 0.9 (342 clear, run 46328519361), 2.7% apart in the gap from 1, a fit at the persistence margin falling either side of it with the runner's rounding; macOS arm64 reads 0.902632; 6% is twice that spread, as for the quantile fit at the median"
 changelog = "A case that moves with the runner's CPU has its own tolerance"
+
+[[raised]]
+key = "second_opinion_grids.kalman_share_p_se.y0_q01_ratio.worst"
+from = 0.9634574
+to = 0.943638
+date = 2026-12-01
+reason = "the noise estimate is the model's (review 584, M1-2): the EW mean of e^2/(z'Pz+1/w), a row counting once, in place of the EW variance of the residuals, which read the noise too large by the mean leverage. The standard errors' median ratio to each target's own filterpy filter moved from 1.044/1.040 (worst, y0/y1) to 0.969/0.973 and the 99% quantile from 1.096/1.084 to 1.072/1.061, closer to 1; the 1% quantile, whose ratio the leverage's excess had held up, moves from 0.963/0.965 to 0.944/0.945 (darwin-arm64), the estimate's own spread over the about 1,440 rows its EW mean weighs. The largest gap of the three quantiles falls, 0.096 to 0.072"
+changelog = "noise estimate is the model's noise, and a weight is a"
+
+[[raised]]
+key = "second_opinion_grids.kalman_share_p_se.y0_q01_ratio.p95"
+from = 0.9642694
+to = 0.944843
+date = 2026-12-01
+reason = "the noise estimate is the model's (review 584, M1-2): the EW mean of e^2/(z'Pz+1/w), a row counting once, in place of the EW variance of the residuals, which read the noise too large by the mean leverage. The standard errors' median ratio to each target's own filterpy filter moved from 1.044/1.040 (worst, y0/y1) to 0.969/0.973 and the 99% quantile from 1.096/1.084 to 1.072/1.061, closer to 1; the 1% quantile, whose ratio the leverage's excess had held up, moves from 0.963/0.965 to 0.944/0.945 (darwin-arm64), the estimate's own spread over the about 1,440 rows its EW mean weighs. The largest gap of the three quantiles falls, 0.096 to 0.072"
+changelog = "noise estimate is the model's noise, and a weight is a"
+
+[[raised]]
+key = "second_opinion_grids.kalman_share_p_se.y1_q01_ratio.worst"
+from = 0.9654968
+to = 0.94531
+date = 2026-12-01
+reason = "the noise estimate is the model's (review 584, M1-2): the EW mean of e^2/(z'Pz+1/w), a row counting once, in place of the EW variance of the residuals, which read the noise too large by the mean leverage. The standard errors' median ratio to each target's own filterpy filter moved from 1.044/1.040 (worst, y0/y1) to 0.969/0.973 and the 99% quantile from 1.096/1.084 to 1.072/1.061, closer to 1; the 1% quantile, whose ratio the leverage's excess had held up, moves from 0.963/0.965 to 0.944/0.945 (darwin-arm64), the estimate's own spread over the about 1,440 rows its EW mean weighs. The largest gap of the three quantiles falls, 0.096 to 0.072"
+changelog = "noise estimate is the model's noise, and a weight is a"
+
+[[raised]]
+key = "second_opinion_grids.kalman_share_p_se.y1_q01_ratio.p95"
+from = 0.9701017
+to = 0.950016
+date = 2026-12-01
+reason = "the noise estimate is the model's (review 584, M1-2): the EW mean of e^2/(z'Pz+1/w), a row counting once, in place of the EW variance of the residuals, which read the noise too large by the mean leverage. The standard errors' median ratio to each target's own filterpy filter moved from 1.044/1.040 (worst, y0/y1) to 0.969/0.973 and the 99% quantile from 1.096/1.084 to 1.072/1.061, closer to 1; the 1% quantile, whose ratio the leverage's excess had held up, moves from 0.963/0.965 to 0.944/0.945 (darwin-arm64), the estimate's own spread over the about 1,440 rows its EW mean weighs. The largest gap of the three quantiles falls, 0.096 to 0.072"
+changelog = "noise estimate is the model's noise, and a weight is a"
 
 [[retired]]
 key = "second_opinion_ets.holtwinters_known.add_add"
