@@ -67,8 +67,13 @@ impl DriftKind {
                 "max_state_bytes",
                 "range",
             ],
-            Self::Ddm => &["error_above", "warm_start", "drift_threshold"],
-            Self::Eddm => &["error_above", "warm_start", "beta"],
+            Self::Ddm => &[
+                "error_above",
+                "error_above_sigma",
+                "warm_start",
+                "drift_threshold",
+            ],
+            Self::Eddm => &["error_above", "error_above_sigma", "warm_start", "beta"],
             Self::Kswin => &[
                 "alpha",
                 "window_size",
@@ -119,9 +124,14 @@ pub struct DriftOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
     /// DDM's and EDDM's error: a residual whose size is past this, in the
-    /// target's units. Required.
+    /// target's units. This or `error_above_sigma` is required.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_above: Option<f64>,
+    /// DDM's and EDDM's error in multiples of the slot's scale: a residual
+    /// whose `|resid| / sigma` is past this, the same in any unit, as
+    /// Page-Hinkley and CUSUM read it; a row without a scale is unread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_above_sigma: Option<f64>,
     /// DDM's and EDDM's rows before a flag. Default 30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warm_start: Option<u64>,
@@ -175,6 +185,7 @@ impl DriftOptions {
             ("restart", self.restart.is_some()),
             ("max_state_bytes", self.max_state_bytes.is_some()),
             ("error_above", self.error_above.is_some()),
+            ("error_above_sigma", self.error_above_sigma.is_some()),
             ("warm_start", self.warm_start.is_some()),
             ("drift_threshold", self.drift_threshold.is_some()),
             ("beta", self.beta.is_some()),
@@ -187,6 +198,15 @@ impl DriftOptions {
         .filter(|(_, on)| *on)
         .map(|(k, _)| k)
         .collect()
+    }
+
+    /// What counts as an error: `error_above`, else `error_above_sigma`
+    /// (read in multiples of the scale), infinity for a kind that counts
+    /// none.
+    fn error_cut(&self) -> f64 {
+        self.error_above
+            .or(self.error_above_sigma)
+            .unwrap_or(f64::INFINITY)
     }
 
     fn adwin(&self) -> AdwinCfg {
@@ -257,12 +277,14 @@ impl Spec {
             DriftKind::Adwin => DriftDetector::Adwin(Adwin::new(o.adwin())),
             DriftKind::Kswin => DriftDetector::Kswin(Kswin::new(o.kswin())),
             DriftKind::Ddm => DriftDetector::Ddm(ErrorRate {
-                error_above: o.error_above.unwrap_or(f64::INFINITY),
+                error_above: o.error_cut(),
                 detector: Ddm::new(o.warm_start.unwrap_or(30), o.drift_threshold.unwrap_or(3.0)),
+                in_sigma: o.error_above_sigma.is_some(),
             }),
             DriftKind::Eddm => DriftDetector::Eddm(ErrorRate {
-                error_above: o.error_above.unwrap_or(f64::INFINITY),
+                error_above: o.error_cut(),
                 detector: Eddm::new(o.warm_start.unwrap_or(30), o.beta.unwrap_or(0.9)),
+                in_sigma: o.error_above_sigma.is_some(),
             }),
         })
     }
@@ -454,22 +476,33 @@ impl Spec {
                 }
             }
             DriftKind::Ddm | DriftKind::Eddm => {
-                match o.error_above {
-                    None => no.refuse(format!(
+                match (o.error_above, o.error_above_sigma) {
+                    (None, None) => no.refuse(format!(
                         "spec {name:?}: drift_kind {:?} counts errors, so drift_options must \
-                         say what an error is, but error_above is not set. Set error_above to \
-                         the size of residual past which a row is an error, in the target's \
-                         units: 0.5 for a probability of a 0/1 target, which makes an error a \
-                         misclassification.",
+                         say what an error is, but neither error_above nor error_above_sigma is \
+                         set. Set error_above to the size of residual past which a row is an \
+                         error, in the target's units (0.5 for a probability of a 0/1 target, \
+                         which makes an error a misclassification), or error_above_sigma to \
+                         that size in multiples of the residuals' scale, such as 3.",
                         kind.name()
                     )),
-                    Some(v) if !(v.is_finite() && v >= 0.0) => no.refuse(format!(
+                    (Some(_), Some(_)) => no.refuse(format!(
+                        "spec {name:?}: drift_options sets both error_above and \
+                         error_above_sigma, two ways to say what an error is. Leave one out."
+                    )),
+                    (Some(v), None) if !(v.is_finite() && v >= 0.0) => no.refuse(format!(
                         "spec {name:?}: drift_options' error_above must be finite and at least \
                          0, but it is {}. Set error_above to the size of residual past which a \
                          row is an error, in the target's units.",
                         num_label(v)
                     )),
-                    Some(_) => {}
+                    (None, Some(v)) if !(v.is_finite() && v >= 0.0) => no.refuse(format!(
+                        "spec {name:?}: drift_options' error_above_sigma must be finite and at \
+                         least 0, but it is {}. Set error_above_sigma to the residual's size \
+                         past which a row is an error, in multiples of the residuals' scale.",
+                        num_label(v)
+                    )),
+                    _ => {}
                 }
                 if let Some(v) = o.drift_threshold.filter(|v| !(v.is_finite() && *v > 1.0)) {
                     no.refuse(format!(

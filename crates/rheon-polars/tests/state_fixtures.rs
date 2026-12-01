@@ -1026,13 +1026,15 @@ fn reset_first() -> (Vec<u8>, DataFrame) {
 /// `bank_reset`'s stream, whose break at its middle each flags. Each kind
 /// is written under its name (`rheon_core::DriftDetector`): a CUSUM's sums,
 /// an ADWIN's window of several levels, a DDM's and an EDDM's counts behind
-/// their error cut, and a KSWIN's ring and generator, kept after a flag.
+/// their error cut (a DDM's also in multiples of the scale, `in_sigma`), and
+/// a KSWIN's ring and generator, kept after a flag.
 fn drift_kinds_specs() -> Vec<Spec> {
     [
         r#"{"name": "cusum", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 100.0, "emit_sigma": true, "emit_drift": true, "drift_kind": "cusum", "drift_delta": 0.25, "drift_threshold": 3.0}"#,
         r#"{"name": "adwin", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset", "drift_options": {"clock": 2, "max_buckets": 2, "max_width": 400}}"#,
         r#"{"name": "ddm", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "ddm", "drift_options": {"error_above": 0.15, "warm_start": 10}}"#,
         r#"{"name": "eddm", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "eddm", "drift_options": {"error_above": 0.15, "warm_start": 5, "beta": 0.95}}"#,
+        r#"{"name": "ddm_sigma", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "ddm", "drift_options": {"error_above_sigma": 1.0, "warm_start": 10}}"#,
         r#"{"name": "kswin", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "kswin", "drift_options": {"window_size": 40, "stat_size": 12, "alpha": 0.05, "seed": 7, "restart": false}}"#,
     ]
     .iter()
