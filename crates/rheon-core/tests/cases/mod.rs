@@ -5483,7 +5483,7 @@ pub fn all() -> Vec<Case> {
         // Student's t (PLAN 558, part 5): the first target's fit started
         // (its parameters, the anchor and trusted sums of its convergence
         // check, the moments and squared weights), the second, joined late,
-        // still on its moments with no fit.
+        // still buffering its start with no fit.
         case!(
             "dist_fit_t",
             "DistFit",
@@ -5518,9 +5518,9 @@ pub fn all() -> Vec<Case> {
         // Hansen's skewed t (PLAN 558, part 5): the first target's fit
         // started (its four parameters, the anchor and trusted sums of its
         // convergence check, the moments and squared weights), the second,
-        // joined late, still on its moments with no fit.
+        // joined late, still buffering its start with no fit.
         // PLAN 558 part 5: the GED fit, a target started and learning, the
-        // second joined late and still on its moments.
+        // second joined late and still buffering its start.
         case!(
             "dist_fit_ged",
             "DistFit",
@@ -5545,7 +5545,7 @@ pub fn all() -> Vec<Case> {
         ),
         // PLAN 558: Johnson's SU, the first target started (its four
         // parameters, the expected information at them, the anchor and the
-        // trusted sums), the second joined late and still on its moments.
+        // trusted sums), the second joined late and still buffering its start.
         case!(
             "dist_fit_johnsonsu",
             "DistFit",

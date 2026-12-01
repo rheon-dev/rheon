@@ -31,6 +31,13 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`dist_fit`'s likelihood families start at the maximum of their buffered
+  rows** (bounded by `max_state_bytes`), once it pins `ln scale` and its 95%
+  region fits the trust radius; Johnson's SU steps in mean and sd and both
+  it and the NIG test the normal first; `shape_unidentified` rows report the
+  normal's `loc`, `scale`; the GED's shortfall above ½ (PLAN 584 M5). Moves:
+  `dist_fit.*`.
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted

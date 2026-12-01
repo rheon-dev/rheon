@@ -292,11 +292,13 @@ fn ppf_tau(p: f64, g: &Grid) -> f64 {
 }
 
 /// The quantile at `p`.
+#[cfg(test)]
 pub(super) fn ppf(p: f64, theta: &Theta) -> f64 {
     Levels::of(theta).ppf(p)
 }
 
 /// The lower expected shortfall at level `α`: `E[y | y ≤ ppf(α)]`.
+#[cfg(test)]
 pub(super) fn lower_es(alpha: f64, theta: &Theta) -> f64 {
     Levels::of(theta).lower_es(alpha)
 }

@@ -2146,27 +2146,27 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("dcc_started", &["model", "Dcc", "stage", "nbar"]),
         // Schema 72, PLAN 558 part 5: `dist_fit`'s skewed t, a target's
         // started fit (its four parameters, the anchor and trusted sums of
-        // its convergence check, PLAN 584-pre) and a target still on its
-        // moments, under a fitted and a fixed location (the t's place,
+        // its convergence check, PLAN 584-pre) and a target still
+        // buffering its start, under a fitted and a fixed location (the t's place,
         // written empty before them, is held below).
         (
-            "dist_fit_skewt",
+            "dist_fit_skewt_heavy",
             &["model", "DistFit", "skewt", "0", "fit", "theta"],
         ),
         (
-            "dist_fit_skewt",
+            "dist_fit_skewt_heavy",
             &["model", "DistFit", "skewt", "0", "fit", "anchor"],
         ),
         (
-            "dist_fit_skewt",
+            "dist_fit_skewt_heavy",
             &["model", "DistFit", "skewt", "0", "fit", "g_t"],
         ),
         (
-            "dist_fit_skewt",
+            "dist_fit_skewt_heavy",
             &["model", "DistFit", "skewt", "0", "fit", "c_t"],
         ),
         (
-            "dist_fit_skewt",
+            "dist_fit_skewt_heavy",
             &["model", "DistFit", "skewt", "0", "fit", "w_t"],
         ),
         // PLAN 584-pre: the skewed t after a re-anchor.
@@ -2186,16 +2186,16 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ),
         (
             "dist_fit_skewt",
-            &["model", "DistFit", "skewt", "1", "start", "cand"],
+            &["model", "DistFit", "skewt", "0", "start", "wait"],
         ),
         (
             "dist_fit_skewt_floc",
-            &["model", "DistFit", "skewt", "1", "fit", "theta"],
+            &["model", "DistFit", "skewt", "1", "start", "rows"],
         ),
         // Schema 72, PLAN 558 part 5: `dist_fit`'s t, a target's started
         // fit (its parameters, the anchor and trusted sums of its
-        // convergence check, PLAN 584-pre) and a target still on its
-        // moments, under a fitted and a fixed location.
+        // convergence check, PLAN 584-pre) and a target still
+        // buffering its start, under a fitted and a fixed location.
         (
             "dist_fit_t",
             &["model", "DistFit", "t", "0", "fit", "theta"],

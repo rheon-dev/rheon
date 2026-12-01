@@ -249,10 +249,11 @@ impl Likelihood<3, 6> for GedLikelihood {
         vec![[0.0, 1.0, 0.0]]
     }
 
-    /// The density's cusp at `z = 0` for `ν ≤ 1`, the row within the
-    /// halving's smallest step of the location.
+    /// The density's cusp at `z = 0` for `ν ≤ 1`, the row inside the step's
+    /// span of the location: the step crosses it, as a row's update does
+    /// where it holds its location (`learn`).
     fn cusp(&self, y: f64, theta: &[f64; 3], step_loc: f64) -> bool {
-        theta[2] <= 1.0 && (y - theta[0]).abs() <= MIN_STEP * step_loc.abs()
+        theta[2] <= 1.0 && (y - theta[0]).abs() <= step_loc.abs()
     }
 }
 

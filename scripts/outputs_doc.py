@@ -114,7 +114,8 @@ MEANING: dict[str, str] = {
     "withheld_reason_<t>": (
         "why `<t>`'s fit reports nothing on this row: `no_weight`, `min_weight` or "
         "`degenerate_variance` (a scale of 0); under every family but the normal, "
-        "`not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`; "
+        "`not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`, "
+        "then the normal's fit (the mean and standard deviation); "
         "and `infinite` where the fit reports but a value of it is past the float range "
         "(the t's shortfall at `df_<t>` 1, where its tail has no mean; a quantile at a level so "
         "near 0 or 1 that it overflows; a log score so far out on a thin tail that it is below "

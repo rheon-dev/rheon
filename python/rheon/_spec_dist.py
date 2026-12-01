@@ -67,9 +67,9 @@ def dist_fit(
         between -0.99 and 0.99, 0 the t and above 0 a longer right tail;
         or ``"ged"``, the generalized error distribution (``scipy.stats.gennorm``)
         with ``loc`` the mean, ``scale`` scipy's ``scale`` (the density's, not
-        the standard deviation) and ``nu_<t>`` its shape (``nu = 2`` the normal,
-        ``nu = 1`` the Laplace), fitted by the same guarded Fisher scoring as
-        the t; or ``"johnsonsu"``, Johnson's SU as ``scipy.stats.johnsonsu``
+        the standard deviation, which at ``nu = 2`` is ``scale / √2``) and
+        ``nu_<t>`` its shape (``nu = 2`` the normal, ``nu = 1`` the Laplace);
+        or ``"johnsonsu"``, Johnson's SU as ``scipy.stats.johnsonsu``
         has it, with ``loc`` and ``scale`` scipy's (not the mean and standard
         deviation), ``gamma_<t>`` its skew (scipy's ``a``; 0 symmetric, above 0
         a longer left tail) and ``delta_<t>`` its tail (scipy's ``b``, between
@@ -140,8 +140,11 @@ def dist_fit(
         likelihood than noise alone would put it), which nulls every field,
         and ``shape_unidentified`` (the tail, and under ``"skewt"``,
         ``"johnsonsu"`` and ``"nig"`` the skew with it, cannot yet be told
-        from the normal's), which nulls every
-        field but ``loc_<t>`` and ``scale_<t>``. Under every family,
+        from the normal's), which nulls every field but ``loc_<t>`` and
+        ``scale_<t>``, and those two are then the normal's fit, the weighted
+        mean (``floc`` under it) and standard deviation: a family's own
+        ``loc`` and ``scale`` cannot be read without the shape the row does
+        not report. Under every family,
         ``infinite`` where the fit reports but a value of it is past the
         float range, which nulls that value alone: the t's shortfall at
         ``df_<t>`` 1, where its tail has no mean; a quantile at a level so
@@ -206,17 +209,20 @@ def dist_fit(
         log f(y) = -ln B(df/2, ½) - ½ ln df - ln scale - ((1 + η) / (2η)) ln(1 + u)
 
     and the fit is the maximum of ``Σ ω_i log f(y_i)`` over ``θ = (loc, ln
-    scale, η)``, ``η`` between 0 and 1, taken one row at a time. It starts
-    from the method of moments, with ``κ`` the weighted excess kurtosis:
-
-    .. code-block:: text
-
-        η₀ = κ / (4κ + 6)  (df = 4 + 6/κ) where κ > 0, else 0
-        loc₀ = the weighted mean (floc where it is given)
-        scale₀ = √(c (1 - 2η₀))
-
-    on the first row whose moments pin ``ln scale`` to a standard error of
-    1/4 by the t's own information, about 19 rows of equal weight. Each row
+    scale, η)``, ``η`` between 0 and 1, taken one row at a time. Until it
+    starts, each row's value and weight are kept, 16 bytes a row. Its start
+    is the maximum of the weighted likelihood of those rows, by Fisher
+    scoring from their weighted median and median absolute deviation with
+    the normal's tail, taken on the first row at which two precisions of
+    that maximum hold: its information pins ``ln scale`` to a standard error
+    of 1/4, and its 95% region, ``χ²_p(0.95) Σω²/W²`` in its information's
+    metric over its ``p`` free coordinates, lies inside 0.2, the radius over
+    which the convergence check below trusts a quadratic. That is 30 to 40
+    rows of equal weight, more under a heavy tail, a short memory or
+    unequal weights, and the rows are then let go. A start from moments
+    would read a kurtosis a heavy tail does not have, or one wild row owns:
+    a value of 1,000 among the first rows of a t(4) stream left every later
+    row ``not_converged``, where from the maximum none was. Each row
     after it, of weight ``w``, with ``W`` the weight before it at the row's
     decay and ``I(θ)`` the t's expected information per unit weight (which
     depends on ``scale`` and ``η`` alone), moves the fit to
@@ -263,21 +269,11 @@ def dist_fit(
     ``scipy.stats.t`` has it: near ``df = 2`` the standard deviation and
     the tail are nearly one direction of the likelihood, and a step on ``ln
     scale`` there could move it far for almost nothing, where a step on
-    ``ln s`` is the t's. It starts from the method of moments, the skew
-    left to the likelihood:
-
-    .. code-block:: text
-
-        loc₀ = the weighted mean (floc where it is given)
-        scale₀ = the weighted standard deviation (about floc under it)
-        η₀ = κ / (4κ + 6) where κ > 0, else 0,    λ₀ = 0
-
-    on the first row whose moments pin both ``ln scale`` and ``λ`` to a
-    standard error of 1/4 by the skewed t's information, about 35 rows of
-    equal weight. The weighted skewness is not matched: on so few rows it
-    is noisy, and the family's skewness rises slowly in ``λ``, so the
-    matched skew lands far out and the fit spends half-lives walking back
-    from it. Each row after it moves the fit to the same ``θ'`` as the
+    ``ln s`` is the t's. It starts as the t does, from the maximum of its
+    buffered rows, the normal (``η = λ = 0``) its first guess, once that
+    maximum pins both ``ln scale`` and ``λ`` to a standard error of 1/4 and
+    its 95% region lies inside the trust radius: 40 to 50 rows of equal
+    weight. Each row after it moves the fit to the same ``θ'`` as the
     t's, with ``I(θ)`` the skewed t's expected information, which is
     closed, found as the t's is, by Newton's method on the row's observed
     information, also closed. From the fit, with ``G`` the distribution function
@@ -300,11 +296,40 @@ def dist_fit(
     ``κ = √(1 - 2η)`` and ``t_df`` the standard t's density, ``P(m) = -κ
     (1 + η τ²) / (1 - η) t_df(τ)`` at ``τ = m / κ``.
 
-    Near the bound of the skew the fit converges slowly, and the rows it has
-    not converged on are withheld as ``not_converged``. On Hansen streams with
-    ``df = 5``, over 10 streams of 6,000 rows at a half-life of 1,500, that was
-    21% of rows at ``lambda = 0.95``, 42% at 0.98 and 46% at 0.99. At 0 it was
-    3%. Those rows report no fit; ``withheld_reason_<t>`` says so.
+    Under ``family="ged"``, with ``z = (y - loc) / scale``, ``ν`` the shape
+    and ``g = 1/ν``, the log density is
+
+    .. code-block:: text
+
+        log f(y) = ln ν - ln 2 - ln scale - ln Γ(g) - |z|^ν
+
+    whose ``|z|^ν`` is a gamma variable of shape ``g``, so its scores and
+    expected information are closed (in digamma and trigamma functions of
+    ``g``). The fit is the maximum of ``Σ ω_i log f(y_i)`` over ``θ = (loc,
+    ln scale, ν)``, ``ν`` between 0.55 and 200 (the location's information
+    diverges at ``ν = ½``), taken one row at a time by Fisher scoring in the
+    metric of the expected information. It starts as the t does, from the
+    normal's shape ``ν = 2`` at the buffered rows' median and median
+    absolute deviation. For ``ν`` at most 1 the density has a cusp at ``z =
+    0``, where the location's score takes every value: a row whose update
+    stops on its own cusp adds the score the first-order condition picks,
+    the prior's pull, to the convergence check's sum. From the fit, with
+    ``P`` and ``Q`` the regularized lower and upper incomplete gamma
+    functions:
+
+    .. code-block:: text
+
+        q_p    = loc - scale (Q⁻¹(g, 2p))^g          where p < ½
+               = loc + scale (Q⁻¹(g, 2(1 - p)))^g    otherwise
+        pit    = ½ Q(g, |z|^ν)                       where z < 0
+               = 1 - ½ Q(g, |z|^ν)                   otherwise
+        es_α   = loc - scale Γ(2g) Q(2g, t_c) / (2α Γ(g))
+        t_c    : Q(g, t_c) = 2α where α ≤ ½, 2(1 - α) otherwise
+        log_score = log f(y)
+
+    Its shape is identified while the Wald statistic ``(ν - 2)² / Var(ν)``,
+    ``Var(ν) = [(W I(θ))⁻¹]_νν Σω²/W``, is above 3.8415: ``ν = 2`` is inside
+    the parameters, so the law is ``χ²₁``, whose 95% quantile that is.
 
     Under ``family="johnsonsu"``, with ``z = (y - loc) / scale`` and ``u = γ
     + δ asinh(z)``, a standard normal under the model, the log density is
@@ -313,18 +338,33 @@ def dist_fit(
 
         log f(y) = ln δ - ln scale - ½ ln(1 + z²) - ½ u² - ½ ln 2π
 
-    and the fit is the maximum of ``Σ ω_i log f(y_i)`` over ``θ = (loc, ln
-    scale, γ, ln δ)``, ``δ`` between 0.25 and 100, taken one row at a time as
-    the t's, by Fisher scoring in the metric of the expected information at
-    the fit before the row. That information has no closed form; it is the
-    mean outer product of the scores over ``u``, by the trapezoidal rule on
-    ``[-9, 9]`` at a step of ``min(½, δ/2)``, whose error falls as ``exp(-π²
-    δ / step)``. It starts at ``γ₀ = 0``, ``δ₀ = 2`` (an excess kurtosis of
-    1.5) with the normal's mean and variance, ``loc₀`` the weighted mean and
-    ``scale₀ = √(2c / (e^{2/δ₀²} - 1))``, on the first row whose moments pin
-    ``ln scale`` to a standard error of 1/4 with the shape held. From the
-    fit, with ``Φ`` the standard normal's distribution function, all
-    closed:
+    and the fit is the maximum of ``Σ ω_i log f(y_i)``, ``δ`` between 0.25
+    and 100, taken one row at a time by Fisher scoring in the metric of the
+    expected information at the fit before the row. It steps in ``φ =
+    (mean, ln sd, Ω, ln δ)``, ``Ω = γ/δ`` between -10 and 10 (past which the
+    family is all but its one-sided log-normal limit; the mean is ``loc``
+    itself under ``floc``), with ``ε = 1/δ²`` and ``E = e^ε``:
+
+    .. code-block:: text
+
+        v = ½ (E - 1)(E cosh 2Ω + 1),    μ₀ = -√E sinh Ω
+        scale = sd / √v,    γ = Ω δ,    loc = mean - scale μ₀
+
+    In scipy's ``(loc, ln scale, γ, ln δ)`` the location and the skew, and
+    the scale and the tail, move the mean and the standard deviation
+    together, and toward the normal the information is all but singular
+    along a curved ridge: one ordinary row of a normal stream once threw the
+    fit down it for good. The information has no closed form; it is the mean
+    outer product of the scores over ``u``, each node's scores taken to
+    ``φ`` before the product, by the trapezoidal rule on ``[-9, 9]`` at a
+    step of ``min(½, δ/2)``, whose error falls as ``exp(-π² δ / step)``. It
+    starts as the t does, from the maximum of its buffered rows (``Ω = 0``,
+    ``δ = 2`` its first guess's shape), and only once the score test below
+    rejects the normal (before that its likelihood has no interior maximum
+    to start at) and the maximum is off the edges of ``Ω`` and ``δ``, each a
+    limit of the family (the normal at ``δ = 100``, an excess kurtosis of
+    about ``e⁶⁴`` at 0.25) rather than a fit of it. From the fit, with ``Φ`` the standard normal's
+    distribution function, all closed:
 
     .. code-block:: text
 
@@ -334,10 +374,6 @@ def dist_fit(
         a      = Φ⁻¹(α)
         log_score = log f(y)
 
-    On a stream the normal fits, the likelihood is flat along the ridge to
-    the normal at ``δ → ∞``, and the tail drifts slowly along it; the rows
-    it drifts on are ``not_converged``.
-
     Under ``family="nig"``, with ``x = (y - loc) / scale``, ``q = √(1 + x²)``
     and ``ζ = √(a² - b²)``, the log density is
 
@@ -346,20 +382,21 @@ def dist_fit(
         log f(y) = ln a - ln π - ln scale + ln K₁(a q) - ln q + ζ + b x
 
     with ``K₁`` the modified Bessel function of the second kind of order 1.
-    The fit steps in ``φ = (mean, ln sd, τ₀, ln ζ)``, ``τ₀ = asinh(b/ζ)`` and
-    ``ζ`` between 0.01 and 10,000 (the mean is ``loc`` itself under
-    ``floc``), as Johnson's SU's. In scipy's ``(loc, scale, b, ζ)`` the
+    The fit steps in ``φ = (mean, ln sd, τ₀, ln ζ)``, ``τ₀ = asinh(b/ζ)``
+    between -10 and 10 (``b/a = tanh τ₀``; past 10 the family is all but its
+    inverse Gaussian limit) and ``ζ`` between 0.01 and 10,000 (the mean is
+    ``loc`` itself under ``floc``), as Johnson's SU's. In scipy's ``(loc, scale, b, ζ)`` the
     location and the skew, and the scale and the tail, move the mean and the
     standard deviation together, and the information is all but singular
     as ``ζ`` grows toward the normal: a row's step there ran ``b`` and
-    ``loc`` off along that ridge. It starts at ``b₀ = 0``, ``ζ₀ = 2`` (an
-    excess kurtosis of 1.5) with the normal's mean and standard deviation.
-    No closed form exists for its distribution function, quantile,
-    shortfall or expected information: each is an integral of the density
-    in ``τ = asinh x``, where it falls doubly exponentially from its mode,
-    by ten-point Gauss-Legendre on panels of width ``min(1, 2/√ζ)``; the
-    quantile is Newton's method on the log of the tail's integral. Its
-    checks are Johnson's SU's.
+    ``loc`` off along that ridge. It starts as Johnson's SU does, ``b = 0``
+    and ``ζ = 2`` its first guess's shape. No closed form exists for its
+    distribution function, quantile, shortfall or expected information:
+    each is an integral of the density in ``τ = asinh x``, where it falls
+    doubly exponentially from its mode, by ten-point Gauss-Legendre on
+    panels of width ``min(1, 2/√ζ)``; the quantile is Newton's method on the
+    log of the tail's integral, solved once a row for a level both a
+    quantile and a shortfall ask. Its checks are Johnson's SU's.
 
     .. rubric:: Example
 
@@ -410,16 +447,24 @@ def dist_fit(
     of the mean that rounding leaves out and its second moment, and the
     shared weight and clock: 32 bytes a target, whatever the stream's
     length or the levels asked for. Under ``family="t"`` each target keeps
-    19 more: the sum of its squared weights, its third and fourth moments,
-    ``θ`` (3), and the convergence check's anchor (3), trusted gradient (3),
-    curvature (6) and weight, another 152 bytes. Under ``family="skewt"``,
-    26 more, the same with ``θ``, the anchor and the gradient of 4 and the
-    curvature of 10: another 208 bytes.
-    Under ``family="johnsonsu"``, 34 more: the sum of its squared weights,
-    its third and fourth moments, ``θ`` (4), the expected information at it
-    (10), and the convergence check's anchor (4), trusted gradient (4),
-    curvature (10) and weight: another 272 bytes. Under ``family="nig"``,
-    the same 34: another 272 bytes.
+    17 more: the ratio ``Σω²/W²`` of its weights, ``θ`` (3), and the
+    convergence check's anchor (3), trusted gradient (3), curvature (6) and
+    weight, another 136 bytes; ``family="ged"`` the same 136. Under
+    ``family="skewt"``, 24 more, the same with ``θ``, the anchor and the
+    gradient of 4 and the curvature of 10: another 192 bytes. Under
+    ``family="johnsonsu"`` or ``"nig"``, 36 more: the weights' ratio, the
+    standardized skewness and kurtosis, ``θ`` (4), the expected information
+    at it (10), and the convergence check's anchor (4), trusted gradient
+    (4), curvature (10) and weight: another 288 bytes. Before its start,
+    each target of a family fitted by likelihood also keeps its buffered
+    rows, 16 bytes a row, and the last try's maximum (3 or 4 numbers): at
+    most its share of the spec's ``max_state_bytes`` (256 KB a group unless
+    set), the oldest row leaving as each new one comes once it is reached.
+    A row whose weight the decay has taken under ``2⁻⁵³`` of the buffer's
+    is let go, so under a decay the buffer holds no more than about 53
+    half-lives of rows; Johnson's SU and the normal inverse Gaussian, which
+    wait on the score test, can hold that bound on a stream the normal
+    fits.
 
     **The t's checks.** Its fit reports once it is near the maximum of the
     whole weighted likelihood: the trusted-share decrement. The Newton
@@ -459,9 +504,10 @@ def dist_fit(
     ``df`` as infinity.
 
     **Johnson's SU's and the normal inverse Gaussian's checks** are the
-    t's trusted-share decrement, each row's curvature held at the fit it was
-    learned at, but for the shape. Its shape is
-    identified by the score test of the normal: the normal is the family's
+    t's trusted-share decrement, each row's curvature its expected
+    information and moving with the fit as the t's does, read only once the
+    shape is identified. Its shape is identified first, by the score test
+    of the normal: the normal is the family's
     limit at ``δ → ∞`` (the normal inverse Gaussian's at ``ζ → ∞``), not a
     point of its parameters, so no Wald test on
     ``θ`` has it for its null. With ``S`` the weighted skewness and ``K`` the
@@ -469,7 +515,26 @@ def dist_fit(
     statistic ``n (S²/6 + max(K, 0)²/24)`` (Jarque and Bera, 1980, one-sided
     in the kurtosis, which the family does not take below the normal's) has
     the law ``½χ²₁ + ½χ²₂`` under the normal, whose 95% quantile, 5.1384, it
-    must pass.
+    must pass. While it does not, the row is ``shape_unidentified`` whatever
+    the four-parameter fit's standing: on data the normal fits, that fit has
+    no interior maximum to converge to, and the normal's own fit, exact from
+    the moments, is what the row reports. The moments are kept as the
+    standardized skewness and kurtosis, updated in their ratios to the new
+    variance, so a value past ``10⁷⁷``, whose fourth power is past the float
+    range, leaves them finite and decays out of them as any row does.
+
+    **A short memory.** At a half-life of about 20 rows, the weight's
+    ``W²/Σω²`` stays near 58 rows, and sampling noise alone moves a fit by
+    about the trust radius: on t(4) streams at that half-life the t withheld
+    8% to 14% of its rows as ``not_converged``, the skewed t 22% to 28%,
+    the GED 58% to 65%, Johnson's SU 70% to 74% and the normal inverse
+    Gaussian 14% to 26% (four streams each; a start's four coordinates need
+    about 47 rows of weight for their region to fit the trust radius). At a
+    half-life of 200 rows it was 0% to 4% for the t, the skewed t and
+    Johnson's SU and the GED 12% to 45%; the normal inverse Gaussian 0% to
+    4% on three streams and nearly every row on the fourth, whose start,
+    from rows that happened to look skewed, was a fit near the family's
+    inverse Gaussian limit that the rows after it did not move it from.
     """
     model: dict[str, Any] = {
         "type": "dist_fit",
