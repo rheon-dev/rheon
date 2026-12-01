@@ -2819,6 +2819,8 @@ fn bars_cfg(name: &str) -> BarsConfig {
             bar_agg(AggKind::Sum, Some("n"), "sn"),
             bar_agg(AggKind::Count, Some("p"), "np"),
             bar_agg(AggKind::Len, None, "rows"),
+            bar_agg(AggKind::NanMax, Some("x"), "nhi"),
+            bar_agg(AggKind::Sum, Some("big"), "sbig"),
         ],
         call: [("clock".to_string(), "t".to_string())]
             .into_iter()
@@ -2911,7 +2913,9 @@ fn bars_input(name: &str) -> (DataFrame, usize) {
                 1.0,
             ];
             let n: Vec<i32> = (0..12).map(|i| i * 7 - 30).collect();
-            let df = df!("t" => t, "q" => q, "p" => p, "x" => x, "n" => n).unwrap();
+            // Past 2^1020 by the open bar's second row: a plain double.
+            let big = [1.5e307; 12];
+            let df = df!("t" => t, "q" => q, "p" => p, "x" => x, "n" => n, "big" => big).unwrap();
             (df, 5)
         }
         "bars_by" => {

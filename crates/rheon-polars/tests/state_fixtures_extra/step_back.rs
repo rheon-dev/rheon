@@ -402,8 +402,10 @@ fn the_step_back_skip_fixtures_freeze_their_forms() {
     );
     assert!(
         bars.iter().any(|(p, v)| {
-            p.starts_with(".skipped_step_back.") && v.as_u64().is_some_and(|n| n > 0)
+            p.starts_with(".groups.")
+                && p.ends_with(".skipped")
+                && v.as_u64().is_some_and(|n| n > 0)
         }),
-        "bars_step_back_skip missing non-empty skipped_step_back"
+        "bars_step_back_skip missing a group's skip count"
     );
 }

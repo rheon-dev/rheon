@@ -722,23 +722,10 @@ impl RefreshTime {
                     .to_string(),
             );
         }
-        if file.skip_step_back != skip_step_back {
-            let was = if file.skip_step_back { "skip" } else { "error" };
-            let now = if skip_step_back { "skip" } else { "error" };
-            return Err(format!(
-                "rp.stream.refresh_time: the state was saved with on_step_back = {was:?}, but \
-                 this call gives {now:?}. Give on_step_back = {was:?}, as the state was saved, or \
-                 leave out load_state to start over."
-            ));
-        }
-        if !file.skip_step_back && !file.skipped_step_back.is_empty() {
-            return Err(
-                "rp.stream.refresh_time: the state is damaged: it records skipped step-back rows \
-                 under on_step_back=\"error\". Load an undamaged copy of the state file, or leave \
-                 out load_state to start over."
-                    .to_string(),
-            );
-        }
+        // The policy for a step back shapes nothing in the state but the
+        // skip counts, so a state saved under either goes on under the
+        // other, its counts kept (review 584, P4b-8): a day that failed on
+        // a late row reruns from the day before's state under "skip".
         let mut rt = Self::new(names, pairs)?
             .with_age(age)
             .with_skip_step_back(skip_step_back);
@@ -2545,10 +2532,11 @@ mod tests {
         );
     }
 
-    /// STATE-3: `on_step_back` mismatch and malformed `skipped_step_back`
-    /// tables in a refresh_time state file are refused cleanly.
+    /// STATE-3: malformed `skipped_step_back` tables in a refresh_time
+    /// state file are refused cleanly; review 584, P4b-8: a state loads
+    /// under either `on_step_back`, its counts kept.
     #[test]
-    fn damaged_step_back_state_and_policy_mismatch_are_refused() {
+    fn damaged_step_back_state_is_refused_and_either_policy_loads() {
         let df = df!(
             "g" => ["g1", "g1", "g1", "g1"],
             "s" => ["a", "b", "a", "b"],
@@ -2570,10 +2558,17 @@ mod tests {
         assert_eq!(rt.total_skipped_step_back(), 1);
         let bytes = rt.save_bytes().unwrap();
 
-        // Policy mismatch on load.
-        let e = RefreshTime::load_bytes_with_options(&bytes, ab(), false, true, false, false)
-            .unwrap_err();
-        assert!(e.contains("on_step_back"), "{e}");
+        // Either policy loads, the counts kept.
+        let r =
+            RefreshTime::load_bytes_with_options(&bytes, ab(), false, true, false, false).unwrap();
+        assert_eq!(r.total_skipped_step_back(), 1);
+        let plain = RefreshTime::new(ab(), false).unwrap();
+        let mut plain = plain;
+        let _ = plain.feed(&df.slice(0, 2), &cols).unwrap();
+        let saved = plain.save_bytes().unwrap();
+        assert!(
+            RefreshTime::load_bytes_with_options(&saved, ab(), false, true, false, true).is_ok()
+        );
 
         let reseal = |mut f: RefreshFile, grouped: bool, skip: bool| -> String {
             f.checksum = Some(crate::checksum::Trailer::Patched);
@@ -2597,10 +2592,10 @@ mod tests {
         ];
         assert!(reseal(f, true, true).contains("the state is damaged"));
 
-        // 3) Non-empty skipped_step_back when skip_step_back is false.
+        // 3) Counts saved under "skip" load under "error" and are kept.
         let mut f: RefreshFile = rmp_serde::from_slice(&bytes).unwrap();
         f.skip_step_back = false;
-        assert!(reseal(f, true, false).contains("the state is damaged"));
+        assert_eq!(reseal(f, true, false), "");
 
         // 4) Non-null group key in ungrouped state.
         let ungrouped = df!(
