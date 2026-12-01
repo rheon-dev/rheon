@@ -37,58 +37,6 @@ fn base_cfg(n_features: usize, n_targets: usize) -> EwRidgeCfg {
     }
 }
 
-/// Dense Gaussian elimination with partial pivoting (`A x = b`, `n x n`).
-fn dense_solve(mut a: Vec<f64>, mut b: Vec<f64>, n: usize) -> Vec<f64> {
-    for i in 0..n {
-        let mut piv = i;
-        let mut best = a[i * n + i].abs();
-        for r in (i + 1)..n {
-            let v = a[r * n + i].abs();
-            if v > best {
-                best = v;
-                piv = r;
-            }
-        }
-        assert!(best > 1e-15, "singular oracle system at col {i}");
-        if piv != i {
-            for c in i..n {
-                a.swap(i * n + c, piv * n + c);
-            }
-            b.swap(i, piv);
-        }
-        let d = a[i * n + i];
-        for r in (i + 1)..n {
-            let f = a[r * n + i] / d;
-            for c in i..n {
-                a[r * n + c] -= f * a[i * n + c];
-            }
-            b[r] -= f * b[i];
-        }
-    }
-    let mut x = vec![0.0; n];
-    for i in (0..n).rev() {
-        let mut s = b[i];
-        for c in (i + 1)..n {
-            s -= a[i * n + c] * x[c];
-        }
-        x[i] = s / a[i * n + i];
-    }
-    x
-}
-
-fn dense_inv(a: &[f64], n: usize) -> Vec<f64> {
-    let mut inv = vec![0.0; n * n];
-    for c in 0..n {
-        let mut e = vec![0.0; n];
-        e[c] = 1.0;
-        let col = dense_solve(a.to_vec(), e, n);
-        for r in 0..n {
-            inv[r * n + c] = col[r];
-        }
-    }
-    inv
-}
-
 fn synthetic_rows(n: usize, k: usize, seed: u64, shift: f64) -> Vec<(Vec<f64>, f64, f64)> {
     let mut s = seed;
     let mut next = || -> f64 {
@@ -177,8 +125,11 @@ fn unstd_oracle(
         }
         b[i] += p_pen * bp[i];
     }
-    let beta = dense_solve(a.clone(), b, kc);
-    let a_inv = dense_inv(&a, kc);
+    // The oracle's partial-pivot LU, which shares no arithmetic with the
+    // model's Cholesky (CLAUDE.md, oracles in Rust tests).
+    let beta = crate::oracle::solve(&a, &b);
+    let a_inv = crate::oracle::inverse(&a);
+    let _ = kc;
     let n_kish = (w_tot * w_tot) / w2_tot;
     (beta, a_inv, w_tot, n_kish)
 }
@@ -444,14 +395,17 @@ fn cold_start_limits_and_zero_weight_immutability() {
     m.set_keep_factor(true);
     m.set_step_priors_flat(Some(&bp), Some(&bp));
 
-    // At W = 0: cold-start predicts dot(bp, [1, x]) and inflation is 1.0.
+    // At W = 0: cold-start predicts dot(bp, [1, x]); the stream's average
+    // inflation is 1 (`edf → 0`), and the row's is the prior's alone, the
+    // limit of the child's form as its weight falls to 0: `sqrt(1 + (1 +
+    // |x|²)/τ)` (PLAN 584, M9-6), where 1 read a weak prior as exact.
     let x0 = vec![1.0, 2.0];
     let mut infl = Vec::new();
     assert!(m.error_inflation_into(&mut infl));
     assert_eq!(infl[0], 1.0);
     let mut row_infl = Vec::new();
     assert!(m.row_error_inflation_into(&x0, 1.0, &mut row_infl));
-    assert_eq!(row_infl[0], 1.0);
+    assert_eq!(row_infl[0], (1.0f64 + (1.0 + 1.0 + 4.0) / 10.0).sqrt());
 
     // Zero-weight row: predicts from cold-start prior, does NOT mutate
     // moments, dynamic_prior, or beta (Rule 9: clock/decay only).

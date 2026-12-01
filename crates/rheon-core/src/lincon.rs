@@ -332,6 +332,25 @@ impl ConstraintProj {
         self.projected_quad_from_whitened(&a)
     }
 
+    /// The projected solve `H_c⁻¹ v = L⁻ᵀ (I − W Wᵀ) L⁻¹ v` from an
+    /// `SpdFactor` `L`: the change of the constrained fit for a change `v`
+    /// of the normal equations' right-hand side.
+    pub(crate) fn projected_solve_spd(&self, factor: &SpdFactor, v: &[f64]) -> Vec<f64> {
+        let d = self.d;
+        let mut a = factor.solve_lower_cols(v, d, 1);
+        let mut t = vec![0.0; self.q];
+        for (c, tc) in t.iter_mut().enumerate() {
+            let col = &self.w[c * d..(c + 1) * d];
+            *tc = col.iter().zip(a.iter()).map(|(w, x)| w * x).sum();
+        }
+        for (i, ai) in a.iter_mut().enumerate() {
+            for (c, &tc) in t.iter().enumerate() {
+                *ai -= self.w[c * d + i] * tc;
+            }
+        }
+        factor.solve_upper_transpose_cols(&a, d, 1)
+    }
+
     /// Exact diagonal of `H_c⁻¹ = L⁻ᵀ (I − W Wᵀ) L⁻¹` from an `SpdFactor` `L`.
     pub(crate) fn projected_inverse_diagonal_spd(&self, factor: &SpdFactor) -> Vec<f64> {
         let d = self.d;

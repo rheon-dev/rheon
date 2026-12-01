@@ -35,17 +35,28 @@ use crate::{EwCov, LowerTriangle, TargetMoments};
 /// Maximum MacKay fixed-point iterations per solve.
 const MAX_EVIDENCE_ITER: usize = 500;
 
-/// L1 coefficient convergence tolerance (matching `BayesianRidge(tol=1e-12)`).
+/// The fixed point's stop: the coefficients' L1 move between passes at most
+/// this share of their L1 size. `BayesianRidge(tol=1e-12)` reads the move
+/// alone, a number in the target's units over the features': the same rows
+/// stopped after 3 passes at a target scale of 1e-6 and 6 at 1, so the
+/// small-scale fit was the less converged one.
 const EVIDENCE_TOL: f64 = 1e-12;
 
-/// Default Gamma hyperprior parameter matching `sklearn.linear_model.BayesianRidge`.
-pub const DEFAULT_EVIDENCE_PRIOR: f64 = 1e-6;
+/// Default Gamma hyperprior parameter: 0, pure maximum marginal likelihood.
+/// scikit-learn's `BayesianRidge` defaults to `1e-6`, which `alpha_2` and
+/// `lambda_2` add to a sum of squared residuals and to `‖coef‖²`, numbers
+/// in the target's squared units: on a target in returns (a noise spread
+/// of 5e-5) at a Kish size of 200 it made the noise spread 2.25 times the
+/// true one. At 0 the fit is the same in every unit of the target.
+pub const DEFAULT_EVIDENCE_PRIOR: f64 = 0.0;
 
 /// Gamma hyperpriors `(alpha_1, alpha_2, lambda_1, lambda_2)` for empirical-Bayes
 /// evidence maximization on [`super::EwRidge`].
 ///
-/// Defaults to `1e-6` for all four (matching `sklearn.linear_model.BayesianRidge`).
-/// Setting all four to `0.0` gives pure ML-II evidence maximization.
+/// Defaults to 0 for all four, pure ML-II evidence maximization, the same
+/// fit in every unit of the target. `1e-6` for all four is
+/// `sklearn.linear_model.BayesianRidge`'s default; a positive rate is in
+/// the target's squared units.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct EvidenceCfg {
     pub alpha_1: f64,
@@ -101,7 +112,8 @@ impl EvidenceCfg {
 /// across save/load and between periodic solves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct EvidenceSlot {
-    /// Noise precision `alpha` (`1 / alpha` is the posterior noise variance).
+    /// Noise precision `alpha` (`1 / alpha` is the posterior noise variance);
+    /// NaN where the rows left the noise no degree of freedom.
     pub(super) alpha: f64,
     /// Weight precision `lambda` (effective ridge penalty `lambda / alpha`).
     pub(super) lambda: f64,
@@ -121,8 +133,8 @@ pub(super) struct EvidenceSlot {
 impl EvidenceSlot {
     pub(super) fn has_shape(&self, k_total: usize) -> bool {
         let kk = self.z.len();
-        self.alpha.is_finite()
-            && self.alpha > 0.0
+        // NaN where the rows left the noise no degree of freedom.
+        (self.alpha.is_nan() || (self.alpha.is_finite() && self.alpha > 0.0))
             && self.lambda.is_finite()
             && self.lambda >= 0.0
             && self.sigma.len() == kk * kk
@@ -188,6 +200,10 @@ pub(super) struct EvidenceState {
 /// Output of solving one `(Gram, feature_set)` for one target under evidence
 /// maximization.
 pub(super) struct EvidenceSolvedTarget {
+    /// Whether the fixed point stopped by its rule rather than at its pass
+    /// cap, [`MAX_EVIDENCE_ITER`]: one that ran to the cap stands, and the
+    /// model counts it in `solve_failures`.
+    pub(super) converged: bool,
     pub(super) beta: Vec<f64>,
     pub(super) edf: f64,
     pub(super) support: Vec<f64>,
@@ -200,6 +216,7 @@ struct MacKayResult {
     lambda: f64,
     coef: Vec<f64>,
     gamma: f64,
+    converged: bool,
 }
 
 /// Run MacKay's fixed-point evidence maximization in the eigenbasis for one
@@ -223,6 +240,7 @@ fn mackay_fixed_point(
     let mut c = vec![0.0; kk];
     let mut coef = vec![0.0; kk];
     let mut old_coef = vec![0.0; kk];
+    let mut converged = false;
 
     for it in 0..MAX_EVIDENCE_ITER {
         let ratio = lambda / alpha;
@@ -290,7 +308,9 @@ fn mackay_fixed_point(
 
         if it != 0 {
             let diff: f64 = coef.iter().zip(&old_coef).map(|(a, b)| (a - b).abs()).sum();
-            if diff < EVIDENCE_TOL {
+            let size: f64 = coef.iter().map(|a| a.abs()).sum();
+            if diff <= EVIDENCE_TOL * size {
+                converged = true;
                 break;
             }
         }
@@ -330,6 +350,7 @@ fn mackay_fixed_point(
         lambda,
         coef,
         gamma,
+        converged,
     })
 }
 
@@ -469,6 +490,7 @@ pub(super) fn solve_evidence_combo(
             }
             let edf = if fit_intercept { 1.0 } else { 0.0 };
             results[jj] = Some(EvidenceSolvedTarget {
+                converged: true,
                 beta,
                 edf,
                 support,
@@ -521,9 +543,20 @@ pub(super) fn solve_evidence_combo(
             lambda,
             coef,
             gamma,
+            converged,
         }) = mackay_fixed_point(&e_scaled, v, &vtx, yy, cyy, n, ev_cfg)
         else {
             continue;
+        };
+        // Where the rows leave the noise no degree of freedom, `n − γ +
+        // 2α₁ ≤ 0`, the fixed point kept its start for `α`, `1/var(y)`,
+        // which is no estimate of the noise: the fit stands, and the noise's
+        // precision is withheld (NaN), so `pred_std`, the row's inflation
+        // and the coefficients' variances read none.
+        let noise_alpha = if n - gamma + 2.0 * ev_cfg.alpha_1 > 0.0 {
+            alpha
+        } else {
+            f64::NAN
         };
 
         // Unscale slopes and recover intercept.
@@ -596,11 +629,12 @@ pub(super) fn solve_evidence_combo(
         let edf = gamma + if fit_intercept { 1.0 } else { 0.0 };
 
         results[jj] = Some(EvidenceSolvedTarget {
+            converged,
             beta,
             edf,
             support,
             slot: EvidenceSlot {
-                alpha,
+                alpha: noise_alpha,
                 lambda,
                 sigma,
                 z: kept_z.clone(),
@@ -612,4 +646,106 @@ pub(super) fn solve_evidence_combo(
     }
 
     results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A design's eigenbasis and `V'X'y` from rows `x` (row-major, `k` a row)
+    /// and targets `y`, by the oracle's eigensolver: the fixed point's inputs.
+    fn inputs(x: &[f64], y: &[f64], k: usize) -> (Vec<f64>, Mat<f64>, Vec<f64>, f64) {
+        let n = y.len();
+        let g = Mat::<f64>::from_fn(k, k, |a, b| {
+            (0..n).map(|i| x[i * k + a] * x[i * k + b]).sum()
+        });
+        let (e, v) = crate::solve::self_adjoint_eigen(g.as_ref()).unwrap();
+        let xy: Vec<f64> = (0..k)
+            .map(|a| (0..n).map(|i| x[i * k + a] * y[i]).sum())
+            .collect();
+        let vtx = (0..k)
+            .map(|m| (0..k).map(|a| v[(a, m)] * xy[a]).sum())
+            .collect();
+        let yy = y.iter().map(|t| t * t).sum();
+        (e.iter().map(|v| v.max(0.0)).collect(), v, vtx, yy)
+    }
+
+    fn rows(n: usize, k: usize, scale: f64) -> (Vec<f64>, Vec<f64>) {
+        let mut s = 3u64;
+        let mut u = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64 - 0.5
+        };
+        let x: Vec<f64> = (0..n * k).map(|_| u()).collect();
+        let y = (0..n)
+            .map(|i| {
+                scale * ((0..k).map(|a| (a as f64 - 1.0) * x[i * k + a]).sum::<f64>() + 0.3 * u())
+            })
+            .collect();
+        (x, y)
+    }
+
+    /// PLAN 584 (M9-14): **the fixed point solves its own equations** at the
+    /// `(α, λ)` it returns, `λ = (γ + 2λ₁)/(|c|² + 2λ₂)` and `α = (n − γ +
+    /// 2α₁)/(SSE + 2α₂)` to rounding, under the default priors and under
+    /// scikit-learn's, and it stops by its rule, not at its cap.
+    #[test]
+    fn the_fixed_point_solves_its_equations() {
+        let (x, y) = rows(80, 3, 1.0);
+        let (e, v, vtx, yy) = inputs(&x, &y, 3);
+        for cfg in [EvidenceCfg::default(), EvidenceCfg::uniform(1e-6)] {
+            let r = mackay_fixed_point(&e, &v, &vtx, yy, yy / 80.0, 80.0, cfg).unwrap();
+            assert!(r.converged);
+            let ratio = r.lambda / r.alpha;
+            let c: Vec<f64> = (0..3).map(|m| vtx[m] / (e[m] + ratio)).collect();
+            let norm2: f64 = c.iter().map(|t| t * t).sum();
+            let quad: f64 = (0..3).map(|m| c[m] * (2.0 * vtx[m] - e[m] * c[m])).sum();
+            let sse = yy - quad;
+            let lam = (r.gamma + 2.0 * cfg.lambda_1) / (norm2 + 2.0 * cfg.lambda_2);
+            let alp = (80.0 - r.gamma + 2.0 * cfg.alpha_1) / (sse + 2.0 * cfg.alpha_2);
+            assert!(
+                (lam - r.lambda).abs() <= 1e-9 * r.lambda,
+                "{lam} vs {}",
+                r.lambda
+            );
+            assert!(
+                (alp - r.alpha).abs() <= 1e-9 * r.alpha,
+                "{alp} vs {}",
+                r.alpha
+            );
+        }
+    }
+
+    /// PLAN 584 (M9-2, M9-8): **under the default priors the fit is the same
+    /// in every unit of the target**: the target times 1e-4 gives the noise
+    /// precision times 1e8 and the coefficients times 1e-4, to rounding,
+    /// with the same number of passes' worth of convergence; under
+    /// scikit-learn's `1e-6` the precision at a target of spread 1e-4 is
+    /// far from that (the prior's rate is in the target's squared units).
+    #[test]
+    fn the_default_fit_is_the_same_in_every_unit_of_the_target() {
+        let (x, y) = rows(200, 3, 1.0);
+        let small: Vec<f64> = y.iter().map(|t| t * 1e-4).collect();
+        let (e, v, vtx, yy) = inputs(&x, &y, 3);
+        let (_, _, vtx_s, yy_s) = inputs(&x, &small, 3);
+        let run = |vtx: &[f64], yy: f64, cfg| {
+            mackay_fixed_point(&e, &v, vtx, yy, yy / 200.0, 200.0, cfg).unwrap()
+        };
+        let (a, b) = (
+            run(&vtx, yy, EvidenceCfg::default()),
+            run(&vtx_s, yy_s, EvidenceCfg::default()),
+        );
+        assert!(b.converged && a.converged);
+        assert!((b.alpha * 1e-8 - a.alpha).abs() <= 1e-8 * a.alpha);
+        for (p, q) in a.coef.iter().zip(&b.coef) {
+            assert!(
+                (q * 1e4 - p).abs() <= 1e-8 * p.abs().max(1e-3),
+                "{p} vs {q}"
+            );
+        }
+        let skl = run(&vtx_s, yy_s, EvidenceCfg::uniform(1e-6));
+        assert!((skl.alpha * 1e-8 - a.alpha).abs() > 0.5 * a.alpha);
+    }
 }

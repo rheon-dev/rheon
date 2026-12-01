@@ -50,7 +50,7 @@
 //!   `t` is the sign of `h_2` ([`Expansion::cmp_f64`]).
 //! - **The list is short.** Every part is a multiple of `2^-1074`, the
 //!   smallest double, and the exponents fall by at least 53 a part, so a
-//!   value below `2^e` holds at most `⌊(e + 1074) / 53⌋ + 1` parts: 28 for a
+//!   value below `2^e` holds at most `⌊(e + 1074) / 53⌋ + 1` parts: 27 for a
 //!   value below `2^334`, which bounds a running quantity of inputs and
 //!   thresholds up to 1e100, and [`MAX_PARTS`] over the whole range of
 //!   doubles. On realistic data it holds one to three.

@@ -1748,142 +1748,6 @@ impl EwRidge {
         // and the two solves through the origin, which centre nothing.
         let centred = self.cfg.fit_intercept && !self.cfg.ridge_scale;
 
-        // Helper closure-style macro/function for recording one solved system
-        // into `beta`, `ready`, `factors`, and `factor_projs`.
-        macro_rules! record_solved {
-            ($solved:expr, $sub_readers:expr, $ci:expr, $at:expr) => {{
-                let solved: Option<Solved> = $solved;
-                let sub_readers: &[usize] = $sub_readers;
-                let ci: usize = $ci;
-                let at: usize = $at;
-                let kc = zidx.len();
-                if solved.as_ref().is_some_and(|s| s.ill) {
-                    for &j in sub_readers.iter() {
-                        let slot = j * nc + ci;
-                        beta[slot].fill(f64::NAN);
-                        ready.clear(slot, &mut work);
-                        ready.system_of[slot] = at;
-                    }
-                    if keep_factor {
-                        ready.systems[at] = None;
-                        if !factor_projs.is_empty() {
-                            factor_projs[at] = None;
-                        }
-                        if let Some(old) = factors[at].take() {
-                            work.give(old);
-                        }
-                    }
-                    if let Some(mut solved) = solved {
-                        if let Some(f) = solved.factor.take() {
-                            work.give(f);
-                        }
-                        parts.reclaim(solved);
-                    }
-                } else if let Some(mut solved) = solved {
-                    for (jj, &j) in sub_readers.iter().enumerate() {
-                        for (ai, &zi) in zidx.iter().enumerate() {
-                            beta[j * nc + ci][zi] = solved.sol[jj * kc + ai];
-                        }
-                    }
-                    let is_intercept = |pos: usize| self.cfg.fit_intercept && pos == 0;
-                    // Written whole on every solve. The list is the thread's
-                    // (`SOLVE_BUFS`), so one of the same length can be another
-                    // model's -- an intercept where this one has a feature --
-                    // or this model's for another `zidx`: a test of its length
-                    // once kept those and gave the same rows another state on
-                    // another thread.
-                    sup0.clear();
-                    sup0.resize(k_total, f64::NAN);
-                    for (pos, &zi) in zidx.iter().enumerate() {
-                        if !is_intercept(pos) {
-                            sup0[zi] = 0.0;
-                        }
-                    }
-                    let edf0 = solved
-                        .edf0
-                        .unwrap_or_else(|| if solved.centred { 1.0 } else { 0.0 });
-                    let factor = solved.factor.take();
-                    let proj = solved.proj.take().map(Arc::new);
-                    let kept = if keep_factor {
-                        factor.as_ref().map(|f| work.copy(f))
-                    } else {
-                        None
-                    };
-                    let pending = factor.map(|factor| {
-                        let lam = solved.shift + factor.jitter();
-                        let lam_int = solved.lam_intercept.map(|l0| l0 + factor.jitter());
-                        ready.spare.get().pending(
-                            factor,
-                            lam,
-                            lam_int,
-                            solved
-                                .keep
-                                .iter()
-                                .map(|&pos| (!is_intercept(pos)).then(|| zidx[pos])),
-                            edf0,
-                            sup0.as_slice(),
-                            proj.clone(),
-                            cert,
-                        )
-                    });
-                    for &j in sub_readers.iter() {
-                        let slot = j * nc + ci;
-                        match &pending {
-                            Some(p) => ready.set_pending(slot, Some(Arc::clone(p)), &mut work),
-                            None => {
-                                ready.edf[slot] = edf0;
-                                ready.support[slot].clone_from(&*sup0);
-                                ready.set_pending(slot, None, &mut work);
-                            }
-                        }
-                        ready.system_of[slot] = at;
-                    }
-                    if keep_factor {
-                        match &mut ready.systems[at] {
-                            Some(sys) => {
-                                sys.a.set_from_square(&solved.a);
-                                sys.z.clear();
-                                sys.z.extend(solved.keep.iter().map(|&p| zidx[p]));
-                                sys.s.clone_from(&solved.s);
-                                sys.mean.clone_from(&solved.mean);
-                                sys.centred = solved.centred;
-                                sys.scale = solved.scale;
-                                sys.inv_diag = CachedInvDiag::default();
-                                sys.intercept_weight = solved.intercept_weight;
-                            }
-                            none => {
-                                *none = Some(System {
-                                    a: solved.a.as_slice().to_vec().into(),
-                                    z: solved.keep.iter().map(|&p| zidx[p]).collect(),
-                                    s: solved.s.clone(),
-                                    mean: solved.mean.clone(),
-                                    centred: solved.centred,
-                                    scale: solved.scale,
-                                    inv_diag: CachedInvDiag::default(),
-                                    intercept_weight: solved.intercept_weight,
-                                });
-                            }
-                        }
-                        if !factor_projs.is_empty() {
-                            factor_projs[at] = proj;
-                        }
-                        if let Some(old) = std::mem::replace(&mut factors[at], kept) {
-                            work.give(old);
-                        }
-                    }
-                    parts.reclaim(solved);
-                } else if let Some(prev) = &self.beta {
-                    for &j in sub_readers.iter() {
-                        beta[j * nc + ci].clone_from(&prev[j * nc + ci]);
-                    }
-                } else {
-                    for &j in sub_readers.iter() {
-                        beta[j * nc + ci].fill(f64::NAN);
-                    }
-                }
-            }};
-        }
-
         // One system per Gram, for the targets that read it.
         for (g, cov) in grams.iter().enumerate() {
             self.acc.grams.readers_into(g, readers);
@@ -1914,6 +1778,7 @@ impl EwRidge {
                         &mut ready,
                         &mut work,
                         ev_state.as_mut().expect("evidence state"),
+                        &mut failures,
                     );
                     continue;
                 }
@@ -1949,7 +1814,6 @@ impl EwRidge {
                     continue;
                 }
 
-                // Standard path (no `prior_weight`): untouched.
                 if ridge == 0.0 && cov.n_eff() <= 0.0 {
                     for &j in readers.iter() {
                         beta[j * nc + ci].fill(f64::NAN);
@@ -1993,7 +1857,24 @@ impl EwRidge {
                     parts,
                 );
                 let at = g * nc + ci;
-                record_solved!(solved, readers, ci, at);
+                self.record_solved_into(
+                    solved,
+                    readers,
+                    zidx,
+                    ci,
+                    nc,
+                    k_total,
+                    at,
+                    keep_factor,
+                    &mut work,
+                    parts,
+                    sup0,
+                    cert,
+                    &mut beta,
+                    &mut ready,
+                    &mut factors,
+                    &mut factor_projs,
+                );
             }
         }
         let wj = view.as_ref().map_or(&self.acc.wj, |v| &v.acc.wj);
@@ -2078,6 +1959,7 @@ impl EwRidge {
         ready: &mut Readiness,
         work: &mut FactorWork,
         ev_state: &mut evidence::EvidenceState,
+        failures: &mut u64,
     ) {
         self.combo_z_indices_into(fs_idx, zidx);
         let solved = evidence::solve_evidence_combo(
@@ -2097,6 +1979,8 @@ impl EwRidge {
         for (&j, res) in readers.iter().zip(solved) {
             let slot = j * nc + ci;
             if let Some(res) = res {
+                // A fixed point that ran to its pass cap stands, counted.
+                *failures += u64::from(!res.converged);
                 beta[slot] = res.beta;
                 ready.edf[slot] = res.edf;
                 ready.support[slot] = res.support;
@@ -2140,7 +2024,16 @@ impl EwRidge {
         }
     }
 
-    #[inline]
+    /// One solved system recorded for the targets that read it, the
+    /// standard path's and the prior's alike (one copy, so a change to the
+    /// readiness bookkeeping is made once): its coefficients into `beta`;
+    /// a fit withheld as ill-conditioned clears its readers' shares and names
+    /// its system, so a reader knows the fit is withheld rather than absent;
+    /// otherwise the readiness shares are left pending on the factor (taken
+    /// only where a reader asks), and under `keep_factor` the system, its
+    /// factor and its constraint projection kept for the row readers. A
+    /// combo that found no fit keeps its previous coefficients.
+    #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     fn record_solved_into(
         &self,
@@ -2191,6 +2084,12 @@ impl EwRidge {
                 }
             }
             let is_intercept = |pos: usize| self.cfg.fit_intercept && pos == 0;
+            // Written whole on every solve. The list is the thread's
+            // (`SOLVE_BUFS`), so one of the same length can be another
+            // model's -- an intercept where this one has a feature -- or
+            // this model's for another `zidx`: a test of its length once
+            // kept those and gave the same rows another state on another
+            // thread.
             sup0.clear();
             sup0.resize(k_total, f64::NAN);
             for (pos, &zi) in zidx.iter().enumerate() {
@@ -2827,8 +2726,9 @@ impl EwRidge {
                 lam_intercept: None,
             });
         }
-        // The lower triangle alone, each entry once; the upper stays 0
-        // (task 314; see `solve_centred`, and `Solved::a`).
+        // The lower triangle alone, each entry once; the upper holds what
+        // the last solve of that order left, and nothing reads it (task
+        // 314; see `solve_centred`, and `Solved::a`).
         a.clear();
         a.resize(kk * kk, 0.0);
         for (i2, &i) in cols.iter().enumerate() {
@@ -3055,8 +2955,8 @@ impl EwRidge {
             ill = true;
             out.fill(f64::NAN);
         } else if kk > 0 {
-            // The lower triangle alone, each entry once; the upper stays 0.
-            // Nothing reads it: the factorization's rungs read the lower
+            // The lower triangle alone, each entry once; the upper holds
+            // what the last solve of that order left. Nothing reads it: the factorization's rungs read the lower
             // triangle and the readiness check the diagonal, and a kept
             // system is a `LowerTriangle`, which mirrors the lower over it
             // (`Solved::a`). Read whole, each upper entry was a read across
@@ -3395,6 +3295,60 @@ impl EwRidge {
     /// keeps none for it and a load factors its 0×0 matrix, so neither is
     /// read, and a resumed stream reads what the uninterrupted one does
     /// (docs/PLAN.md task 218).
+    /// A row's coordinates in a slot's kept system, into `v`, and the
+    /// intercept's own term of its leverage: one place for every reader of a
+    /// row's influence (`row_error_inflation`, the Gram leverage Cook's
+    /// distance and DFBETAS read, `coef_variance`), so they cannot part. A
+    /// slope's coordinate is `(x − μ)/s`, `μ` the target's own mean under
+    /// `pairwise` (`own`) except where a pooled intercept under a prior
+    /// fixes the centre the system was solved about (`standardize=False`,
+    /// whose system keeps `W/(W+τ)` of it); the intercept's term is the
+    /// share of the mean the system estimates, 1 for a centred system,
+    /// `W/(W+τ)` under a pooled prior, 0 through the origin.
+    fn row_coords(&self, sys: &System, x: &[f64], own: Option<&Vec<f64>>, v: &mut Vec<f64>) -> f64 {
+        let use_own = !(sys.intercept_weight.is_some() && !self.cfg.standardize);
+        v.clear();
+        v.extend(
+            sys.z
+                .iter()
+                .zip(&sys.s)
+                .zip(&sys.mean)
+                .map(|((&zi, &s), &mu)| {
+                    let mu = if use_own {
+                        own.map_or(mu, |mj| mj[zi])
+                    } else {
+                        mu
+                    };
+                    (self.z_at(x, zi) - mu) / s
+                }),
+        );
+        if sys.centred {
+            sys.intercept_weight.unwrap_or(1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// The centre each kept slope is read about, over its scale, `μ/s`:
+    /// [`Self::row_coords`] at the features' origin, for an intercept's
+    /// variance.
+    fn centre_coords(&self, sys: &System, own: Option<&Vec<f64>>) -> Vec<f64> {
+        let use_own = !(sys.intercept_weight.is_some() && !self.cfg.standardize);
+        sys.mean
+            .iter()
+            .zip(&sys.s)
+            .zip(&sys.z)
+            .map(|((&mu, s), &zi)| {
+                let mu = if use_own {
+                    own.map_or(mu, |mj| mj[zi])
+                } else {
+                    mu
+                };
+                mu / s
+            })
+            .collect()
+    }
+
     fn kept_system(
         &self,
         slot: usize,
@@ -3454,6 +3408,36 @@ impl EwRidge {
         }
     }
 
+    /// Each target's own Kish size under `pairwise`, as [`Self::error_sizes`]
+    /// reads it, from the weights and the targets' Kish sums alone: the
+    /// live accumulator's, or under a window `W_R = W − f·W_u` and `Q_R = Q
+    /// − f²·Q_u` per target with the view's rules for a target with no row
+    /// left and a sum with no digit. The gate reads it on every row, where
+    /// the view truncated every Gram (`O(k²)` a target) and cloned every
+    /// target's means to read `m` numbers.
+    fn pairwise_sizes(&self) -> Vec<Option<f64>> {
+        let m = self.cfg.n_targets;
+        if let Some(win) = self.win.as_ref()
+            && let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0)
+            && let Some((_, wj)) = self.acc.window_weights(&old.acc, f)
+        {
+            let Some(told) = old.acc.tm.as_ref() else {
+                return vec![None; m];
+            };
+            let live = self.acc.tm.q();
+            return (0..m)
+                .map(|t| {
+                    if wj[t] <= 0.0 {
+                        return None;
+                    }
+                    let q = live[t] - f * f * told.q()[t];
+                    (q > 64.0 * f64::EPSILON * live[t]).then(|| wj[t] * wj[t] / q)
+                })
+                .collect();
+        }
+        self.acc.tm.n_kish(&self.acc.wj)
+    }
+
     /// `sqrt(1 + edf / n_kish)` per slot, as it stands before the row
     /// ([`OnlineModel::error_inflation_into`]): exact wherever the ratio
     /// could reach `limit`. Where a solve's shares have not been taken and
@@ -3500,7 +3484,7 @@ impl EwRidge {
         }
         let pairwise = self.cfg.target_gaps == TargetGaps::Pairwise;
         let own = if pairwise {
-            self.error_sizes().0
+            self.pairwise_sizes()
         } else {
             Vec::new()
         };
@@ -4443,11 +4427,26 @@ impl EwRidge {
         if n_eff < self.cfg.min_weight {
             return true;
         }
-        if self.cfg.prior_weight.is_some() && self.cold_start_identified() {
+        if let Some(tau) = self.cfg.prior_weight
+            && self.cold_start_identified()
+        {
             for j in 0..m {
                 if wj[j] <= 0.0 && self.cold_prior_for(prior_pre, j).is_some() {
+                    // A child with no weight predicts from the prior alone,
+                    // `β ~ N(β_parent, σ²/τ)` in the fit's coordinates, so
+                    // its predictive variance over the noise is `1 +
+                    // z̃'z̃/τ`: the row `[1, x]` unstandardized, the level
+                    // alone standardized, where the child has no scale yet.
+                    // It is the limit of the row's inflation as the child's
+                    // weight falls to 0; 1 reported a weak prior as exact.
                     let p = if x.iter().all(|v| v.is_finite()) {
-                        1.0
+                        let level = if self.cfg.fit_intercept { 1.0 } else { 0.0 };
+                        let row = if self.cfg.standardize {
+                            level
+                        } else {
+                            level + x.iter().map(|v| v * v).sum::<f64>()
+                        };
+                        (1.0 + row / tau).sqrt()
                     } else {
                         f64::NAN
                     };
@@ -4499,31 +4498,14 @@ impl EwRidge {
                 let Some((sys, factor, proj)) = self.kept_system(slot) else {
                     continue;
                 };
-                let use_own = !(sys.intercept_weight.is_some() && !self.cfg.standardize);
-                let q =
-                    factor.map_or(0.0, |factor| {
-                        v.clear();
-                        v.extend(sys.z.iter().zip(&sys.s).zip(&sys.mean).map(
-                            |((&zi, &s), &mu)| {
-                                let mu = if use_own {
-                                    own.map_or(mu, |mj| mj[zi])
-                                } else {
-                                    mu
-                                };
-                                (self.z_at(x, zi) - mu) / s
-                            },
-                        ));
-                        let form = match proj {
-                            Some(p) => p.projected_quad_spd(factor, &v),
-                            None => factor.quad_forms(&v, sys.z.len(), 1)[0],
-                        };
-                        form * sys.scale
-                    });
-                let int_term = if sys.centred {
-                    sys.intercept_weight.unwrap_or(1.0)
-                } else {
-                    0.0
-                };
+                let int_term = self.row_coords(sys, x, own, &mut v);
+                let q = factor.map_or(0.0, |factor| {
+                    let form = match proj {
+                        Some(p) => p.projected_quad_spd(factor, &v),
+                        None => factor.quad_forms(&v, sys.z.len(), 1)[0],
+                    };
+                    form * sys.scale
+                });
                 let h = (q + int_term) / n;
                 out[slot] = (1.0 + h).sqrt();
             }
@@ -4724,17 +4706,11 @@ impl OnlineModel for EwRidge {
                     continue;
                 };
                 let kk = sys.z.len();
-                v.clear();
-                v.extend(
-                    sys.z
-                        .iter()
-                        .zip(&sys.s)
-                        .zip(&sys.mean)
-                        .map(|((&zi, &s), &mu)| {
-                            let mu = own.map_or(mu, |mj| mj[zi]);
-                            (self.z_at(x, zi) - mu) / s
-                        }),
-                );
+                // The row's coordinates and the intercept's term, as every
+                // reader of a row's influence forms them; under an equality
+                // constraint each form, solve and diagonal is the projected
+                // system's, `H_c⁻¹`, whose fit the row moves.
+                let int_term = self.row_coords(sys, x, own, &mut v);
                 if !need_vec {
                     let q = factor.map_or(0.0, |f| {
                         let form = match proj {
@@ -4743,45 +4719,54 @@ impl OnlineModel for EwRidge {
                         };
                         form * sys.scale
                     });
-                    h_unit[slot] = (q + if sys.centred { 1.0 } else { 0.0 }) / w_dec;
+                    h_unit[slot] = (q + int_term) / w_dec;
                     continue;
                 }
                 let slot_off = slot * k;
-                let q_vec = factor.map(|f| f.solve(&v, kk, 1));
+                let q_vec = factor.map(|f| match proj {
+                    Some(p) => p.projected_solve_spd(f, &v),
+                    None => f.solve(&v, kk, 1),
+                });
                 let q = q_vec.as_ref().map_or(0.0, |qv| {
                     v.iter().zip(qv).map(|(a, b)| a * b).sum::<f64>() * sys.scale
                 });
-                h_unit[slot] = (q + if sys.centred { 1.0 } else { 0.0 }) / w_dec;
+                h_unit[slot] = (q + int_term) / w_dec;
                 if let Some(qv) = &q_vec {
                     for (i2, &zi) in sys.z.iter().enumerate() {
                         g_inv_x[slot_off + zi] = sys.scale * qv[i2] / (w_dec * sys.s[i2]);
                     }
                 }
                 if let Some(factor) = factor {
-                    let inv = sys.inv_diag.0.get_or_init(|| factor.inverse_diagonal(kk));
+                    let inv = match proj {
+                        Some(p) => p.projected_inverse_diagonal_spd(factor),
+                        None => sys
+                            .inv_diag
+                            .0
+                            .get_or_init(|| factor.inverse_diagonal(kk))
+                            .clone(),
+                    };
                     for (i2, &zi) in sys.z.iter().enumerate() {
                         diag_g_inv[slot_off + zi] =
                             sys.scale * inv[i2] / (w_dec * sys.s[i2] * sys.s[i2]);
                     }
                 }
                 if sys.centred {
+                    let u = self.centre_coords(sys, own);
                     let mut sum_mu = 0.0;
                     if let Some(qv) = &q_vec {
-                        for (i2, &zi) in sys.z.iter().enumerate() {
-                            let mu = own.map_or(sys.mean[i2], |mj| mj[zi]);
-                            sum_mu += (mu / sys.s[i2]) * sys.scale * qv[i2];
+                        for (i2, &ui) in u.iter().enumerate() {
+                            sum_mu += ui * sys.scale * qv[i2];
                         }
                     }
-                    g_inv_x[slot_off] = (1.0 - sum_mu) / w_dec;
-                    let u: Vec<f64> = sys
-                        .mean
-                        .iter()
-                        .zip(&sys.s)
-                        .zip(&sys.z)
-                        .map(|((&mu, s), &zi)| own.map_or(mu, |mj| mj[zi]) / s)
-                        .collect();
-                    let qu = factor.map_or(0.0, |f| f.quad_forms(&u, kk, 1)[0] * sys.scale);
-                    diag_g_inv[slot_off] = (1.0 + qu) / w_dec;
+                    g_inv_x[slot_off] = (int_term - sum_mu) / w_dec;
+                    let qu = factor.map_or(0.0, |f| {
+                        let form = match proj {
+                            Some(p) => p.projected_quad_spd(f, &u),
+                            None => f.quad_forms(&u, kk, 1)[0],
+                        };
+                        form * sys.scale
+                    });
+                    diag_g_inv[slot_off] = (int_term + qu) / w_dec;
                 }
             }
         }
@@ -4824,6 +4809,10 @@ impl OnlineModel for EwRidge {
                     let Some(es) = ev.slots.get(slot).and_then(Option::as_ref) else {
                         continue;
                     };
+                    // No noise estimate, no variance (`EvidenceSlot::alpha`).
+                    if es.alpha.is_nan() {
+                        continue;
+                    }
                     let kk = es.z.len();
                     let v = &mut out[slot];
                     for (a, (&zi, &s)) in es.z.iter().zip(&es.s).enumerate() {
@@ -4874,21 +4863,7 @@ impl OnlineModel for EwRidge {
                     }
                 }
                 if sys.centred {
-                    let use_own = !(sys.intercept_weight.is_some() && !self.cfg.standardize);
-                    let u: Vec<f64> = sys
-                        .mean
-                        .iter()
-                        .zip(&sys.s)
-                        .zip(&sys.z)
-                        .map(|((&mu, s), &zi)| {
-                            let mu = if use_own {
-                                own.map_or(mu, |mj| mj[zi])
-                            } else {
-                                mu
-                            };
-                            mu / s
-                        })
-                        .collect();
+                    let u = self.centre_coords(sys, own);
                     let q = factor.map_or(0.0, |factor| {
                         let form = match proj {
                             Some(p) => p.projected_quad_spd(factor, &u),
@@ -5057,8 +5032,8 @@ impl OnlineModel for EwRidge {
         // ---- solve schedule ----
         // The clock since the last solve, on the row's stamp (task 180).
         self.since_solve.step(d_clock);
-        // A zero-weight row is clock alone (hard rule 9): it is no row of
-        // the row cap, and it never solves. A solve the clock or the weight's
+        // A zero-weight row counts in no clock and learns nothing (hard
+        // rule 9): it is no row of the row cap, and it never solves. A solve the clock or the weight's
         // share brings due on it is due on the next row with weight too --
         // the clock since the last solve only grows, and that row's weight
         // and `n_eff` are the stream's without the zero-weight row -- so it
@@ -5285,6 +5260,9 @@ mod factor_work_tests;
 
 #[cfg(test)]
 mod bounded_tests;
+
+#[cfg(test)]
+mod tests_584;
 
 #[cfg(test)]
 mod solve_scratch_tests;

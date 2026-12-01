@@ -31,6 +31,15 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`ewridge`'s influence reads the fit's own system, `evidence` defaults
+  to no hyperprior, and the gate under `pairwise` stops truncating every
+  Gram** (review 584). Cook's distance and DFBETAS read the projected
+  system under `constraints` (both paths now agree; `k − q` free
+  coefficients) and the pooled intercept's share under `prior_weight`;
+  both are refused beside `evidence`. `evidence_prior` defaults to 0, the
+  same fit in every unit of the target, and its fixed point stops on the
+  coefficients' relative move, counting a pass cap in `solve_failures`. A
+  child with no weight reports its prior's row inflation, `sqrt(1 + z̃'z̃/τ)`.
 - **`glm` penalizes each slope in its feature's units and not the
   intercept, takes the exact step on every upward log-link row, and its
   adaptive refit commits only once the rows determine the fit** (review

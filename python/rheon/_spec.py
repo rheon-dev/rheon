@@ -1711,20 +1711,36 @@ def ewridge(
         TOML specs.
     ``evidence``
         Choose the ridge and noise precision automatically at solve time by
-        MacKay empirical-Bayes evidence maximization (matching
-        scikit-learn's ``BayesianRidge``). Default ``False``. When ``True``,
-        emits ``pred_std_<t>`` (per target and feature set), the predictive
-        standard deviation ``sqrt(1 / alpha + z' Sigma z)``, and refuses
-        explicit ``ridge``, ``ridge_scale = "sum"``, ``coef_prior``,
-        ``constraints`` and ``coef_min`` / ``coef_max`` / ``coef_sum``.
+        MacKay empirical-Bayes evidence maximization (scikit-learn's
+        ``BayesianRidge``'s fixed point). With ``e_m`` and ``V`` the
+        eigenvalues and vectors of ``X'X = n C`` (``C`` the centred Gram, its
+        columns divided by their scales under ``standardize``, ``n`` Kish's
+        size of the target's weights), starting at ``alpha = 1/var(y)`` and
+        ``lambda = 1``, each pass sets ``coef = V diag(1/(e_m + lambda/alpha))
+        V'X'y``, ``gamma = Σ alpha e_m/(lambda + alpha e_m)``, ``lambda =
+        (gamma + 2 lambda_1)/(|coef|² + 2 lambda_2)`` and ``alpha = (n − gamma
+        + 2 alpha_1)/(SSE + 2 alpha_2)``, until the coefficients move by under
+        1e-12 or 500 passes, which costs an eigendecomposition and up to 500
+        passes a target a solve. Default ``False``. When ``True``, emits
+        ``pred_std_<t>`` (per target and feature set), the predictive
+        standard deviation ``sqrt(1 / alpha + z' Sigma z)``, ``Sigma = V
+        diag(1/(alpha e_m + lambda)) V'`` and ``z`` the row centred at the
+        column means (and divided by their scales under ``standardize``),
+        and refuses explicit ``ridge``, ``ridge_scale = "sum"``,
+        ``coef_prior``, ``constraints`` and ``coef_min`` / ``coef_max`` /
+        ``coef_sum``, and ``emit_cooks_distance`` / ``emit_dfbetas``, whose
+        leverage is read against a ridge system the fit does not keep.
     ``evidence_prior``
         Gamma hyperprior parameters for ``evidence = True``: either a single
         non-negative finite value applied to all four parameters
         ``(alpha_1, alpha_2, lambda_1, lambda_2)`` or a list of four
         non-negative finite values ``[alpha_1, alpha_2, lambda_1, lambda_2]``.
-        Default ``1e-6`` (matching scikit-learn's ``BayesianRidge``); ``0.0``
-        gives pure maximum marginal likelihood. Refused when
-        ``evidence = False``.
+        Default ``0.0``, pure maximum marginal likelihood, which gives the
+        same fit in every unit of the target. ``1e-6`` is scikit-learn's
+        ``BayesianRidge`` default; a positive ``alpha_2`` or ``lambda_2`` is
+        added to a sum of squared residuals or to ``|coef|²``, so it is in
+        the target's squared units, and on a target of spread 1e-4 it
+        widens ``pred_std`` twofold. Refused when ``evidence = False``.
     ``coef_min``, ``coef_max``, ``coef_sum``
         Box bounds and an optional fixed sum on the slopes, all in the
         features' original units (even when ``standardize=True``). The

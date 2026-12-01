@@ -581,7 +581,7 @@ S_j' = (λW_j·S_j + w·z zᵀ) / W_j'   η_j' = (λW_j·η_j + w·z·y_j) / W_j
 solve, ridge_scale="mean":  (S_j + ridge·D) β_j = η_j + ridge·D·β₀      D = I with a 0 at the intercept
 solve, ridge_scale="sum":   (W_j·S_j + p·ridge·I) β_j = W_j·η_j + p·ridge·β₀
                             p the product of every decay so far, β₀ = coef_prior (0 by default)
-solve, evidence=True:       maximize log marginal likelihood over (α, λ) on S_j's eigenvalues;
+solve, evidence=True:       maximize log marginal likelihood over (α, λ) on the centred, scaled Gram's eigenvalues;
                             pred_std = sqrt(1/α + zᵀ Σ z)
 ```
 
@@ -664,8 +664,10 @@ bank:
 
 **With decay off and `evidence=True`, `ewridge` matches scikit-learn's
 `BayesianRidge` on the same rows**, both its fitted coefficients and its
-predictive standard deviation `pred_std_<t>`, under the default `1e-6`
-Gamma hyperpriors and under `evidence_prior=0.0`.
+predictive standard deviation `pred_std_<t>`, under the default
+`evidence_prior=0.0` (pure maximum marginal likelihood, the same fit in
+every unit of the target) and under scikit-learn's own `1e-6`, which is in
+the target's squared units.
 
 **With decay off and `ridge=0`, `ewridge` fits ordinary least squares over
 every row seen, in any row order.** Its coefficients match

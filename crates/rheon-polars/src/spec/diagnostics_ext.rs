@@ -30,6 +30,23 @@ impl Spec {
                 ));
             }
         }
+        if predicts
+            && (self.emit_cooks_distance || self.emit_dfbetas)
+            && matches!(self.model, ModelKind::EwRidge { evidence: true, .. })
+        {
+            let key = if self.emit_cooks_distance {
+                "emit_cooks_distance"
+            } else {
+                "emit_dfbetas"
+            };
+            no.refuse(format!(
+                "spec {name:?}: {key} reads a row's leverage against the ridge system its \
+                 fit was solved from, but under evidence=True the fit is the posterior \
+                 mean of the marginal-likelihood fit, whose system the model does not keep \
+                 as a factor, so the distance would read nothing. Leave out {key} beside \
+                 evidence, or fix the ridge and leave evidence out."
+            ));
+        }
         if self.emit_spiegelhalter && predicts && !self.is_logistic() {
             no.refuse(format!(
                 "spec {name:?}: emit_spiegelhalter tests binary probability calibration against \

@@ -156,6 +156,10 @@ pub struct CheckCfg {
     /// Whether `cooks_distance_<slot>` is in the checks buffer (since
     /// `influence_w` is shared with `emit_dfbetas`).
     emit_cooks_distance: bool,
+    /// The linear equality constraints on the slopes (`constraints`), each
+    /// of which takes a free coefficient from the fit: Cook's distance
+    /// divides by the free ones.
+    n_constraints: usize,
 }
 
 impl CheckCfg {
@@ -207,6 +211,17 @@ impl CheckCfg {
             intercept: spec.fit_intercept || spec.k() == 0,
             width: spec.k() + usize::from(spec.fit_intercept),
             emit_cooks_distance: spec.emit_cooks_distance,
+            n_constraints: match &spec.model {
+                ModelKind::EwRidge {
+                    constraints: Some(c),
+                    ..
+                }
+                | ModelKind::Rls {
+                    constraints: Some(c),
+                    ..
+                } => c.n_constraints(),
+                _ => 0,
+            },
         };
         // A least-squares fit with an intercept absorbs a level as an EW
         // mean at its own memory, and takes that part of every mean the
@@ -750,10 +765,14 @@ impl Checks {
                     .gram_h
                     .and_then(|g| g.get(slot).copied())
                     .unwrap_or(f64::NAN);
+                // The fit's free coefficients: each equality constraint
+                // fixes one.
                 let k_slot = cfg
                     .combo_features
                     .get(slot % nc)
-                    .map_or(cfg.width, |idx| idx.len() + usize::from(cfg.intercept));
+                    .map_or(cfg.width, |idx| idx.len() + usize::from(cfg.intercept))
+                    .saturating_sub(cfg.n_constraints)
+                    .max(1);
                 put(v, slot, i.cooks_distance(e, h_unit, w_score, lam, k_slot));
             }
             v += 1;
