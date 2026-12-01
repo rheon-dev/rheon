@@ -31,7 +31,6 @@ import pytest
 from filterpy.kalman import (
     ExtendedKalmanFilter,
     JulierSigmaPoints,
-    KalmanFilter,
     MerweScaledSigmaPoints,
     UnscentedKalmanFilter,
     rts_smoother,
@@ -210,43 +209,6 @@ def run_rheon(
 
 
 # --- filterpy oracle runners ------------------------------------------------
-
-
-def run_filterpy_kf(
-    X: np.ndarray,
-    y: np.ndarray,
-    t: np.ndarray,
-    w: np.ndarray,
-    *,
-    q: np.ndarray,
-    obs_var: float,
-    p0: float,
-    revert_hl: float | None = None,
-) -> dict[str, np.ndarray]:
-    n, k_feat = X.shape
-    k = k_feat + 1
-    Z = np.column_stack([np.ones(n), X])
-    kf = KalmanFilter(dim_x=k, dim_z=1)
-    kf.x = np.zeros(k)
-    kf.P = np.eye(k) * (p0 * obs_var)
-    preds = np.full(n, np.nan)
-    coefs = np.empty((n, k))
-    ses = np.empty((n, k))
-    for i in range(n):
-        d = 0.0 if i == 0 else float(t[i] - t[i - 1])
-        ph = phi_scalar(d, revert_hl)
-        gn = gap_noise_scalar(d, revert_hl)
-        kf.F = np.eye(k) * ph
-        kf.Q = np.diag(q * gn)
-        kf.predict()
-        if i >= 1:
-            preds[i] = float(Z[i] @ kf.x)
-        kf.H = Z[i : i + 1]
-        kf.R = np.array([[obs_var / w[i]]])
-        kf.update(np.array([y[i]]))
-        coefs[i] = kf.x
-        ses[i] = np.sqrt(np.diag(kf.P))
-    return {"pred": preds, "coef": coefs, "se_coef": ses}
 
 
 def run_filterpy_ekf(
@@ -435,42 +397,26 @@ def max_rel(got: np.ndarray, want: np.ndarray) -> float:
     return float(np.max(np.abs(got - want) / np.maximum(np.abs(want), 1.0)))
 
 
-# --- 1. Linear Gaussian identity vs filterpy.KalmanFilter -------------------
+# --- 1. Gaussian identity is the linear filter -----------------------------
 
 
-@pytest.mark.parametrize(
-    ("flt", "kw"),
-    [
-        ("ekf", {}),
-        ("ukf", {"ukf_rule": "scalar_index", "ukf_noise": "expected"}),
-        ("ukf", {"ukf_rule": "scalar_index", "ukf_noise": "plugin"}),
-        ("ukf", {"ukf_rule": "merwe", "ukf_noise": "expected"}),
-        ("ukf", {"ukf_rule": "merwe", "ukf_noise": "plugin"}),
-    ],
-)
-@pytest.mark.parametrize("revert_hl", [None, 40.0])
-def test_gaussian_identity_ekf_and_ukf_match_filterpy_kf(flt, kw, revert_hl):
-    X, y, t, w = make_stream("gaussian", "identity", k_feat=3, n=150, seed=11, obs_var=0.4)
-    q = np.full(4, 2e-4)
-    got = run_rheon(
-        X,
-        y,
-        t,
-        w,
-        filter=flt,
-        family="gaussian",
-        link="identity",
-        q=q.tolist(),
-        obs_var=0.4,
-        p0=1.2,
-        revert_half_life=revert_hl,
-        **kw,
-    )
-    want = run_filterpy_kf(X, y, t, w, q=q, obs_var=0.4, p0=1.2, revert_hl=revert_hl)
-    assert max_rel(got["coef"], want["coef"]) < 1e-13
-    assert max_rel(got["se_coef"], want["se_coef"]) < 1e-13
-    assert np.isnan(got["pred"][0])
-    assert float(np.max(np.abs(got["pred"][1:] - want["pred"][1:]))) < 1e-13
+@pytest.mark.parametrize("flt", ["ekf", "ukf"])
+def test_gaussian_identity_ekf_and_ukf_are_refused_as_the_linear_filter(flt):
+    """A Gaussian observation on the identity link is linear, so the linear
+    filter is exact: ``filter="ekf"`` or ``"ukf"`` there is refused, naming
+    ``filter="linear"``, where it once ran a third copy of the linear
+    recursion that only a test held equal to it (review 584, M1-9)."""
+    with pytest.raises(ValueError, match="is the linear Kalman filter"):
+        rp.spec.kalman(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            family="gaussian",
+            link="identity",
+            filter=flt,
+            q=[1e-4, 1e-4],
+            obs_var=0.4,
+        )
 
 
 # --- 2. EKF across all 9 nonlinear (family, link) pairs vs filterpy EKF -----

@@ -20,10 +20,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{
-    Kalman, KalmanCfg, a_number_or_none, first_noise, forms, matvec, shared_noise, sum_ascending,
-    transit,
-};
+use super::{Kalman, KalmanCfg, a_number_or_none, forms, matvec, transit};
 use crate::family::{ETA_CLIP, Family, GlmFamily, GlmLink, LibmMath};
 use crate::{Decay, Step};
 
@@ -408,6 +405,10 @@ impl KalmanObs {
             ));
         }
 
+        if self.filter != KalmanFilter::Linear && self.is_gaussian_identity() {
+            no.refuse(kalman_gaussian_identity_refusal("kalman", self.filter));
+        }
+
         if !self.is_gaussian_identity() {
             if self.family == KalmanFamily::Gaussian {
                 if cfg.obs_var.is_none() {
@@ -527,6 +528,21 @@ impl KalmanObs {
     }
 }
 
+/// The refusal of `filter="ekf"` or `"ukf"` with `family="gaussian"` and
+/// `link="identity"`, for `who` (the model, or a spec): the observation is
+/// linear, so the linear filter is exact, the extended step's Jacobian is
+/// the observation itself and the unscented step's sigma points recover the
+/// same mean and variance (review 584, M1-9). Both layers say it in these
+/// words.
+pub fn kalman_gaussian_identity_refusal(who: &str, flt: KalmanFilter) -> String {
+    format!(
+        "{who}: filter={:?} with family=\"gaussian\" and link=\"identity\" is the linear Kalman \
+         filter: the observation is linear in the coefficients, so the exact filter needs no \
+         linearization. Set filter=\"linear\", or leave filter out.",
+        flt.name()
+    )
+}
+
 /// Helper to serialize `Vec<f64>` through [`crate::humanfloat::vec_f64_or_tag`].
 struct VecF64OrTag<'a>(&'a [f64]);
 
@@ -623,7 +639,6 @@ pub(super) struct NonlinearWork {
     p_prior: Vec<f64>,
     ukf: UkfScratch,
     y_ok: Vec<Option<f64>>,
-    informs: Vec<bool>,
 }
 
 impl PartialEq for NonlinearWork {
@@ -633,7 +648,7 @@ impl PartialEq for NonlinearWork {
 }
 
 impl NonlinearWork {
-    fn ensure(&mut self, k: usize, m: usize, n_p: usize) {
+    fn ensure(&mut self, k: usize, m: usize) {
         if self.p_prior.len() != k * k {
             self.p_prior.resize(k * k, 0.0);
             self.ukf.chol.resize(k * k, 0.0);
@@ -644,9 +659,6 @@ impl NonlinearWork {
         }
         if self.y_ok.len() != m {
             self.y_ok.resize(m, None);
-        }
-        if self.informs.len() != n_p {
-            self.informs.resize(n_p, false);
         }
     }
 }
@@ -1069,10 +1081,9 @@ impl Kalman {
     fn ensure_nl_work(&mut self) {
         let k = self.cfg.k_total();
         let m = self.cfg.n_targets;
-        let n_p = self.p.len();
         self.nl_work
             .get_or_insert_with(|| Box::new(NonlinearWork::default()))
-            .ensure(k, m, n_p);
+            .ensure(k, m);
     }
 
     /// Transition using portable `libm` exponentials.
@@ -1150,7 +1161,7 @@ impl Kalman {
         let r_scale = obs.obs_scale(&self.cfg, 1.0);
         let mut pz = vec![0.0; k];
         let mut work = NonlinearWork::default();
-        work.ensure(k, self.cfg.n_targets, self.p.len());
+        work.ensure(k, self.cfg.n_targets);
         (0..self.cfg.n_targets)
             .map(|j| {
                 let pi = if self.cfg.share_p { 0 } else { j };
@@ -1224,7 +1235,7 @@ impl Kalman {
             let mut pz = vec![0.0; k];
             let mut qbuf = vec![0.0; k];
             let mut work = NonlinearWork::default();
-            work.ensure(k, m, self.p.len());
+            work.ensure(k, m);
             let obs = &self.cfg.obs;
 
             for (j, slot) in pred.iter_mut().enumerate() {
@@ -1254,17 +1265,9 @@ impl Kalman {
                     }
                     KalmanFilter::Ukf => {
                         let gap = self.elapsed[pi] + d_clock;
-                        let open = self.open::<false>(pi);
-                        let noise = if !obs.is_gaussian_identity()
-                            || (self.units() && self.cfg.q.is_none())
-                        {
-                            1.0
-                        } else {
-                            self.readiness_noise(j)
-                        };
-                        if gap != 0.0 && !noise.is_nan() {
-                            self.q_held_into(noise, &mut qbuf);
-                            add_noise_to(&self.cfg, &qbuf, gap, open, &map_a, &map_c, &mut p_now);
+                        if gap != 0.0 {
+                            self.q_held_into(1.0, &mut qbuf);
+                            add_noise_to(&self.cfg, &qbuf, gap, false, &map_a, &map_c, &mut p_now);
                         }
                         if let Some(ev) = eval_ukf(obs, eta0, &p_now, &zs, &mut pz, &mut work.ukf) {
                             *slot = ev.pred;
@@ -1307,9 +1310,7 @@ impl Kalman {
         self.ensure_buffers();
         self.ensure_nl_work();
 
-        let k = self.cfg.k_total();
         let m = self.cfg.n_targets;
-        let n_p = self.p.len();
         let lam = self.cfg.decay.portable_factor(d_clock);
 
         if self.cfg.fit_intercept {
@@ -1348,9 +1349,6 @@ impl Kalman {
         pred.clear();
         pred.resize(m, f64::NAN);
 
-        let is_gauss_id = self.cfg.obs.is_gaussian_identity();
-        let units = self.units();
-        let diffuse = units && self.cfg.fit_intercept;
         let mut work = self.nl_work.take().expect("ensured above");
 
         // Determine valid observations per target (`weight > 0`, `takes(y)`,
@@ -1363,531 +1361,95 @@ impl Kalman {
                         || self.cfg.obs.mean_libm(self.zb[j]).is_some())
             });
         }
-        for pi in 0..n_p {
-            work.informs[pi] = if self.cfg.share_p {
-                work.y_ok[..m].iter().any(Option::is_some)
-            } else {
-                work.y_ok[pi].is_some()
-            };
-        }
+        // The nonlinear filters read no noise estimate: the observation's
+        // scale is the family's (`dispersion`, or a Gaussian's `obs_var`).
+        self.noise.fill(1.0);
 
-        // Gaussian-identity noise bookkeeping (unused by non-Gaussian-identity).
-        if is_gauss_id {
-            let shared_s2 = if self.cfg.share_p {
-                let mut buf = std::mem::take(&mut self.sumbuf);
-                let s2 = shared_noise(&mut buf, &self.sig2);
-                self.sumbuf = buf;
-                s2
-            } else {
-                f64::NAN
-            };
-            let mut shared_first: Option<f64> = None;
-            for j in 0..m {
-                let sigma2 = match self.cfg.obs_var {
-                    Some(v) => v,
-                    None => {
-                        let s2 = if self.cfg.share_p {
-                            shared_s2
-                        } else {
-                            self.sig2[j]
-                        };
-                        if s2 > 0.0 {
-                            s2
-                        } else if self.cfg.share_p {
-                            *shared_first.get_or_insert_with(|| self.shared_first_noise(y, weight))
-                        } else {
-                            work.y_ok[j].map_or(0.0, |yj| {
-                                let e = yj - self.zb[j];
-                                first_noise(e * e)
-                            })
-                        }
-                    }
-                };
-                self.noise[j] = sigma2;
-            }
-            if self.cfg.standardize && self.cfg.obs_var.is_none() && !self.cfg.noise_units {
-                let square = |j: usize| {
-                    let e = work.y_ok[j]? - self.zb[j];
-                    Some(e * e).filter(|e2| *e2 > 0.0 && e2.is_finite())
-                };
-                if self.cfg.share_p {
-                    let mut buf = std::mem::take(&mut self.sumbuf);
-                    let sum = sum_ascending(&mut buf, (0..m).filter_map(square));
-                    let n = buf.len() as f64;
-                    self.sumbuf = buf;
-                    if n > 0.0 {
-                        self.basis[0].add(sum, n, weight);
-                    }
-                } else {
-                    for (j, basis) in self.basis.iter_mut().enumerate().take(m) {
-                        if let Some(e2) = square(j) {
-                            basis.add(e2, 1.0, weight);
-                        }
-                    }
-                }
-            }
-        } else {
-            self.noise.fill(1.0);
-        }
-
-        // ---- Per-target path (`share_p == false`, always true for nonlinear obs) ----
-        if !self.cfg.share_p {
-            // Horizons are allowed only under Gaussian identity (`g⁻¹(η) = η`),
-            // where `ahead_of_the_step` reads the pre-update `(beta, P)` and
-            // needs only which targets have a finite prior prediction.
-            let ahead = if !self.cfg.horizons.is_empty() {
-                let mut pre = vec![f64::NAN; m];
-                for (j, slot) in pre.iter_mut().enumerate() {
-                    if (ready || !self.cfg.min_weight_holds_learning)
-                        && self.predicts_as::<false>(j)
-                    {
-                        *slot = a_number_or_none(self.zb[j]);
-                    }
-                }
-                self.ahead_of_the_step(&pre)
-            } else {
-                Vec::new()
-            };
-            for (j, pred_slot) in pred.iter_mut().enumerate() {
-                let wants_pred =
-                    (ready || !self.cfg.min_weight_holds_learning) && self.predicts_as::<false>(j);
-                let informs = work.informs[j];
-                let open = diffuse && !self.sized::<false>(j, 0);
-                let obs = self.cfg.obs.clone();
-
-                // Check whether `pred`'s process-noise scale matches the
-                // observing update's scale so UKF can reuse one evaluation.
-                let pred_noise = if !is_gauss_id || (units && self.cfg.q.is_none()) {
-                    1.0
-                } else {
-                    self.readiness_noise(j)
-                };
-                let upd_noise = self.noise[j];
-                let same_noise = !is_gauss_id
-                    || self.cfg.obs_var.is_some()
-                    || (units && self.cfg.q.is_none())
-                    || (!pred_noise.is_nan() && pred_noise.to_bits() == upd_noise.to_bits());
-
-                let mut cached_ukf: Option<UkfEval> = None;
-
-                if informs {
-                    let gap = self.elapsed[j];
-                    self.elapsed[j] = 0.0;
-
-                    if obs.filter == KalmanFilter::Ukf && wants_pred && !same_noise {
-                        // Compute `pred` from `readiness_noise` before `upd_noise` touches `P`.
-                        work.p_prior.copy_from_slice(&self.p[j]);
-                        if gap != 0.0 && !pred_noise.is_nan() {
-                            let mut q = std::mem::take(&mut self.qbuf);
-                            self.q_held_into(pred_noise, &mut q);
-                            add_noise_to(
-                                &self.cfg,
-                                &q,
-                                gap,
-                                open,
-                                &self.map_a,
-                                &self.map_c,
-                                &mut work.p_prior,
-                            );
-                            self.qbuf = q;
-                        }
-                        if let Some(ev) = eval_ukf(
-                            &obs,
-                            self.zb[j],
-                            &work.p_prior,
-                            &self.zs,
-                            &mut self.pz,
-                            &mut work.ukf,
-                        ) {
-                            *pred_slot = ev.pred;
-                        }
-                    }
-
-                    // Add process noise to `self.p[j]` (unless unstandardized unsized legacy).
-                    let legacy_unsized = is_gauss_id
-                        && !self.cfg.standardize
-                        && !units
-                        && self.is_unsized_as::<false>(j);
-                    if !legacy_unsized && gap != 0.0 {
-                        let mut q = std::mem::take(&mut self.qbuf);
-                        self.q_held_into(upd_noise, &mut q);
-                        add_noise_to(
-                            &self.cfg,
-                            &q,
-                            gap,
-                            open,
-                            &self.map_a,
-                            &self.map_c,
-                            &mut self.p[j],
-                        );
-                        self.qbuf = q;
-                    }
-
-                    // Compute `pred` BEFORE sizing any new slots (Rule 2 + predict parity).
-                    if obs.filter == KalmanFilter::Ekf {
-                        if wants_pred && let Some((_, mu)) = obs.mean_libm(self.zb[j]) {
-                            *pred_slot = a_number_or_none(mu);
-                        }
-                    } else if same_noise && wants_pred {
-                        let ev = eval_ukf(
-                            &obs,
-                            self.zb[j],
-                            &self.p[j],
-                            &self.zs,
-                            &mut self.pz,
-                            &mut work.ukf,
-                        );
-                        if let Some(ref e) = ev {
-                            *pred_slot = e.pred;
-                        }
-                        cached_ukf = ev;
-                    }
-
-                    // Size newly-usable slots (if any).
-                    let newly_sized = if !is_gauss_id {
-                        if self.cfg.standardize {
-                            self.size_slots_counting(j, 1.0, true).0
-                        } else if self.is_unsized_as::<false>(j) {
-                            self.size_whole(j, self.cfg.p0);
-                            true
-                        } else {
-                            false
-                        }
-                    } else if self.cfg.standardize {
-                        if units {
-                            self.size_slots_counting(j, 1.0, false).0
-                        } else if let Some(r) = self.cfg.obs_var.or_else(|| self.basis[j].noise()) {
-                            self.size_slots_counting(j, r, true).0
-                        } else {
-                            false
-                        }
-                    } else if legacy_unsized {
-                        self.size_whole(j, self.cfg.p0 * upd_noise);
-                        true
-                    } else {
-                        false
-                    };
-                    if newly_sized {
-                        cached_ukf = None;
-                    }
-
-                    // Smoother links pending `(b_n, P_n)` to `(b⁻_{n+1}, P⁻_{n+1})`.
-                    if self.smoother.is_some() {
-                        self.smooth_link_one(j);
-                    }
-
-                    // Observation update.
-                    let yj = work.y_ok[j].expect("informs implies y_ok");
-                    let r_scale = if units {
-                        1.0
-                    } else {
-                        obs.obs_scale(&self.cfg, upd_noise)
-                    };
-
-                    if is_gauss_id && diffuse && (open || self.wj[j] == 0.0) {
-                        // Exact diffuse intercept step on first observation (Gaussian identity).
-                        let zpz = self.read_pz::<false>(j);
-                        let s_inn = zpz + 1.0 / weight;
-                        let err = yj - self.zb[j];
-                        if s_inn > 0.0 && s_inn.is_finite() && err.is_finite() {
-                            self.beta[j][0] += err;
-                            if open {
-                                super::diffuse_step(&mut self.p[j], &self.pz, s_inn);
-                            } else {
-                                for i in 0..k {
-                                    self.gain[i] = self.pz[i] / s_inn;
-                                }
-                                super::take_the_row(&mut self.p[j], &self.gain, &self.pz);
-                            }
-                        }
-                    } else {
-                        let use_ekf = match obs.filter {
-                            KalmanFilter::Ekf => true,
-                            KalmanFilter::Ukf => {
-                                let ev = cached_ukf.or_else(|| {
-                                    eval_ukf(
-                                        &obs,
-                                        self.zb[j],
-                                        &self.p[j],
-                                        &self.zs,
-                                        &mut self.pz,
-                                        &mut work.ukf,
-                                    )
-                                });
-                                if let Some(ev) = ev {
-                                    if ev.fallback_ekf {
-                                        true
-                                    } else {
-                                        if let Some((s_inn, _, zbar)) = ukf_gain(
-                                            &obs,
-                                            &ev,
-                                            r_scale,
-                                            weight,
-                                            &self.pz,
-                                            &mut work.ukf,
-                                            &mut self.gain,
-                                        ) {
-                                            let err = yj - zbar;
-                                            if err.is_finite() {
-                                                for (b, g) in
-                                                    self.beta[j].iter_mut().zip(&self.gain)
-                                                {
-                                                    *b += g * err;
-                                                }
-                                                take_rank1_sym(&mut self.p[j], &self.gain, s_inn);
-                                            }
-                                        }
-                                        false
-                                    }
-                                } else {
-                                    false
-                                }
-                            }
-                            KalmanFilter::Linear => false,
-                        };
-                        if use_ekf
-                            && let Some((s_inn, mu)) = ekf_gain(
-                                &obs,
-                                self.zb[j],
-                                r_scale,
-                                weight,
-                                &self.p[j],
-                                &self.zs,
-                                &mut self.pz,
-                                &mut self.gain,
-                            )
-                        {
-                            let err = yj - mu;
-                            if err.is_finite() {
-                                for (b, g) in self.beta[j].iter_mut().zip(&self.gain) {
-                                    *b += g * err;
-                                }
-                                take_rank1_sym(&mut self.p[j], &self.gain, s_inn);
-                            }
-                        }
-                    }
-
-                    // EW residual variance & target weight.
-                    let aged = lam * self.wsig[j];
-                    self.wsig[j] = aged;
-                    if pred_slot.is_finite() {
-                        let resid = yj - *pred_slot;
-                        let ws_new = aged + weight;
-                        let s2 = (aged * self.sig2[j] + weight * resid * resid) / ws_new;
-                        if s2.is_finite() {
-                            self.sig2[j] = s2;
-                            self.wsig[j] = ws_new;
-                        }
-                    }
-                    self.wj[j] = lam * self.wj[j] + weight;
-
-                    if self.smoother.is_some() {
-                        self.smooth_observe_one(j, ready);
-                    }
-                } else {
-                    // Row does not observe target `j`: emit `pred` without mutating `P` or `elapsed`.
-                    if wants_pred {
-                        match obs.filter {
-                            KalmanFilter::Ekf => {
-                                if let Some((_, mu)) = obs.mean_libm(self.zb[j]) {
-                                    *pred_slot = a_number_or_none(mu);
-                                }
-                            }
-                            KalmanFilter::Ukf => {
-                                work.p_prior.copy_from_slice(&self.p[j]);
-                                let gap = self.elapsed[j];
-                                if gap != 0.0 && !pred_noise.is_nan() {
-                                    let mut q = std::mem::take(&mut self.qbuf);
-                                    self.q_held_into(pred_noise, &mut q);
-                                    add_noise_to(
-                                        &self.cfg,
-                                        &q,
-                                        gap,
-                                        open,
-                                        &self.map_a,
-                                        &self.map_c,
-                                        &mut work.p_prior,
-                                    );
-                                    self.qbuf = q;
-                                }
-                                if let Some(ev) = eval_ukf(
-                                    &obs,
-                                    self.zb[j],
-                                    &work.p_prior,
-                                    &self.zs,
-                                    &mut self.pz,
-                                    &mut work.ukf,
-                                ) {
-                                    *pred_slot = ev.pred;
-                                }
-                            }
-                            KalmanFilter::Linear => {}
-                        }
-                    }
-                    self.wj[j] *= lam;
-                    self.wsig[j] *= lam;
-                }
-            }
-            self.nl_work = Some(work);
-            self.finish_nonlinear_row(lam, gap_moments, weight, ready, n_eff, &ahead, out);
-            return;
-        }
-
-        // ---- Shared `P` path (`share_p == true`, legal only for Gaussian + identity) ----
-        // `g⁻¹(η) = η`, `m = 1`, `V = 1`: all targets share `self.p[0]`.
-        let obs = self.cfg.obs.clone();
-        let open_shared = diffuse && !self.sized::<false>(0, 0);
-        let informs = work.informs[0];
-        let pred_noise = if units && self.cfg.q.is_none() {
-            1.0
-        } else {
-            self.readiness_noise(0)
-        };
-        let upd_noise = self.noise[0];
-        let gap = self.elapsed[0];
-
-        // Compute `pred` for every ready target before mutating `self.p[0]`.
+        // One covariance a target: a nonlinear observation refuses `share_p`
+        // and `forecast_spans`, and a Gaussian one on the identity link is
+        // the linear filter's (`KalmanObs::validate`).
         for (j, pred_slot) in pred.iter_mut().enumerate() {
-            if !((ready || !self.cfg.min_weight_holds_learning) && self.predicts_as::<false>(j)) {
-                continue;
-            }
-            match obs.filter {
-                KalmanFilter::Ekf => {
-                    if let Some((_, mu)) = obs.mean_libm(self.zb[j]) {
+            let wants_pred =
+                (ready || !self.cfg.min_weight_holds_learning) && self.predicts_as::<false>(j);
+            let obs = self.cfg.obs.clone();
+            let mut cached_ukf: Option<UkfEval> = None;
+
+            if let Some(yj) = work.y_ok[j] {
+                let gap = self.elapsed[j];
+                self.elapsed[j] = 0.0;
+                if gap != 0.0 {
+                    let mut q = std::mem::take(&mut self.qbuf);
+                    self.q_held_into(1.0, &mut q);
+                    add_noise_to(
+                        &self.cfg,
+                        &q,
+                        gap,
+                        false,
+                        &self.map_a,
+                        &self.map_c,
+                        &mut self.p[j],
+                    );
+                    self.qbuf = q;
+                }
+
+                // Compute `pred` BEFORE sizing any new slots (Rule 2 + predict parity).
+                if obs.filter == KalmanFilter::Ekf {
+                    if wants_pred && let Some((_, mu)) = obs.mean_libm(self.zb[j]) {
                         *pred_slot = a_number_or_none(mu);
                     }
-                }
-                KalmanFilter::Ukf => {
-                    work.p_prior.copy_from_slice(&self.p[0]);
-                    if gap != 0.0 && !pred_noise.is_nan() {
-                        let mut q = std::mem::take(&mut self.qbuf);
-                        self.q_held_into(pred_noise, &mut q);
-                        add_noise_to(
-                            &self.cfg,
-                            &q,
-                            gap,
-                            open_shared,
-                            &self.map_a,
-                            &self.map_c,
-                            &mut work.p_prior,
-                        );
-                        self.qbuf = q;
-                    }
-                    if let Some(ev) = eval_ukf(
+                } else if wants_pred {
+                    let ev = eval_ukf(
                         &obs,
                         self.zb[j],
-                        &work.p_prior,
+                        &self.p[j],
                         &self.zs,
                         &mut self.pz,
                         &mut work.ukf,
-                    ) {
-                        *pred_slot = ev.pred;
+                    );
+                    if let Some(ref e) = ev {
+                        *pred_slot = e.pred;
                     }
+                    cached_ukf = ev;
                 }
-                KalmanFilter::Linear => {}
-            }
-        }
-        let ahead = if !self.cfg.horizons.is_empty() {
-            self.ahead_of_the_step(pred)
-        } else {
-            Vec::new()
-        };
 
-        if informs {
-            self.elapsed[0] = 0.0;
-            let legacy_unsized = !self.cfg.standardize && !units && self.is_unsized_as::<false>(0);
-            if !legacy_unsized && gap != 0.0 {
-                let mut q = std::mem::take(&mut self.qbuf);
-                self.q_held_into(upd_noise, &mut q);
-                add_noise_to(
-                    &self.cfg,
-                    &q,
-                    gap,
-                    open_shared,
-                    &self.map_a,
-                    &self.map_c,
-                    &mut self.p[0],
-                );
-                self.qbuf = q;
-            }
-            if self.cfg.standardize {
-                if units {
-                    let _ = self.size_slots_counting(0, 1.0, false);
-                } else if let Some(r) = self.cfg.obs_var.or_else(|| self.basis[0].noise()) {
-                    let _ = self.size_slots_counting(0, r, true);
+                // Size newly-usable slots (if any).
+                let newly_sized = if self.cfg.standardize {
+                    self.size_slots_counting(j, 1.0, true).0
+                } else if self.is_unsized_as::<false>(j) {
+                    self.size_whole(j, self.cfg.p0);
+                    true
+                } else {
+                    false
+                };
+                if newly_sized {
+                    cached_ukf = None;
                 }
-            } else if legacy_unsized {
-                self.size_whole(0, self.cfg.p0 * upd_noise);
-            }
-            if self.smoother.is_some() {
-                self.smooth_link_one(0);
-            }
-        }
 
-        let mut shared_update = false;
-        let mut shared_s = f64::NAN;
-        let r_scale = if units {
-            1.0
-        } else {
-            obs.obs_scale(&self.cfg, upd_noise)
-        };
-        let zpz = if informs {
-            self.read_pz::<false>(0)
-        } else {
-            0.0
-        };
-
-        for (j, &pred_j) in pred.iter().enumerate() {
-            let Some(yj) = work.y_ok[j] else {
-                self.wj[j] *= lam;
-                self.wsig[j] *= lam;
-                continue;
-            };
-            if diffuse && (open_shared || self.wj[j] == 0.0) {
-                let s_inn = zpz + 1.0 / weight;
-                let err = yj - self.zb[j];
-                if s_inn > 0.0 && s_inn.is_finite() && err.is_finite() {
-                    self.beta[j][0] += err;
-                    for i in 0..k {
-                        self.gain[i] = self.pz[i] / s_inn;
-                    }
-                    shared_update = true;
-                    shared_s = s_inn;
+                // Smoother links pending `(b_n, P_n)` to `(b⁻_{n+1}, P⁻_{n+1})`.
+                if self.smoother.is_some() {
+                    self.smooth_link_one(j);
                 }
-            } else {
-                let updated = match obs.filter {
-                    KalmanFilter::Ekf => ekf_gain(
-                        &obs,
-                        self.zb[j],
-                        r_scale,
-                        weight,
-                        &self.p[0],
-                        &self.zs,
-                        &mut self.pz,
-                        &mut self.gain,
-                    ),
+
+                // Observation update.
+                let r_scale = obs.obs_scale(&self.cfg, 1.0);
+                let use_ekf = match obs.filter {
+                    KalmanFilter::Ekf => true,
                     KalmanFilter::Ukf => {
-                        if let Some(ev) = eval_ukf(
-                            &obs,
-                            self.zb[j],
-                            &self.p[0],
-                            &self.zs,
-                            &mut self.pz,
-                            &mut work.ukf,
-                        ) {
+                        let ev = cached_ukf.or_else(|| {
+                            eval_ukf(
+                                &obs,
+                                self.zb[j],
+                                &self.p[j],
+                                &self.zs,
+                                &mut self.pz,
+                                &mut work.ukf,
+                            )
+                        });
+                        if let Some(ev) = ev {
                             if ev.fallback_ekf {
-                                ekf_gain(
-                                    &obs,
-                                    self.zb[j],
-                                    r_scale,
-                                    weight,
-                                    &self.p[0],
-                                    &self.zs,
-                                    &mut self.pz,
-                                    &mut self.gain,
-                                )
+                                true
                             } else {
-                                ukf_gain(
+                                if let Some((s_inn, _, zbar)) = ukf_gain(
                                     &obs,
                                     &ev,
                                     r_scale,
@@ -1895,51 +1457,107 @@ impl Kalman {
                                     &self.pz,
                                     &mut work.ukf,
                                     &mut self.gain,
-                                )
-                                .map(|(s, _, zbar)| (s, zbar))
+                                ) {
+                                    let err = yj - zbar;
+                                    if err.is_finite() {
+                                        for (b, g) in self.beta[j].iter_mut().zip(&self.gain) {
+                                            *b += g * err;
+                                        }
+                                        take_rank1_sym(&mut self.p[j], &self.gain, s_inn);
+                                    }
+                                }
+                                false
                             }
                         } else {
-                            None
+                            false
                         }
                     }
-                    KalmanFilter::Linear => None,
+                    KalmanFilter::Linear => false,
                 };
-                if let Some((s_inn, mu)) = updated {
+                if use_ekf
+                    && let Some((s_inn, mu)) = ekf_gain(
+                        &obs,
+                        self.zb[j],
+                        r_scale,
+                        weight,
+                        &self.p[j],
+                        &self.zs,
+                        &mut self.pz,
+                        &mut self.gain,
+                    )
+                {
                     let err = yj - mu;
                     if err.is_finite() {
                         for (b, g) in self.beta[j].iter_mut().zip(&self.gain) {
                             *b += g * err;
                         }
-                        shared_update = true;
-                        shared_s = s_inn;
+                        take_rank1_sym(&mut self.p[j], &self.gain, s_inn);
                     }
                 }
-            }
-            let aged = lam * self.wsig[j];
-            self.wsig[j] = aged;
-            if pred_j.is_finite() {
-                let resid = yj - pred_j;
-                let ws_new = aged + weight;
-                let s2 = (aged * self.sig2[j] + weight * resid * resid) / ws_new;
-                if s2.is_finite() {
-                    self.sig2[j] = s2;
-                    self.wsig[j] = ws_new;
+
+                // EW residual variance & target weight.
+                let aged = lam * self.wsig[j];
+                self.wsig[j] = aged;
+                if pred_slot.is_finite() {
+                    let resid = yj - *pred_slot;
+                    let ws_new = aged + weight;
+                    let s2 = (aged * self.sig2[j] + weight * resid * resid) / ws_new;
+                    if s2.is_finite() {
+                        self.sig2[j] = s2;
+                        self.wsig[j] = ws_new;
+                    }
                 }
-            }
-            self.wj[j] = lam * self.wj[j] + weight;
-        }
-        if shared_update {
-            if open_shared {
-                super::diffuse_step(&mut self.p[0], &self.pz, shared_s);
+                self.wj[j] = lam * self.wj[j] + weight;
+
+                if self.smoother.is_some() {
+                    self.smooth_observe_one(j, ready);
+                }
             } else {
-                take_rank1_sym(&mut self.p[0], &self.gain, shared_s);
+                // Row does not observe target `j`: emit `pred` without mutating `P` or `elapsed`.
+                if wants_pred {
+                    match obs.filter {
+                        KalmanFilter::Ekf => {
+                            if let Some((_, mu)) = obs.mean_libm(self.zb[j]) {
+                                *pred_slot = a_number_or_none(mu);
+                            }
+                        }
+                        KalmanFilter::Ukf => {
+                            work.p_prior.copy_from_slice(&self.p[j]);
+                            let gap = self.elapsed[j];
+                            if gap != 0.0 {
+                                let mut q = std::mem::take(&mut self.qbuf);
+                                self.q_held_into(1.0, &mut q);
+                                add_noise_to(
+                                    &self.cfg,
+                                    &q,
+                                    gap,
+                                    false,
+                                    &self.map_a,
+                                    &self.map_c,
+                                    &mut work.p_prior,
+                                );
+                                self.qbuf = q;
+                            }
+                            if let Some(ev) = eval_ukf(
+                                &obs,
+                                self.zb[j],
+                                &work.p_prior,
+                                &self.zs,
+                                &mut self.pz,
+                                &mut work.ukf,
+                            ) {
+                                *pred_slot = ev.pred;
+                            }
+                        }
+                        KalmanFilter::Linear => {}
+                    }
+                }
+                self.wj[j] *= lam;
+                self.wsig[j] *= lam;
             }
-        }
-        if informs && self.smoother.is_some() {
-            self.smooth_observe_one(0, ready);
         }
         self.nl_work = Some(work);
-        self.finish_nonlinear_row(lam, gap_moments, weight, ready, n_eff, &ahead, out);
+        self.finish_nonlinear_row(lam, gap_moments, weight, ready, n_eff, &[], out);
     }
 
     /// Finalize a nonlinear row: stats update, re-map, definiteness check,

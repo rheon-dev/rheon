@@ -528,7 +528,10 @@ mod innovation;
 mod nonlinear;
 mod smooth;
 pub use forms::CovarianceForm;
-pub use nonlinear::{KalmanFamily, KalmanFilter, KalmanLink, KalmanObs, UkfNoise, UkfRule};
+pub use nonlinear::{
+    KalmanFamily, KalmanFilter, KalmanLink, KalmanObs, UkfNoise, UkfRule,
+    kalman_gaussian_identity_refusal,
+};
 pub use smooth::{SMOOTH_MIN_WEIGHT, SMOOTH_STOOD, SMOOTH_UNSEEN, Smoothed, SmoothedRow};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

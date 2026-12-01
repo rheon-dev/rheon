@@ -47,6 +47,13 @@ fn parse_filter(name: &str, s: Option<&str>) -> Result<KalmanFilter, String> {
     }
 }
 
+/// The refusal of `filter="ekf"` or `"ukf"` with a Gaussian observation on
+/// the identity link: that observation is linear, so the linear filter is
+/// exact and the nonlinear step offers nothing (review 584, M1-9).
+fn gaussian_identity_refusal(who: &str, flt: KalmanFilter) -> String {
+    rheon_core::kalman_gaussian_identity_refusal(who, flt)
+}
+
 fn parse_ukf_rule(name: &str, s: Option<&str>) -> Result<UkfRule, String> {
     match s.unwrap_or("scalar_index") {
         "scalar_index" => Ok(UkfRule::ScalarIndex),
@@ -409,6 +416,9 @@ impl Spec {
 
             if let Some(lnk) = link_ok {
                 let is_gauss_id = fam == KalmanFamily::Gaussian && lnk == KalmanLink::Identity;
+                if let Some(flt) = filter_ok.filter(|f| is_gauss_id && *f != KalmanFilter::Linear) {
+                    no.refuse(gaussian_identity_refusal(&format!("spec {name:?}"), flt));
+                }
                 if !is_gauss_id {
                     if filter_ok == Some(KalmanFilter::Linear) {
                         no.refuse(format!(

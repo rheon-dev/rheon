@@ -64,156 +64,28 @@ fn rel_err(a: &[f64], b: &[f64]) -> f64 {
     num / den
 }
 
-/// On `gaussian + identity`, EKF and both UKF rules (`scalar_index` and `merwe`,
-/// `expected` and `plugin`) match the linear `Kalman` filter to ~1e-13 across
-/// fixed `obs_var`, learned `noise_units`, standardized/unstandardized,
-/// reverting, and `share_p = true`.
+/// `filter="ekf"` or `"ukf"` with a Gaussian observation on the identity
+/// link is refused: that observation is linear, so the linear filter is
+/// exact, and the two nonlinear paths reached it only through branches no
+/// other case took, a third copy of the linear recursion held equal to it by
+/// this test alone (review 584, M1-9).
 #[test]
-fn gaussian_identity_ekf_and_ukf_match_linear() {
-    let filters = [
-        obs_ekf(KalmanFamily::Gaussian, KalmanLink::Identity),
-        obs_ukf(
-            KalmanFamily::Gaussian,
-            KalmanLink::Identity,
-            UkfRule::ScalarIndex,
-            UkfNoise::Expected,
-        ),
-        obs_ukf(
-            KalmanFamily::Gaussian,
-            KalmanLink::Identity,
-            UkfRule::ScalarIndex,
-            UkfNoise::Plugin,
-        ),
-        obs_ukf(
-            KalmanFamily::Gaussian,
-            KalmanLink::Identity,
-            UkfRule::Merwe,
-            UkfNoise::Expected,
-        ),
-        obs_ukf(
-            KalmanFamily::Gaussian,
-            KalmanLink::Identity,
-            UkfRule::Merwe,
-            UkfNoise::Plugin,
-        ),
-    ];
-
-    for (case_idx, (standardize, obs_var, revert, share_p, m_targets)) in [
-        (false, Some(0.5), f64::INFINITY, false, 1usize),
-        (true, Some(0.5), 40.0, false, 1),
-        (true, None, 60.0, false, 1),
-        (true, None, f64::INFINITY, true, 2),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let base_cfg = KalmanCfg {
-            n_features: 3,
-            n_targets: m_targets,
-            fit_intercept: true,
-            decay: Decay::Halflife(100.0),
-            half_life: if obs_var.is_some() {
-                Vec::new()
-            } else {
-                vec![50.0]
+fn gaussian_identity_ekf_and_ukf_are_refused_as_the_linear_filter() {
+    for filter in [KalmanFilter::Ekf, KalmanFilter::Ukf] {
+        let cfg = KalmanCfg {
+            obs: KalmanObs {
+                filter,
+                ..KalmanObs::default()
             },
-            q: obs_var.map(|_| vec![1e-4; 4]),
-            obs_var,
-            p0: 1.5,
-            share_p,
-            min_weight: 0.0,
-            revert_half_life: vec![revert],
-            standardize,
-            min_weight_holds_learning: false,
-            noise_units: true,
-            horizons: Vec::new(),
-            obs: KalmanObs::default(),
-            coef_prior: None,
-            emit_loglik: false,
-            emit_mahal: false,
+            half_life: vec![50.0],
+            q: None,
+            ..nl_cfg(2, KalmanObs::default(), vec![1e-4; 3])
         };
-
-        for obs in &filters {
-            let mut lin = Kalman::new(base_cfg.clone()).unwrap();
-            let mut nl = Kalman::new(KalmanCfg {
-                obs: obs.clone(),
-                ..base_cfg.clone()
-            })
-            .unwrap();
-            let mut s = 100u64 + case_idx as u64;
-            for t in 0..120 {
-                let x = [lcg(&mut s), lcg(&mut s) * 2.0, lcg(&mut s) - 0.5];
-                let d = if t == 0 {
-                    0.0
-                } else {
-                    1.0 + (t % 3) as f64 * 0.5
-                };
-                let w = if t % 17 == 5 {
-                    0.0
-                } else {
-                    0.7 + 0.3 * (t % 4) as f64
-                };
-                let ys: Vec<Option<f64>> = (0..m_targets)
-                    .map(|j| {
-                        if t % 19 == 7 + j {
-                            None
-                        } else {
-                            Some(
-                                (0.5 + j as f64) + 1.2 * x[0] - 0.7 * x[1]
-                                    + 0.4 * x[2]
-                                    + 0.3 * lcg(&mut s),
-                            )
-                        }
-                    })
-                    .collect();
-
-                // Predict parity before stepping.
-                let pr_nl = nl.predict(&x, d);
-                let st_lin = lin.step(&x, &ys, d, w);
-                let st_nl = nl.step(&x, &ys, d, w);
-                for j in 0..m_targets {
-                    if pr_nl.pred[j].is_nan() {
-                        assert!(
-                            st_nl.pred[j].is_nan(),
-                            "case {case_idx} t={t} j={j}: predict NaN vs step {}",
-                            st_nl.pred[j]
-                        );
-                    } else {
-                        assert_eq!(
-                            pr_nl.pred[j].to_bits(),
-                            st_nl.pred[j].to_bits(),
-                            "case {case_idx} t={t} j={j} {:?}: predict != step",
-                            obs.filter
-                        );
-                    }
-                    if st_lin.pred[j].is_nan() {
-                        assert!(st_nl.pred[j].is_nan());
-                    } else {
-                        let diff = (st_lin.pred[j] - st_nl.pred[j]).abs();
-                        assert!(
-                            diff < 1e-12 * (1.0 + st_lin.pred[j].abs()),
-                            "case {case_idx} t={t} j={j} {:?}/{:?}: pred diff {diff}",
-                            obs.filter,
-                            obs.ukf_rule
-                        );
-                    }
-                }
-            }
-            for j in 0..m_targets {
-                assert!(
-                    rel_err(&nl.beta[j], &lin.beta[j]) < 1e-12,
-                    "case {case_idx} j={j} {:?}: beta mismatch",
-                    obs.filter
-                );
-            }
-            for pi in 0..lin.p.len() {
-                assert!(
-                    rel_err(&nl.p[pi], &lin.p[pi]) < 1e-12,
-                    "case {case_idx} pi={pi} {:?}: P mismatch",
-                    obs.filter
-                );
-            }
-        }
+        let err = Kalman::new(cfg).unwrap_err();
+        assert!(
+            err.contains("is the linear Kalman filter") && err.contains("filter=\"linear\""),
+            "{filter:?}: {err}"
+        );
     }
 }
 

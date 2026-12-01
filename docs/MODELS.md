@@ -1054,11 +1054,14 @@ observation mean `μ = g⁻¹(η)` with variance `φ V(μ) / w`:
 
 | `family` | `link` (default first) | variance `V(μ)` | target support |
 |---|---|---|---|
-| `"gaussian"` | `"identity"`, `"log"`, `"logit"` | `1` (fixed `obs_var` required for `"log"` / `"logit"`) | any finite value |
+| `"gaussian"` | `"log"`, `"logit"` | `1` (fixed `obs_var` required) | any finite value |
 | `"poisson"` | `"log"` | `μ` | `y ≥ 0` |
 | `"binomial"` | `"logit"` | `μ(1 − μ)` | `0 ≤ y ≤ 1` |
 | `"gamma"` | `"log"`, `"inverse"` | `μ²` | `y > 0` |
 | `"tweedie"` (`var_power = p`) | `"log"`, `"power"` | `μᵖ` (`p > 1`, `p ≠ 2`, default `1.5`) | `y ≥ 0` (`1 < p < 2`) or `y > 0` (`p > 2`) |
+
+A Gaussian observation on the identity link is linear in the coefficients,
+so `filter = "linear"` is exact for it, and `"ekf"` and `"ukf"` refuse it.
 
 Under a nonlinear observation, the transition `β⁻ = Φβ`, `P⁻ = ΦPΦ + Q·g(D)²`
 is unchanged. `P` is held on the absolute `η` scale with a proper intercept

@@ -254,9 +254,10 @@ def kalman(
         filter for ``family="gaussian"`` with ``link="identity"``),
         ``"ekf"`` (extended Kalman filter using the closed-form link
         Jacobian at the clipped prior mean, ``O(k ** 2)`` per row), or
-        ``"ukf"`` (unscented Kalman filter using sigma points). Both
-        ``"ekf"`` and ``"ukf"`` also accept ``family="gaussian"`` with
-        ``link="identity"``, where they agree with ``"linear"`` to rounding.
+        ``"ukf"`` (unscented Kalman filter using sigma points). Both are
+        refused with ``family="gaussian"`` and ``link="identity"``: that
+        observation is linear in the coefficients, so ``"linear"`` is exact
+        there and needs no linearization.
         Refused under ``covariance_form="square_root"``.
     ``ukf_rule``
         The sigma-point quadrature rule for ``filter="ukf"``:
