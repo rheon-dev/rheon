@@ -18,10 +18,15 @@
 //!   `δ = (‖S‖²_F − p μ²) / p`, `β = (F − ‖S‖²_F) / (p n)`, `β ← min(β, δ)`,
 //!   `s = β / δ`, 0 where `β = 0`. `F` is the weighted mean of `|x − m|⁴`
 //!   over the rows, which the model keeps by the recursion in [`Fourth`].
-//! - **OAS**, as scikit-learn computes it: `α = ‖S‖²_F / p²`,
-//!   `s = min((α + μ²) / ((n + 1)(α − μ² / p)), 1)`, 1 where the denominator
-//!   is 0. The paper's Eq. 23 has `2/p` terms besides; scikit-learn drops
-//!   them, which moves `s` by `O(1/p)`.
+//! - **OAS** (Chen, Wiesel, Eldar and Hero, IEEE Trans. Signal Processing 58,
+//!   2010, Eq. 23, the limit of their iteration, Eqs. 21 and 22): `α =
+//!   ‖S‖²_F / p²`, `s = min(((1 − 2/p) α + μ²) / ((n + 1 − 2/p)(α − μ² /
+//!   p)), 1)`, 1 where the denominator is 0. scikit-learn's `OAS` drops the
+//!   `2/p` terms, which moves `s` by `O(1/p)`: at two and three features its
+//!   form shrinks more than the paper's (0.32 against 0.19 at `p = 2`, `n =
+//!   20`) and is further from the true matrix than no shrinkage at all,
+//!   where the paper's is nearer; the covariances here are mostly of a few
+//!   columns.
 //!
 //! At `p = 1` both intensities are 0, as scikit-learn's: a single variance
 //! is its own target.
@@ -175,11 +180,11 @@ pub fn ledoit_wolf(p: usize, tr: f64, frob2: f64, fourth: f64, n: Option<f64>) -
     if beta == 0.0 { 0.0 } else { beta / delta }
 }
 
-/// The oracle-approximating intensity, scikit-learn's form, from `tr S`,
-/// `‖S‖²_F` and Kish's size `n`: `min((α + μ²) / ((n + 1)(α − μ²/p)), 1)`,
-/// `α = ‖S‖²_F / p²`; 1 where the denominator is not above 0 (`S` a
-/// multiple of the identity: shrinking moves nothing); 0 at `p = 1`; NaN
-/// where `n` is not known.
+/// The oracle-approximating intensity, the paper's Eq. 23, from `tr S`,
+/// `‖S‖²_F` and Kish's size `n`: `min(((1 − 2/p) α + μ²) / ((n + 1 −
+/// 2/p)(α − μ²/p)), 1)`, `α = ‖S‖²_F / p²`; 1 where the denominator is not
+/// above 0 (`S` a multiple of the identity: shrinking moves nothing); 0 at
+/// `p = 1`; NaN where `n` is not known.
 pub fn oas(p: usize, tr: f64, frob2: f64, n: Option<f64>) -> f64 {
     if p <= 1 {
         return 0.0;
@@ -191,8 +196,9 @@ pub fn oas(p: usize, tr: f64, frob2: f64, n: Option<f64>) -> f64 {
     let alpha = frob2 / (pf * pf);
     let mu = tr / pf;
     let mu2 = mu * mu;
-    let num = alpha + mu2;
-    let den = (n + 1.0) * (alpha - mu2 / pf);
+    let two_p = 2.0 / pf;
+    let num = (1.0 - two_p) * alpha + mu2;
+    let den = (n + 1.0 - two_p) * (alpha - mu2 / pf);
     if den.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         1.0
     } else {

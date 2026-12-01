@@ -387,3 +387,73 @@ fn warm_start_on_unchanged_active_set_finishes_in_one_iteration() {
         out2.iters
     );
 }
+
+/// PLAN 584 (M10-11): **at the optimum of a nearly singular problem the
+/// solve stops by its conditions.** Problems of six variables whose
+/// Hessians are `Q diag(e) Qᵀ`, the eigenvalues spread from `1e-16` to `1e6`
+/// with the features' scales `10^±3` apart, under a box and a sum: every
+/// solve converges, none runs to the iteration cap. (The review's port of
+/// the solver ran one problem in 1,500 of its own generator to the cap at
+/// the optimum, the stop reading the pseudoinverse step's size alone; this
+/// generator reaches none on the build with or without the stationarity
+/// stop, which is kept as the condition the loop should read.)
+#[test]
+fn a_nearly_singular_problem_stops_at_its_optimum() {
+    let mut s = 14u64;
+    let d = 6;
+    let mut work = QpWork::default();
+    let mut capped = 0;
+    for _ in 0..1500 {
+        // A random orthogonal `Q` by Gram-Schmidt on a random matrix.
+        let mut q: Vec<f64> = (0..d * d).map(|_| lcg(&mut s) - 0.5).collect();
+        for i in 0..d {
+            for j in 0..i {
+                let dot: f64 = (0..d).map(|t| q[i * d + t] * q[j * d + t]).sum();
+                for t in 0..d {
+                    q[i * d + t] -= dot * q[j * d + t];
+                }
+            }
+            let n: f64 = (0..d)
+                .map(|t| q[i * d + t] * q[i * d + t])
+                .sum::<f64>()
+                .sqrt();
+            for t in 0..d {
+                q[i * d + t] /= n;
+            }
+        }
+        let e: Vec<f64> = (0..d)
+            .map(|i| 10f64.powf(-16.0 + 22.0 * i as f64 / 5.0))
+            .collect();
+        let sc: Vec<f64> = (0..d)
+            .map(|_| 10f64.powf(6.0 * lcg(&mut s) - 3.0))
+            .collect();
+        let mut h = vec![0.0; d * d];
+        for i in 0..d {
+            for j in 0..d {
+                let v: f64 = (0..d).map(|t| q[t * d + i] * e[t] * q[t * d + j]).sum();
+                h[i * d + j] = v * sc[i] * sc[j];
+            }
+        }
+        let c: Vec<f64> = (0..d)
+            .map(|i| (lcg(&mut s) - 0.5) * 1000.0 * sc[i])
+            .collect();
+        let lo = vec![0.0; d];
+        let hi = vec![f64::INFINITY; d];
+        let a = vec![1.0; d];
+        let x0 = vec![1.0 / d as f64; d];
+        let mut out = vec![0.0; d];
+        let got = solve_qp(
+            &h,
+            &c,
+            d,
+            &lo,
+            &hi,
+            Some((&a, 1.0)),
+            &x0,
+            &mut work,
+            &mut out,
+        );
+        capped += usize::from(got.status == QpStatus::MaxIter);
+    }
+    assert_eq!(capped, 0);
+}

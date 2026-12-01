@@ -851,8 +851,21 @@ pub fn solve_qp(
             .map(|&i| work.p[i].abs())
             .fold(0.0f64, f64::max);
         let y_norm = work.y.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
+        // Stationarity on the free set, `g_i = μ a_i` (`g_i = 0` with no
+        // sum): where it holds to the duals' tolerance the point is the
+        // subproblem's minimiser whatever the step reads. On a nearly
+        // singular reduced Hessian the pseudoinverse step divides the
+        // gradient's rounding by an eigenvalue just above its cut, so the step
+        // never fell below its stop at the optimum and the loop ran to its
+        // cap, a solve counted failed for a fit that was right.
+        let stationary = work
+            .free
+            .iter()
+            .map(|&i| (work.g[i] - if has_eq { mu * work.a[i] } else { 0.0 }).abs())
+            .fold(0.0f64, f64::max)
+            <= tol_dual;
 
-        if p_norm <= 1e-12 * (1.0 + y_norm) && !is_ray {
+        if (p_norm <= 1e-12 * (1.0 + y_norm) || stationary) && !is_ray {
             // Take the tiny polish step if it stays feasible.
             if direct_target {
                 let feasible = work.free.iter().all(|&i| {

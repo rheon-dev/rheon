@@ -684,8 +684,11 @@ The diagnostics add, per slot:
      - Beside ``se_coef``, on ``coef``'s rows and laid out like it, the
        standard errors of the least-squares sandwich ``B^-1 M B^-1`` at
        ``robust_se_half_life``: ``B`` the EW Gram of ``(1, x)``, and ``M``
-       White's ``sum(w**2 * e**2 * z z')`` for ``se_coef_hc0`` when
-       ``robust_se_types`` is unset, with Newey
+       White's ``sum(w**2 * e**2 * z z')`` for ``se_coef_hc3`` when
+       ``robust_se_types`` is unset (the out-of-sample residual ``e`` is the
+       in-sample one over ``1 - h``, HC3's; ``se_coef_hc0`` is written beside
+       it with the same numbers for this release, the name 2.0.0 gave the
+       column), with Newey
        and West's lag products to ``robust_se_lags`` at Bartlett's weights
        ``1 - l / (L + 1)`` for ``se_coef_hac``, written when there is a
        lag. Setting ``robust_se_types`` to a non-empty list from ``"hc0"``,
@@ -693,8 +696,11 @@ The diagnostics add, per slot:
        fields using row-time leverage adjustments (``hc0`` scales each
        residual by ``1 / (1 + g)``, ``hc1`` applies the Kish ``n / (n - p)``
        degrees-of-freedom factor, ``hc2`` divides ``e**2`` by ``1 + g``, and
-       ``hc3`` uses ``e**2`` directly, where ``g = w z' B_prev^-1 z``) and
-       enforces ``max_state_bytes`` (256 KB per group by default, ceiling
+       ``hc3`` uses ``e**2`` directly, where ``g = w z' B_prev^-1 z``; the
+       first three are the classical corrections where a row's weight is
+       its noise variance's inverse, and under decay read low, ``hc0`` 0.77 of
+       the true variance at a half-life of 20 rows) and enforces
+       ``max_state_bytes`` (256 KB per group by default, ceiling
        64 MiB; warns past half, refuses past the cap). ``e`` is the row's
        out-of-sample residual, which carries its
        estimation error where the classical sandwich's in-sample residual

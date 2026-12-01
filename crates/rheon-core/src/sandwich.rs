@@ -307,21 +307,32 @@ fn prefold_leverage(bread_r: &[f64], z_act: &[f64], lam: f64, w: f64) -> Option<
     if p == 0 || !(lam > 0.0 && lam.is_finite()) {
         return None;
     }
-    // Check that every diagonal pivot of `R_b` is positive and non-degenerate.
-    let mut max_diag = 0.0f64;
-    let mut min_diag = f64::INFINITY;
+    // Every pivot of `R_b` positive, and none degenerate against its own
+    // column: `R_ii / sqrt(B_ii)`, `B_ii = Σ_{k≤i} R_ki²` the bread's own
+    // diagonal, is the pivot of the bread scaled to a unit diagonal, one
+    // less the share of column `i` the columns before it explain, whatever
+    // the columns' units. A pivot against the largest diagonal compared the
+    // features' spreads: two independent features 1e9 and 1e-5 apart read
+    // as rank-deficient on every row.
     let mut at = 0usize;
     for i in 0..p {
         let d = bread_r[at];
         if !(d > 0.0 && d.is_finite()) {
             return None;
         }
-        max_diag = max_diag.max(d);
-        min_diag = min_diag.min(d);
+        // Column `i` of the packed upper factor: entry `(k, i)` of row `k`,
+        // which starts at `k p − k(k − 1)/2`.
+        let mut col = 0.0;
+        let mut row_at = 0usize;
+        for k in 0..=i {
+            let r = bread_r[row_at + (i - k)];
+            col += r * r;
+            row_at += p - k;
+        }
+        if d <= 1e-12 * col.sqrt() || col.is_nan() {
+            return None;
+        }
         at += p - i;
-    }
-    if min_diag <= 1e-12 * max_diag || !min_diag.is_finite() {
-        return None;
     }
     let mut tmp = vec![0.0; p];
     if !crate::lincon::solve_upper_t_packed(bread_r, p, z_act, &mut tmp) {
@@ -1763,6 +1774,35 @@ mod tests {
             assert!((v_sub[1] - v_2[1]).abs() < 1e-13);
             assert!(v_sub[2].is_nan());
             assert!((v_sub[3] - v_2[2]).abs() < 1e-13);
+        }
+    }
+
+    /// PLAN 584 (M10-2): **the leverage's rank test is free of the
+    /// features' units.** Two independent features 1e9 and 1e-5 apart (a
+    /// day's notional beside a one-minute return): their factor's pivots
+    /// are each column's whole, so the leverage is read, where the test
+    /// against the largest pivot refused it on every row; and the other
+    /// side, two columns that one explains to `1e-13` of the other, refused
+    /// at either scale.
+    #[test]
+    fn the_leverages_rank_test_is_free_of_the_features_units() {
+        // Packed upper rows: `(0,0) (0,1)`, `(1,1)`.
+        for scale in [1.0, 1e15] {
+            let wide = [1e9, 0.0, 1e-5 * scale];
+            assert!(
+                prefold_leverage(&wide, &[1.0, 1.0], 1.0, 1.0).is_some(),
+                "{scale}"
+            );
+            let tied = [1.0 * scale, 1.0 * scale, 1e-13 * scale];
+            assert!(
+                prefold_leverage(&tied, &[1.0, 1.0], 1.0, 1.0).is_none(),
+                "{scale}"
+            );
+            let near = [1.0 * scale, 1.0 * scale, 1e-11 * scale];
+            assert!(
+                prefold_leverage(&near, &[1.0, 1.0], 1.0, 1.0).is_some(),
+                "{scale}"
+            );
         }
     }
 }

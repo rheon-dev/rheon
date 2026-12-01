@@ -930,6 +930,13 @@ pub fn output_index(spec: &Spec) -> Vec<FieldMeta> {
                             ));
                         }
                     } else {
+                        // The out-of-sample meat, HC3, under its own name,
+                        // and 2.0.0's name for it beside it for one release
+                        // (`Spec::emits_robust_se_type`).
+                        fields.push(like(
+                            FieldMeta::new(format!("se_coef_hc3{suffix}"), "se_coef_hc3")
+                                .src(Source::SeCoefHc3(mi)),
+                        ));
                         fields.push(like(
                             FieldMeta::new(format!("se_coef_hc0{suffix}"), "se_coef_hc0")
                                 .src(Source::SeCoefHc0(mi)),
