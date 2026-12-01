@@ -177,9 +177,16 @@ def test_the_native_stub_names_the_built_module():
     stub = Path(native.__file__).with_name("_rheon.pyi").read_text(encoding="utf-8")
     tree = ast.parse(stub)
     functions = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    # A constant the module adds (`DDSKETCH_RELATIVE_ACCURACY`), declared as
+    # an annotated name.
+    constants = {
+        n.target.id
+        for n in tree.body
+        if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)
+    }
     classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
     exported = {n for n in dir(native) if not n.startswith("_")}
-    assert functions == exported - set(classes)
+    assert functions | constants == exported - set(classes)
     assert set(classes) <= exported, "the stub declares a class the module has not got"
     for name, cls in classes.items():
         declared = {n.name for n in cls.body if isinstance(n, ast.FunctionDef)}

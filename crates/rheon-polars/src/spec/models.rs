@@ -3036,7 +3036,12 @@ impl Spec {
 pub(crate) fn tdigest_words(e: &str) -> String {
     let e = e.trim_start_matches("TDigest: ");
     match e.split_once(" is not allowed. ") {
-        Some((key, why)) => format!("{key} does not apply to tdigest. {why}"),
+        Some((key, why)) => {
+            let rest = why
+                .strip_prefix("The t-digest here never forgets a row: ")
+                .unwrap_or(why);
+            format!("{key} does not apply to tdigest, whose digest never forgets a row: {rest}")
+        }
         None => e.to_string(),
     }
 }

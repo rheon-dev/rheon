@@ -1535,7 +1535,7 @@ fn a_tdigest_spec_builds_or_is_refused_by_name() {
                     "targets": ["a"], "features": [], {decay}}}"#
             ),
             &[
-                &format!("{key} does not apply to tdigest. The t-digest here never forgets"),
+                &format!("{key} does not apply to tdigest, whose digest never forgets a row"),
                 "use rheon.spec.ddsketch with half_life, lam, window_rows or window_size",
             ],
         );
