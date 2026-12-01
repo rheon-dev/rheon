@@ -2985,7 +2985,7 @@ fn bars_run_of(name: &str, bytes: &[u8], input: &DataFrame) -> Ran {
     let mut b = Bars::load_bytes(bytes, bars_cfg(name), input.schema())?;
     let again = b.save_bytes()?;
     let out = b.feed(input, None).map_err(|e| e.to_string())?;
-    let open = b.finish().map_err(|e| e.to_string())?;
+    let open = b.finish(None).map_err(|e| e.to_string())?;
     Ok((again, vec![("bars".into(), out), ("open".into(), open)]))
 }
 

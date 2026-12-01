@@ -309,7 +309,7 @@ pub(super) fn bars_step_back_skip_run(bytes: &[u8], input: &DataFrame) -> Ran {
     let mut b = Bars::load_bytes(bytes, bars_step_back_cfg(), input.schema())?;
     let again = b.save_bytes()?;
     let out = b.feed(input, None).map_err(|e| e.to_string())?;
-    let open = b.finish().map_err(|e| e.to_string())?;
+    let open = b.finish(None).map_err(|e| e.to_string())?;
     let notices = df!("notice" => b.take_step_back_notices()).map_err(|e| e.to_string())?;
     Ok((
         again,

@@ -1240,14 +1240,20 @@ impl Bars {
     }
 
     /// The open bars, at the input's end: each emitted with `complete =
-    /// false`, in the order of the groups' keys, and the state left with
-    /// none open.
-    pub fn finish(&mut self) -> PolarsResult<DataFrame> {
+    /// false`, in the order of the groups' keys (as numbers for an integer
+    /// column), and the state left with none open. With `limit`, the groups
+    /// are finished in that order only until `limit` bars are out, and the
+    /// rest stay open as they were: a slice's state is the state after the
+    /// last bar it returned.
+    pub fn finish(&mut self, limit: Option<usize>) -> PolarsResult<DataFrame> {
         let mut keys: Vec<GroupKey> = self.groups.keys().cloned().collect();
         let integer = self.group_dtype.as_ref().is_some_and(integer_key);
         keys.sort_by(|a, b| key_cmp(a, b, integer));
         let mut out = Vec::new();
         for k in keys {
+            if limit.is_some_and(|l| out.len() >= l) {
+                break;
+            }
             let mut g = self.groups.remove(&k).expect("listed");
             if g.rows > 0 {
                 let fresh = self.fresh_aggs();

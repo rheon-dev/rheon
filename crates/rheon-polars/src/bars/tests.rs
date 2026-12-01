@@ -259,7 +259,7 @@ fn finish_emits_each_open_bar_and_leaves_none() {
     let c = cfg(BarKind::Count, None, 100.0);
     let mut b = Bars::new(c, df.schema()).unwrap();
     assert_eq!(b.feed(&df, None).unwrap().height(), 0);
-    let out = b.finish().unwrap();
+    let out = b.finish(None).unwrap();
     assert_eq!(out.height(), b.groups.len());
     let rows: i64 = out
         .column("rows")
@@ -272,7 +272,7 @@ fn finish_emits_each_open_bar_and_leaves_none() {
         .unwrap();
     assert_eq!(rows, 20);
     assert!(b.groups.values().all(|g| g.rows == 0));
-    assert_eq!(b.finish().unwrap().height(), 0);
+    assert_eq!(b.finish(None).unwrap().height(), 0);
 }
 
 /// STATE-3, then review 584 (P4b-8, P4b-6): a skip count lives in its
@@ -383,7 +383,7 @@ fn one_agg(kind: AggKind, column: &str) -> BarsConfig {
 fn finish_of(c: &BarsConfig, df: &DataFrame) -> DataFrame {
     let mut b = Bars::new(c.clone(), df.schema()).unwrap();
     let mut out = b.feed(df, None).unwrap();
-    out.vstack_mut(&b.finish().unwrap()).unwrap();
+    out.vstack_mut(&b.finish(None).unwrap()).unwrap();
     out
 }
 
@@ -673,5 +673,32 @@ fn p4b_18_threshold_and_quantity_bounds_on_both_sides() {
     let df = df!("t" => [1i64, 2, 3], "g" => ["a"; 3], "q" => [0.0; 3]).unwrap();
     let mut b = Bars::new(c, df.schema()).unwrap();
     assert_eq!(b.feed(&df, None).unwrap().height(), 0);
-    assert_eq!(b.finish().unwrap().height(), 1);
+    assert_eq!(b.finish(None).unwrap().height(), 1);
+}
+
+/// P6-7: `finish` under a limit emits only the open bars it still wants, in
+/// key order, and leaves the rest open, so a slice's state is the state
+/// after its last bar.
+#[test]
+fn p6_7_a_limited_finish_leaves_the_bars_past_it_open() {
+    let mut c = cfg(BarKind::Count, None, 4.0);
+    c.aggregates.truncate(1);
+    let df = df!(
+        "t" => (0..10i64).collect::<Vec<_>>(),
+        "g" => ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b"],
+        "x" => [1.0; 10],
+    )
+    .unwrap();
+    let mut b = Bars::new(c.clone(), df.schema()).unwrap();
+    assert_eq!(b.feed(&df, None).unwrap().height(), 2);
+    let one = b.finish(Some(1)).unwrap();
+    assert_eq!(one.height(), 1);
+    assert_eq!(one.column("g").unwrap().str().unwrap().get(0), Some("a"));
+    // "b"'s open bar is still open, in the state too.
+    let bytes = b.save_bytes().unwrap();
+    let mut r = Bars::load_bytes(&bytes, c, df.schema()).unwrap();
+    let rest = r.finish(None).unwrap();
+    assert_eq!(rest.height(), 1);
+    assert_eq!(rest.column("g").unwrap().str().unwrap().get(0), Some("b"));
+    assert_eq!(rest.column("bar").unwrap().i64().unwrap().get(0), Some(1));
 }
