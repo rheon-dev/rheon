@@ -89,7 +89,7 @@ def glm(
         determined. The intercept is not penalized, as in glum and
         scikit-learn: a penalty on it pulls a rare event's rate toward 1/2.
         A feature's mean square counts its level as well as its spread, so
-        centre a feature far from 0 against its spread. Under the inverse
+        center a feature far from 0 against its spread. Under the inverse
         and power links the penalty is
         not free of the target's units: ``β`` is on the scale of ``1/μ`` (or
         ``μ^(1 - p)``), so a target in units a hundredth as large has

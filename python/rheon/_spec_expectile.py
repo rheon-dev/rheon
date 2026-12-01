@@ -284,7 +284,7 @@ def expectile(
     **The state** is ``k(k+1)/2 + 2k + 4`` numbers a target, ``k`` the
     coefficients, and the shared weight and clock: 0.4 KB at 5 features. A
     row takes O(k²) time and a solve of O(k³). The one pass keeps each
-    feature's mean and the centred moments about it, so a feature far from
+    feature's mean and the centered moments about it, so a feature far from
     0 against its spread keeps its digits. Until each target's refit runs,
     ``features + 2`` numbers a buffered row more: ``refit_rows`` rows, or
     under the adaptive default as many as ``max_state_bytes`` holds (256 KB

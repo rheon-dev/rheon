@@ -581,7 +581,7 @@ S_j' = (λW_j·S_j + w·z zᵀ) / W_j'   η_j' = (λW_j·η_j + w·z·y_j) / W_j
 solve, ridge_scale="mean":  (S_j + ridge·D) β_j = η_j + ridge·D·β₀      D = I with a 0 at the intercept
 solve, ridge_scale="sum":   (W_j·S_j + p·ridge·I) β_j = W_j·η_j + p·ridge·β₀
                             p the product of every decay so far, β₀ = coef_prior (0 by default)
-solve, evidence=True:       maximize log marginal likelihood over (α, λ) on the centred, scaled Gram's eigenvalues;
+solve, evidence=True:       maximize log marginal likelihood over (α, λ) on the centered, scaled Gram's eigenvalues;
                             pred_std = sqrt(1/α + zᵀ Σ z)
 ```
 
@@ -664,7 +664,7 @@ bank:
 
 **With decay off and `evidence=True`, `ewridge` matches scikit-learn's
 `BayesianRidge` on the same rows**, both its fitted coefficients and its
-predictive standard deviation `pred_std_<t>`, under the default
+predictive standard deviation `pred_std_<t>`. It does so under the default
 `evidence_prior=0.0` (pure maximum marginal likelihood, the same fit in
 every unit of the target) and under scikit-learn's own `1e-6`, which is in
 the target's squared units.
@@ -1603,8 +1603,8 @@ takes](#what-every-spec-takes).
 
 `a(r)` is `tau` for a residual above 0 and `1 - tau` at or below it, and
 `x`, `y`, `w` are as in the [notation table](#models). Each target keeps,
-at the asymmetric weights, the features' means `m` and their centred
-moments `C`, the target's mean `ȳ` and the centred cross-moments `c`, and
+at the asymmetric weights, the features' means `m` and their centered
+moments `C`, the target's mean `ȳ` and the centered cross-moments `c`, and
 the asymmetric weight `S`; `λ` is the decay over the clock since the last
 row that counted:
 
@@ -1624,7 +1624,7 @@ feature's spread, the intercept spared, so it is `ridge` pseudo-rows'
 share in every feature's own units and the fit of `x`, of `1000·x` and of
 `x + 10⁴` predict the same. Its default, 1e-6, keeps every solve defined
 from the first row; at 0 the fit is the exact loss's and waits for a row
-per coefficient. The centred moments keep the digits of a feature far
+per coefficient. The centered moments keep the digits of a feature far
 from 0 against its spread.
 
 A row's own update cannot move its residual across zero, so one solve a
@@ -1635,10 +1635,11 @@ them. By default (with no `refit_rows`, `refit_span`, or window), the refit runs
 adaptively by doubling from `max(16, 2 k)` rows up to what `max_state_bytes`
 holds beside the sums, with no feature-count cliff. It commits once the
 converged fit has `n_kish ≥ 16 edf` with `max_i h_i ≤ 1/16` (or ≥95% of rows at
-`h_i ≤ 1/32`), both read at the weights the fit uses, `w a` (at a tail
-level the few rows on the heavy side are what the fit is made of), or the
-rows of the last check have kept at most 7.5% of their weight under decay,
-or it hits the byte cap; a check that does not commit installs its fit. At
+`h_i ≤ 1/32`). Both are read at the weights the fit uses, `w a`: at a tail
+level the few rows on the heavy side are what the fit is made of. It
+commits too where the rows of the last check have kept at most 7.5% of
+their weight under decay, and at the byte cap. A check that does not
+commit installs its fit. At
 `expectile = 0.5` the one pass is the least-squares fit and the default
 refit is off. Each group reserves its `max_state_bytes` against
 `refit_budget`, so the default budget lets 1,280 groups wait on their
@@ -2215,8 +2216,8 @@ G  = λ·G + w·W·z zᵀ
 
 `P` is 0 on the intercept and `R·sᵢ` on slope `i`, `R` the ridge and `sᵢ`
 the feature's weighted mean square over the rows, decayed as the weight
-is: `R` pseudo-rows of each feature's own size, so the fit of `x` and of
-`1000·x` predict the same. The intercept is not penalized, as in glum and
+is. That is `R` pseudo-rows of each feature's own size, so the fit of `x`
+and of `1000·x` predict the same. The intercept is not penalized, as in glum and
 scikit-learn: a penalty on it pulls a rare event's rate toward 1/2 (1.6
 times the rate at 10,000 rows of a rate of 0.1%). The score `w·W·(z̃ −
 η)` is formed in closed form, `w·(y − μ)` for the Poisson and the
@@ -2236,8 +2237,8 @@ times it, pushes `β` past the domain's edge for the rows around it. Those
 rows then have no mean and teach nothing, so none brings the fit back.
 Once a target's refit has run, each row instead minimises its own
 penalized deviance exactly, `w·d(y, μ) / 2` plus the penalty
-`(b − β)ᵀ(G + P)(b − β) / 2`, `P` here holding the intercept by `R` too
-(a pull to the fit before, the refit's at the start). With `A = (G +
+`(b − β)ᵀ(G + P)(b − β) / 2`. Here `P` holds the intercept by `R` too:
+a pull to the fit before, the refit's at the start. With `A = (G +
 P)⁻¹` and `q = zᵀA z`, the row's `η` moves to the one root `u > 0` of
 `u − η + (w·q / (p − 1))·(y − u^(−1/(p − 1)))`, with `p = 2` for the Gamma:
 
@@ -2284,10 +2285,10 @@ rebuilt at that fit; the buffer is then freed. By default (with neither
 rows up to what `max_state_bytes` holds, with no feature-count cliff. It
 commits once the rows determine the fit: `n_kish ≥ 16 edf` with `max_i h_i
 ≤ 1/16` (or ≥95% of rows at `h_i ≤ 1/32` whose information alone gives at
-least half of `edf`), no penalty's pseudo-row holding more than 1/16 of its
-own coefficient, and under the log and logit links each row's `η` known to
-within a quarter of a unit (16 rows of zeros, each of leverage 1/16,
-determine no rate). It commits too where the rows of the last check have
+least half of `edf`). No penalty's pseudo-row may hold more than 1/16 of
+its own coefficient. Under the log and logit links each row's `η` must be
+known to within a quarter of a unit too: 16 rows of zeros, each of
+leverage 1/16, determine no rate. It commits too where the rows of the last check have
 kept at most 7.5% of their weight under decay, and at the byte cap; a check
 that does not commit installs its fit. Each group reserves its
 `max_state_bytes` against `refit_budget`, so the default budget lets 1,280
@@ -2303,24 +2304,24 @@ step moves `η` by an amount that grows as `y μ^(1−p)` as the mean falls,
 neither a refit nor a cap, or after the default refit, where the cap is
 off, one far target can send the coefficients away. Without either remedy
 that happened on 19 of 100 seeded streams of 300 rows for the Gamma and on
-56 for the Tweedie at `p = 3`; under the default spec, one target 1000
+56 for the Tweedie at `p = 3`. Under the default spec, one target 1000
 times its draw did it on 23 to 43 of 100. On each row the start's cap does
 not hold, an upward row's `η` lands on the root in `(η, ln y]` of the
 row's own penalized deviance, the step's direction kept and the move held
 to `max_step`, and none of those seeds runs away. At a variance power of at
-most 2 every upward row takes it, so a row's move rises with its target (a
+most 2 every upward row takes it, so a row's move rises with its target. A
 guard that switched on only past `ln y` moved a Poisson row by 1.255 for a
-target of 3.509 and by 0.945 for one of 3.516); above 2 only a row whose
-step would pass `ln y`. Downward rows take the Fisher step unchanged. It
+target of 3.509 and by 0.945 for one of 3.516. Above 2 only a row whose
+step would pass `ln y` takes it. Downward rows take the Fisher step unchanged. It
 costs a root on every upward row, four or five Newton passes. It is a
 floor, not a remedy: the refit, or a cap, is what makes the fit accurate.
 
 **`max_step = 1` after the refit bounds each row's influence.** By default
 nothing caps a step once the refit has run, so the fit stays the recursion
 a batch GLM computes. Under the log link a row's Fisher step moves its own
-`η` by that row's own leverage times `y/μ − 1` (the exact step by less), so
-a row far out in the features or a target many times its mean (a count of
-1 at a mean of 0.05) can step past 1. On 20 seeded calm streams of 4,000 rows it changed no prediction,
+`η` by that row's own leverage times `y/μ − 1`, and the exact step by less.
+So a row far out in the features, or a target many times its mean (a count
+of 1 at a mean of 0.05), can step past 1. On 20 seeded calm streams of 4,000 rows it changed no prediction,
 Poisson or Gamma, and it followed a twentyfold shift of the mean as fast.
 After one target 1000 times its draw it cut the mean error of `log μ` over
 the next 200 rows from 1.08 to 0.32 (Poisson) and from 0.95 to 0.32

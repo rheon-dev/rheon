@@ -789,17 +789,18 @@ def share_seed(family: str, power: float, seed: int) -> tuple[bool, bool, float]
 
 
 #: Of 100 seeds a family, those on which the unguarded longhand's path
-#: passes ``|coef|`` 10, measured 2026-11-24: the counts the bank's guard
+#: passes ``|coef|`` 10, measured 2026-12-01 at the penalty of each
+#: feature's mean square and none on the intercept: the counts the bank's guard
 #: takes to 0, asserted so that the test cannot pass on streams with
 #: nothing to stop.
 SHARE_RUNAWAYS = {
     "poisson": 0,
-    "gamma": 17,
-    "tweedie_1_2": 0,
-    "tweedie_1_5": 1,
-    "tweedie_1_8": 7,
-    "tweedie_2_5": 35,
-    "tweedie_3_0": 64,
+    "gamma": 25,
+    "tweedie_1_2": 5,
+    "tweedie_1_5": 11,
+    "tweedie_1_8": 23,
+    "tweedie_2_5": 46,
+    "tweedie_3_0": 69,
 }
 
 #: The bank's final fit against statsmodels', in statsmodels' standard

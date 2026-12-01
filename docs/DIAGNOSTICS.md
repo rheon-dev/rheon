@@ -767,8 +767,8 @@ The two banks' columns are not comparable without their specs; renaming
 2.0.0's column, or writing `se_coef_hc3` beside it, would change the row a
 2.0.0 bank saved, which then would not load. `se_coef_hac` is written when
 `robust_se_lags` or the horizon gives a lag. The leverage-adjusted variants are
-the classical ones where a row's weight is its noise variance's inverse;
-under decay weights are not, and they read low: on an every-row
+the classical ones where a row's weight is its noise variance's inverse.
+Under decay weights are not, and they read low. on an every-row
 unpenalized fit at a half-life of 20 rows, the variance from `hc0`, `hc1`,
 `hc2` and `hc3` was 0.77, 0.83, 0.92 and 1.10 of the coefficients' true
 variance. Beside `constraints` the sandwich is refused: it is the
@@ -1031,10 +1031,10 @@ rows past the cutoff.
 `kalman`:**
 
 - **`emit_cooks_distance`** writes `cooks_distance_<t>`: online Cook's (1977)
-  distance `w e² h / ((1 + h) · p · s²)`, `e` the row's out-of-sample
-  residual, `h` its leverage and `p` the fit's free parameters (each
-  equality constraint fixes one), which is `v² h / (p s²)` in the recursive
-  residual `v = e / sqrt(1 + h)`. `s²` is `Σ ω v² / Σ ω`, the spread of a
+  distance `w e² h / ((1 + h) · p · s²)`. Here `e` is the row's
+  out-of-sample residual, `h` its leverage and `p` the fit's free
+  parameters (each equality constraint fixes one). In the recursive
+  residual `v = e / sqrt(1 + h)` it is `v² h / (p s²)`. `s²` is `Σ ω v² / Σ ω`, the spread of a
   unit-weight row under the importance weights (statsmodels' WLS divides
   the same sum by `n − k`, which differs by the mean weight and, under
   decay, by the weight over the row count). It adds two numbers a slot to

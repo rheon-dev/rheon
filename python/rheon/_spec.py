@@ -1713,7 +1713,7 @@ def ewridge(
         Choose the ridge and noise precision automatically at solve time by
         MacKay empirical-Bayes evidence maximization (scikit-learn's
         ``BayesianRidge``'s fixed point). With ``e_m`` and ``V`` the
-        eigenvalues and vectors of ``X'X = n C`` (``C`` the centred Gram, its
+        eigenvalues and vectors of ``X'X = n C`` (``C`` the centered Gram, its
         columns divided by their scales under ``standardize``, ``n`` Kish's
         size of the target's weights), starting at ``alpha = 1/var(y)`` and
         ``lambda = 1``, each pass sets ``coef = V diag(1/(e_m + lambda/alpha))
@@ -1724,7 +1724,7 @@ def ewridge(
         passes a target a solve. Default ``False``. When ``True``, emits
         ``pred_std_<t>`` (per target and feature set), the predictive
         standard deviation ``sqrt(1 / alpha + z' Sigma z)``, ``Sigma = V
-        diag(1/(alpha e_m + lambda)) V'`` and ``z`` the row centred at the
+        diag(1/(alpha e_m + lambda)) V'`` and ``z`` the row centered at the
         column means (and divided by their scales under ``standardize``),
         and refuses explicit ``ridge``, ``ridge_scale = "sum"``,
         ``coef_prior``, ``constraints`` and ``coef_min`` / ``coef_max`` /

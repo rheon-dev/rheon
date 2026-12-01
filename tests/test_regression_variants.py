@@ -75,7 +75,10 @@ def _ewridge_evidence_outputs() -> dict[str, np.ndarray]:
                 features=feats,
                 half_life=math.inf,
                 evidence=True,
-                evidence_prior=0.0,
+                # scikit-learn's own default; the model's is 0 (pure maximum
+                # marginal likelihood, the same fit in every unit of the
+                # target; review 584, M9-2).
+                evidence_prior=1e-6,
                 solve_every=0.0,
                 max_rows_between_solves=1,
                 min_weight=0.0,
@@ -401,21 +404,24 @@ def test_ewridge_evidence_matches_sklearn_bayesian_ridge_50_seeds():
         _, x, y, _, _ = _linear_frame(1000 + seed, n, k, noise=0.3)
         x_tr, y_tr, x_te = x[:-1], y[:-1], x[-1:]
 
-        br_def = BayesianRidge(tol=1e-14, max_iter=5000).fit(x_tr, y_tr)
+        # The model's default hyperpriors are 0, scikit-learn's 1e-6.
+        br_def = BayesianRidge(
+            alpha_1=0.0, alpha_2=0.0, lambda_1=0.0, lambda_2=0.0, tol=1e-14, max_iter=5000
+        ).fit(x_tr, y_tr)
         _, std_def = br_def.predict(x_te, return_std=True)
         want_def = np.concatenate([[br_def.intercept_], br_def.coef_])
         def_c.append(float(np.max(np.abs(got["c_def"][idx] - want_def))))
         def_s.append(float(abs(got["s_def"][idx] - std_def[0])))
 
-        br_ml2 = BayesianRidge(
-            alpha_1=0.0, alpha_2=0.0, lambda_1=0.0, lambda_2=0.0, tol=1e-14, max_iter=5000
-        ).fit(x_tr, y_tr)
+        br_ml2 = BayesianRidge(tol=1e-14, max_iter=5000).fit(x_tr, y_tr)
         _, std_ml2 = br_ml2.predict(x_te, return_std=True)
         want_ml2 = np.concatenate([[br_ml2.intercept_], br_ml2.coef_])
         ml2_c.append(float(np.max(np.abs(got["c_ml2"][idx] - want_ml2))))
         ml2_s.append(float(abs(got["s_ml2"][idx] - std_ml2[0])))
 
-        br_dec = BayesianRidge(tol=1e-14, max_iter=5000).fit(x_tr, y_tr, sample_weight=sw_dec)
+        br_dec = BayesianRidge(
+            alpha_1=0.0, alpha_2=0.0, lambda_1=0.0, lambda_2=0.0, tol=1e-14, max_iter=5000
+        ).fit(x_tr, y_tr, sample_weight=sw_dec)
         _, std_dec = br_dec.predict(x_te, return_std=True)
         want_dec = np.concatenate([[br_dec.intercept_], br_dec.coef_])
         dec_c.append(float(np.max(np.abs(got["c_dec"][idx] - want_dec))))

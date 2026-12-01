@@ -157,8 +157,9 @@ MEANING: dict[str, str] = {
         "before this one"
     ),
     "se_<term>": (
-        "the term's delta-method standard error at Kish's effective number of rows, after every "
-        "term and in the same order"
+        "the term's delta-method standard error at Kish's effective number of rows, for rows "
+        "drawn independently (on a serially dependent stream it is too small: by "
+        "`sqrt((1 + φ)/(1 − φ))` for an AR(1)'s mean), after every term and in the same order"
     ),
     "support_coef": (
         "on `coef`'s rows, each coefficient's data share `1 - ridge * (S^-1)_jj`, with `S` "
