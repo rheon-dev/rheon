@@ -407,4 +407,9 @@ def test_a_cap_of_1_after_the_refit_is_free_on_calm_rows_and_bounds_a_far_target
             np.mean(np.abs(np.log(p[2001:2201] / mu[2001:2201])))
             for p in (pred(frame), pred(frame, max_step=1.0))
         ]
-        assert err[1] < err[0], (seed, err)
+        # Under the Gamma the exact step (review 584, M8-10) already keeps the
+        # far row's move under 1, so the cap has nothing to hold there.
+        if family == "gamma":
+            assert err[1] <= err[0], (seed, err)
+        else:
+            assert err[1] < err[0], (seed, err)

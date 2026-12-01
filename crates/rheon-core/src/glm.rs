@@ -1393,13 +1393,19 @@ impl Glm {
                 && precise(q_bulk)
                 && bulk_settled(hi_count, n_rows, n_kish, edf, edf_alone);
             let decay_plateau = had_check && plateau_kept;
-            // The check's fit, whether or not it commits: the rows that
-            // wait for the next check are the recursion's from it, not from
-            // the start the buffer began at. The commit refits the buffer
-            // from its own start, so it does not depend on this.
-            self.gram[j] = g;
-            self.beta[j] = b;
-            if primary || bulk_settled || decay_plateau {
+            // The check's fit, where its own rows' bulk determines it
+            // (`2 edf_alone ≥ edf`) whether or not it commits: the rows
+            // that wait for the next check are the recursion's from it, not
+            // from the start the buffer began at. A fit a few rows hold (a
+            // Tweedie target of `2.7e-15` at `p = 3` set `|β|` to 31) is not
+            // installed, and the capped recursion goes on. The commit refits
+            // the buffer from its own start, so it depends on neither.
+            let commit = primary || bulk_settled || decay_plateau;
+            if commit || 2.0 * edf_alone >= edf {
+                self.gram[j] = g;
+                self.beta[j] = b;
+            }
+            if commit {
                 let r = &mut self.refit[j];
                 r.rows = Vec::new();
                 r.done = true;

@@ -132,19 +132,25 @@ fn m8_3_a_rare_event_stream_is_fitted_to_its_own_rate() {
     }
 }
 
-/// M8-3: **a check that does not commit installs its fit.** After the
-/// first check of a stream it does not commit, the model's coefficients
-/// are the refit of its buffer's rows, not the capped recursion's.
+/// M8-3: **a check that does not commit installs its fit where its rows'
+/// bulk determines it.** An intercept (its one feature 0 on every row) and
+/// Poisson counts of mean 0.15: at the 64-row check each row's leverage is
+/// 1/64, so the bulk is every row, but the rate is not yet known to a
+/// quarter of a unit, so it does not commit; the model's coefficients are
+/// then the refit of its buffer's rows, not the capped recursion's. (A fit
+/// a few rows hold is not installed: `test_second_opinion_glm.py`'s seed 96
+/// at `p = 3`.)
 #[test]
 fn m8_3_a_check_that_does_not_commit_installs_its_fit() {
-    let rows = stream_of(GlmFamily::Gamma, 5, 16, 9);
-    let mut m = Glm::new(adaptive(GlmFamily::Gamma, 4)).unwrap();
-    for (x, y) in &rows {
-        m.step(x, &[Some(*y)], 1.0, 1.0);
+    let mut s = 9u64;
+    let mut m = Glm::new(adaptive(GlmFamily::Poisson, 1)).unwrap();
+    for _ in 0..64 {
+        let y = f64::from(lcg(&mut s) < 0.15);
+        m.step(&[0.0], &[Some(y)], 1.0, 1.0);
     }
     let st = m.refit_status()[0];
-    assert_eq!((st.learned, st.done), (16, false), "{st:?}");
-    let (b, _, converged) = refit_fit(&m.cfg, &m.refit[0].rows, 4).unwrap();
+    assert_eq!((st.learned, st.done), (64, false), "{st:?}");
+    let (b, _, converged) = refit_fit(&m.cfg, &m.refit[0].rows, 1).unwrap();
     assert!(converged);
     assert_eq!(m.beta[0], b);
 }

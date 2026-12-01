@@ -116,17 +116,20 @@ d, family, ridge, power = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sy
 z = np.load(d + "/in.npz")
 X, y = z["X"], z["y"]
 fam = TweedieDistribution(power) if family == "tweedie" else family
+msq = (X[:, 1:] ** 2).mean(axis=0)
 g = GeneralizedLinearRegressor(
-    family=fam, link="log", alpha=ridge / len(y), l1_ratio=0.0, fit_intercept=False,
-    gradient_tol=1e-10, max_iter=1000,
-).fit(X, y)
-np.save(d + "/out.npy", np.asarray(g.coef_))
+    family=fam, link="log", alpha=ridge / len(y), l1_ratio=0.0, fit_intercept=True,
+    P2=msq, gradient_tol=1e-10, max_iter=1000,
+).fit(X[:, 1:], y)
+np.save(d + "/out.npy", np.concatenate([[g.intercept_], np.asarray(g.coef_)]))
 """
 
 
 def glum_fit(family: str, X: np.ndarray, y: np.ndarray, ridge: float) -> np.ndarray:
-    """glum's ridge-penalized fit with the log link and ``alpha = R / n``,
-    from a process of its own (see above)."""
+    """glum's ridge-penalized fit with the log link, ``alpha = R / n`` and
+    ``P2`` each feature's mean square, the intercept its own and unpenalized
+    (the model's penalty, review 584), from a process of its own (see
+    above)."""
     with tempfile.TemporaryDirectory() as d:
         np.savez(Path(d) / "in.npz", X=X, y=y)
         subprocess.run(
@@ -164,7 +167,9 @@ def gaps(family: str, k: int, n: int, seed: int) -> tuple[float, float]:
 @pytest.mark.parametrize("family", ["poisson", "gamma", "tweedie", "binomial"])
 def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
     """With no refit and no cap the recursion is closed-form: ``G += W x x'``,
-    ``b += (G + R I)^-1 W (z - eta) x``, its ``W = family.weights(mu)`` and
+    ``b += (G + P)^-1 W (z - eta) x`` (``P`` the penalty: none on the
+    intercept, ``R`` times each feature's running mean square on its slope),
+    its ``W = family.weights(mu)`` and
     ``z = eta + (y - mu) link.deriv(mu)`` from statsmodels' family objects.
     Under the log link the longhand takes the target guard too, its root
     from scipy's ``brentq`` (``longhand`` below). The longhand and the bank
@@ -182,14 +187,16 @@ def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
         G = np.zeros((k, k))
         b = np.zeros(k)
         path = []
+        pen = Penalty(k)
         for i in range(n):
             x = X[i]
+            P_row = pen.take(x)
             eta = float(np.clip(x @ b, -30.0, 30.0))
             mu = np.atleast_1d(fam.link.inverse(eta))
             W = float(fam.weights(mu)[0])
             dz = float((y[i] - mu[0]) * fam.link.deriv(mu)[0])
             G += W * np.outer(x, x)
-            b = b + np.linalg.solve(G + np.eye(k), W * dz * x)
+            b = b + np.linalg.solve(G + P_row, W * dz * x)
             path.append(b.copy())
     else:
         # The log link's target guard (below) scales a row's step that
@@ -417,11 +424,12 @@ def test_a_binomial_refit_of_every_row_is_statsmodels_fit(weighted, half_life):
         mu = fam.link.inverse(X @ b)
         terms = np.abs(v * (y - mu))[:, None] * np.abs(X)
         info = -model.hessian(b, scale=1.0, observed=False)
-        top = float(np.linalg.eigvalsh(info + ridge * np.eye(3)).max())
+        pen = buffer_penalty(X, ridge, v)
+        top = float(np.linalg.eigvalsh(info + np.diag(pen)).max())
         bound = 2 * top * 1e-11 * (1 + np.abs(b).max()) + 8 * n * U * terms.sum(axis=0).max()
-        gap = float(np.abs(score_val - ridge * b).max())
+        gap = float(np.abs(score_val - pen * b).max())
         assert gap <= bound, (weighted, half_life, ridge, gap, bound)
-        assert float(np.abs(ridge * b).max()) > 1e3 * bound
+        assert float(np.abs(pen * b).max()) > 1e3 * bound
 
 
 # --- the Tweedie family at other powers and at its canonical link ----------
@@ -491,11 +499,12 @@ def test_a_tweedie_refit_at_the_power_link_solves_statsmodels_score_equation(pow
     mu = fam.link.inverse(X @ b)
     terms = np.abs((y - mu) / (fam.link.deriv(mu) * fam.variance(mu)))[:, None] * np.abs(X)
     info = -model.hessian(b, scale=1.0, observed=False)
-    top = float(np.linalg.eigvalsh(info + ridge * np.eye(3)).max())
+    pen = buffer_penalty(X, ridge)
+    top = float(np.linalg.eigvalsh(info + np.diag(pen)).max())
     bound = 2 * top * 1e-11 * (1 + np.abs(b).max()) + 8 * n * U * terms.sum(axis=0).max()
-    gap = float(np.abs(score - ridge * b).max())
+    gap = float(np.abs(score - pen * b).max())
     assert gap <= bound, (gap, bound)
-    assert float(np.abs(ridge * b).max()) > 1e3 * bound
+    assert float(np.abs(pen * b).max()) > 1e3 * bound
 
 
 # --- the log link's target guard ----------------------------------------------
@@ -539,6 +548,43 @@ def log_design(family: str, power: float, n: int, seed: int) -> tuple[np.ndarray
     return X, rng.gamma(1.0 / PHI, PHI * mu)
 
 
+def variance_power(fam: sm.families.Family) -> float:
+    """The family's variance power: 1 for the Poisson, 2 for the Gamma,
+    the Tweedie's own."""
+    if isinstance(fam, sm.families.Poisson):
+        return 1.0
+    if isinstance(fam, sm.families.Gamma):
+        return 2.0
+    return float(fam.var_power)
+
+
+class Penalty:
+    """The recursion's penalty by its definition (review 584, M8-1, M8-2):
+    0 on the intercept (the design's first column, of ones) and ``R`` times
+    each feature's running mean square on its slope, ``R`` itself where the
+    mean square is 0, the mean square stepped as ``s += (x² − s)/n`` at unit
+    weights and no decay."""
+
+    def __init__(self, k: int, ridge: float = 1.0) -> None:
+        self.msq = np.zeros(k - 1)
+        self.n = 0
+        self.ridge = ridge
+
+    def take(self, x: np.ndarray) -> np.ndarray:
+        self.n += 1
+        self.msq += (x[1:] ** 2 - self.msq) / self.n
+        p = np.where(self.msq > 0, self.ridge * self.msq, self.ridge)
+        return np.diag(np.concatenate([[0.0], p]))
+
+
+def buffer_penalty(X: np.ndarray, ridge: float, w: np.ndarray | None = None) -> np.ndarray:
+    """A refit's penalty over its rows: ``R`` times each feature's weighted
+    mean square, the intercept (column 0) unpenalized."""
+    w = np.ones(len(X)) if w is None else w
+    msq = (w[:, None] * X[:, 1:] ** 2).sum(axis=0) / w.sum()
+    return np.concatenate([[0.0], np.where(msq > 0, ridge * msq, ridge)])
+
+
 def score(fam: sm.families.Family, u: float, y: float) -> float:
     """The row's score at ``η = u`` from statsmodels' family objects, ``W
     (z − η) = W (y − μ) g'(μ)``: ``−f'(u)``, ``f`` the half unit deviance."""
@@ -555,33 +601,45 @@ def longhand(
     start: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> dict:
     """The recursion with no cap, row by row: ``G += W x x'``, ``b += (G +
-    I)⁻¹ W (z − η) x``, ``W`` and ``z`` from statsmodels' family objects,
-    from every coefficient 0 or from ``start`` (``b``, ``G``). With
-    ``guard``, a step whose ``η`` would pass ``ln y`` is scaled to land on
-    the root of ``h(u) = u − η − q score(u)`` in ``[η, ln y]`` by scipy's
-    ``brentq``, ``q = x'(G + I)⁻¹x`` before the row by ``np.linalg.solve``.
-    Returns the path, the largest condition of ``G + I``, the rows fired on,
-    the rows above the guard (``η + δ > ln y``), and the root's tolerance
-    carried to the coefficients, ``Σ (XTOL + RTOL |u|) |d| / δ``."""
+    P)⁻¹ W (z − η) x``, ``P`` the penalty ([`Penalty`]), ``W`` and ``z``
+    from statsmodels' family objects, from every coefficient 0 or from
+    ``start`` (``b``, ``G``). With ``guard``, the exact step: at a variance
+    power of at most 2 every upward row, above it a step whose ``η`` would
+    pass ``ln y``, is scaled to land on the root of ``h(u) = u − η − q
+    score(u)`` in ``[η, ln y]`` by scipy's ``brentq``, ``q = x'(G + P)⁻¹x``
+    before the row by ``np.linalg.solve``. Returns the path, the largest
+    condition of ``G + P``, the rows fired on, the rows above ``ln y`` (``η
+    + δ > ln y``), and the root's tolerance carried to the coefficients,
+    ``Σ (XTOL + RTOL |u|) |d| / δ``."""
     k = X.shape[1]
     b, G = (np.zeros(k), np.zeros((k, k))) if start is None else (start[0].copy(), start[1].copy())
-    eye = np.eye(k)
+    pen = Penalty(k)
+    every_upward = variance_power(fam) <= 2.0
     path, kappa, fired, above, slack = [], 1.0, 0, 0, 0.0
     for i in range(len(y)):
         x = X[i]
+        P_row = pen.take(x)
         eta = float(np.clip(x @ b, -30.0, 30.0))
         mu = np.atleast_1d(fam.link.inverse(eta))
         W = float(fam.weights(mu)[0])
         dz = float((y[i] - mu[0]) * fam.link.deriv(mu)[0])
-        before = G + eye
+        before = G + P_row
         G = G + W * np.outer(x, x)
-        kappa = max(kappa, float(np.linalg.cond(G + eye)))
-        d = np.linalg.solve(G + eye, W * dz * x)
+        kappa = max(kappa, float(np.linalg.cond(G + P_row)))
+        d = np.linalg.solve(G + P_row, W * dz * x)
         delta = float(x @ d)
-        if y[i] > 0 and delta > 0 and eta + delta > np.log(y[i]):
-            above += 1
-            if guard:
+        past = y[i] > 0 and delta > 0 and eta + delta > np.log(y[i])
+        above += int(past)
+        upward = y[i] > mu[0] and delta > 0
+        if guard and (past or (every_upward and upward)):
+            # `q` before the row; where no row has given the intercept any
+            # curvature it is infinite (the system before the row is
+            # singular), the penalty vanishes and the root is `ln y`.
+            try:
                 q = float(x @ np.linalg.solve(before, x))
+            except np.linalg.LinAlgError:
+                q = np.inf
+            if np.isfinite(q) and q > 0:
                 u = brentq(
                     lambda t, eta=eta, q=q, yi=y[i]: t - eta - q * score(fam, t, yi),
                     eta,
@@ -589,9 +647,11 @@ def longhand(
                     xtol=XTOL,
                     rtol=RTOL,
                 )
-                slack += (XTOL + RTOL * abs(u)) * float(np.abs(d).max()) / delta
-                d = d * ((u - eta) / delta)
-                fired += 1
+            else:
+                u = float(np.log(y[i]))
+            slack += (XTOL + RTOL * abs(u)) * float(np.abs(d).max()) / delta
+            d = d * ((u - eta) / delta)
+            fired += 1
         b = b + d
         path.append(b.copy())
     return {"path": np.array(path), "kappa": kappa, "fired": fired, "above": above, "slack": slack}
@@ -635,12 +695,15 @@ def test_below_the_guard_the_tweedie_recursion_is_statsmodels_irls_step(power):
         X, y = tweedie_design(power, "log", n, seed)
         assert (power < 2) == bool(np.any(y == 0))
         lh = longhand(fam, X, y, guard=True)
-        assert lh["above"] == 0, (seed, lh["above"])
+        # Below a power of 2 every upward row takes the exact step (review
+        # 584, M8-10), so the root's tolerance enters as above the guard.
+        assert power < 2 or lh["fired"] == lh["above"], (seed, lh["fired"], lh["above"])
         want = lh["path"]
         assert np.abs(want).max() < 10.0
         got = rheon_path("tweedie", power, X, y, refit_rows=0, max_step=float("inf"))
         gap = np.max(np.abs(got - want) / (1.0 + np.abs(want)))
-        assert gap <= 64 * n * lh["kappa"] * U, (seed, gap, lh["kappa"])
+        bound = 64 * n * lh["kappa"] * U + lh["kappa"] * lh["slack"]
+        assert gap <= bound, (seed, gap, bound, lh["kappa"])
 
 
 @pytest.mark.parametrize("power", sorted(ABOVE_GUARD))
