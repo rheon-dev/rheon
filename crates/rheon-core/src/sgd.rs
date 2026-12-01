@@ -35,14 +35,15 @@
 //! C13); a feature with no spread yet has `s_i = 1`. The fit goes through
 //! two phases ([`crate::Warmup`]; docs/PLAN.md task 206):
 //!
-//! - **While the scaler warms up**, until Kish's count of the rows it has
-//!   learned, undecayed, reaches 22: `b` is in the coordinates of the
+//! - **While the scaler warms up**, until every feature's variance is known
+//!   to a relative standard error of 0.3, read from the rows' own terms of
+//!   it ([`crate::Warmup`]): `b` is in the coordinates of the
 //!   moments, `eta = z·b`, the step is the one above on `z`, and the
 //!   coefficients are read out with the moments as they stand, `b_i / s_i`
 //!   and `b_0 − Σ_i m_i b_i / s_i`. Over the first rows the moments rest on
 //!   almost nothing, and a step against a scale a few rows old is read again
 //!   at the next scale and forgotten as it settles.
-//! - **On the row the count reaches 22** the coefficients are read out so
+//! - **On the row every scale is known** the coefficients are read out so
 //!   once and held in the caller's units from then on; **after it**:
 //!
 //! ```text
@@ -206,65 +207,66 @@
 //! the intercept takes the running mean's step in place of its gradient's,
 //! in whichever coordinates it is held (its `z̃` is 1 in each): `−a · d`
 //! under the squared and Huber losses, the residual (clipped at the cut),
-//! while `a` is above the row's rate (under `inv_scaling` the rate as it
-//! has fallen; AdaGrad has no shared rate, so there the warm-up alone) or
-//! Kish's count of the rows, `W² / Σw²`, is at most 22
-//! ([`crate::WARMUP_ROWS`], the scaler's); `a · (y − p)` under
-//! the sign-valued losses, whose gradient is not in the target's units,
-//! while the count is. On the target's first learned row that is its whole
-//! residual and nothing else moves. AdaGrad's sum learns the intercept's
-//! gradient either way. The larger of the two gains is the rule `holt`
-//! keeps too; a level now costs rounding (0.0077 at either level), and a
-//! target with no level loses nothing measurable: 200-row groups of a
-//! zero-mean target scored R² 0.46 at rows 25-50 where they scored 0.45,
-//! and 0.44 at a level of 10 per group where they scored −47,000.
+//! while the mean's gain on the intercept, `a`, is above the rate's, `lr ·
+//! w`, that is while `lr · W < 1` (under `inv_scaling` the rate as it has
+//! fallen; AdaGrad has no shared rate, so there the mean's own precision
+//! alone), or while the target's own spread, in which its clip and tube
+//! are drawn, is not yet known to a relative standard error of 0.3 under
+//! the normal law, `(n − 1) · 0.3² < 2` with `n = W² / Σw²` Kish's count of
+//! the rows, about 23 rows ([`crate::WARMUP_PRECISION`]); `a · (y − p)`
+//! under the sign-valued losses, whose gradient is not in the target's
+//! units, while the spread is not known. On the target's first learned row that is its
+//! whole residual and nothing else moves. Once neither holds the level is
+//! settled for good, and the rate's step tracks it. AdaGrad's sum learns
+//! the intercept's gradient either way. The larger of the two gains is the
+//! rule `holt` keeps too; a level now costs rounding (0.0077 at either
+//! level), and a target with no level loses nothing measurable: 200-row
+//! groups of a zero-mean target scored R² 0.46 at rows 25-50 where they
+//! scored 0.45, and 0.44 at a level of 10 per group where they scored
+//! −47,000. The two gains were once compared as `a > lr`, a share against
+//! a rate, which at weights of 2 took the mean's step while the rate's was
+//! up to twice as large, and at a constant weight of 1/8 dropped the
+//! intercept's gain eightfold on row 100 (review 584, M6-5).
 //!
-//! **A rate past its stability bound** (the same flag; docs/PLAN.md task
-//! 278, D8). A step multiplies its own row's residual by `1 − q`, `q =
-//! lr · (w · c · |z̃|² + l2)`, `c` the loss's curvature at the prediction
-//! (1 for the squared loss and inside the Huber cut, 0 beyond it, `p` for
-//! Poisson, `p (1 − p)` for logistic), so the residual shrinks in mean
-//! square while `E[(1 − q)²] < 1`, that is `E[q²] < 2·E[q]`. Each target
-//! keeps `Σρ^k q̂`, `Σρ^k q̂²` and `Σρ^k` over its stepped rows, `ρ =
-//! 2^(−1/100)`, each gain after the first bounded as it enters, `q̂ =
-//! min(q, max(2, 4·m))` with `m` the running mean before it (a gain of 0,
-//! a row the loss is flat at, says nothing of the rate and is left out),
-//! and while the second sum passes
-//! twice the first its predictions are withheld, from the state before the
-//! row, by `step` and `predict` alike; the fit learns every row as before,
-//! so the gate is the output's alone. The bound keeps one wide row from
-//! holding the output: a gain at 2 leaves its row's residual where it was
-//! and adds nothing to the margin `Σ(q̂² − 2q̂)`, so while the mean is below
-//! 1/2 no single row moves the verdict toward unstable, and above it a row
-//! moves it by at most `16m² − 8m`; a rate whose every gain is high still
-//! passes, the mean rising fourfold a row to meet it. The price: a stream
-//! whose gains average below 1/2 and pass 2 on a few rows only is not
-//! withheld for those rows, though the one-row rule calls it unstable. The memory is a
-//! count of stepped rows because the verdict is an estimate of an
-//! expectation, whose error is set by the spread of the gains, not by the
-//! rate or the decay ([`GAIN_DECAY`]). Under the squared and Huber losses
-//! a calm gate rests (task 314; [`StepGain`]): once its sums hold two
-//! half-lives of rows and `Σq̂² ≤ Σq̂`, half the bound or less, it takes no
-//! gains, so no row forms `|z̃|²` for it, but a probe's every
-//! [`PROBE_ROWS`] rows; a probe past [`PROBE_WAKE`] times the resting mean,
-//! or a residual past [`WAKE_SPREADS`] of the target's spread, wakes it,
-//! and it rests again only after [`AWAKE_ROWS`] gains, once calm. The rule is the one-row mean-square
-//! contraction `E[(1 − q)²] < 1`; on standardized normal features with an
-//! intercept it bounds a constant rate at `2 (p + 1) / (p² + 4p + 1)`,
-//! 0.261 at five features, where the measured edge was 0.25-0.3. Without
-//! the gate, a constant rate past the bound diverged until the clip held
-//! it, finite and wrong (the last 1,000 of 20,000 rows' error 3.6e4 times the
-//! target's variance at 0.5), with no notice. AdaGrad's step moves a slot at most the rate a
-//! row in the row's coordinates (under `standardize`, a slope at most
-//! `sqrt(2)` rates of its feature's spread in the caller's units, across
-//! any gap; above), and the quantile and epsilon-insensitive steps are a
-//! sign times the rate: neither can grow, and none is gated.
+//! **The step's cap** (the same flag; review 584, M6-1). A step multiplies
+//! its own row's residual by `1 − q`, `q = lr · (w · c · |z̃|² + l2)`, `c`
+//! the loss's largest curvature between the prediction and the target (1
+//! for the squared and Huber losses, `max(p, y)` for Poisson, at most 1/4
+//! for logistic; [`step_curvature`]): past `q = 1` it moves the row's own
+//! prediction past its target, and past 2 it leaves it further off than it
+//! found it. So a row whose `q` would pass 1 takes the rate `1 / (w · c ·
+//! |z̃|² + l2)` -- normalized LMS's step, which converges at any rate --
+//! and every other row the rate itself, to the bit. While the level takes
+//! the running mean's step, whose gain on the residual is `a`, the slopes'
+//! gain is capped at `1 − a`. A rate past the stability bound a shared step
+//! has without it, `2 (p + 1) / (p² + 4p + 1)` on standardized normal
+//! features with an intercept (0.261 at five), diverged until the clip held
+//! it, finite and wrong (the last 1,000 of 20,000 rows' error 3.6e4 times
+//! the target's variance at 0.5); capped, it converges. A gate that
+//! withheld a target's predictions while its recent gains' mean square
+//! passed twice their mean stood in for the cap, but could not see the
+//! rows that mattered most: a feature whose spread starts after the
+//! warm-up, constant for its first rows or held for many half-lives, reads
+//! its first active row at `z = sqrt(λW / w)` (35.5 at a half-life of
+//! 1,000 rows), a gain of 12.6 on that row and above 2 on the rows after,
+//! and the slope went to 11.8 for a truth of 1, with the first 50 rows'
+//! squared error 377 target variances and no row withheld. Capped, the
+//! slope stays within 1.21 and that error under 0.03 at each of those
+//! half-lives (`cap_tests.rs`).
+//! AdaGrad's step moves a slot at most the rate a row in the row's
+//! coordinates (under `standardize`, a slope at most `sqrt(2)` rates of its
+//! feature's spread in the caller's units, across any gap; above),
+//! `invariant`'s is capped by its own form, and the quantile and
+//! epsilon-insensitive steps are a sign times the rate: none can grow, and
+//! none is capped. A state saved before the cap goes on as it was saved,
+//! uncapped and under that gate ([`Sgd::legacy`], [`StepGain`]).
 
 use serde::{Deserialize, Serialize};
 
 use crate::huber_refit::{self, RefitBuf, Rows};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::spread::TargetSpread;
+use crate::warmup::level_unsettled;
 use crate::{Constraint, Decay, EwDiag, Warmup};
 
 pub(crate) mod variants;
@@ -370,8 +372,8 @@ pub struct SgdCfg {
     /// read at its own weight, at most one row's, so that a light row is not
     /// a larger share of the moments than its update makes it.
     ///
-    /// **The warm-up** ([`crate::Warmup`]): until Kish's count of the rows
-    /// the scaler has learned reaches 22 the coefficients are read out with
+    /// **The warm-up** ([`crate::Warmup`]): until every feature's variance
+    /// is known to a relative standard error of 0.3 the coefficients are read out with
     /// the moments as they stand, while each step was taken in the
     /// coordinates of its own row, so a coefficient "per unit of `x`" moves
     /// with the scaler as well as with the fit; and for a weight other than
@@ -457,14 +459,13 @@ pub struct SgdCfg {
     /// ([`crate::RobustCfg::gate_held_learning_before_64`]).
     #[serde(default = "crate::RobustCfg::gate_held_learning_before_64")]
     pub min_weight_holds_learning: bool,
-    /// Whether the fit is drawn in the target's own units and gates an
-    /// unstable rate (the module docs, *The target's own units* and *A
-    /// rate past its stability bound*): the squared and Huber losses'
-    /// `clip_gradient` and AdaGrad's epsilon in units of the target's EW
-    /// standard deviation `s_y`, the intercept taking the running mean's step
-    /// while it is the larger under an identity link ([`Level`]), and each
-    /// target's predictions withheld while its recent steps' gains say
-    /// the rate is past its stability bound ([`Sgd::unstable`]). A spec
+    /// Whether the fit is drawn in the target's own units and its shared
+    /// rate capped (the module docs, *The target's own units* and *The
+    /// step's cap*): the squared and Huber losses' `clip_gradient` and
+    /// AdaGrad's epsilon in units of the target's EW standard deviation
+    /// `s_y`, the intercept taking the running mean's step while it is the
+    /// larger under an identity link ([`Level`]), and each row's shared rate
+    /// capped so that its step cannot overshoot its own row. A spec
     /// sets it. A state written before schema 64 has no such field and was
     /// fitted without any of these, so it loads as `false` and goes on as
     /// it was, to the bit.
@@ -552,6 +553,11 @@ impl Serialize for SgdCfg {
         st.end()
     }
 }
+
+// The unstable rate's gate, kept for a state saved before the step's cap
+// (review 584, M6-1): such a state, which keeps its gains, goes on under
+// the gate, as the build that wrote it did; a model this build makes keeps
+// no gains and caps its rate instead ([`step_cap`]).
 
 /// The memory of the step gains' means ([`StepGain`]): `2^(-1/100)` a
 /// stepped row, a half-life of 100 of them, written out so that no
@@ -682,17 +688,46 @@ const WAKE_SPREADS: f64 = 8.0;
 /// Per target, the weight of the rows its level has been learned from,
 /// undecayed, `Σw` and `Σw²` ([`SgdCfg::target_spread`]; the module docs):
 /// the running mean's gain `w / Σw`, and Kish's count of the rows,
-/// `(Σw)² / Σw²`, which [`crate::WARMUP_ROWS`] the level warms up over.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+/// `(Σw)² / Σw²`, which the mean's precision is read from
+/// ([`crate::warmup::level_unsettled`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Deserialize)]
 pub(crate) struct Level {
     w: f64,
     w2: f64,
     /// `w2`'s power of two, `Σw² = w2 · 4^w2_scale` ([`crate::sqsum`]): 0,
     /// and not written, while the weights square to doubles; at weights of
     /// `1e-200` the squares were 0 and the level never warmed (review
-    /// 2026-11-23, REG-12). Schema 72; last, for the compact encoding.
-    #[serde(default, skip_serializing_if = "crate::sqsum::is_zero")]
+    /// 2026-11-23, REG-12). Schema 72.
+    #[serde(default)]
     w2_scale: i32,
+    /// Whether the level's question is settled: the rate's gain on the
+    /// intercept has passed the running mean's and the mean is known
+    /// ([`crate::warmup::level_unsettled`]). Once it is, it stays so -- the
+    /// rate's step tracks the level from there -- and the level costs a row
+    /// one branch (review 584, M6-6). Schema 72; written only once set.
+    #[serde(default)]
+    done: bool,
+}
+
+/// `w2_scale` and `done` written only where one of them holds something,
+/// `w2_scale` before `done`, so a level that keeps neither keeps its bytes
+/// in both encodings.
+impl Serialize for Level {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let has_scale = self.done || self.w2_scale != 0;
+        let len = 2 + usize::from(has_scale) + usize::from(self.done);
+        let mut st = serializer.serialize_struct("Level", len)?;
+        st.serialize_field("w", &self.w)?;
+        st.serialize_field("w2", &self.w2)?;
+        if has_scale {
+            st.serialize_field("w2_scale", &self.w2_scale)?;
+        }
+        if self.done {
+            st.serialize_field("done", &self.done)?;
+        }
+        st.end()
+    }
 }
 
 impl Level {
@@ -774,16 +809,54 @@ impl StepGain {
 }
 
 /// The ridge on the mean-form system an `sgd` refit solves
-/// ([`crate::huber_refit::irls`]): `huber`'s default, so that the refit
-/// is the converged fit `huber` reaches on the same rows. Like `huber`'s, it
-/// is on the slopes the fit is drawn in: under `standardize` the
-/// standardized slope `β_i = s_i b_i`, so in the caller's units `1e-6 · s_i²`
-/// on slope `i`'s diagonal, as `huber` divides its Gram by `s_i s_j` before
-/// adding it. A ridge of `1e-6` in the caller's units shrank a feature whose
-/// spread is near `1e-3` to about half its slope, and one near `1e-4` to a
-/// hundredth (2 read 0.022), and a feature's power-of-two scale moved the
-/// fit after the refit.
+/// ([`crate::huber_refit::irls`]), relative to each column's own spread
+/// ([`refit_ridge`]): `huber`'s default, so that the refit is the
+/// converged fit `huber` reaches on the same rows. A ridge of `1e-6` in the
+/// caller's units shrank a feature whose spread is near `1e-3` to about half
+/// its slope, and one near `1e-4` to a hundredth (2 read 0.022), and a
+/// feature's power-of-two scale moved the fit after the refit.
 const REFIT_RIDGE: f64 = 1e-6;
+
+/// The refit's ridge on each slope, `REFIT_RIDGE · v_i`, `v_i` column `i`'s
+/// weighted variance over the buffered rows at the fit's weights (its raw
+/// second moment without an intercept), `REFIT_RIDGE` where it has none: a
+/// ridge that is there for the solve's conditioning is relative to the
+/// system it conditions, which is the same in the caller's units with or
+/// without `standardize`, and the refit holds the rows, so it needs no
+/// scaler to know their scale (review 584, M6-8: without `standardize` the
+/// ridge was `1e-6` in the caller's units, and a feature in thousandths was
+/// refit to half its slope). A feature scaled by a power of two is refit to
+/// the same fit, scaled, to the bit.
+fn refit_ridge(rows: &Rows<'_>, nf: usize, intercept: bool) -> Vec<f64> {
+    let wt = rows.decayed_weights();
+    let total: f64 = wt.iter().sum();
+    let mut mean = vec![0.0; nf];
+    if intercept && total > 0.0 {
+        for (i, &w) in wt.iter().enumerate() {
+            for (m, &x) in mean.iter_mut().zip(rows.x(i)) {
+                *m += w * x;
+            }
+        }
+        mean.iter_mut().for_each(|m| *m /= total);
+    }
+    let mut var = vec![0.0; nf];
+    for (i, &w) in wt.iter().enumerate() {
+        for ((v, &m), &x) in var.iter_mut().zip(&mean).zip(rows.x(i)) {
+            let d = x - m;
+            *v += w * d * d;
+        }
+    }
+    var.into_iter()
+        .map(|v| {
+            let v = v / total;
+            if v > 0.0 && v.is_finite() {
+                REFIT_RIDGE * v
+            } else {
+                REFIT_RIDGE
+            }
+        })
+        .collect()
+}
 
 impl SgdCfg {
     pub fn k_total(&self) -> usize {
@@ -1027,10 +1100,10 @@ pub struct Sgd {
     /// Per target, the refit's buffer ([`SgdCfg::refit_rows`]): none when
     /// it is off, and in a state written before schema 64.
     refit: Vec<RefitBuf>,
-    /// Per target, the recent steps' gains ([`StepGain`]), kept under
-    /// [`SgdCfg::target_spread`] for a loss with a curvature and a rate
-    /// shared by every slot ([`keeps_gain`]); none otherwise, and in a
-    /// state written before schema 64.
+    /// Per target, the recent steps' gains ([`StepGain`]), kept by a state
+    /// saved before the step's cap ([`Sgd::legacy`]) under
+    /// [`SgdCfg::target_spread`] for a loss with a curvature and a shared
+    /// rate ([`caps_rate`]); none otherwise.
     gain: Vec<StepGain>,
     /// Per target, the weight its level has been learned from ([`Level`]):
     /// the intercept takes the running mean's step while it is the larger
@@ -1091,7 +1164,22 @@ pub struct Sgd {
     warning: Option<u64>,
     #[serde(skip)]
     cap_for_test: Option<u64>,
+    /// Whether the state was saved before review 584's rules -- the step's
+    /// cap, one row's weight as the scaler's mean weight, the warm-up's
+    /// switch on known scales, the level's two gains compared as gains,
+    /// its settled level, and the refit's ridge relative to each column --
+    /// and goes on under the rules it was saved under, to the bit (CLAUDE.md
+    /// rule 5): the gate on an unstable rate, `Σw²/Σw` of the warm-up's
+    /// rows, a switch at 22 rows of Kish's count, the level's `w/W > lr`,
+    /// and a ridge of `1e-6` in the caller's units without `standardize`.
+    /// Written in the gate's place ([`GainWire`]).
+    #[serde(skip)]
+    legacy: bool,
 }
+
+/// The rules a state of this build is fitted under, written last
+/// ([`Sgd::legacy`]).
+const RULES: u8 = 1;
 
 impl Serialize for Sgd {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -1118,7 +1206,13 @@ impl Serialize for Sgd {
         st.serialize_field("mad", &self.mad)?;
         st.serialize_field("spread", &self.spread)?;
         st.serialize_field("refit", &self.refit)?;
-        st.serialize_field("gain", &self.gain)?;
+        // In the gate's place, a state saved before the cap keeps its sums,
+        // and a state of this build's rules says so ([`Sgd::legacy`]).
+        if self.legacy {
+            st.serialize_field("gain", &self.gain)?;
+        } else {
+            st.serialize_field("gain", &RULES)?;
+        }
         st.serialize_field("level", &self.level)?;
         if has_place {
             st.serialize_field("place", &self.place)?;
@@ -1158,7 +1252,7 @@ struct SgdV3 {
     #[serde(default)]
     refit: Vec<RefitBuf>,
     #[serde(default)]
-    gain: Vec<StepGain>,
+    gain: GainWire,
     #[serde(default)]
     level: Vec<Level>,
     #[serde(default)]
@@ -1171,6 +1265,24 @@ struct SgdV3 {
     extras: Option<Box<variants::SgdExtras>>,
 }
 
+/// The gate's place in the layout ([`Sgd::legacy`]): the gate's sums in a
+/// state saved before the step's cap (none, under a configuration that
+/// keeps none, and in a state from before schema 64), and the rules a state
+/// of this build is fitted under ([`RULES`]) in one saved since. One field,
+/// so no encoding slides the fields after it, and a byte.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum GainWire {
+    Rules(u8),
+    Sums(Vec<StepGain>),
+}
+
+impl Default for GainWire {
+    fn default() -> Self {
+        Self::Sums(Vec::new())
+    }
+}
+
 impl TryFrom<SgdV3> for Sgd {
     type Error = String;
 
@@ -1178,6 +1290,17 @@ impl TryFrom<SgdV3> for Sgd {
         let (cfg, scaler, beta, g2, w_sum) = (v.cfg, v.scaler, v.beta, v.g2, v.w_sum);
         let (sig2, wsig, mad, spread) = (v.sig2, v.wsig, v.mad, v.spread);
         let (w_target, warmup, refit, gain) = (v.w_target, v.warmup, v.refit, v.gain);
+        let (legacy, gain) = match gain {
+            GainWire::Sums(g) => (true, g),
+            GainWire::Rules(RULES) => (false, Vec::new()),
+            GainWire::Rules(r) => {
+                return Err(format!(
+                    "sgd: its saved state says it was fitted under rules {r}, which this build \
+                     does not know. Load it with the build that wrote it, or rebuild it from its \
+                     input."
+                ));
+            }
+        };
         let level = v.level;
         let (place, over, warned, extras) = (v.place, v.over, v.warned, v.extras);
         let k = cfg.k_total();
@@ -1294,7 +1417,10 @@ impl TryFrom<SgdV3> for Sgd {
         }
         // The held |e|'s tree is not state: reading each buffer built it
         // from the rows (`RefitBufFile`).
-        if gain.len() != scales(keeps_gain(&cfg)) {
+        // The unstable rate's gate's sums, kept by a state saved before the
+        // step's cap under a shared rate and a loss with a curvature
+        // (review 584, M6-1), and by no state since.
+        if gain.len() != scales(legacy && caps_rate(&cfg)) {
             return Err(
                 "sgd: its saved learning-rate state does not match its settings. Load an undamaged \
                         copy of the state file, or rebuild it from its input."
@@ -1356,6 +1482,7 @@ impl TryFrom<SgdV3> for Sgd {
             refit,
             gain,
             level,
+            legacy,
             zbuf: vec![],
             mbuf: vec![],
             sbuf: vec![],
@@ -1398,7 +1525,6 @@ impl Sgd {
             }
         }
         let (residual, own) = scales_kept(&cfg);
-        let gain = vec![StepGain::default(); if keeps_gain(&cfg) { m } else { 0 }];
         let level = vec![Level::default(); if keeps_level(&cfg) { m } else { 0 }];
         let mad = if residual {
             crate::robust::mad_sketches(cfg.huber_scale, cfg.mad_anchor, m)
@@ -1452,8 +1578,9 @@ impl Sgd {
             extras,
             warning: None,
             cap_for_test: None,
-            gain,
+            gain: Vec::new(),
             level,
+            legacy: false,
             zbuf: vec![0.0; k],
             mbuf: vec![0.0; k],
             sbuf: vec![1.0; k],
@@ -1616,12 +1743,18 @@ impl Sgd {
 
     /// Whether some target's predictions are withheld because its recent
     /// steps' gains say the learning rate is past its stability bound
-    /// ([`StepGain::unstable`]; the module docs). Read from the state, so
-    /// the next row's prediction -- by `step` or `predict` -- is withheld
-    /// exactly when this says so. `false` outside
-    /// [`SgdCfg::target_spread`].
+    /// ([`StepGain::unstable`]): a state saved before the step's cap, which
+    /// keeps the gate ([`Sgd::legacy`]). Read from the state, so the next
+    /// row's prediction -- by `step` or `predict` -- is withheld exactly
+    /// when this says so. `false` for every model this build makes.
     pub fn unstable(&self) -> bool {
         self.gain.iter().any(StepGain::unstable)
+    }
+
+    /// Per target, [`Sgd::unstable`]'s verdict: empty where no gains are
+    /// kept.
+    pub fn unstable_targets(&self) -> Vec<bool> {
+        self.gain.iter().map(StepGain::unstable).collect()
     }
 
     /// Value and cap invariants enforced on both load paths (`SgdV3::try_from`
@@ -1672,12 +1805,6 @@ impl Sgd {
             }
         }
         Ok(())
-    }
-
-    /// Per target, [`Sgd::unstable`]'s verdict: empty where no gains are
-    /// kept.
-    pub fn unstable_targets(&self) -> Vec<bool> {
-        self.gain.iter().map(StepGain::unstable).collect()
     }
 
     /// The unit target `j`'s gradient is in, as the row arrives, for its
@@ -1890,9 +2017,10 @@ impl Sgd {
     }
 
     /// Target `j` took its step: its level's weight with the row in it
-    /// becomes its own, and the step's gain joins the unstable rate's sums
-    /// ([`StepGain`]). Neither moves for a row the step refused, which
-    /// [`Sgd::refused_step`] handles instead.
+    /// becomes its own, and under the gate a state saved before the cap
+    /// keeps, the step's gain joins its sums ([`StepGain`]). Neither moves
+    /// for a row the step refused, which [`Sgd::refused_step`] handles.
+    #[inline]
     fn took_step(&mut self, j: usize, level: Option<Level>, gain: Option<f64>) {
         if let Some(lv) = level {
             self.level[j] = lv;
@@ -1900,6 +2028,19 @@ impl Sgd {
         if let Some(q) = gain {
             let may_rest = in_target_units(&self.cfg);
             self.gain[j].learn(q, may_rest);
+        }
+    }
+
+    /// Target `j`'s step was refused: a gate that rested as the row found
+    /// it (`found`, its rest count then) rests again with that count, so a
+    /// refused row neither counts toward a probe nor wakes the gate (task
+    /// 347; a state saved before the cap, [`Sgd::legacy`]).
+    #[cold]
+    fn refused_step(&mut self, j: usize, found: Option<u32>) {
+        if let Some(rested) = found {
+            let g = &mut self.gain[j];
+            g.resting = true;
+            g.rested = rested;
         }
     }
 
@@ -1930,31 +2071,12 @@ impl Sgd {
                 None => predict_with(x, &mut out.pred),
                 Some(_) if self.warmup.switched() => predict_with(x, &mut out.pred),
                 Some(sc) => crate::scratch::with_borrow_mut(&PREDICT_Z, |z| {
-                    let (admit, floor) = self.warmup.read(weight);
+                    let (admit, floor) = self.warmup.read(sc.n_eff(), weight);
                     z.clear();
                     z.extend(standardized(sc, off, x, lam, admit, floor));
                     predict_with(z, &mut out.pred);
                 }),
             }
-        }
-    }
-
-    /// Target `j`'s step was refused: a gate that rested as the row found
-    /// it (`found`, its rest count then) rests again with that count, so a
-    /// refused row neither counts toward a probe nor wakes the gate. The
-    /// row's rest count and any wake are made on the gate in place before
-    /// the step, as the gain's verdict reads them, and undone here only on
-    /// this rare path: a copy of the gate taken and written back on every
-    /// row cost the 20-feature squared-loss step 0.9% of its instructions
-    /// on arm64, natively, and 1.9% on x86-64 under Valgrind (task 347). An
-    /// awake gate moves only in [`Sgd::took_step`], so a refused row leaves
-    /// it as it was.
-    #[cold]
-    fn refused_step(&mut self, j: usize, found: Option<u32>) {
-        if let Some(rested) = found {
-            let g = &mut self.gain[j];
-            g.resting = true;
-            g.rested = rested;
         }
     }
 
@@ -1983,14 +2105,16 @@ impl Sgd {
         let rows = Rows::new(&held.rows, &held.ages, self.cfg.n_features);
         // `l2` is a penalty on the standardized slope `β_i = s_i b_i` a step
         // applies once a row, so in the caller's units it is `l2 · s_i²`
-        // a row; and the ridge, on the same slope, is `REFIT_RIDGE · s_i²`.
-        // Without a scaler `s_i` is 1.
+        // a row; without a scaler `s_i` is 1. The ridge is relative to the
+        // system it conditions ([`refit_ridge`]).
         let s: Vec<f64> = match &self.scaler {
             Some(sc) => scales_of(sc, off)[off..].to_vec(),
             None => vec![1.0; self.cfg.n_features],
         };
         let l2: Vec<f64> = s.iter().map(|si| self.cfg.l2 * si * si).collect();
-        let ridge: Vec<f64> = if self.scaler.is_some() {
+        let ridge: Vec<f64> = if !self.legacy {
+            refit_ridge(&rows, self.cfg.n_features, intercept)
+        } else if self.scaler.is_some() {
             s.iter().map(|si| REFIT_RIDGE * si * si).collect()
         } else {
             vec![REFIT_RIDGE; self.cfg.n_features]
@@ -2102,13 +2226,15 @@ fn in_target_units(cfg: &SgdCfg) -> bool {
     cfg.target_spread && matches!(cfg.loss, SgdLoss::Squared | SgdLoss::Huber { .. })
 }
 
-/// Whether `cfg` keeps each target's step gains ([`StepGain`]): under
+/// Whether `cfg` caps each row's shared rate so that its step cannot
+/// overshoot its own row ([`step_cap`]; the module docs): under
 /// [`SgdCfg::target_spread`], for a loss with a curvature -- not the
 /// quantile and epsilon-insensitive losses, whose step is a sign times the
 /// rate and cannot grow -- and a rate shared by every slot, not AdaGrad's,
 /// which divides each slot's step by the root of its own squared
-/// gradients, so that a slot moves at most the rate a row.
-fn keeps_gain(cfg: &SgdCfg) -> bool {
+/// gradients, so that a slot moves at most the rate a row; nor under
+/// `invariant`, whose step is capped by its own form.
+fn caps_rate(cfg: &SgdCfg) -> bool {
     cfg.target_spread
         && !cfg.invariant
         && !matches!(cfg.schedule, LearningRate::AdaGrad)
@@ -2116,6 +2242,47 @@ fn keeps_gain(cfg: &SgdCfg) -> bool {
             cfg.loss,
             SgdLoss::Squared | SgdLoss::Huber { .. } | SgdLoss::Poisson | SgdLoss::Logistic
         )
+}
+
+/// The loss's largest curvature between the row's prediction `p` and its
+/// target `y`, the `c` of the step's gain ([`step_cap`]): 1 under the
+/// squared and Huber losses; `max(p, y)` under Poisson, whose curvature
+/// `exp(η)` rises with the prediction; and under logistic `p(1 − p)` at
+/// whichever of `p` and `y` (clamped into `[0, 1]`) is nearer 1/2, or 1/4
+/// where they lie on either side of it. With the largest curvature on the
+/// way, a gain of at most 1 moves the prediction no further than the
+/// target, where the curvature at `p` alone, near 0 at a saturated or
+/// vanishing prediction, let a rate of `1e300` take a logistic fit's
+/// coefficients to `1e300`.
+#[inline]
+fn step_curvature(loss: SgdLoss, p: f64, y: f64) -> f64 {
+    match loss {
+        SgdLoss::Poisson => p.max(y),
+        SgdLoss::Logistic => {
+            let y = y.clamp(0.0, 1.0);
+            if (p - 0.5) * (y - 0.5) <= 0.0 {
+                0.25
+            } else {
+                (p * (1.0 - p)).max(y * (1.0 - y))
+            }
+        }
+        _ => 1.0,
+    }
+}
+
+/// The row's shared rate `lr`, capped so that its step cannot overshoot
+/// its own row (review 584, M6-1): the step moves the row's own residual
+/// by its gain `q = lr · along`, `along = w·c·|z̃|² + l2`, and where that
+/// passes `budget` -- 1, or what the level's own step leaves of it -- the
+/// rate is `budget / along`, which is normalized LMS's step on a wide row.
+/// Every row whose gain is within the budget keeps `lr`, to the bit.
+#[inline]
+fn step_cap(lr: f64, along: f64, budget: f64) -> f64 {
+    if lr * along > budget {
+        budget / along
+    } else {
+        lr
+    }
 }
 
 /// Whether `cfg` warms each target's level ([`Sgd::level`]): under
@@ -2431,6 +2598,186 @@ pub(crate) fn standardize_row(
         return;
     }
     standardize_scalar(&inc, off, x, hi, lo, c, z, mean, scale);
+}
+
+/// [`standardize_row`] where the row is admitted at its own weight `w`,
+/// which then learns it too (review 584, M6-6): the moments the read forms
+/// with the row in are, operation for operation, the ones
+/// [`EwDiag::update`] leaves (the read's contract, `EwDiag::including_at`),
+/// so they are written to the scaler in place, with its weight `λ'·W + w`,
+/// and the update's own pass over the features is not run. The scaler's
+/// decay `λ'` it took is returned. `None` where the row cannot be learned
+/// so -- a weight of 0, or a history the decay all but forgot, whose means
+/// [`EwDiag::update`] takes from the row back -- and the row is then only
+/// read, as [`standardize_row`] reads it, for the caller to update.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn standardize_row_learning(
+    sc: &mut EwDiag,
+    off: usize,
+    raw: &[f64],
+    lam: f64,
+    w: f64,
+    floor: f64,
+    z: &mut [f64],
+    mean: &mut [f64],
+    scale: &mut [f64],
+) -> Option<f64> {
+    let factor = scaler_decay(sc, lam, w, floor);
+    let carried = factor * sc.n_eff();
+    let w_new = carried + w;
+    let (a, b) = (carried / w_new, w / w_new);
+    let x = &raw[off..];
+    if !(w > 0.0 && b > 0.0 && a >= crate::comp::FORGOTTEN) {
+        standardize_row(sc, off, x, lam, w, floor, z, mean, scale);
+        return None;
+    }
+    let n = x.len();
+    let (hi, lo, c) = sc.parts_mut();
+    // The intercept's slot, its row's 1, as `update` steps it.
+    if off == 1 {
+        let d = crate::comp::dev(1.0, hi[0], lo[0]);
+        c[0] = a * c[0] + a * b * d * d;
+        crate::comp::add(&mut hi[0], &mut lo[0], b * d);
+    }
+    let lanes = LearnLanes {
+        off,
+        a,
+        b,
+        x,
+        hi: &mut hi[off..off + n],
+        lo: &mut lo[off..off + n],
+        c: &mut c[off..off + n],
+        z: &mut z[..n],
+        mean: &mut mean[..n],
+        scale: &mut scale[..n],
+    };
+    #[cfg(target_arch = "x86_64")]
+    if n >= LANES_FROM
+        && let Some(simd) = x86_v3()
+    {
+        pulp::Simd::vectorize(simd, lanes);
+        sc.set_n_eff(w_new);
+        return Some(factor);
+    }
+    pulp::Simd::vectorize(pulp::Scalar::new(), lanes);
+    sc.set_n_eff(w_new);
+    Some(factor)
+}
+
+/// [`standardize_row_learning`]'s kernel: [`standardize_row`]'s read, a
+/// lane a feature, that writes the moments it forms with the row in back
+/// to the scaler's slices, as [`EwDiag::update`] steps them (the scaler's
+/// own lanes, `UpdateLanes`, and its loop, which agree to the bit). Run in
+/// AVX2's lanes where the read runs in them, and on `pulp`'s scalar
+/// backend, one feature at a time, everywhere else.
+struct LearnLanes<'a> {
+    off: usize,
+    a: f64,
+    b: f64,
+    x: &'a [f64],
+    hi: &'a mut [f64],
+    lo: &'a mut [f64],
+    c: &'a mut [f64],
+    z: &'a mut [f64],
+    mean: &'a mut [f64],
+    scale: &'a mut [f64],
+}
+
+impl pulp::WithSimd for LearnLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self {
+            off,
+            a,
+            b,
+            x,
+            hi,
+            lo,
+            c,
+            z,
+            mean,
+            scale,
+        } = self;
+        let ab = a * b;
+        let (xv, xt) = S::as_simd_f64s(x);
+        let (hv, ht) = S::as_mut_simd_f64s(hi);
+        let (lv, lt) = S::as_mut_simd_f64s(lo);
+        let (cv, ct) = S::as_mut_simd_f64s(c);
+        let (zv, zt) = S::as_mut_simd_f64s(z);
+        let (mv, mt) = S::as_mut_simd_f64s(mean);
+        let (sv, st) = S::as_mut_simd_f64s(scale);
+        let (va, vb, vab) = (simd.splat_f64s(a), simd.splat_f64s(b), simd.splat_f64s(ab));
+        let (zero, one) = (simd.splat_f64s(0.0), simd.splat_f64s(1.0));
+        let inf = simd.splat_f64s(f64::INFINITY);
+        // `Including::deviation_of`'s choice, one for the row.
+        let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;
+        for i in 0..xv.len() {
+            let (xi, h, l) = (xv[i], hv[i], lv[i]);
+            let d = simd.sub_f64s(simd.sub_f64s(xi, h), l);
+            let c2 = simd.add_f64s(
+                simd.mul_f64s(va, cv[i]),
+                simd.mul_f64s(simd.mul_f64s(vab, d), d),
+            );
+            let y = simd.add_f64s(simd.mul_f64s(vb, d), l);
+            let t = simd.add_f64s(h, y);
+            let lo2 = simd.sub_f64s(y, simd.sub_f64s(t, h));
+            (hv[i], lv[i], cv[i]) = (t, lo2, c2);
+            let v = simd.select_f64s(simd.less_than_or_equal_f64s(c2, zero), zero, c2);
+            let dev = if small {
+                simd.mul_f64s(va, d)
+            } else {
+                simd.sub_f64s(simd.sub_f64s(xi, t), lo2)
+            };
+            if off == 0 {
+                let raw = simd.add_f64s(v, simd.mul_f64s(t, t));
+                let pos = simd.greater_than_f64s(raw, zero);
+                let r = simd.sqrt_f64s(raw);
+                zv[i] = simd.select_f64s(pos, simd.div_f64s(xi, r), xi);
+                mv[i] = zero;
+                sv[i] = simd.select_f64s(pos, r, one);
+            } else {
+                let usable = simd.and_m64s(
+                    simd.greater_than_f64s(v, zero),
+                    simd.less_than_f64s(simd.abs_f64s(v), inf),
+                );
+                let s = simd.select_f64s(usable, simd.sqrt_f64s(v), one);
+                zv[i] = simd.div_f64s(dev, s);
+                mv[i] = t;
+                sv[i] = s;
+            }
+        }
+        for i in 0..xt.len() {
+            let xi = xt[i];
+            let d = crate::comp::dev(xi, ht[i], lt[i]);
+            let c2 = a * ct[i] + ab * d * d;
+            crate::comp::add(&mut ht[i], &mut lt[i], b * d);
+            ct[i] = c2;
+            let (h2, l2) = (ht[i], lt[i]);
+            let v = crate::solve::clamp_rounding(c2);
+            let dev = if small {
+                a * d
+            } else {
+                crate::comp::dev(xi, h2, l2)
+            };
+            if off == 0 {
+                let raw = v + h2 * h2;
+                zt[i] = if raw > 0.0 { xi / raw.sqrt() } else { xi };
+                mt[i] = 0.0;
+                st[i] = if raw > 0.0 { raw.sqrt() } else { 1.0 };
+            } else {
+                let s = if crate::variance_is_usable(v, v + h2 * h2) {
+                    v.sqrt()
+                } else {
+                    1.0
+                };
+                zt[i] = dev / s;
+                mt[i] = h2;
+                st[i] = s;
+            }
+        }
+    }
 }
 
 /// [`standardize_row`]'s loop, one feature at a time: the fallback where no
@@ -2788,14 +3135,15 @@ impl Sgd {
         let is_optimal = matches!(self.cfg.schedule, LearningRate::Optimal);
         let track_avg = !avg_taught.is_empty();
         let zz_row = if self.cfg.invariant {
-            *zz.get_or_insert_with(|| {
-                let z: &[f64] = if self.scaler.is_some() {
-                    &self.zbuf[off..]
-                } else {
-                    x
-                };
-                off as f64 + dot(z, 0, z)
-            })
+            off as f64
+                + *zz.get_or_insert_with(|| {
+                    let z: &[f64] = if self.scaler.is_some() {
+                        &self.zbuf[off..]
+                    } else {
+                        x
+                    };
+                    dot(z, 0, z)
+                })
         } else {
             0.0
         };
@@ -2919,9 +3267,89 @@ impl Sgd {
             if track_avg {
                 avg_taught[j] = true;
             }
-        } else {
+        } else if found.is_some() {
             self.refused_step(j, found);
         }
+    }
+
+    /// The gate's work on target `j`'s row, for a state saved before the
+    /// step's cap that keeps it ([`StepGain`], [`Sgd::legacy`]), as the
+    /// build that wrote it did: a resting gate counts the row and wakes on
+    /// a wide residual, and takes a probe of the row's gain every
+    /// [`PROBE_ROWS`] rows; an awake one takes every gain. The gain to learn
+    /// once the step is taken, and the rest count the row found, for a
+    /// refused step to restore. Out of line: no model this build makes
+    /// keeps a gate.
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn legacy_gain(
+        &mut self,
+        j: usize,
+        (yj, p, d): (f64, f64, f64),
+        unit: f64,
+        weight: f64,
+        lr_row: Option<f64>,
+        off: usize,
+        x: &[f64],
+        zz: &mut Option<f64>,
+    ) -> (Option<f64>, Option<u32>) {
+        let l2 = self.cfg.l2;
+        let (resting, probe, found) = match self.gain.get_mut(j) {
+            Some(g) if g.resting => {
+                let found = g.rested;
+                g.rested = g.rested.wrapping_add(1);
+                if (yj - p).abs() > WAKE_SPREADS * unit {
+                    g.resting = false;
+                    g.rested = 0;
+                }
+                (
+                    g.resting,
+                    g.resting && g.rested % PROBE_ROWS == 0,
+                    Some(found),
+                )
+            }
+            _ => (false, false, None),
+        };
+        let step_gain = match (resting && !probe, lr_row) {
+            (false, Some(lr)) => {
+                let c = match self.cfg.loss {
+                    SgdLoss::Squared => 1.0,
+                    SgdLoss::Huber { .. } => f64::from(d == p - yj),
+                    SgdLoss::Poisson => p,
+                    SgdLoss::Logistic => p * (1.0 - p),
+                    SgdLoss::Quantile { .. } | SgdLoss::EpsilonInsensitive { .. } => 0.0,
+                };
+                let along = if c > 0.0 {
+                    let zs = *zz.get_or_insert_with(|| {
+                        let z: &[f64] = if self.scaler.is_some() {
+                            &self.zbuf[off..]
+                        } else {
+                            x
+                        };
+                        dot(z, 0, z)
+                    });
+                    weight * c * (off as f64 + zs)
+                } else {
+                    0.0
+                };
+                let q = lr * (along + l2);
+                if probe {
+                    let g = &mut self.gain[j];
+                    if q > PROBE_WAKE * g.q / g.n {
+                        g.resting = false;
+                        g.rested = 0;
+                        Some(q)
+                    } else {
+                        None
+                    }
+                } else {
+                    Some(q)
+                }
+            }
+            _ => None,
+        };
+        (step_gain, found)
     }
 
     /// Outlined refit-buffer ingestion and trigger check, keeping
@@ -3110,7 +3538,15 @@ impl OnlineModel for Sgd {
         // The weight the row is read at and the weight the scaler's history
         // keeps into it, both in the stream's own units and both from the
         // warm-up as the row arrives (`Warmup::read`).
-        let (admit, floor) = self.warmup.read(weight);
+        let sc_w = self.scaler.as_ref().map_or(0.0, EwDiag::n_eff);
+        let (admit, floor) = self.warmup.read(sc_w, weight);
+        // Where the held row is read at its own weight, the read learns it
+        // too, and the scaler's update after the steps is not run: the
+        // decay the scaler took, for the warm-up's count of its rows
+        // (`standardize_row_learning`). No step reads the scaler between
+        // the two, and the refits after it read the scaler as the update
+        // would have left it.
+        let mut learned = None;
         if self.scaler.is_some() {
             self.ensure_buffers();
             let Self {
@@ -3121,13 +3557,25 @@ impl OnlineModel for Sgd {
                 rawbuf,
                 ..
             } = self;
-            let sc = scaler.as_ref().expect("checked above");
+            let sc = scaler.as_mut().expect("checked above");
             if off == 1 {
                 zbuf[0] = 1.0;
                 rawbuf[0] = 1.0;
             }
             rawbuf[off..].copy_from_slice(x);
-            if held {
+            if held && admit == weight {
+                learned = standardize_row_learning(
+                    sc,
+                    off,
+                    rawbuf,
+                    lam,
+                    weight,
+                    floor,
+                    &mut zbuf[off..],
+                    &mut mbuf[off..],
+                    &mut sbuf[off..],
+                );
+            } else if held {
                 standardize_row(
                     sc,
                     off,
@@ -3201,10 +3649,11 @@ impl OnlineModel for Sgd {
         );
         let is_optimal = matches!(self.cfg.schedule, LearningRate::Optimal);
         let is_variant = l1 > 0.0 || self.cfg.invariant || is_optimal;
-        // The squared length of the row the step is taken on, `|z̃|²` with
-        // the intercept's 1, for the step gains (`StepGain`) and the
-        // invariant step; unread where neither is kept.
+        // The squared length of the row's features as the step reads them,
+        // `|z|²` (the intercept's 1 is added where it is read), for the
+        // rate's cap and the invariant step; formed once a row, where read.
         let mut zz: Option<f64> = None;
+        let caps = caps_rate(&self.cfg);
         // Per target, the label a row taught it with, while a refit buffer
         // is open (`SgdCfg::refit_rows`); empty otherwise, which costs a
         // row nothing once every refit has run. The model's own scratch,
@@ -3222,13 +3671,12 @@ impl OnlineModel for Sgd {
                 dot(&self.beta[j], off, x)
             };
             let p = self.link(eta);
-            // A prediction the target's weight allows, withheld while its
-            // recent steps say the rate is past its stability bound, read
-            // from the state before the row as `predict` reads it. That
-            // gate is the output's alone: a withheld row still teaches its
-            // residual to the scales, as a predicted one does. Under
-            // `average` the prediction is the averaged fit's; the live
-            // iterate's `p` still drives the step.
+            // A prediction the target's weight allows -- under the gate a
+            // state saved before the cap keeps, withheld while its recent
+            // steps say the rate is past its stability bound, read from the
+            // state before the row as `predict` reads it. Under `average`
+            // the prediction is the averaged fit's; the live iterate's `p`
+            // still drives the step.
             let predicted = self.w_target[j] >= self.cfg.min_weight;
             if predicted && !self.gain.get(j).is_some_and(StepGain::unstable) {
                 pred[j] = if track_avg {
@@ -3274,8 +3722,7 @@ impl OnlineModel for Sgd {
             let d = self.dloss(p, yj, scale);
             // The row's own residual joins `s²` afterwards, from the
             // prediction the fit made, as `huber`'s does, whether or not
-            // `min_weight` withholds it from the output, and whether or not
-            // the unstable rate's gate does. A state written before schema
+            // `min_weight` withholds it from the output. A state written before schema
             // 64 learns only from a row `min_weight` lets through, so a row
             // that gate withheld adds nothing there
             // (`SgdCfg::min_weight_holds_learning`; docs/PLAN.md task 278,
@@ -3306,95 +3753,91 @@ impl OnlineModel for Sgd {
                 }
                 e_abs = resid.abs();
             }
+            // The intercept's step while the level is young: the running
+            // mean's, `−a·d` with `a = w / W` (the module docs), and its gain
+            // `a` on the row's residual, which the rate's cap leaves room for.
             let mut level_step = None;
             let mut level_next = None;
-            if let Some(&lv) = self.level.get(j) {
+            let mut level_gain = 0.0;
+            if let Some(&lv) = self.level.get(j)
+                && !lv.done
+            {
                 let first = lv.w == 0.0;
                 let mut lv = lv;
                 lv.learn(weight);
-                let gain = weight / lv.w;
-                let (step, warm) =
-                    if matches!(self.cfg.loss, SgdLoss::Squared | SgdLoss::Huber { .. }) {
-                        let above = lr_row.is_some_and(|lr| gain > lr);
-                        (-gain * d, above || lv.count() <= crate::WARMUP_ROWS)
-                    } else {
-                        (gain * (yj - p), lv.count() <= crate::WARMUP_ROWS)
-                    };
-                if first {
-                    let b0 = self.beta[j][0] + step;
-                    if b0.is_finite() {
-                        self.beta[j][0] = b0;
-                        self.level[j] = lv;
-                        if is_optimal && let Some(ex) = self.extras.as_mut() {
-                            ex.t_step[j] = ex.t_step[j].saturating_add(1);
+                let identity = matches!(self.cfg.loss, SgdLoss::Squared | SgdLoss::Huber { .. });
+                // The larger of the two gains on the intercept, the running
+                // mean's `w / W` and the rate's `lr · w`: the mean's while
+                // `lr · W < 1` (review 584, M6-5), and while the mean itself
+                // is not yet known (`level_unsettled`). A state saved before
+                // them compares `w / W` with `lr` and keeps the mean's step
+                // over 22 rows of Kish's count ([`Sgd::legacy`]).
+                let warm = if self.legacy {
+                    lv.count() <= 22.0 || (identity && lr_row.is_some_and(|lr| weight / lv.w > lr))
+                } else {
+                    level_unsettled(lv.count())
+                        || (identity && lr_row.is_some_and(|lr| lr * lv.w < 1.0))
+                };
+                if first || warm {
+                    let gain = weight / lv.w;
+                    let step = if identity { -gain * d } else { gain * (yj - p) };
+                    if first {
+                        let b0 = self.beta[j][0] + step;
+                        if b0.is_finite() {
+                            self.beta[j][0] = b0;
+                            self.level[j] = lv;
+                            if is_optimal && let Some(ex) = self.extras.as_mut() {
+                                ex.t_step[j] = ex.t_step[j].saturating_add(1);
+                            }
+                            if track_avg {
+                                avg_taught[j] = true;
+                            }
+                            if let Some(t) = taught.get_mut(j) {
+                                *t = Some((yj, e_abs));
+                            }
                         }
-                        if track_avg {
-                            avg_taught[j] = true;
-                        }
-                        if let Some(t) = taught.get_mut(j) {
-                            *t = Some((yj, e_abs));
-                        }
+                        continue;
                     }
-                    continue;
-                }
-                level_next = Some(lv);
-                if warm && step.is_finite() {
-                    level_step = Some(step);
+                    if step.is_finite() {
+                        level_step = Some(step);
+                        level_gain = gain;
+                    }
+                    level_next = Some(lv);
+                } else if self.legacy {
+                    level_next = Some(lv);
+                } else {
+                    // Settled, for good: the rate's step tracks the level
+                    // from here, and the level costs a row one branch.
+                    self.level[j].done = true;
                 }
             }
-            let (resting, probe, found) = match self.gain.get_mut(j) {
-                Some(g) if g.resting => {
-                    let found = g.rested;
-                    g.rested = g.rested.wrapping_add(1);
-                    if (yj - p).abs() > WAKE_SPREADS * unit {
-                        g.resting = false;
-                        g.rested = 0;
-                    }
-                    (
-                        g.resting,
-                        g.resting && g.rested % PROBE_ROWS == 0,
-                        Some(found),
-                    )
-                }
-                _ => (false, false, None),
-            };
-            let step_gain = match (self.gain.is_empty() || (resting && !probe), lr_row) {
-                (false, Some(lr)) => {
-                    let c = match self.cfg.loss {
-                        SgdLoss::Squared => 1.0,
-                        SgdLoss::Huber { .. } => f64::from(d == p - yj),
-                        SgdLoss::Poisson => p,
-                        SgdLoss::Logistic => p * (1.0 - p),
-                        SgdLoss::Quantile { .. } | SgdLoss::EpsilonInsensitive { .. } => 0.0,
-                    };
-                    let along = if c > 0.0 {
-                        let zz = *zz.get_or_insert_with(|| {
-                            let z: &[f64] = if self.scaler.is_some() {
-                                &self.zbuf[off..]
-                            } else {
-                                x
-                            };
-                            off as f64 + dot(z, 0, z)
-                        });
-                        weight * c * zz
-                    } else {
-                        0.0
-                    };
-                    let q = lr * (along + l2);
-                    if probe {
-                        let g = &mut self.gain[j];
-                        if q > PROBE_WAKE * g.q / g.n {
-                            g.resting = false;
-                            g.rested = 0;
-                            Some(q)
+            // The shared rate, capped so that the step cannot overshoot
+            // its own row (the module docs; review 584, M6-1).
+            let lr_row = match lr_row {
+                Some(lr) if caps && !self.legacy => {
+                    let c = step_curvature(self.cfg.loss, p, yj);
+                    let zs = *zz.get_or_insert_with(|| {
+                        let z: &[f64] = if self.scaler.is_some() {
+                            &self.zbuf[off..]
                         } else {
-                            None
-                        }
+                            x
+                        };
+                        dot(z, 0, z)
+                    });
+                    Some(if level_step.is_some() {
+                        step_cap(lr, weight * c * zs + l2, 1.0 - level_gain)
                     } else {
-                        Some(q)
-                    }
+                        step_cap(lr, weight * c * (off as f64 + zs) + l2, 1.0)
+                    })
                 }
-                _ => None,
+                other => other,
+            };
+            // The gate a state saved before the cap keeps (`StepGain`):
+            // nothing for a model this build makes, whose gains are empty.
+            let (step_gain, found) = if self.gain.is_empty() {
+                (None, None)
+            } else {
+                self.legacy_gain(j, (yj, p, d), unit, weight, lr_row, off, x, &mut zz)
             };
             if is_variant {
                 self.step_variant_target(
@@ -3428,7 +3871,7 @@ impl OnlineModel for Sgd {
                     if track_avg {
                         avg_taught[j] = true;
                     }
-                } else {
+                } else if found.is_some() {
                     self.refused_step(j, found);
                 }
                 continue;
@@ -3471,7 +3914,9 @@ impl OnlineModel for Sgd {
                 ),
             };
             if (off == 1 && !usable((d * weight).clamp(-clip, clip))) || !slopes_ok {
-                self.refused_step(j, found);
+                if found.is_some() {
+                    self.refused_step(j, found);
+                }
                 continue;
             }
             if off == 1 {
@@ -3508,9 +3953,18 @@ impl OnlineModel for Sgd {
                 *t = Some((yj, e_abs));
             }
         }
-        if let Some(sc) = &mut self.scaler {
-            sc.update(&self.rawbuf, scaler_decay(sc, lam, weight, floor), weight);
-        }
+        // The scaler learns the row, and the warm-up with it
+        // (`Warmup::learn_row`): `true` on the row that switches the fit.
+        let switches = match (&mut self.scaler, learned) {
+            (Some(_), Some(factor)) => {
+                self.warmup.count_row(factor, weight);
+                false
+            }
+            (Some(sc), None) => self
+                .warmup
+                .learn_row(sc, &self.rawbuf, off, lam, weight, floor),
+            (None, _) => false,
+        };
         if self.cfg.constraint.is_some() && !held {
             self.project_after_rescale(weight);
         }
@@ -3518,10 +3972,7 @@ impl OnlineModel for Sgd {
             self.update_avg(&avg_taught, lam, weight);
         }
         self.avg_taught = avg_taught;
-        if !held
-            && let Some(sc) = &self.scaler
-            && self.warmup.learn(weight)
-        {
+        if switches && let Some(sc) = &self.scaler {
             self.beta = unscaled(&self.beta, sc, self.cfg.fit_intercept);
             if let Some(avg) = self.extras.as_mut().and_then(|e| e.avg.as_mut()) {
                 avg.beta = unscaled(&avg.beta, sc, self.cfg.fit_intercept);
@@ -3651,3 +4102,15 @@ mod mutant_tests;
 #[cfg(test)]
 #[path = "sgd/one_step_tests.rs"]
 mod one_step_tests;
+
+#[cfg(test)]
+#[path = "sgd/cap_tests.rs"]
+mod cap_tests;
+
+#[cfg(test)]
+#[path = "sgd/variant_mapped_tests.rs"]
+mod variant_mapped_tests;
+
+#[cfg(test)]
+#[path = "sgd/legacy_gate_tests.rs"]
+mod legacy_gate_tests;

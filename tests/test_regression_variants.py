@@ -289,9 +289,11 @@ def _huber_redescending_outputs() -> dict[str, np.ndarray]:
 
 def _sgd_variants_frame(seed: int, n: int = 150, k: int = 4) -> tuple:
     rng = np.random.default_rng(5000 + seed)
-    # Scale features to ||x|| ~ 0.5 so Bottou's optimal schedule at alpha=0.02
-    # stays strictly within the squared-loss stability bound on both sides.
-    x = 0.25 * rng.standard_normal((n, k))
+    # Scale features to ||x|| ~ 0.25 so Bottou's optimal schedule at
+    # alpha=0.02 keeps every step's gain on its own row, rate * |x|^2, below
+    # 1: past it `sgd` caps the rate (its step's cap) and scikit-learn does
+    # not, so the two would part on those rows.
+    x = 0.125 * rng.standard_normal((n, k))
     beta = rng.uniform(-1.5, 1.5, size=k)
     y = x @ beta + 0.1 * rng.standard_normal(n)
     w = np.random.default_rng(6000 + seed).uniform(0.2, 5.0, size=n)

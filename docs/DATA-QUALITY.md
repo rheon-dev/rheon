@@ -621,10 +621,9 @@ warning level_over_spread rls price 4960.0
 warning scales_apart rls ret 1020.0
 warning level_over_spread sgd price 4960.0
 warning scales_apart sgd ret 1020.0
-warning withheld sgd None None
 warning ridge_shrinks ewridge ret 1.02
 rls      R² 0.00487
-sgd      unstable_rate
+sgd      R² -0.12
 ewridge  R² 0.541
 -- the price less its first value, the return in thousandths --
 rls      R² 0.579
@@ -637,10 +636,11 @@ sample spreads 1,020 times apart (5,000 and 1,000 in the generator), for
 both uncentered models. For `ewridge`, which centers,
 it finds only that its default ridge, `1e-6`, is as large as the return's
 variance. Left alone, `rls`'s R² over the last 10,000 rows is 0.005, and
-`sgd` diverges. Its steps' gains say its learning rate is past its
-stability bound, so every prediction is withheld as `unstable_rate`, and
-`check()` reports the stream's last row withheld (they read an R² of
-−2e9 before that gate). `rls`'s prior pins both slopes near zero: the price's,
+`sgd`'s is −0.12. Past its stability bound each step's rate is capped so
+that the step cannot overshoot its own row, which keeps the fit from
+diverging: it read an R² of −2e9 uncapped. But on a feature thousands of
+spreads from zero each step is spent on the level, and the slopes learn
+little. `rls`'s prior pins both slopes near zero: the price's,
 whose direction apart from the intercept carries little information at a
 level, and the return's, whose information `n·s²` is 0.02 against
 `delta = 1`. A ridge with that prior solved in numpy reads the same

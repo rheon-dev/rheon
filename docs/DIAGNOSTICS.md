@@ -215,7 +215,8 @@ memory beside their half-life:
 | `huber`, `sgd` | the Huber scale's `huber_scale_half_life`, when given |
 
 `sgd` and `pa` under `standardize` fold from the row their scaler
-switches the fit to the caller's units, 22 rows of Kish's size in. The
+switches the fit to the caller's units, once every feature's variance is
+known to a relative standard error of 0.3 (row 24 at the earliest). The
 fields of the twin fits and of feature health read the target and the
 features alone, and fold every row.
 
@@ -1278,7 +1279,7 @@ prediction's `withheld_reason` names the gate that held it:
 | `max_error_inflation` | `above_max_error_inflation` |
 | `warm_rows` (`kmeans`, `hmm`, `bocpd`): the rows a model learns from before it has seeded its centers, states or prior; `kalman`'s rows before a target's prior is sized; the rows `garch` buffers for a target's start (`warm_rows`, `warm_span`), and `dcc` for its margins' and its own; the rows before `deco`'s standardizer holds more than five effective rows, while it has no level | `below_warm_rows` |
 | none, the solve itself (`ewridge`): a fit whose normal equations are past the condition at which a solve keeps a digit, see [`ewridge`](MODELS.md#ewridge--exponentially-weighted-ridge-regression) | `ill_conditioned` |
-| none, the learning rate itself (`sgd`): a target whose recent steps' gains have a mean square above twice their mean, so each step grows its own row's residual and the fit diverges | `unstable_rate` |
+| none, the learning rate itself (`sgd`, a state saved before each step's rate was capped so that it cannot overshoot its own row): a target whose recent steps' gains have a mean square above twice their mean, so each step grows its own row's residual and the fit diverges | `unstable_rate` |
 | none, the evidence itself (`garch`): a start whose likelihood-ratio statistic against a constant variance is under χ² at 0.999 for the restrictions that puts on the process, so its rows do not identify the process; it buffers more rows and refits, see [`garch`](MODELS.md#garch--how-large-will-the-next-return-be); `dcc`'s start, whose statistic against constant correlation falls short the same way, see [`dcc`](MODELS.md#dcc--how-do-the-correlations-move-from-row-to-row) | `not_identified` |
 | none, the check beside the statistic (`corrchange`, `kind="monitor"`): a span whose correlation statistic passed its critical value while the same CUSUM of `x̃² − ỹ²` passed it too, so the two columns' scale ratio moved and the statistic is off its null law; its `flag` is null | `scale_ratio_moved` |
 | none, the sample itself (`tdigest`, `ddsketch`): a quantile level past the expected level of the smallest or largest of the `n` rows before it, `1/(n + 1)` or `n/(n + 1)`, see [`tdigest`](MODELS.md#tdigest--where-do-this-columns-quantiles-stand) | `level_beyond_sample` |

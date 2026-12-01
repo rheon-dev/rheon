@@ -58,10 +58,6 @@ N = 600
 CHUNKS = (N, -(-N // 7), 1)
 #: The row the second gap past ``gap_cap`` opens (``_stream``'s ``dt[290]``).
 GAP_ROW = 290
-#: Kish's count of the rows the scaler learns before the fit is held in the
-#: caller's units (`rheon_core::WARMUP_ROWS`).
-WARMUP_ROWS = 22.0
-
 #: The grid's tier. Not `oracle_grid`, CI's sharded job for heavy grids
 #: against a third-party library: nothing here is an oracle, and the whole
 #: grid took 7.4 s in one process here (114 cells, 2026-10-26; with
@@ -203,14 +199,29 @@ def _frame(kind: str, standardize: bool) -> pl.DataFrame:
 
 
 def _switch_row(df: pl.DataFrame) -> int:
-    """The row whose scaler update brings Kish's count of the learned
-    weights to `WARMUP_ROWS`: the rows the bank learns from are those with
-    every feature present, each at its weight, undecayed (`warmup.rs`)."""
-    learned = df.select(pl.all_horizontal(pl.col(f).is_not_null() for f in FEATURES)).to_series()
-    w = np.where(learned.to_numpy(), df["w"].to_numpy(), 0.0)
-    sw, sw2 = np.cumsum(w), np.cumsum(w * w)
-    kish = np.divide(sw * sw, sw2, out=np.zeros_like(sw), where=sw2 > 0.0)
-    return int(np.flatnonzero(kish >= WARMUP_ROWS)[0])
+    """The row whose scaler update switches the warm-up: the first prefix
+    after which a standardizing model's state says every scaler has
+    switched, found by bisection. The switch waits until each feature's
+    variance is known to a relative standard error of 0.3, read from the
+    rows' own terms of it (``warmup.rs``), so it is read from the model
+    rather than counted; it is the same for every model the grid builds,
+    which share the scaler and its rules."""
+    spec, _, _ = _pa("pa", True, "plain")
+
+    def switched(n: int) -> bool:
+        bank = rp.ModelBank([spec])
+        bank.fit_predict(df.slice(0, n))
+        flags = _warmups(bank)
+        return bool(flags) and all(flags)
+
+    lo, hi = 0, N
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if switched(mid + 1):
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
 
 
 def _splits(df: pl.DataFrame) -> dict[str, int]:
@@ -339,13 +350,13 @@ def test_the_splits_are_where_they_say():
             assert 0 < s["inside the warm-up"] < s["after the switch"] - 1 < s["gap"] < N, s
 
 
-def test_the_unstable_rates_gate_cuts_every_way():
-    """``sgd``'s gate on a rate past its stability bound (task 278, D8)
-    keeps its step gains in the state and reads them before each row, so a
-    run cut into 1, 7 or 600 chunks, or saved and loaded while the gate
-    withholds and after it has released the fit, is one run to the bit.
-    ``inv_scaling`` from a rate past the bound withholds the first rows as
-    ``unstable_rate`` and releases the rest: both are printed as evidence."""
+def test_the_capped_rate_cuts_every_way():
+    """``sgd``'s rate capped where a step would overshoot its own row
+    (review 584, M6-1) reads only the row before it, so a run cut into 1, 7
+    or 600 chunks, or saved and loaded where the cap binds and after, is one
+    run to the bit. ``inv_scaling`` from a rate past the stability bound,
+    which the gate the cap replaced withheld as ``unstable_rate`` over its
+    first rows, is predicted on every row past ``min_weight``."""
     spec = rp.spec.sgd(
         "m",
         loss="squared",
@@ -360,16 +371,14 @@ def test_the_unstable_rates_gate_cuts_every_way():
     whole = rp.ModelBank([spec])
     want = _columns(whole.fit_predict(df))
     state = whole.save_bytes()
-    gated = (want["withheld_reason"].cast(pl.String) == "unstable_rate").fill_null(False).to_numpy()
-    first, last = int(np.flatnonzero(gated)[0]), int(np.flatnonzero(gated)[-1])
-    print(f"withheld as unstable_rate on {int(gated.sum())} rows, {first} to {last}")
-    assert gated.sum() > 20 and last < N // 2, "the gate never withheld, or never released"
+    reasons = want["withheld_reason"].cast(pl.String).drop_nulls()
+    assert (reasons != "unstable_rate").all(), reasons.value_counts()
     for chunk in CHUNKS:
         bank = rp.ModelBank([spec])
         got = pl.concat([bank.fit_predict(df.slice(i, chunk)) for i in range(0, N, chunk)])
         _same_bits(want, _columns(got), f"{chunk}-row chunks")
         assert bank.save_bytes() == state, f"{chunk}-row chunks moved the state"
-    for split in ((first + last) // 2, last + 5):
+    for split in (10, 40, N // 2):
         a = rp.ModelBank([spec])
         a.fit_predict(df.slice(0, split))
         b = rp.ModelBank.load_bytes(a.save_bytes(), specs=[spec])

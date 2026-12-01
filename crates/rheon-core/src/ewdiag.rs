@@ -114,6 +114,22 @@ impl EwDiag {
         (&self.m, &self.m_lo, &self.c)
     }
 
+    /// [`Self::parts`] to be written: a caller that has formed, with the
+    /// row in, the very numbers [`Self::update`] would (`sgd`'s
+    /// `standardize_row_learning`) writes them here and sets the weight
+    /// with [`Self::set_n_eff`].
+    #[inline]
+    pub(crate) fn parts_mut(&mut self) -> (&mut [f64], &mut [f64], &mut [f64]) {
+        (&mut self.m, &mut self.m_lo, &mut self.c)
+    }
+
+    /// The weight after a row whose moments were written through
+    /// [`Self::parts_mut`]: `update`'s `lam·W + w`.
+    #[inline]
+    pub(crate) fn set_n_eff(&mut self, w: f64) {
+        self.w_sum = w;
+    }
+
     #[inline]
     pub fn n_eff(&self) -> f64 {
         self.w_sum

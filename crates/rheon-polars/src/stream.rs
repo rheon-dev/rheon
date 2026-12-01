@@ -852,7 +852,8 @@ impl OwnWait {
 /// (task 278, D4), and the noise gate reads a fit withheld for its
 /// condition as not a number, so it never names that fit in its place;
 /// `unstable_rate` after it (task 278, D8), `sgd`'s gate, which no model
-/// with an earlier reason of its own has; `not_identified` after that (PLAN
+/// with an earlier reason of its own has, and which only an `sgd` state saved
+/// before its step's cap keeps (review 584, M6-1); `not_identified` after that (PLAN
 /// 548), `garch`'s wait for a start whose rows tell its variance process
 /// from a constant one, which comes after its own warm-up, and (HAWKES-7's
 /// finding beside it) a `hawkes` fit its events do not identify, read from

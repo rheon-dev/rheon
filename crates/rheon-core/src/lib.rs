@@ -399,7 +399,7 @@ pub use tdigest_model::{TDIGEST_COMPRESSION, TDigestModel, TDigestModelCfg, leve
 pub use vector_ar::{
     CausalityKind, VectorAr, VectorArCfg, VectorArFit, VectorArSelect, VectorArTable, VectorArTest,
 };
-pub use warmup::{WARMUP_ROWS, Warmup};
+pub use warmup::{WARMUP_PRECISION, Warmup};
 pub use window::{
     At, Bytes, Cadence, DiagMoments, Edit, Footprint, Moments, Offer, Pack, Packer, Snapshots,
     Unpacker, WindowBudget, WindowClosed, WindowShadow, truncated, truncated_diag, truncated_mean,
@@ -805,7 +805,7 @@ pub use window::{
 ///   number, and pre-1.0 no loader is written. No model's own state moved.
 /// - 47 (2026-10-08, task 206): a standardizing `sgd`, `pa` or `kalman`
 ///   keeps its scaler's warm-up ([`Warmup`]: Kish's count of the rows the
-///   scaler has learned, and whether it has reached [`WARMUP_ROWS`]). Past
+///   scaler has learned, and whether it has reached 22). Past
 ///   it `sgd`'s and `pa`'s coefficients are in the caller's units, where
 ///   they were in the scaler's coordinates, and `kalman`'s `b` and `P`
 ///   follow every move of the moments (review round 5, G1). A state from

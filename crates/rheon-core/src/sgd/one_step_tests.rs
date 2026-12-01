@@ -122,3 +122,106 @@ fn average_moves_nothing_but_the_average() {
         }
     }
 }
+
+/// A held row read at its own weight is learned by its read (review 584,
+/// M6-6): the read's `z`, means and scales, and the scaler it leaves -- each
+/// mean's pair, each centred moment and the weight -- are those of the read
+/// followed by `EwDiag::update`, to the bit, at every width from 1 to 20
+/// features (the lanes and their tail on an x86-64 CPU with AVX2 from 12),
+/// with and without an intercept, across decays that leave the history a
+/// small share (`a·d` deviations) and one that forgets it (the read alone).
+#[test]
+fn a_row_learned_by_its_read_is_the_row_read_then_learned() {
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let mut s = 41u64;
+    let mut learned = 0usize;
+    for n in 1..=20usize {
+        for off in [0usize, 1] {
+            let k = n + off;
+            let mut sc = EwDiag::new(k);
+            for i in 0..30 {
+                let row: Vec<f64> = (0..k)
+                    .map(|f| {
+                        if f < off {
+                            1.0
+                        } else {
+                            f as f64 + 3.0 * lcg(&mut s)
+                        }
+                    })
+                    .collect();
+                sc.update(&row, 0.97, 0.5 + f64::from(i % 3));
+            }
+            for (lam, w, floor) in [
+                (0.97, 1.0, 1.0),
+                (0.5, 2.5, 0.0),
+                (1e-4, 1.0, 0.0),
+                (0.0, 1.0, 0.0),
+                (1.0, 0.0, 0.0),
+            ] {
+                let raw: Vec<f64> = (0..k)
+                    .map(|f| {
+                        if f < off {
+                            1.0
+                        } else {
+                            -2.0 + f as f64 * lcg(&mut s)
+                        }
+                    })
+                    .collect();
+                let (mut za, mut ma, mut sa) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+                let (mut zb, mut mb, mut sb) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+                let mut read_then = sc.clone();
+                standardize_row(
+                    &read_then,
+                    off,
+                    &raw[off..],
+                    lam,
+                    w,
+                    floor,
+                    &mut za,
+                    &mut ma,
+                    &mut sa,
+                );
+                let factor = scaler_decay(&read_then, lam, w, floor);
+                read_then.update(&raw, factor, w);
+                let mut by_read = sc.clone();
+                let got = standardize_row_learning(
+                    &mut by_read,
+                    off,
+                    &raw,
+                    lam,
+                    w,
+                    floor,
+                    &mut zb,
+                    &mut mb,
+                    &mut sb,
+                );
+                let what = format!("{n} features, intercept {off}, lam {lam}, w {w}");
+                assert_eq!(
+                    (bits(&za), bits(&ma), bits(&sa)),
+                    (bits(&zb), bits(&mb), bits(&sb)),
+                    "{what}"
+                );
+                match got {
+                    Some(f) => {
+                        learned += 1;
+                        assert_eq!(f.to_bits(), factor.to_bits(), "{what}");
+                        let (h1, l1, c1) = read_then.parts();
+                        let (h2, l2, c2) = by_read.parts();
+                        assert_eq!(
+                            (bits(h1), bits(l1), bits(c1)),
+                            (bits(h2), bits(l2), bits(c2)),
+                            "{what}"
+                        );
+                        assert_eq!(
+                            read_then.n_eff().to_bits(),
+                            by_read.n_eff().to_bits(),
+                            "{what}"
+                        );
+                    }
+                    None => assert!(lam == 0.0 || w == 0.0, "{what}"),
+                }
+            }
+        }
+    }
+    assert_eq!(learned, 20 * 2 * 3);
+}

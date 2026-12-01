@@ -4,7 +4,8 @@
 //!
 //! Past the warm-up each row is standardized against the features'
 //! moments with the row admitted at its own weight, at most one row's of
-//! the stream (`ŵ = Σw²/Σw` over the warm-up's rows), and the history kept
+//! the stream (`ŵ = W/N`, the history's weight over its weighted rows,
+//! decayed alike), and the history kept
 //! at no less than `ŵ` (review C1), `z_i = (x_i − m_i) / s_i`
 //! (`x_i / s_i` through the origin, `s_i` the root of the raw second
 //! moment), and the row's step `Δβ` in those coordinates is mapped into
@@ -122,9 +123,10 @@ fn map(history: &[([f64; 2], f64)], x: &[f64; 2], admit: f64, off: usize) -> Map
 
 /// The scaler's history aged into a row: every kept weight times
 /// `max(LAM, min(1, floor / W))`, `W` their sum, so that it keeps at least
-/// `floor` (review C1). `floor` is one row's weight `ŵ` once the fit is
-/// held and `ŵ·n/(n + 1)` before, `n` Kish's count of the warm-up's rows.
-fn age(history: &mut [([f64; 2], f64)], floor: f64) {
+/// `floor` (review C1), and each row's count with it. `floor` is one row's
+/// weight `ŵ` once the fit is held and `ŵ·n/(n + 1)` before, `n` Kish's
+/// count of the warm-up's rows.
+fn age(history: &mut [([f64; 2], f64)], counts: &mut [f64], floor: f64) {
     let total: f64 = history.iter().map(|(_, w)| w).sum();
     let lam = if floor > 0.0 && total > 0.0 {
         LAM.max((floor / total).min(1.0))
@@ -133,6 +135,21 @@ fn age(history: &mut [([f64; 2], f64)], floor: f64) {
     };
     for (_, w) in history.iter_mut() {
         *w *= lam;
+    }
+    for c in counts.iter_mut() {
+        *c *= lam;
+    }
+}
+
+/// One row's weight of the stream: the history's weight over its weighted
+/// rows, each decayed alike (review 584, M6-2); 1 before any.
+fn one_row(history: &[([f64; 2], f64)], counts: &[f64]) -> f64 {
+    let total: f64 = history.iter().map(|(_, w)| w).sum();
+    let n: f64 = counts.iter().sum();
+    if total > 0.0 && n > 0.0 {
+        total / n
+    } else {
+        1.0
     }
 }
 
@@ -262,22 +279,24 @@ fn against_the_equations(
     step_of: &dyn Fn(&Seen) -> Option<Vec<f64>>,
 ) -> (usize, usize) {
     let mut history: Vec<([f64; 2], f64)> = Vec::new();
+    let mut counts: Vec<f64> = Vec::new();
     let (mut stepped, mut moved) = (0, 0);
-    // Kish's sums over the warm-up's rows: one row's weight is `Σw²/Σw`.
+    // Kish's sums over the warm-up's rows, for the floor before the switch.
     let (mut kw, mut kw2) = (0.0f64, 0.0f64);
     for (i, (x, y, w)) in rows(260).into_iter().enumerate() {
         let d = if i == 0 { 0.0 } else { 1.0 };
-        let one = if kw > 0.0 { kw2 / kw } else { 1.0 };
+        let one = one_row(&history, &counts);
         if !model.switched() {
             let n = if kw2 > 0.0 { kw * kw / kw2 } else { 0.0 };
-            age(&mut history, one * (n / (n + 1.0)));
+            age(&mut history, &mut counts, one * (n / (n + 1.0)));
             model.step(&x, &y, d, w);
             history.push((x, w));
+            counts.push(if w > 0.0 { 1.0 } else { 0.0 });
             kw += w;
             kw2 += w * w;
             continue;
         }
-        age(&mut history, one);
+        age(&mut history, &mut counts, one);
         let (before, spread) = (model.coef(), model.spread());
         let (m, sc, z) = map(&history, &x, one.min(w), off);
         let mut want = before.clone();
@@ -325,6 +344,7 @@ fn against_the_equations(
             );
         }
         history.push((x, w));
+        counts.push(if w > 0.0 { 1.0 } else { 0.0 });
     }
     (stepped, moved)
 }

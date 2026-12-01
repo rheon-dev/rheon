@@ -31,6 +31,18 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`sgd` caps each row's shared rate so its step cannot overshoot its own
+  row**, in place of the `unstable_rate` gate, which a saved state keeps. A
+  feature whose spread starts after the warm-up no longer throws the fit
+  (slope 11.8 for a truth of 1 at a half-life of 1,000; capped, within
+  1.21), and a rate past the stability bound converges. Moves: `sgd.*`.
+- **`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the
+  scaler's mean weight, `W / N`, and hold the fit in the caller's units
+  once each feature's variance is known to 0.3**, read from the rows' own
+  terms, where both rested on Kish's count (22 rows); `sgd`'s level compares
+  its two gains as gains, and its refit's ridge is relative to each
+  column's spread. Moves: `sgd.*`, `pa.*`, `ftrl.*`.
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
@@ -4125,7 +4137,7 @@ model that only the new build has is listed as an addition and passes.
 
 - **`sgd` and `pa` with `standardize` pay a division a row for reading each
   row in the stream's own unit of weight.** The read that bounds a step
-  after a gap and makes the fit invariant to the scale of the weights costs
+  after a gap and reads each row alike at every scale of the weights costs
   2.4% to 5.3% more instructions a row (Linux, 20 features: `sgd` 4.5%,
   `sgd` with the Huber loss 2.4%, `pa` 5.3%); on arm64 the time is within
   the run-to-run spread.

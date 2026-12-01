@@ -117,10 +117,13 @@ trait Fit {
     fn coef(&self) -> Vec<Vec<f64>>;
     fn save(&self) -> Vec<u8>;
     fn load(&self, bytes: &[u8]) -> Box<dyn Fit>;
+    /// Whether the scaler's warm-up has switched the fit to the caller's
+    /// units.
+    fn switched(&self) -> bool;
 }
 
 macro_rules! fit {
-    ($ty:ty) => {
+    ($ty:ty, $switched:expr) => {
         impl Fit for $ty {
             fn step(&mut self, x: &[f64], y: &[Option<f64>], d: f64, w: f64) -> Vec<f64> {
                 OnlineModel::step(self, x, y, d, w).pred
@@ -138,12 +141,16 @@ macro_rules! fit {
                 let s: State = rmp_serde::from_slice(bytes).unwrap();
                 Box::new(<$ty>::restore(&s).unwrap())
             }
+            fn switched(&self) -> bool {
+                let f: fn(&$ty) -> bool = $switched;
+                f(self)
+            }
         }
     };
 }
-fit!(Sgd);
-fit!(Pa);
-fit!(Kalman);
+fit!(Sgd, |m| m.warmup().switched());
+fit!(Pa, |m| m.warmup().switched());
+fit!(Kalman, |_| false);
 
 /// A case's builder.
 type Build = Box<dyn Fn() -> Box<dyn Fit>>;
@@ -233,24 +240,21 @@ fn row(s: &mut u64, i: usize, weighted: bool, c: f64) -> ([f64; 2], [Option<f64>
     ([c * x[0], c * x[1]], [(!null).then_some(y0), Some(y1)], w)
 }
 
-/// The warm-up's length, `WARMUP_ROWS`, written out so that this file's
-/// first test also compiles against the build before task 206, which made
-/// its digests.
-const N: f64 = 22.0;
-
-/// The row on which the warm-up ends: the first after whose scaler update
-/// Kish's count of the weights, undecayed, reaches 22.
-fn switch_row(weighted: bool) -> usize {
-    let (mut s, mut w1, mut w2) = (5u64, 0.0f64, 0.0f64);
-    for i in 0.. {
-        let (_, _, w) = row(&mut s, i, weighted, 1.0);
-        w1 += w;
-        w2 += w * w;
-        if w2 > 0.0 && w1 * w1 / w2 >= N {
-            return i;
+/// The row on which the warm-up ends on the stream of seed `seed`: the
+/// first after whose scaler update the model says it has switched, every
+/// feature's variance known to a relative standard error of 0.3 (review
+/// 584, M6-3); `None` for a model with no warm-up.
+fn switch_row(build: &Build, seed: u64, weighted: bool) -> Option<usize> {
+    let mut m = build();
+    let mut s = seed;
+    for i in 0..1000 {
+        let (x, y, w) = row(&mut s, i, weighted, 1.0);
+        m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, w);
+        if m.switched() {
+            return Some(i);
         }
     }
-    unreachable!()
+    None
 }
 
 fn fnv(h: &mut u64, v: f64) {
@@ -283,19 +287,29 @@ fn fnv(h: &mut u64, v: f64) {
 /// 6a594f88 they were `0xaf01_4ed8_2f48_62aa`, `0xa800_dd9b_d794_8e88`,
 /// `0x307f_85c7_ceb1_14a6`, `0xb54a_2797_8e0e_970b`,
 /// `0x8958_0977_2e27_2aec` and `0x77e8_1c5a_5178_8230`.
+///
+/// Re-pinned for review 584 (M6-2, M6-3): the switch waits until every
+/// feature's variance is known to a relative standard error of 0.3, read
+/// from the rows' own terms, no earlier than the normal law allows, so it
+/// is row 23 of the unit-weight streams here, where 22 rows of Kish's count
+/// made it row 21. Their digests over rows 0 to 23 are `ed76944`'s to the
+/// bit, printed there by the same rows and hash (over rows 0 to 21 it
+/// printed the digests these replace, `0xbad6_0e8b_d634_02ce` and
+/// `0x8b36_e80e_36eb_165c`). The weighted streams read one row's weight as
+/// the scaler's mean weight and switch later; theirs are this build's.
 #[test]
 fn the_rows_up_to_the_switch_are_the_old_builds_to_the_bit() {
     // Printed by this test on `ed76944`, the build before task 206 (the
     // unit-weight streams), and on review C1's build (the weighted ones).
     const DIGESTS: &[(&str, u64)] = &[
-        ("sgd squared", 0xbad6_0e8b_d634_02ce),
-        ("sgd huber adagrad l2, weighted", 0x5305_c13d_a283_e41b),
-        ("sgd simplex, weighted", 0xbbd4_1e78_6d13_1ac4),
-        ("sgd through the origin", 0x8b97_906a_bc9b_e4a1),
-        ("pa1", 0x8b36_e80e_36eb_165c),
-        ("pa, weighted", 0x6890_db6e_2a7a_8853),
-        ("pa2 simplex, weighted", 0x388f_e69e_146d_ecd7),
-        ("pa1 through the origin", 0xd3a9_ce59_0bb6_f96f),
+        ("sgd squared", 0x68e5_9bcd_2b59_e202),
+        ("sgd huber adagrad l2, weighted", 0xb765_448d_110a_9836),
+        ("sgd simplex, weighted", 0xa241_d6eb_45cf_2d81),
+        ("sgd through the origin", 0x98f1_1d55_c8ba_98e7),
+        ("pa1", 0x5a75_67fe_8152_2a6e),
+        ("pa, weighted", 0x87fe_6168_0022_5d25),
+        ("pa2 simplex, weighted", 0xfb41_04cb_bbae_b548),
+        ("pa1 through the origin", 0x4579_0ad7_56ac_9bf2),
     ];
     let mut got = Vec::new();
     // `kalman` has no warm-up since task 211, and its first rows moved
@@ -304,8 +318,8 @@ fn the_rows_up_to_the_switch_are_the_old_builds_to_the_bit() {
         .into_iter()
         .filter(|(name, _, _)| !name.starts_with("kalman"))
     {
+        let last = switch_row(&build, 5, weighted).expect("a warm-up");
         let mut m = build();
-        let last = switch_row(weighted);
         let mut s = 5u64;
         let mut h = 0xcbf2_9ce4_8422_2325u64;
         for i in 0..=last {
@@ -432,7 +446,9 @@ fn features_scaled_by_a_power_of_two_predict_the_same_to_the_bit() {
 #[test]
 fn a_save_around_the_switch_goes_on_to_the_bit() {
     for (name, build, weighted) in cases() {
-        let last = switch_row(weighted);
+        // `kalman` has no warm-up: the cuts are the rows a count of 22
+        // switched on.
+        let last = switch_row(&build, 17, weighted).unwrap_or(21);
         for cut in [last - 1, last, last + 1, last + 20] {
             let mut s = 17u64;
             let rows: Vec<_> = (0..cut + 60)

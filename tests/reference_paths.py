@@ -993,10 +993,52 @@ def _age_and_learn(history: list[list[float]], lam: float, y: float, w: float) -
         history.append([y, w])
 
 
-#: Kish's count of the rows a standardizing model's scaler learns before its
-#: fit is held in the caller's units (the ``sgd`` builder's ``standardize``
-#: docstring; docs/PLAN.md task 206).
-WARMUP_ROWS = 22.0
+#: The relative standard error each feature's variance is known to when a
+#: standardizing model's fit is held in the caller's units, and the target's
+#: level's mean is known to (the ``sgd`` builder's ``standardize`` docstring;
+#: ``rheon_core::WARMUP_PRECISION``).
+WARMUP_PRECISION = 0.3
+
+
+def _warm_terms(
+    rows: list[np.ndarray], om: list[float], x: np.ndarray, w: float, fit_intercept: bool
+) -> np.ndarray:
+    """Each feature's term of its variance from the row ``x`` at weight
+    ``w`` (``rheon_core::Warmup``): with an intercept ``w * a * d**2``, ``d``
+    the row's deviation from the EW mean before it and ``a`` the history's
+    share of the moments with the row in, ``om`` the history's weights
+    already aged into the row (0 on the first row); without one ``w *
+    x**2``."""
+    if not fit_intercept:
+        return w * x * x
+    carried = float(np.sum(om)) if om else 0.0
+    if not carried > 0.0:
+        return np.zeros_like(x)
+    mean = np.sum(np.asarray(om)[:, None] * np.vstack(rows), axis=0) / carried
+    a = carried / (carried + w)
+    return w * a * (x - mean) ** 2
+
+
+def _scales_known(kw: float, kw2: float, om: list[float], tm: list[np.ndarray]) -> bool:
+    """Whether every feature with a spread has its variance's relative
+    variance, ``max(n_w / n_t - 1, 2) / (n - 1)``, at most
+    ``WARMUP_PRECISION**2``, and some feature has one: ``n`` Kish's count of
+    the rows, undecayed, and ``n_w`` and ``n_t`` the Kish counts of the
+    rows' weights ``om`` and of each feature's terms ``tm``, both aged as the
+    scaler's moments are (``rheon_core::Warmup``)."""
+    n = kw * kw / kw2 if kw2 > 0.0 else 0.0
+    if not n > 1.0 or not tm:
+        return False
+    v = np.asarray(om)
+    t = np.vstack(tm)
+    s1, s2 = t.sum(axis=0), (t * t).sum(axis=0)
+    if not np.any(s1 > 0.0):
+        return False
+    n_w = float(v.sum()) ** 2 / float((v * v).sum())
+    for a, b in zip(s1, s2, strict=True):
+        if a > 0.0 and not max(n_w / (a * a / b) - 1.0, 2.0) / (n - 1.0) <= WARMUP_PRECISION**2:
+            return False
+    return True
 
 
 def _moments(
@@ -1030,29 +1072,34 @@ def _moments(
     return m, s
 
 
-def _scaler_weights(kish_w: float, kish_w2: float, held: bool, w: float) -> tuple[float, float]:
+def _scaler_weights(
+    kish_w: float, kish_w2: float, held: bool, w: float, om: list[float], on: list[float]
+) -> tuple[float, float]:
     """The weight a row is read at and the least weight the scaler's history
-    keeps into it (the ``sgd`` builder's docstring, review C1), both in the
-    stream's own unit of weight: one row's, ``Σw² / Σw`` over the rows the
-    scaler learned until the switch (1 before any). While the scaler warms
-    up the row is read at one row's weight and the history keeps ``n / (n +
-    1)`` of it, ``n`` Kish's count; once the fit is held the row is read at
-    its own weight, at most one row's, and the history keeps one row's."""
-    one = kish_w2 / kish_w if kish_w > 0.0 and kish_w2 > 0.0 else 1.0
+    keeps into it (the ``sgd`` builder's docstring), both in the stream's
+    own unit of weight: one row's, the scaler's weight over its weighted
+    rows, each decayed alike (``om`` and ``on``, before this row's decay; 1
+    before any). While the scaler warms up the row is read at one row's
+    weight and the history keeps ``n / (n + 1)`` of it, ``n`` Kish's count;
+    once the fit is held the row is read at its own weight, at most one
+    row's, and the history keeps one row's."""
+    total, count = (float(np.sum(om)), float(np.sum(on))) if om else (0.0, 0.0)
+    one = total / count if total > 0.0 and count > 0.0 else 1.0
     if held:
         return min(one, w), one
     n = kish_w**2 / kish_w2 if kish_w2 > 0.0 else 0.0
     return one, one * (n / (n + 1.0))
 
 
-def _scaler_aged(om: list[float], lam: float, floor: float) -> list[float]:
-    """The scaler's kept weights aged into a row: each times ``max(lam,
+def _scaler_factor(om: list[float], lam: float, floor: float) -> float:
+    """The factor the scaler's kept weights age by into a row, ``max(lam,
     min(1, floor / W))``, ``W`` their sum, so the history keeps at least
-    ``floor``."""
+    ``floor``; its weighted rows' counts and the warm-up's terms take it
+    too."""
     total = float(np.sum(om)) if om else 0.0
     if floor > 0.0 and total > 0.0:
         lam = max(lam, min(1.0, floor / total))
-    return [o * lam for o in om]
+    return lam
 
 
 def _row_map(
@@ -1065,7 +1112,7 @@ def _row_map(
     """The row's map under ``standardize`` (the ``sgd`` builder's docstring):
     the moments with the row itself admitted at weight ``admit``
     (:func:`_scaler_weights`), ``rows`` and ``om`` the earlier rows already
-    aged into this row (:func:`_scaler_aged`). ``z``, ``m`` and ``s`` over
+    aged into this row (:func:`_scaler_factor`). ``z``, ``m`` and ``s`` over
     the coefficient slots, the intercept's ``(1, 0, 1)`` first: ``z_i = (x_i
     - m_i) / s_i``, or ``x_i / s_i`` without an intercept."""
     m, s = _moments([*rows, x], [*om, admit], fit_intercept)
@@ -1234,11 +1281,11 @@ def pa_ref(
     features' EW moments with the row admitted at one row's weight of the
     stream, and its own once the fit is held, and the history kept at no
     less than one row's (:func:`_scaler_weights`, :func:`_row_map`), the
-    moments learning each row at its weight. While
-    Kish's count of the weights the moments have learned, undecayed, is
-    below 22, ``b`` is in those coordinates, ``p = z . b``, and ``coef`` is it
+    moments learning each row at its weight. Until every feature's
+    variance is known (:func:`_warm_terms`, :func:`_scales_known`), ``b`` is
+    in those coordinates, ``p = z . b``, and ``coef`` is it
     read out with the moments as they stand (:func:`_read_out`); on the row
-    the count reaches 22, ``b`` is read out so once and held in the caller's
+    they are known, ``b`` is read out so once and held in the caller's
     units, and from the next row ``p = [1, x] . b`` and the step is mapped
     by the row's own ``m`` and ``s`` (:func:`_mapped`; docs/PLAN.md task
     206). ``decay_lam``, where given, is the decay per clock unit in place
@@ -1264,13 +1311,20 @@ def pa_ref(
     rows: list[np.ndarray] = []
     om: list[float] = []
     kish_w, kish_w2, held = 0.0, 0.0, False
+    on: list[float] = []
+    tm: list[np.ndarray] = []
     for i, d in _accepted_steps(X, dclock, gap_cap):
         lam = _decay(half_life, decay_lam, d)
         xt = np.concatenate(([1.0], X[i])) if fit_intercept else X[i]
         z = xt
         if standardize:
-            admit, floor = _scaler_weights(kish_w, kish_w2, held, float(w[i]))
-            om = _scaler_aged(om, lam, floor)
+            admit, floor = _scaler_weights(kish_w, kish_w2, held, float(w[i]), om, on)
+            factor = _scaler_factor(om, lam, floor)
+            om, on, tm = (
+                [o * factor for o in om],
+                [o * factor for o in on],
+                [t * factor for t in tm],
+            )
             z, mv, sv = _row_map(rows, om, X[i], fit_intercept, admit)
         weight_sum[i] = w_sum
         p = b @ (xt if (held or not standardize) else z)
@@ -1303,8 +1357,16 @@ def pa_ref(
                 b[j] += step
                 stepped[j] = True
         if standardize:
+            if not held:
+                t = (
+                    _warm_terms(rows, om, X[i], float(w[i]), fit_intercept)
+                    if w[i] > 0.0
+                    else np.zeros(k)
+                )
+                tm.append(t)
             rows.append(X[i].copy())
             om.append(float(w[i]))
+            on.append(1.0 if w[i] > 0.0 else 0.0)
         if box is not None and not held:
             # In the scaler's coordinates the bounds move with the scales:
             # every target is projected when a row moved them.
@@ -1320,7 +1382,7 @@ def pa_ref(
             kish_w += w[i]
             kish_w2 += w[i] ** 2
             m_now, s_now = _moments(rows, om, fit_intercept)
-            if kish_w2 > 0.0 and kish_w**2 / kish_w2 >= WARMUP_ROWS:
+            if _scales_known(kish_w, kish_w2, om, tm):
                 held = True
                 b = np.array([_read_out(r, m_now, s_now, fit_intercept) for r in b])
         w_sum = lam * w_sum + w[i]
@@ -1400,11 +1462,11 @@ def sgd_ref(
     features' EW moments with the row admitted at one row's weight of the
     stream, and its own once the fit is held, and the history kept at no
     less than one row's (:func:`_scaler_weights`, :func:`_row_map`), the
-    moments learning each row at its weight. While
-    Kish's count of the weights the moments have learned, undecayed, is
-    below 22, ``b`` is in those coordinates, ``eta = z . b``, the ridge is on
+    moments learning each row at its weight. Until every feature's
+    variance is known (:func:`_warm_terms`, :func:`_scales_known`), ``b`` is
+    in those coordinates, ``eta = z . b``, the ridge is on
     ``b`` there and ``coef`` is ``b`` read out with the moments as they stand
-    (:func:`_read_out`); on the row the count reaches 22, ``b`` is read out
+    (:func:`_read_out`); on the row they are known, ``b`` is read out
     so once and held in the caller's units, and from the next row ``eta =
     [1, x] . b``, the gradient is taken on ``z`` with the ridge on ``s_i *
     b_i``, and the step ``-lr_i * g_i`` is mapped by the row's own ``m`` and
@@ -1420,21 +1482,19 @@ def sgd_ref(
     intercept, the target's level: ``W`` and ``W2`` the sums of its learned
     rows' weights and their squares, undecayed, ``a = w / W`` with the row
     in, the intercept's step is ``-a * d`` under the squared and Huber losses
-    (``d`` their gradient) while ``a`` is above the shared rate or Kish's
-    count ``W^2 / W2`` is at most 22, and ``a * (y - p)`` under the
-    sign-valued losses while the count is at most 22, in place of its
-    gradient's (AdaGrad's sum still learns it); on the target's first
-    learned row that step alone, nothing else; and under a shared rate (not
-    AdaGrad) and a loss with a curvature ``c`` (1 for squared, 1 inside the
-    Huber cut and 0 beyond it, ``p`` for Poisson, ``p (1 - p)`` for
-    logistic), each stepped row adds ``q = lr * (w * c * |z|^2 + l2)``
-    (``z`` the row the step is taken on, the intercept's 1 in it, ``q`` at
-    most ``1e150``) to ``Q1 = rho * Q1 + q`` and ``Q2 = rho * Q2 + q^2``,
-    ``rho = 2^(-1/100)``, with ``N = rho * N + 1`` their weight: a gain of 0
-    is left out, and each after the first is bounded at ``max(2, 4 * Q1 /
-    N)`` before it enters (task 282, M1). A target's prediction is null
-    while ``Q2 > 2 Q1`` (read before the row). Off, the releases before
-    it."""
+    (``d`` their gradient) while ``lr * W < 1`` for the shared rate or the
+    target's spread is not known, ``(n - 1) * WARMUP_PRECISION**2 < 2`` with
+    ``n = W^2 / W2`` Kish's count, and ``a * (y - p)`` under the sign-valued
+    losses while it is not, in place of its gradient's (AdaGrad's sum
+    still learns it), and the gradient's for good once neither holds; on the
+    target's first learned row that step alone, nothing else; and under a
+    shared rate (not AdaGrad) and a loss with a curvature ``c``, its largest
+    between the prediction and the target (1 for squared and Huber,
+    ``max(p, y)`` for Poisson, at most 1/4 for logistic), the
+    rate is capped so that ``q = lr * (w * c * |z|^2 + l2)`` (``z`` the row
+    the step is taken on, the intercept's 1 in it) is at most 1, or ``1 -
+    a`` with the intercept's 1 out while the level takes its step (review
+    584, M6-1, M6-5). Off, the releases before it.    it."""
     n, k = X.shape
     m = Y.shape[1]
     kt = k + 1 if fit_intercept else k
@@ -1446,17 +1506,18 @@ def sgd_ref(
     spread_units = target_spread and loss in ("squared", "huber")
     leveled = target_spread and fit_intercept and loss not in ("poisson", "logistic")
     lev_w, lev_w2 = np.zeros(m), np.zeros(m)
-    gains = (
+    capped = (
         target_spread and schedule != "adagrad" and loss not in ("quantile", "epsilon_insensitive")
     )
-    q1, q2, qn = np.zeros(m), np.zeros(m), np.zeros(m)
-    rho = 0.9930924954370359
+    settled = np.zeros(m, dtype=bool)
     if box is not None:
         ones = np.ones(k)
         b = np.array([_projected_standardized(r, box, ones, fit_intercept) for r in b])
     rows: list[np.ndarray] = []
     om: list[float] = []
     kish_w, kish_w2, held = 0.0, 0.0, False
+    on: list[float] = []
+    tm: list[np.ndarray] = []
     G = np.zeros((m, kt))
     penalised = np.ones(kt)
     if fit_intercept:
@@ -1481,13 +1542,18 @@ def sgd_ref(
         xt = np.concatenate(([1.0], X[i])) if fit_intercept else X[i]
         z, scale = xt, np.ones(kt)
         if standardize:
-            admit, floor = _scaler_weights(kish_w, kish_w2, held, float(w[i]))
-            om = _scaler_aged(om, lam, floor)
+            admit, floor = _scaler_weights(kish_w, kish_w2, held, float(w[i]), om, on)
+            factor = _scaler_factor(om, lam, floor)
+            om, on, tm = (
+                [o * factor for o in om],
+                [o * factor for o in on],
+                [t * factor for t in tm],
+            )
             z, mv, scale = _row_map(rows, om, X[i], fit_intercept, admit)
         weight_sum[i] = w_sum
         p = links.get(loss, lambda e: e)(b @ (xt if (held or not standardize) else z))
         predicted = w_target >= min_weight
-        pred[i] = np.where(predicted & ~(q2 > 2.0 * q1), p, np.nan)
+        pred[i] = np.where(predicted, p, np.nan)
         stepped = np.zeros(m, dtype=bool)
         for j in range(m):
             s_y2 = _ew_variance(history[j])
@@ -1525,22 +1591,25 @@ def sgd_ref(
             else:
                 lr_row = None
             level_step = None
-            if leveled:
+            level_gain = 0.0
+            if leveled and not settled[j]:
                 first = lev_w[j] == 0.0
                 lev_w[j] += w[i]
                 lev_w2[j] += w[i] ** 2
                 a = w[i] / lev_w[j]
-                young = lev_w[j] ** 2 / lev_w2[j] <= 22.0
+                young = (lev_w[j] ** 2 / lev_w2[j] - 1.0) * WARMUP_PRECISION**2 < 2.0
                 if loss in ("squared", "huber"):
                     step0 = -a * dl
-                    warm = young or (lr_row is not None and a > lr_row)
+                    warm = young or (lr_row is not None and lr_row * lev_w[j] < 1.0)
                 else:
                     step0, warm = a * (yj - p[j]), young
                 if first:
                     b[j][0] += step0
                     continue
                 if warm:
-                    level_step = step0
+                    level_step, level_gain = step0, a
+                else:
+                    settled[j] = True
             # The ridge on the slope in the row's coordinates: `b` itself
             # while it is held there, `s_i * b_i` once it is in the caller's
             # units.
@@ -1555,25 +1624,28 @@ def sgd_ref(
                 G[j] += g * g
                 den = np.sqrt(G[j]) + ada_eps
                 lr = np.where(den > 0.0, learning_rate / np.where(den > 0.0, den, 1.0), 0.0)
-            if gains:
-                c = {
-                    "squared": 1.0,
-                    "huber": float(abs(e) <= cut),
-                    "poisson": p[j],
-                    "logistic": p[j] * (1.0 - p[j]),
-                }[loss]
-                along = w[i] * c * float(z @ z) if c > 0.0 else 0.0
-                q = lr * (along + l2)
-                # A gain of 0 says nothing of the rate and is left out; each
-                # after the first is bounded at the larger of 2 and four
-                # times the running mean before it (task 282, M1).
-                if q != 0.0:
-                    if qn[j] > 0.0:
-                        q = min(q, max(2.0, 4.0 * q1[j] / qn[j]))
-                    q = min(q, 1e150)
-                    q1[j] = rho * q1[j] + q
-                    q2[j] = rho * q2[j] + q * q
-                    qn[j] = rho * qn[j] + 1.0
+            if capped:
+                # The rate capped so that the step cannot overshoot its own
+                # row: `q = lr * (w * c * |z|^2 + l2)` at most 1, or what the
+                # level's step leaves of it (review 584, M6-1).
+                # The loss's largest curvature between the prediction and
+                # the target, so the step cannot move it past the target.
+                if loss == "poisson":
+                    c = max(p[j], yj)
+                elif loss == "logistic":
+                    if (p[j] - 0.5) * (yj - 0.5) <= 0.0:
+                        c = 0.25
+                    else:
+                        c = max(p[j] * (1.0 - p[j]), yj * (1.0 - yj))
+                else:
+                    c = 1.0
+                zs = float(z[1:] @ z[1:]) if fit_intercept else float(z @ z)
+                if level_step is not None:
+                    along, budget = w[i] * c * zs + l2, 1.0 - level_gain
+                else:
+                    along, budget = w[i] * c * (zs + float(fit_intercept)) + l2, 1.0
+                if lr * along > budget:
+                    lr = budget / along
             delta = -lr * g
             if level_step is not None:
                 delta[0] = level_step
@@ -1585,8 +1657,16 @@ def sgd_ref(
                 b[j] += delta
                 stepped[j] = True
         if standardize:
+            if not held:
+                t = (
+                    _warm_terms(rows, om, X[i], float(w[i]), fit_intercept)
+                    if w[i] > 0.0
+                    else np.zeros(k)
+                )
+                tm.append(t)
             rows.append(X[i].copy())
             om.append(float(w[i]))
+            on.append(1.0 if w[i] > 0.0 else 0.0)
         if box is not None and not held:
             # In the scaler's coordinates the bounds move with the scales:
             # every target is projected when a row moved them.
@@ -1602,7 +1682,7 @@ def sgd_ref(
             kish_w += w[i]
             kish_w2 += w[i] ** 2
             m_now, s_now = _moments(rows, om, fit_intercept)
-            if kish_w2 > 0.0 and kish_w**2 / kish_w2 >= WARMUP_ROWS:
+            if _scales_known(kish_w, kish_w2, om, tm):
                 held = True
                 b = np.array([_read_out(r, m_now, s_now, fit_intercept) for r in b])
         w_sum = lam * w_sum + w[i]

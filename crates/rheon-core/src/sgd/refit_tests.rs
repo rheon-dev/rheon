@@ -278,7 +278,8 @@ fn the_refit_is_projected_under_the_scaler() {
 /// `l2` enters the refit as the steps apply it, once a row on each slope:
 /// the refit is the fixed point of the penalized weighted least squares at
 /// its own Huber weights, solved here by faer's LU (`crate::oracle`) on the
-/// raw normal equations, the intercept unpenalized; and it is shrunk
+/// raw normal equations, the intercept unpenalized, the ridge each
+/// column's variance times `REFIT_RIDGE`; and it is shrunk
 /// against the fit without the penalty.
 #[test]
 fn the_refit_takes_l2_as_the_steps_do() {
@@ -319,8 +320,12 @@ fn the_refit_takes_l2_as_the_steps_do() {
             }
         }
     }
+    // The ridge relative to each column's variance over the buffered rows
+    // (review 584, M6-8).
     for p in 1..3 {
-        a[p * 3 + p] += REFIT_RIDGE * total + 0.5 * n as f64;
+        let mean = rows.iter().map(|(z, _)| z[p]).sum::<f64>() / n as f64;
+        let var = rows.iter().map(|(z, _)| (z[p] - mean).powi(2)).sum::<f64>() / n as f64;
+        a[p * 3 + p] += REFIT_RIDGE * var * total + 0.5 * n as f64;
     }
     let again = crate::oracle::solve(&a, &rhs);
     for (p, q) in b.iter().zip(&again) {
@@ -590,4 +595,49 @@ fn a_refit_on_the_switching_row_is_projected_with_the_scalers_means() {
         "intercept {} against {want0}",
         bc[0]
     );
+}
+
+/// The refit's ridge is relative to each column's spread over the buffered
+/// rows (review 584, M6-8), with or without `standardize`: a feature in
+/// thousandths, without a scaler, is refit to its slope, where a ridge of
+/// `1e-6` in the caller's units shrank it to about half; and a feature
+/// scaled by a power of two is refit to the same fit, its slope scaled, to
+/// the bit.
+#[test]
+fn the_refits_ridge_is_relative_to_each_columns_spread() {
+    let refit = |scale: f64, standardize: bool| {
+        let mut m = Sgd::new(SgdCfg {
+            n_targets: 1,
+            ..cfg(
+                200,
+                standardize,
+                LearningRate::Constant,
+                Decay::Halflife(f64::INFINITY),
+            )
+        })
+        .unwrap();
+        let mut s = 5u64;
+        for _ in 0..200 {
+            let u = lcg(&mut s);
+            let x = [scale * 1e-3 * u, lcg(&mut s)];
+            let y = 2.0 * u + 0.5 * x[1] + 0.1 * lcg(&mut s);
+            m.step(&x, &[Some(y), None], 1.0, 1.0);
+        }
+        assert!(m.refit_status()[0].done);
+        m.coefficients()[0].clone()
+    };
+    for standardize in [false, true] {
+        let b = refit(1.0, standardize);
+        assert!(
+            (b[1] / 2000.0 - 1.0).abs() < 0.02,
+            "standardize {standardize}: slope {} for a truth of 2,000",
+            b[1]
+        );
+        let b4 = refit(4.0, standardize);
+        if !standardize {
+            assert_eq!((b4[1] * 4.0).to_bits(), b[1].to_bits());
+            assert_eq!(b4[0].to_bits(), b[0].to_bits());
+            assert_eq!(b4[2].to_bits(), b[2].to_bits());
+        }
+    }
 }

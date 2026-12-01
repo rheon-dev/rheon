@@ -34,8 +34,10 @@ weights, against the same libraries:
 
 Each fold starts at the instance's readiness: the first row with a
 prediction (``min_weight``), and on ``pa``, which standardizes its features
-by default, the first row after its scaler's warm-up of 22 rows by Kish's
-count. ``ic`` folds from the first prediction on every kind.
+by default, the first row after its scaler's warm-up, read from the
+model's state (it waits until every feature's variance is known to a
+relative standard error of 0.3). ``ic`` folds from the first prediction on
+every kind.
 """
 
 from __future__ import annotations
@@ -62,10 +64,6 @@ KINDS: dict[str, dict[str, Any]] = {
     "ftrl": {"loss": "squared"},
     "holt": {},
 }
-
-#: The rows a standardizing ``pa`` warms its scaler over before its
-#: diagnostics fold, by Kish's count (unit weights here: its row count).
-SCALER_ROWS = 22
 
 #: Relative error. Measured 2026-11-04 over every kind and row checked
 #: (aarch64, macOS): the worst 1.3e-12, ``holt``'s RESET at row 699, whose
@@ -97,9 +95,29 @@ def stream(n: int, seed: int, shift: float = 0.0) -> pl.DataFrame:
     return pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
 
 
-def folded(kind: str, resid: np.ndarray) -> np.ndarray:
+def scaler_rows(df: pl.DataFrame) -> int:
+    """The rows a standardizing ``pa`` warms its scaler over before its
+    diagnostics fold: the first prefix after which its state says the
+    scaler has switched, by bisection."""
+
+    def switched(n: int) -> bool:
+        bank = rp.ModelBank([spec("pa")])
+        bank.fit_predict(df.head(n))
+        return '"switched":true' in bank.write_json().replace(" ", "")
+
+    lo, hi = 1, df.height
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if switched(mid):
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
+
+
+def folded(kind: str, resid: np.ndarray, df: pl.DataFrame) -> np.ndarray:
     """The rows the diagnostics fold: scored, and past ``pa``'s scaler."""
-    start = SCALER_ROWS if kind == "pa" else 0
+    start = scaler_rows(df) if kind == "pa" else 0
     return np.isfinite(resid) & (np.arange(len(resid)) >= start)
 
 
@@ -129,7 +147,7 @@ def test_calibration_specification_and_ic_are_statsmodels_and_scipy(kind):
     y, x = df["y"].to_numpy(), df.select("x0", "x1").to_numpy()
     r = out["resid_y"].to_numpy().astype(float)
     p = out["pred_y"].to_numpy().astype(float)
-    fold = folded(kind, r)
+    fold = folded(kind, r, df)
     errors: dict[str, float] = {}
 
     def check(field: str, t: int, want: float) -> None:
@@ -174,7 +192,7 @@ def test_studentized_and_cusum_are_brown_durbin_and_evans_with_no_leverage(kind)
     p = out["pred_y"].to_numpy().astype(float)
     z = out["studentized_y"].to_numpy().astype(float)
     cusum = out["cusum_y"].to_numpy().astype(float)
-    fold = folded(kind, r)
+    fold = folded(kind, r, df)
     worst, checked = 0.0, 0
     for t in np.flatnonzero(fold):
         before = np.flatnonzero(fold[:t])

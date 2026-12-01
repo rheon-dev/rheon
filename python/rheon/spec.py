@@ -524,10 +524,10 @@ releases none. A regression writes, with ``<t>`` a target:
     ``coef`` and ``support_coef`` are null too, and the solve is counted in
     ``solve_failures``. The estimate and the limit are in the ``ewridge``
     builder's docstring. ``unstable_rate`` is an ``sgd`` target whose
-    learning rate is past its stability bound: its recent steps' gains
-    ``q`` have a mean square above twice their mean, so each step grows its
-    own row's residual in mean square, and the fit diverges; the ``sgd``
-    builder's docstring has the gain. ``not_identified`` is a ``garch``
+    learning rate is past its stability bound, in a state saved before each
+    ``sgd`` step's rate was capped so that it cannot overshoot its own row
+    (the ``sgd`` builder's docstring): that state keeps the check it was
+    saved with. ``not_identified`` is a ``garch``
     start whose rows do not yet tell its variance process from a constant
     variance, or a ``dcc`` start whose rows do not tell its correlation's
     recursion from constant correlation, so it buffers more rows before it

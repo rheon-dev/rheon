@@ -74,13 +74,14 @@
 //! m_i) / s_i` (`z_i = x_i / s_i`, the root of the raw second moment,
 //! without an intercept).
 //!
-//! - **While the scaler warms up**, until Kish's count of the rows it has
-//!   learned reaches 22, `b` is in the coordinates of the moments, `p =
+//! - **While the scaler warms up**, until every feature's variance is known
+//!   to a relative standard error of 0.3 ([`crate::Warmup`]), `b` is in the
+//!   coordinates of the moments, `p =
 //!   z·b`, the step is the one above, and the coefficients are read out in
 //!   the caller's units through the moments as they stand; a box or a sum is
 //!   projected in the standardized coordinates, the bounds scaled as `sgd`
 //!   scales them.
-//! - **On the row the count reaches 22** the coefficients are read out so
+//! - **On the row every scale is known** the coefficients are read out so
 //!   once and held in the caller's units; **after it** `p = x̃·b`, and the
 //!   step is mapped by the row's map:
 //!
@@ -129,7 +130,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::sgd::{scaler_decay, scales_of, standardize_row, standardized, unscaled};
+use crate::sgd::{scales_of, standardize_row, standardize_row_learning, standardized, unscaled};
 use crate::solve::dot_aug;
 use crate::spread::TargetSpread;
 use crate::{Constraint, Decay, EwDiag, Warmup};
@@ -571,7 +572,9 @@ impl OnlineModel for Pa {
         let held = self.warmup.switched();
         // As `sgd`: the weight the row is read at and the weight the
         // scaler's history keeps into it (`Warmup::read`).
-        let (admit, floor) = self.warmup.read(weight);
+        let (admit, floor) = self
+            .warmup
+            .read(self.scaler.as_ref().map_or(0.0, EwDiag::n_eff), weight);
         let direct = self.scaler.is_none();
         if !direct {
             if off == 1 {
@@ -580,7 +583,23 @@ impl OnlineModel for Pa {
             }
             self.rawbuf[off..].copy_from_slice(x);
         }
-        match &self.scaler {
+        // As `sgd`'s: a held row read at its own weight is learned by its
+        // read, and the scaler's update after the steps is not run.
+        let mut learned = None;
+        match &mut self.scaler {
+            Some(sc) if held && admit == weight => {
+                learned = standardize_row_learning(
+                    sc,
+                    off,
+                    &self.rawbuf,
+                    lam,
+                    weight,
+                    floor,
+                    &mut self.zbuf[off..],
+                    &mut self.mbuf[off..],
+                    &mut self.sbuf[off..],
+                );
+            }
             Some(sc) if held => standardize_row(
                 sc,
                 off,
@@ -716,9 +735,18 @@ impl OnlineModel for Pa {
                 avg_taught[j] = true;
             }
         }
-        if let Some(sc) = &mut self.scaler {
-            sc.update(&self.rawbuf, scaler_decay(sc, lam, weight, floor), weight);
-        }
+        // The scaler learns the row, and the warm-up with it
+        // (`Warmup::learn_row`): `true` on the row that switches the fit.
+        let switches = match (&mut self.scaler, learned) {
+            (Some(_), Some(factor)) => {
+                self.warmup.count_row(factor, weight);
+                false
+            }
+            (Some(sc), None) => self
+                .warmup
+                .learn_row(sc, &self.rawbuf, off, lam, weight, floor),
+            (None, _) => false,
+        };
         // Project after the scaler moved, as `sgd` does: the bounds live in
         // the caller's units, and in standardized coordinates they move with
         // the scales, so every target is re-projected when the scales
@@ -757,10 +785,7 @@ impl OnlineModel for Pa {
         // completes it the coefficients are read out once, with the moments
         // as they stand -- the numbers `coefficients()` gave until now --
         // and held in the caller's units from then on.
-        if !held
-            && let Some(sc) = &self.scaler
-            && self.warmup.learn(weight)
-        {
+        if switches && let Some(sc) = &self.scaler {
             self.beta = unscaled(&self.beta, sc, self.cfg.fit_intercept);
             if let Some(avg) = self.avg.as_mut() {
                 avg.beta = unscaled(&avg.beta, sc, self.cfg.fit_intercept);
@@ -819,7 +844,7 @@ impl OnlineModel for Pa {
             Some(sc) => crate::scratch::with_borrow_mut(&PREDICT_Z, |z| {
                 let off = usize::from(fit_intercept);
                 let lam = self.cfg.decay.factor(d_clock);
-                let (admit, floor) = self.warmup.read(f64::INFINITY);
+                let (admit, floor) = self.warmup.read(sc.n_eff(), f64::INFINITY);
                 z.clear();
                 z.extend(standardized(sc, off, x, lam, admit, floor));
                 predict_with(z, &mut pred);
@@ -1989,38 +2014,57 @@ mod tests {
         }
     }
 
-    /// The warm-up ends on the row after whose scaler update Kish's count of
-    /// the weights first reaches 22 (`crate::Warmup`); rows of weight 0
-    /// count nothing, and uneven weights count for fewer rows. Without a
-    /// scaler there is no warm-up. (`tests/standardized_fit.rs` holds the
-    /// rows up to the switch to the build before it, to the bit.)
+    /// The warm-up ends on the row after whose scaler update every
+    /// feature's variance is known to a relative standard error of 0.3, read
+    /// from the rows' own terms of it (`crate::Warmup`): computed here by
+    /// hand, the running mean's deviation `d` before each row and the
+    /// history's share `a` of the moments with the row in, `t = w·a·d²`, and
+    /// `(n / n_t − 1) / (n − 1) <= 0.09`, `n` Kish's count of the rows and
+    /// `n_t` the terms', and the normal law's `2 / (n − 1)` too. Rows of
+    /// weight 0 count nothing. Without a scaler
+    /// there is no warm-up. (`tests/standardized_fit.rs` holds the rows up
+    /// to the switch to the build before it, to the bit.)
     #[test]
-    fn the_warm_up_ends_on_the_row_that_completes_kishs_count() {
+    fn the_warm_up_ends_on_the_row_that_knows_every_scale() {
         let mut c = cfg(2, PaMode::Pa1);
         c.standardize = true;
-        c.decay = Decay::Lam(0.9);
         let mut m = Pa::new(c.clone()).unwrap();
         let mut s = 3u64;
         let (mut w1, mut w2) = (0.0f64, 0.0f64);
+        let (mut mean, mut wsum) = ([0.0f64; 2], 0.0f64);
+        let mut terms = [(0.0f64, 0.0f64); 2];
         let mut switch = None;
-        for i in 0..60 {
+        for i in 0..200 {
             let x = [lcg(&mut s), 2.0 + lcg(&mut s)];
             let w = [1.0, 2.5, 0.0, 0.5][i % 4];
-            if switch.is_none() {
+            if switch.is_none() && w > 0.0 {
                 w1 += w;
                 w2 += w * w;
+                let a = wsum / (wsum + w);
+                for f in 0..2 {
+                    let d = x[f] - mean[f];
+                    let t = w * a * d * d;
+                    terms[f].0 += t;
+                    terms[f].1 += t * t;
+                    mean[f] += (w / (wsum + w)) * d;
+                }
+                wsum += w;
             }
             m.step(&x, &[Some(x[0] - x[1])], 1.0, w);
-            let now = w2 > 0.0 && w1 * w1 / w2 >= crate::WARMUP_ROWS;
+            let n = if w2 > 0.0 { w1 * w1 / w2 } else { 0.0 };
+            let now = switch.is_some()
+                || (n > 1.0
+                    && 2.0 / (n - 1.0) <= 0.09
+                    && terms.iter().all(|&(s1, s2)| {
+                        s1 > 0.0 && (n / (s1 * s1 / s2) - 1.0) / (n - 1.0) <= 0.09
+                    }));
             assert_eq!(m.warmup().switched(), now, "row {i}");
             assert_eq!(m.scaler_warming(), !now, "row {i}");
             if now && switch.is_none() {
                 switch = Some(i);
             }
         }
-        // Four rows bring Σw = 4 and Σw² = 7.5, 2.13 rows of Kish's count:
-        // 21.3 after row 39, and 41² / 76 = 22.1 after row 40.
-        assert_eq!(switch, Some(40), "{:?}", m.warmup());
+        assert!(switch.is_some_and(|r| r > 22), "{switch:?}");
         c.standardize = false;
         let mut raw = Pa::new(c).unwrap();
         raw.step(&[1.0, 2.0], &[Some(1.0)], 0.0, 1.0);

@@ -63,9 +63,12 @@ class TestLosses:
         # dominated by the early rows, where the fit is still finding the scale.
         assert np.nanmean(p[-10000:]) == pytest.approx(y[-10000:].mean(), rel=0.2)
 
-    def test_poisson_needs_the_default_gradient_clip(self):
-        # The default clip_gradient is finite precisely because of this: with a
-        # log link one large count makes the next gradient exponentially bigger.
+    def test_the_cap_holds_a_poisson_fit_without_the_clip(self):
+        # With a log link one large count makes the next gradient
+        # exponentially bigger, and without the clip the fit diverged. Each
+        # step's rate is capped where its gain on its own row would pass 1
+        # (review 584, M6-1), so the fit is stable without the clip, which
+        # then does not bind: the same coefficients either way.
         rng = np.random.default_rng(0)
         n = 30000
         x = rng.standard_normal(n)
@@ -73,8 +76,8 @@ class TestLosses:
         df = pl.DataFrame({"x0": x, "x1": np.zeros(n), "y0": y})
         default, _ = _fit(df, loss="poisson", learning_rate=0.02)
         unclipped, _ = _fit(df, loss="poisson", learning_rate=0.02, clip_gradient=1e12)
-        assert abs(default[0]) < 1.0, "the default should be stable"
-        assert abs(unclipped[0]) > 1e3, "expected the unclipped fit to diverge"
+        assert abs(default[0] - 0.4) < 0.15, "the default should be stable"
+        np.testing.assert_array_equal(default, unclipped)
 
     def test_clip_does_not_bind_for_squared_loss(self):
         df = _linear(n=5000)
@@ -464,17 +467,25 @@ class TestFeatureScaling:
         """The model against a numpy LMS that standardizes each row against
         Welford moments updated with the row first, the way sklearn's recipe
         reads (`scaler.partial_fit(x)`, then `transform(x)`). While the scaler
-        warms up, its first 22 rows (docs/PLAN.md task 206), one `z` serves
-        the prediction and the gradient, `beta -= lr * (z . beta - y) * z`; on
-        the 22nd row `beta` is read out with the moments as they stand, `b_i =
-        beta_i / s_i` and `b_0 = beta_0 - sum_i b_i m_i`, and from then on the
-        prediction is `[1, x] . b` and the step in `z` is mapped back by the
-        row's means and scales. The intercept takes the running mean of the
-        residuals, ``(y - p) / n``, in place of its gradient step while that
-        gain is the larger, ``1 / n > lr``, or ``n <= 22``; the first row's
-        whole residual and nothing else (task 278, D-S). The clip, 1e3 of the
-        target's spread, never binds here. Agreement to 1e-12 relative on
-        every prediction of a few groups."""
+        warms up -- until every feature's variance is known to a relative
+        standard error of 0.3, read from its terms `t = delta**2 (n - 1) / n`
+        as `(n / n_t - 1) / (n - 1) <= 0.09`, `n_t = (sum t)**2 / sum t**2`,
+        and as the normal law's `2 / (n - 1)` too -- one `z` serves the
+        prediction and the gradient, `beta -= lr * (z . beta - y) * z`; on
+        the row it is known `beta` is read out with the
+        moments as they stand, `b_i = beta_i / s_i` and `b_0 = beta_0 - sum_i
+        b_i m_i`, and from then on the prediction is `[1, x] . b` and the
+        step in `z` is mapped back by the row's means and scales. The
+        intercept takes the running mean of the residuals, ``(y - p) / n``,
+        in place of its gradient step while that gain is the larger, ``lr *
+        n < 1``, or ``(n - 1) * 0.3**2 < 2``, and its gradient's from the first
+        row it is neither, for good; the first row's whole residual and
+        nothing else (task 278, D-S; review 584, M6-3, M6-5). The rate is
+        capped where the step's gain on its row, ``lr * |z|^2`` (the
+        intercept's 1 in, or out with ``1 - 1/n`` left while the level
+        steps), would pass 1 (M6-1). The clip, 1e3 of the target's spread,
+        never binds here. Agreement to 1e-12 relative on every prediction of
+        a few groups."""
         n_groups, rows_per, k = 3, 200, 5
         lr, min_weight = 0.03, 10
         x, y, df = self._groups(n_groups, rows_per, k, seed=1)
@@ -494,20 +505,27 @@ class TestFeatureScaling:
         want = np.full(len(y), np.nan)
         for gi in range(n_groups):
             mean, m2, beta = np.zeros(k), np.zeros(k), np.zeros(k + 1)
+            s1, s2 = np.zeros(k), np.zeros(k)
+            held, settled = False, False
             for n, i in enumerate(range(gi * rows_per, (gi + 1) * rows_per), start=1):
                 xi = x[i]
                 delta = xi - mean
+                t = delta * delta * ((n - 1) / n)
                 mean = mean + delta / n
                 m2 = m2 + delta * (xi - mean)
                 var = m2 / n
                 scale = np.where(var > 0.0, np.sqrt(var), 1.0)
                 z = np.concatenate(([1.0], (xi - mean) / scale))
-                held = n > 22
                 p = beta[0] + xi @ beta[1:] if held else z @ beta
                 if n - 1 >= min_weight:
                     want[i] = p
-                step = -lr * (p - y[i]) * z
-                if n <= 22 or 1.0 / n > lr:
+                level = n == 1 or (not settled and (lr * n < 1.0 or (n - 1) * 0.09 < 2.0))
+                settled = settled or not level
+                zs = float(z[1:] @ z[1:])
+                along, budget = (zs, 1.0 - 1.0 / n) if level and n > 1 else (1.0 + zs, 1.0)
+                rate = budget / along if lr * along > budget else lr
+                step = -rate * (p - y[i]) * z
+                if level:
                     # The level's running mean, the first row alone.
                     step[0] = (y[i] - p) / n
                     if n == 1:
@@ -516,9 +534,17 @@ class TestFeatureScaling:
                     step[1:] /= scale
                     step[0] -= mean @ step[1:]
                 beta = beta + step
-                if n == 22:
-                    beta[1:] = beta[1:] / scale
-                    beta[0] -= beta[1:] @ mean
+                if not held:
+                    s1, s2 = s1 + t, s2 + t * t
+                    known = s1 > 0.0
+                    rel = (
+                        n / np.where(known, s1 * s1 / np.where(known, s2, 1.0), 1.0) - 1.0
+                    ) / max(n - 1, 1)
+                    floor = 2.0 / (n - 1) <= 0.09 if n > 1 else False
+                    if floor and known.any() and np.all(~known | (rel <= 0.09)):
+                        held = True
+                        beta[1:] = beta[1:] / scale
+                        beta[0] -= beta[1:] @ mean
         ok = np.isfinite(want)
         assert np.array_equal(ok, np.isfinite(pred))
         np.testing.assert_allclose(pred[ok], want[ok], rtol=1e-12, atol=1e-12)
@@ -1028,19 +1054,20 @@ def _stream_for(loss: str, n: int = 2000, seed: int = 0) -> pl.DataFrame:
 class TestARateOf1e300:
     """A learning rate of ``1e300`` is accepted, and nothing it reaches is
     NaN (task 278, batch 18). Under a shared rate and a loss with a
-    curvature it is past the stability bound on every row, and every
-    prediction is withheld as ``unstable_rate``, with one notice; the fit
-    itself stays finite, held by the clip and the overflow guard. AdaGrad
-    moves a coefficient at most the rate a row and the sign-valued losses
-    step a sign times the rate, so neither is gated: their predictions are
-    huge and finite, as the docstring states."""
+    curvature each row's rate is capped so that its step cannot overshoot
+    its own row (review 584, M6-1): the fit is normalized LMS's, finite and
+    of the data's size, and every prediction past ``min_weight`` is served,
+    with no notice. AdaGrad moves a coefficient at most the rate a row and
+    the sign-valued losses step a sign times the rate, so neither is
+    capped: their predictions are huge and finite, as the docstring
+    states."""
 
-    GATED = [
+    CAPPED = [
         (loss, schedule)
         for loss in ("squared", "huber", "poisson", "logistic")
         for schedule in ("constant", "inv_scaling")
     ]
-    UNGATED = [(loss, "adagrad") for loss in ("squared", "huber", "poisson", "logistic")] + [
+    UNCAPPED = [(loss, "adagrad") for loss in ("squared", "huber", "poisson", "logistic")] + [
         (loss, schedule)
         for loss in ("quantile", "epsilon_insensitive")
         for schedule in ("constant", "inv_scaling", "adagrad")
@@ -1064,29 +1091,32 @@ class TestARateOf1e300:
             out = rp.ModelBank([spec]).fit_predict(_stream_for(loss))["m"].struct.unnest()
         coef = np.array([r for r in out["coef"].to_list() if r is not None], float)
         assert np.isfinite(coef).all(), "a coefficient left the doubles"
-        assert np.abs(coef).max() > 1e250, "the rate never reached the fit"
         pred = out["pred_y0"].to_numpy().astype(float)
         reasons = out["withheld_reason"].cast(pl.String)
         notices = [str(c.message) for c in caught if "stability bound" in str(c.message)]
-        return pred, reasons, notices
+        return pred, reasons, notices, coef
 
     @pytest.mark.parametrize("standardize", [True, False], ids=["standardized", "raw"])
-    @pytest.mark.parametrize(("loss", "schedule"), GATED)
-    def test_is_withheld_as_an_unstable_rate(self, loss, schedule, standardize):
-        pred, reasons, notices = self._run(loss, schedule, standardize)
-        assert np.isnan(pred).all(), "a prediction past the bound was served"
-        counts = dict(reasons.value_counts().iter_rows())
-        print(counts)
-        assert set(counts) == {"below_min_weight", "unstable_rate"}, counts
-        assert counts["unstable_rate"] >= len(pred) - 10, counts
-        assert len(notices) == 1, notices
-
-    @pytest.mark.parametrize("standardize", [True, False], ids=["standardized", "raw"])
-    @pytest.mark.parametrize(("loss", "schedule"), UNGATED)
-    def test_the_ungated_steps_stay_finite(self, loss, schedule, standardize):
-        pred, reasons, notices = self._run(loss, schedule, standardize)
+    @pytest.mark.parametrize(("loss", "schedule"), CAPPED)
+    def test_is_capped_and_served(self, loss, schedule, standardize):
+        pred, reasons, notices, coef = self._run(loss, schedule, standardize)
         served = reasons.is_null().to_numpy()
-        assert served.sum() >= len(pred) - 10, "the gate withheld a step it does not read"
+        assert served.sum() >= len(pred) - 10, dict(reasons.value_counts().iter_rows())
+        assert np.isfinite(pred[served]).all(), "a served prediction is not finite"
+        # The cap reads the loss's largest curvature between the prediction
+        # and the target, so no step moves a prediction past its target and
+        # the fit is the data's size.
+        assert np.abs(coef).max() < 1e3, "the cap let the rate throw the fit"
+        assert (reasons.drop_nulls() == "below_min_weight").all()
+        assert notices == []
+
+    @pytest.mark.parametrize("standardize", [True, False], ids=["standardized", "raw"])
+    @pytest.mark.parametrize(("loss", "schedule"), UNCAPPED)
+    def test_the_uncapped_steps_stay_finite(self, loss, schedule, standardize):
+        pred, reasons, notices, coef = self._run(loss, schedule, standardize)
+        assert np.abs(coef).max() > 1e250, "the rate never reached the fit"
+        served = reasons.is_null().to_numpy()
+        assert served.sum() >= len(pred) - 10, "a step was withheld for its rate"
         assert np.isfinite(pred[served]).all(), "a served prediction is not finite"
         assert (reasons.drop_nulls() == "below_min_weight").all()
         assert notices == []

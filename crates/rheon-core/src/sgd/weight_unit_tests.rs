@@ -134,7 +134,7 @@ fn read(m: &Sgd, x: &[f64], lam: f64, weight: f64) -> Vec<f64> {
     let k = x.len();
     let (mut z, mut mean, mut scale) = (vec![0.0; k], vec![0.0; k], vec![0.0; k]);
     let sc = m.scaler.as_ref().expect("standardize");
-    let (admit, floor) = m.warmup.read(weight);
+    let (admit, floor) = m.warmup.read(sc.n_eff(), weight);
     standardize_row(sc, 1, x, lam, admit, floor, &mut z, &mut mean, &mut scale);
     z.into_iter().chain(mean).chain(scale).collect()
 }
@@ -517,4 +517,61 @@ fn a_gap_split_by_zero_weight_rows_is_one_gap_at_any_row_and_scale() {
     println!("predictions {worst:e}, weight {worst_n:e}");
     assert!(worst <= 1e-10, "a prediction {worst:e} apart");
     assert!(worst_n <= 1e-14, "the weight {worst_n:e} apart");
+}
+
+/// The share a row is read at of the moments it is read against,
+/// `admit / (λ'·W + admit)`, `λ'` the decay the floor leaves: what a row
+/// of the stream's mean weight is.
+fn share(m: &Sgd, lam: f64, weight: f64) -> f64 {
+    let sc = m.scaler.as_ref().expect("standardize");
+    let (admit, floor) = m.warmup.read(sc.n_eff(), weight);
+    let carried = scaler_decay(sc, lam, admit, floor) * sc.n_eff();
+    admit / (carried + admit)
+}
+
+/// One row's weight is the scaler's weight over its weighted rows, decayed
+/// alike (review 584, M6-2 and M6-11): a row is read at the share of its
+/// moments a row of the stream's mean weight is, whatever the weights do.
+/// At unit weights and a half-life of 20 rows that share is 0.034. The
+/// warm-up's `Σw²/Σw`, frozen at the switch and weighted by size, read
+/// every row after one of weight 100 among the first six at about half its
+/// moments until the switch (row 379), after one of 1e4 for good, and
+/// after weights falling or rising 100-fold at the old level's weight.
+/// Here a row is at most 0.08 of its moments on every row after the first
+/// 50 but the heavy one's own, in each pattern.
+#[test]
+fn a_rows_share_of_its_moments_follows_the_weights() {
+    let lam = 0.5f64.powf(1.0 / 20.0);
+    let heavy = |big: f64| move |t: usize| if t == 5 { big } else { 1.0 };
+    type Weights = Box<dyn Fn(usize) -> f64>;
+    let patterns: [(&str, Weights); 4] = [
+        ("one row of 100", Box::new(heavy(100.0))),
+        ("one row of 1e4", Box::new(heavy(1e4))),
+        (
+            "falling 100-fold",
+            Box::new(|t| if t < 200 { 1.0 } else { 0.01 }),
+        ),
+        (
+            "rising 100-fold",
+            Box::new(|t| if t < 200 { 0.01 } else { 1.0 }),
+        ),
+    ];
+    for (what, w) in patterns {
+        let mut m = Sgd::new(SgdCfg {
+            decay: Decay::Halflife(20.0),
+            ..cfg(2, 0.01, LearningRate::Constant)
+        })
+        .unwrap();
+        let mut r = Rng(3);
+        let mut worst = 0.0f64;
+        for t in 0..600 {
+            let x = [r.n(), 5.0 + 2.0 * r.n()];
+            let y = 1.0 + x[0] - 0.5 * x[1] + 0.1 * r.n();
+            if t >= 50 && t != 5 {
+                worst = worst.max(share(&m, lam, w(t)));
+            }
+            m.step(&x, &[Some(y)], 1.0, w(t));
+        }
+        assert!(worst < 0.08, "{what}: a row's share {worst}");
+    }
 }
