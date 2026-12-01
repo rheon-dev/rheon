@@ -14,6 +14,8 @@ from scipy import optimize, stats
 
 from rheon import polars as rp
 
+TIER = "essential"
+
 CHI2_95_3 = 7.814727903251178  # scipy.stats.chi2.ppf(0.95, 3)
 
 
