@@ -652,7 +652,8 @@ impl AnyModel {
             AnyModel::HalfSpaceTrees(m) if m.warming() => OwnWait::Seeding,
             AnyModel::RandomCutForest(m) if m.warming() => OwnWait::Seeding,
             // `sarima`'s start: buffering, or a fit withheld at its gate.
-            AnyModel::Sarima(m) => Self::start_wait(m.starting(), || m.unidentified()),
+            AnyModel::Sarima(m) if m.starting() => OwnWait::Seeding,
+            AnyModel::Sarima(m) => m.held().map_or(OwnWait::None, OwnWait::of_sarima),
             _ => OwnWait::None,
         }
     }

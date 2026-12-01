@@ -2262,6 +2262,13 @@ pub enum ModelKind {
         /// Default 256 KB, at most 64 MiB.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
+        /// Each target's parameters, statsmodels' flat vector
+        /// (`SARIMAX(...).param_names`' order: the features' coefficients,
+        /// `ar`, `ma`, `ar.S`, `ma.S`, `sigma2`): given, the model filters
+        /// at them by the exact Kalman filter from the stationary start and
+        /// estimates nothing; absent, they are estimated.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        params: Option<Vec<Vec<f64>>>,
     },
     /// A Gaussian mixture by exponentially weighted online EM
     /// (`rheon_core::Gmm`), started from batch EM on a bounded buffer once
