@@ -878,11 +878,19 @@ impl Hawkes {
                 if w.has_pending(n, ahead) {
                     return None;
                 }
+                // Empty where no node is struck: no allocation a row in
+                // the steady state.
+                if !w.held.contains(&0) {
+                    return Some(Vec::new());
+                }
                 Some(w.held.iter().map(|&h| h == 0).collect())
             }
             None => {
                 if ahead == 0.0 && self.fired.contains(&FIRED_NOW) {
                     return None;
+                }
+                if !self.fired.contains(&FIRED_NEVER) {
+                    return Some(Vec::new());
                 }
                 Some(self.fired.iter().map(|&f| f == FIRED_NEVER).collect())
             }

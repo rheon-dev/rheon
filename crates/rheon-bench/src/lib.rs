@@ -964,10 +964,13 @@ fn case_spec(id: &str) -> (Value, Shape) {
         }
         "sarima" => {
             // The bound loose: this checks the plumbing, not the accuracy, which the oracle tests
-            // hold at the default max_se.
+            // hold at the default max_se. No factor pair: the stream's targets have no ARMA
+            // structure, and a pair the rows do not support is withheld by the start's
+            // likelihood-ratio test (PLAN 584 M12-6), so with `(1,0,1)(1,0,1,24)` the start
+            // never opened and the case measured a buffer refitted for good.
             let mut s = fit(
-                json!({"type": "sarima", "order": [1, 0, 1],
-                    "seasonal_order": [1, 0, 1, 24], "max_se": 1000.0}),
+                json!({"type": "sarima", "order": [1, 0, 0],
+                    "seasonal_order": [0, 0, 1, 24], "max_se": 1000.0}),
                 0,
             );
             let o = s.as_object_mut().expect("an object");
