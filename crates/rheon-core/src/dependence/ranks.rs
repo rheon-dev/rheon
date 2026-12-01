@@ -364,6 +364,10 @@ pub(crate) struct RankScratch {
     pub(crate) l_of: Vec<i64>,
     pub(crate) evict_x: Vec<f64>,
     pub(crate) evict_y: Vec<f64>,
+    /// The `r` values of the tie group in `x` being read and of the one
+    /// before it, each sorted, for xi's tie-averaged numerator.
+    pub(crate) grp: Vec<i64>,
+    pub(crate) prev_grp: Vec<i64>,
 }
 
 /// Gather finite `(x, y)` pairs for `(j, t)` from `ring[skip..]` in oldest-first arrival order.
@@ -391,9 +395,18 @@ pub(crate) fn gather_pair(
 /// Compute Spearman's rho and/or Chatterjee's xi from finite samples in `rs.xs, rs.ys`
 /// (in arrival order, oldest first), sorting `xs` and `ys` at most once each.
 ///
-/// Ties in `x` are broken by arrival order via stable sort (deterministic, chunk
-/// invariant, matching `STUDY-510-DEPENDENCE.md`). Ties in `y` use Chatterjee
-/// (2021) eq. 1.2, which reduces algebraically to eq. 1.1 when `y` has no ties.
+/// Ties in `x` take the statistic's expectation over Chatterjee's uniformly
+/// random tie breaks, which is exact and closed: the numerator is a sum of
+/// adjacent differences, so inside a tie group of `m` rows its expectation
+/// is `(2/m) Σ_{a<b} |r_a − r_b|`, and between consecutive groups `g` and
+/// `h` the mean of `|r_a − r_b|` over `a ∈ g`, `b ∈ h`; both from each
+/// group's sorted `r` and its prefix sums, a function of the window's
+/// multiset (deterministic, chunk invariant), the value itself where `x`
+/// has no ties, and exactly 0 for a constant `x` with distinct `y`. Arrival
+/// order, which a stream makes time order, read a serially dependent `y`
+/// as dependence on any tied `x` (0.89 against a random walk on a constant
+/// `x`). Ties in `y` use Chatterjee (2021) eq. 1.2, which reduces
+/// algebraically to eq. 1.1 when `y` has no ties.
 pub(crate) fn spearman_and_xi_from_sample(
     want_spearman: bool,
     want_xi: bool,
@@ -465,13 +478,6 @@ pub(crate) fn spearman_and_xi_from_sample(
             }
             lo = hi;
         }
-        let mut num: i128 = 0;
-        let mut prev = r_of[ord_x[0]];
-        for &idx in &ord_x[1..] {
-            let cur = r_of[idx];
-            num += (cur - prev).abs() as i128;
-            prev = cur;
-        }
         let mut den: i128 = 0;
         let n128 = n as i128;
         for &l in l_of.iter() {
@@ -479,8 +485,23 @@ pub(crate) fn spearman_and_xi_from_sample(
             den += l128 * (n128 - l128);
         }
         den *= 2;
-        if den > 0 {
-            1.0 - ((n128 * num) as f64) / (den as f64)
+        let tied = ord_x.windows(2).any(|w| xs[w[0]] == xs[w[1]]);
+        if !tied {
+            let mut num: i128 = 0;
+            let mut prev = r_of[ord_x[0]];
+            for &idx in &ord_x[1..] {
+                let cur = r_of[idx];
+                num += (cur - prev).abs() as i128;
+                prev = cur;
+            }
+            if den > 0 {
+                1.0 - ((n128 * num) as f64) / (den as f64)
+            } else {
+                f64::NAN
+            }
+        } else if den > 0 {
+            let num = tie_averaged_numerator(xs, ord_x, r_of, &mut rs.grp, &mut rs.prev_grp);
+            1.0 - (n as f64 * num) / (den as f64)
         } else {
             f64::NAN
         }
@@ -489,6 +510,63 @@ pub(crate) fn spearman_and_xi_from_sample(
     };
 
     (spearman, xi)
+}
+
+/// xi's numerator `Σ |r_{i+1} − r_i|` over `x`'s order, averaged over every
+/// order of the rows tied in `x` (see [`spearman_and_xi_from_sample`]): the
+/// within-group sums `(2/m) Σ_{a<b} |r_a − r_b| = (2/m) Σ_i r_(i)(2i − m +
+/// 1)` on a group's sorted `r`, and between consecutive groups the mean of
+/// `|r_a − r_b|`, each sum of pairs exact in integers.
+fn tie_averaged_numerator(
+    xs: &[f64],
+    ord_x: &[usize],
+    r_of: &[i64],
+    grp: &mut Vec<i64>,
+    prev: &mut Vec<i64>,
+) -> f64 {
+    let n = ord_x.len();
+    let mut num = 0.0;
+    prev.clear();
+    let mut lo = 0;
+    while lo < n {
+        let v = xs[ord_x[lo]];
+        let mut hi = lo + 1;
+        while hi < n && xs[ord_x[hi]] == v {
+            hi += 1;
+        }
+        grp.clear();
+        grp.extend(ord_x[lo..hi].iter().map(|&i| r_of[i]));
+        grp.sort_unstable();
+        let m = grp.len() as i128;
+        if m > 1 {
+            let pairs: i128 = grp
+                .iter()
+                .enumerate()
+                .map(|(i, &r)| i128::from(r) * (2 * i as i128 - m + 1))
+                .sum();
+            num += 2.0 * pairs as f64 / m as f64;
+        }
+        if !prev.is_empty() {
+            // Σ_{a ∈ prev, b ∈ grp} |r_a − r_b|, both sorted: for each `b`,
+            // the `a` below it and their sum, by one pass.
+            let total_prev: i128 = prev.iter().map(|&a| i128::from(a)).sum();
+            let (mut below, mut below_sum) = (0usize, 0i128);
+            let mut cross: i128 = 0;
+            for &b in grp.iter() {
+                while below < prev.len() && prev[below] <= b {
+                    below_sum += i128::from(prev[below]);
+                    below += 1;
+                }
+                let b = i128::from(b);
+                let above = (prev.len() - below) as i128;
+                cross += b * below as i128 - below_sum + (total_prev - below_sum) - b * above;
+            }
+            num += cross as f64 / (prev.len() as f64 * grp.len() as f64);
+        }
+        std::mem::swap(prev, grp);
+        lo = hi;
+    }
+    num
 }
 
 /// Centered average ranks `(lo + hi - n) / 2` for each position, exact half-integers.

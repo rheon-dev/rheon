@@ -98,23 +98,53 @@ fn brute_kendall(xs: &[f64], ys: &[f64]) -> f64 {
 }
 
 fn brute_xi(xs: &[f64], ys: &[f64]) -> f64 {
+    // Chatterjee's xi averaged over uniformly random tie breaks in `x`
+    // (PLAN 584 M14-1), from the definition by pairs: inside a tie group of
+    // `m`, `m − 1` adjacent pairs each of mean `|r_a − r_b|` over the
+    // group's `m(m − 1)` ordered pairs; between consecutive groups, the
+    // mean over their cross pairs. Double loops, no prefix sums.
     let n = xs.len();
     if n < 2 {
         return f64::NAN;
     }
-    let mut ord: Vec<usize> = (0..n).collect();
-    ord.sort_by(|&a, &b| xs[a].partial_cmp(&xs[b]).unwrap());
-    let mut r = Vec::with_capacity(n);
-    let mut l = Vec::with_capacity(n);
-    for &i in &ord {
-        let yi = ys[i];
-        r.push(ys.iter().filter(|&&v| v <= yi).count() as i64);
-        l.push(ys.iter().filter(|&&v| v >= yi).count() as i64);
+    let r = |y: f64| ys.iter().filter(|&&v| v <= y).count() as f64;
+    let l: Vec<f64> = ys
+        .iter()
+        .map(|&y| ys.iter().filter(|&&v| v >= y).count() as f64)
+        .collect();
+    let mut levels: Vec<f64> = xs.to_vec();
+    levels.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    levels.dedup();
+    let groups: Vec<Vec<f64>> = levels
+        .iter()
+        .map(|v| (0..n).filter(|&i| xs[i] == *v).map(|i| r(ys[i])).collect())
+        .collect();
+    let mut num = 0.0;
+    for (gi, g) in groups.iter().enumerate() {
+        let m = g.len() as f64;
+        if g.len() > 1 {
+            let mut s = 0.0;
+            for a in g {
+                for b in g {
+                    s += (a - b).abs();
+                }
+            }
+            num += (m - 1.0) * s / (m * (m - 1.0));
+        }
+        if gi > 0 {
+            let h = &groups[gi - 1];
+            let mut s = 0.0;
+            for a in h {
+                for b in g {
+                    s += (a - b).abs();
+                }
+            }
+            num += s / (h.len() as f64 * m);
+        }
     }
-    let num: i64 = r.windows(2).map(|w| (w[1] - w[0]).abs()).sum();
-    let den: i64 = 2 * l.iter().map(|&li| li * (n as i64 - li)).sum::<i64>();
-    if den > 0 {
-        1.0 - (n as f64 * num as f64) / (den as f64)
+    let den: f64 = 2.0 * l.iter().map(|li| li * (n as f64 - li)).sum::<f64>();
+    if den > 0.0 {
+        1.0 - (n as f64 * num) / den
     } else {
         f64::NAN
     }
@@ -1019,4 +1049,85 @@ fn default_bin_warm_rows_scales_with_bins_and_respects_state_cap() {
         "expected clamped warm rows, got {w}"
     );
     assert!(cfg_capped.validate().is_ok());
+}
+
+/// xi with every tie in `x` broken in the order given: Chatterjee's eq. 1.2
+/// on a sequence already in `x`'s order, `r` and `l` its counts.
+fn xi_of_order(ys: &[f64]) -> f64 {
+    let n = ys.len();
+    let r: Vec<f64> = ys
+        .iter()
+        .map(|y| ys.iter().filter(|v| *v <= y).count() as f64)
+        .collect();
+    let l: Vec<f64> = ys
+        .iter()
+        .map(|y| ys.iter().filter(|v| *v >= y).count() as f64)
+        .collect();
+    let num: f64 = r.windows(2).map(|w| (w[1] - w[0]).abs()).sum();
+    let den: f64 = 2.0 * l.iter().map(|l| l * (n as f64 - l)).sum::<f64>();
+    1.0 - n as f64 * num / den
+}
+
+/// PLAN 584 M14-1. Ties in `x` take xi's expectation over uniformly random
+/// tie breaks, exactly: against the mean over every order of the tied rows,
+/// enumerated, on a small sample with ties in both columns; 0 exactly for a
+/// constant `x` with distinct `y`; and a random walk against five levels of
+/// an independent `x` reads near 0 (arrival order read 0.77).
+#[test]
+fn xi_averages_over_ties_in_x() {
+    use super::ranks::{RankScratch, spearman_and_xi_from_sample};
+    let xs = [1.0, 2.0, 1.0, 3.0, 2.0, 1.0, 3.0];
+    let ys = [0.5, 0.1, 0.9, 0.3, 0.9, 0.2, 0.7];
+    // Every order within the groups of x = 1 (3 rows), 2 and 3 (2 each).
+    let groups: Vec<Vec<usize>> = [1.0, 2.0, 3.0]
+        .iter()
+        .map(|v| (0..7).filter(|&i| xs[i] == *v).collect())
+        .collect();
+    fn perms(v: &[usize]) -> Vec<Vec<usize>> {
+        if v.len() <= 1 {
+            return vec![v.to_vec()];
+        }
+        let mut out = Vec::new();
+        for i in 0..v.len() {
+            let mut rest = v.to_vec();
+            let head = rest.remove(i);
+            for mut p in perms(&rest) {
+                p.insert(0, head);
+                out.push(p);
+            }
+        }
+        out
+    }
+    let (mut sum, mut count) = (0.0, 0.0);
+    for a in perms(&groups[0]) {
+        for b in perms(&groups[1]) {
+            for c in perms(&groups[2]) {
+                let order: Vec<f64> = a.iter().chain(&b).chain(&c).map(|&i| ys[i]).collect();
+                sum += xi_of_order(&order);
+                count += 1.0;
+            }
+        }
+    }
+    let mut rs = RankScratch::default();
+    rs.xs.extend_from_slice(&xs);
+    rs.ys.extend_from_slice(&ys);
+    let (_, xi) = spearman_and_xi_from_sample(false, true, &mut rs);
+    assert!((xi - sum / count).abs() < 1e-12, "{xi} vs {}", sum / count);
+
+    // A constant x: exactly 0.
+    let mut rs = RankScratch::default();
+    let mut s = 3u64;
+    let mut walk = 0.0;
+    for _ in 0..500 {
+        walk += lcg(&mut s) - 0.5;
+        rs.xs.push(4.0);
+        rs.ys.push(walk);
+    }
+    assert_eq!(spearman_and_xi_from_sample(false, true, &mut rs).1, 0.0);
+    // Five levels against a random walk: near 0.
+    for (i, x) in rs.xs.iter_mut().enumerate() {
+        *x = ((i * 7919) % 5) as f64;
+    }
+    let (_, xi) = spearman_and_xi_from_sample(false, true, &mut rs);
+    assert!(xi.abs() < 0.1, "{xi}");
 }
