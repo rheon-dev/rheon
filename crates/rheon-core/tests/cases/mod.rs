@@ -3559,6 +3559,26 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             40
         ),
+        // The smoother under `tvtp`: its ring keeps each row's matrix
+        // beside its likelihoods and the filter's posterior (review 584,
+        // M2-1), the exogenous value the stream's target.
+        case!(
+            "hmm_smoothed_tvtp",
+            "Hmm",
+            Hmm,
+            Hmm::new(HmmCfg {
+                tvtp: Some((vec![0.5, -0.5, -0.5, 0.5], vec![1.5, -1.5, -1.0, 1.0])),
+                extras: Some(Box::new(rheon_core::HmmCfgExtras {
+                    smooth_lag: Some(3),
+                    ..Default::default()
+                })),
+                ..hmm_full_cfg(K)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(1),
+            40
+        ),
         // Given states with conjugate prior weights and partial learning.
         case!(
             "hmm_priors",

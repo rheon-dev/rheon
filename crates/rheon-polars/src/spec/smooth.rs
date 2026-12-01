@@ -117,7 +117,9 @@ impl Spec {
                     self.emit_smoothed_se(),
                 )
             }
-            ModelKind::Hmm { k, .. } => rheon_core::Hmm::smoother_bytes(*k, lag),
+            ModelKind::Hmm { k, tvtp_coef, .. } => {
+                rheon_core::Hmm::smoother_bytes(*k, lag, tvtp_coef.is_some())
+            }
             _ => return 0,
         };
         let instances = self.decays().map_or(1, |d| d.len()) as u64;

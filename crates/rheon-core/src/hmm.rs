@@ -740,9 +740,19 @@ impl Hmm {
             .unwrap_or((crate::KMeans::WARM_BUDGET_MIB * f64::from(1 << 20)) as u64)
     }
 
-    /// Bytes held by one group's fixed-lag smoother for `k` states and lag `lag`.
-    pub fn smoother_bytes(k: usize, lag: usize) -> u64 {
-        HmmSmoother::bytes(k, lag)
+    /// Bytes held by one group's fixed-lag smoother for `k` states and lag
+    /// `lag`, its ring keeping each row's transition matrix under `tvtp`.
+    pub fn smoother_bytes(k: usize, lag: usize, tvtp: bool) -> u64 {
+        HmmSmoother::bytes(k, lag, tvtp)
+    }
+
+    /// Whether the row's read gave a smoothed posterior: its last `k`
+    /// outputs, which a failed read, a gated one and a smoother read that
+    /// failed all leave NaN (review 584, M2-8: a step that failed was
+    /// reported as emitted).
+    fn smoothed_read(&self, pred: &[f64]) -> bool {
+        let k = self.cfg.k;
+        pred.len() >= k && pred[pred.len() - k..].iter().all(|v| v.is_finite())
     }
 
     fn smoother(&self) -> Option<&HmmSmoother> {
@@ -896,7 +906,9 @@ impl Hmm {
             }
         }
         let seeded = cfg.means.is_some();
-        let smoother = cfg.smooth_lag().map(|lag| HmmSmoother::new(k, lag));
+        let smoother = cfg
+            .smooth_lag()
+            .map(|lag| HmmSmoother::new(lag, cfg.tvtp.is_some()));
         let data_w = if conjugate { vec![0.0; k] } else { Vec::new() };
         let ex = HmmExtras {
             spherical_states,
@@ -1601,9 +1613,20 @@ impl Hmm {
         out.push(best as f64);
         out.push(loglik);
         if let Some(sm) = self.smoother() {
-            let top_f = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            // Scaled about the largest density among the states the chain
+            // can reach on this row, each at most 1: a state it cannot reach
+            // reads in the backward pass only for states the filter gives
+            // nothing, so its value moves no smoothed posterior, where a
+            // scale it set left every reachable state 0 past 745 nats
+            // (review 584, M2-8).
+            let top_f = logf
+                .iter()
+                .zip(pred.iter())
+                .filter(|(_, p)| **p > 0.0)
+                .map(|(v, _)| *v)
+                .fold(f64::NEG_INFINITY, f64::max);
             f_cur.clear();
-            f_cur.extend(logf.iter().map(|v| (v - top_f).exp()));
+            f_cur.extend(logf.iter().map(|v| (v - top_f).min(0.0).exp()));
             let start = out.len();
             out.resize(start + k, f64::NAN);
             sm.read(pi, f_cur, &mut out[start..start + k]);
@@ -1803,7 +1826,7 @@ impl Hmm {
             *w *= lam;
         }
         if weight <= 0.0 {
-            let emitted_ok = self.seeded && read && self.n_eff >= self.cfg.min_weight;
+            let emitted_ok = self.seeded && read && self.smoothed_read(&out.pred);
             self.n_eff *= lam;
             if !conjugate {
                 if eff.c {
@@ -1897,9 +1920,9 @@ impl Hmm {
                 self.factors.clear();
             }
         }
-        let min_w = self.cfg.min_weight;
+        let emitted_ok = self.smoothed_read(&out.pred);
         if let Some(sm) = self.smoother_mut() {
-            sm.advance(&work.pi, &work.f_cur, before >= min_w);
+            sm.advance(&work.pi, &work.f_cur, &work.post, emitted_ok);
         }
         // The posterior is the next row's `p`, and the `p` it replaces the
         // next row's buffer.
@@ -1934,7 +1957,7 @@ impl Hmm {
         out.n_eff = self.n_eff;
         out.extra = None;
         if weight <= 0.0 {
-            let emitted_ok = read && self.n_eff >= self.cfg.min_weight;
+            let emitted_ok = read && self.smoothed_read(&out.pred);
             self.n_eff *= lam;
             self.observe_stabilized(d_clock, 0.0);
             self.factors.clear();
@@ -1982,9 +2005,9 @@ impl Hmm {
             }
         }
         self.learn_stabilized(x, weight, d_clock, work);
-        let min_w = self.cfg.min_weight;
+        let emitted_ok = self.smoothed_read(&out.pred);
         if let Some(sm) = self.smoother_mut() {
-            sm.advance(&work.pi, &work.f_cur, before >= min_w);
+            sm.advance(&work.pi, &work.f_cur, &work.post, emitted_ok);
         }
         // The posterior is the next row's `p`, and the `p` it replaces the
         // next row's buffer.
@@ -2545,9 +2568,8 @@ impl crate::OnlineModel for Hmm {
     }
 
     fn clear_lags(&mut self) {
-        let p = self.p.clone();
         if let Some(sm) = self.smoother_mut() {
-            sm.clear(&p);
+            sm.clear();
         }
     }
 
@@ -2646,7 +2668,7 @@ impl crate::OnlineModel for Hmm {
                     (m.states.len(), m.diag_states.len() + sp_len)
                 };
                 let smoother_ok = match (m.cfg.smooth_lag(), m.smoother()) {
-                    (Some(lag), Some(sm)) => sm.is_valid(k, lag),
+                    (Some(lag), Some(sm)) => sm.is_valid(k, lag, m.cfg.tvtp.is_some()),
                     (None, None) => true,
                     _ => false,
                 };

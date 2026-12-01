@@ -1796,7 +1796,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 326] = [
+    const FORMS: [(&str, &[&str]); 329] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -1955,6 +1955,21 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // diagonal with variances that differ, `ŝ` in units of them.
         ("hmm_given", &["model", "Hmm", "stabilized", "scale"]),
         ("hmm_given", &["model", "Hmm", "stabilized", "scale_weight"]),
+        // Schema 72 (review 584, M2-1 and M2-8): the smoother's ring keeps
+        // the filter's posterior after each row, and under `tvtp` each
+        // row's matrix.
+        (
+            "hmm_smoothed",
+            &["model", "Hmm", "extras", "smoother", "posts"],
+        ),
+        (
+            "hmm_smoothed_tvtp",
+            &["model", "Hmm", "extras", "smoother", "posts"],
+        ),
+        (
+            "hmm_smoothed_tvtp",
+            &["model", "Hmm", "extras", "smoother", "pis"],
+        ),
         // Schema 69 (task 479): a wide `full` state's factor.
         ("hmm_full", &["model", "Hmm", "factor_states"]),
         // Schema 66 (task 327): a diagonal shape's variances alone.

@@ -397,7 +397,7 @@ impl HmmCfg {
         if let Some(lag) = ex.smooth_lag.filter(|&l| l > 0) {
             let cap = ex.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES);
             if cap > 0 && cap <= STATE_BYTES_CEILING {
-                let bytes = HmmSmoother::bytes(k, lag);
+                let bytes = HmmSmoother::bytes(k, lag, self.tvtp.is_some());
                 if bytes > cap {
                     no.refuse(format!(
                         "hmm: smooth_lag = {lag} with n_components = {k} holds {bytes} bytes a \
