@@ -105,9 +105,10 @@ def kalman(
     ``obs_var``
         A fixed observation noise in place of the estimated one: the
         variance of the target about its prediction, in the target's squared
-        units, finite and above 0. Default none, which estimates it as the
-        exponentially weighted (EW) variance of the target's out-of-sample
-        residuals. It scales ``se_coef``. Under ``coef_half_life`` the gain
+        units at a weight of 1, finite and above 0. Default none, which
+        estimates it from the target's out-of-sample residuals, each squared
+        over its own predictive variance (*The noise* in Notes). It scales
+        ``se_coef``. Under ``coef_half_life`` the gain
         does not depend on its value, and under ``q`` it is the ``R_j`` that
         ``q`` is measured against. ``P`` is then absolute, and starts at
         ``p0 * obs_var`` on the intercept, and on each slope too where
@@ -118,7 +119,9 @@ def kalman(
         with no units under ``standardize``. Without ``standardize`` a
         slope's prior ``p0 * R`` carries its feature's units, so ``p0`` is in
         one over the feature's squared units there. Default 1.0, a prior as
-        uncertain as one observation. Finite and above 0. From about 1e8 the
+        uncertain as one observation at the stream's own weight scale, the
+        exponentially weighted (EW) mean of the rows' weights. Finite and
+        above 0. From about 1e8 the
         default ``covariance_form`` loses digits; ``"square_root"`` keeps
         them (*The square root* in Notes).
     ``share_p``
@@ -461,9 +464,12 @@ def kalman(
 
     ``P_j`` is the coefficients' covariance in units of the observation
     noise ``R_j``, so the covariance itself is ``R_j * P_j``. ``Q`` is the
-    process noise in the same units, ``(ln 2 / h_i) ** 2`` from
-    ``coef_half_life`` or ``q_i / R_j`` from ``q``. ``R_j`` is the target's
-    EW residual variance, or ``obs_var``. Under ``obs_var`` the filter runs
+    process noise in the same units, ``(ln 2 / h_i) ** 2 / w_bar`` from
+    ``coef_half_life`` or ``q_i / R_j`` from ``q``, and the prior is
+    ``p0 / w_bar``, with ``w_bar`` the EW mean weight of the rows the target
+    was observed on (1 without a weight column). ``R_j`` is the noise of a
+    row of weight 1, the EW mean of ``(y_j - z' b_j) ** 2 / v`` over the
+    rows the target was predicted on, or ``obs_var``. Under ``obs_var`` the filter runs
     on the covariance itself: ``P_j`` and ``Q`` are ``R_j`` times the above,
     and ``v`` is ``z' P_j z + R_j / w``. A reverting coefficient's drift
     over a gap ``D`` is ``Q_i * r_i(D) ** 2`` in place of ``Q_i * D ** 2``,
@@ -563,6 +569,24 @@ def kalman(
     nothing for it. A row of weight 0 counts in no clock: it ages nothing
     and adds no process noise, and the next row decays as if it were not
     there.
+
+    A weight is a precision: a row of weight ``w`` has the noise
+    ``R_j / w``, as the gain reads it. The estimate of ``R_j`` is the EW
+    mean of each row's squared innovation over its own predictive variance
+    ``v`` in units of the noise, a row counting once, so the prediction's
+    variance ``R_j * v`` is calibrated whatever the row's leverage and
+    weight. The EW variance of the residuals that a state saved before this
+    estimate keeps read the noise too large by the mean leverage, 1.85
+    times at 20 coefficients and ``coef_half_life=20``, and under a weight
+    column read the noise of a row at the mean weight where the gain read a
+    precision, which put the mean squared ``mahal`` at 50.7 for weights of 1
+    or 100. The drift and the prior are measured at the stream's own weight
+    scale, so multiplying a weight column by a constant moves no
+    prediction: at a weight of 1 throughout, a step in the truth is half
+    learned in 51 rows at ``coef_half_life=50``, and at 100 throughout in 51
+    too, where read against a weight of 1 it took 6. ``pred_var``, the
+    forecasts' variances and ``error_inflation`` read the noise of a row at
+    that scale.
 
     Under ``coef_half_life`` the noise is a scale, not a weight: the gain
     never reads the noise estimate. The model's noise is one constant per

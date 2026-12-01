@@ -554,14 +554,15 @@ impl Serialize for VecF64OrTag<'_> {
 
 /// Custom [`Serialize`] for [`KalmanCfg`]: skips trailing optional fields
 /// (`noise_units`, `forecast_spans`, `obs`, `coef_prior`, `emit_loglik`,
-/// `emit_mahal`) when at their defaults so every existing `kalman` state file
+/// `emit_mahal`, `calibrated_noise`) when at their defaults so every existing `kalman` state file
 /// keeps its exact bytes, while always writing every earlier optional field
 /// whenever a later one is written so compact positional msgpack
 /// (`rmp_serde::to_vec`) round-trips cleanly.
 impl Serialize for KalmanCfg {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let has_mahal = self.emit_mahal;
+        let has_calibrated = self.calibrated_noise;
+        let has_mahal = self.emit_mahal || has_calibrated;
         let has_loglik = self.emit_loglik || has_mahal;
         let has_coef_prior = self.coef_prior.is_some() || has_loglik;
         let has_obs = !self.obs.is_default() || has_coef_prior;
@@ -573,7 +574,8 @@ impl Serialize for KalmanCfg {
             + usize::from(has_obs)
             + usize::from(has_coef_prior)
             + usize::from(has_loglik)
-            + usize::from(has_mahal);
+            + usize::from(has_mahal)
+            + usize::from(has_calibrated);
         let mut st = s.serialize_struct("KalmanCfg", n)?;
         st.serialize_field("n_features", &self.n_features)?;
         st.serialize_field("n_targets", &self.n_targets)?;
@@ -617,6 +619,11 @@ impl Serialize for KalmanCfg {
             st.serialize_field("emit_mahal", &self.emit_mahal)?;
         } else {
             st.skip_field("emit_mahal")?;
+        }
+        if has_calibrated {
+            st.serialize_field("calibrated_noise", &self.calibrated_noise)?;
+        } else {
+            st.skip_field("calibrated_noise")?;
         }
         st.end()
     }
@@ -1416,7 +1423,7 @@ impl Kalman {
                 let newly_sized = if self.cfg.standardize {
                     self.size_slots_counting(j, 1.0, true).0
                 } else if self.is_unsized_as::<false>(j) {
-                    self.size_whole(j, self.cfg.p0);
+                    self.size_whole(j, self.cfg.p0, 0);
                     true
                 } else {
                     false

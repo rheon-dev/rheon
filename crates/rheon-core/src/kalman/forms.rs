@@ -344,7 +344,7 @@ impl Kalman {
     pub(super) fn factor_noise(&mut self, pi: usize, sigma2: f64, d: f64) {
         let off = usize::from(self.cfg.fit_intercept);
         let mut q = std::mem::take(&mut self.qbuf);
-        self.q_held_into(sigma2, &mut q);
+        self.q_scaled_into(sigma2, pi, &mut q);
         let open = self.open::<true>(pi);
         for (qi, g) in q.iter_mut().zip(self.gap_factors.of(&self.cfg, d)) {
             *qi *= g;

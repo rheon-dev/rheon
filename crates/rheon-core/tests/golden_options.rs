@@ -256,6 +256,7 @@ fn kalman_cfg(half_life: Vec<f64>) -> KalmanCfg {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 

@@ -57,19 +57,23 @@ pub(super) fn check(cfg: &KalmanCfg, no: &mut crate::Refusals) {
 
 impl Kalman {
     /// A prediction's variance for target `j` from `quad = zᵀ P z`, in the
-    /// noise's units or not: `quad + R` with `obs_var`, `σ²_j (quad + 1)` in
-    /// units of the noise, `σ²_j (quad/σ̄² + 1)` under `share_p` with the
+    /// noise's units or not: `quad + R / w̄` with `obs_var`, `σ²_j (quad + 1 /
+    /// w̄)` in units of the noise (`w̄` the stream's weight scale under
+    /// `calibrated_noise`, else 1), `σ²_j (quad/σ̄² + 1)` under `share_p` with the
     /// noise in the gain, `quad + σ²_j` otherwise; NaN before there is a
     /// noise.
     pub(super) fn variance_of(&self, j: usize, quad: f64) -> f64 {
+        // The noise of a row at the stream's weight scale, `R / w̄`: 1 but
+        // under `calibrated_noise` with a weight column (the module doc).
+        let w = self.scale_of(if self.cfg.share_p { 0 } else { j });
         match self.cfg.obs_var {
-            Some(r) => quad + r,
+            Some(r) => quad + r / w,
             // `P` in units of the noise: the target's own noise scales it,
             // shared or not (the module doc).
             None if self.cfg.noise_units => {
                 let own = self.sig2[j];
                 if own > 0.0 {
-                    own * (quad + 1.0)
+                    own * (quad + 1.0 / w)
                 } else {
                     f64::NAN
                 }
@@ -195,7 +199,7 @@ impl Kalman {
         let not_sized = self.is_unsized(pi);
         let mut q = vec![0.0; k];
         if !noise.is_nan() {
-            self.q_held_into(noise, &mut q);
+            self.q_scaled_into(noise, pi, &mut q);
         }
         let off = usize::from(self.cfg.fit_intercept);
         let (mut phi, mut bar, mut g) = (vec![1.0; k], vec![0.0; k], vec![0.0; k]);

@@ -22,6 +22,7 @@ fn base_cfg(k: usize, m: usize) -> KalmanCfg {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 

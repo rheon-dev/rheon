@@ -274,6 +274,7 @@ fn kalman_plain_golden() {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     })
     .unwrap();
     check("kalman_plain", &signature(&mut m, 0), GOLDEN_KALMAN_PLAIN);
@@ -320,6 +321,7 @@ fn kalman_golden() {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     })
     .unwrap();
     check("kalman", &signature(&mut m, 0), GOLDEN_KALMAN);
@@ -352,6 +354,7 @@ fn kalman_revert_golden() {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     })
     .unwrap();
     check("kalman_revert", &signature(&mut m, 0), GOLDEN_KALMAN_REVERT);
@@ -2692,6 +2695,7 @@ fn kalman_noise_golden() {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     };
     let mut m = Kalman::new(KalmanCfg {
         q: Some(vec![0.0, 0.01, 0.02]),

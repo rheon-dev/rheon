@@ -47,6 +47,7 @@ fn unstandardized(units: bool) -> KalmanCfg {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 
@@ -166,6 +167,7 @@ fn drifting(units: bool, share: bool, m: usize) -> KalmanCfg {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 

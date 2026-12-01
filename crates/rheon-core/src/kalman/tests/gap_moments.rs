@@ -88,6 +88,7 @@ fn filter(k: usize, coef_hl: f64) -> Kalman {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     })
     .unwrap()
 }

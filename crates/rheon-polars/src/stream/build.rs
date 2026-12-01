@@ -410,6 +410,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 coef_prior: coef_prior.clone(),
                 emit_loglik: *emit_loglik,
                 emit_mahal: *emit_mahal,
+                // The noise is the model's, a weight a precision (review 584,
+                // M1-2, M1-4); a state saved before keeps its own.
+                calibrated_noise: true,
             };
             let mut model = Kalman::new(cfg)?.with_covariance_form(*covariance_form)?;
             if let Some(lag) = spec.smooth_lag() {

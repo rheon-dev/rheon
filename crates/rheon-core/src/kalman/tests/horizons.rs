@@ -31,6 +31,7 @@ fn cfg(revert: Vec<f64>, standardize: bool, share_p: bool) -> KalmanCfg {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 

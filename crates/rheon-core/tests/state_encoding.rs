@@ -489,6 +489,7 @@ fn kalman_round_trips_with_every_optional_part_present_or_absent() {
                         coef_prior: coef_prior.clone(),
                         emit_loglik: *emit_loglik,
                         emit_mahal: *emit_mahal,
+                        calibrated_noise: false,
                     };
                     let mut m = Kalman::new(cfg).unwrap();
                     if let Some((lag, se)) = smooth {

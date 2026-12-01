@@ -43,6 +43,7 @@ fn kalman(k: usize, decay: Decay, coef_half_life: f64, min_weight: f64) -> Kalma
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     })
     .unwrap()
 }
