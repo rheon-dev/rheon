@@ -152,11 +152,13 @@ def kind(name: str, h: float | str, **common) -> dict:
         "ar": dict(targets=["y"], features=two, lags=2, ridge=1e-3),
         "vector_ar": dict(targets=["y"], features=two, lags=2, ridge=1e-3),
         # A slot a minute, near the stream's mean step; the bound loose, so
-        # the start opens early on the irregular clock.
+        # the start opens early on the irregular clock. Differenced once: the
+        # target's level, with no feature of ones, is a root near 1 to an
+        # AR(1), held until its interval is inside the region.
         "sarima": dict(
             targets=["y"],
             features=two,
-            order=(1, 0, 0),
+            order=(1, 1, 0),
             # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests
             # hold at the default max_se.
             max_se=1e3,

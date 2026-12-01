@@ -97,7 +97,9 @@ def deco(
         ``below_min_weight`` on the rows before ``weight_sum`` reaches
         ``min_weight``, then ``below_warm_rows`` while no level has a
         value, until the standardizer is warm (*The standardizer's
-        warm-up* in Notes). ``u`` reads null with no reason beside it until
+        warm-up* in Notes) and while a level's own weight is short of
+        ``min_weight`` (its ``rho`` and ``loglik`` null, the other fields
+        reported). ``u`` reads null with no reason beside it until
         a block's columns have a variance (the first two rows of a group).
     ``coef``
         The levels after the row, in the order of the ``rho`` fields:

@@ -322,7 +322,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "max_rows_between_solves",
         }
     ),
-    "sarima": frozenset({"seasonal_order", "spacing"}),
+    "sarima": frozenset({"seasonal_order", "spacing", "params"}),
     "gmm": frozenset({"reg_covar", "delta_bic", "n_init", "seed", "max_iter", "tol"}),
     "pca": frozenset({"n_components", "learning_rate", "max_state_bytes"}),
     "tdigest": frozenset({"compression", "max_state_bytes"}),

@@ -6370,11 +6370,11 @@ for r in out.with_row_index("row").filter(pl.col("flag")).iter_rows(named=True):
 ```
 
 ```text
-flag at row 2284: stat 1.83 past crit 1.83
+flag at row 2286: stat 1.85 past crit 1.83
 ```
 
 The break falls in the second cycle's monitored rows, which start at row
-2,000, and the flag comes 84 rows after it. No row of the first cycle, or of
+2,000, and the flag comes 86 rows after it. No row of the first cycle, or of
 the second cycle before the break, is flagged.
 
 #### See also

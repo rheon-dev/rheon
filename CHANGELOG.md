@@ -1685,16 +1685,22 @@ model that only the new build has is listed as an addition and passes.
   freedom (16% of cycles flagged at ten features, `m = 100`); a monitored
   correlation is bounded by its rows' resolution (tied data read `∞`);
   `flag` is null where nothing was tested; 2.0.0 states with `monitor_rows`
-  2 or 3 load. `deco` gates each level on its own weight. `ar`,
+  2 or 3 load. `deco` gates each level on its own weight
+  (`below_warm_rows`). `ar`,
   `vector_ar`: the noise gate, `sqrt(2)` by default; reasons named.
   `sarima`: a break keeps the fit, a capped buffer is a window, `params=`,
-  `spacing` required on a temporal clock. `holt`'s fixed forms: trend per
+  `spacing` required on a temporal clock; the start waits while a
+  one-coefficient factor's `par ± 2 se` reaches the unit circle, or a factor
+  pair fails a likelihood-ratio test. `holt`'s fixed forms: trend per
   clock unit, damped slope at any step, seasonal values as weighted means,
   phase anchored on a clock column. `bocpd` caps live runs as a count;
   `obs_var` prior `obs_var/mean_precision_prior`. `hawkes` strikes a node
   with no event. `dependence`: tie-averaged `xi`. `stl`: a null empties
-  the ring. Moves: `corrchange.stat`, `corrchange.flag`, `corrchange.crit`,
-  `corrchange.since_change`, `corrchange.n_flagged`, `deco.rho`.
+  the ring. `spectral`'s thinned window pairs blocks from the newest, as
+  every ring does. Moves: `corrchange.stat`, `corrchange.flag`,
+  `corrchange.crit`, `corrchange.since_change`, `corrchange.n_flagged`,
+  `deco.rho`; `ar.pred`, `vector_ar.pred` (withheld by the gate);
+  `sarima.pred` (later starts); a thinned `spectral` window's fields.
 
 - **The incomplete beta and gamma functions in the deep tail** (PLAN 558).
   `betainc`, `gammainc` and `gammaincc` now compute with the core's own

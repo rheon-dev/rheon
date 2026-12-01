@@ -737,6 +737,7 @@
     enforce_invertibility = True
     max_se = 0.1
     spacing = None
+    params = None
     common
   seqtest:
     name
@@ -851,7 +852,7 @@
     stream.conformal_p_window_rows = 500
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
-    stream.max_error_inflation = "inf"
+    stream.max_error_inflation = 1.41421356237
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
     stream.specification_half_life = 50.0
@@ -1795,6 +1796,7 @@
   sarima(features=['x0'], order=(1, 0, 0), targets=['y']):
     model.estimate.enforce_invertibility = true
     model.estimate.enforce_stationarity = true
+    model.estimate.max_se = 0.1
     model.max_state_bytes = null
     model.min_weight = 0.0
     model.n_features = 1
@@ -1914,7 +1916,7 @@
     stream.conformal_p_window_rows = 500
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
-    stream.max_error_inflation = "inf"
+    stream.max_error_inflation = 1.41421356237
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
     stream.specification_half_life = 50.0
@@ -4352,7 +4354,7 @@
     rcov: bandwidth, block_rows, iv_stride, jitter, kernel, kind, max_bandwidth, noise_stride, preavg_rows, psd, theta
     realized: closed, lm_alpha, lm_window_rows, max_state_bytes, window_rows, window_size
     rls: coef_prior, constraints, delta
-    sarima: enforce_invertibility, enforce_stationarity, max_se, max_state_bytes, order, seasonal_order, spacing
+    sarima: enforce_invertibility, enforce_stationarity, max_se, max_state_bytes, order, params, seasonal_order, spacing
     seqtest: a, a_suffix, b, b_suffix
     sgd: average, clip_gradient, coef_max, coef_min, coef_sum, eps, huber_delta, huber_refit_rows, huber_refit_span, huber_scale, huber_scale_half_life, invariant, l1, l2, learning_rate, loss, max_state_bytes, power, quantile, refit_budget, schedule, standardize, strict_binary
     spectral: closed, detrend, max_rows_between_snapshots, max_state_bytes, method, periods, scaling, snapshot_every, spacing, window_budget, window_size

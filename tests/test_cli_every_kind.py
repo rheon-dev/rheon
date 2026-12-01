@@ -1137,7 +1137,14 @@ CASES: list[Case] = [
     Case(
         "ar",
         "ar",
-        full(**CLOSE, lags=[1, 3], ridge=0.01, max_state_bytes=1 << 20, emit_se_coef=True),
+        full(
+            **CLOSE,
+            lags=[1, 3],
+            ridge=0.01,
+            max_state_bytes=1 << 20,
+            emit_se_coef=True,
+            max_error_inflation=3.0,
+        ),
     ),
     # Under a hard window, its cadence, its edge and its budget.
     Case(
@@ -1178,6 +1185,7 @@ CASES: list[Case] = [
             causality_kind="ssr_f",
             max_state_bytes=1 << 20,
             emit_se_coef=True,
+            max_error_inflation=3.0,
             solve_every=3.0,
             max_rows_between_solves=5,
         ),

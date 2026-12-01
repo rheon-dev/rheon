@@ -607,6 +607,15 @@ impl Deco {
         self.rho.iter().all(|v| v.is_nan())
     }
 
+    /// Whether a level's own weight is short of `min_weight` while the
+    /// standardiser's is not: the row reports that level's `rho` (and the
+    /// `loglik` read from it) as null, the level's own warm-up, which a
+    /// bank names (`below_warm_rows`).
+    pub fn level_short(&self) -> bool {
+        self.diag.n_eff() >= self.cfg.min_weight
+            && self.rho_w.iter().any(|&w| w < self.cfg.min_weight)
+    }
+
     pub fn cfg(&self) -> &DecoCfg {
         &self.cfg
     }

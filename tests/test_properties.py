@@ -697,8 +697,9 @@ class TestUniversalProperties:
         kw = {"max_error_inflation": float("inf")} if model == "ewridge" else {}
         # `ar` learns from a row only once its lag is there, so its default
         # gate waits past the warm rows; its ridge defines the early fits.
+        # Their noise gate is off, as `ewridge`'s, for the same reason.
         if model in ("ar", "vector_ar"):
-            kw = {"min_weight": 0.0}
+            kw = {"min_weight": 0.0, "max_error_inflation": float("inf")}
 
         def check(df, data):
             df = binarize(df, model)

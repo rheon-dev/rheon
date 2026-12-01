@@ -309,12 +309,12 @@ for gamma in [0.0, 0.25, 0.45]:
 ```
 
 ```text
-boundary_gamma 0.0: flags at rows [614]
+boundary_gamma 0.0: flags at rows [618]
 boundary_gamma 0.25: flags at rows [595]
 boundary_gamma 0.45: flags at rows [593]
 ```
 
-The change at row 560 is flagged 54 rows after it at the default, and 35
+The change at row 560 is flagged 58 rows after it at the default, and 35
 and 33 rows after it at 0.25 and 0.45. The next cycle, whose history starts
 at the row after the flag and holds no change, flags nothing at any
 `boundary_gamma`.

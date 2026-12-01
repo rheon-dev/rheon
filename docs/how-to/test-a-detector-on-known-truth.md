@@ -123,11 +123,11 @@ print(f"false alarms: {len(false)}")
 ```
 
 ```text
-planted at row 1000: found at row 1116, 116 rows later
-planted at row 2000: found at row 2183, 183 rows later
-planted at row 3000: found at row 3186, 186 rows later
-planted at row 4000: found at row 4161, 161 rows later
-planted at row 5000: found at row 5210, 210 rows later
+planted at row 1000: found at row 1124, 124 rows later
+planted at row 2000: found at row 2172, 172 rows later
+planted at row 3000: found at row 3203, 203 rows later
+planted at row 4000: found at row 4162, 162 rows later
+planted at row 5000: found at row 5222, 222 rows later
 false alarms: 0
 ```
 

@@ -922,8 +922,9 @@ impl Spectral {
     }
 
     /// Hold the blocks to the budget: past a thinning one, adjacent closed
-    /// blocks merge in pairs, the younger turned once to the older's
-    /// origin, and the cadence doubles; past a refusing one, the overrun
+    /// blocks merge in pairs from the newest back, the younger turned once
+    /// to the older's origin, an odd oldest one dropped, and the cadence
+    /// doubles; past a refusing one, the overrun
     /// is recorded and the open block takes every row after it. Whether
     /// any merged.
     fn enforce(win: &mut SpectralWindow, cfg: &SpectralCfg) -> bool {
@@ -942,13 +943,18 @@ impl Spectral {
             crate::WindowBudget::Refuse(_) => {}
             crate::WindowBudget::Thin(_) => {
                 while bytes(win) as f64 > limit && win.blocks.len() > 2 {
+                    // Paired from the newest closed block back, as the
+                    // ring keeps its newest snapshot and every second one
+                    // before it: with an odd count the oldest block's start
+                    // is the one not kept, so its rows leave (the total is
+                    // written afresh after).
                     let open = win.blocks.pop_back().expect("a block");
                     let mut merged = std::collections::VecDeque::new();
-                    while let Some(mut a) = win.blocks.pop_front() {
-                        if let Some(b) = win.blocks.pop_front() {
+                    while let Some(b) = win.blocks.pop_back() {
+                        if let Some(mut a) = win.blocks.pop_back() {
                             merge(&mut a, &b, cfg);
+                            merged.push_front(a);
                         }
-                        merged.push_back(a);
                     }
                     merged.push_back(open);
                     win.blocks = merged;

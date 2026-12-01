@@ -636,6 +636,10 @@ impl AnyModel {
             AnyModel::Bocpd(m) if m.warming() => OwnWait::Seeding,
             AnyModel::Kalman(m) if m.sizing() => OwnWait::Seeding,
             AnyModel::Deco(m) if m.warming() => OwnWait::Seeding,
+            // A level still short of the floor on its own weight, the rows
+            // it learned since the standardiser was warm: its warm-up, as
+            // before it had a value (`weight_sum`, every row's, is past it).
+            AnyModel::Deco(m) if m.level_short() => OwnWait::Seeding,
             // A `holt` heuristic start holding a target's first rows.
             AnyModel::Holt(m) if m.starting() => OwnWait::Seeding,
             // `garch`'s start and `dcc`'s, its margins' and its own, wait two

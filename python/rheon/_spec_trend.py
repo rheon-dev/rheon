@@ -130,7 +130,7 @@ def holt(
         initial states to them as statsmodels' ``initialization_method=
         "heuristic"`` does, then learns those rows from those states; they
         are withheld as ``below_warm_rows``. Its line is fitted against the
-        rows' clocks, so its trend is per clock unit as everywhere else;
+        rows' clocks, so its trend is per unit of the clock as everywhere else;
         statsmodels fits it against the row index, a trend per row. Its
         moving average and phase means are over a season of rows, which is
         a season of the clock only at one row a bucket: with a season the
@@ -141,14 +141,14 @@ def holt(
         of trend high. With several targets the reason can stand beside a
         fitted target's prediction while another still holds.
     ``initial_level``, ``initial_trend``, ``initial_seasonal``
-        The known start's states, the state one step before the first row
-        (a season's bucket, or without a season one clock unit, a second on
-        a temporal clock, not one row): a number per target (or one number
-        for one target), ``initial_trend`` per clock unit where
-        statsmodels' is per row; the seasonal values a list of ``m`` per
-        target (or one list), phase 0 first. On a clock column phase 0 is at
-        the epoch (0 on a number clock), or Monday 1970-01-05 where the
-        period is a whole number of weeks, as :func:`rheon.ops.fourier`
+        The known start's states, the state one step before the first row (a
+        season's bucket, or without a season one unit of the clock, a second
+        on a temporal clock, not one row): a number per target (or one
+        number for one target), ``initial_trend`` per unit of the clock
+        where statsmodels' is per row; the seasonal values a list of ``m``
+        per target (or one list), phase 0 first. On a clock column phase 0
+        is at the epoch (0 on a number clock), or Monday 1970-01-05 where
+        the period is a whole number of weeks, as :func:`rheon.ops.fourier`
         anchors its terms, so one pattern means the same hours for every
         group; without one it is the first row's.
     ``max_state_bytes``

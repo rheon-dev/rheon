@@ -197,8 +197,11 @@ def spec(kind: str, **kw: Any) -> dict:
         # Its start opened inside the stream, so a restart has a start to
         # fit again: the default bound is not reached in 400 rows.
         # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold
-        # at the default max_se.
+        # at the default max_se. Differenced once: the target's level, with
+        # no feature of ones, is a root near 1 to an AR(1), held until its
+        # interval `phi ± 2 se` is inside the region.
         a["max_se"] = 1e3
+        a["order"] = (1, 1, 0)
     a.update(kw)
     a = {k: v for k, v in a.items() if v is not None}
     build = getattr(rp.spec, builder)
