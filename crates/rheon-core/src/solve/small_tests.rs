@@ -876,3 +876,77 @@ fn a_definite_solve_keeps_its_space_to_the_kept_order_and_reads_each_pivot_at_it
         assert_eq!(solves.len(), want, "order {k}");
     }
 }
+
+/// Review 584 (M9-12): **the unfused column loop is its arithmetic, at
+/// every order it can take**, which no CI runner reaches: x86-64 with AVX2
+/// takes the lanes from 13, arm64 the fused loop to 15 and the lanes from
+/// 16, and only a CPU without both (or another architecture) the unfused
+/// one. Called directly at every order from 13 to 64 against the
+/// left-looking factor written longhand -- each entry `a − Σ_c (−l_jc) l_ic`
+/// in `c = 0, 1, ...`, a product and a sum rounded apart, then the pivot's
+/// root and the column times its reciprocal -- to the bit; and a pivot
+/// refused at the first, a middle and the last column and each side of the
+/// batch of eight, at the column faer's own refusal names.
+#[test]
+fn the_unfused_column_loop_is_its_arithmetic_at_every_order() {
+    let longhand = |a: &Mat<f64>| -> (Mat<f64>, Result<(), usize>) {
+        let n = a.nrows();
+        let mut l = Mat::from_fn(n, n, |i, j| if i >= j { a[(i, j)] } else { 0.0 });
+        for j in 0..n {
+            for i in j..n {
+                let mut acc = l[(i, j)];
+                for c in 0..j {
+                    acc = (-l[(j, c)]) * l[(i, c)] + acc;
+                }
+                l[(i, j)] = acc;
+            }
+            let pivot = l[(j, j)];
+            if pivot.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+                return (l, Err(j));
+            }
+            let root = pivot.sqrt();
+            if root == 0.0 || !root.is_finite() {
+                return (l, Err(j));
+            }
+            let inv = root.recip();
+            for i in j..n {
+                l[(i, j)] *= inv;
+            }
+        }
+        (l, Ok(()))
+    };
+    let mut s = 43u64;
+    for n in SMALL + 1..=COLS {
+        let mut drawn: Vec<(String, Mat<f64>)> = Vec::new();
+        for cond in [1.0, 1e8, 1e16] {
+            drawn.push((format!("cond {cond:e}"), spd(n, cond, &mut s)));
+        }
+        let mut at = vec![0, n / 2, n - 1, 7, 8];
+        at.retain(|&j| j < n);
+        for j in at {
+            let mut a = spd(n, 1e3, &mut s);
+            a[(j, j)] = -1.0;
+            drawn.push((format!("negative pivot at {j}"), a));
+        }
+        for (what, a) in drawn {
+            let m = Mat::from_fn(n, n, |i, j| if i >= j { a[(i, j)] } else { 0.0 });
+            let (want, want_r) = longhand(&m);
+            let mut l = m.clone();
+            let got_r = super::llt_cols::<false>(l.as_mut().try_as_col_major_mut().unwrap());
+            assert_eq!(got_r, want_r, "order {n}, {what}");
+            let upto = want_r.err().unwrap_or(n);
+            for j in 0..upto {
+                for i in j..n {
+                    assert_eq!(
+                        l[(i, j)].to_bits(),
+                        want[(i, j)].to_bits(),
+                        "order {n}, {what}: ({i}, {j})"
+                    );
+                }
+            }
+            if let Err(j) = got_r {
+                assert_eq!(faer_seq(&m).1, Err(j), "order {n}, {what}: faer's refusal");
+            }
+        }
+    }
+}

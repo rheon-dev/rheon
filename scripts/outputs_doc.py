@@ -860,7 +860,7 @@ OPTIONAL: list[tuple[str, str]] = [
         "[Warm-up gates](MODELS.md#warm-up-gates)",
     ),
     (
-        "`emit_robust_se` (with optional `robust_se_types`, `\"hc0\"` and `\"hc2\"`), "
+        '`emit_robust_se` (with optional `robust_se_types`, `"hc0"` and `"hc2"`), '
         "`ewridge`'s, `rls`'s and `huber`'s",
         "[Can its t be trusted?](DIAGNOSTICS.md#can-its-t-be-trusted)",
     ),

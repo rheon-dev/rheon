@@ -438,9 +438,7 @@ def test_ewridge_evidence_matches_sklearn_bayesian_ridge_50_seeds():
         def_c.append(float(np.max(np.abs(got["c_def"][idx] - want_def))))
         def_s.append(float(abs(got["s_def"][idx] - centred_std(br_def, std_def[0], n_tr))))
 
-        br_ml2 = CentredBayesianRidge(alpha_1=1e-6 - 0.5, tol=1e-14, max_iter=5000).fit(
-            x_tr, y_tr
-        )
+        br_ml2 = CentredBayesianRidge(alpha_1=1e-6 - 0.5, tol=1e-14, max_iter=5000).fit(x_tr, y_tr)
         _, std_ml2 = br_ml2.predict(x_te, return_std=True)
         want_ml2 = np.concatenate([[br_ml2.intercept_], br_ml2.coef_])
         ml2_c.append(float(np.max(np.abs(got["c_ml2"][idx] - want_ml2))))
