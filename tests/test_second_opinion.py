@@ -5301,7 +5301,8 @@ def test_kalmans_square_root_at_a_vague_prior_is_statsmodels_exact_diffuse_filte
     closed form, which shares no arithmetic with the square root's update:
     unstandardized, ``P`` in units of the noise, ``R = 1/w``, the drift
     ``(ln 2 / coef_half_life)**2`` a row over the stream's EW mean weight,
-    three features of unlike means and scales. The one-step predictions after the diffuse rows agree to 3.3e-13
+    three features of unlike means and scales. The one-step predictions
+    after the diffuse rows agree to 3.3e-13
     of their size under drift and 9.7e-15 without (measured 2026-11-20),
     each recursion's rounding a few units of ``u`` a row amplified by the
     posterior's condition; held to 1e-11. The covariance form at the same
