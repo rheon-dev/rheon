@@ -285,6 +285,19 @@ fn same(a: f64, b: f64) -> bool {
     a == b || (a.is_nan() && b.is_nan())
 }
 
+/// The degrees of freedom of a Bartlett long-run variance of the centred
+/// series `s` at bandwidth `gamma`, written out: `2T / ((κ − 1) + 4 Σ_{l <
+/// γ} (1 − l/γ)²)`, `κ` the series' kurtosis.
+fn bartlett_dof(s: &[f64], gamma: usize) -> f64 {
+    let t = s.len() as f64;
+    let m2 = s.iter().map(|v| v * v).sum::<f64>() / t;
+    let m4 = s.iter().map(|v| v.powi(4)).sum::<f64>() / t;
+    let lags: f64 = (1..gamma)
+        .map(|l| (1.0 - l as f64 / gamma as f64).powi(2))
+        .sum();
+    2.0 * t / (m4 / (m2 * m2) - 1.0 + 4.0 * lags)
+}
+
 /// A correlated Gaussian pair, by Box-Muller from a `SplitMix64`.
 struct Normals(SplitMix64);
 
@@ -2029,12 +2042,22 @@ fn the_sequential_detector_is_its_definition() {
                     }
                     let level = CorrChange::corr_of(&hist, m, a, bb);
                     let sd = CorrChange::long_run_sd(&hist, a, bb, bw);
-                    let rho = CorrChange::corr_of(&rows, rows.len(), a, bb);
+                    // The critical value raised for `sd`'s own uncertainty:
+                    // the supremum law mixed over its scale at the degrees
+                    // of freedom of the influence series it is read from.
+                    let mut xi = Vec::new();
+                    assert!(CorrChange::influence_into(&hist, a, bb, false, &mut xi));
+                    let infl =
+                        crate::boundary::sup_inflation(bartlett_dof(&xi[..m], bw), 0.05 / 3.0);
+                    // A correlation of `k` rows bounded by their resolution.
+                    let cap = 1.0 - 0.5 / rows.len() as f64;
+                    let rho = CorrChange::corr_of(&rows, rows.len(), a, bb).clamp(-cap, cap);
                     let r = (info / (m as f64 - 3.0).sqrt())
                         * (rho.atanh() - level.atanh()).abs()
                         * (1.0 - level * level)
                         / sd
-                        / w;
+                        / w
+                        / infl;
                     if r.is_finite() && (best.is_nan() || r > best) {
                         (best, at) = (r, (a, bb));
                     }
@@ -2044,10 +2067,20 @@ fn the_sequential_detector_is_its_definition() {
             want[1] = crit;
             want[2] = f64::from(best > crit);
             if best > crit {
-                let last = CorrChange::corr_of(&mon, mon.len(), at.0, at.1);
+                // Each prefix's correlation as the detector reads it: none
+                // of three rows or fewer, each bounded by its resolution.
+                let prefix = |j: usize| {
+                    let cap = 1.0 - 0.5 / j as f64;
+                    if j > 3 {
+                        CorrChange::corr_of(&mon, j, at.0, at.1).clamp(-cap, cap)
+                    } else {
+                        f64::NAN
+                    }
+                };
+                let last = prefix(mon.len());
                 let (mut top, mut k_hat) = (f64::NEG_INFINITY, 0);
                 for j in 1..=mon.len() {
-                    let s = j as f64 * (CorrChange::corr_of(&mon, j, at.0, at.1) - last).abs();
+                    let s = j as f64 * (prefix(j) - last).abs();
                     if s.is_finite() && s > top {
                         (top, k_hat) = (s, j);
                     }
@@ -2193,7 +2226,8 @@ fn the_scalar_sequential_detector_is_its_definition() {
             }
             let b = k / tf;
             let w = (1.0 + b) * (b / (1.0 + b)).powf(0.1);
-            let want = ((k / tf.sqrt()) * (mean - level) / var.sqrt()).abs() / w;
+            let infl = crate::boundary::sup_inflation(bartlett_dof(&v, bw), 0.05);
+            let want = ((k / tf.sqrt()) * (mean - level) / var.sqrt()).abs() / w / infl;
             assert!(
                 (got[0] - want).abs() <= 1e-9 * (1.0 + want),
                 "row {i}: {} against {want}",
