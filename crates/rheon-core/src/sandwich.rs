@@ -522,7 +522,9 @@ impl Sandwich {
     /// the same order, and the same bits, with the sums read once rather than
     /// twice. The row's `z` and `u` are written into buffers the thread
     /// keeps, and `u` goes on to the ring in the buffer of the score it
-    /// pushes out, so a row allocates nothing once the ring is full.
+    /// pushes out, so a row allocates nothing for the ring once it is full
+    /// (under `robust_se_types` the row's active `z` and the leverage's
+    /// solve each take a vector a row).
     pub fn update(&mut self, x: &[f64], e: f64, lam: f64, w: f64) {
         if !(e.is_finite() && w > 0.0 && x.len() == self.k && x.iter().all(|v| v.is_finite())) {
             return self.age(lam);

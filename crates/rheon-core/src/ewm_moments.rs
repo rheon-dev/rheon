@@ -192,7 +192,9 @@
 //! # The standard error
 //!
 //! Under `emit_se`, each term `θ` has `se_θ`, its delta-method standard error at
-//! Kish's effective size: `sqrt(r_2 · E[IF²])`, `IF` the term's influence
+//! Kish's effective size, for rows drawn independently (on a serially
+//! dependent stream it is too small: by `√((1 + φ)/(1 − φ))` for an AR(1)'s
+//! mean, 2 at `φ = 0.6`): `sqrt(r_2 · E[IF²])`, `IF` the term's influence
 //! function as a polynomial in the legs' deviations `d`. For a central
 //! moment `IF = d^a − μ_a − Σ_j a_j μ_{a−e_j} d_j`; a standardized moment's
 //! and a cumulant's follow by the chain rule, a raw moment's is

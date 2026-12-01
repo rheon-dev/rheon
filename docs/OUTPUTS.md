@@ -466,7 +466,7 @@ Under `emit_se=True`, it also writes:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `se_var` | `f64` | the term's delta-method standard error at Kish's effective number of rows, after every term and in the same order | where its term is null, and where the error keeps no digit |
+| `se_var` | `f64` | the term's delta-method standard error at Kish's effective number of rows, for rows drawn independently (on a serially dependent stream it is too small: by `sqrt((1 + φ)/(1 − φ))` for an AR(1)'s mean), after every term and in the same order | where its term is null, and where the error keeps no digit |
 
 ## `pca`
 

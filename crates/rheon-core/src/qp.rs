@@ -52,7 +52,8 @@ enum BoundState {
     Fixed,
 }
 
-/// Reusable scratch buffers for [`solve_qp`] and [`solve_ridge_qp`], avoiding
+/// Reusable scratch buffers for [`solve_qp`] and [`solve_ridge_qp`] (the
+/// singular subproblem's path allocates its own a call), avoiding
 /// per-solve heap allocations on the streaming path.
 #[derive(Debug, Clone, Default)]
 pub struct QpWork {

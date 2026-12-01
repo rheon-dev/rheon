@@ -112,7 +112,10 @@ def ewm_moments(
         ``skew``'s and ``kurtosis``'s.
     ``emit_se``
         Also emit each term's standard error, ``se_<term>``. The state then
-        keeps the moments to twice each term's order. Default ``False``.
+        keeps the moments to twice each term's order. The error is for rows
+        drawn independently: on a serially dependent stream it is too small,
+        by ``sqrt((1 + phi) / (1 - phi))`` for the mean of an AR(1) at
+        ``phi`` (2 at 0.6). Default ``False``.
     ``lag_tolerance``
         How far before ``t - k`` the row a clock lag ``k`` pairs with may
         sit, in clock units, or a duration on a temporal clock. The

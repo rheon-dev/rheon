@@ -1030,9 +1030,16 @@ rows past the cutoff.
 `kalman`:**
 
 - **`emit_cooks_distance`** writes `cooks_distance_<t>`: online Cook's (1977)
-  distance `(v² / (p · s²)) · (h / (1 + h))` with `p` parameters, adding zero
-  bytes to state. Run once with no ridge, it matches statsmodels'
-  `OLSInfluence.cooks_distance` at the last row of the prefix.
+  distance `w e² h / ((1 + h) · p · s²)`, `e` the row's out-of-sample
+  residual, `h` its leverage and `p` the fit's free parameters (each
+  equality constraint fixes one), which is `v² h / (p s²)` in the recursive
+  residual `v = e / sqrt(1 + h)`. `s²` is `Σ ω v² / Σ ω`, the spread of a
+  unit-weight row under the importance weights (statsmodels' WLS divides
+  the same sum by `n − k`, which differs by the mean weight and, under
+  decay, by the weight over the row count). It adds two numbers a slot to
+  the state (16 bytes). A row of weight 0 is scored as a unit-weight
+  candidate: predicted and not learned. Run once with no ridge, it matches
+  statsmodels' `OLSInfluence.cooks_distance` at the last row of the prefix.
 - **`emit_dfbetas`** writes `dfbetas` as a `List(Float64)` laid out like `coef`
   (unnested as `dfbetas_<t>_<term>`): each coefficient's standardized shift
   from the row, in the caller's original units even under `standardize=True`.

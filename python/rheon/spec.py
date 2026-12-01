@@ -1158,8 +1158,11 @@ The diagnostics add, per slot:
    * - ``emit_cooks_distance``
      - ``cooks_distance_<slot>``
      - Online Cook's (1977) distance for the row against the fit before it,
-       ``(v**2 / (p * s**2)) * (h / (1 + h))`` where ``p`` is the parameter
-       count, sharing ``influence_half_life`` and adding zero bytes to state.
+       ``w * e**2 * h / ((1 + h) * p * s**2)``, ``e`` the out-of-sample
+       residual, ``h`` the row's leverage and ``p`` the fit's free parameters
+       (each equality constraint fixes one), sharing ``influence_half_life``
+       and adding 16 bytes a slot to the state. A row of weight 0 is scored
+       as a unit-weight candidate.
        Run once with no ridge it matches statsmodels' ``OLSInfluence.cooks_distance``
        at the last row of the prefix. ``ewridge``, ``rls`` and ``kalman`` only.
    * - ``emit_dfbetas``

@@ -248,7 +248,7 @@ model that only the new build has is listed as an addition and passes.
   `feature_ks_window_rows`/`feature_ks_recent_rows`; `rp.spec.realized`
   `lm_window` → `lm_window_rows` and `lm_beta` → `lm_alpha` (the significance, one minus the old confidence);
   `rp.spec.kalman` `alpha`/`beta`/`kappa` → `ukf_alpha`/`ukf_beta`/`ukf_kappa`;
-  `rp.spec.huber(huber_norm -> norm)`; `rp.spec.ewm_moments(se -> emit_se)`;
+  `rp.spec.huber(huber_norm -> norm)`;
   `ModelBank.vector_ar(stderr -> se)`; `rp.ops.ewm_profile(offset -> origin,
   buckets -> bins)`; `rp.corr.epps_invert(L -> lags)`;
   `rp.eval.classification_metrics`/`reliability_bins(n_bins -> bins)`;
@@ -640,8 +640,8 @@ model that only the new build has is listed as an addition and passes.
   clustering** (PLAN 517–525; all new options default off so existing outputs
   and schemas are unchanged):
   - **`ew_cov` uncentered covariance and Gaussian log-likelihood** (PLAN 517):
-    `assume_centered=True` emits uncentered `raw_cov` (RiskMetrics EWMA) and
-    `emit_loglik=True` emits Gaussian log-likelihood beside `mahal`, verified
+    `stats=["raw_cov"]` emits uncentered `raw_cov` (RiskMetrics EWMA) and
+    `stats=["loglik"]` emits Gaussian log-likelihood beside `mahal`, verified
     against `scikit-learn` and `scipy.stats.multivariate_normal.logpdf`.
   - **Window operators** (PLAN 518): `rp.ops.rolling_quantile` (exact windowed
     quantile with Polars `interpolation=`), `rp.ops.rolling_rank`, and
@@ -1298,7 +1298,7 @@ model that only the new build has is listed as an addition and passes.
   temporal clock), to a power, and reads it as a central, raw or
   standardized moment or a cumulant (`kind`), plug-in or unbiased to order
   4 (`bias`, each statistic's Polars default), with its standard error
-  under `se=True`, decayed or over `window_rows` or `window_size`. Skew,
+  under `emit_se=True`, decayed or over `window_rows` or `window_size`. Skew,
   kurtosis, cumulants, co-skewness, autocovariances and autocorrelations
   are its terms, read before each row from one bounded state, merged a row
   at a time by Pebay's update. Its fields are each term, `se_<term>` after
