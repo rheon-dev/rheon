@@ -1800,12 +1800,24 @@ pub struct BinCfg {
 /// 129).
 pub const DEFAULT_BUDGET_MIB: f64 = 256.0;
 
-/// Default warm-up rows for learning `n_bins` 1D bin edges: `ceil(n_bins / rho^2)`
-/// with `rho = 1 / sqrt(62.5)` (`ceil(62.5 * n_bins)`), bounding the quantile-edge
-/// rank standard error at `rho` of one bin width `1 / n_bins`. Equals `1_000` at
-/// `n_bins = 16`, `250` at `n_bins = 4`, and `4_000` at `n_bins = 64`.
+/// Default warm-up rows for learning `n_bins` 1D bin edges: the fewest
+/// rows `n` that put every quantile edge's rank standard error within
+/// `rho` of one bin width `1 / n_bins`. An edge at probability `q` read
+/// from `n` rows has rank error `sqrt(q (1 - q) / n)`, largest at the
+/// median edge (`q (1 - q) = 1/4`), so the condition is
+/// `n >= n_bins^2 / (4 rho^2)`. `rho^2 = 0.064` (`rho = 0.253`, a quarter of
+/// a bin) makes it `ceil(125 n_bins^2 / 32)`: `1_000` at `n_bins = 16`, the
+/// default every earlier release used there, `63` at 4 and `16_000` at 64
+/// (review 584, M7-5; the linear `ceil(62.5 n_bins)` it replaces bounded the
+/// outermost edge alone, and the median edge at `sqrt(n_bins / 250)` of a
+/// bin, half a bin at 64). A count of rows: under unequal weights an edge's
+/// precision follows Kish's size of those rows, which is below it.
 pub fn default_bin_warm_rows(n_bins: usize) -> usize {
-    n_bins.saturating_mul(125).div_ceil(2).max(n_bins)
+    n_bins
+        .saturating_mul(n_bins)
+        .saturating_mul(125)
+        .div_ceil(32)
+        .max(n_bins)
 }
 
 /// Default warm-up rows capped so the warm-up hold fits within `budget_bytes`

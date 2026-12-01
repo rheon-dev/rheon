@@ -91,9 +91,9 @@ mod any_model;
 pub use any_model::AnyModel;
 
 mod build;
-pub(crate) use build::init_rule;
 pub use build::{build_models, build_models_for, draw_group_hash};
 use build::{build_one_for, constraint, huber_scale_of, resid_window};
+pub(crate) use build::{default_bin_warm, init_rule};
 mod model_cfgs;
 use model_cfgs::read_floor;
 mod dist_fit_rows;

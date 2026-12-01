@@ -607,7 +607,8 @@ class TestDecayWeightsAndDraws:
         sd = math.sqrt(n * rate * (1.0 - rate))
         assert abs(explored - n * rate) < 5.0 * sd, explored
         p = pred["p_arm"].to_numpy()
-        assert set(np.round(p, 12)) <= {round(1 - epsilon + epsilon / 3, 12), round(epsilon / 3, 12)}
+        allowed = {round(1 - epsilon + epsilon / 3, 12), round(epsilon / 3, 12)}
+        assert set(np.round(p, 12)) <= allowed
         # A run of rows with no reward explores at the same rate.
         run = query.with_columns(
             pl.lit(None, dtype=pl.String).alias("action"), pl.lit(None, dtype=pl.Float64).alias("r")

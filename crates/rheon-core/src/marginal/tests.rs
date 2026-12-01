@@ -5614,15 +5614,28 @@ fn a_kept_lag_state_with_no_boundary_reads_the_old_way() {
 
 #[test]
 fn default_bin_warm_rows_matches_quantile_edge_se_formula() {
-    assert_eq!(crate::default_bin_warm_rows(4), 250);
-    assert_eq!(crate::default_bin_warm_rows(8), 500);
+    assert_eq!(crate::default_bin_warm_rows(4), 63);
+    assert_eq!(crate::default_bin_warm_rows(8), 250);
     assert_eq!(crate::default_bin_warm_rows(16), 1_000);
-    assert_eq!(crate::default_bin_warm_rows(64), 4_000);
-    assert_eq!(crate::default_bin_warm_rows(3), 188);
+    assert_eq!(crate::default_bin_warm_rows(64), 16_000);
+    assert_eq!(crate::default_bin_warm_rows(3), 36);
+    assert_eq!(crate::default_bin_warm_rows(1), 4);
+    // The condition it meets: the median edge's rank standard error,
+    // `sqrt(1/4 / n)` of probability, within 0.253 of a bin `1 / B`, and
+    // one row fewer would not meet it.
+    for b in [2usize, 3, 4, 7, 16, 33, 64] {
+        let n = crate::default_bin_warm_rows(b);
+        let se_in_bins = |n: usize| (0.25 / n as f64).sqrt() * b as f64;
+        assert!(se_in_bins(n) <= 0.064_f64.sqrt() + 1e-12, "{b}: {n}");
+        assert!(
+            n == b || se_in_bins(n - 1) > 0.064_f64.sqrt() - 1e-12,
+            "{b}: {n}"
+        );
+    }
 
     // Without tight cap, returns formula value; with tight cap, clamps safely >= n_bins.
     assert_eq!(crate::default_bin_warm_rows_capped(16, 4, 2, None), 1_000);
     let capped = crate::default_bin_warm_rows_capped(64, 10, 2, Some(64 * 1024));
-    assert!((64..4_000).contains(&capped), "got {capped}");
+    assert!((64..16_000).contains(&capped), "got {capped}");
     assert!(crate::margbins::hold_bytes(capped, 10, 2) <= 64 * 1024);
 }

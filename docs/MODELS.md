@@ -5548,9 +5548,10 @@ When `"mi"` or `"mi_mm"` is active, bin edges can be fixed upfront with
 `bin_edges` and `target_bin_edges` so MI is ready from the first row.
 Otherwise, edges are learned once from the initial warm-up sample under
 `bin_rule="quantile"` (the default) or `"fixed"`. The warm-up takes `bin_warm_rows` positive-weight rows or `bin_warm_span` clock
-units. By default `bin_warm_rows` is `max(ceil(62.5 * max(B_x, B_y)), 5 * B_x * B_y)`,
-bounding 1D quantile-edge relative error while averaging at least 5 rows per 2D
-cell, shrunk to `window_rows` under `window_rows` and capped to fit
+units. By default `bin_warm_rows` is `max(ceil(125 * max(B_x, B_y)² / 32), 5 * B_x * B_y)`,
+putting every 1D quantile edge's rank standard error within a quarter of a bin
+(`sqrt(q (1 − q) / n)`, largest at the median) while averaging at least 5 rows
+per 2D cell, shrunk to `window_rows` under `window_rows` and capped to fit
 `max_state_bytes`. While edges are
 warming up, MI fields are null with `withheld_reason = "below_warm_rows"`; once
 the warm-up completes, every buffered row is replayed into the joint tables

@@ -12,6 +12,7 @@ gives the same number a regression stump reports
 from __future__ import annotations
 
 import re
+import warnings
 
 import numpy as np
 import polars as pl
@@ -331,6 +332,36 @@ def test_bin_budget_sets_the_limit():
     with pytest.raises(ValueError, match=re.escape("over the bin_budget of 300 MiB")) as err:
         bank(bin_budget=300.0)
     assert "Increase bin_budget" in str(err.value)
+
+
+def test_a_default_warm_up_the_budget_cuts_says_so():
+    """The default ``bin_warm_rows`` puts every edge's rank standard error
+    within a quarter of a bin (``ceil(125 B^2 / 32)`` rows: 16,000 at 64
+    bins). Where the warm-up hold's budget cannot hold that many rows, the
+    default is cut to the rows it can, and the edges, which never move
+    again, are set from fewer: the bank says so once, naming the rows and
+    the median edge's error. An explicit ``bin_warm_rows`` past the budget
+    is refused instead (``test_bin_budget_sets_the_limit``)."""
+    features = [f"x{j}" for j in range(10)]
+    df = pl.DataFrame({f: np.zeros(4) for f in [*features, "y"]})
+
+    def run(**kw):
+        spec_ = rp.spec.marginal("m", targets=["y"], features=features, half_life=500.0, **kw)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            rp.ModelBank([spec_]).fit_predict(df)
+        return [str(w.message) for w in caught if "bin_warm_rows defaults" in str(w.message)]
+
+    said = run(bins=64, bin_budget=1.0)
+    assert len(said) == 1, said
+    assert "bin_warm_rows defaults to 16000 rows for 64 bins" in said[0]
+    assert "never move again" in said[0]
+    # The same bins under the default budget, or a default the budget holds:
+    # nothing to say.
+    assert run(bins=64) == []
+    assert run(bins=8, bin_budget=1.0) == []
+    # Given rows are the caller's: nothing to say.
+    assert run(bins=64, bin_warm_rows=500, bin_budget=1.0) == []
 
 
 @pytest.mark.parametrize("kw", [dict(bins=8), dict(bin_rule="fixed"), dict(bin_warm_rows=50)])
@@ -685,8 +716,9 @@ def test_bin_warm_rows_moves_the_edges_to_its_own_rows():
 
 
 def test_default_bin_warm_rows_scales_with_bins_and_preserves_default_16():
-    """Default bin_warm_rows is ceil(62.5 * B): 250 at B=4, 1000 at B=16 (bit-identical
-    to 2.0.0), 4000 at B=64, clamped when bin_budget would otherwise refuse it."""
+    """Default bin_warm_rows is ceil(125 * B**2 / 32), every edge's rank standard error
+    within a quarter of a bin: 63 at B=4, 1000 at B=16 (bit-identical to 2.0.0), 16000
+    at B=64, clamped when bin_budget would otherwise refuse it."""
     import json
 
     from rheon import _rheon as _native
@@ -698,9 +730,9 @@ def test_default_bin_warm_rows_scales_with_bins_and_preserves_default_16():
             "warm_rows"
         ]
 
-    assert warm_of(bins=4) == 250
+    assert warm_of(bins=4) == 63
     assert warm_of(bins=16) == 1000
-    assert warm_of(bins=64) == 4000
+    assert warm_of(bins=64) == 16000
     assert warm_of(bins=4, bin_warm_rows=77) == 77
 
     # Tight bin_budget clamps default warm-up for B=64 instead of refusing.
@@ -715,11 +747,11 @@ def test_default_bin_warm_rows_scales_with_bins_and_preserves_default_16():
     w_cap = json.loads(_native.resolved_defaults(_spec._json(spec_cap)))["model"]["bins"][
         "warm_rows"
     ]
-    assert 64 <= w_cap < 4000
+    assert 64 <= w_cap < 16000
 
-    # End-to-end: bins=4 freezes edges at row 250; bins=16 freezes edges at row 1,000.
+    # End-to-end: bins=4 freezes edges at row 63; bins=16 freezes edges at row 1,000.
     df = stream(n=1005, shape="threshold", seed=7)
-    assert list(pairs(df.head(249), bins=4, bin_warm_rows=None)["bin_edges"]) == []
-    assert len(list(pairs(df.head(250), bins=4, bin_warm_rows=None)["bin_edges"])) == 3
+    assert list(pairs(df.head(62), bins=4, bin_warm_rows=None)["bin_edges"]) == []
+    assert len(list(pairs(df.head(63), bins=4, bin_warm_rows=None)["bin_edges"])) == 3
     assert list(pairs(df.head(999), bins=16, bin_warm_rows=None)["bin_edges"]) == []
     assert len(list(pairs(df.head(1000), bins=16, bin_warm_rows=None)["bin_edges"])) == 15

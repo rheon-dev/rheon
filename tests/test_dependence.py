@@ -765,7 +765,7 @@ def test_fifty_seeds_dependence_oracles():
 
 
 def test_default_bin_warm_rows_scales_with_bins_and_cap():
-    """Default MI bin_warm_rows derives from max(ceil(62.5 * max(Bx, By)), 5 * Bx * By)
+    """Default MI bin_warm_rows derives from max(ceil(125 * max(Bx, By)**2 / 32), 5 * Bx * By)
     and clamps to fit max_state_bytes, while explicit overrides stay untouched."""
     import json
 
@@ -776,8 +776,8 @@ def test_default_bin_warm_rows_scales_with_bins_and_cap():
         spec = rp.spec.dependence("d", targets=["y"], features=["x"], **kw)
         return json.loads(_native.resolved_defaults(_spec._json(spec)))["derived"]["bin_warm_rows"]
 
-    assert resolved_warm(bins=4, target_bins=4) == 250
-    assert resolved_warm(bins=8, target_bins=8) == 500
+    assert resolved_warm(bins=4, target_bins=4) == 80
+    assert resolved_warm(bins=8, target_bins=8) == 320
     assert resolved_warm(bins=16, target_bins=16) == 1280
     assert resolved_warm(bins=4, target_bins=16) == 1000
     assert resolved_warm(bins=4, target_bins=4, bin_warm_rows=55) == 55
@@ -796,11 +796,11 @@ def test_default_bin_warm_rows_scales_with_bins_and_cap():
     ]
     assert 2 <= warm_cap < 5120
 
-    # End-to-end: bins=4 warms up at exactly 250 learned rows.
+    # End-to-end: bins=4 warms up at exactly 80 learned rows.
     rng = np.random.default_rng(123)
     x = rng.standard_normal(260)
     df = pl.DataFrame({"x": x, "y": x * x + 0.1 * rng.standard_normal(260)})
     s4 = rp.spec.dependence("d", targets=["y"], features=["x"], bins=4)
     out = rp.ModelBank([s4]).fit_predict(df)["d"].struct.unnest()
-    assert out["mi_x_y"][249] is None
-    assert out["mi_x_y"][250] is not None
+    assert out["mi_x_y"][79] is None
+    assert out["mi_x_y"][80] is not None

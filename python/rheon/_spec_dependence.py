@@ -132,7 +132,9 @@ def dependence(
     ``bin_warm_rows``
         Positive-weight rows held before bin edges are fixed and replayed into
         the joint tables (at least 2). Unset, defaults to
-        ``max(ceil(62.5 * max(B_x, B_y)), 5 * B_x * B_y)`` (shrunk to
+        ``max(ceil(125 * max(B_x, B_y)**2 / 32), 5 * B_x * B_y)``: every edge's
+        rank standard error within a quarter of a bin, and at least 5 rows
+        expected in each joint cell (shrunk to
         ``window_rows`` under ``window_rows`` and capped to fit
         ``max_state_bytes``). Mutually exclusive with ``bin_warm_span``.
     ``bin_warm_span``

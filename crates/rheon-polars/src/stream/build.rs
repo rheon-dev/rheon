@@ -16,6 +16,41 @@ const DEFAULT_BINS: usize = 16;
 /// estimator keeps 95% of the mean's efficiency on normal errors.
 pub(crate) const DEFAULT_BIN_HUBER_DELTA: f64 = 1.345;
 
+/// A `marginal`'s default `bin_warm_rows` and what cut it: the rows that put
+/// every bin edge's rank standard error within a quarter of a bin
+/// ([`rheon_core::default_bin_warm_rows`]), and the rows its warm-up hold
+/// fits in under the tighter of `bin_budget` and `max_state_bytes`.
+pub(crate) struct DefaultBinWarm {
+    pub(crate) wanted: usize,
+    pub(crate) capped: usize,
+    /// The bytes the hold had to fit in, where a budget was finite.
+    pub(crate) cap: Option<u64>,
+}
+
+/// [`DefaultBinWarm`] for `spec`, a `marginal` learning `n_bins` edges.
+pub(crate) fn default_bin_warm(
+    spec: &Spec,
+    n_bins: usize,
+    bin_budget: Option<crate::spec::Num>,
+) -> DefaultBinWarm {
+    let mib = bin_budget
+        .map(|n| n.0)
+        .unwrap_or(rheon_core::DEFAULT_BUDGET_MIB);
+    let mut cap = if mib.is_finite() && mib > 0.0 {
+        Some((mib * (1u64 << 20) as f64).floor() as u64)
+    } else {
+        None
+    };
+    if let Some(sb) = spec.effective_max_state_bytes() {
+        cap = Some(cap.map_or(sb, |c| c.min(sb)));
+    }
+    DefaultBinWarm {
+        wanted: rheon_core::default_bin_warm_rows(n_bins),
+        capped: rheon_core::default_bin_warm_rows_capped(n_bins, spec.k(), spec.m(), cap),
+        cap,
+    }
+}
+
 /// Deterministic 64-bit Philox slot coordinate for `spec` (`FixedState::default().hash_one(spec.name)`).
 pub fn draw_slot(spec: &Spec) -> u64 {
     use std::hash::BuildHasher;
@@ -845,23 +880,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                             if edges.is_some() {
                                 rheon_core::default_bin_warm_rows(n_bins)
                             } else {
-                                let mib = bin_budget
-                                    .map(|n| n.0)
-                                    .unwrap_or(rheon_core::DEFAULT_BUDGET_MIB);
-                                let mut cap = if mib.is_finite() && mib > 0.0 {
-                                    Some((mib * (1u64 << 20) as f64).floor() as u64)
-                                } else {
-                                    None
-                                };
-                                if let Some(sb) = spec.effective_max_state_bytes() {
-                                    cap = Some(cap.map_or(sb, |c| c.min(sb)));
-                                }
-                                rheon_core::default_bin_warm_rows_capped(
-                                    n_bins,
-                                    spec.k(),
-                                    spec.m(),
-                                    cap,
-                                )
+                                default_bin_warm(spec, n_bins, *bin_budget).capped
                             }
                         });
                         Some(Box::new(rheon_core::BinCfg {
