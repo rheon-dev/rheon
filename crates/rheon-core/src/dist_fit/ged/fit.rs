@@ -61,7 +61,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::super::start::{Likelihood, Start, kappa_after};
-use super::super::trusted::{self, Row, Trusted, dot, first_order_location, mat_vec, solve};
+use super::super::trusted::{
+    self, Row, Trusted, dot, first_order_location, mat_vec, solve, step_in_box,
+};
 use super::{expected_info, ln_scale_per_sigma, log_density, scores};
 use crate::special::{digamma, trigamma};
 
@@ -339,10 +341,12 @@ impl GedFit {
         // says how near a failed halving came to the row's value.
         let mut stationary = false;
         let mut last_loc_step = 0.0f64;
+        // Whether the location was held at a cusp the step crossed (below).
+        let mut cusp_held = false;
         for _ in 0..MAX_NEWTON {
             let hd = mat_vec(&prior, &delta(&cur));
             let gr = [0, 1, 2].map(|k| w * e.1[k] - hd[k]);
-            let mut free = [!fixed_loc, true, true];
+            let mut free = [!fixed_loc && !cusp_held, true, true];
             if (cur[2] <= NU_MIN && gr[2] <= 0.0) || (cur[2] >= NU_MAX && gr[2] >= 0.0) {
                 free[2] = false;
             }
@@ -353,7 +357,11 @@ impl GedFit {
                     m[i][j] += here[i][j];
                 }
             }
-            let Some(step) = solve(&m, &gr, free) else {
+            let (lo, hi) = (
+                [f64::NEG_INFINITY, f64::NEG_INFINITY, NU_MIN],
+                [f64::INFINITY, f64::INFINITY, NU_MAX],
+            );
+            let Some((step, _)) = step_in_box(&cur, &lo, &hi, free, |f| solve(&m, &gr, f)) else {
                 break;
             };
             let dec = dot(&step, &gr);
@@ -383,6 +391,17 @@ impl GedFit {
                 t *= 0.5;
             }
             if !moved {
+                // A step across the cusp of the row's own density (`ν ≤ 1`),
+                // which no halving finds an ascent along: the location's
+                // expected information is a poor model of a cusp, and its
+                // step can carry the location many scales off while the
+                // scale's would gain. The location is held where it stands
+                // and the rest taken to their maximum; the row's location
+                // score is then its first-order condition's (below).
+                if free[0] && cur[2] <= 1.0 && (y - cur[0]).abs() <= step[0].abs() {
+                    cusp_held = true;
+                    continue;
+                }
                 break;
             }
         }
@@ -402,7 +421,7 @@ impl GedFit {
         // score: the true term of the sum.
         let mut score = e.1;
         let on_cusp = cur[2] <= 1.0 && (y - cur[0]).abs() <= MIN_STEP * last_loc_step.abs();
-        if !stationary && on_cusp && w > 0.0 {
+        if (cusp_held || (!stationary && on_cusp)) && w > 0.0 {
             score[0] = first_order_location(&prior, &d, w);
         }
         // The trusted rows' curvature moves with the fit by its expectation
@@ -459,7 +478,7 @@ impl GedFit {
     /// Whether the state's numbers are of a shape and kind a fit can hold:
     /// a restored file's check.
     pub(in crate::dist_fit) fn sound(&self) -> bool {
-        (0.0..=1.0).contains(&self.kappa)
+        (0.0..=1.0 + 1e-12).contains(&self.kappa)
             && self.start.sound(3)
             && self.fit.as_ref().is_none_or(|f| {
                 (NU_MIN..=NU_MAX).contains(&f.theta[2])

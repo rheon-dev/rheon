@@ -329,3 +329,30 @@ fn a_row_learned_onto_its_cusp_adds_the_first_order_conditions_location_score() 
         "prior's pull {pull} vs the row's score {own}"
     );
 }
+
+/// The shape's Wald test of `ν = 2` from each side of its threshold,
+/// 3.8415, the statistic `(ν − 2)² / ([I⁻¹]_νν κ)` set by the Kish ratio,
+/// `[I⁻¹]_νν` by `crate::oracle`'s LU; the fit converged (no trusted score,
+/// all of the weight trusted).
+#[test]
+fn the_shapes_wald_test_is_judged_from_both_sides() {
+    let theta = [0.0, 0.2, 1.4];
+    let i = full(&info_at(1.0, &theta));
+    let flat: Vec<f64> = i.iter().flatten().copied().collect();
+    let inv = crate::oracle::solve(&flat, &[0.0, 0.0, 1.0])[2];
+    let mut g = GedFit::new();
+    g.fit = Some(GedState {
+        theta,
+        anchor: theta,
+        g_t: [0.0; 3],
+        c_t: [0.0; 6],
+        w_t: 1.0,
+    });
+    for (k, want) in [
+        (1.0 - 1e-9, GedStatus::Identified),
+        (1.0 + 1e-9, GedStatus::ShapeUnidentified),
+    ] {
+        g.kappa = (theta[2] - 2.0).powi(2) / (inv * WALD_95) * k;
+        assert_eq!(g.status(1.0, false), want, "{k}");
+    }
+}

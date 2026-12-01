@@ -642,3 +642,27 @@ fn a_heavy_tail_does_not_collapse_the_scale() {
         assert_eq!(m.withheld(0), None, "{seed}");
     }
 }
+
+/// The shape's joint Wald test from each side of its threshold, 5.1384: the
+/// statistic `sᵀ V⁻¹ s` set a hair under and over it by the Kish ratio, `V`
+/// the `(η, λ)` block of `I⁻¹` by `crate::oracle`'s LU.
+#[test]
+fn the_shapes_wald_test_is_judged_from_both_sides() {
+    let theta = [0.0, 0.1, 0.15, 0.3];
+    let i = full(&info_at(1.0, &theta));
+    let flat: Vec<f64> = i.iter().flatten().copied().collect();
+    let ce = crate::oracle::solve(&flat, &[0.0, 0.0, 1.0, 0.0]);
+    let cl = crate::oracle::solve(&flat, &[0.0, 0.0, 0.0, 1.0]);
+    let (vee, vel, vll) = (ce[2], 0.5 * (ce[3] + cl[2]), cl[3]);
+    let (eta, lam) = (theta[2], theta[3]);
+    let unit =
+        (vll * eta * eta - 2.0 * vel * eta * lam + vee * lam * lam) / (vee * vll - vel * vel);
+    let mut t = SkewTFit::new();
+    for (k, want) in [
+        (1.0 - 1e-9, TStatus::Identified),
+        (1.0 + 1e-9, TStatus::ShapeUnidentified),
+    ] {
+        t.kappa = unit / WALD2_95 * k;
+        assert_eq!(t.shape_status(&theta, false), want, "{k}");
+    }
+}

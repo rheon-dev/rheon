@@ -592,3 +592,28 @@ fn a_zero_weight_row_leaves_the_nig_fit_as_it_was() {
 }
 
 mod infinite;
+
+/// Scaling every weight changes nothing but the weights, down to weights
+/// whose squares are 0 in a double: every family's report under weights
+/// scaled by `2⁻⁶⁶⁴` (about `10⁻²⁰⁰`, a power of two, so each product is
+/// exact) is the unscaled report to the bit, its `n_eff` scaled with them.
+#[test]
+fn scaling_every_weight_to_ten_to_the_minus_two_hundred_changes_nothing_else() {
+    let scale = libm::ldexp(1.0, -664);
+    for family in DistFamily::ALL {
+        let c = DistFitCfg {
+            family,
+            decay: Decay::Halflife(300.0),
+            ..cfg()
+        };
+        let (mut a, mut b) = (DistFit::new(c.clone()).unwrap(), DistFit::new(c).unwrap());
+        let mut reported = 0;
+        for (y, d, w) in stream(1_500, 31) {
+            let (sa, sb) = (a.step(&[], &y, d, w), b.step(&[], &y, d, w * scale));
+            assert_eq!(bits(&sa), bits(&sb), "{family:?}");
+            assert_eq!(sb.n_eff, sa.n_eff * scale, "{family:?}");
+            reported += usize::from(sa.pred[0].is_finite());
+        }
+        assert!(reported > 100, "{family:?}: {reported}");
+    }
+}

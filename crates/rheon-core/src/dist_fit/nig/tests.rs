@@ -217,3 +217,25 @@ fn agrees_with_scipys_norminvgauss() {
         assert!((closed - mean).abs() < 1e-12 * mean.abs().max(1.0), "mean");
     }
 }
+
+/// A shortfall at a level a quantile is also asked at reads the quantile's
+/// solve: both the separate routes' to the bit, in either order.
+#[test]
+fn a_shared_levels_solve_is_each_routes_own() {
+    let th = theta_of(1.5, 0.5, 1.0, 2.0);
+    let g = Grid::of(&th);
+    for a in [0.01, 0.05, 0.5, 0.7] {
+        let mut l = Levels::of(&th);
+        let (q, es) = (l.ppf(a), l.lower_es(a));
+        let tq = ppf_tau(a, &g);
+        let want_q = th[0] + libm::exp(th[1]) * libm::sinh(tq);
+        let want_es = th[0] + libm::exp(th[1]) * g.integral(g.lo(tq), tq, libm::sinh) / a;
+        assert_eq!(
+            (q.to_bits(), es.to_bits()),
+            (want_q.to_bits(), want_es.to_bits())
+        );
+        let mut l = Levels::of(&th);
+        assert_eq!(l.lower_es(a).to_bits(), want_es.to_bits());
+        assert_eq!(l.ppf(a).to_bits(), want_q.to_bits());
+    }
+}

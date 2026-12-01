@@ -277,6 +277,7 @@ impl<const MEAN: bool> Family4 for JsuFamily<MEAN> {
     /// stream holds, and at `δ = ¼` it is about `e^{64}`.
     const LO: f64 = -1.386_294_361_119_890_6; // ln ¼
     const HI: f64 = 4.605_170_185_988_092; // ln 100
+    const LO_IS_LIMIT: bool = true;
 
     fn natural(phi: &Theta) -> Theta {
         Self::scipy(phi)

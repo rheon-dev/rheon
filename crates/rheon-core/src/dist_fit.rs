@@ -782,12 +782,12 @@ impl DistFit {
         }
         if let Some(th) = self.nig_natural(j) {
             if !(qs.is_empty() && es.is_empty()) {
-                let sweep = nig::Sweep::of(&th);
+                let mut levels = nig::Levels::of(&th);
                 for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                    *s = sweep.ppf(p);
+                    *s = levels.ppf(p);
                 }
                 for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                    *s = sweep.lower_es(a);
+                    *s = levels.lower_es(a);
                 }
             }
             slots[2] = libm::hypot(libm::exp(th[3]), th[2]);

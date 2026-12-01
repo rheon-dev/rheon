@@ -510,7 +510,58 @@ fn a_state_of_the_wrong_shape_is_refused() {
     let mut bad = m.clone();
     bad.t[0].fit.as_mut().unwrap().w_t = -1.0;
     assert!(DistFit::restore(&bad.state()).is_err());
+    // A number that is not one, anywhere a fit keeps one (M5-16): it would
+    // report not a number with no reason from then on.
+    for spoil in 0..6 {
+        let mut bad = m.clone();
+        let f = bad.t[0].fit.as_mut().unwrap();
+        match spoil {
+            0 => f.theta[1] = f64::NAN,
+            1 => f.anchor[0] = f64::INFINITY,
+            2 => f.g_t[2] = f64::NAN,
+            3 => f.c_t[4] = f64::NAN,
+            4 => bad.t[0].kappa = f64::NAN,
+            _ => bad.w_sum = f64::NAN,
+        }
+        assert!(DistFit::restore(&bad.state()).is_err(), "{spoil}");
+    }
     assert!(DistFit::restore(&m.state()).is_ok());
+}
+
+/// The tail's Wald test from each side of its threshold, 2.7055: the
+/// statistic `η² / ([I⁻¹]_ηη κ)` set at a hair under and a hair over it by
+/// the Kish ratio, `[I⁻¹]_ηη` by `crate::oracle`'s LU of the `(ln s, η)`
+/// block.
+#[test]
+fn the_tails_wald_test_is_judged_from_both_sides() {
+    let theta = [0.0, 0.3, 0.2];
+    let i = info_at(1.0, &theta);
+    let inv = crate::oracle::solve(&[i[3], i[4], i[4], i[5]], &[0.0, 1.0])[1];
+    let mut t = TFit::new();
+    for (k, want) in [
+        (1.0 - 1e-9, TStatus::Identified),
+        (1.0 + 1e-9, TStatus::ShapeUnidentified),
+    ] {
+        // η² / (inv κ) = 2.7055 / k
+        t.kappa = theta[2] * theta[2] / (inv * WALD_95) * k;
+        assert_eq!(t.shape_status(&theta), want, "{k}");
+    }
+}
+
+/// A history the decay ages under the smallest normal double is forgotten
+/// whole: the next row meets a fresh fit, its start's buffer included.
+#[test]
+fn a_history_aged_to_nothing_restarts_the_fit() {
+    let mut m = DistFit::new(cfg(20.0)).unwrap();
+    for y in t_rows(300, 3, 4, 0.0, 1.0) {
+        m.step(&[], &[Some(y)], 1.0, 1.0);
+    }
+    assert!(m.t[0].started());
+    let mut fresh = DistFit::new(cfg(20.0)).unwrap();
+    m.step(&[], &[Some(0.7)], 1e6, 1.0);
+    fresh.step(&[], &[Some(0.7)], 0.0, 1.0);
+    assert_eq!(m.t, fresh.t);
+    assert_eq!(m.fit, fresh.fit);
 }
 
 /// Learn `ys` at unit weights under the half-life `hl`, keeping the index

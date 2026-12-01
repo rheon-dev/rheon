@@ -174,6 +174,40 @@ pub(super) fn solve<const N: usize>(
     x.iter().all(|v| v.is_finite()).then_some(x)
 }
 
+/// A Newton step from `cur` in the box `[lo, hi]` by `solve` over the free
+/// coordinates: a coordinate at a bound that the step would carry out of
+/// the box is held there and the rest solved again (the active set of a
+/// projected Newton step). Holding a bound coordinate only where its
+/// gradient points out is not enough: where it is coupled to another, the
+/// joint step can carry it out while its own gradient points in, and the
+/// clamp then leaves a step in the other coordinate that no halving finds an
+/// ascent along. `None` where a solve fails or nothing is left free.
+pub(super) fn step_in_box<const N: usize>(
+    cur: &[f64; N],
+    lo: &[f64; N],
+    hi: &[f64; N],
+    mut free: [bool; N],
+    solve: impl Fn([bool; N]) -> Option<[f64; N]>,
+) -> Option<([f64; N], [bool; N])> {
+    for _ in 0..=N {
+        let s = solve(free)?;
+        let mut held = false;
+        for k in 0..N {
+            if free[k] && ((cur[k] <= lo[k] && s[k] < 0.0) || (cur[k] >= hi[k] && s[k] > 0.0)) {
+                free[k] = false;
+                held = true;
+            }
+        }
+        if !held {
+            return Some((s, free));
+        }
+        if !free.iter().any(|f| *f) {
+            return None;
+        }
+    }
+    None
+}
+
 /// The location score the first-order condition of a row's update picks,
 /// `[λW I(θ') d]_loc / w`, from the prior `λW I(θ')` and the step `d`: a
 /// stalled row's (see the module docs).
@@ -259,9 +293,19 @@ impl<const N: usize, const P: usize> Trusted<'_, N, P> {
         }
         axpy(self.c_t, row.w, &row.curvature);
         *self.w_t += row.w;
+        // A row whose score or curvature passes the float range (a value
+        // near the input's bound, at a weight near it) leaves sums no
+        // linearization can carry: they restart at the fit, as a far move's
+        // do, and the state stays finite.
+        let finite = self
+            .g_t
+            .iter()
+            .chain(self.c_t.iter())
+            .chain([&*self.w_t])
+            .all(|v| v.is_finite());
         let da: [f64; N] = std::array::from_fn(|k| theta[k] - self.anchor[k]);
         let radius2 = dot(&da, &mat_vec(&full::<N, P>(info), &da));
-        if !(radius2 <= TRUST_RADIUS2) {
+        if !finite || !(radius2 <= TRUST_RADIUS2) {
             self.restart(theta);
             return true;
         }

@@ -54,7 +54,17 @@
 //! start's rows make: the start's 95% region, `χ²_p(0.95) κ` per unit
 //! weight in the information's metric over its `p` free coordinates, inside
 //! the trust radius `0.2` over which the convergence check itself trusts
-//! that quadratic. Both are precisions of the estimate in hand, not counts
+//! that quadratic. For Johnson's SU and the normal inverse Gaussian, whose
+//! normal is a limit and not a point of their parameters, the maximum must
+//! also be off the tail's normal edge: one that runs there is that limit,
+//! no fit of the family to start from, and the start waits for more rows.
+//! So must Johnson's SU's off its other edge, `δ = ¼`, whose excess
+//! kurtosis of about `e⁶⁴` no sample bears: one there was a fit ten scales
+//! wide that no later row moved (the NIG's `ζ = 0.01` is a tail near
+//! Cauchy's, a member of the family that rows can hold). And both off the
+//! edges of their skew's box, past which each is its one-sided limit (the
+//! inverse Gaussian, the log-normal): a few rows that happened to look
+//! skewed once started a fit there that the rows after it did not move. Both are precisions of the estimate in hand, not counts
 //! of rows: a heavy tail, a short memory or unequal weights take more. A
 //! start inside the first but not the second (35 rows of a skewed t, its
 //! skew's region still as wide as its range) carried the error of its
@@ -77,7 +87,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::trusted::{CHI2_95, TRUST_RADIUS2, dot, full, solve};
+use super::trusted::{CHI2_95, TRUST_RADIUS2, dot, full, solve, step_in_box};
 
 /// The largest standard error of `ln scale` (and of the skewed t's skew)
 /// at which a start is taken.
@@ -128,6 +138,14 @@ pub(super) trait Likelihood<const N: usize, const P: usize> {
     fn cusp(&self, _y: f64, _theta: &[f64; N], _step_loc: f64) -> bool {
         false
     }
+    /// The shape coordinates with bounds that are limits of the family
+    /// rather than members of it, `(k, lower, upper)`: a maximum held at
+    /// such a bound is that limit, no fit of the family to start from. None
+    /// where every bound is a member (the t's `η = 0` is the normal itself,
+    /// its `η = 1` Cauchy's tail).
+    fn limit_edges(&self) -> Vec<(usize, bool, bool)> {
+        Vec::new()
+    }
 }
 
 /// The rows a start has buffered, and its last try's fit. See the module
@@ -170,7 +188,7 @@ impl Start {
     pub(super) fn sound(&self, n: usize) -> bool {
         self.rows
             .iter()
-            .all(|r| r[0].is_finite() && r[1].is_finite() && r[1] > 0.0)
+            .all(|r| r[0].is_finite() && r[1].is_finite() && r[1] >= 0.0)
             && (self.cand.is_empty() || self.cand.len() == n)
             && (self.cand.is_empty() || self.wait == 0)
             && self.cand.iter().all(|v| v.is_finite())
@@ -267,9 +285,18 @@ impl Start {
                     && !((theta[k] <= lo[k] && g[k] <= 0.0) || (theta[k] >= hi[k] && g[k] >= 0.0))
             });
             let m = full::<N, P>(&info).map(|r| r.map(|v| v * w));
-            let Some(step) = solve(&m, &g, free) else {
+            let Some((step, held)) = step_in_box(&theta, &lo, &hi, free, |f| solve(&m, &g, f))
+            else {
                 break;
             };
+            free = held;
+            if lik.limit_edges().into_iter().any(|(k, at_lo, at_hi)| {
+                !free[k] && ((at_lo && theta[k] <= lo[k]) || (at_hi && theta[k] >= hi[k]))
+            }) {
+                // The rows' maximum runs to an edge of the family's tail that
+                // is a limit of the family, not a fit of it: no start.
+                break;
+            }
             let dec = dot(&step, &g);
             if !dec.is_finite() {
                 break;

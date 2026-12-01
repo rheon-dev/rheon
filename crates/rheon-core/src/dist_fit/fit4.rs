@@ -1,11 +1,11 @@
 //! One target's fit of a four-parameter family for `dist_fit` (Johnson's SU,
 //! the normal inverse Gaussian): the weighted maximum likelihood of `θ =
-//! (loc, ln scale, θ₂, θ₃)`, stepped one row at a time, with the trusted-share
-//! convergence guard. The family supplies its log density and scores, its
-//! expected information, the row's curvature, its start at the normal's
-//! moments and the bounds of its tail coordinate `θ₃` ([`Family4`]); the
-//! scheme is the generalized error distribution's (`ged::fit`), in four
-//! coordinates.
+//! (c, ln σ, θ₂, θ₃)`, the mean (or the fixed location), the log standard
+//! deviation, the skew and the tail, stepped one row at a time, with the
+//! trusted-share convergence guard. The family supplies its log density and
+//! scores, its expected information, the first guess of its start and the
+//! bounds of its tail coordinate `θ₃` ([`Family4`]); the scheme is the
+//! generalized error distribution's (`ged::fit`), in four coordinates.
 //!
 //! **The start** (`start` has the scheme) waits, its rows buffered, until
 //! the score test below rejects the normal: before that the family's
@@ -13,9 +13,10 @@
 //! the normal limit), so there is nothing a start could be within noise of.
 //! It is then the maximum of the weighted likelihood of the buffered rows,
 //! from the family's start shape at their weighted median and median
-//! absolute deviation, taken once that maximum's own information pins `ln
-//! σ` to a standard error of at most 1/4 with the shape free: a precision,
-//! not a count. A start at the normal's moments and a fixed shape was
+//! absolute deviation, taken once that maximum is off the tail's normal
+//! edge, its own information pins `ln σ` to a standard error of at most 1/4
+//! with the shape free, and its 95% region lies inside the trust radius:
+//! precisions, not counts. A start at the normal's moments and a fixed shape was
 //! replaced: from a shape that far from a heavy sample's, the row
 //! recursion below did not arrive.
 //!
@@ -121,9 +122,18 @@ type Mat = [[f64; 4]; 4];
 
 /// What a four-parameter family supplies to [`Fit4`].
 pub(super) trait Family4 {
-    /// The tail coordinate `θ₃`'s bounds.
+    /// The tail coordinate `θ₃`'s bounds; `HI` is the normal's edge.
     const LO: f64;
     const HI: f64;
+    /// Whether `LO` is a limit of the family no sample bears rather than a
+    /// member of it: a start's maximum held there is no fit to start from.
+    const LO_IS_LIMIT: bool;
+    /// The skew coordinate `θ₂`'s bound, `|θ₂| ≤ SKEW`: past it the family
+    /// is all but its one-sided limit, the NIG's inverse Gaussian (`|b|/a =
+    /// tanh 10 = 1 − 4·10⁻⁹`), Johnson's SU's log-normal (`sinh` of `u/δ −
+    /// Ω` its exponential to `e^{−2(10 − |u|/δ)}`, `10⁻⁵` over `|u|/δ ≤ 4`),
+    /// and both edges are that limit, no member of the family.
+    const SKEW: f64 = 10.0;
     /// The family's own parameters at the stepped `θ`, as its density,
     /// quantile and shortfall read them: `θ` itself unless the family steps
     /// in other coordinates.
@@ -223,7 +233,9 @@ pub(super) fn solve(m: &Mat, b: &[f64; 4], free: [bool; 4]) -> Option<[f64; 4]> 
 fn free_at<F: Family4>(theta: &Theta, g: &[f64; 4], fixed_loc: bool) -> [bool; 4] {
     let t = theta[3];
     let held = (t <= F::LO && g[3] <= 0.0) || (t >= F::HI && g[3] >= 0.0);
-    [!fixed_loc, true, true, !held]
+    let k = theta[2];
+    let skew_held = (k <= -F::SKEW && g[2] <= 0.0) || (k >= F::SKEW && g[2] >= 0.0);
+    [!fixed_loc, true, !skew_held, !held]
 }
 
 /// The one-sided score test of the normal (the module docs) on the moments
@@ -288,10 +300,7 @@ impl<F: Family4> Likelihood<4, 10> for Likelihood4<F> {
     }
 
     fn shape_box(&self) -> (Theta, Theta) {
-        (
-            [0.0, 0.0, f64::NEG_INFINITY, F::LO],
-            [0.0, 0.0, f64::INFINITY, F::HI],
-        )
+        ([0.0, 0.0, -F::SKEW, F::LO], [0.0, 0.0, F::SKEW, F::HI])
     }
 
     fn guess(&self, loc: f64, sd: f64) -> Option<Theta> {
@@ -300,6 +309,10 @@ impl<F: Family4> Likelihood<4, 10> for Likelihood4<F> {
 
     fn pinned(&self, _theta: &Theta) -> Vec<[f64; 4]> {
         vec![[0.0, 1.0, 0.0, 0.0]]
+    }
+
+    fn limit_edges(&self) -> Vec<(usize, bool, bool)> {
+        vec![(2, true, true), (3, F::LO_IS_LIMIT, true)]
     }
 }
 
@@ -351,8 +364,8 @@ impl Fit4 {
         } else {
             (f64::NEG_INFINITY, f64::INFINITY)
         };
-        let lo = [l0, f64::NEG_INFINITY, f64::NEG_INFINITY, F::LO];
-        let hi = [h0, f64::INFINITY, f64::INFINITY, F::HI];
+        let lo = [l0, f64::NEG_INFINITY, -F::SKEW, F::LO];
+        let hi = [h0, f64::INFINITY, F::SKEW, F::HI];
         let (dec, p) = trusted::exact_box_decrement(&g, &info, &th, &lo, &hi)?;
         Some((dec, CHI2_95[p - 1] * w2 / w))
     }
@@ -436,7 +449,13 @@ impl Fit4 {
             let hd = mat_vec(&prior, &delta(&cur));
             let gr = [0, 1, 2, 3].map(|k| w * e.1[k] - hd[k]);
             let free = free_at::<F>(&cur, &gr, fixed_loc);
-            let Some(step) = solve(&metric, &gr, free) else {
+            let (lo, hi) = (
+                [f64::NEG_INFINITY, f64::NEG_INFINITY, -F::SKEW, F::LO],
+                [f64::INFINITY, f64::INFINITY, F::SKEW, F::HI],
+            );
+            let Some((step, _)) =
+                trusted::step_in_box(&cur, &lo, &hi, free, |f| solve(&metric, &gr, f))
+            else {
                 break;
             };
             let dec = dot(&step, &gr);
@@ -447,6 +466,7 @@ impl Fit4 {
             let mut moved = false;
             while t >= MIN_STEP {
                 let mut c = [0, 1, 2, 3].map(|k| cur[k] + t * step[k]);
+                c[2] = c[2].clamp(-F::SKEW, F::SKEW);
                 c[3] = c[3].clamp(F::LO, F::HI);
                 if let Some(ec) = F::eval(y, &c) {
                     let v = value(ec.0, &c);
@@ -512,8 +532,8 @@ impl Fit4 {
             (f64::NEG_INFINITY, f64::INFINITY)
         };
         let bounds = (
-            [l0, f64::NEG_INFINITY, f64::NEG_INFINITY, F::LO],
-            [h0, f64::INFINITY, f64::INFINITY, F::HI],
+            [l0, f64::NEG_INFINITY, -F::SKEW, F::LO],
+            [h0, f64::INFINITY, F::SKEW, F::HI],
         );
         if trusted::converged_in(
             &st.g_t, st.w_t, &st.info, w_sum, self.kappa, &st.theta, &bounds,
@@ -527,13 +547,13 @@ impl Fit4 {
     /// Whether the state's numbers are of a shape and kind a fit can hold:
     /// a restored file's check.
     pub(super) fn sound<F: Family4>(&self) -> bool {
-        (0.0..=1.0).contains(&self.kappa)
+        (0.0..=1.0 + 1e-12).contains(&self.kappa)
             && self.s3.is_finite()
             && self.s4.is_finite()
-            && self.s4 >= 0.0
             && self.start.sound(4)
             && self.fit.as_ref().is_none_or(|f| {
                 (F::LO..=F::HI).contains(&f.theta[3])
+                    && (-F::SKEW..=F::SKEW).contains(&f.theta[2])
                     && f.w_t >= 0.0
                     && f.theta
                         .iter()

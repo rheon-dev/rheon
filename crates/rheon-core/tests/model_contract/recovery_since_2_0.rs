@@ -75,31 +75,91 @@ fn dcc_recovers_from_bounded_extremes() {
     stays_finite_over(&bounded_script(2), || Dcc::new(dcc_cfg()).unwrap());
 }
 
+/// `dist_fit` forgets under its half-life, so it owes the clean twin's fit
+/// once the rows at the bound have decayed, every family (PLAN 584
+/// M5-12c): a fourth moment held as `d⁴`, which overflowed for good past
+/// about `10⁷⁷`, passed the weaker form, finite and learning. Over the
+/// script's last 1,000 rows the fit as it stands (`loc`, `scale` and the
+/// family's shape, read whether or not the row reports them) is the twin's
+/// to a part in a million (Johnson's SU's and the NIG's own fit aside: while
+/// their shape test does not reject the normal they report the normal's,
+/// and a fit the bound's rows drove to the edges of their shape stays there
+/// meanwhile), and a slot both report agrees as closely. A verdict read
+/// from a statistic at its bound can fall either side on two fits a
+/// rounding apart, so a slot one withholds and the other reports is not
+/// held, but it is rare.
 #[test]
 fn dist_fit_recovers_from_bounded_extremes() {
-    stays_finite_over(&bounded_script(3), || DistFit::new(dist_fit_cfg()).unwrap());
-}
-
-#[test]
-fn dist_fit_nig_recovers_from_bounded_extremes() {
-    stays_finite_over(&bounded_script(3), || {
-        DistFit::new(DistFitCfg {
-            family: DistFamily::Nig,
-            ..dist_fit_cfg()
-        })
-        .unwrap()
-    });
-}
-
-#[test]
-fn dist_fit_johnsonsu_recovers_from_bounded_extremes() {
-    stays_finite_over(&bounded_script(3), || {
-        DistFit::new(DistFitCfg {
-            family: DistFamily::JohnsonSu,
-            ..dist_fit_cfg()
-        })
-        .unwrap()
-    });
+    // Johnson's SU's and the NIG's shape test reads the fourth moment, which
+    // a row at the bound at a weight at the bound holds for as long as its
+    // fourth power takes to decay (`bounded_script_for_order`).
+    let rows = bounded_script_for_order(1, 4);
+    let n = rows.len();
+    for family in DistFamily::ALL {
+        let build = || {
+            DistFit::new(DistFitCfg {
+                family,
+                ..dist_fit_cfg()
+            })
+            .unwrap()
+        };
+        let (mut model, mut twin) = (build(), build());
+        let (mut seen, mut split) = ([false, false], 0);
+        for (i, r) in rows.iter().enumerate() {
+            let d = if seen[0] { 1.0 } else { 0.0 };
+            seen[0] = true;
+            let a = model.step(&r.x, &r.y, d, r.w);
+            assert!(a.n_eff.is_finite(), "{family:?}: n_eff at row {i}");
+            assert!(a.pred.iter().all(|p| !p.is_infinite()), "{family:?}: row {i}");
+            if r.extreme {
+                continue;
+            }
+            let d = if seen[1] { 1.0 } else { 0.0 };
+            seen[1] = true;
+            let b = twin.step(&r.x, &r.y, d, r.w);
+            if i + 1000 < n {
+                continue;
+            }
+            let rel = |a: f64, b: f64| (a - b).abs() / (1.0 + b.abs());
+            // The shape in coordinates bounded at the normal's end: the t's
+            // `1/df`, Johnson's SU's `γ/δ` and `1/δ`, the NIG's `b/a` and
+            // `1/a` (`df`, `δ` and `a` run to infinity there).
+            let shape = |m: &DistFit| {
+                m.df(0)
+                    .map(|v| (1.0 / v, m.lambda(0).unwrap_or(0.0)))
+                    .or(m.nu(0).map(|v| (v, 0.0)))
+                    .or(m.johnson_su_shape(0).map(|(g, d)| (g / d, 1.0 / d)))
+                    .or(m.nig_shape(0).map(|(a, b)| (b / a, 1.0 / a)))
+            };
+            // Johnson's SU and the NIG read the normal's fit while their
+            // shape test does not reject it, whatever their own fit holds.
+            let own = !matches!(family, DistFamily::JohnsonSu | DistFamily::Nig);
+            if own {
+                let ((la, sa), (lb, sb)) = (model.params(0), twin.params(0));
+                assert!(
+                    rel(la, lb) <= 1e-6 && rel(sa, sb) <= 1e-6,
+                    "{family:?} row {i}: ({la}, {sa}) vs ({lb}, {sb}), shapes {:?} {:?}",
+                    shape(&model),
+                    shape(&twin)
+                );
+                match (shape(&model), shape(&twin)) {
+                    (Some((a0, a1)), Some((b0, b1))) => {
+                        assert!(rel(a0, b0) <= 1e-6 && rel(a1, b1) <= 1e-6, "{family:?} row {i}");
+                    }
+                    (None, None) => {}
+                    other => panic!("{family:?} row {i}: one started, one not: {other:?}"),
+                }
+            }
+            for (pa, pb) in a.pred.iter().zip(&b.pred) {
+                if pa.is_finite() && pb.is_finite() {
+                    assert!(rel(*pa, *pb) <= 1e-6, "{family:?} row {i}: {pa} vs {pb}");
+                } else if pa.is_nan() != pb.is_nan() {
+                    split += 1;
+                }
+            }
+        }
+        assert!(split < 200, "{family:?}: {split} slots split over 1,000 rows");
+    }
 }
 
 #[test]
@@ -519,3 +579,22 @@ fn random_cut_forest_recovers_from_bounded_extremes() {
     });
 }
 
+
+
+#[test]
+fn zz_ged_debug() {
+    let rows = bounded_script(1);
+    let mut a = DistFit::new(DistFitCfg { family: DistFamily::Ged, ..dist_fit_cfg() }).unwrap();
+    let mut seen = false;
+    let mut last = None;
+    for (i, r) in rows.iter().enumerate() {
+        let d = if seen { 1.0 } else { 0.0 };
+        seen = true;
+        a.step(&r.x, &r.y, d, r.w);
+        let st = a.nu(0).is_some();
+        if (st && last.is_none()) || i % 2000 == 0 || r.extreme {
+            eprintln!("{i}: ext {} y {:?} w {:e} params {:?} nu {:?} {:?}", r.extreme, r.y, r.w, a.params(0), a.nu(0), a.withheld(0));
+        }
+        if st { last = Some(i); }
+    }
+}

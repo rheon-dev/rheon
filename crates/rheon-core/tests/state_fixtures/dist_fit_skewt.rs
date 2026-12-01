@@ -22,7 +22,7 @@ pub const FIXTURE: crate::cases::Fixture = crate::cases::Fixture {
         92cbbfe24631dd6dbe4dcb3fef046c14029f2b92cbbfdf7da345c14146cb3fef1ffd44adb52a92cbbfdcd28a1e87fbee\
         cb3fef3ba6f58c848a92cbbfde0648c0b0d390cb4003a80a9d6bbd6d92cbbfe2bcb942b4963bcb3fef8f37e3816d7092\
         cbbfe1843ab5d26310cb3fefc769e9b9c35d92cbbfdd7aa822158a72cb3fdfe3a867bfc62392cbbfde74674730c400cb\
-        3ff0000000000000a463616e6494cbbfe037e954e300e4cbc0092e476cc30049cb0000000000000000cbbfefae147ae1\
+        3ff0000000000000a463616e6494cbbfe037e22f8362dfcbc0092e6716936d2ccb0000000000000000cbbfefae147ae1\
         47aea47761697400",
     x: &[
     ],

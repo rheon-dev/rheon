@@ -66,7 +66,7 @@ use super::start::{Likelihood, Start, kappa_after};
 use super::t_fit::TStatus;
 #[cfg(test)]
 use super::trusted::CHI2_95;
-use super::trusted::{self, Row, Trusted};
+use super::trusted::{self, Row, Trusted, step_in_box};
 
 /// `½χ²₁ + ½χ²₂`'s 0.95 quantile (by `scipy.optimize.brentq` on the two
 /// survival functions).
@@ -461,9 +461,13 @@ impl SkewTFit {
                 // the observed's excess on the diagonal, where it is larger
                 m_fish[i][i] += w * (o[i][i] - x[i][i]).max(0.0);
             }
-            let Some(step) =
-                chol_solve(&m_obs, &gr, free).or_else(|| chol_solve(&m_fish, &gr, free))
-            else {
+            let (lo, hi) = (
+                [f64::NEG_INFINITY, f64::NEG_INFINITY, 0.0, -LAM_MAX],
+                [f64::INFINITY, f64::INFINITY, ETA_MAX, LAM_MAX],
+            );
+            let Some((step, _)) = step_in_box(&cur, &lo, &hi, free, |f| {
+                chol_solve(&m_obs, &gr, f).or_else(|| chol_solve(&m_fish, &gr, f))
+            }) else {
                 break;
             };
             let dec = dot(&step, &gr);
@@ -553,7 +557,7 @@ impl SkewTFit {
     /// Whether the state's numbers are of a shape and kind a fit can hold:
     /// a restored file's check.
     pub(super) fn sound(&self) -> bool {
-        (0.0..=1.0).contains(&self.kappa)
+        (0.0..=1.0 + 1e-12).contains(&self.kappa)
             && self.start.sound(4)
             && self.fit.as_ref().is_none_or(|f| {
                 (0.0..=ETA_MAX).contains(&f.theta[2])
