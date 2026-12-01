@@ -5009,10 +5009,9 @@ Fisher scoring from a small grid, run to its rounding. The buffer is then
 replayed at the fit to build `H`.
 
 **A start reports only a recursion its rows identify.** The test is the
-condition itself, not a count of rows. The start first requires Kish
-effective sample size strictly above the number of series `k` and a
-positive definite `Q̄`: fewer effective rows than series, a series constant
-over them, or two the same are withheld. `Q̄` is judged by its conditioning,
+condition itself, not a count of rows. The start first requires a
+positive definite `Q̄`: a series constant over the rows, or two the same,
+are withheld. `Q̄` is judged by its conditioning,
 a condition number past `1 / (k ε)` refused, because a `Q̄` short of rank
 has an exact 0 eigenvalue that the factor computes with rounding of either
 sign. For learned parameters, the start also requires Kish effective sample size
@@ -5030,7 +5029,11 @@ default), the handoff uses conservative Bollerslev–Wooldridge QML sandwich
 standard errors (`max(H_kish⁻¹, H_kish⁻¹ J_kish H_kish⁻¹)`). Heavy-tailed
 innovations then wait for the extra rows their larger score variance requires,
 with `max_se ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076`,
-`SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608`, and `SE(ln(1 − P)) ≤ 2`. A start
+`SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608`, and `SE(ln(1 − P)) ≤ 2`. A
+persistence on its cap `1 − 10⁻⁴` is a bound the set holds at every step,
+so on it `1 − P` is not tested, by either path. A correlation level shift
+puts the optimum there, and the test withheld such fits at a
+likelihood-ratio statistic ten to ninety times its cut. A start
 that fails any check keeps its rows and fits again once as many new rows
 have come as it held: twice its rows while `max_state_bytes` holds them,
 then the latest rows the cap holds, the oldest leaving as each new one
@@ -5096,7 +5099,7 @@ for _ in range(20_000):
 z = np.array(rows)
 pl.DataFrame({"x": z[:, 0], "y": z[:, 1]}).write_parquet("z.parquet")
 
-# Fit it, a row at a time after the start of 500 rows.
+# Fit it, a row at a time after its start.
 model = rp.spec.dcc("c", targets=["x", "y"], margins="none", half_life="inf")
 bank = rp.ModelBank([model])
 bank.fit(pl.scan_parquet("z.parquet"))

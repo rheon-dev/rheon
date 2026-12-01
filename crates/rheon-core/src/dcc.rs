@@ -56,8 +56,9 @@
 //! half-life it floors at `1 − λ`, a tracking estimator whose targets and
 //! information forget at the same rate.
 //!
-//! **The start.** The stage's first `warm_rows` learned rows (500 by
-//! default), or the rows of its first `warm_span` of the clock (up to and
+//! **The start.** The stage's first `warm_rows` learned rows (by default
+//! [`default_dcc_warm_rows`], `max(64, next_power_of_two(2k))`, each later
+//! try on twice as many), or the rows of its first `warm_span` of the clock (up to and
 //! including the first at or past the span), are buffered and report no
 //! correlation; the targets are their weighted means, the parameters the
 //! batch quasi-likelihood's maximum over them with `Q_1 = Q̄` (projected
@@ -73,9 +74,22 @@
 //! the information there is positive definite; a buffer whose `Q̄` is not
 //! positive definite past its rounding (fewer rows than series, a series
 //! constant over them, or two the same: `dcc::mat::definite`) is withheld
-//! too. A fit that passes but is not at its optimum, the gain its projected
-//! Newton step predicts over `10⁻⁶` nats (the Newton decrement inside the
-//! set), is not stepped from either. A try that does not start keeps its
+//! too, and so is one whose learned parameters' Kish count is not above
+//! `k`. Its parameters must be localized: each asymptotic standard error at
+//! Kish's count at most `1 / (2 Φ⁻¹(0.9995)) ≈ 0.152` (`a`, `b`, and `δ g`
+//! for ADCC), the shock feedback `a + δ g` above 0, and the distance `1 −
+//! P` of the persistence from 1 told from 0 (`SE(P)/(1 − P) ≤ 2`). The
+//! default start, with neither `warm_rows` nor `warm_span` given, reads the
+//! same quantities from the Bollerslev-Wooldridge sandwich, the errors
+//! within half that bound and the feedback's relative error within `1 /
+//! Φ⁻¹(0.95)`, so heavy-tailed innovations wait for the rows their larger
+//! score variance needs. A persistence on its cap `1 − 10⁻⁴` is a bound the
+//! set holds at every step, so its distance is not tested there: a
+//! correlation level shift puts the optimum on it, and the test withheld
+//! such fits at a likelihood ratio ten to ninety times its cut. A fit that
+//! passes but is not at its optimum, the gain its projected Newton step
+//! predicts over `10⁻⁶` nats (the Newton decrement inside the set), is not
+//! stepped from either. A try that does not start keeps its
 //! buffer: the next waits for as many new rows as it held, so twice the
 //! rows while the cap holds them, and from then on the latest rows the
 //! cap holds, the oldest leaving as each new one comes ([`Dcc::dropped`]
@@ -89,7 +103,7 @@
 //! at most, 289 at a half-life of 100 rows, however many are buffered; a
 //! half-life must be several times the rows that tell the recursion from a
 //! constant correlation, or each try is a draw at the same odds. The GARCH
-//! margins buffer their own start first (2,000 rows by default, held to
+//! margins buffer their own start first (from 64 rows by default, held to
 //! their own test of a variance process), so with margins the correlation
 //! reports from the margins' start plus the stage's.
 //!
@@ -326,8 +340,9 @@ impl DccCfg {
         if self.warm_span.is_none() && self.warm_rows == 0 {
             return Err(format!(
                 "dcc: warm_rows must be at least 1, but it is 0. The start forms the targets \
-                 and fits the parameters on these rows. Set warm_rows to 1 or more; \
-                 {DCC_WARM_ROWS} is the default."
+                 and fits the parameters on these rows. Set warm_rows to 1 or more, or \
+                 leave it out for the default, which doubles from max({DCC_WARM_ROWS}, the \
+                 next power of two of twice the series)."
             ));
         }
         if let Some(span) = self.warm_span

@@ -14,7 +14,8 @@
 //! runs to the rounding: it stops after the iteration that moves no
 //! parameter by more than `10⁻¹⁰` or `f` by more than `10⁻¹² (1 + |f|)`,
 //! when no step ascends, or at 100 iterations. How it stopped decides
-//! nothing. Two checks of the point it reached do, each on the likelihood
+//! nothing. Checks of the point it reached do (with the localization of its
+//! parameters, `Fit::se_identified`, and `n_kish > k`, the stage's), each on the likelihood
 //! with the rows' weights at Kish's count, `Σw/Σw²` times it (so scaling
 //! every weight moves neither, and at unit weights it is the plain one):
 //!
@@ -162,6 +163,12 @@ pub(super) struct Fit {
     pub bw_max_se: f64,
     pub bw_feedback_rel_se: f64,
     pub bw_intercept_rel_se: f64,
+    /// The persistence `cᵀ θ` on its cap `1 − 10⁻⁴`, a bound the set holds
+    /// at every step: its distance `1 − P` has no relative test there.
+    pub on_cap: bool,
+    /// Shock feedback `a + δ g` above 0: the recursion has something to
+    /// step (`b` is not identified without it).
+    pub feedback: bool,
     #[cfg_attr(not(test), allow(dead_code))]
     pub iterations: u32,
 }
@@ -225,7 +232,9 @@ impl Fit {
     /// non-degenerate shock feedback and positive intercept separated from the
     /// `P = 1` boundary (`intercept_rel_se ≤ INTERCEPT_REL_SE_CUT`).
     pub(super) fn se_identified(&self) -> bool {
-        self.max_se <= PARAM_SE_CUT && self.intercept_rel_se <= INTERCEPT_REL_SE_CUT
+        self.max_se <= PARAM_SE_CUT
+            && self.feedback
+            && (self.on_cap || self.intercept_rel_se <= INTERCEPT_REL_SE_CUT)
     }
 
     /// Adaptive RPEM handoff gate under conservative Bollerslev-Wooldridge QML
@@ -233,7 +242,7 @@ impl Fit {
     pub(super) fn adaptive_se_identified(&self) -> bool {
         self.bw_max_se <= ADAPTIVE_PARAM_SE_CUT
             && self.bw_feedback_rel_se <= ADAPTIVE_FEEDBACK_REL_SE_CUT
-            && self.bw_intercept_rel_se <= ADAPTIVE_INTERCEPT_REL_SE_CUT
+            && (self.on_cap || self.bw_intercept_rel_se <= ADAPTIVE_INTERCEPT_REL_SE_CUT)
     }
 }
 
@@ -466,8 +475,13 @@ pub(super) fn fit(rows: &Rows<'_>, p: usize, delta: f64, work: &mut Work) -> Opt
             f64::INFINITY,
         ),
     };
+    let persistence: f64 = c.iter().zip(&theta).map(|(c, t)| c * t).sum();
+    let on_cap = persistence >= PERSISTENCE_CAP - 1e-9 * (1.0 - PERSISTENCE_CAP);
+    let feedback = theta[0] + if p == 3 { c[2] * theta[2] } else { 0.0 } > 0.0;
     Some(Fit {
         theta,
+        on_cap,
+        feedback,
         gain: if gain.is_nan() { f64::INFINITY } else { gain },
         lr,
         definite,

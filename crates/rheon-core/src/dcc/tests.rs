@@ -545,6 +545,8 @@ fn each_cut_holds_on_both_sides() {
                 bw_max_se: max_se,
                 bw_feedback_rel_se: 0.2,
                 bw_intercept_rel_se: intercept_rel_se,
+                on_cap: false,
+                feedback: true,
                 iterations: 1,
             };
         assert!(at(cut, 0.0, true, 0.05, 0.5).identified());
@@ -578,6 +580,17 @@ fn each_cut_holds_on_both_sides() {
         assert!(!at(cut, 0.0, true, f64::INFINITY, 0.5).se_identified());
         assert!(!at(cut, 0.0, true, 0.05, f64::NAN).se_identified());
         assert!(!at(cut, 0.0, true, 0.05, f64::INFINITY).se_identified());
+        // M4-2 (review 584): on the persistence cap the intercept's relative
+        // error is not read, by either gate; the feedback still is
+        let on = |mut f: fit::Fit| {
+            f.on_cap = true;
+            f
+        };
+        assert!(on(at(cut, 0.0, true, 0.05, f64::INFINITY)).se_identified());
+        assert!(on(at(cut, 0.0, true, 0.05, f64::INFINITY)).adaptive_se_identified());
+        let mut none = on(at(cut, 0.0, true, 0.05, f64::INFINITY));
+        none.feedback = false;
+        assert!(!none.se_identified());
     }
     // the cuts are χ² at 0.999 of 2 and 3 degrees of freedom: the survival
     // function there, 1 − P(χ² ≤ x), by the closed forms e^{−x/2} and
@@ -1353,4 +1366,45 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
     m_ms.stamp_next(Stamp::Raw(t_step as f64, 0.0));
     m_ms.step(&[], &[None, None], 1.0, 1.0);
     assert_eq!(m_ms.state_over_cap(), None);
+}
+
+/// Two series whose correlation steps from `r0` to `r1` at row `at`, `n`
+/// rows, standard normal innovations: a level shift.
+fn level_shift(n: usize, at: usize, r0: f64, r1: f64, seed: u64) -> Vec<Vec<f64>> {
+    let mut s = seed;
+    (0..n)
+        .map(|t| {
+            let r: f64 = if t < at { r0 } else { r1 };
+            let (x0, x1) = (normal(&mut s), normal(&mut s));
+            vec![x0, r * x0 + (1.0 - r * r).sqrt() * x1]
+        })
+        .collect()
+}
+
+/// M4-2 (review 584): a start whose optimum sits on the persistence cap,
+/// `a + b = 1 − 10⁻⁴` (a correlation level shift), is stepped from at its
+/// first try: the cap is a bound the set holds at every step, so its
+/// distance has no relative test. Held to `SE(P)/(1 − P) ≤ 2`, the fit
+/// waited at a likelihood ratio ten to ninety times its cut.
+#[test]
+fn m4_2_a_start_on_the_persistence_cap_is_stepped_from() {
+    let mut on_cap = 0;
+    for seed in 0..12u64 {
+        let rows = level_shift(2100, 1500, 0.2, 0.7, 40 + seed);
+        let mut c = cfg(2, false, None);
+        c.warm_rows = 2048;
+        let mut m = Dcc::new(c).unwrap();
+        for z in &rows[..2048] {
+            m.step(&[], &[Some(z[0]), Some(z[1])], 1.0, 1.0);
+        }
+        let th = m.stage.theta.clone();
+        if !m.started() {
+            assert!(m.no_effect(), "{seed}");
+            continue;
+        }
+        if (th[0] + th[1] - (1.0 - 1e-4)).abs() < 1e-12 {
+            on_cap += 1;
+        }
+    }
+    assert!(on_cap >= 2, "{on_cap} of 12 started on the cap");
 }
