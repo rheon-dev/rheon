@@ -62,6 +62,16 @@ pub(super) fn over_state_cap(
             format!("the rows inside conformal_p_window_size = {w}"),
             "Shorten conformal_p_window_size, or give conformal_p_window_rows",
         )
+    } else if owner == crate::stream::StateCapOwner::ConformalP
+        && let Some(span) = spec.conformal_p_default_span()
+    {
+        (
+            format!(
+                "the rows inside the default conformal p-value window of ten half-lives \
+                 ({span} clock units)"
+            ),
+            "Give conformal_p_window_size or conformal_p_window_rows",
+        )
     } else {
         match &spec.model {
             ModelKind::Hawkes {

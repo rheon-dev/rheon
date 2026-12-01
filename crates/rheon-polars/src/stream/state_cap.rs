@@ -72,6 +72,13 @@ fn window_words(spec: &Spec) -> (String, &'static str, &'static str) {
             "rows",
         );
     }
+    if let Some(span) = spec.conformal_p_default_span() {
+        return (
+            format!("the default conformal p-value window of ten half-lives ({span} clock units)"),
+            "Give conformal_p_window_size or conformal_p_window_rows",
+            "rows",
+        );
+    }
     match &spec.model {
         ModelKind::Hawkes {
             window_size: Some(w),

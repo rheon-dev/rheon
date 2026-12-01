@@ -305,8 +305,14 @@ pub(super) fn step_conformal_multi(
             let base_slot = slot * at.n_rows + at.ri;
             for li in 0..n_levels {
                 let b = 3 * li * at.block + base_slot;
-                o_conformal[b] = p - sorted_lo[li];
-                o_conformal[b + at.block] = p + sorted_hi[li];
+                // A signed tracker's offsets may sum below 0, which crosses
+                // the bounds; the interval is written as it is scored, its
+                // ends in order (review 584 M18-14), so `lo <= y <= hi`
+                // agrees with `coverage_<slot>`.
+                let (lo, hi) = (p - sorted_lo[li], p + sorted_hi[li]);
+                let (lo, hi) = if hi < lo { (hi, lo) } else { (lo, hi) };
+                o_conformal[b] = lo;
+                o_conformal[b + at.block] = hi;
                 o_conformal[b + 2 * at.block] = c.coverage(li).unwrap_or(f64::NAN);
             }
             if let Some(isc) = iscores.as_deref() {

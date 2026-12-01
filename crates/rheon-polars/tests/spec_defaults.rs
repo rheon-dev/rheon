@@ -401,3 +401,33 @@ fn a_window_with_no_half_life_is_told_to_use_inf_for_a_flat_window() {
     .unwrap();
     rheon_polars::resolved_defaults(&flat).unwrap();
 }
+
+/// `emit_conformal_p`'s default window is never what refuses a spec (review
+/// 584 M18-9): on a clock column with a grid of finite half-lives it is a
+/// clock window of ten of the longest, and with no decay a row window shrunk
+/// to fit the cap.
+#[test]
+fn the_conformal_p_values_default_window_fits_any_grid() {
+    let spec = |extra: &str| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "ewridge", "ridge": [0.1, 1.0, 10.0, 100.0]}},
+                "targets": ["y"], "features": ["x"], "emit_conformal_p": true{extra}}}"#
+        ))
+        .unwrap()
+    };
+    let clocked = spec(r#", "clock": "t", "gap_cap": 1e6, "half_life": [3600.0, 14400.0, 86400.0]"#);
+    clocked.validate().unwrap();
+    assert_eq!(clocked.conformal_p_default_span(), Some(864_000.0));
+    assert!(matches!(
+        clocked.conformal_p_window(),
+        Some(rheon_core::ConformalPWindow::Clock { span, .. }) if span == 864_000.0
+    ));
+    let flat = spec(r#", "clock": "t", "gap_cap": 1e6, "half_life": [3600.0, 14400.0, "inf"]"#);
+    flat.validate().unwrap();
+    assert_eq!(flat.conformal_p_default_span(), None);
+    let w = flat.conformal_p_window_rows_or_default();
+    assert!((1..1000).contains(&w), "{w}");
+    // A window the caller gives is still held to the cap, by name.
+    let given = spec(r#", "clock": "t", "gap_cap": 1e6, "half_life": [3600.0, 14400.0, 86400.0], "conformal_p_window_rows": 1000"#);
+    assert!(given.validate().unwrap_err().contains("conformal_p_window_rows"));
+}

@@ -68,24 +68,26 @@ pub const CONFORMAL_P_ENTRY_BYTES: u64 = 24;
 ///
 /// On a row clock with a finite effective half-life `h`, scales to
 /// `ceil(10 * h)` (capturing `1 - 2^-10 ≈ 99.9%` of the decayed weight),
-/// floored at [`MIN_CONFORMAL_P_WINDOW_ROWS`] and capped to fit inside
-/// `per_ring_cap` (when `per_ring_cap` holds at least one entry). On an
-/// explicit clock or infinite half-life, returns
-/// [`DEFAULT_CONFORMAL_P_WINDOW_ROWS`].
+/// floored at [`MIN_CONFORMAL_P_WINDOW_ROWS`]; on an explicit clock or an
+/// infinite half-life, [`DEFAULT_CONFORMAL_P_WINDOW_ROWS`]. Either is capped
+/// to fit inside `per_ring_cap` (when `per_ring_cap` holds at least one
+/// entry), so a default is never what refuses a spec.
 pub fn default_conformal_p_window_rows(row_clock_decay: Option<Decay>, per_ring_cap: u64) -> usize {
-    let Some(decay) = row_clock_decay else {
-        return DEFAULT_CONFORMAL_P_WINDOW_ROWS;
+    let half_life = match row_clock_decay {
+        Some(Decay::Halflife(h)) if h.is_finite() && h > 0.0 => Some(h),
+        Some(Decay::Lam(l)) if l.is_finite() && l > 0.0 && l < 1.0 => Some(-1.0 / libm::log2(l)),
+        _ => None,
     };
-    let half_life = match decay {
-        Decay::Halflife(h) if h.is_finite() && h > 0.0 => h,
-        Decay::Lam(l) if l.is_finite() && l > 0.0 && l < 1.0 => -1.0 / libm::log2(l),
-        _ => return DEFAULT_CONFORMAL_P_WINDOW_ROWS,
-    };
-    let scaled = (10.0 * half_life).ceil();
-    let raw = if !scaled.is_finite() || scaled >= usize::MAX as f64 {
-        usize::MAX
-    } else {
-        (scaled as usize).max(MIN_CONFORMAL_P_WINDOW_ROWS)
+    let raw = match half_life {
+        None => DEFAULT_CONFORMAL_P_WINDOW_ROWS,
+        Some(h) => {
+            let scaled = (10.0 * h).ceil();
+            if !scaled.is_finite() || scaled >= usize::MAX as f64 {
+                usize::MAX
+            } else {
+                (scaled as usize).max(MIN_CONFORMAL_P_WINDOW_ROWS)
+            }
+        }
     };
     let avail = per_ring_cap.saturating_sub(CONFORMAL_P_FIXED_BYTES);
     let max_fit = usize::try_from(avail / CONFORMAL_P_ENTRY_BYTES).unwrap_or(usize::MAX);
@@ -100,18 +102,19 @@ pub fn default_conformal_p_window_rows_for_grid(
     row_clock_decays: Option<&[Decay]>,
     per_ring_cap: u64,
 ) -> usize {
+    let none = || default_conformal_p_window_rows(None, per_ring_cap);
     let Some(decays) = row_clock_decays else {
-        return DEFAULT_CONFORMAL_P_WINDOW_ROWS;
+        return none();
     };
     if decays.is_empty() {
-        return DEFAULT_CONFORMAL_P_WINDOW_ROWS;
+        return none();
     }
     let mut max_hl = 0.0_f64;
     for &d in decays {
         let h = match d {
             Decay::Halflife(h) if h.is_finite() && h > 0.0 => h,
             Decay::Lam(l) if l.is_finite() && l > 0.0 && l < 1.0 => -1.0 / libm::log2(l),
-            _ => return DEFAULT_CONFORMAL_P_WINDOW_ROWS,
+            _ => return none(),
         };
         if h > max_hl {
             max_hl = h;
@@ -120,7 +123,7 @@ pub fn default_conformal_p_window_rows_for_grid(
     if max_hl > 0.0 {
         default_conformal_p_window_rows(Some(Decay::Halflife(max_hl)), per_ring_cap)
     } else {
-        DEFAULT_CONFORMAL_P_WINDOW_ROWS
+        none()
     }
 }
 

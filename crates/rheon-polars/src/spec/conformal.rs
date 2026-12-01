@@ -139,20 +139,54 @@ impl Spec {
     /// Effective row window size for `emit_conformal_p` when
     /// `conformal_p_window_size` is not set: explicit `conformal_p_window_rows`,
     /// else on a row clock (`clock.is_none()`) with finite decay scaled to
-    /// `ceil(10 * h)` (floored at 10, capped to fit `conformal_p_per_ring_cap()`),
-    /// else [`DEFAULT_CONFORMAL_P_WINDOW_ROWS`] (`1000`).
+    /// `ceil(10 * h)` (floored at 10), else [`DEFAULT_CONFORMAL_P_WINDOW_ROWS`]
+    /// (`1000`); a default is shrunk to fit `conformal_p_per_ring_cap()`, so a
+    /// default is never what refuses a spec. On a clock column with a finite
+    /// decay the default is a clock window instead
+    /// ([`Self::conformal_p_default_span`]).
     pub fn conformal_p_window_rows_or_default(&self) -> usize {
         if let Some(w) = self.conformal_p_window_rows {
             return w;
         }
+        let cap = self.conformal_p_per_ring_cap();
         if self.clock.is_some() {
-            return DEFAULT_CONFORMAL_P_WINDOW_ROWS;
+            return default_conformal_p_window_rows_for_grid(None, cap);
         }
         let Ok(decays) = self.decays() else {
-            return DEFAULT_CONFORMAL_P_WINDOW_ROWS;
+            return default_conformal_p_window_rows_for_grid(None, cap);
         };
         let ds: Vec<rheon_core::Decay> = decays.into_iter().map(|(_, d)| d).collect();
-        default_conformal_p_window_rows_for_grid(Some(&ds), self.conformal_p_per_ring_cap())
+        default_conformal_p_window_rows_for_grid(Some(&ds), cap)
+    }
+
+    /// The default clock window of `emit_conformal_p` on a clock column with
+    /// a finite decay, where neither window is given: `10 * h` clock units,
+    /// `h` the longest half-life of the grid, the span past which a score
+    /// carries under `2^-10` of its weight (the reason the row clock's
+    /// default is `ceil(10 h)` rows). A row count on a clock column holds an
+    /// hour of scores at one row rate and a month at another. `None`
+    /// elsewhere.
+    pub fn conformal_p_default_span(&self) -> Option<f64> {
+        if !self.emit_conformal_p
+            || self.clock.is_none()
+            || self.conformal_p_window_size.is_some()
+            || self.conformal_p_window_rows.is_some()
+        {
+            return None;
+        }
+        let decays = self.decays().ok()?;
+        let mut h = 0.0_f64;
+        for (_, d) in decays {
+            let hl = match d {
+                rheon_core::Decay::Halflife(v) if v.is_finite() && v > 0.0 => v,
+                rheon_core::Decay::Lam(l) if l.is_finite() && l > 0.0 && l < 1.0 => {
+                    -1.0 / libm::log2(l)
+                }
+                _ => return None,
+            };
+            h = h.max(hl);
+        }
+        (h > 0.0).then_some(10.0 * h)
     }
 
     /// Resolved window policy for standalone conformal p-value rings, or
@@ -169,6 +203,11 @@ impl Spec {
             Some(ConformalPWindow::Clock {
                 span: w.value(),
                 span_ns,
+            })
+        } else if let Some(span) = self.conformal_p_default_span() {
+            Some(ConformalPWindow::Clock {
+                span,
+                span_ns: None,
             })
         } else {
             Some(ConformalPWindow::Rows(
@@ -401,9 +440,9 @@ impl Spec {
             let cap = self.conformal_p_cap_bytes();
             if cap > 0 && cap <= STATE_BYTES_CEILING {
                 let n_rings = self.conformal_p_ring_count().max(1);
-                if let Some(w) = self
-                    .conformal_p_window_size
-                    .is_none()
+                let clocked = self.conformal_p_window_size.is_some()
+                    || self.conformal_p_default_span().is_some();
+                if let Some(w) = (!clocked)
                     .then(|| self.conformal_p_window_rows_or_default())
                     .filter(|&w| w > 0)
                 {
@@ -416,7 +455,7 @@ impl Spec {
                              max_state_bytes (at most 64 MiB)."
                         ));
                     }
-                } else if self.conformal_p_window_size.is_some() {
+                } else if clocked {
                     let fixed = n_rings.saturating_mul(CONFORMAL_P_FIXED_BYTES);
                     if fixed > cap {
                         no.refuse(format!(
