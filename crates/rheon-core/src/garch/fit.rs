@@ -904,8 +904,9 @@ pub(super) fn kish_scale(rows: &[[f64; 2]]) -> f64 {
 /// The start's fit: the full `θ` (with the shape for a t); whether it is one
 /// to step from -- at its optimum by the Newton decrement inside the
 /// process's set, which an optimum on a face of the set meets as one inside
-/// it does; and its likelihood-ratio statistic against constant variance,
-/// `2 (f − f₀)` at Kish's scale.
+/// it does, and its null's fit at its own ([`Null`]); and its
+/// likelihood-ratio statistic against constant variance, `2 (f − f₀)` at
+/// Kish's scale.
 pub(super) struct StartFit {
     pub theta: Vec<f64>,
     pub sound: bool,
@@ -931,15 +932,18 @@ impl StartFit {
         fit: Fit,
         theta: Vec<f64>,
         in_set: &dyn Fn(&Fit) -> f64,
-        f0: f64,
+        null: Null,
         scale: f64,
     ) -> Self {
-        let sound =
-            fit.decrement * scale <= SOUND_DECREMENT || in_set(&fit) * scale <= SOUND_DECREMENT;
+        // the null's soundness as the alternative's: a statistic read from
+        // a null short of its optimum is not stepped from
+        let sound = null.sound
+            && (fit.decrement * scale <= SOUND_DECREMENT
+                || in_set(&fit) * scale <= SOUND_DECREMENT);
         Self {
             theta,
             sound,
-            lr: 2.0 * (fit.f - f0) * scale,
+            lr: 2.0 * (fit.f - null.f) * scale,
             collinear: false,
             d_se: None,
             se_ok: true,
@@ -983,16 +987,40 @@ fn with_shape(set: &HalfSpaces, m: usize) -> HalfSpaces {
     HalfSpaces { a, b, n }
 }
 
+/// The null model's fit: its maximized log-likelihood, and whether it is at
+/// its optimum by the same rule the alternative's is held to
+/// ([`SOUND_DECREMENT`] at Kish's count, inside the null's own set). A null
+/// stopped short understates `f₀` and overstates the likelihood-ratio
+/// statistic, the direction that would start a fit on a difference the
+/// optimizer left (review 584, M3-9).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Null {
+    pub f: f64,
+    pub sound: bool,
+}
+
 /// The buffer's log-likelihood under constant variance, maximized: the
 /// normal's at the mean square `v`, `−½ Σw (ln 2π + ln v + 1)`, in closed
-/// form; with a t, over the variance and the shape, by [`maximize`] from
-/// `v` and the start's shapes. Not a number where no point has a finite
-/// likelihood.
-fn constant_variance(dist: GarchDist, rows: &[[f64; 2]], bc: f64, v: f64, floor: f64) -> f64 {
+/// form, an optimum by construction; with a t, over the variance and the
+/// shape, by [`maximize`] from `v` and the start's shapes, at its optimum
+/// where its decrement inside `ω ≥ floor` and the shape's range is at most
+/// [`SOUND_DECREMENT`] at Kish's count (`scale`). Not a number where no
+/// point has a finite likelihood.
+fn constant_variance(
+    dist: GarchDist,
+    rows: &[[f64; 2]],
+    bc: f64,
+    v: f64,
+    floor: f64,
+    scale: f64,
+) -> Null {
     let m = dist.shape_len();
     if m == 0 {
         let w: f64 = rows.iter().map(|r| r[1]).sum();
-        return -0.5 * w * (LN_2PI + math::ln(v) + 1.0);
+        return Null {
+            f: -0.5 * w * (LN_2PI + math::ln(v) + 1.0),
+            sound: true,
+        };
     }
     // GARCH(1,1) at α = β = 0: every row's variance is ω
     let q = 1 + m;
@@ -1028,7 +1056,24 @@ fn constant_variance(dist: GarchDist, rows: &[[f64; 2]], bc: f64, v: f64, floor:
         .collect();
     let mut units = vec![1.0; q];
     units[0] = v;
-    maximize(&obj, &proj, &grid, &units).map_or(f64::NAN, |f| f.f)
+    let Some(fit) = maximize(&obj, &proj, &grid, &units) else {
+        return Null {
+            f: f64::NAN,
+            sound: false,
+        };
+    };
+    let set = with_shape(
+        &HalfSpaces {
+            a: vec![1.0],
+            b: vec![floor],
+            n: 1,
+        },
+        m,
+    );
+    let sound = fit.decrement * scale <= SOUND_DECREMENT
+        || decrement_in(&obj, &fit.theta, &units, &|x, mm| in_metric(&set, x, mm)) * scale
+            <= SOUND_DECREMENT;
+    Null { f: fit.f, sound }
 }
 
 /// The shapes the start's grid tries for a t: `ν` 5 and 10, and `(ν, λ) =
@@ -1060,7 +1105,7 @@ pub(super) fn fit(
     let q = xs.len().checked_div(rows.len()).unwrap_or(0);
     let floor = OMEGA_FLOOR_FRAC * v;
     let scale = kish_scale(rows);
-    let f0 = constant_variance(dist, rows, bc, v, floor);
+    let f0 = constant_variance(dist, rows, bc, v, floor, scale);
     if targeted {
         // the variance-targeted GARCH(1,1): (α, β), ω = v (1 − α − β)
         let grid: Vec<Vec<f64>> = [0.01, 0.05, 0.1, 0.2]

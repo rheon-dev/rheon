@@ -167,9 +167,7 @@ fn garch_3_a_cut_from_a_broken_point_keeps_the_filter_contracting() {
         );
         // still in the box
         assert!(
-            (0.0..=1.0).contains(&got[1])
-                && got[2].abs() <= 1.0
-                && (0.0..1.0).contains(&got[3])
+            (0.0..=1.0).contains(&got[1]) && got[2].abs() <= 1.0 && (0.0..1.0).contains(&got[3])
         );
     }
 }

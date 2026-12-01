@@ -1248,7 +1248,7 @@ fn figarch_d_se_matches_oracle_and_is_scale_invariant() {
 /// iteration stopped; the statistic is `2 (f − f₀)` at the same scale.
 #[test]
 fn soundness_is_the_decrement_at_its_cut() {
-    use super::fit::{SOUND_DECREMENT, StartFit};
+    use super::fit::{Null, SOUND_DECREMENT, StartFit};
     use super::optim::{Fit, Stop};
     let fit = |decrement: f64, stop: Stop| Fit {
         theta: vec![1.0, 0.1, 0.8],
@@ -1257,13 +1257,17 @@ fn soundness_is_the_decrement_at_its_cut() {
         f: -10.0,
         decrement,
     };
+    let null = Null {
+        f: -17.0,
+        sound: true,
+    };
     for stop in [Stop::Converged, Stop::NoAscent, Stop::IterationCap] {
         for scale in [1.0, 0.25, 3.0] {
             let at = SOUND_DECREMENT / scale;
             let theta = vec![1.0, 0.1, 0.8];
             // the decrement inside the set is read only past the cut
             let unread = |_: &Fit| -> f64 { panic!("read") };
-            let ok = StartFit::of(fit(at, stop), theta.clone(), &unread, -17.0, scale);
+            let ok = StartFit::of(fit(at, stop), theta.clone(), &unread, null, scale);
             assert!(ok.sound, "{stop:?} {scale}");
             assert_eq!(ok.lr, 14.0 * scale);
             let outside = |_: &Fit| f64::INFINITY;
@@ -1271,19 +1275,28 @@ fn soundness_is_the_decrement_at_its_cut() {
                 fit(at.next_up(), stop),
                 theta.clone(),
                 &outside,
-                -17.0,
+                null,
                 scale,
             );
             assert!(!over.sound, "{stop:?} {scale}");
             // past the cut outside the set, at it inside: an optimum on a face
             let face = |_: &Fit| at;
-            let on = StartFit::of(fit(1.0, stop), theta.clone(), &face, -17.0, scale);
+            let on = StartFit::of(fit(1.0, stop), theta.clone(), &face, null, scale);
             assert!(on.sound, "{stop:?} {scale}");
             let near = |_: &Fit| at.next_up();
-            let short = StartFit::of(fit(1.0, stop), theta.clone(), &near, -17.0, scale);
+            let short = StartFit::of(fit(1.0, stop), theta.clone(), &near, null, scale);
             assert!(!short.sound, "{stop:?} {scale}");
-            let lost = StartFit::of(fit(f64::INFINITY, stop), theta, &outside, -17.0, scale);
+            let lost = StartFit::of(fit(f64::INFINITY, stop), theta, &outside, null, scale);
             assert!(!lost.sound, "{stop:?} {scale}");
+            // a null short of its own optimum: no fit is stepped from on its
+            // statistic, however sound the alternative (review 584, M3-9)
+            let unsound = Null {
+                f: -17.0,
+                sound: false,
+            };
+            let short_null =
+                StartFit::of(fit(at, stop), vec![1.0, 0.1, 0.8], &unread, unsound, scale);
+            assert!(!short_null.sound, "{stop:?} {scale}");
         }
     }
 }
