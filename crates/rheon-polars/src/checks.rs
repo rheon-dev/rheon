@@ -977,17 +977,20 @@ impl Checks {
             for (slot, s) in self.sandwich.iter_mut().enumerate() {
                 let (e, infl) = row.resid_and_inflation(slot);
                 // A `huber` fit's score is `ψ(e) = clamp(e, ±c)` and its
-                // bread's weight `ψ'(e) = 1{|e| ≤ c}` (review 584, M10-3);
-                // with no scale yet it weighs the row as least squares does.
-                let cut = row
-                    .huber_cut
-                    .and_then(|c| c.get(slot / row.nc.max(1)).copied())
-                    .filter(|c| !c.is_nan());
-                match cut {
-                    Some(c) => {
-                        let dpsi = if e.abs() <= c { 1.0 } else { 0.0 };
-                        s.update_scored(row.xs, e.clamp(-c, c), dpsi, lam, wd, infl);
-                    }
+                // bread's weight `ψ'(e) = 1{|e| ≤ c}` (review 584, M10-3).
+                // A row scored before its target had a scale has no cut, so
+                // no ψ: it ages the sums and folds nothing, where folding
+                // its raw residual let one draw of a heavy tail (|e| of 57
+                // among 20,000 rows of t(2) noise) carry a slope's error 48%
+                // above the M-estimator's.
+                match row.huber_cut {
+                    Some(cuts) => match cuts.get(slot / row.nc.max(1)).copied() {
+                        Some(c) if !c.is_nan() => {
+                            let dpsi = if e.abs() <= c { 1.0 } else { 0.0 };
+                            s.update_scored(row.xs, e.clamp(-c, c), dpsi, lam, wd, infl);
+                        }
+                        _ => s.age(lam),
+                    },
                     None => s.update_inflated(row.xs, e, lam, wd, infl),
                 }
             }

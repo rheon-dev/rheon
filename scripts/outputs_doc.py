@@ -802,7 +802,10 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` "
         "season's row whose target, or the level or seasonal factor its update would make, is 0 "
         "or below, which is predicted and not learned. Only that form's `enum` holds "
-        "`target_not_positive`; every other spec's holds the reasons before it",
+        "`target_not_positive`; every other spec's holds the reasons before it. A `glm` spec's "
+        "holds `outside_link_range` after them: a fit whose link gives no mean at the row, the "
+        "inverse and power links at `η ≤ 0` and the log link past its clip of `±30`, where its "
+        "mean would read `e^±30` whatever the fit says (divide the target by a power of ten)",
         "where nothing was withheld",
     ),
     (
@@ -857,8 +860,8 @@ OPTIONAL: list[tuple[str, str]] = [
         "[Warm-up gates](MODELS.md#warm-up-gates)",
     ),
     (
-        "`emit_robust_se` (with optional `robust_se_types` for `hc0` to `hc3`), "
-        "`ewridge`'s and `rls`'s",
+        "`emit_robust_se` (with optional `robust_se_types`, `\"hc0\"` and `\"hc2\"`), "
+        "`ewridge`'s, `rls`'s and `huber`'s",
         "[Can its t be trusted?](DIAGNOSTICS.md#can-its-t-be-trusted)",
     ),
     (

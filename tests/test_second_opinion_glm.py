@@ -168,7 +168,8 @@ def gaps(family: str, k: int, n: int, seed: int) -> tuple[float, float]:
 def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
     """With no refit and no cap the recursion is closed-form: ``G += W x x'``,
     ``b += (G + P)^-1 W (z - eta) x`` (``P`` the penalty: none on the
-    intercept, ``R`` times each feature's running mean square on its slope),
+    intercept, ``R`` times each feature's running mean square on its slope;
+    the fit before the row first re-solved at the row's ``P``, ``resolve``),
     its ``W = family.weights(mu)`` and
     ``z = eta + (y - mu) link.deriv(mu)`` from statsmodels' family objects.
     Under the log link the longhand takes the target guard too, its root
@@ -188,9 +189,12 @@ def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
         b = np.zeros(k)
         path = []
         pen = Penalty(k)
+        P_before = np.zeros((k, k))
         for i in range(n):
             x = X[i]
             P_row = pen.take(x)
+            b = resolve(G, P_before, P_row, b)
+            P_before = P_row
             eta = float(np.clip(x @ b, -30.0, 30.0))
             mu = np.atleast_1d(fam.link.inverse(eta))
             W = float(fam.weights(mu)[0])
@@ -577,6 +581,17 @@ class Penalty:
         return np.diag(np.concatenate([[0.0], p]))
 
 
+def resolve(G: np.ndarray, before: np.ndarray, now: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """The fit before a row re-solved at the penalty its features set
+    (review 584): ``(G + P' + H) b' = (G + P + H) b``, ``H`` the intercept
+    held by ``R = 1`` toward where it stands, by ``np.linalg.solve``."""
+    if not np.any((now - before) @ b):
+        return b
+    H = np.zeros_like(G)
+    H[0, 0] = 1.0
+    return np.linalg.solve(G + now + H, (G + before + H) @ b)
+
+
 def buffer_penalty(X: np.ndarray, ridge: float, w: np.ndarray | None = None) -> np.ndarray:
     """A refit's penalty over its rows: ``R`` times each feature's weighted
     mean square, the intercept (column 0) unpenalized."""
@@ -616,9 +631,14 @@ def longhand(
     pen = Penalty(k)
     every_upward = variance_power(fam) <= 2.0
     path, kappa, fired, above, slack = [], 1.0, 0, 0, 0.0
+    # From a start its penalty is not known here: its first row takes none.
+    P_before = np.zeros((k, k)) if start is None else None
     for i in range(len(y)):
         x = X[i]
         P_row = pen.take(x)
+        if P_before is not None:
+            b = resolve(G, P_before, P_row, b)
+        P_before = P_row
         eta = float(np.clip(x @ b, -30.0, 30.0))
         mu = np.atleast_1d(fam.link.inverse(eta))
         W = float(fam.weights(mu)[0])
@@ -775,50 +795,66 @@ def sm_fit(
     return np.asarray(f.params), np.asarray(f.bse)
 
 
+def runs_away(path: np.ndarray, X: np.ndarray) -> bool:
+    """Whether a path passes 10 in the units its features have shown so
+    far: the intercept as it is, each slope times the root of its feature's
+    running mean square, the scale the penalty reads (review 584). A slope in
+    the features' raw units says nothing of a runaway once the penalty is in
+    their own: a feature whose first two draws were 0.009 and 0.04 took its
+    slope to -10.5 on its second row, an ``η`` move of 0.4 on the rows seen."""
+    msq = np.cumsum(X[:, 1:] ** 2, axis=0) / np.arange(1, len(X) + 1)[:, None]
+    scale = np.column_stack([np.ones(len(X)), np.sqrt(msq)])
+    return bool(not np.all(np.abs(path * scale) < 10.0))
+
+
 def share_seed(family: str, power: float, seed: int) -> tuple[bool, bool, float]:
     """C's stream (300 rows) with no refit and no cap: whether the unguarded
-    longhand's path passes ``|coef|`` 10, whether the bank's does, and the
-    bank's final fit's gap to statsmodels', in its standard errors."""
+    longhand's path passes 10 (``runs_away``), whether the bank's does, and
+    the bank's final fit's gap to statsmodels', in its standard errors."""
     X, y = log_design(family, power, 300, seed)
     lh = longhand(log_family(family, power), X, y, guard=False)
-    off = bool(not np.all(np.abs(lh["path"]) < 10.0))
+    off = runs_away(lh["path"], X)
     got = rheon_path(family, power, X, y, refit_rows=0, max_step=float("inf"))
-    on = bool(not np.all(np.abs(got) < 10.0))
+    on = runs_away(got, X)
     want, se = sm_fit(family, power, X, y)
     return off, on, float(np.max(np.abs(got[-1] - want) / se))
 
 
 #: Of 100 seeds a family, those on which the unguarded longhand's path
-#: passes ``|coef|`` 10, measured 2026-12-01 at the penalty of each
-#: feature's mean square and none on the intercept: the counts the bank's guard
-#: takes to 0, asserted so that the test cannot pass on streams with
-#: nothing to stop.
+#: passes 10 (``runs_away``), measured 2026-12-01 at the penalty of each
+#: feature's mean square and none on the intercept, the fit re-solved at each
+#: row's penalty: the counts the bank's guard takes to 0, asserted so that
+#: the test cannot pass on streams with nothing to stop.
 SHARE_RUNAWAYS = {
     "poisson": 0,
-    "gamma": 25,
-    "tweedie_1_2": 5,
-    "tweedie_1_5": 11,
-    "tweedie_1_8": 23,
-    "tweedie_2_5": 46,
-    "tweedie_3_0": 69,
+    "gamma": 18,
+    "tweedie_1_2": 1,
+    "tweedie_1_5": 7,
+    "tweedie_1_8": 18,
+    "tweedie_2_5": 39,
+    "tweedie_3_0": 63,
 }
 
 #: The bank's final fit against statsmodels', in statsmodels' standard
 #: errors: the worst of 100 seeds at half as much again as measured,
-#: rounded up to 0.05 (2026-11-24, macOS arm64, ``share_seed`` over seeds
+#: rounded up to 0.05 (2026-12-01, macOS arm64, ``share_seed`` over seeds
 #: 0 to 99; the measured worst and median in the comment), the ledger
 #: holding the measured values. With no refit and no cap the first rows'
 #: curvature stays in ``G``, so these are a floor's distances, far from the
-#: refit's (0.2 to 0.3 at 100,000 rows); at ``p = 3`` the worst seeds are
-#: those whose first rows the guard scaled most.
+#: refit's (0.2 to 0.3 at 100,000 rows). The intercept carries no penalty
+#: (a pull to ``η = 0`` biased a rare-event rate 1.6 times at 10,000 rows),
+#: so a stream whose first targets are zeros or one far draw fits its level
+#: from those rows alone, at the Tweedie's heavier tails the worst seeds'
+#: (Tweedie 1.2's seed 73, 3's seed 8); the refit and the start's cap of 1,
+#: each a default, are the remedy (``test_the_remedies_hold_the_start``).
 SHARE_SE = {
-    "poisson": 8.3,  # 5.53 (median 0.25)
-    "gamma": 5.05,  # 3.35 (0.55)
-    "tweedie_1_2": 2.05,  # 1.36 (0.38)
-    "tweedie_1_5": 2.45,  # 1.61 (0.45)
-    "tweedie_1_8": 2.35,  # 1.54 (0.47)
-    "tweedie_2_5": 7.35,  # 4.88 (0.81)
-    "tweedie_3_0": 21.55,  # 14.34 (1.10)
+    "poisson": 4.65,  # 3.09 (median 0.24)
+    "gamma": 1.6,  # 1.05 (0.26)
+    "tweedie_1_2": 8.75,  # 5.81 (0.31)
+    "tweedie_1_5": 4.05,  # 2.69 (0.21)
+    "tweedie_1_8": 1.1,  # 0.71 (0.18)
+    "tweedie_2_5": 6.4,  # 4.25 (0.84)
+    "tweedie_3_0": 51.35,  # 34.22 (1.49)
 }
 
 ledger.guard(
@@ -845,8 +881,9 @@ def test_one_seed_of_the_share():
 @pytest.mark.oracle_grid(reason="100 seeds a family, seven families, a statsmodels fit each")
 @pytest.mark.parametrize(("family", "power"), SHARE_FAMILIES)
 def test_with_no_refit_and_no_cap_no_seed_runs_away(family, power):
-    """**With no refit and no cap no seed runs away**, of 100 a family,
-    where the unguarded recursion does on ``SHARE_RUNAWAYS`` of them; and
+    """**With no refit and no cap no seed runs away** (``runs_away``), of
+    100 a family, where the unguarded recursion does on ``SHARE_RUNAWAYS`` of
+    them; and
     the bank's final fit is within ``SHARE_SE`` standard errors of
     statsmodels' ``GLM(...).fit()``."""
     name = case_name(family, power)

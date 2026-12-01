@@ -918,6 +918,18 @@ def test_parent_prior_cold_start_limits_and_predict() -> None:
     cr_99 = np.asarray(out_fb["cr"].struct.field("coef")[99].to_list())
     assert np.all(np.isfinite(cf_99))
     assert np.allclose(cf_99, cr_99, rtol=1e-12, atol=1e-12)
+    # With no prior behind its solve the child reads the plain floor, a row
+    # per unknown, as the same spec without `prior_from` does: each group's
+    # first three rows are withheld by both, where `cf`'s floor of 0 under
+    # `prior_weight` predicted its third from a plain fit of two rows
+    # against three unknowns (review 584, M9-7).
+    nth = df.select(n=pl.int_range(pl.len()).over("g"))["n"]
+    for name in ("cf", "cr"):
+        per_group = pl.DataFrame({"pred": out_fb[name].struct.field("pred_y"), "n": nth})
+        early = per_group.filter(pl.col("n") < 3)["pred"]
+        later = per_group.filter(pl.col("n") >= 3)["pred"]
+        assert early.is_null().all(), (name, early.to_list())
+        assert later.is_not_null().any(), name
 
 
 def test_parent_prior_compositions() -> None:

@@ -694,24 +694,43 @@ quadratic program in original feature units, even with `standardize=True`. A
 warm-started primal active-set solver runs on `ewridge`'s solve cadence and
 leaves the intercept unconstrained when `fit_intercept=True`. Setting
 `coef_min=0.0, coef_sum=1.0` fits simplex-constrained convex combinations
-directly. Because active constraints change with the data, the default
-readiness gate switches from `max_error_inflation` to `min_weight` (one row per
-unknown), `support_coef` is omitted, and `emit_se_coef`, `emit_robust_se`,
-`emit_error_inflation`, `emit_influence`, finite `max_error_inflation`,
-`feature_sets`, and `constraints` are refused. Any solve that reaches the
-solver's iteration cap is counted in `solve_failures`.
+directly. The readiness gate is the unbounded fit's `max_error_inflation` on
+the same moments: the bounded fit is that fit's projection onto a convex set
+holding the truth, in the Gram's metric, so it is no further from the truth,
+and the unbounded fit's estimation error bounds its own (a count of a row per
+unknown, at which an unpenalized fit interpolates its rows, said nothing of
+when it was usable). That costs the `k × k` factorization the bounded path
+otherwise skips, a solve. A column with no spread takes the point of its box
+nearest 0 (its `coef_prior` where given) and the rest meet the sum without it,
+as linear constraints drop such a column; where the Hessian is singular
+(collinear columns at `ridge = 0`) the solve starts from the projection of
+zero, so `rheon.gram.solve` gives the same answer on every Gram, and the
+solve is counted in `solve_failures`. Because active constraints change with
+the data, `support_coef` is omitted, and `emit_se_coef`, `emit_robust_se`,
+`emit_error_inflation`, `emit_influence`, `feature_sets`, and `constraints`
+are refused. Any solve that reaches the solver's iteration cap is counted in
+`solve_failures`.
 
 **Hierarchical shrinkage toward a parent spec or prior column (`prior_from`,
 `prior_weight`, `prior_include_intercept`, and column `coef_prior`).** Setting
 `prior_from="<parent>"` and a positive `prior_weight` shrinks a child `ewridge`
 spec toward a parent spec in the same `ModelBank` (for example, ticker-level
 groups shrinking toward a sector-level or global fit). On the sum-scale normal
-equations the prior adds `prior_weight * D_prior * (β − β_parent)`, with
-`D_prior = I` when `prior_include_intercept=True` (the default) and
-`D_prior = diag(0, 1, ..., 1)` when `prior_include_intercept=False`. When a
-child group's accumulated weight `W` is small or zero, its coefficients borrow
-smoothly from the parent; as `W` grows well past `prior_weight`, the fit
-converges to the child's own data. Within each chunk the bank runs parent specs
+equations the prior adds `prior_weight * D_prior * (β − β_parent)` under
+`standardize=False`, with `D_prior = I` when `prior_include_intercept=True`
+(the default) and `D_prior = diag(0, 1, ..., 1)` when
+`prior_include_intercept=False`. That is in the features' own units: a slope
+crosses from the parent's to the child's own where `W · var(x_i)` passes
+`prior_weight`, so `prior_weight` counts rows of a feature of variance 1, and
+a feature of spread 0.01 takes `10⁴` times as many. Under `standardize=True`
+the prior pools the level at the child's mean and each slope in its feature's
+spread, `[β₀ + m·β, s∘β]`, toward the parent's: `prior_weight` rows of the
+stream's own design in every unit, and a column with no spread takes the
+parent's slope. When a child group's accumulated weight `W` is small or zero,
+its coefficients borrow smoothly from the parent, a group with none
+predicting the parent's from its first row; `min_weight` defaults to 0, and a
+target whose parent gives no prior for a solve reads the plain floor of a row
+per unknown. The child's fit moves on its own solve cadence. Within each chunk the bank runs parent specs
 before children in topological order: predictions on row `t` never see row `t`'s
 target (from either parent or child), and after row `t` the child solves toward
 the parent's post-row-`t` coefficients. Parent and child must share the same

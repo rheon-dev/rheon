@@ -755,31 +755,32 @@ back, at Bartlett weights that keep the estimate positive.
 | field | standard error | robust to |
 |---|---|---|
 | `se_coef` (`emit_se_coef`) | `sigma · sqrt(diag(M))`, `M` the inverse Gram over `n_kish`; `kalman`'s posterior | nothing: it assumes independent residuals of one spread |
-| `se_coef_hc0` (`emit_robust_se`, no `robust_se_types`) | the sandwich `B⁻¹ M B⁻¹`, `B` the weighted Gram of `(1, x)`, `M` from the raw out-of-sample residual `e²`, which is `e_in / (1 − h)`: White's (1980) sandwich at the meat the taxonomy calls HC3 | a spread that moves with the features |
-| `se_coef_hc0` to `se_coef_hc3` (`emit_robust_se`, `robust_se_types`) | the leverage-adjusted variants (`hc0` uses the in-sample `(e / (1 + g))²`, `hc1` scales `hc0` by `n / (n − p)` with Kish `n`, `hc2` uses `e² / (1 + g)`, where `g = w z' B_prev⁻¹ z` is the pre-fold leverage); a row whose leverage the bread cannot read is left out of them | heteroskedasticity and finite-sample leverage distortion |
+| `se_coef_hc0` (`emit_robust_se`) | the sandwich `B⁻¹ M B⁻¹`, `B` the weighted Gram of `(1, x)`, `M` from the raw out-of-sample residual `e²`, which is `e_in / (1 − h)`: White's (1980) sandwich at the meat the taxonomy calls HC3 | a spread that moves with the features |
+| `se_coef_hc2` (`robust_se_types` holding `"hc2"`) | the same sandwich with each residual over the row's own `error_inflation`, `M = Σ w² (e / ε)² z z'` | the same, without the estimation error `e` carries |
 | `se_coef_hac` (`emit_robust_se`) | the primary sandwich with Newey and West's lag products to `robust_se_lags`, weighted `1 − l / (L + 1)` | heteroskedasticity and residuals correlated up to `L` rows apart |
 
 All sit on `coef`'s rows, laid out like `coef`, the intercept first.
-Without `robust_se_types`, `emit_robust_se=True` emits `se_coef_hc0` as
-2.0.0 did, the raw out-of-sample residual's sandwich, whose numbers are
-`robust_se_types=["hc3"]`'s: one name, two quantities, by configuration.
-The two banks' columns are not comparable without their specs; renaming
-2.0.0's column, or writing `se_coef_hc3` beside it, would change the row a
-2.0.0 bank saved, which then would not load. `se_coef_hac` is written when
-`robust_se_lags` or the horizon gives a lag. The leverage-adjusted variants are
-the classical ones where a row's weight is its noise variance's inverse.
-Under decay weights are not, and they read low. on an every-row
-unpenalized fit at a half-life of 20 rows, the variance from `hc0`, `hc1`,
-`hc2` and `hc3` was 0.77, 0.83, 0.92 and 1.10 of the coefficients' true
-variance. Beside `constraints` the sandwich is refused: it is the
-unconstrained fit's, where `se_coef` is the constrained fit's.
-When `robust_se_types` is set to a non-empty list from `"hc0"`, `"hc1"`,
-`"hc2"`, `"hc3"`, the bank emits only the requested `se_coef_hc*` columns
-using the row-time leverage adjustments above (`se_coef_hac`, when lags are
-present, stays on the primary meat). Each variant and lag keeps `(k + 1)²`
-sums per slot. Setting `robust_se_types` or `max_state_bytes` therefore
-enforces `max_state_bytes` (256 KB per group by default, ceiling 64 MiB):
-a spec past the cap is refused at build time, and one past half raises a
+`se_coef_hc0` is one quantity on every spec, 2.0.0's column, whether
+`robust_se_types` is left out or names it. `se_coef_hac` is written when
+`robust_se_lags` or the horizon gives a lag. The raw residual `e` carries
+its row's estimation error, `ε² = 1 + h` times the noise under the fit as
+it is (its decay, ridge, window and solve cadence), so `hc0` errs large;
+`hc2` divides it out. On an every-row unpenalized fit at a half-life of 20
+rows, over 2,000 streams, the variance from `hc2` was 0.97 to 1.01 of the
+coefficients' true variance and from `hc0` 1.07 to 1.09. The in-sample
+members HC0 to HC2 divide by the leverage of the every-row unpenalized fit
+at the sandwich's own memory, which is the residual's variance only where
+a row's weight is the inverse of its noise variance; under decay weights
+are not, and they read 0.77 to 0.92 of it, so `robust_se_types` offers
+`"hc0"` and `"hc2"` alone. `huber` (the Huber norm) writes its
+M-estimator's sandwich in `se_coef_hc0`: the scores `clamp(e, ±c)` over
+the bread `Σ w 1{|e| ≤ c} z z'`, `c` the cut each row was scored at.
+Beside `constraints` the sandwich is refused: it is the unconstrained
+fit's, where `se_coef` is the constrained fit's. Each member and lag keeps
+`(k + 1)²` sums per slot. Setting `robust_se_types` or `max_state_bytes`
+therefore enforces `max_state_bytes` (256 KB per group by default, ceiling
+64 MiB): a spec past the cap is refused at build time, and one past half
+raises a
 `ReadinessWarning`. `e` is the row's out-of-sample
 residual, so the sandwich carries the estimation error that a sandwich over
 in-sample residuals leaves out, and it tends to read above statsmodels'

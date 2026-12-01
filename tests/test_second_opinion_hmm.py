@@ -1322,21 +1322,24 @@ def test_the_factor_form_is_near_the_rule_rebuilt(d, prior_rows):
     target, so it is not the exact rule but near it (the builder's account),
     and no oracle reached it (PLAN 578j, TEST-6). Against the rule rebuilt
     with hmmlearn, scipy and numpy, over 200 rows at a half-life of 30, two
-    states: measured on seeds 0 to 2 at 13, 16 and 20 features, a filtered
-    posterior parted by at most 0.27, a log-likelihood by 0.034 of ``1 +
-    |loglik|`` and a mean by 0.026 of ``1 + |mean|``; held at 0.30, 0.04 and
-    0.03. Under the pooled target (review 584, M2-2) each feature's scale is
-    within ``sqrt(1 +/- 1/16)`` of its target, which bounds no quadratic
-    form where the states' features are strongly correlated, as these are;
-    under ``diag(psi)`` the same rows parted by at most 0.050, 0.021 and
-    0.011. The builder's 0.009 was measured over 2,000 rows, where the data
-    outweighs the prior."""
+    states: measured on seed 0 at 13, 16 and 20 features (and 13 at 40
+    prior rows), a filtered posterior parted by at most 0.146, a
+    log-likelihood by 0.020 of ``1 + |loglik|`` and a mean by 0.014 of ``1 +
+    |mean|``; held at 0.2, 0.03 and 0.02. Under the pooled target (review
+    584, M2-2) each feature's scale within ``sqrt(1 +/- 1/16)`` of its
+    target bounds no quadratic form where the states' features are strongly
+    correlated, as these are, and the posterior parted by up to 0.27; the
+    prior now also moves where the coordinates' ratios spread past
+    ``2 tau / sqrt(kappa(R))`` (M2b), which bounds the quadratic form's
+    move by ``tau``. Under ``diag(psi)`` the same rows parted by at most
+    0.050, 0.021 and 0.011. The builder's 0.009 was measured over 2,000
+    rows, where the data outweighs the prior."""
     e = factor_errors(0, d, prior_rows)
     print({key: f"{v:.3g}" for key, v in e.items()})
     assert e["moved"] > 0.1
-    assert e["filtered_gap"] <= 0.30, e
-    assert e["loglik_gap"] <= 0.04, e
-    assert e["means_gap"] <= 0.03, e
+    assert e["filtered_gap"] <= 0.2, e
+    assert e["loglik_gap"] <= 0.03, e
+    assert e["means_gap"] <= 0.02, e
 
 
 # --- PLAN 522 extensions: smoothing, spherical, conjugate priors, params -----

@@ -456,7 +456,7 @@ impl Spec {
             // The M-estimator's sandwich (review 584, M10-3): `huber`'s
             // scores and their derivative's bread, not the least-squares
             // ones.
-            super::ModelKind::Huber { .. } => true,
+            super::ModelKind::Huber { norm, .. } => norm.as_deref().is_none_or(|n| n == "huber"),
             _ => false,
         }
     }
@@ -641,6 +641,10 @@ impl Spec {
                 ModelKind::Lasso { .. } => {
                     "it chooses its coefficients from the same rows, and a covariance that \
                      ignores the choice understates their error"
+                }
+                ModelKind::Huber { .. } => {
+                    "its sandwich is the Huber norm's, clamp(e, ±c) over the bread of \
+                     1{|e| <= c}, and a redescending norm's score and derivative are others"
                 }
                 ModelKind::Quantile { .. } => {
                     "a quantile fit's covariance needs the density of its errors at the \

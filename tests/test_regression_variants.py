@@ -12,6 +12,7 @@ Covers:
 from __future__ import annotations
 
 import math
+from numbers import Real
 
 import numpy as np
 import polars as pl
@@ -389,6 +390,28 @@ ledger.guard("sgd_variants", _sgd_variants_outputs, oracles=["scikit-learn"])
 # --- 50-seed oracle-ledger grids ---------------------------------------------
 
 
+class CentredBayesianRidge(BayesianRidge):
+    """scikit-learn's ``BayesianRidge`` with the intercept's degree of
+    freedom counted (review 584, M9-5): the model's noise precision is
+    ``(n - 1 - γ + 2α₁)/(SSE + 2α₂)`` for a centred fit, scikit-learn's
+    ``(n - γ + 2α₁)/(...)``, which treats the centring means as known; an
+    ``alpha_1`` lower by 1/2 is the same equation, so the library runs its
+    own eigen-solve and fixed point on it. Its constraint on ``alpha_1``
+    (at least 0) is the one thing relaxed."""
+
+    _parameter_constraints = {
+        **BayesianRidge._parameter_constraints,
+        "alpha_1": [Real],
+    }
+
+
+def centred_std(br: BayesianRidge, std: float, n: float) -> float:
+    """The model's ``pred_std`` from scikit-learn's: the intercept's own
+    variance ``1/(α n)`` added, which scikit-learn leaves out (review 584,
+    M9-5)."""
+    return float(np.sqrt(std**2 + 1.0 / (br.alpha_ * n)))
+
+
 @pytest.mark.oracle_grid(reason="50-seed BayesianRidge evidence oracle grid")
 def test_ewridge_evidence_matches_sklearn_bayesian_ridge_50_seeds():
     got = _ewridge_evidence_outputs()
@@ -404,28 +427,32 @@ def test_ewridge_evidence_matches_sklearn_bayesian_ridge_50_seeds():
         _, x, y, _, _ = _linear_frame(1000 + seed, n, k, noise=0.3)
         x_tr, y_tr, x_te = x[:-1], y[:-1], x[-1:]
 
-        # The model's default hyperpriors are 0, scikit-learn's 1e-6.
-        br_def = BayesianRidge(
-            alpha_1=0.0, alpha_2=0.0, lambda_1=0.0, lambda_2=0.0, tol=1e-14, max_iter=5000
+        # The model's default hyperpriors are 0, scikit-learn's 1e-6; each
+        # with the intercept's degree of freedom and variance counted.
+        n_tr = float(len(y_tr))
+        br_def = CentredBayesianRidge(
+            alpha_1=-0.5, alpha_2=0.0, lambda_1=0.0, lambda_2=0.0, tol=1e-14, max_iter=5000
         ).fit(x_tr, y_tr)
         _, std_def = br_def.predict(x_te, return_std=True)
         want_def = np.concatenate([[br_def.intercept_], br_def.coef_])
         def_c.append(float(np.max(np.abs(got["c_def"][idx] - want_def))))
-        def_s.append(float(abs(got["s_def"][idx] - std_def[0])))
+        def_s.append(float(abs(got["s_def"][idx] - centred_std(br_def, std_def[0], n_tr))))
 
-        br_ml2 = BayesianRidge(tol=1e-14, max_iter=5000).fit(x_tr, y_tr)
+        br_ml2 = CentredBayesianRidge(alpha_1=1e-6 - 0.5, tol=1e-14, max_iter=5000).fit(
+            x_tr, y_tr
+        )
         _, std_ml2 = br_ml2.predict(x_te, return_std=True)
         want_ml2 = np.concatenate([[br_ml2.intercept_], br_ml2.coef_])
         ml2_c.append(float(np.max(np.abs(got["c_ml2"][idx] - want_ml2))))
-        ml2_s.append(float(abs(got["s_ml2"][idx] - std_ml2[0])))
+        ml2_s.append(float(abs(got["s_ml2"][idx] - centred_std(br_ml2, std_ml2[0], n_tr))))
 
-        br_dec = BayesianRidge(
-            alpha_1=0.0, alpha_2=0.0, lambda_1=0.0, lambda_2=0.0, tol=1e-14, max_iter=5000
+        br_dec = CentredBayesianRidge(
+            alpha_1=-0.5, alpha_2=0.0, lambda_1=0.0, lambda_2=0.0, tol=1e-14, max_iter=5000
         ).fit(x_tr, y_tr, sample_weight=sw_dec)
         _, std_dec = br_dec.predict(x_te, return_std=True)
         want_dec = np.concatenate([[br_dec.intercept_], br_dec.coef_])
         dec_c.append(float(np.max(np.abs(got["c_dec"][idx] - want_dec))))
-        dec_s.append(float(abs(got["s_dec"][idx] - std_dec[0])))
+        dec_s.append(float(abs(got["s_dec"][idx] - centred_std(br_dec, std_dec[0], n_kish))))
 
     w, _ = ledger.record("ewridge_evidence", "default_coef_err", def_c, floor=1e-11)
     assert w < 1e-9

@@ -4607,10 +4607,9 @@ impl OnlineModel for EwRidge {
     /// a digit ([`EwRidge::ill_conditioned`]), which has no estimation
     /// variance to read.
     fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
-        if self.cfg.constraint.is_some() {
-            out.clear();
-            return false;
-        }
+        // A bounded fit reads the unbounded fit's on the same moments,
+        // which its solve records and which bounds its own (review 584,
+        // M10-7).
         self.inflation_into(out, f64::NEG_INFINITY)
     }
 
@@ -4625,10 +4624,6 @@ impl OnlineModel for EwRidge {
         out: &mut Vec<f64>,
         limit: f64,
     ) -> bool {
-        if self.cfg.constraint.is_some() {
-            out.clear();
-            return false;
-        }
         self.inflation_into(out, limit)
     }
 

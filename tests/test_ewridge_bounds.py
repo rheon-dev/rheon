@@ -567,47 +567,51 @@ def test_ewridge_bounds_unconstrained_bit_identical() -> None:
 
 
 def test_ewridge_bounds_readiness_and_refusals() -> None:
-    """Bounded ewridge uses min_weight readiness, omits support_coef, and refuses LS SEs."""
+    """A bounded fit is gated by the unbounded fit's error inflation on the
+    same moments, the noise gate, not a row per unknown (review 584,
+    M10-7): the bounded fit is the unbounded one's projection onto a convex
+    set that holds the truth, no further from it, so the unbounded fit's
+    estimation error bounds its own. 20 features under ``coef_min = 0``:
+    on the build before, the first prediction fell on the row the weight
+    reached 21, from a fit with no residual degree of freedom; now it falls
+    where the same spec without the bound starts predicting, past the
+    gate. ``support_coef`` stays out and the least-squares SEs refused."""
     rng = np.random.default_rng(11)
-    n = 20
+    n, k = 200, 20
+    x = rng.standard_normal((n, k))
+    feats = [f"x{j}" for j in range(k)]
     df = pl.DataFrame(
-        {
-            "x0": rng.standard_normal(n),
-            "x1": rng.standard_normal(n),
-            "y": rng.standard_normal(n),
-        }
+        {f: x[:, j] for j, f in enumerate(feats)}
+        | {"y": x @ np.full(k, 0.05) + rng.standard_normal(n)}
     )
-    spec = rp.spec.ewridge(
-        "m",
-        targets=["y"],
-        features=["x0", "x1"],
-        half_life=50.0,
-        coef_min=0.0,
-        coef_sum=1.0,
-        coef_every=0.0,
-    )
-    assert "support_coef" not in rp.spec.output_fields(spec)
+    common: dict[str, Any] = dict(targets=["y"], features=feats, half_life=50.0, coef_every=0.0)
+    bounded = rp.spec.ewridge("m", **common, coef_min=0.0)
+    free = rp.spec.ewridge("m", **common)
+    assert "support_coef" not in rp.spec.output_fields(bounded)
+    first = {}
+    for name, s in (("bounded", bounded), ("free", free)):
+        bank = rp.ModelBank([s])
+        assert bank.specs[0] == s
+        reasons = bank.fit_predict(df)["m"].struct.field("withheld_reason").to_list()
+        first[name] = next(i for i, r in enumerate(reasons) if r is None)
+        assert set(reasons[: first[name]]) == {"above_max_error_inflation"}, reasons[:30]
+    assert first["bounded"] == first["free"], first
+    assert first["bounded"] > k + 1, first
 
-    bank = rp.ModelBank([spec])
-    assert bank.specs[0] == spec
-    out = bank.fit_predict(df)
-    reasons = out["m"].struct.field("withheld_reason").to_list()
-    # k=2 + intercept=1 -> default min_weight = 3.0; under half_life=50, decayed weight_sum
-    # crosses 3.0 after 4 rows (rows 0..3 withheld as below_min_weight, row 4 ready).
-    assert reasons[:4] == ["below_min_weight"] * 4
-    assert reasons[4] is None
-    assert "support_coef" not in out["m"].struct.fields
-
-    # max_error_inflation=inf is accepted on bounded ewridge.
-    spec_inf = rp.spec.ewridge(
-        "m",
-        targets=["y"],
-        features=["x0", "x1"],
-        half_life=50.0,
-        coef_min=0.0,
-        max_error_inflation=math.inf,
-    )
-    rp.ModelBank([spec_inf])
+    # max_error_inflation, finite or inf, is accepted on bounded ewridge.
+    for limit in (2.0, math.inf):
+        rp.ModelBank(
+            [
+                rp.spec.ewridge(
+                    "m",
+                    targets=["y"],
+                    features=["x0", "x1"],
+                    half_life=50.0,
+                    coef_min=0.0,
+                    max_error_inflation=limit,
+                )
+            ]
+        )
 
     # Refusals on bounded ewridge
     base: dict[str, Any] = dict(
@@ -622,7 +626,6 @@ def test_ewridge_bounds_readiness_and_refusals() -> None:
         ({"emit_robust_se": True}, "emit_robust_se"),
         ({"emit_error_inflation": True}, "emit_error_inflation"),
         ({"emit_influence": True}, "emit_influence"),
-        ({"max_error_inflation": 2.0}, "max_error_inflation"),
         ({"feature_sets": {"a": ["x0"]}}, "feature_sets"),
         ({"constraints": ([[1.0, 1.0]], [1.0])}, "constraints"),
         ({"coef_max": 0.4}, "coef_sum"),

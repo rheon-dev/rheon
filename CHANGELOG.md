@@ -31,6 +31,11 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **A target's Kish size holds at weights whose squares leave the
+  doubles** (review 584): its `Σw²` is kept at a power of 4 of its own, as
+  the Gram's is, so `ar`'s `select`, `vector_ar`'s reads and `ewridge`'s
+  pairwise sizes at weights of `1e-200` read as at 1. `ewm_moments` takes
+  `bias` as a table from each term to its own.
 - **`rcov`'s kernel estimates a block that is one stretch of `2m − 1`
   returns** (review 584): its condition is the block's jittered return,
   where `n < 2m` refused it and a later one-return stretch then read its
@@ -54,8 +59,17 @@ model that only the new build has is listed as an addition and passes.
   coefficients) and the pooled intercept's share under `prior_weight`;
   both are refused beside `evidence`. `evidence_prior` defaults to 0, the
   same fit in every unit of the target, and its fixed point stops on the
-  coefficients' relative move, counting a pass cap in `solve_failures`. A
-  child with no weight reports its prior's row inflation, `sqrt(1 + z̃'z̃/τ)`.
+  coefficients' relative move, counting a pass cap in `solve_failures`; a
+  centred fit counts its level's degree of freedom and variance, which
+  scikit-learn's form leaves out (a 90% interval covered 0.72 of next rows
+  at 8 rows, now 0.78). A child with no weight reports its prior's row
+  inflation, `sqrt(1 + z̃'z̃/τ)`, and one whose parent gives no prior reads
+  the plain floor of a row per unknown. A bounded fit is gated by the
+  unbounded fit's `error_inflation` on the same moments, not a row per
+  unknown; a constant column takes its box's point nearest 0, and a
+  singular one is solved from the projection of zero, so `rheon.gram.solve`
+  agrees on every Gram. Moves: `ewridge.pred_std_*`, `ewridge.pred_*`,
+  `ewridge.coef`, `ewridge.withheld_reason`, `ewridge.resid_*`.
 - **`glm` penalizes each slope in its feature's units and not the
   intercept, takes the exact step on every upward log-link row, and its
   adaptive refit commits only once the rows determine the fit** (review
@@ -65,8 +79,13 @@ model that only the new build has is listed as an addition and passes.
   more than 1/16 of its coefficient and, under the log and logit links,
   each row's `η` to a quarter of a unit (16 rows of zeros committed and
   stayed 5 to 7 SEs off); its plateau is read from the decay, and a check
-  that does not commit installs its fit. Score and binomial weight are in
-  closed form. Moves: `glm.*`.
+  that does not commit installs its fit. Before a row is scored, the fit is
+  re-solved at the penalty its features set, so a slope fitted on a
+  feature's small first draws is not carried onto its first draw of
+  ordinary size (no refit and no cap: 138 SEs off on a 300-row stream, now
+  under 6). A log-link mean past the clip of `±30` is withheld as
+  `outside_link_range` where it read `e^30`. Score and binomial weight are
+  in closed form. Moves: `glm.*`.
 - **`expectile` keeps centred moments, penalizes each slope by its
   feature's spread, and reads its refit check at the fit's weights**
   (review 584). A feature at 1e6 with a spread of 1e-3 is fitted; the Kish
@@ -81,8 +100,9 @@ model that only the new build has is listed as an addition and passes.
   0.93; with the features independent nothing changes. Each row's squared
   deviation enters the scale clipped at 5.646 times it (95% Gaussian
   efficiency), so one row at `(1000, 1000)` no longer takes it from 0.9 to
-  500 for ten half-lives. A state saved before keeps the old target and
-  step. Moves: `hmm.filtered_state*`, `hmm.predicted_state*`, `hmm.state`,
+  500 for ten half-lives. The factor form moves its prior where the
+  coordinates' ratios spread past `2τ/√κ(R)` as well. A state saved before
+  keeps the old target and step. Moves: `hmm.filtered_state*`, `hmm.predicted_state*`, `hmm.state`,
   `hmm.loglik`, `hmm.coef`.
 - **`hmm` refuses `means_weight = 0`, a `warm_rows` whose buffer passes 256
   MiB, and `max_state_bytes` without `smooth_lag`**: a weight of 0 put
@@ -764,8 +784,9 @@ model that only the new build has is listed as an addition and passes.
   - `rp.spec.bandit` fits disjoint per-arm exponentially weighted ridge models (`policy="linucb"` default, `"thompson"`, `"epsilon_greedy"`), emitting out-of-sample `arm`, `score`, `score_<arm>` (and `p_arm` under `"epsilon_greedy"`), with counter-based Philox4x64-10 draws keyed by spec name and step for chunk-invariant reproducibility across platforms. Supports decay (`half_life`/`lam`), frequency weights, `fit_intercept`, and `max_state_bytes` (default 256 KiB, ceiling 64 MiB). Verified against `mabwiser` and longhand definitions across 50 seeds.
   - `rp.spec.half_space_trees` implements Tan, Ting and Liu's Half-Space Trees with fixed tumbling reference/working windows (`n_trees=10`, `height=8`, `window_rows=250`, optional per-feature `limits`, Philox4x64-10 seeding), emitting normalized anomaly `score` in `[0, 1]` after the first tumbling window (`below_warm_rows` until warm). Matches `river.anomaly.HalfSpaceTrees` to the bit on shared trees.
   - `rp.spec.random_cut_forest` implements Guha et al.'s Robust Random Cut Forest (`n_trees=40`, `tree_size=256`, `shingle_size=1`, Philox4x64-10 seeding) with uniform cut dimension selection over bounding-box spans and incremental CoDisp scoring (`score >= 0`, `below_warm_rows` until `shingle_size` consecutive rows fill the buffer). Both anomaly models enforce `max_state_bytes` at spec validation (up to 64 MiB ceiling), ignore zero-weight rows (hard rule 9), and add schema-72 (unreleased) frozen fixtures (`bandit`, `half_space_trees`, `random_cut_forest`, and `bank_bandit_anomaly`).
-- **HC0–HC3 robust standard errors, linear equality constraints, and top-level `max_state_bytes`** (PLAN 512, 516; the user, 2026-11-27).
-  - `robust_se_types` (a list of `"hc0"`, `"hc1"`, `"hc2"`, `"hc3"`) computes heteroskedasticity-consistent sandwich covariance variants in one pass, each its own `se_coef_hc*` field; a row whose leverage the bread cannot read is left out of the leverage-adjusted ones. `emit_robust_se=True` alone emits `se_coef_hc0` as 2.0.0 did, the out-of-sample meat, whose numbers are `robust_se_types=["hc3"]`'s; with `["hc0"]` the field is the in-sample residual's.
+- **A second robust standard error, huber's M-estimator sandwich, linear equality constraints, and top-level `max_state_bytes`** (PLAN 512, 516; the user, 2026-11-27; review 584).
+  - `robust_se_types` lists the members to write, from `"hc0"` and `"hc2"`. `se_coef_hc0` is 2.0.0's column on every spec, the out-of-sample residual's meat (HC3's numbers in MacKinnon and White's taxonomy); `se_coef_hc2` divides each residual by the row's own `error_inflation`, unbiased for the noise under the fit as it is: at a half-life of 20 rows it read 0.97 to 1.01 of the coefficients' true variance where `hc0` read 1.07 to 1.09. The in-sample HC0 to HC2 divide by a leverage that holds only where a row's weight is its noise's inverse, and read 0.77 to 0.92 under decay, so `"hc1"` and `"hc3"` are not offered.
+  - `huber` (the Huber norm) takes `emit_robust_se`: its `se_coef_hc0` is the M-estimator's sandwich, the scores `clamp(e, ±c)` over the bread of `1{|e| <= c}` at the cut each row was scored at, held to statsmodels `RLM`'s. `quantile`'s Hall-Sheather errors and cluster-robust errors are not built.
   - `constraints` on `rp.spec.ewridge`, `rp.spec.rls`, and `rheon.gram.solve` imposes exact linear equality constraints `C beta = d` via closed-form KKT / null-space projection on the Gram system (zero extra state bytes for the solver beyond the constraint matrix, compatible with decay, windows, and uncertainty outputs), verified against `statsmodels` `RecursiveLS(constraints=)` and `GLM.fit_constrained`.
   - `max_state_bytes` is promoted to top-level `Spec` / `CommonKwargs` so every model and diagnostic buffer shares one uniform per-group byte-cap parameter (schema 72, unreleased; new frozen fixtures `bank_robust_se_types` and `bank_constrained`).
 - **Streaming and evaluation interval/loss scores, plus asymmetric, multi-level and p-value conformal variants** (PLAN 513, 515; the user, 2026-11-27).

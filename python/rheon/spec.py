@@ -595,7 +595,7 @@ target, so their fields take no suffix:
     coef{instance}                     instance = ""             single half-life
     support_coef{instance}                      | @h{half-life}    half-life grid (@h600, @h10m)
     se_coef{instance}                           emit_se_coef
-    se_coef_hc0{instance}..se_coef_hc3{instance}, se_coef_hac{instance}  emit_robust_se
+    se_coef_hc0{instance}, se_coef_hc2{instance}, se_coef_hac{instance}  emit_robust_se
     dfbetas{instance}                           emit_dfbetas
     penalty_selected_{target}{instance}         lasso: the path point in force
     weight_sum_{target}{instance}               emit_target_weight: its min_weight's weight
@@ -680,25 +680,31 @@ The diagnostics add, per slot:
        (an M-estimator's covariance is a sandwich), ``holt`` (no covariance
        of its coefficients) and the gradient models (no second moment).
    * - ``emit_robust_se``
-     - ``se_coef_hc0``..``se_coef_hc3``, ``se_coef_hac``
+     - ``se_coef_hc0``, ``se_coef_hc2``, ``se_coef_hac``
      - Beside ``se_coef``, on ``coef``'s rows and laid out like it, the
        standard errors of the least-squares sandwich ``B^-1 M B^-1`` at
        ``robust_se_half_life``: ``B`` the EW Gram of ``(1, x)``, and ``M``
-       White's ``sum(w**2 * e**2 * z z')`` for ``se_coef_hc0`` when
-       ``robust_se_types`` is unset, as 2.0.0 wrote it (the out-of-sample
-       residual ``e`` is the in-sample one over ``1 - h``, so its numbers are
-       ``robust_se_types=["hc3"]``'s, and not ``["hc0"]``'s), with Newey
-       and West's lag products to ``robust_se_lags`` at Bartlett's weights
-       ``1 - l / (L + 1)`` for ``se_coef_hac``, written when there is a
-       lag. Setting ``robust_se_types`` to a non-empty list from ``"hc0"``,
-       ``"hc1"``, ``"hc2"`` and ``"hc3"`` emits only those ``se_coef_hc*``
-       fields using row-time leverage adjustments (``hc0`` scales each
-       residual by ``1 / (1 + g)``, ``hc1`` applies the Kish ``n / (n - p)``
-       degrees-of-freedom factor, ``hc2`` divides ``e**2`` by ``1 + g``, and
-       ``hc3`` uses ``e**2`` directly, where ``g = w z' B_prev^-1 z``; the
-       first three are the classical corrections where a row's weight is
-       its noise variance's inverse, and under decay read low, ``hc0`` 0.77 of
-       the true variance at a half-life of 20 rows) and enforces
+       White's ``sum(w**2 * e**2 * z z')`` for ``se_coef_hc0``, as 2.0.0
+       wrote it (the out-of-sample residual ``e`` is the in-sample one over
+       ``1 - h``, so these are HC3's numbers in MacKinnon and White's
+       taxonomy), with Newey and West's lag products to ``robust_se_lags``
+       at Bartlett's weights ``1 - l / (L + 1)`` for ``se_coef_hac``,
+       written when there is a lag. ``robust_se_types`` lists the members
+       to write, from ``"hc0"`` (the default) and ``"hc2"``: ``se_coef_hc2``
+       divides each residual by the row's own ``error_inflation``,
+       ``sum(w**2 * (e / inflation)**2 * z z')``, which is unbiased for the
+       row's noise variance under the fit as it is -- its decay, ridge,
+       window and solve cadence -- where ``hc0`` errs large: at a half-life
+       of 20 rows ``hc0`` read 1.10 of the coefficients' true variance and
+       ``hc2`` 1.006. The in-sample forms HC0 to HC2 divide by the leverage
+       of the every-row unpenalized fit, which holds only where a row's
+       weight is the inverse of its noise variance; under decay they read
+       0.77 to 0.92 of it, so they are not offered, nor ``"hc3"``, which
+       is ``se_coef_hc0``. ``huber`` writes its M-estimator's sandwich in
+       ``se_coef_hc0``: ``M`` from the score ``psi(e) = clamp(e, ±c)`` and
+       ``B`` from ``psi'(e) = 1{|e| <= c}``, ``c`` the Huber cut the row was
+       scored at (``"hc2"`` is refused there: it keeps no inflation).
+       ``robust_se_types`` enforces
        ``max_state_bytes`` (256 KB per group by default, ceiling
        64 MiB; warns past half, refuses past the cap). ``e`` is the row's
        out-of-sample residual, which carries its
@@ -716,8 +722,8 @@ The diagnostics add, per slot:
        was 2.1-2.3 times ``se_coef`` at ``h = 5`` and 3.1-4.2 times at
        ``h = 20`` (``sqrt(h)`` is 2.2 and 4.5), and ``se_coef_hac`` read
        83-97% of it at ``L = h`` and 90-104% at ``2h``. ``ewridge`` and
-       ``rls`` only, the least-squares fits; the ridge is left out, as
-       ``se_coef`` leaves it out.
+       ``rls``, the least-squares fits, and ``huber``; the ridge is left
+       out, as ``se_coef`` leaves it out.
    * - ``emit_clocks``
      - ``scored_clock``, ``learned_clock``
      - The row's own clock, and the clock of the newest row the models had

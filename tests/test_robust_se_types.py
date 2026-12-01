@@ -1,15 +1,23 @@
-"""Heteroskedasticity-consistent standard-error variants (HC0-HC3) on ewridge and rls.
+"""Heteroskedasticity-consistent standard errors' two members on ewridge
+and rls, and huber's M-estimator sandwich (review 584, M10-3 to M10-5,
+M10-10).
 
-Holds the row-time HC0-HC3 estimators to:
-- exact algebraic identity against the sequential leverage recursion on the
-  stream's own out-of-sample residuals (to 1e-12);
-- exact zero-regression parity for legacy ``emit_robust_se=True`` alone;
-- strict ordering HC0 < HC1 < HC2 < HC3 and Kish scaling HC1 / HC0;
-- statsmodels ``OLS.fit(cov_type="HC0".."HC3")`` over a 50-seed oracle grid
-  recorded in the oracle ledger;
-- hard rules: chunk invariance, zero-weight invariance, save/load bit-identity,
-  feature-set subsets, HAC alongside HC variants, and ``max_state_bytes`` cap
-  enforcement (refusal at k=100 with HAC past 256 KB, warning past half).
+``se_coef_hc0`` is 2.0.0's column on every spec: the sandwich at the raw
+out-of-sample residual's meat, HC3's numbers in MacKinnon and White's
+taxonomy. ``se_coef_hc2`` divides each residual by the row's own error
+inflation, unbiased for the noise under the fit as it is. Held to:
+- the definitions replayed from the stream's own residuals and inflations
+  (to 1e-11), and ``hc0`` the same column with or without ``robust_se_types``;
+- a Monte Carlo of the coefficients' true spread under decay, where
+  statsmodels has no member to compare: ``hc2`` reads it, ``hc0`` above it;
+- statsmodels ``OLS.fit(cov_type="HC3")`` and ``"HC2"`` over a 50-seed grid
+  of 3,000 rows (where the members are within 0.5% of each other, so the
+  grid holds the level and the Monte Carlo tells the members apart; at
+  high leverage the online residuals part from the batch fit's by tens of
+  percent, members aside);
+- huber's sandwich against statsmodels ``RLM``'s ψ and ψ' at its fit;
+- chunk invariance, save/load, feature sets, HAC beside both members, and
+  ``max_state_bytes``.
 """
 
 from __future__ import annotations
@@ -68,23 +76,28 @@ def _run_variants(
     return rp.ModelBank([spec]).fit_predict(df).unnest("m")
 
 
-def test_legacy_emit_robust_se_matches_hc3_to_the_bit():
-    """Without ``robust_se_types``, ``se_coef_hc0`` keeps the exact legacy
-    ``e^2`` sandwich (identical to ``robust_se_types=["hc3"]``)."""
+def test_hc0_is_2_0_0s_column_with_or_without_robust_se_types():
+    """``se_coef_hc0`` is one quantity on every spec: 2.0.0's out-of-sample
+    meat, to the bit, whether ``robust_se_types`` is left out, lists
+    ``"hc0"`` alone, or lists it beside ``"hc2"`` (review 584, M10-4: on the
+    build before, ``["hc0"]`` named another quantity by the same column)."""
     df = _heteroskedastic_frame(0, n=400, k=3)
     legacy = _run_variants(df, half_life=80.0, ridge=1e-6)
-    hc3 = _run_variants(df, half_life=80.0, ridge=1e-6, types=["hc3"])
-    assert "se_coef_hc0" in legacy.columns
-    assert "se_coef_hc3" not in legacy.columns
-    assert "se_coef_hc3" in hc3.columns
-    assert "se_coef_hc0" not in hc3.columns
-    assert legacy["se_coef_hc0"].equals(hc3["se_coef_hc3"], null_equal=True)
+    named = _run_variants(df, half_life=80.0, ridge=1e-6, types=["hc0"])
+    both = _run_variants(df, half_life=80.0, ridge=1e-6, types=["hc0", "hc2"])
+    assert "se_coef_hc2" not in legacy.columns and "se_coef_hc2" not in named.columns
+    assert "se_coef_hc2" in both.columns
+    for other in (named, both):
+        assert legacy["se_coef_hc0"].equals(other["se_coef_hc0"], null_equal=True)
 
 
 @pytest.mark.parametrize("kind", ["ewridge", "rls"])
-def test_hc0_to_hc3_exact_recursion_and_ordering(kind: str):
-    """On a weighted, decayed stream, HC0-HC3 match the exact row-time leverage
-    recursion to 1e-12 and satisfy HC0 < HC1 < HC2 < HC3."""
+def test_hc0_and_hc2_are_their_definitions(kind: str):
+    """On a weighted, decayed stream, ``hc0`` and ``hc2`` match the sandwich
+    replayed from the stream's own out-of-sample residuals and error
+    inflations to 1e-11: ``B = Σ λ^age w z z'``, ``M₀ = Σ λ^(2 age) w² e² z z'``
+    and ``M₂`` the same at ``(e / ε)²``; ``hc2`` below ``hc0`` (every
+    inflation is above 1)."""
     rng = np.random.default_rng(51201)
     n, k = 300, 3
     x = rng.normal(size=(n, k))
@@ -100,64 +113,135 @@ def test_hc0_to_hc3_exact_recursion_and_ordering(kind: str):
         kind=kind,
         half_life=hl,
         weight="w",
-        types=["hc0", "hc1", "hc2", "hc3"],
+        types=["hc0", "hc2"],
+        emit_error_inflation=True,
     )
-    # Recompute exact row-time sandwich from the stream's own out-of-sample residuals.
     resids = out["resid_y"].to_numpy()
+    infl = out["error_inflation_y"].fill_null(np.nan).to_numpy()
     settled = out["settled_frac"].to_numpy()
     p = k + 1
     bread = np.zeros((p, p))
     m0 = np.zeros((p, p))
     m2 = np.zeros((p, p))
-    m3 = np.zeros((p, p))
-    w_sum, q_sum, folded = 0.0, 0.0, 0
     for i in range(n):
-        wi = w[i]
-        ei = resids[i]
-        # Diagnostics age on every learned row with positive weight and fold once ready
-        # (>= 95% settled).
+        wi, ei = w[i], resids[i]
+        # The diagnostics age on every learned row of positive weight and
+        # fold once ready (95% settled).
         if wi == 0.0:
             continue
         bread *= lam
         m0 *= lam * lam
         m2 *= lam * lam
-        m3 *= lam * lam
-        w_sum *= lam
-        q_sum *= lam * lam
         ready = np.isfinite(settled[i]) and settled[i] >= 0.95 - 1e-15 and np.isfinite(ei)
         if ready:
             z = np.concatenate([[1.0], x[i]])
-            if folded >= p:
-                g = wi * float(z @ np.linalg.solve(bread, z))
-                denom = 1.0 + g
-                m0 += (wi * ei / denom) ** 2 * np.outer(z, z)
-                m2 += (wi * ei) ** 2 / denom * np.outer(z, z)
-            w_sum += wi
-            q_sum += wi * wi
-            m3 += (wi * ei) ** 2 * np.outer(z, z)
+            m0 += (wi * ei) ** 2 * np.outer(z, z)
+            if np.isfinite(infl[i]) and infl[i] >= 1.0:
+                m2 += (wi * ei / infl[i]) ** 2 * np.outer(z, z)
             bread += wi * np.outer(z, z)
-            folded += 1
 
     binv = np.linalg.inv(bread)
-    ref_hc0 = np.sqrt(np.diag(binv @ m0 @ binv))
-    n_kish = (w_sum * w_sum) / q_sum
-    ref_hc1 = ref_hc0 * np.sqrt(n_kish / (n_kish - p))
-    ref_hc2 = np.sqrt(np.diag(binv @ m2 @ binv))
-    ref_hc3 = np.sqrt(np.diag(binv @ m3 @ binv))
+    ref = {
+        "hc0": np.sqrt(np.diag(binv @ m0 @ binv)),
+        "hc2": np.sqrt(np.diag(binv @ m2 @ binv)),
+    }
+    got = {t: _last_list(out[f"se_coef_{t}"]) for t in ("hc0", "hc2")}
+    for t in ("hc0", "hc2"):
+        np.testing.assert_allclose(got[t], ref[t], rtol=1e-11, atol=1e-12)
+    assert np.all(got["hc2"] < got["hc0"])
 
-    got = {t: _last_list(out[f"se_coef_{t}"]) for t in ("hc0", "hc1", "hc2", "hc3")}
-    np.testing.assert_allclose(got["hc0"], ref_hc0, rtol=1e-11, atol=1e-12)
-    np.testing.assert_allclose(got["hc1"], ref_hc1, rtol=1e-11, atol=1e-12)
-    np.testing.assert_allclose(got["hc2"], ref_hc2, rtol=1e-11, atol=1e-12)
-    np.testing.assert_allclose(got["hc3"], ref_hc3, rtol=1e-11, atol=1e-12)
-    assert np.all(got["hc0"] < got["hc1"])
-    assert np.all(got["hc0"] < got["hc2"])
-    assert np.all(got["hc2"] < got["hc3"])
+
+@pytest.mark.extended(reason="2,000 streams of 300 rows through the bank")
+def test_hc2_reads_the_coefficients_true_spread_under_decay():
+    """**Under decay ``hc2`` is unbiased for the coefficients' variance**,
+    which statsmodels has no member for (review 584, M10-5, M10-10). 2,000
+    streams of 300 rows, an intercept and three features, one noise
+    variance, a half-life of 20 rows, every-row unpenalized solves: the
+    mean of each ``se_coef_hc2**2`` over the variance of the final
+    coefficients across the streams is 0.97 to 1.01 (measured 2026-12-01,
+    macOS arm64), held within 10% (the variance's own sampling error is
+    about 3%); ``hc0``'s is 1.07 to 1.09, above it in every coefficient.
+    The in-sample members the build before offered read 0.77 (HC0), 0.83
+    (HC1) and 0.92 (HC2) of it on the review's replica."""
+    n, k, reps = 300, 3, 2000
+    rng = np.random.default_rng(584)
+    frames = []
+    for r in range(reps):
+        x = rng.normal(size=(n, k))
+        y = 0.5 + x @ [1.0, -0.5, 0.3] + rng.normal(size=n)
+        frames.append(pl.DataFrame({f"x{j}": x[:, j] for j in range(k)} | {"y": y, "g": [r] * n}))
+    df = pl.concat(frames)
+    spec = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=[f"x{j}" for j in range(k)],
+        group="g",
+        half_life=20.0,
+        ridge=0.0,
+        solve_every=0.0,
+        max_rows_between_solves=1,
+        emit_robust_se=True,
+        robust_se_types=["hc0", "hc2"],
+        coef_every=0.0,
+        min_weight=0.0,
+        max_error_inflation=float("inf"),
+    )
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("m").with_columns(g=df["g"])
+    last = out.group_by("g", maintain_order=True).last()
+    coef = np.array(last["coef"].to_list())
+    true = coef.var(axis=0, ddof=1)
+    hc0 = (np.array(last["se_coef_hc0"].to_list()) ** 2).mean(axis=0) / true
+    hc2 = (np.array(last["se_coef_hc2"].to_list()) ** 2).mean(axis=0) / true
+    print({"hc0": np.round(hc0, 3).tolist(), "hc2": np.round(hc2, 3).tolist()})
+    assert np.all(np.abs(hc2 - 1.0) < 0.1), hc2
+    assert np.all(hc0 > hc2), (hc0, hc2)
+
+
+def test_hubers_sandwich_is_rlms_at_its_fit():
+    """huber's ``se_coef_hc0`` is its M-estimator's sandwich (review 584,
+    M10-3): ``B = Σ ψ'(r) z z'``, ``M = Σ (s ψ(r))² z z'`` at ``r = e/s``,
+    computed by hand from statsmodels ``RLM``'s fit, scale and its
+    ``HuberT`` norm's ``psi`` and ``psi_deriv``, on 3,000 rows of
+    heavy-tailed noise with no decay, the definition's three lines by hand
+    and the rest the library's. The bank scores each row out of sample at
+    the cut it had then; the two agree to 6% (measured 2026-12-01); the
+    least-squares sandwich on the same rows reads far above both, which the
+    test holds too, so it cannot pass on a model that ignored the loss."""
+    rng = np.random.default_rng(5843)
+    n, k = 20_000, 2
+    x = rng.normal(size=(n, k))
+    y = 0.3 + x @ [1.0, -0.6] + rng.standard_t(2, size=n)
+    df = pl.DataFrame({f"x{j}": x[:, j] for j in range(k)} | {"y": y})
+    spec = rp.spec.huber(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        half_life=float("inf"),
+        emit_robust_se=True,
+        coef_every=0.0,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
+    got = _last_list(out["se_coef_hc0"])
+    # The builder's default cut under the default norm, statsmodels' too.
+    delta = 1.345
+    X = sm.add_constant(x)
+    norm = sm.robust.norms.HuberT(t=delta)
+    fit = sm.RLM(y, X, M=norm).fit()
+    r = fit.resid / fit.scale
+    bread = (X * norm.psi_deriv(r)[:, None]).T @ X
+    meat = (X * ((fit.scale * norm.psi(r)) ** 2)[:, None]).T @ X
+    binv = np.linalg.inv(bread)
+    want = np.sqrt(np.diag(binv @ meat @ binv))
+    ols = sm.OLS(y, X).fit(cov_type="HC0").bse
+    rel = np.abs(got - want) / want
+    print({"rel": np.round(rel, 4).tolist(), "ols_over": np.round(ols / want, 3).tolist()})
+    assert np.all(rel < 0.1), rel
+    assert np.all(ols > 1.2 * want), (ols, want)
 
 
 def test_chunk_invariance_save_load_and_feature_sets():
-    """Chunk invariance, save/load bit-identity, feature_sets subset leverage,
-    and HAC alongside HC0-HC3."""
+    """Chunk invariance, save/load bit-identity, feature sets, and HAC
+    alongside both members."""
     df = _heteroskedastic_frame(3, n=350, k=3)
     spec = rp.spec.ewridge(
         "m",
@@ -166,7 +250,7 @@ def test_chunk_invariance_save_load_and_feature_sets():
         half_life=50.0,
         feature_sets={"sub": ["x0", "x2"]},
         emit_robust_se=True,
-        robust_se_types=["hc0", "hc1", "hc2", "hc3"],
+        robust_se_types=["hc0", "hc2"],
         robust_se_lags=3,
         coef_every=0.0,
     )
@@ -175,7 +259,7 @@ def test_chunk_invariance_save_load_and_feature_sets():
     b_chunk = rp.ModelBank([spec])
     parts = [b_chunk.fit_predict(df.slice(i, 37)) for i in range(0, df.height, 37)]
     chunked = pl.concat(parts).unnest("m")
-    cols = ["se_coef_hc0", "se_coef_hc1", "se_coef_hc2", "se_coef_hc3", "se_coef_hac"]
+    cols = ["se_coef_hc0", "se_coef_hc2", "se_coef_hac"]
     for c in cols:
         assert chunked[c].equals(whole[c], null_equal=True), c
 
@@ -195,11 +279,11 @@ def test_chunk_invariance_save_load_and_feature_sets():
         features=["x0", "x2"],
         half_life=50.0,
         emit_robust_se=True,
-        robust_se_types=["hc0", "hc1", "hc2", "hc3"],
+        robust_se_types=["hc0", "hc2"],
         coef_every=0.0,
     )
     out_2 = rp.ModelBank([spec_2]).fit_predict(df).unnest("m")
-    for t in ("hc0", "hc1", "hc2", "hc3"):
+    for t in ("hc0", "hc2"):
         v_sub = _last_list(whole[f"se_coef_{t}"])
         v_2 = _last_list(out_2[f"se_coef_{t}"])
         assert np.isnan(v_sub[2])
@@ -210,7 +294,7 @@ def test_max_state_bytes_cap_refusal_warning_and_raise():
     """At k=100 with HAC lags, robust SE state exceeds the 256 KB default and
     is refused; raising max_state_bytes allows it; crossing half warns once."""
     f100 = [f"x{i}" for i in range(100)]
-    # k=100, intercept=True -> d=101; 1 HAC lag alone is > 800 KB -> refused under default 256 KB.
+    # k=100, intercept=True -> d=101; 2 HAC lags are ~328 KB -> refused under default 256 KB.
     with pytest.raises(ValueError, match="past max_state_bytes of 262144"):
         rp.spec.ewridge(
             "m",
@@ -219,7 +303,7 @@ def test_max_state_bytes_cap_refusal_warning_and_raise():
             half_life=50.0,
             emit_robust_se=True,
             robust_se_types=["hc0"],
-            robust_se_lags=1,
+            robust_se_lags=2,
         )
     # Raising max_state_bytes permits the same spec.
     spec_big = rp.spec.ewridge(
@@ -229,20 +313,22 @@ def test_max_state_bytes_cap_refusal_warning_and_raise():
         half_life=50.0,
         emit_robust_se=True,
         robust_se_types=["hc0"],
-        robust_se_lags=1,
+        robust_se_lags=2,
         max_state_bytes=2 * 1024 * 1024,
     )
     assert spec_big["max_state_bytes"] == 2 * 1024 * 1024
 
-    # k=100, lags=0, HC0-HC3 is ~286 KB -> refused at 256 KB; at 350 KB it is past half -> warns!
-    with pytest.raises(ValueError, match="past max_state_bytes of 262144"):
+    # k=100, lags=0, both members is 3 (101)^2 doubles, ~245 KB: past half
+    # of 256 KB, so it warns; at 200 KB it is refused.
+    with pytest.raises(ValueError, match="past max_state_bytes of 200000"):
         rp.spec.ewridge(
             "m",
             targets=["y"],
             features=f100,
             half_life=50.0,
             emit_robust_se=True,
-            robust_se_types=["hc0", "hc1", "hc2", "hc3"],
+            robust_se_types=["hc0", "hc2"],
+            max_state_bytes=200_000,
         )
     spec_half = rp.spec.ewridge(
         "m",
@@ -250,8 +336,7 @@ def test_max_state_bytes_cap_refusal_warning_and_raise():
         features=f100,
         half_life=50.0,
         emit_robust_se=True,
-        robust_se_types=["hc0", "hc1", "hc2", "hc3"],
-        max_state_bytes=400_000,
+        robust_se_types=["hc0", "hc2"],
     )
     df100 = pl.DataFrame({c: [0.1, 0.2] for c in f100} | {"y": [1.0, 2.0]})
     with pytest.warns(rp.ReadinessWarning, match="past half of max_state_bytes"):
@@ -265,9 +350,19 @@ def test_robust_se_types_and_max_state_bytes_refusals():
     with pytest.raises(ValueError, match="empty"):
         rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=[])
     with pytest.raises(ValueError, match="more than once"):
-        rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=["hc1", "hc1"])
+        rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=["hc2", "hc2"])
     with pytest.raises(ValueError, match='"hc0"'):
         rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=["hc4"])  # type: ignore[list-item]
+    # The taxonomy's other spellings are not offered: the builder's words
+    # are "hc0" and "hc2" (a spec read from JSON is refused with each one's
+    # reason, `spec/diagnostics.rs`).
+    for retired in ("hc1", "hc3"):
+        with pytest.raises((ValueError, TypeError), match='"hc0" or "hc2"'):
+            rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=[retired])  # type: ignore[list-item]
+    with pytest.raises(ValueError, match="huber keeps none"):
+        rp.spec.huber("m", **base, emit_robust_se=True, robust_se_types=["hc2"])
+    with pytest.raises(ValueError, match="density of its errors"):
+        rp.spec.quantile("m", **base, quantile=0.5, emit_robust_se=True)
     with pytest.raises(ValueError, match="max_state_bytes"):
         rp.spec.ewridge("m", **base, max_state_bytes=100_000)
     with pytest.raises(ValueError, match="max_state_bytes"):
@@ -283,24 +378,22 @@ def test_robust_se_types_and_max_state_bytes_refusals():
 # ---------------------------------------------------------------------------
 
 
-def _grid_rheon_outputs() -> list[tuple[list[float], list[float], list[float], list[float]]]:
+def _grid_rheon_outputs() -> list[tuple[list[float], list[float]]]:
     out = []
     for seed in GRID_SEEDS:
         df = _heteroskedastic_frame(seed, n=3_000, k=3)
-        res = _run_variants(df, types=["hc0", "hc1", "hc2", "hc3"])
+        res = _run_variants(df, types=["hc0", "hc2"])
         out.append(
             (
                 _last_list(res["se_coef_hc0"]).tolist(),
-                _last_list(res["se_coef_hc1"]).tolist(),
                 _last_list(res["se_coef_hc2"]).tolist(),
-                _last_list(res["se_coef_hc3"]).tolist(),
             )
         )
     return out
 
 
 ledger.guard(
-    "robust_se_hc0_hc3_oracle",
+    "robust_se_members_oracle",
     _grid_rheon_outputs,
     oracles=["statsmodels"],
     bits=52,
@@ -308,20 +401,23 @@ ledger.guard(
 
 
 @pytest.mark.oracle_grid(
-    reason="50 seeds of 3,000 heteroskedastic rows comparing streaming HC0-HC3 to statsmodels OLS"
+    reason="50 seeds of 3,000 heteroskedastic rows: streaming hc0 and hc2 against statsmodels"
 )
-def test_robust_se_hc0_hc3_matches_statsmodels_over_50_seeds():
+def test_robust_se_members_match_statsmodels_over_50_seeds():
+    """``hc0`` against statsmodels' HC3 and ``hc2`` against its HC2, no
+    decay, 3,000 rows: within 5%. At this size the members are within 0.5%
+    of each other, so the grid holds the level; the Monte Carlo above tells
+    them apart."""
     rheon_vals = _grid_rheon_outputs()
-    errs = {t: [] for t in ("hc0", "hc1", "hc2", "hc3")}
-    for seed, (g0, g1, g2, g3) in zip(GRID_SEEDS, rheon_vals, strict=True):
+    errs: dict[str, list[float]] = {"hc0": [], "hc2": []}
+    for seed, (g0, g2) in zip(GRID_SEEDS, rheon_vals, strict=True):
         df = _heteroskedastic_frame(seed, n=3_000, k=3)
         x = sm.add_constant(df.select(["x0", "x1", "x2"]).to_numpy())
         y = df["y"].to_numpy()
-        for name, got in (("hc0", g0), ("hc1", g1), ("hc2", g2), ("hc3", g3)):
-            want = sm.OLS(y, x).fit(cov_type=name.upper()).bse
-            rel = float(np.max(np.abs(np.asarray(got) - want) / want))
-            errs[name].append(rel)
+        for name, got, cov in (("hc0", g0, "HC3"), ("hc2", g2, "HC2")):
+            want = sm.OLS(y, x).fit(cov_type=cov).bse
+            errs[name].append(float(np.max(np.abs(np.asarray(got) - want) / want)))
 
-    for name in ("hc0", "hc1", "hc2", "hc3"):
-        ledger.record("robust_se_hc0_hc3_oracle", f"{name}_rel_gap", errs[name])
+    for name in ("hc0", "hc2"):
+        ledger.record("robust_se_members_oracle", f"{name}_rel_gap", errs[name])
         assert max(errs[name]) < 0.05, f"{name}: max rel gap {max(errs[name])}"
