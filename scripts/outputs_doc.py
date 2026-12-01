@@ -613,7 +613,9 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "`sarima` spec's `Enum` holds after the shared ones: `not_converged` (a start whose fit "
         "did not reach its optimum), `above_max_state_bytes` (a buffer at its share of "
         "`max_state_bytes` below the count a start needs) and `on_bound` (a start on a "
-        "stationarity or invertibility bound: difference the series, or add its mean). "
+        "stationarity or invertibility bound, or a factor of one coefficient within two "
+        "standard errors of it, a unit root: difference the series, or add a constant feature "
+        "for its mean). "
         "`below_warm_rows` while buffering or with a lag not in hand, `not_identified` for a "
         "standard error past `max_se` or a factor pair the rows do not support"
     ),

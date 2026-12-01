@@ -27,9 +27,15 @@
 //!
 //! At fixed parameters these are the exact derivatives of the conditional
 //! sum of squares (`tests.rs` holds them to a central difference of it).
-//! A slot not observed takes `z_t = ẑ_t` and `e_t = 0`, its expectation;
-//! a regressor not known (a skipped slot's, or one the differencing cannot
-//! form) enters the signals as 0, and the slot is not observed.
+//! A slot not observed takes `z_t = ẑ_t` and `e_t = 0`, its expectation,
+//! and its regressors' rings take `-dẑ_t/dbeta` and 0 in place of `xw_t`
+//! and `f_t` (they hold `-dz/dbeta` and `-de/dbeta`), so `psi_{beta}` stays
+//! the exact derivative and a slot's regressors, known or not, change
+//! nothing when it is not observed: a null target and a skipped slot are
+//! the same slot (hard rule 9). The other signals leave out what a filled
+//! `z_t` owes the polynomials' coefficients (the start's fit carries it,
+//! with a derivative ring a parameter). A slot whose regressor is not known
+//! (one the differencing cannot form) is not observed.
 //!
 //! # The start, and its gate
 //!
@@ -67,11 +73,14 @@
 //! supported: the likelihood-ratio statistic against the fit with the pair
 //! removed, at Kish's count, at least χ²₂'s 0.999 point (a cancelling pair
 //! is a ridge whose curvature is not small everywhere, so the standard
-//! errors alone pass a fit that lands near the unit circle); and a factor
-//! of one coefficient has `|par| + 2 se < 1`, its standard error's interval
-//! inside the region, since the curvature near the unit circle understates
-//! the uncertainty (an IMA(1,1) opened at 19 rows at `theta` near −1 and
-//! ended 0.3 from `SARIMAX.fit` 3,000 rows later). A regressor
+//! errors alone pass a fit that lands near the unit circle). Last, a
+//! factor of one coefficient has `|par| + 2 se < 1`, its standard error's
+//! interval inside the region, since the curvature near the unit circle
+//! understates the uncertainty (an IMA(1,1) opened at 19 rows at `theta`
+//! near −1 and ended 0.3 from `SARIMAX.fit` 3,000 rows later); where it
+//! does not, the start is withheld as on the bound, a unit root, which is
+//! what a series with a level and no mean term reads as at `d = 0`
+//! (difference it, or give it a constant feature). A regressor
 //! whose every observed differenced value is 0 (a constant under `d >= 1`,
 //! a seasonal dummy under `D >= 1`) carries no information: its coefficient
 //! is held at 0 and not checked. The
@@ -167,7 +176,11 @@ pub enum SarimaWait {
     Buffering,
     /// The start's fit did not reach its optimum.
     NotConverged,
-    /// The start's fit sits on a stationarity or invertibility bound.
+    /// The start's fit sits on a stationarity or invertibility bound, or a
+    /// factor of one coefficient is within two standard errors of it
+    /// (`|par| + 2 se >= 1`): a unit root, as a series with a level and no
+    /// mean term reads. Difference the series, or give it a constant
+    /// feature.
     OnBound,
     /// The start's fit has a standard error past `max_se`, or a factor
     /// pair its rows do not support against the pair removed.
@@ -188,7 +201,10 @@ impl SarimaWait {
                 "buffering: Kish's count not past the parameters and the differencing"
             }
             Self::NotConverged => "start not converged",
-            Self::OnBound => "start on a bound",
+            Self::OnBound => {
+                "start on or within two standard errors of a stationarity or invertibility \
+                 bound (a unit root): difference the series, or give it a constant feature"
+            }
             Self::NotIdentified => {
                 "start not identified: standard errors past the bound, or a factor pair the \
                  rows do not support"
@@ -500,17 +516,32 @@ impl Rings {
     ) -> Pass {
         let z_hat = self.z_hat(pol);
         let w_hat = Self::exog(pol, xw) + z_hat;
-        self.xf_now(pol, xw, xf);
         let e = w.filter(|_| w_hat.is_finite()).map(|w| w - w_hat);
-        if e.is_some() {
-            self.psi(shape, xf, psi);
-        }
-        let z = match e {
-            Some(e) => z_hat + e,
-            None => z_hat,
+        let Some(e) = e else {
+            self.keep_unobserved(pol, z_hat, xf, psi);
+            return Pass { e: None };
         };
-        self.keep(pol, z, e.unwrap_or(0.0), xw, xf);
-        Pass { e }
+        self.xf_now(pol, xw, xf);
+        self.psi(shape, xf, psi);
+        self.keep(pol, z_hat + e, e, xw, xf);
+        Pass { e: Some(e) }
+    }
+
+    /// A slot not observed into the rings: `z_t = ẑ_t` and `e_t = 0`. The
+    /// regressors' rings hold `-dz / d beta` and `-de / d beta` (an observed
+    /// slot's are `xw_t` and `f_t`), so here `-dẑ_t / d beta`, which is
+    /// `f_t` at `xw_t = 0`, and 0: what the slot owes a regressor's
+    /// coefficient does not depend on its regressors, known or not, so a
+    /// null target and a skipped slot are the same slot (hard rule 9).
+    /// `tmp` is working space.
+    fn keep_unobserved(&mut self, pol: &Polys, z_hat: f64, xf: &mut Vec<f64>, tmp: &mut Vec<f64>) {
+        self.xf_now(pol, None, xf);
+        tmp.clear();
+        tmp.extend(xf.iter().map(|f| -f));
+        for f in xf.iter_mut() {
+            *f = 0.0;
+        }
+        self.keep(pol, z_hat, 0.0, Some(tmp), xf);
     }
 }
 
@@ -1046,6 +1077,7 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64) -> Result<Accepted, S
     // past `100 (kurt - 1)`, 200 rows at Gaussian tails, and never passed
     // on a buffer with one wild value).
     let mut se_ok = sigma2.is_finite() && sigma2 > 0.0;
+    let mut near_bound = false;
     for i in 0..n {
         if i < shape.k && dead[i] {
             continue;
@@ -1073,17 +1105,23 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64) -> Result<Accepted, S
         // its uncertainty only where the interval it gives stays inside the
         // region; near the unit circle the curvature understates it (for an
         // MA(1), `var(theta) = (1 - theta²)/n` falls under any bound as
-        // `|theta|` nears 1). Where `|par| + 2 se` reaches 1 the start is not
-        // identified.
+        // `|theta|` nears 1). Where `|par| + 2 se` reaches 1 the start is
+        // withheld as on the bound, since its interval reaches it: a series
+        // with a level and no mean term reads so (an autoregression near 1,
+        // a unit root), and its remedy is the bound's: difference it, or
+        // give it a constant feature.
         if let Some(on) = one_coefficient_factor(shape, i)
             && on
             && par[i].abs() + 2.0 * var.sqrt() >= 1.0
         {
-            se_ok = false;
+            near_bound = true;
         }
     }
     if !se_ok {
         return Err(SarimaWait::NotIdentified);
+    }
+    if near_bound {
+        return Err(SarimaWait::OnBound);
     }
     // A factor pair the rows do not support: non-identification by
     // cancellation is a ridge, and the curvature at a point of it is not

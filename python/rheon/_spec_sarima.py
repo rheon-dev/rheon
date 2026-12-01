@@ -53,6 +53,11 @@ def sarima(
     under differencing a constant differences to 0 (as a seasonal dummy of
     the season does under ``D >= 1``), carries no information and has its
     coefficient held at 0, and a drift is a feature that counts slots.
+    A series with a level reads, at ``d = D = 0`` with no constant, as an
+    autoregression near 1, a unit root: its start is withheld as
+    ``on_bound`` for as long as it reads so. Difference such a series
+    (``order=(p, 1, q)``), or give it a constant feature, a column of ones,
+    for its mean.
 
     This model's own parameters:
 
@@ -138,7 +143,10 @@ def sarima(
         where the differencing reads a slot not observed or a feature not
         known. ``withheld_reason`` names why: ``below_warm_rows`` while
         buffering or with a lag not in hand, ``not_converged``,
-        ``on_bound`` (difference the series, or add its mean),
+        ``on_bound`` (a coefficient on a stationarity or invertibility
+        bound, or a factor of one coefficient within two standard errors
+        of it, ``|par| + 2 se >= 1``, a unit root: difference the series,
+        or add a constant feature for its mean),
         ``not_identified`` (a standard error past ``max_se`` or a factor
         pair not supported: drop a factor or a feature), and
         ``above_max_state_bytes`` (the buffer at its share of the cap below
@@ -179,8 +187,10 @@ def sarima(
     concentrated, ``l = -W/2 ln(S/W)`` with ``S = Σ w e²`` and ``W = Σ w``,
     is maximized in ``SARIMAX``'s unconstrained coordinates ``x``. The fit
     is accepted only off every stationarity and invertibility bound,
-    converged, with every coefficient's standard error at most ``max_se``
-    and every factor pair supported; otherwise the target keeps buffering
+    converged, with every coefficient's standard error at most ``max_se``,
+    every factor pair supported, and each factor of one coefficient's
+    interval ``par ± 2 se`` inside the region, since near the unit circle
+    the curvature understates the uncertainty; otherwise the target keeps buffering
     and tries again once Kish's count has grown by half. Then the buffer is
     replayed at the fit and dropped, and each learned row of weight ``w``
     steps by recursive prediction error, with ``psi = -de/dpar`` and ``J =

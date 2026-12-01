@@ -200,12 +200,12 @@ class TestNullPolicy:
         task 195)."""
         if model in ("kalman", "sgd", "pa"):
             extra = {**extra, "standardize": False}
-        # `sarima` at given parameters: a null target is a slot whose
+        # `sarima` at estimated parameters: a null target is a slot whose
         # features are known (SARIMAX's endog NaN beside its exog), a
         # zero-weight row a slot the next row's step skips, its features
-        # unknown. At held parameters the two predict alike; the estimator's
-        # steps read the slot's regressor signals, which the two differ in.
-        extra = GIVEN.get(model, extra)
+        # unknown. A slot not observed owes its regressors' coefficients
+        # nothing of its regressors (its `z` is its prediction), so the
+        # estimator's steps after the two are the same (PLAN 584 B2).
         df = frame(binary=model in BINARY, model=model)
         # Row 21: off the blocked variant's solves (rows 4, 8, ... since its
         # first period ran on the default schedule, task 278), where a row

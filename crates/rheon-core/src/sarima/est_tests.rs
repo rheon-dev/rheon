@@ -304,6 +304,43 @@ fn the_signals_are_the_exact_psi_with_no_slot_missing() {
     }
 }
 
+/// PLAN 584 B2 (rule 9). With slots missing, the regressors' signals are
+/// still the exact derivative: an unobserved slot keeps `-dẑ_t / d beta`
+/// in place of its regressors, so a regressor coefficient's `psi` is the
+/// exact one (the ARMA coefficients' leave out what a filled `z_t` owes
+/// them, which needs a derivative ring a parameter).
+#[test]
+fn the_regressors_signals_are_exact_with_slots_missing() {
+    let buf = psi_buffer(true);
+    let pol = Polys::new(&PSI_SHAPE, &PSI_PAR);
+    let mut rings = Rings::new(&PSI_SHAPE);
+    let (mut xf, mut psi) = (Vec::new(), Vec::new());
+    let mut g = [0.0; 2];
+    let mut x = Vec::new();
+    buf.walk(2, |ev| {
+        let est::Ev::Slot(w, wt, xw) = ev else {
+            unreachable!("no break in the buffer")
+        };
+        x.clear();
+        x.extend(xw.unwrap_or(&[]).iter().copied());
+        let xw = xw.map(|_| &x[..]);
+        if let Some(e) = rings.pass(&PSI_SHAPE, &pol, w, xw, &mut xf, &mut psi).e {
+            for i in 0..2 {
+                g[i] += wt * e * psi[i];
+            }
+        }
+    });
+    let exact = est::run(&PSI_SHAPE, &buf, &PSI_PAR, true);
+    for i in 0..2 {
+        assert!(
+            (g[i] - exact.g[i]).abs() <= 1e-10 * (1.0 + g[i].abs()),
+            "{i}: {} {}",
+            g[i],
+            exact.g[i]
+        );
+    }
+}
+
 /// Both sides of the gate: below the structural minimum nothing is
 /// fitted; past it, on a series its spec identifies, a start is accepted,
 /// its parameters near the truth, and every row from the next one
@@ -1135,4 +1172,105 @@ fn slots_are_places_on_the_grid() {
     );
     assert_eq!(m.missing_slots((MAX_GAP_SLOTS + 2) as f64), None);
     assert_eq!(m.pos, 0.0);
+}
+
+/// Each row's prediction through `step`, the rows in `gone` left out as the
+/// bank leaves a row of weight 0 (it never steps one): the row after takes
+/// their clock step too, and their slots are skipped ones.
+fn run_skipping(m: &mut Sarima, ys: &[f64], x: &[f64], gone: &[usize]) -> Vec<f64> {
+    let k = m.cfg().n_features;
+    let mut out = Step::default();
+    let mut preds = vec![f64::NAN; ys.len()];
+    let mut d = 1.0;
+    for t in 0..ys.len() {
+        if gone.contains(&t) {
+            d += 1.0;
+            continue;
+        }
+        m.step_into(&x[t * k..(t + 1) * k], &[Some(ys[t])], d, 1.0, &mut out);
+        preds[t] = out.pred[0];
+        d = 1.0;
+    }
+    preds
+}
+
+/// PLAN 584 B2 (rule 9) with regressors, at estimated parameters: a null
+/// target on a row of weight 1 and a row of weight 0 (which the bank never
+/// steps, so its slot is a skipped one, its features unknown) leave every
+/// later row the same, to the bit, before the start (the slot buffered) and
+/// after it (the slot through the run's rings). A slot not observed has
+/// `e_t = 0` and `z_t = ẑ_t`, so what it owes a regressor's coefficient is
+/// `dẑ_t / d beta`, whatever the slot's regressors are: the null's known
+/// ones once entered the rings as an observed slot's (`dz_t = -xw_t`), the
+/// skipped slot's as 0, and the run's steps after differed (about 1e-5 in
+/// the predictions). Under a difference the one row after reports a
+/// prediction after the null and none after the skipped slot, whose value
+/// it reads and whose regressors are unknown.
+#[test]
+fn a_null_and_a_zero_weight_row_are_the_same_slot_with_regressors() {
+    for (order, gone) in [
+        ([1, 0, 0], vec![30, 1400, 1401, 1700]),
+        ([1, 0, 1], vec![40, 1500, 1800]),
+        ([1, 1, 0], vec![40, 1500, 1800]),
+    ] {
+        let seasonal = [0, 0, 0, 0];
+        let mut truth = params(&[0.5], &[], &[], &[], 0.8);
+        if order[2] == 1 {
+            truth.ma = vec![0.3];
+        }
+        // A constant beside a regressor: `simulate`'s level of 10 is the
+        // constant's to fit, as a series with a level needs at d = 0.
+        truth.exog = vec![2.0, -1.0];
+        let n = 2000;
+        let mut rng = 11;
+        let x: Vec<f64> = (0..2 * n)
+            .map(|i| if i % 2 == 0 { 1.0 } else { normal(&mut rng) })
+            .collect();
+        let ys = simulate(order, seasonal, &truth, &x, n, 4);
+        let nulls: Vec<Option<f64>> = (0..n)
+            .map(|t| (!gone.contains(&t)).then_some(ys[t]))
+            .collect();
+        let c = estimated(order, seasonal, 2);
+        let mut a = Sarima::new(c.clone()).unwrap();
+        let mut b = Sarima::new(c).unwrap();
+        let pa = run(&mut a, &nulls, &x, &[1.0; 2000]);
+        let pb = run_skipping(&mut b, &ys, &x, &gone);
+        let open = opened(&pa).expect("the start opened");
+        assert!(open < gone[1], "{order:?}: opened at {open}");
+        for t in (0..n).filter(|t| !gone.contains(t)) {
+            // Under a difference the row after reads the slot's value: the
+            // null's own prediction, from its known regressors; the skipped
+            // slot has none, so that row reports nothing. What either
+            // learns is the same.
+            if order[1] == 1 && t > open && gone.contains(&(t - 1)) {
+                assert!(pa[t].is_finite() && pb[t].is_nan(), "{order:?}: row {t}");
+                continue;
+            }
+            assert_eq!(pa[t].to_bits(), pb[t].to_bits(), "{order:?}: row {t}");
+        }
+        assert_eq!(a.params(0), b.params(0));
+    }
+}
+
+/// PLAN 584 B2: a series with a level and no mean term, at `d = 0`, reads
+/// as an autoregression near 1, whose interval `phi ± 2 se` reaches the
+/// unit circle: the start is withheld as on the bound, and the reason says
+/// so and names the remedies. Each remedy opens it: a constant feature, or
+/// a difference.
+#[test]
+fn a_level_without_a_mean_is_withheld_as_a_unit_root() {
+    let truth = params(&[0.5], &[], &[], &[], 1.0);
+    let n = 1500;
+    let ys = simulate([1, 0, 0], [0, 0, 0, 0], &truth, &[], n, 6);
+    let mut level = Sarima::new(estimated([1, 0, 0], [0, 0, 0, 0], 0)).unwrap();
+    let preds = run(&mut level, &some(&ys), &[], &vec![1.0; n]);
+    assert!(preds.iter().all(|v| v.is_nan()));
+    assert_eq!(level.wait(0), Some(SarimaWait::OnBound));
+    let why = SarimaWait::OnBound.name();
+    assert!(why.contains("unit root") && why.contains("difference") && why.contains("constant"));
+    let ones = vec![1.0; n];
+    let mut mean = Sarima::new(estimated([1, 0, 0], [0, 0, 0, 0], 1)).unwrap();
+    assert!(opened(&run(&mut mean, &some(&ys), &ones, &ones)).is_some());
+    let mut diffed = Sarima::new(estimated([1, 1, 0], [0, 0, 0, 0], 0)).unwrap();
+    assert!(opened(&run(&mut diffed, &some(&ys), &[], &ones)).is_some());
 }
