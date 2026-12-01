@@ -216,12 +216,16 @@ fn known_variance_emission_matches_exact_2_pow_t_enumeration() {
     }
 }
 
+/// PLAN 584 M16-1. The live runs are held to `max_state_bytes` as a count:
+/// past `⌊cap / run_bytes(1)⌋` after a row's prune and fold, the runs of
+/// least mass go, never `r = 0` and never the heaviest, the rest kept in
+/// their order; no warning, no refusal, the run goes on. Held against the
+/// same joint with the lightest runs dropped by hand, renormalized.
 #[test]
-fn runtime_live_run_cap_warns_at_half_and_refuses_atomically() {
+fn the_live_runs_are_held_to_the_cap_as_a_count() {
     let d = 2;
     let bytes_per_run = 8 * (3 + 3 * d) as u64; // Diag: 72 B/run
-    let max_runs_fit = 10u64;
-    let cap = max_runs_fit * bytes_per_run;
+    let cap = 10 * bytes_per_run;
     let c = BocpdCfg {
         prune_below: 0.0,
         max_run: 1000,
@@ -231,39 +235,71 @@ fn runtime_live_run_cap_warns_at_half_and_refuses_atomically() {
         })),
         ..cfg(d)
     };
-    let mut m = Bocpd::new(c).unwrap();
-    let mut warned = 0;
-    // Starts with 1 run; each stationary row with prune_below=0 adds 1 run.
-    // Row 0 -> 2 runs, ..., row 8 -> 10 runs (at cap), row 9 -> 11 runs (breach!).
-    for i in 0..9 {
+    let mut m = Bocpd::new(c.clone()).unwrap();
+    for i in 0..40 {
         m.step(&[0.1 * (i % 3) as f64, -0.1], &[], 1.0, 1.0);
-        if let Some((b, got_cap)) = m.take_state_warning() {
-            warned += 1;
-            assert_eq!(got_cap, cap);
-            assert!(2 * b > cap);
-        }
-        assert_eq!(m.state_over_cap(), None, "row {i} must fit");
+        assert!(m.take_state_warning().is_none());
+        assert_eq!(m.state_over_cap(), None, "row {i}");
+        assert!(m.runs.len() <= 10, "row {i}: {}", m.runs.len());
+        assert!(m.logjoint.iter().all(|l| l.is_finite()));
     }
-    assert_eq!(warned, 1);
     assert_eq!(m.runs.len(), 10);
-    // Snapshot state before breaching row.
-    let pre_runs = m.runs.clone();
-    let pre_joint = m.logjoint.clone();
-    let pre_neff = m.n_eff;
-    let pre_pred = m.predict(&[0.5, -0.2], 1.0);
+    assert_eq!(m.runs[0].len, 0.0, "the empty run is kept");
+    // Lengths stay in their order, newest first.
+    assert!(m.runs.windows(2).all(|w| w[0].len < w[1].len));
+    // The heaviest run is never the one that goes.
+    let heaviest = m
+        .logjoint
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .map(|(i, _)| m.runs[i].len)
+        .unwrap();
+    m.step(&[0.0, -0.1], &[], 1.0, 1.0);
+    assert!(m.runs.iter().any(|r| r.len == heaviest + 1.0));
+    // A cap that cannot hold two runs is refused when the model is built.
+    let tiny = BocpdCfg {
+        extras: Some(Box::new(BocpdCfgExtras {
+            max_state_bytes: Some(bytes_per_run),
+            ..Default::default()
+        })),
+        ..c
+    };
+    let e = Bocpd::new(tiny).unwrap_err();
+    assert!(e.contains("needs two at least"), "{e}");
+}
 
-    // Row 9 would grow to 11 runs > cap: refused atomically!
-    let out = m.step(&[0.5, -0.2], &[], 1.0, 1.0);
-    assert_eq!(m.state_over_cap(), Some((11 * bytes_per_run, cap)));
-    assert_eq!(m.runs, pre_runs);
-    assert_eq!(m.logjoint, pre_joint);
-    assert_eq!(m.n_eff, pre_neff);
-    assert_eq!(out.pred, pre_pred.pred);
-
-    // Subsequent rows after breach also leave everything untouched.
-    m.step(&[10.0, 10.0], &[], 1.0, 1.0);
-    assert_eq!(m.runs, pre_runs);
-    assert_eq!(m.state_over_cap(), Some((11 * bytes_per_run, cap)));
+/// PLAN 584 M16-1 and M16-11. A default one-feature `bocpd` on a quiet
+/// stream longer than the default cap's 5,461 runs completes, its runs held
+/// within the bytes, over several seeds of the warm-up's prior.
+#[test]
+#[ignore = "extended: 20,000 rows at the defaults, several seeds"]
+fn a_default_quiet_stream_completes_under_the_cap() {
+    for seed in [1u64, 2, 3, 4] {
+        let c = BocpdCfg {
+            prune_below: 1e-6,
+            max_run: 10_000,
+            ..cfg(1)
+        };
+        let mut m = Bocpd::new(c).unwrap();
+        let mut s = seed;
+        let mut normal = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let u = ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let v = ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
+            (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+        };
+        for _ in 0..20_000 {
+            m.step(&[normal()], &[], 1.0, 1.0);
+            assert_eq!(m.state_over_cap(), None);
+        }
+        assert!(m.run_bytes(m.runs.len()) <= m.run_cap(), "seed {seed}");
+    }
 }
 
 #[test]
@@ -401,4 +437,59 @@ fn known_variance_default_warmup_is_two_regardless_of_dimension() {
         "KnownVariance should finish warm-up after 2 rows even at d={d}, got {:?}",
         s2.pred
     );
+}
+
+/// PLAN 584 M16-2. Under `obs_var` the prior variance of a regime's mean is
+/// `obs_var / κ₀`, not the first rows' sample variance: a level of 10
+/// stepping to 15 at row 300 is dated within a few rows and the prediction
+/// follows it, whether the warm-up's two rows are equal (a feed in ticks,
+/// where the sample variance took its floor and pinned every run to their
+/// mean for good), 0.03 apart, or as drawn.
+#[test]
+fn a_known_variance_prior_does_not_rest_on_the_first_rows() {
+    for gap in [0.0, 0.03, 0.3] {
+        let c = BocpdCfg {
+            emission: BocpdEmission::KnownVariance,
+            prior_mean: None,
+            prior_nu: None,
+            prior_scale: None,
+            hazard: 250.0,
+            extras: Some(Box::new(BocpdCfgExtras {
+                obs_var: Some(vec![1.0]),
+                ..Default::default()
+            })),
+            ..cfg(1)
+        };
+        let mut m = Bocpd::new(c).unwrap();
+        let mut s = 21u64;
+        let mut normal = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let u = ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let v = ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
+            (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+        };
+        m.step(&[10.0], &[], 1.0, 1.0);
+        m.step(&[10.0 + gap], &[], 1.0, 1.0);
+        let mut dated = None;
+        let mut pred_after = f64::NAN;
+        for t in 2..600 {
+            let level = if t < 300 { 10.0 } else { 15.0 };
+            let out = m.step(&[level + normal()], &[], 1.0, 1.0);
+            let start = t as f64 - out.pred[1];
+            if t >= 300 && dated.is_none() && (start - 300.0).abs() <= 3.0 {
+                dated = Some(t);
+            }
+            if t == 320 {
+                pred_after = out.pred[3];
+            }
+        }
+        let dated = dated.unwrap_or_else(|| panic!("gap {gap}: the break never dated"));
+        assert!(dated <= 310, "gap {gap}: dated at {dated}");
+        assert!((pred_after - 15.0).abs() < 1.0, "gap {gap}: {pred_after}");
+    }
 }

@@ -100,6 +100,22 @@ impl BocpdCfg {
             "bocpd",
             ex.and_then(|e| e.max_state_bytes),
         ));
+        // The live runs are held to the cap as a count, known here: one too
+        // small for two runs (the empty one a change arrives on, and one
+        // with data) could hold no changepoint.
+        let per = run_words(self.emission, d).saturating_mul(8);
+        let cap = ex
+            .and_then(|e| e.max_state_bytes)
+            .unwrap_or(DEFAULT_STATE_BYTES);
+        if per > 0 && cap / per < 2 {
+            no.refuse(format!(
+                "bocpd: max_state_bytes of {cap} holds {} live runs of {per} bytes each at \
+                 {d} features, and the model needs two at least: the empty run a change \
+                 arrives on and one with data. Raise max_state_bytes to {} or more.",
+                cap / per,
+                2 * per
+            ));
+        }
 
         match (self.emission, ex.and_then(|e| e.obs_var.as_deref())) {
             (BocpdEmission::KnownVariance, None) => {
@@ -147,6 +163,20 @@ impl BocpdCfg {
     }
 }
 
+/// The words one live run holds under `emission` at `d` features:
+/// `KnownVariance` `3 + 2d` (`logjoint`, `len`, `n`, `mean`, `mean_lo`; no
+/// `m2`), `Diag` and `Robust` `3 + 3d`, `Gaussian` `3 + 2d + d²`.
+fn run_words(emission: BocpdEmission, d: usize) -> u64 {
+    let d = d as u64;
+    match emission {
+        BocpdEmission::KnownVariance => 3u64.saturating_add(2 * d),
+        BocpdEmission::Diag | BocpdEmission::Robust => 3u64.saturating_add(3 * d),
+        BocpdEmission::Gaussian => 3u64
+            .saturating_add(2 * d)
+            .saturating_add(d.saturating_mul(d)),
+    }
+}
+
 impl Bocpd {
     /// Rebuild the derived negative-binomial hazard table from `cfg`.
     pub(super) fn build_nb_table(cfg: &BocpdCfg, init_len: usize) -> NbHazardTable {
@@ -168,15 +198,16 @@ impl Bocpd {
     /// - `Diag` / `Robust`: `8 * (3 + 3d)` per run.
     /// - `Gaussian`: `8 * (3 + 2d + d^2)` per run.
     pub(super) fn run_bytes(&self, runs: usize) -> u64 {
-        let d = self.cfg.n_features as u64;
-        let words = match self.cfg.emission {
-            BocpdEmission::KnownVariance => 3u64.saturating_add(2 * d),
-            BocpdEmission::Diag | BocpdEmission::Robust => 3u64.saturating_add(3 * d),
-            BocpdEmission::Gaussian => 3u64
-                .saturating_add(2 * d)
-                .saturating_add(d.saturating_mul(d)),
-        };
+        let words = run_words(self.cfg.emission, self.cfg.n_features);
         (runs as u64).saturating_mul(words).saturating_mul(8)
+    }
+
+    /// The most live runs the cap holds, `⌊max_state_bytes / run_bytes(1)⌋`:
+    /// past it after a row's prune and fold, the runs of least mass go
+    /// ([`Bocpd::cap_runs`]).
+    pub(super) fn max_runs(&self) -> usize {
+        let per = self.run_bytes(1).max(1);
+        usize::try_from(self.run_cap() / per).unwrap_or(usize::MAX)
     }
 
     /// Runtime cap in bytes for live runs: `max_state_bytes` (default 256 KiB).
@@ -239,54 +270,48 @@ impl Bocpd {
         (lp.is_finite() && mode.is_finite()).then_some((lp, mode))
     }
 
-    /// Predict the exact number of live runs that will remain after inserting
-    /// the new empty run, stepping `len` by +1, pruning below `prune_below`,
-    /// and folding runs at `max_run - 1`, without mutating `self`.
-    pub(super) fn count_runs_after(&self, new_joint: &[f64], z: f64) -> usize {
-        if !z.is_finite() {
-            return self.runs.len() + 1;
-        }
-        let pb = self.cfg.prune_below;
-        let band = super::held::prune_band(pb);
-        let cap = (self.cfg.max_run - 1) as f64;
-        // Check whether any kept run passes `prune_below` (matching `prune`:
-        // if none pass, nothing is pruned).
-        let any_keep = pb > 0.0
-            && new_joint
-                .iter()
-                .any(|&l| super::held::prune_keeps(l - z, pb, band));
-        let mut below_cap = 0usize;
-        let mut any_at_cap = false;
-        for (idx, &l) in new_joint.iter().enumerate() {
-            let kept = idx == 0 || !any_keep || super::held::prune_keeps(l - z, pb, band);
-            if !kept {
-                continue;
-            }
-            let len_after = if idx == 0 {
-                0.0
-            } else {
-                self.runs[idx - 1].len + 1.0
-            };
-            if len_after < cap {
-                below_cap += 1;
-            } else {
-                any_at_cap = true;
-            }
-        }
-        below_cap + usize::from(any_at_cap)
-    }
-
-    /// Outlined cap check invoked only when the upper bound
-    /// `run_bytes(runs.len() + 1)` exceeds `cap`.
+    /// The live runs held to [`Self::max_runs`] after a row's prune and
+    /// fold: past it, the runs of least mass go, never `r = 0` (the branch a
+    /// change arrives on) and never the heaviest, the rest kept in their
+    /// order. This is the approximation `prune_below` already is, with the
+    /// same bound: the share of the mass dropped. A stream with no break
+    /// keeps a run's share of the mass near `H` times its Bayes factor
+    /// against the run in progress, above `prune_below` for thousands of
+    /// lengths, so the default `max_run` let a quiet one-feature stream
+    /// pass the default cap at 5,461 runs, where a refusal stopped the run
+    /// at a row the data chose.
     #[cold]
     #[inline(never)]
-    pub(super) fn admit_after_step(&mut self, new_joint: &[f64], z: Option<f64>, cap: u64) -> bool {
-        let after_runs = self.count_runs_after(
-            new_joint,
-            z.unwrap_or_else(|| super::log_sum_exp(new_joint)),
-        );
-        let after_bytes = self.run_bytes(after_runs);
-        self.held_cap().admit(after_bytes, cap)
+    pub(super) fn cap_runs(&mut self) {
+        let n = self.max_runs().max(2);
+        if self.runs.len() <= n {
+            return;
+        }
+        let len = self.runs.len();
+        // The runs past the first, heaviest first, the older first among
+        // equals: a total order, so the same runs go on every platform.
+        let mut order: Vec<usize> = (1..len).collect();
+        let joint = &self.logjoint;
+        let by = |a: &usize, b: &usize| joint[*b].total_cmp(&joint[*a]).then(a.cmp(b));
+        order.select_nth_unstable_by(n - 2, by);
+        let mut keep = vec![false; len];
+        keep[0] = true;
+        for &i in &order[..n - 1] {
+            keep[i] = true;
+        }
+        let mut at = 0;
+        for (i, &k) in keep.iter().enumerate() {
+            if k {
+                if at != i {
+                    self.runs.swap(at, i);
+                    self.logjoint[at] = self.logjoint[i];
+                }
+                at += 1;
+            }
+        }
+        self.work.spare.extend(self.runs.drain(at..));
+        self.logjoint.truncate(at);
+        self.joint_z.0 = None;
     }
 
     /// Outlined `grow_into` loop for negative-binomial run-length hazards so

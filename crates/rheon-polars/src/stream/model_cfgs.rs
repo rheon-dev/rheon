@@ -1019,11 +1019,16 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
                  obs_var out.",
             );
         }
-        if mean_precision_prior.is_some() {
+        // With the variance known, the prior on a regime's mean is the
+        // conjugate one, `μ ~ N(μ₀, s²/κ₀)`: `mean_precision_prior` is its
+        // weight in rows, and `covariance_prior` an explicit `τ₀²` for a user
+        // who knows the spread of the regimes' means. Two answers to one
+        // question are refused.
+        if mean_precision_prior.is_some() && covariance_prior.is_some() {
             no.refuse(
-                "bocpd: mean_precision_prior does not apply when obs_var is set: the prior \
-                 variance on the mean is set by covariance_prior. Leave mean_precision_prior out, \
-                 or leave obs_var out.",
+                "bocpd: under obs_var the prior variance of a regime's mean is obs_var / \
+                 mean_precision_prior, or covariance_prior where it is given, and both are set. \
+                 Give one of them.",
             );
         }
         BocpdEmission::KnownVariance
