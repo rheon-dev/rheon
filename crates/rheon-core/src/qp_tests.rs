@@ -194,7 +194,9 @@ fn collinear_and_constant_features_at_zero_ridge_solve_cleanly() {
     assert!(kkt.max_err() < 1e-11, "dup kkt={kkt:?} x={x:?}");
 
     // Case 2: constant feature (row/col 0 is zero) + active feature, simplex.
-    // True optimal beta_1 = 0.3, beta_0 absorbs slack 0.7!
+    // No row estimates the constant column's coefficient: it takes its box's
+    // point nearest 0 and the active column the whole sum (review 584,
+    // M10-6), where the build before put the slack, 0.7, on it.
     let h_const = vec![
         0.0, 0.0, //
         0.0, 1.0,
@@ -210,20 +212,10 @@ fn collinear_and_constant_features_at_zero_ridge_solve_cleanly() {
         &h_const, &c_const, 2, 0.0, false, None, None, &con2, None, &mut work, &mut x2,
     );
     assert_eq!(out2.status, QpStatus::Converged);
-    assert!(
-        (x2[0] - 0.7).abs() < 1e-12 && (x2[1] - 0.3).abs() < 1e-12,
-        "x2={x2:?}"
-    );
-    let kkt2 = kkt_residuals(
-        &h_const,
-        &c_const,
-        2,
-        &con2.lo,
-        &con2.hi,
-        Some((&[1.0; 2], 1.0)),
-        &x2,
-    );
-    assert!(kkt2.max_err() < 1e-12, "const kkt={kkt2:?}");
+    assert_eq!(x2, [0.0, 1.0], "x2={x2:?}");
+    // Not a KKT point of the problem with the constant column free (whose
+    // minimizers put any slack on it): of the problem with it fixed, where
+    // the active column alone meets the sum.
 
     // Case 3: standardized with constant feature + ridge > 0 + simplex.
     let mut x3 = vec![0.0; 2];

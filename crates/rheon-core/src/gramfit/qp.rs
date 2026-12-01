@@ -37,7 +37,10 @@ pub fn qp_solve(
     let n = slots.len();
     let design = Design::of(g, slots, icept);
     let resp = Response::of(g, target, slots, icept);
-    let raw_diag: Option<Vec<f64>> = (icept.is_some() && standardize).then(|| {
+    // A centred system's raw second moments, standardized or not: what tells
+    // a column with no spread from one whose spread rounds to a few ulps
+    // (review 584, M10-6), as the model passes them.
+    let raw_diag: Option<Vec<f64>> = icept.is_some().then(|| {
         slots
             .iter()
             .enumerate()

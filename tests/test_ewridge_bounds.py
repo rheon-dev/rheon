@@ -667,14 +667,21 @@ def test_ewridge_bounds_collinear_and_constant_features_zero_ridge() -> None:
         )
         bank = rp.ModelBank([spec])
         bank.fit(df)
-        assert bank.solve_failures().filter(pl.col("solve_failures") > 0).height == 0
+        # The duplicated column leaves the Hessian singular at `ridge = 0`:
+        # each solve starts from the projection of zero, so its answer is
+        # not the warm start's, and is counted, as an ill-conditioned
+        # unbounded solve is (review 584, M10-6).
+        assert bank.solve_failures().filter(pl.col("solve_failures") > 0).height == 1
         got = bank.coef("m")["coef"].to_numpy()
         assert np.all(np.isfinite(got))
         slopes = got[1:]
         assert np.all(slopes >= -1e-10)
         assert abs(float(np.sum(slopes)) - 1.0) < 1e-10
 
-        x_mat = df.select(["x0", "x1", "x_dup", "x_const"]).to_numpy()
+        # The constant column takes the point of its box nearest 0, so the
+        # other three meet the sum (review 584, M10-6): scipy's QP over them.
+        assert slopes[3] == 0.0, slopes
+        x_mat = df.select(["x0", "x1", "x_dup"]).to_numpy()
         y_vec = df["y"].to_numpy()
         _, ref_obj = _scipy_ridge_qp(
             x_mat,
@@ -690,7 +697,8 @@ def test_ewridge_bounds_collinear_and_constant_features_zero_ridge() -> None:
         yc = y_vec - y_vec.mean()
         a_mat = (xc.T @ xc) / n
         rhs = (xc.T @ yc) / n
-        got_obj = 0.5 * float(slopes @ (a_mat @ slopes)) - float(rhs @ slopes)
+        kept = slopes[:3]
+        got_obj = 0.5 * float(kept @ (a_mat @ kept)) - float(rhs @ kept)
         assert got_obj <= ref_obj + 1e-10
 
 

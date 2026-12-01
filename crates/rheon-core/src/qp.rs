@@ -334,11 +334,19 @@ pub fn solve_ridge_qp(
             iters: 0,
         };
     }
-    if standardize
-        && let Some(outcome) = solve_with_fixed_columns(
-            a_mat, rhs, k, ridge, raw_diag, coef_prior, constraint, warm_start, work, out,
-        )
-    {
+    if let Some(outcome) = solve_with_fixed_columns(
+        a_mat,
+        rhs,
+        k,
+        ridge,
+        standardize,
+        raw_diag,
+        coef_prior,
+        constraint,
+        warm_start,
+        work,
+        out,
+    ) {
         return outcome;
     }
 
@@ -538,8 +546,9 @@ fn lower_is_definite(a: &[f64], k: usize) -> bool {
     true
 }
 
-/// [`solve_ridge_qp`]'s standardized solve where a column has no usable
-/// variance: no row estimates its coefficient, so it is not the optimizer's
+/// [`solve_ridge_qp`] where a column has no usable variance (a centred
+/// system's constant column, standardized or not): no row estimates its
+/// coefficient, so it is not the optimizer's
 /// to choose, nor the place for a constraint's slack (review 584, M10-6).
 /// It is fixed at the point of its box nearest its `coef_prior` (0 where
 /// none is given), and the rest are solved with the sum reduced by it, as
@@ -555,6 +564,7 @@ fn solve_with_fixed_columns(
     rhs: &[f64],
     k: usize,
     ridge: f64,
+    standardize: bool,
     raw_diag: Option<&[f64]>,
     coef_prior: Option<&[f64]>,
     constraint: &Constraint,
@@ -624,7 +634,7 @@ fn solve_with_fixed_columns(
         &rhs_r,
         kr,
         ridge,
-        true,
+        standardize,
         diag_r.as_deref(),
         prior_r.as_deref(),
         &con_r,

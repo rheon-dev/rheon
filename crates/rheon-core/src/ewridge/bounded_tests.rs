@@ -118,10 +118,14 @@ fn simplex_nonneg_box_and_box_sum_satisfy_kkt_and_disable_ls_uncertainty() {
                 );
             }
 
-            // Linear least-squares uncertainty / leverage / support_coef are disabled.
+            // The noise gate reads the unbounded fit's statistic on the same
+            // moments (review 584, M10-7); the row's own inflation, the
+            // covariance and `support_coef` are the unbounded fit's alone
+            // and stay disabled.
             let mut buf = vec![0.0; 1];
-            assert!(!m.error_inflation_into(&mut buf));
-            assert!(!m.error_inflation_gate_into(&[0.1, 0.2, 0.3, 0.4], 1.0, &mut buf, 2.0));
+            assert!(m.error_inflation_into(&mut buf));
+            assert!(buf.iter().all(|r| *r >= 1.0), "{buf:?}");
+            assert!(m.error_inflation_gate_into(&[0.1, 0.2, 0.3, 0.4], 1.0, &mut buf, 2.0));
             assert!(!m.row_error_inflation_into(&[0.1, 0.2, 0.3, 0.4], 1.0, &mut buf));
             let mut sup = Vec::new();
             assert!(!m.support_coef_into(&mut sup));
