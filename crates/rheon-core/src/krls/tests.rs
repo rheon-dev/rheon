@@ -821,3 +821,48 @@ fn no_platform_math_library_is_called() {
         }
     }
 }
+
+/// The header the cap counts holds the struct on this platform (review 584
+/// M19-7).
+#[test]
+fn the_counted_header_holds_the_struct() {
+    assert!(std::mem::size_of::<Krls>() as u64 <= KRLS_HEADER_BYTES);
+}
+
+/// A gap that takes the decayed history under the rounding of the row it
+/// meets forgets the dictionary with the sums (review 584 M19-5): the model
+/// after it reads as a fresh one fed the same rows, to the bit.
+#[test]
+fn a_gap_past_the_decays_underflow_forgets_the_dictionary() {
+    let cfg = KrlsCfg {
+        decay: Decay::Halflife(1.0),
+        ..base_cfg()
+    };
+    let mut s = 3u64;
+    let rows: Vec<(Vec<f64>, Vec<Option<f64>>)> = (0..60)
+        .map(|i| {
+            let x = vec![
+                lcg(&mut s) + if i < 30 { 0.0 } else { 5.0 },
+                lcg(&mut s),
+                lcg(&mut s),
+            ];
+            let y = vec![Some(x[0].sin() + x[1]), Some(x[2] - x[0])];
+            (x, y)
+        })
+        .collect();
+    let mut old = Krls::new(cfg.clone()).unwrap();
+    for (x, y) in &rows[..30] {
+        old.step(x, y, 1.0, 1.0);
+    }
+    let mut fresh = Krls::new(cfg).unwrap();
+    for (i, (x, y)) in rows[30..].iter().enumerate() {
+        let d = if i == 0 { 1e6 } else { 1.0 };
+        let a = old.step(x, y, d, 1.0);
+        let b = fresh.step(x, y, if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        if i > 0 {
+            assert_eq!(bits(&a.pred), bits(&b.pred), "row {i}");
+        }
+    }
+    assert_eq!(old.n_atoms(), fresh.n_atoms());
+}

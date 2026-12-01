@@ -206,7 +206,10 @@ fn a_buffer_that_could_never_start_is_refused_at_the_call() {
     };
     assert!(at(384 + 12 * 24).is_ok());
     let e = at(384 + 12 * 24 - 1).unwrap_err();
-    assert!(e.contains("could never start") && e.contains("at least 672"), "{e}");
+    assert!(
+        e.contains("could never start") && e.contains("at least 672"),
+        "{e}"
+    );
     // Past the 64 MiB every model is held to.
     assert!(at((64 << 20) + 1).is_err());
 }

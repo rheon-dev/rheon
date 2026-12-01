@@ -1374,7 +1374,9 @@ impl Gmm {
         let weights = match &self.comps {
             None => true,
             Some(Comps::Full(c)) => c.iter().all(EwCov::has_valid_weights),
-            Some(Comps::Diag(c) | Comps::Spherical(c)) => c.iter().all(EwCovDiag::has_valid_weights),
+            Some(Comps::Diag(c) | Comps::Spherical(c)) => {
+                c.iter().all(EwCovDiag::has_valid_weights)
+            }
             Some(Comps::Tied { comps, total }) => {
                 comps.iter().all(EwCovDiag::has_valid_weights) && total.has_valid_weights()
             }

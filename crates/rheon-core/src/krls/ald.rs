@@ -207,6 +207,10 @@ pub(super) struct AldState {
     /// Cached intercept `b`, length `T` (zeros when `!fit_intercept`). Never state.
     #[serde(skip)]
     pub intercept: Vec<f64>,
+    /// The last solve found no fit: `S + ridge·I` did not factor. Never
+    /// state: a restore solves again.
+    #[serde(skip)]
+    pub unsolved: bool,
 }
 
 impl AldState {
@@ -229,6 +233,7 @@ impl AldState {
             pending_decay: 1.0,
             theta: Vec::new(),
             intercept: vec![0.0; t],
+            unsolved: false,
         }
     }
 
@@ -249,7 +254,7 @@ impl AldState {
         let m = z.len();
         pred.clear();
         pred.resize(n_targets, f64::NAN);
-        if m == 0 || !z.iter().all(|v| v.is_finite()) {
+        if m == 0 || self.unsolved || !z.iter().all(|v| v.is_finite()) {
             return;
         }
         for t in 0..n_targets {
@@ -275,6 +280,7 @@ impl AldState {
         self.theta.resize(t_cnt * m, 0.0);
         self.intercept.clear();
         self.intercept.resize(t_cnt, 0.0);
+        self.unsolved = false;
         if m == 0 {
             return;
         }
@@ -291,6 +297,12 @@ impl AldState {
                 back_solve_lower_t_in_place(chol_buf, m, tmp_buf);
                 self.theta[t * m..(t + 1) * m].copy_from_slice(tmp_buf);
             }
+        } else {
+            // `S + ridge·I` did not factor (with a positive ridge, an
+            // overflow): no fit, so the prediction is withheld, where the
+            // zeros it was cleared to read the intercept as a fit with no
+            // reason (review 584 M19-17).
+            self.unsolved = true;
         }
         if cfg.fit_intercept {
             for t in 0..t_cnt {

@@ -783,3 +783,28 @@ fn the_rank_rule_under_a_half_life_of_a_row_is_kishs_count() {
         }
     }
 }
+
+/// A state holding sums no stream writes is refused on load (review 584
+/// M19-9): a NaN or negative `q_sum`, an infinite variance, a direction that
+/// is not a unit row.
+#[test]
+fn sums_no_stream_writes_are_refused_on_load() {
+    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd, Decay::Halflife(20.0))).unwrap();
+    for i in 0..50 {
+        let f = i as f64;
+        m.step(&[f.sin(), (0.3 * f).cos(), 0.1 * f], &[], 1.0, 1.0);
+    }
+    assert!(StreamPca::restore(&m.state()).is_ok());
+    let edits: [&dyn Fn(&mut StreamPca); 5] = [
+        &|m| m.q_sum = f64::NAN,
+        &|m| m.q_sum = -1.0,
+        &|m| m.vals[0] = f64::INFINITY,
+        &|m| m.vals[1] = -1.0,
+        &|m| m.rows[0] = 3.0,
+    ];
+    for (i, edit) in edits.iter().enumerate() {
+        let mut bad = m.clone();
+        edit(&mut bad);
+        assert!(StreamPca::restore(&bad.state()).is_err(), "edit {i}");
+    }
+}

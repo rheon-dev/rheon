@@ -614,7 +614,9 @@ fn a_sparse_target_on_an_irregular_clock_folds_its_ageing_rows() {
     let mut t = 0i128;
     let mut s = 7u64;
     for (i, (x, y)) in data.iter().enumerate() {
-        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         let step = 1 + (s >> 60) as i128;
         t += step * S / 10;
         m.stamp_next(Stamp::Ns(t));
