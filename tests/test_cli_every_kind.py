@@ -1311,6 +1311,20 @@ CASES: list[Case] = [
             "max_state_bytes": 1 << 20,
         },
     ),
+    # The exact filter at given parameters, one set a target in statsmodels'
+    # order: the three features' coefficients, `phi`, `Theta_1`, `sigma2`.
+    Case(
+        "sarima_given",
+        "sarima",
+        {
+            **{k: v for k, v in STREAM.items() if k not in ("half_life", "min_settled_frac")},
+            **XY,
+            "order": (1, 0, 0),
+            "seasonal_order": (0, 0, 1, 4),
+            "spacing": 0.5,
+            "params": [[0.5, -0.25, 0.1, 0.4, -0.3, 1.0], [0.2, 0.1, 0.0, 0.6, 0.2, 2.0]],
+        },
+    ),
     # Each target a return series; no half-life (the recursion is per
     # observation), so no gate on settling toward one either.
     Case(
