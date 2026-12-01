@@ -258,13 +258,11 @@ fn the_start_waits_for_a_variance_and_its_precision() {
         let p = if held(th) { 2 } else { 3 };
         CHI2_95[p - 1] / n > TRUST_RADIUS2
     };
-    match b.cand.len() {
-        3 => {
-            let th0: [f64; 3] = std::array::from_fn(|k| b.cand[k]);
-            let se0 = start_se(&rows[..rows.len() - 1], &th0, false);
-            assert!(se0 > 0.25 || wide(&th0, n), "{se0}");
-        }
-        _ => {} // the try before reached no maximum
+    // (where the try before reached no maximum, there is none to read)
+    if b.cand.len() == 3 {
+        let th0: [f64; 3] = std::array::from_fn(|k| b.cand[k]);
+        let se0 = start_se(&rows[..rows.len() - 1], &th0, false);
+        assert!(se0 > 0.25 || wide(&th0, n), "{se0}");
     }
     assert!(!wide(&th, n + 1.0));
     // The start is the anchor with no trusted rows: not converged until the

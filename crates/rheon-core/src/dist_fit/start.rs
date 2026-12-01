@@ -253,6 +253,7 @@ impl Start {
     /// expected information per unit weight there, once its precision pins
     /// the scale (the module docs); `None` while it waits. The location is
     /// held at `floc` where one is fixed.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // a statistic that is not a number fails its check
     pub(super) fn fit<const N: usize, const P: usize>(
         &mut self,
         lik: &impl Likelihood<N, P>,

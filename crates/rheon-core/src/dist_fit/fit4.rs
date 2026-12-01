@@ -423,6 +423,7 @@ impl Fit4 {
     /// once it is buffered, at most `bound` rows held, and the shared
     /// accumulator `m` has taken it: whether it was taken. It is tried only
     /// once the score test rejects the normal.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // a statistic that is not a number does not reject
     pub(super) fn try_start<F: Family4>(
         &mut self,
         y: f64,

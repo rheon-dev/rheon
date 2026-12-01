@@ -354,8 +354,8 @@ fn the_ged_shortfall_reports_above_the_median() {
         m.step_reasons_into(&[], &[Some(y)], 1.0, 1.0, &mut out, &mut reasons);
         if reasons[0].is_none() {
             reported += 1;
-            for k in 0..levels.len() {
-                assert!(out.pred[3 + k].is_finite(), "row {i} level {}", levels[k]);
+            for (k, level) in levels.iter().enumerate() {
+                assert!(out.pred[3 + k].is_finite(), "row {i} level {level}");
             }
         }
     }
