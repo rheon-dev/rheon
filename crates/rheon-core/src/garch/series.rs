@@ -70,6 +70,17 @@ pub(super) struct Series {
     /// `E[z² 1[z² < c²]]`, under variance targeting.
     pub kappa: f64,
     pub slope: f64,
+    /// The power of two the series' residuals are read in after its start,
+    /// `e·2^unit`: 0 at every scale where the information's `ω` entries,
+    /// `(∂ ln s/∂ω)²` of order `1/v²`, and `v²` itself are normal numbers;
+    /// otherwise the start brings the mean square `v` near 1, so a series at
+    /// `10⁻⁸⁰` or `10⁸⁰` starts and steps as one at 1 does (review
+    /// 2026-11-23, GARCH-4). The parameters, the lags and the running means
+    /// are kept in those units; the reports and the coefficients are given
+    /// in the returns' own. A power of two moves no bit of a residual.
+    /// EGARCH, whose variance is an exponential, never needs it.
+    #[serde(default)]
+    pub unit: i32,
     /// GARCH-X: the inputs' weighted running mean `x̄` over the rows
     /// learned, the start's included, which the forecasts hold the inputs
     /// at past the row. Empty without inputs, and then not written.
@@ -107,9 +118,18 @@ impl Series {
             },
             kappa: 0.0,
             slope: 0.0,
+            unit: 0,
             xbar: vec![0.0; cfg.q()],
             xbuf: Vec::new(),
         }
+    }
+
+    /// `2^unit`, the factor a residual is read at, and `2^(−2 unit)`, the
+    /// factor that takes a variance back to the returns' units: each a power
+    /// of two built from its exponent's bits, so exact.
+    pub fn factors(&self) -> (f64, f64) {
+        let pow2 = |e: i32| f64::from_bits(((1023 + e.clamp(-1022, 1023)) as u64) << 52);
+        (pow2(self.unit), pow2(-2 * self.unit))
     }
 
     /// Whether the state has the shape `cfg` gives it.
@@ -272,8 +292,14 @@ impl Series {
                 self.dropped += gone as u64;
             }
         }
-        let bc = backcast(&self.buffer);
-        let v = mean_square(&self.buffer);
+        // the power of two the residuals are read at ([`Series::unit`])
+        let v0 = mean_square(&self.buffer);
+        let unit = unit_for(cfg.vol, v0);
+        let pow2 = f64::from_bits(((1023 + unit) as u64) << 52);
+        let scaled: Vec<[f64; 2]> = self.buffer.iter().map(|r| [r[0] * pow2, r[1]]).collect();
+        let rows_in: &[[f64; 2]] = if unit == 0 { &self.buffer } else { &scaled };
+        let bc = backcast(rows_in);
+        let v = mean_square(rows_in);
         // EGARCH's first `ln s` lag is the backcast's logarithm, so a
         // backcast of 0 (the first 75 rows all 0) is read as the rows' mean
         // square, which no `ln` takes to `−∞` (review 2026-11-23, GARCH-5).
@@ -288,18 +314,25 @@ impl Series {
             cfg.variance_targeting,
             cfg.adaptive_start,
             cfg.truncation(),
-            &self.buffer,
+            rows_in,
             &self.xbuf,
             bc,
             v,
         );
-        self.settle(cfg, got, bc, v);
+        self.settle(cfg, got, bc, v, unit);
     }
 
     /// A try's outcome, `got` the fit of the buffer (in order) at backcast
     /// `bc` and mean square `v`: a wait by its cause, or the start
     /// [`Series::start`] describes.
-    pub(super) fn settle(&mut self, cfg: &GarchCfg, got: Option<StartFit>, bc: f64, v: f64) {
+    pub(super) fn settle(
+        &mut self,
+        cfg: &GarchCfg,
+        got: Option<StartFit>,
+        bc: f64,
+        v: f64,
+        unit: i32,
+    ) {
         let got = got.filter(|f| f.theta.iter().all(|v| v.is_finite()));
         // a try that does not start: the buffer kept, the reason this
         // try's alone
@@ -334,6 +367,8 @@ impl Series {
         let rows = std::mem::take(&mut self.buffer);
         let xs = std::mem::take(&mut self.xbuf);
         let (k, q) = (cfg.k(), cfg.q());
+        self.unit = unit;
+        let (c, _) = self.factors();
         self.theta = got.theta;
         if !cfg.variance_targeting {
             exact(cfg.vol, &mut self.theta[..k], OMEGA_FLOOR_FRAC * v);
@@ -354,7 +389,7 @@ impl Series {
         for (i, r) in rows.iter().enumerate() {
             let x = &xs[i * q..(i + 1) * q];
             let s = self.read(cfg, x, &mut dl[..k]);
-            self.learn(cfg, r[0], x, r[1], s, &dl[..k], true);
+            self.learn(cfg, r[0] * c, x, r[1], s, &dl[..k], true);
         }
         self.first = None;
     }
@@ -726,6 +761,28 @@ fn stationary(alpha: f64, beta: f64) -> (f64, f64) {
 /// ([`HalfSpaces::holds`]).
 fn past(sum: f64, top: f64) -> bool {
     sum - top > 1e-12 * (sum + top)
+}
+
+/// The power of two a series' residuals are read at from its start
+/// ([`Series::unit`]), its rows' mean square `v` given: 0 where `v²` and
+/// `1/v²` are both normal numbers, which every entry of the start's
+/// information then is; else the exponent that brings `v` near 1. EGARCH's
+/// information is in `ln s`, at any scale a number, so 0.
+fn unit_for(vol: GarchVol, v: f64) -> i32 {
+    let fits = (v * v).is_normal() && (1.0 / (v * v)).is_normal();
+    if vol == GarchVol::Egarch || fits || !(v > 0.0 && v.is_finite()) {
+        return 0;
+    }
+    // v = m·2^e with m in [1, 2): e from the bits (a subnormal's from its
+    // value scaled up first), and the residuals' power −e/2
+    let e = if v.is_normal() {
+        ((v.to_bits() >> 52) & 0x7ff) as i32 - 1023
+    } else {
+        ((v * f64::from_bits(((1023 + 64) as u64) << 52)).to_bits() >> 52 & 0x7ff) as i32
+            - 1023
+            - 64
+    };
+    -e.div_euclid(2)
 }
 
 /// The rows a target's start may buffer: its share of what

@@ -427,6 +427,9 @@ pub enum Process {
     /// FIGARCH(1, d, 1) at `(0.03, 0.2, 0.4, 0.5)` cut at 20 lags, the
     /// truncation its fixture's model keeps.
     Figarch,
+    /// [`Process::Garch`]'s normal series at a scale of `10⁻⁸⁰`, which a
+    /// start reads in a power of two.
+    GarchTiny,
 }
 
 /// [`Targets::Correlated`]'s stream: `n` rows of `k` series after 200
@@ -548,6 +551,15 @@ impl Case {
                         Process::Figarch => {
                             garch_series::figarch([0.03, 0.2, 0.4, 0.5], 20, n, seed)
                         }
+                        Process::GarchTiny => garch_series::gjr(
+                            [0.05, 0.08, 0.0, 0.9],
+                            garch_series::Innovations::Normal,
+                            n,
+                            seed,
+                        )
+                        .iter()
+                        .map(|e| e * 1e-80)
+                        .collect(),
                     }
                 })
                 .collect(),
@@ -5125,6 +5137,17 @@ pub fn all() -> Vec<Case> {
             0,
             Targets::Correlated(2, true, true),
             9000
+        ),
+        // A series at a scale of 10⁻⁸⁰, started: its parameters, lags and
+        // running means kept in the power of two it is read at (`unit`).
+        case!(
+            "garch_scaled",
+            "Garch",
+            Garch,
+            Garch::new(realistic(GarchVol::Garch, GarchDist::Normal)).unwrap(),
+            0,
+            Targets::Garch(2, Process::GarchTiny),
+            2800
         ),
         // A VAR(2) of two targets with the features exogenous and a Granger
         // test, its coefficients' variances read: the ring, the fit and

@@ -8405,6 +8405,206 @@ floor = 12.0
 worst = 5.5959
 p95 = 5.26446
 
+[case."second_opinion_garch.arch_grids.start_hi_egarch_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_985_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_985_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_985_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_figarch_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_skewt_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_skewt_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_skewt_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_t_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_t_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_t_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_t_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_t_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_t_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_egarch_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_egarch_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_egarch_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_skewt_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_skewt_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_skewt_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_t_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_t_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_t_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_t_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_t_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_t_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
 # --- raises
 
 [[raised]]

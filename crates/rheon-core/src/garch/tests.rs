@@ -1516,7 +1516,7 @@ fn a_fit_short_of_its_optimum_is_never_stepped_from() {
         "the real fit starts"
     );
     got.sound = false;
-    s.settle(&c, Some(got), bc, v);
+    s.settle(&c, Some(got), bc, v, 0);
     assert!(!m.started()[0] && m.not_converged() && !m.starting() && !m.no_effect());
     assert_eq!(m.series[0].buffer.len(), 1000);
     assert_eq!(m.start_report()[0], (1, false));

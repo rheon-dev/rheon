@@ -197,22 +197,56 @@ fn garch_4_a_t_score_past_the_largest_square_leaves_the_state_finite() {
     }
 }
 
-/// GARCH-4 (1): a series at a scale of `10⁻⁸⁰` (returns well inside the
-/// inputs' bound) never starts. `∂ ln s/∂ω = 1/s` is `10¹⁶⁰` there, so the
-/// start's information `½ (∂ ln s/∂ω)²` and its curvature overflow, no
-/// Newton step is formed, the fit is never at its optimum, and every row is
-/// withheld; near `10⁸⁰` the same entry falls below the normal doubles. The review's poisoning
-/// of a started model's `H` is not reached: no such model starts. Left for
-/// the user (a power-of-two rescaling of each series at its start is a
-/// layout change).
+/// GARCH-4 (1): a series at a scale of `10⁻⁸⁰` or `10⁸⁰` (returns well
+/// inside the inputs' bound) starts and reports as the same series at 1
+/// does. `∂ ln s/∂ω = 1/s` is `10¹⁶⁰` at `10⁻⁸⁰`, so the start's
+/// information `½ (∂ ln s/∂ω)²` overflowed, no Newton step was formed and
+/// every row was withheld; near `10⁸⁰` the same entry fell below the normal
+/// doubles. The series is now read in a power of two that brings its mean
+/// square near 1 (review 584, X5-6): its reports are the scale-1 series'
+/// times the scale's square, to rounding, its coefficients' `ω` likewise
+/// and `α`, `β` the same; at scale 1 nothing is rescaled.
 #[test]
-#[should_panic(expected = "never started")]
 fn garch_4_a_series_at_a_scale_of_1e_minus_80_starts() {
-    let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 2600, 7, 1e-80);
-    let mut m = Garch::new(cfg(GarchVol::Garch, GarchDist::Normal)).unwrap();
-    let out = run(&mut m, &ys, 1.0);
-    assert!(m.started()[0], "never started: {:?}", m.start_report());
-    assert!(out.last().unwrap()[0].is_finite());
+    let c = cfg(GarchVol::Garch, GarchDist::Normal);
+    let base = gjr_series([0.05, 0.08, 0.0, 0.9], 2600, 7, 1.0);
+    let mut one = Garch::new(c.clone()).unwrap();
+    let want = run(&mut one, &base, 1.0);
+    assert!(one.started()[0]);
+    assert_eq!(one.series[0].unit, 0, "at scale 1 nothing is rescaled");
+    for scale in [1e-80, 1e80] {
+        let ys: Vec<f64> = base.iter().map(|y| y * scale).collect();
+        let mut m = Garch::new(c.clone()).unwrap();
+        let out = run(&mut m, &ys, 1.0);
+        assert!(
+            m.started()[0],
+            "{scale:e}: never started: {:?}",
+            m.start_report()
+        );
+        assert_ne!(m.series[0].unit, 0, "{scale:e}");
+        for (t, (a, b)) in out.iter().zip(&want).enumerate() {
+            if b[0].is_nan() {
+                assert!(a[0].is_nan(), "{scale:e} {t}");
+                continue;
+            }
+            let v = a[0] / (scale * scale);
+            assert!(
+                (v / b[0] - 1.0).abs() < 1e-6,
+                "{scale:e} {t}: {v:e} against {:e}",
+                b[0]
+            );
+            assert!(
+                (a[1] - b[1]).abs() < 1e-6 * b[1].abs().max(1.0),
+                "{scale:e} {t}"
+            );
+        }
+        let (th, th1) = (&m.coefficients()[0], &one.coefficients()[0]);
+        assert!(
+            (th[0] / (scale * scale) / th1[0] - 1.0).abs() < 1e-6,
+            "{th:?} {th1:?}"
+        );
+        assert!((th[1] - th1[1]).abs() < 1e-6 && (th[2] - th1[2]).abs() < 1e-6);
+    }
 }
 
 /// GARCH-4 (2), the density itself: `log f(z)` and the scores at `z` past

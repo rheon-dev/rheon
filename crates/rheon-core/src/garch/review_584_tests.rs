@@ -259,17 +259,17 @@ fn m3_10_a_start_short_of_its_optimum_waits_as_not_converged() {
     let mut short = real();
     short.sound = false;
     let mut a = s.clone();
-    a.settle(&c, Some(short), bc, v);
+    a.settle(&c, Some(short), bc, v, 0);
     assert!(a.not_converged() && !a.warming() && !a.no_effect());
     // no fit with a finite likelihood
     let mut b = s.clone();
-    b.settle(&c, None, bc, v);
+    b.settle(&c, None, bc, v, 0);
     assert!(b.not_converged() && !b.warming() && !b.no_effect());
     // not identified
     let mut weak = real();
     weak.lr = 1.0;
     let mut d = s.clone();
-    d.settle(&c, Some(weak), bc, v);
+    d.settle(&c, Some(weak), bc, v, 0);
     assert!(d.no_effect() && !d.not_converged() && !d.warming());
     // the model's reading of a target's wait
     m.series[0] = a;

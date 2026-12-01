@@ -826,11 +826,21 @@ impl Garch {
         self.series
             .iter()
             .map(|s| {
-                if s.started {
-                    s.theta.clone()
-                } else {
-                    vec![f64::NAN; s.theta.len()]
+                if !s.started {
+                    return vec![f64::NAN; s.theta.len()];
                 }
+                // `ω` and the inputs' `π` are variances' coefficients, kept
+                // in the series' own units ([`series::Series::unit`])
+                let mut th = s.theta.clone();
+                let (_, back) = s.factors();
+                if self.cfg.vol != GarchVol::Egarch {
+                    th[0] *= back;
+                    let vk = self.cfg.vol.k();
+                    for p in &mut th[vk..self.cfg.k()] {
+                        *p *= back;
+                    }
+                }
+                th
             })
             .collect()
     }
@@ -905,13 +915,16 @@ impl Garch {
     /// variance `s` given; `e` the row's residual where there is one.
     fn report(&self, j: usize, s: f64, e: Option<f64>, out: &mut [f64]) {
         let series = &self.series[j];
+        // `s` is in the series' own units ([`series::Series::unit`]); the
+        // report in the returns'
+        let (c, back) = series.factors();
         // a variance that is not a positive number is withheld (review
         // 2026-11-23, GARCH-12)
         let open = series.w_sum >= self.cfg.min_weight && s > 0.0 && s.is_finite();
         let base = j * self.cfg.slots();
-        out[base] = if open { s } else { f64::NAN };
+        out[base] = if open { s * back } else { f64::NAN };
         out[base + 1] = match e {
-            Some(e) if open => e / s.sqrt(),
+            Some(e) if open => e * c / s.sqrt(),
             _ => f64::NAN,
         };
         if !self.cfg.horizons.is_empty() {
@@ -926,7 +939,8 @@ impl Garch {
                         s,
                         at,
                         sc,
-                    )
+                    );
+                    at.iter_mut().for_each(|v| *v *= back);
                 });
             } else {
                 at.fill(f64::NAN);
@@ -1031,7 +1045,8 @@ impl OnlineModel for Garch {
                 // bounds on the parameters keep every variance above 0, so
                 // only a state from outside this build reaches it).
                 if s > 0.0 && s.is_finite() {
-                    series.learn(&self.cfg, e, x, weight, s, &dl[..k], false);
+                    let (c, _) = series.factors();
+                    series.learn(&self.cfg, e * c, x, weight, s, &dl[..k], false);
                 }
                 continue;
             }

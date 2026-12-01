@@ -5265,6 +5265,31 @@ fn kalman_extras_fixtures_write_prior_and_innovation_flags() {
     }
 }
 
+/// The `garch_scaled` fixture writes each series' `unit` non-zero, the
+/// power of two a series at `10⁻⁸⁰` is read in, and `garch_started` writes
+/// it 0.
+#[test]
+fn garch_scaled_fixture_writes_its_unit() {
+    if regenerating() {
+        return;
+    }
+    let decoded =
+        |f: &crate::cases::Fixture| rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    for (name, nonzero) in [("garch_scaled", true), ("garch_started", false)] {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        let v = decoded(f);
+        let series = at(&v, &["model", "Garch", "series"])
+            .and_then(rmpv::Value::as_array)
+            .expect("series");
+        for s in series {
+            let unit = at(s, &["unit"])
+                .and_then(rmpv::Value::as_i64)
+                .expect("unit");
+            assert_eq!(unit != 0, nonzero, "{name}: unit {unit}");
+        }
+    }
+}
+
 /// The `ewridge_bounded` fixture writes its `constraint` form non-empty
 /// (`lo`, `hi`, `sum`), while unconstrained and linear-equality `ewridge`
 /// fixtures omit `cfg.constraint`.
