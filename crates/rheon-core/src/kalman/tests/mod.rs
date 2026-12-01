@@ -2587,3 +2587,6 @@ mod calibration;
 // Review 584's M1-3: `coef_prior` under `standardize`, the caller's prior
 // whatever the coordinates.
 mod prior_coords;
+// Review 584's M1-1 and M1-5: the nonlinear filters' start and iterated
+// step on targets far from a mean of 1.
+mod nonlinear_start;

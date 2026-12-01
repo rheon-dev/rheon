@@ -536,35 +536,43 @@ fn merwe_cholesky_failure_falls_back_to_ekf_on_same_state() {
     );
 }
 
-/// Inverse/power link guards:
-/// 1. When `η_0 ≤ 0`, `pred` is withheld (NaN), `b` and `P` do not move, and `elapsed` accumulates.
-/// 2. When `η_0 > 0` is valid but a UKF sigma point crosses `η ≤ 0`, UKF falls back to EKF on the same state.
+/// Inverse/power link guards (review 584, M1-1):
+/// 1. When `η̃ ≤ 0`, `pred` is withheld (NaN) and the bank names it, but the
+///    row still teaches the filter: the iterated step starts from the
+///    observation's own index and its line search keeps the posterior's
+///    index where the link gives a mean, so no row leaves the filter dead.
+/// 2. When `η̃ > 0` but a UKF sigma point crosses `η ≤ 0`, UKF takes the
+///    iterated step on the same state, to the bit the EKF's.
 #[test]
 fn inverse_link_guards_withhold_at_nonpositive_eta_and_fallback_ukf_sigma() {
-    // Case 1: η_0 <= 0 withholds and learns nothing.
+    // Case 1: η̃ <= 0 withholds the prediction and learns.
     let cfg = nl_cfg(
         1,
         obs_ekf(KalmanFamily::Gamma, KalmanLink::Inverse),
         vec![1e-3; 2],
     );
     let mut m = Kalman::new(cfg).unwrap();
-    // Initial intercept is 1.0 (defined at zero-slope).
-    assert_eq!(m.beta[0], vec![1.0, 0.0]);
+    // The intercept is open until the first observation starts the level.
+    assert!(m.level_open(0));
     m.step(&[0.5], &[Some(1.0)], 0.0, 1.0);
+    assert!(!m.level_open(0));
+    assert_eq!(m.beta[0][0], 1.0, "the level starts at g(y) = 1 / 1");
     // Force `beta` so `eta0 = -0.5 <= 0` at `x = [1.0]`.
     m.beta[0] = vec![0.5, -1.0];
     let b_before = m.beta[0].clone();
-    let p_before = m.p[0].clone();
-    let el_before = m.elapsed[0];
     let pr = m.predict(&[1.0], 2.0);
     assert!(pr.pred[0].is_nan());
+    assert!(m.mean_undefined_at(&[1.0], 2.0));
+    assert!(!m.mean_undefined_at(&[0.0], 2.0));
     let st = m.step(&[1.0], &[Some(1.5)], 2.0, 1.0);
     assert!(st.pred[0].is_nan());
-    assert_eq!(m.beta[0], b_before);
-    assert_eq!(m.p[0], p_before);
-    assert_eq!(m.elapsed[0], el_before + 2.0);
+    assert_ne!(m.beta[0], b_before, "the row taught the filter");
+    let eta = m.beta[0][0] + m.beta[0][1];
+    assert!(eta > 0.0, "the posterior's index has a mean: {eta}");
+    assert!(m.predict(&[1.0], 1.0).pred[0].is_finite());
 
-    // Case 2: η_0 = 1.0 > 0, but large `p0 = 1.0` sends `η_0 - sqrt(3) * s <= 0`.
+    // Case 2: after the start, the intercept's variance `φ / μ²` sends
+    // `η̃ - sqrt(3) * s <= 0`.
     let cfg_ukf = nl_cfg(
         1,
         obs_ukf(
@@ -579,16 +587,13 @@ fn inverse_link_guards_withhold_at_nonpositive_eta_and_fallback_ukf_sigma() {
     cfg_ekf.obs.filter = KalmanFilter::Ekf;
     let mut ukf = Kalman::new(cfg_ukf).unwrap();
     let mut ekf = Kalman::new(cfg_ekf).unwrap();
-    ukf.wj[0] = 1.0;
-    ekf.wj[0] = 1.0;
     let x = [0.5];
-    assert_eq!(
-        ukf.predict(&x, 1.0).pred[0].to_bits(),
-        ekf.predict(&x, 1.0).pred[0].to_bits()
-    );
-    let su = ukf.step(&x, &[Some(1.2)], 1.0, 1.0);
-    let se = ekf.step(&x, &[Some(1.2)], 1.0, 1.0);
-    assert_eq!(su.pred[0].to_bits(), se.pred[0].to_bits());
+    ukf.step(&x, &[Some(1.2)], 0.0, 1.0);
+    ekf.step(&x, &[Some(1.2)], 0.0, 1.0);
+    assert_eq!(ukf.beta[0], ekf.beta[0], "one start");
+    let su = ukf.step(&x, &[Some(0.9)], 1.0, 1.0);
+    let se = ekf.step(&x, &[Some(0.9)], 1.0, 1.0);
+    assert!(su.pred[0].is_finite() && se.pred[0].is_finite());
     assert_eq!(ukf.beta[0], ekf.beta[0]);
     assert_eq!(ukf.p[0], ekf.p[0]);
 }
@@ -605,6 +610,7 @@ fn clipped_eta_linearizes_at_bound_without_freezing() {
     let mut m = Kalman::new(cfg).unwrap();
     m.beta[0] = vec![40.0, 0.0]; // well past ETA_CLIP = 30
     m.wj[0] = 1.0;
+    m.p[0][0] = 1.0; // the level started
     let b0_before = m.beta[0][0];
     let st = m.step(&[0.0], &[Some(1.0)], 1.0, 1.0);
     assert!(st.pred[0].is_finite());

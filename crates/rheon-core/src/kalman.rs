@@ -1366,9 +1366,14 @@ impl Kalman {
             // stream's weight scale, which no row has given yet (the module
             // doc, "The noise estimate").
         } else if !cfg.obs.is_gaussian_identity() {
-            let sized = if cfg.standardize { off } else { k };
-            for i in 0..sized {
-                p_init[i * k + i] = cfg.p0;
+            // The nonlinear filters' intercept is open for the observation
+            // that starts the level (`Kalman::level_start`); unstandardized,
+            // the slopes take `p0` now, standardized each once its scale is
+            // usable.
+            if !cfg.standardize {
+                for i in off..k {
+                    p_init[i * k + i] = cfg.p0;
+                }
             }
         } else if let Some(r) = cfg.obs_var {
             let sized = if cfg.standardize { off } else { k };
@@ -2116,7 +2121,11 @@ impl Kalman {
     /// [`Kalman::predicts`] in the form `FACTOR` names (`Kalman::sized`).
     fn predicts_as<const FACTOR: bool>(&self, j: usize) -> bool {
         let pi = if self.cfg.share_p { 0 } else { j };
-        self.wj[j] > 0.0 && !self.is_unsized_as::<FACTOR>(pi)
+        // A nonlinear filter's level waits for an observation that starts
+        // it (`Kalman::level_start`), which a target's first may not give.
+        self.wj[j] > 0.0
+            && !self.is_unsized_as::<FACTOR>(pi)
+            && (self.cfg.obs.is_gaussian_identity() || !self.level_open(pi))
     }
 
     /// Whether a target with weight waits for its prior to be sized, and so

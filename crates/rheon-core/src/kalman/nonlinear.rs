@@ -11,6 +11,36 @@
 //!              y_n | η_n ~ family(μ_n, φ V(μ_n) / w_n)
 //! ```
 //!
+//! **The start (review 584, M1-1).** The intercept's prior is diffuse, as
+//! the linear filter's is: open, its variance 0, until the target's first
+//! observation `y` starts the level ([`Kalman::level_start`]). Its analogue
+//! through the link of the linear diffuse step is the Laplace posterior of a
+//! flat prior on the intercept given that observation: the index is set to
+//! `g(μ₀)` at the slopes' prior, `μ₀` the mean the observation puts the level
+//! at -- `y` where it lies inside the link's domain, and for a count of 0 or
+//! an outcome of 0 or 1 the Jeffreys posterior mean given it, `1/(2w)` or
+//! `(w y + 1/2) / (w + 1)` ([`KalmanObs::start_mean`]) -- with the variance
+//! `R / m²` of that reading. A start of 0 (or 1) with one linearized step
+//! moved the index linearly in `y` where the answer is `g(y)`: on counts of
+//! mean 50 the first prediction was 4.4e10, at 1,000 the clip's 1.07e13 for
+//! 497 rows, and under the inverse link any first Gamma `y > 3` left `b_0 ≤
+//! 0`, after which no row had a mean and the filter learned nothing again
+//! (884 of 1,000 streams at a mean of 5).
+//!
+//! **The update.** The row reads `β` only through `η = z'β`, so its
+//! posterior mode lies along `P⁻ z`: the scalar problem
+//! `min_δ δ²/(2 z'P⁻z) + w d(y, g⁻¹(η̃ + δ)) / (2φ)`, solved by Fisher scoring to its Newton
+//! decrement, with a line search that never leaves the link's domain
+//! ([`Kalman::iterated_step`]). Its first step is the extended Kalman
+//! filter's; iterated it is the iterated EKF, whose mode a link's curvature
+//! does not move off, and it cannot land on `η ≤ 0`. The unscented filter's
+//! step stands where its sigma points keep to the domain and its posterior
+//! index is no less likely under the row than the prior's; elsewhere the row
+//! takes the iterated step. A row whose prior index has no mean (`η̃ ≤ 0`
+//! under the inverse or power link) withholds its prediction, which the bank
+//! names `not_identified`, and still teaches the filter, from the
+//! observation's own index.
+//!
 //! Every transcendental (`exp`, `ln`, `pow`, `exp2`, `expm1`) in this module
 //! calls the `libm` crate compiled from source in this build
 //! ([`crate::LibmMath`], [`crate::Decay::portable_factor`]), never the
@@ -325,6 +355,58 @@ impl KalmanObs {
             Some(f) => f.variance_with::<LibmMath>(mu),
             None => 1.0,
         }
+    }
+
+    /// `η = g(μ)` through `libm`, or `None` where it is not a number.
+    pub fn link_libm(&self, mu: f64) -> Option<f64> {
+        let eta = match self.link {
+            KalmanLink::Identity => mu,
+            KalmanLink::Log => libm::log(mu),
+            KalmanLink::Logit => libm::log(mu / (1.0 - mu)),
+            KalmanLink::Inverse | KalmanLink::Power => self.glm_family()?.link_with::<LibmMath>(mu),
+        };
+        eta.is_finite().then_some(eta)
+    }
+
+    /// The unit deviance `d(y, μ)` through `libm`: the observation's
+    /// negative log-likelihood is `w d / (2 φ)` and terms in `y` alone. The
+    /// Gaussian's is `(y − μ)²`.
+    pub fn deviance_libm(&self, y: f64, mu: f64) -> f64 {
+        match self.glm_family() {
+            Some(f) => f.unit_deviance_with::<LibmMath>(y, mu),
+            None => (y - mu) * (y - mu),
+        }
+    }
+
+    /// The mean one observation `y` at weight `w` puts the level at, which a
+    /// target's first observation starts its intercept from
+    /// ([`Kalman::level_start`]): `y` itself where it lies inside the link's
+    /// domain. A count of 0 has no logarithm, and an outcome of 0 or 1 no
+    /// logit: there the start is the mean of the Jeffreys posterior given
+    /// the one observation, `1 / (2 w)` for a Poisson rate (and a Tweedie's
+    /// zero), `(w y + 1/2) / (w + 1)` for a binomial proportion. A Gaussian
+    /// target outside the log or logit link's domain gives no start: the
+    /// intercept waits for one that does.
+    pub fn start_mean(&self, y: f64, w: f64) -> Option<f64> {
+        let inside = match self.family {
+            KalmanFamily::Poisson | KalmanFamily::Tweedie => {
+                return Some(if y > 0.0 { y } else { 0.5 / w });
+            }
+            KalmanFamily::Binomial => {
+                return Some(if y > 0.0 && y < 1.0 {
+                    y
+                } else {
+                    (w * y + 0.5) / (w + 1.0)
+                });
+            }
+            KalmanFamily::Gamma => y > 0.0,
+            KalmanFamily::Gaussian => match self.link {
+                KalmanLink::Log => y > 0.0,
+                KalmanLink::Logit => y > 0.0 && y < 1.0,
+                _ => true,
+            },
+        };
+        inside.then_some(y)
     }
 
     /// Observation scale `φ`: `obs_var` (or `sigma2`) for Gaussian, `dispersion`
@@ -677,7 +759,8 @@ struct UkfEval {
     /// Centre mean `μ_0 = g⁻¹(η̃_0)`.
     mu0: f64,
     /// `true` if Cholesky failed or a sigma point left `η > 0` under
-    /// inverse/power: the row falls back to the EKF step on the same state.
+    /// inverse/power: the row takes the iterated step on the same state
+    /// (`Kalman::iterated_step`).
     fallback_ekf: bool,
     /// Scalar-index values (used when `rule == ScalarIndex` and `!fallback_ekf`).
     sc_delta: f64,
@@ -1052,38 +1135,263 @@ fn ukf_gain(
     }
 }
 
-/// Compute EKF gain `K` into `gain` and return `Some((s_inn, mu))` if finite
-/// and positive; `None` if skipped.
-#[allow(clippy::too_many_arguments)]
-fn ekf_gain(
-    obs: &KalmanObs,
-    eta0: f64,
-    r_scale: f64,
-    weight: f64,
-    p_prior: &[f64],
-    zs: &[f64],
-    pz: &mut [f64],
-    gain: &mut [f64],
-) -> Option<(f64, f64)> {
-    let (_, mu) = obs.mean_libm(eta0)?;
-    let m_jac = obs.inv_link_deriv_libm(mu);
-    let v_mu = obs.variance_libm(mu);
-    let r_eff = (r_scale * v_mu) / weight;
-    matvec(p_prior, zs, pz);
-    let zpz: f64 = zs.iter().zip(pz.iter()).map(|(z, p)| z * p).sum();
-    let s_inn = m_jac * m_jac * zpz + r_eff;
-    if !(r_eff > 0.0 && r_eff.is_finite() && s_inn > 0.0 && s_inn.is_finite() && m_jac.is_finite())
-    {
-        return None;
-    }
-    let factor = m_jac / s_inn;
-    for i in 0..gain.len() {
-        gain[i] = factor * pz[i];
-    }
-    gain.iter().all(|g| g.is_finite()).then_some((s_inn, mu))
-}
+/// The most Newton steps [`Kalman::iterated_step`] takes on one row: a
+/// guard against a loop the convergence test never ends, never reached on a
+/// well-posed row, whose steps converge quadratically.
+const MAX_NEWTON_STEPS: usize = 100;
 
 impl Kalman {
+    /// Whether target `j`'s intercept is open, waiting for the observation
+    /// that starts its level ([`Self::level_start`]): a nonlinear filter
+    /// with an intercept whose variance is 0.
+    pub(super) fn level_open(&self, j: usize) -> bool {
+        !self.cfg.obs.is_gaussian_identity() && self.cfg.fit_intercept && !self.sized::<false>(j, 0)
+    }
+
+    /// The level's start on target `j`'s first observation `y` (the module
+    /// doc, "The start"): the analogue through the link of the linear
+    /// filter's diffuse intercept, the Laplace posterior of a flat prior on
+    /// the intercept given the one observation. The index is set to `g(μ₀)`,
+    /// `μ₀` the mean the observation puts the level at
+    /// ([`KalmanObs::start_mean`]), at the slopes' prior, `b_0 += g(μ₀) −
+    /// η̃`, and the intercept takes the variance of that reading, `R / m²`
+    /// with `R = φ V(μ₀) / w` and `m = dμ/dη` at `μ₀`, beside the slopes'
+    /// `z' P z`: the diffuse step's `P_00 = z' P z + R / m²`, `P_0i = −(P
+    /// z)_i`. A start the observation does not give leaves it open.
+    pub(super) fn level_start(&mut self, j: usize, y: f64, weight: f64, r_scale: f64) -> bool {
+        let obs = &self.cfg.obs;
+        let Some(mu0) = obs.start_mean(y, weight) else {
+            return false;
+        };
+        let Some(eta0) = obs.link_libm(mu0) else {
+            return false;
+        };
+        let m0 = obs.inv_link_deriv_libm(mu0);
+        let r0 = r_scale * obs.variance_libm(mu0) / weight / (m0 * m0);
+        let zpz = self.read_pz::<false>(j);
+        let s = crate::solve::clamp_rounding(zpz) + r0;
+        let shift = eta0 - self.zb[j];
+        if !(s > 0.0 && s.is_finite() && shift.is_finite()) {
+            return false;
+        }
+        self.beta[j][0] += shift;
+        super::diffuse_step(&mut self.p[j], &self.pz, s);
+        true
+    }
+
+    /// The unscented step on target `j` from its quadrature `ev`: `false`,
+    /// with nothing moved, where the gain is not a set of numbers or the
+    /// posterior's index has no mean under the link, which the iterated
+    /// step then takes ([`Self::iterated_step`]).
+    fn ukf_step(
+        &mut self,
+        j: usize,
+        y: f64,
+        weight: f64,
+        r_scale: f64,
+        ev: &UkfEval,
+        work: &mut UkfScratch,
+    ) -> bool {
+        let obs = &self.cfg.obs;
+        let Some((s_inn, _, zbar)) =
+            ukf_gain(obs, ev, r_scale, weight, &self.pz, work, &mut self.gain)
+        else {
+            return false;
+        };
+        let err = y - zbar;
+        if !err.is_finite() {
+            return false;
+        }
+        // The posterior's index, `η̃ + δ`, must have a mean, and the row's
+        // own posterior along `P z` must find it no less likely than the
+        // prior's (`f(δ) ≤ f(0)`, [`Self::iterated_step`]'s objective): an
+        // unscented step from a wide prior on a count of 50 can land
+        // `e^24` off, which the iterated step does not.
+        let delta = err
+            * self
+                .zs
+                .iter()
+                .zip(&self.gain)
+                .map(|(z, g)| z * g)
+                .sum::<f64>();
+        let eta = self.zb[j];
+        matvec(&self.p[j], &self.zs, &mut self.pz);
+        let v = crate::solve::clamp_rounding(
+            self.zs
+                .iter()
+                .zip(&self.pz)
+                .map(|(z, p)| z * p)
+                .sum::<f64>(),
+        );
+        let f_at = |d: f64| -> Option<f64> {
+            let (_, mu) = obs.mean_libm(eta + d)?;
+            let f = d * d / (2.0 * v) + weight * obs.deviance_libm(y, mu) / (2.0 * r_scale);
+            f.is_finite().then_some(f)
+        };
+        match (f_at(0.0), f_at(delta)) {
+            (Some(f0), Some(f1)) if f1 <= f0 => {}
+            _ => return false,
+        }
+        for (b, g) in self.beta[j].iter_mut().zip(&self.gain) {
+            *b += g * err;
+        }
+        take_rank1_sym(&mut self.p[j], &self.gain, s_inn);
+        true
+    }
+
+    /// The iterated step on target `j` (the module doc, "The update"): the
+    /// row reads `β` only through `η = z'β`, so its posterior mode lies
+    /// along `P z` and solves the scalar problem
+    ///
+    /// ```text
+    /// min_δ  f(δ) = δ² / (2 v) + w d(y, g⁻¹(η̃ + δ)) / (2 φ),   v = z' P⁻ z
+    /// ```
+    ///
+    /// by Fisher scoring, `δ ← δ − f'(δ) / F(δ)` with `F = 1/v + w m² / (φ
+    /// V)`, a backtracking line search that never leaves the link's domain
+    /// (the likelihood is `−∞` outside it) and stops where the Newton
+    /// decrement `f'² / F` is below what `f`'s rounding resolves, or no step
+    /// decreases `f` in the doubles. Its first step from `δ = 0` is the
+    /// extended Kalman filter's; iterated, it is the iterated EKF, whose
+    /// mode the link's curvature does not move off. From an index with no
+    /// mean it starts at the observation's own, `g(μ₀)` (`KalmanObs::
+    /// start_mean`). Then `b ← b⁻ + (δ / v) P z` and `P ← P⁻ − s K Kᵀ` with
+    /// `K = m P z / s`, `s = m² v + φ V / w`, read at the mode. `false`, with
+    /// nothing moved, where the row gives no step.
+    pub(super) fn iterated_step(&mut self, j: usize, y: f64, weight: f64, r_scale: f64) -> bool {
+        let obs = self.cfg.obs.clone();
+        matvec(&self.p[j], &self.zs, &mut self.pz);
+        let v = crate::solve::clamp_rounding(
+            self.zs
+                .iter()
+                .zip(&self.pz)
+                .map(|(z, p)| z * p)
+                .sum::<f64>(),
+        );
+        if !(v > 0.0 && v.is_finite()) {
+            return false;
+        }
+        let eta = self.zb[j];
+        let phi = r_scale;
+        let f_at = |d: f64| -> Option<f64> {
+            let (_, mu) = obs.mean_libm(eta + d)?;
+            let f = d * d / (2.0 * v) + weight * obs.deviance_libm(y, mu) / (2.0 * phi);
+            f.is_finite().then_some(f)
+        };
+        let mut delta = if obs.mean_libm(eta).is_some() {
+            0.0
+        } else {
+            let Some(start) = obs.start_mean(y, weight).and_then(|mu| obs.link_libm(mu)) else {
+                return false;
+            };
+            start - eta
+        };
+        let Some(mut f) = f_at(delta) else {
+            return false;
+        };
+        // The rounding `f` is read at: a decrease below it is no decrease
+        // the doubles can show, and a step at the index's rounding no step.
+        let floor = |f: f64| 4.0 * f64::EPSILON * (1.0 + f.abs());
+        for _ in 0..MAX_NEWTON_STEPS {
+            let Some((_, mu)) = obs.mean_libm(eta + delta) else {
+                break;
+            };
+            let m = obs.inv_link_deriv_libm(mu);
+            let var = obs.variance_libm(mu);
+            let grad = delta / v - weight * (y - mu) * m / (phi * var);
+            let fisher = 1.0 / v + weight * m * m / (phi * var);
+            let decrement = grad * grad / fisher;
+            let step = -grad / fisher;
+            if !(decrement.is_finite() && step.is_finite())
+                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())
+            {
+                break;
+            }
+            // Backtracking from the whole step: sufficient decrease, or,
+            // where the decrement is below `f`'s rounding, the whole step
+            // that does not raise `f` past it (quadratic convergence there
+            // settles `δ` to its last digits).
+            let near = decrement <= floor(f);
+            let mut t = 1.0;
+            let mut moved = false;
+            while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {
+                let cand = delta + t * step;
+                if let Some(fc) = f_at(cand)
+                    && (fc <= f - 1e-4 * t * decrement || (near && t == 1.0 && fc <= f + floor(f)))
+                {
+                    delta = cand;
+                    f = fc;
+                    moved = true;
+                    break;
+                }
+                if near {
+                    break;
+                }
+                t *= 0.5;
+            }
+            if !moved || near {
+                break;
+            }
+        }
+        let Some((_, mu)) = obs.mean_libm(eta + delta) else {
+            return false;
+        };
+        let m = obs.inv_link_deriv_libm(mu);
+        let r = phi * obs.variance_libm(mu) / weight;
+        let s = m * m * v + r;
+        let along = delta / v;
+        if !(s > 0.0 && s.is_finite() && r > 0.0 && along.is_finite() && m.is_finite()) {
+            return false;
+        }
+        for (g, pz) in self.gain.iter_mut().zip(&self.pz) {
+            *g = m * pz / s;
+        }
+        if !self.gain.iter().all(|g| g.is_finite()) {
+            return false;
+        }
+        for (b, pz) in self.beta[j].iter_mut().zip(&self.pz) {
+            *b += along * pz;
+        }
+        take_rank1_sym(&mut self.p[j], &self.gain, s);
+        true
+    }
+
+    /// Whether target `j`'s prediction on the row `x`, `d_clock` after the
+    /// last, is withheld because the mean is undefined at the prior's index
+    /// -- `η̃ ≤ 0` under the inverse or power link -- where the filter would
+    /// otherwise predict: the fit gives no mean at the row's features. The
+    /// row still teaches the filter (`Kalman::iterated_step`).
+    pub fn mean_undefined_at(&self, x: &[f64], d_clock: f64) -> bool {
+        if self.cfg.obs.link.defined_at_zero() || !crate::model::all_usable(x) {
+            return false;
+        }
+        let pred = crate::model::OnlineModel::predict(self, x, d_clock);
+        let k = self.cfg.k_total();
+        let zs = self.anchored(x);
+        let reverts = self.cfg.reverts();
+        (0..self.cfg.n_targets).any(|j| {
+            if !pred.pred[j].is_nan() || !self.predicts(j) {
+                return false;
+            }
+            let mut b = self.beta[j].clone();
+            if reverts {
+                let phi: Vec<f64> = (0..k)
+                    .map(|i| phi_portable(&self.cfg, i, d_clock))
+                    .collect();
+                let live: Vec<bool> = (0..k).map(|i| self.is_live_as::<false>(i)).collect();
+                let (mut a, mut c, mut g) = (vec![1.0; k], vec![0.0; k], vec![0.0; k]);
+                if self.cfg.standardize {
+                    self.map_into(&live, &mut a, &mut c);
+                }
+                let coupled = self.coupling(&phi, &c, &live, &mut g);
+                transit(&mut b, &phi, coupled.then_some(&g[..]));
+            }
+            let eta: f64 =
+                zs.iter().zip(&b).map(|(z, b)| z * b).sum::<f64>() + self.prior_offset_now(j, x);
+            self.cfg.obs.mean_libm(eta).is_none()
+        })
+    }
+
     /// Ensure nonlinear scratch buffers are sized.
     fn ensure_nl_work(&mut self) {
         let k = self.cfg.k_total();
@@ -1280,7 +1588,8 @@ impl Kalman {
                         let gap = self.elapsed[pi] + d_clock;
                         if gap != 0.0 {
                             self.q_held_into(1.0, &mut qbuf);
-                            add_noise_to(&self.cfg, &qbuf, gap, false, &map_a, &map_c, &mut p_now);
+                            let open = self.level_open(pi);
+                            add_noise_to(&self.cfg, &qbuf, gap, open, &map_a, &map_c, &mut p_now);
                         }
                         if let Some(ev) = eval_ukf(obs, eta0, &p_now, &zs, &mut pz, &mut work.ukf) {
                             *slot = ev.pred;
@@ -1372,19 +1681,17 @@ impl Kalman {
 
         let mut work = self.nl_work.take().expect("ensured above");
 
-        // Determine valid observations per target (`weight > 0`, `takes(y)`,
-        // and for inverse/power links a defined mean at `zb[j]`).
-        for (j, (slot, &yj_opt)) in work.y_ok[..m].iter_mut().zip(y).enumerate() {
-            *slot = yj_opt.filter(|&yj| {
-                weight > 0.0
-                    && self.cfg.obs.takes(yj)
-                    && (self.cfg.obs.link.defined_at_zero()
-                        || self.cfg.obs.mean_libm(self.zb[j]).is_some())
-            });
+        // A row observes target `j` at a weight above 0 and a target in the
+        // family's support. Whether the mean is defined at the prior's index
+        // does not decide it: the step starts from an index that has one
+        // (`Kalman::iterated_step`).
+        for (slot, &yj_opt) in work.y_ok[..m].iter_mut().zip(y) {
+            *slot = yj_opt.filter(|&yj| weight > 0.0 && self.cfg.obs.takes(yj));
         }
         // The nonlinear filters read no noise estimate: the observation's
         // scale is the family's (`dispersion`, or a Gaussian's `obs_var`).
         self.noise.fill(1.0);
+        let r_scale = self.cfg.obs.obs_scale(&self.cfg, 1.0);
 
         // One covariance a target: a nonlinear observation refuses `share_p`
         // and `forecast_spans`, and a Gaussian one on the identity link is
@@ -1394,6 +1701,7 @@ impl Kalman {
                 (ready || !self.cfg.min_weight_holds_learning) && self.predicts_as::<false>(j);
             let obs = self.cfg.obs.clone();
             let mut cached_ukf: Option<UkfEval> = None;
+            let open = self.level_open(j);
 
             if let Some(yj) = work.y_ok[j] {
                 let gap = self.elapsed[j];
@@ -1405,7 +1713,7 @@ impl Kalman {
                         &self.cfg,
                         &q,
                         gap,
-                        false,
+                        open,
                         &self.map_a,
                         &self.map_c,
                         &mut self.p[j],
@@ -1433,11 +1741,12 @@ impl Kalman {
                     cached_ukf = ev;
                 }
 
-                // Size newly-usable slots (if any).
+                // Size newly-usable slopes (if any); the intercept is left
+                // open for its first observation (`Kalman::level_start`).
                 let newly_sized = if self.cfg.standardize {
-                    self.size_slots_counting(j, 1.0, true).0
+                    self.size_slots_counting(j, 1.0, false).0
                 } else if self.is_unsized_as::<false>(j) {
-                    self.size_whole(j, self.cfg.p0, 0);
+                    self.size_whole(j, self.cfg.p0, usize::from(self.cfg.fit_intercept));
                     true
                 } else {
                     false
@@ -1451,11 +1760,14 @@ impl Kalman {
                     self.smooth_link_one(j);
                 }
 
-                // Observation update.
-                let r_scale = obs.obs_scale(&self.cfg, 1.0);
-                let use_ekf = match obs.filter {
-                    KalmanFilter::Ekf => true,
-                    KalmanFilter::Ukf => {
+                // Observation update: the level's start on the target's
+                // first observation, then the unscented step where its
+                // sigma points keep to the link's domain and its posterior
+                // index has a mean, else the iterated step.
+                if self.level_open(j) {
+                    self.level_start(j, yj, weight, r_scale);
+                } else {
+                    let ukf_done = obs.filter == KalmanFilter::Ukf && {
                         let ev = cached_ukf.or_else(|| {
                             eval_ukf(
                                 &obs,
@@ -1466,53 +1778,12 @@ impl Kalman {
                                 &mut work.ukf,
                             )
                         });
-                        if let Some(ev) = ev {
-                            if ev.fallback_ekf {
-                                true
-                            } else {
-                                if let Some((s_inn, _, zbar)) = ukf_gain(
-                                    &obs,
-                                    &ev,
-                                    r_scale,
-                                    weight,
-                                    &self.pz,
-                                    &mut work.ukf,
-                                    &mut self.gain,
-                                ) {
-                                    let err = yj - zbar;
-                                    if err.is_finite() {
-                                        for (b, g) in self.beta[j].iter_mut().zip(&self.gain) {
-                                            *b += g * err;
-                                        }
-                                        take_rank1_sym(&mut self.p[j], &self.gain, s_inn);
-                                    }
-                                }
-                                false
-                            }
-                        } else {
-                            false
-                        }
-                    }
-                    KalmanFilter::Linear => false,
-                };
-                if use_ekf
-                    && let Some((s_inn, mu)) = ekf_gain(
-                        &obs,
-                        self.zb[j],
-                        r_scale,
-                        weight,
-                        &self.p[j],
-                        &self.zs,
-                        &mut self.pz,
-                        &mut self.gain,
-                    )
-                {
-                    let err = yj - mu;
-                    if err.is_finite() {
-                        for (b, g) in self.beta[j].iter_mut().zip(&self.gain) {
-                            *b += g * err;
-                        }
-                        take_rank1_sym(&mut self.p[j], &self.gain, s_inn);
+                        ev.filter(|ev| !ev.fallback_ekf).is_some_and(|ev| {
+                            self.ukf_step(j, yj, weight, r_scale, &ev, &mut work.ukf)
+                        })
+                    };
+                    if !ukf_done {
+                        self.iterated_step(j, yj, weight, r_scale);
                     }
                 }
 
@@ -1552,7 +1823,7 @@ impl Kalman {
                                     &self.cfg,
                                     &q,
                                     gap,
-                                    false,
+                                    open,
                                     &self.map_a,
                                     &self.map_c,
                                     &mut work.p_prior,

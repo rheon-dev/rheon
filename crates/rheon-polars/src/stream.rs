@@ -4572,6 +4572,11 @@ fn run_instance(
         // GARCH-X's input below 0 under GARCH or GJR, a row it reports
         // nothing for and learns at weight 0.
         let negative = inst.model.get().refuses_inputs(xs);
+        // And whether a nonlinear `kalman` gives no mean at the row's
+        // features: its prior's index is 0 or below under the inverse or
+        // power link (review 584, M1-1). The row still teaches it.
+        let no_mean = is_kalman
+            && matches!(inst.model.get(), AnyModel::Kalman(k) if k.mean_undefined_at(xs, score_d));
 
         // The residual spread folds each slot's own prediction, whether or
         // not a readiness gate withholds it from the output
@@ -4938,6 +4943,12 @@ fn run_instance(
         // withheld it: a GARCH-X's input below 0 under GARCH or GJR.
         if reason == 0 && negative {
             reason = REASON_NEGATIVE_INPUT;
+        }
+        // A nonlinear `kalman` whose fit gives no mean at the row's
+        // features, where no gate above has withheld the row: the rows do
+        // not identify a mean there.
+        if reason == 0 && no_mean {
+            reason = REASON_NOT_IDENTIFIED;
         }
         // An `isotonic` fit read beyond the rows that identify it, where no
         // gate above has withheld the row: its only null past its floor.

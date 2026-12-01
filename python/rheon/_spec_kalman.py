@@ -242,9 +242,10 @@ def kalman(
         Gamma and Tweedie. Gaussian accepts ``"identity"``, ``"log"`` or
         ``"logit"``; ``"log"`` and ``"logit"`` with Gaussian require a fixed
         ``obs_var`` and ``filter="ekf"`` or ``filter="ukf"``. Under
-        ``"inverse"`` and ``"power"``, ``fit_intercept=True`` is required
-        (starting the intercept at 1 so ``eta > 0``), and rows where
-        ``eta <= 0`` withhold their prediction and learn nothing.
+        ``"inverse"`` and ``"power"``, ``fit_intercept=True`` is required,
+        and a row where the prior's ``eta <= 0`` withholds its prediction
+        (``withheld_reason`` ``"not_identified"``) and still teaches the
+        filter.
     ``var_power``
         The Tweedie family's variance power ``p``, finite, above 1 and not 2.
         Default 1.5 when ``family="tweedie"``. Refused for other families.
@@ -302,8 +303,7 @@ def kalman(
     ``coef_prior``
         Prior coefficient mean, shaped ``(n_targets, k_total)`` in the
         original feature units (intercept first when ``fit_intercept=True``),
-        every entry finite. Default none, which starts coefficients at 0
-        (or 1 for the intercept under ``"inverse"`` and ``"power"`` links).
+        every entry finite. Default none, which starts the slopes at 0.
         Applies to both linear and nonlinear (``filter="ekf"`` / ``"ukf"``)
         filters. The prior is the function ``c_0 + sum_i c_i x_i`` in the
         caller's units, and no change of coordinates moves it: under
@@ -311,10 +311,10 @@ def kalman(
         that feature's scale first becomes usable, and is then carried into
         the standardized coordinates with the intercept taking ``c_i m_i``
         at the feature's mean ``m_i``, so the prior's prediction does not
-        move.
-        When the linear filter's intercept prior is diffuse (no ``obs_var``
-        and ``fit_intercept=True``), the intercept entry is not read because
-        the target's first observation sets the level directly. Note that
+        move. Where the intercept's prior is diffuse (``fit_intercept=True``
+        on the linear filter with no ``obs_var``, and on every nonlinear
+        filter), the intercept entry is not read because the target's first
+        observation sets the level directly. Note that
         ``revert_half_life`` continues to pull coefficients toward 0, not
         toward ``coef_prior``.
     ``emit_loglik``
@@ -483,25 +483,36 @@ def kalman(
 
     Under ``filter="ekf"`` or ``filter="ukf"`` the transition is the same
     linear step above, with ``P`` held on the absolute ``eta`` scale (prior
-    ``p0 * I`` on sized slots, proper intercept prior) and explicit ``q``.
-    The EKF linearizes at the clipped prior index ``eta = clip(z' b⁻)``
-    (clipped to ``+-30`` for log and logit) with closed-form slope
-    ``m = d mu / d eta`` and ``R = phi * V(mu) / w``:
+    ``p0`` on each slope) and explicit ``q``. The intercept's prior is
+    diffuse: a target's first observation ``y`` starts the level at
+    ``eta = g(mu_0)``, ``mu_0 = y`` where it lies inside the link's domain,
+    and for a count of 0 or an outcome of 0 or 1 the Jeffreys posterior mean
+    given it, ``1 / (2 w)`` or ``(w y + 1/2) / (w + 1)``, with the variance
+    ``phi * V(mu_0) / (w * m ** 2)`` of that reading. The row reads ``b``
+    only through ``eta = z' b``, so its posterior mode lies along ``P⁻ z``.
+    The EKF solves that scalar problem by Fisher scoring to its Newton
+    decrement, with a line search that never leaves the link's domain (the
+    iterated EKF), with ``m = d mu / d eta``, ``R = phi * V(mu) / w`` and
+    ``d`` the unit deviance:
 
     .. code-block:: text
 
-        s = m ** 2 * (z' P⁻ z) + R
-        K = (m / s) * (P⁻ z)
-        b <- b⁻ + K * (y - mu)
+        v = z' P⁻ z
+        delta = argmin  delta ** 2 / (2 v) + w * d(y, g^-1(eta + delta)) / (2 phi)
+        s = m ** 2 * v + R,  K = (m / s) * (P⁻ z)       at the mode
+        b <- b⁻ + (delta / v) * (P⁻ z)
         P <- P⁻ - s * K K'
 
-    The UKF propagates sigma points through ``g^-1(clip(.))`` to form the
-    predicted mean ``zeta_bar``, innovation variance ``s``, and
-    cross-covariance ``C``, then updates ``b <- b⁻ + K * (y - zeta_bar)``
-    and ``P <- P⁻ - s * K K'`` with ``K = C / s``. If Cholesky fails on
-    ``P⁻`` or a sigma point crosses ``eta <= 0`` under the inverse or power
-    link, that row falls back to the EKF step on the same state without
-    adding jitter.
+    Its first step is the single linearized step, which from a start of 0
+    put the first prediction on counts of mean 50 at 4.4e10 and left the
+    inverse link at ``eta <= 0`` for good. The UKF propagates sigma points
+    through ``g^-1(clip(.))`` to form the predicted mean ``zeta_bar``,
+    innovation variance ``s``, and cross-covariance ``C``, then updates
+    ``b <- b⁻ + K * (y - zeta_bar)`` and ``P <- P⁻ - s * K K'`` with
+    ``K = C / s``. If Cholesky fails on ``P⁻``, a sigma point crosses
+    ``eta <= 0`` under the inverse or power link, or the posterior's index
+    has no mean or is less likely under the row than the prior's, that row
+    takes the EKF's iterated step on the same state without adding jitter.
 
     With ``smooth_lag = L``, on the row of observation ``t`` of a target,
     after its update, the Rauch-Tung-Striebel recursion runs back over the
