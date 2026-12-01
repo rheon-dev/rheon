@@ -1732,14 +1732,56 @@ pub struct TargetMoments {
     /// ([`crate::comp`]; docs/PLAN.md task 101). One per target, as `mean`
     /// is.
     mean_lo: Vec<f64>,
+    /// Each `q`'s power of 4 ([`crate::sqsum`]: `Q_t = q[t] · 4^s[t]`), so a
+    /// target's Kish size is read at weights whose squares leave the doubles,
+    /// as the Gram's is (review 584, M11-15). Empty while every power is 0,
+    /// and written only where one is not, so a state at ordinary weights
+    /// keeps its bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    q_scale: Vec<i32>,
 }
 
-crate::pack_fields!(TargetMoments {
-    mean,
-    var,
-    q,
-    mean_lo
-});
+/// A window's snapshot keeps each `Q_t` as a double ([`TargetMoments::decayed`]),
+/// so the packed words are the four lists alone, as before the powers were kept.
+impl crate::Pack for TargetMoments {
+    #[inline]
+    fn pack(&self, out: &mut crate::Packer) {
+        self.write_decayed(1.0, out);
+    }
+
+    #[inline]
+    fn unpack(from: &mut crate::Unpacker<'_>) -> Self {
+        let mean = crate::Pack::unpack(from);
+        let var = crate::Pack::unpack(from);
+        let q = crate::Pack::unpack(from);
+        let mean_lo = crate::Pack::unpack(from);
+        Self {
+            mean,
+            var,
+            q,
+            mean_lo,
+            q_scale: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn unpack_into(&mut self, from: &mut crate::Unpacker<'_>) {
+        crate::Pack::unpack_into(&mut self.mean, from);
+        crate::Pack::unpack_into(&mut self.var, from);
+        crate::Pack::unpack_into(&mut self.q, from);
+        crate::Pack::unpack_into(&mut self.mean_lo, from);
+        self.q_scale.clear();
+    }
+
+    #[inline]
+    fn refill(&mut self, from: &mut crate::Unpacker<'_>) {
+        crate::Pack::refill(&mut self.mean, from);
+        crate::Pack::refill(&mut self.var, from);
+        crate::Pack::refill(&mut self.q, from);
+        crate::Pack::refill(&mut self.mean_lo, from);
+        self.q_scale.clear();
+    }
+}
 
 impl TargetMoments {
     pub fn new(n_targets: usize) -> Self {
@@ -1748,6 +1790,7 @@ impl TargetMoments {
             var: vec![0.0; n_targets],
             q: vec![0.0; n_targets],
             mean_lo: vec![0.0; n_targets],
+            q_scale: Vec::new(),
         }
     }
 
@@ -1759,19 +1802,50 @@ impl TargetMoments {
         &self.var
     }
 
-    /// `Sum w^2` per target.
+    /// `Sum w^2` per target, each at its own power of 4 ([`Self::q_scales`]).
     pub fn q(&self) -> &[f64] {
         &self.q
     }
 
-    /// Kish's effective sample size per target, `W_t^2 / Q_t`; `None` for a
-    /// target that has not seen a weighted row yet.
+    /// Each `q`'s power of 4, 0 where none is kept.
+    fn scale_of(&self, t: usize) -> i32 {
+        self.q_scale.get(t).copied().unwrap_or(0)
+    }
+
+    /// Every power of 4 is one a weight in the doubles makes ([`crate::sqsum`]).
+    pub(crate) fn scales_fit(&self) -> bool {
+        (self.q_scale.is_empty() || self.q_scale.len() == self.q.len())
+            && self.q_scale.iter().all(|&s| crate::sqsum::scale_fits(s))
+    }
+
+    /// `Sum w^2` of target `t` as a double: 0 where it is below the doubles.
+    pub fn q_value(&self, t: usize) -> f64 {
+        crate::sqsum::value(self.q[t], self.scale_of(t))
+    }
+
+    /// Kish's effective sample size per target, `W_t^2 / Q_t`, read at each
+    /// sum's own scale ([`crate::sqsum::count`]); `None` for a target that
+    /// has not seen a weighted row yet.
     pub fn n_kish(&self, target_weights: &[f64]) -> Vec<Option<f64>> {
         self.q
             .iter()
             .zip(target_weights)
-            .map(|(&q, &w)| (q > 0.0).then_some(w * w / q))
+            .enumerate()
+            .map(|(t, (&q, &w))| crate::sqsum::count(w, q, self.scale_of(t)))
             .collect()
+    }
+
+    /// `Q_t ← λ² Q_t + w²` at the sum's own scale.
+    #[inline(always)]
+    fn add_square(&mut self, t: usize, lam: f64, w: f64) {
+        let mut s = self.scale_of(t);
+        crate::sqsum::add(&mut self.q[t], &mut s, lam, w);
+        if s != 0 && self.q_scale.is_empty() {
+            self.q_scale = vec![0; self.q.len()];
+        }
+        if let Some(at) = self.q_scale.get_mut(t) {
+            *at = s;
+        }
     }
 
     /// One present target, with the `a` and `b` its cross-moment update
@@ -1789,7 +1863,7 @@ impl TargetMoments {
         if b > 0.0 {
             crate::comp::step_toward(&mut self.mean[t], &mut self.mean_lo[t], y, d, a, b);
         }
-        self.q[t] = lam * lam * self.q[t] + w * w;
+        self.add_square(t, lam, w);
     }
 
     /// The moments as a window's snapshot holds them (docs/PLAN.md task 136):
@@ -1803,8 +1877,11 @@ impl TargetMoments {
         Self {
             mean: self.mean.clone(),
             var: self.var.clone(),
-            q: self.q.iter().map(|q| q * lam * lam).collect(),
+            q: (0..self.q.len())
+                .map(|t| self.q_value(t) * lam * lam)
+                .collect(),
             mean_lo: self.mean_lo.clone(),
+            q_scale: Vec::new(),
         }
     }
 
@@ -1816,8 +1893,8 @@ impl TargetMoments {
         out.dim(self.var.len());
         out.f64s(&self.var);
         out.dim(self.q.len());
-        for q in &self.q {
-            out.f64(q * lam * lam);
+        for t in 0..self.q.len() {
+            out.f64(self.q_value(t) * lam * lam);
         }
         out.dim(self.mean_lo.len());
         out.f64s(&self.mean_lo);
@@ -1858,6 +1935,7 @@ impl TargetMoments {
             var: Vec::new(),
             q: Vec::new(),
             mean_lo: Vec::new(),
+            q_scale: Vec::new(),
         };
         self.truncated_into(old, f, per, &mut out);
         out
@@ -1876,6 +1954,7 @@ impl TargetMoments {
             v.clear();
             v.resize(n, x);
         }
+        out.q_scale.clear();
     }
 
     /// [`Self::truncated`] into `out`, written over in place.
@@ -1906,8 +1985,9 @@ impl TargetMoments {
             // And a Kish sum the subtraction leaves no digit of is 0, so
             // `Self::n_kish` reports no size (`crate::truncated`; review
             // 2026-10-05, CE6b).
-            let q = self.q[t] - f * f * old.q[t];
-            out.q[t] = if q > 64.0 * f64::EPSILON * self.q[t] {
+            let live = self.q_value(t);
+            let q = live - f * f * old.q_value(t);
+            out.q[t] = if q > 64.0 * f64::EPSILON * live {
                 q
             } else {
                 0.0
@@ -1919,7 +1999,7 @@ impl TargetMoments {
     /// `Q_t` decays with the square of it, as in [`EwCov::decay`].
     #[inline]
     pub fn age(&mut self, t: usize, lam: f64) {
-        self.q[t] *= lam * lam;
+        self.add_square(t, lam, 0.0);
     }
 
     /// Mix toward another set of moments with the shares the caller mixes

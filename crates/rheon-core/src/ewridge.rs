@@ -3424,14 +3424,15 @@ impl EwRidge {
             let Some(told) = old.acc.tm.as_ref() else {
                 return vec![None; m];
             };
-            let live = self.acc.tm.q();
+            let tm = &self.acc.tm;
             return (0..m)
                 .map(|t| {
                     if wj[t] <= 0.0 {
                         return None;
                     }
-                    let q = live[t] - f * f * told.q()[t];
-                    (q > 64.0 * f64::EPSILON * live[t]).then(|| wj[t] * wj[t] / q)
+                    let live = tm.q_value(t);
+                    let q = live - f * f * told.q_value(t);
+                    (q > 64.0 * f64::EPSILON * live).then(|| wj[t] * wj[t] / q)
                 })
                 .collect();
         }

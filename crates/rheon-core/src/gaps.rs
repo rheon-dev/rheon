@@ -1327,6 +1327,7 @@ impl Acc {
             && self.wj.iter().copied().all(non_neg)
             && self.grams.grams.iter().all(EwCov::has_valid_weights)
             && self.tm.q().iter().copied().all(non_neg)
+            && self.tm.scales_fit()
             && self.held.hist.iter().copied().all(non_neg)
             && self.held.w_end.iter().copied().all(non_neg)
     }

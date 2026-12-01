@@ -4981,8 +4981,9 @@ fn restarted_level_rule(
 /// `*_tiny_weights` case is fed every weight times `2^-664`, so each sum of
 /// squared weights it keeps writes a non-zero exponent beside it -- the
 /// warm-up's and every level's `w2_scale` in `sgd`, `rls`'s `s2_scale`,
-/// and every Gram's `q_sum` in `ewridge`, written as `[q, s]` there -- and
-/// the cases at ordinary weights write none, the bytes they had.
+/// and every Gram's `q_sum` in `ewridge`, written as `[q, s]` there, and
+/// its targets' `q_scale` (review 584, M11-15) -- and the cases at ordinary
+/// weights write none, the bytes they had.
 #[test]
 fn the_kish_sums_exponents_are_written() {
     if regenerating() {
@@ -4995,6 +4996,11 @@ fn the_kish_sums_exponents_are_written() {
                     if k.as_str() == Some(key) {
                         // `q_sum` is a float, or `[q, s]` beside a power.
                         match v {
+                            // A target's powers, one a target (review 584,
+                            // M11-15).
+                            rmpv::Value::Array(a) if key == "q_scale" => {
+                                out.extend(a.iter().map(|v| v.as_i64().unwrap()));
+                            }
                             rmpv::Value::Array(a) => out.push(a[1].as_i64().unwrap()),
                             v if key == "q_sum" => {
                                 assert!(v.is_f64() || v.is_nil(), "{v}");
@@ -5020,6 +5026,7 @@ fn the_kish_sums_exponents_are_written() {
         ("sgd_tiny_weights", "w2_scale", 3),
         ("rls_tiny_weights", "s2_scale", 1),
         ("ewridge_tiny_weights", "q_sum", 1),
+        ("ewridge_tiny_weights", "q_scale", 1),
     ] {
         let s = scales(name, key);
         assert!(

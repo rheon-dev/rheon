@@ -1085,6 +1085,7 @@ fn the_target_floor_is_sixty_four_epsilons_of_the_terms_it_subtracts() {
         var: vec![var],
         q: vec![1.0],
         mean_lo: vec![0.0],
+        q_scale: Vec::new(),
     };
     let old = moments(1e6);
     let threshold = 64.0 * f64::EPSILON * 1e6;
@@ -1115,6 +1116,7 @@ fn the_target_kish_floor_is_sixty_four_epsilons_of_the_live_sum() {
         var: vec![1.0],
         q: vec![q],
         mean_lo: vec![0.0],
+        q_scale: Vec::new(),
     };
     for (left, kept) in [(2f64.powi(-45), false), (2f64.powi(-44), true)] {
         let out = moments(2.0).truncated(&moments(2.0 - left), 1.0, &[Some((0.5, 2.0))]);
@@ -1140,6 +1142,7 @@ fn a_target_variance_that_is_not_a_number_stays_one_in_the_window() {
         var: vec![var],
         q: vec![1.0],
         mean_lo: vec![0.0],
+        q_scale: Vec::new(),
     };
     for (live, then) in [(f64::NAN, 1.0), (1.0, f64::NAN)] {
         let out = moments(live).truncated(&moments(then), 1.0, &[Some((0.5, 2.0))]);
@@ -3627,4 +3630,70 @@ fn a_history_the_decay_forgot_leaves_the_row_alone() {
     t.learn(0, 1e18, 0.0, 1.0, 1.0, 1.0);
     t.learn(0, 1.0, 0.0, 1.0, 0.0, 1.0);
     assert_eq!(t.means(), &[1.0]);
+}
+
+/// A target's own Kish size holds at weights whose squares leave the
+/// doubles, as the Gram's does ([`kish_size_holds_at_weights_too_small_to_square`]):
+/// its `Σw²` is kept beside a power of 4 of its own (review 584, M11-15).
+/// On the build before, every square below `2^-537` was 0, so the size was
+/// `None` for good, and between `2^-537` and `2^-511` the square was
+/// subnormal and the size coarse. Each side of both bounds, against the
+/// unit-weight stream to the bit; a weight of `1e-200` among them; a target
+/// absent across a decay that takes the sum below the doubles; and no power
+/// written at ordinary weights.
+#[test]
+fn a_targets_kish_size_holds_at_weights_too_small_to_square() {
+    let run_at = |scale: f64, gap: f64| {
+        let mut tm = TargetMoments::new(2);
+        let mut w_t = [0.0_f64; 2];
+        let mut sizes = Vec::new();
+        for i in 0..40 {
+            let lam = if i == 20 { gap } else { 0.9 };
+            let w = scale * (1.0 + f64::from(i % 4));
+            for t in 0..2 {
+                // Target 1 is absent on the rows past 10 and before 30.
+                if t == 1 && (10..30).contains(&i) {
+                    tm.age(t, lam);
+                    w_t[t] *= lam;
+                } else {
+                    let total = lam * w_t[t] + w;
+                    let b = w / total;
+                    tm.learn(t, f64::from(i % 7), 1.0 - b, b, lam, w);
+                    w_t[t] = total;
+                }
+            }
+            sizes.push(
+                tm.n_kish(&w_t)
+                    .iter()
+                    .map(|v| v.map(f64::to_bits))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        (sizes, tm)
+    };
+    let run = |scale: f64| run_at(scale, 0.5);
+    let (unit, plain) = run(1.0);
+    assert!(plain.q_scale.is_empty(), "no power at ordinary weights");
+    let bytes = rmp_serde::to_vec_named(&plain).unwrap();
+    assert!(
+        !bytes.windows(7).any(|w| w == b"q_scale"),
+        "no power written"
+    );
+    for e in [-510, -512, -536, -538, -664] {
+        let (small, tm) = run(crate::sqsum::ldexp(1.0, e));
+        assert_eq!(unit, small, "2^{e}");
+        let back: TargetMoments =
+            rmp_serde::from_slice(&rmp_serde::to_vec_named(&tm).unwrap()).unwrap();
+        assert_eq!(back, tm, "2^{e}: the power saves");
+    }
+    // A decay that takes an absent target's sum below the doubles keeps its
+    // size, which no decay moves (COV-4's case for the target's sum).
+    let (gap, _) = run_at(1.0, 1e-170);
+    let before = f64::from_bits(gap[19][1].unwrap());
+    for row in &gap[20..30] {
+        let n = f64::from_bits(row[1].expect("a size across the gap"));
+        assert!((n - before).abs() <= 1e-12 * before, "{n} vs {before}");
+    }
+    let (tiny, _) = run(1e-200);
+    assert!(tiny.iter().all(|r| r[0].is_some()), "1e-200");
 }
