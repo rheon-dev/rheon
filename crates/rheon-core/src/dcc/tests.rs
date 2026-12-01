@@ -676,6 +676,7 @@ fn a_save_and_load_continues_to_the_bit() {
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
+        adaptive_start: false,
     });
     for c in [cfg(2, true, None), with] {
         for cut in [100, 499, 500, 1200, 2400, 2600] {
@@ -734,6 +735,7 @@ fn the_margins_are_the_garch_models() {
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
+        adaptive_start: false,
     };
     let mut c = cfg(k, false, None);
     c.margins = Some(gcfg.clone());
@@ -785,6 +787,7 @@ fn a_margin_with_no_fourth_moment_is_said_once() {
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
+        adaptive_start: false,
     };
     let mut c = cfg(k, false, None);
     c.margins = Some(gcfg.clone());
@@ -996,6 +999,7 @@ fn with_margins_predict_is_the_step() {
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
+        adaptive_start: false,
     });
     let mut m = Dcc::new(c).unwrap();
     let mut ready = 0;
@@ -1232,6 +1236,7 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
+        adaptive_start: false,
     };
     let mut c = cfg(2, false, None);
     c.margins = Some(g_base);
@@ -1315,6 +1320,7 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
+        adaptive_start: false,
     });
     c_ms.warm_span = Some(10_000.0);
     let mut m_ms = Dcc::new(c_ms).unwrap();

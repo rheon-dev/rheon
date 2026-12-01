@@ -1252,8 +1252,8 @@ fn garch_default_specs() -> Vec<Spec> {
     .collect()
 }
 
-const DEFAULT_N: usize = 2400;
-const DEFAULT_SPLIT: usize = 1920;
+const DEFAULT_N: usize = 8000;
+const DEFAULT_SPLIT: usize = 6400;
 
 /// Rows of two groups in turn: `a` two GARCH(1,1) series at `(0.05, 0.2,
 /// 0.75)`, correlated through a shared innovation; `b` two of independent
@@ -1290,9 +1290,9 @@ fn garch_default_frame() -> DataFrame {
     df!("g" => g, "r" => r, "s" => s).unwrap()
 }
 
-/// Saved at row 1,920: `a` (960 rows) has started, `b` (960) has tried at
-/// 64 to 512 rows and waits; the next 480 rows carry `b` to its next try,
-/// at 1,024.
+/// Saved at row 6,400: `a` (3,200 rows) has started, `b` (3,200) has
+/// tried at 64 to 2,048 rows and waits; the next 1,600 rows carry `b` to
+/// its next try, at 4,096.
 fn garch_default_first() -> (Vec<u8>, DataFrame) {
     let df = garch_default_frame();
     let mut bank = Bank::new(garch_default_specs()).unwrap();

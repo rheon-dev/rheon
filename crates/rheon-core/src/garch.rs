@@ -109,10 +109,10 @@
 //! build `H` and the running means. Steps run from the next row. The buffer
 //! is `16 + 8q` bytes a row; after the start it is gone.
 //!
-//! **A start reports only a process its rows identify, at one level, `α =
-//! 0.001`.** With no conditional variance to find, the likelihood is flat
-//! along a ridge (`β` is not identified once `α` is 0) and the fit is
-//! noise. So the fit is withheld (`not_identified`) unless:
+//! **A start reports only a process its rows identify.** With no
+//! conditional variance to find, the likelihood is flat along a ridge (`β`
+//! is not identified once `α` is 0) and the fit is noise. So the fit is
+//! withheld (`not_identified`) unless:
 //!
 //! - its likelihood-ratio statistic against constant variance, `2 (f − f₀)
 //!   Σw/Σw²` (`f₀` the normal's at the mean square, or the t's with its
@@ -124,35 +124,32 @@
 //!   = β` are two equations, but leave its four parameters one variance,
 //!   `ω/(1 − β)`, so three of them are the process's); and one more for
 //!   each input (`π = 0`);
-//! - each dimensionless parameter is localized inside its domain: its
-//!   standard error at Kish's count at most `1 / (2 Φ⁻¹(0.9995)) = 1 / (2
-//!   √χ²₁(0.999)) ≈ 0.152` times its domain's width, so a two-sided 99.9%
-//!   interval cannot span the domain (GARCH's `α` and `β`; GJR's `α`, `γ`
-//!   and `β`; EGARCH's `α`, `γ` (width 2) and `β`; FIGARCH's `d`; a t's
-//!   tail index `2/ν`; a skewed t's `λ` (width 2); the targeted form's `α`,
-//!   `β` and `ln v̄`, within a factor of `e`). The standard errors are read
-//!   from the expected information (the normal's, the t's exact block; for
-//!   a skewed t, whose expected information is not the symmetric t's, its
-//!   observed information, as `arch`'s classic errors read it), whole: a parameter on a lower bound
-//!   (`α` at 0) is uncertain on the side the bound leaves open, and that
-//!   spread is what a start must have localized. `ω`, a level, and an
-//!   input's `π` have no domain to be localized in. No test asks the rows
-//!   to tell `1 − P` or `ω` from 0, bounds the set holds at every step: on
-//!   the persistence margin no number of rows passes such a test, and near
-//!   it one asks a precision the reported variance does not need (its
-//!   relative error from the parameters' averages `2k/n` whatever the
-//!   persistence);
-//! - without inputs, its shock feedback, the next variance's response to
-//!   the size of a shock (GARCH's `α`, GJR's `α + γ/2`, EGARCH's `α` on
-//!   `|z|`, FIGARCH's memory `d`), is told from 0 at the same level,
-//!   one-sided, `SE ≤ feedback / Φ⁻¹(0.999)` (`fit::FEEDBACK_REL_SE_CUT`):
-//!   with no feedback the variance is a deterministic path from the
-//!   backcast and `β` is not identified. Under variance targeting the
-//!   intercept `v̄ (1 − P)` is told from 0 the same way: it is no parameter
-//!   a bound holds but the target times `1 − P`. Starts whose feedback was not told
-//!   from 0, its parameter on its bound at 0 with the truth well above it
-//!   (a GJR at 256 rows, an EGARCH at 128), were stepped from up a ridge
-//!   their online steps had not left at 10,000 and 100,000 rows;
+//! - its parameters are localized by the asymptotic standard errors of
+//!   the start's expected information at Kish's count (for a t, the
+//!   t's exact block; for a skewed t's `λ`, the outer product of its
+//!   scores): each dimensionless dynamics parameter within `1 / (2
+//!   Φ⁻¹(0.9995)) ≈ 0.152` times its domain's width, so a two-sided 99.9%
+//!   interval cannot span the domain (GARCH's `α` and `β`, GJR's `α`, `γ`,
+//!   `β`, EGARCH's `α`, `γ/2`, `β`, FIGARCH's `d`, a t's `2/ν`, a skewed
+//!   t's `λ/2`); and without inputs, the rates the handoff to the online
+//!   steps needs told from 0 relative to their size: `ω` (`SE(ω)/ω ≤ 1 /
+//!   Φ⁻¹(0.90)`), the shock feedback (`α`, GJR's `α + γ/2`; `≤ 1 /
+//!   Φ⁻¹(0.99)`) and the mean reversion `1 − P` (`≤ 2`); FIGARCH's `ω`
+//!   likewise, and under targeting the target's own long-run error. The
+//!   default start (no `warm_rows`, no `warm_span`) holds the dynamics to
+//!   half that width, a t's shape to a third, `ω` and the feedback to half
+//!   their cuts, `1 − P` (and EGARCH's `1 − β` and `α`) to `1 /
+//!   Φ⁻¹(0.975)`: from a short start the online steps did not recover what
+//!   the batch fit would have found (measured against `arch` at 10,000 and
+//!   100,000 rows, the one-level cuts left the online estimate two to
+//!   seven times as far from the batch fit). A bound the set holds at every
+//!   step is no hypothesis the rows must reject, and is not tested: on the
+//!   persistence margin `1 − 10⁻⁴` no number of rows tells `1 − P` from 0,
+//!   and the repo's BTCUSDT one-minute returns, whose optimum sits there,
+//!   waited for good; `ω` on its floor likewise. Off the margin, the
+//!   default's test of `1 − P` waits long on a persistent series (at
+//!   persistence 0.999, past the 16,372 rows its cap holds for one target),
+//!   which an explicit `warm_rows` does not;
 //! - with inputs, the start's information in the variance equation's
 //!   parameters, scaled to a unit diagonal, passes the relative pivot rule:
 //!   no pivot of its Cholesky factorization at or under `10⁻¹⁰` of its
@@ -178,13 +175,6 @@
 //! count of tries ends the wait. How the iteration stopped decides nothing:
 //! a stop for want of an ascent at an optimum (decrement at the rounding,
 //! `10⁻¹²` or less) once doubled a start on one platform and not another.
-//! Measured on simulated GARCH(1,1) at `α` 0.05 and 0.10, five seeds each,
-//! in a release build: the default starts at 256 to 2,048
-//! rows at persistence 0.99 and 256 to 1,024 at 0.999 (256 to 4,096 at
-//! 0.95), well inside the 16,372 rows the default cap holds, and over rows
-//! 20,000 to 40,000 its mean log score is within `3.1·10⁻⁵` nats a row of a
-//! start at 16,000 rows (within `4.2·10⁻⁶` from persistence 0.99), against
-//! `3` to `8·10⁻⁵` short of the process's own variance.
 //!
 //! **What a row reports**, per target, all before the row is learned
 //! (hard rule 2): the variance `s_t`; the standardized residual `z_t =
@@ -276,8 +266,7 @@ pub const MIN_START_ROWS: usize = 1;
 /// at which a parameter of unit information per row could first meet `SE
 /// ≤ 1/(2 √χ²₁(0.999))`. Tries double (`n0, 2 n0, 4 n0, …`) until the
 /// likelihood-ratio test, the optimum and the localization all pass,
-/// bounded by `max_state_bytes`; the gates are the same as an explicit
-/// `warm_rows` gets.
+/// bounded by `max_state_bytes`, under the default's handoff cuts.
 pub fn default_garch_warm_rows(
     vol: GarchVol,
     dist: GarchDist,
@@ -424,12 +413,24 @@ pub struct GarchCfg {
     /// its own coefficient `π` after the process's (GARCH-X). 0 for none.
     #[serde(default)]
     pub n_inputs: usize,
+    /// Whether the start is the default one, neither `warm_rows` nor
+    /// `warm_span` given: its handoff to the online steps is held to
+    /// tighter standard errors ([`fit`]'s adaptive cuts). Written only when
+    /// true, so a state of an explicit start keeps its positions.
+    #[serde(default)]
+    pub adaptive_start: bool,
 }
 
 impl Serialize for GarchCfg {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let len = if self.n_inputs > 0 { 12 } else { 11 };
+        let len = if self.adaptive_start {
+            13
+        } else if self.n_inputs > 0 {
+            12
+        } else {
+            11
+        };
         let mut s = serializer.serialize_struct("GarchCfg", len)?;
         s.serialize_field("n_targets", &self.n_targets)?;
         s.serialize_field("vol", &self.vol)?;
@@ -444,6 +445,9 @@ impl Serialize for GarchCfg {
         s.serialize_field("max_state_bytes", &self.max_state_bytes)?;
         if len >= 12 {
             s.serialize_field("n_inputs", &self.n_inputs)?;
+        }
+        if len >= 13 {
+            s.serialize_field("adaptive_start", &self.adaptive_start)?;
         }
         s.end()
     }

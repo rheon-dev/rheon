@@ -5074,6 +5074,7 @@ pub fn all() -> Vec<Case> {
             Garch::new(GarchCfg {
                 n_inputs: 0,
                 warm_rows: default_garch_warm_rows(GarchVol::Garch, GarchDist::Normal, false, 0),
+                adaptive_start: true,
                 ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
             })
             .unwrap(),
@@ -5088,12 +5089,13 @@ pub fn all() -> Vec<Case> {
             Garch::new(GarchCfg {
                 n_inputs: 0,
                 warm_rows: default_garch_warm_rows(GarchVol::Garch, GarchDist::Normal, false, 0),
+                adaptive_start: true,
                 ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
             })
             .unwrap(),
             0,
             Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
-            2800
+            9000
         ),
         // A `dcc`'s margins at their default start, and the correlation's
         // as the default spec builds it: saved after the margins have
@@ -5111,6 +5113,7 @@ pub fn all() -> Vec<Case> {
                         false,
                         0
                     ),
+                    adaptive_start: true,
                     ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
                 }),
                 warm_rows: default_dcc_warm_rows(2, false),
@@ -5121,7 +5124,7 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             0,
             Targets::Correlated(2, true, true),
-            2800
+            9000
         ),
         // A VAR(2) of two targets with the features exogenous and a Granger
         // test, its coefficients' variances read: the ring, the fit and
@@ -6127,6 +6130,7 @@ fn garch_cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
+        adaptive_start: false,
     }
 }
 

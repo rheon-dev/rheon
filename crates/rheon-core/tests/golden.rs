@@ -1380,6 +1380,7 @@ fn garch_signature(vol: GarchVol, dist: GarchDist, targeting: bool) -> Vec<f64> 
         max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: Some(if fig { 40_000 } else { 1700 }),
+        adaptive_start: false,
     })
     .unwrap();
     let rows = stream();
@@ -1899,6 +1900,7 @@ fn garch_realistic(vol: GarchVol, dist: GarchDist, targeting: bool, ys: &[f64]) 
         max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
+        adaptive_start: false,
     })
     .unwrap();
     let mut got = Vec::new();
@@ -2087,6 +2089,7 @@ fn dcc_signature(
             min_weight: 0.0,
             max_state_bytes: None,
             n_inputs: 0,
+            adaptive_start: false,
         }),
         params,
         decay,
@@ -4468,29 +4471,29 @@ const GOLDEN_DCC_GIVEN: &[f64] = &[
     0.03,
 ];
 const GOLDEN_DCC_MARGINS: &[f64] = &[
-    f64::NAN,
+    1.632449472378928,
     1.5867663410239468,
     3.204568498211836,
     f64::NAN,
     f64::NAN,
     f64::NAN,
     f64::NAN,
-    f64::NAN,
+    1.1868143509543494,
     1.607516917924964,
     0.9457751262872705,
-    f64::NAN,
-    f64::NAN,
-    f64::NAN,
-    f64::NAN,
-    2.243464429762968,
+    0.28809671179576496,
+    0.5129425397384361,
+    0.3251695943904109,
+    -2.8456287039638135,
+    2.2035151422767525,
     1.936256271082423,
     5.009392834437608,
-    0.5945022453061111,
-    0.5771552794319201,
-    0.6056069737183917,
-    -4.593572712222063,
-    0.059767544329505956,
-    0.8381669766481546,
+    0.5689125452561811,
+    0.6978399006569402,
+    0.6306375454597388,
+    -4.420934329122026,
+    0.06384549627360549,
+    0.9024482053497436,
 ];
 const GOLDEN_DCC_DECAYED: &[f64] = &[
     f64::NAN,

@@ -19,6 +19,7 @@ fn one(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
+        adaptive_start: false,
     }
 }
 
@@ -245,6 +246,7 @@ fn m3_10_a_start_short_of_its_optimum_waits_as_not_converged() {
             GarchVol::Garch,
             GarchDist::Normal,
             false,
+            false,
             0,
             &s.buffer,
             &[],
@@ -296,6 +298,7 @@ fn m3_2_a_start_on_the_stationarity_face_is_stepped_from() {
             GarchVol::Garch,
             GarchDist::Normal,
             false,
+            false,
             0,
             &rows,
             &[],
@@ -323,255 +326,139 @@ fn m3_2_a_start_on_the_stationarity_face_is_stepped_from() {
     assert!(on_face >= 2, "{on_face} of 6 fits on the face");
 }
 
-/// M3-2: the covariance the gates read is the whole information's inverse at
-/// Kish's count, faer's LU inverse (`crate::oracle`), which shares no
-/// arithmetic with the Cholesky solve [`super::fit::fisher_cov`] runs,
-/// whatever the units of `ω`.
-#[test]
-fn m3_2_the_covariance_the_gates_read_is_the_informations_inverse() {
-    use super::fit::fisher_cov;
-    let h0 = [
-        4.0, 1.0, 0.5, //
-        1.0, 3.0, 0.2, //
-        0.5, 0.2, 2.0,
-    ];
-    for unit in [1e-8, 1.0, 1e6] {
-        let d = [1.0 / unit, 1.0, 1.0];
-        let h: Vec<f64> = (0..9).map(|i| h0[i] * d[i / 3] * d[i % 3]).collect();
-        let scale = 2.0;
-        let got = fisher_cov(&h, 3, scale).unwrap();
-        let sh: Vec<f64> = h.iter().map(|v| v * scale).collect();
-        let want = crate::oracle::inverse(&sh);
-        for i in 0..3 {
-            for j in 0..3 {
-                let size = (want[i * 3 + i] * want[j * 3 + j]).sqrt();
-                assert!(
-                    (got[i * 3 + j] - want[i * 3 + j]).abs() <= 1e-13 * size,
-                    "{unit:e} ({i}, {j}): {} against {}",
-                    got[i * 3 + j],
-                    want[i * 3 + j]
-                );
+/// The gate of a normal GARCH(1,1) fit `(ω, α, β)` without inputs, its
+/// information diagonal at the standard errors `se`, at unit weights.
+fn gate(adaptive: bool, theta: [f64; 3], se: [f64; 3]) -> bool {
+    let h: Vec<f64> = (0..9)
+        .map(|i| {
+            if i % 4 == 0 {
+                1.0 / (se[i / 3] * se[i / 3])
+            } else {
+                0.0
             }
-        }
-    }
-    // not positive definite, or a scale that is not a positive number
-    assert!(fisher_cov(&[1.0, 2.0, 2.0, 1.0], 2, 1.0).is_none());
-    assert!(fisher_cov(&h0, 3, 0.0).is_none());
-}
-
-/// M3-2: a GJR whose start's fit sits on `α`'s bound at 0 is localized by
-/// the whole information, the spread its `α` has on the side the bound
-/// leaves open: read on the face alone (`α` fixed), the gate passed at 256
-/// rows, and the online steps from that fit had not recovered at 10,000
-/// rows (the oracle's two-seed test of GJR at `(0.03, 0.05, 0.10, 0.87)`,
-/// seed 0). An information of that shape: `α`'s own spread past the cut,
-/// `γ`'s and `β`'s inside it with `α` held.
-#[test]
-fn m3_2_a_start_on_a_lower_bound_reads_the_spread_the_bound_leaves_open() {
-    use super::fit::{fisher_cov, localized};
-    // the information at a fit with α at 0 that a face restriction read as
-    // localized: β's and γ's spread small with α fixed, α's own past the cut
-    let h = [
-        400.0, 0.0, 0.0, 0.0, //
-        0.0, 20.0, 5.0, 5.0, //
-        0.0, 5.0, 300.0, 0.0, //
-        0.0, 5.0, 0.0, 300.0,
-    ];
-    let cov = fisher_cov(&h, 4, 1.0).unwrap();
-    assert!(
-        cov[5].sqrt() > super::fit::PARAM_SE_CUT,
-        "{}",
-        cov[5].sqrt()
-    );
-    // with α fixed at its bound, γ's and β's spread alone: inside the cut
-    assert!((1.0f64 / 300.0).sqrt() < super::fit::PARAM_SE_CUT);
-    assert!(!localized(
-        GarchVol::Gjr,
+        })
+        .collect();
+    super::fit::params_se_identified(
+        GarchVol::Garch,
         GarchDist::Normal,
-        4,
-        &[1.0, 0.0, 0.1, 0.87],
-        &cov,
-        4
-    ));
+        false,
+        adaptive,
+        3,
+        0,
+        &[],
+        &[],
+        1.0,
+        &theta,
+        &h,
+        1.0,
+        1e-6,
+    )
 }
 
 /// M3-7: each gate a start reads holds at its cut and fails a hair past it,
-/// on both sides: every coordinate [`super::fit::localized`] reads, at its
-/// domain's width (EGARCH's `γ` and a skewed t's `λ` 2, a t's tail index
-/// `2/ν` through `SE(ν)`); the target's `SE(ln v̄)`; the pivot floor the
-/// inputs are read under; and the cut is `1 / (2 Φ⁻¹(0.9995))`, its
-/// survival function 0.0005 a side.
+/// for an explicit start and the default's: the unit-domain localization
+/// of `α` and `β`, `ω` told from 0, the shock feedback told from 0 and the
+/// persistence told from 1; the cuts are their definitions; and (M3-2) a
+/// bound the set holds -- the persistence at its margin, `ω` at its floor
+/// -- is not tested, so a fit on it starts however wide its distance's
+/// error.
 #[test]
 fn m3_7_each_gate_holds_at_its_cut_and_fails_past_it() {
     use super::fit::{
-        CHI2_1_999, PARAM_SE_CUT, PIVOT_FLOOR, collinear, localized, target_localized,
+        ADAPTIVE_FEEDBACK_REL_SE_CUT, ADAPTIVE_MEAN_REV_REL_SE_CUT, ADAPTIVE_OMEGA_REL_SE_CUT,
+        ADAPTIVE_PARAM_SE_CUT, CHI2_1_999, FEEDBACK_REL_SE_CUT, MEAN_REV_REL_SE_CUT,
+        OMEGA_REL_SE_CUT, PARAM_SE_CUT,
     };
-    let cut = PARAM_SE_CUT;
-    assert!((libm::erfc(1.0 / (2.0 * cut) / std::f64::consts::SQRT_2) - 0.001).abs() < 1e-15);
-    assert!((cut - 1.0 / (2.0 * CHI2_1_999.sqrt())).abs() < 1e-16);
-    let (under, over) = (1.0 - 1e-9, 1.0 + 1e-9);
-    // (form, coordinates p, the coordinate, its width, ν where it is the shape)
-    let cases: [(GarchVol, GarchDist, usize, usize, f64); 11] = [
-        (GarchVol::Garch, GarchDist::Normal, 3, 1, 1.0),
-        (GarchVol::Garch, GarchDist::Normal, 3, 2, 1.0),
-        (GarchVol::Gjr, GarchDist::Normal, 4, 1, 1.0),
-        (GarchVol::Gjr, GarchDist::Normal, 4, 2, 1.0),
-        (GarchVol::Gjr, GarchDist::Normal, 4, 3, 1.0),
-        (GarchVol::Egarch, GarchDist::Normal, 4, 1, 1.0),
-        (GarchVol::Egarch, GarchDist::Normal, 4, 2, 2.0),
-        (GarchVol::Egarch, GarchDist::Normal, 4, 3, 1.0),
-        (GarchVol::Figarch, GarchDist::Normal, 4, 2, 1.0),
-        (GarchVol::Garch, GarchDist::T, 4, 3, 0.0),
-        (GarchVol::Garch, GarchDist::Skewt, 5, 4, 2.0),
-    ];
-    let nu = 7.0;
-    for (vol, dist, p, i, width) in cases {
-        let k = vol.k();
-        let mut theta = vec![1.0, 0.1, 0.05, 0.8][..k].to_vec();
-        theta.extend(&[nu, -0.2][..p - k]);
-        // the coordinate's SE at which the gate is at its cut: ν's is the
-        // tail index's cut over 2/ν²
-        let at = if width == 0.0 {
-            cut * nu * nu / 2.0
+    let q = |p: f64| statrs_free_ppf(p);
+    assert!((PARAM_SE_CUT - 1.0 / (2.0 * CHI2_1_999.sqrt())).abs() < 1e-16);
+    assert!((OMEGA_REL_SE_CUT - 1.0 / q(0.90)).abs() < 1e-12);
+    assert!((FEEDBACK_REL_SE_CUT - 1.0 / q(0.99)).abs() < 1e-12);
+    assert!((ADAPTIVE_MEAN_REV_REL_SE_CUT - 1.0 / q(0.975)).abs() < 1e-12);
+    let (lo, hi) = (1.0 - 1e-9, 1.0 + 1e-9);
+    let small = 1e-4;
+    for adaptive in [false, true] {
+        let (pc, oc, fc, mc) = if adaptive {
+            (
+                ADAPTIVE_PARAM_SE_CUT,
+                ADAPTIVE_OMEGA_REL_SE_CUT,
+                ADAPTIVE_FEEDBACK_REL_SE_CUT,
+                ADAPTIVE_MEAN_REV_REL_SE_CUT,
+            )
         } else {
-            cut * width
+            (
+                PARAM_SE_CUT,
+                OMEGA_REL_SE_CUT,
+                FEEDBACK_REL_SE_CUT,
+                MEAN_REV_REL_SE_CUT,
+            )
         };
-        let cov = |se: f64| {
-            let mut c = vec![0.0; p * p];
-            c[i * p + i] = se * se;
-            c
-        };
+        // ω told from 0: `SE(ω) ≤ cut · ω`
+        let th = [1.0, 0.1, 0.8];
+        assert!(gate(adaptive, th, [oc * lo, small, small]), "{adaptive}");
+        assert!(!gate(adaptive, th, [oc * hi, small, small]), "{adaptive}");
+        // the feedback told from 0: `SE(α) ≤ cut · α`, α = 0.1
         assert!(
-            localized(vol, dist, k, &theta, &cov(at * under), p),
-            "{vol:?} {dist:?} {i}"
+            gate(adaptive, th, [small, 0.1 * fc * lo, small]),
+            "{adaptive}"
         );
         assert!(
-            !localized(vol, dist, k, &theta, &cov(at * over), p),
-            "{vol:?} {dist:?} {i}"
+            !gate(adaptive, th, [small, 0.1 * fc * hi, small]),
+            "{adaptive}"
         );
-    }
-    // a coordinate not read (ω, a level) moves nothing
-    let mut c = vec![0.0; 9];
-    c[0] = 1e6;
-    assert!(localized(
-        GarchVol::Garch,
-        GarchDist::Normal,
-        3,
-        &[1.0, 0.1, 0.8],
-        &c,
-        3
-    ));
-    // not a number fails
-    c[4] = f64::NAN;
-    assert!(!localized(
-        GarchVol::Garch,
-        GarchDist::Normal,
-        3,
-        &[1.0, 0.1, 0.8],
-        &c,
-        3
-    ));
-    // the target's relative error
-    assert!(target_localized(2.0 * cut * under));
-    assert!(!target_localized(2.0 * cut * over));
-    assert!(!target_localized(f64::NAN));
-    // the pivot rule the inputs are read under: [[1, r], [r, 1]]'s second
-    // pivot is 1 − r², at any scale of either parameter
-    for scale in [1e-6, 1.0, 1e6] {
-        let h = |pivot: f64| {
-            let r = (1.0 - pivot).sqrt();
-            vec![1.0, r * scale, r * scale, scale * scale]
-        };
-        assert!(!collinear(&h(2.0 * PIVOT_FLOOR), 2, 2), "{scale}");
-        assert!(collinear(&h(0.5 * PIVOT_FLOOR), 2, 2), "{scale}");
+        // β localized in its domain
+        let th = [1.0, 0.5, 0.2];
+        let b = pc.min(mc * 0.3 / 2.0);
+        assert!(
+            b == pc || adaptive,
+            "the unit-domain cut binds an explicit start"
+        );
+        if b == pc {
+            assert!(gate(adaptive, th, [small, small, pc * lo]), "{adaptive}");
+            assert!(!gate(adaptive, th, [small, small, pc * hi]), "{adaptive}");
+        }
+        // the persistence told from 1: `SE(α + β) ≤ cut · (1 − P)` at 1 − P
+        // small enough that each term stays inside its own cuts
+        let rev = 0.01;
+        let th = [1.0, 0.5, 1.0 - 0.5 - rev];
+        let each = mc * rev / std::f64::consts::SQRT_2;
+        assert!(each < pc && each < fc * 0.5);
+        assert!(
+            gate(adaptive, th, [small, each * lo, each * lo]),
+            "{adaptive}"
+        );
+        assert!(
+            !gate(adaptive, th, [small, each * hi, each * hi]),
+            "{adaptive}"
+        );
+        // M3-2: on the persistence margin the persistence is not tested
+        let th = [1.0, 0.5, 0.5 - 1e-4];
+        assert!(gate(adaptive, th, [small, 0.01, 0.01]), "{adaptive}");
+        assert!(
+            !gate(adaptive, [1.0, 0.5, 0.5 - 2e-4], [small, 0.01, 0.01]),
+            "{adaptive}"
+        );
+        // M3-2: `ω` on its floor is not tested
+        assert!(
+            gate(adaptive, [1e-6, 0.1, 0.8], [1.0, small, small]),
+            "{adaptive}"
+        );
+        assert!(
+            !gate(adaptive, [2e-6, 0.1, 0.8], [1.0, small, small]),
+            "{adaptive}"
+        );
     }
 }
 
-/// M3-7: a fit without inputs is stepped from only once its shock feedback
-/// is told from 0 at the start's level, `SE(fb) ≤ fb / Φ⁻¹(0.999)`, on both
-/// sides of that cut: GARCH's `α`, GJR's `α + γ/2` (its covariance with
-/// both terms read), EGARCH's `α` and FIGARCH's `d`.
-#[test]
-fn m3_7_the_feedback_is_told_from_0_at_its_cut() {
-    use super::fit::{FEEDBACK_REL_SE_CUT, feedback_told};
-    let z = 1.0 / FEEDBACK_REL_SE_CUT;
-    assert!((0.5 * libm::erfc(z / std::f64::consts::SQRT_2) - 0.001).abs() < 1e-15);
-    let (under, over) = (1.0 - 1e-9, 1.0 + 1e-9);
-    let diag = |p: usize, i: usize, v: f64| {
-        let mut c = vec![0.0; p * p];
-        c[i * p + i] = v;
-        c
-    };
-    let th = [1.0, 0.08, 0.9];
-    let at = FEEDBACK_REL_SE_CUT * 0.08;
-    assert!(feedback_told(
-        GarchVol::Garch,
-        &th,
-        &diag(3, 1, (at * under).powi(2)),
-        3
-    ));
-    assert!(!feedback_told(
-        GarchVol::Garch,
-        &th,
-        &diag(3, 1, (at * over).powi(2)),
-        3
-    ));
-    assert!(!feedback_told(
-        GarchVol::Garch,
-        &[1.0, 0.0, 0.9],
-        &diag(3, 1, 0.0),
-        3
-    ));
-    // GJR: α + γ/2 = 0.05 + 0.04, its variance var(α) + var(γ)/4 + cov(α, γ)
-    let th = [1.0, 0.05, 0.08, 0.85];
-    let at = FEEDBACK_REL_SE_CUT * 0.09;
-    let cov = |v: f64| {
-        let mut c = vec![0.0; 16];
-        // var(α) = v/2, var(γ) = v, cov(α, γ) = −v/4: v/2 + v/4 − v/4 = v/2
-        c[5] = v / 2.0;
-        c[10] = v;
-        c[6] = -v / 4.0;
-        c[9] = -v / 4.0;
-        c
-    };
-    let v = |se: f64| 2.0 * se * se;
-    assert!(feedback_told(GarchVol::Gjr, &th, &cov(v(at * under)), 4));
-    assert!(!feedback_told(GarchVol::Gjr, &th, &cov(v(at * over)), 4));
-    // EGARCH's `α`, its response to `|z|`, and FIGARCH's `d`
-    let at = FEEDBACK_REL_SE_CUT * 0.15;
-    let th = [0.0, 0.15, -0.1, 0.9];
-    assert!(feedback_told(
-        GarchVol::Egarch,
-        &th,
-        &diag(4, 1, (at * under).powi(2)),
-        4
-    ));
-    assert!(!feedback_told(
-        GarchVol::Egarch,
-        &th,
-        &diag(4, 1, (at * over).powi(2)),
-        4
-    ));
-    assert!(!feedback_told(
-        GarchVol::Egarch,
-        &[0.0, 0.0, -0.15, 0.9],
-        &diag(4, 1, 0.0),
-        4
-    ));
-    let at = FEEDBACK_REL_SE_CUT * 0.4;
-    let th = [0.03, 0.2, 0.4, 0.5];
-    assert!(feedback_told(
-        GarchVol::Figarch,
-        &th,
-        &diag(4, 2, (at * under).powi(2)),
-        4
-    ));
-    assert!(!feedback_told(
-        GarchVol::Figarch,
-        &th,
-        &diag(4, 2, (at * over).powi(2)),
-        4
-    ));
+/// `Φ⁻¹(p)` by bisection on `erfc`, `libm`'s: the tests' own, so no cut is
+/// read from the code it holds.
+fn statrs_free_ppf(p: f64) -> f64 {
+    let cdf = |x: f64| 0.5 * libm::erfc(-x / std::f64::consts::SQRT_2);
+    let (mut a, mut b) = (-10.0, 10.0);
+    for _ in 0..200 {
+        let m = 0.5 * (a + b);
+        if cdf(m) < p { a = m } else { b = m }
+    }
+    0.5 * (a + b)
 }
 
 /// A GARCH(1,1) series with standardized Student-t innovations of 6 degrees
@@ -622,6 +509,7 @@ fn figarch_series(theta: [f64; 4], n: usize, seed: u64) -> Vec<f64> {
 fn default_of(vol: GarchVol, dist: GarchDist, targeted: bool) -> GarchCfg {
     GarchCfg {
         warm_rows: default_garch_warm_rows(vol, dist, targeted, 0),
+        adaptive_start: true,
         variance_targeting: targeted,
         truncation: (vol == GarchVol::Figarch).then_some(100),
         ..one(vol, dist)

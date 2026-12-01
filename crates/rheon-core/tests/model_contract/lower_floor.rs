@@ -792,6 +792,7 @@ fn garch_cfg() -> GarchCfg {
         max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: Some(1700),
+        adaptive_start: false,
     }
 }
 

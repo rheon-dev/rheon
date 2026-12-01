@@ -103,6 +103,7 @@ fn cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         min_weight: 0.0,
         // FIGARCH's start too big to double, so its tests stay short
         max_state_bytes: (vol == GarchVol::Figarch).then_some(40_000),
+        adaptive_start: false,
     }
 }
 
@@ -1191,6 +1192,7 @@ fn figarch_d_se_matches_oracle_and_is_scale_invariant() {
             GarchVol::Figarch,
             GarchDist::Normal,
             false,
+            false,
             100,
             &rows,
             &[],
@@ -1233,6 +1235,7 @@ fn figarch_d_se_matches_oracle_and_is_scale_invariant() {
         let got = fit(
             GarchVol::Figarch,
             GarchDist::Normal,
+            false,
             false,
             100,
             &out,
@@ -1323,7 +1326,7 @@ fn the_lr_statistic_is_twice_the_gain_at_kish_scale() {
         (GarchVol::Gjr, GarchDist::Normal),
         (GarchVol::Garch, GarchDist::T),
     ] {
-        let got = fit(vol, dist, false, 0, &unit, &[], bc, v).unwrap();
+        let got = fit(vol, dist, false, false, 0, &unit, &[], bc, v).unwrap();
         // f₀ by the definition: every row's variance the constant
         let k = vol.k();
         let m = dist.shape_len();
@@ -1371,7 +1374,7 @@ fn the_lr_statistic_is_twice_the_gain_at_kish_scale() {
         );
         // every weight scaled by 3: the same fit, the same statistic
         let tripled: Vec<[f64; 2]> = ys.iter().map(|&e| [e, 3.0]).collect();
-        let same = fit(vol, dist, false, 0, &tripled, &[], bc, v).unwrap();
+        let same = fit(vol, dist, false, false, 0, &tripled, &[], bc, v).unwrap();
         assert!((same.lr - got.lr).abs() < 1e-9 * got.lr, "{vol:?} {dist:?}");
         assert_eq!(same.sound, got.sound, "{vol:?} {dist:?}");
     }
@@ -1394,6 +1397,7 @@ fn a_start_waits_under_the_lr_cut_and_starts_over_it() {
             let start_fit = fit(
                 vol,
                 GarchDist::Normal,
+                false,
                 false,
                 0,
                 &rows,
@@ -1498,6 +1502,7 @@ fn a_fit_short_of_its_optimum_is_never_stepped_from() {
     let mut got = fit(
         GarchVol::Garch,
         GarchDist::Normal,
+        false,
         false,
         0,
         &s.buffer,

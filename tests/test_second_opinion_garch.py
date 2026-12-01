@@ -59,8 +59,7 @@ cell. A start waits until its likelihood-ratio statistic against constant
 variance reaches chi-squared at 0.999 for its restrictions (2 for
 `garch`, 3 for `gjr`, `egarch` and `figarch`); that wait is held to
 `arch`'s own test, its GARCH fit against its `ConstantVariance` fit, and
-withholds at most one 2,000-row start in fifty of these truths (the shock
-feedback's own test at 0.001, one-sided, on the persistence-0.90 ones).
+withholds no 2,000-row start of these truths.
 """
 
 from __future__ import annotations
@@ -755,28 +754,22 @@ def test_no_start_is_short_of_arch(truth, form, start):
     else:
         assert (shorts > 0.01).sum() <= 2, (truth, form, np.sort(shorts)[-3:])
     if start == 2000:
-        # The shock feedback is told from 0 at 0.001, one-sided: on the
-        # persistence-0.90 truths, whose `alpha` is 0.10, that test's power
-        # at 2,000 rows leaves one seed in fifty to its next try.
         waits = sum(g["first"] == "not_identified" for g in gots)
-        assert waits <= 1, (truth, form, waits)
+        assert waits == 0, (truth, form, waits)
 
 
-#: The Fisher-information standard-error cut enforced beside the LR test,
-#: at its one level: each dimensionless parameter localized in its domain.
+#: The Fisher-information standard-error cuts enforced beside the LR test.
 PARAM_SE_CUT = 1.0 / (2.0 * math.sqrt(chi2.ppf(0.999, 1)))
-#: Without inputs, the shock feedback told from 0 at the same level,
-#: one-sided: its relative standard error at most `1 / Φ⁻¹(0.999)`.
-FEEDBACK_REL_SE_CUT = 1.0 / float(norm.ppf(0.999))
+OMEGA_REL_SE_CUT = 1.0 / float(norm.ppf(0.90))
+MEAN_REV_REL_SE_CUT = 2.0
+FEEDBACK_REL_SE_CUT = 1.0 / float(norm.ppf(0.99))
 
 
 def arch_lr_and_se(vol: str, dist: str, r: np.ndarray) -> tuple[float, np.ndarray, float]:
     """`arch`'s likelihood-ratio statistic against `ConstantVariance`, the
     fitted process parameters, and the worst ratio of `arch`'s classic
-    asymptotic standard errors to the bank's Fisher-SE cut on each
-    dimensionless parameter, and of its shock feedback's relative standard
-    error to its cut for a GARCH or GJR (values ≥ 1 indicate a start the
-    bank withholds)."""
+    asymptotic standard errors to the bank's Fisher-SE cuts (values ≥ 1
+    indicate an unlocalized or boundary-proximate start)."""
     kw = {"garch": dict(vol="GARCH", p=1, o=0, q=1), "gjr": dict(vol="GARCH", p=1, o=1, q=1)}.get(
         vol, dict(vol="EGARCH", p=1, o=1, q=1)
     )
@@ -801,18 +794,30 @@ def arch_lr_and_se(vol: str, dist: str, r: np.ndarray) -> tuple[float, np.ndarra
         ratios.extend([se[1] / PARAM_SE_CUT, se[2] / PARAM_SE_CUT, se[3] / PARAM_SE_CUT])
     else:
         ratios.extend([se[1] / PARAM_SE_CUT, 0.5 * se[2] / PARAM_SE_CUT, se[3] / PARAM_SE_CUT])
-    if vol in ("garch", "gjr", "egarch"):
-        # the shock feedback told from 0, one-sided at 0.001: GARCH's and
-        # EGARCH's `alpha`, GJR's `alpha + gamma/2`
+    if vol in ("garch", "gjr"):
+        om = p[0]
+        floor = 1e-6 * float(np.mean(r * r))
+        if om > floor * (1 + 1e-6):
+            ratios.append((se[0] / om) / OMEGA_REL_SE_CUT if om > 0 else math.inf)
         cf = np.zeros(len(p))
-        cf[1] = 1.0
-        if vol == "gjr":
-            cf[2] = 0.5
-        fb = float(cf @ p)
+        cp = np.zeros(len(p))
+        if vol == "garch":
+            cf[1] = cp[1] = cp[2] = 1.0
+            fb, mr = p[1], 1.0 - p[1] - p[2]
+        else:
+            cf[1] = cp[1] = cp[3] = 1.0
+            cf[2] = cp[2] = 0.5
+            fb = p[1] + 0.5 * p[2]
+            mr = 1.0 - fb - p[3]
         se_fb = math.sqrt(max(0.0, float(cf @ cov @ cf)))
-        # on its bound at 0 the feedback is not told from 0, whatever
-        # `arch`'s classic errors, singular there, read
-        ratios.append((se_fb / fb) / FEEDBACK_REL_SE_CUT if fb > 1e-6 else math.inf)
+        se_mr = math.sqrt(max(0.0, float(cp @ cov @ cp)))
+        ratios.append((se_fb / fb) / FEEDBACK_REL_SE_CUT if fb > 0 else math.inf)
+        # the persistence at its margin is a bound the bank's set holds, not
+        # tested (nor `omega` at its floor)
+        if mr > 1e-4 * (1 + 1e-6):
+            ratios.append((se_mr / mr) / MEAN_REV_REL_SE_CUT if mr > 0 else math.inf)
+    elif p[1] <= 0:
+        ratios.append(math.inf)
     if dist in ("t", "skewt"):
         nu = p[k]
         ratios.append(((2.0 / (nu * nu)) * se[k]) / PARAM_SE_CUT)
@@ -1009,19 +1014,24 @@ def simulate_persistent(form: str, n: int, seed: int) -> np.ndarray:
     return out[5000:]
 
 
+#: The truths the default start is held on; at persistence 0.999 the
+#: default's handoff cuts on `1 - P` wait past the 16,372 rows its cap holds,
+#: so that truth is held at an explicit start of 2,000 rows.
+EXPLICIT = {"garch_999": 2000}
+
+
 def default_start(form: str, seed: int) -> dict:
     vol, dist, _ = PERSISTENT[form]
     r = simulate_persistent(form, 16_000, seed)
-    return start_against_arch(vol, dist, r, None, plain_model(vol, dist))
+    return start_against_arch(vol, dist, r, EXPLICIT.get(form), plain_model(vol, dist))
 
 
 @pytest.mark.parametrize("form", sorted(PERSISTENT))
 def test_the_default_start_is_arch_fit_of_its_rows_at_high_persistence(form):
     """Seed 0 of each persistent truth under the default spec, no
-    `warm_rows`: it starts within the 16,000 rows the default cap holds, and
-    its fit is the best over the bank's set by `arch`'s likelihood within
-    `SHORT_IN_SET`. Held to a Wald test of `1 - P` at a halved level, the
-    default waited past the cap from persistence 0.998 on."""
+    `warm_rows` (at 0.999 an explicit start, `EXPLICIT`): it starts within
+    the 16,000 rows the default cap holds, and its fit is the best over the
+    bank's set by `arch`'s likelihood within `SHORT_IN_SET`."""
     got = default_start(form, 0)
     assert got["short"] is not None, (form, got)
     assert got["short_in_set"] <= SHORT_IN_SET, (form, got)

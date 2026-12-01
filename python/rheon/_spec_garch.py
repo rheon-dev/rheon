@@ -95,7 +95,7 @@ def garch(
         ``below_warm_rows``). At least 1 for every process, with no fixed
         row-count floor. When neither ``warm_rows`` nor ``warm_span`` is
         given, the first try reads ``max(64, next_power_of_two(8 * n_free))``
-        rows (64 for the forms without inputs), under the same checks. A
+        rows (64 for the forms without inputs), under tighter checks. A
         start whose rows do not identify its process, by the checks under
         "The test before a start reports" below, reports nothing
         (``not_identified``), and one whose fit is not at its optimum is not
@@ -365,30 +365,24 @@ def garch(
     The weights enter at Kish's count, the statistic read as
     ``2 (l_fit - l_const) Σw / Σw²``, so scaling every weight changes
     nothing. The constant-variance fit with a t is held to the same
-    optimum rule as the process's. Each dimensionless parameter must also
-    be localized in its domain at that level, its standard error at Kish's
-    count at most ``1 / (2 Φ⁻¹(0.9995)) ≈ 0.152`` times the domain's width,
-    beyond which a two-sided 99.9% interval spans the whole domain: ``α``
-    and ``β`` for ``garch`` and targeted GARCH (and the target ``v̄``,
-    within a factor of ``e``); ``α``, ``γ`` and ``β`` for ``gjr``; ``α``,
-    ``γ/2`` and ``β`` for ``egarch``; ``d`` for ``figarch``; the tail index
-    ``2/ν`` for ``t`` and ``skewt``; and ``λ/2`` for ``skewt``. The errors
-    come from the expected information (for a skewed t, its observed
-    information), whole: a parameter on a lower bound (``α`` at 0) is
-    uncertain on the side the bound leaves open. ``ω``, a level, and an
-    input's ``π`` have no domain to be localized in, and no test asks for
-    ``1 - P`` to be told from 0, a bound held at every step: on the margin
-    no number of rows passes one. Without inputs, the shock feedback
-    (``garch``'s ``α``, ``gjr``'s ``α + γ/2``, ``egarch``'s ``α`` on
-    ``|z|``, ``figarch``'s memory ``d``) must be told from 0 at the same
-    level, one-sided, ``SE ≤ feedback / Φ⁻¹(0.999)``: with none, ``β`` is
-    not identified. Under targeting the intercept ``v̄ (1 - P)`` is told
-    from 0 the same way. Measured on simulated GARCH(1,1) at ``α``
-    0.05 and 0.10, five seeds each, the default starts at 256 to 2,048 rows
-    at persistence 0.99 and at 256 to 1,024 at 0.999 (256 to 4,096 at 0.95),
-    well inside the 16,372 rows the default cap holds; over rows 20,000 to
-    40,000 its mean log score is within ``3.1e-5`` nats a row of a start at
-    16,000 rows, and within ``4.2e-6`` from persistence 0.99. With inputs,
+    optimum rule as the process's. The fit's parameters must also be
+    localized by the standard errors of the start's expected information at
+    Kish's count: each dimensionless parameter within ``1 / (2 Φ⁻¹(0.9995))
+    ≈ 0.152`` times its domain's width (``α`` and ``β`` for ``garch``;
+    ``α``, ``γ`` and ``β`` for ``gjr``; ``α``, ``γ/2`` and ``β`` for
+    ``egarch``; ``d`` for ``figarch``; ``2/ν`` for a t; ``λ/2`` for a skewed
+    t), and without inputs ``SE(ω)/ω`` at most ``1 / Φ⁻¹(0.90)``, the shock
+    feedback's relative error at most ``1 / Φ⁻¹(0.99)`` and ``1 - P``'s at
+    most 2. The default start (neither ``warm_rows`` nor ``warm_span``)
+    halves the dynamics' bound and the feedback's and ``ω``'s cuts, takes a
+    third for a t's shape, and holds ``1 - P`` (and ``egarch``'s ``α`` and
+    ``1 - β``) to ``1 / Φ⁻¹(0.975)``: from a short start the online steps did
+    not recover what the batch fit finds. A bound the set holds at every
+    step is not tested: on the persistence margin ``1 - 1e-4`` no number of
+    rows tells ``1 - P`` from 0, nor ``ω`` from its floor. Off the margin the
+    default's test of ``1 - P`` waits long on a persistent series (at 0.999,
+    past the 16,372 rows the default cap holds), where an explicit
+    ``warm_rows`` starts. With inputs,
     a start also waits while its rows do not tell the inputs apart: an
     input constant over them is ``ω`` again, and two that move together are
     one. It waits under the relative pivot rule the library's other

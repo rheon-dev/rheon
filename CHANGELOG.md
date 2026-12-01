@@ -31,44 +31,37 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
-- **`garch`'s start is judged at one level; EGARCH's variance bound and
-  its set are the condition's** (PLAN 584,
-  M3). The start's gates are the likelihood-ratio test at 0.999, the fit at
-  its optimum, and each dimensionless parameter localized in its domain at
-  the same level (`SE ≤ 0.152` times the domain's width), whatever
-  `warm_rows` says, and without inputs the shock feedback (and under
-  targeting the intercept `v̄ (1 − P)`) told from 0 at that level,
-  one-sided; a bound the set holds at every step is not tested. A skewed
-  t's errors are read from its observed information, not the symmetric
-  t's expected block beside its outer product of scores. Gone are the Wald tests of `ω` and `1 − P` against 0, and the
-  default's halved and thirded cuts: a GARCH whose optimum is on the persistence margin (the
-  repo's BTCUSDT one-minute returns) was withheld for good as
-  `not_identified`, and by default persistence 0.998 never started with
-  two targets. The default now starts at 256 to 2,048 rows at persistence
-  0.99 and 256 to 1,024 at 0.999 (simulated, five seeds), and its log score
-  over rows 20,000 to 40,000 is within `3.1e-5` nats a row of a start at
-  16,000 rows. The feedback's test is what the handoff needs: without it a
-  GJR started at 256 rows on `α`'s bound, and an EGARCH at 128 on its,
-  and their online steps had not recovered at 10,000 and 100,000 rows. The start's optimizer now reaches an optimum on a face (it
-  stopped up to 0.5 nats short on the persistence margin), the
-  constant-variance fit with a t is held to the same optimum rule, and a
-  start waiting on a fit short of its optimum is withheld as
-  `not_converged` (a new category in `garch`'s and `dcc`'s
-  `withheld_reason` `Enum`, at `gmm`'s code for it), no longer
-  `below_warm_rows`. A waiting start's buffer that grew again after a ring
-  is put back in order first; it fitted its rows out of order. EGARCH's
-  upper variance bound reads the running mean square beside the
-  0.94-weighted one and grows as `hi (1 + ln(s/hi))`: about 250 zero
-  returns took the variance up five orders of magnitude, in units that
-  depended on the returns'. EGARCH's set drops `α ≥ |γ|`, a proxy for the
-  contraction its guard holds, so a leverage-dominated series is fitted
-  as `arch` fits it. A FIGARCH try reads at most `2²⁴ / M` rows
-  (`FIGARCH_TRY_WORK`): each evaluation of its likelihood reads every
-  row's `M` lags, and a try at that bound took 2.7 s (16,000 rows at `M =
-  1000`, one Apple M-series core); at the 64 MiB ceiling's four million
-  rows it would have taken about eleven minutes on the row that triggers
-  it. `GarchCfg` loses `adaptive_start` (schema 72,
-  unreleased). Moves: `garch.var_*`, `garch.zscore_*`, `garch.var_h*_*`,
+- **`garch`'s start tests no bound its set holds, reaches an optimum on a
+  face, and says when it waits on convergence; EGARCH's variance bound and
+  its set are the condition's** (PLAN 584, M3). A start's relative test of
+  `1 − P` is not read on the persistence margin `1 − 10⁻⁴`, nor its test of
+  `ω` on `ω`'s floor: the set holds both bounds at every step, and on them
+  no number of rows passes such a test, so a GARCH whose optimum is on the
+  margin (the repo's BTCUSDT one-minute returns) was withheld for good as
+  `not_identified`. The start's optimizer now reaches an optimum on a face
+  (it stopped up to 0.5 nats short on the persistence margin, and so never
+  started there either): on a face it tries the Newton step projected in
+  the curvature's metric, then Newton on the face. The constant-variance
+  fit with a t is held to the same optimum rule as the fit. A start
+  waiting on a fit short of its optimum is withheld as `not_converged` (a
+  new category in `garch`'s and `dcc`'s `withheld_reason` `Enum`, at
+  `gmm`'s code for it), no longer `below_warm_rows`. A waiting start's
+  buffer that grew again after a ring is put back in order first; it
+  fitted its rows out of order. EGARCH's upper variance bound reads the
+  running mean square beside the 0.94-weighted one and grows as `hi (1 +
+  ln(s/hi))`: about 250 zero returns took the variance up five orders of
+  magnitude, in units that depended on the returns'. EGARCH's set drops
+  `α ≥ |γ|`, a proxy for the contraction its guard holds, so a
+  leverage-dominated series is fitted as `arch` fits it. A FIGARCH try
+  reads at most `2²⁴ / M` rows (`FIGARCH_TRY_WORK`): each evaluation of its
+  likelihood reads every row's `M` lags, and a try at that bound took 2.7
+  s (16,000 rows at `M = 1000`, one Apple M-series core); at the 64 MiB
+  ceiling's four million rows it would have taken about eleven minutes on
+  the row that triggers it. The default start keeps its tighter handoff
+  cuts: with every cut at one level, as an explicit `warm_rows` reads
+  them, starts came at 128 to 2,048 rows and the online estimate was two
+  to seven times as far from `arch`'s batch fit at 10,000 and 100,000
+  rows. Moves: `garch.var_*`, `garch.zscore_*`, `garch.var_h*_*`,
   `garch.var_sum_h*_*`, `garch.withheld_reason`, `garch.coef`,
   `dcc.corr_*`, `dcc.loglik`, `dcc.var_*`, `dcc.withheld_reason`,
   `dcc.coef`.
