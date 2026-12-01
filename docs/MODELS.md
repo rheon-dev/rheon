@@ -4442,10 +4442,10 @@ whatever the persistence. Without inputs, the shock feedback, `garch`'s `α` or
 holds it above 0, so it is tested; a `gjr` started at 256 rows whose
 feedback was not told from 0 had not recovered at 10,000.
 Measured on simulated GARCH(1,1) at `α` 0.05 and 0.10, five seeds each,
-the default starts at 256 to 1,024 rows at persistence 0.99 and at 128 to
-512 at 0.999 (512 to 2,048 at 0.95), well inside the 16,372 rows the default
-cap holds. Over rows 20,000 to 40,000 its mean log score is within
-`3.2·10⁻⁵` nats a row of a start at 16,000 rows, and ahead of it from
+the default starts at 256 to 2,048 rows at persistence 0.99 and at 256 to
+1,024 at 0.999 (256 to 4,096 at 0.95), well inside the 16,372 rows the
+default cap holds. Over rows 20,000 to 40,000 its mean log score is within
+`3.1·10⁻⁵` nats a row of a start at 16,000 rows, and within `4.2·10⁻⁶` from
 persistence 0.99. `π = 0` is where an input that explains nothing
 sits, so a fit with a `π` at 0 is no bound that makes a start wait. A
 start with inputs also waits while its rows do not tell the inputs apart:

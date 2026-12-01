@@ -5093,7 +5093,7 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             0,
             Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
-            1100
+            2800
         ),
         // A `dcc`'s margins at their default start, and the correlation's
         // as the default spec builds it: saved after the margins have
@@ -5121,7 +5121,7 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             0,
             Targets::Correlated(2, true, true),
-            1100
+            2800
         ),
         // A VAR(2) of two targets with the features exogenous and a Granger
         // test, its coefficients' variances read: the ring, the fit and

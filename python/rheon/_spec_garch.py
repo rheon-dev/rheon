@@ -381,13 +381,12 @@ def garch(
     no number of rows passes one. Without inputs, the shock feedback,
     ``garch``'s ``α`` or ``gjr``'s ``α + γ/2``, must be told from 0 at the
     same level, one-sided, ``SE ≤ feedback / Φ⁻¹(0.999)``: with none,
-    ``β`` is not identified. Measured on simulated GARCH(1,1) at ``α`` 0.05 and 0.10, five
-    seeds each, the default starts at 256 to 1,024 rows at persistence 0.99
-    and at 128 to 512 at 0.999 (512 to 2,048 at 0.95), well inside the
-    16,372 rows the default cap holds; over rows 20,000 to 40,000 its mean
-    log score is within ``3.2e-5`` nats a row of a start at 16,000 rows, and
-    ahead of it from persistence 0.99.
-    With inputs,
+    ``β`` is not identified. Measured on simulated GARCH(1,1) at ``α``
+    0.05 and 0.10, five seeds each, the default starts at 256 to 2,048 rows
+    at persistence 0.99 and at 256 to 1,024 at 0.999 (256 to 4,096 at 0.95),
+    well inside the 16,372 rows the default cap holds; over rows 20,000 to
+    40,000 its mean log score is within ``3.1e-5`` nats a row of a start at
+    16,000 rows, and within ``4.2e-6`` from persistence 0.99. With inputs,
     a start also waits while its rows do not tell the inputs apart: an
     input constant over them is ``ω`` again, and two that move together are
     one. It waits under the relative pivot rule the library's other

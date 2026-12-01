@@ -176,12 +176,12 @@
 //! a stop for want of an ascent at an optimum (decrement at the rounding,
 //! `10⁻¹²` or less) once doubled a start on one platform and not another.
 //! Measured on simulated GARCH(1,1) at `α` 0.05 and 0.10, five seeds each,
-//! with the start's own measurement test: the default starts at 256 to 1,024
-//! rows at persistence 0.99 and 128 to 512 at 0.999 (512 to 2,048 at 0.95),
-//! well inside the 16,372 rows the default cap holds, and over rows 20,000
-//! to 40,000 its mean log score is within `3.2·10⁻⁵` nats a row of a start
-//! at 16,000 rows (ahead of it from persistence 0.99), against `2.5` to
-//! `8·10⁻⁵` short of the process's own variance.
+//! with the start's own measurement test: the default starts at 256 to 2,048
+//! rows at persistence 0.99 and 256 to 1,024 at 0.999 (256 to 4,096 at
+//! 0.95), well inside the 16,372 rows the default cap holds, and over rows
+//! 20,000 to 40,000 its mean log score is within `3.1·10⁻⁵` nats a row of a
+//! start at 16,000 rows (within `4.2·10⁻⁶` from persistence 0.99), against
+//! `3` to `8·10⁻⁵` short of the process's own variance.
 //!
 //! **What a row reports**, per target, all before the row is learned
 //! (hard rule 2): the variance `s_t`; the standardized residual `z_t =

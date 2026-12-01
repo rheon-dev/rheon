@@ -1160,8 +1160,9 @@ fn since_2_0_specs() -> Vec<Spec> {
 const SINCE_N: usize = 400;
 const SINCE_SPLIT: usize = 280;
 
-/// A GJR series with t(8) innovations at `(0.01, 0.10, 0.15, 0.82)`, whose
-/// start of 50 rows tells it from a constant variance; group `b` on every
+/// A GJR series with t(8) innovations at `(0.01, 0.20, 0.15, 0.70)`, whose
+/// start's tries from 50 rows tell it from a constant variance, its shock
+/// feedback from 0, by row 280; group `b` on every
 /// eighth row; two event columns on a clock in quarters of a unit; a linear
 /// target of two features whose coefficients drift.
 fn since_2_0_frame() -> DataFrame {
@@ -1177,7 +1178,7 @@ fn since_2_0_frame() -> DataFrame {
             (-2.0 * libm::log(1.0 - u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
         }
     };
-    let (omega, alpha, gamma, beta, nu) = (0.01, 0.10, 0.15, 0.82, 8.0);
+    let (omega, alpha, gamma, beta, nu) = (0.01, 0.20, 0.15, 0.70, 8.0);
     let (mut var, mut prev, mut clock) = (omega / (1.0 - alpha - gamma / 2.0 - beta), 0.0f64, 0.0);
     let mut cols: [Vec<f64>; 7] = Default::default();
     let mut g = Vec::new();
@@ -1251,8 +1252,8 @@ fn garch_default_specs() -> Vec<Spec> {
     .collect()
 }
 
-const DEFAULT_N: usize = 1200;
-const DEFAULT_SPLIT: usize = 960;
+const DEFAULT_N: usize = 2400;
+const DEFAULT_SPLIT: usize = 1920;
 
 /// Rows of two groups in turn: `a` two GARCH(1,1) series at `(0.05, 0.2,
 /// 0.75)`, correlated through a shared innovation; `b` two of independent
@@ -1289,9 +1290,9 @@ fn garch_default_frame() -> DataFrame {
     df!("g" => g, "r" => r, "s" => s).unwrap()
 }
 
-/// Saved at row 960: `a` (480 rows) has started, `b` (480) has tried at 64,
-/// 128 and 256 rows and waits; the next 240 rows carry `b` to its next
-/// try, at 512.
+/// Saved at row 1,920: `a` (960 rows) has started, `b` (960) has tried at
+/// 64 to 512 rows and waits; the next 480 rows carry `b` to its next try,
+/// at 1,024.
 fn garch_default_first() -> (Vec<u8>, DataFrame) {
     let df = garch_default_frame();
     let mut bank = Bank::new(garch_default_specs()).unwrap();
