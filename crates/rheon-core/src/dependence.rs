@@ -615,6 +615,15 @@ pub struct Dependence {
     rows_since_rank: usize,
     /// Clock cadence tracker for `rank_every` (`Some` when `rank_every_clock.is_some()`).
     rank_since: Option<Since>,
+    /// The rows the value ring held, and each target's weight, when the
+    /// held ranks were last read: a held value rests on no fewer rows than
+    /// half those in hand (it is read again once they double) and on a
+    /// sample that met the gate (it is read again once a target's weight
+    /// first reaches `min_weight`). Last; written only where kept.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    ranked_rows: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ranked_tw: Vec<f64>,
     /// Exact clock place for `window_clock` or `bin_warm_span`.
     place: Option<Place>,
     /// Bytes a row would have taken the state to past `max_state_bytes`.
@@ -651,6 +660,8 @@ impl PartialEq for Dependence {
             && self.held_xi == other.held_xi
             && self.rows_since_rank == other.rows_since_rank
             && self.rank_since == other.rank_since
+            && self.ranked_rows == other.ranked_rows
+            && self.ranked_tw.same_bits(&other.ranked_tw)
             && self.place == other.place
             && self.cap_over == other.cap_over
             && self.cap_warned == other.cap_warned
@@ -727,6 +738,8 @@ impl Dependence {
             held_spearman,
             held_xi,
             rows_since_rank: 0,
+            ranked_rows: 0,
+            ranked_tw: Vec::new(),
             rank_since,
             place,
             cap_over: None,
@@ -977,7 +990,14 @@ impl Dependence {
             for j in 0..k {
                 // MI & MI_MM
                 if want_mi && let Some(mt) = &self.mi_tables {
-                    let (mi_v, mm_v) = if skip == 0 {
+                    // A margin whose warm-up placed no edge (a column null
+                    // or constant on its rows) has one bin, where MI is 0
+                    // by construction: no measure, null, never a 0 that
+                    // reads as independence.
+                    let one_bin = mt.x_edges[j].is_empty() || mt.y_edges[t].is_empty();
+                    let (mi_v, mm_v) = if one_bin {
+                        (f64::NAN, f64::NAN)
+                    } else if skip == 0 {
                         mt.read_pair(j, t, want_mi_mm && unit_ok, na, nb)
                     } else if window_emptied {
                         (f64::NAN, f64::NAN)
@@ -1271,11 +1291,7 @@ impl Dependence {
             return refused;
         }
         let now = self.place.as_ref().map(|_| stamp);
-        let mut out = Step::default();
-        let mut ms = MiScratch::default();
-        let mut rs = RankScratch::default();
-        out.n_eff = self.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
-        out
+        self.read_at(now)
     }
 
     /// Evict the oldest row from `val_ring` (and update Kendall, MI, weights).
@@ -1461,6 +1477,37 @@ impl Dependence {
         }
     }
 
+    /// Trim a clock window at `now` before a read: the rows it holds that
+    /// have left, taken out by their own arithmetic, and the held ranks read
+    /// again over what is left, so no read reads a row that has left.
+    fn trim_before_read(&mut self, now: Stamp) {
+        if self.cfg.window_clock.is_none() || self.expired_count(now) == 0 {
+            return;
+        }
+        self.trim_clock_window(now);
+        if self.val_ring.as_ref().is_some_and(|vr| vr.len > 0) {
+            self.refresh_periodic_ranks();
+        }
+    }
+
+    /// A read at `now` with the state untouched: on a copy trimmed as the
+    /// step trims ([`Self::trim_before_read`]), so a read ahead is the
+    /// step's to the bit.
+    fn read_at(&self, now: Option<Stamp>) -> Step {
+        let mut out = Step::default();
+        let mut ms = MiScratch::default();
+        let mut rs = RankScratch::default();
+        let expires = now.is_some_and(|s| self.expired_count(s) > 0);
+        if expires {
+            let mut at = self.clone();
+            at.trim_before_read(now.expect("checked"));
+            out.n_eff = at.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
+        } else {
+            out.n_eff = self.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
+        }
+        out
+    }
+
     /// Refresh held Spearman and Chatterjee xi values from `val_ring`.
     fn refresh_periodic_ranks(&mut self) {
         let Some(vr) = &self.val_ring else {
@@ -1473,6 +1520,8 @@ impl Dependence {
         if !want_sp && !want_xi {
             return;
         }
+        self.ranked_rows = vr.len as u64;
+        self.ranked_tw.clone_from(&self.target_w);
         let rs = &mut self.rank_scratch;
         for t in 0..nt {
             for j in 0..k {
@@ -1750,6 +1799,19 @@ impl OnlineModel for Dependence {
         // Peek current clock stamp without mutating state yet.
         let now = self.place.as_ref().map(|p| p.peek(d_clock));
 
+        // 0. Rows leave a clock window at the row's stamp whatever the row's
+        // weight or label: trimming is not learning, so the window is
+        // trimmed first and read where it then stands, its counters and
+        // tables exact after the evictions (`O(1)` Kendall, the table as it
+        // is for MI, the ranks refreshed once over the rows left), where a
+        // read at a later stamp recomputed every measure from the ring:
+        // Kendall by the double loop, `O(W²)` a pair on every row that
+        // expires another (250 times the incremental update at 1,000 rows
+        // and ten features).
+        if let Some(s) = now {
+            self.trim_before_read(s);
+        }
+
         // 1. Out-of-sample read before learning (hard rules 2 & 8).
         let mut ms = std::mem::take(&mut self.mi_scratch);
         let mut rs = std::mem::take(&mut self.rank_scratch);
@@ -1979,7 +2041,21 @@ impl OnlineModel for Dependence {
                     }
                 }
             };
-            if due {
+            // A held value rests on a sample its gate and its rows bear
+            // out: read again once the rows in hand have doubled since it
+            // was read (a handful of extra sorts while the window fills,
+            // none after), or once a target's weight first reaches
+            // `min_weight` where it was read below it. The first refresh,
+            // at the second row, held a correlation of two rows, `±1`, beside
+            // a weight past the gate until the cadence came due.
+            let rows = self.val_ring.as_ref().map_or(0, |vr| vr.len as u64);
+            let doubled = self.ranked_rows > 0 && rows >= 2 * self.ranked_rows;
+            let crossed = self
+                .ranked_tw
+                .iter()
+                .zip(&self.target_w)
+                .any(|(&then, &now)| then < self.cfg.min_weight && now >= self.cfg.min_weight);
+            if due || doubled || crossed {
                 self.refresh_periodic_ranks();
             }
         }
@@ -1997,11 +2073,7 @@ impl OnlineModel for Dependence {
             return refused;
         }
         let now = self.place.as_ref().map(|p| p.peek(d_clock));
-        let mut out = Step::default();
-        let mut ms = MiScratch::default();
-        let mut rs = RankScratch::default();
-        out.n_eff = self.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
-        out
+        self.read_at(now)
     }
 
     fn stamp_next(&mut self, stamp: Stamp) {
@@ -2022,19 +2094,20 @@ impl OnlineModel for Dependence {
         }
     }
 
+    /// Each target's weight as the state stands, trimmed at the last
+    /// learned row: the stream reads it before it hands the row's stamp, so
+    /// no stamp is invented here. One read at `Place::peek(0.0)` compared
+    /// the model's own summed clock, which starts at 0, with the ring's
+    /// stamps in the clock column's units: a number clock that starts below
+    /// 0 read every row as expired and withheld every row. The read at the
+    /// row's own stamp gates the row itself.
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
-        let now = self
-            .place
-            .as_ref()
-            .and_then(|p| self.cfg.window_clock.map(|_| p.peek(0.0)));
-        let skip = now.map_or(0, |s| self.expired_count(s));
-        if skip == 0 && !(self.mi_hold.is_some() && self.val_ring.is_none() && self.cfg.windowed())
-        {
+        if !(self.mi_hold.is_some() && self.val_ring.is_none() && self.cfg.windowed()) {
             out.extend_from_slice(&self.target_w);
         } else {
             let mut nu = Vec::new();
-            let _ = self.live_weights(now, skip, out, &mut nu);
+            let _ = self.live_weights(None, 0, out, &mut nu);
         }
         true
     }
@@ -2082,4 +2155,10 @@ impl OnlineModel for Dependence {
     fn n_outputs(&self) -> usize {
         self.cfg.n_targets * self.cfg.measures.len() * self.cfg.n_features
     }
+}
+
+// serde's `skip_serializing_if` takes a reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
 }

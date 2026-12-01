@@ -1131,3 +1131,36 @@ fn xi_averages_over_ties_in_x() {
     let (_, xi) = spearman_and_xi_from_sample(false, true, &mut rs);
     assert!(xi.abs() < 0.1, "{xi}");
 }
+
+/// PLAN 584 M14-4. A throttled rank rests on a sample its gate bears out:
+/// with `rank_every_rows = 100` and `min_weight = 30`, no row past the
+/// gate reports the two-row Spearman (`±1`) of the first refresh; the held
+/// value is read again once the rows double and once the gate is met, so a
+/// row past the gate reads a value of at least half the rows in hand.
+#[test]
+fn a_throttled_rank_is_read_again_as_its_sample_grows() {
+    let mut m = Dependence::new(DependenceCfg {
+        n_features: 1,
+        n_targets: 1,
+        measures: vec![DependenceMeasure::Spearman],
+        window_rows: Some(500),
+        rank_every_rows: Some(100),
+        min_weight: 30.0,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut s = 17u64;
+    for i in 0..150 {
+        let x = lcg(&mut s);
+        let y = 0.3 * x + lcg(&mut s);
+        let st = m.step(&[x], &[Some(y)], 1.0, 1.0);
+        if i >= 31 {
+            assert!(st.pred[0].abs() < 0.9, "row {i}: {}", st.pred[0]);
+            assert!(
+                2 * m.ranked_rows as usize >= i.min(500),
+                "row {i}: {}",
+                m.ranked_rows
+            );
+        }
+    }
+}
