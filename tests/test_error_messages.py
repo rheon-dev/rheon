@@ -1883,7 +1883,7 @@ def test_a_ddsketch_past_its_cap_names_relative_accuracy():
     spec = rp.spec.ddsketch("d", targets=["y"], quantiles=[0.5], max_state_bytes=8_192)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        rp.ModelBank([spec]).fit_predict(df)
-    said = [str(w.message) for w in caught if "max_state_bytes" in str(w.message)]
-    assert said, [str(w.message) for w in caught]
-    assert all("relative_accuracy" in s and "alpha" not in s for s in said), said
+        with pytest.raises(ValueError, match="max_state_bytes") as e:
+            rp.ModelBank([spec]).fit_predict(df)
+    said = [str(e.value)] + [str(w.message) for w in caught if "max_state_bytes" in str(w.message)]
+    assert all("Raise relative_accuracy" in s and "alpha" not in s for s in said), said

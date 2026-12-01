@@ -129,7 +129,7 @@ impl TDigestModelCfg {
                 need += 1.0;
             }
             return Err(format!(
-                "tdigest: at compression {} the outer centroid may hold {:.3e} of the rows, so \
+                "tdigest: at compression {} the outer centroid may hold {:.2e} of the rows, so \
                  the level {p} falls in its outer half once the stream is long, where the read \
                  is a straight line to the smallest or largest row seen, not the level. Raise \
                  compression to at least {need}, or read a level nearer the middle.",

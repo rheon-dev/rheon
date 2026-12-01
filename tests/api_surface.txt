@@ -1964,7 +1964,7 @@
     model.bins.refit_rows = 0
     model.bins.rule = "quantile"
     model.bins.stat = "mean"
-    model.bins.warm_rows = 250
+    model.bins.warm_rows = 63
   corrchange(features=['x0', 'x1'], kind='sequential', window_rows=20), the lines that differ from corrchange's:
     model.kind = "sequential"
     model.monitor_rows = 20

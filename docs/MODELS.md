@@ -5358,22 +5358,22 @@ buffer is every row, and a read takes the rows as themselves; after it, a
 read merges a copy, so the state is the rows' alone, and interpolates
 between the centroids' centers from the smallest row to the largest. A
 level nearer 0 or 1 than `sin²(π/δ)/2` (4.9e-4 at `δ = 100`) falls in the
-outer half of the end centroid once the stream is long, where the read is a
-line to the smallest or largest row seen and not the level: it is refused
-at the call, naming the compression that resolves it (`π / asin(√(2p))`,
-223 for 0.0001). The merge's limit `k⁻¹(k(q) +
+outer half of the end centroid once the stream is long. There the read is a
+line to the smallest or largest row seen, not the level, so such a level is
+refused at the call, naming the compression that resolves it
+(`π / asin(√(2p))`, 223 for 0.0001). The merge's limit `k⁻¹(k(q) +
 1)` is taken through the sine addition formula with `sin` and `cos` of `2π/δ`
 summed from their series, so no math library's last bit decides a merge and
 the digest is the same bits on every platform.
 
 **The tail's mean comes from the digest's own centroids.** A level below
 0.5 reads the lower tail, `E[X | X ≤ q]`, and one at or above it the upper,
-`E[X | X ≥ q]`: the median's tail is the upper by that convention, and its
+`E[X | X ≥ q]`. The median's tail is the upper by that convention, and its
 quantile is the best identified level there is.
 The tail holds the mass `m = p W_t` from the smallest mean, or
 `m = (1 − p) W_t` from the largest. Each centroid wholly inside counts at its
-mean, and the one the level falls in is split, counted at only the weight
-the tail still needs and at no further in than the quantile, since
+mean, and the one the level falls in is split. It is counted at only the
+weight the tail still needs, and at no further in than the quantile, since
 `E[X | X ≤ q] ≤ q` for every distribution (`max` for the upper tail):
 
 ```text
@@ -5466,7 +5466,7 @@ W_t    ← W_t + w,   S_t ← S_t + w²
 
 The tail is the lower one below a level of 0.5, `m = p W_t` from the
 smallest value, and the upper one at or above it, `m = (1 − p) W_t` from
-the largest: the median's tail is the upper by that convention. The bucket the tail ends in counts
+the largest. The median's tail is the upper by that convention. The bucket the tail ends in counts
 only the weight the tail still needs, so the tail's mean is within `α` times
 the tail's mean magnitude of the exact one, and the quantile within `α` of
 the exact quantile (numpy's `inverted_cdf` over the rows). The logarithm and
@@ -5475,7 +5475,7 @@ bucket is the same on every platform.
 
 **A window takes a row out exactly.** A ring keeps each row's weight and, per
 target, its bucket; a row leaving takes its weight out of its bucket, and a
-bucket whose rows have all left is removed, so the sketch is the one the
+bucket whose rows have all left is removed. So the sketch is the one the
 window's rows alone build, within the rounding of each add and subtract
 since a bucket was last empty. Where a row leaving outweighs what stays of a
 sum by `2^20`, the window's sums are taken again from its ring, so one heavy
@@ -5501,9 +5501,9 @@ platforms within its last bits.
 null while `p (n_t + 1) < 1` or `p (n_t + 1) > n_t`, `n_t` Kish's
 effective size of the rows, with `withheld_reason` `level_beyond_sample`.
 
-**State.** Each store keeps its live buckets alone, 20 bytes held each
-with the representative a read takes (24 under a window, with a row
-count): at most the data's log-range over `ln γ`,
+**State.** Each store keeps its live buckets alone. A bucket holds 20
+bytes with the representative a read takes, 24 under a window, with a row
+count. The buckets are at most the data's log-range over `ln γ`,
 about 1,470 a store for values spanning `1e-5` to `1e5` at the default `α`,
 whatever the stream's length. A row window adds `window_rows (8 + 4m)` bytes
 for `m` targets, checked at the call; the buckets and a clock window's rows
@@ -5566,10 +5566,10 @@ When `"mi"` or `"mi_mm"` is active, bin edges can be fixed upfront with
 `bin_edges` and `target_bin_edges` so MI is ready from the first row.
 Otherwise, edges are learned once from the initial warm-up sample under
 `bin_rule="quantile"` (the default) or `"fixed"`. The warm-up takes `bin_warm_rows` positive-weight rows or `bin_warm_span` clock
-units. By default `bin_warm_rows` is `max(ceil(125 * max(B_x, B_y)² / 32), 5 * B_x * B_y)`,
-putting every 1D quantile edge's rank standard error within a quarter of a bin
-(`sqrt(q (1 − q) / n)`, largest at the median) while averaging at least 5 rows
-per 2D cell, shrunk to `window_rows` under `window_rows` and capped to fit
+units. By default `bin_warm_rows` is `max(ceil(125 * max(B_x, B_y)² / 32), 5 * B_x * B_y)`.
+That puts every 1D quantile edge's rank standard error within a quarter of a bin
+(`sqrt(q (1 − q) / n)`, largest at the median) and averages at least 5 rows
+per 2D cell. It is shrunk to `window_rows` under `window_rows` and capped to fit
 `max_state_bytes`. While edges are
 warming up, MI fields are null with `withheld_reason = "below_warm_rows"`; once
 the warm-up completes, every buffered row is replayed into the joint tables
@@ -7110,10 +7110,9 @@ sum scale, multiplying every row weight by a constant moves the fit against
 `ridge`, as in `rls`.
 
 **Draws per decision.** `"lints"` and `"epsilon_greedy"` draw at the count
-of rows of positive weight stepped before the row, plus, for a row only
-scored, the rows of positive weight scored ahead of it that the model has
-not learned yet (a `predict` call's earlier rows, the rows an `embargo`
-holds). So every decision draws afresh and `p_arm` is that row's own
+of rows of positive weight stepped before the row. A row only scored adds
+the rows of positive weight scored ahead of it that the model has not
+learned yet: a `predict` call's earlier rows, the rows an `embargo` holds. So every decision draws afresh and `p_arm` is that row's own
 probability; a zero-weight row shares the next row's draws.
 
 **Weights.** `weight_sum` is the decayed weight of every row of positive
@@ -7122,7 +7121,7 @@ taught an arm, since rows with no reward teach nothing.
 
 **Platforms.** The draws, the eigendecomposition and every read use IEEE
 arithmetic and `sqrt` alone, so a bandit with no decay gives the same bits
-on every platform; under decay the factor `λ` comes from the platform's
+on every platform. Under decay the factor `λ` comes from the platform's
 math library, and the outputs agree across platforms to its last bits.
 
 **Outputs.** Writes `arm` (an `Enum` of `arms`), `score`, one `score_<arm>`

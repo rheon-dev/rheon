@@ -240,7 +240,7 @@ def _out(spec: dict, df: pl.DataFrame) -> pl.DataFrame:
 
 FORMS = {
     "plain": {},
-    "rows": {"window_rows": 40},
+    "rows": {"window_rows": 100},
     "clock": {"window_size": 25.0, "clock": "t", "gap_cap": 10.0},
     "clock_both": {"window_size": 25.0, "clock": "t", "gap_cap": 10.0, "closed": "both"},
     "decayed": {"half_life": 30.0},
@@ -334,11 +334,12 @@ class TestTheSpec:
 
     @pytest.mark.parametrize("rows, good", [(0, False), (1, True)])
     def test_window_rows_edge(self, rows: int, good: bool) -> None:
+        # The median, which one row identifies.
         if good:
-            rp.spec.ddsketch("d", targets=["y"], quantiles=[0.4], window_rows=rows)
+            rp.spec.ddsketch("d", targets=["y"], quantiles=[0.5], window_rows=rows)
         else:
             with pytest.raises(ValueError, match="at least 1"):
-                rp.spec.ddsketch("d", targets=["y"], quantiles=[0.4], window_rows=rows)
+                rp.spec.ddsketch("d", targets=["y"], quantiles=[0.5], window_rows=rows)
 
     def test_a_row_window_past_the_cap_is_refused(self) -> None:
         with pytest.raises(ValueError, match="max_state_bytes"):
@@ -489,11 +490,16 @@ class TestWithheld:
         assert reasons[:19] == ["level_beyond_sample"] * 19
         assert reasons[19:] == [None] * 21
 
-    def test_a_window_withholds_as_its_rows_leave(self) -> None:
-        """A row window of 10 never holds the 19 rows 0.05 needs."""
+    def test_a_window_that_can_never_identify_a_level_is_refused(self) -> None:
+        """A row window of 18 never holds the 19 rows 0.05 needs, so it would
+        be null on every row: refused at the call (review 584, M21-7); 19
+        reports it from its twentieth row on."""
+        with pytest.raises(ValueError, match="at least 19 rows"):
+            ddsketch_spec("d", targets=["y"], quantiles=[0.05], window_rows=18)
         df = pl.DataFrame({"y": np.arange(1, 61, dtype=float)})
-        out = _out(ddsketch_spec("d", targets=["y"], quantiles=[0.05], window_rows=10), df)
-        assert out["q0.05_y"].is_null().all()
+        out = _out(ddsketch_spec("d", targets=["y"], quantiles=[0.05], window_rows=19), df)
+        assert out["q0.05_y"].slice(0, 19).is_null().all()
+        assert out["q0.05_y"].slice(19).is_not_null().all()
 
     def test_the_rule_reads_kishs_size_not_the_weights_units(self) -> None:
         df = _frame(200, 10).drop("g")

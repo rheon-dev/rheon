@@ -246,9 +246,8 @@ impl DdSketchModelCfg {
         {
             return Err(format!(
                 "ddsketch: window_rows = {n} can never report the level {p}: a sample of {n} \
-                 rows identifies a level only within the plotting positions of its smallest \
-                 and largest, 1/(n + 1) and n/(n + 1). Keep at least {} rows, or drop the \
-                 level.",
+                 rows identifies only the levels between the plotting positions of its \
+                 smallest and largest rows. Keep at least {} rows, or drop the level.",
                 crate::tdigest_model::rows_to_identify(p)
             ));
         }

@@ -211,7 +211,7 @@ def bandit(
         )
         out = rp.ModelBank([spec]).fit_predict(df)
         # Arm a pays x0 and arm b pays -x0: the last two rows go to the arm
-        # the data favours for their x0.
+        # the data favors for their x0.
         print(out["b"].struct.field("arm").to_list()[-2:])
 
     .. code-block:: text
