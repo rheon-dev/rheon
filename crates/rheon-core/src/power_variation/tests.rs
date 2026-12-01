@@ -800,3 +800,69 @@ fn clock_window_cap_zero_weight_and_eviction() {
     m.step(&[], &[Some(0.5)], 7.0, 1.0);
     assert_eq!(m.state_over_cap(), None);
 }
+
+/// M4-9 (review 584): a centered kernel sum of returns far from a mean of
+/// 0 is the sum about their mean, held to its own value, not to the scale
+/// `(2H + 1) Σ R²` of terms that cancel. Its expansion `S − m̄ (A + B) + m̄²
+/// C` read in plain doubles lost `(m̄/σ)²` of its digits: a relative error
+/// of 9e-8 at a mean of `10⁴ σ` and 4e-4 at `10⁶ σ` (replica); read in
+/// double-double from the pairs the sums are, it is the definition (whose
+/// own deviations `R − m̄` round at `ε m̄/σ`) to about that.
+#[test]
+fn a_centered_kernel_sum_far_from_zero_is_the_sum_about_the_mean() {
+    let term = ker(PvKernel::Bartlett, 5, false, true, 1);
+    let terms = vec![term.clone()];
+    let mut s = 77;
+    for level in [1e4, 1e6] {
+        let r: Vec<f64> = (0..2000).map(|_| level + normal(&mut s)).collect();
+        let mut m = PowerVariation::new(cfg(1, terms.clone(), f64::INFINITY)).unwrap();
+        let steps = run(&mut m, &unit_rows(&r));
+        let last = steps.len() - 1;
+        let (want, _) = definition(&term, &r[..last], &vec![1.0; last]);
+        let got = steps[last].pred[0];
+        let rel = (got - want).abs() / want.abs();
+        eprintln!("mean {level:e}: {got} against {want}, relative {rel:e}");
+        assert!(rel < 1e-8 * (level / 1e4), "mean {level:e}: {rel:e}");
+    }
+}
+
+/// M4-8 (review 584): a session's edge or a capped gap (`clear_lags`) drops
+/// the returns the next terms reach back to and keeps every sum: the first
+/// return after it adds its square alone, to a power of 2 and to a kernel
+/// sum's lag 0, and the first product, `K`-step return and lag reach back
+/// only to the session's own returns.
+#[test]
+fn a_session_edge_drops_the_returns_before_it_and_keeps_the_sums() {
+    let terms = vec![
+        mp(&[2.0], 1, false),
+        mp(&[1.0, 1.0], 1, false),
+        ker(PvKernel::Bartlett, 3, false, false, 1),
+        mp(&[2.0], 2, false),
+    ];
+    let r = noisy_day(200, 8);
+    let mut m = PowerVariation::new(cfg(1, terms, f64::INFINITY)).unwrap();
+    run(&mut m, &unit_rows(&r[..100]));
+    let before = m.predict(&[], 1.0).pred;
+    m.clear_lags();
+    assert_eq!(
+        bits(&m.predict(&[], 1.0).pred),
+        bits(&before),
+        "every sum kept"
+    );
+    m.step(&[], &[Some(r[100])], 1.0, 1.0);
+    let one = m.predict(&[], 1.0).pred;
+    let sq = r[100] * r[100];
+    let near = |a: f64, b: f64| (a - b).abs() <= 4.0 * f64::EPSILON * b.abs();
+    assert!(near(one[0], before[0] + sq));
+    assert_eq!(one[1].to_bits(), before[1].to_bits(), "no product");
+    assert!(near(one[2], before[2] + sq), "lag 0 alone");
+    assert_eq!(one[3].to_bits(), before[3].to_bits(), "no 2-step return");
+    m.step(&[], &[Some(r[101])], 1.0, 1.0);
+    let two = m.predict(&[], 1.0).pred;
+    assert!(near(two[1], before[1] + r[100].abs() * r[101].abs()));
+    let s2 = r[100] + r[101];
+    assert!(
+        near(two[3], before[3] + s2 * s2 / 2.0),
+        "the 2-step return of the session"
+    );
+}

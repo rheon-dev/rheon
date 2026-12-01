@@ -5169,8 +5169,12 @@ apart from `features`, which it refuses. A row's weight counts its return
 that many times. A row of weight 0 counts in no clock, and its return is in
 no product. A null return is that target's alone, and its products reach
 across the row to its last return. A gap past `gap_cap` or a session's
-edge is a step of the clock like any other, its products reaching across
-it; `session_gap="reset"` measures each session on its own.
+edge decays the sums as any step of the clock does, but no product reaches
+across it: the returns before it are forgotten, and Lee and Mykland's
+window with them, so the first product of a session is of its own first
+two returns, as the papers' sums within a day are (`Σ_{j≥2}`), and the
+decay carries the days' sums. `session_gap="reset"` measures each session
+on its own.
 
 #### The measures
 
@@ -5189,7 +5193,8 @@ lm  = r_i / σ_i,   σ_i² the mean of a_j a_{j-1} over the products before row 
 `RV` converges to the integrated variance plus the squared jumps, `BV` and
 `TV` to the integrated variance alone. `bns` is a standard normal without
 jumps and large and positive with them. `√(2/π) · lm` is a standard normal
-without a jump, so it reads as a z-score. Every field but `lm` and
+without a jump once many products stand behind `σ_i`, and a Student's t of
+few degrees of freedom before (below), so it reads as a z-score only then. Every field but `lm` and
 `lm_jump` is of the returns before the row, so a row's own return is in its
 statistic and in nothing it is tested against.
 
@@ -5220,8 +5225,21 @@ among `n` returns, at significance `lm_alpha` (0.01, a test at 1%):
 
 ```text
 C_n = √(2 ln n)/c - (ln π + ln ln n) / (2 c √(2 ln n))     S_n = 1 / (c √(2 ln n))
-lm_jump = (|lm| - C_n) / S_n > -ln(-ln(1 - lm_alpha))      c = √(2/π)
+p_n = 2 Φ̄(c (C_n + S_n β*))       β* = -ln(-ln(1 - lm_alpha)),  c = √(2/π)
+lm_jump = 2 P(t_ν > c |lm|) < p_n   ν = 2 m / (π²/4 + π - 3)
 ```
+
+The paper's threshold `C_n + S_n β*` on `|lm|` is for a known `σ_i`: a
+per-row level `p_n` for a normal `c · lm`. Here `σ_i²` is a mean of `m`
+products (Kish's count of their weights), each with a relative variance of
+`π²/4 + π - 3` about the volatility, adjacent products' covariance
+included, so `c · lm` is a Student's t of `ν` degrees of freedom
+(Satterthwaite) and the flag reads it at the same level. As `m` grows this
+is the paper's test. Read against the normal threshold from the second
+return on, a jump-free stream of 400 returns had a flag one time in four
+or five, and a window of `K = 10` flagged a quiet row at 260 times the
+level; at the t's threshold a stream of 400 is flagged about one time in a
+hundred, the test's 1%.
 
 `lm_window_rows = K` takes `σ_i` from the target's `K - 1` returns before the row
 alone, the paper's window; without it, `σ_i` is read from the measures'
@@ -5245,7 +5263,7 @@ The measures take one of four forms:
   pass the cap stops the run.
 
 A window forgets by dropping, so it takes no decay: set `half_life` to
-`inf` beside one. Without a window a group holds `8 + 144 m` bytes,
+`inf` beside one. Without a window a group holds `8 + 160 m` bytes,
 whatever the stream's length.
 
 #### Tested against
@@ -5297,11 +5315,19 @@ names its fields:
   West's weights for the Bartlett kernel. `flat_top` gives lag 1 the full
   weight, `c_h = k((h - 1)/H)`, the flat-top realized kernel, which takes a
   bid-ask bounce out of a realized variance. `center` takes each product
-  about the mean, which is the HAC long-run variance times `n`.
+  about the mean: the HAC long-run variance times the returns' weight `W`,
+  a weighted sum. Divide by `W` (`weight_sum_<t>`, with
+  `emit_target_weight=True`) for the long-run variance, not by `n_kish`:
+  under a decay `W = 1/(1 - λ)` and `n_kish = (1 + λ)/(1 - λ)`, so the
+  term over `n_kish` is about half of it. At unit weights without a decay
+  the two are the count `n`.
 - **A scale** (`scale = K`) on either: the term of the `K`-step returns
   at every row, divided by `K`, which averages it over the `K` offset grids.
   The sum of squares at two scales is what two-scale realized variance is
-  composed from: `sub_K - (n̄_K / n̄_J) sub_J`, `n̄_K = (n - K + 1) / K`.
+  composed from: `sub_K - (n̄_K / n̄_J) sub_J`, `n̄_K = (n - K + 1) / K`,
+  with `n` the count of returns at unit weights without a decay; under
+  weights or a decay each term is a weighted sum, and `n` there is the
+  returns' weight `W`, as for the long-run variance above.
 
 Each target reports `n_kish` beside its terms, the count of returns they are of:
 Kish's effective count `(Σ w)² / Σ w²` of their weights, decayed or in the

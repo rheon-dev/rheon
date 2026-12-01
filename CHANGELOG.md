@@ -69,6 +69,19 @@ model that only the new build has is listed as an addition and passes.
   `dcc.corr_*`, `dcc.loglik`, `dcc.var_*`, `dcc.withheld_reason`,
   `dcc.coef`.
 
+- **`realized`'s jump flag keeps its size from the first rows; neither
+  model's products straddle a session's edge; a centered kernel term keeps
+  its digits** (PLAN 584, M4). `lm_jump` reads `√(2/π)·lm` against
+  Student's t of `2m/(π²/4 + π − 3)` degrees of freedom, `m` Kish's count
+  of the products behind `σ`, at the paper's per-row level: on 400 quiet
+  returns it flagged one stream in four or five, now about one in a
+  hundred. A session's edge or a capped gap drops the returns the next
+  products, `K`-step returns and lags reach back to, and Lee and Mykland's
+  ring; sums stay. A centered kernel sum is read in double-double with
+  each product's rounding (relative error 4e-4 to 0 at a mean of `10⁶ σ`).
+  Moves: `realized.lm_jump_*`, `realized.*` after a session,
+  `power_variation.*`.
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
@@ -921,7 +934,7 @@ model that only the new build has is listed as an addition and passes.
   and its Gaussian log-density; `coef` holds `alpha`, `beta` (and `gamma`). The
   parameters are given (`alpha`, `beta`, `gamma`) or learned by recursive
   quasi-likelihood, `θ ← Proj_H(θ + r H⁻¹ g)` with the expected information,
-  after a start of `warm_rows` rows (500) or a `warm_span` of the clock
+  after a start of `warm_rows` rows (from 64, doubling) or a `warm_span`
   fitted by the model's own projected Fisher scoring. Both are held at
   every row in `α, β, γ ≥ 0`, `α + β + δ γ ≤ 1 − 10⁻⁴`, `δ` the largest
   eigenvalue of `Q̄^{−1/2} N̄ Q̄^{−1/2}`, exactly where every `Q` is positive
@@ -935,7 +948,7 @@ model that only the new build has is listed as an addition and passes.
   correlation's, 16 a row a series of the margins'), held to
   `max_state_bytes` (256 KB, eight series at the default starts; at most 64
   MiB). Against the batch quasi-likelihood fit written from the definition
-  and maximized by scipy (no Python library fits DCC), on 50 simulated
+  and maximized by scipy, on 50 simulated
   series of each of six forms at 10,000 rows, every parameter was within two
   of its standard errors on all 50 (largest gap 1.17 SE under normal
   innovations, 1.95 under t(5)). The start reports only a recursion its rows
@@ -944,13 +957,11 @@ model that only the new build has is listed as an addition and passes.
   against constant correlation, at Kish's count, reaches χ² at 0.999 (13.8
   for DCC, 16.3 for ADCC) with the information positive definite, and is
   stepped from only at its optimum (the projected Newton step's predicted
-  gain at most 1e-6 nats); a start that fails waits for twice its rows,
-  at most twice, then buffers afresh. `warm_rows` takes any count from 1. Its cost through the bank, on arm64 only
-  (an optimized build of the wheel without LTO, one thread, a load of 7 to
-  9, the best of three runs of 200,000 rows): 0.4 µs a row at two and three
-  series, 1.0 to 1.3 µs at five and 5.0 to 6.5 µs at ten, learned, about
-  half that with the parameters given, and 1.7 µs at three series with
-  GARCH margins; a learned row allocates nothing.
+  gain at most 1e-6 nats); a start that fails keeps its buffer and tries
+  on twice its rows, then on the latest the cap holds. Cost (arm64, one
+  thread, best of three runs of 200,000 rows): 0.4 µs a learned row at two
+  and three series, 1.0 to 1.3 µs at five, 5.0 to 6.5 µs at ten, half that
+  given, 1.7 µs at three with GARCH margins; no allocation.
 
 - **`corrchange` on the clock: `window_size` and `monitor_span`** (PLAN
   553), in place of `window_rows` and `monitor_rows`, a number of the

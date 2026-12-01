@@ -714,13 +714,13 @@ fn min_weight_gates_each_series_on_its_own_weight() {
     }
 }
 
-/// The state is `8 + 144 m` bytes whatever the stream's length, and the
+/// The state is `8 + 160 m` bytes whatever the stream's length, and the
 /// settings refuse what they must, each naming the setting: no target, a
 /// bad decay or floor, and a cap of 0, past 64 MiB, or below the state.
 #[test]
 fn the_state_is_a_few_numbers_a_series_and_the_settings_are_checked() {
-    assert_eq!(Realized::state_bytes(1, None, None, false), 152);
-    assert_eq!(Realized::state_bytes(4, None, None, false), 584);
+    assert_eq!(Realized::state_bytes(1, None, None, false), 168);
+    assert_eq!(Realized::state_bytes(4, None, None, false), 648);
     let mut m = Realized::new(cfg(3, 10.0)).unwrap();
     let r = sv_day(23_400, 15, true);
     let rows: Vec<Row> = r.iter().map(|&x| (1.0, vec![Some(x); 3], 1.0)).collect();
@@ -743,14 +743,14 @@ fn the_state_is_a_few_numbers_a_series_and_the_settings_are_checked() {
     for (cap, says) in [
         (0, "must be above 0"),
         ((64 << 20) + 1, "at most"),
-        (151, "would hold 152 bytes"),
+        (167, "would hold 168 bytes"),
     ] {
         let mut c = cfg(1, 10.0);
         c.max_state_bytes = Some(cap);
         refuse(c, says);
     }
     let mut c = cfg(1, 10.0);
-    c.max_state_bytes = Some(152);
+    c.max_state_bytes = Some(168);
     assert!(Realized::new(c).is_ok(), "the cap itself holds");
 }
 
@@ -912,4 +912,41 @@ fn clock_window_cap_zero_weight_and_eviction() {
     m.stamp_next(Stamp::Raw(10.0, 0.0));
     m.step(&[], &[Some(0.5)], 7.0, 1.0);
     assert_eq!(m.state_over_cap(), None);
+}
+
+/// M4-8 (review 584): a session's edge or a capped gap (`clear_lags`) drops
+/// the returns the next products reach back to and Lee and Mykland's ring,
+/// and keeps every sum: the first return after it makes no product, the
+/// second makes one with the first alone, and `lm` waits for a product of
+/// its own session.
+#[test]
+fn a_session_edge_drops_the_returns_before_it_and_keeps_the_sums() {
+    let r = sv_day(200, 3, false);
+    let mut c = cfg(1, f64::INFINITY);
+    c.lm_window_rows = Some(20);
+    let mut m = Realized::new(c).unwrap();
+    run(&mut m, &unit_rows(&r[..100]));
+    let before = m.predict(&[], 1.0).pred;
+    m.clear_lags();
+    let after = m.predict(&[], 1.0).pred;
+    assert_eq!(bits(&before[..5]), bits(&after[..5]), "every sum kept");
+    // the first return after the edge: its square, no product
+    let first = m.step(&[], &[Some(r[100])], 1.0, 1.0);
+    assert!(first.pred[5].is_nan(), "no product behind σ");
+    let one = m.predict(&[], 1.0).pred;
+    assert_eq!(one[1].to_bits(), before[1].to_bits(), "no product");
+    assert_eq!(one[2].to_bits(), before[2].to_bits(), "no triple");
+    // the second: one product, of the two returns of the session
+    m.step(&[], &[Some(r[101])], 1.0, 1.0);
+    let two = m.predict(&[], 1.0).pred;
+    let want = before[1] + BV_SCALE * (r[100].abs() * r[101].abs());
+    assert!(
+        (two[1] - want).abs() <= 4.0 * f64::EPSILON * want,
+        "{} {want}",
+        two[1]
+    );
+    assert_eq!(two[2].to_bits(), before[2].to_bits(), "no triple yet");
+    let third = m.predict_with(&[], &[Some(r[102])], 1.0);
+    let sigma = (r[100].abs() * r[101].abs()).sqrt();
+    assert!((third.pred[5] - r[102] / sigma).abs() <= 1e-12 * (r[102] / sigma).abs());
 }

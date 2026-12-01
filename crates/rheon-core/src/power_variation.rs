@@ -39,8 +39,10 @@
 //! 1 there only with `W` as the factor, as the bipower test needs, while
 //! the test's `√n` in front is Kish's count, the variance of `1 − BV/RV`
 //! being `ϑ Σw² / (Σw)²`. `realized` reads the same. `center` takes a kernel term about the mean `m̄` of the
-//! `R_j` it is of: each product `(R_j − m̄)(R_{j−hK} − m̄)`, the sum the
-//! HAC long-run variance divides by `n`. Neither carries a small-sample
+//! `R_j` it is of: each product `(R_j − m̄)(R_{j−hK} − m̄)`, the weighted sum
+//! the HAC long-run variance is over the weight `W` (the target's
+//! `n_eff`), not over Kish's count, which under a decay is about twice
+//! `W`. Neither carries a small-sample
 //! factor such as `n/(n − h)`: a factor of `n` has no meaning on decayed
 //! weights.
 //!
@@ -715,6 +717,15 @@ impl OnlineModel for PowerVariation {
             pred,
             n_eff: self.n_eff(),
             extra: None,
+        }
+    }
+
+    /// A session's edge or a capped gap: each target's remembered returns
+    /// go, so no product, `K`-step return or kernel lag straddles it; every
+    /// sum stays.
+    fn clear_lags(&mut self) {
+        for s in &mut self.series {
+            s.clear_lags();
         }
     }
 

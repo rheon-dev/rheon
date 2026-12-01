@@ -5445,7 +5445,7 @@ const GOLDEN_POWER_VARIATION_WINDOW: &[f64] = &[
     13.363161652229811,
     146.95773760814996,
     8.459800999631693,
-    8.726110417548874,
+    8.726110417548872,
     36.34337751793883,
     25.735361329750464,
     14.509426922427343,
@@ -5454,7 +5454,7 @@ const GOLDEN_POWER_VARIATION_WINDOW: &[f64] = &[
     13.473997818648956,
     188.8799869536873,
     8.860895137388496,
-    2.047731521551962,
+    2.0477315215519623,
     -2.7628090527922424,
     4.898316695965254,
     6.419299085112919,
@@ -5777,17 +5777,19 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     }
     // Named-msgpack state digests for ewm_moments (first 3) and realized
     // (next 3) reflect renamed config fields (`emit_se`, `lm_window_rows`,
-    // `lm_alpha`); power_variation (last 3) is unchanged.
+    // `lm_alpha`); realized's moved again with the products' squared weights
+    // its jump flag reads (review 584, M4-1), and power_variation's (last 3)
+    // with its centered term's products' roundings (M4-9).
     let want: [u64; 9] = [
         0x0c4f_7464_eb0a_00e3,
         0x44d3_ac4b_e432_812e,
         0x2bcf_daf7_c7c3_a467,
-        0xa193_0f58_a912_05fb,
-        0xc44b_117e_7ce7_857d,
-        0xb6ea_6ab8_b8eb_a208,
-        0x6429_c0a1_3949_df3a,
-        0xeffe_4f4a_b3e4_ecbc,
-        0x4690_528a_0a6d_8c28,
+        0xb29e_d2f9_50a9_2ff2,
+        0x0c8f_00d0_7d0b_a4af,
+        0xd11c_f69b_ef97_c221,
+        0xa847_ce7c_ec77_10d2,
+        0xaef5_316c_9563_d581,
+        0xd450_78c3_1f94_713b,
     ];
     assert_eq!(
         got.iter().map(|h| format!("{h:#018x}")).collect::<Vec<_>>(),

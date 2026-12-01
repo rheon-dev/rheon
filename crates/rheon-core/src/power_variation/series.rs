@@ -28,6 +28,56 @@ pub(super) fn add(hi: &mut f64, lo: &mut f64, x: f64) {
     *hi = s;
 }
 
+/// A double-double `(hi, lo)`, the value `hi + lo`, as the compensated
+/// pairs hold them (`lo` not renormalized).
+type Dd = (f64, f64);
+
+/// `a + b` to about `ε²` of the larger.
+fn dd_add(a: Dd, b: Dd) -> Dd {
+    let s = a.0 + b.0;
+    let bb = s - a.0;
+    let e = (a.0 - (s - bb)) + (b.0 - bb) + (a.1 + b.1);
+    let hi = s + e;
+    (hi, e - (hi - s))
+}
+
+/// `a · m`, `m` a double, to about `ε²` of it: the product of the high
+/// part exactly, by a fused multiply-add.
+fn dd_mul(a: Dd, m: f64) -> Dd {
+    let p = a.0 * m;
+    let e = a.0.mul_add(m, -p) + a.1 * m;
+    let hi = p + e;
+    (hi, e - (hi - p))
+}
+
+/// `w (c (a b))` as the plain products round it, and what that rounding
+/// leaves out, by fused multiply-adds: a factor of 1 moves no bit, so the
+/// first part is the plain product's, to the bit.
+fn exact(w: f64, c: f64, a: f64, b: f64) -> Dd {
+    let q = a * b;
+    let qe = a.mul_add(b, -q);
+    let p1 = c * q;
+    let e1 = c.mul_add(q, -p1) + c * qe;
+    let p2 = w * p1;
+    (p2, w.mul_add(p1, -p2) + w * e1)
+}
+
+/// A centered kernel sum `S − m̄ (A + B) + m̄² C` from the pairs of its
+/// sums, formed in double-double: the expansion cancels to the sum about
+/// the mean, `(m̄/σ)²` times smaller than its terms, so in plain doubles a
+/// series of mean `10⁴ σ` kept only seven digits and one of `10⁸ σ` none.
+/// The pairs hold each product's rounding too ([`exact`]), so the sums are
+/// the exact sums of the products to about `ε²` of them.
+/// Its derivative in `m̄` is 0 at the mean, so `m̄`'s own rounding moves it
+/// only at second order.
+fn centered(s: Dd, a: Dd, b: Dd, c: Dd, m: f64) -> f64 {
+    let ab = dd_add(a, b);
+    let lin = dd_mul(ab, -m);
+    let quad = dd_mul(dd_mul(c, m), m);
+    let v = dd_add(dd_add(s, lin), quad);
+    v.0 + v.1
+}
+
 /// Whether taking the term `x` back from a compensated sum left `rest`
 /// keeps too little of it. The pair holds a sum to about `ε²` of the
 /// largest term it has held, so once a term leaves that is more than `1/ε`
@@ -415,13 +465,21 @@ impl Series {
                     }
                     // A `K`-step return sums `K` returns, so its square
                     // times a weight can pass the largest double: held at
-                    // it ([`capped`]), as every product below.
-                    sink.add(t.at, k - 1, capped(w * (rt * rt)));
+                    // it ([`capped`]), as every product below. A centered
+                    // term takes each product's rounding too ([`exact`]).
+                    let put = |sink: &mut Sink<'_>, at: usize, back: usize, (x, e): Dd| {
+                        let held = capped(x);
+                        sink.add(at, back, held);
+                        if *center && held == x && e != 0.0 && e.is_finite() {
+                            sink.add(at, back, e);
+                        }
+                    };
+                    put(&mut sink, t.at, k - 1, exact(w, 1.0, rt, rt));
                     if *center {
-                        sink.add(t.at + 1, k - 1, w * rt);
-                        sink.add(t.at + 2, k - 1, w * rt);
+                        put(&mut sink, t.at + 1, k - 1, exact(w, 1.0, 1.0, rt));
+                        put(&mut sink, t.at + 2, k - 1, exact(w, 1.0, 1.0, rt));
                         sink.add(t.at + 3, k - 1, w);
-                        sink.add(t.at + 4, k - 1, w * rt);
+                        put(&mut sink, t.at + 4, k - 1, exact(w, 1.0, 1.0, rt));
                         sink.add(t.at + 5, k - 1, w);
                     }
                     for (h, &c) in (1..).zip(c2) {
@@ -433,11 +491,11 @@ impl Series {
                             continue;
                         }
                         let x = ring[len - 1 - h * k];
-                        sink.add(t.at, back, capped(w * (c * (rt * x))));
+                        put(&mut sink, t.at, back, exact(w, c, rt, x));
                         if *center {
-                            sink.add(t.at + 1, back, w * (c * rt));
-                            sink.add(t.at + 2, back, w * (c * x));
-                            sink.add(t.at + 3, back, w * c);
+                            put(&mut sink, t.at + 1, back, exact(w, c, 1.0, rt));
+                            put(&mut sink, t.at + 2, back, exact(w, c, 1.0, x));
+                            put(&mut sink, t.at + 3, back, exact(w, 1.0, 1.0, c));
                         }
                     }
                 }
@@ -448,6 +506,16 @@ impl Series {
             while self.raw.len() > plan.raw {
                 self.raw.pop_front();
             }
+        }
+    }
+
+    /// The raw returns and the `K`-step rings, dropped: after a session's
+    /// edge or a capped gap the return before is no longer the one before
+    /// it in time. Every sum, and a window's credits, are kept.
+    pub(super) fn clear_lags(&mut self) {
+        self.raw.clear();
+        for ring in &mut self.rings {
+            ring.clear();
         }
     }
 
@@ -592,9 +660,14 @@ impl Series {
                         } else {
                             0.0
                         };
-                        let (a, b, c) =
-                            (self.sum(t.at + 1), self.sum(t.at + 2), self.sum(t.at + 3));
-                        s - m * (a + b) + (m * m) * c
+                        let pair = |k: usize| (self.hi[k], self.lo[k]);
+                        centered(
+                            pair(t.at),
+                            pair(t.at + 1),
+                            pair(t.at + 2),
+                            pair(t.at + 3),
+                            m,
+                        )
                     } else {
                         s
                     };
