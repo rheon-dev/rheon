@@ -602,8 +602,8 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "values near 1 denote sparse (anomalous) regions, values near 0 dense regions"
     ),
     ("random_cut_forest", "score"): (
-        "mean collusive displacement (CoDisp) across the forest, non-negative and at most `tree_size` "
-        "(larger values denote stronger anomalies; 0 before any point is inserted)"
+        "mean collusive displacement (CoDisp) across the forest, non-negative and at most "
+        "`tree_size` (larger values denote stronger anomalies; 0 before any point is inserted)"
     ),
     ("gmm", "cluster"): (
         "the most responsible component, from 0, read before the row is learned from"

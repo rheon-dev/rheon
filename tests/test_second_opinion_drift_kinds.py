@@ -154,9 +154,7 @@ def test_adwin_kept_after_a_flag_is_rivers_window(options):
     ``AdaptiveWindowing``, which ``ADWIN`` wraps, keeps what the cuts left:
     the oracle, row for row."""
     df = _frame()
-    out = _fit(
-        df, drift_kind="adwin", drift_options={"range": 1.0, **options, "restart": False}
-    )
+    out = _fit(df, drift_kind="adwin", drift_options={"range": 1.0, **options, "restart": False})
     resid, _, flags, read = _read(df, out)
     window = AdaptiveWindowing(
         **{**ADWIN_DEFAULTS, **{k: v for k, v in options.items() if k != "range"}}

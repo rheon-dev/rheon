@@ -4306,8 +4306,8 @@
   drift_options, by drift_kind:
     adwin: clock, delta, grace_period, max_buckets, max_state_bytes, max_width, min_window_length, range, restart
     cusum: none
-    ddm: drift_threshold, error_above, warm_start
-    eddm: beta, error_above, warm_start
+    ddm: drift_threshold, error_above, error_above_sigma, warm_start
+    eddm: beta, error_above, error_above_sigma, warm_start
     kswin: alpha, max_state_bytes, restart, seed, stat_size, window_size
     page_hinkley: none
   [specs.model], by type:

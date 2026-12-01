@@ -754,7 +754,9 @@ def test_fifty_seeds_conformal_variants_vs_crepes_and_mapie():
 def test_default_conformal_p_window_scales_with_row_clock_half_life():
     """On a row clock with finite half_life h, default conformal_p_window_rows
     scales to ceil(10 * h) (floored at 10, capped by max_state_bytes); under
-    infinite half_life or an explicit clock it stays 1,000."""
+    infinite half_life it stays 1,000; on a clock column with a finite
+    half-life the default is a clock window of ten half-lives, so no row
+    count is resolved (review 584 M18-9)."""
     import json
 
     from rheon import _rheon as _native
@@ -770,7 +772,8 @@ def test_default_conformal_p_window_scales_with_row_clock_half_life():
     assert resolved_win(half_life=0.5) == 10
     assert resolved_win(half_life=100_000.0) == (262_144 - 64) // 24
     assert resolved_win(half_life=math.inf) == 1000
-    assert resolved_win(half_life=25.0, clock="t", gap_cap=10.0) == 1000
+    assert resolved_win(half_life=25.0, clock="t", gap_cap=10.0) is None
+    assert resolved_win(half_life=math.inf, clock="t", gap_cap=10.0) == 1000
     assert resolved_win(half_life=25.0, conformal_p_window_rows=77) == 77
 
     # End-to-end: row-clock half_life=2.0 matches explicit conformal_p_window_rows=20 to the bit.

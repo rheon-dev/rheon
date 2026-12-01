@@ -366,7 +366,10 @@ def hoeffding_tree_regressor(
         pooled spread, ``t² = (W_l W_r / W)(ȳ_l − ȳ_r)² / ((S_l + S_r) / (W −
         2))``, at level ``delta`` over the cuts scored (Bonferroni). The
         variance-reduction ratio then chooses between features. Without
-        it, the ratio alone split pure noise at its first attempt.
+        it, the ratio alone split pure noise at its first attempt. The test
+        cannot start an interaction no single cut shows (``y = sign(x0) *
+        x1``: at the root neither feature's cut moves the mean), which the
+        ratio alone, ``False``, learns from the noise's first split.
     ``max_depth``
         Optional maximum tree depth (``>= 0``; 0 never splits). ``None``
         (default) leaves depth unbounded up to the memory cap.
@@ -448,9 +451,12 @@ def hoeffding_tree_regressor(
         y = np.where(x0 > 0, 2.0 * x1, -2.0 * x1) + 0.1 * rng.standard_normal(4_000)
         frame = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
 
+        # An interaction no single cut shows: no split beats none at the
+        # root, so the test against none (the default) never starts the
+        # tree; the ratio alone, FIMT-DD's rule, finds it.
         reg = rp.spec.hoeffding_tree_regressor(
             "reg", targets=["y"], features=["x0", "x1"],
-            grace_period=50.0, delta=1e-4,
+            grace_period=50.0, delta=1e-4, merit_preprune=False,
         )
         out = rp.fit_predict(frame, [reg]).unnest("reg")
         mae = out["resid_y"].tail(1_000).abs().mean()
@@ -489,7 +495,9 @@ def hoeffding_tree_regressor(
     leaves = cap // n_targets // max(1, per_leaf)
     if leaves < _FEW_ACTIVE_LEAVES:
         want_bytes = _FEW_ACTIVE_LEAVES * per_leaf * n_targets
-        want_slots = max(2, ((cap // n_targets // _FEW_ACTIVE_LEAVES) // max(1, len(features)) - 2) // 40)
+        want_slots = max(
+            2, ((cap // n_targets // _FEW_ACTIVE_LEAVES) // max(1, len(features)) - 2) // 40
+        )
         warnings.warn(
             ReadinessWarning(
                 f"spec {quoted(name)}: hoeffding_tree_regressor's max_state_bytes={cap} holds "

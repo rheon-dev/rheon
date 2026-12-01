@@ -36,20 +36,19 @@ model that only the new build has is listed as an addition and passes.
   (a row window pools to a null estimate); its bytes count its heap;
   `approx_n_unique` is `Int64`; a step at `gap_cap` is no gap. The conformal
   p-value enters at the row's weight; its default window on a clock is ten
-  half-lives. Coverage and break statistics under a horizon read the null's
-  lag 0 times the terms' own factor. ADWIN's `range` is `"window"` by
-  default; DDM's minimum and EDDM's maximum move only past the floor their
-  flag reads; DDM/EDDM take `error_above_sigma`. `gmm` ranks fits identified
-  first and its full buffer keeps trying; `krls` forgets its dictionary at
-  total forgetting; the trees no longer kill leaves, gini is a reduction,
-  the regressor tests a split against none. `clock_drift`, the residual
-  autocorrelation (own lagged mean), Ljung-Box and RESET (moving origins).
-  Moves: `audit.approx_n_unique_*`, `audit` clock `gaps`, `conformal_p_*`,
-  `calibration_wald_*`/`cusum_*`/`break_wald_*` under a horizon,
-  `drift_*` (adwin, ddm, eddm), `ks_p_*` past `n1·n2 = 250,000`, crossed
-  `lo_*`/`hi_*`, `gmm.*`, `krls.*`, `hoeffding_tree_*.*`, `autocorr_*`,
-  `ljung_box_*`, `ramsey_reset_*`, `clock_drift` slope after long gaps,
-  `dist_fit.*` (start buffer).
+  half-lives. A quantile fit's coverage test under a horizon reads the
+  null's lag 0 times the indicators' own factor. ADWIN's `range` is
+  `"window"` by default; DDM's minimum and EDDM's maximum move only past the
+  floor their flag reads; DDM/EDDM take `error_above_sigma`. `gmm` ranks
+  fits identified first and its full buffer keeps trying; `krls` forgets its
+  dictionary at total forgetting; the trees no longer kill leaves, gini is a
+  reduction, the regressor tests a split against none. `clock_drift`, the
+  residual autocorrelation (own lagged mean), Ljung-Box and RESET (moving
+  origins); a state saved before keeps its form. Moves:
+  `audit.approx_n_unique_*`, `*.conformal_p_*`, `*.calibration_wald_*`,
+  `*.drift_*`, `*.ks_p_*`, `*.lo_*`, `*.hi_*`, `gmm.*`, `krls.*`,
+  `hoeffding_tree_classifier.*`, `hoeffding_tree_regressor.*`,
+  `*.autocorr_*`, `*.ljung_box_*`, `*.ramsey_reset_*`, `dist_fit.*`.
 
 - **`dist_fit`'s likelihood families start at the maximum of their buffered
   rows** (bounded by `max_state_bytes`), once it pins `ln scale` and its 95%

@@ -1203,7 +1203,6 @@ def test_refusals_for_all_new_options():
         )
 
 
-
 @pytest.mark.parametrize("shift", [0.0, 0.3, 0.6])
 @pytest.mark.parametrize(("n_ref", "n_rec"), [(300, 200), (1200, 400)])
 def test_the_ks_p_value_on_both_sides_of_the_exact_switch(shift: float, n_ref: int, n_rec: int):
@@ -1246,6 +1245,7 @@ def test_feature_ks_rings_under_a_raised_cap_save_and_load(tmp_path):
         "m",
         targets=["y"],
         features=["x0", "x1"],
+        half_life=50.0,
         feature_ks_window_rows=20_000,
         feature_ks_recent_rows=10_000,
         max_state_bytes=1_048_576,

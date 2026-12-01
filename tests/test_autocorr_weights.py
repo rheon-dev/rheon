@@ -10,7 +10,9 @@ a row with a residual and a positive weight ``w`` folds it,
     W' = lam W + w,  a = lam W / W',  b = w / W',  d = r - mean
     var' = a var + a b d^2,  mean' = mean + b d
     (a pair, once the residual ``lag`` back exists)
-    Wc' = lam Wc + w,  cross' = (lam Wc / Wc') cross + a (w / Wc') d (r_lag - mean)
+    Wc' = lam Wc + w,  ap = lam Wc / Wc',  bp = w / Wc',
+    dx = r - m_x,  dl = r_lag - m_lag,  cross' = ap cross + ap bp dx dl,
+    m_x' = m_x + bp dx,  m_lag' = m_lag + bp dl   (each leg its own mean)
 
 and every other row only ages ``W`` and ``Wc``, but a row of weight 0, which
 counts in no clock (hard rule 9) and ages nothing; the field on a row is read
@@ -53,7 +55,7 @@ def _frame() -> pl.DataFrame:
 def _hand(resid: list[float | None], weights: list[float], *, weighed: bool) -> list[float | None]:
     """The field as the update equations above give it, row by row, at each
     row's weight (``weighed``) or at 1 (the old rule)."""
-    big_w = mean = var = w_pairs = cross = 0.0
+    big_w = mean = var = w_pairs = cross = mx = ml = 0.0
     previous: float | None = None
     lam = 2.0 ** (-1.0 / HALF_LIFE)
     out: list[float | None] = []
@@ -74,8 +76,13 @@ def _hand(resid: list[float | None], weights: list[float], *, weighed: bool) -> 
         d = r - mean
         var = a * var + a * b * d * d
         if previous is not None:
+            # Each leg about its own mean over the pairs (review 584 M22-2).
             wp_new = step * w_pairs + v
-            cross = (step * w_pairs / wp_new) * cross + a * (v / wp_new) * d * (previous - mean)
+            ap, bp = step * w_pairs / wp_new, v / wp_new
+            dx, dl = r - mx, previous - ml
+            cross = ap * cross + ap * bp * dx * dl
+            mx += bp * dx
+            ml += bp * dl
             w_pairs = wp_new
         else:
             w_pairs *= step

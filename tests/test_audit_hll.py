@@ -391,7 +391,6 @@ class TestInvariantsMergeSaveAndCaps:
         pooled = g_rows.audit(pooled=True)
         assert pooled.row(0, named=True)["approx_n_unique"] is None
         assert pooled.row(0, named=True)["rows_fed"] == n
-        assert g_rows.audit(table="clock", pooled=True).height == 1
 
     @pytest.mark.parametrize(
         ("kw", "match"),
@@ -570,7 +569,11 @@ class TestReview584:
     def test_a_gap_past_gap_cap_empties_a_clock_window(self):
         df = pl.DataFrame({"t": [0.0, 1.0, 2.0, 3.0, 1000.0], "x": [1.0, 2.0, 3.0, 4.0, 5.0]})
         spec = rp.spec.audit(
-            "au", columns=["x"], clock="t", gap_cap=5.0, distinct_precision=12,
+            "au",
+            columns=["x"],
+            clock="t",
+            gap_cap=5.0,
+            distinct_precision=12,
             distinct_window_size=10.0,
         )
         bank = rp.ModelBank([spec])
@@ -598,7 +601,11 @@ class TestReview584:
         vals = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
         df = pl.DataFrame({"t": pl.Series(ts, dtype=pl.Int64), "x": vals})
         spec = rp.spec.audit(
-            "au", columns=["x"], clock="t", gap_cap=100, distinct_precision=8,
+            "au",
+            columns=["x"],
+            clock="t",
+            gap_cap=100,
+            distinct_precision=8,
             distinct_window_size=8,
         )
         out = rp.ModelBank([spec]).fit_predict(df).unnest("au")

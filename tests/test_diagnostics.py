@@ -1155,21 +1155,13 @@ def _ew_autocorr(resid, w, clock, run, lag, half_life):
     278, batch 17: it was at unit weight, ``w_j`` left out). Its mean
     ``m`` and spread ``var = Σ u (x - m)² / Σ u`` are the values' weighted
     ones. A value pairs with the value ``lag`` values back in its run; the
-    pair's product is ``(x_j - m_j)(x_p - m_{j-})``, ``m_j`` the mean with
-    ``x_j`` and ``m_{j-}`` the one before it (the variance's own Welford
-    centring), and ``cross`` is the pairs' mean of it at the later value's
-    decayed weight. The field is ``cross / var``, clamped to [-1, 1]; null
+    pair's product is ``(x_j - m_x)(x_p - m_lag)``, each leg about its own
+    weighted mean over the pairs, and ``cross`` is the pairs' mean of it at
+    the later value's decayed weight. The field is ``cross / var``, clamped to [-1, 1]; null
     before the first pair or while ``var`` is 0."""
     n = len(resid)
     vals = np.flatnonzero(np.isfinite(resid) & (w > 0))
     x, c, wv = resid[vals], clock[vals], w[vals]
-    m_after = np.array(
-        [
-            np.average(x[: k + 1], weights=wv[: k + 1] * 0.5 ** ((c[k] - c[: k + 1]) / half_life))
-            for k in range(len(vals))
-        ]
-    )
-    m_before = np.r_[0.0, m_after[:-1]]
     partner = np.full(len(vals), -1)
     for k in range(lag, len(vals)):
         # Runs only grow, so the value `lag` back shares the run exactly
@@ -1188,7 +1180,12 @@ def _ew_autocorr(resid, w, clock, run, lag, half_life):
         if pairs.size == 0 or var <= 0.0:
             continue
         v = wv[pairs] * 0.5 ** ((clock[i] - c[pairs]) / half_life)
-        prod = (x[pairs] - m_after[pairs]) * (x[partner[pairs]] - m_before[pairs])
+        # Each leg about its own weighted mean over the pairs (review 584
+        # M22-2, DIAG-9: one mean for both legs shrank the estimate by about
+        # the decay factor).
+        xj, xp = x[pairs], x[partner[pairs]]
+        mx, ml = np.average(xj, weights=v), np.average(xp, weights=v)
+        prod = (xj - mx) * (xp - ml)
         out[i] = np.clip(np.average(prod, weights=v) / var, -1.0, 1.0)
     return out
 

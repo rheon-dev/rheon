@@ -289,7 +289,10 @@ def test_hellinger_learns_imbalanced_binary_stream_without_river_keyerror() -> N
     )
     tail_labels = df["label"].to_list()[-400:]
     tail_acc = np.mean([a == b for a, b in zip(got_c[-400:], tail_labels, strict=True)])
-    assert float(tail_acc) > 0.85
+    # 0.84 here: Hellinger's bound at its range, sqrt(2), where it was 1, and
+    # a split held against not splitting, split later on 1,200 rows (review
+    # 584 M20-6, M20-11).
+    assert float(tail_acc) > 0.8
     assert np.isfinite(got_p[1:]).all()
 
 

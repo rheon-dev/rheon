@@ -3103,16 +3103,18 @@ for name in ("tree", "ridge"):
 ```
 
 ```text
-tree  tail MAE: 0.279
+tree  tail MAE: 0.269
 ridge tail MAE: 1.059
 ```
 
 #### Notes
 
 **The state and its byte cap.** `max_state_bytes` defaults to 256 KB (ceiling
-64 MiB), split equally across targets when a spec names more than one. At 20 or
-more features under a cap below 1 MiB, the builder issues a `ReadinessWarning`
-suggesting at least 1 MiB. When a tree approaches its cap, it never refuses
+64 MiB), split equally across targets when a spec names more than one. A
+leaf's observers take `features × (2 + 40 × max_slots)` bytes; when a target's
+cap holds fewer than four leaves' observers at once, the builder issues a
+`ReadinessWarning` naming the cap and the `max_slots` that would hold four.
+When a tree approaches its cap, it never refuses
 rows: splits pause once the structure alone would exceed the cap. After every
 split and, while any leaf is capped, every `ceil(grace_period) * max(1, active_leaves)`
 learned rows, active leaves are ranked by their sum of
@@ -4085,11 +4087,11 @@ audit statistics stay whole-stream. A clock window is over the clock
 column's own values, so a gap past `gap_cap` empties a window it outlasts,
 and groups' windows pool on that one clock. `max_state_bytes` (default 256
 KB, ceiling 64 MiB) bounds what the sketch adds when left out and the whole
-group state when set, at validation and, for sliding windows, at run time:
-a windowed column takes `8 · 2^p` bytes and a heap's slack (1,024 bytes on
-rows, 3,072 on a clock), then 48 bytes (rows) or 120 (clock) for each
-undominated value in the window, about 0.74 a register at `m` distinct
-values and half an entry more for each doubling; at `p = 12` one clock
+group state when set, at validation and, for sliding windows, at run time.
+A windowed column takes `8 · 2^p` bytes and a heap's slack (1,024 bytes on
+rows, 3,072 on a clock). Then it takes 48 bytes (rows) or 120 (clock) for
+each undominated value in the window: about 0.74 a register at `m` distinct
+values, and half an entry more for each doubling. At `p = 12` one clock
 column passes the default cap at about 1,500 distinct values in its
 window.
 [Its
@@ -6201,7 +6203,7 @@ print(f"classed right, out-of-sample: {(scored['class'] == scored['kind']).mean(
 ```
 
 ```text
-classed right, out-of-sample: 0.991
+classed right, out-of-sample: 0.994
 ```
 
 #### Notes

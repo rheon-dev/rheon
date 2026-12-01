@@ -1030,9 +1030,10 @@ The diagnostics add, per slot:
        an ``embargo`` and no ``horizon_rows`` the lags are on the clock: the
        test keeps every residual within ``2 * embargo`` of the row in a
        ring, weighs each pair by ``1 - dt / (2 * embargo)``, and refuses the
-       run once the ring would pass ``max_state_bytes``. On a quantile fit (``quantile``, and ``sgd`` under
-       ``loss="quantile"``) the fields are ``calibration_coverage_<slot>``,
-       the EW share of rows whose outcome fell below the prediction, and
+       run once the ring would pass ``max_state_bytes``. On a quantile fit
+       (``quantile``, and ``sgd`` under ``loss="quantile"``) the fields are
+       ``calibration_coverage_<slot>``, the EW share of rows whose outcome
+       fell below the prediction, and
        ``calibration_wald_<slot>``, its binomial test against the level
        ``q`` at Kish's size, ``chi2(1)``; and ``cusum`` sums ``(1{y < pred}
        - q) / sqrt(q (1 - q))``. Read as a mean's, a stable fit at ``q =

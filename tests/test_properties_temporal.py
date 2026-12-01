@@ -610,7 +610,9 @@ def clock_specs(draw, model: str, step: int, cap: int):
         if form == "clock":
             kw["window_size"] = steps(1, 30)
         elif form == "rows":
-            kw["window_rows"] = draw(st.integers(1, 40))
+            # A row window that identifies its lowest level, 0.05: at least
+            # 19 rows (`ddsketch` refuses fewer, review 584 M21).
+            kw["window_rows"] = draw(st.integers(19, 40))
         elif form == "decayed":
             kw["half_life"] = steps(1, 30)
     elif model == "garch":
@@ -676,7 +678,9 @@ def clock_specs(draw, model: str, step: int, cap: int):
         kw["half_life"] = draw(st.sampled_from([float("inf"), steps(1, 30)]))
         window = draw(st.sampled_from(["none", "rows", "clock"]))
         if window == "rows":
-            kw["window_rows"] = draw(st.integers(1, 40))
+            # A row window that identifies its lowest level, 0.05: at least
+            # 19 rows (`ddsketch` refuses fewer, review 584 M21).
+            kw["window_rows"] = draw(st.integers(19, 40))
         elif window == "clock":
             kw["window_size"] = steps(1, 60)
             kw["closed"] = draw(st.sampled_from(["right", "both"]))
@@ -950,7 +954,7 @@ N_EFF_EXEMPT = {
         "whose variance recursion is per observation and whose estimate weighs every row it has "
         "learned"
     ),
-    "tdigest": "whose merging digest cannot take a row out again",
+    "tdigest": "whose digest never forgets a row",
     "hoeffding_tree_classifier": (
         "whose Hoeffding-bound splits accumulate leaf statistics without exponential decay"
     ),

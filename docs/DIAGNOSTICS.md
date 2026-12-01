@@ -1479,9 +1479,9 @@ is scored against, its two ends in order, so `lo <= y <= hi` agrees with
 `conformal`, `emit_conformal_p=True` emits `conformal_p_<t>`, the unsmoothed
 out-of-sample conformal p-value `(Σ ω_i 1{a_i ≥ a_t} + w_t) / (Σ ω_i + w_t)`
 for `a = |resid| / sigma` against a rolling calibration ring, `w_t` the row's
-own weight: the test point enters with its weight (Tibshirani et al. 2019), so
+own weight. The test point enters with its weight (Tibshirani et al. 2019), so
 the p-value does not move when every weight is scaled, and at unit weights it
-is `(count + 1) / (n + 1)`; a row of weight 0 takes the ring's mean weight. By
+is `(count + 1) / (n + 1)`. A row of weight 0 takes the ring's mean weight. By
 default the ring holds `ceil(10 * half_life)` positive-weight rows on a row
 clock with finite decay, capturing 99.9% of the decayed weight (floored at
 10). On a clock column with a finite decay it is a clock window of ten of the

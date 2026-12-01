@@ -453,42 +453,6 @@ fn the_bytes_held_count_every_part() {
     assert_eq!(held as u64 + 24, b.cfg.state_bytes());
 }
 
-/// Nanoseconds a row at `k` features, every row learned on one of four
-/// arms, for the review's cost (run by hand, release:
-/// `cargo test -p rheon-core --release --lib bandit_ns_a_row -- --ignored --nocapture`).
-#[test]
-#[ignore = "a timing, run by hand"]
-fn bandit_ns_a_row() {
-    for k in [3usize, 20] {
-        let mut b = Bandit::new(BanditCfg {
-            n_features: k,
-            n_arms: 4,
-            ..cfg(BanditPolicy::Linucb)
-        })
-        .unwrap();
-        let mut s = 7u64;
-        let mut lcg = || {
-            s = s
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            (s >> 11) as f64 / (1u64 << 53) as f64
-        };
-        let rows: Vec<(Vec<f64>, Vec<Option<f64>>)> = (0..20_000)
-            .map(|i| {
-                let x: Vec<f64> = (0..k).map(|_| lcg()).collect();
-                (x, vec![Some(lcg()), Some((i % 4) as f64)])
-            })
-            .collect();
-        let t = std::time::Instant::now();
-        let mut acc = 0.0;
-        for (x, y) in &rows {
-            acc += b.step(x, y, 1.0, 1.0).pred[0];
-        }
-        let ns = t.elapsed().as_nanos() as f64 / rows.len() as f64;
-        println!("k = {}: {ns:.0} ns a row ({acc})", k + 1);
-    }
-}
-
 /// The eigendecomposition as it was written before review 584 M7b, `a` held
 /// row-major and read down its columns: the reference the transposed form
 /// is held to, bit for bit.

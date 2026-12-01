@@ -80,7 +80,7 @@ def kmeans(
         When ``True``, also emit ``inertia``, the exponentially weighted sum of
         squared distances to the nearest center, each row's distance to the
         centers as they stood before that row, read before the row folds in:
-        a prequential sum, the honest out-of-sample one. It equals
+        a prequential sum, each row's distance read before the row moves the centers. It equals
         ``-KMeans.score(X, sample_weight=w)`` only with fixed ``centers``, no
         decay and ``standardize=False``; while the centers learn it is above
         the inertia against the final centers, and under ``standardize`` it is

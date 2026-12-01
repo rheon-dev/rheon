@@ -429,16 +429,21 @@ impl AuditCfg {
                     };
                     if let Some(p) = d.precision {
                         // At the lowest precision there is none lower to name.
-                        let lower = if p > MIN_DISTINCT_PRECISION {
-                            "Lower distinct_precision or distinct_cap"
+                        if p > MIN_DISTINCT_PRECISION {
+                            no.refuse(format!(
+                                "audit: state takes {bytes} bytes ({} columns, distinct_cap = \
+                                 {}), past {cap_label}. Lower distinct_precision or \
+                                 distinct_cap, or raise max_state_bytes.",
+                                self.n_columns, self.distinct_cap
+                            ));
                         } else {
-                            "Lower distinct_cap, audit fewer columns"
-                        };
-                        no.refuse(format!(
-                            "audit: state takes {bytes} bytes ({} columns, distinct_cap = {}), \
-                             past {cap_label}. {lower}, or raise max_state_bytes.",
-                            self.n_columns, self.distinct_cap
-                        ));
+                            no.refuse(format!(
+                                "audit: state takes {bytes} bytes ({} columns, distinct_cap = \
+                                 {}), past {cap_label}. Lower distinct_cap, audit fewer \
+                                 columns, or raise max_state_bytes.",
+                                self.n_columns, self.distinct_cap
+                            ));
+                        }
                     } else {
                         no.refuse(format!(
                             "audit: state takes {bytes} bytes ({} columns, distinct_cap = {}), \

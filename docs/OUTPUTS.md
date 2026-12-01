@@ -566,8 +566,8 @@ Under `distinct_precision=12`, it also writes:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `approx_n_unique_x0` | `f64` | estimated number of distinct usable values of `<f>` before this row (over the window under `distinct_window_rows` or `distinct_window_size`), from its HyperLogLog++ sketch | never: 0.0 before the first usable value |
-| `approx_n_unique_x1` | `f64` | estimated number of distinct usable values of `<f>` before this row (over the window under `distinct_window_rows` or `distinct_window_size`), from its HyperLogLog++ sketch | never: 0.0 before the first usable value |
+| `approx_n_unique_x0` | `i64` | estimated number of distinct usable values of `<f>` before this row, rounded (over the `W` rows before it under `distinct_window_rows = W`, or the rows less than `W` clock units before it on the clock column's own values under `distinct_window_size = W`), from its HyperLogLog++ sketch | never: 0 before the first usable value |
+| `approx_n_unique_x1` | `i64` | estimated number of distinct usable values of `<f>` before this row, rounded (over the `W` rows before it under `distinct_window_rows = W`, or the rows less than `W` clock units before it on the clock column's own values under `distinct_window_size = W`), from its HyperLogLog++ sketch | never: 0 before the first usable value |
 
 ## `garch`
 
@@ -886,7 +886,7 @@ The fields of `rp.spec.random_cut_forest("m", features=["x0"])`:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `score` | `f64` | mean collusive displacement (CoDisp) across the forest, non-negative and unbounded above (larger values denote stronger anomalies; 0 before any point is inserted) | while withheld, including the rows before `shingle_size` consecutive rows fill the shingle buffer (`below_warm_rows`) |
+| `score` | `f64` | mean collusive displacement (CoDisp) across the forest, non-negative and at most `tree_size` (larger values denote stronger anomalies; 0 before any point is inserted) | while withheld, including the rows before `shingle_size` consecutive rows fill the shingle buffer (`below_warm_rows`) |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
