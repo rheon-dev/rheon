@@ -6066,7 +6066,6 @@ fn garch_cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
-        adaptive_start: false,
     }
 }
 

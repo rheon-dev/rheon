@@ -191,6 +191,80 @@ pub(super) fn pivots_clear(a: &[f64], n: usize, floor: f64) -> bool {
     true
 }
 
+/// The constraints of `set` active at `x`: those whose slack is at most
+/// `10⁻⁹` of their size in the coordinates' own units, `Σ |a_j| u_j + |b|`.
+/// The projections meet a face to `10⁻¹²` of it, and an optimum `10⁻⁹` off a
+/// face is inside the set. Read in the units, a bound at 0 (`α ≥ 0`) is
+/// judged on the scale 1, and `garch`'s `ω` floor on the series' variance.
+pub(crate) fn active(set: &HalfSpaces, x: &[f64], units: &[f64]) -> Vec<usize> {
+    (0..set.rows())
+        .filter(|&i| {
+            let size = set
+                .row(i)
+                .iter()
+                .zip(units)
+                .map(|(a, u)| a.abs() * u)
+                .sum::<f64>()
+                + set.b[i].abs();
+            set.slack(i, x) <= 1e-9 * size
+        })
+        .collect()
+}
+
+/// A basis of the directions the constraints of `set` active at `x` leave
+/// free, its face's tangent space, each in `x`'s coordinates: the active
+/// rows, in the coordinates scaled to their units (`units`, a value that is
+/// not a positive number read as 1), made orthonormal, and each unit vector
+/// less its part in them and in the directions before it, scaled back.
+/// Rows the others reproduce are dropped, so a degenerate face (three
+/// bounds meeting where two fix the point) is read as the space it is. With
+/// none active, the unit vectors scaled to their units.
+pub(crate) fn face_basis(set: &HalfSpaces, x: &[f64], units: &[f64]) -> Vec<Vec<f64>> {
+    let p = set.n;
+    let unit = |j: usize| {
+        let u = units.get(j).copied().unwrap_or(1.0);
+        if u > 0.0 && u.is_finite() { u } else { 1.0 }
+    };
+    let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    let mut q: Vec<Vec<f64>> = Vec::new();
+    for i in active(set, x, units) {
+        let mut r: Vec<f64> = (0..p).map(|j| set.row(i)[j] * unit(j)).collect();
+        let size = dot(&r, &r).sqrt();
+        for b in &q {
+            let c = dot(&r, b);
+            r.iter_mut().zip(b).for_each(|(x, y)| *x -= c * y);
+        }
+        let n = dot(&r, &r).sqrt();
+        if n > 1e-9 * size {
+            r.iter_mut().for_each(|x| *x /= n);
+            q.push(r);
+        }
+    }
+    let mut z: Vec<Vec<f64>> = Vec::new();
+    for j in 0..p {
+        if q.len() + z.len() == p {
+            break;
+        }
+        let mut r = vec![0.0; p];
+        r[j] = 1.0;
+        for b in q.iter().chain(&z) {
+            let c = dot(&r, b);
+            r.iter_mut().zip(b).for_each(|(x, y)| *x -= c * y);
+        }
+        let n = dot(&r, &r).sqrt();
+        if n > 1e-6 {
+            r.iter_mut().for_each(|x| *x /= n);
+            z.push(r);
+        }
+    }
+    for r in &mut z {
+        for (j, v) in r.iter_mut().enumerate() {
+            *v *= unit(j);
+        }
+    }
+    z
+}
+
 /// Half-spaces `A x ≥ b`, `A` row-major with `n` columns.
 #[derive(Debug, Clone)]
 pub(crate) struct HalfSpaces {

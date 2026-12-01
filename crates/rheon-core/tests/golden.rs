@@ -1380,7 +1380,6 @@ fn garch_signature(vol: GarchVol, dist: GarchDist, targeting: bool) -> Vec<f64> 
         max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: Some(if fig { 40_000 } else { 1700 }),
-        adaptive_start: false,
     })
     .unwrap();
     let rows = stream();
@@ -1900,7 +1899,6 @@ fn garch_realistic(vol: GarchVol, dist: GarchDist, targeting: bool, ys: &[f64]) 
         max_forecast_work: None,
         min_weight: 0.0,
         max_state_bytes: None,
-        adaptive_start: false,
     })
     .unwrap();
     let mut got = Vec::new();
@@ -2089,7 +2087,6 @@ fn dcc_signature(
             min_weight: 0.0,
             max_state_bytes: None,
             n_inputs: 0,
-            adaptive_start: false,
         }),
         params,
         decay,

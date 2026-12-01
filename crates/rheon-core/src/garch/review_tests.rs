@@ -89,7 +89,6 @@ fn cfg(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         n_inputs: 0,
         min_weight: 0.0,
         max_state_bytes: (vol == GarchVol::Figarch).then_some(40_000),
-        adaptive_start: false,
     }
 }
 
@@ -129,7 +128,7 @@ fn garch_1_a_step_the_quadratic_model_says_loses_is_read_from_f() {
     let project = |x: &[f64]| vec![x[0].min(1.0), x[1].max(0.0)];
     let start = obj(&[0.0, 0.0], false).f;
     assert_eq!(start, -41.5);
-    let fit = maximize(&obj, &project, &[vec![0.0, 0.0]], &[1.0, 1.0]).unwrap();
+    let fit = maximize(&obj, &project, &[vec![0.0, 0.0]], &[1.0, 1.0], None).unwrap();
     assert!(
         fit.f >= start,
         "the fit fell from {start} to {} at {:?}",

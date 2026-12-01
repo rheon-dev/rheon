@@ -370,24 +370,12 @@ pub struct GarchCfg {
     /// its own coefficient `π` after the process's (GARCH-X). 0 for none.
     #[serde(default)]
     pub n_inputs: usize,
-    /// Whether the start uses the tighter adaptive RPEM handoff Fisher-SE
-    /// gate (set when neither `warm_rows` nor `warm_span` was explicitly
-    /// given). Omitted on wire when `false`, keeping every prior state
-    /// fixture byte-identical.
-    #[serde(default)]
-    pub adaptive_start: bool,
 }
 
 impl Serialize for GarchCfg {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let len = if self.adaptive_start {
-            13
-        } else if self.n_inputs > 0 {
-            12
-        } else {
-            11
-        };
+        let len = if self.n_inputs > 0 { 12 } else { 11 };
         let mut s = serializer.serialize_struct("GarchCfg", len)?;
         s.serialize_field("n_targets", &self.n_targets)?;
         s.serialize_field("vol", &self.vol)?;
@@ -402,9 +390,6 @@ impl Serialize for GarchCfg {
         s.serialize_field("max_state_bytes", &self.max_state_bytes)?;
         if len >= 12 {
             s.serialize_field("n_inputs", &self.n_inputs)?;
-        }
-        if len >= 13 {
-            s.serialize_field("adaptive_start", &self.adaptive_start)?;
         }
         s.end()
     }

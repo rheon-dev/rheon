@@ -101,7 +101,6 @@ fn span_cap_check_discard_next_and_retry_buffer_growth_bounds() {
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
-        adaptive_start: false,
     };
     let cap_for_5 = Garch::state_bytes(&base_cfg, 5);
     let cfg = GarchCfg {

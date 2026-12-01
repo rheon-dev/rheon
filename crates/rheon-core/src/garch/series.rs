@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::dist;
 use super::filter::Filter;
 use super::fit::OMEGA_FLOOR_FRAC;
-use super::fit::{ab_set, backcast, clip_shape, fit, identified, mean_square, set_of};
+use super::fit::{StartFit, ab_set, backcast, clip_shape, fit, identified, mean_square, set_of};
 use super::guard;
 use super::linalg::{HalfSpaces, backward, chol_solve, cholesky, forward, tri, unpack};
 use super::math;
@@ -273,14 +273,20 @@ impl Series {
             cfg.vol,
             cfg.dist,
             cfg.variance_targeting,
-            cfg.adaptive_start,
             cfg.truncation(),
             &self.buffer,
             &self.xbuf,
             bc,
             v,
-        )
-        .filter(|f| f.theta.iter().all(|v| v.is_finite()));
+        );
+        self.settle(cfg, got, bc, v);
+    }
+
+    /// A try's outcome, `got` the fit of the buffer (in order) at backcast
+    /// `bc` and mean square `v`: a wait by its cause, or the start
+    /// [`Series::start`] describes.
+    pub(super) fn settle(&mut self, cfg: &GarchCfg, got: Option<StartFit>, bc: f64, v: f64) {
+        let got = got.filter(|f| f.theta.iter().all(|v| v.is_finite()));
         // a try that does not start: the buffer kept, the reason this
         // try's alone
         let wait = |series: &mut Self, withheld: Option<Vec<f64>>| {
@@ -306,7 +312,8 @@ impl Series {
             // the asymptotic covariance at an optimum.
             Some(f) if !f.sound => return wait(self, None),
             // Dimensionless dynamics (or shape) not localized inside their
-            // domain at `α = 0.001`: withheld as `not_identified`.
+            // domain at `α = 0.001` on the face the fit sits on, or no shock
+            // feedback without inputs: withheld as `not_identified`.
             Some(f) if !f.se_ok => return wait(self, Some(f.theta)),
             Some(f) => f,
         };

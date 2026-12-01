@@ -19,7 +19,6 @@ fn one(vol: GarchVol, dist: GarchDist) -> GarchCfg {
         min_weight: 0.0,
         max_state_bytes: None,
         n_inputs: 0,
-        adaptive_start: false,
     }
 }
 
@@ -224,25 +223,179 @@ fn gjr_series(theta: [f64; 4], n: usize, seed: u64, scale: f64) -> Vec<f64> {
 }
 
 /// M3-10: a start that waits because its fit is not at its optimum says so,
-/// `not_converged`, and not that it is warming up: a FIGARCH fitted to a
-/// GARCH series is short of its optimum at each try (2,000 rows, then the
-/// 2,485 the cap holds). Before the first try it is the warm-up.
+/// `not_converged`, and not that it is warming up; before its first try it
+/// is the warm-up; a try with no fit of finite likelihood is
+/// `not_converged` too, and one its rows do not identify `not_identified`.
 #[test]
 fn m3_10_a_start_short_of_its_optimum_waits_as_not_converged() {
+    use super::fit::{backcast, fit, mean_square};
     let c = GarchCfg {
-        truncation: Some(100),
-        warm_rows: 2000,
-        max_state_bytes: Some(40_000),
-        ..one(GarchVol::Figarch, GarchDist::Normal)
+        warm_rows: 500,
+        ..one(GarchVol::Garch, GarchDist::Normal)
     };
-    let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 4500, 18, 1.0);
-    let mut m = Garch::new(c).unwrap();
-    for (t, y) in ys.iter().enumerate() {
-        m.step(&[], &[Some(*y)], 1.0, 1.0);
-        let tried = t + 1 >= 2000;
-        assert_eq!(m.starting(), !tried, "{t}");
-        assert_eq!(m.not_converged(), tried, "{t}");
-        assert!(!m.no_effect(), "{t}");
+    let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 500, 18, 1.0);
+    let mut m = Garch::new(c.clone()).unwrap();
+    run1(&mut m, &ys[..499]);
+    assert!(m.starting() && !m.not_converged() && !m.no_effect());
+    let s = &mut m.series[0];
+    s.buffer_row(&c, ys[499], &[], 1.0, None, true);
+    let (bc, v) = (backcast(&s.buffer), mean_square(&s.buffer));
+    let real = || {
+        fit(
+            GarchVol::Garch,
+            GarchDist::Normal,
+            false,
+            0,
+            &s.buffer,
+            &[],
+            bc,
+            v,
+        )
+        .unwrap()
+    };
+    // short of its optimum
+    let mut short = real();
+    short.sound = false;
+    let mut a = s.clone();
+    a.settle(&c, Some(short), bc, v);
+    assert!(a.not_converged() && !a.warming() && !a.no_effect());
+    // no fit with a finite likelihood
+    let mut b = s.clone();
+    b.settle(&c, None, bc, v);
+    assert!(b.not_converged() && !b.warming() && !b.no_effect());
+    // not identified
+    let mut weak = real();
+    weak.lr = 1.0;
+    let mut d = s.clone();
+    d.settle(&c, Some(weak), bc, v);
+    assert!(d.no_effect() && !d.not_converged() && !d.warming());
+    // the model's reading of a target's wait
+    m.series[0] = a;
+    assert!(m.not_converged() && !m.starting() && !m.no_effect());
+}
+
+/// M3-2: a GARCH whose optimum lies on the stationarity face, `α + β = 1 −
+/// 10⁻⁴`, is stepped from at its first try: the face is a constraint the
+/// set holds at every step, not a hypothesis its rows must reject, so the
+/// gate reads the uncertainty along it. Held to `SE(P) ≤ 2 (1 − P)` it
+/// needed `SE(P) ≤ 2·10⁻⁴`, about two million rows, and waited for good as
+/// `not_identified` (the repo's cached BTC one-minute returns put their
+/// optimum there).
+#[test]
+fn m3_2_a_start_on_the_stationarity_face_is_stepped_from() {
+    let mut on_face = 0;
+    for seed in 0..6u64 {
+        let c = GarchCfg {
+            warm_rows: 2000,
+            ..one(GarchVol::Garch, GarchDist::Normal)
+        };
+        let ys = gjr_series([0.01, 0.115, 0.0, 0.884_95], 2010, 70 + seed, 1.0);
+        let rows: Vec<[f64; 2]> = ys[..2000].iter().map(|&e| [e, 1.0]).collect();
+        let v = super::fit::mean_square(&rows);
+        let got = super::fit::fit(
+            GarchVol::Garch,
+            GarchDist::Normal,
+            false,
+            0,
+            &rows,
+            &[],
+            super::fit::backcast(&rows),
+            v,
+        )
+        .unwrap();
+        let p = got.theta[1] + got.theta[2];
+        if (p - (1.0 - 1e-4)).abs() > 1e-9 {
+            continue;
+        }
+        on_face += 1;
+        assert!(
+            got.sound && got.lr > 13.8,
+            "{seed}: {:?} {}",
+            got.theta,
+            got.lr
+        );
+        let mut m = Garch::new(c).unwrap();
+        let out = run1(&mut m, &ys);
+        assert!(m.started()[0], "{seed}: {:?}", m.start_report());
+        assert_eq!(m.start_report()[0], (0, true), "{seed}");
+        assert!(out[2000].is_finite(), "{seed}");
     }
-    assert_eq!(m.start_report()[0], (2, false));
+    assert!(on_face >= 2, "{on_face} of 6 fits on the face");
+}
+
+/// M3-2: the covariance on a face is the constrained estimator's,
+/// `H⁻¹ − H⁻¹ Aᵀ (A H⁻¹ Aᵀ)⁻¹ A H⁻¹` with `A` the active rows, read here
+/// from faer's LU (`crate::oracle`), which shares no arithmetic with the
+/// Gram-Schmidt basis and Cholesky [`super::fit::face_cov`] runs; whatever
+/// the units of `ω`. A coordinate the face fixes has no spread.
+#[test]
+fn m3_2_the_covariance_on_a_face_is_the_constrained_estimators() {
+    use super::fit::{face_cov, garch_set};
+    let h0 = [
+        4.0, 1.0, 0.5, //
+        1.0, 3.0, 0.2, //
+        0.5, 0.2, 2.0,
+    ];
+    for unit in [1e-8, 1.0, 1e6] {
+        // ω in its units: H in (ω, α, β) scales by 1/unit on ω's row and column
+        let d = [1.0 / unit, 1.0, 1.0];
+        let h: Vec<f64> = (0..9).map(|i| h0[i] * d[i / 3] * d[i % 3]).collect();
+        let units = [unit, 1.0, 1.0];
+        let set = garch_set(1e-6 * unit);
+        for (theta, rows) in [
+            // inside: (scale H)⁻¹
+            (vec![0.3 * unit, 0.1, 0.8], vec![]),
+            // on the stationarity face
+            (
+                vec![0.3 * unit, 0.12, 1.0 - 1e-4 - 0.12],
+                vec![vec![0.0, -1.0, -1.0]],
+            ),
+            // on α's bound
+            (vec![0.3 * unit, 0.0, 0.9], vec![vec![0.0, 1.0, 0.0]]),
+            // on both: β alone moves, and not at all
+            (
+                vec![0.3 * unit, 0.0, 1.0 - 1e-4],
+                vec![vec![0.0, 1.0, 0.0], vec![0.0, -1.0, -1.0]],
+            ),
+        ] {
+            let scale = 2.0;
+            let got = face_cov(&h, 3, scale, &set, &theta, &units).unwrap();
+            let sh: Vec<f64> = h.iter().map(|v| v * scale).collect();
+            let hinv = crate::oracle::inverse(&sh);
+            let mut want = hinv.clone();
+            if !rows.is_empty() {
+                let r = rows.len();
+                // A H⁻¹ (r × 3) and A H⁻¹ Aᵀ (r × r)
+                let ah: Vec<f64> = (0..r * 3)
+                    .map(|q| (0..3).map(|j| rows[q / 3][j] * hinv[j * 3 + q % 3]).sum())
+                    .collect();
+                let aha: Vec<f64> = (0..r * r)
+                    .map(|q| (0..3).map(|j| ah[(q / r) * 3 + j] * rows[q % r][j]).sum())
+                    .collect();
+                // (A H⁻¹ Aᵀ)⁻¹ A H⁻¹, column by column
+                let x = crate::oracle::solve_columns(&aha, &ah, 3);
+                for i in 0..3 {
+                    for j in 0..3 {
+                        want[i * 3 + j] -=
+                            (0..r).map(|q| ah[q * 3 + i] * x[q * 3 + j]).sum::<f64>();
+                    }
+                }
+            }
+            for i in 0..3 {
+                for j in 0..3 {
+                    let size = (want[i * 3 + i] * want[j * 3 + j]).abs().sqrt().max(1e-300);
+                    assert!(
+                        (got[i * 3 + j] - want[i * 3 + j]).abs()
+                            <= 1e-12
+                                * size.max(
+                                    hinv[i * 3 + i].abs().sqrt() * hinv[j * 3 + j].abs().sqrt()
+                                ),
+                        "{unit:e} {theta:?} ({i}, {j}): {} against {}",
+                        got[i * 3 + j],
+                        want[i * 3 + j]
+                    );
+                }
+            }
+        }
+    }
 }
