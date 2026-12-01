@@ -8,8 +8,8 @@
 //! q_p,t  = D_t.quantile(p)        read before the row (out of sample)
 //! es_p,t = D_t.tail_mean(p)       the same digest's centroids past the
 //!                                 level, the boundary one split: the lower
-//!                                 tail below 0.5, the upper above it (0.5
-//!                                 is refused)
+//!                                 tail below 0.5, the upper at and above
+//!                                 it (the median's, by that convention)
 //! D_t   <- D_t + (y, w)           a row of weight w > 0 with y present
 //! W_t   <- W_t + w,   S_t <- S_t + w^2
 //! ```
@@ -27,15 +27,16 @@
 //! level is reported where
 //!
 //! ```text
-//! p (n_t + 1) >= 1   and   (1 - p) (n_t + 1) >= 1
+//! p (n_t + 1) >= 1   and   p (n_t + 1) <= n_t
 //! ```
 //!
 //! and withheld otherwise, as NaN, with its tail mean (a tail whose level
 //! is not identified holds no row in expectation), for the stream to name
 //! ([`TDigestModel::beyond_sample`]). The rule is the condition itself, at
 //! every sample size; no count of rows is fixed. Levels of 0.25 and 0.75 are
-//! reported from the 3rd row of equal weight, 0.05 and 0.95 from the 19th,
-//! 0.01 and 0.99 from the 99th.
+//! identified by 3 rows of equal weight, so reported from the fourth row,
+//! which reads them; 0.05 and 0.95 by 19, from the twentieth; 0.01 and 0.99
+//! by 99, from the hundredth.
 //!
 //! **The weight.** `n_eff` is every learned row's weight, with no decay (a
 //! digest never forgets), before the row: the shared weight; each target's
@@ -77,9 +78,12 @@ impl TDigestModelCfg {
     /// The most bytes the state can hold: each target's fullest digest and
     /// its two sums, and the header.
     pub fn max_bytes(&self) -> u64 {
-        std::mem::size_of::<TDigestModel>() as u64
-            + self.n_targets as u64 * (TDigest::max_bytes(self.compression) + 16)
-            + 8 * self.levels.len() as u64
+        (std::mem::size_of::<TDigestModel>() as u64)
+            .saturating_add(
+                (self.n_targets as u64)
+                    .saturating_mul(TDigest::max_bytes(self.compression).saturating_add(16)),
+            )
+            .saturating_add((self.levels.len() as u64).saturating_mul(8))
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -105,14 +109,6 @@ impl TDigestModelCfg {
                  as a quantile. Give levels strictly between 0 and 1."
             ));
         }
-        if self.levels.contains(&0.5) {
-            return Err(
-                "tdigest: quantiles lists 0.5, whose tail is neither the lower nor the upper, \
-                 so its expected shortfall has no side. Give a level below or above 0.5, such \
-                 as 0.49 or 0.51; the median itself is the level a tail's mean is not taken at."
-                    .into(),
-            );
-        }
         for (i, p) in self.levels.iter().enumerate() {
             if self.levels[..i].iter().any(|q| q.to_bits() == p.to_bits()) {
                 return Err(format!(
@@ -120,6 +116,26 @@ impl TDigestModelCfg {
                      List each level once."
                 ));
             }
+        }
+        // A level the compression cannot resolve once the stream is long:
+        // its rank in the outer half of the end centroid, read as a line to
+        // the smallest or largest row (review 584, M21-3). What the
+        // settings alone decide is checked at the call.
+        let edge = TDigest::resolved_from(self.compression);
+        if let Some(&p) = self.levels.iter().find(|&&p| p.min(1.0 - p) < edge) {
+            let side = p.min(1.0 - p);
+            let mut need = (std::f64::consts::PI / (2.0 * side).sqrt().asin()).ceil();
+            while TDigest::resolved_from(need) > side {
+                need += 1.0;
+            }
+            return Err(format!(
+                "tdigest: at compression {} the outer centroid may hold {:.3e} of the rows, so \
+                 the level {p} falls in its outer half once the stream is long, where the read \
+                 is a straight line to the smallest or largest row seen, not the level. Raise \
+                 compression to at least {need}, or read a level nearer the middle.",
+                self.compression,
+                2.0 * edge
+            ));
         }
         check_max_state_bytes("tdigest", self.max_state_bytes)?;
         let (most, cap) = (self.max_bytes(), self.cap());
@@ -151,9 +167,28 @@ pub struct TDigestModel {
 
 /// Whether level `p` is identified by `n` rows of equal weight: within the
 /// plotting positions of the smallest and largest, `1/(n+1)` and
-/// `n/(n+1)` (the module's rule).
+/// `n/(n+1)` (the module's rule). The upper edge is tested as
+/// `p (n + 1) <= n`, never forming `1 - p`, whose rounding read a level one
+/// row later than its mirror (`1 - 0.9` is `0.09999999999999998`: 0.1 from
+/// the 9th row and 0.9 from the 10th; review 584, M21-9).
 pub fn level_identified(p: f64, n: f64) -> bool {
-    p * (n + 1.0) >= 1.0 && (1.0 - p) * (n + 1.0) >= 1.0
+    let at = p * (n + 1.0);
+    at >= 1.0 && at <= n
+}
+
+/// The fewest rows of equal weight that identify level `p`
+/// ([`level_identified`]): what a row window must hold, since Kish's size
+/// of its rows is at most their count (Cauchy-Schwarz).
+pub fn rows_to_identify(p: f64) -> usize {
+    let side = p.min(1.0 - p);
+    let mut n = (1.0 / side).ceil().max(2.0) as usize - 1;
+    while !level_identified(p, n as f64) {
+        n += 1;
+    }
+    while n > 1 && level_identified(p, (n - 1) as f64) {
+        n -= 1;
+    }
+    n
 }
 
 impl TDigestModel {

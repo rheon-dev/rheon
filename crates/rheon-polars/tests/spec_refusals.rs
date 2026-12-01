@@ -1466,7 +1466,7 @@ fn a_dcc_past_its_state_cap_or_its_forms_is_refused() {
 
 /// `tdigest` (task 544): the defaults build, compression 100 and 200 build,
 /// a level not strictly inside (0, 1) or listed twice is refused, a decay
-/// is refused naming the windowed DDSketch, and features, a compression
+/// is refused naming the `ddsketch` spec, and features, a compression
 /// under its floor of 10 and a state past `max_state_bytes` are refused by name.
 #[test]
 fn a_tdigest_spec_builds_or_is_refused_by_name() {
@@ -1510,9 +1510,13 @@ fn a_tdigest_spec_builds_or_is_refused_by_name() {
         &spec(r#"{"type": "tdigest", "quantiles": [0.25, 0.25]}"#),
         &["lists 0.25 twice"],
     );
+    // The median is taken, its tail the upper by convention.
+    accepted(&spec(r#"{"type": "tdigest", "quantiles": [0.05, 0.5]}"#));
+    // A level the default compression cannot resolve, naming the one that
+    // does.
     refused(
-        &spec(r#"{"type": "tdigest", "quantiles": [0.05, 0.5]}"#),
-        &["quantiles lists 0.5", "neither the lower nor the upper"],
+        &spec(r#"{"type": "tdigest", "quantiles": [0.0001]}"#),
+        &["falls in its outer half", "at least 223"],
     );
     accepted(&spec(
         r#"{"type": "tdigest", "quantiles": [0.4999, 0.5001]}"#,
@@ -1531,8 +1535,8 @@ fn a_tdigest_spec_builds_or_is_refused_by_name() {
                     "targets": ["a"], "features": [], {decay}}}"#
             ),
             &[
-                &format!("{key} does not apply to tdigest, whose merging digest"),
-                "the windowed DDSketch (ewm_quantile with a window_size)",
+                &format!("{key} does not apply to tdigest. The t-digest here never forgets"),
+                "use rheon.spec.ddsketch with half_life, lam, window_rows or window_size",
             ],
         );
     }
@@ -1589,9 +1593,14 @@ fn a_ddsketch_spec_builds_or_is_refused_by_name() {
             &["relative_accuracy must be at least"],
         );
     }
+    // The fewest rows that identify 0.25 (3), and one fewer refused.
     accepted(&spec(
-        r#"{"type": "ddsketch", "quantiles": [0.25], "window_rows": 1}"#,
+        r#"{"type": "ddsketch", "quantiles": [0.25], "window_rows": 3}"#,
     ));
+    refused(
+        &spec(r#"{"type": "ddsketch", "quantiles": [0.25], "window_rows": 2}"#),
+        &["can never report the level 0.25", "at least 3 rows"],
+    );
     accepted(&spec(
         r#"{"type": "ddsketch", "quantiles": [0.25], "window_size": 10, "closed": "both"}"#,
     ));
@@ -1617,7 +1626,6 @@ fn a_ddsketch_spec_builds_or_is_refused_by_name() {
     for (quantiles, says) in [
         ("[0.25, 1.0]", "above 0 and below 1"),
         ("[0.25, 0.25]", "lists 0.25 twice"),
-        ("[0.05, 0.5]", "quantiles lists 0.5"),
         ("[]", "at least one level"),
     ] {
         refused(

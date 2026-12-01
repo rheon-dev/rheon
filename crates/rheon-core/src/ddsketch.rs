@@ -48,8 +48,12 @@
 use serde::{Deserialize, Serialize};
 
 /// The default relative accuracy, `tanh(1/128)`: `gamma = e^(1/64)`, 64
-/// buckets to a factor of `e`, so `|value(key(x)) - x| <= 0.78% x`.
-pub const DDSKETCH_RELATIVE_ACCURACY: f64 = 0.007_812_341_060_101_111;
+/// buckets to a factor of `e`, so `|value(key(x)) - x| <= 0.78% x`. The one
+/// definition: `ewm_quantile`'s, which the bank's default reads, and the
+/// value the Python builder takes from here rather than computing
+/// `math.tanh` with the platform's library (the literal here was 1.94e-12
+/// above `tanh(1/128)`; review 584, M21-11).
+pub const DDSKETCH_RELATIVE_ACCURACY: f64 = crate::EW_QUANTILE_ALPHA;
 
 /// The smallest `relative_accuracy` taken: below it a key past `2^29` in magnitude
 /// would not fit the 32 bits a window's ring keeps a key in.
@@ -246,10 +250,13 @@ impl Store {
         self.keys.is_empty()
     }
 
-    /// The bytes a bucket takes: its key and weight, and a count under a
-    /// window.
+    /// The bytes a bucket holds: its key and weight, a count under a
+    /// window, and the representative a read takes, which is not state but
+    /// is memory held as long as the bucket (review 584, M21-12: at the
+    /// 256 KB cap an unwindowed target held about 21,000 buckets and
+    /// 170 KB the count never saw).
     pub fn bucket_bytes(counted: bool) -> u64 {
-        if counted { 16 } else { 12 }
+        if counted { 24 } else { 20 }
     }
 
     /// The bytes the buckets take.
@@ -480,6 +487,34 @@ impl DdSketch {
         }
     }
 
+    /// The weight `slot` holds: its bucket's, or the zero count's; 0 where
+    /// no bucket is held.
+    pub fn weight_at(&self, slot: Slot) -> f64 {
+        let of = |st: &Store, k: i32| st.keys.binary_search(&k).map_or(0.0, |i| st.w[i]);
+        match slot {
+            Slot::Pos(k) => of(&self.pos, k),
+            Slot::Neg(k) => of(&self.neg, k),
+            Slot::Zero => self.zero_w,
+        }
+    }
+
+    /// The rows `slot` holds under a window: its bucket's count, or the
+    /// zero count's; 0 where no bucket is held.
+    pub fn rows_at(&self, slot: Slot) -> u64 {
+        let of = |st: &Store, k: i32| {
+            st.keys
+                .binary_search(&k)
+                .ok()
+                .and_then(|i| st.n.get(i))
+                .map_or(0, |&n| u64::from(n))
+        };
+        match slot {
+            Slot::Pos(k) => of(&self.pos, k),
+            Slot::Neg(k) => of(&self.neg, k),
+            Slot::Zero => self.zero_n,
+        }
+    }
+
     /// Take a row of weight `w` out of `slot` (a windowed sketch).
     pub fn remove(&mut self, slot: Slot, w: f64) {
         match slot {
@@ -527,7 +562,7 @@ impl DdSketch {
     }
 
     /// The quantile and the tail mean at each of `levels` (each in (0, 1);
-    /// 0.5, whose tail has no side, reads the upper), `None` while the
+    /// 0.5, the median, reads the upper by convention), `None` while the
     /// sketch is empty: the module's reads.
     ///
     /// The quantile at `p` is the representative of the first bucket, in

@@ -128,6 +128,31 @@ fn tdigest_recovers_from_bounded_extremes() {
 #[test]
 fn ddsketch_recovers_from_bounded_extremes() {
     stays_finite_over(&bounded_script(2), || DdSketchModel::new(ddsketch_cfg()).unwrap());
+    // The forms that forget are the ones this contract is about: a row
+    // window and a clock window take the extremes out row by row (a weight
+    // that dominated its window took the others' low bits with it until the
+    // window's sums were taken again from its ring; review 584, M21-1 and
+    // M21-13), and the decayed form rounds them away.
+    for cfg in [
+        DdSketchModelCfg {
+            window_rows: Some(20),
+            ..ddsketch_cfg()
+        },
+        DdSketchModelCfg {
+            window_clock: Some(12.5),
+            ..ddsketch_cfg()
+        },
+        DdSketchModelCfg {
+            decay: Decay::Halflife(20.0),
+            ..ddsketch_cfg()
+        },
+    ] {
+        recovers_from_bounded_extremes(
+            move || DdSketchModel::new(cfg.clone()).unwrap(),
+            2,
+            Recovery::TwinWithheld(1e-6),
+        );
+    }
 }
 
 #[test]

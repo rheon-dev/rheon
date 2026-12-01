@@ -53,10 +53,11 @@
 //!
 //! P² has no error bound: the markers are a heuristic, and nothing limits
 //! how far `q_3` strays from the quantile on a stream that is not
-//! stationary. It never forgets a row, so it takes no span: a spec that
-//! gives it a half-life, a window or another span is refused when it is
-//! built ([`PSquared::check_no_span`]), naming the windowed DDSketch as the
-//! quantile that forgets. Its state is fixed by the levels: per level the
+//! stationary, and it never forgets a row. No spec reaches it: the
+//! `tdigest` and `ddsketch` kinds dominate it here (an error bound, weights,
+//! forgetting), so it is kept out of the public surface, for the comparison
+//! with river's `stats.Quantile` alone (review 584, M21-24). Its state is
+//! fixed by the levels: per level the
 //! 15 numbers above (`p` aside, 128 bytes), and up to five values before the
 //! sixth arrives.
 
@@ -200,21 +201,6 @@ impl PSquared {
     pub fn update_weighted(&mut self, x: f64, w: f64) {
         if w > 0.0 {
             self.update(x);
-        }
-    }
-
-    /// Refuse a span given to P², which never forgets a row: `given` names
-    /// the span's field as the spec wrote it (`half_life`, `window_size`, a
-    /// rows-or-clock span), or `None` when the spec gives none.
-    pub fn check_no_span(given: Option<&str>) -> Result<(), String> {
-        match given {
-            None => Ok(()),
-            Some(field) => Err(format!(
-                "PSquared: {field} is not allowed. P-squared never forgets a row, so it takes no \
-                 span, half-life or window. For a quantile that forgets, use the windowed \
-                 DDSketch (ewm_quantile with a window_size), whose buckets drop a row as it \
-                 leaves the window."
-            )),
         }
     }
 

@@ -1849,9 +1849,10 @@ fn tdigest_quantiles(
     Ok(est.quantiles(&levels))
 }
 
-/// The merging t-digest's centroids `(mean, weight)` after `values` (each of
-/// weight 1) at `compression`, the buffer merged in: what the partial-mass
-/// tail mean is read from, for the definition test.
+/// What the merging t-digest reads after `values` (each of weight 1) at
+/// `compression`, as `(mean, weight)`: the rows themselves before the first
+/// merge, the centroids with the buffer merged into a copy after it. What
+/// the partial-mass tail mean is read from, for the definition test.
 #[pyfunction]
 fn tdigest_centroids(values: Vec<f64>, compression: f64) -> PyResult<Vec<(f64, f64)>> {
     let mut est =
@@ -1859,12 +1860,12 @@ fn tdigest_centroids(values: Vec<f64>, compression: f64) -> PyResult<Vec<(f64, f
     for v in values {
         est.update(v, 1.0);
     }
-    Ok(est.settled())
+    Ok(est.read_points())
 }
 
 /// The merging t-digest's tail mean (expected shortfall) at each of
 /// `levels` after `values` (each of weight 1) at `compression`, the lower
-/// tail below a level of 0.5 and the upper above it: the core's digest
+/// tail below a level of 0.5 and the upper at or above it: the core's digest
 /// itself, which the agreement test with the `tdigest` package's trimmed
 /// mean and the exact tail mean reads.
 #[pyfunction]
@@ -2341,6 +2342,11 @@ fn special_cm_eb_chunk(
 
 #[pymodule]
 fn _rheon(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    // The `ddsketch` builder's default, from its one definition.
+    m.add(
+        "DDSKETCH_RELATIVE_ACCURACY",
+        rheon_polars::rheon_core::DDSKETCH_RELATIVE_ACCURACY,
+    )?;
     m.add_class::<PyModelBank>()?;
     m.add_class::<PyArrowStruct>()?;
     m.add_class::<PyRefreshTime>()?;

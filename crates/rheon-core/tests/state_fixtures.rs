@@ -2838,6 +2838,43 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     for key in ["head", "tried", "since", "dropped"] {
         assert!(stage(key) > 0, "dcc_bound: {key} is 0");
     }
+    // Every form of `ddsketch`'s layout (review 584, M21-15): a zero count
+    // and its rows, a ring holding an absent target's code and a zero's, and
+    // a clock window that keeps its edge under a cap its rows passed, the
+    // overrun and the warning in the state.
+    let ddsketch = |name: &str| {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture"));
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    {
+        let name = "ddsketch_rows";
+        let v = ddsketch(name);
+        let codes: Vec<i64> = at(&v, &["model", "DdSketch", "ring", "codes"])
+            .and_then(rmpv::Value::as_array)
+            .expect("a ring")
+            .iter()
+            .filter_map(rmpv::Value::as_i64)
+            .collect();
+        assert!(codes.contains(&3), "{name}: no absent target's code");
+        assert!(codes.contains(&2), "{name}: no zero's code");
+        let zero =
+            at(&v, &["model", "DdSketch", "sketches", "0", "zero_n"]).and_then(rmpv::Value::as_u64);
+        assert!(zero.is_some_and(|n| n > 0), "{name}: zero_n {zero:?}");
+        assert!(held(at(&v, &["model", "DdSketch", "sketches", "0", "zero_w"]).unwrap()) > 0);
+    }
+    let v = ddsketch("ddsketch_over");
+    let over = at(&v, &["model", "DdSketch", "over"]).expect("the overrun");
+    assert!(over.as_u64().is_some_and(|b| b > 1_480), "{over}");
+    let warned = at(&v, &["model", "DdSketch", "warned"]).and_then(rmpv::Value::as_bool);
+    assert_eq!(warned, Some(true));
+    let closed = at(&v, &["model", "DdSketch", "cfg", "closed"]).and_then(rmpv::Value::as_str);
+    assert_eq!(closed, Some("both"));
+    let cap =
+        at(&v, &["model", "DdSketch", "cfg", "max_state_bytes"]).and_then(rmpv::Value::as_u64);
+    assert_eq!(cap, Some(1_480));
     // A clock window's cap (task 499): the bytes of the row that would have
     // passed it, an integer, and the warning raised.
     let f = frozen::ALL

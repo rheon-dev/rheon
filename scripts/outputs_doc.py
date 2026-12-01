@@ -266,7 +266,8 @@ MEANING: dict[str, str] = {
     ),
     "es<level>_<t>": (
         "the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the "
-        "same sketch: the lower tail at a level below 0.5, the upper above it"
+        "same sketch: the lower tail at a level below 0.5, the upper at or above it (the "
+        "median's, by that convention)"
     ),
     "var_<h>_<t>": (
         "the variance of `<t>` `h - 1` rows past this one, horizon `h` of `forecast_rows`, from "
@@ -578,6 +579,10 @@ BOCPD_WARM = (
 
 #: A model whose meaning for a stem differs from `MEANING`'s.
 MEANING_BY_MODEL: dict[tuple[str, str], str] = {
+    ("tdigest", "q<level>_<t>"): (
+        "the quantile of `<t>` at `<level>` over the rows before this one, read from its digest "
+        "before the row is added"
+    ),
     ("dcc", "corr_<a>_<b>"): (
         "the pair's correlation given the rows before this one, from the DCC recursion, read "
         "before the row is learned"

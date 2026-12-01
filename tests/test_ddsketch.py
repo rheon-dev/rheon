@@ -92,12 +92,13 @@ def _store_dict(store: object) -> dict[int, float]:
 def _exact(xs: np.ndarray, ws: np.ndarray, p: float) -> tuple[float, float]:
     """numpy's ``inverted_cdf`` quantile over the weighted rows, and the
     partial-mass tail mean: the mass ``p W`` from the smallest at
-    ``p < 0.5``, ``(1 - p) W`` from the largest above it."""
+    ``p < 0.5``, ``(1 - p) W`` from the largest at or above it."""
     order = np.argsort(xs, kind="stable")
     x, w = xs[order], ws[order]
     total = w.sum()
-    cum = np.cumsum(w)
-    q = float(x[np.searchsorted(cum, p * total, side="left")])
+    # The library computes the quantile (review 584, M21-18); the tail mean
+    # has no library form and stays by hand.
+    q = float(np.quantile(xs, p, method="inverted_cdf", weights=ws))
 
     def tail(xv: np.ndarray, wv: np.ndarray, m: float) -> float:
         c = np.cumsum(wv)
@@ -274,10 +275,37 @@ class TestTheSpec:
         with pytest.raises(ValueError, match="above 0 and below 1"):
             rp.spec.ddsketch("d", targets=["y"], quantiles=[0.4, level])
 
-    def test_the_median_is_refused_by_name(self) -> None:
-        with pytest.raises(ValueError, match="quantiles lists 0.5"):
-            rp.spec.ddsketch("d", targets=["y"], quantiles=[0.05, 0.5])
-        rp.ModelBank([rp.spec.ddsketch("d", targets=["y"], quantiles=[0.4999, 0.5001])])
+    def test_the_median_is_read_and_its_tail_is_the_upper(self) -> None:
+        """Review 584, M21-6: 0.5 is the best identified level there is; its
+        tail is the upper one by convention, as ``DdSketch::reads`` has it."""
+        xs = np.arange(1.0, 11.0)
+        df = pl.DataFrame({"y": np.r_[xs, 0.0]})
+        out = rp.ModelBank([rp.spec.ddsketch("d", targets=["y"], quantiles=[0.5])]).fit_predict(df)
+        row = out["d"].struct.unnest().row(10, named=True)
+        q, es = _exact(xs, np.ones(10), 0.5)
+        assert row["q0.5_y"] == pytest.approx(q, rel=0.0079)
+        assert row["es0.5_y"] >= row["q0.5_y"]
+        assert row["es0.5_y"] == pytest.approx(es, rel=0.0079)
+
+    def test_a_row_window_too_short_for_a_level_is_refused(self) -> None:
+        """Review 584, M21-7: Kish's size of ``N`` rows is at most ``N``, so
+        under ``window_rows = 18`` the level 0.05 would be null on every row;
+        19 rows identify it."""
+        with pytest.raises(ValueError, match="at least 19 rows"):
+            rp.ModelBank([rp.spec.ddsketch("d", targets=["y"], quantiles=[0.05], window_rows=18)])
+        rp.ModelBank([rp.spec.ddsketch("d", targets=["y"], quantiles=[0.05], window_rows=19)])
+
+    @pytest.mark.parametrize(("low", "rows"), [(0.1, 9), (0.2, 4)])
+    def test_a_level_and_its_mirror_from_the_same_row(self, low: float, rows: int) -> None:
+        """Review 584, M21-9: ``1 - 0.9`` rounds below 0.1, and the upper edge
+        tested on it reported 0.9 a row after 0.1; both are read from the row
+        after ``rows`` rows."""
+        df = pl.DataFrame({"y": np.arange(1.0, 13.0)})
+        spec = rp.spec.ddsketch("d", targets=["y"], quantiles=[low, 1.0 - low])
+        out = rp.ModelBank([spec]).fit_predict(df)["d"].struct.unnest()
+        for name in out.columns[:2]:
+            assert out[name][rows - 1] is None, name
+            assert out[name][rows] is not None, name
 
     def test_a_level_twice_is_refused(self) -> None:
         with pytest.raises(ValueError, match="twice"):

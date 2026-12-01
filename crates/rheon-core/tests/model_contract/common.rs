@@ -301,8 +301,9 @@ const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch", "dist_fit"];
 /// does not decay; `rcov`, a block estimator; `seqtest`, an e-process that
 /// would not be one if it forgot; `garch`, whose recursion is per
 /// observation and whose estimator weighs every row it learned; `tdigest`,
-/// a merging digest that cannot take a row out again; `ddsketch`, whose
-/// decayed form is refused (a window is its form that forgets); `sarima`,
+/// a merging digest that cannot take a row out again; `ddsketch` as
+/// probed, its plain form (its windowed and decayed forms are held in
+/// `recovery_since_2_0.rs`); `sarima`,
 /// whose filter at fixed parameters weighs no row (decay is a weighted
 /// likelihood, not built). `probe_with` holds them to the sum where
 /// it holds every other model to rule 8's decayed recursion, so a model

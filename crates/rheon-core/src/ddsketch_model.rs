@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! q_p,t  = D_t.quantile(p)        read before the row (out of sample)
-//! es_p,t = D_t.tail_mean(p)       the lower tail below 0.5, the upper above
+//! es_p,t = D_t.tail_mean(p)       the lower tail below 0.5, the upper at and above
 //! D_t   <- D_t + (y, w)           a row of weight w > 0 with y present
 //! W_t   <- W_t + w,   S_t <- S_t + w^2
 //! ```
@@ -27,7 +27,10 @@
 //! ring keeps each row's weight and, per target, its bucket (32 bits: the
 //! key and a tag, [`crate::ddsketch::Slot::code`]); a row leaving takes its
 //! weight out of its bucket, and a bucket whose rows have all left is
-//! exactly 0, so the sketch is the one built from the rows left. A clock
+//! exactly 0, so the sketch is the one built from the rows left, within the
+//! rounding of each add and subtract since a bucket was last empty. Where a
+//! row leaving outweighs what stays of a sum by `2^20` the sums are taken
+//! again from the ring ([`DdSketchModel::pop_oldest`]). A clock
 //! window's rows leave at the first row at or after the one they age out
 //! on, before that row's read. Under a window `n_eff`, `W_t` and `S_t` are
 //! the window's, the rows the row reads (hard rule 8), and a target's sums
@@ -55,16 +58,18 @@
 //! **When a level is withheld.** As `tdigest`'s
 //! ([`crate::tdigest_model::level_identified`]): with Kish's effective size
 //! `n_t = W_t^2 / S_t`, a level is reported where `p (n_t + 1) >= 1` and
-//! `(1 - p) (n_t + 1) >= 1`, else it and its tail mean are NaN and the
-//! stream names the reason.
+//! `p (n_t + 1) <= n_t`, else it and its tail mean are NaN and the stream
+//! names the reason. A row window too short to identify a level ever is
+//! refused at the call. The median's tail is the upper one, by convention.
 //!
 //! **A row of weight 0** learns nothing and counts in no clock (hard rule
 //! 9): it is read as any row is, from the window as it would stand at the
 //! row, and changes nothing.
 //!
 //! **State.** Per target its live buckets in two stores, a 32-bit key and
-//! an `f64` weight each (and a `u32` row count under a window), 12 or 16
-//! bytes, and three numbers; a row window `N (8 + 4 m)` bytes for `m`
+//! an `f64` weight each (and a `u32` row count under a window), and the
+//! `f64` representative a read takes, 20 or 24 bytes held a bucket, and
+//! three numbers; a row window `N (8 + 4 m)` bytes for `m`
 //! targets, checked at the call; a clock window a stamp more a row. The
 //! buckets are the data's distinct ones, so the bytes are
 //! checked as the rows go in: the first row to take the state past half of
@@ -81,6 +86,21 @@ use crate::ddsketch::{DdSketch, Mapping, Slot};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::tdigest_model::level_identified;
 use crate::{Decay, WindowClosed};
+
+/// How far a row leaving a window may outweigh what stays of a sum before
+/// the sum is taken again from the ring: `2^20`, past which the
+/// subtraction leaves fewer than `52 - 20` of the remainder's bits.
+const CANCELS: f64 = 1_048_576.0;
+
+/// Whether taking `part` out of the running sum `whole` cancels past
+/// [`CANCELS`]: the remainder is that much smaller than what left, or the
+/// subtraction leaves nothing at all of a sum that still holds rows.
+fn cancels(part: f64, whole: f64) -> bool {
+    matches!(
+        part.partial_cmp(&(CANCELS * (whole - part))),
+        Some(std::cmp::Ordering::Greater) | None
+    )
+}
 
 /// The settings of a [`DdSketchModel`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,18 +151,25 @@ impl DdSketchModelCfg {
         } else {
             0
         };
-        8 + 4 * self.n_targets as u64 + stamp
+        (self.n_targets as u64)
+            .saturating_mul(4)
+            .saturating_add(8 + stamp)
     }
 
     /// The bytes the settings fix: the header, three numbers a target, the
     /// levels, and a row window's ring at its fullest.
     pub fn fixed_bytes(&self) -> u64 {
-        std::mem::size_of::<DdSketchModel>() as u64
-            + self.n_targets as u64 * (std::mem::size_of::<DdSketch>() as u64 + 32)
-            + 8 * self.levels.len() as u64
-            + self
-                .window_rows
-                .map_or(0, |n| n as u64 * self.ring_row_bytes())
+        // Saturating: a `window_rows` of `2^60` over two targets wrapped the
+        // ring to 0 bytes and passed the cap (review 584, M21-5).
+        (std::mem::size_of::<DdSketchModel>() as u64)
+            .saturating_add(
+                (self.n_targets as u64).saturating_mul(std::mem::size_of::<DdSketch>() as u64 + 32),
+            )
+            .saturating_add((self.levels.len() as u64).saturating_mul(8))
+            .saturating_add(
+                self.window_rows
+                    .map_or(0, |n| (n as u64).saturating_mul(self.ring_row_bytes())),
+            )
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -167,14 +194,6 @@ impl DdSketchModelCfg {
                  level of 0 or 1 is the smallest or largest row, which no sample identifies \
                  as a quantile. Give levels strictly between 0 and 1."
             ));
-        }
-        if self.levels.contains(&0.5) {
-            return Err(
-                "ddsketch: quantiles lists 0.5, whose tail is neither the lower nor the upper, \
-                 so its expected shortfall has no side. Give a level below or above 0.5, such \
-                 as 0.49 or 0.51; the median itself is the level a tail's mean is not taken at."
-                    .into(),
-            );
         }
         for (i, p) in self.levels.iter().enumerate() {
             if self.levels[..i].iter().any(|q| q.to_bits() == p.to_bits()) {
@@ -213,6 +232,25 @@ impl DdSketchModelCfg {
                  rows the window keeps."
                     .into(),
             );
+        }
+        // Kish's size of a row window's rows is at most their count, so a
+        // level its rows can never identify would be null on every row of
+        // every stream: a mistake the settings alone decide (review 584,
+        // M21-7). A clock window's rows are the data's, so it keeps the
+        // per-row rule.
+        if let Some(n) = self.window_rows
+            && let Some(&p) = self
+                .levels
+                .iter()
+                .find(|&&p| !level_identified(p, n as f64))
+        {
+            return Err(format!(
+                "ddsketch: window_rows = {n} can never report the level {p}: a sample of {n} \
+                 rows identifies a level only within the plotting positions of its smallest \
+                 and largest, 1/(n + 1) and n/(n + 1). Keep at least {} rows, or drop the \
+                 level.",
+                crate::tdigest_model::rows_to_identify(p)
+            ));
         }
         if let Some(d) = self.window_clock
             && !(d > 0.0 && d.is_finite())
@@ -349,6 +387,26 @@ impl DdSketchModel {
         })
     }
 
+    /// [`Self::beyond_sample`] for a row at `stamp`, from the window as it
+    /// will stand at the row: a clock window takes out the rows that have
+    /// aged past it at the row's stamp inside the step, before the read, so
+    /// the state as the last row left it holds more rows than the read sees,
+    /// and a level it identifies may be one the row's read does not (rows 13
+    /// apart under a window of 25: two rows held, one read; review 584,
+    /// M21-2). As [`Self::predict_at`] keys it; without a clock window, or
+    /// on the row clock, the state as it stands.
+    pub fn beyond_sample_at(&self, stamp: Stamp) -> bool {
+        if self.cfg.window_clock.is_none() || self.clock.on_rows {
+            return self.beyond_sample();
+        }
+        if self.oldest_has_left(stamp) {
+            let mut at = self.clone();
+            at.trim(stamp);
+            return at.beyond_sample();
+        }
+        self.beyond_sample()
+    }
+
     /// The bytes the state holds now.
     pub fn bytes(&self) -> u64 {
         let counted = self.cfg.windowed();
@@ -481,6 +539,15 @@ impl DdSketchModel {
     }
 
     /// Take the oldest row out of the window and the sketches.
+    ///
+    /// The sums are kept by subtraction, exact only while no operand has
+    /// absorbed another's bits: a weight that dominates the rest took their
+    /// low bits into its own when it came, and takes them with it when it
+    /// leaves (one row of `1e9` among unit weights left `S_t` at 0 for good;
+    /// review 584, M21-1). Where the row leaving outweighs what stays by
+    /// [`CANCELS`] -- the condition itself, not a count of rows -- that
+    /// target's sums, its sketch, and the shared weight are taken again
+    /// from the ring, which holds every row's weight and slot.
     fn pop_oldest(&mut self) {
         let m = self.cfg.n_targets;
         let ring = self.ring.as_mut().expect("windowed");
@@ -488,26 +555,61 @@ impl DdSketchModel {
             return;
         };
         ring.stamp.pop_front();
+        let mut again = Vec::new();
         for j in 0..m {
             let code = ring.codes.pop_front().expect("a code a target");
             let Some(slot) = Slot::decode(code) else {
                 continue;
             };
+            let bucket = self.sketches[j].weight_at(slot);
             self.sketches[j].remove(slot, w);
             self.target_n[j] -= 1;
             if self.target_n[j] == 0 {
                 self.target_w[j] = 0.0;
                 self.target_w2[j] = 0.0;
             } else {
-                self.target_w[j] = (self.target_w[j] - w).max(0.0);
-                self.target_w2[j] = (self.target_w2[j] - w * w).max(0.0);
+                let (tw, tw2) = (self.target_w[j], self.target_w2[j]);
+                self.target_w[j] = (tw - w).max(0.0);
+                self.target_w2[j] = (tw2 - w * w).max(0.0);
+                let bucket_left = self.sketches[j].weight_at(slot) > 0.0;
+                if cancels(w, tw) || cancels(w * w, tw2) || (bucket_left && cancels(w, bucket)) {
+                    again.push(j);
+                }
             }
         }
+        let shared = self.w_sum;
         self.w_sum = if ring.w.is_empty() {
             0.0
         } else {
-            (self.w_sum - w).max(0.0)
+            (shared - w).max(0.0)
         };
+        if !ring.w.is_empty() && cancels(w, shared) {
+            self.w_sum = ring.w.iter().sum();
+        }
+        for j in again {
+            self.sum_again(j);
+        }
+    }
+
+    /// Target `j`'s sums and sketch taken again from the ring's rows,
+    /// oldest first, as the rows went in.
+    fn sum_again(&mut self, j: usize) {
+        let m = self.cfg.n_targets;
+        let ring = self.ring.as_ref().expect("windowed");
+        let mut sketch = DdSketch::default();
+        let (mut tw, mut tw2, mut n) = (0.0, 0.0, 0u64);
+        for (r, &w) in ring.w.iter().enumerate() {
+            if let Some(slot) = Slot::decode(ring.codes[r * m + j]) {
+                sketch.add(&self.map, slot, w, true);
+                tw += w;
+                tw2 += w * w;
+                n += 1;
+            }
+        }
+        self.sketches[j] = sketch;
+        self.target_w[j] = tw;
+        self.target_w2[j] = tw2;
+        self.target_n[j] = n;
     }
 
     /// Drop a clock window's rows that have left at `now`.
@@ -566,6 +668,30 @@ impl DdSketchModel {
                     })
             }
         };
+        // The ring's rows against the sketches they are in: each target's
+        // count, each bucket's and the zero count's. A state whose counts
+        // disagree loaded, and the first row to leave underflowed a count
+        // (review 584, M21-17).
+        let counts_agree = || {
+            let Some(r) = &self.ring else {
+                return true;
+            };
+            (0..n).all(|j| {
+                let mut tally = std::collections::BTreeMap::<i32, u64>::new();
+                for code in r.codes.iter().skip(j).step_by(n.max(1)) {
+                    if Slot::decode(*code).is_some() {
+                        *tally.entry(*code).or_insert(0) += 1;
+                    }
+                }
+                let sketch = &self.sketches[j];
+                let zero = u64::from(sketch.rows_at(Slot::Zero) > 0);
+                tally.values().sum::<u64>() == self.target_n[j]
+                    && tally.len() as u64 == sketch.buckets_len() as u64 + zero
+                    && tally.iter().all(|(&code, &count)| {
+                        Slot::decode(code).is_some_and(|slot| sketch.rows_at(slot) == count)
+                    })
+            })
+        };
         self.map.relative_accuracy().to_bits() == self.cfg.relative_accuracy.to_bits()
             && Mapping::new(self.cfg.relative_accuracy).is_ok_and(|m| m == self.map)
             && self.sketches.len() == n
@@ -574,6 +700,7 @@ impl DdSketchModel {
             && self.target_n.len() == n
             && ring
             && self.sketches.iter().all(|s| s.has_shape(counted))
+            && counts_agree()
             && self
                 .target_w
                 .iter()

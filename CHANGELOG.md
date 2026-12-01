@@ -43,6 +43,15 @@ model that only the new build has is listed as an addition and passes.
   `solve_failures`. Moves: `lasso.pred_*`, `lasso.resid_*`,
   `lasso.penalty_selected_*`, `lasso.coef`, `lasso.withheld_reason`.
 
+- **`tdigest` and `ddsketch` read what their settings resolve** (PLAN 584
+  M21): both take the level 0.5 (its tail the upper, by convention); a
+  `tdigest` level nearer 0 or 1 than `sin²(π/δ)/2` is refused, naming the
+  compression that resolves it, its tail mean's split centroid is held to
+  its side of the quantile, and its rows are read as themselves until the
+  first merge; a `ddsketch` row window too short to identify a level is
+  refused, and a row leaving that outweighs what stays has the window's sums
+  taken again from its ring. A level's upper edge reads `p (n + 1) <= n`.
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
@@ -1236,11 +1245,11 @@ model that only the new build has is listed as an addition and passes.
   rank error measured at most 2.0e-3 at compression 100 and 9.3e-4 at 200
   against exact ranks, and read within those tolerances of the `tdigest`
   package. A level is null until its rows identify it, `p (n + 1) >= 1` and
-  `(1 - p)(n + 1) >= 1` for Kish's effective size `n`, and
+  `p (n + 1) <= n` for Kish's effective size `n`, and
   `withheld_reason` names the new `level_beyond_sample` there. The state is
   bounded by the compression, refused at the call past `max_state_bytes`;
-  a `half_life`, `lam` or window is refused, naming the windowed DDSketch
-  (`ewm_quantile` with a `window_size`) as the quantile that forgets. The
+  a `half_life`, `lam` or window is refused, naming `rheon.spec.ddsketch`
+  as the quantile that forgets. The
   state file gains the variant `TDigest`, with no schema change (72 is
   unreleased).
 
