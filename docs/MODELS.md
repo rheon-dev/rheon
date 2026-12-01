@@ -4937,12 +4937,12 @@ Use `dcc` on a few return series whose correlations change with time, and
 rise after joint falls, when you want each pair's correlation forecast
 before the row arrives: a portfolio's risk, a hedge ratio, a pair's spread.
 Each series is standardized by its own GARCH(1,1) margin, as `garch` would
-fit it. A series whose margin's start finds no variance process on all
-the rows its cap holds, its likelihood ratio against a constant variance
-under its cut once its buffer is at its bound (a pegged rate, a monthly
-series), is a constant-variance margin: its residual is
-the return over the root of the mean of its squared returns before the row,
-and its own variance stays null, so the other pairs still report. If that
+fit it. Some series have no variance process to find: a pegged rate, a
+monthly series. When a margin's start finds none on all the rows its cap
+holds, its buffer at its bound, that series is a constant-variance margin.
+Its residual is the return over the root of the mean of its squared
+returns before the row. Its own variance stays null, and its pairs still
+report. If that
 margin later finds its process, the correlation starts afresh from that
 row, its start and all, so no fit or step reads a series standardized two
 ways; while every margin finds its process, nothing changes. The margins' start doubles adaptively from 64 rows by default and reports no
@@ -5031,18 +5031,18 @@ is withheld unless its likelihood-ratio statistic against constant correlation
 (`α = β = 0`, and `γ = 0`) at Kish's count reaches χ² at 0.999: 13.8 for DCC's
 two restrictions and 16.3 for ADCC's three. A passing fit is stepped from only
 at its optimum, with projected Newton gain at most `10⁻⁶` nats (including
-optima on a bound). Its parameters must be localized, read from the
-conservative Bollerslev–Wooldridge sandwich standard errors at Kish's count
-(`max(H⁻¹, H⁻¹ J H⁻¹)`, `J` the outer product of the rows' scores), so
-heavy-tailed innovations, whose scores vary more than the information says,
-wait for the rows they need: `alpha`, `beta` (and `δ γ` for ADCC) each
-within `1 / (4 √χ²₁(0.999)) ≈ 0.076` on their unit domain, the shock
-feedback `α + δ γ` told from 0 one-sided at 95% (`SE(ln(α + δ γ)) ≤ 1 /
-Φ⁻¹(0.95) ≈ 0.608`), and `SE(ln(1 − P)) ≤ 2`. The cut on the parameters is
-half the `α = 0.001` one a parameter's own estimate is read at, since the
-start is the point the recursion steps from: at that cut `garch`'s starts
-came on half the rows and its online estimate stayed two to seven times as
-far from the batch fit. The same checks decide every start: `warm_rows` and
+optima on a bound). Its parameters must be localized. Their standard errors
+are read from the conservative Bollerslev–Wooldridge sandwich at Kish's
+count, `max(H⁻¹, H⁻¹ J H⁻¹)` with `J` the outer product of the rows'
+scores. So heavy-tailed innovations, whose scores vary more than the
+information says, wait for the rows they need. `alpha`, `beta` (and `δ γ`
+for ADCC) must each be within `1 / (4 √χ²₁(0.999)) ≈ 0.076` on their unit
+domain. The shock feedback `α + δ γ` must be told from 0 one-sided at 95%,
+`SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608`, and `SE(ln(1 − P)) ≤ 2`. The
+cut on the parameters is half the `α = 0.001` one a parameter's own
+estimate is read at, since the start is the point the recursion steps
+from. At that cut `garch`'s starts came on half the rows, and its online
+estimate stayed two to seven times as far from the batch fit. The same checks decide every start: `warm_rows` and
 `warm_span` only place the first try. A start
 that fails any check keeps its rows and fits again once as many new rows
 have come as it held: twice its rows while `max_state_bytes` holds them,
@@ -5057,8 +5057,8 @@ times the rows that tell the recursion from a constant correlation.
 
 The state is `32 k² + 96` bytes for DCC and `48 k² + 144` for the
 asymmetric model, learned (`16 k² + 64` and `24 k² + 72` given), for `k`
-series, and the margins' 168 bytes a series and 17 for its
-constant-variance null. Each start's buffer adds its
+series. The margins add 168 bytes a series and 17 for its constant-variance
+null. Each start's buffer adds its
 own until it is fitted: 16 bytes a row a series for the margins', `8 (k +
 2)` a row for the correlation's, which a start that waits grows up to what
 `max_state_bytes` holds. A row
@@ -5184,8 +5184,8 @@ that many times. A row of weight 0 counts in no clock, and its return is in
 no product. A null return is that target's alone, and its products reach
 across the row to its last return. A gap past `gap_cap` or a session's
 edge decays the sums as any step of the clock does, but no product reaches
-across it: the returns before it are forgotten, and Lee and Mykland's
-window with them, so the first product of a session is of its own first
+across it. The returns before it are forgotten, and Lee and Mykland's
+window with them. So the first product of a session is of its own first
 two returns, as the papers' sums within a day are (`Σ_{j≥2}`), and the
 decay carries the days' sums. `session_gap="reset"` measures each session
 on its own.
@@ -5245,15 +5245,15 @@ lm_jump = 2 P(t_ν > c |lm|) < p_n   ν = 2 m / (π²/4 + π - 3)
 
 The paper's threshold `C_n + S_n β*` on `|lm|` is for a known `σ_i`: a
 per-row level `p_n` for a normal `c · lm`. Here `σ_i²` is a mean of `m`
-products (Kish's count of their weights), each with a relative variance of
+products (Kish's count of their weights). Each has a relative variance of
 `π²/4 + π - 3` about the volatility, adjacent products' covariance
-included, so `c · lm` is a Student's t of `ν` degrees of freedom
-(Satterthwaite) and the flag reads it at the same level. As `m` grows this
-is the paper's test. Read against the normal threshold from the second
-return on, a jump-free stream of 400 returns had a flag one time in four
-or five, and a window of `K = 10` flagged a quiet row at 260 times the
-level; at the t's threshold a stream of 400 is flagged about one time in a
-hundred, the test's 1%.
+included. So `c · lm` is a Student's t of `ν` degrees of freedom
+(Satterthwaite), and the flag reads it at the same level. As `m` grows this
+is the paper's test. Against the normal threshold from the second return
+on, a jump-free stream of 400 returns had a flag one time in four or five.
+A window of `K = 10` flagged a quiet row at 260 times the level. At the t's
+threshold a stream of 400 is flagged about one time in a hundred, the
+test's 1%.
 
 `lm_window_rows = K` takes `σ_i` from the target's `K - 1` returns before the row
 alone, the paper's window; without it, `σ_i` is read from the measures'
@@ -5338,10 +5338,10 @@ names its fields:
 - **A scale** (`scale = K`) on either: the term of the `K`-step returns
   at every row, divided by `K`, which averages it over the `K` offset grids.
   The sum of squares at two scales is what two-scale realized variance is
-  composed from: `sub_K - (n̄_K / n̄_J) sub_J`, `n̄_K = (n - K + 1) / K`,
-  with `n` the count of returns at unit weights without a decay; under
-  weights or a decay each term is a weighted sum, and `n` there is the
-  returns' weight `W`, as for the long-run variance above.
+  composed from: `sub_K - (n̄_K / n̄_J) sub_J`, `n̄_K = (n - K + 1) / K`.
+  There `n` is the count of returns at unit weights without a decay. Under
+  weights or a decay each term is a weighted sum, and `n` is the returns'
+  weight `W`, as for the long-run variance above.
 
 Each target reports `n_kish` beside its terms, the count of returns they are of:
 Kish's effective count `(Σ w)² / Σ w²` of their weights, decayed or in the
