@@ -1114,7 +1114,7 @@ fn best_fit(
     let mut best: Option<((Fit, bool), (bool, f64))> = None;
     let mut keep = |fit: (Fit, bool)| {
         let score = (identified(cfg, &fit.0), mean_loglik(cfg, &fit.0, xs, ws));
-        let better = |b: &(bool, f64)| score.0 > b.0 || (score.0 == b.0 && score.1 > b.1);
+        let better = |b: &(bool, f64)| (score.0 && !b.0) || (score.0 == b.0 && score.1 > b.1);
         if score.1.is_finite() && best.as_ref().is_none_or(|(_, b)| better(b)) {
             best = Some((fit, score));
         }
