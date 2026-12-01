@@ -203,7 +203,7 @@ pub(super) const PRODUCT_REL_VAR: f64 =
 /// `c |L|` against `t_ν` at the same level: `2 P(t_ν > c |L|) < p_n`,
 /// which is the paper's test as `m` grows.
 pub(super) fn lm_jump(l: f64, n: f64, m: f64, beta: f64) -> f64 {
-    if !l.is_finite() || n <= 1.0 || !(m > 0.0) {
+    if !l.is_finite() || n <= 1.0 || m.is_nan() || m <= 0.0 {
         return f64::NAN;
     }
     let c = (2.0 / std::f64::consts::PI).sqrt();
