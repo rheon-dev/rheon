@@ -3632,8 +3632,8 @@ infinite `d_clock`, also false): the `&&` returns false there either way"""
 file = "crates/rheon-core/src/lasso.rs"
 function = "<impl OnlineModel for Lasso>::step_into"
 mutation = "replace - with +"
-line_has = ".map(|p| ((yj - p) * (yj - p)).is_finite())"
-columns = [35, 46]
+line_has = "let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();"
+columns = [47, 58]
 why = """`(y + p)·(y − p)` overflows exactly where `(y − p)²` does: a target is at \
 most 1e100 (`INPUT_BOUND`), and a prediction beyond 1e139 or so has `fl(p ± y) = \
 p`, so the two products are the same double, while below it neither overflows \

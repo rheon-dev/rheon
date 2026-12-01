@@ -459,6 +459,19 @@ pub struct Lasso {
     /// of them. Not state.
     #[serde(skip)]
     sweep: crate::window::Kept<Support>,
+    /// The Grams' Kish sizes a row reads before and after it learns, kept
+    /// between rows so a row allocates none of them. Not state.
+    #[serde(skip)]
+    kish: crate::window::Kept<KishSizes>,
+}
+
+/// [`Lasso::kish`]: each Gram's Kish size before the row, before it learns
+/// and after it learns ([`Lasso::gram_kish_into`]).
+#[derive(Default)]
+struct KishSizes {
+    before: Vec<Option<f64>>,
+    pre: Vec<Option<f64>>,
+    now: Vec<Option<f64>>,
 }
 
 /// One Gram's statistics in correlation form (`Lasso::standardized`): the
@@ -623,6 +636,7 @@ impl Lasso {
             zbuf: vec![0.0; k_total],
             view: crate::window::Kept::default(),
             sweep: crate::window::Kept::default(),
+            kish: crate::window::Kept::default(),
             cfg,
         })
     }
@@ -694,12 +708,19 @@ impl Lasso {
     /// floor again and reach it again. It reads no `min_weight` and no
     /// earlier fit: a fit the cadence solved below the floor is solved
     /// again here (task 278, D10; review 584, M7-6).
-    fn reaches_floor(&self, y: &[Option<f64>], weight: f64, kish: &[Option<f64>]) -> bool {
+    fn reaches_floor(
+        &self,
+        y: &[Option<f64>],
+        weight: f64,
+        kish: &[Option<f64>],
+        now: &mut Vec<Option<f64>>,
+    ) -> bool {
         if !(weight > 0.0 && weight.is_finite()) {
             return false;
         }
         let floor = self.cfg.floor() as f64;
-        let now = self.gram_kish();
+        self.gram_kish_into(now);
+        let now = &*now;
         // A target no solve has fit yet -- one that joins after the first
         // solve, on a Gram already past the floor -- is solved on its row
         // too, or it would wait for the cadence's next solve, null.
@@ -710,7 +731,7 @@ impl Lasso {
         };
         y.iter().enumerate().any(|(j, yj)| {
             yj.is_some()
-                && self.kish_of(&now, j) >= floor
+                && self.kish_of(now, j) >= floor
                 && (self.kish_of(kish, j) < floor || !fitted(j))
         })
     }
@@ -838,11 +859,22 @@ impl Lasso {
     /// otherwise -- `EwRidge`'s reading of the same accumulators. `None` for
     /// a Gram with no weight.
     fn gram_kish(&self) -> Vec<Option<f64>> {
-        let windowed = self.win.as_ref().and_then(|win| {
-            let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-            self.acc.window_kish(&old.acc, f)
+        let mut out = Vec::new();
+        self.gram_kish_into(&mut out);
+        out
+    }
+
+    /// [`Self::gram_kish`] written over `out`.
+    fn gram_kish_into(&self, out: &mut Vec<Option<f64>>) {
+        let windowed = self.win.as_ref().is_some_and(|win| {
+            win.snaps
+                .cut(win.clock, self.cfg.decay, 0)
+                .is_some_and(|(f, old)| self.acc.window_kish_into(&old.acc, f, out))
         });
-        windowed.unwrap_or_else(|| self.acc.grams.grams.iter().map(EwCov::n_kish).collect())
+        if !windowed {
+            out.clear();
+            out.extend(self.acc.grams.grams.iter().map(EwCov::n_kish));
+        }
     }
 
     /// The window's weights alone, as [`Self::view`] has them: what `predict`
@@ -1681,7 +1713,14 @@ impl OnlineModel for Lasso {
         let own: &[f64] = weights.as_ref().map_or(&self.acc.wj, |(_, wj)| wj);
         // Otherwise each Gram's Kish size before the row, inside the window
         // under one, checked against the floor (review 584, M7-6).
-        let before = if holds { Vec::new() } else { self.gram_kish() };
+        let mut kish = self.kish.take();
+        let sizes = kish.get();
+        if holds {
+            sizes.before.clear();
+        } else {
+            self.gram_kish_into(&mut sizes.before);
+        }
+        let before = &sizes.before;
         let floor = self.cfg.floor() as f64;
 
         // ---- the window moves to this row ----
@@ -1717,15 +1756,12 @@ impl OnlineModel for Lasso {
         // withholds from the output adds none, so its choice is the same
         // whatever the other targets' thresholds, which the model's own gate
         // takes the least of (review 2026-10-05, CA3).
-        // The path points out of this row's choice, their errors not
-        // numbers on it.
-        let mut excluded: Vec<bool> = Vec::new();
         for j in 0..m {
             let aged = sel_lam * self.sel_w[j];
             let shown = if holds {
                 own[j] >= self.cfg.min_weight_of(j)
             } else {
-                self.kish_of(&before, j) >= floor
+                self.kish_of(before, j) >= floor
             };
             // Each path point is scored where its squared error is a
             // number: a prediction withheld as not finite, or an error whose
@@ -1737,26 +1773,23 @@ impl OnlineModel for Lasso {
             // where every point was, so one point that failed -- the least
             // penalised, the likeliest -- stopped the selection for all
             // (review 584, M7-8).
+            // Read again where it is needed rather than kept in a buffer: a
+            // row's selection allocates nothing.
             let row = &pred[j * np..(j + 1) * np];
-            let numbers = |yj: f64| {
-                row.iter()
-                    .map(|p| ((yj - p) * (yj - p)).is_finite())
-                    .collect::<Vec<bool>>()
-            };
-            let ok = y[j].filter(|_| shown && weight > 0.0).map(numbers);
-            excluded.clear();
-            match (y[j], ok) {
-                (Some(yj), Some(ok)) if ok.iter().any(|&o| o) => {
+            let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();
+            let scored =
+                y[j].filter(|&yj| shown && weight > 0.0 && row.iter().any(|&p| fine(yj, p)));
+            match scored {
+                Some(yj) => {
                     let w_new = aged + weight;
                     let (a, b) = (aged / w_new, weight / w_new);
                     for li in 0..np {
-                        if ok[li] {
+                        if fine(yj, pred[j * np + li]) {
                             let e = yj - pred[j * np + li];
                             self.sel_err[j][li] = a * self.sel_err[j][li] + b * e * e;
                         }
                     }
                     self.sel_w[j] = w_new;
-                    excluded.extend(ok.iter().map(|&o| !o));
                 }
                 _ => {
                     // No error to fold -- the target is null, not predicted
@@ -1781,7 +1814,7 @@ impl OnlineModel for Lasso {
             // window had since dropped (PLAN task 95). Without a window only
             // the common age moved, and the choice is the one it was.
             if let Some(err) = self.window_sel_err(j, y[j].is_some() && weight > 0.0) {
-                let out = |li: usize| excluded.get(li).copied().unwrap_or(false);
+                let out = |li: usize| scored.is_some_and(|yj| !fine(yj, row[li]));
                 let mut best: Option<usize> = None;
                 for li in (0..np).filter(|&li| !out(li)) {
                     if best.is_none_or(|b| err[li] < err[b]) {
@@ -1798,14 +1831,16 @@ impl OnlineModel for Lasso {
         // Read before the row moves the target weights, where the gate holds
         // learning back; after it, from the counts it moved, otherwise.
         let mut own_first = holds && self.own_first_solve(y, lam_decay, weight);
-        let kish_pre = if holds || weight <= 0.0 {
-            Vec::new()
+        if holds || weight <= 0.0 {
+            sizes.pre.clear();
         } else {
-            self.gram_kish()
-        };
+            self.gram_kish_into(&mut sizes.pre);
+        }
         self.acc
             .learn(&self.zbuf, y, lam_decay, weight, self.cfg.target_gaps);
-        own_first = own_first || (!holds && self.reaches_floor(y, weight, &kish_pre));
+        own_first =
+            own_first || (!holds && self.reaches_floor(y, weight, &sizes.pre, &mut sizes.now));
+        self.kish.put(kish);
 
         // The clock since the last solve, on the row's stamp (task 180).
         self.since_solve.step(d_clock);
