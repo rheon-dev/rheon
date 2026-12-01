@@ -866,5 +866,6 @@ mod skew_t;
 mod skewt_fit;
 mod student_t;
 mod t_fit;
+mod trusted;
 #[cfg(test)]
 mod tests;

@@ -55,6 +55,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::super::trusted::{self, Row, Trusted, dot, first_order_location, mat_vec, solve};
 use super::{expected_info, ln_scale_per_sigma, log_density, scores};
 use crate::EwDiag;
 use crate::special::{digamma, trigamma};
@@ -67,18 +68,10 @@ pub(super) const NU_MIN: f64 = 0.55;
 pub(super) const NU_MAX: f64 = 200.0;
 /// The start's shape: the normal's.
 const NU_START: f64 = 2.0;
-/// `χ²_p`'s 0.95 quantile, `p = 1, 2, 3` (`scipy.stats.chi2.ppf(0.95, p)`).
-const CHI2_95: [f64; 3] = [
-    3.841_458_820_694_124,
-    5.991_464_547_107_979,
-    7.814_727_903_251_178,
-];
 /// `χ²₁`'s 0.95 quantile, the Wald test of the normal's `ν = 2`.
 const WALD_95: f64 = 3.841_458_820_694_124;
 /// The largest standard error of the start's `ln scale` at which it is taken.
 const START_SE: f64 = 0.25;
-/// The trust radius: `(θ − θ_a)ᵀ I (θ − θ_a)` above which the anchor moves.
-const TRUST_RADIUS2: f64 = 0.2;
 /// A safety bound on one row's iterations: the decrement or a failed
 /// halving stops it first.
 const MAX_NEWTON: usize = 64;
@@ -120,11 +113,22 @@ struct GedState {
     w_t: f64,
 }
 
+impl GedState {
+    fn trusted(&mut self) -> Trusted<'_, 3, 6> {
+        Trusted {
+            anchor: &mut self.anchor,
+            g_t: &mut self.g_t,
+            c_t: &mut self.c_t,
+            w_t: &mut self.w_t,
+        }
+    }
+}
+
 type Mat = [[f64; 3]; 3];
 
 /// `Σ`'s packed upper triangle as a symmetric matrix.
 fn full(p: &[f64; 6]) -> Mat {
-    [[p[0], p[1], p[2]], [p[1], p[3], p[4]], [p[2], p[4], p[5]]]
+    trusted::full(p)
 }
 
 /// The expected information of `w` rows at `θ`, packed as [`full`] reads it.
@@ -133,21 +137,6 @@ fn info_at(w: f64, theta: &[f64; 3]) -> [f64; 6] {
     let s2 = libm::exp(2.0 * theta[1]);
     let [i_mm, _, _, i_ss, i_sn, i_nn] = expected_info(theta[2]);
     [w * i_mm / s2, 0.0, 0.0, w * i_ss, w * i_sn, w * i_nn]
-}
-
-fn dot(a: &[f64; 3], b: &[f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn mat_vec(m: &Mat, v: &[f64; 3]) -> [f64; 3] {
-    [0, 1, 2].map(|i| dot(&m[i], v))
-}
-
-/// `acc += w p` on packed symmetric matrices.
-fn axpy(acc: &mut [f64; 6], w: f64, p: &[f64; 6]) {
-    for (a, b) in acc.iter_mut().zip(p) {
-        *a += w * b;
-    }
 }
 
 /// The inverse of a symmetric 3×3 by cofactors, `None` when singular.
@@ -167,50 +156,6 @@ fn inv3(m: &Mat) -> Option<Mat> {
     let c21 = m[0][2] * m[1][0] - m[0][0] * m[1][2];
     let inv = [[c00, c10, c20], [c01, c11, c21], [c02, c12, c22]];
     Some(inv.map(|r| r.map(|v| v / det)))
-}
-
-/// `M x = b` on the free coordinates (the others held at 0), by Gaussian
-/// elimination with partial pivoting; `None` if a pivot vanishes or the
-/// answer is not finite.
-#[allow(clippy::needless_range_loop)] // row and column indices into a 3 x 4 tableau
-fn solve(m: &Mat, b: &[f64; 3], free: [bool; 3]) -> Option<[f64; 3]> {
-    let idx: Vec<usize> = (0..3).filter(|&i| free[i]).collect();
-    let k = idx.len();
-    if k == 0 {
-        return Some([0.0; 3]);
-    }
-    let mut a: Vec<Vec<f64>> = idx
-        .iter()
-        .map(|&i| {
-            let mut row: Vec<f64> = idx.iter().map(|&j| m[i][j]).collect();
-            row.push(b[i]);
-            row
-        })
-        .collect();
-    for col in 0..k {
-        let piv = (col..k).max_by(|&p, &q| a[p][col].abs().total_cmp(&a[q][col].abs()))?;
-        let d = a[piv][col].abs();
-        if d.is_nan() || d <= 0.0 {
-            return None;
-        }
-        a.swap(col, piv);
-        for r in col + 1..k {
-            let f = a[r][col] / a[col][col];
-            for c in col..=k {
-                let v = a[col][c];
-                a[r][c] -= f * v;
-            }
-        }
-    }
-    let mut x = [0.0; 3];
-    for col in (0..k).rev() {
-        let mut s = a[col][k];
-        for c in col + 1..k {
-            s -= a[col][c] * x[idx[c]];
-        }
-        x[idx[col]] = s / a[col][col];
-    }
-    x.iter().all(|v| v.is_finite()).then_some(x)
 }
 
 /// The log likelihood of `y` at `θ` and its score `(∂/∂μ, ∂/∂ln s, ∂/∂ν)`,
@@ -289,13 +234,7 @@ impl GedFit {
     pub(in crate::dist_fit) fn decay(&mut self, lam: f64) {
         self.w2 *= lam * lam;
         if let Some(f) = &mut self.fit {
-            for v in &mut f.c_t {
-                *v *= lam;
-            }
-            for v in &mut f.g_t {
-                *v *= lam;
-            }
-            f.w_t *= lam;
+            f.trusted().decay(lam);
         }
     }
 
@@ -428,41 +367,22 @@ impl GedFit {
         // location score is then the subgradient the first-order condition
         // picks, the prior's pull `[λW I(θ_{n−1}) d]_μ`; the scale's and the
         // shape's are smooth there.
-        let mut row = e.1;
+        let mut score = e.1;
         if !stationary && w > 0.0 {
-            row[0] = mat_vec(&prior, &d)[0] / w;
+            score[0] = first_order_location(&prior, &d, w);
         }
-        // The trusted rows' curvature moves with the fit: each row's change
-        // over the step is taken as its expectation, `W_T [I(θ_n) − I(θ_{n−1})]`,
-        // and the score is transported by the mean of the curvature at the
-        // two ends. A curvature left at the fits the rows were learned at
-        // goes stale as the shape moves, and its error in `G_T` only grows.
-        // The change is taken as a difference first, so a fit that does not
-        // move leaves the curvature exactly as it was.
-        let (i_new, i_old) = (info_at(st.w_t, &cur), info_at(st.w_t, &theta));
-        let c_before = st.c_t;
-        for ((c, a), b) in st.c_t.iter_mut().zip(&i_new).zip(&i_old) {
-            *c += a - b;
-        }
-        let mut c_mid = c_before;
-        axpy(&mut c_mid, 1.0, &st.c_t);
-        let cd = mat_vec(&full(&c_mid), &d).map(|v| 0.5 * v);
-        for ((gk, ek), ck) in st.g_t.iter_mut().zip(&row).zip(&cd) {
-            *gk += w * ek - ck;
-        }
-        axpy(&mut st.c_t, w, &curvature_at(y, &cur));
-        st.w_t += w;
+        // The trusted rows' curvature moves with the fit by its expectation
+        // (`trusted` has the scheme).
+        let moved = Some((info_at(st.w_t, &cur), info_at(st.w_t, &theta)));
+        let row = Row {
+            step: d,
+            w,
+            score,
+            curvature: curvature_at(y, &cur),
+            moved,
+        };
         st.theta = cur;
-        // The trust radius: a fit that has moved far from its anchor by the
-        // information's measure starts the sums again from itself.
-        let da = [0, 1, 2].map(|k| cur[k] - st.anchor[k]);
-        let radius2 = dot(&da, &mat_vec(&full(&info_at(1.0, &cur)), &da));
-        if radius2 > TRUST_RADIUS2 {
-            st.anchor = cur;
-            st.g_t = [0.0; 3];
-            st.c_t = [0.0; 6];
-            st.w_t = 0.0;
-        }
+        st.trusted().take(&row, &cur, &info_at(1.0, &cur));
     }
 
     /// The fit's standing, read against the target's weight `w_sum`: the
@@ -471,24 +391,16 @@ impl GedFit {
         let Some(st) = &self.fit else {
             return GedStatus::NotConverged;
         };
-        if w_sum.is_nan() || w_sum <= 0.0 || st.w_t < 0.5 * w_sum {
-            return GedStatus::NotConverged;
-        }
-        let kish = self.w2 / w_sum;
         let nu = st.theta[2];
-        let info = full(&info_at(1.0, &st.theta));
         let mut free = [!fixed_loc, true, true];
         if (nu <= NU_MIN && st.g_t[2] <= 0.0) || (nu >= NU_MAX && st.g_t[2] >= 0.0) {
             free[2] = false;
         }
-        let Some(x) = solve(&info, &st.g_t, free) else {
-            return GedStatus::NotConverged;
-        };
-        let p = free.iter().filter(|f| **f).count();
-        let stat = w_sum / (st.w_t * st.w_t) * dot(&st.g_t, &x);
-        if stat.is_nan() || stat > kish * CHI2_95[p - 1] {
+        let info = info_at(1.0, &st.theta);
+        if !trusted::converged(&st.g_t, st.w_t, &info, w_sum, self.w2, free) {
             return GedStatus::NotConverged;
         }
+        let kish = self.w2 / w_sum;
         // The Wald test at the fit: `H = W I(θ)`.
         let h = full(&info_at(w_sum, &st.theta));
         let Some(inv) = inv3(&h) else {

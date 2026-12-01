@@ -66,21 +66,15 @@
 use serde::{Deserialize, Serialize};
 
 use super::t_fit::{TStatus, third_fourth};
+use super::trusted::{self, Row, Trusted, dot, mat_vec};
+#[cfg(test)]
+use super::trusted::CHI2_95;
 use crate::EwDiag;
 
-/// `χ²_p`'s 0.95 quantile, `p = 1, …, 4` (`scipy.stats.chi2.ppf(0.95, p)`).
-const CHI2_95: [f64; 4] = [
-    3.841_458_820_694_124,
-    5.991_464_547_107_979,
-    7.814_727_903_251_178,
-    9.487_729_036_781_154,
-];
 /// `½χ²₁ + ½χ²₂`'s 0.95 quantile, the one-sided score test of the normal.
 const LM_95: f64 = 5.138_380_785_321_448_5;
 /// The largest standard error of the start's `ln scale` at which it is taken.
 const START_SE: f64 = 0.25;
-/// The trust radius: `(θ − θ_a)ᵀ I (θ − θ_a)` above which the anchor moves.
-const TRUST_RADIUS2: f64 = 0.2;
 /// A safety bound on one row's iterations: the decrement or a failed
 /// halving stops it first.
 const MAX_NEWTON: usize = 64;
@@ -151,13 +145,19 @@ struct State4 {
     w_t: f64,
 }
 
+impl State4 {
+    fn trusted(&mut self) -> Trusted<'_, 4, 10> {
+        Trusted {
+            anchor: &mut self.anchor,
+            g_t: &mut self.g_t,
+            c_t: &mut self.c_t,
+            w_t: &mut self.w_t,
+        }
+    }
+}
+
 pub(super) fn full(p: &Packed) -> Mat {
-    [
-        [p[0], p[1], p[2], p[3]],
-        [p[1], p[4], p[5], p[6]],
-        [p[2], p[5], p[7], p[8]],
-        [p[3], p[6], p[8], p[9]],
-    ]
+    trusted::full(p)
 }
 
 /// The packed outer product `v vᵀ`.
@@ -176,63 +176,14 @@ pub(super) fn outer(v: &[f64; 4]) -> Packed {
     ]
 }
 
-fn dot(a: &[f64; 4], b: &[f64; 4]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
-}
-
-fn mat_vec(m: &Mat, v: &[f64; 4]) -> [f64; 4] {
-    [0, 1, 2, 3].map(|i| dot(&m[i], v))
-}
-
 fn scaled(m: &Mat, s: f64) -> Mat {
     m.map(|r| r.map(|v| v * s))
 }
 
-/// `M x = b` on the free coordinates (the others held at 0), by Gaussian
-/// elimination with partial pivoting; `None` if a pivot vanishes or the
-/// answer is not finite.
-#[allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop)]
+/// `M x = b` on the free coordinates (the others held at 0): the shared
+/// partial-pivot elimination.
 pub(super) fn solve(m: &Mat, b: &[f64; 4], free: [bool; 4]) -> Option<[f64; 4]> {
-    let mut idx = [0usize; 4];
-    let mut k = 0;
-    for (i, f) in free.iter().enumerate() {
-        if *f {
-            idx[k] = i;
-            k += 1;
-        }
-    }
-    let mut a = [[0.0f64; 5]; 4];
-    for r in 0..k {
-        for c in 0..k {
-            a[r][c] = m[idx[r]][idx[c]];
-        }
-        a[r][4] = b[idx[r]];
-    }
-    for col in 0..k {
-        let piv = (col..k).max_by(|&p, &q| a[p][col].abs().total_cmp(&a[q][col].abs()))?;
-        if !(a[piv][col].abs() > 0.0) {
-            return None;
-        }
-        a.swap(col, piv);
-        for r in col + 1..k {
-            let f = a[r][col] / a[col][col];
-            for c in col..k {
-                let v = a[col][c];
-                a[r][c] -= f * v;
-            }
-            let v = a[col][4];
-            a[r][4] -= f * v;
-        }
-    }
-    let mut x = [0.0; 4];
-    for col in (0..k).rev() {
-        let mut s = a[col][4];
-        for c in col + 1..k {
-            s -= a[col][c] * x[idx[c]];
-        }
-        x[idx[col]] = s / a[col][col];
-    }
-    x.iter().all(|v| v.is_finite()).then_some(x)
+    trusted::solve(m, b, free)
 }
 
 /// The coordinates a step or a test moves: the location unless fixed, and
@@ -291,13 +242,7 @@ impl Fit4 {
     pub(super) fn decay(&mut self, lam: f64) {
         self.w2 *= lam * lam;
         if let Some(f) = &mut self.fit {
-            for v in &mut f.c_t {
-                *v *= lam;
-            }
-            for v in &mut f.g_t {
-                *v *= lam;
-            }
-            f.w_t *= lam;
+            f.trusted().decay(lam);
         }
     }
 
@@ -416,28 +361,18 @@ impl Fit4 {
             },
         };
         // The trusted sums take the row at the fit it was learned to: the
-        // score, transported from the fit before the row by the curvature.
-        let d = delta(&cur);
-        let cd = mat_vec(&full(&st.c_t), &d);
-        for ((gk, ek), ck) in st.g_t.iter_mut().zip(&e.1).zip(&cd) {
-            *gk += w * ek - ck;
-        }
-        for (a, b) in st.c_t.iter_mut().zip(F::curvature(y, &cur, &info)) {
-            *a += w * b;
-        }
-        st.w_t += w;
+        // score, transported from the fit before the row by the curvature,
+        // held where the rows left it (`trusted` has the scheme).
+        let row = Row {
+            step: delta(&cur),
+            w,
+            score: e.1,
+            curvature: F::curvature(y, &cur, &info),
+            moved: None,
+        };
         st.theta = cur;
         st.info = info;
-        // The trust radius: a fit that has moved far from its anchor by the
-        // information's measure starts the sums again from itself.
-        let da = [0, 1, 2, 3].map(|k| cur[k] - st.anchor[k]);
-        let radius2 = dot(&da, &mat_vec(&full(&info), &da));
-        if !(radius2 <= TRUST_RADIUS2) {
-            st.anchor = cur;
-            st.g_t = [0.0; 4];
-            st.c_t = [0.0; 10];
-            st.w_t = 0.0;
-        }
+        st.trusted().take(&row, &cur, &info);
     }
 
     /// The fit's standing, read against the target's weight `w_sum` and its
@@ -447,19 +382,11 @@ impl Fit4 {
         let Some(st) = &self.fit else {
             return Status::NotConverged;
         };
-        if !(w_sum > 0.0) || st.w_t < 0.5 * w_sum {
+        let free = free_at::<F>(&st.theta, &st.g_t, fixed_loc);
+        if !trusted::converged(&st.g_t, st.w_t, &st.info, w_sum, self.w2, free) {
             return Status::NotConverged;
         }
         let kish = self.w2 / w_sum;
-        let free = free_at::<F>(&st.theta, &st.g_t, fixed_loc);
-        let Some(x) = solve(&full(&st.info), &st.g_t, free) else {
-            return Status::NotConverged;
-        };
-        let p = free.iter().filter(|f| **f).count();
-        let stat = w_sum / (st.w_t * st.w_t) * dot(&st.g_t, &x);
-        if stat.is_nan() || stat > kish * CHI2_95[p - 1] {
-            return Status::NotConverged;
-        }
         let lm = lm_statistic(m, self.c3, self.c4, w_sum / kish, fixed_loc);
         if lm > LM_95 {
             Status::Identified
