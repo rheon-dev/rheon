@@ -184,11 +184,14 @@ fn glm_1_the_trapezoid_rule_holds_on_non_quadratic_deviances() {
 /// objective the module docs gave, `F_t = Σ w λ^age d/2 + λ^(age_0) R/2
 /// |β|²`, whose stationarity reads `h_t = λ h_{t−1} + w W z x̃` for `h_t =
 /// (G_t + R_t I) β_t`. Since `G` decays and the step's `R` does not, the
-/// recursion's identity is `h_t = λ h_{t−1} + (P_t − λ P_{t−1}) β_{t−1} + w
-/// W z x̃`, `h_t = (G_t + P_t) β_t` (`P_t` the penalty's diagonal at row
-/// `t`, which moves with the features' mean squares; `(1 − λ) P β_{t−1}`
-/// once it stands): a proximal term pulling to the past fits, which
-/// vanishes as the fit stops moving. The identity, row by row, to 1e-10 of
+/// recursion's identity is `h_t = λ h_{t−1} + (1 − λ) P_{t−1} β_{t−1} +
+/// H (β_{t−1} − β') + w W z x̃`, `h_t = (G_t + P_t) β_t` (`P_t` the penalty's diagonal at row
+/// `t`, which moves with the features' mean squares, the row scored at the
+/// fit re-solved at `P_t`, `(λ G_{t−1} + P_t + H) β' = (λ G_{t−1} + P_{t−1}
+/// + H) β_{t−1}`, `H` the intercept held by `R`, which adds `H (β_{t−1} −
+/// β')`; review 584): proximal terms pulling to the past fits, which
+/// vanish as the fit stops moving, while a move of the penalty itself
+/// pulls toward 0 as the objective at `P_t` does. The identity, row by row, to 1e-10 of
 /// its terms' size; the documented one misses by far more. It is the
 /// Fisher recursion's, so the target guard is off (a row it scales leaves
 /// the sums as a capped row does; `guard_tests.rs` holds it).
@@ -224,17 +227,37 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
     let mut pen0 = vec![0.0; k];
     for (i, (x, y)) in stream_of(GlmFamily::Poisson, 3, 60, 3).iter().enumerate() {
         let (b0, g0) = (m.beta[0].clone(), m.gram[0].clone());
-        let wk = fam.working(dot_aug(&b0, x, true), *y).unwrap();
         let w = 1.0 + (i % 3) as f64 * 0.5;
         m.step(x, &[Some(*y)], 1.0, w);
         let pen = m.work.pen.clone();
+        // The row is scored at the fit re-solved at its own penalty.
+        let g_lam: Vec<f64> = g0.iter().map(|v| lam * v).collect();
+        let held = |p: &[f64]| -> Vec<f64> {
+            let mut p = p.to_vec();
+            p[0] += m.cfg.ridge;
+            p
+        };
+        let scored = if (0..k).any(|t| (pen[t] - pen0[t]) * b0[t] != 0.0) {
+            crate::oracle::solve(
+                &full(&g_lam, &held(&pen)),
+                &times(&full(&g_lam, &held(&pen0)), &b0),
+            )
+        } else {
+            b0.clone()
+        };
+        let wk = fam.working(dot_aug(&scored, x, true), *y).unwrap();
         let h = times(&full(&m.gram[0], &pen), &m.beta[0]);
         let h0 = times(&full(&g0, &pen0), &b0);
         let xt = [1.0, x[0], x[1]];
         let size = h.iter().chain(&h0).fold(1.0_f64, |s, v| s.max(v.abs()));
         for t in 0..k {
             let score = w * wk.w * wk.z * xt[t];
-            let want = lam * h0[t] + (pen[t] - lam * pen0[t]) * b0[t] + score;
+            let hold = if t == 0 {
+                m.cfg.ridge * (b0[0] - scored[0])
+            } else {
+                0.0
+            };
+            let want = lam * h0[t] + (1.0 - lam) * pen0[t] * b0[t] + hold + score;
             assert!(
                 (h[t] - want).abs() <= 1e-10 * size,
                 "row {i}: {} vs {want}",

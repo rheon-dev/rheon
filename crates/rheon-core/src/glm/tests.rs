@@ -151,13 +151,19 @@ fn max_gap(a: &[f64], b: &[f64]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// Without decay the increment form is the sums form `β = (G + P)⁻¹ h`
-/// while the penalty `P` stands, and it moves with the features' spreads:
-/// `h_t = h_{t−1} + (P_t − P_{t−1}) β_{t−1} + w W z x̃` (the module docs),
-/// checked row by row against that sums form written longhand with the
-/// oracle's LU, `P_t` 0 on the intercept and `R` times each feature's
-/// running mean square on its slope, replayed from the rows, a capped row resetting `h` to `(G + P) β`: the two share no
-/// solve, and agree to rounding (the bound is 1e-10 of the fit's size).
+/// Without decay the increment form is the sums form `β_t = (G_t + P_t)⁻¹
+/// h_t`, `h_t = h_{t−1} + H (β_{t−1} − β') + w W z x̃`, at the penalty
+/// `P_t` of the row's own features (the module docs): the row scored at
+/// `β'`, `(G_{t−1} + P_t + H) β' = (G_{t−1} + P_{t−1} + H) β_{t−1}`, the fit
+/// before it re-solved at that penalty, `H` the intercept held by `R`. Checked row by
+/// row against that sums form written longhand with the oracle's LU, `P_t`
+/// 0 on the intercept and `R` times each feature's running mean square on
+/// its slope, replayed from the rows, a capped row resetting `h` to `(G +
+/// P) β`: the two share no solve, and agree to rounding (the bound is 1e-10
+/// of the fit's size). Before review 584 the penalty's moves were a pull
+/// to the fit before, `h_t = h_{t−1} + (P_t − P_{t−1}) β_{t−1} + w W z x̃`,
+/// so a slope fitted while its feature had shown only small values kept
+/// the size that small penalty allowed.
 /// This is the Fisher recursion's algebra, so the target guard is off
 /// here: a row it scales is scaled as a capped row is (`guard_tests.rs`
 /// holds it).
@@ -187,8 +193,19 @@ fn the_increment_form_is_the_sums_form() {
             for i in 0..3 {
                 pen[i + 1] = c.ridge * msq[i];
             }
-            for i in 0..k {
-                h[i] += (pen[i] - pen_before[i]) * b[i];
+            if (0..k).any(|i| (pen[i] - pen_before[i]) * b[i] != 0.0) {
+                // `(G + P' + H) β' = (G + P + H) β = h + H β`, `H` the
+                // intercept held by `R`; then `h = (G + P') β'`.
+                let mut a = g.clone();
+                for i in 0..k {
+                    a[i * k + i] += pen[i];
+                }
+                a[0] += c.ridge;
+                let mut rhs = h.clone();
+                rhs[0] += c.ridge * b[0];
+                let nb = oracle::solve(&a, &rhs);
+                h[0] += c.ridge * (b[0] - nb[0]);
+                b = nb;
             }
             let xt: Vec<f64> = std::iter::once(1.0).chain(x.iter().copied()).collect();
             let wk = fam.working(dot_aug(&b, x, true), *y).unwrap();
@@ -404,7 +421,7 @@ fn the_cap_holds_a_rows_own_step() {
 /// with either remedy stays near the truth.
 #[test]
 fn the_remedies_hold_the_start() {
-    let rows = stream(GlmFamily::Gamma, 20, 2000, 2);
+    let rows = stream(GlmFamily::Gamma, 20, 2000, 0);
     let fit_of = |refit: u32, cap: f64, guarded: bool| {
         let mut m = Glm::new(GlmCfg {
             max_step: cap,

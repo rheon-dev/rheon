@@ -348,6 +348,9 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
                 e.ensure_work();
                 e.learn_scales(&x, lam, 1.0);
                 e.work.x[1..].copy_from_slice(&x);
+                // The row is scored at the fit re-solved at its penalty.
+                e.rescale(0);
+                let eta = dot_aug(&e.beta[0], &x, true);
                 if let Some(wk) = fam.working(eta, y) {
                     let target = (link == GlmLink::Log).then_some(Target {
                         eta: wk.eta,

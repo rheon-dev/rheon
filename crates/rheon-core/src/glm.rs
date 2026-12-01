@@ -37,8 +37,20 @@
 //! `R` toward the fit as it stands. A feature's mean square counts its
 //! level as well as its spread, so centre a feature far from 0.
 //!
-//! While `P` stands, without decay the sums form `β_t = (G_t + P)⁻¹ h_t`,
-//! `h_t = h_{t−1} + w W z x̃`, step for step: the penalized objective
+//! The penalty moves with the features' mean squares, so before a row is
+//! scored the fit before it is re-solved at the penalty `P_t` its features
+//! set: `(λG_{t−1} + P_t + H) β' = (λG_{t−1} + P_{t−1} + H) β_{t−1}`, `H`
+//! the intercept held by `R` toward where it stands, and the row takes its
+//! step from `β'` (its prediction is the fit before, `β_{t−1}`'s, as
+//! [`OnlineModel::predict`] gives it). A slope fitted while its feature
+//! had shown only small values is then not carried, at the size that small
+//! penalty allowed, onto the first row where the feature is of its usual
+//! size: without the re-solve, a recursion with no refit and no cap whose
+//! feature's first draws were 0.009 and 0.04 took that slope to −10.5,
+//! scored the next row (the feature at −0.41) at `μ = e⁴` and ended 138
+//! standard errors from the batch fit at 300 rows. Without decay the sums
+//! form `β_t = (G_t + P_t)⁻¹ h_t`, `h_t = h_{t−1} + H (β_{t−1} − β') + w W z
+//! x̃`, step for step: the penalized objective
 //!
 //! ```text
 //! F_t(β) = Σ_i w_i d(y_i, μ_i(β))/2 + Σ_i P_i β_i²/2
@@ -46,19 +58,21 @@
 //!
 //! (`d` the family's unit deviance) with each row's curvature frozen,
 //! statsmodels' `GLM` with `freq_weights` (a weight counts its row that
-//! many times) penalized by `Σ P_i β_i²/2`. Under decay `G` decays and the
-//! step's `P` does not, so the sums are
+//! many times) penalized by `Σ P_i β_i²/2`, up to the intercept's hold,
+//! which pulls toward the fits before and vanishes as the penalty stops
+//! moving. Under decay `G` decays and the step's `P` does not, so the sums
+//! are
 //!
 //! ```text
-//! h_t = λ h_{t−1} + (P_t − λ P_{t−1}) β_{t−1} + w W z x̃,    h_t = (G_t + P_t) β_t
+//! h_t = λ h_{t−1} + (1 − λ) P_{t−1} β_{t−1} + H (β_{t−1} − β') + w W z x̃,    h_t = (G_t + P_t) β_t
 //! ```
 //!
-//! that is, once `P` stands, a penalty toward 0 that ages as a row at the
-//! stream's start does, and pulls toward the fits before (`β_0 = 0` among
-//! them), whose weights sum to `1 − λ^t` and which vanish as the fit stops
-//! moving. So a row of weight 0 decays `G` and moves no coefficient, and
-//! the fit's target tends to the decayed likelihood's own maximum,
-//! `GLM(freq_weights = λ^age)`, unpenalized.
+//! that is, a penalty toward 0 that ages as a row at the stream's start
+//! does (each move of the penalty aging from its own row), and pulls toward
+//! the fits before (`β_0 = 0` among them), whose weights sum to `1 − λ^t`
+//! and which vanish as the fit stops moving. So a row of weight 0 decays
+//! `G` and moves no coefficient, and the fit's target tends to the decayed
+//! likelihood's own maximum, `GLM(freq_weights = λ^age)`, unpenalized.
 //!
 //! **The start.** Before about `k` rows the fit is underdetermined, and one
 //! row can move `η` by tens. Measured over 50 seeds at 20 coefficients and
@@ -772,6 +786,9 @@ struct Work {
     /// The penalty's diagonal at the row: `R` times each feature's mean
     /// square on the slopes, 0 on the intercept ([`penalties_into`]).
     pen: Vec<f64>,
+    /// The penalty's diagonal before the row's features moved the mean
+    /// squares: what the fit before the row was solved at ([`Glm::rescale`]).
+    pen_before: Vec<f64>,
     /// The rows whose step the target guard scaled since the model was
     /// made or restored ([`Glm::guarded_rows`]).
     guarded: u64,
@@ -1242,6 +1259,7 @@ impl Glm {
     /// `v' = v + f (x² − v)`, `f = w / (λ n_eff + w)`, and the penalty's
     /// diagonal is read from them into `work.pen`.
     fn learn_scales(&mut self, x: &[f64], lam: f64, weight: f64) {
+        penalties_into(&self.cfg, &self.x_square, &mut self.work.pen_before);
         let total = lam * self.w_sum + weight;
         if weight > 0.0 && total > 0.0 && x.iter().all(|v| v.is_finite()) {
             let f = weight / total;
@@ -1250,6 +1268,58 @@ impl Glm {
             }
         }
         penalties_into(&self.cfg, &self.x_square, &mut self.work.pen);
+    }
+
+    /// Target `j`'s fit re-solved at the row's penalty before the row is
+    /// scored (the module docs, *The penalty*): where the row's features
+    /// moved the mean squares from `P` to `P'`, `(λG + P' + H) β' = (λG + P
+    /// + H) β`, that is `β' = β − (λG + P' + H)⁻¹ (P' − P) β`, `G` already
+    /// decayed and `H` the intercept held by `R` toward where it stands (as
+    /// [`solve_held`] holds it). So a penalty that has grown pulls its share
+    /// toward 0, as the objective at `P'` asks, before the row is scored: a
+    /// slope fitted while its feature had shown only small values is not
+    /// carried, at the size that small penalty allowed, onto the first row
+    /// where the feature is of its usual size. The intercept moves to keep
+    /// the level as far as the rows' own information on it (`λG₀₀` beside
+    /// `R`) says, so a history decayed to nothing does not decide it. A
+    /// solve that fails is counted and moves nothing. `true` where the fit
+    /// moved.
+    fn rescale(&mut self, j: usize) -> bool {
+        let k = self.cfg.k_total();
+        let Self {
+            gram,
+            beta,
+            work,
+            cfg,
+            solve_failures,
+            ..
+        } = self;
+        work.s.clear();
+        work.s.extend(
+            work.pen
+                .iter()
+                .zip(&work.pen_before)
+                .zip(&beta[j])
+                .map(|((p, q), b)| (p - q) * b),
+        );
+        if work.s.iter().all(|&v| v == 0.0) {
+            return false;
+        }
+        if cfg.fit_intercept {
+            work.pen[0] = cfg.ridge;
+        }
+        let solved = solve_ridged(&gram[j], &work.pen, &work.s, k, &mut work.l, &mut work.d);
+        if cfg.fit_intercept {
+            work.pen[0] = 0.0;
+        }
+        if !solved {
+            *solve_failures += 1;
+            return false;
+        }
+        for (b, d) in beta[j].iter_mut().zip(&work.d) {
+            *b -= d;
+        }
+        true
     }
 
     /// Target `j`'s refit, on the row that filled its buffer (fixed count or
@@ -2021,8 +2091,15 @@ impl OnlineModel for Glm {
             // Under the inverse and power links, once the refit has run or
             // been given up, the row's own deviance is minimised exactly
             // (the module docs); every other link, and these while the
-            // refit waits, take the Fisher step.
+            // refit waits, take the Fisher step, scored at the fit re-solved
+            // at the penalty the row's features set (after its prediction,
+            // which is the fit before the row's update).
             let exact = !fam.link.defined_at_zero() && self.refit.get(j).is_none_or(|r| r.done);
+            let eta = if !exact && self.rescale(j) {
+                dot_aug(&self.beta[j], x, self.cfg.fit_intercept)
+            } else {
+                eta
+            };
             if exact {
                 if let Some(t) = teaching {
                     self.prox_learn(j, weight, t, eta, mean);

@@ -190,19 +190,29 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                 }
                 let x = rows[40].0.clone();
                 let xt = aug(&x);
-                let eta = dot_aug(&m.beta[0], &x, true);
-                let (_, mu) = fam.mean(eta).unwrap();
+                let (_, mu) = fam.mean(dot_aug(&m.beta[0], &x, true)).unwrap();
                 let y = 1e6 * mu;
                 let what = format!("{family:?} {p} half {half} w {w}");
                 let g: Vec<f64> = m.gram[0].iter().map(|v| v * lam).collect();
-                // The penalty at the row: its features' spreads with it.
+                // The penalty at the row: its features' spreads with it;
+                // the row is scored at the fit re-solved at it.
                 let mut e = m.clone();
                 e.ensure_work();
                 e.learn_scales(&x, lam, w);
                 let pen = e.work.pen.clone();
+                let held = |p: &[f64]| -> Vec<f64> {
+                    let mut p = p.to_vec();
+                    p[0] += c.ridge;
+                    p
+                };
+                let was = full(&g, 3, &held(&e.work.pen_before));
+                let h: Vec<f64> = (0..3)
+                    .map(|i| (0..3).map(|j| was[i * 3 + j] * m.beta[0][j]).sum())
+                    .collect();
+                let before = oracle::solve(&full(&g, 3, &held(&pen)), &h);
+                let eta = dot_aug(&before, &x, true);
                 let q = oracle::quad_form(&full(&g, 3, &pen), &xt);
                 let u = bisect(eta, w * q, y.ln(), p);
-                let _ = c.ridge;
                 let wk = fam.working(eta, y).unwrap();
                 let mut gt = g.clone();
                 for i in 0..3 {
@@ -212,7 +222,6 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                 }
                 let d = oracle::solve(&full(&gt, 3, &pen), &xt);
                 let qp: f64 = xt.iter().zip(&d).map(|(a, b)| a * b).sum();
-                let before = m.beta[0].clone();
                 let mut off = m.clone();
                 off.work.unguarded = true;
                 off.step(&x, &[Some(y)], 1.0, w);
@@ -408,15 +417,15 @@ fn runaways(seeds: std::ops::Range<u64>, default: bool) -> Vec<(usize, usize, u6
 /// The seeds, of those run, on which the Fisher step with the guard off
 /// ran away, per family in [`LOG_FAMILIES`]' order (Poisson, Gamma,
 /// Tweedie 1.2, 1.5, 1.8, 2.5, 3), measured 2026-12-01 (each slope's
-/// penalty `R` times its feature's mean square, the intercept's none): with
-/// no refit and no cap, and under the default spec with the outlier at row
-/// 250. A seed runs away only on a row the guard can act on, the refit no
+/// penalty `R` times its feature's mean square, the intercept's none, the
+/// fit re-solved at each row's penalty): with no refit and no cap, and
+/// under the default spec with the outlier at row 250. A seed runs away only on a row the guard can act on, the refit no
 /// longer waiting.
 const ESSENTIAL_SEEDS: std::ops::Range<u64> = 0..8;
-const MEASURED_NO_REFIT_8: [usize; 7] = [0, 2, 0, 0, 0, 4, 2];
+const MEASURED_NO_REFIT_8: [usize; 7] = [0, 1, 0, 0, 0, 4, 4];
 const MEASURED_DEFAULT_8: [usize; 7] = [3, 3, 2, 2, 3, 6, 3];
-const MEASURED_NO_REFIT_100: [usize; 7] = [1, 19, 2, 9, 22, 38, 56];
-const MEASURED_DEFAULT_100: [usize; 7] = [23, 34, 26, 29, 27, 42, 43];
+const MEASURED_NO_REFIT_100: [usize; 7] = [2, 14, 0, 8, 13, 33, 52];
+const MEASURED_DEFAULT_100: [usize; 7] = [23, 34, 26, 29, 28, 42, 43];
 
 fn hold_runaways(seeds: std::ops::Range<u64>, default: bool, measured: [usize; 7]) {
     let got = runaways(seeds, default);
