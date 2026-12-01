@@ -54,7 +54,8 @@
 //! **When it is taken.** At a maximum whose own precision answers two
 //! questions. Is the scale pinned: the standard error of `ln scale` (and of
 //! the skewed t's skew), by the expected information at the maximum over
-//! its free coordinates at the buffer's Kish ratio `κ = Σω²/W²`, at most
+//! its free coordinates (the skew's own read free even where the maximum
+//! holds it at a bound), at the buffer's Kish ratio `κ = Σω²/W²`, at most
 //! `1/4`. And can the rows after it be stepped against the quadratic the
 //! start's rows make: the start's 95% region, `χ²_p(0.95) κ` per unit
 //! weight in the information's metric over its `p` free coordinates, inside
@@ -362,10 +363,20 @@ impl Start {
         // until the buffer's falls to it, or a Kish size of rows has come
         // (under a decay it may never), a try would fail again.
         let mut need = TRUST_RADIUS2 / CHI2_95[p - 1];
+        // A coordinate's own standard error is read with it free, held at a
+        // bound or not: a maximum that sits on a bound only because the rows
+        // in hand put it there is as uncertain as their information says (60
+        // rows of a skewed t at `λ = −0.4` had their maximum on `λ = −0.99`,
+        // its error ignored, and the fit walked back for a thousand rows).
         let i = full::<N, P>(&info);
         for dir in lik.pinned(&theta) {
-            let d: [f64; N] = std::array::from_fn(|k| if free[k] { dir[k] } else { 0.0 });
-            let x = solve(&i, &d, free)?;
+            let own = (dir.iter().filter(|v| **v != 0.0).count() == 1)
+                .then(|| dir.iter().position(|v| *v != 0.0))
+                .flatten();
+            let open: [bool; N] =
+                std::array::from_fn(|k| free[k] || (Some(k) == own && lo[k] < hi[k]));
+            let d: [f64; N] = std::array::from_fn(|k| if open[k] { dir[k] } else { 0.0 });
+            let x = solve(&i, &d, open)?;
             let unit = dot(&d, &x);
             if !(unit.is_finite() && unit > 0.0) {
                 return None;

@@ -2186,11 +2186,11 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ),
         (
             "dist_fit_skewt",
-            &["model", "DistFit", "skewt", "0", "start", "wait"],
+            &["model", "DistFit", "skewt", "1", "start", "cand"],
         ),
         (
             "dist_fit_skewt_floc",
-            &["model", "DistFit", "skewt", "1", "start", "rows"],
+            &["model", "DistFit", "skewt", "1", "fit", "theta"],
         ),
         // Schema 72, PLAN 558 part 5: `dist_fit`'s t, a target's started
         // fit (its parameters, the anchor and trusted sums of its

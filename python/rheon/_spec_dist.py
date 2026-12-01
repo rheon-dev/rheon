@@ -310,10 +310,12 @@ def dist_fit(
     diverges at ``ν = ½``), taken one row at a time by Fisher scoring in the
     metric of the expected information. It starts as the t does, from the
     normal's shape ``ν = 2`` at the buffered rows' median and median
-    absolute deviation. For ``ν`` at most 1 the density has a cusp at ``z =
-    0``, where the location's score takes every value: a row whose update
-    stops on its own cusp adds the score the first-order condition picks,
-    the prior's pull, to the convergence check's sum. From the fit, with
+    absolute deviation, and not while the rows' maximum runs to ``ν = 200``,
+    which stands for the uniform the family nears there. For ``ν`` at most
+    1 the density has a cusp at ``z = 0``, where the location's score takes
+    every value: a row whose update stops on its own cusp adds the score the
+    first-order condition picks, the prior's pull, to the convergence
+    check's sum. From the fit, with
     ``P`` and ``Q`` the regularized lower and upper incomplete gamma
     functions:
 

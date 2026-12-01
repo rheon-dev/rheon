@@ -368,14 +368,6 @@ impl Likelihood<4, 10> for SkewTLikelihood {
         let v = 1.0 - 2.0 * theta[2];
         vec![[0.0, 1.0, 1.0 / v, 0.0], [0.0, 0.0, 0.0, 1.0]]
     }
-
-    /// The skew's box, `|λ| ≤ 0.99`, edges the family's half-t limits at
-    /// `|λ| = 1`: a start whose maximum runs there (60 rows of a stream at
-    /// `λ = −0.4` once did) holds its skew at the edge, where its standard
-    /// error is not read, and walked back for over a thousand rows.
-    fn limit_edges(&self) -> Vec<(usize, bool, bool)> {
-        vec![(3, true, true)]
-    }
 }
 
 impl SkewTFit {

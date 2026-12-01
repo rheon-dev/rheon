@@ -5530,18 +5530,20 @@ pub fn all() -> Vec<Case> {
             Targets::JoiningFrom(2, 50),
             60
         ),
-        // PLAN 558: the GED fit after a re-anchor: two trending targets move
-        // the fit past its trust radius, so the anchor and the trusted sums
-        // were restarted at a fit off the start's (the form the decoded check
-        // below the fixtures holds).
+        // PLAN 558: the GED fit after a re-anchor: the heavy stream's change
+        // of regime at row 300 moves the fit past its trust radius, so the
+        // anchor and the trusted sums were restarted at a fit off the
+        // start's (the form the decoded check below the fixtures holds); a
+        // trending stream's maximum runs to the shape's uniform edge, where
+        // the start waits.
         case!(
             "dist_fit_ged_reanchored",
             "DistFit",
             DistFit,
             DistFit::new(dist_fit_ged_cfg(None)).unwrap(),
             0,
-            Targets::Trending(2),
-            80
+            Targets::HeavyTailed(2),
+            700
         ),
         // PLAN 558: Johnson's SU, the first target started (its four
         // parameters, the expected information at them, the anchor and the
@@ -5602,7 +5604,7 @@ pub fn all() -> Vec<Case> {
             DistFit::new(dist_fit_skewt_cfg(None)).unwrap(),
             0,
             Targets::Trending(2),
-            120
+            127
         ),
         // PLAN 584 M5-4, M5-12f: each family fitted by likelihood on a
         // heavy-tailed, skewed stream with a change of regime at row 300,

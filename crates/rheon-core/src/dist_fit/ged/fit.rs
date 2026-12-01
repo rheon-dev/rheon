@@ -249,6 +249,14 @@ impl Likelihood<3, 6> for GedLikelihood {
         vec![[0.0, 1.0, 0.0]]
     }
 
+    /// `ν = 200`, a box to a part in `10⁵`: the uniform limit of the family
+    /// stands for it, and a few rows of a light tail can put their maximum
+    /// there, from which the fit walked back toward `ν = 4` for longer than
+    /// a stream of 4,000 rows.
+    fn limit_edges(&self) -> Vec<(usize, bool, bool)> {
+        vec![(2, false, true)]
+    }
+
     /// The density's cusp at `z = 0` for `ν ≤ 1`, the row inside the step's
     /// span of the location: the step crosses it, as a row's update does
     /// where it holds its location (`learn`).

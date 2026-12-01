@@ -127,7 +127,7 @@ fn a_long_skewed_stream_is_fitted_near_the_truth_and_the_maximum() {
 /// is not, `loc` and `scale` report and nothing that reads the shape does.
 #[test]
 fn a_normal_stream_leaves_the_shape_unidentified() {
-    let mut identified = 0;
+    let (mut identified, mut waited) = (0, 0);
     for seed in 0..20 {
         let ys = rows(3000, 100 + seed, 0, 0.0, 1.0, 2.0);
         let mut m = DistFit::new(cfg(1000.0)).unwrap();
@@ -142,10 +142,17 @@ fn a_normal_stream_leaves_the_shape_unidentified() {
             }
             None => identified += 1,
             other => {
+                // The guard may wait on a fit inside its bound (after a
+                // re-anchor, until the rows learned since hold half the
+                // weight); it is never far from the maximum.
                 let th = theta(&m);
                 let lam = Decay::Halflife(1000.0).factor(1.0);
                 let (d, n) = exact_decrement(&ys, lam, &th, [true; 4]);
-                panic!("{seed}: {other:?} theta {th:?} exact dec {d} noise {n}");
+                assert!(
+                    other == Some(DistWithheld::NotConverged) && d < CHI2_95[3] * n,
+                    "{seed}: {other:?} theta {th:?} exact dec {d} noise {n}"
+                );
+                waited += 1;
             }
         }
         let (loc, scale) = m.params(0);
@@ -155,6 +162,7 @@ fn a_normal_stream_leaves_the_shape_unidentified() {
         );
     }
     assert!(identified <= 4, "{identified} of 20");
+    assert!(waited <= 2, "{waited} of 20");
 }
 
 /// The standard errors of `ln σ` and of `λ` at the fit `th` over `ys`
