@@ -497,8 +497,9 @@ def kalman(
     given it, ``1 / (2 w)`` or ``(w y + 1/2) / (w + 1)``, with the variance
     ``phi * V(mu_0) / (w * m ** 2)`` of that reading. The row reads ``b``
     only through ``eta = z' b``, so its posterior mode lies along ``P⁻ z``.
-    The EKF solves that scalar problem by Fisher scoring to its Newton
-    decrement, with a line search that never leaves the link's domain (the
+    The EKF solves that scalar problem by Newton's method on the row's own
+    curvature (Fisher scoring where it is not positive) to the index's
+    rounding, with a line search that never leaves the link's domain (the
     iterated EKF), with ``m = d mu / d eta``, ``R = phi * V(mu) / w`` and
     ``d`` the unit deviance:
 

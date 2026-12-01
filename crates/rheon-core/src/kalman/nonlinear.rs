@@ -29,10 +29,11 @@
 //!
 //! **The update.** The row reads `β` only through `η = z'β`, so its
 //! posterior mode lies along `P⁻ z`: the scalar problem
-//! `min_δ δ²/(2 z'P⁻z) + w d(y, g⁻¹(η̃ + δ)) / (2φ)`, solved by Fisher scoring to its Newton
-//! decrement, with a line search that never leaves the link's domain
-//! ([`Kalman::iterated_step`]). Its first step is the extended Kalman
-//! filter's; iterated it is the iterated EKF, whose mode a link's curvature
+//! `min_δ δ²/(2 z'P⁻z) + w d(y, g⁻¹(η̃ + δ)) / (2φ)`, solved by Newton's
+//! method on the row's own curvature (Fisher scoring where it is not
+//! positive) to the index's rounding, with a line search that never leaves
+//! the link's domain ([`Kalman::iterated_step`]). Its first step from the
+//! prior, Fisher's, is the extended Kalman filter's; iterated it is the iterated EKF, whose mode a link's curvature
 //! does not move off, and it cannot land on `η ≤ 0`. The unscented filter's
 //! step stands where its sigma points keep to the domain and its posterior
 //! index is no less likely under the row than the prior's; elsewhere the row
@@ -355,6 +356,51 @@ impl KalmanObs {
             Some(f) => f.variance_with::<LibmMath>(mu),
             None => 1.0,
         }
+    }
+
+    /// The observation's own curvature in `η`, `−∂²ℓ/∂η²` at `μ = g⁻¹(η)`
+    /// for a target `y` at weight `w` and scale `φ`:
+    ///
+    /// ```text
+    /// (w / φ) [ m² / V − (y − μ) (m₂ / V − m² V' / V²) ]
+    /// ```
+    ///
+    /// with `m = dμ/dη`, `m₂ = d²μ/dη²` and `V' = dV/dμ`; its expectation,
+    /// the Fisher information `w m² / (φ V)`, where `y` is the mean. Newton's
+    /// method reads it; on a link that is not canonical the two part, and
+    /// Fisher scoring converges only linearly, at a rate `1 − H/F` that a
+    /// target far from the mean takes near 1 (`Kalman::iterated_step`).
+    pub fn observed_curvature_libm(&self, y: f64, mu: f64, w: f64, phi: f64) -> f64 {
+        let (m, v) = (self.inv_link_deriv_libm(mu), self.variance_libm(mu));
+        self.curvature_at(y, mu, m, v, w, phi)
+    }
+
+    /// [`Self::observed_curvature_libm`] from `m = dμ/dη` and `V(μ)` in hand.
+    #[inline]
+    fn curvature_at(&self, y: f64, mu: f64, m: f64, v: f64, w: f64, phi: f64) -> f64 {
+        let m2 = match self.link {
+            KalmanLink::Identity => 0.0,
+            KalmanLink::Log => mu,
+            KalmanLink::Logit => mu * (1.0 - mu) * (1.0 - 2.0 * mu),
+            KalmanLink::Inverse => 2.0 * mu * mu * mu,
+            KalmanLink::Power => {
+                // `μ = η^a`, `a = 1/(1 − p)`: `m₂ = a (a − 1) μ^(2p − 1)`.
+                let p = self.var_power.unwrap_or(1.5);
+                let a = 1.0 / (1.0 - p);
+                a * (a - 1.0) * libm::pow(mu, 2.0 * p - 1.0)
+            }
+        };
+        let dv = match self.family {
+            KalmanFamily::Gaussian => 0.0,
+            KalmanFamily::Poisson => 1.0,
+            KalmanFamily::Binomial => 1.0 - 2.0 * mu,
+            KalmanFamily::Gamma => 2.0 * mu,
+            KalmanFamily::Tweedie => {
+                let p = self.var_power.unwrap_or(1.5);
+                p * libm::pow(mu, p - 1.0)
+            }
+        };
+        (w / phi) * (m * m / v - (y - mu) * (m2 / v - m * m * dv / (v * v)))
     }
 
     /// `η = g(μ)` through `libm`, or `None` where it is not a number.
@@ -1251,14 +1297,19 @@ impl Kalman {
     /// min_δ  f(δ) = δ² / (2 v) + w d(y, g⁻¹(η̃ + δ)) / (2 φ),   v = z' P⁻ z
     /// ```
     ///
-    /// by Fisher scoring, `δ ← δ − f'(δ) / F(δ)` with `F = 1/v + w m² / (φ
-    /// V)`, a backtracking line search that never leaves the link's domain
-    /// (the likelihood is `−∞` outside it), taking the whole step where the
-    /// Newton decrement `f'² / F` is below what `f`'s rounding resolves,
-    /// and stops where the step reaches the index's rounding or no step
-    /// decreases `f` in the doubles. Its first step from `δ = 0` is the
-    /// extended Kalman filter's; iterated, it is the iterated EKF, whose
-    /// mode the link's curvature does not move off. From an index with no
+    /// by Newton's method, `δ ← δ − f'(δ) / H(δ)` with `H = 1/v` plus the
+    /// row's own curvature (`KalmanObs::observed_curvature_libm`) where that
+    /// is positive, else Fisher scoring's `F = 1/v + w m² / (φ V)`, with a
+    /// backtracking line search that never leaves the link's domain (the
+    /// likelihood is `−∞` outside it), taking the whole step where the
+    /// decrement `f'² / H` is below what `f`'s rounding resolves, and stops
+    /// where the step reaches the index's rounding or no step decreases `f`
+    /// in the doubles. Fisher scoring alone converges only linearly on a
+    /// link that is not canonical, at `1 − H/F`: a Gamma target 2.5 times
+    /// its mean under the log link took it to 0.9, and a hundred steps left
+    /// the mode 4e-6 off. Its first step from `δ = 0`, Fisher's, is the
+    /// extended Kalman filter's; iterated to the mode it is the iterated
+    /// EKF's posterior, which the link's curvature does not move off. From an index with no
     /// mean it starts at the observation's own, `g(μ₀)` (`KalmanObs::
     /// start_mean`). Then `b ← b⁻ + (δ / v) P z` and `P ← P⁻ − s K Kᵀ` with
     /// `K = m P z / s`, `s = m² v + φ V / w`, read at the mode. `false`, with
@@ -1304,7 +1355,17 @@ impl Kalman {
             let m = obs.inv_link_deriv_libm(mu);
             let var = obs.variance_libm(mu);
             let grad = delta / v - weight * (y - mu) * m / (phi * var);
+            // Newton's step where the row's curvature is positive, the
+            // posterior's own (quadratic convergence on any link); Fisher
+            // scoring's where it is not, away from the mode on a link that
+            // is not canonical, which still descends.
             let fisher = 1.0 / v + weight * m * m / (phi * var);
+            let newton = 1.0 / v + obs.curvature_at(y, mu, m, var, weight, phi);
+            let fisher = if newton > 0.0 && newton.is_finite() {
+                newton
+            } else {
+                fisher
+            };
             let decrement = grad * grad / fisher;
             let step = -grad / fisher;
             if !(decrement.is_finite() && step.is_finite())

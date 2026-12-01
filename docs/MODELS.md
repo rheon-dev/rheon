@@ -1077,9 +1077,10 @@ scale `φ > 0` for non-Gaussian families, where `obs_var` is refused.
 - **EKF (`filter = "ekf"`):** the row reads `β` only through `η = z̃ᵀβ`, so
   its posterior mode lies along `P⁻z̃` and solves the scalar problem
   `min_δ δ²/(2v) + w d(y, g⁻¹(η̃ + δ))/(2φ)`, `v = z̃ᵀP⁻z̃`, `d` the unit
-  deviance. Fisher scoring from `δ = 0` takes it to its Newton decrement,
-  with a backtracking line search that never leaves the link's domain: the
-  iterated EKF, whose first step is the EKF's,
+  deviance. Newton's method on the row's own curvature (Fisher scoring where
+  it is not positive) takes it from `δ = 0` to the index's rounding, with a
+  backtracking line search that never leaves the link's domain: the iterated
+  EKF's posterior, whose first (Fisher) step is the EKF's,
   `δ = v m (y − μ̃) / s` with `s = m² v + φ V(μ̃) / w`, `m = dμ/dη`. Then
   `β ← β⁻ + (δ / v) P⁻z̃` and `P ← P⁻ − s K Kᵀ`, `K = (m / s) P⁻z̃`, read at
   the mode, in `O(k²)` per row and `O(1)` an iteration. `η` is clipped to

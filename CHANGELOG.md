@@ -61,8 +61,8 @@ model that only the new build has is listed as an addition and passes.
   as the linear filter's is: the first observation sets the index to `g(μ₀)`,
   `μ₀ = y` inside the link's domain (a zero count or a 0/1 outcome reads the
   Jeffreys posterior mean given it), with the variance of that reading. Each
-  update solves the row's posterior along `P z` by Fisher scoring to its
-  rounding, with a line search that never leaves the link's domain (the
+  update solves the row's posterior along `P z` by Newton's method on the
+  row's own curvature to its rounding, with a line search that never leaves the link's domain (the
   iterated EKF, whose first step is the EKF's); the UKF's step stands where it
   keeps to the domain and the row's posterior finds it no less likely than the
   prior's. From a start of 0 (or 1) with one linearized step, counts of mean
@@ -3750,8 +3750,8 @@ model that only the new build has is listed as an addition and passes.
 - **`kalman`'s nonlinear filters take the iterated step, and the linear
   filter keeps the weight scale** (PLAN 584 M1-1, M1-2, M1-4): measured on
   arm64 through `Kalman::step_into` (best of 9, three interleaved runs), the
-  EKF on Poisson counts takes 129 to 259 ns a row at 5 features and 401 to 545
-  at 20 (about four Fisher steps a row, each a mean and a deviance); the UKF's
+  EKF on Poisson counts takes 125 to 278 ns a row at 5 features and 391 to 553
+  at 20 (about four Newton steps a row, each a mean and a deviance); the UKF's
   guard 168 to 210 and 436 to 516 (scalar index), 262 to 320 and 1,668 to
   1,826 (Merwe); the linear filter in the spec's form 112 to 120 and 348 to
   360. The price of a filter that does not run to the clip or die under the

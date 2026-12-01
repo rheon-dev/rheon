@@ -35,6 +35,7 @@ from filterpy.kalman import (
     UnscentedKalmanFilter,
     rts_smoother,
 )
+from scipy.optimize import brentq
 
 import ledger
 from rheon import polars as rp
@@ -239,10 +240,43 @@ def iterated_update(
         x_new = x_lin + t * (x_full - x_lin)
         moved = abs(float(z @ (x_new - x_lin)))
         x_lin = x_new
-        if moved <= 0.0:
+        if moved <= 1e-15 * (1.0 + abs(eta)):
             break
-    # The posterior read at the mode: the last pass's covariance, its point
-    # the mode to the doubles' rounding.
+    # Gauss-Newton converges only linearly on a link that is not canonical,
+    # at a rate near 1 for a target far from its mean: scipy's root of the
+    # row's score, bracketed about the passes' point, settles the mode to
+    # its last digits, and filterpy's update read there is the posterior.
+    pz = P_prior @ z
+
+    def score(d: float) -> float:
+        mu_d = mean_of(link, eta_prior + d, var_power)
+        m_d = inv_link_deriv_of(link, mu_d, var_power)
+        v_d = var_of(family, mu_d, var_power)
+        return d / v - w * (y - mu_d) * m_d / (r_scale * v_d)
+
+    d0 = float(z @ (x_lin - x_prior))
+    if score(d0) != 0.0:
+        h = 1e-9 * (1.0 + abs(d0))
+        while not (inside(eta_prior + d0 - h) and inside(eta_prior + d0 + h)):
+            h *= 0.5
+        while score(d0 - h) * score(d0 + h) > 0.0:
+            h *= 2.0
+        d0 = brentq(score, d0 - h, d0 + h, xtol=1e-300, rtol=4.0 * np.finfo(float).eps)
+    x_lin = x_prior + (d0 / v) * pz
+    eta = float(z @ x_lin)
+    mu = mean_of(link, eta, var_power)
+    m = inv_link_deriv_of(link, mu, var_power)
+    r = r_scale * var_of(family, mu, var_power) / w
+    ekf.x, ekf.P = x_prior.copy(), P_prior.copy()
+
+    def h_jac_m(_x: np.ndarray, _z: np.ndarray = z, _m: float = m) -> np.ndarray:
+        return (_m * _z)[None, :]
+
+    def h_x_m(_x: np.ndarray, _mu: float = mu, _m: float = m, _z: np.ndarray = z) -> np.ndarray:
+        return np.array([_mu + _m * float(_z @ (_x - x_lin))])
+
+    ekf.update(np.array([y]), HJacobian=h_jac_m, Hx=h_x_m, R=np.array([[r]]))
+    # The posterior's mean is the mode, its covariance filterpy's there.
     ekf.x = x_lin
 
 

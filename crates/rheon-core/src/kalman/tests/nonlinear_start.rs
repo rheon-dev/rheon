@@ -281,3 +281,51 @@ fn a_poisson_prior_slope_on_a_far_feature_starts_at_the_prior() {
         }
     }
 }
+
+/// The row's own curvature, `−∂²ℓ/∂η²`, for every offered family and link,
+/// against the score `ℓ_η = w (y − μ) m / (φ V)` differenced across `η`
+/// (Newton's step reads it; Fisher scoring alone converged at `1 − H/F`,
+/// 0.9 for a Gamma target 2.5 times its mean under the log link).
+#[test]
+fn the_observed_curvature_is_the_scores_derivative() {
+    let pairs = [
+        (KalmanFamily::Poisson, KalmanLink::Log, None),
+        (KalmanFamily::Binomial, KalmanLink::Logit, None),
+        (KalmanFamily::Gamma, KalmanLink::Log, None),
+        (KalmanFamily::Gamma, KalmanLink::Inverse, None),
+        (KalmanFamily::Tweedie, KalmanLink::Log, Some(1.5)),
+        (KalmanFamily::Tweedie, KalmanLink::Power, Some(1.5)),
+        (KalmanFamily::Tweedie, KalmanLink::Power, Some(2.5)),
+        (KalmanFamily::Gaussian, KalmanLink::Log, None),
+        (KalmanFamily::Gaussian, KalmanLink::Logit, None),
+    ];
+    for (family, link, var_power) in pairs {
+        let obs = KalmanObs {
+            family,
+            link,
+            var_power,
+            filter: KalmanFilter::Ekf,
+            ..KalmanObs::default()
+        };
+        let (w, phi) = (1.7, 0.6);
+        let score = |eta: f64, y: f64| {
+            let (_, mu) = obs.mean_libm(eta).unwrap();
+            w * (y - mu) * obs.inv_link_deriv_libm(mu) / (phi * obs.variance_libm(mu))
+        };
+        for (eta, y) in [(0.3_f64, 0.2_f64), (0.8, 2.5), (1.4, 1.0)] {
+            let y = if family == KalmanFamily::Binomial {
+                y.min(1.0) * 0.8
+            } else {
+                y
+            };
+            let (_, mu) = obs.mean_libm(eta).unwrap();
+            let h = 1e-5;
+            let fd = -(score(eta + h, y) - score(eta - h, y)) / (2.0 * h);
+            let got = obs.observed_curvature_libm(y, mu, w, phi);
+            assert!(
+                (got - fd).abs() <= 1e-6 * (1.0 + fd.abs()),
+                "{family:?}/{link:?} at eta {eta}, y {y}: {got} against {fd}"
+            );
+        }
+    }
+}
