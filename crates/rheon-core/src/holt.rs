@@ -869,7 +869,7 @@ impl OnlineModel for Holt {
         check_schema(s)?;
         match &s.model {
             ModelState::Holt(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
                 crate::model::check_cfg("holt", m.cfg.validate())?;
                 let n = m.cfg.n_targets;
                 // Every vector is checked, not repaired: a level or a weight
