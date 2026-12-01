@@ -818,7 +818,9 @@ impl EwmMomentsCfg {
         if !t.bias && t.kind != MomentKind::Raw && ord > MAX_UNBIASED_MOMENT_ORDER {
             no.refuse(format!(
                 "ewm_moments: the term {name:?} asks for bias=False at order {ord}; the \
-                 unbiased forms stop at order {MAX_UNBIASED_MOMENT_ORDER}. Give bias=True for it."
+                 unbiased forms stop at order {MAX_UNBIASED_MOMENT_ORDER}. Give it the plug-in \
+                 form: bias=True, or a table from each term to its own, such as \
+                 bias={{{name:?}: True}} beside False for the terms that keep the unbiased form."
             ));
         }
     }

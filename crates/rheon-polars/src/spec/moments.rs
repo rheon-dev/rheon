@@ -139,6 +139,51 @@ impl<'de> Deserialize<'de> for MomentKinds {
     }
 }
 
+/// `bias` as a spec writes it, as `kind` is taken (review 584, M11-12): one
+/// switch for every term, or a table from a term's name to its own, a term
+/// it leaves out taking its statistic's default. So an unbiased skew beside
+/// a sixth moment is one spec, where one switch for both was refused.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MomentBiases {
+    One(bool),
+    Each(Vec<(String, bool)>),
+}
+
+impl Serialize for MomentBiases {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            MomentBiases::One(b) => s.serialize_bool(*b),
+            MomentBiases::Each(e) => serialize_entries(s, e),
+        }
+    }
+}
+
+struct BiasesVisitor;
+
+impl<'de> Visitor<'de> for BiasesVisitor {
+    type Value = MomentBiases;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("true or false for every term, or a table from a term's name to its own")
+    }
+
+    fn visit_bool<E: de::Error>(self, v: bool) -> Result<MomentBiases, E> {
+        Ok(MomentBiases::One(v))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<MomentBiases, A::Error> {
+        Entries::<bool>(std::marker::PhantomData, "")
+            .visit_map(map)
+            .map(MomentBiases::Each)
+    }
+}
+
+impl<'de> Deserialize<'de> for MomentBiases {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(BiasesVisitor)
+    }
+}
+
 /// A leg as written, `x` or `x@k`, read against the spec's features: the
 /// feature's place and the lag (`None` unlagged). A key that is a feature's
 /// name is that feature unlagged, so a column whose name holds `@` is read
@@ -332,12 +377,43 @@ pub fn ewm_moments_cfg(
             }
         }
         let order = powers.iter().map(|&(_, p)| p).sum();
+        let own = match bias {
+            Some(MomentBiases::One(b)) => Some(*b),
+            Some(MomentBiases::Each(each)) => each.iter().find(|(t, _)| t == name).map(|&(_, b)| b),
+            None => None,
+        };
         out.push(MomentTerm {
             name: name.clone(),
             powers,
             kind: k,
-            bias: bias.unwrap_or_else(|| MomentTerm::default_bias(k, order)),
+            bias: own.unwrap_or_else(|| MomentTerm::default_bias(k, order)),
         });
+    }
+    for (table, names) in [
+        (
+            "kind",
+            match kind {
+                Some(MomentKinds::Each(e)) => e.iter().map(|(t, _)| t.as_str()).collect(),
+                _ => Vec::new(),
+            },
+        ),
+        (
+            "bias",
+            match bias {
+                Some(MomentBiases::Each(e)) => e.iter().map(|(t, _)| t.as_str()).collect(),
+                _ => Vec::new(),
+            },
+        ),
+    ] {
+        for t in names {
+            if !terms.0.iter().any(|(n, _)| n == t) {
+                no.refuse(format!(
+                    "spec {:?}: {table} names the term {t:?}, which terms does not hold. Name a \
+                     term of terms, or leave {t:?} out of {table}.",
+                    spec.name
+                ));
+            }
+        }
     }
     no.finish()?;
     Ok(rheon_core::EwmMomentsCfg {
@@ -351,4 +427,38 @@ pub fn ewm_moments_cfg(
         window_rows: *window_rows,
         window_clock: window_size.as_ref().map(Span::value),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::spec::Spec;
+
+    fn spec(bias: &str) -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "m", "targets": [], "features": ["x"],
+                "model": {{"type": "ewm_moments", "terms": {{"s": {{"x": 3}}, "m6": {{"x": 6}}}},
+                           "kind": {{"s": "standardized"}}, "bias": {bias}}}}}"#
+        ))
+        .unwrap()
+    }
+
+    /// Review 584 (M11-12): **`bias` takes a table, as `kind` does.** An
+    /// unbiased skew beside a sixth moment is one spec, where one switch of
+    /// `false` for both is refused (no unbiased form past order 4) and the
+    /// refusal names the table; a table that names no term is refused.
+    #[test]
+    fn bias_is_a_switch_or_a_table_of_terms() {
+        let decay = rheon_core::Decay::Lam(1.0);
+        let cfg = super::ewm_moments_cfg(&spec(r#"{"s": false, "m6": true}"#), decay).unwrap();
+        let by_name = |n: &str| cfg.terms.iter().find(|t| t.name == n).unwrap().bias;
+        assert!(!by_name("s") && by_name("m6"));
+        let one = super::ewm_moments_cfg(&spec("false"), decay)
+            .and_then(|c| c.validate().map(|()| c))
+            .unwrap_err();
+        assert!(one.contains("bias={\"m6\": True}"), "{one}");
+        let left = super::ewm_moments_cfg(&spec(r#"{"s": false}"#), decay).unwrap();
+        assert!(left.terms.iter().find(|t| t.name == "m6").unwrap().bias);
+        let stray = super::ewm_moments_cfg(&spec(r#"{"k": false}"#), decay).unwrap_err();
+        assert!(stray.contains("\"k\""), "{stray}");
+    }
 }

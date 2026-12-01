@@ -2058,13 +2058,14 @@ pub enum ModelKind {
         /// its kind. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kind: Option<MomentKinds>,
-        /// Polars' `bias` for every term: `true` the plug-in moment,
-        /// `false` the unbiased form (orders 2 to 4). Absent, each term
-        /// takes its statistic's default in Polars: a variance unbiased,
-        /// as `ewm_var`'s; every other order the plug-in, as `skew`'s and
-        /// `kurtosis`'s. Skipped when absent.
+        /// Polars' `bias` for every term, or a table from a term's name to
+        /// its own: `true` the plug-in moment, `false` the unbiased form
+        /// (orders 2 to 4). Absent, or a term the table leaves out, each
+        /// term takes its statistic's default in Polars: a variance
+        /// unbiased, as `ewm_var`'s; every other order the plug-in, as
+        /// `skew`'s and `kurtosis`'s. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        bias: Option<bool>,
+        bias: Option<crate::spec::moments::MomentBiases>,
         /// Emit each term's standard error, `se_<term>`, after the terms.
         /// Absent is false. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
