@@ -1176,7 +1176,10 @@ impl Kalman {
                     return f64::NAN;
                 }
                 let p = self.covariance_now(pi);
-                let eta0: f64 = zs.iter().zip(&self.beta[j]).map(|(z, b)| z * b).sum();
+                let mut eta0: f64 = zs.iter().zip(&self.beta[j]).map(|(z, b)| z * b).sum();
+                if self.cfg.coef_prior.is_some() && self.cfg.standardize {
+                    eta0 += self.prior_offset_now(j, x);
+                }
                 match obs.filter {
                     KalmanFilter::Ekf => {
                         let Some((_, mu)) = obs.mean_libm(eta0) else {
@@ -1257,13 +1260,16 @@ impl Kalman {
                 if forms::unsized_of::<false>(&p_now, k) {
                     continue;
                 }
-                let eta0 = if reverts {
+                let mut eta0: f64 = if reverts {
                     let mut b = self.beta[j].clone();
                     transit(&mut b, &phi, g_opt);
                     zs.iter().zip(&b).map(|(z, bv)| z * bv).sum()
                 } else {
                     zs.iter().zip(&self.beta[j]).map(|(z, bv)| z * bv).sum()
                 };
+                if self.cfg.coef_prior.is_some() && self.cfg.standardize {
+                    eta0 += self.prior_offset::<false>(j, &p_now, x);
+                }
                 match obs.filter {
                     KalmanFilter::Ekf => {
                         if let Some((_, mu)) = obs.mean_libm(eta0) {
@@ -1284,7 +1290,7 @@ impl Kalman {
                 }
             }
             if !self.cfg.horizons.is_empty() {
-                let ahead = self.ahead_of_the_read(&pred, &zs, reverts, &phi, g_opt, d_clock);
+                let ahead = self.ahead_of_the_read(&pred, x, &zs, reverts, &phi, g_opt, d_clock);
                 pred.extend_from_slice(&ahead);
             }
         }
@@ -1348,6 +1354,14 @@ impl Kalman {
 
         for (zb, b) in self.zb.iter_mut().zip(&self.beta) {
             *zb = self.zs.iter().zip(b).map(|(z, bv)| z * bv).sum();
+        }
+        // A prior slope not yet in the coordinates is an offset on its raw
+        // feature (review 584, M1-3).
+        if self.cfg.coef_prior.is_some() && self.cfg.standardize {
+            let off = usize::from(self.cfg.fit_intercept);
+            for j in 0..m {
+                self.zb[j] += self.prior_offset::<false>(j, &self.p[j], &self.zbuf[off..]);
+            }
         }
 
         let n_eff = self.stats.n_eff();

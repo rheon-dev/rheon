@@ -1107,9 +1107,12 @@ innovation diagnostics via `emit_loglik` and `emit_mahal`.
   `(n_targets, k_total)` in the original feature units (intercept first when
   `fit_intercept = True`), every entry finite. Works on both the linear filter
   and nonlinear `filter = "ekf"` / `"ukf"` (replacing the default `β_0 = 1`
-  intercept start for `"inverse"` and `"power"` links when provided). Under
-  `standardize = True`, each slope's prior is mapped into anchor coordinates on
-  the first observed row where that feature's scale becomes usable. On the
+  intercept start for `"inverse"` and `"power"` links when provided). The
+  prior is the function `c_0 + Σ c_i x_i` in the caller's units, and no change
+  of coordinates moves it: under `standardize = True` a slope's prior acts on
+  the raw feature until that feature's scale becomes usable, then is mapped
+  into anchor coordinates with the intercept taking `c_i m_i` at the
+  feature's mean, so the prior's prediction does not move. On the
   linear filter without `obs_var` (where the intercept prior is diffuse), the
   intercept entry is not read because the target's first observation sets the
   level directly. `revert_half_life` continues to pull coefficients toward 0

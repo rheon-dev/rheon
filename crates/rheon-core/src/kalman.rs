@@ -1577,7 +1577,18 @@ impl Kalman {
         let k = self.cfg.k_total();
         let off = usize::from(self.cfg.fit_intercept);
         let mut out = Vec::with_capacity(self.cfg.n_targets);
-        for b in &self.beta {
+        for (j, b) in self.beta.iter().enumerate() {
+            let pi = if self.cfg.share_p { 0 } else { j };
+            // A prior slope not yet in the coordinates reads as itself, an
+            // offset on the raw feature (review 584, M1-3).
+            let waits = |i: usize| {
+                self.cfg.coef_prior.is_some()
+                    && !(if self.factor() {
+                        self.sized::<true>(pi, i)
+                    } else {
+                        self.sized::<false>(pi, i)
+                    })
+            };
             let mut c = vec![0.0; k];
             for (i, ci) in c.iter_mut().enumerate().skip(off) {
                 *ci = b[i] / self.anchor_scale[i];
@@ -1586,10 +1597,20 @@ impl Kalman {
                 // b0 is on centred features: unshift by the anchor's means.
                 let mut b0 = b[0];
                 for (i, ci) in c.iter().enumerate().skip(off) {
+                    if waits(i) {
+                        continue;
+                    }
                     b0 -= ci * self.anchor_hi[i];
                     b0 -= ci * self.anchor_lo[i];
                 }
                 c[0] = b0;
+            }
+            if let Some(prior) = &self.cfg.coef_prior {
+                for (i, ci) in c.iter_mut().enumerate().skip(off) {
+                    if waits(i) {
+                        *ci = prior[j][i];
+                    }
+                }
             }
             out.push(c);
         }
@@ -3149,7 +3170,7 @@ impl OnlineModel for Kalman {
             // after the transition, which across a long enough reversion gap
             // takes every entry to 0 (review fable2, C6). Before it, `predict`
             // gave `z·b` at a `b` shrunk to nothing where the step withheld.
-            let sized_after: Vec<bool> = if reverts {
+            let after: Vec<Vec<f64>> = if reverts {
                 let g = coupled.then_some(&g[..]);
                 let mut v = vec![0.0; k];
                 (0..self.p.len())
@@ -3157,15 +3178,38 @@ impl OnlineModel for Kalman {
                         let mut p = self.p[pi].clone();
                         if self.factor() {
                             forms::transit_cov::<true>(&mut p, &phi, g, &mut v);
-                            !forms::unsized_of::<true>(&p, k)
                         } else {
                             forms::transit_cov::<false>(&mut p, &phi, g, &mut v);
-                            !forms::unsized_of::<false>(&p, k)
                         }
+                        p
                     })
                     .collect()
             } else {
                 vec![]
+            };
+            let sized_after: Vec<bool> = after
+                .iter()
+                .map(|p| {
+                    if self.factor() {
+                        !forms::unsized_of::<true>(p, k)
+                    } else {
+                        !forms::unsized_of::<false>(p, k)
+                    }
+                })
+                .collect();
+            // A prior slope not yet in the coordinates, as `step` reads it
+            // after the transition (review 584, M1-3).
+            let offset = |j: usize| {
+                if self.cfg.coef_prior.is_none() || !self.cfg.standardize {
+                    return None;
+                }
+                let pi = if self.cfg.share_p { 0 } else { j };
+                let p = if reverts { &after[pi] } else { &self.p[pi] };
+                Some(if self.factor() {
+                    self.prior_offset::<true>(j, p, x)
+                } else {
+                    self.prior_offset::<false>(j, p, x)
+                })
             };
             for (j, p) in pred.iter_mut().enumerate() {
                 let sized = if reverts {
@@ -3174,20 +3218,23 @@ impl OnlineModel for Kalman {
                     self.predicts(j)
                 };
                 if sized {
-                    let v = if reverts {
+                    let mut v: f64 = if reverts {
                         let mut b = self.beta[j].clone();
                         transit(&mut b, &phi, coupled.then_some(&g[..]));
                         zs.iter().zip(&b).map(|(z, b)| z * b).sum()
                     } else {
                         zs.iter().zip(&self.beta[j]).map(|(z, b)| z * b).sum()
                     };
+                    if let Some(o) = offset(j) {
+                        v += o;
+                    }
                     *p = a_number_or_none(v);
                 }
             }
             // The forecasts at the horizons, from the state `step` reads.
             if !self.cfg.horizons.is_empty() {
                 let g = coupled.then_some(&g[..]);
-                let ahead = self.ahead_of_the_read(&pred, &zs, reverts, &phi, g, d_clock);
+                let ahead = self.ahead_of_the_read(&pred, x, &zs, reverts, &phi, g, d_clock);
                 pred.extend_from_slice(&ahead);
             }
         }
@@ -3335,6 +3382,15 @@ impl Kalman {
         // `share_p` takes before its first residual, from every target's.
         for (zb, b) in self.zb.iter_mut().zip(&self.beta) {
             *zb = self.zs.iter().zip(b).map(|(z, b)| z * b).sum();
+        }
+        // A prior slope not yet in the coordinates is an offset on its raw
+        // feature (review 584, M1-3).
+        if self.cfg.coef_prior.is_some() && self.cfg.standardize {
+            let off = usize::from(self.cfg.fit_intercept);
+            for j in 0..m {
+                let pi = if self.cfg.share_p { 0 } else { j };
+                self.zb[j] += self.prior_offset::<FACTOR>(j, &self.p[pi], &self.zbuf[off..]);
+            }
         }
         // The filter's own prediction, which its residual variance learns
         // from: on every row it predicts, whatever `min_weight` says, which

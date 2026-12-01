@@ -2584,3 +2584,6 @@ mod extras;
 // Review 584's M1-2 and M1-4: the noise estimate is the model's noise, and
 // a weight column's scale moves no prediction.
 mod calibration;
+// Review 584's M1-3: `coef_prior` under `standardize`, the caller's prior
+// whatever the coordinates.
+mod prior_coords;

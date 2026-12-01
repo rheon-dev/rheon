@@ -305,8 +305,13 @@ def kalman(
         every entry finite. Default none, which starts coefficients at 0
         (or 1 for the intercept under ``"inverse"`` and ``"power"`` links).
         Applies to both linear and nonlinear (``filter="ekf"`` / ``"ukf"``)
-        filters. Under ``standardize=True`` each slope's prior is converted
-        to anchor coordinates when that feature's scale first becomes usable.
+        filters. The prior is the function ``c_0 + sum_i c_i x_i`` in the
+        caller's units, and no change of coordinates moves it: under
+        ``standardize=True`` a slope's prior acts on the raw feature until
+        that feature's scale first becomes usable, and is then carried into
+        the standardized coordinates with the intercept taking ``c_i m_i``
+        at the feature's mean ``m_i``, so the prior's prediction does not
+        move.
         When the linear filter's intercept prior is diffuse (no ``obs_var``
         and ``fit_intercept=True``), the intercept entry is not read because
         the target's first observation sets the level directly. Note that

@@ -129,17 +129,22 @@ impl Kalman {
     /// first sized under `standardize = true`. Returns `true` if `beta` was
     /// updated.
     ///
-    /// In anchor coordinates `c_i = b_i / s^a_i`, so `b_i = prior_i * s^a_i`
-    /// places the slope at `prior_i` in the caller's original units. Where
-    /// another target had already anchored slot `i` (`map_c[i] != 0`) and the
-    /// intercept is not diffuse, shifting `b_0 -= map_c[i] * b_i` keeps the
-    /// centered intercept anchored at the current feature mean.
+    /// The prior is a function `x ↦ c_0 + Σ c_i x_i` in the caller's units,
+    /// which a change of coordinates must not move (review 584, M1-3).
+    /// While slot `i` is unsized its prior slope is an offset on the raw
+    /// feature, `c_i x_i` ([`Self::prior_offset`]); on the row it is sized
+    /// at the anchor `(m^a_i, s^a_i)` it moves into the coordinates, `b_i =
+    /// c_i s^a_i` and `b_0 += c_i m^a_i`, so `b_0 + b_i (x_i − m^a_i) /
+    /// s^a_i` is the offset's `c_i x_i` and the index does not move. Placed
+    /// as if the centred coordinates were the caller's, the intercept moved
+    /// by `−Σ c_i m_i` on that row: 17.2 off on a feature of mean 10 and a
+    /// prior slope of 2, and still 1.5 off 1,000 rows on.
     pub(super) fn seed_standardized_slot_prior(
         &mut self,
         pi: usize,
         i: usize,
         off: usize,
-        open: bool,
+        _open: bool,
     ) -> bool {
         let Some(prior) = &self.cfg.coef_prior else {
             return false;
@@ -148,22 +153,18 @@ impl Kalman {
             return false;
         }
         let scale = self.anchor_scale[i];
-        let map_c = self.map_c[i];
-        let targets = if self.cfg.share_p {
-            0..self.cfg.n_targets
-        } else {
-            pi..pi + 1
-        };
+        let (hi, lo) = (self.anchor_hi[i], self.anchor_lo[i]);
         let mut seeded = false;
-        for j in targets {
-            let b_i = prior[j][i] * scale;
+        for j in self.targets_of(pi) {
+            let c = prior[j][i];
+            let b_i = c * scale;
             if b_i.is_finite() {
                 self.beta[j][i] = b_i;
                 seeded = true;
-                if off == 1 && !open && map_c != 0.0 {
-                    let shift = map_c * b_i;
+                if off == 1 {
+                    let shift = c * hi + c * lo;
                     if shift.is_finite() {
-                        self.beta[j][0] -= shift;
+                        self.beta[j][0] += shift;
                     }
                 }
             }
@@ -171,19 +172,67 @@ impl Kalman {
         seeded
     }
 
-    /// Recompute `self.zb[j] = self.zs . self.beta[j]` for targets belonging
-    /// to covariance `pi` after `seed_standardized_slot_prior` initializes
-    /// newly-usable slope slots. `out.pred` already holds the pre-sizing
-    /// prediction, so out-of-sample `predict` parity is preserved while the
-    /// measurement update uses the prior-seeded mean.
-    pub(super) fn refresh_zb_for_cov(&mut self, pi: usize) {
-        let targets = if self.cfg.share_p {
-            0..self.cfg.n_targets
-        } else {
-            pi..pi + 1
+    /// Target `j`'s prior slopes not yet in the coordinates, under
+    /// `standardize` with a `coef_prior`: `Σ c_i x_i` over the slopes its
+    /// covariance has not sized, read on the raw features `x` (the
+    /// intercept's 1 not among them), 0 otherwise (review 584, M1-3; see
+    /// [`Self::seed_standardized_slot_prior`]). `p` is the covariance as
+    /// the row reads it, after its transition.
+    pub(super) fn prior_offset<const FACTOR: bool>(&self, j: usize, p: &[f64], x: &[f64]) -> f64 {
+        let Some(prior) = self
+            .cfg
+            .coef_prior
+            .as_ref()
+            .filter(|_| self.cfg.standardize)
+        else {
+            return 0.0;
         };
-        for j in targets {
-            self.zb[j] = self.zs.iter().zip(&self.beta[j]).map(|(z, b)| z * b).sum();
+        let k = self.cfg.k_total();
+        let off = usize::from(self.cfg.fit_intercept);
+        let mut o = 0.0;
+        for i in off..k {
+            let sized = if FACTOR {
+                (i..k).any(|r| p[r * k + i] != 0.0)
+            } else {
+                p[i * k + i] != 0.0
+            };
+            if !sized {
+                o += prior[j][i] * x[i - off];
+            }
+        }
+        o
+    }
+
+    /// [`Self::prior_offset`] against covariance `j`'s own `P` as it stands.
+    pub(super) fn prior_offset_now(&self, j: usize, x: &[f64]) -> f64 {
+        if self.cfg.coef_prior.is_none() || !self.cfg.standardize {
+            return 0.0;
+        }
+        let pi = if self.cfg.share_p { 0 } else { j };
+        if self.factor() {
+            self.prior_offset::<true>(j, &self.p[pi], x)
+        } else {
+            self.prior_offset::<false>(j, &self.p[pi], x)
+        }
+    }
+
+    /// Recompute `self.zb[j] = self.zs . self.beta[j]`, plus the prior
+    /// slopes still unsized, for targets belonging to covariance `pi` after
+    /// `seed_standardized_slot_prior` initializes newly-usable slope slots.
+    /// `out.pred` already holds the pre-sizing prediction, so out-of-sample
+    /// `predict` parity is preserved while the measurement update uses the
+    /// prior-seeded mean.
+    pub(super) fn refresh_zb_for_cov(&mut self, pi: usize) {
+        let off = usize::from(self.cfg.fit_intercept);
+        for j in self.targets_of(pi) {
+            let o = self.prior_offset_now(j, &self.zbuf[off..]);
+            self.zb[j] = self
+                .zs
+                .iter()
+                .zip(&self.beta[j])
+                .map(|(z, b)| z * b)
+                .sum::<f64>()
+                + o;
         }
     }
 

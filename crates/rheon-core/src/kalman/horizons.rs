@@ -113,10 +113,12 @@ impl Kalman {
             }
             let pi = if self.cfg.share_p { 0 } else { j };
             let p = self.cov(pi);
+            let off = usize::from(self.cfg.fit_intercept);
+            let offset = self.prior_offset_now(j, &self.zbuf[off..]);
             self.forecasts_into(
                 j,
                 &self.zs,
-                (&self.beta[j], &p, self.elapsed[pi]),
+                (&self.beta[j], &p, self.elapsed[pi], offset),
                 (&live, &a, &c),
                 &mut ahead[j * per..(j + 1) * per],
             );
@@ -128,9 +130,11 @@ impl Kalman {
     /// state carried through the row's transition (`phi`, `g`) as `step`
     /// carries it, and the row's clock step added to each covariance's
     /// clock since its last observation: the numbers `step` writes.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn ahead_of_the_read(
         &self,
         pred: &[f64],
+        x: &[f64],
         zs: &[f64],
         reverts: bool,
         phi: &[f64],
@@ -149,24 +153,28 @@ impl Kalman {
                 continue;
             }
             let pi = if self.cfg.share_p { 0 } else { j };
-            let (b, p) = if reverts {
+            let (b, p, offset) = if reverts {
                 let mut b = self.beta[j].clone();
                 transit(&mut b, phi, g);
                 let mut p = self.p[pi].clone();
+                let offset;
                 if self.factor() {
                     forms::transit_cov::<true>(&mut p, phi, g, &mut v);
+                    offset = self.prior_offset::<true>(j, &p, x);
                     p = forms::factor_product(&p, k);
                 } else {
                     forms::transit_cov::<false>(&mut p, phi, g, &mut v);
+                    offset = self.prior_offset::<false>(j, &p, x);
                 }
-                (b, p)
+                (b, p, offset)
             } else {
-                (self.beta[j].clone(), self.cov(pi).into_owned())
+                let offset = self.prior_offset_now(j, x);
+                (self.beta[j].clone(), self.cov(pi).into_owned(), offset)
             };
             self.forecasts_into(
                 j,
                 zs,
-                (&b, &p, self.elapsed[pi] + d_clock),
+                (&b, &p, self.elapsed[pi] + d_clock, offset),
                 (&live, &a, &c),
                 &mut ahead[j * per..(j + 1) * per],
             );
@@ -176,23 +184,27 @@ impl Kalman {
 
     /// Target `j`'s forecasts at the horizons into `out`, three slots a
     /// horizon (the module doc): `zs` the row in the anchor's coordinates,
-    /// `state` the row's `b` and `P` (dense) after its transition and the
+    /// `state` the row's `b` and `P` (dense) after its transition, the
     /// clock since the covariance's last observation, this row's step
-    /// included, and `map` the live slots and the map `(a, c)` from the
-    /// anchor.
+    /// included, and the prior slopes not yet in the coordinates, an offset
+    /// that neither reverts nor drifts ([`Self::prior_offset`]), and `map`
+    /// the live slots and the map `(a, c)` from the anchor.
     fn forecasts_into(
         &self,
         j: usize,
         zs: &[f64],
-        state: (&[f64], &[f64], f64),
+        state: (&[f64], &[f64], f64, f64),
         map: (&[bool], &[f64], &[f64]),
         out: &mut [f64],
     ) {
-        let (b, p, gap) = state;
+        let (b, p, gap, offset) = state;
         let (live, a, c) = map;
         let k = self.cfg.k_total();
         let pi = if self.cfg.share_p { 0 } else { j };
+        let held = self.cfg.coef_prior.is_some() && self.cfg.standardize;
         let dot = |b: &[f64]| zs.iter().zip(b).map(|(z, b)| z * b).sum::<f64>();
+        // The offset's mean over a span, and its integral, `Δ` times it.
+        let with = |v: f64, times: f64| if held { v + times * offset } else { v };
         let now = dot(b);
         let reverts = self.cfg.reverts();
         let noise = self.readiness_noise(pi);
@@ -221,13 +233,14 @@ impl Kalman {
                 let coupled = self.coupling(&phi, c, live, &mut g);
                 let mut bt = b.to_vec();
                 transit(&mut bt, &phi, coupled.then_some(&g[..]));
-                out[at] = a_number_or_none(dot(&bt));
+                out[at] = a_number_or_none(with(dot(&bt), 1.0));
                 forms::transit_cov::<false>(&mut pt, &phi, coupled.then_some(&g[..]), &mut v);
                 let coupled = self.coupling(&bar, c, live, &mut g);
                 let mut bi = b.to_vec();
                 transit(&mut bi, &bar, coupled.then_some(&g[..]));
-                out[at + 1] = a_number_or_none(dot(&bi));
+                out[at + 1] = a_number_or_none(with(dot(&bi), dt));
             } else {
+                let now = with(now, 1.0);
                 out[at] = a_number_or_none(now);
                 out[at + 1] = a_number_or_none(dt * now);
             }
