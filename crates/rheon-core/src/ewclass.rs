@@ -1299,7 +1299,7 @@ impl EwClass {
                 // 90% further from the true matrix than one shrink of the
                 // pooled co-moments.
                 if self.cfg.shrinkage.is_some() {
-                    self.shrink_pooled(m, seen, weights, total, &classes, shrunk);
+                    self.shrink_pooled(m, seen, weights, total, classes, shrunk);
                 }
                 if let Some(r) = reg_param {
                     let keep = 1.0 - r;

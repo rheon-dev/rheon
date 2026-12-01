@@ -114,9 +114,9 @@ fn definition(
             .collect();
         let f: f64 = (0..nc).map(|c| counts[c] / total * fourths[c]).sum();
         let mut m = intensity(&s, f, total);
-        for c in 0..nc {
+        for n_c in &counts {
             for i in 0..k {
-                m[i * k + i] += counts[c] / total * prior / counts[c];
+                m[i * k + i] += n_c / total * prior / n_c;
             }
         }
         m
