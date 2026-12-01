@@ -1026,15 +1026,13 @@ fn reset_first() -> (Vec<u8>, DataFrame) {
 /// `bank_reset`'s stream, whose break at its middle each flags. Each kind
 /// is written under its name (`rheon_core::DriftDetector`): a CUSUM's sums,
 /// an ADWIN's window of several levels, a DDM's and an EDDM's counts behind
-/// their error cut (a DDM's also in multiples of the scale, `in_sigma`), and
-/// a KSWIN's ring and generator, kept after a flag.
+/// their error cut, and a KSWIN's ring and generator, kept after a flag.
 fn drift_kinds_specs() -> Vec<Spec> {
     [
         r#"{"name": "cusum", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 100.0, "emit_sigma": true, "emit_drift": true, "drift_kind": "cusum", "drift_delta": 0.25, "drift_threshold": 3.0}"#,
         r#"{"name": "adwin", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset", "drift_options": {"clock": 2, "max_buckets": 2, "max_width": 400}}"#,
         r#"{"name": "ddm", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "ddm", "drift_options": {"error_above": 0.15, "warm_start": 10}}"#,
         r#"{"name": "eddm", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "eddm", "drift_options": {"error_above": 0.15, "warm_start": 5, "beta": 0.95}}"#,
-        r#"{"name": "ddm_sigma", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "ddm", "drift_options": {"error_above_sigma": 1.0, "warm_start": 10}}"#,
         r#"{"name": "kswin", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "kswin", "drift_options": {"window_size": 40, "stat_size": 12, "alpha": 0.05, "seed": 7, "restart": false}}"#,
     ]
     .iter()
@@ -1077,6 +1075,8 @@ fn drift_ranges_specs() -> Vec<Spec> {
     [
         r#"{"name": "fixed", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset", "drift_options": {"clock": 2, "max_buckets": 2, "max_width": 400, "range": 0.5}}"#,
         r#"{"name": "window", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_options": {"clock": 2, "max_buckets": 2, "max_width": 400, "range": "window", "restart": false}}"#,
+        // A DDM's error in multiples of the scale (`in_sigma`, review 584 M18-12).
+        r#"{"name": "ddm_sigma", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "ddm", "drift_options": {"error_above_sigma": 1.0, "warm_start": 10}}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
@@ -4725,6 +4725,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 kept_scale_rule(&kind, &kept, &again, &from_ipc(f.input), &what);
             } else if moved_by_the_held_mass(f.name)
                 || started_fresh(f.name, schema)
+                || old_form_kept(f.name, schema)
                 || moved_by_the_mean_weight(schema, f.name)
             {
                 // Rule 5's fifteenth exception: the queue's sums hold the old
@@ -4969,6 +4970,21 @@ const STARTED_FRESH: &[&str] = &["bank_diagnosed", "bank_refit", "bank_refit_64"
 
 fn started_fresh(name: &str, schema: u32) -> bool {
     schema < 72 && STARTED_FRESH.contains(&name)
+}
+
+/// The kinds whose banks hold a diagnostic a review 584 fix moved, which a
+/// state of 71 or earlier goes on under the form it was written under, by a
+/// loader flag, so its frames go on to the bit of its frozen ones: the
+/// residual autocorrelation's pair means (M22-2, DIAG-9), Ljung and Box's
+/// and RESET's moving origins (M22-2, DIAG-7 and DIAG-3) and the coverage
+/// test's ratio form (M18-3). Such a state saves its flag off, not the
+/// current fixture's bytes: it is held to saving bytes that load back the
+/// same (`bank_drift_kinds`: a kept ADWIN keeps the range it was built at). PROPOSED as rule 5's thirty-ninth exception, for the user's word
+/// (the coordinator's to raise): the precedent is the thirty-eighth's.
+const OLD_FORM_KEPT: &[&str] = &["bank_autocorr", "bank_gated", "bank_drift_kinds"];
+
+fn old_form_kept(name: &str, schema: u32) -> bool {
+    schema < 72 && OLD_FORM_KEPT.contains(&name)
 }
 
 fn moved_by_the_held_mass(name: &str) -> bool {

@@ -68,23 +68,23 @@
 //! ```text
 //! P1_l = Σ ω_t ω_{t−l} z_t z_{t−l}             P2_l = the same of z² − 1
 //! G1   = Σ (ω_t z_t)²                         the empirical lag 0
-//! f        = (G1 + 2 Σ_l (1 − l/(L+1)) P1_l) / G1     the long-run factor
-//! cusum    = Z1 / sqrt(r S2 f)
+//! cusum    = Z1 / sqrt(r (S2 + 2 Σ_l (1 − l/(L+1)) P1_l))
 //! cusum_sq = (Z2 − S1) / sqrt(r₂ ((m4 − 1) S2 + 2 Σ_l (1 − l/(L+1)) P2_l))
 //! ```
 //!
-//! The CUSUM's variance is the ratio form: the null's level `S2` (a
-//! studentized residual has variance 1) times the terms' own long-run
-//! factor `f`. Lag 0 and the lag products of one set of terms keep `f` at
-//! or above 0 for any terms (Bartlett's weights), and continuous in them.
-//! The null's lag 0 beside the terms' lag products could fall to 0 or below
-//! (under shocks alternating in sign, `None` from the first of them) or to a
-//! small positive number (a large statistic); `G1` alone holds a break's own
-//! rows, so a break divided itself out (a 1000-sd break read 1.0 on its
-//! row). The ratio keeps the level the null's and the correlation the
-//! terms': the same break reads 84 at five lags.
+//! The CUSUM's lag 0 is the null's `S2` (a studentized residual has
+//! variance 1) wherever that leaves the variance above 0, and the terms'
+//! own `G1`, Newey and West's, only where it does not. The null's lag 0
+//! beside empirical lag products can fall to 0 or below: under shocks
+//! alternating in sign `cusum` and `break_wald` read `None` from the first
+//! of them (review 2026-11-23, DIAG-1). `G1` in its place keeps the variance
+//! at or above 0 for any terms, but it holds a break's own rows, so a break
+//! divides itself out: a 1000-sd break read 1.0 on its row, where the
+//! null's lag 0 reads 36. So `G1` is the fallback alone.
 //!
-//! The same long-run factor `f` scales `break_wald`'s noise variance ([`TwinFit::wald`]). With no horizon `L` is
+//! and the same long-run factor, `1 + 2 Σ_l (1 − l/(L+1)) P1_l / S2` or its
+//! fallback `(G1 + 2 Σ_l (1 − l/(L+1)) P1_l) / S2`, scales
+//! `break_wald`'s noise variance ([`TwinFit::wald`]). With no horizon `L` is
 //! 0 and they are the forms above. On a quantile fit the CUSUM's terms are
 //! the indicators (task 232 (6)), so `P1_l` is theirs; the residuals'
 //! `P1_l` are kept beside them for `break_wald`, whose twin fits' noise is
@@ -418,9 +418,10 @@ impl Breaks {
     }
 
     /// The long-run variance of the CUSUM's terms over their short-run one,
-    /// `(G1 + 2 Σ_l (1 − l/(L+1)) P1_l) / G1` (module docs) -- the
-    /// studentized residuals', or on a quantile fit the indicators': 1 with
-    /// no horizon, `None` before the first term ([`Self::long_run_of`]).
+    /// `1 + 2 Σ_l (1 − l/(L+1)) P1_l / S2` (module docs) -- the studentized
+    /// residuals', or on a quantile fit the indicators': 1 with no horizon,
+    /// `None` before the first term. Where the lag products leave that at or
+    /// below 0 it is the terms' own lag 0's ([`Self::long_run_of`]).
     pub fn long_run(&self) -> Option<f64> {
         Self::long_run_of(self.cusum_s2(), self.lag0(), self.bartlett(&self.p1))
     }
@@ -442,24 +443,21 @@ impl Breaks {
         Self::long_run_of(self.s2, self.lag0_residuals(), self.bartlett(&self.pz))
     }
 
-    /// The terms' own long-run factor, `(G0 + 2 Σ_l (1 − l/(L+1)) P_l) /
-    /// G0`, `G0` the terms' empirical lag 0: Bartlett's weights keep it at or
-    /// above 0 for any terms, since lag 0 and the lag products are of the
-    /// same terms, and it is continuous in them. It scales the null's level,
-    /// `S2`, so a break does not divide itself out of lag 0 (module docs;
-    /// review 584 M18-3: the null's lag 0 beside the terms' lag products
-    /// could cancel to a small positive variance and read a large
-    /// statistic). 1 with no horizon; `None` before a term, and where every
-    /// term is 0 under a horizon.
+    /// `1 + 2 Σ_l (1 − l/(L+1)) P_l / S2`, the null's lag 0, where that is
+    /// above 0; else `(G0 + 2 Σ_l (1 − l/(L+1)) P_l) / S2`, `G0` the terms'
+    /// empirical lag 0, Newey and West's estimate, which Bartlett's weights
+    /// keep at or above 0 for any terms (module docs). `None` before a term,
+    /// and where even that is 0: every term 0.
     fn long_run_of(s2: f64, lag0: f64, bartlett: f64) -> Option<f64> {
         if s2 <= 0.0 {
             return None;
         }
-        if lag0 > 0.0 {
-            let f = (lag0 + 2.0 * bartlett) / lag0;
-            return (f > 0.0).then_some(f);
+        let null = 1.0 + 2.0 * bartlett / s2;
+        if null > 0.0 {
+            return Some(null);
         }
-        (bartlett == 0.0).then_some(1.0)
+        let f = (lag0 + 2.0 * bartlett) / s2;
+        (f > 0.0).then_some(f)
     }
 
     /// `Z1 / sqrt(r · S2)`, over the long-run variance under a horizon,
@@ -1836,9 +1834,8 @@ mod tests {
                 }
             }
             let tol = 1e-9;
-            // The ratio form (review 584 M18-3): the null's level `S2` times
-            // the terms' own factor.
-            let lr = s2 * (g1 + 2.0 * p1) / g1;
+            let null = s2 + 2.0 * p1;
+            let lr = if null > 0.0 { null } else { g1 + 2.0 * p1 };
             let want = z1 / lr.sqrt();
             assert!((b.cusum(1.0).unwrap() - want).abs() < tol, "row {i}");
             let want = (z2 - s1) / ((z4 / w4 - 1.0) * s2 + 2.0 * p2).sqrt();
@@ -3095,6 +3092,7 @@ mod tests {
                 continue;
             }
             let factor = |runs: &Vec<Vec<(f64, f64)>>| {
+                let s2: f64 = runs.iter().flatten().map(|r| r.1 * r.1).sum();
                 let g0: f64 = runs.iter().flatten().map(|r| (r.1 * r.0).powi(2)).sum();
                 let mut p = 0.0;
                 for run in runs {
@@ -3105,8 +3103,12 @@ mod tests {
                         }
                     }
                 }
-                // The ratio form (review 584 M18-3).
-                (g0 + 2.0 * p) / g0
+                let null = 1.0 + 2.0 * p / s2;
+                if null > 0.0 {
+                    null
+                } else {
+                    (g0 + 2.0 * p) / s2
+                }
             };
             let (want_z, want_c) = (factor(&zs), factor(&cs));
             let tol = 1e-9;
@@ -3175,16 +3177,16 @@ mod tests {
     }
 
     /// Where the lag products cancel the null's lag 0 (`c = 2` then `c = −1`
-    /// one lag apart, Bartlett's weight 1/2: `2 − 2 = 0`) the factor is the
-    /// terms' own, `(4 + 1 − 2) / (4 + 1) = 3/5`, where the null's alone read
-    /// no variance and no CUSUM. Where every term is 0 there is no factor to
-    /// read and it is 1: no row reads `None` past the first term.
+    /// one lag apart, Bartlett's weight 1/2: `2 − 2 = 0`) the terms' own lag
+    /// 0 is read, `4 + 1 − 2 = 3`, where the null's alone read no variance
+    /// and no CUSUM. The fallback is 0 only where every term is, and there
+    /// the null's lag 0 is read, 1: no row reads `None` past the first term.
     #[test]
     fn a_long_run_variance_the_lags_cancel_reads_the_terms_own_lag_0() {
         let mut b = Breaks::with_lags(1).with_indicator(true);
         b.update(1.0, 1.0, 1.0, Some(2.0));
         b.update(1.0, 1.0, 1.0, Some(-1.0));
-        assert_eq!(b.long_run(), Some(3.0 / 5.0));
+        assert_eq!(b.long_run(), Some(3.0 / 2.0));
         assert!(b.cusum(1.0).is_some_and(f64::is_finite));
         let mut b = Breaks::with_lags(1).with_indicator(true);
         b.update(1.0, 1.0, 1.0, Some(0.0));
@@ -4613,17 +4615,16 @@ mod tests {
 mod review_2026_11_23 {
     use super::*;
 
-    /// The long-run factor is the terms' own, `(G1 + 2 B) / G1`, on every
-    /// row: positive on a quiet stream and through shocks alternating in
-    /// sign, where the null's lag 0 beside the lag products went to 0 or
-    /// below (review 2026-11-23, DIAG-1; review 584 M18-3: the ratio form,
-    /// with no switch).
+    /// Both sides of the switch: where the null's lag 0 leaves the variance
+    /// above 0 the factor is `1 + 2 B / S2` to the bit, as before the
+    /// empirical lag 0 was kept; where it does not, it is `(G1 + 2 B) / S2`
+    /// (review 2026-11-23, DIAG-1; the user, 2026-11-23: the fallback).
     #[test]
-    fn the_long_run_factor_is_the_terms_own_on_every_row() {
+    fn the_null_lag_0_is_read_where_positive_and_the_empirical_one_where_not() {
         let lam = 0.5f64.powf(1.0 / 20.0);
         let mut b = Breaks::with_lags(4);
         let mut g = crate::SplitMix64::new(5);
-        let mut rows = 0;
+        let (mut null_rows, mut fallback_rows) = (0, 0);
         for i in 0..400 {
             let v = if i >= 300 && i % 2 == 0 {
                 5.0
@@ -4637,17 +4638,22 @@ mod review_2026_11_23 {
             if s2 <= 0.0 {
                 continue;
             }
-            let g1 = b.lag0();
-            let want = (g1 + 2.0 * bart) / g1;
-            assert_eq!(
-                b.long_run().map(f64::to_bits),
-                Some(want.to_bits()),
-                "row {i}"
-            );
-            assert!(want > 0.0, "row {i}");
-            rows += 1;
+            let null = 1.0 + 2.0 * bart / s2;
+            let got = b.long_run();
+            if null > 0.0 {
+                assert_eq!(got.map(f64::to_bits), Some(null.to_bits()), "row {i}");
+                null_rows += 1;
+            } else {
+                let want = (b.g1.unwrap() + 2.0 * bart) / s2;
+                assert_eq!(got, Some(want), "row {i}");
+                assert!(want > 0.0);
+                fallback_rows += 1;
+            }
         }
-        assert!(rows > 300, "{rows}");
+        assert!(
+            null_rows > 100 && fallback_rows > 0,
+            "{null_rows} {fallback_rows}"
+        );
     }
 
     fn normal(g: &mut crate::SplitMix64) -> f64 {

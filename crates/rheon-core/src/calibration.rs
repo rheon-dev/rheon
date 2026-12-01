@@ -346,6 +346,11 @@ pub struct Coverage {
     /// Skipped when absent so existing states keep identical bytes.
     #[serde(default)]
     clock_hac: Option<ClockCoverageHac>,
+    /// The long-run variance in its ratio form (review 584 M18-3). Off in a
+    /// state saved before it, which goes on with the form it was written
+    /// under, so it continues to the bit. Written only when set.
+    #[serde(default)]
+    ratio: bool,
 }
 
 impl Serialize for Coverage {
@@ -359,7 +364,8 @@ impl Serialize for Coverage {
             + usize::from(emit_p)
             + usize::from(emit_ring)
             + usize::from(emit_g)
-            + usize::from(has_clock);
+            + usize::from(has_clock)
+            + usize::from(self.ratio);
         let mut s = serializer.serialize_struct("Coverage", len)?;
         s.serialize_field("q", &self.q)?;
         s.serialize_field("w", &self.w)?;
@@ -378,6 +384,9 @@ impl Serialize for Coverage {
         if has_clock {
             s.serialize_field("clock_hac", &self.clock_hac)?;
         }
+        if self.ratio {
+            s.serialize_field("ratio", &self.ratio)?;
+        }
         s.end()
     }
 }
@@ -395,6 +404,7 @@ impl Coverage {
             ring: VecDeque::with_capacity(lags),
             g: (lags > 0).then_some(0.0),
             clock_hac: None,
+            ratio: true,
         }
     }
 
@@ -417,6 +427,7 @@ impl Coverage {
             ring: VecDeque::new(),
             g: None,
             clock_hac: Some(ClockCoverageHac::new(bandwidth, bandwidth_ns, cap_bytes)),
+            ratio: true,
         }
     }
 
@@ -607,6 +618,17 @@ impl Coverage {
                 .sum();
             (self.g, lagged)
         };
+        if !self.ratio {
+            // A state saved before the ratio form: the null's lag 0 where it
+            // leaves the variance above 0, else the indicators' own.
+            let null = level + 2.0 * lagged;
+            let var = if null > 0.0 {
+                null
+            } else {
+                own.unwrap_or(level) + 2.0 * lagged
+            };
+            return (var > 0.0).then(|| self.d * self.d / var);
+        }
         let var = match own {
             Some(g) if g > 0.0 => level * (g + 2.0 * lagged) / g,
             _ if lagged == 0.0 => level,
