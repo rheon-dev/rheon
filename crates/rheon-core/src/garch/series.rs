@@ -25,8 +25,9 @@ pub(super) struct Series {
     /// The start's rows, `[e, weight]` in order, until it is fitted. At its
     /// bound, a ring whose oldest row is at `head`.
     pub buffer: Vec<[f64; 2]>,
-    /// The ring's oldest row once the buffer is at its bound; 0 before, and
-    /// after each try, which puts the rows back in order.
+    /// The ring's oldest row once the buffer is at its bound; 0 before, after
+    /// each try, and once the ring grows again, each of which puts the rows
+    /// back in order.
     #[serde(default)]
     pub head: usize,
     /// The stamp of the first row buffered, for a start of a clock span.
@@ -349,6 +350,16 @@ impl Series {
             // a sum of what the buffer holds, never below 0 by rounding
             self.w_sum = (self.w_sum + w - old[1]).max(0.0);
         } else {
+            // A ring that grows again, once another target's buffer is freed
+            // under the cap, is put back in order first: pushed with its
+            // oldest row at `head`, the new row would sit between the ring's
+            // newest rows and its oldest, and the next try would fit them out
+            // of order (review 584, M3-4).
+            if self.head != 0 {
+                self.buffer.rotate_left(self.head);
+                self.xbuf.rotate_left(self.head * x.len());
+                self.head = 0;
+            }
             self.buffer.push([e, w]);
             self.xbuf.extend_from_slice(x);
             self.w_sum += w;
