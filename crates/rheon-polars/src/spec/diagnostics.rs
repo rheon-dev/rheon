@@ -453,6 +453,10 @@ impl Spec {
                 !self.ewridge_has_bounds() && constraints.is_none()
             }
             super::ModelKind::Rls { constraints, .. } => constraints.is_none(),
+            // The M-estimator's sandwich (review 584, M10-3): `huber`'s
+            // scores and their derivative's bread, not the least-squares
+            // ones.
+            super::ModelKind::Huber { .. } => true,
             _ => false,
         }
     }
@@ -638,8 +642,9 @@ impl Spec {
                     "it chooses its coefficients from the same rows, and a covariance that \
                      ignores the choice understates their error"
                 }
-                ModelKind::Huber { .. } | ModelKind::Quantile { .. } => {
-                    "a robust fit weighs each row by its loss, not as least squares does"
+                ModelKind::Quantile { .. } => {
+                    "a quantile fit's covariance needs the density of its errors at the \
+                     quantile, which it does not estimate"
                 }
                 ModelKind::Glm { .. } => {
                     "a generalized linear fit weighs each row by its family's variance, not as \
@@ -706,6 +711,13 @@ impl Spec {
                         "robust_se_types",
                         &ROBUST_SE_TYPES,
                         w,
+                    ));
+                } else if w == "hc2" && matches!(self.model, ModelKind::Huber { .. }) {
+                    types_ok = false;
+                    no.refuse(format!(
+                        "spec {name:?}: robust_se_types lists \"hc2\", which divides each \
+                         residual by the fit's own error inflation, and huber keeps none. List \
+                         \"hc0\", huber's M-estimator sandwich, or leave out robust_se_types."
                     ));
                 } else if !seen.insert(w.as_str()) {
                     types_ok = false;

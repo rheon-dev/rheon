@@ -333,7 +333,30 @@ impl Sandwich {
     /// inflation is not a number of at least 1 only ages that meat
     /// ([`RobustSeType::Hc2`]; review 584, M10-5).
     pub fn update_inflated(&mut self, x: &[f64], e: f64, lam: f64, w: f64, inflation: f64) {
-        if !(e.is_finite() && w > 0.0 && x.len() == self.k && x.iter().all(|v| v.is_finite())) {
+        self.update_scored(x, e, 1.0, lam, w, inflation);
+    }
+
+    /// [`Self::update_inflated`] for an M-estimator (review 584, M10-3):
+    /// the row's score `ψ` in place of its residual, and the bread's weight
+    /// `ψ'` for it, so the sums are `B = Σ ω ψ' z z'` and `M = Σ ω² ψ² z z'`,
+    /// the M-estimator's sandwich `B⁻¹ M B⁻¹`. Least squares is `ψ = e`,
+    /// `ψ' = 1`; Huber's at cut `c` is `ψ = clamp(e, ±c)`, `ψ' = 1{|e| ≤ c}`.
+    pub fn update_scored(
+        &mut self,
+        x: &[f64],
+        e: f64,
+        bread_w: f64,
+        lam: f64,
+        w: f64,
+        inflation: f64,
+    ) {
+        if !(e.is_finite()
+            && bread_w.is_finite()
+            && bread_w >= 0.0
+            && w > 0.0
+            && x.len() == self.k
+            && x.iter().all(|v| v.is_finite()))
+        {
             return self.age(lam);
         }
         if self.intercept && self.origin.is_empty() {
@@ -358,8 +381,9 @@ impl Sandwich {
             // keeps every sum finite (docs/PLAN.md task 270, review round 9
             // B-2). The diagonals are read as the decay leaves them.
             let lam2 = lam * lam;
+            let wb = w * bread_w;
             let base_fits = (0..d).all(|i| {
-                (self.bread[i * d + i] * lam + w * z[i] * z[i]).is_finite()
+                (self.bread[i * d + i] * lam + wb * z[i] * z[i]).is_finite()
                     && (self.meat[i * d + i] * lam2 + u[i] * u[i]).is_finite()
             });
             // The `hc2` meat's score is the row's over its inflation.
@@ -390,7 +414,7 @@ impl Sandwich {
                 }
             }
             for i in 0..d {
-                let (wz, ui) = (w * z[i], u[i]);
+                let (wz, ui) = (wb * z[i], u[i]);
                 let at = i * d..(i + 1) * d;
                 for (b, &zj) in self.bread[at.clone()].iter_mut().zip(z.iter()) {
                     *b = *b * lam + wz * zj;
@@ -1471,6 +1495,72 @@ mod tests {
             Sandwich::new(k, true, 1)
                 .covariance_of(&idx, RobustSeType::Hc2)
                 .is_none()
+        );
+    }
+
+    /// Review 584 (M10-3): **the M-estimator's sandwich is its definition.**
+    /// Huber's scores at a cut `c`, `ψ = clamp(e, ±c)` with the bread's
+    /// weight `ψ' = 1{|e| ≤ c}`, folded under decay at unequal weights: the
+    /// covariance's slope block is `B⁻¹ M B⁻¹` with `B = Σ λ^age ω ψ' z z'`
+    /// and `M = Σ λ^(2 age) ω² ψ² z z'` replayed longhand with the oracle's
+    /// LU; least squares (`ψ' = 1`) reads the plain sandwich to the bit; and
+    /// at a cut past every residual the two agree.
+    #[test]
+    fn the_m_estimators_sandwich_is_its_definition() {
+        let d = 3;
+        let mut st = 7u64;
+        let rows: Vec<([f64; 2], f64, f64)> = (0..120)
+            .map(|_| {
+                let x = [lcg(&mut st) * 2.0 - 1.0, lcg(&mut st)];
+                let e = (lcg(&mut st) - 0.5) * if lcg(&mut st) < 0.1 { 20.0 } else { 1.0 };
+                (x, e, 0.5 + lcg(&mut st))
+            })
+            .collect();
+        let (lam, c) = (0.98, 0.3);
+        let mut m = Sandwich::new(2, true, 0);
+        let mut ls = Sandwich::new(2, true, 0);
+        let mut plain = Sandwich::new(2, true, 0);
+        let mut wide = Sandwich::new(2, true, 0);
+        let (mut bread, mut meat) = (vec![0.0; d * d], vec![0.0; d * d]);
+        let origin = rows[0].0;
+        for (x, e, w) in &rows {
+            let (psi, dpsi) = (e.clamp(-c, c), f64::from(u8::from(e.abs() <= c)));
+            m.update_scored(x, psi, dpsi, lam, *w, f64::NAN);
+            ls.update_scored(x, *e, 1.0, lam, *w, f64::NAN);
+            plain.update(x, *e, lam, *w);
+            wide.update_scored(x, *e, 1.0, lam, *w, f64::NAN);
+            let z = [1.0, x[0] - origin[0], x[1] - origin[1]];
+            for i in 0..d {
+                for j in 0..d {
+                    bread[i * d + j] = lam * bread[i * d + j] + w * dpsi * z[i] * z[j];
+                    meat[i * d + j] = lam * lam * meat[i * d + j] + w * w * psi * psi * z[i] * z[j];
+                }
+            }
+        }
+        assert_eq!(bits(&ls), bits(&plain));
+        let mut x_mat = vec![0.0; d * d];
+        for j in 0..d {
+            let col: Vec<f64> = (0..d).map(|i| meat[i * d + j]).collect();
+            for (i, v) in crate::oracle::solve(&bread, &col).into_iter().enumerate() {
+                x_mat[i * d + j] = v;
+            }
+        }
+        let got = m.covariance(&[0, 1], false).unwrap();
+        for j in 1..d {
+            let row = &x_mat[j * d..(j + 1) * d];
+            let want = crate::oracle::solve(&bread, row);
+            for i in 1..d {
+                assert!(
+                    (got[j * d + i] - want[i]).abs() <= 1e-9 * want[i].abs().max(1e-12),
+                    "({j},{i}): {} vs {}",
+                    got[j * d + i],
+                    want[i]
+                );
+            }
+        }
+        assert_eq!(
+            wide.covariance(&[0, 1], false),
+            plain.covariance(&[0, 1], false)
         );
     }
 }

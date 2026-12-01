@@ -1570,6 +1570,17 @@ impl Robust {
         (s2 > 0.0 && s2.is_finite()).then(|| s2.sqrt())
     }
 
+    /// Target `j`'s Huber cut `δ s_j` as the next row would be scored at,
+    /// for the M-estimator's sandwich (review 584, M10-3): `None` under the
+    /// quantile loss, and while the target has no residual scale, where the
+    /// fit weighs every row as least squares does.
+    pub fn huber_cut(&self, j: usize) -> Option<f64> {
+        match self.cfg.loss {
+            RobustLoss::Huber { delta } => self.residual_scale(j).map(|s| delta * s),
+            RobustLoss::Quantile { .. } => None,
+        }
+    }
+
     /// Per target, how its refit stands ([`RobustCfg::refit_rows`]): empty
     /// when the refit is off.
     pub fn refit_status(&self) -> Vec<crate::RefitStatus> {

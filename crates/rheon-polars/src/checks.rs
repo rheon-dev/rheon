@@ -281,6 +281,9 @@ pub struct RowView<'a> {
     pub preds: &'a [f64],
     /// Each slot's residual, NaN where there is none.
     pub resid: &'a [f64],
+    /// A `huber` fit's cut per target as the row was scored (NaN where it
+    /// has no scale yet): its M-estimator's sandwich scores the row at it.
+    pub huber_cut: Option<&'a [f64]>,
     /// Each slot's error inflation for the row's features, where the model
     /// reads one (`ewridge`, `rls`, `kalman`); `None` stands in 1.
     pub inflation: Option<&'a [f64]>,
@@ -973,7 +976,20 @@ impl Checks {
             // inflation (review 584, M10-5).
             for (slot, s) in self.sandwich.iter_mut().enumerate() {
                 let (e, infl) = row.resid_and_inflation(slot);
-                s.update_inflated(row.xs, e, lam, wd, infl);
+                // A `huber` fit's score is `ψ(e) = clamp(e, ±c)` and its
+                // bread's weight `ψ'(e) = 1{|e| ≤ c}` (review 584, M10-3);
+                // with no scale yet it weighs the row as least squares does.
+                let cut = row
+                    .huber_cut
+                    .and_then(|c| c.get(slot / row.nc.max(1)).copied())
+                    .filter(|c| !c.is_nan());
+                match cut {
+                    Some(c) => {
+                        let dpsi = if e.abs() <= c { 1.0 } else { 0.0 };
+                        s.update_scored(row.xs, e.clamp(-c, c), dpsi, lam, wd, infl);
+                    }
+                    None => s.update_inflated(row.xs, e, lam, wd, infl),
+                }
             }
         }
         cal_warn

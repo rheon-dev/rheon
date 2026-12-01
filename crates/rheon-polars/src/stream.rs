@@ -3803,6 +3803,10 @@ pub struct Scratch {
     /// has one, and the row's own (docs/WARMUP-AND-CONVERGENCE.md §2.1).
     infl: Vec<f64>,
     row_infl: Vec<f64>,
+    /// A `huber` fit's cut `δ s_j` per target as the row was scored, NaN
+    /// where it has no scale yet, for its M-estimator's sandwich (review
+    /// 584, M10-3).
+    huber_cut: Vec<f64>,
     gram_h: Vec<f64>,
     gram_g_inv_x: Vec<f64>,
     gram_diag: Vec<f64>,
@@ -4641,6 +4645,16 @@ fn run_instance(
             }
         }
 
+        // A `huber` fit's cuts as the row is scored, before its step moves
+        // them: the M-estimator's sandwich reads the row's score at them.
+        let has_huber_cut = inst.checks.is_some()
+            && inst.spec.emit_robust_se
+            && matches!(inst.model.get(), AnyModel::Robust(_));
+        if has_huber_cut && let AnyModel::Robust(m) = inst.model.get() {
+            sc.huber_cut.clear();
+            sc.huber_cut
+                .extend((0..inst.spec.m()).map(|j| m.huber_cut(j).unwrap_or(f64::NAN)));
+        }
         // The instance's kept step, its buffers reused (task 270, M-4).
         let step = &mut sc.step;
         if learn {
@@ -5446,6 +5460,7 @@ fn run_instance(
             let row = RowView {
                 preds: &step.pred,
                 resid: &sc.r,
+                huber_cut: has_huber_cut.then_some(sc.huber_cut.as_slice()),
                 inflation: has_row_infl.then_some(sc.row_infl.as_slice()),
                 gram_h: has_gram_lev.then_some(sc.gram_h.as_slice()),
                 gram_g_inv_x: (has_gram_lev && inst.spec.emit_dfbetas)
