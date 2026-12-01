@@ -1627,6 +1627,25 @@ impl Sgd {
                 "the rows it saved for its refit do not match its huber_refit_rows setting",
             ));
         }
+        // Sums of non-negative terms, as `ftrl`'s are held to (review 584,
+        // M6-4): a NaN in an AdaGrad sum refused every later step for good,
+        // a negative one read `sqrt` as NaN and stopped its slot, and a NaN
+        // `w_target` failed `min_weight` for ever, each with no notice.
+        let non_negative = |v: f64| v.is_finite() && v >= 0.0;
+        if !(self.g2.iter().flatten().all(|&v| non_negative(v))
+            && non_negative(self.w_sum)
+            && self.w_target.iter().all(|&v| non_negative(v))
+            && self.sig2.iter().chain(&self.wsig).all(|&v| non_negative(v))
+            && self
+                .level
+                .iter()
+                .all(|l| non_negative(l.w) && non_negative(l.w2)))
+        {
+            return Err(crate::model::damaged(
+                "sgd",
+                "its running sums hold a value no stream writes",
+            ));
+        }
         if !self.gain.iter().all(StepGain::is_valid) {
             return Err(crate::model::damaged(
                 "sgd",

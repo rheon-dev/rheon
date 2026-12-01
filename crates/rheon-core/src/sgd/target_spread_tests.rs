@@ -1581,3 +1581,46 @@ fn state_3_an_impossible_step_gain_is_refused_on_load() {
         assert!(err.contains("learning-rate state"), "{what} serde: {err}");
     }
 }
+
+/// M6-4 (review 584): the running sums `sgd` loads are held to finite and
+/// at least 0, as `ftrl`'s are: AdaGrad's `g2`, the weights, Huber's `s²`
+/// and its weight, and the level's sums. A NaN in `g2` refused every later
+/// step for good with no notice; a NaN `w_target` failed `min_weight` for
+/// ever.
+#[test]
+fn state_3_a_running_sum_no_stream_writes_is_refused_on_load() {
+    let huber = SgdLoss::Huber { delta: 1.345 };
+    let mut ada = Sgd::new(cfg(huber, LearningRate::AdaGrad, 0.1)).unwrap();
+    for (x, y) in rows(40, 3.0) {
+        ada.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    assert!(!ada.level.is_empty() && !ada.sig2.is_empty() && !ada.g2.is_empty());
+    assert!(Sgd::restore(&ada.state()).is_ok());
+    type Edit = (&'static str, fn(&mut Sgd, f64));
+    let edits: [Edit; 7] = [
+        ("g2", |m, v| m.g2[0][1] = v),
+        ("w_sum", |m, v| m.w_sum = v),
+        ("w_target", |m, v| m.w_target[0] = v),
+        ("sig2", |m, v| m.sig2[0] = v),
+        ("wsig", |m, v| m.wsig[0] = v),
+        ("level w", |m, v| m.level[0].w = v),
+        ("level w2", |m, v| m.level[0].w2 = v),
+    ];
+    for bad in [-1.0, f64::NAN, f64::INFINITY] {
+        for (name, edit) in edits {
+            let mut damaged = ada.clone();
+            edit(&mut damaged, bad);
+            match Sgd::restore(&damaged.state()) {
+                Err(StateError::Invalid(e)) => {
+                    assert!(e.contains("running sums"), "{name} {bad}: {e}");
+                }
+                other => panic!("{name} = {bad}: expected refusal, got {other:?}"),
+            }
+            let bytes = rmp_serde::to_vec_named(&damaged).unwrap();
+            assert!(
+                rmp_serde::from_slice::<Sgd>(&bytes).is_err(),
+                "{name} = {bad} read back"
+            );
+        }
+    }
+}

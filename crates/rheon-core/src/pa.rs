@@ -996,6 +996,15 @@ impl OnlineModel for Pa {
                             .into(),
                     ));
                 }
+                // Sums of non-negative terms, as `ftrl`'s are (review 584,
+                // M6-4): a NaN `w_target` failed `min_weight` for ever.
+                let non_negative = |v: f64| v.is_finite() && v >= 0.0;
+                if !non_negative(m.w_sum) || !m.w_target.iter().all(|&v| non_negative(v)) {
+                    return Err(crate::model::damaged(
+                        "pa",
+                        "its running sums hold a value no stream writes",
+                    ));
+                }
                 if m.cfg.average != m.avg.is_some()
                     || m.avg.as_ref().is_some_and(|a| !a.has_shape(n, k))
                 {
@@ -2232,5 +2241,35 @@ mod tests {
             &|inner| inner.warmup = scaled.warmup.clone(),
             "pa: its saved warm-up does not match its standardize setting",
         );
+    }
+
+    /// M6-4 (review 584): `pa`'s weights are held to finite and at least 0
+    /// on load, as `ftrl`'s are: a NaN `w_target` failed `min_weight` for
+    /// ever with no notice.
+    #[test]
+    fn state_3_a_weight_no_stream_writes_is_refused_on_load() {
+        let mut m = Pa::new(cfg(2, PaMode::Pa1)).unwrap();
+        for i in 0..20 {
+            let x = [f64::from(i).sin(), f64::from(i).cos()];
+            m.step(&x, &[Some(x[0] - x[1])], 1.0, 1.0);
+        }
+        assert!(Pa::restore(&m.state()).is_ok());
+        type Edit = (&'static str, fn(&mut Pa, f64));
+        let edits: [Edit; 2] = [
+            ("w_sum", |m, v| m.w_sum = v),
+            ("w_target", |m, v| m.w_target[0] = v),
+        ];
+        for bad in [-1.0, f64::NAN, f64::INFINITY] {
+            for (name, edit) in edits {
+                let mut damaged = m.clone();
+                edit(&mut damaged, bad);
+                match Pa::restore(&damaged.state()) {
+                    Err(StateError::Invalid(e)) => {
+                        assert!(e.contains("running sums"), "{name} {bad}: {e}");
+                    }
+                    other => panic!("{name} = {bad}: expected refusal, got {other:?}"),
+                }
+            }
+        }
     }
 }
