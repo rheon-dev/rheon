@@ -439,16 +439,21 @@ class TestFiftySeeds:
 
 
 def _written_out(cfg: dict, clock, ys, ws, steps):
-    """The model from its definitions: each update a weighted mean whose
-    held weight is the one unit rows at the step saturate at, ``λ/(1 −
-    λ)``; the phase from each row's own clock value, in integers; the steps
-    as the stream decays by them. Returns each row's prediction."""
+    """The model from its definitions: the level's and trend's updates a
+    weighted mean whose held weight is the one unit rows at the step
+    saturate at, ``λ/(1 − λ)``; a seasonal value a weighted mean of its
+    visits' rows, its weight ``W`` starting at a visit's saturation and
+    decayed and grown (PLAN 584 M13-4); the damped slope ``(l' − l) φ^s /
+    φ_s``; the phase from each row's own clock value against the epoch, in
+    integers (a clock column, M13-11); the steps as the stream decays by
+    them. Returns each row's prediction."""
     m, period = cfg["m"], cfg["period"]
     seasonal, mul = cfg["season"] is not None, cfg["season"] == "mul"
     level, slope = cfg["level"], cfg["trend"]
     seas = list(cfg["seasonal"]) if seasonal else []
     at: list[float | None] = [None] * m
-    since, decayed, origin = period / m if seasonal else 1.0, 0.0, None
+    wp: list[float | None] = [None] * m
+    since, decayed, origin = period / m if seasonal else 1.0, 0.0, 0
     preds = []
 
     def half(s, h):
@@ -466,8 +471,6 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
             big = level + (s * slope if cfg["h_damp"] == np.inf else 0.0)
             preds.append(big * seas[p] if mul else big + (seas[p] if seasonal else 0.0))
             continue
-        if origin is None:
-            origin = c
         p = ((m * (c - origin)) // cfg["period_units"]) % m if seasonal else 0
         decayed += d
         s = since + d
@@ -484,12 +487,17 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
         obs = y / seas[p] if mul else y - (seas[p] if seasonal else 0.0)
         new_level = mean(big, obs, half(s, cfg["h_level"]), w)
         if cfg["has_trend"]:
-            carried = slope * (half(s, cfg["h_damp"]) if np.isfinite(cfg["h_damp"]) else 1.0)
-            slope = mean(carried, (new_level - level) / s, half(s, cfg["h_trend"]), w)
+            damped = np.isfinite(cfg["h_damp"])
+            carried = slope * (half(s, cfg["h_damp"]) if damped else 1.0)
+            rise = (new_level - level) * (half(s, cfg["h_damp"]) / phi_s if damped else 1.0 / s)
+            slope = mean(carried, rise, half(s, cfg["h_trend"]), w)
         if seasonal:
             gap = period if at[p] is None else decayed - at[p]
             seen = y / big if mul else y - big
-            seas[p] = mean(seas[p], seen, half(gap, cfg["h_season"]), w)
+            lam = half(gap, cfg["h_season"])
+            held = 1.0 / (1.0 - lam) if wp[p] is None else wp[p]
+            seas[p] = (lam * held * seas[p] + w * seen) / (lam * held + w)
+            wp[p] = lam * held + w
             at[p] = decayed
         level, since = new_level, 0.0
     return np.array(preds)
@@ -699,7 +707,7 @@ def test_the_state_is_held_to_max_state_bytes_on_both_sides():
         targets=["y"],
         half_life=10.0,
     )
-    need = 64 + (81 + 16 * 8760 + 36 * 5 * 8760)
+    need = 2048 + (91 + 27 * 8760 + 41 * 5 * 8760)
     frame = pl.DataFrame({"y": [1.0, 2.0]})
     with pytest.raises(Exception, match=f"Set max_state_bytes to {need} or more"):
         rp.ModelBank([rp.spec.holt("h", **kw)]).fit_predict(frame)

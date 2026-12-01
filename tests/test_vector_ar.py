@@ -129,8 +129,9 @@ def test_a_prediction_is_the_var_fitted_on_the_rows_before():
         want = VAR(y[:t]).fit(2).forecast(y[t - 2 : t], 1)[0]
         assert _rel(pred[t], want) < 1e-10, t
     # Nothing before the ring is full and the fit identified: seven
-    # coefficients an equation need seven learned rows after the two lags.
-    assert np.isnan(pred[:9]).all() and np.isfinite(pred[9:]).all()
+    # coefficients an equation need seven learned rows after the two lags,
+    # and the noise gate withholds the row that fit interpolates.
+    assert np.isnan(pred[:10]).all() and np.isfinite(pred[10:]).all()
     assert out["withheld_reason"][3] == "not_identified"
 
 
@@ -632,6 +633,7 @@ def test_the_noise_gate_withholds_an_interpolating_fit():
     reasons = out["withheld_reason"].cast(pl.Utf8).to_list()
     pred = out["pred_y0"].to_list()
     first = next(i for i, p in enumerate(pred) if p is not None)
-    assert "above_max_error_inflation" in reasons[:first]
-    # 3 coefficients an equation: withheld until the rows are past twice that.
-    assert first >= 1 + 6
+    # 3 coefficients an equation, identified at 3 learned rows (rows 1 to
+    # 3): row 4 interpolates, ``sqrt(1 + 3/3)``, and is withheld.
+    assert reasons[4] == "above_max_error_inflation"
+    assert first == 5

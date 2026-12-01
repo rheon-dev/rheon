@@ -413,7 +413,10 @@ def test_a_zero_weight_row_is_not_a_row_of_the_span():
             'kind="window" needs window_rows, .*but it is not set',
         ),
         ({"kind": "window", "window_rows": 2}, "window_rows of at least 3"),
-        ({"kind": "window", "window_rows": 20, "n_perm": 2}, "n_perm must be at least 20"),
+        (
+            {"kind": "window", "window_rows": 20, "n_perm": 2},
+            "too few for the permutation test to flag at alpha = 0.05",
+        ),
         (
             {"kind": "window", "window_rows": 20, "scalar": True},
             'scalar applies only under kind="monitor" or "sequential", but kind is "window"',
@@ -876,8 +879,9 @@ def test_a_block_of_a_whole_window_makes_the_quantile_the_observed_statistic():
     ("kw", "message"),
     [
         (
-            {"n_perm": 19},
-            "n_perm must be at least 20 for a permutation critical value, but it is 19",
+            {"n_perm": 18},
+            r"n_perm = 18 draws are too few for the permutation test to flag at alpha = 0\.05\. "
+            r"Set n_perm to 19 or more",
         ),
         (
             {"n_perm": 2**20 + 1},
@@ -1294,7 +1298,14 @@ def test_the_sequential_detector_is_fisher_z_by_numpy_and_scipy(gamma):
 
     On a stream whose correlation moves from 0.4 to 0.7 inside the period,
     with a ``crit`` no row reaches, so the whole period reports; the first
-    three monitored rows report nothing, having no information."""
+    three monitored rows report nothing, having no information.
+
+    The statistic is reported over the critical value's inflation for the
+    history's scale estimate, ``c*(ν)/q``, ``ν = 2m / ((κ − 1) + 4 Σ w_l²)``
+    from the history's influence series: ``c*`` solves ``E_s[P(sup|W| >
+    c·s)] = α`` over ``s² ~ Γ(ν/2, 2/ν)``, here by scipy's quadrature on
+    the series of ``sup|W|``'s law, which the model reads off a grid of
+    ``ν`` (so the ratio is held to the grid's interpolation, 1e-3)."""
     from scipy.stats import norm, pearsonr
     from statsmodels.stats.sandwich_covariance import S_hac_simple
 
@@ -1334,7 +1345,23 @@ def test_the_sequential_detector_is_fisher_z_by_numpy_and_scipy(gamma):
         want[k - 1] = v / w
     got = stat[m : m + k_rows]
     assert np.isnan(got[:3]).all(), got[:4]
-    np.testing.assert_allclose(got[3:], want[3:], rtol=1e-9)
+    ratio = want[3:] / got[3:]
+    np.testing.assert_allclose(ratio, ratio[0], rtol=1e-9)
+    g = max(math.floor(math.log(m)), 1)
+    kurt = np.mean(xi**4) / np.mean(xi**2) ** 2
+    nu = 2 * m / ((kurt - 1) + 4 * sum((1 - lag / g) ** 2 for lag in range(1, g)))
+
+    def sup_cdf(x):
+        a = math.pi**2 / (8 * x * x)
+        return 4 / math.pi * sum((-1) ** j * math.exp(-((2 * j + 1) ** 2) * a) / (2 * j + 1) for j in range(60))
+
+    from scipy import optimize, stats
+
+    alpha = 0.05
+    q0 = optimize.brentq(lambda c: 1 - sup_cdf(c) - alpha, 0.5, 10)
+    s_q = np.sqrt(stats.gamma.ppf((np.arange(400) + 0.5) / 400, nu / 2, scale=2 / nu))
+    c_star = optimize.brentq(lambda c: np.mean([1 - sup_cdf(c * s) for s in s_q]) - alpha, q0, 10 * q0)
+    assert ratio[0] == pytest.approx(c_star / q0, rel=1e-3)
 
 
 @pytest.mark.parametrize("alpha", [0.1, 0.2, 0.31, 0.35, 0.4, 0.55, 0.65, 0.69, 0.9])
@@ -1720,9 +1747,12 @@ SEQUENTIAL_SIZE = {
 
 #: Sequential power at m = 250: (from, to, monitored row of the break, gamma)
 #: -> (flagged before it, flagged after it, median delay in rows).
+#: Measured again with the critical value carrying the history scale's
+#: degrees of freedom (PLAN 584 M15-1): the price of holding the level is
+#: 0.885 -> 0.860 and 0.761 -> 0.723 in the two cells of the smallest jump.
 SEQUENTIAL_POWER = {
-    (0.5, 0.7, 12, 0.0): (0.000, 0.885, 106),
-    (0.5, 0.7, 12, 0.45): (0.013, 0.761, 90),
+    (0.5, 0.7, 12, 0.0): (0.000, 0.860, 106),
+    (0.5, 0.7, 12, 0.45): (0.013, 0.723, 90),
     (0.9, 0.7, 62, 0.0): (0.001, 0.998, 46),
     (0.9, 0.7, 62, 0.45): (0.035, 0.962, 44),
     (0.5, -0.5, 12, 0.0): (0.000, 1.000, 29),

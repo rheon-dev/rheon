@@ -150,7 +150,7 @@ def test_the_start_names_its_wait():
     assert 0 < opened < 1000
     before = out["withheld_reason"][:opened].cast(pl.String).to_list()
     assert before[0] == "below_warm_rows"
-    assert set(before) <= {"below_warm_rows", "not_identified"}
+    assert set(before) <= {"below_warm_rows", "not_identified", "not_converged", "on_bound"}
     assert out["withheld_reason"][opened:].is_null().all()
     tight = _out(_spec("ar1_sma4", max_se=0.02), y)
     assert tight["pred_y"].is_null().all()

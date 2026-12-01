@@ -1289,8 +1289,11 @@ fn sarima_golden() {
     let mut got = signature(&mut m, 0);
     let estimate = SarimaEstimate {
         // The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold
-        // at the default max_se.
+        // at the default max_se. The stationarity transform off: the series' level, with no
+        // constant, is read by an AR(1) near 1, which with the transform on is never inside
+        // the region by two standard errors (PLAN 584 M12-6).
         max_se: 1e3,
+        enforce_stationarity: false,
         ..SarimaEstimate::default()
     };
     let mut m = Sarima::new(cfg([1, 0, 0], [0, 0, 0, 0], vec![], Some(estimate))).unwrap();
@@ -3910,13 +3913,13 @@ const GOLDEN_SARIMA: &[f64] = &[
     0.12945123562839456,
     2.201818698115,
     -0.0006974711280243184,
-    0.14105475476248386,
-    2.1498099458176285,
-    -0.005890391500066872,
-    1.5214065970557253,
-    -0.741555682980741,
-    0.9259992210526329,
-    0.010222536756712084,
+    0.14302028747465642,
+    2.1552345818369174,
+    0.007078972524006577,
+    1.5179212302619485,
+    -0.7395749191244093,
+    0.9438860036092716,
+    0.009532195626601665,
 ];
 
 const GOLDEN_AR: &[f64] = &[

@@ -703,15 +703,7 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
         },
     ),
     "bandit": ('policy="epsilon_greedy"', {"policy": "epsilon_greedy"}),
-    "vector_ar": (
-        'lags=2, select="bic", causality=[{"caused": "y", "causing": "y2"}]',
-        {
-            "lags": 2,
-            "select": "bic",
-            "targets": ["y", "y2"],
-            "causality": [{"caused": "y", "causing": "y2"}],
-        },
-    ),
+    "vector_ar": ('lags=2, select="bic"', {"lags": 2, "select": "bic"}),
     "holt": ("forecast_spans=[5.0]", {"forecast_spans": [5.0]}),
     "hmm": ("smooth_lag=5", {"smooth_lag": 5}),
 }

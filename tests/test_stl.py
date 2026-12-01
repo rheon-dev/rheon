@@ -171,6 +171,7 @@ def test_mstl_is_the_exact_mstl_on_each_window(periods, windows, w, lag, closed)
 
 
 def test_groups_and_nulls_each_decompose_their_learned_rows():
+    """Each group its own ring; a null empties its group's (PLAN 584 M13-6)."""
     n = 120
     xs = _series(n, seed=3)
     xs[[5, 17, 40, 41, 77]] = np.nan
@@ -193,8 +194,12 @@ def test_groups_and_nulls_each_decompose_their_learned_rows():
             checked += 1
         else:
             assert got is not None, k
+        # A null empties its group's ring (STL is positional: skipped, it
+        # shifted every later row one phase), which refills.
         if x is not None:
             learned[g].append(x)
+        else:
+            learned[g] = []
     assert checked > 5
 
 

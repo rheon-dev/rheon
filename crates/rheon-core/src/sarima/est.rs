@@ -67,7 +67,11 @@
 //! supported: the likelihood-ratio statistic against the fit with the pair
 //! removed, at Kish's count, at least χ²₂'s 0.999 point (a cancelling pair
 //! is a ridge whose curvature is not small everywhere, so the standard
-//! errors alone pass a fit that lands near the unit circle). A regressor
+//! errors alone pass a fit that lands near the unit circle); and a factor
+//! of one coefficient has `|par| + 2 se < 1`, its standard error's interval
+//! inside the region, since the curvature near the unit circle understates
+//! the uncertainty (an IMA(1,1) opened at 19 rows at `theta` near −1 and
+//! ended 0.3 from `SARIMAX.fit` 3,000 rows later). A regressor
 //! whose every observed differenced value is 0 (a constant under `d >= 1`,
 //! a seasonal dummy under `D >= 1`) carries no information: its coefficient
 //! is held at 0 and not checked. The
@@ -953,6 +957,25 @@ fn grid(shape: &Shape, beta: &[f64]) -> Vec<Vec<f64>> {
     out
 }
 
+/// Whether parameter `i` is the one coefficient of a polynomial (`p`, `q`,
+/// `P` or `Q` of 1), and whether that polynomial's transform is on; `None`
+/// for a regressor's coefficient or a polynomial of more.
+fn one_coefficient_factor(shape: &Shape, i: usize) -> Option<bool> {
+    let mut at = shape.k;
+    for (len, on) in [
+        (shape.p, shape.stationary),
+        (shape.q, shape.invertible),
+        (shape.sp, shape.stationary),
+        (shape.sq, shape.invertible),
+    ] {
+        if (at..at + len).contains(&i) {
+            return (len == 1).then_some(on);
+        }
+        at += len;
+    }
+    None
+}
+
 /// The likelihood-ratio cut a factor pair must pass to be kept, χ² of two
 /// restrictions at 0.999, `−2 ln 0.001`: the cut `garch`'s start holds its
 /// process to against a constant variance.
@@ -1045,6 +1068,19 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64) -> Result<Accepted, S
         };
         let se = var.sqrt() * unit;
         if !(se.is_finite() && se <= bound) {
+            se_ok = false;
+        }
+        // A factor of one coefficient whose transform is on: the standard
+        // error is the curvature at the fit, which is a valid measure of
+        // its uncertainty only where the interval it gives stays inside the
+        // region; near the unit circle the curvature understates it (for an
+        // MA(1), `var(theta) = (1 - theta²)/n` falls under any bound as
+        // `|theta|` nears 1). Where `|par| + 2 se` reaches 1 the start is not
+        // identified.
+        if let Some(on) = one_coefficient_factor(shape, i)
+            && on
+            && par[i].abs() + 2.0 * var.sqrt() >= 1.0
+        {
             se_ok = false;
         }
     }

@@ -355,6 +355,13 @@ The fields of `rp.spec.holt("m", targets=["y"], half_life=50.0)`:
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
 | `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
 
+Under `forecast_spans=[5.0]`, it also writes:
+
+| field | dtype | what it holds | also null |
+|---|---|---|---|
+| `forecast_h5_y` | `f64` | the prediction of `<t>` a span `Δ` of the clock past this row, horizon `<h>` of `forecast_spans`, from the rows before it, a regression's at this row's features held; at `Δ = 0` it is `pred_<t>` | where `pred_<t>` is |
+| `forecast_sum_h5_y` | `f64` | the integral of that prediction over the span from this row | where `pred_<t>` is |
+
 ## `ar`
 
 The fields of `rp.spec.ar("m", targets=["y"], features=["x0"], half_life=50.0, lags=2)`:
@@ -411,6 +418,12 @@ The fields of `rp.spec.vector_ar("m", targets=["y"], features=["x0"], half_life=
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
 | `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
 
+Under `lags=2, select="bic"`, it also writes:
+
+| field | dtype | what it holds | also null |
+|---|---|---|---|
+| `order` | `i64` | the lag order `select` chose at the last solve before this row | while withheld, and while the fit is not identified (`not_identified`) |
+
 ## `hoeffding_tree_regressor`
 
 The fields of `rp.spec.hoeffding_tree_regressor("m", targets=["y"], features=["x0"])`:
@@ -433,7 +446,7 @@ The fields of `rp.spec.sarima("m", targets=["y"], features=["x0"], order=(1, 0, 
 | `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
-| `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
+| `withheld_reason` | `enum` | why the row's predictions are null, as for every model, and the reasons only a `sarima` spec's `Enum` holds after the shared ones: `not_converged` (a start whose fit did not reach its optimum), `above_max_state_bytes` (a buffer at its share of `max_state_bytes` below the count a start needs) and `on_bound` (a start on a stationarity or invertibility bound: difference the series, or add its mean). `below_warm_rows` while buffering or with a lag not in hand, `not_identified` for a standard error past `max_se` or a factor pair the rows do not support | where nothing was withheld |
 | `coef` | `list[f64]` | the numbers behind the fit as one list ([shared field](#fields-most-models-write)) | on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each group's last row not skipped in each chunk), and before the model has anything to report |
 
 ## `ew_cov`

@@ -981,13 +981,18 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             let t = if dim == "targets" { n } else { 1 };
             // The bound loose: this checks the plumbing, not the accuracy, which the oracle tests
             // hold at the default max_se.
+            // The stationarity transform off: a target's level, which no constant takes up,
+            // is read by an AR(1) near 1, never two standard errors inside the region with the
+            // transform on (PLAN 584 M12-6).
             let model = if dim == "targets" {
-                json!({"type": "sarima", "order": [1, 0, 0], "max_se": 1000.0})
+                json!({"type": "sarima", "order": [1, 0, 0], "max_se": 1000.0,
+                    "enforce_stationarity": false})
             } else {
                 // No factor pair: the targets have no ARMA structure, and a pair the rows do
                 // not support is withheld by the start's likelihood-ratio test (PLAN 584 M12-6).
                 json!({"type": "sarima", "order": [1, 0, 0],
-                    "seasonal_order": [0, 0, 1, season], "max_se": 1000.0})
+                    "seasonal_order": [0, 0, 1, season], "max_se": 1000.0,
+                    "enforce_stationarity": false})
             };
             let mut s = fit(model, 0, t);
             let o = s.as_object_mut().expect("an object");

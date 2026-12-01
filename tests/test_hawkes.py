@@ -142,8 +142,8 @@ def test_the_fit_is_the_contrasts_minimiser(half_life):
 
 def test_each_intensity_is_read_before_the_rows_events():
     """A row's intensity is the fit on the rows before it, observed to the
-    row's clock, times their excitation at that clock: the row's own events
-    are in neither."""
+    row's clock, times their excitation at that clock, at or above 0 (a
+    rate): the row's own events are in neither."""
     df = _stream(200, 2, 2).drop("g")
     out = rp.ModelBank([_spec(weight="w")]).fit_predict(df).unnest("h")
     t, marks = df["t"].to_numpy(), _marks(df, 2)
@@ -157,7 +157,7 @@ def test_each_intensity_is_read_before_the_rows_events():
                 np.sum(be * marks[:row, j] * np.exp(-be * (t[row] - t[:row]))) for be in betas
             )
         for i in range(2):
-            want = float(theta[i] @ phi)
+            want = max(float(theta[i] @ phi), 0.0)
             got = out[f"intensity_n{i}"][row]
             assert abs(got - want) <= 1e-10 * (1.0 + abs(want)), (row, i, got, want)
 
@@ -272,6 +272,24 @@ def test_a_clock_window_keeps_the_events_of_its_span(closed):
         start = max(t[row] - span, t[0])
         g, b = _system(t[kept], marks[kept], [1.0, 4.0], 0.0, start, t[row])
         got = coef[row]
+        # A node with no event in the window is struck from the system: its
+        # kernels' terms are null and the rest solve without them.
+        absent = [j for j in range(2) if not (marks[kept, j] > 0).any()]
+        if absent:
+            keep = [0] + [1 + 2 * j + u for j in range(2) if j not in absent for u in range(2)]
+            gk = g[np.ix_(keep, keep)]
+            if np.linalg.cond(gk) > 1e8:
+                assert got.is_null().all(), row
+                continue
+            sol = np.linalg.solve(gk, b[:, keep].T).T
+            want = np.full((2, 5), np.nan)
+            want[:, keep] = sol
+            got = np.asarray(got.to_list(), dtype=float)
+            assert np.array_equal(np.isnan(got), np.isnan(want.ravel())), row
+            ok = ~np.isnan(want.ravel())
+            scale = np.max(np.abs(want.ravel()[ok]))
+            assert np.max(np.abs(got[ok] - want.ravel()[ok])) / max(scale, 1e-300) < 1e-10, row
+            continue
         if np.linalg.cond(g) > 1e8:
             # Too few events to tell the terms apart: no fit is reported.
             assert got.is_null().all(), row
@@ -336,15 +354,14 @@ def test_two_nodes_on_the_same_rows_report_nothing():
     assert out.filter(pl.col("intensity_n0").is_not_null())["withheld_reason"].is_null().all()
 
 
-def test_a_window_without_a_nodes_events_is_not_identified():
-    """A window that holds no event of a node before the row has no
-    excitation of it to fit: its kernels' coefficients are not identified,
-    so the row's intensities are null and ``withheld_reason`` says
-    ``not_identified``. Where the window holds an event of every node before
-    the row, the fit is reported. The second node falls silent for longer
-    than the window's three rows with an event, and its last event leaves
-    by the subtraction that once left rounding in its sums, which passed for
-    a fit."""
+def test_a_window_without_a_nodes_events_strikes_it():
+    """PLAN 584 M16-4: a window that holds no event of a node before the row
+    has no excitation of it, at the read as over the observation, so the
+    node is struck from the system: its own intensity is 0, the other's is
+    identified without its kernels and reported, and nothing names a
+    reason. The second node falls silent for longer than the window's three
+    rows with an event, and its last event leaves by the subtraction that
+    once left rounding in its sums."""
     n = 600
     rng = np.random.default_rng(11)
     t = np.cumsum(rng.exponential(0.4, n))
@@ -359,17 +376,15 @@ def test_a_window_without_a_nodes_events_is_not_identified():
     silent = np.zeros(n, dtype=bool)
     for row in range(n):
         held = events[events < row][-w:]
-        silent[row] = not all(
-            any(marks[r, j] > 0 and t[r] < t[row] for r in held) for j in range(2)
-        )
+        silent[row] = len(held) > 0 and not any(marks[r, 1] > 0 for r in held)
     reason = out["withheld_reason"].cast(pl.String).to_numpy()
-    intensity = out["intensity_n1"].to_numpy()
+    own = out["intensity_n1"].to_numpy()
+    other = out["intensity_n0"].to_numpy()
     assert silent.sum() > 100
-    assert np.isnan(intensity[silent]).all()
-    assert (reason[silent] == "not_identified").all()
-    reported = ~silent & ~np.isnan(intensity)
-    assert reported.sum() > 200
-    assert (reason[reported] == None).all()  # noqa: E711
+    assert (own[silent] == 0.0).all()
+    struck = silent & ~np.isnan(other)
+    assert struck.sum() > 50
+    assert (reason[struck] == None).all()  # noqa: E711
 
 
 @pytest.mark.parametrize(

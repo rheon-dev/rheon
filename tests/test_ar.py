@@ -122,8 +122,9 @@ def test_a_prediction_is_autoreg_fitted_on_the_rows_before():
         want = c[0] + c[1] * y[t - 1] + c[2] * y[t - 2] + c[3] * x[t]
         assert abs(pred[t] - want) <= 1e-9 * abs(want), (t, pred[t], want)
     # Nothing before the lags and a fit of four coefficients: the ring fills
-    # on rows 0 and 1, and the default min_weight waits for four learned rows.
-    assert np.isnan(pred[:6]).all() and np.isfinite(pred[6:]).all()
+    # on rows 0 and 1, the fit is defined at four learned rows, and the noise
+    # gate withholds the row it interpolates (``sqrt(1 + 4/4)``).
+    assert np.isnan(pred[:7]).all() and np.isfinite(pred[7:]).all()
 
 
 def test_a_null_target_is_not_a_lag():
@@ -475,15 +476,18 @@ def test_the_first_predictions_are_withheld_by_the_noise_gate():
     rng = np.random.default_rng(4)
     y = np.cumsum(rng.standard_normal(100)) * 0.1 + rng.standard_normal(100)
     df = pl.DataFrame({"y": y})
-    out = rp.ModelBank([rp.spec.ar("a", targets=["y"], lags=2)]).fit_predict(df).unnest("a")
+    inf = float("inf")
+    spec = rp.spec.ar("a", targets=["y"], lags=2, half_life=inf)
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("a")
     reasons = out["withheld_reason"].cast(pl.Utf8).to_list()
     pred = out["pred_y"].to_list()
     first = next(i for i, p in enumerate(pred) if p is not None)
     # Lags 2 and the intercept: 3 coefficients, defined at 3 learned rows
-    # (row 5); the gate holds until the rows are past twice that.
-    assert first >= 2 + 6
+    # (rows 2 to 4), where ``sqrt(1 + 3/3)`` is the gate's ``sqrt(2)``: row 5
+    # is withheld, row 6 is not.
+    assert first == 6
     assert reasons[0] == "below_warm_rows"
-    assert "above_max_error_inflation" in reasons[:first]
-    loose = rp.spec.ar("a", targets=["y"], lags=2, max_error_inflation=float("inf"))
+    assert reasons[5] == "above_max_error_inflation"
+    loose = rp.spec.ar("a", targets=["y"], lags=2, half_life=inf, max_error_inflation=inf)
     out = rp.ModelBank([loose]).fit_predict(df).unnest("a")
     assert out["pred_y"].to_list()[5] is not None
