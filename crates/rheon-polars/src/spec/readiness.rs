@@ -59,7 +59,9 @@ impl Spec {
     /// reason [`Self::no_noise_statistic`] gives.
     pub fn has_error_inflation(&self) -> bool {
         match self.model {
-            ModelKind::EwRidge { .. } => !self.ewridge_has_bounds(),
+            // A bounded fit reads the unbounded fit's, which bounds its own
+            // (review 584, M10-7).
+            ModelKind::EwRidge { .. } => true,
             ModelKind::Rls { .. } | ModelKind::Lasso { .. } => true,
             ModelKind::Kalman { .. } => self.kalman_is_gaussian_identity(),
             _ => false,

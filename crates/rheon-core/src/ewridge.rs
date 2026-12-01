@@ -1821,26 +1821,6 @@ impl EwRidge {
                     }
                     continue;
                 }
-                if let Some(con) = &self.cfg.constraint {
-                    self.solve_bounded_combo_into(
-                        cov,
-                        cross,
-                        readers,
-                        r,
-                        ci,
-                        nc,
-                        ridge,
-                        con,
-                        centred,
-                        &mut failures,
-                        parts,
-                        qp,
-                        &mut beta,
-                        &mut ready,
-                        &mut work,
-                    );
-                    continue;
-                }
                 self.combo_z_indices_into(fs_idx, zidx);
                 let solved = self.solve_standard_combo(
                     cov,
@@ -1875,6 +1855,32 @@ impl EwRidge {
                     &mut factors,
                     &mut factor_projs,
                 );
+                // A bounded fit is the unbounded one's projection onto its
+                // constraint set, in the Gram's metric: it is no further from
+                // the truth, so the unbounded fit's readiness on the same
+                // moments -- its error inflation, the noise gate's statistic
+                // -- bounds the bounded fit's, on the conservative side
+                // (review 584, M10-7). Its fit then replaces the unbounded
+                // coefficients, even where the unbounded system carried no
+                // digit (collinear columns at `ridge = 0`), which bounds and a
+                // sum can still determine: the gate then has no statistic.
+                if let Some(con) = &self.cfg.constraint {
+                    self.solve_bounded(
+                        cov,
+                        cross,
+                        readers,
+                        r,
+                        ci,
+                        nc,
+                        ridge,
+                        con,
+                        centred,
+                        &mut failures,
+                        parts,
+                        qp,
+                        &mut beta,
+                    );
+                }
             }
         }
         let wj = view.as_ref().map_or(&self.acc.wj, |v| &v.acc.wj);
@@ -1992,35 +1998,6 @@ impl EwRidge {
                 ready.clear(slot, work);
                 ev_slots[slot] = None;
             }
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
-    fn solve_bounded_combo_into(
-        &self,
-        cov: &EwCov,
-        cross: &Cross,
-        readers: &[usize],
-        r: &[Vec<f64>],
-        ci: usize,
-        nc: usize,
-        ridge: f64,
-        con: &crate::constraint::Constraint,
-        centred: bool,
-        failures: &mut u64,
-        parts: &mut Parts,
-        qp: &mut QpWork,
-        beta: &mut [Vec<f64>],
-        ready: &mut Readiness,
-        work: &mut FactorWork,
-    ) {
-        self.solve_bounded(
-            cov, cross, readers, r, ci, nc, ridge, con, centred, failures, parts, qp, beta,
-        );
-        for &j in readers.iter() {
-            ready.clear(j * nc + ci, work);
         }
     }
 
@@ -2246,29 +2223,6 @@ impl EwRidge {
                     beta[j * nc + ci].fill(f64::NAN);
                     ready.clear(j * nc + ci, work);
                 }
-            } else if let Some(con) = &self.cfg.constraint {
-                let sub_r: Vec<Vec<f64>> = if centred {
-                    Vec::new()
-                } else {
-                    no_prior_idx.iter().map(|&jj| r[jj].clone()).collect()
-                };
-                self.solve_bounded_combo_into(
-                    cov,
-                    cross,
-                    &sub_readers,
-                    &sub_r,
-                    ci,
-                    nc,
-                    ridge,
-                    con,
-                    centred,
-                    failures,
-                    parts,
-                    qp,
-                    beta,
-                    ready,
-                    work,
-                );
             } else {
                 let at = *next_sys;
                 *next_sys += 1;
@@ -2316,6 +2270,25 @@ impl EwRidge {
                     factors,
                     factor_projs,
                 );
+                // The bounded fit, gated by the unbounded fit's readiness
+                // (review 584, M10-7; the standard path says why).
+                if let Some(con) = &self.cfg.constraint {
+                    self.solve_bounded(
+                        cov,
+                        cross,
+                        &sub_readers,
+                        &sub_r,
+                        ci,
+                        nc,
+                        ridge,
+                        con,
+                        centred,
+                        failures,
+                        parts,
+                        qp,
+                        beta,
+                    );
+                }
             }
         }
 
