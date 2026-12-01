@@ -260,6 +260,7 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             h,
         ),
         refused(Ftrl::new(ftrl_cfg()).unwrap(), "decay", zero(), h),
+        refused(DistFit::new(dist_fit_cfg()).unwrap(), "decay", zero(), h),
         refused(Sgd::new(sgd_cfg()).unwrap(), "decay", zero(), h),
         refused(Pa::new(pa_cfg()).unwrap(), "decay", zero(), h),
         refused(
@@ -922,6 +923,7 @@ const PROBED: &[(&str, &str)] = &[
     ("Bandit", "bandit"),
     ("HalfSpaceTrees", "half_space_trees"),
     ("RandomCutForest", "random_cut_forest"),
+    ("DistFit", "dist_fit"),
     ("Sarima", "sarima"),
     ("Gmm", "gmm"),
 ];

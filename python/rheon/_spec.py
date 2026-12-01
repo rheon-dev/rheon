@@ -606,6 +606,7 @@ _RENAMED = {
 #: reads instead. A spec dict or a TOML table still says ``features = []``:
 #: every spec has the key there.
 _NO_FEATURES = {
+    "dist_fit": "it fits a distribution to each target on its own",
     "holt": "it fits only each target's own level and trend",
     "seqtest": "it reads only its targets, or the residuals of the specs a and b name",
     "hawkes": "each of its targets is a node, whose values above 0 are its events",
@@ -886,6 +887,7 @@ __all__ = [
     "expectile",
     "ftrl",
     "garch",
+    "dist_fit",
     "glm",
     "gmm",
     "hawkes",
@@ -4955,6 +4957,7 @@ from rheon._spec_dcc import dcc  # noqa: E402
 from rheon._spec_ddsketch import ddsketch  # noqa: E402
 from rheon._spec_deco import deco  # noqa: E402
 from rheon._spec_dependence import dependence  # noqa: E402
+from rheon._spec_dist import dist_fit  # noqa: E402
 from rheon._spec_expectile import expectile  # noqa: E402
 from rheon._spec_garch import garch  # noqa: E402
 from rheon._spec_glm import glm  # noqa: E402

@@ -114,6 +114,7 @@ NO_FEATURES = frozenset(
         "seqtest",
         "hawkes",
         "garch",
+        "dist_fit",
         "dcc",
         "realized",
         "power_variation",

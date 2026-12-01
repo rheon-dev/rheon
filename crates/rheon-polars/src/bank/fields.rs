@@ -325,6 +325,7 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             | crate::ModelKind::CorrChange { .. }
             | crate::ModelKind::Bocpd { .. }
             | crate::ModelKind::Audit { .. }
+            | crate::ModelKind::DistFit { .. }
             | crate::ModelKind::Realized { .. }
             | crate::ModelKind::Pca { .. }
             | crate::ModelKind::PowerVariation { .. }
@@ -1977,6 +1978,107 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             fields.push(
                 FieldMeta::new(format!("weight_sum{suffix}"), "weight_sum")
                     .decay(suffix, decay)
+                    .src(Source::NEff(mi)),
+            );
+        }
+        return fields;
+    }
+    // dist_fit predicts no target's value: per target, the fit's `loc` and
+    // `scale`, the family's shape fields, a quantile `q_<level>` per level, a lower-tail
+    // shortfall `es_<level>` per level, the row's `pit` and `log_score`,
+    // then why the target reports nothing, all read before the row is
+    // learned (`DistFitRows`); then `n_eff`. No `coef`.
+    if let crate::ModelKind::DistFit {
+        family,
+        quantiles,
+        es_levels,
+        ..
+    } = &spec.model
+    {
+        let (qs, es) = (
+            quantiles.as_deref().unwrap_or_default(),
+            es_levels.as_deref().unwrap_or_default(),
+        );
+        let core_family = match family.as_deref() {
+            Some("t") => rheon_core::DistFamily::StudentT,
+            Some("skewt") => rheon_core::DistFamily::SkewT,
+            Some("ged") => rheon_core::DistFamily::Ged,
+            Some("johnsonsu") => rheon_core::DistFamily::JohnsonSu,
+            Some("nig") => rheon_core::DistFamily::Nig,
+            _ => rheon_core::DistFamily::Normal,
+        };
+        let reasons: Vec<String> = crate::stream::dist_withheld(core_family)
+            .iter()
+            .map(|r| r.to_string())
+            .collect();
+        let shape = match core_family {
+            rheon_core::DistFamily::StudentT => 1,
+            rheon_core::DistFamily::SkewT => 2,
+            rheon_core::DistFamily::Ged => 1,
+            rheon_core::DistFamily::JohnsonSu => 2,
+            rheon_core::DistFamily::Nig => 2,
+            _ => 0,
+        };
+        // The shape fields after `scale_<t>`: the t's tail `df_<t>`, the
+        // skewed t's `df_<t>` and `lambda_<t>`, the GED's `nu_<t>`, Johnson's
+        // SU's `gamma_<t>` and `delta_<t>`, the normal inverse Gaussian's
+        // `a_<t>` and `b_<t>`.
+        let shape_names: &[&str] = match core_family {
+            rheon_core::DistFamily::StudentT => &["df"],
+            rheon_core::DistFamily::SkewT => &["df", "lambda"],
+            rheon_core::DistFamily::Ged => &["nu"],
+            rheon_core::DistFamily::JohnsonSu => &["gamma", "delta"],
+            rheon_core::DistFamily::Nig => &["a", "b"],
+            _ => &[],
+        };
+        debug_assert_eq!(shape_names.len(), shape);
+        let n_slots = 5 + shape + qs.len() + es.len();
+        let mut fields = Vec::new();
+        for (mi, (suffix, d)) in decays.iter().enumerate() {
+            let base = mi * spec.targets.len() * n_slots;
+            for (t_i, t) in spec.targets.iter().enumerate() {
+                let at = |slot: usize| base + t_i * n_slots + slot;
+                let stat = |stem: &str, kind: &str, slot: usize| {
+                    FieldMeta::new(format!("{stem}_{t}{suffix}"), kind)
+                        .decay(suffix, d)
+                        .target(t)
+                        .src(Source::Stat(at(slot)))
+                };
+                fields.push(stat("loc", "loc", 0));
+                fields.push(stat("scale", "scale", 1));
+                for (k, stem) in shape_names.iter().enumerate() {
+                    fields.push(stat(stem, stem, 2 + k));
+                }
+                let levels = qs
+                    .iter()
+                    .map(|p| ("q", *p))
+                    .chain(es.iter().map(|p| ("es", *p)));
+                for (i, (kind, p)) in levels.enumerate() {
+                    let mut f = stat(
+                        &format!("{kind}{}", crate::spec::num_label(p)),
+                        kind,
+                        2 + shape + i,
+                    );
+                    f.quantile = Some(p);
+                    fields.push(f);
+                }
+                let tail = 2 + shape + qs.len() + es.len();
+                fields.push(stat("pit", "pit", tail));
+                fields.push(stat("log_score", "log_score", tail + 1));
+                fields.push(
+                    FieldMeta::new(
+                        format!("withheld_reason_{t}{suffix}"),
+                        "target_withheld_reason",
+                    )
+                    .decay(suffix, d)
+                    .target(t)
+                    .categories(&reasons)
+                    .src(Source::Label(at(tail + 2))),
+                );
+            }
+            fields.push(
+                FieldMeta::new(format!("weight_sum{suffix}"), "weight_sum")
+                    .decay(suffix, d)
                     .src(Source::NEff(mi)),
             );
         }

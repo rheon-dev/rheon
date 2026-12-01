@@ -1628,7 +1628,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 46] = [
+    const FROZEN: [&str; 47] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -1673,6 +1673,7 @@ fn the_variant_names_are_frozen() {
         "Bandit",
         "HalfSpaceTrees",
         "RandomCutForest",
+        "DistFit",
         "Sarima",
         "Gmm",
     ];
@@ -1795,7 +1796,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 281] = [
+    const FORMS: [(&str, &[&str]); 318] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2143,6 +2144,43 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("dcc", &["model", "Dcc", "stage", "buffer"]),
         ("dcc_started", &["model", "Dcc", "stage", "qbar"]),
         ("dcc_started", &["model", "Dcc", "stage", "nbar"]),
+        // Schema 72, PLAN 558 part 5: `dist_fit`'s skewed t, a target's
+        // started fit (its four parameters, the surrogate's gradient and
+        // curvature) and a target still on its moments, under a fitted and a
+        // fixed location (the t's place, written empty before them, is held
+        // below).
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "0", "fit", "grad"],
+        ),
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "0", "fit", "curv"],
+        ),
+        ("dist_fit_skewt", &["model", "DistFit", "skewt", "1", "c3"]),
+        ("dist_fit_skewt", &["model", "DistFit", "skewt", "1", "c4"]),
+        (
+            "dist_fit_skewt_floc",
+            &["model", "DistFit", "skewt", "1", "fit", "theta"],
+        ),
+        // Schema 72, PLAN 558 part 5: `dist_fit`'s t, a target's started
+        // fit (its parameters, the surrogate's gradient and curvature) and a
+        // target still on its moments, under a fitted and a fixed location.
+        (
+            "dist_fit_t",
+            &["model", "DistFit", "t", "0", "fit", "theta"],
+        ),
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "grad"]),
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "curv"]),
+        ("dist_fit_t", &["model", "DistFit", "t", "1", "c4"]),
+        (
+            "dist_fit_t_floc",
+            &["model", "DistFit", "t", "1", "fit", "theta"],
+        ),
         ("dcc_started", &["model", "Dcc", "stage", "q"]),
         ("dcc_started", &["model", "Dcc", "stage", "dq"]),
         ("dcc_started", &["model", "Dcc", "stage", "h"]),
@@ -2519,6 +2557,107 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("gmm_buffer", &["model", "Gmm", "buf_w"]),
         ("gmm_buffer", &["model", "Gmm", "last_fit"]),
         ("gmm_buffer", &["model", "Gmm", "last_fewer"]),
+        // PLAN 558 part 5: the GED fit: a started target's anchor, trusted sums and
+        // fit, a late target still on its weight.
+        ("dist_fit_ged", &["model", "DistFit", "ged", "0", "w2"]),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "0", "fit", "w_t"],
+        ),
+        ("dist_fit_ged", &["model", "DistFit", "ged", "1", "w2"]),
+        // PLAN 558: the GED fit after a re-anchor: the anchor and trusted sums.
+        (
+            "dist_fit_ged_reanchored",
+            &["model", "DistFit", "ged", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_ged_reanchored",
+            &["model", "DistFit", "ged", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_ged_reanchored",
+            &["model", "DistFit", "ged", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_ged_reanchored",
+            &["model", "DistFit", "ged", "0", "fit", "w_t"],
+        ),
+        // PLAN 558: Johnson's SU: a started target's fit, its information,
+        // anchor and trusted sums; a late target's moments.
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "info"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "w_t"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "1", "c4"],
+        ),
+        // PLAN 558: the normal inverse Gaussian, as Johnson's SU.
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "info"],
+        ),
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "w_t"],
+        ),
+        ("dist_fit_nig", &["model", "DistFit", "nig", "1", "c4"]),
+        (
+            "dist_fit_nig_floc",
+            &["model", "DistFit", "nig", "0", "fit", "theta"],
+        ),
     ];
     // Capped Hoeffding tree fixtures hold at least one cap-deactivated leaf.
     {
@@ -5188,5 +5327,61 @@ fn ewridge_parent_prior_fixture_writes_its_forms() {
             at(&v, &["model", "EwRidge", "dynamic_prior"]).is_none(),
             "{name}: must not write dynamic_prior"
         );
+    }
+}
+
+/// `dist_fit`'s second target joins late, so its moments come without a fit,
+/// and the t's place (empty) is written before the skewed t's: both under the
+/// fixtures saved for each family.
+#[test]
+fn dist_fit_second_target_joins_late_and_the_t_place_is_empty() {
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dist_fit_skewt")
+        .expect("dist_fit_skewt");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let fit = at(&v, &["model", "DistFit", "skewt", "1", "fit"]).expect("the second target's fit");
+    assert!(
+        fit.is_nil(),
+        "dist_fit_skewt: the second target has started"
+    );
+    let t = at(&v, &["model", "DistFit", "t"]).expect("the t's place");
+    assert!(
+        t.as_array().is_some_and(Vec::is_empty),
+        "dist_fit_skewt: the t's place is not empty"
+    );
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dist_fit_t")
+        .expect("dist_fit_t");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let fit = at(&v, &["model", "DistFit", "t", "1", "fit"]).expect("the second target's fit");
+    assert!(fit.is_nil(), "dist_fit_t: the second target has started");
+}
+
+/// The GED fixture taken after a re-anchor holds that form: each target's
+/// anchor is off the start's shape (`ν = 2`, where the start puts it), so the
+/// trusted sums restarted at a moved fit, and its trusted weight is under
+/// the target's whole weight.
+#[test]
+fn dist_fit_ged_reanchored_holds_a_moved_anchor() {
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dist_fit_ged_reanchored")
+        .expect("dist_fit_ged_reanchored");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    for j in ["0", "1"] {
+        let anchor = at(&v, &["model", "DistFit", "ged", j, "fit", "anchor"])
+            .and_then(rmpv::Value::as_array)
+            .expect("a started fit's anchor");
+        let nu = anchor[2].as_f64().expect("the anchor's shape");
+        assert!(nu != 2.0, "target {j}: the anchor is the start's");
+        let w_t = at(&v, &["model", "DistFit", "ged", j, "fit", "w_t"])
+            .and_then(rmpv::Value::as_f64)
+            .expect("the trusted weight");
+        let w = at(&v, &["model", "DistFit", "fit", j, "w_sum"])
+            .and_then(rmpv::Value::as_f64)
+            .expect("the target's weight");
+        assert!(w_t < w, "target {j}: trusted {w_t} of {w}");
     }
 }

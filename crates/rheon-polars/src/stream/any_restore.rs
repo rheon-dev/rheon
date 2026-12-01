@@ -55,6 +55,7 @@ impl AnyModel {
                 Ok(AnyModel::Hawkes(Box::new(rheon_core::Hawkes::restore(s)?)))
             }
             ModelState::Garch(_) => Ok(AnyModel::Garch(Box::new(rheon_core::Garch::restore(s)?))),
+            ModelState::DistFit(_) => Ok(AnyModel::DistFit(Box::new(DistFitRows::restore(s)?))),
             ModelState::Dcc(_) => Ok(AnyModel::Dcc(Box::new(rheon_core::Dcc::restore(s)?))),
             ModelState::Realized(_) => Ok(AnyModel::Realized(Box::new(
                 rheon_core::Realized::restore(s)?,

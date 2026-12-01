@@ -419,6 +419,27 @@ model that only the new build has is listed as an addition and passes.
 
 ### Added
 
+- **`dist_fit`: an online distribution fit per target** (PLAN 558). The
+  family is `"normal"` (the weighted mean and variance), `"t"` (Student's t,
+  with `df_<t>`) or `"skewt"` (Hansen's skewed t, with `df_<t>` and
+  `lambda_<t>`), `"ged"` (the generalized error distribution, with
+  `nu_<t>`), or `"johnsonsu"` (Johnson's SU, with the skew `gamma_<t>` and
+  the tail `delta_<t>`, its shape identified by the one-sided score test of
+  the normal on the target's weighted skewness and kurtosis), or `"nig"` (the
+  normal inverse Gaussian, with scipy's `a_<t>` and `b_<t>`, its quantiles
+  and shortfalls by quadrature, its checks Johnson's SU's). Each row reports `loc_<t>` and `scale_<t>`, the quantiles
+  `q<level>_<t>`, the lower-tail expected shortfalls `es<level>_<t>`, and the
+  row's own `pit_<t>` and `log_score_<t>`, all from the fit before the row. A
+  target the fit cannot yet report names its reason in `withheld_reason_<t>`
+  (`no_weight`, `min_weight`, `degenerate_variance`, `not_converged`,
+  `shape_unidentified`). The t and skewed t are fitted by Newton steps on their
+  weighted likelihood, with a convergence guard; the skewed t's `lambda` is
+  released only where the joint Wald test of `(df, lambda)` against the normal
+  identifies the skew. Checked against scipy's and arch's weighted fits, and
+  against mpmath where scipy is inexact. Its limit: a skewed t whose skew is
+  near its bound (`|lambda|` near 0.99) withholds 26 to 36 percent of rows as
+  `not_converged`, against 6 percent at 0.9.
+
 - **A supported Rust interface to the model bank: the `rheon-bank` crate**
   (PLAN 591), for a Rust program that runs the bank without Python, such as
   a live runner fed by its own parser. Two interfaces, each documented with
@@ -1604,6 +1625,24 @@ model that only the new build has is listed as an addition and passes.
   and the filter is 4.1e-15 off statsmodels at every scale.
 
 ### Fixed
+
+- **The incomplete beta and gamma functions in the deep tail** (PLAN 558).
+  `betainc`, `gammainc` and `gammaincc` now compute with the core's own
+  series and continued fractions on `libm`, in place of the earlier ones,
+  which lost many digits where the value is small: `gammainc` reached
+  74.7 million ulps against mpmath at `a = 20`, `x ≈ 1.7e-6`; now 10. Max
+  ulps against mpmath over the test grid: `gammaincc` 38,103 to 144; `betainc`
+  1,492 to 512. `ln P(a, x)`, which `cm_eb` reads, is in log space below
+  `x = a + 1`, so it stays finite where `P` underflows (at `a = 150`,
+  `x = 10⁻⁶`). `ln Γ`, `ψ` and `ψ′` are one copy, unchanged to the bit.
+  `Moves:` the callers' outputs: `student_t_sf` 1,950 to 54 ulps (its
+  p-values in `rheon.polars` evaluations, `special_student_t_sf`); `chi2_sf`
+  189 to 9 ulps (`special_chi2_sf`); `special_betainc`, `special_gammainc`,
+  `special_gammaincc`. Four points move away from mpmath, all in the tail:
+  `betainc` at `a = b = 150`, `x ≈ 0.0085` (289 to 512 ulps, value 5e-223);
+  `gammaincc` at `a = 150`, `x = 700` (121 to 144); `student_t_sf` at
+  `df = 4`, `t = 30` (1 to 8); `gammainc` at `a = 0.43`, `x = 1.7e-6`
+  (3 to 7). The test bound for each function is its new maximum over its grid.
 
 - **A bank fed only Rust Arrow chunks writes a nanosecond clock's fields
   as instants** (PLAN 591). An `ArrowChunk` whose clock is
@@ -3608,6 +3647,8 @@ model that only the new build has is listed as an addition and passes.
   and cycles from `proc_pid_rusage`, the minimum of five fresh setups,
   three before-after-after-before alternations, load 4 to 6): 62,474 to
   12,607 instructions a row (0.20), 2,085 to 503 ns a row (0.24).
+
+- **`dist_fit`'s memory budget for `withheld_reason_z`** is 1.125 bytes a row, as a measuring run writes it: the 1.0 was an unmeasured placeholder; set from measurement.
 
 - **`rp.ops.ewm_profile`'s harmonic variance keeps a second Gram** for
   its residual freedom (the entry in Changed), `p(p + 1)/2` numbers more a

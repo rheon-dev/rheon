@@ -5797,6 +5797,87 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     );
 }
 
+#[test]
+fn dist_fit_golden() {
+    // A normal fit: slot 5 is the PIT of the row's own target, which reads
+    // `loc`, `scale` and `erfc`.
+    check(
+        "dist_fit",
+        &signature_of(&mut dist_fit_model(), 5, false),
+        GOLDEN_DIST_FIT,
+    );
+}
+
+#[test]
+fn dist_fit_log_score_golden() {
+    // Slot 6, the log score of the row's own target (`ln scale`).
+    check(
+        "dist_fit_log_score",
+        &signature_of(&mut dist_fit_model(), 6, false),
+        GOLDEN_DIST_FIT_LOG_SCORE,
+    );
+}
+
+#[test]
+fn dist_fit_t_golden() {
+    // Student's t: slot 1 is the scale, which reads the moment start and
+    // each row's Newton step on its log density; it reports from the row the
+    // fit is converged (the tail's slots wait for the tail to be told from
+    // the normal's, which 60 rows do not).
+    let mut m = DistFit::new(DistFitCfg {
+        family: DistFamily::StudentT,
+        min_weight: 0.0,
+        ..dist_fit_model().cfg().clone()
+    })
+    .unwrap();
+    check(
+        "dist_fit_t",
+        &signature_of(&mut m, 1, false),
+        GOLDEN_DIST_FIT_T,
+    );
+}
+
+#[test]
+fn dist_fit_skewt_golden() {
+    // Hansen's skewed t: slot 1 is the scale, which reads the moment start
+    // and each row's Newton step on its log density; it reports from the row
+    // the fit is converged.
+    // A half-life of 200: the start's precision asks for about 35 rows of
+    // equal weight, more than the normal's half-life of 20 holds.
+    let mut m = DistFit::new(DistFitCfg {
+        family: DistFamily::SkewT,
+        decay: Decay::Halflife(200.0),
+        min_weight: 0.0,
+        ..dist_fit_model().cfg().clone()
+    })
+    .unwrap();
+    check(
+        "dist_fit_skewt",
+        &signature_of(&mut m, 1, false),
+        GOLDEN_DIST_FIT_SKEWT,
+    );
+}
+
+fn dist_fit_model() -> DistFit {
+    {
+        DistFit::new(DistFitCfg {
+            n_targets: 1,
+            family: DistFamily::Normal,
+            decay: Decay::Halflife(20.0),
+            min_weight: 3.0,
+            quantiles: vec![0.05, 0.95],
+            es_levels: vec![0.05],
+            floc: None,
+        })
+        .unwrap()
+    }
+}
+
+const GOLDEN_DIST_FIT: &[f64] = &[0.36222178080062084, 0.9761973474842893, 0.3801994266194362];
+const GOLDEN_DIST_FIT_LOG_SCORE: &[f64] =
+    &[-1.042467858404618, -2.9111721140088753, -0.9865599151673602];
+const GOLDEN_DIST_FIT_T: &[f64] = &[f64::NAN, 0.9991329273243061, 0.9231340361574715];
+const GOLDEN_DIST_FIT_SKEWT: &[f64] = &[f64::NAN, 1.0639750328278947, 1.052534080974652];
 const GOLDEN_GMM: &[f64] = &[
     -1.0729256327750933,
     -2.4835567358111557,

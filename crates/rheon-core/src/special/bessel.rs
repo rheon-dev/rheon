@@ -1,0 +1,160 @@
+//! The modified Bessel functions of the second kind of orders 0 and 1,
+//! exponentially scaled: `K₀(x) eˣ` and `K₁(x) eˣ` for `x > 0`, the pair the
+//! normal inverse Gaussian's density and scores read.
+//!
+//! Both come from one evaluation, by the method of Temme (1975) as Press,
+//! Teukolsky, Vetterling and Flannery's `bessik` writes it, at order `μ = 0`:
+//!
+//! - **`x < 2`**: Temme's series. With `f₀ = −ln(x/2) − γ` (Euler's
+//!   constant), `p₀ = q₀ = ½`, `c₀ = 1` and, for `i ≥ 1`,
+//!   `fᵢ = (i fᵢ₋₁ + pᵢ₋₁ + qᵢ₋₁)/i²`, `cᵢ = cᵢ₋₁ (x²/4)/i`,
+//!   `pᵢ = pᵢ₋₁/i`, `qᵢ = qᵢ₋₁/i`:
+//!
+//!   ```text
+//!   K₀(x) = Σ cᵢ fᵢ,      K₁(x) = (2/x) Σ cᵢ (pᵢ − i fᵢ)
+//!   ```
+//!
+//!   which at `μ = 0` is the series `K₀ = −(ln(x/2) + γ) I₀(x) + Σ Hₖ
+//!   (x²/4)ᵏ/(k!)²` (Abramowitz and Stegun 9.6.13) summed in a form whose
+//!   terms are all of one sign. Its cancellation is at most `e^{2x} ε`, a
+//!   few ulps below 2.
+//! - **`x ≥ 2`**: Steed's continued fraction CF2 (Thompson and Barnett
+//!   1987), which gives `K₀(x) = √(π/2x) e⁻ˣ / s` and `K₁(x) = K₀(x) (x +
+//!   ½ − h)/x` from the fraction `h` and the sum `s`, both of which converge
+//!   in a few dozen terms there; the scaled forms drop `e⁻ˣ`.
+//!
+//! Held to mpmath's `besselk` at fifty digits by the second-opinion tests of
+//! the special functions.
+
+use std::f64::consts::{EULER_GAMMA as EULER, PI};
+
+/// The relative size of a term at which a sum stops.
+const EPS: f64 = 1e-17;
+/// A safety bound on either sum's terms: each converges long before.
+const MAX_TERMS: usize = 500;
+
+/// `(K₀(x) eˣ, K₁(x) eˣ)` for `x > 0`; `(0, 0)` at `+∞`, and NaN for `x ≤ 0`
+/// or NaN.
+pub fn bessel_k01e(x: f64) -> (f64, f64) {
+    if x.is_nan() || x <= 0.0 {
+        return (f64::NAN, f64::NAN);
+    }
+    if x.is_infinite() {
+        return (0.0, 0.0);
+    }
+    if x < 2.0 {
+        let x2 = 0.5 * x;
+        let dd = x2 * x2;
+        let mut ff = -libm::log(x2) - EULER;
+        let (mut p, mut q, mut c) = (0.5, 0.5, 1.0);
+        let mut sum = ff;
+        let mut sum1 = p;
+        for i in 1..MAX_TERMS {
+            let fi = i as f64;
+            ff = (fi * ff + p + q) / (fi * fi);
+            c *= dd / fi;
+            p /= fi;
+            q /= fi;
+            let del = c * ff;
+            sum += del;
+            sum1 += c * (p - fi * ff);
+            if del.abs() < sum.abs() * EPS {
+                break;
+            }
+        }
+        let e = libm::exp(x);
+        (sum * e, sum1 * (2.0 / x) * e)
+    } else {
+        let a1 = 0.25;
+        let mut b = 2.0 * (1.0 + x);
+        let mut d = 1.0 / b;
+        let mut h = d;
+        let mut delh = d;
+        let (mut q1, mut q2) = (0.0, 1.0);
+        let mut q = a1;
+        let mut c = a1;
+        let mut a = -a1;
+        let mut s = 1.0 + q * delh;
+        for i in 1..MAX_TERMS {
+            let fi = i as f64;
+            a -= 2.0 * fi;
+            c = -a * c / (fi + 1.0);
+            let qnew = (q1 - b * q2) / a;
+            q1 = q2;
+            q2 = qnew;
+            q += c * qnew;
+            b += 2.0;
+            d = 1.0 / (b + a * d);
+            delh *= b * d - 1.0;
+            h += delh;
+            let dels = q * delh;
+            s += dels;
+            if (dels / s).abs() < EPS {
+                break;
+            }
+        }
+        let h = a1 * h;
+        let k0 = libm::sqrt(PI / (2.0 * x)) / s;
+        (k0, k0 * (x + 0.5 - h) / x)
+    }
+}
+
+/// `K₀(x) eˣ`, the exponentially scaled modified Bessel function of the
+/// second kind of order 0 (scipy's `k0e`).
+pub fn bessel_k0e(x: f64) -> f64 {
+    bessel_k01e(x).0
+}
+
+/// `K₁(x) eˣ`, the exponentially scaled modified Bessel function of the
+/// second kind of order 1 (scipy's `k1e`).
+pub fn bessel_k1e(x: f64) -> f64 {
+    bessel_k01e(x).1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// mpmath's `besselk(n, x) * exp(x)` at 30 digits, rounded to 20.
+    const MPMATH: [(f64, f64, f64); 10] = [
+        (1e-8, 18.536612444976903, 100000000.99999991),
+        (0.01, 4.768694028544462, 100.97864845824004),
+        (0.5, 1.5241093857739094, 2.731009708211786),
+        (1.0, 1.144463079806895, 1.6361534862632583),
+        (1.9999, 0.8415874065986028, 1.0335093314872252),
+        (2.0, 0.8415682150707714, 1.0334768470686886),
+        (3.7, 0.6322180591987407, 0.7130065010495761),
+        (10.0, 0.39163193443659866, 0.41076657059578875),
+        (40.0, 0.19755558495729816, 0.20000996725443349),
+        (700.0, 0.04736236945461357, 0.04739618765349454),
+    ];
+
+    #[test]
+    fn agrees_with_mpmath() {
+        for (x, k0, k1) in MPMATH {
+            let (g0, g1) = bessel_k01e(x);
+            assert!(
+                (g0 - k0).abs() <= 8.0 * f64::EPSILON * k0,
+                "K0e({x}): {g0} vs {k0}"
+            );
+            assert!(
+                (g1 - k1).abs() <= 8.0 * f64::EPSILON * k1,
+                "K1e({x}): {g1} vs {k1}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_two_branches_meet_at_two() {
+        let below = bessel_k01e(2.0 - 1e-12);
+        let at = bessel_k01e(2.0);
+        assert!((below.0 - at.0).abs() < 1e-11 && (below.1 - at.1).abs() < 1e-11);
+    }
+
+    #[test]
+    fn outside_the_domain_is_not_a_number() {
+        assert!(bessel_k0e(0.0).is_nan() && bessel_k1e(-1.0).is_nan());
+        assert!(bessel_k0e(f64::NAN).is_nan());
+        assert_eq!(bessel_k01e(f64::INFINITY), (0.0, 0.0));
+    }
+}

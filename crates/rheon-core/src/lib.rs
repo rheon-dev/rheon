@@ -92,6 +92,7 @@ pub mod ddsketch;
 mod ddsketch_model;
 mod deco;
 mod dependence;
+mod dist_fit;
 mod drift;
 mod ewclass;
 mod ewcov;
@@ -234,6 +235,7 @@ pub use dependence::{
     DependenceCfg, DependenceMeasure, DependencePair,
     default_bin_warm_rows as dependence_default_bin_warm_rows,
 };
+pub use dist_fit::{DistFamily, DistFit, DistFitCfg, DistWithheld};
 pub use drift::{
     Adwin, AdwinCfg, AdwinRange, Cusum, Ddm, DriftDetector, Eddm, ErrorRate, Kswin, KswinCfg,
     PageHinkley, ks_critical_h, ks_equal_tail,

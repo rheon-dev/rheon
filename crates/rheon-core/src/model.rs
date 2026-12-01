@@ -123,6 +123,7 @@ pub enum ModelState {
     Bandit(Box<crate::Bandit>),
     HalfSpaceTrees(Box<crate::HalfSpaceTrees>),
     RandomCutForest(Box<crate::RandomCutForest>),
+    DistFit(Box<crate::DistFit>),
     Sarima(Box<crate::Sarima>),
     Gmm(Box<crate::Gmm>),
 }
@@ -265,6 +266,7 @@ impl ModelState {
             ModelState::Bandit(_) => "bandit",
             ModelState::HalfSpaceTrees(_) => "half_space_trees",
             ModelState::RandomCutForest(_) => "random_cut_forest",
+            ModelState::DistFit(_) => "dist_fit",
             ModelState::Sarima(_) => "sarima",
             ModelState::Gmm(_) => "gmm",
         }

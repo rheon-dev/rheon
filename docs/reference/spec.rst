@@ -27,6 +27,14 @@ which regime the stream is in.
 
 .. entries:: covariance
 
+Distributions
+-------------
+
+A distribution fitted to each target alone, with its quantiles and its expected
+shortfalls, from exponentially weighted maximum likelihood.
+
+.. entries:: distributions
+
 Changepoints and sequential tests
 ---------------------------------
 

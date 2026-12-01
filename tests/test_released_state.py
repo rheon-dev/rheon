@@ -92,6 +92,7 @@ REFUSED = [v for v in RELEASES if _major(v) < 1]
 INTRODUCED = {
     "audit": "1.0.0",
     "glm": "2.1.0",
+    "dist_fit": "2.1.0",
     "hawkes": "2.1.0",
     "expectile": "2.1.0",
     "garch": "2.1.0",

@@ -593,3 +593,157 @@ fn micro() {
     assert!((r.after_gap - (r.before_gap * 0.5f64.powi(10) + 1.0)).abs() < 1e-9);
     assert!(r.roundtrips);
 }
+
+fn dist_fit_cfg() -> DistFitCfg {
+    DistFitCfg {
+        n_targets: 1,
+        family: DistFamily::Normal,
+        decay: Decay::Halflife(20.0),
+        min_weight: 0.0,
+        quantiles: vec![0.05, 0.95],
+        es_levels: vec![0.05],
+        floc: None,
+    }
+}
+
+#[test]
+fn dist_fit() {
+    // A normal fit per target, no features: loc, scale, two quantiles, one
+    // shortfall, the PIT and the log score a target; `n_eff` the decayed
+    // weight of every row.
+    let m = DistFit::new(dist_fit_cfg()).unwrap();
+    assert_eq!(m.n_features(), 0, "dist_fit reads no features");
+    let r = probe_with(m, 1, Some(&DistFit::n_eff));
+    assert_eq!(r.kind, "dist_fit");
+    assert_eq!(r.n_targets, 1);
+    assert_eq!(r.n_outputs, 7);
+    assert_eq!(r.pred_len, 7);
+    assert!(r.roundtrips);
+}
+
+/// The reason a `dist_fit` target withholds, by its name in the output
+/// (`withheld_reason_<t>`), for the parity helper's named waits.
+fn dist_withheld_name(m: &DistFit, j: usize) -> Option<&'static str> {
+    m.withheld(j).map(|r| match r {
+        DistWithheld::NoWeight => "no_weight",
+        DistWithheld::MinWeight => "min_weight",
+        DistWithheld::DegenerateVariance => "degenerate_variance",
+        DistWithheld::NotConverged => "not_converged",
+        DistWithheld::ShapeUnidentified => "shape_unidentified",
+    })
+}
+
+/// `dist_fit`'s asymmetry slot: the skewed t's `lambda`, the slot after `df`
+/// (`loc`, `scale`, `df`, `lambda`, then the quantiles).
+const SKEW_SLOT: usize = 3;
+
+/// A skewed t built as the parity tests read it: one target, the given
+/// location, decay and family.
+fn dist_fit_family(family: DistFamily, floc: Option<f64>, decay: Decay) -> DistFit {
+    DistFit::new(DistFitCfg {
+        n_targets: 1,
+        family,
+        floc,
+        decay,
+        ..dist_fit_cfg()
+    })
+    .unwrap()
+}
+
+#[test]
+fn dist_fit_predict_is_the_step() {
+    // Every family, fitted and fixed location: a target a family withholds
+    // names its reason, and the parity holds for every row. The normal and
+    // the t keep the third-of-rows floor; the skewed t's rule is its
+    // identifiability: its `lambda` is a number on every row its own
+    // condition releases, and named-withheld on every other.
+    for family in [DistFamily::Normal, DistFamily::StudentT, DistFamily::SkewT] {
+        for floc in [None, Some(-1.0)] {
+            let slot = (family == DistFamily::SkewT).then_some(SKEW_SLOT);
+            predict_is_the_step_naming_waits(
+                || dist_fit_family(family, floc, Decay::Halflife(20.0)),
+                1,
+                false,
+                Some(&dist_withheld_name),
+                slot,
+                HALFLIFE,
+            );
+        }
+    }
+}
+
+#[test]
+fn dist_fit_johnsonsu_predict_is_the_step() {
+    // Johnson's SU, fitted and fixed location: its skew `gamma` (the slot
+    // after `scale`) is a number on every row its identifiability condition
+    // releases, and named-withheld on every other.
+    for floc in [None, Some(-1.0)] {
+        predict_is_the_step_naming_waits(
+            || dist_fit_family(DistFamily::JohnsonSu, floc, Decay::Halflife(20.0)),
+            1,
+            false,
+            Some(&dist_withheld_name),
+            Some(2),
+            HALFLIFE,
+        );
+    }
+}
+
+#[test]
+fn dist_fit_nig_predict_is_the_step() {
+    // The normal inverse Gaussian, fitted and fixed location: its tail `a`
+    // (the slot after `scale`) is a number on every row its identifiability
+    // condition releases, and named-withheld on every other.
+    for floc in [None, Some(-1.0)] {
+        predict_is_the_step_naming_waits(
+            || dist_fit_family(DistFamily::Nig, floc, Decay::Halflife(20.0)),
+            1,
+            false,
+            Some(&dist_withheld_name),
+            Some(2),
+            HALFLIFE,
+        );
+    }
+}
+
+#[test]
+fn dist_fit_nig() {
+    // The normal inverse Gaussian per target: loc, scale, a and b, two
+    // quantiles, one shortfall, the PIT and the log score.
+    let m = dist_fit_family(DistFamily::Nig, None, Decay::Halflife(20.0));
+    let r = probe_with(m, 1, Some(&DistFit::n_eff));
+    assert_eq!(r.kind, "dist_fit");
+    assert_eq!(r.n_outputs, 9);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn dist_fit_johnsonsu() {
+    // Johnson's SU per target: loc, scale, gamma and delta, two quantiles,
+    // one shortfall, the PIT and the log score; `n_eff` every row's decayed
+    // weight, as the normal's.
+    let m = dist_fit_family(DistFamily::JohnsonSu, None, Decay::Halflife(20.0));
+    let r = probe_with(m, 1, Some(&DistFit::n_eff));
+    assert_eq!(r.kind, "dist_fit");
+    assert_eq!(r.n_outputs, 9);
+    assert_eq!(r.pred_len, 9);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn dist_fit_skewt_long_half_life_meets_the_floor() {
+    // A longer half-life holds the heavy tail on enough rows that a third of
+    // the stream reports every slot, so the third-of-rows floor applies to
+    // the skewed t as to the others: the floor is met as it stands, no rule
+    // replaces it.
+    for floc in [None, Some(-1.0)] {
+        predict_is_the_step_naming_waits(
+            || dist_fit_family(DistFamily::SkewT, floc, Decay::Halflife(60.0)),
+            1,
+            false,
+            Some(&dist_withheld_name),
+            None,
+            60.0,
+        );
+    }
+}

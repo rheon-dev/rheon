@@ -32,6 +32,7 @@ pub enum AnyModel {
     Expectile(Box<rheon_core::Expectile>),
     Hawkes(Box<rheon_core::Hawkes>),
     Garch(Box<rheon_core::Garch>),
+    DistFit(Box<crate::stream::DistFitRows>),
     Dcc(Box<rheon_core::Dcc>),
     Realized(Box<rheon_core::Realized>),
     Pca(Box<rheon_core::StreamPca>),
@@ -102,6 +103,7 @@ macro_rules! dispatch {
             AnyModel::Expectile($m) => $body,
             AnyModel::Hawkes($m) => $body,
             AnyModel::Garch($m) => $body,
+            AnyModel::DistFit($m) => $body,
             AnyModel::Dcc($m) => $body,
             AnyModel::Realized($m) => $body,
             AnyModel::Pca($m) => $body,
@@ -779,6 +781,7 @@ impl AnyModel {
             // Every read it withholds is a row's, not a failure.
             | AnyModel::Hawkes(_)
             | AnyModel::Garch(_)
+            | AnyModel::DistFit(_)
             | AnyModel::Dcc(_)
             | AnyModel::Realized(_)
             | AnyModel::PowerVariation(_)
@@ -881,6 +884,8 @@ impl AnyModel {
             AnyModel::Hawkes(m) => Some(m.coefficients()),
             // Each target's process parameters, then its shape.
             AnyModel::Garch(m) => Some(m.coefficients()),
+            // dist_fit has none: its fit is `loc` and `scale`, in its output.
+            AnyModel::DistFit(_) => None,
             // `a`, `b` and the asymmetric model's `g`, one row; not a number
             // before a learned model's start.
             AnyModel::Dcc(m) => Some(vec![m.coefficients()]),

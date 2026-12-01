@@ -296,6 +296,22 @@ def _ew_class_window() -> dict:
 #: (name, builder, keyword arguments, the specs it reads, if any).
 WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
     ("ridge", "ewridge", dict(FIT, min_weight=4.0), []),
+    # A fit to the target alone: its family, its tail and its shortfall reach every field.
+    (
+        "dist_fit",
+        "dist_fit",
+        dict(
+            targets=["y", "z"],
+            family="t",
+            quantiles=[0.05, 0.5],
+            es_levels=[0.05],
+            min_weight=4.0,
+            **CLOCK,
+            group="g",
+            half_life=25.0,
+        ),
+        [],
+    ),
     ("ridge_grid", "ewridge", dict(FIT, ridge=[1e-6, 0.5], half_life=[10.0, 60.0]), []),
     (
         "ridge_diag",

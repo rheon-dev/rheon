@@ -290,7 +290,11 @@ const COUNTS_UNUSABLE: &[&str] = &["audit"];
 /// variance process from a constant one (PLAN 548), so it reports from some
 /// buffer after the first -- so the predict-parity helper cannot ask for 300
 /// rows with every slot ready.
-const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch"];
+/// `dist_fit`'s t withholds its tail's slots until the rows tell the tail from
+/// the normal's (PLAN 558, part 5), which the few rows a half-life of 20 holds
+/// do on about half of the stream's rows -- so the predict-parity helper
+/// cannot ask for 300 rows with every slot ready.
+const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch", "dist_fit"];
 
 /// The models whose `n_eff` is every row's weight summed, with no decay:
 /// `audit`, a record of the rows; `bocpd`, whose recursion over run lengths

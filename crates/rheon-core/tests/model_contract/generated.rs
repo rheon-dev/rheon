@@ -1544,7 +1544,7 @@ mod generated {
         /// horizon-forecast forms (`forecast_spans` applies to plain level and
         /// trend alone).
         #[test]
-        fn holt_ets(rows in stream(2, false), split in 0usize..60, mode in 0usize..4) {
+        fn holt_ets(rows in stream(2, false), split in 0usize..60, mode in 0usize..7) {
             let mapped: Vec<GenRow> = if mode == 1 {
                 rows.into_iter()
                     .map(|mut r| {
@@ -1625,6 +1625,45 @@ mod generated {
                     c.warm_span = Some(50.0);
                 }
                 Garch::new(c).unwrap()
+            }, &rows, split)?;
+        }
+
+        /// `dist_fit`: a normal, a t, a skewed t, a GED, a Johnson SU and a normal inverse Gaussian (fitted and fixed location) per target, on a stream of
+        /// one target's values with an adversarial tail, at each split.
+        #[test]
+        fn dist_fit(rows in garch_started_stream(K, 1), split in 0usize..80, mode in 0usize..4) {
+            contract(|| {
+                let cfg = match mode {
+                    0 => dist_fit_cfg(),
+                    1 => DistFitCfg { family: DistFamily::StudentT, ..dist_fit_cfg() },
+                    5 => DistFitCfg {
+                        family: DistFamily::Nig,
+                        decay: Decay::Halflife(200.0),
+                        ..dist_fit_cfg()
+                    },
+                    6 => DistFitCfg {
+                        family: DistFamily::Nig,
+                        decay: Decay::Halflife(200.0),
+                        floc: Some(-1.0),
+                        ..dist_fit_cfg()
+                    },
+                    4 => DistFitCfg {
+                        family: DistFamily::Ged,
+                        decay: Decay::Halflife(200.0),
+                        ..dist_fit_cfg()
+                    },
+                    3 => DistFitCfg {
+                        family: DistFamily::JohnsonSu,
+                        decay: Decay::Halflife(200.0),
+                        ..dist_fit_cfg()
+                    },
+                    _ => DistFitCfg {
+                        family: DistFamily::SkewT,
+                        decay: Decay::Halflife(200.0),
+                        ..dist_fit_cfg()
+                    },
+                };
+                DistFit::new(cfg).unwrap()
             }, &rows, split)?;
         }
 
@@ -3309,6 +3348,8 @@ fn sarima_estimated_predict_is_the_step() {
         2,
         false,
         Some(&waits),
+        None,
+        HALFLIFE,
     );
 }
 

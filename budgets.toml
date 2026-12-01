@@ -2258,6 +2258,29 @@ settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 withheld_reason = { budget = 1.125 }
 
+[memory.dist_fit]
+"es0.05_y" = { budget = 8.125 }
+"es0.05_z" = { budget = 8.125 }
+learned_clock = { budget = 8.125 }
+loc_y = { budget = 8.125 }
+loc_z = { budget = 8.125 }
+log_score_y = { budget = 8.125 }
+log_score_z = { budget = 8.125 }
+pit_y = { budget = 8.125 }
+pit_z = { budget = 8.125 }
+"q0.05_y" = { budget = 8.125 }
+"q0.05_z" = { budget = 8.125 }
+"q0.95_y" = { budget = 8.125 }
+"q0.95_z" = { budget = 8.125 }
+scale_y = { budget = 8.125 }
+scale_z = { budget = 8.125 }
+scored_clock = { budget = 8.0 }
+settled_frac = { budget = 8.0 }
+weight_sum = { budget = 8.0 }
+withheld_reason = { budget = 1.125 }
+withheld_reason_y = { budget = 1.125 }
+withheld_reason_z = { budget = 1.125 }
+
 # --- raises and sign-offs -------------------------------------------------------
 
 [[raised]]
@@ -2958,3 +2981,11 @@ key = "instructions.window_ewm_sum_w10k"
 version = "2.1.0"
 reason = "-27.1% since 2.0.0 (1,539,704 -> 1,122,342), a gain: the merge 9131c7ca (5d17e53d), a one-operator windowed sum runs a backward queue loop specialized to its kernel and its accumulator's width; arm64 1,409,875 -> 986,755 (-30.0%) there, 1,393,864 -> 961,700 since 2.0.0"
 changelog = "Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and"
+
+[[raised]]
+key = "memory.dist_fit.withheld_reason_z"
+from = 1.0
+to = 1.125
+date = 2026-11-30
+reason = "the 1.0 was an unmeasured placeholder; set from measurement (a measuring run of the memory budgets writes 1.125 for this field, the enum column every dist_fit output carries)"
+changelog = "the 1.0 was an unmeasured placeholder; set from measurement"

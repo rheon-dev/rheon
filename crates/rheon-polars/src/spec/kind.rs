@@ -91,6 +91,7 @@ impl ModelKind {
         "bandit",
         "half_space_trees",
         "random_cut_forest",
+        "dist_fit",
         "sarima",
         "gmm",
     ];
@@ -123,6 +124,7 @@ impl ModelKind {
             ModelKind::Hawkes { .. } => "hawkes",
             ModelKind::Expectile { .. } => "expectile",
             ModelKind::Garch { .. } => "garch",
+            ModelKind::DistFit { .. } => "dist_fit",
             ModelKind::Dcc { .. } => "dcc",
             ModelKind::Realized { .. } => "realized",
             ModelKind::Pca { .. } => "pca",
@@ -209,6 +211,7 @@ impl ModelKind {
                 | ModelKind::CorrChange { .. }
                 | ModelKind::Bocpd { .. }
                 | ModelKind::Audit { .. }
+                | ModelKind::DistFit { .. }
                 | ModelKind::Realized { .. }
                 | ModelKind::Pca { .. }
                 | ModelKind::PowerVariation { .. }
@@ -586,6 +589,7 @@ impl ModelKind {
                     | ModelKind::Marginal { .. }
                     | ModelKind::Hawkes { .. }
                     | ModelKind::Garch { .. }
+                    | ModelKind::DistFit { .. }
                     | ModelKind::Dcc { .. }
                     | ModelKind::Realized { .. }
                     | ModelKind::PowerVariation { .. }

@@ -5442,6 +5442,129 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // A normal fit, its location fitted: each target's weighted Welford
+        // moments, the second target saved before it has joined (no weight).
+        case!(
+            "dist_fit",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_cfg(None)).unwrap(),
+            0,
+            Targets::JoiningFrom(2, 30),
+            20
+        ),
+        // Its location fixed (scipy's `floc`): the moments of `y − floc`.
+        case!(
+            "dist_fit_floc",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_cfg(Some(0.5))).unwrap(),
+            0,
+            Targets::Linear(2),
+            40
+        ),
+        // Student's t (PLAN 558, part 5): the first target's fit started
+        // (its parameters, the surrogate's gradient and curvature, the
+        // moments and squared weights), the second, joined late, still on
+        // its moments with no fit.
+        case!(
+            "dist_fit_t",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_t_cfg(None)).unwrap(),
+            0,
+            Targets::JoiningFrom(2, 50),
+            60
+        ),
+        // Its location fixed: the fit steps the scale and the tail alone.
+        case!(
+            "dist_fit_t_floc",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_t_cfg(Some(0.5))).unwrap(),
+            0,
+            Targets::Linear(2),
+            60
+        ),
+        // Hansen's skewed t (PLAN 558, part 5): the first target's fit
+        // started (its four parameters, the surrogate's gradient and
+        // curvature, the moments and squared weights), the second, joined
+        // late, still on its moments with no fit.
+        // PLAN 558 part 5: the GED fit, a target started and learning, the
+        // second joined late and still on its moments.
+        case!(
+            "dist_fit_ged",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_ged_cfg(None)).unwrap(),
+            0,
+            Targets::JoiningFrom(2, 50),
+            60
+        ),
+        // PLAN 558: the GED fit after a re-anchor: two trending targets move
+        // the fit past its trust radius, so the anchor and the trusted sums
+        // were restarted at a fit off the start's (the form the decoded check
+        // below the fixtures holds).
+        case!(
+            "dist_fit_ged_reanchored",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_ged_cfg(None)).unwrap(),
+            0,
+            Targets::Trending(2),
+            80
+        ),
+        // PLAN 558: Johnson's SU, the first target started (its four
+        // parameters, the expected information at them, the anchor and the
+        // trusted sums), the second joined late and still on its moments.
+        case!(
+            "dist_fit_johnsonsu",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_jsu_cfg(None)).unwrap(),
+            0,
+            Targets::JoiningFrom(2, 50),
+            60
+        ),
+        // PLAN 558: the normal inverse Gaussian, as Johnson's SU's case.
+        case!(
+            "dist_fit_nig",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_nig_cfg(None)).unwrap(),
+            0,
+            Targets::JoiningFrom(2, 50),
+            60
+        ),
+        // Its location fixed: the fit steps in scipy's location, not the mean.
+        case!(
+            "dist_fit_nig_floc",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_nig_cfg(Some(0.5))).unwrap(),
+            0,
+            Targets::Linear(2),
+            60
+        ),
+        case!(
+            "dist_fit_skewt",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_skewt_cfg(None)).unwrap(),
+            0,
+            Targets::JoiningFrom(2, 70),
+            80
+        ),
+        // Its location fixed: the fit steps the scale and the shape alone.
+        case!(
+            "dist_fit_skewt_floc",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_skewt_cfg(Some(0.5))).unwrap(),
+            0,
+            Targets::Linear(2),
+            80
+        ),
         // A SARIMA(X) at fixed parameters over two targets: each target's
         // ring past its differencing's fill, with slots not observed (nulls,
         // zero weights, the clock's steps of 9) predicted through, and its
@@ -5492,6 +5615,58 @@ pub fn all() -> Vec<Case> {
             40
         ),
     ]
+}
+
+fn dist_fit_cfg(floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        n_targets: 2,
+        family: DistFamily::Normal,
+        decay: Decay::Halflife(20.0),
+        min_weight: 0.0,
+        quantiles: vec![0.05, 0.95],
+        es_levels: vec![0.05],
+        floc,
+    }
+}
+
+fn dist_fit_t_cfg(floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        family: DistFamily::StudentT,
+        decay: Decay::Halflife(200.0),
+        ..dist_fit_cfg(floc)
+    }
+}
+
+fn dist_fit_ged_cfg(floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        family: DistFamily::Ged,
+        decay: Decay::Halflife(200.0),
+        ..dist_fit_cfg(floc)
+    }
+}
+
+fn dist_fit_jsu_cfg(floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        family: DistFamily::JohnsonSu,
+        decay: Decay::Halflife(200.0),
+        ..dist_fit_cfg(floc)
+    }
+}
+
+fn dist_fit_nig_cfg(floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        family: DistFamily::Nig,
+        decay: Decay::Halflife(200.0),
+        ..dist_fit_cfg(floc)
+    }
+}
+
+fn dist_fit_skewt_cfg(floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        family: DistFamily::SkewT,
+        decay: Decay::Halflife(200.0),
+        ..dist_fit_cfg(floc)
+    }
 }
 
 fn hoeffding_tree_classifier_cfg(max_state_bytes: Option<u64>) -> HoeffdingTreeClassifierCfg {

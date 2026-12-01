@@ -559,6 +559,8 @@ impl<'a> Sink<'a> {
                     ModelKind::EwClass { classes, .. } => classes,
                     ModelKind::HoeffdingTreeClassifier(t) => &t.classes,
                     ModelKind::Bandit(b) => &b.arms,
+                    // A dist_fit target's reasons, the field's own names.
+                    ModelKind::DistFit { .. } => f.categories.as_deref().unwrap_or_default(),
                     _ => unreachable!("only classification and bandit models emit a label"),
                 };
                 col.finish_label_array_boxed(classes)

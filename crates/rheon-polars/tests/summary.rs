@@ -1268,6 +1268,14 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
             r#"["x0", "x1"]"#,
             false,
         ),
+        // A family fit on a target alone: its state saved after its start.
+        (
+            "dist_fit",
+            r#"{"type": "dist_fit", "quantiles": [0.1, 0.9], "es_levels": [0.05]}"#,
+            r#"["y"]"#,
+            "[]",
+            true,
+        ),
         // Its starts accepted under a loose bound, its runs stepping.
         (
             "sarima",

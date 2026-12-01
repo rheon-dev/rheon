@@ -61,6 +61,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "ewm_moments",
         "pca",
         "marginal",
+        "dist_fit",
         "dependence",
         "deco",
         "rcov",
@@ -90,6 +91,31 @@ SHARED = "([shared field](#fields-most-models-write))"
 #: One line per field *stem*. `<t>` is a target, `<f>` a feature, `<a>`/`<b>` a
 #: pair of columns, `<j>` an index, `<label>` a class label.
 MEANING: dict[str, str] = {
+    "loc_<t>": "the location of the distribution fitted to `<t>`, from the rows before this one",
+    "scale_<t>": (
+        "the scale of that fit: the normal's standard deviation, the t's scale as "
+        "`scipy.stats.t` has it, the skewed t's standard deviation, or scipy's scale "
+        "for the generalized error distribution, Johnson's SU and the normal inverse Gaussian"
+    ),
+    "df_<t>": (
+        'the degrees of freedom of the t or skewed t fitted to `<t>` (`family="t"` or '
+        '`"skewt"` only)'
+    ),
+    "lambda_<t>": 'the skew of the skewed t fitted to `<t>` (`family="skewt"` only)',
+    "nu_<t>": (
+        'the shape of the generalized error distribution fitted to `<t>` (`family="ged"` only)'
+    ),
+    "gamma_<t>": 'the skew of Johnson\'s SU fitted to `<t>` (`family="johnsonsu"` only)',
+    "delta_<t>": 'the tail of Johnson\'s SU fitted to `<t>` (`family="johnsonsu"` only)',
+    "a_<t>": 'the tail of the normal inverse Gaussian fitted to `<t>` (`family="nig"` only)',
+    "b_<t>": 'the skew of the normal inverse Gaussian fitted to `<t>` (`family="nig"` only)',
+    "pit_<t>": "the fit's distribution function at the row's own `<t>`",
+    "log_score_<t>": "the log of the fit's density at the row's own `<t>`",
+    "withheld_reason_<t>": (
+        "why `<t>`'s fit reports nothing on this row: `no_weight`, `min_weight` or "
+        "`degenerate_variance` (a scale of 0); under every family but the normal, "
+        "`not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`"
+    ),
     "smoothed_coef": (
         "on the row that completes `smooth_lag` observations of a target after an earlier one, "
         "the coefficients at that earlier observation estimated from every row up to this one, "
@@ -355,6 +381,18 @@ EW_CLASS_NULL = (
     "covariance cannot be factorized"
 )
 ALSO_NULL: dict[str, str] = {
+    "loc_<t>": "while withheld, and where `withheld_reason_<t>` names a reason",
+    "scale_<t>": "where `loc_<t>` is",
+    "df_<t>": "where `q<level>_<t>` is",
+    "lambda_<t>": "where `q<level>_<t>` is",
+    "nu_<t>": "where `q<level>_<t>` is",
+    "gamma_<t>": "where `q<level>_<t>` is",
+    "delta_<t>": "where `q<level>_<t>` is",
+    "a_<t>": "where `q<level>_<t>` is",
+    "b_<t>": "where `q<level>_<t>` is",
+    "pit_<t>": "where `q<level>_<t>` is, and where `<t>` is",
+    "log_score_<t>": "where `q<level>_<t>` is, and where `<t>` is",
+    "withheld_reason_<t>": "where `<t>`'s fit reports, and while withheld",
     "smoothed_coef": "on every row that completes no target's lag",
     "smoothed_se_coef": "where `smoothed_coef` is",
     "smoothed_for_<t>": "on every row that completes no lag of `<t>`",
@@ -1154,6 +1192,18 @@ def stem(
             "smoothed_for",
             "loglik",
             "mahal",
+            "loc",
+            "scale",
+            "df",
+            "lambda",
+            "nu",
+            "gamma",
+            "delta",
+            "a",
+            "b",
+            "pit",
+            "log_score",
+            "withheld_reason",
         ):
             if base == f"{pre}_{t}":
                 return f"{pre}_<t>"
