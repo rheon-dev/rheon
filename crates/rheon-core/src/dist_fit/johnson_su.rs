@@ -68,7 +68,15 @@ fn transform(y: f64, theta: &Theta) -> (f64, f64, f64, f64, f64, f64) {
 /// The log density of `y` under `θ`, per unit weight.
 pub(super) fn log_density(y: f64, theta: &Theta) -> f64 {
     let (z, _, u, _, _, _) = transform(y, theta);
-    theta[3] - theta[1] - 0.5 * libm::log1p(z * z) - 0.5 * u * u - HALF_LN_TAU
+    // `½ ln(1 + z²)`, which is `ln|z|` to rounding where `z²` is past the
+    // float range and the density is not.
+    let q = z * z;
+    let half_ln = if q.is_finite() {
+        0.5 * libm::log1p(q)
+    } else {
+        libm::log(z.abs())
+    };
+    theta[3] - theta[1] - half_ln - 0.5 * u * u - HALF_LN_TAU
 }
 
 /// The scores `(∂ℓ/∂ξ, ∂ℓ/∂ln λ, ∂ℓ/∂γ, ∂ℓ/∂ln δ)` at `y`.

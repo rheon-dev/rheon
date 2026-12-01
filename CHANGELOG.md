@@ -460,7 +460,13 @@ model that only the new build has is listed as an addition and passes.
   row's own `pit_<t>` and `log_score_<t>`, all from the fit before the row. A
   target the fit cannot yet report names its reason in `withheld_reason_<t>`
   (`no_weight`, `min_weight`, `degenerate_variance`, `not_converged`,
-  `shape_unidentified`). The t and skewed t are fitted by Newton steps on their
+  `shape_unidentified`). A value of a fit that reports but is past the float
+  range (the t's shortfall at `df` 1, where the tail has no mean; a quantile
+  at a level so near 0 or 1 that it overflows; the log score of a value so far
+  out on a thin tail that it is below the most negative double) is null, the
+  row's other values report, and the target's reason is `infinite`, so such a
+  value is told from a fit withheld (PLAN 584-pre); the t's and Johnson's SU's
+  log scores stay numbers where `z²` alone overflows. The t and skewed t are fitted by Newton steps on their
   weighted likelihood, with a convergence guard; the skewed t's `lambda` is
   released only where the joint Wald test of `(df, lambda)` against the normal
   identifies the skew. Checked against scipy's and arch's weighted fits, and

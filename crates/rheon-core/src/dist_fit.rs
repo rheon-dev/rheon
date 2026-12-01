@@ -68,6 +68,16 @@
 //! density (it has no closed distribution function), and its `log_score` is
 //! closed. Its withheld reasons are Johnson's SU's.
 //!
+//! **A value past the float range** is not a number: a report is a number
+//! or nothing. The t's lower shortfall where its tail has no mean (`df ≤
+//! 1`, where `E[Z | Z ≤ t_α]` is −∞), a quantile of a heavy tail at a level
+//! so near 0 or 1 that its computation overflows, and the log density of a
+//! value so far from the fit that it is below the most negative double each
+//! would be infinite. The target's reason then names `infinite`
+//! ([`DistWithheld::Infinite`]) where nothing else withheld the fit, so a
+//! value that does not exist for the fitted distribution is told from a
+//! fit withheld; every other value of the row reports.
+//!
 //! **Weights and the clock.** `weight_sum` is the weight learned before the
 //! row and before its own decay; each target's `min_weight` is read against
 //! its own weight, the rows it was present on. A row of weight 0 handed to
@@ -135,6 +145,15 @@ pub enum DistWithheld {
     /// normal's: `loc` and `scale` report, and every value that reads the
     /// shape does not.
     ShapeUnidentified,
+    /// The fit reports, but a value of it is infinite, past the float
+    /// range: the lower shortfall of a tail with no mean (the t's at `df ≤
+    /// 1`), a quantile of a heavy tail at a level so near 0 or 1 that its
+    /// computation overflows, or
+    /// the log density of a value so far out that it is below the most
+    /// negative double. That value is not a number; every other reports.
+    /// It is read with the row's report ([`DistFit::step_reasons_into`]),
+    /// never by [`DistFit::withheld`], which reads the fit alone.
+    Infinite,
 }
 
 impl DistWithheld {
@@ -146,6 +165,7 @@ impl DistWithheld {
             DistWithheld::DegenerateVariance => "degenerate_variance",
             DistWithheld::NotConverged => "not_converged",
             DistWithheld::ShapeUnidentified => "shape_unidentified",
+            DistWithheld::Infinite => "infinite",
         }
     }
 }
@@ -502,168 +522,215 @@ impl DistFit {
         }
     }
 
-    /// The row's report, before it is learned, into `out.pred`.
-    fn read_into(&self, y: &[Option<f64>], out: &mut Step) {
+    /// The row's report, before it is learned, into `out.pred`, and each
+    /// target's reason into `reasons` where it is asked for.
+    fn read_into(
+        &self,
+        y: &[Option<f64>],
+        out: &mut Step,
+        mut reasons: Option<&mut Vec<Option<DistWithheld>>>,
+    ) {
         let per = self.cfg.slots();
         let pred = &mut out.pred;
         pred.clear();
         pred.resize(self.cfg.n_targets * per, f64::NAN);
-        let first = 2 + self.cfg.shape_slots();
-        let nq = self.cfg.quantiles.len();
-        for (j, slots) in pred.chunks_exact_mut(per).enumerate() {
-            match self.withheld(j) {
-                None => {}
-                Some(DistWithheld::ShapeUnidentified) => {
-                    let (loc, scale) = self.params(j);
-                    slots[0] = loc;
-                    slots[1] = scale;
-                    continue;
-                }
-                Some(_) => continue,
-            }
-            let (loc, scale) = self.params(j);
-            slots[0] = loc;
-            slots[1] = scale;
-            let v = y
-                .get(j)
-                .copied()
-                .flatten()
-                .filter(|v| crate::model::usable(*v));
-            let (qs, rest) = slots[first..].split_at_mut(nq);
-            let es = &mut rest[..self.cfg.es_levels.len()];
-            if let Some((_, _, eta, lam)) = self.skewt.get(j).and_then(SkewTFit::params) {
-                let sh = skew_t::Shape::new(eta, lam);
-                for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                    *s = loc + scale * sh.ppf(p);
-                }
-                for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                    *s = loc + scale * sh.lower_es(a);
-                }
-                slots[2] = 1.0 / eta;
-                slots[3] = lam;
-                if let Some(v) = v {
-                    let z = (v - loc) / scale;
-                    slots[per - 2] = sh.cdf(z);
-                    slots[per - 1] = sh.log_density(z) - libm::log(scale);
-                }
-                continue;
-            }
-            if let Some(th) = self.jsu.get(j).and_then(Fit4::theta) {
-                for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                    *s = johnson_su::ppf(p, &th);
-                }
-                for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                    *s = johnson_su::lower_es(a, &th);
-                }
-                slots[2] = th[2];
-                slots[3] = libm::exp(th[3]);
-                if let Some(v) = v {
-                    slots[per - 2] = johnson_su::cdf(v, &th);
-                    slots[per - 1] = johnson_su::log_density(v, &th);
-                }
-                continue;
-            }
-            if let Some(th) = self.nig_natural(j) {
-                for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                    *s = nig::ppf(p, &th);
-                }
-                for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                    *s = nig::lower_es(a, &th);
-                }
-                slots[2] = libm::hypot(libm::exp(th[3]), th[2]);
-                slots[3] = th[2];
-                if let Some(v) = v {
-                    slots[per - 2] = nig::cdf(v, &th);
-                    slots[per - 1] = nig::log_density(v, &th);
-                }
-                continue;
-            }
-            if let Some((_, _, nu)) = self.ged.get(j).and_then(GedFit::params) {
-                for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                    *s = loc + scale * ged::ppf(p, nu);
-                }
-                for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                    *s = loc + scale * ged::lower_es(a, nu);
-                }
-                slots[2] = nu;
-                if let Some(v) = v {
-                    let z = (v - loc) / scale;
-                    slots[per - 2] = ged::cdf(z, nu);
-                    slots[per - 1] = ged::log_density(z, nu) - libm::log(scale);
-                }
-                continue;
-            }
-            match self.t.get(j).and_then(TFit::params) {
-                None => {
-                    for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                        *s = loc + scale * crate::special::ndtri(p);
-                    }
-                    for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                        let z = crate::special::ndtri(a);
-                        *s = loc - scale * INV_SQRT_TAU * libm::exp(-0.5 * z * z) / a;
-                    }
-                    if let Some(v) = v {
-                        let z = (v - loc) / scale;
-                        slots[per - 2] = crate::special::norm_cdf(z);
-                        slots[per - 1] = -libm::log(scale) - HALF_LN_TAU - 0.5 * z * z;
-                    }
-                }
-                Some((_, _, eta)) => {
-                    for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
-                        *s = loc + scale * student_t::ppf(p, eta);
-                    }
-                    for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
-                        // A shortfall needs a mean: where the tail has none
-                        // (`df ≤ 1`) it is not a number, not an infinity.
-                        let e = student_t::lower_es(a, eta);
-                        *s = if e.is_finite() {
-                            loc + scale * e
-                        } else {
-                            f64::NAN
-                        };
-                    }
-                    slots[2] = 1.0 / eta;
-                    if let Some(v) = v {
-                        let z = (v - loc) / scale;
-                        slots[per - 2] = student_t::cdf(z, eta);
-                        slots[per - 1] = student_t::log_density(z, eta) - libm::log(scale);
-                    }
-                }
-            }
+        if let Some(r) = reasons.as_deref_mut() {
+            r.clear();
         }
-        // A report is a number or nothing: a quantile or shortfall past the
-        // float range (a t tail at a tiny `df` on a large scale) overflows,
-        // and an infinity is not an answer the caller can use.
-        for v in pred.iter_mut() {
-            if v.is_infinite() {
-                *v = f64::NAN;
+        for (j, slots) in pred.chunks_exact_mut(per).enumerate() {
+            let withheld = self.read_target(j, y, slots);
+            // A report is a number or nothing: a value past the float range
+            // (a shortfall of a tail with no mean, `df ≤ 1`; a quantile of a
+            // heavy tail at a level near enough 0 or 1; the log density far
+            // out on a thin tail) is not an answer the caller can use. It is written as not
+            // a number, and the target's reason says why where nothing else
+            // withheld it.
+            let mut infinite = false;
+            for v in slots.iter_mut() {
+                if v.is_infinite() {
+                    *v = f64::NAN;
+                    infinite = true;
+                }
+            }
+            if let Some(r) = reasons.as_deref_mut() {
+                r.push(withheld.or(infinite.then_some(DistWithheld::Infinite)));
             }
         }
         out.n_eff = self.w_sum;
         out.extra = None;
     }
-}
 
-impl OnlineModel for DistFit {
-    fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
-        out.clear();
-        out.extend(self.fit.iter().map(EwDiag::n_eff));
-        true
+    /// Target `j`'s report into its `slots` (all NaN on entry), and why it
+    /// withholds any of it, as [`DistFit::withheld`] reads it.
+    fn read_target(&self, j: usize, y: &[Option<f64>], slots: &mut [f64]) -> Option<DistWithheld> {
+        let per = slots.len();
+        let first = 2 + self.cfg.shape_slots();
+        let nq = self.cfg.quantiles.len();
+        match self.withheld(j) {
+            None => {}
+            Some(DistWithheld::ShapeUnidentified) => {
+                let (loc, scale) = self.params(j);
+                slots[0] = loc;
+                slots[1] = scale;
+                return Some(DistWithheld::ShapeUnidentified);
+            }
+            Some(r) => return Some(r),
+        }
+        let (loc, scale) = self.params(j);
+        slots[0] = loc;
+        slots[1] = scale;
+        let v = y
+            .get(j)
+            .copied()
+            .flatten()
+            .filter(|v| crate::model::usable(*v));
+        let (qs, rest) = slots[first..].split_at_mut(nq);
+        let es = &mut rest[..self.cfg.es_levels.len()];
+        if let Some((_, _, eta, lam)) = self.skewt.get(j).and_then(SkewTFit::params) {
+            let sh = skew_t::Shape::new(eta, lam);
+            for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                *s = loc + scale * sh.ppf(p);
+            }
+            for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                *s = loc + scale * sh.lower_es(a);
+            }
+            slots[2] = 1.0 / eta;
+            slots[3] = lam;
+            if let Some(v) = v {
+                let z = (v - loc) / scale;
+                slots[per - 2] = sh.cdf(z);
+                slots[per - 1] = sh.log_density(z) - libm::log(scale);
+            }
+            return None;
+        }
+        if let Some(th) = self.jsu.get(j).and_then(Fit4::theta) {
+            for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                *s = johnson_su::ppf(p, &th);
+            }
+            for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                *s = johnson_su::lower_es(a, &th);
+            }
+            slots[2] = th[2];
+            slots[3] = libm::exp(th[3]);
+            if let Some(v) = v {
+                slots[per - 2] = johnson_su::cdf(v, &th);
+                slots[per - 1] = johnson_su::log_density(v, &th);
+            }
+            return None;
+        }
+        if let Some(th) = self.nig_natural(j) {
+            for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                *s = nig::ppf(p, &th);
+            }
+            for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                *s = nig::lower_es(a, &th);
+            }
+            slots[2] = libm::hypot(libm::exp(th[3]), th[2]);
+            slots[3] = th[2];
+            if let Some(v) = v {
+                slots[per - 2] = nig::cdf(v, &th);
+                slots[per - 1] = nig::log_density(v, &th);
+            }
+            return None;
+        }
+        if let Some((_, _, nu)) = self.ged.get(j).and_then(GedFit::params) {
+            for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                *s = loc + scale * ged::ppf(p, nu);
+            }
+            for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                *s = loc + scale * ged::lower_es(a, nu);
+            }
+            slots[2] = nu;
+            if let Some(v) = v {
+                let z = (v - loc) / scale;
+                slots[per - 2] = ged::cdf(z, nu);
+                slots[per - 1] = ged::log_density(z, nu) - libm::log(scale);
+            }
+            return None;
+        }
+        match self.t.get(j).and_then(TFit::params) {
+            None => {
+                for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                    *s = loc + scale * crate::special::ndtri(p);
+                }
+                for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                    let z = crate::special::ndtri(a);
+                    *s = loc - scale * INV_SQRT_TAU * libm::exp(-0.5 * z * z) / a;
+                }
+                if let Some(v) = v {
+                    let z = (v - loc) / scale;
+                    slots[per - 2] = crate::special::norm_cdf(z);
+                    slots[per - 1] = -libm::log(scale) - HALF_LN_TAU - 0.5 * z * z;
+                }
+            }
+            Some((_, _, eta)) => {
+                for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                    *s = loc + scale * student_t::ppf(p, eta);
+                }
+                // A shortfall needs a mean: where the tail has none
+                // (`df ≤ 1`) it is −∞, which the caller writes as not a
+                // number and names.
+                for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                    *s = loc + scale * student_t::lower_es(a, eta);
+                }
+                slots[2] = 1.0 / eta;
+                if let Some(v) = v {
+                    let z = (v - loc) / scale;
+                    slots[per - 2] = student_t::cdf(z, eta);
+                    slots[per - 1] = student_t::log_density(z, eta) - libm::log(scale);
+                }
+            }
+        }
+        None
     }
 
-    fn step_into(
+    /// [`OnlineModel::step_into`], with each target's reason for the row
+    /// into `reasons` ([`DistWithheld`]): [`DistFit::withheld`]'s, read
+    /// before the row is learned, or [`DistWithheld::Infinite`] where the
+    /// fit reports and a slot of it is past the float range. A row refused
+    /// for its weight or a target out of range reports as
+    /// [`OnlineModel::step_into`] does, with its reasons read the same way.
+    pub fn step_reasons_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+        reasons: &mut Vec<Option<DistWithheld>>,
+    ) {
+        self.step_with(x, y, d_clock, weight, out, Some(reasons));
+    }
+
+    /// [`OnlineModel::predict_with`], with each target's reason for the row
+    /// into `reasons`, as [`DistFit::step_reasons_into`] gives them.
+    pub fn predict_reasons(
+        &self,
+        y: &[Option<f64>],
+        reasons: &mut Vec<Option<DistWithheld>>,
+    ) -> Step {
+        let mut out = Step::default();
+        self.read_into(y, &mut out, Some(reasons));
+        out
+    }
+
+    fn step_with(
         &mut self,
         _x: &[f64],
         y: &[Option<f64>],
         d_clock: f64,
         weight: f64,
         out: &mut Step,
+        reasons: Option<&mut Vec<Option<DistWithheld>>>,
     ) {
+        // Read first: a refused row reports what this read does (a target
+        // that is not usable is read as absent, here as there), and its
+        // reasons are this read's.
+        self.read_into(y, out, reasons);
         if let Some(refused) = crate::model::refused_step(self, &[], y, d_clock, weight) {
             *out = refused;
             return;
         }
-        self.read_into(y, out);
         // A weight below the smallest normal double is a weight of 0: what
         // it would teach is below a double's resolution, and its reciprocal
         // is not finite.
@@ -785,6 +852,25 @@ impl OnlineModel for DistFit {
             }
         }
     }
+}
+
+impl OnlineModel for DistFit {
+    fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        out.extend(self.fit.iter().map(EwDiag::n_eff));
+        true
+    }
+
+    fn step_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        self.step_with(x, y, d_clock, weight, out, None);
+    }
 
     fn predict(&self, _x: &[f64], _d_clock: f64) -> Step {
         self.predict_with(&[], &[], _d_clock)
@@ -794,7 +880,7 @@ impl OnlineModel for DistFit {
     /// against the fit before the row.
     fn predict_with(&self, _x: &[f64], y: &[Option<f64>], _d_clock: f64) -> Step {
         let mut out = Step::default();
-        self.read_into(y, &mut out);
+        self.read_into(y, &mut out, None);
         out
     }
 

@@ -163,6 +163,14 @@ fn ln1p_over(u: f64) -> f64 {
 /// `log f(z)` at scale 1 (subtract `ln scale` for another).
 pub(crate) fn log_density(z: f64, eta: f64) -> f64 {
     let q = z * z;
+    if q.is_infinite() && eta > 0.0 {
+        // `z²` past the float range, where the density is not: `ln(1 + η z²)`
+        // is `ln η + 2 ln|z|` to rounding there (`1/(η z²)` is below
+        // a double's resolution beside 1), and `q ln1p_over(η q)`
+        // would be ∞/∞.
+        return log_norm(eta)
+            - 0.5 * (1.0 + eta) / eta * (libm::log(eta) + 2.0 * libm::log(z.abs()));
+    }
     log_norm(eta) - 0.5 * (1.0 + eta) * q * ln1p_over(eta * q)
 }
 

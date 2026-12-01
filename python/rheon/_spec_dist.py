@@ -141,7 +141,13 @@ def dist_fit(
         and ``shape_unidentified`` (the tail, and under ``"skewt"``,
         ``"johnsonsu"`` and ``"nig"`` the skew with it, cannot yet be told
         from the normal's), which nulls every
-        field but ``loc_<t>`` and ``scale_<t>``. Null where the target reports, and on a row the
+        field but ``loc_<t>`` and ``scale_<t>``. Under every family,
+        ``infinite`` where the fit reports but a value of it is past the
+        float range, which nulls that value alone: the t's shortfall at
+        ``df_<t>`` 1, where its tail has no mean; a quantile at a level so
+        near 0 or 1 that it overflows; a log score so far out on a thin tail
+        that it is below the most negative double. The null fields tell
+        which. Null where the target reports every value, and on a row the
         shared gates withhold (``withheld_reason``).
     ``weight_sum``
         The weight the model has learned before the row and before the
