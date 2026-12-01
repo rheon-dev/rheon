@@ -53,7 +53,12 @@
 //! `k` features, the `R²` from EW centred moments of `(x, e²)`.
 //!
 //! **Ramsey's (1969) RESET**, the residual regressed on `p`, `p²` and `p³`
-//! (`p` the prediction, about the first one scored): the Lagrange
+//! (`p` the prediction, about the first one scored; where the predictions
+//! settle more than four of their spreads from it, about their mean from
+//! there, the moments started again, since the powers about a far origin
+//! lose their curvature in rounding and the test does not move with its
+//! origin. Ljung and Box's sums are about the first residual for the same
+//! reason): the Lagrange
 //! multiplier for the two powers,
 //!
 //! ```text
@@ -162,6 +167,27 @@ pub struct Specification {
     /// allocates nothing (task 270, F-3): not state.
     #[serde(skip)]
     row: crate::ewcov::Scratch,
+    /// Ljung and Box's sums are of the residuals about this origin, the
+    /// first scored residual: the autocorrelations do not move with it, and
+    /// raw sums cancelled under a bias (at `1e8` on unit noise `Σe² − W ē²`
+    /// read below 0 and the statistic none; review 584 M22-2, DIAG-7). A
+    /// state saved before it reads 0, which its sums are about, so it
+    /// continues to the bit.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    e_origin: f64,
+    /// The origins move: `e_origin` is set at the first scored residual,
+    /// and RESET's moves to where the predictions settle once it is more
+    /// than four of their spreads from it (module docs). Off in a state
+    /// saved before them, which goes on as it was written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    origins: bool,
+    /// `e_origin` is not yet set: no residual has been scored.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    e_origin_open: bool,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Specification {
@@ -184,6 +210,9 @@ impl Specification {
             het_hac: (nw > 0).then(|| crate::Sandwich::new(k, true, nw)),
             reset_hac: (nw > 0).then(|| crate::Sandwich::new(3, true, nw)),
             row: Default::default(),
+            e_origin: 0.0,
+            origins: true,
+            e_origin_open: true,
         }
     }
 
@@ -262,6 +291,27 @@ impl Specification {
         if !(held(q * q * q) && held(e * e) && x.iter().all(|&v| held(v))) {
             return self.age(lam);
         }
+        // RESET's origin, far from where the predictions settle (more than
+        // four of their spreads), loses the powers' curvature in rounding:
+        // about a first prediction far from the rest the test read `None`
+        // (review 584 M22-2, DIAG-3 (1)). The moments start again about the
+        // predictions' mean; the test does not move with its origin.
+        if self.origins && self.reset.n_eff() > 0.0 {
+            let (m, v) = (self.reset.mean(0), self.reset.var(0));
+            if v > 0.0 && m * m > 16.0 * v {
+                self.origin = Some(self.origin.unwrap_or(p) + m);
+                self.reset = crate::EwCov::new(4).without_runs();
+                if let Some(h) = self.reset_hac.as_mut() {
+                    *h = crate::Sandwich::new(3, true, h.lags());
+                }
+            }
+        }
+        if self.e_origin_open {
+            self.e_origin = e;
+            self.e_origin_open = false;
+        }
+        let e_raw = e;
+        let e = e - self.e_origin;
         self.w = lam * self.w + w;
         self.w2 = lam * lam * self.w2 + w * w;
         self.e1 = lam * self.e1 + w * e;
@@ -279,6 +329,8 @@ impl Specification {
             self.ring.push_front(e);
             self.ring.truncate(self.skip + self.lags);
         }
+        // The other tests read the residual itself.
+        let e = e_raw;
         let c = *self.origin.get_or_insert(p);
         let q = p - c;
         // The residuals under each null, from the sums before the row.
@@ -1865,10 +1917,9 @@ mod review_2026_11_23 {
     /// predictions settle, the powers' centred moments lose the curvature
     /// in rounding and the test reads `None` (review 2026-11-23, DIAG-3
     /// (1); solving them in correlation form, the review's fix, does not
-    /// recover it). Confirmed, and not fixed here: a fix moves the origin,
-    /// which is state. It panics until then.
+    /// recover it). The origin moves to where the predictions settle once
+    /// it is four spreads from them (review 584 M22-2).
     #[test]
-    #[should_panic(expected = "origin")]
     fn reset_reads_alike_about_a_far_origin() {
         for nw in [0, 4] {
             let want = fed(Some(0.0), nw, None).reset().unwrap();
@@ -1891,10 +1942,8 @@ mod review_2026_11_23_diag7 {
     /// residual bias: at a bias of `1e8` on unit noise the denominator
     /// `Σe² − W ē²` reads below 0 and the statistic `None`, where the same
     /// residuals less their bias read a statistic (review 2026-11-23,
-    /// DIAG-7). Confirmed; the fix keeps the sums about an origin, which is
-    /// state, for a later batch. It panics until then.
+    /// DIAG-7). The sums are about the first residual (review 584 M22-2).
     #[test]
-    #[should_panic(expected = "bias")]
     fn ljung_box_reads_alike_under_a_bias() {
         let fed = |bias: f64| {
             let mut s = Specification::new(1, 0, 3, 0);

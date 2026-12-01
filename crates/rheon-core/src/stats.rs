@@ -820,6 +820,13 @@ pub struct EwAutoCorr {
     /// The weight behind `cross`: the pairs' (docs/PLAN.md task 146).
     #[serde(default)]
     w_pairs: f64,
+    /// The pairs' own means of each leg at the pairs' weights, each a
+    /// compensated pair as `mean` is (`[m_x, m_x_lo, m_lag, m_lag_lo]`): the
+    /// cross moment is about them (review 584 M22-2, DIAG-9). `None` in a
+    /// state saved before they were kept, which goes on with the shared mean
+    /// it was written under, so it continues to the bit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pair_means: Option<[f64; 4]>,
 }
 
 impl EwAutoCorr {
@@ -841,6 +848,7 @@ impl EwAutoCorr {
             cross: 0.0,
             mean_lo: 0.0,
             w_pairs: 0.0,
+            pair_means: Some([0.0; 4]),
         })
     }
 
@@ -894,13 +902,20 @@ impl EwAutoCorr {
     /// ```text
     /// W   = Σ v_t                     mean = Σ v_t x_t / W
     /// var = Σ v_t (x_t − mean)² / W   (exact: the weighted Welford step)
-    /// W_c = Σ_pairs v_t               cross ≈ Σ_pairs v_t (x_t − m)(x_{t−lag} − m) / W_c
+    /// W_c = Σ_pairs v_t               cross = Σ_pairs v_t (x_t − m_x)(x_{t−lag} − m_lag) / W_c
     /// ```
     ///
-    /// the cross moment's `m` being the mean as each pair met it (task 278,
-    /// batch 17: the bank's residual autocorrelation gave each residual a
-    /// weight of 1 while `sigma`, the residual quantiles and the metrics
-    /// weighed it by the row's).
+    /// `m_x` and `m_lag` the pairs' own weighted means of each leg, by the
+    /// bivariate form of West's step, `C' = a C + a b (x − m_x)(x_lag −
+    /// m_lag)` with the means before the pair (task 278, batch 17: the bank's
+    /// residual autocorrelation gave each residual a weight of 1 while
+    /// `sigma`, the residual quantiles and the metrics weighed it by the
+    /// row's). One mean for both legs is exact only where each leg's
+    /// weighted deviations sum to 0, and under a decay the lagged leg's mean
+    /// is the current one's a step behind: `(−1)^t` read `−λ` at every
+    /// memory, and an AR(1) at 0.8 read 0.651 against 0.697 at a half-life
+    /// of 10 rows (review 584 M22-2, DIAG-9). A state saved before the pairs'
+    /// means were kept goes on with the shared mean.
     ///
     /// A value of no usable weight (`w <= 0`, or not finite) is a step with no
     /// value, as one that is not a number is: it ages the weights and is
@@ -924,8 +939,17 @@ impl EwAutoCorr {
             // mean before it, as the variance's Welford step has it.
             let wp_new = lam * self.w_pairs + w;
             let (ap, bp) = (lam * self.w_pairs / wp_new, w / wp_new);
-            let lagged = crate::comp::dev(self.buf[0], self.mean, self.mean_lo);
-            self.cross = ap * self.cross + a * bp * d * lagged;
+            if let Some([mx, mx_lo, ml, ml_lo]) = self.pair_means.as_mut() {
+                let xl = self.buf[0];
+                let dx = crate::comp::dev(x, *mx, *mx_lo);
+                let dl = crate::comp::dev(xl, *ml, *ml_lo);
+                self.cross = ap * self.cross + ap * bp * dx * dl;
+                crate::comp::step_toward(mx, mx_lo, x, dx, ap, bp);
+                crate::comp::step_toward(ml, ml_lo, xl, dl, ap, bp);
+            } else {
+                let lagged = crate::comp::dev(self.buf[0], self.mean, self.mean_lo);
+                self.cross = ap * self.cross + a * bp * d * lagged;
+            }
             self.w_pairs = wp_new;
         } else {
             self.w_pairs *= lam;
@@ -1679,8 +1703,11 @@ mod tests {
             ac.update(x, 0.9);
             assert_eq!(ac.cross, 0.0);
         }
+        // The first pair, (7, 1), is at its own means: no co-moment yet.
         ac.update(7.0, 0.9);
-        assert_ne!(ac.cross, 0.0, "the first pair, (7, 1), is a co-moment");
+        assert_eq!(ac.cross, 0.0);
+        ac.update(3.0, 0.9);
+        assert_ne!(ac.cross, 0.0, "the second pair, (3, 5), is a co-moment");
     }
 
     /// Task 278, batch 17: at weight 1 the weighted update is the plain one

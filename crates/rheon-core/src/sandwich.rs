@@ -376,6 +376,11 @@ impl Sandwich {
         }
     }
 
+    /// The lags kept.
+    pub fn lags(&self) -> usize {
+        self.lags
+    }
+
     /// An empty sandwich tracking the requested row-time HC variants (`types`).
     /// `active` names the subset of `0..k` this slot's fit uses (`None` = all).
     pub fn with_types(
