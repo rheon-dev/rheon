@@ -60,13 +60,25 @@ def huber(
         ``"ramsay"`` where it is refused. :func:`sgd`'s ``huber_delta`` is the
         same constant in the same unit.
     ``norm``
-        The M-estimator weight function: ``"huber"`` (default, monotone), or
-        one of four redescending norms matching ``statsmodels.robust.norms``:
-        ``"tukey"`` (biweight), ``"andrews"`` (wave), ``"hampel"`` (three-part
-        redescending, cuts at ``delta``, ``2 * delta`` and ``4 * delta``), or
-        ``"ramsay"`` (exponential decay ``exp(-delta * |e| / s)``). Redescending
-        norms warm-start their initial refit from a Huber fit so extreme
-        outliers cannot zero out every row.
+        The M-estimator weight function of ``u = |e| / s``, a row's weight
+        in the fit: ``"huber"`` (default, monotone), ``min(1, delta / u)``;
+        or one of four redescending norms matching
+        ``statsmodels.robust.norms``: ``"tukey"`` (biweight), ``(1 − (u /
+        delta)²)²`` within ``delta`` and 0 past it; ``"andrews"`` (wave),
+        ``sin(u / delta) / (u / delta)`` within ``π delta`` and 0 past it;
+        ``"hampel"`` (three-part), 1 to ``a = delta``, ``a / u`` to ``b = 2
+        delta``, ``a (c − u) / ((c − b) u)`` to ``c = 4 delta`` and 0 past
+        it; or ``"ramsay"``, ``exp(−delta · u)``. Redescending norms
+        warm-start their initial refit from a Huber fit so extreme outliers
+        cannot zero out every row. A row past a redescending cut weighs 0 in
+        the fit but still enters the scale, which is what lets a level shift
+        larger than the cut be followed at all: every row after it is
+        rejected until the scale has grown to meet it, which under the MAD
+        is when the rows after the shift hold half the scale's weight. With
+        ``half_life = inf`` and a million rows behind, that is a million
+        more; set ``huber_scale_half_life`` (or a half-life) beside a
+        redescending norm where the level can move. Huber's cut never weighs
+        0 and follows from the first row.
     ``huber_scale``
         The scale ``s`` the cut is drawn in: ``"mad"`` (the default), the
         exponentially weighted median of ``|e|`` over 0.6745, or ``"rms"``,

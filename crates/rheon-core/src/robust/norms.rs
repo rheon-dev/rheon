@@ -59,8 +59,10 @@ impl HuberNorm {
         }
     }
 
-    /// The standard 95%-efficiency Gaussian default for `huber_delta` under
-    /// each norm (matching `statsmodels.robust.norms`).
+    /// Each norm's default `huber_delta`, `statsmodels.robust.norms`'
+    /// default: its asymptotic efficiency on Gaussian errors is 0.950 for
+    /// Huber's, Tukey's and Andrews', 0.990 for Hampel's `(2, 4, 8)`, and
+    /// 0.964 for Ramsay's `0.3`.
     pub fn default_delta(self) -> f64 {
         match self {
             Self::Huber => 1.345,

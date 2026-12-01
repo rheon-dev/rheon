@@ -175,8 +175,10 @@ MEANING: dict[str, str] = {
     "is, unless `bias`",
     "std_<f>": "EW standard deviation of `<f>`, the square root of its EW variance",
     "approx_n_unique_<f>": (
-        "estimated number of distinct usable values of `<f>` before this row (over the window "
-        "under `distinct_window_rows` or `distinct_window_size`), from its HyperLogLog++ sketch"
+        "estimated number of distinct usable values of `<f>` before this row, rounded (over the "
+        "`W` rows before it under `distinct_window_rows = W`, or the rows less than `W` clock "
+        "units before it on the clock column's own values under `distinct_window_size = W`), "
+        "from its HyperLogLog++ sketch"
     ),
     "cov_<a>_<b>": "EW covariance of the pair, corrected as `var_<f>` is",
     "corr_<a>_<b>": "EW correlation of the pair",
@@ -441,7 +443,7 @@ ALSO_NULL: dict[str, str] = {
     "mean_<f>": WITHHELD,
     "var_<f>": WITHHELD,
     "std_<f>": WITHHELD,
-    "approx_n_unique_<f>": "never: 0.0 before the first usable value",
+    "approx_n_unique_<f>": "never: 0 before the first usable value",
     "cov_<a>_<b>": WITHHELD,
     "corr_<a>_<b>": "while withheld, and where either column's EW variance is 0",
     "partial_corr_<a>_<b>": WITHHELD,

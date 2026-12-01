@@ -2831,7 +2831,7 @@ S'   = λ S + w ψ ψᵀ        c' = λ c + w ψ yᵀ        (centered when fit_
 (S' + ridge·I) θ' = c'     b' = ȳ' − θ'ᵀ ψ̄'
 ```
 
-When there is no decay (`half_life=inf`, the default), the upper Cholesky
+When there is no decay (`half_life=inf`, the default), the lower Cholesky
 factor of `S + ridge·I` (and its weighted centered form when
 `fit_intercept=True`) updates in `O(m²)` per row by orthogonal Givens
 rotations. Under finite decay (`half_life` or `lam < 1`), `S` and `c` decay
@@ -4081,9 +4081,17 @@ with HLL++ linear-counting thresholds and empirical bias tables), adding
 out-of-sample `approx_n_unique_<col>` fields in `fit_predict`. Optional `distinct_window_rows` or `distinct_window_size` (with
 `closed="right"` or `"both"`) windows the HLL++ sketch alone via
 per-register Pareto frontiers of `(rank, stamp)` pairs, while the remaining
-audit statistics stay whole-stream. `max_state_bytes` (default 256 KB,
-ceiling 64 MiB) bounds the group state at validation and, for sliding
-windows, at run time.
+audit statistics stay whole-stream. A clock window is over the clock
+column's own values, so a gap past `gap_cap` empties a window it outlasts,
+and groups' windows pool on that one clock. `max_state_bytes` (default 256
+KB, ceiling 64 MiB) bounds what the sketch adds when left out and the whole
+group state when set, at validation and, for sliding windows, at run time:
+a windowed column takes `8 · 2^p` bytes and a heap's slack (1,024 bytes on
+rows, 3,072 on a clock), then 48 bytes (rows) or 120 (clock) for each
+undominated value in the window, about 0.74 a register at `m` distinct
+values and half an entry more for each doubling; at `p = 12` one clock
+column passes the default cap at about 1,500 distinct values in its
+window.
 [Its
 docstring](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.audit)
 defines each column. The parameters every spec takes are in [What every spec

@@ -72,9 +72,9 @@ def krls(
     This model's own parameters:
 
     ``features``
-        One or more feature columns. Because radial and polynomial kernels
-        depend on feature distances and inner products, put features on
-        comparable scales beforehand if their units differ widely.
+        One or more feature columns. A kernel's length scale is a statement
+        in the features' units, and nothing here learns it: put the features
+        on comparable scales beforehand, and set ``gamma`` for them (below).
     ``kernel``
         Kernel family:
 
@@ -85,7 +85,15 @@ def krls(
     ``gamma``
         Inverse length scale for ``"rbf"`` and ``"laplacian"``, or inner
         product scale for ``"poly"``; finite and above 0. Unset, defaults to
-        ``1 / len(features)``. Refused when ``kernel="linear"``.
+        ``1 / len(features)``, scikit-learn's, which presumes features of
+        unit spread; for features of variance ``var`` it should be about ``1
+        / (len(features) · var)``. At the default on features a thousandth
+        of that spread every kernel value is about 1 and no row after the
+        first passes ``ald_threshold`` (one atom); a thousand times it every
+        kernel value is about 0 and every row is an atom until
+        ``max_atoms``. Either fits the mean with no reason given: ``n_atoms``
+        at 1, or at ``max_atoms`` beside a flat fit, is this. Refused when
+        ``kernel="linear"``.
     ``degree``
         Polynomial degree for ``kernel="poly"``; integer at least 1, default
         ``3``. Refused for any other kernel.
@@ -103,9 +111,14 @@ def krls(
         Relative approximate linear dependence threshold in ``[0, 1)``
         (default ``1e-3``). A new row is admitted to the dictionary when the
         squared projection residual in kernel space exceeds
-        ``ald_threshold * k(x, x)`` and the dictionary has fewer than
-        ``max_atoms`` atoms. Refused beside ``window_rows`` or
-        ``window_size``.
+        ``ald_threshold * k(x, x)`` (a threshold of 0 is read as ``1e-12``)
+        and the dictionary has fewer than ``max_atoms`` atoms. Once it is
+        full no row is admitted, and under a decay a stream that moves to a
+        region no atom covers is fitted there by its projection on the old
+        atoms, near the intercept under a radial kernel: set ``max_atoms``
+        for the region the stream spans, or a window. A gap that forgets the
+        whole history forgets the dictionary with it. Refused beside
+        ``window_rows`` or ``window_size``.
     ``window_rows``
         Sliding window of the last this many positive-weight rows (integer at
         least 1). Checked against ``max_state_bytes`` when the spec is built.
@@ -188,7 +201,7 @@ def krls(
     their Gram matrix. Every row ``x`` is mapped to whitened Nystrom
     coordinates ``psi(x) = L_D^-1 k_D(x)``. The squared residual norm in the
     RKHS is ``delta = k(x, x) - ||psi(x)||²``; when ``m < max_atoms`` and
-    ``delta > ald_threshold * k(x, x)`` (with ``delta > 0``), ``x`` is
+    ``delta > ald_threshold * k(x, x)``, ``x`` is
     appended to ``D``, extending ``L_D`` by one row with diagonal
     ``sqrt(delta)`` and padding ``psi`` by one entry without dividing by
     ``delta``. The regularized normal equations in the whitened basis are:
@@ -201,14 +214,17 @@ def krls(
 
     where ``S = sum w_i psi_i psi_i'`` and ``b = sum w_i psi_i y_i`` (with
     weighted centering ``S_c = S - W psi_bar psi_bar'`` and
-    ``b_c = b - W psi_bar y_bar``). Without decay, the upper Cholesky factor
-    ``L_s`` of ``S_c + r I`` is updated in ``O(m²)`` per row by Givens
-    rotations; under exponential decay ``S`` and ``b`` decay by ``d`` each
-    step and refactor in ``O(m³/3)`` when needed.
+    ``b_c = b - W psi_bar y_bar``). A row learned before an atom joined has
+    0 in that atom's coordinate (Engel's approximation, off by at most
+    ``sqrt(ald_threshold · k(x, x))`` a coordinate). Without decay, the
+    lower Cholesky factor ``L_s`` of ``S_c + r I`` is updated in ``O(m²)``
+    per row by Givens rotations, with or without the intercept; under
+    exponential decay ``S`` and ``b`` decay by ``d`` each step and refactor
+    in ``O(m³/3)`` when needed. A factorization that fails (with a
+    positive ridge, an overflow) withholds the prediction.
 
     **Sliding-window mode** maintains the exact lower Cholesky factor
-    ``L_W L_W' = W^{-1} (r I) + K_WW`` (scaled as ``L_W L_W' = r W^{-1} + K``
-    in weighted form ``sqrt(W) K sqrt(W) + r I``) over the ``w`` rows
+    ``L_W L_W' = K_WW + r W^{-1}``, ``W`` the rows' weights, over the ``w`` rows
     currently inside the window. Dropping the oldest row performs a row/column
     deletion via orthogonal Givens rotations (an exact positive rank-1 update
     with no subtraction drift) in ``O(w²)``; appending a new row extends

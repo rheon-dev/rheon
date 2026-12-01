@@ -3042,11 +3042,15 @@ class ModelBank:
             Present only when ``distinct_precision`` is set on the spec. The
             HyperLogLog++ estimated count of distinct usable values (whole
             stream, or the active window under ``distinct_window_rows`` or
-            ``distinct_window_size``). Under ``pooled=True``, plain sketches
-            merge by register-wise maximum, clock-windowed sketches merge
-            their register frontiers at the latest group stamp, and
-            ``distinct_window_rows`` refuses pooling because separate groups
-            share no row clock.
+            ``distinct_window_size``), rounded, an ``Int64``. Under
+            ``pooled=True``, plain sketches merge by register-wise maximum
+            and clock windows on a clock column merge their register
+            frontiers at the latest group stamp, the clock's own values being
+            one clock for every group. A row window, a clock window without a
+            clock column (each group counts its own rows, with no shared
+            clock), and a union past ``max_state_bytes`` do not pool: their
+            pooled ``approx_n_unique`` is null, and every other column and
+            table pools as ever.
         ``top_value``, ``top_count``, ``second_count``, ``count_error``
             The most repeated value, its count and the next value's count.
             They are exact while ``n_unique`` is, and past the cap each is at

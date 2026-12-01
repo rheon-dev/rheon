@@ -91,6 +91,8 @@
 //! below `10⁻¹⁵⁴`, where every verdict read from `Σω²` would read 0; the
 //! ratio is scale-free, so scaling every weight changes nothing.
 
+use std::collections::VecDeque;
+
 use serde::{Deserialize, Serialize};
 
 use super::trusted::{CHI2_95, TRUST_RADIUS2, dot, full, solve, step_in_box};
@@ -175,8 +177,15 @@ pub(super) trait Likelihood<const N: usize, const P: usize> {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Start {
     /// `[y, ω]`, oldest first, `ω` the row's weight aged by every decay
-    /// since.
-    pub(super) rows: Vec<[f64; 2]>,
+    /// since. A ring: at its bound the oldest row leaves in `O(1)`, where
+    /// a vector moved every row a row (review 584 M5b: a family that never
+    /// starts on normal data, its buffer at its bound, paid 28 µs a row).
+    pub(super) rows: VecDeque<[f64; 2]>,
+    /// `Σ ω` over the rows, kept as they come, leave and age, so a row's
+    /// negligible check reads no pass over the buffer. `None` in a state
+    /// saved before it was kept: the sum of the rows, taken once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) total: Option<f64>,
     /// The last try's fit in the stepped coordinates, from which the next
     /// starts; empty before a try.
     pub(super) cand: Vec<f64>,
@@ -190,23 +199,47 @@ pub(crate) struct Start {
 }
 
 impl Start {
-    /// Every buffered weight ages by the row's decay.
+    /// Every buffered weight ages by the row's decay; a decay of 1, every
+    /// row of an undecayed stream, moves nothing and is not applied.
     pub(super) fn decay(&mut self, lam: f64) {
+        if lam == 1.0 {
+            return;
+        }
         for r in &mut self.rows {
             r[1] *= lam;
         }
+        if let Some(t) = self.total.as_mut() {
+            *t *= lam;
+        }
     }
 
-    /// Buffer the row `y` of weight `w > 0`, at most `bound` rows held.
+    /// The buffer's total weight, taken once from the rows where a state
+    /// saved before it was kept holds none.
+    fn total_weight(&mut self) -> f64 {
+        let rows = &self.rows;
+        *self
+            .total
+            .get_or_insert_with(|| rows.iter().map(|r| r[1]).sum())
+    }
+
+    /// Buffer the row `y` of weight `w > 0`, at most `bound` rows held. The
+    /// oldest rows whose weight is under `2⁻⁵³` of the total leave (under a
+    /// decay the oldest are the lightest), and the oldest past the bound.
     pub(super) fn push(&mut self, y: f64, w: f64, bound: usize) {
         self.wait = self.wait.saturating_sub(1);
-        self.rows.push([y, w]);
-        let total: f64 = self.rows.iter().map(|r| r[1]).sum();
-        self.rows.retain(|r| r[1] >= NEGLIGIBLE * total);
-        if self.rows.len() > bound {
-            let over = self.rows.len() - bound;
-            self.rows.drain(..over);
+        let total = self.total_weight() + w;
+        self.rows.push_back([y, w]);
+        let mut total = total;
+        while self.rows.len() > bound
+            || self
+                .rows
+                .front()
+                .is_some_and(|r| r[1] < NEGLIGIBLE * total && self.rows.len() > 1)
+        {
+            let r = self.rows.pop_front().expect("a row");
+            total -= r[1];
         }
+        self.total = Some(total);
     }
 
     /// Whether the numbers are of a kind a buffer holds: finite values and
@@ -215,6 +248,7 @@ impl Start {
         self.rows
             .iter()
             .all(|r| r[0].is_finite() && r[1].is_finite() && r[1] >= 0.0)
+            && self.total.is_none_or(|t| t.is_finite() && t >= 0.0)
             && (self.cand.is_empty() || self.cand.len() == n)
             && self.cand.iter().all(|v| v.is_finite())
             && (0.0..=1.0).contains(&self.need)
@@ -246,7 +280,7 @@ impl Start {
         lik: &impl Likelihood<N, P>,
         theta: &[f64; N],
     ) -> Option<(f64, [f64; N])> {
-        lik.total(&self.rows, theta)
+        lik.total(self.rows.as_slices().0, theta)
     }
 
     /// Try the start: the maximum of the buffer's likelihood, and the
@@ -259,6 +293,9 @@ impl Start {
         lik: &impl Likelihood<N, P>,
         floc: Option<f64>,
     ) -> Option<([f64; N], [f64; P])> {
+        // One slice for the likelihood's passes; the total afresh from the
+        // rows, so a try reads exactly the sums it did.
+        self.rows.make_contiguous();
         let w: f64 = self.rows.iter().map(|r| r[1]).sum();
         let w2: f64 = self.rows.iter().map(|r| (r[1] / w) * (r[1] / w)).sum();
         if !(w > 0.0 && w.is_finite()) {

@@ -139,10 +139,10 @@ pub struct GmmCfg {
 }
 
 impl GmmCfg {
-    /// scikit-learn's defaults for `K` components of `k` features.
     /// The most components a spec may name: one `p_<j>` field each.
     pub const MAX_COMPONENTS: usize = 1 << 16;
 
+    /// scikit-learn's defaults for `K` components of `k` features.
     pub fn new(n_features: usize, n_components: usize, covariance: GmmCovariance) -> Self {
         Self {
             n_features,
@@ -690,7 +690,8 @@ impl Gmm {
 
     /// Learns a row of weight `w` after a decay `lam`: the online EM step
     /// once started, else the buffer and, at its doublings, a try of the
-    /// start. A row of weight 0 decays the weights and learns nothing.
+    /// start. A direct caller's row of weight 0 decays the weights and
+    /// learns nothing; a stream hands the model none.
     pub fn learn(&mut self, x: &[f64], w: f64, lam: f64) {
         let read = self.read(x);
         self.learn_read(x, w, lam, read.as_ref());
@@ -1132,8 +1133,9 @@ fn best_fit(
 }
 
 /// A seeded k-means++ start over the weighted rows, each row to its nearest
-/// centre, and the M-step on those labels: scikit-learn's
-/// `init_params="k-means++"`.
+/// centre, and the M-step on those labels. scikit-learn's
+/// `init_params="k-means++"` gives responsibility 1 to the `K` seed rows
+/// alone; every row to its nearest seed is the better start.
 fn kmeanspp(cfg: &GmmCfg, xs: &[f64], ws: &[f64], kk: usize, rng: &mut SplitMix64) -> Option<Fit> {
     let k = cfg.n_features;
     let n = ws.len();
