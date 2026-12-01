@@ -213,3 +213,53 @@ decay, light and heavy tails); each condition from both sides; the re-anchor; th
 first-order location score; over seeds on the Cauchy and regime streams, never converged beyond
 3× (extended); and `tests/test_t_guard.py` against scipy's `t` and arch's `SkewStudent`
 likelihood maxima, with the regime change withheld.
+
+## Amended 2026-12-01: the bound, and the Cauchy streams of the `infinite` tests (WAVE-19)
+
+The wave that merged the t's adoption above with the `infinite` reason failed
+`tests/test_dist_fit_infinite.py`: on its streams (`|y|` Pareto of index ½, past Cauchy's tail)
+the t fit was `not_converged` on every row, so `infinite` (the shortfall at `df = 1`) never
+surfaced. Two findings.
+
+1. **The guard was right on those streams; the fit is slow.** The exact decrement over every
+   row was 3.7 to 8 times the bound at every check of the 3,000-row test stream without decay,
+   and scipy's bounded maximum agreed (twice the log-likelihood ratio 49, 44 and 33 at rows
+   1,000, 2,000 and 3,000, against 6.0). The moment start takes the data's variance, so on a
+   tail this far past the family `ln scale` starts at 4.7 against the maximum's 1.15, and the
+   one-pass fit, whose step uses the model's information rather than the sample's curvature,
+   walks it down more slowly than its noise shrinks. The record's "the fit's own slowness is a
+   separate matter" still stands; this is its sharpest case. The tests now read a tail just past
+   Cauchy's (t of 0.9 degrees of freedom), where the likelihood's maximum is at `df = 1` and the
+   fit converges, with scipy's bounded maximum checked at the last row named; and the far tail
+   under a half-life, which forgets the start.
+2. **The verdict at a bound was discontinuous.** A coordinate was held only when it sat exactly
+   on its bound with its score pushing out. A row that moved `η` a hair inside 1 (0.9985, say)
+   left the score pushing out at full strength, and the decrement then counted the unbounded
+   step far past the bound: 94 times the bound where scipy's bounded maximum gained 0.98 of it
+   (half-life 500, row 2,000). The maximum of a fit's parameter set is the question, so the
+   verdict now seeks it in the box (`trusted::converged_in`): where the full step crosses a
+   bound, that coordinate is held there and the rest re-solved, by trying each active set; where
+   it stays inside, or every held coordinate is held where it stands, the verdict is the old one
+   to the bit. The tests' exact decrement takes the same box, by `crate::oracle::project_qp`.
+
+Measured (fresh seeds, the 15+1 scenarios of the table above, 714 checks each, 11,424 a family;
+"exact" is the box decrement, and the old guard is read from the same state on the same fit):
+
+| family, guard | converged | beyond 3× (want 0) | beyond 1× | converged under 0.3× | withheld at or under 1× |
+|---|---|---|---|---|---|
+| t, exact | 11,280 at or under 1× | | | 10,756 under 0.3× | |
+| t, held only on the bound | 10,204 | 0 | 24 | 9,831 | 1,100 |
+| t, held in the box | 10,235 | **0** | 23 | 9,861 | 1,068 |
+| skew-t, exact | 11,265 at or under 1× | | | 10,369 under 0.3× | |
+| skew-t, held only on the bound | 9,285 | 0 | 15 | 9,080 | 1,995 |
+| skew-t, held in the box | 10,089 | **0** | 34 | 9,463 | 1,210 |
+
+The skewed t gains most on the Cauchy streams, whose tail is past its bound `df > 2`: 163 and
+187 of 714 checks converged become 531 and 600, every one within 3× by the box decrement (by the
+unbounded decrement the old guard's comparison would call 364 and 408 of them beyond 3×; scipy's
+bounded maximum sides with the box at the checks tried). The normal streams gain at `η = 0`
+(withheld at or under 1×: 21 to 2 for the t without decay). Near the skew's bound nothing moves:
+the share withheld at `df` 5, half-life 1,500, `λ` 0 to 0.99 is the same to 0.1% (that cost is the
+re-anchor's). Under the GED and the NIG no verdict moved in the Rust suite (16,122 and 110,341);
+under Johnson's SU 147 of 143,541, each from withheld to converged, where the tail's step ran past
+its bound.

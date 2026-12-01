@@ -59,6 +59,26 @@ model that only the new build has is listed as an addition and passes.
   `dist_fit.es*`, `dist_fit.pit_*`, `dist_fit.log_score_*`,
   `dist_fit.withheld_reason_*`.
 
+- **`dist_fit`'s convergence check seeks the sample's maximum inside the
+  parameters' bounds** (WAVE-19). A shape parameter was held only when it
+  sat exactly on its bound with its score pushing out; a row that left it a
+  hair inside (the t's `df` at 1.0015 on a tail past Cauchy's) had the
+  decrement count the unbounded step far past the bound, 94 times the noise
+  bound where scipy's bounded maximum gained 0.98 of it. Now a step that
+  would cross a bound is held there and the rest re-solved; inside the box
+  the check is the old one to the bit. Over 11,424 checks a family against
+  the exact decrement in the box, the t converges on 10,235 (10,204 before)
+  and the skewed t on 10,089 (9,285), none beyond three times the bound
+  either way; the skewed t gains most on Cauchy streams (163 of 714 checks
+  converged to 531). Johnson's SU moved on 147 of 143,541 checks in the
+  tests, the GED and the NIG on none. Only rows' withheld status moves, and
+  with it every field of the rows that change status. Moves:
+  `dist_fit.loc_*`, `dist_fit.scale_*`, `dist_fit.df_*`,
+  `dist_fit.lambda_*`, `dist_fit.nu_*`, `dist_fit.gamma_*`,
+  `dist_fit.delta_*`, `dist_fit.a_*`, `dist_fit.b_*`, `dist_fit.q*`,
+  `dist_fit.es*`, `dist_fit.pit_*`, `dist_fit.log_score_*`,
+  `dist_fit.withheld_reason*`, `dist_fit.settled_frac`.
+
 - **`emit_breaks` takes an explicit `breaks_half_life=inf` beside a kind
   that decays nothing** (PLAN 584; review 2026-11-29, §3). `break_wald`
   compares a fit at the breaks' memory with one at four times it; at an

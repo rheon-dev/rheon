@@ -59,7 +59,8 @@
 //! in the four stepped coordinates, each row's curvature its observed
 //! information there; `not_converged` while the trusted rows hold under
 //! half the weight or `(W/W_T²) G_Tᵀ I(θ)⁻¹ G_T` exceeds `χ²_p(0.95)
-//! Σω²/W` over the coordinates not held at a bound.
+//! Σω²/W` over the coordinates not held at a bound, the step to the
+//! maximum held in the box `η ∈ [0, ETA_MAX]`, `λ ∈ [−LAM_MAX, LAM_MAX]`.
 //!
 //! **The shape.** `(η, λ) = (0, 0)` is the normal. `λ = 0` is inside the
 //! parameter set and regular there (the information is positive definite),
@@ -300,6 +301,21 @@ fn free_at(theta: &[f64; 4], g: &[f64; 4], fixed_loc: bool) -> [bool; 4] {
     ]
 }
 
+/// The parameter box `[lo, hi]` the sample's maximum is sought in: `η` in
+/// `[0, ETA_MAX]`, `λ` in `[−LAM_MAX, LAM_MAX]`, a fixed location held
+/// where it is.
+pub(super) fn bounds(theta: &[f64; 4], fixed_loc: bool) -> ([f64; 4], [f64; 4]) {
+    let (l0, h0) = if fixed_loc {
+        (theta[0], theta[0])
+    } else {
+        (f64::NEG_INFINITY, f64::INFINITY)
+    };
+    (
+        [l0, f64::NEG_INFINITY, 0.0, -LAM_MAX],
+        [h0, f64::INFINITY, ETA_MAX, LAM_MAX],
+    )
+}
+
 fn clamp_shape(c: &mut [f64; 4]) {
     c[2] = c[2].clamp(0.0, ETA_MAX);
     c[3] = c[3].clamp(-LAM_MAX, LAM_MAX);
@@ -330,10 +346,9 @@ impl SkewTFit {
             w += om;
             w2 += om * om;
         }
-        let free = free_at(&th, &g, fixed_loc);
-        let x = trusted::solve(&full(&info_at(w, &th)), &g, free)?;
-        let p = free.iter().filter(|f| **f).count();
-        Some((trusted::dot(&g, &x), trusted::CHI2_95[p - 1] * w2 / w))
+        let (lo, hi) = bounds(&th, fixed_loc);
+        let (dec, p) = trusted::exact_box_decrement(&g, &info_at(w, &th), &th, &lo, &hi)?;
+        Some((dec, trusted::CHI2_95[p - 1] * w2 / w))
     }
 }
 
@@ -525,9 +540,9 @@ impl SkewTFit {
         let Some(st) = &self.fit else {
             return TStatus::NotConverged;
         };
-        let free = free_at(&st.theta, &st.g_t, fixed_loc);
+        let bounds = bounds(&st.theta, fixed_loc);
         let unit = info_at(1.0, &st.theta);
-        if !trusted::converged(&st.g_t, st.w_t, &unit, w_sum, self.w2, free) {
+        if !trusted::converged_in(&st.g_t, st.w_t, &unit, w_sum, self.w2, &st.theta, &bounds) {
             return TStatus::NotConverged;
         }
         self.shape_status(w_sum, &st.theta, fixed_loc)

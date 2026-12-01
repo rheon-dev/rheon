@@ -155,3 +155,149 @@ fn the_verdict_reads_the_share_and_the_decrement_from_each_side() {
     assert!(converged(&g(at3 * (1.0 - 1e-9)), 1.0, &EYE, 1.0, 1.0, all));
     assert!(!converged(&g(at3 * (1.0 + 1e-9)), 1.0, &EYE, 1.0, 1.0, all));
 }
+
+/// A coordinate a hair inside its bound whose score pushes it out: the
+/// sample's maximum in the box is a hair away, so the fit is converged,
+/// where the unbounded step past the bound (the verdict before the box)
+/// read it as far from the maximum. From the other side, the same score
+/// pushing it in is the unbounded step, not converged.
+#[test]
+fn a_step_that_crosses_a_bound_is_held_there() {
+    let lo = [f64::NEG_INFINITY, f64::NEG_INFINITY, 0.0];
+    let hi = [f64::INFINITY, f64::INFINITY, 1.0];
+    let theta = [0.0, 0.0, 1.0 - 1e-4];
+    // Unit weights, `W = W_T = 1`; the bound for the two free coordinates
+    // is `χ²₂`, for three `χ²₃`.
+    let g = [0.5, -0.5, 100.0];
+    let free = [true; 3];
+    assert!(!converged(&g, 1.0, &EYE, 1.0, 1.0, free), "unbounded: 10⁴");
+    assert!(converged_in(&g, 1.0, &EYE, 1.0, 1.0, &theta, &(lo, hi)));
+    // Held at the bound: the step's gain there is the held coordinate's
+    // `2 g ε − ε²` and the others' `½ + ½`.
+    let (f, shift, stat) = box_step(&g, 1.0, &EYE, 1.0, &theta, &(lo, hi)).unwrap();
+    assert_eq!(f, [true, true, false]);
+    assert_eq!(shift[2], 1.0 - theta[2]);
+    let eps = shift[2];
+    assert!(
+        (stat - (0.5 + 2.0 * 100.0 * eps - eps * eps)).abs() < 1e-12,
+        "{stat}"
+    );
+    // The score pushing in: the unbounded step stays in the box.
+    let inward = [0.5, -0.5, -100.0];
+    assert!(!converged_in(
+        &inward,
+        1.0,
+        &EYE,
+        1.0,
+        1.0,
+        &theta,
+        &(lo, hi)
+    ));
+    // The gain at the bound against the noise, from each side: the
+    // held coordinate's part is `2 g ε − ε²` with ε = 10⁻⁴.
+    let room = CHI2_95[1] - 0.5;
+    for (k, conv) in [(1.0 - 1e-6, true), (1.0 + 1e-6, false)] {
+        let push = (room * k + eps * eps) / (2.0 * eps);
+        let g = [0.5, -0.5, push];
+        assert_eq!(
+            converged_in(&g, 1.0, &EYE, 1.0, 1.0, &theta, &(lo, hi)),
+            conv,
+            "{k}"
+        );
+    }
+}
+
+/// Where the step stays in the box, or every held coordinate is held where
+/// it stands, the box verdict is the free verdict to the bit: a fit inside
+/// its bounds reads as before, and one at a bound with its score pushing out
+/// holds that coordinate as before.
+#[test]
+fn inside_the_box_the_verdict_is_the_free_ones() {
+    let lo = [f64::NEG_INFINITY, f64::NEG_INFINITY, 0.0];
+    let hi = [f64::INFINITY, f64::INFINITY, 1.0];
+    // An information stiff enough that the step stays well inside the box.
+    let info = [200.0, 30.0, 10.0, 150.0, 40.0, 80.0];
+    let at = 10.0 * CHI2_95[2].sqrt();
+    for scale in [0.5, 0.9, 1.1, 2.0] {
+        let g = [at * scale * 0.6, -at * scale * 0.5, at * scale * 0.4];
+        let theta = [0.0, 0.0, 0.5];
+        let (free, shift, _) = box_step(&g, 1.0, &info, 1.0, &theta, &(lo, hi)).unwrap();
+        assert_eq!((free, shift), ([true; 3], [0.0; 3]));
+        assert_eq!(
+            converged_in(&g, 1.0, &info, 1.0, 1.0, &theta, &(lo, hi)),
+            converged(&g, 1.0, &info, 1.0, 1.0, [true; 3]),
+        );
+        // At the bound, pushed out: held where it stands.
+        let theta = [0.0, 0.0, 1.0];
+        let g = [g[0], g[1], 5000.0];
+        let (free, shift, _) = box_step(&g, 1.0, &info, 1.0, &theta, &(lo, hi)).unwrap();
+        assert_eq!((free, shift), ([true, true, false], [0.0; 3]));
+        assert_eq!(
+            converged_in(&g, 1.0, &info, 1.0, 1.0, &theta, &(lo, hi)),
+            converged(&g, 1.0, &info, 1.0, 1.0, [true, true, false]),
+        );
+    }
+    // A fixed coordinate, `lo = hi` at the fit, is held as the free
+    // verdict's `false`.
+    let theta = [0.25, 0.0, 0.5];
+    let (lo, hi) = ([0.25, f64::NEG_INFINITY, 0.0], [0.25, f64::INFINITY, 1.0]);
+    let g = [9.0, 0.5, 0.25];
+    let (free, _, _) = box_step(&g, 1.0, &info, 1.0, &theta, &(lo, hi)).unwrap();
+    assert_eq!(free, [false, true, true]);
+    assert_eq!(
+        converged_in(&g, 1.0, &info, 1.0, 1.0, &theta, &(lo, hi)),
+        converged(&g, 1.0, &info, 1.0, 1.0, [false, true, true]),
+    );
+}
+
+/// The step in the box against `crate::oracle`'s projection (faer's LU on
+/// each active set's optimality conditions, which no verdict runs), over
+/// draws of the information, the score, the fit and the trusted share,
+/// with two bounded coordinates, as the skewed t has: the gain to 10⁻⁹ of
+/// its size, and the same coordinates left free.
+#[test]
+fn the_step_in_the_box_is_the_oracles() {
+    let mut s = 7u64;
+    let mut u = || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    let lo = [f64::NEG_INFINITY, f64::NEG_INFINITY, 0.0, -0.9];
+    let hi = [f64::INFINITY, f64::INFINITY, 0.45, 0.9];
+    let mut held = 0;
+    for _ in 0..400 {
+        // A positive definite information: `L Lᵀ` plus the diagonal.
+        let l: [f64; 16] = std::array::from_fn(|k| if k % 5 == 0 { 0.5 + u() } else { u() - 0.5 });
+        let mut m = [[0.0; 4]; 4];
+        for i in 0..4 {
+            for j in 0..4 {
+                m[i][j] = 20.0 * (0..4).map(|k| l[i * 4 + k] * l[j * 4 + k]).sum::<f64>();
+            }
+        }
+        let info: [f64; 10] = std::array::from_fn(|k| {
+            let (mut i, mut r) = (0, k);
+            while r >= 4 - i {
+                r -= 4 - i;
+                i += 1;
+            }
+            m[i][i + r]
+        });
+        let theta = [u(), u(), 0.45 * u(), 1.8 * u() - 0.9];
+        let g: [f64; 4] = std::array::from_fn(|_| 6.0 * (u() - 0.5));
+        let (w_t, w) = (0.5 + 0.5 * u(), 1.0 + u());
+        let (free, _, stat) = box_step(&g, w_t, &info, w, &theta, &(lo, hi)).unwrap();
+        let big_g = g.map(|v| v * w / w_t);
+        let (want, p) =
+            exact_box_decrement(&big_g, &info.map(|v| v * w), &theta, &lo, &hi).unwrap();
+        assert!(
+            (stat - want).abs() <= 1e-9 * want.abs().max(1.0),
+            "{stat} vs {want}"
+        );
+        assert_eq!(free.iter().filter(|f| **f).count(), p, "{free:?}");
+        held += usize::from(free.iter().any(|f| !f));
+    }
+    // Both kinds of draw: a step held at a bound, and one left free.
+    assert!(held > 40 && held < 360, "{held} of 400 held");
+}

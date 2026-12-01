@@ -637,3 +637,55 @@ fn a_converged_fit_is_never_beyond_three_times_the_bound() {
         }
     }
 }
+
+/// A tail past Cauchy's holds the fit at the tail's bound, and each row
+/// that moves it a hair inside leaves the score pushing it back out. The
+/// sample's maximum is then a hair away, at the bound, and the exact
+/// decrement of the step to it there is under the noise; the verdict reads
+/// the same step from the trusted sums, so it calls most of those fits
+/// converged (57 of 63 when written). The unbounded step, which runs far
+/// past the bound (the verdict before the box), called none of them
+/// converged.
+#[test]
+fn a_tail_a_hair_inside_its_bound_and_pushed_out_is_judged_at_the_bound() {
+    let hl = 500.0;
+    let lam = Decay::Halflife(hl).factor(1.0);
+    let (mut inside, mut judged, mut before) = (0, 0, 0);
+    for seed in 0..3 {
+        let mut r = Lcg(40 + seed);
+        let ys: Vec<f64> = (0..3_000)
+            .map(|_| {
+                let u = r.u();
+                let lo = 2.0 * u.min(1.0 - u);
+                (u - 0.5).signum() * (1.0 / (lo * lo) - 1.0)
+            })
+            .collect();
+        let mut m = DistFit::new(cfg(hl)).unwrap();
+        for (i, &y) in ys.iter().enumerate() {
+            m.step(&[], &[Some(y)], 1.0, 1.0);
+            let k = i + 1;
+            let Some(st) = m.t[0].fit.as_ref() else {
+                continue;
+            };
+            if k % 25 != 0 || st.theta[2] >= ETA_MAX || st.g_t[2] <= 0.0 {
+                continue;
+            }
+            let rows: Vec<(f64, f64)> = (0..k)
+                .map(|j| (ys[j], lam.powi((k - 1 - j) as i32)))
+                .collect();
+            let (dec, bound) = m.t[0].exact_decrement(&rows, false).unwrap();
+            let (w_sum, unit) = (m.n_eff(), info_at(1.0, &st.theta));
+            if dec > bound || st.w_t < 0.5 * w_sum {
+                continue;
+            }
+            inside += 1;
+            judged += usize::from(m.withheld(0) != Some(DistWithheld::NotConverged));
+            before += usize::from(trusted::converged(
+                &st.g_t, st.w_t, &unit, w_sum, m.t[0].w2, [true; 3],
+            ));
+        }
+    }
+    assert!(inside > 30, "{inside}");
+    assert!(judged * 4 >= inside * 3, "{judged} of {inside}");
+    assert_eq!(before, 0);
+}

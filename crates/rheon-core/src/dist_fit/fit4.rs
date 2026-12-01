@@ -41,7 +41,8 @@
 //! When `(θ − θ_a)ᵀ I(θ) (θ − θ_a) > 0.2` (twice the per-row Kullback–Leibler
 //! divergence between the two fits) the anchor moves to `θ` and the sums
 //! restart. The fit is converged iff `W_T ≥ W/2` and `(W/W_T²) G_Tᵀ I(θ)⁻¹ G_T
-//! ≤ χ²_p(0.95) Σω²/W`, over the `p` coordinates not held at a bound. At a
+//! ≤ χ²_p(0.95) Σω²/W`, over the `p` coordinates not held at a bound, the
+//! step to the maximum held in the tail's box `[LO, HI]`. At a
 //! converged fit the statistic is `χ²_p (1 − s)/s` times the Kish factor with
 //! `s = W_T/W`, which at `s = ½` is the bound's 5%.
 //!
@@ -382,8 +383,18 @@ impl Fit4 {
         let Some(st) = &self.fit else {
             return Status::NotConverged;
         };
-        let free = free_at::<F>(&st.theta, &st.g_t, fixed_loc);
-        if !trusted::converged(&st.g_t, st.w_t, &st.info, w_sum, self.w2, free) {
+        let (l0, h0) = if fixed_loc {
+            (st.theta[0], st.theta[0])
+        } else {
+            (f64::NEG_INFINITY, f64::INFINITY)
+        };
+        let bounds = (
+            [l0, f64::NEG_INFINITY, f64::NEG_INFINITY, F::LO],
+            [h0, f64::INFINITY, f64::INFINITY, F::HI],
+        );
+        if !trusted::converged_in(
+            &st.g_t, st.w_t, &st.info, w_sum, self.w2, &st.theta, &bounds,
+        ) {
             return Status::NotConverged;
         }
         let kish = self.w2 / w_sum;

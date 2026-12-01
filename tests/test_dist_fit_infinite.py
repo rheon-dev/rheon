@@ -3,7 +3,8 @@ that reports but is past the float range is null, the row's other values
 report, and ``withheld_reason_<t>`` is ``infinite`` exactly then, so such a
 value is told from a fit withheld. Each way a family reaches it is held on
 both sides: the t's shortfall at ``df`` 1 (where the tail has no mean, so
-``E[y | y <= q]`` is minus infinity) and just above 1; a quantile at a level
+``E[y | y <= q]`` is minus infinity) and just above 1, on a stream whose own
+maximum holds the tail at that bound and which the fit has converged on; a quantile at a level
 so near 0 that it overflows, and one nearer the middle; the normal's and the
 GED's log score so far out that ``z**2`` or ``|z|**nu`` passes the largest
 double, and nearer. Then what the bank owes every model: chunk invariance, a
@@ -13,21 +14,27 @@ save mid-stream, and rows of weight 0.
 from __future__ import annotations
 
 import io
+import math
 
 import numpy as np
 import polars as pl
-from scipy import integrate, stats
+from scipy import integrate, optimize, stats
 
 from rheon import polars as rp
 
 TIER = "essential"
 
 NAMES = ("loc", "scale", "df", "q0.05", "es0.05", "pit", "log_score")
+CHI2_95_2 = 5.991464547107979  # scipy.stats.chi2.ppf(0.95, 2)
 
 
 def _past_cauchy(n: int, seed: int) -> np.ndarray:
-    """A symmetric tail heavier than Cauchy's (``|y|`` Pareto of index 1/2):
-    the t's fit holds its tail at its bound, ``df = 1``."""
+    """A symmetric tail far heavier than Cauchy's (``|y|`` Pareto of index
+    1/2): the t's fit holds its tail at its bound, ``df = 1``. So far past
+    the family, its scale converges slowly from the moment start, which the
+    data's variance throws far out: without decay the fit is not converged
+    on 3,000 rows (scipy's likelihood ratio, 33 against a bound of 6), so a
+    stream of it is read under a half-life, which forgets the start."""
     u = np.random.default_rng(seed).uniform(size=n)
     lo = 2.0 * np.minimum(u, 1.0 - u)
     return np.sign(u - 0.5) * (1.0 / lo**2 - 1.0)
@@ -35,6 +42,30 @@ def _past_cauchy(n: int, seed: int) -> np.ndarray:
 
 def _t(n: int, seed: int, df: float, scale: float = 1.0) -> np.ndarray:
     return scale * np.random.default_rng(seed).standard_t(df, n)
+
+
+def _past_cauchy_near(n: int, seed: int) -> np.ndarray:
+    """Student's t of 0.9 degrees of freedom: a tail just past Cauchy's, so
+    the likelihood's maximum holds the fit's tail at its bound, ``df = 1``,
+    and near enough the family that the fit converges there without decay."""
+    return _t(n, seed, 0.9)
+
+
+def _t_gain_at_the_tails_bound(y: np.ndarray, loc: float, scale: float) -> tuple[float, float]:
+    """scipy's maximum of the t's likelihood of ``y`` over ``(loc, ln scale,
+    η = 1/df)`` with ``df >= 1``, the fit's reach, from the fit ``(loc,
+    scale, df = 1)``: its ``η``, and twice the log likelihood it gains."""
+
+    def neg(p: np.ndarray) -> float:
+        return -float(np.sum(stats.t.logpdf(y, 1.0 / p[2], loc=p[0], scale=math.exp(p[1]))))
+
+    start = np.array([loc, math.log(scale), 1.0])
+    bounds = [(None, None), (None, None), (1e-6, 1.0)]
+    res = optimize.minimize(neg, start, method="L-BFGS-B", bounds=bounds)
+    res = optimize.minimize(
+        neg, res.x, method="L-BFGS-B", bounds=bounds, options={"ftol": 1e-15, "gtol": 1e-12}
+    )
+    return float(res.x[2]), 2.0 * (neg(start) - float(res.fun))
 
 
 def _spec(family: str = "t", **kw) -> dict:
@@ -60,10 +91,20 @@ def _reported_but_null(out: pl.DataFrame, field: str) -> pl.Series:
 
 
 def test_the_t_shortfall_is_infinite_at_df_1_and_a_number_above_it():
-    out = _out(_spec(), pl.DataFrame({"y": _past_cauchy(3000, 1)}))
+    y = _past_cauchy_near(6000, 1)
+    out = _out(_spec(), pl.DataFrame({"y": y}))
     reason = out["withheld_reason_y"].cast(pl.String)
     named = (reason == "infinite").fill_null(False)
     assert named.sum() > 100
+    # The stream is one the fit has converged on with its tail at the
+    # bound: at the last row named, scipy's maximum of the rows before it
+    # holds the tail at df 1 too, and gains under the noise bound of the
+    # two coordinates left free.
+    i = int(np.flatnonzero(named.to_numpy())[-1])
+    last = out.row(i, named=True)
+    eta, gain = _t_gain_at_the_tails_bound(y[:i], last["loc_y"], last["scale_y"])
+    assert eta == 1.0, eta
+    assert gain < CHI2_95_2, gain
     # Exactly the rows whose fit reports and whose shortfall is null.
     assert named.equals(_reported_but_null(out, "es0.05_y"))
     rows = out.filter(named)
@@ -132,8 +173,12 @@ def test_the_normals_and_the_geds_log_score_far_out_are_infinite_and_nearer_are_
 
 
 def test_chunk_invariance_and_a_save_to_the_bit():
+    # Under a half-life of 500 on the clock each group sees a few hundred
+    # rows a half-life, and its fit converges only once the decay has
+    # forgotten the moment start (see `_past_cauchy`): at half this length
+    # neither group's fit had, and nothing was named.
     rng = np.random.default_rng(4)
-    n = 1500
+    n = 3000
     df = pl.DataFrame(
         {
             "t": np.cumsum(rng.exponential(1.0, n)),
@@ -162,10 +207,10 @@ def test_chunk_invariance_and_a_save_to_the_bit():
 
 def test_a_zero_weight_row_names_infinite_and_learns_nothing():
     rng = np.random.default_rng(6)
-    n = 2000
+    n = 4000
     df = pl.DataFrame(
         {
-            "y": _past_cauchy(n, 7),
+            "y": _past_cauchy_near(n, 7),
             "w": np.where(rng.uniform(size=n) < 0.1, 0.0, rng.uniform(0.5, 2.0, n)),
         }
     )

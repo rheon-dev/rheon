@@ -57,7 +57,10 @@
 //! the sums restart. The fit is converged iff `W_T ≥ W/2` and `(W/W_T²)
 //! G_Tᵀ I(θ)⁻¹ G_T ≤ χ²_p(0.95) Σω²/W` over the coordinates not held at a
 //! bound: the whole sample's Newton decrement, twice the log likelihood a
-//! step to its maximum would gain, read from the rows whose linearization
+//! step to its maximum would gain (the maximum in the parameter box: a step
+//! that would cross `η = 1` or `η = 0` is held there and the rest
+//! re-solved, so a tail a hair under Cauchy's, its score pushing out, is a
+//! hair from the maximum), read from the rows whose linearization
 //! can still be trusted, against what sampling noise alone puts between the
 //! truth and the maximum at 95% (`Σω²/W` the Kish correction for unequal
 //! weights). It replaced a surrogate over every row learned, each row's
@@ -155,6 +158,17 @@ fn info_at(w: f64, theta: &[f64; 3]) -> [f64; 6] {
     [w * i0 / s2, 0.0, 0.0, w * i1, w * i2, w * i3]
 }
 
+/// The parameter box `[lo, hi]` the sample's maximum is sought in: `η` in
+/// `[0, 1]`, a fixed location held where it is.
+pub(super) fn bounds(theta: &[f64; 3], fixed_loc: bool) -> ([f64; 3], [f64; 3]) {
+    let (l0, h0) = if fixed_loc {
+        (theta[0], theta[0])
+    } else {
+        (f64::NEG_INFINITY, f64::INFINITY)
+    };
+    ([l0, f64::NEG_INFINITY, 0.0], [h0, f64::INFINITY, ETA_MAX])
+}
+
 /// `[I⁻¹]_{ln s, ln s}` or `[I⁻¹]_ηη` from the `(ln s, η)` block of a
 /// packed information (`loc` is orthogonal to both).
 fn inv_diag(h: &[f64; 6], eta: bool) -> f64 {
@@ -225,8 +239,10 @@ impl TFit {
 
     /// The exact Newton decrement of the whole weighted log likelihood at
     /// the fit, `gᵀ (W I(θ))⁻¹ g` with `g = Σ ω g(y; θ)` over `rows` (value,
-    /// decayed weight), over the coordinates not held at a bound, and the
-    /// noise bound `χ²_p(0.95) Σω²/W` it is read against.
+    /// decayed weight), its step held in the parameter box (twice the gain
+    /// of the quadratic model's maximum there, `trusted::exact_box_decrement`),
+    /// and the noise bound `χ²_p(0.95) Σω²/W` it is read against, over the
+    /// coordinates that maximum leaves off a bound.
     pub(super) fn exact_decrement(
         &self,
         rows: &[(f64, f64)],
@@ -243,13 +259,9 @@ impl TFit {
             w += om;
             w2 += om * om;
         }
-        let mut free = [!fixed_loc, true, true];
-        if (th[2] <= 0.0 && g[2] <= 0.0) || (th[2] >= ETA_MAX && g[2] >= 0.0) {
-            free[2] = false;
-        }
-        let x = trusted::solve(&full(&info_at(w, &th)), &g, free)?;
-        let p = free.iter().filter(|f| **f).count();
-        Some((trusted::dot(&g, &x), trusted::CHI2_95[p - 1] * w2 / w))
+        let (lo, hi) = bounds(&th, fixed_loc);
+        let (dec, p) = trusted::exact_box_decrement(&g, &info_at(w, &th), &th, &lo, &hi)?;
+        Some((dec, trusted::CHI2_95[p - 1] * w2 / w))
     }
 }
 
@@ -477,13 +489,9 @@ impl TFit {
         let Some(st) = &self.fit else {
             return TStatus::NotConverged;
         };
-        let eta = st.theta[2];
-        let mut free = [!fixed_loc, true, true];
-        if (eta <= 0.0 && st.g_t[2] <= 0.0) || (eta >= ETA_MAX && st.g_t[2] >= 0.0) {
-            free[2] = false;
-        }
+        let bounds = bounds(&st.theta, fixed_loc);
         let unit = info_at(1.0, &st.theta);
-        if !trusted::converged(&st.g_t, st.w_t, &unit, w_sum, self.w2, free) {
+        if !trusted::converged_in(&st.g_t, st.w_t, &unit, w_sum, self.w2, &st.theta, &bounds) {
             return TStatus::NotConverged;
         }
         self.shape_status(w_sum, &st.theta)

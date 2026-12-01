@@ -392,12 +392,19 @@ impl GedFit {
             return GedStatus::NotConverged;
         };
         let nu = st.theta[2];
-        let mut free = [!fixed_loc, true, true];
-        if (nu <= NU_MIN && st.g_t[2] <= 0.0) || (nu >= NU_MAX && st.g_t[2] >= 0.0) {
-            free[2] = false;
-        }
+        let l0 = if fixed_loc {
+            st.theta[0]
+        } else {
+            f64::NEG_INFINITY
+        };
+        let h0 = if fixed_loc {
+            st.theta[0]
+        } else {
+            f64::INFINITY
+        };
+        let bounds = ([l0, f64::NEG_INFINITY, NU_MIN], [h0, f64::INFINITY, NU_MAX]);
         let info = info_at(1.0, &st.theta);
-        if !trusted::converged(&st.g_t, st.w_t, &info, w_sum, self.w2, free) {
+        if !trusted::converged_in(&st.g_t, st.w_t, &info, w_sum, self.w2, &st.theta, &bounds) {
             return GedStatus::NotConverged;
         }
         let kish = self.w2 / w_sum;

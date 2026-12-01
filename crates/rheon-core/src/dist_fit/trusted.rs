@@ -53,7 +53,12 @@
 //! ```
 //!
 //! over the `p` coordinates not held at a bound. `G_T / W_T` is the mean
-//! score, so the statistic is the whole sample's decrement; at a converged
+//! score, so the statistic is the whole sample's decrement. The maximum is
+//! sought in the fit's parameter box ([`converged_in`]): where the full
+//! step would cross a bound, the statistic is twice the gain of the step to
+//! the maximum with that coordinate held at the bound, so a fit a hair
+//! inside a bound, its score pushing out, is judged by the hair, not by the
+//! unbounded step far past the bound. At a converged
 //! fit it is `χ²_p (1 − s)/s` times the Kish factor `Σω²/W`, `s = W_T/W`,
 //! which at `s = ½` is exactly the bound's 5%: the half. After a move, the
 //! verdict returns once the weight learned since exceeds the weight before
@@ -279,6 +284,174 @@ pub(super) fn converged<const N: usize, const P: usize>(
     let p = free.iter().filter(|f| **f).count();
     let stat = w_sum / (w_t * w_t) * dot(g_t, &x);
     !(stat.is_nan() || stat > kish * CHI2_95[p - 1])
+}
+
+/// The verdict of [`converged`] with the sample's maximum sought inside the
+/// fit's parameter box `bounds = (lo, hi)` (a fixed coordinate has `lo = hi`
+/// at the fit, an unbounded one infinite ends): the statistic is twice the gain of
+/// the step to the maximum of the whole sample's quadratic model *in the
+/// box*,
+///
+/// ```text
+/// max over lo ≤ θ + d ≤ hi of  2 Gᵀd − dᵀ (W I) d,   G = (W/W_T) G_T,
+/// ```
+///
+/// read against `χ²_p(0.95) Σω²/W` over the `p` coordinates the maximum
+/// leaves inside the box. Where the full step stays in the box it is the
+/// decrement [`converged`] reads, to the bit. Where it crosses a bound,
+/// that coordinate is held at the bound and the rest re-solved: a fit a hair
+/// inside a bound, whose score pushes it out (the t's tail at Cauchy's), is
+/// a hair from the maximum, not as far as the unbounded step would go past
+/// the bound. The maximum is found by its active set: every pattern of
+/// coordinates held at a bound is tried and the best step in the box kept,
+/// which for a concave quadratic is the maximum.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // a weight or a step that is not a number is not converged
+pub(super) fn converged_in<const N: usize, const P: usize>(
+    g_t: &[f64; N],
+    w_t: f64,
+    info: &[f64; P],
+    w_sum: f64,
+    w2: f64,
+    theta: &[f64; N],
+    bounds: &([f64; N], [f64; N]),
+) -> bool {
+    if !(w_sum > 0.0) || w_t < 0.5 * w_sum {
+        return false;
+    }
+    let Some((free, shift, stat)) = box_step(g_t, w_t, info, w_sum, theta, bounds) else {
+        return false;
+    };
+    if shift.iter().all(|s| *s == 0.0) {
+        // Every held coordinate is held where it stands: the decrement on
+        // the rest, as [`converged`] reads it.
+        return converged(g_t, w_t, info, w_sum, w2, free);
+    }
+    let p = free.iter().filter(|f| **f).count();
+    !(stat.is_nan() || stat > w2 / w_sum * CHI2_95[p - 1])
+}
+
+/// The step of [`converged_in`]: the coordinates it leaves free, the
+/// displacement of each held one to its bound, and twice its gain; `None`
+/// where no pattern gives a step in the box.
+#[allow(clippy::needless_range_loop)] // coordinate indices into the box's three arrays
+pub(super) fn box_step<const N: usize, const P: usize>(
+    g_t: &[f64; N],
+    w_t: f64,
+    info: &[f64; P],
+    w_sum: f64,
+    theta: &[f64; N],
+    (lo, hi): &([f64; N], [f64; N]),
+) -> Option<([bool; N], [f64; N], f64)> {
+    let m = full::<N, P>(info).map(|r| r.map(|v| w_sum * v));
+    let g = g_t.map(|v| v * (w_sum / w_t));
+    let inside = |k: usize, v: f64| lo[k] <= v && v <= hi[k];
+    // States of a coordinate: 0 free, 1 held at `lo`, 2 held at `hi`.
+    let allowed = |k: usize, s: usize| match s {
+        0 => lo[k] < hi[k],
+        1 => lo[k].is_finite(),
+        _ => hi[k].is_finite() && lo[k] < hi[k],
+    };
+    let step = |states: &[usize; N]| -> Option<([bool; N], [f64; N], [f64; N])> {
+        let free: [bool; N] = std::array::from_fn(|k| states[k] == 0);
+        if !free.iter().any(|f| *f) {
+            return None;
+        }
+        let shift: [f64; N] = std::array::from_fn(|k| match states[k] {
+            0 => 0.0,
+            1 => lo[k] - theta[k],
+            _ => hi[k] - theta[k],
+        });
+        let ms = mat_vec(&m, &shift);
+        let rhs: [f64; N] = std::array::from_fn(|k| g[k] - ms[k]);
+        let x = solve(&m, &rhs, free)?;
+        let d: [f64; N] = std::array::from_fn(|k| x[k] + shift[k]);
+        (0..N)
+            .all(|k| !free[k] || inside(k, theta[k] + d[k]))
+            .then_some((free, shift, d))
+    };
+    let gain = |d: &[f64; N]| 2.0 * dot(&g, d) - dot(d, &mat_vec(&m, d));
+    // The full step, every coordinate that can move free: in the box, it
+    // is the maximum.
+    let open: [usize; N] = std::array::from_fn(|k| if allowed(k, 0) { 0 } else { 1 });
+    if let Some((free, shift, d)) = step(&open) {
+        return Some((free, shift, gain(&d)));
+    }
+    let mut best: Option<([bool; N], [f64; N], f64)> = None;
+    for code in 0..3usize.pow(N as u32) {
+        let mut c = code;
+        let states: [usize; N] = std::array::from_fn(|_| {
+            let s = c % 3;
+            c /= 3;
+            s
+        });
+        if (0..N).any(|k| !allowed(k, states[k])) {
+            continue;
+        }
+        if let Some((free, shift, d)) = step(&states) {
+            let v = gain(&d);
+            if best.as_ref().is_none_or(|b| v > b.2) {
+                best = Some((free, shift, v));
+            }
+        }
+    }
+    best
+}
+
+/// The exact decrement's oracle, for the tests: twice the gain of the step
+/// to the maximum of the quadratic model `2 gᵀd − dᵀ H d` in the box
+/// `lo ≤ θ + d ≤ hi`, and the number `p` of coordinates the maximum leaves
+/// off a bound, from the whole sample's gradient `g` and information `H`
+/// (packed). A coordinate with `lo = hi` is dropped. It shares no arithmetic
+/// with [`converged_in`]: the unbounded step `x = H⁻¹g` by faer's LU, the
+/// maximum in the box as `x`'s projection there in `H`'s norm by
+/// `crate::oracle::project_qp`'s optimality conditions, and the gain as
+/// `xᵀHx − (y − x)ᵀH(y − x)`.
+#[cfg(test)]
+pub(super) fn exact_box_decrement<const N: usize, const P: usize>(
+    g: &[f64; N],
+    h: &[f64; P],
+    theta: &[f64; N],
+    lo: &[f64; N],
+    hi: &[f64; N],
+) -> Option<(f64, usize)> {
+    use crate::oracle;
+    let keep: Vec<usize> = (0..N).filter(|&k| lo[k] < hi[k]).collect();
+    let n = keep.len();
+    let hf = full::<N, P>(h);
+    let m: Vec<f64> = keep
+        .iter()
+        .flat_map(|&i| keep.iter().map(move |&j| hf[i][j]))
+        .collect();
+    let gk: Vec<f64> = keep.iter().map(|&k| g[k]).collect();
+    let x = oracle::solve(&m, &gk);
+    // `A d ≥ b`: `d_k ≥ lo − θ` and `−d_k ≥ θ − hi` where finite.
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    for (c, &k) in keep.iter().enumerate() {
+        for (sign, end) in [(1.0, lo[k]), (-1.0, hi[k])] {
+            if end.is_finite() {
+                let mut row = vec![0.0; n];
+                row[c] = sign;
+                a.extend(row);
+                b.push(sign * (end - theta[k]));
+            }
+        }
+    }
+    let y = oracle::project_qp(&m, &x, &a, &b, 1e-9)?;
+    let e: Vec<f64> = y.iter().zip(&x).map(|(y, x)| y - x).collect();
+    let quad = |v: &[f64]| -> f64 {
+        (0..n)
+            .map(|i| v[i] * (0..n).map(|j| m[i * n + j] * v[j]).sum::<f64>())
+            .sum()
+    };
+    let at_bound = |c: usize| {
+        let k = keep[c];
+        let v = theta[k] + y[c];
+        [lo[k], hi[k]]
+            .iter()
+            .any(|e| e.is_finite() && (v - e).abs() <= 1e-9 * e.abs().max(1.0))
+    };
+    let p = (0..n).filter(|&c| !at_bound(c)).count();
+    Some((quad(&x) - quad(&e), p))
 }
 
 #[cfg(test)]
