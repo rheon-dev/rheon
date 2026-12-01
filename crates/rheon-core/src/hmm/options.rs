@@ -4,7 +4,7 @@
 //!   kept separate from [`crate::Covariance`] so `ew_class` is untouched.
 //! - Partial learning [`HmmParams`] (subsets of `"tmc"`).
 //! - Conjugate prior weights (`means_weight`, `covariance_prior`, `covariance_weight`).
-//! - Fixed-lag smoothing (`smooth_lag`, `max_state_bytes`).
+//! - Fixed-lag smoothing (`smooth_lag`, and `max_state_bytes`, its cap).
 //! - Suffix-trimmed `Serialize` for [`super::HmmCfg`] and [`super::Hmm`]:
 //!   a field is written where it holds something or a later field is
 //!   written, so a state with no field in the middle skipped keeps its
@@ -381,10 +381,11 @@ impl HmmCfg {
             );
         }
         if let Some(cap) = ex.max_state_bytes {
-            if ex.smooth_lag.is_none() && self.warm_clock.is_none() {
+            if ex.smooth_lag.is_none() {
                 no.refuse(
-                    "hmm: max_state_bytes applies only with smooth_lag or warm_span, but neither \
-                     is set. Set smooth_lag or warm_span, or leave max_state_bytes out.",
+                    "hmm: max_state_bytes caps the fixed-lag smoother's bytes, but smooth_lag is \
+                     not set. Set smooth_lag, or leave max_state_bytes out; a warm_span's rows \
+                     are held to 256 MiB, as kmeans holds its own.",
                 );
             } else if cap == 0 || cap > STATE_BYTES_CEILING {
                 no.refuse(format!(

@@ -259,3 +259,32 @@ fn a_row_near_a_state_the_chain_cannot_reach_is_smoothed() {
     }
     assert_eq!(emitted, 5);
 }
+
+/// M2-9: one `max_state_bytes` capped both the smoother (256 KB by default)
+/// and a warm-up over a span (256 MiB by default, above the option's 64 MiB
+/// ceiling), so a cap sized for a smoother cut the warm-up a
+/// thousandfold. It caps the smoother alone; the warm-up is held to
+/// `kmeans`' budget, as `kmeans` holds its own, and a cap without a
+/// smoother is refused, saying so.
+#[test]
+fn max_state_bytes_caps_the_smoother_and_not_the_warm_up() {
+    let with = |lag: Option<usize>| HmmCfg {
+        warm_clock: Some(86_400.0),
+        extras: Some(Box::new(HmmCfgExtras {
+            smooth_lag: lag,
+            max_state_bytes: Some(1_000_000),
+            ..Default::default()
+        })),
+        ..cfg(20)
+    };
+    let m = Hmm::new(with(Some(5000))).unwrap();
+    assert_eq!(m.warm_cap(), 256 * 1024 * 1024);
+    let e = Hmm::new(with(None)).unwrap_err();
+    assert!(
+        e.contains("max_state_bytes caps the fixed-lag smoother's bytes"),
+        "{e}"
+    );
+    // The smoother is still held to it.
+    let e = Hmm::new(with(Some(100_000))).unwrap_err();
+    assert!(e.contains("past max_state_bytes of 1000000"), "{e}");
+}

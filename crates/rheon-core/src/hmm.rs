@@ -732,11 +732,14 @@ impl Hmm {
         (crate::KMeans::warm_mib(rows, self.cfg.n_features) * f64::from(1 << 20)) as u64
     }
 
-    /// A warm-up's cap in bytes: `max_state_bytes` where configured, else
-    /// `kmeans`' ([`crate::KMeans::WARM_BUDGET_MIB`]).
+    /// A warm-up's cap in bytes: `kmeans`' budget for the buffer its recipe
+    /// seeds from ([`crate::KMeans::WARM_BUDGET_MIB`]), as `kmeans` holds
+    /// its own. `max_state_bytes` caps the smoother alone: one option over
+    /// both held a warm-up sized for 256 MiB to a smoother's 256 KB, and
+    /// its 64 MiB ceiling sat below the warm-up's own default (review 584,
+    /// M2-9).
     fn warm_cap(&self) -> u64 {
         self.cap_for_test
-            .or_else(|| self.cfg.max_state_bytes())
             .unwrap_or((crate::KMeans::WARM_BUDGET_MIB * f64::from(1 << 20)) as u64)
     }
 

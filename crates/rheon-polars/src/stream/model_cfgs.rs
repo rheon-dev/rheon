@@ -1400,7 +1400,13 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
     no.finish()?;
     let extras = rheon_core::HmmCfgExtras {
         smooth_lag: smooth_lag.map(|l| usize::try_from(l).unwrap_or(usize::MAX)),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        // The smoother's cap alone: a spec's own cap reaches it only where
+        // there is a smoother, and a model's is refused without one.
+        max_state_bytes: if smooth_lag.is_some() {
+            spec.model_max_state_bytes(*max_state_bytes)
+        } else {
+            *max_state_bytes
+        },
         params: params.clone(),
         means_weight: *means_weight,
         covariance_prior: covariance_prior.as_ref().map(FloatOrList::to_vec),

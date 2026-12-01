@@ -114,8 +114,11 @@ def hmm(
         or many held rows, so ``smoothed_state<j>`` becomes ``List(Float64)``
         and ``smoothed_for`` becomes ``List(<clock>)``, holding one element
         per emitting release in release order (null when zero releases
-        emitted). ``max_state_bytes`` caps per-group smoother (or
-        ``warm_span``) bytes (default 262,144, ceiling 64 MiB).
+        emitted). ``max_state_bytes`` caps a group's smoother bytes
+        (default 262,144, ceiling 64 MiB), which are ``8 * k * (2 * lag +
+        2) + 16 * lag``, and ``8 * k**2 * lag`` more under ``tvtp_coef``,
+        whose ring keeps each row's matrix. It is refused without
+        ``smooth_lag``: a ``warm_span``'s rows are held to their own 256 MiB.
     ``transition_prior``, ``transition``
         The Dirichlet pseudo-count per cell (default 1, finite and at least
         0), and an ``n_components x n_components`` matrix whose rows are
