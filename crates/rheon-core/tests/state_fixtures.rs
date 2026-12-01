@@ -1816,7 +1816,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 338] = [
+    const FORMS: [(&str, &[&str]); 344] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2706,6 +2706,17 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "gmm_tied",
             &["model", "Gmm", "comps", "Tied", "comps", "0", "w_sum"],
         ),
+        // Review 584 M19-14: `Comps::Diag`, a krls decay pending on a null
+        // row, and the krls state's own fields.
+        ("gmm_diag", &["model", "Gmm", "comps", "Diag", "0"]),
+        ("gmm_full_buffer", &["model", "Gmm", "since_try"]),
+        (
+            "krls_decayed_waiting",
+            &["model", "Krls", "mode", "Ald", "pending_decay"],
+        ),
+        ("krls", &["model", "Krls", "mode", "Ald", "atoms"]),
+        ("krls", &["model", "Krls", "mode", "Ald", "l_d"]),
+        ("krls", &["model", "Krls", "w_target"]),
         ("gmm_buffer", &["model", "Gmm", "buf_w"]),
         ("gmm_buffer", &["model", "Gmm", "last_fit"]),
         ("gmm_buffer", &["model", "Gmm", "last_fewer"]),

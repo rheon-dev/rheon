@@ -4992,16 +4992,55 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             40
         ),
-        // Eight diagonal components over 40 rows, about five rows each,
-        // below the six parameters each carries: not yet identified, so
-        // the start's buffer and its last try's fit.
+        // A buffer of 60 rows, full, of eight components it cannot yet
+        // identify: it keeps its newest rows and tries on each renewal, the
+        // rows since its last try written (review 584 M19-3).
+        case!(
+            "gmm_full_buffer",
+            "Gmm",
+            Gmm,
+            Gmm::new({
+                let c = GmmCfg {
+                    decay: decay(),
+                    ..GmmCfg::new(3, 8, GmmCovariance::Diag)
+                };
+                GmmCfg {
+                    max_state_bytes: c.fixed_bytes() + 60 * 32,
+                    ..c
+                }
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            80
+        ),
+        // One diagonal component, started within the rows (review 584
+        // M19-14: `Comps::Diag` was in no fixture).
+        case!(
+            "gmm_diag",
+            "Gmm",
+            Gmm,
+            Gmm::new(GmmCfg {
+                decay: decay(),
+                ..GmmCfg::new(3, 1, GmmCovariance::Diag)
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            40
+        ),
+        // Two diagonal components over 40 rows of one blob: identified at
+        // the last try (twenty rows each, past the six parameters each
+        // carries) and not separated, so the start's buffer and its last
+        // try's two fits. A fit its rows do not identify is not kept
+        // (review 584 M19-1), so the buffer's fits are of an identified one.
         case!(
             "gmm_buffer",
             "Gmm",
             Gmm,
             Gmm::new(GmmCfg {
                 decay: decay(),
-                ..GmmCfg::new(3, 8, GmmCovariance::Diag)
+                ..GmmCfg::new(3, 2, GmmCovariance::Diag)
             })
             .unwrap(),
             3,
@@ -5170,6 +5209,23 @@ pub fn all() -> Vec<Case> {
             K,
             Targets::Linear(2),
             60
+        ),
+        // The same, saved on a row whose targets are null: its decay is
+        // pending, written as `pending_decay` (review 584 M19-14).
+        case!(
+            "krls_decayed_waiting",
+            "Krls",
+            Krls,
+            Krls::new(KrlsCfg {
+                kernel: KernelKind::Laplacian,
+                fit_intercept: false,
+                decay: Decay::Halflife(20.0),
+                ..krls_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            63
         ),
         // Sliding-window KRLS (`window_rows`), Poly kernel.
         case!(
