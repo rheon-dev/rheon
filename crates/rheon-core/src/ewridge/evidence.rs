@@ -18,13 +18,26 @@
 //!      - `sse = max(y'y - sum_m c_m (2 vtx_m - e_m c_m), 0)`
 //!      - `gamma = sum_m (alpha e_m) / (lambda + alpha e_m)`
 //!      - `lambda = (gamma + 2 lambda_1) / (||c||² + 2 lambda_2)`
-//!      - `alpha = (n - gamma + 2 alpha_1) / (sse + 2 alpha_2)`
+//!      - `alpha = (n - c - gamma + 2 alpha_1) / (sse + 2 alpha_2)`, `c` 1 for a
+//!        centred fit (its intercept's degree of freedom) and 0 through the
+//!        origin
 //!
 //!      stopping when `sum_i |coef_i - coef_old_i| < tol` (after iteration 0).
 //!    - Recompute final `c`, `coef`, and posterior covariance
 //!      `Sigma = V diag(1 / (alpha e_m + lambda)) Vᵀ`.
 //! 3. At prediction time, for a feature row `x`, form `u_i = (z_i - mean_i) / s_i`
-//!    and report `pred_std = sqrt(1 / alpha + uᵀ Sigma u)`.
+//!    and report `pred_std = sqrt((1 / alpha) (1 + 1/n) + uᵀ Sigma u)` for a
+//!    centred fit, `1/(alpha n)` its intercept's own variance (the level is
+//!    estimated from the rows, not known), and `sqrt(1 / alpha + uᵀ Sigma u)`
+//!    through the origin.
+//!
+//! scikit-learn's `BayesianRidge` treats the centring means as known: it
+//! counts no degree of freedom for the intercept and leaves its variance out
+//! of `pred_std`. The model's other readers of the same fit
+//! (`error_inflation`, `se_coef`) count it, so the two would disagree on one
+//! variance; and the 90% interval from scikit-learn's form covered 0.72 of
+//! next rows at 8 rows and 0.85 at 20 (3,000 streams, 4 features) where the
+//! counted form covers 0.78 and 0.88 (review 584, M9-5).
 
 use faer::Mat;
 use serde::{Deserialize, Serialize};
@@ -128,6 +141,9 @@ pub(super) struct EvidenceSlot {
     pub(super) mean: Vec<f64>,
     /// Whether the intercept was eliminated by centering.
     pub(super) centred: bool,
+    /// The Kish size the fit was solved at: a centred fit's level carries a
+    /// variance of `1/(alpha n)` (review 584, M9-5).
+    pub(super) n: f64,
 }
 
 impl EvidenceSlot {
@@ -143,6 +159,8 @@ impl EvidenceSlot {
             && self.z.iter().all(|&zi| zi < k_total)
             && self.s.iter().all(|&s| s.is_finite() && s > 0.0)
             && self.mean.iter().all(|m| m.is_finite())
+            && self.n.is_finite()
+            && self.n > 0.0
     }
 
     /// Quadratic form `uᵀ Sigma u` where `u_i = (x_at(z_i) - mean_i) / s_i`.
@@ -177,7 +195,9 @@ impl EvidenceSlot {
         if q.is_finite() { q.max(0.0) } else { q }
     }
 
-    /// Posterior predictive standard deviation `sqrt(1 / alpha + uᵀ Sigma u)`.
+    /// Posterior predictive standard deviation, `sqrt((1/alpha)(1 + 1/n) +
+    /// uᵀ Sigma u)` for a centred fit and `sqrt(1/alpha + uᵀ Sigma u)`
+    /// through the origin.
     pub(super) fn pred_std(&self, x_at: impl Fn(usize) -> f64) -> f64 {
         if !(self.alpha.is_finite() && self.alpha > 0.0) {
             return f64::NAN;
@@ -186,7 +206,8 @@ impl EvidenceSlot {
         if !q.is_finite() {
             return f64::NAN;
         }
-        (1.0 / self.alpha + q).sqrt()
+        let level = if self.centred { 1.0 / self.n } else { 0.0 };
+        ((1.0 + level) / self.alpha + q).sqrt()
     }
 }
 
@@ -228,6 +249,7 @@ fn mackay_fixed_point(
     yy: f64,
     cyy: f64,
     n: f64,
+    level_dof: f64,
     ev_cfg: EvidenceCfg,
 ) -> Option<MacKayResult> {
     let kk = e.len();
@@ -282,7 +304,7 @@ fn mackay_fixed_point(
             1e12_f64.max(lambda)
         };
 
-        let alp_num = (n - gamma) + 2.0 * ev_cfg.alpha_1;
+        let alp_num = (n - level_dof - gamma) + 2.0 * ev_cfg.alpha_1;
         let alp_den = sse + 2.0 * ev_cfg.alpha_2;
         let next_alpha = if alp_num > 0.0 && alp_den > 0.0 {
             alp_num / alp_den
@@ -446,6 +468,9 @@ pub(super) fn solve_evidence_combo(
     let mut e_scaled = vec![0.0; kk];
     let mut xy = vec![0.0; kk];
     let mut vtx = vec![0.0; kk];
+    // A centred fit estimates its level from the rows: one degree of
+    // freedom the noise does not have (review 584, M9-5).
+    let level_dof = if fit_intercept { 1.0 } else { 0.0 };
 
     for (jj, &j) in readers.iter().enumerate() {
         let n = if pairwise {
@@ -475,7 +500,7 @@ pub(super) fn solve_evidence_combo(
         }
 
         if kk == 0 {
-            let alp_num = n + 2.0 * ev_cfg.alpha_1;
+            let alp_num = n - level_dof + 2.0 * ev_cfg.alpha_1;
             let alp_den = yy + 2.0 * ev_cfg.alpha_2;
             let alpha = if alp_den > 0.0 {
                 alp_num / alp_den
@@ -502,6 +527,7 @@ pub(super) fn solve_evidence_combo(
                     s: Vec::new(),
                     mean: Vec::new(),
                     centred: fit_intercept,
+                    n,
                 },
             });
             continue;
@@ -544,7 +570,7 @@ pub(super) fn solve_evidence_combo(
             coef,
             gamma,
             converged,
-        }) = mackay_fixed_point(&e_scaled, v, &vtx, yy, cyy, n, ev_cfg)
+        }) = mackay_fixed_point(&e_scaled, v, &vtx, yy, cyy, n, level_dof, ev_cfg)
         else {
             continue;
         };
@@ -553,7 +579,7 @@ pub(super) fn solve_evidence_combo(
         // which is no estimate of the noise: the fit stands, and the noise's
         // precision is withheld (NaN), so `pred_std`, the row's inflation
         // and the coefficients' variances read none.
-        let noise_alpha = if n - gamma + 2.0 * ev_cfg.alpha_1 > 0.0 {
+        let noise_alpha = if n - level_dof - gamma + 2.0 * ev_cfg.alpha_1 > 0.0 {
             alpha
         } else {
             f64::NAN
@@ -641,6 +667,7 @@ pub(super) fn solve_evidence_combo(
                 s: kept_s.clone(),
                 mean: kept_means,
                 centred: fit_intercept,
+                n,
             },
         });
     }
@@ -688,15 +715,22 @@ mod tests {
     }
 
     /// PLAN 584 (M9-14): **the fixed point solves its own equations** at the
-    /// `(α, λ)` it returns, `λ = (γ + 2λ₁)/(|c|² + 2λ₂)` and `α = (n − γ +
-    /// 2α₁)/(SSE + 2α₂)` to rounding, under the default priors and under
-    /// scikit-learn's, and it stops by its rule, not at its cap.
+    /// `(α, λ)` it returns, `λ = (γ + 2λ₁)/(|c|² + 2λ₂)` and `α = (n − c −
+    /// γ + 2α₁)/(SSE + 2α₂)` to rounding (`c` the level's degree of
+    /// freedom, 1 for a centred fit and 0 through the origin; M9-5), under
+    /// the default priors and under scikit-learn's, and it stops by its
+    /// rule, not at its cap.
     #[test]
     fn the_fixed_point_solves_its_equations() {
         let (x, y) = rows(80, 3, 1.0);
         let (e, v, vtx, yy) = inputs(&x, &y, 3);
-        for cfg in [EvidenceCfg::default(), EvidenceCfg::uniform(1e-6)] {
-            let r = mackay_fixed_point(&e, &v, &vtx, yy, yy / 80.0, 80.0, cfg).unwrap();
+        for (cfg, dof) in [
+            (EvidenceCfg::default(), 0.0),
+            (EvidenceCfg::default(), 1.0),
+            (EvidenceCfg::uniform(1e-6), 0.0),
+            (EvidenceCfg::uniform(1e-6), 1.0),
+        ] {
+            let r = mackay_fixed_point(&e, &v, &vtx, yy, yy / 80.0, 80.0, dof, cfg).unwrap();
             assert!(r.converged);
             let ratio = r.lambda / r.alpha;
             let c: Vec<f64> = (0..3).map(|m| vtx[m] / (e[m] + ratio)).collect();
@@ -704,7 +738,7 @@ mod tests {
             let quad: f64 = (0..3).map(|m| c[m] * (2.0 * vtx[m] - e[m] * c[m])).sum();
             let sse = yy - quad;
             let lam = (r.gamma + 2.0 * cfg.lambda_1) / (norm2 + 2.0 * cfg.lambda_2);
-            let alp = (80.0 - r.gamma + 2.0 * cfg.alpha_1) / (sse + 2.0 * cfg.alpha_2);
+            let alp = (80.0 - dof - r.gamma + 2.0 * cfg.alpha_1) / (sse + 2.0 * cfg.alpha_2);
             assert!(
                 (lam - r.lambda).abs() <= 1e-9 * r.lambda,
                 "{lam} vs {}",
@@ -731,7 +765,7 @@ mod tests {
         let (e, v, vtx, yy) = inputs(&x, &y, 3);
         let (_, _, vtx_s, yy_s) = inputs(&x, &small, 3);
         let run = |vtx: &[f64], yy: f64, cfg| {
-            mackay_fixed_point(&e, &v, vtx, yy, yy / 200.0, 200.0, cfg).unwrap()
+            mackay_fixed_point(&e, &v, vtx, yy, yy / 200.0, 200.0, 1.0, cfg).unwrap()
         };
         let (a, b) = (
             run(&vtx, yy, EvidenceCfg::default()),
@@ -747,5 +781,49 @@ mod tests {
         }
         let skl = run(&vtx_s, yy_s, EvidenceCfg::uniform(1e-6));
         assert!((skl.alpha * 1e-8 - a.alpha).abs() > 0.5 * a.alpha);
+    }
+
+    /// PLAN 584 (M9-14): **each guard of the fixed point, both sides.**
+    /// Coefficients of 0 under `λ₂ = 0` (no cross-moment with the target):
+    /// `λ` takes the cap of `1e12` rather than `γ/0`, and a target that
+    /// moves with the features does not. A fit with no noise under `α₂ =
+    /// 0`: `α` is finite and at most `1e30` rather than `(n − γ)/0`, and a
+    /// noisy fit's is below `1e8`. Rows that leave the noise no degree of
+    /// freedom (`n − c − γ ≤ 0`): `α` keeps its start, `1/var(y)`, and the
+    /// caller reads that as no estimate; with one row more it moves.
+    #[test]
+    fn each_guard_of_the_fixed_point_holds_on_both_sides() {
+        let (x, y) = rows(80, 3, 1.0);
+        let (e, v, vtx, yy) = inputs(&x, &y, 3);
+        let ml2 = EvidenceCfg::default();
+        let zero = vec![0.0; 3];
+        let flat = mackay_fixed_point(&e, &v, &zero, yy, yy / 80.0, 80.0, 1.0, ml2).unwrap();
+        assert!(flat.lambda >= 1e12, "{}", flat.lambda);
+        let moving = mackay_fixed_point(&e, &v, &vtx, yy, yy / 80.0, 80.0, 1.0, ml2).unwrap();
+        assert!(moving.lambda < 1e6, "{}", moving.lambda);
+        // No noise: the target is the features' own combination.
+        let exact: Vec<f64> = (0..80)
+            .map(|i| (0..3).map(|a| (a as f64 - 1.0) * x[i * 3 + a]).sum())
+            .collect();
+        let (_, _, vtx_x, yy_x) = inputs(&x, &exact, 3);
+        let still = mackay_fixed_point(&e, &v, &vtx_x, yy_x, yy_x / 80.0, 80.0, 1.0, ml2).unwrap();
+        assert!(
+            still.alpha.is_finite() && still.alpha <= 1e30 && still.alpha > 1e8,
+            "{}",
+            still.alpha
+        );
+        assert!(moving.alpha < 1e8, "{}", moving.alpha);
+        // One row and a level: no degree of freedom left.
+        let (x2, y2) = rows(1, 3, 1.0);
+        let (e2, v2, vtx2, yy2) = inputs(&x2, &y2, 3);
+        let start = 1.0 / (yy2 + f64::EPSILON);
+        let few = mackay_fixed_point(&e2, &v2, &vtx2, yy2, yy2, 1.0, 1.0, ml2).unwrap();
+        assert!(1.0 - 1.0 - few.gamma <= 0.0, "{}", few.gamma);
+        assert_eq!(few.alpha, start);
+        let (x9, y9) = rows(9, 3, 1.0);
+        let (e9, v9, vtx9, yy9) = inputs(&x9, &y9, 3);
+        let enough = mackay_fixed_point(&e9, &v9, &vtx9, yy9, yy9 / 9.0, 9.0, 1.0, ml2).unwrap();
+        assert!(9.0 - 1.0 - enough.gamma > 0.0);
+        assert_ne!(enough.alpha, 1.0 / (yy9 / 9.0 + f64::EPSILON));
     }
 }
