@@ -4039,7 +4039,16 @@ impl Spec {
                     }
                 } else {
                     let bytes = rheon_core::Hawkes::state_bytes(nodes, u, *window_events);
-                    if bytes > cap {
+                    if bytes > cap && window_events.is_none() {
+                        // No window: the running sums alone, sized by the
+                        // targets and the decays.
+                        no.refuse(format!(
+                            "spec {name:?}: hawkes would hold {bytes} bytes in each group, past \
+                             max_state_bytes of {cap}: its running sums grow with the square of \
+                             its {nodes} targets and with its {u} decays. Give fewer targets or \
+                             decays, or raise max_state_bytes."
+                        ));
+                    } else if bytes > cap {
                         // One row of the window: its clock, weight, marks
                         // and excitation sums, 8 bytes each.
                         no.refuse(format!(
