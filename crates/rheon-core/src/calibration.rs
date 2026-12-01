@@ -356,7 +356,10 @@ pub struct Coverage {
 impl Serialize for Coverage {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let has_clock = self.clock_hac.is_some();
+        // A field after an absent one would take its place in the compact
+        // (positional) form: where `ratio` is written, every field before it
+        // is too.
+        let has_clock = self.clock_hac.is_some() || self.ratio;
         let emit_p = !self.p.is_empty() || has_clock;
         let emit_ring = !self.ring.is_empty() || has_clock;
         let emit_g = self.g.is_some() || has_clock;
