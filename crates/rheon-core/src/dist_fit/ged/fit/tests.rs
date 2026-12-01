@@ -1,3 +1,5 @@
+#![allow(clippy::needless_range_loop)] // matrix checks read by row and column index
+
 use super::super::ppf;
 use super::*;
 use crate::EwDiag;

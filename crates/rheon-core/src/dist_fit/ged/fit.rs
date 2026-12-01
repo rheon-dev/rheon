@@ -163,6 +163,7 @@ fn inv3(m: &Mat) -> Option<Mat> {
 /// `M x = b` on the free coordinates (the others held at 0), by Gaussian
 /// elimination with partial pivoting; `None` if a pivot vanishes or the
 /// answer is not finite.
+#[allow(clippy::needless_range_loop)] // row and column indices into a 3 x 4 tableau
 fn solve(m: &Mat, b: &[f64; 3], free: [bool; 3]) -> Option<[f64; 3]> {
     let idx: Vec<usize> = (0..3).filter(|&i| free[i]).collect();
     let k = idx.len();
@@ -179,7 +180,8 @@ fn solve(m: &Mat, b: &[f64; 3], free: [bool; 3]) -> Option<[f64; 3]> {
         .collect();
     for col in 0..k {
         let piv = (col..k).max_by(|&p, &q| a[p][col].abs().total_cmp(&a[q][col].abs()))?;
-        if !(a[piv][col].abs() > 0.0) {
+        let d = a[piv][col].abs();
+        if d.is_nan() || d <= 0.0 {
             return None;
         }
         a.swap(col, piv);
@@ -426,7 +428,7 @@ impl GedFit {
         let Some(st) = &self.fit else {
             return GedStatus::NotConverged;
         };
-        if !(w_sum > 0.0) || st.w_t < 0.5 * w_sum {
+        if w_sum.is_nan() || w_sum <= 0.0 || st.w_t < 0.5 * w_sum {
             return GedStatus::NotConverged;
         }
         let kish = self.w2 / w_sum;

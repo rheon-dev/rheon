@@ -20,7 +20,11 @@ CHI2_95_3 = 7.814727903251178  # scipy.stats.chi2.ppf(0.95, 3)
 def _fit(y: np.ndarray):
     df = pl.DataFrame({"y": y, "t": np.arange(len(y), dtype=float)})
     spec = rp.spec.dist_fit(
-        "m", targets=["y"], family="ged", quantiles=[0.05, 0.5], es_levels=[0.05],
+        "m",
+        targets=["y"],
+        family="ged",
+        quantiles=[0.05, 0.5],
+        es_levels=[0.05],
         half_life=float("inf"),
     )
     out = rp.ModelBank([spec]).fit_predict(df)["m"]
@@ -48,13 +52,17 @@ def test_an_identified_fit_is_within_the_bound_of_scipys_maximum(nu):
     ll_fit = _loglik(y, loc, sd, got_nu)
 
     def neg(theta):
-        l, ls, n_ = theta
+        loc_, ls, n_ = theta
         if n_ <= 0.55 or n_ > 200:
             return 1e300
-        return -_loglik(y, l, math.exp(ls), n_)
+        return -_loglik(y, loc_, math.exp(ls), n_)
 
-    res = optimize.minimize(neg, [loc, math.log(sd), got_nu], method="Nelder-Mead",
-                            options={"xatol": 1e-9, "fatol": 1e-9, "maxiter": 20000})
+    res = optimize.minimize(
+        neg,
+        [loc, math.log(sd), got_nu],
+        method="Nelder-Mead",
+        options={"xatol": 1e-9, "fatol": 1e-9, "maxiter": 20000},
+    )
     gain = 2.0 * (-res.fun - ll_fit)
     assert gain < 0.3 * bound, f"gain {gain:.3f} vs bound {bound:.3f}"
 
@@ -66,7 +74,11 @@ def test_a_regime_change_under_decay_withholds_the_fit_until_the_new_regime_carr
     y = np.concatenate([before, after])
     df = pl.DataFrame({"y": y, "t": np.arange(len(y), dtype=float)})
     spec = rp.spec.dist_fit(
-        "m", targets=["y"], family="ged", quantiles=[0.05, 0.5], es_levels=[0.05],
+        "m",
+        targets=["y"],
+        family="ged",
+        quantiles=[0.05, 0.5],
+        es_levels=[0.05],
         half_life=500.0,
     )
     out = rp.ModelBank([spec]).fit_predict(df)["m"]
@@ -110,13 +122,17 @@ def test_over_seeds_an_identified_fit_is_never_beyond_three_times_the_bound(nu):
             continue
         ll_fit = _loglik(y, loc, sd, got_nu)
 
-        def neg(theta):
-            l, ls, n_ = theta
+        def neg(theta, y=y):
+            loc_, ls, n_ = theta
             if n_ <= 0.55 or n_ > 200:
                 return 1e300
-            return -_loglik(y, l, math.exp(ls), n_)
+            return -_loglik(y, loc_, math.exp(ls), n_)
 
-        res = optimize.minimize(neg, [loc, math.log(sd), got_nu], method="Nelder-Mead",
-                                options={"xatol": 1e-9, "fatol": 1e-9, "maxiter": 20000})
+        res = optimize.minimize(
+            neg,
+            [loc, math.log(sd), got_nu],
+            method="Nelder-Mead",
+            options={"xatol": 1e-9, "fatol": 1e-9, "maxiter": 20000},
+        )
         gain = 2.0 * (-res.fun - ll_fit)
         assert gain < 3.0 * CHI2_95_3, f"seed {seed}: gain {gain:.3f}"
