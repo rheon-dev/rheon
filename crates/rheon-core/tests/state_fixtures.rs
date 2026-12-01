@@ -1796,7 +1796,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 314] = [
+    const FORMS: [(&str, &[&str]); 318] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2581,6 +2581,23 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             &["model", "DistFit", "ged", "0", "fit", "w_t"],
         ),
         ("dist_fit_ged", &["model", "DistFit", "ged", "1", "w2"]),
+        // PLAN 558: the GED fit after a re-anchor: the anchor and trusted sums.
+        (
+            "dist_fit_ged_reanchored",
+            &["model", "DistFit", "ged", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_ged_reanchored",
+            &["model", "DistFit", "ged", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_ged_reanchored",
+            &["model", "DistFit", "ged", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_ged_reanchored",
+            &["model", "DistFit", "ged", "0", "fit", "w_t"],
+        ),
         // PLAN 558: Johnson's SU: a started target's fit, its information,
         // anchor and trusted sums; a late target's moments.
         (
@@ -5340,4 +5357,31 @@ fn dist_fit_second_target_joins_late_and_the_t_place_is_empty() {
     let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
     let fit = at(&v, &["model", "DistFit", "t", "1", "fit"]).expect("the second target's fit");
     assert!(fit.is_nil(), "dist_fit_t: the second target has started");
+}
+
+/// The GED fixture taken after a re-anchor holds that form: each target's
+/// anchor is off the start's shape (`ν = 2`, where the start puts it), so the
+/// trusted sums restarted at a moved fit, and its trusted weight is under
+/// the target's whole weight.
+#[test]
+fn dist_fit_ged_reanchored_holds_a_moved_anchor() {
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dist_fit_ged_reanchored")
+        .expect("dist_fit_ged_reanchored");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    for j in ["0", "1"] {
+        let anchor = at(&v, &["model", "DistFit", "ged", j, "fit", "anchor"])
+            .and_then(rmpv::Value::as_array)
+            .expect("a started fit's anchor");
+        let nu = anchor[2].as_f64().expect("the anchor's shape");
+        assert!(nu != 2.0, "target {j}: the anchor is the start's");
+        let w_t = at(&v, &["model", "DistFit", "ged", j, "fit", "w_t"])
+            .and_then(rmpv::Value::as_f64)
+            .expect("the trusted weight");
+        let w = at(&v, &["model", "DistFit", "fit", j, "w_sum"])
+            .and_then(rmpv::Value::as_f64)
+            .expect("the target's weight");
+        assert!(w_t < w, "target {j}: trusted {w_t} of {w}");
+    }
 }

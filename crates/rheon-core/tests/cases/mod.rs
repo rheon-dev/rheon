@@ -5501,6 +5501,19 @@ pub fn all() -> Vec<Case> {
             Targets::JoiningFrom(2, 50),
             60
         ),
+        // PLAN 558: the GED fit after a re-anchor: two trending targets move
+        // the fit past its trust radius, so the anchor and the trusted sums
+        // were restarted at a fit off the start's (the form the decoded check
+        // below the fixtures holds).
+        case!(
+            "dist_fit_ged_reanchored",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_ged_cfg(None)).unwrap(),
+            0,
+            Targets::Trending(2),
+            80
+        ),
         // PLAN 558: Johnson's SU, the first target started (its four
         // parameters, the expected information at them, the anchor and the
         // trusted sums), the second joined late and still on its moments.
