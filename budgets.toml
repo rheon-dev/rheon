@@ -303,7 +303,7 @@ budget = 3224700
 
 [instructions.garch]
 what = "garch, one series after its start: AnyModel::step_into, into one kept Step, a 3 x 3 step a row; its budget is CI's first count (locally 1,735,679)"
-budget = 4445008
+budget = 4255019
 
 [instructions.pca]
 what = "pca, one component of 20 features by the incremental SVD: AnyModel::step_into, into one kept Step, a few Jacobi sweeps over 3 rows of 20 a row; its budget is CI's first count"
@@ -319,7 +319,7 @@ budget = 13984078
 
 [instructions.dcc_margins]
 what = "dcc, three series through GARCH margins, the asymmetric model learned after both starts: AnyModel::step_into, three GARCH steps and the correlation's a row; its budget is CI's first count"
-budget = 26919702
+budget = 26293935
 
 [instructions.realized]
 what = "realized, two series under a decay with Lee and Mykland's window of 100: AnyModel::step_into, into one kept Step, seven compensated sums and a ring a series a row; its budget is CI's first count"
@@ -370,7 +370,7 @@ budget = 3116419
 
 [instructions.sarima]
 what = "sarima, an ARMA(1,1) with a seasonal ARMA(1,1) at a season of 24, no features, after its start: AnyModel::step_into, into one kept Step, its lags' rings and a step of the 4 x 4 information and the parameters a row; its budget is CI's first count"
-budget = 34117243
+budget = 13919945
 
 [instructions.audit_continuous]
 what = "audit, one continuous column, 256 counters: AnyModel::step_into, into one kept Step, past the cap on nearly every row"
@@ -2893,3 +2893,68 @@ key = "instructions.window_ewm_sum_groups10k"
 version = "1.6.0"
 reason = "-81.3% since 1.5.0 (11,867,155 -> 2,215,124), a gain: a chunk's formulas that are bare operators no longer run a lazy plan, an input column without nulls is read where it lies, and an operator's values are handed to Polars as the list itself (task 432)"
 changelog = "Window operators: a chunk's formulas that are bare operators no longer"
+
+# 2.1.0's sign-offs: CI's Linux counts at 349919d2 against 2.0.0's
+# budgets-baseline.json, each move traced on macOS arm64 by the measured
+# block's retired instructions (proc_pid_rusage, the minimum of three or
+# more fresh setups, load 3 to 8) at the first-parent merges since 2.0.0.
+
+[[signoff]]
+key = "instructions.hmm"
+version = "2.1.0"
+reason = "+18.2% since 2.0.0 (6,764,026 -> 7,993,102), the price of the stabilized prior (rule 5's twenty-second exception, the user's decision of 2026-11-20): under full and diag each state forgets its covariance toward a stabilized prior, which recovers a returning regime the decaying ridge lost and ends three NaN faults. arm64: 6,218,816 -> 7,396,883 a block (+18.9%), of which the merge ea67e9d6 (hmm's stabilized forgetting) +14.7% (6,271,819 -> 7,195,883) and a287dd58 (REG-7 and COV-4, the guards for a history the decay all but forgot) +1.4%; 9de0b5c0 (the factor cache keeps its slots) took back 79 a row. No further bit-identical recovery found"
+changelog = "`hmm`'s stabilized prior costs time under"
+
+[[signoff]]
+key = "instructions.sgd"
+version = "2.1.0"
+reason = "+10.3% since 2.0.0 (2,438,026 -> 2,689,026), each step the price of a fix: 1c53d7838 (review C1, rule 5's twenty-third exception: each row read in the stream's own unit of weight, one row's weight of history kept, so a step after a gap is bounded) +1.4% on arm64; the 578g batch (AdaGrad sums bounded below the largest double, Kish sums at a power of two of their own) +1.3%; a287dd58 (REG-7 and COV-4) +1.9%; the rest after it +1.2%, where the variants' cost was recovered at 9131c7ca. arm64 2,432,316 -> 2,575,069 (+5.9%); CI's x86-64 count, which runs the AVX2 lanes at 20 features, moved further. Hoisting the history's share out of the standardizing loop saved 7 instructions a row (0.27%) on arm64 and nothing on the lanes, so it was not kept"
+changelog = "`sgd` and `pa` with `standardize` pay a division a row"
+
+[[signoff]]
+key = "instructions.bank_seqtest"
+version = "2.1.0"
+reason = "+12.6% since 2.0.0 (2,051,352 -> 2,310,674), each a few instructions a row of the cheapest model, whose step is the smallest share of a bank row, each entered with its [[raised]] entry: a row of weight 0 counting in no clock (PLAN 539, 3c410d0d) +4.3%; the step check's bound on the time the clock's caps remove (CLOCK-1, STRM-1, 4088cafa) +3.1%; the target-weight field (73665942), vector_ar and the fixed-lag smoother, ets (cc4c8b74), the hawkes window fix (beb638f5) and 559 (16200192), +3.2% together; the per-group step-back policy (b975c3ec) +2.4%. arm64 2,076,616 -> 2,312,952 (+11.4%)"
+changelog = "The bank pays under 1% a row for each of the target-weight field"
+
+[[signoff]]
+key = "instructions.bank_seqtest_groups"
+version = "2.1.0"
+reason = "+11.3% since 2.0.0 (9,652,503 -> 10,741,928), the same per-row bank work as bank_seqtest's sign-off over 10 groups: a row of weight 0 counting in no clock (3c410d0d) +3.1%; the merges 49-61 of 9dc4d2ec's line (the smoother checks, vector_ar's arms, ewridge's solve counter) and the target-weight field (73665942) +6.0%; the per-group step-back policy (b975c3ec) +2.3%. arm64 9,454,534 -> 10,385,587 (+9.8%)"
+changelog = "The per-group step-back policy costs the bank about 2% a row"
+
+[[signoff]]
+key = "instructions.ewridge_k20"
+version = "2.1.0"
+reason = "-12.0% since 2.0.0 (6,652,730 -> 5,851,575), a gain: the merge 79581902 (task 479), a Cholesky factorization of 13 to 64 features by a column loop of its own, faer's bits without its dispatch and scratch, -7.5% on arm64 (5,945,481 -> 5,497,877); the merge 9131c7ca (5d17e53d, the solve's rarer paths out of line) -6.8% (5,737,316 -> 5,348,798). arm64 5,945,826 -> 5,299,306 (-10.9%)"
+changelog = "A Cholesky factorization of 13 to 64 features is computed by a loop of"
+
+[[signoff]]
+key = "instructions.ewridge_k200"
+version = "2.1.0"
+reason = "-11.7% since 2.0.0 (296,919,537 -> 262,246,640), a gain: the merge 9131c7ca (5d17e53d), which keeps the solve's rarer paths (the evidence, a prior, bounds) in functions of their own, -9.4% on arm64 (293.0 -> 265.5 million). arm64 291.3 -> 265.5 million (-8.9%)"
+changelog = "Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and"
+
+[[signoff]]
+key = "instructions.ew_class"
+version = "2.1.0"
+reason = "-10.3% since 2.0.0 (41,606,252 -> 37,333,252), a gain: the merge 79581902 (task 479), a Cholesky factorization of 13 to 64 features by a column loop of its own, faer's bits without its dispatch and scratch: arm64 38,785,907 -> 32,324,906 (-16.7%) there, 32,666,907 now"
+changelog = "A Cholesky factorization of 13 to 64 features is computed by a loop of"
+
+[[signoff]]
+key = "instructions.corrchange_window_w100"
+version = "2.1.0"
+reason = "-16.0% since 2.0.0 (15,114,775 -> 12,695,503), a gain: the merge 9131c7ca (5d17e53d): a window's permutation reads its row indices in place where a block is one row, and the work buffers are kept between windows, not cleared and zeroed; arm64 13,902,469 -> 11,114,605 (-20.1%) there, 13,576,828 -> 11,114,605 since 2.0.0"
+changelog = "Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and"
+
+[[signoff]]
+key = "instructions.window_ewm_mean_w10k"
+version = "2.1.0"
+reason = "-19.8% since 2.0.0 (2,182,947 -> 1,751,470), a gain: the merge 9131c7ca (5d17e53d), a one-operator windowed mean runs a plain block's loop specialized to its kernel; arm64 2,014,816 -> 1,627,839 (-19.2%) there, 1,923,046 -> 1,543,435 since 2.0.0"
+changelog = "Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and"
+
+[[signoff]]
+key = "instructions.window_ewm_sum_w10k"
+version = "2.1.0"
+reason = "-27.1% since 2.0.0 (1,539,704 -> 1,122,342), a gain: the merge 9131c7ca (5d17e53d), a one-operator windowed sum runs a backward queue loop specialized to its kernel and its accumulator's width; arm64 1,409,875 -> 986,755 (-30.0%) there, 1,393,864 -> 961,700 since 2.0.0"
+changelog = "Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and"

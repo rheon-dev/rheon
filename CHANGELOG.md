@@ -3576,6 +3576,20 @@ model that only the new build has is listed as an addition and passes.
 
 ### Performance
 
+- **Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and
+  a windowed `ewm_mean` or `ewm_sum` take 9% to 31% fewer instructions a
+  row.** `ewridge`'s solve keeps its rarer paths (the evidence, a prior,
+  bounds) in functions of their own; `corrchange` permutes a window's row
+  indices in place where a block is one row, and keeps its work buffers
+  between windows; a one-operator windowed mean or sum runs a loop
+  specialized to its kernel. Each output is unchanged to the bit. On macOS
+  arm64 (release, each case's measured block of 1,000 rows after its
+  warm-up, instructions retired from `proc_pid_rusage`, the minimum of
+  three fresh setups, load 4 to 6), 2.0.0 against now: `ewridge` at 200
+  features 291.3 to 265.5 million (0.91), `corrchange` window over 100 rows
+  13.58 to 11.11 million (0.82), the windowed mean 1.92 to 1.54 million
+  (0.80), the windowed sum 1.39 to 0.96 million (0.69).
+
 - **`sarima` at estimated parameters allocates nothing a row after its
   start.** Each row formed the parameters and their Jacobian from the
   unconstrained coordinates twice (before the step and after it, each
