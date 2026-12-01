@@ -200,9 +200,10 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                 e.ensure_work();
                 e.learn_scales(&x, lam, w);
                 let pen = e.work.pen.clone();
+                let hold = c.ridge * c.ridge / (c.ridge + g[0]);
                 let held = |p: &[f64]| -> Vec<f64> {
                     let mut p = p.to_vec();
-                    p[0] += c.ridge;
+                    p[0] += hold;
                     p
                 };
                 let was = full(&g, 3, &held(&e.work.pen_before));
@@ -424,7 +425,7 @@ fn runaways(seeds: std::ops::Range<u64>, default: bool) -> Vec<(usize, usize, u6
 const ESSENTIAL_SEEDS: std::ops::Range<u64> = 0..8;
 const MEASURED_NO_REFIT_8: [usize; 7] = [0, 1, 0, 0, 0, 4, 4];
 const MEASURED_DEFAULT_8: [usize; 7] = [3, 3, 2, 2, 3, 6, 3];
-const MEASURED_NO_REFIT_100: [usize; 7] = [2, 14, 0, 8, 13, 33, 52];
+const MEASURED_NO_REFIT_100: [usize; 7] = [2, 14, 0, 8, 14, 33, 53];
 const MEASURED_DEFAULT_100: [usize; 7] = [23, 34, 26, 29, 28, 42, 43];
 
 fn hold_runaways(seeds: std::ops::Range<u64>, default: bool, measured: [usize; 7]) {

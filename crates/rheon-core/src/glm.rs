@@ -38,8 +38,10 @@
 //! level as well as its spread, so centre a feature far from 0.
 //!
 //! The penalty moves with the features' mean squares, so before a row is
-//! scored the fit before it is re-solved at the penalty `P_t` its features
-//! set: `(λG_{t−1} + P_t + H) β' = (λG_{t−1} + P_{t−1} + H) β_{t−1}`, `H`
+//! scored under the log and logit links the fit before it is re-solved at
+//! the penalty `P_t` its features set (the inverse and power links take the
+//! penalty as a pull to the fit before, a pull toward 0 being one toward no
+//! mean): `(λG_{t−1} + P_t + H) β' = (λG_{t−1} + P_{t−1} + H) β_{t−1}`, `H`
 //! the intercept held by `R` toward where it stands, and the row takes its
 //! step from `β'` (its prediction is the fit before, `β_{t−1}`'s, as
 //! [`OnlineModel::predict`] gives it). A slope fitted while its feature
@@ -870,6 +872,19 @@ fn solve_ridged(
     x.iter().all(|v| v.is_finite())
 }
 
+/// The hold on the intercept in [`Glm::rescale`], `H = R²/(R + G₀₀)`, `G₀₀`
+/// the rows' information on it as the decay leaves it: `R` pseudo-rows
+/// where no row informs the intercept (a history decayed to nothing, whose
+/// subnormal sums would otherwise decide it), and a share `H/(G₀₀ + H)` of
+/// about `(R/G₀₀)²` once they do, so the re-solve keeps the level as the
+/// objective at the new penalty does. A constant `R` held a share `R/G₀₀`
+/// toward past fits on every row, and a glm 2,000 rows into a stream sat
+/// 6% further from its batch fit.
+#[inline]
+fn intercept_hold(ridge: f64, g00: f64) -> f64 {
+    ridge * ridge / (ridge + g00.max(0.0))
+}
+
 /// The mean a fit at `η` predicts, `None` where the link gives none: the
 /// inverse and power links at `η ≤ 0`, and the log link at `|η|` at or past
 /// [`crate::family::ETA_CLIP`] (review 584, M10-15). The log link's mean is
@@ -1292,8 +1307,8 @@ impl Glm {
     /// scored (the module docs, *The penalty*): where the row's features
     /// moved the mean squares from `P` to `P'`, `(λG + P' + H) β' = (λG + P
     /// + H) β`, that is `β' = β − (λG + P' + H)⁻¹ (P' − P) β`, `G` already
-    /// decayed and `H` the intercept held by `R` toward where it stands (as
-    /// [`solve_held`] holds it). So a penalty that has grown pulls its share
+    /// decayed and `H` the intercept held toward where it stands by
+    /// [`intercept_hold`]: `R` where no row informs it, fading as they do. So a penalty that has grown pulls its share
     /// toward 0, as the objective at `P'` asks, before the row is scored: a
     /// slope fitted while its feature had shown only small values is not
     /// carried, at the size that small penalty allowed, onto the first row
@@ -1324,7 +1339,7 @@ impl Glm {
             return false;
         }
         if cfg.fit_intercept {
-            work.pen[0] = cfg.ridge;
+            work.pen[0] = intercept_hold(cfg.ridge, gram[j][0]);
         }
         let solved = solve_ridged(&gram[j], &work.pen, &work.s, k, &mut work.l, &mut work.d);
         if cfg.fit_intercept {
@@ -2113,7 +2128,11 @@ impl OnlineModel for Glm {
             // at the penalty the row's features set (after its prediction,
             // which is the fit before the row's update).
             let exact = !fam.link.defined_at_zero() && self.refit.get(j).is_none_or(|r| r.done);
-            let eta = if !exact && self.rescale(j) {
+            // Under the inverse and power links a penalty's pull toward 0
+            // is a pull toward no mean (`η = 0`): their steps take the
+            // penalty as a pull to the fit before, so the fit is not
+            // re-solved at a moved penalty.
+            let eta = if !exact && fam.link.defined_at_zero() && self.rescale(j) {
                 dot_aug(&self.beta[j], x, self.cfg.fit_intercept)
             } else {
                 eta

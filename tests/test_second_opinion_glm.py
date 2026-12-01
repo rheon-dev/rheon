@@ -584,11 +584,12 @@ class Penalty:
 def resolve(G: np.ndarray, before: np.ndarray, now: np.ndarray, b: np.ndarray) -> np.ndarray:
     """The fit before a row re-solved at the penalty its features set
     (review 584): ``(G + P' + H) b' = (G + P + H) b``, ``H`` the intercept
-    held by ``R = 1`` toward where it stands, by ``np.linalg.solve``."""
+    held toward where it stands by ``R²/(R + G₀₀)`` at ``R = 1``, by
+    ``np.linalg.solve``."""
     if not np.any((now - before) @ b):
         return b
     H = np.zeros_like(G)
-    H[0, 0] = 1.0
+    H[0, 0] = 1.0 / (1.0 + G[0, 0])
     return np.linalg.solve(G + now + H, (G + before + H) @ b)
 
 

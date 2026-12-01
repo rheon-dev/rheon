@@ -188,7 +188,7 @@ fn glm_1_the_trapezoid_rule_holds_on_non_quadratic_deviances() {
 /// H (β_{t−1} − β') + w W z x̃`, `h_t = (G_t + P_t) β_t` (`P_t` the penalty's diagonal at row
 /// `t`, which moves with the features' mean squares, the row scored at the
 /// fit re-solved at `P_t`, `(λ G_{t−1} + P_t + H) β' = (λ G_{t−1} + P_{t−1}
-/// + H) β_{t−1}`, `H` the intercept held by `R`, which adds `H (β_{t−1} −
+/// + H) β_{t−1}`, `H` the intercept held by `R²/(R + λG₀₀)`, which adds `H (β_{t−1} −
 /// β')`; review 584): proximal terms pulling to the past fits, which
 /// vanish as the fit stops moving, while a move of the penalty itself
 /// pulls toward 0 as the objective at `P_t` does. The identity, row by row, to 1e-10 of
@@ -232,9 +232,11 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
         let pen = m.work.pen.clone();
         // The row is scored at the fit re-solved at its own penalty.
         let g_lam: Vec<f64> = g0.iter().map(|v| lam * v).collect();
+        let r = m.cfg.ridge;
+        let hold = r * r / (r + g_lam[0]);
         let held = |p: &[f64]| -> Vec<f64> {
             let mut p = p.to_vec();
-            p[0] += m.cfg.ridge;
+            p[0] += hold;
             p
         };
         let scored = if (0..k).any(|t| (pen[t] - pen0[t]) * b0[t] != 0.0) {
@@ -252,12 +254,12 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
         let size = h.iter().chain(&h0).fold(1.0_f64, |s, v| s.max(v.abs()));
         for t in 0..k {
             let score = w * wk.w * wk.z * xt[t];
-            let hold = if t == 0 {
-                m.cfg.ridge * (b0[0] - scored[0])
+            let pull = if t == 0 {
+                hold * (b0[0] - scored[0])
             } else {
                 0.0
             };
-            let want = lam * h0[t] + (1.0 - lam) * pen0[t] * b0[t] + hold + score;
+            let want = lam * h0[t] + (1.0 - lam) * pen0[t] * b0[t] + pull + score;
             assert!(
                 (h[t] - want).abs() <= 1e-10 * size,
                 "row {i}: {} vs {want}",

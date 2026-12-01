@@ -79,8 +79,9 @@ model that only the new build has is listed as an addition and passes.
   more than 1/16 of its coefficient and, under the log and logit links,
   each row's `η` to a quarter of a unit (16 rows of zeros committed and
   stayed 5 to 7 SEs off); its plateau is read from the decay, and a check
-  that does not commit installs its fit. Before a row is scored, the fit is
-  re-solved at the penalty its features set, so a slope fitted on a
+  that does not commit installs its fit. Before a row is scored under the
+  log and logit links, the fit is re-solved at the penalty its features
+  set, so a slope fitted on a
   feature's small first draws is not carried onto its first draw of
   ordinary size (no refit and no cap: 138 SEs off on a 300-row stream, now
   under 6). A log-link mean past the clip of `±30` is withheld as

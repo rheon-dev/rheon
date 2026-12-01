@@ -155,7 +155,8 @@ fn max_gap(a: &[f64], b: &[f64]) -> f64 {
 /// h_t`, `h_t = h_{t−1} + H (β_{t−1} − β') + w W z x̃`, at the penalty
 /// `P_t` of the row's own features (the module docs): the row scored at
 /// `β'`, `(G_{t−1} + P_t + H) β' = (G_{t−1} + P_{t−1} + H) β_{t−1}`, the fit
-/// before it re-solved at that penalty, `H` the intercept held by `R`. Checked row by
+/// before it re-solved at that penalty, `H` the intercept held by `R²/(R +
+/// G₀₀)`. Checked row by
 /// row against that sums form written longhand with the oracle's LU, `P_t`
 /// 0 on the intercept and `R` times each feature's running mean square on
 /// its slope, replayed from the rows, a capped row resetting `h` to `(G +
@@ -195,16 +196,17 @@ fn the_increment_form_is_the_sums_form() {
             }
             if (0..k).any(|i| (pen[i] - pen_before[i]) * b[i] != 0.0) {
                 // `(G + P' + H) β' = (G + P + H) β = h + H β`, `H` the
-                // intercept held by `R`; then `h = (G + P') β'`.
+                // intercept held by `R²/(R + G₀₀)`; then `h = (G + P') β'`.
+                let hold = c.ridge * c.ridge / (c.ridge + g[0]);
                 let mut a = g.clone();
                 for i in 0..k {
                     a[i * k + i] += pen[i];
                 }
-                a[0] += c.ridge;
+                a[0] += hold;
                 let mut rhs = h.clone();
-                rhs[0] += c.ridge * b[0];
+                rhs[0] += hold * b[0];
                 let nb = oracle::solve(&a, &rhs);
-                h[0] += c.ridge * (b[0] - nb[0]);
+                h[0] += hold * (b[0] - nb[0]);
                 b = nb;
             }
             let xt: Vec<f64> = std::iter::once(1.0).chain(x.iter().copied()).collect();
