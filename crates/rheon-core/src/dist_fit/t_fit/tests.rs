@@ -206,12 +206,11 @@ fn the_start_waits_for_a_variance_and_its_precision() {
     assert_eq!(th[2], 0.0);
     let (loc, scale) = (m.fit[0].mean(0), m.fit[0].var(0).sqrt());
     assert!((th[0] - loc).abs() < 1e-15 && (libm::exp(th[1]) - scale).abs() < 1e-15);
-    let s = m.predict(&[], 1.0);
-    assert!(
-        s.pred[0].is_finite(),
-        "converged at the start: {:?}",
-        m.withheld(0)
-    );
+    // The start is the anchor with no trusted rows: not converged until the
+    // rows learned since hold half the weight.
+    let st = m.t[0].fit.as_ref().unwrap();
+    assert_eq!((st.anchor, st.w_t), (th, 0.0));
+    assert_eq!(m.withheld(0), Some(DistWithheld::NotConverged));
 }
 
 /// The moment start against its definition on a heavy-tailed stream: the
@@ -387,6 +386,11 @@ fn a_zero_weight_row_learns_nothing() {
             assert_eq!(a.t[j].theta(), m.t[j].theta());
             assert_eq!(a.t[j].c4.to_bits(), m.t[j].c4.to_bits());
             assert_eq!(a.t[j].w2.to_bits(), (m.t[j].w2 * (lam * lam)).to_bits());
+            if let (Some(x), Some(y)) = (&a.t[j].fit, &m.t[j].fit) {
+                assert_eq!(x.anchor, y.anchor);
+                assert_eq!(x.w_t.to_bits(), (y.w_t * lam).to_bits());
+                assert_eq!(x.g_t, y.g_t.map(|v| v * lam));
+            }
         }
         assert_eq!(a.n_eff(), m.n_eff() * lam);
     }
@@ -442,34 +446,194 @@ fn a_state_of_the_wrong_shape_is_refused() {
     let mut bad = m.clone();
     bad.t[0].fit.as_mut().unwrap().theta[2] = 1.5;
     assert!(DistFit::restore(&bad.state()).is_err());
+    let mut bad = m.clone();
+    bad.t[0].fit.as_mut().unwrap().w_t = -1.0;
+    assert!(DistFit::restore(&bad.state()).is_err());
     assert!(DistFit::restore(&m.state()).is_ok());
 }
 
-/// The surrogate's gradient, kept with bounded state, against the exact
-/// gradient of the whole weighted likelihood at the fit: the two agree to
-/// within a small part of the noise on a long stream.
+/// Learn `ys` at unit weights under the half-life `hl`, keeping the index
+/// of the first row the trusted sums hold (the row after their last
+/// restart: a re-anchor restarts them after taking its row).
+fn fit_tracking(ys: &[f64], hl: f64) -> (DistFit, usize) {
+    let mut m = DistFit::new(cfg(hl)).unwrap();
+    let mut first = 0;
+    for (i, &y) in ys.iter().enumerate() {
+        m.step(&[], &[Some(y)], 1.0, 1.0);
+        if m.t[0].fit.as_ref().is_some_and(|f| f.w_t == 0.0) {
+            first = i + 1;
+        }
+    }
+    (m, first)
+}
+
+/// The trusted gradient, kept with bounded state, against the exact score
+/// of the trusted rows at the fit, with and without decay, on a light tail
+/// and on a heavy one whose fit moves far from the start's normal tail: each
+/// coordinate within the noise of that sum, `√([W_T I]_kk)`.
 #[test]
-fn the_surrogate_gradient_tracks_the_exact_one() {
-    let hl = 2000.0;
-    let ys = t_rows(12_000, 31, 4, -1.0, 2.0);
+fn the_trusted_gradient_tracks_the_exact_one() {
+    for (nu, hl) in [
+        (4, f64::INFINITY),
+        (4, 2000.0),
+        (2, f64::INFINITY),
+        (0, 1000.0),
+    ] {
+        let ys = t_rows(6_000, 31, nu, -1.0, 2.0);
+        let (m, first) = fit_tracking(&ys, hl);
+        let st = m.t[0].fit.as_ref().unwrap();
+        let lam = Decay::Halflife(hl).factor(1.0);
+        let n = ys.len();
+        let rows: Vec<(f64, f64)> = (first..n)
+            .map(|i| (ys[i], lam.powi((n - 1 - i) as i32)))
+            .collect();
+        let (g, _) = exact_gradient(&rows, &st.theta);
+        let w_t: f64 = rows.iter().map(|r| r.1).sum();
+        assert!(
+            (w_t - st.w_t).abs() < 1e-9 * w_t,
+            "nu {nu} hl {hl}: W_T {} vs {w_t}",
+            st.w_t
+        );
+        let info = full(&info_at(st.w_t, &st.theta));
+        for k in 0..3 {
+            let noise = info[k][k].sqrt();
+            assert!(
+                (st.g_t[k] - g[k]).abs() < noise,
+                "nu {nu} hl {hl}, coordinate {k}: tracked {} vs exact {} (noise {noise})",
+                st.g_t[k],
+                g[k]
+            );
+        }
+    }
+}
+
+/// A fitted t state, its trusted sums replaced: the guard's two conditions
+/// read from each side.
+fn fitted(hl: f64) -> (DistFit, f64) {
+    let ys = t_rows(4_000, 41, 4, 0.0, 1.0);
     let mut m = DistFit::new(cfg(hl)).unwrap();
     for &y in &ys {
         m.step(&[], &[Some(y)], 1.0, 1.0);
     }
-    let st = m.t[0].fit.as_ref().unwrap();
-    let lam = Decay::Halflife(hl).factor(1.0);
-    let n = ys.len();
-    let rows: Vec<(f64, f64)> = ys
-        .iter()
-        .enumerate()
-        .map(|(i, &y)| (y, lam.powi((n - 1 - i) as i32)))
-        .collect();
-    let (g, h) = exact_gradient(&rows, &st.theta);
-    let gap = [0, 1, 2].map(|k| st.grad[k] - g[k]);
-    let step = chol_solve(&full(&h), &gap, [true; 3]).unwrap();
-    let dec: f64 = (0..3).map(|k| step[k] * gap[k]).sum();
-    let w: f64 = rows.iter().map(|r| r.1).sum();
-    let w2: f64 = rows.iter().map(|r| r.1 * r.1).sum();
-    // Measured 0.0022 against a noise scale of 0.51.
-    assert!(dec < 0.05 * w2 / w, "{dec}");
+    let w = m.fit[0].n_eff();
+    (m, w)
+}
+
+#[test]
+fn the_trusted_share_must_be_at_least_a_half() {
+    let (m, w) = fitted(f64::INFINITY);
+    let mut t = m.t[0].clone();
+    let st = t.fit.as_mut().unwrap();
+    st.g_t = [0.0; 3];
+    st.w_t = 0.5 * w;
+    assert_ne!(t.status(w, false), TStatus::NotConverged);
+    let st = t.fit.as_mut().unwrap();
+    st.w_t = 0.5 * w * (1.0 - 1e-12);
+    assert_eq!(t.status(w, false), TStatus::NotConverged);
+}
+
+#[test]
+fn the_decrement_is_read_against_the_noise_bound_from_each_side() {
+    let (m, w) = fitted(2000.0);
+    let mut t = m.t[0].clone();
+    let w2 = t.w2;
+    let st = t.fit.as_mut().unwrap();
+    st.w_t = w;
+    // A gradient along the scale alone: `(W/W_T²) g² / I_ss` at the bound
+    // `χ²₃(0.95) Σω²/W` (the tail is off its bound here, so `p = 3`).
+    assert!(st.theta[2] > 0.0);
+    let i = info_at(1.0, &st.theta);
+    let inv_ss = i[5] / (i[3] * i[5] - i[4] * i[4]);
+    let at = (CHI2_95[2] * w2 / w * w / inv_ss).sqrt();
+    st.g_t = [0.0, at * (1.0 - 1e-9), 0.0];
+    assert_ne!(t.status(w, false), TStatus::NotConverged);
+    t.fit.as_mut().unwrap().g_t = [0.0, at * (1.0 + 1e-9), 0.0];
+    assert_eq!(t.status(w, false), TStatus::NotConverged);
+}
+
+/// A move beyond the trust radius re-anchors: the anchor is the fit and the
+/// sums restart from nothing.
+#[test]
+fn a_fit_that_moves_far_from_its_anchor_re_anchors_and_zeroes_the_trusted_sums() {
+    let (mut m, _) = fitted(f64::INFINITY);
+    let before = m.t[0].fit.clone().unwrap();
+    assert!(before.w_t > 0.0);
+    // A heavy row far in the tail moves the fit beyond the trust radius.
+    m.step(&[], &[Some(200.0)], 1.0, 1e3);
+    let after = m.t[0].fit.clone().unwrap();
+    assert_ne!(after.theta, before.theta);
+    assert_eq!(after.anchor, after.theta, "the anchor moved to the fit");
+    assert_eq!((after.w_t, after.g_t, after.c_t), (0.0, [0.0; 3], [0.0; 6]));
+    assert_eq!(m.withheld(0), Some(DistWithheld::NotConverged));
+}
+
+/// Where a row's update is stationary, the first-order condition's location
+/// score is the row's own: the score a stalled row takes is that score's
+/// extension.
+#[test]
+fn a_stationary_rows_first_order_location_score_is_its_own() {
+    let (m, w) = fitted(f64::INFINITY);
+    let mut t = m.t[0].clone();
+    let before = t.fit.clone().unwrap();
+    let y = before.theta[0] + 2.5 * libm::exp(before.theta[1]);
+    t.learn(y, 1.0, w, false);
+    let after = t.fit.clone().unwrap();
+    let d = [0, 1, 2].map(|k| after.theta[k] - before.theta[k]);
+    let prior = full(&info_at(w, &before.theta));
+    let pull = trusted::first_order_location(&prior, &d, 1.0);
+    let own = eval(y, &after.theta).unwrap().g[0];
+    // The row stops where a further step gains under `10⁻¹⁵ w`, so the two
+    // agree to a hundred-thousandth of one row's noise, `√I_μμ`.
+    let one_row = info_at(1.0, &after.theta)[0].sqrt();
+    assert!(
+        (pull - own).abs() <= 1e-5 * one_row,
+        "prior's pull {pull} vs the row's score {own} (one row's noise {one_row})"
+    );
+}
+
+/// Over seeds and streams the exact decrement is hard on (a Cauchy tail, a
+/// regime change under decay, a tail that thickens), a fit the guard calls
+/// converged is never beyond three times the noise bound by the exact
+/// decrement of every learned row; the surrogate it replaced was, on the
+/// Cauchy streams.
+#[test]
+#[ignore = "extended: the exact decrement over every row at each check"]
+fn a_converged_fit_is_never_beyond_three_times_the_bound() {
+    let streams: [(u32, f64, bool); 3] = [
+        (1, f64::INFINITY, false),
+        (4, 500.0, true),
+        (1, 1000.0, false),
+    ];
+    for (nu, hl, regime) in streams {
+        for seed in 0..3 {
+            let mut r = Lcg(500 + seed);
+            let n = 2_000;
+            let ys: Vec<f64> = (0..n)
+                .map(|i| {
+                    if regime && 3 * i >= 2 * n {
+                        4.0 + 8.0 * r.t(nu)
+                    } else {
+                        1.0 + 2.0 * r.t(nu)
+                    }
+                })
+                .collect();
+            let lam = Decay::Halflife(hl).factor(1.0);
+            let mut m = DistFit::new(cfg(hl)).unwrap();
+            for (i, &y) in ys.iter().enumerate() {
+                m.step(&[], &[Some(y)], 1.0, 1.0);
+                let k = i + 1;
+                if k % 50 != 0 || m.withheld(0) == Some(DistWithheld::NotConverged) {
+                    continue;
+                }
+                let rows: Vec<(f64, f64)> = (0..k)
+                    .map(|j| (ys[j], lam.powi((k - 1 - j) as i32)))
+                    .collect();
+                let (dec, bound) = m.t[0].exact_decrement(&rows, false).unwrap();
+                assert!(
+                    dec < 3.0 * bound,
+                    "nu {nu} hl {hl} seed {seed} row {k}: {dec} vs {bound}"
+                );
+            }
+        }
+    }
 }

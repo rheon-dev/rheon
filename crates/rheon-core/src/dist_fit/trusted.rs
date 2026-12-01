@@ -282,18 +282,4 @@ pub(super) fn converged<const N: usize, const P: usize>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_packed_index_runs_row_by_row() {
-        let three: Vec<usize> = (0..3)
-            .flat_map(|i| (i..3).map(move |j| packed_at(3, i, j)))
-            .collect();
-        assert_eq!(three, (0..6).collect::<Vec<_>>());
-        let four: Vec<usize> = (0..4)
-            .flat_map(|i| (i..4).map(move |j| packed_at(4, i, j)))
-            .collect();
-        assert_eq!(four, (0..10).collect::<Vec<_>>());
-    }
-}
+mod tests;

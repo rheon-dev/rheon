@@ -4710,13 +4710,18 @@ the same weighted likelihood, the fit was measured within 0.2% in `loc` and
 The quantiles, shortfall, `pit` and `log_score` are the t's, by the
 regularized incomplete beta function. Two more reasons withhold. While the
 fit is further from the likelihood's maximum than sampling noise alone
-would put it, every field is null with `not_converged`. While a Wald test
+would put it, every field is null with `not_converged`. The check reads that
+distance from the rows learned since the fit last moved far, carried to the
+fit as it stands, and only while those rows hold half the weight. So after
+the start, and again after a far move such as a change of regime, the fit
+reports once the rows learned since hold half the weight: one half-life
+under decay. While a Wald test
 cannot tell the tail from the normal's (`η = 0` is on the boundary, where
 the statistic's law is `½χ²₀ + ½χ²₁`), `loc` and `scale` report and every
 field that reads the tail is null with `shape_unidentified`. On a normal
 stream that is most rows (18 streams of 20 at their end, in a test of
 3,000 rows each), and `family="normal"` is the fit to read. Each target
-keeps 120 bytes more under the t.
+keeps 152 bytes more under the t.
 
 #### Hansen's skewed t
 
@@ -4756,9 +4761,9 @@ against none from `λ₀ = 0`.
 `λ` is near ±0.99, and the rows it withholds report no fit. On Hansen
 streams with `η = 0.2` (`df = 5`), the share of rows withheld as
 `not_converged` was measured over 10 streams of 6,000 rows each, at a
-half-life of 1,500. It was 0.6% at `λ = 0`, 2.5% at 0.5 and 6.1% at 0.9.
-It was 10.3% at 0.95, 26.0% at 0.98 and 31.8% at 0.99. At `λ = 0.99` it was
-36.0% for `η = 0.1` and 32.7% for `η = 0.3`. Such a series is withheld for
+half-life of 1,500. It was 3.0% at `λ = 0`, 4.7% at 0.5 and 11.5% at 0.9.
+It was 21.4% at 0.95, 42.2% at 0.98 and 46.2% at 0.99. At `λ = 0.99` it was
+52.9% for `η = 0.1` and 41.4% for `η = 0.3`. Such a series is withheld for
 those rows rather than reported with a fit that has not converged.
 
 The quantiles, shortfall, `pit` and `log_score` are the t's on each half
@@ -4771,7 +4776,7 @@ statistic's law under the normal is `½χ²₁ + ½χ²₂`, and its 95% quantil
 reports `df` as infinity. Against the maximum of the same weighted
 likelihood, with `arch`'s density and scipy's optimizer, the fit was
 measured within 0.5% of `scale` in `loc`, 2% in `scale`, 0.011 in `η` and
-0.005 in `λ`. Each target keeps 168 bytes more under the skewed t.
+0.005 in `λ`. Each target keeps 208 bytes more under the skewed t.
 
 #### Example
 

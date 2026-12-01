@@ -317,7 +317,10 @@ fn every_output_is_out_of_sample_and_its_definition() {
                 }
             }
         }
-        assert!(seen.iter().all(|n| *n > 10), "{floc:?}: {seen:?}");
+        // Each reason read on several rows: `shape_unidentified` on 10 under
+        // the fixed location, between the trusted share's return and the
+        // skew's identification.
+        assert!(seen.iter().all(|n| *n > 5), "{floc:?}: {seen:?}");
     }
 }
 
@@ -371,6 +374,11 @@ fn a_zero_weight_row_learns_nothing() {
                 a.skewt[j].w2.to_bits(),
                 (m.skewt[j].w2 * (lam * lam)).to_bits()
             );
+            if let (Some(x), Some(y)) = (&a.skewt[j].fit, &m.skewt[j].fit) {
+                assert_eq!(x.anchor, y.anchor);
+                assert_eq!(x.w_t.to_bits(), (y.w_t * lam).to_bits());
+                assert_eq!(x.g_t, y.g_t.map(|v| v * lam));
+            }
         }
         assert_eq!(a.n_eff(), m.n_eff() * lam);
     }
@@ -435,28 +443,160 @@ fn a_state_of_the_wrong_shape_is_refused() {
         bad.skewt[0].fit.as_mut().unwrap().theta[k] = v;
         assert!(DistFit::restore(&bad.state()).is_err(), "{k} {v}");
     }
+    let mut bad = m.clone();
+    bad.skewt[0].fit.as_mut().unwrap().w_t = -1.0;
+    assert!(DistFit::restore(&bad.state()).is_err());
     assert!(DistFit::restore(&m.state()).is_ok());
 }
 
-/// The surrogate's gradient, kept with bounded state, against the exact
-/// gradient of the whole weighted likelihood at the fit: the two agree to
-/// within a small part of the noise on a long stream.
+/// Learn `ys` at unit weights under the half-life `hl`, keeping the index
+/// of the first row the trusted sums hold (the row after their last
+/// restart).
+fn fit_tracking(ys: &[f64], hl: f64) -> (DistFit, usize) {
+    let mut m = DistFit::new(cfg(hl)).unwrap();
+    let mut first = 0;
+    for (i, &y) in ys.iter().enumerate() {
+        m.step(&[], &[Some(y)], 1.0, 1.0);
+        if m.skewt[0].fit.as_ref().is_some_and(|f| f.w_t == 0.0) {
+            first = i + 1;
+        }
+    }
+    (m, first)
+}
+
+/// The trusted gradient, kept with bounded state, against the exact score
+/// of the trusted rows at the fit, with and without decay, skewed and
+/// heavy: each coordinate within the noise of that sum, `√([W_T I]_kk)`.
 #[test]
-fn the_surrogate_gradient_tracks_the_exact_one() {
-    let hl = 2000.0;
-    let ys = rows(12_000, 31, 5, 0.3, -1.0, 2.0);
+fn the_trusted_gradient_tracks_the_exact_one() {
+    for (nu, lam, hl) in [
+        (5, 0.3, 2000.0),
+        (5, 0.3, f64::INFINITY),
+        (3, -0.5, f64::INFINITY),
+    ] {
+        let ys = rows(6_000, 31, nu, lam, -1.0, 2.0);
+        let (m, first) = fit_tracking(&ys, hl);
+        let st = m.skewt[0].fit.as_ref().unwrap();
+        let ys = &ys[first..];
+        let decay = Decay::Halflife(hl).factor(1.0);
+        let (g, _, w_t, _) = exact(ys, decay, &st.theta);
+        assert!((w_t - st.w_t).abs() < 1e-9 * w_t, "W_T {} vs {w_t}", st.w_t);
+        let info = full(&info_at(st.w_t, &st.theta));
+        for k in 0..4 {
+            let noise = info[k][k].sqrt();
+            assert!(
+                (st.g_t[k] - g[k]).abs() < noise,
+                "nu {nu} lam {lam} hl {hl}, coordinate {k}: tracked {} vs exact {} (noise {noise})",
+                st.g_t[k],
+                g[k]
+            );
+        }
+    }
+}
+
+fn fitted(hl: f64) -> (DistFit, f64) {
+    let ys = rows(4_000, 41, 6, 0.3, 0.0, 1.0);
     let mut m = DistFit::new(cfg(hl)).unwrap();
     for &y in &ys {
         m.step(&[], &[Some(y)], 1.0, 1.0);
     }
-    let st = m.skewt[0].fit.as_ref().unwrap();
-    let lam = Decay::Halflife(hl).factor(1.0);
-    let (g, h, w, w2) = exact(&ys, lam, &st.theta);
-    let gap = [0, 1, 2, 3].map(|k| st.grad[k] - g[k]);
-    let step = chol_solve(&full(&h), &gap, [true; 4]).unwrap();
-    let dec = dot(&step, &gap);
-    // Measured 0.0022 against a noise scale of 0.51.
-    assert!(dec < 0.05 * w2 / w, "{dec}");
+    let w = m.fit[0].n_eff();
+    (m, w)
+}
+
+#[test]
+fn the_trusted_share_must_be_at_least_a_half() {
+    let (m, w) = fitted(f64::INFINITY);
+    let mut t = m.skewt[0].clone();
+    let st = t.fit.as_mut().unwrap();
+    st.g_t = [0.0; 4];
+    st.w_t = 0.5 * w;
+    assert_ne!(t.status(w, false), TStatus::NotConverged);
+    t.fit.as_mut().unwrap().w_t = 0.5 * w * (1.0 - 1e-12);
+    assert_eq!(t.status(w, false), TStatus::NotConverged);
+}
+
+#[test]
+fn the_decrement_is_read_against_the_noise_bound_from_each_side() {
+    let (m, w) = fitted(2000.0);
+    let mut t = m.skewt[0].clone();
+    let w2 = t.w2;
+    let st = t.fit.as_mut().unwrap();
+    st.w_t = w;
+    assert_eq!(free_at(&st.theta, &[0.0; 4], false), [true; 4]);
+    // A gradient along `I e_1`, the scale's column: its statistic is
+    // `(W/W_T²) e_1ᵀ I e_1 c²` with `c` its multiple.
+    let i = full(&info_at(1.0, &st.theta));
+    let dir = i[1];
+    let unit = dot(&dir, &chol_solve(&i, &dir, [true; 4]).unwrap());
+    let at = (CHI2_95[3] * w2 / w * w / unit).sqrt();
+    st.g_t = dir.map(|v| v * at * (1.0 - 1e-9));
+    assert_ne!(t.status(w, false), TStatus::NotConverged);
+    t.fit.as_mut().unwrap().g_t = dir.map(|v| v * at * (1.0 + 1e-9));
+    assert_eq!(t.status(w, false), TStatus::NotConverged);
+}
+
+#[test]
+fn a_fit_that_moves_far_from_its_anchor_re_anchors_and_zeroes_the_trusted_sums() {
+    let (mut m, _) = fitted(f64::INFINITY);
+    let before = m.skewt[0].fit.clone().unwrap();
+    assert!(before.w_t > 0.0);
+    m.step(&[], &[Some(200.0)], 1.0, 1e3);
+    let after = m.skewt[0].fit.clone().unwrap();
+    assert_ne!(after.theta, before.theta);
+    assert_eq!(after.anchor, after.theta, "the anchor moved to the fit");
+    assert_eq!(
+        (after.w_t, after.g_t, after.c_t),
+        (0.0, [0.0; 4], [0.0; 10])
+    );
+    assert_eq!(m.withheld(0), Some(DistWithheld::NotConverged));
+}
+
+/// Over seeds and streams the exact decrement is hard on (a tail past the
+/// family's bound, a regime change under decay), a fit the guard calls
+/// converged is never beyond three times the noise bound by the exact
+/// decrement of every learned row.
+#[test]
+#[ignore = "extended: the exact decrement over every row at each check"]
+fn a_converged_fit_is_never_beyond_three_times_the_bound() {
+    for (nu, hl, regime) in [(1, f64::INFINITY, false), (4, 500.0, true)] {
+        for seed in 0..3 {
+            let mut r = Lcg(500 + seed);
+            let n = 2_000;
+            let ys: Vec<f64> = (0..n)
+                .map(|i| {
+                    // Cauchy draws for `nu = 1`, past the family's `df > 2`.
+                    let z = if nu == 1 {
+                        r.normal() / r.normal()
+                    } else {
+                        r.skewt(nu, 0.3)
+                    };
+                    if regime && 3 * i >= 2 * n {
+                        4.0 + 8.0 * z
+                    } else {
+                        1.0 + 2.0 * z
+                    }
+                })
+                .collect();
+            let decay = Decay::Halflife(hl).factor(1.0);
+            let mut m = DistFit::new(cfg(hl)).unwrap();
+            for (i, &y) in ys.iter().enumerate() {
+                m.step(&[], &[Some(y)], 1.0, 1.0);
+                let k = i + 1;
+                if k % 50 != 0 || m.withheld(0) == Some(DistWithheld::NotConverged) {
+                    continue;
+                }
+                let rows: Vec<(f64, f64)> = (0..k)
+                    .map(|j| (ys[j], decay.powi((k - 1 - j) as i32)))
+                    .collect();
+                let (dec, bound) = m.skewt[0].exact_decrement(&rows, false).unwrap();
+                assert!(
+                    dec < 3.0 * bound,
+                    "nu {nu} hl {hl} seed {seed} row {k}: {dec} vs {bound}"
+                );
+            }
+        }
+    }
 }
 
 /// One row far out moves the shape no further than the whole likelihood
@@ -504,7 +644,11 @@ fn a_heavy_tail_does_not_collapse_the_scale() {
             (loc - 3.0).abs() < 0.2 && (scale - 1.0).abs() < 0.25,
             "{seed}: {loc} {scale}"
         );
-        // measured 29 to 66 rows, the start's included
-        assert!(not_converged < 100, "{seed}: {not_converged}");
+        // Measured 127 to 278 rows, the start's included, each stream's last
+        // re-anchor between rows 82 and 198 (29 to 66 under the surrogate the
+        // trusted-share guard replaced, which on Cauchy streams called fits
+        // converged beyond three times the noise bound).
+        assert!(not_converged < 400, "{seed}: {not_converged}");
+        assert_eq!(m.withheld(0), None, "{seed}");
     }
 }

@@ -66,9 +66,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::t_fit::{TStatus, third_fourth};
-use super::trusted::{self, Row, Trusted, dot, mat_vec};
 #[cfg(test)]
 use super::trusted::CHI2_95;
+use super::trusted::{self, Row, Trusted, dot, mat_vec};
 use crate::EwDiag;
 
 /// `½χ²₁ + ½χ²₂`'s 0.95 quantile, the one-sided score test of the normal.

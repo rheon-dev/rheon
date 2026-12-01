@@ -5464,9 +5464,9 @@ pub fn all() -> Vec<Case> {
             40
         ),
         // Student's t (PLAN 558, part 5): the first target's fit started
-        // (its parameters, the surrogate's gradient and curvature, the
-        // moments and squared weights), the second, joined late, still on
-        // its moments with no fit.
+        // (its parameters, the anchor and trusted sums of its convergence
+        // check, the moments and squared weights), the second, joined late,
+        // still on its moments with no fit.
         case!(
             "dist_fit_t",
             "DistFit",
@@ -5486,10 +5486,22 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             60
         ),
+        // PLAN 584-pre: the t after a re-anchor: two trending targets move
+        // the fit past its trust radius, so the anchor and the trusted sums
+        // restarted at a moved fit (the decoded check below the fixtures).
+        case!(
+            "dist_fit_t_reanchored",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_t_cfg(None)).unwrap(),
+            0,
+            Targets::Trending(2),
+            80
+        ),
         // Hansen's skewed t (PLAN 558, part 5): the first target's fit
-        // started (its four parameters, the surrogate's gradient and
-        // curvature, the moments and squared weights), the second, joined
-        // late, still on its moments with no fit.
+        // started (its four parameters, the anchor and trusted sums of its
+        // convergence check, the moments and squared weights), the second,
+        // joined late, still on its moments with no fit.
         // PLAN 558 part 5: the GED fit, a target started and learning, the
         // second joined late and still on its moments.
         case!(
@@ -5564,6 +5576,16 @@ pub fn all() -> Vec<Case> {
             0,
             Targets::Linear(2),
             80
+        ),
+        // PLAN 584-pre: the skewed t after a re-anchor, as the t's.
+        case!(
+            "dist_fit_skewt_reanchored",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_skewt_cfg(None)).unwrap(),
+            0,
+            Targets::Trending(2),
+            120
         ),
         // A SARIMA(X) at fixed parameters over two targets: each target's
         // ring past its differencing's fill, with slots not observed (nulls,

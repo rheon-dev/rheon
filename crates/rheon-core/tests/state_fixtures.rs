@@ -1796,7 +1796,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 318] = [
+    const FORMS: [(&str, &[&str]); 326] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2145,21 +2145,38 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("dcc_started", &["model", "Dcc", "stage", "qbar"]),
         ("dcc_started", &["model", "Dcc", "stage", "nbar"]),
         // Schema 72, PLAN 558 part 5: `dist_fit`'s skewed t, a target's
-        // started fit (its four parameters, the surrogate's gradient and
-        // curvature) and a target still on its moments, under a fitted and a
-        // fixed location (the t's place, written empty before them, is held
-        // below).
+        // started fit (its four parameters, the anchor and trusted sums of
+        // its convergence check, PLAN 584-pre) and a target still on its
+        // moments, under a fitted and a fixed location (the t's place,
+        // written empty before them, is held below).
         (
             "dist_fit_skewt",
             &["model", "DistFit", "skewt", "0", "fit", "theta"],
         ),
         (
             "dist_fit_skewt",
-            &["model", "DistFit", "skewt", "0", "fit", "grad"],
+            &["model", "DistFit", "skewt", "0", "fit", "anchor"],
         ),
         (
             "dist_fit_skewt",
-            &["model", "DistFit", "skewt", "0", "fit", "curv"],
+            &["model", "DistFit", "skewt", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "0", "fit", "w_t"],
+        ),
+        // PLAN 584-pre: the skewed t after a re-anchor.
+        (
+            "dist_fit_skewt_reanchored",
+            &["model", "DistFit", "skewt", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_skewt_reanchored",
+            &["model", "DistFit", "skewt", "0", "fit", "g_t"],
         ),
         ("dist_fit_skewt", &["model", "DistFit", "skewt", "1", "c3"]),
         ("dist_fit_skewt", &["model", "DistFit", "skewt", "1", "c4"]),
@@ -2168,14 +2185,29 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             &["model", "DistFit", "skewt", "1", "fit", "theta"],
         ),
         // Schema 72, PLAN 558 part 5: `dist_fit`'s t, a target's started
-        // fit (its parameters, the surrogate's gradient and curvature) and a
-        // target still on its moments, under a fitted and a fixed location.
+        // fit (its parameters, the anchor and trusted sums of its
+        // convergence check, PLAN 584-pre) and a target still on its
+        // moments, under a fitted and a fixed location.
         (
             "dist_fit_t",
             &["model", "DistFit", "t", "0", "fit", "theta"],
         ),
-        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "grad"]),
-        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "curv"]),
+        (
+            "dist_fit_t",
+            &["model", "DistFit", "t", "0", "fit", "anchor"],
+        ),
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "g_t"]),
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "c_t"]),
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "w_t"]),
+        // PLAN 584-pre: the t after a re-anchor.
+        (
+            "dist_fit_t_reanchored",
+            &["model", "DistFit", "t", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_t_reanchored",
+            &["model", "DistFit", "t", "0", "fit", "g_t"],
+        ),
         ("dist_fit_t", &["model", "DistFit", "t", "1", "c4"]),
         (
             "dist_fit_t_floc",
@@ -5383,5 +5415,43 @@ fn dist_fit_ged_reanchored_holds_a_moved_anchor() {
             .and_then(rmpv::Value::as_f64)
             .expect("the target's weight");
         assert!(w_t < w, "target {j}: trusted {w_t} of {w}");
+    }
+}
+
+/// The t and skewed-t fixtures taken after a re-anchor hold that form: each
+/// target's anchor is off its fit's start, the trusted sums restarted at a
+/// moved fit, so they hold under half the target's weight, and they are not
+/// empty (rows were learned since).
+#[test]
+fn dist_fit_t_and_skewt_reanchored_hold_a_moved_anchor() {
+    for (name, family) in [
+        ("dist_fit_t_reanchored", "t"),
+        ("dist_fit_skewt_reanchored", "skewt"),
+    ] {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .expect("the re-anchored fixture");
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        for j in ["0", "1"] {
+            let fit = |k: &str| at(&v, &["model", "DistFit", family, j, "fit", k]);
+            let w_t = fit("w_t")
+                .and_then(rmpv::Value::as_f64)
+                .expect("the trusted weight");
+            let w = at(&v, &["model", "DistFit", "fit", j, "w_sum"])
+                .and_then(rmpv::Value::as_f64)
+                .expect("the target's weight");
+            assert!(
+                w_t > 0.0 && w_t < 0.5 * w,
+                "{name} target {j}: trusted {w_t} of {w}"
+            );
+            let g_t = fit("g_t")
+                .and_then(rmpv::Value::as_array)
+                .expect("the trusted score");
+            assert!(
+                g_t.iter().any(|g| g.as_f64() != Some(0.0)),
+                "{name} target {j}: an empty trusted score"
+            );
+        }
     }
 }

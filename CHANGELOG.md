@@ -31,6 +31,34 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`dist_fit`'s t and skewed t judge convergence by the trusted-share
+  decrement**, the guard the GED, Johnson's SU and the normal inverse
+  Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
+  rows' curvature moves with the fit, and a row whose update stalls takes the
+  location score of its first-order condition. Their old check, a surrogate
+  that carried every row's score to the fit by the curvature at the fit the
+  row was learned at, called a fit converged where the exact decrement of
+  every learned row was beyond three times the noise bound: on Cauchy
+  streams, 9 checks of 1,428 for the t and 19 for the skewed t, where the
+  new guard calls none (over 15 scenarios and 10,710 checks a family, it is
+  beyond the bound on 1 and 6). The price is rows withheld on the way in:
+  the start trusts no row, so a fit reports once the rows learned since it
+  hold half the weight, and again after each far move. Over the same checks
+  the share converged went from 92.1% to 90.2% (t) and 82.8% to 78.7%
+  (skewed t), the exact decrement at or under the bound on 98.9% and 88.2%.
+  Near the skewed t's bound of the skew the share withheld about doubles
+  (df 5, half-life 1,500: 11.5% at `lambda` 0.9, 42.2% at 0.98, against
+  6.1% and 26.0%), and a fit in a slowly moving tail can wait a long time
+  after a re-anchor (one test stream: rows 650 to 1,096 withheld at an exact
+  decrement 0.19 to 0.30 of the bound).
+  Only rows' withheld status moves, and with it every field of the rows
+  that change status; the fit itself does not move. The state of each t
+  target grows from 120 to 152 bytes, of each skewed-t target from 168 to
+  208. Under the other families nothing moves. Moves: `dist_fit.loc_*`,
+  `dist_fit.scale_*`, `dist_fit.df_*`, `dist_fit.lambda_*`, `dist_fit.q*`,
+  `dist_fit.es*`, `dist_fit.pit_*`, `dist_fit.log_score_*`,
+  `dist_fit.withheld_reason_*`.
+
 - **`emit_breaks` takes an explicit `breaks_half_life=inf` beside a kind
   that decays nothing** (PLAN 584; review 2026-11-29, §3). `break_wald`
   compares a fit at the breaks' memory with one at four times it; at an
@@ -437,8 +465,8 @@ model that only the new build has is listed as an addition and passes.
   released only where the joint Wald test of `(df, lambda)` against the normal
   identifies the skew. Checked against scipy's and arch's weighted fits, and
   against mpmath where scipy is inexact. Its limit: a skewed t whose skew is
-  near its bound (`|lambda|` near 0.99) withholds 26 to 36 percent of rows as
-  `not_converged`, against 6 percent at 0.9.
+  near its bound (`|lambda|` near 0.99) withholds 41 to 53 percent of rows as
+  `not_converged`, against 12 percent at 0.9.
 
 - **A supported Rust interface to the model bank: the `rheon-bank` crate**
   (PLAN 591), for a Rust program that runs the bank without Python, such as

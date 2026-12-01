@@ -5822,8 +5822,9 @@ fn dist_fit_log_score_golden() {
 fn dist_fit_t_golden() {
     // Student's t: slot 1 is the scale, which reads the moment start and
     // each row's Newton step on its log density; it reports from the row the
-    // fit is converged (the tail's slots wait for the tail to be told from
-    // the normal's, which 60 rows do not).
+    // fit is converged, once the rows learned since the start hold half the
+    // weight (the tail's slots wait for the tail to be told from the
+    // normal's, which 60 rows do not).
     let mut m = DistFit::new(DistFitCfg {
         family: DistFamily::StudentT,
         min_weight: 0.0,
@@ -5841,7 +5842,10 @@ fn dist_fit_t_golden() {
 fn dist_fit_skewt_golden() {
     // Hansen's skewed t: slot 1 is the scale, which reads the moment start
     // and each row's Newton step on its log density; it reports from the row
-    // the fit is converged.
+    // the fit is converged, once the rows learned since the start hold half
+    // the weight, which 60 rows do not reach: the three reads are withheld,
+    // and the fit's own scale after the last row, read whether or not it
+    // would be withheld, pins its numbers.
     // A half-life of 200: the start's precision asks for about 35 rows of
     // equal weight, more than the normal's half-life of 20 holds.
     let mut m = DistFit::new(DistFitCfg {
@@ -5851,11 +5855,9 @@ fn dist_fit_skewt_golden() {
         ..dist_fit_model().cfg().clone()
     })
     .unwrap();
-    check(
-        "dist_fit_skewt",
-        &signature_of(&mut m, 1, false),
-        GOLDEN_DIST_FIT_SKEWT,
-    );
+    let mut got = signature_of(&mut m, 1, false);
+    got.push(m.params(0).1);
+    check("dist_fit_skewt", &got, GOLDEN_DIST_FIT_SKEWT);
 }
 
 fn dist_fit_model() -> DistFit {
@@ -5876,8 +5878,8 @@ fn dist_fit_model() -> DistFit {
 const GOLDEN_DIST_FIT: &[f64] = &[0.36222178080062084, 0.9761973474842893, 0.3801994266194362];
 const GOLDEN_DIST_FIT_LOG_SCORE: &[f64] =
     &[-1.042467858404618, -2.9111721140088753, -0.9865599151673602];
-const GOLDEN_DIST_FIT_T: &[f64] = &[f64::NAN, 0.9991329273243061, 0.9231340361574715];
-const GOLDEN_DIST_FIT_SKEWT: &[f64] = &[f64::NAN, 1.0639750328278947, 1.052534080974652];
+const GOLDEN_DIST_FIT_T: &[f64] = &[f64::NAN, f64::NAN, 0.9231340361574715];
+const GOLDEN_DIST_FIT_SKEWT: &[f64] = &[f64::NAN, f64::NAN, f64::NAN, 1.0385082843328073];
 const GOLDEN_GMM: &[f64] = &[
     -1.0729256327750933,
     -2.4835567358111557,

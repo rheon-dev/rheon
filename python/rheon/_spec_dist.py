@@ -297,8 +297,8 @@ def dist_fit(
     Near the bound of the skew the fit converges slowly, and the rows it has
     not converged on are withheld as ``not_converged``. On Hansen streams with
     ``df = 5``, over 10 streams of 6,000 rows at a half-life of 1,500, that was
-    10% of rows at ``lambda = 0.95``, 26% at 0.98 and 32% at 0.99. At 0 it was
-    under 1%. Those rows report no fit; ``withheld_reason_<t>`` says so.
+    21% of rows at ``lambda = 0.95``, 42% at 0.98 and 46% at 0.99. At 0 it was
+    3%. Those rows report no fit; ``withheld_reason_<t>`` says so.
 
     Under ``family="johnsonsu"``, with ``z = (y - loc) / scale`` and ``u = γ
     + δ asinh(z)``, a standard normal under the model, the log density is
@@ -404,10 +404,11 @@ def dist_fit(
     of the mean that rounding leaves out and its second moment, and the
     shared weight and clock: 32 bytes a target, whatever the stream's
     length or the levels asked for. Under ``family="t"`` each target keeps
-    15 more: the sum of its squared weights, its third and fourth moments,
-    ``θ`` (3), and the convergence check's gradient (3) and curvature (6),
-    another 120 bytes. Under ``family="skewt"``, 21 more, the same with
-    ``θ`` and the gradient of 4 and the curvature of 10: another 168 bytes.
+    19 more: the sum of its squared weights, its third and fourth moments,
+    ``θ`` (3), and the convergence check's anchor (3), trusted gradient (3),
+    curvature (6) and weight, another 152 bytes. Under ``family="skewt"``,
+    26 more, the same with ``θ``, the anchor and the gradient of 4 and the
+    curvature of 10: another 208 bytes.
     Under ``family="johnsonsu"``, 34 more: the sum of its squared weights,
     its third and fourth moments, ``θ`` (4), the expected information at it
     (10), and the convergence check's anchor (4), trusted gradient (4),
@@ -415,16 +416,22 @@ def dist_fit(
     the same 34: another 272 bytes.
 
     **The t's checks.** Its fit reports once it is near the maximum of the
-    whole weighted likelihood. Beside the fit it keeps, for every row
-    learned, the row's score ``g_i`` and observed information ``J_i`` at
-    the fit it was learned at, summed at their decayed weights into the
-    gradient ``G = Σ ω_i [g_i - J_i (θ - θ_i)]`` of the likelihood to
-    second order in each row. ``Gᵀ (W I(θ))⁻¹ G`` is twice the log
-    likelihood a step to that maximum would gain, and the fit is
+    whole weighted likelihood: the trusted-share decrement. The Newton
+    decrement ``Gᵀ (W I(θ))⁻¹ G`` of the whole sample's score ``G`` is twice
+    the log likelihood a step to that maximum would gain, and the fit is
     ``not_converged`` while it is above ``χ²_p(0.95) Σω²/W``, what sampling
     noise alone puts between the truth and the maximum at 95% (``p`` the
     parameters fitted and not held at a bound, ``Σω²/W`` the correction for
-    unequal weights). Its tail is identified while the Wald statistic
+    unequal weights). A bounded state cannot keep every row's score at the
+    current fit, so it keeps it for the rows learned since the fit last
+    moved far by its information's measure (twice the Kullback-Leibler
+    divergence per row between the two fits above 0.2), carried to the
+    current fit by their curvature, which moves with the fit; the fit is
+    converged while those rows hold at least half the weight and their mean
+    score, scaled to the whole weight, passes the test. Its start trusts no
+    row, so the fit reports once the rows learned since it hold half the
+    weight; after a far move, once the rows learned since hold half the
+    weight again, one half-life under decay. Its tail is identified while the Wald statistic
     ``η² / Var(η)``, ``Var(η) = [(W I(θ))⁻¹]_ηη Σω²/W``, is above 2.7055:
     ``η = 0`` is the normal, on the boundary of the parameters, where the
     statistic's law is ``½χ²₀ + ½χ²₁`` (Self and Liang, 1987), whose 95%
@@ -445,13 +452,8 @@ def dist_fit(
     ``df`` as infinity.
 
     **Johnson's SU's and the normal inverse Gaussian's checks** are the
-    trusted-share decrement: the
-    convergence check above, taken only over the rows learned since the fit
-    last moved far by its information's measure (twice the Kullback-Leibler
-    divergence per row between the two fits above 0.2), whose gradient is
-    carried to the current fit by their curvature; the fit is converged
-    while those rows hold at least half the weight and their mean gradient,
-    scaled to the whole weight, is under the same bound. Its shape is
+    t's trusted-share decrement, each row's curvature held at the fit it was
+    learned at, but for the shape. Its shape is
     identified by the score test of the normal: the normal is the family's
     limit at ``δ → ∞`` (the normal inverse Gaussian's at ``ζ → ∞``), not a
     point of its parameters, so no Wald test on

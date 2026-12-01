@@ -14,9 +14,9 @@
 //! and a scale the start's own information pins down: the standard error of
 //! `ln scale`, `√([I(θ₀)⁻¹]_{ln s} Σω²)/W`, at most 1/4. That is a precision,
 //! not a count: about 19 rows of equal weight at a normal tail, more under
-//! unequal weights. The rows it summarizes enter the convergence surrogate
-//! below as one pseudo-row at `θ₀` of their weight `W₀`: curvature
-//! `W₀ I(θ₀)`, score 0.
+//! unequal weights. The convergence check's anchor is the start, with no
+//! trusted rows: the rows the start summarizes are not taken as converged
+//! there, which is what the check is to find out.
 //!
 //! **Each learned row** of weight `w > 0` moves the fit to the maximum of
 //! the quadratic the rows before it make, at their decayed weight `λW` and
@@ -39,17 +39,31 @@
 //! held in its bounds; it stops on the decrement, when the gain a further
 //! step promises is below `10⁻¹⁵ w`, or where halving finds no gain.
 //!
-//! **Convergence.** With `H = W I(θ)`, the observed-curvature surrogate of every
-//! row learned, `Σ ω [g_i − J_i (θ − θ_i)]` with each row's score `g_i` and
-//! observed information `J_i` at the fit it was learned at (the start's
-//! pseudo-row's `J` its information), is kept as its gradient `G` at the
-//! current fit and its curvature: the gradient of the whole weighted log
-//! likelihood to second order in each row. Its Newton decrement `Gᵀ H⁻¹ G`
-//! (over the coordinates not held at a bound) is twice the log likelihood
-//! a step to that maximum would gain; the fit is converged while it is at
-//! most what sampling noise alone puts between the truth and the maximum at
-//! 95%, `χ²_p(0.95) Σω²/W` (`Σω²/W` the Kish correction for unequal
-//! weights).
+//! **Convergence: the trusted-share decrement** (`trusted` has the scheme
+//! and its reasons). The state keeps an anchor `θ_a` and three sums over the
+//! rows learned since it: `G_T`, their score transported to the current fit,
+//! `C_T`, their curvature (each row's observed information, which for the t
+//! is bounded in the row), and `W_T`, their weight. After a row moves the
+//! fit from `θ'` by `d` to `θ`:
+//!
+//! ```text
+//! C'_T = C_T + W_T [I(θ) − I(θ')]
+//! G_T ← G_T − ½ (C_T + C'_T) d + w g(y; θ),   C_T ← C'_T + w J(y; θ),   W_T ← W_T + w
+//! ```
+//!
+//! A row whose update stopped short of its first-order condition takes the
+//! location score that condition picks, the prior's pull `[λW I(θ') d]_loc
+//! / w`. When `(θ − θ_a)ᵀ I(θ) (θ − θ_a) > 0.2` the anchor moves to `θ` and
+//! the sums restart. The fit is converged iff `W_T ≥ W/2` and `(W/W_T²)
+//! G_Tᵀ I(θ)⁻¹ G_T ≤ χ²_p(0.95) Σω²/W` over the coordinates not held at a
+//! bound: the whole sample's Newton decrement, twice the log likelihood a
+//! step to its maximum would gain, read from the rows whose linearization
+//! can still be trusted, against what sampling noise alone puts between the
+//! truth and the maximum at 95% (`Σω²/W` the Kish correction for unequal
+//! weights). It replaced a surrogate over every row learned, each row's
+//! score carried by its curvature at the fit it was learned at: on a
+//! Cauchy stream that called 9 checks of 1,428 converged where the exact
+//! decrement was beyond three times the bound, and this none.
 //!
 //! **The tail.** `η = 0` is the normal, inside the parameter set at its
 //! boundary, where the information is finite and positive definite, so the
@@ -60,16 +74,13 @@
 use serde::{Deserialize, Serialize};
 
 use super::student_t;
+use super::trusted::{self, Row, Trusted, first_order_location};
+#[cfg(test)]
+use super::trusted::{CHI2_95, axpy};
 use crate::EwDiag;
 
 /// The largest `η`, `ν = 1`: Cauchy's tail.
 pub(super) const ETA_MAX: f64 = 1.0;
-/// `χ²_p`'s 0.95 quantile, `p = 1, 2, 3` (`scipy.stats.chi2.ppf(0.95, p)`).
-const CHI2_95: [f64; 3] = [
-    3.841_458_820_694_124,
-    5.991_464_547_107_979,
-    7.814_727_903_251_178,
-];
 /// `½χ²₀ + ½χ²₁`'s 0.95 quantile, `χ²₁`'s 0.90 (`scipy.stats.chi2.ppf(0.9, 1)`).
 const WALD_95: f64 = 2.705_543_454_095_404;
 /// The largest standard error of the start's `ln scale` at which it is
@@ -110,10 +121,25 @@ pub(crate) struct TFit {
 struct TState {
     /// `(loc, ln scale, η)`.
     theta: [f64; 3],
-    /// The observed-curvature surrogate's gradient at `theta`.
-    grad: [f64; 3],
-    /// Its curvature, `Σ ω J_i`, packed `[00, 01, 02, 11, 12, 22]`.
-    curv: [f64; 6],
+    /// The anchor, the fit the trusted sums are taken at.
+    anchor: [f64; 3],
+    /// The trusted score sum `G_T`.
+    g_t: [f64; 3],
+    /// The trusted curvature sum `C_T`, packed `[00, 01, 02, 11, 12, 22]`.
+    c_t: [f64; 6],
+    /// The trusted weight `W_T`.
+    w_t: f64,
+}
+
+impl TState {
+    fn trusted(&mut self) -> Trusted<'_, 3, 6> {
+        Trusted {
+            anchor: &mut self.anchor,
+            g_t: &mut self.g_t,
+            c_t: &mut self.c_t,
+            w_t: &mut self.w_t,
+        }
+    }
 }
 
 type Mat = [[f64; 3]; 3];
@@ -134,12 +160,6 @@ fn info_at(w: f64, theta: &[f64; 3]) -> [f64; 6] {
 fn inv_diag(h: &[f64; 6], eta: bool) -> f64 {
     let det = h[3] * h[5] - h[4] * h[4];
     (if eta { h[3] } else { h[5] }) / det
-}
-
-fn axpy(acc: &mut [f64; 6], w: f64, p: &[f64; 6]) {
-    for (a, v) in acc.iter_mut().zip(p) {
-        *a += w * v;
-    }
 }
 
 fn mat_vec(m: &Mat, v: &[f64; 3]) -> [f64; 3] {
@@ -201,6 +221,35 @@ struct Eval {
 impl TFit {
     pub(super) fn theta(&self) -> Option<[f64; 3]> {
         self.fit.as_ref().map(|f| f.theta)
+    }
+
+    /// The exact Newton decrement of the whole weighted log likelihood at
+    /// the fit, `gᵀ (W I(θ))⁻¹ g` with `g = Σ ω g(y; θ)` over `rows` (value,
+    /// decayed weight), over the coordinates not held at a bound, and the
+    /// noise bound `χ²_p(0.95) Σω²/W` it is read against.
+    pub(super) fn exact_decrement(
+        &self,
+        rows: &[(f64, f64)],
+        fixed_loc: bool,
+    ) -> Option<(f64, f64)> {
+        let th = self.theta()?;
+        let mut g = [0.0; 3];
+        let (mut w, mut w2) = (0.0, 0.0);
+        for &(y, om) in rows {
+            let e = eval(y, &th)?;
+            for (gk, ek) in g.iter_mut().zip(&e.g) {
+                *gk += om * ek;
+            }
+            w += om;
+            w2 += om * om;
+        }
+        let mut free = [!fixed_loc, true, true];
+        if (th[2] <= 0.0 && g[2] <= 0.0) || (th[2] >= ETA_MAX && g[2] >= 0.0) {
+            free[2] = false;
+        }
+        let x = trusted::solve(&full(&info_at(w, &th)), &g, free)?;
+        let p = free.iter().filter(|f| **f).count();
+        Some((trusted::dot(&g, &x), trusted::CHI2_95[p - 1] * w2 / w))
     }
 }
 
@@ -266,12 +315,7 @@ impl TFit {
     pub(super) fn decay(&mut self, lam: f64) {
         self.w2 *= lam * lam;
         if let Some(f) = &mut self.fit {
-            for v in &mut f.curv {
-                *v *= lam;
-            }
-            for v in &mut f.grad {
-                *v *= lam;
-            }
+            f.trusted().decay(lam);
         }
     }
 
@@ -326,8 +370,10 @@ impl TFit {
         }
         self.fit = Some(TState {
             theta,
-            grad: [0.0; 3],
-            curv: info,
+            anchor: theta,
+            g_t: [0.0; 3],
+            c_t: [0.0; 6],
+            w_t: 0.0,
         });
         true
     }
@@ -350,6 +396,10 @@ impl TFit {
             w * ll - 0.5 * (d[0] * hd[0] + d[1] * hd[1] + d[2] * hd[2])
         };
         let mut val = value(e.ll, &cur);
+        // Whether the row's objective reached its first-order condition:
+        // the loop stopped on the decrement, not on a failed solve or
+        // halving or the iteration bound.
+        let mut stationary = false;
         for _ in 0..MAX_NEWTON {
             let hd = mat_vec(&h, &delta(&cur));
             let gr = [0, 1, 2].map(|k| w * e.g[k] - hd[k]);
@@ -374,7 +424,11 @@ impl TFit {
                 break;
             };
             let dec: f64 = (0..3).map(|k| step[k] * gr[k]).sum();
-            if dec.is_nan() || 0.5 * dec <= 1e-15 * w {
+            if dec.is_nan() {
+                break;
+            }
+            if 0.5 * dec <= 1e-15 * w {
+                stationary = true;
                 break;
             }
             let mut t = 1.0;
@@ -398,39 +452,48 @@ impl TFit {
                 break;
             }
         }
-        // The surrogate's gradient moves with the fit along its curvature
-        // (decayed, before the row joins it), then takes the row's score.
+        // The trusted sums (`trusted` has the scheme): a stalled row's
+        // location score is its first-order condition's, and the rows'
+        // curvature moves with the fit by its expectation.
         let d = delta(&cur);
-        let cd = mat_vec(&full(&st.curv), &d);
-        for ((gk, ek), ck) in st.grad.iter_mut().zip(&e.g).zip(&cd) {
-            *gk += w * ek - ck;
+        let mut score = e.g;
+        if !stationary && w > 0.0 {
+            score[0] = first_order_location(&h, &d, w);
         }
-        axpy(&mut st.curv, w, &e.obs);
+        let row = Row {
+            step: d,
+            w,
+            score,
+            curvature: e.obs,
+            moved: Some((info_at(st.w_t, &cur), info_at(st.w_t, &theta))),
+        };
         st.theta = cur;
+        st.trusted().take(&row, &cur, &info_at(1.0, &cur));
     }
 
-    /// The fit's standing, read against the target's weight `w_sum`.
+    /// The fit's standing, read against the target's weight `w_sum`: the
+    /// trusted-share decrement, then the tail's Wald test.
     pub(super) fn status(&self, w_sum: f64, fixed_loc: bool) -> TStatus {
         let Some(st) = &self.fit else {
             return TStatus::NotConverged;
         };
-        let kish = self.w2 / w_sum;
-        let info = info_at(w_sum, &st.theta);
-        let h = full(&info);
-        let g = st.grad;
         let eta = st.theta[2];
         let mut free = [!fixed_loc, true, true];
-        if (eta <= 0.0 && g[2] <= 0.0) || (eta >= ETA_MAX && g[2] >= 0.0) {
+        if (eta <= 0.0 && st.g_t[2] <= 0.0) || (eta >= ETA_MAX && st.g_t[2] >= 0.0) {
             free[2] = false;
         }
-        let Some(step) = chol_solve(&h, &g, free) else {
-            return TStatus::NotConverged;
-        };
-        let dec: f64 = (0..3).map(|k| step[k] * g[k]).sum();
-        let p = free.iter().filter(|f| **f).count();
-        if dec.is_nan() || dec > kish * CHI2_95[p - 1] {
+        let unit = info_at(1.0, &st.theta);
+        if !trusted::converged(&st.g_t, st.w_t, &unit, w_sum, self.w2, free) {
             return TStatus::NotConverged;
         }
+        self.shape_status(w_sum, &st.theta)
+    }
+
+    /// The tail's Wald test at the fit `theta`, once converged.
+    fn shape_status(&self, w_sum: f64, theta: &[f64; 3]) -> TStatus {
+        let kish = self.w2 / w_sum;
+        let info = info_at(w_sum, theta);
+        let eta = theta[2];
         let var = inv_diag(&info, true) * kish;
         if eta * eta > WALD_95 * var && var > 0.0 {
             TStatus::Identified
@@ -444,7 +507,7 @@ impl TFit {
     pub(super) fn sound(&self) -> bool {
         self.fit
             .as_ref()
-            .is_none_or(|f| (0.0..=ETA_MAX).contains(&f.theta[2]))
+            .is_none_or(|f| (0.0..=ETA_MAX).contains(&f.theta[2]) && f.w_t >= 0.0)
     }
 }
 

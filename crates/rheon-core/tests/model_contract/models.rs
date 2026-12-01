@@ -636,6 +636,8 @@ fn dist_withheld_name(m: &DistFit, j: usize) -> Option<&'static str> {
 /// `dist_fit`'s asymmetry slot: the skewed t's `lambda`, the slot after `df`
 /// (`loc`, `scale`, `df`, `lambda`, then the quantiles).
 const SKEW_SLOT: usize = 3;
+/// The t's `df`, after `loc` and `scale`.
+const DF_SLOT: usize = 2;
 
 /// A skewed t built as the parity tests read it: one target, the given
 /// location, decay and family.
@@ -653,13 +655,21 @@ fn dist_fit_family(family: DistFamily, floc: Option<f64>, decay: Decay) -> DistF
 #[test]
 fn dist_fit_predict_is_the_step() {
     // Every family, fitted and fixed location: a target a family withholds
-    // names its reason, and the parity holds for every row. The normal and
-    // the t keep the third-of-rows floor; the skewed t's rule is its
-    // identifiability: its `lambda` is a number on every row its own
-    // condition releases, and named-withheld on every other.
+    // names its reason, and the parity holds for every row. The normal keeps
+    // the third-of-rows floor; the t's and the skewed t's rule is their
+    // identifiability: the t's `df` and the skewed t's `lambda` are numbers on
+    // every row their own condition releases, and named-withheld on every
+    // other. At a half-life of 20 their convergence check, which waits after
+    // the start and after each far move until the rows learned since hold
+    // half the weight, releases under a third of this stream; the longer
+    // half-life below holds them to the floor.
     for family in [DistFamily::Normal, DistFamily::StudentT, DistFamily::SkewT] {
         for floc in [None, Some(-1.0)] {
-            let slot = (family == DistFamily::SkewT).then_some(SKEW_SLOT);
+            let slot = match family {
+                DistFamily::StudentT => Some(DF_SLOT),
+                DistFamily::SkewT => Some(SKEW_SLOT),
+                _ => None,
+            };
             predict_is_the_step_naming_waits(
                 || dist_fit_family(family, floc, Decay::Halflife(20.0)),
                 1,
@@ -731,19 +741,25 @@ fn dist_fit_johnsonsu() {
 }
 
 #[test]
-fn dist_fit_skewt_long_half_life_meets_the_floor() {
+fn dist_fit_t_and_skewt_long_half_life_meet_the_floor() {
     // A longer half-life holds the heavy tail on enough rows that a third of
     // the stream reports every slot, so the third-of-rows floor applies to
-    // the skewed t as to the others: the floor is met as it stands, no rule
-    // replaces it.
-    for floc in [None, Some(-1.0)] {
-        predict_is_the_step_naming_waits(
-            || dist_fit_family(DistFamily::SkewT, floc, Decay::Halflife(60.0)),
-            1,
-            false,
-            Some(&dist_withheld_name),
-            None,
-            60.0,
-        );
+    // the t and the skewed t as to the normal: the floor is met as it stands,
+    // no rule replaces it.
+    for family in [DistFamily::StudentT, DistFamily::SkewT] {
+        for floc in [None, Some(-1.0)] {
+            predict_is_the_step_naming_waits(
+                || dist_fit_family(family, floc, Decay::Halflife(LONG_HALF_LIFE)),
+                1,
+                false,
+                Some(&dist_withheld_name),
+                None,
+                LONG_HALF_LIFE,
+            );
+        }
     }
 }
+
+/// The half-life at which the t and the skewed t report every slot on a
+/// third of the parity stream.
+const LONG_HALF_LIFE: f64 = 120.0;

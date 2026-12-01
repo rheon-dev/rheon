@@ -1,5 +1,12 @@
 # The GED fit's convergence guard (task 558)
 
+**Scope, 2026-11-30 (PLAN 584-pre):** the trusted-share decrement designed here is the
+convergence guard of all five iterated `dist_fit` families: Student's t, Hansen's skewed t, the
+GED, Johnson's SU and the NIG. Its code is one module, `crates/rheon-core/src/dist_fit/trusted.rs`.
+The t and the skewed t adopted it, with both of the GED's fixes below, after the measurement in
+the last section; Johnson's SU and the NIG use it without them (their curvature is held where the
+rows left it, and no row's location score is replaced), bit for bit as before.
+
 Branch read: `vm/task-558-rebased` at `9405add1d`. Beside this file: `ged_guard_sim.py` (a Python
 port of the row update with each guard kept beside it), `batch.sh`, `batch_final.txt`, `summarize.py`.
 
@@ -149,3 +156,60 @@ noise units off, ν = 4's shape 1.4) and
 `a_row_learned_onto_its_cusp_adds_the_first_order_conditions_location_score` fail on the old
 build. What remains: at ν = 4 over 4,000 rows the shape moves about 1.7 inside one anchor, and
 `G_T,ν` is still 1.6 noise units off (6.3 before), so the guard withholds a fit at 0.66 of the bound.
+
+## Amended 2026-11-30: the t and the skewed t adopt it (PLAN 584-pre)
+
+The section "t and skew-t" above asked for both to be replaced, skew-t measured first. Both
+were measured, the surrogate and the trusted share kept side by side in one state on the same
+fit (the guard does not feed the fit, so the two see the same `θ` path), against the exact
+whole-sample decrement `gᵀ (W I(θ))⁻¹ g` over every learned row at its decayed weight, read
+against `χ²_p(0.95) Σω²/W` over the coordinates not held at a bound. 15 scenarios, six seeds
+each, 3,000 rows, unit weights, a check every 25 rows from row 50 (714 checks a scenario):
+t of 1, 2, 3 and 6 degrees of freedom, the normal, and Hansen's skewed t (6, λ = 0.4), each
+without decay and at a half-life of 1,000 (t2 at 300, t3 also at 200); t(4) with location +3 and
+scale ×4 at row 2,000, without decay and at a half-life of 500; and the normal turning into
+t(2) at row 1,500 at a half-life of 500. Every stream is drawn as `1 + 2 x`.
+
+| family, guard | converged | beyond 3× (want 0) | beyond 1× | converged under 0.3× | withheld at or under 1× |
+|---|---|---|---|---|---|
+| t, exact | 10,593 at or under 1× | | | 10,008 under 0.3× | |
+| t, surrogate | 9,863 | 9 | 73 | 9,300 | 803 |
+| t, trusted share | 9,661 | **0** | 1 | 9,235 | 933 |
+| skew-t, exact | 9,449 at or under 1× | | | 9,043 under 0.3× | |
+| skew-t, surrogate | 8,866 | 19 | 100 | 8,488 | 683 |
+| skew-t, trusted share | 8,426 | **0** | 6 | 8,199 | 1,029 |
+
+Every check the surrogate called converged beyond 3× is on the Cauchy streams (t1, with and
+without decay): 5 and 4 for the t, 10 and 9 for the skewed t, whose tail cannot reach a Cauchy
+one. On the 13 other scenarios neither guard converged a fit beyond 1×. What the trusted share
+costs is withholding: on streams the fit fits, it withholds after the start and after each
+re-anchor until the rows learned since hold half the weight, where the surrogate (which took the
+start's rows as a converged pseudo-row) did not. The largest costs are the skewed t on a normal
+stream without decay (84 checks of 714 withheld at or under 1×, against 0) and on t(3) (32 and
+27). Where the tail thickens it withholds less than the surrogate (276 and 329 against 348 and
+347); after a change of location and scale, about as much (t: 230 against 224 without decay, 196
+against 191 at a half-life of 500). On short heavy streams
+under decay (`skewt_fit`'s `a_heavy_tail_does_not_collapse_the_scale`, 800 rows of skewed t(4)
+at a half-life of 300), the rows withheld went from 29–66 to 127–278 a stream, the last re-anchor
+between rows 82 and 198, the exact decrement at or under the bound on most of them.
+
+Two more costs, found after the table. Near the skewed t's bound of the skew (df 5, half-life
+1,500, 10 streams of 6,000 rows) the share of rows withheld rose from the surrogate's 0.6%,
+2.5%, 6.1%, 10.3%, 26.0% and 31.8% (λ = 0, 0.5, 0.9, 0.95, 0.98, 0.99; measured before, on other
+seeds) to 3.0%, 4.7%, 11.5%, 21.4%, 42.2% and 46.2%. Against the exact decrement at λ = 0.98
+(three seeds, a check every 50 rows): 210 checks withheld, 64 of them at or under the bound; 150
+converged, 41 of them over it (none was measured beyond 3× there). And on `tests/test_dist_fit.py`'s
+skewed stream (t(5) folded 1.6/0.4, half-life 1,000), whose tail drifts toward the family's bound,
+the fit re-anchored near row 650 and was withheld to row 1,096 at an exact decrement of 0.19 to
+0.30 of the bound. A likely cause, not yet checked: the trust radius is measured in the
+information at the fit, which grows fast as `η` nears its bound, so a drift the likelihood barely
+notices there restarts the sums.
+
+Adopted for both families: the trusted share is the only one of the two that never called a fit
+converged beyond 3× the bound, the record's first criterion, and it makes the status mean one
+thing across the five families. Its price, more rows withheld on the way in, is the one the GED
+pays. Tests: the trusted gradient against the exact score of the trusted rows (with and without
+decay, light and heavy tails); each condition from both sides; the re-anchor; the stationary row's
+first-order location score; over seeds on the Cauchy and regime streams, never converged beyond
+3× (extended); and `tests/test_t_guard.py` against scipy's `t` and arch's `SkewStudent`
+likelihood maxima, with the regime change withheld.

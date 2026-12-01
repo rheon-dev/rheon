@@ -36,8 +36,8 @@
 //! half-lives. Measured on 60 normal streams of 3,000 rows (half-life
 //! 1,000): matching the skewness left 3,544 rows `not_converged`, starting
 //! at `λ₀ = 0` none; on the skewed streams of the tests the likelihood
-//! finds the skew from 0. The rows the start summarizes enter the
-//! surrogate as the t's do, one pseudo-row at `θ₀` of their weight `W₀`.
+//! finds the skew from 0. The convergence check is anchored at the start
+//! with no trusted rows, as the t's.
 //!
 //! **Each learned row** of weight `w > 0` moves the fit to the maximum of
 //! the quadratic the rows before it make, at their decayed weight `λW` and
@@ -55,10 +55,11 @@
 //! it stops on the decrement, when the gain a further step promises is
 //! below `10⁻¹⁵ w`, or where halving finds no gain.
 //!
-//! **Convergence.** As the t's: the observed-curvature surrogate of every
-//! row learned, `Σ ω [g_i − J_i (θ − θ_i)]`, kept as its gradient `G` at
-//! the current fit and its curvature; `not_converged` while `Gᵀ (W I(θ))⁻¹
-//! G` exceeds `χ²_p(0.95) Σω²/W` over the coordinates not held at a bound.
+//! **Convergence.** As the t's: the trusted-share decrement (`trusted`),
+//! in the four stepped coordinates, each row's curvature its observed
+//! information there; `not_converged` while the trusted rows hold under
+//! half the weight or `(W/W_T²) G_Tᵀ I(θ)⁻¹ G_T` exceeds `χ²_p(0.95)
+//! Σω²/W` over the coordinates not held at a bound.
 //!
 //! **The shape.** `(η, λ) = (0, 0)` is the normal. `λ = 0` is inside the
 //! parameter set and regular there (the information is positive definite),
@@ -75,15 +76,11 @@ use serde::{Deserialize, Serialize};
 use super::skew_t::{ETA_MAX, LAM_MAX, Shape};
 use super::t_fit::TStatus;
 use super::t_fit::third_fourth;
+#[cfg(test)]
+use super::trusted::CHI2_95;
+use super::trusted::{self, Row, Trusted, first_order_location};
 use crate::EwDiag;
 
-/// `χ²_p`'s 0.95 quantile, `p = 1, …, 4` (`scipy.stats.chi2.ppf(0.95, p)`).
-const CHI2_95: [f64; 4] = [
-    3.841_458_820_694_124,
-    5.991_464_547_107_979,
-    7.814_727_903_251_178,
-    9.487_729_036_781_154,
-];
 /// `½χ²₁ + ½χ²₂`'s 0.95 quantile (by `scipy.optimize.brentq` on the two
 /// survival functions).
 const WALD2_95: f64 = 5.138_380_785_321_448_5;
@@ -118,11 +115,26 @@ pub(crate) struct SkewTFit {
 struct SkewTState {
     /// `(loc, ln s, η, λ)`, `s = σ √(1 − 2η)`.
     theta: [f64; 4],
-    /// The surrogate's gradient at `theta`.
-    grad: [f64; 4],
-    /// Its curvature, `Σ ω J_i`, packed `[00, 01, 02, 03, 11, 12, 13,
-    /// 22, 23, 33]`.
-    curv: [f64; 10],
+    /// The anchor, the fit the trusted sums are taken at.
+    anchor: [f64; 4],
+    /// The trusted score sum `G_T`.
+    g_t: [f64; 4],
+    /// The trusted curvature sum `C_T`, packed `[00, 01, 02, 03, 11, 12,
+    /// 13, 22, 23, 33]`.
+    c_t: [f64; 10],
+    /// The trusted weight `W_T`.
+    w_t: f64,
+}
+
+impl SkewTState {
+    fn trusted(&mut self) -> Trusted<'_, 4, 10> {
+        Trusted {
+            anchor: &mut self.anchor,
+            g_t: &mut self.g_t,
+            c_t: &mut self.c_t,
+            w_t: &mut self.w_t,
+        }
+    }
 }
 
 fn full(p: &[f64; 10]) -> Mat {
@@ -298,6 +310,31 @@ impl SkewTFit {
     pub(super) fn theta(&self) -> Option<[f64; 4]> {
         self.fit.as_ref().map(|f| f.theta)
     }
+
+    /// The exact Newton decrement of the whole weighted log likelihood at
+    /// the fit over `rows` (value, decayed weight) and its noise bound, as
+    /// the t's.
+    pub(super) fn exact_decrement(
+        &self,
+        rows: &[(f64, f64)],
+        fixed_loc: bool,
+    ) -> Option<(f64, f64)> {
+        let th = self.theta()?;
+        let mut g = [0.0; 4];
+        let (mut w, mut w2) = (0.0, 0.0);
+        for &(y, om) in rows {
+            let e = eval(y, &th)?;
+            for (gk, ek) in g.iter_mut().zip(&e.g) {
+                *gk += om * ek;
+            }
+            w += om;
+            w2 += om * om;
+        }
+        let free = free_at(&th, &g, fixed_loc);
+        let x = trusted::solve(&full(&info_at(w, &th)), &g, free)?;
+        let p = free.iter().filter(|f| **f).count();
+        Some((trusted::dot(&g, &x), trusted::CHI2_95[p - 1] * w2 / w))
+    }
 }
 
 impl SkewTFit {
@@ -330,12 +367,7 @@ impl SkewTFit {
     pub(super) fn decay(&mut self, lam: f64) {
         self.w2 *= lam * lam;
         if let Some(f) = &mut self.fit {
-            for v in &mut f.curv {
-                *v *= lam;
-            }
-            for v in &mut f.grad {
-                *v *= lam;
-            }
+            f.trusted().decay(lam);
         }
     }
 
@@ -394,8 +426,10 @@ impl SkewTFit {
         }
         self.fit = Some(SkewTState {
             theta,
-            grad: [0.0; 4],
-            curv: info,
+            anchor: theta,
+            g_t: [0.0; 4],
+            c_t: [0.0; 10],
+            w_t: 0.0,
         });
         true
     }
@@ -417,6 +451,8 @@ impl SkewTFit {
             w * ll - 0.5 * dot(&d, &mat_vec(&h, &d))
         };
         let mut val = value(e.ll, &cur);
+        // Whether the row's objective reached its first-order condition.
+        let mut stationary = false;
         for _ in 0..MAX_STEPS {
             let hd = mat_vec(&h, &delta(&cur));
             let gr = [0, 1, 2, 3].map(|k| w * e.g[k] - hd[k]);
@@ -438,7 +474,11 @@ impl SkewTFit {
                 break;
             };
             let dec = dot(&step, &gr);
-            if dec.is_nan() || 0.5 * dec <= 1e-15 * w {
+            if dec.is_nan() {
+                break;
+            }
+            if 0.5 * dec <= 1e-15 * w {
+                stationary = true;
                 break;
             }
             let mut t = 1.0;
@@ -462,35 +502,41 @@ impl SkewTFit {
                 break;
             }
         }
-        // The surrogate's gradient moves with the fit along its curvature
-        // (decayed, before the row joins it), then takes the row's score.
-        let cd = mat_vec(&full(&st.curv), &delta(&cur));
-        for ((gk, ek), ck) in st.grad.iter_mut().zip(&e.g).zip(&cd) {
-            *gk += w * ek - ck;
+        // The trusted sums (`trusted` has the scheme).
+        let d = delta(&cur);
+        let mut score = e.g;
+        if !stationary && w > 0.0 {
+            score[0] = first_order_location(&h, &d, w);
         }
-        for (c, v) in st.curv.iter_mut().zip(&e.obs) {
-            *c += w * v;
-        }
+        let row = Row {
+            step: d,
+            w,
+            score,
+            curvature: e.obs,
+            moved: Some((info_at(st.w_t, &cur), info_at(st.w_t, &theta))),
+        };
         st.theta = cur;
+        st.trusted().take(&row, &cur, &info_at(1.0, &cur));
     }
 
-    /// The fit's standing, read against the target's weight `w_sum`.
+    /// The fit's standing, read against the target's weight `w_sum`: the
+    /// trusted-share decrement, then the shape's Wald test.
     pub(super) fn status(&self, w_sum: f64, fixed_loc: bool) -> TStatus {
         let Some(st) = &self.fit else {
             return TStatus::NotConverged;
         };
-        let kish = self.w2 / w_sum;
-        let h = full(&info_at(w_sum, &st.theta));
-        let g = st.grad;
-        let free = free_at(&st.theta, &g, fixed_loc);
-        let Some(step) = chol_solve(&h, &g, free) else {
-            return TStatus::NotConverged;
-        };
-        let dec = dot(&step, &g);
-        let p = free.iter().filter(|f| **f).count();
-        if dec.is_nan() || dec > kish * CHI2_95[p - 1] {
+        let free = free_at(&st.theta, &st.g_t, fixed_loc);
+        let unit = info_at(1.0, &st.theta);
+        if !trusted::converged(&st.g_t, st.w_t, &unit, w_sum, self.w2, free) {
             return TStatus::NotConverged;
         }
+        self.shape_status(w_sum, &st.theta, fixed_loc)
+    }
+
+    /// The shape's joint Wald test at the fit `theta`, once converged.
+    fn shape_status(&self, w_sum: f64, theta: &[f64; 4], fixed_loc: bool) -> TStatus {
+        let kish = self.w2 / w_sum;
+        let h = full(&info_at(w_sum, theta));
         // The (η, λ) block of (W I)⁻¹ over every fitted coordinate.
         let all = [!fixed_loc, true, true, true];
         let (Some(ce), Some(cl)) = (
@@ -501,7 +547,7 @@ impl SkewTFit {
         };
         let (vee, vel, vll) = (ce[2] * kish, 0.5 * (ce[3] + cl[2]) * kish, cl[3] * kish);
         let det = vee * vll - vel * vel;
-        let (eta, lam) = (st.theta[2], st.theta[3]);
+        let (eta, lam) = (theta[2], theta[3]);
         let wald = (vll * eta * eta - 2.0 * vel * eta * lam + vee * lam * lam) / det;
         if det > 0.0 && wald > WALD2_95 {
             TStatus::Identified
@@ -514,7 +560,9 @@ impl SkewTFit {
     /// a restored file's check.
     pub(super) fn sound(&self) -> bool {
         self.fit.as_ref().is_none_or(|f| {
-            (0.0..=ETA_MAX).contains(&f.theta[2]) && (-LAM_MAX..=LAM_MAX).contains(&f.theta[3])
+            (0.0..=ETA_MAX).contains(&f.theta[2])
+                && (-LAM_MAX..=LAM_MAX).contains(&f.theta[3])
+                && f.w_t >= 0.0
         })
     }
 }

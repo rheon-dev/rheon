@@ -429,15 +429,22 @@ def test_skewt_withholds_the_shape_until_it_is_told_from_the_normals():
     rng = np.random.default_rng(24)
     t = rng.standard_t(5, 3000)
     df = pl.DataFrame({"y": rng.standard_normal(3000), "z": np.where(t < 0, 1.6 * t, 0.4 * t)})
-    out = _out(_skewt_spec(targets=["y", "z"], half_life=1000.0), df)[1000:]
+    full = _out(_skewt_spec(targets=["y", "z"], half_life=1000.0), df)
+    out = full[1000:]
     late = out["withheld_reason_y"].cast(pl.String)
     assert (late == "shape_unidentified").mean() > 0.8
     unidentified = out.filter(pl.col("withheld_reason_y") == "shape_unidentified")
     assert unidentified["loc_y"].is_not_null().all() and unidentified["scale_y"].is_not_null().all()
     for f in ("df_y", "lambda_y", "q0.05_y", "es0.1_y", "pit_y", "log_score_y"):
         assert unidentified[f].is_null().all(), f
-    assert out["withheld_reason_z"].is_null().all()
-    assert out["lambda_z"].median() < -0.5
+    # The skewed stream's fit moves far from its anchor near row 650 as its
+    # tail nears the family's bound, and the convergence check waits until
+    # the rows learned since hold half the weight, to row 1,096: the exact
+    # decrement there is 0.19 to 0.30 of its noise bound, so those rows are
+    # the guard's price, not a fit that has not converged.
+    skewed = full[1100:]
+    assert skewed["withheld_reason_z"].is_null().all()
+    assert skewed["lambda_z"].median() < -0.5
 
 
 def test_skewt_names_match_the_realized_struct():
