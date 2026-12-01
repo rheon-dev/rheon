@@ -162,30 +162,48 @@ fn right_never_reads_a_row_after_its_own() {
     assert_eq!(run(&op, &z)[..=40], base[..=40]);
 }
 
+/// PLAN 584 M13-6. A null row is a gap in a positional series: it empties
+/// the ring, as a break does, and the next `W` rows refill it, after which
+/// the emissions are the decomposition of those rows exactly, as a fresh
+/// ring's. Skipped, it shifted every later row one phase until it left the
+/// window.
 #[test]
-fn a_missing_row_counts_in_no_lag() {
-    let y = series(70);
+fn a_null_row_empties_the_ring() {
+    let y = series(120);
     for closed in [Closed::Left, Closed::Right] {
         let op = StlOperator::new(mstl(&[(4, 7), (6, 7)]), Some(30), Some(6), closed).unwrap();
-        let dense = run(&op, &y.iter().map(|&v| Some(v)).collect::<Vec<_>>());
-        // The same rows with a missing row after every fifth.
-        let mut sparse = Vec::new();
-        let mut at = Vec::new();
-        for (i, &v) in y.iter().enumerate() {
-            at.push(sparse.len());
-            sparse.push(Some(v));
-            if i % 5 == 4 {
-                sparse.push(None);
-            }
+        let mut rows: Vec<Option<f64>> = y.iter().map(|&v| Some(v)).collect();
+        rows[50] = None;
+        let out = run(&op, &rows);
+        let fresh = run(&op, &rows[51..]);
+        // Under `Left` the null row reads the ring as it stood before it.
+        let from = if closed == Closed::Left { 51 } else { 50 };
+        for i in from..51 + 29 {
+            assert_eq!(out[i], None, "{closed:?}: row {i} while it refills");
         }
-        let out = run(&op, &sparse);
-        for (i, &j) in at.iter().enumerate() {
-            assert_eq!(out[j], dense[i], "{closed:?}: row {i}");
-            if closed == Closed::Right && i % 5 == 4 {
-                assert_eq!(out[j + 1], out[j], "a missing row repeats the row before");
-            }
+        for i in 51 + 29..rows.len() {
+            assert_eq!(out[i], fresh[i - 51], "{closed:?}: row {i}");
         }
     }
+}
+
+/// PLAN 584 M13-15. A loaded ring is held to its window: values `W` long,
+/// its head inside them, its count at most `W`.
+#[test]
+fn a_damaged_ring_does_not_fit() {
+    let ok = StlRing::new(5);
+    assert!(ok.fits(5));
+    assert!(!ok.fits(6));
+    assert!(!StlRing::new(5).fits(0));
+    let mut bad: StlRing =
+        serde_json::from_str(r#"{"values":[],"head":0,"count":0,"last_clock":0.0}"#).unwrap();
+    assert!(!bad.fits(5));
+    bad = serde_json::from_str(r#"{"values":[1,2,3,4,5],"head":5,"count":0,"last_clock":0.0}"#)
+        .unwrap();
+    assert!(!bad.fits(5));
+    bad = serde_json::from_str(r#"{"values":[1,2,3,4,5],"head":0,"count":6,"last_clock":0.0}"#)
+        .unwrap();
+    assert!(!bad.fits(5));
 }
 
 #[test]
