@@ -46,6 +46,19 @@ pub enum VectorArTable {
 }
 
 impl VectorArTable {
+    /// The table's name as `parse` reads it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Irf => "irf",
+            Self::OrthIrf => "orth_irf",
+            Self::Fevd => "fevd",
+            Self::Stability => "stability",
+            Self::Mean => "mean",
+            Self::Order => "order",
+            Self::Causality => "causality",
+        }
+    }
+
     pub fn parse(s: &str) -> Result<Self, String> {
         Ok(match s {
             "irf" => Self::Irf,

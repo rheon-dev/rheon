@@ -811,7 +811,10 @@ fn a_granger_wald_is_the_restricted_fits_extra_residual() {
         );
         let q = (p * t.causing.len()) as f64;
         let pv = values[2 * i + 1];
-        assert!((pv - tails::chi2_sf(want, q)).abs() <= 1e-12, "{pv}");
+        assert!(
+            (pv - crate::special::chi2_sf(want, q)).abs() <= 1e-12,
+            "{pv}"
+        );
     }
     // Series 1 drives series 0: that test rejects; series 2 is driven by
     // neither 0 nor 1: that one does not.
@@ -1125,4 +1128,84 @@ fn a_state_of_the_wrong_shape_is_refused() {
     bad.cfg.lags = 3;
     assert!(VectorAr::restore(&bad.state()).is_err());
     assert!(VectorAr::restore(&m.state()).is_ok());
+}
+
+/// PLAN 584 M13-7. Under `select` an order is a candidate only where its
+/// residual degrees of freedom are at least `k`: below that its residuals'
+/// co-moment is singular on any data and was read as an exact fit, the best
+/// there is. On white noise of three series fitted up to order 4, no order
+/// is chosen (and nothing predicts, `not_identified`) while order 0's
+/// `df = n − 1` is under 3, and every order chosen afterwards has
+/// `df >= k`.
+#[test]
+fn select_takes_no_order_its_rows_cannot_give_a_covariance() {
+    let mut s = 5;
+    let (k, pmax) = (3, 4);
+    for ic in [VectorArSelect::Aic, VectorArSelect::Bic] {
+        let mut m = VectorAr::new(VectorArCfg {
+            select: Some(ic),
+            ..cfg(k, pmax, 0, INF)
+        })
+        .unwrap();
+        for t in 0usize..40 {
+            let y: Vec<Option<f64>> = (0..k).map(|_| Some(normal(&mut s))).collect();
+            let st = m.step(&[], &y, 1.0, 1.0);
+            let learned = t.saturating_sub(pmax) as f64;
+            match m.order() {
+                Some(q) => {
+                    let df = learned + 1.0 - (k * q + 1) as f64;
+                    assert!(df >= k as f64, "{ic:?} row {t}: order {q} at df {df}");
+                }
+                None => {
+                    if learned >= 1.0 {
+                        assert!(m.not_identified(), "row {t}");
+                    }
+                }
+            }
+            let _ = st;
+        }
+        assert!(m.order().is_some_and(|q| q <= 1), "{ic:?}: {:?}", m.order());
+    }
+}
+
+/// PLAN 584 M13-14. The noise gate's statistic is the wrapped fit's `sqrt(1
+/// + edf / n_kish)`, every target reading the equations' one Gram: with no
+/// decay, unit weights and no ridge, `edf` an equation's coefficients and
+/// `n_kish` the learned rows. NaN before the fit is identified. Under
+/// `select`, the chosen order's coefficients.
+#[test]
+fn the_noise_gate_reads_the_wrapped_fits_statistic() {
+    let (x, y) = series(120, 79);
+    let mut m = VectorAr::new(cfg(2, 2, 1, INF)).unwrap();
+    let mut infl = Vec::new();
+    for t in 0..y.len() {
+        m.error_inflation_into(&mut infl);
+        assert_eq!(infl.len(), 2);
+        if m.not_identified() {
+            assert!(infl.iter().all(|v| v.is_nan()), "row {t}");
+        } else {
+            let n = (t - 2) as f64;
+            let want = (1.0 + 6.0 / n).sqrt();
+            for v in &infl {
+                assert!((v - want).abs() < 1e-12, "row {t}: {v} vs {want}");
+            }
+        }
+        m.step(&x[t..=t], &row(&y[t], 2), 1.0, 1.0);
+    }
+    let mut c = VectorAr::new(VectorArCfg {
+        select: Some(VectorArSelect::Bic),
+        ..cfg(3, 4, 0, INF)
+    })
+    .unwrap();
+    for t in 0..y.len() {
+        c.step(&[], &row(&y[t], 3), 1.0, 1.0);
+    }
+    c.error_inflation_into(&mut infl);
+    let q = c.order().unwrap();
+    let n = (y.len() - 4) as f64;
+    let want = (1.0 + (3 * q + 1) as f64 / n).sqrt();
+    assert!(
+        infl.iter().all(|v| (v - want).abs() < 1e-12),
+        "{infl:?} vs {want}"
+    );
 }

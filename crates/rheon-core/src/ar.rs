@@ -286,15 +286,22 @@ pub struct Ar {
     fits: Vec<EwRidge>,
     /// Per target, its last `max(lags)` learned values, oldest first.
     rings: Vec<VecDeque<f64>>,
-    /// Per target, whether its fit has been defined: its Gram positive
-    /// definite (`Ar::definite`). Its predictions are withheld until then.
-    /// Once set it stays: decay scales a Gram and a row adds to it, and
-    /// neither takes a definite one back to singular.
+    /// Per target, whether its fit is defined: its Gram positive definite
+    /// (`Ar::definite`), read after every learned row and, under a window,
+    /// after every row. Its predictions are withheld while it is not. A
+    /// definite Gram can come back to singular: under a window as rows
+    /// leave, and under decay where new rows are collinear and the old
+    /// rows' spread decays past the check's relative floor.
     defined: Vec<bool>,
     /// Under `select`, each target's coefficients at the order chosen
     /// after its last learned row, in [`Ar::coefficients`]' layout (zeros
     /// past the order); empty without `select`, or before a fit.
     chosen: Vec<Vec<f64>>,
+    /// Under `select`, the order each target's `chosen` is at; `None`
+    /// without `select` or before a choice. The noise gate and the
+    /// coefficients' variances are read at it.
+    #[serde(default)]
+    orders: Vec<Option<usize>>,
     /// The row's design, kept so a row allocates nothing: not state.
     #[serde(skip)]
     z: Vec<f64>,
@@ -357,6 +364,7 @@ impl Ar {
             work: Work::default(),
             defined: vec![false; cfg.n_targets],
             chosen: vec![Vec::new(); cfg.n_targets],
+            orders: vec![None; cfg.n_targets],
             cfg,
         })
     }
@@ -455,24 +463,18 @@ impl Ar {
         ic: ArSelect,
         work: &mut SelectWork,
         out: &mut Vec<f64>,
-    ) -> bool {
-        let Some(tm) = sys.tm else {
-            return false;
-        };
+    ) -> Option<usize> {
+        let tm = sys.tm?;
         let (e, p) = (cfg.n_features, cfg.lags.len());
         let n = e + p;
         let c = sys.cov;
-        let Some(off) = c.k().checked_sub(n) else {
-            return false;
-        };
+        let off = c.k().checked_sub(n)?;
         let intercept = cfg.fit_intercept;
         // The reordered index: the features first, then the lags.
         let orig = |i: usize| if i < e { p + i } else { i - e };
         // The cross-moments the system is solved for: centred with an
         // intercept, raw without, `c + m ȳ` as the fit forms them.
-        let Some(roff) = sys.cross_c.len().checked_sub(n) else {
-            return false;
-        };
+        let roff = sys.cross_c.len().checked_sub(n)?;
         let rhs = |i: usize| {
             let k = roff + i;
             if intercept {
@@ -493,7 +495,7 @@ impl Ar {
                 if i == jj {
                     // Not above 0, NaN included: no definite system.
                     if v.is_nan() || v <= 0.0 {
-                        return false;
+                        return None;
                     }
                     l[i * n + i] = v.sqrt();
                 } else {
@@ -514,15 +516,13 @@ impl Ar {
             var_y + mean_y * mean_y
         };
         let w = sys.wj;
-        let Some(kish) = tm.n_kish(&[w])[0] else {
-            return false;
-        };
+        let kish = tm.n_kish(&[w])[0]?;
         if !(w > 0.0 && kish > 0.0) {
-            return false;
+            return None;
         }
         // `ln(ln(n))` has no value at `n <= 1`: no order is chosen.
         if ic == ArSelect::Hqic && kish <= 1.0 {
-            return false;
+            return None;
         }
         let mut best: Option<(f64, usize)> = None;
         let mut explained = r[..e].iter().map(|v| v * v).sum::<f64>();
@@ -534,13 +534,17 @@ impl Ar {
             let k = (e + q + usize::from(intercept)) as f64;
             let pen = match ic {
                 ArSelect::Aic => 2.0,
-                ArSelect::Bic => kish.ln(),
+                // `libm`'s logarithms, as the HQIC term's: the order chosen
+                // is state, and the platform's `ln` differs in its last bit
+                // between macOS and Windows, which would choose another
+                // order where two criteria are a bit apart.
+                ArSelect::Bic => libm::log(kish),
                 ArSelect::Hqic => 2.0 * libm::log(libm::log(kish)),
             };
             // An order that fits exactly, its residual rounding at or below
             // 0, is the best there is: the first such wins.
             let value = if rss > 0.0 {
-                kish * rss.ln() + pen * k
+                kish * libm::log(rss) + pen * k
             } else {
                 f64::NEG_INFINITY
             };
@@ -548,9 +552,7 @@ impl Ar {
                 best = Some((value, q));
             }
         }
-        let Some((_, q)) = best else {
-            return false;
-        };
+        let (_, q) = best?;
         // The back solve of the leading block of order q.
         let m = e + q;
         let beta = &mut work.beta;
@@ -572,7 +574,90 @@ impl Ar {
             let at_means: f64 = (0..m).map(|i| beta[i] * means[moff + orig(i)]).sum();
             out[0] = mean_y - at_means;
         }
-        true
+        Some(q)
+    }
+
+    /// Target `j`'s coefficients' variances over its noise at the order
+    /// `q` `select` chose, in [`Self::coefficients`]' layout: a slope's
+    /// `(S_m⁻¹)_ii / n` from the leading block of `e + q` rows of the
+    /// system (features first, then the lags, as [`Self::select_order`]
+    /// orders it), and the intercept's `(1 + m' S_m⁻¹ m) / n`, `m` the
+    /// regressors' means, which is the variance of the fit at the
+    /// regressors' origin; `n` is Kish's size of the target's rows. NaN past
+    /// the order, whose coefficients are 0 by the choice and estimated by no
+    /// data, as `ewridge` reads a slot outside its feature set. `None`
+    /// where the block is not definite or the target has no weight.
+    fn chosen_variance(sys: &FitSystem<'_>, cfg: &ArCfg, q: usize, n: f64) -> Option<Vec<f64>> {
+        let (e, p) = (cfg.n_features, cfg.lags.len());
+        let width = e + p;
+        let m = e + q;
+        let c = sys.cov;
+        let off = c.k().checked_sub(width)?;
+        let intercept = cfg.fit_intercept;
+        let orig = |i: usize| if i < e { p + i } else { i - e };
+        let mut l = vec![0.0; m * m];
+        for i in 0..m {
+            for jj in 0..=i {
+                let (a, b) = (off + orig(i), off + orig(jj));
+                let v0 = if intercept { c.cov(a, b) } else { c.raw(a, b) };
+                let s: f64 = (0..jj).map(|k| l[i * m + k] * l[jj * m + k]).sum();
+                let v = v0 - s;
+                if i == jj {
+                    if v.is_nan() || v <= 0.0 {
+                        return None;
+                    }
+                    l[i * m + i] = v.sqrt();
+                } else {
+                    l[i * m + jj] = v / l[jj * m + jj];
+                }
+            }
+        }
+        if !(n > 0.0) {
+            return None;
+        }
+        // `S_m⁻¹`'s diagonal from `L⁻¹`'s columns: `(S⁻¹)_ii = Σ_k (L⁻¹)_ki²`.
+        let i0 = usize::from(intercept);
+        let mut out = vec![f64::NAN; cfg.k_total()];
+        let mut col = vec![0.0; m];
+        for i in 0..m {
+            // Column `i` of `L⁻¹` by forward substitution of `e_i`.
+            col.fill(0.0);
+            for r in i..m {
+                let s: f64 = (i..r).map(|k| l[r * m + k] * col[k]).sum();
+                let rhs = if r == i { 1.0 } else { 0.0 };
+                col[r] = (rhs - s) / l[r * m + r];
+            }
+            out[i0 + orig(i)] = col[i..].iter().map(|v| v * v).sum::<f64>() / n;
+        }
+        if intercept {
+            let means = c.means();
+            let moff = means.len() - width;
+            // `‖L⁻¹ m‖²` by one forward solve.
+            for r in 0..m {
+                let s: f64 = (0..r).map(|k| l[r * m + k] * col[k]).sum();
+                col[r] = (means[moff + orig(r)] - s) / l[r * m + r];
+            }
+            out[0] = (1.0 + col.iter().map(|v| v * v).sum::<f64>()) / n;
+        }
+        Some(out)
+    }
+
+    /// Whether a target's ring is still short of `max(lags)` learned
+    /// values, from the start or after a break: its prediction has no lags
+    /// to read, the reason a row names `below_warm_rows`.
+    pub fn filling(&self) -> bool {
+        (0..self.cfg.n_targets).any(|j| !self.full(j))
+    }
+
+    /// Whether a target with its lags in hand is withheld because its rows
+    /// do not identify its fit (its Gram is not definite), or under
+    /// `select` no order was chosen: the reason a row names
+    /// `not_identified`.
+    pub fn not_identified(&self) -> bool {
+        (0..self.cfg.n_targets).any(|j| {
+            self.full(j)
+                && (!self.defined[j] || (self.cfg.select.is_some() && self.chosen[j].is_empty()))
+        })
     }
 
     pub fn cfg(&self) -> &ArCfg {
@@ -662,6 +747,31 @@ impl Ar {
         }
     }
 
+    /// [`OnlineModel::error_inflation_gate_into`]'s values into `out`, one a
+    /// target: each fit's own below `limit` where it can bound it.
+    fn inflation(&self, out: &mut Vec<f64>, limit: f64) {
+        out.clear();
+        let mut one = Vec::with_capacity(1);
+        let i0 = usize::from(self.cfg.fit_intercept);
+        for (j, fit) in self.fits.iter().enumerate() {
+            let v = if !self.defined[j] {
+                f64::NAN
+            } else if self.cfg.select.is_some() {
+                match (self.orders[j], fit.target_kish()[0]) {
+                    (Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {
+                        let edf = (self.cfg.n_features + q + i0) as f64;
+                        (1.0 + edf / n).sqrt()
+                    }
+                    _ => f64::NAN,
+                }
+            } else {
+                fit.error_inflation_gate_into(&[], 0.0, &mut one, limit);
+                one.first().copied().unwrap_or(f64::INFINITY)
+            };
+            out.push(v);
+        }
+    }
+
     /// `pred` withheld, every target's, while the weight before the row is
     /// below `floor` (`min_weight`), as `ewridge` gates on its shared weight.
     fn gate(pred: &mut [f64], n_eff: f64, floor: f64) {
@@ -735,11 +845,13 @@ impl OnlineModel for Ar {
                     None => self.one.pred[0],
                 };
             }
-            // The fit a learned row taught, checked until it is defined;
-            // under a window, on every row, as rows leave it.
-            let check =
-                (taught.is_some() && !self.defined[j]) || (self.cfg.window.is_some() && full);
+            // The fit a learned row taught, checked after every learned
+            // row: decay can take a definite Gram back past the check's
+            // relative floor where the new rows are collinear. Under a
+            // window, on every row, the ring's refill after a break
+            // included, as rows leave it whether or not this one teaches.
             let moved = taught.is_some() || self.cfg.window.is_some();
+            let check = moved;
             let choose = self.cfg.select.is_some() && moved;
             if check || choose {
                 // The fit's system read in place, the window's view in the
@@ -759,12 +871,16 @@ impl OnlineModel for Ar {
                 }
                 if let (Some(ic), true) = (self.cfg.select, choose && self.defined[j]) {
                     let chosen = &mut self.chosen[j];
-                    let ok = sys.as_ref().is_some_and(|sys| {
+                    let order = sys.as_ref().and_then(|sys| {
                         Self::select_order(sys, &self.cfg, ic, &mut work.scratch, chosen)
                     });
-                    if !ok {
+                    if order.is_none() {
                         chosen.clear();
                     }
+                    self.orders[j] = order;
+                } else if choose {
+                    self.chosen[j].clear();
+                    self.orders[j] = None;
                 }
             }
             if let Some(v) = yj {
@@ -814,11 +930,30 @@ impl OnlineModel for Ar {
 
     /// Each target's coefficients' variances over its noise, its fit's as
     /// `ewridge` reports them, target after target; NaN for a target whose
-    /// fit is not defined yet.
+    /// fit is not defined yet. Under `select`, at the chosen order
+    /// ([`Ar::chosen_variance`]), which is the fit the coefficients and the
+    /// predictions are: the full order's would give the lags past the
+    /// choice a variance beside a coefficient of 0, and the others the
+    /// larger model's.
     fn coef_variance(&self) -> Option<crate::CoefVariance> {
         let k = self.cfg.k_total();
         let mut out = Vec::with_capacity(self.fits.len());
         let mut any = false;
+        if self.cfg.select.is_some() {
+            for (j, fit) in self.fits.iter().enumerate() {
+                let v = match (self.defined[j], self.orders[j], fit.target_kish()[0]) {
+                    (true, Some(q), Some(n)) if !self.chosen[j].is_empty() => {
+                        let mut kept = SystemKept::default();
+                        fit.system(0, &mut kept)
+                            .and_then(|sys| Self::chosen_variance(&sys, &self.cfg, q, n))
+                    }
+                    _ => None,
+                };
+                any |= v.is_some();
+                out.push(v.unwrap_or_else(|| vec![f64::NAN; k]));
+            }
+            return any.then_some(crate::CoefVariance::PerNoise(out));
+        }
         for (fit, &defined) in self.fits.iter().zip(&self.defined) {
             match fit.coef_variance() {
                 Some(crate::CoefVariance::PerNoise(v)) if defined => {
@@ -829,6 +964,32 @@ impl OnlineModel for Ar {
             }
         }
         any.then_some(crate::CoefVariance::PerNoise(out))
+    }
+
+    /// Each target's noise-gate statistic, `sqrt(1 + edf / n_kish)`, its
+    /// fit's as `ewridge` reads it (one slot a target), or under `select`
+    /// at the chosen order, `edf` its `e + q` coefficients and the
+    /// intercept (no ridge beside `select`). NaN for a target whose fit is
+    /// not defined or has no chosen order, as `ewridge` reads a fit it
+    /// withholds for its condition: the gate does not claim the row, whose
+    /// reason is the model's own (`not_identified`).
+    /// At as many learned rows as coefficients the fit passes through every
+    /// row and its residuals are 0; this is the statistic that withholds
+    /// such a prediction, as it does `ewridge`'s.
+    fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
+        self.inflation(out, f64::NEG_INFINITY);
+        true
+    }
+
+    fn error_inflation_gate_into(
+        &self,
+        _x: &[f64],
+        _d_clock: f64,
+        out: &mut Vec<f64>,
+        limit: f64,
+    ) -> bool {
+        self.inflation(out, limit);
+        true
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
@@ -910,6 +1071,10 @@ impl OnlineModel for Ar {
                     && m.chosen
                         .iter()
                         .all(|c| c.is_empty() || c.len() == m.cfg.k_total())
+                    && m.orders.len() == m.cfg.n_targets
+                    && m.orders
+                        .iter()
+                        .all(|q| q.is_none_or(|q| q <= m.cfg.lags.len()))
                     && m.rings.len() == m.cfg.n_targets
                     && m.rings.iter().all(|r| r.len() <= depth)
                     && m.fits.iter().all(|f| *f.cfg() == want);

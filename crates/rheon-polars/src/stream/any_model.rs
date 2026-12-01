@@ -620,6 +620,7 @@ impl AnyModel {
                 | AnyModel::Garch(_)
                 | AnyModel::Dcc(_)
                 | AnyModel::VectorAr(_)
+                | AnyModel::Ar(_)
                 | AnyModel::Dependence(_)
                 | AnyModel::HalfSpaceTrees(_)
                 | AnyModel::RandomCutForest(_)
@@ -640,7 +641,11 @@ impl AnyModel {
             // `garch`'s start and `dcc`'s, its margins' and its own, wait two
             // ways: buffering, or buffering for want of an effect.
             AnyModel::Garch(m) => Self::start_wait(m.starting(), || m.no_effect()),
-            AnyModel::VectorAr(m) if m.not_identified() => OwnWait::NotIdentified,
+            // `ar`'s and `vector_ar`'s rings, short of their lags from the
+            // start or after a break, and then a fit its rows do not
+            // identify.
+            AnyModel::VectorAr(m) => Self::start_wait(m.filling(), || m.not_identified()),
+            AnyModel::Ar(m) => Self::start_wait(m.filling(), || m.not_identified()),
             AnyModel::Dependence(m) if m.warming() => OwnWait::Seeding,
             AnyModel::Dcc(m) => Self::start_wait(m.starting(), || m.no_effect()),
             AnyModel::Gmm(m) => m.wait().map_or(OwnWait::None, OwnWait::of_gmm),

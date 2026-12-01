@@ -1378,6 +1378,15 @@ impl EwRidge {
         self.window_weights().map_or(self.acc.cross.w, |(w, _)| w)
     }
 
+    /// Per target, Kish's size its errors are read at, as it stands before
+    /// the row: the count the noise gate's `sqrt(1 + edf / n_kish)` divides
+    /// by. `None` where the target's Gram has no weight. What a wrapper
+    /// that solves a sub-system of the fit itself (`ar`'s chosen order)
+    /// reads its own gate at.
+    pub fn target_kish(&self) -> Vec<Option<f64>> {
+        self.error_sizes().0
+    }
+
     /// Per-target **uncentered** cross-moments `r[t]`, each `k_total` long:
     /// the EW mean of `z·y_t` over the rows target `t` was present on, where
     /// `z` is the feature row with the intercept slot as a constant 1. Formed

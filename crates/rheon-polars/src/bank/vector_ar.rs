@@ -104,6 +104,31 @@ impl Bank {
             ));
         };
         let targets: Vec<&str> = s.targets.iter().map(String::as_str).collect();
+        // The reads that rest on least squares' residual co-moment or its
+        // inverse Gram as a covariance: under a ridge the first is the
+        // penalized objective, `SSE + ridge·BᵀB`, and the second not the
+        // ridge estimator's variance, as the spec refuses `select` and
+        // `causality` beside one.
+        let least_squares = matches!(
+            table,
+            VectorArTable::Order
+                | VectorArTable::Causality
+                | VectorArTable::OrthIrf
+                | VectorArTable::Fevd
+        ) || (table == VectorArTable::Irf && read.se);
+        if least_squares && v.ridge.unwrap_or(0.0) != 0.0 {
+            return Err(format!(
+                "spec {:?}: table={:?}{} reads least squares' residual covariance or \
+                 coefficients' covariance, which a ridge of {} does not give: its residual \
+                 co-moment is the penalized objective and its inverse Gram is not the ridge \
+                 estimator's variance. Read irf without se, stability or mean, or fit with \
+                 ridge 0.",
+                s.name,
+                table.name(),
+                if read.se { " with se" } else { "" },
+                v.ridge.unwrap_or(0.0)
+            ));
+        }
         if table == VectorArTable::Mean && !s.features.is_empty() {
             return Err(format!(
                 "spec {:?}: its long-run mean depends on its features' values, which a VAR with \
