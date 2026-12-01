@@ -397,15 +397,9 @@ impl Checks {
             twin: vec![TwinFit::new(spec.k()); on(spec.emit_breaks, spec.m())],
             sandwich: if spec.emit_robust_se {
                 if let Some(types) = spec.robust_se_types_parsed() {
-                    let combos = spec.combo_features();
-                    let nc = combos.len().max(1);
                     let lags = spec.robust_se_lags_or_default();
                     (0..n_slots)
-                        .map(|slot| {
-                            let idx = &combos[slot % nc];
-                            let active = (idx.len() < spec.k()).then(|| idx.clone());
-                            Sandwich::with_types(spec.k(), spec.fit_intercept, lags, &types, active)
-                        })
+                        .map(|_| Sandwich::with_types(spec.k(), spec.fit_intercept, lags, &types))
                         .collect()
                 } else {
                     vec![
@@ -536,19 +530,9 @@ impl Checks {
             && self.twin.iter().all(|t| t.has_shape(k))
             && {
                 let types = spec.robust_se_types_parsed();
-                let combos = spec.combo_features();
-                let nc = combos.len().max(1);
                 self.sandwich
                     .iter()
-                    .enumerate()
-                    .all(|(slot, s)| match &types {
-                        None => s.has_shape(k, spec.fit_intercept, lags),
-                        Some(ts) => {
-                            let idx = &combos[slot % nc];
-                            let active = (idx.len() < k).then_some(idx.as_slice());
-                            s.has_shape_with_types(k, spec.fit_intercept, lags, Some(ts), active)
-                        }
-                    })
+                    .all(|s| s.has_shape_with_types(k, spec.fit_intercept, lags, types.as_deref()))
             }
     }
 
@@ -568,7 +552,7 @@ impl Checks {
     }
 
     /// Every slot's robust standard errors for a specific HC variant
-    /// (`hc0`..`hc3`), flattened in `coef`'s layout: `None` until any slot has one.
+    /// (`hc0` or `hc2`), flattened in `coef`'s layout: `None` until any slot has one.
     pub fn robust_se_type(&self, cfg: &CheckCfg, kind: RobustSeType) -> Option<Vec<f64>> {
         if self.sandwich.is_empty() {
             return None;
@@ -985,13 +969,11 @@ impl Checks {
         }
         if !self.sandwich.is_empty() {
             let lam = cfg.robust.factor(d_clock);
+            // `hc2`'s meat divides each residual by the row's own error
+            // inflation (review 584, M10-5).
             for (slot, s) in self.sandwich.iter_mut().enumerate() {
-                s.update(
-                    row.xs,
-                    row.resid.get(slot).copied().unwrap_or(f64::NAN),
-                    lam,
-                    wd,
-                );
+                let (e, infl) = row.resid_and_inflation(slot);
+                s.update_inflated(row.xs, e, lam, wd, infl);
             }
         }
         cal_warn

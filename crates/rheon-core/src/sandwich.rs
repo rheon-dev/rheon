@@ -98,35 +98,41 @@ fn with_cov<T>(order: usize, f: impl FnOnce(&mut CovScratch) -> T) -> T {
 }
 
 /// Which heteroskedasticity-consistent (HC) covariance estimator a [`Sandwich`]
-/// reads.
+/// reads (review 584, M10-4, M10-5). Each spelling names one quantity on
+/// every spec:
 ///
-/// At row time, with out-of-sample residual `e` and pre-fold leverage
-/// `g = w z' (λ B)⁻¹ z` (`h = g / (1 + g)`, `e_in = e / (1 + g)`):
-///
-/// - [`Self::Hc0`]: `e_in² = e² / (1 + g)²`
-/// - [`Self::Hc1`]: `Hc0` scaled by `n / (n − p)` at Kish effective sample size `n = W² / Q`
-/// - [`Self::Hc2`]: `e_in² / (1 − h) = e² / (1 + g)`
-/// - [`Self::Hc3`]: `(e_in / (1 − h))² = e²` (the raw out-of-sample meat)
+/// - [`Self::Hc0`]: the meat `Σ ω² e² z z'` of the raw out-of-sample
+///   residual `e`, 2.0.0's `se_coef_hc0`. For a least-squares fit `e` is the
+///   in-sample residual over `1 − h`, so in MacKinnon and White's taxonomy
+///   these are HC3's numbers: the conservative member, kept under the name
+///   2.0.0 wrote it by.
+/// - [`Self::Hc2`]: `Σ ω² (e / ε)² z z'`, `ε` the model's own error
+///   inflation for the row, `ε² = 1 + h` the out-of-sample residual's
+///   variance over the noise's under the fit as it is -- its weights, ridge,
+///   window and solve cadence -- so `e² / ε²` is unbiased for the row's
+///   noise variance wherever the inflation is (HC2's role). A divisor read
+///   from the sandwich's own bread instead, `1 + g`, `g` the leverage under
+///   the every-row unpenalized fit at the sandwich's half-life, holds only
+///   where a row's weight is the inverse of its noise variance, which decay
+///   weights are not: at a half-life of 20 rows the in-sample members read
+///   0.77 (HC0), 0.83 (HC1) and 0.92 (HC2) of the coefficients' true
+///   variance, and HC1's and HC3's spellings are not offered (HC3 is `hc0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RobustSeType {
     Hc0,
-    Hc1,
     Hc2,
-    Hc3,
 }
 
 impl RobustSeType {
     /// Every HC variant in canonical order.
-    pub const ALL: [Self; 4] = [Self::Hc0, Self::Hc1, Self::Hc2, Self::Hc3];
+    pub const ALL: [Self; 2] = [Self::Hc0, Self::Hc2];
 
     /// The word a spec spells for this variant.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Hc0 => "hc0",
-            Self::Hc1 => "hc1",
             Self::Hc2 => "hc2",
-            Self::Hc3 => "hc3",
         }
     }
 
@@ -134,213 +140,33 @@ impl RobustSeType {
     pub fn from_name(s: &str) -> Option<Self> {
         match s {
             "hc0" => Some(Self::Hc0),
-            "hc1" => Some(Self::Hc1),
             "hc2" => Some(Self::Hc2),
-            "hc3" => Some(Self::Hc3),
             _ => None,
         }
     }
 }
 
-/// Optional row-time HC0–HC2 state kept beside [`Sandwich`]'s shared bread and
-/// raw out-of-sample meat (`HC3*`). Absent when `robust_se_types` is unset so
-/// existing states serialize to identical bytes and pay zero overhead.
+/// The `hc2` meat kept beside [`Sandwich`]'s out-of-sample one (`hc0`),
+/// only where a spec asks for it, so a state without it keeps its bytes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct SandwichVariants {
-    /// Active feature indices for this slot (`None` = all `0..k`).
-    active: Option<Vec<usize>>,
-    /// Keep `meat_hc0` (shared by `hc0` and `hc1`).
-    need_hc0_meat: bool,
-    /// Track `w_sum`, `q_sum`, `q_scale` for `hc1`'s Kish `n / (n - p)` factor.
-    need_hc1_scale: bool,
-    /// Keep `meat_hc2`.
-    need_hc2_meat: bool,
-    /// Packed upper-triangular Cholesky factor `R_b` of the active bread
-    /// (`B_act = R_bᵀ R_b`), maintained in `O(p²)` via Givens rotations when
-    /// `need_hc0_meat || need_hc2_meat`.
-    bread_r: Vec<f64>,
-    /// `Σ (ω e / (1 + g))² z z'`, row-major `d × d`.
-    meat_hc0: Vec<f64>,
-    /// `Σ ω² (e² / (1 + g)) z z'`, row-major `d × d`.
+    /// `Σ ω² (e / ε)² z z'`, row-major `d × d`.
     meat_hc2: Vec<f64>,
-    /// Decayed weight sum `W = Σ ω`.
-    w_sum: f64,
-    /// Decayed squared-weight sum `Q = Σ ω²` (`sqsum` scaled).
-    q_sum: f64,
-    q_scale: i32,
-    /// Positive-weight rows folded into the bread.
-    folded: u64,
-    /// Positive-weight rows folded into the leverage-adjusted meats.
+    /// Positive-weight rows folded into it: those whose inflation was read.
     meat_folded: u64,
 }
 
 impl SandwichVariants {
-    fn new(k: usize, intercept: bool, types: &[RobustSeType], active: Option<Vec<usize>>) -> Self {
-        let d = k + usize::from(intercept);
-        let p = active.as_ref().map_or(k, Vec::len) + usize::from(intercept);
-        let need_hc0_meat =
-            types.contains(&RobustSeType::Hc0) || types.contains(&RobustSeType::Hc1);
-        let need_hc1_scale = types.contains(&RobustSeType::Hc1);
-        let need_hc2_meat = types.contains(&RobustSeType::Hc2);
-        let need_chol = need_hc0_meat || need_hc2_meat;
+    fn new(d: usize) -> Self {
         Self {
-            active,
-            need_hc0_meat,
-            need_hc1_scale,
-            need_hc2_meat,
-            bread_r: if need_chol {
-                vec![0.0; p * (p + 1) / 2]
-            } else {
-                Vec::new()
-            },
-            meat_hc0: if need_hc0_meat {
-                vec![0.0; d * d]
-            } else {
-                Vec::new()
-            },
-            meat_hc2: if need_hc2_meat {
-                vec![0.0; d * d]
-            } else {
-                Vec::new()
-            },
-            w_sum: 0.0,
-            q_sum: 0.0,
-            q_scale: 0,
-            folded: 0,
+            meat_hc2: vec![0.0; d * d],
             meat_folded: 0,
         }
     }
 
-    fn active_dim(&self, k: usize, intercept: bool) -> usize {
-        self.active.as_ref().map_or(k, Vec::len) + usize::from(intercept)
+    fn has_shape(&self, d: usize) -> bool {
+        self.meat_hc2.len() == d * d && self.meat_hc2.iter().all(|v| v.is_finite())
     }
-
-    fn has_shape(
-        &self,
-        k: usize,
-        intercept: bool,
-        types: &[RobustSeType],
-        active: Option<&[usize]>,
-    ) -> bool {
-        let d = k + usize::from(intercept);
-        let need_hc0_meat =
-            types.contains(&RobustSeType::Hc0) || types.contains(&RobustSeType::Hc1);
-        let need_hc1_scale = types.contains(&RobustSeType::Hc1);
-        let need_hc2_meat = types.contains(&RobustSeType::Hc2);
-        let need_chol = need_hc0_meat || need_hc2_meat;
-        let p = active.map_or(k, <[usize]>::len) + usize::from(intercept);
-        self.active.as_deref() == active
-            && self.need_hc0_meat == need_hc0_meat
-            && self.need_hc1_scale == need_hc1_scale
-            && self.need_hc2_meat == need_hc2_meat
-            && self.bread_r.len() == if need_chol { p * (p + 1) / 2 } else { 0 }
-            && self.meat_hc0.len() == if need_hc0_meat { d * d } else { 0 }
-            && self.meat_hc2.len() == if need_hc2_meat { d * d } else { 0 }
-            && self.w_sum.is_finite()
-            && self.w_sum >= 0.0
-            && self.q_sum.is_finite()
-            && self.q_sum >= 0.0
-            && crate::sqsum::scale_fits(self.q_scale)
-            && self
-                .bread_r
-                .iter()
-                .chain(&self.meat_hc0)
-                .chain(&self.meat_hc2)
-                .all(|v| v.is_finite())
-    }
-}
-
-/// Packed upper-triangular Givens rank-1 update: `R'ᵀ R' = root² Rᵀ R + z zᵀ`.
-/// Mirrors `rls::fold` for `O(p²)` orthogonal updates with `hypot` overflow/subnormal safety.
-fn givens_fold_upper(r: &mut [f64], z: &mut [f64], root: f64, decays: bool) {
-    let p = z.len();
-    let mut rest = r;
-    for i in 0..p {
-        let (row, tail) = std::mem::take(&mut rest).split_at_mut(p - i);
-        rest = tail;
-        let zi = z[i];
-        if zi == 0.0 {
-            if decays {
-                for v in row.iter_mut() {
-                    *v *= root;
-                }
-            }
-            continue;
-        }
-        let mut rii = row[0];
-        if decays {
-            rii *= root;
-        }
-        let sq = rii * rii + zi * zi;
-        let mut rho = sq.sqrt();
-        if !(sq >= f64::MIN_POSITIVE && sq.is_finite()) {
-            rho = rii.hypot(zi);
-            if !(rho > 0.0 && rho.is_finite()) {
-                if decays {
-                    for v in row.iter_mut() {
-                        *v *= root;
-                    }
-                }
-                continue;
-            }
-        }
-        let c = rii / rho;
-        let s = zi / rho;
-        row[0] = rho;
-        z[i] = 0.0;
-        for (rij, zj) in row[1..].iter_mut().zip(z[i + 1..].iter_mut()) {
-            let mut a = *rij;
-            if decays {
-                a *= root;
-            }
-            let b = *zj;
-            *rij = c * a + s * b;
-            *zj = c * b - s * a;
-        }
-    }
-}
-
-/// Pre-fold leverage `g = (w / lam) ‖R_b⁻ᵀ z_act‖²` against the packed upper
-/// factor `bread_r`, or `None` if `bread_r` is rank-deficient or ill-conditioned.
-fn prefold_leverage(bread_r: &[f64], z_act: &[f64], lam: f64, w: f64) -> Option<f64> {
-    let p = z_act.len();
-    if p == 0 || !(lam > 0.0 && lam.is_finite()) {
-        return None;
-    }
-    // Every pivot of `R_b` positive, and none degenerate against its own
-    // column: `R_ii / sqrt(B_ii)`, `B_ii = Σ_{k≤i} R_ki²` the bread's own
-    // diagonal, is the pivot of the bread scaled to a unit diagonal, one
-    // less the share of column `i` the columns before it explain, whatever
-    // the columns' units. A pivot against the largest diagonal compared the
-    // features' spreads: two independent features 1e9 and 1e-5 apart read
-    // as rank-deficient on every row.
-    let mut at = 0usize;
-    for i in 0..p {
-        let d = bread_r[at];
-        if !(d > 0.0 && d.is_finite()) {
-            return None;
-        }
-        // Column `i` of the packed upper factor: entry `(k, i)` of row `k`,
-        // which starts at `k p − k(k − 1)/2`.
-        let mut col = 0.0;
-        let mut row_at = 0usize;
-        for k in 0..=i {
-            let r = bread_r[row_at + (i - k)];
-            col += r * r;
-            row_at += p - k;
-        }
-        if d <= 1e-12 * col.sqrt() || col.is_nan() {
-            return None;
-        }
-        at += p - i;
-    }
-    let mut tmp = vec![0.0; p];
-    if !crate::lincon::solve_upper_t_packed(bread_r, p, z_act, &mut tmp) {
-        return None;
-    }
-    let norm2: f64 = tmp.iter().map(|v| v * v).sum();
-    let g = (w / lam) * norm2;
-    (g.is_finite() && g >= 0.0).then_some(g)
 }
 
 /// The sandwich of one slot's fit. See the module docs.
@@ -387,27 +213,24 @@ impl Sandwich {
         }
     }
 
-    /// An empty sandwich tracking the requested row-time HC variants (`types`).
-    /// `active` names the subset of `0..k` this slot's fit uses (`None` = all).
-    pub fn with_types(
-        k: usize,
-        intercept: bool,
-        lags: usize,
-        types: &[RobustSeType],
-        active: Option<Vec<usize>>,
-    ) -> Self {
+    /// An empty sandwich keeping the members `types` names: the `hc2`
+    /// meat beside the out-of-sample one where `types` holds
+    /// [`RobustSeType::Hc2`], and nothing more otherwise (a sandwich of
+    /// `hc0` alone is 2.0.0's, to the byte).
+    pub fn with_types(k: usize, intercept: bool, lags: usize, types: &[RobustSeType]) -> Self {
         let mut s = Self::new(k, intercept, lags);
-        s.variants = Some(SandwichVariants::new(k, intercept, types, active));
+        if types.contains(&RobustSeType::Hc2) {
+            s.variants = Some(SandwichVariants::new(s.dim()));
+        }
         s
     }
 
-    /// Heap bytes one `Sandwich` reserves for `(k, intercept, lags, types, active_k)`.
+    /// Heap bytes one `Sandwich` reserves for `(k, intercept, lags, types)`.
     pub fn state_bytes(
         k: usize,
         intercept: bool,
         lags: usize,
         types: Option<&[RobustSeType]>,
-        active_k: Option<usize>,
     ) -> u64 {
         let d = (k + usize::from(intercept)) as u64;
         let d2 = d.saturating_mul(d);
@@ -416,22 +239,10 @@ impl Sandwich {
         let base_f64 = 2u64
             .saturating_mul(d2)
             .saturating_add(l.saturating_mul(d2.saturating_add(d)));
-        let extra_f64 = match types {
-            None => 0u64,
-            Some(ts) => {
-                let need_hc0 = ts.contains(&RobustSeType::Hc0) || ts.contains(&RobustSeType::Hc1);
-                let need_hc2 = ts.contains(&RobustSeType::Hc2);
-                let p = (active_k.unwrap_or(k) + usize::from(intercept)) as u64;
-                let chol = if need_hc0 || need_hc2 {
-                    p.saturating_mul(p.saturating_add(1)) / 2
-                } else {
-                    0
-                };
-                let meats = u64::from(need_hc0)
-                    .saturating_add(u64::from(need_hc2))
-                    .saturating_mul(d2);
-                meats.saturating_add(chol)
-            }
+        let extra_f64 = if types.is_some_and(|ts| ts.contains(&RobustSeType::Hc2)) {
+            d2
+        } else {
+            0
         };
         base_f64.saturating_add(extra_f64).saturating_mul(8)
     }
@@ -444,23 +255,22 @@ impl Sandwich {
     /// sums sized for `z`, its lags and ring within them, every number
     /// finite.
     pub fn has_shape(&self, k: usize, intercept: bool, lags: usize) -> bool {
-        self.has_shape_with_types(k, intercept, lags, None, None)
+        self.has_shape_with_types(k, intercept, lags, None)
     }
 
-    /// [`Self::has_shape`] checking optional `types` and `active` feature indices too.
+    /// [`Self::has_shape`] checking the members `types` names too.
     pub fn has_shape_with_types(
         &self,
         k: usize,
         intercept: bool,
         lags: usize,
         types: Option<&[RobustSeType]>,
-        active: Option<&[usize]>,
     ) -> bool {
         let d = k + usize::from(intercept);
-        let variants_ok = match (&self.variants, types) {
-            (None, None) => true,
-            (Some(v), Some(ts)) => v.has_shape(k, intercept, ts, active),
-            _ => false,
+        let hc2 = types.is_some_and(|ts| ts.contains(&RobustSeType::Hc2));
+        let variants_ok = match &self.variants {
+            None => !hc2,
+            Some(v) => hc2 && v.has_shape(d),
         };
         variants_ok
             && self.k == k
@@ -492,16 +302,7 @@ impl Sandwich {
         self.gammas.iter_mut().flatten().for_each(|v| *v *= lam2);
         self.ring.iter_mut().flatten().for_each(|v| *v *= lam);
         if let Some(v) = &mut self.variants {
-            v.meat_hc0.iter_mut().for_each(|m| *m *= lam2);
             v.meat_hc2.iter_mut().for_each(|m| *m *= lam2);
-            if !v.bread_r.is_empty() && lam != 1.0 {
-                let root = lam.sqrt();
-                v.bread_r.iter_mut().for_each(|r| *r *= root);
-            }
-            if v.need_hc1_scale {
-                v.w_sum *= lam;
-                crate::sqsum::add(&mut v.q_sum, &mut v.q_scale, lam, 0.0);
-            }
         }
     }
 
@@ -522,10 +323,16 @@ impl Sandwich {
     /// the same order, and the same bits, with the sums read once rather than
     /// twice. The row's `z` and `u` are written into buffers the thread
     /// keeps, and `u` goes on to the ring in the buffer of the score it
-    /// pushes out, so a row allocates nothing for the ring once it is full
-    /// (under `robust_se_types` the row's active `z` and the leverage's
-    /// solve each take a vector a row).
+    /// pushes out, so a row allocates nothing for the ring once it is full.
     pub fn update(&mut self, x: &[f64], e: f64, lam: f64, w: f64) {
+        self.update_inflated(x, e, lam, w, f64::NAN);
+    }
+
+    /// [`Self::update`] with the model's error inflation `ε` for the row,
+    /// which the `hc2` meat divides the residual by (`e / ε`): a row whose
+    /// inflation is not a number of at least 1 only ages that meat
+    /// ([`RobustSeType::Hc2`]; review 584, M10-5).
+    pub fn update_inflated(&mut self, x: &[f64], e: f64, lam: f64, w: f64, inflation: f64) {
         if !(e.is_finite() && w > 0.0 && x.len() == self.k && x.iter().all(|v| v.is_finite())) {
             return self.age(lam);
         }
@@ -555,76 +362,31 @@ impl Sandwich {
                 (self.bread[i * d + i] * lam + w * z[i] * z[i]).is_finite()
                     && (self.meat[i * d + i] * lam2 + u[i] * u[i]).is_finite()
             });
+            // The `hc2` meat's score is the row's over its inflation.
+            let read = inflation.is_finite() && inflation >= 1.0;
+            let c = if read { 1.0 / inflation } else { 0.0 };
             let extra_fits = self.variants.as_ref().is_none_or(|v| {
-                (!v.need_hc1_scale || (v.w_sum * lam + w).is_finite())
-                    && (!v.need_hc0_meat
-                        || (0..d).all(|i| (v.meat_hc0[i * d + i] * lam2 + u[i] * u[i]).is_finite()))
-                    && (!v.need_hc2_meat
-                        || (0..d).all(|i| (v.meat_hc2[i * d + i] * lam2 + u[i] * u[i]).is_finite()))
+                !read
+                    || (0..d).all(|i| {
+                        let ui = c * u[i];
+                        (v.meat_hc2[i * d + i] * lam2 + ui * ui).is_finite()
+                    })
             });
             if !(base_fits && extra_fits) {
                 return self.age(lam);
             }
             if let Some(v) = &mut self.variants {
-                if !v.bread_r.is_empty() {
-                    let off = usize::from(self.intercept);
-                    let p = v.active_dim(self.k, self.intercept);
-                    let mut z_act = Vec::with_capacity(p);
-                    match &v.active {
-                        None => z_act.extend_from_slice(&z[..d]),
-                        Some(idx) => {
-                            if self.intercept {
-                                z_act.push(1.0);
-                            }
-                            for &fi in idx {
-                                z_act.push(z[off + fi]);
-                            }
+                if read {
+                    for i in 0..d {
+                        let ui = c * u[i];
+                        let at = i * d..(i + 1) * d;
+                        for (m, &uj) in v.meat_hc2[at].iter_mut().zip(u.iter()) {
+                            *m = *m * lam2 + ui * (c * uj);
                         }
                     }
-                    let g = if v.folded >= p as u64 {
-                        prefold_leverage(&v.bread_r, &z_act, lam, w)
-                    } else {
-                        None
-                    };
-                    if let Some(g) = g {
-                        let inv_1pg = 1.0 / (1.0 + g);
-                        if v.need_hc0_meat {
-                            let c = inv_1pg;
-                            for i in 0..d {
-                                let u0i = c * u[i];
-                                let at = i * d..(i + 1) * d;
-                                for (m, &uj) in v.meat_hc0[at].iter_mut().zip(u.iter()) {
-                                    *m = *m * lam2 + u0i * (c * uj);
-                                }
-                            }
-                        }
-                        if v.need_hc2_meat {
-                            let c2 = inv_1pg;
-                            for i in 0..d {
-                                let u2i = c2 * u[i];
-                                let at = i * d..(i + 1) * d;
-                                for (m, &uj) in v.meat_hc2[at].iter_mut().zip(u.iter()) {
-                                    *m = *m * lam2 + u2i * uj;
-                                }
-                            }
-                        }
-                        v.meat_folded = v.meat_folded.saturating_add(1);
-                    } else {
-                        v.meat_hc0.iter_mut().for_each(|m| *m *= lam2);
-                        v.meat_hc2.iter_mut().for_each(|m| *m *= lam2);
-                    }
-                    let sw = w.sqrt();
-                    for val in &mut z_act {
-                        *val *= sw;
-                    }
-                    let decays = lam != 1.0;
-                    let root = if decays { lam.sqrt() } else { 1.0 };
-                    givens_fold_upper(&mut v.bread_r, &mut z_act, root, decays);
-                }
-                v.folded = v.folded.saturating_add(1);
-                if v.need_hc1_scale {
-                    v.w_sum = lam * v.w_sum + w;
-                    crate::sqsum::add(&mut v.q_sum, &mut v.q_scale, lam, w);
+                    v.meat_folded = v.meat_folded.saturating_add(1);
+                } else {
+                    v.meat_hc2.iter_mut().for_each(|m| *m *= lam2);
                 }
             }
             for i in 0..d {
@@ -694,28 +456,12 @@ impl Sandwich {
     }
 
     /// Resolve the meat slice and scalar multiplier for a row-time HC variant.
-    fn variant_meat_and_scale(&self, kind: RobustSeType, p: usize) -> Option<(&[f64], f64)> {
+    fn variant_meat_and_scale(&self, kind: RobustSeType, _p: usize) -> Option<(&[f64], f64)> {
         match kind {
-            RobustSeType::Hc3 => Some((&self.meat, 1.0)),
-            RobustSeType::Hc0 => {
-                let v = self.variants.as_ref()?;
-                (v.need_hc0_meat && v.meat_folded > 0).then_some((v.meat_hc0.as_slice(), 1.0))
-            }
-            RobustSeType::Hc1 => {
-                let v = self.variants.as_ref()?;
-                if !(v.need_hc0_meat && v.need_hc1_scale && v.meat_folded > 0) {
-                    return None;
-                }
-                let n = crate::sqsum::count(v.w_sum, v.q_sum, v.q_scale)?;
-                let pf = p as f64;
-                if !(n.is_finite() && n > pf) {
-                    return None;
-                }
-                Some((v.meat_hc0.as_slice(), n / (n - pf)))
-            }
+            RobustSeType::Hc0 => Some((&self.meat, 1.0)),
             RobustSeType::Hc2 => {
                 let v = self.variants.as_ref()?;
-                (v.need_hc2_meat && v.meat_folded > 0).then_some((v.meat_hc2.as_slice(), 1.0))
+                (v.meat_folded > 0).then_some((v.meat_hc2.as_slice(), 1.0))
             }
         }
     }
@@ -1626,185 +1372,105 @@ mod tests {
         assert!(s.covariance(&[0], true).is_some(), "the control");
     }
 
+    /// Review 584 (M10-4, M10-5): **each member is its definition, row by
+    /// row, and `hc0` is 2.0.0's to the bit.** Over a decayed stream of
+    /// unequal weights, a sandwich of `hc0` alone is the plain one's bytes;
+    /// one with `hc2` beside it reads the same `hc0`, and its `hc2` is the
+    /// sandwich at the meat `Σ ω² (e/ε)² z z'` replayed longhand with the
+    /// oracle's LU; a row whose inflation is not read (NaN, or below 1) only
+    /// ages that meat; and with every inflation 1 the two members agree.
     #[test]
-    fn hc0_to_hc3_match_exact_row_time_definitions_and_order() {
-        let mut s_all = Sandwich::with_types(2, true, 0, &RobustSeType::ALL, None);
-        let mut s_legacy = Sandwich::new(2, true, 0);
-        let mut s_hc3_only = Sandwich::with_types(2, true, 0, &[RobustSeType::Hc3], None);
+    fn each_member_is_its_definition_and_hc0_is_2_0_0s() {
+        let k = 2;
+        let d = 3;
         let mut st = 42u64;
-        let lam = 0.98f64;
-        let p = 3usize;
-        // Brute-force reference maintaining B, M_hc0, M_hc2, M_hc3, W, Q.
-        let mut b = vec![0.0; p * p];
-        let mut m0 = vec![0.0; p * p];
-        let mut m2 = vec![0.0; p * p];
-        let mut m3 = vec![0.0; p * p];
-        let (mut w_sum, mut q_sum) = (0.0f64, 0.0f64);
-        let mut folded = 0u64;
-        for row in 0..120 {
-            let x = [lcg(&mut st) * 2.0, lcg(&mut st) * 1.5 + 0.5];
-            let z = [1.0, x[0], x[1]];
-            let e = (0.5 + x[0].abs()) * lcg(&mut st);
-            let w = if row % 19 == 7 {
-                0.0
-            } else {
-                0.5 + (lcg(&mut st) + 1.0)
+        let mut rows = Vec::new();
+        for i in 0..80 {
+            let x = [lcg(&mut st) * 2.0 - 1.0, lcg(&mut st) * 3.0];
+            let e = (0.3 + x[0].abs()) * (lcg(&mut st) - 0.5);
+            let w = 0.5 + lcg(&mut st);
+            let infl = match i % 7 {
+                3 => f64::NAN,
+                5 => 0.5,
+                _ => 1.0 + 0.4 * lcg(&mut st),
             };
-            s_all.update(&x, e, lam, w);
-            s_legacy.update(&x, e, lam, w);
-            s_hc3_only.update(&x, e, lam, w);
-
-            // Reference update.
-            for v in &mut b {
-                *v *= lam;
-            }
-            for v in &mut m0 {
-                *v *= lam * lam;
-            }
-            for v in &mut m2 {
-                *v *= lam * lam;
-            }
-            for v in &mut m3 {
-                *v *= lam * lam;
-            }
-            w_sum *= lam;
-            q_sum *= lam * lam;
-            if w > 0.0 {
-                // Pre-fold leverage g = w z' B_prev^-1 z (after aging B by lam).
-                if folded >= p as u64 {
-                    let fac = crate::SpdFactor::of(&b, p).unwrap();
-                    let inv_z = fac.solve_lower_cols(&z, p, 1);
-                    let g: f64 = w * inv_z.iter().map(|v| v * v).sum::<f64>();
-                    let denom = 1.0 + g;
-                    let c0 = (w * e / denom).powi(2);
-                    let c2 = (w * e).powi(2) / denom;
-                    for i in 0..p {
-                        for j in 0..p {
-                            m0[i * p + j] += c0 * z[i] * z[j];
-                            m2[i * p + j] += c2 * z[i] * z[j];
-                        }
+            rows.push((x, e, w, infl));
+        }
+        let lam = 0.97;
+        let mut plain = Sandwich::new(k, true, 1);
+        let mut hc0 = Sandwich::with_types(k, true, 1, &[RobustSeType::Hc0]);
+        let mut both = Sandwich::with_types(k, true, 1, &RobustSeType::ALL);
+        let mut ones = Sandwich::with_types(k, true, 1, &RobustSeType::ALL);
+        let (mut bread, mut meat) = (vec![0.0; d * d], vec![0.0; d * d]);
+        let origin = rows[0].0;
+        for (x, e, w, infl) in &rows {
+            plain.update(x, *e, lam, *w);
+            hc0.update_inflated(x, *e, lam, *w, *infl);
+            both.update_inflated(x, *e, lam, *w, *infl);
+            ones.update_inflated(x, *e, lam, *w, 1.0);
+            let z = [1.0, x[0] - origin[0], x[1] - origin[1]];
+            let read = infl.is_finite() && *infl >= 1.0;
+            for i in 0..d {
+                for j in 0..d {
+                    bread[i * d + j] = lam * bread[i * d + j] + w * z[i] * z[j];
+                    meat[i * d + j] *= lam * lam;
+                    if read {
+                        meat[i * d + j] += w * w * e * e / (infl * infl) * z[i] * z[j];
                     }
                 }
-                w_sum += w;
-                q_sum += w * w;
-                let c3 = (w * e).powi(2);
-                for i in 0..p {
-                    for j in 0..p {
-                        b[i * p + j] += w * z[i] * z[j];
-                        m3[i * p + j] += c3 * z[i] * z[j];
-                    }
-                }
-                folded += 1;
             }
         }
+        assert_eq!(bits(&plain), bits(&hc0), "hc0 alone is 2.0.0's sandwich");
+        assert_eq!(
+            rmp_serde::to_vec(&plain).unwrap(),
+            rmp_serde::to_vec(&hc0).unwrap()
+        );
         let idx = [0, 1];
-        // Legacy HC0 and HC3-only must agree to the bit.
-        let legacy = s_legacy.standard_errors(&idx, false).unwrap();
-        let hc3_only = s_hc3_only
-            .standard_errors_of(&idx, RobustSeType::Hc3)
-            .unwrap();
-        let hc3 = s_all.standard_errors_of(&idx, RobustSeType::Hc3).unwrap();
-        for j in 0..p {
-            assert_eq!(legacy[j].to_bits(), hc3_only[j].to_bits());
-            assert_eq!(legacy[j].to_bits(), hc3[j].to_bits());
-        }
-        let hc0 = s_all.standard_errors_of(&idx, RobustSeType::Hc0).unwrap();
-        let hc1 = s_all.standard_errors_of(&idx, RobustSeType::Hc1).unwrap();
-        let hc2 = s_all.standard_errors_of(&idx, RobustSeType::Hc2).unwrap();
-        // Verify against brute-force B^-1 M B^-1.
-        let fac = crate::SpdFactor::of(&b, p).unwrap();
-        let ref_se = |m: &[f64]| -> Vec<f64> {
-            let mut binv = vec![0.0; p * p];
-            for col in 0..p {
-                let mut e_col = vec![0.0; p];
-                e_col[col] = 1.0;
-                let tmp = fac.solve_lower_cols(&e_col, p, 1);
-                let sol = fac.solve_upper_transpose_cols(&tmp, p, 1);
-                for row in 0..p {
-                    binv[row * p + col] = sol[row];
-                }
+        let want0 = plain.covariance(&idx, false).unwrap();
+        assert_eq!(both.covariance_of(&idx, RobustSeType::Hc0).unwrap(), want0);
+        // The sandwich at the `hc2` meat, longhand, in the origin's frame:
+        // `B⁻¹ M B⁻¹`, moved to the features' own units for the intercept
+        // as the read does.
+        // `X = B⁻¹ M` column by column, then `X B⁻¹` row by row.
+        let mut x_mat = vec![0.0; d * d];
+        for j in 0..d {
+            let col: Vec<f64> = (0..d).map(|i| meat[i * d + j]).collect();
+            for (i, v) in crate::oracle::solve(&bread, &col).into_iter().enumerate() {
+                x_mat[i * d + j] = v;
             }
-            (0..p)
-                .map(|j| {
-                    let mut acc = 0.0;
-                    for r in 0..p {
-                        for c in 0..p {
-                            acc += binv[j * p + r] * m[r * p + c] * binv[j * p + c];
-                        }
-                    }
-                    acc.sqrt()
-                })
-                .collect()
-        };
-        let r0 = ref_se(&m0);
-        let r2 = ref_se(&m2);
-        let r3 = ref_se(&m3);
-        let n_kish = w_sum * w_sum / q_sum;
-        let hc1_mult = (n_kish / (n_kish - p as f64)).sqrt();
-        for j in 0..p {
-            assert!((hc0[j] - r0[j]).abs() < 1e-12 * (1.0 + r0[j]), "hc0[{j}]");
-            assert!(
-                (hc1[j] - r0[j] * hc1_mult).abs() < 1e-12 * (1.0 + r0[j]),
-                "hc1[{j}]"
-            );
-            assert!((hc2[j] - r2[j]).abs() < 1e-12 * (1.0 + r2[j]), "hc2[{j}]");
-            assert!((hc3[j] - r3[j]).abs() < 1e-12 * (1.0 + r3[j]), "hc3[{j}]");
-            assert!(
-                hc0[j] < hc1[j] && hc0[j] < hc2[j] && hc2[j] < hc3[j],
-                "ordering failed at {j}: hc0={} hc1={} hc2={} hc3={}",
-                hc0[j],
-                hc1[j],
-                hc2[j],
-                hc3[j]
-            );
         }
-
-        // Active subset [0, 2] on a 3-feature sandwich must match a standalone 2-feature sandwich.
-        let mut s_sub = Sandwich::with_types(3, true, 0, &RobustSeType::ALL, Some(vec![0, 2]));
-        let mut s_2 = Sandwich::with_types(2, true, 0, &RobustSeType::ALL, None);
-        let mut st2 = 91u64;
-        for _ in 0..50 {
-            let x3 = [lcg(&mut st2), lcg(&mut st2) * 5.0, lcg(&mut st2) - 0.3];
-            let e = lcg(&mut st2);
-            s_sub.update(&x3, e, 0.96, 1.0);
-            s_2.update(&[x3[0], x3[2]], e, 0.96, 1.0);
+        let mut cov = vec![0.0; d * d];
+        for j in 0..d {
+            let row = &x_mat[j * d..(j + 1) * d];
+            for (i, v) in crate::oracle::solve(&bread, row).into_iter().enumerate() {
+                cov[j * d + i] = v;
+            }
         }
-        for kind in RobustSeType::ALL {
-            let v_sub = s_sub.standard_errors_of(&[0, 2], kind).unwrap();
-            let v_2 = s_2.standard_errors_of(&[0, 1], kind).unwrap();
-            assert!((v_sub[0] - v_2[0]).abs() < 1e-13);
-            assert!((v_sub[1] - v_2[1]).abs() < 1e-13);
-            assert!(v_sub[2].is_nan());
-            assert!((v_sub[3] - v_2[2]).abs() < 1e-13);
+        let got = both.covariance_of(&idx, RobustSeType::Hc2).unwrap();
+        // The slopes' block is frame-free.
+        for i in 1..d {
+            for j in 1..d {
+                let w = cov[i * d + j];
+                assert!(
+                    (got[i * d + j] - w).abs() <= 1e-10 * w.abs().max(1e-12),
+                    "({i},{j}): {} vs {w}",
+                    got[i * d + j]
+                );
+            }
         }
-    }
-
-    /// PLAN 584 (M10-2): **the leverage's rank test is free of the
-    /// features' units.** Two independent features 1e9 and 1e-5 apart (a
-    /// day's notional beside a one-minute return): their factor's pivots
-    /// are each column's whole, so the leverage is read, where the test
-    /// against the largest pivot refused it on every row; and the other
-    /// side, two columns that one explains to `1e-13` of the other, refused
-    /// at either scale.
-    #[test]
-    fn the_leverages_rank_test_is_free_of_the_features_units() {
-        // Packed upper rows: `(0,0) (0,1)`, `(1,1)`.
-        for scale in [1.0, 1e15] {
-            let wide = [1e9, 0.0, 1e-5 * scale];
-            assert!(
-                prefold_leverage(&wide, &[1.0, 1.0], 1.0, 1.0).is_some(),
-                "{scale}"
-            );
-            let tied = [1.0 * scale, 1.0 * scale, 1e-13 * scale];
-            assert!(
-                prefold_leverage(&tied, &[1.0, 1.0], 1.0, 1.0).is_none(),
-                "{scale}"
-            );
-            let near = [1.0 * scale, 1.0 * scale, 1e-11 * scale];
-            assert!(
-                prefold_leverage(&near, &[1.0, 1.0], 1.0, 1.0).is_some(),
-                "{scale}"
-            );
+        let a = ones.covariance_of(&idx, RobustSeType::Hc0).unwrap();
+        let b = ones.covariance_of(&idx, RobustSeType::Hc2).unwrap();
+        for (x, y) in a.iter().zip(&b) {
+            assert!((x - y).abs() <= 1e-12 * x.abs().max(1e-12), "{x} vs {y}");
         }
+        assert!(
+            both.covariance_of(&idx, RobustSeType::Hc2).unwrap()[4] < want0[4],
+            "an inflation above 1 lowers the member"
+        );
+        assert!(
+            Sandwich::new(k, true, 1)
+                .covariance_of(&idx, RobustSeType::Hc2)
+                .is_none()
+        );
     }
 }

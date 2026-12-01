@@ -3891,9 +3891,7 @@ struct Instance<'a> {
     o_support_coef: &'a mut Vec<Option<Vec<f64>>>,
     o_se_coef: &'a mut Vec<Option<Vec<f64>>>,
     o_se_hc0: &'a mut Vec<Option<Vec<f64>>>,
-    o_se_hc1: Option<&'a mut Vec<Option<Vec<f64>>>>,
     o_se_hc2: Option<&'a mut Vec<Option<Vec<f64>>>>,
-    o_se_hc3: Option<&'a mut Vec<Option<Vec<f64>>>>,
     o_se_hac: &'a mut Vec<Option<Vec<f64>>>,
     o_dfbetas: Option<&'a mut Vec<Option<Vec<f64>>>>,
     /// Fixed-lag smoother outputs (`smoothed_coef`, `smoothed_se_coef`, and
@@ -5655,14 +5653,8 @@ fn run_instance(
                         inst.o_se_hc0[ri] =
                             c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc0);
                     }
-                    if let Some(dst) = inst.o_se_hc1.as_deref_mut() {
-                        dst[ri] = c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc1);
-                    }
                     if let Some(dst) = inst.o_se_hc2.as_deref_mut() {
                         dst[ri] = c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc2);
-                    }
-                    if let Some(dst) = inst.o_se_hc3.as_deref_mut() {
-                        dst[ri] = c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc3);
                     }
                 } else if let Some(hc0) = c.robust_se(inst.check_cfg, false) {
                     inst.o_se_hc0[ri] = Some(hc0);

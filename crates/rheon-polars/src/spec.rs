@@ -2847,9 +2847,9 @@ pub struct Spec {
     /// measurement behind twice).
     #[serde(default)]
     pub robust_se_lags: Option<usize>,
-    /// Which heteroskedasticity-consistent standard-error variants to emit
-    /// under `emit_robust_se`: any distinct non-empty subset of `"hc0"`,
-    /// `"hc1"`, `"hc2"`, `"hc3"`.
+    /// Which heteroskedasticity-consistent standard-error members to emit
+    /// under `emit_robust_se`: a distinct non-empty subset of `"hc0"` (2.0.0's
+    /// `se_coef_hc0`, the default) and `"hc2"` ([`rheon_core::RobustSeType`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub robust_se_types: Option<Vec<String>>,
     /// Emit `ljung_box_<slot>`, `breusch_pagan_<slot>` and `reset_<slot>`
