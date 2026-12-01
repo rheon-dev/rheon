@@ -867,7 +867,7 @@ Under `policy="epsilon_greedy"`, it also writes:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `p_arm` | `f64` | selection probability of the recommended arm under `policy="epsilon_greedy"`: `1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm | while withheld |
+| `p_arm` | `f64` | the probability this row's own draw gave the recommended arm under `policy="epsilon_greedy"`: `1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm; every row of positive weight draws afresh, and a zero-weight row shares the next row's draw | while withheld |
 
 ## `half_space_trees`
 

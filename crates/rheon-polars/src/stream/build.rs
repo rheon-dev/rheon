@@ -26,6 +26,15 @@ pub fn draw_slot(spec: &Spec) -> u64 {
 /// `spec.group.is_none()` or when the spec's model does not consume a Philox
 /// stream (`bandit`, `random_cut_forest`, `half_space_trees`), otherwise
 /// `FixedState::default().hash_one(key)`.
+///
+/// A draw stream's identity is this hash, not the key: two groups whose
+/// keys hash alike draw alike. [`rheon_core::FixedHasher`] is a table's
+/// hasher and no fingerprint: it packs a short tail of `r` bytes with `r`
+/// in its top byte, so two byte strings that differ by a trailing byte
+/// equal to the shorter one's tail length (`b"group-1"` and
+/// `b"group-1\x07"`) hash alike. A text key meets it only by ending in a
+/// control character from `\x01` to `\x07`; two groups that do share their
+/// exploration draws.
 pub fn draw_group_hash(spec: &Spec, key: &crate::bank::GroupKey) -> u64 {
     if spec.group.is_none()
         || !matches!(

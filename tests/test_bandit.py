@@ -11,9 +11,13 @@ What is held, and why:
   learned state, the sampled arm scores recover the exact ridge posterior mean
   ``z' beta_a`` and variance ``alpha^2 z' A_a^-1 z``.
 - **Philox4x64-10 draw stream guarantees**: ``predict == step`` to the bit for
-  all three policies, zero-weight rows leave state byte-identical and do not
-  advance the draw counter, chunk and save/restore invariance, and distinct
-  draws across seeds, groups and spec names.
+  all three policies, zero-weight rows leave state byte-identical and draw
+  with the next row of weight, every other decision draws afresh (a
+  ``predict`` batch, a run of rows with no reward), chunk and save/restore
+  invariance, and distinct draws across seeds, groups and spec names.
+- **Decay and weights against the explicit inverse**: ``A_a = ridge I +
+  sum lam^(t-s) w z z'`` with the prior never decayed, by numpy; an arm that
+  stops being logged returns to its prior.
 - **Bank contract**: learning convergence, exponential decay forgetting,
   ``predict`` without logged ``action``/``reward``, null reward/action handling,
   ``embargo``, ``coef`` / ``coef_index`` (``arm`` and ``term``), ``describe``,
@@ -286,13 +290,16 @@ class TestPoliciesAndPhilox:
         b1.fit_predict(warm)
         before = _save_bytes(b1)
         out_zero = b1.fit_predict(zero).unnest("b")
-        # Every zero-weight row matches predict() on the unchanged state and
-        # leaves weight_sum and subsequent draws identical to a bank restored
-        # before the zero-weight rows.
-        pred_zero = b1.predict(zero.drop("action", "r")).unnest("b")
-        assert out_zero["arm"].to_list() == pred_zero["arm"].to_list()
-        assert np.array_equal(out_zero["score"].to_numpy(), pred_zero["score"].to_numpy())
-        assert np.array_equal(out_zero["weight_sum"].to_numpy(), pred_zero["weight_sum"].to_numpy())
+        # Every zero-weight row matches a one-row predict() on the unchanged
+        # state: it draws with the next row of weight, as if it were absent
+        # (a predict() batch draws afresh per row instead), and leaves
+        # weight_sum and subsequent draws identical to a bank restored before
+        # the zero-weight rows.
+        for i in range(len(zero)):
+            one = b1.predict(zero.slice(i, 1).drop("action", "r")).unnest("b")
+            assert out_zero["arm"][i] == one["arm"][0]
+            for col in ["score", "weight_sum", *(f"score_{a}" for a in ARMS)]:
+                assert out_zero[col][i] == one[col][0]
         b2 = _load_bytes(before)
         t1 = b1.fit_predict(tail).unnest("b")
         t2 = b2.fit_predict(tail).unnest("b")
@@ -502,6 +509,139 @@ class TestPoliciesAndPhilox:
         assert out["arm"].tail(80).to_list().count("b") > 75
 
 
+class TestDecayWeightsAndDraws:
+    """The forms the half-life-free oracles do not reach: decay with unequal
+    weights against the explicit inverse, an arm that stops being logged,
+    exploration per decision, and the weight ``min_weight`` reads."""
+
+    @pytest.mark.parametrize("policy", ["linucb", "epsilon_greedy"])
+    def test_scores_match_the_explicit_inverse_under_decay_and_weights(self, policy: str) -> None:
+        df = _frame(120, seed=21, weights=True)
+        half_life, ridge, alpha = 15.0, 0.8, 0.9
+        extra = {"epsilon": 0.2} if policy == "epsilon_greedy" else {"alpha": alpha}
+        spec = rp.spec.bandit(
+            "b",
+            arm="action",
+            arms=ARMS,
+            reward="r",
+            features=["x0", "x1", "x2"],
+            weight="w",
+            policy=policy,
+            ridge=ridge,
+            half_life=half_life,
+            **extra,
+        )
+        out = rp.ModelBank([spec]).fit_predict(df).unnest("b")
+        lam = 2.0 ** (-1.0 / half_life)
+        X = np.column_stack([df[f].to_numpy() for f in ("x0", "x1", "x2")])
+        Z = np.column_stack([np.ones(len(df)), X])
+        w = df["w"].to_numpy()
+        r = df["r"].to_numpy()
+        logged = np.array(df["action"].to_list())
+        gram = {a: np.zeros((4, 4)) for a in ARMS}
+        rhs = {a: np.zeros(4) for a in ARMS}
+        worst = 0.0
+        for t in range(len(df)):
+            step = lam if t > 0 else 1.0
+            for a in ARMS:
+                # The prior ridge * I never decays; the data decays over the
+                # row's own step before it is read.
+                A = ridge * np.eye(4) + step * gram[a]
+                beta = np.linalg.solve(A, step * rhs[a])
+                want = Z[t] @ beta
+                if policy == "linucb":
+                    want += alpha * math.sqrt(Z[t] @ np.linalg.solve(A, Z[t]))
+                got = out[f"score_{a}"][t]
+                worst = max(worst, abs(got - want) / max(1.0, abs(want)))
+            for a in ARMS:
+                gram[a] *= step
+                rhs[a] *= step
+            a = str(logged[t])
+            gram[a] += w[t] * np.outer(Z[t], Z[t])
+            rhs[a] += w[t] * r[t] * Z[t]
+        assert worst < 1e-11, worst
+
+    def test_an_arm_no_longer_logged_returns_to_its_prior(self) -> None:
+        rng = np.random.default_rng(584_7)
+        n = 3_000
+        logged = ["a" if i >= 200 or i % 2 == 0 else "b" for i in range(n)]
+        r = [(1.0 if a == "a" else 0.5) + 0.05 * rng.standard_normal() for a in logged]
+        df = pl.DataFrame({"x0": np.zeros(n), "action": logged, "r": r})
+        spec = rp.spec.bandit(
+            "b", arm="action", arms=["a", "b"], reward="r", features=["x0"], half_life=25.0
+        )
+        out = rp.ModelBank([spec]).fit_predict(df).unnest("b")
+        # Arm b's score never passes its prior's width (1 here) by more than
+        # its mean, never goes null, and the logged better arm is chosen.
+        assert out["score_b"].null_count() == 0
+        assert out["score_b"].max() < 1.0 + 0.6
+        assert out["arm"].slice(300).to_list().count("b") == 0
+        # 2,800 rows (112 half-lives) on, arm b reads as a fresh arm: mean 0
+        # and width ||z|| / sqrt(ridge) = 1 at z = [1, 0].
+        assert out["score_b"][-1] == pytest.approx(1.0, abs=1e-12)
+
+    def test_epsilon_greedy_explores_per_decision(self) -> None:
+        df = _frame(60, seed=23)
+        epsilon = 0.3
+        spec = rp.spec.bandit(
+            "b",
+            arm="action",
+            arms=ARMS,
+            reward="r",
+            features=["x0", "x1", "x2"],
+            policy="epsilon_greedy",
+            epsilon=epsilon,
+            seed=3,
+            half_life=float("inf"),
+        )
+        bank = rp.ModelBank([spec])
+        bank.fit_predict(df)
+        n = 4_000
+        query = pl.DataFrame({f"x{j}": np.full(n, 0.4 - 0.3 * j) for j in range(3)})
+        pred = bank.predict(query).unnest("b")
+        greedy = pred["score_a"].to_numpy(), pred["score_b"].to_numpy(), pred["score_c"].to_numpy()
+        best = ARMS[int(np.argmax([g[0] for g in greedy]))]
+        explored = sum(a != best for a in pred["arm"].to_list())
+        # A non-greedy arm with probability epsilon (K - 1) / K, per row.
+        rate = epsilon * 2.0 / 3.0
+        sd = math.sqrt(n * rate * (1.0 - rate))
+        assert abs(explored - n * rate) < 5.0 * sd, explored
+        p = pred["p_arm"].to_numpy()
+        assert set(np.round(p, 12)) <= {round(1 - epsilon + epsilon / 3, 12), round(epsilon / 3, 12)}
+        # A run of rows with no reward explores at the same rate.
+        run = query.with_columns(
+            pl.lit(None, dtype=pl.String).alias("action"), pl.lit(None, dtype=pl.Float64).alias("r")
+        )
+        stepped = bank.fit_predict(run).unnest("b")
+        explored = sum(a != best for a in stepped["arm"].to_list())
+        assert abs(explored - n * rate) < 5.0 * sd, explored
+
+    def test_weight_sum_and_min_weight_on_rows_with_no_reward(self) -> None:
+        n = 200
+        df = pl.DataFrame(
+            {
+                "x0": np.linspace(-1.0, 1.0, n),
+                "action": [None] * 150 + [ARMS[i % 3] for i in range(50)],
+                "r": [None] * 150 + [1.0] * 50,
+            },
+            schema={"x0": pl.Float64, "action": pl.String, "r": pl.Float64},
+        )
+        spec = rp.spec.bandit(
+            "b",
+            arm="action",
+            arms=ARMS,
+            reward="r",
+            features=["x0"],
+            half_life=float("inf"),
+            min_weight=10.0,
+        )
+        out = rp.ModelBank([spec]).fit_predict(df).unnest("b")
+        # weight_sum counts every row; min_weight reads the rows that taught.
+        assert out["weight_sum"].to_list() == [float(i) for i in range(n)]
+        assert out["arm"].slice(0, 160).null_count() == 160
+        assert out["arm"].slice(160).null_count() == 0
+
+
 class TestBankContractAndRefusals:
     def test_null_reward_or_arm_scores_without_learning(self) -> None:
         df = _frame(30, seed=9)
@@ -619,6 +759,15 @@ class TestBankContractAndRefusals:
             rp.ModelBank([rp.spec.bandit("b", emit_target_weight=True, **base)])
         with pytest.raises(ValueError, match="emit_sigma"):
             rp.ModelBank([rp.spec.bandit("b", emit_sigma=True, **base)])
+        for bad in (-0.1, 1.5):
+            with pytest.raises(ValueError, match="epsilon must be between 0 and 1"):
+                rp.ModelBank([rp.spec.bandit("b", policy="epsilon_greedy", epsilon=bad, **base)])
+        for bad in (-1.0, -1e-300):
+            with pytest.raises(ValueError, match="alpha must be finite and at least 0"):
+                rp.ModelBank([rp.spec.bandit("b", alpha=bad, **base)])
+        for bad in (0.0, -2.0):
+            with pytest.raises(ValueError, match="ridge must be finite and above 0"):
+                rp.ModelBank([rp.spec.bandit("b", ridge=bad, **base)])
 
         # Unknown logged arm value at runtime names the spec, value, and row.
         bad_df = _frame(10, seed=12).with_columns(

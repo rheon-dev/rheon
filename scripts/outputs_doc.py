@@ -207,8 +207,10 @@ MEANING: dict[str, str] = {
         "arm `<arm>`'s score under the active policy (UCB, Thompson sample, or greedy mean reward)"
     ),
     "p_arm": (
-        'selection probability of the recommended arm under `policy="epsilon_greedy"`: '
-        "`1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm"
+        "the probability this row's own draw gave the recommended arm under "
+        '`policy="epsilon_greedy"`: `1 - epsilon + epsilon / K` for the greedy arm, '
+        "`epsilon / K` for a non-greedy arm; every row of positive weight draws afresh, and a "
+        "zero-weight row shares the next row's draw"
     ),
     "log_e_pos_<t>": (
         "log of the e-process betting the sign of `<t>` is positive: 0 is no evidence, and "

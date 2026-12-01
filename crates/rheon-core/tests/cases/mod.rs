@@ -5276,8 +5276,9 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             200
         ),
-        // Contextual bandit (LinUCB, LinTS, eps-greedy): per-arm QR state and
-        // Philox draw counter `n_learned`.
+        // Contextual bandit (LinUCB, LinTS, eps-greedy): per-arm decayed data
+        // information, its decay since the last pull, and the draw counter
+        // `n_scored`.
         case!(
             "bandit",
             "Bandit",

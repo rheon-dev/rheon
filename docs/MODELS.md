@@ -85,7 +85,7 @@ to start with for which question.
 | [`hmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hmm) · [entry](#hmm--which-regime-are-we-in) | filter | a Gaussian hidden Markov model, filtered as the stream runs: `ew_class` without the labels, with a transition matrix that can be learned |
 | [`hawkes`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes) · [entry](#hawkes--how-much-does-each-event-excite-the-next) | solve | a self-exciting point process: each node's event intensity before the row, and how much an event of each node adds to the next, fitted exactly by least squares over exponential kernels |
 | **[Bandits and anomaly detection](#bandits-and-anomaly-detection)** | | choose an action from context or score how anomalous each row is |
-| [`bandit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bandit) · [entry](#bandit--linear-contextual-bandits) | solve | disjoint linear contextual bandit: LinUCB, linear Thompson sampling, or linear epsilon-greedy over logged arm and reward streams, with per-arm square-root QR updates |
+| [`bandit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bandit) · [entry](#bandit--linear-contextual-bandits) | solve | disjoint linear contextual bandit: LinUCB, linear Thompson sampling, or linear epsilon-greedy over logged arm and reward streams, each arm's data decayed apart from its ridge prior |
 | [`half_space_trees`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.half_space_trees) · [entry](#half_space_trees--streaming-half-space-trees-anomaly-detection) | accumulate | streaming Half-Space Trees unsupervised anomaly detector: normalized `[0, 1]` mass-profile anomaly scores over tumbling windows, weight-scale invariant |
 | [`random_cut_forest`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.random_cut_forest) · [entry](#random_cut_forest--robust-random-cut-forest-anomaly-detection) | step | streaming Robust Random Cut Forest unsupervised anomaly detector: collusive displacement (CoDisp) over bounded FIFO cut trees with optional shingling |
 
@@ -7038,9 +7038,9 @@ is refused when it is built.
 
 Models that recommend an action from context features or score how anomalous
 each row is relative to recent history. Stochastic policies and randomized
-trees draw from a counter-based Philox4x64-10 stream keyed by `(seed, group)`
-and counter-indexed by spec name and learned-row count, so outputs are
-bit-exact across operating systems, chunkings, and save/resume boundaries.
+trees draw from a counter-based Philox4x64-10 stream keyed by `(seed, group)`,
+so the same rows give the same draws under any chunking and across a save and
+resume, and every draw is the same on every operating system.
 
 ### `bandit` — linear contextual bandits
 
@@ -7055,35 +7055,56 @@ scored without modifying any arm's fit.
 
 #### Update rule
 
-Each arm `a` maintains an upper-triangular square-root QR factor `R_a` and
-transformed right-hand side `u_a` such that `R_aᵀ R_a = A_a` and
-`R_aᵀ u_a = b_a`, initialized to `R_a = √ridge · I` and `u_a = 0`. With
-`z = [1, x]` (or `x` when `fit_intercept=False`) and decay `λ`:
+Each arm `a` keeps the information its rows gave, decayed, apart from its
+ridge prior, which never decays (discounted LinUCB, Russac, Vernade and
+Cappé 2019). With `z = [1, x]` (or `x` when `fit_intercept=False`), decay
+`λ`, and `g_a` the decay since the arm was last logged:
 
 ```text
-theta_a = R_a⁻¹ u_a
-width_a = ‖R_a⁻ᵀ z‖₂
-LinUCB:      score_a = zᵀ theta_a + alpha · width_a
-LinTS:       score_a = zᵀ (theta_a + alpha · R_a⁻¹ eps_a),   eps_a ~ N(0, I)
+A_a = ridge · I + g_a · D_a,     theta_a = A_a⁻¹ (g_a · d_a)
+width_a = √(zᵀ A_a⁻¹ z)                      at most ‖z‖ / √ridge
+LinUCB:          score_a = zᵀ theta_a + alpha · width_a
+LinTS:           score_a = zᵀ theta~_a,   theta~_a ~ N(theta_a, alpha² · A_a⁻¹)
 epsilon_greedy:  score_a = zᵀ theta_a
 ```
 
-On a learned row with weight `w > 0` and logged `(arm, reward) = (a*, r)`:
+A row is read at `g_a` decayed over its own step, so a clock gap widens
+that row's exploration. Then, on every row, `g_a ← λ · g_a` for every arm;
+on a row of weight `w > 0` with logged `(arm, reward) = (a*, r)`:
 
 ```text
-R_a ← √λ · R_a,   u_a ← √λ · u_a                     for every arm a
-[R_a*; u_a*] ← qr_givens([R_a*; √w · zᵀ], [u_a*; √w · r])
+D_a* ← g_a* · D_a* + w · z zᵀ,   d_a* ← g_a* · d_a* + w · r · z,   g_a* ← 1
 weight_sum ← λ · weight_sum + w
 ```
 
 #### Notes
 
-**Square-root QR form.** Keeping `R_a` directly guarantees positive
-definiteness under decay without forming or inverting `A_a` explicitly, and
-computes both the LinUCB confidence width `‖R_a⁻ᵀ z‖₂` and the LinTS
-posterior draw `alpha · R_a⁻¹ eps_a` in `O(d²)` time per arm. Because
-`R_a = √ridge · I` sits on the sum scale, multiplying every row weight by a
-constant moves the fit against `ridge`, as in `rls`.
+**Forgetting returns an arm to its prior.** An arm that stops being logged
+loses its data at the decay's pace and reads, in the limit, as a fresh arm:
+mean 0 and width `‖z‖ / √ridge`. Had the prior decayed with the data, the
+width of an arm not logged would double every two half-lives without bound,
+recommend that arm on every row, and in the end overflow. Each arm's `D_a`
+is held with its eigendecomposition (Householder and implicit QL, read
+afresh from `D_a` at each logged row and on load), so every read at any
+`g_a` costs `O(d²)` an arm and a logged row `O(d³)` for its one arm. Because `ridge` sits on the
+sum scale, multiplying every row weight by a constant moves the fit against
+`ridge`, as in `rls`.
+
+**Draws per decision.** `"lints"` and `"epsilon_greedy"` draw at the count
+of rows of positive weight stepped before the row, plus, for a row only
+scored, the rows of positive weight scored ahead of it that the model has
+not learned yet (a `predict` call's earlier rows, the rows an `embargo`
+holds). So every decision draws afresh and `p_arm` is that row's own
+probability; a zero-weight row shares the next row's draws.
+
+**Weights.** `weight_sum` is the decayed weight of every row of positive
+weight; `min_weight` is checked against the decayed weight of the rows that
+taught an arm, since rows with no reward teach nothing.
+
+**Platforms.** The draws, the eigendecomposition and every read use IEEE
+arithmetic and `sqrt` alone, so a bandit with no decay gives the same bits
+on every platform; under decay the factor `λ` comes from the platform's
+math library, and the outputs agree across platforms to its last bits.
 
 **Outputs.** Writes `arm` (an `Enum` of `arms`), `score`, one `score_<arm>`
 per arm in `arms` order, `p_arm` (under `policy="epsilon_greedy"` only),
@@ -7092,7 +7113,8 @@ arm in `arms` order, `[intercept] + features`, indexed by `(arm, term)` in
 `rp.spec.coef_index`).
 
 **State budget.** `max_state_bytes` defaults to 256 KiB (ceiling 64 MiB) and
-is checked eagerly when the spec is built.
+is checked eagerly when the spec is built, against the bytes a group holds:
+per arm `D_a`'s upper triangle, `d_a`, `g_a` and the eigendecomposition.
 
 ### `half_space_trees` — streaming Half-Space Trees anomaly detection
 

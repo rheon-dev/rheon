@@ -642,13 +642,13 @@ const WINDOW_RIDGE: &[&str] = &["ew_class_window"];
 /// holds from its first row.
 const MATCHED_FROM_LOAD: &[&str] = &["marginal_window_lags"];
 
-/// `v` with the sides over the matched rows taken out of every map
-/// ([`MATCHED_FROM_LOAD`]).
+/// `v` with the sides over the matched rows, and the mark of whether they
+/// cover every row, taken out of every map ([`MATCHED_FROM_LOAD`]).
 fn without_matched(v: &rmpv::Value) -> rmpv::Value {
     match v {
         rmpv::Value::Map(m) => rmpv::Value::Map(
             m.iter()
-                .filter(|(k, _)| k.as_str() != Some("matched"))
+                .filter(|(k, _)| !matches!(k.as_str(), Some("matched" | "whole")))
                 .map(|(k, v)| (k.clone(), without_matched(v)))
                 .collect(),
         ),
@@ -2502,11 +2502,14 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "hoeffding_tree_regressor_capped",
             &["model", "HoeffdingTreeRegressor", "trees", "0", "branches"],
         ),
-        // `bandit`: per-arm QR factors, coefficients, and learned-row counter.
-        ("bandit", &["model", "Bandit", "arms", "0", "r"]),
-        ("bandit", &["model", "Bandit", "arms", "0", "beta"]),
-        ("bandit_lints", &["model", "Bandit", "arms", "1", "u"]),
-        ("bandit_eps_greedy", &["model", "Bandit", "arms", "2", "r"]),
+        // `bandit`: per-arm decayed data information and right-hand side.
+        ("bandit", &["model", "Bandit", "arms", "0", "d_info"]),
+        ("bandit", &["model", "Bandit", "arms", "0", "d_rhs"]),
+        ("bandit_lints", &["model", "Bandit", "arms", "1", "d_rhs"]),
+        (
+            "bandit_eps_greedy",
+            &["model", "Bandit", "arms", "2", "d_info"],
+        ),
         // `half_space_trees`: latest and reference tumbling mass arrays.
         ("half_space_trees", &["model", "HalfSpaceTrees", "l"]),
         ("half_space_trees", &["model", "HalfSpaceTrees", "r"]),
