@@ -880,14 +880,14 @@ fn a_clock_span_start_closes_at_its_span() {
 
 #[test]
 fn a_state_of_the_wrong_shape_is_refused() {
-    let ys = t_series(900, 22, 1.0);
+    let ys = t_series(3000, 22, 1.0);
     let mut m = Garch::new(GarchCfg {
         n_inputs: 0,
         warm_rows: 100,
         ..cfg(GarchVol::Gjr, GarchDist::T)
     })
     .unwrap();
-    run(&mut m, &ys, &[1.0; 900]);
+    run(&mut m, &ys, &[1.0; 3000]);
     assert!(m.started()[0]);
     for cut in 0..4 {
         let mut bad = m.clone();
@@ -1480,15 +1480,15 @@ fn a_start_waits_on_its_evidence_bounded_by_the_cap_alone() {
 fn a_fit_short_of_its_optimum_is_never_stepped_from() {
     use super::fit::{backcast, fit, mean_square};
     let mut c = cfg(GarchVol::Garch, GarchDist::Normal);
-    c.warm_rows = 500;
-    let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 1100, 18, 1.0);
+    c.warm_rows = 1000;
+    let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 2100, 18, 1.0);
     let mut m = Garch::new(c.clone()).unwrap();
-    for y in &ys[..499] {
+    for y in &ys[..999] {
         m.step(&[], &[Some(*y)], 1.0, 1.0);
     }
-    // the 500th row buffered, its try's fit marked short of its optimum
+    // the 1,000th row buffered, its try's fit marked short of its optimum
     let s = &mut m.series[0];
-    assert!(s.buffer_row(&c, ys[499], &[], 1.0, None, true));
+    assert!(s.buffer_row(&c, ys[999], &[], 1.0, None, true));
     m.w_sum += 1.0;
     let (bc, v) = (backcast(&s.buffer), mean_square(&s.buffer));
     let mut got = fit(
@@ -1509,12 +1509,12 @@ fn a_fit_short_of_its_optimum_is_never_stepped_from() {
     got.sound = false;
     s.settle(&c, Some(got), bc, v);
     assert!(!m.started()[0] && m.not_converged() && !m.starting() && !m.no_effect());
-    assert_eq!(m.series[0].buffer.len(), 500);
+    assert_eq!(m.series[0].buffer.len(), 1000);
     assert_eq!(m.start_report()[0], (1, false));
-    for (t, y) in ys.iter().enumerate().skip(500) {
+    for (t, y) in ys.iter().enumerate().skip(1000) {
         let out = m.step(&[], &[Some(*y)], 1.0, 1.0);
-        assert_eq!(out.pred[0].is_nan(), t < 1000, "{t}");
-        assert_eq!(m.started()[0], t + 1 >= 1000, "{t}");
+        assert_eq!(out.pred[0].is_nan(), t < 2000, "{t}");
+        assert_eq!(m.started()[0], t + 1 >= 2000, "{t}");
     }
     assert_eq!(m.start_report()[0], (1, true));
 }
@@ -1527,7 +1527,7 @@ fn a_fit_short_of_its_optimum_is_never_stepped_from() {
 #[test]
 fn a_start_on_a_bound_at_its_optimum_is_stepped_from() {
     let mut c = cfg(GarchVol::Gjr, GarchDist::Normal);
-    c.warm_rows = 800;
+    c.warm_rows = 2000;
     let n0 = c.warm_rows;
     let ys = gjr_series([0.05, 0.0, 0.15, 0.88], n0 + 10, 1, 1.0);
     let mut m = Garch::new(c).unwrap();

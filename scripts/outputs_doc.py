@@ -601,8 +601,9 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
     ("gmm", "dist"): "the row's Mahalanobis distance to `cluster`'s component",
     ("gmm", "loglik"): "the row's log-density under the mixture, `log f(x)`",
     ("gmm", "withheld_reason"): (
-        "why the row's fields are null, as for every model, and two reasons only a `gmm` "
-        "spec's `Enum` holds, after the shared ones: `not_converged`, a start whose fit still "
+        "why the row's fields are null, as for every model, and two reasons a `gmm` "
+        "spec's `Enum` holds after the shared ones: `not_converged` (a `garch` or `dcc` "
+        "spec's holds it too), a start whose fit still "
         "moves between tries of its buffer, and `above_max_state_bytes`, a buffer at its "
         "`max_state_bytes` with no start, which is never forced. Before the start, "
         "`below_warm_rows` until the start is first tried, then `not_identified` or "

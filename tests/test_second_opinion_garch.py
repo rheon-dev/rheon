@@ -761,14 +761,18 @@ def test_no_start_is_short_of_arch(truth, form, start):
 #: The Fisher-information standard-error cut enforced beside the LR test,
 #: at its one level: each dimensionless parameter localized in its domain.
 PARAM_SE_CUT = 1.0 / (2.0 * math.sqrt(chi2.ppf(0.999, 1)))
+#: Without inputs, the shock feedback told from 0 at the same level,
+#: one-sided: its relative standard error at most `1 / Φ⁻¹(0.999)`.
+FEEDBACK_REL_SE_CUT = 1.0 / float(norm.ppf(0.999))
 
 
 def arch_lr_and_se(vol: str, dist: str, r: np.ndarray) -> tuple[float, np.ndarray, float]:
     """`arch`'s likelihood-ratio statistic against `ConstantVariance`, the
     fitted process parameters, and the worst ratio of `arch`'s classic
     asymptotic standard errors to the bank's Fisher-SE cut on each
-    dimensionless parameter (values ≥ 1 indicate an unlocalized start), and
-    infinite where a GARCH or GJR fit has no shock feedback."""
+    dimensionless parameter, and of its shock feedback's relative standard
+    error to its cut for a GARCH or GJR (values ≥ 1 indicate a start the
+    bank withholds)."""
     kw = {"garch": dict(vol="GARCH", p=1, o=0, q=1), "gjr": dict(vol="GARCH", p=1, o=1, q=1)}.get(
         vol, dict(vol="EGARCH", p=1, o=1, q=1)
     )
@@ -793,8 +797,15 @@ def arch_lr_and_se(vol: str, dist: str, r: np.ndarray) -> tuple[float, np.ndarra
         ratios.extend([se[1] / PARAM_SE_CUT, se[2] / PARAM_SE_CUT, se[3] / PARAM_SE_CUT])
     else:
         ratios.extend([se[1] / PARAM_SE_CUT, 0.5 * se[2] / PARAM_SE_CUT, se[3] / PARAM_SE_CUT])
-    if (vol == "garch" and p[1] <= 1e-9) or (vol == "gjr" and max(p[1], p[1] + p[2]) <= 1e-9):
-        ratios.append(math.inf)
+    if vol in ("garch", "gjr"):
+        # the shock feedback told from 0, one-sided at 0.001
+        cf = np.zeros(len(p))
+        cf[1] = 1.0
+        if vol == "gjr":
+            cf[2] = 0.5
+        fb = float(cf @ p)
+        se_fb = math.sqrt(max(0.0, float(cf @ cov @ cf)))
+        ratios.append((se_fb / fb) / FEEDBACK_REL_SE_CUT if fb > 0 else math.inf)
     if dist in ("t", "skewt"):
         nu = p[k]
         ratios.append(((2.0 / (nu * nu)) * se[k]) / PARAM_SE_CUT)

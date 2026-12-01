@@ -10,7 +10,7 @@
 
 use super::dist::{self, LAM_LIM, NU_HI, NU_LO};
 use super::filter::{Filter, figarch_weights};
-use super::linalg::{HalfSpaces, active, chol_solve, face_basis, pivots_clear};
+use super::linalg::{HalfSpaces, chol_solve, pivots_clear};
 use super::math;
 use super::optim::{Eval, Fit, decrement_in, maximize};
 use super::{GarchDist, GarchVol, MAX_K};
@@ -538,60 +538,40 @@ pub(super) fn figarch_d_identified(se_d: f64) -> bool {
     se_d <= FIGARCH_D_SE_CUT
 }
 
-/// The asymptotic covariance of a fit, `p` coordinates, at Kish's count
-/// (`scale · H` its information), restricted to the face of `set` the fit
-/// sits on: `Z (Zᵀ scale·H Z)⁻¹ Zᵀ`, `Z` a basis of the directions the
-/// constraints active at `theta` leave free ([`face_basis`]). An active
-/// constraint is held by the set at every step, not a hypothesis the rows
-/// must reject, so it has no Wald test: a coordinate it fixes has no
-/// spread, and the uncertainty that matters is along the face (review 584,
-/// M3-2). With no constraint active it is `(scale·H)⁻¹`. Computed in the
-/// parameters' units (`units`), so the series' scale and a coordinate's
-/// units decide nothing. `None` where the information on the face is not
-/// positive definite, or a value is not a number.
-pub(super) fn face_cov(
-    h: &[f64],
-    p: usize,
-    scale: f64,
-    set: &HalfSpaces,
-    theta: &[f64],
-    units: &[f64],
-) -> Option<Vec<f64>> {
-    if !(scale > 0.0 && scale.is_finite()) || h.len() != p * p || set.n != p {
+/// The asymptotic covariance of a fit, `p` coordinates, at Kish's count:
+/// `(scale · H)⁻¹`, `H` its information, column by column of its Cholesky
+/// solve. Read whole, not restricted to the face of the bounds the fit
+/// sits on: a parameter on a lower bound (GJR's `α` at 0) is uncertain on
+/// the side the bound leaves open, and that spread, and its correlation
+/// with the parameters beside it, is what a start must have localized.
+/// Restricted to the face, it was 0, and a GJR started on `α`'s bound at
+/// 256 rows that its online steps had not recovered from at 10,000 (its
+/// likelihood-ratio gap to `arch`'s fit 9.0, against 0.11 from a start at
+/// 512 rows; review 584, M3-2). The bounds a Wald test once asked the rows
+/// to reject, `1 − P > 0` and `ω` above its floor, are read by no gate.
+/// `None` where `scale · H` is not positive definite, or a value is not a
+/// number.
+pub(super) fn fisher_cov(h: &[f64], p: usize, scale: f64) -> Option<Vec<f64>> {
+    if !(scale > 0.0 && scale.is_finite()) || h.len() != p * p {
         return None;
     }
-    let z = face_basis(set, theta, units);
-    let f = z.len();
-    let mut m = vec![0.0; f * f];
-    for (a, za) in z.iter().enumerate() {
-        for (b, zb) in z.iter().enumerate() {
-            let mut v = 0.0;
-            for i in 0..p {
-                for j in 0..p {
-                    v += za[i] * scale * h[i * p + j] * zb[j];
-                }
-            }
-            m[a * f + b] = v;
-        }
-    }
+    let scaled: Vec<f64> = h.iter().map(|&v| v * scale).collect();
+    let l = super::linalg::cholesky(&scaled, p)?;
     let mut cov = vec![0.0; p * p];
-    if f > 0 {
-        let l = super::linalg::cholesky(&m, f)?;
-        // Z M⁻¹ Zᵀ, column by column of Zᵀ
-        for i in 0..p {
-            let col: Vec<f64> = z.iter().map(|zr| zr[i]).collect();
-            let x = super::linalg::backward(&l, f, &super::linalg::forward(&l, f, &col));
-            for j in 0..p {
-                cov[j * p + i] = z.iter().zip(&x).map(|(zr, xv)| zr[j] * xv).sum::<f64>();
-            }
+    for c in 0..p {
+        let mut e = vec![0.0; p];
+        e[c] = 1.0;
+        let x = super::linalg::backward(&l, p, &super::linalg::forward(&l, p, &e));
+        for r in 0..p {
+            cov[r * p + c] = x[r];
         }
     }
     cov.iter().all(|v| v.is_finite()).then_some(cov)
 }
 
-/// The standard error of coordinate `i` from a covariance [`face_cov`]
-/// gives: 0 for one an active constraint fixes, up to rounding (a variance
-/// a hair below 0 by it read as 0); not a number where the entry is not.
+/// The standard error of coordinate `i` from a covariance
+/// [`fisher_cov`] gives (a variance a hair below 0 by rounding read as 0);
+/// not a number where the entry is not.
 fn se_of(cov: &[f64], p: usize, i: usize) -> f64 {
     let v = cov[i * p + i];
     if v.is_nan() { v } else { v.max(0.0).sqrt() }
@@ -652,9 +632,8 @@ fn student_t_expected_info(
 /// Whether a start's fit localizes its process's dimensionless parameters
 /// (and a t's shape) inside their domains at the start's one level, `α =
 /// 0.001`: each standard error at most [`PARAM_SE_CUT`] times its domain's
-/// width, read from `cov`, the fit's covariance on the face it sits on
-/// ([`face_cov`], `p` coordinates: the variance equation's `k`, then the
-/// shape's): GARCH's `α` and `β`; GJR's `α`, `γ` and `β`; EGARCH's `α`,
+/// width, read from `cov`, the fit's covariance ([`fisher_cov`], `p`
+/// coordinates: the variance equation's `k`, then the shape's): GARCH's `α` and `β`; GJR's `α`, `γ` and `β`; EGARCH's `α`,
 /// `γ` (width 2) and `β`; FIGARCH's `d`; a t's tail index `u = 2/ν ∈ (0,
 /// 1)`, `SE(u) = (2/ν²) SE(ν)`, and a skewed t's `λ ∈ (−1, 1)` (width 2).
 /// `ω`, a level, and the inputs' `π` have no domain of their own to be
@@ -691,27 +670,42 @@ pub(super) fn localized(
     dynamics && shape
 }
 
-/// Whether a fit without inputs has no shock feedback, the variance a
-/// deterministic path from the backcast on which `β` is not identified in
-/// stationarity: GARCH's `α ≥ 0` active, or GJR's `α ≥ 0` and `α + γ ≥ 0`
-/// both (`α + γ/2 = 0`). An exact condition of the face the fit is on, read
-/// from the set's active constraints, not a test at a level. EGARCH's news
-/// term feeds back through `γ` where `α` is 0, and its `β` is held by
-/// [`localized`].
-pub(super) fn feedback_free(vol: GarchVol, set: &HalfSpaces, theta: &[f64], units: &[f64]) -> bool {
-    let on = active(set, theta, units);
-    match vol {
-        // rows: ω's floor, α ≥ 0, then β ≥ 0 (GARCH) or α + γ ≥ 0 (GJR)
-        GarchVol::Garch => on.contains(&1),
-        GarchVol::Gjr => on.contains(&1) && on.contains(&2),
-        GarchVol::Egarch | GarchVol::Figarch => false,
-    }
+/// The largest relative standard error of a fit's shock feedback a start
+/// steps from without inputs: `1 / Φ⁻¹(0.999) ≈ 0.324`, so the feedback
+/// is told from 0 by a one-sided test at the start's one level, `α =
+/// 0.001`. Feedback at 0 is where the process is not identified: the
+/// variance a deterministic path from the backcast, on which `β` is told
+/// apart only by that path's decay. It is no bound the set holds (`α ≥ 0`
+/// is; GJR's `α + γ/2` may sit above it with `α` on it), so it is tested.
+/// A start whose feedback the rows had not told from 0 was stepped from at
+/// 256 rows, a GJR on `α`'s bound with `ω` and `β` up its ridge, and its
+/// online steps had not recovered at 10,000 rows (its likelihood-ratio gap
+/// to `arch`'s fit 9.0, against 0.11 from a start at 512 rows).
+pub(super) const FEEDBACK_REL_SE_CUT: f64 = 0.323_600_267_204_538;
+
+/// Whether a fit without inputs has its shock feedback told from 0
+/// ([`FEEDBACK_REL_SE_CUT`]): GARCH's `α`, GJR's `α + γ/2`, each with its
+/// standard error from `cov` (`p` coordinates, the fit's covariance).
+/// EGARCH's news term feeds back through `γ` where `α` is 0, and its `β` is
+/// held by [`localized`]; FIGARCH's feedback is its weights', all `d`'s.
+pub(super) fn feedback_told(vol: GarchVol, theta: &[f64], cov: &[f64], p: usize) -> bool {
+    let c: &[(usize, f64)] = match vol {
+        GarchVol::Garch => &[(1, 1.0)],
+        GarchVol::Gjr => &[(1, 1.0), (2, 0.5)],
+        GarchVol::Egarch | GarchVol::Figarch => return true,
+    };
+    let fb: f64 = c.iter().map(|&(i, w)| w * theta[i]).sum();
+    let var: f64 = c
+        .iter()
+        .map(|&(i, a)| c.iter().map(|&(j, b)| a * b * cov[i * p + j]).sum::<f64>())
+        .sum();
+    fb > 0.0 && var.max(0.0).sqrt() <= FEEDBACK_REL_SE_CUT * fb
 }
 
 /// The variance-targeted GARCH(1,1)'s gate, its fit `theta = (ω, α, β)` and
-/// `info` its information in the free `(α, β)`: no shock feedback (`α`'s
-/// bound active) withholds; `α` and `β` localized as [`localized`] reads
-/// them, on the face of `ab_set`; and the target `v̄`, which the free
+/// `info` its information in the free `(α, β)`: its feedback `α` told from
+/// 0 ([`feedback_told`]); `α` and `β` localized as [`localized`] reads
+/// them; and the target `v̄`, which the free
 /// information holds fixed, localized too: its own long-run relative
 /// standard error from the ARMA(1,1) form of the squared returns
 /// (Bollerslev 1986; Francq, Horváth and Zakoïan 2011), `r_t² − v̄ = ((1 −
@@ -728,15 +722,20 @@ fn targeted_localized(
     scale: f64,
 ) -> bool {
     let (om, a, b) = (theta[0], theta[1], theta[2]);
-    let set = ab_set();
-    let units = [1.0, 1.0];
-    if active(&set, &[a, b], &units).contains(&0) {
-        return false;
-    }
-    let Some(cov) = face_cov(info, 2, scale, &set, &[a, b], &units) else {
+    let Some(cov) = fisher_cov(info, 2, scale) else {
         return false;
     };
-    if !(se_of(&cov, 2, 0) <= PARAM_SE_CUT && se_of(&cov, 2, 1) <= PARAM_SE_CUT) {
+    // `(α, β)` in `cov`'s coordinates 0 and 1: GARCH's feedback test reads
+    // `α` at 1, so the pair is laid out after a placeholder for `ω`
+    let wide = [
+        0.0, 0.0, 0.0, //
+        0.0, cov[0], cov[1], //
+        0.0, cov[2], cov[3],
+    ];
+    if !(feedback_told(GarchVol::Garch, theta, &wide, 3)
+        && se_of(&cov, 2, 0) <= PARAM_SE_CUT
+        && se_of(&cov, 2, 1) <= PARAM_SE_CUT)
+    {
         return false;
     }
     let mean_rev = 1.0 - a - b;
@@ -779,9 +778,8 @@ pub(super) fn target_localized(se_ln_v: f64) -> bool {
 /// (`eval_h`) for the normal, the exact expected Student-t information for
 /// a t, and for a skewed t, whose expected information is not the
 /// symmetric t's, its outer product of scores (`eval_h`, BHHH) for every
-/// coordinate -- restricted to the face the fit is on, then [`localized`];
-/// and without inputs, a fit with no shock feedback withheld
-/// ([`feedback_free`]).
+/// coordinate -- then [`localized`]; and without inputs, its shock
+/// feedback told from 0 ([`feedback_told`]).
 #[allow(clippy::too_many_arguments)]
 fn process_localized(
     vol: GarchVol,
@@ -794,12 +792,7 @@ fn process_localized(
     theta: &[f64],
     eval_h: &[f64],
     scale: f64,
-    set: &HalfSpaces,
-    units: &[f64],
 ) -> bool {
-    if q == 0 && feedback_free(vol, set, &theta[..k], &units[..k]) {
-        return false;
-    }
     let m = dist.shape_len();
     let (h, p) = match dist {
         GarchDist::Normal => (eval_h.to_vec(), k),
@@ -811,11 +804,10 @@ fn process_localized(
         }
         GarchDist::Skewt => (eval_h.to_vec(), k + m),
     };
-    let full = with_shape(set, p - k);
-    let Some(cov) = face_cov(&h, p, scale, &full, &theta[..p], &units[..p]) else {
+    let Some(cov) = fisher_cov(&h, p, scale) else {
         return false;
     };
-    localized(vol, dist, k, theta, &cov, p)
+    (q > 0 || feedback_told(vol, theta, &cov, p)) && localized(vol, dist, k, theta, &cov, p)
 }
 
 /// Whether a start's rows identify its process: its likelihood-ratio
@@ -886,8 +878,8 @@ pub(super) struct StartFit {
     #[cfg_attr(not(test), allow(dead_code))]
     pub d_se: Option<f64>,
     /// Whether the start's dimensionless dynamics (and shape, for a t /
-    /// skewed t) are localized inside their domains at `α = 0.001` on the
-    /// face the fit sits on ([`localized`], [`face_cov`]).
+    /// skewed t) are localized inside their domains at `α = 0.001`
+    /// ([`localized`], [`fisher_cov`]).
     pub se_ok: bool,
 }
 
@@ -1122,9 +1114,7 @@ pub(super) fn fit(
             got.collinear =
                 q > 0 && (!info.f.is_finite() || collinear(&info.h, got.theta.len(), k));
             got.se_ok = info.f.is_finite()
-                && process_localized(
-                    vol, dist, k, q, rows, xs, bc, &got.theta, &info.h, scale, &set, &units,
-                );
+                && process_localized(vol, dist, k, q, rows, xs, bc, &got.theta, &info.h, scale);
             Some(got)
         }
         GarchVol::Figarch => {
@@ -1152,12 +1142,12 @@ pub(super) fn fit(
             let theta = fit.theta.clone();
             let mut got = StartFit::of(fit, theta, &in_set, f0, scale);
             let info = figarch_likelihood(rows, bc, trunc, &got.theta, true);
-            // `d` on the face the fit sits on ([`face_cov`]); `ω`, a level
+            // `d` from the fit's information ([`fisher_cov`]); `ω`, a level
             // held above its floor at every step, has no test of its own
             let cov = info
                 .f
                 .is_finite()
-                .then(|| face_cov(&info.h, 4, scale, &set, &got.theta, &units))
+                .then(|| fisher_cov(&info.h, 4, scale))
                 .flatten();
             let se_d = cov.as_ref().map_or(f64::INFINITY, |c| se_of(c, 4, 2));
             got.d_se = Some(se_d);
@@ -1204,24 +1194,12 @@ pub(super) fn fit(
             let in_set =
                 |f: &Fit| decrement_in(&obj, &f.theta, &units, &|x, mm| in_metric(&full, x, mm));
             let theta = fit.theta.clone();
-            if std::env::var("GARCH_DEBUG").is_ok() {
-                eprintln!(
-                    "DEBUG it {} stop {:?} dec {:e} in {:e} th {:?}",
-                    fit.iterations,
-                    fit.stop,
-                    fit.decrement * scale,
-                    in_set(&fit) * scale,
-                    fit.theta
-                );
-            }
             let mut got = StartFit::of(fit, theta, &in_set, f0, scale);
             let info = likelihood(vol, dist, k, q, rows, xs, bc, &got.theta, true);
             got.collinear =
                 q > 0 && (!info.f.is_finite() || collinear(&info.h, got.theta.len(), k));
             got.se_ok = info.f.is_finite()
-                && process_localized(
-                    vol, dist, k, q, rows, xs, bc, &got.theta, &info.h, scale, &set, &units,
-                );
+                && process_localized(vol, dist, k, q, rows, xs, bc, &got.theta, &info.h, scale);
             Some(got)
         }
     }

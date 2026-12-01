@@ -980,7 +980,7 @@ fn a_degenerate_start_begins_again() {
 /// with no residuals the same but for the log-density.
 #[test]
 fn with_margins_predict_is_the_step() {
-    let rows = garch_returns(&adcc_stream(2, 3000, [0.04, 0.92, 0.0], 0.5, None, 29));
+    let rows = garch_returns(&adcc_stream(2, 5000, [0.04, 0.92, 0.0], 0.5, None, 29));
     let mut c = cfg(2, false, None);
     c.warm_rows = 200;
     c.margins = Some(GarchCfg {
@@ -1300,7 +1300,7 @@ fn step_into_cap_checks_margins_zero_weight_and_missing_targets() {
     // 3. `margins: Some(g)` where margins HAVE started (emitting finite variance at `pred[2*j]`),
     //    `dcc` at its cap (`with > cap`), missing targets (`pred[2*j + 1]` is NaN):
     //    must NOT breach (`2 * j + 1`, not `2 * j * 1`)!
-    let rows_ms = garch_returns(&adcc_stream(2, 1200, [0.04, 0.92, 0.0], 0.5, None, 31));
+    let rows_ms = garch_returns(&adcc_stream(2, 4000, [0.04, 0.92, 0.0], 0.5, None, 31));
     let mut c_ms = cfg(2, false, None);
     c_ms.margins = Some(GarchCfg {
         n_targets: 2,

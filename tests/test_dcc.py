@@ -219,7 +219,7 @@ def test_a_zero_weight_row_counts_in_no_clock(kw):
     """The stream with rows of weight 0 gives every other row, to the bit,
     the output of the stream without them, on an irregular clock: such a
     row learns nothing and counts in no clock. They are still read."""
-    n = 2500
+    n = 4500
     x = _z(n, 7)
     if kw.get("margins") == "garch":
         x = _returns(x, 7)
@@ -333,7 +333,7 @@ def test_a_margin_with_no_fourth_moment_is_said_once():
     has residuals with no fourth moment: the bank says so once, naming the
     target, and runs on."""
     rng = np.random.default_rng(12)
-    n = 1500
+    n = 2500
     x = _returns(rng.standard_t(3, size=(n, 2)) / np.sqrt(3.0), 12)
     df = pl.DataFrame({"a": x[:, 0], "b": x[:, 1]})
     s = rp.spec.dcc(

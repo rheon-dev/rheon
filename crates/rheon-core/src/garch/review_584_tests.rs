@@ -323,81 +323,76 @@ fn m3_2_a_start_on_the_stationarity_face_is_stepped_from() {
     assert!(on_face >= 2, "{on_face} of 6 fits on the face");
 }
 
-/// M3-2: the covariance on a face is the constrained estimator's,
-/// `H⁻¹ − H⁻¹ Aᵀ (A H⁻¹ Aᵀ)⁻¹ A H⁻¹` with `A` the active rows, read here
-/// from faer's LU (`crate::oracle`), which shares no arithmetic with the
-/// Gram-Schmidt basis and Cholesky [`super::fit::face_cov`] runs; whatever
-/// the units of `ω`. A coordinate the face fixes has no spread.
+/// M3-2: the covariance the gates read is the whole information's inverse at
+/// Kish's count, faer's LU inverse (`crate::oracle`), which shares no
+/// arithmetic with the Cholesky solve [`super::fit::fisher_cov`] runs,
+/// whatever the units of `ω`.
 #[test]
-fn m3_2_the_covariance_on_a_face_is_the_constrained_estimators() {
-    use super::fit::{face_cov, garch_set};
+fn m3_2_the_covariance_the_gates_read_is_the_informations_inverse() {
+    use super::fit::fisher_cov;
     let h0 = [
         4.0, 1.0, 0.5, //
         1.0, 3.0, 0.2, //
         0.5, 0.2, 2.0,
     ];
     for unit in [1e-8, 1.0, 1e6] {
-        // ω in its units: H in (ω, α, β) scales by 1/unit on ω's row and column
         let d = [1.0 / unit, 1.0, 1.0];
         let h: Vec<f64> = (0..9).map(|i| h0[i] * d[i / 3] * d[i % 3]).collect();
-        let units = [unit, 1.0, 1.0];
-        let set = garch_set(1e-6 * unit);
-        for (theta, rows) in [
-            // inside: (scale H)⁻¹
-            (vec![0.3 * unit, 0.1, 0.8], vec![]),
-            // on the stationarity face
-            (
-                vec![0.3 * unit, 0.12, 1.0 - 1e-4 - 0.12],
-                vec![vec![0.0, -1.0, -1.0]],
-            ),
-            // on α's bound
-            (vec![0.3 * unit, 0.0, 0.9], vec![vec![0.0, 1.0, 0.0]]),
-            // on both: β alone moves, and not at all
-            (
-                vec![0.3 * unit, 0.0, 1.0 - 1e-4],
-                vec![vec![0.0, 1.0, 0.0], vec![0.0, -1.0, -1.0]],
-            ),
-        ] {
-            let scale = 2.0;
-            let got = face_cov(&h, 3, scale, &set, &theta, &units).unwrap();
-            let sh: Vec<f64> = h.iter().map(|v| v * scale).collect();
-            let hinv = crate::oracle::inverse(&sh);
-            let mut want = hinv.clone();
-            if !rows.is_empty() {
-                let r = rows.len();
-                // A H⁻¹ (r × 3) and A H⁻¹ Aᵀ (r × r)
-                let ah: Vec<f64> = (0..r * 3)
-                    .map(|q| (0..3).map(|j| rows[q / 3][j] * hinv[j * 3 + q % 3]).sum())
-                    .collect();
-                let aha: Vec<f64> = (0..r * r)
-                    .map(|q| (0..3).map(|j| ah[(q / r) * 3 + j] * rows[q % r][j]).sum())
-                    .collect();
-                // (A H⁻¹ Aᵀ)⁻¹ A H⁻¹, column by column
-                let x = crate::oracle::solve_columns(&aha, &ah, 3);
-                for i in 0..3 {
-                    for j in 0..3 {
-                        want[i * 3 + j] -=
-                            (0..r).map(|q| ah[q * 3 + i] * x[q * 3 + j]).sum::<f64>();
-                    }
-                }
-            }
-            for i in 0..3 {
-                for j in 0..3 {
-                    let size = (want[i * 3 + i] * want[j * 3 + j]).abs().sqrt().max(1e-300);
-                    assert!(
-                        (got[i * 3 + j] - want[i * 3 + j]).abs()
-                            <= 1e-12
-                                * size.max(
-                                    hinv[i * 3 + i].abs().sqrt() * hinv[j * 3 + j].abs().sqrt()
-                                ),
-                        "{unit:e} {theta:?} ({i}, {j}): {} against {}",
-                        got[i * 3 + j],
-                        want[i * 3 + j]
-                    );
-                }
+        let scale = 2.0;
+        let got = fisher_cov(&h, 3, scale).unwrap();
+        let sh: Vec<f64> = h.iter().map(|v| v * scale).collect();
+        let want = crate::oracle::inverse(&sh);
+        for i in 0..3 {
+            for j in 0..3 {
+                let size = (want[i * 3 + i] * want[j * 3 + j]).sqrt();
+                assert!(
+                    (got[i * 3 + j] - want[i * 3 + j]).abs() <= 1e-13 * size,
+                    "{unit:e} ({i}, {j}): {} against {}",
+                    got[i * 3 + j],
+                    want[i * 3 + j]
+                );
             }
         }
     }
+    // not positive definite, or a scale that is not a positive number
+    assert!(fisher_cov(&[1.0, 2.0, 2.0, 1.0], 2, 1.0).is_none());
+    assert!(fisher_cov(&h0, 3, 0.0).is_none());
+}
+
+/// M3-2: a GJR whose start's fit sits on `α`'s bound at 0 is localized by
+/// the whole information, the spread its `α` has on the side the bound
+/// leaves open: read on the face alone (`α` fixed), the gate passed at 256
+/// rows, and the online steps from that fit had not recovered at 10,000
+/// rows (the oracle's two-seed test of GJR at `(0.03, 0.05, 0.10, 0.87)`,
+/// seed 0). An information of that shape: `α`'s own spread past the cut,
+/// `γ`'s and `β`'s inside it with `α` held.
+#[test]
+fn m3_2_a_start_on_a_lower_bound_reads_the_spread_the_bound_leaves_open() {
+    use super::fit::{fisher_cov, localized};
+    // the information at a fit with α at 0 that a face restriction read as
+    // localized: β's and γ's spread small with α fixed, α's own past the cut
+    let h = [
+        400.0, 0.0, 0.0, 0.0, //
+        0.0, 20.0, 5.0, 5.0, //
+        0.0, 5.0, 300.0, 0.0, //
+        0.0, 5.0, 0.0, 300.0,
+    ];
+    let cov = fisher_cov(&h, 4, 1.0).unwrap();
+    assert!(
+        cov[5].sqrt() > super::fit::PARAM_SE_CUT,
+        "{}",
+        cov[5].sqrt()
+    );
+    // with α fixed at its bound, γ's and β's spread alone: inside the cut
+    assert!((1.0f64 / 300.0).sqrt() < super::fit::PARAM_SE_CUT);
+    assert!(!localized(
+        GarchVol::Gjr,
+        GarchDist::Normal,
+        4,
+        &[1.0, 0.0, 0.1, 0.87],
+        &cov,
+        4
+    ));
 }
 
 /// M3-7: each gate a start reads holds at its cut and fails a hair past it,
@@ -492,37 +487,61 @@ fn m3_7_each_gate_holds_at_its_cut_and_fails_past_it() {
     }
 }
 
-/// M3-7: a fit without inputs and with no shock feedback, on the face that
-/// takes it away, is withheld (`β` is not identified in stationarity); a
-/// GJR on `α`'s bound with `γ` carrying the feedback is not; an EGARCH's
-/// `γ` feeds back where `α` is 0.
+/// M3-7: a fit without inputs is stepped from only once its shock feedback
+/// is told from 0 at the start's level, `SE(fb) ≤ fb / Φ⁻¹(0.999)`, on both
+/// sides of that cut: GARCH's `α`, GJR's `α + γ/2` (its covariance with
+/// both terms read), and none asked of EGARCH or FIGARCH.
 #[test]
-fn m3_7_no_feedback_is_read_from_the_face() {
-    use super::fit::{feedback_free, garch_set, gjr_set};
-    let u3 = [1.0, 1.0, 1.0];
-    let u4 = [1.0, 1.0, 1.0, 1.0];
-    let g = garch_set(1e-6);
-    assert!(feedback_free(GarchVol::Garch, &g, &[0.5, 0.0, 0.9], &u3));
-    assert!(!feedback_free(GarchVol::Garch, &g, &[0.5, 1e-6, 0.9], &u3));
-    let j = gjr_set(1e-6);
-    assert!(feedback_free(GarchVol::Gjr, &j, &[0.5, 0.0, 0.0, 0.9], &u4));
-    assert!(!feedback_free(
-        GarchVol::Gjr,
-        &j,
-        &[0.5, 0.0, 0.1, 0.9],
-        &u4
+fn m3_7_the_feedback_is_told_from_0_at_its_cut() {
+    use super::fit::{FEEDBACK_REL_SE_CUT, feedback_told};
+    let z = 1.0 / FEEDBACK_REL_SE_CUT;
+    assert!((0.5 * libm::erfc(z / std::f64::consts::SQRT_2) - 0.001).abs() < 1e-15);
+    let (under, over) = (1.0 - 1e-9, 1.0 + 1e-9);
+    let diag = |p: usize, i: usize, v: f64| {
+        let mut c = vec![0.0; p * p];
+        c[i * p + i] = v;
+        c
+    };
+    let th = [1.0, 0.08, 0.9];
+    let at = FEEDBACK_REL_SE_CUT * 0.08;
+    assert!(feedback_told(
+        GarchVol::Garch,
+        &th,
+        &diag(3, 1, (at * under).powi(2)),
+        3
     ));
-    assert!(!feedback_free(
-        GarchVol::Gjr,
-        &j,
-        &[0.5, 0.1, -0.1, 0.9],
-        &u4
+    assert!(!feedback_told(
+        GarchVol::Garch,
+        &th,
+        &diag(3, 1, (at * over).powi(2)),
+        3
     ));
-    assert!(!feedback_free(
+    assert!(!feedback_told(
+        GarchVol::Garch,
+        &[1.0, 0.0, 0.9],
+        &diag(3, 1, 0.0),
+        3
+    ));
+    // GJR: α + γ/2 = 0.05 + 0.04, its variance var(α) + var(γ)/4 + cov(α, γ)
+    let th = [1.0, 0.05, 0.08, 0.85];
+    let at = FEEDBACK_REL_SE_CUT * 0.09;
+    let cov = |v: f64| {
+        let mut c = vec![0.0; 16];
+        // var(α) = v/2, var(γ) = v, cov(α, γ) = −v/4: v/2 + v/4 − v/4 = v/2
+        c[5] = v / 2.0;
+        c[10] = v;
+        c[6] = -v / 4.0;
+        c[9] = -v / 4.0;
+        c
+    };
+    let v = |se: f64| 2.0 * se * se;
+    assert!(feedback_told(GarchVol::Gjr, &th, &cov(v(at * under)), 4));
+    assert!(!feedback_told(GarchVol::Gjr, &th, &cov(v(at * over)), 4));
+    assert!(feedback_told(
         GarchVol::Egarch,
-        &super::fit::egarch_set(),
-        &[0.5, 0.0, 0.1, 0.9],
-        &u4
+        &[0.0, 0.0, 0.1, 0.9],
+        &diag(4, 1, 1.0),
+        4
     ));
 }
 

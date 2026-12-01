@@ -31,16 +31,15 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
-- **`garch`'s start is judged at one level, on the face its fit sits on;
-  EGARCH's variance bound and its set are the condition's** (PLAN 584,
+- **`garch`'s start is judged at one level; EGARCH's variance bound and
+  its set are the condition's** (PLAN 584,
   M3). The start's gates are the likelihood-ratio test at 0.999, the fit at
   its optimum, and each dimensionless parameter localized in its domain at
   the same level (`SE ≤ 0.152` times the domain's width), whatever
-  `warm_rows` says. The standard errors are read from the information
-  restricted to the face of the bounds the fit sits on: an active bound is
-  held at every step, not tested. Gone are the Wald tests of `ω`, the
-  shock feedback and `1 − P` against 0, and the default's halved and
-  thirded cuts: a GARCH whose optimum is on the persistence margin (the
+  `warm_rows` says, and without inputs the shock feedback told from 0 at
+  that level, one-sided; a bound the set holds at every step is not
+  tested. Gone are the Wald tests of `ω` and `1 − P` against 0, and the
+  default's halved and thirded cuts: a GARCH whose optimum is on the persistence margin (the
   repo's BTCUSDT one-minute returns) was withheld for good as
   `not_identified`, and by default persistence 0.998 never started with
   two targets. The default now starts at 256 to 1,024 rows at persistence
@@ -59,7 +58,12 @@ model that only the new build has is listed as an addition and passes.
   returns took the variance up five orders of magnitude, in units that
   depended on the returns'. EGARCH's set drops `α ≥ |γ|`, a proxy for the
   contraction its guard holds, so a leverage-dominated series is fitted
-  as `arch` fits it. `GarchCfg` loses `adaptive_start` (schema 72,
+  as `arch` fits it. A FIGARCH try reads at most `2²⁴ / M` rows
+  (`FIGARCH_TRY_WORK`): each evaluation of its likelihood reads every
+  row's `M` lags, and a try at that bound took 2.7 s (16,000 rows at `M =
+  1000`, one Apple M-series core); at the 64 MiB ceiling's four million
+  rows it would have taken about eleven minutes on the row that triggers
+  it. `GarchCfg` loses `adaptive_start` (schema 72,
   unreleased). Moves: `garch.var_*`, `garch.zscore_*`, `garch.var_h*_*`,
   `garch.var_sum_h*_*`, `garch.withheld_reason`, `garch.coef`,
   `dcc.corr_*`, `dcc.loglik`, `dcc.var_*`, `dcc.withheld_reason`,

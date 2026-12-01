@@ -738,7 +738,7 @@ class TestInvariants:
         # M3-10), at gmm's code for it; neither names gmm's other reason
         df = frame(30).with_columns(r=pl.col("y"))
         g = rp.spec.garch("v", targets=["r"])
-        c = rp.spec.dcc("c", targets=["y", "x0"], margins="garch")
+        c = rp.spec.dcc("c", targets=["y", "x0"], margins="garch", half_life=float("inf"))
         out = rp.ModelBank([spec(), g, c]).fit_predict(df)
 
         def categories(name: str) -> list[str]:

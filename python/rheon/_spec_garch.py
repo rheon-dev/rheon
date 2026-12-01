@@ -374,14 +374,14 @@ def garch(
     ``γ/2`` and ``β`` for ``egarch``; ``d`` for ``figarch``; the tail index
     ``2/ν`` for ``t`` and ``skewt``; and ``λ/2`` for ``skewt``. The errors
     come from the expected information (for a skewed t, the outer product
-    of its scores) restricted to the face of the bounds the fit sits on: a
-    bound active at the fit, the persistence at its margin or ``α`` at 0,
-    is held at every step, not a hypothesis the rows must reject, so the
-    coordinate it fixes is not tested. ``ω``, a level, and an input's ``π``
-    have no domain to be localized in, and no test asks for ``1 - P`` to be
-    told from 0: on the margin no number of rows passes one. Without
-    inputs, a ``garch`` with ``α`` at 0, or a ``gjr`` with ``α`` and ``α +
-    γ`` both at 0, has no shock feedback and waits. Measured on simulated GARCH(1,1) at ``α`` 0.05 and 0.10, five
+    of its scores), whole: a parameter on a lower bound (``α`` at 0) is
+    uncertain on the side the bound leaves open. ``ω``, a level, and an
+    input's ``π`` have no domain to be localized in, and no test asks for
+    ``1 - P`` to be told from 0, a bound held at every step: on the margin
+    no number of rows passes one. Without inputs, the shock feedback,
+    ``garch``'s ``α`` or ``gjr``'s ``α + γ/2``, must be told from 0 at the
+    same level, one-sided, ``SE ≤ feedback / Φ⁻¹(0.999)``: with none,
+    ``β`` is not identified. Measured on simulated GARCH(1,1) at ``α`` 0.05 and 0.10, five
     seeds each, the default starts at 256 to 1,024 rows at persistence 0.99
     and at 128 to 512 at 0.999 (512 to 2,048 at 0.95), well inside the
     16,372 rows the default cap holds; over rows 20,000 to 40,000 its mean

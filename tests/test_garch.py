@@ -242,7 +242,7 @@ def test_a_zero_weight_row_steps_no_recursion(kw):
     them: the recursion is per observation, and such a row is none, so a
     horizon counts no such row either. They are still read, and their
     forecasts are those the next learned row reads from the same state."""
-    n = 2600 if "vol" in kw else 1200
+    n = 2600
     df = _frame(n, 8).drop("g")
     df = df.with_columns(
         pl.when(pl.int_range(n) % 17 == 5).then(None).otherwise(pl.col("y")).alias("y")
@@ -298,11 +298,11 @@ def test_the_forecasts_are_the_recursion_run_ahead(vol):
     variance at the parameters reported after the row before, to the bit,
     and ``var_sum_h<h>_<t>`` the variances' sum to within one rounding
     (``math.fsum``); horizon 1 is the row's variance itself."""
-    df = pl.DataFrame({"y": _returns(600, 10, gamma=0.08 if vol == "gjr" else 0.0)})
+    df = pl.DataFrame({"y": _returns(2400, 10, gamma=0.08 if vol == "gjr" else 0.0)})
     hs = [6, 1, 40]
     out = _out(_spec(vol=vol, forecast_rows=hs, coef_every=0), df)
     s, coef = out["var_y"], out["coef"].to_list()
-    for t in (450, 520, 598):
+    for t in (2250, 2320, 2398):
         f = _definition(vol, coef[t], s[t + 1], max(hs))
         for h in hs:
             got = out[f"var_h{h}_y"][t + 1]
@@ -384,7 +384,7 @@ def test_refusals(kw, says):
 def test_a_warm_span_on_a_temporal_clock_is_a_duration():
     """``warm_span`` as a duration on a temporal clock: rows a minute
     apart, a start of two hours closes at its 121st row."""
-    n = 600
+    n = 2400
     df = pl.DataFrame(
         {
             "ts": pl.datetime_range(
@@ -402,7 +402,7 @@ def test_a_warm_span_on_a_temporal_clock_is_a_duration():
     # the 121st row is the first two hours from the first; a try that does
     # not start waits for as many new rows as it held, 121, then doubles,
     # whatever the clock says: the first report is just past a doubling step
-    assert first in (121, 242, 484), first
+    assert first in (121, 242, 484, 968, 1936), first
     with pytest.raises(ValueError, match="warm_span"):
         rp.ModelBank([rp.spec.garch("m", targets=["y"], clock="ts", gap_cap="1h", warm_span=120.0)])
 

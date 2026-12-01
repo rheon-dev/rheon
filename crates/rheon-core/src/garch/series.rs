@@ -325,7 +325,7 @@ impl Series {
             // the asymptotic covariance at an optimum.
             Some(f) if !f.sound => return wait(self, None),
             // Dimensionless dynamics (or shape) not localized inside their
-            // domain at `α = 0.001` on the face the fit sits on, or no shock
+            // domain at `α = 0.001`, or no shock
             // feedback without inputs: withheld as `not_identified`.
             Some(f) if !f.se_ok => return wait(self, Some(f.theta)),
             Some(f) => f,

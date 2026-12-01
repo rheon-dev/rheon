@@ -133,18 +133,23 @@
 //!   `β` and `ln v̄`, within a factor of `e`). The standard errors are read
 //!   from the expected information (the normal's, the t's exact block; for
 //!   a skewed t, whose expected information is not the symmetric t's, the
-//!   outer product of its scores) restricted to the face of the set the
-//!   fit sits on: a constraint active at the fit, the persistence at `1 −
-//!   10⁻⁴` or `α` at 0, is held by the set at every step, not a hypothesis
-//!   the rows must reject, so the coordinate it fixes has no test and the
-//!   uncertainty is read along the face. `ω`, a level, and an input's `π`
-//!   have no domain to be localized in. A Wald test of `1 − P` would ask
-//!   for a precision the reported variance does not need (its relative
-//!   error from the parameters' averages `2k/n` whatever the persistence),
-//!   and on the face no number of rows passes it;
-//! - without inputs, the fit has shock feedback: not GARCH's `α` on its
-//!   bound, nor GJR's `α` and `α + γ` both (`β` is then not identified in
-//!   stationarity);
+//!   outer product of its scores), whole: a parameter on a lower bound
+//!   (`α` at 0) is uncertain on the side the bound leaves open, and that
+//!   spread is what a start must have localized. `ω`, a level, and an
+//!   input's `π` have no domain to be localized in. No test asks the rows
+//!   to tell `1 − P` or `ω` from 0, bounds the set holds at every step: on
+//!   the persistence margin no number of rows passes such a test, and near
+//!   it one asks a precision the reported variance does not need (its
+//!   relative error from the parameters' averages `2k/n` whatever the
+//!   persistence);
+//! - without inputs, its shock feedback (GARCH's `α`, GJR's `α + γ/2`) is
+//!   told from 0 at the same level, one-sided, `SE ≤ feedback / Φ⁻¹(0.999)`
+//!   (`fit::FEEDBACK_REL_SE_CUT`): with no feedback the variance is a
+//!   deterministic path from the backcast and `β` is not identified. No
+//!   bound holds the feedback above 0 (GJR's may be with `α` on its bound),
+//!   so it is tested; a start whose feedback was not told from 0, a GJR at
+//!   256 rows with `α` on its bound and `ω`, `β` up their ridge, had not
+//!   been recovered by its online steps at 10,000 rows;
 //! - with inputs, the start's information in the variance equation's
 //!   parameters, scaled to a unit diagonal, passes the relative pivot rule:
 //!   no pivot of its Cholesky factorization at or under `10⁻¹⁰` of its

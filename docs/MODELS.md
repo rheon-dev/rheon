@@ -4379,11 +4379,11 @@ stepped as `ln(ν − 2)`, so no step crosses 2.
 **EGARCH's guard keeps the filter that runs contracting.** Its set holds
 `0 ≤ α ≤ 1`, `|γ| ≤ 1` and `0 ≤ β < 1`. Its variance stays at least `10⁻⁶`
 of the 0.94-weighted mean square and at most `10⁶` times the larger of that
-and the running mean square, above which it grows only logarithmically, in
-the returns' own units, so a run of zero returns never binds it. And the
-mean of `ln |β − (α |z| + γ z)/2|` over the standardized residuals the
-filter has met, the recursion's Lyapunov exponent, is held below 0 at the
-parameters as they stand, a step that would break it cut back along the
+and the running mean square. Above that it grows only logarithmically, in
+the returns' own units, so a run of zero returns never binds it. The mean
+of `ln |β − (α |z| + γ z)/2|` over the standardized residuals the filter
+has met is the recursion's Lyapunov exponent. It is held below 0 at the
+parameters as they stand: a step that would break it is cut back along the
 step to where it holds. While it holds, the filter forgets its start and a
 small error in it dies out. That exponent is the condition: a news curve
 that dips below 0, `|γ| > α`, where a positive return lowers the variance,
@@ -4424,21 +4424,23 @@ process's. The constant-variance fit with a t is held to the same optimum
 rule as the process's. Each dimensionless parameter must also be localized
 in its domain at that level: its standard error at most `1 / (2 Φ⁻¹(0.9995))
 ≈ 0.152` times the domain's width, beyond which a two-sided 99.9% interval
-spans the whole domain. That reads `α` and `β` for `garch` and targeted
-GARCH; `α`, `γ` and `β` for `gjr`; `α`, `γ/2` and `β` for `egarch`; `d` for
-`figarch`; the tail index `2/ν` for `t` and `skewt`; `λ/2` for `skewt`; and,
-under targeting, the target `v̄`, within a factor of `e`. The errors come
-from the expected information at Kish's count (for a skewed t, the outer
-product of its scores) restricted to the face of the bounds the fit sits
-on. A bound active at the fit, the persistence at its margin or `α` at 0,
-is held at every step, not a hypothesis the rows must reject, so the
-coordinate it fixes is not tested and the error is read along the bound.
-`ω`, a level, and an input's `π` have no domain to be localized in. No test
-asks for `1 − P` or `ω` to be told from 0: such a test passes on a face
-with no number of rows, and near one only with a precision the reported
-variance does not need, whose error from the parameters' averages `2k/n`
-whatever the persistence. Without inputs, a `garch` with `α` at 0, or a
-`gjr` with `α` and `α + γ` both at 0, has no shock feedback and waits.
+spans the whole domain. It reads `α` and `β` for `garch` and targeted
+GARCH, `α`, `γ` and `β` for `gjr`, `α`, `γ/2` and `β` for `egarch`, and `d`
+for `figarch`. It reads the tail index `2/ν` for `t` and `skewt`, `λ/2` for
+`skewt`, and under targeting the target `v̄`, within a factor of `e`. The
+errors come from the expected information at Kish's count (for a skewed t,
+the outer product of its scores), read whole. A parameter on a lower bound,
+`α` at 0, is uncertain on the side the bound leaves open, and that spread
+is what a start must have localized. `ω`, a level, and an input's `π` have
+no domain to be localized in. No test asks for `1 − P` or `ω` to be told
+from 0, bounds held at every step. On the persistence margin no number of
+rows passes such a test. Near it, one asks a precision the reported
+variance does not need, whose error from the parameters averages `2k/n`
+whatever the persistence. Without inputs, the shock feedback, `garch`'s `α` or
+`gjr`'s `α + γ/2`, must be told from 0 at the same level, one-sided,
+`SE ≤ feedback / Φ⁻¹(0.999)`: with none, `β` is not identified. No bound
+holds it above 0, so it is tested; a `gjr` started at 256 rows whose
+feedback was not told from 0 had not recovered at 10,000.
 Measured on simulated GARCH(1,1) at `α` 0.05 and 0.10, five seeds each,
 the default starts at 256 to 1,024 rows at persistence 0.99 and at 128 to
 512 at 0.999 (512 to 2,048 at 0.95), well inside the 16,372 rows the default
