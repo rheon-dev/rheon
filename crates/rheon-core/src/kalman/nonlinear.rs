@@ -1215,7 +1215,11 @@ impl Kalman {
                 .map(|(z, g)| z * g)
                 .sum::<f64>();
         let eta = self.zb[j];
-        matvec(&self.p[j], &self.zs, &mut self.pz);
+        // `P z`: the scalar-index rule's quadrature read it already, the
+        // full rule's did not.
+        if obs.ukf_rule == UkfRule::Merwe {
+            matvec(&self.p[j], &self.zs, &mut self.pz);
+        }
         let v = crate::solve::clamp_rounding(
             self.zs
                 .iter()
