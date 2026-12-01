@@ -198,7 +198,11 @@ def power_variation(
     then takes the row's terms at the weight of the latest row in each. A
     centered kernel term keeps the sums of ``c R_j``, ``c R_{j-hK}`` and
     ``c`` beside its products and the mean ``m`` of the ``R_j``, and reads
-    ``S - m (A + B) + m² C``: exactly the sum about the mean as it stands.
+    ``S - m (A + B) + m² C``: the sum about the mean as it stands, read in
+    double-double. Each product is of the returns, not their deviations,
+    so it rounds at ``ε m²``: the relative error is near ``ε (m/σ)²``,
+    nothing for returns of mean near 0, 5e-9 at a mean of ``10⁴ σ`` and
+    2e-5 at ``10⁶ σ``.
     No small-sample factor such as ``n / (n - h)`` is applied. The sums are
     compensated pairs, and a ``K``-step return is summed compensated and
     rounded once.

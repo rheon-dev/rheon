@@ -5444,7 +5444,7 @@ const GOLDEN_POWER_VARIATION_WINDOW: &[f64] = &[
     13.363161652229811,
     146.95773760814996,
     8.459800999631693,
-    8.726110417548872,
+    8.726110417548869,
     36.34337751793883,
     25.735361329750464,
     14.509426922427343,
@@ -5778,7 +5778,7 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // (next 3) reflect renamed config fields (`emit_se`, `lm_window_rows`,
     // `lm_alpha`); realized's moved again with the products' squared weights
     // its jump flag reads (review 584, M4-1), and power_variation's (last 3)
-    // with its centered term's products' roundings (M4-9).
+    // with its centered term read in double-double (M4-9).
     let want: [u64; 9] = [
         0x0c4f_7464_eb0a_00e3,
         0x44d3_ac4b_e432_812e,
@@ -5786,9 +5786,9 @@ fn moments_and_variations_below_the_bound_did_not_move() {
         0xb29e_d2f9_50a9_2ff2,
         0x0c8f_00d0_7d0b_a4af,
         0xd11c_f69b_ef97_c221,
-        0xa847_ce7c_ec77_10d2,
-        0xaef5_316c_9563_d581,
-        0xd450_78c3_1f94_713b,
+        0x6d3a_768a_520c_7762,
+        0x5a30_a65c_ba4b_1e5d,
+        0xc82e_8630_4d11_0066,
     ];
     assert_eq!(
         got.iter().map(|h| format!("{h:#018x}")).collect::<Vec<_>>(),

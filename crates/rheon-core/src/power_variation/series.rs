@@ -50,24 +50,18 @@ fn dd_mul(a: Dd, m: f64) -> Dd {
     (hi, e - (hi - p))
 }
 
-/// `w (c (a b))` as the plain products round it, and what that rounding
-/// leaves out, by fused multiply-adds: a factor of 1 moves no bit, so the
-/// first part is the plain product's, to the bit.
-fn exact(w: f64, c: f64, a: f64, b: f64) -> Dd {
-    let q = a * b;
-    let qe = a.mul_add(b, -q);
-    let p1 = c * q;
-    let e1 = c.mul_add(q, -p1) + c * qe;
-    let p2 = w * p1;
-    (p2, w.mul_add(p1, -p2) + w * e1)
-}
-
 /// A centered kernel sum `S − m̄ (A + B) + m̄² C` from the pairs of its
 /// sums, formed in double-double: the expansion cancels to the sum about
 /// the mean, `(m̄/σ)²` times smaller than its terms, so in plain doubles a
 /// series of mean `10⁴ σ` kept only seven digits and one of `10⁸ σ` none.
-/// The pairs hold each product's rounding too ([`exact`]), so the sums are
-/// the exact sums of the products to about `ε²` of them.
+/// What is left is each product's own rounding, `ε m̄²` a product where the
+/// sum about the mean is of `σ²` ones: a relative error near `ε (m̄/σ)²`
+/// over the rows' random walk of them, 5e-9 at a mean of `10⁴ σ` and 2e-5
+/// at `10⁶ σ` (it was 9e-8 and 4e-4 with the expansion in plain doubles).
+/// Forming each product exactly, by fused multiply-adds into the pairs,
+/// took the error to the rounding of the deviations themselves but a
+/// centered term's row half as long again; returns' means are near 0,
+/// where it is the rounding of the deviations already.
 /// Its derivative in `m̄` is 0 at the mean, so `m̄`'s own rounding moves it
 /// only at second order.
 fn centered(s: Dd, a: Dd, b: Dd, c: Dd, m: f64) -> f64 {
@@ -465,21 +459,13 @@ impl Series {
                     }
                     // A `K`-step return sums `K` returns, so its square
                     // times a weight can pass the largest double: held at
-                    // it ([`capped`]), as every product below. A centered
-                    // term takes each product's rounding too ([`exact`]).
-                    let put = |sink: &mut Sink<'_>, at: usize, back: usize, (x, e): Dd| {
-                        let held = capped(x);
-                        sink.add(at, back, held);
-                        if *center && held == x && e != 0.0 && e.is_finite() {
-                            sink.add(at, back, e);
-                        }
-                    };
-                    put(&mut sink, t.at, k - 1, exact(w, 1.0, rt, rt));
+                    // it ([`capped`]), as every product below.
+                    sink.add(t.at, k - 1, capped(w * (rt * rt)));
                     if *center {
-                        put(&mut sink, t.at + 1, k - 1, exact(w, 1.0, 1.0, rt));
-                        put(&mut sink, t.at + 2, k - 1, exact(w, 1.0, 1.0, rt));
+                        sink.add(t.at + 1, k - 1, w * rt);
+                        sink.add(t.at + 2, k - 1, w * rt);
                         sink.add(t.at + 3, k - 1, w);
-                        put(&mut sink, t.at + 4, k - 1, exact(w, 1.0, 1.0, rt));
+                        sink.add(t.at + 4, k - 1, w * rt);
                         sink.add(t.at + 5, k - 1, w);
                     }
                     for (h, &c) in (1..).zip(c2) {
@@ -491,11 +477,11 @@ impl Series {
                             continue;
                         }
                         let x = ring[len - 1 - h * k];
-                        put(&mut sink, t.at, back, exact(w, c, rt, x));
+                        sink.add(t.at, back, capped(w * (c * (rt * x))));
                         if *center {
-                            put(&mut sink, t.at + 1, back, exact(w, c, 1.0, rt));
-                            put(&mut sink, t.at + 2, back, exact(w, c, 1.0, x));
-                            put(&mut sink, t.at + 3, back, exact(w, 1.0, 1.0, c));
+                            sink.add(t.at + 1, back, w * (c * rt));
+                            sink.add(t.at + 2, back, w * (c * x));
+                            sink.add(t.at + 3, back, w * c);
                         }
                     }
                 }

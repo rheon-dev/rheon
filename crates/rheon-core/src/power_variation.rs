@@ -61,8 +61,12 @@
 //! term keeps, beside its products `S`, the sums `A` of `c R_j`, `B` of `c
 //! R_{j−hK}` and `C` of `c` over the same products (`c = 1` at lag 0 and
 //! `2 c_h` beyond) and the weight `M₀` and sum `M₁` of the `R_j`, and reads
-//! `S − m̄ (A + B) + m̄² C`, `m̄ = M₁ / M₀`: the sum about the mean as it
-//! stands, exactly, not about each row's earlier mean. `n` is the count of
+//! `S − m̄ (A + B) + m̄² C`, `m̄ = M₁ / M₀`, in double-double from the sums'
+//! pairs: the sum about the mean as it stands, not about each row's
+//! earlier mean. The expansion is exact algebra; the products are of the
+//! returns, not of their deviations, so each rounds at `ε m̄²`, and the
+//! read's relative error is near `ε (m̄/σ)²` over the rows' random walk:
+//! nothing at a mean near 0, 5e-9 at `10⁴ σ`, 2e-5 at `10⁶ σ`. `n` is the count of
 //! returns: Kish's effective count `W² / V` of the returns' weights,
 //! decayed or in the window, which is the count at equal weights; each
 //! target reports it beside its terms.

@@ -87,8 +87,8 @@ model that only the new build has is listed as an addition and passes.
   of the products behind `σ`: 400 quiet returns were flagged one stream in
   four or five, now one in a hundred. A session's edge or capped gap drops
   the returns the next products, `K`-step returns and lags reach to; sums
-  stay. A centered kernel sum is read in double-double with each product's
-  rounding (off by 4e-4 at a mean of `10⁶ σ`, now exact). Moves:
+  stay. A centered kernel sum's expansion is read in double-double (off by
+  4e-4 at a mean of `10⁶ σ`, now 2e-5, the products' rounding). Moves:
   `realized.*`, `power_variation.*`.
 
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
