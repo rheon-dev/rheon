@@ -151,14 +151,18 @@
 //! the last (docs/PLAN.md task 211).** `D` is the clock since the
 //! covariance last took a row that observes its target -- present, at a
 //! positive weight; under `share_p` any of the targets -- and a row that
-//! observes none, a null target or a weight of 0, only adds its `d` to it.
-//! The noise is not additive over a split gap: `q (d₁² + d₂²) < q (d₁ +
-//! d₂)²`. Charged per row, as it was, a row of weight 0 inside a gap -- which
-//! must advance the clock and teach nothing (hard rule 9) -- shrank the
-//! gap's noise and moved every later prediction (0.197 at `coef_half_life`
-//! 20 on the review's stream of 2026-10-08), and so did a null target, and
-//! `rp.stream.embargo`'s doubled stream, whose predict rows are such rows,
-//! parted from the native embargo. And a target seen on one row in `n` took
+//! observes none, a null target, only adds its `d` to it. The model's own
+//! `step` at a weight of 0 does the same: a direct caller reaches it, and so
+//! does a row of the stream whose feature is not usable. A row of a stream
+//! whose weight is 0 never reaches `step`: the stream scores it with
+//! `predict` and leaves every clock where it was, the next row decaying as
+//! if it were not there (hard rule 9). The noise is not additive over a
+//! split gap: `q (d₁² + d₂²) < q (d₁ + d₂)²`. Charged per row, as it was, a
+//! row of weight 0 inside a gap shrank the gap's noise and moved every later
+//! prediction (0.197 at `coef_half_life` 20 on the review's stream of
+//! 2026-10-08), and so did a null target, and `rp.stream.embargo`'s doubled
+//! stream, whose predict rows are such rows, parted from the native
+//! embargo. And a target seen on one row in `n` took
 //! `n` charges of `q d²` where one of `q (n d)²` was due: its memory grew as
 //! `h √n`, 166, 270 and 462 clock units at `n` = 4, 10 and 25 against 74.5
 //! seen on every row. Charged per observation, the matching above is made at
@@ -290,8 +294,9 @@
 //! The weight kept is `lam·W + w` as ever, so `n_eff` is the
 //! plain recursion's, and a row within a half-life of the last one that
 //! moved the moments is the plain update, to the bit. The gap is the
-//! moments' own: the clock since the last row of weight above 0, which a
-//! zero-weight row adds to and does not clear. A row that observes no
+//! moments' own: the clock since the last row of weight above 0, which the
+//! model's `step` at a weight of 0 adds to and does not clear (a stream's
+//! zero-weight row never reaches `step`, above). A row that observes no
 //! target still moves the moments, so it closes the gap; read from the
 //! clock since a target was observed, the floor opened on rows whose
 //! moments had moved one row before (16 of 20 such rows at a half-life of
@@ -2521,6 +2526,12 @@ fn transit(b: &mut [f64], phi: &[f64], g: Option<&[f64]>) {
 /// of a scale: past this it is thousands of standard deviations out.
 const REMAP_LIMIT: f64 = 1024.0;
 
+/// The clock since any target was last observed: the least of each
+/// covariance's ([`Kalman`]'s `elapsed`).
+fn unobserved(elapsed: &[f64]) -> f64 {
+    elapsed.iter().copied().fold(f64::INFINITY, f64::min)
+}
+
 /// A prediction, or none (NaN) when it is not a number. A feature at the
 /// input bound, standardized against a scale the earlier rows set, times its
 /// coefficient can overflow `z . beta` to `inf`, and an infinite prediction
@@ -2528,12 +2539,6 @@ const REMAP_LIMIT: f64 = 1024.0;
 /// skips the update such a row would poison (docs/IMPROVEMENTS.md C2). Found
 /// by the generated stream in `tests/model_contract.rs` (docs/PLAN.md
 /// task 158).
-/// The clock since any target was last observed: the least of each
-/// covariance's ([`Kalman`]'s `elapsed`).
-fn unobserved(elapsed: &[f64]) -> f64 {
-    elapsed.iter().copied().fold(f64::INFINITY, f64::min)
-}
-
 fn a_number_or_none(v: f64) -> f64 {
     if v.is_finite() { v } else { f64::NAN }
 }
