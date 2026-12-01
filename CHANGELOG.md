@@ -707,8 +707,8 @@ model that only the new build has is listed as an addition and passes.
   `fit_intercept=True`). In ALD mode (`max_atoms=100`,
   `ald_threshold=1e-3`, optional `half_life` / `lam`), admits dictionary
   atoms by approximate linear dependence in whitened Cholesky form with
-  weighted centering and exact Givens updates when `lam == 1` and
-  `fit_intercept=False`. In sliding-window mode (`window_rows` or
+  weighted centering and exact Givens updates when `lam == 1`, with or
+  without the intercept. In sliding-window mode (`window_rows` or
   `window_size`, `closed="right"` or `"both"`, no decay), maintains the
   exact window kernel Cholesky factor by orthogonal Givens updates on row
   expiry and Schur-complement intercept elimination, matching

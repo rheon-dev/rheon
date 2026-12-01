@@ -19,11 +19,16 @@
 //!
 //! **The buffer.** Until the start, each learned row's value and weight is
 //! kept, `16` bytes a row, each weight aged by the row's decay as the
-//! fit's would be. A row whose weight falls under `2⁻⁵³` of the buffer's
-//! total is let go: it is below a double's resolution beside the sum, so it
-//! changes no sum the fit reads. The buffer holds at most its target's
-//! share of the spec's `max_state_bytes`; at that bound the oldest row
-//! leaves as each new one comes. The start frees it.
+//! fit's would be (a decay of 1 moves nothing and is not applied). The
+//! oldest rows whose weight falls under `2⁻⁵³` of the buffer's total are
+//! let go: under a decay the oldest are the lightest, each below a double's
+//! resolution beside the sum, so it changes no sum the fit reads. The
+//! buffer holds at most its target's share of the spec's `max_state_bytes`;
+//! at that bound the oldest row leaves as each new one comes. It is a ring
+//! with its total kept beside it, so a row costs no pass over it: a family
+//! that never starts (Johnson's SU on normal data, its buffer at its bound)
+//! paid a pass a row, 28 µs, where it now pays 60 ns (review 584 M5b). The
+//! start frees it.
 //!
 //! **The maximum.** Fisher scoring on the buffer's weighted log likelihood,
 //!

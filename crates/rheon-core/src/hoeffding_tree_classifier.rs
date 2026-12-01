@@ -591,6 +591,15 @@ impl HoeffdingTreeClassifier {
         let mut v = libm::log(leaf.counts[c] / tot);
         if let Some(obs) = leaf.obs.as_deref() {
             for (f, &xf) in x.iter().enumerate().take(k) {
+                if !cfg.merit_preprune {
+                    // river's rule, kept for parity with it: a density that
+                    // is not finite is left out of this class's sum alone.
+                    let lp = obs[f * nc + c].log_pdf(xf);
+                    if lp.is_finite() {
+                        v += lp;
+                    }
+                    continue;
+                }
                 let scored =
                     (0..nc).all(|cc| leaf.counts[cc] <= 0.0 || obs[f * nc + cc].var() > 0.0);
                 if scored {

@@ -584,3 +584,22 @@ class TestFiftySeeds:
             errs.append(worst)
         ledger.record("isotonic", form, errs, floor=floor)
         assert max(errs) <= floor, (form, max(errs))
+
+
+def test_near_equal_features_are_two_points_where_scikit_learn_pools_them():
+    """scikit-learn pools feature values within 1e-15 of each other; this
+    model pools equal values only (review 584 M20-15): `0.1 + 0.2` and `0.3`
+    are one point to scikit-learn and two here, so the fits differ exactly
+    there and agree on values apart."""
+    x = [0.1 + 0.2, 0.3, 1.0, 2.0]
+    y = [3.0, 1.0, 5.0, 6.0]
+    sk = IsotonicRegression(out_of_bounds="clip").fit(np.array(x), np.array(y))
+    assert len(sk.X_thresholds_) == 3
+    df = pl.DataFrame({"x": x + [0.3, 0.1 + 0.2], "y": y + [None, None]})
+    s = rp.spec.isotonic("i", targets=["y"], features=["x"])
+    out = rp.ModelBank([s]).fit_predict(df)["i"].struct.unnest()["pred_y"].to_list()
+    # Read at each of the two near-equal values after the four rows: two
+    # points here (1 at 0.3, 3 just above it, in order), one (their mean)
+    # there.
+    assert out[-2] == pytest.approx(1.0) and out[-1] == pytest.approx(3.0)
+    assert float(sk.predict([0.3])[0]) == pytest.approx(2.0)

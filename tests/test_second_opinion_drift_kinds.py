@@ -27,6 +27,7 @@ row:
 
 from __future__ import annotations
 
+import math
 from collections import deque
 
 import numpy as np
@@ -131,7 +132,8 @@ ADWIN_CASES = [
 @pytest.mark.parametrize("options", ADWIN_CASES, ids=["defaults", "clock1", "buckets3", "range1"])
 def test_adwin_is_rivers(options):
     df = _frame()
-    out = _fit(df, drift_kind="adwin", drift_options=options)
+    # river's form is `range = 1`; the default is the window's range.
+    out = _fit(df, drift_kind="adwin", drift_options={"range": 1.0, **options})
     resid, _, flags, read = _read(df, out)
     adwin = river_drift.ADWIN(**{k: v for k, v in options.items() if k != "range"})
 
@@ -152,7 +154,9 @@ def test_adwin_kept_after_a_flag_is_rivers_window(options):
     ``AdaptiveWindowing``, which ``ADWIN`` wraps, keeps what the cuts left:
     the oracle, row for row."""
     df = _frame()
-    out = _fit(df, drift_kind="adwin", drift_options={**options, "restart": False})
+    out = _fit(
+        df, drift_kind="adwin", drift_options={"range": 1.0, **options, "restart": False}
+    )
     resid, _, flags, read = _read(df, out)
     window = AdaptiveWindowing(
         **{**ADWIN_DEFAULTS, **{k: v for k, v in options.items() if k != "range"}}
@@ -162,7 +166,9 @@ def test_adwin_kept_after_a_flag_is_rivers_window(options):
         return bool(window.update(float(abs(resid[i]))))
 
     flagged = _held(flags, read, oracle)
-    restarted = np.flatnonzero(_read(df, _fit(df, drift_kind="adwin", drift_options=options))[2])
+    restarted = np.flatnonzero(
+        _read(df, _fit(df, drift_kind="adwin", drift_options={"range": 1.0, **options}))[2]
+    )
     assert len(flagged) > len(restarted), "kept, a change is flagged again"
 
 
@@ -172,7 +178,7 @@ def test_adwins_max_width_binds_above_the_widest_window_and_not_at_it():
     dropped and every flag is river's; one below, the flags are river's up
     to the row whose window would pass the cap, the first the cap moves."""
     df = _frame()
-    resid, _, _, read = _read(df, _fit(df, drift_kind="adwin", drift_options={}))
+    resid, _, _, read = _read(df, _fit(df, drift_kind="adwin", drift_options={"range": 1.0}))
     river = river_drift.ADWIN()
     widths, want = [], []
     for i in range(len(read)):
@@ -185,7 +191,7 @@ def test_adwins_max_width_binds_above_the_widest_window_and_not_at_it():
             want.append(False)
     widest = int(max(widths))
     for cap, binds in ((widest, False), (widest - 1, True)):
-        out = _fit(df, drift_kind="adwin", drift_options={"max_width": cap})
+        out = _fit(df, drift_kind="adwin", drift_options={"range": 1.0, "max_width": cap})
         r2, _, flags, read2 = _read(df, out)
         # The detector's flags move the fit (a flag resets it), so the
         # residuals are the same up to the first row the cap moves.
@@ -193,6 +199,89 @@ def test_adwins_max_width_binds_above_the_widest_window_and_not_at_it():
         assert binds == (first < len(widths)), (cap, first)
         assert np.array_equal(flags[:first], np.array(want[:first])), cap
         assert np.array_equal(r2[:first], resid[:first], equal_nan=True), cap
+
+
+class _Ddm:
+    """river's ``drift.binary.DDM``, line for line, but its minimum moves
+    only where the rate has a deviation (``s > 0``): river's records ``(0,
+    0)`` after ``warm_start`` clean rows and flags the next error (review 584
+    M18-5)."""
+
+    def __init__(self, warm_start: int = 30, drift_threshold: float = 3.0) -> None:
+        self.warm, self.t = warm_start, drift_threshold
+        self.reset()
+
+    def reset(self) -> None:
+        self.n, self.p = 0.0, 0.0
+        self.p_min = self.s_min = self.ps_min = math.inf
+
+    def update(self, x: int) -> bool:
+        self.n += 1.0
+        self.p += (1.0 / self.n) * (x - self.p)
+        s = math.sqrt(self.p * (1.0 - self.p) / self.n)
+        if self.n > self.warm:
+            if s > 0.0 and self.p + s <= self.ps_min:
+                self.p_min, self.s_min, self.ps_min = self.p, s, self.p + s
+            if self.p + s > self.p_min + self.t * self.s_min:
+                self.reset()
+                return True
+        return False
+
+
+class _Eddm:
+    """river's ``drift.binary.EDDM``, line for line, but its largest ``p' +
+    2s'`` moves only past both floors, where its flag is read, and with two
+    distances (review 584 X2-5 with M18-5)."""
+
+    def __init__(self, warm_start: int = 30, beta: float = 0.9) -> None:
+        self.warm, self.beta = warm_start, beta
+        self.reset()
+
+    def reset(self) -> None:
+        self.n = self.last = self.errors = 0
+        self.k, self.mean, self.sq, self.max = 0.0, 0.0, 0.0, -1.0
+
+    def update(self, x: int) -> bool:
+        self.n += 1
+        if not x:
+            return False
+        self.errors += 1
+        d = float(self.n - self.last)
+        old = self.mean
+        self.k += 1.0
+        self.mean += (1.0 / self.k) * (d - self.mean)
+        self.sq += (d - old) * (d - self.mean)
+        self.last = self.n
+        if self.n > self.warm and self.errors > self.warm and self.k > 1.0:
+            p2s = self.mean + 2.0 * math.sqrt(self.sq / (self.k - 1.0))
+            if p2s > self.max:
+                self.max = p2s
+            elif p2s / self.max < self.beta:
+                self.reset()
+                return True
+        return False
+
+
+def test_the_ddm_port_is_rivers_where_the_start_does_not_part():
+    """The longhand DDM is river's flag for flag on a stream whose first
+    errors fall inside the warm start, where the two rules agree; on one that
+    starts clean river flags the first error after it, and the port does
+    not."""
+    rng = np.random.default_rng(3)
+    errs = (rng.uniform(size=20_000) < np.where(np.arange(20_000) < 10_000, 0.1, 0.3)).astype(int)
+    errs[:3] = 1
+    mine, river = _Ddm(), river_binary.DDM()
+    for e in errs:
+        river.update(int(e))
+        assert mine.update(int(e)) == river.drift_detected
+    clean = [0] * 40 + [1] + [0] * 60 + [1]
+    mine, river = _Ddm(), river_binary.DDM()
+    got = [mine.update(e) for e in clean]
+    want = []
+    for e in clean:
+        river.update(e)
+        want.append(river.drift_detected)
+    assert any(want) and not any(got)
 
 
 @pytest.mark.parametrize("kind", ["ddm", "eddm"])
@@ -204,11 +293,10 @@ def test_ddm_and_eddm_at_their_defaults_are_rivers(kind, error_above):
     df = _frame()
     out = _fit(df, drift_kind=kind, drift_options={"error_above": error_above})
     resid, _, flags, read = _read(df, out)
-    det = river_binary.DDM() if kind == "ddm" else river_binary.EDDM()
+    det = _Ddm() if kind == "ddm" else _Eddm()
 
     def oracle(i: int) -> bool:
-        det.update(1 if abs(resid[i]) > error_above else 0)
-        return bool(det.drift_detected)
+        return det.update(1 if abs(resid[i]) > error_above else 0)
 
     _held(flags, read, oracle)
 
@@ -220,16 +308,15 @@ def test_ddm_and_eddm_are_rivers(kind, error_above):
     options: dict = {"error_above": error_above}
     if kind == "ddm":
         options |= {"warm_start": 50, "drift_threshold": 2.5}
-        det = river_binary.DDM(warm_start=50, drift_threshold=2.5)
+        det: _Ddm | _Eddm = _Ddm(warm_start=50, drift_threshold=2.5)
     else:
         options |= {"warm_start": 20, "beta": 0.85}
-        det = river_binary.EDDM(warm_start=20, beta=0.85)
+        det = _Eddm(warm_start=20, beta=0.85)
     out = _fit(df, drift_kind=kind, drift_options=options)
     resid, _, flags, read = _read(df, out)
 
     def oracle(i: int) -> bool:
-        det.update(1 if abs(resid[i]) > error_above else 0)
-        return bool(det.drift_detected)
+        return det.update(1 if abs(resid[i]) > error_above else 0)
 
     flagged = _held(flags, read, oracle)
     assert flagged, "the case needs a flag"
@@ -258,12 +345,12 @@ def test_ddm_on_a_classifier_counts_misclassifications():
     out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
     pred = out["pred_y"].to_numpy()
     flags = out["drift_y"].fill_null(False).to_numpy()
-    ddm = river_binary.DDM()
+    ddm = _Ddm()
     seen = []
     for i in range(n):
-        ddm.update(int((pred[i] > 0.5) != (y[i] == 1.0)))
-        assert bool(flags[i]) == ddm.drift_detected, i
-        if ddm.drift_detected:
+        fired = ddm.update(int((pred[i] > 0.5) != (y[i] == 1.0)))
+        assert bool(flags[i]) == fired, i
+        if fired:
             seen.append(i)
     assert any(i >= 1500 for i in seen), seen
 

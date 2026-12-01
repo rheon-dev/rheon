@@ -161,9 +161,14 @@ def hoeffding_tree_classifier(
         grace period; no leaf is deactivated for good. The bound's ``n`` is
         the weight the leaf's observers saw, which the merits are of, not
         the weight it inherited, and Hellinger's range ``sqrt(2)``.
-        ``False`` is river's rule, for parity with river's
-        ``HoeffdingTreeClassifier``: no null candidate, the bound's ``n``
-        the leaf's whole weight, and Hellinger's range 1.
+        Naive Bayes then scores a feature only where every class with
+        weight has a variance on it, so every class's sum is over the same
+        terms (a class of one row otherwise scored at its prior alone, and
+        won on enough features). ``False`` is river's rule, for parity with
+        river's ``HoeffdingTreeClassifier``: no null candidate, the bound's
+        ``n`` the leaf's whole weight, Hellinger's range 1, and naive Bayes
+        leaving a class's density out of its own sum where it is not
+        finite.
     ``max_depth``
         Optional maximum tree depth (``>= 0``; 0 never splits). ``None``
         (default) leaves depth unbounded up to the memory cap.

@@ -134,6 +134,13 @@ impl Crossing {
     ///
     /// [`Refused`], with the state as it was before the row.
     pub fn step(&mut self, q: &[f64], theta: f64) -> Result<Option<u64>, Refused> {
+        // The running sum adds by `Expansion::add`, whose two-sum overflows
+        // past `2^1020`; the caller passes no quantity past the input bound
+        // (`usable`), which this holds (review 584 M22-10).
+        debug_assert!(
+            q.iter().all(|v| v.abs() <= crate::INPUT_BOUND || v.is_nan()),
+            "a quantity past the input bound reached a bar's step"
+        );
         match (&mut self.running, self.kind) {
             (Running::Count(n), _) => {
                 let r = n.saturating_add(1);
