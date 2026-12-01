@@ -1251,11 +1251,11 @@ fn garch_default_specs() -> Vec<Spec> {
     .collect()
 }
 
-const DEFAULT_N: usize = 600;
-const DEFAULT_SPLIT: usize = 480;
+const DEFAULT_N: usize = 1200;
+const DEFAULT_SPLIT: usize = 960;
 
-/// Rows of two groups in turn: `a` two GARCH(1,1) series at `(0.05, 0.15,
-/// 0.8)`, correlated through a shared innovation; `b` two of independent
+/// Rows of two groups in turn: `a` two GARCH(1,1) series at `(0.05, 0.2,
+/// 0.75)`, correlated through a shared innovation; `b` two of independent
 /// normal returns. The normal draws are `libm`'s `log` and `cos`, so the
 /// frame is the same bits on every OS.
 fn garch_default_frame() -> DataFrame {
@@ -1266,7 +1266,7 @@ fn garch_default_frame() -> DataFrame {
             (-2.0 * libm::log(1.0 - u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
         }
     };
-    let (omega, alpha, beta) = (0.05, 0.15, 0.8);
+    let (omega, alpha, beta) = (0.05, 0.2, 0.75);
     let mut var = [omega / (1.0 - alpha - beta); 2];
     let mut prev = [0.0f64; 2];
     let (mut g, mut r, mut s) = (Vec::new(), Vec::new(), Vec::new());
@@ -1289,8 +1289,9 @@ fn garch_default_frame() -> DataFrame {
     df!("g" => g, "r" => r, "s" => s).unwrap()
 }
 
-/// Saved at row 480: `a` (240 rows) has started, `b` (240) has tried and
-/// waits; the next 120 rows carry `b` to its next try.
+/// Saved at row 960: `a` (480 rows) has started, `b` (480) has tried at 64,
+/// 128 and 256 rows and waits; the next 240 rows carry `b` to its next
+/// try, at 512.
 fn garch_default_first() -> (Vec<u8>, DataFrame) {
     let df = garch_default_frame();
     let mut bank = Bank::new(garch_default_specs()).unwrap();
@@ -4685,7 +4686,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
     assert_eq!(
         kinds.into_iter().collect::<Vec<_>>(),
         [
-            ("bank", 39),
+            ("bank", 40),
             ("bars", 4),
             ("checkpoint", 1),
             ("merge", 4),
