@@ -191,3 +191,34 @@ def test_refusals_name_the_setting(kw, words):
     args = {"targets": ["y"], "order": (1, 0, 0), **kw}
     with pytest.raises(ValueError, match=words):
         rp.ModelBank([rp.spec.sarima("m", **args)])
+
+
+def test_given_params_are_sarimax_filter():
+    """PLAN 584 M12-12: with ``params`` the model is the exact Kalman filter
+    at them, ``SARIMAX(...).filter(params)``'s one-step predictions past
+    the first rows (the stationary start is ``SARIMAX``'s)."""
+    y = _sim("arma11", 600, 21)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        mod = SARIMAX(y, order=(1, 0, 1), trend="n")
+        params = np.array([0.5, 0.3, 1.0])
+        want = mod.filter(params).forecasts[0]
+    out = _out(_spec("arma11", params=list(params)), y)
+    got = out["pred_y"].to_numpy()
+    assert np.max(np.abs(got[5:] - want[5:])) < 1e-9
+
+
+def test_a_temporal_clock_needs_spacing():
+    """PLAN 584 M12-1: on a temporal clock a slot of one second is no
+    cadence of the rows, so ``spacing`` is required there."""
+    from datetime import datetime, timedelta
+
+    t = [datetime(2024, 1, 1) + timedelta(hours=i) for i in range(50)]
+    df = pl.DataFrame({"t": t, "y": _sim("arma11", 50, 3)})
+    spec = rp.spec.sarima("m", targets=["y"], order=(1, 0, 1), clock="t", gap_cap="1d")
+    with pytest.raises(Exception, match="spacing"):
+        rp.ModelBank([spec]).fit_predict(df)
+    ok = rp.spec.sarima(
+        "m", targets=["y"], order=(1, 0, 1), clock="t", gap_cap="1d", spacing="1h"
+    )
+    rp.ModelBank([ok]).fit_predict(df)

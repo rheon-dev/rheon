@@ -198,21 +198,37 @@ def bocpd(
         hazard via ``hazard_rows``, ``hazard`` or ``hazard_col``.
         ``hazard_kind = "neg_binomial"`` uses a negative-binomial run-length
         distribution with integer shape ``hazard_k >= 1`` and probability
-        ``0 < hazard_p <= 1`` per learned row (``hazard_k = 1`` recovers a
-        constant per-row hazard of ``1 / hazard_p``). Refused beside
+        ``0 < hazard_p <= 1`` per learned row: a run lasts at least
+        ``hazard_k`` rows (no break follows a run shorter than ``hazard_k -
+        1``), and its mean length is ``hazard_k / hazard_p``, which is what
+        to set it by. ``hazard_k = 1`` is the constant hazard of
+        ``hazard_rows = 1 / hazard_p``. Refused beside
         ``hazard``, ``hazard_rows`` and ``hazard_col``; ``hazard_k`` and
         ``hazard_p`` are refused unless ``hazard_kind = "neg_binomial"``.
     ``obs_var``
         Known observation variance per feature (one positive number, or a list
         of length ``d``). Activates the exact per-feature normal-normal
-        conjugate emission using ``mean_prior`` and ``covariance_prior`` as
-        the prior mean and variance of the unknown mean. Refused beside
-        ``covariance_type = "full"``, ``degrees_of_freedom_prior``,
-        ``mean_precision_prior`` and ``robust_beta``.
+        conjugate emission. A regime's unknown mean has the conjugate prior
+        ``N(mean_prior, obs_var / mean_precision_prior)``: its weight in
+        rows, as under the other emissions, with no scale to estimate.
+        ``covariance_prior`` gives that prior variance directly, for a user
+        who knows the spread of the regimes' means; refused beside
+        ``mean_precision_prior``. (Read from the first rows' sample variance
+        it was the observation variance from one degree of freedom, and two
+        equal first rows pinned every run to their mean.) Refused beside
+        ``covariance_type = "full"``, ``degrees_of_freedom_prior`` and
+        ``robust_beta``.
     ``max_state_bytes``
-        Runtime per-group byte cap for live runs (default 262,144, ceiling
-        64 MiB). Warns once per group when live runs pass half the cap and
-        stops atomically if a row would exceed it.
+        The bytes a group's live runs may hold (default 262,144, ceiling
+        64 MiB), taken as a count of runs, ``⌊max_state_bytes /
+        run_bytes⌋`` (``8 (3 + 3d)`` a run under ``"diag"``): past it after
+        a row's prune and fold, the runs of least mass are dropped, never
+        the empty run and never the heaviest, the approximation
+        ``prune_below`` already is. A stream with no break spreads its mass
+        over thousands of run lengths, so this holds the state where
+        ``max_run`` alone would let a quiet stream pass it; nothing stops
+        the run. Refused where it holds fewer than two runs. It also bounds
+        a ``warm_span``'s rows where it is set.
     ``warm_rows``
         The learned rows held to set the prior from, where ``mean_prior`` or
         ``covariance_prior`` is left out. Default ``2`` when ``obs_var`` is
@@ -233,8 +249,9 @@ def bocpd(
         read off the rows' exact stamps, and a row of weight 0 is no row of
         it, so on a clock of one unit a row it holds ``warm_span + 1`` rows:
         the prior of ``warm_rows = warm_span + 1``, to the bit. The data
-        decides how many rows that is, so they are held to 256 MiB as they
-        come: past half of it a warning, once a group, and the row that would
+        decides how many rows that is, so they are held to 256 MiB (or
+        ``max_state_bytes`` where set) as they come: past half of it a
+        warning, once a group, and the row that would
         pass it stops the run with an error naming the group and the bytes.
         Refused beside ``warm_rows`` and beside both priors.
 
@@ -744,7 +761,10 @@ def corrchange(
         cycle's, and under ``"window"`` with ``window_size`` the report's two
         windows'.
     ``flag``
-        True on the row where ``stat`` crossed ``crit``. Under ``"monitor"``,
+        True on the row where ``stat`` crossed ``crit``; null where either
+        is not a number (a flat column, a collinear pair, an empty window,
+        no critical value drawn yet), since nothing was tested there, and
+        false only for a test that did not cross. Under ``"monitor"``,
         null on a span past ``crit`` whose two columns' scale ratio moved
         inside it, which ``withheld_reason`` names ``scale_ratio_moved`` (*The
         monitor test* in Notes).
@@ -1101,10 +1121,23 @@ def corrchange(
          - 0.150
          - 0.156
 
-    What is left above 0.05 is the history itself: a short history's
-    ``rho_h`` and ``D``, and heavy tails' fourth moments, have not converged,
-    which no treatment of the monitored rows can see. Take a history of a
-    few hundred rows where the rows are heavy-tailed. A scale that changes
+    The table was measured with the history's scale ``D`` read as known.
+    It is an estimate: the critical value now carries its degrees of
+    freedom, ``nu = 2m / ((kurt(xi) - 1) + 4 Σ_{l>=1} w_l²)`` from the
+    history's own influence series ``xi`` (``w_l`` the Bartlett weights),
+    by Student's argument for a sup law: ``crit`` solves ``E_s[P(sup |W| >
+    crit · s)] = alpha`` over ``s² ~ Gamma(nu/2, 2/nu)``, a pair at a time
+    (the ratio of that to the plain quantile is the sup law's at every
+    ``boundary_gamma``). That is what the excess above was: at ten features
+    and the default Bonferroni share, 24%, 16% and 8% of cycles flagged at
+    ``m = 50``, 100 and 250 with the scale read as known (12% and 3.7%
+    without and with the correction on 300 cycles at ``m = 100`` and a
+    correlation of 0.3); measured on a replica of the detector, the
+    corrected value held 0.045 to 0.049 at
+    ``m = 20`` to 1,000 for one Gaussian pair and 0.057 to 0.062 under
+    multivariate t with 5 df. Below about 20 rows a kurtosis from ``m``
+    rows is bounded by ``m`` and the correction halves the excess rather
+    than removing it (0.067 to 0.094 at ``m = 5`` to 12). A scale that changes
     between the history and the monitoring moves nothing, since each side's
     correlation is free of its own scale; a scale that changes inside the
     monitoring does (the last row), as the paper's stationarity assumption

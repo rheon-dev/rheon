@@ -60,6 +60,14 @@ def hawkes(
     steps as if it were not there, it is in no window, and its weight is in
     no ``weight_sum``; it is still read, from the last row that counted.
     ``half_life`` is how fast the fit forgets, ``inf`` for not at all.
+    ``gap_cap``, required with a clock, is the process's time here, not only
+    how far a quiet stretch ages the fit: the observation the base rate is
+    read from, and every excitation's decay, run on the capped step. A cap
+    is right where the clock ran with the process stopped (a close, an
+    outage) and wrong for a quiet stretch, which is data: on the example's
+    process (``mu = 0.5``, mean gap 0.8) a cap of 5 read ``mu = 0.55``, a cap
+    of 2 read 0.85, and for a Poisson stream ``mu`` reads ``mu / (1 -
+    exp(-mu · cap))``. The example passes ``gap_cap=1e9`` so no gap is cut.
 
     This model's own parameters:
 
@@ -132,11 +140,17 @@ def hawkes(
     ``intensity_<t>``
         Per target: the node's intensity just before the row's events, in
         events per unit of the clock (per second on a temporal clock), from
-        the fit on the rows before. Null
-        below ``min_weight``, and while the events do not identify the fit:
-        before every node has had an event, under a window while it holds no
-        event of a node before the row, or while two of its terms cannot be
-        told apart, as when two nodes' events fall on the same rows.
+        the fit on the rows before, at or above 0: an intensity is a rate,
+        so a fit with inhibition reads ``max(θ'φ, 0)``. A node with no event
+        in the observation (before its first, or under a window holding
+        none of its events) is struck from the system: its excitation is 0
+        at the read, so every intensity is identified without its kernels,
+        its own a rate of 0. Null below ``min_weight``, and while the events
+        do not identify the fit: where a node's events are all at the row's
+        own clock (no clock has passed since them, so their excitation is
+        above 0 at the read and 0 over the observation), or where two of
+        its terms cannot be told apart, as when two nodes' events fall on
+        the same rows.
     ``weight_sum``
         The weight the model has accumulated before the row and before the
         row's own decay: every row's weight, an event or not. Under a
@@ -160,7 +174,9 @@ def hawkes(
         ``kernel_half_lives``, the half-life as written, ``h500ms``), the
         events of ``i`` one event of ``j`` causes through that kernel.
         :func:`coef_index` names them. The fit is not held to 0 or above: a
-        negative ``alpha`` is an event that inhibits.
+        negative ``alpha`` is an event that inhibits. Null for the
+        ``alpha_<j>_*`` of a node ``j`` struck from the system, which no row
+        identifies.
 
     .. rubric:: Raises
 

@@ -129,17 +129,34 @@ def holt(
         season, else 5 seasons, or more where ``m`` is small), fits the
         initial states to them as statsmodels' ``initialization_method=
         "heuristic"`` does, then learns those rows from those states; they
-        are withheld as ``below_warm_rows``.
+        are withheld as ``below_warm_rows``. Its line is fitted against the
+        rows' clocks, so its trend is per clock unit as everywhere else;
+        statsmodels fits it against the row index, a trend per row. Its
+        moving average and phase means are over a season of rows, which is
+        a season of the clock only at one row a bucket: with a season the
+        start holds on, its oldest row going, until its held rows are one a
+        bucket. As statsmodels', the line is fitted to the moving average,
+        whose first value sits ``⌊m/2⌋`` rows in, so its level reads
+        ``⌊m/2⌋`` buckets of trend high. With several targets the reason
+        can stand beside a fitted target's prediction while another still
+        holds.
     ``initial_level``, ``initial_trend``, ``initial_seasonal``
-        The known start's states, the state one step before the first row:
-        a number per target (or one number for one target); the seasonal
-        values a list of ``m`` per target (or one list), phase 0 first,
-        phase 0 being the first row's.
+        The known start's states, the state one step before the first row
+        (a season's bucket, or without a season one clock unit, a second on
+        a temporal clock, not one row): a number per target (or one number
+        for one target), ``initial_trend`` per clock unit where
+        statsmodels' is per row; the seasonal values a list of ``m`` per
+        target (or one list), phase 0 first. On a clock column phase 0 is at
+        the epoch (0 on a number clock), or Monday 1970-01-05 where the
+        period is a whole number of weeks, as :func:`rheon.ops.fourier`
+        anchors its terms, so one pattern means the same hours for every
+        group; without one it is the first row's.
     ``max_state_bytes``
         The bytes the model's state may hold, the heuristic start's held
-        rows included: 256 KB by default, at most 64 MiB. A season takes
-        16 bytes a value a target, and the heuristic start 36 bytes a held
-        row a target until it is fitted.
+        rows included: 256 KB by default, at most 64 MiB. As written, a
+        season takes 27 bytes a value a target, the heuristic start 41
+        bytes a held row a target until it is fitted, and the field names
+        2 KiB.
 
     .. rubric:: Output
 
@@ -170,8 +187,10 @@ def holt(
         ``Δ * (l + b * (s + Δ / 2))``, from the level and trend before the
         row. Null where ``pred_<t>`` is.
     ``coef``
-        ``[level, trend]`` per target after the row is learned, the two
-        numbers a prediction reads, which :func:`coef_index` names. Null
+        ``[level, trend]`` per target after the row is learned, then under
+        a season its ``m`` seasonal values, ``seasonal_0`` first: every
+        number a prediction reads, which :func:`coef_index` names, so a
+        fitted season can be inspected and carried into a known start. Null
         for a target not yet observed, which has no level to report. The
         trend is 0 under ``trend=False``.
 
@@ -312,10 +331,17 @@ def holt(
     with a null target still adds its weight to ``weight_sum``.
 
     **Seasons and damping.** Under ``start = "known"`` or
-    ``"heuristic"`` the gains are the fixed ones: ``α = 1 - λ_l`` over the
-    row's step ``s`` at weight 1. A weighted row's gain is the weighted
-    mean's whose held weight is the one rows at this step saturate at,
-    ``w * α / (λ + w * α)``. With ``L = l + φ_s * b`` the level carried
+    ``"heuristic"`` the level's and trend's gains are the fixed ones: ``α
+    = 1 - λ_l`` over the row's step ``s`` at weight 1. A weighted row's gain
+    is the weighted mean's whose held weight is the one rows at this step
+    saturate at, ``w * α / (λ + w * α)``. A seasonal value is a weighted
+    mean of its visits' rows: ``γ = w / (λ_g W + w)`` with ``W`` its weight,
+    decayed over the clock since it was last learned and grown by each
+    row, starting at a visit a season's saturation, ``1 / (1 - λ_P)``, so
+    one row a bucket reads the fixed ``1 - λ_g`` (statsmodels' to the bit)
+    and rows that share a bucket each count, where a gain read from the
+    elapsed clock gave all but the first of them nothing. With ``L = l +
+    φ_s * b`` the level carried
     over the step, ``φ_s = φ * (1 - φ ** s) / (1 - φ)`` (``s`` undamped),
     and ``p`` the row's phase:
 
@@ -325,20 +351,25 @@ def holt(
         l'     = α * y - α * S[p] + (1 - α) * L  (add)
         l'     = α * y / S[p] + (1 - α) * L      (mul)
         l'     = α * y + (1 - α) * L             (no season)
-        b'     = β * (l' - l) / s + (1 - β) * φ ** s * b
+        b'     = β * (l' - l) * φ ** s / φ_s + (1 - β) * φ ** s * b
         S'[p]  = γ * y - γ * L + (1 - γ) * S[p]  (add)
         S'[p]  = γ * y / L + (1 - γ) * S[p]      (mul)
 
-    with ``β = 1 - λ_b`` over ``s`` and ``γ = 1 - 0.5 ** (Δ / h)``, ``Δ``
-    the clock since the phase was last learned (``P`` on an even clock, and
-    ``P`` the first time). The other ``m - 1`` values are untouched. On a
+    with ``β = 1 - λ_b`` over ``s``, ``λ_g = 0.5 ** (Δ / h)``, ``Δ`` the
+    clock since the phase was last learned (``P`` the first time). The
+    slope ``(l' - l) * φ ** s / φ_s`` is ``(l' - l) / s`` undamped and, for
+    a row the model forecast exactly, the carried trend ``φ ** s * b`` at
+    every step, so a null row or a clock in seconds is the row clock
+    rescaled. The other ``m - 1`` values are untouched. On a
     row clock at weight 1 this is statsmodels' ``ExponentialSmoothing``
     with ``smoothing_level = α``, ``smoothing_trend = β``,
     ``smoothing_seasonal = γ`` and ``damping_trend = φ``, operation for
     operation.
 
     A row's phase is ``floor(m * (c - c0) / P) mod m``, ``c`` the row's own
-    clock value and ``c0`` the first row's, in integers on a temporal or
+    clock value and ``c0`` the anchor (the epoch, Monday 1970-01-05 for a
+    whole number of weeks, or the first row's without a clock column), in
+    integers on a temporal or
     integer clock whose ``P`` is a whole number of its units; on a float
     clock a row exactly on a bucket's edge may round to either side. It is
     the row's raw clock value, which ``gap_cap`` and ``session_gap`` do not

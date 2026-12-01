@@ -465,3 +465,25 @@ def test_the_window_budget_is_one_for_the_group():
     two = rp.spec.ar("a", targets=["y", "z"], window_budget={"refuse": 0.04}, **kw)
     with pytest.raises(Exception, match="window_budget"):
         rp.ModelBank([two]).fit_predict(df)
+
+
+def test_the_first_predictions_are_withheld_by_the_noise_gate():
+    """PLAN 584 M12-5: the fit's definiteness opens at as many learned rows
+    as coefficients, where it passes through every row; ``ewridge``'s noise
+    gate, ``sqrt(2)`` by default, withholds those predictions, and
+    ``max_error_inflation`` is taken."""
+    rng = np.random.default_rng(4)
+    y = np.cumsum(rng.standard_normal(100)) * 0.1 + rng.standard_normal(100)
+    df = pl.DataFrame({"y": y})
+    out = rp.ModelBank([rp.spec.ar("a", targets=["y"], lags=2)]).fit_predict(df).unnest("a")
+    reasons = out["withheld_reason"].cast(pl.Utf8).to_list()
+    pred = out["pred_y"].to_list()
+    first = next(i for i, p in enumerate(pred) if p is not None)
+    # Lags 2 and the intercept: 3 coefficients, defined at 3 learned rows
+    # (row 5); the gate holds until the rows are past twice that.
+    assert first >= 2 + 6
+    assert reasons[0] == "below_warm_rows"
+    assert "above_max_error_inflation" in reasons[:first]
+    loose = rp.spec.ar("a", targets=["y"], lags=2, max_error_inflation=float("inf"))
+    out = rp.ModelBank([loose]).fit_predict(df).unnest("a")
+    assert out["pred_y"].to_list()[5] is not None

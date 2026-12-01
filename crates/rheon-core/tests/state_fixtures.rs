@@ -1814,6 +1814,8 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // the seasonal values were learned at.
         ("holt_season_add", &["model", "Holt", "season"]),
         ("holt_season_add", &["model", "Holt", "season_at"]),
+        // Each phase's weight, its gain's `W` (584, M13-4).
+        ("holt_season_add", &["model", "Holt", "season_w"]),
         (
             "holt_season_add",
             &["model", "Holt", "cfg", "initial_seasonal"],
@@ -2379,6 +2381,8 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("ar", &["model", "Ar", "cfg", "lags"]),
         ("ar_select", &["model", "Ar", "chosen", "1"]),
         ("ar_select", &["model", "Ar", "chosen", "0"]),
+        // The order each target's `chosen` is at (584, M12-5 and M12-14).
+        ("ar_select", &["model", "Ar", "orders"]),
         ("ar_window", &["model", "Ar", "fits", "0", "win"]),
         // `spectral` (task 491): each target's transform and its weights'.
         ("spectral", &["model", "Spectral", "sums", "1", "x"]),

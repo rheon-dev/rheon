@@ -889,6 +889,19 @@ struct Monitoring {
     /// period begins and on load.
     #[serde(skip)]
     crit: f64,
+    /// Per pair (or the one `scalar` series), the degrees of freedom of the
+    /// history's long-run variance estimate, `ν̂ = 2m / ((κ̂ − 1) + 4 Σ_{l≥1}
+    /// w_l²)` from its own influence series (`κ̂` its kurtosis, `w_l` the
+    /// Bartlett weights): what the scale `σ̂` the detector divides by is
+    /// worth. Empty in a period begun before it was kept, which goes on with
+    /// the scale read as known, as it did. Last; written only where kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    nu: Vec<f64>,
+    /// Per pair, the critical value's inflation for `σ̂`'s own
+    /// uncertainty at `ν̂` ([`crate::boundary::sup_inflation`]). Not state:
+    /// a libm read of `nu`, rebuilt on load.
+    #[serde(skip)]
+    infl: Vec<f64>,
 }
 
 impl Monitoring {
@@ -911,6 +924,12 @@ impl Monitoring {
         };
         let (m, k) = self.rows_of(cfg);
         self.crit = cfg.sequential_crit(m, k);
+        let alpha = cfg.pair_alpha();
+        self.infl = self
+            .nu
+            .iter()
+            .map(|&nu| crate::boundary::sup_inflation(nu, alpha))
+            .collect();
     }
 }
 
@@ -1800,18 +1819,28 @@ impl CorrChange {
             .cfg
             .bandwidth
             .unwrap_or_else(|| ((m as f64).ln().floor() as usize).max(1));
-        let (mut level, mut scale) = (Vec::new(), Vec::new());
+        let (mut level, mut scale, mut nu) = (Vec::new(), Vec::new(), Vec::new());
         if self.cfg.scalar {
             let u: Vec<f64> = history.iter().map(|r| r[0]).collect();
-            level.push(u.iter().sum::<f64>() / m as f64);
+            let mean = u.iter().sum::<f64>() / m as f64;
+            level.push(mean);
             scale.push(Self::scalar_long_run_sd(&u, gamma));
+            let v: Vec<f64> = u.iter().map(|x| x - mean).collect();
+            nu.push(Self::scale_dof(&v, gamma));
         } else {
             let d = self.cfg.n_features;
+            let mut buf = Vec::new();
             for a in 0..d {
                 for b in (a + 1)..d {
                     level.push(Self::corr_of(history, m, a, b));
-                    let sd = Self::long_run_sd(history, a, b, gamma);
+                    let (sd, dof) = if Self::influence_into(history, a, b, false, &mut buf) {
+                        let xi = &buf[..m];
+                        (Self::bartlett_sd(xi, gamma), Self::scale_dof(xi, gamma))
+                    } else {
+                        (f64::NAN, f64::NAN)
+                    };
                     scale.push(if sd > 0.0 { sd } else { f64::NAN });
+                    nu.push(dof);
                 }
             }
         }
@@ -1838,9 +1867,35 @@ impl CorrChange {
             horizon,
             z_level: Vec::new(),
             crit: f64::NAN,
+            nu,
+            infl: Vec::new(),
         };
         mon.rebuild(&self.cfg);
         mon
+    }
+
+    /// The degrees of freedom of a Bartlett long-run variance of the
+    /// centred series `s` at bandwidth `gamma`: `ν = 2T / ((κ − 1) + 4
+    /// Σ_{l=1}^{γ−1} (1 − l/γ)²)`, `κ = mean(s⁴)/mean(s²)²`. The estimate is
+    /// a weighted sum of `T` squares whose own spread is `κ − 1` times their
+    /// mean's square, and the kernel's lags add their weights' squares: the
+    /// variance of `σ̂²/σ²` is about `2/ν`. NaN where `s` has no spread.
+    fn scale_dof(s: &[f64], gamma: usize) -> f64 {
+        let t = s.len() as f64;
+        let (m2, m4) = s.iter().fold((0.0, 0.0), |(a, b), v| {
+            let q = v * v;
+            (a + q, b + q * q)
+        });
+        let (m2, m4) = (m2 / t, m4 / t);
+        if !(m2 > 0.0) {
+            return f64::NAN;
+        }
+        let kurt = m4 / (m2 * m2);
+        let g = gamma.max(1) as f64;
+        let lags: f64 = (1..gamma.max(1))
+            .map(|l| (1.0 - l as f64 / g).powi(2))
+            .sum();
+        2.0 * t / ((kurt - 1.0) + 4.0 * lags)
     }
 
     /// `sequential`'s detector on the row that would be the `k`-th
@@ -1894,9 +1949,19 @@ impl CorrChange {
         let width = mon.mean.len();
         let dev: Vec<f64> = (0..width).map(|i| row[i] - mon.mean[i]).collect();
         let mean: Vec<f64> = (0..width).map(|i| mon.mean[i] + dev[i] / kf).collect();
+        // The critical value raised for the history's scale estimate's own
+        // uncertainty, a pair at a time (`Monitoring::nu`): the statistic is
+        // read against it as the statistic over its inflation.
+        let infl = |i: usize| {
+            mon.infl
+                .get(i)
+                .copied()
+                .filter(|v| v.is_finite())
+                .unwrap_or(1.0)
+        };
         if self.cfg.scalar {
             let v = (kf / m.sqrt()) * (mean[0] - mon.level[0]) / mon.scale[0];
-            return (v.abs() / boundary(kf / m), 0);
+            return (v.abs() / boundary(kf / m) / infl(0), 0);
         }
         // The information each side holds, `n − 3` on Fisher's scale.
         let (info, info_h) = (kf - 3.0, m - 3.0);
@@ -1921,7 +1986,8 @@ impl CorrChange {
                 let rho = crate::window_moments::pair_corr(c, m2a, m2b).clamp(-cap, cap);
                 let level = mon.level[idx];
                 let z = libm::atanh(rho) - mon.z_level[idx];
-                let ratio = (factor * z.abs() * (1.0 - level * level) / mon.scale[idx]) / w;
+                let ratio =
+                    (factor * z.abs() * (1.0 - level * level) / mon.scale[idx]) / w / infl(idx);
                 if let Some(out) = pair_ratios.as_deref_mut() {
                     out.push(ratio);
                 }

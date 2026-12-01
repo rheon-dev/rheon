@@ -119,8 +119,12 @@ def ar(
         Per target: the prediction from the target's last values and the
         row's features, read before the row is learned, and ``y - pred``
         where the target is not null. Null until the target has
-        ``max(lags)`` values and its fit is defined (below), and below
-        ``min_weight``.
+        ``max(lags)`` values and its fit is defined (below), while its
+        estimation variance exceeds the noise's (``max_error_inflation``,
+        below), and below ``min_weight``. ``withheld_reason`` names why:
+        ``below_warm_rows`` while a ring refills, ``not_identified`` while
+        its fit is not defined, ``above_max_error_inflation`` at the noise
+        gate.
     ``weight_sum``
         The weight the model has accumulated before the row and before the
         row's own decay: every row's, the first ``max(lags)`` included.
@@ -213,11 +217,18 @@ def ar(
     **Early rows.** Until a target's lags and features have spread in every
     direction, least squares has no unique answer. So a target's fit is read
     only once the system it solves, its Gram plus the ridge, is positive
-    definite: a Cholesky factor with every pivot above ``1e-10`` of its diagonal. The
-    guard is that condition, not a count of rows: on a well-spread series
-    it opens at as many learned rows as coefficients, and on a feature that
-    copies a lag it never opens. ``min_weight`` defaults to 0, with this
-    gate in its place.
+    definite: a Cholesky factor with every pivot above ``1e-10`` of its
+    diagonal, checked on every learned row (under decay a definite Gram can
+    become singular again when new rows are collinear). Unique is not
+    estimated: at as many learned rows as coefficients the fit passes
+    through every row, and the first prediction of the example's series
+    then had an error of 242 against a noise of 1. So the prediction is
+    also held by :func:`ewridge`'s noise gate, the fit's own ``sqrt(1 +
+    edf / n_kish)`` against ``max_error_inflation``, by default ``sqrt(2)``
+    (the estimation variance no larger than the noise; under ``select``,
+    ``edf`` is the chosen order's coefficients). Both guards are
+    conditions, not counts of rows. ``min_weight`` defaults to 0, with
+    these gates in its place.
 
     **A trend or a season.** There is no ``trend`` or ``seasonal``
     parameter: a model sees the clock with every gap past ``gap_cap``
@@ -230,7 +241,9 @@ def ar(
     **Standard errors.** ``emit_se_coef`` reports each coefficient's
     standard error as :func:`ewridge` does, from the same fit: the
     coefficients' variance over the noise, from the fit's own factor, times
-    the residual variance the bank keeps.
+    the residual variance the bank keeps; under ``select``, the chosen
+    order's, read from the leading block of the factor the choice reads,
+    null past the order.
     """
     model: dict[str, Any] = {
         "type": "ar",

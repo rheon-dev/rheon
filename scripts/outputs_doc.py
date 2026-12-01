@@ -608,6 +608,15 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "`below_warm_rows` until the start is first tried, then `not_identified` or "
         "`not_separated` for the condition that failed"
     ),
+    ("sarima", "withheld_reason"): (
+        "why the row's predictions are null, as for every model, and the reasons only a "
+        "`sarima` spec's `Enum` holds after the shared ones: `not_converged` (a start whose fit "
+        "did not reach its optimum), `above_max_state_bytes` (a buffer at its share of "
+        "`max_state_bytes` below the count a start needs) and `on_bound` (a start on a "
+        "stationarity or invertibility bound: difference the series, or add its mean). "
+        "`below_warm_rows` while buffering or with a lag not in hand, `not_identified` for a "
+        "standard error past `max_se` or a factor pair the rows do not support"
+    ),
     ("gmm", "p_<j>"): ("component `<j>`'s responsibility for the row, from 0; they sum to 1"),
 }
 
@@ -694,6 +703,16 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
         },
     ),
     "bandit": ('policy="epsilon_greedy"', {"policy": "epsilon_greedy"}),
+    "vector_ar": (
+        'lags=2, select="bic", causality=[{"caused": "y", "causing": "y2"}]',
+        {
+            "lags": 2,
+            "select": "bic",
+            "targets": ["y", "y2"],
+            "causality": [{"caused": "y", "causing": "y2"}],
+        },
+    ),
+    "holt": ("forecast_spans=[5.0]", {"forecast_spans": [5.0]}),
     "hmm": ("smooth_lag=5", {"smooth_lag": 5}),
 }
 

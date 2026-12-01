@@ -2754,6 +2754,8 @@ fn the_sequential_detector_reports_the_first_pair_on_a_tie() {
         horizon: 0,
         z_level: Vec::new(),
         crit: f64::NAN,
+        nu: Vec::new(),
+        infl: Vec::new(),
     };
     mon.rebuild(&m.cfg);
     let (ratio, at) = m.sequential_stat(&mon, &[0.0, 0.0, 0.0]);
@@ -2774,6 +2776,8 @@ fn scalar_period(us: &[f64]) -> Monitoring {
         horizon: 0,
         z_level: Vec::new(),
         crit: f64::NAN,
+        nu: Vec::new(),
+        infl: Vec::new(),
     }
 }
 
@@ -4194,4 +4198,36 @@ fn tied_rows_report_no_infinite_statistic() {
         let out = m.step(&[a.round(), b.round()], &[], 1.0, 1.0);
         assert!(!out.pred[0].is_infinite(), "{:?}", out.pred);
     }
+}
+
+/// PLAN 584 M15-1. `sequential` holds its family-wise level at ten features
+/// and the default Bonferroni share with a history of 100 rows: the history's
+/// scale `σ̂` is an estimate, and the critical value carries its degrees of
+/// freedom (`ν̂`, from the history's own influence series), Student's
+/// argument for a sup law. With the scale read as known, 37 of these 300
+/// cycles (12%) flagged on unchanged equicorrelated Gaussian rows; with it,
+/// 11 (3.7%). Held under 9% (the level 5%, its Monte Carlo error over these
+/// cycles about 1.3%).
+#[test]
+#[ignore = "extended: 300 monitoring cycles at ten features"]
+fn sequential_holds_its_level_at_ten_features() {
+    let d = 10;
+    let mut m = CorrChange::new(seq_cfg(d, 100, 100, 0.0)).unwrap();
+    let mut n = Normals::new(41);
+    let (mut cycles, mut flagged) = (0, 0);
+    let mut was = false;
+    while cycles < 300 {
+        let x = equicorrelated(&mut n, d, 0.3);
+        let out = m.step(&x, &[], 1.0, 1.0);
+        if out.pred[2] == 1.0 {
+            flagged += 1;
+        }
+        let now = m.monitoring.is_some();
+        if was && !now {
+            cycles += 1;
+        }
+        was = now;
+    }
+    let share = f64::from(flagged) / f64::from(cycles);
+    assert!(share < 0.09, "{flagged} of {cycles}: {share}");
 }

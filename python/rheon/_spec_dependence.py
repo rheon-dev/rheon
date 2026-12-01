@@ -122,7 +122,7 @@ def dependence(
         Chatterjee's xi). Unset defaults to ``["mi"]``.
     ``bins``, ``target_bins``
         Number of bins for each feature and each target when ``"mi"`` or
-        ``"mi_mm"`` is active (from 2 to 256). Unset, ``bins`` defaults to 16
+        ``"mi_mm"`` is active (from 2 to 65,534). Unset, ``bins`` defaults to 16
         and ``target_bins`` defaults to ``bins``. Refused beside ``bin_edges``
         or ``target_bin_edges``, or when neither MI measure is active.
     ``bin_rule``
@@ -185,13 +185,18 @@ def dependence(
         target: ``mi_<f>_<t>``, ``mi_mm_<f>_<t>``, ``spearman_<f>_<t>``,
         ``kendall_<f>_<t>``, ``xi_<f>_<t>``. Null while MI edges are still
         warming up, before enough observations exist, when a column is constant
-        in the window, or when ``mi_mm`` sees any non-unit positive weight.
+        in the window (for MI, a column whose warm-up placed no bin edge, being
+        null or constant on its rows, reads null for good rather than an MI of
+        0), or when ``mi_mm`` sees any non-unit positive weight. The rank
+        measures count rows and do not read the ``weight`` column, while
+        ``weight_sum`` and the gate beside them sum it.
     ``weight_sum``
         Accumulated positive weight across learned rows (decayed, or inside the
         window) before the row.
     ``settled_frac``, ``withheld_reason``
         As every model reports them (:mod:`rheon.spec`); ``withheld_reason`` is
-        ``"below_warm_rows"`` while MI bin edges are still warming up.
+        ``"below_warm_rows"`` while MI bin edges are still warming up: MI's
+        reason, which can stand beside rank measures already reported.
 
     The same pairs can be read at any time as a tidy table with
     :meth:`rheon.polars.ModelBank.dependence`.
@@ -221,12 +226,20 @@ def dependence(
         xi     = 1 - n * sum |r_{i+1} - r_i| / (2 * sum l_i * (n - l_i))
 
     ``MI`` is computed in nats from the ratio form with ``libm::log``, clamped
-    at 0 against rounding noise; ``MI_MM`` subtracts the Miller-Madow
-    finite-sample bias correction (matching ``sklearn.metrics.mutual_info_score``
-    on the same discretized bins). ``tau_b`` is maintained incrementally in
-    ``O(W)`` per row per pair; ``rho`` and ``xi`` match ``scipy.stats.spearmanr``
-    and ``scipy.stats.chatterjeexi`` (with ties in ``x`` broken deterministically
-    by arrival order, oldest first).
+    at 0 against rounding noise, and matches
+    ``sklearn.metrics.mutual_info_score`` on the same discretized bins;
+    ``MI_MM`` subtracts the Miller-Madow finite-sample bias correction.
+    ``tau_b`` is maintained incrementally in ``O(W)`` per row per pair, and
+    under ``window_size`` the window is trimmed at the row's stamp before it
+    is read, so the read is the counters as they stand. ``rho`` matches
+    ``scipy.stats.spearmanr``. ``xi`` is ``scipy.stats.chatterjeexi``'s
+    estimator averaged over its random tie breaks in ``x``, exactly: inside
+    a tie group of ``m`` rows the numerator's expectation is ``(2/m)
+    Σ_{a<b} |r_a - r_b|``, and between consecutive groups the mean of
+    ``|r_a - r_b|`` over their cross pairs, from sorted ranks and prefix
+    sums. Breaking ties by arrival order, which a stream makes time order,
+    read a serially dependent target as dependence on any tied feature
+    (0.89 for a random walk against a constant).
 
     .. rubric:: Example
 

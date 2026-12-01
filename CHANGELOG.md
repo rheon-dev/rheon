@@ -1261,7 +1261,7 @@ model that only the new build has is listed as an addition and passes.
   transform at the periods given, `O(F)` a row, no FFT; its `sin` and
   `cos` from the `libm` crate, the same bits on every OS. A break empties
   the transform; the state is `8 (4F + 3)` bytes a target, held to
-  `max_state_bytes`. `scaling="lomb_scargle"` reads the generalised
+  `max_state_bytes`. `method="lomb_scargle"` reads the generalised
   Lomb-Scargle power instead (the share of the weighted variance a
   sinusoid explains, scipy's `lombscargle(normalize=True,
   floating_mean=detrend)` with the amplitudes as weights), which needs no
@@ -1679,6 +1679,22 @@ model that only the new build has is listed as an addition and passes.
   and the filter is 4.1e-15 off statsmodels at every scale.
 
 ### Fixed
+
+- **584 B2, time series and change** (PLAN 584 M12-M16). `corrchange`:
+  `sequential`'s critical value carries the history scale's degrees of
+  freedom (16% of cycles flagged at ten features, `m = 100`); a monitored
+  correlation is bounded by its rows' resolution (tied data read `∞`);
+  `flag` is null where nothing was tested; 2.0.0 states with `monitor_rows`
+  2 or 3 load. `deco` gates each level on its own weight. `ar`,
+  `vector_ar`: the noise gate, `sqrt(2)` by default; reasons named.
+  `sarima`: a break keeps the fit, a capped buffer is a window, `params=`,
+  `spacing` required on a temporal clock. `holt`'s fixed forms: trend per
+  clock unit, damped slope at any step, seasonal values as weighted means,
+  phase anchored on a clock column. `bocpd` caps live runs as a count;
+  `obs_var` prior `obs_var/mean_precision_prior`. `hawkes` strikes a node
+  with no event. `dependence`: tie-averaged `xi`. `stl`: a null empties
+  the ring. Moves: `corrchange.stat`, `corrchange.flag`, `corrchange.crit`,
+  `corrchange.since_change`, `corrchange.n_flagged`, `deco.rho`.
 
 - **The incomplete beta and gamma functions in the deep tail** (PLAN 558).
   `betainc`, `gammainc` and `gammaincc` now compute with the core's own

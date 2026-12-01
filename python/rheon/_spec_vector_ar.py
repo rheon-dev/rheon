@@ -80,8 +80,13 @@ def vector_ar(
     ``ridge``
         A ridge penalty on the lag and feature coefficients, on the scale of
         the weighted mean of ``z zᵀ``; never on the constant. Default 0,
-        least squares. Refused beside ``select`` and ``causality``, whose
-        criteria and laws are least squares'.
+        least squares. Refused beside ``select``, ``causality`` and
+        ``emit_se_coef``, whose criteria, laws and standard errors are least
+        squares': under a ridge the residuals' co-moment is the penalized
+        objective and the inverse Gram is not the ridge estimator's
+        variance. For the same reason :meth:`ModelBank.vector_ar` refuses
+        ``table="order"``, ``"causality"``, ``"orth_irf"``, ``"fevd"`` and
+        ``se=True`` on a ridge fit.
     ``max_state_bytes``
         The bytes a group's state may hold. With ``k`` targets, ``e``
         features, ``d = e + kp`` and ``K = d + k + 1``, the state is at most
@@ -163,14 +168,19 @@ def vector_ar(
         Per target: the prediction from the targets' last values and the
         row's features, read before the row is learned, and ``y - pred``
         where the target is not null. Null until the lags are complete and
-        the fit is identified, and below ``min_weight``.
+        the fit is identified, while its estimation variance exceeds the
+        noise's (``max_error_inflation``, Notes), and below
+        ``min_weight``.
     ``weight_sum``
         The weight the model has accumulated before the row and before the
         row's own decay: every row's, the first ``p`` and those with a
         target null included.
     ``settled_frac``, ``withheld_reason``
         As every model reports them (:mod:`rheon.spec`);
-        ``withheld_reason`` is ``not_identified`` while the fit is not.
+        ``withheld_reason`` is ``below_warm_rows`` while the lags refill
+        (from the start, or after a session change or a capped gap),
+        ``not_identified`` while the fit is not identified,
+        ``above_max_error_inflation`` at the noise gate.
     ``coef``
         Per target after the row: ``intercept`` (with ``fit_intercept``),
         the features, then ``lag1_<s>`` for every target ``s``, then
@@ -315,8 +325,15 @@ def vector_ar(
     opens at as many learned rows as each equation has coefficients, and
     on a series that is a multiple of another it never opens. Under
     ``select`` it opens once order 1 is identified, and the candidates are
-    the orders whose block of ``S_zz`` passes. ``min_weight`` defaults to
-    0, with this gate in its place.
+    the orders whose block of ``S_zz`` passes and whose residual degrees of
+    freedom are at least ``k``: below that the residuals' ``k × k``
+    co-moment is singular on any data, and was read as an exact fit, the
+    best there is. Unique is not estimated: at as many rows as an equation
+    has coefficients the fit passes through every row. So the predictions
+    are also held by :func:`ewridge`'s noise gate, the fit's own ``sqrt(1 +
+    edf / n_kish)`` against ``max_error_inflation``, by default ``sqrt(2)``,
+    the estimation variance no larger than the noise. ``min_weight``
+    defaults to 0, with these gates in its place.
 
     **Standard errors and tests under decay.** Under decay the weights
     shrink the rows' share of the evidence, and Kish's count ``n`` stands

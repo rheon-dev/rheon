@@ -448,12 +448,16 @@ pub fn sarima_cfg(spec: &Spec) -> Result<rheon_core::SarimaCfg, String> {
     // estimator's settings do not apply.
     let (est, given) = match params {
         Some(sets) => {
-            if enforce_stationarity.is_some() || enforce_invertibility.is_some() || max_se.is_some()
-            {
+            // The builders write the estimator's defaults whatever is
+            // asked: only a setting other than its default is refused.
+            let set = *enforce_stationarity == Some(false)
+                || *enforce_invertibility == Some(false)
+                || max_se.is_some_and(|v| v != rheon_core::SarimaEstimate::MAX_SE);
+            if set {
                 return Err(format!(
                     "spec {:?}: enforce_stationarity, enforce_invertibility and max_se set how \
                      the parameters are estimated, but params gives them, so nothing is \
-                     estimated. Leave those out, or leave out params.",
+                     estimated. Leave those at their defaults, or leave out params.",
                     spec.name
                 ));
             }

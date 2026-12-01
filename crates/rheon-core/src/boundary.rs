@@ -273,6 +273,92 @@ fn solved_quantile(p: f64, gamma: f64, q0: f64) -> f64 {
     mid
 }
 
+/// The critical value of `sup|W|` at level `alpha` when the statistic's
+/// scale is an estimate with `nu` degrees of freedom, over the plain
+/// quantile: `c*(ν)/q(1 − α)`, `c*` solving `E_s[P(sup|W| > c·s)] = α` over
+/// `s² ~ Γ(ν/2, 2/ν)`, Student's argument for a sup law (the plain value
+/// reads the scale as known). At least 1, and 1 at `ν = ∞` or not a
+/// number. The quadrature is over 400 of `s²`'s quantiles at their
+/// midpoints; `c*` is read off a grid of `ν` from 1.5 to 4,096,
+/// logarithmic, kept per `alpha` for the life of the process (a bank of
+/// many groups computes it once), and interpolated in `ln ν`; past the
+/// grid's top the inflation is under `1e-3` and taken as its last value.
+/// Recomputed on load like the quantile, never stored: the series calls
+/// `exp`.
+pub fn sup_inflation(nu: f64, alpha: f64) -> f64 {
+    if !(nu > 0.0) || nu.is_infinite() || !(alpha > 0.0 && alpha < 1.0) {
+        return 1.0;
+    }
+    static CACHE: OnceLock<Mutex<HashMap<u64, Vec<(f64, f64)>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let table = {
+        let got = cache
+            .lock()
+            .expect("not poisoned")
+            .get(&alpha.to_bits())
+            .cloned();
+        match got {
+            Some(t) => t,
+            None => {
+                let q0 = sup_abs_bm_quantile(1.0 - alpha);
+                let t: Vec<(f64, f64)> = (0..=24)
+                    .map(|i| {
+                        let nu = 1.5 * (4096.0f64 / 1.5).powf(f64::from(i) / 24.0);
+                        (libm::log(nu), mixture_crit(nu, alpha, q0) / q0)
+                    })
+                    .collect();
+                cache
+                    .lock()
+                    .expect("not poisoned")
+                    .insert(alpha.to_bits(), t.clone());
+                t
+            }
+        }
+    };
+    let x = libm::log(nu);
+    let (first, last) = (table[0], table[table.len() - 1]);
+    if x <= first.0 {
+        return first.1.max(1.0);
+    }
+    if x >= last.0 {
+        return last.1.max(1.0);
+    }
+    let i = table.partition_point(|&(l, _)| l <= x).min(table.len() - 1);
+    let (a, b) = (table[i - 1], table[i]);
+    (a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0)).max(1.0)
+}
+
+/// `c*` of [`sup_inflation`]: the root of `E_s[1 − F(c·s)] − α` by
+/// bisection, `F` the series' distribution.
+fn mixture_crit(nu: f64, alpha: f64, q0: f64) -> f64 {
+    const POINTS: usize = 400;
+    let s: Vec<f64> = (0..POINTS)
+        .map(|i| {
+            let p = (i as f64 + 0.5) / POINTS as f64;
+            (crate::special::gamma_p_inv(nu / 2.0, p) * 2.0 / nu).sqrt()
+        })
+        .collect();
+    let tail = |c: f64| {
+        s.iter()
+            .map(|&si| 1.0 - sup_abs_bm_cdf(c * si))
+            .sum::<f64>()
+            / POINTS as f64
+    };
+    let (mut lo, mut hi) = (q0 * 0.5, q0 * 2.0);
+    while tail(hi) > alpha && hi < 1e3 {
+        hi *= 2.0;
+    }
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        if tail(mid) > alpha {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
 /// Wied & Galeano's critical value at level `alpha` for the boundary
 /// exponent `gamma` and a monitoring period `ratio` times the history
 /// (their `T`): `(T/(1+T))^{1/2−γ}·q_γ(1 − α)`, their Eq. 7.

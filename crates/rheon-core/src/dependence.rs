@@ -420,11 +420,12 @@ impl DependenceCfg {
         let decays = decay_ok && self.decays();
         let windowed = self.windowed();
 
-        if self.window_rows == Some(0) {
-            no.refuse(
-                "dependence: window_rows must be at least 1, but it is 0. Give the number of \
-                 rows the window keeps, or leave it out.",
-            );
+        if let Some(r) = self.window_rows.filter(|&r| r < 2) {
+            no.refuse(format!(
+                "dependence: window_rows must be at least 2, since every measure is defined \
+                 on two rows or more, but it is {r}. Give the number of rows the window keeps, \
+                 or leave it out."
+            ));
         }
         if let Some(d) = self.window_clock
             && !(d.is_finite() && d > 0.0)
