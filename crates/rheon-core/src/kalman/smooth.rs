@@ -168,7 +168,12 @@ pub(super) struct Smoother {
     lag: usize,
     se: bool,
     rings: Vec<Ring>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The label [`Kalman::label_next`] hands the next row, which that row's
+    /// `begin` takes: a hand-off within one row, never state, so never
+    /// written. Skipped on write only, it sat before `clock`, and the
+    /// positional encoding, which has no names, read `clock`'s number in
+    /// its place (review 584, M1-8).
+    #[serde(skip)]
     next: Option<ClockValue>,
     clock: f64,
     #[serde(skip)]

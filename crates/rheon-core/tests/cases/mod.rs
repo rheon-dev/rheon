@@ -1532,6 +1532,25 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // The forecasts at horizons (schema 72, before any release; review
+        // 584, M1-7): `forecast_spans` written, which moves every field after
+        // it, on the spec's form with the reversion's coupling, so the
+        // forecasts' transitions and integrals have acted.
+        case!(
+            "kalman_horizons",
+            "Kalman",
+            Kalman,
+            Kalman::new(KalmanCfg {
+                noise_units: true,
+                min_weight_holds_learning: false,
+                horizons: vec![0.0, 2.5, 10.0],
+                ..kalman_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
         // The square root's form (schema 68, docs/PLAN.md task 281 (3)): the
         // spec's form, `P` in units of the noise with its intercepts
         // diffuse until a row observes the targets, held as its factor

@@ -453,7 +453,14 @@ fn kalman_round_trips_with_every_optional_part_present_or_absent() {
                         (Some(vec![vec![0.5, 1.0, -0.5]]), true, true),
                     ]
                 };
-                for (coef_prior, emit_loglik, emit_mahal) in extra_cases {
+                // A smoother, the optional part written last (review 584,
+                // M1-8): its `next`, skipped in the middle of the struct,
+                // left `clock`'s number in its slot.
+                let smooths: &[Option<(usize, bool)>] = &[None, Some((3, false)), Some((2, true))];
+                for ((coef_prior, emit_loglik, emit_mahal), smooth) in extra_cases
+                    .iter()
+                    .flat_map(|e| smooths.iter().map(move |s| (e, s)))
+                {
                     let cfg = KalmanCfg {
                         n_features: 2,
                         n_targets: 1,
@@ -484,6 +491,9 @@ fn kalman_round_trips_with_every_optional_part_present_or_absent() {
                         emit_mahal: *emit_mahal,
                     };
                     let mut m = Kalman::new(cfg).unwrap();
+                    if let Some((lag, se)) = smooth {
+                        m = m.with_smoother(*lag, *se).unwrap();
+                    }
                     for i in 0..8 {
                         let x = [(i as f64) * 0.1, -(i as f64) * 0.05];
                         let y = match obs.family {
@@ -501,7 +511,7 @@ fn kalman_round_trips_with_every_optional_part_present_or_absent() {
                         );
                     }
                     let what = format!(
-                        "kalman noise_units={noise_units} horizons={horizons:?} obs={:?}/{:?} prior={} ll={emit_loglik} mh={emit_mahal}",
+                        "kalman noise_units={noise_units} horizons={horizons:?} obs={:?}/{:?} prior={} ll={emit_loglik} mh={emit_mahal} smooth={smooth:?}",
                         obs.filter,
                         obs.family,
                         coef_prior.is_some()

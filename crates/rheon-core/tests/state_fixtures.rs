@@ -5265,6 +5265,31 @@ fn kalman_extras_fixtures_write_prior_and_innovation_flags() {
     }
 }
 
+/// `kalman_horizons` (schema 72, before any release; review 584, M1-7)
+/// writes its `forecast_spans` non-empty, the field whose presence moves
+/// every position after it, and every other `kalman` fixture writes none.
+#[test]
+fn kalman_horizons_fixture_writes_its_forecast_spans() {
+    if regenerating() {
+        return;
+    }
+    for f in frozen::ALL.iter().filter(|f| f.variant == "Kalman") {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let spans = at(&v, &["model", "Kalman", "cfg", "forecast_spans"])
+            .and_then(rmpv::Value::as_array)
+            .map_or(0, Vec::len);
+        if f.name == "kalman_horizons" {
+            assert_eq!(spans, 3, "{}: forecast_spans not frozen", f.name);
+        } else {
+            assert_eq!(spans, 0, "{}: forecast_spans written", f.name);
+        }
+    }
+    assert!(
+        frozen::ALL.iter().any(|f| f.name == "kalman_horizons"),
+        "kalman_horizons: no fixture; add the case and regenerate"
+    );
+}
+
 /// The `ewridge_bounded` fixture writes its `constraint` form non-empty
 /// (`lo`, `hi`, `sum`), while unconstrained and linear-equality `ewridge`
 /// fixtures omit `cfg.constraint`.
