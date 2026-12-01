@@ -103,6 +103,7 @@ fn cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
         warm_span: None,
         min_weight: 0.0,
         max_state_bytes: None,
+        adaptive_start: false,
     }
 }
 
@@ -541,8 +542,11 @@ fn each_cut_holds_on_both_sides() {
                 lr,
                 definite,
                 max_se,
-                feedback_rel_se: 0.2,
                 intercept_rel_se,
+                bw_max_se: max_se,
+                bw_feedback_rel_se: 0.2,
+                bw_intercept_rel_se: intercept_rel_se,
+                feedback: true,
                 iterations: 1,
             };
         assert!(at(cut, 0.0, true, 0.05, 0.5).identified());
@@ -551,38 +555,51 @@ fn each_cut_holds_on_both_sides() {
         assert!(!at(cut * 2.0, 0.0, false, 0.05, 0.5).identified());
         assert!(at(cut, fit::SOUND_GAIN, true, 0.05, 0.5).sound());
         assert!(!at(cut, fit::SOUND_GAIN.next_up(), true, 0.05, 0.5).sound());
-        // the one localization gate, each of its three cuts on both sides
-        // (review 584, M4-4 and M4-11)
-        let edge = at(cut, 0.0, true, fit::PARAM_SE_CUT, fit::INTERCEPT_REL_SE_CUT);
-        let mut on = edge.clone();
-        on.feedback_rel_se = fit::FEEDBACK_REL_SE_CUT;
+        // the given start's gate, each cut on both sides
+        let on = at(cut, 0.0, true, fit::PARAM_SE_CUT, fit::INTERCEPT_REL_SE_CUT);
         assert!(on.se_identified());
         let mut past = on.clone();
         past.max_se = fit::PARAM_SE_CUT.next_up();
         assert!(!past.se_identified());
         let mut past = on.clone();
-        past.feedback_rel_se = fit::FEEDBACK_REL_SE_CUT.next_up();
-        assert!(!past.se_identified());
-        let mut past = on.clone();
         past.intercept_rel_se = fit::INTERCEPT_REL_SE_CUT.next_up();
         assert!(!past.se_identified());
-        for bad in [f64::NAN, f64::INFINITY] {
-            for i in 0..3 {
+        let mut none = on.clone();
+        none.feedback = false;
+        assert!(!none.se_identified());
+        // the default start's sandwich gate, each of its three cuts on both
+        // sides (review 584, M4-11)
+        let mut on = at(cut, 0.0, true, 1.0, 1e9);
+        on.bw_max_se = fit::ADAPTIVE_PARAM_SE_CUT;
+        on.bw_feedback_rel_se = fit::ADAPTIVE_FEEDBACK_REL_SE_CUT;
+        on.bw_intercept_rel_se = fit::ADAPTIVE_INTERCEPT_REL_SE_CUT;
+        assert!(on.adaptive_se_identified() && !on.se_identified());
+        for i in 0..3 {
+            let mut f = on.clone();
+            let v = [
+                &mut f.bw_max_se,
+                &mut f.bw_feedback_rel_se,
+                &mut f.bw_intercept_rel_se,
+            ];
+            *v[i] = v[i].next_up();
+            assert!(!f.adaptive_se_identified(), "{i}");
+            for bad in [f64::NAN, f64::INFINITY] {
                 let mut f = on.clone();
                 *[
-                    &mut f.max_se,
-                    &mut f.feedback_rel_se,
-                    &mut f.intercept_rel_se,
+                    &mut f.bw_max_se,
+                    &mut f.bw_feedback_rel_se,
+                    &mut f.bw_intercept_rel_se,
                 ][i] = bad;
-                assert!(!f.se_identified(), "{i} {bad}");
+                assert!(!f.adaptive_se_identified(), "{i} {bad}");
             }
         }
     }
-    // the localization cuts: half of 1/(2 Φ⁻¹(0.9995)) and 1/Φ⁻¹(0.95), by
-    // the normal's survival function, erfc(x/√2)/2
+    // the localization cuts: 1/(2 Φ⁻¹(0.9995)), half of it, and 1/Φ⁻¹(0.95),
+    // by the normal's survival function, erfc(x/√2)/2
     let sf = |x: f64| 0.5 * libm::erfc(x / std::f64::consts::SQRT_2);
-    assert!((sf(0.25 / fit::PARAM_SE_CUT) - 0.0005).abs() < 1e-15);
-    assert!((sf(1.0 / fit::FEEDBACK_REL_SE_CUT) - 0.05).abs() < 1e-15);
+    assert!((sf(0.5 / fit::PARAM_SE_CUT) - 0.0005).abs() < 1e-15);
+    assert_eq!(fit::ADAPTIVE_PARAM_SE_CUT, 0.5 * fit::PARAM_SE_CUT);
+    assert!((sf(1.0 / fit::ADAPTIVE_FEEDBACK_REL_SE_CUT) - 0.05).abs() < 1e-15);
     // the cuts are χ² at 0.999 of 2 and 3 degrees of freedom: the survival
     // function there, 1 − P(χ² ≤ x), by the closed forms e^{−x/2} and
     // erfc(√(x/2)) + √(2x/π) e^{−x/2}
@@ -1246,12 +1263,15 @@ fn default_start_and_kish_and_se_gate_hold() {
         assert!(m.start_sound() && !m.no_effect());
     }
 
-    // The sandwich gate starts cleanly on heavy-tailed t(5) streams, with
-    // power-of-two weight invariance.
+    // The default start's sandwich gate round-trips and starts cleanly on
+    // heavy-tailed t(5) streams, with power-of-two weight invariance.
     let t5_rows = adcc_stream(3, 2200, [0.05, 0.90, 0.0], 0.5, Some(5.0), 79);
     let mut c_adapt = cfg(3, false, None);
     c_adapt.warm_rows = default_dcc_warm_rows(3, false);
+    c_adapt.adaptive_start = true;
     let mut m_a = Dcc::new(c_adapt.clone()).unwrap();
+    let rt: State = rmp_serde::from_slice(&rmp_serde::to_vec(&m_a.state()).unwrap()).unwrap();
+    assert!(Dcc::restore(&rt).unwrap().cfg().adaptive_start);
     let mut m_b = Dcc::new(c_adapt).unwrap();
     let mut first_t5 = None;
     for (t, z) in t5_rows.iter().enumerate() {

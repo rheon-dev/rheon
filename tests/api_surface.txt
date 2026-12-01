@@ -952,6 +952,7 @@
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   dcc(alpha=0.05, beta=0.9, half_life=50.0, targets=['y', 'x0']):
+    model.adaptive_start = true
     model.asymmetric = false
     model.decay.Halflife = 50.0
     model.margins.adaptive_start = true

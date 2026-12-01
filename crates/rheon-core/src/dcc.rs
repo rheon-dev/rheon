@@ -86,16 +86,19 @@
 //! positive definite past its rounding (fewer rows than series, a series
 //! constant over them, or two the same: `dcc::mat::definite`) is withheld
 //! too, and so is one whose learned parameters' Kish count is not above
-//! `k`. Its parameters must be localized, read from the conservative
-//! Bollerslev-Wooldridge sandwich `max(G⁻¹, G⁻¹ J G⁻¹)` at Kish's count,
-//! so heavy-tailed innovations, whose scores vary more than the
-//! information says, wait for the rows they need: each standard error
-//! within half of `1 / (2 Φ⁻¹(0.9995)) ≈ 0.152` on its unit domain (`a`,
-//! `b`, and `δ g` for ADCC), the shock feedback `a + δ g` told from 0
-//! one-sided at 95% (its relative error within `1 / Φ⁻¹(0.95)`), and the
-//! distance `1 − P` of the persistence from 1 within twice its error of 0
-//! (`SE(P)/(1 − P) ≤ 2`). One gate for every start: `warm_rows` and
-//! `warm_span` only place the first try. A fit that
+//! `k`. Its parameters must be localized, by one of two gates. A start
+//! whose `warm_rows` or `warm_span` was given reads the expected
+//! information: each asymptotic standard error at Kish's count at most `1 /
+//! (2 Φ⁻¹(0.9995)) ≈ 0.152` (`a`, `b`, and `δ g` for ADCC), the shock
+//! feedback `a + δ g` above 0, and the distance `1 − P` of the persistence
+//! from 1 within twice its error of 0 (`SE(P)/(1 − P) ≤ 2`). The default
+//! start, neither given, reads the same quantities from the conservative
+//! Bollerslev-Wooldridge sandwich `max(G⁻¹, G⁻¹ J G⁻¹)`, the errors within
+//! half that bound and the feedback's relative error within `1 /
+//! Φ⁻¹(0.95)`, so heavy-tailed innovations wait for the rows their larger
+//! score variance needs: as `garch`'s default start, whose handoff at the
+//! plain cuts left the online estimate two to seven times as far from the
+//! batch fit. A fit that
 //! passes but is not at its optimum, the gain its projected Newton step
 //! predicts over `10⁻⁶` nats (the Newton decrement inside the set), is not
 //! stepped from either. A try that does not start keeps its
@@ -208,6 +211,16 @@ pub struct DccCfg {
     /// `None` is 256 KB.
     #[serde(default)]
     pub max_state_bytes: Option<u64>,
+    /// The default start, neither `warm_rows` nor `warm_span` given: its
+    /// handoff is held to the sandwich's tighter gate
+    /// (`fit::Fit::adaptive_se_identified`), as `garch`'s default start is.
+    /// Written only when true.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub adaptive_start: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 impl DccCfg {
@@ -1047,7 +1060,12 @@ impl Dcc {
                 if !got.sound() {
                     return Err(false);
                 }
-                if !got.se_identified() {
+                let se_ok = if self.cfg.adaptive_start {
+                    got.adaptive_se_identified()
+                } else {
+                    got.se_identified()
+                };
+                if !se_ok {
                     return Err(true);
                 }
                 self.stage.sound = true;

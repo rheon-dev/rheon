@@ -69,16 +69,15 @@ model that only the new build has is listed as an addition and passes.
   `dcc.corr_*`, `dcc.loglik`, `dcc.var_*`, `dcc.withheld_reason`,
   `dcc.coef`.
 
-- **`dcc`'s start reads one gate whatever `warm_rows` says; a margin with
-  no variance process standardizes by its constant variance** (PLAN 584,
-  M4). Every start is held to the sandwich localization the default start
-  read; `warm_rows` and `warm_span` only place the first try. A series
-  whose margin finds no variance process on all the rows its cap holds is
-  read over the root of its mean square before the row, its variance still
-  null, so its pairs report: one such series silenced every pair. If that
-  margin later finds its process, the stage starts afresh. A try reads
-  its buffer in place; a learned row factors `R` once. Moves:
-  `dcc.corr_*`, `dcc.loglik`, `dcc.coef`, `dcc.withheld_reason`.
+- **`dcc`: a margin with no variance process standardizes by its
+  constant variance** (PLAN 584, M4). A series whose margin finds no
+  variance process on all the rows its cap holds is read over the root of
+  its mean square before the row, its variance still null, so its pairs
+  report: one such series silenced every pair. If that margin later finds
+  its process, the stage starts afresh. The two localization gates, the
+  default start's and a given `warm_rows`', are stated where `warm_rows`
+  is. A try reads its buffer in place; a learned row factors `R` once.
+  Moves: `dcc.corr_*`, `dcc.loglik`, `dcc.coef`, `dcc.withheld_reason`.
 
 - **`realized`'s jump flag keeps its size from the first rows; a
   session's edge drops both models' lags; a centered kernel term keeps

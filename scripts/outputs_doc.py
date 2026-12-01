@@ -248,7 +248,8 @@ MEANING: dict[str, str] = {
         "returns before it; `sqrt(2/π)` times it is a standard normal without a jump"
     ),
     "lm_jump_<t>": (
-        "whether `lm_<t>` is a jump at significance `lm_alpha`, by Lee and Mykland's test"
+        "whether `lm_<t>` is a jump at significance `lm_alpha`, by Lee and Mykland's test, "
+        "read against Student's t of the products behind the volatility"
     ),
     "lrv_<t>": (
         "a term named `lrv`, here a Parzen kernel sum of `<t>`'s returns before this row at a "

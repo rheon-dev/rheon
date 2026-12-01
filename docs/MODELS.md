@@ -5031,19 +5031,21 @@ is withheld unless its likelihood-ratio statistic against constant correlation
 (`α = β = 0`, and `γ = 0`) at Kish's count reaches χ² at 0.999: 13.8 for DCC's
 two restrictions and 16.3 for ADCC's three. A passing fit is stepped from only
 at its optimum, with projected Newton gain at most `10⁻⁶` nats (including
-optima on a bound). Its parameters must be localized. Their standard errors
-are read from the conservative Bollerslev–Wooldridge sandwich at Kish's
-count, `max(H⁻¹, H⁻¹ J H⁻¹)` with `J` the outer product of the rows'
-scores. So heavy-tailed innovations, whose scores vary more than the
-information says, wait for the rows they need. `alpha`, `beta` (and `δ γ`
-for ADCC) must each be within `1 / (4 √χ²₁(0.999)) ≈ 0.076` on their unit
-domain. The shock feedback `α + δ γ` must be told from 0 one-sided at 95%,
-`SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608`, and `SE(ln(1 − P)) ≤ 2`. The
-cut on the parameters is half the `α = 0.001` one a parameter's own
-estimate is read at, since the start is the point the recursion steps
-from. At that cut `garch`'s starts came on half the rows, and its online
-estimate stayed two to seven times as far from the batch fit. The same checks decide every start: `warm_rows` and
-`warm_span` only place the first try. A start
+optima on a bound). Its parameters must be localized, by one of two
+gates. With `warm_rows` or `warm_span` given, it reads the expected Fisher
+standard errors at Kish's count. Those of `alpha`, `beta` (and `δ γ` for
+ADCC) must each be at most `1 / (2 √χ²₁(0.999)) ≈ 0.152`, the shock
+feedback `α + δ γ` above 0, and `SE(ln(1 − P)) ≤ 2`. The default start, neither given, reads the
+conservative Bollerslev–Wooldridge sandwich standard errors instead,
+`max(H⁻¹, H⁻¹ J H⁻¹)` with `J` the outer product of the rows' scores. So
+heavy-tailed innovations, whose scores vary more than the information
+says, wait for the rows they need. Its cuts are tighter: `max_se ≤ 1 / (4
+√χ²₁(0.999)) ≈ 0.076`, `SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608`, and
+`SE(ln(1 − P)) ≤ 2`. The start is the point the recursion steps from, and
+`garch`'s default start, held to the plain cuts, left its online estimate
+two to seven times as far from the batch fit. A given `warm_rows` keeps the
+plain cuts, so a short half-life, whose buffer's evidence stops growing,
+can still start. A start
 that fails any check keeps its rows and fits again once as many new rows
 have come as it held: twice its rows while `max_state_bytes` holds them,
 then the latest rows the cap holds, the oldest leaving as each new one

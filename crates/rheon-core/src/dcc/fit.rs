@@ -31,14 +31,15 @@
 //!   statistic's law is not quite χ² of the restrictions; the cut is the
 //!   one the GARCH margins' start uses for the same ridge, and it is
 //!   conservative there;
-//! - **localized** ([`Fit::se_identified`]): the parameters' standard errors
-//!   from the conservative Bollerslev-Wooldridge sandwich, `max(G⁻¹, G⁻¹ J
-//!   G⁻¹)` at Kish's count, `J` the outer product of the rows' scores, so a
-//!   heavy tail, whose scores vary more than the information says, waits
-//!   for the rows it needs: each of `a`, `b` (and `δ g`) within `0.076` on
-//!   its unit domain, the shock feedback `a + δ g` told from 0 one-sided at
-//!   95% (relative error at most `1/Φ⁻¹(0.95) ≈ 0.608`), and `1 − P` within
-//!   twice its standard error of 0.
+//! - **localized**: the parameters' standard errors at Kish's count, by one
+//!   of two gates. A start whose `warm_rows` or `warm_span` was given reads
+//!   the expected information ([`Fit::se_identified`]): each of `a`, `b`
+//!   (and `δ g`) within `1 / (2 Φ⁻¹(0.9995)) ≈ 0.152` on its unit domain,
+//!   the shock feedback above 0, and `SE(P)/(1 − P) ≤ 2`. The default start
+//!   reads the conservative Bollerslev-Wooldridge sandwich `max(G⁻¹, G⁻¹ J
+//!   G⁻¹)` ([`Fit::adaptive_se_identified`]), within half that bound, the
+//!   feedback told from 0 one-sided at 95% and the same `1 − P`, so a heavy
+//!   tail waits for the rows it needs, as `garch`'s default start does.
 
 use super::mat::solve_small;
 use super::region::{PERSISTENCE_CAP, project};
@@ -159,18 +160,24 @@ pub(super) struct Fit {
     pub lr: f64,
     /// `G` at `theta` is positive definite.
     pub definite: bool,
-    /// Largest domain-normalized standard error at Kish's count, by the
-    /// conservative sandwich `max(G⁻¹, G⁻¹ J G⁻¹)`: `max(SE(a), SE(b))` for
-    /// DCC, `max(SE(a), SE(b), δ SE(g))` for ADCC; `∞` where `scale · G`
-    /// does not solve.
+    /// Largest domain-normalized asymptotic standard error at Kish's count:
+    /// `max(SE(a), SE(b))` for DCC, `max(SE(a), SE(b), δ SE(g))` for ADCC;
+    /// `∞` where `scale · G` does not solve.
     pub max_se: f64,
-    /// The shock feedback's relative standard error, `SE(a + δ g) / (a + δ
-    /// g)`, by the same sandwich; `∞` where the feedback is 0.
-    pub feedback_rel_se: f64,
-    /// The intercept multiplier's, `SE(P) / (1 − P)`, `P = cᵀ θ`, by the
-    /// same sandwich; `∞` where the feedback is 0, `1 − P ≤ 0`, or `scale ·
-    /// G` does not solve.
+    /// Relative asymptotic standard error of the positive intercept multiplier
+    /// `1 − P = 1 − cᵀ θ` at Kish's count: `SE(cᵀ θ) / (1 − cᵀ θ)`, or `∞`
+    /// when shock feedback `a + δ g` is 0 or `1 − P ≤ 0` or `scale · G` does
+    /// not solve.
     pub intercept_rel_se: f64,
+    /// Conservative Bollerslev-Wooldridge QML (`max(H_kish⁻¹, H_kish⁻¹ J H_kish⁻¹)`)
+    /// versions of `max_se`, relative shock-feedback SE `SE(a + δ g) / (a + δ g)`,
+    /// and `intercept_rel_se`, used for the adaptive RPEM handoff gate.
+    pub bw_max_se: f64,
+    pub bw_feedback_rel_se: f64,
+    pub bw_intercept_rel_se: f64,
+    /// Shock feedback `a + δ g` above 0: the recursion has something to
+    /// step (`b` is not identified without it).
+    pub feedback: bool,
     #[cfg_attr(not(test), allow(dead_code))]
     pub iterations: u32,
 }
@@ -185,25 +192,31 @@ pub(super) const SOUND_GAIN: f64 = 1e-6;
 pub(super) const LR_CUT_2: f64 = 13.815_510_557_964_274;
 pub(super) const LR_CUT_3: f64 = 16.266_236_196_238_13;
 
-/// The largest standard error on a unit-width `[0, 1)` parameter domain a
-/// start may step from: half of `1 / (2 Φ⁻¹(0.9995)) ≈ 0.15195`, the `α =
-/// 0.001` domain-localization cut `garch` uses for a parameter's own
-/// estimate, so that the information is four times what that cut asks: the
-/// start is not a final estimate but the point the recursion steps from,
-/// and from a point that close the online estimate stayed nearest the
-/// batch fit (with the cut itself, starts on half the rows were two to
-/// seven times as far from it at 10,000 and 100,000 rows in `garch`).
-pub(super) const PARAM_SE_CUT: f64 = 0.5 * 0.151_951_356_363_333_54;
+/// Largest asymptotic standard error on a unit-width `[0, 1)` parameter
+/// domain a start may step from: `1 / (2 Φ⁻¹(0.9995)) = 1 / (2 √χ²₁(0.999))
+/// ≈ 0.15195`, the same `α = 0.001` domain-localization cut `garch` uses.
+pub(super) const PARAM_SE_CUT: f64 = 0.151_951_356_363_333_54;
 
-/// The shock feedback's relative standard error a start may step from:
-/// `1 / Φ⁻¹(0.95)`, the feedback `a + δ g` told from 0 one-sided at 95%.
-/// Without feedback `b` is not identified.
-pub(super) const FEEDBACK_REL_SE_CUT: f64 = 1.0 / 1.644_853_626_951_472_2;
-
-/// The intercept multiplier's relative standard error a start may step
-/// from: `SE(P) / (1 − P) ≤ 2`, `1 − P` within twice its error of 0, as
-/// `garch`'s mean reversion.
+/// Relative expected Fisher SE ceiling on the positive intercept multiplier
+/// `1 − P = 1 − cᵀ θ`: `SE(ln(1 − P)) = SE(P) / (1 − P) ≤ 2` (i.e. `1 − P ≥
+/// ½ SE(P)`), holding the start away from the non-stationary IDCC wall `P = 1`,
+/// matching `garch`'s `MEAN_REV_REL_SE_CUT`.
 pub(super) const INTERCEPT_REL_SE_CUT: f64 = 2.0;
+
+/// Adaptive RPEM handoff cuts (when neither `warm_rows` nor `warm_span` is
+/// explicitly given), evaluated under conservative Bollerslev-Wooldridge QML
+/// standard errors so heavy-tailed innovations (`t(5)`) wait for the extra
+/// rows their larger score variance requires:
+/// - `bw_max_se ≤ PARAM_SE_CUT / 2` (4× information on `(a, b[, δg])`);
+/// - `bw_feedback_rel_se ≤ 1 / Φ⁻¹(0.95) ≈ 0.608` (one-sided 95% Wald
+///   separation of shock feedback `a + δ g > 0`, robust to finite-sample
+///   sandwich noise under heavy-tailed `t(5)` where `E[z⁸] = ∞`);
+/// - `bw_intercept_rel_se ≤ INTERCEPT_REL_SE_CUT` (2.0, holding the start away
+///   from the IDCC wall `P = 1`; because `Q̄` is targeted separately, `1 − P`
+///   does not control the long-run scale as `ω` does in free GARCH).
+pub(super) const ADAPTIVE_PARAM_SE_CUT: f64 = 0.5 * PARAM_SE_CUT;
+pub(super) const ADAPTIVE_FEEDBACK_REL_SE_CUT: f64 = 1.0 / 1.644_853_626_951_472_2;
+pub(super) const ADAPTIVE_INTERCEPT_REL_SE_CUT: f64 = INTERCEPT_REL_SE_CUT;
 
 /// The cut of the likelihood-ratio statistic for `p` parameters, each a
 /// restriction of constant correlation.
@@ -223,15 +236,22 @@ impl Fit {
         self.definite && self.lr >= lr_cut(self.theta.len())
     }
 
-    /// Localized (the module docs): every parameter's sandwich standard
-    /// error within [`PARAM_SE_CUT`], the feedback's relative one within
-    /// [`FEEDBACK_REL_SE_CUT`] and `1 − P`'s within
-    /// [`INTERCEPT_REL_SE_CUT`]. One gate for every start: `warm_rows` and
-    /// `warm_span` only place the first try.
+    /// Every parameter is localized inside its unit domain `[0, 1)` (`a`,
+    /// `b`, and `δ g` for ADCC) at `α = 0.001` (`max_se ≤ PARAM_SE_CUT`) with
+    /// non-degenerate shock feedback and positive intercept separated from the
+    /// `P = 1` boundary (`intercept_rel_se ≤ INTERCEPT_REL_SE_CUT`).
     pub(super) fn se_identified(&self) -> bool {
         self.max_se <= PARAM_SE_CUT
-            && self.feedback_rel_se <= FEEDBACK_REL_SE_CUT
+            && self.feedback
             && self.intercept_rel_se <= INTERCEPT_REL_SE_CUT
+    }
+
+    /// Adaptive RPEM handoff gate under conservative Bollerslev-Wooldridge QML
+    /// standard errors.
+    pub(super) fn adaptive_se_identified(&self) -> bool {
+        self.bw_max_se <= ADAPTIVE_PARAM_SE_CUT
+            && self.bw_feedback_rel_se <= ADAPTIVE_FEEDBACK_REL_SE_CUT
+            && self.bw_intercept_rel_se <= ADAPTIVE_INTERCEPT_REL_SE_CUT
     }
 }
 
@@ -256,9 +276,8 @@ fn quad_se_pair(h_kish: &[f64], j_kish: &[f64], p: usize, v: &[f64]) -> Option<(
     Some((var_g.sqrt(), var_g.max(var_bw).sqrt()))
 }
 
-/// `(max_se, feedback_rel_se, intercept_rel_se)` by the conservative
-/// sandwich, from expected information `h` and Kish-scaled score outer
-/// product `j_kish`.
+/// `(max_se, intercept_rel_se, bw_max_se, bw_feedback_rel_se, bw_intercept_rel_se)`
+/// from expected information `h` and Kish-scaled score outer product `j_kish`.
 ///
 /// Scaling every weight by a power of two leaves `scale · H` and `j_kish`
 /// unchanged to the bit.
@@ -269,43 +288,60 @@ fn se_metrics(
     p: usize,
     c: &[f64],
     scale: f64,
-) -> (f64, f64, f64) {
-    let inf3 = (f64::INFINITY, f64::INFINITY, f64::INFINITY);
+) -> (f64, f64, f64, f64, f64) {
+    let inf5 = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::INFINITY,
+    );
     if !(scale > 0.0 && scale.is_finite()) {
-        return inf3;
+        return inf5;
     }
     let scaled: Vec<f64> = h.iter().map(|&v| v * scale).collect();
-    let mut worst = 0.0_f64;
+    let (mut worst, mut bw_worst) = (0.0_f64, 0.0_f64);
     for (i, &ci) in c.iter().enumerate().take(p) {
         let mut e = vec![0.0; p];
         e[i] = 1.0;
-        let Some((_, se)) = quad_se_pair(&scaled, j_kish, p, &e) else {
-            return inf3;
+        let Some((se_g, se_bw)) = quad_se_pair(&scaled, j_kish, p, &e) else {
+            return inf5;
         };
-        let s = ci * se;
-        if !s.is_finite() {
-            return inf3;
+        let (sg, sb) = (ci * se_g, ci * se_bw);
+        if !(sg.is_finite() && sb.is_finite()) {
+            return inf5;
         }
-        worst = worst.max(s);
+        worst = worst.max(sg);
+        bw_worst = bw_worst.max(sb);
     }
     let feedback = theta[0] + if p == 3 { c[2] * theta[2] } else { 0.0 };
     let one_minus_p = 1.0 - c.iter().zip(theta).map(|(ci, ti)| ci * ti).sum::<f64>();
-    let feedback_rel_se = if feedback > 0.0 && feedback.is_finite() {
+    let bw_feedback_rel_se = if feedback > 0.0 && feedback.is_finite() {
         let mut cf = vec![0.0; p];
         cf[0] = 1.0;
         if p == 3 {
             cf[2] = c[2];
         }
-        quad_se_pair(&scaled, j_kish, p, &cf).map_or(f64::INFINITY, |(_, se)| se / feedback)
+        quad_se_pair(&scaled, j_kish, p, &cf).map_or(f64::INFINITY, |(_, se_bw)| se_bw / feedback)
     } else {
         f64::INFINITY
     };
-    let intercept_rel_se = if feedback > 0.0 && one_minus_p > 0.0 && one_minus_p.is_finite() {
-        quad_se_pair(&scaled, j_kish, p, c).map_or(f64::INFINITY, |(_, se)| se / one_minus_p)
-    } else {
-        f64::INFINITY
-    };
-    (worst, feedback_rel_se, intercept_rel_se)
+    let (intercept_rel_se, bw_intercept_rel_se) =
+        if feedback > 0.0 && one_minus_p > 0.0 && one_minus_p.is_finite() {
+            quad_se_pair(&scaled, j_kish, p, c)
+                .map_or((f64::INFINITY, f64::INFINITY), |(sg, sb)| {
+                    (sg / one_minus_p, sb / one_minus_p)
+                })
+        } else {
+            (f64::INFINITY, f64::INFINITY)
+        };
+    (
+        worst,
+        intercept_rel_se,
+        bw_worst,
+        bw_feedback_rel_se,
+        bw_intercept_rel_se,
+    )
 }
 
 /// The constraint's coefficients: `(1, 1)`, or `(1, 1, δ)`.
@@ -399,44 +435,67 @@ pub(super) fn fit(rows: &Rows<'_>, p: usize, delta: f64, work: &mut Work) -> Opt
         .iter()
         .fold((0.0, 0.0), |(a, b), w| (a + w, b + w * w));
     let scale = w / w2;
-    let (gain, lr, definite, max_se, feedback_rel_se, intercept_rel_se) =
-        match objective_with_meat(rows, &theta, scale, work) {
-            Some(ObjectiveMeat { f, g, h, j: j_kish }) => {
-                let gain = projected_gain(&theta, &g, &h, &c);
-                let f0 = objective(rows, &vec![0.0; p], false, work).map_or(f64::NAN, |e| e.0);
-                let mut l = vec![0.0; p * p];
-                let definite = super::mat::cholesky(&h, p, &mut l);
-                let (max_se, feedback_rel_se, intercept_rel_se) = if definite {
+    let (
+        gain,
+        lr,
+        definite,
+        max_se,
+        intercept_rel_se,
+        bw_max_se,
+        bw_feedback_rel_se,
+        bw_intercept_rel_se,
+    ) = match objective_with_meat(rows, &theta, scale, work) {
+        Some(ObjectiveMeat { f, g, h, j: j_kish }) => {
+            let gain = projected_gain(&theta, &g, &h, &c);
+            let f0 = objective(rows, &vec![0.0; p], false, work).map_or(f64::NAN, |e| e.0);
+            let mut l = vec![0.0; p * p];
+            let definite = super::mat::cholesky(&h, p, &mut l);
+            let (max_se, intercept_rel_se, bw_max_se, bw_feedback_rel_se, bw_intercept_rel_se) =
+                if definite {
                     se_metrics(&theta, &h, &j_kish, p, &c, scale)
                 } else {
-                    (f64::INFINITY, f64::INFINITY, f64::INFINITY)
+                    (
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::INFINITY,
+                    )
                 };
-                (
-                    gain * scale,
-                    2.0 * (f - f0) * scale,
-                    definite,
-                    max_se,
-                    feedback_rel_se,
-                    intercept_rel_se,
-                )
-            }
-            None => (
-                f64::INFINITY,
-                f64::NAN,
-                false,
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::INFINITY,
-            ),
-        };
+            (
+                gain * scale,
+                2.0 * (f - f0) * scale,
+                definite,
+                max_se,
+                intercept_rel_se,
+                bw_max_se,
+                bw_feedback_rel_se,
+                bw_intercept_rel_se,
+            )
+        }
+        None => (
+            f64::INFINITY,
+            f64::NAN,
+            false,
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::INFINITY,
+        ),
+    };
+    let feedback = theta[0] + if p == 3 { c[2] * theta[2] } else { 0.0 } > 0.0;
     Some(Fit {
         theta,
+        feedback,
         gain: if gain.is_nan() { f64::INFINITY } else { gain },
         lr,
         definite,
         max_se,
-        feedback_rel_se,
         intercept_rel_se,
+        bw_max_se,
+        bw_feedback_rel_se,
+        bw_intercept_rel_se,
         iterations: it,
     })
 }

@@ -104,25 +104,25 @@ def dcc(
         the parameters their batch quasi-likelihood's maximum. They report
         no correlation. At least 1. Default ``max(64,
         next_power_of_two(2 * k))`` rows for ``k`` series, more rows than
-        series as a positive definite ``Q̄`` needs. It only places the first
-        try: the same checks decide every start, given or default. The start
-        requires Kish's effective count of the rows above ``k`` with a
-        positive definite ``Q̄``; for learned parameters its fit is withheld
+        series as a positive definite ``Q̄`` needs. The start requires
+        Kish's effective count of the rows above ``k`` with a positive
+        definite ``Q̄``; for learned parameters its fit is withheld
         (``withheld_reason`` ``not_identified``) until its likelihood-ratio
         statistic against constant correlation reaches χ² at 0.999 (13.8 for
         ``alpha`` and ``beta``, 16.3 with ``gamma``), its projected Newton
-        gain is at most ``10⁻⁶`` nats, and its parameters are localized by
-        the conservative Bollerslev-Wooldridge sandwich standard errors at
-        Kish's count, so heavy tails wait for the rows they need: each of
-        ``alpha``, ``beta`` (and ``δ γ``) within ``1 / (4 √χ²₁(0.999)) ≈
-        0.076``, the shock feedback ``α + δ γ`` told from 0 one-sided at 95%
-        (``SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608``), and ``SE(ln(1 - P)) ≤
-        2``. A start that fails any check keeps its rows and fits again once
-        as many new rows have come as it held: twice its rows while
-        ``max_state_bytes`` holds them, then the latest rows it holds. No
-        count of tries ends the wait. Under a decay give a half-life several
-        times these rows: the rows' weights decay to the last, so the
-        evidence a buffer holds stops growing. Refused beside
+        gain is at most ``10⁻⁶`` nats, and its parameters are localized. The
+        test of that depends on this parameter. Given, it reads the expected
+        Fisher standard errors at Kish's count: ``alpha``, ``beta`` (and
+        ``δ γ``) each within ``1 / (2 √χ²₁(0.999)) ≈ 0.152``, the shock
+        feedback ``α + δ γ`` above 0, and ``SE(ln(1 - P)) ≤ 2``. Left out,
+        the start reads the conservative Bollerslev-Wooldridge sandwich
+        instead, with the tighter cuts in the Notes, so heavy tails wait for
+        the rows they need. A start that fails any check keeps its rows and
+        fits again once as many new rows have come as it held: twice its
+        rows while ``max_state_bytes`` holds them, then the latest rows it
+        holds. No count of tries ends the wait. Under a decay give a
+        half-life several times these rows: the rows' weights decay to the
+        last, so the evidence a buffer holds stops growing. Refused beside
         ``warm_span``.
     ``warm_span``
         The correlation's start as a span of the clock in place of
@@ -272,14 +272,18 @@ def dcc(
     is not carried into the correlation's: the quasi-likelihood is the
     second stage's alone.
 
-    **The start's cuts.** The localization cut is half the ``α = 0.001``
-    one ``garch`` reads a parameter's own estimate at, four times the
-    information, because the start is the point the recursion steps from:
-    at the plain cut, ``garch``'s starts came on half the rows and its
-    online estimate stayed two to seven times as far from the batch fit at
-    10,000 and 100,000 rows. The sandwich, not the expected information,
-    reads the errors, since under heavy tails the scores vary more than the
-    information says.
+    **The default start's cuts.** With neither ``warm_rows`` nor
+    ``warm_span`` given, the start reads the conservative
+    Bollerslev-Wooldridge sandwich standard errors and holds them to
+    ``max_se ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076``, ``SE(ln(α + δ γ)) ≤ 1 /
+    Φ⁻¹(0.95) ≈ 0.608`` and ``SE(ln(1 - P)) ≤ 2``: half the ``α = 0.001``
+    cut a parameter's own estimate is read at, because the start is the
+    point the recursion steps from, and the sandwich because under heavy
+    tails the scores vary more than the information says. ``garch``'s
+    default start, held to the plain cuts, left its online estimate two to
+    seven times as far from the batch fit at 10,000 and 100,000 rows. A
+    given ``warm_rows`` keeps the plain cuts, so a short half-life, whose
+    buffer's evidence stops growing, can still start.
     """
     model: dict[str, Any] = {"type": "dcc"}
     # Each absent when not given, as the Rust spec leaves it out, so a bank

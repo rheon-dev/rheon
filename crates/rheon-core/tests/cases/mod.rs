@@ -5153,6 +5153,7 @@ pub fn all() -> Vec<Case> {
                 }),
                 warm_rows: default_dcc_warm_rows(2, false),
                 // the correlation's start as the default spec builds it too
+                adaptive_start: true,
                 ..dcc_cfg(2, false, None)
             })
             .unwrap(),
@@ -5970,6 +5971,7 @@ fn dcc_cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
         warm_span: None,
         min_weight: 0.0,
         max_state_bytes: None,
+        adaptive_start: false,
     }
 }
 
