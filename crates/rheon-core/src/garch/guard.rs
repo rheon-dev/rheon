@@ -8,9 +8,11 @@
 //! out, while the mean of `ln |μ_t|` over the rows -- the recursion's
 //! Lyapunov exponent -- is below 0. The guard holds:
 //!
-//! - the box `α ≥ |γ|`, `α ≤ 1`, `0 ≤ β ≤ 1 − 10⁻⁴` (the set the step is
-//!   projected onto, [`super::fit::egarch_set`]);
-//! - the variance within `arch`'s bounds ([`super::filter`]);
+//! - the box `0 ≤ α ≤ 1`, `|γ| ≤ 1`, `0 ≤ β ≤ 1 − 10⁻⁴` (the set the step
+//!   is projected onto, [`super::fit::egarch_set`]), which does not hold the
+//!   news curve `α |z| + γ z` above 0: the exponent below is the condition,
+//!   and a process whose leverage passes its magnitude contracts;
+//! - the variance within its bounds ([`super::filter`]);
 //! - the mean of `ln |μ_t|` below 0, at the parameters as they stand, over
 //!   the standardized residuals the filter has met: their distribution is
 //!   kept as weighted counts in [`BINS`] bins of `z` over `[−8, 8]` (a
@@ -23,7 +25,8 @@
 //!   step the other taken.
 //!
 //! The guard keeps the running filter contracting, and agrees with `arch`'s
-//! fit wherever that fit's own filter contracts; it carries no proof that
+//! fit wherever that fit's own filter contracts and lies in the box (`arch`
+//! bounds `α`, `γ` and `β` no tighter); it carries no proof that
 //! the estimate it guards is consistent. (Wintenberger's (2013) stable
 //! likelihood, which has one, bounds the recursion at the smallest
 //! variance it can reach, and so excludes persistent processes, `β` near 1,

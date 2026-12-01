@@ -166,7 +166,11 @@ fn garch_3_a_cut_from_a_broken_point_keeps_the_filter_contracting() {
             mean_log_mu(&to, &counts)
         );
         // still in the box
-        assert!(got[1] >= got[2].abs() && got[1] <= 1.0 && (0.0..1.0).contains(&got[3]));
+        assert!(
+            (0.0..=1.0).contains(&got[1])
+                && got[2].abs() <= 1.0
+                && (0.0..1.0).contains(&got[3])
+        );
     }
 }
 
@@ -878,7 +882,8 @@ fn garch_12_the_shock_weights_bounds_are_made_exact() {
             GarchVol::Egarch,
             vec![0.01, 0.15, -0.08, 0.97],
             vec![0.01, -0.1, 0.3, -0.2],
-            |y: &[f64]| y[1] == 0.0 && y[2] == 0.0 && y[3] == 0.0,
+            // `γ` is held to `|γ| ≤ 1` alone, not to `α` (review 584, M3-5)
+            |y: &[f64]| y[1] == 0.0 && y[2] == 0.3 && y[3] == 0.0,
         ),
     ] {
         let mut y = inside.clone();

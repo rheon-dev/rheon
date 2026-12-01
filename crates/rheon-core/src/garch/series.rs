@@ -608,8 +608,8 @@ fn project(set: &HalfSpaces, prop: &[f64], hm: &[f64], kc: usize) -> (Vec<f64>, 
 /// 0 sum), `β ≥ 0` and `α + γ/2 + β ≤ 1 − 10⁻⁴`; FIGARCH's `φ ≥ 0`, `0 ≤ d
 /// ≤ 1 − 10⁻⁴`, `2φ + d ≤ 1` and `0 ≤ β ≤ φ + d`, whose weights' own
 /// rounding the filter takes care of ([`super::filter`]). EGARCH's
-/// variance is an exponential; its box, `|γ| ≤ α ≤ 1` and `0 ≤ β ≤ 1 −
-/// 10⁻⁴`, is made exact too, as the guard reads it.
+/// variance is an exponential; its box, `0 ≤ α ≤ 1`, `|γ| ≤ 1` and `0 ≤ β
+/// ≤ 1 − 10⁻⁴`, is made exact too, as the guard reads it.
 ///
 /// GARCH's and GJR's bound on the sum, which keeps the process stationary
 /// with a margin of `10⁻⁴`, is held to the projection's own tolerance
@@ -661,10 +661,10 @@ pub(super) fn exact(vol: GarchVol, y: &mut [f64], floor: f64) {
             y[3] = y[3].clamp(0.0, y[1] + y[2]);
         }
         GarchVol::Egarch => {
-            // the box alone, which the guard reads: `|γ| ≤ α ≤ 1`, `0 ≤ β ≤
-            // 1 − 10⁻⁴`
+            // the box alone, which the guard reads: `0 ≤ α ≤ 1`, `|γ| ≤ 1`,
+            // `0 ≤ β ≤ 1 − 10⁻⁴`
             y[1] = y[1].clamp(0.0, 1.0);
-            y[2] = y[2].clamp(-y[1], y[1]);
+            y[2] = y[2].clamp(-1.0, 1.0);
             y[3] = y[3].clamp(0.0, 1.0 - super::fit::MARGIN);
         }
     }

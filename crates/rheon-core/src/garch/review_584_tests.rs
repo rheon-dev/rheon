@@ -183,3 +183,24 @@ fn m3_1_egarch_online_through_zeros_is_equivariant_in_the_units() {
         }
     }
 }
+
+/// M3-5: EGARCH's set no longer holds the news curve `α |z| + γ z` above 0.
+/// A leverage term larger than the magnitude term (a positive return lowers
+/// the variance) is Nelson's model and `arch`'s, and its filter contracts:
+/// the guard's Lyapunov exponent is below 0 at `(α, γ, β) = (0.10, −0.15,
+/// 0.97)`. Held to `α ≥ |γ|`, the fit sat on that face for good, `α + γ =
+/// 0`, its variance off the process's after every positive return.
+#[test]
+fn m3_5_an_egarch_whose_leverage_passes_its_magnitude_is_fitted_off_the_old_face() {
+    let c = GarchCfg {
+        warm_rows: 6000,
+        ..one(GarchVol::Egarch, GarchDist::Normal)
+    };
+    let ys = egarch_series([0.10, -0.15, 0.97], 1e-4, 6000, 11);
+    let mut m = Garch::new(c).unwrap();
+    run1(&mut m, &ys);
+    assert!(m.started()[0], "{:?}", m.start_report());
+    let th = &m.coefficients()[0];
+    assert!(th[1] + th[2] < -0.02, "α + γ = {}: {th:?}", th[1] + th[2]);
+    assert!(m.invertibility()[0] < 0.0);
+}

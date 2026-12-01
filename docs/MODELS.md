@@ -4377,14 +4377,19 @@ tells apart, such as `α + β` near 1; in `H`'s metric it is. A t's `ν` is
 stepped as `ln(ν − 2)`, so no step crosses 2.
 
 **EGARCH's guard keeps the filter that runs contracting.** Its set holds
-`α ≥ |γ|` and `α ≤ 1`; its variance stays within a factor of `10⁶` of the
-0.94-weighted mean square, as `arch`'s does; and the mean of `ln |β − (α |z|
-+ γ z)/2|` over the standardized residuals the filter has met, the
-recursion's Lyapunov exponent, is held below 0 at the parameters as they
-stand, a step that would break it cut back along the step to where it
-holds. While it holds, the filter forgets its start and a small error in it
-dies out. It agrees with `arch` wherever `arch`'s own filter contracts, and
-carries no proof that the estimate it guards is consistent. The guard with
+`0 ≤ α ≤ 1`, `|γ| ≤ 1` and `0 ≤ β < 1`. Its variance stays at least `10⁻⁶`
+of the 0.94-weighted mean square and at most `10⁶` times the larger of that
+and the running mean square, above which it grows only logarithmically, in
+the returns' own units, so a run of zero returns never binds it. And the
+mean of `ln |β − (α |z| + γ z)/2|` over the standardized residuals the
+filter has met, the recursion's Lyapunov exponent, is held below 0 at the
+parameters as they stand, a step that would break it cut back along the
+step to where it holds. While it holds, the filter forgets its start and a
+small error in it dies out. That exponent is the condition: a news curve
+that dips below 0, `|γ| > α`, where a positive return lowers the variance,
+meets it, as in Nelson's model and `arch`'s. Where `arch`'s fit lies in that
+box and its filter contracts, the two agree; the guard carries no proof that
+the estimate it guards is consistent. The guard with
 such a proof, Wintenberger's stable likelihood, bounds the recursion at the
 smallest variance it can reach. So it excludes persistent processes (`β`
 near 1) whose filter does contract.

@@ -117,19 +117,24 @@ pub(super) fn ab_set() -> HalfSpaces {
 }
 
 /// EGARCH's box, the set its start's fit and every step are projected
-/// onto, `θ = (ω, α, γ, β)`: `α ≥ |γ|` (the news term is never negative),
-/// `α ≤ 1`, `0 ≤ β ≤ 1 − 10⁻⁴`; `ω` free. The rest of its guard, the
-/// filter's running Lyapunov exponent, is [`super::guard`]'s.
+/// onto, `θ = (ω, α, γ, β)`: `0 ≤ α ≤ 1`, `|γ| ≤ 1`, `0 ≤ β ≤ 1 − 10⁻⁴`;
+/// `ω` free. The condition the filter needs, its running Lyapunov exponent
+/// below 0, is [`super::guard`]'s. The news curve `α |z| + γ z` may dip
+/// below 0 (a positive return lowering the variance, where `|γ| > α`), as
+/// in Nelson's model and `arch`'s: the guard, not the box, keeps such a
+/// filter contracting, and holding `α ≥ |γ|` as well put a fit of a
+/// leverage-dominated series on that face for good (review 584, M3-5).
 pub(super) fn egarch_set() -> HalfSpaces {
     HalfSpaces {
         a: vec![
-            0.0, 1.0, -1.0, 0.0, //
-            0.0, 1.0, 1.0, 0.0, //
+            0.0, 1.0, 0.0, 0.0, //
             0.0, -1.0, 0.0, 0.0, //
+            0.0, 0.0, 1.0, 0.0, //
+            0.0, 0.0, -1.0, 0.0, //
             0.0, 0.0, 0.0, 1.0, //
             0.0, 0.0, 0.0, -1.0,
         ],
-        b: vec![0.0, 0.0, -1.0, 0.0, -(1.0 - MARGIN)],
+        b: vec![0.0, -1.0, -1.0, -1.0, 0.0, -(1.0 - MARGIN)],
         n: 4,
     }
 }

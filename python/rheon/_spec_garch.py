@@ -265,16 +265,22 @@ def garch(
     ``Proj_H`` projects onto the process's admissible set, ``arch``'s with
     the persistence at most ``1 - 1e-4``, in ``H``'s own metric. A t's
     ``ν`` is stepped as ``ln(ν - 2)``, so no step crosses 2. EGARCH's guard
-    keeps the filter that runs contracting: ``α ≥ |γ|`` and ``α ≤ 1``, its
-    variance within a factor ``1e6`` of the 0.94-weighted mean square, as
-    ``arch``'s is, and the mean of ``ln |β - (α |z| + γ z)/2|`` over the
-    residuals the filter has met held below 0, a step that would break it
-    cut back along the step. It agrees with ``arch`` wherever ``arch``'s own
-    filter contracts, and carries no proof that the estimate it guards is
-    consistent. The state is ``8 * (2k + m + n(n + 1)/2 + 9)`` bytes a target
-    for ``k`` process parameters, ``m`` shape parameters and ``n`` stepped
-    coordinates, EGARCH's 512 bytes of bins beside them, plus FIGARCH's
-    ring, ``8 M``, whatever the stream's length.
+    keeps the filter that runs contracting: ``0 ≤ α ≤ 1``, ``|γ| ≤ 1`` and
+    ``0 ≤ β < 1``; its variance at least ``1e-6`` of the 0.94-weighted mean
+    square and at most ``1e6`` times the larger of that and the running mean
+    square, above which it grows only logarithmically, in the returns' own
+    units; and the mean of ``ln |β - (α |z| + γ z)/2|`` over the residuals
+    the filter has met held below 0, a step that would break it cut back
+    along the step. That mean is the condition the filter needs: a news
+    curve that dips below 0 (``|γ| > α``, a positive return lowering the
+    variance) meets it, as in Nelson's model and ``arch``'s. Where
+    ``arch``'s fit lies in that box and its filter contracts, the two agree;
+    the guard carries no proof that the estimate it guards is consistent.
+    The state is ``8 * (2k + q + m + n(n + 1)/2 + 9)`` bytes a target for
+    ``k`` parameters in the variance equation, ``q`` of them inputs' (their
+    running mean), ``m`` shape parameters and ``n`` stepped coordinates,
+    EGARCH's 512 bytes of bins beside them, plus FIGARCH's ring, ``8 M``,
+    whatever the stream's length.
 
     .. rubric:: Example
 

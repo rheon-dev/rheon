@@ -75,15 +75,18 @@
 //! **EGARCH** has no sign constraints in `arch`, and its likelihood is
 //! defined only where the inverted recursion is stable. Its guard
 //! (`garch::guard`) keeps the filter that runs contracting: its steps and
-//! its start are projected onto `α ≥ |γ|` (the news term never negative),
-//! `α ≤ 1` and `0 ≤ β ≤ 1 − 10⁻⁴`; its variance is held within `arch`'s
-//! bounds, a factor `10⁶` either side of the 0.94-weighted mean of `e²`;
-//! and the mean of `ln |β − (α |z| + γ z)/2|` over the standardized
+//! its start are projected onto `0 ≤ α ≤ 1`, `|γ| ≤ 1` and `0 ≤ β ≤ 1 −
+//! 10⁻⁴`; its variance is held at least `10⁻⁶` of the 0.94-weighted mean
+//! `m` of `e²` and at most `hi = 10⁶ max(m, v̄)`, `v̄` the running mean
+//! square, above which it grows as `hi (1 + ln(s/hi))`, in the returns' own
+//! units; and the mean of `ln |β − (α |z| + γ z)/2|` over the standardized
 //! residuals the filter has met, the recursion's Lyapunov exponent, read at
 //! the parameters as they stand from 64 bins of `z`, is held below 0, a
-//! step that would break it cut back along the step to where it holds. It
-//! agrees with `arch` wherever `arch`'s own filter contracts, and carries no
-//! proof that the estimate it guards is consistent.
+//! step that would break it cut back along the step to where it holds.
+//! That exponent is the condition; the news curve `α |z| + γ z` may dip
+//! below 0 (`|γ| > α`), as in Nelson's model and `arch`'s. Where `arch`'s fit
+//! lies in the box and its filter contracts, the two agree; the guard
+//! carries no proof that the estimate it guards is consistent.
 //!
 //! **Variance targeting** (`variance_targeting`, `garch` with normal
 //! innovations): `ω = v̄ (1 − α − β)`, `v̄` the running mean of `e²`, and

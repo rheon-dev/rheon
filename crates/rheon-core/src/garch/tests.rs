@@ -539,8 +539,8 @@ fn a_free_omega_finds_the_level_from_a_wrong_start() {
     );
 }
 
-/// EGARCH's steps keep `α ≥ |γ|` and `α ≤ 1` on every row after the start,
-/// through a wild row, and its variance a number.
+/// EGARCH's steps keep its box, `0 ≤ α ≤ 1` and `|γ| ≤ 1`, on every row
+/// after the start, through a wild row, and its variance a number.
 #[test]
 fn egarch_stays_invertible() {
     let c = cfg(GarchVol::Egarch, GarchDist::Normal);
@@ -552,7 +552,7 @@ fn egarch_stays_invertible() {
         if t >= 500 {
             let th = &m.coefficients()[0];
             assert!(
-                th[1] >= th[2].abs() - 1e-12 && th[1] <= 1.0 + 1e-12,
+                th[1] >= 0.0 && th[1] <= 1.0 + 1e-12 && th[2].abs() <= 1.0 + 1e-12,
                 "{t}: {th:?}"
             );
         }
