@@ -31,6 +31,66 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`kalman`'s noise estimate is the model's noise, and a weight is a
+  precision at the stream's own scale** (PLAN 584 M1-2, M1-4). The noise
+  `σ²` is the EW mean of each row's squared innovation over its own
+  predictive variance, `e² / (z' P⁻ z + 1/w)`, a row counting once (West
+  and Harrison §4.5's estimate of the scale), where it was the EW mean of
+  `w e²` over `w`: that read the noise too large by the mean leverage (1.16
+  times at 10 coefficients and `coef_half_life` 50, 1.85 at 20 and 20, on the
+  model's own truth) and, under a weight column, the noise of a row at the
+  mean weight where the gain reads a precision (the mean squared `mahal` was
+  50.7 for weights of 1 or 100, 1.65 for weights uniform on 0.3 to 3; 1.00
+  now). The drift `coef_half_life` derives and the prior `p0` are measured at
+  the stream's weight scale, the EW mean weight of the rows a covariance took,
+  so a weight column times a constant moves no prediction and a step in the
+  truth is half learned in the same rows at any constant weight (51 at
+  `coef_half_life` 50, where it took 501, 26 and 6 at weights 0.01, 4 and
+  100). The prior is sized on the first row that observes the target, at its
+  weight. `pred_var`, the forecasts' variances and `error_inflation` read the
+  noise of a row at that scale. Without a weight column only the estimate
+  moves. The state keeps each target's EW row count (8 bytes a target). A
+  state saved before goes on as it was fitted. Moves: `kalman.pred_*` and
+  `kalman.coef` under a weight column whose mean is not 1 or an explicit `q`,
+  `kalman.sigma_*`, `kalman.se_coef`, `kalman.pred_var_*`,
+  `kalman.forecast_var_*`, `kalman.loglik_*`, `kalman.mahal_*`,
+  `kalman.smoothed_se_coef`, `kalman.error_inflation_*`.
+- **`kalman`'s EKF and UKF start the level from the first observation and
+  take the iterated step** (PLAN 584 M1-1). The intercept's prior is diffuse,
+  as the linear filter's is: the first observation sets the index to `g(μ₀)`,
+  `μ₀ = y` inside the link's domain (a zero count or a 0/1 outcome reads the
+  Jeffreys posterior mean given it), with the variance of that reading. Each
+  update solves the row's posterior along `P z` by Fisher scoring to its
+  rounding, with a line search that never leaves the link's domain (the
+  iterated EKF, whose first step is the EKF's); the UKF's step stands where it
+  keeps to the domain and the row's posterior finds it no less likely than the
+  prior's. From a start of 0 (or 1) with one linearized step, counts of mean
+  50 first predicted 4.4e10, counts of mean 1,000 sat at the clip's 1.07e13 for
+  497 rows, and under the inverse link any first Gamma target above 3 left the
+  filter with no mean for good (884 of 1,000 streams at a mean of 5). A row
+  whose prior index has no mean withholds its prediction as `not_identified`
+  and still teaches the filter. `coef_prior`'s intercept is not read by a
+  nonlinear filter (its level is diffuse). Moves: every `kalman` field under
+  `filter="ekf"` or `"ukf"`.
+- **`filter="ekf"` or `"ukf"` with `family="gaussian"` and `link="identity"`
+  is refused** (PLAN 584 M1-9): the observation is linear, so
+  `filter="linear"` is exact; the two reached it through a third copy of the
+  linear recursion. `loglik` and `mahal` on a row only scored are read off the
+  step itself, on a copy of the state, so they equal the learned row's to the
+  bit by construction.
+- **`kalman`'s `coef_prior` under `standardize` is the caller's prior**
+  (PLAN 584 M1-3): a slope's prior acts on its raw feature until the feature's
+  scale is usable, and is then carried into the standardized coordinates with
+  the intercept taking `c_i m_i`. The intercept was placed in the centred
+  coordinates as if they were the caller's: on a feature of mean 10 with a
+  prior slope of 2 and `obs_var`, the prediction was 17.2 off at the first
+  row and 1.5 off 1,000 rows on. Moves: `kalman.*` with `coef_prior` and
+  `standardize=True` (the default), where the intercept's prior is proper
+  (`obs_var`) or a slope's prior is not 0.
+- **`rp.spec.kalman` warns at the call when `p0` is past half the doubles'
+  digits in the covariance form** (PLAN 584 M1-10), naming
+  `covariance_form="square_root"`.
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
@@ -1680,6 +1740,10 @@ model that only the new build has is listed as an addition and passes.
 
 ### Fixed
 
+- **A `kalman` state with a smoother round-trips through the positional
+  msgpack encoding** (PLAN 584 M1-8): the smoother's hand-off label, skipped
+  in the middle of its struct, left the next field's number in its slot. It is
+  never written now; no byte of a named state file moves.
 - **The incomplete beta and gamma functions in the deep tail** (PLAN 558).
   `betainc`, `gammainc` and `gammaincc` now compute with the core's own
   series and continued fractions on `libm`, in place of the earlier ones,
@@ -3628,6 +3692,19 @@ model that only the new build has is listed as an addition and passes.
 
 ### Tests and documents
 
+- `kalman` (PLAN 584 M1-5, M1-6, M1-7, M1-12, M1-13): `loglik` and `mahal`
+  with the noise learned against statsmodels' exact-diffuse Kalman filter, and
+  calibrated under the model at 10 and 20 coefficients and under a weight
+  column; the forecasts' mean, integral and variance in the default form
+  (standardized, learned noise, per-slot reversion with the intercept's
+  coupling) against the reference filter in the current coordinates, and the
+  integral against scipy's quadrature; the nonlinear filters on counts of mean
+  50 and 1,000, Gamma amounts of mean 100 and the inverse link at mean 5,
+  against statsmodels' GLM fit; filterpy's EKF and UKF oracles start the level
+  and iterate as the filters do. Frozen state fixtures for the forecasts'
+  spans and the calibrated noise; the compact-encoding tripwire runs a
+  smoother. The module doc says which zero-weight rows reach the model's step.
+  `smooth_lag` stays a count of observations; why is filed with the spans.
 - `glm`'s docstring and the models guide say what `max_step=1` does after
   the refit, which by default caps nothing (PLAN 584-tr, review item 2a): it
   bounds each row's influence, binding only on a target about 17 or more
@@ -3669,6 +3746,15 @@ model that only the new build has is listed as an addition and passes.
 
 ### Performance
 
+- **`kalman`'s nonlinear filters take the iterated step, and the linear
+  filter keeps the weight scale** (PLAN 584 M1-1, M1-2, M1-4): measured on
+  arm64 through `Kalman::step_into` (best of 9, three interleaved runs), the
+  EKF on Poisson counts takes 129 to 259 ns a row at 5 features and 401 to 545
+  at 20 (about four Fisher steps a row, each a mean and a deviance); the UKF's
+  guard 168 to 210 and 436 to 516 (scalar index), 262 to 320 and 1,668 to
+  1,826 (Merwe); the linear filter in the spec's form 112 to 120 and 348 to
+  360. The price of a filter that does not run to the clip or die under the
+  inverse link, and of a noise estimate that is the model's.
 - **Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and
   a windowed `ewm_mean` or `ewm_sum` take 9% to 31% fewer instructions a
   row.** `ewridge`'s solve keeps its rarer paths (the evidence, a prior,
