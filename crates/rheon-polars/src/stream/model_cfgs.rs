@@ -2284,19 +2284,12 @@ pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg,
     else {
         return Err(not_a(spec, "dist_fit_cfg", "dist_fit"));
     };
-    let family = match family.as_deref().unwrap_or("normal") {
-        "normal" => rheon_core::DistFamily::Normal,
-        "t" => rheon_core::DistFamily::StudentT,
-        "skewt" => rheon_core::DistFamily::SkewT,
-        "ged" => rheon_core::DistFamily::Ged,
-        "johnsonsu" => rheon_core::DistFamily::JohnsonSu,
-        "nig" => rheon_core::DistFamily::Nig,
-        other => {
-            return Err(format!(
-                "dist_fit: family must be \"normal\", \"t\", \"skewt\", \"ged\", \"johnsonsu\" or \
-                 \"nig\", but it is {other:?}. Use one of those words."
-            ));
-        }
+    let name = family.as_deref().unwrap_or("normal");
+    let Some(family) = rheon_core::DistFamily::from_name(name) else {
+        return Err(format!(
+            "dist_fit: family must be \"normal\", \"t\", \"skewt\", \"ged\", \"johnsonsu\" or \
+             \"nig\", but it is {name:?}. Use one of those words."
+        ));
     };
     let cfg = rheon_core::DistFitCfg {
         n_targets: spec.m(),
@@ -2306,6 +2299,7 @@ pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg,
         quantiles: quantiles.clone().unwrap_or_default(),
         es_levels: es_levels.clone().unwrap_or_default(),
         floc: *floc,
+        max_state_bytes: spec.max_state_bytes,
     };
     cfg.validate()?;
     Ok(cfg)

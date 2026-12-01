@@ -5820,7 +5820,7 @@ fn dist_fit_log_score_golden() {
 
 #[test]
 fn dist_fit_t_golden() {
-    // Student's t: slot 1 is the scale, which reads the moment start and
+    // Student's t: slot 1 is the scale, which reads the start's maximum and
     // each row's Newton step on its log density; it reports from the row the
     // fit is converged, once the rows learned since the start hold half the
     // weight (the tail's slots wait for the tail to be told from the
@@ -5831,17 +5831,18 @@ fn dist_fit_t_golden() {
         ..dist_fit_model().cfg().clone()
     })
     .unwrap();
-    check(
-        "dist_fit_t",
-        &signature_of(&mut m, 1, false),
-        GOLDEN_DIST_FIT_T,
-    );
+    // The three reads are withheld on 60 rows at a half-life of 20; the
+    // fit's own scale after the last row, read whether or not it would be,
+    // pins its numbers.
+    let mut got = signature_of(&mut m, 1, false);
+    got.push(m.params(0).1);
+    check("dist_fit_t", &got, GOLDEN_DIST_FIT_T);
 }
 
 #[test]
 fn dist_fit_skewt_golden() {
-    // Hansen's skewed t: slot 1 is the scale, which reads the moment start
-    // and each row's Newton step on its log density; it reports from the row
+    // Hansen's skewed t: slot 1 is the scale, which reads the start's
+    // maximum and each row's Newton step on its log density; it reports from the row
     // the fit is converged, once the rows learned since the start hold half
     // the weight, which 60 rows do not reach: the three reads are withheld,
     // and the fit's own scale after the last row, read whether or not it
@@ -5860,6 +5861,87 @@ fn dist_fit_skewt_golden() {
     check("dist_fit_skewt", &got, GOLDEN_DIST_FIT_SKEWT);
 }
 
+/// A heavy, skewed stream a family fitted by likelihood starts on and
+/// reports from: 1,000 rows of `1 + 2 t₄ + 0.6 |t₄|` (a seeded LCG, the
+/// t's chi-square as a sum of four squared normals), unit weights, no
+/// decay. Reads the fit's shape slot (slot 2) and its 5% quantile (the
+/// first slot after the shape) at rows 300, 600 and 999.
+fn heavy_signature(family: DistFamily) -> Vec<f64> {
+    let mut m = DistFit::new(DistFitCfg {
+        family,
+        decay: Decay::Halflife(f64::INFINITY),
+        min_weight: 0.0,
+        ..dist_fit_model().cfg().clone()
+    })
+    .unwrap();
+    let shape = m.cfg().shape_slots();
+    let mut s = 0x2545_f491_4f6c_dd1du64;
+    let mut u = || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    let mut normal = || libm::sqrt(-2.0 * libm::log(u())) * libm::cos(std::f64::consts::TAU * u());
+    let mut out = Vec::new();
+    for i in 0..1_000 {
+        let z = normal();
+        let chi: f64 = (0..4).map(|_| normal().powi(2)).sum();
+        let t = z / libm::sqrt(chi / 4.0);
+        let step = m.step(&[], &[Some(1.0 + 2.0 * t + 0.6 * t.abs())], 1.0, 1.0);
+        if matches!(i, 300 | 600 | 999) {
+            out.push(step.pred[2]);
+            out.push(step.pred[2 + shape]);
+        }
+    }
+    out
+}
+
+#[test]
+fn dist_fit_ged_golden() {
+    check(
+        "dist_fit_ged",
+        &heavy_signature(DistFamily::Ged),
+        GOLDEN_DIST_FIT_GED,
+    );
+}
+
+#[test]
+fn dist_fit_johnsonsu_golden() {
+    check(
+        "dist_fit_johnsonsu",
+        &heavy_signature(DistFamily::JohnsonSu),
+        GOLDEN_DIST_FIT_JOHNSONSU,
+    );
+}
+
+#[test]
+fn dist_fit_nig_golden() {
+    check(
+        "dist_fit_nig",
+        &heavy_signature(DistFamily::Nig),
+        GOLDEN_DIST_FIT_NIG,
+    );
+}
+
+#[test]
+fn dist_fit_t_heavy_golden() {
+    check(
+        "dist_fit_t_heavy",
+        &heavy_signature(DistFamily::StudentT),
+        GOLDEN_DIST_FIT_T_HEAVY,
+    );
+}
+
+#[test]
+fn dist_fit_skewt_heavy_golden() {
+    check(
+        "dist_fit_skewt_heavy",
+        &heavy_signature(DistFamily::SkewT),
+        GOLDEN_DIST_FIT_SKEWT_HEAVY,
+    );
+}
+
 fn dist_fit_model() -> DistFit {
     {
         DistFit::new(DistFitCfg {
@@ -5870,6 +5952,7 @@ fn dist_fit_model() -> DistFit {
             quantiles: vec![0.05, 0.95],
             es_levels: vec![0.05],
             floc: None,
+            max_state_bytes: None,
         })
         .unwrap()
     }
@@ -5878,8 +5961,48 @@ fn dist_fit_model() -> DistFit {
 const GOLDEN_DIST_FIT: &[f64] = &[0.36222178080062084, 0.9761973474842893, 0.3801994266194362];
 const GOLDEN_DIST_FIT_LOG_SCORE: &[f64] =
     &[-1.042467858404618, -2.9111721140088753, -0.9865599151673602];
-const GOLDEN_DIST_FIT_T: &[f64] = &[f64::NAN, f64::NAN, 0.9231340361574715];
-const GOLDEN_DIST_FIT_SKEWT: &[f64] = &[f64::NAN, f64::NAN, f64::NAN, 1.0385082843328073];
+const GOLDEN_DIST_FIT_T: &[f64] = &[f64::NAN, f64::NAN, f64::NAN, 0.9851148488990953];
+const GOLDEN_DIST_FIT_SKEWT: &[f64] = &[f64::NAN, f64::NAN, f64::NAN, 1.0565856006581877];
+const GOLDEN_DIST_FIT_GED: &[f64] = &[
+    f64::NAN,
+    f64::NAN,
+    0.8708671099825002,
+    -3.7205284242867,
+    0.8923893125080402,
+    -3.8968958256053186,
+];
+const GOLDEN_DIST_FIT_JOHNSONSU: &[f64] = &[
+    -0.7072698825113716,
+    -1.9810769231120247,
+    -0.6378480686604431,
+    -1.9024272495396046,
+    -0.6659934416674528,
+    -1.9545192764364683,
+];
+const GOLDEN_DIST_FIT_NIG: &[f64] = &[
+    0.9236638948619876,
+    -1.997009665761127,
+    0.8300566636482105,
+    -1.929181380518712,
+    0.8823491125890794,
+    -1.9887703606778508,
+];
+const GOLDEN_DIST_FIT_T_HEAVY: &[f64] = &[
+    3.0772295960535874,
+    -3.192772909549242,
+    3.2057690851046954,
+    -3.0033299155035964,
+    3.081055356065951,
+    -3.146601713229843,
+];
+const GOLDEN_DIST_FIT_SKEWT_HEAVY: &[f64] = &[
+    3.397605229922773,
+    -2.013339585474822,
+    3.422392635745975,
+    -1.9322328769599664,
+    3.444917986967665,
+    -1.9749604009956552,
+];
 const GOLDEN_GMM: &[f64] = &[
     -1.0729256327750933,
     -2.4835567358111557,

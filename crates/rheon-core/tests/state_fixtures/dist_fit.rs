@@ -4,7 +4,7 @@ pub const FIXTURE: crate::cases::Fixture = crate::cases::Fixture {
     name: "dist_fit",
     variant: "DistFit",
     schema: 72,
-    writer: "linux-x86_64",
+    writer: "macos-aarch64",
     state: "\
         82ae736368656d615f76657273696f6e48a56d6f64656c81a74469737446697483a363666787a96e5f74617267657473\
         02a666616d696c79a64e6f726d616ca5646563617981a848616c666c696665cb4034000000000000aa6d696e5f776569\

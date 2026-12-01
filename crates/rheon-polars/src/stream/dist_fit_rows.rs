@@ -32,25 +32,27 @@ pub const NORMAL_WITHHELD: [&str; 4] =
 /// their codes: [`NORMAL_WITHHELD`] under the normal, [`DIST_WITHHELD`]
 /// under the families fitted by likelihood.
 pub fn dist_withheld(family: rheon_core::DistFamily) -> &'static [&'static str] {
-    match family {
-        rheon_core::DistFamily::StudentT
-        | rheon_core::DistFamily::SkewT
-        | rheon_core::DistFamily::Ged
-        | rheon_core::DistFamily::JohnsonSu
-        | rheon_core::DistFamily::Nig => &DIST_WITHHELD,
-        _ => &NORMAL_WITHHELD,
+    if family.fitted_by_likelihood() {
+        &DIST_WITHHELD
+    } else {
+        &NORMAL_WITHHELD
     }
 }
 
 /// The reason's code in its family's list ([`dist_withheld`]), as the slot
-/// carries it; NaN, a null, while the target reports its fit whole.
+/// carries it; NaN, a null, while the target reports its fit whole. A
+/// reason the family's list lacks is a defect of this list, not a null: it
+/// stops the run rather than write a withheld row with no reason.
 fn code(names: &[&str], reason: Option<DistWithheld>) -> f64 {
     match reason {
         None => f64::NAN,
-        Some(r) => names
-            .iter()
-            .position(|n| *n == r.name())
-            .map_or(f64::NAN, |i| i as f64),
+        Some(r) => match names.iter().position(|n| *n == r.name()) {
+            Some(i) => i as f64,
+            None => panic!(
+                "dist_fit: the reason {:?} is not in its family's list {names:?}",
+                r.name()
+            ),
+        },
     }
 }
 
@@ -190,14 +192,29 @@ mod tests {
         }
         assert!(code(&DIST_WITHHELD, None).is_nan());
         // The normal's codes are its own list's: `infinite` follows its
-        // three, and the reasons it cannot name have none.
+        // three. A reason the list lacks is a defect of the list, which
+        // stops the run (the test below).
         assert_eq!(code(&NORMAL_WITHHELD, Some(DistWithheld::Infinite)), 3.0);
-        assert!(code(&NORMAL_WITHHELD, Some(DistWithheld::NotConverged)).is_nan());
         for (i, n) in NORMAL_WITHHELD.iter().enumerate() {
             assert_eq!(
                 code(&NORMAL_WITHHELD, all.into_iter().find(|r| r.name() == *n)),
                 i as f64
             );
         }
+        // Each family's list is the one `dist_withheld` gives it.
+        for f in rheon_core::DistFamily::ALL {
+            let want: &[&str] = if f.fitted_by_likelihood() {
+                &DIST_WITHHELD
+            } else {
+                &NORMAL_WITHHELD
+            };
+            assert_eq!(dist_withheld(f), want, "{f:?}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "is not in its family's list")]
+    fn a_reason_the_list_lacks_stops_the_run() {
+        code(&NORMAL_WITHHELD, Some(DistWithheld::NotConverged));
     }
 }

@@ -12,6 +12,7 @@ fn cfg(half_life: f64) -> DistFitCfg {
         quantiles: vec![0.01, 0.5, 0.95],
         es_levels: vec![0.05],
         floc: None,
+        max_state_bytes: None,
     }
 }
 
@@ -156,81 +157,68 @@ fn a_normal_stream_leaves_the_shape_unidentified() {
     assert!(identified <= 4, "{identified} of 20");
 }
 
-/// Before the start every slot is withheld with its reason; the start
-/// comes on the first row whose moments give a positive variance and pin
-/// the scale and the skew to a standard error of 1/4: about 35 rows of
-/// equal weight at a normal tail.
+/// The standard errors of `ln σ` and of `λ` at the fit `th` over `ys`
+/// (unit weights, decay `lam`), by `crate::oracle`'s LU on the expected
+/// information over every free coordinate (a coordinate at a bound its
+/// score pushes out of held), at the rows' Kish ratio.
+fn start_ses(ys: &[f64], lam: f64, th: &[f64; 4]) -> [f64; 2] {
+    let (g, h, w, w2) = exact(ys, lam, th);
+    let kappa = w2 / (w * w);
+    let free = free_at(th, &g, false);
+    let keep: Vec<usize> = (0..4).filter(|&k| free[k]).collect();
+    let hf = full(&h);
+    let m: Vec<f64> = keep
+        .iter()
+        .flat_map(|&i| keep.iter().map(move |&j| hf[i][j] / w))
+        .collect();
+    let v = 1.0 - 2.0 * th[2];
+    [[0.0, 1.0, 1.0 / v, 0.0], [0.0, 0.0, 0.0, 1.0]].map(|a| {
+        let e: Vec<f64> = keep.iter().map(|&k| a[k]).collect();
+        let x = crate::oracle::solve(&m, &e);
+        (e.iter().zip(&x).map(|(a, b)| a * b).sum::<f64>() * kappa).sqrt()
+    })
+}
+
+/// Before the start every slot is withheld with its reason. The start is
+/// the maximum of the buffered rows' weighted likelihood, taken on the first
+/// row at which its own information pins `ln σ` and `λ` to standard errors
+/// of 1/4: a stationary point of the rows learned there, both errors at
+/// most 1/4, and the maximum the row before it not yet pinned.
 #[test]
 fn the_start_waits_for_a_variance_and_its_precision() {
     let mut m = DistFit::new(cfg(f64::INFINITY)).unwrap();
     assert_eq!(m.withheld(0), Some(DistWithheld::NoWeight));
-    m.step(&[], &[Some(1.0)], 1.0, 1.0);
-    m.step(&[], &[Some(1.0)], 1.0, 1.0);
-    assert_eq!(m.withheld(0), Some(DistWithheld::DegenerateVariance));
-    let ys = rows(200, 3, 6, 0.2, 1.0, 1.0);
-    let mut n = 2;
+    let ys = rows(400, 3, 6, 0.2, 1.0, 1.0);
+    let mut n = 0;
+    let mut before = m.skewt[0].clone();
     while !m.skewt[0].started() {
+        before = m.skewt[0].clone();
         let s = m.step(&[], &[Some(ys[n])], 1.0, 1.0);
         n += 1;
         if !m.skewt[0].started() {
-            assert_eq!(m.withheld(0), Some(DistWithheld::NotConverged), "{n}");
             assert!(s.pred.iter().all(|v| v.is_nan()));
+            assert_ne!(m.withheld(0), None, "{n}");
         }
     }
-    assert!((25..60).contains(&n), "{n}");
-    let (loc, scale) = (m.fit[0].mean(0), m.fit[0].var(0).sqrt());
-    let (l, s) = m.params(0);
-    assert!((l - loc).abs() < 1e-15 && (s - scale).abs() < 1e-15 * scale);
-}
-
-/// The moment start against its definition on a skewed, heavy-tailed
-/// stream: the weighted mean and standard deviation, the tail from the
-/// weighted kurtosis as the t's, and no skew, written out longhand.
-#[test]
-fn the_moment_start_is_its_definition() {
-    for floc in [None, Some(0.3)] {
-        let ys = rows(60, 9, 7, 0.4, 0.5, 1.0);
-        let mut t = SkewTFit::new();
-        let mut f = EwDiag::new(1);
-        let lam = 0.97;
-        let shift = floc.unwrap_or(0.0);
-        for (i, &y) in ys.iter().enumerate() {
-            let w = 0.5 + (i % 3) as f64;
-            t.decay(lam);
-            t.learn_moments(&f, y - shift, lam, w);
-            f.update_one(y - shift, lam, w);
-        }
-        assert!(t.try_start(&f, floc));
-        let n = ys.len();
-        let om: Vec<f64> = (0..n)
-            .map(|i| (0.5 + (i % 3) as f64) * lam.powi((n - 1 - i) as i32))
-            .collect();
-        let w: f64 = om.iter().sum();
-        let c = floc.unwrap_or_else(|| om.iter().zip(&ys).map(|(o, y)| o * y).sum::<f64>() / w);
-        let mom = |p: i32| {
-            om.iter()
-                .zip(&ys)
-                .map(|(o, y)| o * (y - c).powi(p))
-                .sum::<f64>()
-                / w
-        };
-        let kurt = mom(4) / mom(2).powi(2) - 3.0;
-        let eta = if kurt > 0.0 {
-            kurt / (4.0 * kurt + 6.0)
-        } else {
-            0.0
-        };
-        let th = t.theta().unwrap();
-        assert!((th[0] - c).abs() < 1e-13, "{floc:?}");
-        // the stepped scale is the kernel's, the standard deviation times
-        // √(1 − 2η)
-        let sd = libm::exp(th[1]) / (1.0 - 2.0 * th[2]).sqrt();
-        assert!((sd - mom(2).sqrt()).abs() < 1e-12, "{floc:?}");
-        assert!((th[2] - eta).abs() < 1e-12, "{floc:?}: {} {eta}", th[2]);
-        assert_eq!(th[3], 0.0);
-        let w2: f64 = om.iter().map(|o| o * o).sum();
-        assert!((t.w2 - w2).abs() < 1e-12 * w2);
+    let th = theta(&m);
+    let (g, h, _, _) = exact(&ys[..n], 1.0, &th);
+    let step = chol_solve(&full(&h), &g, free_at(&th, &g, false)).unwrap();
+    // at its maximum: the gain under 10⁻⁶ nats at the Kish count
+    assert!(0.5 * dot(&step, &g) <= 1e-6, "{}", dot(&step, &g));
+    assert!(start_ses(&ys[..n], 1.0, &th).iter().all(|e| *e <= 0.25));
+    let mut b = before.start.clone();
+    assert!(b.fit(&SkewTLikelihood, None).is_none());
+    // the row before, a standard error over 1/4 or the start's 95% region
+    // past the trust radius
+    if b.cand.len() == 4 {
+        let th0: [f64; 4] = std::array::from_fn(|k| b.cand[k]);
+        let ses = start_ses(&ys[..n - 1], 1.0, &th0);
+        let (g0, _, _, _) = exact(&ys[..n - 1], 1.0, &th0);
+        let p = free_at(&th0, &g0, false).iter().filter(|f| **f).count();
+        let wide = CHI2_95[p - 1] / (n - 1) as f64 > crate::dist_fit::trusted::TRUST_RADIUS2;
+        assert!(ses.iter().any(|e| *e > 0.25) || wide, "{ses:?}");
     }
+    assert_eq!(m.skewt[0].start, Start::default());
 }
 
 fn cfg2(floc: Option<f64>) -> DistFitCfg {
@@ -269,6 +257,7 @@ fn every_output_is_out_of_sample_and_its_definition() {
         for (y, d, w) in stream(600, 3) {
             let before = m.predict_with(&[], &y, d);
             let reasons: Vec<_> = (0..2).map(|j| m.withheld(j)).collect();
+            let normals: Vec<_> = (0..2).map(|j| m.normal_params(j)).collect();
             let params: Vec<_> = (0..2)
                 .map(|j| (m.params(j), m.df(j), m.lambda(j)))
                 .collect();
@@ -307,7 +296,9 @@ fn every_output_is_out_of_sample_and_its_definition() {
                     }
                     Some(DistWithheld::ShapeUnidentified) => {
                         seen[1] += 1;
-                        assert_eq!(slots[..2], [params[j].0.0, params[j].0.1]);
+                        // the normal's fit, which the shape cannot be told from
+                        let (nl, ns) = normals[j];
+                        assert_eq!(slots[..2], [nl, ns]);
                         assert!(slots[2..].iter().all(|v| v.is_nan()));
                     }
                     Some(_) => {
@@ -317,10 +308,10 @@ fn every_output_is_out_of_sample_and_its_definition() {
                 }
             }
         }
-        // Each reason read on several rows: `shape_unidentified` on 10 under
-        // the fixed location, between the trusted share's return and the
-        // skew's identification.
-        assert!(seen.iter().all(|n| *n > 5), "{floc:?}: {seen:?}");
+        // A reported fit and a withheld one each read on several rows (from
+        // its maximum's start the skew is told from the normal's as soon as
+        // the fit reports).
+        assert!(seen[0] > 5 && seen[2] > 5, "{floc:?}: {seen:?}");
     }
 }
 
@@ -368,12 +359,10 @@ fn a_zero_weight_row_learns_nothing() {
         let lam = cfg2(None).decay.factor(2.0);
         for j in 0..2 {
             assert_eq!(a.skewt[j].theta(), m.skewt[j].theta());
-            assert_eq!(a.skewt[j].c3.to_bits(), m.skewt[j].c3.to_bits());
-            assert_eq!(a.skewt[j].c4.to_bits(), m.skewt[j].c4.to_bits());
-            assert_eq!(
-                a.skewt[j].w2.to_bits(),
-                (m.skewt[j].w2 * (lam * lam)).to_bits()
-            );
+            assert_eq!(a.skewt[j].kappa.to_bits(), m.skewt[j].kappa.to_bits());
+            let mut aged = m.skewt[j].start.clone();
+            aged.decay(lam);
+            assert_eq!(a.skewt[j].start, aged);
             if let (Some(x), Some(y)) = (&a.skewt[j].fit, &m.skewt[j].fit) {
                 assert_eq!(x.anchor, y.anchor);
                 assert_eq!(x.w_t.to_bits(), (y.w_t * lam).to_bits());
@@ -520,7 +509,7 @@ fn the_trusted_share_must_be_at_least_a_half() {
 fn the_decrement_is_read_against_the_noise_bound_from_each_side() {
     let (m, w) = fitted(2000.0);
     let mut t = m.skewt[0].clone();
-    let w2 = t.w2;
+    let w2 = t.kappa * w * w;
     let st = t.fit.as_mut().unwrap();
     st.w_t = w;
     assert_eq!(free_at(&st.theta, &[0.0; 4], false), [true; 4]);
@@ -644,11 +633,12 @@ fn a_heavy_tail_does_not_collapse_the_scale() {
             (loc - 3.0).abs() < 0.2 && (scale - 1.0).abs() < 0.25,
             "{seed}: {loc} {scale}"
         );
-        // Measured 127 to 278 rows, the start's included, each stream's last
-        // re-anchor between rows 82 and 198 (29 to 66 under the surrogate the
-        // trusted-share guard replaced, which on Cauchy streams called fits
-        // converged beyond three times the noise bound).
-        assert!(not_converged < 400, "{seed}: {not_converged}");
+        // Measured 75 to 235 rows on seven streams, the start's buffer
+        // included, and 700 on the fifth, where the trusted sums read the
+        // fit as over its bound while the exact decrement was at a third to
+        // a half of it (rows 150 to 700): the guard's caution, not the fit's
+        // error.
+        assert!(not_converged < 720, "{seed}: {not_converged}");
         assert_eq!(m.withheld(0), None, "{seed}");
     }
 }

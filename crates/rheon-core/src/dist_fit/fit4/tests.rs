@@ -1,4 +1,4 @@
-use super::super::johnson_su::{self, JohnsonSu};
+use super::super::johnson_su::{self, JsuFree as Jsu};
 use super::super::nig::{self, NigFree as Nig};
 use super::*;
 use crate::EwDiag;
@@ -34,14 +34,25 @@ fn fit_rows<F: Family4>(rows: &[f64], floc: Option<f64>) -> (Fit4, EwDiag, Vec<S
         if g.started() {
             g.learn::<F>(v, 1.0, w_before, floc.is_some());
         } else {
-            g.try_start::<F>(&f, floc);
+            g.try_start::<F>(v, 1.0, usize::MAX, &f, floc);
         }
         statuses.push(g.status::<F>(f.n_eff(), &f, floc.is_some()));
     }
     (g, f, statuses)
 }
 
+/// scipy's `(ξ, ln λ, γ, ln δ)` of a heavy, skewed Johnson's SU.
 const JSU_TRUE: Theta = [1.0, std::f64::consts::LN_2, 0.5, 0.405_465_108_108_164_4];
+
+/// [`JSU_TRUE`] in the stepped coordinates.
+fn jsu_true_phi() -> Theta {
+    let (lam, del) = (libm::exp(JSU_TRUE[1]), libm::exp(JSU_TRUE[3]));
+    let om = JSU_TRUE[2] / del;
+    let x = libm::exp(1.0 / (del * del));
+    let mean = JSU_TRUE[0] - lam * libm::sqrt(x) * libm::sinh(om);
+    let var = 0.5 * lam * lam * (x - 1.0) * (x * libm::cosh(2.0 * om) + 1.0);
+    [mean, 0.5 * libm::log(var), om, JSU_TRUE[3]]
+}
 
 #[test]
 fn solve_agrees_with_the_matrix() {
@@ -68,58 +79,92 @@ fn solve_agrees_with_the_matrix() {
 }
 
 #[test]
-fn the_jsu_expected_information_is_the_scores_mean_outer_product() {
-    // The quadrature against a grid sample's mean outer product of the
-    // scores, at a heavy and a light tail.
-    for theta in [JSU_TRUE, [0.0, 0.0, -1.0, 0.0], [0.5, 1.0, 2.0, 1.5]] {
-        let rows = grid_sample(200_000, |p| johnson_su::ppf(p, &theta));
-        let mut acc = [0.0f64; 10];
-        for &y in &rows {
-            let (_, sc) = JohnsonSu::eval(y, &theta).unwrap();
-            for (a, v) in acc.iter_mut().zip(outer(&sc)) {
-                *a += v / rows.len() as f64;
+fn the_jsu_stepped_coordinates_map_to_scipys_and_back() {
+    // `jsu_true_phi` inverts the map by the closed mean and variance.
+    let th = Jsu::scipy(&jsu_true_phi());
+    for k in 0..4 {
+        assert!((th[k] - JSU_TRUE[k]).abs() < 1e-12, "{k}: {th:?}");
+    }
+    // The Jacobian against central differences, fitted and fixed location,
+    // at a heavy tail and near the normal.
+    for phi in [jsu_true_phi(), [0.3, -0.2, -0.4, 3.5], [0.0, 0.0, 0.0, 4.5]] {
+        for (j, map) in [
+            (Jsu::jacobian(&phi), Jsu::scipy as fn(&Theta) -> Theta),
+            (
+                johnson_su::JsuAtLoc::jacobian(&phi),
+                johnson_su::JsuAtLoc::scipy as fn(&Theta) -> Theta,
+            ),
+        ] {
+            for c in 0..4 {
+                let h = 1e-6;
+                let mut up = phi;
+                let mut dn = phi;
+                up[c] += h;
+                dn[c] -= h;
+                let (a, b) = (map(&up), map(&dn));
+                for r in 0..4 {
+                    let fd = (a[r] - b[r]) / (2.0 * h);
+                    assert!(
+                        (fd - j[r][c]).abs() < 1e-6 * fd.abs().max(1.0),
+                        "{phi:?} {r} {c}: {fd} vs {}",
+                        j[r][c]
+                    );
+                }
             }
-        }
-        let e = JohnsonSu::info(&theta).unwrap();
-        for k in 0..10 {
-            assert!(
-                (acc[k] - e[k]).abs() < 2e-3 * e[k].abs().max(1.0),
-                "{theta:?} {k}: {} vs {}",
-                acc[k],
-                e[k]
-            );
         }
     }
 }
 
 #[test]
-fn the_jsu_observed_information_has_the_expected_mean() {
-    let theta = JSU_TRUE;
-    let rows = grid_sample(200_000, |p| johnson_su::ppf(p, &theta));
-    let info = JohnsonSu::info(&theta).unwrap();
-    let mut acc = [0.0f64; 10];
-    for &y in &rows {
-        for (a, v) in acc.iter_mut().zip(JohnsonSu::curvature(y, &theta, &info)) {
-            *a += v / rows.len() as f64;
+fn the_jsu_expected_information_is_the_scores_mean_outer_product() {
+    // The quadrature in the stepped coordinates against a grid sample's
+    // mean outer product of the scores there, at a heavy tail, a skewed
+    // one and a light one near the normal; and against `Jᵀ I(θ) J` of
+    // scipy's coordinates' own quadrature, where the tails are heavy enough
+    // that the product does not cancel.
+    for phi in [jsu_true_phi(), [0.0, 0.0, -0.5, 0.0], [0.5, 1.0, 0.4, 1.5]] {
+        let th = Jsu::scipy(&phi);
+        let rows = grid_sample(200_000, |p| johnson_su::ppf(p, &th));
+        let mut acc = [0.0f64; 10];
+        for &y in &rows {
+            let (_, sc) = Jsu::eval(y, &phi).unwrap();
+            for (a, v) in acc.iter_mut().zip(outer(&sc)) {
+                *a += v / rows.len() as f64;
+            }
         }
-    }
-    for k in 0..10 {
-        assert!(
-            (acc[k] - info[k]).abs() < 2e-3 * info[k].abs().max(1.0),
-            "{k}: {} vs {}",
-            acc[k],
-            info[k]
-        );
+        let e = Jsu::info(&phi).unwrap();
+        for k in 0..10 {
+            assert!(
+                (acc[k] - e[k]).abs() < 2e-3 * e[k].abs().max(1.0),
+                "{phi:?} {k}: {} vs {}",
+                acc[k],
+                e[k]
+            );
+        }
+        let i = full(&johnson_su::expected_info(&th));
+        let j = Jsu::jacobian(&phi);
+        let mut k = 0;
+        for a in 0..4 {
+            for b in a..4 {
+                let v: f64 = (0..4)
+                    .map(|r| (0..4).map(|c| j[r][a] * i[r][c] * j[c][b]).sum::<f64>())
+                    .sum();
+                assert!(
+                    (v - e[k]).abs() < 1e-9 * v.abs().max(1.0),
+                    "{phi:?} {a}{b}: {v} vs {}",
+                    e[k]
+                );
+                k += 1;
+            }
+        }
     }
 }
 
 #[test]
 fn a_grid_sample_of_a_johnson_su_is_recovered_and_identified() {
     let rows = grid_sample(4_000, |p| johnson_su::ppf(p, &JSU_TRUE));
-    let (g, _, statuses) = fit_rows::<JohnsonSu>(&rows, None);
-    let th = g.theta().unwrap();
-    let first = statuses.iter().position(|s| *s == Status::Identified);
-    eprintln!("θ {th:?}, first identified {first:?}");
+    let (g, _, statuses) = fit_rows::<Jsu>(&rows, None);
+    let th = g.natural::<Jsu>().unwrap();
     assert!((th[0] - JSU_TRUE[0]).abs() < 0.1, "ξ {}", th[0]);
     assert!((th[1] - JSU_TRUE[1]).abs() < 0.1, "ln λ {}", th[1]);
     assert!((th[2] - JSU_TRUE[2]).abs() < 0.1, "γ {}", th[2]);
@@ -130,25 +175,16 @@ fn a_grid_sample_of_a_johnson_su_is_recovered_and_identified() {
 #[test]
 fn a_grid_sample_of_a_normal_leaves_the_jsu_shape_unidentified() {
     let rows = grid_sample(4_000, |p| 1.0 + 2.0 * crate::special::ndtri(p));
-    let (g, f, statuses) = fit_rows::<JohnsonSu>(&rows, None);
-    let th = g.theta().unwrap();
-    eprintln!("θ {th:?}");
-    // The fit's mean and standard deviation are the normal's.
-    let (lam, del) = (libm::exp(th[1]), libm::exp(th[3]));
-    let x = libm::exp(1.0 / (del * del));
-    let mean = th[0] - lam * libm::sqrt(x) * libm::sinh(th[2] / del);
-    let var = 0.5 * lam * lam * (x - 1.0) * (x * libm::cosh(2.0 * th[2] / del) + 1.0);
-    assert!((mean - 1.0).abs() < 0.05, "mean {mean}");
-    assert!((var.sqrt() - 2.0).abs() < 0.05, "sd {}", var.sqrt());
+    let (g, f, statuses) = fit_rows::<Jsu>(&rows, None);
     assert_eq!(statuses.last(), Some(&Status::ShapeUnidentified));
-    let lm = lm_statistic(&f, g.c3, g.c4, rows.len() as f64, false);
+    let lm = lm_statistic(&f, g.s3, g.s4, g.kappa, false);
     assert!(lm < LM_95, "LM {lm}");
 }
 
 /// A started fit on a heavy grid sample, for the threshold tests.
 fn started_jsu() -> (Fit4, EwDiag, f64) {
     let rows = grid_sample(4_000, |p| johnson_su::ppf(p, &JSU_TRUE));
-    let (g, f, _) = fit_rows::<JohnsonSu>(&rows, None);
+    let (g, f, _) = fit_rows::<Jsu>(&rows, None);
     (g, f, rows.len() as f64)
 }
 
@@ -157,14 +193,11 @@ fn the_trusted_share_must_be_at_least_a_half() {
     let (g, f, w) = started_jsu();
     let mut under = g.clone();
     under.fit.as_mut().unwrap().w_t = 0.49 * w;
-    assert_eq!(
-        under.status::<JohnsonSu>(w, &f, false),
-        Status::NotConverged
-    );
+    assert_eq!(under.status::<Jsu>(w, &f, false), Status::NotConverged);
     let mut over = g.clone();
     over.fit.as_mut().unwrap().w_t = 0.5 * w;
     // At s = ½ the statistic doubles against s = 1; this fit is well inside.
-    assert_eq!(over.status::<JohnsonSu>(w, &f, false), Status::Identified);
+    assert_eq!(over.status::<Jsu>(w, &f, false), Status::Identified);
 }
 
 #[test]
@@ -180,22 +213,22 @@ fn the_decrement_is_judged_against_its_bound_from_both_sides() {
         let mut h = g.clone();
         let c = (scale * CHI2_95[3] / unit).sqrt();
         h.fit.as_mut().unwrap().g_t = dir.map(|v| c * v);
-        assert_eq!(h.status::<JohnsonSu>(w, &f, false), want, "{scale}");
+        assert_eq!(h.status::<Jsu>(w, &f, false), want, "{scale}");
     }
 }
 
 #[test]
 fn the_tail_at_a_bound_is_held_only_while_the_score_points_out() {
-    let th = [0.0, 0.0, 0.0, JohnsonSu::HI];
-    assert!(!free_at::<JohnsonSu>(&th, &[0.0, 0.0, 0.0, 1.0], false)[3]);
-    assert!(free_at::<JohnsonSu>(&th, &[0.0, 0.0, 0.0, -1.0], false)[3]);
-    let th = [0.0, 0.0, 0.0, JohnsonSu::LO];
-    assert!(!free_at::<JohnsonSu>(&th, &[0.0, 0.0, 0.0, -1.0], false)[3]);
-    assert!(free_at::<JohnsonSu>(&th, &[0.0, 0.0, 0.0, 1.0], false)[3]);
+    let th = [0.0, 0.0, 0.0, Jsu::HI];
+    assert!(!free_at::<Jsu>(&th, &[0.0, 0.0, 0.0, 1.0], false)[3]);
+    assert!(free_at::<Jsu>(&th, &[0.0, 0.0, 0.0, -1.0], false)[3]);
+    let th = [0.0, 0.0, 0.0, Jsu::LO];
+    assert!(!free_at::<Jsu>(&th, &[0.0, 0.0, 0.0, -1.0], false)[3]);
+    assert!(free_at::<Jsu>(&th, &[0.0, 0.0, 0.0, 1.0], false)[3]);
     // Inside the box, and the location under floc.
     let th = [0.0, 0.0, 0.0, 0.5];
     assert_eq!(
-        free_at::<JohnsonSu>(&th, &[1.0; 4], true),
+        free_at::<Jsu>(&th, &[1.0; 4], true),
         [false, true, true, true]
     );
 }
@@ -203,24 +236,23 @@ fn the_tail_at_a_bound_is_held_only_while_the_score_points_out() {
 #[test]
 fn the_score_test_of_the_normal_is_judged_from_both_sides() {
     // Moments whose statistic sits just under and just over 5.1384 at n
-    // rows: the skewness alone, then the kurtosis alone, which counts only
-    // above the normal's.
+    // rows (Kish ratio 1/n): the skewness alone, then the kurtosis alone,
+    // which counts only above the normal's.
     let mut m = EwDiag::new(1);
     for v in [-1.0, 1.0, -1.0, 1.0] {
         m.update_one(v, 1.0, 1.0);
     }
-    let c2 = m.var(0);
     let n = 1_000.0;
     for (scale, over) in [(0.99, false), (1.01, true)] {
         let s = (scale * LM_95 * 6.0 / n).sqrt();
-        let lm = lm_statistic(&m, s * c2.powf(1.5), 3.0 * c2 * c2, n, false);
+        let lm = lm_statistic(&m, s, 3.0, 1.0 / n, false);
         assert_eq!(lm > LM_95, over, "skew {scale}: {lm}");
         let k = (scale * LM_95 * 24.0 / n).sqrt();
-        let lm = lm_statistic(&m, 0.0, (3.0 + k) * c2 * c2, n, false);
+        let lm = lm_statistic(&m, 0.0, 3.0 + k, 1.0 / n, false);
         assert_eq!(lm > LM_95, over, "kurtosis {scale}: {lm}");
     }
     // A kurtosis below the normal's adds nothing.
-    let lm = lm_statistic(&m, 0.0, 1.0 * c2 * c2, n, false);
+    let lm = lm_statistic(&m, 0.0, 1.0, 1.0 / n, false);
     assert_eq!(lm, 0.0);
 }
 
@@ -230,18 +262,81 @@ fn the_score_test_under_a_fixed_location_reads_the_moments_about_it() {
     // 0 and the kurtosis the raw moments', so the statistic equals the free
     // location's on the same centred sample.
     let rows = grid_sample(2_000, |p| johnson_su::ppf(p, &[0.0, 0.0, 0.0, 0.0]));
-    let (g_free, f_free, _) = fit_rows::<JohnsonSu>(&rows, None);
-    let (g_fix, f_fix, _) = fit_rows::<JohnsonSu>(&rows, Some(0.0));
-    let a = lm_statistic(&f_free, g_free.c3, g_free.c4, 2_000.0, false);
-    let b = lm_statistic(&f_fix, g_fix.c3, g_fix.c4, 2_000.0, true);
+    let (g_free, f_free, _) = fit_rows::<Jsu>(&rows, None);
+    let (g_fix, f_fix, _) = fit_rows::<Jsu>(&rows, Some(0.0));
+    let a = lm_statistic(&f_free, g_free.s3, g_free.s4, g_free.kappa, false);
+    let b = lm_statistic(&f_fix, g_fix.s3, g_fix.s4, g_fix.kappa, true);
     assert!((a - b).abs() < 1e-6 * a, "{a} vs {b}");
     assert!(a > LM_95);
 }
 
+/// The standardized moments against the central moments of the weighted
+/// rows written out longhand, under decay and unequal weights; and a value
+/// past `10⁷⁷`, whose fourth power overflows, leaves them finite and, once
+/// it has decayed, back with a clean twin's.
 #[test]
-fn the_start_is_taken_at_the_row_its_scale_is_pinned() {
-    // On a few rows the start's standard error is over a quarter; when it
-    // fires the shape is the start's, no skew.
+fn the_standardized_moments_are_their_definition_and_stay_finite() {
+    let ys = grid_sample(300, |p| johnson_su::ppf(p, &JSU_TRUE));
+    let lam = 0.98;
+    let mut f = EwDiag::new(1);
+    let mut g = Fit4::new();
+    for (i, &y) in ys.iter().enumerate() {
+        let w = 0.5 + (i % 3) as f64;
+        g.learn_moments(&f, y, lam, w);
+        f.update_one(y, lam, w);
+    }
+    let n = ys.len();
+    let om: Vec<f64> = (0..n)
+        .map(|i| (0.5 + (i % 3) as f64) * lam.powi((n - 1 - i) as i32))
+        .collect();
+    let w: f64 = om.iter().sum();
+    let mean = om.iter().zip(&ys).map(|(o, y)| o * y).sum::<f64>() / w;
+    let mom = |p: i32| {
+        om.iter()
+            .zip(&ys)
+            .map(|(o, y)| o * (y - mean).powi(p))
+            .sum::<f64>()
+            / w
+    };
+    let (s3, s4) = (mom(3) / mom(2).powf(1.5), mom(4) / (mom(2) * mom(2)));
+    assert!(
+        (g.s3 - s3).abs() < 1e-10 * s3.abs().max(1.0),
+        "{} {s3}",
+        g.s3
+    );
+    assert!((g.s4 - s4).abs() < 1e-10 * s4, "{} {s4}", g.s4);
+    let w2: f64 = om.iter().map(|o| o * o).sum();
+    assert!((g.kappa - w2 / (w * w)).abs() < 1e-14);
+    // The value's share of the fourth moment decays as `λᵏ 10³¹²`: at a
+    // decay of 0.9 a row it is below the clean rows' after about 7,000.
+    let lam = 0.9;
+    let mut clean = (g.clone(), f.clone());
+    g.learn_moments(&f, 1e78, lam, 1.0);
+    f.update_one(1e78, lam, 1.0);
+    assert!(g.s3.is_finite() && g.s4.is_finite(), "{} {}", g.s3, g.s4);
+    clean.0.learn_moments(&clean.1, 0.0, lam, 1.0);
+    clean.1.update_one(0.0, lam, 1.0);
+    for k in 0..20_000 {
+        let y = ys[k % n];
+        g.learn_moments(&f, y, lam, 1.0);
+        f.update_one(y, lam, 1.0);
+        clean.0.learn_moments(&clean.1, y, lam, 1.0);
+        clean.1.update_one(y, lam, 1.0);
+    }
+    assert!(
+        (g.s4 - clean.0.s4).abs() < 1e-6 * clean.0.s4,
+        "{} {}",
+        g.s4,
+        clean.0.s4
+    );
+}
+
+#[test]
+fn the_start_waits_for_the_normal_rejected_and_its_scale_pinned() {
+    // While the score test does not reject the normal the rows are only
+    // buffered; once it does, the start is the buffer's maximum, taken at
+    // the first row whose own information pins `ln σ` to a standard error
+    // of 1/4.
     let rows = grid_sample(2_000, |p| johnson_su::ppf(p, &JSU_TRUE));
     let mut f = EwDiag::new(1);
     let mut g = Fit4::new();
@@ -249,31 +344,32 @@ fn the_start_is_taken_at_the_row_its_scale_is_pinned() {
     for (i, &v) in rows.iter().enumerate() {
         g.learn_moments(&f, v, 1.0, 1.0);
         f.update_one(v, 1.0, 1.0);
-        if g.try_start::<JohnsonSu>(&f, None) {
+        let rejected = lm_statistic(&f, g.s3, g.s4, g.kappa, false) > LM_95;
+        if g.try_start::<Jsu>(v, 1.0, usize::MAX, &f, None) {
+            assert!(rejected);
             at = Some(i + 1);
             break;
         }
     }
     let row = at.expect("the start fires");
-    assert!(row > 2, "row {row}");
     let th = g.theta().unwrap();
-    assert_eq!(th[2], 0.0);
-    assert_eq!(th[3], libm::log(johnson_su::DELTA_START));
-    // The standard error on the row before was over the bound, at this row
-    // under it: the condition, from both sides.
-    let se2 = |w2: f64, w: f64, theta: &Theta| {
-        let info = JohnsonSu::info(theta).unwrap();
-        let col = solve(
-            &scaled(&full(&info), w),
-            &[0.0, 1.0, 0.0, 0.0],
-            [true, true, false, false],
-        )
-        .unwrap();
-        col[1] * w2 / w
-    };
-    let r = row as f64;
-    assert!(se2(r, r, &th) <= START_SE * START_SE);
-    assert!(se2(r - 1.0, r - 1.0, &th) > START_SE * START_SE);
+    let mut grad = [0.0; 4];
+    for &y in &rows[..row] {
+        let (_, sc) = Jsu::eval(y, &th).unwrap();
+        for k in 0..4 {
+            grad[k] += sc[k];
+        }
+    }
+    let info = Jsu::info(&th).unwrap();
+    let free = free_at::<Jsu>(&th, &grad, false);
+    let x = solve(&scaled(&full(&info), row as f64), &grad, free).unwrap();
+    // at its maximum: the gain under 10⁻⁶ nats at the Kish count
+    assert!(0.5 * dot(&grad, &x) <= 1e-6, "{}", dot(&grad, &x));
+    let p = free.iter().filter(|f| **f).count();
+    assert!(CHI2_95[p - 1] / row as f64 <= super::super::trusted::TRUST_RADIUS2);
+    let col = solve(&full(&info), &[0.0, 1.0, 0.0, 0.0], free).unwrap();
+    assert!(col[1] / row as f64 <= 1.0 / 16.0);
+    assert_eq!(g.start, Start::default(), "the start frees its buffer");
 }
 
 #[test]
@@ -281,19 +377,19 @@ fn a_zero_weight_row_changes_nothing() {
     let (mut g, _, _) = started_jsu();
     let before = g.clone();
     let w_t = g.fit.as_ref().unwrap().w_t;
-    g.learn::<JohnsonSu>(0.37, 0.0, w_t, false);
+    g.learn::<Jsu>(0.37, 0.0, w_t, false);
     assert_eq!(g, before);
 }
 
 #[test]
 fn the_sound_check_refuses_a_tail_outside_the_search() {
     let (mut g, _, _) = started_jsu();
-    assert!(g.sound::<JohnsonSu>());
-    g.fit.as_mut().unwrap().theta[3] = JohnsonSu::HI + 0.1;
-    assert!(!g.sound::<JohnsonSu>());
+    assert!(g.sound::<Jsu>());
+    g.fit.as_mut().unwrap().theta[3] = Jsu::HI + 0.1;
+    assert!(!g.sound::<Jsu>());
     g.fit.as_mut().unwrap().theta[3] = 0.0;
     g.fit.as_mut().unwrap().info[4] = f64::NAN;
-    assert!(!g.sound::<JohnsonSu>());
+    assert!(!g.sound::<Jsu>());
 }
 
 #[test]
@@ -302,12 +398,12 @@ fn the_trusted_score_tracks_the_exact_gradient_without_decay() {
     // likelihood at the fit, in the information's norm per row: the
     // transport's error is small beside the noise bound.
     let rows = grid_sample(3_000, |p| johnson_su::ppf(p, &JSU_TRUE));
-    let (g, _, _) = fit_rows::<JohnsonSu>(&rows, None);
+    let (g, _, _) = fit_rows::<Jsu>(&rows, None);
     let st = g.fit.as_ref().unwrap();
     let w = rows.len() as f64;
     let mut exact = [0.0; 4];
     for &y in &rows {
-        let (_, sc) = JohnsonSu::eval(y, &st.theta).unwrap();
+        let (_, sc) = Jsu::eval(y, &st.theta).unwrap();
         for k in 0..4 {
             exact[k] += sc[k];
         }
@@ -338,8 +434,8 @@ fn a_far_move_re_anchors_and_a_near_one_does_not() {
         s.anchor[1] -= c;
         let before = s.w_t;
         // A row at the centre barely moves the fit.
-        let y = johnson_su::ppf(0.5, &s.theta);
-        h.learn::<JohnsonSu>(y, 1e-9, 4_000.0, false);
+        let y = johnson_su::ppf(0.5, &Jsu::scipy(&s.theta));
+        h.learn::<Jsu>(y, 1e-9, 4_000.0, false);
         let s = h.fit.as_ref().unwrap();
         assert_eq!(s.w_t == 0.0, restarted, "{r2}: {} from {before}", s.w_t);
     }

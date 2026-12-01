@@ -1,13 +1,16 @@
 //! One target's generalized error fit for `dist_fit`: the weighted maximum
 //! likelihood of `θ = (loc, ln scale, ν)`, stepped one row at a time.
 //!
-//! **The start** is the normal's: `ν₀ = 2`, `loc₀` the mean (or `floc`) and
-//! `scale₀` from the variance, taken on the first learned row whose start
-//! information pins the scale down: the standard error of `ln scale` at most
-//! 1/4, a precision and not a count. The moment start on the kurtosis was
-//! replaced: on early data its `κ` lies past the search and the start
-//! jumped to the search's edge, so the rows after it were learned at
-//! `|z|^200` (the design record, `docs/records/GED-GUARD.md`).
+//! **The start** is the maximum of the weighted likelihood of the rows
+//! learned so far (`start` has the scheme), from the normal's shape `ν = 2`
+//! at their weighted median and median absolute deviation, taken once that
+//! maximum's own information pins `ln scale` to a standard error of at most
+//! 1/4 with the shape free: a precision and not a count. A start at the
+//! normal's shape with the variance's scale was replaced: from there the
+//! row recursion walks to a heavy sample's maximum slowly, and one wild row
+//! owns the variance. Its first replacement, a moment start on the
+//! kurtosis, had its `κ` lie past the search on early data, so the start
+//! jumped to the search's edge.
 //!
 //! **Each learned row** of weight `w > 0` moves the fit to the maximum of the
 //! quadratic the rows before it make, at their decayed weight `λW` and the
@@ -40,10 +43,12 @@
 //! expectation, and the score is carried by the mean of the curvature at the
 //! step's two ends: a curvature left at the fits the rows were learned at
 //! goes stale as the shape moves from the start's, and its error in `G_T`
-//! only grows. A row whose update stops short of its first-order condition
-//! has stopped on the cusp of its own density at `z = 0`, where the
-//! location's score takes every value for `ν ≤ 1`; its `g_μ` is then the
-//! one that condition picks, the prior's pull `[λW I(θ') d]_μ / w`. A fit that has moved away from its anchor is re-anchored:
+//! only grows. A row whose update stopped short of its first-order
+//! condition on the cusp of its own density at `z = 0`, where the
+//! location's score takes every value for `ν ≤ 1`, takes the `g_μ` that
+//! condition picks, the prior's pull `[λW I(θ') d]_μ / w`; any other row,
+//! stopped short or not, keeps its own score, the true term of the sum. A
+//! fit that has moved away from its anchor is re-anchored:
 //! when `(θ − θ_a)ᵀ I(θ) (θ − θ_a) > 0.2` (twice the per-row Kullback–Leibler
 //! divergence), `θ_a ← θ` and the three sums are zeroed. The fit is converged
 //! iff `W_T ≥ W/2` and `(W/W_T²) G_Tᵀ I(θ)⁻¹ G_T ≤ χ²_p(0.95) Σω²/W`.
@@ -55,9 +60,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::super::start::{Likelihood, Start, kappa_after};
 use super::super::trusted::{self, Row, Trusted, dot, first_order_location, mat_vec, solve};
 use super::{expected_info, ln_scale_per_sigma, log_density, scores};
-use crate::EwDiag;
 use crate::special::{digamma, trigamma};
 
 /// The shape's lower bound. `ν = ½` is where the location's information
@@ -70,8 +75,6 @@ pub(super) const NU_MAX: f64 = 200.0;
 const NU_START: f64 = 2.0;
 /// `χ²₁`'s 0.95 quantile, the Wald test of the normal's `ν = 2`.
 const WALD_95: f64 = 3.841_458_820_694_124;
-/// The largest standard error of the start's `ln scale` at which it is taken.
-const START_SE: f64 = 0.25;
 /// A safety bound on one row's iterations: the decrement or a failed
 /// halving stops it first.
 const MAX_NEWTON: usize = 64;
@@ -93,10 +96,13 @@ pub(in crate::dist_fit) enum GedStatus {
 /// One target's GED fit. See the module docs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct GedFit {
-    /// `Σ ω²`, every learned row's squared weight, decayed by `λ²`.
-    w2: f64,
+    /// The Kish ratio `Σω²/W²` of every learned row (`start` has its
+    /// recursion).
+    kappa: f64,
     /// The fit, from the start on.
     fit: Option<GedState>,
+    /// The start's buffered rows, until it is taken.
+    start: Start,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -192,7 +198,7 @@ fn obs_at(y: f64, theta: &[f64; 3]) -> Option<[f64; 6]> {
     }
     let g = 1.0 / a;
     let t = libm::pow(z.abs(), a);
-    let u = z.abs().ln();
+    let u = libm::log(z.abs());
     let o_mm = a * (a - 1.0) * t / (z * z * s * s);
     let o_ms = a * a * t / (z * s);
     let o_ma = -(t / z) * (1.0 + a * u) / s;
@@ -214,9 +220,47 @@ fn curvature_at(y: f64, theta: &[f64; 3]) -> [f64; 6] {
     }
 }
 
+/// The GED's likelihood as its start fits it (`start`).
+struct GedLikelihood;
+
+impl Likelihood<3, 6> for GedLikelihood {
+    fn ll_score(&self, y: f64, theta: &[f64; 3]) -> Option<(f64, [f64; 3])> {
+        eval(y, theta)
+    }
+
+    fn info(&self, theta: &[f64; 3]) -> Option<[f64; 6]> {
+        let i = info_at(1.0, theta);
+        i.iter().all(|v| v.is_finite()).then_some(i)
+    }
+
+    fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+        ([0.0, 0.0, NU_MIN], [0.0, 0.0, NU_MAX])
+    }
+
+    /// The normal's shape, `ν = 2`, at the guess's standard deviation.
+    fn guess(&self, loc: f64, sd: f64) -> Option<[f64; 3]> {
+        let th = [loc, libm::log(sd) + ln_scale_per_sigma(NU_START), NU_START];
+        th.iter().all(|v| v.is_finite()).then_some(th)
+    }
+
+    fn pinned(&self, _theta: &[f64; 3]) -> Vec<[f64; 3]> {
+        vec![[0.0, 1.0, 0.0]]
+    }
+
+    /// The density's cusp at `z = 0` for `ν ≤ 1`, the row within the
+    /// halving's smallest step of the location.
+    fn cusp(&self, y: f64, theta: &[f64; 3], step_loc: f64) -> bool {
+        theta[2] <= 1.0 && (y - theta[0]).abs() <= MIN_STEP * step_loc.abs()
+    }
+}
+
 impl GedFit {
     pub(in crate::dist_fit) fn new() -> Self {
-        Self { w2: 0.0, fit: None }
+        Self {
+            kappa: 0.0,
+            fit: None,
+            start: Start::default(),
+        }
     }
 
     pub(in crate::dist_fit) fn started(&self) -> bool {
@@ -230,53 +274,35 @@ impl GedFit {
             .map(|f| (f.theta[0], libm::exp(f.theta[1]), f.theta[2]))
     }
 
-    /// Every sum ages by the row's decay `lam`; the fit does not move.
+    /// Every sum and every buffered weight ages by the row's decay `lam`;
+    /// the fit does not move.
     pub(in crate::dist_fit) fn decay(&mut self, lam: f64) {
-        self.w2 *= lam * lam;
         if let Some(f) = &mut self.fit {
             f.trusted().decay(lam);
         }
+        self.start.decay(lam);
     }
 
-    /// Every learned row's weight, before or after the start: `Σ ω²` takes
-    /// its square.
-    pub(in crate::dist_fit) fn count(&mut self, w: f64) {
-        self.w2 += w * w;
+    /// A learned row of weight `w > 0` meets the weight `lw = λW` of the
+    /// rows before it, before or after the start: the Kish ratio takes it.
+    pub(in crate::dist_fit) fn count(&mut self, lw: f64, w: f64) {
+        self.kappa = kappa_after(self.kappa, lw, w);
     }
 
-    /// The normal's start, tried on a learned row once the shared accumulator
-    /// `m` has taken it: whether it was taken. The shape starts at
-    /// [`NU_START`]; the start's information must pin the scale to a standard
-    /// error of at most [`START_SE`].
-    pub(in crate::dist_fit) fn try_start(&mut self, m: &EwDiag, floc: Option<f64>) -> bool {
-        let (hi, lo) = m.mean_pair(0);
-        let mean = hi + lo;
-        let var = match floc {
-            None => m.var(0),
-            Some(_) => {
-                // The second moment about `floc`, the mean of `y − floc` being `mean`.
-                m.var(0) + mean * mean
-            }
-        };
-        let loc = floc.unwrap_or(mean);
-        if !(var > 0.0 && var.is_finite()) {
-            return false;
-        }
-        let nu = NU_START;
-        let ln_s = 0.5 * libm::log(var) + ln_scale_per_sigma(nu);
-        if !ln_s.is_finite() {
-            return false;
-        }
-        let theta = [loc, ln_s, nu];
-        let w0 = m.n_eff();
-        let info = info_at(w0, &theta);
-        let Some(inv) = inv3(&full(&info)) else {
+    /// The start (`start`), tried on a learned row `y` of weight `w > 0`
+    /// once it is buffered, at most `bound` rows held: whether it was
+    /// taken.
+    pub(in crate::dist_fit) fn try_start(
+        &mut self,
+        y: f64,
+        w: f64,
+        bound: usize,
+        floc: Option<f64>,
+    ) -> bool {
+        self.start.push(y, w, bound);
+        let Some((theta, _)) = self.start.fit(&GedLikelihood, floc) else {
             return false;
         };
-        let se2 = inv[1][1] * self.w2 / w0;
-        if !(info.iter().all(|v| v.is_finite()) && se2 <= START_SE * START_SE) {
-            return false;
-        }
         self.fit = Some(GedState {
             theta,
             anchor: theta,
@@ -284,6 +310,7 @@ impl GedFit {
             c_t: [0.0; 6],
             w_t: 0.0,
         });
+        self.start = Start::default();
         true
     }
 
@@ -308,8 +335,10 @@ impl GedFit {
         let mut val = value(e.0, &cur);
         // Whether the row's objective reached its first-order condition:
         // the loop stopped on the decrement, not on a failed halving or the
-        // iteration bound.
+        // iteration bound; and the last step tried, whose location part
+        // says how near a failed halving came to the row's value.
         let mut stationary = false;
+        let mut last_loc_step = 0.0f64;
         for _ in 0..MAX_NEWTON {
             let hd = mat_vec(&prior, &delta(&cur));
             let gr = [0, 1, 2].map(|k| w * e.1[k] - hd[k]);
@@ -335,6 +364,7 @@ impl GedFit {
                 stationary = true;
                 break;
             }
+            last_loc_step = step[0];
             let mut t = 1.0;
             let mut moved = false;
             while t >= MIN_STEP {
@@ -359,16 +389,20 @@ impl GedFit {
         // The trusted sums take the row at the fit it was learned to: the
         // score, transported from the fit before the row by the curvature.
         let d = delta(&cur);
-        // Where the row's update stopped short of its first-order condition,
-        // it stopped on the cusp of its own density at `z = 0` (a kink for
-        // `ν ≤ 1`, where the location's score `ν|z|^(ν−1)/s` takes every
-        // value): no ascent is left, yet the score there is as large as the
-        // halving got close to the cusp, and no transport removes it. Its
-        // location score is then the subgradient the first-order condition
-        // picks, the prior's pull `[λW I(θ_{n−1}) d]_μ`; the scale's and the
-        // shape's are smooth there.
+        // Where the row's update stopped short of its first-order condition
+        // on the cusp of its own density at `z = 0` (a kink for `ν ≤ 1`,
+        // where the location's score `ν|z|^(ν−1)/s` takes every value), no
+        // ascent is left, yet the score there is as large as the halving got
+        // close to the cusp, and no transport removes it. Its location score
+        // is then the subgradient the first-order condition picks, the
+        // prior's pull `[λW I(θ_{n−1}) d]_μ`; the scale's and the shape's are
+        // smooth there. The row stands on the cusp where a failed halving's
+        // smallest step would have crossed it. Anywhere else the density is
+        // smooth in the location, and a row that stopped short keeps its own
+        // score: the true term of the sum.
         let mut score = e.1;
-        if !stationary && w > 0.0 {
+        let on_cusp = cur[2] <= 1.0 && (y - cur[0]).abs() <= MIN_STEP * last_loc_step.abs();
+        if !stationary && on_cusp && w > 0.0 {
             score[0] = first_order_location(&prior, &d, w);
         }
         // The trusted rows' curvature moves with the fit by its expectation
@@ -404,16 +438,17 @@ impl GedFit {
         };
         let bounds = ([l0, f64::NEG_INFINITY, NU_MIN], [h0, f64::INFINITY, NU_MAX]);
         let info = info_at(1.0, &st.theta);
-        if !trusted::converged_in(&st.g_t, st.w_t, &info, w_sum, self.w2, &st.theta, &bounds) {
+        if !trusted::converged_in(
+            &st.g_t, st.w_t, &info, w_sum, self.kappa, &st.theta, &bounds,
+        ) {
             return GedStatus::NotConverged;
         }
-        let kish = self.w2 / w_sum;
-        // The Wald test at the fit: `H = W I(θ)`.
-        let h = full(&info_at(w_sum, &st.theta));
-        let Some(inv) = inv3(&h) else {
+        // The Wald test at the fit: `Var(ν) = [(W I)⁻¹]_νν Σω²/W`, read per
+        // unit weight as `[I⁻¹]_νν κ`.
+        let Some(inv) = inv3(&full(&info)) else {
             return GedStatus::ShapeUnidentified;
         };
-        let var = inv[2][2] * kish;
+        let var = inv[2][2] * self.kappa;
         if var > 0.0 && (nu - 2.0) * (nu - 2.0) > WALD_95 * var {
             GedStatus::Identified
         } else {
@@ -424,9 +459,19 @@ impl GedFit {
     /// Whether the state's numbers are of a shape and kind a fit can hold:
     /// a restored file's check.
     pub(in crate::dist_fit) fn sound(&self) -> bool {
-        self.fit
-            .as_ref()
-            .is_none_or(|f| (NU_MIN..=NU_MAX).contains(&f.theta[2]) && f.w_t >= 0.0)
+        (0.0..=1.0).contains(&self.kappa)
+            && self.start.sound(3)
+            && self.fit.as_ref().is_none_or(|f| {
+                (NU_MIN..=NU_MAX).contains(&f.theta[2])
+                    && f.w_t >= 0.0
+                    && f.theta
+                        .iter()
+                        .chain(&f.anchor)
+                        .chain(&f.g_t)
+                        .chain(&f.c_t)
+                        .chain([&f.w_t])
+                        .all(|v| v.is_finite())
+            })
     }
 }
 

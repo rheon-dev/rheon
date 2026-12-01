@@ -1,0 +1,334 @@
+//! The start every `dist_fit` family fitted by likelihood shares (Student's
+//! t, the skewed t, the generalized error distribution, Johnson's SU and the
+//! normal inverse Gaussian): the maximum of the weighted likelihood of the
+//! rows in hand, and the Kish ratio the verdicts read.
+//!
+//! **Why a maximum, not moments.** After its start, each learned row moves
+//! a fit by about `I⁻¹ g / W`, a stochastic approximation of gain `1/W`.
+//! From a start a long way from the maximum it walks there in a time that
+//! grows with the distance, and where the score saturates (a scale far too
+//! large: its score tends to −1 a row whatever the distance) or the path
+//! runs along a ridge, it does not arrive in any stream's length. A start
+//! from moments is such a start on the tails these families are for: the
+//! variance and the kurtosis of a heavy tail do not exist, or one wild row
+//! owns them, and a fixed shape (the normal's, or a set excess kurtosis) is
+//! far from a heavy sample's. The start is therefore the maximum of the
+//! weighted likelihood of the rows learned so far, within noise of the
+//! whole stream's maximum by construction, which is the only place a `1/W`
+//! gain is efficient.
+//!
+//! **The buffer.** Until the start, each learned row's value and weight is
+//! kept, `16` bytes a row, each weight aged by the row's decay as the
+//! fit's would be. A row whose weight falls under `2⁻⁵³` of the buffer's
+//! total is let go: it is below a double's resolution beside the sum, so it
+//! changes no sum the fit reads. The buffer holds at most its target's
+//! share of the spec's `max_state_bytes`; at that bound the oldest row
+//! leaves as each new one comes. The start frees it.
+//!
+//! **The maximum.** Fisher scoring on the buffer's weighted log likelihood,
+//!
+//! ```text
+//! θ ← θ + t (W I(θ))⁻¹ Σ ω_i g(y_i; θ),   t halved until the likelihood rises
+//! ```
+//!
+//! in the family's own stepped coordinates and parameter box, a coordinate
+//! at a bound held there while its score pushes out. The first try starts
+//! from the weighted median and `1.4826` times the weighted median absolute
+//! deviation (the normal's standard deviation for a normal sample, and no
+//! row owns either), the shape at the family's normal or its start shape;
+//! each later try from the last try's maximum, where it reached one. It
+//! stops at its maximum, the step's gain at Kish's count (`W²/Σω²`) under
+//! `10⁻⁶` nats, or, with no ascent left short of it, a value not finite or
+//! after its safety bound of iterations, waits for the next row, from the
+//! guess again (a few rows' likelihood can run off along a coordinate the
+//! rows do not yet bound) once as many rows have come as the buffer's Kish
+//! size: a try from the guess costs a few hundred passes over the buffer at
+//! most, so a buffer that keeps failing is tried as `garch`'s start is, each
+//! time it has about doubled, and costs a bounded number of passes a row.
+//!
+//! **When it is taken.** At a maximum whose own precision answers two
+//! questions. Is the scale pinned: the standard error of `ln scale` (and of
+//! the skewed t's skew), by the expected information at the maximum over
+//! its free coordinates at the buffer's Kish ratio `κ = Σω²/W²`, at most
+//! `1/4`. And can the rows after it be stepped against the quadratic the
+//! start's rows make: the start's 95% region, `χ²_p(0.95) κ` per unit
+//! weight in the information's metric over its `p` free coordinates, inside
+//! the trust radius `0.2` over which the convergence check itself trusts
+//! that quadratic. Both are precisions of the estimate in hand, not counts
+//! of rows: a heavy tail, a short memory or unequal weights take more. A
+//! start inside the first but not the second (35 rows of a skewed t, its
+//! skew's region still as wide as its range) carried the error of its
+//! quadratic for half-lives: the convergence check, rightly, withheld a
+//! normal stream's fit at three times its bound at row 3,000. The trusted
+//! sums of the convergence check start empty at the start's fit: the
+//! buffered rows are not taken as converged there, which is what the check
+//! is to find out.
+//!
+//! **The Kish ratio.** Each fit keeps `κ = Σω²/W²` rather than `Σω²`: by the
+//! weighted Welford factors `a = λW/W'` and `b = w/W'`,
+//!
+//! ```text
+//! κ' = a² κ + b²
+//! ```
+//!
+//! which a decay alone leaves where it was. A weight's square underflows
+//! below `10⁻¹⁵⁴`, where every verdict read from `Σω²` would read 0; the
+//! ratio is scale-free, so scaling every weight changes nothing.
+
+use serde::{Deserialize, Serialize};
+
+use super::trusted::{CHI2_95, TRUST_RADIUS2, dot, full, solve};
+
+/// The largest standard error of `ln scale` (and of the skewed t's skew)
+/// at which a start is taken.
+pub(super) const START_SE: f64 = 0.25;
+/// A safety bound on one try's iterations: the maximum or a failed halving
+/// stops it first.
+const MAX_ITER: usize = 200;
+/// The smallest step a halving tries, `2⁻³⁰`.
+pub(super) const MIN_STEP: f64 = 1.0 / 1_073_741_824.0;
+/// The gain at Kish's count, in nats, under which a try is at its maximum.
+const AT_MAXIMUM: f64 = 1e-6;
+/// `2⁻⁵³`: a row's weight under this share of the buffer's total is below
+/// a double's resolution beside it.
+const NEGLIGIBLE: f64 = 1.0 / 9_007_199_254_740_992.0;
+/// The normal's standard deviation per unit of its median absolute
+/// deviation, `1/Φ⁻¹(¾)`.
+const SD_PER_MAD: f64 = 1.482_602_218_505_602;
+/// The bytes a buffered row holds: its value and its weight.
+pub(crate) const ROW_BYTES: u64 = 16;
+
+/// The Kish ratio `Σω²/W²` after a row of weight `w > 0` meets the weight
+/// `lw = λW` the rows before it hold at its decay.
+pub(super) fn kappa_after(kappa: f64, lw: f64, w: f64) -> f64 {
+    let total = lw + w;
+    let (a, b) = (lw / total, w / total);
+    a * a * kappa + b * b
+}
+
+/// A family's likelihood as its start fits it, in its stepped coordinates.
+pub(super) trait Likelihood<const N: usize, const P: usize> {
+    /// The log density of `y` at `θ` and its scores, per unit weight;
+    /// `None` where a term is not finite.
+    fn ll_score(&self, y: f64, theta: &[f64; N]) -> Option<(f64, [f64; N])>;
+    /// The expected information per unit weight at `θ`, packed; `None`
+    /// where it is not finite.
+    fn info(&self, theta: &[f64; N]) -> Option<[f64; P]>;
+    /// The parameter box of the shape's coordinates, `(lo, hi)`; the
+    /// location's and the scale's entries are not read.
+    fn shape_box(&self) -> ([f64; N], [f64; N]);
+    /// The first guess at a location and a standard deviation.
+    fn guess(&self, loc: f64, sd: f64) -> Option<[f64; N]>;
+    /// The gradients, in the stepped coordinates at `θ`, of the quantities
+    /// whose standard errors the start holds to [`START_SE`].
+    fn pinned(&self, theta: &[f64; N]) -> Vec<[f64; N]>;
+    /// Whether a step whose location part is `step_loc` that found no ascent
+    /// from `θ` stopped on a cusp of the density of the row `y`: none but
+    /// the generalized error distribution's has one.
+    fn cusp(&self, _y: f64, _theta: &[f64; N], _step_loc: f64) -> bool {
+        false
+    }
+}
+
+/// The rows a start has buffered, and its last try's fit. See the module
+/// docs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Start {
+    /// `[y, ω]`, oldest first, `ω` the row's weight aged by every decay
+    /// since.
+    pub(super) rows: Vec<[f64; 2]>,
+    /// The last try's fit in the stepped coordinates, from which the next
+    /// starts; empty before a try.
+    pub(super) cand: Vec<f64>,
+    /// The rows still to come before a try from the guess, after one that
+    /// reached no maximum: 0 while none failed.
+    pub(super) wait: u64,
+}
+
+impl Start {
+    /// Every buffered weight ages by the row's decay.
+    pub(super) fn decay(&mut self, lam: f64) {
+        for r in &mut self.rows {
+            r[1] *= lam;
+        }
+    }
+
+    /// Buffer the row `y` of weight `w > 0`, at most `bound` rows held.
+    pub(super) fn push(&mut self, y: f64, w: f64, bound: usize) {
+        self.wait = self.wait.saturating_sub(1);
+        self.rows.push([y, w]);
+        let total: f64 = self.rows.iter().map(|r| r[1]).sum();
+        self.rows.retain(|r| r[1] >= NEGLIGIBLE * total);
+        if self.rows.len() > bound {
+            let over = self.rows.len() - bound;
+            self.rows.drain(..over);
+        }
+    }
+
+    /// Whether the numbers are of a kind a buffer holds: finite values and
+    /// positive finite weights, a fit of `n` coordinates or none.
+    pub(super) fn sound(&self, n: usize) -> bool {
+        self.rows
+            .iter()
+            .all(|r| r[0].is_finite() && r[1].is_finite() && r[1] > 0.0)
+            && (self.cand.is_empty() || self.cand.len() == n)
+            && (self.cand.is_empty() || self.wait == 0)
+            && self.cand.iter().all(|v| v.is_finite())
+    }
+
+    /// The weighted median of `|y − c|` over the rows (of `y` itself where
+    /// `c` is `None`, signed): the lower weighted median.
+    fn median(&self, c: Option<f64>) -> Option<f64> {
+        let mut v: Vec<[f64; 2]> = self
+            .rows
+            .iter()
+            .map(|r| [c.map_or(r[0], |c| (r[0] - c).abs()), r[1]])
+            .collect();
+        v.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let total: f64 = v.iter().map(|r| r[1]).sum();
+        let mut acc = 0.0;
+        for r in &v {
+            acc += r[1];
+            if acc >= 0.5 * total {
+                return Some(r[0]);
+            }
+        }
+        v.last().map(|r| r[0])
+    }
+
+    /// The buffer's weighted log likelihood and score at `θ`.
+    fn total<const N: usize, const P: usize>(
+        &self,
+        lik: &impl Likelihood<N, P>,
+        theta: &[f64; N],
+    ) -> Option<(f64, [f64; N])> {
+        let mut ll = 0.0;
+        let mut g = [0.0; N];
+        for r in &self.rows {
+            let (l, s) = lik.ll_score(r[0], theta)?;
+            ll += r[1] * l;
+            for (gk, sk) in g.iter_mut().zip(&s) {
+                *gk += r[1] * sk;
+            }
+        }
+        (ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))
+    }
+
+    /// Try the start: the maximum of the buffer's likelihood, and the
+    /// expected information per unit weight there, once its precision pins
+    /// the scale (the module docs); `None` while it waits. The location is
+    /// held at `floc` where one is fixed.
+    pub(super) fn fit<const N: usize, const P: usize>(
+        &mut self,
+        lik: &impl Likelihood<N, P>,
+        floc: Option<f64>,
+    ) -> Option<([f64; N], [f64; P])> {
+        let w: f64 = self.rows.iter().map(|r| r[1]).sum();
+        let w2: f64 = self.rows.iter().map(|r| (r[1] / w) * (r[1] / w)).sum();
+        if !(w > 0.0 && w.is_finite()) {
+            return None;
+        }
+        let kappa = w2;
+        let (mut lo, mut hi) = lik.shape_box();
+        let (l0, h0) = floc.map_or((f64::NEG_INFINITY, f64::INFINITY), |f| (f, f));
+        lo[0] = l0;
+        hi[0] = h0;
+        lo[1] = f64::NEG_INFINITY;
+        hi[1] = f64::INFINITY;
+        let clamp = |th: &mut [f64; N], lo: &[f64; N], hi: &[f64; N]| {
+            for k in 0..N {
+                th[k] = th[k].clamp(lo[k], hi[k]);
+            }
+        };
+        let warm = self.cand.len() == N;
+        if !warm && self.wait > 0 {
+            return None;
+        }
+        let mut theta: [f64; N] = if warm {
+            std::array::from_fn(|k| self.cand[k])
+        } else {
+            let loc = floc.or_else(|| self.median(None))?;
+            let sd = SD_PER_MAD * self.median(Some(loc))?;
+            lik.guess(loc, sd)?
+        };
+        clamp(&mut theta, &lo, &hi);
+        // A try that ends short of its maximum leaves no fit to go on from:
+        // the next starts from the guess again, once as many rows have come
+        // as the buffer's Kish size.
+        self.cand.clear();
+        self.wait = libm::ceil(1.0 / kappa) as u64;
+        let (mut ll, mut g) = self.total(lik, &theta)?;
+        let mut at_max = false;
+        let mut free = [true; N];
+        for _ in 0..MAX_ITER {
+            let info = lik.info(&theta)?;
+            free = std::array::from_fn(|k| {
+                lo[k] < hi[k]
+                    && !((theta[k] <= lo[k] && g[k] <= 0.0) || (theta[k] >= hi[k] && g[k] >= 0.0))
+            });
+            let m = full::<N, P>(&info).map(|r| r.map(|v| v * w));
+            let Some(step) = solve(&m, &g, free) else {
+                break;
+            };
+            let dec = dot(&step, &g);
+            if !dec.is_finite() {
+                break;
+            }
+            if 0.5 * dec <= AT_MAXIMUM * kappa * w {
+                at_max = true;
+                break;
+            }
+            let mut t = 1.0;
+            let mut moved = false;
+            while t >= MIN_STEP {
+                let mut c: [f64; N] = std::array::from_fn(|k| theta[k] + t * step[k]);
+                clamp(&mut c, &lo, &hi);
+                if let Some((lc, gc)) = self.total(lik, &c)
+                    && lc > ll
+                {
+                    theta = c;
+                    (ll, g) = (lc, gc);
+                    moved = true;
+                    break;
+                }
+                t *= 0.5;
+            }
+            if !moved {
+                // Stopped on a cusp of a row's density in the location (the
+                // generalized error distribution's at a shape of at most 1),
+                // where the location's score takes every value: the maximum
+                // in the location is at the cusp, so the location is held
+                // there and the rest taken to their maximum.
+                if lo[0] < hi[0] && self.rows.iter().any(|r| lik.cusp(r[0], &theta, step[0])) {
+                    lo[0] = theta[0];
+                    hi[0] = theta[0];
+                    continue;
+                }
+                break;
+            }
+        }
+        if !at_max {
+            return None;
+        }
+        self.wait = 0;
+        self.cand = theta.to_vec();
+        let info = lik.info(&theta)?;
+        let p = free.iter().filter(|f| **f).count();
+        if !(CHI2_95[p - 1] * kappa <= TRUST_RADIUS2) {
+            return None;
+        }
+        let i = full::<N, P>(&info);
+        for dir in lik.pinned(&theta) {
+            let d: [f64; N] = std::array::from_fn(|k| if free[k] { dir[k] } else { 0.0 });
+            let x = solve(&i, &d, free)?;
+            let var = dot(&d, &x) * kappa;
+            if !(var.is_finite() && var <= START_SE * START_SE) {
+                return None;
+            }
+        }
+        Some((theta, info))
+    }
+}
+
+#[cfg(test)]
+mod tests;

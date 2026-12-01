@@ -1,22 +1,21 @@
 //! One target's Student's t fit for `dist_fit`: the weighted maximum
 //! likelihood of `θ = (loc, ln scale, η = 1/ν)` stepped one row at a time.
 //!
-//! **The start** is the method of moments, from the weighted moments the
-//! normal's fit keeps beside it and the third and fourth kept here:
-//!
-//! ```text
-//! κ = c₄/c₂² − 3,   η₀ = κ/(4κ + 6) for κ > 0 (ν = 4 + 6/κ), else 0
-//! loc₀ = the mean (or floc),   scale₀ = √(c₂ (1 − 2η₀))
-//! ```
-//!
-//! taken on the first learned row whose checks pass: a positive, finite
-//! variance (moments about `floc` under a fixed location), a finite start,
-//! and a scale the start's own information pins down: the standard error of
-//! `ln scale`, `√([I(θ₀)⁻¹]_{ln s} Σω²)/W`, at most 1/4. That is a precision,
-//! not a count: about 19 rows of equal weight at a normal tail, more under
-//! unequal weights. The convergence check's anchor is the start, with no
-//! trusted rows: the rows the start summarizes are not taken as converged
-//! there, which is what the check is to find out.
+//! **The start** is the maximum of the weighted likelihood of the rows
+//! learned so far (`start` has the scheme and its reasons), from a guess at
+//! their weighted median and median absolute deviation with the normal's
+//! tail, taken on the first learned row at which that maximum's own
+//! precision pins the scale: the standard error of `ln scale` with the tail
+//! free, `√([I(θ̂)⁻¹]_{ln s} Σω²/W²)`, at most 1/4. That is a precision,
+//! not a count: about 19 rows of equal weight at a normal tail, more under a
+//! heavy one or unequal weights. Until then the rows are buffered. A start
+//! from moments was replaced: the kurtosis of a heavy tail does not exist or
+//! one wild row owns it, and from a start far from the maximum the row
+//! recursion below does not arrive (on three Cauchy streams 0.7%, 6.4% and
+//! 87% of rows were withheld as not converged, about 0.1% from the
+//! maximum). The convergence check's anchor is the start, with no trusted
+//! rows: the rows the start summarizes are not taken as converged there,
+//! which is what the check is to find out.
 //!
 //! **Each learned row** of weight `w > 0` moves the fit to the maximum of
 //! the quadratic the rows before it make, at their decayed weight `λW` and
@@ -51,9 +50,9 @@
 //! G_T ← G_T − ½ (C_T + C'_T) d + w g(y; θ),   C_T ← C'_T + w J(y; θ),   W_T ← W_T + w
 //! ```
 //!
-//! A row whose update stopped short of its first-order condition takes the
-//! location score that condition picks, the prior's pull `[λW I(θ') d]_loc
-//! / w`. When `(θ − θ_a)ᵀ I(θ) (θ − θ_a) > 0.2` the anchor moves to `θ` and
+//! Each row adds its own score at the fit it was learned to, a row whose
+//! update stopped short included: the t's density is smooth in the
+//! location, so that is the true term of the sum. When `(θ − θ_a)ᵀ I(θ) (θ − θ_a) > 0.2` the anchor moves to `θ` and
 //! the sums restart. The fit is converged iff `W_T ≥ W/2` and `(W/W_T²)
 //! G_Tᵀ I(θ)⁻¹ G_T ≤ χ²_p(0.95) Σω²/W` over the coordinates not held at a
 //! bound: the whole sample's Newton decrement, twice the log likelihood a
@@ -76,19 +75,16 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::start::{Likelihood, Start, kappa_after};
 use super::student_t;
-use super::trusted::{self, Row, Trusted, first_order_location};
+use super::trusted::{self, Row, Trusted};
 #[cfg(test)]
 use super::trusted::{CHI2_95, axpy};
-use crate::EwDiag;
 
 /// The largest `η`, `ν = 1`: Cauchy's tail.
 pub(super) const ETA_MAX: f64 = 1.0;
 /// `½χ²₀ + ½χ²₁`'s 0.95 quantile, `χ²₁`'s 0.90 (`scipy.stats.chi2.ppf(0.9, 1)`).
 const WALD_95: f64 = 2.705_543_454_095_404;
-/// The largest standard error of the start's `ln scale` at which it is
-/// taken.
-const START_SE: f64 = 0.25;
 /// A safety bound on one row's Newton iterations: the decrement or a failed
 /// halving stops it first (two or three iterations a row, in the tests).
 const MAX_NEWTON: usize = 64;
@@ -109,15 +105,13 @@ pub(super) enum TStatus {
 /// One target's t fit. See the module docs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct TFit {
-    /// `Σ ω²`, every learned row's squared weight, decayed by `λ²`.
-    w2: f64,
-    /// The weighted central third and fourth moments, normalized by the
-    /// weight (of `y − floc` under a fixed location), beside the shared
-    /// accumulator's second.
-    c3: f64,
-    c4: f64,
-    /// The fit, from the moment start on.
+    /// The Kish ratio `Σω²/W²` of every learned row (`start` has its
+    /// recursion).
+    kappa: f64,
+    /// The fit, from the start on.
     fit: Option<TState>,
+    /// The start's buffered rows, until it is taken.
+    start: Start,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -284,31 +278,46 @@ fn eval(y: f64, theta: &[f64; 3]) -> Option<Eval> {
     finite.then_some(e)
 }
 
-/// The central third and fourth moments `(c₃, c₄)` after the row `x` of
-/// weight `w > 0` and a decay of `lam`, read against the shared accumulator
-/// `m` *before* it takes the row ([`TFit::learn_moments`] has the update);
-/// the skewed t keeps the same two.
-pub(super) fn third_fourth(c3: f64, c4: f64, m: &EwDiag, x: f64, lam: f64, w: f64) -> (f64, f64) {
-    let w_new = lam * m.n_eff() + w;
-    let a = lam * m.n_eff() / w_new;
-    let b = w / w_new;
-    let d = m.deviation(0, x);
-    let c2 = m.var(0);
-    let (ab, d2) = (a * b, d * d);
-    let c4 = a * c4 - 4.0 * ab * d * c3
-        + 6.0 * ab * b * d2 * c2
-        + ab * d2 * d2 * (a * a * a + b * b * b);
-    let c3 = a * c3 - 3.0 * ab * d * c2 + ab * d2 * d * (a * a - b * b);
-    (c3, c4)
+/// The t's likelihood as its start fits it (`start`).
+struct TLikelihood;
+
+impl Likelihood<3, 6> for TLikelihood {
+    fn ll_score(&self, y: f64, theta: &[f64; 3]) -> Option<(f64, [f64; 3])> {
+        let [loc, ln_s, eta] = *theta;
+        let s = libm::exp(ln_s);
+        let z = (y - loc) / s;
+        let ll = student_t::log_density(z, eta) - ln_s;
+        let [g0, g1, g2] = student_t::scores(z, eta);
+        let g = [g0 / s, g1, g2];
+        (ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))
+    }
+
+    fn info(&self, theta: &[f64; 3]) -> Option<[f64; 6]> {
+        let i = info_at(1.0, theta);
+        i.iter().all(|v| v.is_finite()).then_some(i)
+    }
+
+    fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+        ([0.0, 0.0, 0.0], [0.0, 0.0, ETA_MAX])
+    }
+
+    /// The normal's tail, `η = 0`, at the guess's scale.
+    fn guess(&self, loc: f64, sd: f64) -> Option<[f64; 3]> {
+        let th = [loc, libm::log(sd), 0.0];
+        th.iter().all(|v| v.is_finite()).then_some(th)
+    }
+
+    fn pinned(&self, _theta: &[f64; 3]) -> Vec<[f64; 3]> {
+        vec![[0.0, 1.0, 0.0]]
+    }
 }
 
 impl TFit {
     pub(super) fn new() -> Self {
         Self {
-            w2: 0.0,
-            c3: 0.0,
-            c4: 0.0,
+            kappa: 0.0,
             fit: None,
+            start: Start::default(),
         }
     }
 
@@ -323,63 +332,29 @@ impl TFit {
             .map(|f| (f.theta[0], libm::exp(f.theta[1]), f.theta[2]))
     }
 
-    /// Every sum ages by the row's decay `lam`; the fit does not move.
+    /// Every sum and every buffered weight ages by the row's decay `lam`;
+    /// the fit does not move.
     pub(super) fn decay(&mut self, lam: f64) {
-        self.w2 *= lam * lam;
         if let Some(f) = &mut self.fit {
             f.trusted().decay(lam);
         }
+        self.start.decay(lam);
     }
 
-    /// The third and fourth moments take the row `x` (already shifted by
-    /// `floc`) of weight `w > 0` after a decay of `lam`, read against the
-    /// shared accumulator `m` *before* it takes the row: Pébay's weighted
-    /// update,
-    ///
-    /// ```text
-    /// a = λW/(λW + w),  b = w/(λW + w),  d = x − mean
-    /// c₃' = a c₃ − 3ab d c₂ + ab d³ (a² − b²)
-    /// c₄' = a c₄ − 4ab d c₃ + 6ab² d² c₂ + ab d⁴ (a³ + b³)
-    /// ```
-    pub(super) fn learn_moments(&mut self, m: &EwDiag, x: f64, lam: f64, w: f64) {
-        self.w2 += w * w;
-        (self.c3, self.c4) = third_fourth(self.c3, self.c4, m, x, lam, w);
+    /// A learned row of weight `w > 0` meets the weight `lw = λW` of the
+    /// rows before it: the Kish ratio takes it.
+    pub(super) fn count(&mut self, lw: f64, w: f64) {
+        self.kappa = kappa_after(self.kappa, lw, w);
     }
 
-    /// The moment start, tried on a learned row once the shared accumulator
-    /// `m` has taken it: whether it was taken.
-    pub(super) fn try_start(&mut self, m: &EwDiag, floc: Option<f64>) -> bool {
-        let (hi, lo) = m.mean_pair(0);
-        let mean = hi + lo;
-        let c2 = m.var(0);
-        let (loc, var, kurt) = match floc {
-            None => (mean, c2, self.c4 / (c2 * c2) - 3.0),
-            Some(f) => {
-                let raw2 = c2 + mean * mean;
-                let m2 = mean * mean;
-                let raw4 = self.c4 + 4.0 * mean * self.c3 + 6.0 * m2 * c2 + m2 * m2;
-                (f, raw2, raw4 / (raw2 * raw2) - 3.0)
-            }
+    /// The start (`start`), tried on a learned row `y` of weight `w > 0`
+    /// once it is buffered, at most `bound` rows held: whether it was
+    /// taken.
+    pub(super) fn try_start(&mut self, y: f64, w: f64, bound: usize, floc: Option<f64>) -> bool {
+        self.start.push(y, w, bound);
+        let Some((theta, _)) = self.start.fit(&TLikelihood, floc) else {
+            return false;
         };
-        if !(var > 0.0 && var.is_finite() && kurt.is_finite()) {
-            return false;
-        }
-        let eta = if kurt > 0.0 {
-            kurt / (4.0 * kurt + 6.0)
-        } else {
-            0.0
-        };
-        let ln_s = 0.5 * libm::log(var * (1.0 - 2.0 * eta));
-        if !ln_s.is_finite() {
-            return false;
-        }
-        let theta = [loc, ln_s, eta];
-        let w0 = m.n_eff();
-        let info = info_at(w0, &theta);
-        let se2 = inv_diag(&info, false) * self.w2 / w0;
-        if !(info.iter().all(|v| v.is_finite()) && se2 <= START_SE * START_SE) {
-            return false;
-        }
         self.fit = Some(TState {
             theta,
             anchor: theta,
@@ -387,6 +362,7 @@ impl TFit {
             c_t: [0.0; 6],
             w_t: 0.0,
         });
+        self.start = Start::default();
         true
     }
 
@@ -408,10 +384,6 @@ impl TFit {
             w * ll - 0.5 * (d[0] * hd[0] + d[1] * hd[1] + d[2] * hd[2])
         };
         let mut val = value(e.ll, &cur);
-        // Whether the row's objective reached its first-order condition:
-        // the loop stopped on the decrement, not on a failed solve or
-        // halving or the iteration bound.
-        let mut stationary = false;
         for _ in 0..MAX_NEWTON {
             let hd = mat_vec(&h, &delta(&cur));
             let gr = [0, 1, 2].map(|k| w * e.g[k] - hd[k]);
@@ -440,7 +412,6 @@ impl TFit {
                 break;
             }
             if 0.5 * dec <= 1e-15 * w {
-                stationary = true;
                 break;
             }
             let mut t = 1.0;
@@ -464,18 +435,18 @@ impl TFit {
                 break;
             }
         }
-        // The trusted sums (`trusted` has the scheme): a stalled row's
-        // location score is its first-order condition's, and the rows'
-        // curvature moves with the fit by its expectation.
+        // The trusted sums (`trusted` has the scheme): the row's own score
+        // at the fit it was learned to, and the rows' curvature moving with
+        // the fit by its expectation. The t's density is smooth in the
+        // location, so a row whose update stopped short (the iteration
+        // bound, a candidate not finite) keeps its own score: that is the
+        // true term of the sum, and the non-convergence it carries is what
+        // the verdict is to see.
         let d = delta(&cur);
-        let mut score = e.g;
-        if !stationary && w > 0.0 {
-            score[0] = first_order_location(&h, &d, w);
-        }
         let row = Row {
             step: d,
             w,
-            score,
+            score: e.g,
             curvature: e.obs,
             moved: Some((info_at(st.w_t, &cur), info_at(st.w_t, &theta))),
         };
@@ -491,18 +462,20 @@ impl TFit {
         };
         let bounds = bounds(&st.theta, fixed_loc);
         let unit = info_at(1.0, &st.theta);
-        if !trusted::converged_in(&st.g_t, st.w_t, &unit, w_sum, self.w2, &st.theta, &bounds) {
+        if !trusted::converged_in(
+            &st.g_t, st.w_t, &unit, w_sum, self.kappa, &st.theta, &bounds,
+        ) {
             return TStatus::NotConverged;
         }
-        self.shape_status(w_sum, &st.theta)
+        self.shape_status(&st.theta)
     }
 
-    /// The tail's Wald test at the fit `theta`, once converged.
-    fn shape_status(&self, w_sum: f64, theta: &[f64; 3]) -> TStatus {
-        let kish = self.w2 / w_sum;
-        let info = info_at(w_sum, theta);
+    /// The tail's Wald test at the fit `theta`, once converged: `Var(η) =
+    /// [(W I)⁻¹]_ηη Σω²/W`, read per unit weight as `[I⁻¹]_ηη κ`.
+    fn shape_status(&self, theta: &[f64; 3]) -> TStatus {
+        let info = info_at(1.0, theta);
         let eta = theta[2];
-        let var = inv_diag(&info, true) * kish;
+        let var = inv_diag(&info, true) * self.kappa;
         if eta * eta > WALD_95 * var && var > 0.0 {
             TStatus::Identified
         } else {
@@ -513,9 +486,19 @@ impl TFit {
     /// Whether the state's numbers are of a shape and kind a fit can hold:
     /// a restored file's check.
     pub(super) fn sound(&self) -> bool {
-        self.fit
-            .as_ref()
-            .is_none_or(|f| (0.0..=ETA_MAX).contains(&f.theta[2]) && f.w_t >= 0.0)
+        (0.0..=1.0).contains(&self.kappa)
+            && self.start.sound(3)
+            && self.fit.as_ref().is_none_or(|f| {
+                (0.0..=ETA_MAX).contains(&f.theta[2])
+                    && f.w_t >= 0.0
+                    && f.theta
+                        .iter()
+                        .chain(&f.anchor)
+                        .chain(&f.g_t)
+                        .chain(&f.c_t)
+                        .chain([&f.w_t])
+                        .all(|v| v.is_finite())
+            })
     }
 }
 

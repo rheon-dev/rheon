@@ -22,6 +22,9 @@
 //!   1987), which gives `K₀(x) = √(π/2x) e⁻ˣ / s` and `K₁(x) = K₀(x) (x +
 //!   ½ − h)/x` from the fraction `h` and the sum `s`, both of which converge
 //!   in a few dozen terms there; the scaled forms drop `e⁻ˣ`.
+//! - **`x ≥ 10⁸`**: Hankel's expansion (Abramowitz and Stegun 9.7.2),
+//!   `K_ν(x) eˣ = √(π/2x) Σ_k a_k(ν)/xᵏ`, `a_k = ∏_{j ≤ k} (4ν² − (2j −
+//!   1)²)/(k! 8ᵏ)`, to four terms.
 //!
 //! Held to mpmath's `besselk` at fifty digits by the second-opinion tests of
 //! the special functions.
@@ -32,6 +35,12 @@ use std::f64::consts::{EULER_GAMMA as EULER, PI};
 const EPS: f64 = 1e-17;
 /// A safety bound on either sum's terms: each converges long before.
 const MAX_TERMS: usize = 500;
+/// The argument from which Hankel's asymptotic expansion replaces Steed's
+/// fraction: there its first four terms are exact to far below a double's
+/// resolution, and the fraction, whose recurrence `q` grows as a power of
+/// `2(1 + x)` a term, can overflow before its sum's stop is read (`K₁` at
+/// `x = 2.01·10²⁰` was not a number).
+const ASYMPTOTIC: f64 = 1e8;
 
 /// `(K₀(x) eˣ, K₁(x) eˣ)` for `x > 0`; `(0, 0)` at `+∞`, and NaN for `x ≤ 0`
 /// or NaN.
@@ -41,6 +50,14 @@ pub fn bessel_k01e(x: f64) -> (f64, f64) {
     }
     if x.is_infinite() {
         return (0.0, 0.0);
+    }
+    if x >= ASYMPTOTIC {
+        // Hankel's expansion, its fourth term under 10⁻³³ of the first.
+        let r = 1.0 / x;
+        let front = libm::sqrt(PI / (2.0 * x));
+        let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));
+        let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));
+        return (k0, k1);
     }
     if x < 2.0 {
         let x2 = 0.5 * x;
@@ -149,6 +166,34 @@ mod tests {
         let below = bessel_k01e(2.0 - 1e-12);
         let at = bessel_k01e(2.0);
         assert!((below.0 - at.0).abs() < 1e-11 && (below.1 - at.1).abs() < 1e-11);
+    }
+
+    /// Both sides of the switch to Hankel's expansion at `10⁸`, and far past
+    /// it, where Steed's fraction once overflowed into not a number: each
+    /// against the expansion's two leading terms, whose third is under
+    /// `10⁻¹⁶` of the first from `10⁸` on.
+    #[test]
+    fn far_out_both_forms_are_the_expansion() {
+        for x in [
+            1e8 * (1.0 - 1e-12),
+            1e8,
+            1e10,
+            2.011_560_844_971_487e20,
+            1e100,
+            1e300,
+        ] {
+            let (k0, k1) = bessel_k01e(x);
+            let front = (PI / (2.0 * x)).sqrt();
+            let (w0, w1) = (front * (1.0 - 0.125 / x), front * (1.0 + 0.375 / x));
+            assert!(
+                (k0 - w0).abs() <= 4.0 * f64::EPSILON * w0,
+                "K0e({x}): {k0} vs {w0}"
+            );
+            assert!(
+                (k1 - w1).abs() <= 4.0 * f64::EPSILON * w1,
+                "K1e({x}): {k1} vs {w1}"
+            );
+        }
     }
 
     #[test]

@@ -9,6 +9,7 @@ fn cfg() -> DistFitCfg {
         quantiles: vec![0.01, 0.5, 0.95],
         es_levels: vec![0.05],
         floc: None,
+        max_state_bytes: None,
     }
 }
 
@@ -304,6 +305,7 @@ fn the_ged_family_recovers_its_fit_and_reports_its_shape() {
         quantiles: vec![0.05, 0.5, 0.95],
         es_levels: vec![0.05],
         floc: None,
+        max_state_bytes: None,
     };
     let mut m = DistFit::new(cfg).unwrap();
     let n = 4_000usize;
@@ -324,6 +326,48 @@ fn the_ged_family_recovers_its_fit_and_reports_its_shape() {
     let per = m.cfg().slots();
     assert_eq!(per, 4 + 1 + 3 + 1);
     assert!(step.pred[2].is_finite() && step.pred[2] > 0.0);
+}
+
+/// The GED's shortfall at a level above the median, where its tail's point
+/// is in the upper half: a number on every reporting row (it was not a
+/// number, with no reason), and the slots of every level on both sides of
+/// ½ the mean below the level's quantile.
+#[test]
+fn the_ged_shortfall_reports_above_the_median() {
+    let levels = vec![0.05, 0.5, 0.6, 0.95];
+    let cfg = DistFitCfg {
+        n_targets: 1,
+        family: DistFamily::Ged,
+        decay: Decay::Halflife(f64::INFINITY),
+        min_weight: 0.0,
+        quantiles: vec![],
+        es_levels: levels.clone(),
+        floc: None,
+        max_state_bytes: None,
+    };
+    let mut m = DistFit::new(cfg).unwrap();
+    let mut reasons = Vec::new();
+    let mut out = Step::default();
+    let mut reported = 0;
+    for (i, u) in uniforms(5_000, 21).into_iter().enumerate() {
+        let y = 1.0 + 2.0 * ged::ppf(u, 1.0);
+        m.step_reasons_into(&[], &[Some(y)], 1.0, 1.0, &mut out, &mut reasons);
+        if reasons[0].is_none() {
+            reported += 1;
+            for k in 0..levels.len() {
+                assert!(out.pred[3 + k].is_finite(), "row {i} level {}", levels[k]);
+            }
+        }
+    }
+    assert!(reported > 1_000, "{reported} rows reported");
+    let (loc, scale) = m.params(0);
+    let nu = m.nu(0).unwrap();
+    let step = m.predict_with(&[], &[None], 1.0);
+    for (k, &a) in levels.iter().enumerate() {
+        assert_eq!(step.pred[3 + k], loc + scale * ged::lower_es(a, nu));
+    }
+    // a shortfall rises with its level
+    assert!(step.pred[3..7].windows(2).all(|w| w[0] < w[1]));
 }
 
 /// A seeded uniform on (0, 1), for the families' draws by their quantile.
@@ -348,6 +392,7 @@ fn jsu_cfg(decay: Decay) -> DistFitCfg {
         quantiles: vec![0.05, 0.5, 0.95],
         es_levels: vec![0.05],
         floc: None,
+        max_state_bytes: None,
     }
 }
 
@@ -379,30 +424,59 @@ fn the_johnson_su_family_recovers_its_fit_and_reports_its_shape() {
     assert_eq!(step.pred[9], johnson_su::log_density(0.3, &th));
 }
 
-/// Under a half-life of 500, the scale four times and the location three
-/// further on from row 3,000: the fit reports before the change, and after
-/// it, while it moves to the new regime, it is withheld as not converged on
-/// most of the next 200 rows.
+/// Over a regime change under decay (from row 3,000 the location 3 further
+/// on and the scale four times), every fit a four-parameter family reports
+/// after the change is within three times the noise bound of the maximum of
+/// the whole decayed likelihood, by the exact decrement of every learned
+/// row; the fit reports before the change; and the rows it withholds are
+/// `not_converged` or `shape_unidentified`. Returns the rows withheld as
+/// not converged after the change.
+fn regime_change_is_never_reported_far_from_the_maximum(
+    cfg: DistFitCfg,
+    draw: impl Fn(f64, bool) -> f64,
+    exact: impl Fn(&DistFit, &[(f64, f64)]) -> Option<(f64, f64)>,
+) -> usize {
+    let hl = 500.0;
+    let lam = Decay::Halflife(hl).factor(1.0);
+    let mut m = DistFit::new(DistFitCfg {
+        decay: Decay::Halflife(hl),
+        ..cfg
+    })
+    .unwrap();
+    let us = uniforms(3_200, 5);
+    let mut ys = Vec::new();
+    let mut withheld = 0;
+    for (i, u) in us.iter().enumerate() {
+        let reason = m.withheld(0);
+        if i == 2_999 {
+            assert_eq!(reason, None, "reported before the change");
+        }
+        if i >= 3_000 && i % 10 == 0 && reason.is_none() {
+            let k = ys.len();
+            let rows: Vec<(f64, f64)> = ys
+                .iter()
+                .enumerate()
+                .map(|(j, &y)| (y, lam.powi((k - 1 - j) as i32)))
+                .collect();
+            let (dec, bound) = exact(&m, &rows).unwrap();
+            assert!(dec < 3.0 * bound, "row {i}: {dec} vs {bound}");
+        }
+        withheld += usize::from(i >= 3_000 && reason == Some(DistWithheld::NotConverged));
+        let y = draw(*u, i >= 3_000);
+        ys.push(y);
+        m.step(&[], &[Some(y)], 1.0, 1.0);
+    }
+    withheld
+}
+
 #[test]
-fn a_regime_change_under_decay_withholds_the_johnson_su_fit() {
+fn a_regime_change_under_decay_is_never_reported_far_from_the_johnson_su_maximum() {
     let before = [1.0, libm::log(2.0), 0.5, libm::log(1.5)];
     let after = [4.0, libm::log(8.0), 0.5, libm::log(1.5)];
-    let mut m = DistFit::new(jsu_cfg(Decay::Halflife(500.0))).unwrap();
-    let us = uniforms(3_200, 5);
-    let mut reasons = Vec::new();
-    for (i, u) in us.iter().enumerate() {
-        let th = if i < 3_000 { &before } else { &after };
-        reasons.push(m.withheld(0));
-        m.step(&[], &[Some(johnson_su::ppf(*u, th))], 1.0, 1.0);
-    }
-    assert_eq!(reasons[2_999], None, "reported before the change");
-    let withheld = reasons[3_000..]
-        .iter()
-        .filter(|r| **r == Some(DistWithheld::NotConverged))
-        .count();
-    assert!(
-        withheld > 100,
-        "withheld on {withheld} of 200 rows after the change"
+    regime_change_is_never_reported_far_from_the_maximum(
+        jsu_cfg(Decay::Halflife(500.0)),
+        |u, late| johnson_su::ppf(u, if late { &after } else { &before }),
+        |m, rows| m.jsu[0].exact_decrement::<JsuFree>(rows, false),
     );
 }
 
@@ -495,24 +569,13 @@ fn the_nig_family_at_a_fixed_location_holds_it() {
 }
 
 #[test]
-fn a_regime_change_under_decay_withholds_the_nig_fit() {
+fn a_regime_change_under_decay_is_never_reported_far_from_the_nig_maximum() {
     let before = nig_theta(1.5, 0.5, 1.0, 2.0);
     let after = nig_theta(1.5, 0.5, 4.0, 8.0);
-    let mut m = DistFit::new(nig_cfg(Decay::Halflife(500.0), None)).unwrap();
-    let mut reasons = Vec::new();
-    for (i, u) in uniforms(3_200, 5).iter().enumerate() {
-        let th = if i < 3_000 { &before } else { &after };
-        reasons.push(m.withheld(0));
-        m.step(&[], &[Some(nig::ppf(*u, th))], 1.0, 1.0);
-    }
-    assert_eq!(reasons[2_999], None, "reported before the change");
-    let withheld = reasons[3_000..]
-        .iter()
-        .filter(|r| **r == Some(DistWithheld::NotConverged))
-        .count();
-    assert!(
-        withheld > 100,
-        "withheld on {withheld} of 200 rows after the change"
+    regime_change_is_never_reported_far_from_the_maximum(
+        nig_cfg(Decay::Halflife(500.0), None),
+        |u, late| nig::ppf(u, if late { &after } else { &before }),
+        |m, rows| m.nig[0].exact_decrement::<NigFree>(rows, false),
     );
 }
 

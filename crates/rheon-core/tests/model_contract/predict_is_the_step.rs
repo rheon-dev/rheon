@@ -81,7 +81,16 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
     // GARCH(1,1)'s returns at (0.20, 0.30, 0.50), each row's variance and
     // return kept here.
     let mut returns = vec![(1.0f64, 0.0f64); targets];
-    let n_rows = if kind == "garch" { 600 } else { 400 };
+    // `dist_fit`'s families fitted by likelihood start at the maximum of the
+    // rows in hand once its 95% region lies inside the trust radius, which on
+    // this stream's tail, past what Johnson's SU and the normal inverse
+    // Gaussian take, comes after some hundreds of rows: a longer stream, so
+    // the reporting rows are a third of it still.
+    let n_rows = match kind {
+        "garch" => 600,
+        "dist_fit" => 1_000,
+        _ => 400,
+    };
     // `dist_fit`'s skewed t: its variance must exist, and its skew is told
     // from the normal's by a few rows only with an exponential's tail.
     let skewt = matches!(

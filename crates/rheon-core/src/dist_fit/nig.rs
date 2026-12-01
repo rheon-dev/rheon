@@ -176,6 +176,19 @@ impl Grid {
         self.a / std::f64::consts::PI * k1 * libm::exp(-2.0 * self.zeta * sh * sh)
     }
 
+    /// At `x = sinh τ`, the mass `w(τ)` and the score's `D` and `A`
+    /// ([`standard`]'s), from one Bessel pair.
+    fn node(&self, x: f64) -> (f64, f64, f64) {
+        let q = libm::hypot(1.0, x);
+        let t = self.a * q;
+        let (k0e, k1e) = bessel_k01e(t);
+        let r = -k0e / k1e - 1.0 / t;
+        let sh = libm::sinh(0.5 * (libm::asinh(x) - self.tau0));
+        let w = self.a / std::f64::consts::PI * k1e * libm::exp(-2.0 * self.zeta * sh * sh);
+        let d = self.a * r * x / q - x / (q * q) + self.b;
+        (w, d, 1.0 / self.a + q * r)
+    }
+
     /// `∫ g(τ) w(τ) dτ` over `[lo, hi]`, composite ten-point Gauss–Legendre on
     /// panels no wider than the grid's.
     fn integral(&self, lo: f64, hi: f64, g: impl Fn(f64) -> f64) -> f64 {
@@ -279,17 +292,150 @@ fn ppf_tau(p: f64, g: &Grid) -> f64 {
 }
 
 /// The quantile at `p`.
+#[cfg(test)]
 pub(super) fn ppf(p: f64, theta: &Theta) -> f64 {
-    let g = Grid::of(theta);
-    theta[0] + libm::exp(theta[1]) * libm::sinh(ppf_tau(p, &g))
+    Sweep::of(theta).ppf(p)
 }
 
 /// The lower expected shortfall at level `α`: `E[y | y ≤ ppf(α)]`.
+#[cfg(test)]
 pub(super) fn lower_es(alpha: f64, theta: &Theta) -> f64 {
-    let g = Grid::of(theta);
-    let tq = ppf_tau(alpha, &g);
-    let m = g.integral(g.lo(tq), tq, libm::sinh);
-    theta[0] + libm::exp(theta[1]) * m / alpha
+    Sweep::of(theta).lower_es(alpha)
+}
+
+/// One sweep of the panels at a fit, which every level a row reports reads:
+/// the mass and the first moment below each panel's edge, summed from the
+/// lower end, and the mass above it, summed from the upper, so neither
+/// tail is a difference. A level is then a few Newton steps inside the one
+/// panel its tail's mass crosses it in, each on a part of that panel; a
+/// level whose tail is past the first or last panel's (`e⁻⁵⁰` of the
+/// peak's density away) is solved on the tail's own integral as before. A
+/// row's levels so cost one sweep and a few panels each, where each level
+/// solved from the mode, its shortfall solving it again, cost a sweep of
+/// its own.
+pub(super) struct Sweep {
+    g: Grid,
+    loc: f64,
+    scale: f64,
+    /// The panels' edges, `lo = e₀ < … < e_n = hi`.
+    edges: Vec<f64>,
+    /// `∫ w` below `e_k`, from the lower end.
+    below: Vec<f64>,
+    /// `∫ w` above `e_k`, from the upper end.
+    above: Vec<f64>,
+    /// `∫ sinh τ w` below `e_k`.
+    moment: Vec<f64>,
+}
+
+impl Sweep {
+    pub(super) fn of(theta: &Theta) -> Self {
+        let g = Grid::of(theta);
+        let (lo, hi) = (g.tau0 - g.half, g.tau0 + g.half);
+        let n = libm::ceil((hi - lo) / g.panel).max(1.0) as usize;
+        let width = (hi - lo) / n as f64;
+        let edges: Vec<f64> = (0..=n).map(|k| lo + k as f64 * width).collect();
+        let mut mass = Vec::with_capacity(n);
+        let mut first = Vec::with_capacity(n);
+        for k in 0..n {
+            let mid = lo + (k as f64 + 0.5) * width;
+            let (mut p, mut m) = (0.0, 0.0);
+            for &(z, wt) in legendre() {
+                let tau = mid + 0.5 * width * z;
+                let v = wt * g.w(tau);
+                p += v;
+                m += v * libm::sinh(tau);
+            }
+            mass.push(0.5 * width * p);
+            first.push(0.5 * width * m);
+        }
+        let mut below = vec![0.0; n + 1];
+        let mut moment = vec![0.0; n + 1];
+        for k in 0..n {
+            below[k + 1] = below[k] + mass[k];
+            moment[k + 1] = moment[k] + first[k];
+        }
+        let mut above = vec![0.0; n + 1];
+        for k in (0..n).rev() {
+            above[k] = above[k + 1] + mass[k];
+        }
+        Self {
+            g,
+            loc: theta[0],
+            scale: libm::exp(theta[1]),
+            edges,
+            below,
+            above,
+            moment,
+        }
+    }
+
+    /// The standardized quantile's `τ` at `p`: inside the panel whose
+    /// tail's mass crosses `p` (`1 − p` above the median, from the upper
+    /// end), safeguarded Newton on that tail's mass; past the outer panels,
+    /// [`ppf_tau`].
+    fn tau(&self, p: f64) -> f64 {
+        let n = self.edges.len() - 1;
+        let lower = p <= 0.5;
+        // the panel `k` with the tail's mass crossing the target inside it
+        let k = if lower {
+            (0..n).find(|&k| self.below[k + 1] >= p)
+        } else {
+            (0..n).rev().find(|&k| self.above[k] >= 1.0 - p)
+        };
+        // the outer panels hold the cut tails' `e⁻⁵⁰`: a level there is the
+        // tail's own solve
+        let Some(k) = k.filter(|&k| k > 0 && k < n - 1) else {
+            return ppf_tau(p, &self.g);
+        };
+        let (a, b) = (self.edges[k], self.edges[k + 1]);
+        // f(τ): the tail's mass at τ less its target, increasing in τ below
+        // the median and decreasing above it.
+        let f = |tau: f64| {
+            if lower {
+                self.below[k] + self.g.integral(a, tau, |_| 1.0) - p
+            } else {
+                self.above[k + 1] + self.g.integral(tau, b, |_| 1.0) - (1.0 - p)
+            }
+        };
+        let (mut lo, mut hi) = (a, b);
+        let mut tau = 0.5 * (a + b);
+        for _ in 0..100 {
+            let v = f(tau);
+            let rising = v > 0.0;
+            if rising == lower {
+                hi = tau;
+            } else {
+                lo = tau;
+            }
+            let slope = if lower { self.g.w(tau) } else { -self.g.w(tau) };
+            let mut next = tau - v / slope;
+            if !(next > lo && next < hi) {
+                next = 0.5 * (lo + hi);
+            }
+            let step = next - tau;
+            tau = next;
+            if step.abs() <= 1e-14 * tau.abs().max(1.0) || hi - lo <= 1e-15 * tau.abs().max(1.0) {
+                break;
+            }
+        }
+        tau
+    }
+
+    pub(super) fn ppf(&self, p: f64) -> f64 {
+        self.loc + self.scale * libm::sinh(self.tau(p))
+    }
+
+    pub(super) fn lower_es(&self, alpha: f64) -> f64 {
+        let tq = self.tau(alpha);
+        let n = self.edges.len() - 1;
+        let m = match (0..n).find(|&k| self.edges[k + 1] >= tq) {
+            Some(k) if self.edges[k] <= tq => {
+                self.moment[k] + self.g.integral(self.edges[k], tq, libm::sinh)
+            }
+            _ => self.g.integral(self.g.lo(tq), tq, libm::sinh),
+        };
+        self.loc + self.scale * m / alpha
+    }
 }
 
 /// The expected information per unit weight at `θ`, packed as `fit4` reads
@@ -306,9 +452,11 @@ pub(super) fn expected_info(theta: &Theta) -> Packed {
         let mid = lo + (k as f64 + 0.5) * width;
         for &(z, wt) in legendre() {
             let tau = mid + 0.5 * width * z;
-            let m = wt * g.w(tau);
             let x = libm::sinh(tau);
-            let (_, d, aa) = standard(x, g.a, g.b, g.zeta, g.tau0);
+            // One Bessel pair a node: the mass and the scores both read
+            // `K₀, K₁` at `a q`, `q = √(1 + x²) = cosh τ`.
+            let (m, d, aa) = g.node(x);
+            let m = wt * m;
             // The standardized scores (scale 1, loc 0).
             let sc = [
                 -d,
@@ -434,12 +582,6 @@ impl<const MEAN: bool> Family4 for NigFamily<MEAN> {
             }
         }
         out.iter().all(|v| v.is_finite()).then_some(out)
-    }
-
-    /// The expected information at the fit: the observed would take a second
-    /// Bessel ratio a row for the transport alone.
-    fn curvature(_y: f64, _phi: &Theta, info: &Packed) -> Packed {
-        *info
     }
 
     /// `c₀` the location (the mean, or `floc`), `σ₀ = √var`, no skew, and

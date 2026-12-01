@@ -928,6 +928,23 @@ before the model ships.
 **Check:** `every_kind_has_its_cells` fails for a kind in `KINDS` with no
 cell, and each cell fails past its declared growth.
 
+### A new family of an existing model
+
+A model with families of its own, `dist_fit`'s distributions among them,
+takes a new one in fewer places than a new model, each of which reads the
+family by an exhaustive match, so the compiler names every place that
+lacks it. For `dist_fit`: `DistFamily` and its `name`, `shape_names` and
+`fitted_by_likelihood` in `crates/rheon-core/src/dist_fit.rs` (the spec's
+word, the shape fields after `scale_<t>`, and whether
+`withheld_reason_<t>` takes `not_converged` and `shape_unidentified`);
+`DistFitCfg::target_bytes`, which bounds the start's buffer; `DistFit::new`,
+`restore` and `read_target`. `bank/fields.rs` and `stream/dist_fit_rows.rs`
+read the family from those, and a reason the family's list lacks stops the
+run rather than writing a null with no reason.
+
+**Check:** `dist_fit` in `tests/model_contract/generated.rs` runs every
+family; the state fixtures hold each family's forms.
+
 ### Then the test gate
 
 Check the result by running the test gate, unpiped. The registry tests fail

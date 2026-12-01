@@ -415,6 +415,13 @@ pub enum Targets {
     /// them are a near-singular design, whose fit moved by more than the
     /// golden tolerance from one platform's last bits to another's.
     Separate(usize),
+    /// `n` heavy-tailed, skewed series a family fitted by likelihood starts
+    /// on and reports its shape from: `1 + j + (1 + j)(t + 0.4 |t|)`, `t`
+    /// Student's t of 3 degrees of freedom ([`gauss`] over the root of the
+    /// mean of three squared draws of it), the location 5 further on and the
+    /// scale three times from row 300, a change of regime the fit moves
+    /// past its trust radius on. Arithmetic and `sqrt` alone.
+    HeavyTailed(usize),
 }
 
 /// The process of a [`Targets::Garch`] stream.
@@ -619,6 +626,16 @@ impl Case {
                     }
                     Targets::Linear(t) => (0..t)
                         .map(|j| (!null).then_some(signal * (1.0 + j as f64) + noise - j as f64))
+                        .collect(),
+                    Targets::HeavyTailed(t) => (0..t)
+                        .map(|j| {
+                            let z = gauss(&mut s);
+                            let chi: f64 = (0..3).map(|_| gauss(&mut s).powi(2)).sum();
+                            let tt = z / (chi / 3.0).sqrt();
+                            let (level, scale) = if i < 300 { (0.0, 1.0) } else { (5.0, 3.0) };
+                            let k = 1.0 + j as f64;
+                            (!null).then_some(level + k + k * scale * (tt + 0.4 * tt.abs()))
+                        })
                         .collect(),
                     Targets::Separate(t) => (0..t)
                         .map(|j| {
@@ -5587,6 +5604,105 @@ pub fn all() -> Vec<Case> {
             Targets::Trending(2),
             120
         ),
+        // PLAN 584 M5-4, M5-12f: each family fitted by likelihood on a
+        // heavy-tailed, skewed stream with a change of regime at row 300,
+        // saved at row 700: started from the maximum of its buffered rows,
+        // moved past its trust radius by the change, re-anchored, and
+        // reporting its shape (the realistic case its fixtures lacked).
+        case!(
+            "dist_fit_t_heavy",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_t_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        case!(
+            "dist_fit_skewt_heavy",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_skewt_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        case!(
+            "dist_fit_ged_heavy",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_ged_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        case!(
+            "dist_fit_johnsonsu_heavy",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_jsu_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        // Johnson's SU at a fixed location: it steps `ξ` held at `floc`.
+        case!(
+            "dist_fit_johnsonsu_floc",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_jsu_cfg(Some(0.5))).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        case!(
+            "dist_fit_nig_heavy",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_nig_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        // The starts' buffers (PLAN 584 M5-4): saved 20 rows in, the t's
+        // rows buffered with the last try's maximum kept or a wait after a
+        // try that reached none; and the normal inverse Gaussian's 40 rows
+        // in, waiting on its score test or its start's precision.
+        case!(
+            "dist_fit_t_buffering",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_t_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            20
+        ),
+        case!(
+            "dist_fit_nig_buffering",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_nig_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            40
+        ),
+        // A buffer at its bound: `max_state_bytes` holds ten rows a target
+        // beside the two targets' fits, so the oldest leave as new ones come
+        // and the start, whose region needs more weight than ten rows give,
+        // waits.
+        case!(
+            "dist_fit_t_bound",
+            "DistFit",
+            DistFit,
+            DistFit::new(DistFitCfg {
+                max_state_bytes: Some(2 * (192 + 16 * 10) + 16),
+                ..dist_fit_t_cfg(None)
+            })
+            .unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            40
+        ),
         // A SARIMA(X) at fixed parameters over two targets: each target's
         // ring past its differencing's fill, with slots not observed (nulls,
         // zero weights, the clock's steps of 9) predicted through, and its
@@ -5648,6 +5764,7 @@ fn dist_fit_cfg(floc: Option<f64>) -> DistFitCfg {
         quantiles: vec![0.05, 0.95],
         es_levels: vec![0.05],
         floc,
+        max_state_bytes: None,
     }
 }
 

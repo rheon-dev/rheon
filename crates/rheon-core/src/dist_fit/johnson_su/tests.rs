@@ -54,43 +54,6 @@ fn the_scores_are_the_gradient_of_the_log_density() {
 }
 
 #[test]
-fn the_observed_information_is_minus_the_derivative_of_the_scores() {
-    let h = 1e-6;
-    // Packed order: ξξ, ξλ, ξγ, ξδ, λλ, λγ, λδ, γγ, γδ, δδ (0 ξ, 1 ln λ, 2 γ, 3 ln δ).
-    const PAIRS: [(usize, usize); 10] = [
-        (0, 0),
-        (0, 1),
-        (0, 2),
-        (0, 3),
-        (1, 1),
-        (1, 2),
-        (1, 3),
-        (2, 2),
-        (2, 3),
-        (3, 3),
-    ];
-    for theta in THETAS {
-        for &y in &[-0.8, 0.2, 1.7] {
-            let obs = observed(y, &theta);
-            for (p, &(j, k)) in PAIRS.iter().enumerate() {
-                // ∂(score_j)/∂θ_k, a central difference of the analytic scores.
-                let mut up = theta;
-                let mut dn = theta;
-                up[k] += h;
-                dn[k] -= h;
-                let num = (scores(y, &up)[j] - scores(y, &dn)[j]) / (2.0 * h);
-                assert!(
-                    (obs[p] + num).abs() < 1e-5 * num.abs().max(1.0),
-                    "{theta:?} y {y} pair ({j},{k}): {} vs {}",
-                    obs[p],
-                    -num
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn the_cdf_is_the_integral_of_the_density() {
     for theta in THETAS {
         let (a, _) = range(&theta);

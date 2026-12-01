@@ -603,6 +603,7 @@ fn dist_fit_cfg() -> DistFitCfg {
         quantiles: vec![0.05, 0.95],
         es_levels: vec![0.05],
         floc: None,
+        max_state_bytes: None,
     }
 }
 
@@ -671,13 +672,17 @@ fn dist_fit_predict_is_the_step() {
                 DistFamily::SkewT => Some(SKEW_SLOT),
                 _ => None,
             };
+            // A family fitted by likelihood starts once its maximum's 95%
+            // region lies inside the trust radius, which the few rows a
+            // half-life of 20 holds seldom reach with four parameters.
+            let hl = if family == DistFamily::Normal { 20.0 } else { 200.0 };
             predict_is_the_step_naming_waits(
-                || dist_fit_family(family, floc, Decay::Halflife(20.0)),
+                || dist_fit_family(family, floc, Decay::Halflife(hl)),
                 1,
                 false,
                 Some(&dist_withheld_name),
                 slot,
-                HALFLIFE,
+                hl,
             );
         }
     }
@@ -685,34 +690,36 @@ fn dist_fit_predict_is_the_step() {
 
 #[test]
 fn dist_fit_johnsonsu_predict_is_the_step() {
-    // Johnson's SU, fitted and fixed location: its skew `gamma` (the slot
+    // Johnson's SU, fitted and fixed location, at a half-life of 200 (its
+    // start's region seldom fits the trust radius at 20): its skew `gamma` (the slot
     // after `scale`) is a number on every row its identifiability condition
     // releases, and named-withheld on every other.
     for floc in [None, Some(-1.0)] {
         predict_is_the_step_naming_waits(
-            || dist_fit_family(DistFamily::JohnsonSu, floc, Decay::Halflife(20.0)),
+            || dist_fit_family(DistFamily::JohnsonSu, floc, Decay::Halflife(200.0)),
             1,
             false,
             Some(&dist_withheld_name),
             Some(2),
-            HALFLIFE,
+            200.0,
         );
     }
 }
 
 #[test]
 fn dist_fit_nig_predict_is_the_step() {
-    // The normal inverse Gaussian, fitted and fixed location: its tail `a`
+    // The normal inverse Gaussian, fitted and fixed location, at a
+    // half-life of 200 as Johnson's SU: its tail `a`
     // (the slot after `scale`) is a number on every row its identifiability
     // condition releases, and named-withheld on every other.
     for floc in [None, Some(-1.0)] {
         predict_is_the_step_naming_waits(
-            || dist_fit_family(DistFamily::Nig, floc, Decay::Halflife(20.0)),
+            || dist_fit_family(DistFamily::Nig, floc, Decay::Halflife(200.0)),
             1,
             false,
             Some(&dist_withheld_name),
             Some(2),
-            HALFLIFE,
+            200.0,
         );
     }
 }

@@ -1796,7 +1796,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 326] = [
+    const FORMS: [(&str, &[&str]); 334] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2178,8 +2178,16 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "dist_fit_skewt_reanchored",
             &["model", "DistFit", "skewt", "0", "fit", "g_t"],
         ),
-        ("dist_fit_skewt", &["model", "DistFit", "skewt", "1", "c3"]),
-        ("dist_fit_skewt", &["model", "DistFit", "skewt", "1", "c4"]),
+        // PLAN 584 M5-4: a target's start buffering its rows, with its last
+        // try's maximum kept (the moments it read before are gone).
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "1", "start", "rows"],
+        ),
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "1", "start", "cand"],
+        ),
         (
             "dist_fit_skewt_floc",
             &["model", "DistFit", "skewt", "1", "fit", "theta"],
@@ -2208,7 +2216,65 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "dist_fit_t_reanchored",
             &["model", "DistFit", "t", "0", "fit", "g_t"],
         ),
-        ("dist_fit_t", &["model", "DistFit", "t", "1", "c4"]),
+        (
+            "dist_fit_t",
+            &["model", "DistFit", "t", "1", "start", "rows"],
+        ),
+        // PLAN 584 M5-8: the Kish ratio in place of the sum of squared weights.
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "kappa"]),
+        // PLAN 584 M5-4: a start that reached no maximum waits, its buffer
+        // at the bound `max_state_bytes` gives it, and Johnson's SU's and the
+        // normal inverse Gaussian's standardized moments (M5-7) beside a
+        // started fit that has moved off its start on a heavy, skewed stream
+        // (M5-12f), Johnson's SU's at a fixed location too.
+        (
+            "dist_fit_nig_buffering",
+            &["model", "DistFit", "nig", "0", "start", "wait"],
+        ),
+        (
+            "dist_fit_nig_buffering",
+            &["model", "DistFit", "nig", "1", "start", "cand"],
+        ),
+        (
+            "dist_fit_t_bound",
+            &["model", "DistFit", "cfg", "max_state_bytes"],
+        ),
+        (
+            "dist_fit_t_bound",
+            &["model", "DistFit", "t", "0", "start", "rows"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "s3"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "s4"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_johnsonsu_floc",
+            &["model", "DistFit", "jsu", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_nig_heavy",
+            &["model", "DistFit", "nig", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_ged_heavy",
+            &["model", "DistFit", "ged", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_t_heavy",
+            &["model", "DistFit", "t", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_skewt_heavy",
+            &["model", "DistFit", "skewt", "0", "fit", "g_t"],
+        ),
         (
             "dist_fit_t_floc",
             &["model", "DistFit", "t", "1", "fit", "theta"],
@@ -2589,106 +2655,91 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("gmm_buffer", &["model", "Gmm", "buf_w"]),
         ("gmm_buffer", &["model", "Gmm", "last_fit"]),
         ("gmm_buffer", &["model", "Gmm", "last_fewer"]),
-        // PLAN 558 part 5: the GED fit: a started target's anchor, trusted sums and
-        // fit, a late target still on its weight.
-        ("dist_fit_ged", &["model", "DistFit", "ged", "0", "w2"]),
+        // PLAN 558 part 5, PLAN 584 M5-4: the GED fit: a started target's
+        // anchor, trusted sums and fit on a heavy stream; on a short linear
+        // one, both targets' starts still buffering, the Kish ratio beside.
+        ("dist_fit_ged", &["model", "DistFit", "ged", "0", "kappa"]),
         (
             "dist_fit_ged",
+            &["model", "DistFit", "ged", "1", "start", "rows"],
+        ),
+        (
+            "dist_fit_ged_heavy",
             &["model", "DistFit", "ged", "0", "fit", "theta"],
         ),
         (
-            "dist_fit_ged",
-            &["model", "DistFit", "ged", "0", "fit", "anchor"],
-        ),
-        (
-            "dist_fit_ged",
+            "dist_fit_ged_heavy",
             &["model", "DistFit", "ged", "0", "fit", "g_t"],
         ),
         (
-            "dist_fit_ged",
+            "dist_fit_ged_heavy",
             &["model", "DistFit", "ged", "0", "fit", "c_t"],
         ),
         (
-            "dist_fit_ged",
+            "dist_fit_ged_heavy",
             &["model", "DistFit", "ged", "0", "fit", "w_t"],
         ),
-        ("dist_fit_ged", &["model", "DistFit", "ged", "1", "w2"]),
         // PLAN 558: the GED fit after a re-anchor: the anchor and trusted sums.
         (
             "dist_fit_ged_reanchored",
             &["model", "DistFit", "ged", "0", "fit", "anchor"],
         ),
+        // PLAN 558, PLAN 584 M5-1: Johnson's SU in its stepped coordinates:
+        // a started target's fit, its information, anchor and trusted sums;
+        // on the short linear stream, a target's start buffering.
         (
-            "dist_fit_ged_reanchored",
-            &["model", "DistFit", "ged", "0", "fit", "g_t"],
-        ),
-        (
-            "dist_fit_ged_reanchored",
-            &["model", "DistFit", "ged", "0", "fit", "c_t"],
-        ),
-        (
-            "dist_fit_ged_reanchored",
-            &["model", "DistFit", "ged", "0", "fit", "w_t"],
-        ),
-        // PLAN 558: Johnson's SU: a started target's fit, its information,
-        // anchor and trusted sums; a late target's moments.
-        (
-            "dist_fit_johnsonsu",
+            "dist_fit_johnsonsu_heavy",
             &["model", "DistFit", "jsu", "0", "fit", "theta"],
         ),
         (
-            "dist_fit_johnsonsu",
+            "dist_fit_johnsonsu_heavy",
             &["model", "DistFit", "jsu", "0", "fit", "info"],
         ),
         (
-            "dist_fit_johnsonsu",
-            &["model", "DistFit", "jsu", "0", "fit", "anchor"],
-        ),
-        (
-            "dist_fit_johnsonsu",
+            "dist_fit_johnsonsu_heavy",
             &["model", "DistFit", "jsu", "0", "fit", "g_t"],
         ),
         (
-            "dist_fit_johnsonsu",
+            "dist_fit_johnsonsu_heavy",
             &["model", "DistFit", "jsu", "0", "fit", "c_t"],
         ),
         (
-            "dist_fit_johnsonsu",
+            "dist_fit_johnsonsu_heavy",
             &["model", "DistFit", "jsu", "0", "fit", "w_t"],
         ),
         (
             "dist_fit_johnsonsu",
-            &["model", "DistFit", "jsu", "1", "c4"],
+            &["model", "DistFit", "jsu", "1", "start", "rows"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "1", "s4"],
         ),
         // PLAN 558: the normal inverse Gaussian, as Johnson's SU.
         (
-            "dist_fit_nig",
+            "dist_fit_nig_heavy",
             &["model", "DistFit", "nig", "0", "fit", "theta"],
         ),
         (
-            "dist_fit_nig",
+            "dist_fit_nig_heavy",
             &["model", "DistFit", "nig", "0", "fit", "info"],
         ),
         (
-            "dist_fit_nig",
+            "dist_fit_nig_heavy",
             &["model", "DistFit", "nig", "0", "fit", "anchor"],
         ),
         (
-            "dist_fit_nig",
-            &["model", "DistFit", "nig", "0", "fit", "g_t"],
-        ),
-        (
-            "dist_fit_nig",
+            "dist_fit_nig_heavy",
             &["model", "DistFit", "nig", "0", "fit", "c_t"],
         ),
         (
-            "dist_fit_nig",
+            "dist_fit_nig_heavy",
             &["model", "DistFit", "nig", "0", "fit", "w_t"],
         ),
-        ("dist_fit_nig", &["model", "DistFit", "nig", "1", "c4"]),
+        ("dist_fit_nig", &["model", "DistFit", "nig", "1", "s4"]),
         (
             "dist_fit_nig_floc",
-            &["model", "DistFit", "nig", "0", "fit", "theta"],
+            &["model", "DistFit", "nig", "0", "start", "wait"],
         ),
     ];
     // Capped Hoeffding tree fixtures hold at least one cap-deactivated leaf.

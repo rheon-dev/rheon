@@ -1631,7 +1631,7 @@ mod generated {
         /// `dist_fit`: a normal, a t, a skewed t, a GED, a Johnson SU and a normal inverse Gaussian (fitted and fixed location) per target, on a stream of
         /// one target's values with an adversarial tail, at each split.
         #[test]
-        fn dist_fit(rows in garch_started_stream(K, 1), split in 0usize..80, mode in 0usize..4) {
+        fn dist_fit(rows in garch_started_stream(K, 1), split in 0usize..80, mode in 0usize..7) {
             contract(|| {
                 let cfg = match mode {
                     0 => dist_fit_cfg(),

@@ -7,11 +7,17 @@
 //! scheme is the generalized error distribution's (`ged::fit`), in four
 //! coordinates.
 //!
-//! **The start** is taken on the first learned row whose start information
-//! pins the scale down: the family at its start shape with the normal's
-//! mean (or `floc`) and variance, and the standard error of `ln scale` by
-//! the start's information about the location and scale, the shape held, at
-//! most 1/4: a precision, not a count.
+//! **The start** (`start` has the scheme) waits, its rows buffered, until
+//! the score test below rejects the normal: before that the family's
+//! likelihood has no interior maximum on the rows in hand (its supremum is
+//! the normal limit), so there is nothing a start could be within noise of.
+//! It is then the maximum of the weighted likelihood of the buffered rows,
+//! from the family's start shape at their weighted median and median
+//! absolute deviation, taken once that maximum's own information pins `ln
+//! σ` to a standard error of at most 1/4 with the shape free: a precision,
+//! not a count. A start at the normal's moments and a fixed shape was
+//! replaced: from a shape that far from a heavy sample's, the row
+//! recursion below did not arrive.
 //!
 //! **Each learned row** of weight `w > 0` moves the fit to the maximum of the
 //! quadratic the rows before it make, at their decayed weight `λW` and the
@@ -31,12 +37,21 @@
 //!
 //! **Convergence: the trusted-share decrement.** The state keeps an anchor
 //! `θ_a` and three sums over the rows learned since it: `G_T` (the score,
-//! transported to the current fit by the curvature), `C_T` (the curvature)
-//! and `W_T` (the weight). After a row moves the fit by `d`:
+//! transported to the current fit by the curvature), `C_T` (the curvature,
+//! each row's expected information) and `W_T` (the weight). After a row
+//! moves the fit from `θ'` by `d` to `θ`:
 //!
 //! ```text
-//! G_T ← G_T − C_T d + w g(y; θ),   C_T ← C_T + w J(y; θ),   W_T ← W_T + w
+//! C'_T = C_T + W_T [I(θ) − I(θ')]
+//! G_T ← G_T − ½ (C_T + C'_T) d + w g(y; θ),   C'_T ← C'_T + w I(θ),   W_T ← W_T + w
 //! ```
+//!
+//! The trusted rows' curvature moves with the fit: both families'
+//! information changes most along their paths (it vanishes toward the
+//! normal), and a curvature held where the rows left it divided a stale
+//! `G_T` by an information that had moved, so the verdict called fits
+//! converged at beyond three times its bound on normal data. The
+//! information at both ends is the one each learned row computes anyway.
 //!
 //! When `(θ − θ_a)ᵀ I(θ) (θ − θ_a) > 0.2` (twice the per-row Kullback–Leibler
 //! divergence between the two fits) the anchor moves to `θ` and the sums
@@ -46,13 +61,13 @@
 //! converged fit the statistic is `χ²_p (1 − s)/s` times the Kish factor with
 //! `s = W_T/W`, which at `s = ½` is the bound's 5%.
 //!
-//! **The shape.** The normal is each family's limit, not a point of its
-//! parameter set (Johnson's SU at `δ → ∞`, the normal inverse Gaussian at
-//! `ζ → ∞`), so no Wald test on `θ` has the normal for its null. The test is
-//! the score (Lagrange multiplier) test of the normal against skewness and
-//! excess kurtosis, Jarque and Bera's (1980), on the target's weighted
-//! moments at their Kish size `n = W²/Σω²`, and one-sided in the kurtosis,
-//! which neither family takes below the normal's:
+//! **The shape, read first.** The normal is each family's limit, not a
+//! point of its parameter set (Johnson's SU at `δ → ∞`, the normal inverse
+//! Gaussian at `ζ → ∞`), so no Wald test on `θ` has the normal for its
+//! null. The test is the score (Lagrange multiplier) test of the normal
+//! against skewness and excess kurtosis, Jarque and Bera's (1980), on the
+//! target's weighted moments at their Kish size `n = W²/Σω²`, and one-sided
+//! in the kurtosis, which neither family takes below the normal's:
 //!
 //! ```text
 //! LM = n (S²/6 + max(K, 0)²/24),   identified iff LM > 5.1384
@@ -62,11 +77,29 @@
 //! the efficient forms about it, `(m₃ − 3 m₁ m₂)/m₂^{3/2}` and `m₄/m₂² − 3`
 //! of the raw moments `mₖ` about `floc`). Under the normal `S√(n/6)` and
 //! `K√(n/24)` are independent standard normals, so `LM` is `½χ²₁ + ½χ²₂`, whose
-//! 95% quantile is 5.1384 (Self and Liang 1987).
+//! 95% quantile is 5.1384 (Self and Liang 1987). The test reads no fit, and
+//! it is asked first: while it does not reject, the row is
+//! `shape_unidentified` whatever the four-parameter fit's standing, since on
+//! data the normal fits that fit has no interior maximum to converge to.
+//! Only once the normal is rejected is the fit judged converged or not.
+//!
+//! **The moments**, the test's, are kept standardized, `S = c₃/c₂^{3/2}` and
+//! `R = c₄/c₂²`, by Pébay's weighted update written in the ratios `q = c₂/c₂'`
+//! and `r = d²/c₂'` to the new variance, with `a = λW/W'`, `b = w/W'` and
+//! `σ = sign(d)`:
+//!
+//! ```text
+//! S' = a S q^{3/2} − 3ab σ√r q + ab σ r^{3/2} (a² − b²)
+//! R' = a R q² − 4ab σ√r S q^{3/2} + 6ab² r q + ab r² (a³ + b³)
+//! ```
+//!
+//! Each term is bounded (`r ≤ 1/(ab)`), where `d⁴` itself overflows for a
+//! value past about `10⁷⁷` and an infinite fourth moment never decays.
 
 use serde::{Deserialize, Serialize};
 
-use super::t_fit::{TStatus, third_fourth};
+use super::start::{Likelihood, Start, kappa_after};
+use super::t_fit::TStatus;
 #[cfg(test)]
 use super::trusted::CHI2_95;
 use super::trusted::{self, Row, Trusted, dot, mat_vec};
@@ -74,8 +107,6 @@ use crate::EwDiag;
 
 /// `½χ²₁ + ½χ²₂`'s 0.95 quantile, the one-sided score test of the normal.
 const LM_95: f64 = 5.138_380_785_321_448_5;
-/// The largest standard error of the start's `ln scale` at which it is taken.
-const START_SE: f64 = 0.25;
 /// A safety bound on one row's iterations: the decrement or a failed
 /// halving stops it first.
 const MAX_NEWTON: usize = 64;
@@ -105,11 +136,8 @@ pub(super) trait Family4 {
     /// The expected information per unit weight at `θ`, packed; `None` where
     /// it is not finite.
     fn info(theta: &Theta) -> Option<Packed>;
-    /// The row's curvature for the trusted sum, given the expected
-    /// information `info` at `θ`.
-    fn curvature(y: f64, theta: &Theta, info: &Packed) -> Packed;
-    /// The start: the family at its start shape with the location `loc` and
-    /// the variance `var`.
+    /// The start's first guess: the family at its start shape with the
+    /// location `loc` and the variance `var`.
     fn start(loc: f64, var: f64) -> Option<Theta>;
 }
 
@@ -120,14 +148,17 @@ pub(super) type Status = TStatus;
 /// One target's four-parameter fit. See the module docs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Fit4 {
-    /// `Σ ω²`, every learned row's squared weight, decayed by `λ²`.
-    w2: f64,
-    /// The weighted central third and fourth moments, normalized by the
-    /// weight (of `y − floc` under a fixed location): the shape's test.
-    c3: f64,
-    c4: f64,
+    /// The Kish ratio `Σω²/W²` of every learned row (`start` has its
+    /// recursion).
+    kappa: f64,
+    /// The weighted skewness `c₃/c₂^{3/2}` and kurtosis `c₄/c₂²` (of `y −
+    /// floc` under a fixed location): the shape's test.
+    s3: f64,
+    s4: f64,
     /// The fit, from the start on.
     fit: Option<State4>,
+    /// The start's buffered rows, until it is taken.
+    start: Start,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -196,32 +227,90 @@ fn free_at<F: Family4>(theta: &Theta, g: &[f64; 4], fixed_loc: bool) -> [bool; 4
 }
 
 /// The one-sided score test of the normal (the module docs) on the moments
-/// `m` and the third and fourth `c3`, `c4`, at the Kish size `n`.
-fn lm_statistic(m: &EwDiag, c3: f64, c4: f64, n: f64, fixed_loc: bool) -> f64 {
-    let (hi, lo) = m.mean_pair(0);
-    let mean = hi + lo;
-    let c2 = m.var(0);
+/// `m` and the standardized third and fourth `s3`, `s4`, at the Kish ratio
+/// `kappa`. Under a fixed location the raw moments about it are read as
+/// ratios to the raw second, `ρ = c₂/m₂` and `ν = m₁/√m₂` (`ρ + ν² = 1`), so
+/// a constant stream off `floc` reads `S = −2 sign(m₁)`, `K = −2`, finite.
+fn lm_statistic(m: &EwDiag, s3: f64, s4: f64, kappa: f64, fixed_loc: bool) -> f64 {
     let (skew, kurt) = if fixed_loc {
-        let r2 = c2 + mean * mean;
-        let r3 = c3 + 3.0 * mean * c2 + mean * mean * mean;
-        let r4 = c4 + 4.0 * mean * c3 + 6.0 * mean * mean * c2 + mean.powi(4);
+        let (hi, lo) = m.mean_pair(0);
+        let mean = hi + lo;
+        let r2 = m.var(0) + mean * mean;
+        let rho = m.var(0) / r2;
+        let nu = mean / libm::sqrt(r2);
+        let rho32 = rho * libm::sqrt(rho);
         (
-            (r3 - 3.0 * mean * r2) / (r2 * libm::sqrt(r2)),
-            r4 / (r2 * r2) - 3.0,
+            s3 * rho32 - 2.0 * nu * nu * nu,
+            s4 * rho * rho + 4.0 * nu * s3 * rho32 + 6.0 * nu * nu * rho + nu.powi(4) - 3.0,
         )
     } else {
-        (c3 / (c2 * libm::sqrt(c2)), c4 / (c2 * c2) - 3.0)
+        (s3, s4 - 3.0)
     };
-    n * (skew * skew / 6.0 + kurt.max(0.0).powi(2) / 24.0)
+    (skew * skew / 6.0 + kurt.max(0.0).powi(2) / 24.0) / kappa
+}
+
+/// The standardized third and fourth moments `(S, R)` after the row `x` of
+/// weight `w > 0` and a decay of `lam`, read against the shared accumulator
+/// `m` *before* it takes the row (the module docs' update). Both are 0 while
+/// the variance is 0, which leaves no trace once it is not (`q = 0`).
+fn standardized_after(s3: f64, s4: f64, m: &EwDiag, x: f64, lam: f64, w: f64) -> (f64, f64) {
+    let lw = lam * m.n_eff();
+    let total = lw + w;
+    let (a, b) = (lw / total, w / total);
+    let d = m.deviation(0, x);
+    let c2 = m.var(0);
+    let c2n = a * c2 + a * b * d * d;
+    if !(c2n > 0.0 && c2n.is_finite()) {
+        return (0.0, 0.0);
+    }
+    let q = c2 / c2n;
+    let r = d / c2n * d;
+    let sr = libm::sqrt(r).copysign(d);
+    let q32 = q * libm::sqrt(q);
+    let ab = a * b;
+    let s4n = a * s4 * q * q - 4.0 * ab * sr * s3 * q32
+        + 6.0 * ab * b * r * q
+        + ab * r * r * (a * a * a + b * b * b);
+    let s3n = a * s3 * q32 - 3.0 * ab * sr * q + ab * sr * r * (a * a - b * b);
+    (s3n, s4n)
+}
+
+/// A four-parameter family's likelihood as its start fits it (`start`).
+struct Likelihood4<F>(std::marker::PhantomData<F>);
+
+impl<F: Family4> Likelihood<4, 10> for Likelihood4<F> {
+    fn ll_score(&self, y: f64, theta: &Theta) -> Option<(f64, [f64; 4])> {
+        F::eval(y, theta)
+    }
+
+    fn info(&self, theta: &Theta) -> Option<Packed> {
+        F::info(theta)
+    }
+
+    fn shape_box(&self) -> (Theta, Theta) {
+        (
+            [0.0, 0.0, f64::NEG_INFINITY, F::LO],
+            [0.0, 0.0, f64::INFINITY, F::HI],
+        )
+    }
+
+    fn guess(&self, loc: f64, sd: f64) -> Option<Theta> {
+        F::start(loc, sd * sd)
+    }
+
+    fn pinned(&self, _theta: &Theta) -> Vec<[f64; 4]> {
+        vec![[0.0, 1.0, 0.0, 0.0]]
+    }
 }
 
 impl Fit4 {
     pub(super) fn new() -> Self {
         Self {
-            w2: 0.0,
-            c3: 0.0,
-            c4: 0.0,
+            kappa: 0.0,
+            s3: 0.0,
+            s4: 0.0,
             fit: None,
+            start: Start::default(),
         }
     }
 
@@ -230,8 +319,42 @@ impl Fit4 {
     }
 
     /// `θ`, once started.
+    #[cfg(test)]
     pub(super) fn theta(&self) -> Option<Theta> {
         self.fit.as_ref().map(|f| f.theta)
+    }
+
+    /// The exact decrement of the whole weighted log likelihood at the fit
+    /// over `rows` (value, decayed weight), its step held in the box, and
+    /// the noise bound `χ²_p(0.95) Σω²/W` it is read against, as the t's
+    /// (`TFit::exact_decrement`).
+    #[cfg(test)]
+    pub(super) fn exact_decrement<F: Family4>(
+        &self,
+        rows: &[(f64, f64)],
+        fixed_loc: bool,
+    ) -> Option<(f64, f64)> {
+        let th = self.theta()?;
+        let mut g = [0.0; 4];
+        let (mut w, mut w2) = (0.0, 0.0);
+        for &(y, om) in rows {
+            let (_, sc) = F::eval(y, &th)?;
+            for (gk, sk) in g.iter_mut().zip(&sc) {
+                *gk += om * sk;
+            }
+            w += om;
+            w2 += om * om;
+        }
+        let info = F::info(&th)?.map(|v| v * w);
+        let (l0, h0) = if fixed_loc {
+            (th[0], th[0])
+        } else {
+            (f64::NEG_INFINITY, f64::INFINITY)
+        };
+        let lo = [l0, f64::NEG_INFINITY, f64::NEG_INFINITY, F::LO];
+        let hi = [h0, f64::INFINITY, f64::INFINITY, F::HI];
+        let (dec, p) = trusted::exact_box_decrement(&g, &info, &th, &lo, &hi)?;
+        Some((dec, CHI2_95[p - 1] * w2 / w))
     }
 
     /// The family's own parameters ([`Family4::natural`]), once started.
@@ -239,52 +362,43 @@ impl Fit4 {
         self.fit.as_ref().map(|f| F::natural(&f.theta))
     }
 
-    /// Every sum ages by the row's decay `lam`; the fit does not move.
+    /// Every sum and every buffered weight ages by the row's decay `lam`;
+    /// the fit does not move.
     pub(super) fn decay(&mut self, lam: f64) {
-        self.w2 *= lam * lam;
         if let Some(f) = &mut self.fit {
             f.trusted().decay(lam);
         }
+        self.start.decay(lam);
     }
 
-    /// A learned row's weight and its third and fourth moments, read against
-    /// the shared accumulator `m` before it takes the row `x` (of `y − floc`
-    /// under a fixed location).
+    /// A learned row's weight and its moments, read against the shared
+    /// accumulator `m` before it takes the row `x` (of `y − floc` under a
+    /// fixed location).
     pub(super) fn learn_moments(&mut self, m: &EwDiag, x: f64, lam: f64, w: f64) {
-        self.w2 += w * w;
-        (self.c3, self.c4) = third_fourth(self.c3, self.c4, m, x, lam, w);
+        self.kappa = kappa_after(self.kappa, lam * m.n_eff(), w);
+        (self.s3, self.s4) = standardized_after(self.s3, self.s4, m, x, lam, w);
     }
 
-    /// The family's start, tried on a learned row once the shared accumulator
-    /// `m` has taken it: whether it was taken.
-    pub(super) fn try_start<F: Family4>(&mut self, m: &EwDiag, floc: Option<f64>) -> bool {
-        let (hi, lo) = m.mean_pair(0);
-        let mean = hi + lo;
-        let var = match floc {
-            None => m.var(0),
-            Some(_) => m.var(0) + mean * mean,
-        };
-        let loc = floc.unwrap_or(mean);
-        if !(var > 0.0 && var.is_finite()) {
+    /// The start (`start`), tried on a learned row `y` of weight `w > 0`
+    /// once it is buffered, at most `bound` rows held, and the shared
+    /// accumulator `m` has taken it: whether it was taken. It is tried only
+    /// once the score test rejects the normal.
+    pub(super) fn try_start<F: Family4>(
+        &mut self,
+        y: f64,
+        w: f64,
+        bound: usize,
+        m: &EwDiag,
+        floc: Option<f64>,
+    ) -> bool {
+        self.start.push(y, w, bound);
+        if !(lm_statistic(m, self.s3, self.s4, self.kappa, floc.is_some()) > LM_95) {
             return false;
         }
-        let Some(theta) = F::start(loc, var) else {
+        let lik = Likelihood4::<F>(std::marker::PhantomData);
+        let Some((theta, info)) = self.start.fit(&lik, floc) else {
             return false;
         };
-        let Some(info) = F::info(&theta) else {
-            return false;
-        };
-        let w0 = m.n_eff();
-        // The standard error of ln scale with the shape held: the location
-        // and scale block of (W I)⁻¹, at the Kish factor.
-        let free = [floc.is_none(), true, false, false];
-        let Some(col) = solve(&scaled(&full(&info), w0), &[0.0, 1.0, 0.0, 0.0], free) else {
-            return false;
-        };
-        let se2 = col[1] * self.w2 / w0;
-        if !(se2 > 0.0 && se2 <= START_SE * START_SE) {
-            return false;
-        }
         self.fit = Some(State4 {
             theta,
             info,
@@ -293,6 +407,7 @@ impl Fit4 {
             c_t: [0.0; 10],
             w_t: 0.0,
         });
+        self.start = Start::default();
         true
     }
 
@@ -363,13 +478,17 @@ impl Fit4 {
         };
         // The trusted sums take the row at the fit it was learned to: the
         // score, transported from the fit before the row by the curvature,
-        // held where the rows left it (`trusted` has the scheme).
+        // which moves with the fit by the information at the step's two ends
+        // (`trusted` has the scheme). The row's own curvature is the
+        // expected information: in the stepped coordinates the observed
+        // would take the map's second derivatives as well.
+        let moved = (info.map(|v| v * st.w_t), st.info.map(|v| v * st.w_t));
         let row = Row {
             step: delta(&cur),
             w,
             score: e.1,
-            curvature: F::curvature(y, &cur, &info),
-            moved: None,
+            curvature: info,
+            moved: Some(moved),
         };
         st.theta = cur;
         st.info = info;
@@ -377,9 +496,13 @@ impl Fit4 {
     }
 
     /// The fit's standing, read against the target's weight `w_sum` and its
-    /// moments `m`: the trusted-share decrement, then the shape's score test.
+    /// moments `m`: the shape's score test first, then the trusted-share
+    /// decrement (the module docs).
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     pub(super) fn status<F: Family4>(&self, w_sum: f64, m: &EwDiag, fixed_loc: bool) -> Status {
+        if !(lm_statistic(m, self.s3, self.s4, self.kappa, fixed_loc) > LM_95) {
+            return Status::ShapeUnidentified;
+        }
         let Some(st) = &self.fit else {
             return Status::NotConverged;
         };
@@ -392,28 +515,35 @@ impl Fit4 {
             [l0, f64::NEG_INFINITY, f64::NEG_INFINITY, F::LO],
             [h0, f64::INFINITY, f64::INFINITY, F::HI],
         );
-        if !trusted::converged_in(
-            &st.g_t, st.w_t, &st.info, w_sum, self.w2, &st.theta, &bounds,
+        if trusted::converged_in(
+            &st.g_t, st.w_t, &st.info, w_sum, self.kappa, &st.theta, &bounds,
         ) {
-            return Status::NotConverged;
-        }
-        let kish = self.w2 / w_sum;
-        let lm = lm_statistic(m, self.c3, self.c4, w_sum / kish, fixed_loc);
-        if lm > LM_95 {
             Status::Identified
         } else {
-            Status::ShapeUnidentified
+            Status::NotConverged
         }
     }
 
     /// Whether the state's numbers are of a shape and kind a fit can hold:
     /// a restored file's check.
     pub(super) fn sound<F: Family4>(&self) -> bool {
-        self.fit.as_ref().is_none_or(|f| {
-            (F::LO..=F::HI).contains(&f.theta[3])
-                && f.w_t >= 0.0
-                && f.theta.iter().chain(&f.info).all(|v| v.is_finite())
-        })
+        (0.0..=1.0).contains(&self.kappa)
+            && self.s3.is_finite()
+            && self.s4.is_finite()
+            && self.s4 >= 0.0
+            && self.start.sound(4)
+            && self.fit.as_ref().is_none_or(|f| {
+                (F::LO..=F::HI).contains(&f.theta[3])
+                    && f.w_t >= 0.0
+                    && f.theta
+                        .iter()
+                        .chain(&f.info)
+                        .chain(&f.anchor)
+                        .chain(&f.g_t)
+                        .chain(&f.c_t)
+                        .chain([&f.w_t])
+                        .all(|v| v.is_finite())
+            })
     }
 }
 
