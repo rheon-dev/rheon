@@ -3131,6 +3131,7 @@ impl Windows {
             derived,
             moments,
             profiles,
+            cross,
             ..
         } = self;
         (
@@ -3148,6 +3149,7 @@ impl Windows {
                 n_forward: *n_forward,
                 moments: moments.as_slice(),
                 profiles: profiles.as_slice(),
+                n_cross: cross.as_ref().map_or(0, |c| c.defs().len()),
                 fast: derived.fast.as_slice(),
             },
             groups,
@@ -3972,7 +3974,7 @@ fn flush_in(p: &mut Parts<'_>, g: &mut Group) {
     if !p.profiles.is_empty() {
         let out = profile::Out {
             defs: p.profiles,
-            first: p.ops.len(),
+            first: p.ops.len() + p.n_cross,
         };
         let mut held = Held {
             first: p.held_first,

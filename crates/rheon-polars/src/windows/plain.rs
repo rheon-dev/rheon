@@ -452,8 +452,10 @@ pub(super) struct Parts<'a> {
     /// The moments operators' terms: none in the plain loop, which a core
     /// with one never takes.
     pub(super) moments: &'a [MomentsDef],
-    /// The profile operators, after the window operators.
+    /// The profile operators, after the window and the cross operators.
     pub(super) profiles: &'a [super::ProfileDef],
+    /// The cross operators' count: a profile's outputs follow theirs.
+    pub(super) n_cross: usize,
     /// [`Derived::fast`]: read by the plain loop alone, whose core's
     /// `Derived` is worked out; empty where it is not.
     pub(super) fast: &'a [bool],
@@ -827,6 +829,7 @@ impl Windows {
             n_forward: *n_forward,
             moments: &[],
             profiles: &[],
+            n_cross: 0,
             fast: derived.fast.as_slice(),
         };
         let cols = Cols {
@@ -1170,6 +1173,7 @@ impl Windows {
             n_forward: *n_forward,
             moments: &[],
             profiles: &[],
+            n_cross: 0,
             fast: derived.fast.as_slice(),
         };
         let n_inputs = rows.values.len();

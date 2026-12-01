@@ -1342,4 +1342,87 @@ mod tests {
             }
         }
     }
+
+    /// Run `cross` and `profiles` in one core over two groups and return
+    /// each output column.
+    fn run_cross_and_profiles(
+        cross: Vec<super::super::cross::CrossDef>,
+        profiles: Vec<ProfileDef>,
+    ) -> Vec<Vec<f64>> {
+        use super::super::{RowIn, Windows};
+        use rheon_core::ClockCfg;
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            ..ClockCfg::default()
+        };
+        let n = cross.len() + profiles.len();
+        let mut core =
+            Windows::with_all(Vec::new(), Vec::new(), cross, Vec::new(), profiles, cfg).unwrap();
+        core.set_grouped(true);
+        let mut out: Vec<Vec<f64>> = vec![Vec::new(); n];
+        for k in 0..60u32 {
+            let t = f64::from(k / 2);
+            let gi = core.group(Some(&format!("g{}", k % 2)));
+            let x = f64::from((k * 7) % 11) - 3.0;
+            core.push(&RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(t)),
+                session: None,
+                values: &[x, 1.0],
+                accept: true,
+                lists: &[],
+            })
+            .unwrap();
+            for (o, col) in core.drain().values.iter().enumerate() {
+                out[o].extend(col);
+            }
+        }
+        for (o, col) in core.finish().values.iter().enumerate() {
+            out[o].extend(col);
+        }
+        out
+    }
+
+    /// P1a-1: a profile that waits for its stamp writes its own column, not
+    /// a cross operator's, when one call holds both: each column equals the
+    /// operator's run alone, for each `closed` of each.
+    #[test]
+    fn a_profile_beside_a_cross_operator_writes_its_own_column() {
+        use super::super::cross::{
+            CROSS_STATE_BYTES, CrossClosed, CrossDef, CrossStat, Interp, RankMethod,
+        };
+        let cross = |closed| CrossDef {
+            stat: CrossStat::Mean,
+            closed,
+            input: 0,
+            weight: None,
+            bias: false,
+            cap: CROSS_STATE_BYTES,
+            rank: RankMethod::Average,
+            descending: false,
+            quantile: 0.5,
+            interpolation: Interp::Nearest,
+            neighbors: None,
+            pick: None,
+        };
+        let prof = |closed| ProfileDef {
+            closed,
+            ..def(PhaseSpan::Units(6.0), 3)
+        };
+        for cc in [CrossClosed::Left, CrossClosed::Right] {
+            for pc in [Closed::Left, Closed::Right] {
+                let both = run_cross_and_profiles(vec![cross(cc)], vec![prof(pc), prof(pc)]);
+                let c = run_cross_and_profiles(vec![cross(cc)], Vec::new());
+                let p = run_cross_and_profiles(Vec::new(), vec![prof(pc), prof(pc)]);
+                let same = |a: &[f64], b: &[f64]| {
+                    a.len() == b.len()
+                        && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
+                };
+                assert!(same(&both[0], &c[0]), "cross {cc:?} beside profile {pc:?}");
+                assert!(same(&both[1], &p[0]), "profile {pc:?} beside cross {cc:?}");
+                assert!(same(&both[2], &p[1]), "second profile {pc:?}");
+                assert!(both[1].iter().any(|v| !v.is_nan()), "the profile reads");
+            }
+        }
+    }
 }
