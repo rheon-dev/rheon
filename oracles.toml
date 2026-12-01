@@ -503,26 +503,26 @@ n = 10
 
 [case."learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_1"]
 ideal = 0.0
-worst = 0.397802
-p95 = 0.397802
+worst = 0.455988
+p95 = 0.455988
 n = 10
 
 [case."learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_2"]
 ideal = 0.0
-worst = 0.36907
-p95 = 0.36907
+worst = 0.417747
+p95 = 0.417747
 n = 10
 
 [case."learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_3"]
 ideal = 0.0
-worst = 0.330394
-p95 = 0.330394
+worst = 0.368108
+p95 = 0.368108
 n = 10
 
 [case."learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_4"]
 ideal = 0.0
-worst = 0.295159
-p95 = 0.295159
+worst = 0.324523
+p95 = 0.324523
 n = 10
 
 [case."learning_rate.pa_noisy.c_0p01_excess_at_10000"]
@@ -677,13 +677,13 @@ n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000"]
 ideal = 0.0
-worst = 0.0307295
+worst = 0.038734
 p95 = 0.0297867
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000"]
 ideal = 0.0
-worst = 0.00146736
+worst = 0.00163477
 p95 = 0.00123721
 n = 50
 
@@ -701,7 +701,7 @@ n = 50
 
 [case."learning_rate.schedules.sgd_quantile_inv_scaling_at_10000"]
 ideal = 0.0
-worst = 0.00412455
+worst = 0.00436383
 p95 = 0.00359374
 n = 50
 
@@ -3556,7 +3556,7 @@ n = 50
 
 [case."convergence.sgd_epsilon_insensitive.break_regime_at_12"]
 ideal = 0.0
-worst = 0.0791146
+worst = 0.0860884
 p95 = 0.0692039
 n = 50
 
@@ -3982,8 +3982,8 @@ n = 50
 
 [case."convergence.sgd_quantile.break_level_at_12"]
 ideal = 0.0
-worst = 0.0397286
-p95 = 0.031926
+worst = 0.0423292
+p95 = 0.0362264
 n = 50
 
 [case."convergence.sgd_quantile.break_regime_at_12"]
@@ -3994,7 +3994,7 @@ n = 50
 
 [case."convergence.sgd_quantile.break_slope_at_12"]
 ideal = 0.0
-worst = 0.0350817
+worst = 0.038584
 p95 = 0.0345888
 n = 50
 
@@ -4300,13 +4300,13 @@ n = 50
 
 [case."convergence.sgd_squared.wild_inf_at_2000"]
 ideal = 0.0
-worst = 18.7262
+worst = 26.2483
 p95 = 17.1762
 n = 50
 
 [case."convergence.sgd_squared.wild_inf_at_8000"]
 ideal = 0.0
-worst = 4.9441
+worst = 6.31843
 p95 = 4.43232
 n = 50
 
@@ -11027,6 +11027,142 @@ to = 0.06
 date = 2026-11-29
 reason = "a case that moves with the runner's CPU: arch's own fits decide which of the 380 cases of the wait grid are clear (a statistic 0.5 or more from the cut, its fit in the bank's set), and the bank does not enter the count; two CI runs of the same code read 0.902632 (343 clear, run 46296847878) and 0.9 (342 clear, run 46328519361), 2.7% apart in the gap from 1, a fit at the persistence margin falling either side of it with the runner's rounding; macOS arm64 reads 0.902632; 6% is twice that spread, as for the quantile fit at the median"
 changelog = "A case that moves with the runner's CPU has its own tolerance"
+
+[[raised]]
+key = "convergence.sgd_epsilon_insensitive.break_regime_at_12.worst"
+from = 0.0791146
+to = 0.0860884
+date = 2026-12-01
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
+
+[[raised]]
+key = "convergence.sgd_quantile.break_level_at_12.worst"
+from = 0.0397286
+to = 0.0423292
+date = 2026-12-01
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
+
+[[raised]]
+key = "convergence.sgd_quantile.break_level_at_12.p95"
+from = 0.031926
+to = 0.0362264
+date = 2026-12-01
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
+
+[[raised]]
+key = "convergence.sgd_quantile.break_slope_at_12.worst"
+from = 0.0350817
+to = 0.038584
+date = 2026-12-01
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
+
+[[raised]]
+key = "convergence.sgd_squared.wild_inf_at_2000.worst"
+from = 18.7262
+to = 26.2483
+date = 2026-12-01
+reason = "review 584 (M6-1, M6-3): the step's cap and the warm-up's switch on its condition move what the first rows leave, a transient washing out as 1/n. Measured on darwin-arm64 by reverting each alone on this build (with the level's earlier 11-row rule in): 29.4 at 2,000 rows, 24.6 without the cap, 26.4 with the old switch; inv_scaling's rate 2/(1 + n) passes a gain of 1 on the first rows, where the cap takes a smaller step on the three targets 1e4 off and on the clean rows beside them alike"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "convergence.sgd_squared.wild_inf_at_8000.worst"
+from = 4.9441
+to = 6.31843
+date = 2026-12-01
+reason = "review 584 (M6-1, M6-3): the step's cap and the warm-up's switch on its condition move what the first rows leave, a transient washing out as 1/n. Measured on darwin-arm64 by reverting each alone on this build (with the level's earlier 11-row rule in): 29.4 at 2,000 rows, 24.6 without the cap, 26.4 with the old switch; inv_scaling's rate 2/(1 + n) passes a gain of 1 on the first rows, where the cap takes a smaller step on the three targets 1e4 off and on the clean rows beside them alike"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_1.worst"
+from = 0.397802
+to = 0.455988
+date = 2026-12-01
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_1.p95"
+from = 0.397802
+to = 0.455988
+date = 2026-12-01
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_2.worst"
+from = 0.36907
+to = 0.417747
+date = 2026-12-01
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_2.p95"
+from = 0.36907
+to = 0.417747
+date = 2026-12-01
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_3.worst"
+from = 0.330394
+to = 0.368108
+date = 2026-12-01
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_3.p95"
+from = 0.330394
+to = 0.368108
+date = 2026-12-01
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_4.worst"
+from = 0.295159
+to = 0.324523
+date = 2026-12-01
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_4.p95"
+from = 0.295159
+to = 0.324523
+date = 2026-12-01
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000.worst"
+from = 0.0307295
+to = 0.038734
+date = 2026-12-01
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
+
+[[raised]]
+key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000.worst"
+from = 0.00146736
+to = 0.00163477
+date = 2026-12-01
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
+
+[[raised]]
+key = "learning_rate.schedules.sgd_quantile_inv_scaling_at_10000.worst"
+from = 0.00412455
+to = 0.00436383
+date = 2026-12-01
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
 
 [[retired]]
 key = "second_opinion_ets.holtwinters_known.add_add"
