@@ -867,6 +867,15 @@ struct Monitoring {
     mean: Vec<f64>,
     m2: Vec<f64>,
     cross: Vec<f64>,
+    /// Per pair (or the one `scalar` series), the degrees of freedom of the
+    /// history's long-run variance estimate, `ν̂ = 2m / ((κ̂ − 1) + 4 Σ_{l≥1}
+    /// w_l²)` from its own influence series (`κ̂` its kurtosis, `w_l` the
+    /// Bartlett weights): what the scale `σ̂` the detector divides by is
+    /// worth. Empty in a period begun before it was kept, which goes on with
+    /// the scale read as known, as it did. Written always, ahead of the
+    /// fields written only where kept, so the positional encoding reads it.
+    #[serde(default)]
+    nu: Vec<f64>,
     /// The history's rows, `m`, under a clock span (docs/PLAN.md task 553),
     /// where each cycle counts its own; 0 on the row clock's count, which
     /// is `span_rows`. Written only where it is not 0.
@@ -889,14 +898,6 @@ struct Monitoring {
     /// period begins and on load.
     #[serde(skip)]
     crit: f64,
-    /// Per pair (or the one `scalar` series), the degrees of freedom of the
-    /// history's long-run variance estimate, `ν̂ = 2m / ((κ̂ − 1) + 4 Σ_{l≥1}
-    /// w_l²)` from its own influence series (`κ̂` its kurtosis, `w_l` the
-    /// Bartlett weights): what the scale `σ̂` the detector divides by is
-    /// worth. Empty in a period begun before it was kept, which goes on with
-    /// the scale read as known, as it did. Last; written only where kept.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    nu: Vec<f64>,
     /// Per pair, the critical value's inflation for `σ̂`'s own
     /// uncertainty at `ν̂` ([`crate::boundary::sup_inflation`]). Not state:
     /// a libm read of `nu`, rebuilt on load.

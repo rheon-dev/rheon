@@ -984,8 +984,10 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             let model = if dim == "targets" {
                 json!({"type": "sarima", "order": [1, 0, 0], "max_se": 1000.0})
             } else {
-                json!({"type": "sarima", "order": [1, 0, 1],
-                    "seasonal_order": [1, 0, 1, season], "max_se": 1000.0})
+                // No factor pair: the targets have no ARMA structure, and a pair the rows do
+                // not support is withheld by the start's likelihood-ratio test (PLAN 584 M12-6).
+                json!({"type": "sarima", "order": [1, 0, 0],
+                    "seasonal_order": [0, 0, 1, season], "max_se": 1000.0})
             };
             let mut s = fit(model, 0, t);
             let o = s.as_object_mut().expect("an object");

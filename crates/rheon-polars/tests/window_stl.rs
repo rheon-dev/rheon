@@ -20,7 +20,9 @@ fn frame(n: usize) -> DataFrame {
     let g: Vec<&str> = (0..n).map(|k| if k % 3 == 0 { "a" } else { "b" }).collect();
     let x: Vec<Option<f64>> = (0..n)
         .map(|k| {
-            (k % 13 != 5).then(|| {
+            // A null now and then: it empties its group's ring (STL is
+            // positional), which refills.
+            (k % 61 != 5).then(|| {
                 [1.5, -0.5, 2.0, -3.0][k % 4]
                     + [0.3, -0.1, 0.7, 0.2, -0.6, -0.5][k % 6]
                     + k as f64 * 0.05
@@ -87,8 +89,9 @@ fn each_row_is_its_groups_window_decomposed_at_the_lag() {
     for (k, x) in xs.iter().enumerate() {
         let gi = usize::from(k % 3 != 0);
         let before = learned[gi].clone();
-        if let Some(x) = x {
-            learned[gi].push(*x);
+        match x {
+            Some(x) => learned[gi].push(*x),
+            None => learned[gi].clear(),
         }
         let after = &learned[gi];
         let left = (before.len() >= 24).then(|| stl.fit(&before[before.len() - 24..]).trend[19]);
@@ -123,10 +126,11 @@ fn the_defaults_are_the_embargo_and_closed_left() {
     let mut learned = Vec::new();
     for (k, x) in col(&df, "x").iter().enumerate() {
         let before = learned.clone();
-        if k % 3 != 0
-            && let Some(x) = x
-        {
-            learned.push(*x);
+        if k % 3 != 0 {
+            match x {
+                Some(x) => learned.push(*x),
+                None => learned.clear(),
+            }
         }
         if k % 3 == 0 {
             continue;

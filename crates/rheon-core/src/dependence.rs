@@ -620,10 +620,10 @@ pub struct Dependence {
     /// held ranks were last read: a held value rests on no fewer rows than
     /// half those in hand (it is read again once they double) and on a
     /// sample that met the gate (it is read again once a target's weight
-    /// first reaches `min_weight`). Last; written only where kept.
-    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    /// first reaches `min_weight`).
+    #[serde(default)]
     ranked_rows: u64,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     ranked_tw: Vec<f64>,
     /// Exact clock place for `window_clock` or `bin_warm_span`.
     place: Option<Place>,
@@ -2156,10 +2156,4 @@ impl OnlineModel for Dependence {
     fn n_outputs(&self) -> usize {
         self.cfg.n_targets * self.cfg.measures.len() * self.cfg.n_features
     }
-}
-
-// serde's `skip_serializing_if` takes a reference.
-#[allow(clippy::trivially_copy_pass_by_ref)]
-fn is_zero_u64(v: &u64) -> bool {
-    *v == 0
 }
