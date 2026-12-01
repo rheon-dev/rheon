@@ -425,7 +425,7 @@ def dist_fit(
     whole weighted likelihood: the trusted-share decrement. The Newton
     decrement ``Gᵀ (W I(θ))⁻¹ G`` of the whole sample's score ``G`` is twice
     the log likelihood a step to that maximum would gain (a step that would
-    cross a parameter's bound is held there and the rest re-solved), and the
+    cross a parameter's bound is held there and the rest solved again), and the
     fit is ``not_converged`` while it is above ``χ²_p(0.95) Σω²/W``, what
     sampling noise alone puts between the truth and the maximum at 95%
     (``p`` the parameters fitted and not held at a bound, ``Σω²/W`` the
