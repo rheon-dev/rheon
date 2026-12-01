@@ -1181,9 +1181,33 @@ ENUM_PROBES: list[
             },
         },
     ),
-    ("kalman.filter", "kalman", {}, "model.filter", "word"),
-    ("kalman.ukf_rule", "kalman", {"filter": "ukf"}, "model.ukf_rule", "word"),
-    ("kalman.ukf_noise", "kalman", {"filter": "ukf"}, "model.ukf_noise", "word"),
+    # `"ekf"` and `"ukf"` filter a nonlinear observation: a Gaussian one on
+    # the identity link is the linear filter's, which they refuse.
+    (
+        "kalman.filter",
+        "kalman",
+        {},
+        "model.filter",
+        "word",
+        {
+            "ekf": {"family": "poisson", "q": [0.0, 0.0], "coef_half_life": None},
+            "ukf": {"family": "poisson", "q": [0.0, 0.0], "coef_half_life": None},
+        },
+    ),
+    (
+        "kalman.ukf_rule",
+        "kalman",
+        {"filter": "ukf", "family": "poisson", "q": [0.0, 0.0], "coef_half_life": None},
+        "model.ukf_rule",
+        "word",
+    ),
+    (
+        "kalman.ukf_noise",
+        "kalman",
+        {"filter": "ukf", "family": "poisson", "q": [0.0, 0.0], "coef_half_life": None},
+        "model.ukf_noise",
+        "word",
+    ),
     ("kmeans.init", "kmeans", {}, "model.init", "word"),
     ("lasso.target_gaps", "lasso", {}, "model.target_gaps", "word"),
     ("lasso.window_budget", "lasso", {"window_size": 100.0}, "model.window_budget", "key"),
