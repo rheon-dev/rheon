@@ -808,9 +808,14 @@ impl OnlineModel for Krls {
                 // rule), the dictionary with the sums: the atoms are part of
                 // what the rows taught, so a model past such a gap is the
                 // model a fresh one is on the same rows (review 584 M19-5).
+                // A row of no weight learns nothing and keeps the decay, as
+                // there: the next row with weight forgets the history, the
+                // same row whether the gap's decay underflowed or not. A
+                // history the decay took to exactly 0 still has its atoms.
                 if learns
+                    && weight > 0.0
                     && self.cfg.decays()
-                    && w_old_learned > 0.0
+                    && self.n_atoms() > 0
                     && lam * w_old_learned <= weight * f64::MIN_POSITIVE
                 {
                     self.mode = Mode::Ald(AldState::new(&self.cfg));

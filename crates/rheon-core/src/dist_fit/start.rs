@@ -186,11 +186,6 @@ pub(crate) struct Start {
     /// a vector moved every row a row (review 584 M5b: a family that never
     /// starts on normal data, its buffer at its bound, paid 28 µs a row).
     pub(super) rows: VecDeque<[f64; 2]>,
-    /// `Σ ω` over the rows, kept as they come, leave and age, so a row's
-    /// negligible check reads no pass over the buffer. `None` in a state
-    /// saved before it was kept: the sum of the rows, taken once.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) total: Option<f64>,
     /// The last try's fit in the stepped coordinates, from which the next
     /// starts; empty before a try.
     pub(super) cand: Vec<f64>,
@@ -201,6 +196,12 @@ pub(crate) struct Start {
     /// met both precisions (0 after a try that reached none): a try from it
     /// is made as soon as the buffer's falls to it.
     pub(super) need: f64,
+    /// `Σ ω` over the rows, kept as they come, leave and age, so a row's
+    /// negligible check reads no pass over the buffer. `None` in a state
+    /// saved before it was kept: the sum of the rows, taken once.
+    /// Last, so a state written by position without it still reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) total: Option<f64>,
 }
 
 impl Start {
