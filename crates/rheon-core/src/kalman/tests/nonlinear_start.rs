@@ -139,13 +139,6 @@ fn worst_z(m: &mut Kalman, rows: &[(f64, f64, f64)]) -> f64 {
         }
         assert!(var > 0.0, "row {t}: {var}");
         let z = (eta - truth(m, mu)).abs() / var.sqrt();
-        if std::env::var("KDEBUG").is_ok() {
-            eprintln!(
-                "t={t} x={x:.3} y={y} eta={eta:.5} truth={:.5} sd={:.5} z={z:.2}",
-                truth(m, mu),
-                var.sqrt()
-            );
-        }
         worst = worst.max(z);
     }
     worst

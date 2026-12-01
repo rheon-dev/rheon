@@ -4397,7 +4397,6 @@
   -V, --version
 
 [env vars]  # read at run time by the shipped code (crates/*/src, the package): a variable added or renamed is a diff here
-  KDEBUG
   ONLINE_TIMING  (renamed RHEON_TIMING; read only to say so)
   POLARS_ONLINE_MAX_THREADS  (renamed RHEON_MAX_THREADS; read only while it is unset)
   POLARS_ONLINE_SKIP_CPU_CHECK  (renamed RHEON_SKIP_CPU_CHECK; read only while it is unset)

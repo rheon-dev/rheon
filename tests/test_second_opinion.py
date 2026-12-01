@@ -1993,13 +1993,16 @@ class TestASharedCovarianceIsFilterpy:
         for kf in kfs:
             kf.x = np.zeros((k1, 1))
             kf.F = np.eye(k1)
-        # `P` in units of the noise (task 278): the slopes at `p0 = 1` from
-        # the start, the intercept diffuse for the first row that observes a
-        # target; every update takes `R = 1 / w`, and the process noise is
-        # `(ln 2 * D / coef_half_life)**2`, reading no noise.
-        P = np.diag([0.0] + [1.0] * (k1 - 1))
+        # `P` in units of the noise (task 278): the slopes at `p0 = 1` over
+        # the weight scale, sized on the first row that observes a target,
+        # the intercept diffuse for it; every update takes `R = 1 / w`, and
+        # the process noise is `(ln 2 * D / coef_half_life)**2` over the
+        # stream's weight scale `w_bar`, the EW mean weight of the rows the
+        # targets were observed on before the row (review 584, M1-4).
+        P = np.zeros((k1, k1))
         gap = 0.0
         wj = np.zeros(m)
+        wn = np.zeros(m)
         preds = [np.full(n, np.nan) for _ in range(m)]
         for i in range(n):
             d = 0.0 if i == 0 else t[i] - t[i - 1]
@@ -2014,13 +2017,19 @@ class TestASharedCovarianceIsFilterpy:
             # The process noise on a row that observes a target, for the
             # whole clock since the last such row (task 211).
             if any(seen):
-                sized = np.diag(P) != 0.0
-                P = P + np.diag(np.where(sized, (np.log(2.0) * gap / coef_hl) ** 2, 0.0))
+                held = wj.sum() / wn.sum() if wn.sum() > 0.0 else None
+                if not np.diag(P).any():
+                    P = np.diag([0.0] + [1.0 / (held or w[i])] * (k1 - 1))
+                else:
+                    sized = np.diag(P) != 0.0
+                    drift = (np.log(2.0) * gap / coef_hl) ** 2 / held
+                    P = P + np.diag(np.where(sized, drift, 0.0))
                 gap = 0.0
             after = None
             for j in range(m):
                 if not seen[j]:
                     wj[j] *= lam
+                    wn[j] *= lam
                     continue
                 if open_ or wj[j] == 0.0:
                     # The diffuse intercept takes the whole innovation; a
@@ -2038,6 +2047,7 @@ class TestASharedCovarianceIsFilterpy:
                     kfs[j].update(ys[j][i], R=1.0 / w[i], H=z[None, :])
                     after = kfs[j].P
                 wj[j] = lam * wj[j] + w[i]
+                wn[j] = lam * wn[j] + 1.0
             if after is not None:
                 P = after
         return preds
