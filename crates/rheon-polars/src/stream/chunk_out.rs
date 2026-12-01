@@ -408,7 +408,7 @@ impl ChunkOut {
         lists(&mut self.support_coef, n_models, n_rows);
         lists(&mut self.se_coef, n_models, n_rows);
         lists(&mut self.se_coef_hc0, n_models, n_rows);
-        {
+        if spec.robust_se_types.is_some() {
             lists(
                 &mut self.se_coef_hc1,
                 if spec.emits_robust_se_type(rheon_core::RobustSeType::Hc1) {
@@ -436,6 +436,10 @@ impl ChunkOut {
                 },
                 n_rows,
             );
+        } else {
+            lists(&mut self.se_coef_hc1, 0, n_rows);
+            lists(&mut self.se_coef_hc2, 0, n_rows);
+            lists(&mut self.se_coef_hc3, 0, n_rows);
         }
         lists(&mut self.se_coef_hac, n_models, n_rows);
         let dfb = if spec.emit_dfbetas && spec.has_row_error_inflation() {

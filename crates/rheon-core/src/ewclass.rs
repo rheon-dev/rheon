@@ -1053,6 +1053,68 @@ impl EwClass {
         true
     }
 
+    /// The pooled co-moments' part of `m` (row-major, lower triangle,
+    /// `Σ_c π_c C_c` beside the ridges on its diagonal) shrunk once at the
+    /// pooled intensity, the ridges kept: the intensity from the pooled
+    /// matrix, the pooled Kish size `(Σ W_c)² / Σ W_c²/n_c` and, for Ledoit
+    /// and Wolf's, the pooled fourth moment `Σ π_c F_c` (each class's about
+    /// its own mean, as the pooled residuals are).
+    fn shrink_pooled(
+        &self,
+        m: &mut [f64],
+        seen: &[usize],
+        weights: &[f64],
+        total: f64,
+        classes: &[EwCov],
+        pooled: &mut Vec<f64>,
+    ) {
+        let Some(sh) = self.cfg.shrinkage.as_ref() else {
+            return;
+        };
+        let k = self.cfg.n_features;
+        pooled.clear();
+        pooled.resize(k * (k + 1) / 2, 0.0);
+        let (mut w_sum, mut q_sum, mut fourth) = (0.0, 0.0, Some(0.0));
+        for &c in seen {
+            let pi = weights[c] / total;
+            let cl = classes[c].comoments().packed();
+            for (p, v) in pooled.iter_mut().zip(cl) {
+                *p += pi * v;
+            }
+            let st = self.shrink.as_ref().and_then(|v| v.get(c));
+            let n = if self.win.is_some() {
+                classes[c].n_kish()
+            } else {
+                st.and_then(crate::shrink::ShrinkState::kish)
+            };
+            match n {
+                Some(n) if n > 0.0 => {
+                    w_sum += weights[c];
+                    q_sum += weights[c] * weights[c] / n;
+                }
+                _ => q_sum = f64::NAN,
+            }
+            fourth = match (fourth, st.and_then(crate::shrink::ShrinkState::fourth)) {
+                (Some(acc), Some(f)) => Some(acc + pi * f.f()),
+                _ => None,
+            };
+        }
+        let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);
+        let s = crate::shrink::intensity(sh, pooled, k, n, fourth);
+        let target = match sh {
+            crate::Shrinkage::Fixed { target, .. } => target.as_deref(),
+            _ => None,
+        };
+        let mut out = vec![0.0; pooled.len()];
+        crate::shrink::shrink_into(pooled, k, s, target, &mut out);
+        for i in 0..k {
+            let at = crate::ewcov::row_at(i);
+            for j in 0..=i {
+                m[i * k + j] += out[at + j] - pooled[at + j];
+            }
+        }
+    }
+
     /// `[class, p_0, .., p_{C-1}]` for `x` from the current state, written
     /// over `out` (the step's kept buffer, or `predict`'s new one); NaN
     /// throughout before `min_weight`, before any labelled row, on a
@@ -1216,11 +1278,7 @@ impl EwClass {
                     // by slot, the loop checked both bounds on every
                     // product and ran a slot at a time, about a tenth of
                     // a 20-feature row's time on arm64 (task 314).
-                    let cl = if self.shrunk_class(c, &classes[c], shrunk) {
-                        shrunk.as_slice()
-                    } else {
-                        classes[c].comoments().packed()
-                    };
+                    let cl = classes[c].comoments().packed();
                     for i in 0..k {
                         let at = crate::ewcov::row_at(i);
                         let run = i * k..i * k + i + 1;
@@ -1233,6 +1291,15 @@ impl EwClass {
                             m[i * k + i] += pi * ridge;
                         }
                     }
+                }
+                // Shrinkage of the matrix the model uses, the pooled one, at
+                // the pooled rows' Kish size (review 584, M11-3): each class
+                // shrunk at its own size and then pooled, scikit-learn's
+                // `_class_cov`, shrank each about `C` times too hard, 14% to
+                // 90% further from the true matrix than one shrink of the
+                // pooled co-moments.
+                if self.cfg.shrinkage.is_some() {
+                    self.shrink_pooled(m, seen, weights, total, &classes, shrunk);
                 }
                 if let Some(r) = reg_param {
                     let keep = 1.0 - r;

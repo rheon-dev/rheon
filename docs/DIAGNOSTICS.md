@@ -755,17 +755,18 @@ back, at Bartlett weights that keep the estimate positive.
 | field | standard error | robust to |
 |---|---|---|
 | `se_coef` (`emit_se_coef`) | `sigma · sqrt(diag(M))`, `M` the inverse Gram over `n_kish`; `kalman`'s posterior | nothing: it assumes independent residuals of one spread |
-| `se_coef_hc3` (`emit_robust_se`) | the sandwich `B⁻¹ M B⁻¹`, `B` the weighted Gram of `(1, x)`, `M` from the raw out-of-sample residual `e²`, which is `e_in / (1 − h)`: White's (1980) sandwich at the HC3 meat | a spread that moves with the features |
-| `se_coef_hc0`, `se_coef_hc1`, `se_coef_hc2` (`emit_robust_se`, `robust_se_types`) | the leverage-adjusted variants (`hc0` uses the in-sample `(e / (1 + g))²`, `hc1` scales `hc0` by `n / (n − p)` with Kish `n`, `hc2` uses `e² / (1 + g)`, where `g = w z' B_prev⁻¹ z` is the pre-fold leverage); a row whose leverage the bread cannot read is left out of them | heteroskedasticity and finite-sample leverage distortion |
+| `se_coef_hc0` (`emit_robust_se`, no `robust_se_types`) | the sandwich `B⁻¹ M B⁻¹`, `B` the weighted Gram of `(1, x)`, `M` from the raw out-of-sample residual `e²`, which is `e_in / (1 − h)`: White's (1980) sandwich at the meat the taxonomy calls HC3 | a spread that moves with the features |
+| `se_coef_hc0` to `se_coef_hc3` (`emit_robust_se`, `robust_se_types`) | the leverage-adjusted variants (`hc0` uses the in-sample `(e / (1 + g))²`, `hc1` scales `hc0` by `n / (n − p)` with Kish `n`, `hc2` uses `e² / (1 + g)`, where `g = w z' B_prev⁻¹ z` is the pre-fold leverage); a row whose leverage the bread cannot read is left out of them | heteroskedasticity and finite-sample leverage distortion |
 | `se_coef_hac` (`emit_robust_se`) | the primary sandwich with Newey and West's lag products to `robust_se_lags`, weighted `1 − l / (L + 1)` | heteroskedasticity and residuals correlated up to `L` rows apart |
 
 All sit on `coef`'s rows, laid out like `coef`, the intercept first.
-Without `robust_se_types`, `emit_robust_se=True` emits `se_coef_hc3`, the
-raw out-of-sample residual's sandwich, plus `se_coef_hac` when
-`robust_se_lags` or the horizon gives a lag. Beside it, for this release
-only, it writes `se_coef_hc0` with the same numbers: the name 2.0.0 gave
-that column, which by the HC taxonomy is the in-sample residual's; ask for
-`robust_se_types=["hc0"]` for that one. The leverage-adjusted variants are
+Without `robust_se_types`, `emit_robust_se=True` emits `se_coef_hc0` as
+2.0.0 did, the raw out-of-sample residual's sandwich, whose numbers are
+`robust_se_types=["hc3"]`'s: one name, two quantities, by configuration.
+The two banks' columns are not comparable without their specs; renaming
+2.0.0's column, or writing `se_coef_hc3` beside it, would change the row a
+2.0.0 bank saved, which then would not load. `se_coef_hac` is written when
+`robust_se_lags` or the horizon gives a lag. The leverage-adjusted variants are
 the classical ones where a row's weight is its noise variance's inverse;
 under decay weights are not, and they read low: on an every-row
 unpenalized fit at a half-life of 20 rows, the variance from `hc0`, `hc1`,

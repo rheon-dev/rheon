@@ -684,11 +684,10 @@ The diagnostics add, per slot:
      - Beside ``se_coef``, on ``coef``'s rows and laid out like it, the
        standard errors of the least-squares sandwich ``B^-1 M B^-1`` at
        ``robust_se_half_life``: ``B`` the EW Gram of ``(1, x)``, and ``M``
-       White's ``sum(w**2 * e**2 * z z')`` for ``se_coef_hc3`` when
-       ``robust_se_types`` is unset (the out-of-sample residual ``e`` is the
-       in-sample one over ``1 - h``, HC3's; ``se_coef_hc0`` is written beside
-       it with the same numbers for this release, the name 2.0.0 gave the
-       column), with Newey
+       White's ``sum(w**2 * e**2 * z z')`` for ``se_coef_hc0`` when
+       ``robust_se_types`` is unset, as 2.0.0 wrote it (the out-of-sample
+       residual ``e`` is the in-sample one over ``1 - h``, so its numbers are
+       ``robust_se_types=["hc3"]``'s, and not ``["hc0"]``'s), with Newey
        and West's lag products to ``robust_se_lags`` at Bartlett's weights
        ``1 - l / (L + 1)`` for ``se_coef_hac``, written when there is a
        lag. Setting ``robust_se_types`` to a non-empty list from ``"hc0"``,

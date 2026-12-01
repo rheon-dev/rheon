@@ -5634,13 +5634,8 @@ fn run_instance(
                     if let Some(dst) = inst.o_se_hc3.as_deref_mut() {
                         dst[ri] = c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc3);
                     }
-                } else if let Some(hc3) = c.robust_se(inst.check_cfg, false) {
-                    // The out-of-sample meat is HC3; 2.0.0's `se_coef_hc0`
-                    // holds the same numbers beside it for one release.
-                    if let Some(dst) = inst.o_se_hc3.as_deref_mut() {
-                        dst[ri] = Some(hc3.clone());
-                    }
-                    inst.o_se_hc0[ri] = Some(hc3);
+                } else if let Some(hc0) = c.robust_se(inst.check_cfg, false) {
+                    inst.o_se_hc0[ri] = Some(hc0);
                 }
                 if inst.check_cfg.hac() {
                     inst.o_se_hac[ri] = c.robust_se(inst.check_cfg, true);

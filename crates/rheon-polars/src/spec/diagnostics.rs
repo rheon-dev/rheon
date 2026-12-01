@@ -527,8 +527,8 @@ impl Spec {
     }
 
     /// Parsed `robust_se_types` when explicitly requested, `None` when absent
-    /// (`emit_robust_se` alone emits `se_coef_hc3`, and `se_coef_hc0` beside
-    /// it as 2.0.0's name for the same numbers: [`Self::emits_robust_se_type`]).
+    /// (legacy `emit_robust_se` emits `se_coef_hc0` alone, 2.0.0's column:
+    /// the out-of-sample residual's meat, which by the HC taxonomy is HC3).
     pub fn robust_se_types_parsed(&self) -> Option<Vec<RobustSeType>> {
         let words = self.robust_se_types.as_ref()?;
         let parsed: Vec<RobustSeType> = words
@@ -544,14 +544,14 @@ impl Spec {
         if !self.emit_robust_se || !self.has_robust_se() {
             return false;
         }
-        // Without `robust_se_types` the sandwich's meat is the raw
-        // out-of-sample residual's, which is HC3 by its leverage algebra
-        // (`e = e_in / (1 − h)`): `se_coef_hc3`. 2.0.0 named that column
-        // `se_coef_hc0`, which the taxonomy gives to the in-sample residual's
-        // meat; it is written beside it, the same numbers, for one release,
-        // and only where no type is asked for.
+        // Without `robust_se_types` the one column is 2.0.0's `se_coef_hc0`,
+        // whose meat is the raw out-of-sample residual's: HC3's numbers under
+        // HC0's name. Renaming it, or writing `se_coef_hc3` beside it, changes
+        // the row every 2.0.0 bank with `emit_robust_se` saved, and such a
+        // state then refuses to load (review 584, M10-4: the name that moves
+        // is the user's to pick).
         match self.robust_se_types_parsed() {
-            None => matches!(kind, RobustSeType::Hc0 | RobustSeType::Hc3),
+            None => kind == RobustSeType::Hc0,
             Some(ts) => ts.contains(&kind),
         }
     }
