@@ -595,6 +595,19 @@ const COUNTED_ZERO_WEIGHT: &[&str] = &["audit", "audit_exact", "audit_scaled"];
 /// `v71/`.
 const MOMENTS_GAP: &[&str] = &["kalman_noise_units"];
 
+/// The `lasso` cases whose first rows a floor on Kish's size reads apart
+/// from one on the count of rows ever learned (review 584, M7-6): the
+/// selection scores, and a target's first solve falls, where the Gram's
+/// Kish size reaches a row per coefficient, which under a decay is a row or
+/// two later than the count. No layout changed; a kept state is past its
+/// first solve, so it loads as it was and continues to the bit of its
+/// frozen continuation, and saves bytes that load back the same. The
+/// current fixture's state, run from the same rows by this build, scored
+/// and solved those first rows otherwise, so a kept state is not held to
+/// its bytes. The sets `v64/` to `v71/`. Proposed as an exception to rule
+/// 5, for the user's word.
+const KISH_FLOOR: &[&str] = &["lasso_floor", "lasso_first_period"];
+
 /// The `corrchange` cases whose statistics were replaced with no layout
 /// changed (rule 5's twenty-seventh exception, the user's, 2026-11-22:
 /// "Switch to the new statistics"; PLAN 553): `monitor` is the linear
@@ -642,13 +655,13 @@ const WINDOW_RIDGE: &[&str] = &["ew_class_window"];
 /// holds from its first row.
 const MATCHED_FROM_LOAD: &[&str] = &["marginal_window_lags"];
 
-/// `v` with the sides over the matched rows taken out of every map
-/// ([`MATCHED_FROM_LOAD`]).
+/// `v` with the sides over the matched rows, and the mark of whether they
+/// cover every row, taken out of every map ([`MATCHED_FROM_LOAD`]).
 fn without_matched(v: &rmpv::Value) -> rmpv::Value {
     match v {
         rmpv::Value::Map(m) => rmpv::Value::Map(
             m.iter()
-                .filter(|(k, _)| k.as_str() != Some("matched"))
+                .filter(|(k, _)| !matches!(k.as_str(), Some("matched" | "whole")))
                 .map(|(k, v)| (k.clone(), without_matched(v)))
                 .collect(),
         ),
@@ -1131,6 +1144,13 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // Its state is the old read's, not the current fixture's
                 // (whose rows before the save were read anew), so it is held
                 // to saving bytes that load back to the same.
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+            } else if schema <= 71 && KISH_FLOOR.contains(&f.name) {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
                 assert!(
@@ -2568,11 +2588,14 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "hoeffding_tree_regressor_capped",
             &["model", "HoeffdingTreeRegressor", "trees", "0", "branches"],
         ),
-        // `bandit`: per-arm QR factors, coefficients, and learned-row counter.
-        ("bandit", &["model", "Bandit", "arms", "0", "r"]),
-        ("bandit", &["model", "Bandit", "arms", "0", "beta"]),
-        ("bandit_lints", &["model", "Bandit", "arms", "1", "u"]),
-        ("bandit_eps_greedy", &["model", "Bandit", "arms", "2", "r"]),
+        // `bandit`: per-arm decayed data information and right-hand side.
+        ("bandit", &["model", "Bandit", "arms", "0", "d_info"]),
+        ("bandit", &["model", "Bandit", "arms", "0", "d_rhs"]),
+        ("bandit_lints", &["model", "Bandit", "arms", "1", "d_rhs"]),
+        (
+            "bandit_eps_greedy",
+            &["model", "Bandit", "arms", "2", "d_info"],
+        ),
         // `half_space_trees`: latest and reference tumbling mass arrays.
         ("half_space_trees", &["model", "HalfSpaceTrees", "l"]),
         ("half_space_trees", &["model", "HalfSpaceTrees", "r"]),
@@ -2866,6 +2889,43 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     for key in ["head", "tried", "since", "dropped"] {
         assert!(stage(key) > 0, "dcc_bound: {key} is 0");
     }
+    // Every form of `ddsketch`'s layout (review 584, M21-15): a zero count
+    // and its rows, a ring holding an absent target's code and a zero's, and
+    // a clock window that keeps its edge under a cap its rows passed, the
+    // overrun and the warning in the state.
+    let ddsketch = |name: &str| {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture"));
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    {
+        let name = "ddsketch_rows";
+        let v = ddsketch(name);
+        let codes: Vec<i64> = at(&v, &["model", "DdSketch", "ring", "codes"])
+            .and_then(rmpv::Value::as_array)
+            .expect("a ring")
+            .iter()
+            .filter_map(rmpv::Value::as_i64)
+            .collect();
+        assert!(codes.contains(&3), "{name}: no absent target's code");
+        assert!(codes.contains(&2), "{name}: no zero's code");
+        let zero =
+            at(&v, &["model", "DdSketch", "sketches", "0", "zero_n"]).and_then(rmpv::Value::as_u64);
+        assert!(zero.is_some_and(|n| n > 0), "{name}: zero_n {zero:?}");
+        assert!(held(at(&v, &["model", "DdSketch", "sketches", "0", "zero_w"]).unwrap()) > 0);
+    }
+    let v = ddsketch("ddsketch_over");
+    let over = at(&v, &["model", "DdSketch", "over"]).expect("the overrun");
+    assert!(over.as_u64().is_some_and(|b| b > 1_480), "{over}");
+    let warned = at(&v, &["model", "DdSketch", "warned"]).and_then(rmpv::Value::as_bool);
+    assert_eq!(warned, Some(true));
+    let closed = at(&v, &["model", "DdSketch", "cfg", "closed"]).and_then(rmpv::Value::as_str);
+    assert_eq!(closed, Some("both"));
+    let cap =
+        at(&v, &["model", "DdSketch", "cfg", "max_state_bytes"]).and_then(rmpv::Value::as_u64);
+    assert_eq!(cap, Some(1_480));
     // A clock window's cap (task 499): the bytes of the row that would have
     // passed it, an integer, and the warning raised.
     let f = frozen::ALL

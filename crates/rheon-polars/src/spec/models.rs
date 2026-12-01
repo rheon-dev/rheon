@@ -1233,10 +1233,9 @@ impl Spec {
                         }),
                 );
             }
-            // Its features are checked above. No decay and no window: a
-            // merging digest folds each row into a centroid's mean and
-            // cannot take it out, so a half-life is refused naming the
-            // quantile that forgets. Every other value is the model's own to
+            // Its features are checked above. No decay and no window (the
+            // core's `check_no_span` says why), so a half-life is refused
+            // naming the quantile that forgets. Every other value is the model's own to
             // check, here at the call, where the state's size against its
             // cap is known too.
             ModelKind::TDigest { .. } => {
@@ -1257,7 +1256,8 @@ impl Spec {
             // Its features are checked above. A decay is its rounded form and
             // a window its exact one, refused together by the model. Every
             // value is the model's own to check, here at the call, under
-            // each decay the spec's grid gives.
+            // the first decay the spec's grid gives; the rest are checked by
+            // `build_models` when the bank is built.
             ModelKind::DdSketch { .. } => {
                 let decays = self
                     .decays()
@@ -3036,10 +3036,12 @@ impl Spec {
 pub(crate) fn tdigest_words(e: &str) -> String {
     let e = e.trim_start_matches("TDigest: ");
     match e.split_once(" is not allowed. ") {
-        Some((key, why)) => format!(
-            "{key} does not apply to tdigest, whose merging digest cannot take a row out \
-             again. {why}"
-        ),
+        Some((key, why)) => {
+            let rest = why
+                .strip_prefix("The t-digest here never forgets a row: ")
+                .unwrap_or(why);
+            format!("{key} does not apply to tdigest, whose digest never forgets a row: {rest}")
+        }
         None => e.to_string(),
     }
 }

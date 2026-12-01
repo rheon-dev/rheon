@@ -3,8 +3,8 @@
 //! Philox4x64-10 is a keyed bijection over four 64-bit counter words under a
 //! two-word 128-bit key, using 10 rounds of two 128-bit multiplications and a
 //! fixed permutation with Weyl key schedule. It matches `numpy.random.Philox`
-//! to the bit and requires no mutable generator state beyond the learned-row
-//! count `n`.
+//! to the bit and requires no mutable generator state beyond the counter
+//! word `n` a model keeps.
 //!
 //! ## Stream layout
 //!
@@ -18,8 +18,10 @@
 //!           1  bandit policy standard normals
 //!           2  half-space tree construction (n = 0)
 //!           3  random cut forest insertion cuts
-//!   n     learned-row count before this row (only positive-weight learned rows
-//!         advance n, so zero-weight rows and predict() leave state identical)
+//!   n     the decision's index: for the bandit, the rows of positive weight
+//!         stepped before it plus those scored ahead of it and not stepped
+//!         yet, so every decision draws afresh and a zero-weight row draws
+//!         with the next row of weight; for the forests, their own counts
 //!   slot  hash of the spec name (0 in standalone core use)
 //! ```
 //!

@@ -182,7 +182,7 @@ fn a_zero_weight_row_changes_nothing() {
 #[test]
 fn a_restored_model_continues_to_the_bit_at_every_depth() {
     for cut in 0..12 {
-        for c in [cfg(2, &[0.1, 0.4, 0.9]), rows_cfg(2, &[0.1, 0.4, 0.9], 6)] {
+        for c in [cfg(2, &[0.1, 0.4, 0.9]), rows_cfg(2, &[0.1, 0.4, 0.9], 9)] {
             let mut m = DdSketchModel::new(c).unwrap();
             let mut s = 11u64;
             let row = |s: &mut u64| [Some(lcg(s) - 0.5), Some(lcg(s) * lcg(s))];
@@ -221,7 +221,19 @@ fn a_state_of_the_wrong_shape_is_refused() {
     unwindowed.ring = None;
     let mut map = m.clone();
     map.map = Mapping::new(0.02).unwrap();
-    for bad in [short, weights, negative, ring, unwindowed, map] {
+    // The ring against the sketches (review 584, M21-17): a target's count
+    // that is not its rows', a code naming a bucket no sketch holds, a
+    // zero count the ring does not hold.
+    m.step(&[], &[Some(0.0), Some(3.0)], 1.0, 1.0);
+    let mut count = m.clone();
+    count.target_n[0] = 0;
+    let mut code = m.clone();
+    *code.ring.as_mut().unwrap().codes.back_mut().unwrap() = Slot::Pos(400).code();
+    let mut zero = m.clone();
+    zero.ring.as_mut().unwrap().codes[2] = Slot::Pos(0).code();
+    for bad in [
+        short, weights, negative, ring, unwindowed, map, count, code, zero,
+    ] {
         let err = DdSketchModel::restore(&bad.state())
             .unwrap_err()
             .to_string();
@@ -250,8 +262,25 @@ fn the_settings_are_checked() {
     }
     assert!(ok(cfg(1, &[1e-9, 1.0 - 1e-9])).is_ok());
     assert!(ok(cfg(1, &[0.4, 0.4])).unwrap_err().contains("twice"));
-    assert!(ok(cfg(1, &[0.05, 0.5])).unwrap_err().contains("lists 0.5"));
+    assert!(ok(cfg(1, &[0.05, 0.5])).is_ok());
     assert!(ok(cfg(1, &[0.4999, 0.5001])).is_ok());
+    // A row window that can never identify a level is refused, naming the
+    // window that does; one row more is built (review 584, M21-7).
+    let err = ok(rows_cfg(1, &[0.05], 18)).unwrap_err();
+    assert!(
+        err.contains("can never report the level 0.05") && err.contains("at least 19 rows"),
+        "{err}"
+    );
+    assert!(ok(rows_cfg(1, &[0.05], 19)).is_ok());
+    assert!(ok(rows_cfg(1, &[0.9], 8)).is_err() && ok(rows_cfg(1, &[0.9], 9)).is_ok());
+    // A clock window's rows are the data's: built.
+    assert!(
+        ok(DdSketchModelCfg {
+            window_clock: Some(1.0),
+            ..cfg(1, &[0.05])
+        })
+        .is_ok()
+    );
     for (relative_accuracy, good) in [(9.9e-7, false), (1e-6, true), (0.5, true), (1.0, false)] {
         let c = DdSketchModelCfg {
             relative_accuracy,
@@ -264,7 +293,7 @@ fn the_settings_are_checked() {
             .unwrap_err()
             .contains("at least 1")
     );
-    assert!(ok(rows_cfg(1, &[0.4], 1)).is_ok());
+    assert!(ok(rows_cfg(1, &[0.5], 1)).is_ok());
     for (d, good) in [
         (0.0, false),
         (1e-9, true),
@@ -535,4 +564,130 @@ fn over_cap_row_clock_read_ahead_distinguishes_positive_and_zero_weight() {
     m.stamp_next_on_rows(Stamp::from(5.0));
     let zero = m.step(&[], &[Some(5.0)], 1.0, 0.0);
     assert_eq!(zero.n_eff, 4.0);
+}
+
+/// A weight large enough to absorb the others' low bits takes them with it
+/// when it leaves a window, and running sums subtracted from never get them
+/// back: one row of weight 1e9 among unit weights left `S_t` at 0 for good,
+/// every level null for the rest of the stream (review 584, M21-1). Where
+/// the row leaving dominates what stays, the sums are taken again from the
+/// ring, so the window reads its own rows: `W_t = S_t = 25`, Kish 25, the
+/// shared weight 25, and every bucket's weight its rows'.
+#[test]
+fn a_row_window_recovers_from_one_large_weight() {
+    for big in [1e8, 1e9, 1e17, 1e100] {
+        // A clock window of 25 units holds the 24 rows less than 25 old
+        // before a row's read; a row window the last 25 rows.
+        for (window, n) in [
+            (rows_cfg(1, &[0.25], 25), 25.0),
+            (
+                DdSketchModelCfg {
+                    window_clock: Some(25.0),
+                    ..cfg(1, &[0.25])
+                },
+                24.0,
+            ),
+        ] {
+            let mut m = DdSketchModel::new(window).unwrap();
+            let mut s = 5u64;
+            let mut last = Step::default();
+            for i in 0..200 {
+                let w = if i == 60 { big } else { 1.0 };
+                last = m.step(&[], &[Some(lcg(&mut s))], if i == 0 { 0.0 } else { 1.0 }, w);
+            }
+            // After the step either window holds 25 rows, the last among them.
+            let held = 25.0;
+            assert_eq!(last.n_eff, n, "{big}: n_eff");
+            assert_eq!(m.target_w[0], held, "{big}: W_t");
+            assert_eq!(m.target_w2[0], held, "{big}: S_t");
+            assert_eq!(m.effective_rows(0), held, "{big}: Kish");
+            assert!(
+                last.pred.iter().all(|v| v.is_finite()),
+                "{big}: {:?}",
+                last.pred
+            );
+            assert_eq!(m.sketch(0).weight(), held, "{big}: the buckets");
+        }
+    }
+}
+
+/// A clock window's reason is decided on the rows the read sees: rows 13
+/// apart under a window of 25 hold two rows before each step and read one
+/// (the oldest leaves at the row's stamp), so 0.4 (`0.4 (n + 1) < 1` at one
+/// row) is withheld on every row; the state as the last row left it says
+/// otherwise, and the read at the row's stamp says so (review 584, M21-2).
+#[test]
+fn a_clock_windows_reason_reads_the_rows_the_row_reads() {
+    let c = DdSketchModelCfg {
+        window_clock: Some(25.0),
+        ..cfg(1, &[0.4])
+    };
+    let mut m = DdSketchModel::new(c).unwrap();
+    for i in 0..20 {
+        let at = Stamp::from(13.0 * f64::from(i));
+        if i >= 2 {
+            assert!(!m.beyond_sample(), "row {i}: the state as it stands");
+            assert!(m.beyond_sample_at(at), "row {i}: the window at the row");
+        }
+        m.stamp_next(at);
+        let step = m.step(&[], &[Some(f64::from(i))], 13.0, 1.0);
+        if i >= 2 {
+            assert!(step.pred[0].is_nan() && step.pred[1].is_nan(), "row {i}");
+            assert_eq!(step.n_eff, 1.0, "row {i}");
+        }
+    }
+}
+
+/// A row window past every cap is refused, at any size: `2^60` rows over
+/// two targets wrapped the ring to 0 bytes and passed (review 584, M21-5).
+#[test]
+fn a_huge_row_window_is_refused_not_wrapped() {
+    for (targets, n) in [
+        (1, 1usize << 60),
+        (2, 1 << 60),
+        (2, 1 << 62),
+        (1, usize::MAX),
+    ] {
+        let err = DdSketchModel::new(rows_cfg(targets, &[0.5], n)).unwrap_err();
+        assert!(err.contains("max_state_bytes"), "{targets} {n}: {err}");
+    }
+    assert!(DdSketchModel::new(rows_cfg(2, &[0.5], 1_000)).is_ok());
+}
+
+/// A row window over weights that are not whole numbers, whose subtractions
+/// round: over 20,000 rows the shared weight, Kish's size and each read stay
+/// the window's own within rounding (relative 1e-12), the running sums
+/// never drifting off (review 584, M21-14).
+#[test]
+fn a_row_window_over_fractional_weights_stays_within_rounding() {
+    let levels = [0.05, 0.5, 0.95];
+    let n = 50;
+    let mut m = DdSketchModel::new(rows_cfg(1, &levels, n)).unwrap();
+    let map = m.mapping().clone();
+    let mut rows: Vec<(f64, f64)> = Vec::new();
+    let mut s = 17u64;
+    for i in 0..20_000 {
+        let x = (lcg(&mut s) - 0.3) * 100.0;
+        let w = 0.1 + 2.9 * lcg(&mut s);
+        let step = m.step(&[], &[Some(x)], 1.0, w);
+        if i % 97 == 0 && rows.len() >= n {
+            let window = &rows[rows.len() - n..];
+            let sums = |rs: &mut dyn Iterator<Item = &(f64, f64)>| {
+                rs.fold((0.0, 0.0), |(a, b), r| (a + r.1, b + r.1 * r.1))
+            };
+            let close = |a: f64, b: f64| (a - b).abs() <= 1e-12 * b.abs();
+            let (sw, _) = sums(&mut window.iter());
+            assert!(close(step.n_eff, sw), "row {i}: {} vs {sw}", step.n_eff);
+            // After the step the window holds its last `n - 1` rows and this.
+            let after = [(x, w)];
+            let (a, b) = sums(&mut rows[rows.len() - n + 1..].iter().chain(&after));
+            assert!(close(m.effective_rows(0), a * a / b), "row {i}: Kish");
+            for (li, want) in bare(&map, window, &levels).into_iter().enumerate() {
+                let (q, es) = want.unwrap();
+                assert_eq!(step.pred[li].to_bits(), q.to_bits(), "row {i} level {li}");
+                assert!(close(step.pred[3 + li], es), "row {i} level {li}");
+            }
+        }
+        rows.push((x, w));
+    }
 }

@@ -85,7 +85,7 @@ to start with for which question.
 | [`hmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hmm) · [entry](#hmm--which-regime-are-we-in) | filter | a Gaussian hidden Markov model, filtered as the stream runs: `ew_class` without the labels, with a transition matrix that can be learned |
 | [`hawkes`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes) · [entry](#hawkes--how-much-does-each-event-excite-the-next) | solve | a self-exciting point process: each node's event intensity before the row, and how much an event of each node adds to the next, fitted exactly by least squares over exponential kernels |
 | **[Bandits and anomaly detection](#bandits-and-anomaly-detection)** | | choose an action from context or score how anomalous each row is |
-| [`bandit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bandit) · [entry](#bandit--linear-contextual-bandits) | solve | disjoint linear contextual bandit: LinUCB, linear Thompson sampling, or linear epsilon-greedy over logged arm and reward streams, with per-arm square-root QR updates |
+| [`bandit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bandit) · [entry](#bandit--linear-contextual-bandits) | solve | disjoint linear contextual bandit: LinUCB, linear Thompson sampling, or linear epsilon-greedy over logged arm and reward streams, each arm's data decayed apart from its ridge prior |
 | [`half_space_trees`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.half_space_trees) · [entry](#half_space_trees--streaming-half-space-trees-anomaly-detection) | accumulate | streaming Half-Space Trees unsupervised anomaly detector: normalized `[0, 1]` mass-profile anomaly scores over tumbling windows, weight-scale invariant |
 | [`random_cut_forest`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.random_cut_forest) · [entry](#random_cut_forest--robust-random-cut-forest-anomaly-detection) | step | streaming Robust Random Cut Forest unsupervised anomaly detector: collusive displacement (CoDisp) over bounded FIFO cut trees with optional shingling |
 
@@ -5369,16 +5369,20 @@ quantile.
 Use it for a column whose values sit near 0 or take both signs (returns,
 residuals, spreads), where a sketch of relative accuracy misreads. Each
 target has its own digest in each group. The digest never forgets: for a
-quantile that does, use `ewm_quantile` with a `window_size`, the windowed
-DDSketch, whose buckets drop a row as it leaves the window.
+quantile and tail mean that do, use
+[`ddsketch`](#ddsketch--how-large-are-this-columns-quantiles-and-tails) with a half-life
+or a window.
 
 Its parameters, their defaults and what each refuses are in its
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tdigest),
 and the fields it writes in [OUTPUTS.md](OUTPUTS.md#tdigest). The
 parameters every spec takes are in [What every spec
 takes](#what-every-spec-takes), apart from `features`, `half_life` and
-`lam`, which it refuses. It takes no window either: a merging digest folds
-each row into a centroid's mean and cannot take it out again.
+`lam`, which it refuses. It takes no window either: a window would take a
+row out of a centroid's mean, which a merging digest cannot. A decay could
+be built, since it scales every centroid's weight alike and the merge reads
+only weight ratios, but is not: the smallest and largest rows the read's end
+pieces run to would not decay.
 A row's weight is its mass in the digest, and scaling every weight changes
 nothing but `weight_sum`. A row of weight 0, or whose value is null, adds
 nothing; it is still read.
@@ -5392,29 +5396,37 @@ value `y`:
 
 ```text
 q_p,t  = D_t.quantile(p)        read first: the rows before this one
-es_p,t = mean of Q_t over the tail past q_p,t
+es_p,t = the partial mass of the tail past q_p,t (below)
 D_t    ← D_t + (y, w)           when w > 0 and y is present
 W_t    ← W_t + w,   S_t ← S_t + w²
 ```
 
 The digest keeps centroids ascending by mean, each spanning at most 1 in
-`k`, and merges a buffer of `8δ` rows into them. A read merges a copy, so
-the state is the rows' alone, and interpolates between the centroids'
-centers from the smallest row to the largest. The merge's limit `k⁻¹(k(q) +
+`k`, and merges a buffer of `8δ` rows into them. Until the first merge the
+buffer is every row, and a read takes the rows as themselves; after it, a
+read merges a copy, so the state is the rows' alone, and interpolates
+between the centroids' centers from the smallest row to the largest. A
+level nearer 0 or 1 than `sin²(π/δ)/2` (4.9e-4 at `δ = 100`) falls in the
+outer half of the end centroid once the stream is long. There the read is a
+line to the smallest or largest row seen, not the level, so such a level is
+refused at the call, naming the compression that resolves it
+(`π / asin(√(2p))`, 223 for 0.0001). The merge's limit `k⁻¹(k(q) +
 1)` is taken through the sine addition formula with `sin` and `cos` of `2π/δ`
 summed from their series, so no math library's last bit decides a merge and
 the digest is the same bits on every platform.
 
 **The tail's mean comes from the digest's own centroids.** A level below
-0.5 reads the lower tail, `E[X | X ≤ q]`, and one above it the upper,
-`E[X | X ≥ q]`; 0.5 itself has no tail of its own and is refused by name.
+0.5 reads the lower tail, `E[X | X ≤ q]`, and one at or above it the upper,
+`E[X | X ≥ q]`. The median's tail is the upper by that convention, and its
+quantile is the best identified level there is.
 The tail holds the mass `m = p W_t` from the smallest mean, or
 `m = (1 − p) W_t` from the largest. Each centroid wholly inside counts at its
-mean, and the one the level falls in is split, counted at only the weight
-the tail still needs:
+mean, and the one the level falls in is split. It is counted at only the
+weight the tail still needs, and at no further in than the quantile, since
+`E[X | X ≤ q] ≤ q` for every distribution (`max` for the upper tail):
 
 ```text
-es_p,t = (Σ_{i<j} m_i c_i + (m − M_{j−1}) c_j) / m
+es_p,t = (Σ_{i<j} m_i c_i + (m − M_{j−1}) min(c_j, q_p,t)) / m
 ```
 
 The values keep their sign (a loss is not negated), and it is null where
@@ -5432,7 +5444,7 @@ row, where the digest can read only the extreme. Such a level is null and
 `withheld_reason` is `level_beyond_sample`, while
 
 ```text
-p (n_t + 1) < 1   or   (1 − p) (n_t + 1) < 1
+p (n_t + 1) < 1   or   p (n_t + 1) > n_t
 ```
 
 Levels of 0.25 and 0.75 are reported from the fourth row, 0.05 and 0.95
@@ -5502,8 +5514,8 @@ W_t    ← W_t + w,   S_t ← S_t + w²
 ```
 
 The tail is the lower one below a level of 0.5, `m = p W_t` from the
-smallest value, and the upper one above it, `m = (1 − p) W_t` from the
-largest; 0.5 itself is refused by name. The bucket the tail ends in counts
+smallest value, and the upper one at or above it, `m = (1 − p) W_t` from
+the largest. The median's tail is the upper by that convention. The bucket the tail ends in counts
 only the weight the tail still needs, so the tail's mean is within `α` times
 the tail's mean magnitude of the exact one, and the quantile within `α` of
 the exact quantile (numpy's `inverted_cdf` over the rows). The logarithm and
@@ -5512,8 +5524,13 @@ bucket is the same on every platform.
 
 **A window takes a row out exactly.** A ring keeps each row's weight and, per
 target, its bucket; a row leaving takes its weight out of its bucket, and a
-bucket whose rows have all left is removed, so the sketch is the one the
-window's rows alone build. A clock window's rows leave at the first row at
+bucket whose rows have all left is removed. So the sketch is the one the
+window's rows alone build, within the rounding of each add and subtract
+since a bucket was last empty. Where a row leaving outweighs what stays of a
+sum by `2^20`, the window's sums are taken again from its ring, so one heavy
+row cannot take the other rows' last bits with it. A row window too short
+to identify a level ever is refused at the call (`N ≥ 19` for 0.05). A
+clock window's rows leave at the first row at
 or after the one they age out on, before that row's read; `closed` decides
 whether a row exactly `window_size` old stays. Under a window, `weight_sum`
 is the weight of the rows the row reads.
@@ -5530,11 +5547,12 @@ removed. The factor is the platform's, so a decayed sketch agrees across
 platforms within its last bits.
 
 **A level is withheld until its rows identify it**, by `tdigest`'s rule:
-null while `p (n_t + 1) < 1` or `(1 − p)(n_t + 1) < 1`, `n_t` Kish's
+null while `p (n_t + 1) < 1` or `p (n_t + 1) > n_t`, `n_t` Kish's
 effective size of the rows, with `withheld_reason` `level_beyond_sample`.
 
-**State.** Each store keeps its live buckets alone, 12 bytes each (16 under
-a window, with a row count): at most the data's log-range over `ln γ`,
+**State.** Each store keeps its live buckets alone. A bucket holds 20
+bytes with the representative a read takes, 24 under a window, with a row
+count. The buckets are at most the data's log-range over `ln γ`,
 about 1,470 a store for values spanning `1e-5` to `1e5` at the default `α`,
 whatever the stream's length. A row window adds `window_rows (8 + 4m)` bytes
 for `m` targets, checked at the call; the buckets and a clock window's rows
@@ -5597,9 +5615,10 @@ When `"mi"` or `"mi_mm"` is active, bin edges can be fixed upfront with
 `bin_edges` and `target_bin_edges` so MI is ready from the first row.
 Otherwise, edges are learned once from the initial warm-up sample under
 `bin_rule="quantile"` (the default) or `"fixed"`. The warm-up takes `bin_warm_rows` positive-weight rows or `bin_warm_span` clock
-units. By default `bin_warm_rows` is `max(ceil(62.5 * max(B_x, B_y)), 5 * B_x * B_y)`,
-bounding 1D quantile-edge relative error while averaging at least 5 rows per 2D
-cell, shrunk to `window_rows` under `window_rows` and capped to fit
+units. By default `bin_warm_rows` is `max(ceil(125 * max(B_x, B_y)² / 32), 5 * B_x * B_y)`.
+That puts every 1D quantile edge's rank standard error within a quarter of a bin
+(`sqrt(q (1 − q) / n)`, largest at the median) and averages at least 5 rows
+per 2D cell. It is shrunk to `window_rows` under `window_rows` and capped to fit
 `max_state_bytes`. While edges are
 warming up, MI fields are null with `withheld_reason = "below_warm_rows"`; once
 the warm-up completes, every buffered row is replayed into the joint tables
@@ -7087,9 +7106,9 @@ is refused when it is built.
 
 Models that recommend an action from context features or score how anomalous
 each row is relative to recent history. Stochastic policies and randomized
-trees draw from a counter-based Philox4x64-10 stream keyed by `(seed, group)`
-and counter-indexed by spec name and learned-row count, so outputs are
-bit-exact across operating systems, chunkings, and save/resume boundaries.
+trees draw from a counter-based Philox4x64-10 stream keyed by `(seed, group)`,
+so the same rows give the same draws under any chunking and across a save and
+resume, and every draw is the same on every operating system.
 
 ### `bandit` — linear contextual bandits
 
@@ -7104,35 +7123,55 @@ scored without modifying any arm's fit.
 
 #### Update rule
 
-Each arm `a` maintains an upper-triangular square-root QR factor `R_a` and
-transformed right-hand side `u_a` such that `R_aᵀ R_a = A_a` and
-`R_aᵀ u_a = b_a`, initialized to `R_a = √ridge · I` and `u_a = 0`. With
-`z = [1, x]` (or `x` when `fit_intercept=False`) and decay `λ`:
+Each arm `a` keeps the information its rows gave, decayed, apart from its
+ridge prior, which never decays (discounted LinUCB, Russac, Vernade and
+Cappé 2019). With `z = [1, x]` (or `x` when `fit_intercept=False`), decay
+`λ`, and `g_a` the decay since the arm was last logged:
 
 ```text
-theta_a = R_a⁻¹ u_a
-width_a = ‖R_a⁻ᵀ z‖₂
-LinUCB:      score_a = zᵀ theta_a + alpha · width_a
-LinTS:       score_a = zᵀ (theta_a + alpha · R_a⁻¹ eps_a),   eps_a ~ N(0, I)
+A_a = ridge · I + g_a · D_a,     theta_a = A_a⁻¹ (g_a · d_a)
+width_a = √(zᵀ A_a⁻¹ z)                      at most ‖z‖ / √ridge
+LinUCB:          score_a = zᵀ theta_a + alpha · width_a
+LinTS:           score_a = zᵀ theta~_a,   theta~_a ~ N(theta_a, alpha² · A_a⁻¹)
 epsilon_greedy:  score_a = zᵀ theta_a
 ```
 
-On a learned row with weight `w > 0` and logged `(arm, reward) = (a*, r)`:
+A row is read at `g_a` decayed over its own step, so a clock gap widens
+that row's exploration. Then, on every row, `g_a ← λ · g_a` for every arm;
+on a row of weight `w > 0` with logged `(arm, reward) = (a*, r)`:
 
 ```text
-R_a ← √λ · R_a,   u_a ← √λ · u_a                     for every arm a
-[R_a*; u_a*] ← qr_givens([R_a*; √w · zᵀ], [u_a*; √w · r])
+D_a* ← g_a* · D_a* + w · z zᵀ,   d_a* ← g_a* · d_a* + w · r · z,   g_a* ← 1
 weight_sum ← λ · weight_sum + w
 ```
 
 #### Notes
 
-**Square-root QR form.** Keeping `R_a` directly guarantees positive
-definiteness under decay without forming or inverting `A_a` explicitly, and
-computes both the LinUCB confidence width `‖R_a⁻ᵀ z‖₂` and the LinTS
-posterior draw `alpha · R_a⁻¹ eps_a` in `O(d²)` time per arm. Because
-`R_a = √ridge · I` sits on the sum scale, multiplying every row weight by a
-constant moves the fit against `ridge`, as in `rls`.
+**Forgetting returns an arm to its prior.** An arm that stops being logged
+loses its data at the decay's pace and reads, in the limit, as a fresh arm:
+mean 0 and width `‖z‖ / √ridge`. Had the prior decayed with the data, the
+width of an arm not logged would double every two half-lives without bound,
+recommend that arm on every row, and in the end overflow. Each arm's `D_a`
+is held with its eigendecomposition (Householder and implicit QL, read
+afresh from `D_a` at each logged row and on load), so every read at any
+`g_a` costs `O(d²)` an arm and a logged row `O(d³)` for its one arm. Because `ridge` sits on the
+sum scale, multiplying every row weight by a constant moves the fit against
+`ridge`, as in `rls`.
+
+**Draws per decision.** `"lints"` and `"epsilon_greedy"` draw at the count
+of rows of positive weight stepped before the row. A row only scored adds
+the rows of positive weight scored ahead of it that the model has not
+learned yet: a `predict` call's earlier rows, the rows an `embargo` holds. So every decision draws afresh and `p_arm` is that row's own
+probability; a zero-weight row shares the next row's draws.
+
+**Weights.** `weight_sum` is the decayed weight of every row of positive
+weight; `min_weight` is checked against the decayed weight of the rows that
+taught an arm, since rows with no reward teach nothing.
+
+**Platforms.** The draws, the eigendecomposition and every read use IEEE
+arithmetic and `sqrt` alone, so a bandit with no decay gives the same bits
+on every platform. Under decay the factor `λ` comes from the platform's
+math library, and the outputs agree across platforms to its last bits.
 
 **Outputs.** Writes `arm` (an `Enum` of `arms`), `score`, one `score_<arm>`
 per arm in `arms` order, `p_arm` (under `policy="epsilon_greedy"` only),
@@ -7141,7 +7180,8 @@ arm in `arms` order, `[intercept] + features`, indexed by `(arm, term)` in
 `rp.spec.coef_index`).
 
 **State budget.** `max_state_bytes` defaults to 256 KiB (ceiling 64 MiB) and
-is checked eagerly when the spec is built.
+is checked eagerly when the spec is built, against the bytes a group holds:
+per arm `D_a`'s upper triangle, `d_a`, `g_a` and the eigendecomposition.
 
 ### `half_space_trees` — streaming Half-Space Trees anomaly detection
 

@@ -40,8 +40,8 @@ fn an_unknown_key_is_refused_at_either_level() {
     );
 }
 
-/// Task 544: a window given to a `tdigest` is refused naming the windowed
-/// DDSketch, from JSON and from TOML; the same unknown key on another model
+/// Task 544: a window given to a `tdigest` is refused naming the
+/// `ddsketch` spec, from JSON and from TOML; the same unknown key on another model
 /// is told nothing of it.
 #[test]
 fn a_tdigest_window_is_refused_naming_the_windowed_ddsketch() {
@@ -54,7 +54,7 @@ fn a_tdigest_window_is_refused_naming_the_windowed_ddsketch() {
     let json = super::name_renamed(&json);
     assert!(
         json.contains("window_size does not apply to tdigest")
-            && json.contains("ewm_quantile with a window_size"),
+            && json.contains("rheon.spec.ddsketch"),
         "{json}"
     );
     let toml = toml::from_str::<super::Spec>(
@@ -68,7 +68,7 @@ fn a_tdigest_window_is_refused_naming_the_windowed_ddsketch() {
         toml.contains("window_rows does not apply to tdigest"),
         "{toml}"
     );
-    assert!(toml.contains("the windowed DDSketch"), "{toml}");
+    assert!(toml.contains("rheon.spec.ddsketch"), "{toml}");
     let other = serde_json::from_str::<super::Spec>(
         r#"{"name": "m", "model": {"type": "garch", "window_size": 20},
             "targets": ["y"], "features": []}"#,

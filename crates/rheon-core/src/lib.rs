@@ -226,7 +226,8 @@ pub use corrchange::{
 };
 pub use dcc::{DCC_PERSISTENCE_CAP, DCC_WARM_ROWS, Dcc, DccCfg, default_dcc_warm_rows};
 pub use ddsketch::{
-    DDSKETCH_MIN_RELATIVE_ACCURACY, DdSketch, Mapping as DdSketchMapping, Slot as DdSketchSlot,
+    DDSKETCH_MIN_RELATIVE_ACCURACY, DDSKETCH_RELATIVE_ACCURACY, DdSketch,
+    Mapping as DdSketchMapping, Slot as DdSketchSlot,
 };
 pub use ddsketch_model::{DdSketchModel, DdSketchModelCfg};
 pub use deco::{Deco, DecoCfg, DecoDynamics};
@@ -343,6 +344,8 @@ pub use power_variation::{
     PowerVariation, PowerVariationCfg, PvKernel, PvTerm, PvTermKind,
     outputs_per_target as power_variation_outputs,
 };
+// No spec reaches P²; the wheel's river comparison alone reads it.
+#[doc(hidden)]
 pub use psquared::PSquared;
 pub use rcf::{RCF_MAX_STATE_BYTES, RandomCutForest, RandomCutForestCfg};
 pub use rcov::{

@@ -422,6 +422,9 @@ pub enum Targets {
     /// scale three times from row 300, a change of regime the fit moves
     /// past its trust radius on. Arithmetic and `sqrt` alone.
     HeavyTailed(usize),
+    /// `n` linear targets, exactly 0 on every fifth row (`-0.0` for the
+    /// second): a sketch's zero count, beside the stores.
+    Zeroed(usize),
 }
 
 /// The process of a [`Targets::Garch`] stream.
@@ -635,6 +638,16 @@ impl Case {
                             let (level, scale) = if i < 300 { (0.0, 1.0) } else { (5.0, 3.0) };
                             let k = 1.0 + j as f64;
                             (!null).then_some(level + k + k * scale * (tt + 0.4 * tt.abs()))
+                        })
+                        .collect(),
+                    Targets::Zeroed(t) => (0..t)
+                        .map(|j| {
+                            let v = if i % 5 == 3 {
+                                if j % 2 == 1 { -0.0 } else { 0.0 }
+                            } else {
+                                signal * (1.0 + j as f64) + noise - j as f64
+                            };
+                            (!null).then_some(v)
                         })
                         .collect(),
                     Targets::Separate(t) => (0..t)
@@ -4629,14 +4642,32 @@ pub fn all() -> Vec<Case> {
             40
         ),
         // A row window, full and turning over: the ring's codes and
-        // weights, and the stores' row counts.
+        // weights, an absent target's and a zero's among them, and the
+        // stores' and the zero count's rows.
         case!(
             "ddsketch_rows",
             "DdSketch",
             DdSketchModel,
             DdSketchModel::new(ddsketch_cfg(Some(25), None)).unwrap(),
             0,
-            Targets::Linear(2),
+            Targets::Zeroed(2),
+            60
+        ),
+        // A clock window that keeps its edge (`closed = "both"`) under a
+        // byte cap its rows pass: the half-cap warning raised and the row
+        // past the cap held, from which no row is learned.
+        case!(
+            "ddsketch_over",
+            "DdSketch",
+            DdSketchModel,
+            DdSketchModel::new(DdSketchModelCfg {
+                closed: WindowClosed::Both,
+                max_state_bytes: Some(1_480),
+                ..ddsketch_cfg(None, Some(12.0))
+            })
+            .unwrap(),
+            0,
+            Targets::Zeroed(2),
             60
         ),
         // The decayed form: the decay in the cfg, the weights decayed.
@@ -4660,7 +4691,7 @@ pub fn all() -> Vec<Case> {
             DdSketchModel,
             DdSketchModel::new(ddsketch_cfg(None, Some(12.0))).unwrap(),
             0,
-            Targets::Linear(2),
+            Targets::Zeroed(2),
             60
         ),
         // Every kind of term to order 6, and the unbiased forms to order 4:
@@ -5293,8 +5324,9 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             200
         ),
-        // Contextual bandit (LinUCB, LinTS, eps-greedy): per-arm QR state and
-        // Philox draw counter `n_learned`.
+        // Contextual bandit (LinUCB, LinTS, eps-greedy): per-arm decayed data
+        // information, its decay since the last pull, and the draw counter
+        // `n_scored`.
         case!(
             "bandit",
             "Bandit",

@@ -91,9 +91,9 @@ mod any_model;
 pub use any_model::AnyModel;
 
 mod build;
-pub(crate) use build::init_rule;
 pub use build::{build_models, build_models_for, draw_group_hash};
 use build::{build_one_for, constraint, huber_scale_of, resid_window};
+pub(crate) use build::{default_bin_warm, init_rule};
 mod model_cfgs;
 use model_cfgs::read_floor;
 mod dist_fit_rows;
@@ -3002,6 +3002,7 @@ impl Stream {
             weighted_autocorr: self.persisted.weighted_autocorr,
             ungated_drift: self.persisted.ungated_drift,
             group_hash: self.group_hash,
+            held_rows: 0,
         };
         let mut built = build_instances(
             spec,
@@ -3468,6 +3469,7 @@ impl Stream {
             weighted_autocorr: self.persisted.weighted_autocorr,
             ungated_drift: self.persisted.ungated_drift,
             group_hash: self.group_hash,
+            held_rows: self.persisted.pending.len(),
         };
         // Every row scored sits after every row held now.
         let front_cuts: Vec<Option<f64>> = if self.embargo.is_some() && self.resets_on_drift(spec) {
@@ -3627,6 +3629,11 @@ struct Diagnostics<'a> {
     weighted_autocorr: bool,
     ungated_drift: bool,
     group_hash: u64,
+    /// The rows the stream holds unlearned (`embargo`, `label_clock`) as a
+    /// `predict` call scores: the draws of a model that draws per decision
+    /// sit past them ([`Instance::held_rows`]). 0 when learning, where each
+    /// instance's kept scores count them.
+    held_rows: usize,
 }
 
 /// The ranges of features a `marginal` splits its pair work into
@@ -3839,6 +3846,8 @@ struct Instance<'a> {
     /// This instance's score-time predictions for the rows still waiting
     /// under `embargo`, oldest first (C21).
     score_pred: &'a mut std::collections::VecDeque<Vec<f64>>,
+    /// [`Diagnostics::held_rows`].
+    held_rows: usize,
     n_slots: usize,
     n_rows: usize,
     o_pred: &'a mut [f64],
@@ -4663,6 +4672,17 @@ fn run_instance(
             // at its raw clock where a seasonal `holt` reads its phase.
             if let AnyModel::Kalman(k) = inst.model.get() {
                 k.predict_with_weight_into(xs, &sc.ys, score_d, w, step);
+            } else if let AnyModel::Bandit(b) = inst.model.get() {
+                // Each decision of positive weight draws afresh (review
+                // 584, M7-1): past the rows held unlearned ahead of it --
+                // an `embargo`'s or a label clock's, one kept score each --
+                // and, in a `predict` call, past the call's earlier rows. A
+                // zero-weight row draws with the next row of weight.
+                let ahead = match inst.model {
+                    ModelRef::Score(_) => inst.held_rows + ri,
+                    ModelRef::Learn(_) => inst.score_pred.len(),
+                };
+                *step = b.predict_ahead(xs, score_d, ahead as u64);
             } else if raw_clock.is_some() {
                 inst.model
                     .get()

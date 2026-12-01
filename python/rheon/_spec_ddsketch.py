@@ -5,15 +5,17 @@ repository's file-size cap. Import it from :mod:`rheon.spec`.
 
 from __future__ import annotations
 
-import math
 from typing import Any, Literal, Unpack
 
+from rheon import _rheon as _native
 from rheon._duration import Duration
 from rheon._kwargs import CommonKwargs
 from rheon._spec import TargetList, _checked, _common
 
-#: The default relative accuracy, ``tanh(1/128)``: ``gamma = e^(1/64)``.
-DDSKETCH_RELATIVE_ACCURACY = math.tanh(1.0 / 128.0)
+#: The default relative accuracy, ``tanh(1/128)``: ``gamma = e^(1/64)``,
+#: the core's one definition, so the default is the same bits on every
+#: platform whatever its math library's ``tanh``.
+DDSKETCH_RELATIVE_ACCURACY: float = _native.DDSKETCH_RELATIVE_ACCURACY
 
 
 @_checked
@@ -56,8 +58,9 @@ def ddsketch(
         The levels read, each above 0 and below 1, no two alike; two outputs
         a level and a target, the quantile (the value at risk) and its
         tail's mean (the expected shortfall). A level below 0.5 reads the
-        lower tail, one above it the upper; 0.5 itself has no tail of its
-        own and is refused.
+        lower tail, one at or above it the upper: the median's tail is the
+        upper by that convention, and its quantile is the best identified
+        level there is.
     ``relative_accuracy``
         The relative accuracy, at least ``1e-6`` and below 1: every quantile
         read is within ``relative_accuracy`` of the exact one, relatively. Default
@@ -68,7 +71,10 @@ def ddsketch(
         Read the last this many rows of positive weight alone. Its ring of
         ``window_rows (8 + 4 m)`` bytes for ``m`` targets is checked against
         ``max_state_bytes`` when the spec is built. Refused beside
-        ``window_size``.
+        ``window_size``, and where it is too short to identify a level ever:
+        Kish's size of its rows is at most their count, so a level with
+        ``p (N + 1) < 1`` or ``p (N + 1) > N`` would be null on every row
+        (``N = 19`` is the fewest for 0.05).
     ``window_size``
         Read the rows of the last this long on the clock alone: a number of
         the clock column's units (rows when the spec has no clock), or a
@@ -101,7 +107,7 @@ def ddsketch(
     ``es<level>_<t>``
         Per target and level: the mean of the target's rows past
         ``q<level>_<t>``, below it at a level under 0.5 and above it at one
-        over 0.5 (the expected shortfall). Its sign is the values', not a
+        of 0.5 or over (the expected shortfall). Its sign is the values', not a
         loss's. Null where ``q<level>_<t>`` is.
     ``weight_sum``
         The weight of the rows the sketches hold before the row: every
@@ -116,8 +122,9 @@ def ddsketch(
     As every builder does (:mod:`rheon.spec`); ``TypeError`` for
     ``features``, which this model does not take; and ``ValueError`` naming
     the problem for an empty ``quantiles``, a level not above 0 and below
-    1, listed twice or of 0.5, a ``relative_accuracy`` below ``1e-6`` or not below 1, a
-    ``window_rows`` of 0, a ``window_size`` not above 0 and finite, the two
+    1 or listed twice, a ``relative_accuracy`` below ``1e-6`` or not below 1, a
+    ``window_rows`` of 0 or too short to identify a level, a ``window_size``
+    not above 0 and finite, the two
     windows together, ``closed="both"`` without ``window_size``, a finite
     ``half_life`` or a ``lam`` below 1 beside a window, a ``window_rows``
     ring past
@@ -156,13 +163,17 @@ def ddsketch(
         W_t    ← W_t + w,   S_t ← S_t + w²
 
     the tail mass ``m`` being ``p W_t`` from the smallest value below
-    ``p = 0.5`` and ``(1 - p) W_t`` from the largest above it, ``c_k`` and
+    ``p = 0.5`` and ``(1 - p) W_t`` from the largest at or above it, ``c_k`` and
     ``r_k`` a bucket's weight and representative, ``C`` their running sum,
     and the bucket ``j`` the tail ends in counted at only the weight it
     still needs. So ``es`` is within ``relative_accuracy`` times the tail's mean
     magnitude of the exact tail mean. Under a window a row leaving takes
     its weight out of its bucket, and a bucket whose rows have all left
-    holds exactly 0: the sketch is the one the window's rows alone build.
+    holds exactly 0: the sketch is the one the window's rows alone build,
+    within the rounding of each add and subtract since the bucket was last
+    empty. Where a row leaving outweighs what stays (by ``2**20``), the
+    window's sums are taken again from its rows, so one heavy row cannot
+    take the others' last bits with it.
     ``log_gamma`` and ``gamma^k`` are summed from their series in plain
     arithmetic, so a row's bucket is the same on every platform.
 
@@ -171,17 +182,20 @@ def ddsketch(
 
     .. code-block:: text
 
-        p (n_t + 1) < 1   or   (1 - p) (n_t + 1) < 1
+        p (n_t + 1) < 1   or   p (n_t + 1) > n_t
 
     that is, while it lies past the smallest or the largest row in
     expectation. Levels of 0.25 and 0.75 are reported from the fourth row,
     0.05 and 0.95 from the twentieth, 0.01 and 0.99 from the hundredth.
 
-    **The state** is one double a bucket from the smallest to the largest
-    key held in each of two stores a target (a 32-bit row count beside each
-    under a window), about 1,400 buckets a store for values spanning
-    ``1e-5`` to ``1e5`` at the default ``relative_accuracy``: the data's range, never
-    the stream's length. A window adds its ring.
+    **The state** is the live buckets of two sparse stores a target: a
+    32-bit key and a double each, with a 32-bit row count under a window,
+    and the double a read takes for the bucket's representative, 20 bytes a
+    bucket (24 under a window). Values spanning ``1e-5`` to ``1e5`` take at
+    most ``ln(1e10) * 64``, about 1,470 buckets a store at the default
+    ``relative_accuracy``, and only the buckets the rows land in: the
+    data's distinct buckets, never the stream's length. A window adds its
+    ring.
 
     .. rubric:: Example
 

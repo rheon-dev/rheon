@@ -2575,10 +2575,10 @@ def lasso(
         ``penalties`` order.
     ``solve_every``, ``max_rows_between_solves``
         The solve schedule, as for :func:`ewridge`. A target's first solve
-        falls on the row it reaches a row of positive weight per
-        coefficient, ``k + 1`` rows for ``k`` features with an intercept and
-        ``k`` without, whatever ``min_weight`` says, where the schedule has
-        not solved it sooner.
+        falls on the row its fit's Kish size, ``(sum w)**2 / sum w**2`` over
+        its decayed weights, reaches a row per coefficient, ``k + 1`` for
+        ``k`` features with an intercept and ``k`` without, whatever
+        ``min_weight`` says, where the schedule has not solved it sooner.
     ``window_size``, ``closed``
         A hard window on the rows the path is fitted from, in clock units,
         as for :func:`ewridge`: a row ``window_size`` old or older is not in
@@ -2693,6 +2693,8 @@ def lasso(
         b_i   = soft(rho_i, l * l1_ratio) / (C_ii + l * (1 - l1_ratio))
         soft(v, t) = sign(v) * max(|v| - t, 0)
 
+    and under ``positive=True``, which holds every slope at or above 0,
+    ``b_i = max(rho_i - l * l1_ratio, 0) / (C_ii + l * (1 - l1_ratio))``;
     then the coefficients are unscaled, ``beta_i = b_i / s_i``, with the
     intercept recovered as ``ybar - m . beta``, ``ybar`` the target's mean
     and ``m`` the features'. The descent starts the first grid point from
@@ -2754,9 +2756,15 @@ def lasso(
     their values and only their weight decays, so without a hard window the
     choice does not move, and under one it moves only as the hard window
     drops rows. A
-    target's errors count once the fit holds a row of it per coefficient:
-    ``k + 1`` rows of positive weight with an intercept, ``k`` without,
-    inside the hard window under one. They count whatever ``min_weight``
+    target's errors count once the fit holds a row of it per coefficient
+    by Kish's size, ``(sum w)**2 / sum w**2`` over the decayed weights of
+    the rows its Gram is read from: ``k + 1`` with an intercept, ``k``
+    without, inside the hard window under one. Kish's size, not a count of
+    rows ever learned, since it decays, follows the window and sees the
+    weights: 20 features at a half-life of 5 rows settle at 14.5 effective
+    rows, short of the 21 unknowns, and are never scored. A path point whose
+    prediction is not a number on a row is out of that row's choice, and
+    the others are scored. They count whatever ``min_weight``
     says, which withholds the output alone: the selection scores the
     prediction on a row the gate withholds, so the penalty chosen, as the
     fit, is the same at any ``min_weight``, and one target's choice does
@@ -4465,9 +4473,15 @@ def marginal(
         feature name: exact, and comparable across runs and groups. ``bins``,
         ``bin_rule`` and ``bin_warm_rows`` describe learning them, and are
         refused beside it. Otherwise they are learned from the first
-        ``bin_warm_rows`` learned rows (default ``ceil(62.5 * bins)``, equal
-        to 1,000 at 16 bins, 250 at 4 bins, and 4,000 at 64 bins, clamped to
-        the memory budget) under ``bin_rule``.
+        ``bin_warm_rows`` learned rows under ``bin_rule``. The default is the
+        fewest rows that put every edge's rank standard error within a
+        quarter of a bin: an edge at probability ``q`` read from ``n`` rows
+        is off by ``sqrt(q (1 - q) / n)``, most at the median, so
+        ``ceil(125 * bins**2 / 32)``, 1,000 at 16 bins, 63 at 4 and 16,000 at
+        64. Where ``bin_budget`` cannot hold that many rows the default is cut
+        to the rows it can, and the bank says so in a warning. A count of
+        rows: under unequal weights an edge's precision follows Kish's size
+        of those rows, which is below it.
         ``"quantile"`` (the default) gives equal weight per bin. A value that
         carries more than a bin's share, such as an indicator's zero, fills a
         bin of its own, and the remaining bins share what is left.

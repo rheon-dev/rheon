@@ -147,11 +147,11 @@ pub(super) fn over_state_cap(
                 ..
             } => (
                 format!("the rows and buckets inside window_size = {w}"),
-                "Shorten window_size, or raise alpha",
+                "Shorten window_size, or raise relative_accuracy",
             ),
             ModelKind::DdSketch { .. } => (
                 "the buckets the range of its values spans".to_string(),
-                "Raise alpha",
+                "Raise relative_accuracy",
             ),
             ModelKind::Isotonic {
                 window_size: Some(w),

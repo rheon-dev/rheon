@@ -970,9 +970,10 @@ fn reference_state_sizes_fit_under_256kb_default_cap() {
 
 #[test]
 fn default_bin_warm_rows_scales_with_bins_and_respects_state_cap() {
-    // 1D edge precision ceil(62.5 * max(Bx, By)) vs 2D cell count 5 * Bx * By.
-    assert_eq!(default_bin_warm_rows(4, 4), 250);
-    assert_eq!(default_bin_warm_rows(8, 8), 500);
+    // 1D edge precision ceil(125 * max(Bx, By)^2 / 32) vs 2D cell count 5 * Bx * By.
+    assert_eq!(default_bin_warm_rows(4, 4), 80);
+    assert_eq!(default_bin_warm_rows(8, 8), 320);
+    assert_eq!(default_bin_warm_rows(32, 4), 4_000);
     assert_eq!(default_bin_warm_rows(16, 16), 1_280);
     assert_eq!(default_bin_warm_rows(4, 16), 1_000);
     assert_eq!(default_bin_warm_rows(32, 32), 5_120);
@@ -993,7 +994,7 @@ fn default_bin_warm_rows_scales_with_bins_and_respects_state_cap() {
         target_bins: 4,
         ..Default::default()
     };
-    assert_eq!(cfg_small.resolved_bin_warm_rows(), Some(250));
+    assert_eq!(cfg_small.resolved_bin_warm_rows(), Some(80));
 
     // Explicit override stays untouched.
     let cfg_explicit = DependenceCfg {

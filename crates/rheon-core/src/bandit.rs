@@ -1,42 +1,66 @@
-//! Contextual linear bandits in square-root information (QR) form.
+//! Contextual linear bandits with an undecayed ridge prior.
 //!
-//! Each arm `a in 0..K` keeps the upper-triangular Cholesky factor `R_a` of its
-//! decayed ridge information matrix `A_a = R_a' R_a` (`A_0 = ridge I`) and rotated
-//! right-hand side `u_a = R_a^-T b_a` (`b_0 = 0`), with cached coefficients
-//! `beta_a = R_a^-1 u_a`:
+//! Each arm `a in 0..K` keeps the information its rows gave, decayed, apart
+//! from its prior, so that forgetting the data returns an arm to the prior
+//! and never past it (discounted LinUCB, Russac, Vernade and Cappé 2019):
 //!
 //! ```text
-//! learn (logged arm a, reward y, weight w > 0):
-//!     every arm a':  R_a' <- sqrt(lam) R_a',   u_a' <- sqrt(lam) u_a'
-//!     arm a:         Givens rotations of [R_a  u_a; sqrt(w) z'  sqrt(w) y]
-//!                    beta_a <- R_a^-1 u_a
-//!                    n <- n + 1
+//! A_a = ridge I + g_a D_a,    b_a = g_a d_a
+//! D_a = sum over the arm's rows s, to its last pull, of lam^(pull - s) w_s z_s z_s'
+//! d_a = the same sum of lam^(pull - s) w_s y_s z_s
+//! g_a = lam^(clock since the arm's last pull)
+//! beta_a = A_a^-1 b_a
 //! ```
 //!
 //! where `z = [1, x]` when `fit_intercept` is true and `z = x` otherwise.
-//! Because uniform scaling of `(R_a', u_a')` leaves `beta_a' = R_a'^-1 u_a'`
-//! invariant, only the single arm that learned on a row runs Givens rotations
-//! and back-substitution.
+//! `D_a`'s eigendecomposition `D_a = V diag(e) V'` (Householder and implicit
+//! QL, computed afresh from `D_a` at each pull and on load, so a loaded model
+//! reads the same bits as one that ran on) gives every read at any `g` in
+//! `O(k^2)`:
 //!
-//! Before the row is learned (out of sample), each arm is scored according to
-//! the configured [`BanditPolicy`]:
+//! ```text
+//! p_i = v_i' z,   c_i = v_i' d_a,   h_i = g e_i + ridge
+//! z' beta_a      = sum_i p_i g c_i / h_i
+//! z' A_a^-1 z    = sum_i p_i^2 / h_i     (at most ||z||^2 / ridge)
+//! ```
+//!
+//! A row is scored at the information decayed over its own step, `g_a
+//! lam(d)`, so a clock gap widens that row's exploration. Then:
+//!
+//! ```text
+//! every row:            g_a <- lam g_a for every arm
+//! learned row (logged arm a, reward y, weight w > 0):
+//!     D_a <- g_a D_a + w z z',  d_a <- g_a d_a + w y z,  g_a <- 1
+//! ```
+//!
+//! Each arm is scored by the configured [`BanditPolicy`]:
 //!
 //! - [`BanditPolicy::Linucb`] (Li et al. 2010):
-//!   `s_a = z' beta_a + alpha * ||R_a^-T z||` (deterministic; ties keep lowest arm).
-//! - [`BanditPolicy::Lints`] (Agrawal and Goyal 2013):
-//!   `s_a = z' (beta_a + alpha * R_a^-1 z_draw) = z' beta_a + alpha * (R_a^-T z)' z_draw`
-//!   with `z_draw ~ N(0, I)` from Philox4x64-10 lane 1 at counter `n`.
-//! - [`BanditPolicy::EpsilonGreedy`]:
-//!   `s_a = z' beta_a`; with probability `epsilon` (Philox lane 0) choose an arm
-//!   uniformly, else `argmax_a s_a`. Emits exact choice probability `prob`
+//!   `s_a = z' beta_a + alpha sqrt(z' A_a^-1 z)` (ties keep the lowest arm).
+//! - [`BanditPolicy::Lints`] (Agrawal and Goyal 2013): `s_a = z' beta~_a` with
+//!   `beta~_a ~ N(beta_a, alpha^2 A_a^-1)`, drawn as
+//!   `z' beta_a + alpha sum_i (p_i / sqrt(h_i)) eps_i`, `eps ~ N(0, I)` from
+//!   Philox4x64-10 lane 1.
+//! - [`BanditPolicy::EpsilonGreedy`]: `s_a = z' beta_a`; with probability
+//!   `epsilon` (Philox lane 0) an arm uniformly, else `argmax_a s_a`, and the
+//!   probability that decision gave the chosen arm
 //!   (`1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` otherwise).
+//!
+//! ## The draw index
+//!
+//! A decision's draws sit at counter `n`, the count of rows of positive
+//! weight stepped before it (learned or not), plus, for a row only scored,
+//! the rows of positive weight scored ahead of it that the model has not
+//! stepped yet: a `predict` call's earlier rows, the rows an `embargo`
+//! holds. Every decision of positive weight draws afresh; a zero-weight row,
+//! which counts in no clock, shares the next row's draws, as if it were not
+//! there.
 //!
 //! ## Targets layout
 //!
 //! `OnlineModel::step_into` receives `y = [Some(reward), Some(arm_index)]`
-//! (`n_targets() == 2`). If either `reward` or `arm_index` is missing or not
-//! usable, the row is scored out-of-sample and teaches no arm (leaving the
-//! Philox learned-row counter `n` unchanged).
+//! (`n_targets() == 2`). A row whose `reward` or `arm_index` is missing or
+//! not usable is scored and teaches no arm.
 
 use serde::{Deserialize, Serialize};
 
@@ -60,28 +84,6 @@ pub enum BanditPolicy {
     EpsilonGreedy,
 }
 
-impl BanditPolicy {
-    pub fn name(self) -> &'static str {
-        match self {
-            BanditPolicy::Linucb => "linucb",
-            BanditPolicy::Lints => "lints",
-            BanditPolicy::EpsilonGreedy => "epsilon_greedy",
-        }
-    }
-
-    pub fn parse(s: &str) -> Result<Self, String> {
-        match s {
-            "linucb" => Ok(BanditPolicy::Linucb),
-            "lints" => Ok(BanditPolicy::Lints),
-            "epsilon_greedy" => Ok(BanditPolicy::EpsilonGreedy),
-            other => Err(format!(
-                "policy must be \"linucb\", \"lints\" or \"epsilon_greedy\", but it is {other:?}. \
-                 Use one of those words."
-            )),
-        }
-    }
-}
-
 /// Configuration for [`Bandit`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BanditCfg {
@@ -94,8 +96,9 @@ pub struct BanditCfg {
     pub alpha: f64,
     /// Uniform exploration probability for `EpsilonGreedy` (`[0, 1]`).
     pub epsilon: f64,
-    /// Prior strength `A_0 = ridge * I` (`> 0`).
+    /// Prior strength `A_0 = ridge * I` (`> 0`), never decayed.
     pub ridge: f64,
+    /// Checked against the weight of the rows that taught an arm.
     pub min_weight: f64,
     /// Philox4x64-10 seed (default `0`).
     pub seed: u64,
@@ -124,14 +127,22 @@ impl BanditCfg {
         2 + self.n_arms + usize::from(self.policy == BanditPolicy::EpsilonGreedy)
     }
 
-    /// Fixed per-group state bytes (`R` upper triangle + `u` per arm, plus `n`).
+    /// The bytes a group holds, fixed by the shape: per arm the state's
+    /// `D` (upper triangle), `d` and `g`, and the eigendecomposition read
+    /// from `D` (`k` eigenvalues, `k^2` eigenvector entries, `k`
+    /// projections of `d`), all doubles; and the two weights and the draw
+    /// count.
     pub fn state_bytes(&self) -> u64 {
         let k = self.k_total() as u64;
         let tri = k.saturating_mul(k.saturating_add(1)) / 2;
-        let per_arm = tri.saturating_add(k).saturating_mul(8);
+        let per_arm = tri
+            .saturating_add(k.saturating_mul(k))
+            .saturating_add(k.saturating_mul(3))
+            .saturating_add(1)
+            .saturating_mul(8);
         (self.n_arms as u64)
             .saturating_mul(per_arm)
-            .saturating_add(8)
+            .saturating_add(24)
     }
 
     pub fn cap_bytes(&self) -> u64 {
@@ -213,135 +224,353 @@ const fn packed_len(k: usize) -> usize {
     k * (k + 1) / 2
 }
 
+/// The most implicit QL iterations one eigenvalue takes. Convergence is
+/// cubic, and EISPACK's `tql2` settles each eigenvalue in one or two: a
+/// bound on a loop, not on data.
+const MAX_QL_ITERATIONS: usize = 64;
+
+/// The eigendecomposition of an arm's `D`, read from it and never saved.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Eigen {
+    /// Eigenvalues `e_i`, clamped at 0 (`D` is positive semidefinite).
+    e: Vec<f64>,
+    /// Eigenvectors, column `i` at `v[i * k..(i + 1) * k]`.
+    v: Vec<f64>,
+    /// `c_i = v_i' d`.
+    c: Vec<f64>,
+}
+
+/// `sqrt(a^2 + b^2)` without overflow or underflow, by IEEE arithmetic and
+/// `sqrt` alone: the same bits on every platform, where `f64::hypot` is the
+/// platform's.
+#[inline]
+fn pythag(a: f64, b: f64) -> f64 {
+    let (a, b) = (a.abs(), b.abs());
+    let (big, small) = if a >= b { (a, b) } else { (b, a) };
+    if big == 0.0 {
+        return 0.0;
+    }
+    let r = small / big;
+    big * (1.0 + r * r).sqrt()
+}
+
+/// `D = V diag(e) V'` for the symmetric `D` held as a packed upper triangle:
+/// Householder's reduction to tridiagonal form and the implicit QL
+/// iteration (EISPACK's `tred2` and `tql2`, in JAMA's form), `O(k^3)` with
+/// no sweeps to count. IEEE arithmetic and `sqrt` alone, so the same bits on
+/// every platform. `a` is scratch: `V` row-major, then the off-diagonal.
+fn symmetric_eigen(k: usize, packed: &[f64], a: &mut Vec<f64>, out: &mut Eigen) {
+    a.clear();
+    a.resize(k * k + k, 0.0);
+    let (a, e) = a.split_at_mut(k * k);
+    out.v.clear();
+    out.v.resize(k * k, 0.0);
+    out.e.clear();
+    out.e.resize(k, 0.0);
+    if k == 0 {
+        return;
+    }
+    for i in 0..k {
+        for j in i..k {
+            let x = packed[base(k, i) + j];
+            a[i * k + j] = x;
+            a[j * k + i] = x;
+        }
+    }
+    let d = &mut out.e;
+    // tred2: Householder reduction to tridiagonal form, accumulated in `a`.
+    for j in 0..k {
+        d[j] = a[(k - 1) * k + j];
+    }
+    for i in (1..k).rev() {
+        let mut scale = 0.0;
+        let mut h = 0.0;
+        for dk in &d[..i] {
+            scale += dk.abs();
+        }
+        if scale == 0.0 {
+            e[i] = d[i - 1];
+            for j in 0..i {
+                d[j] = a[(i - 1) * k + j];
+                a[i * k + j] = 0.0;
+                a[j * k + i] = 0.0;
+            }
+        } else {
+            for dk in &mut d[..i] {
+                *dk /= scale;
+                h += *dk * *dk;
+            }
+            let mut f = d[i - 1];
+            let mut g = h.sqrt();
+            if f > 0.0 {
+                g = -g;
+            }
+            e[i] = scale * g;
+            h -= f * g;
+            d[i - 1] = f - g;
+            e[..i].fill(0.0);
+            for j in 0..i {
+                f = d[j];
+                a[j * k + i] = f;
+                g = e[j] + a[j * k + j] * f;
+                for m in (j + 1)..i {
+                    g += a[m * k + j] * d[m];
+                    e[m] += a[m * k + j] * f;
+                }
+                e[j] = g;
+            }
+            f = 0.0;
+            for j in 0..i {
+                e[j] /= h;
+                f += e[j] * d[j];
+            }
+            let hh = f / (h + h);
+            for j in 0..i {
+                e[j] -= hh * d[j];
+            }
+            for j in 0..i {
+                f = d[j];
+                g = e[j];
+                for m in j..i {
+                    a[m * k + j] -= f * e[m] + g * d[m];
+                }
+                d[j] = a[(i - 1) * k + j];
+                a[i * k + j] = 0.0;
+            }
+        }
+        d[i] = h;
+    }
+    for i in 0..k - 1 {
+        a[(k - 1) * k + i] = a[i * k + i];
+        a[i * k + i] = 1.0;
+        let h = d[i + 1];
+        if h != 0.0 {
+            for m in 0..=i {
+                d[m] = a[m * k + i + 1] / h;
+            }
+            for j in 0..=i {
+                let mut g = 0.0;
+                for m in 0..=i {
+                    g += a[m * k + i + 1] * a[m * k + j];
+                }
+                for m in 0..=i {
+                    a[m * k + j] -= g * d[m];
+                }
+            }
+        }
+        for m in 0..=i {
+            a[m * k + i + 1] = 0.0;
+        }
+    }
+    for j in 0..k {
+        d[j] = a[(k - 1) * k + j];
+        a[(k - 1) * k + j] = 0.0;
+    }
+    a[(k - 1) * k + k - 1] = 1.0;
+    e[0] = 0.0;
+    // The eigenvectors as columns, each contiguous, for the QL rotations.
+    for r in 0..k {
+        for c in 0..k {
+            out.v[c * k + r] = a[r * k + c];
+        }
+    }
+    let v = &mut out.v;
+    // tql2: the implicit QL iteration on the tridiagonal (d, e).
+    for i in 1..k {
+        e[i - 1] = e[i];
+    }
+    e[k - 1] = 0.0;
+    let mut f = 0.0;
+    let mut tst1 = 0.0_f64;
+    let eps = f64::EPSILON;
+    for l in 0..k {
+        tst1 = tst1.max(d[l].abs() + e[l].abs());
+        let mut m = l;
+        while m < k - 1 && e[m].abs() > eps * tst1 {
+            m += 1;
+        }
+        if m > l {
+            for _ in 0..MAX_QL_ITERATIONS {
+                let mut g = d[l];
+                let mut p = (d[l + 1] - g) / (2.0 * e[l]);
+                let mut r = pythag(p, 1.0);
+                if p < 0.0 {
+                    r = -r;
+                }
+                d[l] = e[l] / (p + r);
+                d[l + 1] = e[l] * (p + r);
+                let dl1 = d[l + 1];
+                let mut h = g - d[l];
+                for di in &mut d[l + 2..] {
+                    *di -= h;
+                }
+                f += h;
+                p = d[m];
+                let mut c = 1.0;
+                let mut c2 = c;
+                let mut c3 = c;
+                let el1 = e[l + 1];
+                let mut s = 0.0;
+                let mut s2 = 0.0;
+                for i in (l..m).rev() {
+                    c3 = c2;
+                    c2 = c;
+                    s2 = s;
+                    g = c * e[i];
+                    h = c * p;
+                    r = pythag(p, e[i]);
+                    e[i + 1] = s * r;
+                    s = e[i] / r;
+                    c = p / r;
+                    p = c * d[i] - s * g;
+                    d[i + 1] = h + s * (c * g + s * d[i]);
+                    let (lo, hi) = v.split_at_mut((i + 1) * k);
+                    let (vi, vi1) = (&mut lo[i * k..], &mut hi[..k]);
+                    for (x, y) in vi.iter_mut().zip(vi1.iter_mut()) {
+                        let hy = *y;
+                        *y = s * *x + c * hy;
+                        *x = c * *x - s * hy;
+                    }
+                }
+                p = -s * s2 * c3 * el1 * e[l] / dl1;
+                e[l] = s * p;
+                d[l] = c * p;
+                if e[l].abs() <= eps * tst1 {
+                    break;
+                }
+            }
+        }
+        d[l] += f;
+        e[l] = 0.0;
+    }
+    for x in d.iter_mut() {
+        // `D` is positive semidefinite: a negative eigenvalue is rounding.
+        *x = x.max(0.0);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct ArmState {
-    /// Packed upper-triangular Cholesky factor `R` (`A = R' R`), diagonal >= 0.
-    r: Vec<f64>,
-    /// Rotated RHS `u = R^-T b`.
-    u: Vec<f64>,
-    /// Cached coefficients `beta = R^-1 u`.
-    beta: Vec<f64>,
+    /// Packed upper triangle of the decayed data information `D` as of the
+    /// arm's last pull.
+    d_info: Vec<f64>,
+    /// The decayed data right-hand side `d` as of the arm's last pull.
+    d_rhs: Vec<f64>,
+    /// The decay since the arm's last pull, `g` in `[0, 1]`.
+    g: f64,
+    #[serde(skip)]
+    eig: Eigen,
 }
 
 impl ArmState {
-    fn new(k: usize, ridge: f64) -> Self {
-        let root = ridge.sqrt();
-        let mut r = vec![0.0; packed_len(k)];
+    fn new(k: usize) -> Self {
+        let mut arm = Self {
+            d_info: vec![0.0; packed_len(k)],
+            d_rhs: vec![0.0; k],
+            g: 1.0,
+            eig: Eigen::default(),
+        };
+        arm.decompose(k, &mut Vec::new());
+        arm
+    }
+
+    /// Read `D`'s eigendecomposition and `c = V' d` afresh from the state.
+    fn decompose(&mut self, k: usize, scratch: &mut Vec<f64>) {
+        symmetric_eigen(k, &self.d_info, scratch, &mut self.eig);
+        self.eig.c.clear();
+        self.eig.c.resize(k, 0.0);
         for i in 0..k {
-            r[base(k, i) + i] = root;
-        }
-        Self {
-            r,
-            u: vec![0.0; k],
-            beta: vec![0.0; k],
+            let col = &self.eig.v[i * k..(i + 1) * k];
+            self.eig.c[i] = col.iter().zip(&self.d_rhs).map(|(v, d)| v * d).sum();
         }
     }
 
-    fn scale(&mut self, root: f64) {
-        let mut any_nonzero = false;
-        for v in &mut self.r {
-            *v *= root;
-            any_nonzero |= *v != 0.0;
-        }
-        for v in &mut self.u {
-            *v *= root;
-        }
-        if !any_nonzero {
-            self.beta.fill(0.0);
-        }
-    }
-
-    /// Givens QR update of `[R u; sw*z' sw*y]` (after scaling by `root` when
-    /// `DECAY` is handled outside). Diagonal of `R` stays non-negative.
-    fn fold(&mut self, k: usize, zrow: &mut [f64], mut ry: f64) {
+    /// `D <- g D + w z z'`, `d <- g d + w y z`, `g <- 1`.
+    fn fold(&mut self, k: usize, z: &[f64], w: f64, y: f64, scratch: &mut Vec<f64>) {
+        let g = self.g;
         for i in 0..k {
-            let b = zrow[i];
-            if b == 0.0 {
-                continue;
+            let wzi = w * z[i];
+            let row = &mut self.d_info[base(k, i) + i..base(k, i) + k];
+            for (dij, zj) in row.iter_mut().zip(&z[i..]) {
+                *dij = g * *dij + wzi * zj;
             }
-            let row = &mut self.r[base(k, i) + i..base(k, i) + k];
-            let a = row[0];
-            let rho = a.hypot(b);
-            if rho == 0.0 {
-                continue;
-            }
-            let c = a / rho;
-            let s = b / rho;
-            row[0] = rho;
-            zrow[i] = 0.0;
-            for (rij, zj) in row[1..].iter_mut().zip(zrow[i + 1..].iter_mut()) {
-                let (aa, bb) = (*rij, *zj);
-                *rij = c * aa + s * bb;
-                *zj = c * bb - s * aa;
-            }
-            let ui = self.u[i];
-            self.u[i] = c * ui + s * ry;
-            ry = c * ry - s * ui;
+            self.d_rhs[i] = g * self.d_rhs[i] + wzi * y;
         }
+        self.g = 1.0;
+        self.decompose(k, scratch);
     }
 
-    /// Back-substitution `beta = R^-1 u`. Zero pivots yield 0 (no 0/0).
-    fn solve_beta(&mut self, k: usize) {
-        for i in (0..k).rev() {
-            let row = &self.r[base(k, i) + i..base(k, i) + k];
-            let mut acc = self.u[i];
-            for (rij, &bj) in row[1..].iter().zip(&self.beta[i + 1..]) {
-                acc -= *rij * bj;
-            }
-            let d = row[0];
-            self.beta[i] = if d > 0.0 {
-                let v = acc / d;
-                if v.is_finite() { v } else { 0.0 }
-            } else {
-                0.0
-            };
-        }
-    }
-
-    /// Forward substitution solving `R' v = z` into `work`, returning `true` if
-    /// all pivots encountered were positive and finite.
-    fn forward_sub_t(&self, k: usize, z: &[f64], work: &mut [f64]) {
-        for i in 0..k {
-            let mut acc = z[i];
-            let mut at = i;
-            for (m, &vm) in work.iter().enumerate().take(i) {
-                acc -= self.r[at] * vm;
-                at += k - m - 1;
-            }
-            let d = self.r[at];
-            work[i] = if d > 0.0 {
-                let v = acc / d;
-                if v.is_finite() { v } else { 0.0 }
-            } else {
-                0.0
-            };
-        }
-    }
-
+    /// `p = V' z` into `p`.
     #[inline]
-    fn width(&self, k: usize, z: &[f64], work: &mut [f64]) -> f64 {
-        self.forward_sub_t(k, z, work);
-        let scale = work.iter().fold(0.0_f64, |m, &x| m.max(x.abs()));
-        if scale == 0.0 || !scale.is_finite() {
-            return scale;
+    fn project(&self, k: usize, z: &[f64], p: &mut [f64]) {
+        for (i, pi) in p.iter_mut().enumerate() {
+            let col = &self.eig.v[i * k..(i + 1) * k];
+            *pi = col.iter().zip(z).map(|(v, x)| v * x).sum();
         }
-        scale
-            * work
-                .iter()
-                .map(|&x| {
-                    let s = x / scale;
-                    s * s
-                })
-                .sum::<f64>()
-                .sqrt()
     }
+
+    /// `z' beta` at decay `g` from `p = V' z`.
+    #[inline]
+    fn mean(&self, g: f64, ridge: f64, p: &[f64]) -> f64 {
+        if g == 0.0 {
+            return 0.0;
+        }
+        p.iter()
+            .zip(&self.eig.e)
+            .zip(&self.eig.c)
+            .map(|((pi, ei), ci)| pi * (g * ci) / (g * ei + ridge))
+            .sum()
+    }
+
+    /// `t_i = p_i / sqrt(g e_i + ridge)` in place: `z' A^-1 z = ||t||^2`.
+    #[inline]
+    fn whiten(&self, g: f64, ridge: f64, p: &mut [f64]) {
+        for (pi, ei) in p.iter_mut().zip(&self.eig.e) {
+            *pi /= (g * ei + ridge).sqrt();
+        }
+    }
+
+    /// The coefficients `beta = sum_i v_i g c_i / (g e_i + ridge)`.
+    fn beta(&self, k: usize, ridge: f64) -> Vec<f64> {
+        let g = self.g;
+        let mut beta = vec![0.0; k];
+        if g == 0.0 {
+            return beta;
+        }
+        for i in 0..k {
+            let f = g * self.eig.c[i] / (g * self.eig.e[i] + ridge);
+            for (b, v) in beta.iter_mut().zip(&self.eig.v[i * k..(i + 1) * k]) {
+                *b += v * f;
+            }
+        }
+        beta
+    }
+}
+
+/// `||t||`, scaled by its largest entry so that no square overflows or
+/// underflows; `sqrt` alone, the same bits on every platform.
+#[inline]
+fn norm(t: &[f64]) -> f64 {
+    let scale = t.iter().fold(0.0_f64, |m, &x| m.max(x.abs()));
+    if scale == 0.0 || !scale.is_finite() {
+        return scale;
+    }
+    scale
+        * t.iter()
+            .map(|&x| {
+                let s = x / scale;
+                s * s
+            })
+            .sum::<f64>()
+            .sqrt()
 }
 
 /// Reusable per-row scratch buffers (never serialized).
 #[derive(Clone, Default)]
 struct BanditWork {
     z: Vec<f64>,
-    v: Vec<f64>,
+    p: Vec<f64>,
+    eigen: Vec<f64>,
 }
 
 impl std::fmt::Debug for BanditWork {
@@ -361,36 +590,28 @@ impl PartialEq for BanditWork {
 pub struct Bandit {
     cfg: BanditCfg,
     arms: Vec<ArmState>,
+    /// The decayed weight of every row of positive weight: `weight_sum`.
     w_sum: f64,
-    /// Count of positive-weight rows that learned a `(arm, reward)` pair.
-    n_learned: u64,
+    /// The decayed weight of the rows that taught an arm, which
+    /// `min_weight` is checked against.
+    w_learned: f64,
+    /// Rows of positive weight stepped: the next decision's draw index.
+    n_scored: u64,
     #[serde(skip)]
     work: BanditWork,
-    /// Test-only switch for draw-for-draw oracle checks against MABWiser's
-    /// `chol(alpha^2 * A^-1)` Thompson sampling root. Never serialized or
-    /// exposed in the public API.
-    #[cfg(test)]
-    #[serde(skip)]
-    ts_compatible_root: bool,
 }
 
 impl Bandit {
     pub fn new(cfg: BanditCfg) -> Result<Self, String> {
         cfg.validate()?;
         let k = cfg.k_total();
-        let arms = (0..cfg.n_arms)
-            .map(|_| ArmState::new(k, cfg.ridge))
-            .collect();
+        let arms = (0..cfg.n_arms).map(|_| ArmState::new(k)).collect();
         Ok(Self {
             arms,
             w_sum: 0.0,
-            n_learned: 0,
-            work: BanditWork {
-                z: vec![0.0; k],
-                v: vec![0.0; k],
-            },
-            #[cfg(test)]
-            ts_compatible_root: false,
+            w_learned: 0.0,
+            n_scored: 0,
+            work: BanditWork::default(),
             cfg,
         })
     }
@@ -403,12 +624,23 @@ impl Bandit {
         self.w_sum
     }
 
-    pub fn n_learned(&self) -> u64 {
-        self.n_learned
+    /// The decayed weight of the rows that taught an arm.
+    pub fn learned_weight(&self) -> f64 {
+        self.w_learned
     }
 
+    /// Rows of positive weight stepped: the next step's draw index.
+    pub fn n_scored(&self) -> u64 {
+        self.n_scored
+    }
+
+    /// Each arm's coefficients as the state stands.
     pub fn coefficients(&self) -> Vec<Vec<f64>> {
-        self.arms.iter().map(|a| a.beta.clone()).collect()
+        let k = self.cfg.k_total();
+        self.arms
+            .iter()
+            .map(|a| a.beta(k, self.cfg.ridge))
+            .collect()
     }
 
     #[inline]
@@ -436,202 +668,115 @@ impl Bandit {
         }
     }
 
-    #[inline]
-    fn dot(a: &[f64], b: &[f64]) -> f64 {
-        a.iter().zip(b).map(|(x, y)| x * y).sum()
-    }
-
-    /// Score all arms into `out` without mutating state.
-    fn score_with(&self, x: &[f64], z: &mut [f64], v: &mut [f64], out: &mut Step) {
+    /// Score every arm into `out` at the row's own decay `lam` and draw
+    /// index `n`, without moving the state.
+    fn score_with(
+        &self,
+        x: &[f64],
+        lam: f64,
+        n: u64,
+        z: &mut [f64],
+        p: &mut [f64],
+        out: &mut Step,
+    ) {
         let n_out = self.cfg.n_outputs();
         out.pred.clear();
         out.pred.resize(n_out, f64::NAN);
         out.n_eff = self.w_sum;
         out.extra = None;
 
-        if self.w_sum < self.cfg.min_weight {
+        if self.w_learned < self.cfg.min_weight {
             return;
         }
 
         let k = self.cfg.k_total();
+        let ridge = self.cfg.ridge;
         self.fill_z(x, z);
         let stream = self.draw_stream();
-
-        match self.cfg.policy {
-            BanditPolicy::Linucb => {
-                let mut best_arm = 0usize;
-                let mut best_score = f64::NEG_INFINITY;
-                for (a, st) in self.arms.iter().enumerate() {
-                    let mean = Self::dot(&st.beta, z);
-                    let bonus = if self.cfg.alpha > 0.0 {
-                        self.cfg.alpha * st.width(k, z, v)
+        let mut normals = stream.reader(LANE_POLICY_NORMAL, n, 0);
+        let mut best_arm = 0usize;
+        let mut best_score = f64::NEG_INFINITY;
+        for (a, st) in self.arms.iter().enumerate() {
+            let g = st.g * lam;
+            st.project(k, z, p);
+            let mean = st.mean(g, ridge, p);
+            let s = match self.cfg.policy {
+                BanditPolicy::Linucb => {
+                    if self.cfg.alpha > 0.0 {
+                        st.whiten(g, ridge, p);
+                        mean + self.cfg.alpha * norm(p)
                     } else {
-                        0.0
-                    };
-                    let s = mean + bonus;
-                    if !s.is_finite() {
-                        out.pred.fill(f64::NAN);
-                        return;
-                    }
-                    out.pred[2 + a] = s;
-                    if s > best_score {
-                        best_score = s;
-                        best_arm = a;
+                        mean
                     }
                 }
-                out.pred[0] = best_arm as f64;
-                out.pred[1] = best_score;
-            }
-            BanditPolicy::Lints => {
-                let mut normals = stream.reader(LANE_POLICY_NORMAL, self.n_learned, 0);
-                let mut best_arm = 0usize;
-                let mut best_score = f64::NEG_INFINITY;
-                for (a, st) in self.arms.iter().enumerate() {
-                    let mean = Self::dot(&st.beta, z);
-                    #[cfg(test)]
-                    let bonus = if self.ts_compatible_root {
-                        self.compatible_ts_bonus(st, z, &mut normals)
-                    } else {
-                        self.fast_ts_bonus(st, k, z, v, &mut normals)
-                    };
-                    #[cfg(not(test))]
-                    let bonus = self.fast_ts_bonus(st, k, z, v, &mut normals);
-                    let s = mean + bonus;
-                    if !s.is_finite() {
-                        out.pred.fill(f64::NAN);
-                        return;
+                BanditPolicy::Lints => {
+                    st.whiten(g, ridge, p);
+                    let mut dot = 0.0;
+                    for &ti in p.iter() {
+                        dot += ti * normals.next_normal();
                     }
-                    out.pred[2 + a] = s;
-                    if s > best_score {
-                        best_score = s;
-                        best_arm = a;
-                    }
+                    mean + self.cfg.alpha * dot
                 }
-                out.pred[0] = best_arm as f64;
-                out.pred[1] = best_score;
+                BanditPolicy::EpsilonGreedy => mean,
+            };
+            if !s.is_finite() {
+                out.pred.fill(f64::NAN);
+                return;
             }
-            BanditPolicy::EpsilonGreedy => {
-                let mut greedy_arm = 0usize;
-                let mut greedy_score = f64::NEG_INFINITY;
-                for (a, st) in self.arms.iter().enumerate() {
-                    let s = Self::dot(&st.beta, z);
-                    if !s.is_finite() {
-                        out.pred.fill(f64::NAN);
-                        return;
-                    }
-                    out.pred[2 + a] = s;
-                    if s > greedy_score {
-                        greedy_score = s;
-                        greedy_arm = a;
-                    }
-                }
-                let mut uniforms = stream.reader(LANE_POLICY_UNIFORM, self.n_learned, 0);
-                let coin = uniforms.next_u01();
-                let explore_word = uniforms.next_word();
-                let chosen = if coin < self.cfg.epsilon {
-                    below(explore_word, self.cfg.n_arms)
-                } else {
-                    greedy_arm
-                };
-                let eps = self.cfg.epsilon;
-                let k_arms = self.cfg.n_arms as f64;
-                let prob = if chosen == greedy_arm {
-                    (1.0 - eps) + eps / k_arms
-                } else {
-                    eps / k_arms
-                };
-                out.pred[0] = chosen as f64;
-                out.pred[1] = out.pred[2 + chosen];
-                out.pred[2 + self.cfg.n_arms] = prob;
+            out.pred[2 + a] = s;
+            if s > best_score {
+                best_score = s;
+                best_arm = a;
             }
+        }
+        if self.cfg.policy == BanditPolicy::EpsilonGreedy {
+            let mut uniforms = stream.reader(LANE_POLICY_UNIFORM, n, 0);
+            let coin = uniforms.next_u01();
+            let explore_word = uniforms.next_word();
+            let chosen = if coin < self.cfg.epsilon {
+                below(explore_word, self.cfg.n_arms)
+            } else {
+                best_arm
+            };
+            let eps = self.cfg.epsilon;
+            let k_arms = self.cfg.n_arms as f64;
+            let prob = if chosen == best_arm {
+                (1.0 - eps) + eps / k_arms
+            } else {
+                eps / k_arms
+            };
+            out.pred[0] = chosen as f64;
+            out.pred[1] = out.pred[2 + chosen];
+            out.pred[2 + self.cfg.n_arms] = prob;
+        } else {
+            out.pred[0] = best_arm as f64;
+            out.pred[1] = best_score;
         }
     }
 
-    /// Fast `O(d^2)` Thompson sampling term `alpha * (R^-T z)' z_draw`, which
-    /// equals `z' (alpha * R^-1 z_draw)` and has exact covariance `alpha^2 A^-1`.
-    #[inline]
-    fn fast_ts_bonus(
-        &self,
-        st: &ArmState,
-        k: usize,
-        z: &[f64],
-        v: &mut [f64],
-        normals: &mut crate::philox::LaneReader,
-    ) -> f64 {
-        st.forward_sub_t(k, z, v);
-        let mut dot = 0.0;
-        for &vi in v.iter() {
-            let draw = normals.next_normal();
-            dot += vi * draw;
+    /// [`OnlineModel::predict`] for a row with `ahead` rows of positive
+    /// weight scored before it that the model has not stepped yet (a
+    /// `predict` call's earlier rows, the rows an `embargo` holds): its
+    /// draws sit at the step count plus `ahead`, so each such decision
+    /// draws afresh. At `ahead = 0` it is the next step's read.
+    pub fn predict_ahead(&self, x: &[f64], d_clock: f64, ahead: u64) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
         }
-        self.cfg.alpha * dot
-    }
-
-    /// Test-only `O(d^3)` MABWiser-compatible square root `chol(alpha^2 A^-1)`.
-    #[cfg(test)]
-    fn compatible_ts_bonus(
-        &self,
-        st: &ArmState,
-        z: &[f64],
-        normals: &mut crate::philox::LaneReader,
-    ) -> f64 {
         let k = self.cfg.k_total();
-        let mut r_inv = vec![0.0; k * k];
-        // Columns of R^-1 by back-substitution on e_col.
-        for col in 0..k {
-            for i in (0..=col).rev() {
-                let row = &st.r[base(k, i) + i..base(k, i) + k];
-                let mut acc = if i == col { 1.0 } else { 0.0 };
-                for j in (i + 1)..=col {
-                    acc -= row[j - i] * r_inv[j * k + col];
-                }
-                let d = row[0];
-                r_inv[i * k + col] = if d > 0.0 { acc / d } else { 0.0 };
-            }
-        }
-        let a2 = self.cfg.alpha * self.cfg.alpha;
-        let mut cov = vec![0.0; k * k];
-        for i in 0..k {
-            for j in 0..=i {
-                let mut s = 0.0;
-                for m in i.max(j)..k {
-                    s += r_inv[i * k + m] * r_inv[j * k + m];
-                }
-                let val = a2 * s;
-                cov[i * k + j] = val;
-                cov[j * k + i] = val;
-            }
-        }
-        // Lower-triangular Cholesky L of cov.
-        let mut l = vec![0.0; k * k];
-        for i in 0..k {
-            for j in 0..=i {
-                let mut s = cov[i * k + j];
-                for m in 0..j {
-                    s -= l[i * k + m] * l[j * k + m];
-                }
-                l[i * k + j] = if i == j {
-                    s.max(0.0).sqrt()
-                } else if l[j * k + j] > 0.0 {
-                    s / l[j * k + j]
-                } else {
-                    0.0
-                };
-            }
-        }
-        let mut z_draw = vec![0.0; k];
-        for zi in &mut z_draw {
-            *zi = normals.next_normal();
-        }
-        let mut delta = 0.0;
-        for i in 0..k {
-            let mut lzi = 0.0;
-            for j in 0..=i {
-                lzi += l[i * k + j] * z_draw[j];
-            }
-            delta += z[i] * lzi;
-        }
-        delta
+        let mut z = vec![0.0; k];
+        let mut p = vec![0.0; k];
+        let mut out = Step::default();
+        let lam = self.cfg.decay.factor(d_clock);
+        self.score_with(
+            x,
+            lam,
+            self.n_scored.wrapping_add(ahead),
+            &mut z,
+            &mut p,
+            &mut out,
+        );
+        out
     }
 }
 
@@ -649,52 +794,34 @@ impl OnlineModel for Bandit {
             return;
         }
         let k = self.cfg.k_total();
-        if self.work.z.len() != k {
-            self.work.z.resize(k, 0.0);
-        }
-        if self.work.v.len() != k {
-            self.work.v.resize(k, 0.0);
-        }
         let mut work = std::mem::take(&mut self.work);
-        self.score_with(x, &mut work.z, &mut work.v, out);
-
+        work.z.resize(k, 0.0);
+        work.p.resize(k, 0.0);
         let lam = self.cfg.decay.factor(d_clock);
+        self.score_with(x, lam, self.n_scored, &mut work.z, &mut work.p, out);
+
         if lam != 1.0 {
-            let root = lam.sqrt();
             for arm in &mut self.arms {
-                arm.scale(root);
+                arm.g *= lam;
             }
         }
+        self.w_sum *= lam;
+        self.w_learned *= lam;
         if weight > 0.0 {
-            self.w_sum = lam * self.w_sum + weight;
+            self.w_sum += weight;
+            self.n_scored = self.n_scored.wrapping_add(1);
             let reward = y.first().copied().flatten().filter(|&v| crate::usable(v));
-            let arm_idx = self.arm_index(y);
-            if let (Some(r), Some(a)) = (reward, arm_idx) {
-                let sw = weight.sqrt();
+            if let (Some(r), Some(a)) = (reward, self.arm_index(y)) {
                 self.fill_z(x, &mut work.z);
-                for zi in &mut work.z {
-                    *zi *= sw;
-                }
-                self.arms[a].fold(k, &mut work.z, sw * r);
-                self.arms[a].solve_beta(k);
-                self.n_learned += 1;
+                self.arms[a].fold(k, &work.z, weight, r, &mut work.eigen);
+                self.w_learned += weight;
             }
-        } else {
-            self.w_sum *= lam;
         }
         self.work = work;
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
-        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
-            return refused;
-        }
-        let k = self.cfg.k_total();
-        let mut z = vec![0.0; k];
-        let mut v = vec![0.0; k];
-        let mut out = Step::default();
-        self.score_with(x, &mut z, &mut v, &mut out);
-        out
+        self.predict_ahead(x, d_clock, 0)
     }
 
     fn n_features(&self) -> usize {
@@ -733,219 +860,51 @@ impl OnlineModel for Bandit {
                 "its arm states have the wrong shape",
             ));
         }
-        if !(m.w_sum.is_finite() && m.w_sum >= 0.0) {
-            return Err(crate::model::damaged(
-                "bandit",
-                "its accumulated weight is not a non-negative finite number",
-            ));
+        for w in [m.w_sum, m.w_learned] {
+            if !(w.is_finite() && w >= 0.0) {
+                return Err(crate::model::damaged(
+                    "bandit",
+                    "its accumulated weight is not a non-negative finite number",
+                ));
+            }
         }
         for arm in &m.arms {
-            if arm.r.len() != tri || arm.u.len() != k || arm.beta.len() != k {
+            if arm.d_info.len() != tri || arm.d_rhs.len() != k {
                 return Err(crate::model::damaged(
                     "bandit",
                     "its running sums have the wrong shape",
                 ));
             }
-            if !arm.r.iter().all(|v| v.is_finite())
-                || !arm.u.iter().all(|v| v.is_finite())
-                || !arm.beta.iter().all(|v| v.is_finite())
+            if !arm.d_info.iter().all(|v| v.is_finite()) || !arm.d_rhs.iter().all(|v| v.is_finite())
             {
                 return Err(crate::model::damaged(
                     "bandit",
                     "its running sums contain a non-finite number",
                 ));
             }
-            for i in 0..k {
-                if arm.r[base(k, i) + i] < 0.0 {
-                    return Err(crate::model::damaged(
-                        "bandit",
-                        "its Cholesky factor has a negative diagonal",
-                    ));
-                }
+            if !(0.0..=1.0).contains(&arm.g) {
+                return Err(crate::model::damaged(
+                    "bandit",
+                    "an arm's decay since its last pull is not between 0 and 1",
+                ));
+            }
+            if (0..k).any(|i| arm.d_info[base(k, i) + i] < 0.0) {
+                return Err(crate::model::damaged(
+                    "bandit",
+                    "its information matrix has a negative diagonal",
+                ));
             }
         }
         let mut m = m;
-        m.work = BanditWork {
-            z: vec![0.0; k],
-            v: vec![0.0; k],
-        };
+        let mut scratch = Vec::new();
+        for arm in &mut m.arms {
+            arm.decompose(k, &mut scratch);
+        }
+        m.work = BanditWork::default();
         Ok(m)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::oracle;
-
-    fn cfg(policy: BanditPolicy) -> BanditCfg {
-        BanditCfg {
-            n_features: 3,
-            n_arms: 4,
-            fit_intercept: true,
-            decay: Decay::Halflife(f64::INFINITY),
-            policy,
-            alpha: 1.0,
-            epsilon: 0.1,
-            ridge: 1.0,
-            min_weight: 0.0,
-            seed: 7,
-            group_hash: 0,
-            slot: 0,
-            max_state_bytes: None,
-        }
-    }
-
-    #[test]
-    fn linucb_matches_explicit_inverse_oracle() {
-        let mut b = Bandit::new(cfg(BanditPolicy::Linucb)).unwrap();
-        let k = 4usize; // 1 + 3
-        let mut gram = vec![vec![0.0; k * k]; 4];
-        let mut rhs = vec![vec![0.0; k]; 4];
-        for g in &mut gram {
-            for i in 0..k {
-                g[i * k + i] = 1.0;
-            }
-        }
-        for t in 0..80 {
-            let x = [
-                ((t * 3 + 1) % 11) as f64 * 0.2 - 1.0,
-                ((t * 7 + 2) % 13) as f64 * 0.15 - 0.8,
-                ((t * 5 + 3) % 17) as f64 * 0.1 - 0.5,
-            ];
-            let z = [1.0, x[0], x[1], x[2]];
-            let arm = t % 4;
-            let y = 0.5 * (arm as f64 + 1.0) + (arm as f64 - 1.5) * x[0] + 0.3 * x[1] - 0.2 * x[2];
-            let w = if t % 5 == 0 { 0.5 } else { 1.0 };
-
-            let step = b.step(&x, &[Some(y), Some(arm as f64)], 1.0, w);
-
-            // Exact oracle via faer LU in crate::oracle.
-            let mut best_a = 0;
-            let mut best_s = f64::NEG_INFINITY;
-            for a in 0..4 {
-                let beta = oracle::solve(&gram[a], &rhs[a]);
-                let a_inv_z = oracle::solve(&gram[a], &z);
-                let mean: f64 = z.iter().zip(&beta).map(|(p, q)| p * q).sum();
-                let var: f64 = z.iter().zip(&a_inv_z).map(|(p, q)| p * q).sum();
-                let s = mean + var.sqrt();
-                assert!(
-                    (step.pred[2 + a] - s).abs() < 1e-12 * s.abs().max(1.0),
-                    "t={t} a={a}: got {} want {s}",
-                    step.pred[2 + a]
-                );
-                if s > best_s {
-                    best_s = s;
-                    best_a = a;
-                }
-            }
-            assert_eq!(step.pred[0], best_a as f64);
-            assert!((step.pred[1] - best_s).abs() < 1e-12 * best_s.abs().max(1.0));
-
-            for i in 0..k {
-                rhs[arm][i] += w * y * z[i];
-                for j in 0..k {
-                    gram[arm][i * k + j] += w * z[i] * z[j];
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn lints_fast_root_has_exact_posterior_covariance() {
-        let mut b = Bandit::new(cfg(BanditPolicy::Lints)).unwrap();
-        let k = b.cfg.k_total();
-        for t in 0..60 {
-            let x = [
-                (t as f64 * 0.37).sin(),
-                (t as f64 * 0.71).cos(),
-                (t as f64 * 0.19).sin(),
-            ];
-            let arm = t % 4;
-            let y = 1.0 + x[0] * (arm as f64) - 0.5 * x[1];
-            b.step(&x, &[Some(y), Some(arm as f64)], 1.0, 1.0);
-        }
-        // Check (alpha * R^-1)(alpha * R^-1)' == alpha^2 * (R' R)^-1 for each arm.
-        assert_eq!(b.arms.len(), 4);
-        for (a, st) in b.arms.iter().enumerate() {
-            let mut ata = vec![0.0; k * k];
-            for i in 0..k {
-                for j in 0..k {
-                    let mut s = 0.0;
-                    for m in 0..=i.min(j) {
-                        s += st.r[base(k, m) + i] * st.r[base(k, m) + j];
-                    }
-                    ata[i * k + j] = s;
-                }
-            }
-            // M = R^-1 by solving R' v = e_i -> v' v_j = (R^-1 R^-T)_{ij}.
-            let mut cols = vec![vec![0.0; k]; k];
-            for i in 0..k {
-                let mut e = vec![0.0; k];
-                e[i] = 1.0;
-                st.forward_sub_t(k, &e, &mut cols[i]);
-            }
-            for i in 0..k {
-                let mut e = vec![0.0; k];
-                e[i] = 1.0;
-                let a_inv_col = oracle::solve(&ata, &e);
-                for j in 0..k {
-                    let fast_cov: f64 = cols[i].iter().zip(&cols[j]).map(|(p, q)| p * q).sum();
-                    assert!(
-                        (fast_cov - a_inv_col[j]).abs() < 1e-12,
-                        "arm {a} ({i},{j}): fast={fast_cov} exact={}",
-                        a_inv_col[j]
-                    );
-                }
-            }
-        }
-        // Compatible root smoke test: finite, matches predict.
-        b.ts_compatible_root = true;
-        let p1 = b.predict(&[0.5, -0.3, 0.2], 1.0);
-        let p2 = b.predict(&[0.5, -0.3, 0.2], 1.0);
-        assert_eq!(p1, p2);
-        assert!(p1.pred.iter().all(|v| v.is_finite()));
-    }
-
-    #[test]
-    fn epsilon_greedy_emits_exact_probabilities_and_zero_weight_leaves_n_unchanged() {
-        let mut b = Bandit::new(cfg(BanditPolicy::EpsilonGreedy)).unwrap();
-        // Train arm 2 to clearly dominate.
-        for t in 0..30 {
-            let x = [1.0, 0.5, -0.2];
-            let arm = t % 4;
-            let y = if arm == 2 { 10.0 } else { 0.0 };
-            b.step(&x, &[Some(y), Some(arm as f64)], 1.0, 1.0);
-        }
-        let before = b.state();
-        let s0 = b.step(&[1.0, 0.5, -0.2], &[Some(99.0), Some(0.0)], 1.0, 0.0);
-        assert_eq!(b.state(), before);
-        assert_eq!(b.n_learned(), 30);
-        let p0 = b.predict(&[1.0, 0.5, -0.2], 1.0);
-        assert_eq!(s0, p0);
-        let prob = s0.pred[2 + 4];
-        let expected_greedy = 0.9 + 0.1 / 4.0;
-        let expected_explore = 0.1 / 4.0;
-        assert!(
-            (prob - expected_greedy).abs() < 1e-15 || (prob - expected_explore).abs() < 1e-15,
-            "unexpected prob {prob}"
-        );
-    }
-
-    #[test]
-    fn a_state_of_the_wrong_shape_is_refused() {
-        let mut b = Bandit::new(cfg(BanditPolicy::Linucb)).unwrap();
-        b.step(&[1.0, 2.0, 3.0], &[Some(1.0), Some(0.0)], 1.0, 1.0);
-        let mut bad = b.clone();
-        bad.arms.pop();
-        assert!(Bandit::restore(&bad.state()).is_err());
-
-        let mut bad2 = b.clone();
-        bad2.arms[0].r.pop();
-        assert!(Bandit::restore(&bad2.state()).is_err());
-
-        let mut bad3 = b.clone();
-        bad3.arms[0].r[0] = -1.0;
-        assert!(Bandit::restore(&bad3.state()).is_err());
-    }
-}
+#[path = "bandit/tests.rs"]
+mod tests;

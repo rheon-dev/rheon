@@ -493,9 +493,9 @@ struct MarginalMoments {
     #[serde(default)]
     rows: Option<Vec<u64>>,
     /// The lag moments, under a `window` with `lags` (docs/PLAN.md task 137):
-    /// `2L·T + 2(L + C)·p·T` doubles beside the `(3p + 5)·T` above (the
-    /// lagged sides' sums about the origin, `crate::LagOrigin`, among them), `C` the
-    /// cross lags. Last, and not skipped, so both encodings read a snapshot
+    /// `6L·T + 3(L + C)·p·T` doubles beside the `(3p + 5)·T` above (the
+    /// lagged sides' sums about the origin, `crate::LagOrigin`, and the
+    /// sides over the matched rows among them), `C` the cross lags. Last, and not skipped, so both encodings read a snapshot
     /// without it.
     #[serde(default)]
     lag: Option<crate::LagMoments>,
@@ -1501,11 +1501,17 @@ impl Marginal {
             // its origin: a lag correlation of 20 on noise (review
             // 2026-11-23, MARG-1). Kept by every state this build writes;
             // one saved before them reads without them until its window's
-            // boundary is a snapshot taken after the load.
-            let matched = lag.origin().filter(|o| o.matching()).filter(|_| {
-                self.boundary()
-                    .is_none_or(|(old, _)| old.lag.as_ref().is_some_and(|m| m.matching()))
-            });
+            // boundary is a snapshot taken after the load. With no boundary
+            // the live sides are read only where they cover every row, from
+            // the model's first: a kept state's started at its load (review
+            // 584, M7-3).
+            let matched = lag
+                .origin()
+                .filter(|o| o.matching())
+                .filter(|o| match self.boundary() {
+                    None => o.whole(),
+                    Some((old, _)) => old.lag.as_ref().is_some_and(|m| m.matching()),
+                });
             for li in 0..lag.lags().len() {
                 let mut cxx = at(lag.cxx(li, t, j), &|m| m.cxx(li, t, j)) - ex * side_x(li);
                 let mut cyy = at(lag.cyy(li, t), &|m| m.cyy(li, t)) - ey * side_y(li);
@@ -3154,9 +3160,10 @@ impl OnlineModel for Marginal {
                 }
                 // A windowed state saved before the lag moments kept their
                 // sides over the matched rows starts them here, at 0
-                // ([`crate::LagOrigin`]; review 2026-11-23, MARG-1): its
-                // window reads them once its boundary is a snapshot taken
-                // after the load, and without them until then, as it did.
+                // ([`crate::LagOrigin`]; review 2026-11-23, MARG-1), marked
+                // as covering only the rows since: its window reads them
+                // once its boundary is a snapshot taken after the load, and
+                // without them until then, as it did (review 584, M7-3).
                 if let Some(l) = m.lag.as_mut() {
                     l.start_matching();
                 }

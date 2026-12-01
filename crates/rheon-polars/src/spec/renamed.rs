@@ -107,7 +107,7 @@ pub fn name_renamed(msg: &str) -> String {
     }
     // A window given to a `tdigest` (whose fields are the ones serde lists
     // as expected): a merging digest has no windowed form, so the refusal
-    // names the quantile that forgets (task 544).
+    // names the spec that forgets (task 544).
     let tdigest = msg.contains("`compression`") && msg.contains("`quantiles`");
     for key in ["window_size", "window_rows", "span"] {
         if tdigest

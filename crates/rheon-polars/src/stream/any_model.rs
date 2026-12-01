@@ -741,6 +741,18 @@ impl AnyModel {
         }
     }
 
+    /// [`Self::beyond_sample`] for a row at `stamp`, from a clock window as
+    /// it will stand at the row (`rheon_core::DdSketchModel::beyond_sample_at`):
+    /// the rows that age out at the row leave before its read, so the state
+    /// as it stands can identify a level the row's read does not. For the
+    /// stream to read the reason with, in place of [`Self::beyond_sample`].
+    pub fn beyond_sample_at(&self, stamp: Option<Stamp>) -> bool {
+        match (self, stamp) {
+            (AnyModel::DdSketch(m), Some(s)) => m.beyond_sample_at(s),
+            _ => self.beyond_sample(),
+        }
+    }
+
     /// What went wrong in a model's solves, counted (docs/PLAN.md §7):
     /// `ewridge` and `robust` count their jittered or failed factorizations,
     /// `lasso` its coordinate descents that ran out of sweeps, `ew_class` the

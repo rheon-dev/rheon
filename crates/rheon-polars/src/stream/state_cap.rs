@@ -128,12 +128,12 @@ fn window_words(spec: &Spec) -> (String, &'static str, &'static str) {
             ..
         } => (
             format!("window_size = {w}"),
-            "Shorten window_size, or raise alpha",
+            "Shorten window_size, or raise relative_accuracy",
             "rows and buckets",
         ),
         ModelKind::DdSketch { .. } => (
             "the range of its values".to_string(),
-            "Raise alpha",
+            "Raise relative_accuracy",
             "buckets",
         ),
         ModelKind::Isotonic {
