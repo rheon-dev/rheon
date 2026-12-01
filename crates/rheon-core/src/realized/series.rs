@@ -87,9 +87,7 @@ pub(super) struct LmRing {
     w_hi: f64,
     w_lo: f64,
     /// The products' squared weights, for Kish's count of them.
-    #[serde(default)]
     w2_hi: f64,
-    #[serde(default)]
     w2_lo: f64,
 }
 
