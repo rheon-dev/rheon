@@ -246,18 +246,20 @@ fn sliding_hll_deserialize_rejects_every_corrupt_case() {
 #[test]
 fn sliding_hll_heap_compaction_exact_boundary_and_trim_cleanup() {
     let mut h: SlidingHll<u64> = SlidingHll::new(8);
-    // `cap = 2 * heads.len().max(64) = 2 * 256 = 512`.
-    for s in 1..=512u64 {
+    // One live entry, each row its register's new head: `heap_bound(1) =
+    // 1 + 0 + 64 = 65` entries are kept, the 66th rebuilds the heap.
+    for s in 1..=65u64 {
         h.add_key(42, s);
     }
-    assert_eq!(h.heap.len(), 512, "must not compact at heap.len() == cap");
-    h.add_key(42, 513);
-    assert_eq!(h.heap.len(), 1, "must compact to live heads at cap + 1");
+    assert_eq!(h.heap.len(), 65, "must not compact at heap.len() == bound");
+    h.add_key(42, 66);
+    assert_eq!(h.heap.len(), 1, "must compact to live heads at bound + 1");
     assert_eq!(h.live_entries(), 1);
+    assert_eq!(h.nodes.len(), 1, "the slab holds the live entries alone");
 
-    h.trim(|s| s <= 513);
+    h.trim(|s| s <= 66);
     assert_eq!(h.live_entries(), 0);
-    assert!(h.nodes.is_empty() && h.free.is_empty());
+    assert!(h.nodes.is_empty());
 }
 
 #[test]

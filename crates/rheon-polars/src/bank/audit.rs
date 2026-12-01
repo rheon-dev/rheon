@@ -110,8 +110,11 @@ impl Bank {
             let mut it = audits.into_iter().map(|(_, a)| a);
             audits = match it.next() {
                 Some(mut first) => {
+                    // The counts, moments, pairs and clock pool whatever the
+                    // sketch does; where it cannot pool, the pooled table
+                    // reads no estimate (`merge_pooled`).
                     for a in it {
-                        first.merge(&a)?;
+                        first.merge_pooled(&a)?;
                     }
                     vec![(None, first)]
                 }
@@ -173,11 +176,12 @@ fn columns_frame(audits: &[(Option<&str>, Audit)], names: &[String], has_hll: bo
         counts("n_unique", reps.iter().map(|r| r.distinct)),
     ];
     if has_hll {
-        cols.push(Column::new(
-            "approx_n_unique".into(),
+        // Polars' `approx_n_unique` is a count, an integer: the estimate
+        // rounded, where its fraction carries nothing at the sketch's error.
+        cols.push(counts(
+            "approx_n_unique",
             reps.iter()
-                .map(|r| r.approx_distinct.and_then(opt))
-                .collect::<Vec<Option<f64>>>(),
+                .map(|r| r.approx_distinct.and_then(opt).map(|v| v.round() as u64)),
         ));
     }
     cols.extend([

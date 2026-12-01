@@ -682,7 +682,9 @@ fn pairs_are_over_the_rows_both_columns_hold() {
 }
 
 /// The clock: the first row and a restart's have no step; a step of 0 is a
-/// duplicate, one at `gap_cap` a gap, the rest regular.
+/// duplicate, one past `gap_cap` a gap (the clock caps only a step past it,
+/// so a step exactly at it breaks nothing: review 584 M17-10), the rest
+/// regular.
 #[test]
 fn the_clock_counts_duplicates_gaps_and_regular_steps() {
     let mut m = Audit::new(AuditCfg {
@@ -690,7 +692,8 @@ fn the_clock_counts_duplicates_gaps_and_regular_steps() {
         ..cfg(1)
     })
     .unwrap();
-    for d in [0.0, 1.0, 0.0, 2.0, 10.0, 3.0] {
+    let past = f64::from_bits(10.0f64.to_bits() + 1);
+    for d in [0.0, 1.0, 0.0, 2.0, past, 3.0] {
         m.step(&[1.0], &[], d, 1.0);
     }
     m.restart();
@@ -704,7 +707,19 @@ fn the_clock_counts_duplicates_gaps_and_regular_steps() {
     // Regular steps 1, 2, 3, 2: mean 2, population sd sqrt(0.5).
     assert!(close(c.step_mean, 2.0, 1e-15) && close(c.step_std, 0.5f64.sqrt(), 1e-15));
     assert!(close(c.step_cv, 0.5f64.sqrt() / 2.0, 1e-15));
-    assert_eq!(c.max_step, 10.0);
+    assert_eq!(c.max_step, past);
+    // A step exactly at the cap, and one an ulp under it, are regular.
+    let mut at = Audit::new(AuditCfg {
+        gap_cap: Some(10.0),
+        ..cfg(1)
+    })
+    .unwrap();
+    let under = f64::from_bits(10.0f64.to_bits() - 1);
+    for d in [0.0, 10.0, under] {
+        at.step(&[1.0], &[], d, 1.0);
+    }
+    let c = at.clock().unwrap();
+    assert_eq!((c.gaps, c.regular), (Some(0), 2));
     assert_eq!(m.column(0).longest_run, 6, "a restart ends the run");
     let none = Audit::new(AuditCfg {
         has_clock: false,

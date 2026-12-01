@@ -46,11 +46,38 @@ const MAX_RANK: usize = 65 - MIN_DISTINCT_PRECISION as usize;
 /// Sentinel index for empty intrusive slab links.
 const NONE: u32 = u32::MAX;
 
-/// Byte footprint of one live entry in a row-windowed sliding HLL++ slab.
-pub const HLL_ROW_ENTRY_BYTES: u64 = 24;
+/// Bytes a row-windowed sliding HLL++ holds for one live entry: its slab
+/// node (`size_of::<Node<u64>>()`, 24) and the one and a half heap entries
+/// (`size_of::<HeapEntry<u64>>()`, 16) the lazy heap may hold for it, since
+/// the heap is rebuilt once it passes [`heap_bound`] of the live entries.
+/// Pinned to the layout by a test.
+pub const HLL_ROW_ENTRY_BYTES: u64 = 24 + 24;
 
-/// Byte footprint of one live entry in a clock-windowed sliding HLL++ slab.
-pub const HLL_CLOCK_ENTRY_BYTES: u64 = 40;
+/// Bytes a clock-windowed sliding HLL++ holds for one live entry: its slab
+/// node (`size_of::<Node<Stamp>>()`, 48, a [`crate::Stamp`] holding an `i128`
+/// at 16-byte alignment) and one and a half heap entries
+/// (`size_of::<HeapEntry<Stamp>>()`, 48). Pinned to the layout by a test.
+pub const HLL_CLOCK_ENTRY_BYTES: u64 = 48 + 72;
+
+/// The heap entries a sliding column may hold beyond one and a half a live
+/// entry ([`heap_bound`]), counted in its fixed part.
+pub const HLL_HEAP_SLACK: u64 = 64;
+
+/// Bytes of one heap entry of a row-windowed sliding column.
+pub const HLL_ROW_HEAP_ENTRY_BYTES: u64 = 16;
+
+/// Bytes of one heap entry of a clock-windowed sliding column.
+pub const HLL_CLOCK_HEAP_ENTRY_BYTES: u64 = 48;
+
+/// The most heap entries a sliding column holds after any public call: one
+/// and a half a live entry and [`HLL_HEAP_SLACK`]. Past it the heap is
+/// rebuilt from its own valid entries, which leaves one a non-empty
+/// register, so a rebuild follows at least half the live entries' pushes
+/// and costs `O(log)` a push amortized.
+#[inline]
+fn heap_bound(live: usize) -> usize {
+    live + live / 2 + HLL_HEAP_SLACK as usize
+}
 
 /// SplitMix64 finalizer: a bijection of 64-bit words with full avalanche on
 /// sequential integers, cent grids, and floats. Fixed constants (no runtime
@@ -318,16 +345,20 @@ impl HllStamp for Stamp {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Node<S: Copy> {
+pub(crate) struct Node<S: Copy> {
     rank: u8,
     stamp: S,
     prev: u32,
     next: u32,
+    /// The register the node belongs to, so a node moved by
+    /// [`SlidingHll::release`]'s swap can relink its register's head or
+    /// tail. It sits in the padding: the node's size is unchanged.
+    reg: u32,
 }
 
 /// Min-heap element ordered by earliest `stamp` (then `reg`).
 #[derive(Debug, Clone, Copy)]
-struct HeapEntry<S: HllStamp> {
+pub(crate) struct HeapEntry<S: HllStamp> {
     stamp: S,
     reg: u32,
 }
@@ -371,8 +402,10 @@ pub(crate) struct SlidingHll<S: HllStamp> {
     p: u8,
     heads: Vec<u32>,
     tails: Vec<u32>,
+    /// One node a live entry, no gaps: a released node's place takes the
+    /// last node ([`SlidingHll::release`]), so the slab is never larger than
+    /// the entries it holds.
     nodes: Vec<Node<S>>,
-    free: Vec<u32>,
     live_entries: usize,
     rank_counts: [u32; MAX_RANK + 1],
     heap: BinaryHeap<HeapEntry<S>>,
@@ -463,6 +496,7 @@ impl<'de, S: HllStamp + Deserialize<'de>> Deserialize<'de> for SlidingHll<S> {
                 stamp,
                 prev: prev_idx,
                 next: NONE,
+                reg,
             });
             if prev_idx == NONE {
                 h.heads[j] = idx;
@@ -490,7 +524,6 @@ impl<S: HllStamp> SlidingHll<S> {
             heads: vec![NONE; m],
             tails: vec![NONE; m],
             nodes: Vec::new(),
-            free: Vec::new(),
             live_entries: 0,
             rank_counts,
             heap: BinaryHeap::new(),
@@ -508,34 +541,64 @@ impl<S: HllStamp> SlidingHll<S> {
     #[inline]
     fn alloc(&mut self, node: Node<S>) -> u32 {
         self.live_entries += 1;
-        if let Some(idx) = self.free.pop() {
-            self.nodes[idx as usize] = node;
-            idx
-        } else {
-            let idx = self.nodes.len() as u32;
-            self.nodes.push(node);
-            idx
-        }
+        let idx = self.nodes.len() as u32;
+        self.nodes.push(node);
+        idx
     }
 
+    /// Drop node `idx`, already unlinked from its register, by moving the
+    /// last node into its place and relinking that node's neighbours (or
+    /// its register's head and tail). A caller re-reads any index it holds
+    /// from `heads` and `tails` after the call: the last node's index moves.
     #[inline]
     fn release(&mut self, idx: u32) {
         self.live_entries -= 1;
-        self.free.push(idx);
-    }
-
-    /// Rebuild the lazy min-heap from live register heads so stale entries
-    /// never accumulate unboundedly (e.g. on a constant stream).
-    fn rebuild_heap(&mut self) {
-        self.heap.clear();
-        for (j, &head) in self.heads.iter().enumerate() {
-            if head != NONE {
-                self.heap.push(HeapEntry {
-                    stamp: self.nodes[head as usize].stamp,
-                    reg: j as u32,
-                });
+        let last = (self.nodes.len() - 1) as u32;
+        if idx != last {
+            let n = self.nodes[last as usize];
+            self.nodes[idx as usize] = n;
+            if n.prev == NONE {
+                self.heads[n.reg as usize] = idx;
+            } else {
+                self.nodes[n.prev as usize].next = idx;
+            }
+            if n.next == NONE {
+                self.tails[n.reg as usize] = idx;
+            } else {
+                self.nodes[n.next as usize].prev = idx;
             }
         }
+        self.nodes.pop();
+    }
+
+    /// Rebuild the lazy min-heap once it holds more than [`heap_bound`]
+    /// entries, from its own valid entries: every non-empty register has
+    /// one whose stamp is its head's, so the rest are stale. One entry a
+    /// non-empty register is left.
+    fn bound_heap(&mut self) {
+        if self.heap.len() <= heap_bound(self.live_entries) {
+            return;
+        }
+        let mut v = std::mem::take(&mut self.heap).into_vec();
+        v.retain(|e| {
+            let head = self.heads[e.reg as usize];
+            head != NONE && S::ord(self.nodes[head as usize].stamp, e.stamp) == Ordering::Equal
+        });
+        v.sort_unstable_by_key(|e| e.reg);
+        v.dedup_by_key(|e| e.reg);
+        self.heap = BinaryHeap::from(v);
+    }
+
+    /// The heap entries held, for the tests of [`heap_bound`].
+    #[cfg(test)]
+    pub(crate) fn heap_len(&self) -> usize {
+        self.heap.len()
+    }
+
+    /// The slab's nodes, for the tests of [`SlidingHll::release`].
+    #[cfg(test)]
+    pub(crate) fn slab_len(&self) -> usize {
+        self.nodes.len()
     }
 
     /// Clear all entries (e.g. when a clock-windowed audit restarts on a new
@@ -544,7 +607,6 @@ impl<S: HllStamp> SlidingHll<S> {
         self.heads.fill(NONE);
         self.tails.fill(NONE);
         self.nodes.clear();
-        self.free.clear();
         self.live_entries = 0;
         self.rank_counts = [0u32; MAX_RANK + 1];
         self.rank_counts[0] = 1u32 << self.p;
@@ -576,6 +638,8 @@ impl<S: HllStamp> SlidingHll<S> {
                 self.nodes[next as usize].prev = NONE;
             }
             self.release(head);
+            // The release may have moved `next`: read it again.
+            let next = self.heads[j];
             let new_rank = if next == NONE {
                 0usize
             } else {
@@ -593,10 +657,7 @@ impl<S: HllStamp> SlidingHll<S> {
                 self.dirty = true;
             }
         }
-        if self.live_entries == 0 && !self.nodes.is_empty() {
-            self.nodes.clear();
-            self.free.clear();
-        }
+        self.bound_heap();
     }
 
     /// Insert one key at `now` (non-decreasing relative to existing stamps).
@@ -644,6 +705,7 @@ impl<S: HllStamp> SlidingHll<S> {
             stamp: now,
             prev,
             next: NONE,
+            reg: j as u32,
         });
         if prev == NONE {
             self.heads[j] = idx;
@@ -664,10 +726,7 @@ impl<S: HllStamp> SlidingHll<S> {
                 stamp: now,
                 reg: j as u32,
             });
-            let cap = 2 * self.heads.len().max(64);
-            if self.heap.len() > cap {
-                self.rebuild_heap();
-            }
+            self.bound_heap();
         }
     }
 
@@ -881,6 +940,7 @@ impl<S: HllStamp> SlidingHll<S> {
             stamp: now,
             prev,
             next: NONE,
+            reg: j as u32,
         });
         if prev == NONE {
             self.heads[j] = idx;
@@ -900,6 +960,7 @@ impl<S: HllStamp> SlidingHll<S> {
                 stamp: now,
                 reg: j as u32,
             });
+            self.bound_heap();
         }
     }
 
@@ -930,7 +991,7 @@ impl<S: HllStamp> SlidingHll<S> {
                 cur = n.next;
             }
         }
-        count == self.live_entries
+        count == self.live_entries && self.nodes.len() == self.live_entries
     }
 }
 

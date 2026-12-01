@@ -124,8 +124,8 @@ pub mod hll;
 mod hll_tables;
 
 pub use hll::{
-    HLL_CLOCK_ENTRY_BYTES, HLL_ROW_ENTRY_BYTES, Hll, MAX_DISTINCT_PRECISION,
-    MIN_DISTINCT_PRECISION, splitmix64,
+    HLL_CLOCK_ENTRY_BYTES, HLL_CLOCK_HEAP_ENTRY_BYTES, HLL_HEAP_SLACK, HLL_ROW_ENTRY_BYTES,
+    HLL_ROW_HEAP_ENTRY_BYTES, Hll, MAX_DISTINCT_PRECISION, MIN_DISTINCT_PRECISION, splitmix64,
 };
 
 /// Base per-column bytes of an `audit` state excluding the counter map and
@@ -214,8 +214,8 @@ pub struct AuditCfg {
     /// values, and the most repeated value's count within `n / (cap + 1)`
     /// past it. At least 1 and at most [`MAX_DISTINCT_CAP`].
     pub distinct_cap: usize,
-    /// The stream's `gap_cap`: a step at or past it is a gap. `None` counts
-    /// none.
+    /// The stream's `gap_cap`: a step past it is a gap, as the clock caps
+    /// only a step past it. `None` counts none.
     pub gap_cap: Option<f64>,
     /// Whether the stream has a clock column; without one every step is 1
     /// and nothing is said about the clock.
@@ -297,12 +297,16 @@ impl AuditCfg {
             return 0;
         }
         let k = self.n_columns as u64;
-        let per_col =
-            if self.distinct_window_rows().is_some() || self.distinct_window_clock().is_some() {
-                8u64 << p
-            } else {
-                1u64 << p
-            };
+        // A sliding column: a head and a tail index a register, and the
+        // heap's slack beyond one and a half entries a live entry (those
+        // are counted with the entries, `HLL_*_ENTRY_BYTES`).
+        let per_col = if self.distinct_window_rows().is_some() {
+            (8u64 << p) + HLL_HEAP_SLACK * HLL_ROW_HEAP_ENTRY_BYTES
+        } else if self.distinct_window_clock().is_some() {
+            (8u64 << p) + HLL_HEAP_SLACK * HLL_CLOCK_HEAP_ENTRY_BYTES
+        } else {
+            1u64 << p
+        };
         k.saturating_mul(per_col)
     }
 
@@ -310,6 +314,24 @@ impl AuditCfg {
     pub fn fixed_state_bytes(&self) -> u64 {
         self.base_audit_bytes()
             .saturating_add(self.hll_fixed_bytes())
+    }
+
+    /// The fixed bytes `max_state_bytes` is held against: the whole state's
+    /// when `max_state_bytes` is set, else the sketch's alone, the part the
+    /// sketch adds (its registers, and as rows go in its window's entries).
+    /// An audit without the sketch is sized by its settings, so the default
+    /// cap holds only what the sketch adds, and setting
+    /// `distinct_precision` refuses no audit that ran without it.
+    pub fn capped_fixed_bytes(&self) -> u64 {
+        if self
+            .distinct
+            .as_ref()
+            .is_some_and(|d| d.max_state_bytes.is_some())
+        {
+            self.fixed_state_bytes()
+        } else {
+            self.hll_fixed_bytes()
+        }
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -398,18 +420,23 @@ impl AuditCfg {
             no.take(check_max_state_bytes("audit", d.max_state_bytes));
             if precision_ok && cap_ok && self.enforces_state_cap() {
                 let cap = self.cap();
-                let bytes = self.fixed_state_bytes();
+                let bytes = self.capped_fixed_bytes();
                 if bytes > cap {
                     let cap_label = if d.max_state_bytes.is_some() {
                         format!("max_state_bytes of {cap}")
                     } else {
                         format!("the default max_state_bytes of {cap}")
                     };
-                    if d.precision.is_some() {
+                    if let Some(p) = d.precision {
+                        // At the lowest precision there is none lower to name.
+                        let lower = if p > MIN_DISTINCT_PRECISION {
+                            "Lower distinct_precision or distinct_cap"
+                        } else {
+                            "Lower distinct_cap, audit fewer columns"
+                        };
                         no.refuse(format!(
                             "audit: state takes {bytes} bytes ({} columns, distinct_cap = {}), \
-                             past {cap_label}. Lower distinct_precision or distinct_cap, or raise \
-                             max_state_bytes.",
+                             past {cap_label}. {lower}, or raise max_state_bytes.",
                             self.n_columns, self.distinct_cap
                         ));
                     } else {
@@ -1013,7 +1040,11 @@ impl Digest {
     }
 
     fn has_shape(&self) -> bool {
+        // Two neighbouring centroids of a fold weigh more than its cap of
+        // `2n / COMPRESSION` rows together, so a fold holds at most
+        // `COMPRESSION + 1` of them.
         self.buffer.len() < DIGEST_BUFFER
+            && self.centroids.len() <= COMPRESSION as usize + 1
             && self.centroids.windows(2).all(|w| w[0].0 <= w[1].0)
             && self
                 .centroids
@@ -1550,7 +1581,7 @@ impl AuditHllState {
             return false;
         }
         let total_bytes = cfg
-            .fixed_state_bytes()
+            .capped_fixed_bytes()
             .saturating_add(self.live_entry_bytes());
         if total_bytes > cap {
             return false;
@@ -1667,6 +1698,16 @@ impl Audit {
         self.cfg.fixed_state_bytes().saturating_add(dynamic)
     }
 
+    /// The stamp of the last row a clock window took: the one a read ahead
+    /// with no stamp handed moves on from. `None` without a clock window or
+    /// before its first row.
+    pub fn window_stamp(&self) -> Option<Stamp> {
+        match &self.hll.as_deref()?.sketches {
+            HllSketches::SlidingClock { last_stamp, .. } => *last_stamp,
+            _ => None,
+        }
+    }
+
     /// Raw plain HLL++ registers for column `j`, when plain (unwindowed) HLL++
     /// is enabled.
     pub fn hll_registers(&self, j: usize) -> Option<&[u8]> {
@@ -1679,9 +1720,10 @@ impl Audit {
     /// Start a new run: the next row has no step and no row before it, so
     /// it is neither a duplicate stamp nor equal to the row before. The
     /// stream calls it where it would rebuild another model (a restart at a
-    /// step back or a session gap): an audit keeps what it has read, except
-    /// a clock-windowed sliding HLL++, whose stamps belong to the restarting
-    /// clock epoch.
+    /// step back or a session gap): an audit keeps what it has read, its
+    /// clock window included, since the window is over the clock as fed.
+    /// Where that clock went back, the window empties at the row that
+    /// stepped back, whose stamp is the first before the last one held.
     pub fn restart(&mut self) {
         self.fresh = true;
         for c in &mut self.columns {
@@ -1690,19 +1732,6 @@ impl Audit {
         }
         if let Some(h) = self.hll.as_mut() {
             h.next_stamp = None;
-            if let HllSketches::SlidingClock {
-                cols,
-                place,
-                last_stamp,
-                ..
-            } = &mut h.sketches
-            {
-                for c in cols {
-                    c.clear();
-                }
-                *place = Place::default();
-                *last_stamp = None;
-            }
         }
     }
 
@@ -1789,6 +1818,11 @@ impl Audit {
         }
     }
 
+    /// The place a read `d_clock` ahead of the last row stands at, where no
+    /// stamp is handed: the last handed stamp moved on by `d_clock` (a row
+    /// on the row clock), or, on a place no stamp was ever handed, the
+    /// summed clock read as [`Place::peek`] reads it, the expression the
+    /// step decides the same row's edge by.
     fn clock_ahead(place: &Place, last_stamp: Option<Stamp>, on_rows: bool, d_clock: f64) -> Stamp {
         let dt = if d_clock.is_finite() && d_clock >= 0.0 {
             d_clock
@@ -1797,10 +1831,13 @@ impl Audit {
         };
         if on_rows {
             last_stamp.map_or(Stamp::from(0.0), |s| crate::since::back_by(s, -1.0))
-        } else if let Some(last) = last_stamp {
-            crate::since::back_by(last, -dt)
         } else {
-            place.peek(dt)
+            match last_stamp {
+                // The place's own clock: no stamp was ever handed.
+                Some(last) if last != place.peek(0.0) => crate::since::back_by(last, -dt),
+                Some(_) => place.peek(dt),
+                None => place.peek(0.0),
+            }
         }
     }
 
@@ -1818,37 +1855,53 @@ impl Audit {
 
     /// Fold another audit of the same columns into this one, as if one
     /// audit had read both streams (the module's doc says which parts are
-    /// exact).
+    /// exact). Refused, with `self` untouched, where the two read other
+    /// settings or where the distinct-count sketch cannot pool
+    /// ([`Self::merge_pooled`] pools the rest and drops the sketch there).
     pub fn merge(&mut self, o: &Audit) -> Result<(), String> {
-        let clock = |c: &AuditCfg| (c.has_clock, c.gap_cap.map(f64::to_bits));
-        let hll_key = |c: &AuditCfg| {
-            (
-                c.distinct_precision(),
-                c.distinct_window_rows(),
-                c.distinct_window_clock().map(f64::to_bits),
-                c.distinct_closed(),
-            )
-        };
-        if (o.cfg.n_columns, o.cfg.pairs, o.cfg.distinct_cap)
-            != (self.cfg.n_columns, self.cfg.pairs, self.cfg.distinct_cap)
-            || clock(&o.cfg) != clock(&self.cfg)
-            || hll_key(&o.cfg) != hll_key(&self.cfg)
-        {
-            return Err(
-                "audit: two audits merge only when they read the same columns under the same \
-                 settings, but these two differ. Merge the audits of one spec."
-                    .into(),
-            );
-        }
+        self.merge_with(o, false)
+    }
+
+    /// [`Self::merge`], except that where the distinct-count sketch cannot
+    /// pool (a row window, a window on the row clock, or a union past
+    /// `max_state_bytes`) the counts, moments, pairs and clock pool as
+    /// ever and the sketch is dropped, so the pooled table reads no
+    /// estimate. The counts pool exactly whatever the sketch does. A
+    /// pooled audit without its sketch is a report, not a state to save.
+    pub fn merge_pooled(&mut self, o: &Audit) -> Result<(), String> {
+        self.merge_with(o, true)
+    }
+
+    /// Why the two audits' sketches cannot pool, if they cannot.
+    fn sketch_refusal(&self, o: &Audit) -> Option<String> {
         if self.cfg.distinct_window_rows().is_some() {
-            return Err(
+            return Some(
                 "audit: two audits with distinct_window_rows cannot be merged, since each group \
                  counts its own rows with no shared clock. Use distinct_window_size on a clock \
                  column to pool windowed counts across groups, or read bank.audit(pooled=False)."
                     .into(),
             );
         }
-        // Validate clock-window stamp compatibility before mutating anything.
+        let on_rows = |a: &Audit| {
+            matches!(
+                a.hll.as_deref(),
+                Some(AuditHllState {
+                    sketches: HllSketches::SlidingClock { on_rows: true, .. },
+                    ..
+                })
+            )
+        };
+        if self.cfg.distinct_window_clock().is_some()
+            && (!self.cfg.has_clock || on_rows(self) || on_rows(o))
+        {
+            return Some(
+                "audit: two audits with distinct_window_size on a stream without a clock column \
+                 cannot be merged, since each group counts its own rows with no shared clock. \
+                 Give the bank a clock column to pool windowed counts across groups, or read \
+                 bank.audit(pooled=False)."
+                    .into(),
+            );
+        }
         if let (
             Some(AuditHllState {
                 sketches:
@@ -1869,12 +1922,121 @@ impl Audit {
         ) = (self.hll.as_deref(), o.hll.as_deref())
             && std::mem::discriminant(sa) != std::mem::discriminant(sb)
         {
-            return Err(
+            return Some(
                 "audit: two audits with distinct_window_size cannot be merged when their clocks \
                  have different stamp types. Merge audits fed from the same clock."
                     .into(),
             );
         }
+        None
+    }
+
+    /// The union of the two sketches, `None` where either has none.
+    fn merged_sketch(&self, o: &Audit) -> Option<Box<AuditHllState>> {
+        let (ha, hb) = (self.hll.as_deref()?, o.hll.as_deref()?);
+        let mut ha = Box::new(ha.clone());
+        match (&mut ha.sketches, &hb.sketches) {
+            (HllSketches::Plain(ca), HllSketches::Plain(cb)) => {
+                for (a, b) in ca.iter_mut().zip(cb) {
+                    a.merge(b);
+                }
+            }
+            (
+                HllSketches::SlidingClock {
+                    cols: ca,
+                    place: pa,
+                    last_stamp: la,
+                    on_rows: ra,
+                },
+                HllSketches::SlidingClock {
+                    cols: cb,
+                    place: pb,
+                    last_stamp: lb,
+                    on_rows: rb,
+                },
+            ) => {
+                let span = self.cfg.distinct_window_clock().expect("clock window");
+                let closed = self.cfg.distinct_closed();
+                match (*la, *lb) {
+                    (_, None) => {}
+                    (None, Some(sb)) => {
+                        *ca = cb.clone();
+                        *pa = pb.clone();
+                        *la = Some(sb);
+                        *ra = *rb;
+                    }
+                    (Some(sa), Some(sb)) => {
+                        // Both stamps are points on the one clock the column
+                        // keeps, so the union's window ends at the later.
+                        let later = hll::stamp_ord(sa, sb) == Ordering::Less;
+                        let merged_now = if later { sb } else { sa };
+                        for (a, b) in ca.iter_mut().zip(cb) {
+                            a.merge(b, |s| !closed.has_left(merged_now, s, span));
+                        }
+                        if later {
+                            *pa = pb.clone();
+                        }
+                        *la = Some(merged_now);
+                        *ra |= *rb;
+                    }
+                }
+            }
+            _ => {}
+        }
+        ha.next_stamp = None;
+        ha.over = ha.over.or(hb.over);
+        ha.warned |= hb.warned;
+        Some(ha)
+    }
+
+    fn merge_with(&mut self, o: &Audit, drop_sketch: bool) -> Result<(), String> {
+        let clock = |c: &AuditCfg| (c.has_clock, c.gap_cap.map(f64::to_bits));
+        let hll_key = |c: &AuditCfg| {
+            (
+                c.distinct_precision(),
+                c.distinct_window_rows(),
+                c.distinct_window_clock().map(f64::to_bits),
+                c.distinct_closed(),
+            )
+        };
+        if (o.cfg.n_columns, o.cfg.pairs, o.cfg.distinct_cap)
+            != (self.cfg.n_columns, self.cfg.pairs, self.cfg.distinct_cap)
+            || clock(&o.cfg) != clock(&self.cfg)
+            || hll_key(&o.cfg) != hll_key(&self.cfg)
+        {
+            return Err(
+                "audit: two audits merge only when they read the same columns under the same \
+                 settings, but these two differ. Merge the audits of one spec."
+                    .into(),
+            );
+        }
+        // The sketch first, on a copy, so a refusal leaves `self` as it was.
+        let sketch = match self.sketch_refusal(o) {
+            Some(why) if !drop_sketch => return Err(why),
+            Some(_) => None,
+            None => match self.merged_sketch(o) {
+                Some(h) => {
+                    let bytes = self
+                        .cfg
+                        .capped_fixed_bytes()
+                        .saturating_add(h.live_entry_bytes());
+                    if bytes <= self.cfg.cap() {
+                        Some(h)
+                    } else if drop_sketch {
+                        None
+                    } else {
+                        return Err(format!(
+                            "audit: the two audits' distinct-count sketches together hold \
+                             {bytes} bytes, past max_state_bytes of {}. Raise max_state_bytes, \
+                             or read bank.audit(pooled=False).",
+                            self.cfg.cap()
+                        ));
+                    }
+                }
+                None => None,
+            },
+        };
+        self.hll = sketch;
         let cap = self.cfg.distinct_cap;
         self.n_eff += o.n_eff;
         for (a, b) in self.columns.iter_mut().zip(&o.columns) {
@@ -1896,55 +2058,6 @@ impl Audit {
         c.duplicates += d.duplicates;
         c.gaps += d.gaps;
         c.regular.merge(&d.regular);
-        if let (Some(ha), Some(hb)) = (self.hll.as_mut(), o.hll.as_ref()) {
-            match (&mut ha.sketches, &hb.sketches) {
-                (HllSketches::Plain(ca), HllSketches::Plain(cb)) => {
-                    for (a, b) in ca.iter_mut().zip(cb) {
-                        a.merge(b);
-                    }
-                }
-                (
-                    HllSketches::SlidingClock {
-                        cols: ca,
-                        place: pa,
-                        last_stamp: la,
-                        on_rows: ra,
-                    },
-                    HllSketches::SlidingClock {
-                        cols: cb,
-                        place: pb,
-                        last_stamp: lb,
-                        on_rows: rb,
-                    },
-                ) => {
-                    let span = self.cfg.distinct_window_clock().expect("clock window");
-                    let closed = self.cfg.distinct_closed();
-                    match (*la, *lb) {
-                        (_, None) => {}
-                        (None, Some(sb)) => {
-                            *ca = cb.clone();
-                            *pa = pb.clone();
-                            *la = Some(sb);
-                            *ra = *rb;
-                        }
-                        (Some(sa), Some(sb)) => {
-                            let merged_now = if hll::stamp_ord(sa, sb) != Ordering::Less {
-                                sa
-                            } else {
-                                sb
-                            };
-                            for (a, b) in ca.iter_mut().zip(cb) {
-                                a.merge(b, |s| !closed.has_left(merged_now, s, span));
-                            }
-                            *la = Some(merged_now);
-                            *ra |= *rb;
-                        }
-                    }
-                }
-                _ => {}
-            }
-            ha.next_stamp = None;
-        }
         self.fresh = true;
         for col in &mut self.columns {
             col.prev = None;
@@ -1993,7 +2106,7 @@ impl Audit {
         c.steps += 1;
         if d_clock == 0.0 {
             c.duplicates += 1;
-        } else if self.cfg.gap_cap.is_some_and(|cap| d_clock >= cap) {
+        } else if self.cfg.gap_cap.is_some_and(|cap| d_clock > cap) {
             c.gaps += 1;
         } else {
             c.regular.add(d_clock);
@@ -2035,9 +2148,12 @@ impl Audit {
     #[cold]
     #[inline(never)]
     fn step_with_hll(&mut self, p: u8, x: &[f64], d_clock: f64, weight: f64, out: &mut Step) {
-        let hll_weight_ok = weight.abs() <= INPUT_BOUND && weight > 0.0;
+        // A value is a value whatever its row weighs: a row the counters
+        // take (any weight but 0) reaches the registers too, and only
+        // `n_eff` reads the weight, a usable one above 0.
+        let weight_counts = weight.abs() <= INPUT_BOUND && weight > 0.0;
         let k = self.cfg.n_columns;
-        let base_bytes = self.cfg.fixed_state_bytes();
+        let base_bytes = self.cfg.capped_fixed_bytes();
         let state_cap = self.cfg.cap();
         let window_rows = self.cfg.distinct_window_rows();
         let window_clock = self.cfg.distinct_window_clock();
@@ -2062,18 +2178,18 @@ impl Audit {
                 return;
             }
             self.record_base_row(x, d_clock);
-            if hll_weight_ok {
-                if let Some(AuditHllState {
-                    sketches: HllSketches::Plain(cols),
-                    ..
-                }) = self.hll.as_deref_mut()
-                {
-                    for (c, &v) in cols.iter_mut().zip(x) {
-                        if crate::usable(v) {
-                            c.add_key(key(v), p);
-                        }
+            if let Some(AuditHllState {
+                sketches: HllSketches::Plain(cols),
+                ..
+            }) = self.hll.as_deref_mut()
+            {
+                for (c, &v) in cols.iter_mut().zip(x) {
+                    if crate::usable(v) {
+                        c.add_key(key(v), p);
                     }
                 }
+            }
+            if weight_counts {
                 self.n_eff += weight;
             }
             return;
@@ -2093,7 +2209,7 @@ impl Audit {
             if weight == 0.0 || already_over {
                 return;
             }
-            if hll_weight_ok {
+            {
                 // Atomic HeldCap check before mutating ANY field of `self`.
                 let h = self.hll.as_mut().expect("hll enabled");
                 let HllSketches::SlidingRows { cols, row_count } = &h.sketches else {
@@ -2127,7 +2243,7 @@ impl Audit {
                 }
             }
             self.record_base_row(x, d_clock);
-            if hll_weight_ok {
+            {
                 let h = self.hll.as_mut().expect("hll enabled");
                 let HllSketches::SlidingRows { cols, row_count } = &mut h.sketches else {
                     unreachable!("window_rows uses SlidingRows");
@@ -2150,6 +2266,8 @@ impl Audit {
                     warning: &mut h.warning,
                 };
                 hc.note(exact_bytes, state_cap);
+            }
+            if weight_counts {
                 self.n_eff += weight;
             }
             return;
@@ -2182,14 +2300,24 @@ impl Audit {
             };
             (now, h.over.is_some())
         };
+        // The clock as fed went back (a reset at a step back): the window's
+        // entries are not before this row, so it starts empty here. Only a
+        // handed stamp is the clock as fed.
+        if weight != 0.0 && !already_over && handed.is_some() {
+            let h = self.hll.as_mut().expect("hll enabled");
+            if let HllSketches::SlidingClock {
+                cols, last_stamp, ..
+            } = &mut h.sketches
+                && last_stamp.is_some_and(|l| now.cmp_span(l, 0.0) == Ordering::Less)
+            {
+                for c in cols.iter_mut() {
+                    c.clear();
+                }
+            }
+        }
 
         if weight == 0.0 || already_over {
             self.read_hll_into(Some(now), d_clock, &mut out.pred);
-            return;
-        }
-        if !hll_weight_ok {
-            self.read_hll_into(Some(now), d_clock, &mut out.pred);
-            self.record_base_row(x, d_clock);
             return;
         }
 
@@ -2278,7 +2406,9 @@ impl Audit {
             warning: &mut h.warning,
         };
         hc.note(exact_bytes, state_cap);
-        self.n_eff += weight;
+        if weight_counts {
+            self.n_eff += weight;
+        }
     }
 }
 

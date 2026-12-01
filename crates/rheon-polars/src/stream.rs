@@ -71,6 +71,16 @@ impl ClockRefusal {
     }
 }
 
+/// The row's own clock as a [`Stamp`], with nothing removed: what an audit
+/// keys its window by. The group's row index without a clock column.
+fn raw_stamp(clock: Option<ClockValue>) -> Option<Stamp> {
+    Some(match clock? {
+        ClockValue::F64(v) => Stamp::Raw(v, 0.0),
+        ClockValue::Ns(ns) => Stamp::Ns(i128::from(ns)),
+        ClockValue::I64(v) => Stamp::Int(i128::from(v), 0.0),
+    })
+}
+
 /// A refused clock step on a number clock: two values whose difference is
 /// past the largest double, for the bank to turn into the error naming it
 /// (review 2026-10-06, PB7).
@@ -4287,6 +4297,15 @@ fn run_instance(
     let has_ll = inst.spec.emit_metrics.has(MetricKind::LogLoss);
     let mut cap_tn: Vec<f64> = Vec::new();
     for (pi, plan) in plans.iter().enumerate() {
+        // An audit decays nothing and records the clock as fed: its window
+        // is keyed by the row's own clock, not the decayed one every model's
+        // window ages with (review 584 M17-1), so a gap past `gap_cap`, a
+        // session step and a reset leave its window on the clock's values.
+        let stamp = if is_audit {
+            plan.stamp.and(raw_stamp(plan.clock))
+        } else {
+            plan.stamp
+        };
         if plan.reset {
             inst.reset();
             // The stream dropped its waiting rows at this row, skipped or
@@ -4635,7 +4654,7 @@ fn run_instance(
             // decide its edge from (task 175); decay reads `d_clock`.
             // On the row clock, the model's start is a row before its
             // first, as `coef_every`'s (`coef_origin`; task 278, D13).
-            if let Some(stamp) = plan.stamp {
+            if let Some(stamp) = stamp {
                 if row_clock {
                     inst.model.get_mut().stamp_next_on_rows(stamp);
                 } else {
@@ -4690,7 +4709,7 @@ fn run_instance(
             } else {
                 inst.model
                     .get()
-                    .predict_at_with_prior_into(xs, &sc.ys, score_d, plan.stamp, pre_row, step);
+                    .predict_at_with_prior_into(xs, &sc.ys, score_d, stamp, pre_row, step);
             }
             if !is_kalman_sm
                 && has_smoother

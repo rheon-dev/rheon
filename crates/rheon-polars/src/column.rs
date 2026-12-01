@@ -230,7 +230,9 @@ impl F64Column {
         let values: Vec<i64> = self
             .values
             .iter()
-            .map(|&v| if v.is_finite() { v as i64 } else { 0 })
+            // Rounded: an id is whole already, and an estimated count (an
+            // audit's `approx_n_unique`) reads as the nearest whole count.
+            .map(|&v| if v.is_finite() { v.round() as i64 } else { 0 })
             .collect();
         PrimitiveArray::new(ArrowDataType::Int64, values.into(), validity)
     }

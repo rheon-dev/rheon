@@ -296,6 +296,69 @@ impl Run for ScaledAudit {
     }
 }
 
+/// An `audit` with a clock window handed the stamps a bank hands it: a
+/// temporal clock's absolute nanoseconds (`Ns`) from a day's 09:00, each
+/// row's step in seconds, or on the row clock the row's index (`Int`,
+/// through `stamp_next_on_rows`). The next stamp is read from the state, so
+/// a restored audit goes on where it stopped (review 584 M17-11).
+struct StampedAudit {
+    m: Audit,
+    on_rows: bool,
+}
+
+impl Run for StampedAudit {
+    fn step(&mut self, r: &Row) -> Out {
+        let next = match self.m.window_stamp() {
+            None if self.on_rows => Stamp::Int(1, 0.0),
+            None => Stamp::Ns(1_765_000_000_000_000_000 + 32_400_000_000_000),
+            Some(Stamp::Ns(t)) => Stamp::Ns(t + (r.d * 1e9).round() as i128),
+            Some(Stamp::Int(i, _)) => Stamp::Int(i + 1, 0.0),
+            Some(s) => s,
+        };
+        if self.on_rows {
+            self.m.stamp_next_on_rows(next);
+        } else {
+            self.m.stamp_next(next);
+        }
+        let s = self.m.step(&r.x, &r.y, r.d, r.w);
+        Out {
+            pred: s.pred,
+            n_eff: s.n_eff,
+            extra: Vec::new(),
+        }
+    }
+
+    fn state(&self) -> State {
+        self.m.state()
+    }
+}
+
+fn restore_stamped_audit(s: &State) -> Result<Box<dyn Run>, String> {
+    Audit::restore(s)
+        .map(|m| {
+            let on_rows = matches!(m.window_stamp(), Some(Stamp::Int(..)));
+            Box::new(StampedAudit { m, on_rows }) as Box<dyn Run>
+        })
+        .map_err(|e| e.to_string())
+}
+
+fn stamped_audit_cfg(window: f64, max_state_bytes: Option<u64>) -> AuditCfg {
+    AuditCfg {
+        n_columns: K,
+        pairs: false,
+        distinct_cap: 8,
+        gap_cap: Some(5.0),
+        has_clock: true,
+        distinct: Some(Box::new(AuditDistinctCfg {
+            precision: Some(8),
+            window_rows: None,
+            window_clock: Some(window),
+            closed: WindowClosed::Right,
+            max_state_bytes,
+        })),
+    }
+}
+
 fn restore_scaled_audit(s: &State) -> Result<Box<dyn Run>, String> {
     Audit::restore(s)
         .map(|m| Box::new(ScaledAudit(m)) as Box<dyn Run>)
@@ -3948,6 +4011,79 @@ pub fn all() -> Vec<Case> {
                     window_clock: Some(12.0),
                     closed: WindowClosed::Both,
                     max_state_bytes: None,
+                })),
+            })
+            .unwrap(),
+            K,
+            Targets::None,
+            40
+        ),
+        // A clock window handed a temporal clock's absolute nanoseconds,
+        // with its cap set (review 584 M17-11: `Ns` entries and
+        // `max_state_bytes` frozen).
+        Case {
+            name: "audit_hll_ns",
+            variant: "Audit",
+            build: || {
+                Box::new(StampedAudit {
+                    m: Audit::new(stamped_audit_cfg(12.0, Some(1 << 20))).unwrap(),
+                    on_rows: false,
+                })
+            },
+            restore: restore_stamped_audit,
+            n_features: K,
+            targets: Targets::None,
+            before: 40,
+        },
+        // A clock window on the row clock, its stamps the rows' indices.
+        Case {
+            name: "audit_hll_on_rows",
+            variant: "Audit",
+            build: || {
+                Box::new(StampedAudit {
+                    m: Audit::new(stamped_audit_cfg(12.0, None)).unwrap(),
+                    on_rows: true,
+                })
+            },
+            restore: restore_stamped_audit,
+            n_features: K,
+            targets: Targets::None,
+            before: 40,
+        },
+        // A row window saved past its cap: `over` written, and `warned`.
+        case!(
+            "audit_hll_over",
+            "Audit",
+            Audit,
+            Audit::new(AuditCfg {
+                n_columns: K,
+                pairs: false,
+                distinct_cap: 8,
+                gap_cap: None,
+                has_clock: false,
+                distinct: Some(Box::new(AuditDistinctCfg {
+                    precision: Some(8),
+                    window_rows: Some(25),
+                    window_clock: None,
+                    closed: WindowClosed::Right,
+                    max_state_bytes: Some(
+                        AuditCfg {
+                            n_columns: K,
+                            pairs: false,
+                            distinct_cap: 8,
+                            gap_cap: None,
+                            has_clock: false,
+                            distinct: Some(Box::new(AuditDistinctCfg {
+                                precision: Some(8),
+                                window_rows: Some(25),
+                                window_clock: None,
+                                closed: WindowClosed::Right,
+                                max_state_bytes: Some(1 << 20),
+                            })),
+                        }
+                        .fixed_state_bytes()
+                            + 20 * HLL_ROW_ENTRY_BYTES,
+                    ),
                 })),
             })
             .unwrap(),

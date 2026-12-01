@@ -382,12 +382,17 @@ fn zero_weight_and_nonpositive_weights_reach_no_hll_register() {
         assert_eq!(with_zero, without_zero);
     }
 
-    // Negative, NaN, +inf, and >INPUT_BOUND weights reach no HLL register either.
+    // A value is a value whatever its row weighs: a negative, NaN, +inf
+    // or past-the-bound weight is counted by the counters with no weight,
+    // and by the sketch alike, so `n_unique` and `approx_n_unique` read the
+    // same rows (review 584 M17-6). `n_eff` takes none of them.
     let mut m = Audit::new(hll_cfg(1, Some(8), None, None, WindowClosed::Right, None)).unwrap();
-    for &bad_w in &[-1.0, f64::NAN, f64::INFINITY, 1e200] {
-        m.step(&[123.0 + bad_w.abs().min(1.0)], &[], 1.0, bad_w);
+    for (i, &bad_w) in [-1.0, f64::NAN, f64::INFINITY, 1e200].iter().enumerate() {
+        m.step(&[123.0 + i as f64], &[], 1.0, bad_w);
     }
-    assert_eq!(m.column(0).approx_distinct, Some(0.0));
+    assert_eq!(m.column(0).distinct, Some(4));
+    assert!((m.column(0).approx_distinct.unwrap() - 4.0).abs() < 0.1);
+    assert_eq!(m.n_eff(), 0.0);
 }
 
 #[test]
@@ -442,7 +447,7 @@ fn clock_window_merge_matches_union_and_row_window_merge_is_refused() {
 }
 
 #[test]
-fn restart_keeps_plain_and_row_window_but_clears_clock_window() {
+fn restart_keeps_every_window_and_a_step_back_empties_the_clock_window() {
     let mut plain = Audit::new(hll_cfg(1, Some(8), None, None, WindowClosed::Right, None)).unwrap();
     let mut rows = Audit::new(hll_cfg(
         1,
@@ -476,11 +481,21 @@ fn restart_keeps_plain_and_row_window_but_clears_clock_window() {
     clock.restart();
     assert_eq!(plain.column(0).approx_distinct, p_before);
     assert_eq!(rows.column(0).approx_distinct, r_before);
-    assert_eq!(clock.column(0).approx_distinct, Some(0.0));
-    // Clock window can now take fresh epoch stamps starting back at 0.
+    // The window is over the clock as fed, which a restart does not move
+    // (review 584 M17-1): a session reset whose clock went on forward
+    // keeps the values of the last window.
+    let c_before = clock.column(0).approx_distinct.unwrap();
+    assert!(c_before > 4.5);
+    let mut forward = clock.clone();
+    forward.stamp_next(Stamp::Raw(5.0, 0.0));
+    let read = forward.step(&[99.0], &[], 0.0, 1.0);
+    assert_eq!(read.pred[0].to_bits(), c_before.to_bits());
+    // Where the clock went back, the window's entries are not before the
+    // row: it starts empty there, and the row is read against nothing.
     clock.stamp_next(Stamp::Raw(0.0, 0.0));
-    clock.step(&[99.0], &[], 0.0, 1.0);
-    assert!(clock.column(0).approx_distinct.unwrap() > 0.5);
+    let read = clock.step(&[99.0], &[], 0.0, 1.0);
+    assert_eq!(read.pred[0], 0.0);
+    assert!((clock.column(0).approx_distinct.unwrap() - 1.0).abs() < 0.01);
 }
 
 #[test]
@@ -666,8 +681,9 @@ fn cfg_validation_refuses_bad_hll_options_and_over_cap_fixed_state() {
 
 #[test]
 fn runtime_held_cap_warns_at_half_and_refuses_atomically() {
-    // 1 column, distinct_cap=16 (base=5,760 B), p=8 sliding clock (fixed=7,808 B).
-    // Set cap = 8,208 B -> allows at most 10 live entries (10 * 40 = 400 B).
+    // 1 column, distinct_cap=16 (base=5,760 B), p=8 sliding clock (registers
+    // 2,048 B and the heap's slack 64 * 48 = 3,072 B: fixed 10,880 B).
+    // Set cap = 12,080 B -> allows at most 10 live entries (10 * 120 = 1,200 B).
     let cfg = AuditCfg {
         n_columns: 1,
         pairs: false,
@@ -679,10 +695,10 @@ fn runtime_held_cap_warns_at_half_and_refuses_atomically() {
             window_rows: None,
             window_clock: Some(1_000.0),
             closed: WindowClosed::Right,
-            max_state_bytes: Some(8_208),
+            max_state_bytes: Some(12_080),
         })),
     };
-    assert_eq!(cfg.fixed_state_bytes(), 7_808);
+    assert_eq!(cfg.fixed_state_bytes(), 10_880);
     let mut m = Audit::new(cfg).unwrap();
     let mut warned = false;
     let mut before_breach = None;
@@ -695,7 +711,7 @@ fn runtime_held_cap_warns_at_half_and_refuses_atomically() {
             warned = true;
         }
         if let Some((bytes, cap)) = m.state_over_cap() {
-            assert!(bytes > cap && cap == 8_208);
+            assert!(bytes > cap && cap == 12_080);
             before_breach = Some(snap);
             breached_at = Some(i);
             break;
@@ -1143,15 +1159,21 @@ fn audit_clock_ahead_stamp_next_on_rows_and_merge_order() {
     }
     assert_eq!(fwd_step.pred[0].to_bits(), ref3.count(8).to_bits());
 
-    // `*ra |= *rb`: merge `on_rows = false` with `on_rows = true` -> result has `on_rows = true`.
+    // A window on the row clock has no shared clock between two audits: the
+    // merge is refused, as `distinct_window_rows`' is, and `merge_pooled`
+    // pools the counts and drops the sketch (review 584 M17-2, M17-8).
     let mut m_false = Audit::new(row_clk_cfg.clone()).unwrap();
     m_false.stamp_next(Stamp::Int(1, 0.0));
     m_false.step(&[1.0], &[], 0.0, 1.0);
     let mut m_true = Audit::new(row_clk_cfg).unwrap();
     m_true.stamp_next_on_rows(Stamp::Int(1, 0.0));
     m_true.step(&[2.0], &[], 0.0, 1.0);
-    m_false.merge(&m_true).unwrap();
-    assert_eq!(m_false.predict(&[0.0], 0.0).pred[0], 0.0);
+    let before = m_false.clone();
+    assert!(m_false.merge(&m_true).is_err());
+    assert_eq!(m_false, before, "a refused merge changes nothing");
+    m_false.merge_pooled(&m_true).unwrap();
+    assert_eq!(m_false.column(0).rows, 2);
+    assert_eq!(m_false.column(0).approx_distinct, None);
 }
 
 #[test]
@@ -1278,4 +1300,136 @@ fn sliding_rows_and_clock_held_cap_exact_boundaries_and_trim_on_boundary_path() 
         mc_trim.column(0).approx_distinct.unwrap().to_bits(),
         ref1.count(8).to_bits()
     );
+}
+
+/// The bytes a sliding column is held to are the bytes its layout takes
+/// (review 584 M17-4): a node and one and a half heap entries a live entry,
+/// at the sizes the compiler gives them.
+#[test]
+fn entry_constants_are_the_layout_sizes() {
+    use super::hll::{HeapEntry, Node};
+    use std::mem::size_of;
+    let node_row = size_of::<Node<u64>>() as u64;
+    let node_clock = size_of::<Node<Stamp>>() as u64;
+    let heap_row = size_of::<HeapEntry<u64>>() as u64;
+    let heap_clock = size_of::<HeapEntry<Stamp>>() as u64;
+    assert_eq!(heap_row, HLL_ROW_HEAP_ENTRY_BYTES);
+    assert_eq!(heap_clock, HLL_CLOCK_HEAP_ENTRY_BYTES);
+    assert_eq!(node_row + heap_row * 3 / 2, HLL_ROW_ENTRY_BYTES);
+    assert_eq!(node_clock + heap_clock * 3 / 2, HLL_CLOCK_ENTRY_BYTES);
+}
+
+/// After every call the heap holds at most one and a half entries a live
+/// entry and its slack, and the slab exactly the live entries: the bound
+/// the byte count stands on (review 584 M17-4).
+#[test]
+fn heap_and_slab_stay_within_the_counted_bound() {
+    for p in [8u8, 10] {
+        let mut h: SlidingHll<u64> = SlidingHll::new(p);
+        let mut s = 7u64;
+        for t in 1..20_000u64 {
+            s = splitmix64(s);
+            // Few keys at first (many stale heap entries), then many.
+            let k = if t < 5_000 { s % 7 } else { s };
+            h.add_key(k, t);
+            if t % 3 == 0 {
+                h.trim(|x| x + 300 <= t);
+            }
+            let live = h.live_entries();
+            assert!(h.heap_len() <= live + live / 2 + HLL_HEAP_SLACK as usize);
+            assert_eq!(h.slab_len(), live);
+        }
+        // The swap-released slab still serializes the same frontier.
+        let bytes = rmp_serde::to_vec_named(&h).unwrap();
+        let back: SlidingHll<u64> = rmp_serde::from_slice(&bytes).unwrap();
+        assert!(back == h);
+        assert!(back.has_shape(p, |_| true));
+    }
+}
+
+/// With no stamp handed, the read ahead and the step put the window's edge
+/// at the same place (review 584 M17-7): steps 0.1 four times, then a row
+/// 0.3 later, a window of 0.5 closed on the right.
+#[test]
+fn predict_equals_step_on_the_models_own_clock() {
+    for closed in [WindowClosed::Right, WindowClosed::Both] {
+        for steps in [
+            [0.1, 0.1, 0.1, 0.1, 0.3],
+            [0.2, 0.1, 0.3, 0.1, 0.2],
+            [0.3, 0.3, 0.1, 0.2, 0.1],
+        ] {
+            let mut m = Audit::new(hll_cfg(1, Some(8), None, Some(0.5), closed, None)).unwrap();
+            for (i, &d) in steps.iter().enumerate() {
+                let x = [100.0 + i as f64];
+                let read = m.predict(&x, d).pred[0];
+                let stepped = m.step(&x, &[], d, 1.0).pred[0];
+                assert_eq!(
+                    read.to_bits(),
+                    stepped.to_bits(),
+                    "{closed:?} {steps:?} row {i}"
+                );
+            }
+        }
+    }
+}
+
+/// Two groups' windows on one temporal clock pool to the window of one
+/// stream of both, whichever group started first (review 584 M17-2); a
+/// union past `max_state_bytes` is refused by `merge` and dropped by
+/// `merge_pooled`.
+#[test]
+fn clock_windows_on_one_temporal_clock_pool_to_the_union() {
+    let minute = 60_000_000_000i128;
+    let nine = 32_400 * 1_000_000_000i128;
+    let cfg = hll_cfg(1, Some(8), None, Some(300.0), WindowClosed::Right, None);
+    let feed = |rows: &[(i128, f64)]| {
+        let mut m = Audit::new(cfg.clone()).unwrap();
+        for &(t, v) in rows {
+            m.stamp_next(Stamp::Ns(t));
+            m.step(&[v], &[], 0.0, 1.0);
+        }
+        m
+    };
+    let a_rows: Vec<(i128, f64)> = (0..=60).map(|i| (nine + i * minute, i as f64)).collect();
+    let b_rows = vec![(nine + 59 * minute, 1000.0), (nine + 60 * minute, 1001.0)];
+    let mut union: Vec<(i128, f64)> = a_rows.iter().chain(&b_rows).copied().collect();
+    union.sort_by_key(|r| r.0);
+    let one = feed(&union);
+    for (x, y) in [(&a_rows, &b_rows), (&b_rows, &a_rows)] {
+        let mut m = feed(x);
+        m.merge(&feed(y)).unwrap();
+        assert_eq!(
+            m.column(0).approx_distinct.unwrap().to_bits(),
+            one.column(0).approx_distinct.unwrap().to_bits()
+        );
+        // Seven values in the last five minutes: a's five and b's two.
+        assert!((m.column(0).approx_distinct.unwrap() - 7.0).abs() < 0.1);
+    }
+    // A cap that holds each group's window and not their union.
+    let loose = hll_cfg(
+        1,
+        Some(8),
+        None,
+        Some(1e6),
+        WindowClosed::Right,
+        Some(1 << 20),
+    );
+    let need = loose.fixed_state_bytes() + 40 * HLL_CLOCK_ENTRY_BYTES;
+    let tight = hll_cfg(1, Some(8), None, Some(1e6), WindowClosed::Right, Some(need));
+    let feed_tight = |from: i128| {
+        let mut m = Audit::new(tight.clone()).unwrap();
+        for t in 0..30i128 {
+            m.stamp_next(Stamp::Ns(nine + t));
+            m.step(&[(from + t) as f64], &[], 0.0, 1.0);
+        }
+        assert!(m.state_over_cap().is_none());
+        m
+    };
+    let (mut a, b) = (feed_tight(0), feed_tight(1000));
+    let before = a.clone();
+    assert!(a.merge(&b).is_err());
+    assert_eq!(a, before);
+    a.merge_pooled(&b).unwrap();
+    assert_eq!(a.column(0).approx_distinct, None);
+    assert_eq!(a.column(0).rows, 60);
 }

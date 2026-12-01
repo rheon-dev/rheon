@@ -2117,7 +2117,9 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                 let mut m =
                     FieldMeta::new(format!("approx_n_unique_{col}{suffix}"), "approx_n_unique")
                         .decay(suffix, d)
-                        .src(Source::Stat(base + ci));
+                        // A count, as Polars' `approx_n_unique` is: Int64,
+                        // the estimate rounded.
+                        .src(Source::Id(base + ci));
                 m.columns = Some(vec![col.clone()]);
                 fields.push(m);
             }

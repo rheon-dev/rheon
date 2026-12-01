@@ -1816,7 +1816,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 334] = [
+    const FORMS: [(&str, &[&str]); 338] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2510,6 +2510,37 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
                 "entries",
             ],
         ),
+        // Review 584 M17-11 (4): a temporal stamp in a clock window, the
+        // row clock's, a set cap, and a window saved past its cap.
+        (
+            "audit_hll_ns",
+            &[
+                "model",
+                "Audit",
+                "hll",
+                "sketches",
+                "SlidingClock",
+                "last_stamp",
+                "Ns",
+            ],
+        ),
+        (
+            "audit_hll_ns",
+            &["model", "Audit", "cfg", "distinct", "max_state_bytes"],
+        ),
+        (
+            "audit_hll_on_rows",
+            &[
+                "model",
+                "Audit",
+                "hll",
+                "sketches",
+                "SlidingClock",
+                "last_stamp",
+                "Int",
+            ],
+        ),
+        ("audit_hll_over", &["model", "Audit", "hll", "over"]),
         ("audit_hll_clock", &["model", "Audit", "cfg", "distinct"]),
         (
             "audit_hll_clock",
