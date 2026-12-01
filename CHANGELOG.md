@@ -50,11 +50,12 @@ model that only the new build has is listed as an addition and passes.
   weight. `pred_var`, the forecasts' variances and `error_inflation` read the
   noise of a row at that scale. Without a weight column only the estimate
   moves. The state keeps each target's EW row count (8 bytes a target). A
-  state saved before goes on as it was fitted. Moves: `kalman.pred_*` and
-  `kalman.coef` under a weight column whose mean is not 1 or an explicit `q`,
-  `kalman.sigma_*`, `kalman.se_coef`, `kalman.pred_var_*`,
+  state saved before goes on as it was fitted. Moves: `kalman.pred_*`,
+  `kalman.resid_*`, `kalman.forecast_*` and `kalman.coef` under a weight
+  column whose mean is not 1 or an explicit `q`; `kalman.se_coef`,
   `kalman.forecast_var_*`, `kalman.loglik_*`, `kalman.mahal_*`,
-  `kalman.smoothed_se_coef`, `kalman.error_inflation_*`.
+  `kalman.smoothed_se_coef`, `kalman.error_inflation_*`, and the bank's
+  intervals and gates that read them.
 - **`kalman`'s EKF and UKF start the level from the first observation and
   take the iterated step** (PLAN 584 M1-1). The intercept's prior is diffuse,
   as the linear filter's is: the first observation sets the index to `g(μ₀)`,
