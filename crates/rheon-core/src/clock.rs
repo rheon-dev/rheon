@@ -404,6 +404,17 @@ impl Stamp {
         }
     }
 
+    /// Whether every floating part of the stamp is finite (an integer
+    /// stamp's fraction also within one unit), as a state written by a
+    /// stream holds: a restore's check.
+    pub fn is_finite(self) -> bool {
+        match self {
+            Stamp::Ns(_) => true,
+            Stamp::Raw(a, r) => a.is_finite() && r.is_finite(),
+            Stamp::Int(_, f) => f.is_finite() && f.abs() <= 1.0,
+        }
+    }
+
     /// The decayed clock as a number of clock units: seconds on a temporal
     /// clock. For a stamp of another form; an edge never reads it.
     fn value(self) -> f64 {

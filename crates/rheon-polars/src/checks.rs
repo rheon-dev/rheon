@@ -500,7 +500,12 @@ impl Checks {
             && self.health_ks.as_ref().is_none_or(|h| {
                 spec.feature_ks_window_rows
                     .zip(spec.feature_ks_recent_rows)
-                    .is_some_and(|(w, r)| h.has_shape(k, w, r))
+                    .is_some_and(|(w, r)| {
+                        let cap = spec
+                            .max_state_bytes
+                            .unwrap_or(rheon_core::FEATURE_KS_MAX_STATE_BYTES);
+                        h.has_shape(k, w, r, cap)
+                    })
             })
             && self.specification.iter().all(|s| {
                 s.has_shape(

@@ -19,13 +19,15 @@
 //! **Out of sample and zero-weight transparent.** Readings come from the ring
 //! before the row is pushed, and rows with weight `<= 0` or non-finite feature
 //! values enter no ring. The ring holds `8 * window * k` bytes per group,
-//! statically capped at [`FEATURE_KS_MAX_STATE_BYTES`] (256 KiB).
+//! capped by the spec's `max_state_bytes`, [`FEATURE_KS_MAX_STATE_BYTES`]
+//! (256 KiB) by default.
 
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-/// Per-group byte cap for the feature-health KS rings (256 KiB).
+/// The default per-group byte cap for the feature-health KS rings (256
+/// KiB); a spec's `max_state_bytes` sets another.
 pub const FEATURE_KS_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 
 /// Maximum unequal sample-size product `n1 * n2` evaluated by exact lattice DP.
@@ -298,14 +300,17 @@ impl FeatureHealthKs {
     }
 
     /// Shape check on restore: matches `k`, `window`, `recent`, respects the
-    /// byte cap, and holds only finite values within capacity.
-    pub fn has_shape(&self, k: usize, window: usize, recent: usize) -> bool {
+    /// byte cap the spec gives (`max_state_bytes`, else
+    /// [`FEATURE_KS_MAX_STATE_BYTES`]), and holds only finite values within
+    /// capacity. A cap the spec raised is the one the state was written
+    /// under, so a state saved under it loads.
+    pub fn has_shape(&self, k: usize, window: usize, recent: usize, cap_bytes: u64) -> bool {
         self.window == window
             && self.recent == recent
             && recent >= 1
             && window > recent
             && self.rings.len() == k
-            && feature_ks_state_bytes(k, window) <= FEATURE_KS_MAX_STATE_BYTES
+            && feature_ks_state_bytes(k, window) <= cap_bytes
             && self
                 .rings
                 .iter()
@@ -430,7 +435,14 @@ mod tests {
             rmp_serde::to_vec_named(&ks).unwrap(),
         ] {
             let mut restored: FeatureHealthKs = rmp_serde::from_slice(&bytes).unwrap();
-            assert!(restored.has_shape(2, 10, 4));
+            assert!(restored.has_shape(2, 10, 4, FEATURE_KS_MAX_STATE_BYTES));
+            // A ring past the default cap is held to the cap the spec raised
+            // (review 584 M18-2), and refused past the cap given.
+            let big = FeatureHealthKs::new(4, 10_000, 100);
+            let bytes = feature_ks_state_bytes(4, 10_000);
+            assert!(bytes > FEATURE_KS_MAX_STATE_BYTES);
+            assert!(big.has_shape(4, 10_000, 100, bytes));
+            assert!(!big.has_shape(4, 10_000, 100, bytes - 1));
             assert_eq!(restored.read(0), Some(before));
             assert_eq!(restored.read(1), ks.read(1));
         }

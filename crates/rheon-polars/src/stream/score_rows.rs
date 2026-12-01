@@ -469,7 +469,7 @@ pub(super) fn step_conformal_p(
                 f64::NAN
             };
             o_conformal_p[slot * at.n_rows + at.ri] = ring
-                .p_value_at(a_t, score_d, stamp, decay)
+                .p_value_at(a_t, score_d, stamp, decay, w)
                 .unwrap_or(f64::NAN);
         }
         if learn {
