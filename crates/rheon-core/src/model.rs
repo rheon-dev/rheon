@@ -822,8 +822,12 @@ fn refuse_reading_with<M: OnlineModel>(m: &M, x: &[f64], y: &[Option<f64>], d_cl
 ///
 /// `x` excludes the intercept (the model adds it if configured); `y[j] = None`
 /// means predict-only for target j; `d_clock` is already capped/gap-adjusted
-/// (see [`crate::ClockState`]); `weight >= 0` scales the row, and `0` means
-/// "advance the clock, learn nothing".
+/// (see [`crate::ClockState`]); `weight >= 0` scales the row, and `0`
+/// learns nothing: `step` at weight 0 ages the state by `d_clock`. To give
+/// a zero-weight row no place in any clock (CLAUDE.md's rule 9: it counts
+/// in no clock), score it with [`Self::predict`] and carry its step into
+/// the next row's `d_clock`, as the bank does; what else a stepped
+/// zero-weight row does to a model's own clock window is the model's.
 ///
 /// **A value that is not [`usable`]** -- not a number, infinite, or beyond
 /// [`INPUT_BOUND`] -- is refused, by every model the same way
@@ -871,8 +875,8 @@ fn refuse_reading_with<M: OnlineModel>(m: &M, x: &[f64], y: &[Option<f64>], d_cl
 /// let step = model.step(&[], &[None], 1.0, 1.0);
 /// assert!((step.pred[0] - 60.0).abs() < 1e-3);
 ///
-/// // A zero weight advances the clock and learns nothing, however wild the
-/// // target: the coefficients (here `[level, trend]`) do not move.
+/// // A zero weight learns nothing, however wild the target: the
+/// // coefficients (here `[level, trend]`) do not move.
 /// let before = model.coefficients();
 /// model.step(&[], &[Some(1e9)], 1.0, 0.0);
 /// assert_eq!(model.coefficients(), before);

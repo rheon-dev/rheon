@@ -2,9 +2,11 @@
 //!
 //! Philox4x64-10 is a keyed bijection over four 64-bit counter words under a
 //! two-word 128-bit key, using 10 rounds of two 128-bit multiplications and a
-//! fixed permutation with Weyl key schedule. It matches `numpy.random.Philox`
-//! to the bit and requires no mutable generator state beyond the counter
-//! word `n` a model keeps.
+//! fixed permutation with Weyl key schedule. Its block function at a given
+//! counter and key is `numpy.random.Philox`'s to the bit; numpy increments
+//! its counter before its first block, so numpy's first draw from counter
+//! `c` is this stream's block at `c + 1`. It requires no mutable generator
+//! state beyond the counter word `n` a model keeps.
 //!
 //! ## Stream layout
 //!

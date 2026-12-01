@@ -1574,12 +1574,9 @@ impl ClockState {
                     }
                 } else if raw < 0.0 {
                     // A step back within a session. Scored, it is the state
-                    // as it stands. Learned, `"error"` refuses it; under
-                    // `"reset_state"` a step back by no more than
-                    // `min_backwards_jump` is a late row and is refused too
-                    // -- inclusive, so a `Date` clock's one-day step back is
-                    // caught at a one-day minimum -- and a larger one starts
-                    // the model over.
+                    // as it stands. Learned, it takes the policy's answer
+                    // (`step_back`, four policies): a refusal, a restart, or
+                    // the row skipped with the clock and state untouched.
                     if !scoring {
                         match step_back(cfg, raw, int_raw) {
                             StepBack::Refused(d) => {
@@ -1757,11 +1754,14 @@ fn not_a_step(clock: Option<ClockValue>, raw: Option<f64>) -> Option<f64> {
     (!bad.is_finite()).then_some(bad)
 }
 
-/// What a learned step back within a session does under the policy: a
-/// refusal -- any step back under `"error"`; under `"reset_state"` one by no
-/// more than `min_backwards_jump`, a late row, inclusive, so a `Date` clock's
-/// one-day step back is caught at a one-day minimum, carrying the numbers --
-/// or a restart, a larger one. Taken on the integers where the clock is one
+/// What a learned step back within a session does under each of the four
+/// policies ([`OnClockReset`]): under `Error`, a refusal of any step back;
+/// under `ResetState`, a refusal of one by no more than
+/// `min_backwards_jump` (a late row, inclusive, so a `Date` clock's one-day
+/// step back is caught at a one-day minimum, carrying the numbers) and a
+/// restart for a larger one; under `Skip`, the row skipped, the clock and
+/// the state untouched; under `SkipOrReset`, a late row skipped and a
+/// larger step back a restart. Taken on the integers where the clock is one
 /// (task 200).
 enum StepBack {
     Refused(Option<Disorder>),
