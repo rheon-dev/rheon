@@ -21,10 +21,13 @@
 //! Before the first row every lag is the backcast `b` (`arch`'s: the
 //! 0.94-weighted mean of the first 75 squared residuals), GJR's asymmetric
 //! term `b/2`, EGARCH's news terms 0 and its `ln s` lag `ln b`, and every
-//! sensitivity 0. EGARCH's variance is held within `arch`'s bounds, a
-//! factor `10⁶` either side of the 0.94-weighted mean of `e²` over the
-//! rows before (from `b`), above it only logarithmically, so a step that
-//! runs `α` or `γ` far off leaves a variance that is a number. FIGARCH's weights, with `P_1 = 1`,
+//! sensitivity 0. EGARCH's variance is held at least `10⁻⁶` of the
+//! 0.94-weighted mean `m` of `e²` over the rows before (from `b`) and at
+//! most `hi = 10⁶ max(m, v̄)`, `v̄` the series' long-run mean square, above
+//! which it grows only logarithmically, `hi (1 + ln(s/hi))`, so a step that
+//! runs `α` or `γ` far off leaves a variance that is a number, in the
+//! returns' own units, and a run of zero returns, which takes `m` towards
+//! 0, never binds it. FIGARCH's weights, with `P_1 = 1`,
 //! `P_j = P_{j−1} (j − 1 − d)/j` and `δ_j = d P_j`:
 //!
 //! ```text
@@ -51,8 +54,9 @@ use super::{GarchVol, MAX_K};
 /// for every distribution).
 pub(super) const ABS_Z: f64 = 0.797_884_560_802_865_4;
 
-/// EGARCH's `ln s` is held below this before it is exponentiated, so a
-/// runaway step leaves a variance that is large but a number.
+/// EGARCH's `ln s` is held below this before it is exponentiated, and its
+/// excess over the upper bound's logarithm at most this, so a runaway step
+/// leaves a variance that is large but a number.
 const LN_S_MAX: f64 = 700.0;
 
 /// The lags a process keeps between rows.
@@ -157,8 +161,18 @@ impl Filter {
 
     /// `s_t` at `theta`, and `∂ ln s_t/∂θ` into `dl` (`k` entries): the
     /// process's parameters, then one a input of `x`, the row's own inputs,
-    /// whose terms `π'x` come after the process's in the sum.
-    pub fn predict(&self, vol: GarchVol, theta: &[f64], x: &[f64], dl: &mut [f64]) -> f64 {
+    /// whose terms `π'x` come after the process's in the sum. `level` is the
+    /// series' long-run mean square, which EGARCH's upper bound reads beside
+    /// its 0.94-weighted mean (the other processes do not read it): the
+    /// running mean over the rows learned, or the buffer's for its fit.
+    pub fn predict(
+        &self,
+        vol: GarchVol,
+        theta: &[f64],
+        x: &[f64],
+        dl: &mut [f64],
+        level: f64,
+    ) -> f64 {
         let vk = vol.k();
         match vol {
             GarchVol::Garch | GarchVol::Gjr => {
@@ -202,25 +216,38 @@ impl Filter {
                     let reg = if i < vk { head[i] } else { x[i - vk] };
                     *d = reg + coef * self.sens[i];
                 }
-                // `arch`'s variance bounds: within a factor 10⁶ of the
-                // 0.94-weighted mean of `e²` over the rows before, above it
-                // only logarithmically, `hi + ln s − ln hi` in `arch`'s
-                // order, which forms no `s/hi` to overflow. Below, the
-                // variance does not move with the parameters; above, it
-                // moves as `ln s` does, so `∂ ln s/∂θ` is `∂ ln s_raw/∂θ`
-                // over the bounded `s` (0 past the exponent's cap; review
-                // 2026-11-23, GARCH-5).
+                // The variance's bounds: at least `10⁻⁶` of the
+                // 0.94-weighted mean `m` of `e²` over the rows before; at
+                // most `10⁶` times the larger of `m` and the series'
+                // long-run mean square `level`, above which it grows only
+                // logarithmically, `hi (1 + ln s − ln hi)`, so a runaway step
+                // leaves a number. `arch` bounds the same way, with floors
+                // read over its whole sample; online, `level` stands for
+                // them, read from the rows before. Without it a run of zero
+                // returns took `m` down 6% a row and the bound bound after
+                // about 250 rows of an ordinary process; the excess as a
+                // multiple of `hi`, not `arch`'s `hi + ln(s/hi)`, which adds
+                // a pure number to a variance, keeps the bounded value
+                // equivariant in the returns' units (review 584, M3-1).
+                // The excess is read as `ln s − ln hi`, which forms no `s/hi`
+                // to overflow, and held at most `LN_S_MAX`, a cap on a ratio
+                // and so in no unit. Below, the variance does not move with
+                // the parameters; above, it moves as `hi ln s` does, so `∂ ln
+                // s/∂θ` is `hi ∂ ln s_raw/∂θ` over the bounded `s` (0 past
+                // the cap; review 2026-11-23, GARCH-5).
                 let s = math::exp(lt.min(LN_S_MAX));
-                let (lo, hi) = (self.lag[2] / 1e6, self.lag[2] * 1e6);
+                let (lo, hi) = (self.lag[2] / 1e6, self.lag[2].max(level) * 1e6);
                 if s < lo {
                     dl.fill(0.0);
                     return lo;
                 }
                 if s > hi {
-                    let bounded = hi + math::ln(s) - math::ln(hi);
-                    if lt < LN_S_MAX {
+                    let excess = lt - math::ln(hi);
+                    let bounded = hi * (1.0 + excess.min(LN_S_MAX));
+                    if excess < LN_S_MAX {
+                        let slope = hi / bounded;
                         for d in dl.iter_mut() {
-                            *d /= bounded;
+                            *d *= slope;
                         }
                     } else {
                         dl.fill(0.0);
@@ -250,8 +277,9 @@ impl Filter {
     }
 
     /// `s_t` at `theta` alone, without the sensitivity; `k` the variance
-    /// equation's parameters, `x` the row's inputs.
-    pub fn variance(&self, vol: GarchVol, theta: &[f64], x: &[f64], k: usize) -> f64 {
+    /// equation's parameters, `x` the row's inputs, `level` as
+    /// [`Self::predict`] reads it.
+    pub fn variance(&self, vol: GarchVol, theta: &[f64], x: &[f64], k: usize, level: f64) -> f64 {
         if vol == GarchVol::Figarch {
             let mut h = theta[0] / (1.0 - theta[3]);
             figarch_weights(theta, self.ring.len(), false, |j, lam, _, _, _| {
@@ -260,7 +288,7 @@ impl Filter {
             return h;
         }
         let mut dl = [0.0; MAX_K];
-        self.predict(vol, theta, x, &mut dl[..k])
+        self.predict(vol, theta, x, &mut dl[..k], level)
     }
 
     /// The lags moved past a row of residual `e`, whose variance was `s` and

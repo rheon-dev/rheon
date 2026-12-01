@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::dist;
 use super::filter::Filter;
 use super::fit::OMEGA_FLOOR_FRAC;
-use super::fit::{ab_set, backcast, clip_shape, fit, identified, set_of};
+use super::fit::{ab_set, backcast, clip_shape, fit, identified, mean_square, set_of};
 use super::guard;
 use super::linalg::{HalfSpaces, backward, chol_solve, cholesky, forward, tri, unpack};
 use super::math;
@@ -202,7 +202,8 @@ impl Series {
         if !self.started {
             return f64::NAN;
         }
-        self.filter.predict(cfg.vol, &self.theta[..cfg.k()], x, dl)
+        self.filter
+            .predict(cfg.vol, &self.theta[..cfg.k()], x, dl, self.mean_e2)
     }
 
     /// The variance of the row about to be read, without the sensitivity.
@@ -211,7 +212,8 @@ impl Series {
             return f64::NAN;
         }
         let k = cfg.k();
-        self.filter.variance(cfg.vol, &self.theta[..k], x, k)
+        self.filter
+            .variance(cfg.vol, &self.theta[..k], x, k, self.mean_e2)
     }
 
     /// Whether the series waits because its last start's fit did not
@@ -241,8 +243,7 @@ impl Series {
         self.xbuf.rotate_left(self.head * cfg.q());
         self.head = 0;
         let bc = backcast(&self.buffer);
-        let wsum: f64 = self.buffer.iter().map(|r| r[1]).sum();
-        let v = self.buffer.iter().map(|r| r[1] * r[0] * r[0]).sum::<f64>() / wsum;
+        let v = mean_square(&self.buffer);
         // EGARCH's first `ln s` lag is the backcast's logarithm, so a
         // backcast of 0 (the first 75 rows all 0) is read as the rows' mean
         // square, which no `ln` takes to `−∞` (review 2026-11-23, GARCH-5).

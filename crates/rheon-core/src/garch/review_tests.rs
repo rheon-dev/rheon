@@ -65,7 +65,7 @@ fn figarch_series(n: usize, seed: u64) -> Vec<f64> {
     let mut dl = [0.0; 4];
     let mut out = Vec::with_capacity(n);
     for t in 0..n + 3000 {
-        let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl);
+        let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl, 0.0);
         let e = v.sqrt() * normal(&mut s);
         f.push(GarchVol::Figarch, e, v, &dl);
         if t >= 3000 {
@@ -233,17 +233,17 @@ fn garch_4_the_t_density_and_scores_past_the_largest_square_are_numbers() {
     }
 }
 
-/// GARCH-5 (1): EGARCH's upper bound reads `hi + ln s − ln hi`, `arch`'s
-/// `var_bounds[t, 1] + log(sigma2) − log(var_bounds[t, 1])`, which never
-/// forms `s/hi`: at `hi = 10⁻⁶` and `ln s = 700` that ratio overflows.
+/// GARCH-5 (1): EGARCH's upper bound reads the excess `ln s − ln hi`, which
+/// never forms `s/hi`: at `hi = 10⁻⁶` and `ln s = 650` that ratio
+/// overflows (review 584, M3-1: the bounded value is `hi (1 + excess)`).
 #[test]
 fn garch_5_the_egarch_upper_bound_does_not_overflow() {
     use super::math;
     let f = Filter::new(GarchVol::Egarch, 4, 0, 1e-12);
     let mut dl = [0.0; 4];
-    let s = f.predict(GarchVol::Egarch, &[700.0, 0.0, 0.0, 0.0], &[], &mut dl);
+    let s = f.predict(GarchVol::Egarch, &[650.0, 0.0, 0.0, 0.0], &[], &mut dl, 0.0);
     let hi = 1e-12 * 1e6;
-    let want = hi + 700.0 - math::ln(hi);
+    let want = hi * (1.0 + 650.0 - math::ln(hi));
     assert!(
         s.is_finite() && (s - want).abs() <= 1e-15 * want,
         "{s} against {want}"
@@ -259,9 +259,9 @@ fn garch_5_the_egarch_upper_bound_does_not_overflow() {
 fn garch_5_the_egarch_sensitivity_past_the_upper_bound_is_its_slope() {
     let ln_s = |theta: &[f64; 4], dl: &mut [f64; 4]| {
         let mut f = Filter::new(GarchVol::Egarch, 4, 0, 1.0);
-        let s0 = f.predict(GarchVol::Egarch, theta, &[], dl);
+        let s0 = f.predict(GarchVol::Egarch, theta, &[], dl, 0.0);
         f.push(GarchVol::Egarch, 1.3e3, s0, dl);
-        f.predict(GarchVol::Egarch, theta, &[], dl).ln()
+        f.predict(GarchVol::Egarch, theta, &[], dl, 0.0).ln()
     };
     let theta = [20.0, 0.1, -0.05, 0.3];
     let mut dl = [0.0; 4];

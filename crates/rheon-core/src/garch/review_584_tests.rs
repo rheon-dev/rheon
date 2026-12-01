@@ -69,3 +69,117 @@ fn m3_4_a_ring_that_grows_again_keeps_its_rows_in_order() {
     assert_eq!(xs, vec![30.0, 40.0, 50.0, 60.0, 70.0]);
     assert_eq!(s.w_sum, 5.0);
 }
+
+fn lcg(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+}
+
+fn normal(s: &mut u64) -> f64 {
+    let (u, v) = (lcg(s), lcg(s));
+    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+}
+
+/// An EGARCH(1,1,1) series of `n` rows at `(α, γ, β)`, its log-variance's
+/// mean `ln level` (`ω = (1 − β) ln level`), after 500 discarded rows.
+fn egarch_series(agb: [f64; 3], level: f64, n: usize, seed: u64) -> Vec<f64> {
+    let [a, g, b] = agb;
+    let w = (1.0 - b) * level.ln();
+    let mut s = seed;
+    let (mut ls, mut z) = (level.ln(), 0.0f64);
+    let mut out = Vec::with_capacity(n);
+    for t in 0..n + 500 {
+        ls = w + a * (z.abs() - super::filter::ABS_Z) + g * z + b * ls;
+        z = normal(&mut s);
+        if t >= 500 {
+            out.push(ls.exp().sqrt() * z);
+        }
+    }
+    out
+}
+
+fn run1(m: &mut Garch, ys: &[f64]) -> Vec<f64> {
+    ys.iter()
+        .map(|y| m.step(&[], &[Some(*y)], 1.0, 1.0).pred[0])
+        .collect()
+}
+
+/// M3-1: EGARCH's variance through a run of zero returns follows its own
+/// recursion, at fixed parameters `(α, γ, β) = (0.10, −0.05, 0.95)`, on
+/// every row, whatever the returns' units: 500 rows of the process, 400
+/// zero returns, 300 rows of the process, the series read and learned as
+/// the model reads it (the parameters held, as a replay holds them). The
+/// bound read from the 0.94-weighted mean of `e²` alone fell 6% a row on
+/// the zeros and bound after about 250 of them: the variance jumped five
+/// orders of magnitude, to a value set by `ln(s/hi)`, a pure number, so
+/// not equivariant in the units, and on one-minute returns (`10⁻⁸`) it
+/// stayed there after the returns resumed.
+#[test]
+fn m3_1_egarch_through_a_run_of_zeros_follows_its_recursion_in_any_units() {
+    let c = one(GarchVol::Egarch, GarchDist::Normal);
+    let (a, g, b) = (0.10, -0.05, 0.95);
+    let base = egarch_series([a, g, b], 1.0, 800, 3);
+    for level in [1e-8f64, 1e-4, 1.0] {
+        let unit = level.sqrt();
+        let mut ys: Vec<f64> = base[..500].iter().map(|y| y * unit).collect();
+        ys.extend(std::iter::repeat_n(0.0, 400));
+        ys.extend(base[500..].iter().map(|y| y * unit));
+        let theta = vec![(1.0 - b) * level.ln(), a, g, b];
+        let mut s = Series::new(&c);
+        s.started = true;
+        s.theta = theta.clone();
+        s.filter = super::filter::Filter::new(GarchVol::Egarch, 4, 0, level);
+        // the process's own recursion, unbounded
+        let (mut ls, mut z, mut fresh) = (level.ln(), 0.0f64, true);
+        let mut dl = [0.0; 4];
+        for (t, &e) in ys.iter().enumerate() {
+            if !fresh {
+                ls = theta[0] + a * (z.abs() - super::filter::ABS_Z) + g * z + b * ls;
+            }
+            let want = ls.exp();
+            let got = s.read(&c, &[], &mut dl);
+            assert!(
+                (got / want - 1.0).abs() < 1e-9,
+                "{level:e}: row {t}: {got:e} against its recursion's {want:e}"
+            );
+            s.learn(&c, e, &[], 1.0, got, &dl, true);
+            z = e / want.sqrt();
+            fresh = false;
+        }
+    }
+}
+
+/// M3-1: the model's reports, learned online through a run of zeros, are
+/// the same numbers scaled at three scales of the returns.
+#[test]
+fn m3_1_egarch_online_through_zeros_is_equivariant_in_the_units() {
+    let c = GarchCfg {
+        warm_rows: 2000,
+        ..one(GarchVol::Egarch, GarchDist::Normal)
+    };
+    let base = egarch_series([0.10, -0.05, 0.95], 1.0, 2300, 3);
+    let mut scaled = Vec::new();
+    for level in [1e-8f64, 1e-4, 1.0] {
+        let unit = level.sqrt();
+        let ys: Vec<f64> = base.iter().map(|y| y * unit).collect();
+        let mut m = Garch::new(c.clone()).unwrap();
+        let mut out = run1(&mut m, &ys[..2000]);
+        assert!(m.started()[0], "{level:e}");
+        out.extend(run1(&mut m, &[0.0; 400]));
+        out.extend(run1(&mut m, &ys[2000..]));
+        scaled.push(out.iter().map(|v| v / level).collect::<Vec<f64>>());
+    }
+    for (i, o) in scaled.iter().enumerate().skip(1) {
+        for (t, (a, b)) in o.iter().zip(&scaled[0]).enumerate() {
+            if a.is_nan() && b.is_nan() {
+                continue;
+            }
+            assert!(
+                (a / b - 1.0).abs() < 1e-6,
+                "scale {i}: row {t}: {a:e} against {b:e}"
+            );
+        }
+    }
+}

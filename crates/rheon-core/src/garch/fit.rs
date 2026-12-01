@@ -38,6 +38,24 @@ pub(super) fn backcast(rows: &[[f64; 2]]) -> f64 {
     num / den
 }
 
+/// The buffer's weighted mean square, `Σ w e² / Σ w`: the start's variance
+/// level, and the long-run level EGARCH's upper bound reads in its fit
+/// ([`Filter::predict`]).
+pub(super) fn mean_square(rows: &[[f64; 2]]) -> f64 {
+    let wsum: f64 = rows.iter().map(|r| r[1]).sum();
+    rows.iter().map(|r| r[1] * r[0] * r[0]).sum::<f64>() / wsum
+}
+
+/// The level EGARCH's upper bound reads over the buffer, its mean square;
+/// none for the other processes, whose filters do not read it.
+fn bound_level(vol: GarchVol, rows: &[[f64; 2]]) -> f64 {
+    if vol == GarchVol::Egarch {
+        mean_square(rows)
+    } else {
+        0.0
+    }
+}
+
 /// GARCH(1,1)'s set, `θ = (ω, α, β)`: `ω ≥ floor`, `α, β ≥ 0`,
 /// `α + β ≤ 1 − 10⁻⁴`.
 pub(super) fn garch_set(floor: f64) -> HalfSpaces {
@@ -132,8 +150,9 @@ pub(super) fn egarch_start_admits(
     let mut counts = vec![0.0; super::guard::BINS];
     let mut dl = [0.0; MAX_K];
     let dl = &mut dl[..k];
+    let level = mean_square(rows);
     for (i, r) in rows.iter().enumerate() {
-        let s = f.predict(GarchVol::Egarch, theta, &xs[i * q..(i + 1) * q], dl);
+        let s = f.predict(GarchVol::Egarch, theta, &xs[i * q..(i + 1) * q], dl, level);
         counts[super::guard::bin(r[0] / s.sqrt())] += r[1];
         f.push(GarchVol::Egarch, r[0], s, dl);
     }
@@ -222,9 +241,10 @@ fn likelihood(
         h: vec![0.0; p * p],
     };
     let mut row = [0.0; MAX_K + 2];
+    let level = bound_level(vol, rows);
     for (t, r) in rows.iter().enumerate() {
         let (y, w) = (r[0], r[1]);
-        let s = filter.predict(vol, theta, &xs[t * q..(t + 1) * q], dl);
+        let s = filter.predict(vol, theta, &xs[t * q..(t + 1) * q], dl, level);
         if !(s > 0.0 && s.is_finite() && dl.iter().all(|d| d.is_finite())) {
             return Eval::bad(p);
         }
@@ -587,7 +607,7 @@ fn student_t_expected_info(
     let mut w_sum = 0.0;
     for (t, r) in rows.iter().enumerate() {
         let (y, w) = (r[0], r[1]);
-        let s = filter.predict(vol, vth, &xs[t * q..(t + 1) * q], dl);
+        let s = filter.predict(vol, vth, &xs[t * q..(t + 1) * q], dl, 0.0);
         if !(s > 0.0 && s.is_finite() && dl.iter().all(|d| d.is_finite())) {
             return None;
         }
@@ -697,7 +717,7 @@ fn params_se_identified(
         let (mut w_sum, mut u2_sum) = (0.0, 0.0);
         for r in rows {
             let (y, w) = (r[0], r[1]);
-            let s = filter.predict(vol, &theta[..3], &[], &mut dl);
+            let s = filter.predict(vol, &theta[..3], &[], &mut dl, 0.0);
             if !(s > 0.0 && s.is_finite()) {
                 return false;
             }

@@ -61,7 +61,7 @@ fn figarch_series(n: usize, seed: u64) -> Vec<f64> {
     let mut dl = [0.0; 4];
     let mut out = Vec::with_capacity(n);
     for t in 0..n + 3000 {
-        let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl);
+        let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl, 0.0);
         let e = v.sqrt() * normal(&mut s);
         f.push(GarchVol::Figarch, e, v, &dl);
         if t >= 3000 {
@@ -247,7 +247,7 @@ fn each_filter_is_its_recursion() {
         let (mut e2, mut asym, mut s) = (bc, 0.5 * bc, bc);
         let mut dl = vec![0.0; k];
         for y in &ys {
-            let got = f.predict(vol, &th, &[], &mut dl);
+            let got = f.predict(vol, &th, &[], &mut dl, 0.0);
             let want = if k == 3 {
                 th[0] + th[1] * e2 + th[2] * s
             } else {
@@ -264,7 +264,7 @@ fn each_filter_is_its_recursion() {
     let (mut z, mut l, mut fresh) = (0.0f64, bc.ln(), true);
     let mut dl = [0.0; 4];
     for y in &ys {
-        let got = f.predict(GarchVol::Egarch, &th, &[], &mut dl);
+        let got = f.predict(GarchVol::Egarch, &th, &[], &mut dl, 0.0);
         let news = if fresh {
             0.0
         } else {
@@ -284,7 +284,7 @@ fn each_filter_is_its_recursion() {
     let mut f = Filter::new(GarchVol::Figarch, 4, m, bc);
     let mut dl = [0.0; 4];
     for (t, y) in ys.iter().enumerate() {
-        let got = f.predict(GarchVol::Figarch, &th, &[], &mut dl);
+        let got = f.predict(GarchVol::Figarch, &th, &[], &mut dl, 0.0);
         let want = th[0] / (1.0 - th[3])
             + (1..=m)
                 .map(|j| lam[j] * if j <= t { ys[t - j] * ys[t - j] } else { bc })
@@ -313,7 +313,7 @@ fn each_sensitivity_is_its_variances_slope() {
             let mut dl = vec![0.0; k];
             ys.iter()
                 .map(|y| {
-                    let s = f.predict(vol, th, &[], &mut dl);
+                    let s = f.predict(vol, th, &[], &mut dl, 0.0);
                     f.push(vol, *y, s, &dl);
                     (s, dl.clone())
                 })
@@ -1217,7 +1217,7 @@ fn figarch_d_se_matches_oracle_and_is_scale_invariant() {
         let mut dl = [0.0; 4];
         let mut out = Vec::with_capacity(2000);
         for t in 0..5000 {
-            let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl);
+            let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl, 0.0);
             let e = v.sqrt() * normal(&mut s);
             f.push(GarchVol::Figarch, e, v, &dl);
             if t >= 3000 {
@@ -1314,7 +1314,7 @@ fn the_lr_statistic_is_twice_the_gain_at_kish_scale() {
             let (mut f, mut filter) = (0.0, Filter::new(vol, k, 0, bc));
             let mut dl = [0.0; 4];
             for &e in &ys {
-                let s = filter.predict(vol, &theta[..k], &[], &mut dl[..k]);
+                let s = filter.predict(vol, &theta[..k], &[], &mut dl[..k], 0.0);
                 f += match m {
                     0 => -0.5 * (libm::log(std::f64::consts::TAU) + libm::log(s) + e * e / s),
                     _ => super::dist::log_density(e / s.sqrt(), theta[k], 0.0) - 0.5 * libm::log(s),
