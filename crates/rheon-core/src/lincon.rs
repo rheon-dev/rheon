@@ -100,7 +100,7 @@ impl LinearConstraints {
         // are judged by angle rather than row scale.
         let mut unit_rows: Vec<Vec<f64>> = Vec::with_capacity(q);
         for (i, row) in self.matrix.iter().enumerate() {
-            let norm = row.iter().map(|v| v * v).sum::<f64>().sqrt();
+            let norm = euclid_norm(row);
             if !(norm > 0.0 && norm.is_finite()) {
                 no.refuse(format!(
                     "{kind}: constraints matrix row {i} is all zeros (or overflows its norm). \
@@ -122,6 +122,24 @@ impl LinearConstraints {
         }
         no.finish()
     }
+}
+
+/// The Euclidean norm of finite `v`: the plain root of the sum of squares
+/// wherever that is a normal number above `2^-500`, so ordinary rows keep
+/// their bits; otherwise scaled by the largest entry before any square, so
+/// a row whose norm is finite is not refused because its square is not
+/// (`[1e200, 1e200]`, `[1e-200, 1e-200]`; review 584, P6-9).
+fn euclid_norm(v: &[f64]) -> f64 {
+    const FLOOR: f64 = 3.054936363499605e-151; // 2^-500
+    let plain = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    if plain.is_finite() && plain >= FLOOR {
+        return plain;
+    }
+    let m = v.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+    if m == 0.0 || !m.is_finite() {
+        return plain;
+    }
+    m * v.iter().map(|x| (x / m) * (x / m)).sum::<f64>().sqrt()
 }
 
 /// Row rank of a `q × k` matrix whose rows already have unit Euclidean norm,
@@ -406,7 +424,7 @@ fn orthonormalize_whitened(
         if !col.iter().all(|x| x.is_finite()) {
             return None;
         }
-        let norm = col.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let norm = euclid_norm(col);
         if !(norm > 0.0 && norm.is_finite()) {
             return None;
         }
@@ -617,6 +635,30 @@ mod tests {
             rhs: vec![1.0, 0.25],
         };
         assert!(ok.validate("ewridge", 3).is_ok());
+        // Review 584, P6-9: a row is one constraint at any scale, so its
+        // norm is finite where its square is not; both sides of the floor.
+        for scale in [1e200, 1e-200, 1e-150, 1e150, 1.0] {
+            let lc = LinearConstraints {
+                matrix: vec![vec![scale, scale, 0.0], vec![0.0, scale, -scale]],
+                rhs: vec![scale, 0.0],
+            };
+            assert!(lc.validate("ewridge", 3).is_ok(), "{scale}");
+            let dep = LinearConstraints {
+                matrix: vec![vec![scale, scale, 0.0], vec![2.0 * scale, 2.0 * scale, 0.0]],
+                rhs: vec![scale, 0.0],
+            };
+            assert!(dep.validate("ewridge", 3).is_err(), "{scale}");
+        }
+        assert_eq!(euclid_norm(&[3.0, 4.0]), 5.0);
+        // The scaled form rounds twice more: within 2 ulps.
+        for (v, want) in [([3e200, 4e200], 5e200), ([3e-200, 4e-200], 5e-200)] {
+            let got = euclid_norm(&v);
+            assert!(
+                (got - want).abs() <= 2.0 * f64::EPSILON * want,
+                "{got} {want}"
+            );
+        }
+        assert_eq!(euclid_norm(&[0.0, 0.0]), 0.0);
     }
 
     #[test]
