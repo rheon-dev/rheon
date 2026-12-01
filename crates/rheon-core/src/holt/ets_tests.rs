@@ -441,10 +441,7 @@ fn the_heuristic_start_holds_its_rows_and_no_more() {
         let mut held = 0;
         let mut i = 0;
         while held < need {
-            // A null among a season's held rows breaks the one-a-bucket
-            // run the definition reads (and the start holds on until it has
-            // one), so only the form without a season is given one here.
-            let null = season == HoltSeason::None && i % 5 == 4;
+            let null = i % 5 == 4;
             let y = (!null).then(|| 20.0 + 0.1 * i as f64 + lcg(&mut s));
             assert!(model.starting(), "row {i}: still holding");
             let pred = model

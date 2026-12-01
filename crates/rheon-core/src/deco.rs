@@ -896,6 +896,9 @@ impl Deco {
         } else {
             f64::NAN
         };
+        // A density read from a level that is withheld is withheld with it.
+        let gated = self.rho_w.iter().any(|&w| w < self.cfg.min_weight);
+        let loglik = if gated { f64::NAN } else { loglik };
         out.clear();
         out.extend_from_slice(u);
         // Each level gated on its own weight, the rows it has learned from

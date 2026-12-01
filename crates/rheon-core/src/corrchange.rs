@@ -1516,6 +1516,7 @@ impl CorrChange {
     /// of `ξ_t = x̃_t ỹ_t − (ρ̂/2)(x̃_t² + ỹ_t²)`, the rows centred at the
     /// span's means and scaled by its standard deviations (the module docs
     /// derive it from the five raw moments).
+    #[cfg(test)]
     fn long_run_sd<R: AsRef<[f64]>>(rows: &[R], a: usize, b: usize, gamma: usize) -> f64 {
         let mut buf = Vec::new();
         if Self::influence_into(rows, a, b, false, &mut buf) {
@@ -3112,9 +3113,12 @@ impl crate::OnlineModel for CorrChange {
                     });
                     if (self.perm_crit.is_none() && !self.perm_drawn) || self.redraw_due() || far {
                         self.perm_crit = self.permutation_crit(n1);
-                        self.perm_counts = key
-                            .map(|_| [n1 as u64, n2 as u64])
-                            .filter(|_| self.perm_crit.is_some());
+                        // The counts drawn at, kept for a draw with no value
+                        // too: windows far from them (a gap's transient,
+                        // with fewer than two rows in one) are drawn again
+                        // as they fill, where a valueless draw held nothing
+                        // until the cadence came due.
+                        self.perm_counts = key.map(|_| [n1 as u64, n2 as u64]);
                         self.perm_drawn = true;
                         self.since_perm = 0;
                         if let Some(s) = self.since_draw.as_mut() {
@@ -3192,6 +3196,9 @@ impl crate::OnlineModel for CorrChange {
         match &s.model {
             crate::ModelState::CorrChange(m) => {
                 let mut m = (**m).clone();
+                // A value in force was drawn: a state saved before the flag
+                // was kept carries it so.
+                m.perm_drawn |= m.perm_crit.is_some();
                 // First, so nothing below is read from a cfg `new` refuses:
                 // the sequential critical value is solved from it.
                 crate::model::check_cfg("corrchange", m.cfg.validate())?;

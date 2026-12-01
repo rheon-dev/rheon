@@ -134,8 +134,8 @@ def holt(
         statsmodels fits it against the row index, a trend per row. Its
         moving average and phase means are over a season of rows, which is
         a season of the clock only at one row a bucket: with a season the
-        start holds on, its oldest row going, until its held rows are one a
-        bucket. As statsmodels', the line is fitted to the moving average,
+        start holds on, its oldest row going, while two held rows share a
+        bucket (a bucket with no row, a null target, is passed over). As statsmodels', the line is fitted to the moving average,
         whose first value sits ``⌊m/2⌋`` rows in, so its level reads
         ``⌊m/2⌋`` buckets of trend high. With several targets the reason
         can stand beside a fitted target's prediction while another still

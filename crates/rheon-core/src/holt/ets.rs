@@ -770,15 +770,17 @@ impl Holt {
         let m = self.cfg.season_periods;
         // The definition's moving average and phase means are over a
         // season of rows, which is a season of the clock only where the
-        // held rows are one a bucket, each the phase after the last. Where
-        // they are not (several rows a bucket, or a bucket skipped), the
-        // start holds on, the oldest row going, until they are.
+        // held rows are one a bucket. Where two held rows share a bucket
+        // (several rows a bucket), the start holds on, the oldest row
+        // going, until they do not. A bucket with no row (a null target)
+        // is passed over, as the definition, which has no missing values,
+        // would read the rows given it.
         let one_a_bucket = self.cfg.season == HoltSeason::None
             || held
-                .phase
-                .iter()
-                .enumerate()
-                .all(|(i, &p)| p as usize == (held.phase[0] as usize + i) % m.max(1));
+                .at
+                .windows(2)
+                .zip(held.phase.windows(2))
+                .all(|(c, p)| p[0] != p[1] || c[1] - c[0] >= self.cfg.span());
         let (level, trend, season) = heuristic(
             &held.y,
             &held.phase,
