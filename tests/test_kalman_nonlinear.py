@@ -104,6 +104,148 @@ def phi_scalar(d: float, revert_hl: float | None) -> float:
     return float(2.0 ** (-d / revert_hl))
 
 
+def link_of(link: str, mu: float, var_power: float = 1.5) -> float:
+    if link == "log":
+        return float(math.log(mu))
+    if link == "logit":
+        return float(math.log(mu / (1.0 - mu)))
+    if link == "inverse":
+        return float(1.0 / mu)
+    if link == "power":
+        return float(mu ** (1.0 - var_power))
+    raise ValueError(link)
+
+
+def start_mean(family: str, link: str, y: float, w: float) -> float | None:
+    """The mean a target's first observation starts its level at: ``y``
+    inside the link's domain; for a zero count the Jeffreys posterior mean
+    of a Poisson rate given it, ``1 / (2 w)``, and for an outcome of 0 or 1
+    the Jeffreys posterior mean of a proportion, ``(w y + 1/2) / (w + 1)``;
+    none for a Gaussian target outside the log or logit link's domain."""
+    if family in ("poisson", "tweedie"):
+        return y if y > 0.0 else 0.5 / w
+    if family == "binomial":
+        return y if 0.0 < y < 1.0 else (w * y + 0.5) / (w + 1.0)
+    if family == "gaussian" and link == "log" and y <= 0.0:
+        return None
+    if family == "gaussian" and link == "logit" and not 0.0 < y < 1.0:
+        return None
+    return y
+
+
+def start_level(
+    b: np.ndarray,
+    P: np.ndarray,
+    z: np.ndarray,
+    y: float,
+    w: float,
+    *,
+    family: str,
+    link: str,
+    var_power: float,
+    r_scale: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The level's start on a target's first observation, from its
+    definition: the diffuse intercept's limit through the link. The index is
+    set to ``g(mu_0)`` at the slopes' prior, and the intercept takes the
+    variance of that reading, ``R / m ** 2``, beside the slopes'
+    ``z' P z``; ``P`` holds the intercept's row and column at 0 before it."""
+    mu0 = start_mean(family, link, y, w)
+    assert mu0 is not None
+    m0 = inv_link_deriv_of(link, mu0, var_power)
+    r0 = r_scale * var_of(family, mu0, var_power) / w / (m0 * m0)
+    pz = P @ z
+    b = b.copy()
+    b[0] += link_of(link, mu0, var_power) - float(z @ b)
+    P = P.copy()
+    P[0, 0] = float(z @ pz) + r0
+    P[0, 1:] = -pz[1:]
+    P[1:, 0] = -pz[1:]
+    return b, P
+
+
+def deviance_of(family: str, y: float, mu: float, var_power: float = 1.5) -> float:
+    """The unit deviance ``d(y, mu)``, statsmodels' (the Gaussian's ``(y -
+    mu) ** 2``)."""
+    import statsmodels.api as sm
+
+    fam = {
+        "poisson": sm.families.Poisson(),
+        "binomial": sm.families.Binomial(),
+        "gamma": sm.families.Gamma(),
+        "tweedie": sm.families.Tweedie(var_power=var_power, eql=False),
+    }.get(family)
+    if fam is None:
+        return (y - mu) ** 2
+    return float(fam.deviance(np.array([y]), np.array([mu])))
+
+
+def iterated_update(
+    ekf: ExtendedKalmanFilter,
+    z: np.ndarray,
+    y: float,
+    w: float,
+    *,
+    family: str,
+    link: str,
+    var_power: float,
+    r_scale: float,
+) -> None:
+    """The iterated EKF on filterpy's update: from the prior ``(x⁻, P⁻)``,
+    each pass linearizes at the last pass's point ``x_i`` -- ``H = m_i z``,
+    ``h(x⁻) = mu_i + m_i z' (x⁻ - x_i)``, ``R = phi V(mu_i) / w`` -- and its
+    posterior is the next point, halved back toward ``x_i`` while it leaves
+    the link's domain or raises the row's objective ``f(delta) = delta ** 2 /
+    (2 v) + w d(y, mu) / (2 phi)`` (statsmodels' unit deviance ``d``), until
+    the index stops moving: the mode of the row's posterior along ``P⁻ z``,
+    which the path to it does not move. Its first pass is the extended
+    step."""
+    x_prior, P_prior = ekf.x.copy(), ekf.P.copy()
+    eta_prior = float(z @ x_prior)
+    v = float(z @ P_prior @ z)
+
+    def inside(eta: float) -> bool:
+        return eta > 0.0 if link in ("inverse", "power") else True
+
+    def f_at(d: float) -> float:
+        mu_d = mean_of(link, eta_prior + d, var_power)
+        return d * d / (2.0 * v) + w * deviance_of(family, y, mu_d, var_power) / (2.0 * r_scale)
+
+    x_lin = x_prior.copy()
+    for _ in range(2000):
+        eta = float(z @ x_lin)
+        mu = mean_of(link, eta, var_power)
+        m = inv_link_deriv_of(link, mu, var_power)
+        r = r_scale * var_of(family, mu, var_power) / w
+        ekf.x, ekf.P = x_prior.copy(), P_prior.copy()
+
+        def h_jac(_x: np.ndarray, _z: np.ndarray = z, _m: float = m) -> np.ndarray:
+            return (_m * _z)[None, :]
+
+        def h_x(
+            _x: np.ndarray, _mu: float = mu, _m: float = m, _z: np.ndarray = z, _l=x_lin
+        ) -> np.ndarray:
+            return np.array([_mu + _m * float(_z @ (_x - _l))])
+
+        ekf.update(np.array([y]), HJacobian=h_jac, Hx=h_x, R=np.array([[r]]))
+        x_full = ekf.x.copy()
+        d_cur, d_full = eta - eta_prior, float(z @ x_full) - eta_prior
+        f_cur, t = f_at(d_cur), 1.0
+        while True:
+            d_new = d_cur + t * (d_full - d_cur)
+            if inside(eta_prior + d_new) and f_at(d_new) <= f_cur + 1e-13 * (1.0 + abs(f_cur)):
+                break
+            t *= 0.5
+        x_new = x_lin + t * (x_full - x_lin)
+        moved = abs(float(z @ (x_new - x_lin)))
+        x_lin = x_new
+        if moved <= 0.0:
+            break
+    # The posterior read at the mode: the last pass's covariance, its point
+    # the mode to the doubles' rounding.
+    ekf.x = x_lin
+
+
 # --- synthetic streams ------------------------------------------------------
 
 
@@ -225,15 +367,19 @@ def run_filterpy_ekf(
     dispersion: float = 1.0,
     obs_var: float | None = None,
     revert_hl: float | None = None,
+    coef_prior: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
     n, k_feat = X.shape
     k = k_feat + 1
     Z = np.column_stack([np.ones(n), X])
     ekf = ExtendedKalmanFilter(dim_x=k, dim_z=1)
     ekf.x = np.zeros(k)
-    if link in ("inverse", "power"):
-        ekf.x[0] = 1.0
+    if coef_prior is not None:
+        ekf.x[1:] = coef_prior[1:]
+    # The intercept's prior is diffuse: its row and column 0 until the
+    # first observation starts the level.
     ekf.P = np.eye(k) * p0
+    ekf.P[0, 0] = 0.0
     r_scale = obs_var if family == "gaussian" else dispersion
     assert r_scale is not None
 
@@ -254,20 +400,12 @@ def run_filterpy_ekf(
         Qs[i] = ekf.Q.copy()
         ekf.predict()
         zi = Z[i]
-        eta = float(zi @ ekf.x)
-        mu = mean_of(link, eta, var_power)
-        if i >= 1:
-            preds[i] = mu
-        m_jac = inv_link_deriv_of(link, mu, var_power)
-        r_eff = (r_scale * var_of(family, mu, var_power)) / float(w[i])
-
-        def h_jac(_x: np.ndarray, _zi: np.ndarray = zi, _m: float = m_jac) -> np.ndarray:
-            return (_m * _zi)[None, :]
-
-        def h_x(_x: np.ndarray, _mu: float = mu) -> np.ndarray:
-            return np.array([_mu])
-
-        ekf.update(np.array([y[i]]), HJacobian=h_jac, Hx=h_x, R=np.array([[r_eff]]))
+        fam = {"family": family, "link": link, "var_power": var_power, "r_scale": r_scale}
+        if i == 0:
+            ekf.x, ekf.P = start_level(ekf.x, ekf.P, zi, float(y[i]), float(w[i]), **fam)
+        else:
+            preds[i] = mean_of(link, float(zi @ ekf.x), var_power)
+            iterated_update(ekf, zi, float(y[i]), float(w[i]), **fam)
         ekf.P = 0.5 * (ekf.P + ekf.P.T)
         coefs[i] = ekf.x
         Ps[i] = ekf.P
@@ -319,6 +457,7 @@ def run_filterpy_ukf(
     dispersion: float = 1.0,
     obs_var: float | None = None,
     revert_hl: float | None = None,
+    coef_prior: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
     n, k_feat = X.shape
     k = k_feat + 1
@@ -339,13 +478,16 @@ def run_filterpy_ukf(
         return np.array([mean_of(link, float(z_holder[0] @ x), var_power)])
 
     ukf = UnscentedKalmanFilter(dim_x=k, dim_z=1, dt=1.0, hx=hx, fx=fx, points=pts)
+    ekf = ExtendedKalmanFilter(dim_x=k, dim_z=1)
     b = np.zeros(k)
-    if link in ("inverse", "power"):
-        b[0] = 1.0
-    is_gauss_id = family == "gaussian" and link == "identity"
+    if coef_prior is not None:
+        b[1:] = coef_prior[1:]
     r_scale = obs_var if family == "gaussian" else dispersion
     assert r_scale is not None
-    P = np.eye(k) * (p0 * obs_var if is_gauss_id else p0)
+    # The intercept's prior is diffuse until the first observation.
+    P = np.eye(k) * p0
+    P[0, 0] = 0.0
+    fam = {"family": family, "link": link, "var_power": var_power, "r_scale": r_scale}
 
     preds = np.full(n, np.nan)
     coefs = np.empty((n, k))
@@ -367,6 +509,12 @@ def run_filterpy_ukf(
         P_minus = 0.5 * (P_minus + P_minus.T)
         z_holder[0] = Z[i]
 
+        if i == 0:
+            b, P = start_level(b_minus, P_minus, Z[i], float(y[i]), float(w[i]), **fam)
+            coefs[i] = b
+            Ps[i] = P
+            ses[i] = np.sqrt(np.diag(P))
+            continue
         # Hand filterpy the exact linear prior `(b⁻, P⁻)` and its sigma points
         # so the test is invariant across filterpy 1.4.5 and 2.x.
         ukf.x = b_minus.copy()
@@ -385,8 +533,34 @@ def run_filterpy_ukf(
             v_bar = var_of(family, mu0, var_power)
         r_eff = (r_scale * v_bar) / float(w[i])
         ukf.update(np.array([y[i]]), R=np.array([[r_eff]]))
-        b = ukf.x.copy()
-        P = 0.5 * (ukf.P + ukf.P.T)
+        # The unscented step stands where the row's own posterior along
+        # `P⁻ z` finds its index no less likely than the prior's; else the
+        # row takes the iterated step from the same prior.
+        zi = Z[i]
+        v = float(zi @ P_minus @ zi)
+        eta0 = float(zi @ b_minus)
+        delta = float(zi @ ukf.x) - eta0
+
+        def f_at(
+            d: float,
+            _yi: float = float(y[i]),
+            _wi: float = float(w[i]),
+            _eta: float = eta0,
+            _v: float = v,
+        ) -> float:
+            mu_d = mean_of(link, _eta + d, var_power)
+            return d * d / (2.0 * _v) + _wi * deviance_of(family, _yi, mu_d, var_power) / (
+                2.0 * r_scale
+            )
+
+        if f_at(delta) <= f_at(0.0):
+            b = ukf.x.copy()
+            P = 0.5 * (ukf.P + ukf.P.T)
+        else:
+            ekf.x, ekf.P = b_minus.copy(), P_minus.copy()
+            iterated_update(ekf, zi, float(y[i]), float(w[i]), **fam)
+            b = ekf.x.copy()
+            P = 0.5 * (ekf.P + ekf.P.T)
         coefs[i] = b
         Ps[i] = P
         ses[i] = np.sqrt(np.diag(P))
@@ -679,15 +853,21 @@ def test_smooth_lag_ekf_and_ukf_match_filterpy_rts_smoother(flt, ukf_rule):
 
 
 def _exact_grid_binomial(
-    X: np.ndarray, y: np.ndarray, q: float, p0: float, n_grid: int = 81
+    X: np.ndarray, y: np.ndarray, q: float, m0: np.ndarray, c0: np.ndarray, n_grid: int = 241
 ) -> tuple[np.ndarray, np.ndarray]:
     """Exact 2D grid Bayes filter for ``k = 2`` (intercept + 1 slope) binomial
-    logit with random walk ``Q = q I`` and prior ``N(0, p0 I)``."""
-    lim = 3.5
+    logit with random walk ``Q = q I``, from the posterior ``N(m0, c0)`` after
+    row 0: the filters' start, the level's diffuse prior read through the
+    link on the first observation, which has no exact posterior of its own
+    (one 0/1 outcome under a flat prior on the intercept is not
+    integrable). Rows 1 on are the exact filter's."""
+    lim = 8.0
     axis = np.linspace(-lim, lim, n_grid)
     h = axis[1] - axis[0]
     B0, B1 = np.meshgrid(axis, axis, indexing="ij")
-    log_p = -0.5 * (B0 * B0 + B1 * B1) / p0
+    ci = np.linalg.inv(c0)
+    d0, d1 = B0 - m0[0], B1 - m0[1]
+    log_p = -0.5 * (ci[0, 0] * d0 * d0 + 2.0 * ci[0, 1] * d0 * d1 + ci[1, 1] * d1 * d1)
     log_p -= np.max(log_p)
     prob = np.exp(log_p)
     prob /= np.sum(prob)
@@ -703,8 +883,10 @@ def _exact_grid_binomial(
 
     means = np.empty((len(y), 2))
     stds = np.empty((len(y), 2))
-    for i in range(len(y)):
-        if i > 0 and kern is not None:
+    means[0] = m0
+    stds[0] = np.sqrt(np.diag(c0))
+    for i in range(1, len(y)):
+        if kern is not None:
             # Separable 2D convolution
             tmp = np.apply_along_axis(lambda v: np.convolve(v, kern, mode="same"), 0, prob)
             prob = np.apply_along_axis(lambda v: np.convolve(v, kern, mode="same"), 1, tmp)
@@ -714,11 +896,11 @@ def _exact_grid_binomial(
         lik = p_y1 if y[i] > 0.5 else (1.0 - p_y1)
         prob = prob * lik
         prob /= np.sum(prob)
-        m0 = float(np.sum(prob * B0))
-        m1 = float(np.sum(prob * B1))
-        v0 = float(np.sum(prob * (B0 - m0) ** 2))
-        v1 = float(np.sum(prob * (B1 - m1) ** 2))
-        means[i] = [m0, m1]
+        mm0 = float(np.sum(prob * B0))
+        mm1 = float(np.sum(prob * B1))
+        v0 = float(np.sum(prob * (B0 - mm0) ** 2))
+        v1 = float(np.sum(prob * (B1 - mm1) ** 2))
+        means[i] = [mm0, mm1]
         stds[i] = [math.sqrt(max(v0, 1e-18)), math.sqrt(max(v1, 1e-18))]
     return means, stds
 
@@ -735,18 +917,35 @@ def test_scalar_index_matches_exact_grid_and_is_feature_order_invariant():
     t = np.arange(n, dtype=float)
     w = np.ones(n)
 
-    exact_m, exact_s = _exact_grid_binomial(X, y, q=1e-4, p0=1.0)
+    z0 = np.array([1.0, X[0, 0]])
+    m0, c0 = start_level(
+        np.zeros(2),
+        np.diag([0.0, 1.0]),
+        z0,
+        float(y[0]),
+        1.0,
+        family="binomial",
+        link="logit",
+        var_power=1.5,
+        r_scale=1.0,
+    )
+    exact_m, exact_s = _exact_grid_binomial(X, y, q=1e-4, m0=m0, c0=c0)
     sc = run_rheon(
         X, y, t, w, family="binomial", filter="ukf", ukf_rule="scalar_index", q=[1e-4, 1e-4], p0=1.0
     )
     mw = run_rheon(
         X, y, t, w, family="binomial", filter="ukf", ukf_rule="merwe", q=[1e-4, 1e-4], p0=1.0
     )
-    z_sc = float(np.max(np.abs(sc["coef"] - exact_m) / exact_s))
-    z_mw = float(np.max(np.abs(mw["coef"] - exact_m) / exact_s))
-    assert z_sc < 0.15
-    assert z_mw < 0.25
-    assert z_sc < z_mw
+    # Each row's coefficients in units of the exact posterior's spread. From
+    # the start's wide level, a Gaussian filter's worst row is half a spread
+    # off the exact posterior (measured 0.46 and 0.41 at the fourth to sixth
+    # rows, after which scalar_index is the closer), and scalar_index is the
+    # closer over the stream.
+    z_sc = np.max(np.abs(sc["coef"] - exact_m) / exact_s, axis=1)
+    z_mw = np.max(np.abs(mw["coef"] - exact_m) / exact_s, axis=1)
+    assert float(np.max(z_sc)) < 0.5
+    assert float(np.max(z_mw)) < 0.5
+    assert float(np.mean(z_sc)) < 0.6 * float(np.mean(z_mw))
 
     # Feature-order invariance at k = 20 on Poisson: reversing feature order
     # leaves scalar_index predictions invariant to machine epsilon.
@@ -767,6 +966,74 @@ def test_scalar_index_matches_exact_grid_and_is_feature_order_invariant():
         p0=0.5,
     )
     assert max_rel(fwd["pred"][1:], rev["pred"][1:]) < 1e-13
+
+
+# --- 6b. Targets far from a mean of 1, from the default start ---------------
+
+
+@pytest.mark.filterwarnings("ignore:The InversePower link function does not respect")
+@pytest.mark.parametrize("flt", ["ekf", "ukf"])
+@pytest.mark.parametrize(
+    ("family", "link", "level", "dispersion"),
+    [
+        ("poisson", "log", 50.0, None),
+        ("poisson", "log", 1000.0, None),
+        ("gamma", "log", 100.0, 0.5),
+        ("gamma", "inverse", 5.0, 0.5),
+    ],
+)
+def test_far_targets_from_the_default_start_reach_statsmodels_glm(
+    flt, family, link, level, dispersion
+):
+    """Counts of mean 50 and 1,000, Gamma amounts of mean 100 and the
+    inverse link at mean 5, from the default start (review 584, M1-1 and
+    M1-5): the single linearized step from a start of 0 (1 under the inverse
+    link) put the first count of mean 50 at 4.4e10, held a mean of 1,000 at
+    the clip's 1.07e13 for 497 rows, and left 884 of 1,000 inverse-link
+    streams dead. Now every row after the first is predicted, and on a
+    static truth (no drift) the filter's coefficients after 2,000 rows are
+    statsmodels' GLM maximum-likelihood fit on the same rows to within a
+    fifth of its standard errors: a sequential Laplace posterior, whose
+    linearization at each row's mode leaves a bias of order `1/n` on a link
+    that is not canonical (the Gamma's log, 0.10 of a standard error)."""
+    import statsmodels.api as sm
+
+    rng = np.random.default_rng([584, int(level)])
+    n = 2000
+    x = rng.normal(0.0, 1.0, n)
+    if link == "inverse":
+        eta = 1.0 / level + 0.02 * x
+        mu = 1.0 / eta
+    else:
+        eta = math.log(level) + 0.1 * x
+        mu = np.exp(eta)
+    if family == "poisson":
+        y = rng.poisson(mu).astype(float)
+    else:
+        shape = 1.0 / dispersion
+        y = rng.gamma(shape, mu / shape)
+    t = np.arange(n, dtype=float)
+    w = np.ones(n)
+    kw: dict[str, object] = {"family": family, "link": link, "filter": flt, "q": [0.0, 0.0]}
+    if dispersion is not None:
+        kw["dispersion"] = dispersion
+    # The slope's prior at the index's own scale: `eta` is 0.2 under the
+    # inverse link, where a prior slope of 1 a deviation would put the
+    # index below 0, with no mean, at a feature two deviations out.
+    p0 = 1e-2 if link == "inverse" else 1.0
+    got = run_rheon(x[:, None], y, t, w, p0=p0, **kw)
+    assert np.isnan(got["pred"][0])
+    assert np.all(np.isfinite(got["pred"][1:])) and np.all(got["pred"][1:] > 0.0)
+
+    sm_link = sm.families.links.InversePower() if link == "inverse" else sm.families.links.Log()
+    fam = (
+        sm.families.Poisson(link=sm_link)
+        if family == "poisson"
+        else sm.families.Gamma(link=sm_link)
+    )
+    fit = sm.GLM(y, sm.add_constant(x), family=fam).fit(scale=dispersion or 1.0)
+    gap = np.abs(got["coef"][-1] - fit.params) / fit.bse
+    assert np.all(gap < 0.2), (gap, got["coef"][-1], fit.params)
 
 
 # --- 7. Stream contracts: OOS, zero-weight, chunk invariance, state I/O -----

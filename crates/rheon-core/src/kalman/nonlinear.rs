@@ -1249,8 +1249,9 @@ impl Kalman {
     ///
     /// by Fisher scoring, `δ ← δ − f'(δ) / F(δ)` with `F = 1/v + w m² / (φ
     /// V)`, a backtracking line search that never leaves the link's domain
-    /// (the likelihood is `−∞` outside it) and stops where the Newton
-    /// decrement `f'² / F` is below what `f`'s rounding resolves, or no step
+    /// (the likelihood is `−∞` outside it), taking the whole step where the
+    /// Newton decrement `f'² / F` is below what `f`'s rounding resolves,
+    /// and stops where the step reaches the index's rounding or no step
     /// decreases `f` in the doubles. Its first step from `δ = 0` is the
     /// extended Kalman filter's; iterated, it is the iterated EKF, whose
     /// mode the link's curvature does not move off. From an index with no
@@ -1309,15 +1310,20 @@ impl Kalman {
             }
             // Backtracking from the whole step: sufficient decrease, or,
             // where the decrement is below `f`'s rounding, the whole step
-            // that does not raise `f` past it (quadratic convergence there
-            // settles `δ` to its last digits).
+            // inside the domain, `f` no longer able to judge it (a unit
+            // deviance's terms cancel to a few ulps of their size, past `f`'s
+            // own rounding). Fisher scoring is Newton's
+            // method only on a canonical link and converges linearly on
+            // another, so `δ` is settled by its step reaching the rounding
+            // floor, not by `f`'s: a decrement at `f`'s rounding leaves `δ`
+            // about `√u` off.
             let near = decrement <= floor(f);
             let mut t = 1.0;
             let mut moved = false;
             while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {
                 let cand = delta + t * step;
                 if let Some(fc) = f_at(cand)
-                    && (fc <= f - 1e-4 * t * decrement || (near && t == 1.0 && fc <= f + floor(f)))
+                    && (fc <= f - 1e-4 * t * decrement || near)
                 {
                     delta = cand;
                     f = fc;
@@ -1329,7 +1335,7 @@ impl Kalman {
                 }
                 t *= 0.5;
             }
-            if !moved || near {
+            if !moved {
                 break;
             }
         }
