@@ -1052,6 +1052,12 @@ fn no_platform_math_library_is_called() {
         ("math.rs", include_str!("math.rs")),
         ("optim.rs", include_str!("optim.rs")),
         ("series.rs", include_str!("series.rs")),
+        ("horizons.rs", include_str!("horizons.rs")),
+        // `dist`'s `ln Γ`, `ψ` and the trigamma difference of the t's
+        // expected information, which a start's gate reads (review 584,
+        // M3-12)
+        ("special.rs", include_str!("../special.rs")),
+        ("special/gamma.rs", include_str!("../special/gamma.rs")),
     ];
     let platform = [
         ".ln(", ".ln_1p(", ".log(", ".log2(", ".log10(", ".exp(", ".exp2(", ".exp_m1(", ".powf(",
@@ -1059,12 +1065,27 @@ fn no_platform_math_library_is_called() {
         ".atan(", ".atan2(", ".cbrt(", ".hypot(", "f64::ln", "f64::exp", "f64::pow",
     ];
     for (name, src) in files {
-        // the library's code: each file's own tests come after this mark
-        let code = src.split("#[cfg(test)]").next().unwrap();
+        // the library's code: each file's own tests come after this mark,
+        // once the one-line declarations of test modules kept in files of
+        // their own are set aside
+        let mut kept = String::new();
+        let mut lines = src.lines().peekable();
+        while let Some(line) = lines.next() {
+            let declared = lines
+                .peek()
+                .is_some_and(|next| next.trim_start().starts_with("mod ") && next.ends_with(';'));
+            if line.trim() == "#[cfg(test)]" && declared {
+                lines.next();
+                continue;
+            }
+            kept.push_str(line);
+            kept.push('\n');
+        }
+        let code = kept.split("#[cfg(test)]").next().unwrap();
         for call in platform {
             assert!(
                 !code.contains(call),
-                "{name} calls `{call}`: route it through `garch::math`"
+                "{name} calls `{call}`: route it through `garch::math` or `libm`"
             );
         }
     }
