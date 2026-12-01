@@ -938,3 +938,16 @@ def test_gap_cuts_with_groups_and_weights_are_polars_construction(seed: int, kee
             )
             rest = run(df.slice(after), load_state=path, **kw)
             assert_frame_equal(pl.concat([head, rest]), got)
+
+
+def test_an_aggregate_named_as_the_group_or_of_a_missing_column_is_named() -> None:
+    """P4b-21: an aggregate named as the ``group`` column, and an aggregation
+    over a column the frame lacks, are refused in this library's words, not
+    with Polars' duplicate-name or column error from inside the plan."""
+    df = pl.DataFrame({"t": [0, 1], "g": ["a", "a"], "x": [1.0, 2.0]})
+    with pytest.raises(ValueError, match="group column"):
+        run(df, kind="count", threshold=2, group="g", g=pl.col("x").last())
+    with pytest.raises(ColumnNotFoundError, match="'y'"):
+        run(df, kind="count", threshold=2, m=pl.col("y").last())
+    with pytest.raises(ColumnNotFoundError, match="'y'"):
+        run(df, kind="count", threshold=2, m=(pl.col("x") * pl.col("y")).sum())

@@ -384,6 +384,37 @@ def test_constraints_validation_refusals():
         rg.solve(g, constraints=([[1.0, 2.0, 0.0], [2.0, 4.0, 0.0]], [1.0, 2.0]))
 
 
+def test_gram_solve_constraints_on_a_feature_subset_is_the_kkt_solve():
+    """Review 584, P6-15: ``constraints`` beside ``features=`` (a subset of
+    the Gram's columns) and a ridge grid, held to the KKT system of the
+    constrained least squares on the rows themselves (numpy's LU, no
+    arithmetic shared with the Gram's Cholesky)."""
+    df = _linear_frame(21, n=300, k=3)
+    spec = rp.spec.ewridge("m", targets=["y"], features=["x0", "x1", "x2"], half_life=float("inf"))
+    bank = rp.ModelBank([spec])
+    bank.fit(df)
+    g = bank.gram("m")[0]
+    x = df.select("x0", "x2").to_numpy()
+    y = df["y"].to_numpy()
+    r_mat = np.array([[1.0, 2.0]])
+    rhs = np.array([0.5])
+    a = np.column_stack([np.ones(len(y)), x])
+    kkt = np.zeros((4, 4))
+    kkt[:3, :3] = a.T @ a
+    kkt[3, 1:] = r_mat[0]
+    kkt[1:3, 3] = r_mat[0]
+    want = np.linalg.solve(kkt, np.concatenate([a.T @ y, rhs]))[:3]
+    got = rg.solve(g, ridge=[0.0, 0.0], features=["x0", "x2"], constraints=(r_mat, rhs))
+    assert g["columns"][1:] == ["x0", "x1", "x2"]
+    for beta in got:
+        # Over all the Gram's columns, the intercept first, x1 left out at 0.
+        coef = np.asarray(beta, dtype=float)
+        assert coef[2] == 0.0
+        kept = coef[[0, 1, 3]]
+        np.testing.assert_allclose(kept[1:] @ r_mat[0], rhs[0], atol=1e-12)
+        np.testing.assert_allclose(kept, want, rtol=1e-9, atol=1e-10)
+
+
 _ONE_RULE_CASES = [
     # (R, r): rows a hair apart are independent to a spec, and so to the solve.
     ([[1.0, 1.0, 0.0], [1.0, 1.0, 1e-15]], [1.0, 1.0]),

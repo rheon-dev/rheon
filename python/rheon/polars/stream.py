@@ -1556,6 +1556,22 @@ def bars(
             f"{type(threshold).__name__}. Give a number, such as threshold=500, or a column."
         )
     outer, aggs, inputs, texts = _bar_aggregates(aggregates, _BAR_HIDDEN)
+    if group is not None and group in aggregates:
+        raise ValueError(
+            f"{who}: an aggregate is named {group!r}, which the group column takes in the "
+            "output. Name it otherwise."
+        )
+    # Each aggregation's input columns, named here in this library's words
+    # rather than by Polars' error from inside the plan.
+    read = [a["column"] for a in aggs if a["column"] and not a["column"].startswith(_BAR_HIDDEN)]
+    for e in inputs.values():
+        read += e.meta.root_names()
+    for c in read:
+        if c not in in_schema:
+            raise ColumnNotFoundError(
+                f"{who}: an aggregate reads column {c!r}, which the input does not have, only "
+                f"{in_schema.names()}. Aggregate a column of the input."
+            )
     computed.update(inputs)
     call["aggregates"] = ";".join(texts)
     spans: dict[str, Any] = {}
