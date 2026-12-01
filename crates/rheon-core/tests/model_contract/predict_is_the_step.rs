@@ -97,6 +97,16 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
         &m.state().model,
         ModelState::DistFit(d) if d.cfg().family == DistFamily::SkewT
     );
+    // Johnson's SU and the normal inverse Gaussian take the skewed t's
+    // stream too: an exponential's tail, which their families hold, where
+    // the ratio below has a tail past what either takes (their starts'
+    // maxima run to the edges of their shape, and wait).
+    let exponential = skewt
+        || matches!(
+            &m.state().model,
+            ModelState::DistFit(d)
+                if matches!(d.cfg().family, DistFamily::JohnsonSu | DistFamily::Nig)
+        );
     for i in 0..n_rows {
         let x: Vec<f64> = (0..K).map(|_| lcg(&mut s) * 3.0).collect();
         let y: Vec<Option<f64>> = (0..targets)
@@ -116,7 +126,7 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
                 // the normal's, which the few rows a half-life of 20 holds
                 // do only for a heavy one: a normal over an exponential to
                 // the power ¾, of tail index 4/3.
-                if skewt {
+                if exponential {
                     return Some(lin + 3.0 * (-lcg(&mut s).abs().max(1e-300).ln() - 1.0));
                 }
                 if kind == "dist_fit" {

@@ -416,9 +416,10 @@ fn a_fixed_location_is_held() {
 #[test]
 fn a_state_of_the_wrong_shape_is_refused() {
     let mut m = DistFit::new(cfg2(None)).unwrap();
-    for (y, d, w) in stream(100, 6) {
+    for (y, d, w) in stream(400, 6) {
         m.step(&[], &y, d, w);
     }
+    assert!(m.skewt[0].started());
     let mut bad = m.clone();
     bad.skewt.pop();
     assert!(DistFit::restore(&bad.state()).is_err());

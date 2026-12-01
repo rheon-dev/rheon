@@ -283,6 +283,14 @@ impl<const MEAN: bool> Family4 for JsuFamily<MEAN> {
         Self::scipy(phi)
     }
 
+    fn eval_natural(y: f64, natural: &Theta) -> (f64, [f64; 4]) {
+        (log_density(y, natural), scores(y, natural))
+    }
+
+    fn jacobian_at(phi: &Theta) -> [[f64; 4]; 4] {
+        Self::jacobian(phi)
+    }
+
     /// The scores in `φ`: `Jᵀ g` with `J = ∂θ/∂φ`.
     fn eval(y: f64, phi: &Theta) -> Option<(f64, [f64; 4])> {
         let th = Self::scipy(phi);

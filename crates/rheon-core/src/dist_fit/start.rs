@@ -42,9 +42,14 @@
 //! after its safety bound of iterations, waits for the next row, from the
 //! guess again (a few rows' likelihood can run off along a coordinate the
 //! rows do not yet bound) once as many rows have come as the buffer's Kish
-//! size: a try from the guess costs a few hundred passes over the buffer at
-//! most, so a buffer that keeps failing is tried as `garch`'s start is, each
-//! time it has about doubled, and costs a bounded number of passes a row.
+//! size: a try from the guess costs at most a hundred passes over the
+//! buffer (and its halvings), so a buffer that keeps failing is tried as
+//! `garch`'s start is, each time it has about doubled, and costs a bounded
+//! number of passes a row. A
+//! try that reached its maximum but not the precisions below waits the same,
+//! or until the buffer's Kish ratio falls to the one at which that
+//! maximum's precisions would pass (each scales as the ratio), and then goes
+//! on from it.
 //!
 //! **When it is taken.** At a maximum whose own precision answers two
 //! questions. Is the scale pinned: the standard error of `ln scale` (and of
@@ -94,7 +99,7 @@ use super::trusted::{CHI2_95, TRUST_RADIUS2, dot, full, solve, step_in_box};
 pub(super) const START_SE: f64 = 0.25;
 /// A safety bound on one try's iterations: the maximum or a failed halving
 /// stops it first.
-const MAX_ITER: usize = 200;
+const MAX_ITER: usize = 100;
 /// The smallest step a halving tries, `2⁻³⁰`.
 pub(super) const MIN_STEP: f64 = 1.0 / 1_073_741_824.0;
 /// The gain at Kish's count, in nats, under which a try is at its maximum.
@@ -146,6 +151,22 @@ pub(super) trait Likelihood<const N: usize, const P: usize> {
     fn limit_edges(&self) -> Vec<(usize, bool, bool)> {
         Vec::new()
     }
+    /// The weighted log likelihood and score of `rows` (`[y, ω]`) at `θ`;
+    /// `None` where a term is not finite. A family whose stepped
+    /// coordinates map to its own reads the map once here, not a row at a
+    /// time.
+    fn total(&self, rows: &[[f64; 2]], theta: &[f64; N]) -> Option<(f64, [f64; N])> {
+        let mut ll = 0.0;
+        let mut g = [0.0; N];
+        for r in rows {
+            let (l, s) = self.ll_score(r[0], theta)?;
+            ll += r[1] * l;
+            for (gk, sk) in g.iter_mut().zip(&s) {
+                *gk += r[1] * sk;
+            }
+        }
+        (ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))
+    }
 }
 
 /// The rows a start has buffered, and its last try's fit. See the module
@@ -158,9 +179,13 @@ pub(crate) struct Start {
     /// The last try's fit in the stepped coordinates, from which the next
     /// starts; empty before a try.
     pub(super) cand: Vec<f64>,
-    /// The rows still to come before a try from the guess, after one that
-    /// reached no maximum: 0 while none failed.
+    /// The rows still to come before the next try, after one that failed:
+    /// 0 while none has.
     pub(super) wait: u64,
+    /// The Kish ratio at or under which the last try's maximum would have
+    /// met both precisions (0 after a try that reached none): a try from it
+    /// is made as soon as the buffer's falls to it.
+    pub(super) need: f64,
 }
 
 impl Start {
@@ -190,8 +215,8 @@ impl Start {
             .iter()
             .all(|r| r[0].is_finite() && r[1].is_finite() && r[1] >= 0.0)
             && (self.cand.is_empty() || self.cand.len() == n)
-            && (self.cand.is_empty() || self.wait == 0)
             && self.cand.iter().all(|v| v.is_finite())
+            && (0.0..=1.0).contains(&self.need)
     }
 
     /// The weighted median of `|y − c|` over the rows (of `y` itself where
@@ -220,16 +245,7 @@ impl Start {
         lik: &impl Likelihood<N, P>,
         theta: &[f64; N],
     ) -> Option<(f64, [f64; N])> {
-        let mut ll = 0.0;
-        let mut g = [0.0; N];
-        for r in &self.rows {
-            let (l, s) = lik.ll_score(r[0], theta)?;
-            ll += r[1] * l;
-            for (gk, sk) in g.iter_mut().zip(&s) {
-                *gk += r[1] * sk;
-            }
-        }
-        (ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))
+        lik.total(&self.rows, theta)
     }
 
     /// Try the start: the maximum of the buffer's likelihood, and the
@@ -259,7 +275,7 @@ impl Start {
             }
         };
         let warm = self.cand.len() == N;
-        if !warm && self.wait > 0 {
+        if self.wait > 0 && !(warm && kappa <= self.need) {
             return None;
         }
         let mut theta: [f64; N] = if warm {
@@ -274,6 +290,7 @@ impl Start {
         // the next starts from the guess again, once as many rows have come
         // as the buffer's Kish size.
         self.cand.clear();
+        self.need = 0.0;
         self.wait = libm::ceil(1.0 / kappa) as u64;
         let (mut ll, mut g) = self.total(lik, &theta)?;
         let mut at_max = false;
@@ -337,22 +354,29 @@ impl Start {
         if !at_max {
             return None;
         }
-        self.wait = 0;
         self.cand = theta.to_vec();
         let info = lik.info(&theta)?;
         let p = free.iter().filter(|f| **f).count();
-        if !(CHI2_95[p - 1] * kappa <= TRUST_RADIUS2) {
-            return None;
-        }
+        // Each precision scales as the Kish ratio `κ` at a maximum that holds
+        // still, so the ratio at which all would pass is read off this one:
+        // until the buffer's falls to it, or a Kish size of rows has come
+        // (under a decay it may never), a try would fail again.
+        let mut need = TRUST_RADIUS2 / CHI2_95[p - 1];
         let i = full::<N, P>(&info);
         for dir in lik.pinned(&theta) {
             let d: [f64; N] = std::array::from_fn(|k| if free[k] { dir[k] } else { 0.0 });
             let x = solve(&i, &d, free)?;
-            let var = dot(&d, &x) * kappa;
-            if !(var.is_finite() && var <= START_SE * START_SE) {
+            let unit = dot(&d, &x);
+            if !(unit.is_finite() && unit > 0.0) {
                 return None;
             }
+            need = need.min(START_SE * START_SE / unit);
         }
+        if !(kappa <= need) {
+            self.need = need;
+            return None;
+        }
+        self.wait = 0;
         Some((theta, info))
     }
 }

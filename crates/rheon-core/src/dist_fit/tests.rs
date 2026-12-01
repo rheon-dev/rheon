@@ -414,7 +414,8 @@ fn the_johnson_su_family_recovers_its_fit_and_reports_its_shape() {
     assert!((del / 1.5 - 1.0).abs() < 0.1, "δ {del}");
     assert_eq!(m.withheld(0), None);
     let step = m.predict_with(&[], &[Some(0.3)], 1.0);
-    let th = [loc, scale.ln(), gam, del.ln()];
+    let th = m.jsu_natural(0).unwrap();
+    assert_eq!((th[0], libm::exp(th[1])), (loc, scale));
     assert_eq!(m.cfg().slots(), 4 + 2 + 3 + 1);
     assert_eq!(step.pred[2], gam);
     assert_eq!(step.pred[3], del);

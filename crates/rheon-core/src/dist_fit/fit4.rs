@@ -143,6 +143,11 @@ pub(super) trait Family4 {
     /// The log density of `y` at `θ` and its scores, per unit weight; `None`
     /// where a term is not finite.
     fn eval(y: f64, theta: &Theta) -> Option<(f64, [f64; 4])>;
+    /// The log density of `y` and its scores in the family's own
+    /// coordinates `natural(θ)`, and `∂ natural/∂θ` at `θ`: [`Family4::eval`]
+    /// in two parts, so a sum over many rows maps the coordinates once.
+    fn eval_natural(y: f64, natural: &Theta) -> (f64, [f64; 4]);
+    fn jacobian_at(theta: &Theta) -> [[f64; 4]; 4];
     /// The expected information per unit weight at `θ`, packed; `None` where
     /// it is not finite.
     fn info(theta: &Theta) -> Option<Packed>;
@@ -309,6 +314,28 @@ impl<F: Family4> Likelihood<4, 10> for Likelihood4<F> {
 
     fn pinned(&self, _theta: &Theta) -> Vec<[f64; 4]> {
         vec![[0.0, 1.0, 0.0, 0.0]]
+    }
+
+    /// The map to the family's coordinates and its Jacobian read once, the
+    /// scores summed there and taken back by `Jᵀ`: [`Family4::eval`]'s
+    /// arithmetic, a row's map not recomputed.
+    fn total(&self, rows: &[[f64; 2]], theta: &Theta) -> Option<(f64, [f64; 4])> {
+        let nat = F::natural(theta);
+        if !nat.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let j = F::jacobian_at(theta);
+        let mut ll = 0.0;
+        let mut g = [0.0; 4];
+        for r in rows {
+            let (l, s) = F::eval_natural(r[0], &nat);
+            ll += r[1] * l;
+            for (gk, sk) in g.iter_mut().zip(&s) {
+                *gk += r[1] * sk;
+            }
+        }
+        let g: [f64; 4] = std::array::from_fn(|c| (0..4).map(|r| j[r][c] * g[r]).sum());
+        (ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))
     }
 
     fn limit_edges(&self) -> Vec<(usize, bool, bool)> {
