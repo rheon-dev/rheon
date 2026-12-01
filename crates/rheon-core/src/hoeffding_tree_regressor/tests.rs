@@ -539,3 +539,68 @@ fn ceil_rows_is_the_float_ceil_as_a_row_count() {
     assert_eq!(ceil_rows(200.0), 200);
     assert_eq!(ceil_rows(200.5), 201);
 }
+
+fn grow_reg(
+    cfg: HoeffdingTreeRegressorCfg,
+    n: usize,
+    signal: bool,
+    seed: u64,
+) -> HoeffdingTreeRegressor {
+    let k = cfg.n_features;
+    let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
+    let mut s = seed;
+    for _ in 0..n {
+        let x: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
+        let e = (0..3).map(|_| lcg(&mut s)).sum::<f64>();
+        let y = if signal {
+            2.0 * f64::from(u8::from(x[0] > 0.3)) + 0.3 * e
+        } else {
+            e
+        };
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    m
+}
+
+/// Pure noise does not split under `merit_preprune`, which now tests
+/// whether any split beats none (review 584 M20-5: the ratio alone split at
+/// the first attempt and ended at 11 to 67 leaves); without it the ratio
+/// test splits as before; a signal splits either way.
+#[test]
+fn noise_does_not_split_and_a_signal_does() {
+    for k in [1, 2, 5] {
+        for seed in 1..=3 {
+            let m = grow_reg(default_cfg(k, 1), 20_000, false, seed);
+            assert_eq!(m.n_leaves(0), 1, "k {k} seed {seed}");
+        }
+        let off = grow_reg(
+            HoeffdingTreeRegressorCfg {
+                merit_preprune: false,
+                ..default_cfg(k, 1)
+            },
+            20_000,
+            false,
+            1,
+        );
+        assert!(off.n_leaves(0) > 1, "k {k}: the ratio alone splits noise");
+        let on = grow_reg(default_cfg(k, 1), 5_000, true, 1);
+        assert!(on.n_leaves(0) > 1, "k {k}: a signal splits");
+    }
+}
+
+/// A leaf made at `max_depth` is inactive from its creation (review 584
+/// M20-16), so it never holds an observer slot a shallower leaf needs.
+#[test]
+fn a_leaf_made_at_max_depth_is_inactive() {
+    let m = grow_reg(
+        HoeffdingTreeRegressorCfg {
+            max_depth: Some(1),
+            ..default_cfg(1, 1)
+        },
+        5_000,
+        true,
+        2,
+    );
+    assert_eq!(m.n_leaves(0), 2);
+    assert!(m.trees[0].leaves.iter().all(|l| !l.active));
+}

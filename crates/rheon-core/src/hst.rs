@@ -46,8 +46,11 @@ use serde::{Deserialize, Serialize};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::philox::{DrawStream, LANE_HST_BUILD, LaneReader};
 
-/// Default per-group state cap for [`HalfSpaceTrees`]: 2 MiB.
-pub const HST_MAX_STATE_BYTES: u64 = 2 * 1024 * 1024;
+/// Default per-group state cap for [`HalfSpaceTrees`]: every model's
+/// default, 256 KiB, which the default forest (10 trees of height 8, 81,785
+/// bytes) is well within; a taller forest names its cap as any model does
+/// (review 584 M20-18: 2 MiB let a height of 12 pass unasked).
+pub const HST_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 /// Maximum allowed tree height (prevents shift overflow).
 pub const HST_MAX_HEIGHT: usize = 16;
 

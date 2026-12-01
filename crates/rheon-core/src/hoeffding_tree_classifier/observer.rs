@@ -178,7 +178,14 @@ pub(super) fn split_merit(
         SplitCriterion::InfoGain => {
             entropy(counts) - (lw * entropy(left) + rw * entropy(right)) / tot
         }
-        SplitCriterion::Gini => 1.0 - (lw * gini_impurity(left) + rw * gini_impurity(right)) / tot,
+        // The impurity's reduction, as the enum documents it: the null
+        // split's merit is then 0, the merit of not splitting, where river's
+        // `1 − (weighted child impurity)` scores any binary split of two
+        // classes at least 0.5 and the null never competed (review 584
+        // M20-4). Differences between features are unchanged.
+        SplitCriterion::Gini => {
+            gini_impurity(counts) - (lw * gini_impurity(left) + rw * gini_impurity(right)) / tot
+        }
         SplitCriterion::Hellinger => {
             let tn = left[0] + right[0];
             let tp = left[1] + right[1];

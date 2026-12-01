@@ -1032,6 +1032,28 @@ mod tests {
         }
     }
 
+    /// The forest's mean CoDisp against its closed form (review 584
+    /// M20-12): points `(0, 0)` and `(1, 0)`, then `(0, 3)`. The first cut
+    /// isolates the third point with probability 3/4 (its box's `y` span is
+    /// 3 of the 4 the spans sum to), so `E[CoDisp] = 3/4 · 2 + 1/4 · 1 =
+    /// 1.75`. A cut dimension drawn uniformly reads 1.5, and a cut biased
+    /// within its span moves it too; 4,000 trees give a standard error of
+    /// about 0.007.
+    #[test]
+    fn the_codisp_meets_its_closed_form() {
+        let c = RandomCutForestCfg {
+            n_trees: 4_000,
+            tree_size: 8,
+            shingle_size: 1,
+            ..cfg(1)
+        };
+        let mut f = RandomCutForest::new(c).unwrap();
+        f.step(&[0.0, 0.0], &[], 1.0, 1.0);
+        f.step(&[1.0, 0.0], &[], 1.0, 1.0);
+        let score = f.step(&[0.0, 3.0], &[], 1.0, 1.0).pred[0];
+        assert!((score - 1.75).abs() < 4.0 * 0.0075, "{score}");
+    }
+
     /// Verify every paper invariant on every tree in the forest:
     /// 1. Strict separation at every branch (`left_q <= cut < right_q`).
     /// 2. Every live leaf is reachable via `query_leaf`.

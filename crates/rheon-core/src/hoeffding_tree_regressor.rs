@@ -246,16 +246,41 @@ struct RegLeaf {
 }
 
 impl RegLeaf {
-    fn new(depth: u16, stats: TargetVar) -> Self {
+    /// A leaf at `depth`, active only below `max_depth`: one created at it
+    /// never splits, and active it could outrank a shallower leaf for an
+    /// observer slot under the cap (review 584 M20-16).
+    fn new(depth: u16, stats: TargetVar, max_depth: usize) -> Self {
         Self {
             last_split_attempt: stats.n,
             stats,
             obs: None,
             depth,
-            active: true,
+            active: (depth as usize) < max_depth,
             capped: false,
         }
     }
+}
+
+/// Whether the two sides' means differ at level `delta` over `tried` cuts:
+/// the two-sample `t` at the pooled spread against Student's `t` on `W − 2`
+/// degrees of freedom, `W` the sides' weight.
+fn means_differ(l: &TargetVar, r: &TargetVar, delta: f64, tried: usize) -> bool {
+    let w = l.n + r.n;
+    if !(w > 2.0 && l.n > 0.0 && r.n > 0.0) {
+        return false;
+    }
+    let pooled = (l.s + r.s) / (w - 2.0);
+    let d = l.mean - r.mean;
+    if !(pooled > 0.0 && pooled.is_finite()) {
+        // No spread within the sides: the means differ where they differ.
+        return d != 0.0 && d.is_finite();
+    }
+    let t2 = (l.n * r.n / w) * d * d / pooled;
+    if !t2.is_finite() {
+        return true;
+    }
+    let p = 2.0 * crate::special::student_t_sf(libm::sqrt(t2), w - 2.0);
+    p * (tried.max(1) as f64) < delta
 }
 
 struct RegSplitCand {
@@ -301,7 +326,9 @@ struct RegTree {
 impl RegTree {
     fn new() -> Self {
         Self {
-            leaves: vec![RegLeaf::new(0, TargetVar::default())],
+            // The root is active; at `max_depth = 0` its first row drops its
+            // observers.
+            leaves: vec![RegLeaf::new(0, TargetVar::default(), usize::MAX)],
             branches: Vec::new(),
             root: NodeRef::Leaf(0),
             target_weight: 0.0,
@@ -461,50 +488,61 @@ impl RegTree {
         if pre.n <= 0.0 {
             return false;
         }
-        let mut sugg: Vec<(f64, Option<RegSplitCand>)> = Vec::with_capacity(cfg.n_features + 1);
-        if cfg.merit_preprune {
-            sugg.push((0.0, None));
-        }
+        // Only features that could be scored (two slots or more): one that
+        // cannot says nothing either way (review 584 M20-2's rule, here too).
+        let mut sugg: Vec<(f64, RegSplitCand)> = Vec::with_capacity(cfg.n_features);
+        let mut tried = 0usize;
         if let Some(obs) = self.leaves[li].obs.as_deref() {
             for (f, ob) in obs.iter().enumerate() {
-                match ob.best_split(cfg.min_child_weight) {
-                    Some(c) => sugg.push((
+                if let Some(c) = ob.best_split(cfg.min_child_weight) {
+                    tried += ob.slots.len().saturating_sub(1);
+                    sugg.push((
                         c.merit,
-                        Some(RegSplitCand {
+                        RegSplitCand {
                             feature: f,
                             threshold: c.threshold,
                             left: c.left,
                             right: c.right,
-                        }),
-                    )),
-                    None => sugg.push((f64::NEG_INFINITY, None)),
+                        },
+                    ));
                 }
             }
         }
-        sugg.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let should = if sugg.len() < 2 {
-            sugg.first().is_some_and(|s| s.0 > 0.0)
-        } else {
-            let eps = (libm::log(1.0 / cfg.delta) / (2.0 * pre.n)).sqrt();
-            let best_m = sugg[sugg.len() - 1].0;
-            let second_m = sugg[sugg.len() - 2].0;
-            best_m > 0.0 && (second_m / best_m < 1.0 - eps || eps < cfg.tau)
-        };
-        if !should {
+        if sugg.is_empty() {
             return false;
         }
-        let Some(best) = sugg.pop().and_then(|(_, c)| c) else {
-            let lf = &mut self.leaves[li];
-            lf.active = false;
-            lf.obs = None;
-            return false;
+        sugg.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (best_m, best) = &sugg[sugg.len() - 1];
+        // The bound's `n` is the weight the observers saw, which the merits
+        // are of: a child's inherited weight is not evidence of its split
+        // (review 584 M20-7).
+        let n_obs = best.left.n + best.right.n;
+        let eps = (libm::log(1.0 / cfg.delta) / (2.0 * n_obs)).sqrt();
+        // FIMT-DD's ratio test chooses between features.
+        let chosen = if sugg.len() < 2 {
+            *best_m > 0.0
+        } else {
+            let second_m = sugg[sugg.len() - 2].0;
+            *best_m > 0.0 && (second_m / best_m < 1.0 - eps || eps < cfg.tau)
         };
+        // Whether any split beats none (review 584 M20-5): the two sides'
+        // means differ, by the two-sample `t` at the pooled spread, `t² =
+        // (W_l W_r / W)(ȳ_l − ȳ_r)² / ((S_l + S_r) / (W − 2))`, exact at a
+        // fixed threshold, held to `delta` over the cuts scored (Bonferroni).
+        // The ratio alone split pure noise at its first attempt.
+        let differs =
+            !cfg.merit_preprune || means_differ(&best.left, &best.right, cfg.delta, tried);
+        if !(chosen && differs) {
+            return false;
+        }
+        let best = sugg.pop().expect("one scored").1;
         if !self.may_grow(tree_cap) {
             return false;
         }
         let next_depth = self.leaves[li].depth.saturating_add(1);
-        let new_l = RegLeaf::new(next_depth, best.left);
-        let new_r = RegLeaf::new(next_depth, best.right);
+        let max_d = cfg.effective_max_depth();
+        let new_l = RegLeaf::new(next_depth, best.left, max_d);
+        let new_r = RegLeaf::new(next_depth, best.right, max_d);
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
         self.leaves.push(new_r);

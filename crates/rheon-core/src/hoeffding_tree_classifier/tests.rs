@@ -457,9 +457,12 @@ fn adaptive_recheck_skips_when_uncapped_and_scales_when_capped() {
     let mut split_m = HoeffdingTreeClassifier::new(tight).unwrap();
     let mut seed = 909u64;
     let mut saw_capped = false;
-    for i in 0..2_500 {
+    for i in 0..20_000 {
         let x: Vec<f64> = (0..5).map(|_| lcg(&mut seed)).collect();
-        let lab = if (x[0] > 0.0) ^ (x[1] > 0.0) ^ (x[2] > 0.2) {
+        // A target every feature tells something of: an XOR of three has no
+        // single feature's gain at the root, and since a tie with not
+        // splitting no longer splits (review 584 M20-6) it grows no tree.
+        let lab = if x[0] + 0.5 * x[1] - 0.25 * x[2] > 0.0 {
             1.0
         } else {
             0.0
@@ -482,4 +485,126 @@ fn adaptive_recheck_skips_when_uncapped_and_scales_when_capped() {
         whole, split_m,
         "save/load across adaptive recheck must stay bit-identical"
     );
+}
+
+fn grow(
+    cfg: HoeffdingTreeClassifierCfg,
+    rows: impl Iterator<Item = (Vec<f64>, f64)>,
+) -> HoeffdingTreeClassifier {
+    let mut m = HoeffdingTreeClassifier::new(cfg).unwrap();
+    for (x, lab) in rows {
+        m.step(&x, &[Some(lab)], 1.0, 1.0);
+    }
+    m
+}
+
+/// No leaf is deactivated for good: a capped leaf reactivated gathers a
+/// grace period before its test, and a test that finds nothing skips
+/// (review 584 M20-1, M20-2, M20-3).
+#[test]
+fn no_leaf_dies_for_good() {
+    let cfg = HoeffdingTreeClassifierCfg {
+        max_state_bytes: Some(1_500),
+        grace_period: 30.0,
+        tau: 0.1,
+        ..default_cfg(5, 2)
+    };
+    let mut seed = 5u64;
+    let m = grow(
+        cfg,
+        (0..20_000).map(|_| {
+            let x: Vec<f64> = (0..5).map(|_| lcg(&mut seed)).collect();
+            let lab = f64::from(u8::from(x[0] + 0.5 * x[1] > 0.0));
+            (x, lab)
+        }),
+    );
+    assert!(m.leaves.iter().any(|l| l.capped));
+    assert!(m.leaves.iter().all(|l| l.active || l.capped), "a dead leaf");
+}
+
+/// A feature constant over the first grace period, then a separable signal:
+/// the root waits and then splits, where it was deactivated at row 200
+/// (review 584 M20-2; river grows the same stream).
+#[test]
+fn a_constant_start_then_a_signal_grows_a_tree() {
+    let mut seed = 6u64;
+    let m = grow(
+        default_cfg(1, 2),
+        (0..20_000).map(|i| {
+            let u = lcg(&mut seed);
+            if i < 200 {
+                (vec![0.0], f64::from(u8::from(u > 0.0)))
+            } else {
+                (vec![u], f64::from(u8::from(u > 0.0)))
+            }
+        }),
+    );
+    assert!(m.leaves.len() > 1, "{}", m.leaves.len());
+}
+
+/// A separable class of 0.5% under Hellinger, the criterion for imbalanced
+/// data, and the default share cap: the root skips its attempts while the
+/// share is past 0.99 and is never killed (review 584 M20-3).
+#[test]
+fn a_rare_class_keeps_its_root_alive() {
+    let mut dead = 0;
+    for s in 1..=10u64 {
+        let mut seed = s;
+        let m = grow(
+            HoeffdingTreeClassifierCfg {
+                split_criterion: SplitCriterion::Hellinger,
+                ..default_cfg(1, 2)
+            },
+            (0..20_000).map(|_| {
+                let u = lcg(&mut seed);
+                (vec![u], f64::from(u8::from(u > 0.99)))
+            }),
+        );
+        dead += usize::from(!m.leaves[0].active && !m.leaves[0].capped && m.leaves.len() == 1);
+    }
+    assert_eq!(dead, 0);
+}
+
+/// One feature independent of the labels splits on neither criterion with
+/// the null split: under `"gini"` the merit is the impurity's reduction, so
+/// the null's 0 is not splitting (review 584 M20-4), and past `eps < tau`
+/// a tie with the null is no evidence (M20-6).
+#[test]
+fn noise_splits_on_no_criterion() {
+    for crit in [SplitCriterion::Gini, SplitCriterion::InfoGain] {
+        let mut seed = 8u64;
+        let m = grow(
+            HoeffdingTreeClassifierCfg {
+                split_criterion: crit,
+                ..default_cfg(1, 2)
+            },
+            (0..10_000).map(|_| {
+                let x = lcg(&mut seed);
+                (vec![x], f64::from(u8::from(lcg(&mut seed) > 0.0)))
+            }),
+        );
+        assert_eq!(m.leaves.len(), 1, "{crit:?}");
+    }
+}
+
+/// The naive Bayes score of a class with one row (no variance) is not its
+/// prior alone against the others' sums of densities (review 584 M20-10):
+/// read at the large class's mean, the large class wins at any count of
+/// features.
+#[test]
+fn a_class_without_variance_does_not_win_on_its_prior_alone() {
+    let k = 10;
+    let cfg = HoeffdingTreeClassifierCfg {
+        leaf_prediction: LeafPrediction::NaiveBayes,
+        ..default_cfg(k, 2)
+    };
+    let mut m = HoeffdingTreeClassifier::new(cfg).unwrap();
+    let mut seed = 9u64;
+    for _ in 0..100 {
+        let x: Vec<f64> = (0..k).map(|_| lcg(&mut seed)).collect();
+        m.step(&x, &[Some(1.0)], 1.0, 1.0);
+    }
+    m.step(&vec![5.0; k], &[Some(0.0)], 1.0, 1.0);
+    let p = m.predict(&vec![0.0; k], 1.0);
+    assert_eq!(p.pred[0], 1.0, "{:?}", p.pred);
 }
