@@ -117,8 +117,18 @@ def sum_oracle(
     )
     bar = pl.int_range(pl.len(), dtype=pl.Int64)
     out = out.with_columns(bar=bar.over(group) if group else bar, complete=pl.lit(True))
+    # A bar that reaches its threshold is known at its close.
+    out = out.with_columns(time_known=pl.col("time_close"))
     return out.select(
-        *by, "bar", "time_open", "time_close", "thresholds", "carry", "complete", *AGGS
+        *by,
+        "bar",
+        "time_open",
+        "time_close",
+        "time_known",
+        "thresholds",
+        "carry",
+        "complete",
+        *AGGS,
     )
 
 
@@ -419,6 +429,19 @@ def test_a_cut_drops_the_carry() -> None:
     ]
 
 
+def test_a_cut_bar_carries_what_it_ended_with_and_is_known_at_the_cutting_row() -> None:
+    """A bar cut short reports the remainder it ended with, as a bar `final`
+    emits does (the next bar then starts from 0), and ``time_known`` is the
+    clock of the row that cut it: a gap is known only once it has passed."""
+    df = pl.DataFrame({"t": [0.0, 1.0, 2.0, 9.0, 10.0], "q": [7.0, 7.0, 2.0, 7.0, 7.0]})
+    out = run(df, kind="sum", quantity="q", threshold=10.0, gap_cap=2.0, final=True)
+    assert out.select("time_close", "time_known", "thresholds", "carry", "complete").rows() == [
+        (1.0, 1.0, 1, 4.0, True),
+        (2.0, 9.0, 0, 6.0, False),
+        (10.0, 10.0, 1, 4.0, True),
+    ]
+
+
 def test_monotone_group_close_cuts_and_drops_each_group_before() -> None:
     df = pl.DataFrame({"t": [0, 1, 2, 3, 4], "day": [1, 1, 2, 2, 2]})
     out = run(df, kind="count", threshold=3, group="day", group_close="monotone", n=pl.len())
@@ -479,7 +502,7 @@ def test_aggregates_match_polars_dtypes_and_nulls(dtype: pl.DataType) -> None:
         "dlast": pl.col("d").last(),
     }
     got = run(df, kind="count", threshold=9, **aggs).drop(
-        "bar", "time_open", "time_close", "thresholds", "complete"
+        "bar", "time_open", "time_close", "time_known", "thresholds", "complete"
     )
     want = (
         df.with_columns(_bar=pl.int_range(pl.len()) // 9)
@@ -643,3 +666,275 @@ def test_bar_forge_imbalance_bars_over_its_tick_rule_signs(seed: int) -> None:
         ours(signed, kind="imbalance", quantity="sign", threshold=7.0),
         forge_frame(bar_forge.tick_imbalance_bars(ts, 7.0)),
     )
+
+
+# ---- Review 584 (P4b, P6): each case below held a defect of the build before
+# its fix, or a case the build owed and did not test.
+
+
+def _spent_once(df: pl.DataFrame) -> pl.LazyFrame:
+    """A Python source that gives its rows once, as a single-use Arrow
+    stream does."""
+    from polars.io.plugins import register_io_source
+
+    spent: list[bool] = []
+
+    def io_source(with_columns, predicate, n_rows, batch_size):  # noqa: ANN001, ANN202
+        if spent:
+            return
+        spent.append(True)
+        yield df
+
+    return register_io_source(io_source=io_source, schema=df.schema)
+
+
+def test_a_spent_single_use_source_warns_in_bars_and_merge() -> None:
+    """P4b-13, P6-6: ``bars`` and ``merge`` say so of a spent single-use
+    source, as ``with_windows`` and ``refresh_time`` do; ``merge`` names the
+    stream that gave none, which would otherwise look like a quiet stream."""
+    df = pl.DataFrame({"t": [0, 1, 2, 3], "q": [1.0, 2.0, 3.0, 4.0]})
+    plan = rp.stream.bars(_spent_once(df), clock="t", kind="count", threshold=2)
+    assert plan.collect().height == 2
+    with pytest.warns(rp.ConsumedSourceWarning, match="bars: the query gave no rows"):
+        assert plan.collect().height == 0
+    merged = rp.stream.merge({"a": _spent_once(df), "b": df.lazy()}, clock="t")
+    assert merged.collect().height == 8
+    with pytest.warns(rp.ConsumedSourceWarning, match="stream 'a' gave no rows"):
+        assert merged.collect().height == 4
+
+
+def test_nan_max_and_nan_min_are_polars() -> None:
+    """P4b-2, P6-1: ``nan_max`` and ``nan_min`` give NaN where the bar holds
+    one, as Polars' ``group_by`` does, where they were read as ``max`` and
+    ``min``; an option of an aggregation a bar does not read is refused."""
+    x = [1.0, math.nan, 3.0, None, 5.0, math.nan, 2.0, None, 4.0]
+    df = pl.DataFrame({"t": range(9), "x": x})
+    aggs = {
+        "nhi": pl.col("x").nan_max(),
+        "nlo": pl.col("x").nan_min(),
+        "hi": pl.col("x").max(),
+        "lo": pl.col("x").min(),
+    }
+    got = run(df, kind="count", threshold=3, **aggs).select(*aggs)
+    want = (
+        df.with_columns(_bar=pl.int_range(pl.len()) // 3)
+        .group_by("_bar", maintain_order=True)
+        .agg(**aggs)
+        .drop("_bar")
+    )
+    assert_frame_equal(got, want)
+
+
+def test_an_infinite_span_is_no_cut_and_a_threshold_is_checked_first() -> None:
+    """P6-4: an infinite ``gap_cap`` or ``max_span`` is no cut, as a spec
+    reads it, where it was a JSON parser's error; an infinite or NaN
+    threshold gets the range message; a cap of the wrong type is a
+    ``WrongTypeError``."""
+    df = pl.DataFrame({"t": [0.0, 1.0, 100.0, 101.0]})
+    base = run(df, kind="count", threshold=2)
+    for key in ("gap_cap", "max_span", "restart_after_step_back"):
+        assert_frame_equal(run(df, kind="count", threshold=2, **{key: math.inf}), base)
+    for bad in (math.inf, math.nan, -1.0, 1e101):
+        with pytest.raises(ValueError, match="above 0 and at most 1e100"):
+            run(df, kind="count", threshold=bad)
+    for bad_cap in ("1MB", 1.5, True):
+        with pytest.raises(rp.WrongTypeError, match="max_state_bytes"):
+            run(df, kind="count", threshold=2, max_state_bytes=bad_cap)
+    with pytest.raises(ValueError, match="max_state_bytes"):
+        run(df, kind="count", threshold=2, max_state_bytes=0)
+
+
+def test_an_operator_in_a_bars_part_is_refused_by_name() -> None:
+    """P6-5: a window operator in ``quantity``, ``threshold`` or an
+    aggregate is refused where it is read, naming the operator and the
+    two-call remedy, not as Polars' missing column."""
+    df = pl.DataFrame({"t": [0, 1, 2], "price": [1.0, 2.0, 1.5], "size": [1.0, 2.0, 3.0]})
+    signed = rp.ops.tick_sign("price") * pl.col("size")
+    with pytest.raises(ValueError, match="tick_sign.*with_windows"):
+        run(df, kind="imbalance", quantity=signed, threshold=5.0)
+    with pytest.raises(ValueError, match="ewm_mean.*with_windows"):
+        run(df, kind="sum", quantity="size", threshold=rp.ops.ewm_mean("size", half_life=1.0))
+    with pytest.raises(ValueError, match="ewm_mean.*with_windows"):
+        run(df, kind="count", threshold=2, m=rp.ops.ewm_mean("price", half_life=1.0).last())
+    # The two-call form.
+    lf = rp.stream.with_windows(df.lazy(), clock="t", gap_cap=10, signed=signed)
+    out = rp.stream.bars(lf, clock="t", kind="imbalance", quantity="signed", threshold=1.0)
+    assert out.collect().height >= 1
+
+
+def test_final_under_a_slice_keeps_the_bars_past_it_open() -> None:
+    """P6-7: under a slice the input does not meet, ``final`` emits only the
+    open bars the slice wants, and keeps the rest open in the state, so a
+    resumed run goes on from the last bar returned."""
+    df = pl.DataFrame({"t": range(10), "g": ["g0", "g1"] * 5, "q": [1.0] * 10})
+    kw: dict[str, object] = {"kind": "count", "threshold": 4, "group": "g"}
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "s")
+        head = (
+            rp.stream.bars(df.lazy(), clock="t", final=True, save_state=path, **kw)  # type: ignore[arg-type]
+            .head(3)
+            .collect()
+        )
+        assert head.select("g", "bar", "complete").rows() == [
+            ("g0", 0, True),
+            ("g1", 0, True),
+            ("g0", 1, False),
+        ]
+        rest = run(df.head(0), load_state=path, final=True, **kw)
+        assert rest.select("g", "bar", "complete").rows() == [("g1", 1, False)]
+
+
+def test_a_load_names_an_edited_aggregate() -> None:
+    """P4b-1: the state's check reads each aggregation, so an edited input
+    column, kind or input expression is refused as another call's, naming
+    the aggregate, where it once resumed into the old one's open bar."""
+    df = pl.DataFrame({"t": range(5), "bid": [1.0] * 5, "ask": [2.0] * 5, "s": [3.0] * 5})
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "s")
+        kw: dict[str, object] = {"kind": "count", "threshold": 3}
+        run(
+            df,
+            save_state=path,
+            open=pl.col("bid").first(),
+            v=(pl.col("bid") * pl.col("s")).sum(),
+            **kw,
+        )
+        same = {"open": pl.col("bid").first(), "v": (pl.col("bid") * pl.col("s")).sum()}
+        run(df, load_state=path, **same, **kw)
+        for edit in (
+            {"open": pl.col("ask").first()},
+            {"open": pl.col("bid").last()},
+            {"v": (pl.col("bid") * pl.col("s") * 2).sum()},
+        ):
+            with pytest.raises(ValueError, match="another call.*aggregate"):
+                run(df, load_state=path, **{**same, **edit}, **kw)
+
+
+def test_a_column_of_another_class_on_resume_is_another_call() -> None:
+    """P4b-5: an aggregate read from an integer column resumes on a float
+    one as another call's, naming the aggregate types, not as damage, nor
+    to nulls."""
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "s")
+        ints = pl.DataFrame({"t": [0, 1], "price": [100, 90]})
+        run(ints, kind="count", threshold=3, save_state=path, low=pl.col("price").min())
+        floats = pl.DataFrame({"t": [2], "price": [80.0]})
+        with pytest.raises(ValueError, match="aggregate types"):
+            run(floats, kind="count", threshold=3, load_state=path, low=pl.col("price").min())
+
+
+@pytest.mark.parametrize(
+    "keys,dtype",
+    [
+        ([10, 9, -5, -9], pl.Int64),
+        ([2**64 - 1, 7, 2**63, 1], pl.UInt64),
+        ([-5, 3, 120, -128], pl.Int8),
+        (["b", "a", None, "c"], pl.Categorical),
+        ([None, "x", "y", "x"], pl.String),
+    ],
+)
+def test_every_group_type_writes_its_keys_back_and_final_orders_them(
+    keys: list[object], dtype: pl.DataType
+) -> None:
+    """P4b-4, P4b-16, P4b-18: a group of each type the call takes, a null
+    key among them, comes back in its dtype; ``final`` emits integer groups
+    in their numeric order (group 9 before 10, -9 before -5)."""
+    df = pl.DataFrame({"t": range(4), "g": pl.Series(keys, dtype=dtype)})
+    out = run(df, kind="count", threshold=100, group="g", final=True)
+    assert out["g"].dtype == df["g"].dtype
+    assert sorted(out["g"].to_list(), key=str) == sorted(df["g"].to_list(), key=str)
+    if dtype.is_integer():
+        assert out["g"].to_list() == sorted(keys)  # type: ignore[type-var]
+    dates = pl.DataFrame({"t": range(3), "d": pl.Series([3, 1, 2]).cast(pl.Date)})
+    assert run(dates, kind="count", threshold=1, group="d")["d"].dtype == pl.Date
+
+
+def _cut_oracle(df: pl.DataFrame, theta: int, cap: int, keep: bool) -> pl.DataFrame:
+    """Count bars under ``gap_cap`` by Polars' own construction: the rows of
+    positive weight, a stretch index per group from the steps past the cap,
+    the bars ``k // theta`` within each (group, stretch). A bar short of
+    ``theta`` in a stretch that is not its group's last was cut, and is
+    known at the next stretch's first row; one in the last is still open."""
+    pos = df.filter(pl.col("w") == 1)
+    pos = pos.with_columns(
+        _stretch=(pl.col("t").diff().over("sym").fill_null(0) > cap)
+        .cast(pl.Int64)
+        .cum_sum()
+        .over("sym")
+    )
+    pos = pos.with_columns(_k=pl.int_range(pl.len()).over("sym", "_stretch") // theta)
+    starts = pos.group_by("sym", "_stretch").agg(_next_start=pl.col("t").first())
+    starts = starts.with_columns(pl.col("_stretch") - 1)
+    last = pos.group_by("sym").agg(_last=pl.col("_stretch").max())
+    bars = (
+        pos.group_by("sym", "_stretch", "_k", maintain_order=True)
+        .agg(time_open=pl.col("t").first(), time_close=pl.col("t").last(), n=pl.len())
+        .join(last, on="sym")
+        .join(starts, on=["sym", "_stretch"], how="left")
+        .with_columns(complete=pl.col("n") == theta)
+        .filter(pl.col("complete") | (pl.col("_stretch") < pl.col("_last")))
+        .with_columns(
+            time_known=pl.when(pl.col("complete"))
+            .then(pl.col("time_close"))
+            .otherwise(pl.col("_next_start"))
+        )
+    )
+    if not keep:
+        bars = bars.filter(pl.col("complete"))
+    bars = bars.sort("sym", "time_open").with_columns(
+        bar=pl.int_range(pl.len(), dtype=pl.Int64).over("sym")
+    )
+    return bars.select("sym", "bar", "time_open", "time_close", "time_known", "complete", "n")
+
+
+@pytest.mark.parametrize("seed", [21, 22])
+@pytest.mark.parametrize("keep", [True, False])
+def test_gap_cuts_with_groups_and_weights_are_polars_construction(seed: int, keep: bool) -> None:
+    """P4b-17: the gap cut on a realistic seeded stream, with groups and
+    rows of weight 0 (which neither end a gap nor start one), against
+    ``group_by`` with the stretch's index in the keys; ``partial="drop"``
+    with the bar indices; and every ``.head(n)`` resumed, a slice that ends
+    between a cut and its row included."""
+    rng = random.Random(seed)
+    n = 400
+    t, now = [], 0
+    for _ in range(n):
+        now += rng.choice([1, 1, 1, 2, 3, 30])
+        t.append(now)
+    df = pl.DataFrame(
+        {
+            "t": t,
+            "sym": [rng.choice("AB") for _ in range(n)],
+            "w": [rng.choice([0, 1, 1, 1]) for _ in range(n)],
+        }
+    )
+    kw: dict[str, object] = {
+        "kind": "count",
+        "threshold": 5,
+        "group": "sym",
+        "weight": "w",
+        "gap_cap": 20,
+        "partial": "keep" if keep else "drop",
+        "n": pl.len(),
+    }
+    got = run(df, **kw)
+    want = _cut_oracle(df, 5, 20, keep)
+    assert_frame_equal(got.select(want.columns).sort("sym", "time_open"), want, check_dtypes=False)
+    row_of = {v: i for i, v in enumerate(t)}
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "s")
+        for k in range(1, got.height + 1, 3):
+            head = (
+                rp.stream.bars(df.lazy(), clock="t", save_state=path, **kw)  # type: ignore[arg-type]
+                .head(k)
+                .collect()
+            )
+            assert_frame_equal(head, got.head(k))
+            last = head.row(-1, named=True)
+            # A bar that reached its threshold consumed its closing row; a
+            # cut one stops before the row that cut it, which is read again.
+            after = (
+                row_of[last["time_close"]] + 1 if last["complete"] else row_of[last["time_known"]]
+            )
+            rest = run(df.slice(after), load_state=path, **kw)
+            assert_frame_equal(pl.concat([head, rest]), got)

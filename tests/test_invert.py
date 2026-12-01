@@ -218,10 +218,12 @@ def test_the_node_carries_every_parameter_and_reads_back():
     assert _formula.holds_invert(tree) and _formula.to_tree(_formula.from_tree(tree)) == tree
 
 
-def test_a_run_of_inverts_alone_is_refused_and_a_target_does_not_take_one():
+def test_a_run_of_inverts_alone_computes_and_a_target_does_not_take_one():
+    """Review 584, P2-6: an invert runs by itself, on an empty core, as a
+    run of row operators does; it was refused for having no window."""
     frame = pl.DataFrame({"a": [1.0], "y": [2.0]})
-    with pytest.raises(ValueError, match="no window to compute"):
-        rp.stream.with_windows(frame, x=rp.ops.invert(cubic, "y", -5.0, 5.0, increasing=True))
+    out = rp.stream.with_windows(frame, x=rp.ops.invert(cubic, "y", -5.0, 5.0, increasing=True))
+    assert out["x"].to_list() == pytest.approx([1.0], abs=1e-11)
     with pytest.raises(ValueError, match="holds no window operator"):
         rp.stream.with_windows(frame, x=pl.col("y") + 1, **LEVEL)
     ahead = rp.ops.ewm_mean("y", half_life=1.0, window_size=2.0, reverse=True)
