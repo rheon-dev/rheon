@@ -531,3 +531,34 @@ fn cfg_validation_refuses_invalid_prior_options() {
     cfg.feature_sets = vec![("a".into(), vec![0])];
     assert!(EwRidge::new(cfg).is_err());
 }
+
+/// PLAN 584 (M9-7): **the floor follows the prior, not the configuration.**
+/// A child under `prior_weight` with no `min_weight` given: where its parent
+/// gives a prior it predicts from its first rows; where the parent gives
+/// none (a null prior, its parent not ready), its solve is the plain fit,
+/// which withholds until the target's weight reaches a row per unknown --
+/// on the build before, its second row was predicted from a plain fit of
+/// one row against three unknowns. The first row the floor is met, it
+/// predicts again.
+#[test]
+fn a_solve_with_no_prior_reads_the_plain_floor() {
+    let rows = synthetic_rows(6, 2, 7, 0.0);
+    let bp = vec![2.0, 0.5, -1.0];
+    let nan = vec![f64::NAN; 3];
+    let run = |prior: &[f64]| {
+        let mut m = EwRidge::new(base_cfg(2, 1)).unwrap();
+        rows.iter()
+            .map(|(x, y, _)| {
+                m.set_step_priors_flat(Some(prior), Some(prior));
+                m.step(x, &[Some(*y)], 1.0, 1.0).pred[0]
+            })
+            .collect::<Vec<f64>>()
+    };
+    let with = run(&bp);
+    assert!(with.iter().all(|p| p.is_finite()), "{with:?}");
+    let without = run(&nan);
+    // Rows 0 to 3 are predicted from the fits of 0 to 3 rows: below three
+    // unknowns' floor through the fit of two rows.
+    assert!(without[..3].iter().all(|p| p.is_nan()), "{without:?}");
+    assert!(without[4..].iter().all(|p| p.is_finite()), "{without:?}");
+}

@@ -2215,9 +2215,24 @@ impl EwRidge {
         let dyn_priors = self.dynamic_prior.as_deref().map(Vec::as_slice);
         let mut no_prior_idx: Vec<usize> = Vec::new();
         let mut with_prior_idx: Vec<usize> = Vec::new();
+        // A target whose parent gives no prior for this solve is the plain
+        // fit, and reads the plain fit's floor: a row per unknown, or the
+        // spec's own `min_weight` where that is lower. The floor of 0 a
+        // prior allows is the prior's, not the configuration's: with the
+        // parent not ready, its fit withheld, or a null in a `coef_prior`
+        // column, a child of two rows was fitted plainly against `k + 1`
+        // unknowns and predicted from (review 584, M9-7).
+        let plain_floor = if self.min_weight_output_only {
+            self.cfg.min_weight.min(k_total as f64)
+        } else {
+            k_total as f64
+        };
         for (jj, &j) in readers.iter().enumerate() {
             if prior::valid_prior_of(dyn_priors, j, k_total).is_some() {
                 with_prior_idx.push(jj);
+            } else if wj_view.get(j).is_some_and(|&w| w < plain_floor) {
+                beta[j * nc + ci].fill(f64::NAN);
+                ready.clear(j * nc + ci, work);
             } else {
                 no_prior_idx.push(jj);
             }
