@@ -5475,6 +5475,143 @@ fn a_windowed_lag_correlation_with_an_unmatched_row_is_its_definition() {
     );
 }
 
+/// All four lag correlations under a window against their definitions over
+/// the window's rows `R` of the target, with its pair means `m_x`, `m_y`
+/// and population variances, at two lags, with targets missing and a
+/// `clear_lags` (a break) inside the window, on a series that drifts far
+/// from its origin (review 584, M7-10):
+///
+/// ```text
+/// cxx_l = sum_{i in R, row i-l in the ring}  (x_i - m_x)(x_{i-l} - m_x) / |R|
+/// cyy_l = sum_{i in R, y_{i-l} present}       (y_i - m_y)(y_{i-l} - m_y) / |R|
+/// cxy_l = sum_{i in R, y_{i-l} present}       (x_i - m_x)(y_{i-l} - m_y) / |R|
+/// cyx_l = sum_{i in R, row i-l in the ring}  (y_i - m_y)(x_{i-l} - m_x) / |R|
+/// ```
+///
+/// each over the matching variances. `cxx` and `cyx` move only where the
+/// ring does not reach, which the rows after the break are.
+#[test]
+fn every_windowed_lag_correlation_is_its_definition() {
+    let mut c = cfg(1, 1);
+    c.lags = vec![1, 2];
+    c.decay = Decay::Halflife(f64::INFINITY);
+    c.window = Some(50.0);
+    let mut m = Marginal::new(c).unwrap();
+    let mut s = 29u64;
+    let n = 130;
+    let brk = 100;
+    let mut xs = Vec::new();
+    let ys: Vec<Option<f64>> = (0..n)
+        .map(|i| {
+            let drift = 1000.0 + 3.0 * i as f64;
+            xs.push(if i == 0 { 0.0 } else { drift + lcg(&mut s) });
+            match i {
+                0 => Some(0.0),
+                88 | 112 => None,
+                _ => Some(0.5 * drift + lcg(&mut s)),
+            }
+        })
+        .collect();
+    for i in 0..n {
+        if i == brk {
+            crate::OnlineModel::clear_lags(&mut m);
+        }
+        m.step(&[xs[i]], &[ys[i]], step_clock(i), 1.0);
+    }
+    // The window at clock n - 1 holds the rows of age below 50.
+    let held: Vec<usize> = (n - 50..n).filter(|&i| ys[i].is_some()).collect();
+    let r = held.len() as f64;
+    let mx = held.iter().map(|&i| xs[i]).sum::<f64>() / r;
+    let my = held.iter().map(|&i| ys[i].unwrap()).sum::<f64>() / r;
+    let vx = held.iter().map(|&i| (xs[i] - mx).powi(2)).sum::<f64>() / r;
+    let vy = held
+        .iter()
+        .map(|&i| (ys[i].unwrap() - my).powi(2))
+        .sum::<f64>()
+        / r;
+    let in_ring = |i: usize, l: usize| i >= l && (i < brk || i - l >= brk);
+    let p = m.pair(0, 0);
+    for (li, l) in [1usize, 2].into_iter().enumerate() {
+        let sum =
+            |f: &dyn Fn(usize) -> Option<f64>| held.iter().filter_map(|&i| f(i)).sum::<f64>() / r;
+        let cxx = sum(&|i| in_ring(i, l).then(|| (xs[i] - mx) * (xs[i - l] - mx)));
+        let cyy = sum(&|i| {
+            in_ring(i, l)
+                .then(|| ys[i - l].map(|b| (ys[i].unwrap() - my) * (b - my)))
+                .flatten()
+        });
+        let cxy = sum(&|i| {
+            in_ring(i, l)
+                .then(|| ys[i - l].map(|b| (xs[i] - mx) * (b - my)))
+                .flatten()
+        });
+        let cyx = sum(&|i| in_ring(i, l).then(|| (ys[i].unwrap() - my) * (xs[i - l] - mx)));
+        let sxy = vx.sqrt() * vy.sqrt();
+        for (name, got, want) in [
+            ("lag_corr_xx", p.lag_corr_xx[li], cxx / vx),
+            ("lag_corr_yy", p.lag_corr_yy[li], cyy / vy),
+            ("lag_corr_xy", p.lag_corr_xy[li], cxy / sxy),
+            ("lag_corr_yx", p.lag_corr_yx[li], cyx / sxy),
+        ] {
+            assert!(
+                (got - want).abs() <= 1e-6,
+                "lag {l}: {name} {got} against its definition {want}"
+            );
+        }
+    }
+}
+
+/// A windowed lag state saved before the sides over the matched rows were
+/// kept, loaded while its window still holds every row (no boundary yet),
+/// reads the old way -- its sides, started at the load, cover only the rows
+/// since -- until its boundary is a snapshot taken after the load (review
+/// 584, M7-3). The load is what `restore` does to such a state (the sides
+/// started at 0); the old way is the same model read with no sides.
+#[test]
+fn a_kept_lag_state_with_no_boundary_reads_the_old_way() {
+    let mut c = cfg(1, 1);
+    c.lags = vec![1];
+    c.decay = Decay::Halflife(f64::INFINITY);
+    c.window = Some(1000.0);
+    let mut m = Marginal::new(c).unwrap();
+    let mut s = 31u64;
+    let row = |i: usize, s: &mut u64| {
+        let x = 0.01 * i as f64 + lcg(s);
+        let y = (i % 7 != 3).then(|| 0.02 * i as f64 + lcg(s));
+        (x, y)
+    };
+    for i in 0..100 {
+        let (x, y) = row(i, &mut s);
+        m.step(&[x], &[y], step_clock(i), 1.0);
+    }
+    let mut kept = m.clone();
+    let lag = kept.lag.as_mut().unwrap();
+    lag.forget_matching();
+    lag.start_matching();
+    for i in 100..200 {
+        let (x, y) = row(i, &mut s);
+        kept.step(&[x], &[y], 1.0, 1.0);
+        let mut old_way = kept.clone();
+        old_way.lag.as_mut().unwrap().forget_matching();
+        let (a, b) = (kept.pair(0, 0), old_way.pair(0, 0));
+        assert_eq!(
+            a.lag_corr_yy[0].to_bits(),
+            b.lag_corr_yy[0].to_bits(),
+            "row {i}: {} against the old way's {}",
+            a.lag_corr_yy[0],
+            b.lag_corr_yy[0]
+        );
+    }
+    // A model that ran from its first row reads its sides: here they move
+    // the reading off the old way.
+    let (a, b) = (m.pair(0, 0), {
+        let mut o = m.clone();
+        o.lag.as_mut().unwrap().forget_matching();
+        o.pair(0, 0)
+    });
+    assert_ne!(a.lag_corr_yy[0], b.lag_corr_yy[0]);
+}
+
 #[test]
 fn default_bin_warm_rows_matches_quantile_edge_se_formula() {
     assert_eq!(crate::default_bin_warm_rows(4), 250);

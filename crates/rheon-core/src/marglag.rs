@@ -136,6 +136,15 @@ pub struct LagOrigin {
     /// is a snapshot taken after the load).
     #[serde(default)]
     matched: Vec<f64>,
+    /// Whether [`Self::matched`] covers every row the other sums do: true
+    /// from a model's first row; false in a state loaded from before the
+    /// sides were kept, whose sides start at its load and so cover only the
+    /// rows since. Such a window reads its sides only once its boundary is
+    /// a snapshot taken after the load, never from the live sums alone,
+    /// which would read half-started sums as the window's (review 584,
+    /// M7-3). A state written before the flag loads it as false.
+    #[serde(default)]
+    whole: bool,
     /// `p` zeros, the low parts the origin's deviations take: none.
     #[serde(skip)]
     zeros: Vec<f64>,
@@ -151,6 +160,7 @@ impl PartialEq for LagOrigin {
             && self.bx == other.bx
             && self.by == other.by
             && self.matched == other.matched
+            && self.whole == other.whole
     }
 }
 
@@ -164,10 +174,18 @@ impl LagOrigin {
             bx: vec![vec![0.0; p * t]; l],
             by: vec![vec![0.0; t]; l],
             matched: Vec::new(),
+            whole: true,
             zeros: vec![0.0; p],
         };
         o.start_matching(p, t, l, n_cross);
         o
+    }
+
+    /// Whether the sides over the matched rows cover every row the live
+    /// sums do ([`Self::whole`]'s doc), so a window with no boundary may
+    /// read them.
+    pub(crate) fn whole(&self) -> bool {
+        self.whole
     }
 
     /// Whether the sides over the matched rows are kept ([`Self::ax`]'s
@@ -682,6 +700,16 @@ impl MarginalLags {
         let (p, t, l, n_cross) = (self.p, self.t, self.lags.len(), self.cross_lags().len());
         if let Some(o) = self.origin.as_mut() {
             o.start_matching(p, t, l, n_cross);
+        }
+    }
+
+    /// Strip the sides over the matched rows, as a state saved before they
+    /// were kept holds none: a test's stand-in for such a state.
+    #[cfg(test)]
+    pub(crate) fn forget_matching(&mut self) {
+        if let Some(o) = self.origin.as_mut() {
+            o.matched.clear();
+            o.whole = false;
         }
     }
 
