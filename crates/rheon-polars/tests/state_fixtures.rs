@@ -1252,11 +1252,11 @@ fn garch_default_specs() -> Vec<Spec> {
     .collect()
 }
 
-const DEFAULT_N: usize = 8000;
-const DEFAULT_SPLIT: usize = 6400;
+const DEFAULT_N: usize = 1600;
+const DEFAULT_SPLIT: usize = 1500;
 
-/// Rows of two groups in turn: `a` two GARCH(1,1) series at `(0.05, 0.2,
-/// 0.75)`, correlated through a shared innovation; `b` two of independent
+/// Rows of two groups, `a` on three rows in four: `a` two GARCH(1,1) series at `(0.05, 0.3,
+/// 0.65)`, correlated through a shared innovation; `b` two of independent
 /// normal returns. The normal draws are `libm`'s `log` and `cos`, so the
 /// frame is the same bits on every OS.
 fn garch_default_frame() -> DataFrame {
@@ -1267,13 +1267,13 @@ fn garch_default_frame() -> DataFrame {
             (-2.0 * libm::log(1.0 - u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
         }
     };
-    let (omega, alpha, beta) = (0.05, 0.2, 0.75);
+    let (omega, alpha, beta) = (0.05, 0.3, 0.65);
     let mut var = [omega / (1.0 - alpha - beta); 2];
     let mut prev = [0.0f64; 2];
     let (mut g, mut r, mut s) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..DEFAULT_N {
         let (z0, z1, z2) = (normal(), normal(), normal());
-        if i % 2 == 0 {
+        if i % 4 != 3 {
             for j in 0..2 {
                 var[j] = omega + alpha * prev[j] * prev[j] + beta * var[j];
             }
@@ -1290,9 +1290,9 @@ fn garch_default_frame() -> DataFrame {
     df!("g" => g, "r" => r, "s" => s).unwrap()
 }
 
-/// Saved at row 6,400: `a` (3,200 rows) has started, `b` (3,200) has
-/// tried at 64 to 2,048 rows and waits; the next 1,600 rows carry `b` to
-/// its next try, at 4,096.
+/// Saved at row 1,500: `a` (three rows in four) has started, `b` (375 rows)
+/// has tried at 64 to 256 rows and waits, buffering toward its next try at
+/// 512; the next 100 rows go on with it.
 fn garch_default_first() -> (Vec<u8>, DataFrame) {
     let df = garch_default_frame();
     let mut bank = Bank::new(garch_default_specs()).unwrap();
