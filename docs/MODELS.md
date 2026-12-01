@@ -4429,18 +4429,20 @@ GARCH, `α`, `γ` and `β` for `gjr`, `α`, `γ/2` and `β` for `egarch`, and `d
 for `figarch`. It reads the tail index `2/ν` for `t` and `skewt`, `λ/2` for
 `skewt`, and under targeting the target `v̄`, within a factor of `e`. The
 errors come from the expected information at Kish's count (for a skewed t,
-the outer product of its scores), read whole. A parameter on a lower bound,
+its observed information), read whole. A parameter on a lower bound,
 `α` at 0, is uncertain on the side the bound leaves open, and that spread
 is what a start must have localized. `ω`, a level, and an input's `π` have
 no domain to be localized in. No test asks for `1 − P` or `ω` to be told
 from 0, bounds held at every step. On the persistence margin no number of
 rows passes such a test. Near it, one asks a precision the reported
 variance does not need, whose error from the parameters averages `2k/n`
-whatever the persistence. Without inputs, the shock feedback, `garch`'s `α` or
-`gjr`'s `α + γ/2`, must be told from 0 at the same level, one-sided,
-`SE ≤ feedback / Φ⁻¹(0.999)`: with none, `β` is not identified. No bound
-holds it above 0, so it is tested; a `gjr` started at 256 rows whose
-feedback was not told from 0 had not recovered at 10,000.
+whatever the persistence. Without inputs, the shock feedback must be told from 0 at
+the same level, one-sided, `SE ≤ feedback / Φ⁻¹(0.999)`: `garch`'s `α`,
+`gjr`'s `α + γ/2`, `egarch`'s `α` on `|z|` and `figarch`'s memory `d`. With
+none, `β` is not identified. Under targeting the intercept `v̄ (1 − P)`
+is told from 0 the same way, since it is the target times `1 − P`, not a
+parameter a bound holds. Starts whose feedback sat on its bound at 0,
+the truth well above it, had not recovered at 10,000 rows.
 Measured on simulated GARCH(1,1) at `α` 0.05 and 0.10, five seeds each,
 the default starts at 256 to 2,048 rows at persistence 0.99 and at 256 to
 1,024 at 0.999 (256 to 4,096 at 0.95), well inside the 16,372 rows the

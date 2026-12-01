@@ -132,8 +132,8 @@
 //!   tail index `2/ν`; a skewed t's `λ` (width 2); the targeted form's `α`,
 //!   `β` and `ln v̄`, within a factor of `e`). The standard errors are read
 //!   from the expected information (the normal's, the t's exact block; for
-//!   a skewed t, whose expected information is not the symmetric t's, the
-//!   outer product of its scores), whole: a parameter on a lower bound
+//!   a skewed t, whose expected information is not the symmetric t's, its
+//!   observed information, as `arch`'s classic errors read it), whole: a parameter on a lower bound
 //!   (`α` at 0) is uncertain on the side the bound leaves open, and that
 //!   spread is what a start must have localized. `ω`, a level, and an
 //!   input's `π` have no domain to be localized in. No test asks the rows
@@ -142,14 +142,17 @@
 //!   it one asks a precision the reported variance does not need (its
 //!   relative error from the parameters' averages `2k/n` whatever the
 //!   persistence);
-//! - without inputs, its shock feedback (GARCH's `α`, GJR's `α + γ/2`) is
-//!   told from 0 at the same level, one-sided, `SE ≤ feedback / Φ⁻¹(0.999)`
-//!   (`fit::FEEDBACK_REL_SE_CUT`): with no feedback the variance is a
-//!   deterministic path from the backcast and `β` is not identified. No
-//!   bound holds the feedback above 0 (GJR's may be with `α` on its bound),
-//!   so it is tested; a start whose feedback was not told from 0, a GJR at
-//!   256 rows with `α` on its bound and `ω`, `β` up their ridge, had not
-//!   been recovered by its online steps at 10,000 rows;
+//! - without inputs, its shock feedback, the next variance's response to
+//!   the size of a shock (GARCH's `α`, GJR's `α + γ/2`, EGARCH's `α` on
+//!   `|z|`, FIGARCH's memory `d`), is told from 0 at the same level,
+//!   one-sided, `SE ≤ feedback / Φ⁻¹(0.999)` (`fit::FEEDBACK_REL_SE_CUT`):
+//!   with no feedback the variance is a deterministic path from the
+//!   backcast and `β` is not identified. Under variance targeting the
+//!   intercept `v̄ (1 − P)` is told from 0 the same way: it is no parameter
+//!   a bound holds but the target times `1 − P`. Starts whose feedback was not told
+//!   from 0, its parameter on its bound at 0 with the truth well above it
+//!   (a GJR at 256 rows, an EGARCH at 128), were stepped from up a ridge
+//!   their online steps had not left at 10,000 and 100,000 rows;
 //! - with inputs, the start's information in the variance equation's
 //!   parameters, scaled to a unit diagonal, passes the relative pivot rule:
 //!   no pivot of its Cholesky factorization at or under `10⁻¹⁰` of its

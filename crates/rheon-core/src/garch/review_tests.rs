@@ -579,6 +579,9 @@ fn garch_9_a_power_of_two_on_every_weight_moves_no_report() {
     for c in cfgs {
         let n = if c.vol == GarchVol::Figarch {
             2300
+        } else if c.variance_targeting {
+            // its intercept told from 0 at persistence 0.98 (review 584)
+            4200
         } else {
             1200
         };

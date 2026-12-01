@@ -111,7 +111,11 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// Minus the Jacobian of the analytic gradient by central differences,
 /// symmetrized; `None` where a probe is not finite or it is not positive
 /// definite.
-fn curvature(obj: &dyn Fn(&[f64], bool) -> Eval, theta: &[f64], units: &[f64]) -> Option<Vec<f64>> {
+pub(crate) fn curvature(
+    obj: &dyn Fn(&[f64], bool) -> Eval,
+    theta: &[f64],
+    units: &[f64],
+) -> Option<Vec<f64>> {
     let p = theta.len();
     let mut m = vec![0.0; p * p];
     for j in 0..p {

@@ -128,11 +128,15 @@ fn every_cfg() -> Vec<GarchCfg> {
 }
 
 /// The rows by which a config's start has started on its test series: a
-/// try at `warm_rows` and, for a fit not yet at its optimum, at two and
-/// four times it (FIGARCH's start, on its own process, at its first).
+/// try at `warm_rows` and, for a fit its rows do not yet identify, at two
+/// and four times it, eight under variance targeting (FIGARCH's start, on
+/// its own process, at its first).
 fn start(c: &GarchCfg) -> usize {
     if c.vol == GarchVol::Figarch {
         c.warm_rows
+    } else if c.variance_targeting {
+        // its intercept `v̄ (1 − P)` told from 0 at persistence 0.98
+        8 * c.warm_rows
     } else {
         4 * c.warm_rows
     }
@@ -548,7 +552,7 @@ fn egarch_stays_invertible() {
     let mut m = Garch::new(c).unwrap();
     for (t, y) in ys.iter().enumerate() {
         m.step(&[], &[Some(*y)], 1.0, 1.0);
-        if t >= 500 {
+        if m.started()[0] {
             let th = &m.coefficients()[0];
             assert!(
                 th[1] >= 0.0 && th[1] <= 1.0 + 1e-12 && th[2].abs() <= 1.0 + 1e-12,
@@ -556,7 +560,7 @@ fn egarch_stays_invertible() {
             );
         }
     }
-    assert!(m.invertibility()[0].is_finite());
+    assert!(m.started()[0] && m.invertibility()[0].is_finite());
 }
 
 /// A row a million standard deviations out, and a run of zero residuals,

@@ -684,15 +684,23 @@ pub(super) fn localized(
 pub(super) const FEEDBACK_REL_SE_CUT: f64 = 0.323_600_267_204_538;
 
 /// Whether a fit without inputs has its shock feedback told from 0
-/// ([`FEEDBACK_REL_SE_CUT`]): GARCH's `α`, GJR's `α + γ/2`, each with its
-/// standard error from `cov` (`p` coordinates, the fit's covariance).
-/// EGARCH's news term feeds back through `γ` where `α` is 0, and its `β` is
-/// held by [`localized`]; FIGARCH's feedback is its weights', all `d`'s.
+/// ([`FEEDBACK_REL_SE_CUT`]): the next variance's response to the size of
+/// this row's shock, with its standard error from `cov` (`p` coordinates,
+/// the fit's covariance). GARCH's `α`; GJR's `α + γ/2`, the response
+/// averaged over the shock's sign; EGARCH's `α`, the response of `ln s` to
+/// `|z|` (`γ z` averages 0 over a symmetric `z`: a sign effect, no
+/// clustering); FIGARCH's `d`, from which every weight of its memory comes
+/// (at 0 it is a GARCH(1,1) of `α = φ − β`). A start whose
+/// response sat on its bound at 0 with the truth's well above it (an
+/// EGARCH at 128 rows, `α` 0 against a true 0.15; a FIGARCH at 512, `φ`
+/// 0 and `d` 0.26 against 0.4) was stepped from up a ridge its online steps had not left at 100,000
+/// rows (a likelihood-ratio gap to `arch`'s fit of 12.0 and 1.7, against
+/// 0.004 and 0.03 from a start at 2,048 rows).
 pub(super) fn feedback_told(vol: GarchVol, theta: &[f64], cov: &[f64], p: usize) -> bool {
     let c: &[(usize, f64)] = match vol {
-        GarchVol::Garch => &[(1, 1.0)],
+        GarchVol::Garch | GarchVol::Egarch => &[(1, 1.0)],
         GarchVol::Gjr => &[(1, 1.0), (2, 0.5)],
-        GarchVol::Egarch | GarchVol::Figarch => return true,
+        GarchVol::Figarch => &[(2, 1.0)],
     };
     let fb: f64 = c.iter().map(|&(i, w)| w * theta[i]).sum();
     let var: f64 = c
@@ -704,8 +712,13 @@ pub(super) fn feedback_told(vol: GarchVol, theta: &[f64], cov: &[f64], p: usize)
 
 /// The variance-targeted GARCH(1,1)'s gate, its fit `theta = (ω, α, β)` and
 /// `info` its information in the free `(α, β)`: its feedback `α` told from
-/// 0 ([`feedback_told`]); `α` and `β` localized as [`localized`] reads
-/// them; and the target `v̄`, which the free
+/// 0 ([`feedback_told`]), and its intercept `ω = v̄ (1 − P)` at the same
+/// level, `SE(1 − P) ≤ (1 − P) / Φ⁻¹(0.999)`: under targeting `ω` is no
+/// parameter a bound holds but the target times `1 − P`, so that relative
+/// error is the intercept's (a start whose intercept was not told from 0
+/// lost up to 7.1 nats over 9,000 rows to an expanding-window targeted
+/// refit, against 3.5 at most before); `α` and `β` localized as
+/// [`localized`] reads them; and the target `v̄`, which the free
 /// information holds fixed, localized too: its own long-run relative
 /// standard error from the ARMA(1,1) form of the squared returns
 /// (Bollerslev 1986; Francq, Horváth and Zakoïan 2011), `r_t² − v̄ = ((1 −
@@ -732,13 +745,19 @@ fn targeted_localized(
         0.0, cov[0], cov[1], //
         0.0, cov[2], cov[3],
     ];
+    // the intercept `ω = v̄ (1 − P)` told from 0 as the feedback is: under
+    // targeting it is no parameter a bound holds but `1 − P` times the
+    // target, so `1 − P`'s relative error is the intercept's
+    let mean_rev = 1.0 - a - b;
+    let se_rev = (cov[0] + cov[1] + cov[2] + cov[3]).max(0.0).sqrt();
     if !(feedback_told(GarchVol::Garch, theta, &wide, 3)
+        && mean_rev > 0.0
+        && se_rev <= FEEDBACK_REL_SE_CUT * mean_rev
         && se_of(&cov, 2, 0) <= PARAM_SE_CUT
         && se_of(&cov, 2, 1) <= PARAM_SE_CUT)
     {
         return false;
     }
-    let mean_rev = 1.0 - a - b;
     let v = om / mean_rev;
     if !(mean_rev > 0.0 && v > 0.0 && v.is_finite()) {
         return false;
@@ -777,7 +796,8 @@ pub(super) fn target_localized(se_ln_v: f64) -> bool {
 /// information each form is read from -- the expected Gaussian information
 /// (`eval_h`) for the normal, the exact expected Student-t information for
 /// a t, and for a skewed t, whose expected information is not the
-/// symmetric t's, its outer product of scores (`eval_h`, BHHH) for every
+/// symmetric t's, its observed information (`observed`, the curvature of
+/// its likelihood, as `arch`'s classic errors read it) for every
 /// coordinate -- then [`localized`]; and without inputs, its shock
 /// feedback told from 0 ([`feedback_told`]).
 #[allow(clippy::too_many_arguments)]
@@ -791,6 +811,7 @@ fn process_localized(
     bc: f64,
     theta: &[f64],
     eval_h: &[f64],
+    observed: Option<&[f64]>,
     scale: f64,
 ) -> bool {
     let m = dist.shape_len();
@@ -802,7 +823,10 @@ fn process_localized(
             };
             (h, k + 1)
         }
-        GarchDist::Skewt => (eval_h.to_vec(), k + m),
+        GarchDist::Skewt => match observed {
+            Some(h) => (h.to_vec(), k + m),
+            None => return false,
+        },
     };
     let Some(cov) = fisher_cov(&h, p, scale) else {
         return false;
@@ -1114,7 +1138,9 @@ pub(super) fn fit(
             got.collinear =
                 q > 0 && (!info.f.is_finite() || collinear(&info.h, got.theta.len(), k));
             got.se_ok = info.f.is_finite()
-                && process_localized(vol, dist, k, q, rows, xs, bc, &got.theta, &info.h, scale);
+                && process_localized(
+                    vol, dist, k, q, rows, xs, bc, &got.theta, &info.h, None, scale,
+                );
             Some(got)
         }
         GarchVol::Figarch => {
@@ -1151,7 +1177,9 @@ pub(super) fn fit(
                 .flatten();
             let se_d = cov.as_ref().map_or(f64::INFINITY, |c| se_of(c, 4, 2));
             got.d_se = Some(se_d);
-            got.se_ok = cov.is_some_and(|c| localized(vol, dist, 4, &got.theta, &c, 4));
+            got.se_ok = cov.is_some_and(|c| {
+                feedback_told(vol, &got.theta, &c, 4) && localized(vol, dist, 4, &got.theta, &c, 4)
+            });
             Some(got)
         }
         _ => {
@@ -1198,8 +1226,23 @@ pub(super) fn fit(
             let info = likelihood(vol, dist, k, q, rows, xs, bc, &got.theta, true);
             got.collinear =
                 q > 0 && (!info.f.is_finite() || collinear(&info.h, got.theta.len(), k));
+            let observed = (dist == GarchDist::Skewt)
+                .then(|| super::optim::curvature(&obj, &got.theta, &units))
+                .flatten();
             got.se_ok = info.f.is_finite()
-                && process_localized(vol, dist, k, q, rows, xs, bc, &got.theta, &info.h, scale);
+                && process_localized(
+                    vol,
+                    dist,
+                    k,
+                    q,
+                    rows,
+                    xs,
+                    bc,
+                    &got.theta,
+                    &info.h,
+                    observed.as_deref(),
+                    scale,
+                );
             Some(got)
         }
     }

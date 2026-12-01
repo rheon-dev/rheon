@@ -59,7 +59,8 @@ cell. A start waits until its likelihood-ratio statistic against constant
 variance reaches chi-squared at 0.999 for its restrictions (2 for
 `garch`, 3 for `gjr`, `egarch` and `figarch`); that wait is held to
 `arch`'s own test, its GARCH fit against its `ConstantVariance` fit, and
-withholds no 2,000-row start of these truths.
+withholds at most one 2,000-row start in fifty of these truths (the shock
+feedback's own test at 0.001, one-sided, on the persistence-0.90 ones).
 """
 
 from __future__ import annotations
@@ -754,8 +755,11 @@ def test_no_start_is_short_of_arch(truth, form, start):
     else:
         assert (shorts > 0.01).sum() <= 2, (truth, form, np.sort(shorts)[-3:])
     if start == 2000:
+        # The shock feedback is told from 0 at 0.001, one-sided: on the
+        # persistence-0.90 truths, whose `alpha` is 0.10, that test's power
+        # at 2,000 rows leaves one seed in fifty to its next try.
         waits = sum(g["first"] == "not_identified" for g in gots)
-        assert waits == 0, (truth, form, waits)
+        assert waits <= 1, (truth, form, waits)
 
 
 #: The Fisher-information standard-error cut enforced beside the LR test,
@@ -797,15 +801,18 @@ def arch_lr_and_se(vol: str, dist: str, r: np.ndarray) -> tuple[float, np.ndarra
         ratios.extend([se[1] / PARAM_SE_CUT, se[2] / PARAM_SE_CUT, se[3] / PARAM_SE_CUT])
     else:
         ratios.extend([se[1] / PARAM_SE_CUT, 0.5 * se[2] / PARAM_SE_CUT, se[3] / PARAM_SE_CUT])
-    if vol in ("garch", "gjr"):
-        # the shock feedback told from 0, one-sided at 0.001
+    if vol in ("garch", "gjr", "egarch"):
+        # the shock feedback told from 0, one-sided at 0.001: GARCH's and
+        # EGARCH's `alpha`, GJR's `alpha + gamma/2`
         cf = np.zeros(len(p))
         cf[1] = 1.0
         if vol == "gjr":
             cf[2] = 0.5
         fb = float(cf @ p)
         se_fb = math.sqrt(max(0.0, float(cf @ cov @ cf)))
-        ratios.append((se_fb / fb) / FEEDBACK_REL_SE_CUT if fb > 0 else math.inf)
+        # on its bound at 0 the feedback is not told from 0, whatever
+        # `arch`'s classic errors, singular there, read
+        ratios.append((se_fb / fb) / FEEDBACK_REL_SE_CUT if fb > 1e-6 else math.inf)
     if dist in ("t", "skewt"):
         nu = p[k]
         ratios.append(((2.0 / (nu * nu)) * se[k]) / PARAM_SE_CUT)

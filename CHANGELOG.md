@@ -36,9 +36,11 @@ model that only the new build has is listed as an addition and passes.
   M3). The start's gates are the likelihood-ratio test at 0.999, the fit at
   its optimum, and each dimensionless parameter localized in its domain at
   the same level (`SE ≤ 0.152` times the domain's width), whatever
-  `warm_rows` says, and without inputs the shock feedback told from 0 at
-  that level, one-sided; a bound the set holds at every step is not
-  tested. Gone are the Wald tests of `ω` and `1 − P` against 0, and the
+  `warm_rows` says, and without inputs the shock feedback (and under
+  targeting the intercept `v̄ (1 − P)`) told from 0 at that level,
+  one-sided; a bound the set holds at every step is not tested. A skewed
+  t's errors are read from its observed information, not the symmetric
+  t's expected block beside its outer product of scores. Gone are the Wald tests of `ω` and `1 − P` against 0, and the
   default's halved and thirded cuts: a GARCH whose optimum is on the persistence margin (the
   repo's BTCUSDT one-minute returns) was withheld for good as
   `not_identified`, and by default persistence 0.998 never started with
@@ -46,8 +48,8 @@ model that only the new build has is listed as an addition and passes.
   0.99 and 256 to 1,024 at 0.999 (simulated, five seeds), and its log score
   over rows 20,000 to 40,000 is within `3.1e-5` nats a row of a start at
   16,000 rows. The feedback's test is what the handoff needs: without it a
-  GJR started at 256 rows on `α`'s bound, and its online steps had not
-  recovered at 10,000 rows. The start's optimizer now reaches an optimum on a face (it
+  GJR started at 256 rows on `α`'s bound, and an EGARCH at 128 on its,
+  and their online steps had not recovered at 10,000 and 100,000 rows. The start's optimizer now reaches an optimum on a face (it
   stopped up to 0.5 nats short on the persistence margin), the
   constant-variance fit with a t is held to the same optimum rule, and a
   start waiting on a fit short of its optimum is withheld as

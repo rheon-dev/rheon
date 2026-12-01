@@ -158,7 +158,7 @@ fn m3_1_egarch_online_through_zeros_is_equivariant_in_the_units() {
         warm_rows: 2000,
         ..one(GarchVol::Egarch, GarchDist::Normal)
     };
-    let base = egarch_series([0.10, -0.05, 0.95], 1.0, 2300, 3);
+    let base = egarch_series([0.20, -0.05, 0.95], 1.0, 2300, 3);
     let mut scaled = Vec::new();
     for level in [1e-8f64, 1e-4, 1.0] {
         let unit = level.sqrt();
@@ -490,7 +490,7 @@ fn m3_7_each_gate_holds_at_its_cut_and_fails_past_it() {
 /// M3-7: a fit without inputs is stepped from only once its shock feedback
 /// is told from 0 at the start's level, `SE(fb) ≤ fb / Φ⁻¹(0.999)`, on both
 /// sides of that cut: GARCH's `α`, GJR's `α + γ/2` (its covariance with
-/// both terms read), and none asked of EGARCH or FIGARCH.
+/// both terms read), EGARCH's `α` and FIGARCH's `d`.
 #[test]
 fn m3_7_the_feedback_is_told_from_0_at_its_cut() {
     use super::fit::{FEEDBACK_REL_SE_CUT, feedback_told};
@@ -537,10 +537,39 @@ fn m3_7_the_feedback_is_told_from_0_at_its_cut() {
     let v = |se: f64| 2.0 * se * se;
     assert!(feedback_told(GarchVol::Gjr, &th, &cov(v(at * under)), 4));
     assert!(!feedback_told(GarchVol::Gjr, &th, &cov(v(at * over)), 4));
+    // EGARCH's `α`, its response to `|z|`, and FIGARCH's `d`
+    let at = FEEDBACK_REL_SE_CUT * 0.15;
+    let th = [0.0, 0.15, -0.1, 0.9];
     assert!(feedback_told(
         GarchVol::Egarch,
-        &[0.0, 0.0, 0.1, 0.9],
-        &diag(4, 1, 1.0),
+        &th,
+        &diag(4, 1, (at * under).powi(2)),
+        4
+    ));
+    assert!(!feedback_told(
+        GarchVol::Egarch,
+        &th,
+        &diag(4, 1, (at * over).powi(2)),
+        4
+    ));
+    assert!(!feedback_told(
+        GarchVol::Egarch,
+        &[0.0, 0.0, -0.15, 0.9],
+        &diag(4, 1, 0.0),
+        4
+    ));
+    let at = FEEDBACK_REL_SE_CUT * 0.4;
+    let th = [0.03, 0.2, 0.4, 0.5];
+    assert!(feedback_told(
+        GarchVol::Figarch,
+        &th,
+        &diag(4, 2, (at * under).powi(2)),
+        4
+    ));
+    assert!(!feedback_told(
+        GarchVol::Figarch,
+        &th,
+        &diag(4, 2, (at * over).powi(2)),
         4
     ));
 }
