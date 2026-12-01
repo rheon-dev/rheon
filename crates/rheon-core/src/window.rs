@@ -1365,7 +1365,7 @@ pub fn truncated(cov: &EwCov, old: &Moments, f: f64) -> Option<EwCov> {
     let (w, q) = truncated_parts(cov, old, f, &mut work)?;
     let mut out = cov.clone();
     out.set_moments_packed(&work.mean, &work.cen, w, q);
-    out.scale_prior_to_window_of(cov);
+    out.scale_prior_to_window_of(cov, Some(f));
     Some(out)
 }
 
@@ -1415,7 +1415,7 @@ pub fn truncated_into(
 ) -> bool {
     match truncated_parts(cov, old, f, work) {
         Some((w, q)) => {
-            out.set_window_of(cov, &work.mean, &work.cen, w, q);
+            out.set_window_of(cov, &work.mean, &work.cen, w, q, Some(f));
             true
         }
         None => false,
@@ -1512,7 +1512,7 @@ pub fn emptied_into(cov: &EwCov, q: Option<f64>, out: &mut EwCov, work: &mut Tru
     let k = cov.k();
     sized(&mut work.mean, k).fill(0.0);
     sized(&mut work.cen, crate::ewcov::row_at(k)).fill(0.0);
-    out.set_window_of(cov, &work.mean, &work.cen, 0.0, q);
+    out.set_window_of(cov, &work.mean, &work.cen, 0.0, q, None);
 }
 
 /// [`truncated`]'s arithmetic into `work.mean` and `work.cen` (the window's
@@ -1727,7 +1727,7 @@ pub fn truncated_diag(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Option<EwCo
     let (w, q) = truncated_diag_parts(cov, old, f, &mut work)?;
     let mut out = cov.clone();
     out.set_moments(&work.mean, &work.cen, w, q);
-    out.scale_prior_to_window_of(cov);
+    out.scale_prior_to_window_of(cov, Some(f));
     Some(out)
 }
 
@@ -1741,7 +1741,7 @@ pub fn truncated_diag_into(
 ) -> bool {
     match truncated_diag_parts(cov, old, f, work) {
         Some((w, q)) => {
-            out.set_window_of(cov, &work.mean, &work.cen, w, q);
+            out.set_window_of(cov, &work.mean, &work.cen, w, q, Some(f));
             true
         }
         None => false,
@@ -1758,7 +1758,7 @@ pub fn emptied_diag_into(
     let k = cov.k();
     sized(&mut work.mean, k).fill(0.0);
     sized(&mut work.cen, k).fill(0.0);
-    out.set_window_of(cov, &work.mean, &work.cen, 0.0, q);
+    out.set_window_of(cov, &work.mean, &work.cen, 0.0, q, None);
 }
 
 /// [`truncated_diag`]'s arithmetic into `work.mean` and `work.cen` (the

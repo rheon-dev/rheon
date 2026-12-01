@@ -3339,11 +3339,11 @@ fn a_window_view_is_written_in_place_only_over_one_of_its_shape() {
     let fresh = |src: &EwCov| {
         let mut e = src.clone();
         e.set_moments_packed(&mean, &lower, 4.5, Some(3.0));
-        e.scale_prior_to_window_of(src);
+        e.scale_prior_to_window_of(src, Some(0.5));
         e
     };
     let write = |src: &EwCov, out: &mut EwCov, what: &str| {
-        out.set_window_of(src, &mean, &lower, 4.5, Some(3.0));
+        out.set_window_of(src, &mean, &lower, 4.5, Some(3.0), Some(0.5));
         let want = fresh(src);
         assert_eq!(*out, want, "{what}");
         assert_eq!(bytes(out), bytes(&want), "{what}");

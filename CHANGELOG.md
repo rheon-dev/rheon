@@ -31,6 +31,22 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`rcov`'s kernel estimates a block that is one stretch of `2m − 1`
+  returns** (review 584): its condition is the block's jittered return,
+  where `n < 2m` refused it and a later one-return stretch then read its
+  fused return. `ewm_moments` refuses an order past 1,000 (500 beside
+  `emit_se`), which no summary holds, and a windowed model decays its weight
+  over a row of weight 0 as an unwindowed one does. `ew_cov`'s `raw_cov` and
+  `lag_corr` read the unshrunk moments. Moves: `rcov.*`.
+- **A windowed `ew_cov` or `ew_class` under decay reads its precision
+  prior as one unit row at the window's start** (review 584): the scale is
+  the decay since the cut over the window's weight. It kept the stream's
+  decay, so the window's ridge tended to 0 as the stream ran: at a
+  half-life of 50 after 400 rows a class read 1.00 where a model of the
+  window's rows reads 0.46. `oas` is the paper's Eq. 23 (scikit-learn's
+  `OAS` drops its `2/p` terms, which at two features shrink more than no
+  shrinkage). Moves: `ew_class.p_*`, `ew_class.loglik*`, `ew_cov.mahal*`,
+  `ew_cov.partial_corr*`, `ew_cov.loglik*`.
 - **`ewridge`'s influence reads the fit's own system, `evidence` defaults
   to no hyperprior, and the gate under `pairwise` stops truncating every
   Gram** (review 584). Cook's distance and DFBETAS read the projected

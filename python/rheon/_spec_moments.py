@@ -86,8 +86,11 @@ def ewm_moments(
         temporal clock. ``{"m3": {"x": 3}}`` is the third moment of ``x``,
         ``{"xy2": {"x": 1, "y": 2}}`` a cross-moment and
         ``{"ac1": {"x": 1, "x@1": 1}}`` the first autocovariance, or under
-        ``kind="standardized"`` the autocorrelation. No order is capped:
-        ``max_state_bytes`` bounds the state. Required.
+        ``kind="standardized"`` the autocorrelation. A term's order (its
+        powers' sum) is at most 1,000, and at most 500 beside ``emit_se``,
+        whose standard error reads moments to twice it: past about 1,030 a
+        moment's binomial coefficients leave the doubles and the term would
+        be null on every row. ``max_state_bytes`` bounds the state. Required.
     ``features``
         The columns the legs name. The default, ``None``, is every column
         the terms name, lags taken off, in the order they first name them.

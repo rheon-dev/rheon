@@ -69,8 +69,11 @@
 //! window, and counts in no row lag. Where `W'` is 0 -- a zero-weight first
 //! row, or every row so far of weight 0 -- `a` and `b` are both 0/0, so the
 //! update stops at that condition and the state stays empty: no NaN enters
-//! it. A row of weight 0 decays by the clock step it is handed, as
-//! `ew_cov`'s does: on a clock its time passes.
+//! it. A row of weight 0 handed to the model directly decays by the clock
+//! step it is handed, as `ew_cov`'s does, and a window's weight with it.
+//! The bank never steps such a row (a row of weight 0 counts in no clock
+//! and the next row decays as if it were not there), so this is the core's
+//! behaviour for a direct caller alone.
 //!
 //! # Moments past a double's range
 //!
@@ -90,9 +93,10 @@
 //! the bound the row is formed again from a copy, at the scale its
 //! deviations and moments ask for, and the scale falls back as soon as the
 //! moments fit again; two summaries merge at the larger of their scales.
-//! Where no scale holds a row's moments (an order of several hundred,
-//! whose binomial coefficients alone pass the largest double) the row is
-//! learned as a row with no value is, the decay alone.
+//! A term's order is held to `MAX_HELD_ORDER`, 1,000 (500 under
+//! `emit_se`, whose error reads twice it), where a scale still holds every
+//! moment: past about 1,030 the binomial coefficients alone pass the largest
+//! double, and such a term is refused when the model is built.
 //!
 //! So a moment is kept exactly however large, and washes out as the
 //! stream's own does: a row at the bound of weight at the bound leaves a
@@ -330,7 +334,9 @@ impl MomentTerm {
 
     /// The term's order: the sum of its powers.
     pub fn order(&self) -> u32 {
-        self.powers.iter().map(|&(_, p)| p).sum()
+        self.powers
+            .iter()
+            .fold(0u32, |a, &(_, p)| a.saturating_add(p))
     }
 
     /// Each statistic's default `bias`, as Polars': a variance (a central
@@ -613,7 +619,7 @@ impl EwmMomentsCfg {
         if self.terms.is_empty() {
             no.refuse(
                 "ewm_moments: terms names no term. Name at least one, such as a third central \
-                 moment of order 3.",
+                 moment.",
             );
         }
         no.take(crate::model::check_min_weight(
@@ -752,6 +758,46 @@ impl EwmMomentsCfg {
             no.refuse(format!(
                 "ewm_moments: the term {name:?} has order 0, but an order is a whole number \
                  from 1. Give its legs powers of at least 1."
+            ));
+        }
+        // A scale holds moments to order `MAX_HELD_ORDER`; past about 1,030
+        // a moment's binomial coefficients pass the largest double, and the
+        // moment is NaN from its second row whatever the data. Under
+        // `emit_se` the term's standard error reads moments to twice its
+        // order.
+        let held = if self.emit_se {
+            crate::ewm_moments::layout::MAX_HELD_ORDER / 2
+        } else {
+            crate::ewm_moments::layout::MAX_HELD_ORDER
+        };
+        if ord > held {
+            no.refuse(format!(
+                "ewm_moments: the term {name:?} has order {ord}, past the {held} a summary \
+                 holds{}: past it a moment's binomial coefficients leave the doubles and \
+                 the term would be null on every row. Give it an order of at most {held}.",
+                if self.emit_se {
+                    " beside emit_se, whose standard error reads twice its order"
+                } else {
+                    ""
+                }
+            ));
+            return;
+        }
+        // A term keeps at least every moment its legs' powers bound,
+        // `Π (a_j + 1)` of them (`Π (2a_j + 1)` under `emit_se`): past the
+        // cap on that count alone the spec is refused before the layout is
+        // built, whose work grows with the square of that count.
+        let least: f64 = t
+            .powers
+            .iter()
+            .map(|&(_, p)| f64::from(if self.emit_se { 2 * p } else { p }) + 1.0)
+            .product();
+        if 8.0 * least > self.cap() as f64 {
+            no.refuse(format!(
+                "ewm_moments: the term {name:?} keeps at least {least} moments, {} bytes, past \
+                 max_state_bytes ({}). Ask for lower powers, or raise max_state_bytes.",
+                8.0 * least,
+                self.cap()
             ));
         }
         if t.kind == MomentKind::Cumulant && t.powers.len() > 1 {
@@ -1110,7 +1156,7 @@ impl EwmMoments {
     #[inline]
     pub fn n_eff(&self) -> f64 {
         if self.cfg.windowed() {
-            self.window_at(None).1.w
+            self.window_at(None).1.w * self.pending()
         } else {
             self.w_sum
         }
@@ -1317,6 +1363,14 @@ impl EwmMoments {
             let (bytes, cap) = (self.state_bytes(), self.cfg.cap());
             self.held_cap().note(bytes, cap);
         }
+    }
+
+    /// The decay rows of weight 0 have passed since the last learned row,
+    /// which a window parks until that row's entry: the window's weight is
+    /// read with it, as the unwindowed sums take it at once (a row of weight
+    /// 0 then reads the same `n_eff` windowed or not). 1 without a window.
+    fn pending(&self) -> f64 {
+        self.ring.as_ref().map_or(1.0, |r| r.pending)
     }
 
     /// A row of weight 0: the decay alone.
@@ -1698,7 +1752,7 @@ impl EwmMoments {
                     .into_iter()
                     .map(|v| v.unwrap_or(f64::NAN)),
             );
-            weight.w
+            weight.w * self.pending()
         } else {
             out.extend(
                 self.read_sums(&self.sums)

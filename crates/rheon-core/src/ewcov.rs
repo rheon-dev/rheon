@@ -33,21 +33,25 @@ mod diag;
 mod held;
 mod lower;
 mod merge_bound;
-/// The precision prior's scale `s` (the share of the ridge in the
-/// normalised co-moments, the prior read as one row at the stream's start
-/// that decays as the rows do) for a window of weight `w_window` cut from
-/// an accumulator of weight `w` at scale `s`: the prior's weight in sum form,
-/// `s·W`, is the stream's and not a row the window lets go of, so over the
-/// window's weight it is `s·W / W_R`. The whole history's `s` read against
-/// the window's co-moments made the ridge the history's share: after 394
-/// rows aged out of a window of 6, `ew_class` read 0.99 for a class a model
-/// of the window's rows reads at 0.50 (review 2026-11-23, COV-3; rule 5's
-/// thirty-second exception). With no decay it is a fresh accumulator's
-/// scale on the window's rows. An empty window, or a ratio past the
-/// doubles, keeps `s`.
-pub(crate) fn window_precision_scale(s: f64, w: f64, w_window: f64) -> f64 {
-    if w_window > 0.0 && w > 0.0 {
-        let v = s * (w / w_window);
+/// The precision prior's scale (the share of the ridge in the normalised
+/// co-moments, the prior read as one row at the start that decays as the
+/// rows do) for a window of weight `w_window` whose rows have decayed by `f`
+/// since its start (the factor the window's snapshot is carried forward
+/// by): the prior is a unit row at the window's start, so its weight in sum
+/// form is `f` and its share `f / W_R`, what a fresh model fed the window's
+/// rows reads at unit weights. The stream's `s·W` over the window's weight
+/// kept the whole stream's decay in it, so under a half-life the window's
+/// ridge tended to 0 as the stream ran: a windowed `ew_class` of 6 rows at a
+/// half-life of 50 read 1.00 after 400 rows where a model of the window's
+/// rows reads 0.46 (review 584, M11-1; COV-3 was its no-decay case, rule 5's
+/// thirty-second exception). An empty window, a decay unknown (`None`), or a
+/// ratio past the doubles keeps `s`.
+pub(crate) fn window_precision_scale(s: f64, f: Option<f64>, w_window: f64) -> f64 {
+    if let Some(f) = f
+        && w_window > 0.0
+        && f > 0.0
+    {
+        let v = f / w_window;
         if v.is_finite() {
             return v;
         }
@@ -1542,9 +1546,10 @@ impl EwCov {
     /// of `src`'s shape, or `src` holds a block (whose flush the clone
     /// would run), it is the clone.
     /// The precision prior's scale for these moments as a window cut from
-    /// `src`, once `w_sum` is the window's ([`window_precision_scale`]).
-    pub(crate) fn scale_prior_to_window_of(&mut self, src: &EwCov) {
-        self.precision_scale = window_precision_scale(src.precision_scale, src.w_sum, self.w_sum);
+    /// `src` whose rows have decayed by `f` since its start, once `w_sum` is
+    /// the window's ([`window_precision_scale`]).
+    pub(crate) fn scale_prior_to_window_of(&mut self, src: &EwCov, f: Option<f64>) {
+        self.precision_scale = window_precision_scale(src.precision_scale, f, self.w_sum);
     }
 
     pub(crate) fn set_window_of(
@@ -1554,12 +1559,13 @@ impl EwCov {
         lower: &[f64],
         w_sum: f64,
         q_sum: Option<f64>,
+        f: Option<f64>,
     ) {
         let held = src.has_pending() || !src.pending.x.is_empty() || !src.pending.w.is_empty();
         if held || !self.has_shape(src.k) || self.c.packed().len() != row_at(src.k) {
             *self = src.clone();
             self.set_moments_packed(mean, lower, w_sum, q_sum);
-            self.scale_prior_to_window_of(src);
+            self.scale_prior_to_window_of(src, f);
             return;
         }
         // Every field named, so a field added to `EwCov` is a compile error
@@ -1584,7 +1590,7 @@ impl EwCov {
         } = src;
         self.prior_scale = *prior_scale;
         self.precision_prior = *precision_prior;
-        self.precision_scale = window_precision_scale(*precision_scale, src.w_sum, w_sum);
+        self.precision_scale = window_precision_scale(*precision_scale, f, w_sum);
         self.threads = *threads;
         self.rows_learned = *rows_learned;
         // `set_moments_packed` forgets the runs and keeps whether they are
@@ -2944,7 +2950,10 @@ impl EwCovModel {
     /// or the matrix fails to factorize.
     pub fn loglik(&self, x: &[f64]) -> f64 {
         let view = self.view();
-        Self::mahal_and_loglik_of(&view, x, self.second_moment_scale(&view)).1
+        // The shrunk matrix's, as the emitted `loglik` and `mahal` read it.
+        let mut work = None;
+        let (view, _) = self.shrunk(&view, &mut work);
+        Self::mahal_and_loglik_of(view, x, self.second_moment_scale(view)).1
     }
 
     /// What the second moments read from `cov` are multiplied by
@@ -3287,7 +3296,7 @@ impl EwCovModel {
     #[cfg(test)]
     fn read(&self, cov: &EwCov, x: &[f64]) -> Vec<f64> {
         let mut out = Vec::new();
-        self.read_into(cov, x, &mut out, &mut Vec::new(), 0.0);
+        self.read_into(cov, cov, x, &mut out, &mut Vec::new(), 0.0);
         out
     }
 
@@ -3331,10 +3340,23 @@ impl EwCovModel {
 
     /// The row's statistics, into `out`, whatever it held; `std` is scratch
     /// for the standard deviations the correlations divide by, and `s` the
-    /// shrinkage intensity `cov` was shrunk by, for its slot.
-    fn read_into(&self, cov: &EwCov, x: &[f64], out: &mut Vec<f64>, std: &mut Vec<f64>, s: f64) {
+    /// shrinkage intensity `cov` was shrunk by, for its slot. `raw` is the
+    /// same moments unshrunk: `raw_cov` is a summary of the data, `E_w[x_i
+    /// x_j]`, which a regression is fitted from, and `lag_corr` has no
+    /// shrunk lagged matrix beside it, so both read it, where every
+    /// estimate of the covariance (`var`, `std`, `cov`, `corr`,
+    /// `partial_corr`, `mahal`, `loglik`, the components) reads the shrunk.
+    fn read_into(
+        &self,
+        cov: &EwCov,
+        raw: &EwCov,
+        x: &[f64],
+        out: &mut Vec<f64>,
+        std: &mut Vec<f64>,
+        s: f64,
+    ) {
         if self.stats_mask.0 != STATS_INIT {
-            self.read_with_precision_into(cov, x, out, std, s);
+            self.read_with_precision_into(cov, raw, x, out, std, s);
             return;
         }
         let k = self.cfg.n_features;
@@ -3384,7 +3406,7 @@ impl EwCovModel {
                     let mut idx = 0;
                     for i in 0..k {
                         for j in i..k {
-                            dst[idx] = cov.raw(i, j);
+                            dst[idx] = raw.raw(i, j);
                             idx += 1;
                         }
                     }
@@ -3396,7 +3418,7 @@ impl EwCovModel {
                     if std.len() != k {
                         std.resize(k, 0.0);
                     }
-                    for (o, v) in std.iter_mut().zip(cov.vars()) {
+                    for (o, v) in std.iter_mut().zip(raw.vars()) {
                         *o = v.sqrt();
                     }
                     let dst = slots(&mut rest, self.cfg.lags.len() * k * k);
@@ -3421,6 +3443,7 @@ impl EwCovModel {
     fn read_with_precision_into(
         &self,
         cov: &EwCov,
+        raw: &EwCov,
         x: &[f64],
         out: &mut Vec<f64>,
         std: &mut Vec<f64>,
@@ -3462,7 +3485,7 @@ impl EwCovModel {
                     let mut idx = 0;
                     for i in 0..k {
                         for j in i..k {
-                            dst[idx] = cov.raw(i, j);
+                            dst[idx] = raw.raw(i, j);
                             idx += 1;
                         }
                     }
@@ -3506,7 +3529,7 @@ impl EwCovModel {
                     if std.len() != k {
                         std.resize(k, 0.0);
                     }
-                    for (o, v) in std.iter_mut().zip(cov.vars()) {
+                    for (o, v) in std.iter_mut().zip(raw.vars()) {
                         *o = v.sqrt();
                     }
                     let dst = slots(&mut rest, self.cfg.lags.len() * k * k);
@@ -3625,7 +3648,7 @@ impl EwCovModel {
             } else {
                 (view, 0.0)
             };
-            self.read_into(cov, x, &mut out.pred, std, s);
+            self.read_into(cov, view, x, &mut out.pred, std, s);
         } else {
             out.pred.clear();
             out.pred.resize(self.cfg.n_outputs(), f64::NAN);

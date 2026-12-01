@@ -639,7 +639,8 @@ const NEW_STATISTICS: &[&str] = &["corrchange_monitor", "corrchange_sequential"]
 /// thirty-second exception, the user's, 2026-11-24: "No concern for
 /// continuing differently here"; review 2026-11-23, COV-3): a window's
 /// ridge is the prior's weight over the window's weight, `s·W / W_R`, where
-/// it was the whole history's share `s`. No layout changed, so a kept state
+/// it was the whole history's share `s`; and since PLAN 584 (M11-1) a unit
+/// row at the window's start, `f / W_R`. No layout changed, so a kept state
 /// converts to the current fixture's bytes exactly; its frozen
 /// continuation, read with the old ridge, is not what it is held to. It
 /// goes on as the current fixture does, every output to the bit.

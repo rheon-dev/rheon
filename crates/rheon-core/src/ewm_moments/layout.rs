@@ -72,8 +72,28 @@ pub(crate) struct Group {
 impl Group {
     pub fn new(legs: Vec<Leg>, need: &[Idx], powers: Vec<u32>) -> Self {
         let d = legs.len();
+        // `below(a)` holds `below(b)` wherever `b ≤ a` in every leg, so only
+        // the needs no other one covers are expanded: the standard errors'
+        // pairs of the support, `Π (2a_j + 1)` distinct sums of up to `Π
+        // (a_j + 1)²` pairs, each expanded whole, made the build quadratic in
+        // the kept moments (3.9e8 insertions for three legs of power 8).
+        // Highest order first: a need is covered only by one of higher order,
+        // and then by one of the maximal ones kept so far.
+        let distinct: std::collections::BTreeSet<(std::cmp::Reverse<u32>, &Idx)> = need
+            .iter()
+            .map(|a| (std::cmp::Reverse(order(a)), a))
+            .collect();
+        let mut maximal: Vec<&Idx> = Vec::new();
+        for (_, a) in distinct {
+            let covered = maximal
+                .iter()
+                .any(|b| b.iter().zip(a.iter()).all(|(x, y)| x >= y));
+            if !covered {
+                maximal.push(a);
+            }
+        }
         let mut set = std::collections::BTreeSet::new();
-        for a in need {
+        for a in maximal {
             for b in below(a) {
                 let n = order(&b);
                 if n >= 2 {

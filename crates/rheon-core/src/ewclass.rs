@@ -3791,13 +3791,17 @@ mod tests {
     }
 
     /// Under a window, the ridge each class's covariance takes is the
-    /// window's: the same rows learned by a fresh model, with no decay, give
-    /// the same class probabilities, under every covariance. `shared` and
-    /// `diag` read the ridge off the accumulators of the whole history, and
-    /// every view's ridge was the whole history's share `s`, where the
-    /// window's is `s·W / W_R`: after 394 rows aged out of a window of 6,
-    /// `full` read 0.99 for the class a fresh model reads at 0.50 (review
-    /// 2026-11-23, COV-3; rule 5's thirty-second exception).
+    /// window's: the same rows learned by a fresh model give the same class
+    /// probabilities, under every covariance, with no decay (to rounding) and
+    /// under a half-life of 50 and of 10 rows (to the prior's offset, the
+    /// window's start against each class's first row: measured 0.002 and
+    /// 0.011, held to 0.02), whatever weight
+    /// the stream's first row had. The prior is one unit row at the window's start that
+    /// decays as the rows do; every view's ridge was the whole history's
+    /// share `s` (COV-3; rule 5's thirty-second exception), then `s·W /
+    /// W_R`, which kept the stream's decay and first weight: under a
+    /// half-life of 50, `full` read 1.00 after 400 rows for the class a
+    /// fresh model reads at 0.46 (review 584, M11-1).
     #[test]
     fn a_window_reads_the_ridge_its_own_rows_give() {
         let (k, nc, width) = (2, 2, 6usize);
@@ -3809,29 +3813,36 @@ mod tests {
                 (vec![at + 0.3 * lcg(&mut s), 0.4 * lcg(&mut s)], c)
             })
             .collect();
-        for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
-            let mut c = cfg(k, nc, covariance);
-            c.decay = Decay::Halflife(f64::INFINITY);
-            c.precision_prior = 1.0;
-            let mut windowed = c.clone();
-            windowed.window = Some(width as f64);
-            let mut m = EwClass::new(windowed).unwrap();
-            for (x, label) in &rows {
-                m.step(x, &[Some(*label as f64)], 1.0, 1.0);
-            }
-            let mut fresh = EwClass::new(c).unwrap();
-            for (x, label) in &rows[rows.len() - width..] {
-                fresh.step(x, &[Some(*label as f64)], 1.0, 1.0);
-            }
-            let probe = [0.1, 0.05];
-            let got = m.predict(&probe, 1.0).pred;
-            let want = fresh.predict(&probe, 1.0).pred;
-            assert_eq!(got[0], want[0], "{covariance:?}: {got:?} against {want:?}");
-            for (g, w) in got[1..].iter().zip(&want[1..]) {
-                assert!(
-                    (g - w).abs() <= 1e-9,
-                    "{covariance:?}: {got:?} against {want:?}"
-                );
+        for half_life in [f64::INFINITY, 50.0, 10.0] {
+            for first_weight in [1.0, 2.5] {
+                for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
+                    let mut c = cfg(k, nc, covariance);
+                    c.decay = Decay::Halflife(half_life);
+                    c.precision_prior = 1.0;
+                    let mut windowed = c.clone();
+                    windowed.window = Some(width as f64);
+                    let mut m = EwClass::new(windowed).unwrap();
+                    for (i, (x, label)) in rows.iter().enumerate() {
+                        let w = if i == 0 { first_weight } else { 1.0 };
+                        m.step(x, &[Some(*label as f64)], 1.0, w);
+                    }
+                    let mut fresh = EwClass::new(c).unwrap();
+                    for (x, label) in &rows[rows.len() - width..] {
+                        fresh.step(x, &[Some(*label as f64)], 1.0, 1.0);
+                    }
+                    let probe = [0.1, 0.05];
+                    let got = m.predict(&probe, 1.0).pred;
+                    let want = fresh.predict(&probe, 1.0).pred;
+                    let what = format!("{covariance:?} half-life {half_life} first {first_weight}");
+                    // Under decay the window's prior sits at its start and a
+                    // fresh model's at each class's first row in it, a row or
+                    // two later, so the two differ by that much decay.
+                    let tol = if half_life.is_finite() { 0.02 } else { 1e-9 };
+                    assert_eq!(got[0], want[0], "{what}: {got:?} against {want:?}");
+                    for (g, w) in got[1..].iter().zip(&want[1..]) {
+                        assert!((g - w).abs() <= tol, "{what}: {got:?} against {want:?}");
+                    }
+                }
             }
         }
     }

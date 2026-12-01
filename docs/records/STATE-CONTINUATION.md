@@ -863,6 +863,16 @@ converts to the current fixture's bytes exactly and goes on as the current
 fixture does, every output to the bit (the rings of 61 to 64, which carry
 no running products, within the fixtures' tolerance after the first row,
 as for every case).
+Under it too (PLAN 584, review M11-1, decided by the coordinator under
+the user's direction to adopt the review's first-principles fixes): the
+window's prior is one unit row at the window's start, its weight in sum
+form the decay since the cut, `f`, so the scale is `f / W_R`; `s·W / W_R`
+kept the stream's own decay and first weight, and under a half-life the
+window's ridge tended to 0 as the stream ran (1.00 where a model of the
+window's rows reads 0.46, at a half-life of 50 after 400 rows). It moves
+the same outputs under decay (the `ew_class_windowed` golden from 1.00 to
+2e-6 on one class's probability), changes no layout, and the kept
+`ew_class_window` sets go on as the current fixture does, as above.
 
 A thirty-third, the user's (2026-11-24: "No concern for continuing
 differently here"; PLAN 578h, review 2026-11-23 COV-5): `rcov`'s kernel
