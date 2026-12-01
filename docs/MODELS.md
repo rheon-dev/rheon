@@ -50,7 +50,7 @@ to start with for which question.
 | [`glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) · [entry](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | Poisson, Gamma, binomial and Tweedie regression, a Newton step a row on the likelihood, for counts, positive amounts, proportions and amounts with an exact zero |
 | [`holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) · [entry](#holt--holts-linear-trend) | step | Holt's linear trend, the baseline that uses no features |
 | [`ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) · [entry](#ar--an-autoregression-on-the-targets-own-past) | solve | an autoregression for each target, AR(p), by least squares on lags the model keeps itself, with the features as further inputs, and `AutoReg`'s fit with no decay |
-| [`isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) · [entry](#isotonic--a-monotone-function-of-one-feature) | solve | isotonic regression of each target on one feature, the best non-decreasing (or non-increasing) function, refit by pool-adjacent-violators on every row: the monotone calibrator, scikit-learn's `IsotonicRegression` on the same rows |
+| [`isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) · [entry](#isotonic--a-monotone-function-of-one-feature) | solve | isotonic regression of each target on one feature, the best non-decreasing (or non-increasing) function, refit by pool-adjacent-violators on every row: the monotone calibrator, scikit-learn's `IsotonicRegression` on the same rows (which pools values within `1e-15`, this model equal values only) |
 | [`krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) · [entry](#krls--online-kernel-regression) | solve | online kernel ridge regression, RBF, Laplacian, polynomial or linear, with ALD sparsification or an exact sliding window matching scikit-learn's `KernelRidge` |
 | [`vector_ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar) · [entry](#vector_ar--a-vector-autoregression-with-granger-tests) | solve | a vector autoregression of the targets together, VAR(p), with Granger causality tests on every row and impulse responses read from the bank; statsmodels' `VAR` with no decay |
 | [`hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor) · [entry](#hoeffding_tree_regressor--incremental-regression-tree) | step | an incremental regression tree, one per target, splitting by variance reduction on bounded quantization observers under a Hoeffding bound and a per-group byte cap |
@@ -7203,7 +7203,7 @@ feature workspace `limits` (defaulting unspecified features to `(0.0, 1.0)`).
 #### Update rule
 
 Each node keeps a reference-window mass `r` and a latest-window mass `l`. On
-each row `x`, each tree `t` descends to the first node with `r <= 0.1 · r_root`
+each row `x`, each tree `t` descends to the first node with `r < 0.1 · r_root`
 or depth `height`, contributing `r · 2^depth` to the raw mass score:
 
 ```text
@@ -7252,9 +7252,9 @@ CoDisp_t(x) = max_{u on path from x to root}  mass(sibling(u)) / mass(u)
 score(x)    = (1 / n_trees) · sum_t CoDisp_t(x)
 ```
 
-On a row of weight `1`, each tree then evicts its oldest point if it already
-holds `tree_size` points and inserts `x` using counter-based Philox cut
-draws.
+On a row of weight `1`, each tree then inserts `x` using counter-based
+Philox cut draws, and evicts its oldest point once it holds more than
+`tree_size`.
 
 #### Notes
 

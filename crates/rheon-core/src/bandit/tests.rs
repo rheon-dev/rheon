@@ -468,7 +468,9 @@ fn bandit_ns_a_row() {
         .unwrap();
         let mut s = 7u64;
         let mut lcg = || {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (s >> 11) as f64 / (1u64 << 53) as f64
         };
         let rows: Vec<(Vec<f64>, Vec<Option<f64>>)> = (0..20_000)
@@ -484,5 +486,234 @@ fn bandit_ns_a_row() {
         }
         let ns = t.elapsed().as_nanos() as f64 / rows.len() as f64;
         println!("k = {}: {ns:.0} ns a row ({acc})", k + 1);
+    }
+}
+
+/// The eigendecomposition as it was written before review 584 M7b, `a` held
+/// row-major and read down its columns: the reference the transposed form
+/// is held to, bit for bit.
+#[allow(clippy::needless_range_loop)]
+fn symmetric_eigen_strided(k: usize, packed: &[f64], a: &mut Vec<f64>, out: &mut Eigen) {
+    a.clear();
+    a.resize(k * k + k, 0.0);
+    let (a, e) = a.split_at_mut(k * k);
+    out.v.clear();
+    out.v.resize(k * k, 0.0);
+    out.e.clear();
+    out.e.resize(k, 0.0);
+    if k == 0 {
+        return;
+    }
+    for i in 0..k {
+        for j in i..k {
+            let x = packed[base(k, i) + j];
+            a[i * k + j] = x;
+            a[j * k + i] = x;
+        }
+    }
+    let d = &mut out.e;
+    // tred2: Householder reduction to tridiagonal form, accumulated in `a`.
+    for j in 0..k {
+        d[j] = a[(k - 1) * k + j];
+    }
+    for i in (1..k).rev() {
+        let mut scale = 0.0;
+        let mut h = 0.0;
+        for dk in &d[..i] {
+            scale += dk.abs();
+        }
+        if scale == 0.0 {
+            e[i] = d[i - 1];
+            for j in 0..i {
+                d[j] = a[(i - 1) * k + j];
+                a[i * k + j] = 0.0;
+                a[j * k + i] = 0.0;
+            }
+        } else {
+            for dk in &mut d[..i] {
+                *dk /= scale;
+                h += *dk * *dk;
+            }
+            let mut f = d[i - 1];
+            let mut g = h.sqrt();
+            if f > 0.0 {
+                g = -g;
+            }
+            e[i] = scale * g;
+            h -= f * g;
+            d[i - 1] = f - g;
+            e[..i].fill(0.0);
+            for j in 0..i {
+                f = d[j];
+                a[j * k + i] = f;
+                g = e[j] + a[j * k + j] * f;
+                for m in (j + 1)..i {
+                    g += a[m * k + j] * d[m];
+                    e[m] += a[m * k + j] * f;
+                }
+                e[j] = g;
+            }
+            f = 0.0;
+            for j in 0..i {
+                e[j] /= h;
+                f += e[j] * d[j];
+            }
+            let hh = f / (h + h);
+            for j in 0..i {
+                e[j] -= hh * d[j];
+            }
+            for j in 0..i {
+                f = d[j];
+                g = e[j];
+                for m in j..i {
+                    a[m * k + j] -= f * e[m] + g * d[m];
+                }
+                d[j] = a[(i - 1) * k + j];
+                a[i * k + j] = 0.0;
+            }
+        }
+        d[i] = h;
+    }
+    for i in 0..k - 1 {
+        a[(k - 1) * k + i] = a[i * k + i];
+        a[i * k + i] = 1.0;
+        let h = d[i + 1];
+        if h != 0.0 {
+            for m in 0..=i {
+                d[m] = a[m * k + i + 1] / h;
+            }
+            for j in 0..=i {
+                let mut g = 0.0;
+                for m in 0..=i {
+                    g += a[m * k + i + 1] * a[m * k + j];
+                }
+                for m in 0..=i {
+                    a[m * k + j] -= g * d[m];
+                }
+            }
+        }
+        for m in 0..=i {
+            a[m * k + i + 1] = 0.0;
+        }
+    }
+    for j in 0..k {
+        d[j] = a[(k - 1) * k + j];
+        a[(k - 1) * k + j] = 0.0;
+    }
+    a[(k - 1) * k + k - 1] = 1.0;
+    e[0] = 0.0;
+    // The eigenvectors as columns, each contiguous, for the QL rotations.
+    for r in 0..k {
+        for c in 0..k {
+            out.v[c * k + r] = a[r * k + c];
+        }
+    }
+    let v = &mut out.v;
+    // tql2: the implicit QL iteration on the tridiagonal (d, e).
+    for i in 1..k {
+        e[i - 1] = e[i];
+    }
+    e[k - 1] = 0.0;
+    let mut f = 0.0;
+    let mut tst1 = 0.0_f64;
+    let eps = f64::EPSILON;
+    for l in 0..k {
+        tst1 = tst1.max(d[l].abs() + e[l].abs());
+        let mut m = l;
+        while m < k - 1 && e[m].abs() > eps * tst1 {
+            m += 1;
+        }
+        if m > l {
+            for _ in 0..MAX_QL_ITERATIONS {
+                let mut g = d[l];
+                let mut p = (d[l + 1] - g) / (2.0 * e[l]);
+                let mut r = pythag(p, 1.0);
+                if p < 0.0 {
+                    r = -r;
+                }
+                d[l] = e[l] / (p + r);
+                d[l + 1] = e[l] * (p + r);
+                let dl1 = d[l + 1];
+                let mut h = g - d[l];
+                for di in &mut d[l + 2..] {
+                    *di -= h;
+                }
+                f += h;
+                p = d[m];
+                let mut c = 1.0;
+                let mut c2 = c;
+                let mut c3 = c;
+                let el1 = e[l + 1];
+                let mut s = 0.0;
+                let mut s2 = 0.0;
+                for i in (l..m).rev() {
+                    c3 = c2;
+                    c2 = c;
+                    s2 = s;
+                    g = c * e[i];
+                    h = c * p;
+                    r = pythag(p, e[i]);
+                    e[i + 1] = s * r;
+                    s = e[i] / r;
+                    c = p / r;
+                    p = c * d[i] - s * g;
+                    d[i + 1] = h + s * (c * g + s * d[i]);
+                    let (lo, hi) = v.split_at_mut((i + 1) * k);
+                    let (vi, vi1) = (&mut lo[i * k..], &mut hi[..k]);
+                    for (x, y) in vi.iter_mut().zip(vi1.iter_mut()) {
+                        let hy = *y;
+                        *y = s * *x + c * hy;
+                        *x = c * *x - s * hy;
+                    }
+                }
+                p = -s * s2 * c3 * el1 * e[l] / dl1;
+                e[l] = s * p;
+                d[l] = c * p;
+                if e[l].abs() <= eps * tst1 {
+                    break;
+                }
+            }
+        }
+        d[l] += f;
+        e[l] = 0.0;
+    }
+    for x in d.iter_mut() {
+        // `D` is positive semidefinite: a negative eigenvalue is rounding.
+        *x = x.max(0.0);
+    }
+}
+
+/// The transposed form reads the same bits as the strided one it replaced
+/// (review 584 M7b: the same operations in the same order, on contiguous
+/// slices), on random positive semidefinite matrices at several sizes and
+/// on rank-deficient ones.
+#[test]
+fn the_transposed_eigendecomposition_is_the_strided_one_to_the_bit() {
+    let mut s = 11u64;
+    let mut u = || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+    };
+    for k in [1usize, 2, 3, 4, 7, 12, 21, 33] {
+        for rank in [k, k / 2] {
+            let mut packed = vec![0.0; k * (k + 1) / 2];
+            for _ in 0..rank.max(1) {
+                let z: Vec<f64> = (0..k).map(|_| u()).collect();
+                for i in 0..k {
+                    for j in i..k {
+                        packed[base(k, i) + j] += z[i] * z[j];
+                    }
+                }
+            }
+            let (mut a1, mut a2) = (Vec::new(), Vec::new());
+            let (mut e1, mut e2) = (Eigen::default(), Eigen::default());
+            symmetric_eigen(k, &packed, &mut a1, &mut e1);
+            symmetric_eigen_strided(k, &packed, &mut a2, &mut e2);
+            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&e1.e), bits(&e2.e), "k {k} rank {rank}");
+            assert_eq!(bits(&e1.v), bits(&e2.v), "k {k} rank {rank}");
+        }
     }
 }

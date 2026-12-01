@@ -9,6 +9,7 @@ clocks), plus Polars' ``n_unique`` on usable values.
 
 from __future__ import annotations
 
+import math
 import struct
 import warnings
 from datetime import datetime, timedelta
@@ -43,6 +44,12 @@ def _usable(v: float | None) -> bool:
     return v is not None and np.isfinite(v) and abs(v) <= INPUT_BOUND
 
 
+def _r(v: float) -> int:
+    """An estimate as the bank writes it: rounded, half away from zero (Rust's
+    ``f64::round``), an ``Int64`` as Polars' ``approx_n_unique`` is."""
+    return int(math.floor(v + 0.5)) if v >= 0 else -int(math.floor(-v + 0.5))
+
+
 def _ds_count(values: list[float | None], p: int) -> float:
     h = HyperLogLogPlusPlus(p=p, hashfunc=_splitmix64_bytes)
     for v in values:
@@ -74,13 +81,13 @@ class TestPlainHllAgainstDatasketch:
         # Final estimate matches datasketch within 1e-12 relative.
         want = _ds_count(vals.tolist(), p)
         got = bank.audit().row(0, named=True)["approx_n_unique"]
-        assert got == pytest.approx(want, rel=1e-12, abs=1e-12)
+        assert got == _r(want)
 
         # Spot-check per-row out-of-sample values against incremental datasketch.
         ds = HyperLogLogPlusPlus(p=p, hashfunc=_splitmix64_bytes)
         emitted = out["approx_n_unique_x"].to_list()
         for i, v in enumerate(vals.tolist()):
-            assert emitted[i] == pytest.approx(float(ds.count()), rel=1e-12, abs=1e-12), i
+            assert emitted[i] == _r(float(ds.count())), i
             ds.update(_key_bytes(v))
 
     def test_past_distinct_cap_reports_approx_beside_null_exact_within_3se(self):
@@ -124,7 +131,7 @@ class TestPlainHllAgainstDatasketch:
         out = bank.fit_predict(df).unnest("au")
         row = bank.audit().row(0, named=True)
         assert row["n_unique"] == 3
-        assert row["approx_n_unique"] == pytest.approx(_ds_count(vals, 10), rel=1e-12, abs=1e-12)
+        assert row["approx_n_unique"] == _r(_ds_count(vals, 10))
         assert out["approx_n_unique_x"][0] == 0.0
         # Row 2 (after 0.0 and -0.0) has the exact same estimate as row 1 (after 0.0).
         assert out["approx_n_unique_x"][2] == out["approx_n_unique_x"][1]
@@ -152,11 +159,9 @@ class TestSlidingWindowHllAgainstDatasketch:
         emitted = out["approx_n_unique_x"].to_list()
         for i in range(len(vals)):
             want = _ds_count(vals[max(0, i - w) : i], p)
-            assert emitted[i] == pytest.approx(want, rel=1e-12, abs=1e-12), f"row {i}"
+            assert emitted[i] == _r(want), f"row {i}"
         final_want = _ds_count(vals[-w:], p)
-        assert bank.audit().row(0, named=True)["approx_n_unique"] == pytest.approx(
-            final_want, rel=1e-12, abs=1e-12
-        )
+        assert bank.audit().row(0, named=True)["approx_n_unique"] == _r(final_want)
 
     @pytest.mark.parametrize("closed", ["right", "both"])
     def test_distinct_window_size_float_clock_matches_datasketch_every_row(self, closed: str):
@@ -201,11 +206,9 @@ class TestSlidingWindowHllAgainstDatasketch:
         for i in range(n):
             win_vals = [vals[j] for j in range(i) if in_window(ts[i], ts[j])]
             want = _ds_count(win_vals, p)
-            assert emitted[i] == pytest.approx(want, rel=1e-12, abs=1e-12), (closed, i)
+            assert emitted[i] == _r(want), (closed, i)
         final_vals = [vals[j] for j in range(n) if in_window(ts[-1], ts[j])]
-        assert bank.audit().row(0, named=True)["approx_n_unique"] == pytest.approx(
-            _ds_count(final_vals, p), rel=1e-12, abs=1e-12
-        )
+        assert bank.audit().row(0, named=True)["approx_n_unique"] == _r(_ds_count(final_vals, p))
 
         # Scoring future timestamps via predict() evaluates the window at each
         # row's own stamp without mutating the bank's state.
@@ -214,9 +217,7 @@ class TestSlidingWindowHllAgainstDatasketch:
         scored = bank.predict(pl.DataFrame({"t": future_ts, "x": [0.0] * 4})).unnest("au")
         for idx, ft in enumerate(future_ts):
             f_vals = [vals[j] for j in range(n) if in_window(ft, ts[j])]
-            assert scored["approx_n_unique_x"][idx] == pytest.approx(
-                _ds_count(f_vals, p), rel=1e-12, abs=1e-12
-            )
+            assert scored["approx_n_unique_x"][idx] == _r(_ds_count(f_vals, p))
         assert bank.audit().equals(before_audit)
 
     @pytest.mark.parametrize("closed", ["right", "both"])
@@ -246,7 +247,7 @@ class TestSlidingWindowHllAgainstDatasketch:
                 for j in range(i)
                 if ((ts[i] - ts[j]) < span if closed == "right" else (ts[i] - ts[j]) <= span)
             ]
-            assert emitted[i] == pytest.approx(_ds_count(win, 8), rel=1e-12, abs=1e-12), (closed, i)
+            assert emitted[i] == _r(_ds_count(win, 8)), (closed, i)
 
     def test_distinct_window_size_row_clock_without_clock_column(self):
         rng = np.random.default_rng(41)
@@ -265,7 +266,7 @@ class TestSlidingWindowHllAgainstDatasketch:
         for i in range(len(vals)):
             # On row clock with closed="both" and span=10: j < i with i - j <= 10.
             win = [vals[j] for j in range(i) if (i - j) <= 10]
-            assert emitted[i] == pytest.approx(_ds_count(win, 8), rel=1e-12, abs=1e-12), i
+            assert emitted[i] == _r(_ds_count(win, 8)), i
 
 
 class TestInvariantsMergeSaveAndCaps:
@@ -385,8 +386,12 @@ class TestInvariantsMergeSaveAndCaps:
             ]
         )
         g_rows.fit(df)
-        with pytest.raises(ValueError, match="distinct_window_rows"):
-            g_rows.audit(pooled=True)
+        # A row window counts each group's own rows: the counts pool, and
+        # the pooled estimate is null (review 584 M17-8).
+        pooled = g_rows.audit(pooled=True)
+        assert pooled.row(0, named=True)["approx_n_unique"] is None
+        assert pooled.row(0, named=True)["rows_fed"] == n
+        assert g_rows.audit(table="clock", pooled=True).height == 1
 
     @pytest.mark.parametrize(
         ("kw", "match"),
@@ -444,8 +449,9 @@ class TestInvariantsMergeSaveAndCaps:
             rp.spec.audit("au", columns=["x"], **kw)
 
     def test_runtime_max_state_bytes_warns_and_refuses_cleanly(self):
-        # 1 col, distinct_cap=16 (base 5,760) + p=8 sliding clock (fixed 2,048) = 7,808 B.
-        # Cap 8,208 B allows ~10 live Pareto entries.
+        # 1 col, distinct_cap=16 (base 5,760) + p=8 sliding clock (registers
+        # 2,048, the heap's slack 3,072) = 10,880 B. Cap 12,080 B allows 10
+        # live Pareto entries of 120 bytes.
         spec = rp.spec.audit(
             "au",
             columns=["x"],
@@ -454,7 +460,7 @@ class TestInvariantsMergeSaveAndCaps:
             distinct_cap=16,
             distinct_precision=8,
             distinct_window_size=500.0,
-            max_state_bytes=8_208,
+            max_state_bytes=12_080,
         )
         df = pl.DataFrame(
             {"t": np.arange(500, dtype=float), "x": np.arange(1000, 1500, dtype=float)}
@@ -464,7 +470,7 @@ class TestInvariantsMergeSaveAndCaps:
             warnings.simplefilter("always")
             bank.fit_predict(df.head(5))
         assert any("max_state_bytes" in str(w.message) for w in caught)
-        with pytest.raises(ValueError, match="max_state_bytes of 8208"):
+        with pytest.raises(ValueError, match="max_state_bytes of 12080"):
             bank.fit_predict(df.tail(495))
 
 
@@ -529,12 +535,12 @@ def test_audit_hll_matches_datasketch_over_50_seeds():
     for seed, (got_p8, got_p12, got_wr, got_wc) in zip(GRID_SEEDS, rheon_vals, strict=True):
         t, x = _grid_series(seed)
         xs = x.tolist()
-        want_p8 = _ds_count(xs, 8)
-        want_p12 = _ds_count(xs, 12)
-        want_wr = _ds_count(xs[-200:], 12)
+        want_p8 = _r(_ds_count(xs, 8))
+        want_p12 = _r(_ds_count(xs, 12))
+        want_wr = _r(_ds_count(xs[-200:], 12))
         last_t = float(t[-1])
         win_x = [xs[j] for j in range(len(xs)) if (last_t - float(t[j])) < 50.0]
-        want_wc = _ds_count(win_x, 12)
+        want_wc = _r(_ds_count(win_x, 12))
         p8_gaps.append(abs(got_p8 - want_p8) / want_p8)
         p12_gaps.append(abs(got_p12 - want_p12) / want_p12)
         wrows_gaps.append(abs(got_wr - want_wr) / want_wr)
@@ -554,3 +560,66 @@ def test_audit_hll_matches_datasketch_over_50_seeds():
     assert max(wclk_gaps) < 1e-12
     # 50 seeds at p=12: RSE = 1.04/64 ≈ 1.625%, worst of 50 well under 4 SE.
     assert max(truth_errs) < 4.0 * 1.04 / np.sqrt(1 << 12)
+
+
+class TestReview584:
+    """Review 584 M17: the clock window on the clock as fed, pooling on one
+    temporal clock, an integer clock, and the estimate's regimes on both
+    sides of each threshold at every precision."""
+
+    def test_a_gap_past_gap_cap_empties_a_clock_window(self):
+        df = pl.DataFrame({"t": [0.0, 1.0, 2.0, 3.0, 1000.0], "x": [1.0, 2.0, 3.0, 4.0, 5.0]})
+        spec = rp.spec.audit(
+            "au", columns=["x"], clock="t", gap_cap=5.0, distinct_precision=12,
+            distinct_window_size=10.0,
+        )
+        bank = rp.ModelBank([spec])
+        out = bank.fit_predict(df).unnest("au")
+        assert out["approx_n_unique_x"].dtype == pl.Int64
+        assert out["approx_n_unique_x"].to_list() == [0, 1, 2, 3, 0]
+        assert bank.audit().row(0, named=True)["approx_n_unique"] == 1
+
+    def test_groups_on_one_temporal_clock_pool_to_one_stream(self):
+        t0 = datetime(2025, 1, 1, 9, 0, 0)
+        a = [(t0 + timedelta(minutes=i), "a", float(i)) for i in range(61)]
+        b = [(t0 + timedelta(minutes=59), "b", 1000.0), (t0 + timedelta(minutes=60), "b", 1001.0)]
+        rows = sorted(a + b, key=lambda r: (r[0], r[1]))
+        df = pl.DataFrame(rows, schema=["t", "g", "x"], orient="row")
+        kw = {"clock": "t", "gap_cap": "1h", "distinct_precision": 8, "distinct_window_size": "5m"}
+        grouped = rp.ModelBank([rp.spec.audit("au", columns=["x"], group="g", **kw)])
+        grouped.fit(df)
+        one = rp.ModelBank([rp.spec.audit("au", columns=["x"], **kw)])
+        one.fit(df.drop("g"))
+        got = grouped.audit(pooled=True).row(0, named=True)["approx_n_unique"]
+        assert got == one.audit().row(0, named=True)["approx_n_unique"] == 7
+
+    def test_an_integer_clock_windows_by_its_own_units(self):
+        ts = [0, 3, 7, 10, 14, 20, 21]
+        vals = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+        df = pl.DataFrame({"t": pl.Series(ts, dtype=pl.Int64), "x": vals})
+        spec = rp.spec.audit(
+            "au", columns=["x"], clock="t", gap_cap=100, distinct_precision=8,
+            distinct_window_size=8,
+        )
+        out = rp.ModelBank([spec]).fit_predict(df).unnest("au")
+        for i in range(len(ts)):
+            win = [vals[j] for j in range(i) if ts[i] - ts[j] < 8]
+            assert out["approx_n_unique_x"][i] == _r(_ds_count(win, 8)), i
+
+    @pytest.mark.parametrize("p", list(range(8, 17)))
+    def test_each_regime_on_both_sides_of_its_threshold(self, p: int):
+        from datasketch.hyperloglog_const import _thresholds
+
+        m = 1 << p
+        threshold = _thresholds[p - 4]
+        rng = np.random.default_rng(900 + p)
+        pool = rng.normal(size=6 * m)
+        # Distinct counts just under and over the linear-counting threshold
+        # and the bias-corrected range's end at 5m.
+        for n in (int(threshold * 0.9), int(threshold * 1.1), int(4.6 * m), int(5.4 * m)):
+            vals = pool[:n].tolist()
+            spec = rp.spec.audit("au", columns=["x"], distinct_precision=p)
+            bank = rp.ModelBank([spec])
+            bank.fit(pl.DataFrame({"x": vals}))
+            got = bank.audit().row(0, named=True)["approx_n_unique"]
+            assert got == _r(_ds_count(vals, p)), (p, n)

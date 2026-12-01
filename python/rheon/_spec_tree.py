@@ -15,8 +15,8 @@ from rheon._spec_words import quoted
 from rheon._warnings import ReadinessWarning, _user_stacklevel
 
 _DEFAULT_MAX_STATE_BYTES = 262_144
-_WIDE_REGRESSOR_FEATURES = 20
-_WIDE_REGRESSOR_SUGGESTED_BYTES = 1_048_576
+#: The fewest leaves whose observers a regressor's cap should hold at once.
+_FEW_ACTIVE_LEAVES = 4
 
 _SKIPPED_WHEN_ABSENT["hoeffding_tree_classifier"] = frozenset(
     {
@@ -109,17 +109,21 @@ def hoeffding_tree_classifier(
         Hoeffding bound confidence level in ``(0, 1)``: smaller values
         demand stronger evidence before splitting. Default ``1e-7``.
     ``tau``
-        Tie-breaking threshold in ``[0, 1]``: split when the Hoeffding
-        bound falls below ``tau`` even if the top two candidates remain
-        close. Default ``0.05``.
+        Tie-breaking threshold, finite and at least 0: split when the
+        Hoeffding bound falls below ``tau`` even if the top two features
+        remain close. A tie with not splitting is no reason to split (under
+        ``merit_preprune``). Default ``0.05``.
     ``split_criterion``
         Merit function used to score candidate splits:
 
         - ``"info_gain"`` (default): Shannon information gain, range
           ``log2(C)``.
-        - ``"gini"``: Gini impurity reduction, range ``1.0``.
+        - ``"gini"``: Gini impurity reduction, the parent's impurity less
+          the children's weighted impurity (0 for not splitting), range
+          ``1.0``.
         - ``"hellinger"``: Hellinger distance (binary classification only,
-          refused when ``len(classes) != 2``), range ``2 * sqrt(2)``.
+          refused when ``len(classes) != 2``), range ``sqrt(2)``, a perfect
+          split's.
     ``leaf_prediction``
         How each active leaf produces class probabilities:
 
@@ -144,15 +148,25 @@ def hoeffding_tree_classifier(
         Minimum weight share required on each side of a candidate split, in
         ``[0, 0.5)``. Default ``0.01``.
     ``max_share_to_split``
-        Maximum majority-class share at which a leaf still attempts splits,
-        in ``(0, 1]``. Default ``0.99``.
+        Maximum majority-class share at which a leaf attempts a split, in
+        ``(0, 1]``: past it the attempt is skipped and the leaf tries again
+        after its next grace period, as river's does in effect. Default
+        ``0.99``.
     ``merit_preprune``
-        When ``True`` (default), include the no-split null candidate at
-        merit ``0.0`` so a single uninformative feature cannot trigger a
-        spurious split once the Hoeffding bound drops below ``tau``.
+        When ``True`` (default), the no-split null candidate at merit
+        ``0.0`` competes: the best feature splits against it only when its
+        merit is past the Hoeffding bound (EFDT's rule), so a single
+        uninformative feature does not split once the bound drops below
+        ``tau``. A leaf whose test finds nothing tries again after its next
+        grace period; no leaf is deactivated for good. The bound's ``n`` is
+        the weight the leaf's observers saw, which the merits are of, not
+        the weight it inherited, and Hellinger's range ``sqrt(2)``.
+        ``False`` is river's rule, for parity with river's
+        ``HoeffdingTreeClassifier``: no null candidate, the bound's ``n``
+        the leaf's whole weight, and Hellinger's range 1.
     ``max_depth``
-        Optional maximum tree depth (``>= 1``). ``None`` (default) leaves
-        depth unbounded up to the memory cap.
+        Optional maximum tree depth (``>= 0``; 0 never splits). ``None``
+        (default) leaves depth unbounded up to the memory cap.
     ``max_state_bytes``
         Per-group packed state cap in bytes. Default ``262144`` (256 KB),
         ceiling ``67108864`` (64 MiB), refused below the bytes needed for
@@ -323,33 +337,43 @@ def hoeffding_tree_regressor(
     ``delta``
         Hoeffding bound confidence level in ``(0, 1)``. Default ``1e-7``.
     ``tau``
-        Tie-breaking threshold in ``[0, 1]``: split when the Hoeffding
-        bound falls below ``tau``. Default ``0.05``.
+        Tie-breaking threshold, finite and at least 0: split when the
+        Hoeffding bound falls below ``tau``. Default ``0.05``.
     ``radius``
         Quantization bucket width for each feature's observer, finite and
-        above 0. Default ``0.25`` (best suited to roughly unit-scale
-        features; scale ``radius`` with feature spread if needed).
+        above 0, in the feature's own units. Default ``0.25``, suited to
+        features of about unit spread: a feature on the scale of a return
+        falls in two buckets and is split coarsely (on features uniform on
+        ±0.02 the default ended at a tail error six times the noise's, a
+        ``radius`` of 0.0025 at the noise), and one on the scale of a price
+        in more than ``max_slots``. Set it to about a tenth of the
+        features' spread, or scale the features.
     ``max_slots``
         Maximum number of quantization buckets retained per feature per
         active leaf (at least 2). Once full, new observations merge into
         the nearest existing bucket. Default ``32``.
     ``min_child_weight``
         Minimum weight required on each side of a candidate split (finite
-        and above 0). Default ``5.0``.
+        and at least 1). Default ``5.0``.
     ``merit_preprune``
-        When ``True`` (default), include the no-split null candidate at
-        merit ``0.0`` so pure-noise leaves do not split on a tie.
+        When ``True`` (default), a split must beat not splitting: the best
+        cut's two sides' means must differ by the two-sample ``t`` at their
+        pooled spread, ``t² = (W_l W_r / W)(ȳ_l − ȳ_r)² / ((S_l + S_r) / (W −
+        2))``, at level ``delta`` over the cuts scored (Bonferroni). The
+        variance-reduction ratio then chooses between features. Without
+        it, the ratio alone split pure noise at its first attempt.
     ``max_depth``
-        Optional maximum tree depth (``>= 1``). ``None`` (default) leaves
-        depth unbounded up to the memory cap.
+        Optional maximum tree depth (``>= 0``; 0 never splits). ``None``
+        (default) leaves depth unbounded up to the memory cap.
     ``max_state_bytes``
         Per-group packed state cap in bytes, shared equally across targets
         when multiple targets are named. Default ``262144`` (256 KB),
         ceiling ``67108864`` (64 MiB), refused below the bytes required for
-        one active root leaf per target. With 20 or more features, the
-        default 256 KB cap leaves room for only a few active leaves at once
-        and emits a :class:`~rheon.ReadinessWarning` suggesting
-        ``max_state_bytes=1_048_576`` (1 MiB) or a smaller ``max_slots``.
+        one active root leaf per target. A leaf's observers take up to ``k
+        (2 + 40 max_slots)`` bytes for ``k`` features; where the cap a
+        target leaves holds fewer than four leaves' observers at once, a
+        :class:`~rheon.ReadinessWarning` names how many it holds and the
+        ``max_state_bytes`` or ``max_slots`` that holds four.
         At the cap, the tree stops growing and deactivates the
         lowest-promise leaves (ranked by leaf sum of squared deviations
         ``S``), continuing to update leaf means and re-ranking while capped
@@ -397,8 +421,9 @@ def hoeffding_tree_regressor(
             update each feature's quantization observer (bucket = floor(x / radius))
             if n_L - last_attempt(L) >= grace_period:
                 VR = var(S_obs) - (n_left/n_obs) var(left) - (n_right/n_obs) var(right)
-                eps = sqrt(ln(1 / delta) / (2 * n_L))
+                eps = sqrt(ln(1 / delta) / (2 * n_obs))     n_obs the observers' weight
                 split if best_VR > 0 and (second_VR / best_VR < 1 - eps or eps < tau)
+                      and (not merit_preprune or the best cut's t-test passes)
                 enforce per-target cap by ranking leaves on promise = S_L
 
     Packed state size per target tree is
@@ -452,13 +477,21 @@ def hoeffding_tree_regressor(
     spec = _common(name, model, targets=targets, features=list(features), **common)
     _msb = common.get("max_state_bytes")
     cap = _DEFAULT_MAX_STATE_BYTES if _msb is None else _msb
-    if len(features) >= _WIDE_REGRESSOR_FEATURES and cap < _WIDE_REGRESSOR_SUGGESTED_BYTES:
+    # How many leaves can hold their observers at once: the cap a target
+    # leaves over one leaf's observers, `k (2 + 40 max_slots)` bytes.
+    n_targets = max(1, len(targets) if isinstance(targets, list) else 1)
+    per_leaf = len(features) * (2 + 40 * max_slots)
+    leaves = cap // n_targets // max(1, per_leaf)
+    if leaves < _FEW_ACTIVE_LEAVES:
+        want_bytes = _FEW_ACTIVE_LEAVES * per_leaf * n_targets
+        want_slots = max(2, ((cap // n_targets // _FEW_ACTIVE_LEAVES) // max(1, len(features)) - 2) // 40)
         warnings.warn(
             ReadinessWarning(
-                f"spec {quoted(name)}: hoeffding_tree_regressor has {len(features)} features "
-                f"under max_state_bytes={cap}, which leaves little room for active quantization "
-                f"observers. Raise max_state_bytes to at least {_WIDE_REGRESSOR_SUGGESTED_BYTES} "
-                "(1 MiB) or lower max_slots so leaves can keep splitting."
+                f"spec {quoted(name)}: hoeffding_tree_regressor's max_state_bytes={cap} holds "
+                f"the observers of {leaves} leaves at once ({len(features)} features at "
+                f"max_slots={max_slots}, {n_targets} target(s)), so leaves stop splitting early. "
+                f"Raise max_state_bytes to at least {want_bytes}, or lower max_slots to "
+                f"{want_slots}."
             ),
             stacklevel=_user_stacklevel(),
         )

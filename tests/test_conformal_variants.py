@@ -318,6 +318,29 @@ class TestStandaloneConformalP:
         )
         np.testing.assert_allclose(p_got[rest], p_crepes, rtol=0.0, atol=1e-13)
 
+    def test_the_p_value_is_free_of_the_weights_scale(self):
+        """Every weight times ``2^k`` leaves ``conformal_p`` to the bit: the
+        test row enters at its own weight (review 584 M18-1; at ``+ 1`` the
+        field never read below a third at weights of 0.01)."""
+        df = _gauss_frame(150, seed=31, weighted=True)
+        outs = []
+        for k in (-7, 0, 6):
+            spec = rp.spec.ewridge(
+                "m",
+                targets=["y"],
+                features=["x0", "x1"],
+                half_life=40.0,
+                weight="w",
+                min_weight=0.0,
+                emit_conformal_p=True,
+                conformal_p_window_rows=500,
+            )
+            frame = df.with_columns(pl.col("w") * 2.0**k)
+            out = rp.ModelBank([spec]).fit_predict(frame)["m"].struct.unnest()
+            outs.append(out["conformal_p_y"])
+        assert outs[0].equals(outs[1], null_equal=True)
+        assert outs[2].equals(outs[1], null_equal=True)
+
     def test_row_window_evicts_old_entries(self):
         df = _gauss_frame(120, seed=37)
         win = 15

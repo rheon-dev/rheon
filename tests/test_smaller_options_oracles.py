@@ -1029,7 +1029,11 @@ def test_feature_ks_asymptotic_together_with_feature_health_and_river_kswin_refe
     got_p = float(out_big["ks_p_x"][-1])
     ref = stats.ks_2samp(x_big[-1201:-401], x_big[-401:-1], method="asymp")
     assert abs(got_s - float(ref.statistic)) < 1e-12
-    assert abs(got_p - float(ref.pvalue)) < 1e-3
+    # Relative, against scipy's exact value: Smirnov's limit with Stephens'
+    # correction is within a few percent of it here (review 584 M18-11; the
+    # absolute 1e-3 at a p of 1e-7 could not fail).
+    exact = stats.ks_2samp(x_big[-1201:-401], x_big[-401:-1], method="exact")
+    assert abs(got_p / float(exact.pvalue) - 1.0) < 0.15, (got_p, float(exact.pvalue))
 
     # 3. river KSWIN reference: both detect the strong shift (+3 sigma).
     kswin = KSWIN(alpha=0.005, window_size=60, stat_size=20, seed=42)
@@ -1197,3 +1201,58 @@ def test_refusals_for_all_new_options():
             feature_ks_window_rows=20,
             feature_ks_recent_rows=5,
         )
+
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.3, 0.6])
+@pytest.mark.parametrize(("n_ref", "n_rec"), [(300, 200), (1200, 400)])
+def test_the_ks_p_value_on_both_sides_of_the_exact_switch(shift: float, n_ref: int, n_rec: int):
+    """Unequal sizes on both sides of the exact pass's work limit (the larger
+    sample times about ``2 D`` of the smaller, ``2^18`` steps), each against
+    scipy's exact two-sided value (review 584 M18-11): the exact side to
+    rounding, the asymptotic side within the few percent Smirnov's limit with
+    Stephens' correction earns at these p-values."""
+    rng = np.random.default_rng(int(10 * shift) + n_ref)
+    n = n_ref + n_rec + 1
+    x = np.concatenate([rng.standard_normal(n_ref), rng.standard_normal(n_rec + 1) + shift])
+    df = pl.DataFrame({"x": x, "y": x + rng.standard_normal(n) * 0.5})
+    sp = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x"],
+        half_life=float("inf"),
+        feature_ks_window_rows=n_ref + n_rec,
+        feature_ks_recent_rows=n_rec,
+        max_state_bytes=1 << 20,
+    )
+    out = rp.ModelBank([sp]).fit_predict(df).unnest("m")
+    got = float(out["ks_p_x"][-1])
+    ref, rec = x[-n_ref - n_rec - 1 : -n_rec - 1], x[-n_rec - 1 : -1]
+    want = float(stats.ks_2samp(ref, rec, method="exact").pvalue)
+    if want < 1e-6:
+        return
+    tol = 1e-9 if n_ref * n_rec <= 250_000 else 0.15
+    assert abs(got / want - 1.0) < tol, (got, want)
+
+
+def test_feature_ks_rings_under_a_raised_cap_save_and_load(tmp_path):
+    """A spec whose rings pass 256 KiB under a raised ``max_state_bytes``
+    saves a state its load takes (review 584 M18-2: the load held the rings
+    to 256 KiB whatever the spec said)."""
+    rng = np.random.default_rng(5)
+    x0, x1 = rng.standard_normal(200), rng.standard_normal(200)
+    df = pl.DataFrame({"x0": x0, "x1": x1, "y": x0 - x1 + rng.standard_normal(200)})
+    sp = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        feature_ks_window_rows=20_000,
+        feature_ks_recent_rows=10_000,
+        max_state_bytes=1_048_576,
+    )
+    bank = rp.ModelBank([sp])
+    bank.fit(df.head(100))
+    path = tmp_path / "ks.state"
+    bank.save(path)
+    loaded = rp.ModelBank.load(path)
+    assert loaded.fit_predict(df.tail(100)).equals(bank.fit_predict(df.tail(100)))

@@ -58,15 +58,22 @@ def half_space_trees(
     ``limits``
         Optional mapping from feature column name to a ``(lo, hi)`` workspace
         interval with ``lo < hi``. Features omitted from ``limits`` default
-        to ``(0.0, 1.0)``. Keys not present in ``features`` are refused.
+        to ``(0.0, 1.0)``, right only for features already scaled to it: a
+        feature outside its limits falls on one side of every split, and on
+        four features of spread 0.01 with outliers at −0.5 every row after
+        the first window scored the same 0.0, outliers included. Give
+        ``limits`` that cover each feature's range. Keys not present in
+        ``features`` are refused.
     ``seed``
         Non-negative integer seed for the counter-based Philox4x64-10 draw
         stream that builds the trees. Default ``None``, which is 0, so a run draws
         the same trees every time.
     ``max_state_bytes``
-        Maximum serialized state size in bytes per group, at most 64 MiB.
-        Default 2 MiB (``2_097_152``). Enforced eagerly from
-        ``n_trees * (2 ** (height + 1) - 1)``.
+        Maximum state bytes per group, a nominal count by formula (the
+        saved file and the memory are larger), at most 64 MiB. Default 256 KB
+        (``262_144``), every model's: the default forest of 10 trees of
+        height 8 counts 81,785 bytes; a taller forest names its cap.
+        Enforced eagerly from ``n_trees * (2 ** (height + 1) - 1)``.
 
     .. rubric:: Output
 
@@ -218,7 +225,9 @@ def random_cut_forest(
         Number of random cut trees in the forest. Default ``40``.
     ``tree_size``
         Maximum number of points held in each tree's FIFO ring (at least 2).
-        Default ``256``.
+        Default ``256``. Every tree holds the same last ``tree_size`` rows, a
+        sliding window, its cuts alone differing; the paper's forest gives
+        each tree its own reservoir sample, a longer memory.
     ``shingle_size``
         Number of consecutive learned rows concatenated into each point
         (at least 1). Default ``1`` (no shingling). When ``shingle_size > 1``,
@@ -230,8 +239,10 @@ def random_cut_forest(
         stream that samples cuts. Default ``None``, which is 0, so a run draws
         the same cuts every time.
     ``max_state_bytes``
-        Maximum serialized state size in bytes per group, at most 64 MiB.
-        Default 9 MiB (``9_437_184``). Checked eagerly from ``n_trees``,
+        Maximum state bytes per group, a nominal count by formula (the saved
+        file and the memory are larger), at most 64 MiB. Default 9 MiB
+        (``9_437_184``): the default forest of 40 trees of 256 points counts
+        0.58 MB at one feature and 1.1 MB at four. Checked eagerly from ``n_trees``,
         ``tree_size`` and the shingled dimension
         ``len(features) * shingle_size``.
 
@@ -245,7 +256,7 @@ def random_cut_forest(
 
     ``score``
         Mean collusive displacement (CoDisp) across the forest, non-negative
-        and unbounded above (larger values indicate stronger anomalies; ``0``
+        and at most ``tree_size`` (larger values indicate stronger anomalies; ``0``
         before any point is inserted). Null while fewer than ``shingle_size``
         consecutive rows are available (``below_warm_rows``) or below
         ``min_weight``.
@@ -286,9 +297,9 @@ def random_cut_forest(
         CoDisp_t(x) = max_{u on path from x to root}  mass(sibling(u)) / mass(u)
         score(x)    = (1 / n_trees) * sum_t CoDisp_t(x)
 
-    On a row of weight ``1``, each tree then evicts its oldest point if it
-    already holds ``tree_size`` points and inserts ``x`` using the same
-    counter-based cut draws.
+    On a row of weight ``1``, each tree inserts ``x`` using the same
+    counter-based cut draws, the row's score being read as above, and then
+    evicts its oldest point if it holds more than ``tree_size``.
 
     .. rubric:: Example
 

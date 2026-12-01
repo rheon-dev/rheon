@@ -270,17 +270,21 @@ fn symmetric_eigen(k: usize, packed: &[f64], a: &mut Vec<f64>, out: &mut Eigen) 
     if k == 0 {
         return;
     }
+    // `a` is held transposed, row `j` at `a[j * k..]` the column `j` of
+    // JAMA's form: every inner loop of the reduction then runs along a
+    // contiguous slice, with the same operations in the same order (review
+    // 584 M7b: the bits are the strided form's, held by a test).
     for i in 0..k {
         for j in i..k {
             let x = packed[base(k, i) + j];
-            a[i * k + j] = x;
             a[j * k + i] = x;
+            a[i * k + j] = x;
         }
     }
     let d = &mut out.e;
     // tred2: Householder reduction to tridiagonal form, accumulated in `a`.
     for j in 0..k {
-        d[j] = a[(k - 1) * k + j];
+        d[j] = a[j * k + (k - 1)];
     }
     for i in (1..k).rev() {
         let mut scale = 0.0;
@@ -291,9 +295,9 @@ fn symmetric_eigen(k: usize, packed: &[f64], a: &mut Vec<f64>, out: &mut Eigen) 
         if scale == 0.0 {
             e[i] = d[i - 1];
             for j in 0..i {
-                d[j] = a[(i - 1) * k + j];
-                a[i * k + j] = 0.0;
+                d[j] = a[j * k + (i - 1)];
                 a[j * k + i] = 0.0;
+                a[i * k + j] = 0.0;
             }
         } else {
             for dk in &mut d[..i] {
@@ -311,11 +315,13 @@ fn symmetric_eigen(k: usize, packed: &[f64], a: &mut Vec<f64>, out: &mut Eigen) 
             e[..i].fill(0.0);
             for j in 0..i {
                 f = d[j];
-                a[j * k + i] = f;
-                g = e[j] + a[j * k + j] * f;
-                for m in (j + 1)..i {
-                    g += a[m * k + j] * d[m];
-                    e[m] += a[m * k + j] * f;
+                a[i * k + j] = f;
+                let row = &a[j * k..j * k + i];
+                g = e[j] + row[j] * f;
+                for ((em, &am), &dm) in e[j + 1..i].iter_mut().zip(&row[j + 1..]).zip(&d[j + 1..i])
+                {
+                    g += am * dm;
+                    *em += am * f;
                 }
                 e[j] = g;
             }
@@ -331,49 +337,45 @@ fn symmetric_eigen(k: usize, packed: &[f64], a: &mut Vec<f64>, out: &mut Eigen) 
             for j in 0..i {
                 f = d[j];
                 g = e[j];
-                for m in j..i {
-                    a[m * k + j] -= f * e[m] + g * d[m];
+                let row = &mut a[j * k + j..j * k + i];
+                for ((am, &em), &dm) in row.iter_mut().zip(&e[j..i]).zip(&d[j..i]) {
+                    *am -= f * em + g * dm;
                 }
-                d[j] = a[(i - 1) * k + j];
-                a[i * k + j] = 0.0;
+                d[j] = a[j * k + (i - 1)];
+                a[j * k + i] = 0.0;
             }
         }
         d[i] = h;
     }
     for i in 0..k - 1 {
-        a[(k - 1) * k + i] = a[i * k + i];
+        a[i * k + (k - 1)] = a[i * k + i];
         a[i * k + i] = 1.0;
         let h = d[i + 1];
         if h != 0.0 {
-            for m in 0..=i {
-                d[m] = a[m * k + i + 1] / h;
+            let (lo, hi) = a.split_at_mut((i + 1) * k);
+            let next = &hi[..=i];
+            for (dm, &x) in d[..=i].iter_mut().zip(next) {
+                *dm = x / h;
             }
             for j in 0..=i {
-                let mut g = 0.0;
-                for m in 0..=i {
-                    g += a[m * k + i + 1] * a[m * k + j];
-                }
-                for m in 0..=i {
-                    a[m * k + j] -= g * d[m];
+                let row = &mut lo[j * k..j * k + i + 1];
+                let g = next.iter().zip(row.iter()).fold(0.0, |g, (x, y)| g + x * y);
+                for (x, &dm) in row.iter_mut().zip(&d[..=i]) {
+                    *x -= g * dm;
                 }
             }
         }
-        for m in 0..=i {
-            a[m * k + i + 1] = 0.0;
-        }
+        a[(i + 1) * k..(i + 1) * k + i + 1].fill(0.0);
     }
     for j in 0..k {
-        d[j] = a[(k - 1) * k + j];
-        a[(k - 1) * k + j] = 0.0;
+        d[j] = a[j * k + (k - 1)];
+        a[j * k + (k - 1)] = 0.0;
     }
-    a[(k - 1) * k + k - 1] = 1.0;
+    a[(k - 1) * k + (k - 1)] = 1.0;
     e[0] = 0.0;
-    // The eigenvectors as columns, each contiguous, for the QL rotations.
-    for r in 0..k {
-        for c in 0..k {
-            out.v[c * k + r] = a[r * k + c];
-        }
-    }
+    // The eigenvectors as columns, each contiguous, for the QL rotations:
+    // the transposed `a` is already that layout.
+    out.v.copy_from_slice(a);
     let v = &mut out.v;
     // tql2: the implicit QL iteration on the tridiagonal (d, e).
     for i in 1..k {

@@ -129,6 +129,24 @@ class _RefQO:
         return best
 
 
+def _means_differ(ls: list, rs: list, delta: float, tried: int) -> bool:
+    """The two-sample t at the pooled spread, against Student's t on W - 2."""
+    from scipy import stats
+
+    w = ls[0] + rs[0]
+    if not (w > 2.0 and ls[0] > 0.0 and rs[0] > 0.0):
+        return False
+    pooled = (ls[2] + rs[2]) / (w - 2.0)
+    d = ls[1] - rs[1]
+    if not (pooled > 0.0 and math.isfinite(pooled)):
+        return d != 0.0 and math.isfinite(d)
+    t2 = (ls[0] * rs[0] / w) * d * d / pooled
+    if not math.isfinite(t2):
+        return True
+    p = 2.0 * float(stats.t.sf(math.sqrt(t2), w - 2.0))
+    return p * max(1, tried) < delta
+
+
 class _RefHTRegressor:
     """Longhand FIMT-QO regressor matching the documented recursion."""
 
@@ -206,26 +224,33 @@ class _RefHTRegressor:
         if _var_val(leaf["stats"]) <= 0.0:
             return False
         cands = []
+        tried = 0
         for f in range(self.k):
             c = leaf["obs"][f].best_split(self.min_samples_split)
             if c is not None:
+                tried += len(leaf["obs"][f].slots) - 1
                 cands.append((c[0], f, c[1], c[2], c[3]))
-        if self.preprune:
-            cands.append((0.0, None, 0.0, None, None))
         if not cands:
             return False
         cands.sort(key=lambda item: item[0])
         best = cands[-1]
-        eps = math.sqrt(math.log(1.0 / self.delta) / (2.0 * leaf["stats"][0]))
+        # The bound's n: the weight the observers saw (review 584 M20-7).
+        ls_b, rs_b = best[3], best[4]
+        eps = math.sqrt(math.log(1.0 / self.delta) / (2.0 * (ls_b[0] + rs_b[0])))
         if len(cands) == 1:
-            should = best[1] is not None and best[0] > 0.0
+            should = best[0] > 0.0
         else:
             second = cands[-2]
-            if best[1] is None or best[0] <= 0.0:
+            if best[0] <= 0.0:
                 should = False
             else:
                 ratio = second[0] / best[0]
                 should = (ratio < 1.0 - eps) or (eps < self.tau)
+        # Under merit_preprune a split must beat none: the two sides' means
+        # differ by the two-sample t at their pooled spread, at delta over the
+        # cuts scored (review 584 M20-5).
+        if should and self.preprune:
+            should = _means_differ(ls_b, rs_b, self.delta, tried)
         if not should:
             return False
         _, f, thr, ls, rs = best
@@ -512,17 +537,23 @@ def test_formula_target_matches_column_form() -> None:
 
 
 def test_wide_regressor_readiness_warning() -> None:
-    """When k >= 20 and max_state_bytes < 1 MiB, warn suggesting >= 1 MiB;
-    when max_state_bytes >= 1 MiB (or k < 20), stay silent."""
-    feats_20 = [f"x{i}" for i in range(20)]
-    with pytest.warns(ReadinessWarning, match="1_048_576|1 MiB"):
-        rp.spec.hoeffding_tree_regressor("m", targets=["y"], features=feats_20)
+    """The warning reads how many leaves the cap holds the observers of at
+    once, `cap / targets / (k (2 + 40 max_slots))`, and fires under four,
+    naming the number (review 584 M20-17: a fixed count of 20 features
+    missed ten features at 128 slots and five targets, and warned at 20
+    features under eight slots where its own remedy did not silence it)."""
+    feats_10 = [f"x{i}" for i in range(10)]
+    # 262,144 / (10 * (2 + 40 * 128)) = 5 leaves; over five targets, 1.
+    with pytest.warns(ReadinessWarning, match="observers of 1 leaves"):
+        rp.spec.hoeffding_tree_regressor(
+            "m", targets=["a", "b", "c", "d", "e"], features=feats_10, max_slots=128
+        )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        rp.spec.hoeffding_tree_regressor("m", targets=["y"], features=feats_10, max_slots=128)
         rp.spec.hoeffding_tree_regressor(
-            "m", targets=["y"], features=feats_20, max_state_bytes=1_048_576
+            "m", targets=["y"], features=[f"x{i}" for i in range(20)], max_slots=8
         )
-        rp.spec.hoeffding_tree_regressor("m", targets=["y"], features=feats_20[:19])
     assert not [w for w in caught if issubclass(w.category, ReadinessWarning)]
 
 

@@ -838,11 +838,15 @@ impl HoeffdingTreeClassifier {
         // The merits are of the rows the observers saw: the parent's class
         // weights and the bound's `n` from them too, not from the weight a
         // child inherited or a reactivated leaf held (review 584 M20-7).
+        // `merit_preprune = false` is river's rule, kept for parity with
+        // it: the leaf's whole weight, and Hellinger's range at 1.
+        let river = !self.cfg.merit_preprune;
         let observed: Vec<f64> = match self.leaves[li].obs.as_deref() {
+            Some(_) if river => self.leaves[li].counts.clone(),
             Some(obs) => (0..nc).map(|c| obs[c].n).collect(),
             None => return false,
         };
-        let n_obs = sum_slice(&observed);
+        let n_obs = if river { tot } else { sum_slice(&observed) };
         let classes = observed.iter().filter(|&&v| v > 0.0).count();
         if n_obs <= 0.0 || classes < 2 {
             return false;
@@ -866,6 +870,7 @@ impl HoeffdingTreeClassifier {
             SplitCriterion::InfoGain => libm::log2(classes.max(2) as f64),
             // `sqrt(a² + b²)` with `a, b` in `[-1, 1]`: a perfect split is
             // `sqrt 2` (review 584 M20-11).
+            SplitCriterion::Hellinger if river => 1.0,
             SplitCriterion::Hellinger => std::f64::consts::SQRT_2,
         };
         let eps = ((range * range * libm::log(1.0 / self.cfg.delta)) / (2.0 * n_obs)).sqrt();

@@ -675,7 +675,12 @@ fn dist_fit_m5b() {
             }
             let ns = t.elapsed().as_nanos() as f64 / n as f64;
             let k = (n - 2_000) as f64 / 100.0;
-            line += &format!(" | nc {:5.1}% su {:5.1}% {:6.0} ns", nc as f64 / k, su as f64 / k, ns);
+            line += &format!(
+                " | nc {:5.1}% su {:5.1}% {:6.0} ns",
+                nc as f64 / k,
+                su as f64 / k,
+                ns
+            );
         }
         println!("{line}");
     }
