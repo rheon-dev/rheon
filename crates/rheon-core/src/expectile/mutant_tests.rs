@@ -181,22 +181,13 @@ fn the_cap_is_asked_of_rows_that_join_a_waiting_buffer_only() {
     assert_eq!(m.state_over_cap(), None, "a buffer that has run holds none");
 }
 
-/// With no feature besides the intercept there is nothing to centre: the
-/// fallback solve is none.
+/// A feature at a level of 1e6 with a spread of 0.29, whose raw mean-form
+/// system would keep none of its digits: the one pass keeps the features'
+/// means and centred moments (PLAN 584, M8-9), so its slope is the
+/// covariance over the variance plus the penalty `r (W/S)` times that
+/// variance (`2 r` times it at `tau = 1/2`), with no ridge and under one.
 #[test]
-fn a_model_of_an_intercept_alone_has_no_centred_solve() {
-    assert_eq!(centred_solve(&[1.0], &[2.0], 1, 0.1), None);
-    assert_eq!(centred_solve(&[], &[], 0, 0.1), None);
-    assert!(centred_solve(&[1.0, 0.5, 2.0], &[1.0, 1.0], 2, 0.1).is_some());
-}
-
-/// Where the raw system fails its pivot floor (a feature at a level of 1e6,
-/// its spread 0.29 a pivot below 1e-12 of the level squared), a ridged model
-/// solves about the features' means, with the penalty `r W / S` the raw
-/// system would have had (`2 r` at `tau = 1/2`): the slope is the covariance
-/// over the variance plus that penalty. Without a ridge the fallback is not tried.
-#[test]
-fn the_fallback_solve_carries_the_ridge_penalty_and_only_under_a_ridge() {
+fn the_one_pass_solves_about_the_means_with_the_penalty_in_the_features_units() {
     let level = -1.0e6;
     let mut s = 17u64;
     let mut u = || {
@@ -228,16 +219,16 @@ fn the_fallback_solve_carries_the_ridge_penalty_and_only_under_a_ridge() {
         }
         m.step(&[x_new], &[Some(3.0 + 2.0 * d_new)], 1.0, 1.0).pred[0]
     };
-    for ridge in [0.1, 1.0] {
-        // At `tau = 1/2` every row's side weight is 1/2, so `S = W / 2`.
-        let want = my + cov / (var + 2.0 * ridge) * (x_new - mx);
+    for ridge in [0.0, 0.1, 1.0] {
+        // At `tau = 1/2` every row's side weight is 1/2, so `S = W / 2`, and
+        // the slope's penalty is `r (W/S)` times the feature's spread.
+        let want = my + cov / (var * (1.0 + 2.0 * ridge)) * (x_new - mx);
         let got = fit(ridge);
         assert!(
-            (got - want).abs() < 1e-3 * want.abs(),
+            (got - want).abs() < 1e-9 * want.abs(),
             "ridge {ridge}: {got} against {want}"
         );
     }
-    assert!(fit(0.0).is_nan(), "no ridge, no fallback");
 }
 
 /// Clock-window cap check subtracts expired rows (`window_rows - expired + 1`),

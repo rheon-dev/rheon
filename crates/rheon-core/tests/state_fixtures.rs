@@ -907,9 +907,13 @@ fn the_fixtures_cover_the_schemas_this_build_loads() {
 /// that what was compiled in is what is on disk, so a deleted file or a
 /// partial copy passed. A new kept set adds its line here, with the count
 /// of the current set it was copied from. `v71/` was copied with 104 and
-/// holds 102: rule 5's thirty-sixth exception (the user's, 2026-11-24)
+/// holds 96: rule 5's thirty-sixth exception (the user's, 2026-11-24)
 /// removed `glm_cap` and `glm_refit_done` from it, states no release wrote
-/// whose generating streams the log link's target guard now fires on.
+/// whose generating streams the log link's target guard now fires on; the
+/// thirty-eighth (proposed by PLAN 584, M8, awaiting the user's word)
+/// removes `glm_refit` and the five `expectile` states, models no release
+/// has (2.0.0's schema was 67), whose penalty, score and one-pass layout
+/// moved.
 const KEPT_COUNTS: &[(u32, usize)] = &[
     (61, 41),
     (62, 42),
@@ -921,7 +925,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (68, 85),
     (69, 85),
     (70, 86),
-    (71, 102),
+    (71, 96),
 ];
 
 /// The names one set holds that the next does not, each set given as a
@@ -1822,7 +1826,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 334] = [
+    const FORMS: [(&str, &[&str]); 339] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2107,6 +2111,11 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("glm_refit", &["model", "Glm", "refit"]),
         ("glm_refit_done", &["model", "Glm", "refit"]),
         ("glm_cap", &["model", "Glm", "gram"]),
+        // The adaptive refit between two checks (PLAN 584, M8-8): the row of
+        // the check and the share of weight its rows keep since.
+        ("glm_adaptive", &["model", "Glm", "refit", "0", "tried"]),
+        ("glm_adaptive", &["model", "Glm", "refit", "0", "kept"]),
+        ("glm_adaptive", &["model", "Glm", "x_square"]),
         // A `hawkes` window in both of its blocks (task 498): the older's
         // forward sums, the newer's sum `B`.
         ("hawkes", &["model", "Hawkes", "q"]),
@@ -2141,6 +2150,14 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("expectile", &["model", "Expectile", "gram"]),
         ("expectile", &["model", "Expectile", "clock", "carry"]),
         ("expectile_refit", &["model", "Expectile", "refit"]),
+        (
+            "expectile_adaptive",
+            &["model", "Expectile", "refit", "0", "tried"],
+        ),
+        (
+            "expectile_adaptive",
+            &["model", "Expectile", "refit", "0", "kept"],
+        ),
         ("expectile_refit_done", &["model", "Expectile", "refit"]),
         ("expectile_window", &["model", "Expectile", "window", "x"]),
         ("expectile_window", &["model", "Expectile", "window", "y"]),

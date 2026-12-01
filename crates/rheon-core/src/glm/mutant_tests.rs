@@ -83,14 +83,14 @@ fn a_waiting_buffer_one_short_of_its_count_is_the_shape_and_a_full_one_is_not() 
 fn the_ridged_solve_is_the_systems_and_refuses_a_pivot_that_is_not_a_number() {
     let (mut l, mut x) = (Vec::new(), Vec::new());
     let a = [4.0, 2.0, 3.0];
-    assert!(solve_ridged(&a, 0.0, &[2.0, 1.0], 2, &mut l, &mut x));
+    assert!(solve_ridged(&a, &[0.0; 2], &[2.0, 1.0], 2, &mut l, &mut x));
     assert!((x[0] - 0.5).abs() < 1e-15 && x[1].abs() < 1e-15, "{x:?}");
-    assert!(solve_ridged(&a, 1.0, &[2.0, 1.0], 2, &mut l, &mut x));
+    assert!(solve_ridged(&a, &[1.0; 2], &[2.0, 1.0], 2, &mut l, &mut x));
     assert!((x[0] - 0.375).abs() < 1e-15 && (x[1] - 0.0625).abs() < 1e-15);
     // Singular: the second pivot is 1 − 1 = 0.
     assert!(!solve_ridged(
         &[1.0, 1.0, 1.0],
-        0.0,
+        &[0.0; 2],
         &[1.0, 1.0],
         2,
         &mut l,
@@ -99,13 +99,13 @@ fn the_ridged_solve_is_the_systems_and_refuses_a_pivot_that_is_not_a_number() {
     // An infinite pivot would give a factor whose solve is 0, finite.
     assert!(!solve_ridged(
         &[f64::INFINITY],
-        0.0,
+        &[0.0],
         &[1.0],
         1,
         &mut l,
         &mut x
     ));
-    assert!(!solve_ridged(&[0.0], 0.0, &[1.0], 1, &mut l, &mut x));
+    assert!(!solve_ridged(&[0.0], &[0.0], &[1.0], 1, &mut l, &mut x));
 }
 
 fn two_target_model() -> Glm {
@@ -240,9 +240,10 @@ fn max_gap(a: &[f64], b: &[f64]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// The penalized objective `Σ v d(y, μ)/2 + R/2 |b|²`, the Poisson
-/// deviance `2 (y ln(y/μ) − (y − μ))` written out: two rows at `x = ±1`,
-/// `b = (0.2, 0.5)`, `R = 2`.
+/// The penalized objective `Σ v d(y, μ)/2 + Σ P_i b_i²/2`, the Poisson
+/// deviance `2 (y ln(y/μ) − (y − μ))` written out: two rows at `x = ±1`
+/// of weights 0.5 and 2, `b = (0.2, 0.5)`, `R = 2`. The intercept takes no
+/// penalty and the slope `R` times the feature's weighted mean square, 1.
 #[test]
 fn the_objective_is_the_deviance_and_the_ridge_penalty() {
     let c = GlmCfg {
@@ -254,7 +255,7 @@ fn the_objective_is_the_deviance_and_the_ridge_penalty() {
     let (mu1, mu2) = ((0.2_f64 + 0.5).exp(), (0.2_f64 - 0.5).exp());
     let d1 = 2.0 * (2.0 * (2.0 / mu1).ln() - (2.0 - mu1));
     let d2 = 2.0 * mu2;
-    let want = 0.5 * 0.5 * d1 + 0.5 * 2.0 * d2 + 0.5 * 2.0 * (0.2 * 0.2 + 0.5 * 0.5);
+    let want = 0.5 * 0.5 * d1 + 0.5 * 2.0 * d2 + 0.5 * 2.0 * (0.5 * 0.5);
     let got = objective(&c, &c.family(), &rows, 1, &b);
     assert!((got - want).abs() < 1e-14 * want, "{got} vs {want}");
     // A row whose `η` gives no mean makes it infinite.
@@ -425,7 +426,7 @@ fn a_refit_that_runs_to_its_pass_cap_is_counted_as_a_failure() {
 /// features of spread 2 and every tenth target 50 times the others', whose
 /// first full step takes `η` below 0 for some row, and which halves it
 /// once. The fit it ends at is the penalized objective's optimum, whose
-/// score `Σ v W (z − η) x̃ − R b` is 0: it is held to 1e-9 of the score's
+/// score `Σ v W (z − η) x̃ − P b` is 0: it is held to 1e-9 of the score's
 /// terms (measured 1e-12), where a line search that took no step left the
 /// start's, which is of their size.
 #[test]
@@ -450,12 +451,13 @@ fn a_step_out_of_the_links_range_is_halved_to_the_fit() {
         let wk = fam.working(dot_aug(&b, &row[..nf], true), row[nf]).unwrap();
         let xt = [1.0, row[0], row[1], row[2]];
         for (s, t) in score.iter_mut().zip(xt) {
-            *s += row[nf + 1] * wk.w * (wk.z - wk.eta) * t;
-            terms = terms.max((row[nf + 1] * wk.w * (wk.z - wk.eta) * t).abs());
+            *s += row[nf + 1] * wk.score * t;
+            terms = terms.max((row[nf + 1] * wk.score * t).abs());
         }
     }
-    for (s, bi) in score.iter_mut().zip(&b) {
-        *s -= c.ridge * bi;
+    let pen = buffer_penalties(&c, &buf, nf);
+    for ((s, bi), p) in score.iter_mut().zip(&b).zip(&pen) {
+        *s -= p * bi;
     }
     assert!(
         score.iter().all(|s| s.abs() <= 1e-9 * terms),
@@ -616,20 +618,22 @@ fn the_bulk_rule_needs_the_bulk_to_determine_half_the_fit() {
     assert!(!bulk_settled(7, 120, 128.0, edf, edf));
 }
 
-/// `edf_of` against its definition, `tr(G (G + r I)⁻¹)`, by the oracle's LU:
+/// `edf_of` against its definition, `tr(G (G + P)⁻¹)`, by the oracle's LU:
 /// a well-determined direction counts about 1, one the ridge dominates
-/// about 0.
+/// about 0, an unpenalized one (`P_e = 0`, the intercept's) exactly 1; and
+/// `ridge_share` is `max_e P_e [(G + P)⁻¹]_ee`.
 #[test]
 fn the_edf_of_an_information_is_its_trace_against_the_ridge() {
     // G = [[400, 10, 0], [10, 50, 2], [0, 2, 0.01]], packed lower.
     let g = [400.0, 10.0, 50.0, 0.0, 2.0, 0.01];
     let full = [400.0, 10.0, 0.0, 10.0, 50.0, 2.0, 0.0, 2.0, 0.01];
-    let r = 1.0;
+    let pen = [0.0, 1.0, 2.0];
     let mut tr = 0.0;
+    let mut share: f64 = 0.0;
     for e in 0..3 {
         let mut a = full;
         for i in 0..3 {
-            a[i * 3 + i] += r;
+            a[i * 3 + i] += pen[i];
         }
         let mut unit = [0.0; 3];
         unit[e] = 1.0;
@@ -639,13 +643,23 @@ fn the_edf_of_an_information_is_its_trace_against_the_ridge() {
             .zip(&col)
             .map(|(p, q)| p * q)
             .sum::<f64>();
+        share = share.max(pen[e] * col[e]);
     }
     let (mut l, mut v) = (Vec::new(), Vec::new());
-    let got = edf_of(&g, r, 3, &mut l, &mut v).unwrap();
+    let got = edf_of(&g, &pen, 3, &mut l, &mut v).unwrap();
     assert!((got - tr).abs() <= 1e-13, "{got} against {tr}");
     assert!(got > 1.9 && got < 2.1, "{got}");
-    // No factor where `G + r I` has a pivot that is not positive.
-    assert!(edf_of(&[1.0, 2.0, 1.0], 0.0, 2, &mut l, &mut v).is_none());
+    let got_share = ridge_share(&g, &l, &pen, 3, &mut v);
+    assert!(
+        (got_share - share).abs() <= 1e-13,
+        "{got_share} against {share}"
+    );
+    assert!(
+        got_share > 0.9,
+        "the third direction is the penalty's: {got_share}"
+    );
+    // No factor where `G + P` has a pivot that is not positive.
+    assert!(edf_of(&[1.0, 2.0, 1.0], &[0.0; 2], 2, &mut l, &mut v).is_none());
 }
 
 /// A stream whose slopes only three rows of 256 inform: every other row's

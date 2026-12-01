@@ -31,6 +31,23 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`glm` penalizes each slope in its feature's units and not the
+  intercept, takes the exact step on every upward log-link row, and its
+  adaptive refit commits only once the rows determine the fit** (review
+  584). The ridge is `R` times each feature's mean square, so `x` and
+  `1000 x` fit alike; the unpenalized intercept no longer pulls a 0.1% rate
+  to 1.6 times itself. A refit check needs no penalty pseudo-row to hold
+  more than 1/16 of its coefficient and, under the log and logit links,
+  each row's `η` to a quarter of a unit (16 rows of zeros committed and
+  stayed 5 to 7 SEs off); its plateau is read from the decay, and a check
+  that does not commit installs its fit. Score and binomial weight are in
+  closed form. Moves: `glm.*`.
+- **`expectile` keeps centred moments, penalizes each slope by its
+  feature's spread, and reads its refit check at the fit's weights**
+  (review 584). A feature at 1e6 with a spread of 1e-3 is fitted; the Kish
+  count and leverages are of `w a`, so at 0.99 the check waits for the
+  heavy side; the plateau is the decay's; no default refit at `tau = 0.5`.
+  Moves: `expectile.*`.
 - **`hmm` under `"full"` forgets each state toward the pooled within-state
   covariance, and every shape tracks the prior's scale by a winsorized
   step** (review 584). The diagonal target shrank every correlation by the
@@ -3693,6 +3710,12 @@ model that only the new build has is listed as an addition and passes.
 
 ### Performance
 
+- **`glm` under the log link costs 8% to 44% more a row** (review 584):
+  the exact step's root on every upward row and the slopes' penalty from
+  the features' mean squares. Poisson, adaptive refit, arm64, best of 3:
+  112 to 161 ns at 4 coefficients, 327 to 389 at 9, 1,780 to 1,921 at 21
+  (load 4). It buys a step that rises with its target. `expectile`'s
+  centred one pass is 0% to 8% faster.
 - **Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and
   a windowed `ewm_mean` or `ewm_sum` take 9% to 31% fewer instructions a
   row.** `ewridge`'s solve keeps its rarer paths (the evidence, a prior,

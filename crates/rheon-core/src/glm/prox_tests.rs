@@ -190,22 +190,22 @@ fn the_proximal_root_solves_its_equation() {
     assert!(prox_root(1.0, 1.0, f64::INFINITY, 0.5).is_none());
 }
 
-/// The full matrix of `G`'s packed lower triangle, plus `r` on the
-/// diagonal.
-pub(super) fn full(g: &[f64], k: usize, r: f64) -> Vec<f64> {
+/// The full matrix of `G`'s packed lower triangle, plus the penalty `pen`
+/// on the diagonal.
+pub(super) fn full(g: &[f64], k: usize, pen: &[f64]) -> Vec<f64> {
     let mut a = vec![0.0; k * k];
     for i in 0..k {
         for m in 0..=i {
             a[i * k + m] = g[at(i, m)];
             a[m * k + i] = g[at(i, m)];
         }
-        a[i * k + i] += r;
+        a[i * k + i] += pen[i];
     }
     a
 }
 
 /// **The step is the minimum of the row's penalized deviance.** Its
-/// stationary condition, `(G + R I)(β₁ − β₀) + w (y − μ₁)/(p − 1) x̃ = 0`
+/// stationary condition, `(G + P)(β₁ − β₀) + w (y − μ₁)/(p − 1) x̃ = 0`
 /// (`μ₁` the mean at the new `η`; `w (μ − y)/(p − 1)` is the half
 /// deviance's slope in `η` under the canonical link), is solved for `β₁ −
 /// β₀` by the oracle's LU, which shares no arithmetic with the model's
@@ -255,7 +255,11 @@ fn the_exact_step_is_the_minimum_of_the_rows_penalized_deviance() {
             let mu1 = fam.mean(eta1).expect("the step's η gives a mean").1;
             let s = w * (y - mu1) / p1;
             let rhs: Vec<f64> = xt.iter().map(|t| -s * t).collect();
-            let want = oracle::solve(&full(&g0, 3, c.ridge), &rhs);
+            // The exact step holds the intercept as well: its penalty is a
+            // pull to the fit before.
+            let mut pen = m.work.pen.clone();
+            pen[0] = c.ridge;
+            let want = oracle::solve(&full(&g0, 3, &pen), &rhs);
             for (j, wj) in want.iter().enumerate() {
                 let got = b1[j] - b0[j];
                 assert!(
@@ -342,6 +346,7 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
                 let want = fam.mean(eta).map_or(f64::NAN, |(_, mu)| mu);
                 e.gram[0].iter_mut().for_each(|v| *v *= lam);
                 e.ensure_work();
+                e.learn_scales(&x, lam, 1.0);
                 e.work.x[1..].copy_from_slice(&x);
                 if let Some(wk) = fam.working(eta, y) {
                     let target = (link == GlmLink::Log).then_some(Target {
@@ -351,7 +356,7 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
                         w: 1.0,
                         p: variance_power(&fam),
                     });
-                    e.learn(0, wk.w, wk.w * (wk.z - wk.eta), target);
+                    e.learn(0, wk.w, wk.score, target);
                 }
                 let what = format!("{family:?} {link:?} refit {refit} {give_up} cap {cap} row {i}");
                 assert_eq!(got.to_bits(), want.to_bits(), "{what}");
@@ -442,7 +447,10 @@ fn a_given_up_refit_learns_from_its_first_row() {
             refitted.step(x, &[Some(*y)], 1.0, 1.0);
         }
         let (a, b) = (given_up.beta[0][0], refitted.beta[0][0]);
-        assert_eq!(nulls, 1, "{family:?} {p}");
+        // The first row has no mean to predict; a few more of the first
+        // rows can sit at `η ≤ 0` while the fit is that of a handful of rows
+        // (measured at most 2 more).
+        assert!((1..=3).contains(&nulls), "{family:?} {p}: {nulls}");
         assert!(
             (a - b).abs() <= 0.02 * b.abs(),
             "{family:?} {p}: {a} vs {b}"
@@ -636,9 +644,11 @@ fn fisher_path(c: &GlmCfg, rows: &[(Vec<f64>, f64)], start: &[f64]) -> Vec<f64> 
     m.ensure_work();
     for (x, y) in rows {
         let eta = dot_aug(&m.beta[0], x, true);
+        m.learn_scales(x, c.decay.factor(1.0), 1.0);
+        m.w_sum = c.decay.factor(1.0) * m.w_sum + 1.0;
         m.work.x[1..].copy_from_slice(x);
         if let Some(wk) = fam.working(eta, *y) {
-            m.learn(0, wk.w, wk.w * (wk.z - wk.eta), None);
+            m.learn(0, wk.w, wk.score, None);
         }
     }
     m.beta[0].clone()

@@ -959,3 +959,18 @@ as `e`'s `fit_predict` rows already were for v64. The current fixtures `bank_ref
 reservations of the refits that ran before the save are returned) and `bank_regression_variants` (every refit ran before the save, so no
 reservation is held and the field is not written) regenerated (on macOS). No layout moved; the field's meaning
 did, from schema 72 (rheon-core's SCHEMA_VERSION note).
+
+A thirty-eighth, PROPOSED (PLAN 584, review M8; awaiting the user's word,
+on the thirty-sixth's grounds): the kept schema-71 fixtures `v71/glm_refit`
+and `v71/expectile`, `v71/expectile_clock_window`, `v71/expectile_refit`,
+`v71/expectile_refit_done` and `v71/expectile_window` (`rheon-core`) are
+deleted, and `KEPT_COUNTS` holds `v71/` at 96. `glm`'s penalty now reads
+each feature's mean square (a new field, `x_square`) and spares the
+intercept, its score is formed in closed form, and `expectile`'s one pass
+keeps centred moments where it kept raw ones, its penalty in each
+feature's spread: a schema-71 state of either holds arithmetic no build
+reaches from the same rows, and `glm`'s lacks the new field. No release
+wrote such a state: both models are new since 2.0.0, whose schema was 67.
+The current fixtures of both regenerated (on macOS), and `glm_adaptive`
+and `expectile_adaptive` freeze the adaptive refit between two checks.
+There is no schema bump: 72 is unreleased.

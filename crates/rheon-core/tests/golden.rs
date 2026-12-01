@@ -585,6 +585,30 @@ fn glm_cap_golden() {
     check("glm_cap", &glm_signature(&mut m), GOLDEN_GLM_CAP);
 }
 
+/// The default a bank spec gets: the Gamma `glm` above with the adaptive
+/// refit in place of a count.
+#[test]
+fn glm_adaptive_golden() {
+    let mut m = Glm::new(GlmCfg {
+        n_features: 2,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: Decay::Halflife(20.0),
+        family: GlmFamily::Gamma,
+        link: GlmLink::Log,
+        var_power: 1.5,
+        ridge: 1.0,
+        min_weight: 3.0,
+        refit_rows: 0,
+        refit_clock: None,
+        max_step: f64::INFINITY,
+        max_state_bytes: None,
+        adaptive_refit: true,
+    })
+    .unwrap();
+    check("glm_adaptive", &glm_signature(&mut m), GOLDEN_GLM_ADAPTIVE);
+}
+
 /// The constrained path (ENHANCEMENTS E40): slopes on the simplex, so the
 /// projection with a sum and a wall both take part; the truth (1.5, -0.75)
 /// lies outside the set.
@@ -1324,6 +1348,32 @@ fn expectile_golden() {
     let mut got = signature(&mut m, 0);
     got.extend(&m.coefficients()[0]);
     check("expectile", &got, GOLDEN_EXPECTILE);
+}
+
+/// The default a bank spec gets: the upper expectile above with the
+/// adaptive refit in place of a count.
+#[test]
+fn expectile_adaptive_golden() {
+    let cfg = ExpectileCfg {
+        n_features: 2,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: Decay::Halflife(20.0),
+        expectile: 0.85,
+        ridge: 1e-6,
+        min_weight: 3.0,
+        refit_rows: 0,
+        refit_clock: None,
+        window_rows: None,
+        window_clock: None,
+        closed: WindowClosed::Right,
+        max_state_bytes: None,
+        adaptive_refit: true,
+    };
+    let mut m = Expectile::new(cfg).unwrap();
+    let mut got = signature(&mut m, 0);
+    got.extend(&m.coefficients()[0]);
+    check("expectile_adaptive", &got, GOLDEN_EXPECTILE_ADAPTIVE);
 }
 
 /// A window of twelve rows at a lower level, refit exactly on every row.
@@ -3619,23 +3669,32 @@ const GOLDEN_EWM_MOMENTS_WINDOW: &[f64] = &[
     0.10613107986933701,
     46.13394192468252,
 ];
-const GOLDEN_GLM: &[f64] = &[0.8190287945803094, 1.5909174696403168, 1.3226756022889994];
-const GOLDEN_GLM_CAP: &[f64] = &[0.8059966005129862, 2.2639186345702202, 1.0964813502655293];
+const GOLDEN_GLM_ADAPTIVE: &[f64] = &[0.793806836514496, 1.6875540959551052, 1.3290674984391808];
+const GOLDEN_EXPECTILE_ADAPTIVE: &[f64] = &[
+    0.2872271640093196,
+    2.238385860014108,
+    -0.025334452068020513,
+    0.29748360685723635,
+    1.5010144306152822,
+    -0.7626980901414837,
+];
+const GOLDEN_GLM: &[f64] = &[0.792635843824556, 1.7735141122977605, 1.1293865931308615];
+const GOLDEN_GLM_CAP: &[f64] = &[0.7623073295148799, 2.2997244393849234, 1.040259527246072];
 const GOLDEN_EXPECTILE: &[f64] = &[
-    0.28722805885299973,
-    2.2382733779673214,
-    -0.02537400516394961,
-    0.29742742033317526,
-    1.5009295142639878,
-    -0.7627708885306641,
+    0.2872271640093199,
+    2.238280866197891,
+    -0.025375140188582418,
+    0.2974278966970813,
+    1.5009373686197527,
+    -0.7627745719764837,
 ];
 const GOLDEN_EXPECTILE_WINDOW: &[f64] = &[
-    0.17140744111304002,
-    2.1597812960535903,
-    -0.09429068171192226,
-    0.214942275621624,
-    1.5275050476441234,
-    -0.7809933429467285,
+    0.17140230333420894,
+    2.1597897765029037,
+    -0.09429148958664912,
+    0.21494535870088397,
+    1.5275121622468841,
+    -0.7810027335106366,
 ];
 const GOLDEN_HAWKES: &[f64] = &[
     0.5698035355306798,

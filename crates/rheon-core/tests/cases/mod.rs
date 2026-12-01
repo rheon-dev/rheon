@@ -2590,6 +2590,22 @@ pub fn all() -> Vec<Case> {
             Targets::Positive(2),
             40
         ),
+        // The default, adaptive refit, saved between its first check and
+        // its second: each target's buffer, the row its check was at and
+        // the weight the rows of that check have kept since.
+        case!(
+            "glm_adaptive",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                adaptive_refit: true,
+                ..glm_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            24
+        ),
         // Gamma amounts drawn from the family at a log-linear mean, saved
         // after each target's refit ran: a fit with a dispersion to learn.
         case!(
@@ -4062,6 +4078,21 @@ pub fn all() -> Vec<Case> {
             K,
             Targets::Linear(2),
             40
+        ),
+        // The default, adaptive refit, saved between its first check and
+        // its second.
+        case!(
+            "expectile_adaptive",
+            "Expectile",
+            Expectile,
+            Expectile::new(ExpectileCfg {
+                adaptive_refit: true,
+                ..expectile_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            24
         ),
         // Saved after each target's refit ran, its buffer freed.
         case!(

@@ -139,7 +139,7 @@ def test_a_target_outside_the_family_is_refused_naming_the_row(family, bad, what
         (dict(ridge=0.0), "ridge must be above 0"),
         (dict(max_step=0.0), "max_step must be above 0"),
         (dict(refit_rows=2**21), "bytes a group, past the cap of 262144"),
-        (dict(family="gamma", link="inverse", refit_rows=0), "needs refit_rows above 0"),
+        (dict(family="gamma", link="inverse", refit_rows=0), "needs a refit of the first rows"),
         (dict(refit_budget=0.0), "refit_budget must be above 0"),
     ],
 )

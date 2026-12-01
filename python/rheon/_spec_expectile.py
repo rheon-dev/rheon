@@ -58,12 +58,15 @@ def expectile(
         share no sums, and a spec per level costs what one spec of several
         would.
     ``ridge``
-        The penalty ``ridge * W * |slopes|²`` beside the loss, ``W`` the
-        target's weight: a ridge on the mean-form Gram, in the features'
-        squared units, as :func:`quantile`'s. Default ``1e-6``, which keeps
-        every solve defined from the first row, a constant or duplicated
-        feature included; ``0`` is the exact fit, which waits for a row per
-        coefficient. Finite and at least 0.
+        The penalty ``ridge * W * Σ s_i β_i²`` on the slopes beside the
+        loss, ``W`` the target's weight and ``s_i`` each feature's spread
+        about its mean (its mean square without an intercept): ``ridge``
+        pseudo-rows' share of the weight in every feature's own units, so
+        the fit of ``x``, of ``1000 * x`` and of ``x + 10_000`` predict the
+        same. Default ``1e-6``, which keeps every solve defined from the
+        first row, a duplicated feature included (a feature constant over
+        the rows takes a slope of 0); ``0`` is the exact fit, which waits for
+        a row per coefficient. Finite and at least 0.
     ``refit_rows``
         The learned rows (each of positive weight, with its target) after
         which each target's first rows are fitted exactly, once, and the
@@ -75,10 +78,15 @@ def expectile(
         with no feature-count cliff): it checks at ``max(16, 2 * k)`` rows
         and doubles until the converged fit satisfies ``n_kish ≥ 16 * edf``
         with ``max_i h_i ≤ 1/16`` (or at least 95% of rows at ``h_i ≤ 1/32``),
-        reaches a decay plateau, or reaches the rows ``max_state_bytes``
-        holds, then commits
-        and frees the buffer. Off under a window, or where fewer than
-        ``2 * k`` rows fit. ``0`` turns the refit off. An explicit
+        both read at the weights the fit uses, each row's weight times its
+        side's (at ``tau = 0.99`` the few rows above the fit weigh 99 times
+        the rest and are what it is made of), or until the rows of the last
+        check have kept at most 7.5% of their weight under decay, or until
+        the rows ``max_state_bytes`` holds, then commits and frees the
+        buffer; a check that does not commit installs its fit. Off under a
+        window, at ``tau = 0.5`` (where the one pass is the least-squares
+        fit to rounding and a refit changes last bits only), or where fewer
+        than ``2 * k`` rows fit. ``0`` turns the refit off. An explicit
         ``refit_rows`` holds ``8 * targets * refit_rows * (features + 2)``
         bytes until the refit runs: a count past ``max_state_bytes`` is
         refused, naming the bytes.
@@ -275,8 +283,15 @@ def expectile(
 
     **The state** is ``k(k+1)/2 + 2k + 4`` numbers a target, ``k`` the
     coefficients, and the shared weight and clock: 0.4 KB at 5 features. A
-    row takes O(k²) time and a solve of O(k³).
-    Until each target's refit runs, ``refit_rows (features + 2)`` more. A
+    row takes O(k²) time and a solve of O(k³). The one pass keeps each
+    feature's mean and the centred moments about it, so a feature far from
+    0 against its spread keeps its digits. Until each target's refit runs,
+    ``features + 2`` numbers a buffered row more: ``refit_rows`` rows, or
+    under the adaptive default as many as ``max_state_bytes`` holds (256 KB
+    a group by default, sums included). Each group reserves that against
+    ``refit_budget`` as the bank first sees it and returns it as its refit
+    runs, so the default budget of 320 MiB lets 1,280 groups wait on their
+    refits at a time; the rest give theirs up. A
     window holds its rows instead of the sums, and refits them on every
     row: about ``passes * rows * k²`` work a row, the passes 1 to 2 on
     average warm-started at the fit before and at most 10 on awkward data.
