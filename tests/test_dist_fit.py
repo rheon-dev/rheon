@@ -340,6 +340,7 @@ def test_t_names_match_the_realized_struct():
         "degenerate_variance",
         "not_converged",
         "shape_unidentified",
+        "infinite",
     ]
 
 
@@ -455,4 +456,5 @@ def test_skewt_names_match_the_realized_struct():
         "degenerate_variance",
         "not_converged",
         "shape_unidentified",
+        "infinite",
     ]

@@ -527,3 +527,5 @@ fn a_zero_weight_row_leaves_the_nig_fit_as_it_was() {
     m.step(&[], &[Some(9.0)], 0.0, 0.0);
     assert_eq!(m, before);
 }
+
+mod infinite;

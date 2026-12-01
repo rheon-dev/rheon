@@ -4669,6 +4669,17 @@ values have all been the same (a scale of 0, which nothing is divided by)
 reports nothing, and `withheld_reason_<t>` says which: `no_weight`,
 `min_weight` or `degenerate_variance`.
 
+A value of a fit that reports can be past the float range. One is the log
+score of a value so far from the fit that `½ z²` passes the largest double.
+Under the t there are two more: the shortfall where the tail has no mean
+(`df = 1`, where `E[y | y ≤ q_α]` is −∞), and a quantile at a level so near
+0 or 1 that its computation overflows. That value is null, the rest of the row reports, and
+`withheld_reason_<t>` is `infinite`, so a value that does not exist as a
+double is told from a fit withheld. The log scores of the heavy-tailed
+families (the t, the skewed t, Johnson's SU, the normal inverse Gaussian)
+fall as a power or an exponential of `|z|`, and stay numbers however far
+out the value is.
+
 The state is four numbers a target, its weight, its mean, the part of the
 mean that rounding leaves out and its second moment, beside the shared
 weight and clock: 32 bytes a target, whatever the stream's length or the

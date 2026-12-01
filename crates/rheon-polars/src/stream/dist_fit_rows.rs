@@ -1,28 +1,36 @@
 //! A `dist_fit` as the bank steps it: the model's slots per target, then
-//! one more, the reason the target reports nothing on the row
-//! ([`rheon_core::DistFit::withheld`]), read before the row is learned. The
+//! one more, the reason the target reports nothing, or a value of its
+//! report is past the float range, on the row
+//! ([`rheon_core::DistFit::step_reasons_into`]), read with the row's report
+//! before the row is learned. The
 //! bank lays a target's slots out together, so the reason sits last in each
 //! target's group, where the per-target `min_weight` gate reaches it with
 //! the rest.
 
 use rheon_core::{DistFit, DistFitCfg, DistWithheld, OnlineModel, State, StateError, Step};
 
-/// The reasons a `withheld_reason_<t>` field takes, in the order of the
-/// codes the slot carries: the normal's are the first three, and every
-/// family fitted by likelihood (the t, the skewed t, the GED, Johnson's SU,
-/// the normal inverse Gaussian)
-/// adds the last two.
-pub const DIST_WITHHELD: [&str; 5] = [
+/// The reasons a `withheld_reason_<t>` field takes under a family fitted
+/// by likelihood (the t, the skewed t, the GED, Johnson's SU, the normal
+/// inverse Gaussian), in the order of the codes the slot carries. A reason
+/// added later takes the next code, so each earlier one keeps its own.
+pub const DIST_WITHHELD: [&str; 6] = [
     "no_weight",
     "min_weight",
     "degenerate_variance",
     "not_converged",
     "shape_unidentified",
+    "infinite",
 ];
 
-/// The reasons a family's `withheld_reason_<t>` takes: [`DIST_WITHHELD`]'s
-/// first three under the normal, all five under the families fitted by
-/// likelihood.
+/// The normal's reasons: [`DIST_WITHHELD`]'s first three, which every
+/// family has, and `infinite`, which it has too; the two a fit by
+/// likelihood adds are not its.
+pub const NORMAL_WITHHELD: [&str; 4] =
+    ["no_weight", "min_weight", "degenerate_variance", "infinite"];
+
+/// The reasons a family's `withheld_reason_<t>` takes, in the order of
+/// their codes: [`NORMAL_WITHHELD`] under the normal, [`DIST_WITHHELD`]
+/// under the families fitted by likelihood.
 pub fn dist_withheld(family: rheon_core::DistFamily) -> &'static [&'static str] {
     match family {
         rheon_core::DistFamily::StudentT
@@ -30,16 +38,16 @@ pub fn dist_withheld(family: rheon_core::DistFamily) -> &'static [&'static str] 
         | rheon_core::DistFamily::Ged
         | rheon_core::DistFamily::JohnsonSu
         | rheon_core::DistFamily::Nig => &DIST_WITHHELD,
-        _ => &DIST_WITHHELD[..3],
+        _ => &NORMAL_WITHHELD,
     }
 }
 
-/// The reason's code in [`DIST_WITHHELD`], as the slot carries it; NaN, a
-/// null, while the target reports its fit.
-fn code(reason: Option<DistWithheld>) -> f64 {
+/// The reason's code in its family's list ([`dist_withheld`]), as the slot
+/// carries it; NaN, a null, while the target reports its fit whole.
+fn code(names: &[&str], reason: Option<DistWithheld>) -> f64 {
     match reason {
         None => f64::NAN,
-        Some(r) => DIST_WITHHELD
+        Some(r) => names
             .iter()
             .position(|n| *n == r.name())
             .map_or(f64::NAN, |i| i as f64),
@@ -52,10 +60,10 @@ fn code(reason: Option<DistWithheld>) -> f64 {
 #[serde(transparent)]
 pub struct DistFitRows {
     model: DistFit,
-    /// The reasons read before the row, one a target: scratch kept so a
-    /// row allocates nothing, never state.
+    /// The reasons read with the row's report, one a target: scratch kept
+    /// so a row allocates nothing, never state.
     #[serde(skip)]
-    reasons: Vec<f64>,
+    reasons: Vec<Option<DistWithheld>>,
 }
 
 impl PartialEq for DistFitRows {
@@ -80,17 +88,10 @@ impl DistFitRows {
         self.model.n_eff()
     }
 
-    fn read_reasons(&mut self) {
-        self.reasons.clear();
-        let m = &self.model;
-        self.reasons
-            .extend((0..m.cfg().n_targets).map(|j| code(m.withheld(j))));
-    }
-
     /// Widen the model's `pred`, `per` slots a target, to `per + 1`, each
-    /// target's reason last in its group. A refused step's empty `pred` is
-    /// left empty.
-    fn interleave(pred: &mut Vec<f64>, reasons: &[f64]) {
+    /// target's reason last in its group, coded in `names`. A refused
+    /// step's empty `pred` is left empty.
+    fn interleave(pred: &mut Vec<f64>, reasons: &[Option<DistWithheld>], names: &[&str]) {
         let t = reasons.len();
         if t == 0 || pred.is_empty() || !pred.len().is_multiple_of(t) {
             return;
@@ -101,7 +102,7 @@ impl DistFitRows {
         // moves.
         for j in (0..t).rev() {
             pred.copy_within(j * per..(j + 1) * per, j * (per + 1));
-            pred[j * (per + 1) + per] = reasons[j];
+            pred[j * (per + 1) + per] = code(names, reasons[j]);
         }
     }
 }
@@ -119,22 +120,21 @@ impl OnlineModel for DistFitRows {
         weight: f64,
         out: &mut Step,
     ) {
-        self.read_reasons();
-        self.model.step_into(x, y, d_clock, weight, out);
-        Self::interleave(&mut out.pred, &self.reasons);
+        self.model
+            .step_reasons_into(x, y, d_clock, weight, out, &mut self.reasons);
+        let names = dist_withheld(self.model.cfg().family);
+        Self::interleave(&mut out.pred, &self.reasons, names);
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
         self.predict_with(x, &[], d_clock)
     }
 
-    fn predict_with(&self, x: &[f64], y: &[Option<f64>], d_clock: f64) -> Step {
-        let mut out = self.model.predict_with(x, y, d_clock);
-        let m = &self.model;
-        let reasons: Vec<f64> = (0..m.cfg().n_targets)
-            .map(|j| code(m.withheld(j)))
-            .collect();
-        Self::interleave(&mut out.pred, &reasons);
+    fn predict_with(&self, _x: &[f64], y: &[Option<f64>], _d_clock: f64) -> Step {
+        let mut reasons = Vec::with_capacity(self.model.cfg().n_targets);
+        let mut out = self.model.predict_reasons(y, &mut reasons);
+        let names = dist_withheld(self.model.cfg().family);
+        Self::interleave(&mut out.pred, &reasons, names);
         out
     }
 
@@ -166,24 +166,38 @@ mod tests {
     #[test]
     fn each_target_carries_its_reason_last_in_its_group() {
         let mut pred = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-        DistFitRows::interleave(&mut pred, &[0.0, 2.0]);
+        let reasons = [
+            Some(DistWithheld::NoWeight),
+            Some(DistWithheld::DegenerateVariance),
+        ];
+        DistFitRows::interleave(&mut pred, &reasons, &DIST_WITHHELD);
         assert_eq!(pred, vec![1.0, 2.0, 3.0, 0.0, 4.0, 5.0, 6.0, 2.0]);
     }
 
     #[test]
     fn the_codes_name_the_core_reasons_in_order() {
-        for (i, r) in [
+        let all = [
             DistWithheld::NoWeight,
             DistWithheld::MinWeight,
             DistWithheld::DegenerateVariance,
             DistWithheld::NotConverged,
             DistWithheld::ShapeUnidentified,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            assert_eq!(code(Some(r)), i as f64);
+            DistWithheld::Infinite,
+        ];
+        for (i, r) in all.into_iter().enumerate() {
+            assert_eq!(code(&DIST_WITHHELD, Some(r)), i as f64);
+            assert_eq!(DIST_WITHHELD[i], r.name());
         }
-        assert!(code(None).is_nan());
+        assert!(code(&DIST_WITHHELD, None).is_nan());
+        // The normal's codes are its own list's: `infinite` follows its
+        // three, and the reasons it cannot name have none.
+        assert_eq!(code(&NORMAL_WITHHELD, Some(DistWithheld::Infinite)), 3.0);
+        assert!(code(&NORMAL_WITHHELD, Some(DistWithheld::NotConverged)).is_nan());
+        for (i, n) in NORMAL_WITHHELD.iter().enumerate() {
+            assert_eq!(
+                code(&NORMAL_WITHHELD, all.into_iter().find(|r| r.name() == *n)),
+                i as f64
+            );
+        }
     }
 }

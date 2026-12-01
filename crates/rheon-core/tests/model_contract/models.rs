@@ -630,6 +630,7 @@ fn dist_withheld_name(m: &DistFit, j: usize) -> Option<&'static str> {
         DistWithheld::DegenerateVariance => "degenerate_variance",
         DistWithheld::NotConverged => "not_converged",
         DistWithheld::ShapeUnidentified => "shape_unidentified",
+        DistWithheld::Infinite => "infinite",
     })
 }
 

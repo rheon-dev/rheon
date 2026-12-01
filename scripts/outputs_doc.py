@@ -114,7 +114,11 @@ MEANING: dict[str, str] = {
     "withheld_reason_<t>": (
         "why `<t>`'s fit reports nothing on this row: `no_weight`, `min_weight` or "
         "`degenerate_variance` (a scale of 0); under every family but the normal, "
-        "`not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`"
+        "`not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`; "
+        "and `infinite` where the fit reports but a value of it is past the float range "
+        "(the t's shortfall at `df_<t>` 1, where its tail has no mean; a quantile at a level so "
+        "near 0 or 1 that it overflows; a log score so far out on a thin tail that it is below "
+        "the most negative double), which nulls that value alone"
     ),
     "smoothed_coef": (
         "on the row that completes `smooth_lag` observations of a target after an earlier one, "
@@ -380,19 +384,30 @@ EW_CLASS_NULL = (
     "while withheld, before any row has carried a class, and on a row whose class "
     "covariance cannot be factorized"
 )
+# A dist_fit field that reads the family's shape: null wherever the
+# target's reason withholds anything but a value past the float range.
+DIST_SHAPE_NULL = (
+    "while withheld, and where `withheld_reason_<t>` names a reason other than `infinite`"
+)
 ALSO_NULL: dict[str, str] = {
-    "loc_<t>": "while withheld, and where `withheld_reason_<t>` names a reason",
+    "loc_<t>": (
+        "while withheld, and where `withheld_reason_<t>` names a reason other than "
+        "`shape_unidentified` or `infinite`"
+    ),
     "scale_<t>": "where `loc_<t>` is",
-    "df_<t>": "where `q<level>_<t>` is",
-    "lambda_<t>": "where `q<level>_<t>` is",
-    "nu_<t>": "where `q<level>_<t>` is",
-    "gamma_<t>": "where `q<level>_<t>` is",
-    "delta_<t>": "where `q<level>_<t>` is",
-    "a_<t>": "where `q<level>_<t>` is",
-    "b_<t>": "where `q<level>_<t>` is",
-    "pit_<t>": "where `q<level>_<t>` is, and where `<t>` is",
-    "log_score_<t>": "where `q<level>_<t>` is, and where `<t>` is",
-    "withheld_reason_<t>": "where `<t>`'s fit reports, and while withheld",
+    "df_<t>": DIST_SHAPE_NULL,
+    "lambda_<t>": DIST_SHAPE_NULL,
+    "nu_<t>": DIST_SHAPE_NULL,
+    "gamma_<t>": DIST_SHAPE_NULL,
+    "delta_<t>": DIST_SHAPE_NULL,
+    "a_<t>": DIST_SHAPE_NULL,
+    "b_<t>": DIST_SHAPE_NULL,
+    "pit_<t>": f"{DIST_SHAPE_NULL}, and where `<t>` is",
+    "log_score_<t>": (
+        "where `pit_<t>` is, and where it is past the float range "
+        "(`withheld_reason_<t>` is `infinite`)"
+    ),
+    "withheld_reason_<t>": "where `<t>`'s fit reports every value, and while withheld",
     "smoothed_coef": "on every row that completes no target's lag",
     "smoothed_se_coef": "where `smoothed_coef` is",
     "smoothed_for_<t>": "on every row that completes no lag of `<t>`",
