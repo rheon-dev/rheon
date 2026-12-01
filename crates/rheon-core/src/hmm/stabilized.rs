@@ -377,6 +377,14 @@ pub struct Stabilized {
     moves: Vec<f64>,
     /// Working space under a shape: `√f` before a move and after it.
     roots: (Vec<f64>, Vec<f64>),
+    /// Under the pooled target in the factor form, the spread of the
+    /// coordinates' ratios to their targets past which a move is due,
+    /// `2τ/√κ(R_f)` (derived from `R_f` wherever it is set; review 584,
+    /// M2b): the factored prior is `D R_f D`, and coordinates each within
+    /// `1 ± τ` of their targets bound no quadratic form where `R_f` is far
+    /// from the identity, since a spread `e` of the roots `D` moves `xᵀFx`
+    /// by up to `2e√κ` of itself. Infinite (no check) elsewhere.
+    spread_cut: f64,
     /// A test's exact recursion: read through co-moments at every width.
     #[cfg(test)]
     pub(crate) comoments: bool,
@@ -495,6 +503,7 @@ impl From<Saved> for Stabilized {
             add: Vec::new(),
             moves: Vec::new(),
             roots: (Vec::new(), Vec::new()),
+            spread_cut: f64::INFINITY,
             #[cfg(test)]
             comoments: false,
         }
@@ -582,6 +591,7 @@ impl Stabilized {
             add: Vec::with_capacity(d),
             moves: Vec::with_capacity(d),
             roots: (Vec::new(), Vec::new()),
+            spread_cut: f64::INFINITY,
             #[cfg(test)]
             comoments: false,
         }
@@ -749,7 +759,39 @@ impl Stabilized {
         self.refresh_psi();
         self.refresh_corr();
         self.refresh_target();
+        self.set_spread_cut();
         true
+    }
+
+    /// [`Self::spread_cut`] from `R_f` as it stands: `2τ/√κ`, `κ` its
+    /// eigenvalues' ratio, read by the eigensolver at each move (one
+    /// `O(d³)` beside the move's own factorization of each state); 0, a move
+    /// on every row, where `R_f` has no positive least eigenvalue; infinite
+    /// where no correlation is factored.
+    fn set_spread_cut(&mut self) {
+        self.spread_cut = if self.pooled && !self.held_corr.is_empty() {
+            let d = self.scale.len();
+            let at = |i: usize, j: usize| {
+                let (hi, lo) = if i >= j { (i, j) } else { (j, i) };
+                self.held_corr[crate::ewcov::row_at(hi) + lo]
+            };
+            let r = faer::Mat::<f64>::from_fn(d, d, at);
+            match r.self_adjoint_eigenvalues(faer::Side::Lower) {
+                Ok(e) if !e.is_empty() => {
+                    let (lo, hi) = e
+                        .iter()
+                        .fold((f64::INFINITY, 0.0_f64), |(a, b), &v| (a.min(v), b.max(v)));
+                    if lo > 0.0 && hi.is_finite() {
+                        2.0 * TAU / (hi / lo).sqrt()
+                    } else {
+                        0.0
+                    }
+                }
+                _ => 0.0,
+            }
+        } else {
+            f64::INFINITY
+        };
     }
 
     /// `ψ` where every `ŝ` is 0: the ridge `precision_prior`, a variance,
@@ -907,6 +949,7 @@ impl Stabilized {
             self.held_corr.clone_from(&self.corr);
             self.drift = 0.0;
         }
+        self.set_spread_cut();
     }
 
     /// The row's deviations `e` at weight `w` into `ŝ` (none at `w = 0`,
@@ -1005,10 +1048,16 @@ impl Stabilized {
         #[cfg(test)]
         let all = all || EAGER.with(std::cell::Cell::get);
         let mut due = self.pooled && self.drift >= DRIFT_DUE;
+        let (mut lo, mut hi) = (f64::INFINITY, 0.0_f64);
         for (h, &t) in self.held.iter_mut().zip(&self.p0psi) {
             *h *= lam;
             due |= *h < (1.0 - TAU) * t || *h > (1.0 + TAU) * t;
+            let r = *h / t;
+            lo = lo.min(r);
+            hi = hi.max(r);
         }
+        // The ratios' spread under the pooled target ([`Self::spread_cut`]).
+        due |= !self.held.is_empty() && hi > (1.0 + self.spread_cut) * lo;
         (all, due || all)
     }
 
@@ -1031,6 +1080,7 @@ impl Stabilized {
             std::mem::swap(&mut self.old_corr, &mut self.held_corr);
             self.held_corr.clone_from(&self.corr);
             self.drift = 0.0;
+            self.set_spread_cut();
         }
         self.moves.clear();
         for (h, p) in self.held.iter_mut().zip(&self.psi) {
@@ -1069,6 +1119,7 @@ impl Stabilized {
         self.held = held;
         self.held_corr = held_corr;
         self.drift = drift;
+        self.set_spread_cut();
     }
 
     /// What [`Self::settle_all`] moved each coordinate by.

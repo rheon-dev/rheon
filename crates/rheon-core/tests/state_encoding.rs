@@ -940,12 +940,10 @@ fn ewridge_rls_and_sandwich_round_trip_with_constraints_and_variants() {
         assert_eq!(s1.pred, s0.pred, "{what}: compact step");
         assert_eq!(s2.pred, s0.pred, "{what}: named step");
     }
-    // `Sandwich` plain and with HC0-HC3 variants (full & subset active).
+    // `Sandwich` plain and with each set of members (review 584, M10-4).
     let subsets: &[&[rheon_core::RobustSeType]] = &[
         &[rheon_core::RobustSeType::Hc0],
-        &[rheon_core::RobustSeType::Hc1],
         &[rheon_core::RobustSeType::Hc2],
-        &[rheon_core::RobustSeType::Hc3],
         &rheon_core::RobustSeType::ALL,
     ];
     let mut plain = rheon_core::Sandwich::new(3, true, 2);
@@ -959,18 +957,22 @@ fn ewridge_rls_and_sandwich_round_trip_with_constraints_and_variants() {
     }
     roundtrip(&plain, "sandwich plain");
     for &types in subsets {
-        for active in [None, Some(vec![0usize, 2usize])] {
-            let mut s = rheon_core::Sandwich::with_types(3, true, 1, types, active.clone());
-            for i in 0..20 {
-                let x = [
-                    (i as f64 + 1.0) * 0.2,
-                    ((i * 5 % 13) as f64 - 6.0) * 0.15,
-                    ((i * 3 % 7) as f64 - 3.0) * 0.3,
-                ];
-                s.update(&x, (i as f64 * 0.37).sin(), 0.95, 1.0);
-            }
-            roundtrip(&s, &format!("sandwich types={types:?} active={active:?}"));
+        let mut s = rheon_core::Sandwich::with_types(3, true, 1, types);
+        for i in 0..20 {
+            let x = [
+                (i as f64 + 1.0) * 0.2,
+                ((i * 5 % 13) as f64 - 6.0) * 0.15,
+                ((i * 3 % 7) as f64 - 3.0) * 0.3,
+            ];
+            s.update_inflated(
+                &x,
+                (i as f64 * 0.37).sin(),
+                0.95,
+                1.0,
+                1.0 + 0.01 * i as f64,
+            );
         }
+        roundtrip(&s, &format!("sandwich types={types:?}"));
     }
 
     // `Calibration` and `Coverage`: plain, discrete HAC, and clock-duration HAC
