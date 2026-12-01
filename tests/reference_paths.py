@@ -220,9 +220,10 @@ def lasso_paths_ref(
     the fit holds under a finite half-life, docs/PLAN.md task 115 (b); every row
     for an infinite one), when
     ``max_rows_between_solves`` rows have gone by, or when there has been
-    on the row that brings a target's rows of positive weight inside the fit
-    (the window as that row sees it) to ``kt``, the model's floor of a row
-    per coefficient. With ``min_weight_holds_learning``
+    on the row that brings a target's Gram's Kish size, ``(sum w)**2 / sum
+    w**2`` at the decayed weights inside the fit (the window as that row sees
+    it), to ``kt``, the model's floor of a row per coefficient, or, past it,
+    reaches a target no solve has fit yet. With ``min_weight_holds_learning``
     (the form a state saved before task 278 goes on in) the last rule is
     instead: when there has been none yet and ``weight_sum`` has reached
     ``min_weight``. That rule is written for one target and one threshold;
@@ -234,8 +235,8 @@ def lasso_paths_ref(
     select_half_life)`` (default the half-life) and, under a window, inside it
     -- as it stood before the row. The errors are those of the model's own
     predictions, whatever ``min_weight`` withholds of them, on the rows the
-    target is present: from the row the target has ``kt`` rows of positive
-    weight before it, inside the window under one (task 278, D10). With
+    target is present: from the row the target's Gram's Kish size before it
+    reaches ``kt``, inside the window under one (task 278, D10; M7-6). With
     ``min_weight_holds_learning``, those of the predictions ``pred`` shows:
     from the row where the target's own weight reaches its own
     ``min_weight``, so a row its threshold withholds adds none, whatever the
@@ -297,6 +298,21 @@ def lasso_paths_ref(
 
     def decay(ages: np.ndarray, h: float) -> np.ndarray:
         return np.ones_like(ages) if np.isinf(h) else 0.5 ** (ages / h)
+
+    def kish(upto: int, j: int, t_ref: float) -> float:
+        """Kish's size ``(sum w)**2 / sum w**2`` of target ``j``'s Gram over
+        the first ``upto`` rows learned, inside the window at ``t_ref``, at
+        their decayed weights: the target's own rows, or every row under
+        ``pairwise``. The model's floor reads it (review 584, M7-6)."""
+        if upto == 0:
+            return 0.0
+        tt, ww = np.asarray(T[:upto]), np.asarray(Wr[:upto])
+        mine = keep(tt, np.arange(upto), t_ref) & (ww > 0.0)
+        if target_gaps == "own_rows":
+            mine &= ~np.isnan(np.asarray(Yr[:upto])[:, j])
+        om = ww[mine] * decay(t_ref - tt[mine], half_life)
+        q = float((om**2).sum())
+        return float(om.sum()) ** 2 / q if q > 0.0 else 0.0
 
     def solve_one(xg, omg, xo, yo, omo) -> tuple[np.ndarray, np.ndarray]:
         """One target's path: the Gram's rows ``xg`` at ``omg``, the target's
@@ -413,12 +429,7 @@ def lasso_paths_ref(
             if not min_weight_holds_learning:
                 # The model's own prediction, which the selection scores
                 # from the floor's row whatever `min_weight` withholds.
-                rows_in = 0
-                if T:
-                    tt, ww, yy = np.asarray(T), np.asarray(Wr), np.asarray(Yr)[:, j]
-                    mine = keep(tt, np.arange(len(T)), t_last) & (ww > 0.0) & ~np.isnan(yy)
-                    rows_in = int(mine.sum())
-                scored = fit is not None and w_target[i, j] > 0.0 and rows_in >= kt
+                scored = fit is not None and w_target[i, j] > 0.0 and kish(len(T), j, t_last) >= kt
                 own_pred[j] = fit_sel[j] @ z if scored else np.nan
                 if scored and np.isnan(own_pred[j]).any() and not np.isnan(Y[i, j]):
                     raise ValueError(
@@ -471,13 +482,17 @@ def lasso_paths_ref(
         cadence = teaches and (by_cadence or since_rows >= max_rows)
         reached = False
         if teaches and not min_weight_holds_learning:
-            # The row brings a target's rows of positive weight inside the
-            # fit (the window as this row sees it) to the floor.
-            tt, ww = np.asarray(T), np.asarray(Wr)
-            inside_now = keep(tt, np.arange(len(T)), t_now) & (ww > 0.0)
-            yy = np.asarray(Yr)
+            # The row brings a target's Gram's Kish size inside the fit (the
+            # window as this row sees it) from below the floor to it, or
+            # reaches a target no solve has fit yet past it.
+            # The model's own fit, which the selection scores (`fit_sel`):
+            # where the first solves are too ill-conditioned for the descent
+            # the published `fit` is NaN, and the model's is not.
+            unfitted = [fit is None or bool(np.isnan(fit_sel[j]).any()) for j in range(m)]
             reached = any(
-                not np.isnan(Y[i, j]) and int((inside_now & ~np.isnan(yy[:, j])).sum()) == kt
+                not np.isnan(Y[i, j])
+                and kish(len(T), j, t_now) >= kt
+                and (kish(len(T) - 1, j, t_now) < kt or unfitted[j])
                 for j in range(m)
             )
         if not min_weight_holds_learning:

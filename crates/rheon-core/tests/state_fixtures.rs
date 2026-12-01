@@ -595,6 +595,19 @@ const COUNTED_ZERO_WEIGHT: &[&str] = &["audit", "audit_exact", "audit_scaled"];
 /// `v71/`.
 const MOMENTS_GAP: &[&str] = &["kalman_noise_units"];
 
+/// The `lasso` cases whose first rows a floor on Kish's size reads apart
+/// from one on the count of rows ever learned (review 584, M7-6): the
+/// selection scores, and a target's first solve falls, where the Gram's
+/// Kish size reaches a row per coefficient, which under a decay is a row or
+/// two later than the count. No layout changed; a kept state is past its
+/// first solve, so it loads as it was and continues to the bit of its
+/// frozen continuation, and saves bytes that load back the same. The
+/// current fixture's state, run from the same rows by this build, scored
+/// and solved those first rows otherwise, so a kept state is not held to
+/// its bytes. The sets `v64/` to `v71/`. Proposed as an exception to rule
+/// 5, for the user's word.
+const KISH_FLOOR: &[&str] = &["lasso_floor", "lasso_first_period"];
+
 /// The `corrchange` cases whose statistics were replaced with no layout
 /// changed (rule 5's twenty-seventh exception, the user's, 2026-11-22:
 /// "Switch to the new statistics"; PLAN 553): `monitor` is the linear
@@ -1131,6 +1144,13 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // Its state is the old read's, not the current fixture's
                 // (whose rows before the save were read anew), so it is held
                 // to saving bytes that load back to the same.
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+            } else if schema <= 71 && KISH_FLOOR.contains(&f.name) {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
                 assert!(

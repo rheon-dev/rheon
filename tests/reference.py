@@ -451,8 +451,8 @@ def lasso_ref(
       has reached ``solve_every`` (the capped step counts, so a gap of at
       least ``solve_every`` forces one). One also runs when
       ``max_rows_between_solves`` rows have gone by since it, or on the row
-      the target's rows of positive weight reach ``k + 1``, the model's
-      floor; with ``min_weight_holds_learning``
+      the Kish size of the rows, ``(sum w)**2 / sum w**2`` at their decayed
+      weights, reaches ``k + 1``, the model's floor; with ``min_weight_holds_learning``
       (the form a state saved before task 278 goes on in), when there has
       been none yet and the weight has reached ``min_weight``. A
       zero-weight row is clock alone (hard rule 9): it never solves and is no
@@ -529,7 +529,9 @@ def lasso_ref(
     # the moments that hold its history.
     fitted = False
     since_clock, since_rows, pending = 0.0, 0, 0.0
-    rows_seen = 0
+    # Kish's size of the rows learned, `(sum w)**2 / sum w**2` at their
+    # decayed weights: the model's floor reads it (review 584, M7-6).
+    k1, k2 = 0.0, 0.0
     for i in range(n):
         if np.isnan(X[i]).any():
             pending += dclock[i]
@@ -562,7 +564,9 @@ def lasso_ref(
         since_clock += d
         teaches = w[i] > 0.0
         since_rows += int(teaches)
-        rows_seen += int(teaches)
+        kish_pre = k1 * k1 / k2 if k2 > 0.0 else 0.0
+        k1, k2 = lam * k1 + w[i], lam * lam * k2 + w[i] * w[i]
+        kish_now = k1 * k1 / k2 if k2 > 0.0 else 0.0
         since_w += max(w[i], 0.0)
         explicit = share is None and (
             solve_every <= 0.0 or since_clock >= solve_every or since_rows >= max_rows
@@ -574,7 +578,7 @@ def lasso_ref(
         if min_weight_holds_learning:
             first = fit is None and w_sum >= min_weight
         else:
-            first = teaches and rows_seen == kt
+            first = teaches and kish_now >= kt and (kish_pre < kt or not fitted)
         due = by_cadence or since_rows >= max_rows or first
         if teaches and due:
             if w_sum <= 0.0 and not fitted:

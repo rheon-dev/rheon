@@ -286,7 +286,10 @@ class TestWithoutAnIntercept:
     absorbed into an intercept it does not have."""
 
     def test_the_path_reads_the_raw_moments(self):
-        df = _stream(34, level=3.0)
+        # Seed 36: on 34 the first target's choice, scored from the row its
+        # Kish size reaches the floor (review 584, M7-6), never moved, which
+        # leaves the probe below nothing to catch.
+        df = _stream(36, level=3.0)
         spec, out, ref = _fit(
             df, half_life=60.0, min_weight=15.0, solve_every=2.0, fit_intercept=False
         )

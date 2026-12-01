@@ -1898,6 +1898,11 @@ impl AccSnap {
         &self.cross.nj
     }
 
+    /// The rows of positive weight over every row, as [`Self::rows_of_targets`].
+    pub(crate) fn rows(&self) -> u64 {
+        self.cross.n
+    }
+
     /// Whether a snapshot is of `n_targets` targets over `k` slots, as the
     /// live accumulators must be ([`Acc::has_shape`]): every Gram's moments
     /// at the width with a weight a subtraction can read, each target

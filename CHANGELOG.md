@@ -31,6 +31,18 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`lasso`'s floor reads the fit's Kish size, not a count of rows ever
+  learned** (PLAN 584 M7-6, M7-8): the selection scores a target, and its
+  first solve falls, once its Gram's `(Σw)²/Σw²` reaches a row per
+  coefficient. Under a decay that is a row or two later; where the size
+  settles below the coefficients (20 features at a half-life of 5) never; on
+  unit weights with no decay, as before. A path point whose prediction is not
+  a number is left out of that row's choice and the others are scored (one
+  such point stopped every point's scoring), and under a window a target
+  that joins after rows aged out keeps its warm-up's cap hits out of
+  `solve_failures`. Moves: `lasso.pred_*`, `lasso.resid_*`,
+  `lasso.penalty_selected_*`, `lasso.coef`, `lasso.withheld_reason`.
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
@@ -167,9 +179,10 @@ model that only the new build has is listed as an addition and passes.
     (`max_i h_i <= 1/16`) and `max_state_bytes` (improving `glum_twenty` by
     30–52% across all 24 metrics and `canonical_links.twenty_features` by 56%).
   - **Bin warmups, `bocpd`, trees, conformal, `rp.eval`, and `ModelBank.check()`**:
-    `dependence` derives `bin_warm_rows = max(ceil(62.5 * max(B_x, B_y)), 5 * B_x * B_y)`;
-    `marginal` derives `bin_warm_rows = ceil(62.5 * B)` (bit-identical `1,000`
-    at default `bins = 16`); `bocpd` `KnownVariance` warms in 2 rows independent
+    `dependence` derives `bin_warm_rows = max(ceil(125 * max(B_x, B_y)^2 / 32), 5 * B_x * B_y)`;
+    `marginal` derives `bin_warm_rows = ceil(125 * B^2 / 32)`, every edge's rank
+    standard error within a quarter of a bin (bit-identical `1,000` at default
+    `bins = 16`; a default `bin_budget` cuts is said in a warning); `bocpd` `KnownVariance` warms in 2 rows independent
     of dimension `d`; `hoeffding_tree_classifier` and `hoeffding_tree_regressor`
     skip cap rechecks when 0 leaves are capped and scale cadence by
     `ceil(grace_period) * max(1, n_active_leaves)`; `conformal_p_window_rows`
