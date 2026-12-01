@@ -392,15 +392,22 @@ def _last_coef(bank: rp.ModelBank) -> np.ndarray:
 def test_coef_half_life_is_q_spelled_against_a_fixed_noise(standardize):
     """With ``obs_var=v`` the covariance is absolute, and ``coef_half_life
     = h`` adds ``v (ln 2 D / h)^2`` a row: the ``q`` of ``v (ln 2 / h)^2`` on
-    every slot. The two spellings are one filter, to the bit. With the noise
-    learned they are not: ``q`` is then measured against the noise estimate,
-    which the half-life never reads (0.12 apart here, measured 2026-10-26)."""
+    every slot, at weights of 1. The two spellings are one filter, to the
+    bit. A half-life is matched at the stream's own weight scale, the drift
+    over the EW mean weight, and ``q`` is absolute, so under a weight column
+    whose mean is not 1 they part. With the noise learned they are not one
+    either: ``q`` is then measured against the noise estimate, which the
+    half-life never reads (0.12 apart here, measured 2026-10-26)."""
     df = _relations_frame()
+    unit = df.with_columns(pl.when(pl.col("w") > 0.0).then(1.0).otherwise(0.0).alias("w"))
     h, v = 100.0, 2.0
-    by_h, _ = _run(df, coef_half_life=h, obs_var=v, standardize=standardize)
-    by_q, _ = _run(df, q=[v * (math.log(2) / h) ** 2] * 4, obs_var=v, standardize=standardize)
+    by_h, _ = _run(unit, coef_half_life=h, obs_var=v, standardize=standardize)
+    by_q, _ = _run(unit, q=[v * (math.log(2) / h) ** 2] * 4, obs_var=v, standardize=standardize)
     assert by_h["pred_y"].is_not_null().sum() > 1900
     assert by_h.equals(by_q, null_equal=True)
+    weighted_h, _ = _run(df, coef_half_life=h, obs_var=v, standardize=standardize)
+    weighted_q, _ = _run(df, q=[v * (math.log(2) / h) ** 2] * 4, obs_var=v, standardize=standardize)
+    assert not weighted_h["pred_y"].equals(weighted_q["pred_y"])
     learned_h, _ = _run(df, coef_half_life=h, standardize=standardize)
     learned_q, _ = _run(df, q=[(math.log(2) / h) ** 2] * 4, standardize=standardize)
     assert not learned_h["pred_y"].equals(learned_q["pred_y"])
@@ -427,9 +434,11 @@ def test_a_scalar_coef_half_life_is_the_list_that_spells_it(extra):
 @pytest.mark.parametrize("p0", [0.5, 4.0])
 def test_with_no_drift_and_a_fixed_noise_the_filter_is_rls(p0):
     """``q = 0``, ``obs_var`` fixed and ``standardize=False``: the filter is
-    Bayesian linear regression from ``P_0 = p0 obs_var I``, the intercept
-    included, so its mean is the ridge fit with penalty ``1 / p0`` on every
-    coefficient -- ``rls(delta=1/p0)`` without decay. The two compute it
+    Bayesian linear regression from ``P_0 = p0 obs_var I / w_0``, the
+    intercept included, ``w_0`` the weight of the first row that observes
+    the target (the stream's weight scale before it has a history), so its
+    mean is the ridge fit with penalty ``w_0 / p0`` on every coefficient --
+    ``rls(delta=w_0/p0)`` without decay. The two compute it
     apart (a covariance update against a solve), so they agree to rounding:
     5.2e-14 in a prediction and 2.5e-14 in a coefficient, measured
     2026-10-26. The noise only scales ``P``, so another ``obs_var`` moves no
@@ -438,6 +447,10 @@ def test_with_no_drift_and_a_fixed_noise_the_filter_is_rls(p0):
     df = _relations_frame()
     kw = dict(half_life=float("inf"), min_weight=0.0)
     filt, _ = _run(df, q=[0.0] * 4, obs_var=1.0, p0=p0, standardize=False, **kw)
+    # The prior is as uncertain as one observation at the stream's weight
+    # scale, which on the first row that observes the target is that row's
+    # weight: `rls`'s penalty is absolute.
+    w0 = float(df["w"].filter(df["w"] > 0.0)[0])
     rls = (
         rp.ModelBank(
             [
@@ -449,7 +462,7 @@ def test_with_no_drift_and_a_fixed_noise_the_filter_is_rls(p0):
                     gap_cap=1e9,
                     weight="w",
                     coef_every=0,
-                    delta=1.0 / p0,
+                    delta=w0 / p0,
                     **kw,
                 )
             ],
@@ -586,3 +599,20 @@ def test_the_square_root_is_one_run_in_any_chunking_and_across_a_save():
 def test_covariance_form_takes_two_words():
     with pytest.raises(ValueError, match='"covariance" or "square_root"'):
         _spec(covariance_form="factor")
+
+
+def test_a_vague_prior_in_the_covariance_form_is_told_at_the_call():
+    """The covariance form rounds at ``u * p0`` against a posterior of order
+    1, a loss known from the spec before a row is read: past half the
+    doubles' digits the call warns, naming ``covariance_form="square_root"``,
+    which rounds at ``u * sqrt(p0)`` (review 584, M1-10). At ``p0 = 1e15`` the
+    covariance form's predictions were 0.78 off statsmodels' exact diffuse
+    filter where the square root's agreed to 3.3e-13."""
+    kw = {"targets": ["y"], "features": ["x"], "half_life": 50.0, "coef_half_life": 50.0}
+    with pytest.warns(rp.RheonWarning, match='covariance_form="square_root"'):
+        rp.spec.kalman("k", p0=1e12, **kw)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", rp.RheonWarning)
+        rp.spec.kalman("k", p0=1e12, covariance_form="square_root", **kw)
+        rp.spec.kalman("k", p0=1e6, **kw)
+        rp.spec.kalman("k", **kw)

@@ -5,12 +5,18 @@ Import it from :mod:`rheon.spec`.
 
 from __future__ import annotations
 
+import math
+import warnings
 from typing import Any, Literal, Unpack
 
 from rheon._duration import Duration, duration_text
 from rheon._kwargs import CommonKwargs
 from rheon._spec import TargetList, _checked, _common
 from rheon._spec_words import quoted, words_refusal
+from rheon._warnings import RheonWarning, _user_stacklevel
+
+#: The doubles' unit roundoff, `2^-52`.
+_EPS = 2.0**-52
 
 
 @_checked
@@ -121,9 +127,10 @@ def kalman(
         one over the feature's squared units there. Default 1.0, a prior as
         uncertain as one observation at the stream's own weight scale, the
         exponentially weighted (EW) mean of the rows' weights. Finite and
-        above 0. From about 1e8 the
-        default ``covariance_form`` loses digits; ``"square_root"`` keeps
-        them (*The square root* in Notes).
+        above 0. The default ``covariance_form`` rounds at ``p0`` times the
+        doubles' unit, so from ``p0`` of about 7e7, half their digits, it
+        warns at the call (:class:`rheon.RheonWarning`), naming
+        ``"square_root"``, which keeps them (*The square root* in Notes).
     ``share_p``
         Keep one ``P`` for every target, where by default each target has its
         own. Targets observed on the same rows would each carry the same
@@ -859,4 +866,26 @@ def kalman(
         model["emit_loglik"] = True
     if emit_mahal:
         model["emit_mahal"] = True
-    return _common(name, model, targets=targets, features=features, **common)
+    spec = _common(name, model, targets=targets, features=features, **common)
+    # The covariance form rounds at `u * p0` against a posterior of order 1:
+    # past half the doubles' digits it is told at the call, with the form
+    # that keeps them (the spec's own checks first, so a refused spec is
+    # not warned of).
+    if (
+        covariance_form == "covariance"
+        and filter == "linear"
+        and isinstance(p0, int | float)
+        and p0 * _EPS >= math.sqrt(_EPS)
+    ):
+        warnings.warn(
+            RheonWarning(
+                f"spec {quoted(name)}: p0={p0:g} holds the covariance P at {p0:g} times the "
+                "noise, and the default covariance_form rounds at that size, losing about "
+                f"{math.log10(p0):.0f} of the doubles' 16 digits in the coefficients (at "
+                "p0=1e15 its predictions were 0.78 off statsmodels' exact diffuse filter). Set "
+                'covariance_form="square_root", which holds P as its square root and rounds '
+                "at sqrt(p0), or lower p0."
+            ),
+            stacklevel=_user_stacklevel(),
+        )
+    return spec
