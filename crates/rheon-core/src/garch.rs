@@ -176,7 +176,7 @@
 //! a stop for want of an ascent at an optimum (decrement at the rounding,
 //! `10⁻¹²` or less) once doubled a start on one platform and not another.
 //! Measured on simulated GARCH(1,1) at `α` 0.05 and 0.10, five seeds each,
-//! with the start's own measurement test: the default starts at 256 to 2,048
+//! in a release build: the default starts at 256 to 2,048
 //! rows at persistence 0.99 and 256 to 1,024 at 0.999 (256 to 4,096 at
 //! 0.95), well inside the 16,372 rows the default cap holds, and over rows
 //! 20,000 to 40,000 its mean log score is within `3.1·10⁻⁵` nats a row of a

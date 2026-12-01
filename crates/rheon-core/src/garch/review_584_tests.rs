@@ -677,62 +677,43 @@ fn m3_7_the_default_start_starts_every_form_on_its_own_process() {
     }
 }
 
-/// M3-3's measurement, run by hand (`cargo test --release -p rheon-core --lib
-/// m3_3_measure -- --ignored --nocapture`): the default start's first report
-/// by persistence, and the handoff it makes, the mean log score over rows
-/// 20,000 to 40,000 against the process's own variance and against a start
-/// at 16,000 rows, about what the default cap holds (16,372).
+/// M3-3: the default start hands off to the online steps without a price.
+/// On GARCH(1,1) at persistence 0.99 and 0.999 (`α` 0.05, two seeds each),
+/// the default starts well inside the 16,372 rows its cap holds, and its
+/// mean log score over rows 16,000 to 24,000 is within `5·10⁻⁵` nats a row
+/// of a start at 16,000 rows. (Over rows 20,000 to 40,000 of five seeds
+/// each at `α` 0.05 and 0.10, the gap was at most `3.1·10⁻⁵`, and within
+/// `4.2·10⁻⁶` from persistence 0.99; a release build measures it in a
+/// minute.)
 #[test]
-#[ignore = "a measurement, printed"]
-fn m3_3_measure() {
-    let n = 40_000;
+#[ignore = "extended: a second or more: eight 24,000-row runs of the start and its steps"]
+fn m3_3_the_default_start_hands_off_without_a_price() {
+    let n = 24_000;
     let score = |vs: &[f64], ys: &[f64]| -> f64 {
         let (mut s, mut c) = (0.0, 0.0);
-        for t in 20_000..n {
-            if vs[t].is_finite() {
-                s += -0.5 * (vs[t].ln() + ys[t] * ys[t] / vs[t]);
-                c += 1.0;
-            }
+        for t in 16_000..n {
+            s += -0.5 * (vs[t].ln() + ys[t] * ys[t] / vs[t]);
+            c += 1.0;
         }
         s / c
     };
-    for alpha in [0.05, 0.10] {
-        for p in [0.95, 0.98, 0.99, 0.995, 0.998, 0.999] {
-            let mut starts = Vec::new();
-            let (mut gap_true, mut gap_late) = (0.0, 0.0);
-            for seed in 0..5u64 {
-                let theta = [1.0 - p, alpha, 0.0, p - alpha];
-                let ys = gjr_series(theta, n, 1000 + seed, 1.0);
-                // the process's own variance
-                let mut v = 1.0;
-                let mut truth = Vec::with_capacity(n);
-                let mut prev: f64 = 0.0;
-                for (t, &e) in ys.iter().enumerate() {
-                    if t > 0 {
-                        v = theta[0] + alpha * prev * prev + theta[3] * v;
-                    }
-                    truth.push(v);
-                    prev = e;
-                }
-                let c = default_of(GarchVol::Garch, GarchDist::Normal, false);
-                let mut m = Garch::new(c.clone()).unwrap();
-                let out = run1(&mut m, &ys);
-                starts.push(out.iter().position(|v| v.is_finite()));
-                let late = GarchCfg {
-                    warm_rows: 16_000,
-                    ..c
-                };
-                let mut ml = Garch::new(late).unwrap();
-                let out_late = run1(&mut ml, &ys);
-                let s = score(&out, &ys);
-                gap_true += score(&truth, &ys) - s;
-                gap_late += score(&out_late, &ys) - s;
-            }
-            eprintln!(
-                "alpha {alpha} P {p}: starts {starts:?}; per row, truth − default {:.2e}, 16000-row start − default {:.2e}",
-                gap_true / 5.0,
-                gap_late / 5.0
-            );
+    for p in [0.99, 0.999] {
+        for seed in 0..2u64 {
+            let theta = [1.0 - p, 0.05, 0.0, p - 0.05];
+            let ys = gjr_series(theta, n, 1000 + seed, 1.0);
+            let c = default_of(GarchVol::Garch, GarchDist::Normal, false);
+            let mut m = Garch::new(c.clone()).unwrap();
+            let out = run1(&mut m, &ys);
+            let start = out.iter().position(|v| v.is_finite()).unwrap();
+            assert!(start <= 4096, "{p} {seed}: {start}");
+            let mut late = Garch::new(GarchCfg {
+                warm_rows: 16_000,
+                ..c
+            })
+            .unwrap();
+            let out_late = run1(&mut late, &ys);
+            let gap = score(&out_late, &ys) - score(&out, &ys);
+            assert!(gap <= 5e-5, "{p} {seed}: {gap:e}");
         }
     }
 }
@@ -833,37 +814,6 @@ fn m3_14_the_exact_projection_costs_what_it_says_and_finds_the_minimizer() {
 #[ignore = "extended: faer's oracle solves every one of 65,399 sets a point, 25 s a point unoptimized"]
 fn m3_14_the_largest_forms_exact_projection_is_the_minimizer() {
     exact_against_faer(&largest_set(), 2, 7);
-}
-
-/// M3-11's measurement, run by hand (`cargo test --release -p rheon-core
-/// --lib m3_11_measure -- --ignored --nocapture`): the time of one FIGARCH
-/// try by its rows and lags.
-#[test]
-#[ignore = "a measurement, printed"]
-fn m3_11_measure() {
-    for m in [100usize, 1000] {
-        for rows in [2000usize, 4000, 8000, 16_000] {
-            let ys = figarch_series([0.03, 0.2, 0.4, 0.5], rows, 9);
-            let buf: Vec<[f64; 2]> = ys.iter().map(|&e| [e, 1.0]).collect();
-            let (bc, v) = (super::fit::backcast(&buf), super::fit::mean_square(&buf));
-            let t0 = std::time::Instant::now();
-            let got = super::fit::fit(
-                GarchVol::Figarch,
-                GarchDist::Normal,
-                false,
-                m,
-                &buf,
-                &[],
-                bc,
-                v,
-            );
-            let dt = t0.elapsed().as_secs_f64();
-            eprintln!(
-                "M {m} rows {rows}: {dt:.3} s, sound {:?}",
-                got.map(|g| (g.sound, g.se_ok))
-            );
-        }
-    }
 }
 
 /// M3-11: a FIGARCH try reads at most `FIGARCH_TRY_WORK / M` rows: the
