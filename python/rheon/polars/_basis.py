@@ -33,7 +33,11 @@ from rheon._errors import WrongTypeError
 #: The extrapolation modes :func:`bspline` accepts.
 _EXTRAPOLATION_MODES = ("constant", "linear", "null")
 
-#: Upper bound on spline degree so the Cox-de Boor expression graph stays compact.
+#: Upper bound on spline degree. The Cox-de Boor recursion is written as a
+#: tree that Polars evaluates whole, each basis of degree ``p`` holding two of
+#: degree ``p - 1``, so its expression and its work a row double with each
+#: degree (12 knots, 100,000 rows: 80 ns a row at degree 3, 354 at 5, 1,540
+#: at 7, 15,283 at 10); the bound keeps that finite.
 _MAX_DEGREE = 10
 
 #: Upper bound on interaction order to prevent accidental combinatorial blowup.
@@ -52,6 +56,11 @@ def _resolve_input(
             raise ValueError(
                 f"{who}: input must be a non-empty column name, but it is ''. "
                 "Pass the name of a numeric column, or a Polars expression."
+            )
+        if pl.col(input).meta.has_multiple_outputs():
+            raise ValueError(
+                f"{who}: input {input!r} is a pattern that names several columns, but the "
+                "basis is of one. Pass one column's name, or a single-column expression."
             )
         expr = pl.col(input).cast(pl.Float64)
         base_name = input
@@ -430,7 +439,10 @@ def bspline(
         (boundary knots and any interior knots), with at least two values.
     ``degree``
         Polynomial degree of the spline basis, an integer from 0 to 10.
-        Default 3 (cubic).
+        Default 3 (cubic). The basis is built by the Cox-de Boor recursion
+        as one expression, which doubles with each degree, and so does its
+        cost a row: over 12 knots, about 80 ns a row at degree 3, 350 at 5,
+        1,500 at 7 and 15,000 at 10.
     ``include_bias``
         Whether to keep all ``K + degree - 1`` basis columns (which sum to 1
         on ``[k_0, k_{K-1}]``). Default ``False`` drops the first basis column
@@ -863,6 +875,11 @@ def interactions(
                     f"{who}: inputs[{i}] must be a non-empty column name, but it is ''. "
                     "Pass non-empty column names."
                 )
+            if pl.col(item).meta.has_multiple_outputs():
+                raise ValueError(
+                    f"{who}: inputs[{i}] is {item!r}, a pattern that names several columns. "
+                    "Pass one column per entry."
+                )
             name = item
             expr = pl.col(item).cast(pl.Float64)
         elif isinstance(item, pl.Expr):
@@ -910,11 +927,13 @@ def interactions(
     for order in range(2, deg + 1):
         for combo in combiner(items, order):
             out_name = separator.join(name for name, _ in combo)
-            if out_name in seen_outputs:
+            if out_name in seen_outputs or out_name in seen_inputs:
                 raise ValueError(
                     f"{who}: output column name {out_name!r} collides under "
-                    f"separator={separator!r}. "
-                    "Choose a separator that does not appear inside the column names."
+                    f"separator={separator!r} with "
+                    f"{'an input' if out_name in seen_inputs else 'another output'}, which "
+                    "with_columns would overwrite. Choose a separator that does not appear "
+                    "inside the column names."
                 )
             seen_outputs.add(out_name)
             prod = combo[0][1]
