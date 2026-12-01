@@ -241,12 +241,136 @@ fn collinear_and_constant_features_at_zero_ridge_solve_cleanly() {
         &mut x3,
     );
     assert_eq!(out3.status, QpStatus::Converged);
-    // Active col has H_11 = 1 + 0.1 = 1.1, c_1 = 0.3 => beta_1 = 0.3 / 1.1, beta_0 = 1 - beta_1.
-    let want1 = 0.3 / 1.1;
-    assert!(
-        (x3[1] - want1).abs() < 1e-12 && (x3[0] - (1.0 - want1)).abs() < 1e-12,
-        "x3={x3:?}"
+    // The constant column has no usable variance, so no row estimates its
+    // coefficient: it is fixed at the point of its box nearest 0 and the
+    // active column takes the whole sum (review 584, M10-6). The build
+    // before put the slack on it, `1 - 0.3 / 1.1`.
+    assert_eq!(x3, [0.0, 1.0], "x3={x3:?}");
+    // Its `coef_prior`, clamped to its box, where one is given; and without
+    // the sum the active column is its own ridge fit.
+    let mut x4 = vec![0.0; 2];
+    solve_ridge_qp(
+        &h_const,
+        &c_const,
+        2,
+        0.1,
+        true,
+        Some(&[1.0, 1.0]),
+        Some(&[0.25, 0.0]),
+        &con2,
+        Some(&[0.9, 0.1]),
+        &mut work,
+        &mut x4,
     );
+    assert!(x4[0] == 0.25 && (x4[1] - 0.75).abs() < 1e-15, "x4={x4:?}");
+    let free = Constraint {
+        lo: vec![0.0; 2],
+        hi: vec![f64::INFINITY; 2],
+        sum: None,
+    };
+    let mut x5 = vec![0.0; 2];
+    solve_ridge_qp(
+        &h_const,
+        &c_const,
+        2,
+        0.1,
+        true,
+        Some(&[1.0, 1.0]),
+        None,
+        &free,
+        Some(&[0.9, 0.1]),
+        &mut work,
+        &mut x5,
+    );
+    assert!(
+        x5[0] == 0.0 && (x5[1] - 0.3 / 1.1).abs() < 1e-12,
+        "x5={x5:?}"
+    );
+}
+
+/// Review 584 (M10-6): **a singular problem's answer is not its start's.**
+/// At `ridge = 0` with a duplicated column the minimizers form a line, and
+/// the active-set steps keep the start's component along it; the solve now
+/// starts from the projection of zero wherever the Hessian is singular, so
+/// two random warm starts give the same answer to the bit (on the build
+/// before they parted on 952 of 3,000 such problems), and the solve says it
+/// met a singular Hessian. A definite problem keeps its warm start and
+/// says nothing.
+#[test]
+fn a_singular_problems_answer_is_the_same_from_every_start() {
+    let mut work = QpWork::default();
+    let mut s = 11u64;
+    let mut u = || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    for _ in 0..200 {
+        let (a, b) = (u() + 0.5, u() - 0.5);
+        // Columns 0 and 1 are the same column: rank 2 of 3.
+        let h = vec![
+            1.0,
+            1.0,
+            a * 0.3, //
+            1.0,
+            1.0,
+            a * 0.3, //
+            a * 0.3,
+            a * 0.3,
+            a,
+        ];
+        let c = vec![b, b, 0.2];
+        let con = Constraint {
+            lo: vec![-1.0; 3],
+            hi: vec![2.0; 3],
+            sum: Some(1.0),
+        };
+        let starts = [[u(), u(), u()], [u(), u(), u()]];
+        let got: Vec<Vec<f64>> = starts
+            .iter()
+            .map(|st| {
+                let mut x = vec![0.0; 3];
+                solve_ridge_qp(
+                    &h,
+                    &c,
+                    3,
+                    0.0,
+                    false,
+                    None,
+                    None,
+                    &con,
+                    Some(st),
+                    &mut work,
+                    &mut x,
+                );
+                assert!(work.singular);
+                x
+            })
+            .collect();
+        assert_eq!(got[0], got[1]);
+    }
+    let h = vec![2.0, 0.5, 0.5, 1.0];
+    let mut x = vec![0.0; 2];
+    let con = Constraint {
+        lo: vec![0.0; 2],
+        hi: vec![1.0; 2],
+        sum: Some(1.0),
+    };
+    solve_ridge_qp(
+        &h,
+        &[1.0, 0.2],
+        2,
+        0.0,
+        false,
+        None,
+        None,
+        &con,
+        Some(&[0.3, 0.7]),
+        &mut work,
+        &mut x,
+    );
+    assert!(!work.singular);
 }
 
 #[test]

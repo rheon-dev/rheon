@@ -74,6 +74,11 @@ impl EwRidge {
                     qp,
                     &mut beta[slot][1..=kf],
                 );
+                // A singular Hessian solved from the projection of zero is
+                // counted, as an ill-conditioned unbounded solve is.
+                if qp.singular {
+                    *failures += 1;
+                }
                 match out.status {
                     QpStatus::Converged | QpStatus::MaxIter => {
                         if out.status == QpStatus::MaxIter {
@@ -127,6 +132,9 @@ impl EwRidge {
                     qp,
                     &mut beta[slot][..kf],
                 );
+                if qp.singular {
+                    *failures += 1;
+                }
                 match out.status {
                     QpStatus::Converged => {}
                     QpStatus::MaxIter => *failures += 1,

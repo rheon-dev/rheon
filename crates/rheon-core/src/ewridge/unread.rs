@@ -89,7 +89,12 @@
 //!    exactly 0 -- more than a thousand half-lives with no row of its own --
 //!    while the stream stayed below the floor. Either must fall on the
 //!    first solve run after a passed one, which then keeps an older fit, or
-//!    none, where running every due solve kept the passed one's.
+//!    none, where running every due solve kept the passed one's. A bounded
+//!    fit's QP starts from the fit before, which decides nothing: its
+//!    answer is unique wherever its Hessian is definite, and where it is
+//!    singular the QP starts from the projection of zero instead, and a
+//!    column with no spread is fixed at its box's point nearest 0 (review
+//!    584, M10-6).
 //! 7. *The rest of the model.* A zero-weight row (hard rule 9) never solves
 //!    and never raises `W` (2). A clock gap only decays `W`. Groups are
 //!    models of their own. `session_shrink`'s blend moves the moments only,
