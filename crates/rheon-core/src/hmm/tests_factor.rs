@@ -671,10 +671,12 @@ fn the_factor_form_is_the_smaller_state() {
         assert!(new.factored() && !was.factored());
         // Each state: `d(d+1)/2 + 2d + 4` doubles of 9 bytes, where the
         // co-moments write `d² + 2d + 5` and their runs, at most; and the
-        // model's factored prior, `d` more.
+        // model's factored prior, `d` more, and under the pooled target its
+        // correlation as factored, `d(d+1)/2`, and its drift.
         let floats = |n: usize| 9 * n;
         assert!(
-            factor + floats(2 * (d * d - d * (d + 1) / 2)) <= comoments + floats(d),
+            factor + floats(2 * (d * d - d * (d + 1) / 2))
+                <= comoments + floats(d + d * (d + 1) / 2 + 1),
             "{d}: {factor} against {comoments}"
         );
     }

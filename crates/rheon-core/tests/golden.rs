@@ -3708,10 +3708,15 @@ const GOLDEN_CORRCHANGE: &[f64] = &[0.6469993250907099, 0.6637003325160533, 0.50
 // `tests_stabilized` holds that recursion against one carried in 512 bits,
 // and `tests/test_second_opinion.py` against scikit-learn's QDA at no decay.
 // Before: -1.1509510476558056, -2.6217067703865613, -0.8756632595908331.
+// Re-pinned 2026-12-01 (review 584, M2-2 and M2-3): under `full` the prior's
+// target is the pooled within-state covariance, `diag(√ψ)·R·diag(√ψ)`, and
+// each row's squared deviations are winsorized at `c·ψ` before `ψ` takes
+// them; `hmm`'s `tests_584` holds both. Before: -1.1938166867425974,
+// -2.6918303565613972, -0.8942115051164505.
 const GOLDEN_HMM: &[f64] = &[
-    -1.1938166867425974,
-    -2.6918303565613972,
-    -0.8942115051164505,
+    -1.1942011775144614,
+    -2.5894938752790817,
+    -0.9008344505090158,
 ];
 const GOLDEN_RCOV: &[f64] = &[15.118271471980519, -2.2219191583655915, 22.721761773534745];
 // Re-pinned 2026-10-05 (docs/PLAN.md task 158): the stream runs `preavg_rows
@@ -4043,10 +4048,12 @@ const GOLDEN_EW_RIDGE_SET_ONE: &[f64] =
     &[0.6226036377649254, 1.6401144565737151, -0.12394041898406416];
 // Re-pinned 2026-11-20 as `GOLDEN_HMM` was (schema 70). Before:
 // -1.0643298399245595, -1.8091334719187875, -1.0356264682715979.
+// Again 2026-12-01, as `GOLDEN_HMM` was (review 584). Before:
+// -1.1218784704483222, -1.9440536711070382, -1.0190379841570159.
 const GOLDEN_HMM_TVTP: &[f64] = &[
-    -1.1218784704483222,
-    -1.9440536711070382,
-    -1.0190379841570159,
+    -1.1238077478570656,
+    -1.9189329441830392,
+    -1.0165612102662813,
 ];
 // Both again for task 211 (`GOLDEN_KALMAN_PLAIN`'s note).
 const GOLDEN_KALMAN_OBS_VAR: &[f64] =

@@ -18,7 +18,7 @@ symbols beside its rule:
 | `S_j`, `η_j` | target `j`'s running means of `z zᵀ` and of `z·y_j`, which the least-squares fits solve from | `ewridge`, `huber`, `quantile`, `ar` |
 | `e` | the row's residual: `y` less the prediction made before the row | `huber`, `quantile` |
 | `ω` | a ridge added to a covariance: `precision_prior`, fading as `ew_cov`'s prior does, so that a row's class or state can be predicted from the model's first row | `ew_class`, `hmm` under `"tied"` or `learn = False` |
-| `P₀`, `ψ` | a stabilized prior a covariance forgets toward: `prior_rows` rows of weight at the features' pooled within-state variance `ψ` (at each state's given covariance, where `covs` is given), which does not fade | `hmm` under `"full"` and `"diag"` with `learn = True` |
+| `P₀`, `ψ` | a stabilized prior a covariance forgets toward: `prior_rows` rows of weight at the features' pooled within-state covariance under `"full"` and their pooled variances `ψ` under `"diag"` and `"spherical"` (at each state's given covariance, where `covs` is given), which does not fade | `hmm` under `"full"`, `"diag"` and `"spherical"` with `learn = True` |
 
 Without a clock column, each row is one unit of clock. A model keeps its
 running sums as means, decayed sums or centered second moments, and [The
@@ -6666,39 +6666,97 @@ rows have passed. Under `embargo`, one arriving row can release zero, one
 or many held rows, so `smoothed_state<j>` becomes `List(Float64)` and
 `smoothed_for` becomes `List(<clock>)`, holding one parallel entry per
 emitting release in release order and null when zero releases emitted.
-Smoothed posteriors are never fed back into filtering. The ring's size
-(`8·K·(L + 2) + 16·L` bytes per instance) is checked against
-`max_state_bytes` (default 256 KB, ceiling 64 MiB) when the spec is built.
+Smoothed posteriors are never fed back into filtering. Each lagged row's
+backward step reads the transition matrix that row read: under `tvtp_coef`
+its own `Π(z)`, kept in the ring, and with learned counts the current
+matrix. The forward anchor is the filter's own posterior for the lagged
+row. The ring's size (`8·K·(2·L + 2) + 16·L` bytes per instance, and
+`8·K²·L` more under `tvtp_coef`) is checked against `max_state_bytes`
+(default 256 KB, ceiling 64 MiB), which caps the smoother alone, when the
+spec is built.
 
-**Under `"full"` and `"diag"` with `learn = True`, each state's covariance
-forgets toward a prior** (stabilized forgetting: Kulhavý and Zarrop, "On a
-general concept of forgetting", Int. J. Control 58(4), 1993). Exponential
-forgetting flattens a state's posterior toward nothing: a state that wins no
-rows for a while keeps a ridge that decays with its weight, and on its first
-row back its matrix collapses onto that row, so a returning regime is not
-recognized. Stabilized forgetting flattens it toward a prior worth
-`P₀ = prior_rows` rows (the number of features by default), and a prior
-worth `P₀` rows stays worth `P₀` rows. With `ψ` the features' pooled
-within-state variance:
+**Under `"full"`, `"diag"` and `"spherical"` with `learn = True`, each
+state's covariance forgets toward a prior** (stabilized forgetting: Kulhavý
+and Zarrop, "On a general concept of forgetting", Int. J. Control 58(4),
+1993). Exponential forgetting flattens a state's posterior toward nothing:
+a state that wins no rows for a while keeps a ridge that decays with its
+weight, and on its first row back its matrix collapses onto that row, so a
+returning regime is not recognized. Stabilized forgetting flattens it toward
+a prior worth `P₀ = prior_rows` rows (the number of features by default),
+and a prior worth `P₀` rows stays worth `P₀` rows. With `Ψ` the prior's
+target:
 
 ```
 W_l ← λ·W_l                                      the row's decay, before the read
-Σ_l = (W_l·M_l + P₀·diag(ψ)) / (W_l + P₀)
+Σ_l = (W_l·M_l + P₀·Ψ) / (W_l + P₀)
 ```
 
-With no data (`W_l → 0`) a state reads `diag(ψ)`, a broad density, never a
+With no data (`W_l → 0`) a state reads `Ψ`, a broad density, never a
 collapsed one. With no decay it is scikit-learn QDA's `reg_param`
-shrinkage, `reg_param = P₀ / (W_l + P₀)`, toward `diag(ψ)`. `ψ` follows
-each row's squared deviations from the states' means before it, weighted
-by the filtered state, at ten times the half-life, from the seeded states'
-variances pooled by weight:
+shrinkage, `reg_param = P₀ / (W_l + P₀)`, toward `Ψ`.
+
+Under `"full"` the target is the features' pooled within-state covariance,
+`Ψ = diag(√ψ)·R·diag(√ψ)`, with `ψ` their pooled variances and `R` their
+pooled correlation. Shrinking each class's covariance toward the pooled one
+is Friedman's regularized discriminant analysis (1989); it is the matrix
+`"tied"` reads, and the `covariance_prior` scikit-learn's
+`BayesianGaussianMixture` takes under `"full"`. A diagonal target shrank
+every correlation by the prior's share, the one all regimes share (a common
+factor) included, and inflated the variance along a low-variance direction
+most. With the features independent within a state the two are the same.
+Under `"diag"` the target is `diag(ψ)`, and under `"spherical"` `ψ·I` with
+`ψ` one variance for every feature.
+
+`ψ` and `R` follow each row's deviations from the states' means before it,
+weighted by the filtered state, at ten times the half-life, from the seeded
+states' variances and covariances pooled by weight. Each deviation is
+clipped at `√(c·ψ_i)`:
 
 ```
-e_i  = Σ_l p_l·(x_i − μ_li)²
+e_i  = Σ_l p_l·(x_i − μ_li)²,   E_ij = Σ_l p_l·(x_i − μ_li)·(x_j − μ_lj)
+r_i  = min(1, √(c·ψ_i / e_i))                     c = 5.646
 V   ← λ^(1/10)·V + w
-s_i ← s_i + (w/V)·(e_i − s_i)
+s_i ← s_i + (w/V)·(r_i²·e_i / κ − s_i)            κ = 0.96862
+S_ij ← S_ij + (w/V)·(r_i·r_j·E_ij / κ − S_ij)     under "full"
 ψ_i  = max(s_i, 2⁻¹⁰⁰·max_j s_j)                 precision_prior where every s_i is 0
+R_ij = V/(V + P₀)·S_ij / √(ψ_i·ψ_j)
 ```
+
+The scale is shared by every state and remembered ten times longer than the
+data, so it is a robust statistic: one row moves it by at most `c·ψ` a
+feature. With `rᵢ·(xᵢ − μᵢ)` the deviation clipped, the step is Huber's
+winsorized scale; `c = a²`, `a = 2.3761`, is where a winsorized normal
+variance keeps 95% of its Gaussian efficiency, and `κ = E[min(Z², c)]`
+makes it consistent for a normal variance. The winsorized correlation is
+within 0.0015 of a normal's. A sudden, lasting change of scale is taken up
+more slowly for it, by a factor of at most `1 + (c/κ − 1)·w/V` a row. `S`
+is itself an estimate from `V` rows of weight. It is singular when they are
+fewer than the features, as after a gap that empties `V`, where it is one
+row's outer product. `V/(V + P₀)` is the prior a state takes, applied one
+level up: it keeps `R` positive definite, its least eigenvalue at least
+`P₀/(V + P₀)`.
+`R` is read at the `V` the last learned row left, so a row of weight 0
+between moves it no more than the gap it sits in.
+
+The table was measured on the library. Each stream has two regimes, `d`
+features equicorrelated at 0.8 within each, and means apart along the
+contrast `(1, −1, 1, …)`. The states are seeded at their true labels. Each
+cell is the share of rows in their true state over ten seeds of 4,000 rows,
+the mean and the worst:
+
+| stream | `h` | decaying ridge | `diag(ψ)` | pooled `Ψ` |
+|---|---|---|---|---|
+| `d` 8, separation 0.2 | 30 | 0.548 (0.466) | 0.510 (0.428) | 0.926 (0.915) |
+| `d` 8, separation 0.2 | 60 | 0.867 (0.588) | 0.621 (0.554) | 0.940 (0.930) |
+| `d` 16, separation 0.15 | 60 | 0.591 (0.556) | 0.521 (0.427) | 0.926 (0.915) |
+| `d` 4, correlation 0 | 30 | 0.764 (0.587) | 0.899 (0.872) | 0.899 (0.869) |
+
+On steady streams at a half-life of 400 the three are within 0.004 of each
+other. Take a regime absent for 20 half-lives and back for 300 rows (`d` 4,
+separation 0.35). At a half-life of 30 it put 0.16 of its rows in its state
+under the ridge, 0.38 under `diag(ψ)` and 0.97 under the pooled target; at
+100, 0.02, 0.94 and 0.98. And one row at `(1000, 1000)` among rows of
+variance 1 took `ψ` to 500 without the clip and 0.95 with it.
 
 **Where the states are given (`means` and `covs`), each state's prior is
 the covariance it was given.** With `G_l` state `l`'s given matrix:
@@ -6729,8 +6787,8 @@ the wrong shape cost. With the two regimes' matrices given the wrong way
 round, a regime back from an absence kept the label it was given in 14 of
 24 simulated returns, against 24 under the diagonal prior. A steady
 stream's posteriors were 9% further from the exact filter's. Given
-covariances that are the same multiple of the identity for every state are
-the diagonal prior exactly. The same diagonal with variances that differ
+covariances that are the same multiple of the identity for every state take
+the pooled target, as seeded states do. The same diagonal with variances that differ
 keeps its shape: as plain variances, the floor on `psi` (`2^-100` of the
 largest) would lift a variance more than `2^100` below the largest, which
 in units of the given variances reads as given.
@@ -6746,35 +6804,41 @@ A state's density reads `Σ_l` through its Cholesky factor. Under
 factor itself, as `s·L·Lᵀ` with a scalar `s` between 1/4 and 1. The row
 moves it by plane rotations in time `d²`. Narrower states keep their
 co-moments and factorize them in time `d³`. The prior's share of `Σ_l`
-changes with `W_l`, a diagonal of full rank that no rotation adds. So the
-factor holds the prior as factored, `f`, which decays with the data. One
-factorization of each state moves it back to its target whenever any
-coordinate has drifted more than 1/16 from it. With `W'` the weight after
-the row:
+changes with `W_l`, a matrix of full rank that no rotation adds. So the
+factor holds the prior as factored, `F = diag(√f)·R_f·diag(√f)` (`R_f` the
+correlation as factored, `I` under `diag(ψ)`, the given shape with `covs`),
+and `f` decays with the data. One factorization of each state moves both
+back to their targets whenever any coordinate has drifted more than 1/16
+from its target, or the steps `w/V` that move `R` have summed to 1/64 since
+the last move. With `W'` the weight after the row:
 
 ```
-Σ_l    = s·L·Lᵀ = (W_l·M_l + diag(f)) / (W_l + P₀)
+Σ_l    = s·L·Lᵀ = (W_l·M_l + F) / (W_l + P₀)
 f_i   ← λ·f_i                                     every row, with W_l
-f_i   ← (1 + 1/32)·P₀·ψ_i                         when any f_i leaves [15/16, 17/16]·P₀·ψ_i
+f_i   ← (1 + 1/32)·P₀·ψ_i, R_f ← R                when any f_i leaves [15/16, 17/16]·P₀·ψ_i
 s'     = s·(W_l + P₀) / (W' + P₀)                 the row learned
 L'L'ᵀ  = L·Lᵀ + (a·w·p_l) / ((W' + P₀)·s')·δδᵀ    by plane rotations
 ```
 
-So the factor form reads `Σ_l` within 1/16 of the prior's share of it: a
-quadratic form within a factor 16/15 of the exact recursion's. Over 2,000 rows
-(13 and 20 features, half-lives of 20 and 500), filtered posteriors parted from
-the exact recursion by at most 0.009. Early in a stream, where the prior carries
-more weight (200 rows at a half-life of 30 across 13 to 20 features), they
-parted by up to 0.050. Every coordinate decays alike, so all fall due together,
-about every `1.5·(1/16)·h / ln 2` rows at a half-life of `h` rows (7 rows at 50,
-68 at 500). Measured on arm64 with two states, against the decaying ridge it
-replaces, a row of the factor form costs 0.95 to 0.98 of its time at 13 to
-32 features and a half-life of 500 rows. At a half-life of 50 rows it costs
-1.1 to 1.2. A `"diag"` row costs 1.19 to 1.29 of its time, and a `"full"` row
-below 13 features 1.08 to 1.16. Under given states' own matrices the
-factor holds `diag(√f)·G_l·diag(√f)` in place of `diag(f)`, and a row costs
-1.00 to 1.05 of the diagonal prior's time at 4 to 32 features, in every
-form.
+Under `diag(ψ)` the factor form reads `Σ_l` within 1/16 of the prior's
+share of it: a quadratic form within a factor 16/15 of the exact
+recursion's. Under the pooled target each feature's scale is within
+`√(1 ± 1/16)` of its target, which bounds no quadratic form: where features
+are strongly correlated a thin direction's variance moves more. The oracle test draws states correlated as `a·aᵀ + 0.3·I`. Over 200 such
+rows at a half-life of 30 across 13 to 20 features, filtered posteriors
+parted from the exact recursion by up to 0.27, where under `diag(ψ)` they
+parted by up to 0.050. A near log-density parted by up to 0.33 nats. Over 2,000 rows they
+parted by up to 0.009. Every coordinate decays alike, so all fall due
+together, about every `1.5·(1/16)·h / ln 2` rows at a half-life of `h` rows
+(7 rows at 50, 68 at 500), and each move costs a factorization and a
+layout. The cost was measured on arm64 with two states, against the exact form at
+the same width, over 13 to 32 features. A row of the factor form costs
+1.12 to 1.26 of its time at a half-life of 20 rows, 0.84 to 0.97 at 50,
+and 0.57 to 0.83 at 500 and 1,000. Below 13 features the exact form is the faster at
+every half-life. Against the decaying ridge it replaced, the stabilized prior first cost
+0.95 to 1.2 of a row's time. The pooled target and the winsorized scale
+cost 1.11 of that at 4 features and 1.15 at 12 (`"full"`), and 1.12 to
+1.19 in the factor form (half-life 1,000 rows).
 
 #### Example
 

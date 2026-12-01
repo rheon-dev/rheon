@@ -93,8 +93,12 @@ fn a_deviation_past_the_doubles_leaves_the_prior_loadable() {
         if post[0] > 0.0 {
             assert!(w <= before, "{post:?}: V {w} from {before}");
         } else {
+            // Learned, at most `c` times the scale it held (1, the given
+            // variance): each row's influence is bounded (review 584, M2-3).
             assert!(
-                w > before && scale[0] > 1e159,
+                w > before
+                    && scale[0] > 1.0
+                    && scale[0] <= super::stabilized::CAP / super::stabilized::KAPPA,
                 "{post:?}: V {w}, ŝ {scale:?}"
             );
         }
@@ -189,9 +193,15 @@ fn a_state_saved_without_the_shape_reads_on_as_it_was_saved() {
         .collect();
     for covariance in [Covariance::Diagonal, Covariance::Full] {
         let c = anisotropic(same_diagonal(), covariance);
-        // The build before: no shape, `ŝ` the given variances pooled.
+        // The build before: no shape, `ŝ` the given variances pooled, the
+        // diagonal target.
         NO_SHAPE.with(|f| f.set(true));
-        let mut before = Hmm::new(c.clone()).unwrap();
+        let mut before = super::tests_584::diagonal_target(|| Hmm::new(c.clone())).unwrap();
+        before
+            .stabilized
+            .as_deref_mut()
+            .unwrap()
+            .set_unbounded_for_test();
         for x in &rows[..30] {
             before.step(x, &[], 1.0, 1.0);
         }

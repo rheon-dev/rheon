@@ -3559,6 +3559,36 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             40
         ),
+        // The factor form under a shape (review 584, M2-13): given states at
+        // 13 features, each its own correlation, so the prior's moves add
+        // the difference of two shaped matrices to each factor.
+        case!(
+            "hmm_given_wide",
+            "Hmm",
+            Hmm,
+            Hmm::new(HmmCfg {
+                means: Some([vec![-0.5; 13], vec![0.5; 13]].concat()),
+                covs: Some(
+                    (0..2)
+                        .flat_map(|s| {
+                            (0..13 * 13).map(move |ij| {
+                                let (i, j) = (ij / 13, ij % 13);
+                                match (i == j, s) {
+                                    (true, _) => 1.0,
+                                    (false, 0) => 0.3,
+                                    (false, _) => 0.0,
+                                }
+                            })
+                        })
+                        .collect()
+                ),
+                ..hmm_full_cfg(13)
+            })
+            .unwrap(),
+            13,
+            Targets::None,
+            40
+        ),
         // The smoother under `tvtp`: its ring keeps each row's matrix
         // beside its likelihoods and the filter's posterior (review 584,
         // M2-1), the exogenous value the stream's target.

@@ -1130,15 +1130,19 @@ const GOLDEN_MICRO_BLOBS: &[f64] = &[
     2.0,
 ];
 const GOLDEN_MICRO_BLOBS_LINKED: &[f64] = &[0.0, 1.0, 2.0, 0.0, 1.0, 2.0];
+// Re-pinned 2026-12-01 (review 584, M2-2 and M2-3: the pooled target and
+// the winsorized scale). The states are as before; the log-likelihoods were
+// -2.033795937365689, -0.9740368513225234, -1.711628768195652 and
+// -2.8097398706368955.
 const GOLDEN_HMM_REGIMES: &[f64] = &[
     0.0,
-    -2.033795937365689,
+    -1.9996498628345414,
     1.0,
-    -0.9740368513225234,
+    -0.9771637667507801,
     0.0,
-    -1.711628768195652,
+    -1.7425636765481634,
     1.0,
-    -2.8097398706368955,
+    -2.7715904391354305,
 ];
 const GOLDEN_BOCPD_SHIFT: &[f64] = &[
     0.04203844949534123,

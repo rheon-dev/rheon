@@ -70,10 +70,10 @@ def hmm(
         finite and above 0. It is required here as it is for
         :func:`ew_class`: a state's centered co-moments start at zero, a zero
         matrix has no density, and every row is predicted through each
-        state's inverse. Under ``covariance_type`` ``"full"`` or ``"diag"``
-        with ``learn = True`` each state's covariance forgets toward a prior
-        instead (``prior_rows``), and this ridge stands in for that prior only
-        where every feature's pooled variance is 0. Under ``"tied"``, and with
+        state's inverse. Under ``covariance_type`` ``"full"``, ``"diag"`` or
+        ``"spherical"`` with ``learn = True`` each state's covariance forgets
+        toward a prior instead (``prior_rows``), and this ridge stands in for
+        that prior only where every feature's pooled variance is 0. Under ``"tied"``, and with
         ``learn = False``, it is the ridge. Keep it small against the data's
         scale: with states given and not learned, a ridge of 1.0 on data whose
         variance is about 1.0 halves every correlation.
@@ -132,14 +132,16 @@ def hmm(
     ``means``, ``covs``
         The states given outright: ``means`` is ``n_components x d`` and
         ``covs`` is ``n_components`` matrices of ``d x d`` (``d`` the number
-        of features), both flattened row-major, finite, and given together.
+        of features), both flattened row-major, finite, and given together;
+        under ``"spherical"`` ``covs`` is ``n_components`` positive variances,
+        one a state.
         With them there is no warm-up. Each ``covs`` block must be symmetric
         and positive definite, and the pair enters at one row's weight. So
         under ``learn = True`` the stream washes the given means out as it
         would one row, within about one half-life, and under
-        ``learn = False`` the states are held exactly. Under ``"full"`` and
-        ``"diag"`` with ``learn = True`` the given covariances are also each
-        state's prior, worth ``prior_rows`` rows for as long as the model
+        ``learn = False`` the states are held exactly. Under ``"full"``,
+        ``"diag"`` and ``"spherical"`` with ``learn = True`` the given
+        covariances are also each state's prior, worth ``prior_rows`` rows for as long as the model
         runs (*The update* below). Pass them where the regimes differ in
         their covariance alone (*A regime in the covariance alone* in
         Notes).
@@ -172,11 +174,12 @@ def hmm(
         states.
     ``prior_rows``
         How many rows of weight the prior each state's covariance forgets
-        toward is worth, under ``covariance_type`` ``"full"`` or ``"diag"``
-        with ``learn = True``: finite and above 0, by default the number of
-        features. The prior is the features' pooled within-state variance on
-        the diagonal, or, with ``covs`` given, each state's given covariance
-        (*The update* below). A larger value pulls every state's
+        toward is worth, under ``covariance_type`` ``"full"``, ``"diag"`` or
+        ``"spherical"`` with ``learn = True``: finite and above 0, by default
+        the number of features. The prior is the features' pooled
+        within-state covariance under ``"full"``, their pooled variances under
+        ``"diag"`` and ``"spherical"``, or, with ``covs`` given, each state's
+        given covariance (*The update* below). A larger value pulls every state's
         covariance harder toward it, and a returning state's first rows read
         it the more. Refused under ``"tied"`` and with ``learn = False``,
         which take no prior.
@@ -241,8 +244,8 @@ def hmm(
       below 0 or not finite;
     - ``prior_rows`` under ``covariance_type = "tied"`` or with
       ``learn = False``;
-    - a ``covariance_type`` other than ``"full"``, ``"tied"`` or ``"diag"``,
-      and an ``init`` other than its four words;
+    - a ``covariance_type`` other than ``"full"``, ``"tied"``, ``"diag"`` or
+      ``"spherical"``, and an ``init`` other than its four words;
     - ``learn = False`` without states;
     - ``means`` without ``covs`` or the reverse, either of the wrong shape or
       not finite, or a ``covs`` block that is not symmetric and positive
@@ -306,35 +309,66 @@ def hmm(
     has decayed with the state's data (``"tied"`` pools the states' ``M_l``
     by weight).
 
-    Under ``"full"`` and ``"diag"`` with ``learn = True``, each state's
-    covariance forgets toward a prior instead: stabilized forgetting
-    (Kulhavý and Zarrop, "On a general concept of forgetting", 1993), which
-    flattens the posterior toward a prior where exponential forgetting
-    flattens it toward nothing. With ``P0 = prior_rows`` and ``psi`` the
-    features' pooled within-state variance:
+    Under ``"full"``, ``"diag"`` and ``"spherical"`` with ``learn = True``,
+    each state's covariance forgets toward a prior instead: stabilized
+    forgetting (Kulhavý and Zarrop, "On a general concept of forgetting",
+    1993), which flattens the posterior toward a prior where exponential
+    forgetting flattens it toward nothing. With ``P0 = prior_rows`` and
+    ``Psi`` the prior's target:
 
     .. code-block:: text
 
         W_l    <- λ * W_l                              the row's decay, before the read
-        Sigma_l = (W_l M_l + P0 diag(psi)) / (W_l + P0)
+        Sigma_l = (W_l M_l + P0 Psi) / (W_l + P0)
         W_l    <- W_l + w p_l,  M_l <- a M_l + a b delta delta'   the row learned
 
     A prior worth ``P0`` rows stays worth ``P0`` rows, so a state that has
-    won no rows for a while reads a broad density near ``diag(psi)``, where
-    under the decaying ridge it collapsed onto its first row back. A zero
-    weight row and the gap it sits in read alike. With no decay ``Sigma_l``
-    is scikit-learn QDA's ``reg_param`` shrinkage toward ``diag(psi)``, with
-    ``reg_param = P0 / (W_l + P0)``. ``psi`` follows the rows' squared
-    deviations from the states' means before the row, weighted by the
-    filtered state, at ten times the half-life (``s`` starts at the seeded
-    states' variances pooled by weight, and ``V`` at their total weight):
+    won no rows for a while reads a broad density near ``Psi``, where under
+    the decaying ridge it collapsed onto its first row back. A zero weight
+    row and the gap it sits in read alike. With no decay ``Sigma_l`` is
+    scikit-learn QDA's ``reg_param`` shrinkage toward ``Psi``, with
+    ``reg_param = P0 / (W_l + P0)``.
+
+    Under ``"full"`` ``Psi`` is the features' pooled within-state
+    covariance, ``diag(sqrt(psi)) R diag(sqrt(psi))``, with ``psi`` their
+    pooled variances and ``R`` their pooled correlation: Friedman's
+    regularized discriminant analysis (1989), the matrix ``"tied"`` reads,
+    and scikit-learn's ``BayesianGaussianMixture`` ``covariance_prior``. A
+    diagonal target shrank every correlation by the prior's share, the one
+    all regimes share (a common factor) included. On two regimes in 8
+    features correlated at 0.8 within each, apart along the contrast and
+    seeded at their true labels, ten streams of 4,000 rows at a half-life of
+    30 put 0.93 of the rows in their true state, where the diagonal target
+    put 0.51; with the features independent the two are the same. Under
+    ``"diag"`` ``Psi = diag(psi)``, and under ``"spherical"`` ``psi I``,
+    ``psi`` one variance for every feature.
+
+    ``psi`` and ``R`` follow the rows' deviations from the states' means
+    before the row, weighted by the filtered state, at ten times the
+    half-life (``s`` and ``S`` start at the seeded states' variances and
+    covariances pooled by weight, and ``V`` at their total weight). Each
+    deviation is clipped at ``sqrt(c psi_i)``:
 
     .. code-block:: text
 
-        e_i   = sum_l p_l (x_i - mu_li)^2
+        e_i   = sum_l p_l (x_i - mu_li)^2,   E_ij = sum_l p_l (x_i - mu_li)(x_j - mu_lj)
+        r_i   = min(1, sqrt(c psi_i / e_i))               c = 5.646
         V    <- λ^(1/10) V + w
-        s_i  <- s_i + (w / V) (e_i - s_i)
-        psi_i = max(s_i, 2^-100 max_j s_j)            precision_prior where every s_i is 0
+        s_i  <- s_i + (w / V) (r_i^2 e_i / κ - s_i)        κ = 0.96862
+        S_ij <- S_ij + (w / V) (r_i r_j E_ij / κ - S_ij)   under "full"
+        psi_i = max(s_i, 2^-100 max_j s_j)                precision_prior where every s_i is 0
+        R_ij  = V / (V + P0) * S_ij / sqrt(psi_i psi_j)
+
+    The scale is shared by every state and remembered ten times longer than
+    the data, so one row may move it by at most ``c psi`` a feature: Huber's
+    winsorized scale, ``c`` where a winsorized normal variance keeps 95% of
+    its efficiency and ``κ = E[min(Z^2, c)]`` making it consistent. One row
+    at ``(1000, 1000)`` among rows of variance 1 took ``psi`` to 500 without
+    the clip and to 0.95 with it. A sudden lasting change of scale is taken
+    up the slower for it, a factor of at most ``1 + (c/κ - 1) w/V`` a row.
+    ``R`` is itself an estimate from ``V`` rows of weight, and a matrix read
+    from fewer rows than features is singular: the factor ``V / (V + P0)``
+    keeps it positive definite, as the states' own prior keeps theirs.
 
     With ``means`` and ``covs`` given, each state's prior is the covariance
     it was given, ``G_l``, every feature rescaled by how far the rows have
@@ -348,7 +382,7 @@ def hmm(
     with ``s`` started at 1, so a state reads ``G_l`` on the first row, and
     again, at the scale the rows have by then, when it has no data left.
     Given covariances that are the same multiple of the identity for every
-    state are the diagonal prior exactly. The same diagonal with variances
+    state take the pooled target, as seeded states do. The same diagonal with variances
     that differ keeps its shape, so a variance more than ``2^100`` below the
     largest is read as given rather than lifted to the floor of ``psi``.
     What they say about each regime's shape is
@@ -360,30 +394,40 @@ def hmm(
     ``s * L L'`` with the scalar ``s`` kept between 1/4 and 1, and the row
     moves the factor by plane rotations, in time ``d^2``, where the
     co-moments are factorized afresh, in time ``d^3``. The prior's share of
-    ``Sigma_l`` changes with ``W_l``, a diagonal no rotation adds, so the
-    factor holds the prior as factored, ``f``, which decays with the data
-    and is moved back, every coordinate at once by one factorization of each
-    state, whenever any coordinate is more than 1/16 from its target. With
-    ``W'`` the weight after the row:
+    ``Sigma_l`` changes with ``W_l``, a matrix of full rank no rotation
+    adds, so the factor holds the prior as factored, ``F = diag(sqrt(f))
+    R_f diag(sqrt(f))``, with ``R_f`` the correlation as factored (``I``
+    under ``"diag"``'s target, the given shape with ``covs``). ``f`` decays
+    with the data, and both are moved back, every coordinate at once by one
+    factorization of each state, whenever any coordinate is more than 1/16
+    from its target, or the steps ``w/V`` that move ``R`` have summed to
+    1/64 since the last move. With ``W'`` the weight after the row:
 
     .. code-block:: text
 
-        Sigma_l = s L L' = (W_l M_l + diag(f)) / (W_l + P0)
+        Sigma_l = s L L' = (W_l M_l + F) / (W_l + P0)
         f_i    <- λ f_i                                every row, with W_l
-        f_i    <- (1 + 1/32) P0 psi_i                  when any f_i leaves [15/16, 17/16] P0 psi_i
+        f_i    <- (1 + 1/32) P0 psi_i, R_f <- R        when any f_i leaves [15/16, 17/16] P0 psi_i
         s'      = s (W_l + P0) / (W' + P0)             the row learned
         L' L''  = L L' + (a w p_l) / ((W' + P0) s') delta delta'   by plane rotations
 
-    So the factor form reads ``Sigma_l`` within 1/16 of the prior's share
-    of it: a quadratic form within a factor ``16/15`` of the exact one's,
-    and the bound is reached only by a state with no data. Measured against
-    the exact recursion carried in 512 bits, at 13 and 20 features and
-    half-lives of 20 and 500 rows over 2,000 rows, a filtered posterior
-    parted from it by at most 0.009. Earlier in a stream, where the prior
-    carries more weight, the gap is wider: over 200 rows at a half-life of
-    30 across 13 to 20 features, filtered posteriors parted by up to 0.050.
-    Below 13 features the factorization is the faster, and is kept, and
-    reads the exact recursion.
+    Under ``diag(psi)`` the factor form reads ``Sigma_l`` within 1/16 of the
+    prior's share of it: a quadratic form within a factor ``16/15`` of the
+    exact one's, and the bound is reached only by a state with no data.
+    Under the pooled target each feature's scale is within ``sqrt(1 +/-
+    1/16)`` of its target, which is no such bound: where features are
+    strongly correlated a thin direction's variance moves more. Over 200
+    rows at a half-life of 30 across 13 to 20 features, states correlated
+    as the oracle test draws them, filtered posteriors parted from the
+    exact recursion by up to 0.27 (by up to 0.050 under
+    ``diag(psi)``), and a near log-density by up to 0.33 nats; over 2,000
+    rows by up to 0.009. Each move costs a factorization and a layout, and
+    at a half-life of ``h`` rows they come about every ``0.135 h`` rows.
+    Measured on arm64 with two states, against the exact form at the same
+    width, a row of the factor form took 1.12 to 1.26 of its time at a
+    half-life of 20 rows at 13 to 32 features, 0.84 to 0.97 at 50, and 0.57
+    to 0.83 at 500 and more. Below 13 features the factorization is the
+    faster at every half-life, and is kept, and reads the exact recursion.
 
     .. rubric:: Example
 
@@ -435,8 +479,8 @@ def hmm(
     row look like" and "which regime are we in", and the second is usually
     the question. The densities are Gaussian, as :func:`ew_class`'s are;
     under ``"tied"`` they carry the same decaying ``precision_prior`` ridge,
-    and under ``"full"`` and ``"diag"`` a stabilized prior in its place
-    (*The update*).
+    and under ``"full"``, ``"diag"`` and ``"spherical"`` a stabilized prior
+    in its place (*The update*).
 
     **The clock.** ``Pi`` applies once per row whatever the clock between
     rows, so a weekend between two rows moves the chain one step. The counts
@@ -485,10 +529,12 @@ def hmm(
     mean far from the data. A state's means are weighted means, which a row
     of zero responsibility leaves as they are, so a state that stops winning
     keeps its mean, and its covariance broadens toward the prior as its
-    weight decays (under ``"tied"`` it keeps its spread too). To guard
-    against a captured state, raise ``prior_rows`` (``precision_prior``
-    under ``"tied"``), give the states with ``learn = False``, or clean the
-    rows in the query before the bank.
+    weight decays (under ``"tied"`` it keeps its spread too). The clip keeps
+    such a row out of the other states' prior, not out of the state that
+    takes it, and ``prior_rows`` acts on covariances, not on the mean the row
+    drags: at 2, 20 and 200 it left the same share of rows in their true
+    state. To guard against a captured state, clip the features in the query
+    before the bank, or give the states with ``learn = False``.
 
     **A regime in the covariance alone.** A regime that lives only in the
     covariance needs the covariances to start from. The default seeding is k-means over

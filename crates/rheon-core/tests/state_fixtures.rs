@@ -595,6 +595,21 @@ const COUNTED_ZERO_WEIGHT: &[&str] = &["audit", "audit_exact", "audit_scaled"];
 /// `v71/`.
 const MOMENTS_GAP: &[&str] = &["kalman_noise_units"];
 
+/// The `hmm` cases under the stabilized prior whose kept states (schemas 70
+/// and 71) were saved before the bound on a row's influence on the prior's
+/// scale and, under `full`, before the pooled within-state covariance as its
+/// target (review 584, M2-2 and M2-3). Such a state writes neither flag; it
+/// loads as the build that wrote it read it, unbounded and on `diag(ψ)`, so
+/// it continues to the bit of its frozen continuation and saves bytes that
+/// load back the same, and is not held to the current fixture's bytes, which
+/// this build writes with both.
+const BEFORE_THE_BOUND: &[&str] = &[
+    "hmm_diag",
+    "hmm_full",
+    "hmm_full_narrow",
+    "hmm_full_warming",
+];
+
 /// The `corrchange` cases whose statistics were replaced with no layout
 /// changed (rule 5's twenty-seventh exception, the user's, 2026-11-22:
 /// "Switch to the new statistics"; PLAN 553): `monitor` is the linear
@@ -1168,6 +1183,17 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     without_matched(&decode(&current.bytes())),
                     "{what}: converted, but for the sides over the matched rows"
                 );
+            } else if (70..=71).contains(&schema) && BEFORE_THE_BOUND.contains(&f.name) {
+                // Kept as the build that wrote it read it
+                // ([`BEFORE_THE_BOUND`]): today's reading, held to loading
+                // back the same.
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if schema <= 71 && MOMENTS_GAP.contains(&f.name) {
                 // The moments' gap ([`MOMENTS_GAP`]): today's reading, held
                 // to loading back the same.
@@ -1796,7 +1822,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 329] = [
+    const FORMS: [(&str, &[&str]); 334] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -1955,6 +1981,27 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // diagonal with variances that differ, `ŝ` in units of them.
         ("hmm_given", &["model", "Hmm", "stabilized", "scale"]),
         ("hmm_given", &["model", "Hmm", "stabilized", "scale_weight"]),
+        // Schema 72 (review 584, M2-2): under `full` the pooled target's
+        // `Ŝ` off the diagonal, in both forms, and the factor form's
+        // correlation as factored and its drift; and (M2-13) the factor
+        // form under a shape.
+        (
+            "hmm_full",
+            &["model", "Hmm", "stabilized", "pooled", "cross"],
+        ),
+        (
+            "hmm_full",
+            &["model", "Hmm", "stabilized", "pooled", "factored_corr"],
+        ),
+        (
+            "hmm_full_narrow",
+            &["model", "Hmm", "stabilized", "pooled", "cross"],
+        ),
+        (
+            "hmm_given_wide",
+            &["model", "Hmm", "stabilized", "factored_prior"],
+        ),
+        ("hmm_given_wide", &["model", "Hmm", "factor_states"]),
         // Schema 72 (review 584, M2-1 and M2-8): the smoother's ring keeps
         // the filter's posterior after each row, and under `tvtp` each
         // row's matrix.
@@ -3960,9 +4007,19 @@ fn a_wide_full_hmm_is_written_as_its_factors() {
             .any(|(s, f)| (f - p0 * s).abs() > 1e-9 * p0 * s),
         "f at its target: {prior:?}"
     );
+    // `hmm_given_wide` holds the form under a shape (review 584, M2-13).
+    let wide = frozen::ALL
+        .iter()
+        .find(|f| f.name == "hmm_given_wide")
+        .expect("hmm_given_wide: no fixture");
+    let v = rmpv::decode::read_value(&mut wide.bytes().as_slice()).unwrap();
+    assert!(
+        forms(&v).len() == 2 && forms(&v).iter().all(factor),
+        "hmm_given_wide"
+    );
     for f in frozen::ALL
         .iter()
-        .filter(|f| f.variant == "Hmm" && f.name != "hmm_full")
+        .filter(|f| f.variant == "Hmm" && f.name != "hmm_full" && f.name != "hmm_given_wide")
     {
         let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
         assert_eq!(
@@ -4963,8 +5020,9 @@ fn the_kish_sums_exponents_are_written() {
 
 /// The prior's shape flag (schema 72, review 2026-11-23, HMM-3): given
 /// states of the same diagonal with variances that differ keep their shape
-/// and write `shaped`, `true`; the cases with no shape write none, the bytes
-/// they had, and a state without it loads as the build before read it.
+/// and write `shaped`, `true`; the cases with no shape write it `false`,
+/// since the flag of the bound on a row's influence follows it (review 584,
+/// M2-3), and a state without either loads as the build before read it.
 #[test]
 fn the_priors_shape_flag_is_written_where_a_shape_is_kept() {
     if regenerating() {
@@ -4989,7 +5047,7 @@ fn the_priors_shape_flag_is_written_where_a_shape_is_kept() {
         "hmm_full_narrow",
         "hmm_full_warming",
     ] {
-        assert_eq!(shaped(name), None, "{name}");
+        assert_eq!(shaped(name), Some(rmpv::Value::Boolean(false)), "{name}");
     }
 }
 

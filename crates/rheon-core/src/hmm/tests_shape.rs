@@ -308,6 +308,8 @@ fn a_row_reads_each_state_under_its_own_shape() {
                     let e: f64 = (0..2)
                         .map(|s| post[s] * devs[s][j] * devs[s][j] / given_of(&cfg, s)[j * d + j])
                         .sum();
+                    // Winsorized at `c·ψ` and made consistent by `κ`.
+                    let e = e.min(super::stabilized::CAP * psi[j]) / super::stabilized::KAPPA;
                     s_hat[j] += (w / v_new) * (e - s_hat[j]);
                 }
                 v = v_new;
@@ -659,10 +661,12 @@ fn mean_min(runs: &[f64]) -> (f64, f64) {
     )
 }
 
-/// A model of `cfg`, as built or as a build before the shape built it.
+/// A model of `cfg`, as built or as a build before the shape built it (and
+/// before the pooled target, which reads given states of the same diagonal
+/// with no shape: `diag(ψ)`).
 fn built(cfg: HmmCfg, old: bool) -> Hmm {
     let m = if old {
-        before_the_shape(|| Hmm::new(cfg).unwrap())
+        before_the_shape(|| super::tests_584::diagonal_target(|| Hmm::new(cfg).unwrap()))
     } else {
         Hmm::new(cfg).unwrap()
     };

@@ -96,7 +96,11 @@ that mean, so the model is left one state short.
    |---|---|---|
    | clip the features with Polars' `clip()` in the query before the bank | in general | set the bounds where the clean rows do not reach |
    | give the states with `means` and `covs`, and freeze them with `learn=False` | you know the regimes in advance | the states no longer follow the stream |
-   | give a larger `prior_rows` (`precision_prior` under `"tied"`) | you cannot clip the rows | each state's covariance is pulled harder toward the features' pooled variance (toward the covariance it was given, with `covs`); keep `precision_prior` well below the data's variance: with the states held, a ridge of 1.0 on data of variance 1.0 halves every correlation |
+
+   A larger `prior_rows` is no guard: it pulls covariances, and the row
+   drags the mean of the state that takes it. On the stream below the raw
+   rows left the same share in their true state at `prior_rows` of 2, 20
+   and 200.
 
 2. **Add the spec to the query with `rheon.fit_predict([hidden])`.**
 3. **Run the query with `collect()`.**
@@ -152,7 +156,7 @@ regime you know, the share in their true state, as the recipes do.
 | what you see | what it means | what to do |
 |---|---|---|
 | few rows in their true regime, where a regime shows only over many rows, such as a spread that widens | one row says little about its regime, and the default prior does not say that regimes last | give a sticky `transition` and a `transition_prior` |
-| one state holds no rows over a long stretch | an extreme row captured it | clip the features before the bank, give the states with `learn=False`, or increase `prior_rows` (`precision_prior` under `"tied"`) |
+| one state holds no rows over a long stretch | an extreme row captured it | clip the features before the bank, or give the states with `learn=False` |
 | every field but `weight_sum`, `settled_frac`, `withheld_reason` and `coef` null | the group has not yet had `warm_rows` rows to seed its states from | read the rows after seeding, or give the states with `means` and `covs` |
 | the states split the rows by direction, and never by regime, under the default prior | the regimes differ in their covariance alone, which the default seeding by k-means cannot see | give a sticky `transition` and a `transition_prior` first, as the first recipe does; give `means` and `covs` where that does not suffice |
 

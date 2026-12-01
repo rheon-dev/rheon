@@ -31,6 +31,24 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`hmm` under `"full"` forgets each state toward the pooled within-state
+  covariance, and every shape tracks the prior's scale by a winsorized
+  step** (review 584). The diagonal target shrank every correlation by the
+  prior's share: on two regimes in 8 features correlated at 0.8 a learning
+  filter put 0.51 of the rows in their true state at a half-life of 30, now
+  0.93; with the features independent nothing changes. Each row's squared
+  deviation enters the scale clipped at 5.646 times it (95% Gaussian
+  efficiency), so one row at `(1000, 1000)` no longer takes it from 0.9 to
+  500 for ten half-lives. A state saved before keeps the old target and
+  step. Moves: `hmm.filtered_state*`, `hmm.predicted_state*`, `hmm.state`,
+  `hmm.loglik`, `hmm.coef`.
+- **`hmm` refuses `means_weight = 0`, a `warm_rows` whose buffer passes 256
+  MiB, and `max_state_bytes` without `smooth_lag`**: a weight of 0 put
+  every state's mean on the first learned row, the buffer had no cap, and
+  one cap over a smoother of 256 KB and a warm-up of 256 MiB cut the
+  warm-up a thousandfold. `max_state_bytes` now caps the smoother alone
+  (review 584).
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
@@ -1680,6 +1698,12 @@ model that only the new build has is listed as an addition and passes.
 
 ### Fixed
 
+- **`hmm`'s fixed-lag smoother reads each lagged row through the matrix it
+  had**: under `tvtp_coef` its own `Π(z)`, where every step read the
+  current row's and a smoothed posterior was off by up to 0.98. It anchors
+  at the filter's own posterior, so a row 745 nats nearer a state the chain
+  cannot reach no longer leaves a stale anchor and a label with no value
+  (review 584).
 - **The incomplete beta and gamma functions in the deep tail** (PLAN 558).
   `betainc`, `gammainc` and `gammaincc` now compute with the core's own
   series and continued fractions on `libm`, in place of the earlier ones,

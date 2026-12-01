@@ -235,6 +235,51 @@ fn factorize_shrunk_toward_into(
     None
 }
 
+/// [`factorize_shrunk_into`] toward a full matrix at one scale: `m·C + a·T`,
+/// with `C` and `T` each a lower triangle packed row by row. The matrix a
+/// state reads under stabilized forgetting toward the pooled within-state
+/// covariance `T = P₀·Ψ` ([`crate::hmm`]): each rung's entries are `m·c_ij +
+/// a·t_ij`, the jitter added to the diagonal's last.
+fn factorize_shrunk_plus_into(
+    c: &[f64],
+    m: f64,
+    a: f64,
+    t: &[f64],
+    k: usize,
+    l: &mut Mat<f64>,
+    work: &mut CholWork,
+) -> Option<(u32, f64)> {
+    debug_assert_eq!(c.len(), crate::ewcov::row_at(k));
+    debug_assert_eq!(t.len(), crate::ewcov::row_at(k));
+    let entry = |at: usize| m * c[at] + a * t[at];
+    let diag = |i: usize| entry(crate::ewcov::row_at(i) + i);
+    let trace: f64 = (0..k).map(diag).sum();
+    let base = jitter_base(trace, k, diag);
+    let threads = crate::pieces::degree();
+    if !(l.nrows() == k && l.ncols() == k) {
+        *l = Mat::zeros(k, k);
+    }
+    for (attempts, &eps) in JITTER.iter().enumerate() {
+        let jitter = jitter_of(base, eps);
+        for j in 0..k {
+            let col = l.col_as_slice_mut(j);
+            let (above, rest) = col.split_at_mut(j);
+            above.fill(0.0);
+            rest[0] = diag(j) + jitter;
+            let mut at = crate::ewcov::row_at(j + 1) + j;
+            for (i, v) in (j + 1..).zip(&mut rest[1..]) {
+                *v = entry(at);
+                at += i + 1;
+            }
+        }
+        if cholesky_in_place(l.as_mut(), threads, (LEAF, TILE), Some(&mut *work)).is_ok() {
+            clear_upper(l);
+            return Some((attempts as u32, jitter));
+        }
+    }
+    None
+}
+
 /// The jitters' base, the mean diagonal `trace/k`, from the diagonal's
 /// sum `trace`: read as 1 where the trace is not positive, and as the sum
 /// of each entry over `k` where the trace is past the largest double
@@ -427,6 +472,28 @@ impl FactorWork {
         let mut l = self.spare(k).map_or_else(Mat::new, |f| f.l);
         let (attempts, jitter) =
             factorize_shrunk_toward_into(c, m, r, g, k, &mut l, &mut self.chol)?;
+        Some(SpdFactor {
+            l,
+            log_det: OnceLock::new(),
+            attempts,
+            jitter,
+            moves: 0,
+        })
+    }
+
+    /// [`Self::factor`] of `m·C + a·T`, `C` and `T` each a lower triangle
+    /// packed row by row ([`factorize_shrunk_plus_into`]).
+    #[inline(never)]
+    pub(crate) fn factor_shrunk_plus(
+        &mut self,
+        c: &[f64],
+        m: f64,
+        a: f64,
+        t: &[f64],
+        k: usize,
+    ) -> Option<SpdFactor> {
+        let mut l = self.spare(k).map_or_else(Mat::new, |f| f.l);
+        let (attempts, jitter) = factorize_shrunk_plus_into(c, m, a, t, k, &mut l, &mut self.chol)?;
         Some(SpdFactor {
             l,
             log_det: OnceLock::new(),

@@ -43,12 +43,14 @@
 //! - under `tied`, and in a model that does not learn, the same decaying
 //!   `precision_prior` ridge as `ew_class`'s, `Sₗ = Σₗ + rₗI`, `rₗ` the
 //!   ridge's share of the state's weight;
-//! - under `full` and `diag` in a model that learns, a stabilized prior
-//!   worth `P₀` (`prior_rows`, `d` by default) rows at `diag(ψ)`, the
-//!   features' pooled within-state variance: with `W` the state's weight
-//!   after the row's decay, `Sₗ = (W·Σₗ + P₀·diag(ψ))/(W + P₀)`, and the
-//!   ridge only where every `ψ` is 0 ([`Stabilized`] has the recursion and
-//!   its factor form). Where the states were given, each state's prior is
+//! - under `full`, `diag` and `spherical` in a model that learns, a
+//!   stabilized prior worth `P₀` (`prior_rows`, `d` by default) rows at
+//!   `Ψ`: under `full` the features' pooled within-state covariance
+//!   `diag(√ψ)·R·diag(√ψ)`, under `diag` `diag(ψ)`, `ψ` their pooled
+//!   variances, tracked by a winsorized step: with `W` the state's weight
+//!   after the row's decay, `Sₗ = (W·Σₗ + P₀·Ψ)/(W + P₀)`, and the ridge
+//!   only where every `ψ` is 0 ([`Stabilized`] has the recursion and its
+//!   factor form). Where the states were given, each state's prior is
 //!   the covariance it was given, `Gₗ`, rescaled feature by feature as the
 //!   rows have moved from it: `Sₗ = (W·Σₗ + P₀·diag(√ψ)·Gₗ·diag(√ψ))/(W +
 //!   P₀)`, `ψ` then in units of the given variances and 1 at the start.
@@ -105,10 +107,11 @@
 //! The factor taken up at the seeding is the one the co-moments' read
 //! made, to the bit; from the first learned row the reads part from a
 //! refactorization's in their last bits (`hmm/factor.rs` has the rest).
-//! Under the stabilized prior the factor holds `(W·Σₗ + diag(f))/(W + P₀)`,
-//! the decay and the row are its scale and a rotation, and the prior as
-//! factored, `f`, is moved back to its target by one factorization of each
-//! state when it drifts more than `τ = 1/16` from it ([`Stabilized`]).
+//! Under the stabilized prior the factor holds `(W·Σₗ + F)/(W + P₀)`, the
+//! decay and the row are its scale and a rotation, and the prior as
+//! factored, `F` (`diag(f)`, or `diag(√f)·R_f·diag(√f)` under a shape or
+//! the pooled target), is moved back to its target by one factorization of
+//! each state when it drifts more than `τ = 1/16` from it ([`Stabilized`]).
 //! The rotations cost about 0.92 of a factorization at 13 features, 0.75
 //! at 20 and 0.5 at 32, and more than it below 13, which is why the form
 //! starts there.
@@ -205,6 +208,18 @@ pub struct HmmCfg {
 }
 
 impl HmmCfg {
+    /// Whether the stabilized prior's target is the pooled within-state
+    /// covariance ([`Stabilized`], "The prior's target"): under `full`,
+    /// where no shape is given.
+    fn takes_pooled_target(&self) -> bool {
+        // A test's stand-in for a build before the pooled target.
+        #[cfg(test)]
+        if tests_584::DIAGONAL_TARGET.with(std::cell::Cell::get) {
+            return false;
+        }
+        matches!(self.covariance, HmmCovariance::Full) && self.prior_shape().is_none()
+    }
+
     /// The shape of each state's prior under stabilized forgetting: the
     /// given covariances, where they are given and are not the same
     /// multiple of the identity for every state ([`Stabilized`], "Given
@@ -947,13 +962,18 @@ impl Hmm {
         );
         if let Some(p0) = prior_rows.filter(|_| shape && eff.c && !conjugate) {
             let stab_d = if spherical { 1 } else { d };
-            m.stabilized = Some(Box::new(Stabilized::new(
+            let st = Stabilized::new(
                 p0,
                 stab_d,
                 m.cfg.decay,
                 m.cfg.precision_prior,
                 m.cfg.prior_shape(),
-            )));
+            );
+            m.stabilized = Some(Box::new(if m.cfg.takes_pooled_target() {
+                st.with_pooled()
+            } else {
+                st
+            }));
             if m.seeded {
                 m.seed_stabilized();
             }
@@ -1023,19 +1043,21 @@ impl Hmm {
                 let m = cov.n_eff() / t;
                 let c = cov.comoments().packed();
                 let work = &mut self.factors.work;
-                let f = match st.shape() {
-                    None => {
+                let f = match (st.pooled_tri(), st.prior_tri(s)) {
+                    // `m·C + T/(W + P₀)`, the pooled target in rows.
+                    (Some(tt), _) => work.factor_shrunk_plus(c, m, 1.0 / t, tt, d),
+                    (None, None) => {
                         for (a, &p) in add.iter_mut().zip(st.psi()) {
                             *a = p0 * p / t;
                         }
                         work.factor_shrunk(c, m, &add, d)
                     }
                     // `(W·C + P₀·R·G·R)/(W + P₀)`, the state's own shape.
-                    Some(shape) => {
+                    (None, Some(g)) => {
                         for (a, &p) in add.iter_mut().zip(st.psi()) {
                             *a = (p0 * p / t).sqrt();
                         }
-                        work.factor_shrunk_toward(c, m, &add, shape.tri(s), d)
+                        work.factor_shrunk_toward(c, m, &add, g, d)
                     }
                 };
                 match f {
@@ -1298,16 +1320,26 @@ impl Hmm {
             let c = cov.comoments().packed();
             m.clear();
             m.resize(d * d, 0.0);
+            if let Some(tt) = st.pooled_tri() {
+                // `m·C + T/(W + P₀)`, as `factor_shrunk_plus` forms it.
+                let a = 1.0 / (cov.n_eff() + st.prior_rows);
+                for i in 0..d {
+                    let at = crate::ewcov::row_at(i);
+                    for j in 0..=i {
+                        m[i * d + j] = scale * c[at + j] + a * tt[at + j];
+                    }
+                }
+                return;
+            }
             for i in 0..d {
                 let at = crate::ewcov::row_at(i);
                 for j in 0..=i {
                     m[i * d + j] = scale * c[at + j];
                 }
-                match st.shape() {
+                match st.prior_tri(s) {
                     None => m[i * d + i] += add(i),
                     // `R·G·R`, as `factor_shrunk_toward` forms it.
-                    Some(shape) => {
-                        let g = shape.tri(s);
+                    Some(g) => {
                         let ri = add(i).sqrt();
                         for j in 0..=i {
                             m[i * d + j] += (ri * add(j).sqrt()) * g[at + j];
@@ -2018,6 +2050,15 @@ impl Hmm {
     }
 }
 
+/// What a zero-weight row's move before its read changed, put back after
+/// it ([`Hmm::age_stabilized`]).
+struct Transient {
+    factors: Vec<EwFactor>,
+    held: Vec<f64>,
+    held_corr: Vec<f64>,
+    drift: f64,
+}
+
 /// Stabilized forgetting's steps ([`Stabilized`]).
 impl Hmm {
     /// `ŝ` from the states' variances, pooled by their weights, and `V`
@@ -2029,6 +2070,28 @@ impl Hmm {
         let d = self.cfg.n_features;
         let stab_d = if spherical { 1 } else { d };
         let mut pooled = vec![0.0; stab_d];
+        let wants_cross = self.stabilized.as_deref().is_some_and(Stabilized::pooled);
+        let mut cross = vec![
+            0.0;
+            if wants_cross {
+                stabilized::strict_at(d)
+            } else {
+                0
+            }
+        ];
+        // `w·C` off the diagonal into `cross`, `C` packed as an accumulator
+        // packs it.
+        let add_cross = |cross: &mut [f64], w: f64, c: &[f64]| {
+            if cross.is_empty() {
+                return;
+            }
+            for i in 1..d {
+                let (at, ct) = (stabilized::strict_at(i), crate::ewcov::row_at(i));
+                for j in 0..i {
+                    cross[at + j] += w * c[ct + j];
+                }
+            }
+        };
         let mut total = 0.0;
         let shape = self.stabilized.as_deref().and_then(Stabilized::shape);
         let unit = |s: usize, i: usize, v: f64| match shape {
@@ -2055,6 +2118,7 @@ impl Hmm {
                         for (p, i) in pooled.iter_mut().zip(0..d) {
                             *p += c.n_eff() * unit(s, i, c.var(i));
                         }
+                        add_cross(&mut cross, c.n_eff(), c.comoments().packed());
                         c.n_eff()
                     }
                     (None, Some(c)) => {
@@ -2063,6 +2127,7 @@ impl Hmm {
                             let v = crate::solve::clamp_rounding(c[crate::ewcov::row_at(i) + i]);
                             *p += w * unit(s, i, v);
                         }
+                        add_cross(&mut cross, w, c);
                         w
                     }
                     (None, None) => {
@@ -2078,9 +2143,10 @@ impl Hmm {
         }
         if total > 0.0 {
             pooled.iter_mut().for_each(|p| *p /= total);
+            cross.iter_mut().for_each(|p| *p /= total);
         }
         if let Some(st) = self.stabilized.as_deref_mut() {
-            st.seed(&pooled, total);
+            st.seed_with(&pooled, &cross, total);
         }
     }
 
@@ -2100,13 +2166,17 @@ impl Hmm {
         // The shape a build before kept, so such a state reads on as it
         // did: none for the same diagonal in every state
         // ([`Shape::kept_before`]).
-        self.stabilized = Some(Box::new(Stabilized::new(
+        let st = Stabilized::new(
             p0,
             d,
             self.cfg.decay,
             self.cfg.precision_prior,
             self.cfg.prior_shape().filter(Shape::kept_before),
-        )));
+        );
+        // Seeded from its states as the seeding seeds it: under the pooled
+        // target where this build would take one.
+        let pooled = matches!(self.cfg.covariance, HmmCovariance::Full) && st.shape().is_none();
+        self.stabilized = Some(Box::new(if pooled { st.with_pooled() } else { st }));
         if !self.seeded {
             return;
         }
@@ -2130,7 +2200,7 @@ impl Hmm {
             return;
         }
         st.hold_all();
-        let shaped = st.shape().is_some();
+        let shaped = st.prior_tri(0).is_some();
         for (s, (f, c)) in factor_states.iter_mut().zip(&comoments).enumerate() {
             match shaped.then_some(()) {
                 None => {
@@ -2165,7 +2235,7 @@ impl Hmm {
         lam: f64,
         work: &mut RowWork,
         transient: bool,
-    ) -> Option<(Vec<EwFactor>, Vec<f64>)> {
+    ) -> Option<Transient> {
         // `update(x, lam, 0)`'s numbers, to the bit, in `O(1)`: the weight
         // ages and `a = λW/λW = 1` moves nothing else.
         for s in self.states.iter_mut() {
@@ -2187,16 +2257,25 @@ impl Hmm {
         // coordinate is moved to its target in the others (rare: a gap of a
         // thousand half-lives).
         let all = self.factor_states.iter().any(|f| f.ages_out(lam, p0));
+        // A restart is at the target itself, which `settle_all(all)` then
+        // moves every coordinate to: under the pooled target its `R`.
+        if all {
+            st.refresh_corr();
+        }
         let restarts: Vec<bool> = self
             .factor_states
             .iter_mut()
             .enumerate()
-            .map(|(s, f)| f.age_stabilized(lam, p0, st.psi(), st.shape().map(|g| g.tri(s))))
+            .map(|(s, f)| f.age_stabilized(lam, p0, st.psi(), st.prior_tri(s)))
             .filter(|_| all)
             .collect();
         let (all, due) = st.age(lam, all);
-        let saved =
-            (transient && !all && due).then(|| (self.factor_states.clone(), st.held.clone()));
+        let saved = (transient && !all && due).then(|| Transient {
+            factors: self.factor_states.clone(),
+            held: st.held.clone(),
+            held_corr: st.held_corr.clone(),
+            drift: st.drift(),
+        });
         // Every coordinate at once, by one factorization a state, whenever
         // any is due.
         if due {
@@ -2207,13 +2286,12 @@ impl Hmm {
                     continue;
                 }
                 let fw = &mut self.factors.work;
-                let shape = st.shape().map(|g| g.tri(s));
-                let moved = match shape {
+                let moved = match st.moved_tris(s) {
                     None => f.shift_prior(st.moves(), p0, &mut work.delta, fw),
                     Some(g) => f.shift_prior_shaped(st.roots(), g, p0, &mut work.delta, fw),
                 };
                 if !moved {
-                    f.restart_at_prior(&st.held, 1.0 / (f.n_eff() + p0), shape);
+                    f.restart_at_prior(&st.held, 1.0 / (f.n_eff() + p0), st.held_tri(s));
                     // Counted where the restart is kept: moves handed back
                     // are made again by the next learned row, which counts
                     // its own failure (review 2026-11-23, HMM-4).
@@ -2228,10 +2306,10 @@ impl Hmm {
 
     /// What [`Self::age_stabilized`] handed back, put back.
     #[inline(never)]
-    fn restore_stabilized(&mut self, saved: Option<(Vec<EwFactor>, Vec<f64>)>) {
-        if let (Some((f, held)), Some(st)) = (saved, self.stabilized.as_deref_mut()) {
-            self.factor_states = f;
-            st.held = held;
+    fn restore_stabilized(&mut self, saved: Option<Transient>) {
+        if let (Some(t), Some(st)) = (saved, self.stabilized.as_deref_mut()) {
+            self.factor_states = t.factors;
+            st.put_back(t.held, t.held_corr, t.drift);
         }
     }
 
@@ -2309,7 +2387,10 @@ impl Hmm {
         k: usize,
         d: usize,
     ) {
-        if st.shape().is_some() {
+        if st.pooled_tri().is_some() {
+            return Self::factors_stabilized_pooled(st, states, factors, k, d);
+        }
+        if st.prior_tri(0).is_some() {
             return Self::factors_stabilized_shaped(st, states, factors, k, d);
         }
         for (s, cov) in states.iter().enumerate() {
@@ -2318,6 +2399,32 @@ impl Hmm {
                 let f = factors
                     .work
                     .factor_shrunk(cov.comoments().packed(), m, add, d);
+                factors.set(s, k, f);
+            }
+        }
+    }
+
+    /// [`Self::factors_stabilized`] under the pooled target: each state's
+    /// factor of `m·C + T/(W + P₀)`, `T = P₀·Ψ`.
+    #[inline(never)]
+    fn factors_stabilized_pooled(
+        st: &Stabilized,
+        states: &[EwCov],
+        factors: &mut Factors,
+        k: usize,
+        d: usize,
+    ) {
+        let tt = st.pooled_tri().unwrap_or(&[]);
+        for (s, cov) in states.iter().enumerate() {
+            if factors.peek(s).is_none() {
+                let t = cov.n_eff() + st.prior_rows;
+                let f = factors.work.factor_shrunk_plus(
+                    cov.comoments().packed(),
+                    cov.n_eff() / t,
+                    1.0 / t,
+                    tt,
+                    d,
+                );
                 factors.set(s, k, f);
             }
         }
@@ -2378,19 +2485,64 @@ impl Hmm {
             }
         }
         if spherical {
-            let df = x.len() as f64;
+            // Each feature's squared deviation, winsorized as `observe`
+            // winsorizes a coordinate, then their mean: the scalar `ψ` is
+            // every feature's variance.
             let shape = st.shape();
+            let ec = &mut work.delta;
+            ec.clear();
+            ec.resize(x.len(), 0.0);
             for (s, (&p, sp)) in post.iter().zip(self.spherical_states()).enumerate() {
                 if p == 0.0 {
                     continue;
                 }
-                let mean_sq = sp.sq_dist(x) / df;
-                let term = match shape {
-                    Some(sh) => mean_sq / sh.diag(s)[0],
-                    None => mean_sq,
-                };
-                e[0] += p * term;
+                let g = shape.map_or(1.0, |sh| sh.diag(s)[0]);
+                for (i, (ei, &xi)) in ec.iter_mut().zip(x).enumerate() {
+                    let dv = sp.deviation(i, xi);
+                    *ei += p * (dv * dv / g);
+                }
             }
+            let cap = stabilized::CAP * st.psi()[0];
+            let held = st.scale().1 > 0.0 && st.bounded();
+            #[cfg(test)]
+            let held = held && !stabilized::unbounded();
+            let sum: f64 = ec
+                .iter()
+                .map(|&v| if held && v > cap { cap } else { v })
+                .sum();
+            e[0] = sum / x.len() as f64;
+        } else if st.pooled() {
+            // `e` and the cross products `E` off the diagonal, from each
+            // state's deviations.
+            let d = x.len();
+            let mut eo = std::mem::take(&mut st.eo);
+            eo.clear();
+            eo.resize(stabilized::strict_at(d), 0.0);
+            let dv = &mut work.delta;
+            for (s, &p) in post.iter().enumerate() {
+                if p == 0.0 {
+                    continue;
+                }
+                dv.clear();
+                match (self.states.get(s), self.factor_states.get(s)) {
+                    (Some(c), _) => {
+                        dv.extend(x.iter().enumerate().map(|(i, &xi)| c.deviation(i, xi)))
+                    }
+                    (None, Some(f)) => {
+                        dv.extend(x.iter().enumerate().map(|(i, &xi)| f.deviation(i, xi)))
+                    }
+                    (None, None) => continue,
+                }
+                for i in 0..d {
+                    let pi = p * dv[i];
+                    e[i] += pi * dv[i];
+                    let at = stabilized::strict_at(i);
+                    for (o, &dj) in eo[at..at + i].iter_mut().zip(&dv[..i]) {
+                        *o += pi * dj;
+                    }
+                }
+            }
+            st.eo = eo;
         } else {
             match st.shape() {
                 None => {
@@ -2450,7 +2602,7 @@ impl Hmm {
             }
             let p0 = st.prior_rows;
             for (s, f) in self.factor_states.iter_mut().enumerate() {
-                let prior = (&st.held[..], st.shape().map(|g| g.tri(s)));
+                let prior = (&st.held[..], st.held_tri(s));
                 if !f.update_stabilized(x, weight * post[s], p0, prior, &mut work.delta) {
                     self.solve_failures += 1;
                 }
@@ -2747,7 +2899,14 @@ impl crate::OnlineModel for Hmm {
                 let fits = match (wants, m.stabilized.as_deref_mut()) {
                     (true, Some(st)) => {
                         s.schema_version >= 70
-                            && st.rebuild(p0, stab_d, decay, fallback, m.cfg.prior_shape())
+                            && st.rebuild(
+                                p0,
+                                stab_d,
+                                decay,
+                                fallback,
+                                m.cfg.prior_shape(),
+                                m.cfg.takes_pooled_target(),
+                            )
                             && st.held.is_empty() != factored
                     }
                     (true, None) => {

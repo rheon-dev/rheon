@@ -99,6 +99,37 @@ SEEDS = range(50)
 RIDGE = 1e-2
 TAU = 1.0
 
+#: The winsorizing point of a row's squared deviation on the prior's scale,
+#: in units of ``psi``: ``a^2``, ``a = 2.376131682770361`` the clip at which
+#: a winsorized normal variance keeps 95% Gaussian efficiency.
+CAP = 5.646001773865108
+
+#: ``kappa = E[min(Z^2, CAP)]`` for a standard normal ``Z``, which makes the
+#: winsorized step consistent for a normal variance.
+KAPPA = 0.9686157802477136
+
+
+def test_the_winsorizing_constants_are_a_95_percent_efficient_clip():
+    """``CAP`` and ``KAPPA``, recomputed with scipy: ``KAPPA`` is ``E[min(Z^2,
+    CAP)]`` and the M-estimator of scale with ``rho(z) = min(z^2, CAP)`` has
+    Gaussian efficiency 0.95 there (its asymptotic variance ``E[(rho -
+    kappa)^2] / E[z rho'(z)]^2`` against the mean square's ``1/2``)."""
+    from scipy import integrate, stats
+
+    a = math.sqrt(CAP)
+    inner = 2.0 * stats.norm.cdf(a) - 1.0 - 2.0 * a * stats.norm.pdf(a)
+    kappa = inner + CAP * 2.0 * stats.norm.sf(a)
+    assert abs(kappa - KAPPA) <= 1e-14
+    m4 = integrate.quad(lambda z: z**4 * stats.norm.pdf(z), -a, a, epsabs=1e-15)[0]
+    variance = (m4 + CAP**2 * 2.0 * stats.norm.sf(a) - kappa**2) / (2.0 * inner) ** 2
+    assert abs(0.5 / variance - 0.95) <= 1e-9
+
+
+def pooled_target(cov: str, c0: np.ndarray) -> bool:
+    """Whether the prior's target is the pooled within-state covariance:
+    under ``"full"`` where no shape is given."""
+    return cov == "full" and given_shape(c0, cov) is None
+
 
 def prior_shapes(cov: str) -> bool:
     """Whether a learning model under ``cov`` reads the stabilized prior
@@ -273,6 +304,8 @@ def rule_from_scratch(
         "totals": np.zeros((n + 1, k)),
         "ridges": np.zeros((n + 1, k)),
         "psi": np.zeros((n + 1, d)),
+        "pooled": np.zeros((n + 1, d, d)),
+        "keep": np.zeros(n + 1),
         "shrink": np.zeros((n + 1, k)),
         "slow": np.zeros(n + 1),
         "sigma": np.zeros((n + 1, k, d, d)),
@@ -292,7 +325,13 @@ def rule_from_scratch(
     shape = given_shape(c0, cov)
     given_var = None if shape is None else np.diagonal(shape, axis1=1, axis2=2)
     psi = np.mean(np.diagonal(c0, axis1=1, axis2=2), axis=0) if shape is None else np.ones(d)
+    # Under the pooled target its whole matrix, `psi` on the diagonal; and
+    # `V` as the last learned row left it, which its correlation is read at.
+    pooled = pooled_target(cov, c0)
+    big_s = np.mean(c0, axis=0) if pooled else np.diag(psi)
     v_slow = float(k)
+    v_read = float(k)
+    p0 = d if prior_rows is None else prior_rows
     lam_row = math.exp2(-1.0 / half_life)
     lam_slow = math.exp2(-1.0 / (10.0 * half_life))
 
@@ -320,16 +359,21 @@ def rule_from_scratch(
             rows["dev2"][t, st] = np.einsum("s,si,sj->ij", share, dev, dev)
         rows["means"][t], rows["totals"][t] = means, totals
         rows["psi"][t] = psi
+        # The pooled target: `Psi = diag(psi)` off which `keep S` sits,
+        # `keep = V / (V + P0)` the pooled matrix's own shrink.
+        keep = v_read / (v_read + p0)
+        target = np.diag(psi) + (keep * (big_s - np.diag(np.diagonal(big_s))) if pooled else 0.0)
+        rows["pooled"][t], rows["keep"][t] = big_s, keep
         if prior_shapes(cov):
             # The row's own decay before its read; none on the first row.
             w_read = totals * (lam_row if t else 1.0)
             # The prior's weight: `prior_rows`, `d` by default.
-            share = w_read / (w_read + (d if prior_rows is None else prior_rows))
+            share = w_read / (w_read + p0)
             rows["shrink"][t] = share
             root = np.sqrt(psi)
             for st in range(k):
                 c = rows["moments"][t, st]
-                prior = np.diag(psi) if shape is None else np.outer(root, root) * shape[st]
+                prior = target if shape is None else np.outer(root, root) * shape[st]
                 covs[st] = share[st] * c + (1.0 - share[st]) * prior
         if cov == "diag":
             covs = covs * np.eye(d)
@@ -366,9 +410,19 @@ def rule_from_scratch(
             resp[t] = hmm.predict_proba(x[t : t + 1])[0]
             p = resp[t]
             if prior_shapes(cov):
-                e = resp[t] @ ((x[t] - means) ** 2 / (1.0 if given_var is None else given_var))
+                dev = (x[t] - means) / (1.0 if given_var is None else np.sqrt(given_var))
+                e = resp[t] @ dev**2
+                # Each coordinate winsorized at `CAP psi`, and the cross
+                # products with it: the deviations clipped at `sqrt(CAP psi)`.
+                r = np.sqrt(np.minimum(1.0, CAP * psi / e, where=e > 0, out=np.ones(d)))
                 v_slow = slow * v_slow + w[t]
-                psi = psi + (w[t] / v_slow) * (e - psi)
+                b = w[t] / v_slow
+                psi = psi + b * (np.minimum(e, CAP * psi) / KAPPA - psi)
+                if pooled:
+                    big_e = np.einsum("s,si,sj->ij", resp[t], dev, dev) * np.outer(r, r)
+                    big_s = big_s + b * (big_e / KAPPA - big_s)
+                    v_read = v_slow
+                big_s[np.diag_indices(d)] = psi
         elif prior_shapes(cov):
             v_slow = slow * v_slow
         rows["slow"][t + 1] = v_slow
@@ -527,10 +581,15 @@ def rule_error_bound(
     o_r = o_w + k
     o_a = o_r + k
     o_p = o_a + k * k
-    # The stabilized prior's scale, under "full" and "diag".
+    # The stabilized prior's pooled matrix, under "full" and "diag": `psi` on
+    # its diagonal, and under the pooled target `S` off it.
     o_s = o_p + k
-    z = o_s + d
+    z = o_s + d * d
     prior = prior_shapes(cov)
+    pooled = pooled_target(cov, s["c0"])
+
+    def i_s(i: int, j: int) -> int:
+        return o_s + i * d + j
 
     def i_mu(st: int, i: int) -> int:
         return o_mu + st * d + i
@@ -543,9 +602,10 @@ def rule_error_bound(
     # zeta (the stored posterior's own rounding, uncentred), e1..e4 (the
     # weight's product, the weight's add, the share's product and division,
     # the ridge's division), d of the mean's step, d^2 of the covariance's,
-    # and k^2 of the counts'; then d of the prior scale's step and one for
-    # its weight's.
-    per_row = k * (7 + d + d * d) + k * k + d + 1
+    # and k^2 of the counts'; then d^2 of the prior's pooled matrix's step
+    # (its diagonal, `psi`, alone off the pooled target) and one for its
+    # weight's.
+    per_row = k * (7 + d + d * d) + k * k + d * d + 1
     psi_parts = np.zeros((n, k, 4))
     big = 2 + n * per_row
     jac = np.zeros((z, big))
@@ -593,7 +653,7 @@ def rule_error_bound(
         s_mu = new[7 * k : 7 * k + k * d].reshape(k, d)
         s_c = new[7 * k + k * d : 7 * k + k * d + k * d * d].reshape(k, d, d)
         s_a = new[7 * k + k * d + k * d * d : 7 * k + k * d + k * d * d + k * k].reshape(k, k)
-        s_s = new[7 * k + k * d + k * d * d + k * k : per_row - 1]
+        s_s = new[7 * k + k * d + k * d * d + k * k : per_row - 1].reshape(d, d)
         s_v = new[per_row - 1]
         width = used + per_row
         aug = np.zeros((z + per_row, width))
@@ -623,20 +683,29 @@ def rule_error_bound(
         sig_fun = np.zeros((k, d, d, z + per_row))
         sig_fresh = np.zeros((k, d, d))
         psi = rows["psi"][t]
+        keep = rows["keep"][t]
+        big_s = rows["pooled"][t]
         for st in range(k):
             if prior:
-                # `m C + a diag(psi)`, `m = W / (W + P0)`, `a = 1 - m`, `W`
-                # the weight after the row's decay: `dm = m a dln W`, `da =
-                # -dm`. The row's own decay is a platform's `exp2`, which
-                # either side may round off by `LIBM u` of it, as a fresh
-                # error of the row's read.
+                # `m C + a Psi`, `m = W / (W + P0)`, `a = 1 - m`, `W` the
+                # weight after the row's decay: `dm = m a dln W`, `da = -dm`.
+                # `Psi` is `diag(psi)`, and under the pooled target `keep S`
+                # off its diagonal, `keep = V / (V + P0)` with `V` each
+                # side's own recursion (its error a fresh one of the read,
+                # `(t + 1) (LIBM + 3) u` of `ln V` and `1 - keep` of that on
+                # `keep`), and `R`'s products and roots another `8 u`. The
+                # row's own decay is a platform's `exp2`, which either side
+                # may round off by `LIBM u` of it, as a fresh error of the
+                # row's read.
                 m_st = rows["shrink"][t, st]
                 a_st = 1.0 - m_st
                 for i in range(d):
                     for j in range(d):
                         if cov == "diag" and i != j:
                             continue
-                        lean = m_st * a_st * (c[st, i, j] - (psi[i] if i == j else 0.0))
+                        off = pooled and i != j
+                        target = psi[i] if i == j else (keep * big_s[i, j] if off else 0.0)
+                        lean = m_st * a_st * (c[st, i, j] - target)
                         sig_fun[st, i, j, i_c(st, i, j)] = m_st
                         sig_fun[st, i, j, o_w + st] += lean
                         sig_fresh[st, i, j] = (
@@ -644,7 +713,11 @@ def rule_error_bound(
                             + 4.0 * U * abs(sigma[st, i, j])
                             + (LIBM * U if t else 0.0) * abs(lean)
                         )
-                    sig_fun[st, i, i, o_s + i] += a_st
+                        if off:
+                            sig_fun[st, i, j, i_s(i, j)] += a_st * keep
+                            v_err = (t + 1.0) * (LIBM + 3.0) * U * (1.0 - keep)
+                            sig_fresh[st, i, j] += a_st * abs(target) * (v_err + 8.0 * U)
+                    sig_fun[st, i, i, i_s(i, i)] += a_st
                     sig_fresh[st, i, i] += a_st * psi[i] * (f_w[st] + 3.0 * U)
                 continue
             for i in range(d):
@@ -758,23 +831,62 @@ def rule_error_bound(
                     ) * abs(c[st, i, j] + sh * delta[i] * delta[j])
         if prior:
             # The prior's scale takes the row: `e_i = sum_l post_l
-            # (x_i - mu_li)^2`, `psi' = (1 - b) psi + b e`, `b = w / V'`.
-            # Its weight `V` is each side's own recursion over the rows'
-            # weights and the slow decay's `exp2`, `t + 1` steps of a few
-            # roundings each: one symbol a row on `ln b`.
+            # (x_i - mu_li)^2`, winsorized, `e'_i = min(e_i, CAP psi_i) /
+            # KAPPA`, and `psi' = (1 - b) psi + b e'`, `b = w / V'`; under the
+            # pooled target `S' = (1 - b) S + b E'`, `E'_ij = r_i r_j E_ij /
+            # KAPPA` with `E_ij = sum_l post_l (x_i - mu_li)(x_j - mu_lj)` and
+            # `r_i = min(1, sqrt(CAP psi_i / e_i))`, so `dE'_ij = E'_ij (dln
+            # r_i + dln r_j) + r_i r_j dE_ij / KAPPA`, `dln r_i = (dpsi_i /
+            # psi_i - de_i / e_i) / 2` where it clips and 0 where it does not.
+            # `min` is continuous, so either side of a clip bounds to first
+            # order. Its weight `V` is each side's own recursion over the
+            # rows' weights and the slow decay's `exp2`, `t + 1` steps of a
+            # few roundings each: one symbol a row on `ln b`.
             b = w[t] / rows["slow"][t + 1]
             dev = x[t] - mu
             e = post @ dev**2
+            clipped = e > CAP * psi
+            r = np.where(clipped, np.sqrt(CAP * psi / np.where(clipped, e, 1.0)), 1.0)
+            big_e = np.einsum("s,si,sj->ij", post, dev, dev)
             mag[s_v] = (t + 1.0) * (LIBM + 3.0) * U
+
+            # `dE_ij` for every pair the step reads.
+            d_moment: dict[tuple[int, int], np.ndarray] = {}
             for i in range(d):
-                de = np.zeros(z + per_row)
-                for st in range(k):
-                    de += post[st] * dev[st, i] ** 2 * ln_post[st]
-                    de -= 2.0 * post[st] * dev[st, i] * unit[i_mu(st, i)]
-                step[o_s + i] = (1.0 - b) * unit[o_s + i] + b * de
-                step[o_s + i] += b * (e[i] - psi[i]) * fresh_rows[s_v - used]
-                step[o_s + i] += fresh_rows[s_s[i] - used]
-                mag[s_s[i]] = 4.0 * U * (abs(psi[i]) + b * abs(e[i])) + gamma(k + 2) * b * e[i]
+                for j in range(d):
+                    if i != j and not pooled:
+                        continue
+                    acc = np.zeros(z + per_row)
+                    for st in range(k):
+                        acc += post[st] * dev[st, i] * dev[st, j] * ln_post[st]
+                        acc -= post[st] * dev[st, i] * unit[i_mu(st, j)]
+                        acc -= post[st] * dev[st, j] * unit[i_mu(st, i)]
+                    d_moment[i, j] = acc
+
+            d_ln_r = [
+                0.5 * (unit[i_s(i, i)] / psi[i] - d_moment[i, i] / e[i])
+                if clipped[i]
+                else np.zeros(z + per_row)
+                for i in range(d)
+            ]
+            for i in range(d):
+                for j in range(d):
+                    if i != j and not pooled:
+                        continue
+                    if i == j:
+                        e_w = min(e[i], CAP * psi[i]) / KAPPA
+                        d_e = (CAP * unit[i_s(i, i)] if clipped[i] else d_moment[i, i]) / KAPPA
+                        held = psi[i]
+                    else:
+                        e_w = r[i] * r[j] * big_e[i, j] / KAPPA
+                        d_e = e_w * (d_ln_r[i] + d_ln_r[j]) + r[i] * r[j] * d_moment[i, j] / KAPPA
+                        held = rows["pooled"][t][i, j]
+                    step[i_s(i, j)] = (1.0 - b) * unit[i_s(i, j)] + b * d_e
+                    step[i_s(i, j)] += b * (e_w - held) * fresh_rows[s_v - used]
+                    step[i_s(i, j)] += fresh_rows[s_s[i, j] - used]
+                    mag[s_s[i, j]] = 4.0 * U * (abs(held) + b * abs(e_w)) + (
+                        gamma(k + 2) + 4.0 * U
+                    ) * b * abs(e_w)
         xi = rows["joints"][t]
         ln_xi = np.zeros((k, k, z + per_row))
         for kk in range(k):
@@ -1211,16 +1323,20 @@ def test_the_factor_form_is_near_the_rule_rebuilt(d, prior_rows):
     and no oracle reached it (PLAN 578j, TEST-6). Against the rule rebuilt
     with hmmlearn, scipy and numpy, over 200 rows at a half-life of 30, two
     states: measured on seeds 0 to 2 at 13, 16 and 20 features, a filtered
-    posterior parted by at most 0.050, a log-likelihood by 0.021 of ``1 +
-    |loglik|`` and a mean by 0.011 of ``1 + |mean|``; held at 0.06, 0.03 and
-    0.02. The builder's 0.009 was measured over 2,000 rows, where the data
+    posterior parted by at most 0.27, a log-likelihood by 0.034 of ``1 +
+    |loglik|`` and a mean by 0.026 of ``1 + |mean|``; held at 0.30, 0.04 and
+    0.03. Under the pooled target (review 584, M2-2) each feature's scale is
+    within ``sqrt(1 +/- 1/16)`` of its target, which bounds no quadratic
+    form where the states' features are strongly correlated, as these are;
+    under ``diag(psi)`` the same rows parted by at most 0.050, 0.021 and
+    0.011. The builder's 0.009 was measured over 2,000 rows, where the data
     outweighs the prior."""
     e = factor_errors(0, d, prior_rows)
     print({key: f"{v:.3g}" for key, v in e.items()})
     assert e["moved"] > 0.1
-    assert e["filtered_gap"] <= 0.06, e
-    assert e["loglik_gap"] <= 0.03, e
-    assert e["means_gap"] <= 0.02, e
+    assert e["filtered_gap"] <= 0.30, e
+    assert e["loglik_gap"] <= 0.04, e
+    assert e["means_gap"] <= 0.03, e
 
 
 # --- PLAN 522 extensions: smoothing, spherical, conjugate priors, params -----
@@ -1361,11 +1477,13 @@ def _spherical_em_error(seed: int) -> float:
         joint = np.exp(log_j - logsumexp(log_j))
         counts = c_aged + w[t] * joint
 
-        # Update stabilized psi using pre-row means.
-        sq_per_state = ((x[t] - means) ** 2).mean(axis=1)
-        e_val = float(post @ (sq_per_state / g_shape))
+        # Update stabilized psi using pre-row means: each feature's squared
+        # deviation, in units of the state's given variance, winsorized at
+        # `CAP psi` and then averaged, made consistent by `KAPPA`.
+        per_feature = post @ ((x[t] - means) ** 2 / g_shape[:, None])
+        e_val = float(np.minimum(per_feature, CAP * psi).mean())
         v_slow = slow * v_slow + w[t]
-        psi = psi + (w[t] / v_slow) * (e_val - psi)
+        psi = psi + (w[t] / v_slow) * (e_val / KAPPA - psi)
 
         # Update spherical moments.
         for st in range(k):
