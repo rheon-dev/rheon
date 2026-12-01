@@ -105,3 +105,47 @@ released, so the status means one thing. Skew-t was not simulated: measure it fi
 Unit weights, six seeds a scenario, one Fisher-scoring loop for both families. (b) was measured
 in its score form, not as worded; the cubic term and the sketch were reasoned, not run. Below
 ν = 1 the guard withholds more (59 of 80). The fit's own slowness is a separate matter.
+
+## Amended 2026-11-30: the cusp and the stale curvature (task-558-mac)
+
+`tests/test_ged_guard.py`'s heavy-tail case (ν = 1.2, 8,000 rows, no decay) was withheld as
+`not_converged` from row 156 to the end, where scipy's likelihood ratio put the fit at 0.1 of the
+bound (0.73 against 7.81 at row 7,500). It failed at `2b732c82` as well, on this Mac. Two defects
+in the transport, both found by tracing `G_T` against the exact score sum over the trusted rows:
+
+1. **The cusp.** The fit's shape passed through ν ≈ 0.82 early on. For ν < 1 the row's density
+   has a cusp at `z = 0` with an unbounded location score `ν|z|^(ν−1)/s`, so a row near the fit
+   pulls its own update onto the cusp. The halving stops at `|z| ≈ 10⁻¹⁰` with no ascent left,
+   and the score stored there was ±40 (six such rows put `G_T,μ` at 96, where the exact sum was
+   −2). No transport removes it, and without decay or a re-anchor it stays. Fix: where the row's
+   update stopped short of its first-order condition (the loop did not end on its decrement),
+   its location score is the subgradient that condition picks, the prior's pull
+   `[λW I(θ') d]_μ / w`. Where the update is stationary the two are equal, so this is that score's
+   extension to the kink.
+2. **The stale curvature.** `C_T` held each row's curvature at the fit it was learned at. As the
+   shape moved from 0.82 to 1.19, inside one anchor (radius² 0.12), `G_T,ν` drifted to −100 where
+   the exact sum was +73. Fix: `C_T` moves with the fit by its expectation,
+   `W_T [I(θ) − I(θ')]`, and `G_T` is carried by the mean of the curvature at the step's two ends.
+   The observed part of `C_T` stays: its departure from the expected is kept.
+
+Measured on 72 streams (ν = 0.8, 1.2, 2 and 4; no decay, half-life 2,000, and half-life 500 with
+location +3 and scale ×4 at row 2,000; 3,000 rows, six seeds each; a check every 25 rows from
+row 100), against the exact whole-sample decrement:
+
+| guard | identified beyond 3× (want 0) | identified under 0.3× (of 6,500) |
+|---|---|---|
+| as before | 1 | 4,973 |
+| cusp fix only | 6 | 5,930 |
+| cusp fix and moving curvature (adopted) | 5 | 6,173 |
+
+All five beyond-3× checks are ν = 0.8 streams. For ν < 1 the exact decrement is not a measure:
+the likelihood's maximum sits on a data point's cusp, so the decrement at a fit near one is huge
+(1,287 times the bound in one case). By scipy's likelihood ratio, maximized from the fit and from
+each of the five data points nearest its location, the five are at 0.03, 0.21, 0.56, 0.65 and 1.06
+times the bound: none is beyond 3×. On the heavy-tail stream the guard now identifies 7,899 rows,
+where the exact decrement is under the bound on 7,895. Unit tests:
+`a_shape_that_moves_from_the_start_is_tracked_within_the_sums_noise` (ν = 0.8's location was 17
+noise units off, ν = 4's shape 1.4) and
+`a_row_learned_onto_its_cusp_adds_the_first_order_conditions_location_score` fail on the old
+build. What remains: at ν = 4 over 4,000 rows the shape moves about 1.7 inside one anchor, and
+`G_T,ν` is still 1.6 noise units off (6.3 before), so the guard withholds a fit at 0.66 of the bound.

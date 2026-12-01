@@ -148,9 +148,9 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
             // the target names no reason before the row, and a reason is named
             // exactly where it is not a number.
             let per = step.pred.len() / targets;
-            for j in 0..targets {
+            for (j, name) in named.iter().enumerate() {
                 let v = step.pred[j * per + sl];
-                match named[j] {
+                match *name {
                     None => {
                         identified_rows += 1;
                         assert!(v.is_finite(), "{kind}: row {i}: target {j} identified, slot {sl} = {v}");

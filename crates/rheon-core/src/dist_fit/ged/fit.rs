@@ -26,15 +26,24 @@
 //! The state keeps an anchor `θ_a` and three sums over the rows learned since
 //! the anchor: `G_T` (the score, transported to the current fit by the
 //! curvature), `C_T` (the curvature) and `W_T` (the weight). After a row moves
-//! the fit by `d`:
+//! the fit from `θ'` by `d` to `θ`:
 //!
 //! ```text
-//! G_T ← G_T − C_T d + w g(y; θ),   C_T ← C_T + w J(y; θ),   W_T ← W_T + w
+//! C'_T = C_T + W_T [I(θ) − I(θ')]
+//! G_T ← G_T − ½ (C_T + C'_T) d + w g(y; θ),   C_T ← C'_T + w J(y; θ),   W_T ← W_T + w
 //! ```
 //!
-//! with `J` the row's information: the location row is expected (`I_μμ`, zero
-//! cross terms), since the observed cross terms are unbounded at a data point
-//! where `ν < 1`. A fit that has moved away from its anchor is re-anchored:
+//! with `I` the expected information of one row and `J` the row's observed
+//! information: the location row is expected (`I_μμ`, zero cross terms),
+//! since the observed cross terms are unbounded at a data point where
+//! `ν < 1`. The trusted rows' curvature moves with the fit by its
+//! expectation, and the score is carried by the mean of the curvature at the
+//! step's two ends: a curvature left at the fits the rows were learned at
+//! goes stale as the shape moves from the start's, and its error in `G_T`
+//! only grows. A row whose update stops short of its first-order condition
+//! has stopped on the cusp of its own density at `z = 0`, where the
+//! location's score takes every value for `ν ≤ 1`; its `g_μ` is then the
+//! one that condition picks, the prior's pull `[λW I(θ') d]_μ / w`. A fit that has moved away from its anchor is re-anchored:
 //! when `(θ − θ_a)ᵀ I(θ) (θ − θ_a) > 0.2` (twice the per-row Kullback–Leibler
 //! divergence), `θ_a ← θ` and the three sums are zeroed. The fit is converged
 //! iff `W_T ≥ W/2` and `(W/W_T²) G_Tᵀ I(θ)⁻¹ G_T ≤ χ²_p(0.95) Σω²/W`.
@@ -358,6 +367,10 @@ impl GedFit {
         let mut cur = theta;
         let mut e = (ll0, sc0);
         let mut val = value(e.0, &cur);
+        // Whether the row's objective reached its first-order condition:
+        // the loop stopped on the decrement, not on a failed halving or the
+        // iteration bound.
+        let mut stationary = false;
         for _ in 0..MAX_NEWTON {
             let hd = mat_vec(&prior, &delta(&cur));
             let gr = [0, 1, 2].map(|k| w * e.1[k] - hd[k]);
@@ -376,7 +389,11 @@ impl GedFit {
                 break;
             };
             let dec = dot(&step, &gr);
-            if dec.is_nan() || 0.5 * dec <= 1e-15 * w {
+            if dec.is_nan() {
+                break;
+            }
+            if 0.5 * dec <= 1e-15 * w {
+                stationary = true;
                 break;
             }
             let mut t = 1.0;
@@ -403,8 +420,34 @@ impl GedFit {
         // The trusted sums take the row at the fit it was learned to: the
         // score, transported from the fit before the row by the curvature.
         let d = delta(&cur);
-        let cd = mat_vec(&full(&st.c_t), &d);
-        for ((gk, ek), ck) in st.g_t.iter_mut().zip(&e.1).zip(&cd) {
+        // Where the row's update stopped short of its first-order condition,
+        // it stopped on the cusp of its own density at `z = 0` (a kink for
+        // `ν ≤ 1`, where the location's score `ν|z|^(ν−1)/s` takes every
+        // value): no ascent is left, yet the score there is as large as the
+        // halving got close to the cusp, and no transport removes it. Its
+        // location score is then the subgradient the first-order condition
+        // picks, the prior's pull `[λW I(θ_{n−1}) d]_μ`; the scale's and the
+        // shape's are smooth there.
+        let mut row = e.1;
+        if !stationary && w > 0.0 {
+            row[0] = mat_vec(&prior, &d)[0] / w;
+        }
+        // The trusted rows' curvature moves with the fit: each row's change
+        // over the step is taken as its expectation, `W_T [I(θ_n) − I(θ_{n−1})]`,
+        // and the score is transported by the mean of the curvature at the
+        // two ends. A curvature left at the fits the rows were learned at
+        // goes stale as the shape moves, and its error in `G_T` only grows.
+        // The change is taken as a difference first, so a fit that does not
+        // move leaves the curvature exactly as it was.
+        let (i_new, i_old) = (info_at(st.w_t, &cur), info_at(st.w_t, &theta));
+        let c_before = st.c_t;
+        for ((c, a), b) in st.c_t.iter_mut().zip(&i_new).zip(&i_old) {
+            *c += a - b;
+        }
+        let mut c_mid = c_before;
+        axpy(&mut c_mid, 1.0, &st.c_t);
+        let cd = mat_vec(&full(&c_mid), &d).map(|v| 0.5 * v);
+        for ((gk, ek), ck) in st.g_t.iter_mut().zip(&row).zip(&cd) {
             *gk += w * ek - ck;
         }
         axpy(&mut st.c_t, w, &curvature_at(y, &cur));

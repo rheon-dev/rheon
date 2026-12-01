@@ -241,3 +241,82 @@ fn without_decay_the_trusted_gradient_tracks_the_exact_one() {
         );
     }
 }
+
+#[test]
+fn a_shape_that_moves_from_the_start_is_tracked_within_the_sums_noise() {
+    // The start's shape is the normal's, so on a GED of shape 0.8 or 4 the
+    // fit moves far from it, and the trusted rows learned early were learned
+    // at another shape. Their curvature must move with the fit, or `G_T`'s
+    // error grows with every step; and a row whose update ends on the cusp
+    // of its own density (ν < 1) must not leave the score of the cusp in
+    // the sum. Each coordinate is held to the sum's own noise, `√(W_T I)`.
+    for nu in [0.8, 1.2, 4.0] {
+        let rows = grid_sample(1_000, 1.0, 2.0, nu);
+        let g = fit_rows(&rows, None);
+        let st = g.fit.as_ref().unwrap();
+        let trusted = (rows.len() as f64 - st.w_t).round() as usize;
+        let mut exact = [0.0f64; 3];
+        for &y in &rows[trusted..] {
+            let (_, sc) = eval(y, &st.theta).unwrap();
+            for k in 0..3 {
+                exact[k] += sc[k];
+            }
+        }
+        let info = full(&info_at(st.w_t, &st.theta));
+        for k in 0..3 {
+            let noise = info[k][k].sqrt();
+            assert!(
+                (st.g_t[k] - exact[k]).abs() < noise,
+                "nu {nu}, coordinate {k}: tracked {} vs exact {} (noise {noise})",
+                st.g_t[k],
+                exact[k]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_row_learned_onto_its_cusp_adds_the_first_order_conditions_location_score() {
+    // Under ν < 1 the location's score `ν|z|^(ν−1)/s` is unbounded at a data
+    // point, so a row close to the fit pulls the update onto its own cusp,
+    // where no ascent is left but the score is as large as the halving got
+    // close. The row then adds the prior's pull, the subgradient the
+    // first-order condition picks: within one row's noise, where the cusp's
+    // score is a hundred times that.
+    let rows = grid_sample(1_000, 1.0, 2.0, 0.8);
+    let mut g = fit_rows(&rows, None);
+    let before = g.fit.clone().unwrap();
+    assert!(before.theta[2] < 1.0, "shape {}", before.theta[2]);
+    let s = libm::exp(before.theta[1]);
+    let y = before.theta[0] + 1e-3 * s;
+    g.count(1.0);
+    g.learn(y, 1.0, rows.len() as f64, false);
+    let after = g.fit.clone().unwrap();
+    let z = (y - after.theta[0]) / libm::exp(after.theta[1]);
+    assert!(z.abs() < 1e-6, "the update ended on the cusp: z {z}");
+    let one_row = info_at(1.0, &after.theta)[0].sqrt();
+    let jump = after.g_t[0] - before.g_t[0];
+    assert!(
+        jump.abs() < one_row,
+        "location sum moved {jump} (one row's noise {one_row})"
+    );
+
+    // Wherever the update is stationary, the first-order condition's score
+    // is the row's own: the choice at the cusp is that score's extension.
+    let mut g = fit_rows(&rows, None);
+    let before = g.fit.clone().unwrap();
+    let y = before.theta[0] + 2.0 * s;
+    let w_before = rows.len() as f64;
+    g.count(1.0);
+    g.learn(y, 1.0, w_before, false);
+    let after = g.fit.clone().unwrap();
+    let z = (y - after.theta[0]) / libm::exp(after.theta[1]);
+    assert!(z.abs() > 1.0, "the update stayed off the cusp: z {z}");
+    let d = [0, 1, 2].map(|k| after.theta[k] - before.theta[k]);
+    let pull = mat_vec(&full(&info_at(w_before, &before.theta)), &d)[0];
+    let own = eval(y, &after.theta).unwrap().1[0];
+    assert!(
+        (pull - own).abs() <= 1e-9 * own.abs(),
+        "prior's pull {pull} vs the row's score {own}"
+    );
+}

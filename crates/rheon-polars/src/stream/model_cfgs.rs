@@ -2269,6 +2269,48 @@ pub fn gmm_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::GmmCfg, String> 
     Ok(cfg)
 }
 
+/// A `dist_fit` spec's [`rheon_core::DistFitCfg`] at one decay: one fit a
+/// target, the normal family unless the spec names another (Student's t,
+/// Hansen's skewed t, the GED, Johnson's SU or the normal inverse Gaussian).
+/// The levels,
+/// `floc` and `min_weight` are the model's own to check.
+pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg, String> {
+    let ModelKind::DistFit {
+        family,
+        quantiles,
+        es_levels,
+        floc,
+    } = &spec.model
+    else {
+        return Err(not_a(spec, "dist_fit_cfg", "dist_fit"));
+    };
+    let family = match family.as_deref().unwrap_or("normal") {
+        "normal" => rheon_core::DistFamily::Normal,
+        "t" => rheon_core::DistFamily::StudentT,
+        "skewt" => rheon_core::DistFamily::SkewT,
+        "ged" => rheon_core::DistFamily::Ged,
+        "johnsonsu" => rheon_core::DistFamily::JohnsonSu,
+        "nig" => rheon_core::DistFamily::Nig,
+        other => {
+            return Err(format!(
+                "dist_fit: family must be \"normal\", \"t\", \"skewt\", \"ged\", \"johnsonsu\" or \
+                 \"nig\", but it is {other:?}. Use one of those words."
+            ));
+        }
+    };
+    let cfg = rheon_core::DistFitCfg {
+        n_targets: spec.m(),
+        family,
+        decay,
+        min_weight: spec.min_periods_or_default(),
+        quantiles: quantiles.clone().unwrap_or_default(),
+        es_levels: es_levels.clone().unwrap_or_default(),
+        floc: *floc,
+    };
+    cfg.validate()?;
+    Ok(cfg)
+}
+
 #[cfg(test)]
 mod refit_tests {
     //! The refit's default (docs/PLAN.md task 277): on at
@@ -2338,46 +2380,4 @@ mod refit_tests {
             _ => unreachable!(),
         }
     }
-}
-
-/// A `dist_fit` spec's [`rheon_core::DistFitCfg`] at one decay: one fit a
-/// target, the normal family unless the spec names another (Student's t,
-/// Hansen's skewed t, the GED, Johnson's SU or the normal inverse Gaussian).
-/// The levels,
-/// `floc` and `min_weight` are the model's own to check.
-pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg, String> {
-    let ModelKind::DistFit {
-        family,
-        quantiles,
-        es_levels,
-        floc,
-    } = &spec.model
-    else {
-        return Err(not_a(spec, "dist_fit_cfg", "dist_fit"));
-    };
-    let family = match family.as_deref().unwrap_or("normal") {
-        "normal" => rheon_core::DistFamily::Normal,
-        "t" => rheon_core::DistFamily::StudentT,
-        "skewt" => rheon_core::DistFamily::SkewT,
-        "ged" => rheon_core::DistFamily::Ged,
-        "johnsonsu" => rheon_core::DistFamily::JohnsonSu,
-        "nig" => rheon_core::DistFamily::Nig,
-        other => {
-            return Err(format!(
-                "dist_fit: family must be \"normal\", \"t\", \"skewt\", \"ged\", \"johnsonsu\" or \
-                 \"nig\", but it is {other:?}. Use one of those words."
-            ));
-        }
-    };
-    let cfg = rheon_core::DistFitCfg {
-        n_targets: spec.m(),
-        family,
-        decay,
-        min_weight: spec.min_periods_or_default(),
-        quantiles: quantiles.clone().unwrap_or_default(),
-        es_levels: es_levels.clone().unwrap_or_default(),
-        floc: *floc,
-    };
-    cfg.validate()?;
-    Ok(cfg)
 }
