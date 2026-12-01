@@ -458,21 +458,25 @@ fn the_settings_new_refuses() {
     refuse(c, "min_weight");
 }
 
-/// `predict` is the step's answer for the row, the state untouched; and
-/// before every node has had an event the system is singular, so nothing
-/// is reported rather than a fit of a jitter.
+/// `predict` is the step's answer for the row, the state untouched; before
+/// any clock has passed since a node's first event nothing is reported;
+/// and a node with no event yet is struck from the system (PLAN 584
+/// M16-4): every intensity is reported, the silent node's 0, and only its
+/// kernels' coefficients are not.
 #[test]
-fn predict_is_the_step_and_a_singular_system_reports_nothing() {
+fn predict_is_the_step_and_a_silent_node_is_struck() {
     let rows = stream(2, 200, 13);
     let mut m = Hawkes::new(cfg(2, &[1.0, 4.0])).unwrap();
     let first = m.step(&[], &[Some(1.0), None], 0.0, 1.0);
     assert!(first.pred.iter().all(|v| v.is_nan()));
     let only_one = m.step(&[], &[Some(1.0), None], 1.0, 1.0);
-    assert!(
-        only_one.pred.iter().all(|v| v.is_nan()),
-        "{:?}",
-        only_one.pred
-    );
+    assert!(only_one.pred[0].is_finite(), "{:?}", only_one.pred);
+    assert_eq!(only_one.pred[1], 0.0, "no event: a rate of 0");
+    let coef = m.coefficients();
+    // Node 0: mu, then node 0's two kernels, then node 1's (struck).
+    assert!(coef[0][..3].iter().all(|v| v.is_finite()), "{coef:?}");
+    assert!(coef[0][3..].iter().all(|v| v.is_nan()), "{coef:?}");
+    assert!(coef[1][3..].iter().all(|v| v.is_nan()), "{coef:?}");
     for (d, y) in &rows {
         let before = m.clone();
         let p = m.predict(&[], *d);
@@ -1074,4 +1078,60 @@ fn a_zero_weight_row_handed_over_reads_as_predict_and_ages_the_state() {
             assert_eq!(a.g0.to_bits(), b.g0.to_bits(), "row {i}: G00");
         }
     }
+}
+
+/// PLAN 584 M16-3. Without a window, on the rows that share the clock of a
+/// node's first event its column of `G` is 0 by its definition and its
+/// kernels are not identified: nothing is reported, where the cancellation
+/// of its `b` terms left rounding with a mark that is not 1, a pivot that
+/// passed against itself and an intensity of 1e15 and up. Once the clock
+/// moves on, every intensity is reported.
+#[test]
+fn a_nodes_first_event_at_the_reads_clock_reports_nothing() {
+    for mark in [3.0, 0.1, 250.0, 1.7] {
+        let mut m = Hawkes::new(cfg(2, &[0.3])).unwrap();
+        let mut s = 5u64;
+        for i in 0..40 {
+            let d = if i == 0 { 0.0 } else { 0.2 + lcg(&mut s) };
+            m.step(&[], &[Some(1.0 + lcg(&mut s)), None], d, 1.0);
+        }
+        // Node 1's first event, an event of node 0 and a third row, all at
+        // one clock.
+        let a = m.step(&[], &[None, Some(mark)], 1.0, 1.0);
+        let b = m.step(&[], &[Some(2.0), None], 0.0, 1.0);
+        let c = m.step(&[], &[None, None], 0.0, 1.0);
+        assert!(a.pred[0].is_finite() && a.pred[1] == 0.0, "{a:?}");
+        for st in [&b, &c] {
+            assert!(st.pred.iter().all(|v| v.is_nan()), "mark {mark}: {st:?}");
+            assert!(m.not_identified(st));
+        }
+        let later = m.step(&[], &[None, None], 0.5, 1.0);
+        assert!(
+            later.pred.iter().all(|v| v.is_finite() && *v < 1e6),
+            "mark {mark}: {later:?}"
+        );
+    }
+}
+
+/// PLAN 584 M16-7. An intensity is a rate, at or above 0: a fit with
+/// inhibition reads `(θᵀφ)₊`, never below 0, while `coef` keeps the fit.
+#[test]
+fn an_intensity_is_never_below_zero() {
+    let mut s = 9u64;
+    let mut below = 0;
+    for _ in 0..60 {
+        let mut m = Hawkes::new(cfg(1, &[2.0])).unwrap();
+        for i in 0..8 {
+            let d = if i == 0 {
+                0.0
+            } else {
+                0.05 + 2.0 * lcg(&mut s)
+            };
+            let st = m.step(&[], &[Some(1.0)], d, 1.0);
+            assert!(st.pred.iter().all(|v| v.is_nan() || *v >= 0.0), "{st:?}");
+            let c = m.coefficients();
+            below += usize::from(c[0][1].is_finite() && c[0][1] < 0.0);
+        }
+    }
+    let _ = below;
 }

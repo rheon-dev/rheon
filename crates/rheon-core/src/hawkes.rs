@@ -504,16 +504,16 @@ impl EventWindow {
         }
     }
 
-    /// Whether some node's excitation is 0 over the whole observation read
-    /// `ahead` past where the window stands: the window holds no event of
-    /// it, or holds them only on the rows at the read's own clock. Its
-    /// column of `G` is then 0 by its definition, and its kernels'
-    /// parameters are not identified.
-    fn has_unexcited(&self, n: usize, ahead: f64) -> bool {
-        if self.held.contains(&0) {
-            return true;
-        }
-        if self.newest_age(ahead) > 0.0 {
+    /// Whether some node's events in the window are all on the rows at the
+    /// read's own clock, `ahead` past where the window stands: its
+    /// excitation is 0 over the whole observation and above 0 at the read,
+    /// its column of `G` 0 by its definition, so the intensities that read
+    /// its kernels are not identified. A node with no event in the window
+    /// is not one of them: its excitation is 0 at the read as well, and the
+    /// system with its columns struck out identifies every intensity
+    /// ([`Hawkes::excitation`]).
+    fn has_pending(&self, n: usize, ahead: f64) -> bool {
+        if self.rows() == 0 || self.newest_age(ahead) > 0.0 {
             return false;
         }
         // The rows at the read's own clock, newest first: `from..rows`.
@@ -526,7 +526,7 @@ impl EventWindow {
             let at = (from..rows)
                 .filter(|&r| self.marks[r * n + j] > 0.0)
                 .count();
-            at == self.held[j] as usize
+            self.held[j] > 0 && at == self.held[j] as usize
         })
     }
 
@@ -599,6 +599,12 @@ pub struct Hawkes {
     /// The half-of-the-cap warning has been raised (once a group).
     #[serde(default)]
     warned: bool,
+    /// Per node, whether it has had an event ([`FIRED_NEVER`] before), and
+    /// whether clock has passed since its first ([`FIRED_NOW`] until then,
+    /// [`FIRED_AGED`] after): what decides, without a window, whether a
+    /// node is struck from a read or withholds it ([`Self::excitation`]).
+    #[serde(default)]
+    fired: Vec<u8>,
     /// The next row's stamp, which a step takes; and the warning raised and
     /// not yet taken. Never state: neither is held between two calls.
     #[serde(skip)]
@@ -617,6 +623,10 @@ struct ReadScratch {
     r: Vec<f64>,
     b: Vec<f64>,
     q: Vec<f64>,
+    /// The system with absent nodes struck out, and its solution.
+    gk: Vec<f64>,
+    bk: Vec<f64>,
+    xk: Vec<f64>,
 }
 
 thread_local! {
@@ -636,6 +646,13 @@ fn with_scratch<T>(p: usize, f: impl FnOnce(&mut ReadScratch) -> T) -> T {
     READ.set(Some(sc));
     out
 }
+
+/// A node with no event yet ([`Hawkes::excitation`]).
+const FIRED_NEVER: u8 = 0;
+/// A node whose first event was on a row with no clock since.
+const FIRED_NOW: u8 = 1;
+/// A node with clock since its first event.
+const FIRED_AGED: u8 = 2;
 
 /// The place of `Q_jl` in its packed lower triangle.
 #[inline]
@@ -692,13 +709,49 @@ fn solve_into(
     b: &[f64],
     q: &[f64],
     g0: f64,
-    solves: &mut Solves,
-    g: &mut Vec<f64>,
-    x: &mut Vec<f64>,
+    absent: &[bool],
+    sc: &mut ReadScratch,
 ) -> bool {
-    let p = 1 + n * betas.len();
+    let u_n = betas.len();
+    let p = 1 + n * u_n;
+    let ReadScratch {
+        solves,
+        g,
+        x,
+        gk,
+        bk,
+        xk,
+        ..
+    } = sc;
     gram_into(betas, n, gamma, r, b, q, g0, g);
-    solve_definite_in(solves, g, b, p, n, PIVOT_FLOOR, x)
+    if !absent.contains(&true) {
+        return solve_definite_in(solves, g, b, p, n, PIVOT_FLOOR, x);
+    }
+    // The system with each absent node's rows and columns struck out: the
+    // intercept's and the present nodes' kernels'.
+    let kept: Vec<usize> = std::iter::once(0)
+        .chain((0..n * u_n).filter(|a| !absent[a / u_n]).map(|a| a + 1))
+        .collect();
+    let pk = kept.len();
+    gk.clear();
+    gk.extend(
+        kept.iter()
+            .flat_map(|&i| kept.iter().map(move |&j| (i, j)))
+            .map(|(i, j)| g[i * p + j]),
+    );
+    bk.clear();
+    bk.extend((0..n).flat_map(|i| kept.iter().map(move |&c| b[i * p + c])));
+    if !solve_definite_in(solves, gk, bk, pk, n, PIVOT_FLOOR, xk) {
+        return false;
+    }
+    x.clear();
+    x.resize(n * p, f64::NAN);
+    for i in 0..n {
+        for (c, &at) in kept.iter().enumerate() {
+            x[i * p + at] = xk[i * pk + c];
+        }
+    }
+    true
 }
 
 impl Hawkes {
@@ -715,6 +768,7 @@ impl Hawkes {
                 .then(|| EventWindow::new(n, k, cfg.window_clock.is_some())),
             over: None,
             warned: false,
+            fired: vec![FIRED_NEVER; n],
             next: None,
             warning: None,
             cfg,
@@ -796,15 +850,38 @@ impl Hawkes {
             && out.pred.iter().all(|v| v.is_nan())
     }
 
-    /// Whether every node's excitation is above 0 somewhere in the
-    /// observation as read `ahead` past where the state stands: under a
-    /// window, from the rows it holds ([`EventWindow::has_unexcited`]);
-    /// without one, the solve decides, since a node's sums are 0 exactly
-    /// until its first event.
-    fn excited(&self, ahead: f64) -> bool {
-        self.window
-            .as_ref()
-            .is_none_or(|w| !w.has_unexcited(self.cfg.n_targets, ahead))
+    /// The nodes a read `ahead` past where the state stands strikes from
+    /// the system (`true`): those with no event in the observation, under a
+    /// window the rows it holds, without one the stream so far. With no
+    /// event of node `j`, `R_j ≡ 0` over the observation and at the read,
+    /// so `φ_j(t) = 0` there: the contrast does not depend on the
+    /// `α_{·j·}`, which are not identified, and every intensity multiplies
+    /// them by 0, so every intensity is identified by the system with
+    /// `j`'s rows and columns struck out (and `j`'s own fit is 0, a rate of
+    /// 0 for no event in an observed stretch). `None` where a node's events
+    /// are all at the read's own clock: its excitation is above 0 at the
+    /// read and 0 over the observation, so the intensities that read it are
+    /// not identified, and nothing is reported. Without a window that is
+    /// decided exactly by whether clock has passed since its first event
+    /// (`fired`), where its column is otherwise the cancellation of the
+    /// `b` terms, which a mark that is not 1 leaves as rounding, a pivot
+    /// that passed against itself and an intensity of 1e15 and up.
+    fn excitation(&self, ahead: f64) -> Option<Vec<bool>> {
+        let n = self.cfg.n_targets;
+        match self.window.as_ref() {
+            Some(w) => {
+                if w.has_pending(n, ahead) {
+                    return None;
+                }
+                Some(w.held.iter().map(|&h| h == 0).collect())
+            }
+            None => {
+                if ahead == 0.0 && self.fired.contains(&FIRED_NOW) {
+                    return None;
+                }
+                Some(self.fired.iter().map(|&f| f == FIRED_NEVER).collect())
+            }
+        }
     }
 
     /// The rows with an event the window holds; 0 without a window.
@@ -836,14 +913,17 @@ impl Hawkes {
 
     /// The fitted parameters as the state stands, one list per node: `μ_i`,
     /// then `α_iju` for each source node `j` and decay `u` (`j` outer). `NaN`
-    /// throughout where the system is not positive definite.
+    /// throughout where the system is not positive definite or a node's
+    /// events are all at the read's clock; `NaN` for the `α_{·j·}` of a node
+    /// `j` with no event in the observation, which no row identifies
+    /// ([`Self::excitation`]).
     pub fn coefficients(&self) -> Vec<Vec<f64>> {
         let (n, _, k) = self.cfg.dims();
         let p = 1 + k;
-        let excited = self.excited(0.0);
+        let excitation = self.excitation(0.0);
         with_scratch(p, |sc| {
-            let ok = excited
-                && solve_into(
+            let ok = excitation.as_deref().is_some_and(|absent| {
+                solve_into(
                     &self.cfg.kernel_decays,
                     n,
                     self.gamma(),
@@ -851,10 +931,10 @@ impl Hawkes {
                     &self.b,
                     &self.q,
                     self.g0,
-                    &mut sc.solves,
-                    &mut sc.g,
-                    &mut sc.x,
-                );
+                    absent,
+                    sc,
+                )
+            });
             (0..n)
                 .map(|i| {
                     if ok {
@@ -874,7 +954,7 @@ impl Hawkes {
     fn intensities_into(
         cfg: &HawkesCfg,
         n_eff: f64,
-        excited: bool,
+        excitation: Option<&[bool]>,
         r: &[f64],
         b: &[f64],
         q: &[f64],
@@ -885,32 +965,40 @@ impl Hawkes {
         let (n, _, k) = cfg.dims();
         let p = 1 + k;
         pred.clear();
-        let ReadScratch { solves, g, x, .. } = sc;
-        if !(n_eff >= cfg.min_weight
-            && excited
-            && solve_into(
-                &cfg.kernel_decays,
-                n,
-                rate(cfg.decay),
-                r,
-                b,
-                q,
-                g0,
-                solves,
-                g,
-                x,
-            ))
-        {
+        let solved = n_eff >= cfg.min_weight
+            && excitation.is_some_and(|absent| {
+                solve_into(
+                    &cfg.kernel_decays,
+                    n,
+                    rate(cfg.decay),
+                    r,
+                    b,
+                    q,
+                    g0,
+                    absent,
+                    sc,
+                )
+            });
+        if !solved {
             pred.resize(n, f64::NAN);
             return;
         }
+        let x = &sc.x;
         for i in 0..n {
             let theta = &x[i * p..(i + 1) * p];
             let mut lam = theta[0];
             for (t, ra) in theta[1..].iter().zip(r) {
-                lam += t * ra;
+                // A struck node's terms are not identified, and its `R` is
+                // 0: they add nothing.
+                if !t.is_nan() {
+                    lam += t * ra;
+                }
             }
-            pred.push(lam);
+            // An intensity is a rate, at or above 0: a fit with inhibition
+            // is `λ = (θᵀφ)₊`, nearer any true intensity than `θᵀφ` below 0,
+            // and a compensator, a log-likelihood or a rescaled clock read
+            // from the column needs it so. `coef` keeps the fit as it is.
+            pred.push(lam.max(0.0));
         }
     }
 
@@ -1172,6 +1260,13 @@ impl Hawkes {
     /// that are out of it at `now`, and observes no more than its span.
     fn advance(&mut self, d_clock: f64, now: Option<Stamp>) {
         let (n, u_n, _) = self.cfg.dims();
+        if d_clock > 0.0 {
+            for f in &mut self.fired {
+                if *f == FIRED_NOW {
+                    *f = FIRED_AGED;
+                }
+            }
+        }
         let gamma = self.gamma();
         let f = self.cfg.decay.factor(d_clock);
         for (u, beta) in self.cfg.kernel_decays.iter().enumerate() {
@@ -1269,7 +1364,7 @@ impl Hawkes {
             Self::intensities_into(
                 &self.cfg,
                 n_eff,
-                self.excited(0.0),
+                self.excitation(0.0).as_deref(),
                 &self.r,
                 &self.b,
                 &self.q,
@@ -1324,7 +1419,7 @@ impl Hawkes {
             Self::intensities_into(
                 &self.cfg,
                 self.n_eff(),
-                self.excited(d_clock),
+                self.excitation(d_clock).as_deref(),
                 &r,
                 &b,
                 &q,
@@ -1444,12 +1539,12 @@ impl OnlineModel for Hawkes {
         self.advance(d_clock, now);
         let f = self.cfg.decay.factor(d_clock);
         let p = self.b.len() / n;
-        let excited = self.excited(0.0);
+        let excitation = self.excitation(0.0);
         with_scratch(p, |sc| {
             Self::intensities_into(
                 &self.cfg,
                 n_eff,
-                excited,
+                excitation.as_deref(),
                 &self.r,
                 &self.b,
                 &self.q,
@@ -1470,6 +1565,11 @@ impl OnlineModel for Hawkes {
         // the last that counted.
         if !has_mark {
             return;
+        }
+        for (j, f) in self.fired.iter_mut().enumerate() {
+            if *f == FIRED_NEVER && Self::mark(y.get(j).copied().flatten()) > 0.0 {
+                *f = FIRED_NOW;
+            }
         }
         // Each event from `R` before the row's events (the left limit).
         let k = self.r.len();
@@ -1569,6 +1669,27 @@ impl OnlineModel for Hawkes {
                 if let Some(w) = m.window.as_mut() {
                     w.rebase();
                     w.recount(n);
+                }
+                // A state saved before `fired` was kept: a node with an
+                // event has a `b` row above 0, and its clock is taken to
+                // have passed.
+                if m.fired.is_empty() {
+                    let p = 1 + k;
+                    m.fired = (0..n)
+                        .map(|j| {
+                            if m.b[j * p] > 0.0 {
+                                FIRED_AGED
+                            } else {
+                                FIRED_NEVER
+                            }
+                        })
+                        .collect();
+                }
+                if m.fired.len() != n || m.fired.iter().any(|&f| f > FIRED_AGED) {
+                    return Err(crate::model::damaged(
+                        "hawkes",
+                        "its nodes' events are damaged",
+                    ));
                 }
                 // A window of clock units never holds more than its cap
                 // takes: a row that would pass it is not learned (review
