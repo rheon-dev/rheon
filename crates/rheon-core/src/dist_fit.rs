@@ -62,6 +62,12 @@
 //! while the one-sided score test of the normal on the target's weighted
 //! skewness and kurtosis does not reject it.
 //!
+//! **Under the normal inverse Gaussian** (`nig`, fitted by `fit4`) a row
+//! reports scipy's shape `a` and skew `b` after `scale`, `loc` and `scale`
+//! being scipy's; its quantiles, shortfalls and `pit` are integrals of its
+//! density (it has no closed distribution function), and its `log_score` is
+//! closed. Its withheld reasons are Johnson's SU's.
+//!
 //! **Weights and the clock.** `weight_sum` is the weight learned before the
 //! row and before its own decay; each target's `min_weight` is read against
 //! its own weight, the rows it was present on. A row of weight 0 handed to
@@ -77,6 +83,7 @@ use crate::{Decay, EwDiag, ModelState};
 use fit4::Fit4;
 use ged::fit::{GedFit, GedStatus};
 use johnson_su::JohnsonSu;
+use nig::{NigAtLoc, NigFree};
 use skewt_fit::SkewTFit;
 use t_fit::{TFit, TStatus};
 
@@ -101,6 +108,11 @@ pub enum DistFamily {
     /// `λ`, and the shape `γ` (the skew) and `δ` (the tail, the normal its
     /// limit at `δ → ∞`), fitted as the GED is (`fit4`).
     JohnsonSu,
+    /// The normal inverse Gaussian (scipy's `norminvgauss`): `loc` and
+    /// `scale` scipy's, and the shape `a` (the tail) and `b` (the skew,
+    /// `|b| < a`), the normal its limit at `a → ∞`, fitted as Johnson's SU
+    /// is (`fit4`).
+    Nig,
 }
 
 /// Why a target reports nothing on a row ([`DistFit::withheld`]).
@@ -118,8 +130,8 @@ pub enum DistWithheld {
     /// or is further from the maximum of its weighted likelihood than
     /// sampling noise alone would put it: nothing reports.
     NotConverged,
-    /// The family's shape (the t's tail, the skewed t's or Johnson's SU's
-    /// tail and skew together, the GED's shape) cannot yet be told from the
+    /// The family's shape (the t's tail, the skewed t's, Johnson's SU's or
+    /// the normal inverse Gaussian's tail and skew together, the GED's shape) cannot yet be told from the
     /// normal's: `loc` and `scale` report, and every value that reads the
     /// shape does not.
     ShapeUnidentified,
@@ -163,8 +175,8 @@ impl DistFitCfg {
     }
 
     /// The family's shape slots after `scale`: the t's `df`, the skewed t's
-    /// `df` and `lambda`, the GED's `ν`, Johnson's SU's `γ` and `δ`, none for
-    /// the normal.
+    /// `df` and `lambda`, the GED's `ν`, Johnson's SU's `γ` and `δ`, the
+    /// normal inverse Gaussian's `a` and `b`, none for the normal.
     pub fn shape_slots(&self) -> usize {
         match self.family {
             DistFamily::Normal => 0,
@@ -172,6 +184,7 @@ impl DistFitCfg {
             DistFamily::SkewT => 2,
             DistFamily::Ged => 1,
             DistFamily::JohnsonSu => 2,
+            DistFamily::Nig => 2,
         }
     }
 
@@ -217,7 +230,7 @@ impl DistFitCfg {
 
 /// An online distribution fit to each target. See the module docs.
 ///
-/// Its fields are written in this order, `t`, `skewt`, `ged` and `jsu` only
+/// Its fields are written in this order, `t`, `skewt`, `ged`, `jsu` and `nig` only
 /// where a family needs them (the `Serialize` below): each family's own,
 /// with an empty one for each optional field before it (`t` empty then
 /// `skewt` under the skewed t), so a file written field by field in place of
@@ -247,6 +260,10 @@ pub struct DistFit {
     /// written, under the others.
     #[serde(default)]
     jsu: Vec<Fit4>,
+    /// Each target's normal inverse Gaussian fit under that family; empty,
+    /// and not written, under the others.
+    #[serde(default)]
+    nig: Vec<Fit4>,
 }
 
 impl Serialize for DistFit {
@@ -255,7 +272,8 @@ impl Serialize for DistFit {
         // Each optional field is written where it or a later one is not
         // empty, so a positional (compact) file keeps every field in its own
         // place: an empty one stands in for each before it.
-        let with_jsu = !self.jsu.is_empty();
+        let with_nig = !self.nig.is_empty();
+        let with_jsu = with_nig || !self.jsu.is_empty();
         let with_ged = with_jsu || !self.ged.is_empty();
         let with_skewt = with_ged || !self.skewt.is_empty();
         let with_t = with_skewt || !self.t.is_empty();
@@ -263,7 +281,8 @@ impl Serialize for DistFit {
             + usize::from(with_t)
             + usize::from(with_skewt)
             + usize::from(with_ged)
-            + usize::from(with_jsu);
+            + usize::from(with_jsu)
+            + usize::from(with_nig);
         let mut st = s.serialize_struct("DistFit", n)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("w_sum", &self.w_sum)?;
@@ -287,6 +306,11 @@ impl Serialize for DistFit {
             st.serialize_field("jsu", &self.jsu)?;
         } else {
             st.skip_field("jsu")?;
+        }
+        if with_nig {
+            st.serialize_field("nig", &self.nig)?;
+        } else {
+            st.skip_field("nig")?;
         }
         st.end()
     }
@@ -314,6 +338,10 @@ impl DistFit {
             DistFamily::JohnsonSu => (0..cfg.n_targets).map(|_| Fit4::new()).collect(),
             _ => Vec::new(),
         };
+        let nig = match cfg.family {
+            DistFamily::Nig => (0..cfg.n_targets).map(|_| Fit4::new()).collect(),
+            _ => Vec::new(),
+        };
         Ok(Self {
             fit: (0..cfg.n_targets).map(|_| EwDiag::new(1)).collect(),
             w_sum: 0.0,
@@ -321,6 +349,7 @@ impl DistFit {
             skewt,
             ged,
             jsu,
+            nig,
             cfg,
         })
     }
@@ -348,6 +377,9 @@ impl DistFit {
             return (loc, scale);
         }
         if let Some(th) = self.jsu.get(j).and_then(Fit4::theta) {
+            return (th[0], libm::exp(th[1]));
+        }
+        if let Some(th) = self.nig_natural(j) {
             return (th[0], libm::exp(th[1]));
         }
         let f = &self.fit[j];
@@ -385,10 +417,16 @@ impl DistFit {
                 GedStatus::ShapeUnidentified => TStatus::ShapeUnidentified,
                 GedStatus::Identified => TStatus::Identified,
             })
+        } else if let Some(f) = self.jsu.get(j) {
+            Some(f.status::<JohnsonSu>(w, &self.fit[j], fixed))
         } else {
-            self.jsu
-                .get(j)
-                .map(|f| f.status::<JohnsonSu>(w, &self.fit[j], fixed))
+            self.nig.get(j).map(|f| {
+                if fixed {
+                    f.status::<NigAtLoc>(w, &self.fit[j], fixed)
+                } else {
+                    f.status::<NigFree>(w, &self.fit[j], fixed)
+                }
+            })
         };
         match status {
             None | Some(TStatus::Identified) => None,
@@ -434,6 +472,24 @@ impl DistFit {
             .get(j)
             .and_then(Fit4::theta)
             .map(|th| (th[2], libm::exp(th[3])))
+    }
+
+    /// Target `j`'s normal inverse Gaussian shape `(a, b)`, scipy's, as it
+    /// stands, once its fit has started; `None` under the other families.
+    pub fn nig_shape(&self, j: usize) -> Option<(f64, f64)> {
+        self.nig_natural(j)
+            .map(|th| (libm::hypot(libm::exp(th[3]), th[2]), th[2]))
+    }
+
+    /// Target `j`'s normal inverse Gaussian fit in scipy's `(loc, ln scale,
+    /// b, ln ζ)`, once started.
+    fn nig_natural(&self, j: usize) -> Option<[f64; 4]> {
+        let f = self.nig.get(j)?;
+        if self.cfg.floc.is_some() {
+            f.natural::<NigAtLoc>()
+        } else {
+            f.natural::<NigFree>()
+        }
     }
 
     /// The normal's `(loc, scale)` from the moments.
@@ -504,6 +560,21 @@ impl DistFit {
                 if let Some(v) = v {
                     slots[per - 2] = johnson_su::cdf(v, &th);
                     slots[per - 1] = johnson_su::log_density(v, &th);
+                }
+                continue;
+            }
+            if let Some(th) = self.nig_natural(j) {
+                for (s, &p) in qs.iter_mut().zip(&self.cfg.quantiles) {
+                    *s = nig::ppf(p, &th);
+                }
+                for (s, &a) in es.iter_mut().zip(&self.cfg.es_levels) {
+                    *s = nig::lower_es(a, &th);
+                }
+                slots[2] = libm::hypot(libm::exp(th[3]), th[2]);
+                slots[3] = th[2];
+                if let Some(v) = v {
+                    slots[per - 2] = nig::cdf(v, &th);
+                    slots[per - 1] = nig::log_density(v, &th);
                 }
                 continue;
             }
@@ -610,6 +681,7 @@ impl OnlineModel for DistFit {
             let mut sk = self.skewt.get_mut(j);
             let mut ge = self.ged.get_mut(j);
             let mut js = self.jsu.get_mut(j);
+            let mut ni = self.nig.get_mut(j);
             // A history the decay ages into the subnormal range is
             // forgotten, as one it ages to exactly 0 is: what is left of it
             // is below a double's resolution beside any row it meets.
@@ -627,6 +699,9 @@ impl OnlineModel for DistFit {
                 if let Some(g) = js.as_deref_mut() {
                     *g = Fit4::new();
                 }
+                if let Some(g) = ni.as_deref_mut() {
+                    *g = Fit4::new();
+                }
             }
             if let Some(t) = t.as_deref_mut() {
                 t.decay(lam);
@@ -638,6 +713,9 @@ impl OnlineModel for DistFit {
                 g.decay(lam);
             }
             if let Some(g) = js.as_deref_mut() {
+                g.decay(lam);
+            }
+            if let Some(g) = ni.as_deref_mut() {
                 g.decay(lam);
             }
             match y.get(j).copied().flatten() {
@@ -653,6 +731,9 @@ impl OnlineModel for DistFit {
                         g.count(weight);
                     }
                     if let Some(g) = js.as_deref_mut() {
+                        g.learn_moments(f, v - shift, lam, weight);
+                    }
+                    if let Some(g) = ni.as_deref_mut() {
                         g.learn_moments(f, v - shift, lam, weight);
                     }
                     f.update_one(v - shift, lam, weight);
@@ -684,6 +765,21 @@ impl OnlineModel for DistFit {
                             g.try_start::<JohnsonSu>(f, self.cfg.floc);
                         }
                     }
+                    match ni {
+                        Some(g) if fixed_loc && g.started() => {
+                            g.learn::<NigAtLoc>(v, weight, w_before, fixed_loc);
+                        }
+                        Some(g) if fixed_loc => {
+                            g.try_start::<NigAtLoc>(f, self.cfg.floc);
+                        }
+                        Some(g) if g.started() => {
+                            g.learn::<NigFree>(v, weight, w_before, fixed_loc);
+                        }
+                        Some(g) => {
+                            g.try_start::<NigFree>(f, self.cfg.floc);
+                        }
+                        None => {}
+                    }
                 }
                 _ => f.update_one(0.0, lam, 0.0),
             }
@@ -713,12 +809,13 @@ impl OnlineModel for DistFit {
                 let m = (**m).clone();
                 crate::model::check_cfg("dist_fit", m.cfg.validate())?;
                 let n = m.cfg.n_targets;
-                let (n_t, n_skewt, n_ged, n_jsu) = match m.cfg.family {
-                    DistFamily::Normal => (0, 0, 0, 0),
-                    DistFamily::StudentT => (n, 0, 0, 0),
-                    DistFamily::SkewT => (0, n, 0, 0),
-                    DistFamily::Ged => (0, 0, n, 0),
-                    DistFamily::JohnsonSu => (0, 0, 0, n),
+                let (n_t, n_skewt, n_ged, n_jsu, n_nig) = match m.cfg.family {
+                    DistFamily::Normal => (0, 0, 0, 0, 0),
+                    DistFamily::StudentT => (n, 0, 0, 0, 0),
+                    DistFamily::SkewT => (0, n, 0, 0, 0),
+                    DistFamily::Ged => (0, 0, n, 0, 0),
+                    DistFamily::JohnsonSu => (0, 0, 0, n, 0),
+                    DistFamily::Nig => (0, 0, 0, 0, n),
                 };
                 if m.fit.len() != m.cfg.n_targets
                     || m.fit.iter().any(|f| f.k() != 1)
@@ -730,6 +827,8 @@ impl OnlineModel for DistFit {
                     || !m.ged.iter().all(GedFit::sound)
                     || m.jsu.len() != n_jsu
                     || !m.jsu.iter().all(Fit4::sound::<JohnsonSu>)
+                    || m.nig.len() != n_nig
+                    || !m.nig.iter().all(Fit4::sound::<NigFree>)
                 {
                     return Err(crate::model::damaged(
                         "dist_fit",
@@ -762,6 +861,7 @@ impl OnlineModel for DistFit {
 mod fit4;
 mod ged;
 mod johnson_su;
+mod nig;
 mod skew_t;
 mod skewt_fit;
 mod student_t;

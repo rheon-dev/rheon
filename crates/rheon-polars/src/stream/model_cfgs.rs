@@ -2342,7 +2342,8 @@ mod refit_tests {
 
 /// A `dist_fit` spec's [`rheon_core::DistFitCfg`] at one decay: one fit a
 /// target, the normal family unless the spec names another (Student's t,
-/// Hansen's skewed t, the GED or Johnson's SU). The levels,
+/// Hansen's skewed t, the GED, Johnson's SU or the normal inverse Gaussian).
+/// The levels,
 /// `floc` and `min_weight` are the model's own to check.
 pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg, String> {
     let ModelKind::DistFit {
@@ -2360,10 +2361,11 @@ pub fn dist_fit_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DistFitCfg,
         "skewt" => rheon_core::DistFamily::SkewT,
         "ged" => rheon_core::DistFamily::Ged,
         "johnsonsu" => rheon_core::DistFamily::JohnsonSu,
+        "nig" => rheon_core::DistFamily::Nig,
         other => {
             return Err(format!(
-                "dist_fit: family must be \"normal\", \"t\", \"skewt\", \"ged\" or \"johnsonsu\", \
-                 but it is {other:?}. Use one of those words."
+                "dist_fit: family must be \"normal\", \"t\", \"skewt\", \"ged\", \"johnsonsu\" or \
+                 \"nig\", but it is {other:?}. Use one of those words."
             ));
         }
     };

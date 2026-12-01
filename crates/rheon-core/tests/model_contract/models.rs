@@ -690,6 +690,34 @@ fn dist_fit_johnsonsu_predict_is_the_step() {
 }
 
 #[test]
+fn dist_fit_nig_predict_is_the_step() {
+    // The normal inverse Gaussian, fitted and fixed location: its tail `a`
+    // (the slot after `scale`) is a number on every row its identifiability
+    // condition releases, and named-withheld on every other.
+    for floc in [None, Some(-1.0)] {
+        predict_is_the_step_naming_waits(
+            || dist_fit_family(DistFamily::Nig, floc, Decay::Halflife(20.0)),
+            1,
+            false,
+            Some(&dist_withheld_name),
+            Some(2),
+            HALFLIFE,
+        );
+    }
+}
+
+#[test]
+fn dist_fit_nig() {
+    // The normal inverse Gaussian per target: loc, scale, a and b, two
+    // quantiles, one shortfall, the PIT and the log score.
+    let m = dist_fit_family(DistFamily::Nig, None, Decay::Halflife(20.0));
+    let r = probe_with(m, 1, Some(&DistFit::n_eff));
+    assert_eq!(r.kind, "dist_fit");
+    assert_eq!(r.n_outputs, 9);
+    assert!(r.roundtrips);
+}
+
+#[test]
 fn dist_fit_johnsonsu() {
     // Johnson's SU per target: loc, scale, gamma and delta, two quantiles,
     // one shortfall, the PIT and the log score; `n_eff` every row's decayed

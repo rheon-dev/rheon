@@ -2214,8 +2214,9 @@ pub enum ModelKind {
         /// The family: `"normal"`, the default; `"t"`, Student's t, which
         /// adds `df_<t>` after `scale_<t>`; `"skewt"`, Hansen's skewed t,
         /// which adds `df_<t>` and `lambda_<t>`; `"ged"`, the generalized
-        /// error distribution, which adds `nu_<t>`; or `"johnsonsu"`,
-        /// Johnson's SU, which adds `gamma_<t>` and `delta_<t>`.
+        /// error distribution, which adds `nu_<t>`; `"johnsonsu"`, Johnson's
+        /// SU, which adds `gamma_<t>` and `delta_<t>`; or `"nig"`, the normal
+        /// inverse Gaussian, which adds `a_<t>` and `b_<t>`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         family: Option<String>,
         /// The levels of the reported quantiles, each in `(0, 1)`. Absent is

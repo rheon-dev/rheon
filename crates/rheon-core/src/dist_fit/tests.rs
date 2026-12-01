@@ -435,3 +435,95 @@ fn a_gap_decays_the_johnson_su_weights_together() {
     assert!((m.fit[0].n_eff() / w - 0.5).abs() < 1e-12);
     assert_eq!(m.withheld(0), reason);
 }
+
+fn nig_cfg(decay: Decay, floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        family: DistFamily::Nig,
+        floc,
+        ..jsu_cfg(decay)
+    }
+}
+
+/// scipy's `(a, b, loc, scale)` as `nig`'s `θ`.
+fn nig_theta(a: f64, b: f64, loc: f64, scale: f64) -> [f64; 4] {
+    [loc, libm::log(scale), b, 0.5 * libm::log(a * a - b * b)]
+}
+
+/// The normal inverse Gaussian, one target, no decay: a random sample is
+/// recovered, scipy's `a` and `b` reported in the shape slots, and every slot
+/// is the family's own function at the fit.
+#[test]
+fn the_nig_family_recovers_its_fit_and_reports_its_shape() {
+    let truth = nig_theta(1.5, 0.5, 1.0, 2.0);
+    let mut m = DistFit::new(nig_cfg(Decay::Halflife(f64::INFINITY), None)).unwrap();
+    for u in uniforms(6_000, 11) {
+        m.step(&[], &[Some(nig::ppf(u, &truth))], 1.0, 1.0);
+    }
+    let (loc, scale) = m.params(0);
+    let (a, b) = m.nig_shape(0).expect("started");
+    assert!((loc - 1.0).abs() < 0.2, "loc {loc}");
+    assert!((scale / 2.0 - 1.0).abs() < 0.15, "scale {scale}");
+    assert!((a / 1.5 - 1.0).abs() < 0.2, "a {a}");
+    assert!((b - 0.5).abs() < 0.2, "b {b}");
+    assert_eq!(m.withheld(0), None);
+    let step = m.predict_with(&[], &[Some(0.3)], 1.0);
+    let th = nig_theta(a, b, loc, scale);
+    assert_eq!(step.pred[2], a);
+    assert_eq!(step.pred[3], b);
+    let close = |x: f64, y: f64| (x - y).abs() <= 1e-12 * x.abs().max(1.0);
+    assert!(close(step.pred[4], nig::ppf(0.05, &th)));
+    assert!(close(step.pred[7], nig::lower_es(0.05, &th)));
+    assert!(close(step.pred[8], nig::cdf(0.3, &th)));
+    assert!(close(step.pred[9], nig::log_density(0.3, &th)));
+}
+
+/// Under a fixed location the fit steps scipy's `loc` held at `floc`: the
+/// reported `loc` is `floc` and the rest is recovered.
+#[test]
+fn the_nig_family_at_a_fixed_location_holds_it() {
+    let truth = nig_theta(1.5, 0.5, 1.0, 2.0);
+    let mut m = DistFit::new(nig_cfg(Decay::Halflife(f64::INFINITY), Some(1.0))).unwrap();
+    for u in uniforms(6_000, 13) {
+        m.step(&[], &[Some(nig::ppf(u, &truth))], 1.0, 1.0);
+    }
+    let (loc, scale) = m.params(0);
+    let (a, b) = m.nig_shape(0).expect("started");
+    assert_eq!(loc, 1.0);
+    assert!((scale / 2.0 - 1.0).abs() < 0.15, "scale {scale}");
+    assert!((a / 1.5 - 1.0).abs() < 0.2, "a {a}");
+    assert!((b - 0.5).abs() < 0.2, "b {b}");
+}
+
+#[test]
+fn a_regime_change_under_decay_withholds_the_nig_fit() {
+    let before = nig_theta(1.5, 0.5, 1.0, 2.0);
+    let after = nig_theta(1.5, 0.5, 4.0, 8.0);
+    let mut m = DistFit::new(nig_cfg(Decay::Halflife(500.0), None)).unwrap();
+    let mut reasons = Vec::new();
+    for (i, u) in uniforms(3_200, 5).iter().enumerate() {
+        let th = if i < 3_000 { &before } else { &after };
+        reasons.push(m.withheld(0));
+        m.step(&[], &[Some(nig::ppf(*u, th))], 1.0, 1.0);
+    }
+    assert_eq!(reasons[2_999], None, "reported before the change");
+    let withheld = reasons[3_000..]
+        .iter()
+        .filter(|r| **r == Some(DistWithheld::NotConverged))
+        .count();
+    assert!(
+        withheld > 100,
+        "withheld on {withheld} of 200 rows after the change"
+    );
+}
+
+#[test]
+fn a_zero_weight_row_leaves_the_nig_fit_as_it_was() {
+    let truth = nig_theta(1.5, 0.5, 1.0, 2.0);
+    let mut m = DistFit::new(nig_cfg(Decay::Halflife(200.0), None)).unwrap();
+    for u in uniforms(500, 3) {
+        m.step(&[], &[Some(nig::ppf(u, &truth))], 1.0, 1.0);
+    }
+    let before = m.clone();
+    m.step(&[], &[Some(9.0)], 0.0, 0.0);
+    assert_eq!(m, before);
+}

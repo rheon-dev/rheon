@@ -95,7 +95,7 @@ MEANING: dict[str, str] = {
     "scale_<t>": (
         "the scale of that fit: the normal's standard deviation, the t's scale as "
         "`scipy.stats.t` has it, the skewed t's standard deviation, or scipy's scale "
-        "for the generalized error distribution and Johnson's SU"
+        "for the generalized error distribution, Johnson's SU and the normal inverse Gaussian"
     ),
     "df_<t>": (
         'the degrees of freedom of the t or skewed t fitted to `<t>` (`family="t"` or '
@@ -107,6 +107,8 @@ MEANING: dict[str, str] = {
     ),
     "gamma_<t>": 'the skew of Johnson\'s SU fitted to `<t>` (`family="johnsonsu"` only)',
     "delta_<t>": 'the tail of Johnson\'s SU fitted to `<t>` (`family="johnsonsu"` only)',
+    "a_<t>": 'the tail of the normal inverse Gaussian fitted to `<t>` (`family="nig"` only)',
+    "b_<t>": 'the skew of the normal inverse Gaussian fitted to `<t>` (`family="nig"` only)',
     "pit_<t>": "the fit's distribution function at the row's own `<t>`",
     "log_score_<t>": "the log of the fit's density at the row's own `<t>`",
     "withheld_reason_<t>": (
@@ -386,6 +388,8 @@ ALSO_NULL: dict[str, str] = {
     "nu_<t>": "where `q<level>_<t>` is",
     "gamma_<t>": "where `q<level>_<t>` is",
     "delta_<t>": "where `q<level>_<t>` is",
+    "a_<t>": "where `q<level>_<t>` is",
+    "b_<t>": "where `q<level>_<t>` is",
     "pit_<t>": "where `q<level>_<t>` is, and where `<t>` is",
     "log_score_<t>": "where `q<level>_<t>` is, and where `<t>` is",
     "withheld_reason_<t>": "where `<t>`'s fit reports, and while withheld",
@@ -1195,6 +1199,8 @@ def stem(
             "nu",
             "gamma",
             "delta",
+            "a",
+            "b",
             "pit",
             "log_score",
             "withheld_reason",

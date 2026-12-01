@@ -5513,6 +5513,26 @@ pub fn all() -> Vec<Case> {
             Targets::JoiningFrom(2, 50),
             60
         ),
+        // PLAN 558: the normal inverse Gaussian, as Johnson's SU's case.
+        case!(
+            "dist_fit_nig",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_nig_cfg(None)).unwrap(),
+            0,
+            Targets::JoiningFrom(2, 50),
+            60
+        ),
+        // Its location fixed: the fit steps in scipy's location, not the mean.
+        case!(
+            "dist_fit_nig_floc",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_nig_cfg(Some(0.5))).unwrap(),
+            0,
+            Targets::Linear(2),
+            60
+        ),
         case!(
             "dist_fit_skewt",
             "DistFit",
@@ -5615,6 +5635,14 @@ fn dist_fit_ged_cfg(floc: Option<f64>) -> DistFitCfg {
 fn dist_fit_jsu_cfg(floc: Option<f64>) -> DistFitCfg {
     DistFitCfg {
         family: DistFamily::JohnsonSu,
+        decay: Decay::Halflife(200.0),
+        ..dist_fit_cfg(floc)
+    }
+}
+
+fn dist_fit_nig_cfg(floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        family: DistFamily::Nig,
         decay: Decay::Halflife(200.0),
         ..dist_fit_cfg(floc)
     }

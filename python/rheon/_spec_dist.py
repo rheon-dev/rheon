@@ -17,7 +17,7 @@ def dist_fit(
     name: str,
     *,
     targets: TargetList,
-    family: Literal["normal", "t", "skewt", "ged", "johnsonsu"] = "normal",
+    family: Literal["normal", "t", "skewt", "ged", "johnsonsu", "nig"] = "normal",
     quantiles: list[float] | None = None,
     es_levels: list[float] | None = None,
     floc: float | None = None,
@@ -32,10 +32,11 @@ def dist_fit(
     row was. Each target is fitted on its own, by weighted maximum
     likelihood over its rows, the older rows weighing less by the decay:
     the normal; Student's t where the tails are heavier than the normal's;
-    Hansen's skewed t or Johnson's SU where they are heavier and unequal
-    too; or the generalized error distribution, whose tails may be lighter. Every
-    value a row reports is read from the fit before the row is learned, so
-    each is a forecast of that row.
+    Hansen's skewed t, Johnson's SU or the normal inverse Gaussian where
+    they are heavier and unequal too; or the generalized error
+    distribution, whose tails may be lighter. Every value a row reports is
+    read from the fit before the row is learned, so each is a forecast of
+    that row.
 
     .. rubric:: Parameters
 
@@ -72,7 +73,11 @@ def dist_fit(
         has it, with ``loc`` and ``scale`` scipy's (not the mean and standard
         deviation), ``gamma_<t>`` its skew (scipy's ``a``; 0 symmetric, above 0
         a longer left tail) and ``delta_<t>`` its tail (scipy's ``b``, between
-        0.25 and 100; the larger, the nearer the normal).
+        0.25 and 100; the larger, the nearer the normal); or ``"nig"``, the
+        normal inverse Gaussian as ``scipy.stats.norminvgauss`` has it, with
+        ``loc`` and ``scale`` scipy's, ``a_<t>`` its tail (the larger, the
+        nearer the normal) and ``b_<t>`` its skew (``|b| < a``; above 0 a
+        longer right tail).
     ``quantiles``
         The levels of the quantiles to report, each above 0 and below 1,
         such as ``[0.05, 0.95]`` for a 90% band. Default none.
@@ -111,6 +116,10 @@ def dist_fit(
     ``gamma_<t>``, ``delta_<t>``
         Under ``family="johnsonsu"`` only, per target: the fit's skew and
         tail; null while the shape cannot be told from the normal's.
+    ``a_<t>``, ``b_<t>``
+        Under ``family="nig"`` only, per target: the fit's tail and skew, as
+        scipy's ``a`` and ``b``; null while the shape cannot be told from
+        the normal's.
     ``q<level>_<t>``
         Per target and level of ``quantiles``, the quantile at that level,
         as ``q0.05_y``.
@@ -129,9 +138,9 @@ def dist_fit(
         Under every family but the normal, two more: ``not_converged``
         (the fit has not started, or is further from the maximum of its
         likelihood than noise alone would put it), which nulls every field,
-        and ``shape_unidentified`` (the tail, and under ``"skewt"`` and
-        ``"johnsonsu"`` the skew with it, cannot yet be told from the
-        normal's), which nulls every
+        and ``shape_unidentified`` (the tail, and under ``"skewt"``,
+        ``"johnsonsu"`` and ``"nig"`` the skew with it, cannot yet be told
+        from the normal's), which nulls every
         field but ``loc_<t>`` and ``scale_<t>``. Null where the target reports, and on a row the
         shared gates withhold (``withheld_reason``).
     ``weight_sum``
@@ -145,7 +154,7 @@ def dist_fit(
     As every builder does (:mod:`rheon.spec`); ``TypeError`` for
     ``features``, which this model does not take; and ``ValueError`` naming
     the problem for a ``family`` other than ``"normal"``, ``"t"``, ``"skewt"``,
-    ``"ged"`` or ``"johnsonsu"``, a level of
+    ``"ged"``, ``"johnsonsu"`` or ``"nig"``, a level of
     ``quantiles`` or ``es_levels`` not above 0 and below 1, and a ``floc``
     that is not finite.
 
@@ -323,6 +332,29 @@ def dist_fit(
     the normal at ``δ → ∞``, and the tail drifts slowly along it; the rows
     it drifts on are ``not_converged``.
 
+    Under ``family="nig"``, with ``x = (y - loc) / scale``, ``q = √(1 + x²)``
+    and ``ζ = √(a² - b²)``, the log density is
+
+    .. code-block:: text
+
+        log f(y) = ln a - ln π - ln scale + ln K₁(a q) - ln q + ζ + b x
+
+    with ``K₁`` the modified Bessel function of the second kind of order 1.
+    The fit steps in ``φ = (mean, ln sd, τ₀, ln ζ)``, ``τ₀ = asinh(b/ζ)`` and
+    ``ζ`` between 0.01 and 10,000 (the mean is ``loc`` itself under
+    ``floc``), as Johnson's SU's. In scipy's ``(loc, scale, b, ζ)`` the
+    location and the skew, and the scale and the tail, move the mean and the
+    standard deviation together, and the information is all but singular
+    as ``ζ`` grows toward the normal: a row's step there ran ``b`` and
+    ``loc`` off along that ridge. It starts at ``b₀ = 0``, ``ζ₀ = 2`` (an
+    excess kurtosis of 1.5) with the normal's mean and standard deviation.
+    No closed form exists for its distribution function, quantile,
+    shortfall or expected information: each is an integral of the density
+    in ``τ = asinh x``, where it falls doubly exponentially from its mode,
+    by ten-point Gauss-Legendre on panels of width ``min(1, 2/√ζ)``; the
+    quantile is Newton's method on the log of the tail's integral. Its
+    checks are Johnson's SU's.
+
     .. rubric:: Example
 
     This code fits a normal to a series of mean 5 and standard deviation 2,
@@ -379,7 +411,8 @@ def dist_fit(
     Under ``family="johnsonsu"``, 34 more: the sum of its squared weights,
     its third and fourth moments, ``θ`` (4), the expected information at it
     (10), and the convergence check's anchor (4), trusted gradient (4),
-    curvature (10) and weight: another 272 bytes.
+    curvature (10) and weight: another 272 bytes. Under ``family="nig"``,
+    the same 34: another 272 bytes.
 
     **The t's checks.** Its fit reports once it is near the maximum of the
     whole weighted likelihood. Beside the fit it keeps, for every row
@@ -411,7 +444,8 @@ def dist_fit(
     quantile that is. A skew the test finds with a normal tail reports
     ``df`` as infinity.
 
-    **Johnson's SU's checks** are the trusted-share decrement: the
+    **Johnson's SU's and the normal inverse Gaussian's checks** are the
+    trusted-share decrement: the
     convergence check above, taken only over the rows learned since the fit
     last moved far by its information's measure (twice the Kullback-Leibler
     divergence per row between the two fits above 0.2), whose gradient is
@@ -419,7 +453,8 @@ def dist_fit(
     while those rows hold at least half the weight and their mean gradient,
     scaled to the whole weight, is under the same bound. Its shape is
     identified by the score test of the normal: the normal is the family's
-    limit at ``δ → ∞``, not a point of its parameters, so no Wald test on
+    limit at ``δ → ∞`` (the normal inverse Gaussian's at ``ζ → ∞``), not a
+    point of its parameters, so no Wald test on
     ``θ`` has it for its null. With ``S`` the weighted skewness and ``K`` the
     weighted excess kurtosis of the target, and ``n = W² / Σω²``, the
     statistic ``n (S²/6 + max(K, 0)²/24)`` (Jarque and Bera, 1980, one-sided

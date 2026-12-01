@@ -4879,6 +4879,27 @@ stream the normal fits, the likelihood is flat along the ridge toward `δ →
 ∞` and the tail drifts slowly along it; the rows it drifts on are
 `not_converged`, and `family="normal"` is the fit to read.
 
+#### The normal inverse Gaussian
+
+`family="nig"` fits the normal inverse Gaussian (`scipy.stats.norminvgauss`):
+a normal whose variance is drawn from an inverse Gaussian and whose mean moves
+with it. Its tails fall exponentially, so they are heavier than the normal's
+and lighter than any t's. With `x = (y − loc)/scale`, `q = √(1 + x²)` and
+`ζ = √(a² − b²)`,
+
+```
+f(y) = a K₁(a q) / (π scale q) · exp(ζ + b x)
+```
+
+`loc` and `scale` are scipy's, `a_<t>` is the tail (the larger, the nearer
+the normal, its limit) and `b_<t>` the skew, `|b| < a`. Its distribution
+function, quantiles and shortfalls have no closed form. Each is an integral
+of the density, by Gauss-Legendre quadrature in `asinh x`, where the density
+falls doubly exponentially. The fit and its checks are Johnson's SU's. It
+steps in the mean, the log standard deviation, `asinh(b/ζ)` and `ln ζ`,
+because in scipy's coordinates the skew and the location move the mean
+together and a step near the normal ran off along that ridge.
+
 ### `dcc` — how do the correlations move from row to row?
 
 *API:* [`rheon.spec.dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) — *Rust:* [`dcc.rs`](../crates/rheon-core/src/dcc.rs) — *Outputs:* [fields](OUTPUTS.md#dcc)

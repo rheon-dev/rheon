@@ -4113,7 +4113,7 @@
   holt.seasonal: add, mul
   holt.start: heuristic, known, warm
   garch.dist: normal, skewt, t
-  dist_fit.family: ged, johnsonsu, normal, skewt, t
+  dist_fit.family: ged, johnsonsu, nig, normal, skewt, t
   dcc.margins: garch, none
   dcc.vol: egarch, figarch, garch, gjr
   dcc.dist: normal, skewt, t

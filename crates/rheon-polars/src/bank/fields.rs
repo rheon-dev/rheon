@@ -2004,6 +2004,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             Some("skewt") => rheon_core::DistFamily::SkewT,
             Some("ged") => rheon_core::DistFamily::Ged,
             Some("johnsonsu") => rheon_core::DistFamily::JohnsonSu,
+            Some("nig") => rheon_core::DistFamily::Nig,
             _ => rheon_core::DistFamily::Normal,
         };
         let reasons: Vec<String> = crate::stream::dist_withheld(core_family)
@@ -2015,16 +2016,19 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             rheon_core::DistFamily::SkewT => 2,
             rheon_core::DistFamily::Ged => 1,
             rheon_core::DistFamily::JohnsonSu => 2,
+            rheon_core::DistFamily::Nig => 2,
             _ => 0,
         };
         // The shape fields after `scale_<t>`: the t's tail `df_<t>`, the
         // skewed t's `df_<t>` and `lambda_<t>`, the GED's `nu_<t>`, Johnson's
-        // SU's `gamma_<t>` and `delta_<t>`.
+        // SU's `gamma_<t>` and `delta_<t>`, the normal inverse Gaussian's
+        // `a_<t>` and `b_<t>`.
         let shape_names: &[&str] = match core_family {
             rheon_core::DistFamily::StudentT => &["df"],
             rheon_core::DistFamily::SkewT => &["df", "lambda"],
             rheon_core::DistFamily::Ged => &["nu"],
             rheon_core::DistFamily::JohnsonSu => &["gamma", "delta"],
+            rheon_core::DistFamily::Nig => &["a", "b"],
             _ => &[],
         };
         debug_assert_eq!(shape_names.len(), shape);

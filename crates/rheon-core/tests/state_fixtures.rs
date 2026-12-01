@@ -1796,7 +1796,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 306] = [
+    const FORMS: [(&str, &[&str]); 314] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2610,6 +2610,36 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "dist_fit_johnsonsu",
             &["model", "DistFit", "jsu", "1", "c4"],
+        ),
+        // PLAN 558: the normal inverse Gaussian, as Johnson's SU.
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "info"],
+        ),
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_nig",
+            &["model", "DistFit", "nig", "0", "fit", "w_t"],
+        ),
+        ("dist_fit_nig", &["model", "DistFit", "nig", "1", "c4"]),
+        (
+            "dist_fit_nig_floc",
+            &["model", "DistFit", "nig", "0", "fit", "theta"],
         ),
     ];
     // Capped Hoeffding tree fixtures hold at least one cap-deactivated leaf.

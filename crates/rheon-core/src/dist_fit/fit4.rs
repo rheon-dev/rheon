@@ -98,6 +98,12 @@ pub(super) trait Family4 {
     /// The tail coordinate `θ₃`'s bounds.
     const LO: f64;
     const HI: f64;
+    /// The family's own parameters at the stepped `θ`, as its density,
+    /// quantile and shortfall read them: `θ` itself unless the family steps
+    /// in other coordinates.
+    fn natural(theta: &Theta) -> Theta {
+        *theta
+    }
     /// The log density of `y` at `θ` and its scores, per unit weight; `None`
     /// where a term is not finite.
     fn eval(y: f64, theta: &Theta) -> Option<(f64, [f64; 4])>;
@@ -274,6 +280,11 @@ impl Fit4 {
     /// `θ`, once started.
     pub(super) fn theta(&self) -> Option<Theta> {
         self.fit.as_ref().map(|f| f.theta)
+    }
+
+    /// The family's own parameters ([`Family4::natural`]), once started.
+    pub(super) fn natural<F: Family4>(&self) -> Option<Theta> {
+        self.fit.as_ref().map(|f| F::natural(&f.theta))
     }
 
     /// Every sum ages by the row's decay `lam`; the fit does not move.

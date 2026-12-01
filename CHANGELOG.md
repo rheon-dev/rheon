@@ -425,7 +425,9 @@ model that only the new build has is listed as an addition and passes.
   `lambda_<t>`), `"ged"` (the generalized error distribution, with
   `nu_<t>`), or `"johnsonsu"` (Johnson's SU, with the skew `gamma_<t>` and
   the tail `delta_<t>`, its shape identified by the one-sided score test of
-  the normal on the target's weighted skewness and kurtosis). Each row reports `loc_<t>` and `scale_<t>`, the quantiles
+  the normal on the target's weighted skewness and kurtosis), or `"nig"` (the
+  normal inverse Gaussian, with scipy's `a_<t>` and `b_<t>`, its quantiles
+  and shortfalls by quadrature, its checks Johnson's SU's). Each row reports `loc_<t>` and `scale_<t>`, the quantiles
   `q<level>_<t>`, the lower-tail expected shortfalls `es<level>_<t>`, and the
   row's own `pit_<t>` and `log_score_<t>`, all from the fit before the row. A
   target the fit cannot yet report names its reason in `withheld_reason_<t>`

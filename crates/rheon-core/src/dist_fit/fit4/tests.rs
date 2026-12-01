@@ -1,4 +1,5 @@
 use super::super::johnson_su::{self, JohnsonSu};
+use super::super::nig::{self, NigFree as Nig};
 use super::*;
 use crate::EwDiag;
 
@@ -342,4 +343,75 @@ fn a_far_move_re_anchors_and_a_near_one_does_not() {
         let s = h.fit.as_ref().unwrap();
         assert_eq!(s.w_t == 0.0, restarted, "{r2}: {} from {before}", s.w_t);
     }
+}
+
+/// The normal inverse Gaussian at scipy's `(a, b) = (1.5, 0.5)`, loc 1,
+/// scale 2: `θ = (loc, ln scale, b, ln ζ)`, `ζ = √(a² − b²)`.
+fn nig_true() -> Theta {
+    [1.0, std::f64::consts::LN_2, 0.5, 0.5 * libm::log(2.0)]
+}
+
+#[test]
+fn a_grid_sample_of_a_nig_is_recovered_and_identified() {
+    let truth = nig_true();
+    let rows = grid_sample(4_000, |p| nig::ppf(p, &truth));
+    let (g, _, statuses) = fit_rows::<Nig>(&rows, None);
+    let th = g.natural::<Nig>().unwrap();
+    let first = statuses.iter().position(|s| *s == Status::Identified);
+    eprintln!("θ {th:?}, first identified {first:?}");
+    for k in 0..4 {
+        assert!(
+            (th[k] - truth[k]).abs() < 0.15,
+            "{k}: {} vs {}",
+            th[k],
+            truth[k]
+        );
+    }
+    assert_eq!(statuses.last(), Some(&Status::Identified));
+}
+
+#[test]
+fn the_nig_trusted_score_tracks_the_exact_gradient_without_decay() {
+    let truth = nig_true();
+    let rows = grid_sample(3_000, |p| nig::ppf(p, &truth));
+    let (g, _, _) = fit_rows::<Nig>(&rows, None);
+    let st = g.fit.as_ref().unwrap();
+    let w = rows.len() as f64;
+    let mut exact = [0.0; 4];
+    for &y in &rows {
+        let (_, sc) = <Nig as Family4>::eval(y, &st.theta).unwrap();
+        for k in 0..4 {
+            exact[k] += sc[k];
+        }
+    }
+    let tracked = st.g_t.map(|v| v * w / st.w_t);
+    let diff = [0, 1, 2, 3].map(|k| tracked[k] - exact[k]);
+    let x = solve(&full(&st.info), &diff, [true; 4]).unwrap();
+    let gap = dot(&diff, &x) / w;
+    eprintln!(
+        "tracked {tracked:?} exact {exact:?} θ {:?} info {:?} w_t {} gap {gap}",
+        st.theta, st.info, st.w_t
+    );
+    assert!(gap < 0.3 * CHI2_95[3], "gap {gap}");
+}
+
+#[test]
+fn a_zero_weight_row_leaves_a_nig_fit_as_it_was() {
+    let rows = grid_sample(1_000, |p| nig::ppf(p, &nig_true()));
+    let (mut g, _, _) = fit_rows::<Nig>(&rows, None);
+    let before = g.clone();
+    let w_t = g.fit.as_ref().unwrap().w_t;
+    g.learn::<Nig>(0.37, 0.0, w_t, false);
+    assert_eq!(g, before);
+}
+
+#[test]
+fn the_nig_start_is_the_normals_variance_at_its_start_shape() {
+    let th = Nig::natural(&Nig::start(1.0, 4.0).unwrap());
+    let (a, b) = (libm::hypot(libm::exp(th[3]), th[2]), th[2]);
+    let zeta = libm::exp(th[3]);
+    let var = libm::exp(2.0 * th[1]) * a * a / (zeta * zeta * zeta);
+    assert_eq!((th[0], b), (1.0, 0.0));
+    assert!((var - 4.0).abs() < 1e-12, "{var}");
+    assert_eq!(zeta, nig::ZETA_START);
 }
