@@ -12,9 +12,12 @@
 //! Ties advance both empirical CDFs past the tied value before reading the gap,
 //! matching `scipy.stats.ks_2samp`. The two-sided p-value is computed exactly
 //! by the Gnedenko-Korolyuk Horner formula when `n1 == n2` and by exact
-//! lattice-exit dynamic programming when `n1 != n2` (up to `n1 * n2 <= 250_000`),
-//! falling back to Smirnov's asymptotic Kolmogorov distribution with Stephens'
-//! finite-sample correction for larger unequal sample products.
+//! lattice-exit dynamic programming when `n1 != n2`, while its pass takes at
+//! most `2^18` steps (the larger size times the strip's width, about `2 D`
+//! of the smaller), falling back to Smirnov's asymptotic Kolmogorov
+//! distribution with Stephens' finite-sample correction past it. Within 1%
+//! to 6% of the exact value at p from 0.5 to 0.01 on balanced splits; a
+//! lopsided split, where it is worst, is cheap and stays exact.
 //!
 //! **Out of sample and zero-weight transparent.** Readings come from the ring
 //! before the row is pushed, and rows with weight `<= 0` or non-finite feature
@@ -30,9 +33,21 @@ use serde::{Deserialize, Serialize};
 /// KiB); a spec's `max_state_bytes` sets another.
 pub const FEATURE_KS_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 
-/// Maximum unequal sample-size product `n1 * n2` evaluated by exact lattice DP.
-/// Equal sample sizes use the `O(n)` Horner formula for any size.
-const EXACT_PRODUCT_LIMIT: u64 = 250_000;
+/// The most lattice steps an unequal-size p-value is computed exactly in:
+/// the larger sample times the strip's width in the smaller, about `2h` of
+/// its `lcm` units, which is the pass's cost (a lopsided split, where the
+/// asymptotic form is worst, is cheap). Equal sample sizes use the `O(n)`
+/// Horner formula for any size.
+const EXACT_WORK_LIMIT: u64 = 1 << 18;
+
+/// The lattice steps [`exact_unequal_p`] takes at `(n1, n2, h)`: the larger
+/// size's rows times the strip's columns, at most the smaller size's.
+fn exact_unequal_work(n1: usize, n2: usize, h: u64) -> u64 {
+    let g = gcd(n1 as u64, n2 as u64);
+    let (m, n) = (n1.max(n2) as u64, n1.min(n2) as u64);
+    let width = (2 * h / (m / g) + 2).min(n + 1);
+    (m + 1).saturating_mul(width)
+}
 
 /// Bytes held by `k` rings of `window` `f64` values. Saturates on overflow.
 pub fn feature_ks_state_bytes(k: usize, window: usize) -> u64 {
@@ -256,7 +271,7 @@ pub fn ks_2samp_pvalue_in(
     if n1 == n2 {
         return exact_equal_p(n1, h as usize);
     }
-    if (n1 as u64).saturating_mul(n2 as u64) <= EXACT_PRODUCT_LIMIT {
+    if exact_unequal_work(n1, n2, h) <= EXACT_WORK_LIMIT {
         exact_unequal_p(n1, n2, h, row, nxt)
     } else {
         asymptotic_two_sided_p(n1, n2, h as f64 / lcm as f64)
@@ -394,6 +409,39 @@ mod tests {
 
         // h = 0 => p = 1.0.
         assert_eq!(ks_2samp_pvalue_in(70, 30, 0, 210, &mut row, &mut nxt), 1.0);
+    }
+
+    /// The lattice pass against the definition counted in integers
+    /// (`crate::oracle::ks_unequal_tail`), at every `h` of several unequal
+    /// sizes, lopsided and near-equal, coprime and not (review 584 M18-10):
+    /// the strip's bounds at interior `h`, the swap of the larger sample.
+    #[test]
+    fn the_unequal_exact_pass_is_the_lattice_count() {
+        let (mut row, mut nxt) = (Vec::new(), Vec::new());
+        for (n1, n2) in [(3, 2), (2, 3), (7, 5), (12, 8), (40, 25), (25, 40), (60, 4), (9, 51)] {
+            let g = gcd(n1 as u64, n2 as u64);
+            let lcm = n1 as u64 * n2 as u64 / g;
+            for h in 1..=lcm {
+                let got = exact_unequal_p(n1, n2, h, &mut row, &mut nxt);
+                let want = crate::oracle::ks_unequal_tail(n1, n2, h);
+                let tol = 1e-12 * want.max(1e-300) + 1e-300;
+                assert!(
+                    (got - want).abs() <= tol.max(4e-16),
+                    "{n1} {n2} h {h}: {got} {want}"
+                );
+            }
+        }
+    }
+
+    /// The switch is by the pass's work: a lopsided split stays exact past
+    /// a product of 250,000 (32,000 against 8 at a small statistic), and a
+    /// large balanced one at a large statistic is read asymptotically
+    /// (review 584 M18-16).
+    #[test]
+    fn the_exact_switch_reads_the_work() {
+        assert!(exact_unequal_work(32_000, 8, 4_000 * 3) <= EXACT_WORK_LIMIT);
+        assert!(exact_unequal_work(1_000, 999, 999 * 500) > EXACT_WORK_LIMIT);
+        assert!(exact_unequal_work(626, 400, 1) <= EXACT_WORK_LIMIT);
     }
 
     #[test]
