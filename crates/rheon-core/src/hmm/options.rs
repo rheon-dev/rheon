@@ -5,10 +5,11 @@
 //! - Partial learning [`HmmParams`] (subsets of `"tmc"`).
 //! - Conjugate prior weights (`means_weight`, `covariance_prior`, `covariance_weight`).
 //! - Fixed-lag smoothing (`smooth_lag`, `max_state_bytes`).
-//! - Suffix-trimmed `Serialize` for [`super::HmmCfg`] and [`super::Hmm`] so
-//!   every pre-existing schema fixture writes byte-identical output while
-//!   every combination of old and new optional fields round-trips cleanly
-//!   through both named and compact msgpack encodings.
+//! - Suffix-trimmed `Serialize` for [`super::HmmCfg`] and [`super::Hmm`]:
+//!   a field is written where it holds something or a later field is
+//!   written, so a state with no field in the middle skipped keeps its
+//!   bytes, and every combination of old and new optional fields
+//!   round-trips through both named and compact msgpack encodings.
 
 use serde::{Deserialize, Serialize};
 
@@ -409,10 +410,17 @@ impl HmmCfg {
 
         // Prior weights for given states.
         if let Some(mw) = ex.means_weight {
-            if !(mw.is_finite() && mw >= 0.0) {
+            // At weight 0 the given pair is no starting point for an online
+            // step: the first learned row has `a = 0, b = 1`, so every state
+            // with any posterior takes that row as its mean, and all `K`
+            // collapse onto it (review 584, M2-4). hmmlearn's batch EM may
+            // take 0, since it re-estimates from all rows at once.
+            if !(mw.is_finite() && mw > 0.0) {
                 no.refuse(format!(
-                    "hmm: means_weight must be finite and at least 0, but it is {mw}. Set \
-                     means_weight to a non-negative weight in rows, or leave it out for 1.0."
+                    "hmm: means_weight must be finite and above 0, but it is {mw}: it is how many \
+                     rows the given means are worth, and at 0 the first learned row replaces \
+                     every state's mean, so all the states start at that one row. Set \
+                     means_weight to a positive weight in rows, or leave it out for 1.0."
                 ));
             }
             if self.means.is_none() || self.covs.is_none() {
@@ -633,21 +641,24 @@ impl Serialize for HmmCfg {
 
 /// Custom `Serialize` for [`Hmm`]:
 ///
-/// - When `extras` is absent or empty, keeps the exact pre-existing per-field
-///   `skip_serializing_if` behavior so every pre-existing schema fixture and
-///   existing atomicity / compact-encoding test is unchanged.
-/// - When `extras` is present and non-empty, emits all trailing optional
-///   fields up through `extras` with no interior holes so compact msgpack
-///   round-trips unambiguously for every combination of new options.
+/// Only a suffix of the trailing optional fields is skipped: each is
+/// written where it holds something or any later one is written, so the
+/// compact encoding never slides a field into an earlier one's slot. A
+/// state whose skipped fields were already a suffix keeps its bytes.
 impl Serialize for Hmm {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
         let has_extras = self.extras.as_deref().is_some_and(|e| !e.is_empty());
-        let w_stab = has_extras || self.stabilized.is_some();
-        let w_place = has_extras || self.place.is_some();
-        let w_first = has_extras || self.warm_first.is_some();
-        let w_over = has_extras || self.over.is_some();
+        // A suffix is trimmed, never a field in the middle: each field is
+        // written where it holds something or a later one is written, so
+        // the compact encoding, which is positional, reads every field back
+        // in its place (review 584, M2-12: `tied` under a `warm_span` wrote
+        // no prior and then its place).
         let w_warned = has_extras || self.warned;
+        let w_over = w_warned || self.over.is_some();
+        let w_first = w_over || self.warm_first.is_some();
+        let w_place = w_first || self.place.is_some();
+        let w_stab = w_place || self.stabilized.is_some();
         let len = 10
             + usize::from(w_stab)
             + usize::from(w_place)

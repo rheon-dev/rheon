@@ -366,13 +366,12 @@ fn the_seeding_row_raises_the_half_cap_warning() {
     assert_eq!(m.take_state_warning(), Some((m.warm_bytes(11), cap)));
 }
 
-/// HMM-5 (4) and BOCPD-4: the compact (positional) msgpack encoding does
-/// not round-trip a state whose skipped field is not its last: `hmm` under
-/// `tied` writes no prior and then its warm-up's place. Every file the
-/// library writes is named msgpack, which does, so this is the user's call
-/// (writing every field always changes the bytes of every saved state).
+/// HMM-5 (4), BOCPD-4 and review 584, M2-12: the compact (positional)
+/// msgpack encoding did not round-trip a state whose skipped field was not
+/// its last: `hmm` under `tied` wrote no prior and then its warm-up's place.
+/// Only a suffix is skipped now, so the prior is written as nil before the
+/// place and both encodings read the state back.
 #[test]
-#[should_panic(expected = "compact")]
 fn a_compact_state_with_a_skipped_middle_field_round_trips() {
     let mut m = Hmm::new(HmmCfg {
         covariance: Covariance::Shared,

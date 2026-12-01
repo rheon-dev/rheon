@@ -94,9 +94,13 @@ def hmm(
         Refused when conflicting with ``learn``, and ``'t'`` is refused beside
         ``tvtp_coef``.
     ``means_weight``
-        Prior weight in rows on given ``means`` (finite and at least 0,
+        Prior weight in rows on given ``means`` (finite and above 0,
         default 1.0). Requires given ``means`` and ``covs`` with means
-        learning enabled.
+        learning enabled. With given means ``m0`` each state's mean is
+        ``(means_weight * m0 + sum(gamma * x)) / (means_weight +
+        sum(gamma))``, ``gamma`` the state's posterior weight on each row,
+        so at 0 the first learned row would replace every state's mean:
+        hmmlearn's batch default of 0 is refused here.
     ``covariance_prior``, ``covariance_weight``
         Conjugate covariance prior and its weight in rows (matching
         ``hmmlearn``'s Gaussian M-step at ``half_life = float("inf")``).
