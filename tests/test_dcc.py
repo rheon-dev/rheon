@@ -401,6 +401,26 @@ def test_a_warm_span_on_a_temporal_clock_is_a_duration():
         rp.ModelBank([_spec(k=2, clock="ts", gap_cap="1h", warm_rows=None, warm_span=120.0)])
 
 
+def test_a_series_with_no_variance_process_is_a_constant_variance_margin():
+    """A series whose GARCH margin finds no variance process on all the
+    rows its cap holds (homoskedastic, as a pegged rate is) is standardized
+    by the mean of its squared returns before the row, so the pair's
+    correlation reports; its own variance stays null. One such margin used
+    to silence every pair for good. The cap here holds about 1,500 rows of
+    each margin's start."""
+    z = _z(6000, 31, k=2, theta=(0.04, 0.93, 0.0))
+    x = _returns(z, 31)
+    df = pl.DataFrame({"a": x[:, 0], "b": 2.0 * z[:, 1]})
+    spec = rp.spec.dcc("m", targets=["a", "b"], half_life=float("inf"), max_state_bytes=48_000)
+    out = _out(spec, df)
+    assert out["var_b"].is_null().all()
+    assert out["var_a"].is_not_null().any()
+    first = int(out["corr_a_b"].is_not_null().arg_max())
+    assert 0 < first < 6000 and out["corr_a_b"][first:].is_not_null().all()
+    # the correlation reverts to the stream's level, about 0.5
+    assert abs(float(out["corr_a_b"][first:].mean()) - 0.5) < 0.1
+
+
 @pytest.mark.parametrize("asymmetric", [False, True])
 def test_a_start_reports_only_a_recursion_its_rows_identify(asymmetric):
     """The start waits on the evidence, not on a count of rows: on series of

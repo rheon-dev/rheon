@@ -839,7 +839,6 @@ pub fn dcc_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DccCfg, String> 
         warm_span: warm_span.as_ref().map(Span::value),
         min_weight: spec.min_periods_or_default(),
         max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
-        adaptive_start: warm_rows.is_none() && warm_span.is_none(),
     };
     // A margin's refusal names the margins' parameters as the spec spells
     // them.

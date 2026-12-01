@@ -69,18 +69,27 @@ model that only the new build has is listed as an addition and passes.
   `dcc.corr_*`, `dcc.loglik`, `dcc.var_*`, `dcc.withheld_reason`,
   `dcc.coef`.
 
-- **`realized`'s jump flag keeps its size from the first rows; neither
-  model's products straddle a session's edge; a centered kernel term keeps
+- **`dcc`'s start reads one gate whatever `warm_rows` says; a margin with
+  no variance process standardizes by its constant variance** (PLAN 584,
+  M4). Every start is held to the sandwich localization the default start
+  read; `warm_rows` and `warm_span` only place the first try. A series
+  whose margin finds no variance process on all the rows its cap holds is
+  read over the root of its mean square before the row, its variance still
+  null, so its pairs report: one such series silenced every pair. If that
+  margin later finds its process, the stage starts afresh. A try reads
+  its buffer in place; a learned row factors `R` once. Moves:
+  `dcc.corr_*`, `dcc.loglik`, `dcc.coef`, `dcc.withheld_reason`.
+
+- **`realized`'s jump flag keeps its size from the first rows; a
+  session's edge drops both models' lags; a centered kernel term keeps
   its digits** (PLAN 584, M4). `lm_jump` reads `√(2/π)·lm` against
   Student's t of `2m/(π²/4 + π − 3)` degrees of freedom, `m` Kish's count
-  of the products behind `σ`, at the paper's per-row level: on 400 quiet
-  returns it flagged one stream in four or five, now about one in a
-  hundred. A session's edge or a capped gap drops the returns the next
-  products, `K`-step returns and lags reach back to, and Lee and Mykland's
-  ring; sums stay. A centered kernel sum is read in double-double with
-  each product's rounding (relative error 4e-4 to 0 at a mean of `10⁶ σ`).
-  Moves: `realized.lm_jump_*`, `realized.*` after a session,
-  `power_variation.*`.
+  of the products behind `σ`: 400 quiet returns were flagged one stream in
+  four or five, now one in a hundred. A session's edge or capped gap drops
+  the returns the next products, `K`-step returns and lags reach to; sums
+  stay. A centered kernel sum is read in double-double with each product's
+  rounding (off by 4e-4 at a mean of `10⁶ σ`, now exact). Moves:
+  `realized.*`, `power_variation.*`.
 
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
@@ -946,19 +955,16 @@ model that only the new build has is listed as an addition and passes.
   (`16 k² + 64` and `24 k² + 72` given), the margins' 168 a series, and
   each start's buffer until it is fitted (`8 (k + 2)` bytes a row of the
   correlation's, 16 a row a series of the margins'), held to
-  `max_state_bytes` (256 KB, eight series at the default starts; at most 64
-  MiB). Against the batch quasi-likelihood fit written from the definition
+  `max_state_bytes` (256 KB; at most 64 MiB). Against the batch quasi-likelihood fit written from the definition
   and maximized by scipy, on 50 simulated
   series of each of six forms at 10,000 rows, every parameter was within two
   of its standard errors on all 50 (largest gap 1.17 SE under normal
   innovations, 1.95 under t(5)). The start reports only a recursion its rows
   identify, by the condition and no count of rows: its fit is withheld
-  (`withheld_reason` `not_identified`) until the likelihood-ratio statistic
-  against constant correlation, at Kish's count, reaches χ² at 0.999 (13.8
-  for DCC, 16.3 for ADCC) with the information positive definite, and is
-  stepped from only at its optimum (the projected Newton step's predicted
-  gain at most 1e-6 nats); a start that fails keeps its buffer and tries
-  on twice its rows, then on the latest the cap holds. Cost (arm64, one
+  (`not_identified`) until its likelihood ratio against constant
+  correlation reaches χ² at 0.999, and is stepped from only at its
+  optimum; a start that fails keeps its buffer and tries on twice its
+  rows, then on the latest the cap holds. Cost (arm64, one
   thread, best of three runs of 200,000 rows): 0.4 µs a learned row at two
   and three series, 1.0 to 1.3 µs at five, 5.0 to 6.5 µs at ten, half that
   given, 1.7 µs at three with GARCH margins; no allocation.
@@ -2963,21 +2969,13 @@ model that only the new build has is listed as an addition and passes.
   `ccipca` do not move. Moves: `pca.pc*`, `pca.withheld_reason`.
 
 - **`dcc`'s start judges `Q̄` by its conditioning and waits on its evidence
-  with no count of tries** (Fable's W13 review, A1 to A3). The "`Q̄`
-  positive definite" gate was a Cholesky pivot `> 0`, so a `Q̄` short of
-  rank (fewer rows than series, two series the same) was passed or refused
-  by the rounding of an exact 0: at `warm_rows = 1` four series once
-  started on two rows, and eight never on the 1, 2 and 4 rows they were
-  tried at. It now refuses a condition number past `1 / (k ε)` (measured:
-  at least 4.2 times that short of rank, at most `5·10⁻⁴` of it at `k`
-  rows). A try that does not start keeps its buffer, which grows to what
-  `max_state_bytes` holds and then keeps the latest rows, each try on rows
-  the last did not see; it was dropped after two doublings, so at
-  `warm_rows = 100` a stream identified at 1,000 rows was never looked at
-  past 400. A fit short of its optimum is withheld rather than stepped from
-  once the doublings ran out, and the wait after it is `below_warm_rows`
-  rather than the earlier try's `not_identified`. Where a start fires
-  earlier, later or not at all moves every output of the rows around it.
+  with no count of tries** (Fable's W13 review, A1 to A3). `Q̄` was passed
+  or refused by a Cholesky pivot `> 0`, the rounding of an exact 0 when
+  short of rank; it now refuses a condition number past `1 / (k ε)`. A try
+  that does not start keeps its buffer, up to what `max_state_bytes`
+  holds, then its latest rows; it was dropped after two doublings. A fit
+  short of its optimum is never stepped from, and waits as
+  `below_warm_rows`.
   Moves: `dcc.corr_*`, `dcc.loglik`, `dcc.coef`, `dcc.withheld_reason`.
 
 - **`garch`'s start waits on its evidence with no count of tries, and

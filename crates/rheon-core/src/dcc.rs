@@ -7,8 +7,19 @@
 //! GARCH margin (the `garch` model's, one per target, its start and
 //! estimator unchanged), and its standardized residual `z_{i,t} = e_{i,t}
 //! /√s_{i,t}` is read with the variance of the row before the row is
-//! learned. With `margins` absent the targets are taken as standardized
-//! residuals already, for margins fitted elsewhere.
+//! learned. A margin whose start does not tell a variance process from a
+//! constant variance on every row its cap holds ([`Garch::no_effect`], its
+//! buffer at its bound, so more rows add no evidence a try can hold) is a
+//! constant-variance margin: the likelihood ratio that does not reject
+//! says that model is adequate, and it is identified, so its `z` is the
+//! return over the root of the
+//! weighted mean of the series' squared returns before the row, and its
+//! variance is still reported as withheld. When such a margin later finds
+//! its process, the stage starts afresh from that row, its start included,
+//! so no fit or step reads a series standardized two ways; while every
+//! margin finds its process before its first usable row, nothing changes. With `margins` absent the
+//! targets are taken as standardized residuals already, for margins fitted
+//! elsewhere.
 //!
 //! **The recursion**, with `n_t = z_t ⊙ 1[z_t < 0]` (the negative parts):
 //!
@@ -75,15 +86,16 @@
 //! positive definite past its rounding (fewer rows than series, a series
 //! constant over them, or two the same: `dcc::mat::definite`) is withheld
 //! too, and so is one whose learned parameters' Kish count is not above
-//! `k`. Its parameters must be localized: each asymptotic standard error at
-//! Kish's count at most `1 / (2 Φ⁻¹(0.9995)) ≈ 0.152` (`a`, `b`, and `δ g`
-//! for ADCC), the shock feedback `a + δ g` above 0, and the distance `1 −
-//! P` of the persistence from 1 told from 0 (`SE(P)/(1 − P) ≤ 2`). The
-//! default start, with neither `warm_rows` nor `warm_span` given, reads the
-//! same quantities from the Bollerslev-Wooldridge sandwich, the errors
-//! within half that bound and the feedback's relative error within `1 /
-//! Φ⁻¹(0.95)`, so heavy-tailed innovations wait for the rows their larger
-//! score variance needs. A fit that
+//! `k`. Its parameters must be localized, read from the conservative
+//! Bollerslev-Wooldridge sandwich `max(G⁻¹, G⁻¹ J G⁻¹)` at Kish's count,
+//! so heavy-tailed innovations, whose scores vary more than the
+//! information says, wait for the rows they need: each standard error
+//! within half of `1 / (2 Φ⁻¹(0.9995)) ≈ 0.152` on its unit domain (`a`,
+//! `b`, and `δ g` for ADCC), the shock feedback `a + δ g` told from 0
+//! one-sided at 95% (its relative error within `1 / Φ⁻¹(0.95)`), and the
+//! distance `1 − P` of the persistence from 1 within twice its error of 0
+//! (`SE(P)/(1 − P) ≤ 2`). One gate for every start: `warm_rows` and
+//! `warm_span` only place the first try. A fit that
 //! passes but is not at its optimum, the gain its projected Newton step
 //! predicts over `10⁻⁶` nats (the Newton decrement inside the set), is not
 //! stepped from either. A try that does not start keeps its
@@ -115,16 +127,17 @@
 //! was. The decay acts on the clock: on the targets, the weight and the
 //! estimator's gain. A row of weight 0, or with any series' residual
 //! absent, does not step the recursion, the targets or the estimate; it
-//! decays the weights by its clock step. `weight_sum` is the weight
-//! learned before the row and before its own decay (hard rule 8); the
-//! margins keep their own.
+//! decays the weights by its clock step. `weight_sum` is every row's weight
+//! before the row and before its own decay (hard rule 8), a row with an
+//! absent series' included; the margins keep their own.
 //!
 //! **State**, in bytes: the stage's `8 ((2 + s) k² + e (p k² + p²) + p) +
 //! 48`, `s` 1 for the asymmetric model, `p` its parameters (2 or 3), `e`
 //! 1 when they are estimated: `32 k² + 96` for DCC and `48 k² + 144` for
 //! ADCC, estimated, `16 k² + 64` and `24 k² + 72` given; the start's buffer,
 //! `8 (k + 2)` a row until it is fitted, at most what `max_state_bytes`
-//! holds beside the rest; 32 of the model's; and the
+//! holds beside the rest; 32 of the model's, and with margins `17 k` for
+//! each series' constant-variance null; and the
 //! margins' (`garch`'s state, 168 a series for `garch` with normal
 //! innovations, with its own start's buffer of 16 bytes a row a series
 //! until it is fitted). The margins' start comes before the stage's, so the
@@ -156,10 +169,10 @@ pub const DCC_WARM_ROWS: usize = 64;
 
 /// Default initial batch size for the correlation stage of `n_targets`
 /// series when neither `warm_rows` nor `warm_span` is given:
-/// `max(64, next_power_of_two(2 * n_targets))`, ensuring `n_kish > k` for
-/// a strictly positive definite `Q̄` on the first try while doubling cleanly
-/// (`n0, 2 n0, 4 n0, …`) until LR, soundness and Fisher-SE localization
-/// pass, bounded by `max_state_bytes`.
+/// `max(64, next_power_of_two(2 * n_targets))`, so the first try has more
+/// rows than series, as a positive definite `Q̄` needs; each later try is
+/// on twice the rows (`n0, 2 n0, 4 n0, …`) while `max_state_bytes` holds
+/// them. It only places the tries: the checks of the module docs decide.
 pub fn default_dcc_warm_rows(n_targets: usize, _asymmetric: bool) -> usize {
     DCC_WARM_ROWS.max((2 * n_targets.max(2)).next_power_of_two())
 }
@@ -195,15 +208,6 @@ pub struct DccCfg {
     /// `None` is 256 KB.
     #[serde(default)]
     pub max_state_bytes: Option<u64>,
-    /// Whether the stage's start uses the tighter adaptive RPEM handoff
-    /// Bollerslev-Wooldridge SE gate (set when neither `warm_rows` nor
-    /// `warm_span` was explicitly given). Omitted on wire when `false`.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub adaptive_start: bool,
-}
-
-fn is_false(v: &bool) -> bool {
-    !*v
 }
 
 impl DccCfg {
@@ -249,6 +253,16 @@ impl DccCfg {
         8 * ((2 + s) * k * k + e * (p * k * k + p * p) + p) + 48
     }
 
+    /// The model's own bytes beside the stage's and the margins': 32, and
+    /// with margins each series' constant-variance null, `17 k`.
+    pub fn own_bytes(&self) -> u64 {
+        32 + if self.margins.is_some() {
+            17 * self.n_targets as u64
+        } else {
+            0
+        }
+    }
+
     /// The bytes one buffered row of the stage's start holds: `8 (k + 2)`.
     pub fn row_bytes(&self) -> u64 {
         8 * (self.n_targets as u64 + 2)
@@ -260,7 +274,11 @@ impl DccCfg {
             n_targets: self.n_targets,
             horizons: Vec::new(),
             min_weight: 0.0,
-            max_state_bytes: Some(self.cap().saturating_sub(self.stage_bytes() + 32).max(1)),
+            max_state_bytes: Some(
+                self.cap()
+                    .saturating_sub(self.stage_bytes() + self.own_bytes())
+                    .max(1),
+            ),
             ..m.clone()
         })
     }
@@ -270,7 +288,7 @@ impl DccCfg {
     /// stage's buffer; a span's buffers count no rows, which are checked as
     /// they come.
     pub fn peak_bytes(&self) -> u64 {
-        let fixed = self.stage_bytes() + 32;
+        let fixed = self.stage_bytes() + self.own_bytes();
         let stage_rows = if self.warm_span.is_some() {
             0
         } else {
@@ -495,6 +513,18 @@ fn nan() -> f64 {
     f64::NAN
 }
 
+/// What a row's report left in the thread's [`rows::Work`] for the stage's
+/// `Q` and the row's `z`, for the step that follows it on the same row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Read {
+    /// Nothing of this row's: the step reads `Q` itself.
+    None,
+    /// `Q` gave no correlation.
+    Failed,
+    /// `R`'s factor and inverse, and `u = R⁻¹ z`.
+    Quad,
+}
+
 thread_local! {
     /// The margins' report and the row's residuals and variances, read on
     /// the row and dropped.
@@ -517,6 +547,20 @@ pub struct Dcc {
     heavy: Option<(usize, f64)>,
     /// That has been said.
     told: bool,
+    /// With margins, each series' constant-variance null: the weighted mean
+    /// of its squared returns and their weight, over every row it was
+    /// learned on. A margin whose start found no variance process
+    /// standardizes by it. Empty without margins; last, and not written
+    /// empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    null_e2: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    null_w: Vec<f64>,
+    /// Which series the stage has read by that null: when such a margin
+    /// finds its process, the stage starts afresh, so no fit or step reads
+    /// a series standardized two ways.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    nulled: Vec<bool>,
 }
 
 impl Dcc {
@@ -536,6 +580,21 @@ impl Dcc {
             warning: None,
             heavy: None,
             told: false,
+            null_e2: if cfg.margins.is_some() {
+                vec![0.0; cfg.n_targets]
+            } else {
+                Vec::new()
+            },
+            null_w: if cfg.margins.is_some() {
+                vec![0.0; cfg.n_targets]
+            } else {
+                Vec::new()
+            },
+            nulled: if cfg.margins.is_some() {
+                vec![false; cfg.n_targets]
+            } else {
+                Vec::new()
+            },
             cfg,
         })
     }
@@ -544,7 +603,8 @@ impl Dcc {
         &self.cfg
     }
 
-    /// The weight learned before the next row (hard rule 8).
+    /// Every row's weight before the next row (hard rule 8), a row with an
+    /// absent series' included.
     pub fn n_eff(&self) -> f64 {
         self.w_sum
     }
@@ -669,7 +729,7 @@ impl Dcc {
     /// The bytes the state holds as it stands.
     pub fn bytes(&self) -> u64 {
         let m = self.margins.as_ref().map_or(0, Garch::bytes);
-        m + self.cfg.stage_bytes() + 32 + 8 * self.stage.buffer.len() as u64
+        m + self.cfg.stage_bytes() + self.cfg.own_bytes() + 8 * self.stage.buffer.len() as u64
     }
 
     fn held_cap(&mut self) -> HeldCap<'_> {
@@ -703,10 +763,15 @@ impl Dcc {
         let k = self.cfg.n_targets;
         vars.clear();
         zs.clear();
-        if self.margins.is_some() {
+        if let Some(g) = &self.margins {
             for j in 0..k {
                 vars.push(m.pred.get(2 * j).copied().unwrap_or(f64::NAN));
-                zs.push(m.pred.get(2 * j + 1).copied().unwrap_or(f64::NAN));
+                let z = m.pred.get(2 * j + 1).copied().unwrap_or(f64::NAN);
+                zs.push(if z.is_finite() {
+                    z
+                } else {
+                    self.null_z(g, j, y)
+                });
             }
         } else {
             vars.resize(k, f64::NAN);
@@ -719,8 +784,72 @@ impl Dcc {
         }
     }
 
-    /// The row's report, from the state before it is learned.
-    fn report(&self, vars: &[f64], zs: &[f64], out: &mut Step) {
+    /// Series `j`'s residual standardized by its constant-variance null,
+    /// where its margin's start found no variance process on every row its
+    /// cap holds: the return over the root of the mean of the squared
+    /// returns before it. A likelihood ratio that does not reject, at all
+    /// the evidence a try can hold, says the constant variance is adequate,
+    /// and that model is identified and computed. A margin still growing
+    /// its buffer has evidence to come, and is waited for. Not a number
+    /// otherwise.
+    fn null_z(&self, g: &Garch, j: usize, y: Option<&[Option<f64>]>) -> f64 {
+        let v = self.null_e2.get(j).copied().unwrap_or(0.0);
+        match y.and_then(|y| y.get(j).copied().flatten()) {
+            Some(e) if g.no_effect_at_bound(j) && v > 0.0 && v.is_finite() => e / v.sqrt(),
+            _ => f64::NAN,
+        }
+    }
+
+    /// Each series' constant-variance null after a learned row of weight
+    /// `w`: the weighted mean of the squared returns, on the rows the
+    /// margins learn (a return present, a weight above 0).
+    fn learn_nulls(&mut self, y: &[Option<f64>], w: f64) {
+        for (j, v) in y.iter().enumerate().take(self.null_e2.len()) {
+            if let Some(e) = v.filter(|e| e.is_finite()) {
+                let big = self.null_w[j] + w;
+                let next = self.null_e2[j] + (w / big) * (e * e - self.null_e2[j]);
+                if next.is_finite() {
+                    self.null_w[j] = big;
+                    self.null_e2[j] = next;
+                }
+            }
+        }
+    }
+
+    /// Before a learned row of residuals `zs`: where a series the stage has
+    /// read by its constant-variance null is now read by its own margin's
+    /// process, the stage starts afresh from this row, its buffer and any
+    /// start (its tries, rows let go and repairs still counted), so no fit
+    /// or step reads a series standardized two ways; then each series this
+    /// row reads by its null is marked. While every margin reads its own
+    /// process from its first usable row, nothing is marked and nothing
+    /// changes.
+    fn hold_one_way(&mut self, k: usize) {
+        let Some(g) = &self.margins else { return };
+        if self.nulled.is_empty() {
+            return;
+        }
+        if (0..k).any(|j| self.nulled[j] && !g.no_effect_at_bound(j)) {
+            let s = &self.stage;
+            let (refits, dropped, repairs) = (s.refits, s.dropped, s.repairs);
+            self.stage = Stage::new(&self.cfg);
+            self.stage.refits = refits;
+            self.stage.dropped = dropped;
+            self.stage.repairs = repairs;
+            self.nulled.fill(false);
+        }
+        for j in 0..k {
+            if g.no_effect_at_bound(j) {
+                self.nulled[j] = true;
+            }
+        }
+    }
+
+    /// The row's report, from the state before it is learned. Says what
+    /// it left in the thread's [`rows::Work`] for the stage's `Q` and the
+    /// row's `z`, so the step that follows on the same row reads them
+    /// rather than factoring and inverting `R` again ([`Read`]).
+    fn report(&self, vars: &[f64], zs: &[f64], out: &mut Step) -> Read {
         let k = self.cfg.n_targets;
         out.pred.clear();
         out.pred.resize(self.cfg.n_outputs(), f64::NAN);
@@ -728,7 +857,7 @@ impl Dcc {
         out.extra = None;
         let open = self.w_sum >= self.cfg.min_weight;
         if !open {
-            return;
+            return Read::None;
         }
         let mut at = 0;
         if self.margins.is_some() {
@@ -738,11 +867,11 @@ impl Dcc {
             at = k;
         }
         if !self.stage.started {
-            return;
+            return Read::None;
         }
         crate::scratch::with_borrow_mut(&WORK, |w| {
             let Some(ld) = read(&self.stage.q, k, w) else {
-                return;
+                return Read::Failed;
             };
             for i in 0..k {
                 for j in (i + 1)..k {
@@ -753,8 +882,11 @@ impl Dcc {
             if zs.iter().all(|z| z.is_finite()) {
                 let qf = quad(zs, k, w);
                 out.pred[at] = -0.5 * (k as f64 * libm::log(2.0 * std::f64::consts::PI) + ld + qf);
+                Read::Quad
+            } else {
+                Read::None
             }
-        });
+        })
     }
 
     /// The row read with no learning: `y` where the residuals are known.
@@ -775,11 +907,11 @@ impl Dcc {
     /// The row `z` of weight `w` into the stage: buffered before the start,
     /// stepped after it. `f` is the decay factor of the row's clock step,
     /// `now` its stamp under a start of a span.
-    fn learn(&mut self, z: &[f64], w: f64, f: f64, now: Option<Stamp>) {
+    fn learn(&mut self, z: &[f64], w: f64, f: f64, now: Option<Stamp>, read: Read) {
         let fr = self.stage.pending * f;
         self.stage.pending = 1.0;
         if self.stage.started {
-            self.step_stage(z, w, fr);
+            self.step_stage(z, w, fr, read);
             return;
         }
         let stride = self.cfg.n_targets + 2;
@@ -826,16 +958,29 @@ impl Dcc {
     }
 
     /// The start: the targets, the fit and the replay (the module docs).
+    /// The try reads the buffer where it is, its ring put back in order
+    /// first (oldest at the front), so it holds no copy of its rows beside
+    /// the weights decayed to the last; a try that does not start keeps the
+    /// buffer so ordered.
     fn start(&mut self) {
+        let stride = self.cfg.n_targets + 2;
+        let mut buf = std::mem::take(&mut self.stage.buffer);
+        buf.rotate_left(self.stage.head * stride);
+        self.stage.head = 0;
+        if let Err(withheld) = self.try_start(&buf) {
+            self.stage.buffer = buf;
+            self.wait(withheld);
+        }
+    }
+
+    /// A try on the buffered rows `buf`, in order: `Err(withheld)` where it
+    /// does not start ([`Self::wait`]'s argument).
+    fn try_start(&mut self, buf: &[f64]) -> Result<(), bool> {
         let (k, p) = (self.cfg.n_targets, self.cfg.n_params());
         let kk = k * k;
         let stride = k + 2;
-        let mut buf = self.stage.buffer.clone();
-        buf.rotate_left(self.stage.head * stride);
         let n = buf.len() / stride;
-        let z: Vec<f64> = (0..n)
-            .flat_map(|t| buf[t * stride..t * stride + k].iter().copied())
-            .collect();
+        let z = |t: usize| &buf[t * stride..t * stride + k];
         // Each row's weight decayed to the last row, and the targets by the
         // recursion the stage runs after the start.
         let mut wts = vec![0.0; n];
@@ -853,8 +998,7 @@ impl Dcc {
             let (w, f) = (buf[t * stride + k], buf[t * stride + k + 1]);
             big_w = f * big_w + w;
             let r = w / big_w;
-            let zt = &z[t * k..(t + 1) * k];
-            update_targets(&mut qbar, &mut nbar, zt, r, k);
+            update_targets(&mut qbar, &mut nbar, z(t), r, k);
         }
         let (w_sum_d, w2_sum_d) = wts.iter().fold((0.0, 0.0), |(a, b), &w| (a + w, b + w * w));
         let n_kish = if w2_sum_d > 0.0 {
@@ -869,13 +1013,13 @@ impl Dcc {
             // rows, or two the same: no correlation to identify yet, and a
             // shortage of rows that clearing the buffer cannot cure, so it is
             // kept while the cap holds it doubled
-            return self.wait(true);
+            return Err(true);
         }
         let mut work = Vec::new();
         let dlt = if self.cfg.asymmetric {
             match delta(&qbar, &nbar, k, &mut work) {
                 Some(d) => d,
-                None => return self.wait(true),
+                None => return Err(true),
             }
         } else {
             0.0
@@ -885,7 +1029,8 @@ impl Dcc {
             Some(given) => project(given, &identity(p), &c, PERSISTENCE_CAP),
             None => {
                 let rows = fit::Rows {
-                    z: &z,
+                    z: buf,
+                    stride,
                     w: &wts,
                     k,
                     qbar: &qbar,
@@ -893,22 +1038,17 @@ impl Dcc {
                 };
                 let got = crate::scratch::with_borrow_mut(&WORK, |w| fit::fit(&rows, p, dlt, w));
                 let Some(got) = got else {
-                    return self.wait(true);
+                    return Err(true);
                 };
                 self.stage.lr = got.lr;
                 if !got.identified() {
-                    return self.wait(true);
+                    return Err(true);
                 }
                 if !got.sound() {
-                    return self.wait(false);
+                    return Err(false);
                 }
-                let se_ok = if self.cfg.adaptive_start {
-                    got.adaptive_se_identified()
-                } else {
-                    got.se_identified()
-                };
-                if !se_ok {
-                    return self.wait(true);
+                if !got.se_identified() {
+                    return Err(true);
                 }
                 self.stage.sound = true;
                 got.theta
@@ -921,13 +1061,13 @@ impl Dcc {
         let mut dq = if est { vec![0.0; p * kk] } else { Vec::new() };
         let mut h = if est { vec![0.0; p * p] } else { Vec::new() };
         crate::scratch::with_borrow_mut(&WORK, |w| {
-            for t in 0..n {
-                let zt = &z[t * k..(t + 1) * k];
+            for (t, &wt) in wts.iter().enumerate() {
+                let zt = z(t);
                 if est && read(&q, k, w).is_some() {
                     quad(zt, k, w);
                     score_info(&q, &dq, k, p, w);
                     for (hi, wi) in h.iter_mut().zip(&w.info) {
-                        *hi += wts[t] * wi;
+                        *hi += wt * wi;
                     }
                 }
                 advance(&theta, &qbar, &nbar, zt, k, &mut q, &mut dq);
@@ -953,6 +1093,7 @@ impl Dcc {
         }
         s.w = big_w;
         s.started = true;
+        Ok(())
     }
 
     /// A try that did not start: the buffer is kept, and the next try
@@ -968,15 +1109,22 @@ impl Dcc {
         s.since = 0;
     }
 
-    /// One learned row after the start (the module docs' step).
-    fn step_stage(&mut self, z: &[f64], w: f64, f: f64) {
+    /// One learned row after the start (the module docs' step). `done` is
+    /// what the row's report left in the thread's scratch for this `Q` and
+    /// `z`: the same factor, inverse and `R⁻¹z` to the bit, so they are not
+    /// formed again.
+    fn step_stage(&mut self, z: &[f64], w: f64, f: f64, done: Read) {
         let (k, p) = (self.cfg.n_targets, self.cfg.n_params());
         let est = self.cfg.estimates();
         let s = &mut self.stage;
         let big_w = f * s.w + w;
         let r = w / big_w;
         crate::scratch::with_borrow_mut(&WORK, |wk| {
-            let read_ok = read(&s.q, k, wk).is_some();
+            let read_ok = match done {
+                Read::Quad => true,
+                Read::Failed => false,
+                Read::None => read(&s.q, k, wk).is_some(),
+            };
             // the candidate, on the stack: a learned row allocates nothing
             // while the set holds it
             let mut from = [0.0; 3];
@@ -985,7 +1133,9 @@ impl Dcc {
                 None => from[..p].copy_from_slice(&s.theta),
             }
             if est && read_ok {
-                quad(z, k, wk);
+                if done != Read::Quad {
+                    quad(z, k, wk);
+                }
                 score_info(&s.q, &s.dq, k, p, wk);
                 for (hi, wi) in s.h.iter_mut().zip(&wk.info) {
                     *hi += r * (wi - *hi);
@@ -1089,7 +1239,10 @@ impl OnlineModel for Dcc {
             && let Some(g_total) = g.span_cap_check(&[], y, weight)
             && g_total > g.cfg().cap()
         {
-            let with = g_total + self.cfg.stage_bytes() + 32 + 8 * self.stage.buffer.len() as u64;
+            let with = g_total
+                + self.cfg.stage_bytes()
+                + self.cfg.own_bytes()
+                + 8 * self.stage.buffer.len() as u64;
             let cap = self.cfg.cap();
             // Record the overrun even if the margin's own cap bound it first.
             if self.held_cap().admit(with, cap) {
@@ -1106,7 +1259,10 @@ impl OnlineModel for Dcc {
                     None => y.len() >= k && y[..k].iter().all(|v| v.is_some_and(f64::is_finite)),
                     Some(g) => {
                         let m = g.predict_with(&[], y, 0.0);
-                        (0..k).all(|j| m.pred.get(2 * j + 1).is_some_and(|v| v.is_finite()))
+                        (0..k).all(|j| {
+                            m.pred.get(2 * j + 1).is_some_and(|v| v.is_finite())
+                                || self.null_z(g, j, Some(y)).is_finite()
+                        })
                     }
                 };
                 if usable && !self.held_cap().admit(with, cap) {
@@ -1125,12 +1281,17 @@ impl OnlineModel for Dcc {
                 g.take_state_warning();
             }
             self.residuals(m, Some(y), vars, zs);
-            self.report(vars, zs, out);
+            let done = self.report(vars, zs, out);
             out.n_eff = self.w_sum;
             self.w_sum = f * self.w_sum + if learns { weight } else { 0.0 };
             let usable = zs.len() == k && zs.iter().all(|v| v.is_finite());
+            if learns {
+                self.learn_nulls(y, weight);
+            }
             if learns && usable {
-                self.learn(zs, weight, f, now);
+                self.hold_one_way(k);
+                let done = if self.stage.started { done } else { Read::None };
+                self.learn(zs, weight, f, now, done);
             } else {
                 self.stage.pending *= f;
             }
@@ -1194,7 +1355,22 @@ impl OnlineModel for Dcc {
             ModelState::Dcc(m) => {
                 let m = (**m).clone();
                 crate::model::check_cfg("dcc", m.cfg.validate())?;
-                if !m.stage.has_shape(&m.cfg) || m.margins.is_some() != m.cfg.margins.is_some() {
+                let nulls = if m.cfg.margins.is_some() {
+                    m.cfg.n_targets
+                } else {
+                    0
+                };
+                let nulls_ok = m.null_e2.len() == nulls
+                    && m.null_w.len() == nulls
+                    && m.nulled.len() == nulls
+                    && m.null_e2
+                        .iter()
+                        .chain(&m.null_w)
+                        .all(|v| v.is_finite() && *v >= 0.0);
+                if !m.stage.has_shape(&m.cfg)
+                    || m.margins.is_some() != m.cfg.margins.is_some()
+                    || !nulls_ok
+                {
                     return Err(crate::model::damaged(
                         "dcc",
                         "its running sums have the wrong shape",

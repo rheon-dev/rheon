@@ -674,9 +674,8 @@ fn dcc_warm_span_is_atomic() {
         warm_span: Some(1e9),
         min_weight: 0.0,
         max_state_bytes: None,
-        adaptive_start: false,
     };
-    let cap = base.stage_bytes() + 32 + 3 * base.row_bytes();
+    let cap = base.stage_bytes() + base.own_bytes() + 3 * base.row_bytes();
     let mut m = Dcc::new(DccCfg {
         max_state_bytes: Some(cap),
         ..base
@@ -730,11 +729,10 @@ fn dcc_warm_span_is_atomic() {
         warm_span: Some(1e9),
         min_weight: 0.0,
         max_state_bytes: None,
-        adaptive_start: false,
     };
     let g_base = Garch::state_bytes(&margin, 0);
     let g_per = Garch::series_bytes(&margin, 1) - Garch::series_bytes(&margin, 0);
-    let cap_m = stage_fixed.stage_bytes() + 32 + g_base + 5 * g_per;
+    let cap_m = stage_fixed.stage_bytes() + stage_fixed.own_bytes() + g_base + 5 * g_per;
     let mut mm = Dcc::new(DccCfg {
         max_state_bytes: Some(cap_m),
         ..stage_fixed
@@ -802,7 +800,6 @@ fn dcc_warm_span_is_atomic() {
         warm_span: Some(1e9),
         min_weight: 0.0,
         max_state_bytes: None,
-        adaptive_start: false,
     };
     // Margins buffer 100 rows during startup, then drop to 0 once started; give
     // enough cap for margin startup, then check stage breach once stage reaches cap.

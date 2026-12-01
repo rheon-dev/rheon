@@ -870,6 +870,18 @@ impl Garch {
         self.series.iter().any(|s| s.no_effect())
     }
 
+    /// Whether target `j`'s series waits at its buffer's bound because its
+    /// start's fit did not identify its variance process
+    /// ([`Self::no_effect`], one target's): its test has read every row its
+    /// cap holds (rows have left the buffer), so more rows add no evidence
+    /// a try can hold, and the constant variance it does not reject is the
+    /// model its rows support.
+    pub fn no_effect_at_bound(&self, j: usize) -> bool {
+        self.series
+            .get(j)
+            .is_some_and(|s| s.no_effect() && s.dropped > 0)
+    }
+
     /// Target `j`'s Student-t degrees of freedom `ν` as they stand, where
     /// its innovations are a t or a skewed t and its start has been
     /// fitted; `None` otherwise. Read without forming

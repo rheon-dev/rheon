@@ -4575,6 +4575,29 @@ pub fn all() -> Vec<Case> {
             // buffering
             CASE_DCC_MARGINS_BEFORE
         ),
+        // Margins on series with no variance process, a cap whose margins'
+        // buffers reach their bound: each series read by its
+        // constant-variance null (review 584, M4-7), the stage buffering
+        // those rows, the nulls' means, weights and marks all written.
+        case!(
+            "dcc_margins_null",
+            "Dcc",
+            Dcc,
+            Dcc::new(DccCfg {
+                margins: Some(GarchCfg {
+                    horizons: Vec::new(),
+                    warm_rows: 50,
+                    ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
+                }),
+                warm_rows: 300,
+                max_state_bytes: Some(12_000),
+                ..dcc_cfg(2, false, None)
+            })
+            .unwrap(),
+            0,
+            Targets::Correlated(2, false, true),
+            600
+        ),
         // A start over a span of the clock, saved within it: its first
         // stamp and the summed clock.
         case!(
@@ -5130,7 +5153,6 @@ pub fn all() -> Vec<Case> {
                 }),
                 warm_rows: default_dcc_warm_rows(2, false),
                 // the correlation's start as the default spec builds it too
-                adaptive_start: true,
                 ..dcc_cfg(2, false, None)
             })
             .unwrap(),
@@ -5948,7 +5970,6 @@ fn dcc_cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
         warm_span: None,
         min_weight: 0.0,
         max_state_bytes: None,
-        adaptive_start: false,
     }
 }
 

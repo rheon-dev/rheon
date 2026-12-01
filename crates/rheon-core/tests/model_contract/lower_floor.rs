@@ -969,7 +969,6 @@ fn dcc_cfg() -> DccCfg {
         warm_span: None,
         min_weight: 0.0,
         max_state_bytes: None,
-        adaptive_start: false,
     }
 }
 

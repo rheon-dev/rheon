@@ -4937,7 +4937,15 @@ Use `dcc` on a few return series whose correlations change with time, and
 rise after joint falls, when you want each pair's correlation forecast
 before the row arrives: a portfolio's risk, a hedge ratio, a pair's spread.
 Each series is standardized by its own GARCH(1,1) margin, as `garch` would
-fit it. The margins' start doubles adaptively from 64 rows by default and reports no
+fit it. A series whose margin's start finds no variance process on all
+the rows its cap holds, its likelihood ratio against a constant variance
+under its cut once its buffer is at its bound (a pegged rate, a monthly
+series), is a constant-variance margin: its residual is
+the return over the root of the mean of its squared returns before the row,
+and its own variance stays null, so the other pairs still report. If that
+margin later finds its process, the correlation starts afresh from that
+row, its start and all, so no fit or step reads a series standardized two
+ways; while every margin finds its process, nothing changes. The margins' start doubles adaptively from 64 rows by default and reports no
 variance. The correlation's start then doubles from
 `max(64, next_power_of_two(2 k))` rows and reports no correlation. After them,
 every row reports each series' variance, each pair's correlation and the row's
@@ -5014,37 +5022,43 @@ positive definite `Q̄`: a series constant over the rows, or two the same,
 are withheld. `Q̄` is judged by its conditioning,
 a condition number past `1 / (k ε)` refused, because a `Q̄` short of rank
 has an exact 0 eigenvalue that the factor computes with rounding of either
-sign. For learned parameters, the start also requires Kish effective sample size
-strictly above `k` and a positive-definite Fisher information matrix. The fit
+sign. With `alpha` and `beta` given that is all it needs: the recursion
+runs from that `Q̄`, and the running mean corrects it row by row. Learned
+parameters are fitted on the buffer and stepped from, so the start also
+requires the rows' evidence: Kish's effective count of them strictly above
+`k`, and a positive definite information matrix. The fit
 is withheld unless its likelihood-ratio statistic against constant correlation
 (`α = β = 0`, and `γ = 0`) at Kish's count reaches χ² at 0.999: 13.8 for DCC's
 two restrictions and 16.3 for ADCC's three. A passing fit is stepped from only
 at its optimum, with projected Newton gain at most `10⁻⁶` nats (including
-optima on a bound). Every parameter must also be localized inside `[0, 1)` at
-`α = 0.001`: the expected Fisher standard errors of `alpha`, `beta` (and `δ γ` for
-ADCC) at Kish's count must each be at most `1 / (2 √χ²₁(0.999)) ≈ 0.152`.
-Shock feedback `α + δ γ > 0` and positive intercept separation
-`SE(ln(1 − P)) ≤ 2` must also hold. When neither `warm_rows` nor `warm_span` is given (the adaptive doubling
-default), the handoff uses conservative Bollerslev–Wooldridge QML sandwich
-standard errors (`max(H_kish⁻¹, H_kish⁻¹ J_kish H_kish⁻¹)`). Heavy-tailed
-innovations then wait for the extra rows their larger score variance requires,
-with `max_se ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076`,
-`SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608`, and `SE(ln(1 − P)) ≤ 2`. A start
+optima on a bound). Its parameters must be localized, read from the
+conservative Bollerslev–Wooldridge sandwich standard errors at Kish's count
+(`max(H⁻¹, H⁻¹ J H⁻¹)`, `J` the outer product of the rows' scores), so
+heavy-tailed innovations, whose scores vary more than the information says,
+wait for the rows they need: `alpha`, `beta` (and `δ γ` for ADCC) each
+within `1 / (4 √χ²₁(0.999)) ≈ 0.076` on their unit domain, the shock
+feedback `α + δ γ` told from 0 one-sided at 95% (`SE(ln(α + δ γ)) ≤ 1 /
+Φ⁻¹(0.95) ≈ 0.608`), and `SE(ln(1 − P)) ≤ 2`. The cut on the parameters is
+half the `α = 0.001` one a parameter's own estimate is read at, since the
+start is the point the recursion steps from: at that cut `garch`'s starts
+came on half the rows and its online estimate stayed two to seven times as
+far from the batch fit. The same checks decide every start: `warm_rows` and
+`warm_span` only place the first try. A start
 that fails any check keeps its rows and fits again once as many new rows
 have come as it held: twice its rows while `max_state_bytes` holds them,
 then the latest rows the cap holds, the oldest leaving as each new one
 comes. No count of tries ends the wait, and nothing is cleared, which could
 not cure a shortage of rows. While a fit is withheld, `withheld_reason`
 reads `not_identified`; while it is short of its optimum alone, the start's
-own warm-up, `below_warm_rows`. With `alpha` and `beta` given there is nothing to
-identify, and the start waits only for a positive definite `Q̄`. Under a decay the evidence a buffer holds stops growing: its rows'
+own warm-up, `below_warm_rows`. Under a decay the evidence a buffer holds stops growing: its rows'
 weights are decayed to the last, so Kish's count of them is at most about
 `(1 + λ)/(1 − λ)`, 289 at a half-life of 100 rows. Give a half-life several
 times the rows that tell the recursion from a constant correlation.
 
 The state is `32 k² + 96` bytes for DCC and `48 k² + 144` for the
 asymmetric model, learned (`16 k² + 64` and `24 k² + 72` given), for `k`
-series, and the margins' 168 bytes a series. Each start's buffer adds its
+series, and the margins' 168 bytes a series and 17 for its
+constant-variance null. Each start's buffer adds its
 own until it is fitted: 16 bytes a row a series for the margins', `8 (k +
 2)` a row for the correlation's, which a start that waits grows up to what
 `max_state_bytes` holds. A row
@@ -5126,10 +5140,10 @@ For correlations measured another way:
 
 **It agrees with the batch fit to first order.** It is the recursive
 prediction-error method: with the gain `1/W` and a batch start, its
-estimate agrees with the batch fit of the same rows to first order. No
-Python library fits DCC, so the batch fit it was held to is Engle's
-definition written out, its targets the sample means, maximized by scipy's
-SLSQP, with the second stage's sandwich standard errors. It was run on 50
+estimate agrees with the batch fit of the same rows to first order. The
+batch fit it was held to is Engle's definition written out, its targets
+the sample means, maximized by scipy's SLSQP, with the second stage's
+sandwich standard errors. It was run on 50
 simulated series of 10,000 rows for each of six forms: two and three
 series, DCC and the asymmetric model, normal and Student-t(5) innovations.
 On every form every parameter was within two of those standard errors on
