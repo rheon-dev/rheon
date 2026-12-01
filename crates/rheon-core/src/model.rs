@@ -671,12 +671,15 @@ fn usable_targets(y: &[Option<f64>]) -> Vec<Option<f64>> {
 /// every slot and in every number of its `extra`, and its `n_eff`.
 fn reports_nothing(mut s: Step) -> Step {
     s.pred.fill(f64::NAN);
+    // Every variant by name, so a new one is filled here or fails to build
+    // (review 584 M22-7: `Huber`'s scale passed through a wildcard).
     match s.extra.as_mut() {
         Some(Extra::Lasso { lam_selected }) => lam_selected.fill(f64::NAN),
+        Some(Extra::Huber { scale }) => scale.fill(f64::NAN),
         Some(Extra::VectorAr { values }) | Some(Extra::Kalman { values }) => values.fill(f64::NAN),
         Some(Extra::Krls { n_atoms }) => *n_atoms = f64::NAN,
         Some(Extra::EwRidge { pred_std }) => pred_std.fill(f64::NAN),
-        _ => {}
+        None => {}
     }
     s
 }

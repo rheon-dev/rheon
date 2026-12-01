@@ -39,6 +39,7 @@ fn same_bits(a: &Step, b: &Step) -> bool {
         (Some(Extra::VectorAr { values: u }), Some(Extra::VectorAr { values: v })) => same(u, v),
         (Some(Extra::Kalman { values: u }), Some(Extra::Kalman { values: v })) => same(u, v),
         (Some(Extra::Krls { n_atoms: u }), Some(Extra::Krls { n_atoms: v })) => same_number(*u, *v),
+        (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v })) => same(u, v),
         (u, v) => u == v,
     };
     a.pred.len() == b.pred.len()
@@ -176,6 +177,10 @@ fn reports_nothing(s: &Step) -> bool {
                 values.iter().all(|v| v.is_nan())
             }
             Some(Extra::Krls { n_atoms }) => n_atoms.is_nan(),
+            Some(Extra::Huber { scale }) => scale.iter().all(|v| v.is_nan()),
+            Some(Extra::EwRidge { pred_std }) => pred_std.iter().all(|v| v.is_nan()),
+            // `Extra` is non-exhaustive outside the crate: every variant
+            // today is named above (review 584 M22-7), and a new one fails.
             Some(_) => false,
         }
 }
@@ -860,4 +865,23 @@ fn pa_predict_is_the_step() {
 #[test]
 fn holt_predict_is_the_step() {
     predict_is_the_step_without_the_step(|| Holt::new(holt_cfg()).unwrap(), 2, false);
+}
+
+/// The two variants of `extra` no probe stepped with an unusable feature
+/// (review 584 M22-7): `huber` with its scale emitted, and `ewridge` with
+/// its evidence's predictive spread, each report nothing on such a row,
+/// their `extra` included.
+#[test]
+fn the_emitted_scale_and_the_evidence_spread_report_nothing_on_an_unusable_row() {
+    let huber = RobustCfg {
+        emit_scale: true,
+        ..robust_cfg(ROBUST_LOSSES[0])
+    };
+    unusable_values_are_refused(&move || Robust::new(huber.clone()).unwrap(), 2, false, "huber");
+    let ev = EwRidgeCfg {
+        evidence: Some(EvidenceCfg::default()),
+        ridge: vec![0.0],
+        ..ewridge_cfg()
+    };
+    unusable_values_are_refused(&move || EwRidge::new(ev.clone()).unwrap(), 2, false, "ewridge");
 }

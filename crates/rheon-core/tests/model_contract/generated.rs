@@ -462,6 +462,9 @@ mod generated {
                 same_slice(u, v)
             }
             (Some(Extra::Krls { n_atoms: u }), Some(Extra::Krls { n_atoms: v })) => same(u, v),
+            (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v })) => {
+                same_slice(u, v)
+            }
             _ => false,
         };
         a.pred.len() == b.pred.len()
