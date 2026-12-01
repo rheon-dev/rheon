@@ -1984,7 +1984,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
         return fields;
     }
     // dist_fit predicts no target's value: per target, the fit's `loc` and
-    // `scale`, the t's `df` (the skewed t's `df` and `lambda`), a quantile `q_<level>` per level, a lower-tail
+    // `scale`, the family's shape fields, a quantile `q_<level>` per level, a lower-tail
     // shortfall `es_<level>` per level, the row's `pit` and `log_score`,
     // then why the target reports nothing, all read before the row is
     // learned (`DistFitRows`); then `n_eff`. No `coef`.
@@ -2003,6 +2003,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             Some("t") => rheon_core::DistFamily::StudentT,
             Some("skewt") => rheon_core::DistFamily::SkewT,
             Some("ged") => rheon_core::DistFamily::Ged,
+            Some("johnsonsu") => rheon_core::DistFamily::JohnsonSu,
             _ => rheon_core::DistFamily::Normal,
         };
         let reasons: Vec<String> = crate::stream::dist_withheld(core_family)
@@ -2013,8 +2014,20 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             rheon_core::DistFamily::StudentT => 1,
             rheon_core::DistFamily::SkewT => 2,
             rheon_core::DistFamily::Ged => 1,
+            rheon_core::DistFamily::JohnsonSu => 2,
             _ => 0,
         };
+        // The shape fields after `scale_<t>`: the t's tail `df_<t>`, the
+        // skewed t's `df_<t>` and `lambda_<t>`, the GED's `nu_<t>`, Johnson's
+        // SU's `gamma_<t>` and `delta_<t>`.
+        let shape_names: &[&str] = match core_family {
+            rheon_core::DistFamily::StudentT => &["df"],
+            rheon_core::DistFamily::SkewT => &["df", "lambda"],
+            rheon_core::DistFamily::Ged => &["nu"],
+            rheon_core::DistFamily::JohnsonSu => &["gamma", "delta"],
+            _ => &[],
+        };
+        debug_assert_eq!(shape_names.len(), shape);
         let n_slots = 5 + shape + qs.len() + es.len();
         let mut fields = Vec::new();
         for (mi, (suffix, d)) in decays.iter().enumerate() {
@@ -2029,17 +2042,8 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                 };
                 fields.push(stat("loc", "loc", 0));
                 fields.push(stat("scale", "scale", 1));
-                if shape > 0 {
-                    // The GED's shape is `nu_<t>`; the t's tail is `df_<t>`.
-                    let stem = if core_family == rheon_core::DistFamily::Ged {
-                        "nu"
-                    } else {
-                        "df"
-                    };
-                    fields.push(stat(stem, stem, 2));
-                }
-                if shape > 1 {
-                    fields.push(stat("lambda", "lambda", 3));
+                for (k, stem) in shape_names.iter().enumerate() {
+                    fields.push(stat(stem, stem, 2 + k));
                 }
                 let levels = qs
                     .iter()

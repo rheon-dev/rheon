@@ -325,3 +325,113 @@ fn the_ged_family_recovers_its_fit_and_reports_its_shape() {
     assert_eq!(per, 4 + 1 + 3 + 1);
     assert!(step.pred[2].is_finite() && step.pred[2] > 0.0);
 }
+
+/// A seeded uniform on (0, 1), for the families' draws by their quantile.
+fn uniforms(n: usize, seed: u64) -> Vec<f64> {
+    let mut s = seed;
+    (0..n)
+        .map(|_| {
+            s = s
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        })
+        .collect()
+}
+
+fn jsu_cfg(decay: Decay) -> DistFitCfg {
+    DistFitCfg {
+        n_targets: 1,
+        family: DistFamily::JohnsonSu,
+        decay,
+        min_weight: 0.0,
+        quantiles: vec![0.05, 0.5, 0.95],
+        es_levels: vec![0.05],
+        floc: None,
+    }
+}
+
+/// Johnson's SU, one target, no decay: a random sample is recovered, its
+/// shape reported in the two shape slots, and every slot is the closed form
+/// at the fit.
+#[test]
+fn the_johnson_su_family_recovers_its_fit_and_reports_its_shape() {
+    let truth = [1.0, libm::log(2.0), 0.5, libm::log(1.5)];
+    let mut m = DistFit::new(jsu_cfg(Decay::Halflife(f64::INFINITY))).unwrap();
+    for u in uniforms(6_000, 11) {
+        m.step(&[], &[Some(johnson_su::ppf(u, &truth))], 1.0, 1.0);
+    }
+    let (loc, scale) = m.params(0);
+    let (gam, del) = m.johnson_su_shape(0).expect("started");
+    assert!((loc - 1.0).abs() < 0.15, "ξ {loc}");
+    assert!((scale / 2.0 - 1.0).abs() < 0.1, "λ {scale}");
+    assert!((gam - 0.5).abs() < 0.15, "γ {gam}");
+    assert!((del / 1.5 - 1.0).abs() < 0.1, "δ {del}");
+    assert_eq!(m.withheld(0), None);
+    let step = m.predict_with(&[], &[Some(0.3)], 1.0);
+    let th = [loc, scale.ln(), gam, del.ln()];
+    assert_eq!(m.cfg().slots(), 4 + 2 + 3 + 1);
+    assert_eq!(step.pred[2], gam);
+    assert_eq!(step.pred[3], del);
+    assert_eq!(step.pred[4], johnson_su::ppf(0.05, &th));
+    assert_eq!(step.pred[7], johnson_su::lower_es(0.05, &th));
+    assert_eq!(step.pred[8], johnson_su::cdf(0.3, &th));
+    assert_eq!(step.pred[9], johnson_su::log_density(0.3, &th));
+}
+
+/// Under a half-life of 500, the scale four times and the location three
+/// further on from row 3,000: the fit reports before the change, and after
+/// it, while it moves to the new regime, it is withheld as not converged on
+/// most of the next 200 rows.
+#[test]
+fn a_regime_change_under_decay_withholds_the_johnson_su_fit() {
+    let before = [1.0, libm::log(2.0), 0.5, libm::log(1.5)];
+    let after = [4.0, libm::log(8.0), 0.5, libm::log(1.5)];
+    let mut m = DistFit::new(jsu_cfg(Decay::Halflife(500.0))).unwrap();
+    let us = uniforms(3_200, 5);
+    let mut reasons = Vec::new();
+    for (i, u) in us.iter().enumerate() {
+        let th = if i < 3_000 { &before } else { &after };
+        reasons.push(m.withheld(0));
+        m.step(&[], &[Some(johnson_su::ppf(*u, th))], 1.0, 1.0);
+    }
+    assert_eq!(reasons[2_999], None, "reported before the change");
+    let withheld = reasons[3_000..]
+        .iter()
+        .filter(|r| **r == Some(DistWithheld::NotConverged))
+        .count();
+    assert!(
+        withheld > 100,
+        "withheld on {withheld} of 200 rows after the change"
+    );
+}
+
+/// A row of weight 0 on no clock delta changes nothing in a started fit.
+#[test]
+fn a_zero_weight_row_leaves_the_johnson_su_fit_as_it_was() {
+    let truth = [1.0, libm::log(2.0), 0.5, libm::log(1.5)];
+    let mut m = DistFit::new(jsu_cfg(Decay::Halflife(200.0))).unwrap();
+    for u in uniforms(500, 3) {
+        m.step(&[], &[Some(johnson_su::ppf(u, &truth))], 1.0, 1.0);
+    }
+    let before = m.clone();
+    m.step(&[], &[Some(9.0)], 0.0, 0.0);
+    assert_eq!(m, before);
+}
+
+/// Decay ages the fit's weight: after a gap the target's weight is the
+/// decayed one and the trusted share decays with it, so the status is
+/// unchanged by the gap alone.
+#[test]
+fn a_gap_decays_the_johnson_su_weights_together() {
+    let truth = [1.0, libm::log(2.0), 0.5, libm::log(1.5)];
+    let mut m = DistFit::new(jsu_cfg(Decay::Halflife(200.0))).unwrap();
+    for u in uniforms(2_000, 9) {
+        m.step(&[], &[Some(johnson_su::ppf(u, &truth))], 1.0, 1.0);
+    }
+    let reason = m.withheld(0);
+    let w = m.fit[0].n_eff();
+    m.step(&[], &[None], 200.0, 1.0);
+    assert!((m.fit[0].n_eff() / w - 0.5).abs() < 1e-12);
+    assert_eq!(m.withheld(0), reason);
+}

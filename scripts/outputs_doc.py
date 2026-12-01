@@ -94,18 +94,24 @@ MEANING: dict[str, str] = {
     "loc_<t>": "the location of the distribution fitted to `<t>`, from the rows before this one",
     "scale_<t>": (
         "the scale of that fit: the normal's standard deviation, the t's scale as "
-        "`scipy.stats.t` has it, or the skewed t's standard deviation"
+        "`scipy.stats.t` has it, the skewed t's standard deviation, or scipy's scale "
+        "for the generalized error distribution and Johnson's SU"
     ),
     "df_<t>": (
         'the degrees of freedom of the t or skewed t fitted to `<t>` (`family="t"` or '
         '`"skewt"` only)'
     ),
     "lambda_<t>": 'the skew of the skewed t fitted to `<t>` (`family="skewt"` only)',
+    "nu_<t>": (
+        'the shape of the generalized error distribution fitted to `<t>` (`family="ged"` only)'
+    ),
+    "gamma_<t>": 'the skew of Johnson\'s SU fitted to `<t>` (`family="johnsonsu"` only)',
+    "delta_<t>": 'the tail of Johnson\'s SU fitted to `<t>` (`family="johnsonsu"` only)',
     "pit_<t>": "the fit's distribution function at the row's own `<t>`",
     "log_score_<t>": "the log of the fit's density at the row's own `<t>`",
     "withheld_reason_<t>": (
         "why `<t>`'s fit reports nothing on this row: `no_weight`, `min_weight` or "
-        '`degenerate_variance` (a scale of 0); under `family="t"` or `"skewt"`, '
+        "`degenerate_variance` (a scale of 0); under every family but the normal, "
         "`not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`"
     ),
     "smoothed_coef": (
@@ -377,6 +383,9 @@ ALSO_NULL: dict[str, str] = {
     "scale_<t>": "where `loc_<t>` is",
     "df_<t>": "where `q<level>_<t>` is",
     "lambda_<t>": "where `q<level>_<t>` is",
+    "nu_<t>": "where `q<level>_<t>` is",
+    "gamma_<t>": "where `q<level>_<t>` is",
+    "delta_<t>": "where `q<level>_<t>` is",
     "pit_<t>": "where `q<level>_<t>` is, and where `<t>` is",
     "log_score_<t>": "where `q<level>_<t>` is, and where `<t>` is",
     "withheld_reason_<t>": "where `<t>`'s fit reports, and while withheld",
@@ -1183,6 +1192,9 @@ def stem(
             "scale",
             "df",
             "lambda",
+            "nu",
+            "gamma",
+            "delta",
             "pit",
             "log_score",
             "withheld_reason",

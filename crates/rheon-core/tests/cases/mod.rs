@@ -5501,6 +5501,18 @@ pub fn all() -> Vec<Case> {
             Targets::JoiningFrom(2, 50),
             60
         ),
+        // PLAN 558: Johnson's SU, the first target started (its four
+        // parameters, the expected information at them, the anchor and the
+        // trusted sums), the second joined late and still on its moments.
+        case!(
+            "dist_fit_johnsonsu",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_jsu_cfg(None)).unwrap(),
+            0,
+            Targets::JoiningFrom(2, 50),
+            60
+        ),
         case!(
             "dist_fit_skewt",
             "DistFit",
@@ -5595,6 +5607,14 @@ fn dist_fit_t_cfg(floc: Option<f64>) -> DistFitCfg {
 fn dist_fit_ged_cfg(floc: Option<f64>) -> DistFitCfg {
     DistFitCfg {
         family: DistFamily::Ged,
+        decay: Decay::Halflife(200.0),
+        ..dist_fit_cfg(floc)
+    }
+}
+
+fn dist_fit_jsu_cfg(floc: Option<f64>) -> DistFitCfg {
+    DistFitCfg {
+        family: DistFamily::JohnsonSu,
         decay: Decay::Halflife(200.0),
         ..dist_fit_cfg(floc)
     }

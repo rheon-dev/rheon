@@ -1796,7 +1796,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 299] = [
+    const FORMS: [(&str, &[&str]); 306] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2581,6 +2581,36 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             &["model", "DistFit", "ged", "0", "fit", "w_t"],
         ),
         ("dist_fit_ged", &["model", "DistFit", "ged", "1", "w2"]),
+        // PLAN 558: Johnson's SU: a started target's fit, its information,
+        // anchor and trusted sums; a late target's moments.
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "info"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "0", "fit", "w_t"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "1", "c4"],
+        ),
     ];
     // Capped Hoeffding tree fixtures hold at least one cap-deactivated leaf.
     {

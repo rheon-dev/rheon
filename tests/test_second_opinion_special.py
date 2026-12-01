@@ -313,3 +313,23 @@ class TestSpecialFunctionsAreScipys:
             got = self._call("ln_beta", a, b, 0)[3][0]
             assert abs(Decimal(got) - want) <= Decimal(4 * np.finfo(float).eps) * max(1, abs(want))
         assert worst <= 20.0  # measured 17.6, at I_x(0.3, 150)'s complement
+
+    def test_the_scaled_bessel_functions_are_mpmaths(self) -> None:
+        """``K₀(x) eˣ`` and ``K₁(x) eˣ``, the normal inverse Gaussian's density
+        and scores, against mpmath's ``besselk`` at 50 digits over ``x`` from
+        10⁻⁶ to 10⁴, both sides of the series' switch to the continued
+        fraction at 2 included; scipy's ``k0e`` and ``k1e`` are the second
+        opinion."""
+        import mpmath as mp
+        from scipy import special as sc
+
+        x = np.concatenate([np.geomspace(1e-6, 1e4, 400), [2.0 - 1e-12, 2.0, 2.0 + 1e-12]])
+        with mp.workdps(50):
+            k0 = np.array([float(mp.besselk(0, v) * mp.exp(v)) for v in x])
+            k1 = np.array([float(mp.besselk(1, v) * mp.exp(v)) for v in x])
+        _, _, xx, got0 = self._call("bessel_k0e", 0, 0, x)
+        _, _, _, got1 = self._call("bessel_k1e", 0, 0, x)
+        assert self._worst(got0, k0) <= 8.0
+        assert self._worst(got1, k1) <= 8.0
+        assert self._worst(got0, sc.k0e(xx)) <= 16.0
+        assert self._worst(got1, sc.k1e(xx)) <= 16.0

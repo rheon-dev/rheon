@@ -2212,8 +2212,10 @@ pub enum ModelKind {
     #[serde(rename = "dist_fit")]
     DistFit {
         /// The family: `"normal"`, the default; `"t"`, Student's t, which
-        /// adds `df_<t>` after `scale_<t>`; or `"skewt"`, Hansen's skewed t,
-        /// which adds `df_<t>` and `lambda_<t>`.
+        /// adds `df_<t>` after `scale_<t>`; `"skewt"`, Hansen's skewed t,
+        /// which adds `df_<t>` and `lambda_<t>`; `"ged"`, the generalized
+        /// error distribution, which adds `nu_<t>`; or `"johnsonsu"`,
+        /// Johnson's SU, which adds `gamma_<t>` and `delta_<t>`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         family: Option<String>,
         /// The levels of the reported quantiles, each in `(0, 1)`. Absent is

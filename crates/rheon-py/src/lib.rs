@@ -1638,11 +1638,14 @@ fn special_function(name: &str, a: Vec<f64>, b: Vec<f64>, x: Vec<f64>) -> PyResu
         "norm_cdf" => |_, _, x| sp::norm_cdf(x),
         "ndtri" => |_, _, x| sp::ndtri(x),
         "norm_ppf" => |_, _, x| sp::norm_ppf(x),
+        "bessel_k0e" => |_, _, x| sp::bessel_k0e(x),
+        "bessel_k1e" => |_, _, x| sp::bessel_k1e(x),
         _ => {
             return Err(PyValueError::new_err(format!(
                 "special_function: there is no special function {name:?}. Give one of ln_gamma, \
                  digamma, trigamma, ln_beta, gamma_p, gamma_q, gamma_p_inv, gamma_q_inv, \
-                 beta_inc, beta_inc_c, beta_inc_inv, norm_cdf, ndtri or norm_ppf."
+                 beta_inc, beta_inc_c, beta_inc_inv, norm_cdf, ndtri, norm_ppf, bessel_k0e or \
+                 bessel_k1e."
             )));
         }
     };

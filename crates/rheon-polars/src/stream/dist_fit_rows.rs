@@ -8,8 +8,9 @@
 use rheon_core::{DistFit, DistFitCfg, DistWithheld, OnlineModel, State, StateError, Step};
 
 /// The reasons a `withheld_reason_<t>` field takes, in the order of the
-/// codes the slot carries: the normal's are the first three, and the t and
-/// the skewed t add the last two.
+/// codes the slot carries: the normal's are the first three, and every
+/// family fitted by likelihood (the t, the skewed t, the GED, Johnson's SU)
+/// adds the last two.
 pub const DIST_WITHHELD: [&str; 5] = [
     "no_weight",
     "min_weight",
@@ -19,12 +20,14 @@ pub const DIST_WITHHELD: [&str; 5] = [
 ];
 
 /// The reasons a family's `withheld_reason_<t>` takes: [`DIST_WITHHELD`]'s
-/// first three under the normal, all five under the t and the skewed t.
+/// first three under the normal, all five under the families fitted by
+/// likelihood.
 pub fn dist_withheld(family: rheon_core::DistFamily) -> &'static [&'static str] {
     match family {
         rheon_core::DistFamily::StudentT
         | rheon_core::DistFamily::SkewT
-        | rheon_core::DistFamily::Ged => &DIST_WITHHELD,
+        | rheon_core::DistFamily::Ged
+        | rheon_core::DistFamily::JohnsonSu => &DIST_WITHHELD,
         _ => &DIST_WITHHELD[..3],
     }
 }

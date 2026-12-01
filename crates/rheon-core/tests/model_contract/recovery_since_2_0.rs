@@ -81,6 +81,17 @@ fn dist_fit_recovers_from_bounded_extremes() {
 }
 
 #[test]
+fn dist_fit_johnsonsu_recovers_from_bounded_extremes() {
+    stays_finite_over(&bounded_script(3), || {
+        DistFit::new(DistFitCfg {
+            family: DistFamily::JohnsonSu,
+            ..dist_fit_cfg()
+        })
+        .unwrap()
+    });
+}
+
+#[test]
 fn pca_recovers_from_bounded_extremes() {
     recovers_from_bounded_extremes(
         || StreamPca::new(pca_cfg()).unwrap(),

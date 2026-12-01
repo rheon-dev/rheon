@@ -17,7 +17,7 @@ def dist_fit(
     name: str,
     *,
     targets: TargetList,
-    family: Literal["normal", "t", "skewt", "ged"] = "normal",
+    family: Literal["normal", "t", "skewt", "ged", "johnsonsu"] = "normal",
     quantiles: list[float] | None = None,
     es_levels: list[float] | None = None,
     floc: float | None = None,
@@ -32,7 +32,8 @@ def dist_fit(
     row was. Each target is fitted on its own, by weighted maximum
     likelihood over its rows, the older rows weighing less by the decay:
     the normal; Student's t where the tails are heavier than the normal's;
-    or Hansen's skewed t where they are heavier and unequal too. Every
+    Hansen's skewed t or Johnson's SU where they are heavier and unequal
+    too; or the generalized error distribution, whose tails may be lighter. Every
     value a row reports is read from the fit before the row is learned, so
     each is a forecast of that row.
 
@@ -67,7 +68,11 @@ def dist_fit(
         with ``loc`` the mean, ``scale`` scipy's ``scale`` (the density's, not
         the standard deviation) and ``nu_<t>`` its shape (``nu = 2`` the normal,
         ``nu = 1`` the Laplace), fitted by the same guarded Fisher scoring as
-        the t.
+        the t; or ``"johnsonsu"``, Johnson's SU as ``scipy.stats.johnsonsu``
+        has it, with ``loc`` and ``scale`` scipy's (not the mean and standard
+        deviation), ``gamma_<t>`` its skew (scipy's ``a``; 0 symmetric, above 0
+        a longer left tail) and ``delta_<t>`` its tail (scipy's ``b``, between
+        0.25 and 100; the larger, the nearer the normal).
     ``quantiles``
         The levels of the quantiles to report, each above 0 and below 1,
         such as ``[0.05, 0.95]`` for a 90% band. Default none.
@@ -100,6 +105,12 @@ def dist_fit(
     ``lambda_<t>``
         Under ``family="skewt"`` only, per target, after ``df_<t>``: the
         fit's skew, between -0.99 and 0.99; null where ``df_<t>`` is.
+    ``nu_<t>``
+        Under ``family="ged"`` only, per target: the fit's shape, between
+        0.55 and 200; null while the shape cannot be told from the normal's.
+    ``gamma_<t>``, ``delta_<t>``
+        Under ``family="johnsonsu"`` only, per target: the fit's skew and
+        tail; null while the shape cannot be told from the normal's.
     ``q<level>_<t>``
         Per target and level of ``quantiles``, the quantile at that level,
         as ``q0.05_y``.
@@ -115,11 +126,12 @@ def dist_fit(
         to nothing), ``min_weight`` (under the floor) or
         ``degenerate_variance`` (every value learned was the same, or equal
         to ``floc``, so the scale is 0), each of which nulls every field.
-        Under ``family="t"``, ``"skewt"`` or ``"ged"``, two more: ``not_converged``
+        Under every family but the normal, two more: ``not_converged``
         (the fit has not started, or is further from the maximum of its
         likelihood than noise alone would put it), which nulls every field,
-        and ``shape_unidentified`` (the tail, and under ``"skewt"`` the skew
-        with it, cannot yet be told from the normal's), which nulls every
+        and ``shape_unidentified`` (the tail, and under ``"skewt"`` and
+        ``"johnsonsu"`` the skew with it, cannot yet be told from the
+        normal's), which nulls every
         field but ``loc_<t>`` and ``scale_<t>``. Null where the target reports, and on a row the
         shared gates withhold (``withheld_reason``).
     ``weight_sum``
@@ -132,8 +144,8 @@ def dist_fit(
 
     As every builder does (:mod:`rheon.spec`); ``TypeError`` for
     ``features``, which this model does not take; and ``ValueError`` naming
-    the problem for a ``family`` other than ``"normal"``, ``"t"``, ``"skewt"``
-    or ``"ged"``, a level of
+    the problem for a ``family`` other than ``"normal"``, ``"t"``, ``"skewt"``,
+    ``"ged"`` or ``"johnsonsu"``, a level of
     ``quantiles`` or ``es_levels`` not above 0 and below 1, and a ``floc``
     that is not finite.
 
@@ -279,6 +291,38 @@ def dist_fit(
     10% of rows at ``lambda = 0.95``, 26% at 0.98 and 32% at 0.99. At 0 it was
     under 1%. Those rows report no fit; ``withheld_reason_<t>`` says so.
 
+    Under ``family="johnsonsu"``, with ``z = (y - loc) / scale`` and ``u = γ
+    + δ asinh(z)``, a standard normal under the model, the log density is
+
+    .. code-block:: text
+
+        log f(y) = ln δ - ln scale - ½ ln(1 + z²) - ½ u² - ½ ln 2π
+
+    and the fit is the maximum of ``Σ ω_i log f(y_i)`` over ``θ = (loc, ln
+    scale, γ, ln δ)``, ``δ`` between 0.25 and 100, taken one row at a time as
+    the t's, by Fisher scoring in the metric of the expected information at
+    the fit before the row. That information has no closed form; it is the
+    mean outer product of the scores over ``u``, by the trapezoidal rule on
+    ``[-9, 9]`` at a step of ``min(½, δ/2)``, whose error falls as ``exp(-π²
+    δ / step)``. It starts at ``γ₀ = 0``, ``δ₀ = 2`` (an excess kurtosis of
+    1.5) with the normal's mean and variance, ``loc₀`` the weighted mean and
+    ``scale₀ = √(2c / (e^{2/δ₀²} - 1))``, on the first row whose moments pin
+    ``ln scale`` to a standard error of 1/4 with the shape held. From the
+    fit, with ``Φ`` the standard normal's distribution function, all
+    closed:
+
+    .. code-block:: text
+
+        q_p    = loc + scale sinh((Φ⁻¹(p) - γ) / δ)
+        pit    = Φ(γ + δ asinh(z))
+        es_α   = loc + scale e^{1/(2δ²)} [e^{-γ/δ} Φ(a - 1/δ) - e^{γ/δ} Φ(a + 1/δ)] / (2α)
+        a      = Φ⁻¹(α)
+        log_score = log f(y)
+
+    On a stream the normal fits, the likelihood is flat along the ridge to
+    the normal at ``δ → ∞``, and the tail drifts slowly along it; the rows
+    it drifts on are ``not_converged``.
+
     .. rubric:: Example
 
     This code fits a normal to a series of mean 5 and standard deviation 2,
@@ -332,6 +376,10 @@ def dist_fit(
     ``θ`` (3), and the convergence check's gradient (3) and curvature (6),
     another 120 bytes. Under ``family="skewt"``, 21 more, the same with
     ``θ`` and the gradient of 4 and the curvature of 10: another 168 bytes.
+    Under ``family="johnsonsu"``, 34 more: the sum of its squared weights,
+    its third and fourth moments, ``θ`` (4), the expected information at it
+    (10), and the convergence check's anchor (4), trusted gradient (4),
+    curvature (10) and weight: another 272 bytes.
 
     **The t's checks.** Its fit reports once it is near the maximum of the
     whole weighted likelihood. Beside the fit it keeps, for every row
@@ -362,6 +410,22 @@ def dist_fit(
     statistic's law is ``½χ²₁ + ½χ²₂`` (Self and Liang, 1987), whose 95%
     quantile that is. A skew the test finds with a normal tail reports
     ``df`` as infinity.
+
+    **Johnson's SU's checks** are the trusted-share decrement: the
+    convergence check above, taken only over the rows learned since the fit
+    last moved far by its information's measure (twice the Kullback-Leibler
+    divergence per row between the two fits above 0.2), whose gradient is
+    carried to the current fit by their curvature; the fit is converged
+    while those rows hold at least half the weight and their mean gradient,
+    scaled to the whole weight, is under the same bound. Its shape is
+    identified by the score test of the normal: the normal is the family's
+    limit at ``δ → ∞``, not a point of its parameters, so no Wald test on
+    ``θ`` has it for its null. With ``S`` the weighted skewness and ``K`` the
+    weighted excess kurtosis of the target, and ``n = W² / Σω²``, the
+    statistic ``n (S²/6 + max(K, 0)²/24)`` (Jarque and Bera, 1980, one-sided
+    in the kurtosis, which the family does not take below the normal's) has
+    the law ``½χ²₁ + ½χ²₂`` under the normal, whose 95% quantile, 5.1384, it
+    must pass.
     """
     model: dict[str, Any] = {
         "type": "dist_fit",

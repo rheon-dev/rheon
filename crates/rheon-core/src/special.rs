@@ -5,12 +5,15 @@
 //! - [`betainc`] (regularized incomplete beta `I_x(a, b)`) and [`student_t_sf`],
 //! - [`gammainc`] / [`gammaincc`] (regularized incomplete gamma `P(a, x)` /
 //!   `Q(a, x)`) and [`chi2_sf`],
+//! - [`bessel_k01e`] (the scaled modified Bessel functions `K₀ eˣ`, `K₁ eˣ`),
 //! - [`cm_eb_bound`] and [`cm_eb_chunk`] (the conjugate-mixture empirical
 //!   Bernstein uniform boundary of Howard, Ramdas, McAuliffe and Sekhon 2021).
 
+mod bessel;
 mod beta;
 mod gamma;
 
+pub use bessel::{bessel_k0e, bessel_k01e, bessel_k1e};
 pub use beta::{beta_inc_c, beta_inc_inv, betainc, ln_beta};
 pub use gamma::{
     digamma, gamma_p_inv, gamma_q_inv, gammainc, gammaincc, ln_gamma, ln_gamma_1p, trigamma,

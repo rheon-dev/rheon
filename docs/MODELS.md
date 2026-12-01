@@ -4848,7 +4848,36 @@ while the weight its fit has learned since its anchor is at least half the total
 A regime change under decay therefore withholds the fit (`not_converged`) until
 the new regime carries that weight. A shape at the normal's value is
 `shape_unidentified`: `loc` and `scale` report, and `nu_<t>` does not.
-The guard is in `docs/records/GED-GUARD.md`.
+
+#### Johnson's SU
+
+`family="johnsonsu"` fits Johnson's SU (`scipy.stats.johnsonsu`), a normal
+`u` pushed through a sinh: with `z = (y − loc)/scale`,
+
+```
+u = γ + δ asinh(z) ~ N(0, 1),    f(y) = δ / (scale √(2π) √(1 + z²)) · exp(−u²/2)
+```
+
+`loc` and `scale` are scipy's, `gamma_<t>` is the skew `γ` (0 symmetric,
+above 0 a longer left tail) and `delta_<t>` the tail `δ`, from 0.25 to 100:
+the larger, the nearer the normal, which is the family's limit at `δ → ∞`.
+Skew and tail are separate, and every quantile and shortfall is closed:
+`q_p = loc + scale sinh((Φ⁻¹(p) − γ)/δ)`.
+
+The fit is the GED's: Fisher scoring a row at a time, in the metric of the
+expected information, which here is a quadrature over `u`. It starts at
+`δ = 2`, no skew, with the normal's mean and variance. It waits until the
+scale is pinned to a standard error of 1/4. It reports while the rows learned since
+the fit last moved far hold half the weight and their gradient is within
+sampling noise of 0. The normal is not a point of the family, so the shape is
+identified by the score test of the normal instead of a Wald test. The
+target's weighted skewness `S` and excess kurtosis `K` at the Kish size `n`
+give `n (S²/6 + max(K, 0)²/24)` (Jarque and Bera 1980, one-sided in the
+kurtosis). The shape is identified while it passes 5.1384, its 95% quantile
+under the normal. On a
+stream the normal fits, the likelihood is flat along the ridge toward `δ →
+∞` and the tail drifts slowly along it; the rows it drifts on are
+`not_converged`, and `family="normal"` is the fit to read.
 
 ### `dcc` — how do the correlations move from row to row?
 
