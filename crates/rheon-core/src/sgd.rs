@@ -1070,6 +1070,10 @@ pub struct Sgd {
     /// the row and put back, so that a row allocates nothing for it.
     #[serde(skip)]
     taught: Vec<Option<(f64, f64)>>,
+    /// Under `average`, which targets stepped this row, for the average's
+    /// fold after the targets' loop; held here as `taught` is.
+    #[serde(skip)]
+    avg_taught: Vec<bool>,
     /// Under a refit over a span of the clock (task 538): the model's place
     /// on the clock and the buffers' cap, each written only when it holds
     /// something, last.
@@ -1361,6 +1365,7 @@ impl TryFrom<SgdV3> for Sgd {
             pbuf: crate::constraint::Scratch::default(),
             learned: Vec::new(),
             taught: Vec::new(),
+            avg_taught: Vec::new(),
             place,
             over,
             warned,
@@ -1458,6 +1463,7 @@ impl Sgd {
             pbuf: crate::constraint::Scratch::default(),
             learned: Vec::new(),
             taught: Vec::new(),
+            avg_taught: Vec::new(),
             cfg,
         })
     }
@@ -1931,271 +1937,6 @@ impl Sgd {
                 }),
             }
         }
-    }
-
-    /// Exact span refit bytes added by this row, computed read-only only when
-    /// the fast upper bound exceeds the cap.
-    #[cold]
-    #[allow(clippy::too_many_arguments)]
-    fn span_row_delta(
-        &self,
-        x: &[f64],
-        y: &[Option<f64>],
-        weight: f64,
-        lam: f64,
-        lam_scale: f64,
-        per: u64,
-    ) -> u64 {
-        let m = self.cfg.n_targets;
-        let off = usize::from(self.cfg.fit_intercept);
-        let held = self.warmup.switched();
-        let (admit, floor) = self.warmup.read(weight);
-        let n = self.cfg.n_features;
-        let mut zbuf = Vec::new();
-        let mut mbuf = Vec::new();
-        let mut sbuf = Vec::new();
-        if let Some(sc) = &self.scaler {
-            zbuf.resize(off + n, 0.0);
-            if off == 1 {
-                zbuf[0] = 1.0;
-            }
-            if held {
-                mbuf.resize(off + n, 0.0);
-                sbuf.resize(off + n, 1.0);
-                standardize_row(
-                    sc,
-                    off,
-                    x,
-                    lam,
-                    admit,
-                    floor,
-                    &mut zbuf[off..],
-                    &mut mbuf[off..],
-                    &mut sbuf[off..],
-                );
-            } else {
-                for (z, v) in zbuf[off..]
-                    .iter_mut()
-                    .zip(standardized(sc, off, x, lam, admit, floor))
-                {
-                    *z = v;
-                }
-            }
-        }
-        let reads_z = self.scaler.is_some() && !held;
-        let z: &[f64] = if self.scaler.is_some() {
-            &zbuf[off..]
-        } else {
-            x
-        };
-        let lr_row_shared = match self.cfg.schedule {
-            LearningRate::Constant => Some(self.cfg.learning_rate),
-            LearningRate::InvScaling { power } => {
-                Some(self.cfg.learning_rate / (1.0 + lam * self.w_sum).powf(power))
-            }
-            LearningRate::AdaGrad | LearningRate::Optimal => None,
-        };
-        let (lr0, l1, l2, clip0) = (
-            self.cfg.learning_rate,
-            self.cfg.l1,
-            self.cfg.l2,
-            self.cfg.clip_gradient,
-        );
-        let is_optimal = matches!(self.cfg.schedule, LearningRate::Optimal);
-        let is_variant = l1 > 0.0 || self.cfg.invariant || is_optimal;
-        let dec = |s: f64| if lam != 1.0 { lam * s } else { s };
-        let mut delta = 0u64;
-        for (j, &yj_opt) in y.iter().enumerate().take(m) {
-            if !self.refit[j].open() {
-                continue;
-            }
-            let lr_row = if is_optimal {
-                let t = self
-                    .extras
-                    .as_ref()
-                    .and_then(|e| e.t_step.get(j).copied())
-                    .unwrap_or(0);
-                Some(variants::optimal_rate(l1 + l2, t))
-            } else {
-                lr_row_shared
-            };
-            let step_ok = (|| {
-                let yj = yj_opt?;
-                if weight <= 0.0 || !yj.is_finite() {
-                    return None;
-                }
-                let yj = self.label(yj)?;
-                let p = self.link(dot(&self.beta[j], off, if reads_z { z } else { x }));
-                let scale = self.scale(j);
-                let unit = self.unit(j);
-                let clip = if unit > 0.0 {
-                    clip0 * unit
-                } else {
-                    f64::INFINITY
-                };
-                let ada_eps = 1e-8 * unit;
-                let d = self.dloss(p, yj, scale);
-                let mut level_step = None;
-                if let Some(&lv) = self.level.get(j) {
-                    let first = lv.w == 0.0;
-                    let mut lv = lv;
-                    lv.learn(weight);
-                    let gain = weight / lv.w;
-                    let (step, warm) =
-                        if matches!(self.cfg.loss, SgdLoss::Squared | SgdLoss::Huber { .. }) {
-                            let above = lr_row.is_some_and(|lr| gain > lr);
-                            (-gain * d, above || lv.count() <= crate::WARMUP_ROWS)
-                        } else {
-                            (gain * (yj - p), lv.count() <= crate::WARMUP_ROWS)
-                        };
-                    if first {
-                        return (self.beta[j][0] + step).is_finite().then_some(());
-                    }
-                    if warm && step.is_finite() {
-                        level_step = Some(step);
-                    }
-                }
-                let b = &self.beta[j];
-                let sums: &[f64] = self.g2.get(j).map_or(&[], Vec::as_slice);
-                if is_variant {
-                    let zz_row = off as f64 + dot(z, 0, z);
-                    let u_cur = self
-                        .extras
-                        .as_ref()
-                        .and_then(|e| e.enet.as_ref())
-                        .map(|e| e.u[j].as_slice());
-                    let q_cur = self
-                        .extras
-                        .as_ref()
-                        .and_then(|e| e.enet.as_ref())
-                        .map(|e| e.q[j].as_slice());
-                    let mut next_g2 = if sums.is_empty() {
-                        Vec::new()
-                    } else {
-                        sums.iter().map(|&s| dec(s)).collect()
-                    };
-                    let mut next_u = vec![0.0; u_cur.map_or(0, <[f64]>::len)];
-                    let mut next_q = vec![0.0; q_cur.map_or(0, <[f64]>::len)];
-                    let g2_dec = (!next_g2.is_empty()).then_some(next_g2.clone());
-                    if held {
-                        let mut next_b = vec![0.0; b.len()];
-                        return variants::step_mapped_variant(
-                            b,
-                            off,
-                            &zbuf,
-                            &sbuf,
-                            &mbuf,
-                            d,
-                            weight,
-                            (l1, l2, clip, ada_eps),
-                            lr_row,
-                            lr0,
-                            self.cfg.invariant,
-                            zz_row,
-                            level_step,
-                            g2_dec.as_deref(),
-                            u_cur,
-                            q_cur,
-                            &mut next_b,
-                            &mut next_g2,
-                            &mut next_u,
-                            &mut next_q,
-                        )
-                        .then_some(());
-                    }
-                    let mut next_slopes = vec![0.0; z.len()];
-                    return variants::step_direct_variant(
-                        b,
-                        off,
-                        z,
-                        d,
-                        weight,
-                        (l1, l2, clip, ada_eps),
-                        lr_row,
-                        lr0,
-                        self.cfg.invariant,
-                        zz_row,
-                        level_step,
-                        g2_dec.as_deref(),
-                        u_cur,
-                        q_cur,
-                        &mut next_slopes,
-                        &mut next_g2,
-                        &mut next_u,
-                        &mut next_q,
-                    )
-                    .map(|_| ());
-                }
-                if held {
-                    let mut shift = 0.0;
-                    for i in off..b.len() {
-                        let g = (d * zbuf[i] * weight + l2 * (sbuf[i] * b[i])).clamp(-clip, clip);
-                        let step = match lr_row {
-                            Some(lr) => -(lr * g),
-                            None => {
-                                let s = dec(sums[i]) + g * g;
-                                if !s.is_finite() {
-                                    return None;
-                                }
-                                -adagrad_step(lr0, s, ada_eps, g)
-                            }
-                        };
-                        let db = step / sbuf[i];
-                        if !(b[i] + db).is_finite() {
-                            return None;
-                        }
-                        shift += mbuf[i] * db;
-                    }
-                    if off == 1 {
-                        let g = (d * weight).clamp(-clip, clip);
-                        let step = match lr_row {
-                            Some(lr) => g.is_finite().then(|| -(lr * g))?,
-                            None => {
-                                let s = dec(sums[0]) + g * g;
-                                if !s.is_finite() {
-                                    return None;
-                                }
-                                -adagrad_step(lr0, s, ada_eps, g)
-                            }
-                        };
-                        if !(b[0] + level_step.unwrap_or(step) - shift).is_finite() {
-                            return None;
-                        }
-                    }
-                    return Some(());
-                }
-                if off == 1 {
-                    let g = (d * weight).clamp(-clip, clip);
-                    let ok = if lr_row.is_some() {
-                        g.is_finite()
-                    } else {
-                        (dec(sums[0]) + g * g).is_finite()
-                    };
-                    if !ok {
-                        return None;
-                    }
-                }
-                let slopes_ok = if lr_row.is_some() {
-                    slopes_usable(&b[off..], z, d, weight, l2, clip, None)
-                } else {
-                    b[off..]
-                        .iter()
-                        .zip(z)
-                        .zip(&sums[off..])
-                        .all(|((bi, &zi), &s)| {
-                            let g = (d * zi * weight + l2 * *bi).clamp(-clip, clip);
-                            (dec(s) + g * g).is_finite()
-                        })
-                };
-                slopes_ok.then_some(())
-            })();
-            delta += if step_ok.is_some() {
-                per
-            } else {
-                self.refit[j].age_bytes(lam, lam_scale)
-            };
-        }
-        delta
     }
 
     /// Target `j`'s step was refused: a gate that rested as the row found
@@ -2959,21 +2700,24 @@ impl Sgd {
                 }
             })
             .sum();
-        if held + upper > limit {
-            let delta = self.span_row_delta(x, y, weight, lam, lam_scale, per_refit);
-            if delta > 0 {
-                let mut guard = crate::clock_span::HeldCap {
-                    over: &mut self.over,
-                    warned: &mut self.warned,
-                    warning: &mut self.warning,
-                };
-                if !guard.admit(held + delta, limit) {
-                    if let Some(p) = &mut self.place {
-                        p.discard_next();
-                    }
-                    self.predict_step_into(x, d_clock, weight, out);
-                    return false;
+        // The row's growth is admitted by an upper bound: a target whose
+        // step will be refused ages its buffer (at most 32 bytes) where it
+        // was charged a row (at least 40), and the two differ only on a row
+        // whose gradient is not finite, where the cap fires a row early.
+        // An exact re-derivation of each target's step, read-only, kept a
+        // second copy of the step in step with the first (review 584, M6-7).
+        if upper > 0 && held + upper > limit {
+            let mut guard = crate::clock_span::HeldCap {
+                over: &mut self.over,
+                warned: &mut self.warned,
+                warning: &mut self.warning,
+            };
+            if !guard.admit(held + upper, limit) {
+                if let Some(p) = &mut self.place {
+                    p.discard_next();
                 }
+                self.predict_step_into(x, d_clock, weight, out);
+                return false;
             }
         }
         true
@@ -3027,25 +2771,22 @@ impl Sgd {
         &mut self,
         j: usize,
         x: &[f64],
-        yj: f64,
-        e_abs: f64,
-        off: usize,
+        (yj, e_abs): (f64, f64),
         held: bool,
         d: f64,
         weight: f64,
         (l1, l2, clip, ada_eps): (f64, f64, f64, f64),
         lr_row: Option<f64>,
-        lr0: f64,
-        is_optimal: bool,
-        track_avg: bool,
         zz: &mut Option<f64>,
-        level_step: Option<f64>,
-        level_next: Option<Level>,
-        step_gain: Option<f64>,
-        found: Option<u32>,
+        (level_step, level_next): (Option<f64>, Option<Level>),
+        (step_gain, found): (Option<f64>, Option<u32>),
         taught: &mut [Option<(f64, f64)>],
         avg_taught: &mut [bool],
     ) {
+        let off = usize::from(self.cfg.fit_intercept);
+        let lr0 = self.cfg.learning_rate;
+        let is_optimal = matches!(self.cfg.schedule, LearningRate::Optimal);
+        let track_avg = !avg_taught.is_empty();
         let zz_row = if self.cfg.invariant {
             *zz.get_or_insert_with(|| {
                 let z: &[f64] = if self.scaler.is_some() {
@@ -3245,489 +2986,35 @@ impl Sgd {
         }
     }
 
-    /// Outlined step path when `l1 > 0`, `invariant`, `average`, or
-    /// `schedule == Optimal` is enabled, keeping [`OnlineModel::step_into`]
-    /// free of variant branches and stack allocations on the default path.
+    /// The constraint's projection after the scaler moved, while the fit
+    /// is in the moments' coordinates: every target that stepped, and
+    /// every target and the average under a row of weight above 0, which
+    /// rescaled them.
     #[cold]
     #[inline(never)]
-    fn step_with_variants_into(
-        &mut self,
-        x: &[f64],
-        y: &[Option<f64>],
-        d_clock: f64,
-        weight: f64,
-        out: &mut Step,
-    ) {
-        let m = self.cfg.n_targets;
+    fn project_after_rescale(&mut self, weight: f64) {
         let off = usize::from(self.cfg.fit_intercept);
-        let lam = self.cfg.decay.factor(d_clock);
-        let lam_scale = self
-            .cfg
-            .huber_scale_decay
-            .map_or(lam, |d| d.factor(d_clock));
-        if self.over.is_some() {
-            if let Some(p) = &mut self.place {
-                p.discard_next();
-            }
-            self.predict_step_into(x, d_clock, weight, out);
-            return;
-        }
-        if self.cfg.refit_clock.is_some()
-            && !self.admit_span_refit(x, y, d_clock, weight, lam, lam_scale, out)
-        {
-            return;
-        }
-        let now = self.place.as_mut().map(|p| p.step(d_clock));
-        let held = self.warmup.switched();
-        let (admit, floor) = self.warmup.read(weight);
-        if self.scaler.is_some() {
-            self.ensure_buffers();
-            let Self {
-                scaler,
-                zbuf,
-                mbuf,
-                sbuf,
-                rawbuf,
-                ..
-            } = self;
-            let sc = scaler.as_ref().expect("checked above");
-            if off == 1 {
-                zbuf[0] = 1.0;
-                rawbuf[0] = 1.0;
-            }
-            rawbuf[off..].copy_from_slice(x);
-            if held {
-                standardize_row(
-                    sc,
-                    off,
-                    x,
-                    lam,
-                    admit,
-                    floor,
-                    &mut zbuf[off..],
-                    &mut mbuf[off..],
-                    &mut sbuf[off..],
-                );
-            } else {
-                for (z, v) in zbuf[off..]
-                    .iter_mut()
-                    .zip(standardized(sc, off, x, lam, admit, floor))
-                {
-                    *z = v;
-                }
+        let scales = self.scaler.is_some().then(|| self.scales());
+        let rescaled = self.scaler.is_some() && weight > 0.0;
+        let Self {
+            cfg,
+            beta,
+            extras,
+            pbuf,
+            learned,
+            ..
+        } = self;
+        let c = cfg.constraint.as_ref().expect("checked by the caller");
+        for (j, b) in beta.iter_mut().enumerate() {
+            if rescaled || learned[j] {
+                c.project(&mut b[off..], scales.as_deref().map(|s| &s[off..]), pbuf);
             }
         }
-        let reads_z = self.scaler.is_some() && !held;
-        if lam != 1.0 {
-            for g in self.g2.iter_mut() {
-                for v in g.iter_mut() {
-                    *v *= lam;
-                }
+        if rescaled && let Some(avg) = extras.as_mut().and_then(|e| e.avg.as_mut()) {
+            for b in avg.beta.iter_mut() {
+                c.project(&mut b[off..], scales.as_deref().map(|s| &s[off..]), pbuf);
             }
         }
-        let n_eff = self.w_sum;
-        out.pred.clear();
-        out.pred.resize(m, f64::NAN);
-        let pred = &mut out.pred;
-        if self.cfg.constraint.is_some() {
-            self.learned.clear();
-            self.learned.resize(m, false);
-        }
-        let track_avg = self.extras.as_ref().is_some_and(|e| e.avg.is_some());
-        let mut avg_taught = if track_avg {
-            vec![false; m]
-        } else {
-            Vec::new()
-        };
-        let lr_row_shared = match self.cfg.schedule {
-            LearningRate::Constant => Some(self.cfg.learning_rate),
-            LearningRate::InvScaling { power } => {
-                Some(self.cfg.learning_rate / (1.0 + lam * self.w_sum).powf(power))
-            }
-            LearningRate::AdaGrad | LearningRate::Optimal => None,
-        };
-        let (lr0, l1, l2, clip0) = (
-            self.cfg.learning_rate,
-            self.cfg.l1,
-            self.cfg.l2,
-            self.cfg.clip_gradient,
-        );
-        let is_optimal = matches!(self.cfg.schedule, LearningRate::Optimal);
-        let is_variant = l1 > 0.0 || self.cfg.invariant || is_optimal;
-        let mut zz: Option<f64> = None;
-        let mut taught = std::mem::take(&mut self.taught);
-        taught.clear();
-        if self.refit.iter().any(RefitBuf::open) {
-            taught.resize(m, None);
-        }
-        for j in 0..m {
-            let eta = if reads_z {
-                dot(&self.beta[j], off, &self.zbuf[off..])
-            } else {
-                dot(&self.beta[j], off, x)
-            };
-            let p = self.link(eta);
-            let predicted = self.w_target[j] >= self.cfg.min_weight;
-            if predicted && !self.gain.get(j).is_some_and(StepGain::unstable) {
-                pred[j] = if track_avg {
-                    self.predict_avg_target(j, reads_z, off, x)
-                } else {
-                    p
-                };
-            }
-            let lr_row = if is_optimal {
-                self.optimal_lr_for(j, l1 + l2)
-            } else {
-                lr_row_shared
-            };
-            let scale = self.scale(j);
-            let unit = self.unit(j);
-            let clip = if unit > 0.0 {
-                clip0 * unit
-            } else {
-                f64::INFINITY
-            };
-            let ada_eps = 1e-8 * unit;
-            if let Some(ws) = self.wsig.get_mut(j) {
-                *ws *= lam_scale;
-            }
-            if let Some(q) = self.mad.get_mut(j) {
-                q.age(lam_scale);
-            }
-            if !self.spread.is_empty() {
-                self.spread.update(j, y[j], lam, weight);
-            }
-            let Some(yj) = y[j] else { continue };
-            if weight <= 0.0 || !yj.is_finite() {
-                continue;
-            }
-            let Some(yj) = self.label(yj) else { continue };
-            let d = self.dloss(p, yj, scale);
-            let scored = predicted || !self.cfg.min_weight_holds_learning;
-            let mut e_abs = f64::NAN;
-            if !self.sig2.is_empty() && scored && p.is_finite() {
-                let resid = yj - p;
-                let ws_new = self.wsig[j] + weight;
-                let s2 = (self.wsig[j] * self.sig2[j] + weight * resid * resid) / ws_new;
-                if s2.is_finite() {
-                    self.sig2[j] = s2;
-                    self.wsig[j] = ws_new;
-                }
-                if let Some(q) = self.mad.get_mut(j)
-                    && !self.refit.get(j).is_some_and(RefitBuf::reads_resid)
-                {
-                    q.add(resid.abs(), weight);
-                }
-                e_abs = resid.abs();
-            }
-            let mut level_step = None;
-            let mut level_next = None;
-            if let Some(&lv) = self.level.get(j) {
-                let first = lv.w == 0.0;
-                let mut lv = lv;
-                lv.learn(weight);
-                let gain = weight / lv.w;
-                let (step, warm) =
-                    if matches!(self.cfg.loss, SgdLoss::Squared | SgdLoss::Huber { .. }) {
-                        let above = lr_row.is_some_and(|lr| gain > lr);
-                        (-gain * d, above || lv.count() <= crate::WARMUP_ROWS)
-                    } else {
-                        (gain * (yj - p), lv.count() <= crate::WARMUP_ROWS)
-                    };
-                if first {
-                    let b0 = self.beta[j][0] + step;
-                    if b0.is_finite() {
-                        self.beta[j][0] = b0;
-                        self.level[j] = lv;
-                        if is_optimal && let Some(ex) = self.extras.as_mut() {
-                            ex.t_step[j] = ex.t_step[j].saturating_add(1);
-                        }
-                        if track_avg {
-                            avg_taught[j] = true;
-                        }
-                        if let Some(t) = taught.get_mut(j) {
-                            *t = Some((yj, e_abs));
-                        }
-                    }
-                    continue;
-                }
-                level_next = Some(lv);
-                if warm && step.is_finite() {
-                    level_step = Some(step);
-                }
-            }
-            let (resting, probe, found) = match self.gain.get_mut(j) {
-                Some(g) if g.resting => {
-                    let found = g.rested;
-                    g.rested = g.rested.wrapping_add(1);
-                    if (yj - p).abs() > WAKE_SPREADS * unit {
-                        g.resting = false;
-                        g.rested = 0;
-                    }
-                    (
-                        g.resting,
-                        g.resting && g.rested % PROBE_ROWS == 0,
-                        Some(found),
-                    )
-                }
-                _ => (false, false, None),
-            };
-            let step_gain = match (self.gain.is_empty() || (resting && !probe), lr_row) {
-                (false, Some(lr)) => {
-                    let c = match self.cfg.loss {
-                        SgdLoss::Squared => 1.0,
-                        SgdLoss::Huber { .. } => f64::from(d == p - yj),
-                        SgdLoss::Poisson => p,
-                        SgdLoss::Logistic => p * (1.0 - p),
-                        SgdLoss::Quantile { .. } | SgdLoss::EpsilonInsensitive { .. } => 0.0,
-                    };
-                    let along = if c > 0.0 {
-                        let zz = *zz.get_or_insert_with(|| {
-                            let z: &[f64] = if self.scaler.is_some() {
-                                &self.zbuf[off..]
-                            } else {
-                                x
-                            };
-                            off as f64 + dot(z, 0, z)
-                        });
-                        weight * c * zz
-                    } else {
-                        0.0
-                    };
-                    let q = lr * (along + l2);
-                    if probe {
-                        let g = &mut self.gain[j];
-                        if q > PROBE_WAKE * g.q / g.n {
-                            g.resting = false;
-                            g.rested = 0;
-                            Some(q)
-                        } else {
-                            None
-                        }
-                    } else {
-                        Some(q)
-                    }
-                }
-                _ => None,
-            };
-            if is_variant {
-                self.step_variant_target(
-                    j,
-                    x,
-                    yj,
-                    e_abs,
-                    off,
-                    held,
-                    d,
-                    weight,
-                    (l1, l2, clip, ada_eps),
-                    lr_row,
-                    lr0,
-                    is_optimal,
-                    track_avg,
-                    &mut zz,
-                    level_step,
-                    level_next,
-                    step_gain,
-                    found,
-                    &mut taught,
-                    &mut avg_taught,
-                );
-                continue;
-            }
-            if held {
-                if self.step_mapped(j, d, weight, lr_row, (clip, ada_eps), level_step) {
-                    self.took_step(j, level_next, step_gain);
-                    if let Some(t) = taught.get_mut(j) {
-                        *t = Some((yj, e_abs));
-                    }
-                    if self.cfg.constraint.is_some() {
-                        self.project_mapped(j);
-                    }
-                    if track_avg {
-                        avg_taught[j] = true;
-                    }
-                } else {
-                    self.refused_step(j, found);
-                }
-                continue;
-            }
-            let z: &[f64] = if self.scaler.is_some() {
-                &self.zbuf[off..]
-            } else {
-                x
-            };
-            let beta = &mut self.beta[j];
-            let usable = |g: f64| {
-                if lr_row.is_some() {
-                    g.is_finite()
-                } else {
-                    (self.g2[j][0] + g * g).is_finite()
-                }
-            };
-            let n = beta.len() - off;
-            if self.dbuf.len() < n {
-                self.dbuf.resize(n, 0.0);
-            }
-            let slopes_ok = match lr_row {
-                Some(lr) => slopes_stepped(
-                    &beta[off..],
-                    z,
-                    d,
-                    weight,
-                    (l2, clip, lr),
-                    &mut self.dbuf[..n],
-                ),
-                None => slopes_usable(
-                    &beta[off..],
-                    z,
-                    d,
-                    weight,
-                    l2,
-                    clip,
-                    Some(&self.g2[j][off..]),
-                ),
-            };
-            if (off == 1 && !usable((d * weight).clamp(-clip, clip))) || !slopes_ok {
-                self.refused_step(j, found);
-                continue;
-            }
-            if off == 1 {
-                let g = (d * weight).clamp(-clip, clip);
-                let step = match lr_row {
-                    Some(lr) => -(lr * g),
-                    None => {
-                        let g2 = &mut self.g2[j];
-                        g2[0] += g * g;
-                        -adagrad_step(lr0, g2[0], ada_eps, g)
-                    }
-                };
-                beta[0] += level_step.unwrap_or(step);
-            }
-            match lr_row {
-                Some(_) => beta[off..].copy_from_slice(&self.dbuf[..n]),
-                None => {
-                    let g2 = &mut self.g2[j];
-                    for ((b, g2), &zi) in beta[off..].iter_mut().zip(&mut g2[off..]).zip(z) {
-                        let g = (d * zi * weight + l2 * *b).clamp(-clip, clip);
-                        *g2 += g * g;
-                        *b -= adagrad_step(lr0, *g2, ada_eps, g);
-                    }
-                }
-            }
-            if let Some(l) = self.learned.get_mut(j) {
-                *l = true;
-            }
-            if track_avg {
-                avg_taught[j] = true;
-            }
-            self.took_step(j, level_next, step_gain);
-            if let Some(t) = taught.get_mut(j) {
-                *t = Some((yj, e_abs));
-            }
-        }
-        if let Some(sc) = &mut self.scaler {
-            sc.update(&self.rawbuf, scaler_decay(sc, lam, weight, floor), weight);
-        }
-        if self.cfg.constraint.is_some() && !held {
-            let scales = self.scaler.is_some().then(|| self.scales());
-            let rescaled = self.scaler.is_some() && weight > 0.0;
-            let Self {
-                cfg,
-                beta,
-                extras,
-                pbuf,
-                learned,
-                ..
-            } = self;
-            let c = cfg.constraint.as_ref().expect("checked above");
-            for (j, b) in beta.iter_mut().enumerate() {
-                if rescaled || learned[j] {
-                    c.project(&mut b[off..], scales.as_deref().map(|s| &s[off..]), pbuf);
-                }
-            }
-            if rescaled && let Some(avg) = extras.as_mut().and_then(|e| e.avg.as_mut()) {
-                for b in avg.beta.iter_mut() {
-                    c.project(&mut b[off..], scales.as_deref().map(|s| &s[off..]), pbuf);
-                }
-            }
-        }
-        if track_avg {
-            self.update_avg(&avg_taught, lam, weight);
-        }
-        if !held
-            && let Some(sc) = &self.scaler
-            && self.warmup.learn(weight)
-        {
-            self.beta = unscaled(&self.beta, sc, self.cfg.fit_intercept);
-            if let Some(avg) = self.extras.as_mut().and_then(|e| e.avg.as_mut()) {
-                avg.beta = unscaled(&avg.beta, sc, self.cfg.fit_intercept);
-            }
-            let scales = scales_of(sc, off);
-            for (i, &scale) in scales.iter().enumerate().skip(off) {
-                self.mbuf[i] = sc.mean(i);
-                self.sbuf[i] = scale;
-            }
-        }
-        if !taught.is_empty() {
-            let cap = self.cfg.refit_cap();
-            let span = self.cfg.refit_clock.zip(now);
-            let least = self.cfg.k_total().max(1);
-            if span.is_some() {
-                let per_refit = 8 * (x.len() + 4) as u64 + 48 * u64::from(!self.mad.is_empty());
-                let held: u64 = self.refit.iter().map(RefitBuf::held_bytes).sum();
-                let delta: u64 = taught
-                    .iter()
-                    .enumerate()
-                    .filter(|&(j, _)| self.refit[j].open())
-                    .map(|(j, t)| match t {
-                        Some(_) => per_refit,
-                        None => self.refit[j].age_bytes(lam, lam_scale),
-                    })
-                    .sum();
-                if delta > 0 {
-                    let limit = self.span_cap();
-                    let mut guard = crate::clock_span::HeldCap {
-                        over: &mut self.over,
-                        warned: &mut self.warned,
-                        warning: &mut self.warning,
-                    };
-                    guard.note(held + delta, limit);
-                }
-            }
-            for (j, t) in taught.iter().enumerate() {
-                let b = &mut self.refit[j];
-                let full = match t {
-                    Some((yj, e)) => {
-                        let full = b.learn_scored(x, *yj, *e, weight, lam, lam_scale, cap);
-                        match span {
-                            Some((d, now)) => b.span_due(now, d, least),
-                            None => full,
-                        }
-                    }
-                    None => {
-                        if let Some(held) = b.age(lam, lam_scale, cap) {
-                            self.scale_from_held(j, &held);
-                        }
-                        false
-                    }
-                };
-                if full {
-                    self.refit_target(j);
-                }
-            }
-        }
-        self.taught = taught;
-        self.w_sum = lam * self.w_sum + weight;
-        let (loss, strict) = (self.cfg.loss, self.cfg.strict_binary);
-        crate::model::age_target_weights(
-            &mut self.w_target,
-            |j| y[j].is_some_and(|v| v.is_finite() && teaches(loss, strict, v)),
-            lam,
-            weight,
-        );
-        out.n_eff = n_eff;
-        out.extra = None;
     }
 }
 
@@ -3757,7 +3044,14 @@ impl OnlineModel for Sgd {
         true
     }
 
-    /// The step, into the caller's buffer (task 270, M-4).
+    /// The step, into the caller's buffer (task 270, M-4). One copy of the
+    /// step for every option: `l1`, `invariant` and `optimal` take their
+    /// targets' steps through one cold call ([`Sgd::step_variant_target`]),
+    /// and `average` reads its prediction and folds the row's iterate in
+    /// through two more ([`Sgd::predict_avg_target`], [`Sgd::update_avg`]),
+    /// so a change to the step is a change to all of them (review 584,
+    /// M6-7: the step had three hand-kept copies, with no test holding them
+    /// equal).
     fn step_into(
         &mut self,
         x: &[f64],
@@ -3771,14 +3065,6 @@ impl OnlineModel for Sgd {
         // coefficient NaN (docs/PLAN.md task 183).
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             *out = refused;
-            return;
-        }
-        if self.cfg.l1 > 0.0
-            || self.cfg.invariant
-            || self.extras.is_some()
-            || matches!(self.cfg.schedule, LearningRate::Optimal)
-        {
-            self.step_with_variants_into(x, y, d_clock, weight, out);
             return;
         }
         let m = self.cfg.n_targets;
@@ -3891,17 +3177,33 @@ impl OnlineModel for Sgd {
             self.learned.clear();
             self.learned.resize(m, false);
         }
-        let lr_row = match self.cfg.schedule {
+        // Under `average`, which targets took a step this row, for the
+        // average's fold after the loop; the model's own scratch, so a row
+        // allocates nothing for it.
+        let track_avg = self.extras.as_ref().is_some_and(|e| e.avg.is_some());
+        let mut avg_taught = std::mem::take(&mut self.avg_taught);
+        avg_taught.clear();
+        if track_avg {
+            avg_taught.resize(m, false);
+        }
+        let lr_shared = match self.cfg.schedule {
             LearningRate::Constant => Some(self.cfg.learning_rate),
             LearningRate::InvScaling { power } => {
                 Some(self.cfg.learning_rate / (1.0 + lam * self.w_sum).powf(power))
             }
             LearningRate::AdaGrad | LearningRate::Optimal => None,
         };
-        let (lr0, l2, clip0) = (self.cfg.learning_rate, self.cfg.l2, self.cfg.clip_gradient);
+        let (lr0, l1, l2, clip0) = (
+            self.cfg.learning_rate,
+            self.cfg.l1,
+            self.cfg.l2,
+            self.cfg.clip_gradient,
+        );
+        let is_optimal = matches!(self.cfg.schedule, LearningRate::Optimal);
+        let is_variant = l1 > 0.0 || self.cfg.invariant || is_optimal;
         // The squared length of the row the step is taken on, `|z̃|²` with
-        // the intercept's 1, for the step gains (`StepGain`);
-        // unread where none are kept.
+        // the intercept's 1, for the step gains (`StepGain`) and the
+        // invariant step; unread where neither is kept.
         let mut zz: Option<f64> = None;
         // Per target, the label a row taught it with, while a refit buffer
         // is open (`SgdCfg::refit_rows`); empty otherwise, which costs a
@@ -3924,11 +3226,22 @@ impl OnlineModel for Sgd {
             // recent steps say the rate is past its stability bound, read
             // from the state before the row as `predict` reads it. That
             // gate is the output's alone: a withheld row still teaches its
-            // residual to the scales, as a predicted one does.
+            // residual to the scales, as a predicted one does. Under
+            // `average` the prediction is the averaged fit's; the live
+            // iterate's `p` still drives the step.
             let predicted = self.w_target[j] >= self.cfg.min_weight;
             if predicted && !self.gain.get(j).is_some_and(StepGain::unstable) {
-                pred[j] = p;
+                pred[j] = if track_avg {
+                    self.predict_avg_target(j, reads_z, off, x)
+                } else {
+                    p
+                };
             }
+            let lr_row = if is_optimal {
+                self.optimal_lr_for(j, l1 + l2)
+            } else {
+                lr_shared
+            };
             // The cut and the tube are drawn in their scale as the row
             // arrives (the module docs). Under Huber, `s²`'s weight ages on
             // every row, as `huber`'s does, whatever the row then teaches;
@@ -4012,6 +3325,12 @@ impl OnlineModel for Sgd {
                     if b0.is_finite() {
                         self.beta[j][0] = b0;
                         self.level[j] = lv;
+                        if is_optimal && let Some(ex) = self.extras.as_mut() {
+                            ex.t_step[j] = ex.t_step[j].saturating_add(1);
+                        }
+                        if track_avg {
+                            avg_taught[j] = true;
+                        }
                         if let Some(t) = taught.get_mut(j) {
                             *t = Some((yj, e_abs));
                         }
@@ -4077,6 +3396,24 @@ impl OnlineModel for Sgd {
                 }
                 _ => None,
             };
+            if is_variant {
+                self.step_variant_target(
+                    j,
+                    x,
+                    (yj, e_abs),
+                    held,
+                    d,
+                    weight,
+                    (l1, l2, clip, ada_eps),
+                    lr_row,
+                    &mut zz,
+                    (level_step, level_next),
+                    (step_gain, found),
+                    &mut taught,
+                    &mut avg_taught,
+                );
+                continue;
+            }
             if held {
                 // The step in the row's coordinates, mapped into the
                 // caller's units by the row's map, and projected there.
@@ -4087,6 +3424,9 @@ impl OnlineModel for Sgd {
                     }
                     if self.cfg.constraint.is_some() {
                         self.project_mapped(j);
+                    }
+                    if track_avg {
+                        avg_taught[j] = true;
                     }
                 } else {
                     self.refused_step(j, found);
@@ -4160,6 +3500,9 @@ impl OnlineModel for Sgd {
             if let Some(l) = self.learned.get_mut(j) {
                 *l = true;
             }
+            if track_avg {
+                avg_taught[j] = true;
+            }
             self.took_step(j, level_next, step_gain);
             if let Some(t) = taught.get_mut(j) {
                 *t = Some((yj, e_abs));
@@ -4169,27 +3512,20 @@ impl OnlineModel for Sgd {
             sc.update(&self.rawbuf, scaler_decay(sc, lam, weight, floor), weight);
         }
         if self.cfg.constraint.is_some() && !held {
-            let scales = self.scaler.is_some().then(|| self.scales());
-            let rescaled = self.scaler.is_some() && weight > 0.0;
-            let Self {
-                cfg,
-                beta,
-                pbuf,
-                learned,
-                ..
-            } = self;
-            let c = cfg.constraint.as_ref().expect("checked above");
-            for (j, b) in beta.iter_mut().enumerate() {
-                if rescaled || learned[j] {
-                    c.project(&mut b[off..], scales.as_deref().map(|s| &s[off..]), pbuf);
-                }
-            }
+            self.project_after_rescale(weight);
         }
+        if track_avg {
+            self.update_avg(&avg_taught, lam, weight);
+        }
+        self.avg_taught = avg_taught;
         if !held
             && let Some(sc) = &self.scaler
             && self.warmup.learn(weight)
         {
             self.beta = unscaled(&self.beta, sc, self.cfg.fit_intercept);
+            if let Some(avg) = self.extras.as_mut().and_then(|e| e.avg.as_mut()) {
+                avg.beta = unscaled(&avg.beta, sc, self.cfg.fit_intercept);
+            }
             let scales = scales_of(sc, off);
             for (i, &scale) in scales.iter().enumerate().skip(off) {
                 self.mbuf[i] = sc.mean(i);
@@ -4311,3 +3647,7 @@ mod weight_unit_tests;
 #[cfg(test)]
 #[path = "sgd/mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+#[path = "sgd/one_step_tests.rs"]
+mod one_step_tests;
