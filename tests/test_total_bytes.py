@@ -17,6 +17,8 @@ import pytest
 
 from rheon import polars as rp
 
+TIER = "essential"
+
 _REFUSAL = (pl.exceptions.ComputeError, ValueError)
 
 
@@ -108,6 +110,8 @@ def test_with_windows_takes_max_total_bytes() -> None:
     )
     m = rp.ops.ewm_mean("x", half_life=1.0).alias("m")
     with pytest.raises(_REFUSAL, match="opens .* new groups.*max_total_bytes"):
-        rp.stream.with_windows(df, m, clock="t", group="g", max_total_bytes=2000)
-    out = rp.stream.with_windows(df, m, clock="t", group="g", max_total_bytes=float("inf"))
+        rp.stream.with_windows(df, m, clock="t", gap_cap=10.0, group="g", max_total_bytes=2000)
+    out = rp.stream.with_windows(
+        df, m, clock="t", gap_cap=10.0, group="g", max_total_bytes=float("inf")
+    )
     assert out.height == 40

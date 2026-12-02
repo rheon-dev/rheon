@@ -455,9 +455,9 @@ The stream operators keep a state a group too, and each takes
 `max_total_bytes`, 1 GiB unless given: `rp.stream.bars`, `refresh_time`,
 `merge` and `with_windows`. A key that only grows, such as a day, holds one
 group at a time under `group_close="monotone"` (`bars`, `refresh_time`). A
-cap is a setting of the run, not of the fit: a state is never saved with
-one, a state that fits under one cap loads under a larger one and goes on,
-and one past the caller's cap is refused when it is loaded.
+cap is a setting of the run, not of the fit, and a state is never saved
+with one. A state that fits under one cap loads under a larger one and goes
+on, and one past the caller's cap is refused when it is loaded.
 
 ### Examples
 

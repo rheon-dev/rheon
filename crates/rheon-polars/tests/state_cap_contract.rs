@@ -472,7 +472,7 @@ fn the_window_and_refit_budgets_are_settings_of_the_run() {
     let e = Bank::load_bytes(&saved, Some(&[windowed(1e-4)]))
         .err()
         .unwrap();
-    assert!(e.contains("above the window_budget of 0.0001 MiB"), "{e}");
+    assert!(e.contains("above the 0.0001 MiB it is loaded under"), "{e}");
     assert!(!e.contains("damaged"), "{e}");
     let huber = |mib: f64| -> Spec {
         serde_json::from_str(&format!(

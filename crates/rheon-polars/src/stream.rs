@@ -1867,10 +1867,10 @@ impl Stream {
                     crate::figures::Round::Up,
                 );
                 return Err(format!(
-                    "the snapshots its hard window keeps hold {held} MiB, above the window_budget \
-                     of {mib} MiB it is loaded under. Load it with window_budget = {{\"refuse\": \
-                     MiB}} of at least {held} MiB: a budget is a setting of the run, not of the \
-                     fit."
+                    "window_budget: the snapshots its hard window keeps hold {held} MiB, above \
+                     the {mib} MiB it is loaded under. Load it with window_budget = \
+                     {{\"refuse\": MiB}} of at least {held} MiB: a budget is a setting of the \
+                     run, not of the fit."
                 ));
             }
         }

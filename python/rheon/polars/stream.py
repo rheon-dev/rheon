@@ -2130,7 +2130,14 @@ def merge(
             )
     skip_step_back = _check_on_step_back(on_step_back, who) == "skip"
     settings = (
-        clock, source, group, restart, restart_text, carried, skip_step_back, max_total_bytes
+        clock,
+        source,
+        group,
+        restart,
+        restart_text,
+        carried,
+        skip_step_back,
+        max_total_bytes,
     )
 
     def build() -> _native.Merge:
