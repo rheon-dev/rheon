@@ -185,9 +185,7 @@ def test_the_gate_holds_its_size_on_heavy_tailed_rows():
         lo, hi = np.linalg.eigvalsh(np.cov(rows.T, bias=True))
         am = (lo + hi) / 2
         unscaled += (n - 1) * np.log(am * am / (lo * hi)) > scipy.stats.chi2.ppf(0.99, 2)
-    df = pl.DataFrame(
-        {"g": np.repeat(np.arange(streams), n), "x0": x[:, 0], "x1": x[:, 1]}
-    )
+    df = pl.DataFrame({"g": np.repeat(np.arange(streams), n), "x0": x[:, 0], "x1": x[:, 1]})
     s = rp.spec.pca("p", features=["x0", "x1"], n_components=1, group="g", half_life=INF)
     out = rp.ModelBank([s]).fit_predict(df).unnest("p")
     last = out.with_columns(g=df["g"]).group_by("g", maintain_order=True).last()
