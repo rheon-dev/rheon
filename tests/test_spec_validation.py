@@ -930,7 +930,7 @@ def test_each_drift_option_is_held_to_its_own_type():
     ):
         with pytest.raises((TypeError, ValueError), match=words):
             build(opts)
-    build({"stat_size": 30, "window_size": 100, "alpha": 0.005, "seed": 1})
+    build({"stat_size": 30, "window_rows": 100, "alpha": 0.005, "seed": 1})
 
 
 @pytest.mark.parametrize(

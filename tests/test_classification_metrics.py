@@ -355,15 +355,15 @@ class TestClassificationMetrics:
         np.testing.assert_allclose(t_row["roc_auc"], 0.5, atol=1e-15)
         np.testing.assert_allclose(t_row["pr_auc"], 0.25, atol=1e-15)
 
-        # Out-of-[0, 1] probabilities still work (clipped for bins, raw for Brier).
+        # Scores outside [0, 1] are no probabilities: the ranking scores
+        # stand and the calibration scores are null (review 584, P7-12).
         oob = pl.DataFrame({"p": [-0.2, 1.3], "y": [0.0, 1.0]})
         oob_cm = rp.eval.classification_metrics(oob, pred="p", target="y", min_samples=1).row(
             0, named=True
         )
         assert oob_cm["roc_auc"] == 1.0
         assert oob_cm["pr_auc"] == 1.0
-        np.testing.assert_allclose(oob_cm["brier"], 0.5 * (0.04 + 0.09), atol=1e-15)
-        np.testing.assert_allclose(oob_cm["ece"], 0.0, atol=1e-15)
+        assert oob_cm["brier"] is None and oob_cm["ece"] is None and oob_cm["mce"] is None
 
     def test_validation_and_refusals(self) -> None:
         df = _make_discrete_frame(5, n=50)

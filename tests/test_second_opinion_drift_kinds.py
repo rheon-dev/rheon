@@ -119,9 +119,20 @@ ADWIN_DEFAULTS = {
     "grace_period": 10,
 }
 
+#: The spec's name for each of river's that the spec uses for another
+#: thing: ADWIN's ``clock`` is ``scan_every_rows``, KSWIN's ``window_size``
+#: is ``window_rows``, DDM's ``drift_threshold`` is ``drift_sigmas``.
+RIVER_NAME = {"scan_every_rows": "clock", "window_rows": "window_size", "drift_sigmas": "drift_threshold"}
+
+
+def _river(options: dict) -> dict:
+    """``options`` by river's names, for river's detectors."""
+    return {RIVER_NAME.get(k, k): v for k, v in options.items()}
+
+
 ADWIN_CASES = [
     {},
-    {"clock": 1, "delta": 0.05},
+    {"scan_every_rows": 1, "delta": 0.05},
     {"max_buckets": 3, "min_window_length": 10, "grace_period": 50},
     # `range` at river's 1, given: river's detector, which has no range.
     {"range": 1.0},
@@ -133,7 +144,7 @@ def test_adwin_is_rivers(options):
     df = _frame()
     out = _fit(df, drift_kind="adwin", drift_options=options)
     resid, _, flags, read = _read(df, out)
-    adwin = river_drift.ADWIN(**{k: v for k, v in options.items() if k != "range"})
+    adwin = river_drift.ADWIN(**{k: v for k, v in _river(options).items() if k != "range"})
 
     def oracle(i: int) -> bool:
         adwin.update(float(abs(resid[i])))
@@ -155,7 +166,7 @@ def test_adwin_kept_after_a_flag_is_rivers_window(options):
     out = _fit(df, drift_kind="adwin", drift_options={**options, "restart": False})
     resid, _, flags, read = _read(df, out)
     window = AdaptiveWindowing(
-        **{**ADWIN_DEFAULTS, **{k: v for k, v in options.items() if k != "range"}}
+        **{**ADWIN_DEFAULTS, **{k: v for k, v in _river(options).items() if k != "range"}}
     )
 
     def oracle(i: int) -> bool:
@@ -219,7 +230,7 @@ def test_ddm_and_eddm_are_rivers(kind, error_above):
     df = _frame()
     options: dict = {"error_above": error_above}
     if kind == "ddm":
-        options |= {"warm_start": 50, "drift_threshold": 2.5}
+        options |= {"warm_start": 50, "drift_sigmas": 2.5}
         det = river_binary.DDM(warm_start=50, drift_threshold=2.5)
     else:
         options |= {"warm_start": 20, "beta": 0.85}
@@ -338,8 +349,8 @@ def _kswin_oracle(alpha, size, r, seed, restart):
 
 KSWIN_CASES = [
     {},
-    {"alpha": 0.01, "window_size": 150, "stat_size": 40, "seed": 12345},
-    {"window_size": 60, "stat_size": 20, "restart": False},
+    {"alpha": 0.01, "window_rows": 150, "stat_size": 40, "seed": 12345},
+    {"window_rows": 60, "stat_size": 20, "restart": False},
 ]
 
 
@@ -350,7 +361,7 @@ def test_kswin_is_scipys_exact_test_on_the_drawn_samples(options):
     resid, _, flags, read = _read(df, out)
     step, margins = _kswin_oracle(
         options.get("alpha", 0.005),
-        options.get("window_size", 100),
+        options.get("window_rows", 100),
         options.get("stat_size", 30),
         options.get("seed", 0),
         options.get("restart", True),

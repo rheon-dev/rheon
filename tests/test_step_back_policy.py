@@ -418,8 +418,10 @@ def test_bank_rule9_zero_weight_rows_and_embargo_label_clock_and_formula_targets
         warnings.simplefilter("always")
         before.fit_predict(df.head(3))
     scored = before.predict(df.slice(3, 1))
-    assert got["m"].struct.field("pred_y")[3] is not None
-    assert got["m"].struct.field("pred_y")[3] == scored["m"].struct.field("pred_y")[0]
+    # Scored: its weight is read, where a skipped row's struct is all null.
+    assert got["m"].struct.field("weight_sum")[3] is not None
+    for field in ("pred_y", "weight_sum"):
+        assert got["m"].struct.field(field)[3] == scored["m"].struct.field(field)[0], field
 
     # Embargo + label_clock + formula target: stale row must not enter held queue
     emb_df = pl.DataFrame(

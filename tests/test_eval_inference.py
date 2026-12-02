@@ -92,18 +92,22 @@ def _interleaved(n: int, seed: int) -> tuple[pl.DataFrame, np.ndarray]:
 
 
 def _kish_n_eff(count: int, half_life: float) -> float:
+    """The size the per-row tests gate on: their variance's, ``(Σω²)² /
+    Σω⁴`` at ``ω = λ^age`` (review 584, P7-6), about half Kish's size of the
+    mean."""
     if count <= 0:
         return 0.0
     lam = 0.5 ** (1.0 / half_life)
     lam2 = lam * lam
-    w1 = (1.0 - lam**count) / (1.0 - lam)
+    lam4 = lam2 * lam2
     w2 = (1.0 - lam2**count) / (1.0 - lam2)
-    return (w1 * w1) / w2
+    w4 = (1.0 - lam4**count) / (1.0 - lam4)
+    return (w2 * w2) / w4
 
 
 class TestThePerRowFormAppliesMinSamples:
-    """B4 / A11: ``min_samples`` with ``half_life`` gates on Kish effective
-    sample size ``n_eff = (sum w)^2 / sum(w^2)``, and moves no other row."""
+    """B4 / A11, review 584 P7-6: ``min_samples`` with ``half_life`` gates on
+    the variance's size ``(sum w^2)^2 / sum(w^4)``, and moves no other row."""
 
     @pytest.mark.parametrize("call", list(CALLS))
     @pytest.mark.parametrize("lags", [0, 2])
@@ -126,7 +130,8 @@ class TestThePerRowFormAppliesMinSamples:
     @pytest.mark.parametrize("call", list(CALLS))
     def test_by_default_a_keys_first_29_rows_read_null(self, monkeypatch, call):
         df, counts = _interleaved(60, seed=3)
-        half_life = 20.0
+        # 25 rows: the variance's size reaches 30 (at 20 it never would).
+        half_life = 25.0
         for rows in (None, 13):
             got = _per_row(df, call, monkeypatch, rows, half_life=half_life, group="g")
             assert all(

@@ -928,7 +928,7 @@ def test_interval_metrics_reads_each_target_by_the_index_not_its_name():
     )
     for targets in (["close_px"], ["close_px", "px"], ["c_ret", "px"]):
         spec = rp.spec.ewridge("m", targets=targets, features=["x"], half_life=100.0, conformal=0.9)
-        out = pl.concat([df, rp.ModelBank([spec]).fit_predict(df)], how="horizontal")
+        out = rp.ModelBank([spec]).fit_predict(df)
         got = rp.eval.interval_metrics(out, spec)
         assert sorted(got["target"].to_list()) == sorted(targets), (targets, got)
         for t in targets:
@@ -951,7 +951,7 @@ def test_metrics_quantiles_keep_each_keys_dtype():
     g = ["a" if i % 3 else None for i in range(n)]
     df = pl.DataFrame({"x": x, "y": 2.0 * x + 0.5 * rng.normal(size=n), "g": g})
     spec = rp.spec.ewridge("m", targets=["y"], features=["x"], half_life=50.0)
-    out = pl.concat([df, rp.ModelBank([spec]).fit_predict(df)], how="horizontal")
+    out = rp.ModelBank([spec]).fit_predict(df)
     for dtype in (pl.String, pl.Categorical, pl.Enum(["a"])):
         frame = out.with_columns(pl.col("g").cast(dtype))
         got = rp.eval.metrics(frame, spec, group="g", quantiles=[0.5])

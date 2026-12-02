@@ -1560,12 +1560,10 @@ DOUBLED: dict[str, dict] = {
     "ewm_moments": {},
     "ewridge": {},
     "ftrl": {},
-    # Its recursion is per observation: a lesson late steps it in the same
-    # order, from the same rows.
-    "garch": {},
-    # The same: its recursion steps once a row, in the rows' order.
-    "dcc": {},
-    # Its fit steps once a learned row, in the rows' order, as `garch`'s does.
+    # `garch` and `dcc` refuse a delay (review 584, P3-1 and P4a-3): their
+    # prediction is the one-step variance after the newest return learned,
+    # which under a delay is the delay's rows behind the row predicted.
+    # Its fit steps once a learned row, in the rows' order.
     "dist_fit": {},
     # A digest of the same rows, added in the same order.
     "tdigest": {},
