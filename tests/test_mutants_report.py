@@ -494,3 +494,27 @@ def test_a_single_downloaded_shard_is_one_run_whose_files_sit_in_the_shards_dire
     assert report_mod.run_dirs([a, b]) == [a, b]
     # And a run that was given nothing is complete, not "reported nothing".
     assert report_mod.incomplete(report_mod.run_dirs([flat / "listed.txt"]), expect_runs=1) == []
+
+
+def test_rheon_polars_survivors_are_reported_apart_and_span_rs_fails(tmp_path):
+    """The changed lines' pass mutates rheon-polars; much of it is held by
+    pytest alone, so its survivors are listed apart and fail nothing,
+    except `span.rs`, which its own Rust tests pin."""
+    run = _run(tmp_path, [("", 3, "replace < with <=")])
+    data = json.loads((run / "outcomes.json").read_text(encoding="utf-8"))
+    polars = data["outcomes"][-1]["scenario"]["Mutant"]
+    span = json.loads(json.dumps(polars))
+    polars["file"] = "crates/rheon-polars/src/stream.rs"
+    polars["name"] = "crates/rheon-polars/src/stream.rs:3:9: replace < with <= in f"
+    span["file"] = "crates/rheon-polars/src/span.rs"
+    span["name"] = "crates/rheon-polars/src/span.rs:3:9: replace < with <= in f"
+    data["outcomes"].append({"scenario": {"Mutant": span}, "summary": "MissedMutant"})
+    (run / "outcomes.json").write_text(json.dumps(data), encoding="utf-8")
+    text, missed = report_mod.report([run], root=tmp_path, equivalents=[], tolerated=[])
+    assert missed == 1
+    assert "1 survived where only reported" in text
+    apart = text.split("### Survivors reported, not yet failing")[1]
+    assert "stream.rs:3:9" in apart and "span.rs" not in apart
+    assert "span.rs:3:9" in text.split("### Survivors reported")[0]
+    workflow = (Path(report_mod.REPO) / ".github/workflows/mutants.yml").read_text(encoding="utf-8")
+    assert "--file crates/rheon-polars/src/**" in workflow
