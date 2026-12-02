@@ -1295,9 +1295,13 @@ impl Dependence {
         let mut pred = Vec::new();
         let (mut ms, mut rs) = take_scratch();
         // Fresh as the ranks are: MI at the window's edges learned now, not
-        // at the last refresh's (PLAN 584 M14-9).
+        // at the last learning's (PLAN 584 M14-9), whether or not a margin
+        // has drifted far enough for the stream to learn them again.
         let fresh = (self.val_ring.is_some() && self.mi_tables.is_some()).then(|| {
             let mut m = self.clone();
+            if let Some(t) = m.mi_tables.as_mut() {
+                t.at_learn.clear();
+            }
             m.relearn_edges();
             m
         });

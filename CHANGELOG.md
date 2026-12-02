@@ -1718,11 +1718,8 @@ model that only the new build has is listed as an addition and passes.
   0x); a moved ratio reads the quadrant CUSUM; a `sequential` history
   failing its own test restarts. `hawkes`: noise gate `sqrt(2)`. `bocpd`
   warms until the scale's relative error is 1/2. `dependence`: margins
-  freeze on their own values; held windows re-learn edges where a margin's
-  share below an edge drifts by half a bin (3% of stationary rows; MI
-  within 0.03 nats of re-learning every row on average). New:
-  `deco(level="bounded")` (its inverse warm-started, cached nodes),
-  `ar(spacing=)`. Moves: `corrchange.*`,
+  freeze on their own values; held windows re-learn edges once a margin
+  drifts half a bin. New: `deco(level="bounded")`, `ar(spacing=)`. Moves: `corrchange.*`,
   `hawkes.intensity_*`, `hawkes.withheld_reason`, `bocpd.*`,
   `dependence.mi*`.
 
