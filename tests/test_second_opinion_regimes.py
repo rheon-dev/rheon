@@ -40,8 +40,8 @@ import numpy as np
 import polars as pl
 import pytest
 from hmmlearn.hmm import GaussianHMM
-from scipy.special import logsumexp, zeta
-from scipy.stats import kstwobign, multivariate_normal
+from scipy.special import logsumexp
+from scipy.stats import multivariate_normal
 from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
@@ -715,125 +715,71 @@ class TestBocpdIsThePackagesAtEveryPrecisionPrior:
         assert worst[0] <= 1.0, worst
 
 
-# --- corrchange's monitor quantile against scipy -----------------------------------------
+# --- corrchange's monitor quantile against its statistic's own law -------------
 
 
-#: The grid term the ``monitor`` kind takes off the quantile, ``-zeta(1/2) /
-#: sqrt(2 pi) / sqrt(T)`` at a span of ``T`` rows (scipy's ``zeta``): its
-#: statistic is a maximum over the span's rows, the quantile a supremum's.
-GRID_SHIFT = -float(zeta(0.5)) / np.sqrt(2.0 * np.pi)
-
-
-def monitor_crit(alpha: float, k: int = 2, alpha_adjust: str = "none") -> float:
-    """The Kolmogorov quantile a ``monitor`` span of 8 rows reads where it
-    closes: its reported critical value, the grid term added back."""
+def monitor_crit(alpha: float, t: int, k: int = 2, alpha_adjust: str = "none") -> float:
+    """The critical value a ``monitor`` span of ``t`` rows reports where it
+    closes."""
     rng = np.random.default_rng(0)
     features = [f"x{i}" for i in range(k)]
-    x = rng.standard_normal((8, k))
+    x = rng.standard_normal((t, k))
     spec = rp.spec.corrchange(
-        "c", features=features, window_rows=8, alpha=alpha, alpha_adjust=alpha_adjust
+        "c", features=features, window_rows=t, alpha=alpha, alpha_adjust=alpha_adjust
     )
     frame = pl.DataFrame({f: x[:, i] for i, f in enumerate(features)})
-    crit = rp.ModelBank([spec]).fit_predict(frame)["c"].struct.field("crit")[7]
-    return crit + GRID_SHIFT / np.sqrt(8.0)
+    return rp.ModelBank([spec]).fit_predict(frame)["c"].struct.field("crit")[t - 1]
 
 
-#: The levels from the end at which the model leaves the bisection on ``1 -
-#: alpha`` for a series that keeps the tail (``KOLMOGOROV_TAIL`` in
-#: ``corrchange.rs``).
-KOLMOGOROV_TAIL = 1e-2
+def simulated_law(t: int, n: int, seed: int) -> np.ndarray:
+    """The statistic over ``n`` stable spans of ``t`` Gaussian rows, written
+    out with numpy as the definition reads: each span standardised by its
+    own means and (population) deviations, ``xi = x y - (r/2)(x^2 + y^2)``,
+    its Bartlett long-run deviation at ``floor(ln t)`` lags weighted ``1 -
+    l/g``, the CUSUM's maximum over it."""
+    rng = np.random.default_rng(seed)
+    g = max(int(np.floor(np.log(t))), 1)
+    out = []
+    for _ in range(max(1, n // 20_000)):
+        x, y = rng.standard_normal((2, 20_000, t))
+        u = (x - x.mean(1, keepdims=True)) / x.std(1, keepdims=True)
+        v = (y - y.mean(1, keepdims=True)) / y.std(1, keepdims=True)
+        r = (u * v).mean(1, keepdims=True)
+        xi = u * v - r / 2 * (u * u + v * v)
+        lrv = (xi * xi).sum(1) / t
+        for lag in range(1, g):
+            lrv += 2 * (1 - lag / g) * (xi[:, lag:] * xi[:, :-lag]).sum(1) / t
+        out.append(np.abs(np.cumsum(xi, 1)).max(1) / np.sqrt(t * lrv))
+    return np.concatenate(out)
 
 
-def crit_over_bound(alpha: float, k: int = 2, alpha_adjust: str = "none") -> float:
-    """The critical value against ``kstwobign.isf`` of the pair's level, over
-    its bound: at most 1 passes.
-
-    Between 0.01 and 0.99 the model solves ``F(x) = 1 - alpha`` by bisection
-    on the series ``F(x) = 1 - 2 sum (-1)^(k-1) exp(-2 k^2 x^2)``. Its ``1 -
-    alpha`` and its series are each within ``2u`` of the true ``F``, so its
-    root is within ``4u / f(x)`` of the true quantile, ``f`` the
-    distribution's density (``kstwobign.pdf``).
-
-    Below 0.01 it solves ``S(x) = alpha`` on the survival series ``S(x) = 2
-    sum (-1)^(k-1) exp(-2 k^2 x^2)``, relative error ``(4x^2 + 4)u``: the
-    exponent ``2x^2`` is rounded to ``2u`` of itself, which ``exp`` turns
-    into ``4x^2 u`` of the term, and ``exp``, the sum and the doubling add
-    up to ``4u``. Above 0.99 it solves on the theta series ``F(x) =
-    sqrt(2 pi) / x sum exp(-(2k-1)^2 pi^2 / (8x^2))``, relative error
-    ``(pi^2 / (2x^2) + 5)u`` by the same count, its exponent ``pi^2 /
-    (8x^2)`` rounded to ``4u``. Either error, times the tail, over ``f``.
-    Each bisection ends between adjacent doubles, ``u x``. The bound adds
-    ``1e-14 x`` for scipy's own quantile, which differs from a 50-digit sum
-    of the same series by ``2.1e-15 x`` at ``alpha = 0.5`` and by at most
-    ``1.4e-16 x`` at each other level here (measured 2026-10-25)."""
-    pairs = k * (k - 1) // 2
-    level = alpha / pairs if alpha_adjust == "bonferroni" else alpha
-    want = kstwobign.isf(level)
-    density = kstwobign.pdf(want)
-    if level < KOLMOGOROV_TAIL:
-        solved = (4.0 * want**2 + 4.0) * U * level / density
-    elif level > 1.0 - KOLMOGOROV_TAIL:
-        solved = (np.pi**2 / (2.0 * want**2) + 5.0) * U * (1.0 - level) / density
-    else:
-        solved = 4.0 * U / density
-    # The grid term taken off and added back rounds twice at the quantile's
-    # scale: two units of rounding more.
-    bound = solved + 3.0 * U * want + 1e-14 * want
-    return abs(monitor_crit(alpha, k, alpha_adjust) - want) / bound
-
-
-#: Levels from far in the upper tail to far in the lower one.
-ALPHAS = [
-    1e-300,
-    1e-20,
-    1e-12,
-    1e-10,
-    1e-8,
-    1e-6,
-    1e-4,
-    1e-3,
-    0.01,
-    0.05,
-    0.1,
-    0.3,
-    0.5,
-    0.9,
-    0.99,
-    0.999,
-    1 - 1e-6,
-]
-
-
-class TestTheMonitorsQuantileIsScipysKolmogorov:
-    """The ``monitor`` kind's critical value is the ``1 - alpha / npairs``
-    quantile of the Kolmogorov distribution, ``sup |B|`` of a Brownian
-    bridge, under Bonferroni (the default), and at ``alpha`` with
-    ``alpha_adjust = "none"``. ``scipy.stats.kstwobign`` is that
-    distribution. ``tests/test_corrchange.py`` held three published values
-    to 1e-3."""
+class TestTheMonitorsQuantileIsItsStatisticsOwn:
+    """PLAN 584 M15-2, M15-7: the ``monitor`` kind's critical value is the
+    ``1 - level`` quantile of its statistic's own law at the span's rows
+    and bandwidth, ``level`` the pair's (``alpha / npairs`` under
+    Bonferroni). It was Kolmogorov's (``scipy.stats.kstwobign``) less a
+    grid term, the law of the limit, which at a span of 8 rows sat above
+    every value the statistic reaches at a level of 1%. Here each value
+    is held to numpy's simulation of the statistic itself."""
 
     def test_at_the_usual_levels_and_under_bonferroni(self):
-        # 1e-12 and 1 - 1e-6 are each a tail's own series: solved on ``1 -
-        # alpha`` they were 5.8e7 and 317 of the bound (task 278, kq).
-        for alpha in (1e-12, 0.01, 0.05, 0.1, 1 - 1e-6):
-            assert crit_over_bound(alpha) <= 1.0, alpha
-        for k in (3, 5):
-            assert crit_over_bound(0.05, k, "bonferroni") <= 1.0, k
-        # Bonferroni took effect: three pairs' share is a larger value.
-        assert monitor_crit(0.05, 3, "bonferroni") > monitor_crit(0.05) + 0.1
+        for t in (8, 40):
+            law = simulated_law(t, 200_000, 7 + t)
+            for alpha in (0.01, 0.05, 0.1):
+                want = np.quantile(law, 1 - alpha)
+                assert monitor_crit(alpha, t) == pytest.approx(want, abs=0.02), (t, alpha)
+            want = np.quantile(law, 1 - 0.05 / 3)
+            assert monitor_crit(0.05, t, 3, "bonferroni") == pytest.approx(want, abs=0.02), t
 
-    @pytest.mark.extended(reason="seventeen levels and four Bonferroni shares, each a bank")
+    @pytest.mark.extended(reason="a million simulated spans and seventeen levels")
     def test_at_every_level_into_either_tail(self):
-        """Measured 2026-10-25 (aarch64, macOS): the worst 0.21 of the bound,
-        at ``alpha = 0.5``, where scipy's own quantile is ``2.1e-15 x`` off;
-        0.045 at three pairs' share of 0.05, at most 0.014 in either tail's
-        series. Solved on ``1 - alpha`` at every level, as it was before
-        task 278 (kq), the critical value was no better than that
-        subtraction: relative ``5.9e-7`` at ``1e-12``, ``0.097`` at
-        ``1e-20``, ``3.3e-12`` at ``1 - 1e-6``; over this bound, ``5.8e7``
-        at ``1e-12``, 2.2 at ``1e-4``, 1.4 at ``0.999``."""
-        ratios = [(crit_over_bound(a), a) for a in ALPHAS]
-        ratios += [(crit_over_bound(0.05, k, "bonferroni"), k) for k in (3, 5, 20, 64)]
-        print("monitor crit over its bound:", [(f"{r:.3f}", a) for r, a in ratios])
-        worst = max(ratios)
-        assert worst[0] <= 1.0, worst
+        """At 40 rows, to a level of 0.001 against a million spans; past the
+        table's levels, from ``1e-300`` to ``1 - 1e-6``, a finite value
+        that falls as the level rises."""
+        law = simulated_law(40, 1_000_000, 11)
+        for alpha in (0.001, 0.003, 0.2, 0.5):
+            want = np.quantile(law, 1 - alpha)
+            assert monitor_crit(alpha, 40) == pytest.approx(want, abs=0.03), alpha
+        crits = [monitor_crit(a, 40) for a in (1e-300, 1e-20, 1e-12, 1e-6, 1e-4, 0.05, 0.5, 0.999)]
+        assert all(np.isfinite(crits)), crits
+        assert all(a > b for a, b in zip(crits, crits[1:], strict=False)), crits

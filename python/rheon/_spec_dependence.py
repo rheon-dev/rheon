@@ -295,7 +295,7 @@ def dependence(
 
     .. code-block:: text
 
-        mi=1.34, xi=0.87, spearman=+0.04
+        mi=1.26, xi=0.87, spearman=+0.04
 
     .. rubric:: See also
 

@@ -108,13 +108,17 @@ def test_the_readme_min_weight_table_is_what_the_bank_resolves():
 
 def test_the_readme_readiness_gate_defaults_are_what_the_bank_resolves():
     """The two readiness gates, in the README's table above `min_weight`'s:
-    `min_settled_frac` off, `max_error_inflation` sqrt(2) on `ewridge` and
-    off on the other models that have it (docs/PLAN.md task 116)."""
+    `min_settled_frac` off, `max_error_inflation` sqrt(2) on `ewridge`, `ar`,
+    `vector_ar` and `hawkes` and off on the other models that have it
+    (docs/PLAN.md task 116; PLAN 584 M12-5, M13-14, M16-8)."""
     defaults = {row[0]: row[1] for row in table_after("#### Warm-up gates")}
     assert defaults == {
         "`min_weight`": "by model, as the table of defaults gives",
         "`min_settled_frac`": "`0`, off",
-        "`max_error_inflation`": "`sqrt(2)` on `ewridge`; off on `rls`, `kalman` and `lasso`",
+        "`max_error_inflation`": (
+            "`sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman` and "
+            "`lasso`"
+        ),
     }
     kw = {"targets": ["y"], "features": ["x0"], "half_life": 50.0}
     stream = resolved(rp.spec.ewridge("m", **kw))["stream"]
@@ -168,7 +172,8 @@ def test_the_defaults_task_195_decided_are_what_the_bank_resolves():
     ):
         derived = resolved(rp.spec.bocpd("m", **feats, **emission))["derived"]
         assert derived["degrees_of_freedom_prior"] == nu, emission
-        assert derived["warm_rows"] == 5, emission
+        # Held to the scale's precision, not a count (PLAN 584 M16-6).
+        assert derived["warm_rows"] == "scale_rel_se_0.5", emission
 
 
 def _spec_module_doc() -> str:

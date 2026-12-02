@@ -564,7 +564,7 @@ break test: 0 flags before row 10000, the first after it at row 10474
 flags before any change: 0
 correlation changed at row 5000: flagged at row 5110
 correlation changed at row 10000: flagged at row 10074
-correlation changed at row 15000: flagged at row 15050
+correlation changed at row 15000: missed
 ```
 
 **Both intervals cover 90% of the targets, and the adaptive one is
@@ -578,9 +578,12 @@ late](how-to/put-an-interval-on-a-prediction.md#keep-the-coverage-when-targets-a
 measures the step on more streams.
 
 **The break test flagged nothing before the slope flipped, and the
-correlation detector found each planted change, with no false alarm.**
-The break test needs the targets of the rows after the flip, which arrive
-about 30 seconds late, so it flagged the flip 474 rows after it. [Test a
+correlation detector found two of the three planted changes, with no false
+alarm.** The third fell 25 rows into a history, the rows a sequential test
+takes as its baseline, too few for the history's own constancy test to see
+it, so no monitored row was ever on the other side of it. The break test
+needs the targets of the rows after the flip, which arrive about 30 seconds
+late, so it flagged the flip 474 rows after it. [Test a
 detector on known truth](how-to/test-a-detector-on-known-truth.md) runs a
 detector over many simulated streams to measure its false alarms.
 

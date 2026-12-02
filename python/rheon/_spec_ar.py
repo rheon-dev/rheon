@@ -58,9 +58,9 @@ def ar(
     ``lags``
         The order ``p``, for the lags ``1, ..., p``, or a list of lags, each
         at least 1 and strictly increasing, such as ``[1, 2, 24]``. Required.
-        Without ``spacing`` a lag counts learned rows of the target, not
-        clock units, so the lags are positions in the series and only the
-        decay is on the clock: the rule for a calendar of business days,
+        Without ``spacing`` a lag counts learned rows of the target, and
+        the clock does not enter it: the lags are positions in the series
+        and only the decay is on the clock, the rule for a calendar of business days,
         where a weekend is no gap. A session change
         or a gap past ``gap_cap`` empties the lags, since the rows on either
         side are no longer adjacent; the fit is kept, and the target's next

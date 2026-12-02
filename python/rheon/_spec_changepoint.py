@@ -926,7 +926,7 @@ def corrchange(
     .. code-block:: text
 
         10 spans tested, 1 flagged
-        span ending on row 1199: stat 2.51 against 1.32
+        span ending on row 1199: stat 2.51 against 1.28
         the change dated to row 1099
 
     .. rubric:: See also

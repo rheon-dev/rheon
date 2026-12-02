@@ -310,7 +310,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
     "rls": frozenset({"constraints"}),
     "lasso": frozenset({"positive"}),
     "pa": frozenset({"average"}),
-    "ar": frozenset({"ridge", "max_state_bytes", "select"}),
+    "ar": frozenset({"ridge", "max_state_bytes", "select", "spacing"}),
     "vector_ar": frozenset(
         {
             "ridge",

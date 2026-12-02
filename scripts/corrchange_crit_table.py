@@ -107,7 +107,7 @@ def table_row(T, reps):
 
 
 def emit_rust(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         rows = [json.loads(line) for line in f]
     rows.sort(key=lambda r: r["T"])
     alphas = rows[0]["alphas"]

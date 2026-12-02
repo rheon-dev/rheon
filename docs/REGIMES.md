@@ -271,7 +271,7 @@ values:
 
 | column | the draw is rejected when its statistic exceeds |
 |---|---|
-| power | the model's critical value, the asymptotic 1.3581 less `0.5826/√T` |
+| power | the limit's critical value, the asymptotic 1.3581 less `0.5826/√T` |
 | size-adjusted | the empirical 95 % quantile of 1000 draws of the same distribution and length, with the correlation held at 0.5 |
 
 | T    | innovations | power | size-adjusted | empirical 95% | WKD Table 2 |
@@ -591,30 +591,30 @@ design, and on Gaussian pairs beside it:
 
 | gamma | T   | m   | W&G Table 2 | GARCH | Gaussian |
 |-------|-----|-----|-------------|-------|----------|
-| 0.0   | 0.5 | 250 | 0.059       | 0.049 | 0.047    |
-| 0.0   | 0.5 | 500 | 0.058       | 0.052 | 0.048    |
-| 0.0   | 1.0 | 250 | 0.077       | 0.057 | 0.044    |
-| 0.0   | 1.0 | 500 | 0.069       | 0.045 | 0.048    |
-| 0.0   | 2.0 | 250 | 0.066       | 0.040 | 0.053    |
-| 0.0   | 2.0 | 500 | 0.054       | 0.056 | 0.042    |
-| 0.0   | 4.0 | 250 | 0.063       | 0.046 | 0.047    |
-| 0.0   | 4.0 | 500 | 0.071       | 0.049 | 0.050    |
-| 0.25  | 0.5 | 250 | 0.075       | 0.047 | 0.037    |
-| 0.25  | 0.5 | 500 | 0.079       | 0.036 | 0.050    |
-| 0.25  | 1.0 | 250 | 0.075       | 0.049 | 0.043    |
-| 0.25  | 1.0 | 500 | 0.064       | 0.042 | 0.056    |
-| 0.25  | 2.0 | 250 | 0.087       | 0.045 | 0.058    |
-| 0.25  | 2.0 | 500 | 0.063       | 0.048 | 0.045    |
-| 0.25  | 4.0 | 250 | 0.073       | 0.050 | 0.041    |
-| 0.25  | 4.0 | 500 | 0.077       | 0.044 | 0.038    |
-| 0.45  | 0.5 | 250 | 0.169       | 0.039 | 0.032    |
-| 0.45  | 0.5 | 500 | 0.125       | 0.045 | 0.040    |
-| 0.45  | 1.0 | 250 | 0.174       | 0.036 | 0.040    |
-| 0.45  | 1.0 | 500 | 0.136       | 0.045 | 0.027    |
-| 0.45  | 2.0 | 250 | 0.164       | 0.053 | 0.048    |
-| 0.45  | 2.0 | 500 | 0.138       | 0.041 | 0.055    |
-| 0.45  | 4.0 | 250 | 0.161       | 0.047 | 0.044    |
-| 0.45  | 4.0 | 500 | 0.128       | 0.061 | 0.039    |
+| 0.0   | 0.5 | 250 | 0.059       | 0.052 | 0.048    |
+| 0.0   | 0.5 | 500 | 0.058       | 0.056 | 0.051    |
+| 0.0   | 1.0 | 250 | 0.077       | 0.058 | 0.038    |
+| 0.0   | 1.0 | 500 | 0.069       | 0.047 | 0.056    |
+| 0.0   | 2.0 | 250 | 0.066       | 0.053 | 0.047    |
+| 0.0   | 2.0 | 500 | 0.054       | 0.056 | 0.043    |
+| 0.0   | 4.0 | 250 | 0.063       | 0.048 | 0.049    |
+| 0.0   | 4.0 | 500 | 0.071       | 0.045 | 0.053    |
+| 0.25  | 0.5 | 250 | 0.075       | 0.041 | 0.031    |
+| 0.25  | 0.5 | 500 | 0.079       | 0.061 | 0.037    |
+| 0.25  | 1.0 | 250 | 0.075       | 0.052 | 0.047    |
+| 0.25  | 1.0 | 500 | 0.064       | 0.049 | 0.038    |
+| 0.25  | 2.0 | 250 | 0.087       | 0.041 | 0.042    |
+| 0.25  | 2.0 | 500 | 0.063       | 0.050 | 0.053    |
+| 0.25  | 4.0 | 250 | 0.073       | 0.058 | 0.039    |
+| 0.25  | 4.0 | 500 | 0.077       | 0.051 | 0.052    |
+| 0.45  | 0.5 | 250 | 0.169       | 0.031 | 0.044    |
+| 0.45  | 0.5 | 500 | 0.125       | 0.042 | 0.034    |
+| 0.45  | 1.0 | 250 | 0.174       | 0.043 | 0.036    |
+| 0.45  | 1.0 | 500 | 0.136       | 0.045 | 0.045    |
+| 0.45  | 2.0 | 250 | 0.164       | 0.050 | 0.053    |
+| 0.45  | 2.0 | 500 | 0.138       | 0.046 | 0.043    |
+| 0.45  | 4.0 | 250 | 0.161       | 0.034 | 0.040    |
+| 0.45  | 4.0 | 500 | 0.128       | 0.042 | 0.039    |
 
 The nominal level is 0.05 in every row. A rate from 1000 draws has a
 standard error of about 0.008 at 0.07 and 0.011 at 0.15, and the
@@ -622,20 +622,22 @@ difference between two such rates about √2 times that.
 
 **At `boundary_gamma` of 0 and 0.25 the detector is at or under their
 table in all but one cell,** GARCH at `T = 2`, `m = 500`, 0.056 against
-0.054, within a standard error of it. On their design it reads 0.036 to
-0.057 against their 0.054 to 0.087, and on Gaussian pairs 0.037 to 0.058.
+0.054, within a standard error of it. On their design it reads 0.041 to
+0.061 against their 0.054 to 0.087, and on Gaussian pairs 0.031 to 0.056.
 The history's correlation is itself estimated from `window_rows` rows,
 and the critical value allows for that error: it is the boundary's
 supremum law mixed over the scale of a Student statistic with the
-history's degrees of freedom. The limit for an infinite history, used
+history's degrees of freedom. A history is also held to the monitor's
+constancy test over its own rows first, and one that fails is started
+again. The limit for an infinite history, used
 alone, flagged more often than the nominal level on a finite one.
 
 **At 0.45 it holds the nominal level where theirs did not.** Their table
 reads 0.125 to 0.174, the boundary low at the start of the period and a
 correlation of the first two monitored rows, `±1` whatever the data, set
 against it. On Fisher's scale those rows carry no information and report
-nothing, and the detector reads 0.036 to 0.061 on their design and 0.027 to
-0.055 on Gaussian pairs. The low start still catches an early change
+nothing, and the detector reads 0.031 to 0.050 on their design and 0.034 to
+0.053 on Gaussian pairs. The low start still catches an early change
 sooner, which `tests/test_corrchange.py` holds the detector to, ten rows
 in.
 

@@ -154,7 +154,7 @@ print(f"flags on 60,000 rows with no change: {flags}")
 ```
 
 ```text
-flags on 60,000 rows with no change: 6
+flags on 60,000 rows with no change: 5
 ```
 
 | what you see | what it means | what to do |

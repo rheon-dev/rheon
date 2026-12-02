@@ -225,13 +225,13 @@ for beta in (None, 0.1, 0.3):
 ```text
 robust_beta None: p_change 0.70 on the outlier; regime began at row 201 before the shift, at row 400 after it
 robust_beta 0.1: p_change 0.00 on the outlier; regime began at row 0 before the shift, at row 400 after it
-robust_beta 0.3: p_change 0.01 on the outlier; regime began at row 257 before the shift, at row 518 after it
+robust_beta 0.3: p_change 0.01 on the outlier; regime began at row 261 before the shift, at row 518 after it
 ```
 
 Untempered, the outlier starts a regime of its own. At 0.1 it moves
 nothing, and the shift is dated to its row. At 0.3, by row 599 the shift
 is still not dated to its row: the regime began at row 518. Before the
-shift, it reports a regime begun at row 257, where nothing changed.
+shift, it reports a regime begun at row 261, where nothing changed.
 
 ## Check that it worked
 

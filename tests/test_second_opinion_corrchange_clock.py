@@ -15,8 +15,8 @@ the row form to:
   ``nlags = γ − 1``) at ``bandwidth = 3``, and at ``bandwidth = 1`` to
   ``breaks_cusumolsresid(ξ, ddof=0)``, the OLS-residual CUSUM;
 - the scale-ratio check to ``breaks_cusumolsresid`` of ``x̃² − ỹ²``: where
-  both CUSUMs pass the critical value the flag is withheld, and
-  ``withheld_reason`` says ``scale_ratio_moved``;
+  both CUSUMs pass the critical value the verdict is the quadrant
+  CUSUM's (statsmodels' CUSUM of the signs about their medians);
 - the window kind's statistic to numpy's ``corrcoef`` on each window's
   rows.
 
@@ -95,8 +95,8 @@ def test_a_clock_span_is_statsmodels_cusum_on_its_rows(seed, bandwidth):
     ``max_j |Σ_{t≤j} ξ_t| / (√T D̂)``, ``D̂²`` statsmodels'
     ``S_hac_simple(ξ, nlags=γ − 1) / T``, and at ``γ = 1`` that is
     ``breaks_cusumolsresid(ξ, ddof=0)``'s statistic. A span on which both
-    it and the same CUSUM of ``x̃² − ỹ²`` pass the critical value is
-    withheld, by name; one on which only the first does flags."""
+    it and the same CUSUM of ``x̃² − ỹ²`` pass the critical value takes
+    the quadrant CUSUM's verdict; one on which only the first does flags."""
     df = _stream(1500, seed)
     d = 120.0
     out = _run(df, window_size=d, bandwidth=bandwidth, alpha_adjust="none")
@@ -119,11 +119,16 @@ def test_a_clock_span_is_statsmodels_cusum_on_its_rows(seed, bandwidth):
         assert stat[e] == pytest.approx(q, rel=1e-12)
         r, _, _ = breaks_cusumolsresid(dd, ddof=0)
         crit = out["crit"][e]
-        withheld = bool(q > crit and r > crit)
+        moved = bool(q > crit and r > crit)
         flag = out["flag"][e]
-        assert flag is (None if withheld else bool(q > crit)), (s, e, q, r, crit)
-        assert reason[e] == ("scale_ratio_moved" if withheld else None)
-        seen.add("withheld" if withheld else str(flag))
+        # A moved ratio: the quadrant CUSUM's verdict (PLAN 584 M15-8), the
+        # same statsmodels CUSUM of `sign(x - med x) sign(y - med y)`.
+        sx, sy = X[s : e + 1].T
+        quad = np.sign(sx - np.median(sx)) * np.sign(sy - np.median(sy))
+        qs, _, _ = breaks_cusumolsresid(quad - quad.mean(), ddof=0)
+        assert flag is (bool(qs > crit) if moved else bool(q > crit)), (s, e, q, r, qs, crit)
+        assert reason[e] is None
+        seen.add(f"quadrant {flag}" if moved else str(flag))
     print(seed, bandwidth, len(spans), seen)
 
 

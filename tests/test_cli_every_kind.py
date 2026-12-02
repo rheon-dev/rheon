@@ -939,6 +939,8 @@ CASES: list[Case] = [
         "deco",
         {**STREAM2, "features": [*F3, "z"], "blocks": {"p": ["x0", "x1"], "q": ["x2", "z"]}},
     ),
+    # The bounded level (PLAN 584 M14-6).
+    Case("deco_bounded", "deco", {**STREAM2, "features": F3, "level": "bounded"}),
     Case(
         "rcov",
         "rcov",
@@ -990,7 +992,16 @@ CASES: list[Case] = [
             "emit_target_weight": True,
         },
     ),
-    Case("hawkes2", "hawkes", {**STREAM2, "targets": ["hit", "y"], "kernel_decays": [0.5, 2.0]}),
+    Case(
+        "hawkes2",
+        "hawkes",
+        {
+            **STREAM2,
+            "targets": ["hit", "y"],
+            "kernel_decays": [0.5, 2.0],
+            "max_error_inflation": 3.0,
+        },
+    ),
     # The kernels by their half-lives, as a temporal clock gives them.
     Case(
         "hawkes_half_lives",
@@ -1168,6 +1179,17 @@ CASES: list[Case] = [
             "targets": ["y"],
             "lags": 2,
             "select": "bic",
+        },
+    ),
+    # Lags in slots of the clock (PLAN 584 M12-18).
+    Case(
+        "ar_spacing",
+        "ar",
+        {
+            **{k: v for k, v in STREAM2.items() if k != "embargo"},
+            "targets": ["y"],
+            "lags": [1, 2],
+            "spacing": 1.0,
         },
     ),
     # Two series together, a lag of each in each equation, the features

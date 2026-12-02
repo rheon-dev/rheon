@@ -1238,11 +1238,9 @@ REASON_READS_THE_ROW = frozenset({"isotonic"})
 STEP_READS: dict[str, frozenset[str]] = {
     "holt": frozenset({"pred_y"}),
     "hmm": frozenset({"predicted_state0", "predicted_state1"}),
-    # Its fit reads the time observed: a node with none fired over a time
-    # observed has its rate fitted at 0, and at the stream's first row, no
-    # time observed, nothing is identified. A held row's first reads time the
-    # undelayed run's first row has not seen (PLAN 584 M16-7).
-    "hawkes": frozenset({"withheld_reason"}),
+    # (`hawkes`' reason read the time observed on its first rows, a step
+    # read (PLAN 584 M16-7); its noise gate, a state read, now holds those
+    # rows (M16-8), so the reason reads the state.)
 }
 SHIFT_ROWS = 5
 SHIFT_CASES = [
@@ -1301,6 +1299,11 @@ class TestTheShiftOnARowClock:
                 assert same(held[c][e - 1 :], plain[c][: n - e + 1]) == ages_only, c
             elif c in state:
                 assert same(held[c][e - 1 :], plain[c][: n - e + 1]), c
+            elif kind == "corrchange" and c in ("flag", "since_change"):
+                # `stat > crit` on the row's own reading (`stat`, held to it
+                # here), and the rows since the change it dates: a span's one
+                # flag can agree by chance after the shift.
+                continue
             else:
                 # The row's own reading: a field that matched here would be
                 # a state read this table leaves out.
