@@ -363,6 +363,65 @@ def test_quick_runs_the_oracle_hash_guard_for_the_groups_a_change_can_move():
     assert not [a for a in whole.pytest_args() if "::" in a], "its file runs whole"
 
 
+def test_quick_runs_the_cross_cutting_files_for_a_model_or_the_plumbing():
+    """A change to a model or to the plumbing runs the files that read every
+    kind or a page's printed output, which no file name ties to it: a
+    `kalman.rs` change broke `test_common_parameters.py`'s weight-`k`
+    contract and every branch's run passed (review 584, X5-12). They are
+    found by what they do: a sweep of every kind takes the registry's kinds,
+    is held to it, or runs the release probe's spec of each; a page's code
+    runs under `exec` or its figures come from a
+    `scripts/*_experiments.py`."""
+    quick = _load("quick")
+    cross = quick.cross_cutting()
+    every_kind = {
+        "tests/test_common_parameters.py",
+        "tests/test_weight_scale.py",
+        "tests/test_semantics_all_models.py",
+        "tests/test_clock_events_every_kind.py",
+    }
+    pages = {
+        "tests/test_docstring_examples.py",
+        "tests/test_highlights_page.py",
+        "tests/test_kind_pages.py",
+        "tests/test_regimes_doc.py",
+    }
+    assert every_kind | pages | quick.ALSO_CROSS_CUTTING <= cross, sorted(cross)
+    for path in [
+        "crates/rheon-core/src/kalman.rs",
+        "crates/rheon-polars/src/stream/build.rs",
+        "crates/rheon-py/src/lib.rs",
+        "python/rheon/polars/_bank.py",
+    ]:
+        assert cross <= quick.plan([path]).tests, path
+    # Not for a test of its own, a page, or a Rust test file.
+    for path in ["crates/rheon-core/tests/golden.rs", "tests/test_holt.py", "docs/MODELS.md"]:
+        assert not cross <= quick.plan([path]).tests, path
+
+
+def test_quick_maps_a_spec_builders_module_to_its_kinds_tests():
+    """`python/rheon/_spec_<kind>.py` builds the kind its name ends in, so
+    it runs that kind's tests and its oracle groups, not every group."""
+    quick = _load("quick")
+    dep = quick.plan(["python/rheon/_spec_dependence.py"])
+    assert "tests/test_dependence.py" in dep.tests
+    assert dep.guards and dep.guards != set(quick.ledger_groups()), dep.guards
+    assert "tests/test_hmm.py" in quick.plan(["python/rheon/_spec_regimes.py"]).tests
+
+
+def test_quick_runs_the_mutants_report_for_a_file_its_ledger_names():
+    """An equivalent mutant's entry finds its line by the code on it, so a
+    change to a file `scripts/mutants_equivalent.toml` names can lapse an
+    entry: `tests/test_mutants_report.py` checks every entry still finds
+    its line."""
+    quick = _load("quick")
+    named = quick.mutants_named()
+    assert "crates/rheon-polars/src/span.rs" in named
+    for path in sorted(named)[:5]:
+        assert quick.MUTANTS_REPORT in quick.plan([path]).tests, path
+    assert quick.MUTANTS_REPORT not in quick.plan(["crates/rheon-core/tests/golden.rs"]).tests
+
+
 def test_quick_is_not_the_gate():
     """It says so when it passes, so a green loop is not read as a check."""
     text = (REPO / "scripts" / "quick.py").read_text(encoding="utf-8")

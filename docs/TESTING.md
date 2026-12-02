@@ -642,6 +642,24 @@ ledger](#the-oracle-ledger)'s hash guard for the groups they can move,
 which takes seconds. `quick.sh`'s verdict says it covers the mapped tests
 only, because a change can break a test the map does not reach.
 
+**A model's or the plumbing's source also runs the cross-cutting files.**
+Some contracts hold for every kind at once, such as a weight of `k` being
+`k` copies of the row (`test_common_parameters.py`), and some pages print
+what the models compute. No file name ties a change to `kalman.rs` to
+either. A merge of six branches once found 75 such failures that every
+branch's own run had passed. So a source change in a crate the extension
+links, or in any `python/rheon` module, also runs the files that read
+every kind or run a page. They are found by what they do. The sweeps take
+their kinds from `test_model_registry.py`, are held to it, or load
+`scripts/release_probe.py`'s spec of every kind. The pages run a page's
+or a docstring's code, or a `scripts/*_experiments.py` whose figures a page
+prints. Five more no rule finds are named in `ALSO_CROSS_CUTTING` in
+`scripts/quick.py`. They add 54 seconds to a run, and 169 under `--extended` (51 files,
+four workers, measured at a load of 11 to 16). A
+`python/rheon/_spec_<kind>.py` also runs that kind's tests, and a file
+`scripts/mutants_equivalent.toml` names runs `test_mutants_report.py`,
+which checks that each entry still finds its line.
+
 **Inside a task, the extension is built with the `dev-wheel` profile,
 which takes seconds after an edit where `release` takes minutes.** The
 profile is `release` with incremental compilation and 256 codegen units,

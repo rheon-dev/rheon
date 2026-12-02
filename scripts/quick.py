@@ -31,6 +31,9 @@ How a path maps, first rule that applies:
 | `crates/<crate>/tests/...` | the crate's `cargo test` |
 | `crates/rheon-cli/...` | also the test files that run the CLI |
 | `python/rheon/<module>.py` | the test files named after the module |
+| `python/rheon/_spec_<kind>.py` | also the test files named after the kind |
+| a model's or the plumbing's source | also the cross-cutting files (`cross_cutting`) |
+| a file `scripts/mutants_equivalent.toml` names | also `tests/test_mutants_report.py` |
 | any path | also the test files that name it, by path or by a distinctive file name |
 
 A model's source (a Rust crate the extension links, `python/rheon`)
@@ -46,6 +49,18 @@ A test file is named after a module when its name, underscores dropped,
 starts with the module's (`ewcov.rs` runs `test_ew_cov.py` and
 `test_ew_cov_bias.py`); `ALIASES` holds the modules whose Python name is
 another word.
+
+A name does not reach the tests that read every kind, or a page's printed
+output: a change to `kalman.rs` can break `test_common_parameters.py`'s
+weight-`k` contract or a figure `docs/HIGHLIGHTS.md` prints, and neither file
+is named after `kalman` (review 584, X5-12: 75 failures a merge found that
+every branch's run had passed). So the source of a crate the extension links,
+and every `python/rheon` module, also runs the cross-cutting files, found by
+what they do rather than listed: the sweeps over every kind (the files that
+take the kinds from `test_model_registry`, the sweeps it holds to the
+registry, and the files that run `scripts/release_probe.py`'s spec of every
+kind), the pages and docstrings whose code runs (`exec(compile(...))`) or
+whose figures a `scripts/*_experiments.py` prints, and `ALSO_CROSS_CUTTING`.
 """
 
 from __future__ import annotations
@@ -114,6 +129,25 @@ PARALLEL_FROM = 8
 #: The oracle ledger's hash guard, one test a group (`[<group id>]`).
 GUARD = "tests/test_oracle_ledger.py::TestTheHashGuard::test_our_outputs_on_the_cases_inputs_hold"
 
+#: Cross-cutting files no rule in `cross_cutting` finds: the diagnostics,
+#: robust standard errors, clock health and `lf.rheon.predict`, which read
+#: every model's outputs through the bank, and the regimes' second opinion,
+#: which reads the cluster and `hmm` kinds through the plumbing.
+ALSO_CROSS_CUTTING = {
+    "tests/test_second_opinion_regimes.py",
+    "tests/test_online_diagnostics.py",
+    "tests/test_robust_se_types.py",
+    "tests/test_clock_health.py",
+    "tests/test_predict.py",
+}
+
+#: The registry of every kind, which the every-kind sweeps read.
+REGISTRY = "test_model_registry"
+
+#: The mutation survivors' ledger and the test that finds each entry's line.
+MUTANTS_EQUIVALENT = "scripts/mutants_equivalent.toml"
+MUTANTS_REPORT = "tests/test_mutants_report.py"
+
 #: File names too common to say which file a test means.
 GENERIC = {"lib.rs", "mod.rs", "main.rs", "tests.rs", "__init__.py", "Cargo.toml", "README.md"}
 
@@ -148,9 +182,19 @@ def _flat(name: str) -> str:
     return name.replace("_", "").lower()
 
 
+def _words(module: str) -> list[str]:
+    """`module`'s name, its `ALIASES`, and for a spec builder's module
+    (`_spec_dependence`, `spec_regimes`) the kind it builds."""
+    bare = module.strip("_")
+    words = [bare, *ALIASES.get(bare, [])]
+    if bare.startswith("spec_"):
+        words.append(bare.removeprefix("spec_"))
+    return [w for w in words if w]
+
+
 def named_after(module: str) -> set[str]:
     """The test files named after `module` (see the module's docstring)."""
-    words = [module.lstrip("_"), *ALIASES.get(module.strip("_"), [])]
+    words = _words(module)
     found = set()
     for test in _test_files():
         stem = _flat(Path(test).stem.removeprefix("test_"))
@@ -163,6 +207,25 @@ def importers(helper: str) -> set[str]:
     """The test files that import the helper module `helper`."""
     pattern = re.compile(rf"^\s*(import {helper}\b|from {helper} import)", re.M)
     return {t for t in _test_files() if pattern.search(_text(t))}
+
+
+def cross_cutting() -> set[str]:
+    """The test files a change to any model or to the plumbing can break
+    though none is named after it (see the module's docstring)."""
+    files = _test_files()
+    registry = f"tests/{REGISTRY}.py"
+    sweeps = {f"tests/{m}.py" for m in re.findall(r"^import (test_\w+)$", _text(registry), re.M)}
+    every_kind = importers(REGISTRY) | (sweeps & set(files)) | {registry}
+    loads_the_probe = re.compile(r'"release_probe"|"release_probe\.py"')
+    every_kind |= {t for t in files if loads_the_probe.search(_text(t))}
+    runs_a_page = re.compile(r'\bexec\(\s*compile\(|spec_from_file_location\(\s*"\w+_experiments"')
+    pages = {t for t in files if runs_a_page.search(_text(t))}
+    return every_kind | pages | (ALSO_CROSS_CUTTING & set(files))
+
+
+def mutants_named() -> set[str]:
+    """The source files `scripts/mutants_equivalent.toml` names."""
+    return set(re.findall(r'^file = "([^"]+)"', _text(MUTANTS_EQUIVALENT), re.M))
 
 
 def naming(path: str) -> set[str]:
@@ -194,7 +257,7 @@ def guards_for(module: str) -> set[str]:
     the module, or one of its aliases, as a word; every group when none
     does."""
     groups = ledger_groups()
-    words = {_flat(w) for w in [module.strip("_"), *ALIASES.get(module.strip("_"), [])] if w}
+    words = {_flat(w) for w in _words(module)}
     named = {g for g in groups if words & {_flat(t) for t in re.split(r"[._]", g)}}
     return named or set(groups)
 
@@ -236,6 +299,7 @@ def _one(path: str) -> Plan:
             out.tests.update(named_after(module))
         if in_source and crate in IN_THE_EXTENSION:
             out.guards.update(guards_for(_module(parts) or crate))
+            out.tests.update(cross_cutting())
         if crate == "rheon-cli":
             out.tests.update(t for t in _test_files() if "rheon_cli" in _text(t))
     elif parts[:2] == ("python", "rheon"):
@@ -243,6 +307,10 @@ def _one(path: str) -> Plan:
         module = "rheon" if stem in {"__init__", "_rheon"} else stem
         out.tests.update(named_after(module))
         out.guards.update(guards_for(module))
+        if path.endswith(".py"):
+            out.tests.update(cross_cutting())
+    if path in mutants_named():
+        out.tests.add(MUTANTS_REPORT)
     if path in {"Cargo.toml", "Cargo.lock"}:
         out.crates.update(RUST_TESTED)
         out.rebuild = True
