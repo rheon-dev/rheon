@@ -454,6 +454,15 @@ mod tests {
         rmpv::encode::write_value(&mut newer, &v).unwrap();
         let err = load_checkpoint(&crate::reseal(&newer)).unwrap_err();
         assert!(err.contains("newer than the 1"), "{err}");
+        // And the older side of the version (review 584, P5-17): 0 was
+        // never written.
+        if let rmpv::Value::Map(m) = &mut v {
+            m[2].1 = 0.into();
+        }
+        let mut older = Vec::new();
+        rmpv::encode::write_value(&mut older, &v).unwrap();
+        let err = load_checkpoint(&crate::reseal(&older)).unwrap_err();
+        assert!(err.contains("its version 0 was never written"), "{err}");
     }
 
     /// Review 2026-11-23, STATE-1: a stage cut short after its head, with
