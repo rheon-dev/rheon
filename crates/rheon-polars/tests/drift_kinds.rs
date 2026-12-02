@@ -74,15 +74,21 @@ fn a_detector_its_rows_cannot_run_on_is_refused_at_the_load() {
     for (kind, options, tag, key, bad) in [
         (
             "adwin",
-            r#"{"clock": 2}"#,
+            r#"{"scan_every_rows": 2}"#,
             "Adwin",
             "levels",
             Value::Array(vec![]),
         ),
-        ("adwin", r#"{"clock": 2}"#, "Adwin", "clock", Value::from(0)),
+        (
+            "adwin",
+            r#"{"scan_every_rows": 2}"#,
+            "Adwin",
+            "clock",
+            Value::from(0),
+        ),
         (
             "kswin",
-            r#"{"window_size": 40, "stat_size": 10}"#,
+            r#"{"window_rows": 40, "stat_size": 10}"#,
             "Kswin",
             "stat_size",
             Value::from(30),

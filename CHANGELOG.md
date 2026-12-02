@@ -45,6 +45,8 @@ model that only the new build has is listed as an addition and passes.
 - **A zero-weight row is scored as `predict` scores it** across a capped
   gap (lags cleared) and behind the watermark under `on_step_back="skip"`.
   Moves: `*.pred_*`, `*.resid_*`.
+- **The command line writes a zoned instant in its zone's wall time** in
+  CSV and NDJSON, as Polars' writers do, where it wrote UTC: the same instant.
 - **`rp.eval` tests under `half_life` gate on their variance's size**,
   about half Kish's; an unreachable gate is refused. `check()`'s lasso
   rate counts descents; `random_walk` reads its condition at 1%.

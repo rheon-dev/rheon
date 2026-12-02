@@ -1098,7 +1098,8 @@ fn with_zoned_day(n: usize) -> DataFrame {
 /// output, which have no form for a zone in this build -- the NDJSON
 /// writer panicked. Python takes all three, and so does the run now: the
 /// group's key is its instant in UTC, as the bank's is, and the text
-/// formats write each instant in UTC, saying so.
+/// formats write each instant in its zone's wall time and offset, as
+/// Polars' writers do (review 584, P5-9).
 #[test]
 fn a_zoned_datetime_column_runs_as_a_group_and_into_every_format() {
     let df = with_zoned_day(40);
@@ -1128,13 +1129,14 @@ fn a_zoned_datetime_column_runs_as_a_group_and_into_every_format() {
         let cfg = config(&input, &output);
         run_config(&cfg, no_progress).unwrap_or_else(|e| panic!("{format:?}: {e}"));
         let text = std::fs::read_to_string(&output).unwrap();
-        // Polars' text for each format, the instant in UTC.
+        // Polars' text for each format, the zone's wall time and offset
+        // (review 584, P5-9).
         let (first, second) = match format {
             Format::Csv => (
-                "2024-01-01T05:00:00.000000+0000",
-                "2024-01-02T05:00:00.000000+0000",
+                "2024-01-01T00:00:00.000000-0500",
+                "2024-01-02T00:00:00.000000-0500",
             ),
-            _ => ("2024-01-01T05:00:00+00:00", "2024-01-02T05:00:00+00:00"),
+            _ => ("2024-01-01T00:00:00-05:00", "2024-01-02T00:00:00-05:00"),
         };
         assert!(
             text.contains(first) && text.contains(second),
@@ -1176,9 +1178,9 @@ fn a_zoned_datetime_column_runs_as_a_group_and_into_every_format() {
         run_config(&cfg, no_progress).unwrap_or_else(|e| panic!("{format:?}: {e}"));
         let text = std::fs::read_to_string(&output).unwrap();
         let offset = if format == Format::Csv {
-            "+0000"
+            "-0500"
         } else {
-            "+00:00"
+            "-05:00"
         };
         assert!(text.contains(offset), "{format:?}: {}", &text[..400]);
         cleanup(&[output]);
@@ -1404,7 +1406,8 @@ fn a_skip_learned_error_names_the_inputs_row() {
 /// zone's offset, `2024-01-01T00:00:00-05:00`, beside a zoned column written
 /// in UTC: the text form went into a struct's fields and not into a list's
 /// or an array's elements. The same instant, so not the break the review
-/// read; each element is now written in UTC, as a column's is.
+/// read; each element is now written as a column's is, in the zone's wall
+/// time, as Polars' writers write it (review 584, P5-9).
 #[test]
 fn a_list_of_zoned_instants_is_written_in_utc_in_ndjson() {
     let df = with_zoned_day(40);
@@ -1430,8 +1433,8 @@ fn a_list_of_zoned_instants_is_written_in_utc_in_ndjson() {
     let text = std::fs::read_to_string(&output).unwrap();
     let first = text.lines().next().unwrap();
     assert!(
-        first.contains(r#""days":["2024-01-01T05:00:00+00:00"]"#)
-            && first.contains(r#""days_array":["2024-01-01T05:00:00+00:00"]"#),
+        first.contains(r#""days":["2024-01-01T00:00:00-05:00"]"#)
+            && first.contains(r#""days_array":["2024-01-01T00:00:00-05:00"]"#),
         "{first}"
     );
     cleanup(&[input, output]);
