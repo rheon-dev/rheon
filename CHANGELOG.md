@@ -31,6 +31,13 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`pca`'s eigengap gate is scaled by the rows' own kurtosis** (PLAN 584
+  M19-6): Anderson's statistic is `1 + κ` times a chi-squared on an
+  elliptical law, so at a tie multivariate t(5) rows passed 9.21 on 13 to
+  15% of draws. The critical value is now `(1 + κ̂) · 9.21`, `κ̂` from the
+  kept directions' fourth moments (never below normal's): 1% at t(5), as on
+  normal rows. Moves: `pca.pc*`, `pca.withheld_reason`.
+
 - **`dist_fit`'s start reads a coordinate held on a bound by its profile
   likelihood** (PLAN 584 B3c): the skewed t's information grows as `1/(1 −
   |λ|)` to its skew's edge, where it read a standard error a seventh of an

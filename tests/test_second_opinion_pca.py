@@ -166,6 +166,36 @@ def test_the_gates_critical_value_is_chi_squared_at_one_percent():
     assert abs(scipy.stats.chi2.ppf(0.99, 2) - 9.210340371976184) < 1e-12
 
 
+def test_the_gate_holds_its_size_on_heavy_tailed_rows():
+    """Anderson's statistic is ``1 + kappa`` times a chi-squared on an
+    elliptical law (Muirhead and Waternaux, 1980). Two tied columns drawn
+    from scipy's multivariate t at 5 degrees of freedom (``kappa = 2``), 600
+    streams of 300 rows: the unscaled statistic on each stream's batch
+    eigenvalues passes 9.21 on far more than 1% (about 13% measured), and
+    the gate, which scales by the rows' own kurtosis, writes the tied
+    component on the last row of about 1%."""
+    streams, n = 600, 300
+    rng = np.random.default_rng(584)
+    x = scipy.stats.multivariate_t(loc=[0.0, 0.0], shape=np.eye(2), df=5).rvs(
+        size=streams * n, random_state=rng
+    )
+    unscaled = 0
+    for g in range(streams):
+        rows = x[g * n : (g + 1) * n]
+        lo, hi = np.linalg.eigvalsh(np.cov(rows.T, bias=True))
+        am = (lo + hi) / 2
+        unscaled += (n - 1) * np.log(am * am / (lo * hi)) > scipy.stats.chi2.ppf(0.99, 2)
+    df = pl.DataFrame(
+        {"g": np.repeat(np.arange(streams), n), "x0": x[:, 0], "x1": x[:, 1]}
+    )
+    s = rp.spec.pca("p", features=["x0", "x1"], n_components=1, group="g", half_life=INF)
+    out = rp.ModelBank([s]).fit_predict(df).unnest("p")
+    last = out.with_columns(g=df["g"]).group_by("g", maintain_order=True).last()
+    written = last["pc0_var"].is_not_null().sum()
+    assert unscaled / streams > 0.08, unscaled
+    assert written / streams < 0.025, written
+
+
 #: The stochastic methods' worst seed, in radians of the largest principal
 #: angle between the first two components' subspace and PCA's on the same
 #: rows, measured over seeds 0-9 on the separated spectrum below: no decay,
