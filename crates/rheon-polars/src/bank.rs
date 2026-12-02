@@ -2127,7 +2127,10 @@ struct BankFile<S = FileStates> {
     /// Bank file layout (see [`BANK_FORMAT_VERSION`]). Absent in v1 files.
     #[serde(default = "default_format_version")]
     format_version: u32,
-    package_version: String,
+    // The package version is not written (review 584, P5-10): no loader read
+    // it, and it made every bank fixture regenerate at each release, so the
+    // re-save check held trivially in the commit that bumped it. A file
+    // that has one loads, its value passed over.
     specs: Vec<Spec>,
     /// Per spec: (group key, stream state) pairs.
     states: S,
@@ -4690,7 +4693,6 @@ impl Bank {
             format_version: format_version_for(&self.specs),
             rows_fed: self.rows_fed,
             schema_version: rheon_core::SCHEMA_VERSION,
-            package_version: env!("CARGO_PKG_VERSION").to_string(),
             specs: self.specs.clone(),
             states,
             closed: self.closed.clone(),

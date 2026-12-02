@@ -456,9 +456,7 @@ class TestSerializationRobustness:
         is wrong -- there the requirement is a clean outcome, never a panic."""
         blob = bytearray(self._bytes())
         rng = np.random.default_rng(1)
-        # The one region that MUST always detect: the magic string. (The
-        # first-64-bytes region also holds `package_version`, which is
-        # deliberately informational, so it is not a valid target.)
+        # The one region that MUST always detect: the magic string.
         magic = blob.find(b"rheon-state")
         assert magic >= 0
         for i in range(magic, magic + len(b"rheon-state")):
