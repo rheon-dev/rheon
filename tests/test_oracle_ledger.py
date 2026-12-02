@@ -18,6 +18,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import sys
 import tomllib
 import warnings
@@ -234,6 +235,54 @@ def test_every_module_with_a_grid_registers_or_is_pending():
     )
     stale = sorted(m for m in ledger.PENDING if m in REGISTERED or m not in with_grids)
     assert not stale, f"ledger.PENDING lists modules that register or hold no grid: {stale}"
+
+
+#: Kinds with no ledger group, each with why: where the oracle agrees to
+#: rounding, a tight fixed bound in the test does the ledger's job, since
+#: no drift fits under it.
+LEDGER_EXEMPT: dict[str, str] = {
+    "ar": "statsmodels' AutoReg and WLS agree to rounding: a fixed tight bound",
+    "spectral": "scipy's periodogram and lombscargle agree to rounding",
+    "ewm_moments": "scipy, pandas and Polars agree to rounding",
+    "hawkes": "the fit is held to tick's to rounding; its statistical cases are seeds",
+    "power_variation": "the realized measures are closed forms held to rounding",
+    "seqtest": "no library computes it; the longhand is the definition",
+}
+#: Kinds whose oracle is statistical, so a bound has room, and that have no
+#: 50-seed twin in `test_second_opinion_grids.py` yet (review X5-9). Only
+#: shrinks: a kind leaves once its group is in the ledger.
+LEDGER_PENDING: frozenset[str] = frozenset(
+    {"gmm", "dist_fit", "tdigest", "ddsketch", "vector_ar", "random_cut_forest"}
+)
+
+
+def _kinds() -> list[str]:
+    text = (REPO / "crates/rheon-polars/src/spec/kind.rs").read_text(encoding="utf-8")
+    body = re.search(r"KINDS: &'static \[&'static str\] = &\[(.*?)\];", text, re.S)
+    assert body, "ModelKind::KINDS"
+    return re.findall(r'"([a-z_]+)"', body.group(1))
+
+
+def test_every_kind_has_a_ledger_group_or_says_why_not():
+    """Drift inside a statistical oracle's bound is visible only in the
+    ledger: each kind has a group named for it, or an exemption whose
+    oracle agrees to rounding, or is pending its grid (review X5-9)."""
+    kinds = _kinds()
+    assert len(kinds) > 40, kinds
+    groups = list(DOC["group"])
+
+    def has_group(k: str) -> bool:
+        return any(re.search(rf"(^|[._]){re.escape(k)}($|[._])", g) for g in groups)
+
+    missing = [
+        k for k in kinds if not has_group(k) and k not in LEDGER_EXEMPT.keys() | LEDGER_PENDING
+    ]
+    assert not missing, missing
+    stale = sorted(
+        k for k in LEDGER_EXEMPT.keys() | LEDGER_PENDING if has_group(k) or k not in kinds
+    )
+    assert not stale, f"has a group now, or no such kind: drop it from the lists: {stale}"
+    assert len(LEDGER_PENDING) <= 6
 
 
 def test_the_ledger_the_hashes_and_the_guards_name_the_same_groups():
@@ -908,3 +957,20 @@ def test_the_oracle_workflow_records_every_shard_and_checks_the_ledger():
     assert "oracles.py raises" in runs
     assert f"oracles.py check records --expect-shards {n} --measured measured.json" in runs
     assert "uv " not in runs, "the check needs no project environment"
+
+
+def test_every_kind_has_a_row_in_the_oracle_coverage_inventory():
+    """The coverage record is kept by hand, which is how three kinds landed
+    without a row (review X5-15): each kind has one in its inventory."""
+    lines = (REPO / "docs/records/ORACLE-COVERAGE.md").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.startswith("## 2. Inventory"))
+    end = next(i for i, ln in enumerate(lines) if ln.startswith("### 2.11"))
+    firsts = [
+        ln.split("|")[1] for ln in lines[start:end] if ln.startswith("|") and ln.count("|") > 3
+    ]
+    missing = [
+        k
+        for k in _kinds()
+        if not any(re.search(rf"`(po\.|rp\.)?{re.escape(k)}[(`]", f) for f in firsts)
+    ]
+    assert not missing, missing
