@@ -23,6 +23,13 @@ def _target_names(targets: TargetList) -> list[str]:
             name = t.get("name") or t.get("column")
             if isinstance(name, str):
                 names.append(name)
+        elif hasattr(t, "meta"):
+            # A target written as a window expression, by its output name, as
+            # a formula target is read (review 584, P7-14).
+            try:
+                names.append(t.meta.output_name())
+            except Exception:  # noqa: BLE001 - a nameless expression names no edges
+                continue
     return names
 
 

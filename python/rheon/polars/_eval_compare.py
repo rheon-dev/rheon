@@ -367,6 +367,14 @@ def _cholesky_quad_form(mat: list[list[float]], b: list[float]) -> float | None:
     return sum(v * v for v in y)
 
 
+def _key(vals: Iterable[Any]) -> tuple[Any, ...]:
+    """A group key as a dict key: every NaN the one object ``math.nan``, so
+    a NaN key is one key as Polars' ``group_by`` reads it, where a NaN read
+    a row at a time equalled nothing and opened a state of its own (review
+    584, P7-13)."""
+    return tuple(math.nan if isinstance(v, float) and v != v else v for v in vals)
+
+
 @dataclass
 class _GwState:
     q: int
@@ -566,7 +574,7 @@ def _gw_chunk_rows(
                 exog.append(float(v))
             if not ok:
                 continue
-            key = tuple(kc[i] for kc in key_cols) if keys else ()
+            key = _key(kc[i] for kc in key_cols) if keys else ()
             st = by_key.get(key)
             if st is None:
                 st = _GwState(
@@ -868,7 +876,7 @@ def giacomini_white(
                     exog.append(float(v))
                 if not ok:
                     continue
-                key = tuple(kc[i] for kc in key_cols) if keys else ()
+                key = _key(kc[i] for kc in key_cols) if keys else ()
                 st = by_key.get(key)
                 if st is None:
                     st = _GwState(
@@ -1001,7 +1009,7 @@ def _mean_seqtest_chunk(
                         )
                         raise RefusedValueError(msg)
                 r = (dv / bound + 1.0) * 0.5
-                key = tuple(kc[i] for kc in key_cols) if keys else ()
+                key = _key(kc[i] for kc in key_cols) if keys else ()
                 grouped_idx.setdefault(key, []).append(i)
                 grouped_r.setdefault(key, []).append(r)
 
@@ -1073,7 +1081,7 @@ def _mean_seqtest_chunk(
                         )
                         raise RefusedValueError(msg)
                 u = dv / bound
-                key = tuple(kc[i] for kc in key_cols) if keys else ()
+                key = _key(kc[i] for kc in key_cols) if keys else ()
                 st_b: _BettingGroup | None = by_key.get(key)
                 if st_b is None:
                     st_b = _BettingGroup()

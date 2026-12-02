@@ -307,7 +307,12 @@ def _stream_accumulators(
             for key_vals, part in proj.group_by(gkeys, maintain_order=True):
                 w_part = part["__w"] if weight is not None else None
                 for idx, (slot_lbl, tgt_lbl, _, _) in enumerate(entries):
-                    key = (slot_lbl, tgt_lbl, *key_vals) if is_spec_mode else tuple(key_vals)
+                    # Every NaN key the one object `math.nan`, so a NaN key
+                    # is one state across batches (review 584, P7-13).
+                    canon = tuple(
+                        math.nan if isinstance(v, float) and v != v else v for v in key_vals
+                    )
+                    key = (slot_lbl, tgt_lbl, *canon) if is_spec_mode else canon
                     acc = get_acc(key)
                     try:
                         acc.update_batch(part[f"__p_{idx}"], part[f"__y_{idx}"], w_part)

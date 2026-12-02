@@ -184,7 +184,12 @@ def pinball_and_d2_frame(
         frame = df
 
     col_names = quantile_col_names(quantiles)
-    rows_out: list[dict[str, Any]] = []
+    # Each key is kept as a one-row frame of the group's own rows, never
+    # rebuilt from Python objects: a Categorical, an Enum or a nanosecond
+    # clock keeps its dtype, so the join back is on equal dtypes (review
+    # 584, P7-3).
+    parts: list[pl.DataFrame] = []
+    key_schema: dict[str, Any] | None = None
 
     for slot, target, y_expr in slots:
         long = frame.select(
@@ -198,19 +203,28 @@ def pinball_and_d2_frame(
         if prepare is not None:
             long = prepare(long)
         long = weighed_fn(long, weight)
+        key_schema = {k: long.schema[k] for k in keys}
         if long.is_empty():
             continue
-        for key_vals, part in long.group_by(keys, maintain_order=True):
+        for _, part in long.group_by(keys, maintain_order=True):
             y_arr = part["y"].cast(pl.Float64).to_list()
             p_arr = part["pred"].cast(pl.Float64).to_list()
             w_arr = part["__w"].cast(pl.Float64).to_list()
             pos = [i for i, wi in enumerate(w_arr) if wi > 0.0]
             n_pos = len(pos)
-            row: dict[str, Any] = dict(zip(keys, key_vals, strict=True))
+            row: dict[str, Any] = {}
+
+            def keep_row(part: pl.DataFrame = part, row: dict[str, Any] = row) -> None:
+                parts.append(
+                    part.select(keys)
+                    .head(1)
+                    .with_columns(
+                        pl.lit(row.get(c), dtype=pl.Float64).alias(c) for c in col_names
+                    )
+                )
+
             if n_pos < min_samples:
-                for c in col_names:
-                    row[c] = None
-                rows_out.append(row)
+                keep_row()
                 continue
             y_pos = [y_arr[i] for i in pos]
             p_pos = [p_arr[i] for i in pos]
@@ -230,18 +244,21 @@ def pinball_and_d2_frame(
                     y_null = _weighted_percentile_avg(y_pos, w_pos, q)
                     denom = _pinball_loss_arr(y_pos, y_null, w_pos, q)
                     row[f"d2_pinball_q{lbl}"] = None if denom <= 0.0 else 1.0 - pb / denom
-            rows_out.append(row)
+            keep_row()
 
-    if not rows_out:
+    if not parts:
         schema: dict[str, Any] = {}
         for k in keys:
-            schema[k] = pl.String if k in ("slot", "target") else frame.schema.get(k, pl.Float64)
+            if key_schema is not None:
+                schema[k] = key_schema[k]
+            else:
+                schema[k] = (
+                    pl.String if k in ("slot", "target") else frame.schema.get(k, pl.Float64)
+                )
         for c in col_names:
             schema[c] = pl.Float64
         return pl.DataFrame(schema=schema)
-
-    schema_overrides = {c: pl.Float64 for c in col_names}
-    return pl.DataFrame(rows_out, schema_overrides=schema_overrides)
+    return pl.concat(parts, how="vertical")
 
 
 def _check_positive_int(who: str, name: str, value: object, floor: int = 1) -> int:

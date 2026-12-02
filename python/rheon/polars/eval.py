@@ -1058,7 +1058,7 @@ def _metrics(
             scored_fn=_scored,
             weighed_fn=_weighed,
         )
-        res = res.join(qdf, on=keys, how="left", maintain_order="left")
+        res = res.join(qdf, on=keys, how="left", maintain_order="left", nulls_equal=True)
     return res
 
 
@@ -1434,7 +1434,7 @@ def window_metrics(
             scored_fn=_scored,
             weighed_fn=_weighed,
         )
-        res = res.join(qdf, on=keys, how="left", maintain_order="left")
+        res = res.join(qdf, on=keys, how="left", maintain_order="left", nulls_equal=True)
     return res
 
 
