@@ -4492,6 +4492,33 @@ def _hac_query(
     return pl.concat(frames).select(*keys, "target", pl.col("n").cast(pl.Int64), "mean", stat)
 
 
+def _check_ew_gate_reachable(stat: str, half_life: float, min_samples: int, lags: int) -> None:
+    """Refuse a ``half_life`` whose statistic can never be read: the
+    variance's size ``(Σω²)² / Σω⁴`` never passes ``(1 + λ²) / (1 − λ²)``,
+    known at the call, so where that is below ``min_samples`` or below
+    ``4 (lags + 1)`` every row of any stream would be null. An output null
+    on every row is an error in the call, not a result (review 584,
+    P7-6)."""
+    lam2 = 0.5 ** (2.0 / half_life)
+    sup = (1.0 + lam2) / (1.0 - lam2) if lam2 < 1.0 else math.inf
+    need = max(float(min_samples), float(_ROWS_PER_LAG * (lags + 1)))
+    if sup >= need:
+        return
+    # The least half-life whose supremum reaches `need`: (1 + μ)/(1 − μ) =
+    # need at μ = (need − 1)/(need + 1), μ = 0.5^(2/h).
+    mu = (need - 1.0) / (need + 1.0)
+    least = 2.0 * math.log(0.5) / math.log(mu)
+    who = "rp.eval.diebold_mariano" if stat == "dm" else "rp.eval.clark_west"
+    msg = (
+        f"{who}: half_life={half_life:g} can never be read: the statistic's variance is "
+        f"summed at weights whose size never passes {sup:.3g} rows, below the "
+        f"{need:g} that min_samples={min_samples} and lags={lags} ask for, so every row "
+        f"would be null. Set half_life to at least {least:.4g}, or lower min_samples or "
+        "lags."
+    )
+    raise ValueError(msg)
+
+
 @overload
 def _ew_test(
     df: pl.DataFrame,
@@ -4552,6 +4579,7 @@ def _ew_test(
     ``min_samples`` and Bartlett effective degrees of freedom
     ``n_eff / (lags + 1) >= 4``.
     """
+    _check_ew_gate_reachable(stat, half_life, min_samples, lags)
     if isinstance(df, pl.LazyFrame):
         return _ew_query(
             df, values, keys, lags, half_life, stat, name, min_samples, harvey_correction
@@ -4816,7 +4844,11 @@ def _ew_chunk(
 
         n = c + j
         w1, w2 = total(lam, n), total(lam2, n)
-        n_eff = (w1 * w1) / w2
+        # The statistic's degrees of freedom are its variance's: `S` is a sum
+        # at weights `ω²`, whose own size is `(Σω²)² / Σω⁴`, about half
+        # Kish's size of the mean (review 584, P7-6).
+        w4 = total(lam2 * lam2, n)
+        n_eff = (w2 * w2) / w4
         df_nw = n_eff / float(lags + 1)
         m = p("m")
         s0 = w2 * (p("v2") + (p("m2") - m) * (p("m2") - m))
@@ -4831,12 +4863,12 @@ def _ew_chunk(
         out_col = _free(taken, f"{stat}_{len(temps)}")
         cut = _ew_rounding(lags, lam2, s0, r, w1, w2)
         # Gate both min_samples and Newey-West Bartlett degrees of freedom on
-        # Kish effective sample size n_eff = (sum w)^2 / sum(w^2), so a long
+        # the variance's size n_eff = (sum w^2)^2 / sum(w^4), so a long
         # stream with tiny half_life (small n_eff) is properly withheld.
         live = (s > cut) & (n_eff >= float(min_samples)) & (df_nw >= float(_ROWS_PER_LAG))
         raw_stat = m * w1 / s.sqrt()
         if harvey_correction:
-            raw_stat = raw_stat * hln_ew_factor_expr(w1, w2, lags)
+            raw_stat = raw_stat * hln_ew_factor_expr(w2, w4, lags)
         got = got.with_columns(pl.when(live).then(raw_stat).alias(out_col))
         base = base.join(got.select(idx, out_col), on=idx, how="left", maintain_order="left")
         fields.append(pl.col(out_col).alias(f"{stat}_{t}"))
@@ -5078,8 +5110,9 @@ def diebold_mariano(
         default. Without ``half_life``, a key with fewer rows keeps its
         row, with ``n`` filled and the other three columns null, as Polars
         gives null below its ``min_samples``. With ``half_life``, a key's
-        statistic is null on its rows before its ``min_samples``-th row
-        with a differential. On a key's first rows the statistic is a mean
+        statistic is null while its variance's size, ``(Σ ω²)² / Σ ω⁴``,
+        is below ``min_samples``; a ``half_life`` under which it never
+        reaches it is refused at the call. On a key's first rows the statistic is a mean
         of a few rows over an estimate of its own spread, far from ``N(0,
         1)``: on simulated noise it passed 1.96 on 32% of streams at a
         key's second row and 8% to 9% at its tenth, at ``lags=0``, and on
@@ -5099,19 +5132,22 @@ def diebold_mariano(
 
     With ``half_life``, ``df`` with a record column ``name`` added, holding
     ``dm_<t>`` per target ``t``: null on a row where a side has no
-    residual, on a key's rows before its ``min_samples``-th with a
-    differential and while it has at most ``4 (lags + 1)`` of them (see
-    ``lags``), and where ``S`` is zero but for rounding (see Notes); it has
+    residual, while its variance's size ``(Σ ω²)² / Σ ω⁴`` is below
+    ``min_samples`` or below ``4 (lags + 1)`` (see ``lags``), and where
+    ``S`` is zero but for rounding (see Notes); it has
     a value on every other row. Given a ``LazyFrame``, a ``LazyFrame`` of
     the same, which reads ``df`` one chunk at a time when it runs.
 
     Each row's value is about ``N(0, 1)`` when the two predict equally
-    well, once its weight covers many rows. It rests on about ``2.9 ·
-    half_life`` rows however long the stream (``(1 + λ) / (1 - λ)``, with
-    ``λ`` the weight's decay a row), so keep ``half_life`` well above
-    ``lags`` and above the differentials' memory. On simulated noise it
-    passed 1.96 on 8% of rows at ``half_life=5`` (17% at ``lags=4``), on
-    5% at ``half_life=20`` (8% at ``lags=4``), and on 5% at
+    well, once its weight covers many rows. Its mean rests on about ``2.9
+    · half_life`` rows however long the stream (``(1 + λ) / (1 - λ)``, with
+    ``λ`` the weight's decay a row), and its variance, whose size is its
+    degrees of freedom, on about ``1.44 · half_life`` (``(1 + λ²) / (1 -
+    λ²)``), so keep ``half_life`` well above ``lags`` and above the
+    differentials' memory; at the default ``min_samples`` a ``half_life``
+    below about 20.8 rows can never be read and is refused. On simulated
+    noise it passed 1.96 on 5% of rows at ``half_life=20`` (8% at
+    ``lags=4``), and on 5% at
     ``half_life=100`` (5% to 6% at ``lags=4``). It is one test per row, not a sequential test:
     acting the first time it passes 1.96 is not a test at 5%. Over 2,000
     rows of noise some row past the 30th passed 1.96 on 96% of streams at

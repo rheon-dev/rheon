@@ -141,26 +141,32 @@ class TestThePerRowFormAppliesMinSamples:
             ), rows
 
     @pytest.mark.parametrize("call", list(CALLS))
-    def test_tiny_half_life_long_stream_is_withheld_while_unweighted_emits(self, call):
-        """A long stream with tiny half_life has bounded small Kish n_eff and
-        must stay withheld on every row, while the unweighted test emits."""
+    def test_a_half_life_whose_gate_cannot_open_is_refused(self, call):
+        """Review 584, P7-6: the statistic's degrees of freedom are its
+        variance's, whose size ``(Σω²)²/Σω⁴`` never passes ``(1 + λ²)/(1 − λ²)``
+        at ``λ = 0.5^(1/half_life)``: a ``half_life`` under which that is
+        below ``min_samples`` or ``4 (lags + 1)`` is refused at the call, on
+        both sides of the bound, and one above it reads values."""
         rng = np.random.default_rng(77)
         n = 500
         ra = rng.normal(scale=0.5, size=n)
         rb = rng.normal(scale=1.0, size=n)
         df = _two_specs(ra, rb)
         field, sides = CALLS[call]
-        # half_life=1.0 -> asymptotic Kish n_eff = 3.0 < 4.0 (df_NW < 4 even at lags=0).
-        ew_tiny = getattr(rp.eval, call)(df, **sides, lags=0, half_life=1.0, min_samples=1)
-        assert ew_tiny[call].struct.field(f"{field}_y").null_count() == n
-        # half_life=2.0 -> asymptotic n_eff ~ 5.77: emits at lags=0, min_samples=1,
-        # but withheld at lags=1 (df_NW ~ 2.89 < 4) or min_samples=10.
-        ew_l0 = getattr(rp.eval, call)(df, **sides, lags=0, half_life=2.0, min_samples=1)
-        assert ew_l0[call].struct.field(f"{field}_y").drop_nulls().len() > 0
-        ew_l1 = getattr(rp.eval, call)(df, **sides, lags=1, half_life=2.0, min_samples=1)
-        assert ew_l1[call].struct.field(f"{field}_y").null_count() == n
-        ew_ms = getattr(rp.eval, call)(df, **sides, lags=0, half_life=2.0, min_samples=10)
-        assert ew_ms[call].struct.field(f"{field}_y").null_count() == n
+        # lags=0, min_samples=1: the bound is 4 rows, at half_life 2.714.
+        with pytest.raises(ValueError, match="can never be read"):
+            getattr(rp.eval, call)(df, **sides, lags=0, half_life=2.70, min_samples=1)
+        ok = getattr(rp.eval, call)(df, **sides, lags=0, half_life=2.72, min_samples=1)
+        assert ok[call].struct.field(f"{field}_y").drop_nulls().len() > 0
+        # lags=1 asks 8 rows, min_samples=10 ten.
+        with pytest.raises(ValueError, match="can never be read"):
+            getattr(rp.eval, call)(df, **sides, lags=1, half_life=5.4, min_samples=1)
+        with pytest.raises(ValueError, match="can never be read"):
+            getattr(rp.eval, call)(df, **sides, lags=0, half_life=6.8, min_samples=10)
+        # The default min_samples of 30 opens from a half-life of about 20.8.
+        with pytest.raises(ValueError, match="at least 20.79"):
+            getattr(rp.eval, call)(df, **sides, half_life=20.0)
+        getattr(rp.eval, call)(df, **sides, half_life=21.0)
         # Unweighted remains unaffected and reports on all 500 rows.
         plain = getattr(rp.eval, call)(df, **sides, lags=1)
         assert plain["n"][0] == n and plain[field][0] is not None
