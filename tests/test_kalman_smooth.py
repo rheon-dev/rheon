@@ -115,13 +115,13 @@ def test_the_bank_reads_the_last_observations_from_the_state():
         "lam",
         "target",
         "smoothed_for",
-        "withheld",
+        "withheld_reason",
         "smoothed_coef",
         "smoothed_se_coef",
     ]
     observed = df.filter(pl.col("w") > 0)["t"].to_list()
     assert tail["smoothed_for"].to_list() == observed[-4:]
-    assert tail["withheld"].null_count() == 4
+    assert tail["withheld_reason"].null_count() == 4
     plain = rp.ModelBank([_spec()])
     plain.fit(df)
     with pytest.raises(ValueError, match="it has no fixed-lag smoother"):

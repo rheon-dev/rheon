@@ -460,7 +460,7 @@ fn the_bank_reads_the_last_observations_from_the_state() {
             "lam",
             "target",
             "smoothed_for",
-            "withheld",
+            "withheld_reason",
             "smoothed_coef",
             "smoothed_se_coef"
         ]

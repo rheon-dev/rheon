@@ -205,9 +205,16 @@ pub(super) fn over_state_cap(
         }
     };
     let (_, raise) = crate::stream::cap_words(spec);
+    // Only `hawkes` reads events; every other kind reads rows (review 584,
+    // P5-15).
+    let what = if matches!(spec.model, ModelKind::Hawkes { .. }) {
+        "events"
+    } else {
+        "rows"
+    };
     let text = format!(
         "spec {:?}{group}: {window} would take its state to {bytes} bytes, above {given}, so the \
-         bank stopped after learning part of the chunk, and learned none of the events from the \
+         bank stopped after learning part of the chunk, and learned none of the {what} from the \
          one that would have passed it. {shorten}{raise}, then build the bank again and fit it \
          from the start of its input.",
         spec.name

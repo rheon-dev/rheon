@@ -2908,7 +2908,7 @@ class ModelBank:
         ``smoothed_for``
             The observation's clock, in the clock column's own type, or its
             row index in the group with no clock column.
-        ``withheld``
+        ``withheld_reason``
             ``"below_min_weight"`` where the spec's ``min_weight`` withheld
             that row's prediction, ``"not_observed"`` for a target its shared
             covariance (``share_p``) had not yet seen, null where the value
