@@ -151,6 +151,18 @@ impl StlDef {
     }
 }
 
+impl StlDef {
+    /// Whether `other` is the same decomposition of the same input over the
+    /// same window and lag: its rings are this one's, row for row, and so
+    /// are its components; only the component read may differ.
+    fn same_fit(&self, other: &StlDef) -> bool {
+        StlDef {
+            component: other.component,
+            ..self.clone()
+        } == *other
+    }
+}
+
 /// One group's ring of one operator.
 pub(super) type SeasState = StlRing;
 
@@ -174,6 +186,12 @@ pub(super) struct Out<'a> {
 /// and writes its component, or NaN while its window is not full. The
 /// operator is built from its settings, checked when the run was: a fit
 /// of `W` rows costs far more than the check.
+///
+/// The components of one decomposition are one fit: an operator whose
+/// settings are an earlier one's but for the component (`stl(...,
+/// component="trend")` beside `component="resid"`) keeps its own ring, the
+/// earlier one's row for row, and reads the earlier one's fit of it rather
+/// than fitting the same window again.
 pub(super) fn row(
     out: &Out<'_>,
     g: &mut Group,
@@ -189,17 +207,31 @@ pub(super) fn row(
             .map(|d| StlRing::new(d.window_rows as usize))
             .collect();
     }
+    let mut fits: Vec<Option<rheon_core::Components>> = Vec::new();
     for (j, (def, ring)) in out.defs.iter().zip(g.seasonal.iter_mut()).enumerate() {
-        let op = def.operator().expect("checked when the run was built");
         let x = values[def.input];
         let x = usable(x).then_some(x);
-        let v = op
-            .step(ring, x, clock)
-            .map_or(f64::NAN, |c| match def.component {
-                StlComponent::Seasonal(i) => c.seasonal[i as usize],
-                StlComponent::Trend => c.trend,
-                StlComponent::Resid => c.resid,
-            });
+        let shared = out.defs[..j].iter().position(|d| d.same_fit(def));
+        let c = match shared {
+            Some(i) => {
+                // The earlier operator's ring took the same row: this one
+                // takes it too, unfitted.
+                if let Some(x) = x {
+                    ring.push(x, clock);
+                }
+                fits[i].clone()
+            }
+            None => def
+                .operator()
+                .expect("checked when the run was built")
+                .step(ring, x, clock),
+        };
+        let v = c.as_ref().map_or(f64::NAN, |c| match def.component {
+            StlComponent::Seasonal(i) => c.seasonal[i as usize],
+            StlComponent::Trend => c.trend,
+            StlComponent::Resid => c.resid,
+        });
+        fits.push(c);
         let r = (seq - held.first) as usize;
         held.values[r * held.n_outputs + out.first + j] = v;
     }
