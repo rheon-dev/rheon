@@ -149,10 +149,14 @@ FROZEN_SIGMAS = 5.0
 #: hour, a regime, a price in ticks, a count), where a repeat is one of its
 #: steps and an atom cannot be told.
 FROZEN_GRID = 0.5
-#: At most this many distinct values over at least ``FEW_VALUES_ROWS`` usable
-#: rows: a category or a flag stored as numbers (``few_values``).
+#: At most this many distinct values, the set of them complete: a category or
+#: a flag stored as numbers (``few_values``). The set is complete where the
+#: chance the next row brings a value not yet seen is small: Good and
+#: Turing's estimate of that chance is the share of rows whose value was seen
+#: once, at most the distinct values over the rows, held under
+#: ``FEW_VALUES_UNSEEN`` (a flag's two values over 40 rows, ten over 200).
 FEW_VALUES = 10
-FEW_VALUES_ROWS = 100
+FEW_VALUES_UNSEEN = 0.05
 #: The random-walk check (``random_walk``) tells a column that persists and
 #: cannot be told from a unit root: its lag-1 slope is told from 0 at its own
 #: standard error, ``r sqrt(n - 2) / sqrt(1 - r^2)`` past this ``t`` (the
@@ -1251,7 +1255,7 @@ def _audit_column(r: dict[str, Any], add: Any) -> None:
             "other value: if it stands for missing, make it null; if it is real, a "
             "model may want an indicator for it",
         )
-    if few and n >= FEW_VALUES_ROWS:
+    if few and n > 0 and distinct / n <= FEW_VALUES_UNSEEN:
         add(
             "info",
             "few_values",
@@ -1266,11 +1270,13 @@ def _audit_column(r: dict[str, Any], add: Any) -> None:
     tau = r["unit_root_t"]
     ac = r["autocorr"]
     # The condition a row count stood for: the column persists (its slope is
-    # told from 0) and is not told from a unit root.
+    # told from 0, above it: a column alternating at a lag-1 correlation of
+    # -1 divided by 0 here) and is not told from a unit root.
     persists = (
         ac is not None
         and math.isfinite(ac)
         and adjacent > 2
+        and ac > 0.0
         and (
             ac >= 1.0
             or ac * math.sqrt(adjacent - 2) / math.sqrt(1.0 - ac * ac) > RANDOM_WALK_PERSISTS_T

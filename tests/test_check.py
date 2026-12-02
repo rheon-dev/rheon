@@ -811,3 +811,24 @@ def test_a_vif_and_a_correlation_are_read_against_their_own_noise():
         tt = r * math.sqrt((n - 2.0) / (1.0 - r * r))
         assert _check.corr_is_signal(r, n) is bool(2.0 * t_dist.sf(tt, n - 2.0) < level)
     assert not _check.corr_is_signal(0.9999, 2.0)
+
+
+@pytest.mark.parametrize("values", [2, 10])
+def test_few_values_waits_for_the_set_to_be_complete_not_a_count(values):
+    """Good and Turing: the chance the next row brings an unseen value is
+    at most the distinct values over the rows, so ``few_values`` speaks once
+    that is at most ``FEW_VALUES_UNSEEN``: a flag at 40 rows and not at 39,
+    ten values at 200 and not at 199."""
+    edge = int(values / _check.FEW_VALUES_UNSEEN)
+    for n, told in [(edge - 1, False), (edge, True)]:
+        rng = np.random.default_rng(n)
+        df = pl.DataFrame(
+            {
+                "t": np.arange(n, dtype=float),
+                "x": (np.arange(n) % values).astype(float),
+                "z": rng.standard_normal(n),
+            }
+        )
+        f = cs.audit_findings(df)
+        got = set(f.filter(code="few_values")["column"])
+        assert ("x" in got) is told, (n, f)
