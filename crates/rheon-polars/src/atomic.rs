@@ -266,9 +266,9 @@ fn sync_dir(dir: Option<File>) -> io::Result<()> {
 /// system call's `EINVAL` or `ENOTSUP`, which some filesystems return for a
 /// directory's `fsync`.
 fn cannot_sync_a_dir(e: &io::Error) -> bool {
-    e.kind() == io::ErrorKind::Unsupported
-        || e.kind() == io::ErrorKind::InvalidInput
-        || matches!(e.raw_os_error(), Some(code) if is_einval_or_enotsup(code))
+    // Only a Unix opens a directory to sync it, and its `fsync` reports the
+    // system's code, so the code is read rather than the kind std maps it to.
+    matches!(e.raw_os_error(), Some(code) if is_einval_or_enotsup(code))
 }
 
 #[cfg(unix)]
@@ -590,17 +590,17 @@ mod tests {
     /// weaker guarantee, not a failure; any other sync error is one.
     #[test]
     fn a_folder_that_cannot_be_synced_is_the_weaker_guarantee() {
-        assert!(cannot_sync_a_dir(&io::Error::from(
-            io::ErrorKind::Unsupported
-        )));
-        assert!(cannot_sync_a_dir(&io::Error::from(
-            io::ErrorKind::InvalidInput
-        )));
         #[cfg(unix)]
-        assert!(cannot_sync_a_dir(&io::Error::from_raw_os_error(22)));
-        assert!(!cannot_sync_a_dir(&io::Error::from(
-            io::ErrorKind::PermissionDenied
-        )));
+        {
+            let enotsup = if cfg!(target_os = "linux") { 95 } else { 45 };
+            assert!(cannot_sync_a_dir(&io::Error::from_raw_os_error(22)));
+            assert!(cannot_sync_a_dir(&io::Error::from_raw_os_error(enotsup)));
+            // EACCES and EIO are failures of the sync, not the filesystem's "cannot".
+            assert!(!cannot_sync_a_dir(&io::Error::from_raw_os_error(13)));
+            assert!(!cannot_sync_a_dir(&io::Error::from_raw_os_error(5)));
+        }
+        // A kind with no system code is never the filesystem's "cannot".
+        assert!(!cannot_sync_a_dir(&io::Error::other("x")));
     }
 
     #[test]

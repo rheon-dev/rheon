@@ -250,7 +250,9 @@ def _fullest() -> dict[str, dict]:
         "kalman": one_slot | {"emit_robust_se"},
         "huber": simple,
         "quantile": simple,
-        "ftrl": simple,
+        # A logistic fit's residual variance follows its mean, so the checks
+        # of a constant, normal residual are refused on it as on a glm.
+        "ftrl": simple | {"emit_specification", "emit_tails"},
         "sgd": simple,
         "pa": simple,
         # A glm refuses the checks of a constant, normal residual, and an
