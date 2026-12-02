@@ -149,7 +149,8 @@ fn a_solve_that_fails_in_a_learned_row_is_counted() {
         max_step: 1.0,
         ..cfg_of(GlmFamily::Poisson, 1, 0)
     })
-    .unwrap();
+    .unwrap()
+    .unlevelled();
     assert_eq!(m.solve_failures(), 0);
     m.step(&[1.0], &[Some(1.0)], 1.0, 1.0);
     assert_eq!(m.solve_failures(), 1);

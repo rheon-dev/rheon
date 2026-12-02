@@ -391,7 +391,9 @@ fn runaways(seeds: std::ops::Range<u64>, default: bool) -> Vec<(usize, usize, u6
             for seed in seeds.clone() {
                 let rows = c_stream(family, p, seed, default);
                 for guarded in [false, true] {
-                    let mut m = Glm::new(c.clone()).unwrap();
+                    // The exact step on its own: the recursion from every
+                    // coefficient 0, without the level's wait.
+                    let mut m = Glm::new(c.clone()).unwrap().unlevelled();
                     m.work.unguarded = !guarded;
                     let mut away = false;
                     for (x, y) in &rows {

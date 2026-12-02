@@ -562,7 +562,10 @@ fn glm_golden() {
 }
 
 /// A Tweedie `glm` at `p = 1.5` with no refit, every row held to the step
-/// cap.
+/// cap. Its level waits until the rows identify it, which the stream's
+/// sixty rows under a half-life of 20 do not (its targets' spread is
+/// mostly the features'), so it reads the stream once to start and is
+/// signed on the second reading, whose row 20 still waits.
 #[test]
 fn glm_cap_golden() {
     let mut m = Glm::new(GlmCfg {
@@ -582,6 +585,7 @@ fn glm_cap_golden() {
         adaptive_refit: false,
     })
     .unwrap();
+    glm_signature(&mut m);
     check("glm_cap", &glm_signature(&mut m), GOLDEN_GLM_CAP);
 }
 
@@ -3679,7 +3683,7 @@ const GOLDEN_EXPECTILE_ADAPTIVE: &[f64] = &[
     -0.7626980901414837,
 ];
 const GOLDEN_GLM: &[f64] = &[0.7953459585578762, 1.7757444344340507, 1.129732143688659];
-const GOLDEN_GLM_CAP: &[f64] = &[0.792613795593152, 2.245954974993881, 1.0432395305953337];
+const GOLDEN_GLM_CAP: &[f64] = &[f64::NAN, 2.5306108014358126, 1.1361000087018864];
 const GOLDEN_EXPECTILE: &[f64] = &[
     0.2872271640093199,
     2.238280866197891,

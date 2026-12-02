@@ -323,7 +323,7 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
             };
             let fam = c.family();
             let lam = c.decay.factor(1.0);
-            let mut m = Glm::new(c).unwrap();
+            let mut m = Glm::new(c).unwrap().unlevelled();
             if give_up {
                 m.refit_give_up();
             }

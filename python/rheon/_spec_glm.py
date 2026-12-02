@@ -118,7 +118,14 @@ def glm(
         the buffer. A check that does not commit installs its fit, so the
         rows until the next check are learned from it. When ``max_state_bytes`` holds fewer than
         ``2 * k`` rows per target, the default refit is off and ``max_step =
-        1`` stands in. ``0`` turns the refit off. An explicit ``refit_rows``
+        1`` stands in. ``0`` turns the refit off: each target's level then
+        waits, its predictions null and ``withheld_reason``
+        ``not_identified``, until its rows identify it -- the targets' mean
+        known to a standard error of a quarter on the log scale (the
+        log-odds for the binomial), at the Poisson's and binomial's
+        dispersion of 1 or at an upper bound of the rows' own -- and the fit
+        starts from it by one Fisher-scoring pass of those rows, which a
+        refit's start already is. An explicit ``refit_rows``
         holds ``8 * targets * refit_rows * (features + 2)`` bytes until the
         refit runs, at most ``max_state_bytes``: a count past that is
         refused, naming the bytes.

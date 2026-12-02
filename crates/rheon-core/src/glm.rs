@@ -135,6 +135,40 @@
 //!   the capped rows' weights stay in `G`, and with decay the same as the
 //!   refit's.
 //!
+//! **The level** (with no refit; review 584, B1c). The intercept carries
+//! no penalty, so the recursion's own start, every coefficient 0, sets the
+//! level from its first rows alone, and their curvature stays in `G` at
+//! the fits that scored them: a stream opening on zeros scores its next
+//! rows far below their mean, and one opening on a far draw far from it,
+//! where `W = μ^(2−p)` is far from the rows' own. With no refit and no cap
+//! the bank's fit at 300 rows was then up to 5.7 standard errors from
+//! statsmodels' at the Tweedie's `p = 1.2` and 34 at `p = 3`. So each
+//! target's level waits, its predictions withheld and named
+//! `not_identified`, until its rows identify it: the intercept-only fit's
+//! `g(ȳ)`, `ȳ = Σ w y/Σ w` its MLE under every family with the log or logit
+//! link, has a standard error of at most 1/4 on the log (or log-odds)
+//! scale ([`level::Level::identified`]: the Poisson's and binomial's at
+//! their dispersion of 1, the Gamma's and Tweedie's at the rows' Pearson
+//! dispersion held to an upper bound, its 5% spent over the doublings of
+//! the rows). It waits while every target is 0, and while every one is 1
+//! under the binomial. While it waits, `G`'s slot holds `M = Σ w x̃x̃'` and
+//! the level `Σ w y x̃`, `Σ w y²` and `Σ w²`, each decayed as its weights
+//! are, and the row moves no coefficient; once identified the fit starts
+//! from the first Fisher-scoring pass of those rows from `β₀ = (g(ȳ), 0,
+//! …)`, where every row has one weight `W(ȳ)`, so it is read from the sums:
+//!
+//! ```text
+//! G = W(ȳ) M,    β = β₀ + (G + P)⁻¹ a (Σ w y x̃ − ȳ Σ w x̃),    a = W(ȳ) g'(ȳ)
+//! ```
+//!
+//! (`a` the score of a unit of `y − μ`; `P` the row's penalty). It is the
+//! refit's own first pass, from the refit's own start, so with a refit
+//! there is nothing to wait for and the level does not. Over the same 100
+//! streams a family the gap fell to at most 3.8 standard errors at `p = 3`,
+//! 2.6 at 2.5 and 1.4 elsewhere, the first rows withheld: 10 a stream at
+//! the median for the Poisson, 64 for the Gamma, 47 to 96 for the Tweedie
+//! at powers 1.2 to 3.
+//!
 //! **The exact step under the log link** (docs/PLAN.md tasks 581 and 584).
 //! The Fisher step moves the row's own `η` by
 //!
@@ -254,6 +288,7 @@
 //!
 //! **The state** is `k(k+1)/2 + k + 1` numbers a target (`G` packed, `β`,
 //! the target's weight), the shared weight and each feature's mean square,
+//! with no refit `k + 2` more a target while its level waits,
 //! and until each target's refit runs its buffer of `n_features + 2`
 //! numbers a row: `refit_rows` rows under a count, and under the adaptive
 //! default up to `max_state_bytes` a group, 256 KB, all targets together.
@@ -274,9 +309,13 @@ use crate::family::{Family, GlmFamily, GlmLink};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp};
+use level::Level;
 
 #[cfg(test)]
 mod guard_tests;
+mod level;
+#[cfg(test)]
+mod level_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
@@ -755,6 +794,11 @@ pub struct Glm {
     /// The half-of-the-cap warning has been raised (once a group).
     #[serde(default, skip_serializing_if = "is_false")]
     warned: bool,
+    /// With no refit and an intercept, per target, its level's sums while
+    /// the rows have not identified it (the module docs, *The level*);
+    /// `None` once they have, and empty once every target's has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    level: Vec<Option<Level>>,
     /// The next row's stamp, and a warning raised and not yet taken. Never
     /// state.
     #[serde(skip)]
@@ -1001,6 +1045,11 @@ impl Glm {
             own: 0.0,
             over: None,
             warned: false,
+            level: if cfg.refits() || !cfg.fit_intercept {
+                Vec::new()
+            } else {
+                vec![Some(Level::new(k)); m]
+            },
             next: None,
             warning: None,
             work: Work::default(),
@@ -1102,9 +1151,126 @@ impl Glm {
         }
     }
 
+    /// The model with no target's level waiting: the recursion from every
+    /// coefficient 0, for the tests that hold its arithmetic.
+    #[cfg(test)]
+    pub(crate) fn unlevelled(mut self) -> Self {
+        self.level = Vec::new();
+        self
+    }
+
+    /// Whether target `j`'s level waits for its rows to identify it (the
+    /// module docs, *The level*).
+    fn waits(&self, j: usize) -> bool {
+        self.level.get(j).is_some_and(Option::is_some)
+    }
+
+    /// Whether a target's level waits for rows that identify it (the module
+    /// docs, *The level*): its predictions are withheld, and a bank, which
+    /// reads this before the row, names the row `not_identified`.
+    pub fn level_waits(&self) -> bool {
+        !self.level.is_empty()
+    }
+
+    /// Target `j`'s row while its level waits: its sums age and take the
+    /// row (a target in the family's support at a weight above 0; one whose
+    /// sums would not stay finite teaches nothing), and where they then
+    /// identify the level, the fit starts from it ([`Self::identify`]).
+    fn wait_row(&mut self, j: usize, lam: f64, weight: f64, teaching: Option<f64>) {
+        let k = self.cfg.k_total();
+        let Self {
+            gram, level, work, ..
+        } = self;
+        let Some(lv) = level[j].as_mut() else {
+            return;
+        };
+        if lam != 1.0 {
+            lv.decay(lam);
+        }
+        let Some(t) = teaching else {
+            return;
+        };
+        work.g.clear();
+        work.g.extend_from_slice(&gram[j]);
+        work.s.clear();
+        work.s.extend_from_slice(&lv.xy);
+        let x = &work.x;
+        for i in 0..k {
+            let cx = weight * x[i];
+            for (m, xm) in x.iter().enumerate().take(i + 1) {
+                work.g[at(i, m)] += cx * xm;
+            }
+            work.s[i] += cx * t;
+        }
+        let wy2 = lv.wy2 + weight * t * t;
+        let w2 = lv.w2 + weight * weight;
+        if !(work.g.iter().chain(&work.s).all(|v| v.is_finite())
+            && wy2.is_finite()
+            && w2.is_finite())
+        {
+            return;
+        }
+        std::mem::swap(&mut gram[j], &mut work.g);
+        std::mem::swap(&mut lv.xy, &mut work.s);
+        lv.wy2 = wy2;
+        lv.w2 = w2;
+        if lv.identified(&self.cfg.family(), gram[j][0]) {
+            self.identify(j);
+        }
+    }
+
+    /// Target `j`'s fit from its identified level: the first Fisher-scoring
+    /// pass of the rows so far from `β₀ = (g(ȳ), 0, …)`, read from their
+    /// sums, at one weight `W = W(ȳ)` for every row (the module docs, *The
+    /// level*): `G = W Σ w x̃x̃'`, `β = β₀ + (G + P)⁻¹ a (Σ w y x̃ − ȳ Σ w x̃)`,
+    /// `a = W g'(ȳ)` the score of a unit of `y − μ`. A solve that fails is
+    /// counted and leaves `β₀`.
+    fn identify(&mut self, j: usize) {
+        let k = self.cfg.k_total();
+        let fam = self.cfg.family();
+        let Some(lv) = self.level[j].take() else {
+            return;
+        };
+        if self.level.iter().all(Option::is_none) {
+            self.level = Vec::new();
+        }
+        let Self {
+            gram,
+            beta,
+            work,
+            solve_failures,
+            ..
+        } = self;
+        let g = &mut gram[j];
+        let ybar = lv.xy[0] / g[0];
+        let eta0 = fam.start_eta(ybar);
+        beta[j].iter_mut().for_each(|b| *b = 0.0);
+        beta[j][0] = eta0;
+        let Some(wk) = fam.working(eta0, ybar) else {
+            g.iter_mut().for_each(|v| *v = 0.0);
+            return;
+        };
+        let a = wk.w * fam.link_deriv(wk.mu);
+        work.s.clear();
+        work.s
+            .extend((0..k).map(|i| a * (lv.xy[i] - wk.mu * g[at(i, 0)])));
+        work.s[0] = 0.0;
+        g.iter_mut().for_each(|v| *v *= wk.w);
+        if solve_ridged(g, &work.pen, &work.s, k, &mut work.l, &mut work.d) {
+            for (b, d) in beta[j].iter_mut().zip(&work.d) {
+                *b += d;
+            }
+        } else {
+            *solve_failures += 1;
+        }
+    }
+
     /// Target `j`'s mean at the fit as it stands, or NaN where the link
-    /// gives none ([`predicted_mean`]).
+    /// gives none ([`predicted_mean`]) or its level waits.
     fn mean_of(&self, j: usize, x: &[f64]) -> f64 {
+        if self.waits(j) {
+            return f64::NAN;
+        }
         let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
         predicted_mean(&self.cfg.family(), eta).unwrap_or(f64::NAN)
     }
@@ -2128,6 +2294,13 @@ impl OnlineModel for Glm {
                 self.gram[j].iter_mut().for_each(|v| *v *= lam);
             }
             let teaching = yj.filter(|&t| weight > 0.0 && fam.takes(t));
+            // A level its rows have not identified gives no mean and takes
+            // no step: the row joins its sums (the module docs, *The level*).
+            if self.waits(j) {
+                out.pred[j] = f64::NAN;
+                self.wait_row(j, lam, weight, teaching);
+                continue;
+            }
             // Under the inverse and power links, once the refit has run or
             // been given up, the row's own deviance is minimised exactly
             // (the module docs), and so is a row an adaptive check's
@@ -2300,7 +2473,15 @@ impl OnlineModel for Glm {
                     && m.refit.len() == if m.cfg.refits() { n } else { 0 }
                     && m.refit.iter().all(|r| r.fits(width, &m.cfg))
                     // Only a span's buffers can be stopped at the cap.
-                    && (m.over.is_none() || m.cfg.refit_clock.is_some());
+                    && (m.over.is_none() || m.cfg.refit_clock.is_some())
+                    // A level waits only with no refit and an intercept, and
+                    // the list is emptied once no target's does.
+                    && (m.level.is_empty()
+                        || (m.level.len() == n
+                            && !m.cfg.refits()
+                            && m.cfg.fit_intercept
+                            && m.level.iter().any(Option::is_some)
+                            && m.level.iter().flatten().all(|l| l.sound(k))));
                 if !shaped {
                     return Err(crate::model::damaged(
                         "glm",

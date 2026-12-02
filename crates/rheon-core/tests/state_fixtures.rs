@@ -1827,7 +1827,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 339] = [
+    const FORMS: [(&str, &[&str]); 341] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2112,6 +2112,10 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("glm_refit", &["model", "Glm", "refit"]),
         ("glm_refit_done", &["model", "Glm", "refit"]),
         ("glm_cap", &["model", "Glm", "gram"]),
+        // With no refit, a level waiting on both targets, and on one with
+        // the other's fit started from its level (review 584, B1c).
+        ("glm_cap", &["model", "Glm", "level", "0", "xy"]),
+        ("glm_level", &["model", "Glm", "level", "1", "xy"]),
         // The adaptive refit between two checks (PLAN 584, M8-8): the row of
         // the check and the share of weight its rows keep since.
         ("glm_adaptive", &["model", "Glm", "refit", "0", "tried"]),

@@ -205,7 +205,7 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
     };
     let fam = c.family();
     let k = 3;
-    let mut m = Glm::new(c).unwrap();
+    let mut m = Glm::new(c).unwrap().unlevelled();
     m.work.unguarded = true;
     let full = |g: &[f64], pen: &[f64]| -> Vec<f64> {
         let mut a = vec![0.0; k * k];
@@ -424,7 +424,7 @@ fn glm_5_a_row_whose_score_overflows_leaves_the_gram_as_it_was() {
         max_step: f64::INFINITY,
         ..cfg_of(GlmFamily::Gamma, 1, 0)
     };
-    let mut m = Glm::new(c).unwrap();
+    let mut m = Glm::new(c).unwrap().unlevelled();
     m.beta[0] = vec![-30.0, 0.0];
     let twin = m.clone();
     m.step(&[1e100], &[Some(1e100)], 1.0, 1e98);

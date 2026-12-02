@@ -2617,7 +2617,26 @@ pub fn all() -> Vec<Case> {
             Targets::GammaDraw(2),
             120
         ),
-        // No refit: a Tweedie fit at p = 1.5 held to the step cap.
+        // No refit: Gamma draws whose levels the rows identify one target
+        // at a time, saved with the first target's fit started from its
+        // level and the second's still waiting (review 584, B1c).
+        case!(
+            "glm_level",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                refit_rows: 0,
+                refit_clock: None,
+                max_step: 1.0,
+                ..glm_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::GammaDraw(2),
+            20
+        ),
+        // No refit: a Tweedie fit at p = 1.5 held to the step cap, its
+        // levels still waiting for rows that identify them.
         case!(
             "glm_cap",
             "Glm",

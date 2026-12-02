@@ -34,6 +34,7 @@ import polars as pl
 import pytest
 import statsmodels.api as sm
 from scipy.optimize import brentq
+from scipy.stats import chi2
 
 import ledger
 from rheon import polars as rp
@@ -171,7 +172,9 @@ def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
     intercept, ``R`` times each feature's running mean square on its slope;
     the fit before the row first re-solved at the row's ``P``, ``resolve``),
     its ``W = family.weights(mu)`` and
-    ``z = eta + (y - mu) link.deriv(mu)`` from statsmodels' family objects.
+    ``z = eta + (y - mu) link.deriv(mu)`` from statsmodels' family objects,
+    from the level once the rows identify it (``level_identified``,
+    ``level_start``).
     Under the log link the longhand takes the target guard too, its root
     from scipy's ``brentq`` (``longhand`` below). The longhand and the bank
     share no line of arithmetic; they agree to rounding along the whole
@@ -190,9 +193,18 @@ def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
         path = []
         pen = Penalty(k)
         P_before = np.zeros((k, k))
+        waited: int | None = 0
         for i in range(n):
             x = X[i]
             P_row = pen.take(x)
+            if waited is not None:
+                waited += 1
+                if level_identified(fam, y[:waited]):
+                    b, G = level_start(fam, X[:waited], y[:waited], P_row)
+                    waited = None
+                P_before = P_row
+                path.append(b.copy())
+                continue
             b = resolve(G, P_before, P_row, b)
             P_before = P_row
             eta = float(np.clip(x @ b, -30.0, 30.0))
@@ -593,6 +605,46 @@ def resolve(G: np.ndarray, before: np.ndarray, now: np.ndarray, b: np.ndarray) -
     return np.linalg.solve(G + now + H, (G + before + H) @ b)
 
 
+def level_identified(fam: sm.families.Family, y: np.ndarray) -> bool:
+    """Whether rows of unit weight identify the level (review 584, B1c):
+    ``g(ȳ)``'s standard error on the log scale (the log-odds under the
+    binomial) at most 1/4, ``√(φ V(ȳ)/n)/(ȳ g-scale)``, ``V`` from
+    statsmodels' family. The Poisson's and binomial's ``φ`` is 1; otherwise
+    the rows' Pearson spread ``s²`` stands for ``φ V(ȳ)``, held to an upper
+    bound: identified once scipy's ``χ²_{n−1}`` puts ``P(χ² ≤ (n − 1)
+    s²/s*²)`` at most ``α = 0.05 · 6/(π² k²)``, ``k = 1 + log₂ n``, ``s*²``
+    the spread at which the standard error is 1/4."""
+    n = len(y)
+    ybar = float(np.mean(y)) if n else 0.0
+    scale = ybar * (1.0 - ybar) if isinstance(fam, sm.families.Binomial) else ybar
+    most = (0.25 * scale) ** 2 * n
+    if n == 0 or not most > 0:
+        return False
+    if isinstance(fam, (sm.families.Poisson, sm.families.Binomial)):
+        return bool(fam.variance(np.array([ybar]))[0] <= most)
+    if n < 2:
+        return False
+    k = 1.0 + np.log2(n)
+    alpha = 0.05 * 6.0 / (np.pi**2 * k * k)
+    return bool(chi2.cdf((n - 1) * np.var(y, ddof=1) / most, n - 1) <= alpha)
+
+
+def level_start(
+    fam: sm.families.Family, X: np.ndarray, y: np.ndarray, P: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The fit from an identified level: one Fisher-scoring pass of the
+    rows from ``(g(ȳ), 0, …)``, every row at ``μ = ȳ``, ``W`` and ``g'``
+    from statsmodels' family, by ``np.linalg.solve``: ``G = Σ W x x'``,
+    ``b = b₀ + (G + P)⁻¹ Σ W (z − η) x``."""
+    ybar = float(np.mean(y))
+    mu = np.full(len(y), ybar)
+    W = fam.weights(mu)
+    b = np.zeros(X.shape[1])
+    b[0] = float(fam.link(np.array([ybar]))[0])
+    G = (X * W[:, None]).T @ X
+    return b + np.linalg.solve(G + P, X.T @ (W * (y - mu) * fam.link.deriv(mu))), G
+
+
 def buffer_penalty(X: np.ndarray, ridge: float, w: np.ndarray | None = None) -> np.ndarray:
     """A refit's penalty over its rows: ``R`` times each feature's weighted
     mean square, the intercept (column 0) unpenalized."""
@@ -615,6 +667,7 @@ def longhand(
     *,
     guard: bool,
     start: tuple[np.ndarray, np.ndarray] | None = None,
+    level: bool = True,
 ) -> dict:
     """The recursion with no cap, row by row: ``G += W x x'``, ``b += (G +
     P)⁻¹ W (z − η) x``, ``P`` the penalty ([`Penalty`]), ``W`` and ``z``
@@ -626,7 +679,10 @@ def longhand(
     before the row by ``np.linalg.solve``. Returns the path, the largest
     condition of ``G + P``, the rows fired on, the rows above ``ln y`` (``η
     + δ > ln y``), and the root's tolerance carried to the coefficients,
-    ``Σ (XTOL + RTOL |u|) |d| / δ``."""
+    ``Σ (XTOL + RTOL |u|) |d| / δ``. From every coefficient 0 the level
+    waits first (``level_identified``), its rows moving no coefficient, and
+    the fit starts from it (``level_start``) on the row that identifies it;
+    with ``level`` off, from every coefficient 0 at once."""
     k = X.shape[1]
     b, G = (np.zeros(k), np.zeros((k, k))) if start is None else (start[0].copy(), start[1].copy())
     pen = Penalty(k)
@@ -634,9 +690,18 @@ def longhand(
     path, kappa, fired, above, slack = [], 1.0, 0, 0, 0.0
     # From a start its penalty is not known here: its first row takes none.
     P_before = np.zeros((k, k)) if start is None else None
+    waited = 0 if start is None and level else None
     for i in range(len(y)):
         x = X[i]
         P_row = pen.take(x)
+        if waited is not None:
+            waited += 1
+            if level_identified(fam, y[:waited]):
+                b, G = level_start(fam, X[:waited], y[:waited], P_row)
+                waited = None
+            P_before = P_row
+            path.append(b.copy())
+            continue
         if P_before is not None:
             b = resolve(G, P_before, P_row, b)
         P_before = P_row
@@ -810,10 +875,11 @@ def runs_away(path: np.ndarray, X: np.ndarray) -> bool:
 
 def share_seed(family: str, power: float, seed: int) -> tuple[bool, bool, float]:
     """C's stream (300 rows) with no refit and no cap: whether the unguarded
-    longhand's path passes 10 (``runs_away``), whether the bank's does, and
+    longhand's path passes 10 (``runs_away``; neither the exact step nor
+    the level's wait), whether the bank's does, and
     the bank's final fit's gap to statsmodels', in its standard errors."""
     X, y = log_design(family, power, 300, seed)
-    lh = longhand(log_family(family, power), X, y, guard=False)
+    lh = longhand(log_family(family, power), X, y, guard=False, level=False)
     off = runs_away(lh["path"], X)
     got = rheon_path(family, power, X, y, refit_rows=0, max_step=float("inf"))
     on = runs_away(got, X)

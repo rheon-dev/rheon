@@ -603,7 +603,9 @@ impl AnyModel {
     /// start, whose likelihood did not tell the variance process from a
     /// constant variance, and `dcc`'s, whose did not tell the correlation's
     /// recursion from constant correlation, so they buffer more rows; and
-    /// `gmm`'s start by the condition that held it (`OwnWait::of_gmm`). One
+    /// `gmm`'s start by the condition that held it (`OwnWait::of_gmm`), and
+    /// a `glm` with no refit whose target's level its rows do not yet
+    /// identify (`rheon_core::Glm::level_waits`). One
     /// dispatch a row answers each.
     /// Whether the model is one of the kinds [`Self::own_wait`] can answer
     /// for, so a row of every other kind is spared the dispatch. Keep it in
@@ -624,6 +626,7 @@ impl AnyModel {
                 | AnyModel::HalfSpaceTrees(_)
                 | AnyModel::RandomCutForest(_)
                 | AnyModel::Sarima(_)
+                | AnyModel::Glm(_)
         ) || matches!(self, AnyModel::Holt(m) if m.heuristic_start())
     }
 
@@ -648,6 +651,9 @@ impl AnyModel {
             AnyModel::RandomCutForest(m) if m.warming() => OwnWait::Seeding,
             // `sarima`'s start: buffering, or a fit withheld at its gate.
             AnyModel::Sarima(m) => Self::start_wait(m.starting(), || m.unidentified()),
+            // A `glm` with no refit while a target's level waits for rows
+            // that identify it.
+            AnyModel::Glm(m) if m.level_waits() => OwnWait::NotIdentified,
             _ => OwnWait::None,
         }
     }

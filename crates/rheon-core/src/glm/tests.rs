@@ -176,7 +176,7 @@ fn the_increment_form_is_the_sums_form() {
             max_step: 1.0,
             ..cfg(family, 3, 0)
         };
-        let mut m = Glm::new(c.clone()).unwrap();
+        let mut m = Glm::new(c.clone()).unwrap().unlevelled();
         m.work.unguarded = true;
         let fam = c.family();
         let k = 4;
@@ -405,7 +405,7 @@ fn the_cap_holds_a_rows_own_step() {
         max_step: 0.25,
         ..cfg(GlmFamily::Gamma, 2, 0)
     };
-    let mut m = Glm::new(c).unwrap();
+    let mut m = Glm::new(c).unwrap().unlevelled();
     let x = [1.5, -0.5];
     let before = dot_aug(&m.beta[0], &x, true);
     m.step(&x, &[Some(40.0)], 1.0, 1.0);
@@ -424,21 +424,27 @@ fn the_cap_holds_a_rows_own_step() {
 #[test]
 fn the_remedies_hold_the_start() {
     let rows = stream(GlmFamily::Gamma, 20, 2000, 0);
-    let fit_of = |refit: u32, cap: f64, guarded: bool| {
+    let fit_of = |refit: u32, cap: f64, guarded: bool, level: bool| {
         let mut m = Glm::new(GlmCfg {
             max_step: cap,
             ..cfg(GlmFamily::Gamma, 19, refit)
         })
         .unwrap();
+        if !level {
+            m = m.unlevelled();
+        }
         m.work.unguarded = !guarded;
         run(&mut m, &rows, |_| 1.0);
         (m.coefficients()[0][0] - 0.5).abs()
     };
-    let fit = |refit: u32, cap: f64| fit_of(refit, cap, true);
+    let fit = |refit: u32, cap: f64| fit_of(refit, cap, true, true);
     assert!(
-        fit_of(0, f64::INFINITY, false) > 1.0,
+        fit_of(0, f64::INFINITY, false, false) > 1.0,
         "the plain recursion held on this seed"
     );
+    // The level's wait alone holds it: the rows enter `G` at the level
+    // they identify, not at the falling fits of an unidentified start.
+    assert!(fit_of(0, f64::INFINITY, false, true) < 0.1);
     assert!(fit(200, f64::INFINITY) < 0.1);
     assert!(fit(0, 1.0) < 0.1);
 }
