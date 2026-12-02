@@ -1843,7 +1843,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 328] = [
+    const FORMS: [(&str, &[&str]); 333] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -1952,6 +1952,9 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("deco_linear", &["model", "Deco", "ratio", "lin_den"]),
         ("deco_linear", &["model", "Deco", "ratio", "lin_den_b"]),
         ("deco_warming", &["model", "Deco", "ratio", "w2_share"]),
+        ("deco_bounded", &["model", "Deco", "cfg", "level"]),
+        ("deco_bounded", &["model", "Deco", "ratio", "u_bar"]),
+        ("deco_bounded", &["model", "Deco", "ratio", "lin_u"]),
         // Schema 72 (task 554, parts 4 and 5): `ewm_moments`' summaries over
         // legs, its lag buffers (and their stamps on a clock), the clock's
         // place and a window's ring (and its stamps on a clock), and the
@@ -2423,6 +2426,9 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "sgd_huber_refit_span",
             &["model", "Sgd", "cfg", "max_state_bytes"],
         ),
+        // `ar`'s slots (PLAN 584 M12-18): the spacing and the carried place.
+        ("ar_spacing", &["model", "Ar", "cfg", "spacing"]),
+        ("ar_spacing", &["model", "Ar", "pos"]),
         // `ar` (task 486): each target's ring of lags, full and filling,
         // and its fit, solved and not yet.
         ("ar", &["model", "Ar", "rings", "1"]),

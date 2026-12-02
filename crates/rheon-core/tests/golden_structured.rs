@@ -405,6 +405,7 @@ fn deco_factor_golden() {
         beta: None,
         blocks: Vec::new(),
         min_weight: 3.0,
+        level: Default::default(),
     };
     let data = factor_rows(150);
     let mut m = Deco::new(cfg).unwrap();

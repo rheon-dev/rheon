@@ -3306,6 +3306,7 @@ pub fn all() -> Vec<Case> {
                 beta: None,
                 blocks: Vec::new(),
                 min_weight: 3.0,
+                level: Default::default(),
             })
             .unwrap(),
             3,
@@ -3326,6 +3327,7 @@ pub fn all() -> Vec<Case> {
                 beta: Some(0.9),
                 blocks: vec![vec![0, 1], vec![2, 3]],
                 min_weight: 0.0,
+                level: Default::default(),
             })
             .unwrap(),
             4,
@@ -3334,6 +3336,27 @@ pub fn all() -> Vec<Case> {
         ),
         // Saved inside the standardiser's warm-up: no level yet, the share
         // above a fifth, and the continuation crosses it.
+        // The bounded level (PLAN 584 M14-6) under the linear dynamics, in
+        // two blocks: each block's mean of `u` and its recursion `L`.
+        case!(
+            "deco_bounded",
+            "Deco",
+            Deco,
+            Deco::new(DecoCfg {
+                n_features: 4,
+                decay: decay(),
+                dynamics: DecoDynamics::Linear,
+                alpha: Some(0.05),
+                beta: Some(0.9),
+                blocks: vec![vec![0, 1], vec![2, 3]],
+                min_weight: 0.0,
+                level: rheon_core::DecoLevel::Bounded,
+            })
+            .unwrap(),
+            4,
+            Targets::None,
+            40
+        ),
         case!(
             "deco_warming",
             "Deco",
@@ -3346,6 +3369,7 @@ pub fn all() -> Vec<Case> {
                 beta: None,
                 blocks: Vec::new(),
                 min_weight: 0.0,
+                level: Default::default(),
             })
             .unwrap(),
             3,
@@ -4749,6 +4773,22 @@ pub fn all() -> Vec<Case> {
             K,
             Targets::Linear(2),
             40
+        ),
+        // Lags in slots of 0.75 clock units (PLAN 584 M12-18): steps of
+        // 1 and 9 skip slots and a null target keeps its slot, so the rings
+        // hold holes and the place is carried off the grid.
+        case!(
+            "ar_spacing",
+            "Ar",
+            Ar,
+            Ar::new(ArCfg {
+                spacing: Some(0.75),
+                ..ar_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            38
         ),
         // Under a hard window of 15 clock units: each fit's snapshots.
         case!(

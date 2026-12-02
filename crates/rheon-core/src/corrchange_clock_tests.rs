@@ -72,7 +72,7 @@ fn a_clock_span_on_the_row_clock_is_its_count_of_rows_plus_one() {
     for (kind, d) in [
         (CorrChangeKind::Monitor, 39usize),
         (CorrChangeKind::Monitor, 9),
-        (CorrChangeKind::Sequential, 49),
+        (CorrChangeKind::Sequential, 59),
         (CorrChangeKind::Sequential, 11),
     ] {
         let seq = kind == CorrChangeKind::Sequential;

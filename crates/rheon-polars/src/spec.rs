@@ -1327,6 +1327,11 @@ pub enum ModelKind {
         /// order the outputs come in.
         #[serde(default)]
         blocks: Option<Vec<(String, Vec<String>)>>,
+        /// `"ratio"` (default): a block's level is `Abar/Vbar`. `"bounded"`:
+        /// `g_n^-1` of the weighted mean of the row estimate `u`, the
+        /// equicorrelation whose expected `u` it is (`rheon_core::Deco`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<String>,
     },
     /// A block's realised covariance, robust to microstructure noise
     /// (docs/ENHANCEMENTS.md E57). Rows are **returns**; there is no decay

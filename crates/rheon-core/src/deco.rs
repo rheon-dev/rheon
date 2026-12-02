@@ -177,8 +177,33 @@
 
 use serde::{Deserialize, Serialize};
 
+mod level;
+
 use crate::solve::{FactorWork, QuadWork};
 use crate::{Decay, EwDiag};
+
+/// What a within-block level is read from (PLAN 584 M14-6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecoLevel {
+    /// `Ā/V̄`, the ratio of the means of the row's numerator and
+    /// denominator: the Gaussian maximum-likelihood level, unbiased for
+    /// Gaussian rows, but quadratic in the row, so a row three times too
+    /// large counts nine times.
+    #[default]
+    Ratio,
+    /// `g_n⁻¹(ū)`, the equicorrelation whose expected row estimate is the
+    /// mean of `u`: `u` is bounded and does not see the row's scale, so one
+    /// row moves the level by at most its share of the weight, and `g_n` is
+    /// the same under every elliptical law (`deco/level.rs`).
+    Bounded,
+}
+
+impl DecoLevel {
+    fn is_ratio(&self) -> bool {
+        *self == Self::Ratio
+    }
+}
 
 /// How the equicorrelation level moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +230,10 @@ pub struct DecoCfg {
     /// holding every feature, which is the unblocked model.
     pub blocks: Vec<Vec<usize>>,
     pub min_weight: f64,
+    /// What a within-block level is read from; a pair of blocks always
+    /// reads the ratio. Written only where it is not the default.
+    #[serde(default, skip_serializing_if = "DecoLevel::is_ratio")]
+    pub level: DecoLevel,
 }
 
 impl DecoCfg {
@@ -445,9 +474,27 @@ struct RatioSums {
     lin_num: Vec<f64>,
     lin_den: Vec<f64>,
     lin_den_b: Vec<f64>,
+    /// Under [`DecoLevel::Bounded`], per block, the mean of the row
+    /// estimate `u` (and under `"linear"` its recursion `L`, NaN before the
+    /// block's first learned row); empty otherwise, and then not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    u_bar: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    u_bar_lo: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lin_u: Vec<f64>,
 }
 
 impl RatioSums {
+    fn bounded(mut self, blocks: usize, linear: bool) -> Self {
+        self.u_bar = vec![f64::NAN; blocks];
+        self.u_bar_lo = vec![0.0; blocks];
+        if linear {
+            self.lin_u = vec![f64::NAN; blocks];
+        }
+        self
+    }
+
     fn new(values: usize, pairs: usize, linear: bool) -> Self {
         let lin = |n: usize| {
             if linear {
@@ -467,7 +514,19 @@ impl RatioSums {
             lin_num: lin(values),
             lin_den: lin(values),
             lin_den_b: lin(pairs),
+            u_bar: Vec::new(),
+            u_bar_lo: Vec::new(),
+            lin_u: Vec::new(),
         }
+    }
+
+    /// Whether the bounded level's sums are the shape `blocks` and the cfg
+    /// give: empty under the ratio.
+    fn has_bounded_shape(&self, blocks: usize, linear: bool, bounded: bool) -> bool {
+        let b = if bounded { blocks } else { 0 };
+        self.u_bar.len() == b
+            && self.u_bar_lo.len() == b
+            && self.lin_u.len() == if bounded && linear { blocks } else { 0 }
     }
 
     /// Whether every vector is the length `values` and `pairs` give, under
@@ -573,7 +632,11 @@ impl Deco {
         let k = blocks.len();
         let m = n_values(k);
         let diag = EwDiag::new(cfg.n_features);
-        let ratio = RatioSums::new(m, m - k, cfg.dynamics == DecoDynamics::Linear);
+        let linear = cfg.dynamics == DecoDynamics::Linear;
+        let mut ratio = RatioSums::new(m, m - k, linear);
+        if cfg.level == DecoLevel::Bounded {
+            ratio = ratio.bounded(k, linear);
+        }
         Ok(Self {
             cfg,
             diag,
@@ -1021,6 +1084,11 @@ impl crate::OnlineModel for Deco {
                 if m.diag.k() != m.cfg.n_features
                     || m.blocks != m.cfg.resolved_blocks()
                     || !m.ratio.has_shape(values, values - k, linear)
+                    || !m.ratio.has_bounded_shape(
+                        k,
+                        linear,
+                        m.cfg.level == DecoLevel::Bounded,
+                    )
                     || m.rho.len() != values
                     || m.rho_w.len() != values
                 {
@@ -1096,6 +1164,9 @@ impl Deco {
             let a = (s1[bi] * s1[bi] - s2[bi]) / (nb * (nb - 1.0));
             if u[bi].is_finite() && a.is_finite() && s2[bi].is_finite() {
                 self.learn_ratio(bi, None, [a, s2[bi] / nb, f64::NAN], lam, w);
+                if self.cfg.level == DecoLevel::Bounded {
+                    self.learn_bounded(bi, u[bi], nb, lam, w);
+                }
             }
         }
         let mut m = k;
@@ -1109,6 +1180,45 @@ impl Deco {
                 m += 1;
             }
         }
+    }
+
+    /// A block's bounded level after its ratio step ([`Self::learn_ratio`],
+    /// which this follows and whose weight it reads): the mean of `u` (or
+    /// under `"linear"` the recursion `L' = (1 − α − β)ū' + αu + βL`), and
+    /// the level `g_n⁻¹` of it at the row's `n` columns with a spread.
+    fn learn_bounded(&mut self, m: usize, u: f64, n: f64, lam: f64, w: f64) {
+        // `learn_ratio` set the value's weight after the row: `b = w/W'`,
+        // and the old mean's share `λW/W'` is the rest.
+        let b = w / self.rho_w[m];
+        let _ = lam;
+        let r = &mut self.ratio;
+        let (hi, lo) = (&mut r.u_bar[m], &mut r.u_bar_lo[m]);
+        if hi.is_finite() {
+            let step = b * crate::comp::dev(u, *hi, *lo);
+            if step.abs() <= 0.5 * hi.abs() {
+                crate::comp::add(hi, lo, step);
+            } else {
+                (*hi, *lo) = ((1.0 - b) * (*hi + *lo) + b * u, 0.0);
+            }
+        } else {
+            (*hi, *lo) = (u, 0.0);
+        }
+        let read = match self.cfg.dynamics {
+            DecoDynamics::Ew => r.u_bar[m],
+            DecoDynamics::Linear => {
+                let (alpha, beta) = (
+                    self.cfg.alpha.expect("validated"),
+                    self.cfg.beta.expect("validated"),
+                );
+                r.lin_u[m] = if r.lin_u[m].is_finite() {
+                    (1.0 - alpha - beta) * r.u_bar[m] + alpha * u + beta * r.lin_u[m]
+                } else {
+                    u
+                };
+                r.lin_u[m]
+            }
+        };
+        self.rho[m] = level::level_of(read, n);
     }
 
     /// One value's step: `x` its numerator and denominator, and the second
@@ -1306,6 +1416,7 @@ mod tests {
             beta: None,
             blocks: Vec::new(),
             min_weight: 0.0,
+            level: Default::default(),
         }
     }
 
@@ -3040,5 +3151,116 @@ mod tests {
         assert!(m.rho.iter().all(|v| v.is_finite()), "{:?}", m.rho);
         let after = m.step(&[0.0, 1e-100, 0.0], &[], 1.0, 1.0);
         assert!(after.pred[1].is_finite(), "{:?}", after.pred);
+    }
+
+    /// Gaussian draws by Box–Muller over the uniform `lcg`.
+    fn gauss(s: &mut u64) -> f64 {
+        let u = 0.5 * (lcg(s) + 1.0);
+        let v = 0.5 * (lcg(s) + 1.0);
+        (-2.0 * (u.max(1e-300)).ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    }
+
+    /// `k` equicorrelated columns at `rho`, Gaussian or, with `df`, a
+    /// multivariate t of `df` degrees of freedom (the whole row over one
+    /// `√(χ²_df/df)`): the rows `deco` is for, returns, with heavy tails.
+    fn elliptical(n: usize, k: usize, rho: f64, df: Option<u32>, seed: u64) -> Vec<Vec<f64>> {
+        let mut s = seed;
+        let (a, b) = (rho.sqrt(), (1.0 - rho).sqrt());
+        (0..n)
+            .map(|_| {
+                let f = gauss(&mut s);
+                let mut row: Vec<f64> = (0..k).map(|_| a * f + b * gauss(&mut s)).collect();
+                if let Some(df) = df {
+                    let chi: f64 = (0..df).map(|_| gauss(&mut s).powi(2)).sum();
+                    let scale = (chi / f64::from(df)).sqrt();
+                    row.iter_mut().for_each(|v| *v /= scale);
+                }
+                row
+            })
+            .collect()
+    }
+
+    /// The root mean square error of `rho` against the truth from row 1,000.
+    fn level_rmse(level: DecoLevel, rows: &[Vec<f64>], truth: f64) -> f64 {
+        let mut m = Deco::new(DecoCfg {
+            decay: Decay::Halflife(100.0),
+            level,
+            ..cfg(rows[0].len())
+        })
+        .unwrap();
+        let (mut ss, mut n) = (0.0, 0.0);
+        for (i, x) in rows.iter().enumerate() {
+            m.step(x, &[], 1.0, 1.0);
+            if i >= 1000 {
+                ss += (m.rho()[0] - truth).powi(2);
+                n += 1.0;
+            }
+        }
+        (ss / n).sqrt()
+    }
+
+    /// PLAN 584 M14-6 and M14-15: the two levels on Gaussian rows and on
+    /// multivariate t rows of 4 and 3 degrees of freedom (10 series at a
+    /// true 0.5, half-life 100, five streams of 6,000 rows each). Both hold
+    /// the Gaussian truth; on the heavy tails the ratio, quadratic in the
+    /// row, errs more than the bounded level, which reads a statistic that
+    /// does not see the row's scale (the review's replica: 0.043 against
+    /// 0.030 at 4 degrees, 0.073 against 0.031 at 3).
+    #[test]
+    fn the_bounded_level_holds_on_heavy_tails_where_the_ratio_does_not() {
+        let mut rmse = |df: Option<u32>, level: DecoLevel| {
+            (0..5)
+                .map(|seed| level_rmse(level, &elliptical(6000, 10, 0.5, df, 700 + seed), 0.5))
+                .sum::<f64>()
+                / 5.0
+        };
+        let (g_ratio, g_bounded) = (rmse(None, DecoLevel::Ratio), rmse(None, DecoLevel::Bounded));
+        assert!(g_ratio < 0.04 && g_bounded < 0.05, "Gaussian: {g_ratio} {g_bounded}");
+        for df in [4, 3] {
+            let (r, b) = (rmse(Some(df), DecoLevel::Ratio), rmse(Some(df), DecoLevel::Bounded));
+            assert!(b < r && b < 0.05, "t{df}: ratio {r}, bounded {b}");
+        }
+    }
+
+    /// The bounded level is `g_n⁻¹` of its weighted mean of `u`, written out:
+    /// the mean of the `u` the rows report (each learned where the
+    /// standardiser is warm), inverted by `level::level_of`; and a pair of
+    /// blocks still reads the ratio, the same as under the ratio level.
+    #[test]
+    fn the_bounded_level_is_its_definition() {
+        let rows = elliptical(600, 6, 0.4, None, 5);
+        let blocks = vec![vec![0, 1, 2], vec![3, 4, 5]];
+        let mk = |level| {
+            Deco::new(DecoCfg {
+                blocks: blocks.clone(),
+                level,
+                ..cfg(6)
+            })
+            .unwrap()
+        };
+        let (mut b, mut r) = (mk(DecoLevel::Bounded), mk(DecoLevel::Ratio));
+        let lam = 0.5f64.powf(1.0 / 20.0);
+        let (mut mean, mut w) = (f64::NAN, 0.0);
+        for x in &rows {
+            let warm = b.standardiser_warm();
+            let out = b.step(x, &[], 1.0, 1.0);
+            r.step(x, &[], 1.0, 1.0);
+            let u = out.pred[0];
+            if warm && u.is_finite() {
+                let w_new = lam * w + 1.0;
+                mean = if mean.is_nan() {
+                    u
+                } else {
+                    mean + (u - mean) / w_new
+                };
+                w = w_new;
+                let want = level::level_of(mean, 3.0);
+                assert!((b.rho()[0] - want).abs() < 1e-12, "{} vs {want}", b.rho()[0]);
+            } else if warm || w > 0.0 {
+                w *= lam;
+            }
+            assert_eq!(b.rho()[2].to_bits(), r.rho()[2].to_bits(), "the pair");
+        }
+        assert!(w > 0.0);
     }
 }

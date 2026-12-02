@@ -1588,6 +1588,7 @@ pub fn deco_cfg(spec: &Spec) -> Result<DecoCfg, String> {
         alpha,
         beta,
         blocks,
+        level,
     } = &spec.model
     else {
         return Err(not_a(spec, "deco_cfg", "deco"));
@@ -1603,6 +1604,17 @@ pub fn deco_cfg(spec: &Spec) -> Result<DecoCfg, String> {
                 crate::words_refusal("dynamics", &["ew", "linear"], other)
             ));
             DecoDynamics::Ew
+        }
+    };
+    let level = match level.as_deref() {
+        None | Some("ratio") => rheon_core::DecoLevel::Ratio,
+        Some("bounded") => rheon_core::DecoLevel::Bounded,
+        Some(other) => {
+            no.refuse(format!(
+                "deco: {}",
+                crate::words_refusal("level", &["ratio", "bounded"], other)
+            ));
+            rheon_core::DecoLevel::Ratio
         }
     };
     let blocks = match blocks {
@@ -1674,6 +1686,7 @@ pub fn deco_cfg(spec: &Spec) -> Result<DecoCfg, String> {
         beta: *beta,
         blocks,
         min_weight: spec.min_periods_or_default(),
+        level,
     })
 }
 
