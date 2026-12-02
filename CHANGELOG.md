@@ -59,13 +59,6 @@ model that only the new build has is listed as an addition and passes.
   chance of an unseen value, distinct values over rows, is at most 5%, where
   it waited for 100 rows. The random-walk check no longer divides by zero
   on a column alternating at a lag-1 correlation of −1.
-- **A break diagnostic's studentized residual is Student's `t` carried to
-  a normal** (PLAN 584 X2-4): `z = Φ⁻¹(F_ν(v/s))` at the spread's Kish
-  size `ν`, exactly `N(0, 1)` from the first row with a spread, where `v/s`
-  read as a normal from ten Kish rows had variance 1.29 at ten and above 1
-  for good under a memory. Moves: `*.studentized_*`, `*.cusum_*`,
-  `*.break_wald_*`.
-
 - **`kalman`'s noise estimate is the model's noise, and a weight is a
   precision at the stream's own scale** (PLAN 584 M1-2, M1-4): `σ²` is the
   EW mean of `e² / (z'P⁻z + 1/w)`, a row counting once, not of `w e²`, which

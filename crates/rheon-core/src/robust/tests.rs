@@ -1700,7 +1700,12 @@ fn update_of(
         0.0
     };
     let k = m.cfg.k_total();
-    let leans = Robust::leans(rows, k, m.cfg.fit_intercept) && aged_rows >= k as f64;
+    let warm_done = if m.warm_by_variance {
+        Robust::leans(rows, k, m.cfg.fit_intercept)
+    } else {
+        rows >= WARM_ROWS * k as f64
+    };
+    let leans = warm_done && aged_rows >= k as f64;
     m.row_update(y, pred, scale, w, rows, leans)
 }
 

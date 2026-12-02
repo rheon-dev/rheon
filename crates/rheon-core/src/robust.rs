@@ -1003,6 +1003,14 @@ pub struct Robust {
     /// target's first such row. Written always, as `spread`.
     #[serde(default)]
     spread_scale: Vec<Vec<f64>>,
+    /// Whether a quantile fit's warm-up ends by its predictions'
+    /// estimation variance ([`Robust::leans`]; review 584, X2-1): set on
+    /// every quantile fit this build makes, and `false` in a state saved
+    /// before the rule, which goes on under the three rows a coefficient it
+    /// was saved under, to the bit. Always written, and before the fields a
+    /// state may leave out, so the positional encoding keeps its places.
+    #[serde(default)]
+    warm_by_variance: bool,
     /// The row's augmented values ([`RowBuf`]). Not state.
     #[serde(skip)]
     zbuf: RowBuf,
@@ -1072,6 +1080,7 @@ impl std::fmt::Debug for Robust {
             warned,
             warning: _,
             cap_for_test: _,
+            warm_by_variance,
         } = self;
         f.debug_struct("Robust")
             .field("cfg", cfg)
@@ -1102,6 +1111,7 @@ impl std::fmt::Debug for Robust {
             .field("place", place)
             .field("over", over)
             .field("warned", warned)
+            .field("warm_by_variance", warm_by_variance)
             .field("zbuf", zbuf)
             .field("nudge", nudge)
             .finish()
@@ -1392,6 +1402,7 @@ impl Robust {
                 vec![0; m]
             },
             first_period_by_share: false,
+            warm_by_variance: matches!(cfg.loss, RobustLoss::Quantile { .. }),
             spread: if cfg.standardize {
                 vec![crate::EwDiag::new(cfg.n_features); m]
             } else {
@@ -3326,7 +3337,12 @@ impl OnlineModel for Robust {
             // a row a coefficient is a fit the data has left behind, which
             // takes least-squares rows until the band holds rows again.
             let (k, intercept) = (self.cfg.k_total(), self.cfg.fit_intercept);
-            let leans = Self::leans(rows, k, intercept) && aged_rows >= k as f64;
+            let warm_done = if self.warm_by_variance {
+                Self::leans(rows, k, intercept)
+            } else {
+                rows >= WARM_ROWS * k as f64
+            };
+            let leans = warm_done && aged_rows >= k as f64;
             match self.row_update(yj, pj, scale, weight, rows, leans) {
                 // NaN is `inf / inf` from an overflowed residual against an
                 // overflowed scale; such a row cannot be learned from either.

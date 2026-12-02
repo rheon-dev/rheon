@@ -666,20 +666,13 @@ const KISH_FLOOR: &[&str] = &["lasso_floor", "lasso_first_period"];
 ///   from these rows, so no output of them is held to a number.
 const NEW_STATISTICS: &[&str] = &["corrchange_monitor", "corrchange_sequential"];
 
-/// The `quantile` cases whose kept states were saved inside the warm-up
-/// under its rule of three rows a coefficient: since review 584 (X2-1) the
-/// warm-up ends where the fit's predictions are known to within the noise,
-/// about two rows a coefficient, so a kept state saved between the two
-/// leaves least squares at once where the old build took more least-squares
-/// rows, and one saved after the old warm-up holds a fit the new rule's
-/// history did not reach. No layout changed. Held as the
-/// [`NEW_STATISTICS`] cases are: a state that converts to the current
-/// fixture's bytes goes on as that fixture does, every output to the bit;
-/// one that does not saves bytes that load back to the same and goes on to
-/// its frozen continuation's `weight_sum` to the bit. Proposed as a
-/// rule-5 exception (`docs/records/STATE-CONTINUATION.md`), for the user's
-/// word: 2.0.0 `quantile` states saved within their first three rows a
-/// coefficient continue under the new warm-up.
+/// The `quantile` cases whose kept states were saved before review 584's
+/// warm-up (X2-1), which ends where the fit's predictions are known to
+/// within the noise, about two rows a coefficient, where it ended at three:
+/// such a state holds no `warm_by_variance` and goes on under the rule it
+/// was saved under, to the bit of its frozen continuation, and saves so,
+/// so it saves bytes that load back the same, not the current fixture's,
+/// whose fit this build reached under the new rule.
 const WARM_UP_BY_VARIANCE: &[&str] = &[
     "quantile",
     "quantile_mad",
@@ -1271,6 +1264,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             // A `garch` of 71 within a start that cleared its rows goes on
             // under the current start rule ([`KEPT_START`]).
             let kept_start = schema < 72 && KEPT_START.contains(&f.name);
+            // A `quantile` of 71 or earlier keeps its warm-up's rule
+            // ([`WARM_UP_BY_VARIANCE`]).
+            let warm_rule_kept = schema < 72 && WARM_UP_BY_VARIANCE.contains(&f.name);
             // A weighted `sgd` or `pa` under `standardize` of 68 or earlier
             // reads its rows in the stream's own unit of weight since review
             // C1 ([`READ_ANEW`]); a set of 69 was written by C1's read.
@@ -1290,7 +1286,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 );
                 let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
                 started_fresh_rule(&kept, &decode(&saved), &decode(&current.bytes()), &what);
-            } else if under_prior || restarted || kept_start {
+            } else if under_prior || restarted || kept_start || warm_rule_kept {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
                 assert!(
@@ -1374,9 +1370,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     "{what}: saved, loaded, saved"
                 );
                 counted_zero_weight_rule(&saved, &current.bytes(), &what);
-            } else if (NEW_STATISTICS.contains(&f.name) || WARM_UP_BY_VARIANCE.contains(&f.name))
-                && named(&m.state()) != current.bytes()
-            {
+            } else if NEW_STATISTICS.contains(&f.name) && named(&m.state()) != current.bytes() {
                 // The old detector's cycle ([`NEW_STATISTICS`]): the
                 // sequential case alone, its state the kept one's.
                 assert_eq!(f.name, "corrchange_sequential", "{what}: converts exactly");
@@ -1470,8 +1464,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             // converts to the current fixture's goes on as that fixture does,
             // every output to the bit; one that does not, by its frozen
             // `weight_sum`.
-            let new_statistics =
-                NEW_STATISTICS.contains(&f.name) || WARM_UP_BY_VARIANCE.contains(&f.name);
+            let new_statistics = NEW_STATISTICS.contains(&f.name);
             let exact = new_statistics && named(&m.state()) == current.bytes();
             // The window's ridge ([`WINDOW_RIDGE`]): as the current fixture
             // does with its record of the first rows taken out.
@@ -3821,7 +3814,13 @@ fn started_fresh_rule(kept: &rmpv::Value, saved: &rmpv::Value, current: &rmpv::V
             .collect()
     };
     let keys = |m: &[(String, rmpv::Value)]| m.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>();
-    let (s, c) = (model(saved), model(current));
+    let (s, mut c) = (model(saved), model(current));
+    // A kept state goes on under the warm-up it was saved under and writes
+    // no `warm_by_variance` (`WARM_UP_BY_VARIANCE`), which a quantile fit
+    // of this build writes.
+    if !s.iter().any(|(k, _)| k == "warm_by_variance") {
+        c.retain(|(k, _)| k != "warm_by_variance");
+    }
     assert_eq!(keys(&s), keys(&c), "{what}: the current layout");
     let get = |m: &[(String, rmpv::Value)], k: &str| {
         m.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())

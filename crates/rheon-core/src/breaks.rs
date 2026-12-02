@@ -14,11 +14,8 @@
 //! `h(x)` is the estimation variance of the row's prediction over the noise.
 //! Run once with no ridge, `v` is Brown, Durbin and Evans' (1975) recursive
 //! residual, `N(0, σ²)` under a constant relationship, and `s` is their
-//! spread so far, so `v / s` is Student's `t` at `s`'s Kish size `ν`, and
-//! `z` is that `t` carried to a standard normal through its distribution
-//! function, `z = Φ⁻¹(F_ν(v / s))` ([`t_as_normal`]): exactly `N(0, 1)` from
-//! the first row with a spread, where `v / s` itself has variance `ν/(ν −
-//! 2)`, above 1 for good under a memory. A model with no per-row
+//! spread so far, so `z` is `t`-distributed and near `N(0, 1)`; `z` waits
+//! until `s` has [`SCALE_ROWS`] rows of Kish's size. A model with no per-row
 //! estimation variance (every one but `ewridge`, `rls` and `kalman`) stands
 //! in `error_inflation = 1`: `v` is the residual, and `z` a `zscore` at the
 //! diagnostic's memory. The `sigma` field is not the scale: it is the spread
@@ -55,7 +52,9 @@
 //! not their CUSUM of squares (review round 6, A-7), the share `s_r` of a
 //! whole run's squares in its first `r` rows: it is the sum of `z² − 1`
 //! over its own standard deviation, the spread the residuals have drifted
-//! to from the one their studentizing scale held. With a
+//! to from the one their studentizing scale held. Its run-once mean sits a
+//! little above 0 (+0.1 to +0.4 at the last of 6,000 rows): the first rows'
+//! `z` are read against a young scale and spread wider than 1. With a
 //! memory, `cusum` is a moving sum (Chu, Hornik and Kuan 1995) with an
 //! exponential window in place of a rectangular one.
 //!
@@ -97,28 +96,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::solve::{KEPT_ORDER, Solves, solve_in};
 
-/// A recursive residual `v` over its spread `s`, `s²` a weighted mean of
-/// the earlier `v²` of Kish's size `ν`, as a standard normal: `Φ⁻¹(F_ν(v /
-/// s))`, `F_ν` Student's `t` with `ν` degrees of freedom. `v / s` is `t_ν`
-/// under a constant relationship (`s²` is `σ² χ²_ν / ν` at `ν`
-/// Satterthwaite's degrees of freedom for a weighted mean of squares, which
-/// at unit weights is the row count), so the transform is exactly `N(0, 1)`
-/// at every `ν > 0`, where `v / s` read as a normal has variance `ν / (ν −
-/// 2)`: 1.29 at `ν = 10`, and under a memory, whose spread's Kish size never
-/// passes `(1 + λ)/(1 − λ)`, for good (review X2-4). The tail is read
-/// directly, so neither end loses its digits to `1 − p`.
-pub fn t_as_normal(x: f64, nu: f64) -> f64 {
-    if !x.is_finite() || !(nu > 0.0) {
-        return f64::NAN;
-    }
-    if x == 0.0 {
-        return 0.0;
-    }
-    let tail = crate::special::student_t_sf(x.abs(), nu);
-    // the upper tail's normal quantile, at or below 0 for a tail at or
-    // below one half, signed by the residual
-    -crate::special::ndtri(tail) * x.signum()
-}
+/// The Kish size of the recursive residuals' spread before a studentized
+/// residual is read against it: measured, 3, 10 and 30 flagged the same
+/// share of streams with no break at Brown, Durbin and Evans' boundaries
+/// (task 221 (b)), and from 10 on `t`'s tails are those of a normal to a
+/// few percent.
+pub const SCALE_ROWS: f64 = 10.0;
 
 /// The CUSUM and CUSUM of squares of one slot's studentized residuals, and
 /// the spread they are studentized by. See the module docs.
@@ -330,16 +313,14 @@ impl Breaks {
     }
 
     /// The studentized residual of a recursive residual `v` against the
-    /// spread before it, as a standard normal through Student's `t` at the
-    /// spread's Kish size ([`t_as_normal`]): `None` for a `v` that is not
-    /// finite, and until the spread holds a row and is above 0.
+    /// spread before it: `None` for a `v` that is not finite, and until the
+    /// spread has [`SCALE_ROWS`] rows of Kish's size and is above 0.
     pub fn studentized(&self, v: f64) -> Option<f64> {
-        if !v.is_finite() || self.v2 <= 0.0 || !(self.v1 > 0.0) {
+        if !v.is_finite() || self.v2 <= 0.0 || self.v1 * self.v1 < SCALE_ROWS * self.v2 {
             return None;
         }
         let ms = self.vq / self.v1;
-        let nu = self.v1 * self.v1 / self.v2;
-        (ms > 0.0).then(|| t_as_normal(v / ms.sqrt(), nu))
+        (ms > 0.0).then(|| v / ms.sqrt())
     }
 
     /// One recursive residual `v` at weight `w`, after the step's decay
@@ -558,7 +539,7 @@ impl Breaks {
     /// The scale's lead on the sums at `elapsed` ([`Self::elapsed`]), `D =
     /// q (1 − c)`, which [`cusum_sq_null_at`] reads: `q = e^{−x}` the sums'
     /// unfilled share and `c = e^{−κ τ}` the scale's when the sums began, `τ`
-    /// earlier (it waits for a row in the spread). The
+    /// earlier (it waits for [`SCALE_ROWS`] rows of Kish's size). The
     /// scale's `Σ ω` (`v1`) has filled `N = 1 − c q` where the sums' has
     /// filled `1 − q`, so `N = (1 − q) v1 / S1` and `D = N − (1 − q)`,
     /// held to `[0, q]`. 0 where `elapsed` is not a positive finite time.
@@ -1695,32 +1676,6 @@ fn inverse(
 
 #[cfg(test)]
 mod tests {
-
-    /// Student's `t` carried to a normal at its own degrees of freedom: its
-    /// two-sided 5% points are 1.96 at every `ν` (scipy's `t.isf(0.025,
-    /// ν)` at 1, 2.5, 10 and a memory of five rows' Kish size, 14.45), so
-    /// the level holds on both sides of where a count of ten once opened
-    /// the reading; a far tail keeps its digits (scipy's `t.isf(1e-12, 3)`
-    /// is the normal's `isf(1e-12)`, 7.0345).
-    #[test]
-    fn a_t_read_as_a_normal_keeps_its_level_at_every_size() {
-        for (nu, x) in [
-            (1.0, 12.706_204_736_174_705),
-            (2.5, 3.574_654_842_003_684),
-            (10.0, 2.228_138_851_986_275),
-            (14.45, 2.138_537_340_989_780_8),
-        ] {
-            for sign in [1.0, -1.0] {
-                let z = super::t_as_normal(sign * x, nu);
-                assert!((z - sign * 1.959_963_984_540_054).abs() < 1e-8, "{nu}: {z}");
-            }
-        }
-        let far = super::t_as_normal(10_331.108_244_292_487, 3.0);
-        assert!((far - 7.034_483_825_301_131).abs() < 1e-6, "{far}");
-        assert_eq!(super::t_as_normal(0.0, 4.0), 0.0);
-        assert!(super::t_as_normal(1.0, 0.0).is_nan());
-        assert!(super::t_as_normal(f64::NAN, 4.0).is_nan());
-    }
     use super::*;
 
     /// The order from which the difference's products are faer's, written
@@ -1753,8 +1708,8 @@ mod tests {
 
     /// The scale and the four sums by their definition, from every row and
     /// its weight as it stands, under uneven weights, zeros and a decay:
-    /// each row's `z` is its `v` over the spread of the rows before it, as a
-    /// normal through `t` at that spread's Kish size.
+    /// each row's `z` is its `v` over the spread of the rows before it, read
+    /// once they have `SCALE_ROWS` rows of Kish's size.
     #[test]
     fn breaks_are_their_weighted_sums() {
         let mut b = Breaks::new();
@@ -1770,8 +1725,8 @@ mod tests {
             let (v1, v2, vq) = rows.iter().fold((0.0, 0.0, 0.0), |a, r| {
                 (a.0 + r.2, a.1 + r.2 * r.2, a.2 + r.2 * r.0 * r.0)
             });
-            let z = if v2 > 0.0 && v1 > 0.0 && vq > 0.0 {
-                t_as_normal(v / (vq / v1).sqrt(), v1 * v1 / v2)
+            let z = if v2 > 0.0 && v1 * v1 / v2 >= SCALE_ROWS {
+                v / (vq / v1).sqrt()
             } else {
                 f64::NAN
             };
