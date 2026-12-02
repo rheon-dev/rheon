@@ -1290,8 +1290,8 @@ impl TryFrom<SgdV3> for Sgd {
             Some(RULES) => {
                 return Err(
                     "sgd: its saved state carries both the rules it was fitted under and the \
-                     gate's sums of a state saved before them. Load an undamaged copy of the \
-                     state file, or rebuild it from its input."
+                     step-size sums only a state saved before those rules keeps. Load an \
+                     undamaged copy of the state file, or rebuild it from its input."
                         .into(),
                 );
             }
