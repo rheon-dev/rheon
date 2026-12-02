@@ -4,7 +4,9 @@
 //! leaves it (`Stream::window_prepass`). Each group whose rows could pass the
 //! cap, by the most a row adds ([`Stream::could_pass_state_cap`]), runs them
 //! first on a copy of its state, which is dropped: only near the cap does a
-//! group pay for the copy. A spec whose rows read another spec's output this
+//! group pay for the copy. The rows held for their labels (`embargo`, a
+//! formula target, `label_clock`) are checked the same way against a
+//! `max_state_bytes` the spec gives (review 584, P4a-8). A spec whose rows read another spec's output this
 //! chunk (`prior_from`, `compare`) or start a fresh stream within it (a
 //! session close) is not replayed; there the run's own refusal stops the
 //! bank, and the state saved before the chunk loads under a larger cap.
@@ -27,17 +29,26 @@ pub(super) fn refusal(
     cols: &[SpecColumns],
     formulas: &[Option<FormulaBundle>],
 ) -> Option<PolarsError> {
-    if !work.iter().any(|(si, _, idx, _, stream)| {
-        runs(&derived[*si]) && stream.could_pass_state_cap(idx.len())
-    }) {
+    let at_risk = |si: usize, rows: usize, stream: &Stream| {
+        runs(&derived[si])
+            && (stream.could_pass_state_cap(rows) || stream.held_rows_could_pass(&specs[si], rows))
+    };
+    if !work
+        .iter()
+        .any(|(si, _, idx, _, stream)| at_risk(*si, idx.len(), stream))
+    {
         return None;
     }
     let replay =
         |(si, key, idx, base, stream): &(usize, &GroupKey, &[usize], usize, &mut Stream)| {
             let spec = &specs[*si];
-            if !runs(&derived[*si]) || !stream.could_pass_state_cap(idx.len()) {
+            if !at_risk(*si, idx.len(), stream) {
                 return None;
             }
+            // The rows held for their labels rise and fall within a run, so
+            // near their cap the copy runs a row at a time and is read after
+            // each: the refusal is then the same at any chunking.
+            let row_by_row = stream.held_rows_could_pass(spec, idx.len());
             let sc = &cols[*si];
             if spec.closes_on_session() && sc.session.is_some() {
                 return None;
@@ -61,7 +72,7 @@ pub(super) fn refusal(
             let mut rows = FeatureRows::pooled();
             let mut off = 0;
             while off < idx.len() {
-                let run = &idx[off..idx.len().min(off + run_rows)];
+                let run = &idx[off..idx.len().min(off + if row_by_row { 1 } else { run_rows })];
                 let mut out = run_buffers(None, spec, n_models, n_slots, run.len());
                 sc.features.rows_into(&mut rows, *base + off, run.len());
                 copy.process_chunk_with_prior(
@@ -89,6 +100,15 @@ pub(super) fn refusal(
                 }
                 if let Some((bytes, cap, owner)) = copy.state_over_cap() {
                     return Some(over_state_cap_before(spec, key, bytes, cap, owner));
+                }
+                if let Some((bytes, cap)) = copy.held_rows_over(spec) {
+                    return Some(over_state_cap_before(
+                        spec,
+                        key,
+                        bytes,
+                        cap,
+                        crate::stream::StateCapOwner::HeldRows,
+                    ));
                 }
             }
             None

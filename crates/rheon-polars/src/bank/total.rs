@@ -44,6 +44,9 @@ pub(crate) struct Total {
     pub half_said: bool,
     /// Whether the notice at the default cap was said; once a bank.
     pub default_said: bool,
+    /// Per spec, whether a group's held rows were said past the default cap
+    /// a group's state is held to; once a spec.
+    pub held_said: Vec<bool>,
 }
 
 /// The bytes a fresh group of `spec` takes: its state as the file writes it.
@@ -158,6 +161,26 @@ impl Bank {
                         .saturating_sub(stream.held_noted)
                         .saturating_add(now);
                     stream.held_noted = now;
+                    // The rows held for their labels had no cap in 2.0.0, so
+                    // with none given they are said past a group's default
+                    // and not refused (review 584, P4a-8).
+                    let spec = &self.specs[si];
+                    let held = stream.held_row_bytes();
+                    if spec.holds_rows()
+                        && spec.state_cap_given().is_none()
+                        && held > rheon_core::DEFAULT_STATE_BYTES
+                        && !self.total.held_said.get(si).copied().unwrap_or(true)
+                    {
+                        self.total.held_said[si] = true;
+                        self.notices.push(format!(
+                            "spec {:?}: a group holds {held} bytes of rows until their labels \
+                             are known, past the {} a group's state is held to where \
+                             max_state_bytes is not given. A future major release refuses past \
+                             it; give max_state_bytes to choose the cap, or shorten the embargo.",
+                            spec.name,
+                            rheon_core::DEFAULT_STATE_BYTES
+                        ));
+                    }
                 }
             }
         }

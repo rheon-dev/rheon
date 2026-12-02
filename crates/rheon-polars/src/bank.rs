@@ -2645,6 +2645,7 @@ impl Bank {
             layers,
             total: total::Total {
                 fixed: specs_fixed,
+                held_said: vec![false; n_specs],
                 ..Default::default()
             },
         })
@@ -4086,7 +4087,8 @@ impl Bank {
                 || (self.window_prepass
                     && work.iter().any(|(si, _, idx, _, stream)| {
                         cap_prepass::runs(&derived[*si])
-                            && stream.could_pass_state_cap(idx.len())
+                            && (stream.could_pass_state_cap(idx.len())
+                                || stream.held_rows_could_pass(&specs[*si], idx.len()))
                     })));
         // Only the cores of the chunk's groups are fed, so only those are kept.
         let snapshot: Vec<(usize, Vec<(GroupKey, WindowsRun)>)> = if needs_snapshot {

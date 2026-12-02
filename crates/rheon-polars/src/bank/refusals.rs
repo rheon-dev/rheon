@@ -84,7 +84,17 @@ pub(crate) fn over_state_cap_message(
     } else {
         format!("the default max_state_bytes of {cap}, which a spec gets when it sets none")
     };
-    let (window, shorten) = if owner == crate::stream::StateCapOwner::CalibrationClock {
+    let (window, shorten) = if owner == crate::stream::StateCapOwner::HeldRows {
+        let why = match (&spec.embargo, &spec.label_clock) {
+            (Some(e), _) => format!("embargo = {e}"),
+            (None, Some(l)) => format!("label_clock = {l:?}"),
+            (None, None) => "its formula targets' look-ahead".to_string(),
+        };
+        (
+            format!("the rows it holds until their labels are known ({why})"),
+            "Shorten the embargo, or give max_held_rows",
+        )
+    } else if owner == crate::stream::StateCapOwner::CalibrationClock {
         let emb = spec
             .embargo
             .as_ref()

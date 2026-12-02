@@ -1090,6 +1090,9 @@ pub enum StateCapOwner {
     Model,
     ConformalP,
     CalibrationClock,
+    /// The rows held for their labels (`embargo`, a formula target,
+    /// `label_clock`) and the predictions they were scored with.
+    HeldRows,
 }
 
 impl Stream {

@@ -385,3 +385,59 @@ fn the_bank_s_total_refuses_new_groups_past_a_cap_set_and_notices_at_its_default
     assert!(bank.set_max_total_bytes(Some(0.0)).is_err());
     assert!(bank.set_max_total_bytes(Some(f64::NAN)).is_err());
 }
+
+/// The rows a group holds until their labels are known (review 584,
+/// P4a-8): held to a `max_state_bytes` the spec gives, the chunk that would
+/// pass it refused whole, the bank as it was, at any chunking; with none
+/// given they are said past a group's default, and run, as 2.0.0 ran them.
+#[test]
+fn rows_held_for_their_labels_are_held_to_the_spec_s_cap() {
+    let make = |extra: &str| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "e", "model": {{"type": "ewridge", "ridge": 1e-6}}, "targets": ["y"],
+                "features": ["x"], "clock": "t", "gap_cap": 1e9, "half_life": 50.0,
+                "embargo": 5000.0, {extra}"min_weight": 2.0}}"#
+        ))
+        .unwrap()
+    };
+    let frame = |from: usize, n: usize| {
+        let t: Vec<f64> = (from..from + n).map(|i| i as f64).collect();
+        let x: Vec<f64> = t.iter().map(|v| (v * 0.37).sin()).collect();
+        let y: Vec<f64> = x.iter().map(|v| 2.0 * v).collect();
+        df!("t" => t, "x" => x, "y" => y).unwrap()
+    };
+    // Room for about a hundred held rows.
+    let probe = Stream::new_for(&make(""), 0).unwrap();
+    let cap = 100 * probe.held_row_bound(&make(""));
+    let s = make(&format!(r#""max_state_bytes": {cap}, "#));
+    for chunk in [7, 60, 500] {
+        let mut bank = Bank::new(vec![s.clone()]).unwrap();
+        let mut at = 0;
+        let refused = loop {
+            match bank.fit_predict(&frame(at, chunk)) {
+                Ok(_) => at += chunk,
+                Err(e) => break e.to_string(),
+            }
+            assert!(at < 2000, "never refused");
+        };
+        assert!(
+            refused.contains("until their labels are known"),
+            "{refused}"
+        );
+        assert!(refused.contains("learned none of it"), "{refused}");
+        // The held rows never passed the cap.
+        assert!(bank.save_bytes().is_ok());
+    }
+    // With no cap given: said once, and run.
+    let mut bank = Bank::new(vec![make("")]).unwrap();
+    let mut said = Vec::new();
+    for at in (0..20_000).step_by(2_000) {
+        bank.fit_predict(&frame(at, 2_000)).unwrap();
+        said.extend(bank.take_notices());
+    }
+    let held: Vec<_> = said
+        .iter()
+        .filter(|n| n.contains("until their labels are known"))
+        .collect();
+    assert_eq!(held.len(), 1, "{said:#?}");
+}

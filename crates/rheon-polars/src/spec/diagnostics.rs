@@ -651,6 +651,14 @@ impl Spec {
             || self.uses_calibration_clock_hac()
             || self.emit_arch_lm
             || self.emit_white
+            || self.holds_rows()
+    }
+
+    /// Whether a group holds rows until their labels are known -- under
+    /// `embargo`, a formula target or `label_clock` -- a part of its state
+    /// the data sizes, held to `max_state_bytes` (review 584, P4a-8).
+    pub fn holds_rows(&self) -> bool {
+        self.embargo.is_some() || self.label_clock.is_some() || self.targets.any_formula()
     }
 
     /// `max_state_bytes` as given: on the spec, or inside `model`, where a

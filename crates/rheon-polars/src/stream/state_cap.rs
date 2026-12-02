@@ -305,7 +305,7 @@ impl Stream {
         models
             .chain(rings)
             .chain(clock)
-            .fold(0, u64::saturating_add)
+            .fold(self.held_row_bytes(), u64::saturating_add)
     }
 }
 
@@ -387,4 +387,65 @@ pub(super) fn hold_checks_to_cap(spec: &Spec, checks: &mut [Checks]) -> Result<(
         ));
     }
     Ok(())
+}
+
+impl Stream {
+    /// The bytes the rows held for their labels take, with the prediction
+    /// each instance scored them with: a part of the group's state the data
+    /// sizes, a window whose length the rows' labels set (review 584,
+    /// P4a-8).
+    pub fn held_row_bytes(&self) -> u64 {
+        let rows = self
+            .persisted
+            .pending
+            .iter()
+            .map(|r| {
+                (std::mem::size_of::<PendingRow>() + 8 * r.xs.capacity() + 16 * r.ys.capacity())
+                    as u64
+            })
+            .fold(0, u64::saturating_add);
+        let preds = self
+            .persisted
+            .score_pred
+            .iter()
+            .flatten()
+            .map(|p| (std::mem::size_of::<Vec<f64>>() + 8 * p.capacity()) as u64)
+            .fold(0, u64::saturating_add);
+        rows.saturating_add(preds)
+    }
+
+    /// The most one held row adds to [`Self::held_row_bytes`] under `spec`.
+    pub fn held_row_bound(&self, spec: &Spec) -> u64 {
+        let slots = self
+            .persisted
+            .score_pred
+            .iter()
+            .map(|q| q.front().map_or(0, Vec::len))
+            .sum::<usize>();
+        let per_instance = std::mem::size_of::<Vec<f64>>() * self.models.len();
+        (std::mem::size_of::<PendingRow>()
+            + 8 * spec.k()
+            + 16 * spec.m()
+            + per_instance
+            + 8 * slots.max(self.models.len() * spec.m())) as u64
+    }
+
+    /// Whether `rows` more rows held could take the held rows past the cap
+    /// the spec gives; `None` where it gives none (2.0.0 held these rows with
+    /// no cap, so the default only notices; `bank::total`).
+    pub fn held_rows_could_pass(&self, spec: &Spec, rows: usize) -> bool {
+        spec.holds_rows()
+            && spec.state_cap_given().is_some_and(|cap| {
+                self.held_row_bytes()
+                    .saturating_add(self.held_row_bound(spec).saturating_mul(rows as u64))
+                    > cap
+            })
+    }
+
+    /// The held rows past the cap the spec gives: `(held, cap)`.
+    pub fn held_rows_over(&self, spec: &Spec) -> Option<(u64, u64)> {
+        let cap = spec.state_cap_given().filter(|_| spec.holds_rows())?;
+        let held = self.held_row_bytes();
+        (held > cap).then_some((held, cap))
+    }
 }
