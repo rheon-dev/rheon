@@ -53,6 +53,10 @@ fn the_interpreter_gives_direct_arithmetic_on_every_node() {
         (json!(["abs", c("q")]), q.abs()),
         (json!(["exp", x()]), xv.exp()),
         (json!(["sqrt", c("p")]), p.sqrt()),
+        (
+            json!(["norm_cdf", c("q")]),
+            rheon_core::special::norm_cdf(q),
+        ),
         (json!(["cast", c("q"), "Float64"]), q),
         (json!(["lit", 3]), 3.0),
     ];
@@ -432,4 +436,64 @@ fn a_constant_column_is_broadcast_and_a_cast_is_read() {
         ],
     );
     assert!(bad.is_err());
+}
+
+/// P2-5: `norm_cdf`'s bound covers a moved operand, and Black-76's implied
+/// volatility is solved from a price on `[1e-4, 5]`: the root is the
+/// volatility priced, and a row priced past what any volatility in the
+/// bracket gives is withheld, not clipped. The Python suite holds it to
+/// `scipy.optimize.brentq` over `scipy.stats.norm.cdf`.
+#[test]
+fn black_76_s_implied_volatility_is_solved() {
+    let moved = unary(Op::NormCdf, Bounded::new(0.5, 1e-3));
+    let truth = rheon_core::special::norm_cdf(0.501) - rheon_core::special::norm_cdf(0.5);
+    assert!(moved.error >= truth, "{moved:?} against {truth}");
+    let at_peak = unary(Op::NormCdf, Bounded::new(0.0, 0.1));
+    assert!(at_peak.error >= rheon_core::special::norm_cdf(0.1) - 0.5);
+    // d1 = (ln(F/K) + σ²T/2) / (σ√T), d2 = d1 − σ√T,
+    // price = e^{−rT} (F Φ(d1) − K Φ(d2)).
+    let sd = json!(["*", x(), ["sqrt", c("T")]]);
+    let d1 = json!([
+        "/",
+        [
+            "+",
+            ["log", ["/", c("F"), c("K")], l(std::f64::consts::E)],
+            ["*", ["*", x(), x()], ["/", c("T"), l(2.0)]]
+        ],
+        sd
+    ]);
+    let d2 = json!(["-", d1, sd]);
+    let price = json!([
+        "*",
+        ["exp", ["neg", ["*", c("r"), c("T")]]],
+        [
+            "-",
+            ["*", c("F"), ["norm_cdf", d1]],
+            ["*", c("K"), ["norm_cdf", d2]]
+        ]
+    ]);
+    let inv = node(price, c("p"), l(1e-4), l(5.0), json!({"increasing": true}));
+    assert_eq!(inv.columns(), ["r", "T", "F", "K", "p"]);
+    let black = |f: f64, k: f64, t: f64, r: f64, s: f64| {
+        let d1 = ((f / k).ln() + s * s * t / 2.0) / (s * t.sqrt());
+        let d2 = d1 - s * t.sqrt();
+        (-r * t).exp()
+            * (f * rheon_core::special::norm_cdf(d1) - k * rheon_core::special::norm_cdf(d2))
+    };
+    for (f, k, t, r, s) in [
+        (100.0, 100.0, 0.5, 0.02, 0.3),
+        (100.0, 120.0, 1.0, 0.01, 0.25),
+        (50.0, 40.0, 0.25, 0.0, 0.8),
+    ] {
+        let rep = solve(&inv, &[r, t, f, k, black(f, k, t, r, s)]);
+        let got = rep.root.expect("a certified root");
+        assert!((got - s).abs() < 1e-9, "{f} {k} {t} {s}: {got}");
+    }
+    // A price above the forward's discounted value: no volatility gives it.
+    let rep = solve(&inv, &[0.0, 0.5, 100.0, 100.0, 150.0]);
+    assert!(rep.root.is_err(), "{rep:?}");
+    // Deep out of the money, priced at 0 to every digit the function
+    // carries: no root can be certified.
+    let rep = solve(&inv, &[0.0, 0.01, 100.0, 1e4, 0.0]);
+    assert!(rep.root.is_err(), "{rep:?}");
 }

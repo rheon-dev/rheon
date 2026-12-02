@@ -290,6 +290,7 @@ from rheon.polars._formula import (
     UNKNOWN_COLUMN,
     invert_node,
     moments_operator,
+    norm_cdf_node,
     operator,
     profile,
     row_operator,
@@ -317,6 +318,7 @@ __all__ = [
     "ewm_sum",
     "ewm_var",
     "fourier",
+    "norm_cdf",
     "hinge",
     "increment",
     "interactions",
@@ -3458,9 +3460,10 @@ def invert(
     """Solve an equation of the row for one unknown: the ``x`` in ``[lo, hi]``
     where ``f(x) = equals``, row by row.
 
-    Use it to invert a closed-form function of the row's columns, such as a
-    pricing formula for the volatility that gives a quoted price, where the
-    function rises or falls with the unknown over the bracket. The solve
+    Use it to invert a closed-form function of the row's columns, such as
+    Black-76's price of an option for the volatility that gives a quoted
+    price (its normal CDF is :func:`norm_cdf`), where the function rises or
+    falls with the unknown over the bracket. The solve
     never calls Python a row: the equation is read once, when the call is
     made, and the library evaluates it in Rust on each row. A root is given only
     where the function's own rounding fixes it to the tolerance, and is
@@ -3474,7 +3477,7 @@ def invert(
         function of one argument that returns one, called once with
         :func:`unknown`. The expression may hold the unknown, columns,
         numbers, ``+ - * /``, ``**``, negation, ``abs``, ``exp``, ``log``,
-        ``sqrt`` and a cast to ``pl.Float64``.
+        ``sqrt``, :func:`norm_cdf` and a cast to ``pl.Float64``.
     ``equals``
         The value ``f`` must take: a column name, a number, or an expression
         of the row in the nodes ``f`` may hold, without the unknown.
@@ -3500,13 +3503,14 @@ def invert(
     .. rubric:: Returns
 
     A ``pl.Expr`` that :func:`rheon.polars.stream.with_windows` computes as
-    a column, in a run that computes at least one window operator. It may
+    a column, alone or beside other operators. It may
     stand alone, under arithmetic beside an operator, or as an operator's
     input, such as ``rp.ops.ewm_mean`` of the roots. Polars' ``with_columns``
     does not compute it, and a spec's formula target does not take it. The
     column is a ``Float64``, the root, null where it is withheld. Under
     ``detail`` it is a struct of ``root`` (``Float64``), ``lo`` and ``hi``
-    (``Float64``, the final bracket, null where none was searched),
+    (``Float64``, the final bracket; on ``bracket_invalid`` the row's own ends
+    as given, and null only on ``input_missing``),
     ``evaluations`` and ``bound`` (``UInt32``) and ``withheld_reason`` (``String``,
     null where a root is given).
 
@@ -3536,7 +3540,6 @@ def invert(
             rows,
             x=rp.ops.invert(cubic, "y", -5.0, 5.0, increasing=True),
             d=rp.ops.invert(cubic, "y", -5.0, 5.0, increasing=True, detail=True),
-            level=rp.ops.ewm_mean("y", half_life=1.0),   # a run computes a window operator
             clock="t", gap_cap=10.0,
         )
         print(out["x"].round(9).to_list())
@@ -3672,7 +3675,6 @@ def unknown() -> pl.Expr:
         out = rp.stream.with_windows(
             rows,
             root=rp.ops.invert(x * x, "k", 0.0, 10.0, increasing=True),   # the square root
-            level=rp.ops.ewm_mean("k", half_life=1.0),
         )
         print(out["root"].round(9).to_list())
 
@@ -3685,6 +3687,65 @@ def unknown() -> pl.Expr:
     - :func:`invert`, which solves for it.
     """
     return pl.col(UNKNOWN_COLUMN)
+
+
+def norm_cdf(x: str | float | pl.Expr) -> pl.Expr:
+    """The standard normal CDF, ``Φ(x)``, inside the function :func:`invert`
+    solves.
+
+    Use it to write a pricing formula's normal CDF, such as Black-76's
+    ``e^(−rT) (F Φ(d1) − K Φ(d2))``, so :func:`invert` can solve it for the
+    volatility that gives a quoted price.
+
+    .. rubric:: Parameters
+
+    ``x``
+        The argument: an expression of the row and of :func:`unknown`, a
+        column name, or a number.
+
+    .. rubric:: Returns
+
+    A ``pl.Expr`` that only :func:`invert` reads: Polars cannot compute it,
+    and a formula of :func:`rheon.polars.stream.with_windows` that holds it
+    outside an invert's function is refused when the query is built.
+
+    .. rubric:: Raises
+
+    ``TypeError``
+        ``x`` is not an expression, a column name or a number.
+
+    .. rubric:: Examples
+
+    .. code-block:: python
+
+        import math
+
+        rows = pl.DataFrame({"F": [100.0], "K": [100.0], "T": [0.5], "price": [8.447]})
+        s = rp.ops.unknown()
+        d1 = ((pl.col("F") / pl.col("K")).log() + s * s * pl.col("T") / 2) / (
+            s * pl.col("T").sqrt()
+        )
+        d2 = d1 - s * pl.col("T").sqrt()
+        black = pl.col("F") * rp.ops.norm_cdf(d1) - pl.col("K") * rp.ops.norm_cdf(d2)
+        out = rp.stream.with_windows(
+            rows, vol=rp.ops.invert(black, "price", 1e-4, 5.0, increasing=True)
+        )
+        print(round(out["vol"][0], 4))
+
+    .. code-block:: text
+
+        0.3
+
+    .. rubric:: Notes
+
+    ``Φ(x) = ½ erfc(−x/√2)``, with the ``libm`` crate's ``erfc``, to a few
+    units in the last place in both tails. Its rounding bound in the solve
+    is ``φ(max(|x| − e, 0)) e`` for an argument known to ``e``, plus the
+    argument's own rounding ``φ(x) |x| 2u`` and two units in the last place
+    of the value, ``φ`` the normal density: the bound the solve reads a
+    sign against.
+    """
+    return norm_cdf_node(x)
 
 
 def stl(

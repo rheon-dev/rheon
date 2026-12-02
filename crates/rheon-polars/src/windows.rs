@@ -307,6 +307,84 @@ pub enum OpKind {
 }
 
 impl OpKind {
+    /// Every kind, in declaration order: a test holds it to the enum.
+    pub const ALL: &'static [OpKind] = &[
+        OpKind::EwmMean,
+        OpKind::RewmMean,
+        OpKind::EwmSum,
+        OpKind::RewmSum,
+        OpKind::EwmRate,
+        OpKind::RewmRate,
+        OpKind::EwmVar,
+        OpKind::EwmStd,
+        OpKind::EwmQuantile,
+        OpKind::RewmQuantile,
+        OpKind::EwmMoments,
+        OpKind::RollingMax,
+        OpKind::RollingMin,
+        OpKind::RrollingMax,
+        OpKind::RrollingMin,
+        OpKind::RollingQuantile,
+        OpKind::RrollingQuantile,
+        OpKind::RollingRank,
+        OpKind::RrollingRank,
+        OpKind::Increment,
+        OpKind::CrossMean,
+        OpKind::CrossStd,
+        OpKind::CrossRank,
+        OpKind::CrossQuantile,
+        OpKind::CrossRef,
+        OpKind::EwmProfile,
+        OpKind::TickSign,
+        OpKind::RunLength,
+        OpKind::ClockLag,
+        OpKind::ClockDrift,
+        OpKind::ClockStep,
+        OpKind::Stl,
+        OpKind::Mstl,
+    ];
+
+    /// The kind's place in [`Self::ALL`]: an exhaustive match, so a kind
+    /// added to the enum fails to compile here until it is placed.
+    #[cfg(test)]
+    pub(crate) fn ordinal(self) -> usize {
+        match self {
+            OpKind::EwmMean => 0,
+            OpKind::RewmMean => 1,
+            OpKind::EwmSum => 2,
+            OpKind::RewmSum => 3,
+            OpKind::EwmRate => 4,
+            OpKind::RewmRate => 5,
+            OpKind::EwmVar => 6,
+            OpKind::EwmStd => 7,
+            OpKind::EwmQuantile => 8,
+            OpKind::RewmQuantile => 9,
+            OpKind::EwmMoments => 10,
+            OpKind::RollingMax => 11,
+            OpKind::RollingMin => 12,
+            OpKind::RrollingMax => 13,
+            OpKind::RrollingMin => 14,
+            OpKind::RollingQuantile => 15,
+            OpKind::RrollingQuantile => 16,
+            OpKind::RollingRank => 17,
+            OpKind::RrollingRank => 18,
+            OpKind::Increment => 19,
+            OpKind::CrossMean => 20,
+            OpKind::CrossStd => 21,
+            OpKind::CrossRank => 22,
+            OpKind::CrossQuantile => 23,
+            OpKind::CrossRef => 24,
+            OpKind::EwmProfile => 25,
+            OpKind::TickSign => 26,
+            OpKind::RunLength => 27,
+            OpKind::ClockLag => 28,
+            OpKind::ClockDrift => 29,
+            OpKind::ClockStep => 30,
+            OpKind::Stl => 31,
+            OpKind::Mstl => 32,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             OpKind::EwmMean => "ewm_mean",

@@ -595,18 +595,6 @@ fn plan(config: &WindowsConfig, input: &Schema) -> Result<Plan, Refused> {
             has("input", &c)?;
         }
     }
-    if config
-        .formulas
-        .iter()
-        .all(|f| f.tree.operators().is_empty())
-    {
-        return Err(format!(
-            "{WHO}: no expression holds a window operator or increment, and an invert reads \
-             the row alone, so the run has no window to compute. Add the inverts to a run that \
-             computes a window operator, such as a running mean of a column the run reads."
-        )
-        .into());
-    }
     let mut p = Plan {
         kernels: Vec::new(),
         ops: Vec::new(),
@@ -929,14 +917,8 @@ fn plan(config: &WindowsConfig, input: &Schema) -> Result<Plan, Refused> {
         p.columns
             .push((key, p.ops.len() + p.cross.len() + p.profiles.len() + si));
     }
-    debug_assert!(
-        !(p.ops.is_empty()
-            && p.increments.is_empty()
-            && p.cross.is_empty()
-            && p.profiles.is_empty()
-            && p.seasonals.is_empty()),
-        "checked per formula"
-    );
+    // A call of inverts alone computes no operator: its rows pass through
+    // an empty core, as a call of row operators alone does.
     p.bare = config
         .formulas
         .iter()
@@ -954,9 +936,8 @@ fn since_input(
     name: &str,
     op: &OpNode,
 ) -> Result<usize, Refused> {
-    if let Some(i) = p.inputs.iter().position(|n| n == e) {
-        return Ok(i);
-    }
+    // The dtype is the parameter's check, made whether or not another
+    // operator read the same node first as its input.
     let dtype =
         dtypes_of(schema, vec![e.to_expr(&|_| unreachable!()).alias("@t")]).map_err(|err| {
             format!(
@@ -974,6 +955,9 @@ fn since_input(
             op.kind.name(),
             crate::arrow::dtype_name(&dtype)
         )));
+    }
+    if let Some(i) = p.inputs.iter().position(|n| n == e) {
+        return Ok(i);
     }
     p.inputs.push(e.clone());
     Ok(p.inputs.len() - 1)
@@ -3436,6 +3420,34 @@ impl WindowsRun {
             .into());
         }
         let hidden_names = run.hidden_names();
+        // A row operator's held column is named by its key, which writes a
+        // duration as it was spelled; a state saved under another spelling
+        // of one length is the same call (`same_call`), so its held columns
+        // take this call's names, matched by the operator they name.
+        let mut held = held;
+        for name in held.get_column_names_owned() {
+            let Some(json) = name.strip_prefix("@po:") else {
+                continue;
+            };
+            if hidden_names.iter().any(|h| h == name.as_str()) {
+                continue;
+            }
+            let Ok(Node::Op(old)) = Node::parse(json) else {
+                continue;
+            };
+            let new = run
+                .k
+                .config
+                .formulas
+                .iter()
+                .flat_map(|f| f.tree.operators())
+                .find(|o| o.kind.is_row() && **o == old)
+                .map(hidden);
+            if let Some(new) = new {
+                held.rename(name.as_str(), new.into())
+                    .map_err(|e| format!("{WHO}: {e}"))?;
+            }
+        }
         let held_input: Vec<(String, DataType)> = held
             .schema()
             .iter()

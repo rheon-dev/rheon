@@ -12,7 +12,7 @@
 //!
 //! Leaves are `["col", name]` and `["lit", value]`; the element-wise nodes
 //! are the binary operators `+ - * / ** == != < <= > >= & |`, the unary
-//! `neg abs exp sqrt is_null is_not_null`, `["log", x, base]`,
+//! `neg abs exp sqrt is_null is_not_null is_nan not`, `["log", x, base]`,
 //! `["clip", x, lo, hi]` (either bound `["lit"]`, a bare `null` read too), `["fill_null", x, y]`,
 //! `["when", p, then, else]`, `["cast", x, "Float64"]` and
 //! `["alias", x, name]`. An operator is `[name, input, {params}]` for
@@ -48,6 +48,8 @@ pub enum Literal {
     Null,
     Bool(bool),
     Int(i64),
+    /// An integer above `i64::MAX`: a `UInt64`'s range, exact.
+    UInt(u64),
     Float(f64),
     Str(String),
 }
@@ -57,9 +59,12 @@ impl Literal {
         Ok(match v {
             Value::Null => Literal::Null,
             Value::Bool(b) => Literal::Bool(*b),
-            Value::Number(n) => match n.as_i64() {
-                Some(i) => Literal::Int(i),
-                None => Literal::Float(n.as_f64().ok_or_else(|| {
+            Value::Number(n) => match (n.as_i64(), n.as_u64()) {
+                (Some(i), _) => Literal::Int(i),
+                // An integer past `i64` is exact as a `u64`: never the
+                // nearest double, which would match its neighbours.
+                (None, Some(u)) => Literal::UInt(u),
+                (None, None) => Literal::Float(n.as_f64().ok_or_else(|| {
                     format!(
                         "formula: a literal must be a number a double can hold, but it is \
                              {n}. Write the literal as a smaller number."
@@ -82,6 +87,7 @@ impl Literal {
             Literal::Null => Value::Null,
             Literal::Bool(b) => json!(b),
             Literal::Int(i) => json!(i),
+            Literal::UInt(u) => json!(u),
             Literal::Float(f) => json!(f),
             Literal::Str(s) => json!(s),
         }
@@ -92,6 +98,7 @@ impl Literal {
             Literal::Null => lit(NULL),
             Literal::Bool(b) => lit(*b),
             Literal::Int(i) => lit(*i),
+            Literal::UInt(u) => lit(*u),
             Literal::Float(f) => lit(*f),
             Literal::Str(s) => lit(s.as_str()),
         }
@@ -489,6 +496,8 @@ const CALLS: &[(&str, usize)] = &[
     ("sqrt", 1),
     ("is_null", 1),
     ("is_not_null", 1),
+    ("is_nan", 1),
+    ("not", 1),
     ("log", 2),
     ("clip", 3),
     ("fill_null", 2),
@@ -497,38 +506,22 @@ const CALLS: &[(&str, usize)] = &[
     ("alias", 2),
 ];
 
-/// The window operators as a formula's tree writes them, the looking-ahead
-/// forms after the rest: the refusal of an operator lists them, and a unit
-/// test holds them to `OpKind::parse`.
-const WINDOW_HEADS: &[&str] = &[
-    "ewm_mean",
-    "ewm_sum",
-    "ewm_rate",
-    "ewm_var",
-    "ewm_std",
-    "ewm_quantile",
-    "ewm_moments",
-    "rolling_max",
-    "rolling_min",
-    "rolling_quantile",
-    "rolling_rank",
-    "rewm_mean",
-    "rewm_sum",
-    "rewm_rate",
-    "rewm_quantile",
-    "rrolling_max",
-    "rrolling_min",
-    "rrolling_quantile",
-    "rrolling_rank",
-];
+/// Every operator but the row operators as a formula's tree writes them,
+/// derived from [`OpKind::ALL`], the looking-ahead forms after the rest: the
+/// refusal of an operator lists them, so it cannot leave one out.
+fn window_heads() -> Vec<&'static str> {
+    let kinds = OpKind::ALL.iter().filter(|k| !k.is_row());
+    let (back, ahead): (Vec<OpKind>, Vec<OpKind>) =
+        kinds.partition(|k| k.direction() == Direction::Backward);
+    back.iter().chain(&ahead).map(|k| k.name()).collect()
+}
 
 /// The window operators looking ahead, as a formula writes them: "a, b or
 /// c". A formula target's refusal of a formula with none names them all; it
 /// named three of six (review 2026-11-23, SPEC-11).
 pub(crate) fn forward_heads() -> String {
-    let ahead: Vec<&str> = WINDOW_HEADS
-        .iter()
-        .copied()
+    let ahead: Vec<&str> = window_heads()
+        .into_iter()
         .filter(|h| OpKind::parse(h).is_some_and(|k| k.direction() == Direction::Forward))
         .collect();
     let (last, rest) = ahead.split_last().expect("operators looking ahead");
@@ -556,6 +549,8 @@ const ACCEPTED: &[(&str, &[&str])] = &[
     ("fill_null", &["fill_null"]),
     ("is_null", &["is_null"]),
     ("is_not_null", &["is_not_null"]),
+    ("is_nan", &["is_nan"]),
+    ("not", &["not"]),
     ("when/then/otherwise", &["when"]),
     ("cast", &["cast"]),
     ("alias", &["alias"]),
@@ -738,6 +733,15 @@ impl Node {
                 arity(1)?;
                 let input = Node::from_json(&args[0])?;
                 input.no_window_operator(head.as_str())?;
+                // A step inside a step is refused by the plan, naming both;
+                // any other row operator inside one is refused here.
+                if input
+                    .operators()
+                    .iter()
+                    .any(|o| o.kind.is_row() && !o.kind.is_step())
+                {
+                    input.no_operator(head.as_str())?;
+                }
                 Ok(Node::Op(OpNode::row(
                     OpKind::parse(head.as_str()).expect("a step"),
                     input,
@@ -1486,12 +1490,14 @@ impl Node {
                  increment (the step from a column's previous value), tick_sign (the sign of \
                  that step, the last nonzero one held over a step of 0), run_length (the rows a \
                  value has held), clock_lag and clock_drift (the lag between two clocks and its \
-                 slope), clock_step (a decayed statistic of a time's steps), the window \
-                 operators {}, \
+                 slope), clock_step (a decayed statistic of a time's steps), the window, \
+                 cross-group, profile and decomposition operators {}, invert (the root of a \
+                 function of the row), \
                  and these operators within one row: {}. If the operator is misspelled, correct it; \
                  otherwise, write the formula with the operators listed.",
                 {
-                    let (last, rest) = WINDOW_HEADS.split_last().expect("fifteen heads");
+                    let heads = window_heads();
+                    let (last, rest) = heads.split_last().expect("window operators");
                     format!("{} and {last}", rest.join(", "))
                 },
                 accepted_heads()
@@ -1686,11 +1692,11 @@ impl Node {
     }
 
     /// Whether the tree holds an operator an operator's input may not: any
-    /// but a step (`increment`, `tick_sign`). A window operator, and the row
-    /// operators of task 564, whose values no operator reads in the run that
-    /// makes them.
+    /// but a row operator. A row operator is a hidden column of the chunk
+    /// written in the run's first pass, before any window operator reads
+    /// its input, as a step's is, so a window operator may read one.
     pub fn has_window_operator(&self) -> bool {
-        self.operators().iter().any(|op| !op.kind.is_step())
+        self.operators().iter().any(|op| !op.kind.is_row())
     }
 
     /// Refuse an input that holds any operator at all: a row operator's
@@ -1720,7 +1726,7 @@ impl Node {
             let such_as = if who == "increment" || who == "tick_sign" {
                 "a column"
             } else {
-                "a column or an increment of one"
+                "a column or a row operator of one, such as an increment"
             };
             return Err(format!(
                 "{who}: its input holds a window operator, but it may read only an expression \
@@ -1763,6 +1769,8 @@ impl Node {
                     "sqrt" => e(0).sqrt(),
                     "is_null" => e(0).is_null(),
                     "is_not_null" => e(0).is_not_null(),
+                    "is_nan" => e(0).is_nan(),
+                    "not" => e(0).not(),
                     "log" => e(0).log(e(1)),
                     "clip" => match (&args[1], &args[2]) {
                         (Node::Lit(Literal::Null), Node::Lit(Literal::Null)) => e(0),
@@ -2623,6 +2631,56 @@ mod tests {
         Node::parse(text).unwrap()
     }
 
+    /// P2-1: an integer literal past `i64::MAX` is exact, not the nearest
+    /// double (which matched its neighbour), bare and under a cast to
+    /// `UInt64`; at the edges of both types. And P2-8's `not` and `is_nan`.
+    #[test]
+    fn a_literal_at_the_edges_of_the_integers_is_exact() {
+        let ids: Vec<u64> = vec![
+            u64::MAX,
+            u64::MAX - 1,
+            u64::MAX - 1024,
+            (1 << 63) + 1,
+            1 << 63,
+        ];
+        let df = df!("id" => ids.clone(), "x" => [1.0, f64::NAN, 0.0, -1.0, 2.0]).unwrap();
+        let eval = |text: &str| -> Vec<Option<bool>> {
+            let e = tree(text).to_expr(&|_| unreachable!("no operator here"));
+            let got = df.clone().lazy().select([e.alias("v")]).collect().unwrap();
+            got.column("v").unwrap().bool().unwrap().iter().collect()
+        };
+        for (lit, want) in [(u64::MAX, 0usize), ((1u64 << 63) + 1, 3), (1u64 << 63, 4)] {
+            let mask: Vec<Option<bool>> = (0..ids.len()).map(|i| Some(i == want)).collect();
+            assert_eq!(
+                eval(&format!(r#"["==",["col","id"],["lit",{lit}]]"#)),
+                mask,
+                "{lit}"
+            );
+            assert_eq!(
+                eval(&format!(
+                    r#"["==",["col","id"],["cast",["lit",{lit}],"UInt64"]]"#
+                )),
+                mask,
+                "cast {lit}"
+            );
+            let node = tree(&format!(r#"["lit",{lit}]"#));
+            assert_eq!(node.to_json().to_string(), format!(r#"["lit",{lit}]"#));
+        }
+        assert_eq!(
+            tree(&format!(r#"["lit",{}]"#, i64::MAX)),
+            Node::Lit(Literal::Int(i64::MAX))
+        );
+        assert_eq!(
+            eval(r#"["is_nan",["col","x"]]"#),
+            [false, true, false, false, false].map(Some).to_vec()
+        );
+        assert_eq!(
+            // Polars orders NaN above every number, so NaN > 0.5.
+            eval(r#"["not",[">",["col","x"],["lit",0.5]]]"#),
+            [false, false, true, true, false].map(Some).to_vec()
+        );
+    }
+
     /// Every node kind survives the list form in both directions.
     #[test]
     fn every_node_kind_round_trips() {
@@ -2804,20 +2862,22 @@ mod tests {
         listed.sort_unstable();
         read.sort_unstable();
         assert_eq!(listed, read);
-        for head in WINDOW_HEADS {
-            assert!(OpKind::parse(head).is_some_and(|k| !k.is_row()), "{head}");
+        // `ALL` is the enum: each kind at its ordinal, and its last.
+        for (i, k) in OpKind::ALL.iter().enumerate() {
+            assert_eq!(k.ordinal(), i, "{k:?}");
+            assert_eq!(OpKind::parse(k.name()), Some(*k));
         }
-        assert_eq!(
-            WINDOW_HEADS.len(),
-            19,
-            "every window operator but the row operators"
-        );
+        assert_eq!(OpKind::ALL.len(), OpKind::Mstl.ordinal() + 1);
+        let heads = window_heads();
+        for k in OpKind::ALL {
+            assert_eq!(heads.contains(&k.name()), !k.is_row(), "{k:?}");
+        }
         let err = Node::from_json(&json!(["shift", ["col", "a"]])).unwrap_err();
         assert!(
             err.contains(
                 "these operators within one row: col, lit, +, -, *, /, neg, ==, !=, <, <=, >, >=, \
-                 &, |, log, exp, abs, sqrt, **, clip, fill_null, is_null, is_not_null, when, cast \
-                 and alias."
+                 &, |, log, exp, abs, sqrt, **, clip, fill_null, is_null, is_not_null, is_nan, \
+                 not, when, cast and alias."
             ),
             "{err}"
         );
@@ -3148,6 +3208,7 @@ mod tests {
             (Literal::Bool(true), r#"["lit",true]"#),
             (Literal::Bool(false), r#"["lit",false]"#),
             (Literal::Int(42), r#"["lit",42]"#),
+            (Literal::UInt(u64::MAX), r#"["lit",18446744073709551615]"#),
             (Literal::Float(1.5), r#"["lit",1.5]"#),
             (Literal::Str("abc".into()), r#"["lit","abc"]"#),
         ];
@@ -3156,6 +3217,7 @@ mod tests {
                 Literal::Null
                 | Literal::Bool(_)
                 | Literal::Int(_)
+                | Literal::UInt(_)
                 | Literal::Float(_)
                 | Literal::Str(_) => {}
             }
@@ -3192,6 +3254,8 @@ mod tests {
                 ("sqrt", 1),
                 ("is_null", 1),
                 ("is_not_null", 1),
+                ("is_nan", 1),
+                ("not", 1),
                 ("log", 2),
                 ("clip", 3),
                 ("fill_null", 2),

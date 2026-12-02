@@ -210,3 +210,68 @@ def test_rp_invert_agrees_with_brentq_wherever_it_certifies():
         level=rp.ops.ewm_mean("a", half_life=4.0),
     )
     assert plain["x"].to_list() == out["root"]
+
+
+def test_black_76_implied_volatility_agrees_with_brentq():
+    """P2-5: Black-76's implied volatility, ``rp.ops.norm_cdf`` inside the
+    function, on the bracket ``[1e-4, 5]`` (away from 0, so ``rel_tol``
+    enters the tolerance), against ``brentq`` over ``scipy.stats.norm.cdf``
+    on 300 seeded rows. Where the node certifies a root the two agree
+    within the two tolerances; deep out of the money, where the price is 0
+    to every digit the function carries, the node withholds the root
+    (``not_determined`` or a target outside the range), never a clipped
+    end, and run alone, with no window operator beside it."""
+    from scipy.stats import norm
+
+    rng = np.random.default_rng(76)
+    n = 300
+    f = rng.uniform(50, 150, n)
+    k = f * np.exp(rng.normal(0, 0.3, n))
+    t = rng.uniform(0.05, 2.0, n)
+    r = rng.uniform(0.0, 0.05, n)
+    vol = rng.uniform(0.05, 1.5, n)
+
+    def black(fv: float, kv: float, tv: float, rv: float, s: float) -> float:
+        d1 = (math.log(fv / kv) + s * s * tv / 2) / (s * math.sqrt(tv))
+        d2 = d1 - s * math.sqrt(tv)
+        return math.exp(-rv * tv) * (fv * norm.cdf(d1) - kv * norm.cdf(d2))
+
+    price = np.array([black(*row) for row in zip(f, k, t, r, vol, strict=True)])
+    # Deep out of the money: a strike 1,000 times the forward, a week out.
+    f = np.append(f, 100.0)
+    k = np.append(k, 1e5)
+    t = np.append(t, 7 / 365)
+    r = np.append(r, 0.0)
+    price = np.append(price, 0.0)
+    frame = pl.DataFrame({"F": f, "K": k, "T": t, "r": r, "p": price})
+    s = rp.ops.unknown()
+    sd = s * pl.col("T").sqrt()
+    d1 = ((pl.col("F") / pl.col("K")).log() + s * s * pl.col("T") / 2) / sd
+    d2 = d1 - sd
+    fn = (-pl.col("r") * pl.col("T")).exp() * (
+        pl.col("F") * rp.ops.norm_cdf(d1) - pl.col("K") * rp.ops.norm_cdf(d2)
+    )
+    out = rp.stream.with_windows(
+        frame, d=rp.ops.invert(fn, "p", 1e-4, 5.0, increasing=True, detail=True)
+    )
+    detail = out["d"].struct.unnest()
+    certified = 0
+    for i in range(n):
+        got = detail["root"][i]
+        want = brentq(
+            lambda x, i=i: black(f[i], k[i], t[i], r[i], x) - price[i],
+            1e-4,
+            5.0,
+            xtol=XTOL,
+            rtol=RTOL,
+        )
+        if got is None:
+            continue
+        certified += 1
+        assert abs(got - want) <= 4 * (XTOL + RTOL * abs(want)) + 1e-9 * abs(want), (i, got, want)
+    assert certified > 0.9 * n, certified
+    assert detail["root"][n] is None
+    assert detail["withheld_reason"][n] in ("not_determined", "below_range"), detail[n]
+    # Outside an invert, the node is refused.
+    with pytest.raises(ValueError, match="norm_cdf outside the function f"):
+        rp.stream.with_windows(frame, z=rp.ops.ewm_mean(rp.ops.norm_cdf("F"), half_life=1.0))

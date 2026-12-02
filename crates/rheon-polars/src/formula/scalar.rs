@@ -10,7 +10,7 @@
 //!
 //! `f` holds the unknown, the leaf `["unknown"]`; `equals`, `lo` and `hi`
 //! do not. Each part may hold `["col", name]`, a numeric `["lit", v]`, the
-//! binary `+ - * / **`, the unary `neg abs exp sqrt`, `["log", x, base]`
+//! binary `+ - * / **`, the unary `neg abs exp sqrt norm_cdf`, `["log", x, base]`
 //! and `["cast", x, "Float64"]`; anything else is refused by name when the
 //! node is read. `increasing` is required: it is the direction the caller
 //! declares for `f` on the bracket, which names the side of the range a
@@ -34,6 +34,7 @@
 //! exp a   |v| (exp(e_a) − 1)                       plus 2 ulps of v
 //! ln a    −ln(1 − e_a/a)                           infinite where e_a >= a; plus 2 ulps
 //! √a      e_a / (√a + √max(a − e_a, 0))
+//! Φ(a)    φ(max(|a| − e_a, 0)) e_a + φ(a) |a| 2u    plus 2 ulps of v
 //! a ** b  |v| (exp(|b| l + |ln|a|| e_b + l e_b) − 1),  l = −ln(1 − e_a/|a|); plus 2 ulps
 //! ```
 //!
@@ -68,6 +69,9 @@ const ETA: f64 = f64::MIN_POSITIVE * f64::EPSILON;
 /// their result: two units in the last place.
 const LIBM: f64 = 2.0 * f64::EPSILON;
 
+/// `1/√(2π)`, the normal density's peak.
+const FRAC_1_SQRT_2PI: f64 = 0.398_942_280_401_432_7;
+
 /// One instruction of a compiled part, in postfix order.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Op {
@@ -84,6 +88,10 @@ enum Op {
     Abs,
     Exp,
     Sqrt,
+    /// The standard normal CDF, `Φ(a) = ½ erfc(−a/√2)`: a pricing
+    /// formula's, such as Black-76's, so an implied volatility can be
+    /// solved for.
+    NormCdf,
 }
 
 /// The binary nodes, as the tree writes them.
@@ -102,6 +110,7 @@ const UNARY: &[(&str, Op)] = &[
     ("abs", Op::Abs),
     ("exp", Op::Exp),
     ("sqrt", Op::Sqrt),
+    ("norm_cdf", Op::NormCdf),
 ];
 
 /// A part compiled to postfix: its instructions and the most values they
@@ -122,7 +131,7 @@ impl Program {
             match op {
                 Op::Col(_) | Op::Lit(_) | Op::Unknown => held += 1,
                 Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow | Op::Log => held -= 1,
-                Op::Neg | Op::Abs | Op::Exp | Op::Sqrt => {}
+                Op::Neg | Op::Abs | Op::Exp | Op::Sqrt | Op::NormCdf => {}
             }
             depth = depth.max(held);
         }
@@ -142,7 +151,7 @@ impl Program {
                 Op::Col(i) => Bounded::exact(row[i]),
                 Op::Lit(v) => Bounded::exact(v),
                 Op::Unknown => Bounded::exact(x),
-                Op::Neg | Op::Abs | Op::Exp | Op::Sqrt => {
+                Op::Neg | Op::Abs | Op::Exp | Op::Sqrt | Op::NormCdf => {
                     let a = stack.pop().expect("compiled with its operand");
                     unary(*op, a)
                 }
@@ -201,6 +210,19 @@ fn unary(op: Op, a: Bounded) -> Bounded {
                 }
             };
             rounded(v, spread, false)
+        }
+        Op::NormCdf => {
+            // `rheon_core`'s `½ erfc(−a/√2)`, the `libm` crate's `erfc`
+            // (a few ulps, counted as the math library's two). The operand's
+            // error moves `Φ` by at most the density's largest value over
+            // `[a − e, a + e]` times `e`; the argument's own rounding, `a/√2`
+            // to `2u` relative, by `φ(a) |a| 2u`.
+            let v = rheon_core::special::norm_cdf(x);
+            let pdf = |t: f64| (-0.5 * t * t).exp() * FRAC_1_SQRT_2PI;
+            let near = (x.abs() - e).max(0.0);
+            let spread = if e == 0.0 { 0.0 } else { pdf(near) * e };
+            let arg = pdf(x) * x.abs() * (4.0 * U);
+            rounded(v, (spread + arg) * (1.0 + LIBM), true)
         }
         _ => unreachable!("not a unary node"),
     }
