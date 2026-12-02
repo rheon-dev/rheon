@@ -32,8 +32,10 @@ takes one gradient step a row.
 
 **Under `loss="poisson"`, keep `clip_gradient`, `1e3` by default,** because
 through the log link one large count would make the next gradient
-exponentially bigger. At ordinary scales it does not bind for the other
-losses.
+exponentially bigger. Each row's step is also held so that it cannot
+overshoot that row's own count, so on the recipe's stream the fit without
+the cap lands where the capped one does. At ordinary scales the cap does
+not bind for the other losses.
 
 1. **Give the spec `loss="poisson"`.** Each row's `pred_<target>` is then
    the rate, and `bank.coef()` reads the coefficients on the log-rate.
@@ -77,22 +79,20 @@ bank.fit(pl.scan_parquet("arrivals.parquet"))
 print("planted:  intercept 1.000, busy 0.400")
 for spec in ("capped", "uncapped", "no_large"):
     intercept, slope = bank.coef().filter(spec=spec)["coef"]
-    if abs(intercept) < 1e6:
-        print(f"{spec + ':':<9} intercept {intercept:.3f}, busy {slope:.3f}")
-    else:
-        print(f"{spec}: diverged, its intercept past -1e6: {intercept < -1e6}")
+    print(f"{spec + ':':<9} intercept {intercept:.3f}, busy {slope:.3f}")
 ```
 
 ```text
 planted:  intercept 1.000, busy 0.400
 capped:   intercept 1.022, busy 0.448
-uncapped: diverged, its intercept past -1e6: True
+uncapped: intercept 1.022, busy 0.448
 no_large: intercept 1.022, busy 0.448
 ```
 
 The capped fit lands near the planted log-rate, and to three decimals
-where it lands on the same counts with no large one. Without the cap, the one count of 2,000 drove
-the fit off by many orders of magnitude, and it never came back.
+where it lands on the same counts with no large one. Without the cap it
+lands there too: the row with the count of 2,000 takes a step held to that
+row's own count, and the rows after it bring the fit back.
 
 ## Set a null target in place of a negative count
 
@@ -126,5 +126,4 @@ rows its mean should stand near the counts' mean.
 
 **Read the coefficients with `bank.coef()`.** Each is the change in the
 log of the rate per unit of its feature. A coefficient far larger in size
-than any log-rate the counts could have, as the uncapped fit's, marks a fit
-that diverged: keep `clip_gradient`, and lower `learning_rate`.
+than any log-rate the counts could have marks a fit that diverged: keep `clip_gradient`, and lower `learning_rate`.

@@ -116,13 +116,13 @@ for name, miss in runs.items():
 
 ```text
 the run       row 800  row 1,600  every row within 3 from row
-default       1788.61      -3.19  2795
-c=10             0.67       1.12  467
+default       1401.96      -2.55  2541
+c=10             0.70       1.14  467
 differenced     -0.73      -0.05  12
 ```
 
-At the default `c` the fit is still 1,789 past its target at row 800,
-and stays within 3 only from row 2,795. The differenced run follows the
+At the default `c` the fit is still 1,402 past its target at row 800,
+and stays within 3 only from row 2,541. The differenced run follows the
 level from row 12. The [`pa`
 docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa)'s
 Notes, under *On a level that moves, give a larger c or difference the

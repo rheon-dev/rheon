@@ -101,7 +101,7 @@ print(f"chosen from earlier rows: mse {table.filter(kind='choice')['mse'].item()
     all_100: mse 1.0130, rank 3
     all_300: mse 1.0590, rank 5
  x0_only_30: mse 0.9966, rank 1
-x0_only_100: mse 1.0060, rank 2
+x0_only_100: mse 1.0062, rank 2
 chosen from earlier rows: mse 0.9966 (the noise alone: 1.00)
 ```
 
@@ -171,12 +171,12 @@ for name in ("walk", "revert"):
 
 ```text
   walk: carried into a burst 1.93, at a burst's end 1.99 (planted 2)
-revert: carried into a burst 0.12, at a burst's end 1.92 (planted 2)
+revert: carried into a burst 0.12, at a burst's end 1.90 (planted 2)
 ```
 
 The walking slope carries the last burst's effect into the next, where it
 is as likely to be wrong in sign as right. The reverting slope starts each
-burst near zero, and reaches 1.92 of the planted 2 by the burst's end: the
+burst near zero, and reaches 1.90 of the planted 2 by the burst's end: the
 pull holds it a little below its true size.
 
 ## Let a prediction far past the data return to the target's level
@@ -274,9 +274,9 @@ for spec, mse, rank in table.filter(kind="candidate").select("spec", "mse", "ran
 ```
 
 ```text
- q_4e-05: mse 1.0085, rank 2
-q_0.0004: mse 0.9961, rank 1
- q_0.004: mse 1.0122, rank 3
+ q_4e-05: mse 1.0084, rank 2
+q_0.0004: mse 0.9962, rank 1
+ q_0.004: mse 1.0131, rank 3
 ```
 
 The planted variance predicts closest. It is close to the process noise

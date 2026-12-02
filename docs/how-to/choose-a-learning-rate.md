@@ -132,7 +132,7 @@ learning_rate 0.001  (about 1000 rows): mse 1.0749, rank 4
 learning_rate 0.003  (about  333 rows): mse 1.0263, rank 2
 learning_rate 0.01   (about  100 rows): mse 1.0262, rank 1
 learning_rate 0.03   (about   33 rows): mse 1.0584, rank 3
-learning_rate 0.1    (about   10 rows): mse 1.2047, rank 5
+learning_rate 0.1    (about   10 rows): mse 1.2008, rank 5
 chosen from earlier rows: mse 1.0262
 ```
 

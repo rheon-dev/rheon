@@ -4089,16 +4089,16 @@ def pa(
          - row 1,600
          - every row within 3 from row
        * - the defaults, the level a feature
-         - 1,790
-         - -3.2
-         - 2,795
+         - 1,402
+         - -2.6
+         - 2,541
        * - ``c = 10``, the level a feature
-         - 0.67
+         - 0.70
          - 1.1
          - 467
        * - ``c = 1000``, the level a feature
-         - -0.52
-         - -0.60
+         - -0.51
+         - -0.61
          - 11
        * - the defaults, the level the intercept's alone
          - 1.3
