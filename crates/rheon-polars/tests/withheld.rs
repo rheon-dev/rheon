@@ -148,12 +148,13 @@ fn hmm_rows_before_seeding_name_warm_rows() {
 
 #[test]
 fn bocpd_rows_held_for_its_prior_name_warm_rows() {
-    // `min_weight` 1 holds row 0, and the warm-up the rest of its four
-    // learned rows.
+    // `min_weight` 1 holds row 0, and the warm-up the rest of the learned
+    // rows that set the prior's scale to a relative standard error of 1/2
+    // (Kish's size of their weights at 9).
     check(
         r#"{"name": "m", "model": {"type": "bocpd", "hazard": 50.0}, "targets": ["x0"],
             "features": ["x0", "x1"], "weight": "w"}"#,
-        &[("below_min_weight", 2), ("below_warm_rows", 3)],
+        &[("below_min_weight", 2), ("below_warm_rows", 9)],
     );
 }
 

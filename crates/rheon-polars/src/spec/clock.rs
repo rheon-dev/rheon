@@ -100,7 +100,7 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
     ("ddsketch", &["window_size"]),
     ("isotonic", &["window_size"]),
     ("ewm_moments", &["lag_tolerance", "window_size"]),
-    ("ar", &["window_size", "snapshot_every"]),
+    ("ar", &["window_size", "snapshot_every", "spacing"]),
     (
         "vector_ar",
         &["solve_every", "window_size", "snapshot_every"],

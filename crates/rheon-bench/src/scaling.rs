@@ -1480,9 +1480,13 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             Shape::Blobs,
         )
         .block(200),
+        // The prior from a fixed count of rows (`d + 2`), so the cell
+        // measures the history's growth and not the prior the default
+        // warm-up sets, whose live runs reach `max_run` later (PLAN 584
+        // M16-6); either way `max_run` bounds them.
         ("bocpd", "history") => ModelCase::new(
             untargeted(
-                json!({"type": "bocpd", "prune_below": 1e-6, "max_run": 200}),
+                json!({"type": "bocpd", "prune_below": 1e-6, "max_run": 200, "warm_rows": 6}),
                 4,
                 false,
             ),
