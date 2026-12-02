@@ -991,7 +991,7 @@ pub enum Refusal {
 
 /// A segment's sums and how two are joined, in a module of their own.
 mod acc;
-use acc::{Acc, then, then_by, then_by_moving, then_by_point, then_by_point_moving, then_point};
+use acc::{Acc, then, then_by, then_by_point, then_point};
 
 /// Per row, per operator, in a stack's `vals`: where the held interval
 /// starts, the value held (NaN for none), and the row's own sums.
@@ -1021,6 +1021,7 @@ const fn sum_w<const W: bool>() -> usize {
 /// Rows with their values and partial sums in flat arenas, so a row costs
 /// no allocation: one value and one accumulator per operator, side by side.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(from = "StackIn")]
 struct Stack {
     n: usize,
     /// Whether the kernel holds a variance: its arenas' strides are
@@ -1036,7 +1037,51 @@ struct Stack {
     vals: Vec<f64>,
     /// Stride `sum_w() * n`, anchored at `at`.
     sums: Vec<f64>,
+    /// Stride `n`: per row, per operator, where its sums are anchored. An
+    /// operator's last row that added to them ([`then_by`]), so a column
+    /// null for a long run beside one valued on every row keeps its sums
+    /// where they were made, not discounted to each row past the doubles
+    /// (WIN-8, PLAN 584 B4c).
     at: Vec<f64>,
+}
+
+/// A [`Stack`] as a state holds it: before its anchors were per operator
+/// (2.0.0, schema 71), `at` was one a row, every operator's; read as that
+/// anchor for each, which is what it meant.
+#[derive(Deserialize)]
+struct StackIn {
+    n: usize,
+    wide: bool,
+    seq: Vec<u64>,
+    tau: Vec<f64>,
+    off: Vec<i64>,
+    end: Vec<f64>,
+    vals: Vec<f64>,
+    sums: Vec<f64>,
+    at: Vec<f64>,
+}
+
+impl From<StackIn> for Stack {
+    fn from(s: StackIn) -> Self {
+        let at = if s.n > 1 && s.at.len() == s.seq.len() {
+            s.at.iter()
+                .flat_map(|&a| std::iter::repeat_n(a, s.n))
+                .collect()
+        } else {
+            s.at
+        };
+        Stack {
+            n: s.n,
+            wide: s.wide,
+            seq: s.seq,
+            tau: s.tau,
+            off: s.off,
+            end: s.end,
+            vals: s.vals,
+            sums: s.sums,
+            at,
+        }
+    }
 }
 
 /// `v.extend_from_slice(s)` with the lengths a row's values and sums have for
@@ -1096,15 +1141,14 @@ impl Stack {
         self.at.clear();
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn push(&mut self, seq: u64, tau: f64, off: i64, end: f64, row: &[f64], sums: &[f64], at: f64) {
+    /// Push a row whose `n` anchors the caller has pushed to `at` already.
+    fn push_anchored(&mut self, seq: u64, tau: f64, off: i64, end: f64, row: &[f64], sums: &[f64]) {
         self.seq.push(seq);
         self.tau.push(tau);
         self.off.push(off);
         self.end.push(end);
         append(&mut self.vals, row);
         append(&mut self.sums, sums);
-        self.at.push(at);
     }
 
     #[inline]
@@ -1139,7 +1183,7 @@ impl Stack {
         self.end.reserve(more);
         self.vals.reserve(more * self.row_w() * self.n);
         self.sums.reserve(more * self.sum_w() * self.n);
-        self.at.reserve(more);
+        self.at.reserve(more * self.n);
     }
 
     fn pop(&mut self) {
@@ -1150,7 +1194,13 @@ impl Stack {
         self.end.truncate(i);
         self.vals.truncate(i * self.row_w() * self.n);
         self.sums.truncate(i * self.sum_w() * self.n);
-        self.at.truncate(i);
+        self.at.truncate(i * self.n);
+    }
+
+    /// Where row `i`'s sums of operator `j` are anchored.
+    #[inline]
+    fn at(&self, i: usize, j: usize) -> f64 {
+        self.at[i * self.n + j]
     }
 
     #[inline]
@@ -1189,14 +1239,10 @@ impl Stack {
         let len = self.seq.len();
         self.n == n
             && self.wide == wide
-            && [
-                self.tau.len(),
-                self.off.len(),
-                self.end.len(),
-                self.at.len(),
-            ]
-            .iter()
-            .all(|&l| l == len)
+            && [self.tau.len(), self.off.len(), self.end.len()]
+                .iter()
+                .all(|&l| l == len)
+            && len.checked_mul(n) == Some(self.at.len())
             && len.checked_mul(self.row_w() * n) == Some(self.vals.len())
             && len.checked_mul(self.sum_w() * n) == Some(self.sums.len())
     }
@@ -1444,7 +1490,7 @@ impl Queue {
         let (sum, at) = match self.back.len().checked_sub(1) {
             None => (own, tau),
             Some(last) => {
-                let last_at = self.back.at[last];
+                let last_at = self.back.at(last, 0);
                 let f = k.discount_in(tau - last_at, &mut self.decay);
                 then_by(
                     k,
@@ -1498,46 +1544,42 @@ impl Queue {
         let scratch = &mut scratch[..sum_w::<W>() * n];
         let own = |j: usize| Acc::read(&row[j * rw + 2..], W);
         if k.window_size.is_some() {
-            let mut at = tau;
             match self.back.len().checked_sub(1) {
                 None => {
                     for j in 0..n {
                         put::<W>(scratch, j, own(j));
+                        self.back.at.push(tau);
                     }
                 }
                 Some(last) => {
-                    let last_at = self.back.at[last];
-                    let f = k.discount_in(tau - last_at, &mut self.decay);
-                    // The operators share the row's anchor: a row that adds
-                    // nothing to any of them leaves it where it was
-                    // (`then_by`); one that adds to one moves it for all.
-                    let keep = (0..n).all(|j| own(j).is_empty());
+                    // Each operator's sums are anchored at its own last row
+                    // that added to them (`then_by`): where its operators'
+                    // anchors are one, the discount is taken once.
+                    // The row's anchors start as the last row's, and move
+                    // to the row where it adds to the operator.
+                    let (from, sw) = (last * n, sum_w::<W>());
+                    self.back.at.extend_from_within(from..from + n);
+                    let Stack { at, sums, .. } = &mut self.back;
+                    let (last_ats, ats) = at[from..].split_at_mut(n);
+                    let last_sums = &sums[from * sw..(from + n) * sw];
+                    let (mut f_at, mut f) = (f64::NAN, 1.0);
                     for j in 0..n {
-                        let (a, a_at) = if self.is_point(j) {
-                            let then = if keep {
-                                then_by_point
-                            } else {
-                                then_by_point_moving
-                            };
-                            then(k, f, self.back.sum::<W>(last, j), last_at, own(j), tau)
+                        let last_at = last_ats[j];
+                        if last_at.to_bits() != f_at.to_bits() {
+                            (f_at, f) = (last_at, k.discount_in(tau - last_at, &mut self.decay));
+                        }
+                        let sum = Acc::read(&last_sums[j * sw..], W);
+                        let (a, a_at) = if !self.point.is_empty() && self.point[j] {
+                            then_by_point(k, f, sum, last_at, own(j), tau)
                         } else {
-                            let then = if keep { then_by } else { then_by_moving };
-                            then(
-                                k,
-                                f,
-                                self.back.sum::<W>(last, j),
-                                last_at,
-                                own(j),
-                                tau,
-                                W && self.var[j],
-                            )
+                            then_by(k, f, sum, last_at, own(j), tau, W && self.var[j])
                         };
                         put::<W>(scratch, j, a);
-                        at = a_at;
+                        ats[j] = a_at;
                     }
                 }
             }
-            self.back.push(seq, tau, off, end, row, scratch, at);
+            self.back.push_anchored(seq, tau, off, end, row, scratch);
         } else if self.total.is_empty() {
             self.total.resize(sum_w::<W>() * n, 0.0);
             for j in 0..n {
@@ -1655,62 +1697,50 @@ impl Queue {
                 self.back.end[i],
             );
             let row_base = i * rw * n;
-            let mut at = tau;
             match self.front.len().checked_sub(1) {
                 None => {
                     for j in 0..n {
                         put::<W>(scratch, j, self.back.own::<W>(i, j));
+                        self.front.at.push(tau);
                     }
                 }
                 Some(newer) => {
-                    let newer_at = self.front.at[newer];
-                    let f = k.discount_in(newer_at - tau, &mut self.decay);
-                    // The operators share the row's anchor: it stays at
-                    // this row where the newer rows add nothing to any of
-                    // them (`then_by`), and moves for all where they add
-                    // to one.
-                    let keep = (0..n).all(|j| self.front.sum::<W>(newer, j).is_empty());
+                    // Each operator's anchor stays at this row where the
+                    // newer rows add nothing to it (`then_by`), and is the
+                    // newer rows' where they add to it.
+                    let (from, sw) = (newer * n, sum_w::<W>());
+                    self.front.at.extend_from_within(from..from + n);
+                    let Stack { at, sums, .. } = &mut self.front;
+                    let (newer_ats, ats) = at[from..].split_at_mut(n);
+                    let newer_sums = &sums[from * sw..(from + n) * sw];
+                    let (mut f_at, mut f) = (f64::NAN, 1.0);
                     for j in 0..n {
-                        let (a, a_at) = if self.is_point(j) {
-                            let then = if keep {
-                                then_by_point
-                            } else {
-                                then_by_point_moving
-                            };
-                            then(
-                                k,
-                                f,
-                                self.back.own::<W>(i, j),
-                                tau,
-                                self.front.sum::<W>(newer, j),
-                                newer_at,
-                            )
+                        let newer_at = newer_ats[j];
+                        if newer_at.to_bits() != f_at.to_bits() {
+                            (f_at, f) = (newer_at, k.discount_in(newer_at - tau, &mut self.decay));
+                        }
+                        let (own, newer) = (
+                            self.back.own::<W>(i, j),
+                            Acc::read(&newer_sums[j * sw..], W),
+                        );
+                        let (a, a_at) = if !self.point.is_empty() && self.point[j] {
+                            then_by_point(k, f, own, tau, newer, newer_at)
                         } else {
-                            let then = if keep { then_by } else { then_by_moving };
-                            then(
-                                k,
-                                f,
-                                self.back.own::<W>(i, j),
-                                tau,
-                                self.front.sum::<W>(newer, j),
-                                newer_at,
-                                W && self.var[j],
-                            )
+                            then_by(k, f, own, tau, newer, newer_at, W && self.var[j])
                         };
                         put::<W>(scratch, j, a);
-                        at = a_at;
+                        ats[j] = a_at;
                     }
                 }
             }
             let (front, back) = (&mut self.front, &self.back);
-            front.push(
+            front.push_anchored(
                 seq,
                 tau,
                 off,
                 end,
                 &back.vals[row_base..row_base + rw * n],
                 scratch,
-                at,
             );
         }
         self.back.clear();
@@ -1787,12 +1817,12 @@ impl Queue {
             .front
             .len()
             .checked_sub(1)
-            .map(|t| (self.front.sum::<W>(t, j), self.front.at[t]));
+            .map(|t| (self.front.sum::<W>(t, j), self.front.at(t, j)));
         let b = self
             .back
             .len()
             .checked_sub(1)
-            .map(|l| (self.back.sum::<W>(l, j), self.back.at[l]));
+            .map(|l| (self.back.sum::<W>(l, j), self.back.at(l, j)));
         match (f, b) {
             (Some((a, a_at)), Some((b, b_at))) => Some(if self.is_point(j) {
                 then_point(k, &mut self.decay, a, a_at, b, b_at)
@@ -1824,7 +1854,7 @@ impl Queue {
         let n = self.front.len();
         if p + 1 < n {
             let i = n - 2 - p;
-            let a = (self.front.sum::<W>(i, j), self.front.at[i]);
+            let a = (self.front.sum::<W>(i, j), self.front.at(i, j));
             return Some(match self.back.len().checked_sub(1) {
                 Some(l) => then(
                     k,
@@ -1832,7 +1862,7 @@ impl Queue {
                     a.0,
                     a.1,
                     self.back.sum::<W>(l, j),
-                    self.back.at[l],
+                    self.back.at(l, j),
                     var,
                 ),
                 None => a,

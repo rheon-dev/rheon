@@ -276,11 +276,11 @@ def test_since_is_each_groups_own() -> None:
 
 def test_the_row_clock_bound_refuses_on_both_sides_of_the_cap() -> None:
     """Without a clock column a window of ``w`` rows holds at most ``w + 2``
-    rows of 112 bytes (5 shared doubles, 8 for the operator, 1 for its
+    rows of 112 bytes (4 shared doubles, 9 for the operator, 1 for its
     extremum), so a cap of exactly that is taken and one byte less refused,
     when the query is built."""
     df = pl.DataFrame({"x": np.arange(50, dtype=float)})
-    w, row = 10, 8 * (5 + 8 + 1)
+    w, row = 10, 8 * (4 + 9 + 1)
     need = (w + 2) * row
     ok = rp.stream.with_windows(df, m=rp.ops.rolling_max("x", window_size=w, max_state_bytes=need))
     assert ok["m"].to_list()[-1] == 49.0
@@ -295,10 +295,10 @@ def test_the_row_clock_bound_refuses_on_both_sides_of_the_cap() -> None:
 
 
 def test_a_burst_past_the_cap_on_a_clock_is_refused_at_its_row() -> None:
-    row = 8 * (5 + 8 + 1)
+    row = 8 * (4 + 9 + 1)
     burst = pl.DataFrame({"t": [0.0] * 20, "x": np.arange(20, dtype=float)})
     op = rp.ops.rolling_max("x", window_size=1.0, max_state_bytes=10 * row)
-    with pytest.raises(Exception, match=r"at row 10 \(counting from 0\).*holds 11 rows"):
+    with pytest.raises(Exception, match=r"at row 10 \(counting from 0\).*would hold 11 rows"):
         rp.stream.with_windows(burst, m=op, clock="t", gap_cap=5.0)
     ten = rp.stream.with_windows(burst[:10], m=op, clock="t", gap_cap=5.0)
     assert ten["m"].to_list() == [9.0] * 10

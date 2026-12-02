@@ -302,7 +302,7 @@ fn a_turn_over_moves_every_row_into_room_made_for_them() {
         (q.front.tau.capacity(), n),
         (q.front.off.capacity(), n),
         (q.front.end.capacity(), n),
-        (q.front.at.capacity(), n),
+        (q.front.at.capacity(), n * 2),
         (q.front.vals.capacity(), n * ROW * 2),
         (q.front.sums.capacity(), n * SUM * 2),
     ] {

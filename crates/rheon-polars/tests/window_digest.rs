@@ -95,7 +95,14 @@ const MASKS: u64 = 0x8ab94abb9163ebc2;
 /// row. 233 of the 236 CASE lines move (outputs by rounding where a value
 /// is null or under `"left"` and `"none"`, and state bytes where an anchor
 /// stays); [`MASKS`] did not move.
-const BITS: u64 = 0x4699b5a6acaa26d4;
+///
+/// 0x4699b5a6acaa26d4 until PLAN 584 B4c (WIN-8): a windowed queue keeps an
+/// anchor per operator on each held row, not one a row its operators share.
+/// The 184 CASE lines with a window move: their state bytes (the anchors,
+/// `n` a row), and their outputs in 178 of them by rounding, where the
+/// second input's nulls leave its sums anchored apart from the first's; none
+/// of the 52 without a window moves; [`MASKS`] did not move.
+const BITS: u64 = 0x74e0fe439951dd36;
 /// Rows a case runs over.
 const ROWS: usize = 2000;
 

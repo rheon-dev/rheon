@@ -1545,6 +1545,46 @@ def test_a_window_over_a_null_run_past_the_doubles_is_the_definition(
             assert rows == 1 and e <= _FAR_TOL, (far, rows, e)
 
 
+@pytest.mark.parametrize("closed", ["right", "left", "both", "none"])
+def test_a_windowed_column_null_for_a_long_run_beside_a_valued_one_is_the_definition(
+    closed: str,
+) -> None:
+    """WIN-8 (PLAN 584 B4c). Two columns in one windowed kernel: ``x``
+    valued at 500 and 501, null after; ``y`` valued on every row, 100
+    apart; a half-life of 1 and a window of 3,000. When row 0 leaves at
+    3,100 the held rows turn over into the queue's older stack, whose sums
+    shared one anchor a row: ``x``'s were discounted to the newest row
+    ``y`` added to, 2,600 half-lives on, where every mass is 0, and the mean
+    and the variance read null until 500 and 501 left the window. Each
+    operator now keeps its own anchor on each held row. Held to the
+    definition at 80 digits."""
+    t = sorted([i * 100.0 for i in range(41)] + [501.0])
+    x: list[float | None] = [{500.0: 42.0, 501.0: 50.0}.get(v) for v in t]
+    kw: dict[str, Any] = {"half_life": 1.0, "window_size": 3000.0, "closed": closed}
+    df = pl.DataFrame({"t": t, "x": x, "y": [float(i % 7) for i in range(len(t))]})
+    got = rp.stream.with_windows(
+        df,
+        a=rp.ops.ewm_mean("x", **kw),
+        b=rp.ops.ewm_var("x", **kw),
+        s=rp.ops.ewm_std("x", **kw),
+        c=rp.ops.ewm_mean("y", **kw),
+        **CLOCK,
+    )
+    for name, op, scale in (
+        ("a", "ewm_mean", 50.0),
+        ("b", "ewm_var", 2500.0),
+        ("s", "ewm_std", 50.0),
+    ):
+        want = loop_exact(t, x, op, **kw)
+        read = 0
+        for i, (g, w) in enumerate(zip(got[name].to_list(), want, strict=True)):
+            assert (g is None) == (w is None), f"{op} at {t[i]}: {g} against {w}"
+            if g is not None and w is not None:
+                assert float(abs(Decimal(g) - w)) / scale <= _FAR_TOL, (op, t[i], g, w)
+                read += t[i] >= 3100.0
+        assert read >= 4, (op, read)
+
+
 def test_a_number_clock_decides_an_edge_from_the_two_rows_clocks() -> None:
     """Task 159 (W3): on a number clock an edge was decided from two
     origin-subtracted policy times, so with `t = [0.1, 0.2, 0.5]` the row

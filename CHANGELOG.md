@@ -236,12 +236,21 @@ model that only the new build has is listed as an addition and passes.
   null, and a `"left"` window 540 half-lives past its values a null
   variance; both now read the definition (46, 32). On streams with null
   runs every build sits as near the 80-digit definition (median 0.09 ulps
-  of the largest value, worst 13.6 against 13.8). Moves by at most 3.6e-15
+  of the largest value, worst 13.6 against 13.8). A windowed kernel keeps
+  an anchor per operator on each held row too (B4c), so a column null for
+  2,600 half-lives beside one valued on every row no longer reads null
+  once its rows turn over. Moves by at most 3.6e-15
   absolute on ordinary streams (O(1) values; more ulps only beside 0);
   none with no decay. A capped rolling window refuses a row before it is
   taken. STL components of one call share one fit (two: 1.8 to 0.9 ms a
   row). Moves: `*.pred_*`, `*.resid_*`, `*.coef` of a model whose target
-  is a decayed window formula over null rows or under `"left"`/`"none"`.
+  is a decayed window formula over null rows or under `"left"`/`"none"`;
+  B4c's by at most 5.3e-15 absolute, only where operators of one window
+  read columns null on different rows. *Performance*: a windowed kernel's
+  held row takes 8 bytes more per operator past the first (8 (4 + 9n),
+  narrow: 104, 320 and 616 bytes at 1, 4 and 8 operators, from 104, 296
+  and 552), and a three-operator window 14 ns more a row (219 to 233, 6%);
+  one operator's window is unchanged.
 - **A row learned late is one condition**: `embargo`, `label_clock` and a
   formula target are refused alike on `ar`, `vector_ar`, `sarima`, `garch`
   and `dcc`; ARCH LM, White and Spiegelhalter under a horizon above 1;

@@ -74,12 +74,12 @@ pub(super) fn check_op(o: usize, op: &OpDef, k: &KernelDef) -> Result<(), String
 
 /// A row's bytes in a queue of `n` operators, `ext` of them extrema and `ord`
 /// of them exact-order operators (`rolling_quantile` / `rolling_rank`): its
-/// place, policy time, raw clock, interval end and anchor, then each
-/// operator's value and sums at the queue's width, a double per extremum, and
-/// an order-tree node per exact-order operator.
+/// place, policy time, raw clock and interval end, then each operator's
+/// value, sums at the queue's width and their anchor, a double per extremum,
+/// and an order-tree node per exact-order operator.
 pub fn row_bytes_with_ord(n: usize, wide: bool, ext: usize, ord: usize) -> usize {
     let per = if wide { ROW_VAR + SUM_VAR } else { ROW + SUM };
-    8 * (5 + per * n + ext) + super::exact_order::ORD_ROW_BYTES * ord
+    8 * (4 + (per + 1) * n + ext) + super::exact_order::ORD_ROW_BYTES * ord
 }
 
 /// A row's bytes in a queue of `n` operators, `ext` of them extrema (no

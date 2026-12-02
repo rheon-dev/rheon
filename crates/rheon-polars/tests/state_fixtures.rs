@@ -2138,6 +2138,42 @@ fn windows_exact_order_run(bytes: &[u8], input: &DataFrame) -> Ran {
     windows_run_of(windows_exact_order_config(), bytes, input)
 }
 
+/// A windowed kernel's operators on two columns (PLAN 584 B4c, WIN-8): `x`
+/// valued on the first 20 rows and null after, `y` on every row, a
+/// half-life of a twentieth of a row apart, so `x`'s sums sit 1,200
+/// half-lives from the newest row at the save. Each operator keeps its own
+/// anchor on each held row: `x`'s at its last valued row, `y`'s at the row,
+/// in both stacks (row 0 leaves at 71 and turns the rest over).
+fn windows_anchors_config() -> WindowsConfig {
+    serde_json::from_str(
+        r#"{"formulas": [
+               {"name": "xm", "tree": ["ewm_mean", ["col", "x"], {"half_life": 0.05, "window_size": 70.0}]},
+               {"name": "xv", "tree": ["ewm_var", ["col", "x"], {"half_life": 0.05, "window_size": 70.0}]},
+               {"name": "ym", "tree": ["ewm_mean", ["col", "y"], {"half_life": 0.05, "window_size": 70.0}]}
+             ],
+             "clock": "t", "gap_cap": 50.0}"#,
+    )
+    .unwrap()
+}
+
+fn windows_anchors_input() -> DataFrame {
+    let mut r = lcg(584);
+    let t: Vec<f64> = (0..N).map(|i| i as f64).collect();
+    let x: Vec<Option<f64>> = (0..N)
+        .map(|i| (i < 20).then(|| 40.0 + 10.0 * r()))
+        .collect();
+    let y: Vec<f64> = (0..N).map(|_| 5.0 * r()).collect();
+    df!("t" => t, "x" => x, "y" => y).unwrap()
+}
+
+fn windows_anchors_first() -> (Vec<u8>, DataFrame) {
+    windows_first_of(windows_anchors_config(), windows_anchors_input())
+}
+
+fn windows_anchors_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    windows_run_of(windows_anchors_config(), bytes, input)
+}
+
 fn diagnostics_ext_specs() -> Vec<Spec> {
     [
         r#"{"name": "ext_reg", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 12.0, "gap_cap": 50.0, "weight": "w", "emit_arch_lm": true, "arch_lm_lags": 4, "emit_white": true, "emit_cooks_distance": true, "emit_dfbetas": true}"#,
@@ -3319,6 +3355,11 @@ fn kinds() -> Vec<Kind> {
             name: "with_windows_exact_order",
             first: windows_exact_order_first,
             run: windows_exact_order_run,
+        },
+        Kind {
+            name: "with_windows_anchors",
+            first: windows_anchors_first,
+            run: windows_anchors_run,
         },
         Kind {
             name: "bank_diagnostics_ext",
@@ -4751,7 +4792,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
             ("checkpoint", 1),
             ("merge", 4),
             ("refresh_time", 6),
-            ("windows", 15)
+            ("windows", 16)
         ]
     );
     // A checkpoint's stages, each a whole state of its kind; and the bank's
@@ -5696,6 +5737,46 @@ fn the_profile_units_fixture_freezes_the_harmonic_sums() {
         harm.iter().any(|(p, _)| p.contains(".u.")),
         "no variance's squared sums in the file"
     );
+}
+
+/// The `with_windows_anchors` fixture freezes a windowed queue's anchors
+/// per operator (PLAN 584 B4c, WIN-8): in each stack, a row whose operators'
+/// sums are anchored at different times.
+#[test]
+fn the_anchors_fixture_freezes_operators_apart_on_a_row() {
+    if regenerating() {
+        return;
+    }
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "with_windows_anchors")
+        .expect("the with_windows_anchors fixture");
+    let v = rmpv::decode::read_value(&mut unhex(f.state).as_slice()).unwrap();
+    let mut all = Vec::new();
+    leaves(&v, "", &mut all);
+    for stack in [".front.", ".back."] {
+        // A stack's `n` and its anchors, by the path before them.
+        let n = all
+            .iter()
+            .find(|(p, _)| p.contains(stack) && p.ends_with(&format!("{stack}n")))
+            .and_then(|(_, v)| v.as_u64())
+            .expect("a stack's operator count") as usize;
+        assert_eq!(n, 3, "{stack}");
+        let at: Vec<f64> = all
+            .iter()
+            .filter(|(p, _)| p.contains(&format!("{stack}at.")))
+            .filter_map(|(_, v)| v.as_f64())
+            .collect();
+        assert!(
+            !at.is_empty() && at.len().is_multiple_of(n),
+            "{stack}: {}",
+            at.len()
+        );
+        assert!(
+            at.chunks(n).any(|row| row[0] != row[2]),
+            "no row of {stack} with its operators anchored apart"
+        );
+    }
 }
 
 /// The `with_windows_cross` fixture freezes every form of a cross

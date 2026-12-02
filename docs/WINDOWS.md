@@ -738,9 +738,9 @@ other operator.
 count a group: a few doubles, whatever the stream's length. With a
 `window_size`, the window's rows, as every windowed operator keeps them,
 and one double a row more for the extremum. A row costs 112 bytes for one
-extremum on its own window: 40 for the row, 64 for the operator's value
-and sums, 8 for the extremum. Each other operator sharing the window adds
-64 bytes a row, and another extremum 72. A window on a clock holds every
+extremum on its own window: 32 for the row, 72 for the operator's value,
+sums and the time they are anchored at, 8 for the extremum. Each other
+operator sharing the window adds 72 bytes a row, and another extremum 80. A window on a clock holds every
 row inside its span, so a burst of rows fills it. `max_state_bytes` bounds
 it, 256 KB a group by default and at most 64 MiB. Without a clock column
 the window's rows are known, and a window past the cap is refused when the
