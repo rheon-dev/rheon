@@ -7697,13 +7697,6 @@ tests = [
 oracles = { "statsmodels" = "0.15.0" }
 dataset = ""
 
-[group."robust_se_types.robust_se_hc0_hc3_oracle"]
-tests = [
-    "tests/test_robust_se_types.py::test_robust_se_hc0_hc3_matches_statsmodels_over_50_seeds",
-]
-oracles = { "statsmodels" = "0.15.0" }
-dataset = ""
-
 [case."linear_constraints.linear_constraints_oracle.ewridge_rel_err"]
 ideal = 0.0
 n = 50
@@ -7724,30 +7717,6 @@ n = 50
 floor = 1e-08
 worst = 2.10488e-13
 p95 = 2.05191e-13
-
-[case."robust_se_types.robust_se_hc0_hc3_oracle.hc0_rel_gap"]
-ideal = 0.0
-n = 50
-worst = 0.0204339
-p95 = 0.0176112
-
-[case."robust_se_types.robust_se_hc0_hc3_oracle.hc1_rel_gap"]
-ideal = 0.0
-n = 50
-worst = 0.0204328
-p95 = 0.0176101
-
-[case."robust_se_types.robust_se_hc0_hc3_oracle.hc2_rel_gap"]
-ideal = 0.0
-n = 50
-worst = 0.0133467
-p95 = 0.012386
-
-[case."robust_se_types.robust_se_hc0_hc3_oracle.hc3_rel_gap"]
-ideal = 0.0
-n = 50
-worst = 0.029427
-p95 = 0.021169
 
 [group."conformal_variants.conformal_variants_oracles"]
 tests = [
@@ -8656,6 +8625,21 @@ n = 50
 floor = 12.0
 worst = 5.5959
 p95 = 5.26446
+
+[group."robust_se_types.robust_se_members_oracle"]
+tests = [
+    "tests/test_robust_se_types.py::test_robust_se_members_match_statsmodels_over_50_seeds",
+]
+oracles = { "statsmodels" = "0.15.0" }
+dataset = ""
+
+[case."robust_se_types.robust_se_members_oracle.hc0_rel_gap"]
+ideal = 0.0
+n = 50
+
+[case."robust_se_types.robust_se_members_oracle.hc2_rel_gap"]
+ideal = 0.0
+n = 50
 
 # --- raises
 
@@ -11073,3 +11057,28 @@ reason = "The grid held holt to statsmodels' ExponentialSmoothing within 5 ulps,
 key = "second_opinion_ets.holtwinters_known.mul_none"
 date = 2026-11-29
 reason = "The grid held holt to statsmodels' ExponentialSmoothing within 5 ulps, but the two are two computations of the exact value, not one: holt's decays are its exp2, statsmodels' Python's 0.5 ** x (pow), and CI's Linux x86-64 read them 6 to 7 ulps apart in the damped and multiplicative forms (add_damped 6, mul_none 6, mul_add 7, mul_damped 7, 2026-11-29). holt is now held to the exact recursion at 50 digits (mpmath), in units of u(|v| + c) at the one-seed test's derived bound of 12, as the case of the same form ending _exact; statsmodels stays a second opinion, held to the exact value at 128 ulps."
+
+[[retired]]
+key = "robust_se_types.robust_se_hc0_hc3_oracle"
+date = 2026-12-01
+reason = "The grid held hc0 to hc3 each to statsmodels' member of the same name. hc0 is now 2.0.0's out-of-sample meat, each row's residual read before its update as HC3's leave-one-out residual is, and hc2 divides each residual by the row's error inflation; hc1 and hc3 were retired from the spec (review 584, M10-4 and M10-5). The grid now holds hc0 to HC3 and hc2 to HC2 as robust_se_types.robust_se_members_oracle, whose numbers CI's run writes."
+
+[[retired]]
+key = "robust_se_types.robust_se_hc0_hc3_oracle.hc0_rel_gap"
+date = 2026-12-01
+reason = "The grid held hc0 to hc3 each to statsmodels' member of the same name. hc0 is now 2.0.0's out-of-sample meat, each row's residual read before its update as HC3's leave-one-out residual is, and hc2 divides each residual by the row's error inflation; hc1 and hc3 were retired from the spec (review 584, M10-4 and M10-5). The grid now holds hc0 to HC3 and hc2 to HC2 as robust_se_types.robust_se_members_oracle, whose numbers CI's run writes."
+
+[[retired]]
+key = "robust_se_types.robust_se_hc0_hc3_oracle.hc1_rel_gap"
+date = 2026-12-01
+reason = "The grid held hc0 to hc3 each to statsmodels' member of the same name. hc0 is now 2.0.0's out-of-sample meat, each row's residual read before its update as HC3's leave-one-out residual is, and hc2 divides each residual by the row's error inflation; hc1 and hc3 were retired from the spec (review 584, M10-4 and M10-5). The grid now holds hc0 to HC3 and hc2 to HC2 as robust_se_types.robust_se_members_oracle, whose numbers CI's run writes."
+
+[[retired]]
+key = "robust_se_types.robust_se_hc0_hc3_oracle.hc2_rel_gap"
+date = 2026-12-01
+reason = "The grid held hc0 to hc3 each to statsmodels' member of the same name. hc0 is now 2.0.0's out-of-sample meat, each row's residual read before its update as HC3's leave-one-out residual is, and hc2 divides each residual by the row's error inflation; hc1 and hc3 were retired from the spec (review 584, M10-4 and M10-5). The grid now holds hc0 to HC3 and hc2 to HC2 as robust_se_types.robust_se_members_oracle, whose numbers CI's run writes."
+
+[[retired]]
+key = "robust_se_types.robust_se_hc0_hc3_oracle.hc3_rel_gap"
+date = 2026-12-01
+reason = "The grid held hc0 to hc3 each to statsmodels' member of the same name. hc0 is now 2.0.0's out-of-sample meat, each row's residual read before its update as HC3's leave-one-out residual is, and hc2 divides each residual by the row's error inflation; hc1 and hc3 were retired from the spec (review 584, M10-4 and M10-5). The grid now holds hc0 to HC3 and hc2 to HC2 as robust_se_types.robust_se_members_oracle, whose numbers CI's run writes."

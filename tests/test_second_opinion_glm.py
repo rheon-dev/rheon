@@ -756,7 +756,10 @@ def rheon_path(family: str, power: float, X: np.ndarray, y: np.ndarray, **kw: ob
 #: Per power, seeds on which the longhand's step never passes ``ln y``
 #: (asserted, not assumed), and seeds on which it does on at least one row.
 BELOW_GUARD = {1.2: [0, 7, 10], 1.8: [3, 4, 7], 2.5: [2, 6, 15], 3.0: [4, 44, 50]}
-ABOVE_GUARD = {1.2: [1, 2, 3], 1.8: [0, 1, 2], 2.5: [0, 1, 7], 3.0: [0, 1, 7]}
+#: Above a power of 2, since the level waits for its rows (review 584,
+#: B1c), a row's step passes its own ``ln y`` on few streams: one in 60 at
+#: each power, the first three of 400 taken.
+ABOVE_GUARD = {1.2: [1, 2, 3], 1.8: [0, 1, 2], 2.5: [11, 220, 302], 3.0: [25, 104, 258]}
 
 
 @pytest.mark.parametrize("power", sorted(BELOW_GUARD))
@@ -910,18 +913,20 @@ SHARE_RUNAWAYS = {
 #: curvature stays in ``G``, so these are a floor's distances, far from the
 #: refit's (0.2 to 0.3 at 100,000 rows). The intercept carries no penalty
 #: (a pull to ``η = 0`` biased a rare-event rate 1.6 times at 10,000 rows),
-#: so a stream whose first targets are zeros or one far draw fits its level
-#: from those rows alone, at the Tweedie's heavier tails the worst seeds'
-#: (Tweedie 1.2's seed 73, 3's seed 8); the refit and the start's cap of 1,
-#: each a default, are the remedy (``test_the_remedies_hold_the_start``).
+#: so the level waits until the rows identify it and the fit starts from it
+#: (review 584, B1c): before the wait, a stream whose first targets were
+#: zeros or one far draw fitted its level from those rows alone, 5.7 standard
+#: errors off at the Tweedie's ``p = 1.2`` (seed 73) and 34 at ``p = 3``
+#: (seed 8); the refit and the start's cap of 1, each a default, are the
+#: remedy (``test_the_remedies_hold_the_start``).
 SHARE_SE = {
-    "poisson": 4.55,  # 3.02 (median 0.24)
-    "gamma": 1.6,  # 1.04 (0.26)
-    "tweedie_1_2": 8.65,  # 5.75 (0.31)
-    "tweedie_1_5": 4.2,  # 2.80 (0.21)
-    "tweedie_1_8": 1.1,  # 0.71 (0.18)
-    "tweedie_2_5": 6.65,  # 4.41 (0.84)
-    "tweedie_3_0": 50.75,  # 33.81 (1.44)
+    "poisson": 1.40,  # 0.90 (median 0.19)
+    "gamma": 2.05,  # 1.34 (median 0.32)
+    "tweedie_1_2": 1.05,  # 0.68 (median 0.25)
+    "tweedie_1_5": 1.20,  # 0.79 (median 0.24)
+    "tweedie_1_8": 1.70,  # 1.10 (median 0.24)
+    "tweedie_2_5": 3.90,  # 2.58 (median 0.55)
+    "tweedie_3_0": 5.65,  # 3.75 (median 0.80)
 }
 
 ledger.guard(
