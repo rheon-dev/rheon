@@ -1,43 +1,42 @@
-//! Every model must round-trip through **both** msgpack encodings, with each
-//! of its optional parts present and absent.
+//! Every model state must round-trip through named msgpack, with each of its
+//! optional parts present and absent, and re-encode to the same bytes.
 //!
 //! `rmp_serde` writes a struct two ways: `to_vec_named` as a map of field
-//! name to value, and `to_vec` (compact) as a bare array, position only. The
-//! bank's state files are named, so a new field with a `default` is
-//! backward-compatible there. The compact form has no such slack: a
-//! `skip_serializing_if` field simply disappears from the array and
-//! everything after it slides down one. So **at most one field may skip, and
-//! it must be last** -- otherwise a state with the skipped field absent and
-//! a later field present decodes the later field into the earlier field's
-//! slot, and the failure is a type error at a distance.
+//! name to value, and `to_vec` (compact) as a bare array, position only. A
+//! state is written and read by name, so a field may be added, or skipped
+//! while empty, anywhere in the struct: a reader finds each field by its
+//! name, and a field it does not find takes its `default`.
 //!
-//! This is not hypothetical: E66's lag moments were added with a skip in
-//! front of the window's, and a marginal with a window but no lags stopped
-//! round-tripping compactly. Nothing shipped broke, because bank files are
-//! named -- which is exactly why a test is needed rather than a habit.
+//! The positional encoding is not supported. A field skipped while empty
+//! takes its slot in the array with it, and every later field slides down
+//! one, so a state with the skipped field absent and a later field present
+//! decodes the later field into the earlier field's slot, and the failure is
+//! a type error at a distance. E66's lag moments were the first case found:
+//! a skip in front of the window's, and a marginal with a window but no lags
+//! stopped round-tripping compactly. Review 584 (M22-6) retired the
+//! positional form crate-wide, after 31 structs were found breaking the old
+//! rule that at most one field may skip, and it must be last.
 //!
-//! The rule is crate-wide; `marginal` is where it is checked, because it is
-//! the model with the most optional parts (lags, bins and a window) and so
-//! the only one that can get the ordering wrong in more than one way.
+//! The rule is crate-wide; `marginal` is where it is checked first, because it
+//! is the model with the most optional parts (lags, bins and a window).
 
 use rheon_core::{Decay, MarginalCfg, OnlineModel};
 
-/// Both encodings, or the reason one failed.
+/// The named encoding, or the reason it failed: the value decodes to itself,
+/// and the decoded value re-encodes to the same bytes.
 fn roundtrip<T>(m: &T, what: &str)
 where
     T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
 {
-    let compact = rmp_serde::to_vec(m).unwrap();
     let named = rmp_serde::to_vec_named(m).unwrap();
-    let from_compact: T = rmp_serde::from_slice(&compact)
-        .unwrap_or_else(|e| panic!("{what}: compact encoding does not round-trip: {e}"));
     let from_named: T = rmp_serde::from_slice(&named)
         .unwrap_or_else(|e| panic!("{what}: named encoding does not round-trip: {e}"));
-    assert_eq!(
-        &from_compact, m,
-        "{what}: compact round-trip changed the state"
-    );
     assert_eq!(&from_named, m, "{what}: named round-trip changed the state");
+    assert_eq!(
+        rmp_serde::to_vec_named(&from_named).unwrap(),
+        named,
+        "{what}: named re-encode differed"
+    );
 }
 
 /// A window's cadence each way (docs/PLAN.md task 162): every row, the
@@ -123,12 +122,12 @@ fn marginal_round_trips_with_every_optional_part_present_or_absent() {
 
 /// The same rule on `ew_cov`, whose optional parts are the lag ring and the
 /// window. `EwCovModel` skipped both `lag` and `win` when `None`, `lag`
-/// first, so a windowed model without lags wrote `[…, win]` compactly and
+/// first, so a windowed model without lags wrote `[…, win]` positionally and
 /// read `win` back into `lag`'s slot; and the window's snapshots
 /// (`window::Moments`) skipped `q` -- `Some` only where a Kish sum is kept,
 /// which `ew_cov`'s is not -- ahead of `m` and `c`, so a snapshot decoded
 /// its mean into `q` (the review of 2026-09-18, B6 and B7). Bank files are
-/// named and never broke; the compact form is the rule's tripwire.
+/// named and never broke; the named round trip is held for each of them.
 #[test]
 fn ew_cov_round_trips_with_every_optional_part_present_or_absent() {
     // Shrinkage (task 511) each way: none, and each estimator, the tail's
@@ -191,13 +190,13 @@ fn ew_cov_round_trips_with_every_optional_part_present_or_absent() {
 }
 
 /// The rule at the type that broke it: a snapshot without a Kish sum is
-/// `Moments { q: None, .. }`, and with `q` skipped and not last the compact
+/// `Moments { q: None, .. }`, and with `q` skipped and not last the positional
 /// form wrote `[w, m, c]` and read `m` back into `q` (review 2026-09-18,
 /// B7). No model writes one today -- `EwCov::new` starts `q_sum` at
 /// `Some(0)`, which is why the windowed `ew_cov` above never tripped it --
-/// so this is the tripwire for the rule, not a reproduction through a model.
+/// so this holds the named form of that state, not a reproduction through a model.
 #[test]
-fn a_snapshot_without_a_kish_sum_round_trips_compactly() {
+fn a_snapshot_without_a_kish_sum_round_trips_by_name() {
     let snap = rheon_core::Moments {
         w: 3.0,
         q: None,
@@ -252,23 +251,11 @@ fn a_human_readable_float_does_not_move_the_msgpack() {
         let bare = Bare { a, b: b.clone(), c };
         let tagged = Tagged { a, b: b.clone(), c };
 
-        for (what, bare_bytes, tag_bytes) in [
-            (
-                "named",
-                rmp_serde::to_vec_named(&bare).unwrap(),
-                rmp_serde::to_vec_named(&tagged).unwrap(),
-            ),
-            (
-                "compact",
-                rmp_serde::to_vec(&bare).unwrap(),
-                rmp_serde::to_vec(&tagged).unwrap(),
-            ),
-        ] {
-            assert_eq!(
-                bare_bytes, tag_bytes,
-                "{what} msgpack moved for a={a} b={b:?} c={c:?}"
-            );
-        }
+        assert_eq!(
+            rmp_serde::to_vec_named(&bare).unwrap(),
+            rmp_serde::to_vec_named(&tagged).unwrap(),
+            "named msgpack moved for a={a} b={b:?} c={c:?}"
+        );
 
         // and it reads back, through msgpack and through JSON
         let back: Tagged =
@@ -314,14 +301,13 @@ fn a_human_readable_float_does_not_move_the_msgpack() {
     }
 }
 
-/// A bins budget is the one field of `BinCfg` that skips, and it is last, so
-/// a model with it set and one without both round-trip in both encodings,
-/// and one without writes no budget (docs/PLAN.md task 131). The bins'
-/// statistic is written whatever it is, ahead of the budget (task 272 (c)),
-/// and a Huber histogram -- its cells' robust weights and its targets'
-/// scales -- round-trips in both encodings too.
+/// A bins budget is the one field of `BinCfg` that skips, so a model with it
+/// set and one without both round-trip by name, and one without writes no
+/// budget (docs/PLAN.md task 131). The bins' statistic is written whatever it
+/// is (task 272 (c)), and a Huber histogram -- its cells' robust weights and
+/// its targets' scales -- round-trips by name too.
 #[test]
-fn a_bins_budget_round_trips_in_both_encodings() {
+fn a_bins_budget_round_trips_by_name() {
     let build = |budget_mib, stat, mad_anchor, refit_rows| {
         let cfg = MarginalCfg {
             n_features: 2,
@@ -386,17 +372,16 @@ fn a_bins_budget_round_trips_in_both_encodings() {
         budget_mib: None,
         mad_anchor: false,
     };
-    let compact = rmp_serde::to_vec(&bins).unwrap();
+    let named = rmp_serde::to_vec_named(&bins).unwrap();
     assert_eq!(
-        compact[0], 0x97,
-        "seven fields: the statistic, the refit's count, the anchor, and no budget"
+        named[0], 0x87,
+        "a map of seven fields: the statistic, the refit's count, the anchor, and no budget"
     );
 }
 
-/// `KalmanCfg` skips its trailing optional fields (`noise_units`, `forecast_spans`,
-/// `obs`) when at their defaults, while writing every earlier optional field
-/// whenever a later one is written so both compact positional and named
-/// msgpack encodings round-trip cleanly in every combination.
+/// `KalmanCfg` skips its optional fields (`noise_units`, `forecast_spans`,
+/// `obs`) when at their defaults, and the named msgpack encoding round-trips
+/// cleanly in every combination.
 #[test]
 fn kalman_round_trips_with_every_optional_part_present_or_absent() {
     use rheon_core::{
@@ -518,21 +503,11 @@ fn kalman_round_trips_with_every_optional_part_present_or_absent() {
                         coef_prior.is_some()
                     );
                     roundtrip(m.cfg(), &format!("{what} cfg"));
-                    let compact = rmp_serde::to_vec(&m).unwrap();
                     let named = rmp_serde::to_vec_named(&m).unwrap();
-                    let mut from_compact: Kalman =
-                        rmp_serde::from_slice(&compact).unwrap_or_else(|e| {
-                            panic!("{what}: compact encoding does not round-trip: {e}")
-                        });
                     let mut from_named: Kalman =
                         rmp_serde::from_slice(&named).unwrap_or_else(|e| {
                             panic!("{what}: named encoding does not round-trip: {e}")
                         });
-                    assert_eq!(
-                        rmp_serde::to_vec(&from_compact).unwrap(),
-                        compact,
-                        "{what}: compact bytes changed"
-                    );
                     assert_eq!(
                         rmp_serde::to_vec_named(&from_named).unwrap(),
                         named,
@@ -541,14 +516,8 @@ fn kalman_round_trips_with_every_optional_part_present_or_absent() {
                     let x = [0.25, -0.15];
                     let y = [Some(0.6)];
                     let s0 = OnlineModel::step(&mut m, &x, &y, 1.0, 1.0);
-                    let sc = OnlineModel::step(&mut from_compact, &x, &y, 1.0, 1.0);
                     let sn = OnlineModel::step(&mut from_named, &x, &y, 1.0, 1.0);
                     let bits = |v: &[f64]| v.iter().map(|z| z.to_bits()).collect::<Vec<_>>();
-                    assert_eq!(
-                        bits(&sc.pred),
-                        bits(&s0.pred),
-                        "{what}: compact continuation diverged"
-                    );
                     assert_eq!(
                         bits(&sn.pred),
                         bits(&s0.pred),
@@ -556,11 +525,9 @@ fn kalman_round_trips_with_every_optional_part_present_or_absent() {
                     );
                     if let (
                         Some(rheon_core::Extra::Kalman { values: v0 }),
-                        Some(rheon_core::Extra::Kalman { values: vc }),
                         Some(rheon_core::Extra::Kalman { values: vn }),
-                    ) = (&s0.extra, &sc.extra, &sn.extra)
+                    ) = (&s0.extra, &sn.extra)
                     {
-                        assert_eq!(bits(vc), bits(v0), "{what}: compact extra diverged");
                         assert_eq!(bits(vn), bits(v0), "{what}: named extra diverged");
                     }
                 }
@@ -569,33 +536,22 @@ fn kalman_round_trips_with_every_optional_part_present_or_absent() {
     }
 }
 
-/// Exhaustive compact + named round-trip across every combination of new
+/// Exhaustive named round-trip across every combination of new
 /// `HmmCfgExtras` / `HmmExtras` options (`spherical`, `smooth_lag`, `params`,
 /// `means_weight`, `covariance_prior`, `covariance_weight`, `warm_clock`, `prior_rows`).
 #[test]
-fn hmm_round_trips_with_every_optional_part_in_both_encodings() {
+fn hmm_round_trips_with_every_optional_part_by_name() {
     use rheon_core::{ClockValue, Hmm, HmmCfg, HmmCfgExtras, HmmCovariance, SeedRule, State};
 
     // Round-trip through `State` + `Hmm::restore` so `#[serde(skip)]` derived
     // fields (such as `Stabilized::prior_rows`) are rebuilt identically under
-    // both compact and named msgpack encodings.
+    // the named msgpack encoding.
     let check_hmm = |m: &Hmm, what: &str| {
         let st = m.state();
-        let compact = rmp_serde::to_vec(&st).unwrap();
         let named = rmp_serde::to_vec_named(&st).unwrap();
-        let sc: State = rmp_serde::from_slice(&compact)
-            .unwrap_or_else(|e| panic!("{what}: compact encoding does not decode: {e}"));
         let sn: State = rmp_serde::from_slice(&named)
             .unwrap_or_else(|e| panic!("{what}: named encoding does not decode: {e}"));
-        let rc =
-            Hmm::restore(&sc).unwrap_or_else(|e| panic!("{what}: compact restore failed: {e}"));
         let rn = Hmm::restore(&sn).unwrap_or_else(|e| panic!("{what}: named restore failed: {e}"));
-        assert_eq!(rc, rn, "{what}: compact and named restores diverged");
-        assert_eq!(
-            rmp_serde::to_vec_named(&rc.state()).unwrap(),
-            named,
-            "{what}: compact round-trip changed serialized state"
-        );
         assert_eq!(
             rmp_serde::to_vec_named(&rn.state()).unwrap(),
             named,
@@ -733,11 +689,11 @@ fn hmm_round_trips_with_every_optional_part_in_both_encodings() {
     check_hmm(&w, "hmm spherical warm_clock+smooth_lag (seeded)");
 }
 
-/// Exhaustive compact + named round-trip across every combination of new
+/// Exhaustive named round-trip across every combination of new
 /// `BocpdCfgExtras` options (`nb_hazard`, `obs_var`, `max_state_bytes`,
 /// `warm_rows`, `hazard_on_clock`).
 #[test]
-fn bocpd_round_trips_with_every_optional_part_in_both_encodings() {
+fn bocpd_round_trips_with_every_optional_part_by_name() {
     use rheon_core::{Bocpd, BocpdCfg, BocpdCfgExtras, BocpdEmission};
 
     for (emission, obs_var) in [
@@ -810,7 +766,7 @@ fn ewridge_rls_and_sandwich_round_trip_with_constraints_and_variants() {
     };
     // All valid combinations of trailing optional fields on `EwRidgeCfg` and `EwRidge`:
     // `(max_rows_between_snapshots, constraints, constraint, prior_weight/prior_include_intercept)`
-    // must round-trip in BOTH compact and named msgpack!
+    // must round-trip in named msgpack.
     for (window, rows) in [(None, None), (Some(50.0), Some(3usize))] {
         for (constraints, constraint) in [
             (None, None),
@@ -865,36 +821,21 @@ fn ewridge_rls_and_sandwich_round_trip_with_constraints_and_variants() {
                     constraints.is_some(),
                     constraint.is_some()
                 );
-                let compact = rmp_serde::to_vec(&m).unwrap();
                 let named = rmp_serde::to_vec_named(&m).unwrap();
-                let from_compact: rheon_core::EwRidge = rmp_serde::from_slice(&compact)
-                    .unwrap_or_else(|e| panic!("{what}: compact decode failed: {e}"));
                 let from_named: rheon_core::EwRidge = rmp_serde::from_slice(&named)
                     .unwrap_or_else(|e| panic!("{what}: named decode failed: {e}"));
-                assert_eq!(from_compact.cfg(), m.cfg(), "{what}: compact cfg");
                 assert_eq!(from_named.cfg(), m.cfg(), "{what}: named cfg");
-                assert_eq!(
-                    rmp_serde::to_vec_named(&from_compact).unwrap(),
-                    named,
-                    "{what}: compact re-encode"
-                );
                 assert_eq!(
                     rmp_serde::to_vec_named(&from_named).unwrap(),
                     named,
                     "{what}: named re-encode"
                 );
-                let mut r_compact = rheon_core::EwRidge::restore(&rheon_core::State::new(
-                    rheon_core::ModelState::EwRidge(Box::new(from_compact)),
-                ))
-                .unwrap();
                 let mut r_named = rheon_core::EwRidge::restore(&rheon_core::State::new(
                     rheon_core::ModelState::EwRidge(Box::new(from_named)),
                 ))
                 .unwrap();
                 let s0 = OnlineModel::step(&mut m, &[0.7, -0.4], &[Some(0.8)], 12.0, 1.0);
-                let s1 = OnlineModel::step(&mut r_compact, &[0.7, -0.4], &[Some(0.8)], 12.0, 1.0);
                 let s2 = OnlineModel::step(&mut r_named, &[0.7, -0.4], &[Some(0.8)], 12.0, 1.0);
-                assert_eq!(s1.pred, s0.pred, "{what}: compact step");
                 assert_eq!(s2.pred, s0.pred, "{what}: named step");
             }
         }
@@ -919,36 +860,21 @@ fn ewridge_rls_and_sandwich_round_trip_with_constraints_and_variants() {
             OnlineModel::step(&mut m, &[x0, x1], &[Some(y)], i as f64, 1.0);
         }
         let what = format!("rls constraints={}", constraints.is_some());
-        let compact = rmp_serde::to_vec(&m).unwrap();
         let named = rmp_serde::to_vec_named(&m).unwrap();
-        let from_compact: rheon_core::Rls = rmp_serde::from_slice(&compact)
-            .unwrap_or_else(|e| panic!("{what}: compact decode failed: {e}"));
         let from_named: rheon_core::Rls = rmp_serde::from_slice(&named)
             .unwrap_or_else(|e| panic!("{what}: named decode failed: {e}"));
-        assert_eq!(from_compact.cfg(), m.cfg(), "{what}: compact cfg");
         assert_eq!(from_named.cfg(), m.cfg(), "{what}: named cfg");
-        assert_eq!(
-            rmp_serde::to_vec_named(&from_compact).unwrap(),
-            named,
-            "{what}: compact re-encode"
-        );
         assert_eq!(
             rmp_serde::to_vec_named(&from_named).unwrap(),
             named,
             "{what}: named re-encode"
         );
-        let mut r_compact = rheon_core::Rls::restore(&rheon_core::State::new(
-            rheon_core::ModelState::Rls(Box::new(from_compact)),
-        ))
-        .unwrap();
         let mut r_named = rheon_core::Rls::restore(&rheon_core::State::new(
             rheon_core::ModelState::Rls(Box::new(from_named)),
         ))
         .unwrap();
         let s0 = OnlineModel::step(&mut m, &[0.7, -0.4], &[Some(0.8)], 12.0, 1.0);
-        let s1 = OnlineModel::step(&mut r_compact, &[0.7, -0.4], &[Some(0.8)], 12.0, 1.0);
         let s2 = OnlineModel::step(&mut r_named, &[0.7, -0.4], &[Some(0.8)], 12.0, 1.0);
-        assert_eq!(s1.pred, s0.pred, "{what}: compact step");
         assert_eq!(s2.pred, s0.pred, "{what}: named step");
     }
     // `Sandwich` plain and with each set of members (review 584, M10-4).
@@ -987,8 +913,8 @@ fn ewridge_rls_and_sandwich_round_trip_with_constraints_and_variants() {
     }
 
     // `Calibration` and `Coverage`: plain, discrete HAC, and clock-duration HAC
-    // (numeric and temporal clocks) must all round-trip through both compact
-    // and named msgpack.
+    // (numeric and temporal clocks) must all round-trip through named
+    // msgpack.
     let mut cal_plain = rheon_core::Calibration::new();
     let mut cal_lags = rheon_core::Calibration::with_lags(3);
     let mut cal_clock_raw =
@@ -1036,58 +962,44 @@ fn ewridge_rls_and_sandwich_round_trip_with_constraints_and_variants() {
 
 /// Regression variants (evidence on `ewridge`, `positive` on `lasso`,
 /// `norm` on `robust`, `average` on `pa`, and `l1`/`Optimal`/`average`/
-/// `invariant` on `sgd`) must round-trip in both compact (positional) and
-/// named msgpack encodings for every combination of trailing optional fields.
+/// `invariant` on `sgd`) must round-trip in named msgpack for every
+/// combination of optional fields.
 #[test]
-fn regression_variants_round_trip_in_both_encodings() {
+fn regression_variants_round_trip_by_name() {
     fn roundtrip_model<M>(m: &M, next_rows: &[([f64; 2], f64)], what: &str)
     where
         M: OnlineModel + Clone + serde::Serialize + serde::de::DeserializeOwned,
     {
-        let compact = rmp_serde::to_vec(m).unwrap();
         let named = rmp_serde::to_vec_named(m).unwrap();
-        let raw_compact: M = rmp_serde::from_slice(&compact)
-            .unwrap_or_else(|e| panic!("{what}: compact encoding does not round-trip: {e}"));
         let raw_named: M = rmp_serde::from_slice(&named)
             .unwrap_or_else(|e| panic!("{what}: named encoding does not round-trip: {e}"));
-        assert_eq!(
-            rmp_serde::to_vec(&raw_compact).unwrap(),
-            compact,
-            "{what}: compact re-encode differed"
-        );
         assert_eq!(
             rmp_serde::to_vec_named(&raw_named).unwrap(),
             named,
             "{what}: named re-encode differed"
         );
         let st = m.state();
-        let st_compact: rheon_core::State =
-            rmp_serde::from_slice(&rmp_serde::to_vec(&st).unwrap()).unwrap();
         let st_named: rheon_core::State =
             rmp_serde::from_slice(&rmp_serde::to_vec_named(&st).unwrap()).unwrap();
-        let mut from_compact = M::restore(&st_compact).unwrap();
         let mut from_named = M::restore(&st_named).unwrap();
         let mut orig = m.clone();
         for (x, y) in next_rows {
             let so = orig.step(x, &[Some(*y)], 1.0, 1.0);
-            let sc = from_compact.step(x, &[Some(*y)], 1.0, 1.0);
             let sn = from_named.step(x, &[Some(*y)], 1.0, 1.0);
-            for (tag, s) in [("compact", &sc), ("named", &sn)] {
-                assert_eq!(so.pred.len(), s.pred.len(), "{what} ({tag}): pred len");
-                for (a, b) in so.pred.iter().zip(&s.pred) {
-                    if a.is_nan() {
-                        assert!(b.is_nan(), "{what} ({tag}): expected NaN, got {b}");
-                    } else {
-                        assert_eq!(a.to_bits(), b.to_bits(), "{what} ({tag}): pred mismatch");
-                    }
+            assert_eq!(so.pred.len(), sn.pred.len(), "{what} (named): pred len");
+            for (a, b) in so.pred.iter().zip(&sn.pred) {
+                if a.is_nan() {
+                    assert!(b.is_nan(), "{what} (named): expected NaN, got {b}");
+                } else {
+                    assert_eq!(a.to_bits(), b.to_bits(), "{what} (named): pred mismatch");
                 }
-                assert_eq!(
-                    so.n_eff.to_bits(),
-                    s.n_eff.to_bits(),
-                    "{what} ({tag}): n_eff"
-                );
-                assert_eq!(so.extra, s.extra, "{what} ({tag}): extra");
             }
+            assert_eq!(
+                so.n_eff.to_bits(),
+                sn.n_eff.to_bits(),
+                "{what} (named): n_eff"
+            );
+            assert_eq!(so.extra, sn.extra, "{what} (named): extra");
         }
     }
 
@@ -1360,9 +1272,9 @@ fn regression_variants_round_trip_in_both_encodings() {
 }
 
 #[test]
-fn plan_525_models_round_trip_in_both_encodings() {
+fn plan_525_models_round_trip_by_name() {
     // 1. KMeans: every combination of centers/learn, emit_distances, emit_inertia,
-    //    and clock spans must round-trip in both compact and named msgpack.
+    //    and clock spans must round-trip in named msgpack.
     for (centers, learn) in [
         (None, true),
         (Some(vec![vec![-1.0, 0.0], vec![1.0, 0.0]]), false),
@@ -1507,17 +1419,9 @@ fn plan_525_models_round_trip_in_both_encodings() {
             }
             let what = format!("corrchange {kind:?} emit_n_flagged={emit_n_flagged}");
             roundtrip(&cfg, &format!("{what} cfg"));
-            let compact = rmp_serde::to_vec(&m).unwrap();
             let named = rmp_serde::to_vec_named(&m).unwrap();
-            let from_compact: rheon_core::CorrChange = rmp_serde::from_slice(&compact)
-                .unwrap_or_else(|e| panic!("{what}: compact encoding failed: {e}"));
             let from_named: rheon_core::CorrChange = rmp_serde::from_slice(&named)
                 .unwrap_or_else(|e| panic!("{what}: named encoding failed: {e}"));
-            assert_eq!(
-                rmp_serde::to_vec_named(&from_compact).unwrap(),
-                named,
-                "{what}: compact round-trip changed serialized state"
-            );
             assert_eq!(
                 rmp_serde::to_vec_named(&from_named).unwrap(),
                 named,
@@ -1526,7 +1430,7 @@ fn plan_525_models_round_trip_in_both_encodings() {
         }
     }
 
-    // 4. FeatureHealthKs: compact and named msgpack round-trip.
+    // 4. FeatureHealthKs: named msgpack round-trip.
     let mut ks = rheon_core::FeatureHealthKs::new(2, 12, 4);
     for i in 0..15 {
         ks.update(&[i as f64, -(i as f64)], 1.0);
@@ -1536,7 +1440,7 @@ fn plan_525_models_round_trip_in_both_encodings() {
 
 /// `ew_class`'s tail, as `ew_cov`'s (task 511): the window, the options
 /// (fixed priors, `reg_param`) and the shrinkage each present or absent,
-/// in both encodings, the cfg alone and the model with rows in it.
+/// by name, the cfg alone and the model with rows in it.
 #[test]
 fn ew_class_round_trips_with_every_optional_part_present_or_absent() {
     let shrinks = [

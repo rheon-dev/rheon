@@ -57,7 +57,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, check_max_state_bytes};
+use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, Place, check_max_state_bytes};
 use crate::model::{Extra, ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::{Decay, Stamp, WindowClosed};
 
@@ -464,17 +464,6 @@ impl KrlsCfg {
     }
 }
 
-/// Clock bookkeeping for sliding clock windows (`window_clock`), matching
-/// [`crate::Isotonic`]'s exact stamp rules (and preserving `on_rows` on
-/// `Clock::Rows`).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct Clock {
-    own: f64,
-    counted: u64,
-    read: Option<Stamp>,
-    on_rows: bool,
-}
-
 /// Internal mode state: ALD dictionary or sliding window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Mode {
@@ -505,14 +494,13 @@ pub struct Krls {
     /// Per-target weight of rows the fit learned from (all targets move
     /// together because the kernel design is shared, as in [`crate::Rls`]).
     w_target: Vec<f64>,
-    clock: Clock,
+    /// Where a clock window keys its rows: the one span clock ([`Place`]),
+    /// the row's own stamp on every clock.
+    clock: Place,
     /// Bytes past `max_state_bytes` that triggered refusal in `window_clock`.
     over: Option<u64>,
     /// Whether the half-cap warning has already been emitted for this group.
     warned: bool,
-    /// Next row's stamp and whether it came from `Clock::Rows`. Never state.
-    #[serde(skip)]
-    next: Option<(Stamp, bool)>,
     /// Pending half-cap warning waiting for the caller to drain. Never state.
     #[serde(skip)]
     warning: Option<u64>,
@@ -534,10 +522,9 @@ impl Krls {
             mode,
             w_sum: 0.0,
             w_target: vec![0.0; n_targets],
-            clock: Clock::default(),
+            clock: Place::default(),
             over: None,
             warned: false,
-            next: None,
             warning: None,
             scratch: Scratch::default(),
         })
@@ -550,7 +537,27 @@ impl Krls {
     /// Accumulated weight before the next row's update (`n_eff`), or window
     /// weight sum under a window.
     pub fn n_eff(&self) -> f64 {
-        self.w_sum
+        self.weight_at_handed().unwrap_or(self.w_sum)
+    }
+
+    /// The weight a clock window holds at the stamp handed for the next
+    /// row, where rows have left it by then: what an accessor read between
+    /// the hand and the step reads (hard rule 8). `None` where none has.
+    fn weight_at_handed(&self) -> Option<f64> {
+        let key = self.clock.handed()?;
+        let Mode::Window(w) = &self.mode else {
+            return None;
+        };
+        let expired = w.expired_count(&self.cfg, key);
+        if expired == 0 {
+            return None;
+        }
+        let mut aw = w.clone();
+        let mut drop_v = Vec::new();
+        for _ in 0..expired {
+            aw.drop_oldest(self.cfg.n_features, self.cfg.n_targets, &mut drop_v);
+        }
+        Some(aw.weight_sum())
     }
 
     /// Per-target weight of rows learned (all equal because the dictionary is
@@ -585,33 +592,6 @@ impl Krls {
             over: &mut self.over,
             warned: &mut self.warned,
             warning: &mut self.warning,
-        }
-    }
-
-    fn window_key(&self, now: Option<(Stamp, bool)>, d_clock: f64, counting: bool) -> Stamp {
-        match now {
-            Some((_, true)) => Stamp::from((self.clock.counted + u64::from(counting)) as f64),
-            Some((s, false)) => s,
-            None => Stamp::from(self.clock.own + d_clock),
-        }
-    }
-
-    fn key_ahead(&self, d_clock: f64) -> Stamp {
-        match self.clock.read {
-            _ if self.clock.on_rows => Stamp::from(self.clock.counted as f64 + 1.0),
-            Some(last) => crate::since::back_by(last, -d_clock),
-            None => Stamp::from(self.clock.own + d_clock),
-        }
-    }
-
-    fn note_clock(&mut self, handed: Option<(Stamp, bool)>, counting: bool) {
-        if self.cfg.window_clock.is_none() {
-            return;
-        }
-        self.clock.counted += u64::from(counting);
-        if let Some((s, rows)) = handed {
-            self.clock.read = Some(s);
-            self.clock.on_rows = rows;
         }
     }
 
@@ -692,19 +672,15 @@ impl Krls {
 
     /// [`OnlineModel::predict`] for a row whose exact clock `stamp` is known
     /// (zero-weight rows and `predict` on a bank under `window_size`).
-    /// Preserves `on_rows` semantics on `Clock::Rows`.
+    /// The stamp is the row's own on every clock (the row clock's is the
+    /// stream's row number).
     pub fn predict_at(&self, x: &[f64], d_clock: f64, stamp: Stamp) -> Step {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
         let mut out = Step::default();
         if self.cfg.window_clock.is_some() {
-            let key = if self.clock.on_rows {
-                Stamp::from(self.clock.counted as f64 + 1.0)
-            } else {
-                stamp
-            };
-            self.read_at_key_into(key, x, &mut out);
+            self.read_at_key_into(stamp, x, &mut out);
         } else {
             let mut kv = Vec::new();
             let mut z = Vec::new();
@@ -735,7 +711,7 @@ impl Krls {
             && self.w_sum >= 0.0
             && self.w_target.len() == t
             && self.w_target.iter().all(|w| w.is_finite() && *w >= 0.0);
-        if !weights_ok || !self.clock.own.is_finite() {
+        if !weights_ok || !self.clock.own().is_finite() {
             return false;
         }
         let mode_ok = match (&self.mode, self.cfg.windowed()) {
@@ -771,7 +747,6 @@ impl OnlineModel for Krls {
             *out = refused;
             return;
         }
-        let handed = self.next.take();
         let kern = self.cfg.kernel_eval();
         let k = self.cfg.n_features;
         let t_cnt = self.cfg.n_targets;
@@ -781,8 +756,11 @@ impl OnlineModel for Krls {
         // decay, decays weights and accumulators without 0/0 or NaN.
         if weight < f64::MIN_POSITIVE {
             if self.cfg.window_clock.is_some() {
-                let key = self.window_key(handed, d_clock, false);
+                // Read at the row's place, and the place moves to it; the
+                // window keeps nothing of the row.
+                let key = self.clock.peek(d_clock);
                 self.read_at_key_into(key, x, out);
+                self.clock.step(d_clock);
                 return;
             }
             let mut scratch = std::mem::take(&mut self.scratch);
@@ -872,7 +850,7 @@ impl OnlineModel for Krls {
                 self.scratch = scratch;
             }
             Mode::Window(w_ro) => {
-                let key = self.window_key(handed, d_clock, true);
+                let key = self.clock.peek(d_clock);
                 let expired = w_ro.expired_count(&self.cfg, key);
                 let cap = self.cfg.cap();
                 let post_len = w_ro.len() - expired + usize::from(learns);
@@ -882,6 +860,7 @@ impl OnlineModel for Krls {
                 if self.over.is_some()
                     || (learns && self.cfg.window_clock.is_some() && bytes_after > cap)
                 {
+                    self.clock.discard_next();
                     self.read_at_key_into(key, x, out);
                     if self.over.is_none() {
                         let _ = self.held_cap().admit(bytes_after, cap);
@@ -890,8 +869,9 @@ impl OnlineModel for Krls {
                 }
 
                 // Happy path: mutate in place without cloning.
-                self.clock.own += d_clock;
-                self.note_clock(handed, true);
+                if self.cfg.window_clock.is_some() {
+                    self.clock.step(d_clock);
+                }
                 let mut scratch = std::mem::take(&mut self.scratch);
                 if expired > 0
                     && let Mode::Window(w) = &mut self.mode
@@ -940,7 +920,7 @@ impl OnlineModel for Krls {
         }
         let mut out = Step::default();
         if self.cfg.window_clock.is_some() {
-            let key = self.key_ahead(d_clock);
+            let key = self.clock.peek(d_clock);
             self.read_at_key_into(key, x, &mut out);
         } else {
             let mut kv = Vec::new();
@@ -963,12 +943,11 @@ impl OnlineModel for Krls {
         out
     }
 
+    /// A clock window keys its rows by the stamp handed, on every clock.
     fn stamp_next(&mut self, stamp: Stamp) {
-        self.next = Some((stamp, false));
-    }
-
-    fn stamp_next_on_rows(&mut self, stamp: Stamp) {
-        self.next = Some((stamp, true));
+        if self.cfg.window_clock.is_some() {
+            self.clock.hand(stamp);
+        }
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {
@@ -981,7 +960,10 @@ impl OnlineModel for Krls {
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
-        out.extend_from_slice(&self.w_target);
+        match self.weight_at_handed() {
+            Some(w) => out.resize(self.cfg.n_targets, w),
+            None => out.extend_from_slice(&self.w_target),
+        }
         true
     }
 

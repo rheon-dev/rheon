@@ -143,9 +143,9 @@ fn a_window_of_clock_units_holds_the_rows_of_its_span_on_either_edge() {
                     let age = last - t[j];
                     age < span || (closed == WindowClosed::Both && age == span)
                 })
-                .unwrap();
-            ties += usize::from(last - t[from.saturating_sub(1)] == span);
-            if i % 7 == 0 || from > 0 && last - t[from - 1] == span {
+                .unwrap_or(i);
+            ties += usize::from(from > 0 && last - t[from - 1] == span);
+            if from < i && (i % 7 == 0 || from > 0 && last - t[from - 1] == span) {
                 hold(
                     &mut worst,
                     gaps(&steps[i].pred, &paper::measures(&r[from..i])),

@@ -676,7 +676,12 @@ fn over_cap_weight_and_clock_window_drop_bytes() {
     m_over.stamp_next_on_rows(Stamp::from(5.0));
     let pos = m_over.step(&[5.0], &[Some(5.0)], 1.0, 1.0);
     assert_eq!(pos.n_eff, 3.0);
+    // A row of weight 0 reads at its handed stamp too (one span clock,
+    // review 584 M22-5): at 5 row 1 has left, at 4 it has not.
     m_over.stamp_next_on_rows(Stamp::from(5.0));
+    let zero = m_over.step(&[5.0], &[Some(5.0)], 1.0, 0.0);
+    assert_eq!(zero.n_eff, 3.0);
+    m_over.stamp_next_on_rows(Stamp::from(4.0));
     let zero = m_over.step(&[5.0], &[Some(5.0)], 1.0, 0.0);
     assert_eq!(zero.n_eff, 4.0);
 

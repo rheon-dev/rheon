@@ -86,11 +86,12 @@
 //! return and leaves with it. The sums are compensated (TwoSum), and set to
 //! exactly 0 when a target's window empties. `D` is read on the rows'
 //! exact stamps under `closed` (`Right` drops a row exactly `D` old, `Both`
-//! keeps it). A window forgets by dropping, so it takes no decay. A row
-//! reports from the window as it stands at the row's own stamp: the rows
-//! that have left by then leave before it reports, so nothing it reads is
-//! older than `D`, and its `weight_sum` is the weight of the rows it reads
-//! (hard rule 8).
+//! keeps it). A row at `T` reports from the window as it stands at its own
+//! stamp, `(T − D, T]` less the row itself, as Polars' `rolling_*_by` reads
+//! it: the rows that have left by then leave before it reports, so nothing
+//! it reads is older than `D`, and its `weight_sum` is the weight of the
+//! rows it reads (hard rule 8). A window forgets by dropping, so it takes
+//! no decay.
 //!
 //! **Past the largest double.** A term of returns near the input bound can
 //! pass the largest double: `|r|⁴` of a return of `1e100` is `1e400`, and
@@ -546,7 +547,42 @@ impl PowerVariation {
     /// The weight the terms are of (hard rule 8): every row's, decayed, or
     /// the weight inside the window.
     pub fn n_eff(&self) -> f64 {
+        if let Some(at) = self.at(self.handed()) {
+            return at.n_eff();
+        }
+        self.weight_as_stands()
+    }
+
+    /// The weight as the state stands: every row's, decayed, or the
+    /// window's.
+    fn weight_as_stands(&self) -> f64 {
         self.window.as_ref().map_or(self.w_sum, Window::weight)
+    }
+
+    /// The stamp handed for the next row, under a clock window: where an
+    /// accessor read between the hand and the step reads the window (hard
+    /// rule 8, the weight of the rows the row's read sees).
+    fn handed(&self) -> Option<Stamp> {
+        self.window.as_ref()?.place.as_ref()?.handed()
+    }
+
+    /// The place of a row `d_clock` after the last, under a clock window
+    /// ([`crate::clock_span::Place::peek`]).
+    fn peek(&self, d_clock: f64) -> Option<Stamp> {
+        Some(self.window.as_ref()?.place.as_ref()?.peek(d_clock))
+    }
+
+    /// The model as it stands at `now`, on a copy, where a clock window's
+    /// rows have left by then; `None` where none has (or without one).
+    fn at(&self, now: Option<Stamp>) -> Option<Self> {
+        let (now, span) = (now?, self.cfg.window_clock?);
+        let oldest = self.window.as_ref()?.rows.front()?.stamp?;
+        if !self.cfg.closed.has_left(now, oldest, span) {
+            return None;
+        }
+        let mut at = self.clone();
+        at.trim(now);
+        Some(at)
     }
 
     /// The stamp of the newest row a clock window holds, `None` before one
@@ -564,57 +600,38 @@ impl PowerVariation {
     /// weights they are of, and `n_eff`.
     fn read_here(&self, out: &mut Step) {
         self.read_into(&mut out.pred);
-        out.n_eff = self.n_eff();
+        out.n_eff = self.weight_as_stands();
         out.extra = None;
         out.target_n_eff.clear();
         out.target_n_eff
             .extend(self.series.iter().map(Series::weight));
     }
 
-    /// The place of a row `d_clock` after the last in a clock window, read
-    /// and not taken; `None` without one.
-    fn peek(&self, d_clock: f64) -> Option<Stamp> {
-        self.window
-            .as_ref()
-            .and_then(|w| w.place.as_ref())
-            .map(|p| p.peek(d_clock))
-    }
-
     /// The report of a row at `now` that moves nothing: from a clock window
     /// as it stands at the row, the rows that have left by then out, on a
     /// copy where any has.
     fn read_ahead(&self, now: Option<Stamp>, out: &mut Step) {
-        if let (Some(now), Some(span)) = (now, self.cfg.window_clock)
-            && self
-                .window
-                .as_ref()
-                .and_then(|w| w.rows.front())
-                .and_then(|h| h.stamp)
-                .is_some_and(|s| self.cfg.closed.has_left(now, s, span))
-        {
-            let mut at = self.clone();
-            at.trim(now);
-            at.read_here(out);
-            return;
+        match self.at(now) {
+            Some(at) => at.read_here(out),
+            None => self.read_here(out),
         }
-        self.read_here(out);
     }
 
     /// [`OnlineModel::predict`] for a row whose place on the clock the
     /// caller knows, `stamp`, as [`OnlineModel::stamp_next`] hands a step's:
-    /// a clock window drops the rows that have left at that stamp, exactly
-    /// as the row's step would. Without a clock window the stamp is not read.
-    pub fn predict_at(&self, d_clock: f64, stamp: Stamp) -> Step {
-        if let Some(refused) = crate::model::refused_predict_with(self, &[], &[], d_clock) {
+    /// a clock window as it stands at the row's own stamp, the rows that
+    /// have left by then out of it (the window is `(T − window_size, T]`, as
+    /// Polars' `rolling_*_by`), exactly as the row's step reads it. Without a
+    /// clock window the stamp is not read.
+    pub fn predict_at(&self, x: &[f64], y: &[Option<f64>], d_clock: f64, stamp: Stamp) -> Step {
+        if self.cfg.window_clock.is_none() {
+            return self.predict_with(x, y, d_clock);
+        }
+        if let Some(refused) = crate::model::refused_predict_with(self, &[], y, d_clock) {
             return refused;
         }
         let mut out = Step::default();
-        let now = self
-            .window
-            .as_ref()
-            .and_then(|w| w.place.as_ref())
-            .map(|_| stamp);
-        self.read_ahead(now, &mut out);
+        self.read_ahead(Some(stamp), &mut out);
         out
     }
 
@@ -808,6 +825,9 @@ impl OnlineModel for PowerVariation {
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        if let Some(at) = self.at(self.handed()) {
+            return at.target_n_eff_into(out);
+        }
         out.clear();
         out.extend(self.series.iter().map(Series::weight));
         true

@@ -93,8 +93,11 @@ fn a_clock_span_on_the_row_clock_is_its_count_of_rows_plus_one() {
         let (mut counted, mut reports, mut flags) = (0u64, 0, 0);
         for (i, x) in rows(900, 5).iter().enumerate() {
             let w = if i % 4 == 3 { 0.0 } else { 1.0 };
+            // The stream's row clock: a row that counts takes the next
+            // number; a row of weight 0 is read at the place the next row
+            // that counts takes, and spends none.
+            b.stamp_next_on_rows(Stamp::from((counted + 1) as f64));
             counted += u64::from(w > 0.0);
-            b.stamp_next_on_rows(Stamp::from(counted as f64));
             let (p, q) = (a.step(x, &[], 1.0, w), b.step(x, &[], 1.0, w));
             assert_eq!(bits(&p), bits(&q), "{kind:?} D {d}, row {i}");
             reports += usize::from(p.pred[0].is_finite());
@@ -245,7 +248,7 @@ fn a_held_value_is_rescaled_to_each_reports_windows() {
     for (i, x) in data.iter().enumerate() {
         t += if i < 200 { S } else { 2 * S };
         m.stamp_next(Stamp::Ns(t));
-        let key = m.clock.as_ref().unwrap().key(1.0);
+        let key = m.clock.as_ref().unwrap().peek(1.0);
         let windows = m.windows_at(Some(key));
         let (c0, counts) = (m.perm_crit, m.perm_counts);
         let out = m.step(x, &[], 1.0, 1.0);

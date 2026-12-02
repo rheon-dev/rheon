@@ -65,6 +65,19 @@ model that only the new build has is listed as an addition and passes.
   window core is fed it, so its value is in no other row's target and it is
   no row of a row clock (hard rule 9). Moves: every formula target's value,
   and every output after it, on a stream with rows of weight 0.
+- **A model state is serialized by name** (PLAN 584 CC3, M22-6): named
+  msgpack, as every file the library writes, or JSON. The positional form
+  (`rmp_serde::to_vec`) is not supported: a field skipped while empty
+  slides a later one into its slot, which 31 structs could do, the clock in
+  every bank file among them. 2.0.0's own fixtures in that form still load
+  but for `deco` and `lasso`. `sgd` writes its rules as a field, `rules`.
+- **One span clock** (PLAN 584 CC2, M22-4, M22-5, P3-12): every window
+  over the clock keys a row by its own stamp, on the row clock too, where
+  a skipped row takes its row number (`isotonic`, `expectile`, `ddsketch`,
+  `krls` and `corrchange` keyed it by their own count of the rows that
+  counted); `realized` and `power_variation` read `(T − window_size, T]` at
+  the row's stamp, not the window the row before left. No 2.0.0 output
+  moves: these windows are new since.
 
 - **`kalman`'s noise estimate is the model's noise, and a weight is a
   precision at the stream's own scale** (PLAN 584 M1-2, M1-4): `σ²` is the
@@ -2056,8 +2069,8 @@ model that only the new build has is listed as an addition and passes.
 
 ### Fixed
 
-- A `kalman` state with a smoother round-trips the positional msgpack
-  encoding (PLAN 584 M1-8).
+- A `kalman` state with a smoother writes no smoother's pending row (PLAN
+  584 M1-8).
 - **`hmm`'s fixed-lag smoother reads each lagged row through the matrix it
   had**: under `tvtp_coef` its own `Π(z)`, where every step read the
   current row's and a smoothed posterior was off by up to 0.98. It anchors

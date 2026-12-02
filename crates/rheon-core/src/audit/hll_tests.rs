@@ -1100,20 +1100,23 @@ fn audit_clock_ahead_stamp_next_on_rows_and_merge_order() {
     assert!(m.predict(&[0.0], -15.0).pred[0] > 0.5);
     assert!(m.predict(&[0.0], f64::INFINITY).pred[0] > 0.5);
 
-    // Direct `clock_ahead` negative `d_clock` stays at `last_stamp` (does not step back).
-    let place = Place::default();
+    // Direct `clock_ahead` negative `d_clock` stays at the last stamp (does not step back).
+    let mut place = Place::default();
+    place.hand(Stamp::Raw(10.0, 0.0));
+    place.step(0.0);
     assert_eq!(
-        Audit::clock_ahead(&place, Some(Stamp::Raw(10.0, 0.0)), false, -5.0),
+        Audit::clock_ahead(&place, Some(Stamp::Raw(10.0, 0.0)), -5.0),
         Stamp::Raw(10.0, 0.0)
     );
 
-    // `stamp_next_on_rows` + `clock_ahead` `on_rows` (`back_by(s, -1.0)`).
+    // `stamp_next_on_rows` + `clock_ahead`: the next row on the row clock is
+    // `d_clock` rows on, as on any clock (one span clock, review 584 M22-4).
     let row_clk_cfg = hll_cfg(1, Some(8), None, Some(1.0), WindowClosed::Right, None);
     let mut on_rows = Audit::new(row_clk_cfg.clone()).unwrap();
     on_rows.stamp_next_on_rows(Stamp::Int(1, 0.0));
     on_rows.step(&[1.0], &[], 0.0, 1.0);
-    // `on_rows == true` advances by +1 to `Int(2, 0.0)`, expiring `Int(1, 0.0)` under `span = 1.0`.
-    assert_eq!(on_rows.predict(&[0.0], 0.0).pred[0], 0.0);
+    // One row on, `Int(2, 0.0)`, expires `Int(1, 0.0)` under `span = 1.0`.
+    assert_eq!(on_rows.predict(&[0.0], 1.0).pred[0], 0.0);
 
     // `merge`: `sa > sb` keeps `sa` as `merged_now` and expires `b`'s old entry;
     // `*ra |= *rb` propagates `on_rows` from either side.

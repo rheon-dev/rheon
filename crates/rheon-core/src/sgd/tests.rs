@@ -1269,7 +1269,7 @@ fn a_constrained_state_roundtrips() {
         let x = [lcg(&mut s), lcg(&mut s)];
         m1.step(&x, &[Some(x[0])], if i == 0 { 0.0 } else { 1.0 }, 1.0);
     }
-    let bytes = rmp_serde::to_vec(&m1.state()).unwrap();
+    let bytes = rmp_serde::to_vec_named(&m1.state()).unwrap();
     let mut m2 = Sgd::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
     assert_eq!(m2.cfg().constraint, m1.cfg().constraint);
     for _ in 0..60 {
@@ -1297,7 +1297,7 @@ fn state_roundtrip() {
     for (i, (x, y)) in rows[..60].iter().enumerate() {
         m1.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
     }
-    let bytes = rmp_serde::to_vec(&m1.state()).unwrap();
+    let bytes = rmp_serde::to_vec_named(&m1.state()).unwrap();
     let mut m2 = Sgd::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
     for (x, y) in &rows[60..] {
         assert_eq!(

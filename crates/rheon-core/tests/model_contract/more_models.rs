@@ -28,6 +28,10 @@ fn accessor_is_the_step<M: OnlineModel>(
         let y: Vec<Option<f64>> = (0..targets)
             .map(|j| Some(j as f64 + x[0] - 0.5 * x[1]))
             .collect();
+        // Stamped as a stream stamps it, at the clock the steps sum to: a
+        // window read at the row's own stamp reads its weight there, in the
+        // accessor as in the step (review 584, P3-12).
+        m.stamp_next(Stamp::Raw(i as f64, 0.0));
         let before = n_eff_of(&m);
         let d = if i == 0 { 0.0 } else { 1.0 };
         // A window of clock units drops, at the row's stamp, the rows that

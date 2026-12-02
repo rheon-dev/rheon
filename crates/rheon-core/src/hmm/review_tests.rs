@@ -376,13 +376,11 @@ fn the_seeding_row_raises_the_half_cap_warning() {
     assert_eq!(m.take_state_warning(), Some((m.warm_bytes(11), cap)));
 }
 
-/// HMM-5 (4), BOCPD-4 and review 584, M2-12: the compact (positional)
-/// msgpack encoding did not round-trip a state whose skipped field was not
-/// its last: `hmm` under `tied` wrote no prior and then its warm-up's place.
-/// Only a suffix is skipped now, so the prior is written as nil before the
-/// place and both encodings read the state back.
+/// HMM-5 (4) and review 584, M2-12: a state under `tied`, which writes no
+/// prior and then its warm-up's place, reads back by name to the byte (a
+/// state is serialized by name; the positional form is not supported).
 #[test]
-fn a_compact_state_with_a_skipped_middle_field_round_trips() {
+fn a_state_with_a_skipped_middle_field_round_trips_by_name() {
     let mut m = Hmm::new(HmmCfg {
         covariance: Covariance::Shared,
         warm_clock: Some(5.0),
@@ -396,15 +394,6 @@ fn a_compact_state_with_a_skipped_middle_field_round_trips() {
     let bytes = rmp_serde::to_vec_named(&m).unwrap();
     let named: Hmm = rmp_serde::from_slice(&bytes).unwrap();
     assert_eq!(rmp_serde::to_vec_named(&named).unwrap(), bytes);
-    let compact = rmp_serde::from_slice::<Hmm>(&rmp_serde::to_vec(&m).unwrap());
-    let back = compact
-        .as_ref()
-        .map(|c| rmp_serde::to_vec_named(c).unwrap());
-    assert!(
-        back.as_ref().is_ok_and(|b| *b == bytes),
-        "the compact encoding read back {:?}",
-        compact.err()
-    );
 }
 
 /// STATE-3: impossible weights, transition counts, posterior entries, or

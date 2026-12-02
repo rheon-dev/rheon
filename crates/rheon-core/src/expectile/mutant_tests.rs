@@ -259,9 +259,9 @@ fn clock_window_cap_eviction_and_over_cap_row_clock_weight() {
     evict.step(&[5.0], &[Some(10.0)], 1.0, 1.0);
     assert_eq!(evict.state_over_cap(), None);
 
-    // Once over-cap (`over.is_some()`), row-clock `stamp_next_on_rows` with `d_clock = 0.0`
-    // advances key by 1 for `weight > 0.0` (key = 5.0, expiring row 1 => `pred ≈ 10.0`)
-    // and by `d_clock = 0.0` for `weight == 0.0` (key = 4.0, retaining row 1 `y = 100.0`).
+    // Once over-cap (`over.is_some()`), a row on the row clock reads the window
+    // at its handed stamp whatever its weight (one span clock, review 584
+    // M22-5): at 5.0 row 1 has left (`pred ≈ 10.0`); at 4.0 it has not.
     m.over = Some(cap + 1);
     m.stamp_next_on_rows(Stamp::from(5.0));
     let pos = m.step(&[5.0], &[Some(10.0)], 0.0, 1.0);
@@ -273,9 +273,12 @@ fn clock_window_cap_eviction_and_over_cap_row_clock_weight() {
 
     m.stamp_next_on_rows(Stamp::from(5.0));
     let zero = m.step(&[5.0], &[Some(10.0)], 0.0, 0.0);
+    assert_eq!(zero.pred[0].to_bits(), pos.pred[0].to_bits());
+    m.stamp_next_on_rows(Stamp::from(4.0));
+    let at_4 = m.step(&[5.0], &[Some(10.0)], 0.0, 0.0);
     assert!(
-        (zero.pred[0] - 10.0).abs() > 1.0,
-        "zero weight must not advance row-clock key or trim row 1: {}",
-        zero.pred[0]
+        (at_4.pred[0] - 10.0).abs() > 1.0,
+        "at 4.0 row 1 is still in the window: {}",
+        at_4.pred[0]
     );
 }

@@ -325,7 +325,8 @@ fn exp_2_a_dead_feature_beside_a_wide_one_is_fitted() {
 /// of numbers keys it `d` units on: the two models, one stamped on the row
 /// clock and one with the same numbers, read the same bits for every `d`
 /// (51671e2e read one row on whatever `d`). And a row of weight 0 on the
-/// row clock reads as `predict` reads it, as on any clock.
+/// row clock stamped `d` rows on reads as `predict` reads it, as on any
+/// clock.
 #[test]
 fn exp_3_a_read_on_the_row_clock_keys_its_window_d_rows_on() {
     let mk = || {
@@ -353,7 +354,7 @@ fn exp_3_a_read_on_the_row_clock_keys_its_window_d_rows_on() {
     }
     for d in [1.0, 4.0] {
         let mut zero = rows_m.clone();
-        zero.stamp_next_on_rows(Stamp::from(21.0));
+        zero.stamp_next_on_rows(Stamp::from(20.0 + d));
         let got = zero.step(&x, &[Some(0.0)], d, 0.0);
         let want = rows_m.predict(&x, d);
         assert_eq!(got.pred[0].to_bits(), want.pred[0].to_bits(), "d = {d}");
@@ -591,7 +592,7 @@ fn state_3_a_weight_no_stream_writes_is_refused_on_load() {
             ("w_target", |e, v| e.w_target[0] = v),
             ("s", |e, v| e.s[0] = v),
             ("clock.carry", |e, v| e.clock.carry = v),
-            ("clock.own", |e, v| e.clock.own = v),
+            ("clock.own", |e, v| e.clock.place.set_own(v)),
             ("refit weight", |e, v| {
                 let w = e.cfg.n_features + 2;
                 e.refit[0].rows[w - 1] = v;

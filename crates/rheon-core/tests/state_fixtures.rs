@@ -2228,6 +2228,64 @@ fn the_gates_forms_and_the_quantile_scale_are_written() {
     }
 }
 
+/// The one span clock's forms (review 584, M22-4): a place handed stamps
+/// writes the last one (`last`), on a temporal clock, a number clock and
+/// the row clock; a place never handed one writes none. Its keys on the row
+/// clock are the handed stamps, so no state writes a count of the rows that
+/// counted or a row-clock flag beside its window's keys.
+#[test]
+fn the_span_clock_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    for (name, path) in [
+        (
+            "expectile_clock_window",
+            &["model", "Expectile", "clock", "place", "last"][..],
+        ),
+        (
+            "realized_clock_window",
+            &["model", "Realized", "window", "place", "last"][..],
+        ),
+        (
+            "power_variation_clock_window",
+            &["model", "PowerVariation", "window", "place", "last"][..],
+        ),
+        (
+            "dependence_window_clock",
+            &["model", "Dependence", "place", "last"][..],
+        ),
+    ] {
+        assert!(at(&decoded(name), path).is_some(), "{name}: {path:?}");
+    }
+    for (name, path) in [
+        (
+            "isotonic_clock",
+            &["model", "Isotonic", "clock", "place"][..],
+        ),
+        ("ddsketch_clock", &["model", "DdSketch", "clock"][..]),
+        ("krls_clock", &["model", "Krls", "clock"][..]),
+        (
+            "corrchange_window_clock",
+            &["model", "CorrChange", "clock"][..],
+        ),
+    ] {
+        let d = decoded(name);
+        let place = at(&d, path).unwrap_or_else(|| panic!("{name}: {path:?}"));
+        assert!(at(place, &["own"]).is_some(), "{name}: the summed clock");
+        for key in ["last", "counted", "on_rows", "read"] {
+            assert!(
+                at(place, &[key]).is_none(),
+                "{name}: {key} in an unstamped place"
+            );
+        }
+    }
+}
+
 /// `sgd`'s target-spread forms (schema 64, docs/PLAN.md task 278: D1, D2,
 /// D8, D-S): `sgd_spread`, `sgd_unstable`, `sgd_resting` and
 /// `sgd_spread_adagrad` keep each target's spread under the squared loss and
@@ -2277,9 +2335,18 @@ fn the_target_spread_forms_are_written() {
             assert_eq!(done, settled.then_some(true), "{name}: level {lv}");
         }
     }
+    // The rules a state of this build is fitted under, in a field of their
+    // own and not in the gate's place; the gate's sums only in a state saved
+    // before them (the kept sets).
     for f in frozen::ALL.iter().filter(|f| f.variant == "Sgd") {
-        let rules = at(&decoded(f.name), &["model", "Sgd", "gain"]).and_then(rmpv::Value::as_u64);
-        assert_eq!(rules, Some(1), "{}: the rules in the gate's place", f.name);
+        let d = decoded(f.name);
+        let rules = at(&d, &["model", "Sgd", "rules"]).and_then(rmpv::Value::as_u64);
+        assert_eq!(rules, Some(1), "{}: the rules field", f.name);
+        assert!(
+            at(&d, &["model", "Sgd", "gain"]).is_none(),
+            "{}: no gate's sums",
+            f.name
+        );
     }
     for name in ["sgd", "sgd_huber", "sgd_logistic"] {
         assert_eq!(
