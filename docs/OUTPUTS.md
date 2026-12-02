@@ -536,7 +536,7 @@ Under `measures=["mi", "mi_mm", "spearman", "kendall", "xi"], window_rows=50`, i
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `mi_mm_x0_y` | `f64` | Miller-Madow bias-corrected mutual information in nats between `<f>` and `<t>`, read before this row | where `mi_<f>_<t>` is, and while the active sample holds any positive weight other than 1 |
+| `mi_mm_x0_y` | `f64` | Miller-Madow bias-corrected mutual information in nats between `<f>` and `<t>`, read before this row | where `mi_<f>_<t>` is |
 | `spearman_x0_y` | `f64` | Spearman rank correlation between `<f>` and `<t>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or `<t>` is constant inside the window |
 | `kendall_x0_y` | `f64` | Kendall's tau-b rank correlation between `<f>` and `<t>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or `<t>` is constant inside the window |
 | `xi_x0_y` | `f64` | Chatterjee's xi dependence coefficient of `<t>` on `<f>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<t>` is constant inside the window |

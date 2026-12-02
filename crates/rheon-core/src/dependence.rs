@@ -24,15 +24,17 @@
 //!   or `lam`, undecayed table against one group `scale` folded at `1e-50`),
 //!   or an exact row/clock window (`window_rows` or `window_size`).
 //! - **Miller-Madow (`mi_mm`)**: finite-sample bias correction subtracted from
-//!   plug-in MI, for unit weights without decay:
+//!   plug-in MI:
 //!
 //!   ```text
-//!   MI_MM = MI - (B_xy - B_x - B_y + 1) / (2 * N)
+//!   MI_MM = MI - (B_xy - B_x - B_y + 1) / (2 * N_e),   N_e = (Σw)² / Σw²
 //!   ```
 //!
-//!   with `B_xy`, `B_x`, `B_y` the nonzero joint cells and margins. Undefined
-//!   (`NaN`) whenever any positive weight in the pair's active sample is not
-//!   `1.0`; refused beside decay.
+//!   with `B_xy`, `B_x`, `B_y` the nonzero joint cells and margins and `N_e`
+//!   Kish's size of the pair's weights (decayed, or inside the window): the
+//!   first-order bias of a weighted proportion's entropy has `Σw²/(Σw)²` where
+//!   a count has `1/N`, so at unit weights without decay `N_e` is the row
+//!   count `N` and the term is Miller and Madow's own.
 //! - **Kendall's tau-b (`kendall`)**: exact incremental pair counters
 //!   `S = n_c - n_d`, `n_0`, `n_1` (ties in `x`), `n_2` (ties in `y`) over a
 //!   row or clock window (`O(W)` per row per pair, `O(1)` read):
@@ -83,8 +85,29 @@ use ranks::{
     spearman_and_xi_from_sample,
 };
 
-/// Default number of bins per feature (and target when `target_bins` is unset).
+/// Default number of bins per feature (and target when `target_bins` is unset)
+/// where the sample the table is read from has no size known when the model
+/// is built (all history, or a window or a decay on a clock column).
 pub const DEFAULT_BINS: usize = 16;
+
+/// The default bins where the table is read from a sample of Kish's size
+/// `n_e` known when the model is built (`window_rows`, or `(1 + λ)/(1 − λ)`
+/// for a decay of `λ` a row): the largest `B` up to [`DEFAULT_BINS`], and at
+/// least 2, with `5 B² <= n_e`, Cochran's five rows a joint cell, the rule the
+/// warm-up is sized by. Plug-in MI is biased up by about `(B − 1)² / (2 n_e)`:
+/// at 16 x 16 bins a half-life of 200 rows read 0.19 nats on independent
+/// columns, a half-life of 50 read 0.67 and a window of 300 rows 0.44, where a
+/// correlation of 0.5 has 0.14; at the derived 7 and 5 bins the bias is a
+/// fifth of those (PLAN 584 M14-7). [`DEFAULT_BINS`] where `n_e` is `None`.
+pub fn default_bins(n_e: Option<f64>) -> usize {
+    let Some(n) = n_e.filter(|v| v.is_finite()) else {
+        return DEFAULT_BINS;
+    };
+    (2..=DEFAULT_BINS)
+        .rev()
+        .find(|&b| 5.0 * (b * b) as f64 <= n)
+        .unwrap_or(2)
+}
 
 /// Default warm-up rows for learning MI bin edges from `(b_x, b_y)`:
 /// `max(ceil(max(b_x, b_y) / rho^2), 5 * b_x * b_y)` with `rho = 1 / sqrt(62.5)`
@@ -468,13 +491,6 @@ impl DependenceCfg {
                  or ask for \"mi\" alone.",
             );
         }
-        if self.has_mi_mm() && decays {
-            no.refuse(
-                "dependence: \"mi_mm\" (Miller-Madow) is defined for unit weights without decay, \
-                 but half_life (or lam) decays. Leave half_life out (or set it to inf), or use \
-                 \"mi\" instead.",
-            );
-        }
 
         if self.has_mi() {
             if let Some(e) = &self.bin_edges {
@@ -596,6 +612,10 @@ pub struct Dependence {
     target_rows: Vec<u64>,
     /// Per-target count of rows in the active sample/window with positive weight `!= 1.0`.
     target_non_unit: Vec<u64>,
+    /// Per-target sum of squared weights, decayed by `λ²` or inside the
+    /// window as `target_w` is: with it, Kish's size `target_w² /
+    /// target_w2`, the count Miller-Madow's term reads.
+    target_w2: Vec<f64>,
     /// Total positive-weight rows learned so far.
     rows_learned: u64,
     /// Joint MI tables (`Some` once edges are fixed; `None` while warming up or when `!has_mi()`).
@@ -651,6 +671,7 @@ impl PartialEq for Dependence {
             && self.target_w.same_bits(&other.target_w)
             && self.target_rows == other.target_rows
             && self.target_non_unit == other.target_non_unit
+            && self.target_w2.same_bits(&other.target_w2)
             && self.rows_learned == other.rows_learned
             && self.mi_tables == other.mi_tables
             && self.mi_hold == other.mi_hold
@@ -730,6 +751,7 @@ impl Dependence {
             target_w: vec![0.0; nt],
             target_rows: vec![0; nt],
             target_non_unit: vec![0; nt],
+            target_w2: vec![0.0; nt],
             rows_learned: 0,
             mi_tables,
             mi_hold,
@@ -935,8 +957,13 @@ impl Dependence {
         out_pred.resize(n_slots, f64::NAN);
 
         let skip = now.map_or(0, |s| self.expired_count(s));
-        let (live_w_sum, live_tw, live_non_unit) =
-            self.live_weights(now, skip, &mut ms.live_tw, &mut ms.live_nu);
+        let (live_w_sum, live_tw, live_tw2, _) = self.live_weights(
+            now,
+            skip,
+            &mut ms.live_tw,
+            &mut ms.live_tw2,
+            &mut ms.live_nu,
+        );
 
         // Compute MI and MI_MM once per pair if either is requested.
         let want_mi = self.cfg.has_mi();
@@ -986,7 +1013,9 @@ impl Dependence {
                 continue;
             }
             let base_t = t * nm * k;
-            let unit_ok = !self.cfg.decays() && live_non_unit[t] == 0;
+            // Miller-Madow's count: Kish's size of the target's weights.
+            let tw2 = live_tw2[t];
+            let mm_n = (want_mi_mm && tw2 > 0.0).then(|| tw * tw / tw2);
 
             for j in 0..k {
                 // MI & MI_MM
@@ -999,7 +1028,7 @@ impl Dependence {
                     let (mi_v, mm_v) = if one_bin {
                         (f64::NAN, f64::NAN)
                     } else if skip == 0 {
-                        mt.read_pair(j, t, want_mi_mm && unit_ok, na, nb)
+                        mt.read_pair(j, t, mm_n, na, nb)
                     } else if window_emptied {
                         (f64::NAN, f64::NAN)
                     } else if let Some(vr) = &self.val_ring {
@@ -1013,7 +1042,7 @@ impl Dependence {
                             skip,
                             j,
                             t,
-                            want_mi_mm && unit_ok,
+                            mm_n,
                             &mut scratch,
                         );
                         *na = scratch.na;
@@ -1030,20 +1059,20 @@ impl Dependence {
                             skip,
                             j,
                             t,
-                            want_mi_mm && unit_ok,
+                            mm_n,
                             &mut scratch,
                         );
                         *na = scratch.na;
                         *nb = scratch.nb;
                         res
                     } else {
-                        mt.read_pair(j, t, want_mi_mm && unit_ok, na, nb)
+                        mt.read_pair(j, t, mm_n, na, nb)
                     };
                     if let Some(m_i) = mi_idx {
                         out_pred[base_t + m_i * k + j] = mi_v;
                     }
                     if let Some(m_i) = mi_mm_idx {
-                        out_pred[base_t + m_i * k + j] = if unit_ok { mm_v } else { f64::NAN };
+                        out_pred[base_t + m_i * k + j] = mm_v;
                     }
                 }
 
@@ -1115,8 +1144,9 @@ impl Dependence {
         now: Option<Stamp>,
         skip: usize,
         tw_buf: &'a mut Vec<f64>,
+        tw2_buf: &'a mut Vec<f64>,
         nu_buf: &'a mut Vec<u64>,
-    ) -> (f64, &'a [f64], &'a [u64]) {
+    ) -> (f64, &'a [f64], &'a [f64], &'a [u64]) {
         if let Some(h) = &self.mi_hold
             && self.val_ring.is_none()
             && self.cfg.windowed()
@@ -1125,6 +1155,8 @@ impl Dependence {
             let mut w_sum = 0.0;
             tw_buf.clear();
             tw_buf.resize(nt, 0.0);
+            tw2_buf.clear();
+            tw2_buf.resize(nt, 0.0);
             nu_buf.clear();
             nu_buf.resize(nt, 0);
             let start = match self.cfg.window_rows {
@@ -1144,16 +1176,18 @@ impl Dependence {
                 for t in 0..nt {
                     if h.ys[r * nt + t].is_finite() {
                         tw_buf[t] += w;
+                        tw2_buf[t] += w * w;
                         nu_buf[t] += non_unit;
                     }
                 }
             }
-            return (w_sum, tw_buf.as_slice(), nu_buf.as_slice());
+            return (w_sum, tw_buf.as_slice(), tw2_buf.as_slice(), nu_buf.as_slice());
         }
         if skip == 0 {
             return (
                 self.w_sum,
                 self.target_w.as_slice(),
+                self.target_w2.as_slice(),
                 self.target_non_unit.as_slice(),
             );
         }
@@ -1161,6 +1195,8 @@ impl Dependence {
         let mut w_sum = 0.0;
         tw_buf.clear();
         tw_buf.resize(nt, 0.0);
+        tw2_buf.clear();
+        tw2_buf.resize(nt, 0.0);
         nu_buf.clear();
         nu_buf.resize(nt, 0);
         if let Some(vr) = &self.val_ring {
@@ -1171,6 +1207,7 @@ impl Dependence {
                 for t in 0..nt {
                     if vr.ys[r * nt + t].is_finite() {
                         tw_buf[t] += w;
+                        tw2_buf[t] += w * w;
                         nu_buf[t] += non_unit;
                     }
                 }
@@ -1183,12 +1220,13 @@ impl Dependence {
                 for t in 0..nt {
                     if br.yb[r * nt + t] != DEPENDENCE_NO_BIN {
                         tw_buf[t] += w;
+                        tw2_buf[t] += w * w;
                         nu_buf[t] += non_unit;
                     }
                 }
             }
         }
-        (w_sum, tw_buf.as_slice(), nu_buf.as_slice())
+        (w_sum, tw_buf.as_slice(), tw2_buf.as_slice(), nu_buf.as_slice())
     }
 
     /// Recompute `w_sum`, `target_w`, `target_rows`, `target_non_unit` for an
@@ -1204,6 +1242,7 @@ impl Dependence {
         let nt = self.cfg.n_targets;
         self.w_sum = 0.0;
         self.target_w.fill(0.0);
+        self.target_w2.fill(0.0);
         self.target_rows.fill(0);
         self.target_non_unit.fill(0);
         let start = match self.cfg.window_rows {
@@ -1223,6 +1262,7 @@ impl Dependence {
             for t in 0..nt {
                 if h.ys[r * nt + t].is_finite() {
                     self.target_w[t] += w;
+                    self.target_w2[t] += w * w;
                     self.target_rows[t] += 1;
                     self.target_non_unit[t] += non_unit;
                 }
@@ -1402,6 +1442,27 @@ impl Dependence {
         self.rank_scratch.evict_y = evict_y;
     }
 
+    /// Target `t`'s sum of squared weights over the active ring, the
+    /// resum on cancellation.
+    fn ring_target_w2(&self, t: usize, from_val_ring: bool) -> f64 {
+        let nt = self.cfg.n_targets;
+        if from_val_ring {
+            self.val_ring.as_ref().map_or(0.0, |vr| {
+                (0..vr.len)
+                    .filter(|&r| vr.ys[r * nt + t].is_finite())
+                    .map(|r| vr.ws[r] * vr.ws[r])
+                    .sum()
+            })
+        } else {
+            self.bin_ring.as_ref().map_or(0.0, |br| {
+                (0..br.len)
+                    .filter(|&r| br.yb[r * nt + t] != DEPENDENCE_NO_BIN)
+                    .map(|r| br.ws[r] * br.ws[r])
+                    .sum()
+            })
+        }
+    }
+
     /// Subtract an evicted row's weight from `w_sum`, `target_w`, `target_rows`,
     /// `target_non_unit`, resumming from the active ring on large cancellation.
     fn evict_weights(&mut self, w_old: f64, y_row: &[f64], from_val_ring: bool) {
@@ -1411,6 +1472,7 @@ impl Dependence {
         if empty {
             self.w_sum = 0.0;
             self.target_w.fill(0.0);
+            self.target_w2.fill(0.0);
             self.target_rows.fill(0);
             self.target_non_unit.fill(0);
             return;
@@ -1437,8 +1499,16 @@ impl Dependence {
             self.target_non_unit[t] = self.target_non_unit[t].saturating_sub(non_unit);
             if self.target_rows[t] == 0 {
                 self.target_w[t] = 0.0;
+                self.target_w2[t] = 0.0;
                 continue;
             }
+            let w2_old = w_old * w_old;
+            let tr2 = self.target_w2[t] - w2_old;
+            self.target_w2[t] = if !tr2.is_finite() || tr2 <= 0.0 || w2_old > 1e8 * tr2 {
+                self.ring_target_w2(t, from_val_ring)
+            } else {
+                tr2
+            };
             let tr = self.target_w[t] - w_old;
             if !tr.is_finite() || tr <= 0.0 || w_old > 1e8 * tr {
                 self.target_w[t] = if from_val_ring {
@@ -1626,6 +1696,7 @@ impl Dependence {
                 let mut br = BinRing::new(k, nt, cap_rows, clock_win);
                 self.w_sum = 0.0;
                 self.target_w.fill(0.0);
+                self.target_w2.fill(0.0);
                 self.target_rows.fill(0);
                 self.target_non_unit.fill(0);
 
@@ -1650,6 +1721,7 @@ impl Dependence {
                     for (t, &yt) in y_slice.iter().enumerate().take(nt) {
                         if yt.is_finite() {
                             self.target_w[t] += w;
+                            self.target_w2[t] += w * w;
                             self.target_rows[t] += 1;
                             self.target_non_unit[t] += nu;
                         }
@@ -1673,7 +1745,9 @@ impl Dependence {
             || self.target_w.len() != nt
             || self.target_rows.len() != nt
             || self.target_non_unit.len() != nt
+            || self.target_w2.len() != nt
             || !self.target_w.iter().all(|w| w.is_finite() && *w >= 0.0)
+            || !self.target_w2.iter().all(|w| w.is_finite() && *w >= 0.0)
         {
             return false;
         }
@@ -1848,6 +1922,12 @@ impl Dependence {
                         *tw = 0.0;
                     }
                 }
+                for tw2 in &mut self.target_w2 {
+                    *tw2 *= lam * lam;
+                    if *tw2 < f64::MIN_POSITIVE {
+                        *tw2 = 0.0;
+                    }
+                }
                 if let Some(mt) = self.mi_tables.as_mut() {
                     mt.decay(lam);
                 }
@@ -1911,6 +1991,12 @@ impl Dependence {
                     *tw = 0.0;
                 }
             }
+            for tw2 in &mut self.target_w2 {
+                *tw2 *= f * f;
+                if *tw2 < f64::MIN_POSITIVE {
+                    *tw2 = 0.0;
+                }
+            }
             if let Some(mt) = self.mi_tables.as_mut() {
                 mt.decay(f);
             }
@@ -1928,6 +2014,7 @@ impl Dependence {
         for t in 0..nt {
             if self.y_buf[t].is_finite() {
                 self.target_w[t] += weight;
+                self.target_w2[t] += weight * weight;
                 if self.cfg.windowed() {
                     self.target_rows[t] += 1;
                 }
@@ -2162,8 +2249,8 @@ impl OnlineModel for Dependence {
         if !(self.mi_hold.is_some() && self.val_ring.is_none() && self.cfg.windowed()) {
             out.extend_from_slice(&self.target_w);
         } else {
-            let mut nu = Vec::new();
-            let _ = self.live_weights(None, 0, out, &mut nu);
+            let (mut w2, mut nu) = (Vec::new(), Vec::new());
+            let _ = self.live_weights(None, 0, out, &mut w2, &mut nu);
         }
         true
     }

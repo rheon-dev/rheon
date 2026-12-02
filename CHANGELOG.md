@@ -1701,6 +1701,17 @@ model that only the new build has is listed as an addition and passes.
   `corrchange.crit`, `corrchange.since_change`, `corrchange.n_flagged`,
   `deco.rho`; `ar.pred`, `vector_ar.pred` (withheld by the gate);
   `sarima.pred` (later starts); a thinned `spectral` window's fields.
+  B2b: `sarima` with features, a null target and a zero-weight row are
+  the same slot (an unobserved slot owes `beta` `dẑ/dbeta`, not its
+  features); a start whose `par ± 2 se` reaches the unit circle is
+  `on_bound` (a unit root: difference, or add a constant). `holt`'s fixed
+  forms' level and trend gains are weighted means (rows sharing a clock
+  count). `dependence`: `mi_mm` reads Kish's size (any weights, decay);
+  default `bins` fit `window_rows` or a row-clock decay (`5B² ≤ N`).
+  `corrchange`: a bandwidth past a span's rows reads no verdict. Moves:
+  `sarima.pred`/`coef` with features and missing slots; fixed-form
+  `holt.pred` off unit steps or weights; `dependence.mi`/`mi_mm` at default
+  bins under a window or decay; `corrchange.flag` (null) there.
 
 - **The incomplete beta and gamma functions in the deep tail** (PLAN 558).
   `betainc`, `gammainc` and `gammaincc` now compute with the core's own

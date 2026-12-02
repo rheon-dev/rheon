@@ -13,14 +13,14 @@ fn plain_mi_and_mm(xs: &[f64], ys: &[f64], ws: &[f64], xe: &[f64], ye: &[f64]) -
     let bx = xe.len() + 1;
     let by = ye.len() + 1;
     let mut c = vec![0.0; bx * by];
-    let mut all_unit = true;
+    // Kish's size of the weights, the count Miller-Madow's term reads
+    // (PLAN 584 M14-8): the row count at unit weights.
+    let mut w2 = 0.0;
     for ((&x, &y), &w) in xs.iter().zip(ys).zip(ws) {
         if !(w > 0.0 && x.is_finite() && y.is_finite()) {
             continue;
         }
-        if w != 1.0 {
-            all_unit = false;
-        }
+        w2 += w * w;
         let a = xe.partition_point(|e| *e <= x);
         let b = ye.partition_point(|e| *e <= y);
         c[a * by + b] += w;
@@ -57,11 +57,8 @@ fn plain_mi_and_mm(xs: &[f64], ys: &[f64], ws: &[f64], xe: &[f64], ye: &[f64]) -
     let b_xy = c.iter().filter(|&&v| v > 0.0).count() as i64;
     let b_x = na.iter().filter(|&&v| v > 0.0).count() as i64;
     let b_y = nb.iter().filter(|&&v| v > 0.0).count() as i64;
-    let mm = if all_unit {
-        mi - (b_xy - b_x - b_y + 1) as f64 / (2.0 * n)
-    } else {
-        f64::NAN
-    };
+    let n_e = n * n / w2;
+    let mm = mi - (b_xy - b_x - b_y + 1) as f64 / (2.0 * n_e);
     (mi, mm)
 }
 
@@ -189,7 +186,8 @@ fn cfg_validation_refuses_every_invalid_combination() {
         .is_err()
     );
 
-    // Decay incompatibilities
+    // Decay incompatibilities (Miller-Madow reads Kish's size under a
+    // decay, PLAN 584 M14-8: accepted).
     assert!(
         DependenceCfg {
             measures: vec![DependenceMeasure::MiMm],
@@ -197,7 +195,7 @@ fn cfg_validation_refuses_every_invalid_combination() {
             ..base.clone()
         }
         .validate()
-        .is_err()
+        .is_ok()
     );
     assert!(
         DependenceCfg {
@@ -511,8 +509,9 @@ fn decayed_mi_matches_longhand_across_scale_folds() {
         let w = 0.2 + 1.8 * (0.5 * (lcg(&mut seed) + 1.0));
         let step = m.step(&[x], &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, w);
         if i > 0 {
-            let (mut na, mut nb) = (Vec::new(), Vec::new());
-            let (ref_mi, _) = mi::mi_from_slice(&longhand, bx, by, false, &mut na, &mut nb);
+            // The definition over the decayed table, `H(X) + H(Y) − H(X, Y)`
+            // (PLAN 584 M14-16), not the read's own `mi_from_slice`.
+            let ref_mi = entropy_mi(&longhand, bx, by);
             max_gap = max_gap.max((step.pred[0] - ref_mi).abs());
             for v in &mut longhand {
                 *v *= lam;
@@ -526,7 +525,7 @@ fn decayed_mi_matches_longhand_across_scale_folds() {
 }
 
 #[test]
-fn windowed_mi_recovers_from_1e100_weight_and_gates_mm_on_fractional_weights() {
+fn windowed_mi_recovers_from_1e100_weight_and_reads_mm_at_kish_size() {
     let xe = vec![-0.3, 0.3];
     let ye = vec![-0.3, 0.3];
     let mut m = Dependence::new(DependenceCfg {
@@ -562,18 +561,11 @@ fn windowed_mi_recovers_from_1e100_weight_and_gates_mm_on_fractional_weights() {
                 "row {i}: mi {} vs {ref_mi}",
                 step.pred[0]
             );
-            if ref_mm.is_nan() {
-                assert!(
-                    step.pred[1].is_nan(),
-                    "row {i}: expected NaN mi_mm under non-unit weight"
-                );
-            } else {
-                assert!(
-                    (step.pred[1] - ref_mm).abs() < 1e-12,
-                    "row {i}: mm {} vs {ref_mm}",
-                    step.pred[1]
-                );
-            }
+            assert!(
+                (step.pred[1] - ref_mm).abs() < 1e-12 * (1.0 + ref_mm.abs()),
+                "row {i}: mm {} vs {ref_mm}",
+                step.pred[1]
+            );
         }
         xs.push(x);
         ys.push(y);
@@ -658,8 +650,17 @@ fn incremental_kendall_spearman_and_xi_match_brute_force_with_ties_and_missing_t
                         "row {i} ({j},{t}): {got_xi} vs {ref_xi}"
                     );
                 }
-                if sx.len() >= 2 && got_sp.is_finite() {
-                    assert!((-1.0..=1.0).contains(&got_sp));
+                // Spearman by its definition: Pearson's correlation of the
+                // midranks, written out (PLAN 584 M14-16), not the read's
+                // sort-and-sum.
+                let ref_sp = midrank_pearson(&sx, &sy);
+                if ref_sp.is_nan() {
+                    assert!(got_sp.is_nan(), "row {i} ({j},{t}) sp {got_sp}");
+                } else {
+                    assert!(
+                        (got_sp - ref_sp).abs() < 1e-12,
+                        "row {i} ({j},{t}): {got_sp} vs {ref_sp}"
+                    );
                 }
             }
         }
@@ -1172,4 +1173,105 @@ fn a_throttled_rank_is_read_again_as_its_sample_grows() {
 #[test]
 fn the_struct_is_counted_by_a_constant_that_holds_it() {
     assert!(std::mem::size_of::<Dependence>() as u64 <= STRUCT_BYTES);
+}
+
+/// PLAN 584 M14-8. Miller-Madow under a decay reads Kish's size of the
+/// decayed weights: on independent columns at a half-life of 200 and 8 x 8
+/// bins the plug-in reads well above 0 and the corrected value near it,
+/// against the definition written out over the decayed table.
+#[test]
+fn miller_madow_under_a_decay_reads_kish_size() {
+    let xe: Vec<f64> = (1..8).map(|i| -1.0 + 0.25 * i as f64).collect();
+    let mut m = Dependence::new(DependenceCfg {
+        measures: vec![DependenceMeasure::Mi, DependenceMeasure::MiMm],
+        bin_edges: Some(vec![xe.clone()]),
+        target_bin_edges: Some(vec![xe.clone()]),
+        decay: Decay::Halflife(200.0),
+        ..Default::default()
+    })
+    .unwrap();
+    let lam = 0.5f64.powf(1.0 / 200.0);
+    let mut s = 21u64;
+    let (mut xs, mut ys, mut ws) = (Vec::new(), Vec::new(), Vec::new());
+    let mut last = Step::default();
+    for _ in 0..3000 {
+        let (x, y) = (lcg(&mut s), lcg(&mut s));
+        last = m.step(&[x], &[Some(y)], 1.0, 1.0);
+        for w in &mut ws {
+            *w *= lam;
+        }
+        xs.push(x);
+        ys.push(y);
+        ws.push(1.0);
+    }
+    // The row read last is before the last row's update: the table of every
+    // row but the last, decayed to it.
+    let n = ws.len() - 1;
+    let wts: Vec<f64> = ws[..n].iter().map(|w| w / lam).collect();
+    let (mi, mm) = plain_mi_and_mm(&xs[..n], &ys[..n], &wts, &xe, &xe);
+    assert!((last.pred[0] - mi).abs() < 1e-9, "{} {mi}", last.pred[0]);
+    assert!((last.pred[1] - mm).abs() < 1e-9, "{} {mm}", last.pred[1]);
+    assert!(mi > 0.05 && mm.abs() < 0.03, "plug-in {mi}, corrected {mm}");
+}
+
+/// PLAN 584 M14-7. The default bins fit the sample: five rows a joint cell,
+/// the largest `B <= 16` with `5 B² <= N_e`, both sides of the edges.
+#[test]
+fn the_default_bins_fit_the_sample() {
+    assert_eq!(default_bins(None), DEFAULT_BINS);
+    assert_eq!(default_bins(Some(f64::INFINITY)), DEFAULT_BINS);
+    assert_eq!(default_bins(Some(300.0)), 7);
+    assert_eq!(default_bins(Some(245.0)), 7);
+    assert_eq!(default_bins(Some(244.9)), 6);
+    assert_eq!(default_bins(Some(1280.0)), 16);
+    assert_eq!(default_bins(Some(1279.0)), 15);
+    assert_eq!(default_bins(Some(3.0)), 2);
+    let lam = 0.5f64.powf(1.0 / 50.0);
+    assert_eq!(default_bins(Some((1.0 + lam) / (1.0 - lam))), 5);
+}
+
+/// Midranks of `v`, ties at their mean rank, by counting: `1 + #below +
+/// (#equal - 1)/2`.
+fn midranks(v: &[f64]) -> Vec<f64> {
+    v.iter()
+        .map(|a| {
+            let below = v.iter().filter(|b| *b < a).count() as f64;
+            let equal = v.iter().filter(|b| *b == a).count() as f64;
+            1.0 + below + (equal - 1.0) / 2.0
+        })
+        .collect()
+}
+
+/// Spearman's rho as Pearson's correlation of the midranks; NaN where
+/// either has no spread.
+fn midrank_pearson(x: &[f64], y: &[f64]) -> f64 {
+    if x.len() < 2 {
+        return f64::NAN;
+    }
+    let (rx, ry) = (midranks(x), midranks(y));
+    let n = rx.len() as f64;
+    let (mx, my) = (rx.iter().sum::<f64>() / n, ry.iter().sum::<f64>() / n);
+    let (mut sxy, mut sxx, mut syy) = (0.0, 0.0, 0.0);
+    for (a, b) in rx.iter().zip(&ry) {
+        sxy += (a - mx) * (b - my);
+        sxx += (a - mx) * (a - mx);
+        syy += (b - my) * (b - my);
+    }
+    if sxx <= 0.0 || syy <= 0.0 {
+        return f64::NAN;
+    }
+    sxy / (sxx * syy).sqrt()
+}
+
+/// MI of a weighted `bx x by` table by its entropies, `H(X) + H(Y) −
+/// H(X, Y)`, each `−Σ p ln p`.
+fn entropy_mi(cells: &[f64], bx: usize, by: usize) -> f64 {
+    let n: f64 = cells.iter().sum();
+    let h = |v: &mut dyn Iterator<Item = f64>| -> f64 {
+        v.filter(|w| *w > 0.0).map(|w| -(w / n) * (w / n).ln()).sum()
+    };
+    let hx = h(&mut (0..bx).map(|a| cells[a * by..(a + 1) * by].iter().sum::<f64>()));
+    let hy = h(&mut (0..by).map(|b| (0..bx).map(|a| cells[a * by + b]).sum::<f64>()));
+    let hxy = h(&mut cells.iter().copied());
+    (hx + hy - hxy).max(0.0)
 }

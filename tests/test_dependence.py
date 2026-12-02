@@ -67,12 +67,12 @@ def _plain_mi_mm(
     bx = len(x_edges) + 1
     by = len(y_edges) + 1
     table = np.zeros((bx, by), dtype=np.float64)
-    all_unit = True
+    # Kish's size of the weights, Miller-Madow's count (PLAN 584 M14-8).
+    w2 = 0.0
     for x, y, w in zip(xs, ys, ws, strict=True):
         if w <= 0.0 or not (math.isfinite(x) and math.isfinite(y)):
             continue
-        if w != 1.0:
-            all_unit = False
+        w2 += w * w
         table[_bin_index(x_edges, x), _bin_index(y_edges, y)] += w
     n = float(table.sum())
     if n <= 0.0:
@@ -90,11 +90,9 @@ def _plain_mi_mm(
                 b_xy += 1
                 mi_sum += w_ab * math.log((w_ab / float(na[a])) * (n / float(nb[b])))
     mi = max(0.0, mi_sum / n)
-    if not all_unit:
-        return mi, math.nan
     b_x = int(np.count_nonzero(na > 0.0))
     b_y = int(np.count_nonzero(nb > 0.0))
-    mi_mm = mi - (b_xy - b_x - b_y + 1) / (2.0 * n)
+    mi_mm = mi - (b_xy - b_x - b_y + 1) / (2.0 * (n * n / w2))
     return mi, mi_mm
 
 
@@ -331,34 +329,35 @@ def test_windowed_ranks_match_scipy_with_ties_and_missing_targets():
                         assert abs(got_xi - sc_xi) < 1e-14
 
 
-def test_miller_madow_null_under_non_unit_weight_and_recovers_after_window():
+def test_miller_madow_reads_kish_size_under_weights_and_a_window():
+    """PLAN 584 M14-8: Miller-Madow's count is Kish's size of the window's
+    weights, so a row of weight 0.5 in the window moves the correction by its
+    share and nothing is null; held to the definition on each row's window."""
     rng = np.random.default_rng(404)
     n = 45
     x = rng.standard_normal(n)
     y = x + 0.2 * rng.standard_normal(n)
     w = [0.5 if i == 10 else 1.0 for i in range(n)]
-    edges = [[-1.0, 0.0, 1.0]]
+    edges = [-1.0, 0.0, 1.0]
 
     spec = rp.spec.dependence(
         "dep",
         targets=["y"],
         features=["x"],
         measures=["mi", "mi_mm"],
-        bin_edges=edges,
-        target_bin_edges=edges,
+        bin_edges=[edges],
+        target_bin_edges=[edges],
         window_rows=12,
         weight="w",
     )
     out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"x": x, "y": y, "w": w})).unnest("dep")
-    # Before row 10 is learned (rows 1..=10): unit weights -> mi_mm finite.
-    assert out["mi_mm_x_y"][10] is not None
-    # Rows 11..=22: row 10 (weight 0.5) is in the 12-row window -> mi_mm null, mi finite.
-    for r in range(11, 23):
-        assert out["mi_x_y"][r] is not None
-        assert out["mi_mm_x_y"][r] is None
-    # Row 23+: row 10 has exited -> unit weights restored -> mi_mm finite again.
-    for r in range(23, n):
-        assert out["mi_mm_x_y"][r] is not None
+    for r in range(2, n):
+        lo = max(0, r - 12)
+        ref_mi, ref_mm = _plain_mi_mm(
+            x[lo:r].tolist(), y[lo:r].tolist(), w[lo:r], edges, edges
+        )
+        assert abs(out["mi_x_y"][r] - ref_mi) < 1e-12
+        assert abs(out["mi_mm_x_y"][r] - ref_mm) < 1e-12, r
 
 
 # ---------------------------------------------------------------------------
@@ -628,8 +627,6 @@ def test_dependence_spec_refusals():
         rp.spec.dependence("d", **base, measures=["spearman"])
     with pytest.raises(ValueError, match="decay"):
         rp.spec.dependence("d", **base, measures=["mi"], window_rows=50, half_life=20.0)
-    with pytest.raises(ValueError, match="mi_mm"):
-        rp.spec.dependence("d", **base, measures=["mi_mm"], half_life=20.0)
     with pytest.raises(ValueError, match="both"):
         rp.spec.dependence("d", **base, window_rows=20, window_size=20.0)
     with pytest.raises(ValueError, match="closed"):

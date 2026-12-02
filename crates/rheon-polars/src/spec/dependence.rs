@@ -197,7 +197,21 @@ pub fn dependence_cfg(
         }
     };
 
-    let bins = d.bins.unwrap_or(rheon_core::DEPENDENCE_DEFAULT_BINS);
+    // The default bins fit the sample the table is read from, where its size
+    // is known when the spec is built: `window_rows`, or a decay on the row
+    // clock, `(1 + λ)/(1 − λ)` rows (`rheon_core::dependence_default_bins`).
+    let n_e = match (d.window_rows, spec.clock.is_none(), &decay) {
+        (Some(w), _, _) => Some(w as f64),
+        (None, true, rheon_core::Decay::Halflife(h)) if h.is_finite() => {
+            let lam = 0.5f64.powf(1.0 / h);
+            Some((1.0 + lam) / (1.0 - lam))
+        }
+        (None, true, rheon_core::Decay::Lam(lam)) if *lam < 1.0 => Some((1.0 + lam) / (1.0 - lam)),
+        _ => None,
+    };
+    let bins = d
+        .bins
+        .unwrap_or_else(|| rheon_core::dependence_default_bins(n_e));
     let target_bins = d.target_bins.unwrap_or(bins);
 
     let cfg = rheon_core::DependenceCfg {

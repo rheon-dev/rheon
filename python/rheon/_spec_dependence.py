@@ -106,7 +106,7 @@ def dependence(
     ``weight``, are in :mod:`rheon.spec`. ``half_life`` or ``lam`` decays the
     mutual-information tables; unset, every row counts alike (or inside the
     window, when ``window_rows`` or ``window_size`` is set). Finite decay is
-    mutually exclusive with windows, with ``"mi_mm"``, and with rank measures.
+    mutually exclusive with windows and with rank measures.
     A row of weight 0 counts in no clock, no window, and no warm-up; a row
     whose target is null adds nothing to that target's pairs.
 
@@ -116,14 +116,24 @@ def dependence(
         Columns paired with every column of ``targets``.
     ``measures``
         Non-empty subset of ``"mi"`` (plug-in binned mutual information in
-        nats), ``"mi_mm"`` (Miller-Madow bias-corrected MI, unit weights and
-        no decay), ``"spearman"`` (windowed Spearman rank correlation),
+        nats), ``"mi_mm"`` (Miller-Madow bias-corrected MI: its term
+        ``(B_xy - B_x - B_y + 1) / (2 N_e)`` reads Kish's size of the weights,
+        ``N_e = (Σw)² / Σw²``, decayed or inside the window, the row count at
+        unit weights without decay), ``"spearman"`` (windowed Spearman rank correlation),
         ``"kendall"`` (windowed Kendall's tau-b), and ``"xi"`` (windowed
         Chatterjee's xi). Unset defaults to ``["mi"]``.
     ``bins``, ``target_bins``
         Number of bins for each feature and each target when ``"mi"`` or
-        ``"mi_mm"`` is active (from 2 to 65,534). Unset, ``bins`` defaults to 16
-        and ``target_bins`` defaults to ``bins``. Refused beside ``bin_edges``
+        ``"mi_mm"`` is active (from 2 to 65,534). Unset, ``bins`` fits the
+        sample the table is read from where its size ``N`` is known when the
+        spec is built (``window_rows``, or ``(1 + lam) / (1 - lam)`` rows for
+        a decay on the row clock): the largest ``B`` up to 16 with ``5 B² <=
+        N``, five rows a joint cell, so 7 at a window of 300 rows and 5 at a
+        half-life of 50. Plug-in MI is biased up by about ``(B - 1)² / (2 N)``:
+        at 16 bins a half-life of 50 read 0.67 nats on independent columns,
+        where a correlation of 0.7 has 0.34. Elsewhere (all history, or a
+        window or a decay on a clock column) 16. ``target_bins`` defaults to
+        ``bins``. Refused beside ``bin_edges``
         or ``target_bin_edges``, or when neither MI measure is active.
     ``bin_rule``
         How interior bin edges are learned from the warm-up sample:
@@ -187,7 +197,7 @@ def dependence(
         warming up, before enough observations exist, when a column is constant
         in the window (for MI, a column whose warm-up placed no bin edge, being
         null or constant on its rows, reads null for good rather than an MI of
-        0), or when ``mi_mm`` sees any non-unit positive weight. The rank
+        0). The rank
         measures count rows and do not read the ``weight`` column, while
         ``weight_sum`` and the gate beside them sum it.
     ``weight_sum``

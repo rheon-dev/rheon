@@ -549,7 +549,7 @@ ALSO_NULL: dict[str, str] = {
         "or `bin_warm_span`), and before `<t>` has any positive-weight row"
     ),
     "mi_mm_<f>_<t>": (
-        "where `mi_<f>_<t>` is, and while the active sample holds any positive weight other than 1"
+        "where `mi_<f>_<t>` is"
     ),
     "spearman_<f>_<t>": (
         "while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or "

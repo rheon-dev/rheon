@@ -5528,10 +5528,12 @@ across wide feature sets.
   pair. Supports all history (`half_life=inf`), exponential decay (`half_life`
   or `lam`), or an exact window (`window_rows` or `window_size`).
 - **`"mi_mm"`**: Miller-Madow bias-corrected mutual information in nats,
-  subtracting `(B_xy − B_x − B_y + 1) / (2 N)` for non-empty cells and
-  marginals. Requires unit weights and no decay; returns null on any active
-  sample that contains a positive weight other than 1, and recovers once all
-  non-unit rows leave a window.
+  subtracting `(B_xy − B_x − B_y + 1) / (2 N_e)` for non-empty cells and
+  marginals, `N_e = (Σw)²/Σw²` Kish's size of the pair's weights, decayed or
+  inside the window: a weighted proportion's variance has `Σw²/(Σw)²` where a
+  count has `1/N`, so this is the first-order bias at any weights and under a
+  decay, and Miller and Madow's own term (`N_e = N`) at unit weights without
+  one.
 - **`"spearman"`, `"kendall"`, `"xi"`**: exact rank correlations over a window
   of positive-weight rows (`window_rows`) or of the clock (`window_size`, with
   `closed="right"` or `"both"`). Rank measures require a window and are refused

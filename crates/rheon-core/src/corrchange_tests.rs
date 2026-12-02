@@ -4291,3 +4291,139 @@ fn a_bandwidth_past_the_spans_rows_reads_no_verdict() {
         assert_eq!(p.stat.is_finite(), tested, "{t} rows at bandwidth {bw}: {}", p.stat);
     }
 }
+
+/// Three columns over a span of `t` rows: `(0, 1)` from correlation 0 to
+/// 0.9 at mid-span, `(0, 2)` from 0 to `mid`, the scales steady.
+fn three_columns(t: usize, mid: f64, seed: u64) -> Vec<Vec<f64>> {
+    let mut n = Normals::new(seed);
+    (0..t)
+        .map(|i| {
+            let late = i >= t / 2;
+            let (a, b, c) = (n.normal(), n.normal(), n.normal());
+            let r1: f64 = if late { 0.9 } else { 0.0 };
+            let r2: f64 = if late { mid } else { 0.0 };
+            vec![a, r1 * a + (1.0 - r1 * r1).sqrt() * b, r2 * a + (1.0 - r2 * r2).sqrt() * c]
+        })
+        .collect()
+}
+
+/// The level at which a rank's critical value, `q(alpha / m_r) − shift`,
+/// equals `stat`: by bisection on `ln alpha`, the quantile falling in it.
+fn alpha_at(stat: f64, m_r: f64, t: usize) -> f64 {
+    let shift = GRID_SHIFT / (t as f64).sqrt();
+    let (mut lo, mut hi) = (1e-12f64.ln(), 0.999f64.ln());
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if kolmogorov_quantile(mid.exp() / m_r) - shift > stat {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (0.5 * (lo + hi)).exp()
+}
+
+/// The span's last read: `(flag, n_flagged)`.
+fn monitor_last(rows: &[Vec<f64>], alpha: f64, adjust: &str) -> (f64, f64) {
+    let mut m = CorrChange::new(CorrChangeCfg {
+        span_rows: rows.len(),
+        alpha,
+        alpha_adjust: adjust.into(),
+        emit_n_flagged: true,
+        ..cfg(3, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let mut last = Vec::new();
+    for r in rows {
+        last = m.step(r, &[], 1.0, 1.0).pred;
+    }
+    (last[2], last[5])
+}
+
+/// PLAN 584 M15-15. Holm past its first step, both sides: with three
+/// pairs, the first over `α/3`'s critical value and the second between
+/// `α/3`'s and `α/2`'s, `n_flagged` is 2 at a level whose `α/2` value is
+/// just under the second's statistic and 1 just over it; Bonferroni counts
+/// 1 at both. The third pair, steady, is under every value.
+#[test]
+fn holm_steps_down_past_its_first_pair_on_both_sides() {
+    let t = 200;
+    let rows = three_columns(t, 0.45, 31);
+    let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+    let probe = CorrChange::new(CorrChangeCfg {
+        span_rows: t,
+        ..cfg(3, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let s01 = probe.monitor_pair(&refs, 0, 1, &mut Vec::new());
+    let s02 = probe.monitor_pair(&refs, 0, 2, &mut Vec::new());
+    let s12 = probe.monitor_pair(&refs, 1, 2, &mut Vec::new());
+    assert!(s01.stat > s02.stat && s02.stat > s12.stat, "{s01:?} {s02:?} {s12:?}");
+    let at = alpha_at(s02.stat, 2.0, t);
+    let (above, below) = (at * 1.02, at / 1.02);
+    // The first pair passes `α/3` at both, the second passes `α/3`'s at neither.
+    let shift = GRID_SHIFT / (t as f64).sqrt();
+    for a in [above, below] {
+        assert!(kolmogorov_quantile(a / 3.0) - shift < s01.stat, "first pair at {a}");
+        assert!(kolmogorov_quantile(a / 3.0) - shift > s02.stat, "second pair at {a}");
+        assert!(s01.ratio < kolmogorov_quantile(a / 3.0) - shift, "a steady ratio");
+    }
+    assert_eq!(monitor_last(&rows, above, "holm"), (1.0, 2.0));
+    assert_eq!(monitor_last(&rows, below, "holm"), (1.0, 1.0));
+    assert_eq!(monitor_last(&rows, above, "bonferroni"), (1.0, 1.0));
+}
+
+/// PLAN 584 M15-15. The scale-ratio check, both sides, beside a pair that
+/// flags: a pair whose ratio CUSUM passes the critical value is held (its
+/// flag withheld) and not counted, while another pair's flag stands; with
+/// every pair over the value held, the flag and the count are null.
+#[test]
+fn a_held_pair_is_not_counted_and_every_pair_held_reads_null() {
+    let t = 200;
+    // Column 2's scale doubles at mid-span: its pairs' ratios move.
+    let mut rows = three_columns(t, 0.0, 41);
+    for r in rows.iter_mut().skip(t / 2) {
+        r[2] *= 3.0;
+    }
+    let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+    let probe = CorrChange::new(CorrChangeCfg {
+        span_rows: t,
+        ..cfg(3, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let s02 = probe.monitor_pair(&refs, 0, 2, &mut Vec::new());
+    let crit = kolmogorov_quantile(0.05 / 3.0) - GRID_SHIFT / (t as f64).sqrt();
+    assert!(s02.ratio > crit, "column 2's ratio moved: {s02:?}");
+    let (flag, count) = monitor_last(&rows, 0.05, "bonferroni");
+    assert_eq!((flag, count), (1.0, 1.0), "(0, 1) flags; (0, 2) and (1, 2) are not counted");
+    // One pair, its correlation steady at 0.6 and column 1's scale tripled
+    // at mid-span: its CUSUM passes the value only through the moved ratio,
+    // which passes it too, so there is no verdict: flag and count null.
+    let mut n = Normals::new(47);
+    let rows: Vec<Vec<f64>> = (0..t)
+        .map(|i| {
+            let mut r = n.pair(0.6);
+            if i >= t / 2 {
+                r[1] *= 3.0;
+            }
+            r
+        })
+        .collect();
+    let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+    let two = CorrChange::new(CorrChangeCfg {
+        span_rows: t,
+        alpha_adjust: "none".into(),
+        emit_n_flagged: true,
+        ..cfg(2, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let p = two.monitor_pair(&refs, 0, 1, &mut Vec::new());
+    let crit = kolmogorov_quantile(0.05) - GRID_SHIFT / (t as f64).sqrt();
+    assert!(p.stat > crit && p.ratio > crit, "{p:?} against {crit}");
+    let mut m = two.clone();
+    let mut last = Vec::new();
+    for r in &rows {
+        last = m.step(r, &[], 1.0, 1.0).pred;
+    }
+    assert!(last[2].is_nan() && last[5].is_nan(), "{last:?}");
+}

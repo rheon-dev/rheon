@@ -1843,7 +1843,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 327] = [
+    const FORMS: [(&str, &[&str]); 328] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2494,6 +2494,11 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "dependence_mi_decayed",
             &["model", "Dependence", "mi_tables", "weights"],
+        ),
+        // Each target's squared weights, Miller-Madow's Kish size (584 B2, M14-8).
+        (
+            "dependence_mi_decayed",
+            &["model", "Dependence", "target_w2"],
         ),
         (
             "dependence_mi_decayed",
