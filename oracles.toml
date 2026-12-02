@@ -7044,7 +7044,7 @@ tolerance = 0.0
 ideal = 0.0
 n = 20
 worst = 0.266391
-p95 = 0.243035
+p95 = 0.249631
 
 [case."second_opinion_glm_canonical.canonical_links.log_linear_truth_unpredicted"]
 ideal = 0.0
@@ -7076,7 +7076,7 @@ tolerance = 0.0
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0"]
 ideal = 0.0
 n = 20
-worst = 0.513677
+worst = 0.538431
 p95 = 0.452334
 
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0_unpredicted"]
@@ -10937,6 +10937,22 @@ to = 1e-08
 date = 2026-11-30
 reason = "a round-off case: arch's SciPy SLSQP optimum, which the shortfall is measured from, is computed on a runner whose CPU the run does not choose, and the gjr_t start cases read it a few times apart from run to run (1.24e-10 in the ledger, the same family of case as the one that read 3.59e-09); rheon's side is bit-identical (the case's fifty seeds' coefficients, variances and shortfalls read the same bits on darwin-arm64 at a580bca0 and at 349919d2a, whose garch linear algebra was rewritten in place), so the move is arch's; the quantity is a difference of two log-likelihoods near 1e3, three orders below the 1e-6 nats start bound; the 1e-8 floor of the other start cases cannot mask a real start shortfall"
 changelog = "A case whose oracle agrees to round-off has a floor"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.rare_category_near_0.worst"
+from = 0.513677
+to = 0.538431
+date = 2026-12-01
+reason = "review 584, M8-1: each slope's penalty is R times its feature's mean square, where it was R in the feature's raw units, so the fit of x and of 1000 x predict the same; bisected on darwin-arm64 between 3d174eac1 and the branch head: the parent 838c398e4 reads the ledger to the digit (0.513677 worst, 0.243035 p95), 335703345 (M8-1..M8-14) reads 0.538431 and 0.249631 as the head does, and 335703345 with the penalty alone put back in raw units reads 0.518161 and 0.244979, within 1% of the ledger: the penalty is the move. On this design R times the mean square is R/3 for a feature uniform on [-1, 1] and R/50 for the 2% category, where it was R, so one seed's coefficient sits 0.025 (rare_category_near_0, seed 13) and 0.007 (log_linear_truth, seed 4) standard errors further from statsmodels' unpenalized fit; the rest of the group holds or tightens, and no error is left that a change would remove (the ruling on the glm ledger, 2026-12-01). Measured on darwin-arm64, whose base wheel reads this group's ledger to four digits."
+changelog = "penalizes each slope in its feature's units"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.log_linear_truth.p95"
+from = 0.243035
+to = 0.249631
+date = 2026-12-01
+reason = "review 584, M8-1: each slope's penalty is R times its feature's mean square, where it was R in the feature's raw units, so the fit of x and of 1000 x predict the same; bisected on darwin-arm64 between 3d174eac1 and the branch head: the parent 838c398e4 reads the ledger to the digit (0.513677 worst, 0.243035 p95), 335703345 (M8-1..M8-14) reads 0.538431 and 0.249631 as the head does, and 335703345 with the penalty alone put back in raw units reads 0.518161 and 0.244979, within 1% of the ledger: the penalty is the move. On this design R times the mean square is R/3 for a feature uniform on [-1, 1] and R/50 for the 2% category, where it was R, so one seed's coefficient sits 0.025 (rare_category_near_0, seed 13) and 0.007 (log_linear_truth, seed 4) standard errors further from statsmodels' unpenalized fit; the rest of the group holds or tightens, and no error is left that a change would remove (the ruling on the glm ledger, 2026-12-01). Measured on darwin-arm64, whose base wheel reads this group's ledger to four digits."
+changelog = "penalizes each slope in its feature's units"
 
 # --- retired
 
