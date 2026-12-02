@@ -978,6 +978,25 @@ impl OnlineModel for Isotonic {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .window_rows
+            .is_none()
+            .then(|| (self.bytes(), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        // A row adds a ring row, or a distinct point a target present.
+        self.cfg.window_rows.is_none().then(|| match &self.ring {
+            Some(_) => self.cfg.held_row_bytes(),
+            None => self.cfg.n_targets as u64 * ISOTONIC_POINT_BYTES,
+        })
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         out.extend(self.targets.iter().map(|t| t.weight));

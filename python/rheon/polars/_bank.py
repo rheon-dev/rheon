@@ -211,6 +211,17 @@ class ModelBank:
         :meth:`load` takes its own. A spec's ``gram_threads`` caps the threads
         it uses to learn each row into its Gram, and ``marginal``'s ``shards``
         splits its pair work across the bank's threads. Neither adds a thread.
+    ``max_total_bytes``
+        The bytes the bank may hold in all: every group of every spec, the
+        closed groups waiting to be read and the notices not yet taken.
+        ``float("inf")`` is no bound. ``None``, the default, is 1 GiB, which
+        the bank says in a warning at half of it and at it, and does not
+        refuse. Set, a chunk that would open groups past it, or the chunk
+        after one that took the bank past it, is refused whole and the bank
+        is left as it was. A group's own state is held to its spec's
+        ``max_state_bytes``; this bounds the groups together, whose count is
+        the data's. Not saved with the state, so :meth:`load` takes its own.
+        :meth:`total_bytes` reads what the bank holds.
 
     .. rubric:: Raises
 
@@ -226,7 +237,8 @@ class ModelBank:
           before any thread starts;
         - from the bank's first call that runs, with ``threads=None``:
           ``RHEON_MAX_THREADS`` is not a whole number, or is past
-          the same bound.
+          the same bound;
+        - ``max_total_bytes`` is not above 0.
     :class:`~rheon.WrongTypeError`
         ``specs`` is one spec, a string or bytes, in place of a list of specs. It
         is a ``TypeError``.
@@ -286,7 +298,13 @@ class ModelBank:
     flight, refuses them, and they refuse it.
     """
 
-    def __init__(self, specs: Iterable[dict[str, Any]], *, threads: int | None = None) -> None:
+    def __init__(
+        self,
+        specs: Iterable[dict[str, Any]],
+        *,
+        threads: int | None = None,
+        max_total_bytes: float | None = None,
+    ) -> None:
         threads = _check_threads(threads)
         # One spec, or a string, is iterable too: read as a list it was its
         # keys or its characters, refused as `invalid type: string "name",
@@ -312,12 +330,27 @@ class ModelBank:
         # A hand-written dict may put a window expression in `targets`, as
         # the builders take one; `_json` writes it as the builders would
         # (review R1 D8, R2 P5).
-        self._native = _native.ModelBank(_json(list(specs)), threads)
+        self._native = _native.ModelBank(_json(list(specs)), threads, max_total_bytes)
         # The specs as the bank runs them -- filled, as a state file carries
         # them -- so they read the same before a round trip as after it. The
         # caller's own dicts were kept, and a dict the builders did not write
         # was one spec here and another after a save (review 2026-09-12, S21).
         self._specs = _from_json(self._native.specs_json())
+
+    def total_bytes(self) -> int:
+        """The bytes the bank holds in all, as ``max_total_bytes`` counts them.
+
+        Every group of every spec at the bytes its settings fix (a fresh
+        group's state as the state file writes it) and the parts of it the
+        data sizes at the bytes their own caps count, the closed groups
+        waiting to be read, and the notices not yet taken. The groups' parts
+        are read after each chunk for the groups it touched.
+
+        .. rubric:: Returns
+
+        An ``int`` of bytes.
+        """
+        return int(self._native.total_bytes())
 
     @property
     def specs(self) -> list[dict[str, Any]]:
@@ -4315,6 +4348,7 @@ class ModelBank:
         specs: Iterable[dict[str, Any]] | None = None,
         *,
         threads: int | None = None,
+        max_total_bytes: float | None = None,
     ) -> ModelBank:
         """Load a bank from a state file :meth:`save` wrote, on this OS or any other.
 
@@ -4335,11 +4369,18 @@ class ModelBank:
             unless they are the file's, which is how a job that resumes
             checks that the state it found belongs to the bank it is about to
             run. ``None``, the default, takes the file's specs unchecked.
+            Their ``max_state_bytes`` is yours to set: a cap is a setting of
+            the run, not of the fit, so a state saved under one goes on under
+            another, and one that already holds more than yours is refused
+            in the cap's words.
         ``threads``
             The loaded bank's ``threads``, as :class:`ModelBank` takes it.
             The file carries no count, so a bank saved on eight threads and
             loaded with none runs on the process's shared threads, with the
             same numbers.
+        ``max_total_bytes``
+            The loaded bank's ``max_total_bytes``, as :class:`ModelBank`
+            takes it; the file carries none.
 
         .. rubric:: Returns
 
@@ -4432,7 +4473,7 @@ class ModelBank:
             )
             raise TypeError(msg)
         # One frame more than `load_bytes`: the keyword forwarding's.
-        return cls._load_bytes(data, specs, threads=threads)
+        return cls._load_bytes(data, specs, threads=threads, max_total_bytes=max_total_bytes)
 
     @classmethod
     def load_bytes(
@@ -4441,6 +4482,7 @@ class ModelBank:
         specs: Iterable[dict[str, Any]] | None = None,
         *,
         threads: int | None = None,
+        max_total_bytes: float | None = None,
     ) -> ModelBank:
         """Load a bank from the bytes :meth:`save_bytes` gave.
 
@@ -4457,6 +4499,9 @@ class ModelBank:
             checks them. ``None``, the default, takes their specs unchecked.
         ``threads``
             The loaded bank's ``threads``, as :class:`ModelBank` takes it.
+        ``max_total_bytes``
+            The loaded bank's ``max_total_bytes``, as :class:`ModelBank`
+            takes it.
 
         .. rubric:: Returns
 
@@ -4502,7 +4547,9 @@ class ModelBank:
                 "ModelBank.load."
             )
             raise TypeError(msg)
-        return cls._load_bytes(data, specs, threads=_check_threads(threads))
+        return cls._load_bytes(
+            data, specs, threads=_check_threads(threads), max_total_bytes=max_total_bytes
+        )
 
     @classmethod
     def _load_bytes(
@@ -4510,10 +4557,11 @@ class ModelBank:
         data: bytes,
         specs: Iterable[dict[str, Any]] | None,
         threads: int | None = None,
+        max_total_bytes: float | None = None,
     ) -> ModelBank:
         """:meth:`load_bytes`, for each public method that loads."""
         specs_json = _json(list(specs)) if specs is not None else None
-        native = _native.ModelBank.load_bytes(data, specs_json, threads)
+        native = _native.ModelBank.load_bytes(data, specs_json, threads, max_total_bytes)
         return cls._wrap(native)
 
     @classmethod

@@ -11,10 +11,10 @@ use crate::span::Span;
 pub const ROBUST_SE_TYPES: [&str; 2] = ["hc0", "hc2"];
 
 /// Default group state cap for robust standard-error accumulators (256 KB).
-pub const ROBUST_SE_MAX_STATE_BYTES: u64 = 256 * 1024;
+pub const ROBUST_SE_MAX_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
 /// Ceiling on `max_state_bytes` for robust standard-error accumulators (64 MiB).
-pub const ROBUST_SE_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
+pub const ROBUST_SE_STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
 
 impl ModelKind {
     /// Any `max_state_bytes` set directly inside the `model` block.
@@ -103,6 +103,94 @@ impl ModelKind {
         }
     }
 
+    /// The `max_state_bytes` slot inside the `model` block, where the kind
+    /// has one: what a load clears, the cap being the run's (review 584,
+    /// P5-1).
+    pub fn model_max_state_bytes_mut(&mut self) -> Option<&mut Option<u64>> {
+        match self {
+            ModelKind::Kalman {
+                max_state_bytes, ..
+            }
+            | ModelKind::Huber {
+                max_state_bytes, ..
+            }
+            | ModelKind::Quantile {
+                max_state_bytes, ..
+            }
+            | ModelKind::Sgd {
+                max_state_bytes, ..
+            }
+            | ModelKind::Holt {
+                max_state_bytes, ..
+            }
+            | ModelKind::CorrChange {
+                max_state_bytes, ..
+            }
+            | ModelKind::Audit {
+                max_state_bytes, ..
+            }
+            | ModelKind::Glm {
+                max_state_bytes, ..
+            }
+            | ModelKind::Hawkes {
+                max_state_bytes, ..
+            }
+            | ModelKind::Expectile {
+                max_state_bytes, ..
+            }
+            | ModelKind::Garch {
+                max_state_bytes, ..
+            }
+            | ModelKind::Dcc {
+                max_state_bytes, ..
+            }
+            | ModelKind::Realized {
+                max_state_bytes, ..
+            }
+            | ModelKind::Pca {
+                max_state_bytes, ..
+            }
+            | ModelKind::PowerVariation {
+                max_state_bytes, ..
+            }
+            | ModelKind::TDigest {
+                max_state_bytes, ..
+            }
+            | ModelKind::DdSketch {
+                max_state_bytes, ..
+            }
+            | ModelKind::EwmMoments {
+                max_state_bytes, ..
+            }
+            | ModelKind::Ar {
+                max_state_bytes, ..
+            }
+            | ModelKind::Isotonic {
+                max_state_bytes, ..
+            }
+            | ModelKind::Hmm {
+                max_state_bytes, ..
+            }
+            | ModelKind::Bocpd {
+                max_state_bytes, ..
+            }
+            | ModelKind::Sarima {
+                max_state_bytes, ..
+            } => Some(max_state_bytes),
+            ModelKind::Spectral(s) => Some(&mut s.max_state_bytes),
+            ModelKind::VectorAr(v) => Some(&mut v.max_state_bytes),
+            ModelKind::Krls(k) => Some(&mut k.max_state_bytes),
+            ModelKind::Dependence(d) => Some(&mut d.max_state_bytes),
+            ModelKind::HoeffdingTreeClassifier(t) => Some(&mut t.max_state_bytes),
+            ModelKind::HoeffdingTreeRegressor(t) => Some(&mut t.max_state_bytes),
+            ModelKind::HalfSpaceTrees(h) => Some(&mut h.max_state_bytes),
+            ModelKind::Bandit(b) => Some(&mut b.max_state_bytes),
+            ModelKind::RandomCutForest(r) => Some(&mut r.max_state_bytes),
+            ModelKind::Gmm(g) => Some(&mut g.max_state_bytes),
+            _ => None,
+        }
+    }
+
     /// Whether this model kind has its own bounded-state `max_state_bytes` setting.
     pub fn takes_model_max_state_bytes(&self) -> bool {
         matches!(
@@ -140,6 +228,7 @@ impl ModelKind {
                 | ModelKind::RandomCutForest(_)
                 | ModelKind::Sarima { .. }
                 | ModelKind::Gmm(_)
+                | ModelKind::KMeans { .. }
         )
     }
 }
@@ -445,8 +534,7 @@ impl Spec {
 
     /// Group byte budget applied to clocked-embargo calibration HAC rings.
     pub fn calibration_clock_cap_bytes(&self) -> u64 {
-        self.effective_max_state_bytes()
-            .unwrap_or(rheon_core::DEFAULT_STATE_BYTES)
+        self.state_cap()
     }
 
     /// Total `(instance, slot)` calibration accumulators in one group.
@@ -561,13 +649,49 @@ impl Spec {
             || (self.emit_robust_se && self.has_robust_se())
             || self.has_feature_ks()
             || self.uses_calibration_clock_hac()
+            || self.emit_arch_lm
+            || self.emit_white
     }
 
-    /// Effective `max_state_bytes` for a model configuration: model-block value
-    /// if present (for backwards compatibility with saved states), else the
-    /// top-level `Spec::max_state_bytes`.
-    pub fn model_max_state_bytes(&self, model_cap: Option<u64>) -> Option<u64> {
-        model_cap.or(self.max_state_bytes)
+    /// `max_state_bytes` as given: on the spec, or inside `model`, where a
+    /// spec written before the key moved to the spec carries it (the spec
+    /// refuses both). The one reading of the key (review 584, CC4): the
+    /// model's own state, the conformal p-value rings, the calibration's
+    /// clock rings, the robust standard errors, the feature KS rings, the
+    /// smoother of a half-life grid and ARCH LM and White all read it here,
+    /// at the call and at a load, where four readings used to disagree
+    /// (P3-4, P3-5, M18-2). The drift detectors keep their own key in
+    /// `drift_options`.
+    pub fn state_cap_given(&self) -> Option<u64> {
+        self.max_state_bytes
+            .or_else(|| self.model.model_max_state_bytes())
+    }
+
+    /// What a group's state is held to: [`Self::state_cap_given`], else
+    /// every model's default, 256 KiB.
+    pub fn state_cap(&self) -> u64 {
+        self.state_cap_given()
+            .unwrap_or(rheon_core::DEFAULT_STATE_BYTES)
+    }
+
+    /// The cap the model's own configuration takes: [`Self::state_cap_given`]
+    /// where the model holds a state the key bounds, `None` where it holds
+    /// none and the key is the diagnostics' alone: `sgd` under a loss
+    /// other than `"huber"` (whose refit is the one part it bounds), `kalman`
+    /// with no smoother, `corrchange` with no `window_size` (review 584,
+    /// P3-4: the cap given for a diagnostic was handed to the model, which
+    /// refused it).
+    pub fn model_state_cap(&self) -> Option<u64> {
+        match &self.model {
+            ModelKind::Sgd { loss, .. } if loss.as_deref() != Some("huber") => None,
+            ModelKind::Kalman {
+                smooth_lag: None, ..
+            } => None,
+            ModelKind::CorrChange {
+                window_size: None, ..
+            } => None,
+            _ => self.state_cap_given(),
+        }
     }
 
     /// Per-combo active feature indices for `ewridge`/`huber` feature sets, or
@@ -664,7 +788,7 @@ impl Spec {
     /// cap on (review 584, P3-11). With no cap given, a sandwich past the
     /// default is said in a notice ([`Self::robust_se_cap_notices`]).
     fn enforces_robust_se_cap(&self) -> bool {
-        self.emit_robust_se && self.has_robust_se() && self.max_state_bytes.is_some()
+        self.emit_robust_se && self.has_robust_se() && self.state_cap_given().is_some()
     }
 
     /// Warning raised when the robust-SE state exceeds half of
@@ -686,7 +810,7 @@ impl Spec {
                 Vec::new()
             };
         }
-        let cap = self.max_state_bytes.unwrap_or(ROBUST_SE_MAX_STATE_BYTES);
+        let cap = self.state_cap();
         if cap == 0 || cap > ROBUST_SE_STATE_BYTES_CEILING {
             return Vec::new();
         }
@@ -812,7 +936,7 @@ impl Spec {
             }
         }
         if self.enforces_robust_se_cap() {
-            let cap = self.max_state_bytes.unwrap_or(ROBUST_SE_MAX_STATE_BYTES);
+            let cap = self.state_cap();
             if cap == 0 || cap > ROBUST_SE_STATE_BYTES_CEILING {
                 no.refuse(format!(
                     "spec {name:?}: max_state_bytes must be above 0 and at most \
@@ -900,10 +1024,6 @@ impl Spec {
                          refit by refit_budget"
                     }
                     ModelKind::Rcov { .. } => "whose block is bounded by block_rows",
-                    ModelKind::KMeans { .. } => {
-                        "whose state is its centers, and whose warm_span start holds rows up \
-                         to a fixed 256 MiB ceiling no setting moves"
-                    }
                     _ => "whose state has a fixed size for its parameters",
                 };
                 no.refuse(format!(

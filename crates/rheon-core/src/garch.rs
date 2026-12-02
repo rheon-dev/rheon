@@ -251,9 +251,9 @@ use series::{Series, bound};
 
 /// The bytes a group's state may hold by default, a spec's
 /// `max_state_bytes`: 256 KB.
-pub const GARCH_MAX_STATE_BYTES: u64 = 256 * 1024;
+pub const GARCH_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 /// The most `max_state_bytes` may be set to: 64 MiB.
-pub const GARCH_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
+pub const GARCH_STATE_BYTES_CEILING: u64 = crate::clock_span::STATE_BYTES_CEILING;
 /// The fewest rows any GARCH start accepts (`warm_rows >= 1`): short starts
 /// that do not identify the process withhold as `not_identified` by the
 /// likelihood-ratio test and the parameters' localization, not by a floor
@@ -1111,6 +1111,31 @@ impl OnlineModel for Garch {
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .warm_span
+            .is_some()
+            .then(|| (self.bytes(), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        // A row adds one to the buffer of every series still starting.
+        self.cfg.warm_span.is_some().then(|| {
+            self.series
+                .iter()
+                .filter(|s| !s.started)
+                .map(|s| {
+                    Self::series_bytes(&self.cfg, s.buffer.len() + 1)
+                        .saturating_sub(s.bytes(&self.cfg))
+                })
+                .fold(0u64, u64::saturating_add)
+        })
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {

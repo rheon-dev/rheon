@@ -1370,8 +1370,10 @@ fn process<'s>(
                     // session value the stream still holds (task 334).
                     let held = stream.take_notices(spec);
                     let held_skipped = stream.take_skipped_step_back();
+                    let noted = stream.held_noted;
                     *stream = Stream::new_for(spec, crate::stream::draw_group_hash(spec, key))
                         .expect("the spec built this stream once");
+                    stream.held_noted = noted;
                     stream.carry_notices(held);
                     stream.carry_skipped_step_back(held_skipped);
                     // The group's reservation is the one it was given when
@@ -1709,9 +1711,11 @@ fn compare_targets(
         .collect()
 }
 
+mod cap_prepass;
 mod closed_rows;
 mod inline;
-mod refusals;
+pub(crate) mod refusals;
+mod total;
 pub(crate) use closed_rows::instance_decay;
 pub use closed_rows::{ClosedRow, Gram, PairRow, vech};
 use closed_rows::{check_closed_row, closed_frame, gram_of, spec_bins, spec_cross_lags, spec_lags};
@@ -2325,6 +2329,9 @@ pub struct Bank {
     /// Topological execution layers over `prior_from` and `compare` edges;
     /// derived at [`Bank::new`], not state.
     layers: Vec<Vec<usize>>,
+    /// What the bank may hold in all and what it holds (`total`). Not
+    /// state.
+    total: total::Total,
 }
 
 /// Everything `assemble` needs that follows from the `Spec` alone.
@@ -2610,6 +2617,7 @@ impl Bank {
                     .map(move |n| format!("spec {:?}: {n}", s.name))
             })
             .collect();
+        let specs_fixed = specs.iter().map(total::fresh_group_bytes).collect();
         Ok(Self {
             resolvers: specs.iter().map(|_| TargetWindows::default()).collect(),
             short_embargo,
@@ -2635,6 +2643,10 @@ impl Bank {
             refit_reserved: vec![0.0; n_specs],
             refit_noticed: vec![false; n_specs],
             layers,
+            total: total::Total {
+                fixed: specs_fixed,
+                ..Default::default()
+            },
         })
     }
 
@@ -2817,6 +2829,7 @@ impl Bank {
                 // said, not dropped with it (task 333).
                 if let Some(mut stream) = hm.swap_remove(key) {
                     say_notices(&mut self.notices, &self.specs[si], key, &mut stream);
+                    self.total.held = self.total.held.saturating_sub(stream.held_noted);
                     dropped += 1;
                 }
                 // The group's window core goes with its stream, so a group
@@ -3853,6 +3866,17 @@ impl Bank {
             }
             places.push(at_of);
         }
+        // The chunk's new groups admitted against the bank's total, before
+        // any row is learned (review 584, P5-4; `total`).
+        if let Some(e) = self.total_refusal(fresh.len()) {
+            forget(&mut self.states, &mut self.resolvers, &fresh);
+            refits_before.restore(
+                &mut self.refit_reserved,
+                &mut self.refit_noticed,
+                &mut self.notices,
+            );
+            return Err(e);
+        }
 
         // One flat task pool over (spec x group), not a loop of per-spec pools
         // (docs/records/PERFORMANCE-LOG.md P2). A bank of N single-group specs used to run
@@ -4058,6 +4082,11 @@ impl Bank {
                     && work.iter().any(|(si, _, idx, _, stream)| {
                         specs[*si].model.keeps_window_ring()
                             && stream.could_refuse_window(idx.len())
+                    }))
+                || (self.window_prepass
+                    && work.iter().any(|(si, _, idx, _, stream)| {
+                        cap_prepass::runs(&derived[*si])
+                            && stream.could_pass_state_cap(idx.len())
                     })));
         // Only the cores of the chunk's groups are fed, so only those are kept.
         let snapshot: Vec<(usize, Vec<(GroupKey, WindowsRun)>)> = if needs_snapshot {
@@ -4175,6 +4204,25 @@ impl Bank {
                 );
                 return Err(e);
             }
+        }
+
+        // A state the data sizes that the chunk's rows would take past its
+        // cap refuses the chunk whole too, the bank left as it was (review
+        // 584, P5-1; `cap_prepass`).
+        if self.window_prepass
+            && let Some(e) = cap_prepass::refusal(&work, specs, derived, cfgs, &cols, &formulas)
+        {
+            drop(work);
+            for (si, cores) in snapshot {
+                self.resolvers[si].restore(cores);
+            }
+            forget(&mut self.states, &mut self.resolvers, &fresh);
+            refits_before.restore(
+                &mut self.refit_reserved,
+                &mut self.refit_noticed,
+                &mut self.notices,
+            );
+            return Err(e);
         }
 
         // Multi-layer topological execution covering both `prior_from`
@@ -4391,6 +4439,9 @@ impl Bank {
             }
         }
         self.notices_left = false;
+        // The groups the chunk touched, read for the bank's total before a
+        // monotone close moves any.
+        self.note_total(&places);
         // ---- the monotone close batch (E54) ----
         // After both phases and in key order: every group below the chunk's
         // largest key is finished, whatever the chunking, because every row
@@ -4425,6 +4476,7 @@ impl Bank {
                 let stream = self.states[si]
                     .swap_remove(&key)
                     .expect("key came from the map");
+                self.total.held = self.total.held.saturating_sub(stream.held_noted);
                 closed.extend(close_rows(si, &self.specs[si], &key, &stream, at));
             }
             self.high_water[si] = Some(max_key);
@@ -4654,6 +4706,10 @@ impl Bank {
                 self.pca_prev.insert(key, p);
             }
         }
+        self.total.closed = rows
+            .iter()
+            .map(total::closed_row_bytes)
+            .fold(self.total.closed, u64::saturating_add);
         self.closed.extend(rows);
     }
 
@@ -4680,6 +4736,11 @@ impl Bank {
             .into_iter()
             .partition(|r| spec.is_none_or(|si| r.spec == si));
         self.closed = rest;
+        self.total.closed = self
+            .closed
+            .iter()
+            .map(total::closed_row_bytes)
+            .fold(0, u64::saturating_add);
         closed_frame(&self.specs, &mine, clock.as_ref()).map_err(|e| e.to_string())
     }
 
@@ -5018,7 +5079,16 @@ impl Bank {
             // `bocpd`'s `hazard_rows` at its default is the default: a file
             // that said `hazard = 250` before task 547 says `hazard_rows =
             // 250` now, and the builder's default writes neither.
+            // `max_state_bytes` is a setting of the run as well, not of the
+            // fit (review 584, P5-1): a state that fits under one cap is a
+            // valid state under a larger, so a bank stopped at its cap loads
+            // under a larger one and goes on. Each stream holds its restored
+            // state to the caller's cap as it is made, in the cap's words.
             let unsharded = |mut s: Spec| {
+                s.max_state_bytes = None;
+                if let Some(cap) = s.model.model_max_state_bytes_mut() {
+                    *cap = None;
+                }
                 match &mut s.model {
                     ModelKind::Marginal { shards, .. } => *shards = None,
                     ModelKind::EwRidge { gram_threads, .. }
@@ -5048,8 +5118,8 @@ impl Bank {
             }
         }
         // The caller's specs where given, the file's otherwise: the same
-        // specs but for the shard and thread counts, which are the caller's
-        // to set.
+        // specs but for the shard and thread counts and the state's cap,
+        // which are the caller's to set.
         let specs = expected_specs.map_or_else(|| file.specs.clone(), <[Spec]>::to_vec);
         // One list of groups per spec. A file with another count was read
         // by index and panicked, or lost every group of a spec it had no
@@ -5248,6 +5318,7 @@ impl Bank {
         // so the first spec's streams have the count, less any dropped group
         // and less the rows the null policy skipped. Saturating, as every
         // count the bank keeps is (task 160, PA2).
+        bank.count_total();
         bank.rows_fed = if file.rows_fed > 0 {
             file.rows_fed
         } else {

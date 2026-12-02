@@ -6,8 +6,7 @@
 
 use rheon_core::{
     CONFORMAL_P_FIXED_BYTES, ConformalPRing, ConformalPWindow, DEFAULT_CONFORMAL_P_WINDOW_ROWS,
-    DEFAULT_STATE_BYTES, STATE_BYTES_CEILING, check_max_state_bytes,
-    default_conformal_p_window_rows_for_grid,
+    STATE_BYTES_CEILING, check_max_state_bytes, default_conformal_p_window_rows_for_grid,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -216,17 +215,9 @@ impl Spec {
         }
     }
 
-    /// Effective per-group `max_state_bytes`: top-level `Spec::max_state_bytes`
-    /// merged with any legacy model-level `max_state_bytes`.
-    pub fn effective_max_state_bytes(&self) -> Option<u64> {
-        self.max_state_bytes
-            .or_else(|| self.model.model_max_state_bytes())
-    }
-
     /// Group byte budget applied to `conformal_p` rings.
     pub fn conformal_p_cap_bytes(&self) -> u64 {
-        self.effective_max_state_bytes()
-            .unwrap_or(DEFAULT_STATE_BYTES)
+        self.state_cap()
     }
 
     /// Number of `(instance, slot)` rings this spec builds under
@@ -383,21 +374,10 @@ impl Spec {
             }
         }
 
-        // Range check when no model-level cap validator runs (models with
-        // their own max_state_bytes run their own cap range check via
-        // effective_max_state_bytes, except sgd without loss="huber" and
-        // kalman without smooth_lag when a diagnostic state cap is on).
-        let diag_cap =
-            self.emit_conformal_p || self.uses_calibration_clock_hac() || self.has_feature_ks();
-        let model_checks_cap = self.model.takes_model_max_state_bytes()
-            && !matches!(
-                &self.model,
-                ModelKind::Sgd { loss, .. } if loss.as_deref() != Some("huber") && diag_cap
-            )
-            && !matches!(
-                &self.model,
-                ModelKind::Kalman { smooth_lag: None, .. } if diag_cap
-            );
+        // Range check when no model-level cap validator runs: the model's
+        // own runs where the model takes the cap (`model_state_cap`).
+        let model_checks_cap =
+            self.model.takes_model_max_state_bytes() && self.model_state_cap().is_some();
         if let Some(cap) = self.max_state_bytes
             && !model_checks_cap
             && let Err(e) = check_max_state_bytes(self.model.kind_name(), Some(cap))

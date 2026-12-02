@@ -113,9 +113,15 @@ fn clock_window_warns_once_and_refuses_at_cap() {
     );
     assert!(err.contains(&format!("max_state_bytes of {cap}")), "{err}");
     assert!(bank.take_notices().is_empty(), "warning raised once");
-    // Stopped bank cannot continue.
+    // Found on a copy before any row was learned (review 584, P5-1): the
+    // bank is as it was, refuses the same chunk the same way, and saves.
+    assert!(
+        err.contains("refused the chunk and learned none of it"),
+        "{err}"
+    );
     let e = bank.fit_predict(&more).unwrap_err().to_string();
-    assert!(e.contains("cannot go on"), "{e}");
+    assert_eq!(e, err);
+    assert!(bank.save_bytes().is_ok());
 }
 
 /// `predict` on a clock-windowed `krls` reads at each row's stamp

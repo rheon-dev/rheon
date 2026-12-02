@@ -193,10 +193,7 @@ fn stream_settings(spec: &Spec, stream: &Stream, model: &AnyModel) -> Value {
             json!(spec.conformal_p_window_rows_or_default())
         },
     );
-    s.insert(
-        "max_state_bytes".into(),
-        json!(spec.effective_max_state_bytes()),
-    );
+    s.insert("max_state_bytes".into(), json!(spec.state_cap_given()));
     s.insert(
         "resid_autocorr_lag".into(),
         json!(spec.resid_autocorr_lag_or_default()),

@@ -41,7 +41,7 @@ pub(crate) fn default_bin_warm(
     } else {
         None
     };
-    if let Some(sb) = spec.effective_max_state_bytes() {
+    if let Some(sb) = spec.state_cap_given() {
         cap = Some(cap.map_or(sb, |c| c.min(sb)));
     }
     DefaultBinWarm {
@@ -635,7 +635,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             initial_level,
             initial_trend,
             initial_seasonal,
-            max_state_bytes,
+            max_state_bytes: _,
         } => {
             // The level's half-life is the spec's own, so `half_life` means
             // the same thing here as it does for every other model; it had a
@@ -676,7 +676,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                     .as_ref()
                     .map_or_else(Vec::new, FloatOrList::to_vec),
                 initial_seasonal: holt_seasonal(initial_seasonal.as_deref()),
-                max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+                max_state_bytes: spec.model_state_cap(),
             };
             Ok(AnyModel::Holt(Box::new(Holt::new(cfg)?)))
         }
@@ -743,6 +743,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 standardize: std_on,
                 scale_floor: scale_floor.unwrap_or(0.1),
                 warm_clock: warm_span.as_ref().map(Span::value),
+                max_state_bytes: spec.model_state_cap(),
                 update_every: update_every.as_ref().map(Span::value),
                 split_merge_every: split_merge_every.as_ref().map(Span::value),
                 centers: centers.clone(),

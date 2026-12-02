@@ -1363,6 +1363,37 @@ impl OnlineModel for Dcc {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+        // The margins hold what the stage leaves, as `margin_cfg` gives it.
+        let left = self
+            .cfg
+            .cap()
+            .saturating_sub(self.cfg.stage_bytes() + self.cfg.own_bytes())
+            .max(1);
+        if let Some(g) = self.margins.as_mut() {
+            g.set_state_cap(Some(left));
+        }
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .warm_span
+            .is_some()
+            .then(|| (self.bytes(), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        self.cfg.warm_span.is_some().then(|| {
+            let margins = self
+                .margins
+                .as_ref()
+                .and_then(Garch::state_row_bytes)
+                .unwrap_or(0);
+            self.cfg.row_bytes().saturating_add(margins)
+        })
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::Dcc(Box::new(self.clone())))
     }

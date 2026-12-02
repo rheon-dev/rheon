@@ -187,10 +187,10 @@ pub enum RangeOption {
 
 /// The default cap on a group's ADWIN or KSWIN detectors, every slot
 /// together: the per-group 256 KB every bounded state is held to.
-pub const DRIFT_MAX_STATE_BYTES: u64 = 256 * 1024;
+pub const DRIFT_MAX_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
 /// The most `max_state_bytes` may be set to: 64 MiB, as every model's cap.
-pub const DRIFT_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
+pub const DRIFT_STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
 
 impl DriftOptions {
     /// River's three spellings, read from a state file written before the

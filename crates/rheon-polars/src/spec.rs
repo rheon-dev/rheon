@@ -3941,7 +3941,7 @@ impl Spec {
             window_events,
             window_size,
             closed,
-            max_state_bytes,
+            max_state_bytes: _,
         } = &self.model
         {
             if !self.features.is_empty() {
@@ -4053,7 +4053,7 @@ impl Spec {
             // events the span has, which the data decides: only its fixed
             // part is known, and the rest is checked as the rows go in.
             let cap = self
-                .model_max_state_bytes(*max_state_bytes)
+                .state_cap_given()
                 .unwrap_or(rheon_core::HAWKES_MAX_STATE_BYTES);
             if cap == 0 {
                 no.refuse(format!(

@@ -3349,6 +3349,24 @@ impl crate::OnlineModel for CorrChange {
         self.over.map(|bytes| (bytes, self.cap()))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .span_clock
+            .is_some()
+            .then(|| (self.held_bytes(0), self.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        self.cfg
+            .span_clock
+            .is_some()
+            .then(|| self.held_bytes(1).saturating_sub(self.held_bytes(0)))
+    }
+
     fn predict(&self, x: &[f64], d_clock: f64) -> crate::Step {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;

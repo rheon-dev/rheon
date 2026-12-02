@@ -2994,9 +2994,7 @@ impl Spec {
                                  Raise feature_ks_window_rows or lower feature_ks_recent_rows."
                             ));
                         }
-                        let cap = self
-                            .max_state_bytes
-                            .unwrap_or(rheon_core::FEATURE_KS_MAX_STATE_BYTES);
+                        let cap = self.state_cap();
                         let bytes = rheon_core::feature_ks_state_bytes(self.k(), w);
                         if bytes > cap {
                             let max_w = cap / (std::mem::size_of::<f64>() as u64 * self.k() as u64);

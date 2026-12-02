@@ -107,17 +107,20 @@ impl Spec {
                 .saturating_mul(self.m())
                 .saturating_mul(crate::stream::combos(self).len())
         };
+        // The group's cap, as every part of its state reads it (review
+        // 584, P3-9: a fixed 256 KiB no key moved).
+        let cap = usize::try_from(self.state_cap()).unwrap_or(usize::MAX);
         if self.emit_arch_lm && predicts {
             let lags = self.arch_lm_lags_or_default();
             if lags >= 1 {
                 let bytes = n_slots_all().saturating_mul(rheon_core::ArchLm::state_bytes(lags));
-                if bytes > rheon_core::SPEC_DIAG_CAP_BYTES {
+                if bytes > cap {
                     no.refuse(format!(
                         "spec {name:?}: emit_arch_lm at arch_lm_lags={lags} would hold {bytes} \
-                         bytes in each group across {} slots, past the {} byte cap. Lower \
-                         arch_lm_lags or reduce the grid size.",
+                         bytes in each group across {} slots, past max_state_bytes of {cap}. \
+                         Lower arch_lm_lags, reduce the grid size, or raise max_state_bytes \
+                         (at most 64 MiB).",
                         n_slots_all(),
-                        rheon_core::SPEC_DIAG_CAP_BYTES
                     ));
                 }
             }
@@ -137,25 +140,25 @@ impl Spec {
                 let full = self.white_interaction_terms_or_default();
                 let bytes =
                     n_slots_all().saturating_mul(rheon_core::WhiteTest::state_bytes(k, full));
-                if bytes > rheon_core::SPEC_DIAG_CAP_BYTES {
+                if bytes > cap {
                     if full {
                         no.refuse(format!(
                             "spec {name:?}: emit_white with {k} features across {} slots would \
-                             hold {bytes} bytes in each group, past the {} byte cap. Set \
-                             white_interaction_terms=False (allows up to {} features for one \
-                             slot), or reduce features to {} or fewer.",
+                             hold {bytes} bytes in each group, past max_state_bytes of {cap}. \
+                             Set white_interaction_terms=False (allows up to {} features for one \
+                             slot at the default cap), reduce features to {} or fewer, or raise \
+                             max_state_bytes.",
                             n_slots_all(),
-                            rheon_core::SPEC_DIAG_CAP_BYTES,
                             rheon_core::MAX_WHITE_SQUARES_K,
                             rheon_core::MAX_WHITE_FULL_K
                         ));
                     } else {
                         no.refuse(format!(
                             "spec {name:?}: emit_white with {k} features across {} slots would \
-                             hold {bytes} bytes in each group, past the {} byte cap. Reduce \
-                             features to {} or fewer, or reduce the grid size.",
+                             hold {bytes} bytes in each group, past max_state_bytes of {cap}. \
+                             Reduce features to {} or fewer (at the default cap), reduce the \
+                             grid size, or raise max_state_bytes.",
                             n_slots_all(),
-                            rheon_core::SPEC_DIAG_CAP_BYTES,
                             rheon_core::MAX_WHITE_SQUARES_K
                         ));
                     }

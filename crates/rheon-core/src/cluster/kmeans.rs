@@ -231,6 +231,12 @@ pub struct KMeansCfg {
     /// squared distances to the nearest center, read before the row folds in).
     #[serde(default)]
     pub emit_inertia: bool,
+    /// The group's cap on a `warm_span`'s rows (`max_state_bytes`), else
+    /// every model's default. A setting of the run, not of the fit: never
+    /// written, and set again from the spec on every load
+    /// ([`crate::OnlineModel::set_state_cap`]; review 584, P5-1 and M19-7).
+    #[serde(skip)]
+    pub max_state_bytes: Option<u64>,
 }
 
 impl Serialize for KMeansCfg {
@@ -287,6 +293,10 @@ impl KMeansCfg {
         // The decay first: every model checks it in its own `new`, where only
         // the bank's spec did (review 2026-10-05, CF5).
         no.take(self.decay.check().map_err(|e| format!("kmeans: {e}")));
+        no.take(crate::clock_span::check_max_state_bytes(
+            "kmeans",
+            self.max_state_bytes,
+        ));
         if self.n_features == 0 {
             no.refuse(
                 "kmeans: the model needs at least one feature, but it has none. Name at least one \
@@ -778,10 +788,14 @@ impl KMeans {
         (Self::warm_mib(rows, self.cfg.n_features) * f64::from(1 << 20)) as u64
     }
 
-    /// The warm-up's cap in bytes ([`Self::WARM_BUDGET_MIB`]).
+    /// A `warm_span`'s cap in bytes: `max_state_bytes`, the group's cap,
+    /// else every model's default (review 584, M19-7: it was 256 MiB a group,
+    /// a thousand times every other model's default, and no setting reached
+    /// it). `warm_rows` is held to [`Self::WARM_BUDGET_MIB`] at the call.
     fn warm_cap(&self) -> u64 {
         self.cap_for_test
-            .unwrap_or((Self::WARM_BUDGET_MIB * f64::from(1 << 20)) as u64)
+            .or(self.cfg.max_state_bytes)
+            .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
     }
 
     fn held_cap(&mut self) -> HeldCap<'_> {
@@ -1751,6 +1765,23 @@ impl OnlineModel for KMeans {
         self.over.map(|b| (b, self.warm_cap()))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        // A warm-up over a span, while it holds its rows.
+        (self.place.is_some() && self.clusters.is_empty())
+            .then(|| (self.warm_bytes(self.buf.len()), self.warm_cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        (self.place.is_some() && self.clusters.is_empty()).then(|| {
+            self.warm_bytes(self.buf.len() + 1)
+                .saturating_sub(self.warm_bytes(self.buf.len()))
+        })
+    }
+
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
@@ -2034,6 +2065,7 @@ mod tests {
             learn: true,
             emit_distances: false,
             emit_inertia: false,
+            max_state_bytes: None,
         }
     }
 

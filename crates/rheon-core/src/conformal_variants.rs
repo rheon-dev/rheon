@@ -608,6 +608,18 @@ impl ConformalPRing {
         self.cap_bytes
     }
 
+    /// Whether the ring holds the scores inside a span of the clock, whose
+    /// count the data decides (a ring of rows is sized by its setting).
+    pub fn is_clocked(&self) -> bool {
+        matches!(self.window, ConformalPWindow::Clock { .. })
+    }
+
+    /// Hold the ring to the caller's `cap_bytes` from here on, set again on
+    /// a load (review 584, P5-1).
+    pub fn set_cap(&mut self, cap_bytes: u64) {
+        self.cap_bytes = cap_bytes.max(CONFORMAL_P_FIXED_BYTES);
+    }
+
     /// Reset all stored scores and clock state, keeping window and cap.
     pub fn reset(&mut self) {
         self.entries.clear();
@@ -638,7 +650,10 @@ impl ConformalPRing {
         // stamp read its age as 0 and never left a clock window).
         valid_window
             && self.window == expected.window
-            && self.cap_bytes == expected.cap_bytes
+            // Held to the cap it was saved under, which is damage past it;
+            // the caller's cap is set after ([`Self::set_cap`]): a cap is a
+            // setting of the run (review 584, P5-1).
+            && self.cap_bytes >= CONFORMAL_P_FIXED_BYTES
             && Self::bytes_for(self.entries.len()) <= self.cap_bytes
             && self.over.is_none_or(|b| b > self.cap_bytes)
             && self.entries.iter().all(|e| {

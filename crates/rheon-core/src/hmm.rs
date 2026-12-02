@@ -747,15 +747,16 @@ impl Hmm {
         (crate::KMeans::warm_mib(rows, self.cfg.n_features) * f64::from(1 << 20)) as u64
     }
 
-    /// A warm-up's cap in bytes: `kmeans`' budget for the buffer its recipe
-    /// seeds from ([`crate::KMeans::WARM_BUDGET_MIB`]), as `kmeans` holds
-    /// its own. `max_state_bytes` caps the smoother alone: one option over
-    /// both held a warm-up sized for 256 MiB to a smoother's 256 KB, and
-    /// its 64 MiB ceiling sat below the warm-up's own default (review 584,
-    /// M2-9).
+    /// A `warm_span`'s cap in bytes: `max_state_bytes`, the group's cap,
+    /// else every model's default (review 584, X3 rule 2: a warm-up over a
+    /// span is a state the data sizes, held to the group's cap like any
+    /// other; it held 256 MiB a group, a thousand times the fit it seeds,
+    /// with no setting to lower it). The smoother is sized by its settings
+    /// and checked against the same cap when the model is built.
     fn warm_cap(&self) -> u64 {
         self.cap_for_test
-            .unwrap_or((crate::KMeans::WARM_BUDGET_MIB * f64::from(1 << 20)) as u64)
+            .or_else(|| self.cfg.max_state_bytes())
+            .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
     }
 
     /// Bytes held by one group's fixed-lag smoother for `k` states and lag
@@ -2734,6 +2735,32 @@ impl crate::OnlineModel for Hmm {
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.over.map(|b| (b, self.warm_cap()))
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        match (self.cfg.extras.as_deref_mut(), cap) {
+            (Some(e), _) => e.max_state_bytes = cap,
+            (None, Some(_)) => {
+                self.cfg.extras = Some(Box::new(HmmCfgExtras {
+                    max_state_bytes: cap,
+                    ..Default::default()
+                }));
+            }
+            (None, None) => {}
+        }
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        // A warm-up over a span, while it holds its rows.
+        (self.cfg.warm_clock.is_some() && !self.seeded)
+            .then(|| (self.warm_bytes(self.buffer.len()), self.warm_cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        (self.cfg.warm_clock.is_some() && !self.seeded).then(|| {
+            self.warm_bytes(self.buffer.len() + 1)
+                .saturating_sub(self.warm_bytes(self.buffer.len()))
+        })
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> crate::Step {

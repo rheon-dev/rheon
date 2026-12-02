@@ -2491,6 +2491,24 @@ impl OnlineModel for Dependence {
         self.cap_over.map(|b| (b, self.cfg.cap()))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .has_dynamic_state()
+            .then(|| (self.state_bytes(), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        // One row more and none out: what the check before a row adds.
+        self.cfg.has_dynamic_state().then(|| {
+            self.projected_bytes(None)
+                .saturating_sub(self.state_bytes())
+        })
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::Dependence(Box::new(self.clone())))
     }

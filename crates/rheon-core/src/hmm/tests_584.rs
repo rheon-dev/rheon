@@ -267,7 +267,10 @@ fn a_row_near_a_state_the_chain_cannot_reach_is_smoothed() {
 /// `kmeans`' budget, as `kmeans` holds its own, and a cap without a
 /// smoother is refused, saying so.
 #[test]
-fn max_state_bytes_caps_the_smoother_and_not_the_warm_up() {
+fn max_state_bytes_caps_the_smoother_and_the_warm_up() {
+    // One key, the group's cap, for every part of the state the data or the
+    // settings size (review 584, X3 rule 2): a warm_span's rows are held to
+    // it as the smoother is, and it applies with no smoother.
     let with = |lag: Option<usize>| HmmCfg {
         warm_clock: Some(86_400.0),
         extras: Some(Box::new(HmmCfgExtras {
@@ -278,12 +281,16 @@ fn max_state_bytes_caps_the_smoother_and_not_the_warm_up() {
         ..cfg(20)
     };
     let m = Hmm::new(with(Some(5000))).unwrap();
-    assert_eq!(m.warm_cap(), 256 * 1024 * 1024);
-    let e = Hmm::new(with(None)).unwrap_err();
-    assert!(
-        e.contains("max_state_bytes caps the fixed-lag smoother's bytes"),
-        "{e}"
-    );
+    assert_eq!(m.warm_cap(), 1_000_000);
+    let m = Hmm::new(with(None)).unwrap();
+    assert_eq!(m.warm_cap(), 1_000_000);
+    // Left out, the warm-up is held to every model's default.
+    let m = Hmm::new(HmmCfg {
+        warm_clock: Some(86_400.0),
+        ..cfg(20)
+    })
+    .unwrap();
+    assert_eq!(m.warm_cap(), crate::clock_span::DEFAULT_STATE_BYTES);
     // The smoother is still held to it.
     let e = Hmm::new(with(Some(100_000))).unwrap_err();
     assert!(e.contains("past max_state_bytes of 1000000"), "{e}");

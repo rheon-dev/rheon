@@ -496,7 +496,7 @@ const DECAY_PLATEAU_KEPT: f64 = 0.075;
 /// settings, `8 · targets · refit_rows · (features + 2)` bytes
 /// ([`GlmCfg::refit_bytes`]), so a configuration past it is refused as it
 /// is built, never found as the rows run.
-pub const GLM_GROUP_REFIT_CAP: usize = 256 * 1024;
+pub const GLM_GROUP_REFIT_CAP: usize = crate::clock_span::DEFAULT_STATE_BYTES as usize;
 
 /// Maximum rows per target that fit inside a group byte cap `cap` for GLM's
 /// refit buffers (`8 · targets · rows · (features + 2) ≤ cap`).
@@ -2633,6 +2633,24 @@ impl OnlineModel for Glm {
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .refit_clock
+            .is_some()
+            .then(|| (self.refit_held_bytes(0), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        self.cfg.refit_clock.is_some().then(|| {
+            self.refit_held_bytes(self.cfg.n_targets)
+                .saturating_sub(self.refit_held_bytes(0))
+        })
     }
 
     fn predict_with_floor(

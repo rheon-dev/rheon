@@ -513,15 +513,28 @@ impl PyModelBank {
     /// A bank of `specs_json`'s specs, on the pool `threads` names
     /// (`threads_arg`).
     #[new]
-    #[pyo3(signature = (specs_json, threads=None))]
-    fn new(specs_json: &str, threads: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+    #[pyo3(signature = (specs_json, threads=None, max_total_bytes=None))]
+    fn new(
+        specs_json: &str,
+        threads: Option<&Bound<'_, PyAny>>,
+        max_total_bytes: Option<f64>,
+    ) -> PyResult<Self> {
         let threads = threads_arg(threads)?;
         let specs = parse_specs(specs_json)?;
         let mut inner = Bank::new(specs).map_err(PyValueError::new_err)?;
         inner
             .set_threads(threads)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        inner
+            .set_max_total_bytes(max_total_bytes)
+            .map_err(PyValueError::new_err)?;
         Ok(Self { inner })
+    }
+
+    /// The bytes the bank holds in all, as `max_total_bytes` counts them.
+    fn total_bytes(slf: &Bound<'_, Self>) -> PyResult<u64> {
+        let this = slf.try_borrow().map_err(|_| busy("total_bytes"))?;
+        Ok(this.inner.total_bytes())
     }
 
     /// Run all specs over one chunk; returns the output struct columns only.
@@ -671,12 +684,13 @@ impl PyModelBank {
     ///
     /// `threads` is the loaded bank's pool, as for a new bank: the count is
     /// not in the state, so the file says nothing about it.
-    #[pyo3(signature = (bytes, specs_json=None, threads=None))]
+    #[pyo3(signature = (bytes, specs_json=None, threads=None, max_total_bytes=None))]
     fn load_bytes(
         py: Python<'_>,
         bytes: &[u8],
         specs_json: Option<&str>,
         threads: Option<&Bound<'_, PyAny>>,
+        max_total_bytes: Option<f64>,
     ) -> PyResult<Self> {
         let threads = threads_arg(threads)?;
         let specs = specs_json.map(parse_specs).transpose()?;
@@ -686,6 +700,9 @@ impl PyModelBank {
         inner
             .set_threads(threads)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        inner
+            .set_max_total_bytes(max_total_bytes)
+            .map_err(PyValueError::new_err)?;
         Ok(Self { inner })
     }
 

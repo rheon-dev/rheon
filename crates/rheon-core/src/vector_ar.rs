@@ -987,6 +987,10 @@ impl OnlineModel for VectorAr {
         self.fit.window_shadow()
     }
 
+    fn window_bytes(&self) -> u64 {
+        self.fit.window_bytes()
+    }
+
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.fit.window_could_refuse(rows)
     }

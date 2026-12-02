@@ -3463,6 +3463,26 @@ impl OnlineModel for Sgd {
         self.over.map(|b| (b, self.span_cap()))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg.refit_clock.is_some().then(|| {
+            let held = self.refit.iter().map(RefitBuf::held_bytes).sum();
+            (held, self.span_cap())
+        })
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        // A row a refit still open: its row, or its ageing run.
+        self.cfg.refit_clock.is_some().then(|| {
+            let per = (8 * (self.cfg.n_features + 4) as u64 + 48 * u64::from(!self.mad.is_empty()))
+                .max(32);
+            per.saturating_mul(self.refit.iter().filter(|b| b.open()).count() as u64)
+        })
+    }
+
     /// Each target's own weight, the rows that carried it, for the bank's
     /// per-target `min_weight` gate: without it the bank checked a list of
     /// thresholds against the shared `n_eff` (task 158, E14).

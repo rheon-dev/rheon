@@ -38,9 +38,11 @@ use serde::{Deserialize, Serialize};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::philox::{DrawStream, LANE_RCF_CUT, LaneReader};
 
-/// Default per-group state cap for [`RandomCutForest`]: 9 MiB (accommodates the
-/// default `40 x 256` forest up to `d_eff = 32`).
-pub const RCF_MAX_STATE_BYTES: u64 = 9 * 1024 * 1024;
+/// The default forest: [`RCF_DEFAULT_TREES`] trees of [`RCF_DEFAULT_TREE_SIZE`]
+/// points each, of single rows (`shingle_size` 1).
+pub const RCF_DEFAULT_TREES: usize = 40;
+/// Points a tree of the default forest holds.
+pub const RCF_DEFAULT_TREE_SIZE: usize = 256;
 
 const NONE: u32 = u32::MAX;
 
@@ -92,8 +94,20 @@ impl RandomCutForestCfg {
             .saturating_add(8)
     }
 
+    /// The bytes the state is held to: `max_state_bytes` where given;
+    /// else the larger of the group's default cap and the default forest's
+    /// bytes at this width (review 584, X3 rule 3: a spec that changes no
+    /// shape setting always builds, so no figure of its own is needed; the
+    /// 9 MiB this replaced held the default forest up to 32 features and
+    /// refused it past them).
     pub fn cap_bytes(&self) -> u64 {
-        self.max_state_bytes.unwrap_or(RCF_MAX_STATE_BYTES)
+        let default_forest = Self {
+            n_trees: RCF_DEFAULT_TREES,
+            tree_size: RCF_DEFAULT_TREE_SIZE,
+            shingle_size: 1,
+            ..self.clone()
+        };
+        crate::clock_span::settings_cap(self.max_state_bytes, default_forest.state_bytes())
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -132,9 +146,14 @@ impl RandomCutForestCfg {
             self.max_state_bytes,
         ));
         if self.n_features > 0 && self.n_trees > 0 && self.tree_size >= 2 && self.shingle_size > 0 {
-            let cap = self.cap_bytes();
+            // A cap past the ceiling is refused above where it is given;
+            // derived from the default forest, the ceiling holds it.
+            let given_ok = self
+                .max_state_bytes
+                .is_none_or(|c| c > 0 && c <= crate::clock_span::STATE_BYTES_CEILING);
+            let cap = self.cap_bytes().min(crate::clock_span::STATE_BYTES_CEILING);
             let bytes = self.state_bytes();
-            if cap > 0 && cap <= crate::clock_span::STATE_BYTES_CEILING && bytes > cap {
+            if given_ok && bytes > cap {
                 no.refuse(format!(
                     "random_cut_forest: state holds {bytes} bytes for {} trees of size {} and \
                      width {}, past max_state_bytes of {cap}. Lower n_trees, tree_size or \
@@ -1044,6 +1063,9 @@ mod tests {
         let c = RandomCutForestCfg {
             n_trees: 4_000,
             tree_size: 8,
+            // A forest a hundred times the default's trees: its cap is
+            // written, as a spec that raises a shape setting writes it.
+            max_state_bytes: Some(4 << 20),
             shingle_size: 1,
             ..cfg(1)
         };
@@ -1070,6 +1092,9 @@ mod tests {
             n_features: 3,
             n_trees: 4_000,
             tree_size: 8,
+            // A forest a hundred times the default's trees: its cap is
+            // written, as a spec that raises a shape setting writes it.
+            max_state_bytes: Some(4 << 20),
             shingle_size: 1,
             ..cfg(1)
         };

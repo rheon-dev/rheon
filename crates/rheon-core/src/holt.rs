@@ -236,9 +236,9 @@ impl Default for HoltCfg {
 }
 
 /// The bytes a `holt` state may hold by default: 256 KB, a group's.
-pub const HOLT_MAX_STATE_BYTES: u64 = 256 * 1024;
+pub const HOLT_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 /// The most `max_state_bytes` may be set to: 64 MiB.
-pub const HOLT_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
+pub const HOLT_STATE_BYTES_CEILING: u64 = crate::clock_span::STATE_BYTES_CEILING;
 
 /// The seasonal component of a `holt` fit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

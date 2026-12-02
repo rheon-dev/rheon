@@ -140,26 +140,37 @@ impl Calibration {
     }
 
     /// Whether a restored accumulator is shaped for clock-duration Bartlett HAC
-    /// at `(bandwidth, bandwidth_ns, cap_bytes)`.
-    pub fn has_shape_clock(
-        &self,
-        bandwidth: f64,
-        bandwidth_ns: Option<i128>,
-        cap_bytes: u64,
-    ) -> bool {
+    /// at `(bandwidth, bandwidth_ns)`; its cap is set after
+    /// ([`Self::set_clock_cap`]).
+    pub fn has_shape_clock(&self, bandwidth: f64, bandwidth_ns: Option<i128>) -> bool {
         self.hac.is_none()
             && self.joint.has_shape(2)
             && self.joint.q_sum().is_some()
             && self
                 .clock_hac
                 .as_ref()
-                .is_some_and(|ch| ch.has_shape(bandwidth, bandwidth_ns, cap_bytes))
+                .is_some_and(|ch| ch.has_shape(bandwidth, bandwidth_ns))
     }
 
     /// If clock-duration HAC refused a row past its byte cap, returns
     /// `(attempted_bytes, cap_bytes)`.
     pub fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.clock_hac.as_ref().and_then(ClockHac::state_over_cap)
+    }
+
+    /// Hold the clock ring to the caller's per-slot cap, set again on a load
+    /// (a cap is a setting of the run; review 584, P5-1).
+    pub fn set_clock_cap(&mut self, cap_bytes: u64) {
+        if let Some(ch) = self.clock_hac.as_mut() {
+            ch.set_cap(cap_bytes);
+        }
+    }
+
+    /// The clock ring's bytes and its cap, `(held, cap)`; `None` without one.
+    pub fn clock_state(&self) -> Option<(u64, u64)> {
+        self.clock_hac
+            .as_ref()
+            .map(|ch| (ch.state_bytes(), ch.cap_bytes()))
     }
 
     /// Drain any once-per-slot half-cap warning raised by clock-duration HAC.
@@ -455,13 +466,7 @@ impl Coverage {
     }
 
     /// Whether a restored accumulator is shaped for `q` and clock-duration HAC.
-    pub fn has_shape_clock(
-        &self,
-        q: f64,
-        bandwidth: f64,
-        bandwidth_ns: Option<i128>,
-        cap_bytes: u64,
-    ) -> bool {
+    pub fn has_shape_clock(&self, q: f64, bandwidth: f64, bandwidth_ns: Option<i128>) -> bool {
         self.q == q
             && self.lags == 0
             && self.p.is_empty()
@@ -473,13 +478,28 @@ impl Coverage {
             && self
                 .clock_hac
                 .as_ref()
-                .is_some_and(|ch| ch.has_shape(bandwidth, bandwidth_ns, cap_bytes))
+                .is_some_and(|ch| ch.has_shape(bandwidth, bandwidth_ns))
     }
 
     pub fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.clock_hac
             .as_ref()
             .and_then(ClockCoverageHac::state_over_cap)
+    }
+
+    /// Hold the clock ring to the caller's per-slot cap, set again on a load
+    /// (a cap is a setting of the run; review 584, P5-1).
+    pub fn set_clock_cap(&mut self, cap_bytes: u64) {
+        if let Some(ch) = self.clock_hac.as_mut() {
+            ch.set_cap(cap_bytes);
+        }
+    }
+
+    /// The clock ring's bytes and its cap, `(held, cap)`; `None` without one.
+    pub fn clock_state(&self) -> Option<(u64, u64)> {
+        self.clock_hac
+            .as_ref()
+            .map(|ch| (ch.state_bytes(), ch.cap_bytes()))
     }
 
     pub fn take_state_warning(&mut self) -> Option<(u64, u64)> {

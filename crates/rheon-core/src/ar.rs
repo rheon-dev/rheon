@@ -1140,6 +1140,10 @@ impl OnlineModel for Ar {
         self.fits.first().and_then(|f| f.window_shadow())
     }
 
+    fn window_bytes(&self) -> u64 {
+        self.fits.iter().map(|f| f.window_bytes()).sum()
+    }
+
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.fits.iter().any(|f| f.window_could_refuse(rows))
     }

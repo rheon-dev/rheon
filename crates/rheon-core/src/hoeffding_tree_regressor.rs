@@ -781,6 +781,12 @@ impl OnlineModel for HoeffdingTreeRegressor {
         true
     }
 
+    /// A summary that stops growing at its cap, so a load under a larger
+    /// cap lets it grow on, and nothing is refused (review 584, P5-1).
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::HoeffdingTreeRegressor(Box::new(self.clone())))
     }

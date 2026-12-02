@@ -747,6 +747,24 @@ impl OnlineModel for PowerVariation {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .window_clock
+            .is_some()
+            .then(|| (self.bytes(), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        self.cfg
+            .window_clock
+            .is_some()
+            .then(|| Self::window_row_bytes(&self.plan, self.cfg.n_targets, true))
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         out.extend(self.series.iter().map(Series::weight));

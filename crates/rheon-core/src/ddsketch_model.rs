@@ -823,6 +823,17 @@ impl OnlineModel for DdSketchModel {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    // The buckets are the values' to place, so no bound on a row's bytes
+    // is known (`state_row_bytes` stays `None`): the run's own refusal
+    // stops a chunk that passes the cap.
+    fn held_state(&self) -> Option<(u64, u64)> {
+        Some((self.bytes(), self.cfg.cap()))
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         out.extend_from_slice(&self.target_w);

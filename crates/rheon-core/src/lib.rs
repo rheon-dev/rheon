@@ -205,7 +205,10 @@ pub use clock::{
     PlainStep, SessionGap, Stamp, cmp_int_f64, ns_of_seconds, seconds_of_ns,
 };
 pub use clock_drift::ClockDrift;
-pub use clock_span::{DEFAULT_STATE_BYTES, STATE_BYTES_CEILING, check_max_state_bytes};
+pub use clock_span::{
+    DEFAULT_STATE_BYTES, DEFAULT_TOTAL_BYTES, STATE_BYTES_CEILING, check_max_state_bytes,
+    settings_cap,
+};
 pub use clock_steps::{ClockSteps, StepStat};
 pub use cluster::{
     ClusterSummary, FeatureMoments, Gmm, GmmCfg, GmmCovariance, GmmFit, GmmRead, GmmWait, KMeans,
@@ -348,7 +351,7 @@ pub use power_variation::{
 // No spec reaches P²; the wheel's river comparison alone reads it.
 #[doc(hidden)]
 pub use psquared::PSquared;
-pub use rcf::{RCF_MAX_STATE_BYTES, RandomCutForest, RandomCutForestCfg};
+pub use rcf::{RCF_DEFAULT_TREE_SIZE, RCF_DEFAULT_TREES, RandomCutForest, RandomCutForestCfg};
 pub use rcov::{
     Rcov, RcovCfg, RcovEstimate, RcovKind, parzen, parzen_c_star, phi_11, phi_12, phi_22, preavg_g,
     psi1, psi2,

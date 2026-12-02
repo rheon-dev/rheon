@@ -251,7 +251,7 @@ use layout::{
 
 /// The default limit on the state, as the other models' `max_state_bytes`:
 /// 256 KB.
-pub const EWM_MOMENTS_MAX_STATE_BYTES: u64 = 256 * 1024;
+pub const EWM_MOMENTS_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 
 /// The highest order an unbiased form reaches: 2 (Kish), 3 and 4
 /// (Rimoldini). A term asking for one above it is refused by name.
@@ -2272,6 +2272,24 @@ impl crate::OnlineModel for EwmMoments {
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.data_sized()
+            .then(|| (self.state_bytes(), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        // A row adds one to every clocked lag buffer and to the ring.
+        self.data_sized().then(|| {
+            let (lags, ring) = self.held_rows();
+            self.bytes_for(lags + self.bufs.len(), ring + 1)
+                .saturating_sub(self.bytes_for(lags, ring))
+        })
     }
 
     fn state(&self) -> crate::State {

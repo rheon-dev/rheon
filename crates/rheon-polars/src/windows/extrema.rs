@@ -35,10 +35,10 @@ use super::{ROW, ROW_VAR, SUM, SUM_VAR};
 
 /// A group's `max_state_bytes` for an extremum's queue where none is given:
 /// 256 KB, every model's default for a state the data sizes.
-pub const DEFAULT_STATE_BYTES: u64 = 256 * 1024;
+pub const DEFAULT_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
 /// The most `max_state_bytes` may be: 64 MiB a group, as every model's.
-pub const STATE_BYTES_CEILING: u64 = 64 << 20;
+pub const STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
 
 /// What an extremum asks of its kernel and of its own fields.
 pub(super) fn check_op(o: usize, op: &OpDef, k: &KernelDef) -> Result<(), String> {

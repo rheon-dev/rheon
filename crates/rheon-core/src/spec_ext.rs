@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::solve::{KEPT_ORDER, Solves, solve_in};
 
 /// Default per-group byte cap for specification diagnostic state (256 KiB).
-pub const SPEC_DIAG_CAP_BYTES: usize = 256 * 1024;
+pub const SPEC_DIAG_CAP_BYTES: usize = crate::clock_span::DEFAULT_STATE_BYTES as usize;
 
 /// Default lag order for Engle's ARCH LM test.
 pub const DEFAULT_ARCH_LM_LAGS: usize = 10;

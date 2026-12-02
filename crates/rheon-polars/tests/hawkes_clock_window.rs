@@ -277,9 +277,15 @@ fn a_burst_warns_once_and_is_refused_at_the_cap() {
     );
     assert!(err.contains(&format!("max_state_bytes of {cap}")), "{err}");
     assert!(bank.take_notices().is_empty(), "the warning is said once");
-    // The bank stopped after learning part of the chunk: it goes no further.
+    // Found on a copy before any row was learned (review 584, P5-1): the
+    // bank is as it was, refuses the same chunk the same way, and saves.
+    assert!(
+        err.contains("refused the chunk and learned none of it"),
+        "{err}"
+    );
     let e = bank.fit_predict(&again).unwrap_err().to_string();
-    assert!(e.contains("cannot go on"), "{e}");
+    assert_eq!(e, err);
+    assert!(bank.save_bytes().is_ok());
 }
 
 /// On a temporal clock every span is a duration (`kernel_half_lives`,

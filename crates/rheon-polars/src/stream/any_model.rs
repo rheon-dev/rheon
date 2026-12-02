@@ -519,6 +519,26 @@ impl AnyModel {
         dispatch!(self, m => m.state_over_cap())
     }
 
+    /// The group's cap, set again on a load ([`OnlineModel::set_state_cap`]).
+    pub fn set_state_cap(&mut self, cap: Option<u64>) {
+        dispatch!(self, m => m.set_state_cap(cap))
+    }
+
+    /// The bytes held and the cap ([`OnlineModel::held_state`]).
+    pub fn held_state(&self) -> Option<(u64, u64)> {
+        dispatch!(self, m => m.held_state())
+    }
+
+    /// A hard window's snapshots' bytes ([`OnlineModel::window_bytes`]).
+    pub fn window_bytes(&self) -> u64 {
+        dispatch!(self, m => m.window_bytes())
+    }
+
+    /// The most a row adds ([`OnlineModel::state_row_bytes`]).
+    pub fn state_row_bytes(&self) -> Option<u64> {
+        dispatch!(self, m => m.state_row_bytes())
+    }
+
     /// Each target's own weight, for the per-target warmup
     /// ([`OnlineModel::target_n_eff_into`]).
     pub fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {

@@ -1,11 +1,11 @@
 //! `bocpd`'s warm-up over a span of the clock (docs/PLAN.md task 538): the
 //! learned rows from the first through the first at least `warm_clock`
 //! clock units after it, once they are at least two
-//! ([`crate::clock_span::start_due`]), held to [`super::WARM_BUDGET_MIB`] as
+//! ([`crate::clock_span::start_due`]), held to the group's `max_state_bytes` as
 //! they come ([`crate::clock_span::HeldCap`]). Out of `bocpd.rs`, which
 //! stands at the repository's size cap for a source file.
 
-use super::{Bocpd, BocpdCfg, BocpdEmission, WARM_BUDGET_MIB};
+use super::{Bocpd, BocpdCfg, BocpdEmission};
 use crate::clock_span::HeldCap;
 
 impl BocpdCfg {
@@ -46,12 +46,13 @@ impl Bocpd {
             .saturating_mul(8)
     }
 
-    /// The warm-up's cap in bytes (`max_state_bytes` when set, else
-    /// [`WARM_BUDGET_MIB`]).
+    /// The warm-up's cap in bytes: `max_state_bytes`, the group's cap,
+    /// else every model's default (review 584, X3 rule 2; it was 256 MiB a
+    /// group, a thousand times the runs it seeds).
     pub(super) fn warm_cap(&self) -> u64 {
         self.cap_for_test
             .or_else(|| self.cfg.max_state_bytes())
-            .unwrap_or((WARM_BUDGET_MIB * f64::from(1 << 20)) as u64)
+            .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
     }
 
     /// Hold the warm-up to `bytes` in place of its cap, for a test.
