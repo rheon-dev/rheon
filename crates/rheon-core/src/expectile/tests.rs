@@ -346,16 +346,10 @@ fn a_clock_window_keeps_the_rows_of_its_span() {
             "{closed:?}: {} against {want}",
             got.pred[0]
         );
-        // Read before the row's own clock step: the rows that left at it
-        // still weigh in `n_eff` (hard rule 8).
-        assert_eq!(
-            got.n_eff,
-            if closed == WindowClosed::Right {
-                4.0
-            } else {
-                5.0
-            }
-        );
+        // The weight of the rows the fit is read from, those left at the
+        // row's stamp (hard rule 8).
+        assert_eq!(got.n_eff, held as f64);
+        assert_eq!(got.target_n_eff, vec![held as f64]);
     }
 }
 

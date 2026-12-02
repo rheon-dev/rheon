@@ -680,6 +680,24 @@ const NEW_STATISTICS: &[&str] = &["corrchange_monitor", "corrchange_sequential"]
 /// fixture does with its record taken out.
 const WINDOW_RIDGE: &[&str] = &["ew_class_window"];
 
+/// The cases under a window of clock units whose read is now of the window
+/// at the row's own stamp (review 584, CC1: M16-5, M22-3; hard rule 8: the
+/// weight a row reports and gates on is that of the rows its fit is read
+/// from). `hawkes` and `expectile` reported and gated on the weight before
+/// the rows that left at the row; `realized` and `power_variation` read the
+/// window as the row before left it. No layout changed, so a kept state
+/// converts to the current fixture's bytes exactly; its frozen
+/// continuation, read the old way, is not what it is held to: it goes on as
+/// the current fixture does, every output to the bit. A continuation that
+/// moves by design on a kept state: rule 5's exception for it is the
+/// user's to grant (PENDING, raised with the CC1 fix).
+const WINDOW_AT_STAMP: &[&str] = &[
+    "hawkes_clock_window",
+    "expectile_clock_window",
+    "realized_clock_window",
+    "power_variation_clock_window",
+];
+
 /// The other windowed cases with a precision prior whose kept states
 /// (schemas 61 to 71) hold no record of a window's first learned rows
 /// ([`WINDOW_RIDGE`]): `ew_cov_window`. Such a state reads the unit row it
@@ -1399,6 +1417,15 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             // `weight_sum`.
             let new_statistics = NEW_STATISTICS.contains(&f.name);
             let exact = new_statistics && named(&m.state()) == current.bytes();
+            // Read at the row's stamp ([`WINDOW_AT_STAMP`]): converted to the
+            // current fixture's bytes, it goes on as that fixture does.
+            let at_stamp = schema < 72 && WINDOW_AT_STAMP.contains(&f.name);
+            if at_stamp {
+                assert!(
+                    named(&m.state()) == current.bytes(),
+                    "{what}: converts to the current fixture's bytes"
+                );
+            }
             // The window's ridge ([`WINDOW_RIDGE`]): as the current fixture
             // does with its record of the first rows taken out.
             let window_ridge = schema < 72 && WINDOW_RIDGE.contains(&f.name);
@@ -1423,6 +1450,17 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     } else {
                         tol
                     };
+                    same_out(
+                        &format!("{what}, row {i} after the save"),
+                        &got,
+                        &current_outs[i],
+                        tol,
+                    );
+                    continue;
+                }
+                if at_stamp {
+                    let got = m.step(row);
+                    let tol = if current.writer == writer() { 0.0 } else { TOL };
                     same_out(
                         &format!("{what}, row {i} after the save"),
                         &got,

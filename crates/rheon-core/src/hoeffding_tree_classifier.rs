@@ -1006,7 +1006,18 @@ impl HoeffdingTreeClassifier {
 }
 
 impl OnlineModel for HoeffdingTreeClassifier {
-    fn step_into(
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before any row is learned, its warm-up; after, a leaf its rows do not identify.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        let reason = if out.n_eff > 0.0 {
+            crate::Reason::NotIdentified
+        } else {
+            crate::Reason::WarmRows
+        };
+        out.withhold_nan(reason);
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

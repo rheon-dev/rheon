@@ -123,8 +123,14 @@ fn probe_checked<M: OnlineModel + Clone>(
         let before = n_eff_of.map(|f| f(&m));
         let step = row(&mut m, &mut s, if i == 0 { 0.0 } else { 1.0 });
         if let Some(before) = before {
+            // Under a window of clock units the step reads after the rows
+            // that leave at its stamp have left (hard rule 8: the weight of
+            // the rows its fit is read from), so it reports at most the
+            // weight the accessor holds between rows; every other model, the
+            // same weight.
+            let trimmed = !rule_8_recursion && step.n_eff <= before + 1e-12;
             assert!(
-                (before - step.n_eff).abs() < 1e-12,
+                trimmed || (before - step.n_eff).abs() < 1e-12,
                 "row {i}: accessor said {before}, the step reported {}",
                 step.n_eff
             );

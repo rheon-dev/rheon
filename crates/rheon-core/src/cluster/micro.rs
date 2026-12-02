@@ -825,7 +825,7 @@ impl OnlineModel for Micro {
         self.since_prune.stamp_next_on_rows(stamp);
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -893,6 +893,8 @@ impl OnlineModel for Micro {
         let valid = x.iter().all(|v| v.is_finite());
         let dec = valid.then(|| self.decide(x, self.cfg.decay.factor(d_clock)));
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: self.score(dec.as_ref(), self.moments.w),
             n_eff: self.moments.w,
             extra: None,

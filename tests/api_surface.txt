@@ -2296,7 +2296,7 @@
     resid_y: Float64
     weight_sum: Float64
     settled_frac: Float64
-    withheld_reason: Enum[below_min_settled_frac, below_min_weight, above_max_error_inflation, below_warm_rows, ill_conditioned, unstable_rate, not_identified, scale_ratio_moved, not_separated, level_beyond_sample, feature_negative]
+    withheld_reason: Categorical
     coef: List[Float64]
     support_coef: List[Float64]
   ModelBank.marginal():
@@ -2635,7 +2635,7 @@
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
     support_coef: list[f64]
   ewridge full grid, every output:
@@ -2903,7 +2903,7 @@
     weight_sum_y@h100: f64
     weight_sum_z@h100: f64
     settled_frac@h100: f64
-    withheld_reason@h100: enum
+    withheld_reason@h100: cat
     coef@h100: list[f64]
     support_coef@h100: list[f64]
     se_coef@h100: list[f64]
@@ -3175,7 +3175,7 @@
     weight_sum_y@h500: f64
     weight_sum_z@h500: f64
     settled_frac@h500: f64
-    withheld_reason@h500: enum
+    withheld_reason@h500: cat
     coef@h500: list[f64]
     support_coef@h500: list[f64]
     se_coef@h500: list[f64]
@@ -3198,7 +3198,7 @@
     resid_y__r0.5@h100: f64
     weight_sum@h100: f64
     settled_frac@h100: f64
-    withheld_reason@h100: enum
+    withheld_reason@h100: cat
     coef@h100: list[f64]
     support_coef@h100: list[f64]
     pred_y__r1e-300@h1e9: f64
@@ -3207,7 +3207,7 @@
     resid_y__r0.5@h1e9: f64
     weight_sum@h1e9: f64
     settled_frac@h1e9: f64
-    withheld_reason@h1e9: enum
+    withheld_reason@h1e9: cat
     coef@h1e9: list[f64]
     support_coef@h1e9: list[f64]
   lasso path:
@@ -3217,7 +3217,7 @@
     resid_y__p0: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
     penalty_selected_y: f64
   multi-level asymmetric conformal, conformal p-value and extended metrics:
@@ -3240,7 +3240,7 @@
     winkler_c0.9_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
     support_coef: list[f64]
   logistic log_loss:
@@ -3251,14 +3251,14 @@
     log_loss_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   rls minimal:
     pred_y: f64
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   lasso minimal:
     pred_y__p0.1: f64
@@ -3267,7 +3267,7 @@
     resid_y__p0: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
     penalty_selected_y: f64
   kalman minimal:
@@ -3275,7 +3275,7 @@
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   kalman with innovation diagnostics:
     pred_y: f64
@@ -3284,7 +3284,7 @@
     resid_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
     loglik_y: f64
     loglik_z: f64
@@ -3297,7 +3297,7 @@
     resid_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
     smoothed_coef: list[list[f64]]
     smoothed_se_coef: list[list[f64]]
@@ -3308,7 +3308,7 @@
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
     support_coef: list[f64]
   quantile minimal:
@@ -3316,7 +3316,7 @@
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
     support_coef: list[f64]
   sgd minimal:
@@ -3324,42 +3324,42 @@
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   pa minimal:
     pred_y: f64
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   glm minimal:
     pred_y: f64
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   expectile minimal:
     pred_y: f64
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   ftrl minimal:
     pred_y: f64
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   holt minimal:
     pred_y: f64
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   ew_cov minimal:
     mean_x0: f64
@@ -3372,7 +3372,7 @@
     corr_x0_x1: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   ew_cov every score:
     raw_cov_x0_x0: f64
     raw_cov_x0_x1: f64
@@ -3394,14 +3394,14 @@
     pc1_score: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   kmeans minimal:
     cluster: i64
     dist: f64
     dist_second: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   gmm minimal:
     cluster: i64
@@ -3411,7 +3411,7 @@
     p_1: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   micro minimal:
     cluster: i64
@@ -3422,7 +3422,7 @@
     n_micro: i64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   ew_class minimal:
     class: enum
@@ -3430,7 +3430,7 @@
     p_b: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   hoeffding_tree_classifier minimal:
     class: enum
@@ -3438,7 +3438,7 @@
     p_b: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   hoeffding_tree_regressor minimal:
     pred_y: f64
     resid_y: f64
@@ -3446,7 +3446,7 @@
     resid_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   seqtest minimal:
     log_e_pos_y: f64
     log_e_neg_y: f64
@@ -3458,7 +3458,7 @@
     n_neg_z: i64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   seqtest comparing two specs:
     log_e_a_y: f64
     log_e_b_y: f64
@@ -3466,7 +3466,7 @@
     wins_b_y: i64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   marginal minimal:
     weight_sum: f64
   ew_cov with lags:
@@ -3481,7 +3481,7 @@
     lag_corr_l5_x1_x1: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   bocpd minimal:
     p_change: f64
     run_mode: i64
@@ -3491,7 +3491,7 @@
     loglik: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   corrchange minimal:
     stat: f64
     crit: f64
@@ -3500,7 +3500,7 @@
     since_change: i64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   hmm minimal:
     filtered_state0: f64
     filtered_state1: f64
@@ -3512,7 +3512,7 @@
     loglik: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   hmm smoothed:
     filtered_state0: f64
@@ -3526,7 +3526,7 @@
     smoothed_for: clock
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   hmm smoothed embargo:
     filtered_state0: f64
@@ -3540,7 +3540,7 @@
     smoothed_for: list[clock]
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   rcov minimal:
     weight_sum: f64
@@ -3550,7 +3550,7 @@
     loglik: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   audit minimal:
     weight_sum: f64
@@ -3559,7 +3559,7 @@
     intensity_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   garch minimal:
     var_y: f64
@@ -3572,7 +3572,7 @@
     var_sum_h3_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   dcc minimal:
     var_y: f64
@@ -3584,7 +3584,7 @@
     loglik: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   realized minimal:
     rv_y: f64
@@ -3603,7 +3603,7 @@
     lm_jump_z: bool
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   pca minimal:
     pc0_var: f64
     pc0_share: f64
@@ -3619,7 +3619,7 @@
     pc1_score: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   power_variation minimal:
     rv_y: f64
     bv_y: f64
@@ -3631,7 +3631,7 @@
     n_kish_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   tdigest minimal:
     q0.05_y: f64
     q0.25_y: f64
@@ -3647,7 +3647,7 @@
     es0.95_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   ddsketch minimal:
     q0.05_y: f64
     q0.25_y: f64
@@ -3663,7 +3663,7 @@
     es0.95_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   ddsketch windowed:
     q0.25_y: f64
     q0.75_y: f64
@@ -3671,13 +3671,13 @@
     es0.75_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   isotonic minimal:
     pred_y: f64
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   isotonic windowed:
     pred_y: f64
     resid_y: f64
@@ -3685,13 +3685,13 @@
     resid_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   krls minimal:
     pred_y: f64
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   krls with atoms:
     pred_y: f64
     resid_y: f64
@@ -3699,20 +3699,20 @@
     resid_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     n_atoms: i64
   krls windowed:
     pred_y: f64
     resid_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     n_atoms: i64
   dependence minimal:
     mi_x0_y: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   dependence full:
     mi_x0_y: f64
     mi_x0_z: f64
@@ -3736,7 +3736,7 @@
     xi_x1_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   ewm_moments minimal:
     skew: f64
     co: f64
@@ -3746,7 +3746,7 @@
     se_ac1: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   ar minimal:
     pred_y: f64
     resid_y: f64
@@ -3754,7 +3754,7 @@
     resid_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   spectral minimal:
     power_p0_y: f64
@@ -3763,7 +3763,7 @@
     power_p1_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   vector_ar minimal:
     pred_y: f64
     resid_y: f64
@@ -3771,7 +3771,7 @@
     resid_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
     causality0_stat: f64
     causality0_p: f64
@@ -3783,7 +3783,7 @@
     resid_z: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   deco blocked:
     u_a: f64
@@ -3795,7 +3795,7 @@
     loglik: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   bandit minimal:
     arm: enum
@@ -3804,7 +3804,7 @@
     score_b: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   bandit epsilon_greedy:
     arm: enum
@@ -3814,27 +3814,27 @@
     p_arm: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
     coef: list[f64]
   half_space_trees minimal:
     score: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   random_cut_forest minimal:
     score: f64
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
   dist_fit minimal:
     loc_y: f64
     scale_y: f64
     pit_y: f64
     log_score_y: f64
-    withheld_reason_y: enum
+    withheld_reason_y: cat
     weight_sum: f64
     settled_frac: f64
-    withheld_reason: enum
+    withheld_reason: cat
 
 [closed_groups columns]  # column: dtype, in order: a column renamed, retyped, moved or added is a diff here
   shared:
@@ -4233,8 +4233,7 @@
   rp.ops.ewm_rate(reverse=True).partial: drop, keep, null
   rp.ops.ewm_sum(reverse=True).closed: both, left, none, right
   rp.ops.ewm_sum(reverse=True).partial: drop, keep, null
-  withheld_reason, in precedence order: below_min_settled_frac, below_min_weight, above_max_error_inflation, below_warm_rows, ill_conditioned, unstable_rate, not_identified, scale_ratio_moved, not_separated, level_beyond_sample, feature_negative
-  withheld_reason of a multiplicative holt season: below_min_settled_frac, below_min_weight, above_max_error_inflation, below_warm_rows, ill_conditioned, unstable_rate, not_identified, scale_ratio_moved, not_separated, level_beyond_sample, feature_negative, target_not_positive
+  withheld_reason: Categorical
   toml.input_format: csv, ipc, ndjson, parquet
   toml.output_format: csv, ipc, ndjson, parquet
   toml.output_layout: flat, struct

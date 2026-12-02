@@ -31,6 +31,41 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`withheld_reason` is a `Categorical`, one list of reasons with fixed
+  codes** (PLAN 584 P4a-6, X1-5): each spec's `Enum` of the reasons it could
+  name was another dtype at each release that added one, and outputs of two
+  releases raised on `pl.concat`, a join or a comparison; `gmm`'s, `glm`'s
+  and `sarima`'s codes collided. A `dist_fit` target's reason, the `kalman`
+  smoother's and `invert`'s (a `String`) are `Categorical` too. Every value
+  as it was. Moves: `*.withheld_reason` (dtype), `dist_fit.withheld_reason_*`
+  (dtype).
+- **A window of clock units is read, gated and weighed at the row's own
+  stamp** (PLAN 584 CC1, M16-5, M22-3): the weight a row reports and every
+  floor it is held to is that of the rows its fit is read from. `hawkes` and
+  `expectile` reported and gated on the window before the rows that left at
+  the row, and served the fit of the rows left; `realized` and
+  `power_variation` read the window as the row before left it, so after a
+  halt longer than the window a row reported the stale variance with a full
+  weight. Moves: `hawkes.*`, `expectile.*`, `realized.*`,
+  `power_variation.*`, each under `window_size`, on rows where a row of the
+  window has left by the row's stamp.
+- **A model names its own reason for a null** (PLAN 584 CC5, P4a-5,
+  M12-10, M21-2, M22-3 (c)): the step reports the reason and the per-target
+  weights its read gated on, in place of the bank reading the state before
+  or after it. A clock-windowed `ddsketch` level its read does not identify
+  is `level_beyond_sample` (it had no reason); `isotonic`, `krls`,
+  `dependence` and `ddsketch` under a window of clock units are gated by
+  the bank on the weight they read, so such a null is `below_min_weight`,
+  not `not_identified`; `ewm_moments`' terms withheld by their own
+  condition are `not_identified`; `ar`, `vector_ar`, `sarima`, `spectral`,
+  `dependence` and the Hoeffding trees name every null (`below_warm_rows`
+  before a row is learned, `not_identified` after). Moves: `*.withheld_reason`, `*.weight_sum_<t>` under a window of
+  clock units.
+- **A row of weight 0 moves no formula target** (PLAN 584 CC1, X5-6): no
+  window core is fed it, so its value is in no other row's target and it is
+  no row of a row clock (hard rule 9). Moves: every formula target's value,
+  and every output after it, on a stream with rows of weight 0.
+
 - **`kalman`'s noise estimate is the model's noise, and a weight is a
   precision at the stream's own scale** (PLAN 584 M1-2, M1-4): `σ²` is the
   EW mean of `e² / (z'P⁻z + 1/w)`, a row counting once, not of `w e²`, which
@@ -4052,6 +4087,11 @@ model that only the new build has is listed as an addition and passes.
   416 specs, against 1,296 of 74. Against 2.0.0 every field is identical.
 
 ### Performance
+
+- `withheld_reason` is a `Categorical`: 4 bytes a row of each reason field
+  where its `Enum` held 1 (polars' global categorical codes are `u32`), the
+  price of one dtype across releases (PLAN 584 P4a-6, X1-5); a named `u8`
+  categorical compares unequal to `pl.Categorical`.
 
 - `kalman`'s EKF takes 125 to 278 ns a row at 5 features, 391 to 553 at 20
   (arm64), the UKF 9% to 25% more, the linear filter 3% to 7% (PLAN 584 M1).

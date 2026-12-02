@@ -86,7 +86,11 @@
 //! return and leaves with it. The sums are compensated (TwoSum), and set to
 //! exactly 0 when a target's window empties. `D` is read on the rows'
 //! exact stamps under `closed` (`Right` drops a row exactly `D` old, `Both`
-//! keeps it). A window forgets by dropping, so it takes no decay.
+//! keeps it). A window forgets by dropping, so it takes no decay. A row
+//! reports from the window as it stands at the row's own stamp: the rows
+//! that have left by then leave before it reports, so nothing it reads is
+//! older than `D`, and its `weight_sum` is the weight of the rows it reads
+//! (hard rule 8).
 //!
 //! **Past the largest double.** A term of returns near the input bound can
 //! pass the largest double: `|r|⁴` of a return of `1e100` is `1e400`, and
@@ -556,6 +560,64 @@ impl PowerVariation {
         self.window.as_ref().map_or(0, |w| w.rows.len())
     }
 
+    /// The row's report from the state as it stands: the estimators, the
+    /// weights they are of, and `n_eff`.
+    fn read_here(&self, out: &mut Step) {
+        self.read_into(&mut out.pred);
+        out.n_eff = self.n_eff();
+        out.extra = None;
+        out.target_n_eff.clear();
+        out.target_n_eff
+            .extend(self.series.iter().map(Series::weight));
+    }
+
+    /// The place of a row `d_clock` after the last in a clock window, read
+    /// and not taken; `None` without one.
+    fn peek(&self, d_clock: f64) -> Option<Stamp> {
+        self.window
+            .as_ref()
+            .and_then(|w| w.place.as_ref())
+            .map(|p| p.peek(d_clock))
+    }
+
+    /// The report of a row at `now` that moves nothing: from a clock window
+    /// as it stands at the row, the rows that have left by then out, on a
+    /// copy where any has.
+    fn read_ahead(&self, now: Option<Stamp>, out: &mut Step) {
+        if let (Some(now), Some(span)) = (now, self.cfg.window_clock)
+            && self
+                .window
+                .as_ref()
+                .and_then(|w| w.rows.front())
+                .and_then(|h| h.stamp)
+                .is_some_and(|s| self.cfg.closed.has_left(now, s, span))
+        {
+            let mut at = self.clone();
+            at.trim(now);
+            at.read_here(out);
+            return;
+        }
+        self.read_here(out);
+    }
+
+    /// [`OnlineModel::predict`] for a row whose place on the clock the
+    /// caller knows, `stamp`, as [`OnlineModel::stamp_next`] hands a step's:
+    /// a clock window drops the rows that have left at that stamp, exactly
+    /// as the row's step would. Without a clock window the stamp is not read.
+    pub fn predict_at(&self, d_clock: f64, stamp: Stamp) -> Step {
+        if let Some(refused) = crate::model::refused_predict_with(self, &[], &[], d_clock) {
+            return refused;
+        }
+        let mut out = Step::default();
+        let now = self
+            .window
+            .as_ref()
+            .and_then(|w| w.place.as_ref())
+            .map(|_| stamp);
+        self.read_ahead(now, &mut out);
+        out
+    }
+
     fn read_into(&self, pred: &mut Vec<f64>) {
         pred.clear();
         for s in &self.series {
@@ -607,7 +669,7 @@ impl PowerVariation {
 }
 
 impl OnlineModel for PowerVariation {
-    fn step_into(
+    fn step_row_into(
         &mut self,
         _x: &[f64],
         y: &[Option<f64>],
@@ -619,23 +681,18 @@ impl OnlineModel for PowerVariation {
             *out = refused;
             return;
         }
-        // Read before the row's return and before its decay, or before the
-        // rows that leave a window at this row have left (hard rules 2, 8).
-        self.read_into(&mut out.pred);
-        out.n_eff = self.n_eff();
-        out.extra = None;
+        // A row past the cap, or one the cap refuses, moves nothing: it
+        // reads the window as it would stand at the row, on a copy.
+        let peek = self.peek(d_clock);
         if self.over.is_some() {
+            self.read_ahead(peek, out);
             if let Some(p) = self.window.as_mut().and_then(|w| w.place.as_mut()) {
                 p.discard_next();
             }
             return;
         }
         if weight > 0.0
-            && let Some(now) = self
-                .window
-                .as_ref()
-                .and_then(|w| w.place.as_ref())
-                .map(|p| p.peek(d_clock))
+            && let Some(now) = peek
         {
             let dropped = match (self.cfg.window_clock, &self.window) {
                 (Some(span), Some(w)) => w
@@ -652,17 +709,16 @@ impl OnlineModel for PowerVariation {
             let bytes = Self::state_bytes(&self.plan, self.cfg.n_targets, rows, true);
             let cap = self.cfg.cap();
             if !self.held_cap().admit(bytes, cap) {
+                self.read_ahead(peek, out);
                 if let Some(p) = self.window.as_mut().and_then(|w| w.place.as_mut()) {
                     p.discard_next();
                 }
                 return;
             }
         }
-        let f = self.cfg.decay.factor(d_clock);
-        self.w_sum = f * self.w_sum + weight;
-        for s in &mut self.series {
-            s.decay(f);
-        }
+        // The rows that have left a clock window by the row's stamp leave
+        // before the row reads it: nothing it reports is older than the
+        // window (review 584, M22-3 (b)).
         let now = self
             .window
             .as_mut()
@@ -670,6 +726,14 @@ impl OnlineModel for PowerVariation {
             .map(|p| p.step(d_clock));
         if let Some(now) = now {
             self.trim(now);
+        }
+        // Read before the row's return and before its decay (hard rules 2,
+        // 8); a window takes no decay.
+        self.read_here(out);
+        let f = self.cfg.decay.factor(d_clock);
+        self.w_sum = f * self.w_sum + weight;
+        for s in &mut self.series {
+            s.decay(f);
         }
         // A row of weight 0 learns nothing (hard rule 9).
         if weight <= 0.0 {
@@ -715,13 +779,9 @@ impl OnlineModel for PowerVariation {
         if let Some(refused) = crate::model::refused_predict_with(self, &[], y, d_clock) {
             return refused;
         }
-        let mut pred = Vec::with_capacity(self.n_outputs());
-        self.read_into(&mut pred);
-        Step {
-            pred,
-            n_eff: self.n_eff(),
-            extra: None,
-        }
+        let mut out = Step::default();
+        self.read_ahead(self.peek(d_clock), &mut out);
+        out
     }
 
     /// A session's edge or a capped gap: each target's remembered returns

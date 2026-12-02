@@ -3597,8 +3597,8 @@ def invert(
     ``detail`` it is a struct of ``root`` (``Float64``), ``lo`` and ``hi``
     (``Float64``, the final bracket; on ``bracket_invalid`` the row's own ends
     as given, and null only on ``input_missing``),
-    ``evaluations`` and ``bound`` (``UInt32``) and ``withheld_reason`` (``String``,
-    null where a root is given).
+    ``evaluations`` and ``bound`` (``UInt32``) and ``withheld_reason`` (``Categorical``,
+    as every ``withheld_reason`` is; null where a root is given).
 
     .. rubric:: Raises
 

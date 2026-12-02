@@ -1852,6 +1852,8 @@ impl Audit {
         let mut pred = Vec::new();
         self.read_hll_into(Some(stamp), d_clock, &mut pred);
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff: self.n_eff,
             extra: None,
@@ -2424,7 +2426,7 @@ impl OnlineModel for Audit {
     /// no clock, and reaches no HLL register); any other weight goes into
     /// `n_eff` alone (and a non-positive or unusable weight reaches no HLL
     /// register), while a value that is not usable is counted, not refused.
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         _y: &[Option<f64>],
@@ -2455,6 +2457,8 @@ impl OnlineModel for Audit {
         let mut pred = Vec::new();
         self.read_hll_into(None, d_clock, &mut pred);
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff: self.n_eff,
             extra: None,

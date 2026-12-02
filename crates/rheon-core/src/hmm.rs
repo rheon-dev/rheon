@@ -2632,6 +2632,8 @@ impl Hmm {
         c.age_stabilized(lam, &mut RowWork::default(), false);
         c.ensure_factors_stabilized();
         crate::Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: c.read(x, exog, self.counts_lam(d_clock), 1.0),
             n_eff: self.n_eff,
             extra: None,
@@ -2640,7 +2642,17 @@ impl Hmm {
 }
 
 impl crate::OnlineModel for Hmm {
-    fn step_into(
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): seeding: the rows it holds to place its states.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.seeded() {
+            crate::Reason::None
+        } else {
+            crate::Reason::WarmRows
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -2745,6 +2757,8 @@ impl crate::OnlineModel for Hmm {
             return self.predict_stabilized(x, exog, d_clock);
         }
         crate::Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: self.read(x, exog, self.counts_lam(d_clock), self.cov_lam(d_clock)),
             n_eff: self.n_eff,
             extra: None,
@@ -2763,6 +2777,8 @@ impl crate::OnlineModel for Hmm {
             return self.predict_stabilized(x, self.exog_of(y), d_clock);
         }
         crate::Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: self.read(
                 x,
                 self.exog_of(y),

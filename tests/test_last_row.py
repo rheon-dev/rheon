@@ -173,14 +173,14 @@ def test_a_spec_the_bank_has_not_got_and_a_group_it_has_not_seen(fitted):
     assert none.columns == ["spec", "group", *rp.spec.output_fields(specs()[2])]
 
 
-def test_a_bank_with_a_gmm_writes_the_reasons_as_strings_and_one_without_keeps_the_enum():
-    """Polars stacks no two ``Enum`` types of different categories, and a
-    ``gmm``'s reasons hold two of its own: the table says them as strings
-    where the specs differ, and keeps the ``Enum`` where they do not."""
+def test_a_bank_with_a_gmm_stacks_every_specs_reasons_as_one_categorical():
+    """Every spec's ``withheld_reason`` is one ``Categorical``, whatever
+    reasons its kind names, so a ``gmm``'s stack with every other spec's
+    and the table keeps the dtype."""
     df = stream(60)
     plain = rp.ModelBank([s for s in specs() if s["name"] != "gmm"][:2])
     plain.fit_predict(df)
-    assert isinstance(plain.last_row().schema["withheld_reason"], pl.Enum)
+    assert plain.last_row().schema["withheld_reason"] == pl.Categorical
     mixed = rp.ModelBank([specs()[0], next(s for s in specs() if s["name"] == "gmm")])
     mixed.fit_predict(df)
-    assert mixed.last_row().schema["withheld_reason"] == pl.String
+    assert mixed.last_row().schema["withheld_reason"] == pl.Categorical

@@ -2722,13 +2722,29 @@ fn refit_fit(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Option<(Vec<f64>, u32, bo
 }
 
 impl OnlineModel for Glm {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a fit whose link gives no mean at the row, the only null it writes past its floor and its wait.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        out.withhold_nan(crate::Reason::OutsideLinkRange);
+    }
+
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): with no refit, a target's level its rows do not yet identify.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.level_waits() {
+            crate::Reason::NotIdentified
+        } else {
+            crate::Reason::None
+        }
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         out.extend_from_slice(&self.w_target);
         true
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -2967,6 +2983,8 @@ impl OnlineModel for Glm {
             })
             .collect();
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff: self.w_sum,
             extra: None,

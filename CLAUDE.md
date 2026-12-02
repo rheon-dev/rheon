@@ -126,7 +126,12 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    weight inside the window** -- in the field a model emits, in its `min_weight` gate,
    and in its accessor -- because that is what the fit is read from (review 2026-09-12,
    pattern D; `lasso`, `ew_class`, `marginal` and `ew_cov`'s accessor each said otherwise
-   in one of those three places). A model whose coefficients do not decay (`pa`, `sgd`)
+   in one of those three places). The weight a row reports, and every floor it is held
+   to, is the weight of the rows its reported fit is read from: under a window of clock
+   units, the window at the row's own stamp, the rows that have left by then out -- a
+   decay scales every sum alike and moves no fit, a trim changes which rows the fit is of
+   (review 584, M22-3). The accessor between rows is the stored weight. A model whose
+   coefficients do not decay (`pa`, `sgd`)
    still decays `n_eff`, so after a gap `min_weight` can withhold a fit exactly as good as
    before it; `ewridge`'s mean-form fit does not move on a gap either, so this is the
    library's convention, not one model's quirk (review 2026-09-12, D10). Each target's

@@ -193,7 +193,8 @@ def test_a_clock_window_on_trades_holds_the_rows_of_its_span(closed):
     ns = ticks["ts"].dt.epoch("ns").to_numpy()
     span = 5 * 60 * 10**9
     for i in range(500, len(r), 2_311):
-        now = ns[i - 1]
+        # The window at the row's own stamp (hard rule 8).
+        now = ns[i]
         held = ns[:i] > now - span if closed == "right" else ns[:i] >= now - span
         _check(out.row(i, named=True), r[:i][held], None, ONE_PASS, f"row {i}")
 

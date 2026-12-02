@@ -301,10 +301,11 @@ def test_a_clock_window_keeps_the_events_of_its_span(closed):
 
 
 def test_the_weight_under_a_window_is_the_weight_inside_it():
-    """``weight_sum`` is the weight of the event rows the window holds, as
-    the last row left it: a window of events holds ``window_events`` of them,
-    one of clock units those within its span; a row without an event is no
-    part of it."""
+    """``weight_sum`` is the weight of the event rows the row's read is of:
+    a window of events holds ``window_events`` of them as the last row left
+    it, one of clock units those within its span of the row's own stamp,
+    since the rows that have left by then are out of its fit (hard rule 8);
+    a row without an event is no part of it."""
     df = _stream(300, 2, 12).drop("g")
     t, marks, w = df["t"].to_numpy(), _marks(df, 2), df["w"].to_numpy()
     have = marks.sum(axis=1) > 0
@@ -313,9 +314,7 @@ def test_the_weight_under_a_window_is_the_weight_inside_it():
         got = out["h"].struct.field("weight_sum").to_numpy()
         for row in range(1, 300):
             prior = np.flatnonzero(have[:row])
-            # The window is cut at the last row that counted.
-            last = np.flatnonzero(w[:row] > 0)[-1]
-            held = prior[-7:] if "window_events" in kw else prior[t[last] - t[prior] < 2.0]
+            held = prior[-7:] if "window_events" in kw else prior[t[row] - t[prior] < 2.0]
             assert abs(got[row] - w[held].sum()) < 1e-9, (kw, row)
 
 
@@ -328,7 +327,7 @@ def test_names_match_the_realized_struct():
         out = rp.ModelBank([spec]).fit_predict(df)
         assert [f.name for f in out.schema["h"].fields] == rp.spec.output_fields(spec)
         idx = rp.spec.output_index(spec)
-        names = {pl.Float64: "f64", pl.List(pl.Float64): "list[f64]"}
+        names = {pl.Float64: "f64", pl.List(pl.Float64): "list[f64]", pl.Categorical(): "cat"}
         for f in out.schema["h"].fields:
             declared = idx.filter(pl.col("field") == f.name)["dtype"].item()
             assert names.get(f.dtype, "enum") == declared, (f, declared)
@@ -678,7 +677,10 @@ def test_a_temporal_clock_takes_durations(quarter):
                 # Where the window holds a few events: with fewer the fit is
                 # near singular and a last-bit difference of a step moves it.
                 held = (b["weight_sum"] >= 5).to_numpy()
-                assert held.sum() > 150
+                # The weight a row reads is its window's at its own stamp,
+                # the events that have left by then out: 120 such rows of the
+                # 3 s window here.
+                assert held.sum() > 100
                 if f == "coef" and window[0] not in "19":
                     # A few events fit ten terms, near singular: coefficients
                     # in the thousands, so held relative to their size, on

@@ -658,6 +658,10 @@ impl Krls {
             }
         }
         out.n_eff = self.w_sum;
+        // The weights the read gated on: a clock window's at the row's
+        // stamp, the rows that have left by then out (hard rule 8).
+        out.target_n_eff.clear();
+        out.target_n_eff.extend_from_slice(&self.w_target);
         self.write_extra(out);
     }
 
@@ -749,7 +753,13 @@ impl Krls {
 pub const KRLS_HEADER_BYTES: u64 = 1024;
 
 impl OnlineModel for Krls {
-    fn step_into(
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a fit its rows do not identify at the row, the only null it writes past its floor.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        out.withhold_nan(crate::Reason::NotIdentified);
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

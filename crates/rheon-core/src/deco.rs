@@ -1016,7 +1016,20 @@ fn n_values(k: usize) -> usize {
 }
 
 impl crate::OnlineModel for Deco {
-    fn step_into(
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): the rows before its standardiser is warm enough for its level to learn.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        // A level still short of the floor on its own weight, the rows it
+        // learned since the standardiser was warm: its warm-up, as before it
+        // had a value (`weight_sum`, every row's, is past it).
+        if self.warming() || self.level_short() {
+            crate::Reason::WarmRows
+        } else {
+            crate::Reason::None
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

@@ -1319,7 +1319,7 @@ fn clip_psd(cov: &[f64], k: usize) -> Option<(Vec<f64>, bool)> {
 }
 
 impl crate::OnlineModel for Rcov {
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1349,6 +1349,8 @@ impl crate::OnlineModel for Rcov {
 
     fn predict(&self, _x: &[f64], _d_clock: f64) -> crate::Step {
         crate::Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: Vec::new(),
             n_eff: self.w_sum,
             extra: None,

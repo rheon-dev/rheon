@@ -800,7 +800,17 @@ impl RandomCutForest {
 }
 
 impl OnlineModel for RandomCutForest {
-    fn step_into(
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): its warm-up.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.warming() {
+            crate::Reason::WarmRows
+        } else {
+            crate::Reason::None
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -881,6 +891,8 @@ impl OnlineModel for RandomCutForest {
         }
         if self.warming() {
             return Step {
+                withheld: crate::Reason::None,
+                target_n_eff: Vec::new(),
                 pred: vec![f64::NAN],
                 n_eff: self.w_sum,
                 extra: None,
@@ -890,6 +902,8 @@ impl OnlineModel for RandomCutForest {
         let mut buf = vec![0.0; d_eff];
         self.fill_shingle(x, &mut buf);
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: vec![self.score_readonly(&buf)],
             n_eff: self.w_sum,
             extra: None,

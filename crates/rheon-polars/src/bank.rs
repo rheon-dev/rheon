@@ -4069,7 +4069,8 @@ impl Bank {
                 }
             })
             .collect();
-        let mut frames: Vec<Option<DataFrame>> = specs.iter().map(|_| None).collect();
+        let mut frames: Vec<Option<crate::resolvers::Prepared>> =
+            specs.iter().map(|_| None).collect();
         for &si in &formula_specs {
             match prepare_targets(
                 &specs[si],

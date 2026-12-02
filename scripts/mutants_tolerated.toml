@@ -231,7 +231,7 @@ just above stops a test build first"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/robust.rs"
-function = "<impl OnlineModel for Robust>::step_into"
+function = "<impl OnlineModel for Robust>::step_row_into"
 mutation = "replace && with ||"
 line_has = "if nudge.is_finite() && aged > 0.0 {"
 kind = "input-bound"
@@ -240,7 +240,7 @@ past the input bound"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/robust.rs"
-function = "<impl OnlineModel for Robust>::step_into"
+function = "<impl OnlineModel for Robust>::step_row_into"
 mutation = "replace > with >="
 line_has = "if nudge.is_finite() && aged > 0.0 {"
 kind = "input-bound"

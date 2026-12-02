@@ -15,6 +15,88 @@ pub struct Step {
     pub n_eff: f64,
     /// Model-specific extras.
     pub extra: Option<Extra>,
+    /// Why the model wrote a null on this row, in its own words: set by the
+    /// model where it withholds a value for a cause of its own, at the read
+    /// that withholds it, so it names the read the row reports and not the
+    /// state before or after it. [`Reason::None`] where it withheld
+    /// nothing, or only by its `min_weight`, which the weights below say.
+    /// [`OnlineModel::step_into`] clears it before the model's row.
+    pub withheld: Reason,
+    /// Per target, the weight the row's read gated that target on: the
+    /// state's [`OnlineModel::target_n_eff_into`] before the row, which
+    /// [`OnlineModel::step_into`] puts here, but where the read moves it --
+    /// a window of clock units drops, at the row's stamp, the rows that have
+    /// left it, and the read, its `min_weight` gate and `weight_sum` are
+    /// then of the rows left (hard rule 8), which the model writes here in
+    /// their place. Empty for a model that keeps only the shared weight.
+    pub target_n_eff: Vec<f64>,
+}
+
+impl Step {
+    /// Name `reason` for a null the model wrote, unless a reason is named
+    /// already: the first stands, as the model's own wait
+    /// ([`OnlineModel::own_reason`]) does before any read's.
+    #[inline]
+    pub fn withhold(&mut self, reason: Reason) {
+        if self.withheld == Reason::None {
+            self.withheld = reason;
+        }
+    }
+
+    /// [`Self::withhold`] where any slot of `pred` is not a number: for a
+    /// model whose every null past its floor has the one cause.
+    #[inline]
+    pub fn withhold_nan(&mut self, reason: Reason) {
+        if self.withheld == Reason::None && self.pred.iter().any(|p| p.is_nan()) {
+            self.withheld = reason;
+        }
+    }
+}
+
+/// A model's own reason for a null it wrote ([`Step::withheld`]): one per
+/// row, the model's first where it has several. The caller names it where
+/// none of its own gates withheld the row first.
+/// Exhaustive, so a reason added here is a compile error in every caller
+/// that names reasons until it names this one too.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Reason {
+    /// Nothing withheld for a cause of the model's own.
+    #[default]
+    None,
+    /// The model is still in its own warm-up: it holds its first rows to
+    /// seed itself from, or the values its read needs (its lags, a ring's
+    /// rows since a break) are not in hand yet.
+    WarmRows,
+    /// The rows so far do not identify the fit the read needs: a start
+    /// whose likelihood does not tell its process from a constant one, a
+    /// singular system, a read beyond the rows that identify it.
+    NotIdentified,
+    /// The fit was solved from a system past the condition at which a solve
+    /// keeps a digit.
+    IllConditioned,
+    /// A target's learning rate is past its stability bound.
+    UnstableRate,
+    /// A flag withheld because the two columns' scale ratio moved inside
+    /// the span.
+    ScaleRatioMoved,
+    /// A component the rows have not yet told apart from its neighbour.
+    NotSeparated,
+    /// A quantile level beyond what the rows identify.
+    LevelBeyondSample,
+    /// The row's input is one the model cannot read (a GARCH-X input below
+    /// 0 under GARCH or GJR).
+    FeatureNegative,
+    /// A multiplicative form's row predicted and not learned: its target,
+    /// or the level or factor its update would make, is 0 or below.
+    TargetNotPositive,
+    /// A start whose fit still moves: not at its optimum.
+    NotConverged,
+    /// A buffer at its `max_state_bytes` with no start.
+    AboveMaxStateBytes,
+    /// A fit whose link gives no mean at the row.
+    OutsideLinkRange,
+    /// A start whose fit sits on a stationarity or invertibility bound.
+    OnBound,
 }
 
 /// Model-specific step extras (docs/PLAN.md §4).
@@ -915,8 +997,96 @@ pub trait OnlineModel: Sized {
     /// model's row allocates its answer: a model writes into `out.pred`
     /// (`clear` and `resize`, or its own fill), sets `out.n_eff`, and
     /// reuses `out.extra`'s vector where the variant it emits is already
-    /// there.
+    /// there. The model's report of why it withheld -- [`Step::withheld`]
+    /// and [`Step::target_n_eff`] -- is this method's: the model's own wait
+    /// ([`Self::own_reason`]) and its targets' weights, read before the row,
+    /// unless the row's read names its own (the weights of a window trimmed
+    /// at the row; a reason where it waits for none), then the nulls it can
+    /// name from the read ([`Self::name_nulls`]). A model implements
+    /// [`Self::step_row_into`], which this wraps.
+    #[inline]
     fn step_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        // Both read from the state before the row, and put in after it: a
+        // model's row may write its whole `Step` anew.
+        let own = self.own_reason();
+        let mut weights = std::mem::take(&mut out.target_n_eff);
+        weights.clear();
+        self.target_n_eff_into(&mut weights);
+        out.withheld = Reason::None;
+        self.step_row_into(x, y, d_clock, weight, out);
+        if out.target_n_eff.is_empty() {
+            out.target_n_eff = weights;
+        }
+        if own != Reason::None {
+            out.withheld = own;
+        }
+        self.name_nulls(out);
+    }
+
+    /// Name the nulls of a read whose cause the model knows from the read
+    /// itself ([`Step::withhold`]): a `pca` component it has not told apart
+    /// from a neighbour, an `isotonic` fit read beyond the rows that
+    /// identify it, a lag model's read whose lags are not in hand. It reads
+    /// the report and the model's configuration, never its state, which a
+    /// step has moved past the read by the time it is called. Called after
+    /// every step ([`Self::step_into`]) and every read without one
+    /// ([`Self::report_read`]); a model whose every null is named in its
+    /// read, or by its floor, does nothing -- hence the default.
+    #[inline]
+    fn name_nulls(&self, _out: &mut Step) {}
+
+    /// The reason the model's next read withholds for, from its state as it
+    /// stands, whatever the row: a warm-up holding its first rows to seed
+    /// itself from, a start waiting on rows that identify or settle its fit,
+    /// a fit solved past the condition that keeps a digit. A step reports
+    /// it ([`Self::step_into`] sets it before the model's row, which may
+    /// name a reason of the read's own in its place), and so does a read
+    /// without the step ([`Self::predict_reported`]). [`Reason::None`] for
+    /// a model with no such wait -- hence the default.
+    #[inline]
+    fn own_reason(&self) -> Reason {
+        Reason::None
+    }
+
+    /// [`Self::predict_with`] with the model's report of why it withholds:
+    /// [`Self::own_reason`] where the model waits, else the read's own
+    /// reason ([`Step::withhold`]). What a step reports for the row, but for a
+    /// reason that names the row's update rather than its read
+    /// ([`Reason::TargetNotPositive`]).
+    fn predict_reported(&self, x: &[f64], y: &[Option<f64>], d_clock: f64) -> Step {
+        let mut s = self.predict_with(x, y, d_clock);
+        self.report_read(&mut s);
+        s
+    }
+
+    /// Complete a read's report ([`Self::predict_reported`]) on `s`, a read
+    /// without the step: the model's own wait over the read's reason, and
+    /// the targets' weights as the state has them where the read gave none.
+    #[inline]
+    fn report_read(&self, s: &mut Step) {
+        self.name_nulls(s);
+        let own = self.own_reason();
+        if own != Reason::None {
+            s.withheld = own;
+        }
+        if s.target_n_eff.is_empty() {
+            self.target_n_eff_into(&mut s.target_n_eff);
+        }
+    }
+
+    /// The row's step into `out` ([`Self::step_into`]), on a buffer whose
+    /// `withheld` is [`Reason::None`] and whose `target_n_eff` is empty:
+    /// every slot of `pred`, `n_eff` and `extra` written whatever `out` held
+    /// before, and the read's own reason and weights where the model has
+    /// them.
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1408,7 +1578,14 @@ mod tests {
     fn the_noise_gates_default_is_the_exact_statistic() {
         struct Inflated;
         impl OnlineModel for Inflated {
-            fn step_into(&mut self, x: &[f64], _: &[Option<f64>], d: f64, _: f64, out: &mut Step) {
+            fn step_row_into(
+                &mut self,
+                x: &[f64],
+                _: &[Option<f64>],
+                d: f64,
+                _: f64,
+                out: &mut Step,
+            ) {
                 *out = self.predict(x, d);
             }
             fn predict(&self, _: &[f64], _: f64) -> Step {
@@ -1416,6 +1593,7 @@ mod tests {
                     pred: vec![f64::NAN; 2],
                     n_eff: 0.0,
                     extra: None,
+                    ..Default::default()
                 }
             }
             fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {

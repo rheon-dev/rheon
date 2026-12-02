@@ -495,9 +495,9 @@ print(f"first prediction at t = {first['t']:g}: weight_sum {first['weight_sum']:
 ```
 
 ```text
+above_max_error_inflation: 21 rows
 below_min_settled_frac: 4 rows
 below_min_weight: 5 rows
-above_max_error_inflation: 21 rows
 predicted: 370 rows
 first prediction at t = 30: weight_sum 27.18, settled_frac 0.182
 ```

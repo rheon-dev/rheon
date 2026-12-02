@@ -513,14 +513,17 @@ releases none. A regression writes, with ``<t>`` a target:
     seen, so ``0.5`` at one half-life, ``0.75`` at two, whatever the row rate.
     Null where nothing decays. What ``min_settled_frac`` gates on.
 ``withheld_reason``
-    Which gate withheld the row's predictions, as an ``Enum``, and null where
-    no gate did. ``below_min_settled_frac``, ``below_min_weight``,
-    ``above_max_error_inflation``, ``below_warm_rows``, ``ill_conditioned``,
-    ``unstable_rate``, ``not_identified``, ``scale_ratio_moved``, ``not_separated``,
-    ``level_beyond_sample``, ``feature_negative`` and ``target_not_positive`` are named in that
-    order, the first that withheld anything; a ``gmm`` spec's ``Enum`` adds
-    ``not_converged`` and ``above_max_state_bytes`` after them, and a
-    ``garch`` or ``dcc`` spec's ``not_converged`` alone.
+    Why the row's predictions are withheld, as a ``Categorical``, and null
+    where nothing was: one dtype whatever reasons a release names, so the
+    outputs of two releases stack, join and compare. The bank's own gates,
+    ``below_min_settled_frac``, ``below_min_weight`` and
+    ``above_max_error_inflation``, are named in that order, the first that
+    withheld anything; where none did, the model's own reason for its null:
+    ``below_warm_rows``, ``ill_conditioned``, ``unstable_rate``,
+    ``not_identified``, ``scale_ratio_moved``, ``not_separated``,
+    ``level_beyond_sample``, ``feature_negative``, ``target_not_positive``,
+    ``not_converged``, ``above_max_state_bytes``, ``outside_link_range`` or
+    ``on_bound``.
     ``below_warm_rows`` is the model's own warm-up: the rows ``kmeans``,
     ``hmm`` and ``bocpd`` hold to seed their centres, states or prior from
     (``warm_rows``), a count of rows, where ``min_weight`` is a weight, the

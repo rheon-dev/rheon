@@ -2382,6 +2382,14 @@ fn special_cm_eb_chunk(
     )
 }
 
+/// Every reason a `withheld_reason` can name, by its code: one list for
+/// every spec, append-only, each code fixed for good. The column is a
+/// `Categorical`, so its dtype does not list them; this does.
+#[pyfunction]
+fn withheld_reasons() -> Vec<&'static str> {
+    rheon_polars::withheld_reasons().to_vec()
+}
+
 #[pymodule]
 fn _rheon(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // The `ddsketch` builder's default, from its one definition.
@@ -2397,6 +2405,7 @@ fn _rheon(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBars>()?;
     m.add_class::<class_metrics::PyClassMetrics>()?;
     gbdt::register(m)?;
+    m.add_function(wrap_pyfunction!(withheld_reasons, m)?)?;
     m.add_function(wrap_pyfunction!(gramfit::gram_lars_paths, m)?)?;
     m.add_function(wrap_pyfunction!(gramfit::gram_cd_path, m)?)?;
     m.add_function(wrap_pyfunction!(gramfit::gram_ridge_subsets, m)?)?;

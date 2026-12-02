@@ -247,6 +247,41 @@ impl TargetWindows {
     }
 }
 
+/// A chunk as a spec's resolver takes it ([`prepare_targets`]): the frame
+/// its cores are fed, and which of its rows are of weight 0.
+pub(crate) struct Prepared {
+    frame: DataFrame,
+    /// Per row of the chunk, whether its weight is 0: such a row counts in
+    /// no clock and learns nothing (hard rule 9), so no core is fed it.
+    /// Empty where no row is.
+    weightless: Vec<bool>,
+}
+
+/// The rows of `chunk` whose weight is exactly 0, by the spec's weight
+/// column; empty where the spec has none or no row is. A weight that is
+/// not usable leaves the row as one the spec skips, which the cores read
+/// as before: a target depends on the values ahead, not on the row's own.
+fn weightless_rows(spec: &Spec, chunk: &ArrowChunk) -> Vec<bool> {
+    let Some(w) = spec.weight.as_deref() else {
+        return Vec::new();
+    };
+    let Some(col) = chunk
+        .series(w, &[Form::Number])
+        .and_then(|s| s.cast(&DataType::Float64).ok())
+    else {
+        return Vec::new();
+    };
+    let Ok(ca) = col.f64() else {
+        return Vec::new();
+    };
+    let zero: Vec<bool> = ca.iter().map(|v| v == Some(0.0)).collect();
+    if zero.iter().any(|z| *z) {
+        zero
+    } else {
+        Vec::new()
+    }
+}
+
 /// The frame a spec's resolver is fed, with the cores of every group of
 /// the chunk built or resumed: everything that can refuse before a row
 /// goes in, so it is done for every spec before any spec is fed (review
@@ -257,7 +292,7 @@ pub(crate) fn prepare_targets(
     chunk: &ArrowChunk,
     groups: &[(GroupKey, Vec<usize>)],
     first_row: u64,
-) -> PolarsResult<DataFrame> {
+) -> PolarsResult<Prepared> {
     let n = chunk.height();
     let frame = resolver_frame(chunk, spec, &resolver_columns(spec), first_row)?;
     for (key, idx) in groups {
@@ -265,7 +300,10 @@ pub(crate) fn prepare_targets(
             resolver.run(key, spec, &group_frame(&frame, idx, n)?)?;
         }
     }
-    Ok(frame)
+    Ok(Prepared {
+        frame,
+        weightless: weightless_rows(spec, chunk),
+    })
 }
 
 /// Feed one chunk to a spec's resolver, group by group in the chunk's row
@@ -276,12 +314,33 @@ pub(crate) fn prepare_targets(
 pub(crate) fn resolve_targets(
     spec: &Spec,
     resolver: &mut TargetWindows,
-    frame: &DataFrame,
-    groups: &[(GroupKey, Vec<usize>)],
+    prepared: &Prepared,
+    all_groups: &[(GroupKey, Vec<usize>)],
     layout: Layout<'_>,
     first_row: u64,
 ) -> PolarsResult<FormulaBundle> {
+    let frame = &prepared.frame;
     let n = frame.height();
+    // A row of weight 0 counts in no clock and learns nothing (hard rule
+    // 9): no core is fed it, so its value moves no other row's target and it
+    // is no row of a row clock. Its own target is never read: the stream
+    // holds such a row for nothing and scores it as `predict` does.
+    let weightless = &prepared.weightless;
+    let fed_groups: Vec<(GroupKey, Vec<usize>)>;
+    let groups: &[(GroupKey, Vec<usize>)] = if weightless.is_empty() {
+        all_groups
+    } else {
+        fed_groups = all_groups
+            .iter()
+            .map(|(k, idx)| {
+                (
+                    k.clone(),
+                    idx.iter().copied().filter(|&i| !weightless[i]).collect(),
+                )
+            })
+            .collect();
+        &fed_groups
+    };
     let names: Vec<&str> = spec
         .targets
         .defs()

@@ -1531,7 +1531,13 @@ impl Robust {
                 .map(|j| self.residual_scale(j).unwrap_or(f64::NAN))
                 .collect(),
         });
-        Step { pred, n_eff, extra }
+        Step {
+            pred,
+            n_eff,
+            extra,
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
+        }
     }
 
     /// [`Self::predict_at`]'s `pred` and `n_eff` for a row whose features
@@ -3044,7 +3050,7 @@ impl OnlineModel for Robust {
         true
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

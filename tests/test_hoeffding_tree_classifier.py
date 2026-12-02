@@ -473,7 +473,8 @@ def test_cap_bounds_state_and_save_resume_is_bit_exact(tmp_path) -> None:
     )
     whole = rp.ModelBank([spec]).fit_predict(df)["m"]
     # Graceful observer deactivation never triggers a cap refusal or withhold.
-    assert whole.struct.field("withheld_reason").drop_nulls().to_list() == []
+    # Row 0, before any row is learned, the tree's warm-up: its one null.
+    assert whole.struct.field("withheld_reason").drop_nulls().to_list() == ["below_warm_rows"]
     assert whole.struct.field("class").null_count() == 1  # only row 0 before any label
 
     # Split mid-stream right between rechecks (row 1,234), save, reload, continue.

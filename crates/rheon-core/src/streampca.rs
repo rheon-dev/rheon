@@ -810,7 +810,13 @@ fn orthogonalize_rows(s: &mut [f64], n: usize, k: usize) {
 }
 
 impl OnlineModel for StreamPca {
-    fn step_into(
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a component the rows have not told apart from a neighbour, the only null it writes past its floor.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        out.withhold_nan(crate::Reason::NotSeparated);
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

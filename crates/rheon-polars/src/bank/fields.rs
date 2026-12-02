@@ -74,9 +74,9 @@ pub struct FieldMeta {
     #[serde(skip)]
     pub(super) src: Source,
     /// The categories of an `Enum` field in their order: `ew_class`'s
-    /// classes for `class`, the grid's slots for `selected_<t>`, the
-    /// reasons the spec can name for `withheld_reason`. `None` for every
-    /// other field.
+    /// classes for `class`, the grid's slots for `selected_<t>`; and the
+    /// names of a reason field's codes, which is a `Categorical`
+    /// ([`Self::is_reason`]). `None` for every other field.
     #[serde(skip)]
     pub(super) categories: Option<Vec<String>>,
 }
@@ -230,6 +230,15 @@ impl FieldMeta {
         self
     }
 
+    /// Whether the field names why a row's values are withheld: a
+    /// `Categorical` over the reasons' names, never an `Enum` of them.
+    pub(super) fn is_reason(&self) -> bool {
+        matches!(
+            self.kind.as_str(),
+            "withheld_reason" | "target_withheld_reason"
+        )
+    }
+
     /// The dtype `assemble` materializes this field with.
     pub fn dtype(&self) -> DataType {
         let enum_of = |names: &[String]| {
@@ -243,6 +252,11 @@ impl FieldMeta {
             // An `Enum` over the slots or the classes, in their order: a
             // value is one of them, and a sort or a comparison goes by that
             // order (task 244).
+            // A `dist_fit` target's reason is a `Categorical`, as
+            // `withheld_reason` is.
+            Source::Label(_) if self.is_reason() => {
+                DataType::from_categories(polars::prelude::Categories::global())
+            }
             Source::SelName(_) | Source::Label(_) => {
                 enum_of(self.categories.as_deref().unwrap_or_default())
             }
@@ -261,9 +275,11 @@ impl FieldMeta {
             Source::SmoothedCoefList(_) | Source::SmoothedSeList(_) => {
                 DataType::List(Box::new(DataType::List(Box::new(DataType::Float64))))
             }
-            // The reasons the spec can name, set from
-            // `stream::withheld_reasons` where the field is pushed.
-            Source::Reason(_) => enum_of(self.categories.as_deref().unwrap_or_default()),
+            // A `Categorical`, one dtype whatever reasons a release names
+            // (`stream::WITHHELD_REASONS`): an open set that grows with the
+            // models, which an `Enum` of the list would make a new dtype at
+            // each release that adds one (review 584, X1-5).
+            Source::Reason(_) => DataType::from_categories(polars::prelude::Categories::global()),
             Source::Id(_) | Source::ExtraId(_) => DataType::Int64,
             Source::Flag(_) => DataType::Boolean,
             Source::Unset => unreachable!("every field is given a source in output_index"),
@@ -861,7 +877,7 @@ pub fn output_index(spec: &Spec) -> Vec<FieldMeta> {
                     FieldMeta::new(format!("settled_frac{suffix}"), "settled_frac")
                         .src(Source::Settled(mi)),
                 ));
-                let reasons: Vec<String> = crate::stream::withheld_reasons(spec)
+                let reasons: Vec<String> = crate::stream::withheld_reasons()
                     .iter()
                     .map(|r| (*r).to_string())
                     .collect();

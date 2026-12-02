@@ -169,10 +169,11 @@
 //! row), added as the row is learned and taken back as it leaves. A row with
 //! no event is no part of the fit, so the model keeps no record of it: its
 //! weight is not in `n_eff`, which a window's `min_weight` therefore reads as
-//! the weight of the events the fit is made of. As every `n_eff` is, it is
-//! read before the row's own clock step: a row that a window of clock units
-//! drops at this row is still in the weight the row reports, as weight a
-//! decay takes at this row is still undecayed in it.
+//! the weight of the events the fit is made of. A row's is read where its
+//! intensities are, after the rows that a window of clock units drops at the
+//! row's stamp have left: the weight a row reports and gates on is that of
+//! the events its fit is read from. A decay is not so: it scales every sum
+//! alike and moves no fit, so the weight is read before the row's own decay.
 
 use std::collections::VecDeque;
 
@@ -1423,6 +1424,8 @@ impl Hawkes {
             )
         });
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff,
             extra: None,
@@ -1438,7 +1441,7 @@ impl Hawkes {
         if let Some(now) = now.filter(|&s| self.oldest_has_left(s)) {
             let mut at = self.clone();
             at.advance(d_clock, Some(now));
-            return at.read_here(self.n_eff());
+            return at.read_here(at.n_eff());
         }
         let (n, u_n, _) = self.cfg.dims();
         let gamma = self.gamma();
@@ -1481,6 +1484,8 @@ impl Hawkes {
             sc.q = q;
         });
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff: self.n_eff(),
             extra: None,
@@ -1547,7 +1552,15 @@ impl Hawkes {
 }
 
 impl OnlineModel for Hawkes {
-    fn step_into(
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): intensities its events do not identify at a weight at `min_weight`.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        if self.not_identified(out) {
+            out.withhold(crate::Reason::NotIdentified);
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         _x: &[f64],
         y: &[Option<f64>],
@@ -1580,12 +1593,16 @@ impl OnlineModel for Hawkes {
             }
         }
         let now = self.stamp_row(d_clock, handed);
-        // Read before the row's own clock step, as every `n_eff` is (hard
-        // rule 8): a row a clock window drops at this row still counts, as
-        // weight not yet decayed does.
-        let n_eff = self.n_eff();
         // The state to the row's clock, what `predict` reads on copies.
         self.advance(d_clock, now);
+        // The weight of the events the row's intensities are read from (hard
+        // rule 8): a clock window's after the rows that have left it at the
+        // row's stamp, since the fit is of the rows left -- a decay scales
+        // every sum alike and moves no fit, a trim changes which rows the fit
+        // is of (review 584, M16-5). The decayed sum does not move with the
+        // clock until the row's own weight is in, so it is the weight before
+        // the row's own decay either way.
+        let n_eff = self.n_eff();
         let f = self.cfg.decay.factor(d_clock);
         let p = self.b.len() / n;
         let excitation = self.excitation(0.0);

@@ -2949,7 +2949,7 @@ impl OnlineModel for Marginal {
             .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -3008,6 +3008,8 @@ impl OnlineModel for Marginal {
     /// pairs read from the window (review 2026-09-12, S17).
     fn predict(&self, _x: &[f64], _d_clock: f64) -> Step {
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: Vec::new(),
             n_eff: self.n_eff(),
             extra: None,

@@ -338,31 +338,38 @@ def test_drawdown_is_the_formula_around_the_peak() -> None:
     assert out["dd"].to_list() == [0.0, 0.0, -1.0, 0.0, 0.0, 0.0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "rule 9 for formula targets: a spec's window core reads every row of the frame, a row "
-        "of weight 0 included, so its value moves a target's extremum and it counts a unit on "
-        "the row clock. Recorded, not fixed here: the rule belongs to the engine, for every "
-        "operator at once."
-    ),
-)
-def test_a_weight_zero_row_moves_no_formula_targets_extremum() -> None:
-    """A row of weight 0 learns nothing and counts in no clock (rule 9): the
-    targets of the rows after it, and so every prediction, should be those
-    of the frame with its value changed."""
+@pytest.mark.parametrize("clock", [None, "t"])
+def test_a_weight_zero_row_moves_no_formula_targets_extremum(clock: str | None) -> None:
+    """A row of weight 0 learns nothing and counts in no clock (rule 9): no
+    window core is fed it, so its value moves no other row's target, and
+    on a row clock it is no row of a window of rows. Every other row's
+    prediction is that of the frame with its value changed, and of the
+    frame without it; on the row clock and on a clock column."""
     rng = np.random.default_rng(4)
     n = 200
     x0 = rng.standard_normal(n)
     y = x0 + rng.standard_normal(n)
     w = np.ones(n)
     w[100] = 0.0
-    df = pl.DataFrame({"x0": x0, "y": y, "w": w})
+    t = np.cumsum(rng.uniform(0.5, 1.5, n))
+    df = pl.DataFrame({"t": t, "x0": x0, "y": y, "w": w})
     big = df.with_columns(y=pl.when(pl.int_range(n) == 100).then(1e6).otherwise(pl.col("y")))
-    target = rp.ops.rolling_max("y", window_size=5.0).alias("hi")
+    target = rp.ops.rolling_max("y", window_size=5.0, reverse=True).alias("hi")
 
     def preds(frame: pl.DataFrame) -> list[Any]:
-        spec = rp.spec.ewridge("m", targets=[target], features=["x0"], half_life=50.0, weight="w")
+        timed: dict[str, Any] = {"clock": clock, "gap_cap": 100.0} if clock else {}
+        spec = rp.spec.ewridge(
+            "m",
+            targets=[target],
+            features=["x0"],
+            half_life=50.0,
+            weight="w",
+            embargo=5.0,
+            **timed,
+        )
         return rp.ModelBank([spec]).fit_predict(frame)["m"].struct.field("pred_hi").to_list()
 
     assert preds(big) == preds(df)
+    without = preds(df.filter(pl.int_range(n) != 100))
+    got = preds(df)
+    assert got[:100] + got[101:] == without

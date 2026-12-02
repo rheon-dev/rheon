@@ -450,6 +450,11 @@ impl Isotonic {
         }));
         out.n_eff = self.w_sum;
         out.extra = None;
+        // The weights the read gated on: a clock window's at the row's
+        // stamp, the rows that have left by then out (hard rule 8).
+        out.target_n_eff.clear();
+        out.target_n_eff
+            .extend(self.targets.iter().map(|t| t.weight));
     }
 
     /// The window's key for a row: on the row clock the count of the rows
@@ -678,31 +683,6 @@ impl Isotonic {
         out
     }
 
-    /// Whether trimming a clock window at `stamp` (or `d_clock` ahead on
-    /// the row clock) can take any target's weight below `top`.
-    pub fn trims_below(&self, d_clock: f64, stamp: Option<Stamp>, top: f64) -> bool {
-        let (Some(span), Some(ring)) = (self.cfg.window_clock, &self.ring) else {
-            return false;
-        };
-        let key = match stamp {
-            Some(s) => self.key_at(d_clock, s),
-            None => self.key_ahead(d_clock),
-        };
-        let scale = if self.cfg.decays() {
-            self.cfg.decay.factor(self.clock.own - self.clock.origin)
-        } else {
-            1.0
-        };
-        let mut drop_w = 0.0;
-        for (&s, &kept) in ring.stamp.iter().zip(&ring.w) {
-            if !self.cfg.closed.has_left(key, s, span) {
-                break;
-            }
-            drop_w += kept * scale;
-        }
-        drop_w > 0.0 && self.targets.iter().any(|t| t.weight - drop_w < top)
-    }
-
     /// Whether a restored state has the shape [`Self::new`] gives it.
     fn has_shape(&self) -> bool {
         let m = self.cfg.n_targets;
@@ -806,7 +786,13 @@ fn upper_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
 }
 
 impl OnlineModel for Isotonic {
-    fn step_into(
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a fit read outside the range of the rows learned, or before any, the only null it writes past its floor.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        out.withhold_nan(crate::Reason::NotIdentified);
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

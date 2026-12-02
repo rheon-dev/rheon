@@ -126,7 +126,27 @@ fn assert_same(a: &StructArray, b: &StructArray, what: &str) {
 fn structs(cols: &[Column]) -> Vec<StructArray> {
     cols.iter()
         .map(|c| {
-            let s = c.as_materialized_series().rechunk();
+            // A reason is a `Categorical`, whose codes are ids in polars'
+            // global categories, which one process can give a name
+            // differently from run to run: it is compared by its names.
+            let s = c.as_materialized_series();
+            let s = match s.dtype() {
+                DataType::Struct(fields) => s
+                    .cast(&DataType::Struct(
+                        fields
+                            .iter()
+                            .map(|f| match f.dtype() {
+                                DataType::Categorical(..) => {
+                                    Field::new(f.name().clone(), DataType::String)
+                                }
+                                _ => f.clone(),
+                            })
+                            .collect(),
+                    ))
+                    .unwrap(),
+                _ => s.clone(),
+            };
+            let s = s.rechunk();
             s.chunks()[0]
                 .as_any()
                 .downcast_ref::<StructArray>()

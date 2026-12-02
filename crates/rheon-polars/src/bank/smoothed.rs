@@ -103,7 +103,11 @@ impl Bank {
             Column::new("lam".into(), decay.iter().map(|d| d.1).collect::<Vec<_>>()),
             Column::new("target".into(), target),
             labels.into_column(),
-            Column::new("withheld_reason".into(), withheld),
+            // A `Categorical`, as every `withheld_reason` is: one dtype
+            // whatever reasons a release names.
+            Column::new("withheld_reason".into(), withheld)
+                .cast(&DataType::from_categories(Categories::global()))
+                .map_err(|e| e.to_string())?,
             lists("smoothed_coef", &coef),
         ];
         if se {

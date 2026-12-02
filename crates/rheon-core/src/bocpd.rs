@@ -1,5 +1,5 @@
 //! `bocpd`: Bayesian online changepoint detection (Adams & MacKay 2007;
-//! docs/ENHANCEMENTS.md E61).
+//! ENHANCEMENTS E61).
 //!
 //! Every other detector here asks "has something changed?" and answers with
 //! a statistic. This one keeps a **posterior over how long the current run
@@ -94,14 +94,14 @@
 //! every joint alike, and the posterior's normalisation takes it out. The
 //! tempered message `πᵣ^{w(x)}` carries it as `c^{w(x)}`, and `w(x)` differs
 //! from run to run, so the runs' odds move with the units. Measured
-//! (docs/PLAN.md task 195): at a level of `1e4` with a spread of `1e-2`,
+//! (task 195): at a level of `1e4` with a spread of `1e-2`,
 //! `p_change` differed by up to 0.86 from the same stream at level 0 and
 //! spread 1, and `run_mode` on 427 of 596 rows; at a spread of `2e3` the
 //! break at row 200 was missed.
 //!
 //! **It is not the diffusion-score-matching posterior of Altamirano, Briol
 //! & Knoblauch (2023)**, and does not claim to be its equations. Read
-//! 2026-09-28 (docs/PLAN.md task 114): theirs is a Gaussian posterior over
+//! 2026-09-28 (task 114): theirs is a Gaussian posterior over
 //! the model's natural parameters, `Σ⁻¹ += 2ωΛ(x)`, `μ = Σ(Σ⁻¹μ − 2ων(x))`
 //! (their Prop. 3.1 and §3.4), made robust by a weight matrix `m(x)` built
 //! from a reference `θ*` (Prop. 3.2), which they take as the maximum
@@ -116,7 +116,7 @@
 //! to.
 
 //!
-//! # The prior from the first rows (docs/PLAN.md task 195, U4)
+//! # The prior from the first rows (task 195, U4)
 //!
 //! The prior decides what counts as surprising, and in the data's units: a
 //! scale of 1 makes every row of data in 1e-4 a break, and a mean of 0
@@ -144,7 +144,7 @@
 //! are then free of the data's units; `robust`'s tempered message `π^w`
 //! still carries them, as `c^-w` with `w` different from run to run.
 //!
-//! **Row weights** (docs/PLAN.md task 147). A row of weight `w` enters at
+//! **Row weights** (task 147). A row of weight `w` enters at
 //! `w / w̄`, `w̄` the mean weight of the rows learned from, this one
 //! included, in its run's sufficient statistics and in the likelihood it
 //! passes the recursion, `πᵣ^{w/w̄}` -- with `robust`'s β-power weight on
@@ -155,7 +155,7 @@
 //! What the row reports, `P(r ≤ 1)` among it, is read as a row of the mean
 //! weight, which is what `predict`, never told a weight, can say.
 //!
-//! # The hazard in rows or on the clock (docs/PLAN.md tasks 179 and 547)
+//! # The hazard in rows or on the clock (tasks 179 and 547)
 //!
 //! By default `hazard` is the expected rows between changepoints (a spec's
 //! `hazard_rows`). `H = 1/hazard`, the same on every row, enters at the end
@@ -260,7 +260,7 @@ use held::{GaussWork, HeldBranches, HeldPrior, HeldZ, LengthTerms, prune_band, p
 /// ```
 ///
 /// and the normalised mass at `r = 0` is **exactly `H`, on every row,
-/// whatever the data**. `docs/PLAN.md` §11a called that quantity `p_r0` and
+/// whatever the data**. `PLAN` §11a called that quantity `p_r0` and
 /// expected it to spike; it cannot. What can move is `r = 1`: the run that
 /// started on the changepoint row is evaluated against the *prior*
 /// predictive there, and if the row is better explained that way than by
@@ -321,14 +321,14 @@ pub struct BocpdCfg {
     /// `ν₀`; when absent, the smallest integer that gives the prior's
     /// variance a mean: `d + 2` for `gaussian`'s inverse-Wishart (`ν > d +
     /// 1`), 3 for the per-feature normal-inverse-gamma of `diag` and
-    /// `robust` (`ν > 2`), whatever `d` (docs/PLAN.md task 195, U5).
+    /// `robust` (`ν > 2`), whatever `d` (task 195, U5).
     pub prior_nu: Option<f64>,
     /// `Ψ₀`: a scalar for `sI`, or a `d×d` matrix -- the prior guess at
     /// the covariance, in the data's units. When absent, the first
     /// `warm_rows` learned rows' sample covariance, or its diagonal under
     /// `diag` and `robust` ([`Bocpd`]'s warm-up). The identity it was in
     /// their place made every row of data in 1e-4 look like a changepoint
-    /// and no row of data at 1e4 ever begin a run (docs/PLAN.md task 195,
+    /// and no row of data at 1e4 ever begin a run (task 195,
     /// U4).
     pub prior_scale: Option<Vec<f64>>,
     /// `robust`'s β; 0 makes it `diag`.
@@ -853,7 +853,7 @@ struct Run {
     /// diagonal (`d`) otherwise.
     m2: Vec<f64>,
     /// What each `mean` leaves out: the mean is a pair no step is rounded
-    /// off ([`crate::comp`]; docs/PLAN.md task 101). A run's mean steps by
+    /// off ([`crate::comp`]; task 101). A run's mean steps by
     /// `w/n`, with no decay, and a plain one given one value row after row
     /// stopped a gap short of it that grows with the run, feeding the scatter
     /// that gap's square on every row. One per mean.
@@ -1365,7 +1365,7 @@ pub struct Bocpd {
     n_eff: f64,
     /// The mean weight of the rows learned from, and their count: a row
     /// teaches at its weight over this mean, so a weight's scale moves
-    /// nothing (docs/PLAN.md task 147). Nothing here decays, so neither
+    /// nothing (task 147). Nothing here decays, so neither
     /// does this. Ahead of `solve_failures`, which skips when it is zero: a
     /// state file is a map read by name, where the order does not matter,
     /// but the compact, positional encoding some round-trip tests use needs
@@ -1375,7 +1375,7 @@ pub struct Bocpd {
     #[serde(default)]
     w_rows: f64,
     /// The prior the first rows set, once they have, where the cfg leaves
-    /// `prior_mean` or `prior_scale` out ([`DataPrior`]; docs/PLAN.md task
+    /// `prior_mean` or `prior_scale` out ([`DataPrior`]; task
     /// 195, U4).
     data_prior: Option<DataPrior>,
     /// The learned rows held until there are `warm_rows` of them, and the
@@ -2158,7 +2158,7 @@ impl Bocpd {
         // 1 only to its rounding, and that times each `mᵣ` was the level's
         // share of it, 2.3e-13 of a feature at 1e12 (1,040 of its rounding
         // steps); against `m*` it is a share of the runs' spread
-        // (docs/PLAN.md task 215, D3). The anchor is `run_mean_of` the most
+        // (task 215, D3). The anchor is `run_mean_of` the most
         // probable run, against the prior's mean read once above.
         let k0 = self.cfg.prior_kappa;
         anchor.clear();
@@ -2387,7 +2387,12 @@ impl Bocpd {
 }
 
 impl crate::OnlineModel for Bocpd {
-    fn step_into(
+    /// Its prior warming on its first rows.
+    fn own_reason(&self) -> crate::Reason {
+        [crate::Reason::None, crate::Reason::WarmRows][usize::from(self.warming())]
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -2399,7 +2404,7 @@ impl crate::OnlineModel for Bocpd {
         // (`OnlineModel`): learned as a row of weight 0 -- on the clock its
         // step's chance applies, and nothing is counted, neither in `n_eff`
         // nor as a failure -- and a hazard that is not usable is absent
-        // (the module docs; docs/PLAN.md task 183).
+        // (the module docs; task 183).
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             *out = refused;
             return;
@@ -2482,6 +2487,7 @@ impl crate::OnlineModel for Bocpd {
                 pred: vec![f64::NAN; Self::n_outputs_for(self.cfg.n_features)],
                 n_eff: self.n_eff,
                 extra: None,
+                ..Default::default()
             };
         }
         let (moved, next) = self.before_row(y, d_clock);
@@ -2490,6 +2496,7 @@ impl crate::OnlineModel for Bocpd {
             pred: self.read(x, joint, next, 1.0, None).0,
             n_eff: self.n_eff,
             extra: None,
+            ..Default::default()
         }
     }
 
@@ -2849,7 +2856,7 @@ mod tests {
     /// A run's mean steps by `w/n` with no decay, and a plain one given one
     /// value row after row stops where its step rounds to nothing: at a
     /// level of 1e12, hundreds of rounding steps short of the exact mean
-    /// after 5,300 rows (docs/PLAN.md task 101). As a pair it stays within
+    /// after 5,300 rows (task 101). As a pair it stays within
     /// two. Dyadic values make the exact mean's numerator an integer.
     #[test]
     fn a_run_given_one_value_follows_exact_arithmetic() {
@@ -3534,7 +3541,7 @@ mod tests {
     }
 
     /// A stationary stream keeps its run vector at `max_run`, and a shift
-    /// after it is still found at once (REVIEW-2026-09-18 §6; docs/PLAN.md
+    /// after it is still found at once (REVIEW-2026-09-18 §6; PLAN
     /// task 112). Pruning at `1e-6` bounds little here: one regime makes
     /// every "it began `j` rows ago" hypothesis about as likely as the next,
     /// so the posterior spreads over thousands of run lengths (measured
@@ -4077,7 +4084,7 @@ mod tests {
         );
     }
 
-    // The mutation survivors of the weekly pass (docs/PLAN.md task 158).
+    // The mutation survivors of the weekly pass (task 158).
 
     /// `ln Γ(k/2)` for a whole `k >= 1`, by the recurrence `Γ(x + 1) =
     /// x·Γ(x)` from `Γ(1/2) = √π` and `Γ(1) = 1`: a sum of logs, sharing
@@ -5092,7 +5099,7 @@ mod tests {
         Bocpd::new(with(vec![1.0, 0.0, 5e-13, 1.0])).unwrap();
     }
 
-    // The hazard on the clock (docs/PLAN.md task 179).
+    // The hazard on the clock (task 179).
 
     /// [`cfg`] with `hazard` the expected clock time between changepoints.
     fn on_clock(d: usize, tau: f64) -> BocpdCfg {
@@ -5431,7 +5438,7 @@ mod tests {
     }
 
     /// With no `prior_mean` and no `prior_scale` the prior is the first
-    /// rows' own: their sample mean and covariance (docs/PLAN.md task 195,
+    /// rows' own: their sample mean and covariance (task 195,
     /// U4). So a stream at a level of 1e4 with a spread of 1e-2 shows the
     /// breaks the same stream at level 0 with a spread of 1 shows, on the
     /// same rows, under `gaussian` and `diag`, whose posterior is free of
@@ -5478,7 +5485,7 @@ mod tests {
     /// takes a floor, and the model runs: it finds the break in the other
     /// feature, reports a number on every row after the first ones, and
     /// counts no failure, at level 0 and away from it, and after the
-    /// constant starts to move (docs/PLAN.md task 195, U4).
+    /// constant starts to move (task 195, U4).
     #[test]
     fn a_feature_constant_over_the_first_rows_does_not_break_the_prior() {
         for emission in [
@@ -5525,7 +5532,7 @@ mod tests {
     /// then read as rows of a model given that prior from the start: every
     /// row after them reports what that model reports, to the bit. A state
     /// saved inside the warm-up goes on as the model that never stopped
-    /// (docs/PLAN.md task 195, U4).
+    /// (task 195, U4).
     #[test]
     fn the_first_rows_set_the_prior_and_are_read_as_rows_of_it() {
         for emission in [BocpdEmission::Gaussian, BocpdEmission::Diag] {
@@ -5805,7 +5812,7 @@ mod tests {
     /// (`ν > d + 1`), and 3 for the per-feature normal-inverse-gamma of
     /// `diag` and `robust` (`ν > 2`) whatever `d`. It was `d + 2` under
     /// every emission, so a per-feature prior grew stronger with the
-    /// feature count for no reason (review round 4, CE2; docs/PLAN.md task
+    /// feature count for no reason (review round 4, CE2; task
     /// 195, U5).
     #[test]
     fn the_default_prior_nu_is_the_smallest_giving_each_emission_a_mean() {
@@ -5849,6 +5856,7 @@ mod tests {
             pred,
             n_eff: m.n_eff,
             extra: None,
+            ..Default::default()
         };
         if weight <= 0.0 {
             if let Some(moved) = moved {

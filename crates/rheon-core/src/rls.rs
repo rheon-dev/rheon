@@ -905,7 +905,7 @@ impl OnlineModel for Rls {
         ]))
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

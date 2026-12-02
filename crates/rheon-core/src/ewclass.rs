@@ -1574,7 +1574,7 @@ impl OnlineModel for EwClass {
             .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1706,6 +1706,8 @@ impl OnlineModel for EwClass {
         let mut work = ScoreWork::default();
         self.score(x, valid, &mut failed, None, &mut work, &mut pred);
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff: self.n_eff(),
             extra: None,

@@ -2196,7 +2196,13 @@ fn unbiased(g: &Group, s: &Summary, a: &[u32]) -> Result<(f64, f64), Withheld> {
 /// (then a slot a standard error under `emit_se`). As every model's, each row's
 /// output is read from the state before the row is learned.
 impl crate::OnlineModel for EwmMoments {
-    fn step_into(
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a term withheld by its own condition (no spread, too few rows for an unbiased form, no lagged pair), which the rows do not identify.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        out.withhold_nan(crate::Reason::NotIdentified);
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

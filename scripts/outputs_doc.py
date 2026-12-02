@@ -25,7 +25,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 
-import polars as pl  # noqa: E402
 
 from rheon import polars as rp  # noqa: E402
 from test_model_registry import MINIMAL, _build  # noqa: E402
@@ -612,17 +611,16 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
     ("gmm", "dist"): "the row's Mahalanobis distance to `cluster`'s component",
     ("gmm", "loglik"): "the row's log-density under the mixture, `log f(x)`",
     ("gmm", "withheld_reason"): (
-        "why the row's fields are null, as for every model, and two reasons a `gmm` "
-        "spec's `Enum` holds after the shared ones: `not_converged` (a `garch` or `dcc` "
-        "spec's holds it too), a start whose fit still "
+        "why the row's fields are null, as for every model; two of a `gmm` start's own: "
+        "`not_converged`, a start whose fit still "
         "moves between tries of its buffer, and `above_max_state_bytes`, a buffer at its "
         "`max_state_bytes` with no start, which is never forced. Before the start, "
         "`below_warm_rows` until the start is first tried, then `not_identified` or "
         "`not_separated` for the condition that failed"
     ),
     ("sarima", "withheld_reason"): (
-        "why the row's predictions are null, as for every model, and the reasons only a "
-        "`sarima` spec's `Enum` holds after the shared ones: `not_converged` (a start whose fit "
+        "why the row's predictions are null, as for every model; a `sarima` start's own: "
+        "`not_converged` (a start whose fit "
         "did not reach its optimum), `above_max_state_bytes` (a buffer at its share of "
         "`max_state_bytes` below the count a start needs) and `on_bound` (a start on a "
         "stationarity or invertibility bound, or a factor of one coefficient within two "
@@ -633,14 +631,12 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
     ),
     ("gmm", "p_<j>"): ("component `<j>`'s responsibility for the row, from 0; they sum to 1"),
     ("garch", "withheld_reason"): (
-        "why the row's predictions are null, as for every model, and one reason only a "
-        "`garch` or `dcc` spec's `Enum` holds besides `gmm`'s, after the shared ones: "
+        "why the row's predictions are null, as for every model; a start's own: "
         "`not_converged`, a start whose fit is not at its optimum by its Newton decrement, "
         "so it buffers more rows"
     ),
     ("dcc", "withheld_reason"): (
-        "why the row's predictions are null, as for every model, and one reason only a "
-        "`garch` or `dcc` spec's `Enum` holds besides `gmm`'s, after the shared ones: "
+        "why the row's predictions are null, as for every model; a margin's start's own: "
         "`not_converged`, a margin's start whose fit is not at its optimum by its Newton "
         "decrement, so it buffers more rows"
     ),
@@ -812,8 +808,10 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
     ),
     (
         "withheld_reason",
-        "why the row's predictions are null: {reasons}. That order is their "
-        "precedence, so the first that applies is the one named. `below_warm_rows` is the "
+        "why the row's predictions are null: {reasons}. The first three are the bank's own "
+        "gates, in their precedence, and the first that applies is named; the rest are the "
+        "model's own reason for its null, named where no gate withheld the row. "
+        "`below_warm_rows` is the "
         "model's own warm-up, the rows "
         "`kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for "
         "a target's start before its first try, the rows a `holt` heuristic start holds, in a "
@@ -843,11 +841,14 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "weight 0. "
         "`target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` "
         "season's row whose target, or the level or seasonal factor its update would make, is 0 "
-        "or below, which is predicted and not learned. Only that form's `enum` holds "
-        "`target_not_positive`; every other spec's holds the reasons before it. A `glm` spec's "
-        "holds `outside_link_range` after them: a fit whose link gives no mean at the row, the "
+        "or below, which is predicted and not learned. `outside_link_range` is a `glm` fit "
+        "whose link gives no mean at the row, the "
         "inverse and power links at `η ≤ 0` and the log link past its clip of `±30`, where its "
-        "mean would read `e^±30` whatever the fit says (divide the target by a power of ten)",
+        "mean would read `e^±30` whatever the fit says (divide the target by a power of ten). "
+        "`not_converged` is a start (`gmm`, `garch`, `dcc`, `sarima`) whose fit is not yet at "
+        "its optimum, so it buffers more rows; `above_max_state_bytes` a start's buffer at its "
+        "`max_state_bytes` with no start; `on_bound` a `sarima` start on a stationarity or "
+        "invertibility bound (difference the series, or add a constant feature for its mean)",
         "where nothing was withheld",
     ),
     (
@@ -1006,17 +1007,22 @@ WORDS = dict(
             "thirteen",
             "fourteen",
             "fifteen",
+            "sixteen",
+            "seventeen",
+            "eighteen",
+            "nineteen",
+            "twenty",
         ]
     )
 )
 
 
 def withheld_reasons() -> list[str]:
-    """`withheld_reason`'s values, in their order of precedence, as the bank
-    declares the field's `Enum` to polars."""
-    out = rp.ModelBank([SHARED_SPEC]).fit_predict(pl.DataFrame({"y": [1.0], "x0": [0.0]}))
-    dtype = out.schema[SHARED_SPEC["name"]].to_schema()["withheld_reason"]
-    return list(dtype.categories)
+    """`withheld_reason`'s values, by their codes, as the bank declares them:
+    the field is a `Categorical`, so its dtype does not list them."""
+    from rheon import _rheon
+
+    return list(_rheon.withheld_reasons())
 
 
 def with_reasons(rows: list[tuple[str, ...]]) -> list[tuple[str, ...]]:
@@ -1067,9 +1073,16 @@ DTYPES: list[tuple[str, str]] = [
     ),
     (
         "`enum`",
-        "an `Enum` of its values, in their order: `withheld_reason`'s {n_reasons}, an `ew_class` "
-        "spec's `classes` for `class`, a `bandit` spec's `arms` for `arm`, a grid's slots for "
-        "`selected_<t>`",
+        "an `Enum` of its values, in their order: an `ew_class` spec's `classes` for `class`, a "
+        "`bandit` spec's `arms` for `arm`, a grid's slots for `selected_<t>`",
+    ),
+    (
+        "`cat`",
+        "a `Categorical`: `withheld_reason`, one of {n_reasons} reasons, and a `dist_fit` "
+        "target's `withheld_reason_<t>`. The reasons are an open set that grows as models are "
+        "added, and an `Enum` of one release's list would be another dtype in the next, so the "
+        "outputs of two releases would not stack, join or compare; a `Categorical` is one dtype "
+        "whatever values it holds",
     ),
     (
         "`clock`",

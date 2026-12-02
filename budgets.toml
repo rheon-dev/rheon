@@ -644,7 +644,7 @@ run_mode = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.corrchange]
 crit = { budget = 8.125 }
@@ -656,7 +656,7 @@ since_change = { budget = 8.125 }
 since_flag = { budget = 8.125 }
 stat = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.deco]
 coef = { budget = 16.1688 }
@@ -667,7 +667,7 @@ scored_clock = { budget = 8.125 }
 settled_frac = { budget = 8.125 }
 u = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.ew_class]
 class = { budget = 1.125 }
@@ -678,7 +678,7 @@ p_up = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.ew_cov]
 corr_x0_x1 = { budget = 8.125 }
@@ -718,7 +718,7 @@ var_x0 = { budget = 8.125 }
 var_x1 = { budget = 8.125 }
 var_x2 = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.ew_cov_lags]
 corr_x1_x2 = { budget = 8.125 }
@@ -734,7 +734,7 @@ learned_clock = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.ewridge]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -807,7 +807,7 @@ studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 support_coef = { budget = 69.8555 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -843,7 +843,7 @@ spread_ratio_x1 = { budget = 8.125 }
 spread_ratio_x2 = { budget = 8.125 }
 studentized_hit = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_hit = { budget = 8.125 }
 
 [memory.hmm]
@@ -858,7 +858,7 @@ scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 state = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.holt]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -892,7 +892,7 @@ sigma_y = { budget = 8.125 }
 skew_y = { budget = 8.125 }
 studentized_y = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 
 [memory.huber]
@@ -960,7 +960,7 @@ studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 support_coef = { budget = 69.9043 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -1033,7 +1033,7 @@ spread_ratio_x2 = { budget = 8.125 }
 studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -1046,7 +1046,7 @@ learned_clock = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.lasso]
 "abs_resid_q0.1_y__p0" = { budget = 8.125 }
@@ -1224,7 +1224,7 @@ studentized_z__p0 = { budget = 8.125 }
 "studentized_z__p0.05" = { budget = 8.125 }
 "studentized_z__p0.2" = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y__p0 = { budget = 8.125 }
 "zscore_y__p0.05" = { budget = 8.125 }
 "zscore_y__p0.2" = { budget = 8.125 }
@@ -1249,7 +1249,7 @@ outlier = { budget = 0.25 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.pa]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1315,7 +1315,7 @@ spread_ratio_x2 = { budget = 8.125 }
 studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -1382,7 +1382,7 @@ studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 support_coef = { budget = 69.9043 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -1461,7 +1461,7 @@ spread_ratio_x2 = { budget = 8.125 }
 studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -1474,7 +1474,7 @@ settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
 wins_a_y = { budget = 8.0 }
 wins_b_y = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.sgd]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1540,7 +1540,7 @@ spread_ratio_x2 = { budget = 8.125 }
 studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -1624,7 +1624,7 @@ spread_ratio_x1 = { budget = 8.125 }
 spread_ratio_x2 = { budget = 8.125 }
 studentized_hit = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_hit = { budget = 8.125 }
 
 [memory.hawkes]
@@ -1635,7 +1635,7 @@ learned_clock = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.expectile]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1687,7 +1687,7 @@ spread_ratio_x0 = { budget = 8.125 }
 spread_ratio_x1 = { budget = 8.125 }
 spread_ratio_x2 = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 [memory.garch]
@@ -1700,7 +1700,7 @@ zscore_z = { budget = 8.125 }
 var_y = { budget = 8.125 }
 var_z = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 var_h3_y = { budget = 8.125 }
 var_h3_z = { budget = 8.125 }
 var_sum_h3_y = { budget = 8.125 }
@@ -1719,7 +1719,7 @@ var_x0 = { budget = 8.125 }
 var_y = { budget = 8.125 }
 var_z = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.0 }
+withheld_reason = { budget = 4.0 }
 
 [memory.realized]
 bns_y = { budget = 8.125 }
@@ -1740,7 +1740,7 @@ tq_z = { budget = 8.0 }
 tv_y = { budget = 8.0 }
 tv_z = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.pca]
 learned_clock = { budget = 8.125 }
@@ -1759,7 +1759,7 @@ pc1_var = { budget = 8.125 }
 scored_clock = { budget = 8.125 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.power_variation]
 bv_y = { budget = 8.125 }
@@ -1776,7 +1776,7 @@ settled_frac = { budget = 8.0 }
 sub_y = { budget = 8.0 }
 sub_z = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.ddsketch]
 "es0.05_y" = { budget = 8.125 }
@@ -1795,7 +1795,7 @@ learned_clock = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.0 }
+withheld_reason = { budget = 4.0 }
 
 [memory.tdigest]
 "es0.05_y" = { budget = 8.125 }
@@ -1814,7 +1814,7 @@ learned_clock = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.ewm_moments]
 ac1 = { budget = 8.125 }
@@ -1827,7 +1827,7 @@ se_kurt = { budget = 8.125 }
 se_m3 = { budget = 8.125 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 [memory.ar]
 "abs_resid_q0.1_y" = { budget = 8.125 }
 "abs_resid_q0.1_z" = { budget = 8.125 }
@@ -1892,7 +1892,7 @@ spread_ratio_x2 = { budget = 8.125 }
 studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 se_coef = { budget = 100.6623 }
@@ -1906,7 +1906,7 @@ power_p1_z = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.isotonic]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -1967,7 +1967,7 @@ spread_ratio_x0 = { budget = 8.125 }
 studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -2039,7 +2039,7 @@ spread_ratio_x2 = { budget = 8.125 }
 studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -2107,7 +2107,7 @@ spread_ratio_x2 = { budget = 8.125 }
 studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -2128,7 +2128,7 @@ spearman_x0_z = { budget = 8.125 }
 spearman_x1_y = { budget = 8.125 }
 spearman_x1_z = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 xi_x0_y = { budget = 8.125 }
 xi_x0_z = { budget = 8.125 }
 xi_x1_y = { budget = 8.125 }
@@ -2142,7 +2142,7 @@ p_up = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.bandit]
 arm = { budget = 1.0 }
@@ -2155,7 +2155,7 @@ score_up = { budget = 8.0 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.gmm]
 cluster = { budget = 8.125 }
@@ -2167,7 +2167,7 @@ p_0 = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.half_space_trees]
 learned_clock = { budget = 8.125 }
@@ -2175,7 +2175,7 @@ score = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.hoeffding_tree_regressor]
 "abs_resid_q0.1_y" = { budget = 8.125 }
@@ -2240,7 +2240,7 @@ spread_ratio_x2 = { budget = 8.125 }
 studentized_y = { budget = 8.125 }
 studentized_z = { budget = 8.125 }
 weight_sum = { budget = 8.125 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 zscore_y = { budget = 8.125 }
 zscore_z = { budget = 8.125 }
 
@@ -2250,7 +2250,7 @@ score = { budget = 8.0 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.125 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
 
 [memory.dist_fit]
 "es0.05_y" = { budget = 8.125 }
@@ -2271,9 +2271,9 @@ scale_z = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 1.125 }
-withheld_reason_y = { budget = 1.125 }
-withheld_reason_z = { budget = 1.125 }
+withheld_reason = { budget = 4.125 }
+withheld_reason_y = { budget = 4.125 }
+withheld_reason_z = { budget = 4.125 }
 
 # --- raises and sign-offs -------------------------------------------------------
 
@@ -2983,3 +2983,371 @@ to = 1.125
 date = 2026-11-30
 reason = "the 1.0 was an unmeasured placeholder; set from measurement (a measuring run of the memory budgets writes 1.125 for this field, the enum column every dist_fit output carries)"
 changelog = "the 1.0 was an unmeasured placeholder; set from measurement"
+
+[[raised]]
+key = "memory.ar.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.bandit.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.bocpd.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.corrchange.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.dcc.withheld_reason"
+from = 1.0
+to = 4.0
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.ddsketch.withheld_reason"
+from = 1.0
+to = 4.0
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.deco.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.dependence.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.dist_fit.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.dist_fit.withheld_reason_y"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.dist_fit.withheld_reason_z"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.ew_class.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.ew_cov.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.ew_cov_lags.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.ewm_moments.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.ewridge.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.expectile.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.ftrl.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.garch.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.glm.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.gmm.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.half_space_trees.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.hawkes.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.hmm.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.hoeffding_tree_classifier.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.hoeffding_tree_regressor.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.holt.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.huber.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.isotonic.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.kalman.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.kmeans.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.krls.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.lasso.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.micro.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.pa.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.pca.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.power_variation.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.quantile.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.random_cut_forest.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.realized.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.rls.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.seqtest.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.sgd.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.spectral.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.tdigest.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "memory.vector_ar.withheld_reason"
+from = 1.125
+to = 4.125
+date = 2026-12-02
+reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
+changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"

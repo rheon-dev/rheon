@@ -29,10 +29,16 @@ fn accessor_is_the_step<M: OnlineModel>(
             .map(|j| Some(j as f64 + x[0] - 0.5 * x[1]))
             .collect();
         let before = n_eff_of(&m);
-        let step = m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        let d = if i == 0 { 0.0 } else { 1.0 };
+        // A window of clock units drops, at the row's stamp, the rows that
+        // have left it, and the row reads the rows left (hard rule 8): its
+        // weight is the accessor's as a read at the row has it.
+        let at_row = m.predict_reported(&x, &y, d).n_eff;
+        let step = m.step(&x, &y, d, 1.0);
         assert!(
-            (before - step.n_eff).abs() < 1e-12,
-            "{kind}, row {i}: the accessor said {before}, the step reported {}",
+            (at_row - step.n_eff).abs() < 1e-12 && step.n_eff <= before + 1e-12,
+            "{kind}, row {i}: the accessor said {before}, a read at the row {at_row}, the step \
+             reported {}",
             step.n_eff
         );
         last = step.n_eff;

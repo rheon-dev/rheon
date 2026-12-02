@@ -1607,6 +1607,8 @@ impl Dependence {
                 std::mem::take(&mut at.rank_scratch),
             );
             out.n_eff = at.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
+            // The weights the read gated on, of the rows left at the stamp.
+            at.target_n_eff_into(&mut out.target_n_eff);
         } else {
             out.n_eff = self.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
         }
@@ -2130,6 +2132,11 @@ impl Dependence {
         out.extra = None;
         self.mi_scratch = ms;
         self.rank_scratch = rs;
+        // The weights the read gated on: a clock window's of the rows left
+        // at the row's stamp (hard rule 8).
+        if now.is_some() {
+            self.target_n_eff_into(&mut out.target_n_eff);
+        }
 
         // 2. Zero-weight row handed directly to core: advance clock / decay only, learn nothing.
         if weight < f64::MIN_POSITIVE {
@@ -2441,7 +2448,23 @@ fn put_scratch(scratch: (MiScratch, RankScratch)) {
 }
 
 impl OnlineModel for Dependence {
-    fn step_into(
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a measure its rows do not identify -- too few rows in a window of clock units after a gap, a column with no spread -- the only null it writes past its floor and its warm-up.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        out.withhold_nan(crate::Reason::NotIdentified);
+    }
+
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): its warm-up.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.warming() {
+            crate::Reason::WarmRows
+        } else {
+            crate::Reason::None
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

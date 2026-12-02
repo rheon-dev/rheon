@@ -1047,7 +1047,31 @@ impl Sarima {
 }
 
 impl OnlineModel for Sarima {
-    fn step_into(
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a prediction whose differencing reads a slot not observed or a feature not known: the values it reads are not in hand, as in its warm-up.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        out.withhold_nan(crate::Reason::WarmRows);
+    }
+
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): its start: buffering, or a fit withheld at its gate.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.starting() {
+            return crate::Reason::WarmRows;
+        }
+        // Each condition of a start fitted and withheld by its own name:
+        // they have different remedies (difference the series or add its
+        // mean; wait; drop a factor or a feature; raise the cap).
+        self.held().map_or(crate::Reason::None, |w| match w {
+            SarimaWait::Filling | SarimaWait::Buffering => crate::Reason::WarmRows,
+            SarimaWait::NotConverged => crate::Reason::NotConverged,
+            SarimaWait::OnBound => crate::Reason::OnBound,
+            SarimaWait::NotIdentified => crate::Reason::NotIdentified,
+            SarimaWait::AtCap => crate::Reason::AboveMaxStateBytes,
+        })
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

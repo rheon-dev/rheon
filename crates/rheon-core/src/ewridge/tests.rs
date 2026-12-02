@@ -635,6 +635,7 @@ fn recovers_static_beta() {
         pred: vec![],
         n_eff: 0.0,
         extra: None,
+        ..Default::default()
     };
     for i in 0..500 {
         let x = [lcg(&mut s), lcg(&mut s), lcg(&mut s)];

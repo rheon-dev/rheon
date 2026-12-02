@@ -155,7 +155,7 @@ fn ln_1p_of(a: f64) -> f64 {
 
 impl OnlineModel for SeqTest {
     /// The step, into the caller's buffer (task 270, M-4).
-    fn step_into(
+    fn step_row_into(
         &mut self,
         _x: &[f64],
         y: &[Option<f64>],
@@ -208,6 +208,8 @@ impl OnlineModel for SeqTest {
         let mut pred = Vec::new();
         self.outputs_into(&mut pred);
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff: self.w_sum,
             extra: None,

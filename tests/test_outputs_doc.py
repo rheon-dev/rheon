@@ -108,7 +108,7 @@ def test_every_field_gives_its_dtype_and_where_else_it_is_null():
 
 
 def test_the_page_names_every_withheld_reason_the_bank_declares():
-    """`withheld_reason` is an `Enum` whose values the bank declares: the page
+    """`withheld_reason` is a `Categorical` whose values the bank declares: the page
     lists each one, explains it, and counts them as the bank does, and it
     shows `garch`'s `var_h<h>_<t>`, which `forecast_rows` writes. The
     page once said six over a list of nine, of the bank's ten, and had no
@@ -118,11 +118,13 @@ def test_the_page_names_every_withheld_reason_the_bank_declares():
     from rheon import polars as rp
 
     sys.path.insert(0, str(REPO / "tests"))
+    from rheon import _rheon
     from test_model_registry import _build
 
     spec = _build("ewridge")
     out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"y": [1.0], "x0": [0.0]}))
-    reasons = list(out.schema[spec["name"]].to_schema()["withheld_reason"].categories)
+    assert out.schema[spec["name"]].to_schema()["withheld_reason"] == pl.Categorical
+    reasons = list(_rheon.withheld_reasons())
     text = DOC.read_text(encoding="utf-8")
     shared = text.split("\n## Fields most models write\n", 1)[1].split("\n## ", 1)[0]
     row = next(line for line in shared.splitlines() if line.startswith("| `withheld_reason` |"))
@@ -142,7 +144,15 @@ def test_the_page_names_every_withheld_reason_the_bank_declares():
         "ten",
         "eleven",
         "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+        "twenty",
     ]
-    assert f"`withheld_reason`'s {words[len(reasons)]}," in text
+    assert f"`withheld_reason`, one of {words[len(reasons)]} reasons," in text
     garch = text.split("\n## `garch`\n", 1)[1].split("\n## ", 1)[0]
     assert "| `var_h5_y` |" in garch

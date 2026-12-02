@@ -1041,7 +1041,7 @@ class TestEdgeCases:
             "i64",
             "f64",
             "f64",
-            "enum",
+            "cat",
             "list[f64]",
         ]
         assert idx["columns"][0].to_list() == ["x0", "x1"]

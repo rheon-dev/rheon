@@ -497,9 +497,9 @@ def gmm(
         Why the row's fields are null, null where they are not:
         ``"below_warm_rows"`` before the start is first tried,
         ``"not_identified"``, ``"not_separated"`` and ``"not_converged"``
-        for the condition of the start that failed (*The start* in Notes).
-        The ``Enum`` holds every model's reasons and, after them, these
-        last two, which only a ``gmm`` spec's holds.
+        for the condition of the start that failed (*The start* in Notes),
+        and ``"above_max_state_bytes"`` for a buffer at its cap with no
+        start.
 
     ``coef`` holds one position a component, ``component<j>``: its weight,
     its mean (one term a feature), then its covariance with ``reg_covar``,

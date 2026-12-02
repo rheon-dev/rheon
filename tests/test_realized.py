@@ -147,7 +147,9 @@ def test_a_clock_window_on_trades_holds_the_rows_of_its_span(closed):
     span = 30 * 60 * 1_000_000
     checked = 0
     for i in range(400, len(r), 397):
-        age = ts[i - 1] - ts[:i]
+        # The window at the row's own stamp: the rows that have left by
+        # then are out of its read (hard rule 8).
+        age = ts[i] - ts[:i]
         held = (age < span) | ((age == span) if closed == "both" else False)
         row = out.row(i, named=True)
         assert row["weight_sum"] == held.sum(), i

@@ -320,6 +320,7 @@ _GramIn = tuple[
 # native-endian float64s, flat), the active columns at each, and why it stopped.
 _PathOut = tuple[list[float], bytearray, list[list[int]], str]
 
+def withheld_reasons() -> list[str]: ...
 def gram_lars_paths(
     grams: list[_GramIn],
     targets: list[list[int]],

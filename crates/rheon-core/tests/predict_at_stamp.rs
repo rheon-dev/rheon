@@ -191,7 +191,7 @@ fn expectile_predict_at_and_floor_and_on_rows() {
 }
 
 #[test]
-fn isotonic_predict_at_floor_trims_below_and_on_rows() {
+fn isotonic_predict_at_floor_reads_the_trimmed_weight_and_on_rows() {
     let make = |mw: f64| {
         Isotonic::new(IsotonicCfg {
             n_targets: 1,
@@ -238,10 +238,10 @@ fn isotonic_predict_at_floor_trims_below_and_on_rows() {
     assert!(at_lo.pred[0].is_finite());
     assert_ne!(bits(&ahead_lo.pred), bits(&at_lo.pred));
     assert_ne!(ahead_lo.n_eff.to_bits(), at_lo.n_eff.to_bits());
-    // `trims_below`: window holds weight 4; trimming at 0.9 drops weight 1 -> 3.
-    assert!(!lo.trims_below(d_edge, Some(stamp_edge), 3.0));
-    assert!(lo.trims_below(d_edge, Some(stamp_edge), 4.0));
-    assert!(!lo.trims_below(0.1, Some(Stamp::Raw(0.3, 0.0)), 4.0));
+    // The read at the stamp reports the weight it gated on: the window
+    // holds weight 4, and trimming at 0.9 drops weight 1 -> 3.
+    let at = lo.predict_at(&[1.5], d_edge, stamp_edge);
+    assert_eq!((at.n_eff, at.target_n_eff[0]), (3.0, 3.0));
 
     // Row-clock preservation.
     let mut rc = Isotonic::new(IsotonicCfg {

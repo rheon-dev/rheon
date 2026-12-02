@@ -356,7 +356,8 @@ fn the_detail_struct_carries_the_bracket_the_count_and_the_reason() {
     let (lo, hi) = (field("lo"), field("hi"));
     for i in 0..df.height() {
         let r = root.f64().unwrap().get(i);
-        let why = reason.str().unwrap().get(i);
+        let why = reason.cast(&DataType::String).unwrap();
+        let why = why.str().unwrap().get(i);
         assert_eq!(r.is_some(), why.is_none(), "row {i}");
         assert!(evals.u32().unwrap().get(i) <= bound.u32().unwrap().get(i));
         if let Some(r) = r {

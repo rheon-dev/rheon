@@ -1899,8 +1899,8 @@ impl Expectile {
 
     /// The row's reading: each target's prediction at the fit as it stands,
     /// gated on `weights`, the targets' weights before the row's own clock
-    /// step (a clock window's before the rows that leave at the row, as
-    /// `n_eff` is: hard rule 8), and `n_eff`.
+    /// step (a clock window's of the rows left at the row, as `n_eff` is:
+    /// hard rule 8), which the step reports beside `n_eff`.
     fn read_into(&self, x: &[f64], floor: f64, n_eff: f64, weights: &[f64], out: &mut Step) {
         out.pred.clear();
         for (j, &weight) in weights.iter().enumerate() {
@@ -1908,25 +1908,27 @@ impl Expectile {
         }
         out.n_eff = n_eff;
         out.extra = None;
+        out.target_n_eff.clear();
+        out.target_n_eff.extend_from_slice(weights);
     }
 
     /// What a row `d_clock` after the last stepped reads: under a clock
     /// window whose oldest row has left by then, the fit of the rows left,
     /// on a copy; else the fit as it stands.
     fn read_ahead(&self, x: &[f64], d_clock: f64, key: Stamp, floor: f64, out: &mut Step) {
-        let n_eff = self.n_eff();
         let mut weights = Vec::new();
-        self.weights_into(&mut weights);
         if self.oldest_has_left(key) {
             let mut at = self.clone();
             at.ensure_work();
             at.trim(key);
             at.refit_window();
-            at.read_into(x, floor, n_eff, &weights, out);
+            at.weights_into(&mut weights);
+            at.read_into(x, floor, at.n_eff(), &weights, out);
             return;
         }
         let _ = d_clock;
-        self.read_into(x, floor, n_eff, &weights, out);
+        self.weights_into(&mut weights);
+        self.read_into(x, floor, self.n_eff(), &weights, out);
     }
 
     /// [`OnlineModel::predict`] for a row whose place on the clock the
@@ -2047,12 +2049,15 @@ impl Expectile {
         if self.window.is_some() {
             // The rows out of a clock window by now leave before the row is
             // read, and the fit of what is left is the one it reads, gated
-            // on the weight before they left, as `n_eff` reports it.
-            let mut weights = std::mem::take(&mut self.work.weights);
-            self.weights_into(&mut weights);
+            // on the weight of the rows left, as `n_eff` reports it (hard
+            // rule 8: the weight a row reports and gates on is that of the
+            // rows its fit is read from; review 584, M16-5).
             if self.cfg.window_clock.is_some() && self.trim(key) {
                 self.refit_window();
             }
+            let n_eff = self.n_eff();
+            let mut weights = std::mem::take(&mut self.work.weights);
+            self.weights_into(&mut weights);
             self.read_into(x, floor, n_eff, &weights, out);
             self.work.weights = weights;
             let w = self.window.as_mut().expect("windowed");
@@ -2157,7 +2162,7 @@ impl OnlineModel for Expectile {
         true
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

@@ -361,7 +361,17 @@ impl HalfSpaceTrees {
 }
 
 impl OnlineModel for HalfSpaceTrees {
-    fn step_into(
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): its warm-up.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.warming() {
+            crate::Reason::WarmRows
+        } else {
+            crate::Reason::None
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -409,6 +419,8 @@ impl OnlineModel for HalfSpaceTrees {
             return refused;
         }
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: vec![self.score_of(x)],
             n_eff: self.w_sum,
             extra: None,

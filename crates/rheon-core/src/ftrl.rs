@@ -546,7 +546,7 @@ impl OnlineModel for Ftrl {
         true
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -702,6 +702,8 @@ impl OnlineModel for Ftrl {
             }),
         }
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff,
             extra: None,

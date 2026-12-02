@@ -3111,6 +3111,8 @@ impl CorrChange {
             .as_ref()
             .map(|c| if c.on_rows { c.key(d_clock) } else { stamp });
         crate::Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: self.read(x, key),
             n_eff: self.n_eff,
             extra: None,
@@ -3119,7 +3121,15 @@ impl CorrChange {
 }
 
 impl crate::OnlineModel for CorrChange {
-    fn step_into(
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): its flag, withheld where every pair over the critical value is one whose two columns' scale ratio moved inside the span.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        if Self::flag_withheld(&out.pred) {
+            out.withhold(crate::Reason::ScaleRatioMoved);
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -3355,6 +3365,8 @@ impl crate::OnlineModel for CorrChange {
         }
         let key = self.clock.as_ref().map(|c| c.key(d_clock));
         crate::Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: self.read(x, key),
             n_eff: self.n_eff,
             extra: None,

@@ -4453,6 +4453,27 @@ fn same_series(what: &str, got: &Series, want: &Series, tol: f64) {
         assert!(names(&gs) == names(&ws), "{what}: {gs:?} against {ws:?}");
         return;
     }
+    // A reason column is a `Categorical` from this release on (review 584,
+    // X1-5): a frozen output's `Enum`, or `Categorical`, is compared with it
+    // by name, as above.
+    if matches!(got.dtype(), DataType::Categorical(..))
+        && matches!(want.dtype(), DataType::Enum(..) | DataType::Categorical(..))
+    {
+        let names = |s: &Series| -> Vec<Option<String>> {
+            s.cast(&DataType::String)
+                .unwrap()
+                .str()
+                .unwrap()
+                .iter()
+                .map(|v| v.map(|v| current_reason(v).to_owned()))
+                .collect()
+        };
+        assert!(
+            names(got) == names(want),
+            "{what}: {got:?} against {want:?}"
+        );
+        return;
+    }
     // A struct by its fields' names, each field then by its own dtype, so
     // that an enum inside one is read by the rule above.
     if let (DataType::Struct(gf), DataType::Struct(wf)) = (got.dtype(), want.dtype()) {

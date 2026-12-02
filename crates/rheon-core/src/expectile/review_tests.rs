@@ -361,15 +361,15 @@ fn exp_3_a_read_on_the_row_clock_keys_its_window_d_rows_on() {
 }
 
 /// EXP-4: a clock window's `min_weight` gate reads the weight it reports,
-/// the window's before the row's own clock step (hard rule 8; `hawkes`
-/// reads it so too). The rows at 0 to 4 weigh 5; at 8 only the row at 4
-/// is left. The gate read 1 and withheld the row while the row reported
-/// 5, past the floor of 3 (51671e2e): a null prediction no gate named.
-/// Now the row reads the fit of the row left. The other side: a floor of 6
-/// withholds it, and the weight reported says why.
+/// and both are the weight of the rows the row's fit is read from: the
+/// window's at the row's stamp, after the rows that have left by then (hard
+/// rule 8; review 584, M16-5). The rows at 0 to 4 weigh 5; at 8 only the row
+/// at 4 is left, and the row reads its fit. A floor of 3 then withholds it
+/// and the weight it reports, 1, says why, where it once reported 5 past the
+/// floor and served a fit of one row; a floor of 1 serves that fit.
 #[test]
 fn exp_4_the_gate_reads_the_weight_the_row_reports() {
-    for floor in [3.0, 6.0] {
+    for floor in [1.0, 3.0] {
         let mut c = cfg_of(1, 0.7);
         c.window_clock = Some(5.0);
         c.min_weight = floor;
@@ -383,12 +383,14 @@ fn exp_4_the_gate_reads_the_weight_the_row_reports() {
         let mut tw = Vec::new();
         m.target_n_eff_into(&mut tw);
         let x = [0.1];
-        let ahead = m.predict(&x, 4.0);
+        let ahead = m.predict_at(&x, 4.0, Stamp::from(8.0));
         m.stamp_next(Stamp::from(8.0));
         let got = m.step(&x, &[Some(0.0)], 4.0, 1.0);
-        assert_eq!((tw[0], got.n_eff), (5.0, 5.0));
+        assert_eq!(tw[0], 5.0, "the accessor between rows holds the five");
+        assert_eq!((got.n_eff, got.target_n_eff[0]), (1.0, 1.0));
+        assert_eq!((ahead.n_eff, ahead.target_n_eff[0]), (1.0, 1.0));
         assert_eq!(got.pred[0].to_bits(), ahead.pred[0].to_bits());
-        if floor <= tw[0] {
+        if floor <= 1.0 {
             // One row left: the intercept alone fits it, the slope penalized.
             let want = lu_expectile(&[(z_of(&rows[4].0), rows[4].1, 1.0)], 0.7, 1e-6);
             let want = dot(&z_of(&x), &want);

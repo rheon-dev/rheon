@@ -285,7 +285,17 @@ impl TDigestModel {
 }
 
 impl OnlineModel for TDigestModel {
-    fn step_into(
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): a level past the plotting position of the smallest or largest row.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.beyond_sample() {
+            crate::Reason::LevelBeyondSample
+        } else {
+            crate::Reason::None
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         _x: &[f64],
         y: &[Option<f64>],

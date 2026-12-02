@@ -718,37 +718,22 @@ class TestInvariants:
         )
         assert set(reasons(out)) <= REASONS | {None}
 
-    def test_only_a_gmm_specs_enum_holds_its_two_reasons(self):
-        own = ["not_converged", "above_max_state_bytes"]
-        df = frame(30)
-        g = rp.spec.gmm("g", features=["x0", "x1"], n_components=2, half_life=50.0)
-        out = rp.ModelBank([spec(), g]).fit_predict(df)
-
-        def categories(name: str) -> list[str]:
-            (dtype,) = [f.dtype for f in out.schema[name].fields if f.name == "withheld_reason"]
-            assert isinstance(dtype, pl.Enum), dtype
-            return dtype.categories.to_list()
-
-        shared = categories("m")
-        assert not set(own) & set(shared), shared
-        assert categories("g") == shared + own
-
-    def test_a_garch_or_dcc_specs_enum_holds_not_converged(self):
-        # a start waiting on a fit not at its optimum names it (review 584,
-        # M3-10), at gmm's code for it; neither names gmm's other reason
+    def test_every_specs_reason_is_one_categorical(self):
+        # One dtype for one field name, whatever reasons a kind can name
+        # (`gmm`'s start's own, `garch`'s and `dcc`'s `not_converged`): the
+        # specs' outputs stack, join and compare (review 584, X1-5).
         df = frame(30).with_columns(r=pl.col("y"))
-        g = rp.spec.garch("v", targets=["r"])
+        g = rp.spec.gmm("g", features=["x0", "x1"], n_components=2, half_life=50.0)
+        v = rp.spec.garch("v", targets=["r"])
         c = rp.spec.dcc("c", targets=["y", "x0"], margins="garch", half_life=float("inf"))
-        out = rp.ModelBank([spec(), g, c]).fit_predict(df)
-
-        def categories(name: str) -> list[str]:
+        out = rp.ModelBank([spec(), g, v, c]).fit_predict(df)
+        for name in ("m", "g", "v", "c"):
             (dtype,) = [f.dtype for f in out.schema[name].fields if f.name == "withheld_reason"]
-            assert isinstance(dtype, pl.Enum), dtype
-            return dtype.categories.to_list()
-
-        shared = categories("m")
-        assert categories("v") == shared + ["not_converged"]
-        assert categories("c") == shared + ["not_converged"]
+            assert dtype == pl.Categorical, (name, dtype)
+        stacked = pl.concat(
+            [out[name].struct.field("withheld_reason") for name in ("m", "g", "v", "c")]
+        )
+        assert stacked.dtype == pl.Categorical
 
     def test_field_order_and_names(self):
         s = spec(coef_every=1, emit_error_inflation=True)

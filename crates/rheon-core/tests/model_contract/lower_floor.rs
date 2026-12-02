@@ -778,15 +778,18 @@ fn hawkes() {
     assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 6.0]);
     assert_eq!(r.after_gap, r.before_gap, "a gap does not move the window");
     assert!(r.roundtrips);
-    // A gap past the clock window's span takes every row out of it, at the
-    // row the gap ends on; only that row is in the weight the next reports.
+    // Under a span of 12.5 units a step apart a row reads the twelve rows
+    // left at its stamp, the oldest of the thirteen held having left (hard
+    // rule 8: the weight of the events its fit is read from). A gap past
+    // the span takes every row out of it, at the row the gap ends on, which
+    // reads an empty window; only that row is in the weight the next reads.
     let r = probe_windowed(
         Hawkes::new(hawkes_clock_cfg()).unwrap(),
         2,
         Some(&Hawkes::n_eff),
     );
-    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 13.0]);
-    assert_eq!(r.before_gap, 13.0);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 12.0]);
+    assert_eq!(r.before_gap, 0.0, "the gap emptied the window at its row");
     assert_eq!(r.after_gap, 1.0, "the gap emptied the window");
     assert!(r.roundtrips);
 }

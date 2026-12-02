@@ -2500,6 +2500,11 @@ def differences(
             continue
         for f in want.schema[c].to_schema():
             w, g = want[c].struct.field(f), field(c, f)
+            # An IPC file holds one dictionary a column for all its batches,
+            # so the command line writes every `Categorical` there as text
+            # (`withheld_reason` among them): the same names.
+            if w.dtype == pl.Categorical and g.dtype == pl.String:
+                w = w.cast(pl.String)
             if w.dtype != g.dtype:
                 bad.append(f"{c}.{f}: {w.dtype} vs {g.dtype}")
             elif bits(w) != bits(g):
