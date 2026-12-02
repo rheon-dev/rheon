@@ -101,6 +101,14 @@ pub fn build_models_for(spec: &Spec, group_hash: u64) -> Result<Vec<(String, Any
             // A model reports every problem with its settings, one to a
             // line; the spec names them once.
             let m = build_one_for(spec, decay, group_hash).map_err(|e| {
+                // The cap a model was refused under may be its share of
+                // the group's (review 584, X3-2): say so.
+                let e = match spec.cap_share_words() {
+                    Some(w) if e.contains("max_state_bytes") => {
+                        format!("{} ({w}).", e.trim_end_matches('.'))
+                    }
+                    _ => e,
+                };
                 let mut no = rheon_core::Refusals::new();
                 no.take(Err(e));
                 crate::spec::render_refusal(&spec.name, spec.model.kind_name(), &no).unwrap_err()

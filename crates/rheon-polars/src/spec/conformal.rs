@@ -215,9 +215,10 @@ impl Spec {
         }
     }
 
-    /// Group byte budget applied to `conformal_p` rings.
+    /// Group byte budget applied to `conformal_p` rings: their share of a
+    /// cap given ([`Self::part_cap`]).
     pub fn conformal_p_cap_bytes(&self) -> u64 {
-        self.state_cap()
+        self.part_cap().unwrap_or_else(|| self.state_cap())
     }
 
     /// Number of `(instance, slot)` rings this spec builds under

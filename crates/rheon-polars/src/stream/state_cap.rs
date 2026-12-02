@@ -435,7 +435,7 @@ impl Stream {
     /// no cap, so the default only notices; `bank::total`).
     pub fn held_rows_could_pass(&self, spec: &Spec, rows: usize) -> bool {
         spec.holds_rows()
-            && spec.state_cap_given().is_some_and(|cap| {
+            && spec.part_cap().is_some_and(|cap| {
                 self.held_row_bytes()
                     .saturating_add(self.held_row_bound(spec).saturating_mul(rows as u64))
                     > cap
@@ -444,7 +444,7 @@ impl Stream {
 
     /// The held rows past the cap the spec gives: `(held, cap)`.
     pub fn held_rows_over(&self, spec: &Spec) -> Option<(u64, u64)> {
-        let cap = spec.state_cap_given().filter(|_| spec.holds_rows())?;
+        let cap = spec.part_cap().filter(|_| spec.holds_rows())?;
         let held = self.held_row_bytes();
         (held > cap).then_some((held, cap))
     }

@@ -519,3 +519,50 @@ fn a_session_close_is_held_to_the_cap_on_the_pre_pass() {
     assert!(e.contains("learned none of it"), "{e}");
     assert_eq!(bank.save_bytes().unwrap(), before, "the bank is as it was");
 }
+
+/// A group's cap is the group's in all (review 584, X3-2): a grid of
+/// half-lives shares it, as do the conformal p-value rings, the
+/// calibration's clock rings and the rows held for their labels, after the
+/// parts the settings size; each was held to the whole cap, so a grid of
+/// eight held eight times it.
+#[test]
+fn a_group_s_parts_share_its_cap() {
+    let cap = 1u64 << 20;
+    let grid: Spec = serde_json::from_str(&format!(
+        r#"{{"name": "h", "model": {{"type": "huber", "huber_refit_span": 50.0}},
+            "targets": ["y"], "features": ["x"], "clock": "t",
+            "half_life": [10.0, 20.0, 40.0, 80.0, 160.0, 320.0, 640.0, 1280.0],
+            "max_state_bytes": {cap}}}"#
+    ))
+    .unwrap();
+    assert_eq!(grid.model_state_cap(), Some(cap / 8));
+    let mut with_p = grid.clone();
+    with_p.emit_conformal_p = true;
+    assert_eq!(with_p.model_state_cap(), Some(cap / 9));
+    assert_eq!(with_p.conformal_p_cap_bytes(), cap / 9);
+    let words = with_p.cap_share_words().unwrap();
+    assert!(
+        words.contains("8 model instances and the conformal p-value rings"),
+        "{words}"
+    );
+    // One part alone holds the whole cap, and no cap given shares nothing.
+    let mut one = grid.clone();
+    one.half_life = serde_json::from_str("10.0").unwrap();
+    assert_eq!(one.model_state_cap(), Some(cap));
+    assert!(one.cap_share_words().is_none());
+    let mut free = grid;
+    free.max_state_bytes = None;
+    assert_eq!(free.model_state_cap(), None);
+    // The feature KS rings are held by every instance.
+    let ks: Spec = serde_json::from_str(
+        r#"{"name": "k", "model": {"type": "ewridge"}, "targets": ["y"],
+            "features": ["x0", "x1"], "half_life": [10.0, 20.0, 40.0, 80.0],
+            "feature_ks_window_rows": 5000, "feature_ks_recent_rows": 100}"#,
+    )
+    .unwrap();
+    let mut ks = ks;
+    let e = ks.check().unwrap_err();
+    assert!(e.contains("feature_ks_window_rows (5000)"), "{e}");
+    ks.half_life = serde_json::from_str("10.0").unwrap();
+    assert!(ks.check().is_ok());
+}

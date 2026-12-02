@@ -175,7 +175,11 @@ impl Spec {
                  for no smoother."
             ));
         }
-        let cap_opt = self.model_state_cap();
+        // The model instances' shares of a cap given, together: the
+        // smoother's bytes are summed over them (review 584, X3-2).
+        let cap_opt = self
+            .model_state_cap()
+            .map(|share| share.saturating_mul(self.decays().map_or(1, |d| d.len()) as u64));
         if smooth_lag.is_none() {
             for (key, set) in [
                 ("emit_smoothed_se", *emit_smoothed_se),

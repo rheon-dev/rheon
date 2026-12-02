@@ -79,7 +79,9 @@ pub(crate) fn over_state_cap_message(
     let fixed = (owner == crate::stream::StateCapOwner::Model)
         .then(|| crate::stream::fixed_span(spec))
         .flatten();
-    let given = if spec.state_cap_given().is_some() {
+    let given = if let Some(w) = spec.cap_share_words() {
+        format!("its share of {cap} bytes ({w})")
+    } else if spec.state_cap_given().is_some() {
         format!("max_state_bytes of {cap}")
     } else {
         format!("the default max_state_bytes of {cap}, which a spec gets when it sets none")
