@@ -14,9 +14,10 @@
 //! runs to the rounding: it stops after the iteration that moves no
 //! parameter by more than `10⁻¹⁰` or `f` by more than `10⁻¹² (1 + |f|)`,
 //! when no step ascends, or at 100 iterations. How it stopped decides
-//! nothing. Two checks of the point it reached do, each on the likelihood
+//! nothing. Three checks of the point it reached do, each on the likelihood
 //! with the rows' weights at Kish's count, `Σw/Σw²` times it (so scaling
-//! every weight moves neither, and at unit weights it is the plain one):
+//! every weight moves none, and at unit weights it is the plain one), and
+//! the stage's own `n_kish > k` before them:
 //!
 //! - **sound**: the gain the projected Newton step predicts there, `gᵀΔ −
 //!   ½ ΔᵀGΔ` with `Δ = Proj_G(θ + G⁻¹g) − θ`, at most `10⁻⁶` nats -- the
@@ -29,7 +30,16 @@
 //!   positive definite. At the null `b` is not identified (`a` is 0), so the
 //!   statistic's law is not quite χ² of the restrictions; the cut is the
 //!   one the GARCH margins' start uses for the same ridge, and it is
-//!   conservative there.
+//!   conservative there;
+//! - **localized**: the parameters' standard errors at Kish's count, by one
+//!   of two gates. A start whose `warm_rows` or `warm_span` was given reads
+//!   the expected information ([`Fit::se_identified`]): each of `a`, `b`
+//!   (and `δ g`) within `1 / (2 Φ⁻¹(0.9995)) ≈ 0.152` on its unit domain,
+//!   the shock feedback above 0, and `SE(P)/(1 − P) ≤ 2`. The default start
+//!   reads the conservative Bollerslev-Wooldridge sandwich `max(G⁻¹, G⁻¹ J
+//!   G⁻¹)` ([`Fit::adaptive_se_identified`]), within half that bound, the
+//!   feedback told from 0 one-sided at 95% and the same `1 − P`, so a heavy
+//!   tail waits for the rows it needs, as `garch`'s default start does.
 
 use super::mat::solve_small;
 use super::region::{PERSISTENCE_CAP, project};
@@ -41,8 +51,11 @@ const ARMIJO: f64 = 1e-4;
 
 /// The buffered rows, as the fit reads them.
 pub(super) struct Rows<'a> {
-    /// Row `t`'s standardized residuals at `z[t k..(t + 1) k]`.
+    /// Row `t`'s standardized residuals at `z[t s..t s + k]`, `s` the
+    /// stride: the start's buffer itself, each row's weight and decay
+    /// factor after its residuals.
     pub z: &'a [f64],
+    pub stride: usize,
     /// Row `t`'s weight in the likelihood, decayed to the last row.
     pub w: &'a [f64],
     pub k: usize,
@@ -68,7 +81,7 @@ pub(super) fn objective(
     };
     let (mut f, mut g, mut h) = (0.0, vec![0.0; p], vec![0.0; p * p]);
     for (t, &wt) in rows.w.iter().enumerate() {
-        let z = &rows.z[t * k..(t + 1) * k];
+        let z = &rows.z[t * rows.stride..t * rows.stride + k];
         let ld = read(&q, k, work)?;
         let l = -0.5 * (ld + quad(z, k, work));
         if !l.is_finite() {
@@ -111,7 +124,7 @@ fn objective_with_meat(
     let mut dq = vec![0.0; p * k * k];
     let (mut f, mut g, mut h, mut j_mat) = (0.0, vec![0.0; p], vec![0.0; p * p], vec![0.0; p * p]);
     for (t, &wt) in rows.w.iter().enumerate() {
-        let z = &rows.z[t * k..(t + 1) * k];
+        let z = &rows.z[t * rows.stride..t * rows.stride + k];
         let ld = read(&q, k, work)?;
         let l = -0.5 * (ld + quad(z, k, work));
         if !l.is_finite() {
@@ -162,6 +175,9 @@ pub(super) struct Fit {
     pub bw_max_se: f64,
     pub bw_feedback_rel_se: f64,
     pub bw_intercept_rel_se: f64,
+    /// Shock feedback `a + δ g` above 0: the recursion has something to
+    /// step (`b` is not identified without it).
+    pub feedback: bool,
     #[cfg_attr(not(test), allow(dead_code))]
     pub iterations: u32,
 }
@@ -198,9 +214,9 @@ pub(super) const INTERCEPT_REL_SE_CUT: f64 = 2.0;
 /// - `bw_intercept_rel_se ≤ INTERCEPT_REL_SE_CUT` (2.0, holding the start away
 ///   from the IDCC wall `P = 1`; because `Q̄` is targeted separately, `1 − P`
 ///   does not control the long-run scale as `ω` does in free GARCH).
-const ADAPTIVE_PARAM_SE_CUT: f64 = 0.5 * PARAM_SE_CUT;
-const ADAPTIVE_FEEDBACK_REL_SE_CUT: f64 = 1.0 / 1.644_853_626_951_472_2;
-const ADAPTIVE_INTERCEPT_REL_SE_CUT: f64 = INTERCEPT_REL_SE_CUT;
+pub(super) const ADAPTIVE_PARAM_SE_CUT: f64 = 0.5 * PARAM_SE_CUT;
+pub(super) const ADAPTIVE_FEEDBACK_REL_SE_CUT: f64 = 1.0 / 1.644_853_626_951_472_2;
+pub(super) const ADAPTIVE_INTERCEPT_REL_SE_CUT: f64 = INTERCEPT_REL_SE_CUT;
 
 /// The cut of the likelihood-ratio statistic for `p` parameters, each a
 /// restriction of constant correlation.
@@ -225,7 +241,9 @@ impl Fit {
     /// non-degenerate shock feedback and positive intercept separated from the
     /// `P = 1` boundary (`intercept_rel_se ≤ INTERCEPT_REL_SE_CUT`).
     pub(super) fn se_identified(&self) -> bool {
-        self.max_se <= PARAM_SE_CUT && self.intercept_rel_se <= INTERCEPT_REL_SE_CUT
+        self.max_se <= PARAM_SE_CUT
+            && self.feedback
+            && self.intercept_rel_se <= INTERCEPT_REL_SE_CUT
     }
 
     /// Adaptive RPEM handoff gate under conservative Bollerslev-Wooldridge QML
@@ -466,8 +484,10 @@ pub(super) fn fit(rows: &Rows<'_>, p: usize, delta: f64, work: &mut Work) -> Opt
             f64::INFINITY,
         ),
     };
+    let feedback = theta[0] + if p == 3 { c[2] * theta[2] } else { 0.0 } > 0.0;
     Some(Fit {
         theta,
+        feedback,
         gain: if gain.is_nan() { f64::INFINITY } else { gain },
         lr,
         definite,

@@ -39,8 +39,10 @@
 //! 1 there only with `W` as the factor, as the bipower test needs, while
 //! the test's `√n` in front is Kish's count, the variance of `1 − BV/RV`
 //! being `ϑ Σw² / (Σw)²`. `realized` reads the same. `center` takes a kernel term about the mean `m̄` of the
-//! `R_j` it is of: each product `(R_j − m̄)(R_{j−hK} − m̄)`, the sum the
-//! HAC long-run variance divides by `n`. Neither carries a small-sample
+//! `R_j` it is of: each product `(R_j − m̄)(R_{j−hK} − m̄)`, the weighted sum
+//! the HAC long-run variance is over the weight `W` (the target's
+//! `n_eff`), not over Kish's count, which under a decay is about twice
+//! `W`. Neither carries a small-sample
 //! factor such as `n/(n − h)`: a factor of `n` has no meaning on decayed
 //! weights.
 //!
@@ -59,8 +61,12 @@
 //! term keeps, beside its products `S`, the sums `A` of `c R_j`, `B` of `c
 //! R_{j−hK}` and `C` of `c` over the same products (`c = 1` at lag 0 and
 //! `2 c_h` beyond) and the weight `M₀` and sum `M₁` of the `R_j`, and reads
-//! `S − m̄ (A + B) + m̄² C`, `m̄ = M₁ / M₀`: the sum about the mean as it
-//! stands, exactly, not about each row's earlier mean. `n` is the count of
+//! `S − m̄ (A + B) + m̄² C`, `m̄ = M₁ / M₀`, in double-double from the sums'
+//! pairs: the sum about the mean as it stands, not about each row's
+//! earlier mean. The expansion is exact algebra; the products are of the
+//! returns, not of their deviations, so each rounds at `ε m̄²`, and the
+//! read's relative error is near `ε (m̄/σ)²` over the rows' random walk:
+//! nothing at a mean near 0, 5e-9 at `10⁴ σ`, 2e-5 at `10⁶ σ`. `n` is the count of
 //! returns: Kish's effective count `W² / V` of the returns' weights,
 //! decayed or in the window, which is the count at equal weights; each
 //! target reports it beside its terms.
@@ -715,6 +721,15 @@ impl OnlineModel for PowerVariation {
             pred,
             n_eff: self.n_eff(),
             extra: None,
+        }
+    }
+
+    /// A session's edge or a capped gap: each target's remembered returns
+    /// go, so no product, `K`-step return or kernel lag straddles it; every
+    /// sum stays.
+    fn clear_lags(&mut self) {
+        for s in &mut self.series {
+            s.clear_lags();
         }
     }
 

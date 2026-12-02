@@ -505,8 +505,9 @@ releases none. A regression writes, with ``<t>`` a target:
     ``above_max_error_inflation``, ``below_warm_rows``, ``ill_conditioned``,
     ``unstable_rate``, ``not_identified``, ``scale_ratio_moved``, ``not_separated``,
     ``level_beyond_sample``, ``feature_negative`` and ``target_not_positive`` are named in that
-    order, the first that withheld anything; a ``gmm`` spec's ``Enum`` alone adds
-    ``not_converged`` and ``above_max_state_bytes`` after them.
+    order, the first that withheld anything; a ``gmm`` spec's ``Enum`` adds
+    ``not_converged`` and ``above_max_state_bytes`` after them, and a
+    ``garch`` or ``dcc`` spec's ``not_converged`` alone.
     ``below_warm_rows`` is the model's own warm-up: the rows ``kmeans``,
     ``hmm`` and ``bocpd`` hold to seed their centres, states or prior from
     (``warm_rows``), a count of rows, where ``min_weight`` is a weight, the
@@ -550,9 +551,11 @@ releases none. A regression writes, with ``<t>`` a target:
     under ``vol="garch"`` or ``"gjr"`` with an input (a feature) below 0,
     which its variance equation cannot read: the row reports nothing and is
     learned as a row of weight 0. ``not_converged`` is a ``gmm`` start whose
-    fit still moves between tries of its buffer, and ``above_max_state_bytes``
-    a ``gmm`` buffer at its ``max_state_bytes`` with no start, which is never
-    forced; no other model names either, so no other spec's ``Enum`` holds
+    fit still moves between tries of its buffer, or a ``garch`` start (a
+    ``dcc`` margin's included) whose fit is not at its optimum by its Newton
+    decrement, so it buffers more rows; ``above_max_state_bytes`` is a
+    ``gmm`` buffer at its ``max_state_bytes`` with no start, which is never
+    forced. No other model names either, so no other spec's ``Enum`` holds
     them. A ``gmm`` start also waits as ``not_identified`` and
     ``not_separated``, and the ``gmm`` builder's docstring has each
     condition. Fields null for another reason,

@@ -602,7 +602,9 @@ impl AnyModel {
     /// withheld because its rows do not identify the model -- `garch`'s
     /// start, whose likelihood did not tell the variance process from a
     /// constant variance, and `dcc`'s, whose did not tell the correlation's
-    /// recursion from constant correlation, so they buffer more rows; and
+    /// recursion from constant correlation, so they buffer more rows;
+    /// [`OwnWait::NotConverged`] while `garch`'s start (or a `dcc` margin's)
+    /// waits on a fit not at its optimum by its Newton decrement; and
     /// `gmm`'s start by the condition that held it (`OwnWait::of_gmm`). One
     /// dispatch a row answers each.
     /// Whether the model is one of the kinds [`Self::own_wait`] can answer
@@ -637,27 +639,40 @@ impl AnyModel {
             AnyModel::Deco(m) if m.warming() => OwnWait::Seeding,
             // A `holt` heuristic start holding a target's first rows.
             AnyModel::Holt(m) if m.starting() => OwnWait::Seeding,
-            // `garch`'s start and `dcc`'s, its margins' and its own, wait two
-            // ways: buffering, or buffering for want of an effect.
-            AnyModel::Garch(m) => Self::start_wait(m.starting(), || m.no_effect()),
+            // `garch`'s start and `dcc`'s, its margins' and its own, wait
+            // three ways: buffering before a try, for want of an effect, or
+            // for a fit at its optimum.
+            AnyModel::Garch(m) => {
+                Self::start_wait(m.starting(), || m.no_effect(), || m.not_converged())
+            }
             AnyModel::VectorAr(m) if m.not_identified() => OwnWait::NotIdentified,
             AnyModel::Dependence(m) if m.warming() => OwnWait::Seeding,
-            AnyModel::Dcc(m) => Self::start_wait(m.starting(), || m.no_effect()),
+            AnyModel::Dcc(m) => {
+                Self::start_wait(m.starting(), || m.no_effect(), || m.not_converged())
+            }
             AnyModel::Gmm(m) => m.wait().map_or(OwnWait::None, OwnWait::of_gmm),
             AnyModel::HalfSpaceTrees(m) if m.warming() => OwnWait::Seeding,
             AnyModel::RandomCutForest(m) if m.warming() => OwnWait::Seeding,
             // `sarima`'s start: buffering, or a fit withheld at its gate.
-            AnyModel::Sarima(m) => Self::start_wait(m.starting(), || m.unidentified()),
+            AnyModel::Sarima(m) => Self::start_wait(m.starting(), || m.unidentified(), || false),
             _ => OwnWait::None,
         }
     }
 
+    /// A start's wait by its cause: buffering before its first try, a fit
+    /// its rows did not identify, or one not at its optimum.
     #[inline]
-    fn start_wait(starting: bool, no_effect: impl FnOnce() -> bool) -> OwnWait {
+    fn start_wait(
+        starting: bool,
+        no_effect: impl FnOnce() -> bool,
+        not_converged: impl FnOnce() -> bool,
+    ) -> OwnWait {
         if starting {
             OwnWait::Seeding
         } else if no_effect() {
             OwnWait::NotIdentified
+        } else if not_converged() {
+            OwnWait::NotConverged
         } else {
             OwnWait::None
         }

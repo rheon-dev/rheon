@@ -60,7 +60,14 @@ pub fn trigamma_half_diff(mut x: f64) -> f64 {
     let q = 1.0 / y;
     let d = 0.5 * p * q; // 1/x - 1/y without cancellation
     let pow_diff = |m: usize| -> f64 {
-        let (mut acc, mut pm, mut qk) = (0.0, p.powi((m - 1) as i32), 1.0);
+        // `p^(m−1)` by plain products in a fixed order: `powi` is the
+        // platform's, whose last bits Rust does not promise across targets,
+        // and `garch`'s start reads this through the t's expected information
+        let mut pm = 1.0;
+        for _ in 1..m {
+            pm *= p;
+        }
+        let (mut acc, mut qk) = (0.0, 1.0);
         for _ in 0..m {
             acc += pm * qk;
             pm /= p;

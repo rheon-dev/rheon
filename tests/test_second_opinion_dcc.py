@@ -2,8 +2,9 @@
 estimator, through the bank, against the maximum of Engle's (2002)
 second-stage likelihood over all the same rows.
 
-No mainstream Python library fits DCC (``arch`` has no multivariate
-model; ``mgarch`` on PyPI does not compute the likelihood it names), so the
+No Python library in the dev group fits DCC (``arch`` has no multivariate
+model; ``mgarch`` on PyPI does not compute the likelihood it names; R's
+``rmgarch`` does, and is not yet installed by the R oracles' job), so the
 oracle is the definition written by hand and a general optimizer:
 
 - **the definition**: ``Q_1 = Q̄``, ``Q_{t+1} = (1 - a - b) Q̄ - g N̄ + a z_t

@@ -50,7 +50,10 @@ const PW: usize = 5;
 /// The returns' squared weights, decayed twice over: with `n`'s weight,
 /// Kish's effective count `n² / Σw²`.
 const W2: usize = 6;
-pub(super) const SUMS: usize = 7;
+/// The products' squared weights, decayed twice over: with `p`'s weight,
+/// Kish's effective count of the products `σ_i` is read from.
+const PW2: usize = 7;
+pub(super) const SUMS: usize = 8;
 
 /// One row's terms of a series in a window, each at the row's weight, and
 /// how many of its products were taken: 1 for its product with the return
@@ -83,6 +86,9 @@ pub(super) struct LmRing {
     p_lo: f64,
     w_hi: f64,
     w_lo: f64,
+    /// The products' squared weights, for Kish's count of them.
+    w2_hi: f64,
+    w2_lo: f64,
 }
 
 impl LmRing {
@@ -93,40 +99,52 @@ impl LmRing {
             p_lo: 0.0,
             w_hi: 0.0,
             w_lo: 0.0,
+            w2_hi: 0.0,
+            w2_lo: 0.0,
         }
     }
 
-    /// The bytes of a ring of `K`: `16 (K − 2)` and its four sums.
+    /// The bytes of a ring of `K`: `16 (K − 2)` and its six sums.
     pub(super) fn bytes(k: usize) -> u64 {
-        16 * k.saturating_sub(2) as u64 + 32
+        16 * k.saturating_sub(2) as u64 + 48
     }
 
     fn push(&mut self, wp: f64, w: f64, k: usize) {
         self.products.push_back((wp, w));
         add(&mut self.p_hi, &mut self.p_lo, wp);
         add(&mut self.w_hi, &mut self.w_lo, w);
+        add(&mut self.w2_hi, &mut self.w2_lo, w * w);
         if self.products.len() > k - 2
             && let Some((wp, w)) = self.products.pop_front()
         {
-            let held = [self.p_hi, self.w_hi].map(|h| h.abs() == f64::MAX);
+            let held = [self.p_hi, self.w_hi, self.w2_hi].map(|h| h.abs() == f64::MAX);
             add(&mut self.p_hi, &mut self.p_lo, -wp);
             add(&mut self.w_hi, &mut self.w_lo, -w);
+            add(&mut self.w2_hi, &mut self.w2_lo, -(w * w));
             if held.contains(&true)
                 || lost(wp, self.p_hi + self.p_lo)
                 || lost(w, self.w_hi + self.w_lo)
+                || lost(w * w, self.w2_hi + self.w2_lo)
             {
                 self.resum();
             }
         }
     }
 
-    /// Both sums summed again from the products held.
+    /// The sums summed again from the products held.
     fn resum(&mut self) {
         (self.p_hi, self.p_lo, self.w_hi, self.w_lo) = (0.0, 0.0, 0.0, 0.0);
+        (self.w2_hi, self.w2_lo) = (0.0, 0.0);
         for &(wp, w) in &self.products {
             add(&mut self.p_hi, &mut self.p_lo, wp);
             add(&mut self.w_hi, &mut self.w_lo, w);
+            add(&mut self.w2_hi, &mut self.w2_lo, w * w);
         }
+    }
+
+    /// Kish's count of the products held, `(Σw)² / Σw²`; 0 with none.
+    fn count(&self) -> f64 {
+        kish(self.w_hi + self.w_lo, self.w2_hi + self.w2_lo)
     }
 
     /// `σ²`, the weighted mean of the products held.
@@ -159,11 +177,31 @@ pub(super) struct Series {
     lm: Option<LmRing>,
 }
 
-/// Lee and Mykland's flag for `L` among `n` returns at confidence `β`
-/// (the module docs): 1 for a jump, 0 for none, `NaN` where `L` is or `n
-/// ≤ 1`.
-pub(super) fn lm_jump(l: f64, n: f64, beta: f64) -> f64 {
-    if !l.is_finite() || n <= 1.0 {
+/// Kish's effective count `w² / w2` of weights summing to `w` whose
+/// squares sum to `w2`; 0 where `w2` is not above 0.
+fn kish(w: f64, w2: f64) -> f64 {
+    if w2 > 0.0 { w * w / w2 } else { 0.0 }
+}
+
+/// The relative variance of one product `|r_j| |r_{j−1}|` about the
+/// volatility it estimates, adjacent products' covariance included, at
+/// normal returns: `π²/4 + π − 3`. A mean of `m` of them has `1/m` of it.
+pub(super) const PRODUCT_REL_VAR: f64 =
+    std::f64::consts::PI * std::f64::consts::PI / 4.0 + std::f64::consts::PI - 3.0;
+
+/// Lee and Mykland's flag for `L` among `n` returns at confidence `β`,
+/// `σ_i` the mean of products whose Kish count is `m` (the module docs): 1
+/// for a jump, 0 for none, `NaN` where `L` is, where `n ≤ 1` or where no
+/// product stands behind `σ_i`.
+///
+/// The Gumbel threshold `C_n + S_n β*` on `|L|` is the paper's for a known
+/// `σ`, a per-row level `p_n = 2 Φ̄(c (C_n + S_n β*))` for `c L ~ N(0, 1)`.
+/// With `σ_i²` a mean of `m` products, `c L` is Student's t of `ν = 2 m /
+/// (π²/4 + π − 3)` degrees of freedom (Satterthwaite), so the flag reads
+/// `c |L|` against `t_ν` at the same level: `2 P(t_ν > c |L|) < p_n`,
+/// which is the paper's test as `m` grows.
+pub(super) fn lm_jump(l: f64, n: f64, m: f64, beta: f64) -> f64 {
+    if !l.is_finite() || n <= 1.0 || m.is_nan() || m <= 0.0 {
         return f64::NAN;
     }
     let c = (2.0 / std::f64::consts::PI).sqrt();
@@ -171,17 +209,22 @@ pub(super) fn lm_jump(l: f64, n: f64, beta: f64) -> f64 {
     let c_n = g / c - (libm::log(std::f64::consts::PI) + libm::log(libm::log(n))) / (2.0 * c * g);
     let s_n = 1.0 / (c * g);
     let critical = -libm::log(-libm::log(beta));
-    if (l.abs() - c_n) / s_n > critical {
-        1.0
-    } else {
-        0.0
+    let threshold = c_n + s_n * critical;
+    // Student's t has the heavier tails: a row under the normal threshold
+    // is under the t's too, and needs no tail read.
+    if l.abs() <= threshold {
+        return 0.0;
     }
+    let level = libm::erfc(c * threshold * std::f64::consts::FRAC_1_SQRT_2);
+    let nu = 2.0 * m / PRODUCT_REL_VAR;
+    let tail = 2.0 * crate::special::student_t_sf(c * l.abs(), nu);
+    if tail < level { 1.0 } else { 0.0 }
 }
 
 impl Series {
     /// The numbers a series holds outside a window and `lm_window_rows`, in
-    /// bytes: 18 of 8.
-    pub(super) const BYTES: u64 = 8 * 18;
+    /// bytes: 20 of 8.
+    pub(super) const BYTES: u64 = 8 * 20;
 
     pub(super) fn new(lm_window_rows: Option<usize>) -> Self {
         Self {
@@ -211,8 +254,10 @@ impl Series {
             for v in self.hi.iter_mut().chain(self.lo.iter_mut()) {
                 *v *= f;
             }
-            self.hi[W2] *= f;
-            self.lo[W2] *= f;
+            for k in [W2, PW2] {
+                self.hi[k] *= f;
+                self.lo[k] *= f;
+            }
         }
     }
 
@@ -225,13 +270,7 @@ impl Series {
     /// variance of a weighted mean is `Σw² / (Σw)²` of one term's. 0 before
     /// a return.
     pub(super) fn count(&self) -> f64 {
-        let w2 = self.sum(W2);
-        if w2 > 0.0 {
-            let w = self.sum(NW);
-            w * w / w2
-        } else {
-            0.0
-        }
+        kish(self.sum(NW), self.sum(W2))
     }
 
     fn add(&mut self, k: usize, x: f64) {
@@ -272,6 +311,7 @@ impl Series {
         if links >= 1 {
             self.add(BV, bv);
             self.add(PW, w);
+            self.add(PW2, w * w);
         }
         if links >= 2 {
             self.add(TV, tv);
@@ -299,6 +339,16 @@ impl Series {
         self.seen = (self.seen + 1).min(2);
     }
 
+    /// The returns the next products reach back to, and Lee and Mykland's
+    /// ring, dropped: after a session's edge or a capped gap the return
+    /// before is no longer the one before it in time. Every sum is kept.
+    pub(super) fn clear_lags(&mut self) {
+        (self.a1, self.c1, self.c2, self.seen) = (0.0, 0.0, 0.0, 0);
+        if let Some(ring) = self.lm.as_mut() {
+            *ring = LmRing::new();
+        }
+    }
+
     /// The window's row `seq` has left: this series' return there leaves,
     /// with the product and the triple that reached it.
     pub(super) fn drop_front(&mut self, seq: u64) {
@@ -316,6 +366,7 @@ impl Series {
             let (bv, w) = (f.bv, f.w);
             self.take(BV, bv, &mut again);
             self.take(PW, w, &mut again);
+            self.take(PW2, w * w, &mut again);
         }
         if let Some(g) = self.held.get(1).filter(|g| g.links >= 2) {
             let (tv, tq) = (g.tv, g.tq);
@@ -361,6 +412,7 @@ impl Series {
                 RV => e.rv,
                 BV if e.links >= 1 && i >= 1 => e.bv,
                 PW if e.links >= 1 && i >= 1 => e.w,
+                PW2 if e.links >= 1 && i >= 1 => e.w * e.w,
                 TV if e.links >= 2 && i >= 2 => e.tv,
                 TQ if e.links >= 2 && i >= 2 => e.tq,
                 _ => continue,
@@ -419,10 +471,10 @@ impl Series {
         } else {
             f64::NAN
         };
-        let sigma2 = match &self.lm {
-            Some(ring) if ring.weight() > 0.0 => ring.variance(),
-            Some(_) => f64::NAN,
-            None => s_bv / self.sum(PW),
+        let (sigma2, m) = match &self.lm {
+            Some(ring) if ring.weight() > 0.0 => (ring.variance(), ring.count()),
+            Some(_) => (f64::NAN, 0.0),
+            None => (s_bv / self.sum(PW), kish(self.sum(PW), self.sum(PW2))),
         };
         let lm = match r {
             Some(r) if sigma2 > 0.0 => r / sigma2.sqrt(),
@@ -431,9 +483,9 @@ impl Series {
         // Fast path: when all six quantities are finite (and their magnitudes
         // do not overflow when summed), skip per-value finiteness checks.
         if (rv + bv + tv + tq_raw + z.abs() + lm.abs()) < f64::INFINITY {
-            out.extend_from_slice(&[rv, bv, tv, tq_raw, z, lm, lm_jump(lm, n, beta)]);
+            out.extend_from_slice(&[rv, bv, tv, tq_raw, z, lm, lm_jump(lm, n, m, beta)]);
         } else {
-            Self::read_nonfinite(rv, bv, tv, tq_raw, z, lm, n, beta, out);
+            Self::read_nonfinite(rv, bv, tv, tq_raw, z, lm, n, m, beta, out);
         }
     }
 
@@ -448,6 +500,7 @@ impl Series {
         z: f64,
         lm: f64,
         n: f64,
+        m: f64,
         beta: f64,
         out: &mut Vec<f64>,
     ) {
@@ -460,7 +513,7 @@ impl Series {
             finite_or_nan(tq_raw),
             finite_or_nan(z),
             lm,
-            lm_jump(lm, n, beta),
+            lm_jump(lm, n, m, beta),
         ]);
     }
 }

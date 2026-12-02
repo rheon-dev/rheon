@@ -24,6 +24,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from scipy import stats
 from scipy.special import gamma
 
 
@@ -103,6 +104,17 @@ def critical(n: float, beta: float) -> float:
     g = math.sqrt(2 * math.log(n))
     c_n = g / c - (math.log(math.pi) + math.log(math.log(n))) / (2 * c * g)
     return c_n + (1 / (c * g)) * -math.log(-math.log(beta))
+
+
+def flags(lm: float, n: float, m: float, beta: float) -> bool:
+    """Lee and Mykland's flag of ``lm`` among ``n`` returns at confidence
+    ``β``, ``σ`` the mean of products whose Kish count is ``m``: ``c |lm|``
+    read against Student's t of ``ν = 2 m / (π²/4 + π - 3)`` at the paper's
+    per-row level ``2 Φ̄(c (C_n + S_n β*))``, scipy's distributions both."""
+    c = math.sqrt(2 / math.pi)
+    level = 2 * stats.norm.sf(c * critical(n, beta))
+    nu = 2 * m / (math.pi**2 / 4 + math.pi - 3)
+    return bool(2 * stats.t.sf(c * abs(lm), nu) < level)
 
 
 def sv_returns(n: int, seed: int, jumps: bool) -> np.ndarray:

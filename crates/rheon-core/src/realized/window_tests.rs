@@ -288,12 +288,38 @@ fn the_flag_is_the_papers_test_on_either_side_of_its_critical_value() {
         let c_n = g / c - (std::f64::consts::PI.ln() + n.ln().ln()) / (2.0 * c * g);
         let s_n = 1.0 / (c * g);
         let edge = c_n + s_n * critical;
-        assert_eq!(series::lm_jump(edge * (1.0 + 1e-9), n, beta), 1.0);
-        assert_eq!(series::lm_jump(-edge * (1.0 + 1e-9), n, beta), 1.0);
-        assert_eq!(series::lm_jump(edge * (1.0 - 1e-9), n, beta), 0.0);
+        // with infinitely many products behind σ the flag is the paper's
+        let inf = f64::INFINITY;
+        assert_eq!(series::lm_jump(edge * (1.0 + 1e-9), n, inf, beta), 1.0);
+        assert_eq!(series::lm_jump(-edge * (1.0 + 1e-9), n, inf, beta), 1.0);
+        assert_eq!(series::lm_jump(edge * (1.0 - 1e-9), n, inf, beta), 0.0);
+        // with `m` products, `c L` against Student's t of `ν = 2m/2.609` at
+        // the paper's per-row level `p = erfc(c edge/√2)`: the t's own
+        // edge, found by bisection of its tail, flags on one side only, and
+        // lies past the normal edge, more so the fewer the products
+        let level = libm::erfc(c * edge / std::f64::consts::SQRT_2);
+        let mut last = f64::INFINITY;
+        for m in [1.0, 3.0, 10.0, 78.0, 1000.0] {
+            let nu = 2.0 * m / series::PRODUCT_REL_VAR;
+            let (mut lo, mut hi) = (edge, 1e15);
+            for _ in 0..200 {
+                let mid = 0.5 * (lo + hi);
+                if 2.0 * crate::special::student_t_sf(c * mid, nu) < level {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            assert!(hi > edge && hi < last, "n {n} m {m}: {hi} {edge}");
+            last = hi;
+            assert_eq!(series::lm_jump(hi * (1.0 + 1e-9), n, m, beta), 1.0);
+            assert_eq!(series::lm_jump(-hi * (1.0 + 1e-9), n, m, beta), 1.0);
+            assert_eq!(series::lm_jump(hi * (1.0 - 1e-9), n, m, beta), 0.0);
+        }
+        assert!(series::lm_jump(2.0 * edge, n, 0.0, beta).is_nan());
     }
-    assert!(series::lm_jump(f64::NAN, 100.0, beta).is_nan());
-    assert!(series::lm_jump(10.0, 1.0, beta).is_nan());
+    assert!(series::lm_jump(f64::NAN, 100.0, 50.0, beta).is_nan());
+    assert!(series::lm_jump(10.0, 1.0, 50.0, beta).is_nan());
     // A day of 2,340 returns, each window of 390: its five jumps flagged.
     let n = 2_340;
     let r = sv_day(n, 62, true);
@@ -488,4 +514,47 @@ fn the_window_settings_are_checked() {
     c.lm_alpha = 0.5;
     c.window_rows = Some(1);
     assert!(Realized::new(c).is_ok());
+}
+
+/// M4-1 (review 584): the flag holds its level from the first rows, where
+/// `σ_i` is a mean of few products. Jump-free streams of 400 iid normal
+/// returns, the default spec (no `lm_window_rows`, no decay, `lm_alpha` 0.01):
+/// read against the asymptotic threshold from the second return on, one
+/// stream in four or five had a flag (0.227 by a replica); against Student's
+/// t of the products' Kish count, about the test's 1%. With `lm_window_rows
+/// = 10` every row's `σ` is a mean of 8 products: the per-row rate was 0.0034
+/// against the paper's level near 1.3e-5, and is now near that level.
+#[test]
+fn the_flag_holds_its_level_from_the_first_rows() {
+    let mut s = 31_u64;
+    let mut normal = || {
+        let (u, v) = (lcg(&mut s), lcg(&mut s));
+        (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    };
+    // the default: a stream-wide rate near the test's 1%
+    let streams = 4_000;
+    let mut flagged = 0;
+    for _ in 0..streams {
+        let r: Vec<f64> = (0..400).map(|_| normal()).collect();
+        let steps = run(&mut Realized::new(cfg(1)).unwrap(), &unit_rows(&r));
+        flagged += usize::from(steps.iter().any(|st| st.pred[6] == 1.0));
+    }
+    let rate = flagged as f64 / streams as f64;
+    // binomial at 4,000 streams: 0.01 ± 0.0016 a standard error; the old
+    // flag's 0.227 is a hundred of them away
+    assert!(rate < 0.025, "stream-wide rate {rate}");
+    // a short window: per-row rate near the paper's level, not 260 times it
+    let mut c = cfg(1);
+    c.lm_window_rows = Some(10);
+    let (mut rows, mut flags) = (0_usize, 0_usize);
+    for _ in 0..200 {
+        let r: Vec<f64> = (0..400).map(|_| normal()).collect();
+        let steps = run(&mut Realized::new(c.clone()).unwrap(), &unit_rows(&r));
+        for st in &steps[10..] {
+            rows += 1;
+            flags += usize::from(st.pred[6] == 1.0);
+        }
+    }
+    let per_row = flags as f64 / rows as f64;
+    assert!(per_row < 3e-4, "per-row rate {per_row} over {rows} rows");
 }

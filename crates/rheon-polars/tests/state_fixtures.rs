@@ -1160,8 +1160,9 @@ fn since_2_0_specs() -> Vec<Spec> {
 const SINCE_N: usize = 400;
 const SINCE_SPLIT: usize = 280;
 
-/// A GJR series with t(8) innovations at `(0.01, 0.10, 0.15, 0.82)`, whose
-/// start of 50 rows tells it from a constant variance; group `b` on every
+/// A GJR series with t(8) innovations at `(0.01, 0.20, 0.15, 0.70)`, whose
+/// start's tries from 50 rows tell it from a constant variance, its shock
+/// feedback from 0, by row 280; group `b` on every
 /// eighth row; two event columns on a clock in quarters of a unit; a linear
 /// target of two features whose coefficients drift.
 fn since_2_0_frame() -> DataFrame {
@@ -1177,7 +1178,7 @@ fn since_2_0_frame() -> DataFrame {
             (-2.0 * libm::log(1.0 - u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
         }
     };
-    let (omega, alpha, gamma, beta, nu) = (0.01, 0.10, 0.15, 0.82, 8.0);
+    let (omega, alpha, gamma, beta, nu) = (0.01, 0.20, 0.15, 0.70, 8.0);
     let (mut var, mut prev, mut clock) = (omega / (1.0 - alpha - gamma / 2.0 - beta), 0.0f64, 0.0);
     let mut cols: [Vec<f64>; 7] = Default::default();
     let mut g = Vec::new();
@@ -1233,6 +1234,97 @@ fn since_2_0_first() -> (Vec<u8>, DataFrame) {
 
 fn since_2_0_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&since_2_0_specs(), bytes, input)
+}
+
+/// The specs of `bank_garch_default` (review 584, M3-6): `garch` and a
+/// `dcc`'s GARCH margins as their default specs build them, no
+/// `warm_rows`, so their starts double from 64 rows. Grouped: `a`, a
+/// GARCH series, has started before the save; `b`, returns with no
+/// conditional variance, has tried and waits, its buffer growing toward
+/// its next try (the form the default writes mid-doubling).
+fn garch_default_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "vol", "model": {"type": "garch"}, "targets": ["r"], "features": [], "group": "g"}"#,
+        r#"{"name": "corr", "model": {"type": "dcc", "margins": "garch"}, "targets": ["r", "s"], "features": [], "group": "g", "half_life": "inf"}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+const DEFAULT_N: usize = 1600;
+const DEFAULT_SPLIT: usize = 1500;
+
+/// Rows of two groups, `a` on three rows in four: `a` two GARCH(1,1) series at `(0.05, 0.3,
+/// 0.65)`, correlated through a shared innovation; `b` two of independent
+/// normal returns. The normal draws are `libm`'s `log` and `cos`, so the
+/// frame is the same bits on every OS.
+fn garch_default_frame() -> DataFrame {
+    let mut normal = {
+        let mut r = lcg(31);
+        move || {
+            let (u, v) = ((r() + 1.0) / 2.0, (r() + 1.0) / 2.0);
+            (-2.0 * libm::log(1.0 - u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
+        }
+    };
+    let (omega, alpha, beta) = (0.05, 0.3, 0.65);
+    let mut var = [omega / (1.0 - alpha - beta); 2];
+    let mut prev = [0.0f64; 2];
+    let (mut g, mut r, mut s) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..DEFAULT_N {
+        let (z0, z1, z2) = (normal(), normal(), normal());
+        if i % 4 != 3 {
+            for j in 0..2 {
+                var[j] = omega + alpha * prev[j] * prev[j] + beta * var[j];
+            }
+            prev = [var[0].sqrt() * z0, var[1].sqrt() * (0.6 * z0 + 0.8 * z1)];
+            g.push("a");
+            r.push(prev[0]);
+            s.push(prev[1]);
+        } else {
+            g.push("b");
+            r.push(z1);
+            s.push(z2);
+        }
+    }
+    df!("g" => g, "r" => r, "s" => s).unwrap()
+}
+
+/// Saved at row 1,500: `a` (three rows in four) has started, `b` (375 rows)
+/// has tried at 64 to 256 rows and waits, buffering toward its next try at
+/// 512; the next 100 rows go on with it.
+fn garch_default_first() -> (Vec<u8>, DataFrame) {
+    let df = garch_default_frame();
+    let mut bank = Bank::new(garch_default_specs()).unwrap();
+    let cols = bank.fit_predict(&df.slice(0, DEFAULT_SPLIT)).unwrap();
+    let vol = cols[0].as_materialized_series().struct_().unwrap().clone();
+    let reported = vol.field_by_name("var_r").unwrap();
+    let reported = reported.f64().unwrap();
+    let reason = vol.field_by_name("withheld_reason").unwrap();
+    let reason = reason.cast(&DataType::String).unwrap();
+    let reason = reason.str().unwrap();
+    let g = df.column("g").unwrap().str().unwrap();
+    let last = |group: &str| {
+        (0..DEFAULT_SPLIT)
+            .rev()
+            .find(|&i| g.get(i) == Some(group))
+            .unwrap()
+    };
+    let (a, b) = (last("a"), last("b"));
+    assert!(reported.get(a).is_some_and(f64::is_finite), "a has started");
+    assert_eq!(
+        reason.get(b),
+        Some("not_identified"),
+        "b has tried and waits"
+    );
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(DEFAULT_SPLIT as i64, DEFAULT_N - DEFAULT_SPLIT),
+    )
+}
+
+fn garch_default_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    bank_run_of(&garch_default_specs(), bytes, input)
 }
 
 /// The specs of `bank_audit_hll` (PLAN 509): `audit` with plain HLL++,
@@ -3102,6 +3194,11 @@ fn kinds() -> Vec<Kind> {
             run: since_2_0_run,
         },
         Kind {
+            name: "bank_garch_default",
+            first: garch_default_first,
+            run: garch_default_run,
+        },
+        Kind {
             name: "bank_audit_hll",
             first: audit_hll_first,
             run: audit_hll_run,
@@ -4590,7 +4687,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
     assert_eq!(
         kinds.into_iter().collect::<Vec<_>>(),
         [
-            ("bank", 39),
+            ("bank", 40),
             ("bars", 4),
             ("checkpoint", 1),
             ("merge", 4),

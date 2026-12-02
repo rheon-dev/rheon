@@ -919,7 +919,8 @@ static GMM_REASON_ENUM: [&str; SHARED_REASONS + GMM_WITHHELD_REASONS.len()] = {
 /// The categories of `spec`'s `withheld_reason` `Enum`: every reason but
 /// `target_not_positive`, and that one too on a `holt` with a multiplicative
 /// season, the one form that can name it; on a `gmm`, every shared reason and
-/// then its own two, the one kind that can name them. So the output of every
+/// then its own two, the one kind that can name them; on a `garch` or a
+/// `dcc`, the shared reasons and `not_converged`. So the output of every
 /// other spec, a `holt` without a season included, keeps the `Enum` it had
 /// before the reasons were added (task 488, the coordinator's answer 3): a
 /// dtype is part of what a reader's code checks. The codes are the same
@@ -927,6 +928,10 @@ static GMM_REASON_ENUM: [&str; SHARED_REASONS + GMM_WITHHELD_REASONS.len()] = {
 pub fn withheld_reasons(spec: &Spec) -> &'static [&'static str] {
     match &spec.model {
         ModelKind::Gmm(_) => &GMM_REASON_ENUM,
+        // `garch`'s start, and a `dcc` margin's, waiting on a fit not at its
+        // optimum name `not_converged`, `gmm`'s first own reason at the same
+        // code (review 584, M3-10); neither names `above_max_state_bytes`
+        ModelKind::Garch { .. } | ModelKind::Dcc { .. } => &GMM_REASON_ENUM[..SHARED_REASONS + 1],
         ModelKind::Holt {
             seasonal: Some(season),
             ..

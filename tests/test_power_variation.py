@@ -128,6 +128,42 @@ def test_a_decay_is_the_weighted_definition_with_kishs_count(h):
         _check(out.row(i, named=True), r[:i], list(om), DECAYED, f"h {h} row {i}")
 
 
+def test_a_decayed_centered_term_over_its_weight_is_the_long_run_variance():
+    """A centered kernel term is a weighted sum: over the returns' weight
+    ``W`` (``weight_sum_<t>``) it is the weighted HAC long-run variance,
+    the definition by hand at the decayed weights; over ``n_kish``, about
+    half of it under a decay, ``n_kish`` being ``(1 + λ)/(1 - λ)`` where
+    ``W`` is ``1/(1 - λ)``. iid returns of variance 4 about a mean of 3:
+    averaged over the rows, the term over ``W`` reads 4 and over
+    ``n_kish`` 2."""
+    rng = np.random.default_rng(584)
+    n, h = 20_000, 100.0
+    r = 3.0 + 2.0 * rng.standard_normal(n)
+    terms = {"lrv": {"kernel": "bartlett", "bandwidth": 5, "center": True}}
+    spec = rp.spec.power_variation(
+        "v", targets=["r"], terms=terms, half_life=h, emit_target_weight=True
+    )
+    out = _fit(spec, _frame(r))
+    lrv = out["lrv_r"].to_numpy()
+    w = out["weight_sum_r"].to_numpy()
+    kish = out["n_kish_r"].to_numpy()
+    # the weighted HAC by hand at the last row: the decayed weights, their
+    # mean, and the Bartlett weights 1 - h/6 on lags 1 to 5
+    om = 2.0 ** (-(n - 1 - np.arange(n)) / h)
+    x = r
+    m = float(np.sum(om * x) / np.sum(om))
+    d = x - m
+    hac = float(np.sum(om * d * d))
+    for lag in range(1, 6):
+        hac += 2 * (1 - lag / 6) * float(np.sum(om[lag:] * d[lag:] * d[:-lag]))
+    assert w[n] == pytest.approx(np.sum(om), rel=1e-12)
+    assert lrv[n] == pytest.approx(hac, rel=1e-9)
+    over_w = float(np.mean(lrv[1_000:n] / w[1_000:n]))
+    over_kish = float(np.mean(lrv[1_000:n] / kish[1_000:n]))
+    assert over_w == pytest.approx(4.0, rel=0.05), over_w
+    assert over_kish == pytest.approx(2.0, rel=0.05), over_kish
+
+
 @pytest.mark.parametrize("closed", ["right", "both"])
 def test_a_clock_window_on_trades_holds_the_rows_of_its_span(closed):
     """ETCUSDT's trades of a day as tick returns on a temporal clock; a window of ``"5m"`` holds the

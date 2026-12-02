@@ -242,7 +242,7 @@ def test_a_zero_weight_row_steps_no_recursion(kw):
     them: the recursion is per observation, and such a row is none, so a
     horizon counts no such row either. They are still read, and their
     forecasts are those the next learned row reads from the same state."""
-    n = 2600 if "vol" in kw else 1200
+    n = 2600
     df = _frame(n, 8).drop("g")
     df = df.with_columns(
         pl.when(pl.int_range(n) % 17 == 5).then(None).otherwise(pl.col("y")).alias("y")
@@ -298,11 +298,11 @@ def test_the_forecasts_are_the_recursion_run_ahead(vol):
     variance at the parameters reported after the row before, to the bit,
     and ``var_sum_h<h>_<t>`` the variances' sum to within one rounding
     (``math.fsum``); horizon 1 is the row's variance itself."""
-    df = pl.DataFrame({"y": _returns(600, 10, gamma=0.08 if vol == "gjr" else 0.0)})
+    df = pl.DataFrame({"y": _returns(2400, 10, gamma=0.08 if vol == "gjr" else 0.0)})
     hs = [6, 1, 40]
     out = _out(_spec(vol=vol, forecast_rows=hs, coef_every=0), df)
     s, coef = out["var_y"], out["coef"].to_list()
-    for t in (450, 520, 598):
+    for t in (2250, 2320, 2398):
         f = _definition(vol, coef[t], s[t + 1], max(hs))
         for h in hs:
             got = out[f"var_h{h}_y"][t + 1]
@@ -384,7 +384,7 @@ def test_refusals(kw, says):
 def test_a_warm_span_on_a_temporal_clock_is_a_duration():
     """``warm_span`` as a duration on a temporal clock: rows a minute
     apart, a start of two hours closes at its 121st row."""
-    n = 600
+    n = 2400
     df = pl.DataFrame(
         {
             "ts": pl.datetime_range(
@@ -402,7 +402,7 @@ def test_a_warm_span_on_a_temporal_clock_is_a_duration():
     # the 121st row is the first two hours from the first; a try that does
     # not start waits for as many new rows as it held, 121, then doubles,
     # whatever the clock says: the first report is just past a doubling step
-    assert first in (121, 242, 484), first
+    assert first in (121, 242, 484, 968, 1936), first
     with pytest.raises(ValueError, match="warm_span"):
         rp.ModelBank([rp.spec.garch("m", targets=["y"], clock="ts", gap_cap="1h", warm_span=120.0)])
 
@@ -437,8 +437,9 @@ def test_a_clock_span_start_is_warned_of_once_and_refused_at_the_cap():
 
 def test_a_realistic_series_at_the_default_start():
     """A GARCH(1,1) at ``arch``'s oracle truth, ``(0.05, 0.08, 0.9)``, at the
-    default adaptive doubling start (from 64 rows): the initial rows are
-    withheld as ``below_warm_rows`` (and ``not_identified`` while doubling),
+    default start, its tries doubling from 64 rows: the initial rows are
+    withheld as ``below_warm_rows`` (and ``not_identified`` or
+    ``not_converged`` while doubling),
     with no coefficients; once identified, every variance is a number and the
     recursion at the parameters reported after the row before, and nothing is
     withheld."""
@@ -450,7 +451,7 @@ def test_a_realistic_series_at_the_default_start():
     assert 64 <= n0 <= 2048 and n0 % 64 == 0 and (n0 // 64) & (n0 // 64 - 1) == 0, n0
     assert np.isnan(s[:n0]).all() and np.isfinite(s[n0:]).all()
     assert reason[:64] == ["below_warm_rows"] * 64
-    assert all(r in ("below_warm_rows", "not_identified") for r in reason[64:n0])
+    assert all(r in ("not_identified", "not_converged") for r in reason[64:n0])
     assert reason[n0:] == [None] * (2600 - n0)
 
     def numbers(c) -> bool:  # noqa: ANN001

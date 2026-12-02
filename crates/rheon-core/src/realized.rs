@@ -104,8 +104,8 @@
 //! Mykland's window of products does the same.
 //!
 //! **Lee and Mykland's flag.** With `c = √(2/π)`, `c L_i` is N(0, 1) under
-//! no jump, so `c · lm` is read as a z-score. The paper tests the largest
-//! `|L_i|` of `n` returns against the Gumbel law of its maximum,
+//! no jump when `σ_i` is known. The paper tests the largest `|L_i|` of `n`
+//! returns against the Gumbel law of its maximum,
 //!
 //! ```text
 //! C_n = √(2 ln n)/c − (ln π + ln ln n) / (2 c √(2 ln n))     S_n = 1 / (c √(2 ln n))
@@ -115,9 +115,20 @@
 //! `β = 1 − α` the test's confidence, `P(ξ ≤ β*) = β` for the standard Gumbel `ξ`
 //! (`lm_alpha`, the significance `α`, 0.01 by default, a test at 1%: `β* = 4.6001`). `n` is the
 //! target's own count of returns, the `n` of the other estimators (above),
-//! so the threshold is that of the stretch they are measured over; the flag
-//! is `NaN` where `L_i` is, or where `n ≤ 1`, where `C_n` has no value (`ln
-//! ln n`).
+//! so the threshold is that of the stretch they are measured over. The
+//! threshold is a per-row level `p_n = 2 Φ̄(c (C_n + S_n β*))` for a known
+//! `σ`; `σ_i²` is instead a mean of products, `m` of them by Kish's count of
+//! their weights, each with relative variance `π²/4 + π − 3` about the
+//! volatility (adjacent products' covariance included), so by
+//! Satterthwaite `c L_i` is Student's t of `ν = 2 m / (π²/4 + π − 3)`
+//! degrees of freedom. The flag reads `c |L_i|` against that t at the same
+//! level, `2 P(t_ν > c |L_i|) < p_n`: from the first rows, where the paper's
+//! normal threshold flagged a jump-free stream of 400 returns one time in
+//! four or five, its size is the test's, and as `m` grows it is the
+//! paper's test. `lm` itself is unchanged, so `c · lm` reads as a z-score
+//! only once many products stand behind it. The flag is `NaN` where `L_i`
+//! is, where `n ≤ 1`, where `C_n` has no value (`ln ln n`), and where no
+//! product stands behind `σ_i`.
 //!
 //! **A window** (`window_rows = W`, or `window_clock = D`) in place of a
 //! decay: the estimators of the returns of the last `W` rows of positive
@@ -142,11 +153,11 @@
 //! paper's `K` does, so it has no form in clock units. Without it `σ_i` is
 //! read from the estimators' own sums.
 //!
-//! **The state.** Per target, `18` numbers (seven compensated sums, the last
+//! **The state.** Per target, `20` numbers (eight compensated sums, the last
 //! return's size, the last two cube roots and how many returns are
-//! remembered) and the shared weight: `8 + 144 m` bytes for `m` targets
+//! remembered) and the shared weight: `8 + 160 m` bytes for `m` targets
 //! under a decay, whatever the stream's length. `lm_window_rows` adds `16 (K − 2)
-//! + 32` bytes a target. A window adds `32` bytes, and a row it holds `16`
+//! + 48` bytes a target. A window adds `32` bytes, and a row it holds `16`
 //! (its sequence and weight; under `window_clock` a stamp of 32 more) and `56`
 //! a target with a return there (its sequence, weight, four terms and how
 //! many of its products were taken). `window_rows` is checked against
@@ -456,7 +467,7 @@ impl Realized {
     }
 
     /// The bytes of the numbers a model of `n_targets` series holds: `8 +
-    /// 144 m` under a decay; with `lm_window_rows = K`, `16 (K − 2) + 32` more a
+    /// 160 m` under a decay; with `lm_window_rows = K`, `16 (K − 2) + 48` more a
     /// target; with a window holding `rows` rows, its fixed `32` and
     /// [`Self::window_row_bytes`] a row, every target's return there.
     pub fn state_bytes(
@@ -690,6 +701,15 @@ impl OnlineModel for Realized {
             pred,
             n_eff: self.n_eff(),
             extra: None,
+        }
+    }
+
+    /// A session's edge or a capped gap: each target's last returns and
+    /// Lee and Mykland's ring go, so no product straddles it; every sum
+    /// stays.
+    fn clear_lags(&mut self) {
+        for s in &mut self.series {
+            s.clear_lags();
         }
     }
 

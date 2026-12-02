@@ -94,13 +94,13 @@ def garch(
         target's own; they report nothing (``withheld_reason``
         ``below_warm_rows``). At least 1 for every process, with no fixed
         row-count floor. When neither ``warm_rows`` nor ``warm_span`` is
-        given, the start uses adaptive doubling from an initial batch of
-        ``max(64, next_power_of_two(8 * n_free))`` rows (64 for standard
-        forms). A start whose rows do not identify its process, by the
-        likelihood-ratio and Fisher-information standard-error checks under
+        given, the first try reads ``max(64, next_power_of_two(8 * n_free))``
+        rows (64 for the forms without inputs), under tighter checks. A
+        start whose rows do not identify its process, by the checks under
         "The test before a start reports" below, reports nothing
         (``not_identified``), and one whose fit is not at its optimum is not
-        stepped from either. Either keeps its rows and fits again once as
+        stepped from either (``not_converged``). Either keeps its rows and
+        fits again once as
         many new rows have come as it held: twice its rows while
         ``max_state_bytes`` holds them, then the latest rows it holds. No
         count of tries ends the wait. Refused beside ``warm_span``.
@@ -265,16 +265,22 @@ def garch(
     ``Proj_H`` projects onto the process's admissible set, ``arch``'s with
     the persistence at most ``1 - 1e-4``, in ``H``'s own metric. A t's
     ``ν`` is stepped as ``ln(ν - 2)``, so no step crosses 2. EGARCH's guard
-    keeps the filter that runs contracting: ``α ≥ |γ|`` and ``α ≤ 1``, its
-    variance within a factor ``1e6`` of the 0.94-weighted mean square, as
-    ``arch``'s is, and the mean of ``ln |β - (α |z| + γ z)/2|`` over the
-    residuals the filter has met held below 0, a step that would break it
-    cut back along the step. It agrees with ``arch`` wherever ``arch``'s own
-    filter contracts, and carries no proof that the estimate it guards is
-    consistent. The state is ``8 * (2k + m + n(n + 1)/2 + 9)`` bytes a target
-    for ``k`` process parameters, ``m`` shape parameters and ``n`` stepped
-    coordinates, EGARCH's 512 bytes of bins beside them, plus FIGARCH's
-    ring, ``8 M``, whatever the stream's length.
+    keeps the filter that runs contracting: ``0 ≤ α ≤ 1``, ``|γ| ≤ 1`` and
+    ``0 ≤ β < 1``; its variance at least ``1e-6`` of the 0.94-weighted mean
+    square and at most ``1e6`` times the larger of that and the running mean
+    square, above which it grows only logarithmically, in the returns' own
+    units; and the mean of ``ln |β - (α |z| + γ z)/2|`` over the residuals
+    the filter has met held below 0, a step that would break it cut back
+    along the step. That mean is the condition the filter needs: a news
+    curve that dips below 0 (``|γ| > α``, a positive return lowering the
+    variance) meets it, as in Nelson's model and ``arch``'s. Where
+    ``arch``'s fit lies in that box and its filter contracts, the two agree;
+    the guard carries no proof that the estimate it guards is consistent.
+    The state is ``8 * (2k + q + m + n(n + 1)/2 + 9)`` bytes a target for
+    ``k`` parameters in the variance equation, ``q`` of them inputs' (their
+    running mean), ``m`` shape parameters and ``n`` stepped coordinates,
+    EGARCH's 512 bytes of bins beside them, plus FIGARCH's ring, ``8 M``,
+    whatever the stream's length.
 
     .. rubric:: Example
 
@@ -337,10 +343,12 @@ def garch(
     process's bounds is at most ``10⁻⁶`` nats: ``½ gᵀ M⁻¹ g`` (``M`` the
     observed curvature) where the step stays inside them, and the step
     projected onto them in ``M``'s metric where it does not, so an optimum
-    on a bound (a GJR whose ``α`` is 0) is one. When neither ``warm_rows``
-    nor ``warm_span`` is given, adaptive doubling starts from 64 rows (or
-    128 when exogenous inputs raise the parameter count past 8) and doubles
-    until the checks below pass, bounded by ``max_state_bytes``.
+    on a bound (a GJR whose ``α`` is 0, a GARCH whose ``α + β`` is at its
+    margin) is one, and the optimizer reaches it by the same projected
+    step. When neither ``warm_rows`` nor ``warm_span`` is given, the first
+    try reads 64 rows (128 when exogenous inputs raise the parameter count
+    past 8) and each later try twice as many until the checks below pass,
+    bounded by ``max_state_bytes``.
 
     **The test before a start reports.** A series with no conditional
     variance to find leaves the likelihood flat along a ridge, where ``β``
@@ -356,33 +364,25 @@ def garch(
     ``garch`` with one input, 18.5 for ``gjr`` or ``egarch`` with one.
     The weights enter at Kish's count, the statistic read as
     ``2 (l_fit - l_const) Σw / Σw²``, so scaling every weight changes
-    nothing. Every process also withholds an optimum as ``not_identified``
-    until its dimensionless dynamics (and shape parameters, for a t or
-    skewed t) are localized inside their domains at the same ``α = 0.001``
-    level, with non-degenerate shock feedback when there are no exogenous
-    inputs. Using the expected Fisher information at Kish's count
-    (positive definite), each unit-domain parameter must satisfy
-    ``SE ≤ 1 / (2 Φ⁻¹(0.9995)) = 1 / (2 √χ²₁(0.999)) ≈ 0.152``: ``α`` and
-    ``β`` for ``garch`` and targeted GARCH; ``α``, ``γ`` and ``β`` for
-    ``gjr``; ``α``, ``γ/2`` and ``β`` for ``egarch``; ``d`` for ``figarch``;
-    the tail index ``2/ν ∈ (0, 1)`` for ``t`` and ``skewt``; and ``λ/2`` for
-    ``skewt``. Without exogenous inputs, ``garch``, ``gjr`` and ``figarch``
-    also require ``SE(ln ω) ≤ 1 / Φ⁻¹(0.90) ≈ 0.78`` (``SE(ln(1 - P))``
-    under variance targeting, plus ``SE(ln v̄) ≤ 1 / Φ⁻¹(0.9995) ≈ 0.304``
-    for the sample variance target's long-run SE), ``garch`` and ``gjr``
-    require ``SE(ln(1 - P)) ≤ 2``, and all three GARCH/GJR forms require
-    ``SE(ln feedback) ≤ 1 / Φ⁻¹(0.99) ≈ 0.43``. Above the unit-domain bound,
-    a two-sided 99.9% confidence interval spans the parameter's entire domain.
-    When neither ``warm_rows`` nor ``warm_span`` is given (the adaptive
-    doubling default), the handoff to one-step online recursive estimation
-    tightens those Fisher-SE bounds to keep the initial Hessian inside the
-    quadratic basin: ``SE ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076`` on unit-domain
-    dynamics (``1 / (6 √χ²₁(0.999)) ≈ 0.051`` on t / skewed-t shape, and
-    ``SE(φ), SE(β) ≤ 0.152`` on ``figarch``), ``SE(ln ω) ≤ 1 / (2 Φ⁻¹(0.90)) ≈ 0.390``
-    (``1 / Φ⁻¹(0.975) ≈ 0.510`` on ``figarch``),
-    ``SE(ln feedback) ≤ 1 / (2 Φ⁻¹(0.99)) ≈ 0.215`` (including ``egarch``),
-    and ``SE(ln(1 - P)) ≤ 1 / Φ⁻¹(0.975) ≈ 0.510`` (including ``egarch``'s ``1 - β``).
-    With inputs,
+    nothing. The constant-variance fit with a t is held to the same
+    optimum rule as the process's. The fit's parameters must also be
+    localized by the standard errors of the start's expected information at
+    Kish's count: each dimensionless parameter within ``1 / (2 Φ⁻¹(0.9995))
+    ≈ 0.152`` times its domain's width (``α`` and ``β`` for ``garch``;
+    ``α``, ``γ`` and ``β`` for ``gjr``; ``α``, ``γ/2`` and ``β`` for
+    ``egarch``; ``d`` for ``figarch``; ``2/ν`` for a t; ``λ/2`` for a skewed
+    t), and without inputs ``SE(ω)/ω`` at most ``1 / Φ⁻¹(0.90)``, the shock
+    feedback's relative error at most ``1 / Φ⁻¹(0.99)`` and ``1 - P``'s at
+    most 2. The default start (neither ``warm_rows`` nor ``warm_span``)
+    halves the dynamics' bound and the feedback's and ``ω``'s cuts, takes a
+    third for a t's shape, and holds ``1 - P`` (and ``egarch``'s ``α`` and
+    ``1 - β``) to ``1 / Φ⁻¹(0.975)``: from a short start the online steps did
+    not recover what the batch fit finds. A bound the set holds at every
+    step is not tested: on the persistence margin ``1 - 1e-4`` no number of
+    rows tells ``1 - P`` from 0, nor ``ω`` from its floor. Off the margin the
+    default's test of ``1 - P`` waits long on a persistent series (at 0.999,
+    past the 16,372 rows the default cap holds), where an explicit
+    ``warm_rows`` starts. With inputs,
     a start also waits while its rows do not tell the inputs apart: an
     input constant over them is ``ω`` again, and two that move together are
     one. It waits under the relative pivot rule the library's other

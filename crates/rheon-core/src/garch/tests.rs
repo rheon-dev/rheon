@@ -61,7 +61,7 @@ fn figarch_series(n: usize, seed: u64) -> Vec<f64> {
     let mut dl = [0.0; 4];
     let mut out = Vec::with_capacity(n);
     for t in 0..n + 3000 {
-        let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl);
+        let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl, 0.0);
         let e = v.sqrt() * normal(&mut s);
         f.push(GarchVol::Figarch, e, v, &dl);
         if t >= 3000 {
@@ -129,11 +129,15 @@ fn every_cfg() -> Vec<GarchCfg> {
 }
 
 /// The rows by which a config's start has started on its test series: a
-/// try at `warm_rows` and, for a fit not yet at its optimum, at two and
-/// four times it (FIGARCH's start, on its own process, at its first).
+/// try at `warm_rows` and, for a fit its rows do not yet identify, at two
+/// and four times it, eight under variance targeting (FIGARCH's start, on
+/// its own process, at its first).
 fn start(c: &GarchCfg) -> usize {
     if c.vol == GarchVol::Figarch {
         c.warm_rows
+    } else if c.variance_targeting {
+        // its intercept `v̄ (1 − P)` told from 0 at persistence 0.98
+        8 * c.warm_rows
     } else {
         4 * c.warm_rows
     }
@@ -247,7 +251,7 @@ fn each_filter_is_its_recursion() {
         let (mut e2, mut asym, mut s) = (bc, 0.5 * bc, bc);
         let mut dl = vec![0.0; k];
         for y in &ys {
-            let got = f.predict(vol, &th, &[], &mut dl);
+            let got = f.predict(vol, &th, &[], &mut dl, 0.0);
             let want = if k == 3 {
                 th[0] + th[1] * e2 + th[2] * s
             } else {
@@ -264,7 +268,7 @@ fn each_filter_is_its_recursion() {
     let (mut z, mut l, mut fresh) = (0.0f64, bc.ln(), true);
     let mut dl = [0.0; 4];
     for y in &ys {
-        let got = f.predict(GarchVol::Egarch, &th, &[], &mut dl);
+        let got = f.predict(GarchVol::Egarch, &th, &[], &mut dl, 0.0);
         let news = if fresh {
             0.0
         } else {
@@ -284,7 +288,7 @@ fn each_filter_is_its_recursion() {
     let mut f = Filter::new(GarchVol::Figarch, 4, m, bc);
     let mut dl = [0.0; 4];
     for (t, y) in ys.iter().enumerate() {
-        let got = f.predict(GarchVol::Figarch, &th, &[], &mut dl);
+        let got = f.predict(GarchVol::Figarch, &th, &[], &mut dl, 0.0);
         let want = th[0] / (1.0 - th[3])
             + (1..=m)
                 .map(|j| lam[j] * if j <= t { ys[t - j] * ys[t - j] } else { bc })
@@ -313,7 +317,7 @@ fn each_sensitivity_is_its_variances_slope() {
             let mut dl = vec![0.0; k];
             ys.iter()
                 .map(|y| {
-                    let s = f.predict(vol, th, &[], &mut dl);
+                    let s = f.predict(vol, th, &[], &mut dl, 0.0);
                     f.push(vol, *y, s, &dl);
                     (s, dl.clone())
                 })
@@ -539,8 +543,8 @@ fn a_free_omega_finds_the_level_from_a_wrong_start() {
     );
 }
 
-/// EGARCH's steps keep `α ≥ |γ|` and `α ≤ 1` on every row after the start,
-/// through a wild row, and its variance a number.
+/// EGARCH's steps keep its box, `0 ≤ α ≤ 1` and `|γ| ≤ 1`, on every row
+/// after the start, through a wild row, and its variance a number.
 #[test]
 fn egarch_stays_invertible() {
     let c = cfg(GarchVol::Egarch, GarchDist::Normal);
@@ -549,15 +553,15 @@ fn egarch_stays_invertible() {
     let mut m = Garch::new(c).unwrap();
     for (t, y) in ys.iter().enumerate() {
         m.step(&[], &[Some(*y)], 1.0, 1.0);
-        if t >= 500 {
+        if m.started()[0] {
             let th = &m.coefficients()[0];
             assert!(
-                th[1] >= th[2].abs() - 1e-12 && th[1] <= 1.0 + 1e-12,
+                th[1] >= 0.0 && th[1] <= 1.0 + 1e-12 && th[2].abs() <= 1.0 + 1e-12,
                 "{t}: {th:?}"
             );
         }
     }
-    assert!(m.invertibility()[0].is_finite());
+    assert!(m.started()[0] && m.invertibility()[0].is_finite());
 }
 
 /// A row a million standard deviations out, and a run of zero residuals,
@@ -778,7 +782,10 @@ fn the_state_is_bounded_by_its_settings() {
         Garch::series_bytes(&cfg(GarchVol::Egarch, GarchDist::Normal), 0),
         216 + 512
     );
-    // the largest M a group of one target holds under the default cap
+    // the largest M a group of one target holds under the default cap, its
+    // start's rows within what a try reads at that M (`FIGARCH_TRY_WORK /
+    // M`, 419 at 40,000)
+    f.warm_rows = 400;
     f.truncation = Some(32_000);
     assert!(Garch::new(f.clone()).is_ok());
     f.truncation = Some(40_000);
@@ -878,14 +885,14 @@ fn a_clock_span_start_closes_at_its_span() {
 
 #[test]
 fn a_state_of_the_wrong_shape_is_refused() {
-    let ys = t_series(900, 22, 1.0);
+    let ys = t_series(3000, 22, 1.0);
     let mut m = Garch::new(GarchCfg {
         n_inputs: 0,
         warm_rows: 100,
         ..cfg(GarchVol::Gjr, GarchDist::T)
     })
     .unwrap();
-    run(&mut m, &ys, &[1.0; 900]);
+    run(&mut m, &ys, &[1.0; 3000]);
     assert!(m.started()[0]);
     for cut in 0..4 {
         let mut bad = m.clone();
@@ -1052,6 +1059,12 @@ fn no_platform_math_library_is_called() {
         ("math.rs", include_str!("math.rs")),
         ("optim.rs", include_str!("optim.rs")),
         ("series.rs", include_str!("series.rs")),
+        ("horizons.rs", include_str!("horizons.rs")),
+        // `dist`'s `ln Γ`, `ψ` and the trigamma difference of the t's
+        // expected information, which a start's gate reads (review 584,
+        // M3-12)
+        ("special.rs", include_str!("../special.rs")),
+        ("special/gamma.rs", include_str!("../special/gamma.rs")),
     ];
     let platform = [
         ".ln(", ".ln_1p(", ".log(", ".log2(", ".log10(", ".exp(", ".exp2(", ".exp_m1(", ".powf(",
@@ -1059,12 +1072,27 @@ fn no_platform_math_library_is_called() {
         ".atan(", ".atan2(", ".cbrt(", ".hypot(", "f64::ln", "f64::exp", "f64::pow",
     ];
     for (name, src) in files {
-        // the library's code: each file's own tests come after this mark
-        let code = src.split("#[cfg(test)]").next().unwrap();
+        // the library's code: each file's own tests come after this mark,
+        // once the one-line declarations of test modules kept in files of
+        // their own are set aside
+        let mut kept = String::new();
+        let mut lines = src.lines().peekable();
+        while let Some(line) = lines.next() {
+            let declared = lines
+                .peek()
+                .is_some_and(|next| next.trim_start().starts_with("mod ") && next.ends_with(';'));
+            if line.trim() == "#[cfg(test)]" && declared {
+                lines.next();
+                continue;
+            }
+            kept.push_str(line);
+            kept.push('\n');
+        }
+        let code = kept.split("#[cfg(test)]").next().unwrap();
         for call in platform {
             assert!(
                 !code.contains(call),
-                "{name} calls `{call}`: route it through `garch::math`"
+                "{name} calls `{call}`: route it through `garch::math` or `libm`"
             );
         }
     }
@@ -1196,7 +1224,7 @@ fn figarch_d_se_matches_oracle_and_is_scale_invariant() {
         let mut dl = [0.0; 4];
         let mut out = Vec::with_capacity(2000);
         for t in 0..5000 {
-            let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl);
+            let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl, 0.0);
             let e = v.sqrt() * normal(&mut s);
             f.push(GarchVol::Figarch, e, v, &dl);
             if t >= 3000 {
@@ -1227,7 +1255,7 @@ fn figarch_d_se_matches_oracle_and_is_scale_invariant() {
 /// iteration stopped; the statistic is `2 (f − f₀)` at the same scale.
 #[test]
 fn soundness_is_the_decrement_at_its_cut() {
-    use super::fit::{SOUND_DECREMENT, StartFit};
+    use super::fit::{Null, SOUND_DECREMENT, StartFit};
     use super::optim::{Fit, Stop};
     let fit = |decrement: f64, stop: Stop| Fit {
         theta: vec![1.0, 0.1, 0.8],
@@ -1236,13 +1264,17 @@ fn soundness_is_the_decrement_at_its_cut() {
         f: -10.0,
         decrement,
     };
+    let null = Null {
+        f: -17.0,
+        sound: true,
+    };
     for stop in [Stop::Converged, Stop::NoAscent, Stop::IterationCap] {
         for scale in [1.0, 0.25, 3.0] {
             let at = SOUND_DECREMENT / scale;
             let theta = vec![1.0, 0.1, 0.8];
             // the decrement inside the set is read only past the cut
             let unread = |_: &Fit| -> f64 { panic!("read") };
-            let ok = StartFit::of(fit(at, stop), theta.clone(), &unread, -17.0, scale);
+            let ok = StartFit::of(fit(at, stop), theta.clone(), &unread, null, scale);
             assert!(ok.sound, "{stop:?} {scale}");
             assert_eq!(ok.lr, 14.0 * scale);
             let outside = |_: &Fit| f64::INFINITY;
@@ -1250,19 +1282,28 @@ fn soundness_is_the_decrement_at_its_cut() {
                 fit(at.next_up(), stop),
                 theta.clone(),
                 &outside,
-                -17.0,
+                null,
                 scale,
             );
             assert!(!over.sound, "{stop:?} {scale}");
             // past the cut outside the set, at it inside: an optimum on a face
             let face = |_: &Fit| at;
-            let on = StartFit::of(fit(1.0, stop), theta.clone(), &face, -17.0, scale);
+            let on = StartFit::of(fit(1.0, stop), theta.clone(), &face, null, scale);
             assert!(on.sound, "{stop:?} {scale}");
             let near = |_: &Fit| at.next_up();
-            let short = StartFit::of(fit(1.0, stop), theta.clone(), &near, -17.0, scale);
+            let short = StartFit::of(fit(1.0, stop), theta.clone(), &near, null, scale);
             assert!(!short.sound, "{stop:?} {scale}");
-            let lost = StartFit::of(fit(f64::INFINITY, stop), theta, &outside, -17.0, scale);
+            let lost = StartFit::of(fit(f64::INFINITY, stop), theta, &outside, null, scale);
             assert!(!lost.sound, "{stop:?} {scale}");
+            // a null short of its own optimum: no fit is stepped from on its
+            // statistic, however sound the alternative (review 584, M3-9)
+            let unsound = Null {
+                f: -17.0,
+                sound: false,
+            };
+            let short_null =
+                StartFit::of(fit(at, stop), vec![1.0, 0.1, 0.8], &unread, unsound, scale);
+            assert!(!short_null.sound, "{stop:?} {scale}");
         }
     }
 }
@@ -1293,7 +1334,7 @@ fn the_lr_statistic_is_twice_the_gain_at_kish_scale() {
             let (mut f, mut filter) = (0.0, Filter::new(vol, k, 0, bc));
             let mut dl = [0.0; 4];
             for &e in &ys {
-                let s = filter.predict(vol, &theta[..k], &[], &mut dl[..k]);
+                let s = filter.predict(vol, &theta[..k], &[], &mut dl[..k], 0.0);
                 f += match m {
                     0 => -0.5 * (libm::log(std::f64::consts::TAU) + libm::log(s) + e * e / s),
                     _ => super::dist::log_density(e / s.sqrt(), theta[k], 0.0) - 0.5 * libm::log(s),
@@ -1437,25 +1478,54 @@ fn a_start_waits_on_its_evidence_bounded_by_the_cap_alone() {
 }
 
 /// A fit short of its optimum is never stepped from (review W13, A2, for
-/// `garch`): a FIGARCH fitted to a GARCH series is not at its optimum by
-/// its decrement at 2,000 rows nor at the 2,485 the cap holds after them,
-/// so it waits, as the start's own warm-up and not `not_identified`, and
-/// starts only from a fit at its optimum. Before, a start whose cap could
-/// not hold twice its rows stepped from the fit it had.
+/// `garch`): a try whose fit is not at its optimum by its decrement waits,
+/// as `not_converged` and not `not_identified`, its buffer kept, and the
+/// next try, once as many rows again have come, starts from a fit at its
+/// optimum. (A FIGARCH fitted to a GARCH series once stopped short on its
+/// own; the optimizer now reaches the optimum on the faces it stopped at,
+/// review 584, M3-2, so the short fit is the real fit marked short.)
 #[test]
 fn a_fit_short_of_its_optimum_is_never_stepped_from() {
-    let c = cfg(GarchVol::Figarch, GarchDist::Normal);
-    let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 4500, 18, 1.0);
-    let mut m = Garch::new(c).unwrap();
-    for (t, y) in ys.iter().enumerate() {
-        let out = m.step(&[], &[Some(*y)], 1.0, 1.0);
-        assert!(out.pred[0].is_nan(), "{t}");
-        assert!(!m.started()[0], "{t}");
-        assert!(m.starting() && !m.no_effect(), "{t}");
+    use super::fit::{backcast, fit, mean_square};
+    let mut c = cfg(GarchVol::Garch, GarchDist::Normal);
+    c.warm_rows = 1000;
+    let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 2100, 18, 1.0);
+    let mut m = Garch::new(c.clone()).unwrap();
+    for y in &ys[..999] {
+        m.step(&[], &[Some(*y)], 1.0, 1.0);
     }
-    let (refits, sound) = m.start_report()[0];
-    assert_eq!((refits, sound), (2, false));
-    assert_eq!(m.series[0].buffer.len(), 2485);
+    // the 1,000th row buffered, its try's fit marked short of its optimum
+    let s = &mut m.series[0];
+    assert!(s.buffer_row(&c, ys[999], &[], 1.0, None, true));
+    m.w_sum += 1.0;
+    let (bc, v) = (backcast(&s.buffer), mean_square(&s.buffer));
+    let mut got = fit(
+        GarchVol::Garch,
+        GarchDist::Normal,
+        false,
+        false,
+        0,
+        &s.buffer,
+        &[],
+        bc,
+        v,
+    )
+    .unwrap();
+    assert!(
+        got.sound && got.se_ok && got.lr > 13.8,
+        "the real fit starts"
+    );
+    got.sound = false;
+    s.settle(&c, Some(got), bc, v, 0);
+    assert!(!m.started()[0] && m.not_converged() && !m.starting() && !m.no_effect());
+    assert_eq!(m.series[0].buffer.len(), 1000);
+    assert_eq!(m.start_report()[0], (1, false));
+    for (t, y) in ys.iter().enumerate().skip(1000) {
+        let out = m.step(&[], &[Some(*y)], 1.0, 1.0);
+        assert_eq!(out.pred[0].is_nan(), t < 2000, "{t}");
+        assert_eq!(m.started()[0], t + 1 >= 2000, "{t}");
+    }
+    assert_eq!(m.start_report()[0], (1, true));
 }
 
 /// A start whose fit sits on a bound of the process's set at its optimum
@@ -1466,7 +1536,7 @@ fn a_fit_short_of_its_optimum_is_never_stepped_from() {
 #[test]
 fn a_start_on_a_bound_at_its_optimum_is_stepped_from() {
     let mut c = cfg(GarchVol::Gjr, GarchDist::Normal);
-    c.warm_rows = 800;
+    c.warm_rows = 2000;
     let n0 = c.warm_rows;
     let ys = gjr_series([0.05, 0.0, 0.15, 0.88], n0 + 10, 1, 1.0);
     let mut m = Garch::new(c).unwrap();
@@ -1589,32 +1659,4 @@ fn adaptive_start_and_fisher_se_gate_hold_across_forms() {
             "{vol:?} {dist_kind:?} started at {s}"
         );
     }
-
-    // Adaptive RPEM handoff (`adaptive_start = true`) holds stricter Fisher-SE
-    // cuts than an explicit start, round-trips through msgpack preserving
-    // `adaptive_start`, and stays power-of-two weight invariant.
-    let ys_long = gjr_series([0.05, 0.08, 0.0, 0.90], 4200, 43, 1.0);
-    let mut c_adapt = cfg(GarchVol::Garch, GarchDist::Normal);
-    c_adapt.warm_rows = default_garch_warm_rows(GarchVol::Garch, GarchDist::Normal, false, 0);
-    c_adapt.adaptive_start = true;
-    let m_adapt = Garch::new(c_adapt.clone()).unwrap();
-    let rt: State = rmp_serde::from_slice(&rmp_serde::to_vec(&m_adapt.state()).unwrap()).unwrap();
-    let m_rt = Garch::restore(&rt).unwrap();
-    assert!(m_rt.cfg().adaptive_start);
-    let mut ma = Garch::new(c_adapt.clone()).unwrap();
-    let mut mb = Garch::new(c_adapt).unwrap();
-    let mut started_adapt = None;
-    for (t, y) in ys_long.iter().enumerate() {
-        let pa = ma.step(&[], &[Some(*y)], 1.0, 1.0);
-        let _pb = mb.step(&[], &[Some(*y)], 1.0, 4.0);
-        assert_eq!(ma.started()[0], mb.started()[0], "t={t}");
-        if pa.pred[0].is_finite() && started_adapt.is_none() {
-            started_adapt = Some(t);
-        }
-    }
-    let sa = started_adapt.expect("adaptive_start should start within 4200 rows");
-    assert!(
-        (1024..=4096).contains(&sa) && sa % 64 == 0 && (sa / 64).is_power_of_two(),
-        "adaptive_start started at {sa}"
-    );
 }

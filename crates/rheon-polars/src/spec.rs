@@ -1811,7 +1811,10 @@ pub enum ModelKind {
         /// `garch` with normal innovations only. Absent is false.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         variance_targeting: Option<bool>,
-        /// The rows the start fits; absent is 2,000.
+        /// The rows the start's first try fits, each later try on twice
+        /// as many while `max_state_bytes` holds them; absent is
+        /// `rheon_core::default_garch_warm_rows`, 64 for the forms without
+        /// inputs.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warm_rows: Option<usize>,
         /// The start's span of the clock in place of `warm_rows`: a number
@@ -1867,7 +1870,8 @@ pub enum ModelKind {
         /// The margins' variance targeting, as `garch`'s.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         variance_targeting: Option<bool>,
-        /// The rows the margins' start fits; absent is 2,000.
+        /// The rows the margins' start's first try fits, as `garch`'s
+        /// `warm_rows`; absent is 64.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         margin_warm_rows: Option<usize>,
         /// The margins' start as a span of the clock.

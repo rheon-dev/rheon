@@ -49,9 +49,11 @@ def realized(
     in no window, its return is in no product, and its weight is in no
     ``weight_sum``; it is still read. A null target is that target's absent
     return: its products reach across the row to its last return. A gap
-    past ``gap_cap`` or a session's edge is a step of the clock like any
-    other, its products reaching across it; to measure each session on its
-    own, set ``session_gap="reset"``.
+    past ``gap_cap`` or a session's edge decays the measures as any step of
+    the clock does, but no product reaches across it: the returns before it
+    are forgotten, Lee and Mykland's window with them, as the papers' sums
+    within a day begin at the day's own returns. To measure each session
+    on its own, set ``session_gap="reset"``.
 
     This model's own parameters:
 
@@ -83,11 +85,14 @@ def realized(
         of a row's return is read from the target's ``K - 1`` returns
         before it alone, their ``K - 2`` products, whatever the window or
         decay of the other measures. It counts returns, as the paper's
-        ``K`` does, so it has no form on the clock. ``16 (K - 2) + 32``
+        ``K`` does, so it has no form on the clock. ``16 (K - 2) + 48``
         bytes a target. At least 3, by the statistic's definition: its
         volatility is the mean of ``K - 2`` products, and a window of fewer
         than 3 returns holds none. It is no warm-up: before ``K - 1``
-        returns the mean is of the products there are. Default none: the
+        returns the mean is of the products there are, and the jump flag
+        reads ``lm`` against Student's t of as many degrees of freedom as
+        those products are worth, so a short ``K`` keeps the test's size.
+        Default none: the
         volatility is read from the measures' own window or decay.
     ``lm_alpha``
         The significance of Lee and Mykland's jump flag, above 0 and below 1:
@@ -99,7 +104,7 @@ def realized(
         checked as the rows go in: the first row to take a group past half
         of it raises a warning, once for the group, and the row that would
         take it past the cap stops the run with an error naming the group
-        and the bytes. Without a window a group holds ``8 + 144 m`` bytes.
+        and the bytes. Without a window a group holds ``8 + 160 m`` bytes.
         Default 256 KB, ``262144``; at most 64 MiB.
 
     .. rubric:: Output
@@ -127,11 +132,15 @@ def realized(
     ``lm_<t>``
         Per target: Lee and Mykland's statistic of the row's own return, the
         return over the volatility of the returns before it. ``sqrt(2/π)``
-        times it is a standard normal without a jump, a z-score. Null where
+        times it is a standard normal without a jump once many products
+        stand behind the volatility, and a Student's t of few degrees of
+        freedom before, so it reads as a z-score only then. Null where
         the row has no return or the volatility is 0.
     ``lm_jump_<t>``
         Per target: whether ``lm`` is a jump at significance ``lm_alpha``, by
-        the paper's test (below). Null where ``lm`` is.
+        the paper's test (below), read against Student's t of the
+        products behind the volatility, so its size is the test's from
+        the first rows. Null where ``lm`` is.
     ``weight_sum``
         The weight the model has accumulated before the row and before the
         row's own decay, every row's, or the weight inside the window.
@@ -180,12 +189,21 @@ def realized(
 
         C_n = sqrt(2 ln n)/c - (ln π + ln ln n) / (2 c sqrt(2 ln n))
         S_n = 1 / (c sqrt(2 ln n))
-        lm_jump = (|lm| - C_n) / S_n > -ln(-ln(1 - lm_alpha))
+        p_n = 2 Φ̄(c (C_n + S_n β*)),   β* = -ln(-ln(1 - lm_alpha))
+        lm_jump = 2 P(t_ν > c |lm|) < p_n,   ν = 2 m / (π²/4 + π - 3)
 
     ``lm_alpha = 0.01`` is a test at 1%, ``-ln(-ln 0.99) = 4.6001``. ``n``
     is the target's own count of returns, the ``n`` of the other measures,
     so the threshold is that of the stretch they are measured over; the
-    flag is null where ``n`` is 1 or less, where ``C_n`` has no value.
+    flag is null where ``n`` is 1 or less, where ``C_n`` has no value. The
+    paper's threshold ``C_n + S_n β*`` on ``|lm|`` is for a known
+    volatility, a per-row level ``p_n`` for a normal ``c · lm``; ``σ_i²`` is
+    a mean of ``m`` products (Kish's count of their weights), each with a
+    relative variance of ``π²/4 + π - 3``, so ``c · lm`` is a Student's t of
+    ``ν`` degrees of freedom and the flag reads it at that level. Against
+    the normal threshold a jump-free stream of 400 returns had a flag one
+    time in four or five; against the t, about the test's 1%. As ``m``
+    grows it is the paper's test.
     The sums are compensated pairs, so a day of 23,400 returns keeps
     the rounding of its terms, and a window takes each leaving term back
     exactly.

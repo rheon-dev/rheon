@@ -276,6 +276,8 @@ const KEEPS_LAGS: &[&str] = &[
     "vector_ar",
     "random_cut_forest",
     "sarima",
+    "realized",
+    "power_variation",
 ];
 
 /// The model that counts a value that is not usable rather than refusing

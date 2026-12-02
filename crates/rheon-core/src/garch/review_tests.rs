@@ -65,7 +65,7 @@ fn figarch_series(n: usize, seed: u64) -> Vec<f64> {
     let mut dl = [0.0; 4];
     let mut out = Vec::with_capacity(n);
     for t in 0..n + 3000 {
-        let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl);
+        let v = f.predict(GarchVol::Figarch, &th, &[], &mut dl, 0.0);
         let e = v.sqrt() * normal(&mut s);
         f.push(GarchVol::Figarch, e, v, &dl);
         if t >= 3000 {
@@ -129,7 +129,7 @@ fn garch_1_a_step_the_quadratic_model_says_loses_is_read_from_f() {
     let project = |x: &[f64]| vec![x[0].min(1.0), x[1].max(0.0)];
     let start = obj(&[0.0, 0.0], false).f;
     assert_eq!(start, -41.5);
-    let fit = maximize(&obj, &project, &[vec![0.0, 0.0]], &[1.0, 1.0]).unwrap();
+    let fit = maximize(&obj, &project, &[vec![0.0, 0.0]], &[1.0, 1.0], None).unwrap();
     assert!(
         fit.f >= start,
         "the fit fell from {start} to {} at {:?}",
@@ -166,7 +166,9 @@ fn garch_3_a_cut_from_a_broken_point_keeps_the_filter_contracting() {
             mean_log_mu(&to, &counts)
         );
         // still in the box
-        assert!(got[1] >= got[2].abs() && got[1] <= 1.0 && (0.0..1.0).contains(&got[3]));
+        assert!(
+            (0.0..=1.0).contains(&got[1]) && got[2].abs() <= 1.0 && (0.0..1.0).contains(&got[3])
+        );
     }
 }
 
@@ -195,22 +197,56 @@ fn garch_4_a_t_score_past_the_largest_square_leaves_the_state_finite() {
     }
 }
 
-/// GARCH-4 (1): a series at a scale of `10⁻⁸⁰` (returns well inside the
-/// inputs' bound) never starts. `∂ ln s/∂ω = 1/s` is `10¹⁶⁰` there, so the
-/// start's information `½ (∂ ln s/∂ω)²` and its curvature overflow, no
-/// Newton step is formed, the fit is never at its optimum, and every row is
-/// withheld; near `10⁸⁰` the same entry falls below the normal doubles. The review's poisoning
-/// of a started model's `H` is not reached: no such model starts. Left for
-/// the user (a power-of-two rescaling of each series at its start is a
-/// layout change).
+/// GARCH-4 (1): a series at a scale of `10⁻⁸⁰` or `10⁸⁰` (returns well
+/// inside the inputs' bound) starts and reports as the same series at 1
+/// does. `∂ ln s/∂ω = 1/s` is `10¹⁶⁰` at `10⁻⁸⁰`, so the start's
+/// information `½ (∂ ln s/∂ω)²` overflowed, no Newton step was formed and
+/// every row was withheld; near `10⁸⁰` the same entry fell below the normal
+/// doubles. The series is now read in a power of two that brings its mean
+/// square near 1 (review 584, X5-6): its reports are the scale-1 series'
+/// times the scale's square, to rounding, its coefficients' `ω` likewise
+/// and `α`, `β` the same; at scale 1 nothing is rescaled.
 #[test]
-#[should_panic(expected = "never started")]
 fn garch_4_a_series_at_a_scale_of_1e_minus_80_starts() {
-    let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 2600, 7, 1e-80);
-    let mut m = Garch::new(cfg(GarchVol::Garch, GarchDist::Normal)).unwrap();
-    let out = run(&mut m, &ys, 1.0);
-    assert!(m.started()[0], "never started: {:?}", m.start_report());
-    assert!(out.last().unwrap()[0].is_finite());
+    let c = cfg(GarchVol::Garch, GarchDist::Normal);
+    let base = gjr_series([0.05, 0.08, 0.0, 0.9], 2600, 7, 1.0);
+    let mut one = Garch::new(c.clone()).unwrap();
+    let want = run(&mut one, &base, 1.0);
+    assert!(one.started()[0]);
+    assert_eq!(one.series[0].unit, 0, "at scale 1 nothing is rescaled");
+    for scale in [1e-80, 1e80] {
+        let ys: Vec<f64> = base.iter().map(|y| y * scale).collect();
+        let mut m = Garch::new(c.clone()).unwrap();
+        let out = run(&mut m, &ys, 1.0);
+        assert!(
+            m.started()[0],
+            "{scale:e}: never started: {:?}",
+            m.start_report()
+        );
+        assert_ne!(m.series[0].unit, 0, "{scale:e}");
+        for (t, (a, b)) in out.iter().zip(&want).enumerate() {
+            if b[0].is_nan() {
+                assert!(a[0].is_nan(), "{scale:e} {t}");
+                continue;
+            }
+            let v = a[0] / (scale * scale);
+            assert!(
+                (v / b[0] - 1.0).abs() < 1e-6,
+                "{scale:e} {t}: {v:e} against {:e}",
+                b[0]
+            );
+            assert!(
+                (a[1] - b[1]).abs() < 1e-6 * b[1].abs().max(1.0),
+                "{scale:e} {t}"
+            );
+        }
+        let (th, th1) = (&m.coefficients()[0], &one.coefficients()[0]);
+        assert!(
+            (th[0] / (scale * scale) / th1[0] - 1.0).abs() < 1e-6,
+            "{th:?} {th1:?}"
+        );
+        assert!((th[1] - th1[1]).abs() < 1e-6 && (th[2] - th1[2]).abs() < 1e-6);
+    }
 }
 
 /// GARCH-4 (2), the density itself: `log f(z)` and the scores at `z` past
@@ -233,17 +269,17 @@ fn garch_4_the_t_density_and_scores_past_the_largest_square_are_numbers() {
     }
 }
 
-/// GARCH-5 (1): EGARCH's upper bound reads `hi + ln s − ln hi`, `arch`'s
-/// `var_bounds[t, 1] + log(sigma2) − log(var_bounds[t, 1])`, which never
-/// forms `s/hi`: at `hi = 10⁻⁶` and `ln s = 700` that ratio overflows.
+/// GARCH-5 (1): EGARCH's upper bound reads the excess `ln s − ln hi`, which
+/// never forms `s/hi`: at `hi = 10⁻⁶` and `ln s = 650` that ratio
+/// overflows (review 584, M3-1: the bounded value is `hi (1 + excess)`).
 #[test]
 fn garch_5_the_egarch_upper_bound_does_not_overflow() {
     use super::math;
     let f = Filter::new(GarchVol::Egarch, 4, 0, 1e-12);
     let mut dl = [0.0; 4];
-    let s = f.predict(GarchVol::Egarch, &[700.0, 0.0, 0.0, 0.0], &[], &mut dl);
+    let s = f.predict(GarchVol::Egarch, &[650.0, 0.0, 0.0, 0.0], &[], &mut dl, 0.0);
     let hi = 1e-12 * 1e6;
-    let want = hi + 700.0 - math::ln(hi);
+    let want = hi * (1.0 + 650.0 - math::ln(hi));
     assert!(
         s.is_finite() && (s - want).abs() <= 1e-15 * want,
         "{s} against {want}"
@@ -259,9 +295,9 @@ fn garch_5_the_egarch_upper_bound_does_not_overflow() {
 fn garch_5_the_egarch_sensitivity_past_the_upper_bound_is_its_slope() {
     let ln_s = |theta: &[f64; 4], dl: &mut [f64; 4]| {
         let mut f = Filter::new(GarchVol::Egarch, 4, 0, 1.0);
-        let s0 = f.predict(GarchVol::Egarch, theta, &[], dl);
+        let s0 = f.predict(GarchVol::Egarch, theta, &[], dl, 0.0);
         f.push(GarchVol::Egarch, 1.3e3, s0, dl);
-        f.predict(GarchVol::Egarch, theta, &[], dl).ln()
+        f.predict(GarchVol::Egarch, theta, &[], dl, 0.0).ln()
     };
     let theta = [20.0, 0.1, -0.05, 0.3];
     let mut dl = [0.0; 4];
@@ -578,6 +614,9 @@ fn garch_9_a_power_of_two_on_every_weight_moves_no_report() {
     for c in cfgs {
         let n = if c.vol == GarchVol::Figarch {
             2300
+        } else if c.variance_targeting {
+            // its intercept told from 0 at persistence 0.98 (review 584)
+            4200
         } else {
             1200
         };
@@ -878,7 +917,8 @@ fn garch_12_the_shock_weights_bounds_are_made_exact() {
             GarchVol::Egarch,
             vec![0.01, 0.15, -0.08, 0.97],
             vec![0.01, -0.1, 0.3, -0.2],
-            |y: &[f64]| y[1] == 0.0 && y[2] == 0.0 && y[3] == 0.0,
+            // `γ` is held to `|γ| ≤ 1` alone, not to `α` (review 584, M3-5)
+            |y: &[f64]| y[1] == 0.0 && y[2] == 0.3 && y[3] == 0.0,
         ),
     ] {
         let mut y = inside.clone();

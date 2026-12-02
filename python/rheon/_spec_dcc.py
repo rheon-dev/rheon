@@ -102,25 +102,28 @@ def dcc(
         The rows the correlation's start buffers before its first fit
         attempt, after the margins' start: the targets are their means, and
         the parameters their batch quasi-likelihood's maximum. They report
-        no correlation. At least 1: when neither ``warm_rows`` nor
-        ``warm_span`` is given, the stage uses adaptive doubling from
-        ``max(64, next_power_of_two(2 * k))`` rows for ``k`` series, waiting
-        on the evidence rather than a fixed count. The start requires
-        Kish effective sample size above ``k`` with a positive definite
-        ``Q̄``; for learned parameters its fit is withheld
+        no correlation. At least 1. Default ``max(64,
+        next_power_of_two(2 * k))`` rows for ``k`` series, more rows than
+        series as a positive definite ``Q̄`` needs. The start requires
+        Kish's effective count of the rows above ``k`` with a positive
+        definite ``Q̄``; for learned parameters its fit is withheld
         (``withheld_reason`` ``not_identified``) until its likelihood-ratio
         statistic against constant correlation reaches χ² at 0.999 (13.8 for
-        ``alpha`` and ``beta``, 16.3 with ``gamma``), its projected Newton gain is at
-        most ``10⁻⁶`` nats, shock feedback ``α + δ γ > 0`` holds, the expected
-        Fisher-information standard errors of ``alpha``, ``beta`` (and ``δ γ`` for
-        ADCC) at Kish's count are each at most ``1 / (2 √χ²₁(0.999)) ≈ 0.152``,
-        and the positive intercept satisfies ``SE(ln(1 - P)) ≤ 2``. A start that fails any
-        check keeps its rows and fits again once as many new rows have come
-        as it held: twice its rows while ``max_state_bytes`` holds them,
-        then the latest rows it holds. No count of tries ends the wait.
-        Under a decay give a half-life several times these rows: the rows'
-        weights decay to the last, so the evidence a buffer holds stops
-        growing. Refused beside ``warm_span``.
+        ``alpha`` and ``beta``, 16.3 with ``gamma``), its projected Newton
+        gain is at most ``10⁻⁶`` nats, and its parameters are localized. The
+        test of that depends on this parameter. Given, it reads the expected
+        Fisher standard errors at Kish's count: ``alpha``, ``beta`` (and
+        ``δ γ``) each within ``1 / (2 √χ²₁(0.999)) ≈ 0.152``, the shock
+        feedback ``α + δ γ`` above 0, and ``SE(ln(1 - P)) ≤ 2``. Left out,
+        the start reads the conservative Bollerslev-Wooldridge sandwich
+        instead, with the tighter cuts in the Notes, so heavy tails wait for
+        the rows they need. A start that fails any check keeps its rows and
+        fits again once as many new rows have come as it held: twice its
+        rows while ``max_state_bytes`` holds them, then the latest rows it
+        holds. No count of tries ends the wait. Under a decay give a
+        half-life several times these rows: the rows' weights decay to the
+        last, so the evidence a buffer holds stops growing. Refused beside
+        ``warm_span``.
     ``warm_span``
         The correlation's start as a span of the clock in place of
         ``warm_rows``: a number of the clock column's units, or a duration
@@ -143,7 +146,14 @@ def dcc(
 
     ``var_<t>``
         With margins, per target: the GARCH variance of the row's return
-        given the rows before it. Null before the margin's start.
+        given the rows before it. Null before the margin's start, and for a
+        margin whose start finds no variance process on all the rows
+        ``max_state_bytes`` holds of it: that series is then
+        standardized by its constant variance, the mean of its squared
+        returns before the row, so its pairs' correlations still report.
+        If the margin later finds its process, the correlation starts
+        afresh from that row, so no fit reads a series standardized two
+        ways.
     ``corr_<a>_<b>``
         Per pair of targets: their correlation given the rows before the
         row, read before the row is learned. Null before the correlation's
@@ -152,7 +162,8 @@ def dcc(
         The row's Gaussian log-density of its standardized residuals under
         that correlation; null where a target is.
     ``weight_sum``
-        The weight the model has learned before the row, decayed.
+        Every row's weight before the row, decayed, a row with a null
+        target's included (with ``margins="none"`` it steps nothing).
     ``settled_frac``, ``withheld_reason``
         As every model reports them (:mod:`rheon.spec`).
     ``coef``
@@ -259,13 +270,20 @@ def dcc(
 
     **Two stages.** As in the batch method, the margins' estimation error
     is not carried into the correlation's: the quasi-likelihood is the
-    second stage's alone. When neither ``warm_rows`` nor ``warm_span`` is
-    given, adaptive doubling starts from ``max(64, next_power_of_two(2 k))``
-    rows and doubles until Kish effective sample size exceeds ``k``, ``Q̄``
-    is well-conditioned, the LR test and projected Newton gain pass, and the
-    conservative Bollerslev-Wooldridge QML sandwich standard errors clear
-    ``max_se ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076``,
-    ``SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608``, and ``SE(ln(1 - P)) ≤ 2``.
+    second stage's alone.
+
+    **The default start's cuts.** With neither ``warm_rows`` nor
+    ``warm_span`` given, the start reads the conservative
+    Bollerslev-Wooldridge sandwich standard errors and holds them to
+    ``max_se ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076``, ``SE(ln(α + δ γ)) ≤ 1 /
+    Φ⁻¹(0.95) ≈ 0.608`` and ``SE(ln(1 - P)) ≤ 2``: half the ``α = 0.001``
+    cut a parameter's own estimate is read at, because the start is the
+    point the recursion steps from, and the sandwich because under heavy
+    tails the scores vary more than the information says. ``garch``'s
+    default start, held to the plain cuts, left its online estimate two to
+    seven times as far from the batch fit at 10,000 and 100,000 rows. A
+    given ``warm_rows`` keeps the plain cuts, so a short half-life, whose
+    buffer's evidence stops growing, can still start.
     """
     model: dict[str, Any] = {"type": "dcc"}
     # Each absent when not given, as the Rust spec leaves it out, so a bank

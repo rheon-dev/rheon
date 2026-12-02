@@ -6585,258 +6585,6 @@ n = 50
 worst = 0.25826
 p95 = 0.223704
 
-[case."second_opinion_garch.arch_grids.start_hi_egarch_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 4.54747e-13
-p95 = 2.27374e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_egarch_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 4.54747e-13
-p95 = 4.54747e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_egarch_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 4.54747e-13
-p95 = 2.27374e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_egarch_985_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 8.65516e-08
-p95 = -2.27374e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_egarch_985_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 4.54747e-13
-p95 = 4.54747e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_egarch_985_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 5.99518e-07
-p95 = 1.13687e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_figarch_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.81899e-12
-p95 = 9.09495e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_garch_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 2.27374e-13
-p95 = 2.27374e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_garch_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 4.54747e-13
-p95 = 4.54747e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_garch_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 2.27374e-13
-p95 = 2.27374e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_garch_skewt_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 6.82121e-13
-p95 = 6.82121e-13
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_hi_garch_skewt_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 2.27374e-12
-p95 = 9.09495e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_garch_skewt_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = -9.09495e-13
-p95 = 3.41061e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_garch_t_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.36424e-12
-p95 = 6.82121e-13
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_hi_garch_t_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 9.09495e-13
-p95 = -9.09495e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_garch_t_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 9.09495e-13
-p95 = 6.82121e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_gjr_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = -4.54747e-13
-p95 = 2.27374e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_gjr_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 4.54747e-13
-p95 = 4.54747e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_gjr_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = -4.54747e-13
-p95 = 1.13687e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_gjr_t_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 6.21867e-10
-p95 = 4.54747e-13
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_hi_gjr_t_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.81899e-12
-p95 = 9.09495e-13
-
-[case."second_opinion_garch.arch_grids.start_hi_gjr_t_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 4.43379e-12
-p95 = 3.41061e-13
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_lo_egarch_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 4.54747e-13
-p95 = 2.27374e-13
-
-[case."second_opinion_garch.arch_grids.start_lo_egarch_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 4.54747e-13
-p95 = 4.54747e-13
-
-[case."second_opinion_garch.arch_grids.start_lo_egarch_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.13687e-13
-p95 = 0.0
-
-[case."second_opinion_garch.arch_grids.start_lo_garch_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 2.27374e-13
-p95 = 2.27374e-13
-
-[case."second_opinion_garch.arch_grids.start_lo_garch_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 9.09495e-13
-p95 = 4.54747e-13
-
-[case."second_opinion_garch.arch_grids.start_lo_garch_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.45986
-p95 = 2.27374e-13
-
-[case."second_opinion_garch.arch_grids.start_lo_garch_skewt_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.13687e-12
-p95 = 6.82121e-13
-
-[case."second_opinion_garch.arch_grids.start_lo_garch_skewt_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.81899e-12
-p95 = 1.36424e-12
-
-[case."second_opinion_garch.arch_grids.start_lo_garch_skewt_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.13687e-12
-p95 = 6.82121e-13
-
-[case."second_opinion_garch.arch_grids.start_lo_garch_t_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.13687e-12
-p95 = 9.09495e-13
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_lo_garch_t_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.81899e-12
-p95 = 9.09495e-13
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_lo_garch_t_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 9.09495e-13
-p95 = 4.54747e-13
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_lo_gjr_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.13687e-11
-p95 = 2.27374e-13
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_lo_gjr_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 4.54747e-13
-p95 = 4.54747e-13
-
-[case."second_opinion_garch.arch_grids.start_lo_gjr_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 2.07592e-10
-p95 = 2.88765e-11
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_lo_gjr_t_1000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 9.54287e-10
-p95 = 1.13687e-12
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_lo_gjr_t_2000_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.23691e-10
-p95 = 1.36424e-12
-floor = 1e-08
-
-[case."second_opinion_garch.arch_grids.start_lo_gjr_t_500_short_in_set"]
-ideal = 0.0
-n = 50
-worst = 1.84116e-09
-p95 = 9.09495e-13
-floor = 1e-08
-
 [case."second_opinion_garch.arch_grids.targeted_d"]
 ideal = 0.0
 n = 50
@@ -8656,6 +8404,206 @@ n = 50
 floor = 12.0
 worst = 5.5959
 p95 = 5.26446
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_985_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_985_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_egarch_985_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_figarch_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_skewt_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_skewt_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_skewt_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_t_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_t_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_garch_t_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_t_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_t_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_hi_gjr_t_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_egarch_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_egarch_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_egarch_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_skewt_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_skewt_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_skewt_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_t_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_t_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_garch_t_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_t_1000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_t_2000_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.start_lo_gjr_t_500_over_bound"]
+ideal = 0.0
+n = 1
+tolerance = 0.0
 
 # --- raises
 
@@ -11089,3 +11037,203 @@ reason = "The grid held holt to statsmodels' ExponentialSmoothing within 5 ulps,
 key = "second_opinion_ets.holtwinters_known.mul_none"
 date = 2026-11-29
 reason = "The grid held holt to statsmodels' ExponentialSmoothing within 5 ulps, but the two are two computations of the exact value, not one: holt's decays are its exp2, statsmodels' Python's 0.5 ** x (pow), and CI's Linux x86-64 read them 6 to 7 ulps apart in the damped and multiplicative forms (add_damped 6, mul_none 6, mul_add 7, mul_damped 7, 2026-11-29). holt is now held to the exact recursion at 50 digits (mpmath), in units of u(|v| + c) at the one-seed test's derived bound of 12, as the case of the same form ending _exact; statsmodels stays a second opinion, held to the exact value at 128 ulps."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_egarch_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_egarch_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_egarch_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_egarch_985_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_egarch_985_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_egarch_985_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_figarch_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_garch_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_garch_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_garch_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_garch_skewt_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_garch_skewt_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_garch_skewt_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_garch_t_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_garch_t_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_garch_t_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_gjr_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_gjr_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_gjr_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_gjr_t_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_gjr_t_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_hi_gjr_t_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_egarch_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_egarch_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_egarch_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_skewt_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_skewt_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_skewt_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_t_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_t_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_garch_t_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_gjr_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_gjr_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_gjr_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_gjr_t_1000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_gjr_t_2000_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "second_opinion_garch.arch_grids.start_lo_gjr_t_500_short_in_set"
+date = 2026-12-01
+reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."

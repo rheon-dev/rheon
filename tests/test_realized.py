@@ -170,8 +170,9 @@ def test_btcusdt_minutes_are_the_papers_measures_and_the_test_is_finite():
 def test_lee_myklands_statistic_and_its_flag():
     """``lm`` is the paper's ``L_i`` from the ``K - 1`` returns before the
     row, to the rounding of the products; the flag is the paper's test at
-    ``lm_alpha``, with ``n`` the window's count of returns, on either side
-    of its critical value; the largest planted jumps are flagged."""
+    ``lm_alpha``, with ``n`` the window's count of returns, read against
+    Student's t of the ``K - 2`` products behind ``σ`` by scipy, on either
+    side of its critical value; the largest planted jumps are flagged."""
     n, k, w = 2_340, 200, 390
     r = ref.sv_returns(n, 17, True)
     spec = rp.spec.realized("v", targets=["r"], half_life=INF, window_rows=w, lm_window_rows=k)
@@ -181,11 +182,14 @@ def test_lee_myklands_statistic_and_its_flag():
     assert max(_ulps(lm[i], want[i]) for i in range(k - 1, n)) <= 8
     flag = out["lm_jump_r"].to_list()[:n]
     sides = {True: 0, False: 0}
-    for i in range(k - 1, n):
+    # from the third row on: before ``K - 1`` returns ``σ`` is the mean of
+    # the ``i - 1`` products there are
+    for i in range(2, n):
         count = min(i, w)
-        edge = ref.critical(count, 0.99)
-        if abs(abs(lm[i]) - edge) > 1e-9 * edge:
-            assert flag[i] == (abs(lm[i]) > edge), i
+        m = min(i - 1, k - 2)
+        near = [ref.flags(lm[i] * (1 + s * 1e-9), count, m, 0.99) for s in (-1, 1)]
+        if near[0] == near[1]:
+            assert flag[i] == near[0], i
             sides[flag[i]] += 1
     assert sides[True] >= 4 and sides[False] > 1_000, sides
     # The two largest jumps, 10 and 12 local deviations, are flagged; the
@@ -348,8 +352,8 @@ def test_a_burst_in_a_clock_window_is_warned_of_once_and_refused_at_the_cap():
     under says nothing."""
     import rheon
 
-    # 8 + 144 bytes of sums, 32 beside the window, 16 + 32 + 56 a row.
-    cap = 8 + 144 + 32 + 104 * 150
+    # 8 + 160 bytes of sums, 32 beside the window, 16 + 32 + 56 a row.
+    cap = 8 + 160 + 32 + 104 * 150
     spec = rp.spec.realized(
         "v",
         targets=["r"],

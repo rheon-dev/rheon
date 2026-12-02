@@ -162,7 +162,7 @@ fn the_filter_is_the_definition_and_its_sensitivity_the_derivative() {
             let mut dl = vec![0.0; k];
             let (mut s, mut d) = (Vec::new(), Vec::new());
             for (t, &et) in e.iter().enumerate() {
-                let v = f.predict(vol, theta, &xs[t * q..(t + 1) * q], &mut dl);
+                let v = f.predict(vol, theta, &xs[t * q..(t + 1) * q], &mut dl, 0.0);
                 s.push(v);
                 d.push(dl.clone());
                 f.push(vol, et, v, &dl);

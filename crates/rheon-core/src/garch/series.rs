@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::dist;
 use super::filter::Filter;
 use super::fit::OMEGA_FLOOR_FRAC;
-use super::fit::{ab_set, backcast, clip_shape, fit, identified, set_of};
+use super::fit::{StartFit, ab_set, backcast, clip_shape, fit, identified, mean_square, set_of};
 use super::guard;
 use super::linalg::{HalfSpaces, backward, chol_solve, cholesky, forward, tri, unpack};
 use super::math;
@@ -25,8 +25,9 @@ pub(super) struct Series {
     /// The start's rows, `[e, weight]` in order, until it is fitted. At its
     /// bound, a ring whose oldest row is at `head`.
     pub buffer: Vec<[f64; 2]>,
-    /// The ring's oldest row once the buffer is at its bound; 0 before, and
-    /// after each try, which puts the rows back in order.
+    /// The ring's oldest row once the buffer is at its bound; 0 before, after
+    /// each try, and once the ring grows again, each of which puts the rows
+    /// back in order.
     #[serde(default)]
     pub head: usize,
     /// The stamp of the first row buffered, for a start of a clock span.
@@ -69,6 +70,17 @@ pub(super) struct Series {
     /// `E[z² 1[z² < c²]]`, under variance targeting.
     pub kappa: f64,
     pub slope: f64,
+    /// The power of two the series' residuals are read in after its start,
+    /// `e·2^unit`: 0 at every scale where the information's `ω` entries,
+    /// `(∂ ln s/∂ω)²` of order `1/v²`, and `v²` itself are normal numbers;
+    /// otherwise the start brings the mean square `v` near 1, so a series at
+    /// `10⁻⁸⁰` or `10⁸⁰` starts and steps as one at 1 does (review
+    /// 2026-11-23, GARCH-4). The parameters, the lags and the running means
+    /// are kept in those units; the reports and the coefficients are given
+    /// in the returns' own. A power of two moves no bit of a residual.
+    /// EGARCH, whose variance is an exponential, never needs it.
+    #[serde(default)]
+    pub unit: i32,
     /// GARCH-X: the inputs' weighted running mean `x̄` over the rows
     /// learned, the start's included, which the forecasts hold the inputs
     /// at past the row. Empty without inputs, and then not written.
@@ -106,9 +118,18 @@ impl Series {
             },
             kappa: 0.0,
             slope: 0.0,
+            unit: 0,
             xbar: vec![0.0; cfg.q()],
             xbuf: Vec::new(),
         }
+    }
+
+    /// `2^unit`, the factor a residual is read at, and `2^(−2 unit)`, the
+    /// factor that takes a variance back to the returns' units: each a power
+    /// of two built from its exponent's bits, so exact.
+    pub fn factors(&self) -> (f64, f64) {
+        let pow2 = |e: i32| f64::from_bits(((1023 + e.clamp(-1022, 1023)) as u64) << 52);
+        (pow2(self.unit), pow2(-2 * self.unit))
     }
 
     /// Whether the state has the shape `cfg` gives it.
@@ -201,7 +222,8 @@ impl Series {
         if !self.started {
             return f64::NAN;
         }
-        self.filter.predict(cfg.vol, &self.theta[..cfg.k()], x, dl)
+        self.filter
+            .predict(cfg.vol, &self.theta[..cfg.k()], x, dl, self.mean_e2)
     }
 
     /// The variance of the row about to be read, without the sensitivity.
@@ -210,25 +232,44 @@ impl Series {
             return f64::NAN;
         }
         let k = cfg.k();
-        self.filter.variance(cfg.vol, &self.theta[..k], x, k)
+        self.filter
+            .variance(cfg.vol, &self.theta[..k], x, k, self.mean_e2)
     }
 
     /// Whether the series waits because its last start's fit did not
-    /// identify its process (LR under the cut, collinear inputs, or
-    /// FIGARCH's `SE(d)` past the cut): not started, and holding that
-    /// withheld fit.
+    /// identify its process (LR under the cut, a parameter not localized,
+    /// no shock feedback, or collinear inputs): not started, and holding
+    /// that withheld fit.
     pub fn no_effect(&self) -> bool {
         !self.started && self.theta.iter().all(|v| v.is_finite())
+    }
+
+    /// Whether the series waits because its last try's fit was not at its
+    /// optimum (its decrement inside the set, or its null's, past
+    /// [`super::fit::SOUND_DECREMENT`]), or none had a finite likelihood:
+    /// tried, not started, and holding no withheld fit. More rows are what
+    /// it waits for, as in the warm-up, but the cause is the fit's, so it is
+    /// named apart (review 584, M3-10): an EGARCH whose optimum lies on the
+    /// guard's boundary can wait so for the whole stream.
+    pub fn not_converged(&self) -> bool {
+        !self.started && self.refits > 0 && !self.no_effect()
+    }
+
+    /// Whether the series is buffering its start's rows before its first
+    /// try, the model's own warm-up.
+    pub fn warming(&self) -> bool {
+        !self.started && self.refits == 0
     }
 
     /// Fit the buffered rows. A fit whose likelihood-ratio statistic
     /// against constant variance is under the form's cut
     /// ([`super::fit::identified`]), or whose inputs are collinear, is
-    /// withheld and kept in `theta` to say why the series waits; a fit not
-    /// at its optimum by its Newton decrement inside the process's set, or
-    /// none with a finite likelihood, is not stepped from either, and says
-    /// nothing; for FIGARCH, an optimum whose `SE(d)` at Kish's count is
-    /// past [`super::fit::FIGARCH_D_SE_CUT`] is withheld in `theta` too.
+    /// withheld and kept in `theta` to say why the series waits
+    /// (`not_identified`); a fit not at its optimum by its Newton decrement
+    /// inside the process's set (or its null's), or none with a finite
+    /// likelihood, is not stepped from either, and leaves `theta` not a
+    /// number (`not_converged`); an optimum whose parameters are not
+    /// localized ([`super::fit::localized`]) is withheld in `theta` too.
     /// Any of these keeps its buffer, and the next try comes once as many
     /// new rows have come as this one held ([`Series::buffer_row`]).
     /// Otherwise the buffer is replayed at the fit: the filter from the
@@ -239,9 +280,26 @@ impl Series {
         self.buffer.rotate_left(self.head);
         self.xbuf.rotate_left(self.head * cfg.q());
         self.head = 0;
-        let bc = backcast(&self.buffer);
-        let wsum: f64 = self.buffer.iter().map(|r| r[1]).sum();
-        let v = self.buffer.iter().map(|r| r[1] * r[0] * r[0]).sum::<f64>() / wsum;
+        // FIGARCH's try reads at most the rows its work allows: the first
+        // span of a clock may have buffered more, and its oldest go
+        if cfg.vol == GarchVol::Figarch {
+            let most = super::figarch_try_rows(cfg.truncation()) as usize;
+            if self.buffer.len() > most {
+                let gone = self.buffer.len() - most;
+                let w: f64 = self.buffer[..gone].iter().map(|r| r[1]).sum();
+                self.buffer.drain(..gone);
+                self.w_sum = (self.w_sum - w).max(0.0);
+                self.dropped += gone as u64;
+            }
+        }
+        // the power of two the residuals are read at ([`Series::unit`])
+        let v0 = mean_square(&self.buffer);
+        let unit = unit_for(cfg.vol, v0);
+        let pow2 = f64::from_bits(((1023 + unit) as u64) << 52);
+        let scaled: Vec<[f64; 2]> = self.buffer.iter().map(|r| [r[0] * pow2, r[1]]).collect();
+        let rows_in: &[[f64; 2]] = if unit == 0 { &self.buffer } else { &scaled };
+        let bc = backcast(rows_in);
+        let v = mean_square(rows_in);
         // EGARCH's first `ln s` lag is the backcast's logarithm, so a
         // backcast of 0 (the first 75 rows all 0) is read as the rows' mean
         // square, which no `ln` takes to `−∞` (review 2026-11-23, GARCH-5).
@@ -256,12 +314,26 @@ impl Series {
             cfg.variance_targeting,
             cfg.adaptive_start,
             cfg.truncation(),
-            &self.buffer,
+            rows_in,
             &self.xbuf,
             bc,
             v,
-        )
-        .filter(|f| f.theta.iter().all(|v| v.is_finite()));
+        );
+        self.settle(cfg, got, bc, v, unit);
+    }
+
+    /// A try's outcome, `got` the fit of the buffer (in order) at backcast
+    /// `bc` and mean square `v`: a wait by its cause, or the start
+    /// [`Series::start`] describes.
+    pub(super) fn settle(
+        &mut self,
+        cfg: &GarchCfg,
+        got: Option<StartFit>,
+        bc: f64,
+        v: f64,
+        unit: i32,
+    ) {
+        let got = got.filter(|f| f.theta.iter().all(|v| v.is_finite()));
         // a try that does not start: the buffer kept, the reason this
         // try's alone
         let wait = |series: &mut Self, withheld: Option<Vec<f64>>| {
@@ -287,13 +359,16 @@ impl Series {
             // the asymptotic covariance at an optimum.
             Some(f) if !f.sound => return wait(self, None),
             // Dimensionless dynamics (or shape) not localized inside their
-            // domain at `α = 0.001`: withheld as `not_identified`.
+            // domain at `α = 0.001`, or no shock
+            // feedback without inputs: withheld as `not_identified`.
             Some(f) if !f.se_ok => return wait(self, Some(f.theta)),
             Some(f) => f,
         };
         let rows = std::mem::take(&mut self.buffer);
         let xs = std::mem::take(&mut self.xbuf);
         let (k, q) = (cfg.k(), cfg.q());
+        self.unit = unit;
+        let (c, _) = self.factors();
         self.theta = got.theta;
         if !cfg.variance_targeting {
             exact(cfg.vol, &mut self.theta[..k], OMEGA_FLOOR_FRAC * v);
@@ -314,7 +389,7 @@ impl Series {
         for (i, r) in rows.iter().enumerate() {
             let x = &xs[i * q..(i + 1) * q];
             let s = self.read(cfg, x, &mut dl[..k]);
-            self.learn(cfg, r[0], x, r[1], s, &dl[..k], true);
+            self.learn(cfg, r[0] * c, x, r[1], s, &dl[..k], true);
         }
         self.first = None;
     }
@@ -349,6 +424,16 @@ impl Series {
             // a sum of what the buffer holds, never below 0 by rounding
             self.w_sum = (self.w_sum + w - old[1]).max(0.0);
         } else {
+            // A ring that grows again, once another target's buffer is freed
+            // under the cap, is put back in order first: pushed with its
+            // oldest row at `head`, the new row would sit between the ring's
+            // newest rows and its oldest, and the next try would fit them out
+            // of order (review 584, M3-4).
+            if self.head != 0 {
+                self.buffer.rotate_left(self.head);
+                self.xbuf.rotate_left(self.head * x.len());
+                self.head = 0;
+            }
             self.buffer.push([e, w]);
             self.xbuf.extend_from_slice(x);
             self.w_sum += w;
@@ -596,8 +681,8 @@ fn project(set: &HalfSpaces, prop: &[f64], hm: &[f64], kc: usize) -> (Vec<f64>, 
 /// 0 sum), `β ≥ 0` and `α + γ/2 + β ≤ 1 − 10⁻⁴`; FIGARCH's `φ ≥ 0`, `0 ≤ d
 /// ≤ 1 − 10⁻⁴`, `2φ + d ≤ 1` and `0 ≤ β ≤ φ + d`, whose weights' own
 /// rounding the filter takes care of ([`super::filter`]). EGARCH's
-/// variance is an exponential; its box, `|γ| ≤ α ≤ 1` and `0 ≤ β ≤ 1 −
-/// 10⁻⁴`, is made exact too, as the guard reads it.
+/// variance is an exponential; its box, `0 ≤ α ≤ 1`, `|γ| ≤ 1` and `0 ≤ β
+/// ≤ 1 − 10⁻⁴`, is made exact too, as the guard reads it.
 ///
 /// GARCH's and GJR's bound on the sum, which keeps the process stationary
 /// with a margin of `10⁻⁴`, is held to the projection's own tolerance
@@ -649,10 +734,10 @@ pub(super) fn exact(vol: GarchVol, y: &mut [f64], floor: f64) {
             y[3] = y[3].clamp(0.0, y[1] + y[2]);
         }
         GarchVol::Egarch => {
-            // the box alone, which the guard reads: `|γ| ≤ α ≤ 1`, `0 ≤ β ≤
-            // 1 − 10⁻⁴`
+            // the box alone, which the guard reads: `0 ≤ α ≤ 1`, `|γ| ≤ 1`,
+            // `0 ≤ β ≤ 1 − 10⁻⁴`
             y[1] = y[1].clamp(0.0, 1.0);
-            y[2] = y[2].clamp(-y[1], y[1]);
+            y[2] = y[2].clamp(-1.0, 1.0);
             y[3] = y[3].clamp(0.0, 1.0 - super::fit::MARGIN);
         }
     }
@@ -678,11 +763,40 @@ fn past(sum: f64, top: f64) -> bool {
     sum - top > 1e-12 * (sum + top)
 }
 
+/// The power of two a series' residuals are read at from its start
+/// ([`Series::unit`]), its rows' mean square `v` given: 0 where `v²` and
+/// `1/v²` are both normal numbers, which every entry of the start's
+/// information then is; else the exponent that brings `v` near 1. EGARCH's
+/// information is in `ln s`, at any scale a number, so 0.
+fn unit_for(vol: GarchVol, v: f64) -> i32 {
+    let fits = (v * v).is_normal() && (1.0 / (v * v)).is_normal();
+    if vol == GarchVol::Egarch || fits || !(v > 0.0 && v.is_finite()) {
+        return 0;
+    }
+    // v = m·2^e with m in [1, 2): e from the bits (a subnormal's from its
+    // value scaled up first), and the residuals' power −e/2
+    let e = if v.is_normal() {
+        ((v.to_bits() >> 52) & 0x7ff) as i32 - 1023
+    } else {
+        ((v * f64::from_bits(((1023 + 64) as u64) << 52)).to_bits() >> 52 & 0x7ff) as i32
+            - 1023
+            - 64
+    };
+    -e.div_euclid(2)
+}
+
 /// The rows a target's start may buffer: its share of what
 /// `max_state_bytes` holds, the most at which every target's series and the
-/// model's own bytes fit under it ([`super::Garch::state_bytes`]).
+/// model's own bytes fit under it ([`super::Garch::state_bytes`]); and for
+/// FIGARCH at most [`super::FIGARCH_TRY_WORK`] over its lags, the rows
+/// whose likelihood one evaluation of its try reads.
 pub(super) fn bound(cfg: &GarchCfg) -> u64 {
     let share = cfg.cap().saturating_sub(16) / cfg.n_targets as u64;
-    share.saturating_sub(super::Garch::series_bytes(cfg, 0) - 8 * cfg.truncation() as u64)
-        / (16 + 8 * cfg.q() as u64)
+    let by_bytes = share
+        .saturating_sub(super::Garch::series_bytes(cfg, 0) - 8 * cfg.truncation() as u64)
+        / (16 + 8 * cfg.q() as u64);
+    match cfg.vol {
+        GarchVol::Figarch => by_bytes.min(super::figarch_try_rows(cfg.truncation())),
+        _ => by_bytes,
+    }
 }

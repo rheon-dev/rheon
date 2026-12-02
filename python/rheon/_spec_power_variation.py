@@ -75,9 +75,11 @@ def power_variation(
     they scale with it. A row of weight 0 counts in no clock: the next row
     steps as if it were not there, it is in no window and in no term. A
     null target is that target's absent return: its terms reach across the
-    row to its last return. A gap past ``gap_cap`` or a session's edge is a
-    step of the clock like any other; to sum each session on its own, set
-    ``session_gap="reset"``.
+    row to its last return. A gap past ``gap_cap`` or a session's edge
+    decays the terms as any step of the clock does, but no term reaches
+    across it: the returns before it are forgotten, so no product,
+    ``K``-step return or kernel lag straddles it. To sum each session on
+    its own, set ``session_gap="reset"``.
 
     This model's own parameters:
 
@@ -115,8 +117,12 @@ def power_variation(
             Default false.
         ``center``
             With ``kernel``: take each product about the mean of the returns
-            the term is of, as the HAC long-run variance does; divide by
-            ``n_kish`` for it. Default false.
+            the term is of, as the HAC long-run variance does. The term is
+            a weighted sum, so the long-run variance is the term over the
+            returns' weight ``W``, ``weight_sum_<t>`` with
+            ``emit_target_weight=True``: not over ``n_kish``, which under a
+            decay is ``(1 + λ)/(1 - λ)`` where ``W`` is ``1/(1 - λ)``, about
+            twice it. Default false.
         ``scale``
             ``K``: the term of the ``K``-step returns, the sums of ``K``
             consecutive returns, at every row, divided by ``K``, which is
@@ -192,7 +198,11 @@ def power_variation(
     then takes the row's terms at the weight of the latest row in each. A
     centered kernel term keeps the sums of ``c R_j``, ``c R_{j-hK}`` and
     ``c`` beside its products and the mean ``m`` of the ``R_j``, and reads
-    ``S - m (A + B) + m² C``: exactly the sum about the mean as it stands.
+    ``S - m (A + B) + m² C``: the sum about the mean as it stands, read in
+    double-double. Each product is of the returns, not their deviations,
+    so it rounds at ``ε m²``: the relative error is near ``ε (m/σ)²``,
+    nothing for returns of mean near 0, 5e-9 at a mean of ``10⁴ σ`` and
+    2e-5 at ``10⁶ σ``.
     No small-sample factor such as ``n / (n - h)`` is applied. The sums are
     compensated pairs, and a ``K``-step return is summed compensated and
     rounded once.

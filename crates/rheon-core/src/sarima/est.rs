@@ -833,7 +833,8 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64) -> Result<Accepted, S
     }
     let obj = |x: &[f64], g: bool| objective(shape, buf, x, g);
     let id = |x: &[f64]| x.to_vec();
-    let found = maximize(&obj, &id, &grid(shape, &beta), &units).ok_or(SarimaWait::NotConverged)?;
+    let found =
+        maximize(&obj, &id, &grid(shape, &beta), &units, None).ok_or(SarimaWait::NotConverged)?;
     let x = found.theta;
     let (par, jac) = shape.params(&x);
     let sums = run(shape, buf, &par, true);

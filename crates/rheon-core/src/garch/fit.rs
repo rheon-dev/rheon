@@ -38,6 +38,24 @@ pub(super) fn backcast(rows: &[[f64; 2]]) -> f64 {
     num / den
 }
 
+/// The buffer's weighted mean square, `Σ w e² / Σ w`: the start's variance
+/// level, and the long-run level EGARCH's upper bound reads in its fit
+/// ([`Filter::predict`]).
+pub(super) fn mean_square(rows: &[[f64; 2]]) -> f64 {
+    let wsum: f64 = rows.iter().map(|r| r[1]).sum();
+    rows.iter().map(|r| r[1] * r[0] * r[0]).sum::<f64>() / wsum
+}
+
+/// The level EGARCH's upper bound reads over the buffer, its mean square;
+/// none for the other processes, whose filters do not read it.
+fn bound_level(vol: GarchVol, rows: &[[f64; 2]]) -> f64 {
+    if vol == GarchVol::Egarch {
+        mean_square(rows)
+    } else {
+        0.0
+    }
+}
+
 /// GARCH(1,1)'s set, `θ = (ω, α, β)`: `ω ≥ floor`, `α, β ≥ 0`,
 /// `α + β ≤ 1 − 10⁻⁴`.
 pub(super) fn garch_set(floor: f64) -> HalfSpaces {
@@ -99,19 +117,24 @@ pub(super) fn ab_set() -> HalfSpaces {
 }
 
 /// EGARCH's box, the set its start's fit and every step are projected
-/// onto, `θ = (ω, α, γ, β)`: `α ≥ |γ|` (the news term is never negative),
-/// `α ≤ 1`, `0 ≤ β ≤ 1 − 10⁻⁴`; `ω` free. The rest of its guard, the
-/// filter's running Lyapunov exponent, is [`super::guard`]'s.
+/// onto, `θ = (ω, α, γ, β)`: `0 ≤ α ≤ 1`, `|γ| ≤ 1`, `0 ≤ β ≤ 1 − 10⁻⁴`;
+/// `ω` free. The condition the filter needs, its running Lyapunov exponent
+/// below 0, is [`super::guard`]'s. The news curve `α |z| + γ z` may dip
+/// below 0 (a positive return lowering the variance, where `|γ| > α`), as
+/// in Nelson's model and `arch`'s: the guard, not the box, keeps such a
+/// filter contracting, and holding `α ≥ |γ|` as well put a fit of a
+/// leverage-dominated series on that face for good (review 584, M3-5).
 pub(super) fn egarch_set() -> HalfSpaces {
     HalfSpaces {
         a: vec![
-            0.0, 1.0, -1.0, 0.0, //
-            0.0, 1.0, 1.0, 0.0, //
+            0.0, 1.0, 0.0, 0.0, //
             0.0, -1.0, 0.0, 0.0, //
+            0.0, 0.0, 1.0, 0.0, //
+            0.0, 0.0, -1.0, 0.0, //
             0.0, 0.0, 0.0, 1.0, //
             0.0, 0.0, 0.0, -1.0,
         ],
-        b: vec![0.0, 0.0, -1.0, 0.0, -(1.0 - MARGIN)],
+        b: vec![0.0, -1.0, -1.0, -1.0, 0.0, -(1.0 - MARGIN)],
         n: 4,
     }
 }
@@ -132,8 +155,9 @@ pub(super) fn egarch_start_admits(
     let mut counts = vec![0.0; super::guard::BINS];
     let mut dl = [0.0; MAX_K];
     let dl = &mut dl[..k];
+    let level = mean_square(rows);
     for (i, r) in rows.iter().enumerate() {
-        let s = f.predict(GarchVol::Egarch, theta, &xs[i * q..(i + 1) * q], dl);
+        let s = f.predict(GarchVol::Egarch, theta, &xs[i * q..(i + 1) * q], dl, level);
         counts[super::guard::bin(r[0] / s.sqrt())] += r[1];
         f.push(GarchVol::Egarch, r[0], s, dl);
     }
@@ -222,9 +246,10 @@ fn likelihood(
         h: vec![0.0; p * p],
     };
     let mut row = [0.0; MAX_K + 2];
+    let level = bound_level(vol, rows);
     for (t, r) in rows.iter().enumerate() {
         let (y, w) = (r[0], r[1]);
-        let s = filter.predict(vol, theta, &xs[t * q..(t + 1) * q], dl);
+        let s = filter.predict(vol, theta, &xs[t * q..(t + 1) * q], dl, level);
         if !(s > 0.0 && s.is_finite() && dl.iter().all(|d| d.is_finite())) {
             return Eval::bad(p);
         }
@@ -472,19 +497,19 @@ pub(super) const FIGARCH_D_SE_CUT: f64 = PARAM_SE_CUT;
 /// equivalently the one-sided 90% Wald positivity test `ω / SE(ω) ≥ Φ⁻¹(0.90)`
 /// separating `ω > 0` from the degenerate `ω = 0` boundary. Scale-invariant
 /// under return rescaling `y → c y`.
-const OMEGA_REL_SE_CUT: f64 = 0.780_304_146_072_378_9;
+pub(super) const OMEGA_REL_SE_CUT: f64 = 0.780_304_146_072_378_9;
 
 /// Relative expected Fisher SE ceiling on the mean-reversion rate `1 − P > 0`
 /// (`SE(ln(1 − P)) = SE(P) / (1 − P) ≤ 2`, i.e. `1 − P ≥ ½ SE(P)`), holding
 /// GARCH/GJR starts away from the non-stationary IGARCH boundary `P = 1`.
-const MEAN_REV_REL_SE_CUT: f64 = 2.0;
+pub(super) const MEAN_REV_REL_SE_CUT: f64 = 2.0;
 
 /// Relative expected Fisher SE ceiling on shock feedback (`α` for GARCH and
 /// variance-targeted GARCH, `α + γ/2` for GJR) when `q == 0`:
 /// `1 / Φ⁻¹(0.99) ≈ 0.4299` (one-sided 1% Wald test
 /// `feedback / SE(feedback) ≥ Φ⁻¹(0.99)` separating shock feedback from 0,
 /// where `β` loses identification and online BHHH curvature stalls).
-const FEEDBACK_REL_SE_CUT: f64 = 0.429_858_324_783_993_3;
+pub(super) const FEEDBACK_REL_SE_CUT: f64 = 0.429_858_324_783_993_3;
 
 /// Adaptive RPEM handoff cuts (when neither `warm_rows` nor `warm_span` is
 /// explicitly given): after the batch start, the online estimator takes
@@ -502,11 +527,11 @@ const FEEDBACK_REL_SE_CUT: f64 = 0.429_858_324_783_993_3;
 ///   (including EGARCH `α`);
 /// - stationarity: `SE(ln(1 − P)) ≤ 1 / Φ⁻¹(0.975) ≈ 0.510` (two-sided 95% CI
 ///   strictly inside `P < 1`, including EGARCH `1 − β`).
-const ADAPTIVE_PARAM_SE_CUT: f64 = 0.5 * PARAM_SE_CUT;
-const ADAPTIVE_SHAPE_SE_CUT: f64 = PARAM_SE_CUT / 3.0;
-const ADAPTIVE_OMEGA_REL_SE_CUT: f64 = 0.5 * OMEGA_REL_SE_CUT;
-const ADAPTIVE_FEEDBACK_REL_SE_CUT: f64 = 0.5 * FEEDBACK_REL_SE_CUT;
-const ADAPTIVE_MEAN_REV_REL_SE_CUT: f64 = 1.0 / 1.959_963_984_540_054;
+pub(super) const ADAPTIVE_PARAM_SE_CUT: f64 = 0.5 * PARAM_SE_CUT;
+pub(super) const ADAPTIVE_SHAPE_SE_CUT: f64 = PARAM_SE_CUT / 3.0;
+pub(super) const ADAPTIVE_OMEGA_REL_SE_CUT: f64 = 0.5 * OMEGA_REL_SE_CUT;
+pub(super) const ADAPTIVE_FEEDBACK_REL_SE_CUT: f64 = 0.5 * FEEDBACK_REL_SE_CUT;
+pub(super) const ADAPTIVE_MEAN_REV_REL_SE_CUT: f64 = 1.0 / 1.959_963_984_540_054;
 
 /// The asymptotic standard error of a linear combination `cᵀ θ` from a `p × p`
 /// (row-major) Fisher information matrix `h` at Kish's scale
@@ -587,7 +612,7 @@ fn student_t_expected_info(
     let mut w_sum = 0.0;
     for (t, r) in rows.iter().enumerate() {
         let (y, w) = (r[0], r[1]);
-        let s = filter.predict(vol, vth, &xs[t * q..(t + 1) * q], dl);
+        let s = filter.predict(vol, vth, &xs[t * q..(t + 1) * q], dl, 0.0);
         if !(s > 0.0 && s.is_finite() && dl.iter().all(|d| d.is_finite())) {
             return None;
         }
@@ -625,7 +650,7 @@ fn student_t_expected_info(
 ///   expected Student-t Fisher block; for skewed t, `λ ∈ (−1, 1)` (width 2)
 ///   must also satisfy `SE(λ) ≤ 2 · PARAM_SE_CUT` from the full BHHH matrix.
 #[allow(clippy::too_many_arguments)]
-fn params_se_identified(
+pub(super) fn params_se_identified(
     vol: GarchVol,
     dist: GarchDist,
     targeted: bool,
@@ -638,7 +663,14 @@ fn params_se_identified(
     theta: &[f64],
     eval_h: &[f64],
     scale: f64,
+    floor: f64,
 ) -> bool {
+    // A bound the set holds at every step is no hypothesis the rows must
+    // reject: on it a relative test of its distance has no answer at any
+    // number of rows, and is not read (review 584, M3-2). The persistence
+    // at its margin `1 − 10⁻⁴`, and `ω` at its floor.
+    let on_margin = |mean_rev: f64| mean_rev <= MARGIN * (1.0 + 1e-9);
+    let on_floor = |om: f64| om <= floor * (1.0 + 1e-9);
     let param_cut = if adaptive {
         ADAPTIVE_PARAM_SE_CUT
     } else {
@@ -683,7 +715,7 @@ fn params_se_identified(
             && se_a <= param_cut
             && se_b <= param_cut
             && se_a <= fb_cut * a
-            && se_p <= omega_cut * mean_rev)
+            && (on_margin(mean_rev) || se_p <= omega_cut * mean_rev))
         {
             return false;
         }
@@ -697,7 +729,7 @@ fn params_se_identified(
         let (mut w_sum, mut u2_sum) = (0.0, 0.0);
         for r in rows {
             let (y, w) = (r[0], r[1]);
-            let s = filter.predict(vol, &theta[..3], &[], &mut dl);
+            let s = filter.predict(vol, &theta[..3], &[], &mut dl, 0.0);
             if !(s > 0.0 && s.is_finite()) {
                 return false;
             }
@@ -752,7 +784,11 @@ fn params_se_identified(
         if q == 0 && matches!(vol, GarchVol::Garch | GarchVol::Gjr) {
             let om = theta[0];
             let se_om = fisher_se(h, p, scale, 0);
-            if !om.is_finite() || om <= 0.0 || !se_om.is_finite() || se_om > omega_cut * om {
+            if !om.is_finite()
+                || om <= 0.0
+                || !se_om.is_finite()
+                || (!on_floor(om) && se_om > omega_cut * om)
+            {
                 return false;
             }
             let mut cf = vec![0.0; p];
@@ -782,7 +818,7 @@ fn params_se_identified(
             if !mean_rev.is_finite()
                 || mean_rev <= 0.0
                 || !se_p.is_finite()
-                || se_p > mr_cut * mean_rev
+                || (!on_margin(mean_rev) && se_p > mr_cut * mean_rev)
             {
                 return false;
             }
@@ -797,7 +833,7 @@ fn params_se_identified(
             if !mean_rev.is_finite()
                 || mean_rev <= 0.0
                 || !se_b.is_finite()
-                || se_b > mr_cut * mean_rev
+                || (!on_margin(mean_rev) && se_b > mr_cut * mean_rev)
             {
                 return false;
             }
@@ -879,8 +915,9 @@ pub(super) fn kish_scale(rows: &[[f64; 2]]) -> f64 {
 /// The start's fit: the full `θ` (with the shape for a t); whether it is one
 /// to step from -- at its optimum by the Newton decrement inside the
 /// process's set, which an optimum on a face of the set meets as one inside
-/// it does; and its likelihood-ratio statistic against constant variance,
-/// `2 (f − f₀)` at Kish's scale.
+/// it does, and its null's fit at its own ([`Null`]); and its
+/// likelihood-ratio statistic against constant variance, `2 (f − f₀)` at
+/// Kish's scale.
 pub(super) struct StartFit {
     pub theta: Vec<f64>,
     pub sound: bool,
@@ -893,8 +930,8 @@ pub(super) struct StartFit {
     #[cfg_attr(not(test), allow(dead_code))]
     pub d_se: Option<f64>,
     /// Whether the start's dimensionless dynamics (and shape, for a t /
-    /// skewed t) meet the `α = 0.001` Fisher-information SE localization
-    /// gate ([`params_se_identified`] / [`figarch_d_identified`]).
+    /// skewed t) are localized inside their domains at `α = 0.001`
+    /// ([`localized`], [`fisher_cov`]).
     pub se_ok: bool,
 }
 
@@ -906,15 +943,18 @@ impl StartFit {
         fit: Fit,
         theta: Vec<f64>,
         in_set: &dyn Fn(&Fit) -> f64,
-        f0: f64,
+        null: Null,
         scale: f64,
     ) -> Self {
-        let sound =
-            fit.decrement * scale <= SOUND_DECREMENT || in_set(&fit) * scale <= SOUND_DECREMENT;
+        // the null's soundness as the alternative's: a statistic read from
+        // a null short of its optimum is not stepped from
+        let sound = null.sound
+            && (fit.decrement * scale <= SOUND_DECREMENT
+                || in_set(&fit) * scale <= SOUND_DECREMENT);
         Self {
             theta,
             sound,
-            lr: 2.0 * (fit.f - f0) * scale,
+            lr: 2.0 * (fit.f - null.f) * scale,
             collinear: false,
             d_se: None,
             se_ok: true,
@@ -958,16 +998,40 @@ fn with_shape(set: &HalfSpaces, m: usize) -> HalfSpaces {
     HalfSpaces { a, b, n }
 }
 
+/// The null model's fit: its maximized log-likelihood, and whether it is at
+/// its optimum by the same rule the alternative's is held to
+/// ([`SOUND_DECREMENT`] at Kish's count, inside the null's own set). A null
+/// stopped short understates `f₀` and overstates the likelihood-ratio
+/// statistic, the direction that would start a fit on a difference the
+/// optimizer left (review 584, M3-9).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Null {
+    pub f: f64,
+    pub sound: bool,
+}
+
 /// The buffer's log-likelihood under constant variance, maximized: the
 /// normal's at the mean square `v`, `−½ Σw (ln 2π + ln v + 1)`, in closed
-/// form; with a t, over the variance and the shape, by [`maximize`] from
-/// `v` and the start's shapes. Not a number where no point has a finite
-/// likelihood.
-fn constant_variance(dist: GarchDist, rows: &[[f64; 2]], bc: f64, v: f64, floor: f64) -> f64 {
+/// form, an optimum by construction; with a t, over the variance and the
+/// shape, by [`maximize`] from `v` and the start's shapes, at its optimum
+/// where its decrement inside `ω ≥ floor` and the shape's range is at most
+/// [`SOUND_DECREMENT`] at Kish's count (`scale`). Not a number where no
+/// point has a finite likelihood.
+fn constant_variance(
+    dist: GarchDist,
+    rows: &[[f64; 2]],
+    bc: f64,
+    v: f64,
+    floor: f64,
+    scale: f64,
+) -> Null {
     let m = dist.shape_len();
     if m == 0 {
         let w: f64 = rows.iter().map(|r| r[1]).sum();
-        return -0.5 * w * (LN_2PI + math::ln(v) + 1.0);
+        return Null {
+            f: -0.5 * w * (LN_2PI + math::ln(v) + 1.0),
+            sound: true,
+        };
     }
     // GARCH(1,1) at α = β = 0: every row's variance is ω
     let q = 1 + m;
@@ -1003,7 +1067,24 @@ fn constant_variance(dist: GarchDist, rows: &[[f64; 2]], bc: f64, v: f64, floor:
         .collect();
     let mut units = vec![1.0; q];
     units[0] = v;
-    maximize(&obj, &proj, &grid, &units).map_or(f64::NAN, |f| f.f)
+    let set = with_shape(
+        &HalfSpaces {
+            a: vec![1.0],
+            b: vec![floor],
+            n: 1,
+        },
+        m,
+    );
+    let Some(fit) = maximize(&obj, &proj, &grid, &units, Some(&set)) else {
+        return Null {
+            f: f64::NAN,
+            sound: false,
+        };
+    };
+    let sound = fit.decrement * scale <= SOUND_DECREMENT
+        || decrement_in(&obj, &fit.theta, &units, &|x, mm| in_metric(&set, x, mm)) * scale
+            <= SOUND_DECREMENT;
+    Null { f: fit.f, sound }
 }
 
 /// The shapes the start's grid tries for a t: `ν` 5 and 10, and `(ν, λ) =
@@ -1035,7 +1116,7 @@ pub(super) fn fit(
     let q = xs.len().checked_div(rows.len()).unwrap_or(0);
     let floor = OMEGA_FLOOR_FRAC * v;
     let scale = kish_scale(rows);
-    let f0 = constant_variance(dist, rows, bc, v, floor);
+    let f0 = constant_variance(dist, rows, bc, v, floor, scale);
     if targeted {
         // the variance-targeted GARCH(1,1): (α, β), ω = v (1 − α − β)
         let grid: Vec<Vec<f64>> = [0.01, 0.05, 0.1, 0.2]
@@ -1045,7 +1126,7 @@ pub(super) fn fit(
         let obj = |x: &[f64], g: bool| self::targeted(vol, rows, bc, v, &[1.0, 1.0], x, g);
         let set = ab_set();
         let proj = |x: &[f64]| set.project(x);
-        let fit = maximize(&obj, &proj, &grid, &[1.0, 1.0])?;
+        let fit = maximize(&obj, &proj, &grid, &[1.0, 1.0], Some(&set))?;
         let (a, b) = (fit.theta[0], fit.theta[1]);
         let in_set =
             |f: &Fit| decrement_in(&obj, &f.theta, &[1.0, 1.0], &|x, m| in_metric(&set, x, m));
@@ -1066,6 +1147,7 @@ pub(super) fn fit(
                 &got.theta,
                 &info.h,
                 scale,
+                floor,
             );
         return Some(got);
     }
@@ -1090,7 +1172,7 @@ pub(super) fn fit(
                 likelihood(vol, dist, k, q, rows, xs, bc, x, g)
             };
             let proj = |x: &[f64]| set.project(x);
-            let fit = maximize(&obj, &proj, &grid, &units)?;
+            let fit = maximize(&obj, &proj, &grid, &units, Some(&set))?;
             let in_set =
                 |f: &Fit| decrement_in(&obj, &f.theta, &units, &|x, m| in_metric(&set, x, m));
             let theta = fit.theta.clone();
@@ -1101,6 +1183,7 @@ pub(super) fn fit(
             got.se_ok = info.f.is_finite()
                 && params_se_identified(
                     vol, dist, false, adaptive, k, q, rows, xs, bc, &got.theta, &info.h, scale,
+                    floor,
                 );
             Some(got)
         }
@@ -1123,7 +1206,7 @@ pub(super) fn fit(
             let obj = |x: &[f64], g: bool| figarch_likelihood(rows, bc, trunc, x, g);
             let proj = |x: &[f64]| set.project(x);
             let units = [v, 1.0, 1.0, 1.0];
-            let fit = maximize(&obj, &proj, &grid, &units)?;
+            let fit = maximize(&obj, &proj, &grid, &units, Some(&set))?;
             let in_set =
                 |f: &Fit| decrement_in(&obj, &f.theta, &units, &|x, m| in_metric(&set, x, m));
             let theta = fit.theta.clone();
@@ -1140,6 +1223,9 @@ pub(super) fn fit(
                 (f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY)
             };
             let om = got.theta[0];
+            // `ω` on its floor: a bound the set holds at every step, no
+            // Wald test of it (review 584, M3-2)
+            let on_floor = om <= floor * (1.0 + 1e-9);
             got.d_se = Some(se_d);
             got.se_ok = if adaptive {
                 se_d <= ADAPTIVE_PARAM_SE_CUT
@@ -1148,13 +1234,13 @@ pub(super) fn fit(
                     && om.is_finite()
                     && om > 0.0
                     && se_om.is_finite()
-                    && se_om <= ADAPTIVE_MEAN_REV_REL_SE_CUT * om
+                    && (on_floor || se_om <= ADAPTIVE_MEAN_REV_REL_SE_CUT * om)
             } else {
                 figarch_d_identified(se_d)
                     && om.is_finite()
                     && om > 0.0
                     && se_om.is_finite()
-                    && se_om <= OMEGA_REL_SE_CUT * om
+                    && (on_floor || se_om <= OMEGA_REL_SE_CUT * om)
             };
             Some(got)
         }
@@ -1193,8 +1279,8 @@ pub(super) fn fit(
             };
             let mut units = units_k;
             units.resize(k + m, 1.0);
-            let fit = maximize(&obj, &proj, &grid, &units)?;
             let full = with_shape(&set, m);
+            let fit = maximize(&obj, &proj, &grid, &units, Some(&full))?;
             let in_set =
                 |f: &Fit| decrement_in(&obj, &f.theta, &units, &|x, mm| in_metric(&full, x, mm));
             let theta = fit.theta.clone();
@@ -1205,6 +1291,7 @@ pub(super) fn fit(
             got.se_ok = info.f.is_finite()
                 && params_se_identified(
                     vol, dist, false, adaptive, k, q, rows, xs, bc, &got.theta, &info.h, scale,
+                    floor,
                 );
             Some(got)
         }

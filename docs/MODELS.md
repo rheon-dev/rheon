@@ -4398,81 +4398,89 @@ tells apart, such as `α + β` near 1; in `H`'s metric it is. A t's `ν` is
 stepped as `ln(ν − 2)`, so no step crosses 2.
 
 **EGARCH's guard keeps the filter that runs contracting.** Its set holds
-`α ≥ |γ|` and `α ≤ 1`; its variance stays within a factor of `10⁶` of the
-0.94-weighted mean square, as `arch`'s does; and the mean of `ln |β − (α |z|
-+ γ z)/2|` over the standardized residuals the filter has met, the
-recursion's Lyapunov exponent, is held below 0 at the parameters as they
-stand, a step that would break it cut back along the step to where it
-holds. While it holds, the filter forgets its start and a small error in it
-dies out. It agrees with `arch` wherever `arch`'s own filter contracts, and
-carries no proof that the estimate it guards is consistent. The guard with
+`0 ≤ α ≤ 1`, `|γ| ≤ 1` and `0 ≤ β < 1`. Its variance stays at least `10⁻⁶`
+of the 0.94-weighted mean square and at most `10⁶` times the larger of that
+and the running mean square. Above that it grows only logarithmically, in
+the returns' own units, so a run of zero returns never binds it. The mean
+of `ln |β − (α |z| + γ z)/2|` over the standardized residuals the filter
+has met is the recursion's Lyapunov exponent. It is held below 0 at the
+parameters as they stand: a step that would break it is cut back along the
+step to where it holds. While it holds, the filter forgets its start and a
+small error in it dies out. That exponent is the condition: a news curve
+that dips below 0, `|γ| > α`, where a positive return lowers the variance,
+meets it, as in Nelson's model and `arch`'s. Where `arch`'s fit lies in that
+box and its filter contracts, the two agree; the guard carries no proof that
+the estimate it guards is consistent. The guard with
 such a proof, Wintenberger's stable likelihood, bounds the recursion at the
 smallest variance it can reach. So it excludes persistent processes (`β`
 near 1) whose filter does contract.
 
 **The start.** The first `warm_rows` rows of a target, or the rows of its
 first `warm_span` of the clock, are fitted by projected Newton from a small
-grid and replayed at the fit to build `H`. By default the start doubles
-adaptively from `max(64, next_power_of_two(8 n_free))` rows (64 for standard
-forms). They report nothing, as `below_warm_rows`. The Newton runs until
-a step is at the parameters' rounding, so where it stops is not a matter of
-`ln`'s last bits. A fit is at its optimum when the gain its Newton step
-predicts inside the process's bounds is at most `10⁻⁶` nats. Where the step
-stays inside, that gain is the Newton decrement `½ gᵀ M⁻¹ g`, with `M` the
-observed curvature; where it does not, the step is projected onto the
-bounds in `M`'s metric. So an optimum on a bound, a GJR whose `α` is 0, is
-one.
+grid and replayed at the fit to build `H`. By default the first try reads
+`max(64, next_power_of_two(8 n_free))` rows (64 for the forms without
+inputs), each later try twice as many. They report nothing, as
+`below_warm_rows`. The Newton runs until a step is at the parameters'
+rounding, so where it stops is not a matter of `ln`'s last bits. A fit is
+at its optimum when the gain its Newton step predicts inside the process's
+bounds is at most `10⁻⁶` nats. Where the step stays inside, that gain is
+the Newton decrement `½ gᵀ M⁻¹ g`, with `M` the observed curvature; where it
+does not, the step is projected onto the bounds in `M`'s metric. So an
+optimum on a bound, a GJR whose `α` is 0 or a GARCH whose `α + β` is at its
+margin, is one, and the optimizer reaches it by the same projected step. A
+fit short of its optimum is never stepped from; its wait is named
+`not_converged`.
 
 **It reports only a process its rows identify.** On returns with no
 conditional variance the likelihood is flat along a ridge, where `β` is not
-identified once `α` is 0, and any fit there is noise. Every process takes
-`warm_rows` from 1 and closes `warm_span` on the span itself with no
-arbitrary row-count floor. A start's fit is stepped from only when its
-likelihood-ratio statistic against a constant variance, `2 (l_fit − l_const)`
-with the weights at Kish's count, reaches χ² at 0.999 for the restrictions a
-constant variance puts on the process. That is 13.8 for `garch` (`α = β = 0`),
-and 16.3 for `gjr`, `egarch` and `figarch` (three each); each input adds one,
-`π = 0`, so `garch` with one input waits for 16.3. `figarch`'s `d = 0` and
-`φ = β` leave its four parameters one variance, `ω/(1 − β)`, so three are
-the process's. Every process also withholds an optimum as `not_identified`
-until its dimensionless dynamics (and shape parameters, for a t or skewed t)
-are localized inside their domains at the same `α = 0.001` level, with
-non-degenerate shock feedback when there are no exogenous inputs. Using the
-positive-definite expected Fisher information at Kish's count, each
-unit-domain parameter must have
-`SE ≤ 1 / (2 Φ⁻¹(0.9995)) = 1 / (2 √χ²₁(0.999)) ≈ 0.152`. That bound applies
-to `α` and `β` for `garch` and targeted GARCH; `α`, `γ` and `β` for `gjr`;
-`α`, `γ/2` and `β` for `egarch`; `d` for `figarch`; `2/ν ∈ (0, 1)` for `t` and
-`skewt`; and `λ/2` for `skewt`. Without exogenous inputs, `garch`, `gjr` and `figarch` also require
-`SE(ln ω) ≤ 1 / Φ⁻¹(0.90) ≈ 0.78` (`SE(ln(1 − P))` under variance targeting,
-with `SE(ln v̄) ≤ 1 / Φ⁻¹(0.9995) ≈ 0.304` on the sample variance target).
-`garch` and `gjr` further require `SE(ln(1 − P)) ≤ 2`, and all three
-GARCH/GJR forms require `SE(ln feedback) ≤ 1 / Φ⁻¹(0.99) ≈ 0.43`.
-Above the unit-domain bound, a two-sided 99.9% confidence interval spans the
-parameter's entire domain. When neither `warm_rows` nor `warm_span` is given (the adaptive doubling
-default), handing off to one-step recursive estimation without later batch
-refits requires tighter quadratic-basin bounds. Unit-domain dynamics must meet
-`SE ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076` (`1 / (6 √χ²₁(0.999)) ≈ 0.051` on t /
-skewed-t shape, and `SE(φ), SE(β) ≤ 0.152` on `figarch`). Relative rate cuts
-tighten to `SE(ln ω) ≤ 1 / (2 Φ⁻¹(0.90)) ≈ 0.390` (`1 / Φ⁻¹(0.975) ≈ 0.510` on
-`figarch`), `SE(ln feedback) ≤ 1 / (2 Φ⁻¹(0.99)) ≈ 0.215`, and
-`SE(ln(1 − P)) ≤ 1 / Φ⁻¹(0.975) ≈ 0.510` (both including `egarch`).
-`π = 0` is where an input that explains nothing
-sits, so a fit with a `π` at 0 is no bound that makes a start wait. A
-start with inputs also waits while its rows do not tell the inputs apart:
-an input constant over them is `ω` again, and two that move together are
-one. It waits where the start's information in the variance equation's
-parameters, scaled to a unit diagonal, fails the relative pivot rule the
-library's other definite solves read a system by. A pivot of its Cholesky
-factorization at or under `10⁻¹⁰` of the largest diagonal entry fails it.
-Until one does, its rows are withheld as `not_identified`, as are the
-rows of a start that holds only zeros. A fit that passes but is not at its optimum is never
-stepped from either; its wait is the start's own, `below_warm_rows`. A try
-that does not start keeps its rows and fits again once as many new rows
-have come as it held. That is twice its rows while `max_state_bytes` holds
-them (each target's share of it), then the latest rows the share holds, the
-oldest leaving as each new one comes. No count of tries ends the wait, and
-nothing is cleared, which could not cure a shortage of evidence.
+identified once `α` is 0, and any fit there is noise. A start's fit is
+stepped from only when its likelihood-ratio statistic against a constant
+variance, `2 (l_fit − l_const)` with the weights at Kish's count, reaches
+χ² at 0.999 for the restrictions a constant variance puts on the process.
+That is 13.8 for `garch` (`α = β = 0`), and 16.3 for `gjr`, `egarch` and
+`figarch` (three each); each input adds one, `π = 0`, so `garch` with one
+input waits for 16.3. `figarch`'s `d = 0` and `φ = β` leave its four
+parameters one variance, `ω/(1 − β)`, so three are the process's. The
+constant-variance fit with a t is held to the same optimum rule as the
+process's. The fit's parameters must also be localized, by the standard
+errors of the start's expected information at Kish's count. Each
+dimensionless parameter's error is at most `1 / (2 Φ⁻¹(0.9995)) ≈ 0.152`
+times its domain's width, beyond which a two-sided 99.9% interval spans
+the whole domain. That reads `α` and `β` for `garch`, `α`, `γ` and `β` for
+`gjr`, `α`, `γ/2` and `β` for `egarch`, `d` for `figarch`, `2/ν` for a t
+and `λ/2` for a skewed t. Without inputs, the rates the handoff to the
+online steps needs are told from 0 relative to their size: `SE(ω)/ω` at
+most `1 / Φ⁻¹(0.90) ≈ 0.78`, the shock feedback's at most `1 / Φ⁻¹(0.99) ≈
+0.43`, and `1 − P`'s at most 2. The default start, with neither
+`warm_rows` nor `warm_span`, halves the dynamics' bound and the feedback's
+and `ω`'s cuts, takes a third for a t's shape, and holds `1 − P` (and
+`egarch`'s `α` and `1 − β`) to `1 / Φ⁻¹(0.975) ≈ 0.51`. From a short start
+the online steps did not recover what the batch fit finds: measured
+against `arch` at 10,000 and 100,000 rows, one level for every cut left
+the online estimate two to seven times as far from the batch fit. A bound
+the set holds at every step is no hypothesis the rows must reject, so it
+is not tested. On the persistence margin `1 − 10⁻⁴` no number of rows
+tells `1 − P` from 0, and returns whose optimum sits there (the BTCUSDT
+one-minute closes this library tests on) waited for good; `ω` on its floor
+likewise. Off the margin the default's test of `1 − P` waits long on a
+persistent series: at persistence 0.999 past the 16,372 rows the default
+cap holds for one target, where an explicit `warm_rows` starts. `π = 0` is
+where an input that explains nothing sits, so a fit with a `π` at 0 is no
+bound that makes a start wait. A start with inputs also waits while its
+rows do not tell the inputs apart: an input constant over them is `ω`
+again, and two that move together are one. It waits where the start's
+information in the variance equation's parameters, scaled to a unit
+diagonal, fails the relative pivot rule the library's other definite
+solves read a system by. A pivot of its Cholesky factorization at or
+under `10⁻¹⁰` of the largest diagonal entry fails it. Until one does, its
+rows are withheld as `not_identified`, as are the rows of a start that
+holds only zeros. A try that does not start keeps its rows and fits again
+once as many new rows have come as it held. That is twice its rows while
+`max_state_bytes` holds them (each target's share of it: 16,372 rows for
+one target at the default 256 KB, 8,181 each for two), then the latest
+rows the share holds, the oldest leaving as each new one comes. No count of
+tries ends the wait, and nothing is cleared, which could not cure a
+shortage of evidence.
 
 **Variance targeting** (`variance_targeting=True`, `vol="garch"` with
 normal innovations) sets the level by the running mean square, `ω = v̄ (1 −
@@ -4950,7 +4958,15 @@ Use `dcc` on a few return series whose correlations change with time, and
 rise after joint falls, when you want each pair's correlation forecast
 before the row arrives: a portfolio's risk, a hedge ratio, a pair's spread.
 Each series is standardized by its own GARCH(1,1) margin, as `garch` would
-fit it. The margins' start doubles adaptively from 64 rows by default and reports no
+fit it. Some series have no variance process to find: a pegged rate, a
+monthly series. When a margin's start finds none on all the rows its cap
+holds, its buffer at its bound, that series is a constant-variance margin.
+Its residual is the return over the root of the mean of its squared
+returns before the row. Its own variance stays null, and its pairs still
+report. If that
+margin later finds its process, the correlation starts afresh from that
+row, its start and all, so no fit or step reads a series standardized two
+ways; while every margin finds its process, nothing changes. The margins' start doubles adaptively from 64 rows by default and reports no
 variance. The correlation's start then doubles from
 `max(64, next_power_of_two(2 k))` rows and reports no correlation. After them,
 every row reports each series' variance, each pair's correlation and the row's
@@ -5022,43 +5038,50 @@ Fisher scoring from a small grid, run to its rounding. The buffer is then
 replayed at the fit to build `H`.
 
 **A start reports only a recursion its rows identify.** The test is the
-condition itself, not a count of rows. The start first requires Kish
-effective sample size strictly above the number of series `k` and a
-positive definite `Q̄`: fewer effective rows than series, a series constant
-over them, or two the same are withheld. `Q̄` is judged by its conditioning,
+condition itself, not a count of rows. The start first requires a
+positive definite `Q̄`: a series constant over the rows, or two the same,
+are withheld. `Q̄` is judged by its conditioning,
 a condition number past `1 / (k ε)` refused, because a `Q̄` short of rank
 has an exact 0 eigenvalue that the factor computes with rounding of either
-sign. For learned parameters, the start also requires Kish effective sample size
-strictly above `k` and a positive-definite Fisher information matrix. The fit
+sign. With `alpha` and `beta` given that is all it needs: the recursion
+runs from that `Q̄`, and the running mean corrects it row by row. Learned
+parameters are fitted on the buffer and stepped from, so the start also
+requires the rows' evidence: Kish's effective count of them strictly above
+`k`, and a positive definite information matrix. The fit
 is withheld unless its likelihood-ratio statistic against constant correlation
 (`α = β = 0`, and `γ = 0`) at Kish's count reaches χ² at 0.999: 13.8 for DCC's
 two restrictions and 16.3 for ADCC's three. A passing fit is stepped from only
 at its optimum, with projected Newton gain at most `10⁻⁶` nats (including
-optima on a bound). Every parameter must also be localized inside `[0, 1)` at
-`α = 0.001`: the expected Fisher standard errors of `alpha`, `beta` (and `δ γ` for
-ADCC) at Kish's count must each be at most `1 / (2 √χ²₁(0.999)) ≈ 0.152`.
-Shock feedback `α + δ γ > 0` and positive intercept separation
-`SE(ln(1 − P)) ≤ 2` must also hold. When neither `warm_rows` nor `warm_span` is given (the adaptive doubling
-default), the handoff uses conservative Bollerslev–Wooldridge QML sandwich
-standard errors (`max(H_kish⁻¹, H_kish⁻¹ J_kish H_kish⁻¹)`). Heavy-tailed
-innovations then wait for the extra rows their larger score variance requires,
-with `max_se ≤ 1 / (4 √χ²₁(0.999)) ≈ 0.076`,
-`SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608`, and `SE(ln(1 − P)) ≤ 2`. A start
+optima on a bound). Its parameters must be localized, by one of two
+gates. With `warm_rows` or `warm_span` given, it reads the expected Fisher
+standard errors at Kish's count. Those of `alpha`, `beta` (and `δ γ` for
+ADCC) must each be at most `1 / (2 √χ²₁(0.999)) ≈ 0.152`, the shock
+feedback `α + δ γ` above 0, and `SE(ln(1 − P)) ≤ 2`. The default start, neither given, reads the
+conservative Bollerslev–Wooldridge sandwich standard errors instead,
+`max(H⁻¹, H⁻¹ J H⁻¹)` with `J` the outer product of the rows' scores. So
+heavy-tailed innovations, whose scores vary more than the information
+says, wait for the rows they need. Its cuts are tighter: `max_se ≤ 1 / (4
+√χ²₁(0.999)) ≈ 0.076`, `SE(ln(α + δ γ)) ≤ 1 / Φ⁻¹(0.95) ≈ 0.608`, and
+`SE(ln(1 − P)) ≤ 2`. The start is the point the recursion steps from, and
+`garch`'s default start, held to the plain cuts, left its online estimate
+two to seven times as far from the batch fit. A given `warm_rows` keeps the
+plain cuts, so a short half-life, whose buffer's evidence stops growing,
+can still start. A start
 that fails any check keeps its rows and fits again once as many new rows
 have come as it held: twice its rows while `max_state_bytes` holds them,
 then the latest rows the cap holds, the oldest leaving as each new one
 comes. No count of tries ends the wait, and nothing is cleared, which could
 not cure a shortage of rows. While a fit is withheld, `withheld_reason`
 reads `not_identified`; while it is short of its optimum alone, the start's
-own warm-up, `below_warm_rows`. With `alpha` and `beta` given there is nothing to
-identify, and the start waits only for a positive definite `Q̄`. Under a decay the evidence a buffer holds stops growing: its rows'
+own warm-up, `below_warm_rows`. Under a decay the evidence a buffer holds stops growing: its rows'
 weights are decayed to the last, so Kish's count of them is at most about
 `(1 + λ)/(1 − λ)`, 289 at a half-life of 100 rows. Give a half-life several
 times the rows that tell the recursion from a constant correlation.
 
 The state is `32 k² + 96` bytes for DCC and `48 k² + 144` for the
 asymmetric model, learned (`16 k² + 64` and `24 k² + 72` given), for `k`
-series, and the margins' 168 bytes a series. Each start's buffer adds its
+series. The margins add 168 bytes a series and 17 for its constant-variance
+null. Each start's buffer adds its
 own until it is fitted: 16 bytes a row a series for the margins', `8 (k +
 2)` a row for the correlation's, which a start that waits grows up to what
 `max_state_bytes` holds. A row
@@ -5109,7 +5132,7 @@ for _ in range(20_000):
 z = np.array(rows)
 pl.DataFrame({"x": z[:, 0], "y": z[:, 1]}).write_parquet("z.parquet")
 
-# Fit it, a row at a time after the start of 500 rows.
+# Fit it, a row at a time after its start.
 model = rp.spec.dcc("c", targets=["x", "y"], margins="none", half_life="inf")
 bank = rp.ModelBank([model])
 bank.fit(pl.scan_parquet("z.parquet"))
@@ -5140,10 +5163,10 @@ For correlations measured another way:
 
 **It agrees with the batch fit to first order.** It is the recursive
 prediction-error method: with the gain `1/W` and a batch start, its
-estimate agrees with the batch fit of the same rows to first order. No
-Python library fits DCC, so the batch fit it was held to is Engle's
-definition written out, its targets the sample means, maximized by scipy's
-SLSQP, with the second stage's sandwich standard errors. It was run on 50
+estimate agrees with the batch fit of the same rows to first order. The
+batch fit it was held to is Engle's definition written out, its targets
+the sample means, maximized by scipy's SLSQP, with the second stage's
+sandwich standard errors. It was run on 50
 simulated series of 10,000 rows for each of six forms: two and three
 series, DCC and the asymmetric model, normal and Student-t(5) innovations.
 On every form every parameter was within two of those standard errors on
@@ -5183,8 +5206,12 @@ apart from `features`, which it refuses. A row's weight counts its return
 that many times. A row of weight 0 counts in no clock, and its return is in
 no product. A null return is that target's alone, and its products reach
 across the row to its last return. A gap past `gap_cap` or a session's
-edge is a step of the clock like any other, its products reaching across
-it; `session_gap="reset"` measures each session on its own.
+edge decays the sums as any step of the clock does, but no product reaches
+across it. The returns before it are forgotten, and Lee and Mykland's
+window with them. So the first product of a session is of its own first
+two returns, as the papers' sums within a day are (`Σ_{j≥2}`), and the
+decay carries the days' sums. `session_gap="reset"` measures each session
+on its own.
 
 #### The measures
 
@@ -5203,7 +5230,8 @@ lm  = r_i / σ_i,   σ_i² the mean of a_j a_{j-1} over the products before row 
 `RV` converges to the integrated variance plus the squared jumps, `BV` and
 `TV` to the integrated variance alone. `bns` is a standard normal without
 jumps and large and positive with them. `√(2/π) · lm` is a standard normal
-without a jump, so it reads as a z-score. Every field but `lm` and
+without a jump once many products stand behind `σ_i`, and a Student's t of
+few degrees of freedom before (below), so it reads as a z-score only then. Every field but `lm` and
 `lm_jump` is of the returns before the row, so a row's own return is in its
 statistic and in nothing it is tested against.
 
@@ -5234,8 +5262,21 @@ among `n` returns, at significance `lm_alpha` (0.01, a test at 1%):
 
 ```text
 C_n = √(2 ln n)/c - (ln π + ln ln n) / (2 c √(2 ln n))     S_n = 1 / (c √(2 ln n))
-lm_jump = (|lm| - C_n) / S_n > -ln(-ln(1 - lm_alpha))      c = √(2/π)
+p_n = 2 Φ̄(c (C_n + S_n β*))       β* = -ln(-ln(1 - lm_alpha)),  c = √(2/π)
+lm_jump = 2 P(t_ν > c |lm|) < p_n   ν = 2 m / (π²/4 + π - 3)
 ```
+
+The paper's threshold `C_n + S_n β*` on `|lm|` is for a known `σ_i`: a
+per-row level `p_n` for a normal `c · lm`. Here `σ_i²` is a mean of `m`
+products (Kish's count of their weights). Each has a relative variance of
+`π²/4 + π - 3` about the volatility, adjacent products' covariance
+included. So `c · lm` is a Student's t of `ν` degrees of freedom
+(Satterthwaite), and the flag reads it at the same level. As `m` grows this
+is the paper's test. Against the normal threshold from the second return
+on, a jump-free stream of 400 returns had a flag one time in four or five.
+A window of `K = 10` flagged a quiet row at 260 times the level. At the t's
+threshold a stream of 400 is flagged about one time in a hundred, the
+test's 1%.
 
 `lm_window_rows = K` takes `σ_i` from the target's `K - 1` returns before the row
 alone, the paper's window; without it, `σ_i` is read from the measures'
@@ -5259,7 +5300,7 @@ The measures take one of four forms:
   pass the cap stops the run.
 
 A window forgets by dropping, so it takes no decay: set `half_life` to
-`inf` beside one. Without a window a group holds `8 + 144 m` bytes,
+`inf` beside one. Without a window a group holds `8 + 160 m` bytes,
 whatever the stream's length.
 
 #### Tested against
@@ -5311,11 +5352,19 @@ names its fields:
   West's weights for the Bartlett kernel. `flat_top` gives lag 1 the full
   weight, `c_h = k((h - 1)/H)`, the flat-top realized kernel, which takes a
   bid-ask bounce out of a realized variance. `center` takes each product
-  about the mean, which is the HAC long-run variance times `n`.
+  about the mean: the HAC long-run variance times the returns' weight `W`,
+  a weighted sum. Divide by `W` (`weight_sum_<t>`, with
+  `emit_target_weight=True`) for the long-run variance, not by `n_kish`:
+  under a decay `W = 1/(1 - λ)` and `n_kish = (1 + λ)/(1 - λ)`, so the
+  term over `n_kish` is about half of it. At unit weights without a decay
+  the two are the count `n`.
 - **A scale** (`scale = K`) on either: the term of the `K`-step returns
   at every row, divided by `K`, which averages it over the `K` offset grids.
   The sum of squares at two scales is what two-scale realized variance is
   composed from: `sub_K - (n̄_K / n̄_J) sub_J`, `n̄_K = (n - K + 1) / K`.
+  There `n` is the count of returns at unit weights without a decay. Under
+  weights or a decay each term is a weighted sum, and `n` is the returns'
+  weight `W`, as for the long-run variance above.
 
 Each target reports `n_kish` beside its terms, the count of returns they are of:
 Kish's effective count `(Σ w)² / Σ w²` of their weights, decayed or in the

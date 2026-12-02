@@ -28,6 +28,50 @@ pub(super) fn add(hi: &mut f64, lo: &mut f64, x: f64) {
     *hi = s;
 }
 
+/// A double-double `(hi, lo)`, the value `hi + lo`, as the compensated
+/// pairs hold them (`lo` not renormalized).
+type Dd = (f64, f64);
+
+/// `a + b` to about `ε²` of the larger.
+fn dd_add(a: Dd, b: Dd) -> Dd {
+    let s = a.0 + b.0;
+    let bb = s - a.0;
+    let e = (a.0 - (s - bb)) + (b.0 - bb) + (a.1 + b.1);
+    let hi = s + e;
+    (hi, e - (hi - s))
+}
+
+/// `a · m`, `m` a double, to about `ε²` of it: the product of the high
+/// part exactly, by a fused multiply-add.
+fn dd_mul(a: Dd, m: f64) -> Dd {
+    let p = a.0 * m;
+    let e = a.0.mul_add(m, -p) + a.1 * m;
+    let hi = p + e;
+    (hi, e - (hi - p))
+}
+
+/// A centered kernel sum `S − m̄ (A + B) + m̄² C` from the pairs of its
+/// sums, formed in double-double: the expansion cancels to the sum about
+/// the mean, `(m̄/σ)²` times smaller than its terms, so in plain doubles a
+/// series of mean `10⁴ σ` kept only seven digits and one of `10⁸ σ` none.
+/// What is left is each product's own rounding, `ε m̄²` a product where the
+/// sum about the mean is of `σ²` ones: a relative error near `ε (m̄/σ)²`
+/// over the rows' random walk of them, 5e-9 at a mean of `10⁴ σ` and 2e-5
+/// at `10⁶ σ` (it was 9e-8 and 4e-4 with the expansion in plain doubles).
+/// Forming each product exactly, by fused multiply-adds into the pairs,
+/// took the error to the rounding of the deviations themselves but a
+/// centered term's row half as long again; returns' means are near 0,
+/// where it is the rounding of the deviations already.
+/// Its derivative in `m̄` is 0 at the mean, so `m̄`'s own rounding moves it
+/// only at second order.
+fn centered(s: Dd, a: Dd, b: Dd, c: Dd, m: f64) -> f64 {
+    let ab = dd_add(a, b);
+    let lin = dd_mul(ab, -m);
+    let quad = dd_mul(dd_mul(c, m), m);
+    let v = dd_add(dd_add(s, lin), quad);
+    v.0 + v.1
+}
+
 /// Whether taking the term `x` back from a compensated sum left `rest`
 /// keeps too little of it. The pair holds a sum to about `ε²` of the
 /// largest term it has held, so once a term leaves that is more than `1/ε`
@@ -451,6 +495,16 @@ impl Series {
         }
     }
 
+    /// The raw returns and the `K`-step rings, dropped: after a session's
+    /// edge or a capped gap the return before is no longer the one before
+    /// it in time. Every sum, and a window's credits, are kept.
+    pub(super) fn clear_lags(&mut self) {
+        self.raw.clear();
+        for ring in &mut self.rings {
+            ring.clear();
+        }
+    }
+
     /// The window's row `seq` has left: this series' return there leaves,
     /// with every term credited to it.
     pub(super) fn drop_front(&mut self, seq: u64) {
@@ -592,9 +646,14 @@ impl Series {
                         } else {
                             0.0
                         };
-                        let (a, b, c) =
-                            (self.sum(t.at + 1), self.sum(t.at + 2), self.sum(t.at + 3));
-                        s - m * (a + b) + (m * m) * c
+                        let pair = |k: usize| (self.hi[k], self.lo[k]);
+                        centered(
+                            pair(t.at),
+                            pair(t.at + 1),
+                            pair(t.at + 2),
+                            pair(t.at + 3),
+                            m,
+                        )
                     } else {
                         s
                     };

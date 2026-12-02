@@ -427,6 +427,9 @@ pub enum Process {
     /// FIGARCH(1, d, 1) at `(0.03, 0.2, 0.4, 0.5)` cut at 20 lags, the
     /// truncation its fixture's model keeps.
     Figarch,
+    /// [`Process::Garch`]'s normal series at a scale of `10⁻⁸⁰`, which a
+    /// start reads in a power of two.
+    GarchTiny,
 }
 
 /// [`Targets::Correlated`]'s stream: `n` rows of `k` series after 200
@@ -548,6 +551,15 @@ impl Case {
                         Process::Figarch => {
                             garch_series::figarch([0.03, 0.2, 0.4, 0.5], 20, n, seed)
                         }
+                        Process::GarchTiny => garch_series::gjr(
+                            [0.05, 0.08, 0.0, 0.9],
+                            garch_series::Innovations::Normal,
+                            n,
+                            seed,
+                        )
+                        .iter()
+                        .map(|e| e * 1e-80)
+                        .collect(),
                     }
                 })
                 .collect(),
@@ -4615,6 +4627,29 @@ pub fn all() -> Vec<Case> {
             // buffering
             CASE_DCC_MARGINS_BEFORE
         ),
+        // Margins on series with no variance process, a cap whose margins'
+        // buffers reach their bound: each series read by its
+        // constant-variance null (review 584, M4-7), the stage buffering
+        // those rows, the nulls' means, weights and marks all written.
+        case!(
+            "dcc_margins_null",
+            "Dcc",
+            Dcc,
+            Dcc::new(DccCfg {
+                margins: Some(GarchCfg {
+                    horizons: Vec::new(),
+                    warm_rows: 50,
+                    ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
+                }),
+                warm_rows: 300,
+                max_state_bytes: Some(12_000),
+                ..dcc_cfg(2, false, None)
+            })
+            .unwrap(),
+            0,
+            Targets::Correlated(2, false, true),
+            600
+        ),
         // A start over a span of the clock, saved within it: its first
         // stamp and the summed clock.
         case!(
@@ -5113,6 +5148,81 @@ pub fn all() -> Vec<Case> {
             2,
             Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
             300
+        ),
+        // The default spec's start (review 584, M3-6): its first try at
+        // `default_garch_warm_rows`, 64, each later on twice the rows.
+        // Saved mid-doubling, its tries at 64 and 128 rows not identifying
+        // the linear targets, its buffer growing toward 256; and started on
+        // a GARCH process.
+        case!(
+            "garch_default",
+            "Garch",
+            Garch,
+            Garch::new(GarchCfg {
+                n_inputs: 0,
+                warm_rows: default_garch_warm_rows(GarchVol::Garch, GarchDist::Normal, false, 0),
+                adaptive_start: true,
+                ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
+            })
+            .unwrap(),
+            0,
+            Targets::Linear(2),
+            150
+        ),
+        case!(
+            "garch_default_started",
+            "Garch",
+            Garch,
+            Garch::new(GarchCfg {
+                n_inputs: 0,
+                warm_rows: default_garch_warm_rows(GarchVol::Garch, GarchDist::Normal, false, 0),
+                adaptive_start: true,
+                ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
+            })
+            .unwrap(),
+            0,
+            Targets::Garch(2, Process::Garch(garch_series::Innovations::Normal)),
+            9000
+        ),
+        // A `dcc`'s margins at their default start, and the correlation's
+        // as the default spec builds it: saved after the margins have
+        // started.
+        case!(
+            "dcc_margins_default",
+            "Dcc",
+            Dcc,
+            Dcc::new(DccCfg {
+                margins: Some(GarchCfg {
+                    horizons: Vec::new(),
+                    warm_rows: default_garch_warm_rows(
+                        GarchVol::Garch,
+                        GarchDist::Normal,
+                        false,
+                        0
+                    ),
+                    adaptive_start: true,
+                    ..garch_cfg(GarchVol::Garch, GarchDist::Normal)
+                }),
+                warm_rows: default_dcc_warm_rows(2, false),
+                // the correlation's start as the default spec builds it too
+                adaptive_start: true,
+                ..dcc_cfg(2, false, None)
+            })
+            .unwrap(),
+            0,
+            Targets::Correlated(2, true, true),
+            9000
+        ),
+        // A series at a scale of 10⁻⁸⁰, started: its parameters, lags and
+        // running means kept in the power of two it is read at (`unit`).
+        case!(
+            "garch_scaled",
+            "Garch",
+            Garch,
+            Garch::new(realistic(GarchVol::Garch, GarchDist::Normal)).unwrap(),
+            0,
+            Targets::Garch(2, Process::GarchTiny),
+            2800
         ),
         // A VAR(2) of two targets with the features exogenous and a Granger
         // test, its coefficients' variances read: the ring, the fit and

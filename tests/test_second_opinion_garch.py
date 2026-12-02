@@ -51,8 +51,8 @@ on these truths and on persistence-0.90 ones (`LO`). At 1,000 and 2,000
 rows no start may be short of it by more than 1e-6 nats, the cut on the
 gain the start's Newton step predicts inside the set. A start short of
 `arch`'s own fit by more is one whose `arch` fit the set does not hold: a
-fit on a face of the set (an EGARCH at `α = |γ|`) is stepped from at its
-optimum over the set, where `arch`'s optimum lies outside it. At 500 rows a
+fit on a face of the set (a persistence at its margin) is stepped from at
+its optimum over the set, where `arch`'s optimum lies outside it. At 500 rows a
 start can converge to a lower local maximum the grid's best point chose
 (2 of 650 short by more than 0.01 nats, at most one a cell), held at two a
 cell. A start waits until its likelihood-ratio statistic against constant
@@ -280,6 +280,12 @@ def _guard_outputs() -> list:
         bank_run(form, simulate(form, 2_000, seed))[0] for form in sorted(FORMS) for seed in (0, 1)
     ]
     out.append(bank_run("garch", simulate("garch", 2_000, 0), targeting=True)[0])
+    # the default start on the persistent truths
+    for form in sorted(PERSISTENT):
+        vol, dist, _ = PERSISTENT[form]
+        spec = rp.spec.garch("g", targets=["r"], vol=vol, dist=dist, coef_every=0)
+        frame = pl.DataFrame({"r": simulate_persistent(form, 4_000, 0)})
+        out.append(rp.ModelBank([spec]).fit_predict(frame).unnest("g")["var_r"].to_numpy())
     return out
 
 
@@ -508,9 +514,10 @@ def series_of(truth: str, form: str, n: int, seed: int) -> np.ndarray:
 #: The bank's set for each process, `A θ ≥ b` over its parameters, as the
 #: library states it (its `garch_set`, `gjr_set`, `egarch_set` and
 #: `figarch_set`): `ω` at least `1e-6` of the rows' mean square (EGARCH's
-#: free), the persistence at most `1 - 1e-4`, EGARCH's news term never
-#: negative (`α ≥ |γ|`, which `arch` leaves free), FIGARCH's weights all
-#: nonnegative. Each row is `(a, b)`; `F` stands for the floor on `ω`.
+#: free), the persistence at most `1 - 1e-4`, EGARCH's box `0 ≤ α ≤ 1`,
+#: `|γ| ≤ 1` (its news term may dip below 0, as `arch`'s may), FIGARCH's
+#: weights all nonnegative. Each row is `(a, b)`; `F` stands for the floor
+#: on `ω`.
 F = "floor"
 MARGIN = 1e-4
 SETS: dict[str, list[tuple[tuple[float, ...], float | str]]] = {
@@ -523,9 +530,10 @@ SETS: dict[str, list[tuple[tuple[float, ...], float | str]]] = {
         ((0, -1, -0.5, -1), MARGIN - 1),
     ],
     "egarch": [
-        ((0, 1, -1, 0), 0.0),
-        ((0, 1, 1, 0), 0.0),
+        ((0, 1, 0, 0), 0.0),
         ((0, -1, 0, 0), -1.0),
+        ((0, 0, 1, 0), -1.0),
+        ((0, 0, -1, 0), -1.0),
         ((0, 0, 0, 1), 0.0),
         ((0, 0, 0, -1), MARGIN - 1),
     ],
@@ -605,23 +613,44 @@ def start_of(truth: str, form: str, r: np.ndarray, start: int) -> dict:
     the set from the start's fit and from each of `arch`'s) less the start's
     fit; and whether `arch`'s best fit is in the bank's set."""
     vol, dist = vol_dist(truth, form)
-    spec = rp.spec.garch("g", targets=["r"], vol=vol, dist=dist, warm_rows=start, coef_every=0)
+
+    def model(rows: np.ndarray):  # noqa: ANN202
+        return arch_model_of(form, rows) if truth == "hi" else lo_model(form, rows)
+
+    return start_against_arch(vol, dist, r, start, model)
+
+
+def plain_model(vol: str, dist: str):  # noqa: ANN201
+    """`arch`'s model of a GARCH, GJR or EGARCH with zero mean."""
+    kw = {"garch": dict(vol="GARCH", p=1, o=0, q=1), "gjr": dict(vol="GARCH", p=1, o=1, q=1)}.get(
+        vol, dict(vol="EGARCH", p=1, o=1, q=1)
+    )
+    return lambda rows: arch_model(rows, mean="Zero", dist=dist, rescale=False, **kw)
+
+
+def start_against_arch(vol: str, dist: str, r: np.ndarray, start: int | None, model) -> dict:  # noqa: ANN001
+    """[`start_of`]'s comparison for any form, `model` making `arch`'s model
+    of the start's rows; `start` the spec's `warm_rows`, or `None` for the
+    default, whose first try is at 64 rows."""
+    kw = {} if start is None else {"warm_rows": start}
+    spec = rp.spec.garch("g", targets=["r"], vol=vol, dist=dist, coef_every=0, **kw)
     out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"r": r})).unnest("g")
     var = out["var_r"].to_numpy().astype(float)
     reason = out["withheld_reason"].cast(pl.String).to_list()
-    got = {"first": reason[start], "n0": None, "short": None}
+    first = start or 64
+    got = {"first": reason[first], "n0": None, "short": None}
     if not np.isfinite(var).any():
         return got
     n0 = int(np.argmax(np.isfinite(var)))
     # A try that does not start keeps its rows, and the next comes once as
-    # many new rows have come as it held: tries at `start` times a power of
-    # two, each on every row so far while `max_state_bytes` holds them (past
-    # 16,000 rows at the default for every form here, more than these
-    # streams have).
-    assert n0 % start == 0 and (n0 // start) & (n0 // start - 1) == 0, (form, start, n0)
+    # many new rows have come as it held: tries at the first try's rows
+    # times a power of two, each on every row so far while
+    # `max_state_bytes` holds them (past 16,000 rows at the default for
+    # every form here).
+    assert n0 % first == 0 and (n0 // first) & (n0 // first - 1) == 0, (vol, dist, first, n0)
     rows = r[:n0]
     theta = np.asarray(out["coef"].to_list()[n0 - 1], dtype=float)
-    am = arch_model_of(form, rows) if truth == "hi" else lo_model(form, rows)
+    am = model(rows)
     ours = float(am.fix(theta).loglikelihood)
     fits = [
         np.asarray(am.fit(disp="off", starting_values=sv, options={"maxiter": 1000}).params)
@@ -634,6 +663,7 @@ def start_of(truth: str, form: str, r: np.ndarray, start: int) -> dict:
     top = int(np.argmax(lls))
     got.update(
         n0=n0,
+        theta=theta,
         short=max(lls) - ours,
         short_in_set=in_set - ours,
         arch_in_set=bool(np.all(a @ fits[top] - b >= 0.0)),
@@ -677,15 +707,16 @@ def test_the_default_start_is_arch_fit_of_its_rows(truth, form):
     assert got["short"] <= SHORT_IN_SET or not got["arch_in_set"], (truth, form, got)
 
 
-def test_a_start_on_a_face_is_short_of_arch_by_the_sets_price_alone():
-    """Both sides of the comparison on one start: seed 26 of the EGARCH at
-    `beta = 0.985`, 1,000 rows. The bank steps from its first fit, whose news
-    term sits on the set's face `α = |γ|`; `arch`, which leaves that free,
-    finds 0.0054 nats more with `α < |γ|`, outside the set. Over the set the
-    start is at its optimum, within `SHORT_IN_SET`."""
+def test_an_egarch_start_off_the_old_face_is_arch_fit():
+    """Seed 26 of the EGARCH at `beta = 0.985`, 1,000 rows: `arch`'s fit has
+    `α < |γ|`. The bank's set once held `α ≥ |γ|`, and its start sat on that
+    face, 0.0054 nats short of `arch`; the set now holds the news curve to
+    nothing but the guard's contraction (review 584, M3-5), and the start is
+    `arch`'s fit, within `SHORT_IN_SET`, `arch`'s fit in the set."""
     got = start_of("hi", "egarch_985", series_of("hi", "egarch_985", 10_000, 26), 1000)
     assert got["n0"] == 1000, got
-    assert got["short"] > 1e-3 and not got["arch_in_set"], got
+    assert got["arch_in_set"], got
+    assert got["short"] <= SHORT_IN_SET, got
     assert got["short_in_set"] <= SHORT_IN_SET, got
 
 
@@ -704,13 +735,18 @@ def test_no_start_is_short_of_arch(truth, form, start):
     """Fifty seeds a truth and a start: from 1,000 rows no start is short of
     the best over the bank's set by more than `SHORT_IN_SET`, and one short
     of `arch`'s own fit by more is one whose `arch` fit the set does not
-    hold (EGARCH's `α ≥ |γ|`, or the persistence's margin): the set's price,
-    not the fit's. At 500 rows at most two seeds stop at a lower local
-    maximum more than 0.01 nats short."""
+    hold (the persistence's margin, or EGARCH's box): the set's price, not
+    the fit's. At 500 rows at most two seeds stop at a lower local maximum
+    more than 0.01 nats short."""
     gots = [start_of(truth, form, series_of(truth, form, 10_000, s), start) for s in SEEDS]
     shorts = np.array([g["short_in_set"] for g in gots if g["short"] is not None])
     assert len(shorts) == len(gots), "every realistic series starts within 10,000 rows"
-    ledger.record("arch_grids", f"start_{truth}_{form}_{start}_short_in_set", shorts)
+    # The seeds short of the best over the set by more than the start's
+    # bound, a count: SLSQP's side of the difference moves 1e-10 to 4e-9
+    # between runners where the bank's bits do not, so the difference itself
+    # is the oracle's noise far under the bound (review 584, M3-13).
+    over = int((shorts > SHORT_IN_SET).sum())
+    ledger.record("arch_grids", f"start_{truth}_{form}_{start}_over_bound", [over], exact=True)
     outside = [g for g in gots if g["short"] > SHORT_IN_SET and g["arch_in_set"]]
     if start >= 1000:
         assert shorts.max() <= SHORT_IN_SET, (truth, form, start, shorts.max())
@@ -760,7 +796,9 @@ def arch_lr_and_se(vol: str, dist: str, r: np.ndarray) -> tuple[float, np.ndarra
         ratios.extend([se[1] / PARAM_SE_CUT, 0.5 * se[2] / PARAM_SE_CUT, se[3] / PARAM_SE_CUT])
     if vol in ("garch", "gjr"):
         om = p[0]
-        ratios.append((se[0] / om) / OMEGA_REL_SE_CUT if om > 0 else math.inf)
+        floor = 1e-6 * float(np.mean(r * r))
+        if om > floor * (1 + 1e-6):
+            ratios.append((se[0] / om) / OMEGA_REL_SE_CUT if om > 0 else math.inf)
         cf = np.zeros(len(p))
         cp = np.zeros(len(p))
         if vol == "garch":
@@ -774,7 +812,10 @@ def arch_lr_and_se(vol: str, dist: str, r: np.ndarray) -> tuple[float, np.ndarra
         se_fb = math.sqrt(max(0.0, float(cf @ cov @ cf)))
         se_mr = math.sqrt(max(0.0, float(cp @ cov @ cp)))
         ratios.append((se_fb / fb) / FEEDBACK_REL_SE_CUT if fb > 0 else math.inf)
-        ratios.append((se_mr / mr) / MEAN_REV_REL_SE_CUT if mr > 0 else math.inf)
+        # the persistence at its margin is a bound the bank's set holds, not
+        # tested (nor `omega` at its floor)
+        if mr > 1e-4 * (1 + 1e-6):
+            ratios.append((se_mr / mr) / MEAN_REV_REL_SE_CUT if mr > 0 else math.inf)
     elif p[1] <= 0:
         ratios.append(math.inf)
     if dist in ("t", "skewt"):
@@ -787,11 +828,12 @@ def arch_lr_and_se(vol: str, dist: str, r: np.ndarray) -> tuple[float, np.ndarra
 
 def in_our_set(vol: str, theta: np.ndarray) -> bool:
     """Whether `arch`'s fit is in the set the bank fits over: EGARCH's box,
-    `alpha >= |gamma|`, which `arch` leaves free (a negative news term, whose
-    filter need not contract); the others' persistence within the bank's
-    margin, `1 - 1e-4`."""
+    `0 ≤ alpha ≤ 1`, `|gamma| ≤ 1`, `0 ≤ beta ≤ 1 - 1e-4`; the others'
+    persistence within the bank's margin, `1 - 1e-4`."""
     if vol == "egarch":
-        return bool(theta[1] >= abs(theta[2]) and theta[1] <= 1.0 and theta[3] <= 1.0 - 1e-4)
+        return bool(
+            0.0 <= theta[1] <= 1.0 and abs(theta[2]) <= 1.0 and 0.0 <= theta[3] <= 1.0 - 1e-4
+        )
     persistence = theta[1] + theta[2] if vol == "garch" else theta[1] + theta[2] / 2 + theta[3]
     return bool(persistence <= 1.0 - 1e-4)
 
@@ -933,3 +975,90 @@ def test_a_weighted_start_is_the_weighted_likelihoods_optimum(seed):
     ours = weighted_loglik(am, rows, ws, theta)
     assert (best - ours) * kish <= SHORT_IN_SET, (best - ours) * kish
     assert (best - weighted_loglik(am, rows, ws, unweighted)) * kish > 1e-4
+
+
+# --- the default start, persistent truths and real returns (review 584) -----
+
+#: Truths past the persistence of 0.98 every grid above stops at, and an
+#: EGARCH whose leverage passes its magnitude (`|γ| > α`, a positive return
+#: lowering the variance): (vol, dist, the truth).
+PERSISTENT = {
+    "garch_995": ("garch", "normal", (0.005, 0.07, 0.925)),
+    "garch_999": ("garch", "normal", (0.001, 0.07, 0.929)),
+    "gjr_99": ("gjr", "normal", (0.01, 0.03, 0.08, 0.92)),
+    "egarch_lev": ("egarch", "normal", (0.0, 0.10, -0.15, 0.97)),
+}
+
+
+def simulate_persistent(form: str, n: int, seed: int) -> np.ndarray:
+    """A `PERSISTENT` truth after 5,000 rows discarded, its innovations
+    seeded by the form and the seed."""
+    vol, _, th = PERSISTENT[form]
+    rng = np.random.default_rng([584, sorted(PERSISTENT).index(form), seed])
+    z = rng.standard_normal(n + 5000)
+    out = np.empty(n + 5000)
+    if vol == "egarch":
+        om, a, g, b = th
+        lv, zp = om / (1.0 - b), 0.0
+        for t in range(n + 5000):
+            lv = om + a * (abs(zp) - ABS_Z) + g * zp + b * lv
+            out[t] = math.exp(0.5 * lv) * z[t]
+            zp = z[t]
+    else:
+        om, a, g, b = th if vol == "gjr" else (th[0], th[1], 0.0, th[2])
+        s, e = om / (1.0 - a - 0.5 * g - b), 0.0
+        for t in range(n + 5000):
+            s = om + (a + (g if e < 0 else 0.0)) * e * e + b * s
+            e = math.sqrt(s) * z[t]
+            out[t] = e
+    return out[5000:]
+
+
+#: The truths the default start is held on; at persistence 0.999 the
+#: default's handoff cuts on `1 - P` wait past the 16,372 rows its cap holds,
+#: so that truth is held at an explicit start of 2,000 rows.
+EXPLICIT = {"garch_999": 2000}
+
+
+def default_start(form: str, seed: int) -> dict:
+    vol, dist, _ = PERSISTENT[form]
+    r = simulate_persistent(form, 16_000, seed)
+    return start_against_arch(vol, dist, r, EXPLICIT.get(form), plain_model(vol, dist))
+
+
+@pytest.mark.parametrize("form", sorted(PERSISTENT))
+def test_the_default_start_is_arch_fit_of_its_rows_at_high_persistence(form):
+    """Seed 0 of each persistent truth under the default spec, no
+    `warm_rows` (at 0.999 an explicit start, `EXPLICIT`): it starts within
+    the 16,000 rows the default cap holds, and its fit is the best over the
+    bank's set by `arch`'s likelihood within `SHORT_IN_SET`."""
+    got = default_start(form, 0)
+    assert got["short"] is not None, (form, got)
+    assert got["short_in_set"] <= SHORT_IN_SET, (form, got)
+
+
+@pytest.mark.oracle_grid(reason="20 seeds of 4 persistent truths, default starts and arch fits")
+@pytest.mark.parametrize("form", sorted(PERSISTENT))
+def test_twenty_default_starts_at_high_persistence(form):
+    gots = [default_start(form, s) for s in range(20)]
+    started = [g for g in gots if g["short"] is not None]
+    assert len(started) == len(gots), (form, [g["first"] for g in gots])
+    over = sum(g["short_in_set"] > SHORT_IN_SET for g in started)
+    ledger.record("arch_grids", f"default_start_{form}_over_bound", [over], exact=True)
+    assert over == 0, (form, over)
+
+
+def test_the_default_start_on_btc_one_minute_returns():
+    """The repo's cached BTCUSDT one-minute closes (ten days, 14,399 log
+    returns): the default spec starts, and its fit is the best over the
+    bank's set by `arch`'s likelihood within `SHORT_IN_SET`. Their Gaussian
+    GARCH optimum is integrated (`arch`'s `α + β` at 1), so the start sits on
+    the set's persistence margin, `1 - 1e-4`; a Wald test of `1 - P` there
+    withheld it for good as `not_identified`."""
+    import data
+
+    close = data.public_intraday_or_skip(data.VALIDATION_DATES)["close"].to_numpy()
+    r = np.diff(np.log(close))
+    got = start_against_arch("garch", "normal", r, None, plain_model("garch", "normal"))
+    assert got["short"] is not None, got["first"]
+    assert got["short_in_set"] <= SHORT_IN_SET, got

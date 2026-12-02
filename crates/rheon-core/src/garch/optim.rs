@@ -11,10 +11,13 @@
 //! ```
 //!
 //! When no step length passes along `d`, or the projection takes the step
-//! back to `θ` itself, two more directions are tried in turn: Newton on the
+//! back to `θ` itself, more directions are tried in turn: Newton on the
 //! coordinates the projection does not block (one is blocked when a small
-//! move along `d` in it alone is cut by more than half), then the gradient
-//! scaled by `1/diag M`. The start is the best point of a small fixed grid.
+//! move along `d` in it alone is cut by more than half); where the set is
+//! given, Newton on the face of the constraints active at `θ`, `Z (Zᵀ M
+//! Z)⁻¹ Zᵀ g` with `Z` a basis of the face's directions, which moves
+//! coordinates a constraint couples together (GARCH's `α` and `β` on `α +
+//! β = 1 − 10⁻⁴`); then the gradient scaled by `1/diag M`. The start is the best point of a small fixed grid.
 //! The unit of the variance level is the buffer's mean square, of every
 //! other parameter 1, so the differences and the stopping rule scale with
 //! the series.
@@ -48,7 +51,7 @@
 //! `10⁻¹²` nats on 2,000 rows; whether a fit is one to step from is read
 //! from it ([`super::fit`]), never from how the iteration stopped.
 
-use super::linalg::{cholesky, lu_solve, ridged};
+use super::linalg::{HalfSpaces, active, cholesky, face_basis, lu_solve, ridged};
 
 pub(crate) const MAX_ITER: u32 = 50;
 const MAX_HALVINGS: u32 = 30;
@@ -108,7 +111,11 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// Minus the Jacobian of the analytic gradient by central differences,
 /// symmetrized; `None` where a probe is not finite or it is not positive
 /// definite.
-fn curvature(obj: &dyn Fn(&[f64], bool) -> Eval, theta: &[f64], units: &[f64]) -> Option<Vec<f64>> {
+pub(crate) fn curvature(
+    obj: &dyn Fn(&[f64], bool) -> Eval,
+    theta: &[f64],
+    units: &[f64],
+) -> Option<Vec<f64>> {
     let p = theta.len();
     let mut m = vec![0.0; p * p];
     for j in 0..p {
@@ -135,14 +142,73 @@ fn curvature(obj: &dyn Fn(&[f64], bool) -> Eval, theta: &[f64], units: &[f64]) -
     cholesky(&m, p).map(|_| m)
 }
 
+/// The Newton step `d` from `theta` projected onto `set` in the metric `m`,
+/// as a move from `theta`: `P_M(θ + d) − θ`, the maximum of the quadratic
+/// model over the set. A point the metric leaves a hair outside by rounding
+/// is pushed back in the Euclidean metric. `None` where it does not move or
+/// is not a number.
+fn metric_newton(set: &HalfSpaces, theta: &[f64], m: &[f64], d: &[f64]) -> Option<Vec<f64>> {
+    let prop: Vec<f64> = theta.iter().zip(d).map(|(t, d)| t + d).collect();
+    let mut y = set
+        .project_metric(&prop, m)
+        .unwrap_or_else(|| set.project(&prop));
+    if !set.holds(&y, 1e-12) {
+        y = set.project(&y);
+    }
+    let dir: Vec<f64> = y.iter().zip(theta).map(|(y, t)| y - t).collect();
+    (dir.iter().all(|v| v.is_finite()) && dir.iter().any(|v| *v != 0.0)).then_some(dir)
+}
+
+/// Newton on the face of `set` that `theta` sits on, `Z (Zᵀ M Z)⁻¹ Zᵀ g`
+/// with `Z` a basis of the face's directions ([`face_basis`]): the ascent
+/// along a face the constraints active at `theta` hold, which the
+/// coordinate-wise reduced step cannot take where a constraint couples
+/// coordinates (`α + β ≤ 1 − 10⁻⁴` blocks `α` and `β` each, though the
+/// face lets them move together). `None` off every face, or where `Zᵀ M Z`
+/// gives no step (review 584, M3-2: a GARCH on the stationarity face
+/// stopped `7·10⁻³` nats short of the face's optimum).
+fn face_newton(
+    set: &HalfSpaces,
+    theta: &[f64],
+    units: &[f64],
+    m: &[f64],
+    g: &[f64],
+) -> Option<Vec<f64>> {
+    if active(set, theta, units).is_empty() {
+        return None;
+    }
+    let p = theta.len();
+    let z = face_basis(set, theta, units);
+    let f = z.len();
+    if f == 0 {
+        return None;
+    }
+    let mut mz = vec![0.0; f * f];
+    for (a, za) in z.iter().enumerate() {
+        for (b, zb) in z.iter().enumerate() {
+            mz[a * f + b] = (0..p)
+                .map(|i| za[i] * (0..p).map(|j| m[i * p + j] * zb[j]).sum::<f64>())
+                .sum();
+        }
+    }
+    let gz: Vec<f64> = z.iter().map(|za| dot(za, g)).collect();
+    let x = lu_solve(&ridged(&mz, f, RIDGE), f, &gz)?;
+    let d: Vec<f64> = (0..p)
+        .map(|i| z.iter().zip(&x).map(|(za, xa)| za[i] * xa).sum())
+        .collect();
+    d.iter().all(|v| v.is_finite()).then_some(d)
+}
+
 /// The directions tried in turn: Newton, Newton on the coordinates the
-/// projection does not block, the diagonally scaled gradient.
+/// projection does not block, Newton on the face the point is on, the
+/// diagonally scaled gradient.
 fn directions(
     d: Vec<f64>,
     g: &[f64],
     m: &[f64],
     theta: &[f64],
     project: &dyn Fn(&[f64]) -> Vec<f64>,
+    face: Option<Vec<f64>>,
 ) -> Vec<Vec<f64>> {
     let p = d.len();
     let mut out = Vec::with_capacity(3);
@@ -172,6 +238,7 @@ fn directions(
             out.push(red);
         }
     }
+    out.extend(face);
     out.push((0..p).map(|j| g[j] / m[j * p + j].max(1e-300)).collect());
     out
 }
@@ -184,6 +251,7 @@ pub(crate) fn maximize(
     project: &dyn Fn(&[f64]) -> Vec<f64>,
     grid: &[Vec<f64>],
     units: &[f64],
+    set: Option<&HalfSpaces>,
 ) -> Option<Fit> {
     let mut best: Option<(Vec<f64>, f64)> = None;
     for point in grid {
@@ -219,7 +287,19 @@ pub(crate) fn maximize(
         }
         let unseen = UNSEEN * (1.0 + e.f.abs());
         let mut accepted = None;
-        'dirs: for dir in directions(d, &e.g, &m, &theta, project) {
+        // On a face of the set, the Newton step projected onto the set in
+        // the curvature's own metric first: the maximum of the quadratic
+        // model over the set, which reaches the face's optimum, or leaves the
+        // face where the model says to, where the Euclidean projection of
+        // the Newton step crawls along it (review 584, M3-2). Off every face
+        // the order is as it was.
+        let on_face = set.filter(|set| !active(set, &theta, units).is_empty());
+        let metric = on_face.and_then(|set| metric_newton(set, &theta, &ridged(&m, p, RIDGE), &d));
+        let face = on_face.and_then(|set| face_newton(set, &theta, units, &m, &e.g));
+        'dirs: for dir in metric
+            .into_iter()
+            .chain(directions(d, &e.g, &m, &theta, project, face))
+        {
             let mut s = 1.0;
             for _ in 0..=MAX_HALVINGS {
                 let trial: Vec<f64> = theta.iter().zip(&dir).map(|(t, d)| t + s * d).collect();
@@ -379,16 +459,16 @@ mod tests {
     fn a_quadratic_is_maximized_in_its_set() {
         let obj = quadratic([2.0, 0.5, 0.5, 1.0], [0.3, 0.5]);
         let project = |x: &[f64]| vec![x[0].min(1.0), x[1]];
-        let fit = maximize(&obj, &project, &[vec![0.0, 0.0]], &[1.0, 1.0]).unwrap();
+        let fit = maximize(&obj, &project, &[vec![0.0, 0.0]], &[1.0, 1.0], None).unwrap();
         assert_eq!(fit.stop, Stop::Converged);
         assert!((fit.theta[0] - 0.3).abs() < 1e-12 && (fit.theta[1] - 0.5).abs() < 1e-12);
         let obj = quadratic([2.0, 0.0, 0.0, 1.0], [2.0, 0.5]);
-        let fit = maximize(&obj, &project, &[vec![0.0, 0.0]], &[1.0, 1.0]).unwrap();
+        let fit = maximize(&obj, &project, &[vec![0.0, 0.0]], &[1.0, 1.0], None).unwrap();
         assert_ne!(fit.stop, Stop::IterationCap);
         assert!((fit.theta[0] - 1.0).abs() < 1e-12 && (fit.theta[1] - 0.5).abs() < 1e-12);
         // the best grid point is the start; no finite one, no fit
         let bad = |_: &[f64], _: bool| Eval::bad(2);
-        assert!(maximize(&bad, &project, &[vec![0.0, 0.0]], &[1.0, 1.0]).is_none());
+        assert!(maximize(&bad, &project, &[vec![0.0, 0.0]], &[1.0, 1.0], None).is_none());
     }
 
     /// The decrement is the gain a full Newton step predicts, `½ gᵀ M⁻¹ g`:
@@ -404,7 +484,7 @@ mod tests {
         // within the 1e-10 ridge on M's diagonal (measured 2.5e-10)
         assert!((got - want).abs() < 1e-9 * want, "{got} against {want}");
         let free = |x: &[f64]| x.to_vec();
-        let fit = maximize(&obj, &free, &[at.to_vec()], &[1.0, 1.0]).unwrap();
+        let fit = maximize(&obj, &free, &[at.to_vec()], &[1.0, 1.0], None).unwrap();
         assert!(fit.decrement < 1e-24, "{}", fit.decrement);
         assert!(fit.f.abs() < 1e-24, "{}", fit.f);
         // a probe that is not finite, and no other matrix: no step, an
@@ -490,12 +570,12 @@ mod tests {
     fn the_rounding_floor_is_read_in_each_parameters_unit() {
         let obj = quadratic([1.0, 0.0, 0.0, 1.0], [1e-12, 0.0]);
         let free = |x: &[f64]| x.to_vec();
-        let fit = maximize(&obj, &free, &[vec![0.0, 0.0]], &[1e6, 1.0]).unwrap();
+        let fit = maximize(&obj, &free, &[vec![0.0, 0.0]], &[1e6, 1.0], None).unwrap();
         assert_eq!(fit.stop, Stop::Converged);
         assert_eq!(fit.iterations, 1);
         assert_eq!(fit.theta, vec![0.0, 0.0]);
         // in units of 1, the same step is 10⁻¹², and taken
-        let fit = maximize(&obj, &free, &[vec![0.0, 0.0]], &[1.0, 1.0]).unwrap();
+        let fit = maximize(&obj, &free, &[vec![0.0, 0.0]], &[1.0, 1.0], None).unwrap();
         assert!(fit.theta[0] > 0.0, "{:?}", fit.theta);
     }
 
@@ -516,7 +596,7 @@ mod tests {
         let to_one = |x: &[f64]| if x == [0.0] { vec![0.0] } else { vec![1.0] };
         let (slope, curve) = (1e-10 * 1.0, 0.5 * (1.0 * ((2.0f64).powi(-200) * 1.0)));
         assert_eq!(slope - curve, UNSEEN * (1.0 + 0.0f64.abs()), "the tie");
-        let fit = maximize(&obj, &to_one, &[vec![0.0]], &[1.0]).unwrap();
+        let fit = maximize(&obj, &to_one, &[vec![0.0]], &[1.0], None).unwrap();
         assert_eq!(fit.theta, vec![1.0]);
         assert_eq!(fit.stop, Stop::NoAscent);
         // the gain is the slope less the curvature's half: slope 10⁻¹⁰,
@@ -526,7 +606,7 @@ mod tests {
             (vec![0.0], 0.0, vec![1e-10], vec![1e-10]),
             (vec![1.0], 0.0, vec![-1e-10], vec![(2.0f64).powi(-200)]),
         ]);
-        let fit = maximize(&obj, &to_one, &[vec![0.0]], &[1.0]).unwrap();
+        let fit = maximize(&obj, &to_one, &[vec![0.0]], &[1.0], None).unwrap();
         assert_eq!(fit.theta, vec![1.0]);
     }
 
@@ -543,7 +623,7 @@ mod tests {
             (vec![0.5], 0.25, vec![0.0], vec![1.0]),
         ]);
         let free = |x: &[f64]| x.to_vec();
-        let fit = maximize(&obj, &free, &[vec![0.0]], &[1.0]).unwrap();
+        let fit = maximize(&obj, &free, &[vec![0.0]], &[1.0], None).unwrap();
         assert!((fit.theta[0] - 0.5).abs() < 1e-9, "{:?}", fit.theta);
         assert_eq!(fit.f, 0.25);
         assert_eq!(fit.stop, Stop::Converged);
@@ -571,7 +651,7 @@ mod tests {
             }
         };
         let free = |x: &[f64]| x.to_vec();
-        let fit = maximize(&obj, &free, &[vec![0.0]], &[1.0]).unwrap();
+        let fit = maximize(&obj, &free, &[vec![0.0]], &[1.0], None).unwrap();
         assert_eq!(fit.stop, Stop::Converged);
         assert_eq!(fit.iterations, 2);
         assert_eq!(fit.theta, vec![0.0]);
@@ -589,7 +669,7 @@ mod tests {
                 h: vec![1.0],
             }
         };
-        let fit = maximize(&obj, &free, &[vec![1000.0]], &[1.0]).unwrap();
+        let fit = maximize(&obj, &free, &[vec![1000.0]], &[1.0], None).unwrap();
         assert_eq!(fit.stop, Stop::Converged);
         assert!(fit.iterations < 10, "{}", fit.iterations);
         assert!((fit.theta[0] - 1000.0).abs() < 1e-8, "{:?}", fit.theta);
@@ -607,7 +687,7 @@ mod tests {
             (vec![1.0], -1e-5, vec![5.0], vec![-1.0]),
         ]);
         let free = |x: &[f64]| x.to_vec();
-        let fit = maximize(&obj, &free, &[vec![0.0]], &[1.0]).unwrap();
+        let fit = maximize(&obj, &free, &[vec![0.0]], &[1.0], None).unwrap();
         assert_eq!(fit.theta, vec![0.0]);
         assert_eq!(fit.stop, Stop::NoAscent);
         // a step of slope 0 whose curvature puts it far past f's rounding
@@ -633,7 +713,7 @@ mod tests {
                 vec![0.0, 2f64.sqrt()]
             }
         };
-        let fit = maximize(&obj, &sideways, &[vec![0.0, 0.0]], &[1.0, 1.0]).unwrap();
+        let fit = maximize(&obj, &sideways, &[vec![0.0, 0.0]], &[1.0, 1.0], None).unwrap();
         assert_eq!(fit.theta, vec![0.0, 0.0]);
         assert_eq!(fit.stop, Stop::NoAscent);
     }
@@ -655,7 +735,7 @@ mod tests {
             e
         };
         let free = |x: &[f64]| x.to_vec();
-        let fit = maximize(&obj, &free, &[vec![0.0, 0.0]], &[1.0, 1.0]).unwrap();
+        let fit = maximize(&obj, &free, &[vec![0.0, 0.0]], &[1.0, 1.0], None).unwrap();
         assert_eq!(fit.stop, Stop::Converged);
         assert!((fit.theta[0] - 0.3).abs() < 1e-12 && (fit.theta[1] - 0.5).abs() < 1e-12);
     }

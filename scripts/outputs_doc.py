@@ -248,7 +248,8 @@ MEANING: dict[str, str] = {
         "returns before it; `sqrt(2/π)` times it is a standard normal without a jump"
     ),
     "lm_jump_<t>": (
-        "whether `lm_<t>` is a jump at significance `lm_alpha`, by Lee and Mykland's test"
+        "whether `lm_<t>` is a jump at significance `lm_alpha`, by Lee and Mykland's test, "
+        "read against Student's t of the products behind the volatility"
     ),
     "lrv_<t>": (
         "a term named `lrv`, here a Parzen kernel sum of `<t>`'s returns before this row at a "
@@ -601,14 +602,27 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
     ("gmm", "dist"): "the row's Mahalanobis distance to `cluster`'s component",
     ("gmm", "loglik"): "the row's log-density under the mixture, `log f(x)`",
     ("gmm", "withheld_reason"): (
-        "why the row's fields are null, as for every model, and two reasons only a `gmm` "
-        "spec's `Enum` holds, after the shared ones: `not_converged`, a start whose fit still "
+        "why the row's fields are null, as for every model, and two reasons a `gmm` "
+        "spec's `Enum` holds after the shared ones: `not_converged` (a `garch` or `dcc` "
+        "spec's holds it too), a start whose fit still "
         "moves between tries of its buffer, and `above_max_state_bytes`, a buffer at its "
         "`max_state_bytes` with no start, which is never forced. Before the start, "
         "`below_warm_rows` until the start is first tried, then `not_identified` or "
         "`not_separated` for the condition that failed"
     ),
     ("gmm", "p_<j>"): ("component `<j>`'s responsibility for the row, from 0; they sum to 1"),
+    ("garch", "withheld_reason"): (
+        "why the row's predictions are null, as for every model, and one reason only a "
+        "`garch` or `dcc` spec's `Enum` holds besides `gmm`'s, after the shared ones: "
+        "`not_converged`, a start whose fit is not at its optimum by its Newton decrement, "
+        "so it buffers more rows"
+    ),
+    ("dcc", "withheld_reason"): (
+        "why the row's predictions are null, as for every model, and one reason only a "
+        "`garch` or `dcc` spec's `Enum` holds besides `gmm`'s, after the shared ones: "
+        "`not_converged`, a margin's start whose fit is not at its optimum by its Newton "
+        "decrement, so it buffers more rows"
+    ),
 }
 
 #: A model whose rule for a stem differs from `ALSO_NULL`'s.
@@ -779,7 +793,8 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "precedence, so the first that applies is the one named. `below_warm_rows` is the "
         "model's own warm-up, the rows "
         "`kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for "
-        "a target's start, the rows a `holt` heuristic start holds, in a `kalman` fit "
+        "a target's start before its first try, the rows a `holt` heuristic start holds, in a "
+        "`kalman` fit "
         "standardized with no intercept, the rows before "
         "any of a target's coefficients is sized, and the rows before `deco`'s standardizer "
         "holds more than five effective rows, while it has no level. `ill_conditioned` is an "
@@ -788,10 +803,10 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`unstable_rate` is an `sgd` target whose learning rate is past its stability bound: its "
         "recent steps' gains have a mean square above twice their mean, so each step grows its "
         "own row's residual and the fit diverges. `not_identified` is a `garch` start whose rows "
-        "do not yet tell its variance process from a constant variance, so it buffers more, "
-        "a `hawkes` fit its events do not identify, or a `kalman` under the `inverse` or "
-        "`power` link whose fit gives no mean at the row's features, its index there 0 or "
-        "below (the row still teaches it). "
+        "do not yet tell its variance process from a constant variance, or do not yet localize "
+        "its parameters inside their ranges, so it buffers more, a `hawkes` fit its events do "
+        "not identify, or a `kalman` under the `inverse` or `power` link whose fit gives no mean "
+        "at the row's features, its index there 0 or below (the row still teaches it). "
         "`scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' "
         "scale ratio moved inside it, so its `flag` is null. `not_separated` is a `pca` component "
         "the data does not yet tell apart from a neighbor: the test of the equality of their two "

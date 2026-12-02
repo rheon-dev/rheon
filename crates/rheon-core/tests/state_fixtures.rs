@@ -1796,7 +1796,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 326] = [
+    const FORMS: [(&str, &[&str]); 329] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2224,6 +2224,9 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("dcc_margins", &["model", "Dcc", "margins", "series"]),
         ("dcc_margins", &["model", "Dcc", "stage", "buffer"]),
         ("dcc_span", &["model", "Dcc", "place"]),
+        ("dcc_margins_null", &["model", "Dcc", "null_e2"]),
+        ("dcc_margins_null", &["model", "Dcc", "null_w"]),
+        ("dcc_margins_null", &["model", "Dcc", "stage", "buffer"]),
         // `tdigest`'s digests (PLAN 544): a buffer before the first
         // merge, then the centroids beside it, and the weights.
         ("tdigest", &["model", "TDigest", "digests", "1", "buffer"]),
@@ -2799,6 +2802,18 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             .is_some_and(|r| r >= 1)
     );
     assert!(stage("lr").is_some_and(|l| l.as_f64().is_some_and(f64::is_finite)));
+    // dcc's margins read by their constant-variance nulls (review 584,
+    // M4-7): every series marked (a bool, which `held` does not count), its
+    // mean square above 0.
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dcc_margins_null")
+        .expect("dcc_margins_null");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let nulled = at(&v, &["model", "Dcc", "nulled"]).and_then(rmpv::Value::as_array);
+    assert!(nulled.is_some_and(|a| a.iter().all(|b| b.as_bool() == Some(true))));
+    let e2 = at(&v, &["model", "Dcc", "null_e2"]).and_then(rmpv::Value::as_array);
+    assert!(e2.is_some_and(|a| a.iter().all(|x| x.as_f64().is_some_and(|x| x > 0.0))));
     // dcc's start at its bound: a ring whose oldest row is not the first
     // slot, rows let go, and the rows of its last try and since it, each
     // an integer `held` does not count.
@@ -5353,6 +5368,31 @@ fn kalman_calibrated_fixtures_write_their_row_counts() {
             frozen::ALL.iter().any(|f| f.name == name),
             "{name}: no fixture; add the case and regenerate"
         );
+    }
+}
+
+/// The `garch_scaled` fixture writes each series' `unit` non-zero, the
+/// power of two a series at `10⁻⁸⁰` is read in, and `garch_started` writes
+/// it 0.
+#[test]
+fn garch_scaled_fixture_writes_its_unit() {
+    if regenerating() {
+        return;
+    }
+    let decoded =
+        |f: &crate::cases::Fixture| rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    for (name, nonzero) in [("garch_scaled", true), ("garch_started", false)] {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        let v = decoded(f);
+        let series = at(&v, &["model", "Garch", "series"])
+            .and_then(rmpv::Value::as_array)
+            .expect("series");
+        for s in series {
+            let unit = at(s, &["unit"])
+                .and_then(rmpv::Value::as_i64)
+                .expect("unit");
+            assert_eq!(unit != 0, nonzero, "{name}: unit {unit}");
+        }
     }
 }
 
