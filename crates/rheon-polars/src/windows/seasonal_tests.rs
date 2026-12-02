@@ -102,12 +102,13 @@ fn each_row_reads_its_groups_window_at_the_lag() {
         ..def(&[(6, 7), (4, 7)], 30, 6, RingClosed::Left)
     };
     let mut c = core(vec![left, right, mstl]);
-    // Two groups interleaved, a missing value in each now and then.
+    // Two groups interleaved, a missing value in each now and then: a null
+    // empties the group's ring (STL is positional), which refills.
     let mut rows = Vec::new();
     let mut seen = [Vec::new(), Vec::new()];
-    for k in 0..140usize {
+    for k in 0..240usize {
         let g = usize::from(k % 3 == 0);
-        let x = if k % 11 == 7 { f64::NAN } else { value(k) };
+        let x = if k % 97 == 7 { f64::NAN } else { value(k) };
         rows.push((k as f64, g, x, None));
         seen[g].push(x);
     }
@@ -117,7 +118,9 @@ fn each_row_reads_its_groups_window_at_the_lag() {
     let mut learned = [Vec::new(), Vec::new()];
     for (i, &(_, g, x, _)) in rows.iter().enumerate() {
         let before = learned[g].clone();
-        if !x.is_nan() {
+        if x.is_nan() {
+            learned[g].clear();
+        } else {
             learned[g].push(x);
         }
         let after = &learned[g];

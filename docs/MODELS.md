@@ -5645,10 +5645,12 @@ across wide feature sets.
   pair. Supports all history (`half_life=inf`), exponential decay (`half_life`
   or `lam`), or an exact window (`window_rows` or `window_size`).
 - **`"mi_mm"`**: Miller-Madow bias-corrected mutual information in nats,
-  subtracting `(B_xy − B_x − B_y + 1) / (2 N)` for non-empty cells and
-  marginals. Requires unit weights and no decay; returns null on any active
-  sample that contains a positive weight other than 1, and recovers once all
-  non-unit rows leave a window.
+  subtracting `(B_xy − B_x − B_y + 1) / (2 N_e)` for non-empty cells and
+  marginals. `N_e = (Σw)²/Σw²` is Kish's size of the pair's weights, decayed
+  or inside the window. A weighted proportion's variance has `Σw²/(Σw)²`
+  where a count has `1/N`, so the term is the first-order bias at any weights
+  and under a decay. At unit weights without one, `N_e = N`: Miller and
+  Madow's own term.
 - **`"spearman"`, `"kendall"`, `"xi"`**: exact rank correlations over a window
   of positive-weight rows (`window_rows`) or of the clock (`window_size`, with
   `closed="right"` or `"both"`). Rank measures require a window and are refused
@@ -6487,11 +6489,11 @@ for r in out.with_row_index("row").filter(pl.col("flag")).iter_rows(named=True):
 ```
 
 ```text
-flag at row 2284: stat 1.83 past crit 1.83
+flag at row 2286: stat 1.85 past crit 1.83
 ```
 
 The break falls in the second cycle's monitored rows, which start at row
-2,000, and the flag comes 84 rows after it. No row of the first cycle, or of
+2,000, and the flag comes 86 rows after it. No row of the first cycle, or of
 the second cycle before the break, is flagged.
 
 #### See also

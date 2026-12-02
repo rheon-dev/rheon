@@ -2,9 +2,13 @@
 //! rows of a series, and on each row the decomposition of the ring read at
 //! the row `lag` learned rows back.
 //!
-//! **The ring.** A row is learned when its value is present; a missing row
-//! pushes nothing and counts in no lag. Once the ring holds `W` rows it is
-//! the window `x_{t-W+1}, ..., x_t` of the last `W` learned rows, oldest
+//! **The ring.** A row is learned when its value is present. STL is
+//! positional, so a gap in the series would shift every phase after it: a
+//! row whose value is null empties the ring, as a clock break does, and the
+//! next `W` rows fill it again (skipped, the null shifted every later row
+//! one phase in every cycle-subseries until it left the window, and the
+//! seasonal's error tripled over the next window). Once the ring holds `W`
+//! rows it is the window `x_{t-W+1}, ..., x_t` of the last `W` rows, oldest
 //! first, and every emission decomposes exactly that window, as statsmodels
 //! would given those `W` values.
 //!
@@ -13,8 +17,15 @@
 //! emitted value reads no row at or after the current one; with `closed =
 //! Right` the ring after the row is pushed, read at position `W - 1 - lag`
 //! (`0 <= lag <= W - 1`), which reads the row's own value. Nothing is
-//! emitted until the ring holds `W` rows. A missing row reads the ring as it
-//! stands, so under `Right` it repeats the row before's output.
+//! emitted until the ring holds `W` rows. Under `Left` a null row reads the
+//! ring as it stood before it, then empties it.
+//!
+//! **Cost.** Each emission refits the window: about 1 ms for the default
+//! window of a daily season of hourly rows (`W = 145`), 42 ms for a weekly
+//! one (`W = 1,009`), 271 ms for that with `robust`, and 3 s for a daily
+//! season of minute rows (`W = 8,641`), measured with statsmodels' compiled
+//! loop on the same operations. Operators that differ only in the component
+//! they emit share one fit a row.
 //!
 //! **The embargo.** The seasonal smoother of a season of period `p` and span
 //! `s` reaches `p (s - 1) / 2` rows either side, so the default lag is
@@ -165,6 +176,14 @@ impl StlRing {
         self.last_clock
     }
 
+    /// Whether a loaded ring fits a window of `w` rows: its values `w`
+    /// long, its head inside them, its count at most `w`. A ring of no
+    /// values passed as full and took `% 0`, and one shorter than `w` read
+    /// past its end.
+    pub fn fits(&self, w: usize) -> bool {
+        w > 0 && self.values.len() == w && self.head < w && self.count <= w
+    }
+
     /// The rows held, oldest first.
     pub fn window(&self) -> Vec<f64> {
         let w = self.values.len();
@@ -260,19 +279,35 @@ impl StlOperator {
         }
     }
 
-    /// One row of a group: learns `x` when present, and returns the
-    /// components at the emitted position once the ring is full.
+    /// One row of a group: learns `x` when present, a null emptying the
+    /// ring, and returns the components at the emitted position once the
+    /// ring is full.
     pub fn step(&self, ring: &mut StlRing, x: Option<f64>, clock: f64) -> Option<Components> {
+        self.step_shared(ring, x, clock, None)
+    }
+
+    /// [`Self::step`], given the components another operator of the same
+    /// decomposition, window, lag and closure emitted for the same row
+    /// (`shared`), which this one emits without its own fit: its ring holds
+    /// the same rows.
+    pub fn step_shared(
+        &self,
+        ring: &mut StlRing,
+        x: Option<f64>,
+        clock: f64,
+        shared: Option<&Option<Components>>,
+    ) -> Option<Components> {
         let out = match self.closed {
-            Closed::Left => self.emit(ring),
+            Closed::Left => shared.cloned().unwrap_or_else(|| self.emit(ring)),
             Closed::Right => None,
         };
-        if let Some(x) = x {
-            ring.push(x, clock);
+        match x {
+            Some(x) => ring.push(x, clock),
+            None => ring.clear(),
         }
         match self.closed {
             Closed::Left => out,
-            Closed::Right => self.emit(ring),
+            Closed::Right => shared.cloned().unwrap_or_else(|| self.emit(ring)),
         }
     }
 

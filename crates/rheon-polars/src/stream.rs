@@ -827,6 +827,7 @@ pub enum OwnWait {
     NotSeparated = REASON_NOT_SEPARATED,
     NotConverged = REASON_NOT_CONVERGED,
     AboveMaxStateBytes = REASON_ABOVE_MAX_STATE_BYTES,
+    OnBound = REASON_ON_BOUND,
 }
 
 impl OwnWait {
@@ -839,6 +840,20 @@ impl OwnWait {
             W::NotSeparated => Self::NotSeparated,
             W::Moving => Self::NotConverged,
             W::OverCap => Self::AboveMaxStateBytes,
+        }
+    }
+
+    /// `sarima`'s wait for a start fitted and withheld, each condition by
+    /// its own name: they have different remedies (difference the series or
+    /// add its mean; wait; drop a factor or a feature; raise the cap).
+    fn of_sarima(w: rheon_core::SarimaWait) -> Self {
+        use rheon_core::SarimaWait as W;
+        match w {
+            W::Filling | W::Buffering => Self::Seeding,
+            W::NotConverged => Self::NotConverged,
+            W::OnBound => Self::OnBound,
+            W::NotIdentified => Self::NotIdentified,
+            W::AtCap => Self::AboveMaxStateBytes,
         }
     }
 }
@@ -902,6 +917,14 @@ pub const GMM_WITHHELD_REASONS: [&str; 2] = ["not_converged", "above_max_state_b
 /// holds it.
 pub const GLM_WITHHELD_REASONS: [&str; 1] = ["outside_link_range"];
 
+/// `sarima`'s own reasons beyond `gmm`'s two, which it names as well (a
+/// start that did not converge; a buffer at its share of `max_state_bytes`
+/// below the structural minimum): a start whose fit sits on a stationarity
+/// or invertibility bound, whose remedy (difference the series, or add its
+/// mean as a feature) is neither of theirs. Only a `sarima` spec's `Enum`
+/// holds it.
+pub const SARIMA_WITHHELD_REASONS: [&str; 1] = ["on_bound"];
+
 /// The shared reasons a spec that is not a multiplicative `holt` names:
 /// every one but the last (`target_not_positive`).
 const SHARED_REASONS: usize = WITHHELD_REASONS.len() - 1;
@@ -936,12 +959,31 @@ static GLM_REASON_ENUM: [&str; SHARED_REASONS + GLM_WITHHELD_REASONS.len()] = {
     out
 };
 
+/// A `sarima` spec's categories: `gmm`'s, then its own, so a code is the
+/// same index into either list.
+static SARIMA_REASON_ENUM: [&str;
+    SHARED_REASONS + GMM_WITHHELD_REASONS.len() + SARIMA_WITHHELD_REASONS.len()] = {
+    let mut out = [""; SHARED_REASONS + GMM_WITHHELD_REASONS.len() + SARIMA_WITHHELD_REASONS.len()];
+    let mut i = 0;
+    while i < GMM_REASON_ENUM.len() {
+        out[i] = GMM_REASON_ENUM[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < SARIMA_WITHHELD_REASONS.len() {
+        out[i + j] = SARIMA_WITHHELD_REASONS[j];
+        j += 1;
+    }
+    out
+};
+
 /// The categories of `spec`'s `withheld_reason` `Enum`: every reason but
 /// `target_not_positive`, and that one too on a `holt` with a multiplicative
 /// season, the one form that can name it; on a `gmm`, every shared reason and
 /// then its own two, the one kind that can name them; on a `garch` or a
 /// `dcc`, the shared reasons and `not_converged`; on a `glm`, the shared
-/// reasons and `outside_link_range`. So the output of every
+/// reasons and `outside_link_range`; on a `sarima`, `gmm`'s and then
+/// `on_bound`. So the output of every
 /// other spec, a `holt` without a season included, keeps the `Enum` it had
 /// before the reasons were added (task 488, the coordinator's answer 3): a
 /// dtype is part of what a reader's code checks. The codes are the same
@@ -954,6 +996,7 @@ pub fn withheld_reasons(spec: &Spec) -> &'static [&'static str] {
         // code (review 584, M3-10); neither names `above_max_state_bytes`
         ModelKind::Garch { .. } | ModelKind::Dcc { .. } => &GMM_REASON_ENUM[..SHARED_REASONS + 1],
         ModelKind::Glm { .. } => &GLM_REASON_ENUM,
+        ModelKind::Sarima { .. } => &SARIMA_REASON_ENUM,
         ModelKind::Holt {
             seasonal: Some(season),
             ..
@@ -985,6 +1028,8 @@ const REASON_ABOVE_MAX_STATE_BYTES: u8 = SHARED_REASONS as u8 + 2;
 /// `glm`'s, the same first code past the shared list: no spec holds it and
 /// another's.
 const REASON_OUTSIDE_LINK: u8 = SHARED_REASONS as u8 + 1;
+// `sarima`'s own, after `gmm`'s two, which it names as well.
+const REASON_ON_BOUND: u8 = SHARED_REASONS as u8 + 3;
 
 /// The settled fraction at which a readiness notice judges a stream
 /// (docs/WARMUP-AND-CONVERGENCE.md §3): the one rule all three notices
@@ -4268,6 +4313,13 @@ fn run_instance(
     let is_isotonic = matches!(inst.spec.model, ModelKind::Isotonic { .. });
     let is_glm = matches!(inst.spec.model, ModelKind::Glm { .. });
     let is_krls = matches!(inst.spec.model, ModelKind::Krls(_));
+    // The models that read their own lags: a prediction whose lags are not
+    // in hand (a `sarima` differencing that reads a slot not observed or a
+    // feature not known; a ring short after a break) is null by the row.
+    let reads_lags = matches!(
+        inst.spec.model,
+        ModelKind::Sarima { .. } | ModelKind::Ar { .. } | ModelKind::VectorAr(_)
+    );
     let has_levels = matches!(
         inst.model.get(),
         AnyModel::TDigest(_) | AnyModel::DdSketch(_)
@@ -5003,6 +5055,12 @@ fn run_instance(
         // floor.
         if reason == 0 && is_glm && step.pred.iter().any(|p| p.is_nan()) {
             reason = REASON_OUTSIDE_LINK;
+        }
+        // A model that reads its own lags, whose prediction the lags it
+        // needs could not form, where nothing above named the row: the
+        // values the prediction reads are not in hand, as in its warm-up.
+        if reason == 0 && reads_lags && step.pred.iter().any(|p| p.is_nan()) {
+            reason = REASON_WARM_ROWS;
         }
         // A row a multiplicative `holt` form could not learn from, its
         // prediction standing (task 488), where nothing above was withheld.

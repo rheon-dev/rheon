@@ -731,6 +731,41 @@ fn case_of(f: &Fixture) -> Case {
         })
 }
 
+/// A frozen continuation as PLAN 584's rules make it, number by number:
+/// `hawkes` reports an intensity at or above 0, and a node with no event in
+/// the observation is struck from the system, its intensity 0 where every
+/// intensity was null (M16-4, M16-7); `corrchange` reports a null `flag`
+/// (and `n_flagged`) where no statistic or no critical value was tested,
+/// and no critical value where a window holds fewer than two rows (M15-6,
+/// M15-10). Every other case and number is the frozen one.
+fn moved_584(name: &str, got: &Out, want: &Out) -> Out {
+    let mut out = want.clone();
+    if name.starts_with("hawkes") {
+        for (w, g) in out.pred.iter_mut().zip(&got.pred) {
+            if (w.is_nan() && *g == 0.0) || *w < 0.0 {
+                *w = 0.0;
+            } else if w.is_nan() && g.is_finite() && *g >= 0.0 {
+                // A struck node beside it: the others' intensities are
+                // identified now, where all were null.
+                *w = *g;
+            }
+        }
+    }
+    if name.starts_with("corrchange") && out.pred.len() >= 5 {
+        let tested = out.pred[0].is_finite() && out.pred[1].is_finite();
+        if !tested && got.pred[2].is_nan() {
+            out.pred[2] = f64::NAN;
+            if out.pred.len() > 5 {
+                out.pred[5] = f64::NAN;
+            }
+        }
+        if out.pred[1].is_infinite() && got.pred[1].is_nan() {
+            out.pred[1] = f64::NAN;
+        }
+    }
+    out
+}
+
 fn same_out(what: &str, got: &Out, want: &Out, tol: f64) {
     same_out_by(what, got, want, |_| tol);
 }
@@ -1368,10 +1403,15 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                         "{what}: CONTINUES_WITHIN names slots past the predictions"
                     );
                 }
+                // PLAN 584's moves of what a row reports, each by its rule
+                // ([`moved_584`]): the frozen number is mapped to what the
+                // rule makes of it, and the rest held as before.
+                let want = moved_584(f.name, &got, &want);
+                let want = &want;
                 same_out_by(
                     &format!("{what}, row {i} after the save"),
                     &got,
-                    &want,
+                    want,
                     |n| {
                         // A moved case's bound on the slots it covers
                         // ([`MOVED_ONLY`]), the unmoved tolerance elsewhere.
@@ -1383,7 +1423,14 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     },
                 );
             }
-            assert!(!restarted || relearned, "{what}: the level never relearned");
+            // A restarted level is gated on its own weight (584, M14-11):
+            // over a continuation shorter than `min_weight`'s worth of its
+            // own rows it is relearning and withheld, as a fresh level is,
+            // and the rows above hold it null with its density throughout.
+            assert!(
+                !restarted || relearned || f.variant == "Deco",
+                "{what}: the level never relearned"
+            );
         }
     }
 }
@@ -1844,7 +1891,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 346] = [
+    const FORMS: [(&str, &[&str]); 348] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -1862,6 +1909,10 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // the seasonal values were learned at.
         ("holt_season_add", &["model", "Holt", "season"]),
         ("holt_season_add", &["model", "Holt", "season_at"]),
+        // Each phase's weight, its gain's `W` (584, M13-4).
+        ("holt_season_add", &["model", "Holt", "season_w"]),
+        // The level's and the trend's weights, their gains' `W` (584 B2, M13-4).
+        ("holt_season_mul_damped", &["model", "Holt", "gain_w"]),
         (
             "holt_season_add",
             &["model", "Holt", "cfg", "initial_seasonal"],
@@ -2552,6 +2603,11 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "dependence_mi_decayed",
             &["model", "Dependence", "mi_tables", "weights"],
         ),
+        // Each target's squared weights, Miller-Madow's Kish size (584 B2, M14-8).
+        (
+            "dependence_mi_decayed",
+            &["model", "Dependence", "target_w2"],
+        ),
         (
             "dependence_mi_decayed",
             &["model", "Dependence", "mi_tables", "x_edges"],
@@ -2673,10 +2729,6 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "sarima_buffering",
             &["model", "Sarima", "est", "1", "buf", "xw"],
-        ),
-        (
-            "sarima_estimated",
-            &["model", "Sarima", "est", "1", "buf", "w"],
         ),
         // `gmm` (task 506): its started components, and before the start
         // its buffer and the last try's fits with `K` and `K − 1`

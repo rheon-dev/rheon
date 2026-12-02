@@ -624,6 +624,7 @@ impl AnyModel {
                 | AnyModel::Garch(_)
                 | AnyModel::Dcc(_)
                 | AnyModel::VectorAr(_)
+                | AnyModel::Ar(_)
                 | AnyModel::Dependence(_)
                 | AnyModel::HalfSpaceTrees(_)
                 | AnyModel::RandomCutForest(_)
@@ -640,6 +641,10 @@ impl AnyModel {
             AnyModel::Bocpd(m) if m.warming() => OwnWait::Seeding,
             AnyModel::Kalman(m) if m.sizing() => OwnWait::Seeding,
             AnyModel::Deco(m) if m.warming() => OwnWait::Seeding,
+            // A level still short of the floor on its own weight, the rows
+            // it learned since the standardiser was warm: its warm-up, as
+            // before it had a value (`weight_sum`, every row's, is past it).
+            AnyModel::Deco(m) if m.level_short() => OwnWait::Seeding,
             // A `holt` heuristic start holding a target's first rows.
             AnyModel::Holt(m) if m.starting() => OwnWait::Seeding,
             // `garch`'s start and `dcc`'s, its margins' and its own, wait
@@ -648,7 +653,11 @@ impl AnyModel {
             AnyModel::Garch(m) => {
                 Self::start_wait(m.starting(), || m.no_effect(), || m.not_converged())
             }
-            AnyModel::VectorAr(m) if m.not_identified() => OwnWait::NotIdentified,
+            // `ar`'s and `vector_ar`'s rings, short of their lags from the
+            // start or after a break, and then a fit its rows do not
+            // identify.
+            AnyModel::VectorAr(m) => Self::start_wait(m.filling(), || m.not_identified(), || false),
+            AnyModel::Ar(m) => Self::start_wait(m.filling(), || m.not_identified(), || false),
             AnyModel::Dependence(m) if m.warming() => OwnWait::Seeding,
             AnyModel::Dcc(m) => {
                 Self::start_wait(m.starting(), || m.no_effect(), || m.not_converged())
@@ -657,7 +666,8 @@ impl AnyModel {
             AnyModel::HalfSpaceTrees(m) if m.warming() => OwnWait::Seeding,
             AnyModel::RandomCutForest(m) if m.warming() => OwnWait::Seeding,
             // `sarima`'s start: buffering, or a fit withheld at its gate.
-            AnyModel::Sarima(m) => Self::start_wait(m.starting(), || m.unidentified(), || false),
+            AnyModel::Sarima(m) if m.starting() => OwnWait::Seeding,
+            AnyModel::Sarima(m) => m.held().map_or(OwnWait::None, OwnWait::of_sarima),
             // A `glm` with no refit while a target's level waits for rows
             // that identify it.
             AnyModel::Glm(m) if m.level_waits() => OwnWait::NotIdentified,

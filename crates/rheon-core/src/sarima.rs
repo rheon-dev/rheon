@@ -1,6 +1,8 @@
-//! `Sarima`: ARIMA and seasonal ARIMA with exogenous regressors, at fixed
-//! parameters, each target filtered by the exact Kalman filter of its
-//! state-space form.
+//! `Sarima`: ARIMA and seasonal ARIMA with exogenous regressors, each target
+//! either filtered at given parameters by the exact Kalman filter of its
+//! state-space form (a spec's `params`, statsmodels' fitted vector), or with
+//! its parameters estimated from its own rows (the default; see "Estimated
+//! parameters").
 //!
 //! # The model
 //!
@@ -44,24 +46,37 @@
 //!
 //! # Rows, weights and the clock
 //!
-//! - A row of weight 0, or with its target null, keeps its slot and learns
-//!   nothing: the slot is not observed. Its value in the ring is its own
-//!   prediction `ŷ_t`, so the rows after it still predict, and seasonal
-//!   positions stay aligned. A row of weight 0 keeps nothing of its own,
-//!   its features included: with regressors, its value in the ring is NaN,
-//!   as a skipped slot's, and the rows whose differencing reads it report
-//!   none. Where the parameters are estimated, a target null on the row
-//!   keeps nothing of the row either: its estimator takes the slot's
-//!   features as unknown, and with regressors its value in the ring is
-//!   NaN, so a null target and a row of weight 0 leave the same state.
-//! - A clock step of `n` slots (`d_clock / spacing`, rounded) leaves the
-//!   `n - 1` slots between unobserved, predicted through the same way. A
-//!   skipped slot has no features, so with regressors its value is NaN,
-//!   and the rows whose differencing reads it report none.
+//! - A row with its target null keeps its slot and learns nothing: the
+//!   slot is not observed, its features are kept, and its value in the
+//!   ring is its own prediction `ŷ_t`, so the rows after it still predict
+//!   and seasonal positions stay aligned (as `SARIMAX` predicts through an
+//!   `endog` NaN with `exog` known), at given parameters and estimated
+//!   ones alike.
+//! - A row of weight 0 reaches `step` only from a caller outside the bank:
+//!   the bank never steps one (it scores it by `predict` and it counts in
+//!   no clock), so on a row clock such a row is no slot at all, and on a
+//!   clock column the next row's step covers its slot as a skipped one.
+//!   Stepped here, it keeps its slot and nothing of its own, its features
+//!   included: with regressors its value in the ring is NaN, as a skipped
+//!   slot's, and the rows whose differencing reads it report none.
+//! - A row takes the slot `round(pos + d_clock / spacing)` after the last
+//!   one, `pos` the last row's place against its slot, carried: a slot is
+//!   a place on the clock's grid, so steps jittered by up to half a slot
+//!   count one slot each and never drift. The slots between are
+//!   unobserved, predicted through the same way; a skipped slot has no
+//!   features, so with regressors its value is NaN, and the rows whose
+//!   differencing reads it report none. A step that lands at or before the
+//!   last row's slot takes the next slot and starts the grid at itself.
 //! - A break ([`OnlineModel::clear_lags`]: a session change, a gap past
-//!   `gap_cap`), or a step of more than [`MAX_GAP_SLOTS`] slots, starts
-//!   each series again: the ring empties and the state returns to its
-//!   stationary start. The weights are kept.
+//!   `gap_cap`), or a step of more than [`MAX_GAP_SLOTS`] slots, says the
+//!   rows on either side are not adjacent. What is indexed by slots back
+//!   starts again: the differencing's ring empties, and at given parameters
+//!   the filter returns to its stationary start. At estimated parameters
+//!   the parameters are kept, since they describe the process and not the
+//!   adjacency: a started target's recursion rings go back to zero, its
+//!   pre-sample, and a target still buffering marks the break in its
+//!   buffer, where the start's likelihood starts its rings again. The
+//!   weights are kept.
 //! - `n_eff` is the weight of every row before this one, with no decay;
 //!   each target's prediction is withheld until the weight of the rows
 //!   that observed it reaches `min_weight`. With fixed parameters a row's
@@ -78,14 +93,27 @@
 //! `est` module). A target reports nothing until its start is accepted,
 //! and [`Sarima::wait`] names why: the differencing filling; Kish's count
 //! of the buffer, `(sum w)^2 / sum w^2`, not past the structural minimum
-//! (every parameter, `sigma2` among them, plus `d + sD`); or a fit that
+//! (every parameter, `sigma2` among them); or a fit that
 //! sits on a stationarity or invertibility bound, has not converged, or
-//! has a standard error past `max_se`. `min_weight` is checked on top of
+//! has a standard error past `max_se` or a factor pair its rows do not
+//! support; or, with its buffer at its share of `max_state_bytes`, a Kish's
+//! count still not past the minimum. `min_weight` is checked on top of
 //! that, against the target's own weight, as at given parameters. A break
-//! fits the start again from a new buffer. The prediction is the
+//! keeps the parameters (above). The prediction is the
 //! conditional recursion's, `ŵ_t = xw_t' beta - sum_i A_i z_{t-i} + sum_j
 //! C_j e_{t-j}` with `z = w - xw' beta`, not the Kalman filter's: its state
 //! is linear in the season where the filter's covariance is quadratic.
+//!
+//! The estimate keeps every value it has learned: it has no decay, no
+//! window and no bounded loss, and each row's Gauss-Newton step is the
+//! quadratic model's. One wrong value after the start stays in it (measured
+//! on a numpy port of this recursion): on an
+//! ARMA(1,1) at `(0.5, 0.3)` started at row 243, one additive value at row
+//! 1,000 of 30 innovation deviations moved the fit to `(0.18, 0.16)` within
+//! two rows and it was back to `(0.49, 0.28)` by row 20,000; one of 100
+//! turned `phi`'s sign for thousands of rows, and one of 1,000 left it near
+//! `(-0.88, 0.88)` for good. Clean a series of such values before it
+//! reaches the model.
 //!
 //! # The state
 //!
@@ -103,9 +131,10 @@
 //! `L = max(p + sP, q + sQ, 1)` lags (at `(1,1,1)(1,1,1,s)` without
 //! regressors, `9 (22 + 6 (s + 1))`: 1,548 bytes at `s = 24`, 9,324 at
 //! `s = 168`); and until its start is accepted its buffer, `9 (2 + k)`
-//! bytes a slot, checked against `max_state_bytes` as it grows (a warning
-//! past half of it, and the slot that would pass it refused, after which
-//! nothing more is buffered).
+//! bytes an entry (a slot, a run of skipped slots, or a break), each
+//! target's at most its share of what `max_state_bytes` leaves beside the
+//! rest ([`SarimaCfg::buffer_slots`]): past it the oldest entries are
+//! dropped, so the state never passes the cap and no run is stopped.
 
 mod est;
 mod poly;
@@ -237,12 +266,10 @@ pub struct SarimaEstimate {
     /// regressors' standardized ones 3.7 there and 2.1 at 1,233, so the
     /// start was withheld; a pair correlated 0.5 was accepted at 366 rows.
     /// Default [`SarimaEstimate::MAX_SE`], 0.1; finite and above 0.
-    /// Smaller waits longer for a better start. Written to a state only
-    /// where it is not the default.
-    #[serde(
-        default = "SarimaEstimate::default_max_se",
-        skip_serializing_if = "SarimaEstimate::is_default_max_se"
-    )]
+    /// Smaller waits longer for a better start. Always written to a state,
+    /// so a waiting start continues at the gate it was saved with whatever
+    /// a later build's default is.
+    #[serde(default = "SarimaEstimate::default_max_se")]
     pub max_se: f64,
 }
 
@@ -258,12 +285,6 @@ impl SarimaEstimate {
 
     fn default_max_se() -> f64 {
         Self::MAX_SE
-    }
-
-    // serde's `skip_serializing_if` takes a reference.
-    #[allow(clippy::trivially_copy_pass_by_ref)]
-    fn is_default_max_se(v: &f64) -> bool {
-        v.to_bits() == Self::MAX_SE.to_bits()
     }
 }
 
@@ -296,12 +317,13 @@ impl SarimaCfg {
     }
 
     /// The structural minimum Kish's count must pass before a start is
-    /// fitted: every parameter estimated, `sigma2` with them, and the
-    /// differencing's `d + sD`.
+    /// fitted: every parameter estimated, `sigma2` with them. The buffer's
+    /// slots are past the differencing's fill already, so its `d + sD` are
+    /// not counted again.
     pub fn structural_minimum(&self) -> f64 {
         let [p, _, q] = self.order;
         let [sp, _, sq, _] = self.seasonal_order;
-        (self.n_features + p + q + sp + sq + 1) as f64 + self.depth() as f64
+        (self.n_features + p + q + sp + sq + 1) as f64
     }
 
     fn seasonal(&self) -> bool {
@@ -346,6 +368,15 @@ impl SarimaCfg {
     pub fn cap(&self) -> u64 {
         self.max_state_bytes
             .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
+    }
+
+    /// The entries each target's buffer may hold: its share of what the cap
+    /// leaves beside the state's fixed part, [`Sarima::buffer_bytes`] an
+    /// entry. Past it the oldest are dropped.
+    pub fn buffer_slots(&self) -> usize {
+        let room = self.cap().saturating_sub(Sarima::state_bytes(self));
+        let per = Sarima::buffer_bytes(self).saturating_mul(self.n_targets.max(1) as u64);
+        usize::try_from(room / per.max(1)).unwrap_or(usize::MAX)
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -483,6 +514,20 @@ impl SarimaCfg {
                 self.depth(),
                 self.cap()
             ));
+        } else if self.estimate.is_some()
+            && (self.buffer_slots() as f64) <= self.structural_minimum()
+        {
+            // Kish's count of a buffer is at most its slots: one this short
+            // could never pass the structural minimum, so no start would
+            // ever be tried.
+            no.refuse(format!(
+                "sarima: max_state_bytes of {} leaves room for {} buffered slots a target, \
+                 and a start of these orders needs more than {} observed slots before it is \
+                 tried. Raise max_state_bytes, or use fewer targets or lower orders.",
+                self.cap(),
+                self.buffer_slots(),
+                self.structural_minimum()
+            ));
         }
         no.finish()
     }
@@ -514,8 +559,8 @@ impl PartialEq for Scratch {
     }
 }
 
-/// ARIMA and SARIMA(X) at fixed parameters, per target; see the module
-/// docs.
+/// ARIMA and SARIMA(X), per target, at given or estimated parameters; see
+/// the module docs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sarima {
     cfg: SarimaCfg,
@@ -530,17 +575,19 @@ pub struct Sarima {
     /// at given ones.
     #[serde(default)]
     est: Vec<est::Est>,
-    /// The bytes a buffered slot would have taken the state to, past the
-    /// cap: from then on nothing is buffered.
+    /// Where the last row sits against the slot it took, in slots: a row
+    /// takes slot `round(pos + d_clock / spacing)` after it, and the
+    /// remainder is carried, so a slot is a place on the clock's grid and a
+    /// jittered clock does not drift a slot at a time.
     #[serde(default)]
-    over: Option<u64>,
-    #[serde(default)]
-    warned: bool,
-    #[serde(default)]
-    warning: Option<u64>,
+    pos: f64,
     /// Each target's state-space matrices, from `cfg`: not state.
     #[serde(skip)]
     ssm: Vec<Ssm>,
+    /// Each target's stationary covariance, a function of the settings
+    /// alone, solved once and kept for every restart: not state.
+    #[serde(skip)]
+    p0: Vec<Vec<f64>>,
     /// The slot's differenced regressors, kept so a row allocates
     /// nothing: not state.
     #[serde(skip)]
@@ -564,6 +611,7 @@ impl Sarima {
         } else {
             Vec::new()
         };
+        let mut p0s = Vec::with_capacity(ssm.len());
         for (j, m) in ssm.iter().enumerate() {
             let p0 = m.stationary_cov().ok_or_else(|| {
                 format!(
@@ -573,6 +621,7 @@ impl Sarima {
                 )
             })?;
             series.push(Series::new(depth, m.r(), &p0));
+            p0s.push(p0);
         }
         Ok(Self {
             xs: (0..cfg.n_features)
@@ -581,9 +630,8 @@ impl Sarima {
             series,
             n_eff: 0.0,
             est,
-            over: None,
-            warned: false,
-            warning: None,
+            pos: 0.0,
+            p0: p0s,
             xw: Scratch(Vec::with_capacity(cfg.n_features)),
             work: Work::default(),
             est_work: est::Work::default(),
@@ -659,7 +707,13 @@ impl Sarima {
     /// given parameters.
     pub fn wait(&self, j: usize) -> Option<SarimaWait> {
         let e = self.est.get(j)?;
-        e.run.is_none().then_some(e.wait)
+        if e.run.is_some() {
+            return None;
+        }
+        Some(match e.wait {
+            SarimaWait::Buffering if e.buf.len() >= self.cfg.buffer_slots() => SarimaWait::AtCap,
+            w => w,
+        })
     }
 
     /// Target `j`'s parameters as they stand: the given ones, or the
@@ -700,14 +754,20 @@ impl Sarima {
         })
     }
 
-    /// Whether some target's start was fitted and withheld: on a bound,
-    /// not converged, or a standard error past `max_se`.
-    pub fn unidentified(&self) -> bool {
-        (0..self.est.len()).any(|j| {
-            matches!(
-                self.wait(j),
-                Some(SarimaWait::NotConverged | SarimaWait::OnBound | SarimaWait::NotIdentified)
-            )
+    /// The first condition a target's start was fitted and withheld for, or
+    /// a buffer at its cap below the structural minimum, in the order the
+    /// targets are given; `None` where no target's start waits so.
+    pub fn held(&self) -> Option<SarimaWait> {
+        (0..self.est.len()).find_map(|j| {
+            self.wait(j).filter(|w| {
+                matches!(
+                    w,
+                    SarimaWait::NotConverged
+                        | SarimaWait::OnBound
+                        | SarimaWait::NotIdentified
+                        | SarimaWait::AtCap
+                )
+            })
         })
     }
 
@@ -718,35 +778,47 @@ impl Sarima {
     }
 
     /// The slots a clock step of `d_clock` leaves unobserved before the
-    /// row's own: `round(d_clock / spacing) - 1`, none for a step under a
-    /// slot (the first row's, or a row on the slot of the one before).
-    /// `None` past [`MAX_GAP_SLOTS`].
-    fn missing_slots(&self, d_clock: f64) -> Option<usize> {
-        let n = (d_clock / self.cfg.spacing).round();
+    /// row's own: `round(pos + d_clock / spacing) - 1` with the last row's
+    /// place `pos` carried, so every row is within half a slot of its place
+    /// on the grid and the count never drifts; none for a step that lands
+    /// at or before the last row's slot (the first row's, or a row on the
+    /// slot of the one before), which takes the next slot and starts the
+    /// grid again at itself. `None` past [`MAX_GAP_SLOTS`], where `pos`
+    /// starts again too (the step is a break).
+    fn missing_slots(&mut self, d_clock: f64) -> Option<usize> {
+        let at = self.pos + d_clock / self.cfg.spacing;
+        let n = at.round();
         if n.is_nan() || n < 1.0 {
+            self.pos = 0.0;
             return Some(0);
         }
         if n - 1.0 > MAX_GAP_SLOTS as f64 {
+            self.pos = 0.0;
             return None;
         }
+        self.pos = at - n;
         Some(n as usize - 1)
     }
 
-    /// Every series and every regressor's ring back to the start; with
-    /// `cov`, each covariance to its stationary start too.
+    /// A break: every series and every regressor's ring back to the start;
+    /// with `cov`, each covariance to its stationary start too. At
+    /// estimated parameters the parameters are kept (they describe the
+    /// process, not the adjacency) and only what is indexed by slots back
+    /// starts again: the differencing's ring, and the recursion's rings,
+    /// which go back to zero, the pre-sample the conditional recursion
+    /// starts from; a target still buffering marks the break in its buffer.
     fn restart(&mut self, cov: bool) {
         for ring in &mut self.xs {
             ring.clear();
         }
-        for (series, ssm) in self.series.iter_mut().zip(&self.ssm) {
-            let p0 = if cov { ssm.stationary_cov() } else { None };
-            series.restart(p0.as_deref());
+        self.pos = 0.0;
+        for (series, p0) in self.series.iter_mut().zip(&self.p0) {
+            series.restart(cov.then_some(&p0[..]));
         }
-        if self.cfg.estimate.is_some() {
-            // The start is fitted again from a new buffer.
+        if let Some(shape) = self.cfg.shape() {
             for (series, e) in self.series.iter_mut().zip(&mut self.est) {
                 series.restart(None);
-                *e = est::Est::new();
+                e.brk(&shape);
             }
         }
     }
@@ -787,17 +859,8 @@ impl Sarima {
         let y_hat = match self.est[j].run.as_mut() {
             Some(run) => run.slot(&shape, w, weight, xw, kept_xw, &mut self.est_work) - lpart,
             None => {
-                let with = self.bytes().saturating_add(Self::buffer_bytes(&self.cfg));
-                let cap = self.cfg.cap();
-                let mut held = crate::clock_span::HeldCap {
-                    over: &mut self.over,
-                    warned: &mut self.warned,
-                    warning: &mut self.warning,
-                };
-                if held.admit(with, cap) {
-                    held.note(with, cap);
-                    self.est[j].buffer(&shape, w, weight, kept_xw, floor, bound);
-                }
+                let cap = self.cfg.buffer_slots();
+                self.est[j].buffer(&shape, w, weight, kept_xw, floor, bound, cap);
                 f64::NAN
             }
         };
@@ -911,19 +974,17 @@ impl Sarima {
         let kept = learns || self.cfg.n_features == 0;
         if self.cfg.estimate.is_some() {
             let (xw, known) = self.take_xw();
-            // A target not observed on the row learns nothing from it: the
-            // slot keeps nothing of the row for that target (its features
-            // enter its estimator as unknown, and no prediction formed from
-            // them takes its value's place), as a skipped slot or a row of
-            // weight 0 does. A row no target observes keeps none of its
-            // features, so it leaves the state a row of weight 0 leaves.
-            let mut any = false;
+            // A target null on a row of weight above 0 learns nothing from
+            // it, but the row's features are known: the slot keeps them,
+            // and its prediction takes the value's place, so the rows after
+            // it predict through it, as at given parameters and as
+            // `SARIMAX` predicts through an `endog` NaN with `exog` known.
+            // Only a row of weight 0, which the bank never steps, keeps
+            // nothing of its own.
             for (j, target) in y.iter().enumerate() {
-                let observed = learns && target.is_some();
-                any |= observed;
-                let yj = target.filter(|_| observed && self.over.is_none());
-                let fill = observed || self.cfg.n_features == 0;
-                let y_hat = self.est_slot(j, yj, weight, known.then_some(&xw[..]), observed, fill);
+                let yj = target.filter(|_| learns);
+                let fill = learns || self.cfg.n_features == 0;
+                let y_hat = self.est_slot(j, yj, weight, known.then_some(&xw[..]), learns, fill);
                 if self.series[j].weight >= floor {
                     out.pred[j] = y_hat;
                 }
@@ -932,7 +993,7 @@ impl Sarima {
                 }
             }
             self.put_xw(xw);
-            self.push_x(any.then_some(x));
+            self.push_x(learns.then_some(x));
             self.n_eff += weight;
             return;
         }
@@ -1037,14 +1098,6 @@ impl OnlineModel for Sarima {
         true
     }
 
-    fn take_state_warning(&mut self) -> Option<(u64, u64)> {
-        self.warning.take().map(|bytes| (bytes, self.cfg.cap()))
-    }
-
-    fn state_over_cap(&self) -> Option<(u64, u64)> {
-        self.over.map(|bytes| (bytes, self.cfg.cap()))
-    }
-
     fn state(&self) -> State {
         State::new(ModelState::Sarima(Box::new(self.clone())))
     }
@@ -1069,6 +1122,11 @@ impl OnlineModel for Sarima {
                             && m.est.iter().all(|e| {
                                 e.buf.weight.len() == e.buf.w.len()
                                     && e.buf.xw.len() == k * e.buf.w.len()
+                                    && e.buf.weight.iter().all(|w| {
+                                        *w >= 0.0
+                                            || *w == f64::NEG_INFINITY
+                                            || (w.is_finite() && w.fract() == 0.0)
+                                    })
                                     && e.run.as_ref().is_none_or(|r| r.shaped(&shape))
                             })
                     }
@@ -1092,7 +1150,21 @@ impl OnlineModel for Sarima {
                         "its rings or its filters have the wrong shape",
                     ));
                 }
+                let cap = m.cfg.buffer_slots();
+                if !(m.pos.is_finite() && m.pos.abs() <= 0.5)
+                    || m.est.iter().any(|e| e.buf.len() > cap)
+                {
+                    return Err(crate::model::damaged(
+                        "sarima",
+                        "its place on the clock's grid or its buffer is out of range",
+                    ));
+                }
                 m.ssm = m.cfg.ssms();
+                m.p0 = m
+                    .ssm
+                    .iter()
+                    .map(|ssm| ssm.stationary_cov().unwrap_or_default())
+                    .collect();
                 m.xw = Scratch(Vec::with_capacity(m.cfg.n_features));
                 Ok(m)
             }

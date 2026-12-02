@@ -350,7 +350,7 @@ class TestWindowedSpread:
         # gate withholds included (task 278, batch 17): those the same spec
         # reports with no gate.
         free_spec = self._spec(kind, **({"min_weight": 0.0} if kind == "lasso" else {}))
-        if kind == "ewridge":
+        if kind in ("ewridge", "ar", "vector_ar"):
             free_spec = self._spec(kind, max_error_inflation=float("inf"))
         own = self._field(rp.ModelBank([free_spec]).fit_predict(df), free_spec, "resid_y")
         ok = np.isfinite(own)

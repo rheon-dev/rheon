@@ -13,6 +13,7 @@ truncation, what the robust emission actually buys, and the arithmetic of
 
 import itertools
 import json
+import warnings
 from datetime import timedelta
 from math import expm1, inf, lgamma, log, pi
 
@@ -1766,48 +1767,35 @@ def test_known_variance_emission_matches_closed_form_normal_normal():
     assert pl.concat([head, tail]).equals(whole)
 
 
-def test_runtime_max_state_bytes_warns_at_half_and_refuses_atomically():
-    """``max_state_bytes`` bounds live run bytes at runtime: warns once past half
-    the cap, refuses when live runs exceed the cap, and succeeds when raised."""
+def test_max_state_bytes_holds_the_live_runs_as_a_count():
+    """PLAN 584 M16-1: ``max_state_bytes`` holds the live runs as a count,
+    ``⌊cap / run_bytes⌋``: past it after a row's prune and fold the runs of
+    least mass are dropped. No warning, no refusal; a cap that holds fewer
+    than two runs is refused when the spec is built."""
     x = normals(60, 55)
     df = pl.DataFrame({"x0": x, "x1": normals(60, 56)})
-    # For d=2 diag: 8 * (3 + 3*2) = 72 bytes per run.
-    # At max_state_bytes=2048, half-cap is 1024 B (~15 runs) and full cap is 28 runs.
-    s_small = rp.spec.bocpd(
-        "b",
+    # For d=2 diag: 8 * (3 + 3*2) = 72 bytes per run, so 2048 bytes hold 28.
+    kw = dict(
         features=["x0", "x1"],
         hazard_rows=200.0,
         mean_prior=[0.0, 0.0],
         covariance_prior=[1.0],
         prune_below=0.0,
         max_run=10_000,
-        max_state_bytes=2048,
         min_weight=0.0,
     )
-    bank = rp.ModelBank([s_small])
-    with pytest.warns(UserWarning, match="max_state_bytes"):
-        bank.fit_predict(df[:20])
-    saved_before = bank.save_bytes()
-    with pytest.raises(ValueError, match="max_state_bytes"):
-        bank.fit_predict(df[20:40])
-    # Atomic refusal: state after refusal still loads cleanly.
-    reloaded = rp.ModelBank.load_bytes(saved_before, [s_small])
-    assert reloaded.save_bytes() == saved_before
-
-    # Raising max_state_bytes allows the full stream to succeed.
-    s_large = rp.spec.bocpd(
-        "b",
-        features=["x0", "x1"],
-        hazard_rows=200.0,
-        mean_prior=[0.0, 0.0],
-        covariance_prior=[1.0],
-        prune_below=0.0,
-        max_run=10_000,
-        max_state_bytes=65_536,
-        min_weight=0.0,
-    )
-    out = rp.ModelBank([s_large]).fit_predict(df)["b"].struct.unnest()
+    small = rp.spec.bocpd("b", max_state_bytes=2048, **kw)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = rp.ModelBank([small]).fit_predict(df)["b"].struct.unnest()
     assert out["p_change"].null_count() == 0
+    # Below 28 runs the cap drops nothing: the first 27 rows are the
+    # uncapped model's to the bit.
+    big = rp.ModelBank([rp.spec.bocpd("b", max_state_bytes=65_536, **kw)])
+    full = big.fit_predict(df)["b"].struct.unnest()
+    assert out["p_change"][:27].to_list() == full["p_change"][:27].to_list()
+    with pytest.raises(ValueError, match="needs two at least"):
+        rp.ModelBank([rp.spec.bocpd("b", max_state_bytes=100, **kw)])
 
 
 @pytest.mark.parametrize(
@@ -1830,7 +1818,10 @@ def test_runtime_max_state_bytes_warns_at_half_and_refuses_atomically():
         (dict(hazard_kind="neg_binomial", hazard_k=3, hazard_p=0.1, hazard_col="h"), "hazard_col"),
         (dict(obs_var=1.0, covariance_type="full"), "obs_var"),
         (dict(obs_var=1.0, degrees_of_freedom_prior=4.0), "degrees_of_freedom_prior"),
-        (dict(obs_var=1.0, mean_precision_prior=2.0), "mean_precision_prior"),
+        (
+            dict(obs_var=1.0, mean_precision_prior=2.0, covariance_prior=[1.0]),
+            "mean_precision_prior",
+        ),
         (dict(obs_var=1.0, robust_beta=0.1), "robust_beta"),
         (dict(obs_var=0.0), "obs_var"),
         (dict(obs_var=-1.0), "obs_var"),

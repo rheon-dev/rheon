@@ -27,17 +27,27 @@
 //!
 //! At fixed parameters these are the exact derivatives of the conditional
 //! sum of squares (`tests.rs` holds them to a central difference of it).
-//! A slot not observed takes `z_t = ẑ_t` and `e_t = 0`, its expectation;
-//! a regressor not known (a skipped slot's, or one the differencing cannot
-//! form) enters the signals as 0, and the slot is not observed.
+//! A slot not observed takes `z_t = ẑ_t` and `e_t = 0`, its expectation,
+//! and its regressors' rings take `-dẑ_t/dbeta` and 0 in place of `xw_t`
+//! and `f_t` (they hold `-dz/dbeta` and `-de/dbeta`), so `psi_{beta}` stays
+//! the exact derivative and a slot's regressors, known or not, change
+//! nothing when it is not observed: a null target and a skipped slot are
+//! the same slot (hard rule 9). The other signals leave out what a filled
+//! `z_t` owes the polynomials' coefficients (the start's fit carries it,
+//! with a derivative ring a parameter). A slot whose regressor is not known
+//! (one the differencing cannot form) is not observed.
 //!
 //! # The start, and its gate
 //!
 //! Each slot past the differencing's fill is buffered, observed or not, as
-//! `(w_t, weight, xw_t)`, so a missing slot stays a gap. Nothing is fitted
-//! until Kish's count of the observed slots, `(sum w)^2 / sum w^2`, passes
-//! the structural minimum: the parameters (the regressors', the four
-//! polynomials' and `sigma2`) plus `d + sD`. Past it the buffer's
+//! `(w_t, weight, xw_t)`, so a missing slot stays a gap (a run of slots
+//! with nothing known is one entry, its length); a break is an entry too,
+//! where the recursion's rings start again from zero. The buffer holds at
+//! most its share of `max_state_bytes`, its oldest entries dropped past it:
+//! a window of the newest slots is still a conditional likelihood. Nothing
+//! is fitted until Kish's count of the observed slots, `(sum w)^2 / sum
+//! w^2`, passes the structural minimum: the parameters (the regressors',
+//! the four polynomials' and `sigma2`). Past it the buffer's
 //! conditional Gaussian likelihood, `sigma2` concentrated out,
 //!
 //! ```text
@@ -52,18 +62,36 @@
 //! `1 - 1e-3` in size; a fit drifting to a bound has no optimum inside the
 //! region to converge to, so the bound is the reason it names); it
 //! converged (its Newton decrement at most `1e-6` at Kish's count of
-//! rows); and its information is conditioned (each standard error finite
-//! and at most the spec's `max_se`, [`MAX_SE`] by default, in units
-//! free of the target's: a polynomial's coefficient as it is, a
-//! regressor's coefficient times its regressor's standard deviation over
-//! the innovations', and `sigma2` relative to itself, `se / sigma2`). The
+//! rows); and its information is conditioned (each standard error of a
+//! coefficient the prediction reads finite and at most the spec's
+//! `max_se`, [`MAX_SE`] by default, in units free of the target's: a
+//! polynomial's coefficient as it is, a regressor's coefficient times its
+//! regressor's standard deviation over the innovations' (its root mean
+//! square where it has no spread, a constant), not `sigma2`'s, which is
+//! concentrated out and enters neither the prediction nor the step), and
+//! each factor pair (`phi_p` with `theta_q`, `Phi_P` with `Theta_Q`) is
+//! supported: the likelihood-ratio statistic against the fit with the pair
+//! removed, at Kish's count, at least χ²₂'s 0.999 point (a cancelling pair
+//! is a ridge whose curvature is not small everywhere, so the standard
+//! errors alone pass a fit that lands near the unit circle). Last, a
+//! factor of one coefficient has `|par| + 2 se < 1`, its standard error's
+//! interval inside the region, since the curvature near the unit circle
+//! understates the uncertainty (an IMA(1,1) opened at 19 rows at `theta`
+//! near −1 and ended 0.3 from `SARIMAX.fit` 3,000 rows later); where it
+//! does not, the start is withheld as on the bound, a unit root, which is
+//! what a series with a level and no mean term reads as at `d = 0`
+//! (difference it, or give it a constant feature). A regressor
+//! whose every observed differenced value is 0 (a constant under `d >= 1`,
+//! a seasonal dummy under `D >= 1`) carries no information: its coefficient
+//! is held at 0 and not checked. The
 //! regressors' standardized standard errors are held because identical or
 //! near-collinear regressors leave the polynomials identified, passing the
 //! ARMA check, with the split of their effect unidentified
 //! (`est_tests.rs`, `near_identical_regressors_are_not_identified`).
 //! Otherwise the target keeps buffering, naming the condition
 //! that failed, and the fit is tried again once Kish's count has grown by
-//! [`RETRY_GROWTH`]. On acceptance the buffer is replayed at the fit with
+//! [`RETRY_GROWTH`], or, with the buffer at its cap, once that share of it
+//! has turned over. On acceptance the buffer is replayed at the fit with
 //! the parameters held, which builds the rings, `R` and the weight `V`,
 //! and is dropped.
 //!
@@ -121,6 +149,11 @@ pub(crate) const BOUND_MARGIN: f64 = 1e-3;
 /// 0.2     49-101, 0.25       162-365, 0.74       70-127, 1.17        267-4168, 8.16      48-108, 0.51
 /// ```
 ///
+/// The table was taken while the gate also held `sigma2`'s relative
+/// standard error, which it no longer reads (no prediction reads
+/// `sigma2`); that held the simple specs' openings to about 150 rows or
+/// more.
+///
 /// At 0.1 every start lands within 0.4 standard errors; above it the
 /// `(1,1,1)(1,1,1,24)` spec, whose seasonal factors nearly cancel
 /// (`1 - 0.4 B^24` against `1 - 0.5 B^24`), starts from fits the recursion
@@ -143,10 +176,20 @@ pub enum SarimaWait {
     Buffering,
     /// The start's fit did not reach its optimum.
     NotConverged,
-    /// The start's fit sits on a stationarity or invertibility bound.
+    /// The start's fit sits on a stationarity or invertibility bound, or a
+    /// factor of one coefficient is within two standard errors of it
+    /// (`|par| + 2 se >= 1`): a unit root, as a series with a level and no
+    /// mean term reads. Difference the series, or give it a constant
+    /// feature.
     OnBound,
-    /// The start's fit has a standard error past `max_se`.
+    /// The start's fit has a standard error past `max_se`, or a factor
+    /// pair its rows do not support against the pair removed.
     NotIdentified,
+    /// The buffer is at its share of `max_state_bytes` and Kish's count of
+    /// what it holds is not past the structural minimum: its oldest slots
+    /// are dropped as new ones come. Read, not stored: the stage a buffer
+    /// at its cap is at.
+    AtCap,
 }
 
 impl SarimaWait {
@@ -158,8 +201,15 @@ impl SarimaWait {
                 "buffering: Kish's count not past the parameters and the differencing"
             }
             Self::NotConverged => "start not converged",
-            Self::OnBound => "start on a bound",
-            Self::NotIdentified => "start not identified: standard errors past the bound",
+            Self::OnBound => {
+                "start on or within two standard errors of a stationarity or invertibility \
+                 bound (a unit root): difference the series, or give it a constant feature"
+            }
+            Self::NotIdentified => {
+                "start not identified: standard errors past the bound, or a factor pair the \
+                 rows do not support"
+            }
+            Self::AtCap => "buffer at its cap, its oldest slots dropped",
         }
     }
 }
@@ -466,43 +516,133 @@ impl Rings {
     ) -> Pass {
         let z_hat = self.z_hat(pol);
         let w_hat = Self::exog(pol, xw) + z_hat;
-        self.xf_now(pol, xw, xf);
         let e = w.filter(|_| w_hat.is_finite()).map(|w| w - w_hat);
-        if e.is_some() {
-            self.psi(shape, xf, psi);
-        }
-        let z = match e {
-            Some(e) => z_hat + e,
-            None => z_hat,
+        let Some(e) = e else {
+            self.keep_unobserved(pol, z_hat, xf, psi);
+            return Pass { e: None };
         };
-        self.keep(pol, z, e.unwrap_or(0.0), xw, xf);
-        Pass { e }
+        self.xf_now(pol, xw, xf);
+        self.psi(shape, xf, psi);
+        self.keep(pol, z_hat + e, e, xw, xf);
+        Pass { e: Some(e) }
+    }
+
+    /// A slot not observed into the rings: `z_t = ẑ_t` and `e_t = 0`. The
+    /// regressors' rings hold `-dz / d beta` and `-de / d beta` (an observed
+    /// slot's are `xw_t` and `f_t`), so here `-dẑ_t / d beta`, which is
+    /// `f_t` at `xw_t = 0`, and 0: what the slot owes a regressor's
+    /// coefficient does not depend on its regressors, known or not, so a
+    /// null target and a skipped slot are the same slot (hard rule 9).
+    /// `tmp` is working space.
+    fn keep_unobserved(&mut self, pol: &Polys, z_hat: f64, xf: &mut Vec<f64>, tmp: &mut Vec<f64>) {
+        self.xf_now(pol, None, xf);
+        tmp.clear();
+        tmp.extend(xf.iter().map(|f| -f));
+        for f in xf.iter_mut() {
+            *f = 0.0;
+        }
+        self.keep(pol, z_hat, 0.0, Some(tmp), xf);
     }
 }
 
-/// The buffer's slots: `w` NaN where not observed, `xw` NaN where not
-/// known, `k` a slot.
+/// The buffer's entries, `k` regressors each: a slot (`w` NaN where not
+/// observed, `xw` NaN where not known, `weight` at or above 0); a run of
+/// `n` slots with nothing observed and no regressor known, written once as
+/// `weight = -n` (a clock that skips slots costs one entry, not one a
+/// slot); or a break (`weight = -∞`), where the rows on either side are not
+/// adjacent and the recursion's rings start again from zero, as the
+/// conditional likelihood of separate segments is the sum of theirs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Buffer {
-    pub w: Vec<f64>,
-    pub weight: Vec<f64>,
-    pub xw: Vec<f64>,
+    pub w: VecDeque<f64>,
+    pub weight: VecDeque<f64>,
+    pub xw: VecDeque<f64>,
+}
+
+/// A slot's `(w, weight, xw)` as [`Buffer::slot`] reads it.
+type SlotOf<'a> = (Option<f64>, f64, Option<&'a [f64]>);
+
+/// One slot of a [`Buffer`] as [`Buffer::walk`] hands it: `(w, weight,
+/// xw)`, `w` `None` where not observed or of weight 0 and `xw` `None`
+/// where a regressor is not known; or a break.
+pub(crate) enum Ev<'a> {
+    Slot(Option<f64>, f64, Option<&'a [f64]>),
+    Break,
 }
 
 impl Buffer {
-    fn slots(&self) -> usize {
+    /// The entries held.
+    pub(crate) fn len(&self) -> usize {
         self.w.len()
     }
 
-    fn slot(&self, t: usize, k: usize) -> (Option<f64>, f64, Option<&[f64]>) {
+    /// Every slot in order, a run's one at a time, and each break.
+    pub(crate) fn walk(&self, k: usize, mut f: impl FnMut(Ev<'_>)) {
+        let mut x = Vec::with_capacity(k);
+        let none: &[f64] = &[];
+        for t in 0..self.len() {
+            let wt = self.weight[t];
+            if wt == f64::NEG_INFINITY {
+                f(Ev::Break);
+                continue;
+            }
+            if wt < 0.0 {
+                for _ in 0..(-wt) as usize {
+                    f(Ev::Slot(None, 0.0, (k == 0).then_some(none)));
+                }
+                continue;
+            }
+            if let Some((w, wt, xw)) = self.slot(t, k, &mut x) {
+                f(Ev::Slot(w, wt, xw));
+            }
+        }
+    }
+
+    /// Entry `t` as a slot, `(w, weight, xw)`, its regressors copied into
+    /// `x`; `None` for a run or a break.
+    fn slot<'a>(&self, t: usize, k: usize, x: &'a mut Vec<f64>) -> Option<SlotOf<'a>> {
+        let wt = self.weight[t];
+        if wt < 0.0 {
+            return None;
+        }
         let w = self.w[t];
-        let x = &self.xw[t * k..(t + 1) * k];
-        let xw = (!x.iter().any(|v| v.is_nan())).then_some(x);
-        (
-            (!w.is_nan() && self.weight[t] > 0.0).then_some(w),
-            self.weight[t],
-            xw,
-        )
+        x.clear();
+        x.extend(self.xw.range(t * k..(t + 1) * k));
+        let xw = (!x.iter().any(|v| v.is_nan())).then_some(&x[..]);
+        Some(((!w.is_nan() && wt > 0.0).then_some(w), wt, xw))
+    }
+
+    fn push(&mut self, w: f64, weight: f64, xw: Option<&[f64]>, k: usize) {
+        self.w.push_back(w);
+        self.weight.push_back(weight);
+        match xw {
+            Some(x) => self.xw.extend(x.iter().copied()),
+            None => self.xw.extend((0..k).map(|_| f64::NAN)),
+        }
+    }
+
+    /// A slot with nothing observed and no regressor known: one more slot
+    /// in the run at the end, or a new run.
+    fn push_unseen(&mut self, k: usize) {
+        match self.weight.back_mut() {
+            Some(wt) if *wt < 0.0 && *wt != f64::NEG_INFINITY => *wt -= 1.0,
+            _ => self.push(f64::NAN, -1.0, None, k),
+        }
+    }
+
+    /// A break, unless the buffer is empty or ends in one already.
+    fn push_break(&mut self, k: usize) {
+        if !matches!(self.weight.back(), None | Some(&f64::NEG_INFINITY)) {
+            self.push(f64::NAN, f64::NEG_INFINITY, None, k);
+        }
+    }
+
+    /// The oldest entry out; its weight where it was an observed slot.
+    fn pop_front(&mut self, k: usize) -> Option<f64> {
+        let w = self.w.pop_front()?;
+        let wt = self.weight.pop_front().unwrap_or(0.0);
+        self.xw.drain(..k.min(self.xw.len()));
+        (!w.is_nan() && wt > 0.0).then_some(wt)
     }
 }
 
@@ -637,14 +777,22 @@ pub(crate) fn run(shape: &Shape, buf: &Buffer, par: &[f64], grad: bool) -> Sums 
         h: vec![0.0; n * n],
         rings: Rings::new(shape),
     };
-    for t in 0..buf.slots() {
-        let (w, wt, xw) = buf.slot(t, shape.k);
+    buf.walk(shape.k, |ev| {
+        let Ev::Slot(w, wt, xw) = ev else {
+            // A break: the segment after it starts from the zero
+            // pre-sample, as the stream's first slot does.
+            rings = Rings::new(shape);
+            if grad {
+                sens = Some(Sens::new(shape, &pol));
+            }
+            return;
+        };
         if let Some(sens) = sens.as_mut() {
             let observed = w.is_some() && rings.w_hat(&pol, xw).is_finite();
             sens.step(shape.k, &pol, &rings, observed, xw, &mut psi);
         }
         let pass = rings.pass(shape, &pol, w, xw, &mut xf, &mut unused);
-        let Some(e) = pass.e else { continue };
+        let Some(e) = pass.e else { return };
         out.s += wt * e * e;
         out.w += wt;
         out.w2 += wt * wt;
@@ -656,7 +804,7 @@ pub(crate) fn run(shape: &Shape, buf: &Buffer, par: &[f64], grad: bool) -> Sums 
                 }
             }
         }
-    }
+    });
     out.rings = rings;
     out
 }
@@ -692,8 +840,12 @@ fn transposed_into(j: &[f64], v: &[f64], n: usize, out: &mut Vec<f64>) {
 }
 
 /// The concentrated conditional log-likelihood at the unconstrained `x`,
-/// its gradient and Gauss-Newton matrix in `x`.
-fn objective(shape: &Shape, buf: &Buffer, x: &[f64], grad: bool) -> Eval {
+/// its gradient and Gauss-Newton matrix in `x`. A regressor in `dead` has
+/// no observed value other than 0 in the buffer, so its column of the
+/// information is 0 and its gradient is 0 at any `x`: its diagonal is set
+/// to 1, so a Newton step leaves its coefficient where the start put it,
+/// at 0, and solves for the others.
+fn objective(shape: &Shape, buf: &Buffer, x: &[f64], grad: bool, dead: &[bool]) -> Eval {
     let n = shape.n();
     let (par, jac) = shape.params(x);
     let sums = run(shape, buf, &par, grad);
@@ -714,7 +866,10 @@ fn objective(shape: &Shape, buf: &Buffer, x: &[f64], grad: bool) -> Eval {
     }
     let g: Vec<f64> = sums.g.iter().map(|v| v / sigma2).collect();
     let h: Vec<f64> = sums.h.iter().map(|v| v / sigma2).collect();
-    let (g, h) = (transposed(&jac, &g, n), congruent(&h, &jac, n));
+    let (g, mut h) = (transposed(&jac, &g, n), congruent(&h, &jac, n));
+    for (m, _) in dead.iter().enumerate().filter(|(_, d)| **d) {
+        h[m * n + m] = 1.0;
+    }
     if !g.iter().chain(&h).all(|v| v.is_finite()) {
         return Eval::bad(n);
     }
@@ -731,21 +886,28 @@ pub(crate) struct Accepted {
     pub rings: Rings,
 }
 
-/// The standard deviation of each regressor and of the observed `w` over
-/// the buffer's observed slots with known regressors.
-fn spreads(shape: &Shape, buf: &Buffer) -> (Vec<f64>, f64) {
+/// Over the buffer's observed slots with known regressors: each
+/// regressor's standard deviation, its root mean square, whether every one
+/// of its values is 0 (a regressor that differences to 0, such as a
+/// constant under `d >= 1` or a seasonal dummy of the season under `D >=
+/// 1`), and the standard deviation of the observed `w`.
+fn spreads(shape: &Shape, buf: &Buffer) -> (Vec<f64>, Vec<f64>, Vec<bool>, f64) {
     let k = shape.k;
     let (mut sw, mut m1, mut m2) = (0.0, vec![0.0; k + 1], vec![0.0; k + 1]);
-    for t in 0..buf.slots() {
-        let (Some(w), wt, Some(xw)) = buf.slot(t, k) else {
-            continue;
+    let mut dead = vec![true; k];
+    buf.walk(k, |ev| {
+        let Ev::Slot(Some(w), wt, Some(xw)) = ev else {
+            return;
         };
         sw += wt;
         for (i, v) in xw.iter().chain(std::iter::once(&w)).enumerate() {
             m1[i] += wt * v;
             m2[i] += wt * v * v;
         }
-    }
+        for (d, v) in dead.iter_mut().zip(xw) {
+            *d &= *v == 0.0;
+        }
+    });
     let sd: Vec<f64> = (0..=k)
         .map(|i| {
             if sw > 0.0 {
@@ -756,18 +918,22 @@ fn spreads(shape: &Shape, buf: &Buffer) -> (Vec<f64>, f64) {
             }
         })
         .collect();
-    (sd[..k].to_vec(), sd[k])
+    let rms: Vec<f64> = (0..k)
+        .map(|i| if sw > 0.0 { (m2[i] / sw).sqrt() } else { 0.0 })
+        .collect();
+    (sd[..k].to_vec(), rms, dead, sd[k])
 }
 
 /// The regressors' coefficients by weighted least squares of `w` on `xw`:
-/// the grid's start for them (0 where the normal equations are singular).
-fn ols(shape: &Shape, buf: &Buffer) -> Vec<f64> {
+/// the grid's start for them (0 for a regressor in `dead`, and for all
+/// where the normal equations are singular).
+fn ols(shape: &Shape, buf: &Buffer, dead: &[bool]) -> Vec<f64> {
     let k = shape.k;
     let mut a = vec![0.0; k * k];
     let mut b = vec![0.0; k];
-    for t in 0..buf.slots() {
-        let (Some(w), wt, Some(xw)) = buf.slot(t, k) else {
-            continue;
+    buf.walk(k, |ev| {
+        let Ev::Slot(Some(w), wt, Some(xw)) = ev else {
+            return;
         };
         for i in 0..k {
             b[i] += wt * xw[i] * w;
@@ -775,6 +941,9 @@ fn ols(shape: &Shape, buf: &Buffer) -> Vec<f64> {
                 a[i * k + j] += wt * xw[i] * xw[j];
             }
         }
+    });
+    for (m, _) in dead.iter().enumerate().filter(|(_, d)| **d) {
+        a[m * k + m] = 1.0;
     }
     lu_solve(&a, k, &b).unwrap_or_else(|| vec![0.0; k])
 }
@@ -817,21 +986,65 @@ fn grid(shape: &Shape, beta: &[f64]) -> Vec<Vec<f64>> {
     out
 }
 
+/// Whether parameter `i` is the one coefficient of a polynomial (`p`, `q`,
+/// `P` or `Q` of 1), and whether that polynomial's transform is on; `None`
+/// for a regressor's coefficient or a polynomial of more.
+fn one_coefficient_factor(shape: &Shape, i: usize) -> Option<bool> {
+    let mut at = shape.k;
+    for (len, on) in [
+        (shape.p, shape.stationary),
+        (shape.q, shape.invertible),
+        (shape.sp, shape.stationary),
+        (shape.sq, shape.invertible),
+    ] {
+        if (at..at + len).contains(&i) {
+            return (len == 1).then_some(on);
+        }
+        at += len;
+    }
+    None
+}
+
+/// The likelihood-ratio cut a factor pair must pass to be kept, χ² of two
+/// restrictions at 0.999, `−2 ln 0.001`: the cut `garch`'s start holds its
+/// process to against a constant variance.
+pub(crate) const PAIR_LR_CUT: f64 = 13.815_510_557_964_274;
+
+/// The concentrated log-likelihood the best fit of `shape` reaches on
+/// `buf`, from its own grid: what a pair's likelihood-ratio test compares
+/// with. `None` where no fit is found.
+fn best_loglik(
+    shape: &Shape,
+    buf: &Buffer,
+    units: &[f64],
+    beta: &[f64],
+    dead: &[bool],
+) -> Option<f64> {
+    if shape.n() == 0 {
+        let f = objective(shape, buf, &[], false, dead).f;
+        return f.is_finite().then_some(f);
+    }
+    let obj = |x: &[f64], g: bool| objective(shape, buf, x, g, dead);
+    let id = |x: &[f64]| x.to_vec();
+    maximize(&obj, &id, &grid(shape, beta), units).map(|f| f.f)
+}
+
 /// The start's fit of `buf` and its gate: `Ok` with the accepted start, or
 /// `Err` with the condition it failed. `bound` is the largest standard
 /// error accepted: an ARMA coefficient's as it is, a regressor's
-/// standardized, `sigma2`'s relative to it.
+/// standardized. A regressor whose every observed value is 0 has its
+/// coefficient held at 0 and is not checked: it carries no information.
 pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64) -> Result<Accepted, SarimaWait> {
     let n = shape.n();
-    let (sd_x, sd_w) = spreads(shape, buf);
-    let beta = ols(shape, buf);
+    let (sd_x, rms_x, dead, sd_w) = spreads(shape, buf);
+    let beta = ols(shape, buf, &dead);
     let mut units = vec![1.0; n];
     for m in 0..shape.k {
         if sd_x[m] > 0.0 && sd_w > 0.0 {
             units[m] = sd_w / sd_x[m];
         }
     }
-    let obj = |x: &[f64], g: bool| objective(shape, buf, x, g);
+    let obj = |x: &[f64], g: bool| objective(shape, buf, x, g, &dead);
     let id = |x: &[f64]| x.to_vec();
     let found =
         maximize(&obj, &id, &grid(shape, &beta), &units, None).ok_or(SarimaWait::NotConverged)?;
@@ -852,16 +1065,35 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64) -> Result<Accepted, S
     let sigma2 = sums.s / sums.w;
     // The information per unit weight in the parameters, `sum w psi psi' /
     // W / sigma2`; a parameter's variance at Kish's count of rows is its
-    // inverse's diagonal over that count.
-    let info: Vec<f64> = sums.h.iter().map(|v| v / sums.w / sigma2).collect();
+    // inverse's diagonal over that count. A dead regressor's row and column
+    // are 0: its diagonal set to 1 keeps the others' block exact.
+    let mut info: Vec<f64> = sums.h.iter().map(|v| v / sums.w / sigma2).collect();
+    for (m, _) in dead.iter().enumerate().filter(|(_, d)| **d) {
+        info[m * n + m] = 1.0;
+    }
+    // Only the coefficients the prediction reads are gated: `sigma2` is
+    // concentrated out of the fit and enters neither the prediction nor
+    // the step, so its own standard error is no condition on them (its
+    // relative one, `sqrt((kurt - 1) / n)`, held every start to Kish's count
+    // past `100 (kurt - 1)`, 200 rows at Gaussian tails, and never passed
+    // on a buffer with one wild value).
     let mut se_ok = sigma2.is_finite() && sigma2 > 0.0;
+    let mut near_bound = false;
     for i in 0..n {
+        if i < shape.k && dead[i] {
+            continue;
+        }
         let mut e = vec![0.0; n];
         e[i] = 1.0;
         let col = lu_solve(&info, n, &e);
         let var = col.map_or(f64::INFINITY, |c| c[i] / kish);
+        // A regressor's coefficient in units of the innovations: times its
+        // standard deviation, or where it has none (a constant, at `d = D =
+        // 0`) its root mean square, so a constant's coefficient is checked
+        // too.
         let unit = if i < shape.k {
-            sd_x[i] / sigma2.sqrt()
+            let spread = if sd_x[i] > 0.0 { sd_x[i] } else { rms_x[i] };
+            spread / sigma2.sqrt()
         } else {
             1.0
         };
@@ -869,32 +1101,65 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64) -> Result<Accepted, S
         if !(se.is_finite() && se <= bound) {
             se_ok = false;
         }
-    }
-    // `sigma2`'s relative standard error at Kish's count, `se / sigma2`,
-    // from the fourth moment of the residuals: free of the target's units.
-    let (mut m4, mut w) = (0.0, 0.0);
-    {
-        let pol = Polys::new(shape, &par);
-        let mut rings = Rings::new(shape);
-        let (mut xf, mut psi) = (Vec::new(), Vec::new());
-        for t in 0..buf.slots() {
-            let (wo, wt, xw) = buf.slot(t, shape.k);
-            if let Some(e) = rings.pass(shape, &pol, wo, xw, &mut xf, &mut psi).e {
-                let d = e * e - sigma2;
-                m4 += wt * d * d;
-                w += wt;
-            }
+        // A factor of one coefficient whose transform is on: the standard
+        // error is the curvature at the fit, which is a valid measure of
+        // its uncertainty only where the interval it gives stays inside the
+        // region; near the unit circle the curvature understates it (for an
+        // MA(1), `var(theta) = (1 - theta²)/n` falls under any bound as
+        // `|theta|` nears 1). Where `|par| + 2 se` reaches 1 the start is
+        // withheld as on the bound, since its interval reaches it: a series
+        // with a level and no mean term reads so (an autoregression near 1,
+        // a unit root), and its remedy is the bound's: difference it, or
+        // give it a constant feature.
+        if let Some(on) = one_coefficient_factor(shape, i)
+            && on
+            && par[i].abs() + 2.0 * var.sqrt() >= 1.0
+        {
+            near_bound = true;
         }
     }
-    let rel = (m4 / w / kish).sqrt() / sigma2;
-    if !(se_ok && rel.is_finite() && rel <= bound) {
+    if !se_ok {
         return Err(SarimaWait::NotIdentified);
     }
-    let rm = congruent(
+    if near_bound {
+        return Err(SarimaWait::OnBound);
+    }
+    // A factor pair the rows do not support: non-identification by
+    // cancellation is a ridge, and the curvature at a point of it is not
+    // small everywhere (for ARMA(1,1), `var(phi)` falls under any bound as
+    // `|phi|` nears 1), so the standard errors pass where the fit lands
+    // near the unit circle. Whether the rows support the pair is the
+    // comparison of the two models: the likelihood-ratio statistic of the
+    // fitted orders against the pair removed, at Kish's count of rows.
+    let pairs = [
+        (shape.p > 0 && shape.q > 0).then_some(Shape {
+            p: shape.p.saturating_sub(1),
+            q: shape.q.saturating_sub(1),
+            ..*shape
+        }),
+        (shape.sp > 0 && shape.sq > 0).then_some(Shape {
+            sp: shape.sp.saturating_sub(1),
+            sq: shape.sq.saturating_sub(1),
+            ..*shape
+        }),
+    ];
+    for reduced in pairs.into_iter().flatten() {
+        let mut units_r = units[..shape.k].to_vec();
+        units_r.resize(reduced.n(), 1.0);
+        let lr = best_loglik(&reduced, buf, &units_r, &beta, &dead)
+            .map_or(f64::INFINITY, |f0| 2.0 * (found.f - f0) * scale);
+        if lr.is_nan() || lr < PAIR_LR_CUT {
+            return Err(SarimaWait::NotIdentified);
+        }
+    }
+    let mut rm = congruent(
         &sums.h.iter().map(|v| v / sums.w).collect::<Vec<_>>(),
         &jac,
         n,
     );
+    for (m, _) in dead.iter().enumerate().filter(|(_, d)| **d) {
+        rm[m * n + m] = 1.0;
+    }
     Ok(Accepted {
         x,
         sigma2,
@@ -1052,6 +1317,11 @@ pub(crate) struct Est {
     pub next_try: f64,
     pub wait: SarimaWait,
     pub run: Option<Run>,
+    /// Observed slots buffered since the last fit was tried: with the
+    /// buffer at its cap, where Kish's count no longer grows, a fit is tried
+    /// again once the buffer has turned over by the retry's growth.
+    #[serde(default)]
+    pub since: u64,
 }
 
 impl Est {
@@ -1063,6 +1333,7 @@ impl Est {
             next_try: 0.0,
             wait: SarimaWait::Filling,
             run: None,
+            since: 0,
         }
     }
 
@@ -1075,8 +1346,23 @@ impl Est {
         }
     }
 
-    /// A slot into the buffer; then, past the structural minimum `floor`
-    /// and the retry's count, the start's fit and its gate at `bound`.
+    /// A break: the rows on either side are not adjacent. A started run
+    /// keeps its parameters, `R`, `V` and `sigma2` (they describe the
+    /// process, not the adjacency) and its rings go back to zero, the
+    /// pre-sample the conditional recursion starts from; a buffer marks the
+    /// break, where the start's likelihood starts its rings again.
+    pub(crate) fn brk(&mut self, shape: &Shape) {
+        match self.run.as_mut() {
+            Some(run) => run.rings = Rings::new(shape),
+            None => self.buf.push_break(shape.k),
+        }
+    }
+
+    /// A slot into the buffer, the oldest entries dropped past `cap`
+    /// entries (a window of the newest slots is still a conditional
+    /// likelihood); then, past the structural minimum `floor` and the
+    /// retry's count, the start's fit and its gate at `bound`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn buffer(
         &mut self,
         shape: &Shape,
@@ -1085,15 +1371,20 @@ impl Est {
         xw: Option<&[f64]>,
         floor: f64,
         bound: f64,
+        cap: usize,
     ) {
-        let seen = w.filter(|_| weight > 0.0 && (shape.k == 0 || xw.is_some()));
-        self.buf.w.push(seen.unwrap_or(f64::NAN));
-        self.buf
-            .weight
-            .push(if seen.is_some() { weight } else { 0.0 });
-        match xw {
-            Some(x) => self.buf.xw.extend_from_slice(x),
-            None => self.buf.xw.extend((0..shape.k).map(|_| f64::NAN)),
+        let k = shape.k;
+        let seen = w.filter(|_| weight > 0.0 && (k == 0 || xw.is_some()));
+        match seen {
+            Some(v) => self.buf.push(v, weight, xw, k),
+            None if k == 0 || xw.is_none() => self.buf.push_unseen(k),
+            None => self.buf.push(f64::NAN, 0.0, xw, k),
+        }
+        while self.buf.len() > cap {
+            if let Some(wt) = self.buf.pop_front(k) {
+                self.sw = (self.sw - wt).max(0.0);
+                self.sw2 = (self.sw2 - wt * wt).max(0.0);
+            }
         }
         if self.wait == SarimaWait::Filling {
             self.wait = SarimaWait::Buffering;
@@ -1103,10 +1394,14 @@ impl Est {
         }
         self.sw += weight;
         self.sw2 += weight * weight;
+        self.since += 1;
         let kish = self.kish();
-        if !(kish > floor && kish >= self.next_try) {
+        let turned =
+            self.buf.len() >= cap && (self.since as f64) >= (RETRY_GROWTH - 1.0) * cap as f64;
+        if !(kish > floor && (kish >= self.next_try || turned)) {
             return;
         }
+        self.since = 0;
         match fit(shape, &self.buf, bound) {
             Ok(a) => {
                 self.run = Some(Run::of(a));

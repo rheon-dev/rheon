@@ -62,7 +62,12 @@ impl Spec {
             // A bounded fit reads the unbounded fit's, which bounds its own
             // (review 584, M10-7).
             ModelKind::EwRidge { .. } => true,
-            ModelKind::Rls { .. } | ModelKind::Lasso { .. } => true,
+            // `ar` and `vector_ar` fit by `ewridge` and read its statistic,
+            // at the chosen order under `select`.
+            ModelKind::Rls { .. }
+            | ModelKind::Lasso { .. }
+            | ModelKind::Ar { .. }
+            | ModelKind::VectorAr(_) => true,
             ModelKind::Kalman { .. } => self.kalman_is_gaussian_identity(),
             _ => false,
         }
@@ -173,6 +178,11 @@ impl Spec {
                 "its regressors' coefficients are estimated with its lag polynomials by \
                  recursive prediction error, which has no least-squares leverage of one row"
             }
+            ModelKind::Ar { .. } | ModelKind::VectorAr(_) => {
+                "a row's design is its own lags from the model's ring as well as its features, \
+                 and one row's leverage over that design is not read; max_error_inflation \
+                 gates its predictions on the fit's own statistic"
+            }
             _ => "it fits no coefficients of features to read one row's leverage from",
         }
     }
@@ -185,10 +195,9 @@ impl Spec {
     pub fn has_se_coef(&self) -> bool {
         match self.model {
             ModelKind::EwRidge { .. } => !self.ewridge_has_bounds(),
-            ModelKind::Rls { .. }
-            | ModelKind::Kalman { .. }
-            | ModelKind::Ar { .. }
-            | ModelKind::VectorAr(_) => true,
+            ModelKind::Rls { .. } | ModelKind::Kalman { .. } | ModelKind::Ar { .. } => true,
+            // statsmodels' `bse` is least squares': not under a ridge.
+            ModelKind::VectorAr(ref v) => v.ridge.unwrap_or(0.0) == 0.0,
             _ => false,
         }
     }

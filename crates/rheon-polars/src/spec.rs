@@ -2267,6 +2267,13 @@ pub enum ModelKind {
         /// Default 256 KB, at most 64 MiB.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
+        /// Each target's parameters, statsmodels' flat vector
+        /// (`SARIMAX(...).param_names`' order: the features' coefficients,
+        /// `ar`, `ma`, `ar.S`, `ma.S`, `sigma2`): given, the model filters
+        /// at them by the exact Kalman filter from the stationary start and
+        /// estimates nothing; absent, they are estimated.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        params: Option<Vec<Vec<f64>>>,
     },
     /// A Gaussian mixture by exponentially weighted online EM
     /// (`rheon_core::Gmm`), started from batch EM on a bounded buffer once
@@ -3443,9 +3450,10 @@ impl Spec {
             // lagged pair, no spread to standardize by, an unbiased form's
             // denominator that keeps no digit -- not by a count of rows.
             ModelKind::EwmMoments { .. } => 0.0,
-            // The fit's definiteness is the gate (`rheon_core::Ar`): a
-            // target predicts once its lags and features span every
-            // direction, which no count of rows says.
+            // The fit's definiteness and the noise gate are the gates
+            // (`rheon_core::Ar`): a target predicts once its lags and
+            // features span every direction and its estimation variance is
+            // no larger than the noise, which no count of rows says.
             ModelKind::Ar { .. } | ModelKind::VectorAr(_) => 0.0,
             // A power is defined from the first row; nothing to wait for.
             ModelKind::Spectral(_) => 0.0,
@@ -3504,14 +3512,19 @@ impl Spec {
 
     /// The noise gate: on `ewridge`, `sqrt(2)` unless set -- the estimation
     /// variance no larger than the noise (§2), the gate that replaced its
-    /// `k + 1` floor -- and on every other model off, infinite, unless set:
-    /// those keep their `min_weight` defaults, and no default moves
-    /// (docs/PLAN.md task 116, D8).
+    /// `k + 1` floor -- and so on `ar` and `vector_ar`, whose fits are
+    /// `ewridge`'s and whose only other guard on the early rows is that the
+    /// fit is unique (PLAN 584, M12-5 and M13-14: a 3-row `ar` with three
+    /// coefficients predicted at an rmse of 242 against a noise of 1); on
+    /// every other model off, infinite, unless set: those keep their
+    /// `min_weight` defaults, and no default moves (docs/PLAN.md task 116,
+    /// D8).
     pub fn max_error_inflation_or_default(&self) -> f64 {
-        let default = if matches!(self.model, ModelKind::EwRidge { .. }) {
-            2f64.sqrt()
-        } else {
-            f64::INFINITY
+        let default = match self.model {
+            ModelKind::EwRidge { .. } | ModelKind::Ar { .. } | ModelKind::VectorAr(_) => {
+                2f64.sqrt()
+            }
+            _ => f64::INFINITY,
         };
         self.max_error_inflation.map_or(default, |v| v.0)
     }
@@ -4034,7 +4047,16 @@ impl Spec {
                     }
                 } else {
                     let bytes = rheon_core::Hawkes::state_bytes(nodes, u, *window_events);
-                    if bytes > cap {
+                    if bytes > cap && window_events.is_none() {
+                        // No window: the running sums alone, sized by the
+                        // targets and the decays.
+                        no.refuse(format!(
+                            "spec {name:?}: hawkes would hold {bytes} bytes in each group, past \
+                             max_state_bytes of {cap}: its running sums grow with the square of \
+                             its {nodes} targets and with its {u} decays. Give fewer targets or \
+                             decays, or raise max_state_bytes."
+                        ));
+                    } else if bytes > cap {
                         // One row of the window: its clock, weight, marks
                         // and excitation sums, 8 bytes each.
                         no.refuse(format!(
@@ -4435,7 +4457,8 @@ impl Spec {
             if !self.has_error_inflation() {
                 no.refuse(format!(
                     "spec {name:?}: max_error_inflation needs a model that tracks how uncertain \
-                     each prediction is, as ewridge, rls, kalman and lasso do, but {} does not: \
+                     each prediction is, as ewridge, rls, kalman, lasso, ar and vector_ar do, \
+                     but {} does not: \
                      {}. Leave out max_error_inflation, and use min_weight to withhold the first \
                      predictions.",
                     self.model.kind_name(),
@@ -4472,6 +4495,11 @@ impl Spec {
                 ModelKind::Sarima { .. } => {
                     "its recursion keeps its parameters' information in the coordinates it \
                      steps in, not their covariance in the reported ones"
+                }
+                ModelKind::VectorAr(_) => {
+                    "under a ridge its residuals' co-moment is the penalized objective and its \
+                     inverse Gram is not the ridge estimator's covariance, so statsmodels' \
+                     least-squares standard errors do not hold for it; set ridge to 0"
                 }
                 _ => "it keeps no covariance of its coefficients",
             };

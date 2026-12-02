@@ -106,7 +106,7 @@ def dependence(
     ``weight``, are in :mod:`rheon.spec`. ``half_life`` or ``lam`` decays the
     mutual-information tables; unset, every row counts alike (or inside the
     window, when ``window_rows`` or ``window_size`` is set). Finite decay is
-    mutually exclusive with windows, with ``"mi_mm"``, and with rank measures.
+    mutually exclusive with windows and with rank measures.
     A row of weight 0 counts in no clock, no window, and no warm-up; a row
     whose target is null adds nothing to that target's pairs.
 
@@ -116,14 +116,24 @@ def dependence(
         Columns paired with every column of ``targets``.
     ``measures``
         Non-empty subset of ``"mi"`` (plug-in binned mutual information in
-        nats), ``"mi_mm"`` (Miller-Madow bias-corrected MI, unit weights and
-        no decay), ``"spearman"`` (windowed Spearman rank correlation),
+        nats), ``"mi_mm"`` (Miller-Madow bias-corrected MI: its term
+        ``(B_xy - B_x - B_y + 1) / (2 N_e)`` reads Kish's size of the weights,
+        ``N_e = (Σw)² / Σw²``, decayed or inside the window, the row count at
+        unit weights without decay), ``"spearman"`` (windowed Spearman rank correlation),
         ``"kendall"`` (windowed Kendall's tau-b), and ``"xi"`` (windowed
         Chatterjee's xi). Unset defaults to ``["mi"]``.
     ``bins``, ``target_bins``
         Number of bins for each feature and each target when ``"mi"`` or
-        ``"mi_mm"`` is active (from 2 to 256). Unset, ``bins`` defaults to 16
-        and ``target_bins`` defaults to ``bins``. Refused beside ``bin_edges``
+        ``"mi_mm"`` is active (from 2 to 65,534). Unset, ``bins`` fits the
+        sample the table is read from where its size ``N`` is known when the
+        spec is built (``window_rows``, or ``(1 + lam) / (1 - lam)`` rows for
+        a decay on the row clock): the largest ``B`` up to 16 with ``5 B² <=
+        N``, five rows a joint cell, so 7 at a window of 300 rows and 5 at a
+        half-life of 50. Plug-in MI is biased up by about ``(B - 1)² / (2 N)``:
+        at 16 bins a half-life of 50 read 0.67 nats on independent columns,
+        where a correlation of 0.7 has 0.34. Elsewhere (all history, or a
+        window or a decay on a clock column) 16. ``target_bins`` defaults to
+        ``bins``. Refused beside ``bin_edges``
         or ``target_bin_edges``, or when neither MI measure is active.
     ``bin_rule``
         How interior bin edges are learned from the warm-up sample:
@@ -185,13 +195,20 @@ def dependence(
         target: ``mi_<f>_<t>``, ``mi_mm_<f>_<t>``, ``spearman_<f>_<t>``,
         ``kendall_<f>_<t>``, ``xi_<f>_<t>``. Null while MI edges are still
         warming up, before enough observations exist, when a column is constant
-        in the window, or when ``mi_mm`` sees any non-unit positive weight.
+        in the window (for MI, a column whose warm-up placed no bin edge, being
+        null or constant on its rows, reads null for good rather than an MI of
+        0; and a column whose weight in the table sits in one bin, as a
+        drifting column's does once its values leave the learned edges, reads
+        null while it does). The rank
+        measures count rows and do not read the ``weight`` column, while
+        ``weight_sum`` and the gate beside them sum it.
     ``weight_sum``
         Accumulated positive weight across learned rows (decayed, or inside the
         window) before the row.
     ``settled_frac``, ``withheld_reason``
         As every model reports them (:mod:`rheon.spec`); ``withheld_reason`` is
-        ``"below_warm_rows"`` while MI bin edges are still warming up.
+        ``"below_warm_rows"`` while MI bin edges are still warming up: MI's
+        reason, which can stand beside rank measures already reported.
 
     The same pairs can be read at any time as a tidy table with
     :meth:`rheon.polars.ModelBank.dependence`.
@@ -221,12 +238,20 @@ def dependence(
         xi     = 1 - n * sum |r_{i+1} - r_i| / (2 * sum l_i * (n - l_i))
 
     ``MI`` is computed in nats from the ratio form with ``libm::log``, clamped
-    at 0 against rounding noise; ``MI_MM`` subtracts the Miller-Madow
-    finite-sample bias correction (matching ``sklearn.metrics.mutual_info_score``
-    on the same discretized bins). ``tau_b`` is maintained incrementally in
-    ``O(W)`` per row per pair; ``rho`` and ``xi`` match ``scipy.stats.spearmanr``
-    and ``scipy.stats.chatterjeexi`` (with ties in ``x`` broken deterministically
-    by arrival order, oldest first).
+    at 0 against rounding noise, and matches
+    ``sklearn.metrics.mutual_info_score`` on the same discretized bins;
+    ``MI_MM`` subtracts the Miller-Madow finite-sample bias correction.
+    ``tau_b`` is maintained incrementally in ``O(W)`` per row per pair, and
+    under ``window_size`` the window is trimmed at the row's stamp before it
+    is read, so the read is the counters as they stand. ``rho`` matches
+    ``scipy.stats.spearmanr``. ``xi`` is ``scipy.stats.chatterjeexi``'s
+    estimator averaged over its random tie breaks in ``x``, exactly: inside
+    a tie group of ``m`` rows the numerator's expectation is ``(2/m)
+    Σ_{a<b} |r_a - r_b|``, and between consecutive groups the mean of
+    ``|r_a - r_b|`` over their cross pairs, from sorted ranks and prefix
+    sums. Breaking ties by arrival order, which a stream makes time order,
+    read a serially dependent target as dependence on any tied feature
+    (0.89 for a random walk against a constant).
 
     .. rubric:: Example
 

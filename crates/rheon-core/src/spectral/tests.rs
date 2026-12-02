@@ -805,3 +805,68 @@ fn power_at_the_input_bound_scales_before_squaring_and_never_emits_inf() {
         );
     }
 }
+
+/// PLAN 584 M13-2. The window's edge is decided on the rows' exact stamps,
+/// not the summed clock: rows 0.1 apart under a window of 10 hold exactly
+/// 100 rows under `closed = "right"` and 101 under `"both"` on every row
+/// once full (weight at unit weights, no decay), where the summed doubles
+/// held 101 (or 100) on a third to two thirds of the rows.
+#[test]
+fn the_window_edge_is_the_stamps() {
+    for (closed, want) in [
+        (crate::WindowClosed::Right, 100.0),
+        (crate::WindowClosed::Both, 101.0),
+    ] {
+        let mut m = windowed(
+            vec![0.25],
+            f64::INFINITY,
+            10.0,
+            SpectralMethod::Dft,
+            SpectralScaling::Density,
+        );
+        m.set_window_closed(closed);
+        for i in 0..2000i64 {
+            m.stamp_next(crate::Stamp::Ns(i128::from(i) * 100_000_000));
+            let s = m.step(
+                &[],
+                &[Some((i % 7) as f64)],
+                if i == 0 { 0.0 } else { 0.1 },
+                1.0,
+            );
+            let _ = s;
+            if i >= 200 {
+                assert_eq!(m.n_eff(), want, "{closed:?} row {i}");
+            }
+        }
+    }
+}
+
+/// PLAN 584 M13-12. Lomb-Scargle's "the target has no spread" guard is
+/// relative to the target's raw sum: a constant that is not a dyadic number,
+/// under decay, leaves the subtraction's rounding and reports no power on
+/// any row, where `yy > 0` reported one on most rows by chance.
+#[test]
+fn lomb_scargle_withholds_a_constant_that_is_not_dyadic() {
+    for h in [f64::INFINITY, 50.0] {
+        let mut m = Spectral::new(SpectralCfg {
+            method: SpectralMethod::LombScargle,
+            detrend: true,
+            ..cfg(vec![0.1, 0.23], Decay::Halflife(h))
+        })
+        .unwrap();
+        let mut s = 3;
+        for i in 0..2000 {
+            let st = m.step(
+                &[],
+                &[Some(0.1)],
+                if i == 0 { 0.0 } else { 0.5 + lcg(&mut s) },
+                1.0,
+            );
+            assert!(
+                st.pred.iter().all(|p| p.is_nan()),
+                "half-life {h}, row {i}: {:?}",
+                st.pred
+            );
+        }
+    }
+}

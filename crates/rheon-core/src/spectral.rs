@@ -427,6 +427,15 @@ struct Block {
     /// The clock of its first row, its origin, and of its last.
     origin: f64,
     last: f64,
+    /// Its first row's stamp, its decayed clock held exactly: what the
+    /// window's edge is decided on, as the ring beside it decides its own
+    /// ([`crate::WindowClosed::has_left`]). The summed clock is not exact:
+    /// a thousand steps of 0.1 s pass 100 s by an ulp, so a row exactly one
+    /// window old fell outside the window on some rows and inside on
+    /// others. `None` in a block made before it was kept, which goes on
+    /// with the summed clock.
+    #[serde(default)]
+    stamp: Option<crate::Stamp>,
     rows: usize,
     /// The shared weight of its rows, and each target's sums.
     w: f64,
@@ -435,7 +444,7 @@ struct Block {
 
 impl Block {
     fn bytes(&self) -> usize {
-        8 * (4 + self.sums.iter().map(Sums::len).sum::<usize>())
+        8 * (6 + self.sums.iter().map(Sums::len).sum::<usize>())
     }
 }
 
@@ -538,7 +547,11 @@ impl Spectral {
         }
         let det = cc * ss - cs * cs;
         let scale = 0.25 * (cc + ss) * (cc + ss);
-        if !(det > Self::SPREAD * scale && yy > 0.0) {
+        // The target's own spread about its mean, held against the
+        // rounding the subtraction `S − B²/A` leaves of its raw sum `S`: a
+        // constant that is not a dyadic number leaves a few `ε·S`, positive
+        // or not by chance, and a power read from it is noise.
+        if !(det > Self::SPREAD * scale && yy > Self::SPREAD * s.s.abs()) {
             return None;
         }
         let explained = (ss * yc * yc - 2.0 * cs * yc * ys + cc * ys * ys) / det;
@@ -798,6 +811,7 @@ impl Spectral {
         let win = self.win.as_mut().expect("a window");
         let bytes = block_bytes(cfg);
         let begin = win.blocks.is_empty() || win.ring.takes_next(win.clock, d_clock);
+        let now = win.ring.next_at(win.clock, d_clock).stamp;
         win.ring.learn(&mut win.clock, d_clock, || BlockMark(bytes));
         let tau = win.clock;
         if win.total.len() != cfg.n_targets {
@@ -820,6 +834,7 @@ impl Spectral {
             win.blocks.push_back(Block {
                 origin: tau,
                 last: tau,
+                stamp: Some(now),
                 rows: 0,
                 w: 0.0,
                 sums: (0..cfg.n_targets).map(|_| Sums::new(nf, ls)).collect(),
@@ -871,11 +886,16 @@ impl Spectral {
         }
         // A block leaves whole once its first row has left: taken out of
         // the total, decayed once and turned once as it went in.
+        let closed = if win.closed_both {
+            crate::WindowClosed::Both
+        } else {
+            crate::WindowClosed::Right
+        };
         while win.blocks.len() > 1
-            && win
-                .blocks
-                .front()
-                .is_some_and(|b| left(win.closed_both, tau - b.origin, width))
+            && win.blocks.front().is_some_and(|b| match b.stamp {
+                Some(st) => closed.has_left(now, st, width),
+                None => left(win.closed_both, tau - b.origin, width),
+            })
         {
             let b = win.blocks.pop_front().expect("a block");
             let g = cfg.decay.factor(tau - b.last);
@@ -902,8 +922,9 @@ impl Spectral {
     }
 
     /// Hold the blocks to the budget: past a thinning one, adjacent closed
-    /// blocks merge in pairs, the younger turned once to the older's
-    /// origin, and the cadence doubles; past a refusing one, the overrun
+    /// blocks merge in pairs from the newest back, the younger turned once
+    /// to the older's origin, an odd oldest one dropped, and the cadence
+    /// doubles; past a refusing one, the overrun
     /// is recorded and the open block takes every row after it. Whether
     /// any merged.
     fn enforce(win: &mut SpectralWindow, cfg: &SpectralCfg) -> bool {
@@ -922,13 +943,18 @@ impl Spectral {
             crate::WindowBudget::Refuse(_) => {}
             crate::WindowBudget::Thin(_) => {
                 while bytes(win) as f64 > limit && win.blocks.len() > 2 {
+                    // Paired from the newest closed block back, as the
+                    // ring keeps its newest snapshot and every second one
+                    // before it: with an odd count the oldest block's start
+                    // is the one not kept, so its rows leave (the total is
+                    // written afresh after).
                     let open = win.blocks.pop_back().expect("a block");
                     let mut merged = std::collections::VecDeque::new();
-                    while let Some(mut a) = win.blocks.pop_front() {
-                        if let Some(b) = win.blocks.pop_front() {
+                    while let Some(b) = win.blocks.pop_back() {
+                        if let Some(mut a) = win.blocks.pop_back() {
                             merge(&mut a, &b, cfg);
+                            merged.push_front(a);
                         }
-                        merged.push_back(a);
                     }
                     merged.push_back(open);
                     win.blocks = merged;
@@ -1014,7 +1040,7 @@ impl crate::Pack for BlockMark {
 fn block_bytes(cfg: &SpectralCfg) -> usize {
     let f = cfg.frequencies.len();
     let fv = if cfg.lomb_scargle() { f } else { 0 };
-    8 * (4 + cfg.n_targets * (4 * f + 2 * fv + 4))
+    8 * (6 + cfg.n_targets * (4 * f + 2 * fv + 4))
 }
 
 fn left(both: bool, age: f64, width: f64) -> bool {
@@ -1218,11 +1244,15 @@ impl OnlineModel for Spectral {
                         .all(|s| s.x.len() == f && s.u.len() == f && s.v.len() == fv)
                     && m.win.is_some() == m.cfg.window.is_some()
                     && m.win.as_ref().is_none_or(|w| {
+                        // Each of `x`, `u` and `v` by its own length, as the
+                        // live sums are: a block's summed length passed with
+                        // `x` of `2F` and `u` empty, which a read indexes.
+                        let each = |s: &Sums| s.x.len() == f && s.u.len() == f && s.v.len() == fv;
                         (w.total.is_empty() || w.total.len() == m.cfg.n_targets)
-                            && w.total.iter().all(|s| s.len() == per)
+                            && w.total.iter().all(|s| s.len() == per && each(s))
                             && w.blocks.iter().all(|b| {
                                 b.sums.len() == m.cfg.n_targets
-                                    && b.sums.iter().all(|s| s.len() == per)
+                                    && b.sums.iter().all(|s| s.len() == per && each(s))
                             })
                     });
                 if !shaped {

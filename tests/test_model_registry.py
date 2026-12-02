@@ -368,10 +368,13 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
     "lasso": {"max_error_inflation"},
     "huber": {"support_coef", "emit_robust_se"},
     "quantile": {"support_coef"},
-    # Its fits are ewridge's: their standard errors, no more.
-    "ar": {"emit_se_coef"},
-    # statsmodels' standard errors of its least squares, no more.
-    "vector_ar": {"emit_se_coef"},
+    # Its fits are ewridge's: their standard errors and their noise gate,
+    # `sqrt(1 + edf / n_kish)` at the order it predicts from (no one row's
+    # leverage: a row's design is partly the model's own lags).
+    "ar": {"emit_se_coef", "max_error_inflation"},
+    # statsmodels' standard errors of its least squares and the noise gate
+    # over them.
+    "vector_ar": {"emit_se_coef", "max_error_inflation"},
     **{
         name: set()
         for name in (

@@ -26,8 +26,27 @@ pub struct Held {
     pub(crate) phase: Vec<u32>,
 }
 
-/// The bytes one held row takes: four doubles and a phase.
-const HELD_ROW_BYTES: u64 = 4 * 8 + 4;
+/// The bytes one held row takes as msgpack writes it: four doubles at 9
+/// bytes and a phase at up to 5.
+const HELD_ROW_BYTES: u64 = 4 * 9 + 5;
+
+/// The bytes the field names of a state take beside its numbers, which the
+/// file writes as a map: the config's and the model's, measured at under
+/// 1.5 KB.
+const NAMES: u64 = 2048;
+
+impl Held {
+    /// A hold sized for `rows`, so it never grows past them by doubling.
+    fn with_capacity(rows: usize) -> Self {
+        Self {
+            y: Vec::with_capacity(rows),
+            w: Vec::with_capacity(rows),
+            step: Vec::with_capacity(rows),
+            at: Vec::with_capacity(rows),
+            phase: Vec::with_capacity(rows),
+        }
+    }
+}
 
 /// `0.5^(s/h)`, the decay over `s` clock units at half-life `h`; an
 /// infinite half-life forgets nothing. The helper `holt` has always used.
@@ -41,11 +60,56 @@ fn decay(s: f64, h: f64) -> f64 {
 
 /// The gain of a weighted mean whose held weight is the one a stream of
 /// unit rows at this step saturates at, `1/(1 − λ)`: `w·a/(λ + w·a)`,
-/// `a = 1 − λ`. At `w = 1` it is `a` to the bit.
+/// `a = 1 − λ`. At `w = 1` it is `a` to the bit. `1 − λ` keeps a relative
+/// error of about `ε / (1 − λ)`: `2.5e-6` of a gain of `7e-12` at a step
+/// of `1e-11` half-lives, where the gain moves nothing a reader sees.
 fn fixed_gain(lam: f64, w: f64) -> f64 {
     let a = 1.0 - lam;
     let wa = w * a;
     wa / (lam + wa)
+}
+
+/// The gain of a weighted mean of the observations, `w / (λ·W + w)`, and
+/// the weight it then holds, `λ·W + w`, from the weight `held` it held
+/// before the step (`W`, decayed by `λ` over the step): a seasonal value's.
+/// A known or fitted start is a state whose weight is saturated, not a
+/// different estimator: a phase's weight not yet set (NaN) starts at its
+/// first visit, a season after the start, at the saturation of one unit
+/// row a visit, `1/(1 − λ)` (infinite where `λ` is 1, which then never
+/// moves). So one unit row a visit reads the fixed gain `1 − λ` (to the
+/// bit: at that saturation and `w = 1` the fixed gain is taken and the
+/// weight stays), and rows that share a bucket each count, as in the warm
+/// form, where a gain read from the elapsed clock alone gave all but the
+/// first of them nothing: `√r` times the error at `r` rows a bucket. The
+/// level and the trend read the same gain ([`cadence_gain`]).
+fn mean_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
+    let sat = 1.0 / (1.0 - lam);
+    let held = if held.is_nan() { sat } else { held };
+    if w == 1.0 && held.to_bits() == sat.to_bits() {
+        return (fixed_gain(lam, w), held);
+    }
+    let next = lam * held + w;
+    if next.is_nan() || next <= 0.0 || next.is_infinite() {
+        return (if next.is_infinite() { 0.0 } else { 1.0 }, next);
+    }
+    (w / next, next)
+}
+
+/// The level's and the trend's gain under a fixed form: [`mean_gain`], the
+/// held weight saturated at the stream's own cadence, `1/(1 − λ)` at the
+/// first learned step, where a phase's is at a visit a season. So a stream
+/// of unit rows at one step reads the fixed gain `1 − λ` to the bit
+/// (statsmodels' recursion), and a row that shares the last one's clock,
+/// one after a gap or one of another weight is an observation of a weighted
+/// mean, as in the warm form: a gain read from the step alone gave a row at
+/// the last one's clock exactly nothing. A first step of no clock (or an
+/// infinite half-life) sets no cadence: the fixed gain, 0, and the weight
+/// stays unset.
+fn cadence_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
+    if held.is_nan() && lam >= 1.0 {
+        return (fixed_gain(lam, w), held);
+    }
+    mean_gain(lam, w, held)
 }
 
 impl HoltCfg {
@@ -87,10 +151,12 @@ impl HoltCfg {
         5.max(min_obs.div_ceil(m)) * m
     }
 
-    /// The bytes the state holds at most, the heuristic start's rows
-    /// included: per target, the level's, the trend's and the line fit's
-    /// ten doubles and a flag, the `m` seasonal values and their clocks, and
-    /// the held rows.
+    /// The bytes the state holds at most as msgpack writes it, the
+    /// heuristic start's rows included: per target, the level's, the
+    /// trend's and the line fit's ten doubles and a flag, the `m` seasonal
+    /// values with their clocks and weights, and the held rows; and the
+    /// field names. The held rows' vectors are sized at the start's rows,
+    /// so memory does not pass it by a vector's doubling either.
     pub fn state_bytes(&self) -> u64 {
         let m = if self.season == HoltSeason::None {
             0
@@ -102,8 +168,8 @@ impl HoltCfg {
         } else {
             0
         };
-        let per_target = 10 * 8 + 1 + 16 * m + held;
-        64 + (self.n_targets as u64).saturating_mul(per_target)
+        let per_target = 10 * 9 + 1 + 27 * m + held;
+        NAMES + (self.n_targets as u64).saturating_mul(per_target)
     }
 
     fn cap(&self) -> u64 {
@@ -325,6 +391,12 @@ impl Holt {
         } else {
             Vec::new()
         };
+        // Each phase's weight is set at its first visit, saturated at a
+        // visit a season (`mean_gain`).
+        self.season_w = self.season_at.clone();
+        // The level's and the trend's are set at the first learned step
+        // (`cadence_gain`).
+        self.gain_w = vec![[f64::NAN; 2]; n];
         // The initial states stand one step before the first row.
         self.since = vec![self.cfg.first_step(); n];
         // The line fit is the warm start's; a fixed form keeps none.
@@ -342,7 +414,10 @@ impl Holt {
                 }
                 self.seen = vec![true; n];
             }
-            HoltStart::Heuristic => self.held = vec![Held::default(); n],
+            HoltStart::Heuristic => {
+                let rows = self.cfg.start_rows();
+                self.held = (0..n).map(|_| Held::with_capacity(rows)).collect();
+            }
             HoltStart::Warm => {}
         }
         self
@@ -354,7 +429,11 @@ impl Holt {
     pub(super) fn fixed_shape_ok(&self) -> bool {
         let n = self.cfg.n_targets;
         if !self.cfg.fixed() {
-            return self.season.is_empty() && self.season_at.is_empty() && self.held.is_empty();
+            return self.season.is_empty()
+                && self.season_at.is_empty()
+                && self.season_w.is_empty()
+                && self.gain_w.is_empty()
+                && self.held.is_empty();
         }
         let m = self.cfg.season_periods;
         let grid = |v: &Vec<Vec<f64>>| {
@@ -372,10 +451,35 @@ impl Holt {
                 && k < self.cfg.start_rows()
                 && h.phase.iter().all(|&p| (p as usize) < m.max(1))
         });
+        // A target not yet seen under the heuristic start is read from its
+        // hold: one a target wherever any is unseen.
+        let holds = self.cfg.start != HoltStart::Heuristic
+            || self.seen.iter().all(|s| *s)
+            || self.held.len() == n;
         grid(&self.season)
             && grid(&self.season_at)
+            && grid(&self.season_w)
             && (self.held.is_empty() || self.held.len() == n)
+            && holds
             && held_ok
+            && self.w_level.len() == n
+            && self.w_trend.len() == n
+            && self.gain_w.len() == n
+            && self.gain_w.iter().flatten().all(|w| w.is_nan() || *w > 0.0)
+    }
+
+    /// Each hold's vectors sized at the start's rows, as a new one is, so a
+    /// loaded state's do not grow by doubling past them.
+    pub(super) fn reserve_held(&mut self) {
+        let rows = self.cfg.start_rows();
+        for h in &mut self.held {
+            let more = rows.saturating_sub(h.y.len());
+            h.y.reserve_exact(more);
+            h.w.reserve_exact(more);
+            h.step.reserve_exact(more);
+            h.at.reserve_exact(more);
+            h.phase.reserve_exact(more);
+        }
     }
 
     /// Whether a target's heuristic start still holds rows, and so reports
@@ -443,16 +547,36 @@ impl Holt {
         }
     }
 
+    /// The phase anchor of a clock column of `c`'s kind: the epoch, or on a
+    /// temporal clock whose period is a whole number of weeks, Monday
+    /// 1970-01-05.
+    fn anchor(&self, c: ClockValue) -> ClockValue {
+        const WEEK: f64 = 7.0 * 86_400.0;
+        let weeks = self.cfg.span() / WEEK;
+        match c {
+            ClockValue::Ns(_) if weeks.fract() == 0.0 && weeks >= 1.0 => {
+                ClockValue::Ns(4 * 86_400 * 1_000_000_000)
+            }
+            ClockValue::Ns(_) => ClockValue::Ns(0),
+            ClockValue::I64(_) => ClockValue::I64(0),
+            _ => ClockValue::F64(0.0),
+        }
+    }
+
     /// `φ_s = Σ_{i=1..s} φ^i = φ·(1 − φ^s)/(1 − φ)`, the steps of trend a
-    /// damped trend adds over `s` clock units; `s` undamped. At `s = 1` it
-    /// is `φ` to the bit: both factors are the same call.
-    fn damped_steps(&self, s: f64) -> f64 {
+    /// damped trend adds over `s` clock units; `s` undamped. `1 − φ^s` is
+    /// formed as `−expm1(−s·ln2/h)`, not by a subtraction, which lost the
+    /// quotient's digits as `h` grew (20% at a half-life of 2.6e15, 30 days
+    /// on a nanosecond clock, and `0/0` where `φ` rounds to 1). At `s = 1`
+    /// it is `φ` to the bit: both factors are the same call.
+    pub(super) fn damped_steps(&self, s: f64) -> f64 {
         let h = self.cfg.damping_half_life;
         if h.is_infinite() {
             return s;
         }
         let phi = decay(1.0, h);
-        phi * ((1.0 - decay(s, h)) / (1.0 - phi))
+        let r = std::f64::consts::LN_2 / h;
+        phi * (libm::expm1(-s * r) / libm::expm1(-r))
     }
 
     /// Target `j`'s level carried `s` clock units: `L = l + φ_s·b`.
@@ -495,15 +619,22 @@ impl Holt {
     /// The fixed forms' step, after the weight has been read as `holt`
     /// reads it (0 below the smallest normal double).
     pub(super) fn fixed_step(&mut self, y: &[Option<f64>], d: f64, weight: f64, pred: &mut [f64]) {
+        let handed = self.next_clock.is_some();
         let c = self.row_clock(d);
         self.next_clock = None;
         self.not_positive = false;
         let m = self.cfg.n_targets;
         let per = 2 * self.cfg.horizons.len();
         let ready = self.w_sum >= self.cfg.min_weight;
-        // The phase origin: the first row of positive weight is phase 0.
+        // The phase origin. On a clock column a season is a function of the
+        // clock: phase 0 at `rp.ops.fourier`'s anchor, the epoch (0 on a
+        // number clock), or Monday 1970-01-05 where the period is a whole
+        // number of weeks, as Polars' `dt.truncate` starts one; so one known
+        // pattern means the same hours for groups that start at different
+        // ones, and a reset does not rotate it. Without a clock column the
+        // first row of positive weight is phase 0.
         if self.origin.is_none() && weight > 0.0 {
-            self.origin = Some(c);
+            self.origin = Some(if handed { self.anchor(c) } else { c });
         }
         let p = self.phase(c);
         self.clock += d;
@@ -550,7 +681,7 @@ impl Holt {
     /// factor would not stay above 0.
     fn learn(&mut self, j: usize, y: f64, w: f64, s: f64, at: f64, p: usize) -> bool {
         let lam_l = decay(s, self.cfg.level_half_life);
-        let g = fixed_gain(lam_l, w);
+        let (g, gw_l) = cadence_gain(lam_l, w, self.gain_w[j][0]);
         let gc = 1.0 - g;
         let l_old = self.level[j];
         let big_l = self.carried(j, s);
@@ -561,6 +692,7 @@ impl Holt {
             HoltSeason::Add => g * y - g * self.season[j][p] + gc * big_l,
             HoltSeason::Mul => g * y / self.season[j][p] + gc * big_l,
         };
+        let mut w_phase = f64::NAN;
         let factor = match self.cfg.season {
             HoltSeason::None => f64::NAN,
             season => {
@@ -570,7 +702,12 @@ impl Holt {
                 } else {
                     at - since
                 };
-                let gs = fixed_gain(decay(gap, self.cfg.seasonal_half_life), w);
+                let (gs, held) = mean_gain(
+                    decay(gap, self.cfg.seasonal_half_life),
+                    w,
+                    self.season_w[j][p],
+                );
+                w_phase = held;
                 let gsc = 1.0 - gs;
                 let sp = self.season[j][p];
                 if season == HoltSeason::Add {
@@ -591,18 +728,30 @@ impl Holt {
         }
         if self.cfg.trend {
             // The trend: a weighted mean of the trend carried over the step,
-            // `φ^s·b`, and the slope the level moved at, `(l' − l)/s`. A move
-            // over no clock has no slope: the trend is carried.
-            let ri = 1.0 / s;
-            let b = self.trend[j];
-            let carried_b = if self.cfg.damping_half_life.is_infinite() {
-                b
+            // `φ^s·b`, and the slope the level moved at, read in the trend's
+            // own units: `(l' − l)·φ^s/φ_s`, which is `(l' − l)/s` undamped.
+            // A row the model forecast exactly has `l' − l = φ_s·b`, so its
+            // slope is the carried trend `φ^s·b` and the trend does not move,
+            // at every step: read as `(l' − l)/s`, a damped trend moved at
+            // any step but 1, so a null row or a clock in seconds was not the
+            // row clock rescaled. At `s = 1` the factor is `φ/φ = 1` exactly.
+            // A move over no clock has no slope: the trend is carried.
+            let damped = self.cfg.damping_half_life.is_finite();
+            let ri = if damped {
+                decay(s, self.cfg.damping_half_life) / self.damped_steps(s)
             } else {
+                1.0 / s
+            };
+            let b = self.trend[j];
+            let carried_b = if damped {
                 b * decay(s, self.cfg.damping_half_life)
+            } else {
+                b
             };
             self.trend[j] = if ri.is_finite() {
                 let lam_b = decay(s, self.cfg.trend_half_life);
-                let h = fixed_gain(lam_b, w);
+                let (h, gw_b) = cadence_gain(lam_b, w, self.gain_w[j][1]);
+                self.gain_w[j][1] = gw_b;
                 let slope = (level - l_old) * ri;
                 let held_b = lam_b * self.w_trend[j];
                 self.w_trend[j] = held_b + w;
@@ -612,10 +761,12 @@ impl Holt {
             };
         }
         self.level[j] = level;
+        self.gain_w[j][0] = gw_l;
         self.w_level[j] = lam_l * self.w_level[j] + w;
         if self.cfg.season != HoltSeason::None {
             self.season[j][p] = factor;
             self.season_at[j][p] = at;
+            self.season_w[j][p] = w_phase;
         }
         true
     }
@@ -640,16 +791,33 @@ impl Holt {
     /// gives. A held row's seasonal mean is its phase's.
     fn fit_start(&mut self, j: usize) {
         let held = std::mem::take(&mut self.held[j]);
+        let m = self.cfg.season_periods;
+        // The definition's moving average and phase means are over a
+        // season of rows, which is a season of the clock only where the
+        // held rows are one a bucket. Where two held rows share a bucket
+        // (several rows a bucket), the start holds on, the oldest row
+        // going, until they do not. A bucket with no row (a null target)
+        // is passed over, as the definition, which has no missing values,
+        // would read the rows given it.
+        let one_a_bucket = self.cfg.season == HoltSeason::None
+            || held
+                .at
+                .windows(2)
+                .zip(held.phase.windows(2))
+                .all(|(c, p)| p[0] != p[1] || c[1] - c[0] >= self.cfg.span());
         let (level, trend, season) = heuristic(
             &held.y,
             &held.phase,
+            &held.at,
             self.cfg.season,
-            self.cfg.season_periods,
+            m,
+            self.cfg.first_step(),
         );
         // A multiplicative start the rows could not size (a moving average
         // of 0 or below cannot be, since every held value is above 0, but
         // a factor's mean of 0 can only come of an overflow) holds on.
-        if !level.is_finite()
+        if !one_a_bucket
+            || !level.is_finite()
             || !trend.is_finite()
             || season.iter().any(|v| !v.is_finite())
             || (self.cfg.season == HoltSeason::Mul
@@ -698,14 +866,26 @@ impl Holt {
 /// moving average over a season (`2×m` when `m` is even), the rows
 /// detrended by it, their mean per phase normalized to a mean of 0 (add)
 /// or 1 (mul), and the average's values in place of the rows; then the
-/// least-squares line through the first 10 against `1..10`, its intercept
-/// the level and its slope the trend. `(level, trend, seasonal)`.
+/// least-squares line through the first 10 against their clocks `at`, in
+/// steps of `step` (`first_step`) from one step before the first of them,
+/// `x = (at − at₀)/step + 1`: its intercept the level and its slope over
+/// `step` the trend, a trend per clock unit as the model's is everywhere
+/// else. On rows one step apart `x` is statsmodels' `1..10` and the start
+/// its own; regressed on the row index, as statsmodels does, the slope was
+/// a change a row, stored as a change a clock unit, 34 off on the first
+/// prediction of an hourly series on a clock in seconds. As statsmodels',
+/// the line is fitted to the moving average, whose first value sits at row
+/// `⌊m/2⌋`, so the level reads `⌊m/2⌋` steps of trend high: the
+/// definition's own bias, kept for parity. `(level, trend, seasonal)`.
 pub(crate) fn heuristic(
     y: &[f64],
     phase: &[u32],
+    at: &[f64],
     season: HoltSeason,
     m: usize,
+    step: f64,
 ) -> (f64, f64, Vec<f64>) {
+    let mut clocks: Vec<f64> = at.to_vec();
     let mut seasonal = Vec::new();
     let mut base: Vec<f64> = y.to_vec();
     if season != HoltSeason::None {
@@ -762,18 +942,25 @@ pub(crate) fn heuristic(
                 *v /= mean;
             }
         }
+        clocks = at
+            .iter()
+            .zip(&trend)
+            .filter(|(_, v)| !v.is_nan())
+            .map(|(c, _)| *c)
+            .collect();
         base = trend.into_iter().filter(|v| !v.is_nan()).collect();
     }
     let ten = &base[..10.min(base.len())];
     let k = ten.len() as f64;
-    let xbar = (k + 1.0) / 2.0;
-    let ybar = ten.iter().sum::<f64>() / k;
-    let sxx: f64 = (1..=ten.len()).map(|x| (x as f64 - xbar).powi(2)).sum();
-    let sxy: f64 = ten
+    let c0 = clocks.first().copied().unwrap_or(0.0);
+    let xs: Vec<f64> = clocks[..ten.len()]
         .iter()
-        .enumerate()
-        .map(|(i, v)| (i as f64 + 1.0 - xbar) * v)
-        .sum();
+        .map(|c| (c - c0) / step + 1.0)
+        .collect();
+    let xbar = xs.iter().sum::<f64>() / k;
+    let ybar = ten.iter().sum::<f64>() / k;
+    let sxx: f64 = xs.iter().map(|x| (x - xbar).powi(2)).sum();
+    let sxy: f64 = ten.iter().zip(&xs).map(|(v, x)| (x - xbar) * v).sum();
     let slope = sxy / sxx;
-    (ybar - slope * xbar, slope, seasonal)
+    (ybar - slope * xbar, slope / step, seasonal)
 }

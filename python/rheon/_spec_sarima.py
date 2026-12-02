@@ -24,10 +24,11 @@ def sarima(
     enforce_invertibility: bool = True,
     max_se: float = 0.1,
     spacing: float | Duration | None = None,
+    params: list[list[float]] | list[float] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """A seasonal ARIMA model with exogenous features, SARIMAX, for each
-    target, its parameters estimated online.
+    target, its parameters estimated online, or given and filtered at.
 
     Use it to predict a series one slot ahead from its own past, its past
     errors and its season, such as an hourly load with a daily cycle: the
@@ -41,10 +42,22 @@ def sarima(
     ``gap_cap``, ``min_weight`` and ``group``, are in :mod:`rheon.spec`.
     The model does not decay: ``half_life`` and ``lam`` are refused, and
     every learned row counts alike, a row's ``weight`` its share of the
-    estimate. A row of weight 0, or whose target is null, is a slot not
-    observed: it keeps its place in the series, so the seasonal lags after
-    it stay aligned, and is predicted through. ``fit_intercept`` has nothing
-    to act on, ``SARIMAX``'s ``trend="n"``: a constant is a feature of ones.
+    estimate. A row whose target is null is a slot not observed: it keeps
+    its place in the series and its features, so the seasonal lags after it
+    stay aligned, and is predicted through, as ``SARIMAX`` predicts through
+    a ``NaN``. A row of weight 0 counts in no clock: on a row clock it
+    is no slot at all, so mark a missing slot with a null target, or use a
+    clock column with ``spacing``, where the next row's step keeps its
+    slot. ``fit_intercept`` has nothing to act on, ``SARIMAX``'s
+    ``trend="n"``: a constant is a feature of ones at ``d = D = 0`` only;
+    under differencing a constant differences to 0 (as a seasonal dummy of
+    the season does under ``D >= 1``), carries no information and has its
+    coefficient held at 0, and a drift is a feature that counts slots.
+    A series with a level reads, at ``d = D = 0`` with no constant, as an
+    autoregression near 1, a unit root: its start is withheld as
+    ``on_bound`` for as long as it reads so. Difference such a series
+    (``order=(p, 1, q)``), or give it a constant feature, a column of ones,
+    for its mean.
 
     This model's own parameters:
 
@@ -64,10 +77,11 @@ def sarima(
         ones invertible, through ``SARIMAX``'s transforms. Default on.
     ``max_se``
         The largest standard error the start's fit is accepted with: each
-        ARMA coefficient's as it is (they are unit-free), each feature's
+        ARMA coefficient's as it is (they are unit-free), and each feature's
         coefficient's times the feature's standard deviation over the
-        innovations', and ``sigma2``'s relative to ``sigma2``, so the gate
-        does not depend on the target's units. The features' standardized
+        innovations' (its root mean square where it has no spread, a
+        constant), so the gate does not depend on the target's units.
+        ``sigma2`` is not held: no prediction reads it. The features' standardized
         standard errors are held as well as the ARMA coefficients': two
         identical or near-collinear features leave the polynomials
         identified, so they pass the ARMA check, but the split of their
@@ -80,18 +94,37 @@ def sarima(
         Default 0.1: measured over five specs and eight seeds each at 10,000 rows,
         every start at 0.1 ended within 0.4 of ``SARIMAX.fit``'s standard
         errors of its parameters, where a bound of 0.15 or 0.2 left a spec
-        whose seasonal factors nearly cancel 4.5 to 8 off. Smaller waits
-        longer for a better start.
+        whose seasonal factors nearly cancel 4.5 to 8 off (measured while
+        the gate also held ``sigma2``'s standard error). Smaller waits
+        longer for a better start. A factor pair (``phi_p`` with
+        ``theta_q``, ``Phi_P`` with ``Theta_Q``) must also pass a
+        likelihood-ratio test against the fit with the pair removed, at
+        χ²₂'s 0.999 point: a pair that cancels, such as white noise under
+        ``order=(1, 0, 1)``, otherwise passes the standard errors wherever
+        its fit lands near the unit circle.
     ``spacing``
         Clock units a slot, a number of the clock column's units or a
         duration on a temporal clock: a step of the clock of ``n`` times
         this advances the series ``n`` slots, the ones between not
-        observed. Default 1, one slot a clock unit.
+        observed. Steps are placed on the clock's grid, the remainder of each
+        carried, so a clock jittered by up to half a slot counts one slot a
+        row. Default 1, one slot a clock unit; required on a temporal clock,
+        whose unit is a second (``spacing="1h"`` for hourly rows).
+    ``params``
+        Given parameters: statsmodels' fitted vector for each target, in
+        ``SARIMAX(...).param_names``' order (the features' coefficients,
+        ``ar``, ``ma``, ``ar.S``, ``ma.S``, then ``sigma2``), one list a
+        target, or one list for a single target. The model then filters at
+        them by the exact Kalman filter from the stationary start, with no
+        start, gate or buffer: a model fitted offline, run online. Default
+        none: the parameters are estimated.
     ``max_state_bytes``
         The bytes a group's state may hold. Before its start a target
-        buffers its slots, ``9 (2 + k)`` bytes each for ``k`` features; a
-        warning is given past half of this, and the slot that would pass
-        it is refused. After the start a target holds
+        buffers its slots, ``9 (2 + k)`` bytes each for ``k`` features (a
+        run of skipped slots taking one), at most its share of this: past
+        it the oldest slots go, a window of the newest being still a
+        conditional likelihood, and the start is tried again as half the
+        window turns over. After the start a target holds
         ``9 (n + 2 + n² + L (6 + 2k))`` bytes, ``n = k + p + q + P + Q``
         and ``L = max(p + sP, q + sQ, 1)``. Default 256 KB, ``262144``; at
         most 64 MiB.
@@ -106,7 +139,18 @@ def sarima(
     ``pred_<t>``, ``resid_<t>``
         Per target: the one-slot prediction of the series, read before the
         row is learned, and ``y - pred`` where the target is not null. Null
-        until the target's start is accepted, and below ``min_weight``.
+        until the target's start is accepted, below ``min_weight``, and
+        where the differencing reads a slot not observed or a feature not
+        known. ``withheld_reason`` names why: ``below_warm_rows`` while
+        buffering or with a lag not in hand, ``not_converged``,
+        ``on_bound`` (a coefficient on a stationarity or invertibility
+        bound, or a factor of one coefficient within two standard errors
+        of it, ``|par| + 2 se >= 1``, a unit root: difference the series,
+        or add a constant feature for its mean),
+        ``not_identified`` (a standard error past ``max_se`` or a factor
+        pair not supported: drop a factor or a feature), and
+        ``above_max_state_bytes`` (the buffer at its share of the cap below
+        the count a start needs).
     ``weight_sum``
         The weight of every row before this one, with no decay.
     ``settled_frac``, ``withheld_reason``
@@ -143,11 +187,14 @@ def sarima(
     concentrated, ``l = -W/2 ln(S/W)`` with ``S = Σ w e²`` and ``W = Σ w``,
     is maximized in ``SARIMAX``'s unconstrained coordinates ``x``. The fit
     is accepted only off every stationarity and invertibility bound,
-    converged, and with every standard error at most ``max_se``;
-    otherwise the target keeps buffering and tries again once Kish's count
-    has grown by half. Then the buffer is replayed at the fit and dropped,
-    and each learned row of weight ``w`` steps by recursive prediction
-    error, with ``psi = -de/dx`` and ``J = dpar/dx``:
+    converged, with every coefficient's standard error at most ``max_se``,
+    every factor pair supported, and each factor of one coefficient's
+    interval ``par ± 2 se`` inside the region, since near the unit circle
+    the curvature understates the uncertainty; otherwise the target keeps buffering
+    and tries again once Kish's count has grown by half. Then the buffer is
+    replayed at the fit and dropped, and each learned row of weight ``w``
+    steps by recursive prediction error, with ``psi = -de/dpar`` and ``J =
+    dpar/dx``:
 
     .. code-block:: text
 
@@ -197,12 +244,24 @@ def sarima(
 
     .. rubric:: Notes
 
-    **Against the library.** The start is ``SARIMAX``'s conditional fit;
-    the steps after it are one pass, so the parameters are not the batch
-    fit's, but they track it: over fifty seeds the estimate is held within
-    the standard errors the gate accepts of ``SARIMAX.fit``'s on the same
-    rows. The prediction is the conditional recursion's, not the exact
-    Kalman filter's, so its state is linear in the season.
+    **Against the library.** The start maximizes the conditional sum of
+    squares in ``SARIMAX``'s parameters; the steps after it are one pass,
+    so the parameters are not the batch fit's, but they track it: over
+    fifty seeds the estimate is held within the standard errors the gate
+    accepts of ``SARIMAX.fit``'s on the same rows. The prediction is the
+    conditional recursion's, not the exact Kalman filter's, so its state is
+    linear in the season; with ``params`` it is the exact filter's.
+
+    **A break.** A session change or a gap past ``gap_cap`` says the rows
+    on either side are not adjacent: the differencing and the recursion's
+    lags start again, and the fitted parameters are kept, since they
+    describe the process.
+
+    **Wrong values.** The estimate keeps every value it has learned: it has
+    no decay, no window and no bounded loss. One wrong value after the
+    start stays in it; on an ARMA(1,1) one value of 100 innovation
+    deviations turned ``phi``'s sign for thousands of rows. Clean such
+    values before they reach the model.
     """
     model: dict[str, Any] = {
         "type": "sarima",
@@ -217,4 +276,11 @@ def sarima(
         model["seasonal_order"] = list(seasonal_order)
     if spacing is not None:
         model["spacing"] = spacing
+    if params is not None:
+        flat: list[Any] = list(params)
+        model["params"] = (
+            [[float(v) for v in p] for p in flat]
+            if flat and isinstance(flat[0], (list, tuple))
+            else [[float(v) for v in flat]]
+        )
     return _common(name, model, targets=targets, features=features or [], **common)

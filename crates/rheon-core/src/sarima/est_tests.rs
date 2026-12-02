@@ -187,10 +187,12 @@ fn psi_buffer(missing: bool) -> Buffer {
     let mut buf = Buffer::default();
     for t in 0..300 {
         let gap = missing && t % 37 == 5;
-        buf.w.push(if gap { f64::NAN } else { normal(&mut rng) });
-        buf.weight.push(if gap { 0.0 } else { 0.5 + lcg(&mut rng) });
-        buf.xw.push(normal(&mut rng));
-        buf.xw.push(if missing && t == 90 {
+        buf.w
+            .push_back(if gap { f64::NAN } else { normal(&mut rng) });
+        buf.weight
+            .push_back(if gap { 0.0 } else { 0.5 + lcg(&mut rng) });
+        buf.xw.push_back(normal(&mut rng));
+        buf.xw.push_back(if missing && t == 90 {
             f64::NAN
         } else {
             normal(&mut rng)
@@ -212,13 +214,15 @@ const PSI_SHAPE: Shape = Shape {
 
 const PSI_PAR: [f64; 6] = [0.7, -0.4, 0.5, 0.3, 0.4, -0.5];
 
-/// A null target learns nothing from its row: with a difference and a
-/// feature, before the start and after it, a row whose target is null
-/// leaves every later prediction and the fit to the bit as the same row at
-/// weight 0 does. Its features enter its estimator as unknown and its
-/// value in the ring is NaN, as a skipped slot's.
+/// PLAN 584 M12-9. A null target on a row of weight above 0 learns nothing
+/// from it, but the row's features are known: the slot keeps them and its
+/// prediction, so the next row predicts through it, as at given parameters
+/// and as `SARIMAX` does with `endog` NaN and `exog` known. With a
+/// difference and a feature, the start still opens with a null before it,
+/// and after the start the row after a null reports a prediction (it was
+/// null, with no reason, while a null discarded the row's features).
 #[test]
-fn a_null_target_leaves_the_state_a_zero_weight_row_leaves() {
+fn a_null_target_keeps_its_rows_features() {
     let (order, seasonal) = ([1, 1, 0], [0, 0, 1, 4]);
     let mut truth = params(&[0.4], &[], &[], &[-0.4], 0.7);
     truth.exog = vec![1.5];
@@ -226,27 +230,19 @@ fn a_null_target_leaves_the_state_a_zero_weight_row_leaves() {
     let mut rng = 8;
     let x: Vec<f64> = (0..n).map(|_| normal(&mut rng)).collect();
     let ys = simulate(order, seasonal, &truth, &x, n, 21);
-    for at in [20, 450] {
-        let mut null = Sarima::new(estimated(order, seasonal, 1)).unwrap();
-        let mut zero = Sarima::new(estimated(order, seasonal, 1)).unwrap();
-        let (mut a, mut b) = (Step::default(), Step::default());
-        for t in 0..n {
-            let y = (t != at).then_some(ys[t]);
-            let w = if t == at { 0.0 } else { 1.0 };
-            null.step_into(&x[t..t + 1], &[y], 1.0, 1.0, &mut a);
-            zero.step_into(&x[t..t + 1], &[Some(ys[t])], 1.0, w, &mut b);
-            if t > at {
-                assert_eq!(
-                    a.pred[0].to_bits(),
-                    b.pred[0].to_bits(),
-                    "row {t}, null at {at}"
-                );
-            }
-        }
-        assert!(null.params(0).is_some(), "the start never opened");
-        assert_eq!(null.params(0), zero.params(0));
-        assert_eq!(null.est, zero.est);
-        assert_eq!(null.series[0].ys.len(), zero.series[0].ys.len());
+    let nulls = [20, 450];
+    let mut m = Sarima::new(estimated(order, seasonal, 1)).unwrap();
+    let mut out = Step::default();
+    let mut preds = Vec::new();
+    for t in 0..n {
+        let y = (!nulls.contains(&t)).then_some(ys[t]);
+        m.step_into(&x[t..t + 1], &[y], 1.0, 1.0, &mut out);
+        preds.push(out.pred[0]);
+    }
+    let open = opened(&preds).expect("the start opened");
+    assert!(open < 450, "opened at {open}");
+    for t in 451..456 {
+        assert!(preds[t].is_finite(), "row {t} after the null at 450");
     }
 }
 
@@ -284,7 +280,8 @@ fn the_signals_are_the_exact_psi_with_no_slot_missing() {
     let (mut xf, mut psi) = (Vec::new(), Vec::new());
     let (mut g, mut s) = (vec![0.0; 6], 0.0);
     for t in 0..buf.w.len() {
-        let x = &buf.xw[2 * t..2 * t + 2];
+        let x: Vec<f64> = buf.xw.range(2 * t..2 * t + 2).copied().collect();
+        let x = &x[..];
         if let Some(e) = rings
             .pass(&PSI_SHAPE, &pol, Some(buf.w[t]), Some(x), &mut xf, &mut psi)
             .e
@@ -307,6 +304,43 @@ fn the_signals_are_the_exact_psi_with_no_slot_missing() {
     }
 }
 
+/// PLAN 584 B2 (rule 9). With slots missing, the regressors' signals are
+/// still the exact derivative: an unobserved slot keeps `-dẑ_t / d beta`
+/// in place of its regressors, so a regressor coefficient's `psi` is the
+/// exact one (the ARMA coefficients' leave out what a filled `z_t` owes
+/// them, which needs a derivative ring a parameter).
+#[test]
+fn the_regressors_signals_are_exact_with_slots_missing() {
+    let buf = psi_buffer(true);
+    let pol = Polys::new(&PSI_SHAPE, &PSI_PAR);
+    let mut rings = Rings::new(&PSI_SHAPE);
+    let (mut xf, mut psi) = (Vec::new(), Vec::new());
+    let mut g = [0.0; 2];
+    let mut x = Vec::new();
+    buf.walk(2, |ev| {
+        let est::Ev::Slot(w, wt, xw) = ev else {
+            unreachable!("no break in the buffer")
+        };
+        x.clear();
+        x.extend(xw.unwrap_or(&[]).iter().copied());
+        let xw = xw.map(|_| &x[..]);
+        if let Some(e) = rings.pass(&PSI_SHAPE, &pol, w, xw, &mut xf, &mut psi).e {
+            for i in 0..2 {
+                g[i] += wt * e * psi[i];
+            }
+        }
+    });
+    let exact = est::run(&PSI_SHAPE, &buf, &PSI_PAR, true);
+    for i in 0..2 {
+        assert!(
+            (g[i] - exact.g[i]).abs() <= 1e-10 * (1.0 + g[i].abs()),
+            "{i}: {} {}",
+            g[i],
+            exact.g[i]
+        );
+    }
+}
+
 /// Both sides of the gate: below the structural minimum nothing is
 /// fitted; past it, on a series its spec identifies, a start is accepted,
 /// its parameters near the truth, and every row from the next one
@@ -319,13 +353,13 @@ fn the_gate_opens_on_an_identified_start() {
     let n = 1500;
     let ys = simulate(order, seasonal, &truth, &[], n, 3);
     let c = estimated(order, seasonal, 0);
-    assert_eq!(c.structural_minimum(), 7.0);
+    assert_eq!(c.structural_minimum(), 3.0);
     let mut m = Sarima::new(c).unwrap();
     let w = vec![1.0; n];
     let preds = run(&mut m, &some(&ys[..6]), &[], &w);
     assert!(preds.iter().all(|v| v.is_nan()));
     // The first four rows fill the seasonal difference; the next two are
-    // buffered, Kish's count 2, under the minimum of 7.
+    // buffered, Kish's count 2, under the minimum of 3.
     assert_eq!(m.wait(0), Some(SarimaWait::Buffering));
     assert_eq!(m.buffered_kish(0), Some(2.0));
     let rest = run(&mut m, &some(&ys[6..]), &[], &w[6..]);
@@ -352,9 +386,9 @@ fn the_gate_opens_on_an_identified_start() {
 /// error 1,500 rows can give (about `1 / sqrt(1500)`, 0.026, for `sigma2`'s
 /// relative one and more for the coefficients'), it is withheld and says
 /// why; loosened to 0.3 it opens earlier. The bound reads `sigma2`'s
-/// standard error relative to it and the coefficients' as they are, so the
-/// same series in other units (times 1,024, exact in binary) opens at the
-/// same row.
+/// coefficients' standard errors as they are (not `sigma2`'s, which no
+/// prediction reads), so the same series in other units (times 1,024, exact
+/// in binary) opens at the same row.
 #[test]
 fn max_se_is_the_gate_on_both_sides() {
     let order = [1, 0, 0];
@@ -385,7 +419,8 @@ fn max_se_is_the_gate_on_both_sides() {
     assert_eq!(wait, Some(SarimaWait::NotIdentified));
     assert_eq!(
         wait.unwrap().name(),
-        "start not identified: standard errors past the bound"
+        "start not identified: standard errors past the bound, or a factor pair the rows \
+         do not support"
     );
     assert!(fit.is_none());
     let (loose, wait, _) = at(0.3, 1.0);
@@ -801,61 +836,120 @@ fn the_state_reads_back_from_json_at_every_row() {
     assert!(nans > 0, "no NaN was written, so the test held nothing");
 }
 
-/// A break starts each series again: its ring, and its start fitted again
-/// from a new buffer; the weights kept.
+/// PLAN 584 M12-2. A break keeps the fitted parameters (they describe the
+/// process, not the adjacency): only the differencing's ring and the
+/// recursion's rings start again, the rings at zero, and once the
+/// differencing has its `d + sD` slots back the kept fit predicts. The
+/// weights are kept. A target still buffering keeps its buffer, the break
+/// marked in it.
 #[test]
-fn a_break_fits_the_start_again() {
+fn a_break_keeps_the_fit() {
     let order = [1, 0, 0];
     let seasonal = [0, 1, 1, 4];
     let truth = params(&[0.6], &[], &[], &[-0.5], 1.0);
     let ys = simulate(order, seasonal, &truth, &[], 1200, 3);
     let mut m = Sarima::new(estimated(order, seasonal, 0)).unwrap();
     run(&mut m, &some(&ys), &[], &[1.0; 1200]);
-    assert!(m.params(0).is_some());
+    let fit = m.params(0).expect("started");
     let weight = m.series[0].weight;
     m.clear_lags();
-    assert_eq!(m.wait(0), Some(SarimaWait::Filling));
-    assert!(m.params(0).is_none());
+    assert_eq!(m.wait(0), None);
+    assert_eq!(m.params(0), Some(fit));
     assert_eq!(m.series[0].weight, weight);
     let after = run(&mut m, &some(&ys[..300]), &[], &[1.0; 300]);
-    assert!(after[..20].iter().all(|v| v.is_nan()));
+    assert!(
+        after[..4].iter().all(|v| v.is_nan()),
+        "the differencing refills"
+    );
+    assert!(
+        after[4..].iter().all(|v| v.is_finite()),
+        "then the kept fit predicts"
+    );
+
+    // Buffering: the buffer is kept and the break is an entry of it.
+    let mut b = Sarima::new(estimated(order, seasonal, 0)).unwrap();
+    run(&mut b, &some(&ys[..30]), &[], &[1.0; 30]);
+    let held = b.est[0].buf.len();
+    assert!(held > 0 && b.wait(0).is_some());
+    b.clear_lags();
+    assert_eq!(b.est[0].buf.len(), held + 1);
+    assert_eq!(b.est[0].buf.weight.back(), Some(&f64::NEG_INFINITY));
+    b.clear_lags();
+    assert_eq!(b.est[0].buf.len(), held + 1, "one break marks two");
 }
 
-/// The buffer is held under `max_state_bytes`: the state's bytes as it
-/// grows, a warning past half of the cap, and the slot that would pass it
-/// refused, after which nothing is buffered.
+/// PLAN 584 M12-3. The buffer is held under `max_state_bytes` as a window of
+/// its newest slots: at its share of the cap the oldest entry goes as each
+/// new one comes, nothing is refused and no run is stopped, and the fit is
+/// tried again each time half the window has turned over. A start its
+/// buffer never identifies withholds, naming why; with Kish's count of the
+/// window below the structural minimum it reads `AtCap`.
 #[test]
-fn the_buffer_is_held_under_the_cap() {
+fn the_buffer_is_a_window_under_the_cap() {
     let c = estimated([1, 0, 0], [0, 0, 0, 0], 2);
     let fixed = Sarima::state_bytes(&c);
     let slot = Sarima::buffer_bytes(&c);
     assert_eq!(slot, 36);
-    let (ys, x) = flat(150);
+    let (ys, x) = flat(400);
     let cap = fixed + 100 * slot;
     let mut m = Sarima::new(SarimaCfg {
         max_state_bytes: Some(cap),
-        ..c
+        ..c.clone()
     })
     .unwrap();
+    assert_eq!(m.cfg().buffer_slots(), 100);
     let mut out = Step::default();
-    let mut warned_at = None;
-    for t in 0..150 {
+    for t in 0..400 {
         m.step_into(&x[2 * t..2 * t + 2], &[Some(ys[t])], 1.0, 1.0, &mut out);
         assert!(m.bytes() <= cap);
-        if let Some((bytes, at)) = m.take_state_warning() {
-            assert_eq!(at, cap);
-            assert!(2 * bytes > cap);
-            warned_at.get_or_insert(t);
-        }
+        assert!(m.take_state_warning().is_none());
+        assert!(m.state_over_cap().is_none());
     }
-    assert!(warned_at.is_some());
-    let (bytes, at) = m.state_over_cap().unwrap();
-    assert_eq!(at, cap);
-    assert_eq!(bytes, fixed + 101 * slot);
-    assert_eq!(m.est[0].buf.w.len(), 100);
-    // The serialized state is within the bound the bytes give.
+    assert_eq!(m.est[0].buf.len(), 100);
+    assert_eq!(m.wait(0), Some(SarimaWait::NotIdentified));
     let file = rmp_serde::to_vec_named(&m.state()).unwrap().len() as u64;
     assert!(file <= m.bytes(), "{file} > {}", m.bytes());
+
+    // A window whose slots are mostly not observed holds a Kish's count
+    // under the minimum: it says so.
+    let mut sparse = Sarima::new(SarimaCfg {
+        max_state_bytes: Some(cap),
+        ..c.clone()
+    })
+    .unwrap();
+    for t in 0..400 {
+        let y = (t % 40 == 0).then_some(ys[t]);
+        sparse.step_into(&x[2 * t..2 * t + 2], &[y], 1.0, 1.0, &mut out);
+    }
+    assert_eq!(sparse.wait(0), Some(SarimaWait::AtCap));
+
+    // A cap too small to buffer a start is refused when the model is built.
+    let tiny = SarimaCfg {
+        max_state_bytes: Some(fixed + 4 * slot),
+        ..c
+    };
+    assert!(
+        Sarima::new(tiny)
+            .unwrap_err()
+            .contains("buffered slots a target")
+    );
+}
+
+/// PLAN 584 M12-3. A clock that skips slots costs one buffer entry a run,
+/// not one a slot: a run of unobserved slots with no regressor known is
+/// held as its length, and the likelihood reads it as that many slots.
+#[test]
+fn a_run_of_skipped_slots_is_one_entry() {
+    let order = [1, 0, 0];
+    let truth = params(&[0.6], &[], &[], &[], 1.0);
+    let ys = simulate(order, [0, 0, 0, 0], &truth, &[], 60, 4);
+    let mut m = Sarima::new(estimated(order, [0, 0, 0, 0], 0)).unwrap();
+    let mut out = Step::default();
+    m.step_into(&[], &[Some(ys[0])], 1.0, 1.0, &mut out);
+    m.step_into(&[], &[Some(ys[1])], 500.0, 1.0, &mut out);
+    // The first slot, a run of 499, the row's own.
+    assert_eq!(m.est[0].buf.len(), 3);
+    assert_eq!(m.est[0].buf.weight[1], -499.0);
 }
 
 /// The state's size, as the docs state it: per target the run, `9 (n + 2 +
@@ -948,4 +1042,235 @@ fn min_weight_is_on_top_of_the_gate() {
     for t in first..1200 {
         assert_eq!(gated[t].to_bits(), free[t].to_bits());
     }
+}
+
+/// PLAN 584 M12-4. The gate holds what the prediction reads: an
+/// ARIMA(0,1,0) has no coefficient, predicts `y_{t-1}`, and opens past the
+/// structural minimum (it waited about 200 rows for `sigma2`'s relative
+/// standard error, `sqrt((kurt - 1) / n)`, a row count under another name).
+/// And one wild value in the buffer no longer holds a start for good.
+#[test]
+fn the_gate_reads_only_the_coefficients() {
+    let truth = params(&[], &[], &[], &[], 1.0);
+    let ys = simulate([0, 1, 0], [0, 0, 0, 0], &truth, &[], 300, 12);
+    let mut m = Sarima::new(estimated([0, 1, 0], [0, 0, 0, 0], 0)).unwrap();
+    let preds = run(&mut m, &some(&ys), &[], &[1.0; 300]);
+    let open = opened(&preds).expect("opened");
+    assert!(open < 10, "opened at {open}");
+    // AR(1) with one innovation of 50 sigma among the buffered rows.
+    let truth = params(&[0.6], &[], &[], &[], 1.0);
+    let mut ys = simulate([1, 0, 0], [0, 0, 0, 0], &truth, &[], 3000, 13);
+    ys[30] += 50.0;
+    let mut m = Sarima::new(estimated([1, 0, 0], [0, 0, 0, 0], 0)).unwrap();
+    let preds = run(&mut m, &some(&ys), &[], &[1.0; 3000]);
+    assert!(
+        opened(&preds).is_some_and(|t| t < 1000),
+        "{:?}",
+        opened(&preds)
+    );
+}
+
+/// PLAN 584 M12-6. White noise under `order=(1,0,1)` is a cancelling pair:
+/// the fit lands on a random point of the ridge `phi = -theta`, and where
+/// it lands near the unit circle both standard errors are small. The
+/// likelihood-ratio test against the pair removed withholds it, naming
+/// `NotIdentified`; a true ARMA(1,1) passes the same test and opens.
+#[test]
+fn a_cancelling_pair_is_not_identified() {
+    for seed in [1, 2, 3, 4, 5] {
+        let truth = params(&[], &[], &[], &[], 1.0);
+        // Zero-mean: `simulate` adds a level of 10, which a model with no
+        // constant reads through a root near 1, rightly.
+        let ys: Vec<f64> = simulate([0, 0, 0], [0, 0, 0, 0], &truth, &[], 6000, seed)
+            .iter()
+            .map(|v| v - 10.0)
+            .collect();
+        let mut m = Sarima::new(estimated([1, 0, 1], [0, 0, 0, 0], 0)).unwrap();
+        let preds = run(&mut m, &some(&ys), &[], &[1.0; 6000]);
+        assert_eq!(opened(&preds), None, "seed {seed}: {:?}", m.params(0));
+        assert!(
+            matches!(
+                m.wait(0),
+                Some(SarimaWait::NotIdentified | SarimaWait::OnBound)
+            ),
+            "seed {seed}: {:?}",
+            m.wait(0)
+        );
+    }
+    let truth = params(&[0.5], &[0.3], &[], &[], 1.0);
+    let ys = simulate([1, 0, 1], [0, 0, 0, 0], &truth, &[], 3000, 9);
+    let mut m = Sarima::new(estimated([1, 0, 1], [0, 0, 0, 0], 0)).unwrap();
+    let preds = run(&mut m, &some(&ys), &[], &[1.0; 3000]);
+    assert!(opened(&preds).is_some(), "{:?}", m.wait(0));
+}
+
+/// PLAN 584 M12-8. A feature that differences to exactly 0 (a column of
+/// ones under `d = 1`) carries no information: its coefficient is held at
+/// 0 and the start opens on the others, where its zero column held the
+/// start's Newton step singular on every try.
+#[test]
+fn a_feature_that_differences_to_zero_is_held_at_zero() {
+    let mut truth = params(&[0.5], &[], &[], &[], 1.0);
+    truth.exog = vec![0.0, 1.5];
+    let n = 1500;
+    let mut rng = 17;
+    let mut x = Vec::with_capacity(2 * n);
+    for _ in 0..n {
+        x.extend([1.0, normal(&mut rng)]);
+    }
+    let ys = simulate([1, 1, 0], [0, 0, 0, 0], &truth, &x, n, 18);
+    let mut m = Sarima::new(estimated([1, 1, 0], [0, 0, 0, 0], 2)).unwrap();
+    let preds = run(&mut m, &some(&ys), &x, &vec![1.0; n]);
+    assert!(opened(&preds).is_some(), "{:?}", m.wait(0));
+    let fit = m.params(0).unwrap();
+    assert_eq!(fit.exog[0], 0.0);
+    assert!((fit.exog[1] - 1.5).abs() < 0.1, "{fit:?}");
+}
+
+/// PLAN 584 M12-13 and M12-20. A slot is a place on the clock's grid: the
+/// remainder of each step is carried, so steps a slot apart with jitter up
+/// to half a slot count one slot each and never drift, and both sides of
+/// each rounding edge hold. `MAX_GAP_SLOTS` on both sides: a step leaving
+/// `MAX_GAP_SLOTS` slots between is predicted through, one more is a break.
+#[test]
+fn slots_are_places_on_the_grid() {
+    let c = estimated([1, 0, 0], [0, 0, 0, 0], 0);
+    let mut m = Sarima::new(c.clone()).unwrap();
+    // A unit grid with jitter of ±0.45: every step one slot.
+    let mut rng = 3;
+    let mut last = 0.0;
+    assert_eq!(m.missing_slots(0.0), Some(0));
+    for t in 1..10_000 {
+        let at = t as f64 + 0.9 * (lcg(&mut rng) - 0.5);
+        assert_eq!(m.missing_slots(at - last), Some(0), "row {t}");
+        last = at;
+    }
+    // Each edge from a row on its slot: 0.49 and 1.49 round down, 0.51
+    // and 1.51 up.
+    for (step, missing) in [
+        (1.49, Some(0)),
+        (1.51, Some(1)),
+        (2.49, Some(1)),
+        (2.51, Some(2)),
+    ] {
+        let mut m = Sarima::new(c.clone()).unwrap();
+        m.missing_slots(0.0);
+        assert_eq!(m.missing_slots(step), missing, "{step}");
+    }
+    let mut m = Sarima::new(c.clone()).unwrap();
+    m.missing_slots(0.0);
+    m.missing_slots(0.49);
+    assert_eq!(
+        m.pos, 0.0,
+        "a step under half a slot takes the next slot afresh"
+    );
+    let mut m = Sarima::new(c.clone()).unwrap();
+    m.missing_slots(0.0);
+    assert_eq!(
+        m.missing_slots((MAX_GAP_SLOTS + 1) as f64),
+        Some(MAX_GAP_SLOTS)
+    );
+    assert_eq!(m.missing_slots((MAX_GAP_SLOTS + 2) as f64), None);
+    assert_eq!(m.pos, 0.0);
+}
+
+/// Each row's prediction through `step`, the rows in `gone` left out as the
+/// bank leaves a row of weight 0 (it never steps one): the row after takes
+/// their clock step too, and their slots are skipped ones.
+fn run_skipping(m: &mut Sarima, ys: &[f64], x: &[f64], gone: &[usize]) -> Vec<f64> {
+    let k = m.cfg().n_features;
+    let mut out = Step::default();
+    let mut preds = vec![f64::NAN; ys.len()];
+    let mut d = 1.0;
+    for t in 0..ys.len() {
+        if gone.contains(&t) {
+            d += 1.0;
+            continue;
+        }
+        m.step_into(&x[t * k..(t + 1) * k], &[Some(ys[t])], d, 1.0, &mut out);
+        preds[t] = out.pred[0];
+        d = 1.0;
+    }
+    preds
+}
+
+/// PLAN 584 B2 (rule 9) with regressors, at estimated parameters: a null
+/// target on a row of weight 1 and a row of weight 0 (which the bank never
+/// steps, so its slot is a skipped one, its features unknown) leave every
+/// later row the same, to the bit, before the start (the slot buffered) and
+/// after it (the slot through the run's rings). A slot not observed has
+/// `e_t = 0` and `z_t = ẑ_t`, so what it owes a regressor's coefficient is
+/// `dẑ_t / d beta`, whatever the slot's regressors are: the null's known
+/// ones once entered the rings as an observed slot's (`dz_t = -xw_t`), the
+/// skipped slot's as 0, and the run's steps after differed (about 1e-5 in
+/// the predictions). Under a difference the one row after reports a
+/// prediction after the null and none after the skipped slot, whose value
+/// it reads and whose regressors are unknown.
+#[test]
+fn a_null_and_a_zero_weight_row_are_the_same_slot_with_regressors() {
+    for (order, gone) in [
+        ([1, 0, 0], vec![30, 1400, 1401, 1700]),
+        ([1, 0, 1], vec![40, 1500, 1800]),
+        ([1, 1, 0], vec![40, 1500, 1800]),
+    ] {
+        let seasonal = [0, 0, 0, 0];
+        let mut truth = params(&[0.5], &[], &[], &[], 0.8);
+        if order[2] == 1 {
+            truth.ma = vec![0.3];
+        }
+        // A constant beside a regressor: `simulate`'s level of 10 is the
+        // constant's to fit, as a series with a level needs at d = 0.
+        truth.exog = vec![2.0, -1.0];
+        let n = 2000;
+        let mut rng = 11;
+        let x: Vec<f64> = (0..2 * n)
+            .map(|i| if i % 2 == 0 { 1.0 } else { normal(&mut rng) })
+            .collect();
+        let ys = simulate(order, seasonal, &truth, &x, n, 4);
+        let nulls: Vec<Option<f64>> = (0..n)
+            .map(|t| (!gone.contains(&t)).then_some(ys[t]))
+            .collect();
+        let c = estimated(order, seasonal, 2);
+        let mut a = Sarima::new(c.clone()).unwrap();
+        let mut b = Sarima::new(c).unwrap();
+        let pa = run(&mut a, &nulls, &x, &[1.0; 2000]);
+        let pb = run_skipping(&mut b, &ys, &x, &gone);
+        let open = opened(&pa).expect("the start opened");
+        assert!(open < gone[1], "{order:?}: opened at {open}");
+        for t in (0..n).filter(|t| !gone.contains(t)) {
+            // Under a difference the row after reads the slot's value: the
+            // null's own prediction, from its known regressors; the skipped
+            // slot has none, so that row reports nothing. What either
+            // learns is the same.
+            if order[1] == 1 && t > open && gone.contains(&(t - 1)) {
+                assert!(pa[t].is_finite() && pb[t].is_nan(), "{order:?}: row {t}");
+                continue;
+            }
+            assert_eq!(pa[t].to_bits(), pb[t].to_bits(), "{order:?}: row {t}");
+        }
+        assert_eq!(a.params(0), b.params(0));
+    }
+}
+
+/// PLAN 584 B2: a series with a level and no mean term, at `d = 0`, reads
+/// as an autoregression near 1, whose interval `phi ± 2 se` reaches the
+/// unit circle: the start is withheld as on the bound, and the reason says
+/// so and names the remedies. Each remedy opens it: a constant feature, or
+/// a difference.
+#[test]
+fn a_level_without_a_mean_is_withheld_as_a_unit_root() {
+    let truth = params(&[0.5], &[], &[], &[], 1.0);
+    let n = 1500;
+    let ys = simulate([1, 0, 0], [0, 0, 0, 0], &truth, &[], n, 6);
+    let mut level = Sarima::new(estimated([1, 0, 0], [0, 0, 0, 0], 0)).unwrap();
+    let preds = run(&mut level, &some(&ys), &[], &vec![1.0; n]);
+    assert!(preds.iter().all(|v| v.is_nan()));
+    assert_eq!(level.wait(0), Some(SarimaWait::OnBound));
+    let why = SarimaWait::OnBound.name();
+    assert!(why.contains("unit root") && why.contains("difference") && why.contains("constant"));
+    let ones = vec![1.0; n];
+    let mut mean = Sarima::new(estimated([1, 0, 0], [0, 0, 0, 0], 1)).unwrap();
+    assert!(opened(&run(&mut mean, &some(&ys), &ones, &ones)).is_some());
+    let mut diffed = Sarima::new(estimated([1, 1, 0], [0, 0, 0, 0], 0)).unwrap();
+    assert!(opened(&run(&mut diffed, &some(&ys), &[], &ones)).is_some());
 }

@@ -67,18 +67,22 @@ def _plain_mi_mm(
     bx = len(x_edges) + 1
     by = len(y_edges) + 1
     table = np.zeros((bx, by), dtype=np.float64)
-    all_unit = True
+    # Kish's size of the weights, Miller-Madow's count (PLAN 584 M14-8).
+    w2 = 0.0
     for x, y, w in zip(xs, ys, ws, strict=True):
         if w <= 0.0 or not (math.isfinite(x) and math.isfinite(y)):
             continue
-        if w != 1.0:
-            all_unit = False
+        w2 += w * w
         table[_bin_index(x_edges, x), _bin_index(y_edges, y)] += w
     n = float(table.sum())
     if n <= 0.0:
         return math.nan, math.nan
     na = table.sum(axis=1)
     nb = table.sum(axis=0)
+    # A margin in one occupied bin has MI 0 by construction: no reading
+    # (PLAN 584 M14-9).
+    if np.count_nonzero(na > 0.0) < 2 or np.count_nonzero(nb > 0.0) < 2:
+        return math.nan, math.nan
     mi_sum = 0.0
     b_xy = 0
     for a in range(bx):
@@ -90,30 +94,37 @@ def _plain_mi_mm(
                 b_xy += 1
                 mi_sum += w_ab * math.log((w_ab / float(na[a])) * (n / float(nb[b])))
     mi = max(0.0, mi_sum / n)
-    if not all_unit:
-        return mi, math.nan
     b_x = int(np.count_nonzero(na > 0.0))
     b_y = int(np.count_nonzero(nb > 0.0))
-    mi_mm = mi - (b_xy - b_x - b_y + 1) / (2.0 * n)
+    mi_mm = mi - (b_xy - b_x - b_y + 1) / (2.0 * (n * n / w2))
     return mi, mi_mm
 
 
-def _plain_xi_arrival_order(xs: list[float], ys: list[float]) -> float:
-    """Chatterjee (2021) eq. 1.2 with deterministic arrival-order tie-breaking in x."""
+def _xi_tie_averaged(xs: list[float], ys: list[float]) -> float:
+    """Chatterjee (2021) eq. 1.2 averaged over his uniformly random tie breaks
+    in ``x``, by its definition over pairs (PLAN 584 M14-1): inside a tie
+    group of ``m``, ``m - 1`` adjacent pairs each of mean ``|r_a - r_b|``
+    over the group's ordered pairs; between consecutive groups, the mean over
+    their cross pairs. ``tests/test_dependence.py::
+    test_xi_ties_are_scipys_mean_over_random_tie_breaks`` holds it to scipy."""
     n = len(xs)
     if n < 2:
         return math.nan
-    # Stable sort by x preserves arrival order among ties in x.
-    order = sorted(range(n), key=lambda i: xs[i])
-    y_sorted = [ys[i] for i in order]
-    # r_i = #{j : y_j <= y_(i)}, l_i = #{j : y_j >= y_(i)}
-    r = [sum(1 for v in y_sorted if v <= yv) for yv in y_sorted]
-    lv = [sum(1 for v in y_sorted if v >= yv) for yv in y_sorted]
+    r = {i: sum(1 for v in ys if v <= ys[i]) for i in range(n)}
+    lv = [sum(1 for v in ys if v >= y) for y in ys]
     denom = 2 * sum(v * (n - v) for v in lv)
     if denom == 0:
         return math.nan
-    num = n * sum(abs(r[i + 1] - r[i]) for i in range(n - 1))
-    return 1.0 - num / denom
+    groups = [[r[i] for i in range(n) if xs[i] == v] for v in sorted(set(xs))]
+    num = 0.0
+    for gi, g in enumerate(groups):
+        m = len(g)
+        if m > 1:
+            num += (m - 1) * sum(abs(a - b) for a in g for b in g) / (m * (m - 1))
+        if gi > 0:
+            h = groups[gi - 1]
+            num += sum(abs(a - b) for a in h for b in g) / (len(h) * m)
+    return 1.0 - n * num / denom
 
 
 def _gaussian_binned_mi(rho: float, x_edges: list[float], y_edges: list[float]) -> float:
@@ -181,7 +192,10 @@ def test_mi_and_miller_madow_match_sklearn_and_definition():
     bank = rp.ModelBank([spec])
     out = bank.fit_predict(df).unnest("dep")
 
-    for i in [1, 15, 59, 60, 120, 239]:
+    # One row: each margin in one bin, MI 0 by construction, so no reading
+    # (PLAN 584 M14-9).
+    assert out["mi_x0_y0"][1] is None
+    for i in [15, 59, 60, 120, 239]:
         start = max(0, i - 60)
         for f, xv in [("x0", x0), ("x1", x1)]:
             for t, yv in [("y0", y0), ("y1", y1)]:
@@ -248,7 +262,8 @@ def test_decayed_mi_matches_scipy_entropy_and_longhand():
     bank = rp.ModelBank([spec])
     out = bank.fit_predict(df).unnest("dep")
 
-    for i in [1, 10, 50, 120, 179]:
+    assert out["mi_x_y"][1] is None  # one row: no reading (PLAN 584 M14-9)
+    for i in [10, 50, 120, 179]:
         # Effective decayed weights at time t_{i-1} (before row i is learned).
         ages = t_col[i - 1] - t_col[:i]
         dw = (w[:i] * (0.5 ** (ages / hl))).tolist()
@@ -314,7 +329,7 @@ def test_windowed_ranks_match_scipy_with_ties_and_missing_targets():
                 if len(sx) < 2 or len(set(sy)) < 2:
                     assert got_xi is None
                 else:
-                    ref_xi = _plain_xi_arrival_order(sx, sy)
+                    ref_xi = _xi_tie_averaged(sx, sy)
                     assert got_xi is not None and abs(got_xi - ref_xi) < 1e-14
                     if f == "x0":
                         # Distinct x: matches scipy.stats.chatterjeexi exactly.
@@ -322,34 +337,33 @@ def test_windowed_ranks_match_scipy_with_ties_and_missing_targets():
                         assert abs(got_xi - sc_xi) < 1e-14
 
 
-def test_miller_madow_null_under_non_unit_weight_and_recovers_after_window():
+def test_miller_madow_reads_kish_size_under_weights_and_a_window():
+    """PLAN 584 M14-8: Miller-Madow's count is Kish's size of the window's
+    weights, so a row of weight 0.5 in the window moves the correction by its
+    share and nothing is null; held to the definition on each row's window."""
     rng = np.random.default_rng(404)
     n = 45
     x = rng.standard_normal(n)
     y = x + 0.2 * rng.standard_normal(n)
     w = [0.5 if i == 10 else 1.0 for i in range(n)]
-    edges = [[-1.0, 0.0, 1.0]]
+    edges = [-1.0, 0.0, 1.0]
 
     spec = rp.spec.dependence(
         "dep",
         targets=["y"],
         features=["x"],
         measures=["mi", "mi_mm"],
-        bin_edges=edges,
-        target_bin_edges=edges,
+        bin_edges=[edges],
+        target_bin_edges=[edges],
         window_rows=12,
         weight="w",
     )
     out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"x": x, "y": y, "w": w})).unnest("dep")
-    # Before row 10 is learned (rows 1..=10): unit weights -> mi_mm finite.
-    assert out["mi_mm_x_y"][10] is not None
-    # Rows 11..=22: row 10 (weight 0.5) is in the 12-row window -> mi_mm null, mi finite.
-    for r in range(11, 23):
-        assert out["mi_x_y"][r] is not None
-        assert out["mi_mm_x_y"][r] is None
-    # Row 23+: row 10 has exited -> unit weights restored -> mi_mm finite again.
-    for r in range(23, n):
-        assert out["mi_mm_x_y"][r] is not None
+    for r in range(2, n):
+        lo = max(0, r - 12)
+        ref_mi, ref_mm = _plain_mi_mm(x[lo:r].tolist(), y[lo:r].tolist(), w[lo:r], edges, edges)
+        assert abs(out["mi_x_y"][r] - ref_mi) < 1e-12
+        assert abs(out["mi_mm_x_y"][r] - ref_mm) < 1e-12, r
 
 
 # ---------------------------------------------------------------------------
@@ -596,7 +610,7 @@ def test_clock_window_temporal_durations_closed_edges_and_held_cap():
         window_size="10s",
         clock="t",
         gap_cap="10s",
-        max_state_bytes=4096,
+        max_state_bytes=4352,
     )
     bank = rp.ModelBank([capped])
     with warnings.catch_warnings(record=True) as caught:
@@ -619,8 +633,6 @@ def test_dependence_spec_refusals():
         rp.spec.dependence("d", **base, measures=["spearman"])
     with pytest.raises(ValueError, match="decay"):
         rp.spec.dependence("d", **base, measures=["mi"], window_rows=50, half_life=20.0)
-    with pytest.raises(ValueError, match="mi_mm"):
-        rp.spec.dependence("d", **base, measures=["mi_mm"], half_life=20.0)
     with pytest.raises(ValueError, match="both"):
         rp.spec.dependence("d", **base, window_rows=20, window_size=20.0)
     with pytest.raises(ValueError, match="closed"):
@@ -804,3 +816,25 @@ def test_default_bin_warm_rows_scales_with_bins_and_cap():
     out = rp.ModelBank([s4]).fit_predict(df)["d"].struct.unnest()
     assert out["mi_x_y"][249] is None
     assert out["mi_x_y"][250] is not None
+
+
+def test_xi_ties_are_scipys_mean_over_random_tie_breaks():
+    """PLAN 584 M14-1: ``xi`` on tied ``x`` is ``scipy.stats.chatterjeexi``
+    averaged over random tie breaks (the oracle scipy's own docstring
+    gives: its estimator on ``x`` jittered below its resolution), within the
+    Monte Carlo error of 4,000 breaks; and a random walk against a constant
+    or five levels of an independent ``x`` reads near 0, where arrival order
+    read 0.89 and 0.77."""
+    from scipy import stats as sp_stats
+
+    rng = np.random.default_rng(5)
+    n = 60
+    x = rng.integers(0, 5, n).astype(float)
+    y = np.cumsum(rng.standard_normal(n))
+    spec = rp.spec.dependence("d", targets=["y"], features=["x"], measures=["xi"], window_rows=n)
+    df = pl.DataFrame({"x": np.append(x, 0.0), "y": np.append(y, 0.0)})
+    got = rp.ModelBank([spec]).fit_predict(df).unnest("d")["xi_x_y"][n]
+    draws = [sp_stats.chatterjeexi(x + rng.uniform(0, 1e-6, n), y).statistic for _ in range(4000)]
+    assert abs(got - np.mean(draws)) < 4 * np.std(draws) / math.sqrt(4000) + 1e-12
+    assert abs(got - _xi_tie_averaged(list(x), list(y))) < 1e-14
+    assert abs(got) < 0.15

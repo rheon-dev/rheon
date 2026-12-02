@@ -24,15 +24,17 @@
 //!   or `lam`, undecayed table against one group `scale` folded at `1e-50`),
 //!   or an exact row/clock window (`window_rows` or `window_size`).
 //! - **Miller-Madow (`mi_mm`)**: finite-sample bias correction subtracted from
-//!   plug-in MI, for unit weights without decay:
+//!   plug-in MI:
 //!
 //!   ```text
-//!   MI_MM = MI - (B_xy - B_x - B_y + 1) / (2 * N)
+//!   MI_MM = MI - (B_xy - B_x - B_y + 1) / (2 * N_e),   N_e = (Σw)² / Σw²
 //!   ```
 //!
-//!   with `B_xy`, `B_x`, `B_y` the nonzero joint cells and margins. Undefined
-//!   (`NaN`) whenever any positive weight in the pair's active sample is not
-//!   `1.0`; refused beside decay.
+//!   with `B_xy`, `B_x`, `B_y` the nonzero joint cells and margins and `N_e`
+//!   Kish's size of the pair's weights (decayed, or inside the window): the
+//!   first-order bias of a weighted proportion's entropy has `Σw²/(Σw)²` where
+//!   a count has `1/N`, so at unit weights without decay `N_e` is the row
+//!   count `N` and the term is Miller and Madow's own.
 //! - **Kendall's tau-b (`kendall`)**: exact incremental pair counters
 //!   `S = n_c - n_d`, `n_0`, `n_1` (ties in `x`), `n_2` (ties in `y`) over a
 //!   row or clock window (`O(W)` per row per pair, `O(1)` read):
@@ -83,8 +85,29 @@ use ranks::{
     spearman_and_xi_from_sample,
 };
 
-/// Default number of bins per feature (and target when `target_bins` is unset).
+/// Default number of bins per feature (and target when `target_bins` is unset)
+/// where the sample the table is read from has no size known when the model
+/// is built (all history, or a window or a decay on a clock column).
 pub const DEFAULT_BINS: usize = 16;
+
+/// The default bins where the table is read from a sample of Kish's size
+/// `n_e` known when the model is built (`window_rows`, or `(1 + λ)/(1 − λ)`
+/// for a decay of `λ` a row): the largest `B` up to [`DEFAULT_BINS`], and at
+/// least 2, with `5 B² <= n_e`, Cochran's five rows a joint cell, the rule the
+/// warm-up is sized by. Plug-in MI is biased up by about `(B − 1)² / (2 n_e)`:
+/// at 16 x 16 bins a half-life of 200 rows read 0.19 nats on independent
+/// columns, a half-life of 50 read 0.67 and a window of 300 rows 0.44, where a
+/// correlation of 0.5 has 0.14; at the derived 7 and 5 bins the bias is a
+/// fifth of those (PLAN 584 M14-7). [`DEFAULT_BINS`] where `n_e` is `None`.
+pub fn default_bins(n_e: Option<f64>) -> usize {
+    let Some(n) = n_e.filter(|v| v.is_finite()) else {
+        return DEFAULT_BINS;
+    };
+    (2..=DEFAULT_BINS)
+        .rev()
+        .find(|&b| 5.0 * (b * b) as f64 <= n)
+        .unwrap_or(2)
+}
 
 /// Default warm-up rows for learning MI bin edges from `(b_x, b_y)`:
 /// `max(ceil(max(b_x, b_y) / rho^2), 5 * b_x * b_y)` with `rho = 1 / sqrt(62.5)`
@@ -325,7 +348,7 @@ impl DependenceCfg {
     }
 
     fn base_bytes(&self) -> u64 {
-        std::mem::size_of::<Dependence>() as u64 + (self.n_targets as u64).saturating_mul(24)
+        STRUCT_BYTES + (self.n_targets as u64).saturating_mul(24)
     }
 
     fn max_mi_table_bytes(&self) -> u64 {
@@ -420,11 +443,12 @@ impl DependenceCfg {
         let decays = decay_ok && self.decays();
         let windowed = self.windowed();
 
-        if self.window_rows == Some(0) {
-            no.refuse(
-                "dependence: window_rows must be at least 1, but it is 0. Give the number of \
-                 rows the window keeps, or leave it out.",
-            );
+        if let Some(r) = self.window_rows.filter(|&r| r < 2) {
+            no.refuse(format!(
+                "dependence: window_rows must be at least 2, since every measure is defined \
+                 on two rows or more, but it is {r}. Give the number of rows the window keeps, \
+                 or leave it out."
+            ));
         }
         if let Some(d) = self.window_clock
             && !(d.is_finite() && d > 0.0)
@@ -465,13 +489,6 @@ impl DependenceCfg {
                 "dependence: rank measures (\"spearman\", \"kendall\", \"xi\") do not take a \
                  decay, but half_life (or lam) decays. Leave half_life out (or set it to inf), \
                  or ask for \"mi\" alone.",
-            );
-        }
-        if self.has_mi_mm() && decays {
-            no.refuse(
-                "dependence: \"mi_mm\" (Miller-Madow) is defined for unit weights without decay, \
-                 but half_life (or lam) decays. Leave half_life out (or set it to inf), or use \
-                 \"mi\" instead.",
             );
         }
 
@@ -595,6 +612,10 @@ pub struct Dependence {
     target_rows: Vec<u64>,
     /// Per-target count of rows in the active sample/window with positive weight `!= 1.0`.
     target_non_unit: Vec<u64>,
+    /// Per-target sum of squared weights, decayed by `λ²` or inside the
+    /// window as `target_w` is: with it, Kish's size `target_w² /
+    /// target_w2`, the count Miller-Madow's term reads.
+    target_w2: Vec<f64>,
     /// Total positive-weight rows learned so far.
     rows_learned: u64,
     /// Joint MI tables (`Some` once edges are fixed; `None` while warming up or when `!has_mi()`).
@@ -615,6 +636,15 @@ pub struct Dependence {
     rows_since_rank: usize,
     /// Clock cadence tracker for `rank_every` (`Some` when `rank_every_clock.is_some()`).
     rank_since: Option<Since>,
+    /// The rows the value ring held, and each target's weight, when the
+    /// held ranks were last read: a held value rests on no fewer rows than
+    /// half those in hand (it is read again once they double) and on a
+    /// sample that met the gate (it is read again once a target's weight
+    /// first reaches `min_weight`).
+    #[serde(default)]
+    ranked_rows: u64,
+    #[serde(default)]
+    ranked_tw: Vec<f64>,
     /// Exact clock place for `window_clock` or `bin_warm_span`.
     place: Option<Place>,
     /// Bytes a row would have taken the state to past `max_state_bytes`.
@@ -641,6 +671,7 @@ impl PartialEq for Dependence {
             && self.target_w.same_bits(&other.target_w)
             && self.target_rows == other.target_rows
             && self.target_non_unit == other.target_non_unit
+            && self.target_w2.same_bits(&other.target_w2)
             && self.rows_learned == other.rows_learned
             && self.mi_tables == other.mi_tables
             && self.mi_hold == other.mi_hold
@@ -651,6 +682,8 @@ impl PartialEq for Dependence {
             && self.held_xi == other.held_xi
             && self.rows_since_rank == other.rows_since_rank
             && self.rank_since == other.rank_since
+            && self.ranked_rows == other.ranked_rows
+            && self.ranked_tw.same_bits(&other.ranked_tw)
             && self.place == other.place
             && self.cap_over == other.cap_over
             && self.cap_warned == other.cap_warned
@@ -718,6 +751,7 @@ impl Dependence {
             target_w: vec![0.0; nt],
             target_rows: vec![0; nt],
             target_non_unit: vec![0; nt],
+            target_w2: vec![0.0; nt],
             rows_learned: 0,
             mi_tables,
             mi_hold,
@@ -727,6 +761,8 @@ impl Dependence {
             held_spearman,
             held_xi,
             rows_since_rank: 0,
+            ranked_rows: 0,
+            ranked_tw: Vec::new(),
             rank_since,
             place,
             cap_over: None,
@@ -921,8 +957,13 @@ impl Dependence {
         out_pred.resize(n_slots, f64::NAN);
 
         let skip = now.map_or(0, |s| self.expired_count(s));
-        let (live_w_sum, live_tw, live_non_unit) =
-            self.live_weights(now, skip, &mut ms.live_tw, &mut ms.live_nu);
+        let (live_w_sum, live_tw, live_tw2, _) = self.live_weights(
+            now,
+            skip,
+            &mut ms.live_tw,
+            &mut ms.live_tw2,
+            &mut ms.live_nu,
+        );
 
         // Compute MI and MI_MM once per pair if either is requested.
         let want_mi = self.cfg.has_mi();
@@ -972,13 +1013,22 @@ impl Dependence {
                 continue;
             }
             let base_t = t * nm * k;
-            let unit_ok = !self.cfg.decays() && live_non_unit[t] == 0;
+            // Miller-Madow's count: Kish's size of the target's weights.
+            let tw2 = live_tw2[t];
+            let mm_n = (want_mi_mm && tw2 > 0.0).then(|| tw * tw / tw2);
 
             for j in 0..k {
                 // MI & MI_MM
                 if want_mi && let Some(mt) = &self.mi_tables {
-                    let (mi_v, mm_v) = if skip == 0 {
-                        mt.read_pair(j, t, want_mi_mm && unit_ok, na, nb)
+                    // A margin whose warm-up placed no edge (a column null
+                    // or constant on its rows) has one bin, where MI is 0
+                    // by construction: no measure, null, never a 0 that
+                    // reads as independence.
+                    let one_bin = mt.x_edges[j].is_empty() || mt.y_edges[t].is_empty();
+                    let (mi_v, mm_v) = if one_bin {
+                        (f64::NAN, f64::NAN)
+                    } else if skip == 0 {
+                        mt.read_pair(j, t, mm_n, na, nb)
                     } else if window_emptied {
                         (f64::NAN, f64::NAN)
                     } else if let Some(vr) = &self.val_ring {
@@ -987,14 +1037,7 @@ impl Dependence {
                             nb: std::mem::take(nb),
                             ..MiScratch::default()
                         };
-                        let res = mt.read_pair_from_value_ring(
-                            vr,
-                            skip,
-                            j,
-                            t,
-                            want_mi_mm && unit_ok,
-                            &mut scratch,
-                        );
+                        let res = mt.read_pair_from_value_ring(vr, skip, j, t, mm_n, &mut scratch);
                         *na = scratch.na;
                         *nb = scratch.nb;
                         res
@@ -1004,25 +1047,18 @@ impl Dependence {
                             nb: std::mem::take(nb),
                             ..MiScratch::default()
                         };
-                        let res = mt.read_pair_from_bin_ring(
-                            br,
-                            skip,
-                            j,
-                            t,
-                            want_mi_mm && unit_ok,
-                            &mut scratch,
-                        );
+                        let res = mt.read_pair_from_bin_ring(br, skip, j, t, mm_n, &mut scratch);
                         *na = scratch.na;
                         *nb = scratch.nb;
                         res
                     } else {
-                        mt.read_pair(j, t, want_mi_mm && unit_ok, na, nb)
+                        mt.read_pair(j, t, mm_n, na, nb)
                     };
                     if let Some(m_i) = mi_idx {
                         out_pred[base_t + m_i * k + j] = mi_v;
                     }
                     if let Some(m_i) = mi_mm_idx {
-                        out_pred[base_t + m_i * k + j] = if unit_ok { mm_v } else { f64::NAN };
+                        out_pred[base_t + m_i * k + j] = mm_v;
                     }
                 }
 
@@ -1094,8 +1130,9 @@ impl Dependence {
         now: Option<Stamp>,
         skip: usize,
         tw_buf: &'a mut Vec<f64>,
+        tw2_buf: &'a mut Vec<f64>,
         nu_buf: &'a mut Vec<u64>,
-    ) -> (f64, &'a [f64], &'a [u64]) {
+    ) -> (f64, &'a [f64], &'a [f64], &'a [u64]) {
         if let Some(h) = &self.mi_hold
             && self.val_ring.is_none()
             && self.cfg.windowed()
@@ -1104,6 +1141,8 @@ impl Dependence {
             let mut w_sum = 0.0;
             tw_buf.clear();
             tw_buf.resize(nt, 0.0);
+            tw2_buf.clear();
+            tw2_buf.resize(nt, 0.0);
             nu_buf.clear();
             nu_buf.resize(nt, 0);
             let start = match self.cfg.window_rows {
@@ -1123,16 +1162,23 @@ impl Dependence {
                 for t in 0..nt {
                     if h.ys[r * nt + t].is_finite() {
                         tw_buf[t] += w;
+                        tw2_buf[t] += w * w;
                         nu_buf[t] += non_unit;
                     }
                 }
             }
-            return (w_sum, tw_buf.as_slice(), nu_buf.as_slice());
+            return (
+                w_sum,
+                tw_buf.as_slice(),
+                tw2_buf.as_slice(),
+                nu_buf.as_slice(),
+            );
         }
         if skip == 0 {
             return (
                 self.w_sum,
                 self.target_w.as_slice(),
+                self.target_w2.as_slice(),
                 self.target_non_unit.as_slice(),
             );
         }
@@ -1140,6 +1186,8 @@ impl Dependence {
         let mut w_sum = 0.0;
         tw_buf.clear();
         tw_buf.resize(nt, 0.0);
+        tw2_buf.clear();
+        tw2_buf.resize(nt, 0.0);
         nu_buf.clear();
         nu_buf.resize(nt, 0);
         if let Some(vr) = &self.val_ring {
@@ -1150,6 +1198,7 @@ impl Dependence {
                 for t in 0..nt {
                     if vr.ys[r * nt + t].is_finite() {
                         tw_buf[t] += w;
+                        tw2_buf[t] += w * w;
                         nu_buf[t] += non_unit;
                     }
                 }
@@ -1162,12 +1211,18 @@ impl Dependence {
                 for t in 0..nt {
                     if br.yb[r * nt + t] != DEPENDENCE_NO_BIN {
                         tw_buf[t] += w;
+                        tw2_buf[t] += w * w;
                         nu_buf[t] += non_unit;
                     }
                 }
             }
         }
-        (w_sum, tw_buf.as_slice(), nu_buf.as_slice())
+        (
+            w_sum,
+            tw_buf.as_slice(),
+            tw2_buf.as_slice(),
+            nu_buf.as_slice(),
+        )
     }
 
     /// Recompute `w_sum`, `target_w`, `target_rows`, `target_non_unit` for an
@@ -1183,6 +1238,7 @@ impl Dependence {
         let nt = self.cfg.n_targets;
         self.w_sum = 0.0;
         self.target_w.fill(0.0);
+        self.target_w2.fill(0.0);
         self.target_rows.fill(0);
         self.target_non_unit.fill(0);
         let start = match self.cfg.window_rows {
@@ -1202,6 +1258,7 @@ impl Dependence {
             for t in 0..nt {
                 if h.ys[r * nt + t].is_finite() {
                     self.target_w[t] += w;
+                    self.target_w2[t] += w * w;
                     self.target_rows[t] += 1;
                     self.target_non_unit[t] += non_unit;
                 }
@@ -1217,9 +1274,9 @@ impl Dependence {
         let nt = self.cfg.n_targets;
         let nm = self.cfg.measures.len();
         let mut pred = Vec::new();
-        let mut ms = MiScratch::default();
-        let mut rs = RankScratch::default();
+        let (mut ms, mut rs) = take_scratch();
         self.read_into_with_scratch(None, true, &mut pred, &mut ms, &mut rs);
+        put_scratch((ms, rs));
 
         let mi_idx = self
             .cfg
@@ -1271,11 +1328,7 @@ impl Dependence {
             return refused;
         }
         let now = self.place.as_ref().map(|_| stamp);
-        let mut out = Step::default();
-        let mut ms = MiScratch::default();
-        let mut rs = RankScratch::default();
-        out.n_eff = self.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
-        out
+        self.read_at(now)
     }
 
     /// Evict the oldest row from `val_ring` (and update Kendall, MI, weights).
@@ -1385,6 +1438,27 @@ impl Dependence {
         self.rank_scratch.evict_y = evict_y;
     }
 
+    /// Target `t`'s sum of squared weights over the active ring, the
+    /// resum on cancellation.
+    fn ring_target_w2(&self, t: usize, from_val_ring: bool) -> f64 {
+        let nt = self.cfg.n_targets;
+        if from_val_ring {
+            self.val_ring.as_ref().map_or(0.0, |vr| {
+                (0..vr.len)
+                    .filter(|&r| vr.ys[r * nt + t].is_finite())
+                    .map(|r| vr.ws[r] * vr.ws[r])
+                    .sum()
+            })
+        } else {
+            self.bin_ring.as_ref().map_or(0.0, |br| {
+                (0..br.len)
+                    .filter(|&r| br.yb[r * nt + t] != DEPENDENCE_NO_BIN)
+                    .map(|r| br.ws[r] * br.ws[r])
+                    .sum()
+            })
+        }
+    }
+
     /// Subtract an evicted row's weight from `w_sum`, `target_w`, `target_rows`,
     /// `target_non_unit`, resumming from the active ring on large cancellation.
     fn evict_weights(&mut self, w_old: f64, y_row: &[f64], from_val_ring: bool) {
@@ -1394,6 +1468,7 @@ impl Dependence {
         if empty {
             self.w_sum = 0.0;
             self.target_w.fill(0.0);
+            self.target_w2.fill(0.0);
             self.target_rows.fill(0);
             self.target_non_unit.fill(0);
             return;
@@ -1420,8 +1495,16 @@ impl Dependence {
             self.target_non_unit[t] = self.target_non_unit[t].saturating_sub(non_unit);
             if self.target_rows[t] == 0 {
                 self.target_w[t] = 0.0;
+                self.target_w2[t] = 0.0;
                 continue;
             }
+            let w2_old = w_old * w_old;
+            let tr2 = self.target_w2[t] - w2_old;
+            self.target_w2[t] = if !tr2.is_finite() || tr2 <= 0.0 || w2_old > 1e8 * tr2 {
+                self.ring_target_w2(t, from_val_ring)
+            } else {
+                tr2
+            };
             let tr = self.target_w[t] - w_old;
             if !tr.is_finite() || tr <= 0.0 || w_old > 1e8 * tr {
                 self.target_w[t] = if from_val_ring {
@@ -1461,6 +1544,42 @@ impl Dependence {
         }
     }
 
+    /// Trim a clock window at `now` before a read: the rows it holds that
+    /// have left, taken out by their own arithmetic, and the held ranks read
+    /// again over what is left, so no read reads a row that has left.
+    fn trim_before_read(&mut self, now: Stamp) {
+        if self.cfg.window_clock.is_none() || self.expired_count(now) == 0 {
+            return;
+        }
+        self.trim_clock_window(now);
+        if self.val_ring.as_ref().is_some_and(|vr| vr.len > 0) {
+            self.refresh_periodic_ranks();
+        }
+    }
+
+    /// A read at `now` with the state untouched: on a copy trimmed as the
+    /// step trims ([`Self::trim_before_read`]), so a read ahead is the
+    /// step's to the bit.
+    fn read_at(&self, now: Option<Stamp>) -> Step {
+        let mut out = Step::default();
+        let (mut ms, mut rs) = take_scratch();
+        let expires = now.is_some_and(|s| self.expired_count(s) > 0);
+        if expires {
+            let mut at = self.clone();
+            (at.mi_scratch, at.rank_scratch) = (ms, rs);
+            at.trim_before_read(now.expect("checked"));
+            (ms, rs) = (
+                std::mem::take(&mut at.mi_scratch),
+                std::mem::take(&mut at.rank_scratch),
+            );
+            out.n_eff = at.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
+        } else {
+            out.n_eff = self.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
+        }
+        put_scratch((ms, rs));
+        out
+    }
+
     /// Refresh held Spearman and Chatterjee xi values from `val_ring`.
     fn refresh_periodic_ranks(&mut self) {
         let Some(vr) = &self.val_ring else {
@@ -1473,6 +1592,8 @@ impl Dependence {
         if !want_sp && !want_xi {
             return;
         }
+        self.ranked_rows = vr.len as u64;
+        self.ranked_tw.clone_from(&self.target_w);
         let rs = &mut self.rank_scratch;
         for t in 0..nt {
             for j in 0..k {
@@ -1571,6 +1692,7 @@ impl Dependence {
                 let mut br = BinRing::new(k, nt, cap_rows, clock_win);
                 self.w_sum = 0.0;
                 self.target_w.fill(0.0);
+                self.target_w2.fill(0.0);
                 self.target_rows.fill(0);
                 self.target_non_unit.fill(0);
 
@@ -1595,6 +1717,7 @@ impl Dependence {
                     for (t, &yt) in y_slice.iter().enumerate().take(nt) {
                         if yt.is_finite() {
                             self.target_w[t] += w;
+                            self.target_w2[t] += w * w;
                             self.target_rows[t] += 1;
                             self.target_non_unit[t] += nu;
                         }
@@ -1618,7 +1741,9 @@ impl Dependence {
             || self.target_w.len() != nt
             || self.target_rows.len() != nt
             || self.target_non_unit.len() != nt
+            || self.target_w2.len() != nt
             || !self.target_w.iter().all(|w| w.is_finite() && *w >= 0.0)
+            || !self.target_w2.iter().all(|w| w.is_finite() && *w >= 0.0)
         {
             return false;
         }
@@ -1731,8 +1856,10 @@ impl Dependence {
     }
 }
 
-impl OnlineModel for Dependence {
-    fn step_into(
+impl Dependence {
+    /// [`OnlineModel::step_into`]'s row, the thread's working space in
+    /// `mi_scratch` and `rank_scratch` while it runs.
+    fn step_inner(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1740,15 +1867,24 @@ impl OnlineModel for Dependence {
         weight: f64,
         out: &mut Step,
     ) {
-        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
-            *out = refused;
-            return;
-        }
         let k = self.cfg.n_features;
         let nt = self.cfg.n_targets;
 
         // Peek current clock stamp without mutating state yet.
         let now = self.place.as_ref().map(|p| p.peek(d_clock));
+
+        // 0. Rows leave a clock window at the row's stamp whatever the row's
+        // weight or label: trimming is not learning, so the window is
+        // trimmed first and read where it then stands, its counters and
+        // tables exact after the evictions (`O(1)` Kendall, the table as it
+        // is for MI, the ranks refreshed once over the rows left), where a
+        // read at a later stamp recomputed every measure from the ring:
+        // Kendall by the double loop, `O(W²)` a pair on every row that
+        // expires another (250 times the incremental update at 1,000 rows
+        // and ten features).
+        if let Some(s) = now {
+            self.trim_before_read(s);
+        }
 
         // 1. Out-of-sample read before learning (hard rules 2 & 8).
         let mut ms = std::mem::take(&mut self.mi_scratch);
@@ -1780,6 +1916,12 @@ impl OnlineModel for Dependence {
                     *tw *= lam;
                     if *tw < f64::MIN_POSITIVE {
                         *tw = 0.0;
+                    }
+                }
+                for tw2 in &mut self.target_w2 {
+                    *tw2 *= lam * lam;
+                    if *tw2 < f64::MIN_POSITIVE {
+                        *tw2 = 0.0;
                     }
                 }
                 if let Some(mt) = self.mi_tables.as_mut() {
@@ -1845,6 +1987,12 @@ impl OnlineModel for Dependence {
                     *tw = 0.0;
                 }
             }
+            for tw2 in &mut self.target_w2 {
+                *tw2 *= f * f;
+                if *tw2 < f64::MIN_POSITIVE {
+                    *tw2 = 0.0;
+                }
+            }
             if let Some(mt) = self.mi_tables.as_mut() {
                 mt.decay(f);
             }
@@ -1862,6 +2010,7 @@ impl OnlineModel for Dependence {
         for t in 0..nt {
             if self.y_buf[t].is_finite() {
                 self.target_w[t] += weight;
+                self.target_w2[t] += weight * weight;
                 if self.cfg.windowed() {
                     self.target_rows[t] += 1;
                 }
@@ -1979,7 +2128,21 @@ impl OnlineModel for Dependence {
                     }
                 }
             };
-            if due {
+            // A held value rests on a sample its gate and its rows bear
+            // out: read again once the rows in hand have doubled since it
+            // was read (a handful of extra sorts while the window fills,
+            // none after), or once a target's weight first reaches
+            // `min_weight` where it was read below it. The first refresh,
+            // at the second row, held a correlation of two rows, `±1`, beside
+            // a weight past the gate until the cadence came due.
+            let rows = self.val_ring.as_ref().map_or(0, |vr| vr.len as u64);
+            let doubled = self.ranked_rows > 0 && rows >= 2 * self.ranked_rows;
+            let crossed = self
+                .ranked_tw
+                .iter()
+                .zip(&self.target_w)
+                .any(|(&then, &now)| then < self.cfg.min_weight && now >= self.cfg.min_weight);
+            if due || doubled || crossed {
                 self.refresh_periodic_ranks();
             }
         }
@@ -1991,17 +2154,69 @@ impl OnlineModel for Dependence {
             self.held_cap().note(bytes, cap);
         }
     }
+}
+
+/// The bytes counted for the model's own struct: a constant of the source,
+/// at or above `size_of::<Dependence>()` (a test holds it), so a derived
+/// warm-up clamped to the cap, and a state's check against the cap, are the
+/// same in every build whatever fields a later one adds (PLAN 584 M14-12).
+pub(crate) const STRUCT_BYTES: u64 = 2048;
+
+thread_local! {
+    /// The working space of a read and of the rank refreshes, one a thread:
+    /// a group's model holds it only while it steps, so it is `O(W)` once a
+    /// worker, not once a group beside every group's capped state, and no
+    /// clone or save carries it (PLAN 584 M14-10).
+    static SCRATCH: std::cell::RefCell<(MiScratch, RankScratch)> =
+        std::cell::RefCell::new((MiScratch::default(), RankScratch::default()));
+}
+
+/// The thread's working space, taken out of it (empty where it is already
+/// out, as in a read inside a step).
+fn take_scratch() -> (MiScratch, RankScratch) {
+    SCRATCH.with(|c| {
+        c.try_borrow_mut()
+            .map(|mut s| std::mem::take(&mut *s))
+            .unwrap_or_default()
+    })
+}
+
+/// The working space put back for the thread's next read.
+fn put_scratch(scratch: (MiScratch, RankScratch)) {
+    SCRATCH.with(|c| {
+        if let Ok(mut s) = c.try_borrow_mut() {
+            *s = scratch;
+        }
+    });
+}
+
+impl OnlineModel for Dependence {
+    fn step_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        (self.mi_scratch, self.rank_scratch) = take_scratch();
+        self.step_inner(x, y, d_clock, weight, out);
+        put_scratch((
+            std::mem::take(&mut self.mi_scratch),
+            std::mem::take(&mut self.rank_scratch),
+        ));
+    }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
         let now = self.place.as_ref().map(|p| p.peek(d_clock));
-        let mut out = Step::default();
-        let mut ms = MiScratch::default();
-        let mut rs = RankScratch::default();
-        out.n_eff = self.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
-        out
+        self.read_at(now)
     }
 
     fn stamp_next(&mut self, stamp: Stamp) {
@@ -2022,19 +2237,20 @@ impl OnlineModel for Dependence {
         }
     }
 
+    /// Each target's weight as the state stands, trimmed at the last
+    /// learned row: the stream reads it before it hands the row's stamp, so
+    /// no stamp is invented here. One read at `Place::peek(0.0)` compared
+    /// the model's own summed clock, which starts at 0, with the ring's
+    /// stamps in the clock column's units: a number clock that starts below
+    /// 0 read every row as expired and withheld every row. The read at the
+    /// row's own stamp gates the row itself.
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
-        let now = self
-            .place
-            .as_ref()
-            .and_then(|p| self.cfg.window_clock.map(|_| p.peek(0.0)));
-        let skip = now.map_or(0, |s| self.expired_count(s));
-        if skip == 0 && !(self.mi_hold.is_some() && self.val_ring.is_none() && self.cfg.windowed())
-        {
+        if !(self.mi_hold.is_some() && self.val_ring.is_none() && self.cfg.windowed()) {
             out.extend_from_slice(&self.target_w);
         } else {
-            let mut nu = Vec::new();
-            let _ = self.live_weights(now, skip, out, &mut nu);
+            let (mut w2, mut nu) = (Vec::new(), Vec::new());
+            let _ = self.live_weights(None, 0, out, &mut w2, &mut nu);
         }
         true
     }

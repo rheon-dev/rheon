@@ -3275,7 +3275,9 @@ class ModelBank:
             ``roots`` are their reciprocals.
         ``table="mean"``
             ``target``, ``mean``: the long-run mean ``(I - Σ A_j)⁻¹ c``,
-            statsmodels' ``mean()``; null where ``I - Σ A_j`` is singular.
+            statsmodels' ``mean()``; null where ``I - Σ A_j`` is exactly
+            singular. Near a unit root it is a very large number: read it
+            beside ``table="stability"``, whose moduli at or near 1 say so.
         ``table="order"``
             ``order``, ``aic``, ``bic``, ``hqic``, ``fpe``, ``in_force``: each
             order's criteria on the same rows, statsmodels'

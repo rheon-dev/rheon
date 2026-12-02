@@ -139,12 +139,21 @@ WITH_FEATURES_IDS = [i for (m, _), i in zip(SWEEP, IDS, strict=True) if m != "ho
 #: ``min_weight`` reads (hard rule 8), starts that many rows later than
 #: ``weight_sum``.
 HOLD_BACK = {"ar": 1, "vector_ar": 1}
-#: The rows past its own first rows a kind's start waits for before it
-#: predicts: ``sarima``'s estimated start fits once Kish's count of the
-#: target's own rows passes its structural minimum, four parameters here
-#: (two features, ``phi`` and ``sigma2``), so five rows, two past the three
-#: a ``min_weight`` of 2.5 waits for.
-START_WAIT = {"sarima": 2}
+#: The kinds whose estimated start waits on its own condition, not a count
+#: of rows: ``sarima``'s opens once its fit is identified, every standard
+#: error under the bound and ``phi``'s interval ``phi ± 2 se`` inside the
+#: region, which on a few rows it is not. Where a test counts the rows a
+#: ``min_weight`` holds, it gives such a kind its parameters, so the gate is
+#: the only wait (``GIVEN``).
+START_WAIT = {"sarima"}
+#: ``sarima`` at given parameters, statsmodels' order for two features: the
+#: features' coefficients, ``phi``, then ``sigma2``.
+GIVEN = {"sarima": {"order": (1, 0, 0), "half_life": None, "params": [2.0, -1.0, 0.0, 0.09]}}
+#: The kinds with a noise gate on by default, ``sqrt(1 + edf / n_kish)`` at
+#: ``sqrt(2)``: with as many rows as coefficients there are no residual
+#: degrees of freedom, so they withhold on their own account. Off where a
+#: test counts the rows a ``min_weight`` holds.
+NOISE_GATED = frozenset({"ewridge", "ar", "vector_ar"})
 
 
 @pytest.mark.parametrize(("model", "extra"), WITH_FEATURES, ids=WITH_FEATURES_IDS)
@@ -191,6 +200,12 @@ class TestNullPolicy:
         task 195)."""
         if model in ("kalman", "sgd", "pa"):
             extra = {**extra, "standardize": False}
+        # `sarima` at estimated parameters: a null target is a slot whose
+        # features are known (SARIMAX's endog NaN beside its exog), a
+        # zero-weight row a slot the next row's step skips, its features
+        # unknown. A slot not observed owes its regressors' coefficients
+        # nothing of its regressors (its `z` is its prediction), so the
+        # estimator's steps after the two are the same (PLAN 584 B2).
         df = frame(binary=model in BINARY, model=model)
         # Row 21: off the blocked variant's solves (rows 4, 8, ... since its
         # first period ran on the default schedule, task 278), where a row
@@ -263,19 +278,21 @@ class TestWarmup:
         before row 12 and 2.990 before row 13, so at `min_weight = 2.5`
         every model first predicts on row 13. `pa`, `sgd` and `ftrl` did
         from row 3, on coefficients no target had moved, and `rls` from
-        row 11, after one. `ewridge`'s noise gate is off here: three rows
-        for three coefficients leave no residual degrees of freedom, so it
-        withholds row 13 on its own account (`above_max_error_inflation`)."""
+        row 11, after one. The noise gate (`NOISE_GATED`) is off here: three
+        rows for three coefficients leave no residual degrees of freedom, so
+        it withholds row 13 on its own account (`above_max_error_inflation`).
+        `sarima` runs at given parameters (`GIVEN`): its estimated start
+        waits on its own condition."""
         df = frame(binary=model in BINARY, model=model)
         y = df["y0"].to_list()
         y[:10] = [None] * 10
         df = df.with_columns(y0=pl.Series(y, dtype=pl.Float64))
-        gate = {"max_error_inflation": float("inf")} if model == "ewridge" else {}
-        out = run(model, extra, df, min_weight=2.5, **gate)
+        gate = {"max_error_inflation": float("inf")} if model in NOISE_GATED else {}
+        out = run(model, GIVEN.get(model, extra), df, min_weight=2.5, **gate)
         preds = slot(out, "pred_", model)
         neff = slot(out, "weight_sum", model)
         first = next((i for i, p in enumerate(preds) if p is not None), None)
-        want = 13 + HOLD_BACK.get(model, 0) + START_WAIT.get(model, 0)
+        want = 13 + HOLD_BACK.get(model, 0)
         assert first == want, f"{model}: first prediction on row {first}"
         assert neff[first] > 12.0, "weight_sum counts every row, the null-target ones too"
 
@@ -335,10 +352,10 @@ class TestWarmup:
         The gate's verdict is read from `withheld_reason`, since `huber` and
         `quantile` have no fit to read on row 2 whatever the gate says (at
         `min_weight = 0` too); where a model predicts on row 2, the
-        prediction is checked as well. `ewridge`'s noise gate is off: two
-        rows for three coefficients leave no residual degrees of freedom."""
+        prediction is checked as well. The noise gate (`NOISE_GATED`) is off:
+        two rows for three coefficients leave no residual degrees of freedom."""
         df = frame(binary=model in BINARY, model=model)
-        gate = {"max_error_inflation": float("inf")} if model == "ewridge" else {}
+        gate = {"max_error_inflation": float("inf")} if model in NOISE_GATED else {}
         # A kind that decays nothing (`decays`) is held to the same gate on
         # its undecayed weight, 0, 1, 2 and 3 before rows 0 to 3.
         decay = {"half_life": 2.0} if decays(model) else {}

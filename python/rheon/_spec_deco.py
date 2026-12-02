@@ -76,7 +76,11 @@ def deco(
         standardized value is 0.
     ``rho``
         The level as it stood before the row: the estimate of the
-        equicorrelation.
+        equicorrelation. Null until the level's own weight, the rows it has
+        learned from since the standardizer was warm, reaches
+        ``min_weight``: a level whose first rows came later than the
+        standardizer's (a block whose second column starts moving late)
+        rests on fewer rows than ``weight_sum`` says.
     ``loglik``
         The row's Gaussian log-density in standardized coordinates under
         that level. Null on a row where any column has no positive variance
@@ -84,7 +88,7 @@ def deco(
         the density can be solved for (*Blocks* in Notes).
     ``weight_sum``
         The weight the model has accumulated before the row and before the
-        row's own decay.
+        row's own decay: the standardizer's, every row's.
     ``settled_frac``
         How far the model had come toward its steady state under decay
         before the row, null where nothing decays.
@@ -93,7 +97,9 @@ def deco(
         ``below_min_weight`` on the rows before ``weight_sum`` reaches
         ``min_weight``, then ``below_warm_rows`` while no level has a
         value, until the standardizer is warm (*The standardizer's
-        warm-up* in Notes). ``u`` reads null with no reason beside it until
+        warm-up* in Notes) and while a level's own weight is short of
+        ``min_weight`` (its ``rho`` and ``loglik`` null, the other fields
+        reported). ``u`` reads null with no reason beside it until
         a block's columns have a variance (the first two rows of a group).
     ``coef``
         The levels after the row, in the order of the ``rho`` fields:

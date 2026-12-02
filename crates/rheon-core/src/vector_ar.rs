@@ -75,7 +75,6 @@ use crate::{Decay, EwRidge, EwRidgeCfg, TargetGaps};
 
 mod fit;
 pub mod reads;
-mod tails;
 
 pub use fit::VectorArSelect;
 pub use reads::{VectorArFit, VectorArTable};
@@ -124,20 +123,20 @@ impl CausalityKind {
         match self {
             Self::F => {
                 let s = lambda / q;
-                [s, tails::f_sf(s, q, k * df), q, k * df]
+                [s, crate::special::f_sf(s, q, k * df), q, k * df]
             }
-            Self::Wald => [lambda, tails::chi2_sf(lambda, q), q, f64::NAN],
+            Self::Wald => [lambda, crate::special::chi2_sf(lambda, q), q, f64::NAN],
             Self::SsrF => {
                 let s = lambda / q;
-                [s, tails::f_sf(s, q, df), q, df]
+                [s, crate::special::f_sf(s, q, df), q, df]
             }
             Self::SsrChi2 => {
                 let s = n * lambda / df;
-                [s, tails::chi2_sf(s, q), q, f64::NAN]
+                [s, crate::special::chi2_sf(s, q), q, f64::NAN]
             }
             Self::Lr => {
                 let s = n * libm::log1p(lambda / df);
-                [s, tails::chi2_sf(s, q), q, f64::NAN]
+                [s, crate::special::chi2_sf(s, q), q, f64::NAN]
             }
         }
     }
@@ -496,9 +495,11 @@ impl VectorAr {
             .saturating_add(NAMES)
     }
 
-    /// Whether the fit is withheld because its rows do not identify it.
+    /// Whether the fit is withheld because its rows do not identify it, or
+    /// under `select` no order is yet a candidate (none has the residual
+    /// degrees of freedom its criterion needs).
     pub fn not_identified(&self) -> bool {
-        !self.defined
+        !self.defined || (self.cfg.select.is_some() && self.last.order.is_none())
     }
 
     /// The weight of every row before the next (hard rule 8).
@@ -588,6 +589,40 @@ impl VectorAr {
         if self.cfg.select.is_some() {
             out.push(self.order().map_or(f64::NAN, |q| q as f64));
         }
+    }
+
+    /// [`OnlineModel::error_inflation_gate_into`]'s values into `out`, one a
+    /// target.
+    fn inflation(&self, out: &mut Vec<f64>, limit: f64) {
+        let k = self.cfg.n_targets;
+        if !self.defined || self.last.order.is_none() {
+            out.clear();
+            out.resize(k, f64::NAN);
+            return;
+        }
+        match (self.cfg.select, self.last.order, self.last.n_kish) {
+            (Some(_), Some(q), Some(n)) if n > 0.0 => {
+                let edf = self.cfg.shape().params(q) as f64;
+                out.clear();
+                out.resize(k, (1.0 + edf / n).sqrt());
+            }
+            (Some(_), _, _) => {
+                out.clear();
+                out.resize(k, f64::NAN);
+            }
+            (None, _, _) => {
+                self.fit.error_inflation_gate_into(&[], 0.0, out, limit);
+                out.truncate(k);
+                out.resize(k, f64::INFINITY);
+            }
+        }
+    }
+
+    /// Whether the ring is short of `p` learned rows, from the start or
+    /// after a break: no row's lags are in hand, the reason a row names
+    /// `below_warm_rows`.
+    pub fn filling(&self) -> bool {
+        !self.full()
     }
 
     /// Withhold everything the row reports below the floor.
@@ -881,6 +916,32 @@ impl OnlineModel for VectorAr {
                 .map(|row| row.iter().map(|v| v.unwrap_or(f64::NAN)).collect())
                 .collect(),
         ))
+    }
+
+    /// Each target's noise-gate statistic, `sqrt(1 + edf / n_kish)`, the
+    /// wrapped fit's as `ewridge` reads it (its equations share one Gram,
+    /// so every target reads the same `edf`, the ridge's shrinkage
+    /// counted), or under `select` at the chosen order, `edf` that order's
+    /// coefficients a target's equation (no ridge beside `select`), `n_kish`
+    /// the last solve's. NaN while the fit is not identified or no order is
+    /// chosen, so the gate leaves the row to the model's own reason,
+    /// `not_identified`. The identification gate opens at as many learned
+    /// rows as an equation has coefficients, where the fit passes through
+    /// every row; this is the statistic that withholds such a prediction.
+    fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
+        self.inflation(out, f64::NEG_INFINITY);
+        true
+    }
+
+    fn error_inflation_gate_into(
+        &self,
+        _x: &[f64],
+        _d_clock: f64,
+        out: &mut Vec<f64>,
+        limit: f64,
+    ) -> bool {
+        self.inflation(out, limit);
+        true
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {

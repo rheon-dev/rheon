@@ -285,6 +285,19 @@ fn same(a: f64, b: f64) -> bool {
     a == b || (a.is_nan() && b.is_nan())
 }
 
+/// The degrees of freedom of a Bartlett long-run variance of the centred
+/// series `s` at bandwidth `gamma`, written out: `2T / ((κ − 1) + 4 Σ_{l <
+/// γ} (1 − l/γ)²)`, `κ` the series' kurtosis.
+fn bartlett_dof(s: &[f64], gamma: usize) -> f64 {
+    let t = s.len() as f64;
+    let m2 = s.iter().map(|v| v * v).sum::<f64>() / t;
+    let m4 = s.iter().map(|v| v.powi(4)).sum::<f64>() / t;
+    let lags: f64 = (1..gamma)
+        .map(|l| (1.0 - l as f64 / gamma as f64).powi(2))
+        .sum();
+    2.0 * t / (m4 / (m2 * m2) - 1.0 + 4.0 * lags)
+}
+
 /// A correlated Gaussian pair, by Box-Muller from a `SplitMix64`.
 struct Normals(SplitMix64);
 
@@ -1917,7 +1930,25 @@ fn a_bad_configuration_is_refused_by_name() {
             n_perm: 2,
             ..cfg(2, CorrChangeKind::Window)
         },
-        "n_perm must be at least 20",
+        "too few for the permutation test to flag at alpha = 0.05. Set n_perm to 19",
+    );
+    // PLAN 584 M15-9: the floor is the condition, not 20: at alpha = 0.1, 9
+    // draws flag (`⌊0.1 · 10⌋ = 1`) and are taken; 8 do not.
+    assert!(
+        CorrChange::new(CorrChangeCfg {
+            n_perm: 9,
+            alpha: 0.1,
+            ..cfg(2, CorrChangeKind::Window)
+        })
+        .is_ok()
+    );
+    bad(
+        CorrChangeCfg {
+            n_perm: 8,
+            alpha: 0.1,
+            ..cfg(2, CorrChangeKind::Window)
+        },
+        "Set n_perm to 9",
     );
     bad(
         CorrChangeCfg {
@@ -2011,12 +2042,22 @@ fn the_sequential_detector_is_its_definition() {
                     }
                     let level = CorrChange::corr_of(&hist, m, a, bb);
                     let sd = CorrChange::long_run_sd(&hist, a, bb, bw);
-                    let rho = CorrChange::corr_of(&rows, rows.len(), a, bb);
+                    // The critical value raised for `sd`'s own uncertainty:
+                    // the supremum law mixed over its scale at the degrees
+                    // of freedom of the influence series it is read from.
+                    let mut xi = Vec::new();
+                    assert!(CorrChange::influence_into(&hist, a, bb, false, &mut xi));
+                    let infl =
+                        crate::boundary::sup_inflation(bartlett_dof(&xi[..m], bw), 0.05 / 3.0);
+                    // A correlation of `k` rows bounded by their resolution.
+                    let cap = 1.0 - 0.5 / rows.len() as f64;
+                    let rho = CorrChange::corr_of(&rows, rows.len(), a, bb).clamp(-cap, cap);
                     let r = (info / (m as f64 - 3.0).sqrt())
                         * (rho.atanh() - level.atanh()).abs()
                         * (1.0 - level * level)
                         / sd
-                        / w;
+                        / w
+                        / infl;
                     if r.is_finite() && (best.is_nan() || r > best) {
                         (best, at) = (r, (a, bb));
                     }
@@ -2026,10 +2067,20 @@ fn the_sequential_detector_is_its_definition() {
             want[1] = crit;
             want[2] = f64::from(best > crit);
             if best > crit {
-                let last = CorrChange::corr_of(&mon, mon.len(), at.0, at.1);
+                // Each prefix's correlation as the detector reads it: none
+                // of three rows or fewer, each bounded by its resolution.
+                let prefix = |j: usize| {
+                    let cap = 1.0 - 0.5 / j as f64;
+                    if j > 3 {
+                        CorrChange::corr_of(&mon, j, at.0, at.1).clamp(-cap, cap)
+                    } else {
+                        f64::NAN
+                    }
+                };
+                let last = prefix(mon.len());
                 let (mut top, mut k_hat) = (f64::NEG_INFINITY, 0);
                 for j in 1..=mon.len() {
-                    let s = j as f64 * (CorrChange::corr_of(&mon, j, at.0, at.1) - last).abs();
+                    let s = j as f64 * (prefix(j) - last).abs();
                     if s.is_finite() && s > top {
                         (top, k_hat) = (s, j);
                     }
@@ -2175,7 +2226,8 @@ fn the_scalar_sequential_detector_is_its_definition() {
             }
             let b = k / tf;
             let w = (1.0 + b) * (b / (1.0 + b)).powf(0.1);
-            let want = ((k / tf.sqrt()) * (mean - level) / var.sqrt()).abs() / w;
+            let infl = crate::boundary::sup_inflation(bartlett_dof(&v, bw), 0.05);
+            let want = ((k / tf.sqrt()) * (mean - level) / var.sqrt()).abs() / w / infl;
             assert!(
                 (got[0] - want).abs() <= 1e-9 * (1.0 + want),
                 "row {i}: {} against {want}",
@@ -2736,6 +2788,8 @@ fn the_sequential_detector_reports_the_first_pair_on_a_tie() {
         horizon: 0,
         z_level: Vec::new(),
         crit: f64::NAN,
+        nu: Vec::new(),
+        infl: Vec::new(),
     };
     mon.rebuild(&m.cfg);
     let (ratio, at) = m.sequential_stat(&mon, &[0.0, 0.0, 0.0]);
@@ -2756,6 +2810,8 @@ fn scalar_period(us: &[f64]) -> Monitoring {
         horizon: 0,
         z_level: Vec::new(),
         crit: f64::NAN,
+        nu: Vec::new(),
+        infl: Vec::new(),
     }
 }
 
@@ -3194,7 +3250,8 @@ fn a_row_on_every_mean_has_no_scalar_and_reports_nothing() {
 /// Task 252: a window whose every permuted statistic is undefined -- a
 /// column that never moves has no correlation in any arrangement --
 /// draws no critical value, and its rows report the statistic and the
-/// critical value as NaN and no flag.
+/// critical value as NaN and no verdict (PLAN 584 M15-10: a null flag,
+/// since nothing was tested).
 #[test]
 fn a_permutation_with_no_defined_statistic_draws_no_critical_value() {
     let w = 10;
@@ -3215,7 +3272,7 @@ fn a_permutation_with_no_defined_statistic_draws_no_critical_value() {
                 out.pred[0].is_nan() && out.pred[1].is_nan(),
                 "row {i}: {out:?}"
             );
-            assert_eq!(out.pred[2], 0.0, "row {i}: no flag");
+            assert!(out.pred[2].is_nan(), "row {i}: no verdict");
             reported += 1;
         }
         assert!(m.perm_crit.is_none(), "row {i}");
@@ -4095,4 +4152,308 @@ fn a_row_far_past_its_spread_is_scalarised() {
     let want = (s1 * s1 - s2) / ((d as f64 - 1.0) * s2);
     let got = m.scalarise(&jump);
     assert!((got - want).abs() <= 1e-12, "{got} against {want}");
+}
+
+/// PLAN 584 M15-5. A draw that yields no value is still the draw for its
+/// cadence: with a column flat over the pool and `permute_every_rows` of
+/// 50, the rows after the first draw take none until the cadence comes due
+/// (each was `n_perm` passes over the pool, 500 times the stated cost).
+#[test]
+fn a_draw_with_no_value_waits_for_its_cadence() {
+    let w = 10;
+    let mut m = CorrChange::new(CorrChangeCfg {
+        span_rows: w,
+        n_perm: 20,
+        permute_every_rows: 50,
+        ..cfg(2, CorrChangeKind::Window)
+    })
+    .unwrap();
+    let mut n = Normals::new(6);
+    for i in 0..2 * w + 30 {
+        m.step(&[n.normal(), 1.0], &[], f64::from(u8::from(i > 0)), 1.0);
+        if m.ring.len() >= 2 * w {
+            assert!(m.perm_drawn, "row {i}: drawn");
+        }
+    }
+    assert!(m.perm_crit.is_none());
+    assert_eq!(m.since_perm, 30, "no draw since the first");
+}
+
+/// PLAN 584 M15-4. A 2.0.0 state of `kind = "sequential"` with
+/// `monitor_rows` of 2 or 3 (taken then) loads, as rule 5's exception for
+/// the change of statistic says, and its periods report nothing; a new
+/// model with them is refused.
+#[test]
+fn a_released_sequential_state_with_two_monitor_rows_loads() {
+    let mut m = CorrChange::new(CorrChangeCfg {
+        span_rows: 20,
+        monitor_rows: 4,
+        ..cfg(3, CorrChangeKind::Sequential)
+    })
+    .unwrap();
+    let mut n = Normals::new(7);
+    for _ in 0..30 {
+        m.step(&[n.normal(), n.normal(), n.normal()], &[], 1.0, 1.0);
+    }
+    for rows in [2, 3] {
+        let mut old = m.clone();
+        old.cfg.monitor_rows = rows;
+        let state = old.state();
+        let mut back = CorrChange::restore(&state).expect("a released state loads");
+        for _ in 0..10 {
+            let out = back.step(&[n.normal(), n.normal(), n.normal()], &[], 1.0, 1.0);
+            assert!(out.pred[2].is_nan() || out.pred[2] == 0.0);
+        }
+        let mut c = back.cfg.clone();
+        c.monitor_rows = rows;
+        assert!(
+            CorrChange::new(c)
+                .unwrap_err()
+                .contains("monitor_rows of at least 4")
+        );
+    }
+}
+
+/// PLAN 584 M15-3. Tied data: rows rounded to a tick of one standard
+/// deviation at a correlation of 0.9, nothing changed: no monitored row
+/// reports an infinite statistic (four tied rows read `ρ̂ = 1` exactly).
+#[test]
+fn tied_rows_report_no_infinite_statistic() {
+    let mut n = Normals::new(8);
+    let mut m = CorrChange::new(CorrChangeCfg {
+        span_rows: 100,
+        monitor_rows: 100,
+        ..cfg(2, CorrChangeKind::Sequential)
+    })
+    .unwrap();
+    for _ in 0..3000 {
+        let a = n.normal();
+        let b = 0.9 * a + (1.0 - 0.81f64).sqrt() * n.normal();
+        let out = m.step(&[a.round(), b.round()], &[], 1.0, 1.0);
+        assert!(!out.pred[0].is_infinite(), "{:?}", out.pred);
+    }
+}
+
+/// PLAN 584 M15-1. `sequential` holds its family-wise level at ten features
+/// and the default Bonferroni share with a history of 100 rows: the history's
+/// scale `σ̂` is an estimate, and the critical value carries its degrees of
+/// freedom (`ν̂`, from the history's own influence series), Student's
+/// argument for a sup law. With the scale read as known, 37 of these 300
+/// cycles (12%) flagged on unchanged equicorrelated Gaussian rows; with it,
+/// 11 (3.7%). Held under 9% (the level 5%, its Monte Carlo error over these
+/// cycles about 1.3%).
+#[test]
+#[ignore = "extended: 300 monitoring cycles at ten features"]
+fn sequential_holds_its_level_at_ten_features() {
+    let d = 10;
+    let mut m = CorrChange::new(seq_cfg(d, 100, 100, 0.0)).unwrap();
+    let mut n = Normals::new(41);
+    let (mut cycles, mut flagged) = (0, 0);
+    let mut was = false;
+    while cycles < 300 {
+        let x = equicorrelated(&mut n, d, 0.3);
+        let out = m.step(&x, &[], 1.0, 1.0);
+        if out.pred[2] == 1.0 {
+            flagged += 1;
+        }
+        let now = m.monitoring.is_some();
+        if was && !now {
+            cycles += 1;
+        }
+        was = now;
+    }
+    let share = f64::from(flagged) / f64::from(cycles);
+    assert!(share < 0.09, "{flagged} of {cycles}: {share}");
+}
+
+/// PLAN 584 M15-2. A bandwidth past a span's rows reads no verdict: stable
+/// spans at `ρ = 0.6` of 4, 8 and 10 rows at a bandwidth of 20 flagged (as
+/// many as every one at 10 rows) where the Bartlett estimate of a series
+/// that sums to 0 is near 0; now the flag is null. At a bandwidth the span
+/// holds, the same spans are tested.
+#[test]
+fn a_bandwidth_past_the_spans_rows_reads_no_verdict() {
+    for (t, bw, tested) in [
+        (4usize, 20usize, false),
+        (10, 20, false),
+        (10, 10, true),
+        (20, 20, true),
+    ] {
+        let mut n = Normals::new(77);
+        let mut m = CorrChange::new(CorrChangeCfg {
+            span_rows: 20,
+            bandwidth: Some(1),
+            alpha_adjust: "none".into(),
+            ..cfg(2, CorrChangeKind::Monitor)
+        })
+        .unwrap();
+        // The row form refuses a bandwidth past its rows; the statistic's own
+        // rule is read on the spans directly.
+        let rows: Vec<Vec<f64>> = (0..t).map(|_| n.pair(0.6).to_vec()).collect();
+        let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+        m.cfg.bandwidth = Some(bw);
+        let p = m.monitor_pair(&refs, 0, 1, &mut Vec::new());
+        assert_eq!(
+            p.stat.is_finite(),
+            tested,
+            "{t} rows at bandwidth {bw}: {}",
+            p.stat
+        );
+    }
+}
+
+/// Three columns over a span of `t` rows: `(0, 1)` from correlation 0 to
+/// 0.9 at mid-span, `(0, 2)` from 0 to `mid`, the scales steady.
+fn three_columns(t: usize, mid: f64, seed: u64) -> Vec<Vec<f64>> {
+    let mut n = Normals::new(seed);
+    (0..t)
+        .map(|i| {
+            let late = i >= t / 2;
+            let (a, b, c) = (n.normal(), n.normal(), n.normal());
+            let r1: f64 = if late { 0.9 } else { 0.0 };
+            let r2: f64 = if late { mid } else { 0.0 };
+            vec![
+                a,
+                r1 * a + (1.0 - r1 * r1).sqrt() * b,
+                r2 * a + (1.0 - r2 * r2).sqrt() * c,
+            ]
+        })
+        .collect()
+}
+
+/// The level at which a rank's critical value, `q(alpha / m_r) − shift`,
+/// equals `stat`: by bisection on `ln alpha`, the quantile falling in it.
+fn alpha_at(stat: f64, m_r: f64, t: usize) -> f64 {
+    let shift = GRID_SHIFT / (t as f64).sqrt();
+    let (mut lo, mut hi) = (1e-12f64.ln(), 0.999f64.ln());
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if kolmogorov_quantile(mid.exp() / m_r) - shift > stat {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (0.5 * (lo + hi)).exp()
+}
+
+/// The span's last read: `(flag, n_flagged)`.
+fn monitor_last(rows: &[Vec<f64>], alpha: f64, adjust: &str) -> (f64, f64) {
+    let mut m = CorrChange::new(CorrChangeCfg {
+        span_rows: rows.len(),
+        alpha,
+        alpha_adjust: adjust.into(),
+        emit_n_flagged: true,
+        ..cfg(3, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let mut last = Vec::new();
+    for r in rows {
+        last = m.step(r, &[], 1.0, 1.0).pred;
+    }
+    (last[2], last[5])
+}
+
+/// PLAN 584 M15-15. Holm past its first step, both sides: with three
+/// pairs, the first over `α/3`'s critical value and the second between
+/// `α/3`'s and `α/2`'s, `n_flagged` is 2 at a level whose `α/2` value is
+/// just under the second's statistic and 1 just over it; Bonferroni counts
+/// 1 at both. The third pair, steady, is under every value.
+#[test]
+fn holm_steps_down_past_its_first_pair_on_both_sides() {
+    let t = 200;
+    let rows = three_columns(t, 0.45, 31);
+    let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+    let probe = CorrChange::new(CorrChangeCfg {
+        span_rows: t,
+        ..cfg(3, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let s01 = probe.monitor_pair(&refs, 0, 1, &mut Vec::new());
+    let s02 = probe.monitor_pair(&refs, 0, 2, &mut Vec::new());
+    let s12 = probe.monitor_pair(&refs, 1, 2, &mut Vec::new());
+    assert!(
+        s01.stat > s02.stat && s02.stat > s12.stat,
+        "{s01:?} {s02:?} {s12:?}"
+    );
+    let at = alpha_at(s02.stat, 2.0, t);
+    let (above, below) = (at * 1.02, at / 1.02);
+    // The first pair passes `α/3` at both, the second passes `α/3`'s at neither.
+    let shift = GRID_SHIFT / (t as f64).sqrt();
+    for a in [above, below] {
+        assert!(
+            kolmogorov_quantile(a / 3.0) - shift < s01.stat,
+            "first pair at {a}"
+        );
+        assert!(
+            kolmogorov_quantile(a / 3.0) - shift > s02.stat,
+            "second pair at {a}"
+        );
+        assert!(
+            s01.ratio < kolmogorov_quantile(a / 3.0) - shift,
+            "a steady ratio"
+        );
+    }
+    assert_eq!(monitor_last(&rows, above, "holm"), (1.0, 2.0));
+    assert_eq!(monitor_last(&rows, below, "holm"), (1.0, 1.0));
+    assert_eq!(monitor_last(&rows, above, "bonferroni"), (1.0, 1.0));
+}
+
+/// PLAN 584 M15-15. The scale-ratio check, both sides, beside a pair that
+/// flags: a pair whose ratio CUSUM passes the critical value is held (its
+/// flag withheld) and not counted, while another pair's flag stands; with
+/// every pair over the value held, the flag and the count are null.
+#[test]
+fn a_held_pair_is_not_counted_and_every_pair_held_reads_null() {
+    let t = 200;
+    // Column 2's scale doubles at mid-span: its pairs' ratios move.
+    let mut rows = three_columns(t, 0.0, 41);
+    for r in rows.iter_mut().skip(t / 2) {
+        r[2] *= 3.0;
+    }
+    let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+    let probe = CorrChange::new(CorrChangeCfg {
+        span_rows: t,
+        ..cfg(3, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let s02 = probe.monitor_pair(&refs, 0, 2, &mut Vec::new());
+    let crit = kolmogorov_quantile(0.05 / 3.0) - GRID_SHIFT / (t as f64).sqrt();
+    assert!(s02.ratio > crit, "column 2's ratio moved: {s02:?}");
+    let (flag, count) = monitor_last(&rows, 0.05, "bonferroni");
+    assert_eq!(
+        (flag, count),
+        (1.0, 1.0),
+        "(0, 1) flags; (0, 2) and (1, 2) are not counted"
+    );
+    // One pair, its correlation steady at 0.6 and column 1's scale tripled
+    // at mid-span: its CUSUM passes the value only through the moved ratio,
+    // which passes it too, so there is no verdict: flag and count null.
+    let mut n = Normals::new(47);
+    let rows: Vec<Vec<f64>> = (0..t)
+        .map(|i| {
+            let mut r = n.pair(0.6);
+            if i >= t / 2 {
+                r[1] *= 3.0;
+            }
+            r
+        })
+        .collect();
+    let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+    let two = CorrChange::new(CorrChangeCfg {
+        span_rows: t,
+        alpha_adjust: "none".into(),
+        emit_n_flagged: true,
+        ..cfg(2, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let p = two.monitor_pair(&refs, 0, 1, &mut Vec::new());
+    let crit = kolmogorov_quantile(0.05) - GRID_SHIFT / (t as f64).sqrt();
+    assert!(p.stat > crit && p.ratio > crit, "{p:?} against {crit}");
+    let mut m = two.clone();
+    let mut last = Vec::new();
+    for r in &rows {
+        last = m.step(r, &[], 1.0, 1.0).pred;
+    }
+    assert!(last[2].is_nan() && last[5].is_nan(), "{last:?}");
 }

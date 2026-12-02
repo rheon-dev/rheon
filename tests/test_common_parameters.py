@@ -91,7 +91,11 @@ VARIANTS["sgd_huber"] = ("sgd", {"loss": "huber"})
 # bound opens it and the steps after it run.
 # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at the
 # default max_se.
-VARIANTS["sarima"] = ("sarima", {"max_se": 1e3})
+# Differenced once: the stream's target has a mean of 1 (then 4), which an
+# AR(1) without a constant reads as a root near 1 (`phi` about 0.95), whose
+# interval `phi ± 2 se` the start holds inside the region before it opens;
+# the differences have none.
+VARIANTS["sarima"] = ("sarima", {"max_se": 1e3, "order": (1, 1, 0)})
 # These streams hold no two clusters, which two components never separate, so
 # the mixture would never start: one component starts inside the first rows.
 VARIANTS["gmm"] = ("gmm", {"n_components": 1})
@@ -655,6 +659,9 @@ def _clock_parameters(variant: str) -> dict[str, Any]:
         kw["coef_half_life"] = MINIMAL["kalman"]["coef_half_life"]
     if variant == "spectral":
         kw["periods"] = MINIMAL["spectral"]["periods"]
+    if variant == "sarima":
+        # A slot a second, which a temporal clock must be told.
+        kw["spacing"] = 1.0
     return kw
 
 

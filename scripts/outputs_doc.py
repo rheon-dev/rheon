@@ -548,11 +548,10 @@ ALSO_NULL: dict[str, str] = {
     },
     "mi_<f>_<t>": (
         "while withheld (which includes the rows held to learn bin edges under `bin_warm_rows` "
-        "or `bin_warm_span`), and before `<t>` has any positive-weight row"
+        "or `bin_warm_span`), before `<t>` has any positive-weight row, and while either "
+        "column's weight in the table sits in one bin, where MI is 0 by construction"
     ),
-    "mi_mm_<f>_<t>": (
-        "where `mi_<f>_<t>` is, and while the active sample holds any positive weight other than 1"
-    ),
+    "mi_mm_<f>_<t>": ("where `mi_<f>_<t>` is"),
     "spearman_<f>_<t>": (
         "while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or "
         "`<t>` is constant inside the window"
@@ -610,6 +609,17 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "`max_state_bytes` with no start, which is never forced. Before the start, "
         "`below_warm_rows` until the start is first tried, then `not_identified` or "
         "`not_separated` for the condition that failed"
+    ),
+    ("sarima", "withheld_reason"): (
+        "why the row's predictions are null, as for every model, and the reasons only a "
+        "`sarima` spec's `Enum` holds after the shared ones: `not_converged` (a start whose fit "
+        "did not reach its optimum), `above_max_state_bytes` (a buffer at its share of "
+        "`max_state_bytes` below the count a start needs) and `on_bound` (a start on a "
+        "stationarity or invertibility bound, or a factor of one coefficient within two "
+        "standard errors of it, a unit root: difference the series, or add a constant feature "
+        "for its mean). "
+        "`below_warm_rows` while buffering or with a lag not in hand, `not_identified` for a "
+        "standard error past `max_se` or a factor pair the rows do not support"
     ),
     ("gmm", "p_<j>"): ("component `<j>`'s responsibility for the row, from 0; they sum to 1"),
     ("garch", "withheld_reason"): (
@@ -709,6 +719,8 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
         },
     ),
     "bandit": ('policy="epsilon_greedy"', {"policy": "epsilon_greedy"}),
+    "vector_ar": ('lags=2, select="bic"', {"lags": 2, "select": "bic"}),
+    "holt": ("forecast_spans=[5.0]", {"forecast_spans": [5.0]}),
     "hmm": ("smooth_lag=5", {"smooth_lag": 5}),
 }
 

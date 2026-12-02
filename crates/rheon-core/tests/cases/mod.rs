@@ -6162,14 +6162,20 @@ fn sarima_cfg() -> SarimaCfg {
 }
 
 /// ARIMA(1,0,0) with the case's two features as regressors, over two
-/// targets, its parameters estimated.
+/// targets, its parameters estimated. The stationarity transform off (a
+/// form a fixture freezes, 584 M12-22): the targets' level, with no
+/// constant, is read by an AR(1) near 1, which with the transform on is
+/// never two standard errors inside the region (M12-6).
 fn sarima_estimated_cfg() -> SarimaCfg {
     SarimaCfg {
         order: [1, 0, 0],
         seasonal_order: [0, 0, 0, 0],
         params: vec![],
         min_weight: 0.0,
-        estimate: Some(SarimaEstimate::default()),
+        estimate: Some(SarimaEstimate {
+            enforce_stationarity: false,
+            ..SarimaEstimate::default()
+        }),
         ..sarima_cfg()
     }
 }

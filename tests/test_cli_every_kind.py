@@ -1139,7 +1139,14 @@ CASES: list[Case] = [
     Case(
         "ar",
         "ar",
-        full(**CLOSE, lags=[1, 3], ridge=0.01, max_state_bytes=1 << 20, emit_se_coef=True),
+        full(
+            **CLOSE,
+            lags=[1, 3],
+            ridge=0.01,
+            max_state_bytes=1 << 20,
+            emit_se_coef=True,
+            max_error_inflation=3.0,
+        ),
     ),
     # Under a hard window, its cadence, its edge and its budget.
     Case(
@@ -1180,6 +1187,7 @@ CASES: list[Case] = [
             causality_kind="ssr_f",
             max_state_bytes=1 << 20,
             emit_se_coef=True,
+            max_error_inflation=3.0,
             solve_every=3.0,
             max_rows_between_solves=5,
         ),
@@ -1303,6 +1311,20 @@ CASES: list[Case] = [
             "drift_threshold": 6.0,
             "drift_delta": 0.005,
             "max_state_bytes": 1 << 20,
+        },
+    ),
+    # The exact filter at given parameters, one set a target in statsmodels'
+    # order: the three features' coefficients, `phi`, `Theta_1`, `sigma2`.
+    Case(
+        "sarima_given",
+        "sarima",
+        {
+            **{k: v for k, v in STREAM.items() if k not in ("half_life", "min_settled_frac")},
+            **XY,
+            "order": (1, 0, 0),
+            "seasonal_order": (0, 0, 1, 4),
+            "spacing": 0.5,
+            "params": [[0.5, -0.25, 0.1, 0.4, -0.3, 1.0], [0.2, 0.1, 0.0, 0.6, 0.2, 2.0]],
         },
     ),
     # Each target a return series; no half-life (the recursion is per

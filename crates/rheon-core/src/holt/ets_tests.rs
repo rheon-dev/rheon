@@ -94,8 +94,12 @@ fn stream(n: usize, seed: u64) -> Vec<(Option<f64>, f64, f64)> {
 }
 
 /// The model written out from its definitions: each update a weighted mean
-/// of the state carried over the step and what the row observes, the held
-/// weight the one unit rows at the step saturate at, `1/(1 − λ)`; `φ_s`
+/// of the state carried over the step and what the row observes: the level's
+/// and the trend's at the held weight unit rows at the step saturate at,
+/// `1/(1 − λ)`; a seasonal value's a weighted mean of its visits' rows,
+/// its weight `W` decayed and grown, starting at that saturation at its
+/// first visit (PLAN 584 M13-4); the damped trend's slope read in the trend's units,
+/// `(l' − l)·φ^s/φ_s` (M13-3); `φ_s`
 /// from the platform's `powf`, not the model's `exp2`; the phase from the
 /// sum of the steps. Returns each row's prediction and the final level,
 /// trend and seasonal values.
@@ -108,6 +112,8 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
     let mut b = cfg.initial_trend.first().copied().unwrap_or(0.0);
     let mut seas = cfg.initial_seasonal.first().cloned().unwrap_or_default();
     let mut at: Vec<Option<f64>> = vec![None; m];
+    let mut ws = vec![f64::NAN; m];
+    let (mut wl, mut wb) = (f64::NAN, f64::NAN);
     let (mut clock, mut origin, mut since) =
         (0.0, None, if seasonal { p_len / m as f64 } else { 1.0 });
     let mut preds = Vec::new();
@@ -140,23 +146,43 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
             since = s;
             continue;
         };
-        let mean = |old: f64, new: f64, lam: f64| {
-            let held = lam / (1.0 - lam);
-            (held * old + w * new) / (held + w)
+        let mean = |old: f64, new: f64, lam: f64, held: &mut f64| {
+            let start = if held.is_nan() {
+                1.0 / (1.0 - lam)
+            } else {
+                *held
+            };
+            let decayed = lam * start;
+            *held = decayed + w;
+            (decayed * old + w * new) / (decayed + w)
         };
         let deseason = match cfg.season {
             HoltSeason::None => y,
             HoltSeason::Add => y - seas[p],
             HoltSeason::Mul => y / seas[p],
         };
-        let level = mean(big_l, deseason, half(s, cfg.level_half_life));
+        // The level's and the trend's means: their weight saturated at the
+        // first learned step's cadence, none set by a first step of no
+        // clock (PLAN 584 B2, M13-4).
+        let cadence = |old: f64, new: f64, lam: f64, held: &mut f64| {
+            if held.is_nan() && lam >= 1.0 {
+                return old;
+            }
+            mean(old, new, lam, held)
+        };
+        let level = cadence(big_l, deseason, half(s, cfg.level_half_life), &mut wl);
         if cfg.trend {
-            let carried = if cfg.damping_half_life.is_finite() {
-                b * half(s, cfg.damping_half_life)
+            let (carried, slope) = if cfg.damping_half_life.is_finite() {
+                let decayed = half(s, cfg.damping_half_life);
+                (b * decayed, (level - l) * decayed / phi_s)
             } else {
-                b
+                (b, (level - l) / s)
             };
-            b = mean(carried, (level - l) / s, half(s, cfg.trend_half_life));
+            b = if slope.is_finite() {
+                cadence(carried, slope, half(s, cfg.trend_half_life), &mut wb)
+            } else {
+                carried
+            };
         }
         if seasonal {
             let gap = at[p].map_or(p_len, |t| clock - t);
@@ -165,7 +191,12 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
             } else {
                 y / big_l
             };
-            seas[p] = mean(seas[p], observed, half(gap, cfg.seasonal_half_life));
+            seas[p] = mean(
+                seas[p],
+                observed,
+                half(gap, cfg.seasonal_half_life),
+                &mut ws[p],
+            );
             at[p] = Some(clock);
         }
         l = level;
@@ -254,7 +285,9 @@ fn a_unit_row_takes_the_fixed_gains_to_the_bit() {
 /// The phase is read from the row's raw clock, in integers on a temporal
 /// clock: hourly rows over a day of 24 buckets, the steps the model decays
 /// by capped at 2 hours so a gap shortens them, and every row learns the
-/// bucket of its own hour, whatever the steps between.
+/// bucket of its own hour of the day, whatever the steps between: on a
+/// clock column the phase is anchored at the epoch (PLAN 584 M13-11), so
+/// the first row, at 05:00, is phase 5, not phase 0.
 #[test]
 fn the_phase_is_the_raw_clocks_not_the_steps() {
     const H: i64 = 3_600_000_000_000;
@@ -278,7 +311,7 @@ fn the_phase_is_the_raw_clocks_not_the_steps() {
         m.clock_next(ClockValue::Ns(raw));
         m.step(&[], &[Some(10.0 + lcg(&mut s))], d, 1.0);
         let moved: Vec<usize> = (0..24).filter(|&p| m.seasonal(0)[p] != before[p]).collect();
-        assert_eq!(moved, vec![(hour % 24) as usize], "hour {hour}");
+        assert_eq!(moved, vec![((hour + 5) % 24) as usize], "hour {hour}");
     }
 }
 
@@ -418,7 +451,8 @@ fn the_heuristic_start_holds_its_rows_and_no_more() {
         let mut held = 0;
         let mut i = 0;
         while held < need {
-            let y = (i % 5 != 4).then(|| 20.0 + 0.1 * i as f64 + lcg(&mut s));
+            let null = i % 5 == 4;
+            let y = (!null).then(|| 20.0 + 0.1 * i as f64 + lcg(&mut s));
             assert!(model.starting(), "row {i}: still holding");
             let pred = model
                 .step(&[], &[y], if i == 0 { 0.0 } else { 1.0 }, 1.0)
@@ -441,7 +475,8 @@ fn the_heuristic_start_holds_its_rows_and_no_more() {
 #[test]
 fn the_heuristic_reads_a_line_and_a_season_exactly() {
     let y: Vec<f64> = (0..10).map(|i| 3.0 + 2.0 * i as f64).collect();
-    let (l, b, s) = super::ets::heuristic(&y, &[0; 10], HoltSeason::None, 0);
+    let at: Vec<f64> = (1..=10).map(f64::from).collect();
+    let (l, b, s) = super::ets::heuristic(&y, &[0; 10], &at, HoltSeason::None, 0, 1.0);
     assert!(
         (l - 1.0).abs() < 1e-13 && (b - 2.0).abs() < 1e-13 && s.is_empty(),
         "{l} {b}"
@@ -452,7 +487,8 @@ fn the_heuristic_reads_a_line_and_a_season_exactly() {
         let n = 5 * m.max(3);
         let y: Vec<f64> = (0..n).map(|i| 3.0 + 2.0 * i as f64 + offs[i % m]).collect();
         let phase: Vec<u32> = (0..n).map(|i| (i % m) as u32).collect();
-        let (l, b, s) = super::ets::heuristic(&y, &phase, HoltSeason::Add, m);
+        let at: Vec<f64> = (1..=n).map(|i| i as f64).collect();
+        let (l, b, s) = super::ets::heuristic(&y, &phase, &at, HoltSeason::Add, m, 1.0);
         for (p, v) in s.iter().enumerate() {
             assert!((v - (offs[p] - mean)).abs() < 1e-12, "m {m} phase {p}: {v}");
         }
@@ -623,7 +659,7 @@ fn the_state_is_held_to_its_cap_on_both_sides() {
         ..HoltCfg::default()
     };
     let bytes = cfg.state_bytes();
-    assert_eq!(bytes, 64 + 3 * (81 + 16 * 8760 + 36 * 5 * 8760));
+    assert_eq!(bytes, 2048 + 3 * (91 + 27 * 8760 + 41 * 5 * 8760));
     let refused = Holt::new(cfg.clone()).map(|_| ()).unwrap_err();
     assert!(
         refused.contains(&format!("Set max_state_bytes to {bytes} or more")),
@@ -660,16 +696,291 @@ fn the_state_is_held_to_its_cap_on_both_sides() {
     assert!(Holt::new(week).is_ok());
 }
 
-/// A row at the clock of the last learned row teaches nothing: its gains,
-/// `1 − λ⁰`, are 0, and a move over no clock has no slope.
+/// A row at the clock of the last learned row teaches the trend nothing (a
+/// move over no clock has no slope), and the level and a seasonal value it
+/// does: each is a weighted mean that counts the row (PLAN 584 M13-4; a
+/// gain read from the step alone, `1 − λ⁰`, gave the level nothing).
 #[test]
-fn a_row_at_the_last_rows_clock_teaches_nothing() {
+fn a_row_at_the_last_rows_clock_teaches_the_level_and_the_season() {
     for (season, trend, damped) in FORMS {
         let mut m = Holt::new(known(season, trend, damped)).unwrap();
         m.step(&[], &[Some(11.0)], 0.0, 1.0);
         let before = (m.level.clone(), m.trend.clone(), m.season.clone());
         m.step(&[], &[Some(40.0)], 0.0, 1.0);
-        assert_eq!((m.level.clone(), m.trend.clone(), m.season.clone()), before);
+        assert_eq!(m.trend, before.1, "{season:?}: no clock, no slope");
+        assert_ne!(m.level, before.0, "{season:?}: the row counts");
+        if season == HoltSeason::None {
+            assert!(m.season.is_empty());
+        } else {
+            assert_ne!(m.season, before.2, "{season:?}: the row counts");
+        }
         assert!(m.level[0].is_finite() && m.trend[0].is_finite());
     }
+}
+
+/// PLAN 584 M13-1. The heuristic start's trend is per clock unit: the same
+/// hourly rows on a row clock and on a clock in seconds (every half-life
+/// times 3,600, the season's period a day, its bucket an hour) give the
+/// same predictions to rounding, where a slope a row stored as a slope a
+/// second was 34 off on the first prediction. Without a season the
+/// definition's line is read the same way: its slope a second is the slope
+/// a row over 3,600.
+#[test]
+fn the_heuristic_start_is_the_same_on_any_clock() {
+    let y: Vec<f64> = (0..10)
+        .map(|i| 3.0 + 0.7 * i as f64 + [0.1, -0.2][i % 2])
+        .collect();
+    let rows: Vec<f64> = (1..=10).map(f64::from).collect();
+    let secs: Vec<f64> = rows.iter().map(|r| r * 3600.0).collect();
+    let (_, b_row, _) = super::ets::heuristic(&y, &[0; 10], &rows, HoltSeason::None, 0, 1.0);
+    let (_, b_sec, _) = super::ets::heuristic(&y, &[0; 10], &secs, HoltSeason::None, 0, 1.0);
+    assert!(off(b_sec * 3600.0, b_row) < 1e-12, "{b_sec} {b_row}");
+    for season in [HoltSeason::Add] {
+        let mut row = HoltCfg {
+            n_targets: 1,
+            trend: true,
+            start: HoltStart::Heuristic,
+            season,
+            level_half_life: 20.0,
+            trend_half_life: 40.0,
+            ..HoltCfg::default()
+        };
+        if season != HoltSeason::None {
+            row.season_periods = 24;
+            row.period = 24.0;
+            row.seasonal_half_life = 200.0;
+        }
+        let secs = HoltCfg {
+            level_half_life: row.level_half_life * 3600.0,
+            trend_half_life: row.trend_half_life * 3600.0,
+            seasonal_half_life: if season == HoltSeason::None {
+                f64::INFINITY
+            } else {
+                row.seasonal_half_life * 3600.0
+            },
+            period: row.period * 3600.0,
+            ..row.clone()
+        };
+        let (mut a, mut b) = (Holt::new(row).unwrap(), Holt::new(secs).unwrap());
+        let mut s = 11;
+        for i in 0..400 {
+            let t = i as f64;
+            let y = 10.0
+                + 0.05 * t
+                + (t * std::f64::consts::TAU / 24.0).sin()
+                + 0.3 * (lcg(&mut s) - 0.5);
+            let d = if i == 0 { 0.0 } else { 1.0 };
+            let pa = a.step(&[], &[Some(y)], d, 1.0).pred[0];
+            let pb = b.step(&[], &[Some(y)], d * 3600.0, 1.0).pred[0];
+            assert_eq!(pa.is_nan(), pb.is_nan(), "{season:?} row {i}");
+            if pa.is_finite() {
+                assert!(off(pa, pb) < 1e-9, "{season:?} row {i}: {pa} vs {pb}");
+            }
+        }
+        assert!(off(b.trend()[0] * 3600.0, a.trend()[0]) < 1e-9);
+    }
+}
+
+/// PLAN 584 M13-3. The damped trend is its own process at any step: a
+/// noise-free damped series, `l_t = l₀ + b φ(1 − φ^t)/(1 − φ)` in clock
+/// units from its known start one clock unit before the first row, is
+/// predicted to rounding with every row observed, with every other target
+/// null (each learned row at a step of 2), and on a clock in seconds.
+#[test]
+fn a_damped_trend_is_its_own_process_at_any_step() {
+    for (unit, every) in [(1.0, 1usize), (1.0, 2), (3600.0, 1)] {
+        let h = 4.0 * unit;
+        let phi = 0.5f64.powf(1.0 / h);
+        let (l0, b0) = (10.0, 2.0 / unit);
+        let truth = |t: f64| l0 + b0 * phi * (1.0 - phi.powf(t)) / (1.0 - phi);
+        let cfg = HoltCfg {
+            n_targets: 1,
+            trend: true,
+            start: HoltStart::Known,
+            initial_level: vec![l0],
+            initial_trend: vec![b0],
+            damping_half_life: h,
+            level_half_life: 5.0 * unit,
+            trend_half_life: 7.0 * unit,
+            ..HoltCfg::default()
+        };
+        let mut m = Holt::new(cfg).unwrap();
+        for i in 0..60 {
+            let t = 1.0 + unit * i as f64;
+            let y = (i % every == 0).then(|| truth(t));
+            let d = if i == 0 { 0.0 } else { unit };
+            let p = m.step(&[], &[y], d, 1.0).pred[0];
+            assert!(
+                off(p, truth(t)) < 1e-12,
+                "unit {unit} every {every} row {i}: {p} vs {}",
+                truth(t)
+            );
+        }
+    }
+}
+
+/// PLAN 584 M13-10. `φ_s` is formed without the subtraction `1 − φ`: on
+/// both sides of the half-life where `φ` rounds to 1, it stays near `s`
+/// (the undamped limit), never `0/0`.
+#[test]
+fn the_damped_steps_hold_where_phi_rounds_to_one() {
+    for h in [1e12, 2.6e15, 1e16, 1e17] {
+        let cfg = HoltCfg {
+            n_targets: 1,
+            trend: true,
+            start: HoltStart::Known,
+            initial_level: vec![1.0],
+            initial_trend: vec![1.0],
+            damping_half_life: h,
+            ..HoltCfg::default()
+        };
+        let m = Holt::new(cfg).unwrap();
+        let s = 3600.0;
+        let got = m.damped_steps(s);
+        let r = std::f64::consts::LN_2 / h;
+        // Σ_{i=1..s} φ^i ≈ s (1 − (s + 1) r / 2) for small `r`.
+        let want = s * (1.0 - (s + 1.0) * r / 2.0);
+        assert!(off(got, want) < 1e-12, "h {h}: {got} vs {want}");
+    }
+}
+
+/// PLAN 584 M13-4. Several rows a bucket each count: under a fixed seasonal
+/// form with 4 rows a bucket and noise of 1, the season's error after many
+/// visits is the weighted mean's, about half of the one-row-a-bucket
+/// error, where an elapsed-clock gain gave the three rows after the first
+/// almost nothing (an error the same as at one row a bucket).
+#[test]
+fn rows_sharing_a_bucket_each_count() {
+    let run = |per: usize| {
+        let mut errs = 0.0;
+        for seed in 0..20u64 {
+            let cfg = HoltCfg {
+                n_targets: 1,
+                start: HoltStart::Known,
+                season: HoltSeason::Add,
+                season_periods: 24,
+                period: 24.0,
+                trend: false,
+                initial_level: vec![0.0],
+                initial_seasonal: vec![vec![0.0; 24]],
+                level_half_life: f64::INFINITY,
+                seasonal_half_life: 24.0 * 7.0,
+                ..HoltCfg::default()
+            };
+            let mut m = Holt::new(cfg).unwrap();
+            let mut s = 100 + seed;
+            let truth = |p: usize| (p as f64 * std::f64::consts::TAU / 24.0).sin() * 3.0;
+            for b in 0..24 * 60 {
+                for r in 0..per {
+                    let d = if r == 0 { 1.0 } else { 0.0 };
+                    let y = truth(b % 24) + lcg(&mut s) * 3f64.sqrt();
+                    let _ = (b, r);
+                    m.step(&[], &[Some(y)], if b == 0 && r == 0 { 0.0 } else { d }, 1.0);
+                }
+            }
+            let rms = (0..24)
+                .map(|p| {
+                    let e = m.seasonal(0)[p] - truth(p);
+                    e * e
+                })
+                .sum::<f64>()
+                / 24.0;
+            errs += rms.sqrt();
+        }
+        errs / 20.0
+    };
+    let (one, four) = (run(1), run(4));
+    assert!(four < 0.7 * one, "one a bucket {one}, four {four}");
+}
+
+/// PLAN 584 M13-1. The heuristic start's moving average and phase means
+/// are over a season of rows, a season of the clock only where the held
+/// rows are one a bucket: with two rows a bucket, the start holds on.
+#[test]
+fn the_heuristic_start_waits_for_one_row_a_bucket() {
+    let cfg = HoltCfg {
+        n_targets: 1,
+        trend: true,
+        start: HoltStart::Heuristic,
+        season: HoltSeason::Add,
+        season_periods: 4,
+        period: 4.0,
+        seasonal_half_life: 20.0,
+        ..HoltCfg::default()
+    };
+    let need = cfg.start_rows();
+    let mut m = Holt::new(cfg).unwrap();
+    for i in 0..3 * need {
+        let d = if i == 0 { 0.0 } else { 0.5 };
+        m.step(&[], &[Some(20.0 + i as f64)], d, 1.0);
+    }
+    assert!(m.starting(), "two rows a bucket never start");
+}
+
+/// PLAN 584 M13-16. The state's bound holds the bytes a state writes, fresh,
+/// holding the heuristic start's rows, and after a stream, every form, and
+/// is not loose by more than the field names and four times the numbers.
+#[test]
+fn the_bound_holds_the_bytes_a_state_writes() {
+    let rows = stream(150, 5);
+    for (season, trend, damped) in FORMS {
+        for start in [HoltStart::Known, HoltStart::Heuristic] {
+            let mut cfg = known(season, trend, damped);
+            if start == HoltStart::Heuristic {
+                cfg.start = start;
+                cfg.initial_level.clear();
+                cfg.initial_trend.clear();
+                cfg.initial_seasonal.clear();
+            }
+            let bound = cfg.state_bytes();
+            let mut m = Holt::new(cfg).unwrap();
+            let written = |m: &Holt| rmp_serde::to_vec_named(&m.state()).unwrap().len() as u64;
+            assert!(written(&m) <= bound, "{season:?} {start:?} fresh");
+            for (i, &(y, d, w)) in rows.iter().enumerate() {
+                m.step(&[], &[y], d, w);
+                let got = written(&m);
+                assert!(
+                    got <= bound,
+                    "{season:?} {start:?} row {i}: {got} > {bound}"
+                );
+            }
+            assert!(m.held.iter().all(|h| h.y.capacity() <= m.cfg.start_rows()));
+        }
+    }
+}
+
+/// PLAN 584 B2 (M13-4 beyond the seasonal values). Rows sharing a clock
+/// each count toward the level, as toward a seasonal value: with four rows
+/// a clock unit the level's error is about half that at one, where a gain
+/// read from the step alone gave the three after the first nothing (the
+/// same error as at one row). At one unit row a step the gain is the fixed
+/// one to the bit (`a_unit_row_takes_the_fixed_gains_to_the_bit`).
+#[test]
+fn rows_sharing_a_clock_each_count_toward_the_level() {
+    let run = |per: usize| {
+        let mut errs = 0.0;
+        for seed in 0..200u64 {
+            let cfg = HoltCfg {
+                n_targets: 1,
+                start: HoltStart::Known,
+                initial_level: vec![5.0],
+                trend: false,
+                level_half_life: 20.0,
+                ..HoltCfg::default()
+            };
+            let mut m = Holt::new(cfg).unwrap();
+            let mut s = 300 + seed;
+            for t in 0..200 {
+                for r in 0..per {
+                    let d = if r == 0 && t > 0 { 1.0 } else { 0.0 };
+                    let y = 5.0 + lcg(&mut s) * 3f64.sqrt();
+                    m.step(&[], &[Some(y)], d, 1.0);
+                }
+            }
+            errs += (m.level()[0] - 5.0).powi(2);
+        }
+        (errs / 200.0).sqrt()
+    };
+    let (one, four) = (run(1), run(4));
+    assert!(four < 0.65 * one, "one a clock unit {one}, four {four}");
 }

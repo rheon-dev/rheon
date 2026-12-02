@@ -96,9 +96,11 @@
 //!
 //! **The fixed forms** (`start = known | heuristic`, task 488;
 //! `holt/ets.rs`): a season `S` of `m` values over `P` clock units, added or
-//! a factor, and a trend damped by `φ` a clock unit. Every gain is the fixed
-//! one, `g = w·a/(λ + w·a)`, `a = 1 − λ` over the row's step (`a` itself at
-//! `w = 1`), and, with `p` the row's phase `⌊m·(c − c₀)/P⌋ mod m` of its raw
+//! a factor, and a trend damped by `φ` a clock unit. Every gain is a
+//! weighted mean's, `g = w/(λ·W + w)` over the row's step, `W` the weight it
+//! holds, which starts saturated at the stream's cadence, `1/(1 − λ)` at the
+//! first learned step (a phase's at a visit a season), so unit rows at one
+//! step read the fixed `1 − λ` to the bit; and, with `p` the row's phase `⌊m·(c − c₀)/P⌋ mod m` of its raw
 //! clock and `L = l + φ_s·b`, `φ_s = φ(1 − φ^s)/(1 − φ)`:
 //!
 //! ```text
@@ -108,7 +110,7 @@
 //! S'[p] = γ·y − γ·L + (1 − γ)·S[p]  |  γ·y/L + (1 − γ)·S[p]
 //! ```
 //!
-//! `γ` the fixed gain over the clock since phase `p` was last learned.
+//! `γ` the phase's gain over the clock since it was last learned.
 //!
 //! **A row the model cannot learn from is transparent.** A null target, or a
 //! zero weight -- and a weight below the smallest normal double, `2⁻¹⁰²²`,
@@ -375,6 +377,12 @@ pub struct Holt {
     /// at; NaN for one not learned since the start.
     #[serde(default)]
     season_at: Vec<Vec<f64>>,
+    /// Per target and phase, the weight its value has gathered, decayed on
+    /// the seasonal half-life over the clock since it was last learned: the
+    /// weighted mean's `W` its gain reads. NaN before its first learned row,
+    /// which sets it at the saturation of one row a visit.
+    #[serde(default)]
+    season_w: Vec<Vec<f64>>,
     /// The decayed clock, the sum of every step's `d_clock`: what a phase's
     /// clock since it was last learned is read on.
     #[serde(default)]
@@ -387,6 +395,16 @@ pub struct Holt {
     /// seasons its definition reads; empty once the start is fitted.
     #[serde(default)]
     held: Vec<ets::Held>,
+    /// Per target, under a fixed form, the weight the level's and the
+    /// trend's weighted means hold, `W` in their gains `w / (λ·W + w)`: a
+    /// known or fitted start is a state whose weight is saturated at the
+    /// stream's cadence, `1/(1 − λ)` at its first learned step (NaN before
+    /// it), `[level, trend]` a target. Empty under the warm start, whose
+    /// gains read `w_level` and `w_trend`, and then not written: the one
+    /// field skipped when empty, last, so a warm state's bytes are the ones
+    /// it had before the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    gain_w: Vec<[f64; 2]>,
     /// The raw clock of the row the next step or prediction is for, handed
     /// by [`OnlineModel::clock_next`]; `None` reads the model's own clock.
     #[serde(skip)]
@@ -414,9 +432,11 @@ impl Holt {
             fit_spread: vec![0.0; m],
             season: Vec::new(),
             season_at: Vec::new(),
+            season_w: Vec::new(),
             clock: 0.0,
             origin: None,
             held: Vec::new(),
+            gain_w: Vec::new(),
             next_clock: None,
             not_positive: false,
             cfg,
@@ -537,18 +557,24 @@ impl Holt {
         self.w_sum
     }
 
-    /// Reported as `coef`: `[level, trend]` per target, which is the whole
-    /// state and the only thing worth inspecting. NaN, which the stream
-    /// writes as null, for a target not yet observed: it has no level to
-    /// report, and the `[0, 0]` it reported was a level no row had given
-    /// (docs/OUTPUTS.md; PLAN task 97).
+    /// Reported as `coef`: `[level, trend]` per target, then under a
+    /// season its `m` seasonal values, phase 0 first: every number a
+    /// prediction reads, so a fitted season can be inspected and carried
+    /// into a known start. NaN, which the stream writes as null, for a
+    /// target not yet observed: it has no level to report, and the `[0, 0]`
+    /// it reported was a level no row had given (docs/OUTPUTS.md; PLAN task
+    /// 97).
     pub fn coefficients(&self) -> Vec<Vec<f64>> {
         (0..self.cfg.n_targets)
             .map(|j| {
+                let season = self.season.get(j).map_or(&[][..], Vec::as_slice);
                 if self.seen[j] {
-                    vec![self.level[j], self.trend[j]]
+                    [self.level[j], self.trend[j]]
+                        .into_iter()
+                        .chain(season.iter().copied())
+                        .collect()
                 } else {
-                    vec![f64::NAN, f64::NAN]
+                    vec![f64::NAN; 2 + season.len()]
                 }
             })
             .collect()
@@ -856,7 +882,7 @@ impl OnlineModel for Holt {
         check_schema(s)?;
         match &s.model {
             ModelState::Holt(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
                 crate::model::check_cfg("holt", m.cfg.validate())?;
                 let n = m.cfg.n_targets;
                 // Every vector is checked, not repaired: a level or a weight
@@ -881,6 +907,7 @@ impl OnlineModel for Holt {
                         "its saved values have the wrong shape",
                     ));
                 }
+                m.reserve_held();
                 Ok(m)
             }
             other => Err(StateError::WrongModel {

@@ -607,6 +607,15 @@ impl Deco {
         self.rho.iter().all(|v| v.is_nan())
     }
 
+    /// Whether a level's own weight is short of `min_weight` while the
+    /// standardiser's is not: the row reports that level's `rho` (and the
+    /// `loglik` read from it) as null, the level's own warm-up, which a
+    /// bank names (`below_warm_rows`).
+    pub fn level_short(&self) -> bool {
+        self.diag.n_eff() >= self.cfg.min_weight
+            && self.rho_w.iter().any(|&w| w < self.cfg.min_weight)
+    }
+
     pub fn cfg(&self) -> &DecoCfg {
         &self.cfg
     }
@@ -896,9 +905,23 @@ impl Deco {
         } else {
             f64::NAN
         };
+        // A density read from a level that is withheld is withheld with it.
+        let gated = self.rho_w.iter().any(|&w| w < self.cfg.min_weight);
+        let loglik = if gated { f64::NAN } else { loglik };
         out.clear();
         out.extend_from_slice(u);
-        out.extend_from_slice(&self.rho);
+        // Each level gated on its own weight, the rows it has learned from
+        // (rule 8's per-value form): since the warm-up and the restart a
+        // level's weight is no longer the standardiser's, and a level whose
+        // first rows came after it reported one row's `A/V` beside a
+        // `weight_sum` in the hundreds.
+        out.extend(self.rho.iter().zip(&self.rho_w).map(|(&r, &w)| {
+            if w >= self.cfg.min_weight {
+                r
+            } else {
+                f64::NAN
+            }
+        }));
         out.push(loglik);
     }
 }
@@ -1089,16 +1112,14 @@ impl Deco {
     }
 
     /// One value's step: `x` its numerator and denominator, and the second
-    /// block's denominator for the pair `pair`.
+    /// block's denominator for the pair `pair`. Reached with `w > 0` alone
+    /// ([`Self::advance_ratio`] takes a row of no weight), so `W' > 0` and
+    /// no division here is 0/0.
     fn learn_ratio(&mut self, m: usize, pair: Option<usize>, x: [f64; 3], lam: f64, w: f64) {
+        debug_assert!(w > 0.0);
         let w_old = self.rho_w[m];
         let w_new = lam * w_old + w;
-        if w_new <= 0.0 && w_old <= 0.0 {
-            // A row of no weight at no weight: nothing to learn, and no 0/0
-            // (hard rule 9).
-            return;
-        }
-        let b = if w_new > 0.0 { w / w_new } else { 0.0 };
+        let b = w / w_new;
         let r = &mut self.ratio;
         // A pair no step is rounded off, as an `ew_cov`'s mean is; a row of weight
         // 0 takes no step (`crate::comp::add` says why). A step of more
@@ -1112,15 +1133,12 @@ impl Deco {
         // small steps.
         let mean = |hi: &mut f64, lo: &mut f64, v: f64| {
             if hi.is_finite() {
-                if b > 0.0 {
-                    let step = b * crate::comp::dev(v, *hi, *lo);
-                    if step.abs() <= 0.5 * hi.abs() {
-                        crate::comp::add(hi, lo, step);
-                    } else {
-                        // `w_new > 0` here, since `b > 0`.
-                        let a = lam * w_old / w_new;
-                        (*hi, *lo) = (a * (*hi + *lo) + b * v, 0.0);
-                    }
+                let step = b * crate::comp::dev(v, *hi, *lo);
+                if step.abs() <= 0.5 * hi.abs() {
+                    crate::comp::add(hi, lo, step);
+                } else {
+                    let a = lam * w_old / w_new;
+                    (*hi, *lo) = (a * (*hi + *lo) + b * v, 0.0);
                 }
             } else {
                 (*hi, *lo) = (v, 0.0);
@@ -1139,11 +1157,7 @@ impl Deco {
                     self.cfg.alpha.expect("validated"),
                     self.cfg.beta.expect("validated"),
                 );
-                if w <= 0.0 {
-                    // A row of no weight, or one the standardiser was not
-                    // warm for, learns nothing (hard rule 9).
-                    self.rho[m]
-                } else if r.lin_num[m].is_finite() {
+                if r.lin_num[m].is_finite() {
                     let c = 1.0 - alpha - beta;
                     let step =
                         |target: f64, row: f64, was: f64| c * target + alpha * row + beta * was;

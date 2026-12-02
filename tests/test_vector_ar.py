@@ -129,8 +129,9 @@ def test_a_prediction_is_the_var_fitted_on_the_rows_before():
         want = VAR(y[:t]).fit(2).forecast(y[t - 2 : t], 1)[0]
         assert _rel(pred[t], want) < 1e-10, t
     # Nothing before the ring is full and the fit identified: seven
-    # coefficients an equation need seven learned rows after the two lags.
-    assert np.isnan(pred[:9]).all() and np.isfinite(pred[9:]).all()
+    # coefficients an equation need seven learned rows after the two lags,
+    # and the noise gate withholds the row that fit interpolates.
+    assert np.isnan(pred[:10]).all() and np.isfinite(pred[10:]).all()
     assert out["withheld_reason"][3] == "not_identified"
 
 
@@ -592,3 +593,47 @@ def test_the_f_test_holds_its_size_under_decay():
         last = out.with_columns(pl.Series("g", df["g"])).group_by("g").last()
         rate = float((last["causality0_p"] < 0.05).mean())
         assert low <= rate <= high, (lam, rate)
+
+
+def test_a_ridge_fit_is_sklearns_ridge_and_its_least_squares_reads_are_refused():
+    """PLAN 584 M13-8: a ridge fit with no decay is scikit-learn's ``Ridge``
+    on the same design at ``alpha = ridge · n`` (the model's ridge is on the
+    mean form); the reads that rest on least squares' residual or
+    coefficient covariance are refused beside it, and so is ``emit_se_coef``."""
+    from sklearn.linear_model import Ridge
+
+    df = _var(500, 2, 1, 5)
+    ridge = 0.3
+    spec = rp.spec.vector_ar("v", targets=_names(2), lags=1, ridge=ridge, half_life=INF)
+    out = _out(spec, df)
+    y = _ys(df, 2)
+    z, t = y[:-1], y[1:]
+    fit = Ridge(alpha=ridge * len(t)).fit(z, t)
+    got = _params(out, 2)
+    assert _rel(got[1:], fit.coef_.T) < 1e-8
+    assert _rel(got[0], fit.intercept_) < 1e-8
+    bank = rp.ModelBank([spec])
+    bank.fit(df)
+    for table in ("order", "orth_irf", "fevd"):
+        with pytest.raises(Exception, match="ridge"):
+            bank.vector_ar("v", table=table)
+    with pytest.raises(Exception, match="ridge"):
+        bank.vector_ar("v", table="irf", se=True)
+    bank.vector_ar("v", table="irf")
+    with pytest.raises(Exception, match="ridge"):
+        rp.spec.vector_ar("v", targets=_names(2), lags=1, ridge=ridge, emit_se_coef=True)
+
+
+def test_the_noise_gate_withholds_an_interpolating_fit():
+    """PLAN 584 M13-14: the identification gate opens at as many rows as an
+    equation has coefficients, where the fit interpolates; the default noise
+    gate, ``sqrt(2)``, withholds those rows and names why."""
+    df = _var(200, 2, 1, 9)
+    out = _out(rp.spec.vector_ar("v", targets=_names(2), lags=1, half_life=INF), df)
+    reasons = out["withheld_reason"].cast(pl.Utf8).to_list()
+    pred = out["pred_y0"].to_list()
+    first = next(i for i, p in enumerate(pred) if p is not None)
+    # 3 coefficients an equation, identified at 3 learned rows (rows 1 to
+    # 3): row 4 interpolates, ``sqrt(1 + 3/3)``, and is withheld.
+    assert reasons[4] == "above_max_error_inflation"
+    assert first == 5

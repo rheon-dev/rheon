@@ -429,8 +429,8 @@ pub fn ar_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::ArCfg
 }
 
 /// A `sarima` spec's [`rheon_core::SarimaCfg`]: one series a target, the
-/// features its exogenous regressors, every target's parameters
-/// estimated. Every value is the model's own to check.
+/// features its exogenous regressors, every target's parameters given
+/// (`params`) or estimated. Every value is the model's own to check.
 pub fn sarima_cfg(spec: &Spec) -> Result<rheon_core::SarimaCfg, String> {
     let ModelKind::Sarima {
         order,
@@ -440,25 +440,69 @@ pub fn sarima_cfg(spec: &Spec) -> Result<rheon_core::SarimaCfg, String> {
         max_se,
         spacing,
         max_state_bytes,
+        params,
     } = &spec.model
     else {
         return Err(not_a(spec, "sarima_cfg", "sarima"));
     };
-    let est = rheon_core::SarimaEstimate {
-        enforce_stationarity: enforce_stationarity.unwrap_or(true),
-        enforce_invertibility: enforce_invertibility.unwrap_or(true),
-        max_se: max_se.unwrap_or(rheon_core::SarimaEstimate::MAX_SE),
+    let seasonal = seasonal_order.unwrap_or([0; 4]);
+    // Given parameters: the exact filter at them, nothing estimated. The
+    // estimator's settings do not apply.
+    let (est, given) = match params {
+        Some(sets) => {
+            // The builders write the estimator's defaults whatever is
+            // asked: only a setting other than its default is refused.
+            let set = *enforce_stationarity == Some(false)
+                || *enforce_invertibility == Some(false)
+                || max_se.is_some_and(|v| v != rheon_core::SarimaEstimate::MAX_SE);
+            if set {
+                return Err(format!(
+                    "spec {:?}: enforce_stationarity, enforce_invertibility and max_se set how \
+                     the parameters are estimated, but params gives them, so nothing is \
+                     estimated. Leave those at their defaults, or leave out params.",
+                    spec.name
+                ));
+            }
+            let mut given = Vec::with_capacity(sets.len());
+            for (j, flat) in sets.iter().enumerate() {
+                let p = rheon_core::SarimaParams::from_flat(flat, spec.k(), *order, seasonal)
+                    .ok_or_else(|| {
+                        let [p, _, q] = *order;
+                        let [sp, _, sq, _] = seasonal;
+                        format!(
+                            "spec {:?}: params[{j}] must hold {} values, statsmodels' \
+                             SARIMAX(...).param_names for these orders and {} features (the \
+                             features' coefficients, ar, ma, seasonal ar, seasonal ma, then \
+                             sigma2), but it holds {}. Give the fitted model's .params.",
+                            spec.name,
+                            spec.k() + p + q + sp + sq + 1,
+                            spec.k(),
+                            flat.len()
+                        )
+                    })?;
+                given.push(p);
+            }
+            (None, given)
+        }
+        None => (
+            Some(rheon_core::SarimaEstimate {
+                enforce_stationarity: enforce_stationarity.unwrap_or(true),
+                enforce_invertibility: enforce_invertibility.unwrap_or(true),
+                max_se: max_se.unwrap_or(rheon_core::SarimaEstimate::MAX_SE),
+            }),
+            Vec::new(),
+        ),
     };
     let cfg = rheon_core::SarimaCfg {
         n_targets: spec.m(),
         n_features: spec.k(),
         order: *order,
-        seasonal_order: seasonal_order.unwrap_or([0; 4]),
-        params: Vec::new(),
+        seasonal_order: seasonal,
+        params: given,
         spacing: spacing.as_ref().map_or(1.0, Span::value),
         min_weight: spec.min_periods_or_default(),
         max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
-        estimate: Some(est),
+        estimate: est,
     };
     cfg.validate()?;
     Ok(cfg)
@@ -981,11 +1025,16 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
                  obs_var out.",
             );
         }
-        if mean_precision_prior.is_some() {
+        // With the variance known, the prior on a regime's mean is the
+        // conjugate one, `μ ~ N(μ₀, s²/κ₀)`: `mean_precision_prior` is its
+        // weight in rows, and `covariance_prior` an explicit `τ₀²` for a user
+        // who knows the spread of the regimes' means. Two answers to one
+        // question are refused.
+        if mean_precision_prior.is_some() && covariance_prior.is_some() {
             no.refuse(
-                "bocpd: mean_precision_prior does not apply when obs_var is set: the prior \
-                 variance on the mean is set by covariance_prior. Leave mean_precision_prior out, \
-                 or leave obs_var out.",
+                "bocpd: under obs_var the prior variance of a regime's mean is obs_var / \
+                 mean_precision_prior, or covariance_prior where it is given, and both are set. \
+                 Give one of them.",
             );
         }
         BocpdEmission::KnownVariance

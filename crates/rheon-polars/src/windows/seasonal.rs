@@ -161,7 +161,7 @@ pub(super) fn fits(defs: &[StlDef], states: &[SeasState]) -> bool {
             && states
                 .iter()
                 .zip(defs)
-                .all(|(s, d)| s.window().len() <= d.window_rows as usize))
+                .all(|(s, d)| s.fits(d.window_rows as usize)))
 }
 
 /// Where the operators' outputs start among a row's.
@@ -189,20 +189,45 @@ pub(super) fn row(
             .map(|d| StlRing::new(d.window_rows as usize))
             .collect();
     }
+    // Operators that differ only in the component they emit hold the same
+    // rows and fit the same window: one fit a row serves them all.
+    let mut fitted: Vec<Option<Option<rheon_core::Components>>> =
+        Vec::with_capacity(out.defs.len());
     for (j, (def, ring)) in out.defs.iter().zip(g.seasonal.iter_mut()).enumerate() {
         let op = def.operator().expect("checked when the run was built");
         let x = values[def.input];
         let x = usable(x).then_some(x);
-        let v = op
-            .step(ring, x, clock)
-            .map_or(f64::NAN, |c| match def.component {
-                StlComponent::Seasonal(i) => c.seasonal[i as usize],
-                StlComponent::Trend => c.trend,
-                StlComponent::Resid => c.resid,
-            });
+        let twin = out.defs[..j]
+            .iter()
+            .position(|d| same_fit(d, def))
+            .and_then(|i| fitted[i].as_ref());
+        let comps = op.step_shared(ring, x, clock, twin);
+        let v = comps.clone().map_or(f64::NAN, |c| match def.component {
+            StlComponent::Seasonal(i) => c.seasonal[i as usize],
+            StlComponent::Trend => c.trend,
+            StlComponent::Resid => c.resid,
+        });
         let r = (seq - held.first) as usize;
         held.values[r * held.n_outputs + out.first + j] = v;
+        fitted.push(Some(comps));
     }
+}
+
+/// Whether two operators run the same fit on the same rows: every setting
+/// but the component they emit.
+fn same_fit(a: &StlDef, b: &StlDef) -> bool {
+    a.input == b.input
+        && a.seasons == b.seasons
+        && a.iterate == b.iterate
+        && a.trend == b.trend
+        && a.low_pass == b.low_pass
+        && (a.seasonal_deg, a.trend_deg, a.low_pass_deg)
+            == (b.seasonal_deg, b.trend_deg, b.low_pass_deg)
+        && (a.seasonal_jump, a.trend_jump, a.low_pass_jump)
+            == (b.seasonal_jump, b.trend_jump, b.low_pass_jump)
+        && a.robust == b.robust
+        && (a.inner_iter, a.outer_iter) == (b.inner_iter, b.outer_iter)
+        && (a.window_rows, a.lag, a.closed) == (b.window_rows, b.lag, b.closed)
 }
 
 #[cfg(test)]

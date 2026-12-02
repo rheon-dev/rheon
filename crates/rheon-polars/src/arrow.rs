@@ -1529,6 +1529,21 @@ fn check_clocks(df: &DataFrame, specs: &[Spec]) -> PolarsResult<()> {
                 wide_integer_clock(&format!("spec {:?}", spec.name), clock, dtype));
         }
         if dtype.is_temporal() {
+            // A slot is `spacing` clock units, and a temporal clock's unit is
+            // a second: left out, `spacing` would make a slot of one second
+            // whatever the rows' cadence, so hourly rows would buffer 3,599
+            // unobserved slots a row and daily ones restart every row. On a
+            // clock that counts rows a slot of one row is the meaning; on a
+            // clock with units there is no cadence the model can assume.
+            if matches!(spec.model, ModelKind::Sarima { spacing: None, .. }) {
+                polars_bail!(ComputeError:
+                    "spec {:?}: clock column {:?} is {}, a temporal clock, and sarima reads one \
+                     slot every spacing of the clock, but spacing is not set, so a slot would \
+                     be one second whatever the rows' cadence. Set spacing to the duration \
+                     between two slots, such as spacing=\"1h\" for hourly rows.",
+                    spec.name, clock, dtype_name(dtype)
+                );
+            }
             if let ClockScale::Numbers(param @ ("lam" | "q")) = scale {
                 let (instead, what) = if param == "lam" {
                     ("half_life", "lam is a decay per clock unit")

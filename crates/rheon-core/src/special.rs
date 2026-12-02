@@ -18,6 +18,8 @@ pub use beta::{beta_inc_c, beta_inc_inv, betainc, ln_beta};
 pub use gamma::{
     digamma, gamma_p_inv, gamma_q_inv, gammainc, gammaincc, ln_gamma, ln_gamma_1p, trigamma,
 };
+#[cfg(test)]
+mod f_tests;
 mod lanczos;
 #[cfg(test)]
 mod mine_tests;
@@ -156,6 +158,30 @@ pub fn chi2_sf(x: f64, df: f64) -> f64 {
         return 0.0;
     }
     gammaincc(0.5 * df, 0.5 * x)
+}
+
+/// `P(F > f)` for `F ~ F(d1, d2)`: NaN where a degree of freedom is not
+/// positive or `f` is not a number, 1 at `f <= 0`, 0 at `f = ∞`. With `x =
+/// d1 f / (d1 f + d2)` the upper tail is `1 − I_x(d1/2, d2/2)`, read as the
+/// complement where `x < 1/2` and as `I_{1−x}(d2/2, d1/2)` with `1 − x =
+/// d2 / (d2 + d1 f)` formed directly where it is not, so a far tail keeps
+/// its relative digits.
+pub fn f_sf(f: f64, d1: f64, d2: f64) -> f64 {
+    if !(d1 > 0.0 && d2 > 0.0) || f.is_nan() {
+        return f64::NAN;
+    }
+    if f <= 0.0 {
+        return 1.0;
+    }
+    if f.is_infinite() {
+        return 0.0;
+    }
+    let x = d1 * f / (d1 * f + d2);
+    if x < 0.5 {
+        beta_inc_c(d1 / 2.0, d2 / 2.0, x)
+    } else {
+        betainc(d2 / 2.0, d1 / 2.0, d2 / (d2 + d1 * f))
+    }
 }
 
 /// Log of `P(a, x)`, returning `-inf` when `P(a, x) == 0`.

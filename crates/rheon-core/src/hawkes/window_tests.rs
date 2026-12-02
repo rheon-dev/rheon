@@ -164,13 +164,6 @@ fn held_after(line: &[(f64, Vec<f64>)], i: usize, cap: usize) -> Vec<(f64, Vec<f
     kept
 }
 
-/// Whether every node has an event among `rows` at a clock before `at`:
-/// else its excitation is 0 over the whole observation, its column of `G`
-/// is 0, and its kernels' parameters are not identified.
-fn every_node_excited(rows: &[(f64, Vec<f64>)], n: usize, at: f64) -> bool {
-    (0..n).all(|j| rows.iter().any(|(t, m)| m[j] > 0.0 && *t < at))
-}
-
 /// A stream of two nodes on an irregular clock, with fractional marks, in
 /// which the second node falls silent for stretches longer than a window
 /// of three rows with an event.
@@ -191,20 +184,26 @@ fn silent_stretches(rows: usize, seed: u64) -> Vec<(f64, Vec<Option<f64>>)> {
         .collect()
 }
 
-/// Where a window holds no event of a node before the read, the fit is not
-/// identified: the intensities the row reports, and the coefficients read
-/// after its events, are not numbers, and the row says why
-/// ([`Hawkes::not_identified`]). The subtractions that took the node's
-/// events back left rounding dust in its sums, which the scaling to a unit
-/// diagonal hid from the pivot test, so a fit of the dust was reported;
-/// the dust is now cleared as the node's last event leaves, and its
-/// column of `G` is 0 exactly. Where every node is excited the fit is
-/// reported, as before.
+/// Whether some node's events among `rows` are all at `at`, the read's own
+/// clock: its excitation is above 0 at the read and 0 over the observation.
+fn some_node_pending(rows: &[(f64, Vec<f64>)], n: usize, at: f64) -> bool {
+    (0..n).any(|j| {
+        let mut events = rows.iter().filter(|(_, m)| m[j] > 0.0).peekable();
+        events.peek().is_some() && events.all(|(t, _)| *t >= at)
+    })
+}
+
+/// PLAN 584 M16-4. Where a window holds no event of a node, that node is
+/// struck from the system: its `α_{·j·}` are not identified (NaN in `coef`)
+/// and every intensity is reported, the silent node's a rate of 0, since
+/// its excitation is 0 at the read too. Where a node's only events are at
+/// the read's own clock, nothing is reported ([`Hawkes::not_identified`]).
+/// The silent node's column of `G` and its sums are 0 exactly, the dust of
+/// the subtractions cleared as its last event leaves.
 #[test]
-fn a_window_without_a_nodes_events_reports_no_fit() {
+fn a_window_without_a_nodes_events_strikes_it() {
     let cap = 3;
-    let mut withheld = (0, 0);
-    let mut reported = 0;
+    let (mut struck, mut pending, mut reported) = (0, 0, 0);
     for seed in [3u64, 7, 11, 19] {
         let rows = silent_stretches(400, seed);
         let mut t = 0.0;
@@ -227,46 +226,42 @@ fn a_window_without_a_nodes_events_reports_no_fit() {
                 held_after(&line, i - 1, cap)
             };
             let step = m.step(&[], y, *d, 1.0);
-            if !every_node_excited(&before, 2, line[i].0) {
-                assert!(
-                    step.pred.iter().all(|v| v.is_nan()),
-                    "seed {seed}, row {i}: {step:?}"
-                );
+            if some_node_pending(&before, 2, line[i].0) {
                 assert!(m.not_identified(&step), "seed {seed}, row {i}: {step:?}");
-                withheld.0 += 1;
-            } else {
-                // A fit of too few events is not identified either; one
-                // that is reported is no such fit.
-                let fit = step.pred.iter().all(|v| v.is_finite());
-                assert_eq!(m.not_identified(&step), !fit, "seed {seed}, row {i}");
-                reported += usize::from(fit);
+                pending += 1;
+                continue;
+            }
+            let silent: Vec<usize> = (0..2)
+                .filter(|&j| !before.iter().any(|(_, mk)| mk[j] > 0.0))
+                .collect();
+            if step.pred.iter().all(|v| v.is_finite()) {
+                reported += 1;
+                for &j in &silent {
+                    assert_eq!(step.pred[j], 0.0, "seed {seed}, row {i}: {step:?}");
+                }
+                struck += usize::from(!silent.is_empty());
             }
             let after = held_after(&line, i, cap);
-            let coef = m.coefficients().concat();
-            if !every_node_excited(&after, 2, line[i].0) {
-                assert!(
-                    coef.iter().all(|v| v.is_nan()),
-                    "seed {seed}, row {i}: {coef:?}"
-                );
-                withheld.1 += 1;
-                // The silent node's column of `G`, and its sums, are 0.
-                if let Some(j) = (0..2).find(|&j| !after.iter().any(|(_, mk)| mk[j] > 0.0)) {
-                    let (g, b) = m.system();
-                    let p = 5;
-                    for u in 0..2 {
-                        let a = 1 + 2 * j + u;
-                        assert!(
-                            (0..p).all(|c| g[a * p + c] == 0.0),
-                            "seed {seed}, row {i}: G's column {a}: {g:?}"
-                        );
-                        assert!((0..2).all(|ii| b[ii * p + a] == 0.0), "{b:?}");
-                    }
-                    assert!(b[j * p..(j + 1) * p].iter().all(|v| *v == 0.0), "{b:?}");
+            if let Some(j) = (0..2).find(|&j| !after.iter().any(|(_, mk)| mk[j] > 0.0)) {
+                let coef = m.coefficients();
+                for c in &coef {
+                    assert!(c[1 + 2 * j].is_nan() && c[2 + 2 * j].is_nan(), "{coef:?}");
                 }
+                let (g, b) = m.system();
+                let p = 5;
+                for u in 0..2 {
+                    let a = 1 + 2 * j + u;
+                    assert!(
+                        (0..p).all(|c| g[a * p + c] == 0.0),
+                        "seed {seed}, row {i}: G's column {a}: {g:?}"
+                    );
+                    assert!((0..2).all(|ii| b[ii * p + a] == 0.0), "{b:?}");
+                }
+                assert!(b[j * p..(j + 1) * p].iter().all(|v| *v == 0.0), "{b:?}");
             }
         }
     }
-    assert!(withheld.0 > 50 && withheld.1 > 50, "{withheld:?}");
+    assert!(struck > 50, "{struck} {pending}");
     assert!(reported > 500, "{reported}");
 }
 

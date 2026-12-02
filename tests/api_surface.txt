@@ -737,6 +737,7 @@
     enforce_invertibility = True
     max_se = 0.1
     spacing = None
+    params = None
     common
   seqtest:
     name
@@ -851,7 +852,7 @@
     stream.conformal_p_window_rows = 500
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
-    stream.max_error_inflation = "inf"
+    stream.max_error_inflation = 1.41421356237
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
     stream.specification_half_life = 50.0
@@ -1022,12 +1023,12 @@
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   dependence(features=['x0'], half_life=50.0, targets=['y']):
-    derived.bin_warm_rows = 1280
+    derived.bin_warm_rows = 313
     model.bin_edges = null
     model.bin_rule = "quantile"
     model.bin_warm_rows = null
     model.bin_warm_span = null
-    model.bins = 16
+    model.bins = 5
     model.closed = "right"
     model.decay.Halflife = 50.0
     model.max_state_bytes = null
@@ -1038,7 +1039,7 @@
     model.rank_every_clock = null
     model.rank_every_rows = null
     model.target_bin_edges = null
-    model.target_bins = 16
+    model.target_bins = 5
     model.window_clock = null
     model.window_rows = null
     stream.breaks_half_life = 50.0
@@ -1810,6 +1811,7 @@
   sarima(features=['x0'], order=(1, 0, 0), targets=['y']):
     model.estimate.enforce_invertibility = true
     model.estimate.enforce_stationarity = true
+    model.estimate.max_se = 0.1
     model.max_state_bytes = null
     model.min_weight = 0.0
     model.n_features = 1
@@ -1929,7 +1931,7 @@
     stream.conformal_p_window_rows = 500
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
-    stream.max_error_inflation = "inf"
+    stream.max_error_inflation = 1.41421356237
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
     stream.specification_half_life = 50.0
@@ -2066,9 +2068,11 @@
     stream.tails_half_life = 10.3933557491
   dependence(features=['x0'], measures=['mi', 'mi_mm', 'spearman', 'kendall', 'xi'], rank_every_rows=5, targets=['y'], window_rows=50), the lines that differ from dependence's:
     derived.bin_warm_rows = 50
+    model.bins = 3
     model.decay.Halflife = "inf"
     model.measures = ["mi", "mi_mm", "spearman", "kendall", "xi"]
     model.rank_every_rows = 5
+    model.target_bins = 3
     model.window_rows = 50
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
@@ -2079,10 +2083,13 @@
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   dependence(closed='both', features=['x0'], measures=['mi', 'spearman', 'xi'], rank_every=5.0, targets=['y'], window_size=30.0), the lines that differ from dependence's:
+    derived.bin_warm_rows = 1280
+    model.bins = 16
     model.closed = "both"
     model.decay.Halflife = "inf"
     model.measures = ["mi", "spearman", "xi"]
     model.rank_every_clock = 5.0
+    model.target_bins = 16
     model.window_clock = 30.0
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
@@ -4363,7 +4370,7 @@
     rcov: bandwidth, block_rows, iv_stride, jitter, kernel, kind, max_bandwidth, noise_stride, preavg_rows, psd, theta
     realized: closed, lm_alpha, lm_window_rows, max_state_bytes, window_rows, window_size
     rls: coef_prior, constraints, delta
-    sarima: enforce_invertibility, enforce_stationarity, max_se, max_state_bytes, order, seasonal_order, spacing
+    sarima: enforce_invertibility, enforce_stationarity, max_se, max_state_bytes, order, params, seasonal_order, spacing
     seqtest: a, a_suffix, b, b_suffix
     sgd: average, clip_gradient, coef_max, coef_min, coef_sum, eps, huber_delta, huber_refit_rows, huber_refit_span, huber_scale, huber_scale_half_life, invariant, l1, l2, learning_rate, loss, max_state_bytes, power, quantile, refit_budget, schedule, standardize, strict_binary
     spectral: closed, detrend, max_rows_between_snapshots, max_state_bytes, method, periods, scaling, snapshot_every, spacing, window_budget, window_size

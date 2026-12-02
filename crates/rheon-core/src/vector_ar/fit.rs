@@ -343,8 +343,11 @@ fn ln_det_sse(f: &Factor, mom: &Moments, m: usize, s: &mut Scratch) -> Option<f6
 /// ```
 ///
 /// `−∞` where the order fits exactly, which is then the best; `None` where
-/// the value is not defined (FPE past the residual degrees of freedom,
-/// HQIC at `n <= 1`).
+/// the value is not defined: at an order whose residual degrees of freedom
+/// are under `k` (the residuals' rank is at most `df`, so their `k × k`
+/// co-moment is singular on any data, and a Gaussian likelihood needs a
+/// residual covariance that can be positive definite), FPE past the
+/// residual degrees of freedom, HQIC at `n <= 1`.
 pub(crate) fn criterion(
     ic: VectorArSelect,
     sh: &Shape,
@@ -358,6 +361,12 @@ pub(crate) fn criterion(
         return None;
     }
     let k = sh.k as f64;
+    // `df < k`: not a candidate (PLAN 584, M13-7). Read as an exact fit it
+    // was chosen at 5 to 15 rows of white noise.
+    let df = df_resid(sh, mom, q);
+    if df.is_nan() || df < k {
+        return None;
+    }
     let free = (q * sh.k * sh.k + sh.k * (sh.e + usize::from(sh.intercept))) as f64;
     let ld = match ln_det_sse(f, mom, sh.m(q), s) {
         Some(ld) => ld,

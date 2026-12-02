@@ -862,3 +862,172 @@ fn under_a_window_definiteness_is_checked_on_every_row() {
     );
     assert!(run(None)[150], "no window: the old rows keep it definite");
 }
+
+/// The ordinary least squares' `(XᵀX)⁻¹` diagonal over the rows after the
+/// first `pmax` values, columns `(1, y₋₁…y₋q, x)`, by faer's LU: each
+/// coefficient's variance over the noise.
+fn order_var(q: usize, pmax: usize, x: &[f64], y: &[f64]) -> Vec<f64> {
+    let rows: Vec<Vec<f64>> = (pmax..y.len())
+        .map(|t| {
+            let mut z = vec![1.0];
+            z.extend((1..=q).map(|l| y[t - l]));
+            z.push(x[t]);
+            z
+        })
+        .collect();
+    let k = q + 2;
+    let mut a = vec![0.0; k * k];
+    for i in 0..k {
+        for j in 0..k {
+            a[i * k + j] = oracle::sum(rows.iter().map(|z| z[i] * z[j]));
+        }
+    }
+    let inv = oracle::inverse(&a);
+    let mut out = vec![f64::NAN; pmax + 2];
+    out[0] = inv[0];
+    for l in 1..=q {
+        out[l] = inv[l * k + l];
+    }
+    out[pmax + 1] = inv[(q + 1) * k + q + 1];
+    out
+}
+
+/// PLAN 584 M12-14. Under `select` the coefficients' variances are the
+/// chosen order's fit's, the one `coef` and `pred` are read from: against
+/// least squares' `(XᵀX)⁻¹` at that order on the same rows, NaN past it
+/// (whose coefficients the choice sets to 0), and not the full order's.
+#[test]
+fn under_select_the_variances_are_the_chosen_orders() {
+    let (x, y) = series(800, 61);
+    let mut m = Ar::new(ArCfg {
+        select: Some(ArSelect::Bic),
+        ..cfg((1..=6).collect(), 1, Decay::Halflife(f64::INFINITY))
+    })
+    .unwrap();
+    m.set_keep_factor(true);
+    for t in 0..y.len() {
+        m.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+    }
+    let got = &m.coefficients().unwrap()[0];
+    let q = (1..=6).rev().find(|&l| got[l] != 0.0).unwrap_or(0);
+    assert_eq!(q, 2);
+    let Some(crate::CoefVariance::PerNoise(v)) = m.coef_variance() else {
+        panic!("variances under select");
+    };
+    let want = order_var(q, 6, &x, &y);
+    for (i, (g, w)) in v[0].iter().zip(&want).enumerate() {
+        if w.is_nan() {
+            assert!(g.is_nan(), "slot {i} past the order: {g}");
+        } else {
+            assert!((g - w).abs() <= 1e-9 * w.abs(), "slot {i}: {g} vs {w}");
+        }
+    }
+    let full = order_var(6, 6, &x, &y);
+    assert!(
+        (v[0][1] - full[1]).abs() > 1e-3 * full[1],
+        "not the full order's"
+    );
+}
+
+/// PLAN 584 M12-5. The noise gate's statistic is the fit's own `sqrt(1 +
+/// edf / n_kish)`: with no decay, unit weights and no ridge, `edf` the
+/// coefficients and `n_kish` the learned rows. At as many learned rows as
+/// coefficients it reads `sqrt(2)` and up, so the default gate withholds the
+/// interpolating fit; NaN before the fit is defined. Under `select`, `edf`
+/// is the chosen order's.
+#[test]
+fn the_noise_gate_reads_the_fits_statistic() {
+    let (x, y) = series(200, 67);
+    let inf = Decay::Halflife(f64::INFINITY);
+    let mut m = Ar::new(cfg(vec![1, 2], 1, inf)).unwrap();
+    let mut infl = Vec::new();
+    // Before anything is learned: no fit.
+    assert!(m.error_inflation_into(&mut infl));
+    assert!(infl[0].is_nan());
+    for t in 0..y.len() {
+        m.error_inflation_into(&mut infl);
+        let learned = t.saturating_sub(2) as f64;
+        if m.defined[0] {
+            let want = (1.0 + 4.0 / learned).sqrt();
+            assert!(
+                (infl[0] - want).abs() < 1e-12,
+                "row {t}: {} vs {want}",
+                infl[0]
+            );
+            // The first defined rows interpolate: at or above sqrt(2) until
+            // the rows are twice the coefficients.
+            assert_eq!(infl[0] >= 2f64.sqrt(), learned <= 4.0, "row {t}");
+        } else {
+            assert!(infl[0].is_nan(), "row {t}");
+        }
+        m.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+    }
+    let mut s = Ar::new(ArCfg {
+        select: Some(ArSelect::Bic),
+        ..cfg((1..=6).collect(), 1, inf)
+    })
+    .unwrap();
+    for t in 0..y.len() {
+        s.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+    }
+    s.error_inflation_into(&mut infl);
+    let q = s.orders[0].unwrap();
+    let n = (y.len() - 6) as f64;
+    let want = (1.0 + (q + 2) as f64 / n).sqrt();
+    assert!((infl[0] - want).abs() < 1e-12, "{} vs {want}", infl[0]);
+}
+
+/// PLAN 584 M12-15 (b). Under decay with no window, a definite Gram goes
+/// back to singular once the rows that spread a direction have decayed past
+/// the check's relative floor and the new rows are collinear: the feature
+/// starts to copy the lag. The fit stops predicting, where it once kept the
+/// flag set for good.
+#[test]
+fn under_decay_a_fit_can_lose_its_definiteness() {
+    let (x, y) = series(600, 71);
+    let mut m = Ar::new(cfg(vec![1], 1, Decay::Halflife(5.0))).unwrap();
+    let mut last = 0.0;
+    let mut seen = Vec::new();
+    for t in 0..y.len() {
+        // The feature is the lag itself from row 100 on.
+        let f = if t < 100 { x[t] } else { last };
+        let s = m.step(&[f], &[Some(y[t])], 1.0, 1.0);
+        seen.push(s.pred[0].is_finite());
+        last = y[t];
+    }
+    assert!(seen[90], "predicts while the feature has its own spread");
+    assert!(
+        !seen[599],
+        "withheld once the old rows' spread decayed past the floor"
+    );
+}
+
+/// PLAN 584 M12-15 (a). Under a window, the definiteness check runs on every
+/// row, the ring's refill after a break included: a gap longer than the
+/// window empties the fit's rows, and the first row whose ring is full again
+/// reads the check of the window it is in, not the flag from before.
+#[test]
+fn under_a_window_the_check_runs_through_a_refill() {
+    let (x, y) = series(200, 73);
+    let mut m = Ar::new(ArCfg {
+        window: Some(20.0),
+        ..cfg(vec![1, 2], 1, Decay::Halflife(f64::INFINITY))
+    })
+    .unwrap();
+    for t in 0..100 {
+        m.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+    }
+    assert!(m.defined[0]);
+    // A break, then a step of 50 clock units: nothing learned stays in the
+    // window. The ring is refilling, and the check reads the window anyway,
+    // so the first full row is not predicted on the flag from before.
+    m.clear_lags();
+    m.step(&[x[100]], &[Some(y[100])], 50.0, 1.0);
+    assert!(m.filling());
+    assert!(!m.defined[0], "the window holds no learned row");
+    let s = m.step(&[x[101]], &[Some(y[101])], 1.0, 1.0);
+    assert!(s.pred[0].is_nan());
+    let s = m.step(&[x[102]], &[Some(y[102])], 1.0, 1.0);
+    assert!(!m.filling());
+    assert!(s.pred[0].is_nan(), "the first full row is withheld");
+}

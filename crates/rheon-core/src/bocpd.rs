@@ -1438,10 +1438,9 @@ impl Bocpd {
     /// `Ψ₀` as the model reads it, `d×d`: the cfg's, or the first rows'
     /// covariance.
     fn psi0(&self) -> Vec<f64> {
-        match (&self.cfg.prior_scale, &self.data_prior) {
-            (None, Some(p)) => p.scale.clone(),
-            _ => self.cfg.psi0(),
-        }
+        let mut out = Vec::new();
+        self.psi0_into(&mut out);
+        out
     }
 
     /// [`Self::mu0`], written over `out`.
@@ -1457,6 +1456,22 @@ impl Bocpd {
     /// [`Self::psi0`], written over `out`.
     fn psi0_into(&self, out: &mut Vec<f64>) {
         match (&self.cfg.prior_scale, &self.data_prior) {
+            // Under `obs_var`, `Ψ₀`'s diagonal is `τ₀²`, the prior variance of
+            // a regime's mean, and the conjugate prior of the other
+            // emissions, `μ | σ² ~ N(μ₀, σ²/κ₀)`, with `σ²` known gives it
+            // with no scale to estimate: `τ₀² = s²/κ₀`. Taken from the first
+            // rows' sample variance it read the observation variance the
+            // user had just given, from one degree of freedom, and two
+            // equal first rows (a feed in ticks) pinned every run to their
+            // mean, so no break was ever found.
+            (None, _) if self.cfg.emission == BocpdEmission::KnownVariance => {
+                let d = self.cfg.n_features;
+                out.clear();
+                out.resize(d * d, 0.0);
+                for i in 0..d {
+                    out[i * d + i] = self.cfg.obs_var_at(i) / self.cfg.prior_kappa;
+                }
+            }
             (None, Some(p)) => {
                 out.clear();
                 out.extend_from_slice(&p.scale);
@@ -2553,15 +2568,6 @@ impl Bocpd {
             self.work = work;
             return;
         };
-        // Runtime live-run cap (atomic: checked before mutating state).
-        // `after_runs <= self.runs.len() + 1` always, so skip the exact
-        // `count_runs_after` pre-scan whenever the upper bound fits in `cap`.
-        let cap = self.run_cap();
-        if self.run_bytes(self.runs.len() + 1) > cap && !self.admit_after_step(&work.new, z, cap) {
-            self.joint_z.0 = joint_z;
-            self.work = work;
-            return;
-        }
         self.n_eff += weight;
         (self.w_mean, self.w_rows) = (w_mean, w_rows);
         let full = self.full();
@@ -2585,8 +2591,11 @@ impl Bocpd {
         std::mem::swap(&mut self.logjoint, &mut work.new);
         self.work = work;
         self.prune(z);
-        let bytes = self.run_bytes(self.runs.len());
-        self.held_cap().note(bytes, cap);
+        // The live runs held to the cap as a count (`cap_runs`): the state
+        // is bounded by a setting, and no stream stops the run.
+        if self.runs.len() > self.max_runs() {
+            self.cap_runs();
+        }
     }
 }
 

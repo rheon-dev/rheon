@@ -160,8 +160,8 @@ fn a_clock_span_of_few_rows_is_tested_with_no_floor() {
     assert!(outs[2][0].is_finite() && outs[2][2] == 0.0, "{:?}", outs[2]);
     assert_eq!(outs[2][1], m.cfg.monitor_crit(3));
     // The span begun at 20 s closes at 31 s with two rows: collinear, so no
-    // statistic, and no flag.
-    assert!(outs[4][0].is_nan() && outs[4][2] == 0.0, "{:?}", outs[4]);
+    // statistic, and no verdict (null: nothing was tested).
+    assert!(outs[4][0].is_nan() && outs[4][2].is_nan(), "{:?}", outs[4]);
 }
 
 /// The window kind on the row clock reads the windows `window_rows`
@@ -584,5 +584,69 @@ fn permute_every_is_the_windows_and_its_clock_matches_it() {
             Err(crate::StateError::Invalid(e)) => assert!(e.contains("wrong shape"), "{what}: {e}"),
             other => panic!("{what}: {other:?}"),
         }
+    }
+}
+
+/// PLAN 584 M15-6. A clock window whose earlier window is empty reports no
+/// critical value (it read `∞` from a count of 0), and a gap past both
+/// windows empties the ring and drops the value drawn from it.
+#[test]
+fn an_empty_window_has_no_critical_value() {
+    let c = CorrChangeCfg {
+        span_clock: Some(20.0),
+        permute_every: Some(1e9),
+        ..cfg(CorrChangeKind::Window)
+    };
+    let data = rows(200, 11);
+    let mut m = CorrChange::new(c).unwrap();
+    let mut t = 0i128;
+    for x in &data[..100] {
+        t += S;
+        m.stamp_next(Stamp::Ns(t));
+        m.step(x, &[], 1.0, 1.0);
+    }
+    assert!(m.perm_crit.is_some());
+    // 30 s quiet: the earlier window (t − 40, t − 20] holds nothing.
+    t += 30 * S;
+    m.stamp_next(Stamp::Ns(t));
+    let out = m.step(&data[100], &[], 1.0, 1.0);
+    assert!(
+        out.pred[1].is_nan() && out.pred[2].is_nan(),
+        "{:?}",
+        out.pred
+    );
+    // A gap past both windows: the ring empties and the value goes.
+    t += 100 * S;
+    m.stamp_next(Stamp::Ns(t));
+    m.step(&data[101], &[], 1.0, 1.0);
+    assert!(m.perm_crit.is_none() && m.perm_counts.is_none());
+    assert_eq!(m.ring.len(), 1);
+}
+
+/// PLAN 584 M15-12. The row form's rows are held to the ceiling a group's
+/// state has under every clock form: `window_rows = 10⁷` over ten features
+/// is refused when built, by its bytes.
+#[test]
+fn the_row_forms_state_is_held_to_the_ceiling() {
+    for kind in [
+        CorrChangeKind::Monitor,
+        CorrChangeKind::Window,
+        CorrChangeKind::Sequential,
+    ] {
+        let big = CorrChangeCfg {
+            n_features: 10,
+            span_rows: 10_000_000,
+            monitor_rows: 100,
+            ..cfg(kind)
+        };
+        let e = CorrChange::new(big).unwrap_err();
+        assert!(e.contains("64 MiB"), "{kind:?}: {e}");
+        let small = CorrChangeCfg {
+            n_features: 10,
+            span_rows: 1000,
+            monitor_rows: 100,
+            ..cfg(kind)
+        };
+        assert!(CorrChange::new(small).is_ok(), "{kind:?}");
     }
 }

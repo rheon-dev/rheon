@@ -1238,6 +1238,11 @@ REASON_READS_THE_ROW = frozenset({"isotonic"})
 STEP_READS: dict[str, frozenset[str]] = {
     "holt": frozenset({"pred_y"}),
     "hmm": frozenset({"predicted_state0", "predicted_state1"}),
+    # Its fit reads the time observed: a node with none fired over a time
+    # observed has its rate fitted at 0, and at the stream's first row, no
+    # time observed, nothing is identified. A held row's first reads time the
+    # undelayed run's first row has not seen (PLAN 584 M16-7).
+    "hawkes": frozenset({"withheld_reason"}),
 }
 SHIFT_ROWS = 5
 SHIFT_CASES = [

@@ -234,6 +234,7 @@ pub use dependence::{
     DEFAULT_BINS as DEPENDENCE_DEFAULT_BINS, DEPENDENCE_MAX_BINS, DEPENDENCE_NO_BIN, Dependence,
     DependenceCfg, DependenceMeasure, DependencePair,
     default_bin_warm_rows as dependence_default_bin_warm_rows,
+    default_bins as dependence_default_bins,
 };
 pub use dist_fit::{DistFamily, DistFit, DistFitCfg, DistWithheld};
 pub use drift::{

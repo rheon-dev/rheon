@@ -91,7 +91,7 @@ pub(crate) fn check_edges(
 }
 
 /// Scratch buffers reused across MI reads and updates so the hot path allocates nothing.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct MiScratch {
     pub(crate) na: Vec<f64>,
     pub(crate) nb: Vec<f64>,
@@ -99,16 +99,25 @@ pub(crate) struct MiScratch {
     pub(crate) y_bins: Vec<u16>,
     pub(crate) resum: Vec<bool>,
     pub(crate) live_tw: Vec<f64>,
+    pub(crate) live_tw2: Vec<f64>,
     pub(crate) live_nu: Vec<u64>,
 }
 
-/// Compute plug-in MI (nats) and Miller-Madow MI (when `want_mm`) from one
-/// `bx x by` joint table `cells` (row-major: `a * by + b`).
+/// Not state: a clone starts empty.
+impl Clone for MiScratch {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+/// Compute plug-in MI (nats) and Miller-Madow MI (where `mm_n` gives the
+/// sample's size, Kish's `(Σw)²/Σw²`) from one `bx x by` joint table `cells`
+/// (row-major: `a * by + b`).
 pub(crate) fn mi_from_slice(
     cells: &[f64],
     bx: usize,
     by: usize,
-    want_mm: bool,
+    mm_n: Option<f64>,
     na: &mut Vec<f64>,
     nb: &mut Vec<f64>,
 ) -> (f64, f64) {
@@ -130,6 +139,14 @@ pub(crate) fn mi_from_slice(
         n += s;
     }
     if !n.is_finite() || n <= 0.0 {
+        return (f64::NAN, f64::NAN);
+    }
+    // A margin whose weight sits in one bin carries no information: MI is 0
+    // there by construction, whatever the dependence. Edges learned once
+    // while the table forgets put a drifting column's mass in one bin, and a
+    // 0 read then as independence: no reading (PLAN 584 M14-9).
+    let occupied = |v: &[f64]| v.iter().filter(|&&w| w > 0.0).take(2).count();
+    if occupied(na) < 2 || occupied(nb) < 2 {
         return (f64::NAN, f64::NAN);
     }
     let mut mi_sum = 0.0;
@@ -155,13 +172,18 @@ pub(crate) fn mi_from_slice(
         }
     }
     let mi = (mi_sum / n).max(0.0);
-    let mi_mm = if want_mm {
-        let b_x = na.iter().filter(|&&v| v > 0.0).count();
-        let b_y = nb.iter().filter(|&&v| v > 0.0).count();
-        let corr = (b_xy as i64 - b_x as i64 - b_y as i64 + 1) as f64 / (2.0 * n);
-        mi - corr
-    } else {
-        f64::NAN
+    // Miller and Madow's term is the first-order bias of the plug-in
+    // entropies, `−½ Σ Var(p̂ᵢ)/pᵢ`; a weighted proportion's variance is
+    // `pᵢ(1 − pᵢ) Σw²/(Σw)²`, so the count in the term is Kish's size of the
+    // weights, the row count at unit weights without decay (PLAN 584 M14-8).
+    let mi_mm = match mm_n {
+        Some(n_e) if n_e.is_finite() && n_e > 0.0 => {
+            let b_x = na.iter().filter(|&&v| v > 0.0).count();
+            let b_y = nb.iter().filter(|&&v| v > 0.0).count();
+            let corr = (b_xy as i64 - b_x as i64 - b_y as i64 + 1) as f64 / (2.0 * n_e);
+            mi - corr
+        }
+        _ => f64::NAN,
     };
     (mi, mi_mm)
 }
@@ -597,7 +619,7 @@ impl MiTables {
         &self,
         j: usize,
         t: usize,
-        want_mm: bool,
+        mm_n: Option<f64>,
         na: &mut Vec<f64>,
         nb: &mut Vec<f64>,
     ) -> (f64, f64) {
@@ -607,7 +629,7 @@ impl MiTables {
             &self.weights[range],
             self.n_x_bins(j),
             self.n_y_bins(t),
-            want_mm,
+            mm_n,
             na,
             nb,
         )
@@ -621,7 +643,7 @@ impl MiTables {
         skip: usize,
         j: usize,
         t: usize,
-        want_mm: bool,
+        mm_n: Option<f64>,
         ms: &mut MiScratch,
     ) -> (f64, f64) {
         let bx = self.n_x_bins(j);
@@ -636,7 +658,7 @@ impl MiTables {
                 cells[(a as usize) * by + (b as usize)] += ring.ws[r];
             }
         }
-        mi_from_slice(&cells, bx, by, want_mm, &mut ms.na, &mut ms.nb)
+        mi_from_slice(&cells, bx, by, mm_n, &mut ms.na, &mut ms.nb)
     }
 
     /// Read `(mi, mi_mm)` for pair `(j, t)` from a surviving slice of a value ring
@@ -647,7 +669,7 @@ impl MiTables {
         skip: usize,
         j: usize,
         t: usize,
-        want_mm: bool,
+        mm_n: Option<f64>,
         ms: &mut MiScratch,
     ) -> (f64, f64) {
         let bx = self.n_x_bins(j);
@@ -664,7 +686,7 @@ impl MiTables {
                 cells[(a as usize) * by + (b as usize)] += ring.ws[r];
             }
         }
-        mi_from_slice(&cells, bx, by, want_mm, &mut ms.na, &mut ms.nb)
+        mi_from_slice(&cells, bx, by, mm_n, &mut ms.na, &mut ms.nb)
     }
 }
 

@@ -4864,6 +4864,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     want
                 };
                 let want = whole_at_the_end_of_the_input(f.name, name, &want, &from_ipc(now));
+                let want = untested_flags(&want, got);
                 // A group new after the load is admitted to its refit under
                 // this build's rule, whatever the kept schema: from 72 a
                 // finished refit returns its reservation (PLAN 584-tr).
@@ -5338,6 +5339,59 @@ const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 /// fixture's frame was written without. A kept frame takes each from the
 /// current fixture's frame of the same name, where that has it.
 const ADDED_SINCE: &[&str] = &["labels_missing", "labels_dropped"];
+
+/// `want` with a `corrchange` spec's `flag` (and `n_flagged`) null on every
+/// row where `got`'s `stat` or `crit` is: no verdict where nothing was
+/// tested (PLAN 584 M15-10), where the kept frames read false. Every other
+/// field, and every other struct, as it is.
+fn untested_flags(want: &DataFrame, got: &DataFrame) -> DataFrame {
+    let columns: Vec<Column> = want
+        .columns()
+        .iter()
+        .map(|w| {
+            let ws = w.as_materialized_series();
+            let Ok(g) = got.column(w.name()) else {
+                return w.clone();
+            };
+            let gs = g.as_materialized_series();
+            let (DataType::Struct(_), DataType::Struct(_)) = (ws.dtype(), gs.dtype()) else {
+                return w.clone();
+            };
+            let (wst, gst) = (ws.struct_().unwrap(), gs.struct_().unwrap());
+            let (Ok(stat), Ok(crit)) = (gst.field_by_name("stat"), gst.field_by_name("crit"))
+            else {
+                return w.clone();
+            };
+            if wst.field_by_name("flag").is_err() || ws.len() != stat.len() {
+                return w.clone();
+            }
+            let untested: Vec<bool> = stat
+                .f64()
+                .unwrap()
+                .iter()
+                .zip(crit.f64().unwrap().iter())
+                .map(|(s, c)| !matches!((s, c), (Some(s), Some(c)) if s.is_finite() && c.is_finite()))
+                .collect();
+            let fields: Vec<Series> = wst
+                .fields_as_series()
+                .into_iter()
+                .map(|f| {
+                    if f.name().as_str() != "flag" && f.name().as_str() != "n_flagged" {
+                        return f;
+                    }
+                    let mask = BooleanChunked::from_slice("m".into(), &untested);
+                    let nulls = Series::full_null(f.name().clone(), f.len(), f.dtype());
+                    f.zip_with(&!&mask, &nulls).unwrap()
+                })
+                .collect();
+            StructChunked::from_series(ws.name().clone(), ws.len(), fields.iter())
+                .unwrap()
+                .into_series()
+                .into()
+        })
+        .collect();
+    DataFrame::new(want.height(), columns).unwrap()
+}
 
 /// `kept`, a kept fixture's frozen frame, with the struct fields that
 /// [`MOVED_SINCE`] names taken from `now`, the current fixture's frame of
