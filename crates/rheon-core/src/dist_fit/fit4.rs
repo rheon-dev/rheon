@@ -62,6 +62,19 @@
 //! converged fit the statistic is `χ²_p (1 − s)/s` times the Kish factor with
 //! `s = W_T/W`, which at `s = ½` is the bound's 5%.
 //!
+//! **One row can hold the shape.** Both families' tails are exponential
+//! in `y` (the NIG's log density falls as `−α|y − μ|/δ`), so a row's score
+//! grows with its distance, where the t's is bounded. One value far out
+//! early in a stream then holds the maximum itself: a value of 1,000 at row
+//! 5 of a t(4) stream moves the NIG's maximum by 15 to 17 times its own 95%
+//! noise (`gᵀ (W I)⁻¹ g` over `χ²₄(0.95)`) through row 20,000, and the
+//! maximum walks as that row's share of the weight falls. The rows learned
+//! since the anchor then score against it, where they score as noise at a
+//! maximum the data identify, so the check withholds the fit
+//! (`not_converged`) until that row's pull is within about twice the noise,
+//! row 450,000 there; a value of 100 is within half the noise by row 16,000.
+//! The fit itself tracks the moving maximum within its bound throughout.
+//!
 //! **The shape, read first.** The normal is each family's limit, not a
 //! point of its parameter set (Johnson's SU at `δ → ∞`, the normal inverse
 //! Gaussian at `ζ → ∞`), so no Wald test on `θ` has the normal for its

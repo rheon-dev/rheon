@@ -618,3 +618,51 @@ fn scaling_every_weight_to_ten_to_the_minus_two_hundred_changes_nothing_else() {
         assert!(reported > 100, "{family:?}: {reported}");
     }
 }
+
+/// One far value early in a t(4) stream under the normal inverse Gaussian,
+/// whose tails are exponential, so a row's score grows with its distance and
+/// one row can own the shape (review 584 B3b). The verdict is read against
+/// that row's pull on the maximum: its influence `gᵀ (W I)⁻¹ g` at the fit,
+/// in units of the maximum's own 95% noise `χ²₄(0.95)`. A value of 1,000 at
+/// row 5 holds the shape (scipy's maximum of the first 20,000 rows reads `a`
+/// 0.49 where the rows without it read 0.89, and the fit is within its bound
+/// of that maximum by the exact decrement): its influence is 15 to 17 times
+/// the noise through row 20,000, and every such row is withheld; it falls to
+/// 2 by row 500,000, where the fit converges for good. A value of 100 pulls
+/// a hundredth as hard: under half the noise from row 16,000, and no row
+/// there is withheld.
+#[test]
+#[ignore = "extended: 80,000 rows of the normal inverse Gaussian's quadrature"]
+fn one_far_value_holds_the_nig_until_its_pull_is_within_the_noise() {
+    use super::fit4::Family4;
+    for (far, held) in [(1_000.0, true), (100.0, false)] {
+        for seed in [1u64, 2] {
+            let mut m = DistFit::new(nig_cfg(Decay::Halflife(f64::INFINITY), None)).unwrap();
+            for (i, u) in uniforms(20_000, seed).into_iter().enumerate() {
+                let y = if i == 5 { far } else { student_t::ppf(u, 0.25) };
+                m.step(&[], &[Some(y)], 1.0, 1.0);
+                if i < 16_000 || i % 500 != 0 {
+                    continue;
+                }
+                let th = m.nig[0].theta().expect("started");
+                let (_, g) = NigFree::eval(far, &th).unwrap();
+                let info = super::trusted::full::<4, 10>(&NigFree::info(&th).unwrap())
+                    .map(|r| r.map(|v| v * (i + 1) as f64));
+                let x = super::trusted::solve(&info, &g, [true; 4]).unwrap();
+                let pull = super::trusted::dot(&g, &x) / super::trusted::CHI2_95[3];
+                let withheld = m.withheld(0) == Some(DistWithheld::NotConverged);
+                if held {
+                    assert!(
+                        pull > 4.0 && withheld,
+                        "{far} seed {seed} row {i}: pull {pull}"
+                    );
+                } else {
+                    assert!(
+                        pull < 1.0 && !withheld,
+                        "{far} seed {seed} row {i}: pull {pull}"
+                    );
+                }
+            }
+        }
+    }
+}
