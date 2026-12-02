@@ -1570,7 +1570,11 @@ def test_a_windowed_column_null_for_a_long_run_beside_a_valued_one_is_the_defini
         c=rp.ops.ewm_mean("y", **kw),
         **CLOCK,
     )
-    for name, op, scale in (("a", "ewm_mean", 50.0), ("b", "ewm_var", 2500.0), ("s", "ewm_std", 50.0)):
+    for name, op, scale in (
+        ("a", "ewm_mean", 50.0),
+        ("b", "ewm_var", 2500.0),
+        ("s", "ewm_std", 50.0),
+    ):
         want = loop_exact(t, x, op, **kw)
         read = 0
         for i, (g, w) in enumerate(zip(got[name].to_list(), want, strict=True)):

@@ -5585,7 +5585,11 @@ fn the_anchors_fixture_freezes_operators_apart_on_a_row() {
             .filter(|(p, _)| p.contains(&format!("{stack}at.")))
             .filter_map(|(_, v)| v.as_f64())
             .collect();
-        assert!(!at.is_empty() && at.len() % n == 0, "{stack}: {}", at.len());
+        assert!(
+            !at.is_empty() && at.len().is_multiple_of(n),
+            "{stack}: {}",
+            at.len()
+        );
         assert!(
             at.chunks(n).any(|row| row[0] != row[2]),
             "no row of {stack} with its operators anchored apart"
