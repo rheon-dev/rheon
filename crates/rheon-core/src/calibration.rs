@@ -346,12 +346,20 @@ pub struct Coverage {
     /// Skipped when absent so existing states keep identical bytes.
     #[serde(default)]
     clock_hac: Option<ClockCoverageHac>,
+    /// The long-run variance in its ratio form (review 584 M18-3). Off in a
+    /// state saved before it, which goes on with the form it was written
+    /// under, so it continues to the bit. Written only when set.
+    #[serde(default)]
+    ratio: bool,
 }
 
 impl Serialize for Coverage {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let has_clock = self.clock_hac.is_some();
+        // A field after an absent one would take its place in the compact
+        // (positional) form: where `ratio` is written, every field before it
+        // is too.
+        let has_clock = self.clock_hac.is_some() || self.ratio;
         let emit_p = !self.p.is_empty() || has_clock;
         let emit_ring = !self.ring.is_empty() || has_clock;
         let emit_g = self.g.is_some() || has_clock;
@@ -359,7 +367,8 @@ impl Serialize for Coverage {
             + usize::from(emit_p)
             + usize::from(emit_ring)
             + usize::from(emit_g)
-            + usize::from(has_clock);
+            + usize::from(has_clock)
+            + usize::from(self.ratio);
         let mut s = serializer.serialize_struct("Coverage", len)?;
         s.serialize_field("q", &self.q)?;
         s.serialize_field("w", &self.w)?;
@@ -378,6 +387,9 @@ impl Serialize for Coverage {
         if has_clock {
             s.serialize_field("clock_hac", &self.clock_hac)?;
         }
+        if self.ratio {
+            s.serialize_field("ratio", &self.ratio)?;
+        }
         s.end()
     }
 }
@@ -395,6 +407,7 @@ impl Coverage {
             ring: VecDeque::with_capacity(lags),
             g: (lags > 0).then_some(0.0),
             clock_hac: None,
+            ratio: true,
         }
     }
 
@@ -417,6 +430,7 @@ impl Coverage {
             ring: VecDeque::new(),
             g: None,
             clock_hac: Some(ClockCoverageHac::new(bandwidth, bandwidth_ns, cap_bytes)),
+            ratio: true,
         }
     }
 
@@ -580,38 +594,48 @@ impl Coverage {
     }
 
     /// The binomial Wald statistic of `coverage = q` at Kish's size, over
-    /// the long-run variance under a horizon: its lag 0 the null's `q (1 −
-    /// q) Σ ω²` where that leaves the variance above 0, and the indicators'
-    /// own `Σ (ω d)²` where it does not, which Bartlett's weights keep at or
-    /// above 0 (review 2026-11-23, DIAG-1: `[hit, miss, hit]` at `q = 0.9`
-    /// under 10 lags read a variance of −0.04 and no statistic). `None`
-    /// before the first scored row, and where the variance is 0.
+    /// the long-run variance under a horizon in its ratio form: the null's
+    /// lag 0, `q (1 − q) Σ ω²`, times the indicators' own long-run factor
+    /// `(G + 2 Σ_l k_l P_l) / G`, `G = Σ (ω d)²` their own lag 0 and `k_l`
+    /// Bartlett's weights. Lag 0 and the lag products of one set of terms
+    /// keep the factor at or above 0 for any terms, and continuous in them;
+    /// the level stays the null's, so a miscalibration does not divide
+    /// itself out. (The null's lag 0 beside the terms' own lag products read
+    /// 39 to 26,000 on calibrated streams where they cancelled to a small
+    /// positive variance; review 584 M18-3.) `None` before the first scored
+    /// row, and where the variance is 0.
     pub fn wald(&self) -> Option<f64> {
         if self.w2 <= 0.0 {
             return None;
         }
-        if let Some(ch) = &self.clock_hac {
-            let lagged = ch.lagged();
-            let null = self.q * (1.0 - self.q) * self.w2 + 2.0 * lagged;
+        let level = self.q * (1.0 - self.q) * self.w2;
+        let (own, lagged) = if let Some(ch) = &self.clock_hac {
+            (Some(ch.empirical_lag0()), ch.lagged())
+        } else {
+            let l1 = self.lags as f64 + 1.0;
+            let lagged: f64 = self
+                .p
+                .iter()
+                .enumerate()
+                .map(|(l, v)| (1.0 - (l + 1) as f64 / l1) * v)
+                .sum();
+            (self.g, lagged)
+        };
+        if !self.ratio {
+            // A state saved before the ratio form: the null's lag 0 where it
+            // leaves the variance above 0, else the indicators' own.
+            let null = level + 2.0 * lagged;
             let var = if null > 0.0 {
                 null
             } else {
-                ch.empirical_lag0() + 2.0 * lagged
+                own.unwrap_or(level) + 2.0 * lagged
             };
             return (var > 0.0).then(|| self.d * self.d / var);
         }
-        let l1 = self.lags as f64 + 1.0;
-        let lagged: f64 = self
-            .p
-            .iter()
-            .enumerate()
-            .map(|(l, v)| (1.0 - (l + 1) as f64 / l1) * v)
-            .sum();
-        let null = self.q * (1.0 - self.q) * self.w2 + 2.0 * lagged;
-        let var = if null > 0.0 {
-            null
-        } else {
-            self.g.unwrap_or(self.q * (1.0 - self.q) * self.w2) + 2.0 * lagged
+        let var = match own {
+            Some(g) if g > 0.0 => level * (g + 2.0 * lagged) / g,
+            _ if lagged == 0.0 => level,
+            _ => return None,
         };
         (var > 0.0).then(|| self.d * self.d / var)
     }
@@ -621,40 +645,31 @@ impl Coverage {
 mod tests {
     use super::*;
 
-    /// The review's case, `[hit, miss, hit]` at `q = 0.9` under 10 lags: the
-    /// null's lag 0 leaves the variance at −0.04, where the indicators' own
-    /// lag 0 is read; a stream whose null variance is positive reads it to
-    /// the bit (review 2026-11-23, DIAG-1).
+    /// The variance's ratio form (review 584 M18-3): the null's lag 0 times
+    /// the indicators' own long-run factor. The case of 2026-11-23's DIAG-1,
+    /// `[hit, miss, hit]` at `q = 0.9` under 10 lags, reads a number; and the
+    /// case M18-3 found, a hit and a miss first, whose null variance the lag
+    /// products cancelled to 0.0164 (a statistic of 39), reads one near the
+    /// null's at its own factor.
     #[test]
-    fn a_coverage_variance_the_lags_cancel_reads_the_indicators_own_lag_0() {
-        let mut c = Coverage::new(0.9, 10);
-        for y in [0.0, 2.0, 0.0] {
-            c.update(1.0, y, 1.0, 1.0);
+    fn a_coverage_variance_is_the_nulls_level_times_the_indicators_factor() {
+        for ys in [[0.0, 2.0, 0.0].as_slice(), &[0.0, 2.0], &[2.0, 0.0]] {
+            let mut c = Coverage::new(0.9, 10);
+            for &y in ys {
+                c.update(1.0, y, 1.0, 1.0);
+            }
+            let lagged: f64 =
+                c.p.iter()
+                    .enumerate()
+                    .map(|(l, v)| (1.0 - (l + 1) as f64 / 11.0) * v)
+                    .sum();
+            let g = c.g.unwrap();
+            let var = 0.9 * (1.0 - 0.9) * c.w2 * (g + 2.0 * lagged) / g;
+            assert!(var > 0.0);
+            assert_eq!(c.wald(), Some(c.d * c.d / var));
+            // The null's lag 0 beside the lag products read 39.1 here.
+            assert!(c.wald().unwrap() < 5.0, "{ys:?}: {:?}", c.wald());
         }
-        let lagged: f64 =
-            c.p.iter()
-                .enumerate()
-                .map(|(l, v)| (1.0 - (l + 1) as f64 / 11.0) * v)
-                .sum();
-        let null = 0.09 * c.w2 + 2.0 * lagged;
-        assert!(null <= 0.0, "{null}");
-        let want = c.d * c.d / (c.g.unwrap() + 2.0 * lagged);
-        assert_eq!(c.wald(), Some(want));
-        let mut c = Coverage::new(0.9, 3);
-        for i in 0..50 {
-            c.update(1.0, if i % 7 == 0 { 2.0 } else { 0.0 }, 0.99, 1.0);
-        }
-        let lagged: f64 =
-            c.p.iter()
-                .enumerate()
-                .map(|(l, v)| (1.0 - (l + 1) as f64 / 4.0) * v)
-                .sum();
-        let null = 0.9 * (1.0 - 0.9) * c.w2 + 2.0 * lagged;
-        assert!(null > 0.0);
-        assert_eq!(
-            c.wald().map(f64::to_bits),
-            Some((c.d * c.d / null).to_bits())
-        );
     }
 
     fn lcg(state: &mut u64) -> f64 {
@@ -1000,8 +1015,8 @@ mod tests {
 
     /// A quantile fit's coverage and its Wald statistic by their definition,
     /// from every scored row at its present weight -- the share below the
-    /// prediction, and `(Σωd)² / (q(1−q)Σω² + 2 Σ_l b_l Σ ω_t ω_{t−l} d_t
-    /// d_{t−l})` -- under a decay, uneven weights, zeros, a row with no
+    /// prediction, and `(Σωd)² / (q(1−q)Σω² · (G + 2 Σ_l b_l Σ ω_t ω_{t−l}
+    /// d_t d_{t−l}) / G)`, `G = Σ (ωd)²` (the ratio form) -- under a decay, uneven weights, zeros, a row with no
     /// outcome and indicators that carry a lag.
     #[test]
     fn coverage_is_its_definition() {
@@ -1035,12 +1050,13 @@ mod tests {
                     lagged += b * rows[t].1 * rows[t - l].1 * rows[t].0 * rows[t - l].0;
                 }
             }
+            let g: f64 = rows.iter().map(|r| (r.1 * r.0).powi(2)).sum();
             let tol = 1e-10;
             assert!(
                 (c.coverage().unwrap() - (q + sd / sw)).abs() < tol,
                 "row {i}"
             );
-            let want = sd * sd / (q * (1.0 - q) * sw2 + 2.0 * lagged);
+            let want = sd * sd / (q * (1.0 - q) * sw2 * (g + 2.0 * lagged) / g);
             assert!(
                 (c.wald().unwrap() - want).abs() < tol * want.max(1.0),
                 "row {i}"
@@ -1164,7 +1180,8 @@ mod tests {
                 }
             }
         }
-        let want = sd * sd / (q * (1.0 - q) * all.len() as f64 + 2.0 * lagged);
+        let g: f64 = all.iter().map(|d| d * d).sum();
+        let want = sd * sd / (q * (1.0 - q) * all.len() as f64 * (g + 2.0 * lagged) / g);
         let got = c.wald().unwrap();
         assert!(
             (got - want).abs() < 1e-12 * want.max(1.0),

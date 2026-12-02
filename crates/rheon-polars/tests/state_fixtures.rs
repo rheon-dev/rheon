@@ -1127,6 +1127,8 @@ fn drift_ranges_specs() -> Vec<Spec> {
     [
         r#"{"name": "fixed", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset", "drift_options": {"scan_every_rows": 2, "max_buckets": 2, "max_width": 400, "range": 0.5}}"#,
         r#"{"name": "window", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_options": {"scan_every_rows": 2, "max_buckets": 2, "max_width": 400, "range": "window", "restart": false}}"#,
+        // A DDM's error in multiples of the scale (`in_sigma`, review 584 M18-12).
+        r#"{"name": "ddm_sigma", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "ddm", "drift_options": {"error_above_sigma": 1.0, "warm_start": 10}}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
@@ -4925,6 +4927,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 kept_scale_rule(&kind, &kept, &again, &from_ipc(f.input), &what);
             } else if moved_by_the_held_mass(f.name)
                 || started_fresh(f.name, schema)
+                || old_form_kept(f.name, schema)
                 || moved_by_the_mean_weight(schema, f.name)
                 || rules_before_584(schema, f.name)
             {
@@ -5179,6 +5182,21 @@ const STARTED_FRESH: &[&str] = &["bank_diagnosed", "bank_refit", "bank_refit_64"
 
 fn started_fresh(name: &str, schema: u32) -> bool {
     schema < 72 && STARTED_FRESH.contains(&name)
+}
+
+/// The kinds whose banks hold a diagnostic a review 584 fix moved, which a
+/// state of 71 or earlier goes on under the form it was written under, by a
+/// loader flag, so its frames go on to the bit of its frozen ones: the
+/// residual autocorrelation's pair means (M22-2, DIAG-9), Ljung and Box's
+/// and RESET's moving origins (M22-2, DIAG-7 and DIAG-3) and the coverage
+/// test's ratio form (M18-3). Such a state saves its flag off, not the
+/// current fixture's bytes: it is held to saving bytes that load back the
+/// same (`bank_drift_kinds`: a kept ADWIN keeps the range it was built at).
+/// Rule 5's fortieth exception, the user's, 2026-12-01.
+const OLD_FORM_KEPT: &[&str] = &["bank_autocorr", "bank_gated", "bank_drift_kinds"];
+
+fn old_form_kept(name: &str, schema: u32) -> bool {
+    schema < 72 && OLD_FORM_KEPT.contains(&name)
 }
 
 fn moved_by_the_held_mass(name: &str) -> bool {

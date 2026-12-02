@@ -14,6 +14,7 @@ fn one(family: DistFamily, quantiles: Vec<f64>, es_levels: Vec<f64>) -> DistFit 
         quantiles,
         es_levels,
         floc: None,
+        max_state_bytes: None,
     })
     .unwrap()
 }

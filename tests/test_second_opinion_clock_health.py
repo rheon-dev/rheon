@@ -126,3 +126,42 @@ def test_a_clock_step_is_statsmodels_descrstatsw(half_life: str | None) -> None:
             assert out["u"][i] is None
         else:
             assert out["u"][i] == pytest.approx(np.sqrt(d.var / (1 - r2)), rel=1e-9), i
+
+
+@pytest.mark.parametrize("gap", [20, 40, 53, 60, 200, 960])
+def test_the_drift_after_a_long_gap_is_the_exact_slope(gap: int) -> None:
+    """The first row after a gap of ``gap`` half-lives against the weighted
+    least-squares slope in exact rationals (review 584 M22-1): statsmodels in
+    doubles is no oracle past 50 half-lives, where the history's weight is
+    under the row's rounding, and West's update formed from the means after
+    the row read the slope before the gap, or rounding."""
+    from fractions import Fraction
+
+    start = datetime(2026, 3, 2, 9, 0)
+    arrivals = [start + timedelta(minutes=i) for i in range(30)]
+    arrivals.append(arrivals[-1] + timedelta(minutes=gap))
+    lags_ms = [50 + (i * 60) // 10 + (1 if i % 2 == 0 else -1) for i in range(30)]
+    lags_ms.append(50 + (len(arrivals) - 1 + gap) * 3)
+    events = [a - timedelta(milliseconds=d) for a, d in zip(arrivals, lags_ms, strict=True)]
+    df = pl.DataFrame({"arrival": arrivals, "event": events}).with_columns(
+        pl.col("arrival", "event").dt.cast_time_unit("ns")
+    )
+    out = rp.stream.with_windows(
+        df,
+        drift=rp.ops.clock_drift("arrival", "event", half_life="1m"),
+        clock="arrival",
+        gap_cap="1000h",
+    )
+    # Weights now: 2^-(minutes before the last row), exact.
+    mins = [i for i in range(30)] + [29 + gap]
+    last = mins[-1]
+    w = [Fraction(1, 2 ** (last - m)) for m in mins]
+    a = [Fraction(60 * m) for m in mins]
+    d = [Fraction(ms, 1000) for ms in lags_ms]
+    big_w = sum(w)
+    ma = sum(wi * ai for wi, ai in zip(w, a, strict=True)) / big_w
+    md = sum(wi * di for wi, di in zip(w, d, strict=True)) / big_w
+    caa = sum(wi * (ai - ma) ** 2 for wi, ai in zip(w, a, strict=True))
+    cad = sum(wi * (ai - ma) * (di - md) for wi, ai, di in zip(w, a, d, strict=True))
+    want = float(cad / caa)
+    assert out["drift"][-1] == pytest.approx(want, rel=1e-9)

@@ -28,17 +28,21 @@
 //! the fit by its expectation, and the score is carried by the mean of the
 //! curvature at the step's two ends: a curvature left at the fits the rows
 //! were learned at goes stale as the shape moves from the start's, and its
-//! error in `G_T` only grows. A family may hold its curvature where the rows
-//! left it instead (then `G_T ← G_T − C_T d + w g`); Johnson's SU and the
-//! normal inverse Gaussian do.
+//! error in `G_T` only grows. Every family moves it. Held where the rows
+//! left it instead (`G_T ← G_T − C_T d + w g`, which [`Row::moved`]'s
+//! `None` still gives), Johnson's SU and the normal inverse Gaussian, whose
+//! information changes most along their paths, had the verdict call fits
+//! converged beyond three times the bound on normal data.
 //!
-//! **A stalled row.** Where a row's update stopped short of its first-order
-//! condition (the step's halving found no ascent, or the solve failed), its
-//! location score is the one that condition picks, the prior's pull
-//! `[λW I(θ') d]_loc / w` ([`first_order_location`]): at a stationary update
-//! the two are equal, and at a density's cusp (the generalized error
-//! distribution's for a shape at most 1, where the location's score takes
-//! every value) it is that score's extension.
+//! **A stalled row at a cusp.** A row's score at the fit it was learned to
+//! is the true term of `G_T`, a row whose update stopped short of its
+//! first-order condition included: that is the non-convergence the sum is
+//! to carry. The one exception is a density with a cusp, the generalized
+//! error distribution's at `z = 0` for a shape at most 1, where the
+//! location's score takes every value: a row whose update stopped on the
+//! cusp itself takes the location score its first-order condition picks,
+//! the prior's pull `[λW I(θ') d]_loc / w` ([`first_order_location`]), the
+//! score's extension there.
 //!
 //! **The trust radius.** When `(θ − θ_a)ᵀ I(θ) (θ − θ_a) > 0.2`, twice the
 //! per-row Kullback–Leibler divergence between the two fits, the anchor
@@ -52,6 +56,9 @@
 //! (W / W_T²) G_Tᵀ I(θ)⁻¹ G_T ≤ χ²_p(0.95) Σω²/W
 //! ```
 //!
+//! read with both sides divided by `W`, so that only the scale-free ratio
+//! `Σω²/W²` is kept and no weight is ever squared (a weight under `10⁻¹⁵⁴`
+//! squares to nothing);
 //! over the `p` coordinates not held at a bound. `G_T / W_T` is the mean
 //! score, so the statistic is the whole sample's decrement. The maximum is
 //! sought in the fit's parameter box ([`converged_in`]): where the full
@@ -167,6 +174,40 @@ pub(super) fn solve<const N: usize>(
     x.iter().all(|v| v.is_finite()).then_some(x)
 }
 
+/// A Newton step from `cur` in the box `[lo, hi]` by `solve` over the free
+/// coordinates: a coordinate at a bound that the step would carry out of
+/// the box is held there and the rest solved again (the active set of a
+/// projected Newton step). Holding a bound coordinate only where its
+/// gradient points out is not enough: where it is coupled to another, the
+/// joint step can carry it out while its own gradient points in, and the
+/// clamp then leaves a step in the other coordinate that no halving finds an
+/// ascent along. `None` where a solve fails or nothing is left free.
+pub(super) fn step_in_box<const N: usize>(
+    cur: &[f64; N],
+    lo: &[f64; N],
+    hi: &[f64; N],
+    mut free: [bool; N],
+    solve: impl Fn([bool; N]) -> Option<[f64; N]>,
+) -> Option<([f64; N], [bool; N])> {
+    for _ in 0..=N {
+        let s = solve(free)?;
+        let mut held = false;
+        for k in 0..N {
+            if free[k] && ((cur[k] <= lo[k] && s[k] < 0.0) || (cur[k] >= hi[k] && s[k] > 0.0)) {
+                free[k] = false;
+                held = true;
+            }
+        }
+        if !held {
+            return Some((s, free));
+        }
+        if !free.iter().any(|f| *f) {
+            return None;
+        }
+    }
+    None
+}
+
 /// The location score the first-order condition of a row's update picks,
 /// `[λW I(θ') d]_loc / w`, from the prior `λW I(θ')` and the step `d`: a
 /// stalled row's (see the module docs).
@@ -252,9 +293,19 @@ impl<const N: usize, const P: usize> Trusted<'_, N, P> {
         }
         axpy(self.c_t, row.w, &row.curvature);
         *self.w_t += row.w;
+        // A row whose score or curvature passes the float range (a value
+        // near the input's bound, at a weight near it) leaves sums no
+        // linearization can carry: they restart at the fit, as a far move's
+        // do, and the state stays finite.
+        let finite = self
+            .g_t
+            .iter()
+            .chain(self.c_t.iter())
+            .chain([&*self.w_t])
+            .all(|v| v.is_finite());
         let da: [f64; N] = std::array::from_fn(|k| theta[k] - self.anchor[k]);
         let radius2 = dot(&da, &mat_vec(&full::<N, P>(info), &da));
-        if !(radius2 <= TRUST_RADIUS2) {
+        if !finite || !(radius2 <= TRUST_RADIUS2) {
             self.restart(theta);
             return true;
         }
@@ -264,39 +315,43 @@ impl<const N: usize, const P: usize> Trusted<'_, N, P> {
 
 /// The trusted-share verdict: whether the fit is converged, from `G_T` and
 /// `W_T`, the information `info` per unit weight at the fit, the target's
-/// weight `w_sum` and its `Σω²`, over the coordinates `free` names.
+/// weight `w_sum` and its Kish ratio `kappa = Σω²/W²`, over the coordinates
+/// `free` names. The statistic and its bound are both read per unit of the
+/// target's weight, `(1/W_T²) G_Tᵀ I⁻¹ G_T ≤ χ²_p(0.95) Σω²/W²`, so no
+/// square of a weight is formed: at weights near the smallest double a
+/// weight's square is 0, and the verdict would read nothing as noise.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // a weight that is not a number is not converged
 pub(super) fn converged<const N: usize, const P: usize>(
     g_t: &[f64; N],
     w_t: f64,
     info: &[f64; P],
     w_sum: f64,
-    w2: f64,
+    kappa: f64,
     free: [bool; N],
 ) -> bool {
     if !(w_sum > 0.0) || w_t < 0.5 * w_sum {
         return false;
     }
-    let kish = w2 / w_sum;
-    let Some(x) = solve(&full::<N, P>(info), g_t, free) else {
+    let mean = g_t.map(|v| v / w_t);
+    let Some(x) = solve(&full::<N, P>(info), &mean, free) else {
         return false;
     };
     let p = free.iter().filter(|f| **f).count();
-    let stat = w_sum / (w_t * w_t) * dot(g_t, &x);
-    !(stat.is_nan() || stat > kish * CHI2_95[p - 1])
+    let stat = dot(&mean, &x);
+    !(stat.is_nan() || stat > kappa * CHI2_95[p - 1])
 }
 
 /// The verdict of [`converged`] with the sample's maximum sought inside the
 /// fit's parameter box `bounds = (lo, hi)` (a fixed coordinate has `lo = hi`
 /// at the fit, an unbounded one infinite ends): the statistic is twice the gain of
 /// the step to the maximum of the whole sample's quadratic model *in the
-/// box*,
+/// box*, per unit of its weight `W`,
 ///
 /// ```text
-/// max over lo ≤ θ + d ≤ hi of  2 Gᵀd − dᵀ (W I) d,   G = (W/W_T) G_T,
+/// max over lo ≤ θ + d ≤ hi of  2 ḡᵀd − dᵀ I d,   ḡ = G_T/W_T,
 /// ```
 ///
-/// read against `χ²_p(0.95) Σω²/W` over the `p` coordinates the maximum
+/// read against `χ²_p(0.95) Σω²/W²` over the `p` coordinates the maximum
 /// leaves inside the box. Where the full step stays in the box it is the
 /// decrement [`converged`] reads, to the bit. Where it crosses a bound,
 /// that coordinate is held at the bound and the rest re-solved: a fit a hair
@@ -311,39 +366,38 @@ pub(super) fn converged_in<const N: usize, const P: usize>(
     w_t: f64,
     info: &[f64; P],
     w_sum: f64,
-    w2: f64,
+    kappa: f64,
     theta: &[f64; N],
     bounds: &([f64; N], [f64; N]),
 ) -> bool {
     if !(w_sum > 0.0) || w_t < 0.5 * w_sum {
         return false;
     }
-    let Some((free, shift, stat)) = box_step(g_t, w_t, info, w_sum, theta, bounds) else {
+    let Some((free, shift, stat)) = box_step(g_t, w_t, info, theta, bounds) else {
         return false;
     };
     if shift.iter().all(|s| *s == 0.0) {
         // Every held coordinate is held where it stands: the decrement on
         // the rest, as [`converged`] reads it.
-        return converged(g_t, w_t, info, w_sum, w2, free);
+        return converged(g_t, w_t, info, w_sum, kappa, free);
     }
     let p = free.iter().filter(|f| **f).count();
-    !(stat.is_nan() || stat > w2 / w_sum * CHI2_95[p - 1])
+    !(stat.is_nan() || stat > kappa * CHI2_95[p - 1])
 }
 
 /// The step of [`converged_in`]: the coordinates it leaves free, the
-/// displacement of each held one to its bound, and twice its gain; `None`
-/// where no pattern gives a step in the box.
+/// displacement of each held one to its bound, and twice its gain per unit
+/// of the sample's weight; `None` where no pattern gives a step in the box.
 #[allow(clippy::needless_range_loop)] // coordinate indices into the box's three arrays
 pub(super) fn box_step<const N: usize, const P: usize>(
     g_t: &[f64; N],
     w_t: f64,
     info: &[f64; P],
-    w_sum: f64,
     theta: &[f64; N],
     (lo, hi): &([f64; N], [f64; N]),
 ) -> Option<([bool; N], [f64; N], f64)> {
-    let m = full::<N, P>(info).map(|r| r.map(|v| w_sum * v));
-    let g = g_t.map(|v| v * (w_sum / w_t));
+    let m = full::<N, P>(info);
+    let g = g_t.map(|v| v / w_t);
     let inside = |k: usize, v: f64| lo[k] <= v && v <= hi[k];
     // States of a coordinate: 0 free, 1 held at `lo`, 2 held at `hi`.
     let allowed = |k: usize, s: usize| match s {

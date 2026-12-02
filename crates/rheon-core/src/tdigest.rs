@@ -71,8 +71,12 @@
 //! about `q (1 - q)` times a constant over `delta`, so the rank error
 //! `|F(q_hat) - p|` is smallest at the tails and largest at the median. At
 //! `N` = 100,000 on normal, lognormal, Student-t(3) and Pareto(2.5) streams
-//! it was measured at most 2.4e-3 at `delta` = 100 and 1.2e-3 at 200, and the
-//! tests hold it under 3.8e-3 and 1.8e-3.
+//! over 20 seeds, at the levels 0.01, 0.05, 0.5, 0.95 and 0.99, it was
+//! measured at most 2.0e-3 at `delta` = 100 and 9.3e-4 at 200, and the tests
+//! hold it under 3.8e-3 and 1.8e-3. Nearer the edges than `sin^2(pi /
+//! delta) / 2` a level is not resolved at all, and is refused
+//! ([`TDigest::resolved_from`]). Until the first merge the rows are read as
+//! themselves.
 
 use serde::{Deserialize, Serialize};
 
@@ -122,8 +126,9 @@ impl TDigest {
         if !(compression >= MIN_COMPRESSION && compression.is_finite()) {
             return Err(format!(
                 "TDigest: compression must be at least {MIN_COMPRESSION} and finite, but it is \
-                 {compression}. Pass 100 for a rank error near 2.5e-3, or 200 for near \
-                 1.2e-3 (twice the state); max_state_bytes bounds how large it may be."
+                 {compression}. Pass 100 for a rank error of at most 2.0e-3, or 200 for 9.3e-4 \
+                 (twice the state), as measured at levels 0.01 to 0.99; max_state_bytes bounds \
+                 how large it may be."
             ));
         }
         let (sin_b, cos_b) = sin_cos(std::f64::consts::TAU / compression);
@@ -151,8 +156,16 @@ impl TDigest {
     /// `delta + 1` centroids and a full buffer, 16 bytes a pair. Checked against
     /// a spec's `max_state_bytes` when the spec is built.
     pub fn max_bytes(compression: f64) -> u64 {
-        let pairs = compression.floor() as u64 + 1 + (8.0 * compression) as u64;
-        std::mem::size_of::<Self>() as u64 + 16 * pairs
+        // In doubles, then saturated: a compression past `2^64` saturated
+        // its cast, and the `+ 1` and `16 *` that followed wrapped, so
+        // `1e300` read as 72 bytes and passed every cap (review 584, M21-5).
+        let pairs = compression.floor() + 1.0 + (8.0 * compression).floor();
+        let bytes = std::mem::size_of::<Self>() as f64 + 16.0 * pairs;
+        if bytes >= u64::MAX as f64 {
+            u64::MAX
+        } else {
+            bytes as u64
+        }
     }
 
     /// Refuse a compression whose fullest state is past `cap` bytes.
@@ -168,18 +181,22 @@ impl TDigest {
     }
 
     /// Refuse a span: `given` names the field a spec set (a half-life, a
-    /// window), `None` when it set none. A merging digest folds a row into
-    /// a centroid's mean and cannot take it out again, so it has no decayed
-    /// or windowed form: run once at spec build, before any row.
+    /// window), `None` when it set none. A window would take a row out of a
+    /// centroid's mean, which a merging digest cannot. A decay need not: it
+    /// scales every centroid's weight alike and leaves each mean, and the
+    /// merge reads only weight ratios, so a decayed digest could be built;
+    /// it is not, since the smallest and largest rows its read's end pieces
+    /// run to do not decay (review 584, M21-8). Run once at spec build.
     pub fn check_no_span(given: Option<&str>) -> Result<(), String> {
         match given {
             None => Ok(()),
             Some(field) => Err(format!(
-                "TDigest: {field} is not allowed. A merging t-digest folds each row into a \
-                 centroid's mean and cannot take it out again, so it never forgets a row and \
-                 takes no span, half-life or window. For a quantile that forgets, use the \
-                 windowed DDSketch (ewm_quantile with a window_size), whose buckets drop a row \
-                 as it leaves the window."
+                "TDigest: {field} is not allowed. The t-digest here never forgets a row: a \
+                 window would take a row out of a centroid's mean, which a merging digest \
+                 cannot, and no decayed form is built, since the smallest and largest rows its \
+                 read runs to at the ends would not decay. For a quantile and tail mean that \
+                 forget, use rheon.spec.ddsketch with half_life, lam, window_rows or \
+                 window_size."
             )),
         }
     }
@@ -218,7 +235,9 @@ impl TDigest {
             && other.centroids.is_empty()
             && self.buffer.len() + other.buffer.len() < self.buffer_cap()
         {
+            // Stable, so the rows of `self` stay before `other`'s equal ones.
             self.buffer.extend_from_slice(&other.buffer);
+            self.buffer.sort_by(|a, b| a.0.total_cmp(&b.0));
             return Ok(());
         }
         let mut fresh =
@@ -239,10 +258,20 @@ impl TDigest {
         }
         self.lo = self.lo.min(x);
         self.hi = self.hi.max(x);
-        if self.buffer.capacity() == 0 {
-            self.buffer.reserve_exact(self.buffer_cap());
+        // Grown by doubling to the cap, never past it: a full `8 delta` on a
+        // group's first row held 12.8 KB of empty buffer a group at the
+        // default, and a restored buffer, its capacity its length, doubled
+        // past `8 delta` (review 584, M21-12).
+        let cap = self.buffer_cap();
+        if self.buffer.len() == self.buffer.capacity() {
+            let next = (2 * self.buffer.capacity()).clamp(8, cap);
+            self.buffer.reserve_exact(next - self.buffer.len());
         }
-        self.buffer.push((x, w));
+        // Kept sorted by value, a row after those equal to it: the order a
+        // stable sort of the arrival order gives, so a merge pass reads the
+        // same sequence, and a read walks the buffer with no sort.
+        let at = self.buffer.partition_point(|e| e.0.total_cmp(&x).is_le());
+        self.buffer.insert(at, (x, w));
         if self.buffer.len() >= self.buffer_cap() {
             let mut buffer = std::mem::take(&mut self.buffer);
             self.centroids = self.merged(&mut buffer);
@@ -307,34 +336,65 @@ impl TDigest {
         self.merged(&mut self.buffer.clone())
     }
 
-    /// The estimate at level `p` in [0, 1], or `None` before any row.
-    pub fn quantile(&self, p: f64) -> Option<f64> {
-        Self::read(&self.settled(), self.lo, self.hi, p)
+    /// What a read walks: until the first merge the buffer is the whole
+    /// sample, held exactly, and is read as its rows, each a centroid of its
+    /// own weight; compressing a copy of it threw away what the state holds
+    /// (up to 2.3% off at 799 rows; review 584, M21-4). After it, the
+    /// centroids with the buffer merged into a copy, as before: read beside
+    /// the centroids unmerged, a buffered row whose value falls inside a
+    /// heavy centroid's range is ranked before or after the whole of its
+    /// mass, and the median's rank error at compression 200 on 100,000
+    /// Pareto rows rose from under 1.8e-3 to 5.9e-3. The buffer is kept
+    /// sorted, so the copy's merge pass sorts nothing.
+    pub fn read_points(&self) -> Vec<(f64, f64)> {
+        if self.centroids.is_empty() {
+            return self.buffer.clone();
+        }
+        self.settled()
     }
 
-    /// The estimate at each of `levels`, merging the buffer's copy once.
+    /// The estimate at level `p` in [0, 1], or `None` before any row.
+    pub fn quantile(&self, p: f64) -> Option<f64> {
+        Self::read(&self.read_points(), self.lo, self.hi, p)
+    }
+
+    /// The estimate at each of `levels`, from the centroids and the
+    /// buffered rows as they stand.
     pub fn quantiles(&self, levels: &[f64]) -> Vec<Option<f64>> {
-        let settled = self.settled();
+        let held = self.read_points();
         levels
             .iter()
-            .map(|&p| Self::read(&settled, self.lo, self.hi, p))
+            .map(|&p| Self::read(&held, self.lo, self.hi, p))
             .collect()
     }
 
-    /// The estimate and the tail mean at each of `levels`, merging the
-    /// buffer's copy once: the tail is the lower one below a level of 0.5
-    /// and the upper one above it (0.5 has no tail of its own and is refused
-    /// by the model's settings), its mean the partial-mass rule over the
-    /// centroids (the module's expected shortfall).
+    /// The estimate and the tail mean at each of `levels`, from the
+    /// centroids and the buffered rows as they stand: the tail is the lower
+    /// one below a level of 0.5 and the upper one at and above it (the
+    /// median's by that convention), its mean the partial-mass rule (the
+    /// module's expected shortfall), the boundary centroid's share held to
+    /// its tail's side of the quantile.
     pub fn quantiles_and_tails(&self, levels: &[f64]) -> Vec<Option<(f64, f64)>> {
-        let settled = self.settled();
+        let held = self.read_points();
         levels
             .iter()
             .map(|&p| {
-                let q = Self::read(&settled, self.lo, self.hi, p)?;
-                Some((q, Self::tail_mean(&settled, p)?))
+                let q = Self::read(&held, self.lo, self.hi, p)?;
+                Some((q, Self::tail_mean(&held, p, q)?))
             })
             .collect()
+    }
+
+    /// The smallest distance of a level from 0 or 1 that this compression
+    /// resolves: half the mass the outer centroid may hold,
+    /// `sin^2(pi / delta) / 2 = (1 - cos(2 pi / delta)) / 4`, from the same
+    /// series as the merge's limit. A level nearer the edge than this has
+    /// its rank in the outer half of the end centroid once the stream is
+    /// long, where the read is a straight line from the centroid's mean to
+    /// the smallest or largest row seen, not the level (review 584, M21-3).
+    pub fn resolved_from(compression: f64) -> f64 {
+        let (_, cos_b) = sin_cos(std::f64::consts::TAU / compression);
+        (1.0 - cos_b) / 4.0
     }
 
     /// The tail mean at `p` in (0, 1), not 0.5, by the partial-mass rule
@@ -342,23 +402,35 @@ impl TDigest {
     /// 0.5, `m = (1 - p) N` from the largest above it, each centroid wholly
     /// in the tail at its mean and the one the tail ends in at only the
     /// weight the tail still needs.
-    fn tail_mean(centroids: &[(f64, f64)], p: f64) -> Option<f64> {
+    ///
+    /// `E[X | X <= q] <= q` for every distribution, so the centroid the tail
+    /// ends in, which the level splits, is counted at no further in than
+    /// `q`: its mean can sit on the far side of the quantile, and the tail
+    /// mean with it (`q0.9999` at 95.8 beside a tail mean of 39.9 on a
+    /// Pareto stream; review 584, M21-3).
+    fn tail_mean(centroids: &[(f64, f64)], p: f64, q: f64) -> Option<f64> {
         centroids.first()?;
         let total: f64 = centroids.iter().map(|c| c.1).sum();
         Some(if p < 0.5 {
-            Self::partial_mass(centroids.iter().copied(), p * total)
+            Self::partial_mass(centroids.iter().copied(), p * total, |c| c.min(q))
         } else {
-            Self::partial_mass(centroids.iter().rev().copied(), (1.0 - p) * total)
+            Self::partial_mass(centroids.iter().rev().copied(), (1.0 - p) * total, |c| {
+                c.max(q)
+            })
         })
     }
 
     /// The mean of the first `m` of weight of `centroids`, the last one
-    /// counted in part.
-    fn partial_mass(centroids: impl Iterator<Item = (f64, f64)>, m: f64) -> f64 {
+    /// counted in part, at `side` of its mean.
+    fn partial_mass(
+        centroids: impl Iterator<Item = (f64, f64)>,
+        m: f64,
+        side: impl Fn(f64) -> f64,
+    ) -> f64 {
         let (mut before, mut sum) = (0.0, 0.0);
         for (c, w) in centroids {
             if before + w >= m {
-                return (sum + (m - before) * c) / m;
+                return (sum + (m - before) * side(c)) / m;
             }
             before += w;
             sum += w * c;
@@ -416,6 +488,10 @@ impl TDigest {
             && self.centroids.len() as f64 <= self.compression.floor() + 1.0
             && self.buffer.len() < self.buffer_cap()
             && self.centroids.windows(2).all(|p| p[0].0 <= p[1].0)
+            && self
+                .buffer
+                .windows(2)
+                .all(|p| p[0].0.total_cmp(&p[1].0).is_le())
             && self
                 .centroids
                 .iter()

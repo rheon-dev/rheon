@@ -78,8 +78,13 @@ def kmeans(
         ``False``.
     ``emit_inertia``
         When ``True``, also emit ``inertia``, the exponentially weighted sum of
-        squared distances to the nearest center, read before the row folds in
-        (matching ``-KMeans.score(X, sample_weight=w)``). Default ``False``.
+        squared distances to the nearest center, each row's distance to the
+        centers as they stood before that row, read before the row folds in:
+        a prequential sum, each row's distance read before the row moves the centers. It equals
+        ``-KMeans.score(X, sample_weight=w)`` only with fixed ``centers``, no
+        decay and ``standardize=False``; while the centers learn it is above
+        the inertia against the final centers, and under ``standardize`` it is
+        in a metric that moves. Default ``False``.
     ``warm_rows``, ``init``, ``seed``
         Seeding. The first ``warm_rows`` learned rows are held, at least
         ``n_clusters``: a smaller value is refused. Default 500, or
@@ -438,7 +443,10 @@ def gmm(
     ``reg_covar``
         Added to the diagonal of each covariance, finite and above 0.
         Default 1e-6, scikit-learn's. It keeps a component whose rows lie
-        on a line or a plane positive definite.
+        on a line or a plane positive definite. It is in the features'
+        squared units: a feature whose variance is below it (returns, say)
+        can never pass condition 1 of the start, and the run reads
+        ``"not_identified"`` throughout; scale such features, or lower it.
     ``delta_bic``
         The strength of evidence the start needs that ``n_components``
         clusters are there: the fit with ``n_components`` must beat the fit
@@ -454,10 +462,17 @@ def gmm(
         1, default 100) or once the mean log-likelihood moves by less than
         ``tol`` (finite and above 0, default 1e-3).
     ``max_state_bytes``
-        The bytes the start's buffer may hold in a group, at least 1.
-        Default 262,144 (256 KB). A row of ``k`` features takes
-        ``8 * (k + 1)`` bytes. A buffer that reaches it before the start is
-        withheld with its own reason and never forced to start.
+        The bytes a group's state may hold before the start: the components'
+        parameters and the start's two kept fits (``24 * (3 K + K k + c)``
+        bytes for ``K`` components of ``k`` features and ``c`` covariance
+        numbers), then the buffer, ``8 * (k + 1)`` bytes a row. Default
+        262,144 (256 KB), at most 64 MiB. A cap whose buffer cannot hold the
+        rows condition 1 needs (``K`` times one more than ``k + c / K``) is
+        refused, naming the cap that can. A full buffer keeps its newest
+        rows (under a decay, first letting go of those whose weight is under
+        the rounding of the buffer's total) and goes on trying the start
+        each time as many rows have come as it holds, so it is never forced
+        to start and never stops trying.
 
     .. rubric:: Output
 
@@ -482,8 +497,7 @@ def gmm(
         Why the row's fields are null, null where they are not:
         ``"below_warm_rows"`` before the start is first tried,
         ``"not_identified"``, ``"not_separated"`` and ``"not_converged"``
-        for the condition of the start that failed (*The start* in Notes),
-        and ``"above_max_state_bytes"`` once the buffer is at its bound.
+        for the condition of the start that failed (*The start* in Notes).
         The ``Enum`` holds every model's reasons and, after them, these
         last two, which only a ``gmm`` spec's holds.
 
@@ -503,7 +517,9 @@ def gmm(
     - a ``covariance_type`` other than the four;
     - a ``reg_covar`` or ``tol`` not finite or not above 0, or a
       ``delta_bic`` not finite or below 0;
-    - an ``n_init``, ``max_iter`` or ``max_state_bytes`` of 0;
+    - an ``n_init`` or ``max_iter`` of 0;
+    - a ``max_state_bytes`` past 64 MiB, or one whose buffer could never
+      hold the rows the start needs;
     - a switch that reads residuals, such as ``emit_sigma``.
 
     .. rubric:: The update
@@ -579,8 +595,9 @@ def gmm(
 
     **The start.** Online EM needs a start, and the start's weight decides
     the fit, so the model holds its learned rows in a buffer and fits batch
-    EM to it each time the buffer doubles. Every row is withheld until three
-    conditions hold together; no count of rows is the gate:
+    EM to it each time the buffer doubles, and once more on the row that
+    fills it. Every row is withheld until three conditions hold together;
+    no count of rows is the gate:
 
     1. every component is identified: Kish's effective count of the rows'
        responsibilities, ``(Σ r)**2 / Σ r**2``, is above the parameters the
@@ -611,13 +628,25 @@ def gmm(
        ``3 p / (2 n)``; one still moving gains a constant a row, which no
        bound of that order admits as ``n`` grows.
 
-    Each try runs EM from the last try's fit beside the seeded starts. The
+    The tries' fits are ranked by whether condition 1 identifies them, then
+    by likelihood: a likelihood is unbounded at a component its rows do not
+    identify, so it cannot rank such a fit against one that passes. A
+    missing fit with one fewer component is no evidence for condition 2,
+    and a fit whose EM ran to ``max_iter`` has not stopped moving. Each
+    try runs EM from the last try's identified fit beside the seeded
+    starts, each start's rows each given to their nearest seed (where
+    scikit-learn's ``init_params="k-means++"`` gives its seeds alone). The
     fit then enters at its rows' weight, with its components in a fixed
     order, largest weight first, ties by the first coordinate of the mean.
     A label keeps its meaning for the rest of the run: online EM moves each
     component a row's worth at a time, so components do not switch.
     Measured on two clusters 5 apart at unit spread, the start came at
-    128 rows; one component on stationary rows started at 32.
+    128 rows; one component on stationary rows started at 32. The rows the
+    start needs grow with the features: under ``"full"`` each component
+    carries ``k + k (k + 1) / 2`` parameters, so three components of ten
+    features need over 195 rows of weight, and BIC's penalty more; at 20
+    features and two components the default buffer (1,560 rows) is short
+    of what BIC needs, and at 50 features of what condition 1 does.
 
     **Forgetting.** Under ``half_life=inf`` every row stays in the sums at
     weight ``1/n``, so a row assigned to the wrong component early leaves
@@ -626,7 +655,10 @@ def gmm(
     so a cluster that stops getting rows loses weight and its ``π_j`` falls
     toward 0; it is still scored, and takes rows again if they return near
     it. A history decayed below the smallest normal double is forgotten:
-    the model starts over from an empty buffer.
+    the model starts over from an empty buffer. Before the start, under a
+    half-life of ``h`` rows the buffer's Kish size cannot pass ``(1 + λ) /
+    (1 − λ)``, about ``2.9 h``, so condition 1 needs that ceiling past the
+    rows it asks for.
 
     **Cost.** A row costs ``O(n_components * k**3)`` under ``"full"``, each
     covariance factorized afresh from its moments, ``O(k**3 + n_components

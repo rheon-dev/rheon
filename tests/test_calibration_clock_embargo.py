@@ -63,8 +63,10 @@ def _bartlett_coverage_wald(
     np.fill_diagonal(kern, 0.0)
     lagged_2x = float(u @ (kern @ u))
     w2 = float(np.sum(omegas**2))
-    null_var = q * (1.0 - q) * w2 + lagged_2x
-    var = null_var if null_var > 0.0 else float(np.sum(u**2)) + lagged_2x
+    # The ratio form (review 584 M18-3): the null's lag 0 times the
+    # indicators' own long-run factor.
+    g = float(np.sum(u**2))
+    var = q * (1.0 - q) * w2 * (g + lagged_2x) / g
     return float((num * num) / var)
 
 

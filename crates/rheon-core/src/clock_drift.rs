@@ -27,13 +27,20 @@
 //! (1979):
 //!
 //! ```text
-//! W' = f W + w,   δ = a − ā,   ā' = ā + (w/W') δ,   d̄' = d̄ + (w/W') (d − d̄),
-//! C_aa' = f C_aa + w δ (a − ā'),   C_ad' = f C_ad + w δ (d − d̄').
+//! W' = f W + w,   δ_a = a − ā,   δ_d = d − d̄,   g = (f W) w / W',
+//! ā' = ā + (w/W') δ_a,   d̄' = d̄ + (w/W') δ_d,
+//! C_aa' = f C_aa + g δ_a²,   C_ad' = f C_ad + g δ_a δ_d,
 //! ```
 //!
-//! So `C_aa` is 0 exactly while every arrival of weight is one value
-//! (`δ = 0`), and the slope is withheld on the data's own condition, never
-//! after a fixed count of rows. The caller centres the arrivals (subtracts
+//! West's increment `w δ (a − ā')` written with the deviations from the
+//! means *before* the row: `a − ā' = (f W / W') δ_a` in exact arithmetic, so
+//! it is the same quantity, but it subtracts no near-equal numbers. Once the
+//! decayed history `f W` is below a rounding of the row's weight, `a − ā'`
+//! rounds to 0 or an ulp of either sign, and the first row after a gap of
+//! about 50 half-lives read the slope before the gap, or rounding (review
+//! 584 M22-1). `C_aa` is 0 exactly while every arrival of weight is one
+//! value (`δ_a = 0`), never below it, and the slope is withheld on the
+//! data's own condition, never after a fixed count of rows. The caller centres the arrivals (subtracts
 //! a fixed origin, such as the stream's first arrival, in integers where
 //! the clock is one), which moves no slope and keeps a timestamp's
 //! sixteen digits for its spread.
@@ -100,7 +107,8 @@ impl ClockDrift {
             "a weight is finite and at least 0"
         );
         let f = self.decay.portable_factor(d_clock);
-        let total = f * self.w + w;
+        let kept = f * self.w;
+        let total = kept + w;
         self.c_aa *= f;
         self.c_ad *= f;
         self.w = total;
@@ -109,10 +117,12 @@ impl ClockDrift {
         if w > 0.0 {
             let share = w / total;
             let da = a - self.mean_a;
+            let dd = d - self.mean_d;
+            let g = kept * share;
             self.mean_a += share * da;
-            self.mean_d += share * (d - self.mean_d);
-            self.c_aa += w * da * (a - self.mean_a);
-            self.c_ad += w * da * (d - self.mean_d);
+            self.mean_d += share * dd;
+            self.c_aa += g * da * da;
+            self.c_ad += g * da * dd;
         }
     }
 
@@ -152,6 +162,66 @@ impl ClockDrift {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The weighted least-squares slope in exact arithmetic: the rows'
+    /// weights are powers of two here, exact in doubles, and every sum and
+    /// product is taken to 1,024 bits before one rounding. Doubles in two
+    /// passes are no oracle past 50 half-lives, where the history's weight
+    /// is under the row's rounding.
+    fn exact_slope(rows: &[(f64, f64, f64)]) -> f64 {
+        use dashu_float::FBig;
+        type F = FBig<dashu_float::round::mode::HalfEven>;
+        let big = |x: f64| F::try_from(x).unwrap().with_precision(1024).value();
+        let (mut w, mut sa, mut sd) = (big(0.0), big(0.0), big(0.0));
+        for &(o, a, d) in rows {
+            w += big(o);
+            sa += big(o) * big(a);
+            sd += big(o) * big(d);
+        }
+        let (ma, md) = (sa / w.clone(), sd / w);
+        let (mut caa, mut cad) = (big(0.0), big(0.0));
+        for &(o, a, d) in rows {
+            let da = big(a) - ma.clone();
+            caa += big(o) * da.clone() * da.clone();
+            cad += big(o) * da * (big(d) - md.clone());
+        }
+        (cad / caa).to_f64().value()
+    }
+
+    /// The first row after a gap of `G` half-lives against the exact slope
+    /// (review 584 M22-1): rows a minute apart for 30 minutes, a lag of 50
+    /// ms growing 1e-4 s a second, a half-life of a minute; West's increment
+    /// formed from the means after the row read the slope before the gap,
+    /// or rounding, from about 50 half-lives. Both sides of that: 20 and
+    /// 200, and the review's 40, 53, 60 and a night's 960.
+    #[test]
+    fn the_first_row_after_a_long_gap_reads_the_exact_slope() {
+        for g in [20u32, 40, 50, 53, 60, 200, 960] {
+            let mut m = ClockDrift::new(60.0).unwrap();
+            let mut rows: Vec<(f64, f64, f64, f64)> = Vec::new();
+            for i in 0..30 {
+                let a = 60.0 * f64::from(i);
+                let d = 0.05 + 1e-4 * a + if i % 2 == 0 { 1e-3 } else { -1e-3 };
+                m.step(if i == 0 { 0.0 } else { 60.0 }, a, d, 1.0);
+                rows.push((f64::from(i), a, d, 1.0));
+            }
+            let a = 60.0 * 29.0 + 60.0 * f64::from(g);
+            let d = 0.05 + 1e-4 * a * 0.5;
+            m.step(60.0 * f64::from(g), a, d, 1.0);
+            // Weights now: the old rows 2^-(G + 29 - i), the new row 1.
+            let mut exact: Vec<(f64, f64, f64)> = rows
+                .iter()
+                .map(|&(i, a, d, _)| (2f64.powi(-(g as i32) - 29 + i as i32), a, d))
+                .collect();
+            exact.push((1.0, a, d));
+            let want = exact_slope(&exact);
+            let got = m.slope().expect("a slope");
+            assert!(
+                (got - want).abs() <= 1e-12 * want.abs(),
+                "G {g}: {got} against {want}"
+            );
+        }
+    }
 
     /// The weighted least-squares fit from its definition, the sums taken
     /// about the weighted means in two passes: the brute force the update

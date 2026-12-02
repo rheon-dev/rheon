@@ -310,8 +310,11 @@ shows them at work.
     in memory.
 the diagnostics
     ``emit_sigma``, ``emit_zscore``, ``emit_se_coef``, ``emit_selected``,
-    ``emit_averaged`` with ``average_eta``, ``emit_metrics``, ``conformal``
-    with ``conformal_rate`` (default 0.05, or ``"auto"``), ``resid_quantiles``,
+    ``emit_averaged`` with ``average_eta``, ``emit_metrics`` with
+    ``metric_quantiles``, ``conformal`` with ``conformal_rate`` (default 0.05,
+    or ``"auto"``) and ``conformal_symmetric``, ``emit_conformal_p`` with
+    ``conformal_p_window_rows`` or ``conformal_p_window_size``,
+    ``resid_quantiles``,
     ``emit_autocorr`` with ``resid_autocorr_lag``, ``emit_drift`` with
     ``drift_delta``, ``drift_threshold``, ``drift_action``, ``drift_kind``
     and ``drift_options``,
@@ -782,7 +785,19 @@ The diagnostics add, per slot:
        ``ftrl`` fit: the point-biserial correlation, the Brier skill score
        and accuracy at a 0.5 threshold, under the same names. On a Poisson
        ``sgd`` fit ``hit_rate`` is null: a positive rate against a count
-       has no sign to hit.
+       has no sign to hit. A list of names picks any subset of ``"ic"``,
+       ``"r2"``, ``"hit_rate"`` and the scores below, each an EW mean at the
+       model's half-life of its row score ``s_t``, read before the row:
+       ``"mae"`` (``mae_<slot>``, ``s_t = |y − pred|``), ``"pinball"``
+       (``pinball_<slot>`` at a quantile fit's own level, or
+       ``pinball_q<τ>_<slot>`` at each level of ``metric_quantiles``, ``s_t
+       = max(τ (y − pred), (τ − 1)(y − pred))``), ``"log_loss"``
+       (``log_loss_<slot>``, binary probability fits only, ``s_t = −y ln p −
+       (1 − y) ln(1 − p)``), and with ``conformal`` ``"coverage"``,
+       ``"width"`` (``width_<slot>``, ``hi − lo``) and ``"winkler"``
+       (``winkler_<slot>``, Winkler's interval score, the width plus ``2 /
+       α`` times the distance outside the interval). ``metric_quantiles``
+       is a list of levels in ``(0, 1)``.
    * - ``conformal``
      - ``lo_<slot>``, ``hi_<slot>``, ``coverage_<slot>``
      - An interval ``pred ± m * sigma`` at the asked coverage, and the
@@ -812,7 +827,33 @@ The diagnostics add, per slot:
        waiting, since the first to arrive were predicted by a model that
        had learned almost nothing. It is 0.05 when nothing waits, and held
        90% at a quarter of the default's width on New York's 2013 flights
-       with 338 rows waiting.
+       with 338 rows waiting. A sorted list of coverages, such as ``[0.8,
+       0.9, 0.95]``, tracks an independent interval per level and writes
+       ``lo_c<lvl>_<slot>``, ``hi_c<lvl>_<slot>`` and
+       ``coverage_c<lvl>_<slot>``; the offsets are sorted as they are read,
+       so the lower bounds do not rise and the upper do not fall across
+       levels, and each tracker steps against its own offsets: its
+       guarantee is per level before the sort. ``conformal_symmetric =
+       False`` keeps two signed trackers a level, ``m_lo`` on ``−resid /
+       sigma`` and ``m_hi`` on ``resid / sigma``, each at the tail ``α /
+       2`` with the steps above and no clamp at 0, so the interval ``[pred −
+       m_lo sigma, pred + m_hi sigma]`` follows a skewed error; its
+       guarantee is per tail. Where ``m_lo + m_hi`` falls below 0 the
+       bounds cross, and the row writes them in order, the interval it is
+       scored against.
+   * - ``emit_conformal_p``
+     - ``conformal_p_<slot>``
+     - The conformal p-value of the row's ``a_t = |resid| / sigma`` against
+       a ring of past scores, ``(Σ ω_i 1{a_i ≥ a_t} + w_t) / (Σ ω_i +
+       w_t)``, ``ω_i`` each score's weight decayed to the row and ``w_t``
+       the row's own (a weightless row's the ring's mean), read before the
+       row joins it: free of the weights' scale, and ``(count + 1) / (n +
+       1)`` at unit weights. The ring keeps ``conformal_p_window_rows``
+       rows, or the rows within ``conformal_p_window_size`` of the clock;
+       by default ``ceil(10 · half_life)`` rows on a row clock with a decay,
+       ten half-lives of the clock on a clock column with one (the longest
+       of a grid), and 1,000 rows with none, a default shrunk to fit
+       ``max_state_bytes``. Null until the ring holds a score.
    * - ``resid_quantiles``
      - ``abs_resid_q<p>_<slot>``
      - The exponentially weighted quantile of ``|resid|`` at level ``p``,
@@ -849,8 +890,16 @@ The diagnostics add, per slot:
        test. How often it flags a stationary stream depends on the
        residuals' tails: at the defaults on a row clock, Gaussian residuals
        flagged no row in 600,000, and Student's t residuals with three
-       degrees of freedom flagged 3 to 10 in every 200,000. The detector
-       counts the same burst the same whatever the rows' density. Each
+       degrees of freedom flagged 3 to 10 in every 200,000. On a clock its
+       false alarms depend on the steps, as CUSUM's do (below), since the
+       step scales a row's noise as well as its excess: at the defaults on
+       i.i.d. ``|N(0, 1)|`` errors with no decay and a mean step of 1, 0
+       flags in 600,000 rows at steps of 1 and at steps drawn from
+       ``Exp(1)``, and 144 at steps of 0.1 nine times in ten and 9.1
+       otherwise. Under ``drift_action = "reset"`` each restarts the model.
+       The first row after a weekend on a clock in seconds is such a step
+       unless ``gap_cap`` bounds it, so set ``gap_cap`` beside a temporal
+       clock. Each
        residual is scored against the ``sigma`` before its row, which
        trails a moving scale further where rows are sparser.
        ``drift_action = "reset"`` also starts the model over there: from
@@ -904,29 +953,47 @@ The diagnostics add, per slot:
          ``min_window_length``. A break where it cuts. ``max_width``
          (default 1,000,000) bounds the window, river's has no bound.
          The second term's ``(2/3) * c * (1/m)`` is the paper's
-         ``(2/3) * R * c * (1/m)`` at a range ``R`` of 1, river's, which
+         ``(2/3) * R * c * (1/m)``. ``range`` sets ``R``: by default
+         ``"window"``, the range the window holds now, under which the
+         flags are the same in any unit (each bucket keeps its least and
+         greatest value), or a number, the residuals' range in the
+         target's units. ``range = 1`` is river's, flag for flag, which
          takes ``|resid|`` to be of order 1: the same stream in another
          unit is cut sooner or later, or not at all (a threefold rise in
          the residuals' spread is found in 15 rows at a spread of 1 and
-         not in 8,000 at 0.001). ``range`` sets ``R``: a number, the
-         residuals' range in the target's units, or ``"window"``, the
-         range the window holds now, under which the flags are the same
-         in any unit; each bucket then keeps its least and greatest
-         value.
+         not in 8,000 at 0.001), and ``|t3|`` errors flagged 15 times in
+         200,000 stationary rows where the window's range flagged none. A
+         bank applies one spec to targets and groups in different units,
+         where one ``R`` cannot be right for all. The paper's false-alarm
+         bound holds for a range known before the data; for ``|resid|``,
+         which is unbounded, ``R = 1`` does not give it either.
        - ``"ddm"`` and ``"eddm"`` count errors: a row is one where
-         ``|resid|`` passes ``error_above``, which they require, in the
-         target's units (0.5 for a probability of a 0/1 target makes an
-         error a misclassification). DDM (Gama et al. 2004) flags past
-         ``warm_start`` rows (default 30) where ``p + s`` passes
-         ``p_min + drift_sigmas * s_min`` (default 3, and above 1;
-         river's ``drift_threshold``),
-         ``p`` the error rate, ``s = sqrt(p * (1 - p) / n)``, and
-         ``(p_min, s_min)`` the pair where ``p + s`` was least. EDDM (Baena-García et al. 2006)
-         keeps the mean ``p'`` and sample deviation ``s'`` of the rows
-         between errors and flags, past ``warm_start`` rows and errors,
-         where ``(p' + 2 * s')`` falls under ``beta`` (default 0.9) times
-         its largest value. Each is river's ``drift.binary`` detector,
-         flag for flag; river's warning levels are not kept.
+         ``|resid|`` passes ``error_above``, in the target's units (0.5
+         for a probability of a 0/1 target makes an error a
+         misclassification), or where ``|resid| / sigma`` passes
+         ``error_above_sigma``, the same in any unit and so one number for
+         every target and group of a bank (a row with no ``sigma`` is
+         unread). They require one of the two. DDM (Gama et al. 2004)
+         flags past ``warm_start`` rows (default 30) where ``p + s``
+         passes ``p_min + drift_sigmas * s_min`` (default 3, and above 1;
+         river's ``drift_threshold``), ``p`` the error rate,
+         ``s = sqrt(p * (1 - p) / n)``, and ``(p_min, s_min)`` the pair
+         where ``p + s`` was least among rows
+         whose rate has a deviation (``s > 0``: an error and a non-error
+         both seen). EDDM (Baena-García et al. 2006) keeps the mean ``p'``
+         and sample deviation ``s'`` of the rows between errors, and past
+         ``warm_start`` rows and errors (and two distances) moves its
+         largest ``p' + 2 * s'`` or flags where ``p' + 2 * s'`` falls
+         under ``beta`` (default 0.9) times it. Each is river's
+         ``drift.binary`` detector but at the start: river's DDM records a
+         minimum of ``(0, 0)`` after ``warm_start`` clean rows and flags
+         the next error (26 flags in 100,000 stationary rows at an error
+         rate of 0.0027, a tenth of the errors; 2 here), and river's EDDM
+         moves its largest from the first distance past ``warm_start``
+         rows, a value the noisiest early distances set (40 flags in
+         100,000 stationary rows at a rate of 0.2; 5.5 here). A stream
+         whose first errors fall inside the warm start flags as river's
+         does. river's warning levels are not kept.
        - ``"kswin"``, Raab et al.'s (2020) windowed Kolmogorov-Smirnov
          test on ``|resid|``: a ring of the last ``window_rows`` rows
          (default 100; river's ``window_size``), each row drawing ``stat_size`` (30) of the older
@@ -935,7 +1002,11 @@ The diagnostics add, per slot:
          most ``alpha`` (0.005) and ``D > 0.1``, river's rule. The draw is
          seeded (``seed``, default 0; SplitMix64 taken by Floyd's
          algorithm), so a stream draws the same samples however it is
-         chunked, and river's own draw is not reproduced.
+         chunked, and river's own draw is not reproduced. ``alpha`` is one
+         row's test, and a test on every row is not a detector at that
+         level: at the defaults river's ``KSWIN`` flagged 141 times in
+         100,000 i.i.d. ``|N(0, 1)|`` rows, one in 709, and at ``alpha /
+         stat_size`` 8 times.
 
        Their settings go in ``drift_options``, by river's names but for
        three that the spec uses for another thing: river's ``clock`` is
@@ -981,9 +1052,18 @@ The diagnostics add, per slot:
        per coefficient: from ``k + 1`` rows they dominated it. Under a
        horizon it is Wald's test of ``a = 0, b = 1`` with Newey and West's
        variance at twice it in lags, from the residual under the null,
-       ``y - pred``. On a quantile fit (``quantile``, and ``sgd`` under
-       ``loss="quantile"``) the fields are ``calibration_coverage_<slot>``,
-       the EW share of rows whose outcome fell below the prediction, and
+       ``y - pred``. The coverage test's long-run variance under a horizon
+       is the null's lag 0 times the indicators' own long-run factor, ``(G
+       + 2 Σ_l k_l P_l) / G``, ``G`` their own lag 0, ``P_l`` their lag
+       products and ``k_l`` Bartlett's weights: at or above 0 for any terms
+       and continuous in them, the level the null's. On a clock column with
+       an ``embargo`` and no ``horizon_rows`` the lags are on the clock: the
+       test keeps every residual within ``2 * embargo`` of the row in a
+       ring, weighs each pair by ``1 - dt / (2 * embargo)``, and refuses the
+       run once the ring would pass ``max_state_bytes``. On a quantile fit
+       (``quantile``, and ``sgd`` under ``loss="quantile"``) the fields are
+       ``calibration_coverage_<slot>``, the EW share of rows whose outcome
+       fell below the prediction, and
        ``calibration_wald_<slot>``, its binomial test against the level
        ``q`` at Kish's size, ``chi2(1)``; and ``cusum`` sums ``(1{y < pred}
        - q) / sqrt(q (1 - q))``. Read as a mean's, a stable fit at ``q =
@@ -1217,13 +1297,23 @@ The diagnostics add, per slot:
    * - ``feature_ks_window_rows``, ``feature_ks_recent_rows``
      - ``ks_stat_<feature>``, ``ks_p_<feature>``, once per instance and
        feature
-     - Exact two-sample Kolmogorov-Smirnov statistic and two-sided p-value
+     - Two-sample Kolmogorov-Smirnov statistic and two-sided p-value
        comparing the oldest ``feature_ks_window_rows - feature_ks_recent_rows``
        positive-weight values of each feature against the newest
        ``feature_ks_recent_rows``, read before the row is learned. Independent of
        ``emit_feature_health`` and works under ``half_life=inf``; null until
-       ``feature_ks_window_rows`` positive-weight rows have been seen. Bounded to
-       256 KiB per group (``8 * feature_ks_window_rows * k <= 262_144``).
+       ``feature_ks_window_rows`` positive-weight rows have been seen. The
+       p-value is exact at equal sizes, and at unequal sizes while the
+       lattice pass takes at most ``2^18`` steps (the larger sample times
+       about ``2 D`` of the smaller: a lopsided split stays exact); past it,
+       Smirnov's limit with Stephens' correction, within 1% to 6% of the
+       exact value at p from 0.5 to 0.01 on balanced splits and 0.9 times it
+       at ``p = 1e-4``. The test's null is two i.i.d. samples: a persistent
+       feature reads as a shift on many rows (``ks_p < 0.01`` on 1.6% of rows
+       of an i.i.d. feature, the rows' tests overlapping, 10% at AR(1) 0.5,
+       52% to 62% at 0.9 and 66% to 80% at 0.95, at windows of 60 and 600).
+       The rings hold ``8 * feature_ks_window_rows * k`` bytes a group, held
+       to ``max_state_bytes`` (256 KiB by default).
 
 .. rubric:: Errors
 
@@ -1264,7 +1354,7 @@ value the model refuses:
   ``drift_kind`` ``"page_hinkley"`` or ``"cusum"``;
 - a ``drift_options`` key the ``drift_kind`` does not read, ``drift_delta``
   or ``drift_threshold`` beside a kind that does not read them, and a
-  ``"ddm"`` or ``"eddm"`` without ``error_above``;
+  ``"ddm"`` or ``"eddm"`` without ``error_above`` or ``error_above_sigma``, or with both;
 - a window target beside ``group`` without ``clock``;
 - a column listed twice, or as both target and feature;
 - a ``min_weight`` list whose length is not the number of targets, and a

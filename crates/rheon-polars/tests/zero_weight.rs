@@ -381,7 +381,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "sgd", "loss": "squared", "learning_rate": 0.005, "schedule": "constant", "standardize": false}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset",
-           "drift_options": {"delta": 0.1, "scan_every_rows": 3, "grace_period": 5, "max_width": 200}"#,
+           "drift_options": {"delta": 0.1, "scan_every_rows": 3, "grace_period": 5, "max_width": 200, "range": 1.0}"#,
         ALL,
     ),
     (
@@ -389,7 +389,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "sgd", "loss": "squared", "learning_rate": 0.005, "schedule": "constant", "standardize": false}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "adwin",
-           "drift_options": {"delta": 0.1, "scan_every_rows": 2, "restart": false, "max_buckets": 2}"#,
+           "drift_options": {"delta": 0.1, "scan_every_rows": 2, "restart": false, "max_buckets": 2, "range": 1.0}"#,
         ALL,
     ),
     (

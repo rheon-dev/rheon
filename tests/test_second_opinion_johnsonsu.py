@@ -180,14 +180,59 @@ def test_the_shape_is_identified_exactly_where_the_score_test_rejects_the_normal
     assert seen[True] > 0 and seen[False] > 0, seen
 
 
-def test_a_regime_change_under_decay_withholds_the_fit() -> None:
+def test_a_regime_change_under_decay_is_never_reported_beyond_three_times_the_bound() -> None:
+    """Four times the scale and three further on from row 3,000, under a
+    half-life of 500: the fit reports before the change, and every fit it
+    reports after it, checked every 50 rows, is within three times the bound
+    of scipy's maximum of the decayed likelihood (a fit that moves to the
+    new regime within its noise reports, one that does not is withheld)."""
     rng = np.random.default_rng(11)
     before = stats.johnsonsu.rvs(0.5, 1.5, loc=1.0, scale=2.0, size=3000, random_state=rng)
     after = stats.johnsonsu.rvs(0.5, 1.5, loc=4.0, scale=8.0, size=1000, random_state=rng)
     y = np.concatenate([before, after])
-    reasons = _fit(_frame(y), half_life=500.0)["withheld_reason_y"].to_list()
-    assert reasons[2999] is None, reasons[2999]
-    # Four times the scale and three further on: the fit is withheld while it
-    # moves to the new regime.
-    moving = sum(r == "not_converged" for r in reasons[3000:3200])
-    assert moving > 100, moving
+    out = _fit(_frame(y), half_life=500.0)
+    assert out["withheld_reason_y"][2999] is None, out["withheld_reason_y"][2999]
+    for n in range(3000, 3200, 50):
+        last = out.row(n, named=True)
+        if last["withheld_reason_y"] is not None:
+            continue
+        om = 0.5 ** ((n - 1 - np.arange(n)) / 500.0)
+        gain = _gain(y[:n], om, last)
+        bound = CHI2_95_4 * float(np.sum(om**2) / np.sum(om))
+        assert gain < 3.0 * bound, (n, gain, bound)
+
+
+def test_a_normal_stream_reports_the_normals_fit_and_never_runs_along_the_ridge() -> None:
+    """Normal draws (not a quantile grid): while the score test does not
+    reject the normal, the row reports the normal's own fit, the mean and
+    standard deviation of the rows before it; and wherever the family's
+    shape reports, its fit is not far below the normal's likelihood (it once
+    ran along the ridge to the normal for good, hundreds of nats under it).
+    """
+    for seed in (101, 103):
+        rng = np.random.default_rng(seed)
+        y = rng.standard_normal(20_000)
+        out = _fit(_frame(y))
+        unid = out.with_row_index("i").filter(pl.col("withheld_reason_y") == "shape_unidentified")
+        assert unid.height > 10_000, unid.height
+        for r in unid[::997].iter_rows(named=True):
+            i = r["i"]
+            assert r["loc_y"] == pytest.approx(float(np.mean(y[:i])), rel=1e-9, abs=1e-12)
+            assert r["scale_y"] == pytest.approx(float(np.std(y[:i])), rel=1e-9)
+        for n in (5_000, 10_000, 19_999):
+            last = out.row(n, named=True)
+            if last["withheld_reason_y"] is not None:
+                continue
+            ll_normal = float(np.sum(stats.norm.logpdf(y[:n], np.mean(y[:n]), np.std(y[:n]))))
+            ll_fit = float(
+                np.sum(
+                    stats.johnsonsu.logpdf(
+                        y[:n],
+                        last["gamma_y"],
+                        last["delta_y"],
+                        loc=last["loc_y"],
+                        scale=last["scale_y"],
+                    )
+                )
+            )
+            assert ll_fit > ll_normal - 10.0, (seed, n, ll_fit, ll_normal)

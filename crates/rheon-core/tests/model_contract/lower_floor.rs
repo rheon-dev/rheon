@@ -1099,6 +1099,27 @@ fn audit_predict_is_the_step() {
     predict_is_the_step_without_the_step(|| Audit::new(audit_cfg()).unwrap(), 0, false);
 }
 
+/// The distinct-count sketch, plain, over a row window and over a clock
+/// window, each read ahead and stepped at the same place (review 584
+/// M17-7, M17-11 (5)): the read ahead on a clock window with no stamp
+/// handed put the edge elsewhere than the step.
+#[test]
+fn audit_sketch_predict_is_the_step() {
+    for (rows, clock) in [(None, None), (Some(25), None), (None, Some(0.7))] {
+        let cfg = AuditCfg {
+            distinct: Some(Box::new(AuditDistinctCfg {
+                precision: Some(8),
+                window_rows: rows,
+                window_clock: clock,
+                closed: rheon_core::WindowClosed::Right,
+                max_state_bytes: None,
+            })),
+            ..audit_cfg()
+        };
+        predict_is_the_step_without_the_step(|| Audit::new(cfg.clone()).unwrap(), 0, false);
+    }
+}
+
 fn audit_cfg() -> AuditCfg {
     AuditCfg {
         n_columns: K,

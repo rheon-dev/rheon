@@ -167,9 +167,13 @@ impl KrlsCfg {
         }
     }
 
-    /// Fixed struct overhead in bytes.
+    /// Fixed struct overhead in bytes: a constant, so whether a setting
+    /// passes the cap is a function of the settings alone, not of the
+    /// compiler's layout or a field added in a later release (review 584
+    /// M19-7: `size_of::<Krls>()` moved the verdict, and a state saved at
+    /// the cap could fail its own load). A test holds the struct within it.
     pub fn header_bytes(&self) -> u64 {
-        std::mem::size_of::<Krls>() as u64
+        KRLS_HEADER_BYTES
     }
 
     /// State bytes in ALD mode holding `m` atoms (including live solution cache
@@ -739,6 +743,11 @@ impl Krls {
     }
 }
 
+/// The bytes [`KrlsCfg::header_bytes`] counts for the model's own fields
+/// and scratch headers: at least `size_of::<Krls>()` on every platform the
+/// library builds for, held by a test.
+pub const KRLS_HEADER_BYTES: u64 = 1024;
+
 impl OnlineModel for Krls {
     fn step_into(
         &mut self,
@@ -786,14 +795,39 @@ impl OnlineModel for Krls {
 
         match &self.mode {
             Mode::Ald(_) => {
-                let lam = self.cfg.decay.factor(d_clock);
+                let mut lam = self.cfg.decay.factor(d_clock);
                 let mut scratch = std::mem::take(&mut self.scratch);
 
                 // Predict before update (populates `scratch.ald.z = L_D^{-1} kv`
                 // so `learn` reuses it with zero duplicate work!).
                 self.read_current_into(x, &mut scratch.ald.kv, &mut scratch.ald.z, out);
 
-                let w_old_learned = self.w_target.first().copied().unwrap_or(0.0);
+                let mut w_old_learned = self.w_target.first().copied().unwrap_or(0.0);
+                // A history the decay took to 0, or under the rounding of
+                // the row it meets, is forgotten (`gaps::decay_into`'s
+                // rule), the dictionary with the sums: the atoms are part of
+                // what the rows taught, so a model past such a gap is the
+                // model a fresh one is on the same rows (review 584 M19-5).
+                // A row of no weight learns nothing and keeps the decay, as
+                // there: the next row with weight forgets the history, the
+                // same row whether the gap's decay underflowed or not. A
+                // history the decay took to exactly 0 still has its atoms.
+                if learns
+                    && weight > 0.0
+                    && self.cfg.decays()
+                    && self.n_atoms() > 0
+                    && lam * w_old_learned <= weight * f64::MIN_POSITIVE
+                {
+                    self.mode = Mode::Ald(AldState::new(&self.cfg));
+                    self.w_target.iter_mut().for_each(|w| *w = 0.0);
+                    self.w_sum = 0.0;
+                    w_old_learned = 0.0;
+                    // The row is the first of a fresh history: no decay, and
+                    // no coordinates on the dictionary the read found.
+                    lam = 1.0;
+                    scratch.ald.kv.clear();
+                    scratch.ald.z.clear();
+                }
                 self.w_sum = lam * self.w_sum + weight;
                 if learns {
                     let ok = if let Mode::Ald(a) = &mut self.mode {

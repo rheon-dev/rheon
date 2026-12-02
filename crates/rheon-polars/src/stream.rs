@@ -71,6 +71,16 @@ impl ClockRefusal {
     }
 }
 
+/// The row's own clock as a [`Stamp`], with nothing removed: what an audit
+/// keys its window by. The group's row index without a clock column.
+fn raw_stamp(clock: Option<ClockValue>) -> Option<Stamp> {
+    Some(match clock? {
+        ClockValue::F64(v) => Stamp::Raw(v, 0.0),
+        ClockValue::Ns(ns) => Stamp::Ns(i128::from(ns)),
+        ClockValue::I64(v) => Stamp::Int(i128::from(v), 0.0),
+    })
+}
+
 /// A refused clock step on a number clock: two values whose difference is
 /// past the largest double, for the bank to turn into the error naming it
 /// (review 2026-10-06, PB7).
@@ -91,9 +101,9 @@ mod any_model;
 pub use any_model::AnyModel;
 
 mod build;
-pub(crate) use build::init_rule;
 pub use build::{build_models, build_models_for, draw_group_hash};
 use build::{build_one_for, constraint, huber_scale_of, resid_window};
+pub(crate) use build::{default_bin_warm, init_rule};
 mod model_cfgs;
 use model_cfgs::read_floor;
 mod dist_fit_rows;
@@ -2926,6 +2936,7 @@ impl Stream {
             weighted_autocorr: self.persisted.weighted_autocorr,
             ungated_drift: self.persisted.ungated_drift,
             group_hash: self.group_hash,
+            held_rows: 0,
         };
         let mut built = build_instances(
             spec,
@@ -3404,6 +3415,7 @@ impl Stream {
             weighted_autocorr: self.persisted.weighted_autocorr,
             ungated_drift: self.persisted.ungated_drift,
             group_hash: self.group_hash,
+            held_rows: self.persisted.pending.len(),
         };
         // Every row scored sits after every row held now.
         let front_cuts: Vec<Option<f64>> = if self.embargo.is_some() && self.resets_on_drift(spec) {
@@ -3563,6 +3575,11 @@ struct Diagnostics<'a> {
     weighted_autocorr: bool,
     ungated_drift: bool,
     group_hash: u64,
+    /// The rows the stream holds unlearned (`embargo`, `label_clock`) as a
+    /// `predict` call scores: the draws of a model that draws per decision
+    /// sit past them ([`Instance::held_rows`]). 0 when learning, where each
+    /// instance's kept scores count them.
+    held_rows: usize,
 }
 
 /// The ranges of features a `marginal` splits its pair work into
@@ -3788,6 +3805,8 @@ struct Instance<'a> {
     /// This instance's score-time predictions for the rows still waiting
     /// under `embargo`, oldest first (C21).
     score_pred: &'a mut std::collections::VecDeque<Vec<f64>>,
+    /// [`Diagnostics::held_rows`].
+    held_rows: usize,
     n_slots: usize,
     n_rows: usize,
     o_pred: &'a mut [f64],
@@ -4233,6 +4252,15 @@ fn run_instance(
     let has_ll = inst.spec.emit_metrics.has(MetricKind::LogLoss);
     let mut cap_tn: Vec<f64> = Vec::new();
     for (pi, plan) in plans.iter().enumerate() {
+        // An audit decays nothing and records the clock as fed: its window
+        // is keyed by the row's own clock, not the decayed one every model's
+        // window ages with (review 584 M17-1), so a gap past `gap_cap`, a
+        // session step and a reset leave its window on the clock's values.
+        let stamp = if is_audit {
+            plan.stamp.and(raw_stamp(plan.clock))
+        } else {
+            plan.stamp
+        };
         if plan.reset {
             inst.reset();
             // The stream dropped its waiting rows at this row, skipped or
@@ -4617,7 +4645,7 @@ fn run_instance(
             // decide its edge from (task 175); decay reads `d_clock`.
             // On the row clock, the model's start is a row before its
             // first, as `coef_every`'s (`coef_origin`; task 278, D13).
-            if let Some(stamp) = plan.stamp {
+            if let Some(stamp) = stamp {
                 if row_clock {
                     inst.model.get_mut().stamp_next_on_rows(stamp);
                 } else {
@@ -4654,6 +4682,17 @@ fn run_instance(
             // at its raw clock where a seasonal `holt` reads its phase.
             if let AnyModel::Kalman(k) = inst.model.get() {
                 k.predict_with_weight_into(xs, &sc.ys, score_d, w, step);
+            } else if let AnyModel::Bandit(b) = inst.model.get() {
+                // Each decision of positive weight draws afresh (review
+                // 584, M7-1): past the rows held unlearned ahead of it --
+                // an `embargo`'s or a label clock's, one kept score each --
+                // and, in a `predict` call, past the call's earlier rows. A
+                // zero-weight row draws with the next row of weight.
+                let ahead = match inst.model {
+                    ModelRef::Score(_) => inst.held_rows + ri,
+                    ModelRef::Learn(_) => inst.score_pred.len(),
+                };
+                *step = b.predict_ahead(xs, score_d, ahead as u64);
             } else if raw_clock.is_some() {
                 inst.model
                     .get()
@@ -4661,7 +4700,7 @@ fn run_instance(
             } else {
                 inst.model
                     .get()
-                    .predict_at_with_prior_into(xs, &sc.ys, score_d, plan.stamp, pre_row, step);
+                    .predict_at_with_prior_into(xs, &sc.ys, score_d, stamp, pre_row, step);
             }
             if !is_kalman_sm
                 && has_smoother

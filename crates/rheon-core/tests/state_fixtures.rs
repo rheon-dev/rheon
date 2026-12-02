@@ -625,6 +625,19 @@ const BEFORE_THE_BOUND: &[&str] = &[
     "hmm_full_warming",
 ];
 
+/// The `lasso` cases whose first rows a floor on Kish's size reads apart
+/// from one on the count of rows ever learned (review 584, M7-6): the
+/// selection scores, and a target's first solve falls, where the Gram's
+/// Kish size reaches a row per coefficient, which under a decay is a row or
+/// two later than the count. No layout changed; a kept state is past its
+/// first solve, so it loads as it was and continues to the bit of its
+/// frozen continuation, and saves bytes that load back the same. The
+/// current fixture's state, run from the same rows by this build, scored
+/// and solved those first rows otherwise, so a kept state is not held to
+/// its bytes. The sets `v64/` to `v71/`. Proposed as an exception to rule
+/// 5, for the user's word.
+const KISH_FLOOR: &[&str] = &["lasso_floor", "lasso_first_period"];
+
 /// The `corrchange` cases whose statistics were replaced with no layout
 /// changed (rule 5's twenty-seventh exception, the user's, 2026-11-22:
 /// "Switch to the new statistics"; PLAN 553): `monitor` is the linear
@@ -704,13 +717,13 @@ fn without_attempts(v: &rmpv::Value) -> rmpv::Value {
     }
 }
 
-/// `v` with the sides over the matched rows taken out of every map
-/// ([`MATCHED_FROM_LOAD`]).
+/// `v` with the sides over the matched rows, and the mark of whether they
+/// cover every row, taken out of every map ([`MATCHED_FROM_LOAD`]).
 fn without_matched(v: &rmpv::Value) -> rmpv::Value {
     match v {
         rmpv::Value::Map(m) => rmpv::Value::Map(
             m.iter()
-                .filter(|(k, _)| k.as_str() != Some("matched"))
+                .filter(|(k, _)| !matches!(k.as_str(), Some("matched" | "whole")))
                 .map(|(k, v)| (k.clone(), without_matched(v)))
                 .collect(),
         ),
@@ -1241,6 +1254,13 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // Its state is the old read's, not the current fixture's
                 // (whose rows before the save were read anew), so it is held
                 // to saving bytes that load back to the same.
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+            } else if schema <= 71 && KISH_FLOOR.contains(&f.name) {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
                 assert!(
@@ -1944,7 +1964,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 348] = [
+    const FORMS: [(&str, &[&str]); 366] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2355,27 +2375,27 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("dcc_started", &["model", "Dcc", "stage", "nbar"]),
         // Schema 72, PLAN 558 part 5: `dist_fit`'s skewed t, a target's
         // started fit (its four parameters, the anchor and trusted sums of
-        // its convergence check, PLAN 584-pre) and a target still on its
-        // moments, under a fitted and a fixed location (the t's place,
+        // its convergence check, PLAN 584-pre) and a target still
+        // buffering its start, under a fitted and a fixed location (the t's place,
         // written empty before them, is held below).
         (
-            "dist_fit_skewt",
+            "dist_fit_skewt_heavy",
             &["model", "DistFit", "skewt", "0", "fit", "theta"],
         ),
         (
-            "dist_fit_skewt",
+            "dist_fit_skewt_heavy",
             &["model", "DistFit", "skewt", "0", "fit", "anchor"],
         ),
         (
-            "dist_fit_skewt",
+            "dist_fit_skewt_heavy",
             &["model", "DistFit", "skewt", "0", "fit", "g_t"],
         ),
         (
-            "dist_fit_skewt",
+            "dist_fit_skewt_heavy",
             &["model", "DistFit", "skewt", "0", "fit", "c_t"],
         ),
         (
-            "dist_fit_skewt",
+            "dist_fit_skewt_heavy",
             &["model", "DistFit", "skewt", "0", "fit", "w_t"],
         ),
         // PLAN 584-pre: the skewed t after a re-anchor.
@@ -2387,16 +2407,24 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "dist_fit_skewt_reanchored",
             &["model", "DistFit", "skewt", "0", "fit", "g_t"],
         ),
-        ("dist_fit_skewt", &["model", "DistFit", "skewt", "1", "c3"]),
-        ("dist_fit_skewt", &["model", "DistFit", "skewt", "1", "c4"]),
+        // PLAN 584 M5-4: a target's start buffering its rows, with its last
+        // try's maximum kept (the moments it read before are gone).
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "1", "start", "rows"],
+        ),
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "1", "start", "cand"],
+        ),
         (
             "dist_fit_skewt_floc",
             &["model", "DistFit", "skewt", "1", "fit", "theta"],
         ),
         // Schema 72, PLAN 558 part 5: `dist_fit`'s t, a target's started
         // fit (its parameters, the anchor and trusted sums of its
-        // convergence check, PLAN 584-pre) and a target still on its
-        // moments, under a fitted and a fixed location.
+        // convergence check, PLAN 584-pre) and a target still
+        // buffering its start, under a fitted and a fixed location.
         (
             "dist_fit_t",
             &["model", "DistFit", "t", "0", "fit", "theta"],
@@ -2417,7 +2445,65 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "dist_fit_t_reanchored",
             &["model", "DistFit", "t", "0", "fit", "g_t"],
         ),
-        ("dist_fit_t", &["model", "DistFit", "t", "1", "c4"]),
+        (
+            "dist_fit_t",
+            &["model", "DistFit", "t", "1", "start", "rows"],
+        ),
+        // PLAN 584 M5-8: the Kish ratio in place of the sum of squared weights.
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "kappa"]),
+        // PLAN 584 M5-4: a start that reached no maximum waits, its buffer
+        // at the bound `max_state_bytes` gives it, and Johnson's SU's and the
+        // normal inverse Gaussian's standardized moments (M5-7) beside a
+        // started fit that has moved off its start on a heavy, skewed stream
+        // (M5-12f), Johnson's SU's at a fixed location too.
+        (
+            "dist_fit_nig_buffering",
+            &["model", "DistFit", "nig", "0", "start", "wait"],
+        ),
+        (
+            "dist_fit_nig_buffering",
+            &["model", "DistFit", "nig", "1", "start", "cand"],
+        ),
+        (
+            "dist_fit_t_bound",
+            &["model", "DistFit", "cfg", "max_state_bytes"],
+        ),
+        (
+            "dist_fit_t_bound",
+            &["model", "DistFit", "t", "0", "start", "rows"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "s3"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "s4"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_johnsonsu_floc",
+            &["model", "DistFit", "jsu", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_nig_heavy",
+            &["model", "DistFit", "nig", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_ged_heavy",
+            &["model", "DistFit", "ged", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_t_heavy",
+            &["model", "DistFit", "t", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_skewt_heavy",
+            &["model", "DistFit", "skewt", "0", "fit", "g_t"],
+        ),
         (
             "dist_fit_t_floc",
             &["model", "DistFit", "t", "1", "fit", "theta"],
@@ -2636,6 +2722,37 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
                 "entries",
             ],
         ),
+        // Review 584 M17-11 (4): a temporal stamp in a clock window, the
+        // row clock's, a set cap, and a window saved past its cap.
+        (
+            "audit_hll_ns",
+            &[
+                "model",
+                "Audit",
+                "hll",
+                "sketches",
+                "SlidingClock",
+                "last_stamp",
+                "Ns",
+            ],
+        ),
+        (
+            "audit_hll_ns",
+            &["model", "Audit", "cfg", "distinct", "max_state_bytes"],
+        ),
+        (
+            "audit_hll_on_rows",
+            &[
+                "model",
+                "Audit",
+                "hll",
+                "sketches",
+                "SlidingClock",
+                "last_stamp",
+                "Int",
+            ],
+        ),
+        ("audit_hll_over", &["model", "Audit", "hll", "over"]),
         ("audit_hll_clock", &["model", "Audit", "cfg", "distinct"]),
         (
             "audit_hll_clock",
@@ -2719,11 +2836,14 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "hoeffding_tree_regressor_capped",
             &["model", "HoeffdingTreeRegressor", "trees", "0", "branches"],
         ),
-        // `bandit`: per-arm QR factors, coefficients, and learned-row counter.
-        ("bandit", &["model", "Bandit", "arms", "0", "r"]),
-        ("bandit", &["model", "Bandit", "arms", "0", "beta"]),
-        ("bandit_lints", &["model", "Bandit", "arms", "1", "u"]),
-        ("bandit_eps_greedy", &["model", "Bandit", "arms", "2", "r"]),
+        // `bandit`: per-arm decayed data information and right-hand side.
+        ("bandit", &["model", "Bandit", "arms", "0", "d_info"]),
+        ("bandit", &["model", "Bandit", "arms", "0", "d_rhs"]),
+        ("bandit_lints", &["model", "Bandit", "arms", "1", "d_rhs"]),
+        (
+            "bandit_eps_greedy",
+            &["model", "Bandit", "arms", "2", "d_info"],
+        ),
         // `half_space_trees`: latest and reference tumbling mass arrays.
         ("half_space_trees", &["model", "HalfSpaceTrees", "l"]),
         ("half_space_trees", &["model", "HalfSpaceTrees", "r"]),
@@ -2799,109 +2919,105 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "gmm_tied",
             &["model", "Gmm", "comps", "Tied", "comps", "0", "w_sum"],
         ),
+        // Review 584 M19-14: `Comps::Diag`, a krls decay pending on a null
+        // row, and the krls state's own fields.
+        ("gmm_diag", &["model", "Gmm", "comps", "Diag", "0"]),
+        ("gmm_full_buffer", &["model", "Gmm", "since_try"]),
+        (
+            "krls_decayed_waiting",
+            &["model", "Krls", "mode", "Ald", "pending_decay"],
+        ),
+        ("krls", &["model", "Krls", "mode", "Ald", "atoms"]),
+        ("krls", &["model", "Krls", "mode", "Ald", "l_d"]),
+        ("krls", &["model", "Krls", "w_target"]),
         ("gmm_buffer", &["model", "Gmm", "buf_w"]),
         ("gmm_buffer", &["model", "Gmm", "last_fit"]),
         ("gmm_buffer", &["model", "Gmm", "last_fewer"]),
-        // PLAN 558 part 5: the GED fit: a started target's anchor, trusted sums and
-        // fit, a late target still on its weight.
-        ("dist_fit_ged", &["model", "DistFit", "ged", "0", "w2"]),
+        // PLAN 558 part 5, PLAN 584 M5-4: the GED fit: a started target's
+        // anchor, trusted sums and fit on a heavy stream; on a short linear
+        // one, both targets' starts still buffering, the Kish ratio beside.
+        ("dist_fit_ged", &["model", "DistFit", "ged", "0", "kappa"]),
         (
             "dist_fit_ged",
+            &["model", "DistFit", "ged", "1", "start", "rows"],
+        ),
+        (
+            "dist_fit_ged_heavy",
             &["model", "DistFit", "ged", "0", "fit", "theta"],
         ),
         (
-            "dist_fit_ged",
-            &["model", "DistFit", "ged", "0", "fit", "anchor"],
-        ),
-        (
-            "dist_fit_ged",
+            "dist_fit_ged_heavy",
             &["model", "DistFit", "ged", "0", "fit", "g_t"],
         ),
         (
-            "dist_fit_ged",
+            "dist_fit_ged_heavy",
             &["model", "DistFit", "ged", "0", "fit", "c_t"],
         ),
         (
-            "dist_fit_ged",
+            "dist_fit_ged_heavy",
             &["model", "DistFit", "ged", "0", "fit", "w_t"],
         ),
-        ("dist_fit_ged", &["model", "DistFit", "ged", "1", "w2"]),
         // PLAN 558: the GED fit after a re-anchor: the anchor and trusted sums.
         (
             "dist_fit_ged_reanchored",
             &["model", "DistFit", "ged", "0", "fit", "anchor"],
         ),
+        // PLAN 558, PLAN 584 M5-1: Johnson's SU in its stepped coordinates:
+        // a started target's fit, its information, anchor and trusted sums;
+        // on the short linear stream, a target's start buffering.
         (
-            "dist_fit_ged_reanchored",
-            &["model", "DistFit", "ged", "0", "fit", "g_t"],
-        ),
-        (
-            "dist_fit_ged_reanchored",
-            &["model", "DistFit", "ged", "0", "fit", "c_t"],
-        ),
-        (
-            "dist_fit_ged_reanchored",
-            &["model", "DistFit", "ged", "0", "fit", "w_t"],
-        ),
-        // PLAN 558: Johnson's SU: a started target's fit, its information,
-        // anchor and trusted sums; a late target's moments.
-        (
-            "dist_fit_johnsonsu",
+            "dist_fit_johnsonsu_heavy",
             &["model", "DistFit", "jsu", "0", "fit", "theta"],
         ),
         (
-            "dist_fit_johnsonsu",
+            "dist_fit_johnsonsu_heavy",
             &["model", "DistFit", "jsu", "0", "fit", "info"],
         ),
         (
-            "dist_fit_johnsonsu",
-            &["model", "DistFit", "jsu", "0", "fit", "anchor"],
-        ),
-        (
-            "dist_fit_johnsonsu",
+            "dist_fit_johnsonsu_heavy",
             &["model", "DistFit", "jsu", "0", "fit", "g_t"],
         ),
         (
-            "dist_fit_johnsonsu",
+            "dist_fit_johnsonsu_heavy",
             &["model", "DistFit", "jsu", "0", "fit", "c_t"],
         ),
         (
-            "dist_fit_johnsonsu",
+            "dist_fit_johnsonsu_heavy",
             &["model", "DistFit", "jsu", "0", "fit", "w_t"],
         ),
         (
             "dist_fit_johnsonsu",
-            &["model", "DistFit", "jsu", "1", "c4"],
+            &["model", "DistFit", "jsu", "1", "start", "rows"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "1", "s4"],
         ),
         // PLAN 558: the normal inverse Gaussian, as Johnson's SU.
         (
-            "dist_fit_nig",
+            "dist_fit_nig_heavy",
             &["model", "DistFit", "nig", "0", "fit", "theta"],
         ),
         (
-            "dist_fit_nig",
+            "dist_fit_nig_heavy",
             &["model", "DistFit", "nig", "0", "fit", "info"],
         ),
         (
-            "dist_fit_nig",
+            "dist_fit_nig_heavy",
             &["model", "DistFit", "nig", "0", "fit", "anchor"],
         ),
         (
-            "dist_fit_nig",
-            &["model", "DistFit", "nig", "0", "fit", "g_t"],
-        ),
-        (
-            "dist_fit_nig",
+            "dist_fit_nig_heavy",
             &["model", "DistFit", "nig", "0", "fit", "c_t"],
         ),
         (
-            "dist_fit_nig",
+            "dist_fit_nig_heavy",
             &["model", "DistFit", "nig", "0", "fit", "w_t"],
         ),
-        ("dist_fit_nig", &["model", "DistFit", "nig", "1", "c4"]),
+        ("dist_fit_nig", &["model", "DistFit", "nig", "1", "s4"]),
         (
             "dist_fit_nig_floc",
-            &["model", "DistFit", "nig", "0", "fit", "theta"],
+            &["model", "DistFit", "nig", "0", "start", "wait"],
         ),
     ];
     // Capped Hoeffding tree fixtures hold at least one cap-deactivated leaf.
@@ -3040,6 +3156,43 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     for key in ["head", "tried", "since", "dropped"] {
         assert!(stage(key) > 0, "dcc_bound: {key} is 0");
     }
+    // Every form of `ddsketch`'s layout (review 584, M21-15): a zero count
+    // and its rows, a ring holding an absent target's code and a zero's, and
+    // a clock window that keeps its edge under a cap its rows passed, the
+    // overrun and the warning in the state.
+    let ddsketch = |name: &str| {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture"));
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    {
+        let name = "ddsketch_rows";
+        let v = ddsketch(name);
+        let codes: Vec<i64> = at(&v, &["model", "DdSketch", "ring", "codes"])
+            .and_then(rmpv::Value::as_array)
+            .expect("a ring")
+            .iter()
+            .filter_map(rmpv::Value::as_i64)
+            .collect();
+        assert!(codes.contains(&3), "{name}: no absent target's code");
+        assert!(codes.contains(&2), "{name}: no zero's code");
+        let zero =
+            at(&v, &["model", "DdSketch", "sketches", "0", "zero_n"]).and_then(rmpv::Value::as_u64);
+        assert!(zero.is_some_and(|n| n > 0), "{name}: zero_n {zero:?}");
+        assert!(held(at(&v, &["model", "DdSketch", "sketches", "0", "zero_w"]).unwrap()) > 0);
+    }
+    let v = ddsketch("ddsketch_over");
+    let over = at(&v, &["model", "DdSketch", "over"]).expect("the overrun");
+    assert!(over.as_u64().is_some_and(|b| b > 1_480), "{over}");
+    let warned = at(&v, &["model", "DdSketch", "warned"]).and_then(rmpv::Value::as_bool);
+    assert_eq!(warned, Some(true));
+    let closed = at(&v, &["model", "DdSketch", "cfg", "closed"]).and_then(rmpv::Value::as_str);
+    assert_eq!(closed, Some("both"));
+    let cap =
+        at(&v, &["model", "DdSketch", "cfg", "max_state_bytes"]).and_then(rmpv::Value::as_u64);
+    assert_eq!(cap, Some(1_480));
     // A clock window's cap (task 499): the bytes of the row that would have
     // passed it, an integer, and the warning raised.
     let f = frozen::ALL

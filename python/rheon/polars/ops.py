@@ -3317,7 +3317,7 @@ def clock_lag(
         out = rp.stream.with_windows(
             rows, lag=rp.ops.clock_lag("t", "e", half_life=float("inf")), clock="t", gap_cap=10.0
         )
-        print(out["lag"].to_list())   # the lag grows by 0.5 a row: 0.5, 1, 1.5, 2
+        print(out["lag"].to_list())   # the running mean of lags 0.5, 1, 1.5, 2
 
     .. code-block:: text
 

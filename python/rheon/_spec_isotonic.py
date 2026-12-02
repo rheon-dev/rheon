@@ -33,7 +33,10 @@ def isotonic(
     Use it as a monotone calibrator, such as turning a classifier's score
     into a probability, or wherever a target should only rise (or only fall)
     with a feature and nothing else is assumed of the shape: the fit is
-    scikit-learn's ``IsotonicRegression`` on the same rows and weights, one
+    scikit-learn's ``IsotonicRegression`` on the same rows and weights
+    (scikit-learn pools feature values within ``1e-15`` of each other, and
+    this model pools equal values only: ``0.1 + 0.2`` and ``0.3`` are one
+    point there and two here), one
     a target in each group. Each row reads the fit of the rows before it at
     its own feature value, then is learned, so the row's own target is never
     in its own prediction.

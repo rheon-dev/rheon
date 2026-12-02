@@ -288,10 +288,12 @@ pub const CELLS: &[Cell] = &[
     // Its blocks 2,000 rows on histories ten times as long, as the
     // regressor's.
     cell("hoeffding_tree_classifier.history", 10_000, 8, Const, Const),
-    // Each row scores every arm (`K` triangular solves of `O(d²)`) and updates
-    // the logged arm (`O(d²)`), holding `K` upper-triangular factors of `O(d²)`.
+    // Each row scores every arm through its Cholesky factor at the row's
+    // decay (`K` factors of `O(d³)` under a decay, which every arm's moves;
+    // `K` triangular solves of `O(d²)` without one) and folds the logged arm
+    // (`O(d²)`), holding per arm `D`, `d` and the factor, `O(d²)`.
     cell("bandit.arms", 2, 8, Pow(1), Pow(1)),
-    cell("bandit.k", 4, 8, Pow(2), Pow(2)),
+    cell("bandit.k", 4, 8, Pow(3), Pow(2)),
     cell("bandit.history", 1000, 8, Const, Const),
     // Each row traverses `T` fixed trees of depth `h` (`O(T h)`), holding two
     // mass profiles of `T (2^(h+1) - 1)` nodes; tumbling resets at `window_rows`.

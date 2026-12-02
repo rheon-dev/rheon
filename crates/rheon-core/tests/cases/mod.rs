@@ -296,6 +296,69 @@ impl Run for ScaledAudit {
     }
 }
 
+/// An `audit` with a clock window handed the stamps a bank hands it: a
+/// temporal clock's absolute nanoseconds (`Ns`) from a day's 09:00, each
+/// row's step in seconds, or on the row clock the row's index (`Int`,
+/// through `stamp_next_on_rows`). The next stamp is read from the state, so
+/// a restored audit goes on where it stopped (review 584 M17-11).
+struct StampedAudit {
+    m: Audit,
+    on_rows: bool,
+}
+
+impl Run for StampedAudit {
+    fn step(&mut self, r: &Row) -> Out {
+        let next = match self.m.window_stamp() {
+            None if self.on_rows => Stamp::Int(1, 0.0),
+            None => Stamp::Ns(1_765_000_000_000_000_000 + 32_400_000_000_000),
+            Some(Stamp::Ns(t)) => Stamp::Ns(t + (r.d * 1e9).round() as i128),
+            Some(Stamp::Int(i, _)) => Stamp::Int(i + 1, 0.0),
+            Some(s) => s,
+        };
+        if self.on_rows {
+            self.m.stamp_next_on_rows(next);
+        } else {
+            self.m.stamp_next(next);
+        }
+        let s = self.m.step(&r.x, &r.y, r.d, r.w);
+        Out {
+            pred: s.pred,
+            n_eff: s.n_eff,
+            extra: Vec::new(),
+        }
+    }
+
+    fn state(&self) -> State {
+        self.m.state()
+    }
+}
+
+fn restore_stamped_audit(s: &State) -> Result<Box<dyn Run>, String> {
+    Audit::restore(s)
+        .map(|m| {
+            let on_rows = matches!(m.window_stamp(), Some(Stamp::Int(..)));
+            Box::new(StampedAudit { m, on_rows }) as Box<dyn Run>
+        })
+        .map_err(|e| e.to_string())
+}
+
+fn stamped_audit_cfg(window: f64, max_state_bytes: Option<u64>) -> AuditCfg {
+    AuditCfg {
+        n_columns: K,
+        pairs: false,
+        distinct_cap: 8,
+        gap_cap: Some(5.0),
+        has_clock: true,
+        distinct: Some(Box::new(AuditDistinctCfg {
+            precision: Some(8),
+            window_rows: None,
+            window_clock: Some(window),
+            closed: WindowClosed::Right,
+            max_state_bytes,
+        })),
+    }
+}
+
 fn restore_scaled_audit(s: &State) -> Result<Box<dyn Run>, String> {
     Audit::restore(s)
         .map(|m| Box::new(ScaledAudit(m)) as Box<dyn Run>)
@@ -415,6 +478,16 @@ pub enum Targets {
     /// them are a near-singular design, whose fit moved by more than the
     /// golden tolerance from one platform's last bits to another's.
     Separate(usize),
+    /// `n` heavy-tailed, skewed series a family fitted by likelihood starts
+    /// on and reports its shape from: `1 + j + (1 + j)(t + 0.4 |t|)`, `t`
+    /// Student's t of 3 degrees of freedom ([`gauss`] over the root of the
+    /// mean of three squared draws of it), the location 5 further on and the
+    /// scale three times from row 300, a change of regime the fit moves
+    /// past its trust radius on. Arithmetic and `sqrt` alone.
+    HeavyTailed(usize),
+    /// `n` linear targets, exactly 0 on every fifth row (`-0.0` for the
+    /// second): a sketch's zero count, beside the stores.
+    Zeroed(usize),
 }
 
 /// The process of a [`Targets::Garch`] stream.
@@ -631,6 +704,26 @@ impl Case {
                     }
                     Targets::Linear(t) => (0..t)
                         .map(|j| (!null).then_some(signal * (1.0 + j as f64) + noise - j as f64))
+                        .collect(),
+                    Targets::HeavyTailed(t) => (0..t)
+                        .map(|j| {
+                            let z = gauss(&mut s);
+                            let chi: f64 = (0..3).map(|_| gauss(&mut s).powi(2)).sum();
+                            let tt = z / (chi / 3.0).sqrt();
+                            let (level, scale) = if i < 300 { (0.0, 1.0) } else { (5.0, 3.0) };
+                            let k = 1.0 + j as f64;
+                            (!null).then_some(level + k + k * scale * (tt + 0.4 * tt.abs()))
+                        })
+                        .collect(),
+                    Targets::Zeroed(t) => (0..t)
+                        .map(|j| {
+                            let v = if i % 5 == 3 {
+                                if j % 2 == 1 { -0.0 } else { 0.0 }
+                            } else {
+                                signal * (1.0 + j as f64) + noise - j as f64
+                            };
+                            (!null).then_some(v)
+                        })
                         .collect(),
                     Targets::Separate(t) => (0..t)
                         .map(|j| {
@@ -4105,6 +4198,79 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             40
         ),
+        // A clock window handed a temporal clock's absolute nanoseconds,
+        // with its cap set (review 584 M17-11: `Ns` entries and
+        // `max_state_bytes` frozen).
+        Case {
+            name: "audit_hll_ns",
+            variant: "Audit",
+            build: || {
+                Box::new(StampedAudit {
+                    m: Audit::new(stamped_audit_cfg(12.0, Some(1 << 20))).unwrap(),
+                    on_rows: false,
+                })
+            },
+            restore: restore_stamped_audit,
+            n_features: K,
+            targets: Targets::None,
+            before: 40,
+        },
+        // A clock window on the row clock, its stamps the rows' indices.
+        Case {
+            name: "audit_hll_on_rows",
+            variant: "Audit",
+            build: || {
+                Box::new(StampedAudit {
+                    m: Audit::new(stamped_audit_cfg(12.0, None)).unwrap(),
+                    on_rows: true,
+                })
+            },
+            restore: restore_stamped_audit,
+            n_features: K,
+            targets: Targets::None,
+            before: 40,
+        },
+        // A row window saved past its cap: `over` written, and `warned`.
+        case!(
+            "audit_hll_over",
+            "Audit",
+            Audit,
+            Audit::new(AuditCfg {
+                n_columns: K,
+                pairs: false,
+                distinct_cap: 8,
+                gap_cap: None,
+                has_clock: false,
+                distinct: Some(Box::new(AuditDistinctCfg {
+                    precision: Some(8),
+                    window_rows: Some(25),
+                    window_clock: None,
+                    closed: WindowClosed::Right,
+                    max_state_bytes: Some(
+                        AuditCfg {
+                            n_columns: K,
+                            pairs: false,
+                            distinct_cap: 8,
+                            gap_cap: None,
+                            has_clock: false,
+                            distinct: Some(Box::new(AuditDistinctCfg {
+                                precision: Some(8),
+                                window_rows: Some(25),
+                                window_clock: None,
+                                closed: WindowClosed::Right,
+                                max_state_bytes: Some(1 << 20),
+                            })),
+                        }
+                        .fixed_state_bytes()
+                            + 20 * HLL_ROW_ENTRY_BYTES,
+                    ),
+                })),
+            })
+            .unwrap(),
+            K,
+            Targets::None,
+            40
+        ),
         // Two nodes and two kernels, decayed: `R`, `b`, `Q` and `G₀₀`.
         case!(
             "hawkes",
@@ -4830,14 +4996,32 @@ pub fn all() -> Vec<Case> {
             40
         ),
         // A row window, full and turning over: the ring's codes and
-        // weights, and the stores' row counts.
+        // weights, an absent target's and a zero's among them, and the
+        // stores' and the zero count's rows.
         case!(
             "ddsketch_rows",
             "DdSketch",
             DdSketchModel,
             DdSketchModel::new(ddsketch_cfg(Some(25), None)).unwrap(),
             0,
-            Targets::Linear(2),
+            Targets::Zeroed(2),
+            60
+        ),
+        // A clock window that keeps its edge (`closed = "both"`) under a
+        // byte cap its rows pass: the half-cap warning raised and the row
+        // past the cap held, from which no row is learned.
+        case!(
+            "ddsketch_over",
+            "DdSketch",
+            DdSketchModel,
+            DdSketchModel::new(DdSketchModelCfg {
+                closed: WindowClosed::Both,
+                max_state_bytes: Some(1_480),
+                ..ddsketch_cfg(None, Some(12.0))
+            })
+            .unwrap(),
+            0,
+            Targets::Zeroed(2),
             60
         ),
         // The decayed form: the decay in the cfg, the weights decayed.
@@ -4861,7 +5045,7 @@ pub fn all() -> Vec<Case> {
             DdSketchModel,
             DdSketchModel::new(ddsketch_cfg(None, Some(12.0))).unwrap(),
             0,
-            Targets::Linear(2),
+            Targets::Zeroed(2),
             60
         ),
         // Every kind of term to order 6, and the unbiased forms to order 4:
@@ -5026,16 +5210,55 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             40
         ),
-        // Eight diagonal components over 40 rows, about five rows each,
-        // below the six parameters each carries: not yet identified, so
-        // the start's buffer and its last try's fit.
+        // A buffer of 60 rows, full, of eight components it cannot yet
+        // identify: it keeps its newest rows and tries on each renewal, the
+        // rows since its last try written (review 584 M19-3).
+        case!(
+            "gmm_full_buffer",
+            "Gmm",
+            Gmm,
+            Gmm::new({
+                let c = GmmCfg {
+                    decay: decay(),
+                    ..GmmCfg::new(3, 8, GmmCovariance::Diag)
+                };
+                GmmCfg {
+                    max_state_bytes: c.fixed_bytes() + 60 * 32,
+                    ..c
+                }
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            80
+        ),
+        // One diagonal component, started within the rows (review 584
+        // M19-14: `Comps::Diag` was in no fixture).
+        case!(
+            "gmm_diag",
+            "Gmm",
+            Gmm,
+            Gmm::new(GmmCfg {
+                decay: decay(),
+                ..GmmCfg::new(3, 1, GmmCovariance::Diag)
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            40
+        ),
+        // Two diagonal components over 40 rows of one blob: identified at
+        // the last try (twenty rows each, past the six parameters each
+        // carries) and not separated, so the start's buffer and its last
+        // try's two fits. A fit its rows do not identify is not kept
+        // (review 584 M19-1), so the buffer's fits are of an identified one.
         case!(
             "gmm_buffer",
             "Gmm",
             Gmm,
             Gmm::new(GmmCfg {
                 decay: decay(),
-                ..GmmCfg::new(3, 8, GmmCovariance::Diag)
+                ..GmmCfg::new(3, 2, GmmCovariance::Diag)
             })
             .unwrap(),
             3,
@@ -5204,6 +5427,23 @@ pub fn all() -> Vec<Case> {
             K,
             Targets::Linear(2),
             60
+        ),
+        // The same, saved on a row whose targets are null: its decay is
+        // pending, written as `pending_decay` (review 584 M19-14).
+        case!(
+            "krls_decayed_waiting",
+            "Krls",
+            Krls,
+            Krls::new(KrlsCfg {
+                kernel: KernelKind::Laplacian,
+                fit_intercept: false,
+                decay: Decay::Halflife(20.0),
+                ..krls_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            63
         ),
         // Sliding-window KRLS (`window_rows`), Poly kernel.
         case!(
@@ -5569,8 +5809,9 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             200
         ),
-        // Contextual bandit (LinUCB, LinTS, eps-greedy): per-arm QR state and
-        // Philox draw counter `n_learned`.
+        // Contextual bandit (LinUCB, LinTS, eps-greedy): per-arm decayed data
+        // information, its decay since the last pull, and the draw counter
+        // `n_scored`.
         case!(
             "bandit",
             "Bandit",
@@ -5795,7 +6036,7 @@ pub fn all() -> Vec<Case> {
         // Student's t (PLAN 558, part 5): the first target's fit started
         // (its parameters, the anchor and trusted sums of its convergence
         // check, the moments and squared weights), the second, joined late,
-        // still on its moments with no fit.
+        // still buffering its start with no fit.
         case!(
             "dist_fit_t",
             "DistFit",
@@ -5830,9 +6071,9 @@ pub fn all() -> Vec<Case> {
         // Hansen's skewed t (PLAN 558, part 5): the first target's fit
         // started (its four parameters, the anchor and trusted sums of its
         // convergence check, the moments and squared weights), the second,
-        // joined late, still on its moments with no fit.
+        // joined late, still buffering its start with no fit.
         // PLAN 558 part 5: the GED fit, a target started and learning, the
-        // second joined late and still on its moments.
+        // second joined late and still buffering its start.
         case!(
             "dist_fit_ged",
             "DistFit",
@@ -5842,22 +6083,24 @@ pub fn all() -> Vec<Case> {
             Targets::JoiningFrom(2, 50),
             60
         ),
-        // PLAN 558: the GED fit after a re-anchor: two trending targets move
-        // the fit past its trust radius, so the anchor and the trusted sums
-        // were restarted at a fit off the start's (the form the decoded check
-        // below the fixtures holds).
+        // PLAN 558: the GED fit after a re-anchor: the heavy stream's change
+        // of regime at row 300 moves the fit past its trust radius, so the
+        // anchor and the trusted sums were restarted at a fit off the
+        // start's (the form the decoded check below the fixtures holds); a
+        // trending stream's maximum runs to the shape's uniform edge, where
+        // the start waits.
         case!(
             "dist_fit_ged_reanchored",
             "DistFit",
             DistFit,
             DistFit::new(dist_fit_ged_cfg(None)).unwrap(),
             0,
-            Targets::Trending(2),
-            80
+            Targets::HeavyTailed(2),
+            700
         ),
         // PLAN 558: Johnson's SU, the first target started (its four
         // parameters, the expected information at them, the anchor and the
-        // trusted sums), the second joined late and still on its moments.
+        // trusted sums), the second joined late and still buffering its start.
         case!(
             "dist_fit_johnsonsu",
             "DistFit",
@@ -5904,7 +6147,9 @@ pub fn all() -> Vec<Case> {
             DistFit::new(dist_fit_skewt_cfg(Some(0.5))).unwrap(),
             0,
             Targets::Linear(2),
-            80
+            // Both targets started (review 584 B3c: a try that holds the
+            // skew on its edge waits for its profile, so they start later).
+            120
         ),
         // PLAN 584-pre: the skewed t after a re-anchor, as the t's.
         case!(
@@ -5914,7 +6159,108 @@ pub fn all() -> Vec<Case> {
             DistFit::new(dist_fit_skewt_cfg(None)).unwrap(),
             0,
             Targets::Trending(2),
-            120
+            // Saved soon after both targets re-anchored (127 before review
+            // 584 B3c moved their starts).
+            385
+        ),
+        // PLAN 584 M5-4, M5-12f: each family fitted by likelihood on a
+        // heavy-tailed, skewed stream with a change of regime at row 300,
+        // saved at row 700: started from the maximum of its buffered rows,
+        // moved past its trust radius by the change, re-anchored, and
+        // reporting its shape (the realistic case its fixtures lacked).
+        case!(
+            "dist_fit_t_heavy",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_t_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        case!(
+            "dist_fit_skewt_heavy",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_skewt_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        case!(
+            "dist_fit_ged_heavy",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_ged_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        case!(
+            "dist_fit_johnsonsu_heavy",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_jsu_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        // Johnson's SU at a fixed location: it steps `ξ` held at `floc`.
+        case!(
+            "dist_fit_johnsonsu_floc",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_jsu_cfg(Some(0.5))).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        case!(
+            "dist_fit_nig_heavy",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_nig_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            700
+        ),
+        // The starts' buffers (PLAN 584 M5-4): saved 20 rows in, the t's
+        // rows buffered with the last try's maximum kept or a wait after a
+        // try that reached none; and the normal inverse Gaussian's 40 rows
+        // in, waiting on its score test or its start's precision.
+        case!(
+            "dist_fit_t_buffering",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_t_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            20
+        ),
+        case!(
+            "dist_fit_nig_buffering",
+            "DistFit",
+            DistFit,
+            DistFit::new(dist_fit_nig_cfg(None)).unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            40
+        ),
+        // A buffer at its bound: `max_state_bytes` holds ten rows a target
+        // beside the two targets' fits, so the oldest leave as new ones come
+        // and the start, whose region needs more weight than ten rows give,
+        // waits.
+        case!(
+            "dist_fit_t_bound",
+            "DistFit",
+            DistFit,
+            DistFit::new(DistFitCfg {
+                max_state_bytes: Some(2 * (192 + 16 * 10) + 16),
+                ..dist_fit_t_cfg(None)
+            })
+            .unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            40
         ),
         // A SARIMA(X) at fixed parameters over two targets: each target's
         // ring past its differencing's fill, with slots not observed (nulls,
@@ -5977,6 +6323,7 @@ fn dist_fit_cfg(floc: Option<f64>) -> DistFitCfg {
         quantiles: vec![0.05, 0.95],
         es_levels: vec![0.05],
         floc,
+        max_state_bytes: None,
     }
 }
 

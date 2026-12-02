@@ -197,3 +197,34 @@ def test_the_quantiles_shortfall_and_scores_are_archs_at_the_fit() -> None:
         assert abs(row["pit_y"] - pit) <= 1e-11 * max(pit, 1e-300), row
         ls = float(_log_density(np.array([y]), loc, scale, 1.0 / par[0], par[1])[0])
         assert abs(row["log_score_y"] - ls) <= 1e-12 * max(abs(ls), 1.0), row
+
+
+CHI2_95_4 = 9.487729036781154  # scipy.stats.chi2.ppf(0.95, 4)
+
+
+@pytest.mark.parametrize(("seed", "lam"), [(20, 0.95), (21, 0.98), (22, -0.98)])
+def test_near_the_skews_bound_a_reported_fit_is_never_beyond_three_times_the_bound(
+    seed: int, lam: float
+) -> None:
+    """Near the skew's bound the quadratic decrement understates the gap to
+    the maximum (the rows left of the kink carry a curvature the expected
+    information averages away), so arch's density and scipy's maximum are the
+    oracle: twice the log likelihood the maximum gains over every fit the
+    bank reports, every 500 rows, is under three times `χ²₄(0.95) Σω²/Σω`."""
+    frame = _stream(seed, 5.0, lam, n=3000)
+    out = _fit(frame, None)
+    t, w, y = (frame[c].to_numpy() for c in ("t", "w", "y"))
+    checked = 0
+    for n in range(500, len(frame), 500):
+        if out["withheld_reason_y"][n] is not None:
+            continue
+        checked += 1
+        loc, scale = out["loc_y"][n], out["scale_y"][n]
+        eta, skew = 1.0 / out["df_y"][n], out["lambda_y"][n]
+        om = w[:n] * 0.5 ** ((t[n - 1] - t[:n]) / HALF_LIFE)
+        _, top = _maximum(y[:n], om, None)
+        at_fit = float(np.sum(om * _log_density(y[:n], loc, scale, eta, skew)))
+        gain = 2.0 * (top - at_fit)
+        bound = CHI2_95_4 * float(np.sum(om**2) / np.sum(om))
+        assert gain < 3.0 * bound, (n, gain, bound)
+    assert checked >= 2, checked

@@ -1223,30 +1223,37 @@ impl Acc {
     /// in the window, no Kish sum, or a Kish sum the subtraction leaves no
     /// digit of (`Q_R` within `64 ε` of `Q`; review 2026-10-05, CE6b).
     pub(crate) fn window_kish(&self, old: &AccSnap, f: f64) -> Option<Vec<Option<f64>>> {
+        let mut out = Vec::new();
+        self.window_kish_into(old, f, &mut out).then_some(out)
+    }
+
+    /// [`Self::window_kish`] written over `out`, false (and `out` as it
+    /// was) where it is `None`: a reader on every row allocates nothing.
+    pub(crate) fn window_kish_into(
+        &self,
+        old: &AccSnap,
+        f: f64,
+        out: &mut Vec<Option<f64>>,
+    ) -> bool {
         if old.cross.w == 0.0 {
-            return None;
+            return false;
         }
-        Some(
-            (0..self.grams.grams.len())
-                .map(|g| {
-                    let live = &self.grams.grams[g];
-                    let then = self.grams.ancestor(g, &old.grams.of, &old.grams.grams)?;
-                    let w = live.n_eff() - f * then.w;
-                    let q_now = live.q_sum()?;
-                    let q = q_now - f * f * then.q?;
-                    // A Kish sum the subtraction leaves no digit of is no
-                    // size (`crate::truncated`; review 2026-10-05, CE6b).
-                    let digits = q > 64.0 * f64::EPSILON * q_now;
-                    // And a Gram that has learned no row since holds none
-                    // (`Moments::holds_rows`; task 217).
-                    (w > EMPTY_FRACTION * live.n_eff()
-                        && w.is_finite()
-                        && digits
-                        && then.holds_rows(live))
-                    .then(|| w * w / q)
-                })
-                .collect(),
-        )
+        out.clear();
+        out.extend((0..self.grams.grams.len()).map(|g| {
+            let live = &self.grams.grams[g];
+            let then = self.grams.ancestor(g, &old.grams.of, &old.grams.grams)?;
+            let w = live.n_eff() - f * then.w;
+            let q_now = live.q_sum()?;
+            let q = q_now - f * f * then.q?;
+            // A Kish sum the subtraction leaves no digit of is no
+            // size (`crate::truncated`; review 2026-10-05, CE6b).
+            let digits = q > 64.0 * f64::EPSILON * q_now;
+            // And a Gram that has learned no row since holds none
+            // (`Moments::holds_rows`; task 217).
+            (w > EMPTY_FRACTION * live.n_eff() && w.is_finite() && digits && then.holds_rows(live))
+                .then(|| w * w / q)
+        }));
+        true
     }
 
     pub(crate) fn window_weights(&self, old: &AccSnap, f: f64) -> Option<(f64, Vec<f64>)> {
@@ -1897,6 +1904,11 @@ impl AccSnap {
     /// less this, exactly (docs/PLAN.md task 217).
     pub(crate) fn rows_of_targets(&self) -> &[u64] {
         &self.cross.nj
+    }
+
+    /// The rows of positive weight over every row, as [`Self::rows_of_targets`].
+    pub(crate) fn rows(&self) -> u64 {
+        self.cross.n
     }
 
     /// Whether a snapshot is of `n_targets` targets over `k` slots, as the

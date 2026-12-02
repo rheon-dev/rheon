@@ -322,6 +322,46 @@ impl Spec {
         )]
     }
 
+    /// What a `marginal` learning bin edges with the default `bin_warm_rows`
+    /// is told where its warm-up hold's budget cut that default: the edges
+    /// are set from fewer rows than put every edge within a quarter of a
+    /// bin, and never move again (review 584, M7-5). An explicit
+    /// `bin_warm_rows` past the budget is refused instead.
+    pub fn bin_warm_notices(&self) -> Vec<String> {
+        let ModelKind::Marginal {
+            bins,
+            bin_edges: None,
+            bin_warm_rows: None,
+            bin_budget,
+            ..
+        } = &self.model
+        else {
+            return Vec::new();
+        };
+        let Some(n_bins) = *bins else {
+            return Vec::new();
+        };
+        let warm = crate::stream::default_bin_warm(self, n_bins, *bin_budget);
+        if warm.capped >= warm.wanted {
+            return Vec::new();
+        }
+        // The median edge's rank standard error in bins at the rows kept.
+        let se = (0.25 / warm.capped as f64).sqrt() * n_bins as f64;
+        vec![format!(
+            "bin_warm_rows defaults to {} rows for {n_bins} bins, which put every bin edge's \
+             rank standard error within a quarter of a bin, but a warm-up hold of that many \
+             rows of {} features and {} targets passes bin_budget's {} bytes: the edges are \
+             set from the first {} rows, where the median edge's rank error is {se:.2} of a \
+             bin, and never move again. Raise bin_budget, use fewer bins, or give \
+             bin_warm_rows.",
+            warm.wanted,
+            self.k(),
+            self.m(),
+            warm.cap.unwrap_or(0),
+            warm.capped,
+        )]
+    }
+
     /// The diagnostics that read the horizon and are on: each switch's
     /// name and what it does with the horizon (task 232 (3)).
     pub fn horizon_readers(&self) -> Vec<(&'static str, &'static str)> {

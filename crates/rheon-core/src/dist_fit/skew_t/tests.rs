@@ -324,3 +324,23 @@ fn the_skewness_rises_with_the_skew_and_the_kurtosis_is_the_starts() {
         assert!((k - 6.0 * eta / (1.0 - 4.0 * eta)).abs() < 1e-13, "{eta}");
     }
 }
+
+/// Both sides of the switch at `x_α = 0`, where the quantile and the
+/// shortfall change pieces (`α = (1 − λ)/2`): each continuous across it, and
+/// the quantile the cdf's inverse on both sides.
+#[test]
+fn the_quantile_and_shortfall_meet_across_their_switch() {
+    for (eta, lam) in [(0.2, 0.4), (0.1, -0.6), (0.3, 0.9)] {
+        let sh = Shape::new(eta, lam);
+        let at = 0.5 * (1.0 - lam);
+        let (below, above) = (at * (1.0 - 1e-9), at * (1.0 + 1e-9));
+        for p in [below, above] {
+            assert!((sh.cdf(sh.ppf(p)) - p).abs() < 1e-13, "{eta} {lam} {p}");
+        }
+        assert!((sh.ppf(below) - sh.ppf(above)).abs() < 1e-7, "{eta} {lam}");
+        assert!(
+            (sh.lower_es(below) - sh.lower_es(above)).abs() < 1e-7,
+            "{eta} {lam}"
+        );
+    }
+}

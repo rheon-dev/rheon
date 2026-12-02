@@ -669,9 +669,9 @@ largest buffer at the smaller.
 | `dependence.k` | features k (MI + Miller-Madow + Kendall) | 2 → 16 | O(n) | O(n) | each feature keeps its own joint table and Kendall counters with each target | 3.40 · 1.00 · 5.30 · 3.97 |
 | `dependence.window` | a row window W (MI + Miller-Madow + Kendall) | 50 → 400 | O(n) | O(n) | each enter and leave updates Kendall counts across the window in O(W) and holds W rows in the ring | 4.85 · 1.00 · 4.27 · 2.84 |
 | `dependence.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | a window of 100 rows holds the same state and cost at any age | 1.00 · 1.00 · 1.00 · 1.00 |
-| `bandit.arms` | arms K | 2 → 16 | O(n) | O(n) | each row scores every arm's triangular factor; one factor and coefficient vector per arm | 4.44 · 1.00 · 6.76 · 3.07 |
-| `bandit.k` | features k | 4 → 32 | O(n^2) | O(n^2) | each row solves a triangular system per arm and updates the logged arm's Cholesky factor by Givens rotations, k² | 13.61 · 1.00 · 21.70 · 7.85 |
-| `bandit.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | per-arm factors and vectors only | 1.00 · 1.00 · 1.00 · 1.00 |
+| `bandit.arms` | arms K | 2 → 16 | O(n) | O(n) | each row reads every arm through its Cholesky factor at the row's decay; per arm `D`, `d` and the factor | 4.44 · 1.00 · 6.76 · 3.07 |
+| `bandit.k` | features k | 4 → 32 | O(n^3) | O(n^2) | under a decay each row factors every arm's `ridge I + g D` afresh, k³ (k² an arm without a decay); the state holds k² per arm | 13.61 · 1.00 · 21.70 · 7.85 |
+| `bandit.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | per-arm sums and factors only | 1.00 · 1.00 · 1.00 · 1.00 |
 | `half_space_trees.n_trees` | trees T, height 6 | 4 → 32 | O(n) | O(n) | each row descends T trees of fixed depth; two mass arrays per tree | 6.61 · 1.00 · 7.79 · 6.62 |
 | `half_space_trees.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | fixed-size mass arrays only; splits are rebuilt from seed | 1.01 · 1.00 · 1.00 · 1.00 |
 | `random_cut_forest.n_trees` | trees T, size 64 | 4 → 32 | O(n) | O(n) | each row scores, inserts and evicts across T trees; T trees held | 7.78 · 1.00 · 7.48 · 7.35 |

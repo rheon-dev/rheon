@@ -213,6 +213,11 @@ impl Sandwich {
         }
     }
 
+    /// The lags kept.
+    pub fn lags(&self) -> usize {
+        self.lags
+    }
+
     /// An empty sandwich keeping the members `types` names: the `hc2`
     /// meat beside the out-of-sample one where `types` holds
     /// [`RobustSeType::Hc2`], and nothing more otherwise (a sandwich of

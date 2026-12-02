@@ -50,7 +50,7 @@ to start with for which question.
 | [`glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) · [entry](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | Poisson, Gamma, binomial and Tweedie regression, a Newton step a row on the likelihood, for counts, positive amounts, proportions and amounts with an exact zero |
 | [`holt`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.holt) · [entry](#holt--holts-linear-trend) | step | Holt's linear trend, the baseline that uses no features |
 | [`ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ar) · [entry](#ar--an-autoregression-on-the-targets-own-past) | solve | an autoregression for each target, AR(p), by least squares on lags the model keeps itself, with the features as further inputs, and `AutoReg`'s fit with no decay |
-| [`isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) · [entry](#isotonic--a-monotone-function-of-one-feature) | solve | isotonic regression of each target on one feature, the best non-decreasing (or non-increasing) function, refit by pool-adjacent-violators on every row: the monotone calibrator, scikit-learn's `IsotonicRegression` on the same rows |
+| [`isotonic`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.isotonic) · [entry](#isotonic--a-monotone-function-of-one-feature) | solve | isotonic regression of each target on one feature, the best non-decreasing (or non-increasing) function, refit by pool-adjacent-violators on every row: the monotone calibrator, scikit-learn's `IsotonicRegression` on the same rows (which pools values within `1e-15`, this model equal values only) |
 | [`krls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.krls) · [entry](#krls--online-kernel-regression) | solve | online kernel ridge regression, RBF, Laplacian, polynomial or linear, with ALD sparsification or an exact sliding window matching scikit-learn's `KernelRidge` |
 | [`vector_ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar) · [entry](#vector_ar--a-vector-autoregression-with-granger-tests) | solve | a vector autoregression of the targets together, VAR(p), with Granger causality tests on every row and impulse responses read from the bank; statsmodels' `VAR` with no decay |
 | [`hoeffding_tree_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hoeffding_tree_regressor) · [entry](#hoeffding_tree_regressor--incremental-regression-tree) | step | an incremental regression tree, one per target, splitting by variance reduction on bounded quantization observers under a Hoeffding bound and a per-group byte cap |
@@ -66,7 +66,7 @@ to start with for which question.
 | [`audit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.audit) · [entry](#audit--what-a-streams-columns-hold) | accumulate | what each column holds, counted in one pass: nulls, NaNs and infinities apart, repeated values, runs, persistence, tails and duplicated columns, and the clock's duplicate stamps and gaps, read back as a table and by `bank.check()` |
 | [`spectral`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral) · [entry](#spectral--how-strong-is-each-cycle) | accumulate | the power of each target at chosen periods, from an exponentially weighted Fourier transform on the clock, read as scipy's periodogram |
 | [`garch`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch) · [entry](#garch--how-large-will-the-next-return-be) | step | the GARCH family, a conditional variance for each return series: GARCH(1,1), GJR, EGARCH and FIGARCH, with normal, Student-t or skewed-t innovations, its parameters learned a row at a time after a start fitted by likelihood |
-| [`dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) · [entry](#dist_fit--what-values-will-the-target-take) | accumulate | a normal, Student's t or Hansen's skewed t distribution fitted to each target, exponentially weighted, and what it gives each row before the row is learned: quantiles, the lower-tail expected shortfall, the probability integral transform and the log score |
+| [`dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) · [entry](#dist_fit--what-values-will-the-target-take) | accumulate | a normal, Student's t, Hansen's skewed t, generalized error, Johnson's SU or normal inverse Gaussian distribution fitted to each target, exponentially weighted, and what it gives each row before the row is learned: quantiles, the lower-tail expected shortfall, the probability integral transform and the log score |
 | [`dcc`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dcc) · [entry](#dcc--how-do-the-correlations-move-from-row-to-row) | step | dynamic conditional correlation and its asymmetric form: the full correlation matrix of a few return series, each standardized by its own GARCH, moving every row, its two or three parameters given or learned a row at a time after a start fitted by quasi-likelihood |
 | [`realized`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.realized) · [entry](#realized--how-much-did-it-move-and-did-it-jump) | accumulate | realized volatility and the jump tests on it, for each return series: realized variance, bipower and tripower variation, tripower quarticity, Barndorff-Nielsen and Shephard's ratio test, and Lee and Mykland's statistic of each return with its flag |
 | [`power_variation`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.power_variation) · [entry](#power_variation--power-variation-and-kernel-weighted-autocovariance) | accumulate | power variation and kernel-weighted autocovariance sums, for each return series: named multipower terms, kernel sums (Bartlett, Parzen, Tukey-Hanning, rectangular; flat-top or centered) and subsampled scales, with their count of returns |
@@ -85,7 +85,7 @@ to start with for which question.
 | [`hmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hmm) · [entry](#hmm--which-regime-are-we-in) | filter | a Gaussian hidden Markov model, filtered as the stream runs: `ew_class` without the labels, with a transition matrix that can be learned |
 | [`hawkes`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.hawkes) · [entry](#hawkes--how-much-does-each-event-excite-the-next) | solve | a self-exciting point process: each node's event intensity before the row, and how much an event of each node adds to the next, fitted exactly by least squares over exponential kernels |
 | **[Bandits and anomaly detection](#bandits-and-anomaly-detection)** | | choose an action from context or score how anomalous each row is |
-| [`bandit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bandit) · [entry](#bandit--linear-contextual-bandits) | solve | disjoint linear contextual bandit: LinUCB, linear Thompson sampling, or linear epsilon-greedy over logged arm and reward streams, with per-arm square-root QR updates |
+| [`bandit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bandit) · [entry](#bandit--linear-contextual-bandits) | solve | disjoint linear contextual bandit: LinUCB, linear Thompson sampling, or linear epsilon-greedy over logged arm and reward streams, each arm's data decayed apart from its ridge prior |
 | [`half_space_trees`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.half_space_trees) · [entry](#half_space_trees--streaming-half-space-trees-anomaly-detection) | accumulate | streaming Half-Space Trees unsupervised anomaly detector: normalized `[0, 1]` mass-profile anomaly scores over tumbling windows, weight-scale invariant |
 | [`random_cut_forest`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.random_cut_forest) · [entry](#random_cut_forest--robust-random-cut-forest-anomaly-detection) | step | streaming Robust Random Cut Forest unsupervised anomaly detector: collusive displacement (CoDisp) over bounded FIFO cut trees with optional shingling |
 
@@ -2899,7 +2899,7 @@ S'   = λ S + w ψ ψᵀ        c' = λ c + w ψ yᵀ        (centered when fit_
 (S' + ridge·I) θ' = c'     b' = ȳ' − θ'ᵀ ψ̄'
 ```
 
-When there is no decay (`half_life=inf`, the default), the upper Cholesky
+When there is no decay (`half_life=inf`, the default), the lower Cholesky
 factor of `S + ridge·I` (and its weighted centered form when
 `fit_intercept=True`) updates in `O(m²)` per row by orthogonal Givens
 rotations. Under finite decay (`half_life` or `lam < 1`), `S` and `c` decay
@@ -3135,9 +3135,19 @@ eps  = sqrt(ln(1 / delta) / (2 W))
 split when  VR(best) > 0  and  (VR(second) / VR(best) < 1 - eps  or  eps < tau)
 ```
 
-With `merit_preprune = True`, a null split enters at merit `0.0`. Every
-transcendental goes through the pure-Rust `libm` crate so splits and states
-match across platforms.
+With `merit_preprune = True` (the default), a split must also beat not
+splitting: the best cut's two sides' means differ by the two-sample `t` at
+their pooled spread, at level `delta` over the cuts scored (Bonferroni), so
+pure noise does not split. The ratio test alone, `merit_preprune = False`, is
+FIMT-DD's rule (Ikonomovska, Gama and Dzeroski 2011) and river's: it has no
+null split, and its tie-break `eps < tau` splits pure noise once enough rows
+have come. Every such one-step test reads only a cut's own two sides. So the
+first cut of an interaction no single cut shows, such as `y = sign(x0)
+sign(x1)`, looks exactly like a noise cut. Under the default the root of such
+a target does not split. Under `merit_preprune = False` the tie-break starts
+it, and the children's cuts then learn it. Every transcendental goes
+through the pure-Rust `libm` crate so splits and states match across
+platforms.
 
 #### Example
 
@@ -3171,16 +3181,18 @@ for name in ("tree", "ridge"):
 ```
 
 ```text
-tree  tail MAE: 0.279
+tree  tail MAE: 0.269
 ridge tail MAE: 1.059
 ```
 
 #### Notes
 
 **The state and its byte cap.** `max_state_bytes` defaults to 256 KB (ceiling
-64 MiB), split equally across targets when a spec names more than one. At 20 or
-more features under a cap below 1 MiB, the builder issues a `ReadinessWarning`
-suggesting at least 1 MiB. When a tree approaches its cap, it never refuses
+64 MiB), split equally across targets when a spec names more than one. A
+leaf's observers take `features × (2 + 40 × max_slots)` bytes; when a target's
+cap holds fewer than four leaves' observers at once, the builder issues a
+`ReadinessWarning` naming the cap and the `max_slots` that would hold four.
+When a tree approaches its cap, it never refuses
 rows: splits pause once the structure alone would exceed the cap. After every
 split and, while any leaf is capped, every `ceil(grace_period) * max(1, active_leaves)`
 learned rows, active leaves are ranked by their sum of
@@ -4149,9 +4161,17 @@ with HLL++ linear-counting thresholds and empirical bias tables), adding
 out-of-sample `approx_n_unique_<col>` fields in `fit_predict`. Optional `distinct_window_rows` or `distinct_window_size` (with
 `closed="right"` or `"both"`) windows the HLL++ sketch alone via
 per-register Pareto frontiers of `(rank, stamp)` pairs, while the remaining
-audit statistics stay whole-stream. `max_state_bytes` (default 256 KB,
-ceiling 64 MiB) bounds the group state at validation and, for sliding
-windows, at run time.
+audit statistics stay whole-stream. A clock window is over the clock
+column's own values, so a gap past `gap_cap` empties a window it outlasts,
+and groups' windows pool on that one clock. `max_state_bytes` (default 256
+KB, ceiling 64 MiB) bounds what the sketch adds when left out and the whole
+group state when set, at validation and, for sliding windows, at run time.
+A windowed column takes `8 · 2^p` bytes and a heap's slack (1,024 bytes on
+rows, 3,072 on a clock). Then it takes 48 bytes (rows) or 120 (clock) for
+each undominated value in the window: about 0.74 a register at `m` distinct
+values, and half an entry more for each doubling. At `p = 12` one clock
+column passes the default cap at about 1,500 distinct values in its
+window.
 [Its
 docstring](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.audit)
 defines each column. The parameters every spec takes are in [What every spec
@@ -4687,9 +4707,11 @@ for a t.
 
 *API:* [`rheon.spec.dist_fit`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dist_fit) — *Rust:* [`dist_fit.rs`](../crates/rheon-core/src/dist_fit.rs) — *Outputs:* [fields](OUTPUTS.md#dist_fit)
 
-A normal, Student's t or Hansen's skewed t distribution fitted to each
-target by weighted maximum likelihood, the older rows weighing less by the
-decay, and what the fit says of each row before the row is learned.
+A distribution fitted to each target by weighted maximum likelihood, the
+older rows weighing less by the decay, and what the fit says of each row
+before the row is learned. The family is the normal, Student's t, Hansen's
+skewed t, the generalized error distribution (GED), Johnson's SU or the
+normal inverse Gaussian (NIG).
 
 Use `dist_fit` when the question is what values a series is likely to take,
 not what its mean will be. It gives a band to hold a reading to, a value at
@@ -4773,12 +4795,19 @@ and 1 (Cauchy's tail). With `z = (y − loc)/scale` and `u = η z²`:
 log f(y) = −ln B(df/2, ½) − ½ ln df − ln scale − ((1 + η)/(2η)) ln(1 + u)
 ```
 
-There is no exact one-pass fit of the t, so the fit is recursive. It starts
-from the method of moments, with `κ` the weighted excess kurtosis: `η₀ =
-κ/(4κ + 6)` where `κ > 0` (else 0), `loc₀` the weighted mean and `scale₀ =
-√(c (1 − 2η₀))`. The start waits for the first row whose moments pin
-`ln scale` to a standard error of 1/4 by the t's own information, about 19
-rows of equal weight. Each row after it, of weight `w`, moves the fit
+There is no exact one-pass fit of the t, so the fit is recursive. Until it
+starts, each row's value and weight are kept, 16 bytes a row. The start is
+the maximum of the weighted likelihood of those rows, found by Fisher
+scoring from their weighted median and median absolute deviation with the
+normal's tail. It is taken on the first row at which that maximum pins `ln
+scale` to a standard error of 1/4, and its 95% region, `χ²_p(0.95)
+Σω²/W²` in its information's metric, lies inside the radius 0.2 over which
+the convergence check below trusts a quadratic. That is 30 to 40 rows of
+equal weight, more under a heavy tail, a short memory or unequal weights;
+the rows are then let go. A start from the moments would read a kurtosis
+that a heavy tail does not have, or that one wild row owns, and the
+recursion below does not arrive from a start that far. Each row after it,
+of weight `w`, moves the fit
 `θ = (loc, ln scale, η)` to
 
 ```
@@ -4804,11 +4833,12 @@ the start, and again after a far move such as a change of regime, the fit
 reports once the rows learned since hold half the weight: one half-life
 under decay. While a Wald test
 cannot tell the tail from the normal's (`η = 0` is on the boundary, where
-the statistic's law is `½χ²₀ + ½χ²₁`), `loc` and `scale` report and every
-field that reads the tail is null with `shape_unidentified`. On a normal
-stream that is most rows (18 streams of 20 at their end, in a test of
-3,000 rows each), and `family="normal"` is the fit to read. Each target
-keeps 152 bytes more under the t.
+the statistic's law is `½χ²₀ + ½χ²₁`), every field that reads the tail is
+null with `shape_unidentified`. `loc` and `scale` are then the normal's
+fit, the weighted mean and standard deviation, as under every family. On a
+normal stream that is most rows (18 streams of 20 at their end, in a test
+of 3,000 rows each), and `family="normal"` is the fit to read. Each target
+keeps 136 bytes more under the t, and its start's rows until it starts.
 
 #### Hansen's skewed t
 
@@ -4833,25 +4863,24 @@ time over `θ = (loc, ln s, η, λ)`, `η = 1/df` from 0 to 1/2.05, with the
 skewed t's own information, which is closed. `s = scale √(1 − 2η)` is the
 scale of the t inside the density. Near `df = 2` the standard deviation and
 the tail are nearly one direction of the likelihood, so a step on `ln
-scale` could move far along it for almost nothing. Its start is the method of
-moments for all but the skew: the weighted mean and standard deviation,
-`η₀` from the weighted kurtosis as the t's, and `λ₀ = 0`. The start waits
-until its moments pin both `ln scale` and `λ` to a standard error of 1/4 by
-that information, about 35 rows of equal weight. The weighted skewness is
-not matched. On so few rows it is noisy, and the family's skewness rises
-slowly in `λ`, so a matched `λ₀` lands far out (0.85 on some normal
-streams). The fit then spends half-lives walking back, and the convergence
-check withholds it all that time: 3,544 rows in 60 normal streams of 3,000,
-against none from `λ₀ = 0`.
-
-**Where the skew nears its bound.** The convergence check is strictest where
-`λ` is near ±0.99, and the rows it withholds report no fit. On Hansen
-streams with `η = 0.2` (`df = 5`), the share of rows withheld as
-`not_converged` was measured over 10 streams of 6,000 rows each, at a
-half-life of 1,500. It was 3.0% at `λ = 0`, 4.7% at 0.5 and 11.5% at 0.9.
-It was 21.4% at 0.95, 42.2% at 0.98 and 46.2% at 0.99. At `λ = 0.99` it was
-52.9% for `η = 0.1` and 41.4% for `η = 0.3`. Such a series is withheld for
-those rows rather than reported with a fit that has not converged.
+scale` could move far along it for almost nothing. It starts as the t
+does, from the maximum of its buffered rows, the normal (`η = λ = 0`) its
+first guess. The start waits until that maximum pins both `ln scale` and
+`λ` to a standard error of 1/4 and its 95% region lies inside the trust
+radius: 40 to 50 rows of equal weight. A start from moments with `λ₀ = 0` walked to a skew
+near its bound for half-lives, and the convergence check withheld the
+rows of that walk. Where the maximum holds the skew on its edge, `|λ| =
+0.99`, the skew's precision is read from the profile likelihood, not the
+information there. The rows on the short side carry that information with
+a factor `1/(1 − |λ|)`, so at the edge it reads a standard error about a
+seventh of an interior maximum's at the same rows. The skew's one-sided 95%
+interval, where the likelihood falls by `χ²₁(0.95)/2` in units of the
+noise, must lie within `1.96 · 1/4` of the edge, and within the trust
+radius along it. Thirty rows of a skewed t of 5 degrees of freedom at `λ =
+0.3` had their maximum on that edge with the normal's tail. The information
+there read both errors under 1/4, the fit started there, and it was still
+not converged 6,000 rows on. Their profile does not pin the edge, so the
+start waits for more rows; rows that do pin it start there.
 
 The quantiles, shortfall, `pit` and `log_score` are the t's on each half
 of `x`, rescaled. `not_converged` withholds as under the t. The shape is
@@ -4863,7 +4892,58 @@ statistic's law under the normal is `½χ²₁ + ½χ²₂`, and its 95% quantil
 reports `df` as infinity. Against the maximum of the same weighted
 likelihood, with `arch`'s density and scipy's optimizer, the fit was
 measured within 0.5% of `scale` in `loc`, 2% in `scale`, 0.011 in `η` and
-0.005 in `λ`. Each target keeps 208 bytes more under the skewed t.
+0.005 in `λ`. Each target keeps 192 bytes more under the skewed t, and its
+start's rows until it starts.
+
+#### The generalized error distribution
+
+`family="ged"` fits the generalized error distribution in
+`scipy.stats.gennorm`'s form: `loc`, scipy's `scale` (the density's, not
+the standard deviation, which is `scale √(Γ(3/ν)/Γ(1/ν))`) and the shape
+`ν`, written as `nu_<t>`. `ν = 2` is the normal and `ν = 1` the Laplace;
+`ν` runs from 0.55 to 200. With `z = (y − loc)/scale`:
+
+```
+log f(y) = ln ν − ln 2 − ln scale − ln Γ(1/ν) − |z|^ν
+```
+
+`|z|^ν` is a gamma variable of shape `1/ν`, so the scores and the expected
+information are closed. The fit is the t's, one row at a time over `θ =
+(loc, ln scale, ν)`, each step Fisher scoring in the metric of the
+expected information; it starts as the t does, the normal's `ν = 2` its
+first guess. For `ν ≤ 1` the density has a cusp at `z = 0`, where the
+location's score takes every value, so a row whose update stops on its
+own cusp adds the score its first-order condition picks to the
+convergence check's sum. The shape is withheld with `shape_unidentified`
+while a Wald test cannot tell `ν` from 2 (the law `χ²₁`, threshold
+3.8415). Each target keeps 136 bytes more.
+
+#### Johnson's SU and the normal inverse Gaussian
+
+`family="johnsonsu"` fits Johnson's SU and `family="nig"` the normal
+inverse Gaussian, each in scipy's form (`scipy.stats.johnsonsu` and
+`norminvgauss`): `loc` and `scale` scipy's, and the shape, Johnson's SU's
+skew `γ` and tail `δ` (`gamma_<t>`, `delta_<t>`) or the NIG's tail `a` and
+skew `b` (`a_<t>`, `b_<t>`). Both have the normal as a limit, not a point
+of their parameters (`δ → ∞`, `a → ∞`). Their shape is identified by the
+score test of the normal against skewness and excess kurtosis on the
+target's weighted moments: Jarque and Bera's, one-sided in the kurtosis,
+of law `½χ²₁ + ½χ²₂` and threshold 5.1384. That test is read first: while
+it does not reject, the row is `shape_unidentified`, its `loc` and `scale`
+the normal's fit, whatever the four-parameter fit's standing, since on
+such data that fit has no interior maximum to converge to. Each starts as
+the t does, from the maximum of its buffered rows, and only once the test
+rejects. Each steps in the coordinates `(mean, ln sd, skew, ln tail)`, the
+mean and standard deviation coordinates of their own. In scipy's, the
+location and the skew, and the scale and the tail, move the mean and the
+standard deviation together. Toward the normal, one ordinary row could
+throw the fit along that ridge for good. Neither has a closed expected
+information, which is a quadrature; the NIG has no closed distribution
+function either, and its quantiles and shortfalls are integrals of its
+density by a Gauss–Legendre rule. Each target keeps 288 bytes more,
+and its start's rows until it starts, at most its share of
+`max_state_bytes`: on a stream the normal fits, which never rejects the
+normal, that share.
 
 #### Example
 
@@ -5437,16 +5517,20 @@ quantile.
 Use it for a column whose values sit near 0 or take both signs (returns,
 residuals, spreads), where a sketch of relative accuracy misreads. Each
 target has its own digest in each group. The digest never forgets: for a
-quantile that does, use `ewm_quantile` with a `window_size`, the windowed
-DDSketch, whose buckets drop a row as it leaves the window.
+quantile and tail mean that do, use
+[`ddsketch`](#ddsketch--how-large-are-this-columns-quantiles-and-tails) with a half-life
+or a window.
 
 Its parameters, their defaults and what each refuses are in its
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.tdigest),
 and the fields it writes in [OUTPUTS.md](OUTPUTS.md#tdigest). The
 parameters every spec takes are in [What every spec
 takes](#what-every-spec-takes), apart from `features`, `half_life` and
-`lam`, which it refuses. It takes no window either: a merging digest folds
-each row into a centroid's mean and cannot take it out again.
+`lam`, which it refuses. It takes no window either: a window would take a
+row out of a centroid's mean, which a merging digest cannot. A decay could
+be built, since it scales every centroid's weight alike and the merge reads
+only weight ratios, but is not: the smallest and largest rows the read's end
+pieces run to would not decay.
 A row's weight is its mass in the digest, and scaling every weight changes
 nothing but `weight_sum`. A row of weight 0, or whose value is null, adds
 nothing; it is still read.
@@ -5460,29 +5544,37 @@ value `y`:
 
 ```text
 q_p,t  = D_t.quantile(p)        read first: the rows before this one
-es_p,t = mean of Q_t over the tail past q_p,t
+es_p,t = the partial mass of the tail past q_p,t (below)
 D_t    ← D_t + (y, w)           when w > 0 and y is present
 W_t    ← W_t + w,   S_t ← S_t + w²
 ```
 
 The digest keeps centroids ascending by mean, each spanning at most 1 in
-`k`, and merges a buffer of `8δ` rows into them. A read merges a copy, so
-the state is the rows' alone, and interpolates between the centroids'
-centers from the smallest row to the largest. The merge's limit `k⁻¹(k(q) +
+`k`, and merges a buffer of `8δ` rows into them. Until the first merge the
+buffer is every row, and a read takes the rows as themselves; after it, a
+read merges a copy, so the state is the rows' alone, and interpolates
+between the centroids' centers from the smallest row to the largest. A
+level nearer 0 or 1 than `sin²(π/δ)/2` (4.9e-4 at `δ = 100`) falls in the
+outer half of the end centroid once the stream is long. There the read is a
+line to the smallest or largest row seen, not the level, so such a level is
+refused at the call, naming the compression that resolves it
+(`π / asin(√(2p))`, 223 for 0.0001). The merge's limit `k⁻¹(k(q) +
 1)` is taken through the sine addition formula with `sin` and `cos` of `2π/δ`
 summed from their series, so no math library's last bit decides a merge and
 the digest is the same bits on every platform.
 
 **The tail's mean comes from the digest's own centroids.** A level below
-0.5 reads the lower tail, `E[X | X ≤ q]`, and one above it the upper,
-`E[X | X ≥ q]`; 0.5 itself has no tail of its own and is refused by name.
+0.5 reads the lower tail, `E[X | X ≤ q]`, and one at or above it the upper,
+`E[X | X ≥ q]`. The median's tail is the upper by that convention, and its
+quantile is the best identified level there is.
 The tail holds the mass `m = p W_t` from the smallest mean, or
 `m = (1 − p) W_t` from the largest. Each centroid wholly inside counts at its
-mean, and the one the level falls in is split, counted at only the weight
-the tail still needs:
+mean, and the one the level falls in is split. It is counted at only the
+weight the tail still needs, and at no further in than the quantile, since
+`E[X | X ≤ q] ≤ q` for every distribution (`max` for the upper tail):
 
 ```text
-es_p,t = (Σ_{i<j} m_i c_i + (m − M_{j−1}) c_j) / m
+es_p,t = (Σ_{i<j} m_i c_i + (m − M_{j−1}) min(c_j, q_p,t)) / m
 ```
 
 The values keep their sign (a loss is not negated), and it is null where
@@ -5500,7 +5592,7 @@ row, where the digest can read only the extreme. Such a level is null and
 `withheld_reason` is `level_beyond_sample`, while
 
 ```text
-p (n_t + 1) < 1   or   (1 − p) (n_t + 1) < 1
+p (n_t + 1) < 1   or   p (n_t + 1) > n_t
 ```
 
 Levels of 0.25 and 0.75 are reported from the fourth row, 0.05 and 0.95
@@ -5570,8 +5662,8 @@ W_t    ← W_t + w,   S_t ← S_t + w²
 ```
 
 The tail is the lower one below a level of 0.5, `m = p W_t` from the
-smallest value, and the upper one above it, `m = (1 − p) W_t` from the
-largest; 0.5 itself is refused by name. The bucket the tail ends in counts
+smallest value, and the upper one at or above it, `m = (1 − p) W_t` from
+the largest. The median's tail is the upper by that convention. The bucket the tail ends in counts
 only the weight the tail still needs, so the tail's mean is within `α` times
 the tail's mean magnitude of the exact one, and the quantile within `α` of
 the exact quantile (numpy's `inverted_cdf` over the rows). The logarithm and
@@ -5580,8 +5672,13 @@ bucket is the same on every platform.
 
 **A window takes a row out exactly.** A ring keeps each row's weight and, per
 target, its bucket; a row leaving takes its weight out of its bucket, and a
-bucket whose rows have all left is removed, so the sketch is the one the
-window's rows alone build. A clock window's rows leave at the first row at
+bucket whose rows have all left is removed. So the sketch is the one the
+window's rows alone build, within the rounding of each add and subtract
+since a bucket was last empty. Where a row leaving outweighs what stays of a
+sum by `2^20`, the window's sums are taken again from its ring, so one heavy
+row cannot take the other rows' last bits with it. A row window too short
+to identify a level ever is refused at the call (`N ≥ 19` for 0.05). A
+clock window's rows leave at the first row at
 or after the one they age out on, before that row's read; `closed` decides
 whether a row exactly `window_size` old stays. Under a window, `weight_sum`
 is the weight of the rows the row reads.
@@ -5598,11 +5695,12 @@ removed. The factor is the platform's, so a decayed sketch agrees across
 platforms within its last bits.
 
 **A level is withheld until its rows identify it**, by `tdigest`'s rule:
-null while `p (n_t + 1) < 1` or `(1 − p)(n_t + 1) < 1`, `n_t` Kish's
+null while `p (n_t + 1) < 1` or `p (n_t + 1) > n_t`, `n_t` Kish's
 effective size of the rows, with `withheld_reason` `level_beyond_sample`.
 
-**State.** Each store keeps its live buckets alone, 12 bytes each (16 under
-a window, with a row count): at most the data's log-range over `ln γ`,
+**State.** Each store keeps its live buckets alone. A bucket holds 20
+bytes with the representative a read takes, 24 under a window, with a row
+count. The buckets are at most the data's log-range over `ln γ`,
 about 1,470 a store for values spanning `1e-5` to `1e5` at the default `α`,
 whatever the stream's length. A row window adds `window_rows (8 + 4m)` bytes
 for `m` targets, checked at the call; the buckets and a clock window's rows
@@ -5667,9 +5765,10 @@ When `"mi"` or `"mi_mm"` is active, bin edges can be fixed upfront with
 `bin_edges` and `target_bin_edges` so MI is ready from the first row.
 Otherwise, edges are learned once from the initial warm-up sample under
 `bin_rule="quantile"` (the default) or `"fixed"`. The warm-up takes `bin_warm_rows` positive-weight rows or `bin_warm_span` clock
-units. By default `bin_warm_rows` is `max(ceil(62.5 * max(B_x, B_y)), 5 * B_x * B_y)`,
-bounding 1D quantile-edge relative error while averaging at least 5 rows per 2D
-cell, shrunk to `window_rows` under `window_rows` and capped to fit
+units. By default `bin_warm_rows` is `max(ceil(125 * max(B_x, B_y)² / 32), 5 * B_x * B_y)`.
+That puts every 1D quantile edge's rank standard error within a quarter of a bin
+(`sqrt(q (1 − q) / n)`, largest at the median) and averages at least 5 rows
+per 2D cell. It is shrunk to `window_rows` under `window_rows` and capped to fit
 `max_state_bytes`. While edges are
 warming up, MI fields are null with `withheld_reason = "below_warm_rows"`; once
 the warm-up completes, every buffered row is replayed into the joint tables
@@ -6244,7 +6343,7 @@ print(f"classed right, out-of-sample: {(scored['class'] == scored['kind']).mean(
 ```
 
 ```text
-classed right, out-of-sample: 0.991
+classed right, out-of-sample: 0.994
 ```
 
 #### Notes
@@ -7221,9 +7320,9 @@ is refused when it is built.
 
 Models that recommend an action from context features or score how anomalous
 each row is relative to recent history. Stochastic policies and randomized
-trees draw from a counter-based Philox4x64-10 stream keyed by `(seed, group)`
-and counter-indexed by spec name and learned-row count, so outputs are
-bit-exact across operating systems, chunkings, and save/resume boundaries.
+trees draw from a counter-based Philox4x64-10 stream keyed by `(seed, group)`,
+so the same rows give the same draws under any chunking and across a save and
+resume, and every draw is the same on every operating system.
 
 ### `bandit` — linear contextual bandits
 
@@ -7238,35 +7337,58 @@ scored without modifying any arm's fit.
 
 #### Update rule
 
-Each arm `a` maintains an upper-triangular square-root QR factor `R_a` and
-transformed right-hand side `u_a` such that `R_aᵀ R_a = A_a` and
-`R_aᵀ u_a = b_a`, initialized to `R_a = √ridge · I` and `u_a = 0`. With
-`z = [1, x]` (or `x` when `fit_intercept=False`) and decay `λ`:
+Each arm `a` keeps the information its rows gave, decayed, apart from its
+ridge prior, which never decays (discounted LinUCB, Russac, Vernade and
+Cappé 2019). With `z = [1, x]` (or `x` when `fit_intercept=False`), decay
+`λ`, and `g_a` the decay since the arm was last logged:
 
 ```text
-theta_a = R_a⁻¹ u_a
-width_a = ‖R_a⁻ᵀ z‖₂
-LinUCB:      score_a = zᵀ theta_a + alpha · width_a
-LinTS:       score_a = zᵀ (theta_a + alpha · R_a⁻¹ eps_a),   eps_a ~ N(0, I)
+A_a = ridge · I + g_a · D_a,     theta_a = A_a⁻¹ (g_a · d_a)
+width_a = √(zᵀ A_a⁻¹ z)                      at most ‖z‖ / √ridge
+LinUCB:          score_a = zᵀ theta_a + alpha · width_a
+LinTS:           score_a = zᵀ theta~_a,   theta~_a ~ N(theta_a, alpha² · A_a⁻¹)
 epsilon_greedy:  score_a = zᵀ theta_a
 ```
 
-On a learned row with weight `w > 0` and logged `(arm, reward) = (a*, r)`:
+A row is read at `g_a` decayed over its own step, so a clock gap widens
+that row's exploration. Then, on every row, `g_a ← λ · g_a` for every arm;
+on a row of weight `w > 0` with logged `(arm, reward) = (a*, r)`:
 
 ```text
-R_a ← √λ · R_a,   u_a ← √λ · u_a                     for every arm a
-[R_a*; u_a*] ← qr_givens([R_a*; √w · zᵀ], [u_a*; √w · r])
+D_a* ← g_a* · D_a* + w · z zᵀ,   d_a* ← g_a* · d_a* + w · r · z,   g_a* ← 1
 weight_sum ← λ · weight_sum + w
 ```
 
 #### Notes
 
-**Square-root QR form.** Keeping `R_a` directly guarantees positive
-definiteness under decay without forming or inverting `A_a` explicitly, and
-computes both the LinUCB confidence width `‖R_a⁻ᵀ z‖₂` and the LinTS
-posterior draw `alpha · R_a⁻¹ eps_a` in `O(d²)` time per arm. Because
-`R_a = √ridge · I` sits on the sum scale, multiplying every row weight by a
-constant moves the fit against `ridge`, as in `rls`.
+**Forgetting returns an arm to its prior.** An arm that stops being logged
+loses its data at the decay's pace and reads, in the limit, as a fresh arm:
+mean 0 and width `‖z‖ / √ridge`. Had the prior decayed with the data, the
+width of an arm not logged would double every two half-lives without bound,
+recommend that arm on every row, and in the end overflow. Each arm is read
+through the Cholesky factor of `A_a` at the row's `g_a`. The factor is read
+afresh from `D_a`, `d_a` and `g_a` alone, so a loaded model reads the same
+bits as one that ran on, and is kept while the arm's `g_a` does not move. A
+row costs `O(d³)` an arm under a decay and `O(d²)` an arm without one. A computed
+width past `‖z‖ / √ridge` is rounding, which a factor conditioned near the
+doubles' limit can reach, and reads that bound. Because `ridge` sits on the
+sum scale, multiplying every row weight by a constant moves the fit against
+`ridge`, as in `rls`.
+
+**Draws per decision.** `"lints"` and `"epsilon_greedy"` draw at the count
+of rows of positive weight stepped before the row. A row only scored adds
+the rows of positive weight scored ahead of it that the model has not
+learned yet: a `predict` call's earlier rows, the rows an `embargo` holds. So every decision draws afresh and `p_arm` is that row's own
+probability; a zero-weight row shares the next row's draws.
+
+**Weights.** `weight_sum` is the decayed weight of every row of positive
+weight; `min_weight` is checked against the decayed weight of the rows that
+taught an arm, since rows with no reward teach nothing.
+
+**Platforms.** The draws, the factor and every read use IEEE
+arithmetic and `sqrt` alone, so a bandit with no decay gives the same bits
+on every platform. Under decay the factor `λ` comes from the platform's
+math library, and the outputs agree across platforms to its last bits.
 
 **Outputs.** Writes `arm` (an `Enum` of `arms`), `score`, one `score_<arm>`
 per arm in `arms` order, `p_arm` (under `policy="epsilon_greedy"` only),
@@ -7275,7 +7397,10 @@ arm in `arms` order, `[intercept] + features`, indexed by `(arm, term)` in
 `rp.spec.coef_index`).
 
 **State budget.** `max_state_bytes` defaults to 256 KiB (ceiling 64 MiB) and
-is checked eagerly when the spec is built.
+is checked eagerly when the spec is built, against the bytes a group holds.
+Per arm those are `D_a`'s upper triangle, `d_a` and `g_a`, and the factor
+read from them: its upper triangle, `R⁻ᵀ g_a d_a` and the `g_a` it was read
+at.
 
 ### `half_space_trees` — streaming Half-Space Trees anomaly detection
 
@@ -7289,7 +7414,7 @@ feature workspace `limits` (defaulting unspecified features to `(0.0, 1.0)`).
 #### Update rule
 
 Each node keeps a reference-window mass `r` and a latest-window mass `l`. On
-each row `x`, each tree `t` descends to the first node with `r <= 0.1 · r_root`
+each row `x`, each tree `t` descends to the first node with `r < 0.1 · r_root`
 or depth `height`, contributing `r · 2^depth` to the raw mass score:
 
 ```text
@@ -7338,9 +7463,9 @@ CoDisp_t(x) = max_{u on path from x to root}  mass(sibling(u)) / mass(u)
 score(x)    = (1 / n_trees) · sum_t CoDisp_t(x)
 ```
 
-On a row of weight `1`, each tree then evicts its oldest point if it already
-holds `tree_size` points and inserts `x` using counter-based Philox cut
-draws.
+On a row of weight `1`, each tree then inserts `x` using counter-based
+Philox cut draws, and evicts its oldest point once it holds more than
+`tree_size`.
 
 #### Notes
 

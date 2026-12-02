@@ -34,10 +34,17 @@ fn a_kind_is_one_of_the_names() {
     // DDM and EDDM need their error.
     for k in ["ddm", "eddm"] {
         let err = refused(&format!(r#", "drift_kind": "{k}""#));
-        assert!(err.contains("error_above is not set"), "{err}");
+        assert!(err.contains("nor error_above_sigma is set"), "{err}");
         passes(&format!(
             r#", "drift_kind": "{k}", "drift_options": {{"error_above": 0}}"#
         ));
+        passes(&format!(
+            r#", "drift_kind": "{k}", "drift_options": {{"error_above_sigma": 3}}"#
+        ));
+        let err = refused(&format!(
+            r#", "drift_kind": "{k}", "drift_options": {{"error_above": 1, "error_above_sigma": 3}}"#
+        ));
+        assert!(err.contains("Leave one out"), "{err}");
     }
 }
 
@@ -189,10 +196,16 @@ fn the_bytes_are_held_to_the_cap_at_the_call() {
     // Two slots of 8 * 119 + 48 = 1,000 bytes.
     assert!(two(119).is_ok());
     assert!(two(120).unwrap_err().contains("on each of 2 slots"));
-    // ADWIN at its max_width: 1,976 bytes at a million rows, 2,080 at the
-    // next level.
-    passes(r#", "drift_kind": "adwin", "drift_options": {"max_state_bytes": 1976}"#);
-    let err = refused(r#", "drift_kind": "adwin", "drift_options": {"max_state_bytes": 1975}"#);
+    // ADWIN at its max_width under river's range: 1,976 bytes at a million
+    // rows, 2,080 at the next level; its default, the window's range, keeps
+    // each bucket's extent too, 3,848 bytes.
+    passes(r#", "drift_kind": "adwin", "drift_options": {"range": 1, "max_state_bytes": 1976}"#);
+    let err = refused(
+        r#", "drift_kind": "adwin", "drift_options": {"range": 1, "max_state_bytes": 1975}"#,
+    );
+    assert!(err.contains("Lower max_width"), "{err}");
+    passes(r#", "drift_kind": "adwin", "drift_options": {"max_state_bytes": 3848}"#);
+    let err = refused(r#", "drift_kind": "adwin", "drift_options": {"max_state_bytes": 3847}"#);
     assert!(err.contains("Lower max_width"), "{err}");
 }
 
@@ -277,7 +290,8 @@ fn each_kind_builds_its_detector() {
         built(r#", "drift_kind": "ddm", "drift_options": {"error_above": 2}"#),
         DriftDetector::Ddm(rheon_core::ErrorRate {
             error_above: 2.0,
-            detector: rheon_core::Ddm::new(30, 3.0)
+            detector: rheon_core::Ddm::new(30, 3.0),
+            in_sigma: false,
         })
     );
     assert_eq!(
@@ -286,7 +300,8 @@ fn each_kind_builds_its_detector() {
         ),
         DriftDetector::Ddm(rheon_core::ErrorRate {
             error_above: 2.0,
-            detector: rheon_core::Ddm::new(5, 2.0)
+            detector: rheon_core::Ddm::new(5, 2.0),
+            in_sigma: false,
         })
     );
     assert_eq!(
@@ -295,14 +310,24 @@ fn each_kind_builds_its_detector() {
         ),
         DriftDetector::Eddm(rheon_core::ErrorRate {
             error_above: 2.0,
-            detector: rheon_core::Eddm::new(4, 0.8)
+            detector: rheon_core::Eddm::new(4, 0.8),
+            in_sigma: false,
         })
     );
     assert_eq!(
         built(r#", "drift_kind": "eddm", "drift_options": {"error_above": 2}"#),
         DriftDetector::Eddm(rheon_core::ErrorRate {
             error_above: 2.0,
-            detector: rheon_core::Eddm::new(30, 0.9)
+            detector: rheon_core::Eddm::new(30, 0.9),
+            in_sigma: false,
+        })
+    );
+    assert_eq!(
+        built(r#", "drift_kind": "ddm", "drift_options": {"error_above_sigma": 3}"#),
+        DriftDetector::Ddm(rheon_core::ErrorRate {
+            error_above: 3.0,
+            detector: rheon_core::Ddm::new(30, 3.0),
+            in_sigma: true,
         })
     );
     // A spec without the switch keeps none.
@@ -372,7 +397,12 @@ fn range_builds_adwins_range() {
             ..Default::default()
         }))
     };
-    assert_eq!(built(""), with(rheon_core::AdwinRange::Fixed(1.0)));
+    // The window's range by default (review 584 M18-7); river's 1 by name.
+    assert_eq!(built(""), with(rheon_core::AdwinRange::Window));
+    assert_eq!(
+        built(r#""range": 1"#),
+        with(rheon_core::AdwinRange::Fixed(1.0))
+    );
     assert_eq!(
         built(r#""range": 2.5"#),
         with(rheon_core::AdwinRange::Fixed(2.5))
@@ -383,7 +413,8 @@ fn range_builds_adwins_range() {
     );
     let err = refused(r#", "drift_kind": "kswin", "drift_options": {"range": 2}"#);
     assert!(err.contains("range"), "{err}");
-    let plain = spec(r#", "drift_kind": "adwin""#).drift_slot_bytes();
+    let plain =
+        spec(r#", "drift_kind": "adwin", "drift_options": {"range": 1}"#).drift_slot_bytes();
     let window =
         spec(r#", "drift_kind": "adwin", "drift_options": {"range": "window"}"#).drift_slot_bytes();
     assert!(

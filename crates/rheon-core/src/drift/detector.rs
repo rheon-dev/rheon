@@ -7,7 +7,7 @@
 //! | CUSUM | `r / σ`, over the clock | `C⁺` or `C⁻` past `h` |
 //! | ADWIN | `\|r\|` | a cut of its window |
 //! | KSWIN | `\|r\|` | its two samples' KS test |
-//! | DDM, EDDM | `\|r\| > error_above`, an error or not | the error rate's rise |
+//! | DDM, EDDM | `\|r\| > error_above`, or `\|r\| / σ` past it, an error or not | the error rate's rise |
 //!
 //! `r` is the row's out-of-sample residual and `σ` the slot's error scale
 //! before the row. The two read on the clock need the scale, and a row
@@ -15,8 +15,10 @@
 //! the error's size as it is. KSWIN's test compares ranks, so its flags are
 //! the same in any unit; ADWIN's bound takes the values' range `R`, river's
 //! 1 by default, so its flags are not, unless `R` is the window's own range
-//! ([`crate::AdwinRange::Window`]); DDM and EDDM count errors, and what counts as
-//! one is the caller's `error_above`, in the target's units. ADWIN, KSWIN, DDM
+//! ([`crate::AdwinRange::Window`], the default); DDM and EDDM count errors,
+//! and what counts as one is the caller's `error_above`, in the target's
+//! units, or in multiples of `σ` (`in_sigma`), the same in any unit, a row
+//! without a scale unread. ADWIN, KSWIN, DDM
 //! and EDDM count rows, not clock: their statistics are defined on a number of
 //! observations (ADWIN's bound on its parts' rows, KSWIN's exact null on two
 //! samples of `r`, DDM's binomial deviation), which a span of clock does not
@@ -32,11 +34,29 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::{Adwin, Cusum, Ddm, Eddm, Kswin, PageHinkley};
 
 /// A detector that counts errors, and what counts as one: a residual whose
-/// size is past `error_above`.
+/// size is past `error_above`, in the target's units, or with `in_sigma` a
+/// residual whose ratio to the slot's scale is past it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ErrorRate<T> {
     pub error_above: f64,
     pub detector: T,
+    /// `error_above` is a multiple of the slot's scale `σ`: one number then
+    /// means the same thing for every target and group of a bank, whatever
+    /// their units. Written only when set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_sigma: bool,
+}
+
+impl<T> ErrorRate<T> {
+    /// Whether residual `r` against scale `scale` is an error: `None` where
+    /// the error is in multiples of `σ` and there is no scale to read it by.
+    fn error(&self, r: f64, scale: f64) -> Option<bool> {
+        if !self.in_sigma {
+            return Some(r.abs() > self.error_above);
+        }
+        (scale.is_finite() && scale > 0.0)
+            .then(|| (r.abs() / scale).clamp(0.0, f64::MAX) > self.error_above)
+    }
 }
 
 /// One slot's drift detector, of any kind.
@@ -79,8 +99,8 @@ impl DriftDetector {
             Self::Cusum(c) => scaled && c.update(ratio(r), d),
             Self::Adwin(a) => a.update(r.abs()),
             Self::Kswin(k) => k.update(r.abs()),
-            Self::Ddm(e) => e.detector.update(r.abs() > e.error_above),
-            Self::Eddm(e) => e.detector.update(r.abs() > e.error_above),
+            Self::Ddm(e) => e.error(r, scale).is_some_and(|x| e.detector.update(x)),
+            Self::Eddm(e) => e.error(r, scale).is_some_and(|x| e.detector.update(x)),
         }
     }
 
@@ -185,10 +205,12 @@ mod tests {
             DriftDetector::Ddm(ErrorRate {
                 error_above: 1.0,
                 detector: Ddm::new(30, 3.0),
+                in_sigma: false,
             }),
             DriftDetector::Eddm(ErrorRate {
                 error_above: 1.0,
                 detector: Eddm::new(30, 0.9),
+                in_sigma: false,
             }),
             DriftDetector::Kswin(Kswin::new(KswinCfg::default())),
             DriftDetector::Cusum(Cusum::new(0.5, 5.0)),
@@ -306,13 +328,14 @@ mod tests {
             assert!(a.restores_as(&fresh), "{a:?}");
         }
         // Each kind after 100 rows of steady noise: every number finite
-        // (a DDM's minimum is infinite before its first).
+        // (a DDM's minimum is infinite before its first, which needs an
+        // error and a non-error seen: one row in six is past 1).
         let damaged = |kind: usize, edit: &dyn Fn(&mut serde_json::Value)| {
             let fresh = every_kind().swap_remove(kind);
             let mut fed = fresh.clone();
             let mut s = 23u64;
             for _ in 0..100 {
-                fed.update(lcg(&mut s), 1.0, 1.0, 0.99);
+                fed.update(lcg(&mut s) * 1.2, 1.0, 1.0, 0.99);
             }
             assert!(fed.restores_as(&fresh));
             let mut v = serde_json::to_value(&fed).unwrap();
@@ -586,6 +609,7 @@ mod tests {
         let mut d = DriftDetector::Ddm(ErrorRate {
             error_above: 1.0,
             detector: Ddm::new(30, 3.0),
+            in_sigma: false,
         });
         d.update(-1.0, 1.0, 1.0, 1.0);
         d.update(1.0 + 1e-12, 1.0, 1.0, 1.0);
@@ -596,6 +620,7 @@ mod tests {
         let mut e = DriftDetector::Eddm(ErrorRate {
             error_above: 1.0,
             detector: Eddm::new(30, 0.9),
+            in_sigma: false,
         });
         e.update(1.0, 1.0, 1.0, 1.0);
         e.update(-2.0, 1.0, 1.0, 1.0);
@@ -603,5 +628,22 @@ mod tests {
             unreachable!()
         };
         assert_eq!(e.detector.distances().0, 2.0, "the first error is row 2");
+        // In multiples of the scale (review 584 M18-12): the same residuals
+        // at any scale count the same errors, and a row with no scale is
+        // unread.
+        for scale in [1e-3, 1.0, 1e3] {
+            let mut d = DriftDetector::Ddm(ErrorRate {
+                error_above: 2.0,
+                detector: Ddm::new(30, 3.0),
+                in_sigma: true,
+            });
+            d.update(-2.0 * scale, scale, 1.0, 1.0);
+            d.update(2.5 * scale, scale, 1.0, 1.0);
+            d.update(9.0, f64::NAN, 1.0, 1.0);
+            let DriftDetector::Ddm(d) = d else {
+                unreachable!()
+            };
+            assert_eq!((d.detector.n(), d.detector.p()), (2.0, 0.5), "{scale}");
+        }
     }
 }

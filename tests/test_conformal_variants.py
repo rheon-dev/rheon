@@ -318,6 +318,29 @@ class TestStandaloneConformalP:
         )
         np.testing.assert_allclose(p_got[rest], p_crepes, rtol=0.0, atol=1e-13)
 
+    def test_the_p_value_is_free_of_the_weights_scale(self):
+        """Every weight times ``2^k`` leaves ``conformal_p`` to the bit: the
+        test row enters at its own weight (review 584 M18-1; at ``+ 1`` the
+        field never read below a third at weights of 0.01)."""
+        df = _gauss_frame(150, seed=31, weighted=True)
+        outs = []
+        for k in (-7, 0, 6):
+            spec = rp.spec.ewridge(
+                "m",
+                targets=["y"],
+                features=["x0", "x1"],
+                half_life=40.0,
+                weight="w",
+                min_weight=0.0,
+                emit_conformal_p=True,
+                conformal_p_window_rows=500,
+            )
+            frame = df.with_columns(pl.col("w") * 2.0**k)
+            out = rp.ModelBank([spec]).fit_predict(frame)["m"].struct.unnest()
+            outs.append(out["conformal_p_y"])
+        assert outs[0].equals(outs[1], null_equal=True)
+        assert outs[2].equals(outs[1], null_equal=True)
+
     def test_row_window_evicts_old_entries(self):
         df = _gauss_frame(120, seed=37)
         win = 15
@@ -731,7 +754,9 @@ def test_fifty_seeds_conformal_variants_vs_crepes_and_mapie():
 def test_default_conformal_p_window_scales_with_row_clock_half_life():
     """On a row clock with finite half_life h, default conformal_p_window_rows
     scales to ceil(10 * h) (floored at 10, capped by max_state_bytes); under
-    infinite half_life or an explicit clock it stays 1,000."""
+    infinite half_life it stays 1,000; on a clock column with a finite
+    half-life the default is a clock window of ten half-lives, so no row
+    count is resolved (review 584 M18-9)."""
     import json
 
     from rheon import _rheon as _native
@@ -747,7 +772,8 @@ def test_default_conformal_p_window_scales_with_row_clock_half_life():
     assert resolved_win(half_life=0.5) == 10
     assert resolved_win(half_life=100_000.0) == (262_144 - 64) // 24
     assert resolved_win(half_life=math.inf) == 1000
-    assert resolved_win(half_life=25.0, clock="t", gap_cap=10.0) == 1000
+    assert resolved_win(half_life=25.0, clock="t", gap_cap=10.0) is None
+    assert resolved_win(half_life=math.inf, clock="t", gap_cap=10.0) == 1000
     assert resolved_win(half_life=25.0, conformal_p_window_rows=77) == 77
 
     # End-to-end: row-clock half_life=2.0 matches explicit conformal_p_window_rows=20 to the bit.

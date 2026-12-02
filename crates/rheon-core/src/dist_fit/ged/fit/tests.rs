@@ -23,12 +23,12 @@ fn fit_rows(rows: &[f64], floc: Option<f64>) -> GedFit {
     for &v in rows {
         let x = v - shift;
         let w_before = f.n_eff();
-        g.count(1.0);
+        g.count(w_before, 1.0);
         f.update_one(x, 1.0, 1.0);
         if g.started() {
             g.learn(v, 1.0, w_before, floc.is_some());
         } else {
-            g.try_start(&f, floc);
+            g.try_start(v, 1.0, usize::MAX, floc);
         }
     }
     g
@@ -136,24 +136,33 @@ fn a_grid_sample_of_a_heavy_ged_is_recovered() {
 }
 
 #[test]
-fn the_start_is_the_normal_at_the_row_its_scale_is_pinned() {
-    // The start waits on the scale's standard error, a precision: on a few
-    // rows it does not fire, and when it does its shape is the normal's.
+fn the_start_is_the_maximum_at_the_row_its_scale_is_pinned() {
+    // The start waits on the scale's standard error at the buffer's maximum,
+    // a precision: on a few rows it does not fire, and when it does it is a
+    // stationary point of every row learned, its shape free.
     let rows = grid_sample(2_000, 1.0, 2.0, 1.2);
-    let mut f = EwDiag::new(1);
     let mut g = GedFit::new();
     let mut started_at = None;
     for (i, &v) in rows.iter().enumerate() {
-        g.count(1.0);
-        f.update_one(v, 1.0, 1.0);
-        if !g.started() && g.try_start(&f, None) {
+        g.count(i as f64, 1.0);
+        if !g.started() && g.try_start(v, 1.0, usize::MAX, None) {
             started_at = Some(i + 1);
             break;
         }
     }
     let row = started_at.expect("the start fires on this sample");
     assert!(row > 2, "the start fired on row {row}");
-    assert_eq!(g.params().unwrap().2, NU_START);
+    let th = g.fit.as_ref().unwrap().theta;
+    let mut grad = [0.0; 3];
+    for &y in &rows[..row] {
+        let (_, sc) = eval(y, &th).unwrap();
+        for k in 0..3 {
+            grad[k] += sc[k];
+        }
+    }
+    let x = solve(&full(&info_at(row as f64, &th)), &grad, [true; 3]).unwrap();
+    assert!(dot(&grad, &x) < 1e-6, "{}", dot(&grad, &x));
+    assert_ne!(th[2], NU_START, "the shape is the rows', not the normal's");
 }
 
 #[test]
@@ -200,7 +209,7 @@ fn a_fit_that_moves_far_from_its_anchor_re_anchors_and_zeroes_the_trusted_sums()
     assert!(before.w_t > 0.0 || before.anchor != before.theta);
     // A heavy row far in the tail moves the fit beyond the trust radius.
     let w_before = g.fit.as_ref().unwrap().w_t;
-    g.count(1.0);
+    g.count(rows.len() as f64, 1.0);
     g.learn(1.0 + 200.0, 1e3, w_before + 1.0, false);
     let after = g.fit.unwrap();
     assert_eq!(after.anchor, after.theta, "the anchor moved to the fit");
@@ -289,7 +298,7 @@ fn a_row_learned_onto_its_cusp_adds_the_first_order_conditions_location_score() 
     assert!(before.theta[2] < 1.0, "shape {}", before.theta[2]);
     let s = libm::exp(before.theta[1]);
     let y = before.theta[0] + 1e-3 * s;
-    g.count(1.0);
+    g.count(rows.len() as f64, 1.0);
     g.learn(y, 1.0, rows.len() as f64, false);
     let after = g.fit.clone().unwrap();
     let z = (y - after.theta[0]) / libm::exp(after.theta[1]);
@@ -307,7 +316,7 @@ fn a_row_learned_onto_its_cusp_adds_the_first_order_conditions_location_score() 
     let before = g.fit.clone().unwrap();
     let y = before.theta[0] + 2.0 * s;
     let w_before = rows.len() as f64;
-    g.count(1.0);
+    g.count(w_before, 1.0);
     g.learn(y, 1.0, w_before, false);
     let after = g.fit.clone().unwrap();
     let z = (y - after.theta[0]) / libm::exp(after.theta[1]);
@@ -319,4 +328,31 @@ fn a_row_learned_onto_its_cusp_adds_the_first_order_conditions_location_score() 
         (pull - own).abs() <= 1e-9 * own.abs(),
         "prior's pull {pull} vs the row's score {own}"
     );
+}
+
+/// The shape's Wald test of `ν = 2` from each side of its threshold,
+/// 3.8415, the statistic `(ν − 2)² / ([I⁻¹]_νν κ)` set by the Kish ratio,
+/// `[I⁻¹]_νν` by `crate::oracle`'s LU; the fit converged (no trusted score,
+/// all of the weight trusted).
+#[test]
+fn the_shapes_wald_test_is_judged_from_both_sides() {
+    let theta = [0.0, 0.2, 1.4];
+    let i = full(&info_at(1.0, &theta));
+    let flat: Vec<f64> = i.iter().flatten().copied().collect();
+    let inv = crate::oracle::solve(&flat, &[0.0, 0.0, 1.0])[2];
+    let mut g = GedFit::new();
+    g.fit = Some(GedState {
+        theta,
+        anchor: theta,
+        g_t: [0.0; 3],
+        c_t: [0.0; 6],
+        w_t: 1.0,
+    });
+    for (k, want) in [
+        (1.0 - 1e-9, GedStatus::Identified),
+        (1.0 + 1e-9, GedStatus::ShapeUnidentified),
+    ] {
+        g.kappa = (theta[2] - 2.0).powi(2) / (inv * WALD_95) * k;
+        assert_eq!(g.status(1.0, false), want, "{k}");
+    }
 }

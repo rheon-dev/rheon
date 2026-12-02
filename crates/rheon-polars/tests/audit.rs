@@ -521,3 +521,62 @@ fn a_clock_reset_breaks_the_runs_and_steps_and_keeps_the_counts() {
         }
     }
 }
+
+/// The approximate distinct count of `x` on each row, as the bank writes it.
+fn approx_x(out: &[Column]) -> Vec<Option<i64>> {
+    let f = out[0]
+        .struct_()
+        .unwrap()
+        .field_by_name("approx_n_unique_x")
+        .unwrap();
+    let a = f.i64().unwrap();
+    (0..a.len()).map(|i| a.get(i)).collect()
+}
+
+/// A clock window is over the clock column's own values, not the decayed
+/// clock every model's window ages with (review 584 M17-1): a gap past
+/// `gap_cap` empties a window it outlasts, and a numeric `session_gap`
+/// moves nothing.
+#[test]
+fn a_clock_window_is_over_the_clock_as_fed() {
+    let sp = |extra: &str| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "a", "model": {{"type": "audit", "distinct_precision": 12,
+                "distinct_window_size": 10.0}}, "targets": ["x"], "features": ["x"],
+                "clock": "t", "gap_cap": 5.0{extra}}}"#
+        ))
+        .unwrap()
+    };
+    let df = df!(
+        "t" => [0.0, 1.0, 2.0, 3.0, 1000.0, 1001.0],
+        "x" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        "s" => [0i64, 0, 0, 0, 1, 1]
+    )
+    .unwrap();
+    let mut bank = Bank::new(vec![sp("")]).unwrap();
+    let out = bank.fit_predict(&df).unwrap();
+    // Read before each row: 0, 1, 2, 3 values, then none of the four is in
+    // the ten clock units before 1000, and one value before 1001.
+    assert_eq!(
+        approx_x(&out),
+        vec![Some(0), Some(1), Some(2), Some(3), Some(0), Some(1)]
+    );
+    let cols = bank.audit(0, None, AuditTable::Columns, false).unwrap();
+    assert_eq!(count(&cols, "approx_n_unique", 0), 2);
+    // A numeric session gap changes none of its rows (it moves the decayed
+    // clock, which the audit's window does not read).
+    let mut sess = Bank::new(vec![sp(r#", "session": "s", "session_gap": 1.0"#)]).unwrap();
+    assert_eq!(approx_x(&sess.fit_predict(&df).unwrap()), approx_x(&out));
+    // A reset whose clock went on forward keeps the window.
+    let mut reset = Bank::new(vec![sp(r#", "session": "s", "session_gap": "reset""#)]).unwrap();
+    let near = df!(
+        "t" => [0.0, 1.0, 2.0, 3.0, 4.0, 5.0],
+        "x" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        "s" => [0i64, 0, 0, 0, 1, 1]
+    )
+    .unwrap();
+    assert_eq!(
+        approx_x(&reset.fit_predict(&near).unwrap()),
+        vec![Some(0), Some(1), Some(2), Some(3), Some(4), Some(5)]
+    );
+}

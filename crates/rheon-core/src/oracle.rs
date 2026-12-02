@@ -1471,6 +1471,57 @@ pub fn ks_equal_tail(r: usize, h: usize) -> f64 {
     p.to_f64().value()
 }
 
+/// The two-sample Kolmogorov-Smirnov two-sided tail at unequal sizes, from
+/// its definition: the share of the `C(n1 + n2, n1)` orderings of the two
+/// samples (lattice paths from `(0, 0)` to `(n1, n2)`) on which the two
+/// empirical distributions part by `h / lcm(n1, n2)` or more somewhere,
+/// `|i n2/g − j n1/g| ≥ h`, `g = gcd(n1, n2)`. The paths that stay inside
+/// are counted in integers (`u128`, exact to `n1 + n2 = 120`) and the ratio
+/// taken to 512 bits and rounded once: no double before the last step, and
+/// none of `health_ks`' probabilities of a step.
+pub fn ks_unequal_tail(n1: usize, n2: usize, h: u64) -> f64 {
+    use dashu_float::FBig;
+    assert!(
+        n1 + n2 <= 120,
+        "C(n1 + n2, n1) is exact in u128 only to 120"
+    );
+    let g = {
+        let (mut a, mut b) = (n1 as u64, n2 as u64);
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    };
+    let (a, b) = (n2 as u64 / g, n1 as u64 / g);
+    let inside = |i: usize, j: usize| (i as u64 * a).abs_diff(j as u64 * b) < h;
+    let mut count = vec![vec![0u128; n2 + 1]; n1 + 1];
+    for i in 0..=n1 {
+        for j in 0..=n2 {
+            if !inside(i, j) {
+                continue;
+            }
+            count[i][j] = if i == 0 && j == 0 {
+                1
+            } else {
+                (if i > 0 { count[i - 1][j] } else { 0 })
+                    + (if j > 0 { count[i][j - 1] } else { 0 })
+            };
+        }
+    }
+    let total = {
+        let mut c = 1u128;
+        for k in 0..n1 as u128 {
+            c = c * ((n1 + n2) as u128 - k) / (k + 1);
+        }
+        c
+    };
+    type Near = FBig<dashu_float::round::mode::HalfEven>;
+    let precise = |x: u128| Near::from(x).with_precision(512).value();
+    (precise(total - count[n1][n2]) / precise(total))
+        .to_f64()
+        .value()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

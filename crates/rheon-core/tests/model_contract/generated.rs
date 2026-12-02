@@ -462,6 +462,9 @@ mod generated {
                 same_slice(u, v)
             }
             (Some(Extra::Krls { n_atoms: u }), Some(Extra::Krls { n_atoms: v })) => same(u, v),
+            (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v })) => {
+                same_slice(u, v)
+            }
             _ => false,
         };
         a.pred.len() == b.pred.len()
@@ -1631,7 +1634,7 @@ mod generated {
         /// `dist_fit`: a normal, a t, a skewed t, a GED, a Johnson SU and a normal inverse Gaussian (fitted and fixed location) per target, on a stream of
         /// one target's values with an adversarial tail, at each split.
         #[test]
-        fn dist_fit(rows in garch_started_stream(K, 1), split in 0usize..80, mode in 0usize..4) {
+        fn dist_fit(rows in garch_started_stream(K, 1), split in 0usize..80, mode in 0usize..7) {
             contract(|| {
                 let cfg = match mode {
                     0 => dist_fit_cfg(),

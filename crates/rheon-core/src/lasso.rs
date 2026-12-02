@@ -15,7 +15,15 @@
 //! ```
 //!
 //! with `soft(v, t) = sign(v) * max(|v| - t, 0)`; `l1_ratio = 1` is pure lasso,
-//! `< 1` is elastic net. `C` is the correlation matrix of the target's Gram
+//! `< 1` is elastic net. Under `positive` the slopes are held at or above 0
+//! (scikit-learn's `positive=True`):
+//!
+//! ```text
+//! b_i   = max(rho_i - l * l1_ratio, 0) / (C_ii + l * (1 - l1_ratio))
+//! ```
+//!
+//! the constraint in standardized units being the constraint in the
+//! features' own, since each scale is positive. `C` is the correlation matrix of the target's Gram
 //! and `c` each feature's covariance with the target over the feature's
 //! standard deviation -- the target is centred but not scaled, so the
 //! threshold `l * l1_ratio` is in the target's units while the ridge part
@@ -190,40 +198,62 @@ impl Serialize for LassoCfg {
                 crate::humanfloat::f64_or_tag::serialize(&self.0, s)
             }
         }
-        let len = if self.positive {
+        // Every field named, with no `..`: a field added to the struct and
+        // not written here would leave the state with no error, so it does
+        // not compile (review 584, M7-8).
+        let LassoCfg {
+            n_features,
+            n_targets,
+            fit_intercept,
+            decay,
+            lasso_path,
+            l1_ratio,
+            select_half_life,
+            min_weight,
+            target_min_weight,
+            solve_every,
+            max_rows_between_solves,
+            solve_share,
+            max_iter,
+            tol,
+            target_gaps,
+            min_weight_holds_learning,
+            window,
+            window_every,
+            max_rows_between_snapshots,
+            positive,
+        } = self;
+        let len = if *positive {
             20
-        } else if self.max_rows_between_snapshots.is_some() {
+        } else if max_rows_between_snapshots.is_some() {
             19
         } else {
             18
         };
         let mut st = serializer.serialize_struct("LassoCfg", len)?;
-        st.serialize_field("n_features", &self.n_features)?;
-        st.serialize_field("n_targets", &self.n_targets)?;
-        st.serialize_field("fit_intercept", &self.fit_intercept)?;
-        st.serialize_field("decay", &self.decay)?;
-        st.serialize_field("lasso_path", &self.lasso_path)?;
-        st.serialize_field("l1_ratio", &self.l1_ratio)?;
-        st.serialize_field("select_half_life", &self.select_half_life)?;
-        st.serialize_field("min_weight", &self.min_weight)?;
-        st.serialize_field("target_min_weight", &self.target_min_weight)?;
-        st.serialize_field("solve_every", &HumanF64(self.solve_every))?;
-        st.serialize_field("max_rows_between_solves", &self.max_rows_between_solves)?;
-        st.serialize_field("solve_share", &self.solve_share)?;
-        st.serialize_field("max_iter", &self.max_iter)?;
-        st.serialize_field("tol", &self.tol)?;
-        st.serialize_field("target_gaps", &self.target_gaps)?;
-        st.serialize_field("min_weight_holds_learning", &self.min_weight_holds_learning)?;
-        st.serialize_field("window", &self.window)?;
-        st.serialize_field("window_every", &self.window_every)?;
-        if self.positive || self.max_rows_between_snapshots.is_some() {
-            st.serialize_field(
-                "max_rows_between_snapshots",
-                &self.max_rows_between_snapshots,
-            )?;
+        st.serialize_field("n_features", n_features)?;
+        st.serialize_field("n_targets", n_targets)?;
+        st.serialize_field("fit_intercept", fit_intercept)?;
+        st.serialize_field("decay", decay)?;
+        st.serialize_field("lasso_path", lasso_path)?;
+        st.serialize_field("l1_ratio", l1_ratio)?;
+        st.serialize_field("select_half_life", select_half_life)?;
+        st.serialize_field("min_weight", min_weight)?;
+        st.serialize_field("target_min_weight", target_min_weight)?;
+        st.serialize_field("solve_every", &HumanF64(*solve_every))?;
+        st.serialize_field("max_rows_between_solves", max_rows_between_solves)?;
+        st.serialize_field("solve_share", solve_share)?;
+        st.serialize_field("max_iter", max_iter)?;
+        st.serialize_field("tol", tol)?;
+        st.serialize_field("target_gaps", target_gaps)?;
+        st.serialize_field("min_weight_holds_learning", min_weight_holds_learning)?;
+        st.serialize_field("window", window)?;
+        st.serialize_field("window_every", window_every)?;
+        if *positive || max_rows_between_snapshots.is_some() {
+            st.serialize_field("max_rows_between_snapshots", max_rows_between_snapshots)?;
         }
-        if self.positive {
-            st.serialize_field("positive", &self.positive)?;
+        if *positive {
+            st.serialize_field("positive", positive)?;
         }
         st.end()
     }
@@ -242,13 +272,17 @@ impl LassoCfg {
         self.n_features + usize::from(self.fit_intercept)
     }
 
-    /// The model's own floor: the rows of positive weight of a target the
-    /// fit must hold before its selection scores the target's predictions,
-    /// and the row count whose row solves it first -- one per coefficient,
-    /// so no error is read off a fit of fewer rows than unknowns, which
-    /// only the penalty determines. A count, so a weight's scale does not
-    /// reach it, and not `min_weight`, a gate on the output alone (task
-    /// 278, D10). Under the gate that held learning back
+    /// The model's own floor: the Kish size `W^2 / sum w^2` of a target's
+    /// Gram, inside the window under one, the fit must hold before its
+    /// selection scores the target's predictions, and the size whose row
+    /// solves it first -- one per coefficient, so no error is read off a fit
+    /// of fewer effective rows than unknowns, which only the penalty
+    /// determines. Kish's size, not a count of rows ever learned: it decays,
+    /// follows the window and sees the weights (20 features at a half-life
+    /// of 5 rows settle at 14.5, below the 21 unknowns, where a count met
+    /// the floor at row 21 and every row after; review 584, M7-6), and is
+    /// as scale-free as a count. Not `min_weight`, a gate on the output
+    /// alone (task 278, D10). Under the gate that held learning back
     /// ([`Self::min_weight_holds_learning`]) there is none: the gate stood
     /// in its place.
     pub fn floor(&self) -> u64 {
@@ -431,6 +465,19 @@ pub struct Lasso {
     /// of them. Not state.
     #[serde(skip)]
     sweep: crate::window::Kept<Support>,
+    /// The Grams' Kish sizes a row reads before and after it learns, kept
+    /// between rows so a row allocates none of them. Not state.
+    #[serde(skip)]
+    kish: crate::window::Kept<KishSizes>,
+}
+
+/// [`Lasso::kish`]: each Gram's Kish size before the row, before it learns
+/// and after it learns ([`Lasso::gram_kish_into`]).
+#[derive(Default)]
+struct KishSizes {
+    before: Vec<Option<f64>>,
+    pre: Vec<Option<f64>>,
+    now: Vec<Option<f64>>,
 }
 
 /// One Gram's statistics in correlation form (`Lasso::standardized`): the
@@ -596,6 +643,7 @@ impl Lasso {
             zbuf: vec![0.0; k_total],
             view: crate::window::Kept::default(),
             sweep: crate::window::Kept::default(),
+            kish: crate::window::Kept::default(),
             cfg,
         })
     }
@@ -636,44 +684,63 @@ impl Lasso {
         })
     }
 
-    /// Per target, the rows of positive weight the window's boundary
-    /// snapshot counted ([`crate::gaps::AccSnap::rows_of_targets`]): the
-    /// window holds the live count less these, exactly. `None` without a
-    /// window, or while it holds every row, where the live count is the
-    /// fit's.
-    fn window_boundary_rows(&self) -> Option<Vec<u64>> {
+    /// The window's boundary snapshot's rows of positive weight, per target
+    /// and over every row ([`crate::gaps::AccSnap::rows_of_targets`]): the
+    /// rows that have aged out of the window. `None` without a window, or
+    /// while it holds every row.
+    fn window_boundary_rows(&self) -> Option<(Vec<u64>, u64)> {
         let win = self.win.as_ref()?;
         let (_, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-        Some(old.acc.rows_of_targets().to_vec())
+        Some((old.acc.rows_of_targets().to_vec(), old.acc.rows()))
     }
 
-    /// Target `j`'s rows of positive weight the fit reads: every one, or
-    /// those inside the window whose boundary counted `boundary`.
-    fn rows_in_fit(&self, j: usize, boundary: Option<&[u64]>) -> u64 {
-        let old = boundary.and_then(|b| b.get(j)).copied().unwrap_or(0);
-        self.acc.cross.nj[j] - old
+    /// Target `j`'s Kish size in `kish` ([`Self::gram_kish`]): its Gram's,
+    /// 0 where the Gram holds no weight.
+    fn kish_of(&self, kish: &[Option<f64>], j: usize) -> f64 {
+        kish.get(self.acc.grams.of[j])
+            .copied()
+            .flatten()
+            .unwrap_or(0.0)
     }
 
     /// Where `min_weight` withholds the output alone
     /// ([`LassoCfg::min_weight_holds_learning`] false): whether the row just
-    /// learned brings a target's rows of positive weight inside the fit to
-    /// the model's floor ([`LassoCfg::floor`]), the row its first solve falls
-    /// on, a fresh model's among them. Its selection counts errors once that
-    /// many rows stand before a row, so the prediction it scores is read off
-    /// a solve of at least the floor's rows: this one, or one after it. A
-    /// row adds one to the count, so it reaches the floor on one row; under a
-    /// window, again after rows aged out took it below. It reads no
-    /// `min_weight` and no earlier fit: a fit the cadence solved from fewer
-    /// rows is solved again here (task 278, D10).
-    fn reaches_floor(&self, y: &[Option<f64>], weight: f64) -> bool {
+    /// learned brings a target's Gram's Kish size, inside the window under
+    /// one, from below the model's floor ([`LassoCfg::floor`]) to it, the
+    /// row its first solve falls on, a fresh model's among them: `kish` is
+    /// each Gram's as it stood just before the row was learned. Its
+    /// selection counts errors once the floor stands before a row, so the
+    /// prediction it scores is read off a solve at the floor: this one, or
+    /// one after it. Under a decay or a window the size can fall below the
+    /// floor again and reach it again. It reads no `min_weight` and no
+    /// earlier fit: a fit the cadence solved below the floor is solved
+    /// again here (task 278, D10; review 584, M7-6).
+    fn reaches_floor(
+        &self,
+        y: &[Option<f64>],
+        weight: f64,
+        kish: &[Option<f64>],
+        now: &mut Vec<Option<f64>>,
+    ) -> bool {
         if !(weight > 0.0 && weight.is_finite()) {
             return false;
         }
-        let floor = self.cfg.floor();
-        let boundary = self.window_boundary_rows();
-        y.iter()
-            .enumerate()
-            .any(|(j, yj)| yj.is_some() && self.rows_in_fit(j, boundary.as_deref()) == floor)
+        let floor = self.cfg.floor() as f64;
+        self.gram_kish_into(now);
+        let now = &*now;
+        // A target no solve has fit yet -- one that joins after the first
+        // solve, on a Gram already past the floor -- is solved on its row
+        // too, or it would wait for the cadence's next solve, null.
+        let fitted = |j: usize| {
+            self.beta
+                .as_ref()
+                .is_some_and(|b| b[j].iter().flatten().all(|v| !v.is_nan()))
+        };
+        y.iter().enumerate().any(|(j, yj)| {
+            yj.is_some()
+                && self.kish_of(now, j) >= floor
+                && (self.kish_of(kish, j) < floor || !fitted(j))
+        })
     }
 
     /// Selected lambda per target.
@@ -799,11 +866,22 @@ impl Lasso {
     /// otherwise -- `EwRidge`'s reading of the same accumulators. `None` for
     /// a Gram with no weight.
     fn gram_kish(&self) -> Vec<Option<f64>> {
-        let windowed = self.win.as_ref().and_then(|win| {
-            let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-            self.acc.window_kish(&old.acc, f)
+        let mut out = Vec::new();
+        self.gram_kish_into(&mut out);
+        out
+    }
+
+    /// [`Self::gram_kish`] written over `out`.
+    fn gram_kish_into(&self, out: &mut Vec<Option<f64>>) {
+        let windowed = self.win.as_ref().is_some_and(|win| {
+            win.snaps
+                .cut(win.clock, self.cfg.decay, 0)
+                .is_some_and(|(f, old)| self.acc.window_kish_into(&old.acc, f, out))
         });
-        windowed.unwrap_or_else(|| self.acc.grams.grams.iter().map(EwCov::n_kish).collect())
+        if !windowed {
+            out.clear();
+            out.extend(self.acc.grams.grams.iter().map(EwCov::n_kish));
+        }
     }
 
     /// The window's weights alone, as [`Self::view`] has them: what `predict`
@@ -1098,9 +1176,20 @@ impl Lasso {
         let mut unconverged = 0u64;
         let mut attempts = 0u64;
 
+        // Which Grams a window holds at its limit: those a row of has aged
+        // out of it, the boundary snapshot holding one (review 584, M7-8).
+        let boundary = view.and_then(|_| self.window_boundary_rows());
+        let pairwise = self.cfg.target_gaps == TargetGaps::Pairwise;
         // One set of statistics per Gram, for the targets that read it.
         for (g, gram) in grams.iter().enumerate() {
             let readers = self.acc.grams.readers(g);
+            let at_limit = boundary.as_ref().is_some_and(|(per, all)| {
+                if pairwise {
+                    *all > 0
+                } else {
+                    readers.iter().any(|&j| per[j] > 0)
+                }
+            });
             let (c, d, s, means) = self.standardized_in(gram, cross, &readers, CORR_BUF.take());
             // A new correlation matrix, its finiteness not yet read.
             support.reset();
@@ -1185,14 +1274,16 @@ impl Lasso {
                             gram.n_kish(),
                             // A window's Kish size is of the rows inside
                             // it, which the live Gram's scale does not
-                            // describe. The view exists only once rows have
-                            // aged out of the window, and from then on the
-                            // window holds its span's rows however long the
-                            // stream: it is at its limit, as a Gram whose
-                            // scale has run to 0 (task 526). Until then the
-                            // window holds every row and the live Gram, its
-                            // scale included, is the fit's.
-                            if view.is_some() {
+                            // describe. Once a row of this Gram has aged out
+                            // of the window, the window holds its span's
+                            // rows however long the stream: it is at its
+                            // limit, as a Gram whose scale has run to 0
+                            // (task 526). Until then the window holds every
+                            // row of it and the live Gram, its scale
+                            // included, is the fit's: a target that joins
+                            // after other rows aged out is still warming up
+                            // (review 584, M7-8).
+                            if at_limit {
                                 0.0
                             } else {
                                 self.acc.grams.grams[g].prior_scale()
@@ -1630,15 +1721,17 @@ impl OnlineModel for Lasso {
         // one: what its own `min_weight` is checked against, here as on the
         // output (hard rule 8), where the gate holds learning back.
         let own: &[f64] = weights.as_ref().map_or(&self.acc.wj, |(_, wj)| wj);
-        // Otherwise the rows of positive weight before the row, inside the
-        // window under one, checked against the floor: the window's are
-        // the live count less its boundary snapshot's, exactly.
-        let before = if holds {
-            None
+        // Otherwise each Gram's Kish size before the row, inside the window
+        // under one, checked against the floor (review 584, M7-6).
+        let mut kish = self.kish.take();
+        let sizes = kish.get();
+        if holds {
+            sizes.before.clear();
         } else {
-            self.window_boundary_rows()
-        };
-        let floor = self.cfg.floor();
+            self.gram_kish_into(&mut sizes.before);
+        }
+        let before = &sizes.before;
+        let floor = self.cfg.floor() as f64;
 
         // ---- the window moves to this row ----
         // The snapshot is every accumulator before this row, decayed to this
@@ -1666,8 +1759,8 @@ impl OnlineModel for Lasso {
         }
 
         // ---- lambda selection: EW mean squared OOS error, free from preds ----
-        // A target's errors count once the fit holds a row of it per
-        // coefficient, the model's floor, whatever `min_weight` says. Where
+        // A target's errors count once its Gram's Kish size reaches a row
+        // per coefficient, the model's floor, whatever `min_weight` says. Where
         // the gate holds learning back they count from the row where its
         // own weight reaches its own `min_weight`: a row its threshold
         // withholds from the output adds none, so its choice is the same
@@ -1678,22 +1771,33 @@ impl OnlineModel for Lasso {
             let shown = if holds {
                 own[j] >= self.cfg.min_weight_of(j)
             } else {
-                self.rows_in_fit(j, before.as_deref()) >= floor
+                self.kish_of(before, j) >= floor
             };
-            // Scored only where every path point's squared error is a
+            // Each path point is scored where its squared error is a
             // number: a prediction withheld as not finite, or an error whose
             // square overflows, would leave that point's mean error NaN or
             // infinite for good, and NaN loses every comparison below, the
-            // choice stuck where it stood (review fable2, C8).
+            // choice stuck where it stood (review fable2, C8). A point that
+            // is not keeps its mean as it was, and is out of the choice on
+            // this row; the others are scored. The row was once scored only
+            // where every point was, so one point that failed -- the least
+            // penalised, the likeliest -- stopped the selection for all
+            // (review 584, M7-8).
+            // Read again where it is needed rather than kept in a buffer: a
+            // row's selection allocates nothing.
             let row = &pred[j * np..(j + 1) * np];
-            let scored = |yj: &f64| row.iter().all(|p| ((yj - p) * (yj - p)).is_finite());
-            match y[j].filter(|yj| shown && scored(yj)) {
-                Some(yj) if weight > 0.0 => {
+            let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();
+            let scored =
+                y[j].filter(|&yj| shown && weight > 0.0 && row.iter().any(|&p| fine(yj, p)));
+            match scored {
+                Some(yj) => {
                     let w_new = aged + weight;
                     let (a, b) = (aged / w_new, weight / w_new);
                     for li in 0..np {
-                        let e = yj - pred[j * np + li];
-                        self.sel_err[j][li] = a * self.sel_err[j][li] + b * e * e;
+                        if fine(yj, pred[j * np + li]) {
+                            let e = yj - pred[j * np + li];
+                            self.sel_err[j][li] = a * self.sel_err[j][li] + b * e * e;
+                        }
                     }
                     self.sel_w[j] = w_new;
                 }
@@ -1720,13 +1824,16 @@ impl OnlineModel for Lasso {
             // window had since dropped (PLAN task 95). Without a window only
             // the common age moved, and the choice is the one it was.
             if let Some(err) = self.window_sel_err(j, y[j].is_some() && weight > 0.0) {
-                let mut best = 0usize;
-                for li in 1..np {
-                    if err[li] < err[best] {
-                        best = li;
+                let out = |li: usize| scored.is_some_and(|yj| !fine(yj, row[li]));
+                let mut best: Option<usize> = None;
+                for li in (0..np).filter(|&li| !out(li)) {
+                    if best.is_none_or(|b| err[li] < err[b]) {
+                        best = Some(li);
                     }
                 }
-                self.sel_idx[j] = best;
+                if let Some(best) = best {
+                    self.sel_idx[j] = best;
+                }
             }
         }
 
@@ -1734,9 +1841,16 @@ impl OnlineModel for Lasso {
         // Read before the row moves the target weights, where the gate holds
         // learning back; after it, from the counts it moved, otherwise.
         let mut own_first = holds && self.own_first_solve(y, lam_decay, weight);
+        if holds || weight <= 0.0 {
+            sizes.pre.clear();
+        } else {
+            self.gram_kish_into(&mut sizes.pre);
+        }
         self.acc
             .learn(&self.zbuf, y, lam_decay, weight, self.cfg.target_gaps);
-        own_first = own_first || (!holds && self.reaches_floor(y, weight));
+        own_first =
+            own_first || (!holds && self.reaches_floor(y, weight, &sizes.pre, &mut sizes.now));
+        self.kish.put(kish);
 
         // The clock since the last solve, on the row's stamp (task 180).
         self.since_solve.step(d_clock);
@@ -1772,8 +1886,8 @@ impl OnlineModel for Lasso {
             // default schedule's solves too (`since::FirstPeriod`).
             None => explicit || (first && by_share(crate::DEFAULT_SOLVE_SHARE)),
         };
-        // A target's first solve fires on the row its rows of positive
-        // weight in the fit reach the floor (`Self::reaches_floor`) -- a
+        // A target's first solve fires on the row its Gram's Kish size in
+        // the fit reaches the floor (`Self::reaches_floor`) -- a
         // fresh model's first solve, and a target that joins after it, which
         // waited for the cadence's next solve, null until then (review
         // round 4, CC1; docs/PLAN.md task 195, S9b). Where the gate holds
@@ -2313,11 +2427,12 @@ mod tests {
     /// until a solve has seen them. Unwindowed it kept the zeros `beta`
     /// starts at, and was predicted as exactly 0.0 at every path point
     /// until the next scheduled solve (review round 4, CC1). And it has a
-    /// first solve of its own, as a fresh model has: on the row its own
-    /// weight first reaches its `min_weight`, the second of its rows, row
-    /// 11, where it waited for the cadence's next solve, the row cap 25 rows
-    /// after the first solve at row 1 (docs/PLAN.md task 195, S9b). Both
-    /// target layouts.
+    /// first solve of its own, as a fresh model has: on the row its Gram's
+    /// Kish size reaches the floor, the second of its rows, row 11, under
+    /// its own rows, and its first, row 10, on a shared Gram already past
+    /// it, where it waited for the cadence's next solve, the row cap 25
+    /// rows after the first solve at row 1 (docs/PLAN.md task 195, S9b;
+    /// M7-6). Both target layouts.
     #[test]
     fn a_target_that_joins_after_the_first_solve_is_not_predicted_from_zeros() {
         use crate::OnlineModel;
@@ -2329,6 +2444,10 @@ mod tests {
             c.target_gaps = gaps;
             let mut m = Lasso::new(c).unwrap();
             let mut s = 13u64;
+            // Its own Gram's Kish size reaches the floor of 2 on its second
+            // row; a shared Gram (`Pairwise`) is past it when the target
+            // joins, so the target is solved on its first (M7-6).
+            let first = if gaps == TargetGaps::OwnRows { 11 } else { 10 };
             for i in 0..40 {
                 let x = [lcg(&mut s)];
                 let b = (i >= 10).then(|| 1.0 - 2.0 * x[0]);
@@ -2339,7 +2458,7 @@ mod tests {
                     1.0,
                 );
                 let late = &p.pred[2..];
-                if i <= 11 {
+                if i <= first {
                     assert!(
                         late.iter().all(|v| v.is_nan()),
                         "{gaps:?}, row {i}: predicted {late:?} from a fit nobody solved"
@@ -2356,12 +2475,12 @@ mod tests {
                     assert!(late.iter().all(|v| v.is_finite()), "{gaps:?}, row {i}");
                 }
                 // After the row: the target's own first solve at the end
-                // of row 11 has seen it, and none before.
+                // of row `first` has seen it, and none before.
                 if (2..=11).contains(&i) {
                     let beta = m.coefficients().expect("solved at row 1");
                     assert_eq!(
                         beta[1].iter().flatten().all(|v| v.is_nan()),
-                        i < 11,
+                        i < first,
                         "{gaps:?}, row {i}: {:?}",
                         beta[1]
                     );
@@ -2369,6 +2488,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The floor reads Kish's size of the target's Gram, not a count of
+    /// rows ever learned (review 584, M7-6): with 20 features at a half-life
+    /// of 5 rows the size settles at `(1 + λ)/(1 − λ) = 14.5`, below the 21
+    /// unknowns, so no row is ever scored, where the count met the floor at
+    /// row 21 and scored every row after; at a half-life of 50 it settles
+    /// at 144 and scores. Twenty rows of weight `1e-6` and one of 1 are
+    /// Kish's 1.0 row, not 21.
+    #[test]
+    fn the_floor_is_the_fits_kish_size() {
+        let path = vec![0.1, 0.0];
+        let run = |h: f64, n: usize, w: &dyn Fn(usize) -> f64| {
+            let mut c = cfg(20, 1, path.clone());
+            c.decay = Decay::Halflife(h);
+            c.min_weight = 0.0;
+            let mut m = Lasso::new(c).unwrap();
+            let mut s = 7u64;
+            for i in 0..n {
+                let x: Vec<f64> = (0..20).map(|_| lcg(&mut s)).collect();
+                let y = x[0] - 0.5 * x[1] + 0.1 * lcg(&mut s);
+                m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, w(i));
+            }
+            m
+        };
+        let short = run(5.0, 300, &|_| 1.0);
+        let kish = short.gram_kish()[0].unwrap();
+        assert!((kish - 14.5).abs() < 0.1, "{kish}");
+        assert_eq!(short.sel_w[0], 0.0, "scored below the floor");
+        let long = run(50.0, 300, &|_| 1.0);
+        assert!(long.sel_w[0] > 0.0, "never scored above it");
+        let light = run(f64::INFINITY, 22, &|i| if i < 20 { 1e-6 } else { 1.0 });
+        assert!(light.gram_kish()[0].unwrap() < 2.1);
+        assert_eq!(light.sel_w[0], 0.0, "21 rows of Kish's size 1 scored");
     }
 
     fn cfg(k: usize, m: usize, path: Vec<f64>) -> LassoCfg {
@@ -3017,6 +3170,39 @@ mod tests {
         assert_eq!(m.solve_failures, 0, "the young window is not a failure");
     }
 
+    /// A target that joins a window after rows have aged out of it is still
+    /// in its warm-up: its own Gram holds every row of it, so its scale is
+    /// the live Gram's, and its descent's cap hits while its Kish size grows
+    /// are not counted (review 584, M7-8). Counted against a twin in which
+    /// the target never joins, so the difference is the joining target's.
+    #[test]
+    fn a_target_that_joins_a_full_window_is_in_its_warm_up() {
+        let k = 30;
+        let run = |joins: bool| {
+            let mut c = cfg(k, 2, vec![0.01, 0.001, 0.0]);
+            c.window = Some(300.0);
+            c.max_iter = 30;
+            c.tol = 1e-10;
+            c.min_weight = 0.0;
+            let mut m = Lasso::new(c).unwrap();
+            let mut s = 13u64;
+            let mut at_join = 0;
+            for i in 0..460 {
+                let common = lcg(&mut s);
+                let x: Vec<f64> = (0..k).map(|_| 0.7 * common + lcg(&mut s)).collect();
+                let y = x[0] - 0.5 * x[1] + 0.25 * x[2] + 0.5 * lcg(&mut s);
+                let y1 = (joins && i >= 400).then(|| 0.5 * x[3] - x[4] + 0.5 * lcg(&mut s));
+                if i == 400 {
+                    at_join = m.solve_failures;
+                }
+                m.step(&x, &[Some(y), y1], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+            }
+            m.solve_failures - at_join
+        };
+        let (with, without) = (run(true), run(false));
+        assert_eq!(with, without, "the joining target's warm-up counted");
+    }
+
     /// The stopping rule is dimensionless (task 278, D3): the target scaled
     /// by `2^p`, the penalties with it, is the same fit scaled, to the bit,
     /// and `solve_failures` counts the same cap hits -- with an intercept,
@@ -3190,12 +3376,17 @@ mod tests {
                         .sum::<f64>()
                 });
                 let own: Vec<f64> = own.collect();
-                let rows_in: Vec<usize> = on
+                // Kish's size of each target's rows inside the window, at
+                // their decayed weights: the floor's reading (M7-6).
+                let kish_in: Vec<f64> = on
                     .iter()
                     .map(|rows| {
-                        rows.iter()
+                        let (w1, w2) = rows
+                            .iter()
                             .filter(|(tr, wr)| *wr > 0.0 && inside(t_prev - tr, window))
-                            .count()
+                            .map(|(tr, wr)| wr * (-((t_prev - tr) / 20.0)).exp2())
+                            .fold((0.0, 0.0), |(a, b), om| (a + om, b + om * om));
+                        if w2 > 0.0 { w1 * w1 / w2 } else { 0.0 }
                     })
                     .collect();
                 let out = m.step(&x, &y, d, w);
@@ -3218,7 +3409,7 @@ mod tests {
                         && if holds {
                             own[j] >= 2.0
                         } else {
-                            rows_in[j] >= floor
+                            kish_in[j] >= floor as f64
                         }
                     {
                         let e2 = out.pred[j * np..(j + 1) * np]
@@ -3280,8 +3471,8 @@ mod tests {
     /// (docs/PLAN.md task 217; the mutants of 2026-10-08 widened the row
     /// `window_sel_err` is told of, to a target's row at weight 0 and to a
     /// row of weight without the target, and no test told). The second
-    /// target is scored on sixty rows at a weight of `1e-300`, then absent
-    /// for 300: its selection weight sticks a few subnormal steps above 0,
+    /// target is scored on sixty rows at a weight of `1e-150`, then absent
+    /// for 1,400: its selection weight sticks a few subnormal steps above 0,
     /// and the window holds none of its rows. A row with the target at
     /// weight 0, and one without it at weight 1, fold no error of it, so the
     /// choice stands, 0.0 (the lighter penalty, which the errors favour).
@@ -3307,10 +3498,10 @@ mod tests {
                 &x,
                 &[Some(y0), Some(y1)],
                 if i == 0 { 0.0 } else { 1.0 },
-                1e-300,
+                1e-150,
             );
         }
-        for _ in 0..300 {
+        for _ in 0..1400 {
             let (x, y0, _) = row(&mut s);
             m.step(&x, &[Some(y0), None], 1.0, 1.0);
         }
@@ -4231,7 +4422,10 @@ mod tests {
             }
             assert_eq!(m.sel_w[0], 0.0);
             assert!(m.sel_err[0].iter().all(|e| *e == 0.0));
-            if i >= 2 {
+            // Two rows a clock unit apart at a half-life of 20 are Kish's
+            // 1.9996 rows, short of the floor of 2: the third row is the
+            // first scored (M7-6).
+            if i >= 3 {
                 assert!(m.sel_w[1] > 0.0, "row {i}: {:?}", m.sel_w);
             }
         }
@@ -4278,6 +4472,41 @@ mod tests {
         assert!(overflowed >= 5, "{overflowed} rows reached an overflow");
     }
 
+    /// One path point whose prediction is not a number scores none on that
+    /// row and is out of its choice, and the others are scored: the row once
+    /// went unscored for every point (review 584, M7-8).
+    #[test]
+    fn a_point_that_is_not_a_number_leaves_the_others_scored() {
+        let mut c = cfg(2, 1, vec![0.5, 0.05, 0.0]);
+        c.min_weight = 0.0;
+        c.max_rows_between_solves = u32::MAX;
+        c.solve_every = f64::INFINITY;
+        let mut m = Lasso::new(c).unwrap();
+        let mut s = 3u64;
+        let row = |s: &mut u64| {
+            let x = [lcg(s), lcg(s)];
+            (x, 1.0 + 2.0 * x[0] - x[1] + 0.05 * lcg(s))
+        };
+        for i in 0..20 {
+            let (x, y) = row(&mut s);
+            m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        assert_eq!(m.sel_idx[0], 2, "the fixture: the least penalty chosen");
+        // The least penalised point's fit poisoned: its prediction is NaN.
+        if let Some(b) = m.beta.as_mut() {
+            b[0][2][1] = f64::NAN;
+        }
+        let (before_w, before_e) = (m.sel_w[0], m.sel_err[0].clone());
+        let (x, y) = row(&mut s);
+        let st = m.step(&x, &[Some(y)], 1.0, 1.0);
+        assert!(st.pred[2].is_nan() && st.pred[0].is_finite() && st.pred[1].is_finite());
+        assert!(m.sel_w[0] > before_w, "the row was not scored");
+        assert_ne!(m.sel_err[0][0], before_e[0]);
+        assert_ne!(m.sel_err[0][1], before_e[1]);
+        assert_eq!(m.sel_err[0][2].to_bits(), before_e[2].to_bits());
+        assert_ne!(m.sel_idx[0], 2, "a point with no number chosen");
+    }
+
     #[test]
     fn cfg_validation_refuses_a_descent_of_no_sweeps() {
         let with = |max_iter: u32| {
@@ -4311,8 +4540,8 @@ mod tests {
 
     /// Under `solve_share` a solve is due once the weight learned since the
     /// last one reaches that share of `n_eff` (the row's own included), and
-    /// on the row whose rows of positive weight reach the floor of a row per
-    /// coefficient, three here (task 278, D10); only a positive, finite
+    /// on the row whose Kish size reaches the floor of a row per
+    /// coefficient, three here (task 278, D10; M7-6); only a positive, finite
     /// weight counts toward it, and a row of weight 0 never solves (task
     /// 214). Held to that rule kept beside the model, at weights that move
     /// and with a decay (`max_rows_between_solves` out of reach).
@@ -4325,7 +4554,11 @@ mod tests {
         c.max_rows_between_solves = u32::MAX;
         c.solve_share = Some(0.3);
         let mut m = Lasso::new(c).unwrap();
-        let (mut w_sum, mut since, mut rows) = (0.0f64, 0.0f64, 0);
+        let (mut w_sum, mut since) = (0.0f64, 0.0f64);
+        // Kish's size of the rows learned, `(sum w)^2 / sum w^2` at their
+        // decayed weights: the floor's reading (M7-6).
+        let (mut k1, mut k2) = (0.0f64, 0.0f64);
+        let kish = |k1: f64, k2: f64| if k2 > 0.0 { k1 * k1 / k2 } else { 0.0 };
         let (mut s, mut solves) = (109u64, 0);
         for i in 0..200 {
             let x = [lcg(&mut s), lcg(&mut s)];
@@ -4336,10 +4569,15 @@ mod tests {
             };
             let d = if i == 0 { 0.0 } else { 1.0 };
             m.step(&x, &[Some(x[0] - x[1])], d, w);
-            w_sum = 0.5f64.powf(d / 20.0) * w_sum + w;
+            let lam = 0.5f64.powf(d / 20.0);
+            w_sum = lam * w_sum + w;
             since += w;
-            rows += usize::from(w > 0.0);
-            let due = w > 0.0 && (since >= 0.3 * w_sum || rows == 3);
+            let before = kish(k1, k2);
+            if w > 0.0 {
+                (k1, k2) = (lam * k1 + w, lam * lam * k2 + w * w);
+            }
+            let reaches = before < 3.0 && kish(k1, k2) >= 3.0;
+            let due = w > 0.0 && (since >= 0.3 * w_sum || reaches);
             assert_eq!(w > 0.0 && m.rows_since_solve == 0, due, "row {i}");
             if due {
                 (since, solves) = (0.0, solves + 1);
@@ -4787,7 +5025,7 @@ mod tests {
             let mut converged_dense = false;
             for _ in 0..100 {
                 if crate::gramfit::settled(
-                    split::cd_sweep_split_plain(&c, k, &d, &s, (l1, 0.0), &mut dense),
+                    split::cd_sweep_split_plain::<false>(&c, k, &d, &s, (l1, 0.0), &mut dense),
                     limit,
                 ) {
                     converged_dense = true;
@@ -4980,7 +5218,7 @@ mod tests {
                 let mut converged_serial = false;
                 for _ in 0..100 {
                     let delta = if k >= 40 {
-                        split::cd_sweep_split_plain(&c, k, &d, &s, (l1, 0.0), &mut serial)
+                        split::cd_sweep_split_plain::<false>(&c, k, &d, &s, (l1, 0.0), &mut serial)
                     } else {
                         cd_sweep_serial(&c, k, &d, &s, l1, 0.0, &mut serial)
                     };

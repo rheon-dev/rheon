@@ -68,24 +68,26 @@ pub const CONFORMAL_P_ENTRY_BYTES: u64 = 24;
 ///
 /// On a row clock with a finite effective half-life `h`, scales to
 /// `ceil(10 * h)` (capturing `1 - 2^-10 ≈ 99.9%` of the decayed weight),
-/// floored at [`MIN_CONFORMAL_P_WINDOW_ROWS`] and capped to fit inside
-/// `per_ring_cap` (when `per_ring_cap` holds at least one entry). On an
-/// explicit clock or infinite half-life, returns
-/// [`DEFAULT_CONFORMAL_P_WINDOW_ROWS`].
+/// floored at [`MIN_CONFORMAL_P_WINDOW_ROWS`]; on an explicit clock or an
+/// infinite half-life, [`DEFAULT_CONFORMAL_P_WINDOW_ROWS`]. Either is capped
+/// to fit inside `per_ring_cap` (when `per_ring_cap` holds at least one
+/// entry), so a default is never what refuses a spec.
 pub fn default_conformal_p_window_rows(row_clock_decay: Option<Decay>, per_ring_cap: u64) -> usize {
-    let Some(decay) = row_clock_decay else {
-        return DEFAULT_CONFORMAL_P_WINDOW_ROWS;
+    let half_life = match row_clock_decay {
+        Some(Decay::Halflife(h)) if h.is_finite() && h > 0.0 => Some(h),
+        Some(Decay::Lam(l)) if l.is_finite() && l > 0.0 && l < 1.0 => Some(-1.0 / libm::log2(l)),
+        _ => None,
     };
-    let half_life = match decay {
-        Decay::Halflife(h) if h.is_finite() && h > 0.0 => h,
-        Decay::Lam(l) if l.is_finite() && l > 0.0 && l < 1.0 => -1.0 / libm::log2(l),
-        _ => return DEFAULT_CONFORMAL_P_WINDOW_ROWS,
-    };
-    let scaled = (10.0 * half_life).ceil();
-    let raw = if !scaled.is_finite() || scaled >= usize::MAX as f64 {
-        usize::MAX
-    } else {
-        (scaled as usize).max(MIN_CONFORMAL_P_WINDOW_ROWS)
+    let raw = match half_life {
+        None => DEFAULT_CONFORMAL_P_WINDOW_ROWS,
+        Some(h) => {
+            let scaled = (10.0 * h).ceil();
+            if !scaled.is_finite() || scaled >= usize::MAX as f64 {
+                usize::MAX
+            } else {
+                (scaled as usize).max(MIN_CONFORMAL_P_WINDOW_ROWS)
+            }
+        }
     };
     let avail = per_ring_cap.saturating_sub(CONFORMAL_P_FIXED_BYTES);
     let max_fit = usize::try_from(avail / CONFORMAL_P_ENTRY_BYTES).unwrap_or(usize::MAX);
@@ -100,18 +102,19 @@ pub fn default_conformal_p_window_rows_for_grid(
     row_clock_decays: Option<&[Decay]>,
     per_ring_cap: u64,
 ) -> usize {
+    let none = || default_conformal_p_window_rows(None, per_ring_cap);
     let Some(decays) = row_clock_decays else {
-        return DEFAULT_CONFORMAL_P_WINDOW_ROWS;
+        return none();
     };
     if decays.is_empty() {
-        return DEFAULT_CONFORMAL_P_WINDOW_ROWS;
+        return none();
     }
     let mut max_hl = 0.0_f64;
     for &d in decays {
         let h = match d {
             Decay::Halflife(h) if h.is_finite() && h > 0.0 => h,
             Decay::Lam(l) if l.is_finite() && l > 0.0 && l < 1.0 => -1.0 / libm::log2(l),
-            _ => return DEFAULT_CONFORMAL_P_WINDOW_ROWS,
+            _ => return none(),
         };
         if h > max_hl {
             max_hl = h;
@@ -120,7 +123,7 @@ pub fn default_conformal_p_window_rows_for_grid(
     if max_hl > 0.0 {
         default_conformal_p_window_rows(Some(Decay::Halflife(max_hl)), per_ring_cap)
     } else {
-        DEFAULT_CONFORMAL_P_WINDOW_ROWS
+        none()
     }
 }
 
@@ -552,8 +555,13 @@ pub struct ConformalPEntry {
 /// Standalone per-row conformal p-value ring for one output slot.
 ///
 /// Computes the unsmoothed out-of-sample conformal p-value
-/// `(Σ ω_i 1{a_i ≥ a_t} + 1) / (Σ ω_i + 1)` over the active window of past
-/// scaled residuals `a = |resid| / σ`, with `ω_i = w_i · decay.factor(age_i)`.
+/// `(Σ ω_i 1{a_i ≥ a_t} + w_t) / (Σ ω_i + w_t)` over the active window of past
+/// scaled residuals `a = |resid| / σ`, with `ω_i = w_i · decay.factor(age_i)`
+/// and `w_t` the test row's own weight: in weighted conformal prediction the
+/// test point enters the normalised weights with its weight (Tibshirani et al.
+/// 2019), so the p-value does not move when every weight is scaled, and at
+/// unit weights it is `(count + 1) / (n + 1)`. A row of weight 0, scored and
+/// not learned, takes the active entries' mean weight.
 ///
 /// Bounded by `max_state_bytes` through atomic [`HeldCap`]: warns once past
 /// half the cap and refuses atomically before exceeding it.
@@ -625,12 +633,26 @@ impl ConformalPRing {
             ConformalPWindow::Rows(n) => n >= 1 && self.entries.len() <= n,
             ConformalPWindow::Clock { span, .. } => span.is_finite() && span > 0.0,
         };
+        // As `ClockHac::has_shape` holds its ring: within the cap, `over`
+        // only past it, each stamp finite and the stamps in order (a NaN
+        // stamp read its age as 0 and never left a clock window).
         valid_window
             && self.window == expected.window
             && self.cap_bytes == expected.cap_bytes
+            && Self::bytes_for(self.entries.len()) <= self.cap_bytes
+            && self.over.is_none_or(|b| b > self.cap_bytes)
             && self.entries.iter().all(|e| {
-                e.score.is_finite() && e.score >= 0.0 && e.weight.is_finite() && e.weight > 0.0
+                e.score.is_finite()
+                    && e.score >= 0.0
+                    && e.weight.is_finite()
+                    && e.weight > 0.0
+                    && e.stamp.is_finite()
             })
+            && self
+                .entries
+                .iter()
+                .zip(self.entries.iter().skip(1))
+                .all(|(a, b)| b.stamp.since(a.stamp) >= 0.0)
     }
 
     /// If a row would have taken this ring past its byte cap, returns
@@ -668,6 +690,7 @@ impl ConformalPRing {
         d_clock: f64,
         stamp: Option<Stamp>,
         decay: Decay,
+        w_t: f64,
     ) -> Option<f64> {
         if !(a_t.is_finite() && a_t >= 0.0) || self.entries.is_empty() {
             return None;
@@ -676,6 +699,7 @@ impl ConformalPRing {
         let mut ge = 0.0;
         let mut total = 0.0;
         let mut active = 0usize;
+        let mut weighed = 0usize;
         for e in &self.entries {
             if self.expired(now, e.stamp) {
                 continue;
@@ -685,12 +709,24 @@ impl ConformalPRing {
             let om = e.weight * decay.factor(age);
             if om > 0.0 && om.is_finite() {
                 total += om;
+                weighed += 1;
                 if e.score >= a_t {
                     ge += om;
                 }
             }
         }
-        (active > 0).then_some((ge + 1.0) / (total + 1.0))
+        if active == 0 {
+            return None;
+        }
+        // The test row's own weight; a weightless row the entries' mean.
+        let own = if w_t > 0.0 && w_t.is_finite() {
+            w_t
+        } else if weighed > 0 {
+            total / weighed as f64
+        } else {
+            1.0
+        };
+        Some((ge + own) / (total + own))
     }
 
     /// Advance the ring's clock by `(d_clock, stamp)` and push a positive-weight
@@ -772,6 +808,108 @@ impl ConformalPRing {
 mod tests {
     use super::*;
 
+    fn slot_run(symmetric: bool, scale: f64, held: usize) -> ConformalSlot {
+        let mut c = ConformalSlot::new(&[0.8, 0.9], 0.05, symmetric).unwrap();
+        let mut s = 99u64;
+        for i in 0..400 {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let u = (s >> 11) as f64 / (1u64 << 53) as f64;
+            let resid = (u - 0.4) * 3.0;
+            let w = if i % 7 == 3 { 0.0 } else { (0.3 + u) * scale };
+            let resid = if i % 13 == 5 { f64::NAN } else { resid };
+            let (mut lo, mut hi) = (Vec::new(), Vec::new());
+            c.raw_offsets(1.0, &mut lo, &mut hi);
+            c.update_against(resid, 1.0, 0.99, w, None, Some((&lo, &hi)), held);
+        }
+        c
+    }
+
+    /// The multi-level trackers step by `w / w̄`, so scaling every weight
+    /// by a power of two leaves every offset and coverage to the bit; a
+    /// weightless or unusable row moves no offset (review 584 M18-10).
+    #[test]
+    fn a_conformal_slot_is_free_of_the_weights_scale() {
+        for symmetric in [true, false] {
+            let one = slot_run(symmetric, 1.0, 0);
+            for k in [-6, 5] {
+                let other = slot_run(symmetric, 2f64.powi(k), 0);
+                let (mut a, mut b, mut c, mut d) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                one.raw_offsets(1.0, &mut a, &mut b);
+                other.raw_offsets(1.0, &mut c, &mut d);
+                assert_eq!(a, c, "{symmetric} 2^{k}");
+                assert_eq!(b, d, "{symmetric} 2^{k}");
+                for li in 0..2 {
+                    assert_eq!(one.coverage(li), other.coverage(li));
+                }
+            }
+            let mut c = slot_run(symmetric, 1.0, 0);
+            let (mut lo, mut hi) = (Vec::new(), Vec::new());
+            c.raw_offsets(1.0, &mut lo, &mut hi);
+            for (r, w) in [(1.0, 0.0), (f64::NAN, 1.0), (1.0, f64::NAN)] {
+                c.update_against(r, 1.0, 0.99, w, None, Some((&lo, &hi)), 0);
+                let (mut l2, mut h2) = (Vec::new(), Vec::new());
+                c.raw_offsets(1.0, &mut l2, &mut h2);
+                assert_eq!((&lo, &hi), (&l2, &h2), "{symmetric} {r} {w}");
+            }
+        }
+    }
+
+    /// Rows waiting for their labels change the step (the delay-aware
+    /// rate, and the start's wait): the same residuals with five rows held
+    /// end on other offsets than with none, each a number.
+    #[test]
+    fn held_rows_change_the_conformal_step() {
+        for symmetric in [true, false] {
+            let offsets = |c: &ConformalSlot| {
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                c.raw_offsets(1.0, &mut a, &mut b);
+                a.into_iter().chain(b).collect::<Vec<f64>>()
+            };
+            let free = offsets(&slot_run(symmetric, 1.0, 0));
+            let held = offsets(&slot_run(symmetric, 1.0, 5));
+            assert!(
+                free.iter().chain(&held).all(|v| v.is_finite()),
+                "{symmetric}"
+            );
+            assert_ne!(free, held, "{symmetric}");
+        }
+    }
+
+    /// A residual exactly at the emitted bound is inside the interval, and
+    /// one exactly at the tracker's radius is no miss.
+    #[test]
+    fn the_bound_itself_is_a_hit() {
+        let mut c = Conformal::new(0.9, 0.05).unwrap();
+        let (mut lo, mut hi) = (Vec::new(), Vec::new());
+        let mut slot = ConformalSlot::Symmetric(vec![c.clone()]);
+        // Past the start, so the tracker steps.
+        for _ in 0..3 {
+            slot.raw_offsets(1.0, &mut lo, &mut hi);
+            slot.update_against(0.1, 1.0, 1.0, 1.0, None, Some((&lo, &hi)), 0);
+        }
+        slot.raw_offsets(1.0, &mut lo, &mut hi);
+        let ConformalSlot::Symmetric(v) = &mut slot else {
+            unreachable!()
+        };
+        c = v[0].clone();
+        let r = hi[0];
+        let before = c.coverage();
+        c.update_against_emitted(r, 1.0, 1.0, 1.0, None, Some((-lo[0], hi[0])), 0);
+        assert!(
+            c.coverage().unwrap() >= before.unwrap(),
+            "at the bound: a hit"
+        );
+        let mut d = c.clone();
+        let m0 = d.radius(1.0).unwrap();
+        d.update_against_emitted(m0, 1.0, 1.0, 1.0, None, Some((-m0, m0)), 0);
+        assert!(
+            d.radius(1.0).unwrap() <= m0,
+            "at the radius: no miss, the radius shrinks"
+        );
+    }
+
     #[test]
     fn signed_conformal_telescoping_identity_and_negative_multiplier() {
         let mut c = SignedConformal::new(0.9, 0.05).unwrap();
@@ -831,7 +969,7 @@ mod tests {
     fn conformal_p_ring_exact_rank_decay_and_rule9() {
         let mut ring = ConformalPRing::new(ConformalPWindow::Rows(100), DEFAULT_STATE_BYTES);
         let inf = Decay::Halflife(f64::INFINITY);
-        assert_eq!(ring.p_value_at(1.0, 0.0, None, inf), None);
+        assert_eq!(ring.p_value_at(1.0, 0.0, None, inf, 1.0), None);
 
         // Zero-weight first row leaves ring empty (Rule 9).
         ring.push(0.5, 0.0, None, 0.0);
@@ -842,13 +980,13 @@ mod tests {
             ring.push(a, if i == 0 { 0.0 } else { 1.0 }, None, 1.0);
         }
         // Score 0.8: entries >= 0.8 are {0.8, 1.5, 2.0} (3 of 5) -> (3 + 1)/(5 + 1) = 4/6.
-        let p = ring.p_value_at(0.8, 1.0, None, inf).unwrap();
+        let p = ring.p_value_at(0.8, 1.0, None, inf, 1.0).unwrap();
         assert!((p - 4.0 / 6.0).abs() < 1e-15);
 
         // Zero-weight row does not enter ring or advance clock.
         ring.push(99.0, 1.0, None, 0.0);
         assert_eq!(ring.len(), 5);
-        assert!((ring.p_value_at(0.8, 1.0, None, inf).unwrap() - 4.0 / 6.0).abs() < 1e-15);
+        assert!((ring.p_value_at(0.8, 1.0, None, inf, 1.0).unwrap() - 4.0 / 6.0).abs() < 1e-15);
 
         // Decayed weighted check against explicit sum.
         let hl = 5.0;
@@ -859,7 +997,7 @@ mod tests {
             wring.push(scores[i], if i == 0 { 0.0 } else { 1.0 }, None, ws[i]);
         }
         let a_t = 0.8;
-        let got = wring.p_value_at(a_t, 1.0, None, dec).unwrap();
+        let got = wring.p_value_at(a_t, 1.0, None, dec, 1.0).unwrap();
         let mut ge = 0.0;
         let mut tot = 0.0;
         for i in 0..5 {
@@ -872,6 +1010,70 @@ mod tests {
         }
         let want = (ge + 1.0) / (tot + 1.0);
         assert!((got - want).abs() < 1e-15, "{got} vs {want}");
+    }
+
+    /// The test row enters at its own weight, so scaling every weight by
+    /// `2^k` leaves the p-value to the bit (review 584 M18-1); at weights
+    /// of 0.01 the old `+ 1` read no p below a third.
+    #[test]
+    fn conformal_p_value_is_free_of_the_weights_scale() {
+        let hl = Decay::Halflife(7.0);
+        let scores = [0.2, 0.8, 1.5, 0.4, 2.0, 0.1, 0.9];
+        let ws = [1.0, 2.0, 0.5, 1.5, 0.8, 1.2, 0.3];
+        let at = |scale: f64, w_t: f64| {
+            let mut ring = ConformalPRing::new(ConformalPWindow::Rows(100), DEFAULT_STATE_BYTES);
+            for (i, (&a, &w)) in scores.iter().zip(&ws).enumerate() {
+                ring.push(a, if i == 0 { 0.0 } else { 1.0 }, None, w * scale);
+            }
+            ring.p_value_at(2.5, 1.0, None, hl, w_t * scale).unwrap()
+        };
+        let one = at(1.0, 0.7);
+        for k in [-10, -3, 3, 10] {
+            assert_eq!(at(2f64.powi(k), 0.7).to_bits(), one.to_bits(), "2^{k}");
+        }
+        // The largest score of the window at tiny weights reads below a third.
+        assert!(at(0.01, 1.0) < 0.2);
+        // A weightless row reads at the entries' mean weight: unit weights
+        // give `(0 + 1) / (n + 1)`.
+        let mut ring = ConformalPRing::new(ConformalPWindow::Rows(100), DEFAULT_STATE_BYTES);
+        for i in 0..4 {
+            ring.push(i as f64, 1.0, None, 1.0);
+        }
+        let inf = Decay::Halflife(f64::INFINITY);
+        assert_eq!(ring.p_value_at(9.0, 1.0, None, inf, 0.0), Some(0.2));
+    }
+
+    /// A restored ring is held as `ClockHac`'s is, bound by bound (review
+    /// 584 M18-13): within its cap, `over` only past it, finite stamps in
+    /// order.
+    #[test]
+    fn conformal_p_ring_restore_is_held_bound_by_bound() {
+        let window = ConformalPWindow::Clock {
+            span: 10.0,
+            span_ns: None,
+        };
+        let cap = ConformalPRing::bytes_for(3);
+        let fresh = ConformalPRing::new(window, cap);
+        let mut ring = fresh.clone();
+        for i in 0..3 {
+            ring.push(1.0, 1.0, Some(Stamp::from(i as f64)), 1.0);
+        }
+        assert!(ring.matches_shape(&fresh));
+        let mut nan = ring.clone();
+        nan.entries[1].stamp = Stamp::Raw(f64::NAN, 0.0);
+        assert!(!nan.matches_shape(&fresh));
+        let mut back = ring.clone();
+        back.entries.swap(0, 2);
+        assert!(!back.matches_shape(&fresh));
+        let mut full = ring.clone();
+        full.entries.push_back(full.entries[2]);
+        assert!(!full.matches_shape(&fresh));
+        let mut under = ring.clone();
+        under.over = Some(cap);
+        assert!(!under.matches_shape(&fresh));
+        let mut past = ring.clone();
+        past.over = Some(cap + 1);
+        assert!(past.matches_shape(&fresh));
     }
 
     #[test]
@@ -917,13 +1119,13 @@ mod tests {
         ring2.push(2.0, 5.0, Some(Stamp::from(5.0)), 1.0);
         // At t = 10.0, t=0.0 is age 10.0 >= 10.0 (expired under right-closed), only t=5.0 (2.0) active.
         let p = ring2
-            .p_value_at(1.0, 5.0, Some(Stamp::from(10.0)), inf)
+            .p_value_at(1.0, 5.0, Some(Stamp::from(10.0)), inf, 1.0)
             .unwrap();
         assert!((p - (1.0 + 1.0) / (1.0 + 1.0)).abs() < 1e-15);
         assert_eq!(ring2.len(), 2, "read did not mutate ring");
         // At t = 15.0, both entries expired -> None.
         assert_eq!(
-            ring2.p_value_at(1.0, 10.0, Some(Stamp::from(15.0)), inf),
+            ring2.p_value_at(1.0, 10.0, Some(Stamp::from(15.0)), inf, 1.0),
             None
         );
     }

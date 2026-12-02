@@ -24,6 +24,9 @@ What is held, and why:
 - **Streaming & Philox guarantees**: chunk and save/restore invariance before
   and after FIFO eviction, concept-drift adaptation once old points evict,
   distinct trees across seeds, groups and spec names, and every spec refusal.
+- **The third-party oracle**: the forest's mean CoDisp of a probe against the
+  ``rrcf`` package's, which builds the same distribution of trees, within
+  Monte Carlo error.
 """
 
 from __future__ import annotations
@@ -35,10 +38,11 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 import pytest
+import rrcf
 
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 
 def _roc_auc(y_true: np.ndarray, scores: np.ndarray) -> float:
@@ -487,3 +491,42 @@ class TestParityWeightsShinglingAndRefusals:
             rp.ModelBank([rp.spec.random_cut_forest("r", features=["x0"], coef_every=1)])
         with pytest.raises(ValueError, match="emit_sigma"):
             rp.ModelBank([rp.spec.random_cut_forest("r", features=["x0"], emit_sigma=True)])
+
+
+@pytest.mark.extended(reason="a second or more: 3,000 rrcf trees in pure Python")
+@pytest.mark.parametrize("case", range(3))
+def test_the_mean_codisp_is_rrcfs(case: int) -> None:
+    """The ``rrcf`` package (MIT) builds a tree of a point set by the paper's
+    definition (a cut's dimension drawn in proportion to its span over the
+    set's box, its place uniform within it, recursively), and Guha et al.'s
+    theorem says inserting points one at a time, as the forest does, gives
+    the same distribution of trees. So the forest's mean CoDisp of the last
+    point agrees with rrcf's over its batch-built trees within Monte Carlo
+    error; a cut drawn otherwise moves it. rrcf's own ``insert_point`` is not
+    the oracle: on case 1 it read 4.59 where its batch build reads 4.05 and a
+    longhand batch build 4.15 (s.e. 0.04 each), and the forest 4.14."""
+    rng = np.random.default_rng(584_120 + case)
+    dims = (2, 3, 3)[case]
+    pts = rng.standard_normal((12, dims)) * np.array([1.0, 3.0, 0.5][:dims])
+    probe = (np.array([2.5, -4.0, 1.5]), np.array([0.5, 9.0, 0.0]), np.zeros(3))[case][:dims]
+    rows = np.vstack([pts, probe])
+
+    n_rrcf = 3_000
+    labels = list(range(len(rows)))
+    rr = np.array(
+        [
+            rrcf.RCTree(rows, index_labels=labels, random_state=t, precision=12).codisp(
+                len(rows) - 1
+            )
+            for t in range(n_rrcf)
+        ]
+    )
+
+    n_trees = 4_000
+    df = pl.DataFrame({f"x{j}": rows[:, j] for j in range(dims)})
+    spec = rp.spec.random_cut_forest(
+        "r", features=[f"x{j}" for j in range(dims)], n_trees=n_trees, tree_size=16, seed=case
+    )
+    got = rp.ModelBank([spec]).fit_predict(df).unnest("r")["score"].to_numpy()[-1]
+    se = math.sqrt(rr.var(ddof=1) * (1 / n_rrcf + 1 / n_trees))
+    assert abs(got - rr.mean()) < 4.0 * se, (got, rr.mean(), se)

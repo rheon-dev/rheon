@@ -1112,3 +1112,50 @@ fn sarima_keeps_its_steps_working_space() {
     );
     check("sarima with two regressors", with_x, 0.0, 41.98);
 }
+
+/// `bandit` reads every arm through the Cholesky factor of its `A` at the
+/// row's decay (review 584 M7b), each kept between rows in the model's
+/// working space with `z` and `t`: a row through `step_into` allocates
+/// nothing, under a decay (every arm's factor read afresh each row) and
+/// under each policy, with arms logged and not.
+#[test]
+fn bandit_reads_its_factors_in_kept_buffers() {
+    for policy in ["linucb", "lints", "epsilon_greedy"] {
+        for k in [4usize, 21] {
+            let value = json!({
+                "name": "m",
+                "model": {
+                    "type": "bandit",
+                    "arms": ["a", "b", "c"],
+                    "policy": policy,
+                    "seed": 7,
+                },
+                "targets": ["reward", "arm"],
+                "features": names("x", k),
+                "half_life": 200.0,
+                "min_weight": 0.0,
+            });
+            let mut model = model(value);
+            let mut s = 5u64;
+            let rows: Vec<(Vec<f64>, Vec<Option<f64>>)> = (0..WARM + ROWS)
+                .map(|i| {
+                    let x: Vec<f64> = (0..k).map(|_| draw(&mut s)).collect();
+                    // Arm `c` is logged only in the warm-up.
+                    let arm = if i < WARM / 2 { i % 3 } else { i % 2 };
+                    (x.clone(), vec![Some(x[0] + draw(&mut s)), Some(arm as f64)])
+                })
+                .collect();
+            let mut kept = rheon_polars::rheon_core::Step::default();
+            for (x, y) in &rows[..WARM] {
+                model.step_into(x, y, 1.0, 1.0, &mut kept);
+            }
+            let before = calls();
+            for (x, y) in &rows[WARM..] {
+                model.step_into(x, y, 1.0, 1.0, &mut kept);
+                std::hint::black_box(&kept);
+            }
+            let got = (calls() - before) as f64 / ROWS as f64;
+            check(&format!("bandit {policy} k {k}"), got, 0.0, 0.0);
+        }
+    }
+}

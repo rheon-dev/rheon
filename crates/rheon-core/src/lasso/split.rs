@@ -176,7 +176,7 @@ fn take_off(a: &mut [f64], rows: &[&[f64]], bs: &[f64]) {
 /// column taken off: the definition the blocked one must equal to the bit
 /// (and `descend`'s tests in `lasso.rs` hold it to).
 #[cfg(test)]
-pub(super) fn cd_sweep_split_plain(
+pub(super) fn cd_sweep_split_plain<const POSITIVE: bool>(
     c: &[f64],
     k: usize,
     d: &[f64],
@@ -195,7 +195,7 @@ pub(super) fn cd_sweep_split_plain(
         let newb = if s[i] <= 0.0 {
             0.0
         } else {
-            super::soft_over::<false>(a[i], l1, c[i * k + i] + l2)
+            super::soft_over::<POSITIVE>(a[i], l1, c[i * k + i] + l2)
         };
         if s[i] > 0.0 {
             delta = delta.max((newb - b[i]).abs());
@@ -246,6 +246,18 @@ mod tests {
     /// it not yet read, when the first zero coefficient reads it.
     #[test]
     fn the_blocked_sweep_is_the_plain_one_to_the_bit() {
+        blocked_is_plain::<false>();
+    }
+
+    /// The same under `positive` (`soft_over::<true>`, scikit-learn's
+    /// `positive=True` update), which the Python grid alone reached (review
+    /// 584, M7-11).
+    #[test]
+    fn the_blocked_positive_sweep_is_the_plain_one_to_the_bit() {
+        blocked_is_plain::<true>();
+    }
+
+    fn blocked_is_plain<const POSITIVE: bool>() {
         for k in [0, 1, 2, 3, 4, 5, 7, 8, 9, 13, 64, 67] {
             for (l1, l2) in [(0.0, 0.0), (0.05, 0.0), (0.3, 0.1)] {
                 for known in [Some(true), None] {
@@ -254,7 +266,7 @@ mod tests {
                     let mut acc = Vec::new();
                     let mut finite = known;
                     for sweep in 0..4 {
-                        let got = cd_sweep_split::<false>(
+                        let got = cd_sweep_split::<POSITIVE>(
                             &c,
                             k,
                             &d,
@@ -265,7 +277,7 @@ mod tests {
                             &mut acc,
                             &mut finite,
                         );
-                        let exp = plain(&c, k, &d, &s, (l1, l2), &mut want);
+                        let exp = plain::<POSITIVE>(&c, k, &d, &s, (l1, l2), &mut want);
                         assert_eq!(got.to_bits(), exp.to_bits(), "k={k} sweep {sweep}");
                         for (x, y) in b.iter().zip(&want) {
                             assert_eq!(x.to_bits(), y.to_bits(), "k={k} sweep {sweep}");
@@ -275,6 +287,88 @@ mod tests {
                     let read = if k == 0 { known } else { Some(true) };
                     assert_eq!(finite, read, "k={k} {known:?}");
                 }
+            }
+        }
+    }
+
+    /// A converged positive fit meets its optimality conditions, the
+    /// definition of the constrained minimum of
+    /// `b'Cb/2 - d'b + l1 sum b + l2 |b|^2/2` over `b >= 0`, coordinate by
+    /// coordinate (review 584, M7-11), with `rho_i = d_i - sum_{j != i}
+    /// c_ij b_j`:
+    ///
+    /// ```text
+    /// b_i > 0  =>  rho_i - l1 = b_i (c_ii + l2)
+    /// b_i = 0  =>  rho_i <= l1
+    /// ```
+    #[test]
+    fn a_converged_positive_fit_meets_its_optimality_conditions() {
+        for k in [5, 13, 40] {
+            for (l1, l2) in [(0.0, 0.0), (0.002, 0.0), (0.01, 0.005)] {
+                // A positive definite Gram from rows, and a target whose
+                // slopes take both signs, so the constraint binds.
+                let n = 4 * k;
+                let mut st = 31 + k as u64;
+                let x: Vec<f64> = (0..n * k).map(|_| lcg(&mut st)).collect();
+                let y: Vec<f64> = (0..n)
+                    .map(|r| {
+                        (0..k)
+                            .map(|j| x[r * k + j] * if j % 2 == 0 { 1.0 } else { -0.7 })
+                            .sum::<f64>()
+                            + 0.1 * lcg(&mut st)
+                    })
+                    .collect();
+                let mut c = vec![0.0; k * k];
+                let mut d = vec![0.0; k];
+                for r in 0..n {
+                    for i in 0..k {
+                        d[i] += x[r * k + i] * y[r] / n as f64;
+                        for j in 0..k {
+                            c[i * k + j] += x[r * k + i] * x[r * k + j] / n as f64;
+                        }
+                    }
+                }
+                let s = vec![1.0; k];
+                let mut b = vec![0.0; k];
+                let (mut acc, mut finite) = (Vec::new(), None);
+                let mut moved = f64::INFINITY;
+                for _ in 0..5_000 {
+                    moved = cd_sweep_split::<true>(
+                        &c,
+                        k,
+                        &d,
+                        &s,
+                        l1,
+                        l2,
+                        &mut b,
+                        &mut acc,
+                        &mut finite,
+                    );
+                    if moved < 1e-14 {
+                        break;
+                    }
+                }
+                assert!(moved < 1e-14, "k={k}: not converged, {moved}");
+                let mut active = 0;
+                for i in (0..k).filter(|&i| s[i] > 0.0) {
+                    let rho: f64 = d[i]
+                        - (0..k)
+                            .filter(|&j| j != i)
+                            .map(|j| c[i * k + j] * b[j])
+                            .sum::<f64>();
+                    assert!(b[i] >= 0.0, "k={k} b_{i} = {}", b[i]);
+                    if b[i] > 0.0 {
+                        active += 1;
+                        let want = b[i] * (c[i * k + i] + l2);
+                        assert!(
+                            (rho - l1 - want).abs() <= 1e-10,
+                            "k={k} i={i}: {rho} {want}"
+                        );
+                    } else {
+                        assert!(rho <= l1 + 1e-10, "k={k} i={i}: rho {rho} past l1 {l1}");
+                    }
+                }
+                assert!(active > 0 && active < k, "k={k}: {active} active of {k}");
             }
         }
     }
@@ -292,7 +386,7 @@ mod tests {
         let (mut acc, mut finite) = (Vec::new(), None);
         // No penalty: no coefficient thresholds to zero.
         let got = cd_sweep_split::<false>(&c, k, &d, &s, 0.0, 0.0, &mut b, &mut acc, &mut finite);
-        let exp = plain(&c, k, &d, &s, (0.0, 0.0), &mut want);
+        let exp = plain::<false>(&c, k, &d, &s, (0.0, 0.0), &mut want);
         assert_eq!(got.to_bits(), exp.to_bits());
         assert!(b.iter().all(|v| *v != 0.0), "the fit is dense");
         assert_eq!(finite, None, "read with no zero coefficient");
@@ -342,7 +436,7 @@ mod tests {
             let (mut acc, mut finite) = (Vec::new(), known);
             cd_sweep_split::<false>(&c, k, &d, &s, 0.01, 0.0, &mut b, &mut acc, &mut finite);
             assert_eq!(finite, Some(false));
-            plain(&c, k, &d, &s, (0.01, 0.0), &mut want);
+            plain::<false>(&c, k, &d, &s, (0.01, 0.0), &mut want);
             for (x, y) in b.iter().zip(&want) {
                 assert_eq!(x.is_nan(), y.is_nan());
                 if !x.is_nan() {
@@ -402,7 +496,7 @@ mod tests {
                         &mut acc,
                         &mut Some(true),
                     );
-                    let exp = plain(&c, k, &d, &s, (l1, l2), &mut want);
+                    let exp = plain::<false>(&c, k, &d, &s, (l1, l2), &mut want);
                     assert_eq!(got.to_bits(), exp.to_bits(), "k={k} sweep {sweep}");
                     for (x, y) in b.iter().zip(&want) {
                         assert_eq!(x.to_bits(), y.to_bits(), "k={k} sweep {sweep}");

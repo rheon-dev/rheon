@@ -338,7 +338,7 @@ what = "isotonic, one target on one feature over a window of 200 rows under a de
 budget = 18257837
 
 [instructions.ddsketch]
-what = "ddsketch, one column at the default alpha, three levels: AnyModel::step_into, a walk of its live buckets a row for the levels and tail means; its budget is CI's first count"
+what = "ddsketch, one column at the default relative_accuracy, three levels: AnyModel::step_into, a walk of its live buckets a row for the levels and tail means; its budget is CI's first count"
 budget = 16534463
 [instructions.ar]
 what = "ar, an AR(5) with no features: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 6 x 6 Gram and its Cholesky a row; its budget is CI's first count"

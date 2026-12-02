@@ -63,10 +63,17 @@ def test_one_cluster_never_starts_two_components_and_says_why():
     assert out["withheld_reason"][-1] in ("not_identified", "not_separated")
 
 
-def test_a_buffer_at_its_bound_is_withheld_by_its_own_reason():
-    out = fields(pair(400), n_components=2, max_state_bytes=24 * 10)
-    assert out["cluster"].is_null().all()
-    assert out["withheld_reason"][-1] == "above_max_state_bytes"
+def test_a_buffer_that_could_never_start_is_refused_and_a_full_one_keeps_trying():
+    """A cap whose buffer cannot hold the rows condition 1 needs is refused at
+    the call, naming the cap that can; a full buffer keeps its newest rows
+    and goes on trying, so it is never withheld for good (review 584 M19-3)."""
+    with pytest.raises(ValueError, match="past max_state_bytes of 240"):
+        fields(pair(400), n_components=2, max_state_bytes=24 * 10)
+    with pytest.raises(ValueError, match="could never start"):
+        fields(pair(400), n_components=2, max_state_bytes=384 + 24 * 11)
+    out = fields(pair(4000), n_components=2, max_state_bytes=384 + 24 * 400)
+    assert "above_max_state_bytes" not in out["withheld_reason"].drop_nulls().to_list()
+    assert out["cluster"][-1] is not None
 
 
 def test_one_chunk_or_many_give_the_same_rows():
@@ -222,7 +229,9 @@ SEEDS = range(50)
 #: rows, within 0.0015 of scikit-learn's fit.
 BANDS = {
     "full": (0.0003, 0.0021, 0.0076),
-    "diag": (0.0003, 0.0019, 0.009),
+    # The diagonal means' band at 0.0020 from 0.0019 (review 584 M19-1: the
+    # start ranks fits identified first, and one seed starts on another try).
+    "diag": (0.0003, 0.0020, 0.009),
     "spherical": (0.0003, 0.0023, 0.0066),
     "tied": (0.0003, 0.0029, 0.0023),
 }
@@ -245,7 +254,9 @@ def test_seed_11s_start_waits_for_the_held_out_rows():
     out = out.struct.unnest()
     start = int(out["cluster"].is_not_null().arg_true()[0])
     assert start > 16
-    assert out["withheld_reason"][16] == "not_separated"
+    # Not separated, or not converged: a try's EM that ran to its cap is not
+    # a fit that stopped moving (review 584 M19-10).
+    assert out["withheld_reason"][16] in ("not_separated", "not_converged")
     w, m, c = ours(x, "full")
     tw, tm, tc = theirs(x, "full")
     a, b = np.argsort(m[:, 0]), np.argsort(tm[:, 0])

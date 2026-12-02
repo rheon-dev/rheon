@@ -3621,8 +3621,8 @@ infinite `d_clock`, also false): the `&&` returns false there either way"""
 file = "crates/rheon-core/src/lasso.rs"
 function = "<impl OnlineModel for Lasso>::step_into"
 mutation = "replace - with +"
-line_has = "let scored = |yj: &f64| row.iter().all(|p| ((yj - p) * (yj - p)).is_finite());"
-columns = [61, 72]
+line_has = "let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();"
+columns = [47, 58]
 why = """`(y + p)·(y − p)` overflows exactly where `(y − p)²` does: a target is at \
 most 1e100 (`INPUT_BOUND`), and a prediction beyond 1e139 or so has `fl(p ± y) = \
 p`, so the two products are the same double, while below it neither overflows \
@@ -4106,10 +4106,10 @@ bit-identical to `self.count_current()`"""
 file = "crates/rheon-core/src/audit.rs"
 function = "Audit::step_with_hll"
 mutation = "replace > with >="
-line_has = "let hll_weight_ok = weight.abs() <= INPUT_BOUND && weight > 0.0;"
+line_has = "let weight_counts = weight.abs() <= INPUT_BOUND && weight > 0.0;"
 why = """every branch of `step_with_hll` (plain, sliding rows, sliding clock) \
-returns on `weight == 0.0` before reading `hll_weight_ok`, so `> 0.0` and `>= 0.0` \
-agree on every weight that reaches a read of `hll_weight_ok`"""
+returns on `weight == 0.0` before reading `weight_counts`, so `> 0.0` and `>= 0.0` \
+agree on every weight that reaches a read of `weight_counts`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/audit.rs"

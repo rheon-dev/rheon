@@ -68,6 +68,26 @@ fn a_level_is_identified_from_its_plotting_position_on() {
         assert!(!level_identified(p, 97.9), "{p}");
         assert!(level_identified(p, 99.0), "{p}");
     }
+    // A level and its mirror from the same row, on both sides of it: the
+    // upper edge was tested by `(1 - p) (n + 1) >= 1`, and `1 - 0.9` rounds
+    // below 0.1, so 0.9 came a row after 0.1 (review 584, M21-9).
+    for (p, n) in [
+        (0.1, 9.0),
+        (0.2, 4.0),
+        (0.25, 3.0),
+        (0.0001, 9_999.0),
+        (0.0005, 1_999.0),
+    ] {
+        for level in [p, 1.0 - p] {
+            assert!(!level_identified(level, n - 1.0), "{level} at {}", n - 1.0);
+            assert!(level_identified(level, n), "{level} at {n}");
+        }
+    }
+    for p in [1e-4, 5e-4, 1e-3, 0.01, 0.05, 0.1, 0.2, 0.25, 0.3, 0.4, 0.45] {
+        assert_eq!(rows_to_identify(p), rows_to_identify(1.0 - p), "{p}");
+        let n = rows_to_identify(p);
+        assert!(level_identified(p, n as f64) && !level_identified(p, (n - 1) as f64));
+    }
     // In the model: the 0.05 level is withheld on the 19th row (18 before
     // it) and reported on the 20th, 0.6 from the third (`0.4 (n + 1) >= 1`).
     let mut m = TDigestModel::new(cfg(1, &[0.05, 0.6])).unwrap();
@@ -193,10 +213,24 @@ fn the_settings_are_checked() {
         let err = ok(cfg(1, &[p])).unwrap_err();
         assert!(err.contains("above 0 and below 1"), "{err}");
     }
-    assert!(ok(cfg(1, &[1e-9, 1.0 - 1e-9])).is_ok());
+    // A level the compression cannot resolve once the stream is long is
+    // refused, naming the compression that does: `sin^2(pi / delta) / 2`,
+    // 4.93e-4 at 100, so 0.001 is taken and 0.0001 needs 223 (review 584,
+    // M21-3).
+    assert!(ok(cfg(1, &[0.001, 0.999])).is_ok());
+    for p in [1e-4, 1.0 - 1e-4] {
+        let err = ok(cfg(1, &[p])).unwrap_err();
+        assert!(err.contains("at least 223"), "{err}");
+    }
+    let fine = |c: f64| TDigestModelCfg {
+        compression: c,
+        ..cfg(1, &[1e-4])
+    };
+    assert!(ok(fine(222.0)).is_err() && ok(fine(223.0)).is_ok());
     assert!(ok(cfg(1, &[0.4, 0.4])).unwrap_err().contains("twice"));
-    // 0.5 has no tail of its own: refused by name, its neighbours taken.
-    assert!(ok(cfg(1, &[0.05, 0.5])).unwrap_err().contains("0.5"));
+    // The median is taken: its quantile is the best identified level, and
+    // its tail the upper by convention (review 584, M21-6).
+    assert!(ok(cfg(1, &[0.05, 0.5])).is_ok());
     assert!(ok(cfg(1, &[0.4999, 0.5001])).is_ok());
     for (c, good) in [
         (9.99, false),
@@ -258,7 +292,9 @@ fn each_tail_mean_is_its_centroids_partial_mass_and_near_the_rows() {
     let step = m.predict(&[], 1.0);
     let centroids = m.digest(0).settled();
     let total: f64 = centroids.iter().map(|c| c.1).sum();
-    let by_hand = |p: f64| {
+    // The centroid the level splits is counted at no further in than the
+    // quantile `q` (`E[X | X <= q] <= q`).
+    let by_hand = |p: f64, q: f64| {
         let (mass, order): (f64, Vec<(f64, f64)>) = if p < 0.5 {
             (p * total, centroids.clone())
         } else {
@@ -267,7 +303,12 @@ fn each_tail_mean_is_its_centroids_partial_mass_and_near_the_rows() {
         let (mut before, mut sum) = (0.0, 0.0);
         for (c, w) in order {
             let take = w.min(mass - before);
-            sum += take * c;
+            let at = if take < w {
+                if p < 0.5 { c.min(q) } else { c.max(q) }
+            } else {
+                c
+            };
+            sum += take * at;
             before += take;
             if before >= mass {
                 break;
@@ -277,7 +318,7 @@ fn each_tail_mean_is_its_centroids_partial_mass_and_near_the_rows() {
     };
     for (li, &p) in levels.iter().enumerate() {
         let es = step.pred[6 + li];
-        let want = by_hand(p);
+        let want = by_hand(p, step.pred[li]);
         assert!(
             (es - want).abs() <= 1e-12 * want.abs(),
             "{p}: {es} vs {want}"
@@ -295,10 +336,14 @@ fn each_tail_mean_is_its_centroids_partial_mass_and_near_the_rows() {
     }
 }
 
-/// Tails worked by hand: three rows of 0, 3 and 6, each its own centroid.
-/// The lower 0.4 tail is the mass 1.2 from the bottom, all of 0 and 0.2 of
-/// 3, mean 0.5; the upper 0.6 tail all of 6 and 0.2 of 3, mean 5.5. The
-/// split centroid counts in part, at its own mean.
+/// Tails worked by hand: three rows of 0, 3 and 6, each its own centroid,
+/// centred at ranks 0.5, 1.5 and 2.5. The 0.4 quantile is at rank 1.2,
+/// 0.7 of the way from 0 to 3: 2.1. Its lower tail is the mass 1.2 from the
+/// bottom, all of 0 and 0.2 of the 3, which the level splits and which is
+/// counted at no further in than the quantile, 2.1: mean 0.35. The 0.6
+/// quantile is at rank 1.8: 3.9; its upper tail all of 6 and 0.2 at
+/// `max(3, 3.9)`: mean 5.65. At the centroid's own mean the lower tail read
+/// 0.5, above its own quantile (review 584, M21-3).
 #[test]
 fn a_three_row_tail_mean_by_hand() {
     let mut m = TDigestModel::new(cfg(1, &[0.4, 0.6])).unwrap();
@@ -306,7 +351,156 @@ fn a_three_row_tail_mean_by_hand() {
         m.step(&[], &[Some(v)], 1.0, 1.0);
     }
     let step = m.predict(&[], 1.0);
-    for (got, want) in step.pred[2..].iter().zip([0.5, 5.5]) {
+    for (got, want) in step.pred.iter().zip([2.1, 3.9, 0.35, 5.65]) {
         assert!((got - want).abs() <= 1e-14, "{got} vs {want}");
+    }
+}
+
+/// A compression whose state is past every cap is refused at the call, at
+/// any size: at `2^64` and past it the byte count wrapped to 72 and passed,
+/// and the first row asked for `usize::MAX` bytes (review 584, M21-5).
+#[test]
+fn a_huge_compression_is_refused_not_wrapped() {
+    for c in [2f64.powi(60), 2f64.powi(64), 1e300] {
+        let err = TDigestModel::new(TDigestModelCfg {
+            compression: c,
+            ..cfg(1, &[0.4])
+        })
+        .unwrap_err();
+        assert!(err.contains("max_state_bytes"), "{c}: {err}");
+        assert!(TDigest::max_bytes(c) > 1 << 60, "{c}");
+    }
+    // Inside the cap: built.
+    assert!(TDigestModel::new(cfg(1, &[0.4])).is_ok());
+}
+
+/// A restored digest at any depth of its buffer holds no more than its
+/// bound: a restored buffer's capacity is its length, and the next rows
+/// doubled it past `8 delta`, for good (review 584, M21-12). Nor does a
+/// fresh one reserve the full buffer on its first row.
+#[test]
+fn a_restored_state_stays_within_its_bound() {
+    let c = cfg(1, &[0.01, 0.4, 0.99]);
+    let most = c.max_bytes();
+    let mut fresh = TDigestModel::new(c.clone()).unwrap();
+    fresh.step(&[], &[Some(1.0)], 1.0, 1.0);
+    assert!(fresh.bytes() < most / 4, "{} of {most}", fresh.bytes());
+    for depth in [1usize, 37, 400, 799, 800, 1_250] {
+        let mut m = TDigestModel::new(c.clone()).unwrap();
+        let mut s = 9u64;
+        for _ in 0..depth {
+            m.step(&[], &[Some(lcg(&mut s))], 1.0, 1.0);
+        }
+        let bytes = rmp_serde::to_vec(&m.state()).unwrap();
+        let state: State = rmp_serde::from_slice(&bytes).unwrap();
+        let mut r = TDigestModel::restore(&state).unwrap();
+        for i in 0..3_000 {
+            r.step(&[], &[Some(lcg(&mut s))], 1.0, 1.0);
+            assert!(
+                r.bytes() <= most,
+                "depth {depth} row {i}: {} of {most}",
+                r.bytes()
+            );
+        }
+    }
+}
+
+/// Before the first merge the buffer is the whole sample, read as its
+/// rows: the quantile at `p` is the line between the rows whose centres
+/// `i + 1/2` bracket rank `p N`, exactly as the rule reads the rows
+/// themselves (review 584, M21-4; a merged copy was up to 2.3% off).
+#[test]
+fn the_rows_before_a_merge_are_read_as_themselves() {
+    let levels = [0.01, 0.1, 0.5, 0.9, 0.99];
+    let mut m = TDigestModel::new(cfg(1, &levels)).unwrap();
+    let mut s = 13u64;
+    let mut rows = Vec::new();
+    for _ in 0..799 {
+        let v = (1.0 - lcg(&mut s)).powf(-1.0 / 2.5);
+        m.step(&[], &[Some(v)], 1.0, 1.0);
+        rows.push(v);
+    }
+    assert!(
+        m.digest(0).centroids().is_empty(),
+        "the fixture: no merge yet"
+    );
+    rows.sort_by(f64::total_cmp);
+    let step = m.predict(&[], 1.0);
+    for (li, &p) in levels.iter().enumerate() {
+        let t = p * rows.len() as f64;
+        let i = (t - 0.5).floor() as usize;
+        let f = t - 0.5 - i as f64;
+        let want = rows[i] + f * (rows[i + 1] - rows[i]);
+        assert!(
+            (step.pred[li] - want).abs() <= 1e-12 * want.abs(),
+            "{p}: {} vs {want}",
+            step.pred[li]
+        );
+    }
+}
+
+/// Every tail mean is on its tail's side of its quantile -- `E[X | X <= q]
+/// <= q` for every distribution -- at every level, the median's upper tail
+/// included, on light and heavy tails, before and after the first merge; and
+/// at levels 1e-3 and 1e-4 at a compression that resolves them, on a
+/// million Pareto rows (review 584, M21-3 and M21-16).
+#[test]
+fn every_tail_mean_is_on_its_side_of_its_quantile() {
+    let levels = [0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99];
+    for n in [30usize, 799, 20_000] {
+        for heavy in [false, true] {
+            let mut m = TDigestModel::new(cfg(1, &levels)).unwrap();
+            let mut s = 3u64 + n as u64;
+            for _ in 0..n {
+                let u = lcg(&mut s);
+                let v = if heavy {
+                    (1.0 - u).powf(-1.0 / 2.5)
+                } else {
+                    u + lcg(&mut s)
+                };
+                m.step(&[], &[Some(v)], 1.0, 1.0);
+            }
+            let step = m.predict(&[], 1.0);
+            for (li, &p) in levels.iter().enumerate() {
+                let (q, es) = (step.pred[li], step.pred[levels.len() + li]);
+                if q.is_nan() {
+                    continue;
+                }
+                let side = if p < 0.5 { es <= q } else { es >= q };
+                assert!(side, "n {n} heavy {heavy} p {p}: es {es} q {q}");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "extended: a million rows (40 s in a debug build)"]
+fn the_far_levels_at_a_compression_that_resolves_them() {
+    let levels = [1e-4, 1e-3, 0.999, 0.9999];
+    let mut m = TDigestModel::new(TDigestModelCfg {
+        compression: 250.0,
+        ..cfg(1, &levels)
+    })
+    .unwrap();
+    let mut s = 1u64;
+    let mut rows = Vec::with_capacity(1_000_000);
+    for _ in 0..1_000_000 {
+        let v = (1.0 - lcg(&mut s)).powf(-1.0 / 2.5);
+        m.step(&[], &[Some(v)], 1.0, 1.0);
+        rows.push(v);
+    }
+    rows.sort_by(f64::total_cmp);
+    let step = m.predict(&[], 1.0);
+    for (li, &p) in levels.iter().enumerate() {
+        let (q, es) = (step.pred[li], step.pred[levels.len() + li]);
+        let side = if p < 0.5 { es <= q } else { es >= q };
+        assert!(side, "p {p}: es {es} q {q}");
+        // Within the mass the outer centroid may hold, `sin^2(pi / delta)`.
+        let at_most = rows.partition_point(|&v| v <= q) as f64 / rows.len() as f64;
+        let bound = 2.0 * TDigest::resolved_from(250.0);
+        assert!(
+            (at_most - p).abs() <= bound,
+            "p {p}: rank {at_most}, bound {bound}"
+        );
     }
 }

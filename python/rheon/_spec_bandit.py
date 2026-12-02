@@ -33,9 +33,10 @@ def bandit(
     Use it to recommend an arm from context features and evaluate linear
     bandit policies online over logged bandit feedback: LinUCB
     (``policy="linucb"``), linear Thompson sampling (``policy="lints"``), or
-    linear epsilon-greedy (``policy="epsilon_greedy"``). Each arm maintains its
-    own exponentially weighted ridge regression in square-root QR form, so
-    every row's recommendation is read strictly before the row is learned.
+    linear epsilon-greedy (``policy="epsilon_greedy"``). Each arm keeps its own
+    exponentially weighted ridge regression whose data decays and whose ridge
+    prior does not, so an arm that stops being logged returns to the prior.
+    Every row's recommendation is read strictly before the row is learned.
 
     .. rubric:: Parameters
 
@@ -70,12 +71,12 @@ def bandit(
            * - ``policy``
              - selection rule
            * - ``"linucb"`` (default)
-             - upper confidence bound ``x' theta_a + alpha * ||R_a^-T x||_2``;
+             - upper confidence bound ``x' theta_a + alpha * sqrt(x' A_a^-1 x)``;
                deterministic given the state
            * - ``"lints"``
              - linear Thompson sampling drawing ``theta_tilde_a ~ N(theta_a,
-               alpha^2 (R_a' R_a)^-1)`` from the counter-based Philox draw
-               stream and choosing ``argmax_a x' theta_tilde_a``
+               alpha^2 A_a^-1)`` from the counter-based Philox draw stream
+               and choosing ``argmax_a x' theta_tilde_a``
            * - ``"epsilon_greedy"``
              - chooses a uniformly random arm with probability ``epsilon``
                and the greedy arm ``argmax_a x' theta_a`` with probability
@@ -90,16 +91,18 @@ def bandit(
         ``policy="epsilon_greedy"``. Default ``0.1``. Refused under
         ``policy="linucb"`` and ``policy="lints"``.
     ``ridge``
-        Per-arm ridge prior ``ridge > 0`` initializing ``R_a = sqrt(ridge) * I``.
-        Default ``1.0``.
+        Per-arm ridge prior precision ``ridge > 0``: ``A_a = ridge * I`` before
+        any data, never decayed. Default ``1.0``.
     ``seed``
         Non-negative integer seed for the counter-based Philox4x64-10 draw
         stream used by ``"lints"`` and ``"epsilon_greedy"``. Default ``None``, which is 0, so a run
         draws the same stream every time.
     ``max_state_bytes``
-        Maximum serialized state size in bytes per group, at most 64 MiB.
-        Default 256 KiB (``262_144``). Checked eagerly from the number of
-        arms and features.
+        The most bytes a group may hold, at most 64 MiB: per arm the data's
+        information matrix, right-hand side and decay, and the
+        Cholesky factor read from them, all fixed by the number of arms and
+        features. Default 256 KiB (``262_144``). Checked when the spec is
+        built.
 
     .. rubric:: Output
 
@@ -118,11 +121,16 @@ def bandit(
         Thompson sample (``"lints"``), or greedy mean reward
         (``"epsilon_greedy"``).
     ``p_arm``
-        Present only under ``policy="epsilon_greedy"``: the exact selection
-        probability of the recommended arm (``1 - epsilon + epsilon / K`` for
-        the greedy arm, ``epsilon / K`` for a non-greedy exploratory arm).
+        Present only under ``policy="epsilon_greedy"``: the probability this
+        row's own draw gave the recommended arm (``1 - epsilon + epsilon / K``
+        for the greedy arm, ``epsilon / K`` for a non-greedy exploratory arm).
+        Every row of positive weight draws afresh, so it is each row's
+        propensity.
     ``weight_sum``
-        The accumulated weight before the row and before its decay.
+        The accumulated weight of every row of positive weight, before the
+        row and before its decay. ``min_weight`` is checked instead against
+        the weight of the rows that taught an arm (a logged arm and reward),
+        since a row with no reward teaches nothing.
     ``settled_frac``
         How far the model had come toward its steady state under decay before
         the row, null where nothing decays.
@@ -153,27 +161,31 @@ def bandit(
 
     .. rubric:: The update
 
-    Each arm ``a`` maintains an upper-triangular square-root factor ``R_a``
-    and transformed right-hand side ``u_a`` such that
-    ``R_a' R_a = A_a`` and ``R_a' u_a = b_a``, initialized to
-    ``R_a = sqrt(ridge) I`` and ``u_a = 0``. With ``z = [1, x]`` (when
-    ``fit_intercept=True``) and decay ``λ`` from ``half_life`` or ``lam``:
+    Each arm ``a`` keeps its data's information ``D_a`` and right-hand side
+    ``d_a``, decayed, apart from its ridge prior, and ``g_a``, the decay since
+    the arm was last logged. With ``z = [1, x]`` (when ``fit_intercept=True``)
+    and decay ``λ`` from ``half_life`` or ``lam``:
 
     .. code-block:: text
 
-        theta_a = R_a^-1 u_a
-        width_a = ||R_a^-T z||_2
-        LinUCB:      score_a = z' theta_a + alpha * width_a
-        LinTS:       score_a = z' (theta_a + alpha * R_a^-1 eps_a),   eps_a ~ N(0, I)
+        A_a = ridge I + g_a D_a,       theta_a = A_a^-1 (g_a d_a)
+        width_a = sqrt(z' A_a^-1 z)                 (at most ||z|| / sqrt(ridge))
+        LinUCB:          score_a = z' theta_a + alpha * width_a
+        LinTS:           score_a = z' theta_tilde_a,  theta_tilde_a ~ N(theta_a, alpha^2 A_a^-1)
         epsilon_greedy:  score_a = z' theta_a
 
-    On a row of weight ``w > 0`` with non-null ``(reward, arm) = (r, a*)``:
+    A row is read at ``g_a`` decayed over its own step, so a clock gap widens
+    that row's exploration. Then, on every row, ``g_a <- λ g_a`` for every
+    arm, and on a row of weight ``w > 0`` with non-null
+    ``(reward, arm) = (r, a*)``:
 
     .. code-block:: text
 
-        R_a <- sqrt(λ) R_a,  u_a <- sqrt(λ) u_a         for every arm a
-        [R_a*; u_a*] <- qr_givens([R_a*; sqrt(w) z'], [u_a*; sqrt(w) r])
+        D_a* <- g_a* D_a* + w z z',   d_a* <- g_a* d_a* + w r z,   g_a* <- 1
         weight_sum <- λ weight_sum + w
+
+    An arm no longer logged loses its data at the decay's pace and reads, in
+    the limit, as a fresh arm: mean 0 and width ``||z|| / sqrt(ridge)``.
 
     .. rubric:: Example
 
@@ -183,9 +195,9 @@ def bandit(
         import rheon.polars as rp
 
         df = pl.DataFrame({
-            "x0": [1.0, -1.0, 1.0, -1.0, 1.0, -1.0],
-            "arm": ["a", "b", "a", "b", "a", "b"],
-            "reward": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+            "x0": [1.0, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0, -1.0],
+            "arm": ["a", "a", "b", "b", "a", "b", "a", "b"],
+            "reward": [1.0, -1.0, 1.0, -1.0, 1.0, 1.0, 1.0, 1.0],
         })
         spec = rp.spec.bandit(
             "b",
@@ -194,14 +206,17 @@ def bandit(
             arms=["a", "b"],
             reward="reward",
             policy="linucb",
+            alpha=0.5,
             half_life=50.0,
         )
         out = rp.ModelBank([spec]).fit_predict(df)
-        print(out["b"].struct.field("arm").to_list()[:2])
+        # Arm a pays x0 and arm b pays -x0: the last two rows go to the arm
+        # the data favors for their x0.
+        print(out["b"].struct.field("arm").to_list()[-2:])
 
     .. code-block:: text
 
-        ['a', 'a']
+        ['a', 'b']
 
     .. rubric:: See also
 
@@ -214,10 +229,19 @@ def bandit(
 
     **Deterministic draws.** Stochastic policies (``"lints"`` and
     ``"epsilon_greedy"``) draw from a counter-based Philox4x64-10 stream keyed by
-    ``(seed, group)`` and counter-indexed by spec name and learned-row count.
-    Zero-weight rows and :meth:`~rheon.polars.ModelBank.predict` calls do not
-    advance the counter, so scoring and stepping match to the last bit and
-    outputs are invariant to chunking, saving and restoring.
+    ``(seed, group)`` and the spec name. A decision's draws sit at the count of
+    rows of positive weight stepped before it, plus, for a row only scored, the
+    rows of positive weight scored ahead of it that the model has not learned
+    yet (a :meth:`~rheon.polars.ModelBank.predict` call's earlier rows, the rows
+    an ``embargo`` holds). So every decision draws afresh, a zero-weight row
+    draws with the next row of weight, as if it were absent, a one-row
+    ``predict`` equals the next step to the last bit, and outputs are
+    invariant to chunking, saving and restoring.
+
+    **Platforms.** The draws and every read use IEEE arithmetic and ``sqrt``
+    alone, so with no decay a bandit gives the same bits on every platform;
+    under decay the factor ``λ`` comes from the platform's math library, and
+    the outputs agree across platforms to its last bits.
     """
     if "targets" in common:
         msg = (

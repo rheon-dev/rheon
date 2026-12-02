@@ -119,8 +119,10 @@ fn the_cdf_is_the_integral_of_the_density_and_the_quantile_inverts_it() {
 
 #[test]
 fn the_lower_shortfall_is_the_mean_of_the_tail() {
+    // Both sides of the switch at α = ½, where the tail's point moves from
+    // the lower half to the upper.
     for nu in NUS {
-        for alpha in [0.05, 0.2] {
+        for alpha in [0.05, 0.2, 0.5, 0.6, 0.95] {
             let q = ppf(alpha, nu);
             let tail_mean = simpson(|z| z * log_density(z, nu).exp(), -L, q, N) / alpha;
             let got = lower_es(alpha, nu);

@@ -176,6 +176,19 @@ impl Grid {
         self.a / std::f64::consts::PI * k1 * libm::exp(-2.0 * self.zeta * sh * sh)
     }
 
+    /// At `x = sinh τ`, the mass `w(τ)` and the score's `D` and `A`
+    /// ([`standard`]'s), from one Bessel pair.
+    fn node(&self, x: f64) -> (f64, f64, f64) {
+        let q = libm::hypot(1.0, x);
+        let t = self.a * q;
+        let (k0e, k1e) = bessel_k01e(t);
+        let r = -k0e / k1e - 1.0 / t;
+        let sh = libm::sinh(0.5 * (libm::asinh(x) - self.tau0));
+        let w = self.a / std::f64::consts::PI * k1e * libm::exp(-2.0 * self.zeta * sh * sh);
+        let d = self.a * r * x / q - x / (q * q) + self.b;
+        (w, d, 1.0 / self.a + q * r)
+    }
+
     /// `∫ g(τ) w(τ) dτ` over `[lo, hi]`, composite ten-point Gauss–Legendre on
     /// panels no wider than the grid's.
     fn integral(&self, lo: f64, hi: f64, g: impl Fn(f64) -> f64) -> f64 {
@@ -279,17 +292,57 @@ fn ppf_tau(p: f64, g: &Grid) -> f64 {
 }
 
 /// The quantile at `p`.
+#[cfg(test)]
 pub(super) fn ppf(p: f64, theta: &Theta) -> f64 {
-    let g = Grid::of(theta);
-    theta[0] + libm::exp(theta[1]) * libm::sinh(ppf_tau(p, &g))
+    Levels::of(theta).ppf(p)
 }
 
 /// The lower expected shortfall at level `α`: `E[y | y ≤ ppf(α)]`.
+#[cfg(test)]
 pub(super) fn lower_es(alpha: f64, theta: &Theta) -> f64 {
-    let g = Grid::of(theta);
-    let tq = ppf_tau(alpha, &g);
-    let m = g.integral(g.lo(tq), tq, libm::sinh);
-    theta[0] + libm::exp(theta[1]) * m / alpha
+    Levels::of(theta).lower_es(alpha)
+}
+
+/// A row's quantiles and shortfalls at one fit: each level's `τ` solved
+/// once, so a shortfall at a level a quantile is also asked at reads that
+/// quantile's solve, where it once solved it again.
+pub(super) struct Levels {
+    g: Grid,
+    loc: f64,
+    scale: f64,
+    /// The levels solved so far and their `τ`.
+    solved: Vec<(f64, f64)>,
+}
+
+impl Levels {
+    pub(super) fn of(theta: &Theta) -> Self {
+        Self {
+            g: Grid::of(theta),
+            loc: theta[0],
+            scale: libm::exp(theta[1]),
+            solved: Vec::new(),
+        }
+    }
+
+    fn tau(&mut self, p: f64) -> f64 {
+        if let Some(&(_, t)) = self.solved.iter().find(|(q, _)| q.to_bits() == p.to_bits()) {
+            return t;
+        }
+        let t = ppf_tau(p, &self.g);
+        self.solved.push((p, t));
+        t
+    }
+
+    pub(super) fn ppf(&mut self, p: f64) -> f64 {
+        let t = self.tau(p);
+        self.loc + self.scale * libm::sinh(t)
+    }
+
+    pub(super) fn lower_es(&mut self, alpha: f64) -> f64 {
+        let tq = self.tau(alpha);
+        let m = self.g.integral(self.g.lo(tq), tq, libm::sinh);
+        self.loc + self.scale * m / alpha
+    }
 }
 
 /// The expected information per unit weight at `θ`, packed as `fit4` reads
@@ -306,9 +359,11 @@ pub(super) fn expected_info(theta: &Theta) -> Packed {
         let mid = lo + (k as f64 + 0.5) * width;
         for &(z, wt) in legendre() {
             let tau = mid + 0.5 * width * z;
-            let m = wt * g.w(tau);
             let x = libm::sinh(tau);
-            let (_, d, aa) = standard(x, g.a, g.b, g.zeta, g.tau0);
+            // One Bessel pair a node: the mass and the scores both read
+            // `K₀, K₁` at `a q`, `q = √(1 + x²) = cosh τ`.
+            let (m, d, aa) = g.node(x);
+            let m = wt * m;
             // The standardized scores (scale 1, loc 0).
             let sc = [
                 -d,
@@ -393,9 +448,18 @@ impl<const MEAN: bool> Family4 for NigFamily<MEAN> {
     /// sample a stream holds; at `ζ = 0.01` the tails are near the Cauchy's.
     const LO: f64 = -4.605_170_185_988_091; // ln 0.01
     const HI: f64 = 9.210_340_371_976_184; // ln 10⁴
+    const LO_IS_LIMIT: bool = false;
 
     fn natural(phi: &Theta) -> Theta {
         Self::scipy(phi)
+    }
+
+    fn eval_natural(y: f64, natural: &Theta) -> (f64, [f64; 4]) {
+        (log_density(y, natural), scores(y, natural))
+    }
+
+    fn jacobian_at(phi: &Theta) -> [[f64; 4]; 4] {
+        Self::jacobian(phi)
     }
 
     /// The scores in `φ`: `Jᵀ g` with `J = ∂θ/∂φ`.
@@ -434,12 +498,6 @@ impl<const MEAN: bool> Family4 for NigFamily<MEAN> {
             }
         }
         out.iter().all(|v| v.is_finite()).then_some(out)
-    }
-
-    /// The expected information at the fit: the observed would take a second
-    /// Bessel ratio a row for the transport alone.
-    fn curvature(_y: f64, _phi: &Theta, info: &Packed) -> Packed {
-        *info
     }
 
     /// `c₀` the location (the mean, or `floc`), `σ₀ = √var`, no skew, and

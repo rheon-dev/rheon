@@ -28,6 +28,9 @@ What is held, and why:
 from __future__ import annotations
 
 import io
+import random
+import re
+from pathlib import Path
 
 import numpy as np
 import polars as pl
@@ -380,3 +383,52 @@ class TestFiftySeeds:
         ledger.record("river", "auc_gap", auc_gaps, ideal=0.0, floor=0.01)
         assert min(rheon_aucs) >= 0.95, min(rheon_aucs)
         assert max(auc_gaps) <= 0.05, max(auc_gaps)
+
+
+class _SharedUniforms(random.Random):
+    """``random()`` returns ``u_i = ((i * 0x9E3779B97F4A7C15 mod 2**64) >> 11)
+    * 2**-53`` from ``i = 1``, the sequence the Rust test
+    ``builds_and_scores_as_river_does_on_shared_uniforms`` builds rheon's trees
+    from, so river's ``choices`` and ``uniform`` read the same draws."""
+
+    def __init__(self) -> None:
+        super().__init__(0)
+        self.i = 0
+
+    def random(self) -> float:
+        self.i += 1
+        return (((self.i * 0x9E3779B97F4A7C15) % 2**64) >> 11) * 2.0**-53
+
+
+def test_river_on_shared_uniforms_gives_the_rust_tests_constants() -> None:
+    """River's trees and scores on the shared uniforms are the constants the
+    Rust test holds rheon's construction and scoring to, to the bit: together
+    the two say rheon builds and scores as river does on the same draws."""
+    src = (Path(__file__).parents[1] / "crates/rheon-core/src/hst.rs").read_text(encoding="utf-8")
+    body = src.split("const RIVER_SPLITS")[1]
+    splits_src, scores_src = body.split("const RIVER_SCORES")
+    want_splits = [
+        (int(f), float(t))
+        for f, t in re.findall(r"\((\d+), (-?[0-9.e+-]+)\)", splits_src.split("];")[0])
+    ]
+    want_scores = [
+        float(v) for v in re.findall(r"^\s+(-?[0-9.e+-]+),$", scores_src.split("];")[0], re.M)
+    ]
+    limits = {0: (0.0, 1.0), 1: (-2.0, 3.0), 2: (10.0, 10.5)}
+    h = RiverHST(n_trees=3, height=3, window_size=8, limits=limits, seed=0)
+    h.rng = _SharedUniforms()
+    s = 12345
+    scores = []
+    for _ in range(40):
+        x = {}
+        for f, (a, b) in limits.items():
+            s = (s * 6364136223846793005 + 1442695040888963407) % 2**64
+            x[f] = a + (b - a) * ((s >> 11) * 2.0**-53)
+        scores.append(h.score_one(x) if h.trees else 0.0)
+        h.learn_one(x)
+    got_splits = [
+        (n.feature, n.threshold) for t in h.trees for n in t.iter_dfs() if hasattr(n, "feature")
+    ]
+    assert len(want_splits) == 21 and len(want_scores) == 32
+    assert got_splits == want_splits
+    assert scores[8:] == want_scores

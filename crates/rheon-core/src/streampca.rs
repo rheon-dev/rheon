@@ -825,6 +825,27 @@ impl OnlineModel for StreamPca {
                         "its running sums have the wrong shape",
                     ));
                 }
+                // Sums a stream writes (review 584 M19-9): a NaN or negative
+                // `q_sum` read Kish's count as 0 or NaN and withheld every
+                // component for good, and an infinite variance spread a NaN
+                // through the rotation to every direction. Each direction a
+                // unit row or none yet.
+                let w = m.moments.n_eff();
+                let unit_or_zero = m.rows.chunks_exact(k).all(|e| {
+                    let n2: f64 = e.iter().map(|v| v * v).sum();
+                    e.iter().all(|v| v.is_finite()) && (n2 == 0.0 || (n2 - 1.0).abs() < 1e-9)
+                });
+                if !(m.q_sum.is_finite() && m.q_sum >= 0.0)
+                    || !(w.is_finite() && w >= 0.0)
+                    || !m.vals.iter().all(|v| v.is_finite() && *v >= 0.0)
+                    || !m.moments.means().iter().all(|v| v.is_finite())
+                    || !unit_or_zero
+                {
+                    return Err(crate::model::damaged(
+                        "pca",
+                        "its running sums are not numbers a stream writes",
+                    ));
+                }
                 Ok(m)
             }
             other => Err(StateError::WrongModel {

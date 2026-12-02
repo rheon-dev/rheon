@@ -3293,17 +3293,17 @@ fn random_cut_forest_shingle_golden() {
 // --- generated; see the module docs ---
 const GOLDEN_HOEFFDING_TREE_CLASSIFIER: &[f64] = &[
     2.0,
-    0.29411764705882354,
-    0.14705882352941177,
-    0.5588235294117647,
+    0.24365193069330782,
+    0.14678719382062497,
+    0.6095608754860672,
     0.0,
     0.8187945853100532,
     0.16008225204087362,
-    0.0211231626490732,
+    0.021123162649073195,
     2.0,
-    0.0,
-    0.069681185885442,
-    0.9303188141145581,
+    1.1915319760358083e-8,
+    0.4808187032253927,
+    0.5191812848592875,
     2.0,
     0.29411764705882354,
     0.14705882352941177,
@@ -3327,57 +3327,57 @@ const GOLDEN_HOEFFDING_TREE_REGRESSOR: &[f64] = &[
 ];
 const GOLDEN_BANDIT_LINUCB: &[f64] = &[
     2.0,
-    0.8978009476791805,
-    0.8195950077887105,
-    0.7204953726826199,
-    0.8978009476791805,
+    0.8648044978685303,
+    0.7442035668399357,
+    0.6680472431863496,
+    0.8648044978685303,
+    2.0,
+    2.372881038924643,
+    2.0250247455692296,
+    2.0215735934476253,
+    2.372881038924643,
     0.0,
-    3.700787696578148,
-    3.700787696578148,
-    3.464611885147926,
-    2.8664112986488153,
-    0.0,
-    0.6348326464141687,
-    0.6348326464141687,
-    0.33298351292472117,
-    0.33056059805534366,
+    0.5868900036342566,
+    0.5868900036342566,
+    0.2727728153642416,
+    0.3690478307768925,
 ];
 const GOLDEN_BANDIT_LINTS: &[f64] = &[
     0.0,
-    1.2448439281662926,
-    1.2448439281662926,
-    0.5036889496138887,
-    0.32969334955799623,
-    0.0,
-    2.693779348938869,
-    2.693779348938869,
-    0.6480319467092095,
-    1.744895806458341,
-    2.0,
-    0.1673249523575434,
-    0.023325892642035932,
-    -0.4009259650021452,
-    0.1673249523575434,
+    1.1487430280308764,
+    1.1487430280308764,
+    0.44469119795254314,
+    0.3438313831289912,
+    1.0,
+    2.3825753393773024,
+    0.6203404885258577,
+    2.3825753393773024,
+    2.3478174085998678,
+    1.0,
+    0.7065477069448141,
+    0.3240927661703457,
+    0.7065477069448141,
+    0.1984459950920925,
 ];
 const GOLDEN_BANDIT_EPS_GREEDY: &[f64] = &[
     2.0,
-    0.25577523085802956,
-    0.2059266612951044,
-    0.19526014623788826,
-    0.25577523085802956,
+    0.2992195456662808,
+    0.17036191334231351,
+    0.17644795775892538,
+    0.2992195456662808,
     0.8666666666666667,
+    1.0,
+    0.9525031908501337,
+    0.8260804516386098,
+    0.9525031908501337,
+    1.6993221142816068,
+    0.06666666666666667,
     0.0,
-    1.9238437361512495,
-    1.9238437361512495,
-    1.9116332203743664,
-    2.128935109569283,
-    0.06666666666666667,
-    2.0,
-    -0.05542679583184987,
-    -0.03588474856777457,
-    -0.06274893176767628,
-    -0.05542679583184987,
-    0.06666666666666667,
+    0.038816960283708374,
+    0.038816960283708374,
+    -0.09908647517274956,
+    0.009427740587513694,
+    0.8666666666666667,
 ];
 const GOLDEN_HALF_SPACE_TREES: &[f64] =
     &[0.5571428571428572, 0.7564814814814815, 0.5842592592592593];
@@ -5561,19 +5561,19 @@ const GOLDEN_TDIGEST: &[f64] = &[
     1.9669305121855334,
     -1.4626009005582017,
     -0.9992829396489874,
-    1.9874652286997394,
+    2.068837873991107,
     -1.4889104278521395,
     -0.63596345124358,
     1.948147518472067,
     -1.5045266365995258,
     -1.0229911855131937,
-    1.9616845856185046,
+    2.042116163268637,
     -1.5012510796384302,
     -0.6234457757321644,
     1.9185853898662055,
     -1.5199855742701565,
     -1.0211641212789853,
-    1.9367196420068518,
+    1.9749146682880272,
 ];
 
 const GOLDEN_DDSKETCH: &[f64] = &[
@@ -5907,7 +5907,7 @@ fn dist_fit_log_score_golden() {
 
 #[test]
 fn dist_fit_t_golden() {
-    // Student's t: slot 1 is the scale, which reads the moment start and
+    // Student's t: slot 1 is the scale, which reads the start's maximum and
     // each row's Newton step on its log density; it reports from the row the
     // fit is converged, once the rows learned since the start hold half the
     // weight (the tail's slots wait for the tail to be told from the
@@ -5918,17 +5918,18 @@ fn dist_fit_t_golden() {
         ..dist_fit_model().cfg().clone()
     })
     .unwrap();
-    check(
-        "dist_fit_t",
-        &signature_of(&mut m, 1, false),
-        GOLDEN_DIST_FIT_T,
-    );
+    // The three reads are withheld on 60 rows at a half-life of 20; the
+    // fit's own scale after the last row, read whether or not it would be,
+    // pins its numbers.
+    let mut got = signature_of(&mut m, 1, false);
+    got.push(m.params(0).1);
+    check("dist_fit_t", &got, GOLDEN_DIST_FIT_T);
 }
 
 #[test]
 fn dist_fit_skewt_golden() {
-    // Hansen's skewed t: slot 1 is the scale, which reads the moment start
-    // and each row's Newton step on its log density; it reports from the row
+    // Hansen's skewed t: slot 1 is the scale, which reads the start's
+    // maximum and each row's Newton step on its log density; it reports from the row
     // the fit is converged, once the rows learned since the start hold half
     // the weight, which 60 rows do not reach: the three reads are withheld,
     // and the fit's own scale after the last row, read whether or not it
@@ -5947,6 +5948,87 @@ fn dist_fit_skewt_golden() {
     check("dist_fit_skewt", &got, GOLDEN_DIST_FIT_SKEWT);
 }
 
+/// A heavy, skewed stream a family fitted by likelihood starts on and
+/// reports from: 1,000 rows of `1 + 2 t₄ + 0.6 |t₄|` (a seeded LCG, the
+/// t's chi-square as a sum of four squared normals), unit weights, no
+/// decay. Reads the fit's shape slot (slot 2) and its 5% quantile (the
+/// first slot after the shape) at rows 300, 600 and 999.
+fn heavy_signature(family: DistFamily) -> Vec<f64> {
+    let mut m = DistFit::new(DistFitCfg {
+        family,
+        decay: Decay::Halflife(f64::INFINITY),
+        min_weight: 0.0,
+        ..dist_fit_model().cfg().clone()
+    })
+    .unwrap();
+    let shape = m.cfg().shape_slots();
+    let mut s = 0x2545_f491_4f6c_dd1du64;
+    let mut u = || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    let mut normal = || libm::sqrt(-2.0 * libm::log(u())) * libm::cos(std::f64::consts::TAU * u());
+    let mut out = Vec::new();
+    for i in 0..1_000 {
+        let z = normal();
+        let chi: f64 = (0..4).map(|_| normal().powi(2)).sum();
+        let t = z / libm::sqrt(chi / 4.0);
+        let step = m.step(&[], &[Some(1.0 + 2.0 * t + 0.6 * t.abs())], 1.0, 1.0);
+        if matches!(i, 300 | 600 | 999) {
+            out.push(step.pred[2]);
+            out.push(step.pred[2 + shape]);
+        }
+    }
+    out
+}
+
+#[test]
+fn dist_fit_ged_golden() {
+    check(
+        "dist_fit_ged",
+        &heavy_signature(DistFamily::Ged),
+        GOLDEN_DIST_FIT_GED,
+    );
+}
+
+#[test]
+fn dist_fit_johnsonsu_golden() {
+    check(
+        "dist_fit_johnsonsu",
+        &heavy_signature(DistFamily::JohnsonSu),
+        GOLDEN_DIST_FIT_JOHNSONSU,
+    );
+}
+
+#[test]
+fn dist_fit_nig_golden() {
+    check(
+        "dist_fit_nig",
+        &heavy_signature(DistFamily::Nig),
+        GOLDEN_DIST_FIT_NIG,
+    );
+}
+
+#[test]
+fn dist_fit_t_heavy_golden() {
+    check(
+        "dist_fit_t_heavy",
+        &heavy_signature(DistFamily::StudentT),
+        GOLDEN_DIST_FIT_T_HEAVY,
+    );
+}
+
+#[test]
+fn dist_fit_skewt_heavy_golden() {
+    check(
+        "dist_fit_skewt_heavy",
+        &heavy_signature(DistFamily::SkewT),
+        GOLDEN_DIST_FIT_SKEWT_HEAVY,
+    );
+}
+
 fn dist_fit_model() -> DistFit {
     {
         DistFit::new(DistFitCfg {
@@ -5957,6 +6039,7 @@ fn dist_fit_model() -> DistFit {
             quantiles: vec![0.05, 0.95],
             es_levels: vec![0.05],
             floc: None,
+            max_state_bytes: None,
         })
         .unwrap()
     }
@@ -5965,19 +6048,59 @@ fn dist_fit_model() -> DistFit {
 const GOLDEN_DIST_FIT: &[f64] = &[0.36222178080062084, 0.9761973474842893, 0.3801994266194362];
 const GOLDEN_DIST_FIT_LOG_SCORE: &[f64] =
     &[-1.042467858404618, -2.9111721140088753, -0.9865599151673602];
-const GOLDEN_DIST_FIT_T: &[f64] = &[f64::NAN, f64::NAN, 0.9231340361574715];
-const GOLDEN_DIST_FIT_SKEWT: &[f64] = &[f64::NAN, f64::NAN, f64::NAN, 1.0385082843328073];
+const GOLDEN_DIST_FIT_T: &[f64] = &[f64::NAN, f64::NAN, f64::NAN, 0.9851148488990953];
+const GOLDEN_DIST_FIT_SKEWT: &[f64] = &[f64::NAN, f64::NAN, f64::NAN, 1.0565809227586476];
+const GOLDEN_DIST_FIT_GED: &[f64] = &[
+    f64::NAN,
+    f64::NAN,
+    0.8884281100394026,
+    -3.6533045835258284,
+    0.9046578713983651,
+    -3.847567745608655,
+];
+const GOLDEN_DIST_FIT_JOHNSONSU: &[f64] = &[
+    -0.7043844331223381,
+    -1.9821977820019991,
+    -0.6366222111719235,
+    -1.9027755383583633,
+    -0.6652192238153156,
+    -1.9546758225217553,
+];
+const GOLDEN_DIST_FIT_NIG: &[f64] = &[
+    0.9219872346986706,
+    -1.9968471019745802,
+    0.8291834111259521,
+    -1.9290681677745645,
+    0.8818231078452805,
+    -1.9886909599878033,
+];
+const GOLDEN_DIST_FIT_T_HEAVY: &[f64] = &[
+    3.0772440708473128,
+    -3.1928055797441837,
+    3.2057429314743833,
+    -3.003349560389026,
+    3.0810290047226574,
+    -3.146618103910579,
+];
+const GOLDEN_DIST_FIT_SKEWT_HEAVY: &[f64] = &[
+    3.344675406695477,
+    -2.01717395731634,
+    3.3888007380129492,
+    -1.9344824367370077,
+    3.4239729175567324,
+    -1.976462916161758,
+];
 const GOLDEN_GMM: &[f64] = &[
-    -1.0729256327750933,
-    -2.4835567358111557,
+    f64::NAN,
+    -2.483556735811155,
     -0.8356447539225859,
     0.0020349675498298296,
-    0.10258104401329232,
+    0.10258104401329234,
     0.3441423210807563,
-    -0.032364053365856044,
-    -0.032364053365856044,
+    -0.032364053365856064,
+    -0.032364053365856064,
     0.3297016892820652,
-    0.9115068069900879,
-    2.070340820758845,
+    f64::NAN,
+    2.0703408207588456,
     0.29201788667586726,
 ];

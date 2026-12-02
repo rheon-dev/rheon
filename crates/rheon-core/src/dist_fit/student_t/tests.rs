@@ -259,3 +259,22 @@ fn the_observed_informations_mean_is_the_expected() {
         }
     }
 }
+
+/// Both sides of the quantile's switch at a tail of ¼ (`p = ¼`, `¾`), where it
+/// reads the other of `x` and `1 − x`: continuous across it, and the cdf's
+/// inverse on both sides.
+#[test]
+fn the_quantile_meets_across_its_switch() {
+    for eta in [0.05, 0.25, 0.8, 1.0] {
+        for at in [0.25, 0.75] {
+            let (below, above) = (at * (1.0 - 1e-9), at * (1.0 + 1e-9));
+            for p in [below, above] {
+                assert!((cdf(ppf(p, eta), eta) - p).abs() < 1e-13, "{eta} {p}");
+            }
+            assert!(
+                (ppf(below, eta) - ppf(above, eta)).abs() < 1e-7,
+                "{eta} {at}"
+            );
+        }
+    }
+}

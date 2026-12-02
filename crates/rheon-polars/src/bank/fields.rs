@@ -2004,39 +2004,18 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             quantiles.as_deref().unwrap_or_default(),
             es_levels.as_deref().unwrap_or_default(),
         );
-        let core_family = match family.as_deref() {
-            Some("t") => rheon_core::DistFamily::StudentT,
-            Some("skewt") => rheon_core::DistFamily::SkewT,
-            Some("ged") => rheon_core::DistFamily::Ged,
-            Some("johnsonsu") => rheon_core::DistFamily::JohnsonSu,
-            Some("nig") => rheon_core::DistFamily::Nig,
-            _ => rheon_core::DistFamily::Normal,
-        };
+        // The family the model was built with (`dist_fit_cfg` refused any
+        // other name), its reasons and its shape fields after `scale_<t>`,
+        // each from the core's own list, so a family added there brings its
+        // own fields here.
+        let core_family = rheon_core::DistFamily::from_name(family.as_deref().unwrap_or("normal"))
+            .expect("dist_fit_cfg refuses a family name no family has");
         let reasons: Vec<String> = crate::stream::dist_withheld(core_family)
             .iter()
             .map(|r| r.to_string())
             .collect();
-        let shape = match core_family {
-            rheon_core::DistFamily::StudentT => 1,
-            rheon_core::DistFamily::SkewT => 2,
-            rheon_core::DistFamily::Ged => 1,
-            rheon_core::DistFamily::JohnsonSu => 2,
-            rheon_core::DistFamily::Nig => 2,
-            _ => 0,
-        };
-        // The shape fields after `scale_<t>`: the t's tail `df_<t>`, the
-        // skewed t's `df_<t>` and `lambda_<t>`, the GED's `nu_<t>`, Johnson's
-        // SU's `gamma_<t>` and `delta_<t>`, the normal inverse Gaussian's
-        // `a_<t>` and `b_<t>`.
-        let shape_names: &[&str] = match core_family {
-            rheon_core::DistFamily::StudentT => &["df"],
-            rheon_core::DistFamily::SkewT => &["df", "lambda"],
-            rheon_core::DistFamily::Ged => &["nu"],
-            rheon_core::DistFamily::JohnsonSu => &["gamma", "delta"],
-            rheon_core::DistFamily::Nig => &["a", "b"],
-            _ => &[],
-        };
-        debug_assert_eq!(shape_names.len(), shape);
+        let shape_names = core_family.shape_names();
+        let shape = shape_names.len();
         let n_slots = 5 + shape + qs.len() + es.len();
         let mut fields = Vec::new();
         for (mi, (suffix, d)) in decays.iter().enumerate() {
@@ -2143,7 +2122,9 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                 let mut m =
                     FieldMeta::new(format!("approx_n_unique_{col}{suffix}"), "approx_n_unique")
                         .decay(suffix, d)
-                        .src(Source::Stat(base + ci));
+                        // A count, as Polars' `approx_n_unique` is: Int64,
+                        // the estimate rounded.
+                        .src(Source::Id(base + ci));
                 m.columns = Some(vec![col.clone()]);
                 fields.push(m);
             }

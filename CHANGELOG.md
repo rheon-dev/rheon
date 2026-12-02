@@ -273,6 +273,69 @@ model that only the new build has is listed as an addition and passes.
   about half Kish's; an unreachable gate is refused. `check()`'s lasso
   rate counts descents; `random_walk` reads its condition at 1%.
 
+- **`dist_fit`'s start reads a coordinate held on a bound by its profile
+  likelihood** (PLAN 584 B3c): the skewed t's information grows as `1/(1 −
+  |λ|)` to its skew's edge, where it read a standard error a seventh of an
+  interior one's. A stream at `λ = 0.3` that started there on 30 rows was
+  not converged 6,000 rows on; it now starts at row 48 and converges by row
+  96. Over 60 streams each of nine skewed-t cases, those not converged at
+  3,000 rows fell from 57 to 18. Moves: `dist_fit.*`.
+
+- **`bandit` reads each arm through the Cholesky factor of `ridge·I + g·D`**
+  at the row's decay, where it took an eigendecomposition of the logged
+  arm's `D` each row (PLAN 584 M7b): 2.7x to 4.4x faster at 4 to 21 terms
+  and three arms (217 against 584, 2,819 against 12,453 ns a row), and
+  closer to an LU solve. LinUCB's and the greedy scores move by up to about
+  5e-10 relative; LinTS's draws change, from the same posterior. Moves:
+  `bandit.arm`, `bandit.score*`, `bandit.p_arm`, `bandit.coef`.
+
+- **Diagnostics, clusters, trees and the clock, from review (PLAN 584 B3).**
+  `audit`'s clock window is on the clock as fed and pools on one clock
+  (a row window pools to a null estimate); its bytes count its heap;
+  `approx_n_unique` is `Int64`; a step at `gap_cap` is no gap. The conformal
+  p-value enters at the row's weight; its default window on a clock is ten
+  half-lives. A quantile fit's coverage test under a horizon reads the
+  null's lag 0 times the indicators' own factor. ADWIN's `range` is
+  `"window"` by default; DDM's minimum and EDDM's maximum move only past the
+  floor their flag reads; DDM/EDDM take `error_above_sigma`. `gmm` ranks
+  fits identified first and its full buffer keeps trying; `krls` forgets its
+  dictionary at total forgetting; the trees no longer kill leaves, gini is a
+  reduction, the regressor tests a split against none. `clock_drift`, the
+  residual autocorrelation (own lagged mean), Ljung-Box and RESET (moving
+  origins); a state saved before keeps its form. Moves:
+  `audit.approx_n_unique_*`, `*.conformal_p_*`, `*.calibration_wald_*`,
+  `*.drift_*`, `*.ks_p_*`, `*.lo_*`, `*.hi_*`, `gmm.*`, `krls.*`,
+  `hoeffding_tree_classifier.*`, `hoeffding_tree_regressor.*`,
+  `*.autocorr_*`, `*.ljung_box_*`, `*.ramsey_reset_*`, `dist_fit.*`.
+
+- **`dist_fit`'s likelihood families start at the maximum of their buffered
+  rows** (bounded by `max_state_bytes`), once it pins `ln scale` and its 95%
+  region fits the trust radius; Johnson's SU steps in mean and sd and both
+  it and the NIG test the normal first; `shape_unidentified` rows report the
+  normal's `loc`, `scale`; the GED's shortfall above ½ (PLAN 584 M5). Moves:
+  `dist_fit.*`.
+
+- **`lasso`'s floor reads the fit's Kish size, not a count of rows ever
+  learned** (PLAN 584 M7-6, M7-8): the selection scores a target, and its
+  first solve falls, once its Gram's `(Σw)²/Σw²` reaches a row per
+  coefficient. Under a decay that is a row or two later; where the size
+  settles below the coefficients (20 features at a half-life of 5) never; on
+  unit weights with no decay, as before. A path point whose prediction is not
+  a number is left out of that row's choice and the others are scored (one
+  such point stopped every point's scoring), and under a window a target
+  that joins after rows aged out keeps its warm-up's cap hits out of
+  `solve_failures`. Moves: `lasso.pred_*`, `lasso.resid_*`,
+  `lasso.penalty_selected_*`, `lasso.coef`, `lasso.withheld_reason`.
+
+- **`tdigest` and `ddsketch` read what their settings resolve** (PLAN 584
+  M21): both take the level 0.5 (its tail the upper, by convention); a
+  `tdigest` level nearer 0 or 1 than `sin²(π/δ)/2` is refused, naming the
+  compression that resolves it, its tail mean's split centroid is held to
+  its side of the quantile, and its rows are read as themselves until the
+  first merge; a `ddsketch` row window too short to identify a level is
+  refused, and a row leaving that outweighs what stays has the window's sums
+  taken again from its ring. A level's upper edge reads `p (n + 1) <= n`.
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
@@ -409,9 +472,10 @@ model that only the new build has is listed as an addition and passes.
     (`max_i h_i <= 1/16`) and `max_state_bytes` (improving `glum_twenty` by
     30–52% across all 24 metrics and `canonical_links.twenty_features` by 56%).
   - **Bin warmups, `bocpd`, trees, conformal, `rp.eval`, and `ModelBank.check()`**:
-    `dependence` derives `bin_warm_rows = max(ceil(62.5 * max(B_x, B_y)), 5 * B_x * B_y)`;
-    `marginal` derives `bin_warm_rows = ceil(62.5 * B)` (bit-identical `1,000`
-    at default `bins = 16`); `bocpd` `KnownVariance` warms in 2 rows independent
+    `dependence` derives `bin_warm_rows = max(ceil(125 * max(B_x, B_y)^2 / 32), 5 * B_x * B_y)`;
+    `marginal` derives `bin_warm_rows = ceil(125 * B^2 / 32)`, every edge's rank
+    standard error within a quarter of a bin (bit-identical `1,000` at default
+    `bins = 16`; a default `bin_budget` cuts is said in a warning); `bocpd` `KnownVariance` warms in 2 rows independent
     of dimension `d`; `hoeffding_tree_classifier` and `hoeffding_tree_regressor`
     skip cap rechecks when 0 leaves are capped and scale cadence by
     `ceil(grace_period) * max(1, n_active_leaves)`; `conformal_p_window_rows`
@@ -899,8 +963,8 @@ model that only the new build has is listed as an addition and passes.
   `fit_intercept=True`). In ALD mode (`max_atoms=100`,
   `ald_threshold=1e-3`, optional `half_life` / `lam`), admits dictionary
   atoms by approximate linear dependence in whitened Cholesky form with
-  weighted centering and exact Givens updates when `lam == 1` and
-  `fit_intercept=False`. In sliding-window mode (`window_rows` or
+  weighted centering and exact Givens updates when `lam == 1`, with or
+  without the intercept. In sliding-window mode (`window_rows` or
   `window_size`, `closed="right"` or `"both"`, no decay), maintains the
   exact window kernel Cholesky factor by orthogonal Givens updates on row
   expiry and Schur-complement intercept elimination, matching
@@ -939,12 +1003,12 @@ model that only the new build has is listed as an addition and passes.
   54.5 µs/row (130.6 KiB) combined at `rank_every_rows=10` (269.3 µs at 1).
 - **`hoeffding_tree_classifier` and `hoeffding_tree_regressor`: online Hoeffding trees under a per-group byte cap** (PLAN 503; the user, 2026-11-27).
   - `rp.spec.hoeffding_tree_classifier` fits Domingos and Hulten's Very Fast Decision Tree (VFDT) with per-feature per-class Gaussian observers (`n_splits = 10`), information-gain, Gini or Hellinger (2-class) splits, and majority-class, naive Bayes or adaptive naive Bayes (`"adaptive"`, default) leaf predictions. Writes `ew_class`'s outputs (`class`, `p_<label>` per declared class, `weight_sum`, `settled_frac`, `withheld_reason`) with no `coef`. Uses null-split merit `0.0` under `merit_preprune = True`, leaves zero-weight rows out of every count and observer bound (hard rule 9), and keeps deactivated leaves permanently inactive.
-  - `rp.spec.hoeffding_tree_regressor` fits an incremental mean-leaf regression tree per target with bounded Quantization Observers (`radius = 0.25`, `max_slots = 32`) and variance-reduction splits (`min_samples_split = 5.0`), scoring the exact symmetric partition `{slots <= i - 1} | {slots >= i}` via prefix/suffix merges with unaliased child statistics. Supports multiple targets, sparse nulls, formula targets, and all residual diagnostics (linear-only readings refused, no `coef`).
-  - Both models enforce `max_state_bytes` (default 256 KiB, ceiling 64 MiB; multi-target regressors divide the group cap equally across targets; `hoeffding_tree_regressor` warns when `len(features) >= 20` and `max_state_bytes < 1 MiB`) by pausing splits and deactivating the lowest-promise leaves' observers (rechecked every 1,000 learned rows, persisted in state) rather than refusing rows. Both take frequency weights, refuse `half_life`, `lam`, `min_settled_frac` and hard windows, and route every transcendental through pure-Rust `libm` for cross-platform bit-identity. Two `ModelState` variants added in schema 72 (unreleased) with frozen fixtures (`hoeffding_tree_classifier`, `hoeffding_tree_classifier_capped`, `hoeffding_tree_regressor`, `hoeffding_tree_regressor_capped`, and `bank_hoeffding_tree`).
+  - `rp.spec.hoeffding_tree_regressor` fits an incremental mean-leaf regression tree per target with bounded Quantization Observers (`radius = 0.25`, `max_slots = 32`) and variance-reduction splits (`min_child_weight = 5.0`), scoring the exact symmetric partition `{slots <= i - 1} | {slots >= i}` via prefix/suffix merges with unaliased child statistics. Supports multiple targets, sparse nulls, formula targets, and all residual diagnostics (linear-only readings refused, no `coef`).
+  - Both models enforce `max_state_bytes` (default 256 KiB, ceiling 64 MiB; multi-target regressors divide the group cap equally across targets; `hoeffding_tree_regressor` warns when `len(features) >= 20` and `max_state_bytes < 1 MiB`) by pausing splits and deactivating the lowest-promise leaves' observers (rechecked every `ceil(grace_period) * max(1, active leaves)` learned rows, persisted in state) rather than refusing rows. Both take frequency weights, refuse `half_life`, `lam`, `min_settled_frac` and hard windows, and route every transcendental through pure-Rust `libm` for cross-platform bit-identity. Two `ModelState` variants added in schema 72 (unreleased) with frozen fixtures (`hoeffding_tree_classifier`, `hoeffding_tree_classifier_capped`, `hoeffding_tree_regressor`, `hoeffding_tree_regressor_capped`, and `bank_hoeffding_tree`).
 - **`bandit`, `half_space_trees` and `random_cut_forest`: contextual bandits and streaming anomaly detectors** (PLAN 504, 507; the user, 2026-11-27).
-  - `rp.spec.bandit` fits disjoint per-arm exponentially weighted ridge models (`policy="linucb"` default, `"thompson"`, `"epsilon_greedy"`), emitting out-of-sample `arm`, `score`, `score_<arm>` (and `p_arm` under `"epsilon_greedy"`), with counter-based Philox4x64-10 draws keyed by spec name and step for chunk-invariant reproducibility across platforms. Supports decay (`half_life`/`lam`), frequency weights, `fit_intercept`, and `max_state_bytes` (default 256 KiB, ceiling 64 MiB). Verified against `mabwiser` and longhand definitions across 50 seeds.
+  - `rp.spec.bandit` fits disjoint per-arm exponentially weighted ridge models whose data decays and whose ridge prior does not (`policy="linucb"` default, `"lints"`, `"epsilon_greedy"`), emitting out-of-sample `arm`, `score`, `score_<arm>` (and `p_arm` under `"epsilon_greedy"`), with counter-based Philox4x64-10 draws keyed by spec name, each decision of positive weight drawing afresh, for chunk-invariant reproducibility. Supports decay (`half_life`/`lam`), frequency weights, `fit_intercept`, and `max_state_bytes` (default 256 KiB, ceiling 64 MiB). Verified against `mabwiser` and longhand definitions across 50 seeds.
   - `rp.spec.half_space_trees` implements Tan, Ting and Liu's Half-Space Trees with fixed tumbling reference/working windows (`n_trees=10`, `height=8`, `window_rows=250`, optional per-feature `limits`, Philox4x64-10 seeding), emitting normalized anomaly `score` in `[0, 1]` after the first tumbling window (`below_warm_rows` until warm). Matches `river.anomaly.HalfSpaceTrees` to the bit on shared trees.
-  - `rp.spec.random_cut_forest` implements Guha et al.'s Robust Random Cut Forest (`n_trees=40`, `tree_size=256`, `shingle_size=1`, Philox4x64-10 seeding) with uniform cut dimension selection over bounding-box spans and incremental CoDisp scoring (`score >= 0`, `below_warm_rows` until `shingle_size` consecutive rows fill the buffer). Both anomaly models enforce `max_state_bytes` at spec validation (up to 64 MiB ceiling), ignore zero-weight rows (hard rule 9), and add schema-72 (unreleased) frozen fixtures (`bandit`, `half_space_trees`, `random_cut_forest`, and `bank_bandit_anomaly`).
+  - `rp.spec.random_cut_forest` implements Guha et al.'s Robust Random Cut Forest (`n_trees=40`, `tree_size=256`, `shingle_size=1`, Philox4x64-10 seeding) with the cut dimension drawn in proportion to its bounding-box span and incremental CoDisp scoring (`score >= 0`, `below_warm_rows` until `shingle_size` consecutive rows fill the buffer). Both anomaly models enforce `max_state_bytes` at spec validation (up to 64 MiB ceiling), ignore zero-weight rows (hard rule 9), and add schema-72 (unreleased) frozen fixtures (`bandit`, `half_space_trees`, `random_cut_forest`, and `bank_bandit_anomaly`).
 - **A second robust standard error, huber's M-estimator sandwich, linear equality constraints, and top-level `max_state_bytes`** (PLAN 512, 516; the user, 2026-11-27; review 584).
   - `robust_se_types` lists the members to write, from `"hc0"` and `"hc2"`. `se_coef_hc0` is 2.0.0's column on every spec, the out-of-sample residual's meat (HC3's numbers in MacKinnon and White's taxonomy); `se_coef_hc2` divides each residual by the row's own `error_inflation`, unbiased for the noise under the fit as it is: at a half-life of 20 rows it read 0.97 to 1.01 of the coefficients' true variance where `hc0` read 1.07 to 1.09. The in-sample HC0 to HC2 divide by a leverage that holds only where a row's weight is its noise's inverse, and read 0.77 to 0.92 under decay, so `"hc1"` and `"hc3"` are not offered.
   - `huber` (the Huber norm) takes `emit_robust_se`: its `se_coef_hc0` is the M-estimator's sandwich, the scores `clamp(e, ±c)` over the bread of `1{|e| <= c}` at the cut each row was scored at, held to statsmodels `RLM`'s. `quantile`'s Hall-Sheather errors and cluster-robust errors are not built.
@@ -1460,11 +1524,11 @@ model that only the new build has is listed as an addition and passes.
   rank error measured at most 2.0e-3 at compression 100 and 9.3e-4 at 200
   against exact ranks, and read within those tolerances of the `tdigest`
   package. A level is null until its rows identify it, `p (n + 1) >= 1` and
-  `(1 - p)(n + 1) >= 1` for Kish's effective size `n`, and
+  `p (n + 1) <= n` for Kish's effective size `n`, and
   `withheld_reason` names the new `level_beyond_sample` there. The state is
   bounded by the compression, refused at the call past `max_state_bytes`;
-  a `half_life`, `lam` or window is refused, naming the windowed DDSketch
-  (`ewm_quantile` with a `window_size`) as the quantile that forgets. The
+  a `half_life`, `lam` or window is refused, naming `rheon.spec.ddsketch`
+  as the quantile that forgets. The
   state file gains the variant `TDigest`, with no schema change (72 is
   unreleased).
 
@@ -3951,6 +4015,18 @@ model that only the new build has is listed as an addition and passes.
   112 to 161 ns at 4 coefficients, 327 to 389 at 9, 1,780 to 1,921 at 21
   (load 4). It buys a step that rises with its target. `expectile`'s
   centred one pass is 0% to 8% faster.
+
+- **`bandit` costs 1.6x to 2.6x a row what it did before its prior
+  stopped decaying** (review 584 M7): the prior `ridge·I` no longer decays
+  with the data, so a row reads each arm through a factor of `ridge·I +
+  g·D` at its own `g`, `k³/6` an arm under a decay, where the old factor
+  was decayed whole and updated by rotations. That fix is what bounds a
+  forgotten arm's width; the factor is 2.7x to 4.4x cheaper than the
+  eigendecomposition it replaced. On macOS arm64 (release, three arms,
+  `half_life` 1,000, 20,000 rows, the least of five, two runs, load 5.7):
+  LinUCB 138 to 217 ns a row at 4 terms, 325 to 569 at 8, 1,099 to 2,819
+  at 21; LinTS 227 to 316, 482 to 747, 1,577 to 3,279.
+
 - **Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and
   a windowed `ewm_mean` or `ewm_sum` take 9% to 31% fewer instructions a
   row.** `ewridge`'s solve keeps its rarer paths (the evidence, a prior,

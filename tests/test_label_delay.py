@@ -1554,7 +1554,6 @@ class TestScoredAsTheMaturedRowsWouldScoreIt:
 #: clock past the last learned row; the doubled stream's lessons sit `delay`
 #: after their rows, all by the same amount, which such a model cannot see.
 DOUBLED: dict[str, dict] = {
-    "bandit": {},
     "bocpd": {},
     "corrchange": {},
     "deco": {},
@@ -1626,6 +1625,13 @@ NOT_DOUBLED: dict[str, tuple[str, dict, float, str]] = {
         {},
         5.0,
         "intensity_y",
+    ),
+    "bandit": (
+        "scores each arm at its information decayed over the clock from the last learned "
+        "row, so a lesson that sits `delay` late has decayed `delay` less at the row scored",
+        {},
+        5.0,
+        "score",
     ),
     "hmm": (
         "ages its transition counts over the clock from the last learned row",

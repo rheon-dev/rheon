@@ -172,3 +172,31 @@ def test_the_quantiles_shortfall_and_scores_are_scipys_at_the_fit() -> None:
     np.testing.assert_allclose(
         rows["log_score_y"].to_numpy(), stats.t.logpdf(y, dof, loc, scale), rtol=1e-12
     )
+
+
+CHI2_95_3 = 7.814727903251178  # scipy.stats.chi2.ppf(0.95, 3)
+
+
+@pytest.mark.parametrize(("seed", "df"), [(10, 1.0), (11, 1.2), (12, 1.5)])
+def test_near_cauchys_tail_a_reported_fit_is_never_beyond_three_times_scipys_bound(
+    seed: int, df: float
+) -> None:
+    """Where the tail nears its bound at `df = 1`, scipy's own maximum of the
+    weighted likelihood is the oracle, not the quadratic decrement: twice
+    the log likelihood it gains over every fit the bank reports, checked
+    every 500 rows, is under three times the bound `χ²₃(0.95) Σω²/Σω`."""
+    frame = _stream(seed, df, n=3000)
+    out = _fit(frame, None)
+    t, w, y = (frame[c].to_numpy() for c in ("t", "w", "y"))
+    checked = 0
+    for n in range(500, len(frame), 500):
+        if out["withheld_reason_y"][n] is not None:
+            continue
+        checked += 1
+        loc, scale, dof = out["loc_y"][n], out["scale_y"][n], out["df_y"][n]
+        om = w[:n] * 0.5 ** ((t[n - 1] - t[:n]) / HALF_LIFE)
+        _, top = _maximum(y[:n], om, None)
+        gain = 2.0 * (top - float(np.sum(om * _log_density(y[:n], loc, scale, 1.0 / dof))))
+        bound = CHI2_95_3 * float(np.sum(om**2) / np.sum(om))
+        assert gain < 3.0 * bound, (n, gain, bound)
+    assert checked >= 3, checked

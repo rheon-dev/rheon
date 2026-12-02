@@ -7348,13 +7348,13 @@ p95 = 1.02206e-16
 ideal = 0.0
 n = 50
 worst = 0.207383
-p95 = 0.0708243
+p95 = 0.144674
 
 [case."hoeffding_tree_regressor.river_accuracy.tail_mae_rheon"]
 ideal = 0.0
 n = 50
 worst = 0.506267
-p95 = 0.446376
+p95 = 0.471421
 
 [group."bandit.mabwiser"]
 tests = [
@@ -11127,6 +11127,21 @@ to = 0.0721127
 date = 2026-12-01
 reason = "review 584 (M2-2, M2-3): under full each state forgets toward the pooled within-state covariance, where it forgot toward diag(psi), and the prior's scale takes each row winsorized at 5.646 psi; at no decay the prior's share fades as P0/(W + P0), but over these long streams of strongly correlated states the shrink's target is another matrix, so the online limit sits another distance from Baum-Welch's fit: worst seed of 50 measured on darwin-arm64, still under a quarter of the tolerance; the change buys 0.93 of rows in their true state where 0.51 were (8 features correlated at 0.8, half-life 30) and a prior scale one extreme row no longer moves 500-fold"
 changelog = "forgets each state toward the pooled within-state"
+
+key = "hoeffding_tree_regressor.river_accuracy.tail_mae_excess_vs_tebst.p95"
+from = 0.0708243
+to = 0.144674
+date = 2026-12-01
+reason = "the regressor now tests a split against none (a pooled two-sample t between the two sides at delta, Bonferroni over the cuts tried) under merit_preprune, so a cut whose two sides do not differ is not taken; the stream's x0&x2 interaction shows no main effect at its first cut and its tail MAE rises at the 95th percentile (traced: merit_preprune=false gives 0.0833 excess and 0.446 MAE at p95; the median excess stays 0, 2026-12-01)"
+changelog = "the regressor tests a split against none"
+
+[[raised]]
+key = "hoeffding_tree_regressor.river_accuracy.tail_mae_rheon.p95"
+from = 0.446376
+to = 0.471421
+date = 2026-12-01
+reason = "the regressor now tests a split against none (a pooled two-sample t between the two sides at delta, Bonferroni over the cuts tried) under merit_preprune, so a cut whose two sides do not differ is not taken; the stream's x0&x2 interaction shows no main effect at its first cut and its tail MAE rises at the 95th percentile (traced: merit_preprune=false gives 0.0833 excess and 0.446 MAE at p95; the median excess stays 0, 2026-12-01)"
+changelog = "the regressor tests a split against none"
 
 [[retired]]
 key = "second_opinion_ets.holtwinters_known.add_add"

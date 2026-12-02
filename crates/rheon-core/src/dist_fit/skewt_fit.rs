@@ -13,31 +13,28 @@
 //! the block is the t's own, well conditioned; a change of coordinates
 //! moves no maximum, only the quadratic each row is stepped against.
 //!
-//! **The start** is the method of moments for the location, the scale and
-//! the tail, the skew left to the likelihood. With `κ` the weighted excess
-//! kurtosis of the moments the normal's fit keeps beside it and the fourth
-//! kept here:
+//! **The start** is the t's (`start`): the maximum of the weighted
+//! likelihood of the rows learned so far, from the normal (`η = λ = 0`) at
+//! their weighted median and median absolute deviation, taken once that
+//! maximum's own information pins `ln σ` and the skew `λ` to standard
+//! errors of at most 1/4 each, all four coordinates free. The skew's
+//! precision is held as the scale's is: a start whose skew is as uncertain
+//! as its whole range is a start the rows do not yet determine. A start
+//! from moments with `λ₀ = 0` was replaced: from 0 the fit walked to a skew
+//! near its bound for half-lives (its `λ` 0.87 after 600 rows and 0.97
+//! after 5,700 of a stream at 0.98, the walk and not the trust radius
+//! withholding the rows near the bound). The convergence check is anchored
+//! at the start with no trusted rows, as the t's.
 //!
-//! ```text
-//! loc₀ = the mean (or floc),   scale₀ = the standard deviation (about floc under it)
-//! η₀ = κ/(4κ + 6) for κ > 0 (the symmetric family's kurtosis 6η/(1 − 4η)), else 0,   λ₀ = 0
-//! ```
-//!
-//! taken on the first learned row whose checks pass: a positive, finite
-//! variance (moments about `floc` under a fixed location), a finite start,
-//! and standard errors of `ln scale` and of `λ` by the start's own
-//! information of at most 1/4 each (about 35 rows of equal weight at a
-//! normal tail, more under unequal weights). The skew is not matched to the
-//! weighted skewness, though the family has a closed skewness: on so few
-//! rows the sample skewness is noisy and the family's skewness rises slowly
-//! in `λ`, so the matched `λ₀` lands far out (0.85 on some normal streams),
-//! and the convergence check below, which holds the start's rows as a
-//! quadratic about it, then carries the error of the fit's walk back for
-//! half-lives. Measured on 60 normal streams of 3,000 rows (half-life
-//! 1,000): matching the skewness left 3,544 rows `not_converged`, starting
-//! at `λ₀ = 0` none; on the skewed streams of the tests the likelihood
-//! finds the skew from 0. The convergence check is anchored at the start
-//! with no trusted rows, as the t's.
+//! A maximum held on the skew's edge, `|λ| = 0.99`, has its skew's
+//! precision read from the profile likelihood, not the information there
+//! (`start`): the rows on the short side carry the skew's information with
+//! a factor `1/(1 − |λ|)`, so at the edge it reads a standard error about a
+//! seventh of an interior maximum's at the same rows. 30 rows of a skewed
+//! t(5) at `λ = 0.3` once had their maximum on `(η, λ) = (0, 0.99)`, read
+//! both errors under 1/4 and started there, and the fit was still withheld
+//! as not converged 6,000 rows on; their profile does not pin the edge, and
+//! the stream now starts at row 48, off it, and converges by row 96.
 //!
 //! **Each learned row** of weight `w > 0` moves the fit to the maximum of
 //! the quadratic the rows before it make, at their decayed weight `λW` and
@@ -75,22 +72,15 @@
 use serde::{Deserialize, Serialize};
 
 use super::skew_t::{ETA_MAX, LAM_MAX, Shape};
+use super::start::{Likelihood, Start, kappa_after};
 use super::t_fit::TStatus;
-use super::t_fit::third_fourth;
 #[cfg(test)]
 use super::trusted::CHI2_95;
-use super::trusted::{self, Row, Trusted, first_order_location};
-use crate::EwDiag;
+use super::trusted::{self, Row, Trusted, step_in_box};
 
 /// `½χ²₁ + ½χ²₂`'s 0.95 quantile (by `scipy.optimize.brentq` on the two
 /// survival functions).
 const WALD2_95: f64 = 5.138_380_785_321_448_5;
-/// The largest standard error of the start's `ln scale`, and of its skew
-/// `λ`, at which it is taken. The skew's is the t's check added: with only
-/// the scale's, the start comes on the eighth row of a normal stream, and
-/// from there some streams' tails meet their bound and the fit never
-/// converges in 20,000 rows.
-const START_SE: f64 = 0.25;
 /// A safety bound on one row's iterations: the decrement or a failed
 /// halving stops it first.
 const MAX_STEPS: usize = 64;
@@ -102,14 +92,13 @@ type Mat = [[f64; 4]; 4];
 /// One target's skewed-t fit. See the module docs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SkewTFit {
-    /// `Σ ω²`, every learned row's squared weight, decayed by `λ²`.
-    w2: f64,
-    /// The weighted central third and fourth moments, normalized by the
-    /// weight (of `y − floc` under a fixed location).
-    c3: f64,
-    c4: f64,
-    /// The fit, from the moment start on.
+    /// The Kish ratio `Σω²/W²` of every learned row (`start` has its
+    /// recursion).
+    kappa: f64,
+    /// The fit, from the start on.
     fit: Option<SkewTState>,
+    /// The start's buffered rows, until it is taken.
+    start: Start,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -352,13 +341,51 @@ impl SkewTFit {
     }
 }
 
+/// The skewed t's likelihood as its start fits it (`start`).
+struct SkewTLikelihood;
+
+impl Likelihood<4, 10> for SkewTLikelihood {
+    fn ll_score(&self, y: f64, theta: &[f64; 4]) -> Option<(f64, [f64; 4])> {
+        let [loc, _, eta, lam] = *theta;
+        let ln_s = ln_sd(theta);
+        let v = 1.0 - 2.0 * eta;
+        let s = libm::exp(ln_s);
+        let z = (y - loc) / s;
+        let sh = Shape::new(eta, lam);
+        let (g, _) = sh.row(z, &sh.derivs());
+        let ll = sh.log_density(z) - ln_s;
+        let g = [g[0] / s, g[1], g[2] + g[1] / v, g[3]];
+        (ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))
+    }
+
+    fn info(&self, theta: &[f64; 4]) -> Option<[f64; 10]> {
+        let i = info_at(1.0, theta);
+        i.iter().all(|v| v.is_finite()).then_some(i)
+    }
+
+    fn shape_box(&self) -> ([f64; 4], [f64; 4]) {
+        ([0.0, 0.0, 0.0, -LAM_MAX], [0.0, 0.0, ETA_MAX, LAM_MAX])
+    }
+
+    /// The normal: no tail, no skew, the guess's scale.
+    fn guess(&self, loc: f64, sd: f64) -> Option<[f64; 4]> {
+        let th = [loc, libm::log(sd), 0.0, 0.0];
+        th.iter().all(|v| v.is_finite()).then_some(th)
+    }
+
+    /// `ln σ = ln s − ½ ln(1 − 2η)` and the skew `λ`.
+    fn pinned(&self, theta: &[f64; 4]) -> Vec<[f64; 4]> {
+        let v = 1.0 - 2.0 * theta[2];
+        vec![[0.0, 1.0, 1.0 / v, 0.0], [0.0, 0.0, 0.0, 1.0]]
+    }
+}
+
 impl SkewTFit {
     pub(super) fn new() -> Self {
         Self {
-            w2: 0.0,
-            c3: 0.0,
-            c4: 0.0,
+            kappa: 0.0,
             fit: None,
+            start: Start::default(),
         }
     }
 
@@ -378,67 +405,29 @@ impl SkewTFit {
         })
     }
 
-    /// Every sum ages by the row's decay `lam`; the fit does not move.
+    /// Every sum and every buffered weight ages by the row's decay `lam`;
+    /// the fit does not move.
     pub(super) fn decay(&mut self, lam: f64) {
-        self.w2 *= lam * lam;
         if let Some(f) = &mut self.fit {
             f.trusted().decay(lam);
         }
+        self.start.decay(lam);
     }
 
-    /// The third and fourth moments take the row `x` (already shifted by
-    /// `floc`) of weight `w > 0` after a decay of `lam`, read against the
-    /// shared accumulator `m` before it takes the row.
-    pub(super) fn learn_moments(&mut self, m: &EwDiag, x: f64, lam: f64, w: f64) {
-        self.w2 += w * w;
-        (self.c3, self.c4) = third_fourth(self.c3, self.c4, m, x, lam, w);
+    /// A learned row of weight `w > 0` meets the weight `lw = λW` of the
+    /// rows before it: the Kish ratio takes it.
+    pub(super) fn count(&mut self, lw: f64, w: f64) {
+        self.kappa = kappa_after(self.kappa, lw, w);
     }
 
-    /// The moment start, tried on a learned row once the shared accumulator
-    /// `m` has taken it: whether it was taken.
-    pub(super) fn try_start(&mut self, m: &EwDiag, floc: Option<f64>) -> bool {
-        let (hi, lo) = m.mean_pair(0);
-        let mean = hi + lo;
-        let c2 = m.var(0);
-        let (loc, var, kurt) = match floc {
-            None => (mean, c2, self.c4 / (c2 * c2) - 3.0),
-            Some(f) => {
-                // the raw moments of y − floc
-                let raw2 = c2 + mean * mean;
-                let m2 = mean * mean;
-                let raw4 = self.c4 + 4.0 * mean * self.c3 + 6.0 * m2 * c2 + m2 * m2;
-                (f, raw2, raw4 / (raw2 * raw2) - 3.0)
-            }
-        };
-        if !(var > 0.0 && var.is_finite() && kurt.is_finite()) {
+    /// The start (`start`), tried on a learned row `y` of weight `w > 0`
+    /// once it is buffered, at most `bound` rows held: whether it was
+    /// taken.
+    pub(super) fn try_start(&mut self, y: f64, w: f64, bound: usize, floc: Option<f64>) -> bool {
+        self.start.push(y, w, bound);
+        let Some((theta, _)) = self.start.fit(&SkewTLikelihood, floc) else {
             return false;
-        }
-        let eta = if kurt > 0.0 {
-            kurt / (4.0 * kurt + 6.0)
-        } else {
-            0.0
         };
-        let v = 1.0 - 2.0 * eta;
-        let theta = [loc, 0.5 * libm::log(var * v), eta, 0.0];
-        let w0 = m.n_eff();
-        let info = info_at(w0, &theta);
-        if !(theta.iter().all(|v| v.is_finite()) && info.iter().all(|v| v.is_finite())) {
-            return false;
-        }
-        // The variances of ln σ = ln s − ½ ln(1 − 2η) and of λ, `aᵀ (W
-        // I)⁻¹ a Σω²/W` with `a` their gradients in the stepped coordinates.
-        let free = [floc.is_none(), true, true, true];
-        let h = full(&info);
-        for a in [[0.0, 1.0, 1.0 / v, 0.0], [0.0, 0.0, 0.0, 1.0]] {
-            let Some(col) = chol_solve(&h, &a, free) else {
-                return false;
-            };
-            // a NaN variance is no start either
-            let var = dot(&a, &col) * self.w2 / w0;
-            if var.is_nan() || var > START_SE * START_SE {
-                return false;
-            }
-        }
         self.fit = Some(SkewTState {
             theta,
             anchor: theta,
@@ -446,6 +435,7 @@ impl SkewTFit {
             c_t: [0.0; 10],
             w_t: 0.0,
         });
+        self.start = Start::default();
         true
     }
 
@@ -466,8 +456,6 @@ impl SkewTFit {
             w * ll - 0.5 * dot(&d, &mat_vec(&h, &d))
         };
         let mut val = value(e.ll, &cur);
-        // Whether the row's objective reached its first-order condition.
-        let mut stationary = false;
         for _ in 0..MAX_STEPS {
             let hd = mat_vec(&h, &delta(&cur));
             let gr = [0, 1, 2, 3].map(|k| w * e.g[k] - hd[k]);
@@ -483,9 +471,13 @@ impl SkewTFit {
                 // the observed's excess on the diagonal, where it is larger
                 m_fish[i][i] += w * (o[i][i] - x[i][i]).max(0.0);
             }
-            let Some(step) =
-                chol_solve(&m_obs, &gr, free).or_else(|| chol_solve(&m_fish, &gr, free))
-            else {
+            let (lo, hi) = (
+                [f64::NEG_INFINITY, f64::NEG_INFINITY, 0.0, -LAM_MAX],
+                [f64::INFINITY, f64::INFINITY, ETA_MAX, LAM_MAX],
+            );
+            let Some((step, _)) = step_in_box(&cur, &lo, &hi, free, |f| {
+                chol_solve(&m_obs, &gr, f).or_else(|| chol_solve(&m_fish, &gr, f))
+            }) else {
                 break;
             };
             let dec = dot(&step, &gr);
@@ -493,7 +485,6 @@ impl SkewTFit {
                 break;
             }
             if 0.5 * dec <= 1e-15 * w {
-                stationary = true;
                 break;
             }
             let mut t = 1.0;
@@ -517,16 +508,14 @@ impl SkewTFit {
                 break;
             }
         }
-        // The trusted sums (`trusted` has the scheme).
+        // The trusted sums (`trusted` has the scheme): the row's own score,
+        // a row whose update stopped short included (the density is smooth
+        // in the location).
         let d = delta(&cur);
-        let mut score = e.g;
-        if !stationary && w > 0.0 {
-            score[0] = first_order_location(&h, &d, w);
-        }
         let row = Row {
             step: d,
             w,
-            score,
+            score: e.g,
             curvature: e.obs,
             moved: Some((info_at(st.w_t, &cur), info_at(st.w_t, &theta))),
         };
@@ -542,16 +531,20 @@ impl SkewTFit {
         };
         let bounds = bounds(&st.theta, fixed_loc);
         let unit = info_at(1.0, &st.theta);
-        if !trusted::converged_in(&st.g_t, st.w_t, &unit, w_sum, self.w2, &st.theta, &bounds) {
+        if !trusted::converged_in(
+            &st.g_t, st.w_t, &unit, w_sum, self.kappa, &st.theta, &bounds,
+        ) {
             return TStatus::NotConverged;
         }
-        self.shape_status(w_sum, &st.theta, fixed_loc)
+        self.shape_status(&st.theta, fixed_loc)
     }
 
-    /// The shape's joint Wald test at the fit `theta`, once converged.
-    fn shape_status(&self, w_sum: f64, theta: &[f64; 4], fixed_loc: bool) -> TStatus {
-        let kish = self.w2 / w_sum;
-        let h = full(&info_at(w_sum, theta));
+    /// The shape's joint Wald test at the fit `theta`, once converged: the
+    /// `(η, λ)` block of `(W I)⁻¹ Σω²/W`, read per unit weight as that of
+    /// `I⁻¹ κ`.
+    fn shape_status(&self, theta: &[f64; 4], fixed_loc: bool) -> TStatus {
+        let kish = self.kappa;
+        let h = full(&info_at(1.0, theta));
         // The (η, λ) block of (W I)⁻¹ over every fitted coordinate.
         let all = [!fixed_loc, true, true, true];
         let (Some(ce), Some(cl)) = (
@@ -574,11 +567,20 @@ impl SkewTFit {
     /// Whether the state's numbers are of a shape and kind a fit can hold:
     /// a restored file's check.
     pub(super) fn sound(&self) -> bool {
-        self.fit.as_ref().is_none_or(|f| {
-            (0.0..=ETA_MAX).contains(&f.theta[2])
-                && (-LAM_MAX..=LAM_MAX).contains(&f.theta[3])
-                && f.w_t >= 0.0
-        })
+        (0.0..=1.0 + 1e-12).contains(&self.kappa)
+            && self.start.sound(4)
+            && self.fit.as_ref().is_none_or(|f| {
+                (0.0..=ETA_MAX).contains(&f.theta[2])
+                    && (-LAM_MAX..=LAM_MAX).contains(&f.theta[3])
+                    && f.w_t >= 0.0
+                    && f.theta
+                        .iter()
+                        .chain(&f.anchor)
+                        .chain(&f.g_t)
+                        .chain(&f.c_t)
+                        .chain([&f.w_t])
+                        .all(|v| v.is_finite())
+            })
     }
 }
 

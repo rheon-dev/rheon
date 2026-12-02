@@ -1870,3 +1870,20 @@ def test_a_step_back_past_292_years_is_said_at_its_length():
     with pytest.raises(ValueError, match="steps back by 146097d at row 1") as e:
         rp.ModelBank([spec]).fit_predict(df)
     assert "292" not in str(e.value)
+
+
+def test_a_ddsketch_past_its_cap_names_relative_accuracy():
+    """Review 584, M21-10: the cap's notice told the reader to "raise
+    alpha", a parameter ``ddsketch`` names ``relative_accuracy`` since the
+    naming pass, so following it met the unknown-field refusal."""
+    import warnings
+
+    n = 4_000
+    df = pl.DataFrame({"y": np.geomspace(1e-30, 1e30, n)})
+    spec = rp.spec.ddsketch("d", targets=["y"], quantiles=[0.5], max_state_bytes=8_192)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(ValueError, match="max_state_bytes") as e:
+            rp.ModelBank([spec]).fit_predict(df)
+    said = [str(e.value)] + [str(w.message) for w in caught if "max_state_bytes" in str(w.message)]
+    assert all("Raise relative_accuracy" in s and "alpha" not in s for s in said), said

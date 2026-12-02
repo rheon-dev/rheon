@@ -164,8 +164,8 @@ fn the_held_out_margin_defers_a_start_below_delta_bic_and_takes_one_above() {
         * (mean_loglik(&cfg, &prev, new_x, new_w) - mean_loglik(&cfg, &fewer, new_x, new_w));
     assert!(margin > 0.0 && margin.is_finite(), "{margin}");
     // The in-sample BIC's margin on the whole buffer passes either bound.
-    let fit = best_fit(&cfg, &xs, &ws, 2, Some(&prev)).unwrap();
-    let one = best_fit(&cfg, &xs, &ws, 1, None).unwrap();
+    let fit = best_fit(&cfg, &xs, &ws, 2, Some(&prev)).unwrap().0;
+    let one = best_fit(&cfg, &xs, &ws, 1, None).unwrap().0;
     let n = kish(&ws);
     let bic = |f: &Fit, c: usize| {
         let p = (c - 1) + c * 2 + cfg.covariance.params(2, c);
@@ -190,15 +190,44 @@ fn one_component_starts_once_its_fit_stops_moving() {
     assert!(g.started());
 }
 
+/// A buffer that cannot hold the rows condition 1 needs is refused at the
+/// call, both sides of the bound (review 584 M19-3): two full components of
+/// two features need six rows each, beside 384 bytes of parameters and
+/// kept fits.
 #[test]
-fn a_buffer_at_its_bound_is_withheld_and_never_forced_to_start() {
+fn a_buffer_that_could_never_start_is_refused_at_the_call() {
+    let cfg = GmmCfg::new(2, 2, GmmCovariance::Full);
+    assert_eq!(cfg.fixed_bytes(), 384);
+    let at = |bytes: u64| {
+        Gmm::new(GmmCfg {
+            max_state_bytes: bytes,
+            ..cfg.clone()
+        })
+    };
+    assert!(at(384 + 12 * 24).is_ok());
+    let e = at(384 + 12 * 24 - 1).unwrap_err();
+    assert!(
+        e.contains("could never start") && e.contains("at least 672"),
+        "{e}"
+    );
+    // Past the 64 MiB every model is held to.
+    assert!(at((64 << 20) + 1).is_err());
+}
+
+/// A buffer at its bound keeps its newest rows and goes on trying, so a
+/// stream that becomes a mixture after its first rows still starts, and
+/// the buffer stays within its cap (review 584 M19-3: the bound was final).
+#[test]
+fn a_full_buffer_keeps_its_newest_rows_and_goes_on_trying() {
     let mut cfg = GmmCfg::new(2, 2, GmmCovariance::Full);
-    cfg.max_state_bytes = 24 * 10; // ten rows of two features and a weight
+    cfg.max_state_bytes = cfg.fixed_bytes() + 24 * 400;
     let mut g = Gmm::new(cfg).unwrap();
-    feed(&mut g, &stream(200, 2, 4), 1.0);
+    // One blob first, a mixture from row 2,000.
+    feed(&mut g, &stream(2000, 1, 4), 1.0);
     assert!(!g.started());
-    assert_eq!(g.wait(), Some(GmmWait::OverCap));
-    assert!(g.buffer_bytes() <= 240);
+    assert!(g.buffer_bytes() <= 24 * 400);
+    feed(&mut g, &stream(3000, 2, 5), 1.0);
+    assert!(g.started(), "{:?}", g.wait());
 }
 
 /// The mixture density of a 2-d row, written out with the 2 × 2 inverse
@@ -250,7 +279,7 @@ fn the_online_fit_is_batch_em_on_the_same_rows_within_its_error() {
         let mut cfg = g.cfg().clone();
         cfg.tol = 1e-10;
         cfg.max_iter = 1000;
-        let b = best_fit(&cfg, &xs, &ws, 2, None).unwrap();
+        let b = best_fit(&cfg, &xs, &ws, 2, None).unwrap().0;
         // Match by the first mean coordinate; the batch fit is not ordered.
         let order: Vec<usize> = if (b.means[0] - p.means[0]).abs() < 1.0 {
             vec![0, 1]
@@ -413,7 +442,10 @@ fn every_type_starts_on_a_separated_pair_and_never_on_one_cluster() {
 /// ceiling is refused by name before anything is sized to it.
 #[test]
 fn a_count_of_components_past_the_ceiling_is_refused() {
-    let cfg = GmmCfg::new(2, GmmCfg::MAX_COMPONENTS, GmmCovariance::Full);
+    let cfg = GmmCfg {
+        max_state_bytes: 64 << 20,
+        ..GmmCfg::new(2, GmmCfg::MAX_COMPONENTS, GmmCovariance::Full)
+    };
     assert!(Gmm::new(cfg.clone()).is_ok());
     let past = GmmCfg {
         n_components: GmmCfg::MAX_COMPONENTS + 1,
@@ -424,4 +456,78 @@ fn a_count_of_components_past_the_ceiling_is_refused() {
         e.starts_with("gmm: n_components must be at most 65536, but it is 65537."),
         "{e}"
     );
+}
+
+/// Rows of `k` features from `kk` unit-spread components whose means are
+/// `spread · j` on the first coordinate, 0 elsewhere.
+fn wide(n: usize, k: usize, kk: usize, spread: f64, seed: u64) -> Vec<Vec<f64>> {
+    let mut rng = SplitMix64::new(seed);
+    let mut normal = || {
+        let (u, v) = (rng.uniform().max(1e-300), rng.uniform());
+        (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    };
+    (0..n)
+        .map(|t| {
+            let j = t * 7919 % kk;
+            (0..k)
+                .map(|i| normal() + if i == 0 { spread * j as f64 } else { 0.0 })
+                .collect()
+        })
+        .collect()
+}
+
+/// Ten features, three components four spreads apart, the default cap
+/// (review 584 M19-1): ranked by likelihood alone, a fit with a component
+/// of fewer rows than dimensions won every try and was carried to the next
+/// as its warm start, and the replay never started. Ranked by identified
+/// first, it starts; and a fit its rows do not identify is never kept for
+/// the next try.
+#[test]
+fn ten_features_and_three_components_start_under_the_default_cap() {
+    let mut started = 0;
+    for seed in 1..=4u64 {
+        let mut g = Gmm::new(GmmCfg::new(10, 3, GmmCovariance::Full)).unwrap();
+        for x in wide(30_000, 10, 3, 4.0, seed) {
+            g.learn(&x, 1.0, 1.0);
+            if let Some((f, _)) = g.last_fit.as_ref() {
+                assert!(identified(&g.cfg, f), "seed {seed}: a pinned fit was kept");
+            }
+            if g.started() {
+                started += 1;
+                break;
+            }
+        }
+    }
+    assert!(started >= 3, "{started} of 4 started");
+}
+
+/// Condition 2 without a `K − 1` fit, and a fit that ran to `max_iter`,
+/// are no evidence (review 584 M19-10): with `max_iter = 1` no stream
+/// starts, since no EM converges in one step.
+#[test]
+fn a_fit_that_ran_to_max_iter_does_not_start() {
+    let mut cfg = GmmCfg::new(2, 2, GmmCovariance::Full);
+    cfg.max_iter = 1;
+    let mut g = Gmm::new(cfg).unwrap();
+    feed(&mut g, &stream(4000, 2, 1), 1.0);
+    assert!(!g.started());
+    assert_eq!(g.wait(), Some(GmmWait::Moving));
+}
+
+/// A component weight or a buffered weight no stream writes is refused on
+/// load, as `krls` refuses its own (review 584 M19-9).
+#[test]
+fn a_damaged_weight_is_refused_on_load() {
+    let mut g = Gmm::new(GmmCfg::new(2, 2, GmmCovariance::Diag)).unwrap();
+    feed(&mut g, &stream(10, 2, 1), 1.0);
+    assert!(g.has_shape());
+    let mut bad = g.clone();
+    bad.buf_w[0] = f64::NAN;
+    assert!(!bad.has_shape());
+    let mut bad = g.clone();
+    bad.buf_w[0] = -1.0;
+    assert!(!bad.has_shape());
+    let mut bad = g.clone();
+    bad.next_try = 0;
+    assert!(!bad.has_shape());
 }

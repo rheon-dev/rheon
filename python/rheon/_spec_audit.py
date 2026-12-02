@@ -91,32 +91,61 @@ def audit(
         sketch per column, with ``m = 2^p`` registers (relative standard error
         about ``1.04 / sqrt(m)``: ~1.6% at ``p = 12``, 4 KiB per column).
         When set, :meth:`~rheon.polars.ModelBank.audit` adds an
-        ``approx_n_unique`` column beside ``n_unique`` (which stays defined
-        past ``distinct_cap``), and ``fit_predict`` emits per-row out-of-sample
-        ``approx_n_unique_<col>`` fields. Default ``None`` (off).
+        ``approx_n_unique`` column beside ``n_unique`` (the sketch's count
+        stays defined past ``distinct_cap``, where ``n_unique`` is null), and
+        ``fit_predict`` emits per-row ``approx_n_unique_<col>`` fields, each
+        read from the sketch before the row joins it. Both are ``Int64``, the
+        estimate rounded, as Polars' ``approx_n_unique`` is: the fraction
+        carries nothing at the sketch's error. The estimate, from the
+        registers ``M_j`` (each the highest rank of the hashed values that
+        fell in register ``j``) and the ``V`` registers still 0: ``m ·
+        ln(m / V)`` while that is at most the precision's threshold, else ``E
+        = α_m m² / Σ_j 2^(−M_j)``, ``α_m = 0.7213 / (1 + 1.079 / m)``, less
+        the mean bias of the six nearest tabled estimates while ``E ≤ 5m``
+        (HyperLogLog++, as ``datasketch`` computes it). Default ``None``
+        (off).
     ``distinct_window_rows``
         Window the HyperLogLog++ distinct-count sketch to the last this many
-        rows of positive weight (at least 1). Requires ``distinct_precision``;
-        mutually exclusive with ``distinct_window_size``. Other audit
-        statistics stay whole-stream. Default ``None``.
+        rows (at least 1): a row's field reads the ``W`` rows before it. Every
+        row counts, a row whose value is null included (it adds no value).
+        Requires ``distinct_precision``; mutually exclusive with
+        ``distinct_window_size``. Other audit statistics stay whole-stream.
+        Default ``None``.
     ``distinct_window_size``
         Window the HyperLogLog++ distinct-count sketch to the last this many
         clock units (a number of rows without a clock, a number of clock units
         on a numeric clock, or a duration such as ``"5m"`` on a temporal
-        clock). Requires ``distinct_precision``; mutually exclusive with
-        ``distinct_window_rows``. Other audit statistics stay whole-stream.
-        Default ``None``.
+        clock), on the clock column's own values: a gap past ``gap_cap``,
+        which caps the step a model ages by, empties a window it outlasts,
+        and a session step moves nothing. A row's field reads the rows less
+        than ``W`` before its own place (on the row clock under ``closed =
+        "right"``, the ``W − 1`` rows before it, where ``distinct_window_rows
+        = W`` reads ``W``). Requires ``distinct_precision``; mutually
+        exclusive with ``distinct_window_rows``. Other audit statistics stay
+        whole-stream. Default ``None``.
     ``closed``
         Which edge of ``distinct_window_size`` keeps a row exactly one window
         old: ``"right"`` (the default, drops a row exactly one window old) or
         ``"both"`` (keeps it). Applies only when ``distinct_window_size`` is
         set.
     ``max_state_bytes``
-        Maximum state bytes per group (default 256 KB, ceiling 64 MiB).
-        Checked against the audit's state whenever ``distinct_precision`` or
-        ``max_state_bytes`` is set: at spec creation for fixed state, and at
-        run time as sliding-window entries grow (warning once past half of the
-        cap and refusing atomically before exceeding it). Default ``None``.
+        Maximum state bytes per group (default 256 KB, ceiling 64 MiB). Left
+        out, the default cap holds what the sketch adds: its registers, at
+        spec creation, and as rows go in its window's entries, so setting
+        ``distinct_precision`` refuses no audit that ran without it; set, it
+        holds the whole state. It warns once past half of the cap and
+        refuses a row atomically before it is passed. A plain sketch takes
+        ``2^p`` bytes a column. A windowed one takes ``8 · 2^p`` bytes a
+        column for its registers' heads and tails, and its lazy heap's slack
+        of 64 entries (1,024 bytes on rows, 3,072 on a clock), and then 48
+        bytes (on rows) or 120 bytes (on a clock) for each value in the
+        window that no later value of its register dominates: about 0.74
+        entries a register when the window holds ``m`` distinct values, 1.17
+        at ``2m``, 1.66 at ``4m``, half an entry more for each doubling. At
+        ``p = 12`` on a clock window of one column the default cap is passed
+        at about 1,500 distinct values in the window; each column halves
+        that, so a window of several columns, or of more values, sets
+        ``max_state_bytes`` to the bytes above. Default ``None``.
 
     .. rubric:: Output
 
@@ -275,8 +304,8 @@ def audit(
            the correlation and the rows on which the two are equal
        * - the clock, with a ``clock`` column
          - each step between consecutive rows, the time that passed,
-           uncapped, is a duplicate stamp (0), a gap (at or past
-           ``gap_cap``, which caps the step a model ages by) or a regular
+           uncapped, is a duplicate stamp (0), a gap (past ``gap_cap``,
+           which caps a step past it, the step a model ages by) or a regular
            step. The regular steps' mean, population spread and coefficient
            of variation are kept, with the largest step of all. On a
            temporal clock the mean, the spread and the largest step are
@@ -286,9 +315,11 @@ def audit(
     usable, and an audit counts it, since that is what it is for. A reset,
     at a session gap set to ``"reset"`` or a step back past
     ``restart_after_step_back``, starts its runs and its clock steps over
-    and keeps its counts: an audit is a record of what the stream held, not
-    a fit. An audit records the clock as fed, so a numeric ``session_gap``
-    changes none of its rows or tables. A step back of the clock is refused,
+    and keeps its counts and its window: an audit is a record of what the
+    stream held, not a fit. Where the clock went back, the window empties at
+    the row that stepped back, its values not before that row. An audit
+    records the clock as fed, so a numeric ``session_gap`` changes none of
+    its rows or tables. A step back of the clock is refused,
     as for every spec: to count the steps back instead, set
     ``restart_after_step_back`` (``0`` resets at each), and
     :meth:`~rheon.polars.ModelBank.summary`'s ``clock_backwards`` and
@@ -296,8 +327,9 @@ def audit(
     :meth:`~rheon.polars.ModelBank.predict` counts nothing, as it learns
     nothing. The counts are the same whether the stream comes in one chunk
     or a thousand, and are kept in the state, so an audit saved after one
-    file goes on over the next. An audit predicts nothing, so it has no
-    prediction to keep out-of-sample.
+    file goes on over the next. An audit predicts nothing but its
+    ``approx_n_unique_<col>`` fields, each read before its row joins the
+    sketch.
 
     **Groups merge.** ``ModelBank.audit(pooled=True)`` reads one audit of
     every group, as if they were one stream. The counts, the moments
@@ -306,7 +338,12 @@ def audit(
     rounding. Two do not: past the cap the counters merge as Misra-Gries
     summaries do (Agarwal et al. 2012, the errors added), and the digests by
     compressing their centroids together. A run or a lag pair across two
-    groups is not one, so none is counted.
+    groups is not one, so none is counted. The distinct-count sketch merges
+    exactly where its windows are on one clock: a plain sketch, and
+    ``distinct_window_size`` on a clock column. A row window, or a clock
+    window without a clock column, counts each group's own rows with no
+    shared clock, and a union past ``max_state_bytes`` is not held: there
+    the pooled table's ``approx_n_unique`` is null, and the rest pools.
 
     **Cost.** A value costs one lookup in a hash table of a column's
     counters, held or not. Past the cap, a new value takes one from every

@@ -174,7 +174,7 @@ fn a_step_that_crosses_a_bound_is_held_there() {
     assert!(converged_in(&g, 1.0, &EYE, 1.0, 1.0, &theta, &(lo, hi)));
     // Held at the bound: the step's gain there is the held coordinate's
     // `2 g ε − ε²` and the others' `½ + ½`.
-    let (f, shift, stat) = box_step(&g, 1.0, &EYE, 1.0, &theta, &(lo, hi)).unwrap();
+    let (f, shift, stat) = box_step(&g, 1.0, &EYE, &theta, &(lo, hi)).unwrap();
     assert_eq!(f, [true, true, false]);
     assert_eq!(shift[2], 1.0 - theta[2]);
     let eps = shift[2];
@@ -221,7 +221,7 @@ fn inside_the_box_the_verdict_is_the_free_ones() {
     for scale in [0.5, 0.9, 1.1, 2.0] {
         let g = [at * scale * 0.6, -at * scale * 0.5, at * scale * 0.4];
         let theta = [0.0, 0.0, 0.5];
-        let (free, shift, _) = box_step(&g, 1.0, &info, 1.0, &theta, &(lo, hi)).unwrap();
+        let (free, shift, _) = box_step(&g, 1.0, &info, &theta, &(lo, hi)).unwrap();
         assert_eq!((free, shift), ([true; 3], [0.0; 3]));
         assert_eq!(
             converged_in(&g, 1.0, &info, 1.0, 1.0, &theta, &(lo, hi)),
@@ -230,7 +230,7 @@ fn inside_the_box_the_verdict_is_the_free_ones() {
         // At the bound, pushed out: held where it stands.
         let theta = [0.0, 0.0, 1.0];
         let g = [g[0], g[1], 5000.0];
-        let (free, shift, _) = box_step(&g, 1.0, &info, 1.0, &theta, &(lo, hi)).unwrap();
+        let (free, shift, _) = box_step(&g, 1.0, &info, &theta, &(lo, hi)).unwrap();
         assert_eq!((free, shift), ([true, true, false], [0.0; 3]));
         assert_eq!(
             converged_in(&g, 1.0, &info, 1.0, 1.0, &theta, &(lo, hi)),
@@ -242,7 +242,7 @@ fn inside_the_box_the_verdict_is_the_free_ones() {
     let theta = [0.25, 0.0, 0.5];
     let (lo, hi) = ([0.25, f64::NEG_INFINITY, 0.0], [0.25, f64::INFINITY, 1.0]);
     let g = [9.0, 0.5, 0.25];
-    let (free, _, _) = box_step(&g, 1.0, &info, 1.0, &theta, &(lo, hi)).unwrap();
+    let (free, _, _) = box_step(&g, 1.0, &info, &theta, &(lo, hi)).unwrap();
     assert_eq!(free, [false, true, true]);
     assert_eq!(
         converged_in(&g, 1.0, &info, 1.0, 1.0, &theta, &(lo, hi)),
@@ -287,7 +287,9 @@ fn the_step_in_the_box_is_the_oracles() {
         let theta = [u(), u(), 0.45 * u(), 1.8 * u() - 0.9];
         let g: [f64; 4] = std::array::from_fn(|_| 6.0 * (u() - 0.5));
         let (w_t, w) = (0.5 + 0.5 * u(), 1.0 + u());
-        let (free, _, stat) = box_step(&g, w_t, &info, w, &theta, &(lo, hi)).unwrap();
+        let (free, _, stat) = box_step(&g, w_t, &info, &theta, &(lo, hi)).unwrap();
+        // the step's gain per unit weight, at the sample's weight `w`
+        let stat = stat * w;
         let big_g = g.map(|v| v * w / w_t);
         let (want, p) =
             exact_box_decrement(&big_g, &info.map(|v| v * w), &theta, &lo, &hi).unwrap();

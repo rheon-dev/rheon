@@ -1742,3 +1742,18 @@ def test_api_surface_matches_the_snapshot(rheon_cli):
             "UPDATE_API_SURFACE=1 and include the diff in the PR — a changed\n"
             "field name or default needs a version bump.\n\n" + diff
         )
+
+
+def test_every_common_keyword_is_in_the_spec_reference():
+    """Every keyword every builder takes (``CommonKwargs``) is named in
+    ``rheon.spec``'s docstring, the API reference's page for them (review 584
+    M18-4: ``metric_quantiles``, ``conformal_symmetric``, ``emit_conformal_p``
+    and ``conformal_p_window_rows`` were in none)."""
+    import typing
+
+    import rheon.spec
+    from rheon._kwargs import CommonKwargs
+
+    doc = rheon.spec.__doc__ or ""
+    missing = [k for k in typing.get_type_hints(CommonKwargs) if f"``{k}``" not in doc]
+    assert not missing, missing

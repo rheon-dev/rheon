@@ -81,13 +81,32 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
     // GARCH(1,1)'s returns at (0.20, 0.30, 0.50), each row's variance and
     // return kept here.
     let mut returns = vec![(1.0f64, 0.0f64); targets];
-    let n_rows = if kind == "garch" { 600 } else { 400 };
+    // `dist_fit`'s families fitted by likelihood start at the maximum of the
+    // rows in hand once its 95% region lies inside the trust radius, which on
+    // this stream's tail, past what Johnson's SU and the normal inverse
+    // Gaussian take, comes after some hundreds of rows: a longer stream, so
+    // the reporting rows are a third of it still.
+    let n_rows = match kind {
+        "garch" => 600,
+        "dist_fit" => 1_000,
+        _ => 400,
+    };
     // `dist_fit`'s skewed t: its variance must exist, and its skew is told
     // from the normal's by a few rows only with an exponential's tail.
     let skewt = matches!(
         &m.state().model,
         ModelState::DistFit(d) if d.cfg().family == DistFamily::SkewT
     );
+    // Johnson's SU and the normal inverse Gaussian take the skewed t's
+    // stream too: an exponential's tail, which their families hold, where
+    // the ratio below has a tail past what either takes (their starts'
+    // maxima run to the edges of their shape, and wait).
+    let exponential = skewt
+        || matches!(
+            &m.state().model,
+            ModelState::DistFit(d)
+                if matches!(d.cfg().family, DistFamily::JohnsonSu | DistFamily::Nig)
+        );
     for i in 0..n_rows {
         let x: Vec<f64> = (0..K).map(|_| lcg(&mut s) * 3.0).collect();
         let y: Vec<Option<f64>> = (0..targets)
@@ -107,7 +126,7 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
                 // the normal's, which the few rows a half-life of 20 holds
                 // do only for a heavy one: a normal over an exponential to
                 // the power ¾, of tail index 4/3.
-                if skewt {
+                if exponential {
                     return Some(lin + 3.0 * (-lcg(&mut s).abs().max(1e-300).ln() - 1.0));
                 }
                 if kind == "dist_fit" {
@@ -281,11 +300,11 @@ fn a_zero_weight_row_past_the_underflow_forgets<M: OnlineModel>(
 ) {
     // `hawkes` reads the clock without an event as evidence -- `G₀₀` is the
     // time observed -- so where nothing decays (its window) a half-life more
-    // of gap is a longer quiet spell and a lower base rate. `bandit` decays
-    // each arm's precision `R'R` by `λ`, so a half-life more of gap scales
-    // every unpulled arm's exploration width `||R⁻ᵀ x||` by `√2`, like
-    // `kalman`'s covariance.
-    const NOT_COMPARED: [&str; 6] = ["kalman", "holt", "ew_class", "hmm", "hawkes", "bandit"];
+    // of gap is a longer quiet spell and a lower base rate. `bandit` is
+    // compared: it decays each arm's data and never its ridge prior, so
+    // every arm the gap forgets reads as the prior, as a fresh arm does
+    // (review 584, M7-2).
+    const NOT_COMPARED: [&str; 5] = ["kalman", "holt", "ew_class", "hmm", "hawkes"];
     let row = |s: &mut u64| {
         let x: Vec<f64> = (0..K).map(|_| lcg(s) * 3.0).collect();
         let y: Vec<Option<f64>> = (0..targets)

@@ -516,7 +516,7 @@ The fields of `rp.spec.dist_fit("m", targets=["y"], half_life=50.0)`:
 | `scale_y` | `f64` | the scale of that fit: the normal's standard deviation, the t's scale as `scipy.stats.t` has it, the skewed t's standard deviation, or scipy's scale for the generalized error distribution, Johnson's SU and the normal inverse Gaussian | where `loc_<t>` is |
 | `pit_y` | `f64` | the fit's distribution function at the row's own `<t>` | while withheld, and where `withheld_reason_<t>` names a reason other than `infinite`, and where `<t>` is |
 | `log_score_y` | `f64` | the log of the fit's density at the row's own `<t>` | where `pit_<t>` is, and where it is past the float range (`withheld_reason_<t>` is `infinite`) |
-| `withheld_reason_y` | `enum` | why `<t>`'s fit reports nothing on this row: `no_weight`, `min_weight` or `degenerate_variance` (a scale of 0); under every family but the normal, `not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`; and `infinite` where the fit reports but a value of it is past the float range (the t's shortfall at `df_<t>` 1, where its tail has no mean; a quantile at a level so near 0 or 1 that it overflows; a log score so far out on a thin tail that it is below the most negative double), which nulls that value alone | where `<t>`'s fit reports every value, and while withheld |
+| `withheld_reason_y` | `enum` | why `<t>`'s fit reports nothing on this row: `no_weight`, `min_weight` or `degenerate_variance` (a scale of 0); under every family but the normal, `not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`, then the normal's fit (the mean and standard deviation); and `infinite` where the fit reports but a value of it is past the float range (the t's shortfall at `df_<t>` 1, where its tail has no mean; a quantile at a level so near 0 or 1 that it overflows; a log score so far out on a thin tail that it is below the most negative double), which nulls that value alone | where `<t>`'s fit reports every value, and while withheld |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
@@ -579,8 +579,8 @@ Under `distinct_precision=12`, it also writes:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `approx_n_unique_x0` | `f64` | estimated number of distinct usable values of `<f>` before this row (over the window under `distinct_window_rows` or `distinct_window_size`), from its HyperLogLog++ sketch | never: 0.0 before the first usable value |
-| `approx_n_unique_x1` | `f64` | estimated number of distinct usable values of `<f>` before this row (over the window under `distinct_window_rows` or `distinct_window_size`), from its HyperLogLog++ sketch | never: 0.0 before the first usable value |
+| `approx_n_unique_x0` | `i64` | estimated number of distinct usable values of `<f>` before this row, rounded (over the `W` rows before it under `distinct_window_rows = W`, or the rows less than `W` clock units before it on the clock column's own values under `distinct_window_size = W`), from its HyperLogLog++ sketch | never: 0 before the first usable value |
+| `approx_n_unique_x1` | `i64` | estimated number of distinct usable values of `<f>` before this row, rounded (over the `W` rows before it under `distinct_window_rows = W`, or the rows less than `W` clock units before it on the clock column's own values under `distinct_window_size = W`), from its HyperLogLog++ sketch | never: 0 before the first usable value |
 
 ## `garch`
 
@@ -653,12 +653,12 @@ The fields of `rp.spec.tdigest("m", targets=["y"], quantiles=[0.05, 0.25, 0.95])
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `q0.05_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
-| `q0.25_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
-| `q0.95_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
-| `es0.05_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper above it | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
-| `es0.25_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper above it | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
-| `es0.95_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper above it | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
+| `q0.05_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one, read from its digest before the row is added | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
+| `q0.25_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one, read from its digest before the row is added | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
+| `q0.95_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one, read from its digest before the row is added | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
+| `es0.05_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
+| `es0.25_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
+| `es0.95_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
@@ -672,9 +672,9 @@ The fields of `rp.spec.ddsketch("m", targets=["y"], half_life=50.0, quantiles=[0
 | `q0.05_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
 | `q0.25_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
 | `q0.95_y` | `f64` | the quantile of `<t>` at `<level>` over the rows before this one (a window's, under a window), read from its sketch before the row is added | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
-| `es0.05_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper above it | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
-| `es0.25_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper above it | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
-| `es0.95_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper above it | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
+| `es0.05_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
+| `es0.25_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
+| `es0.95_y` | `f64` | the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the same sketch: the lower tail at a level below 0.5, the upper at or above it (the median's, by that convention) | while withheld, and while the rows before it do not identify the level (`level_beyond_sample`) |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |
@@ -880,7 +880,7 @@ Under `policy="epsilon_greedy"`, it also writes:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `p_arm` | `f64` | selection probability of the recommended arm under `policy="epsilon_greedy"`: `1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm | while withheld |
+| `p_arm` | `f64` | the probability this row's own draw gave the recommended arm under `policy="epsilon_greedy"`: `1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm; every row of positive weight draws afresh, and a zero-weight row shares the next row's draw | while withheld |
 
 ## `half_space_trees`
 
@@ -899,7 +899,7 @@ The fields of `rp.spec.random_cut_forest("m", features=["x0"])`:
 
 | field | dtype | what it holds | also null |
 |---|---|---|---|
-| `score` | `f64` | mean collusive displacement (CoDisp) across the forest, non-negative and unbounded above (larger values denote stronger anomalies; 0 before any point is inserted) | while withheld, including the rows before `shingle_size` consecutive rows fill the shingle buffer (`below_warm_rows`) |
+| `score` | `f64` | mean collusive displacement (CoDisp) across the forest, non-negative and at most `tree_size` (larger values denote stronger anomalies; 0 before any point is inserted) | while withheld, including the rows before `shingle_size` consecutive rows fill the shingle buffer (`below_warm_rows`) |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays |
 | `withheld_reason` | `enum` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld |

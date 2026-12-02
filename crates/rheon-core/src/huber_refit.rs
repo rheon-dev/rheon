@@ -494,6 +494,13 @@ impl RefitBuf {
     }
 
     /// Mark the refit as one that no pass solved.
+    /// Give the refit up: marked [`RefitStatus`]'s abandoned, as a target
+    /// gone quiet past its runs is ([`Self::age`]); the caller takes what
+    /// it held.
+    pub(crate) fn abandon(&mut self) {
+        self.abandoned = true;
+    }
+
     pub(crate) fn fail(&mut self) {
         self.failed = true;
     }
@@ -602,17 +609,16 @@ impl RefitBuf {
     /// the buffer takes nothing. What a refit over a span of the clock
     /// checks against its cap before the row ages it (review 2026-11-23,
     /// REG-2).
+    /// Under a refit over a span of the clock ([`OPEN`]), which is where it
+    /// is read, a row that follows the same learned row folds into the
+    /// open run ([`Self::age`]) and adds nothing.
     pub(crate) fn age_bytes(&self, lam: f64, lam_s: f64) -> u64 {
+        let _ = (lam, lam_s);
         if self.done || self.learned == 0 {
             return 0;
         }
         let n = self.ages.len();
-        let joins = n >= 4 && {
-            let last = &self.ages[n - 4..];
-            last[3] == f64::from(self.learned)
-                && last[0].to_bits() == lam.to_bits()
-                && last[1].to_bits() == lam_s.to_bits()
-        };
+        let joins = n >= 4 && self.ages[n - 1] == f64::from(self.learned);
         if joins { 0 } else { 32 }
     }
 
@@ -631,6 +637,24 @@ impl RefitBuf {
                 last[2] += 1.0;
                 if self.resid.is_some() {
                     self.median.run(lam_s, last[2] as u64);
+                }
+                return None;
+            }
+            // Under a refit over a span of the clock the replay needs only
+            // the decay across the gap between two learned rows: consecutive
+            // ageing rows fold into the open run's product, in stream order,
+            // so the buffer grows with the learned rows and not with the
+            // rows between them (review 584 M19-2: an irregular clock gave
+            // each ageing row its own run, and a sparse target filled the
+            // cap with runs).
+            if cap == OPEN && last[3] == before {
+                let lam_run = pow_n(last[0], last[2] as u64) * lam;
+                let lam_s_run = pow_n(last[1], last[2] as u64) * lam_s;
+                last[0] = lam_run;
+                last[1] = lam_s_run;
+                last[2] = 1.0;
+                if self.resid.is_some() {
+                    self.median.run(lam_s_run, 1);
                 }
                 return None;
             }
@@ -660,6 +684,23 @@ impl RefitBuf {
                 self.learned as usize,
                 least,
             )
+    }
+
+    /// Under a refit over a span of the clock, whether the span has closed at
+    /// a row stamped `now` that only ages the target: the span is a
+    /// statement about the clock, so it closes on the first row past it,
+    /// learned or not. Its first stamp is its first learned row's; none
+    /// before.
+    pub(crate) fn span_passed(&self, now: crate::Stamp, span: f64) -> bool {
+        !self.done
+            && self
+                .first
+                .is_some_and(|first| crate::clock_span::span_reached(now, first, span))
+    }
+
+    /// The rows learned since the buffer opened.
+    pub(crate) fn learned(&self) -> usize {
+        self.learned as usize
     }
 
     /// Whether the buffer holds any learned rows or ageing runs.
@@ -1780,10 +1821,21 @@ mod tests {
             }
             b.age(0.9, 0.9, OPEN);
             b.age(0.8, 0.8, OPEN);
+            // Under a span the second ageing folds into the first's run,
+            // its product the two factors in order (review 584 M19-2);
+            // under a count it is a run of its own.
         }
-        // 3 rows of 2 + 4 numbers and 2 runs of 4.
-        assert_eq!(plain.held_bytes(), 8 * (18 + 8) + stamp);
-        assert_eq!(mad.held_bytes(), 8 * (18 + 8) + 48 * 3 + stamp);
+        // 3 rows of 2 + 4 numbers and 1 run of 4.
+        assert_eq!(plain.held_bytes(), 8 * (18 + 4) + stamp);
+        assert_eq!(mad.held_bytes(), 8 * (18 + 4) + 48 * 3 + stamp);
+        assert_eq!(plain.ages, vec![0.9 * 0.8, 0.9 * 0.8, 1.0, 3.0]);
+        let mut counted = RefitBuf::new();
+        for i in 0..3 {
+            counted.learn_scored(&[1.0 + f64::from(i), 2.0], 3.0, 0.5, 1.0, 0.9, 0.9, 10);
+        }
+        counted.age(0.9, 0.9, 10);
+        counted.age(0.8, 0.8, 10);
+        assert_eq!(counted.ages.len(), 8, "two runs under a count");
     }
 
     /// [`gram_lower`]'s scalar blocks as a function, the same loop, for the

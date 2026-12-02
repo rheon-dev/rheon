@@ -644,19 +644,59 @@ fn a_value_between_two_levels_is_kept_and_one_level_holds_its_band() {
     assert!(len <= most && cap <= most, "{len} spanned, {cap} held");
 }
 
-/// The EW lag-1 autocorrelation of `(−1)^t` is −1 at every memory, and of
-/// an AR(1) at 0.8 near 0.8. At `lam = 0.5` it read −0.5 and 0.44: the
-/// lagged leg's mean is the current leg's, a step behind, which shrinks
-/// the estimate by about `lam` under a short memory (review 2026-11-23,
-/// DIAG-9). Confirmed; the fix keeps the lagged leg's own mean, which is
-/// state, for a later batch. It panics until then.
+/// The EW lag-1 autocorrelation of `(−1)^t` is −1 at every memory. At
+/// `lam = 0.5` it read −0.5: the lagged leg's mean was the current leg's, a
+/// step behind, which shrinks the estimate by about `lam` under a short
+/// memory (review 2026-11-23, DIAG-9; review 584 M22-2). Each leg keeps its
+/// own mean.
 #[test]
-#[should_panic(expected = "autocorrelation")]
 fn the_ew_autocorrelation_of_an_alternating_stream_is_minus_one() {
-    let mut a = EwAutoCorr::new(1).unwrap();
-    for t in 0..200 {
-        a.update(if t % 2 == 0 { 1.0 } else { -1.0 }, 0.5);
+    for lam in [0.5, 0.871, 0.933] {
+        let mut a = EwAutoCorr::new(1).unwrap();
+        for t in 0..400 {
+            a.update(if t % 2 == 0 { 1.0 } else { -1.0 }, lam);
+        }
+        let got = a.get().unwrap();
+        assert!(
+            (got + 1.0).abs() < 1e-6,
+            "lam {lam}: the autocorrelation reads {got}"
+        );
     }
+}
+
+/// The lagged leg's own mean against the definition on the decayed
+/// weights: the pairs' weighted covariance about each leg's weighted mean,
+/// over the values' weighted variance, on an AR(1) at 0.8 under a
+/// half-life of 10 rows (the review's 0.697 where one mean read 0.651).
+#[test]
+fn the_ew_autocorrelation_is_its_definition_on_an_ar1() {
+    let lam = 0.5f64.powf(0.1);
+    let mut a = EwAutoCorr::new(1).unwrap();
+    let mut s = 3u64;
+    let mut x = 0.0;
+    let mut xs = Vec::new();
+    for _ in 0..300 {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let e = (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
+        x = 0.8 * x + e;
+        xs.push(x);
+        a.update(x, lam);
+    }
+    let n = xs.len();
+    let v = |i: usize| lam.powi((n - 1 - i) as i32);
+    let w: f64 = (0..n).map(v).sum();
+    let m = (0..n).map(|i| v(i) * xs[i]).sum::<f64>() / w;
+    let var = (0..n).map(|i| v(i) * (xs[i] - m).powi(2)).sum::<f64>() / w;
+    let wp: f64 = (1..n).map(v).sum();
+    let mx = (1..n).map(|i| v(i) * xs[i]).sum::<f64>() / wp;
+    let ml = (1..n).map(|i| v(i) * xs[i - 1]).sum::<f64>() / wp;
+    let cross = (1..n)
+        .map(|i| v(i) * (xs[i] - mx) * (xs[i - 1] - ml))
+        .sum::<f64>()
+        / wp;
+    let want = cross / var;
     let got = a.get().unwrap();
-    assert!((got + 1.0).abs() < 1e-6, "the autocorrelation reads {got}");
+    assert!((got - want).abs() < 1e-9, "{got} against {want}");
 }

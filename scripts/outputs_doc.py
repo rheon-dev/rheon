@@ -114,7 +114,8 @@ MEANING: dict[str, str] = {
     "withheld_reason_<t>": (
         "why `<t>`'s fit reports nothing on this row: `no_weight`, `min_weight` or "
         "`degenerate_variance` (a scale of 0); under every family but the normal, "
-        "`not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`; "
+        "`not_converged`, or `shape_unidentified`, which leaves `loc_<t>` and `scale_<t>`, "
+        "then the normal's fit (the mean and standard deviation); "
         "and `infinite` where the fit reports but a value of it is past the float range "
         "(the t's shortfall at `df_<t>` 1, where its tail has no mean; a quantile at a level so "
         "near 0 or 1 that it overflows; a log score so far out on a thin tail that it is below "
@@ -175,8 +176,10 @@ MEANING: dict[str, str] = {
     "is, unless `bias`",
     "std_<f>": "EW standard deviation of `<f>`, the square root of its EW variance",
     "approx_n_unique_<f>": (
-        "estimated number of distinct usable values of `<f>` before this row (over the window "
-        "under `distinct_window_rows` or `distinct_window_size`), from its HyperLogLog++ sketch"
+        "estimated number of distinct usable values of `<f>` before this row, rounded (over the "
+        "`W` rows before it under `distinct_window_rows = W`, or the rows less than `W` clock "
+        "units before it on the clock column's own values under `distinct_window_size = W`), "
+        "from its HyperLogLog++ sketch"
     ),
     "cov_<a>_<b>": "EW covariance of the pair, corrected as `var_<f>` is",
     "corr_<a>_<b>": "EW correlation of the pair",
@@ -208,8 +211,10 @@ MEANING: dict[str, str] = {
         "arm `<arm>`'s score under the active policy (UCB, Thompson sample, or greedy mean reward)"
     ),
     "p_arm": (
-        'selection probability of the recommended arm under `policy="epsilon_greedy"`: '
-        "`1 - epsilon + epsilon / K` for the greedy arm, `epsilon / K` for a non-greedy arm"
+        "the probability this row's own draw gave the recommended arm under "
+        '`policy="epsilon_greedy"`: `1 - epsilon + epsilon / K` for the greedy arm, '
+        "`epsilon / K` for a non-greedy arm; every row of positive weight draws afresh, and a "
+        "zero-weight row shares the next row's draw"
     ),
     "log_e_pos_<t>": (
         "log of the e-process betting the sign of `<t>` is positive: 0 is no evidence, and "
@@ -266,7 +271,8 @@ MEANING: dict[str, str] = {
     ),
     "es<level>_<t>": (
         "the mean of `<t>` past `q<level>_<t>` (expected shortfall) over the same rows, from the "
-        "same sketch: the lower tail at a level below 0.5, the upper above it"
+        "same sketch: the lower tail at a level below 0.5, the upper at or above it (the "
+        "median's, by that convention)"
     ),
     "var_<h>_<t>": (
         "the variance of `<t>` `h - 1` rows past this one, horizon `h` of `forecast_rows`, from "
@@ -439,7 +445,7 @@ ALSO_NULL: dict[str, str] = {
     "mean_<f>": WITHHELD,
     "var_<f>": WITHHELD,
     "std_<f>": WITHHELD,
-    "approx_n_unique_<f>": "never: 0.0 before the first usable value",
+    "approx_n_unique_<f>": "never: 0 before the first usable value",
     "cov_<a>_<b>": WITHHELD,
     "corr_<a>_<b>": "while withheld, and where either column's EW variance is 0",
     "partial_corr_<a>_<b>": WITHHELD,
@@ -577,6 +583,10 @@ BOCPD_WARM = (
 
 #: A model whose meaning for a stem differs from `MEANING`'s.
 MEANING_BY_MODEL: dict[tuple[str, str], str] = {
+    ("tdigest", "q<level>_<t>"): (
+        "the quantile of `<t>` at `<level>` over the rows before this one, read from its digest "
+        "before the row is added"
+    ),
     ("dcc", "corr_<a>_<b>"): (
         "the pair's correlation given the rows before this one, from the DCC recursion, read "
         "before the row is learned"
@@ -593,8 +603,8 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "values near 1 denote sparse (anomalous) regions, values near 0 dense regions"
     ),
     ("random_cut_forest", "score"): (
-        "mean collusive displacement (CoDisp) across the forest, non-negative and unbounded above "
-        "(larger values denote stronger anomalies; 0 before any point is inserted)"
+        "mean collusive displacement (CoDisp) across the forest, non-negative and at most "
+        "`tree_size` (larger values denote stronger anomalies; 0 before any point is inserted)"
     ),
     ("gmm", "cluster"): (
         "the most responsible component, from 0, read before the row is learned from"

@@ -179,7 +179,7 @@ fn stream_settings(spec: &Spec, stream: &Stream, model: &AnyModel) -> Value {
     );
     s.insert(
         "conformal_p_window_rows".into(),
-        if spec.conformal_p_window_size.is_some() {
+        if spec.conformal_p_window_size.is_some() || spec.conformal_p_default_span().is_some() {
             Value::Null
         } else {
             json!(spec.conformal_p_window_rows_or_default())

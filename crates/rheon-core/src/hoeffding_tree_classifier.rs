@@ -558,29 +558,56 @@ impl HoeffdingTreeClassifier {
             return None;
         }
         let nc = self.cfg.n_classes;
-        let k = self.cfg.n_features;
         let mut best: Option<usize> = None;
         let mut best_v = f64::NEG_INFINITY;
         for c in 0..nc {
-            let cw = leaf.counts[c];
-            if cw <= 0.0 {
+            if leaf.counts[c] <= 0.0 {
                 continue;
             }
-            let mut v = libm::log(cw / tot);
-            if let Some(obs) = leaf.obs.as_deref() {
-                for (f, &xf) in x.iter().enumerate().take(k) {
-                    let lp = obs[f * nc + c].log_pdf(xf);
-                    if lp.is_finite() {
-                        v += lp;
-                    }
-                }
-            }
+            let v = Self::nb_log_score(&self.cfg, leaf, x, c, tot);
             if v > best_v {
                 best_v = v;
                 best = Some(c);
             }
         }
         best
+    }
+
+    /// Class `c`'s naive Bayes log score: its log prior and, for each feature
+    /// on which every class with weight has a positive variance, its log
+    /// density. A feature some class cannot score is left out of every
+    /// class's sum, so the sums are over the same terms (review 584 M20-10:
+    /// a class of one row scored at its prior alone against the others' sums
+    /// of log densities, and won on enough features); a density that
+    /// overflows to `-inf` counts as `-inf`.
+    fn nb_log_score(
+        cfg: &HoeffdingTreeClassifierCfg,
+        leaf: &ClfLeaf,
+        x: &[f64],
+        c: usize,
+        tot: f64,
+    ) -> f64 {
+        let (nc, k) = (cfg.n_classes, cfg.n_features);
+        let mut v = libm::log(leaf.counts[c] / tot);
+        if let Some(obs) = leaf.obs.as_deref() {
+            for (f, &xf) in x.iter().enumerate().take(k) {
+                if !cfg.merit_preprune {
+                    // river's rule, kept for parity with it: a density that
+                    // is not finite is left out of this class's sum alone.
+                    let lp = obs[f * nc + c].log_pdf(xf);
+                    if lp.is_finite() {
+                        v += lp;
+                    }
+                    continue;
+                }
+                let scored =
+                    (0..nc).all(|cc| leaf.counts[cc] <= 0.0 || obs[f * nc + cc].var() > 0.0);
+                if scored {
+                    v += obs[f * nc + c].log_pdf(xf);
+                }
+            }
+        }
+        v
     }
 
     /// Write `[class, p_0, ..., p_{C-1}]` into `out` without allocating.
@@ -601,24 +628,14 @@ impl HoeffdingTreeClassifier {
         }
         out.pred.resize(1 + nc, 0.0);
         if self.use_nb(leaf) {
-            let k = self.cfg.n_features;
             let mut best = 0usize;
             let mut mx = f64::NEG_INFINITY;
             for c in 0..nc {
-                let cw = leaf.counts[c];
-                if cw <= 0.0 {
+                if leaf.counts[c] <= 0.0 {
                     out.pred[1 + c] = f64::NEG_INFINITY;
                     continue;
                 }
-                let mut v = libm::log(cw / tot);
-                if let Some(obs) = leaf.obs.as_deref() {
-                    for (f, &xf) in x.iter().enumerate().take(k) {
-                        let lp = obs[f * nc + c].log_pdf(xf);
-                        if lp.is_finite() {
-                            v += lp;
-                        }
-                    }
-                }
+                let v = Self::nb_log_score(&self.cfg, leaf, x, c, tot);
                 out.pred[1 + c] = v;
                 if v > mx {
                     mx = v;
@@ -663,7 +680,9 @@ impl HoeffdingTreeClassifier {
         }
     }
 
-    fn best_candidate(&self, leaf: &ClfLeaf, f: usize) -> Option<SplitCand> {
+    /// Feature `f`'s best cut by the criterion, its parent's class weights
+    /// `parent` (the observers'); `None` where no cut can be scored.
+    fn best_candidate_of(&self, leaf: &ClfLeaf, f: usize, parent: &[f64]) -> Option<SplitCand> {
         let obs_all = leaf.obs.as_deref()?;
         let nc = self.cfg.n_classes;
         let obs = &obs_all[f * nc..(f + 1) * nc];
@@ -723,14 +742,7 @@ impl HoeffdingTreeClassifier {
             {
                 continue;
             }
-            let merit = split_merit(
-                &leaf.counts,
-                &left,
-                &right,
-                lw,
-                rw,
-                self.cfg.split_criterion,
-            );
+            let merit = split_merit(parent, &left, &right, lw, rw, self.cfg.split_criterion);
             if merit.is_finite() && best.as_ref().is_none_or(|b| merit > b.merit) {
                 best = Some(SplitCand {
                     merit,
@@ -797,6 +809,10 @@ impl HoeffdingTreeClassifier {
                 lf.active = true;
                 lf.capped = false;
                 lf.obs = None;
+                // A reactivated leaf has no evidence yet: it gathers a grace
+                // period before it is tested (review 584 M20-1: tested on
+                // its first row, with observers of one row, it was killed).
+                lf.last_split_attempt = lf.total();
             }
         }
     }
@@ -808,66 +824,83 @@ impl HoeffdingTreeClassifier {
             return false;
         }
         let mut maj = 0.0;
-        let mut observed = 0usize;
+        let mut seen = 0usize;
         for &v in &self.leaves[li].counts {
             if v > maj {
                 maj = v;
             }
             if v > 0.0 {
-                observed += 1;
+                seen += 1;
             }
         }
-        if observed < 2 {
+        if seen < 2 {
             return false;
         }
+        // A share past `max_share_to_split` skips this attempt and keeps the
+        // leaf eligible, as river's does in effect: a share at one attempt
+        // says nothing of the rows to come, and a rare class is where it is
+        // high and a split is needed (review 584 M20-3: deactivated for
+        // good, a root of a 0.5% class died with probability 0.73).
         if maj / tot > self.cfg.max_share_to_split {
-            let lf = &mut self.leaves[li];
-            lf.active = false;
-            lf.obs = None;
             return false;
         }
-        let mut sugg: Vec<(f64, Option<SplitCand>)> = Vec::with_capacity(self.cfg.n_features + 1);
-        if self.cfg.merit_preprune {
-            // Domingos & Hulten's null split X_0: merit 0.0.
-            sugg.push((0.0, None));
+        // The merits are of the rows the observers saw: the parent's class
+        // weights and the bound's `n` from them too, not from the weight a
+        // child inherited or a reactivated leaf held (review 584 M20-7).
+        // `merit_preprune = false` is river's rule, kept for parity with
+        // it: the leaf's whole weight, and Hellinger's range at 1.
+        let river = !self.cfg.merit_preprune;
+        let observed: Vec<f64> = match self.leaves[li].obs.as_deref() {
+            Some(_) if river => self.leaves[li].counts.clone(),
+            Some(obs) => (0..nc).map(|c| obs[c].n).collect(),
+            None => return false,
+        };
+        let n_obs = if river { tot } else { sum_slice(&observed) };
+        let classes = observed.iter().filter(|&&v| v > 0.0).count();
+        if n_obs <= 0.0 || classes < 2 {
+            return false;
         }
+        // Only features that could be scored: one whose observers hold one
+        // value, or whose every cut fails `min_branch_fraction`, says nothing
+        // either way, and when none could be scored the attempt is skipped
+        // (review 584 M20-2: read as "the null split won", the leaf died).
+        let mut scored: Vec<SplitCand> = Vec::with_capacity(self.cfg.n_features);
         for f in 0..self.cfg.n_features {
-            let has_obs = self.leaves[li]
-                .obs
-                .as_deref()
-                .is_some_and(|obs| obs[f * nc..(f + 1) * nc].iter().any(|o| o.n > 0.0));
-            if has_obs {
-                match self.best_candidate(&self.leaves[li], f) {
-                    Some(c) => sugg.push((c.merit, Some(c))),
-                    None => sugg.push((f64::NEG_INFINITY, None)),
-                }
+            if let Some(c) = self.best_candidate_of(&self.leaves[li], f, &observed) {
+                scored.push(c);
             }
         }
-        sugg.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let should = if sugg.len() < 2 {
-            !sugg.is_empty()
-        } else {
-            let best_m = sugg[sugg.len() - 1].0;
-            let second_m = sugg[sugg.len() - 2].0;
-            let range = match self.cfg.split_criterion {
-                SplitCriterion::Gini => 1.0,
-                SplitCriterion::InfoGain | SplitCriterion::Hellinger => {
-                    libm::log2(observed.max(2) as f64)
-                }
-            };
-            let eps = ((range * range * libm::log(1.0 / self.cfg.delta)) / (2.0 * tot)).sqrt();
-            (best_m - second_m) > eps || eps < self.cfg.tau
+        if scored.is_empty() {
+            return false;
+        }
+        scored.sort_by(|a, b| a.merit.total_cmp(&b.merit));
+        let range = match self.cfg.split_criterion {
+            SplitCriterion::Gini => 1.0,
+            SplitCriterion::InfoGain => libm::log2(classes.max(2) as f64),
+            // `sqrt(a² + b²)` with `a, b` in `[-1, 1]`: a perfect split is
+            // `sqrt 2` (review 584 M20-11).
+            SplitCriterion::Hellinger if river => 1.0,
+            SplitCriterion::Hellinger => std::f64::consts::SQRT_2,
+        };
+        let eps = ((range * range * libm::log(1.0 / self.cfg.delta)) / (2.0 * n_obs)).sqrt();
+        let best_m = scored[scored.len() - 1].merit;
+        let second = (scored.len() >= 2).then(|| scored[scored.len() - 2].merit);
+        // Domingos and Hulten's null split `X_0`, merit 0. A tie between two
+        // features is a reason to take either (`eps < tau`); a tie between
+        // the best feature and not splitting is no evidence for the split,
+        // which cannot be undone, so against the null the split needs `best
+        // − 0 > eps` (EFDT's rule; review 584 M20-6).
+        let should = match second {
+            Some(s) if !self.cfg.merit_preprune || s > 0.0 => {
+                (best_m - s) > eps || eps < self.cfg.tau
+            }
+            _ if self.cfg.merit_preprune => best_m > eps,
+            _ => true,
         };
         if !should {
             return false;
         }
-        let Some(best) = sugg.pop().and_then(|(_, c)| c) else {
-            // Null split won: permanently deactivate leaf.
-            let lf = &mut self.leaves[li];
-            lf.active = false;
-            lf.obs = None;
-            return false;
-        };
+        let best = scored.pop().expect("one scored");
         if !self.may_grow() {
             return false;
         }

@@ -1503,18 +1503,26 @@ so lower bounds stay non-increasing and upper bounds non-decreasing across
 levels. Setting `conformal_symmetric=False` replaces the single radius
 multiplier with separate signed lower and upper trackers: `m_lo` on
 `−resid / sigma` and `m_hi` on `+resid / sigma`, each at tail `alpha / 2` with
-no zero clamp. Bounds can therefore shift asymmetrically on skewed errors. It
-works with single- or multi-level `conformal`, `conformal_rate="auto"`,
-`embargo` and `label_clock`.
+no zero clamp. Bounds can therefore shift asymmetrically on skewed errors, and
+where `m_lo + m_hi` falls below 0 they cross; the row writes the interval it
+is scored against, its two ends in order, so `lo <= y <= hi` agrees with
+`coverage_<t>`. It works with single- or multi-level `conformal`,
+`conformal_rate="auto"`, `embargo` and `label_clock`.
 
 **Standalone conformal p-values (`emit_conformal_p=True`).** Independent of
 `conformal`, `emit_conformal_p=True` emits `conformal_p_<t>`, the unsmoothed
-out-of-sample conformal p-value `(Σ ω_i 1{a_i ≥ a_t} + 1) / (Σ ω_i + 1)` for
-`a = |resid| / sigma` against a rolling calibration ring. By default the ring
-holds `ceil(10 * half_life)` positive-weight rows on a row clock with finite
-decay, capturing 99.9% of the decayed weight (floored at 10 and capped to fit
-`max_state_bytes`). Under infinite half-life or an explicit clock, the default
-is 1,000 positive-weight rows (`conformal_p_window_rows`). Setting
+out-of-sample conformal p-value `(Σ ω_i 1{a_i ≥ a_t} + w_t) / (Σ ω_i + w_t)`
+for `a = |resid| / sigma` against a rolling calibration ring, `w_t` the row's
+own weight. The test point enters with its weight (Tibshirani et al. 2019), so
+the p-value does not move when every weight is scaled, and at unit weights it
+is `(count + 1) / (n + 1)`. A row of weight 0 takes the ring's mean weight. By
+default the ring holds `ceil(10 * half_life)` positive-weight rows on a row
+clock with finite decay, capturing 99.9% of the decayed weight (floored at
+10). On a clock column with a finite decay it is a clock window of ten of the
+longest half-life of the grid, the span past which a score carries under
+`2^-10` of its weight; with no decay, 1,000 positive-weight rows
+(`conformal_p_window_rows`). A default row window is shrunk to fit
+`max_state_bytes`, so a default never refuses a spec. Setting
 `conformal_p_window_size` instead keeps a clock-span window, expiring old
 scores at the row's clock stamp. The ring's memory is bounded by the spec's
 `max_state_bytes` budget (default 256 KiB, ceiling 64 MiB), warning once past

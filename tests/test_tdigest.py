@@ -36,7 +36,9 @@ rows identify it.
 
 The expected shortfall (part 6): ``es<level>_<column>`` is the partial-mass
 rule over the digest's own centroids past the level (the lower tail below
-0.5, the upper above; 0.5 itself is refused). It is checked against that
+0.5, the upper at or above it, the median's by convention; the centroid the
+level splits counted at no further in than the quantile). It is checked
+against that
 definition, worked out in fractions from the centroids; against the
 ``tdigest`` package's ``trimmed_mean`` (the same rule over its finer
 centroids); and against numpy's exact tail mean of the rows.
@@ -167,21 +169,35 @@ class TestTheSpec:
         with pytest.raises(ValueError, match="twice"):
             rp.spec.tdigest("d", targets=["y"], quantiles=[0.25, 0.25])
 
-    def test_the_median_is_refused_by_name(self) -> None:
-        """0.5 has no tail of its own, so its expected shortfall no side;
-        the levels either side of it are taken."""
-        with pytest.raises(ValueError, match="quantiles lists 0.5"):
-            rp.spec.tdigest("d", targets=["y"], quantiles=[0.05, 0.5])
-        rp.ModelBank([rp.spec.tdigest("d", targets=["y"], quantiles=[0.4999, 0.5001])])
+    def test_the_median_is_read_and_its_tail_is_the_upper(self) -> None:
+        """Review 584, M21-6: the median is the best identified level; its
+        tail is the upper one by convention."""
+        rp.ModelBank([rp.spec.tdigest("d", targets=["y"], quantiles=[0.05, 0.5])])
+        xs = _stream("t3", 2)[:3_000].tolist()
+        ((q,), (es,)) = (
+            native.tdigest_quantiles(xs, 100.0, [0.5]),
+            native.tdigest_tail_means(xs, 100.0, [0.5]),
+        )
+        assert es is not None and q is not None and es >= q
+
+    def test_a_level_the_compression_cannot_resolve_is_refused(self) -> None:
+        """Review 584, M21-3: nearer 0 or 1 than ``sin(pi / delta)**2 / 2`` a
+        level falls in the end centroid's outer half once the stream is
+        long, read as a line to the extreme row: refused at 100, naming 223,
+        and built there."""
+        for p in (1e-4, 1.0 - 1e-4):
+            with pytest.raises(ValueError, match="at least 223"):
+                rp.ModelBank([rp.spec.tdigest("d", targets=["y"], quantiles=[p])])
+        rp.ModelBank([rp.spec.tdigest("d", targets=["y"], quantiles=[1e-4], compression=223.0)])
+        rp.ModelBank([rp.spec.tdigest("d", targets=["y"], quantiles=[0.001, 0.999])])
 
     @pytest.mark.parametrize("decay", [{"half_life": 50.0}, {"lam": 0.99}])
     def test_a_decayed_spec_is_refused_naming_the_windowed_ddsketch(self, decay: dict) -> None:
         key = next(iter(decay))
-        with pytest.raises(
-            ValueError, match=rf"{key} does not apply to tdigest, whose merging digest"
-        ) as e:
+        with pytest.raises(ValueError, match=rf"{key} does not apply to tdigest") as e:
             rp.spec.tdigest("d", targets=["y"], quantiles=[0.25], **decay)
-        assert "the windowed DDSketch (ewm_quantile with a window_size)" in str(e.value)
+        assert "no decayed form is built" in str(e.value)
+        assert "rheon.spec.ddsketch" in str(e.value)
 
     @pytest.mark.parametrize("window", ["window_size", "window_rows"])
     def test_a_windowed_spec_is_refused_naming_the_windowed_ddsketch(self, window: str) -> None:
@@ -189,7 +205,7 @@ class TestTheSpec:
         s["model"][window] = 20
         with pytest.raises(ValueError, match=rf"{window} does not apply to tdigest") as e:
             rp.ModelBank([s])
-        assert "the windowed DDSketch" in str(e.value)
+        assert "rheon.spec.ddsketch" in str(e.value)
 
     def test_features_are_refused(self) -> None:
         with pytest.raises(TypeError, match="features"):
@@ -361,17 +377,20 @@ def _partial_mass_tail_mean(xs: list[float], compression: float, p: float) -> fl
     """The definition: the partial-mass rule over the digest's own centroids
     (``_rheon.tdigest_centroids``), worked out here with ``fractions`` so no
     rounding of ours is in the reference: the mass ``p N`` from the smallest
-    mean below 0.5, ``(1 - p) N`` from the largest above it, the boundary
-    centroid counted at only the weight the tail still needs."""
+    mean below 0.5, ``(1 - p) N`` from the largest at or above it, the
+    boundary centroid counted at only the weight the tail still needs, and
+    at no further in than the quantile ``q`` (``E[X | X <= q] <= q``)."""
     from fractions import Fraction
 
+    (q,) = native.tdigest_quantiles(xs, compression, [p])
     cs = native.tdigest_centroids(xs, compression)
     total = sum(Fraction(w) for _, w in cs)
     order, mass = (cs, Fraction(p) * total) if p < 0.5 else (cs[::-1], (1 - Fraction(p)) * total)
     before, acc = Fraction(0), Fraction(0)
     for c, w in order:
         take = min(Fraction(w), mass - before)
-        acc += take * Fraction(c)
+        at = c if take == w else (min(c, q) if p < 0.5 else max(c, q))
+        acc += take * Fraction(at)
         before += take
         if before >= mass:
             break
@@ -424,6 +443,12 @@ class TestExpectedShortfall:
     ) -> None:
         xs = _stream(dist, seed)
         ours = native.tdigest_tail_means(xs.tolist(), float(compression), list(ES_LEVELS))
+        # Each tail mean on its tail's side of its quantile, at every level
+        # (``E[X | X <= q] <= q``; review 584, M21-16).
+        qs = native.tdigest_quantiles(xs.tolist(), float(compression), list(ES_LEVELS))
+        for p, e, q in zip(ES_LEVELS, ours, qs, strict=True):
+            assert e is not None and q is not None
+            assert (e <= q) if p < 0.5 else (e >= q), (p, q, e)
         pkg = tdigest.TDigest(delta=1.0 / compression)
         pkg.batch_update(xs)
         s = np.sort(xs)

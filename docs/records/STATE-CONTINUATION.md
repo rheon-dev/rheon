@@ -985,3 +985,17 @@ The current fixtures of both regenerated (on macOS), and `glm_adaptive`
 and `expectile_adaptive` freeze the adaptive refit between two checks;
 `glm`'s regenerated again for its fit re-solved at each row's penalty
 (B1b). There is no schema bump: 72 is unreleased.
+
+A fortieth, the user's (2026-12-01, granting it as proposed; PLAN 584, reviews M18 and M22): three bank diagnostics a
+review 584 fix moved keep, in a state of schema 71 or earlier, the form that state was written under, by a loader flag
+that such a state reads as off. The residual autocorrelation's lagged leg now keeps its own mean (`EwAutoCorr`'s
+`pair_means`, M22-2); Ljung and Box's statistic and RESET's now read about origins that move to where the residuals and
+predictions settle (`origins`, M22-2); the coverage test's long-run variance is read in its ratio form (`Coverage`'s
+`ratio`, M18-3). A kept state holds the old form's sums for the rows before its save, which no loader can turn into the
+new form's, so it goes on under the old form: its frames continue to its frozen frames to the bit, and the state it
+saves after them, flags off, is held to loading back the same bytes, not to the current fixture's. The kept
+`bank_autocorr` (`v63/` to `v71/`), `bank_gated` (`v64/` to `v71/`) and `bank_drift_kinds` (`v71/`; a kept ADWIN also
+keeps the range it was built at) are held by `OLD_FORM_KEPT` (`crates/rheon-polars/tests/state_fixtures.rs`). A state
+written by this build sets the flags and reads the new forms from its first row. The current fixtures of all three
+regenerated (on macOS). No layout moved for an old state, and there is no schema bump: 72 is
+unreleased.

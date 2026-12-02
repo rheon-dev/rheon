@@ -2009,7 +2009,11 @@ impl Robust {
     /// A row that only aged target `j`'s sums, into its refit's buffer; a
     /// buffer it gives up hands its rows to the target's sketch
     /// ([`Self::scale_from_held`]).
-    fn age_refit(&mut self, j: usize, lam: f64, lam_scale: f64) {
+    /// Under a refit over a span of the clock, an ageing row whose stamp is
+    /// past the span closes it (review 584 M19-2): true where the buffer
+    /// holds its least rows and its refit is due, else the refit is given up
+    /// as the count refit gives up a target gone quiet.
+    fn age_refit(&mut self, j: usize, lam: f64, lam_scale: f64, now: Option<crate::Stamp>) -> bool {
         let cap = self.refit_cap();
         if let Some(t) = self
             .refit
@@ -2017,7 +2021,22 @@ impl Robust {
             .and_then(|b| b.age(lam, lam_scale, cap))
         {
             self.scale_from_held(j, &t);
+            return false;
         }
+        let (Some(span), Some(now)) = (self.cfg.refit_clock, now) else {
+            return false;
+        };
+        let least = self.span_refit_least();
+        let Some(b) = self.refit.get_mut(j).filter(|b| b.span_passed(now, span)) else {
+            return false;
+        };
+        if b.learned() >= least {
+            return true;
+        }
+        b.abandon();
+        let t = b.take();
+        self.scale_from_held(j, &t);
+        false
     }
 
     /// The count a buffer fills at, or [`crate::huber_refit::OPEN`] under a
@@ -3181,7 +3200,9 @@ impl OnlineModel for Robust {
             let present = lam * self.wobs[j];
             let rows = lam * self.nobs[j];
             let Some(yj) = y[j] else {
-                self.age_refit(j, lam, lam_scale);
+                if self.age_refit(j, lam, lam_scale, now) {
+                    refits.push(j);
+                }
                 self.cov[j].decay(lam);
                 if let Some(d) = self.spread.get_mut(j) {
                     d.update(x, lam, 0.0);
@@ -3263,7 +3284,9 @@ impl OnlineModel for Robust {
                             refits.push(j);
                         }
                     } else {
-                        self.age_refit(j, lam, lam_scale);
+                        if self.age_refit(j, lam, lam_scale, now) {
+                            refits.push(j);
+                        }
                         continue;
                     }
                 }
@@ -3322,7 +3345,9 @@ impl OnlineModel for Robust {
                     // learned row, as the fit arm does: the refit scores
                     // every row afresh (task 278, D-Q2).
                     if weight.is_nan() || weight <= 0.0 {
-                        self.age_refit(j, lam, lam_scale);
+                        if self.age_refit(j, lam, lam_scale, now) {
+                            refits.push(j);
+                        }
                         continue;
                     }
                     if self.buffer_row(j, x, yj, e_abs, weight, lam, lam_scale, now) {

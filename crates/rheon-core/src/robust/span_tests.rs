@@ -326,7 +326,7 @@ fn a_warned_flag_survives_a_save() {
     assert!(back.warned);
 }
 
-/// Review 2026-11-23, REG-2: a row whose target is null ages the open
+/// Review 2026-11-23, REG-2, and review 584 M19-2: a row whose target is null ages the open
 /// buffer, a run of 32 bytes wherever its decay is not the last run's, and
 /// that was checked against no cap: on an irregular clock a target that
 /// went quiet grew its buffer by a run a row, without a warning or a
@@ -351,7 +351,10 @@ fn an_ageing_row_is_held_to_the_spans_cap() {
             m.step(x, &y, 1.0 + i as f64 * 1e-6, 1.0);
             assert!(held_of(&m) <= cap, "{loss:?} row {i}: {}", held_of(&m));
         }
-        assert!(m.state_over_cap().is_some(), "{loss:?}");
+        // The ageing rows fold into one run a learned row (review 584
+        // M19-2): the quiet stretch holds no more than its first row did.
+        assert!(m.state_over_cap().is_none(), "{loss:?}");
+        assert!(held_of(&m) < 1024, "{loss:?}: {}", held_of(&m));
     }
 }
 
@@ -587,4 +590,49 @@ fn scale_after_age_span_row_delta_and_step_into_guards() {
         "delta == 0 row must not enter the cap/note block"
     );
     assert_eq!(m_zero_delta.state_over_cap(), None);
+}
+
+/// A target labelled one row in a hundred on an irregular clock, under a
+/// half-life (review 584 M19-2): each ageing row had its own decay factor
+/// and added a run, so the buffer filled its cap with runs and the run
+/// stopped. Folded into the open run, the buffer grows with the learned
+/// rows alone; the span closes on the first row past it, learned or not,
+/// and refits; a target never labelled again past its first row gives its
+/// refit up there.
+#[test]
+fn a_sparse_target_on_an_irregular_clock_folds_its_ageing_rows() {
+    let c = RobustCfg {
+        n_targets: 1,
+        refit_clock: Some(200.0),
+        decay: Decay::Halflife(20.0),
+        ..base(HUBER, HuberScale::Mad)
+    };
+    let mut m = Robust::new(c.clone()).unwrap();
+    let row = 8 * (2 + 4) + 48;
+    m.set_cap_for_test(60 * row);
+    let data = rows(20_000, 9);
+    let mut t = 0i128;
+    let mut s = 7u64;
+    for (i, (x, y)) in data.iter().enumerate() {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let step = 1 + (s >> 60) as i128;
+        t += step * S / 10;
+        m.stamp_next(Stamp::Ns(t));
+        let y = if i % 100 == 0 { [y[0]] } else { [None] };
+        m.step(x, &y, step as f64 / 10.0, 1.0);
+        assert!(m.state_over_cap().is_none(), "row {i}");
+    }
+    assert!(m.refit_status()[0].done);
+    assert!(!m.refit_status()[0].abandoned);
+    // Never labelled after its first row: given up at the span's end.
+    let mut once = Robust::new(c).unwrap();
+    for (i, (x, y)) in data[..5_000].iter().enumerate() {
+        once.stamp_next(Stamp::Ns(i as i128 * S));
+        let y = if i == 0 { [y[0]] } else { [None] };
+        once.step(x, &y, 1.0, 1.0);
+    }
+    let st = once.refit_status()[0];
+    assert!(st.done && st.abandoned, "{st:?}");
 }

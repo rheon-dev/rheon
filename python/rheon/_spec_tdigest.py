@@ -28,15 +28,18 @@ def tdigest(
     residuals, spreads. Each target gets its own digest in each group, and
     each row reports every level from the rows before it, so the row's own
     value is never in its own quantile. The digest never forgets: for a
-    quantile that does, use ``ewm_quantile`` with a ``window_size``, the
-    windowed DDSketch.
+    quantile and tail mean that do, use :func:`ddsketch` with a
+    ``half_life``, ``lam``, ``window_rows`` or ``window_size``.
 
     .. rubric:: Parameters
 
     The stream parameters every builder takes, such as ``group`` and
     ``weight``, are in :mod:`rheon.spec`; ``half_life`` and ``lam`` are
-    refused, since a merging digest folds each row into a centroid's mean
-    and cannot take it out again, and so has no decayed or windowed form.
+    refused. A window would take a row out of a centroid's mean, which a
+    merging digest cannot. A decay could be built -- it scales every
+    centroid's weight alike, and the merge reads only weight ratios -- but
+    is not: the smallest and largest rows the read's end pieces run to
+    would not decay.
     A row's ``weight`` is its mass in the digest; scaling every weight
     changes nothing but ``weight_sum``. A row of weight 0, or whose target
     is null, adds nothing to that target's digest; it is still read.
@@ -47,16 +50,23 @@ def tdigest(
         The levels read, each above 0 and below 1, no two alike; two outputs
         a level and a target, the quantile (the value at risk) and its
         tail's mean (the expected shortfall). A level below 0.5 reads the
-        lower tail, one above it the upper; 0.5 itself has no tail of its
-        own and is refused.
+        lower tail, one at or above it the upper: the median's tail is the
+        upper by that convention, and its quantile is the best identified
+        level there is.
     ``compression``
         The digest's ``delta``, at least 10, with no ceiling but
         ``max_state_bytes``: at most ``delta + 1`` centroids a target, 16
         bytes each, beside a buffer of ``8 delta`` rows. Default 100,
         whose rank error was measured at most 2.0e-3 (held under 3.8e-3);
         200 halves it, at most 9.3e-4 (held under 1.8e-3), for twice the
-        state. Both measured at 100,000 rows of normal,
-        lognormal, Student-t(3) and Pareto(2.5) values over 20 seeds.
+        state. Both measured at 100,000 rows of normal, lognormal,
+        Student-t(3) and Pareto(2.5) values over 20 seeds, at the levels
+        0.01, 0.05, 0.5, 0.95 and 0.99. A level nearer 0 or 1 than
+        ``sin(pi / delta)**2 / 2`` (4.9e-4 at 100) falls in the outer half of
+        the end centroid once the stream is long, where the read is a line to
+        the smallest or largest row seen, so it is refused, naming the
+        compression that resolves it (``pi / asin(sqrt(2 p))``: 223 for
+        0.0001).
     ``max_state_bytes``
         The bytes a group's state may hold: each target's fullest digest
         and buffer. A spec past it is refused. Default 256 KB, ``262144``;
@@ -76,7 +86,7 @@ def tdigest(
     ``es<level>_<t>``
         Per target and level: the mean of the target's rows past
         ``q<level>_<t>``, below it at a level under 0.5 and above it at one
-        over 0.5 (the expected shortfall), from the same digest. Its sign
+        of 0.5 or over (the expected shortfall), from the same digest. Its sign
         is the values', not a loss's. Null where ``q<level>_<t>`` is.
     ``weight_sum``
         The weight the model has learned before the row: every learned
@@ -91,7 +101,8 @@ def tdigest(
     As every builder does (:mod:`rheon.spec`); ``TypeError`` for
     ``features``, which this model does not take; and ``ValueError`` naming
     the problem for an empty ``quantiles``, a level not above 0 and below
-    1, listed twice or of 0.5, a ``compression`` under 10,
+    1, listed twice or nearer 0 or 1 than the compression resolves, a
+    ``compression`` under 10,
     ``half_life`` or ``lam``, and a state past ``max_state_bytes``, or a
     ``max_state_bytes`` of 0 or past 64 MiB.
 
@@ -112,16 +123,20 @@ def tdigest(
     The digest keeps centroids ``(c, m)`` ascending by mean, each spanning
     at most 1 in ``k(q) = delta / (2π) asin(2q - 1)``, and merges a buffer
     of ``8 delta`` rows into them; the quantile interpolates between the
-    centroids' centers, from the smallest row to the largest. The tail's
-    mean is the partial-mass rule over the centroids: the mass
-    ``m = p W_t`` from the smallest mean below 0.5, ``m = (1 - p) W_t``
-    from the largest above it, each centroid wholly inside at its mean and
-    the boundary one split, counted at only the weight the tail still
-    needs:
+    centroids' centers, from the smallest row to the largest. Until the
+    first merge the buffer is every row, and is read as the rows
+    themselves; after it, the centroids with the buffer merged into a
+    copy. The tail's mean is the partial-mass rule over the centroids: the
+    mass ``m = p W_t`` from the smallest mean below 0.5,
+    ``m = (1 - p) W_t`` from the largest at or above it, each centroid
+    wholly inside at its mean and the boundary one split, counted at only
+    the weight the tail still needs and at no further in than the
+    quantile, since ``E[X | X <= q] <= q`` for every distribution:
 
     .. code-block:: text
 
-        es_p,t = (sum_{i<j} m_i c_i + (m - M_{j-1}) c_j) / m
+        es_p,t = (sum_{i<j} m_i c_i + (m - M_{j-1}) min(c_j, q_p,t)) / m      (lower)
+        es_p,t = (sum_{i<j} m_i c_i + (m - M_{j-1}) max(c_j, q_p,t)) / m      (upper)
 
     It is within 4.3% of the exact tail mean, and within 1.2% at
     compression 200, on 100,000 rows of the four streams above.
@@ -134,7 +149,7 @@ def tdigest(
 
     .. code-block:: text
 
-        p (n_t + 1) < 1   or   (1 - p) (n_t + 1) < 1
+        p (n_t + 1) < 1   or   p (n_t + 1) > n_t
 
     that is, while it lies past the smallest or the largest row. Levels of
     0.25 and 0.75 are reported from the fourth row, 0.05 and 0.95 from the
@@ -167,8 +182,9 @@ def tdigest(
 
     .. rubric:: See also
 
-    - ``ewm_quantile``, the decayed or windowed DDSketch, for a quantile
-      that forgets, accurate relative to the value rather than in rank.
+    - :func:`ddsketch`, for a quantile and tail mean that forget (a
+      half-life or a window), accurate relative to the value rather than in
+      rank.
     - :func:`ew_cov`, for a decayed mean and variance.
     """
     model: dict[str, Any] = {"type": "tdigest", "quantiles": list(quantiles)}

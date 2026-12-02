@@ -110,9 +110,10 @@ pub fn default_bins(n_e: Option<f64>) -> usize {
 }
 
 /// Default warm-up rows for learning MI bin edges from `(b_x, b_y)`:
-/// `max(ceil(max(b_x, b_y) / rho^2), 5 * b_x * b_y)` with `rho = 1 / sqrt(62.5)`
-/// (matching `marginal`'s 1D quantile-edge precision and Cochran's 5 expected
-/// observations per 2D joint cell).
+/// `max(ceil(125 * max(b_x, b_y)^2 / 32), 5 * b_x * b_y)`: `marginal`'s 1D
+/// quantile-edge precision (every edge's rank standard error within a
+/// quarter of a bin, [`crate::margbins::default_bin_warm_rows`]) and
+/// Cochran's 5 expected observations per 2D joint cell.
 pub fn default_bin_warm_rows(b_x: usize, b_y: usize) -> usize {
     let edge_rows = crate::margbins::default_bin_warm_rows(b_x.max(b_y));
     let cell_rows = b_x.saturating_mul(b_y).saturating_mul(5);

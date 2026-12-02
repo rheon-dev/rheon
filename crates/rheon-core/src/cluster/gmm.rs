@@ -139,10 +139,10 @@ pub struct GmmCfg {
 }
 
 impl GmmCfg {
-    /// scikit-learn's defaults for `K` components of `k` features.
     /// The most components a spec may name: one `p_<j>` field each.
     pub const MAX_COMPONENTS: usize = 1 << 16;
 
+    /// scikit-learn's defaults for `K` components of `k` features.
     pub fn new(n_features: usize, n_components: usize, covariance: GmmCovariance) -> Self {
         Self {
             n_features,
@@ -208,12 +208,35 @@ impl GmmCfg {
                 self.min_weight
             ));
         }
-        if self.max_state_bytes == 0 {
-            return Err(
-                "gmm: max_state_bytes must be at least 1. Give the most bytes the start's \
-                        buffer may hold."
-                    .into(),
-            );
+        crate::clock_span::check_max_state_bytes("gmm", Some(self.max_state_bytes))?;
+        // The components and the two fits kept between tries are sized by
+        // the shape: held to the cap at the call, beside one buffered row.
+        let fixed = self.fixed_bytes();
+        if fixed.saturating_add(self.row_bytes()) > self.max_state_bytes {
+            return Err(format!(
+                "gmm: {} components of {} features hold {fixed} bytes in their parameters and \
+                 the fits the start keeps, past max_state_bytes of {}. Raise max_state_bytes, \
+                 or give fewer components or features.",
+                self.n_components, self.n_features, self.max_state_bytes
+            ));
+        }
+        // Condition 1 needs each component's Kish count past its share of
+        // the parameters: a buffer that cannot hold `K` such counts can never
+        // start, whatever its data.
+        let rows = (self.max_state_bytes - fixed) / self.row_bytes();
+        let need = self.rows_to_identify();
+        if rows < need {
+            return Err(format!(
+                "gmm: the start's buffer holds {rows} rows under max_state_bytes of {}, and \
+                 {} components of {} features need more than {} rows each to be identified \
+                 ({need} in all), so it could never start. Raise max_state_bytes to at least \
+                 {}, or give fewer components or features, or a smaller covariance type.",
+                self.max_state_bytes,
+                self.n_components,
+                self.n_features,
+                need / self.n_components as u64 - 1,
+                fixed + need * self.row_bytes()
+            ));
         }
         if !(self.tol.is_finite() && self.tol > 0.0) {
             return Err(format!(
@@ -235,6 +258,25 @@ impl GmmCfg {
     fn row_bytes(&self) -> u64 {
         8 * (self.n_features as u64 + 1)
     }
+
+    /// The bytes the shape sizes: the components' weights, means and
+    /// covariances, held three times (the started components, and the last
+    /// try's fit with `K` and with `K − 1` components), their Kish counts
+    /// beside them.
+    pub fn fixed_bytes(&self) -> u64 {
+        let (k, kk) = (self.n_features as u64, self.n_components as u64);
+        let cov = self.covariance.params(self.n_features, self.n_components) as u64;
+        let one = 8 * (3 * kk + kk * k + cov);
+        3u64.saturating_mul(one)
+    }
+
+    /// The fewest rows that can pass condition 1: each component's Kish
+    /// count above its share of the parameters, `k + params / K`.
+    fn rows_to_identify(&self) -> u64 {
+        let (k, kk) = (self.n_features, self.n_components);
+        let need = k as f64 + self.covariance.params(k, kk) as f64 / kk as f64;
+        (need.floor() as u64 + 1).saturating_mul(kk as u64)
+    }
 }
 
 /// Why a row is withheld before the start.
@@ -250,7 +292,9 @@ pub enum GmmWait {
     NotSeparated,
     /// The fit moved more than its optimism between the last two tries.
     Moving,
-    /// The buffer reached `max_state_bytes` without a start.
+    /// The buffer reached `max_state_bytes` without a start. Written by no
+    /// stream since the buffer keeps its newest rows past its cap and the
+    /// start goes on being tried; kept so a state that holds it loads.
     OverCap,
 }
 
@@ -422,6 +466,11 @@ pub struct Gmm {
     buf_w: Vec<f64>,
     /// The buffer's length at which the next start is tried.
     next_try: usize,
+    /// The rows taken since the last try, once the buffer is full: the
+    /// buffer then keeps its newest rows, and a try follows each time the
+    /// rows since the last equal the buffer's, as a doubling would.
+    #[serde(default)]
+    since_try: usize,
     /// The last try's fit and the buffer's length then, for conditions 2
     /// and 3.
     last_fit: Option<(Fit, usize)>,
@@ -445,6 +494,7 @@ impl Gmm {
             buf_x: Vec::new(),
             buf_w: Vec::new(),
             next_try: 1,
+            since_try: 0,
             last_fit: None,
             last_fewer: None,
             wait: GmmWait::WarmUp,
@@ -640,7 +690,8 @@ impl Gmm {
 
     /// Learns a row of weight `w` after a decay `lam`: the online EM step
     /// once started, else the buffer and, at its doublings, a try of the
-    /// start. A row of weight 0 decays the weights and learns nothing.
+    /// start. A direct caller's row of weight 0 decays the weights and
+    /// learns nothing; a stream hands the model none.
     pub fn learn(&mut self, x: &[f64], w: f64, lam: f64) {
         let read = self.read(x);
         self.learn_read(x, w, lam, read.as_ref());
@@ -658,6 +709,7 @@ impl Gmm {
             self.buf_x.clear();
             self.buf_w.clear();
             self.next_try = 1;
+            self.since_try = 0;
             self.last_fit = None;
             self.last_fewer = None;
             self.wait = GmmWait::WarmUp;
@@ -674,17 +726,43 @@ impl Gmm {
         for v in &mut self.buf_w {
             *v *= lam;
         }
-        if w <= 0.0 || self.wait == GmmWait::OverCap {
+        if w <= 0.0 {
             return;
         }
-        if self.buffer_bytes() + self.cfg.row_bytes() > self.cfg.max_state_bytes {
-            self.wait = GmmWait::OverCap;
-            return;
+        let k = self.cfg.n_features;
+        let room = self.cfg.max_state_bytes - self.cfg.fixed_bytes();
+        let full = |len: usize| (len as u64 + 1) * self.cfg.row_bytes() > room;
+        if full(self.buf_w.len()) {
+            // The buffer keeps its newest rows. Under a decay a row whose
+            // weight is under the rounding of the buffer's total is in no
+            // sum, and leaves first; then, or with no decay, the oldest.
+            let total: f64 = self.buf_w.iter().sum();
+            let gone = self
+                .buf_w
+                .iter()
+                .take_while(|&&v| v <= total * f64::EPSILON)
+                .count()
+                .max(1)
+                .min(self.buf_w.len());
+            self.buf_w.drain(..gone);
+            self.buf_x.drain(..gone * k);
+            if let Some((_, at)) = self.last_fit.as_mut() {
+                *at = at.saturating_sub(gone);
+            }
         }
         self.buf_x.extend_from_slice(x);
         self.buf_w.push(w);
-        if self.buf_w.len() >= self.next_try {
-            self.next_try = 2 * self.buf_w.len();
+        let len = self.buf_w.len();
+        if self.next_try == usize::MAX {
+            self.since_try += 1;
+            if self.since_try >= len {
+                self.since_try = 0;
+                self.try_start();
+            }
+        } else if len >= self.next_try || full(len) {
+            // At its doublings, and once more on the row that fills it, so
+            // no buffered row goes untried; past that, on its renewals.
+            self.next_try = if full(len) { usize::MAX } else { 2 * len };
             self.try_start();
         }
     }
@@ -698,31 +776,42 @@ impl Gmm {
         let warm = previous.as_ref().map(|(f, _)| f);
         let fit = best_fit(cfg, &self.buf_x, &self.buf_w, kk, warm);
         let n = self.buf_w.len();
-        let Some(fit) = fit else {
+        let Some((fit, converged)) = fit else {
             self.wait = GmmWait::NotIdentified;
             return;
         };
-        self.last_fit = Some((fit.clone(), n));
         // `K − 1` components' fit, kept for the next try's held-out test.
         let fewer = (kk > 1)
             .then(|| best_fit(cfg, &self.buf_x, &self.buf_w, kk - 1, None))
-            .flatten();
+            .flatten()
+            .map(|(f, _)| f);
         self.last_fewer = fewer.clone();
         let size = kish(&self.buf_w);
         if !identified(cfg, &fit) {
+            // Not carried: the next try's EM does not start from a fit its
+            // rows do not identify, nor is it the held-out test's.
             self.wait = GmmWait::NotIdentified;
             return;
         }
+        self.last_fit = Some((fit.clone(), n));
         if kk > 1 {
+            // A missing `K − 1` fit is no evidence `K` beats it.
+            let Some(fewer) = fewer.as_ref() else {
+                self.wait = GmmWait::NotSeparated;
+                return;
+            };
             let bic = |f: &Fit, c: usize| {
                 let p = (c - 1) + c * k + cfg.covariance.params(k, c);
                 -2.0 * size * mean_loglik(cfg, f, &self.buf_x, &self.buf_w) + p as f64 * size.ln()
             };
-            let separated = fewer.is_none_or(|f| bic(&f, kk - 1) - bic(&fit, kk) >= cfg.delta_bic);
-            if !separated {
+            if !(bic(fewer, kk - 1) - bic(&fit, kk) >= cfg.delta_bic) {
                 self.wait = GmmWait::NotSeparated;
                 return;
             }
+        }
+        if !converged {
+            self.wait = GmmWait::Moving;
+            return;
         }
         let Some((prev, at)) = previous else {
             self.wait = GmmWait::Moving;
@@ -731,8 +820,13 @@ impl Gmm {
         let (new_x, new_w) = (&self.buf_x[at * k..], &self.buf_w[at..]);
         let held_out = mean_loglik(cfg, &prev, new_x, new_w);
         // Condition 2 out of sample: the last try's two fits on the rows
-        // neither saw, as a log Bayes factor on `delta_bic`'s scale.
-        if let Some(prev_fewer) = previous_fewer.as_ref().filter(|_| kk > 1) {
+        // neither saw, as a log Bayes factor on `delta_bic`'s scale. Where
+        // the last try gave no `K − 1` fit there is no such evidence.
+        if kk > 1 {
+            let Some(prev_fewer) = previous_fewer.as_ref() else {
+                self.wait = GmmWait::NotSeparated;
+                return;
+            };
             let margin = kish(new_w) * (held_out - mean_loglik(cfg, prev_fewer, new_x, new_w));
             if !(2.0 * margin >= cfg.delta_bic) {
                 self.wait = GmmWait::NotSeparated;
@@ -998,18 +1092,30 @@ fn m_step(cfg: &GmmCfg, xs: &[f64], ws: &[f64], resp: &[f64], kk: usize) -> Opti
 }
 
 /// Batch EM on the rows from `n_init` seeded k-means++ starts, and from
-/// `warm` (the last try's fit) where given, the best mean log-likelihood
-/// kept; `None` where no start gives a fit.
-fn best_fit(cfg: &GmmCfg, xs: &[f64], ws: &[f64], kk: usize, warm: Option<&Fit>) -> Option<Fit> {
+/// `warm` (the last try's fit) where given; `None` where no start gives a
+/// fit. The fits are ranked by whether condition 1 identifies them, then by
+/// mean log-likelihood: a likelihood is unbounded at a component its rows do
+/// not identify (each missing dimension adds about 6.9 nats a row at the
+/// floor `reg_covar`), so it cannot rank such a fit against one that passes
+/// (review 584 M19-1). With the fit, whether its EM converged within
+/// `max_iter`.
+fn best_fit(
+    cfg: &GmmCfg,
+    xs: &[f64],
+    ws: &[f64],
+    kk: usize,
+    warm: Option<&Fit>,
+) -> Option<(Fit, bool)> {
     let n = ws.len();
     if n < kk {
         return None;
     }
     let mut rng = SplitMix64::new(cfg.seed);
-    let mut best: Option<(Fit, f64)> = None;
-    let mut keep = |fit: Fit| {
-        let score = mean_loglik(cfg, &fit, xs, ws);
-        if score.is_finite() && best.as_ref().is_none_or(|(_, b)| score > *b) {
+    let mut best: Option<((Fit, bool), (bool, f64))> = None;
+    let mut keep = |fit: (Fit, bool)| {
+        let score = (identified(cfg, &fit.0), mean_loglik(cfg, &fit.0, xs, ws));
+        let better = |b: &(bool, f64)| (score.0 && !b.0) || (score.0 == b.0 && score.1 > b.1);
+        if score.1.is_finite() && best.as_ref().is_none_or(|(_, b)| better(b)) {
             best = Some((fit, score));
         }
     };
@@ -1027,8 +1133,9 @@ fn best_fit(cfg: &GmmCfg, xs: &[f64], ws: &[f64], kk: usize, warm: Option<&Fit>)
 }
 
 /// A seeded k-means++ start over the weighted rows, each row to its nearest
-/// centre, and the M-step on those labels: scikit-learn's
-/// `init_params="k-means++"`.
+/// centre, and the M-step on those labels. scikit-learn's
+/// `init_params="k-means++"` gives responsibility 1 to the `K` seed rows
+/// alone; every row to its nearest seed is the better start.
 fn kmeanspp(cfg: &GmmCfg, xs: &[f64], ws: &[f64], kk: usize, rng: &mut SplitMix64) -> Option<Fit> {
     let k = cfg.n_features;
     let n = ws.len();
@@ -1070,8 +1177,9 @@ fn kmeanspp(cfg: &GmmCfg, xs: &[f64], ws: &[f64], kk: usize, rng: &mut SplitMix6
 
 /// Batch EM from `fit` until the mean log-likelihood moves by less than
 /// `tol`, or `max_iter` iterations; `None` where a step leaves a component
-/// with no weight or a covariance that does not factorize.
-fn em(cfg: &GmmCfg, xs: &[f64], ws: &[f64], mut fit: Fit) -> Option<Fit> {
+/// with no weight or a covariance that does not factorize. With the fit,
+/// whether it converged: a fit that ran to `max_iter` is not one.
+fn em(cfg: &GmmCfg, xs: &[f64], ws: &[f64], mut fit: Fit) -> Option<(Fit, bool)> {
     let kk = fit.weights.len();
     let n = ws.len();
     let mut resp = vec![0.0; n * kk];
@@ -1091,10 +1199,10 @@ fn em(cfg: &GmmCfg, xs: &[f64], ws: &[f64], mut fit: Fit) -> Option<Fit> {
         let moved = (new_ll - ll).abs();
         ll = new_ll;
         if moved < cfg.tol {
-            break;
+            return Some((fit, true));
         }
     }
-    Some(fit)
+    Some((fit, false))
 }
 
 /// Condition 1: each component's Kish count exceeds its parameters, and its
@@ -1263,9 +1371,25 @@ impl Gmm {
             .last_fewer
             .as_ref()
             .is_none_or(|f| kk > 1 && fit(f, kk - 1));
+        // Weights a stream writes: finite and at least 0, in the components
+        // and the buffer (review 584 M19-9).
+        let weights = match &self.comps {
+            None => true,
+            Some(Comps::Full(c)) => c.iter().all(EwCov::has_valid_weights),
+            Some(Comps::Diag(c) | Comps::Spherical(c)) => {
+                c.iter().all(EwCovDiag::has_valid_weights)
+            }
+            Some(Comps::Tied { comps, total }) => {
+                comps.iter().all(EwCovDiag::has_valid_weights) && total.has_valid_weights()
+            }
+        };
         comps
+            && weights
             && last
             && fewer
+            && self.next_try >= 1
+            && self.buf_w.iter().all(|w| w.is_finite() && *w >= 0.0)
+            && self.buf_x.iter().all(|v| v.is_finite())
             && self.buf_x.len() == self.buf_w.len() * k
             && (self.comps.is_none() || self.buf_w.is_empty())
             && self.n.is_finite()

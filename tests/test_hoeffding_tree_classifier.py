@@ -15,8 +15,11 @@ What is held, and why:
     2000), so a single-feature pure-noise stream does not split.
   - A zero-weight row changes no state, no Gaussian observer min/max, and no
     clock (hard rule 9).
-  - A leaf deactivated by ``max_depth`` or ``max_share_to_split`` stays
-    permanently inactive and is never reactivated by cap enforcement.
+  - A leaf past ``max_share_to_split``, or whose test finds nothing, skips
+    the attempt and tries again after its next grace period; no leaf dies
+    for good (review 584 M20-1 to M20-3). Under ``merit_preprune=True`` the
+    bound's ``n`` is the observers' weight and naive Bayes scores shared
+    terms; ``merit_preprune=False`` is river's rule, which the parity runs.
   - ``max_state_bytes`` bounds the packed state per group by deactivating the
     lowest-promise leaves' observers rather than refusing rows; save/load
     preserves the recheck cadence to the bit.
@@ -286,7 +289,10 @@ def test_hellinger_learns_imbalanced_binary_stream_without_river_keyerror() -> N
     )
     tail_labels = df["label"].to_list()[-400:]
     tail_acc = np.mean([a == b for a, b in zip(got_c[-400:], tail_labels, strict=True)])
-    assert float(tail_acc) > 0.85
+    # 0.84 here: Hellinger's bound at its range, sqrt(2), where it was 1, and
+    # a split held against not splitting, split later on 1,200 rows (review
+    # 584 M20-6, M20-11).
+    assert float(tail_acc) > 0.8
     assert np.isfinite(got_p[1:]).all()
 
 
@@ -525,9 +531,10 @@ def test_max_depth_zero_never_splits() -> None:
     np.testing.assert_allclose(out.struct.field("p_c0").to_numpy()[1:], expected, atol=1e-15)
 
 
-def test_deactivated_leaf_is_not_reactivated_by_later_splits() -> None:
-    """A leaf deactivated by max_share_to_split stays inactive permanently
-    (unlike river's Python path, which reactivates it on the next split)."""
+def test_a_pure_region_skips_its_attempts_and_the_tree_learns() -> None:
+    """A leaf past max_share_to_split skips its attempt and tries again after
+    its next grace period, as river's does in effect (review 584 M20-3: a
+    leaf deactivated for good killed the root of a rare-class stream)."""
     # Half of the feature space (x0 <= 0) is 100% pure class c0; x0 > 0 is
     # noisy 50/50 separated by x1.
     rng = np.random.default_rng(77)
