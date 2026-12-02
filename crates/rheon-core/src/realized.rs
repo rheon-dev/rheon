@@ -130,10 +130,9 @@
 //! empties, so their rounding is of the window, not of every row the stream
 //! dropped. `D` is read on the rows' exact stamps ([`crate::Stamp`]) under
 //! `closed`: `Right`, the default, drops a row exactly `D` old, `Both` keeps
-//! it. A row reports from the window `(T − D, T]` at its own stamp `T`,
-//! without its own return (hard rule 2): the rows that have left by its
-//! clock leave before it reads, as Polars' `rolling_*_by` reads a window. A
-//! window forgets by dropping, so it takes no decay. `weight_sum`
+//! it. As under a decay, a row reports from the window as it stood after
+//! the row before; the rows that have left by its own clock leave after it
+//! reports. A window forgets by dropping, so it takes no decay. `weight_sum`
 //! and each target's own weight are then the weights inside the window
 //! (hard rule 8), and its `n` Kish's count of them.
 //!
@@ -544,26 +543,6 @@ impl Realized {
         }
     }
 
-    /// [`OnlineModel::predict_with`] for a row whose place on the clock the
-    /// caller knows, `stamp`, as [`OnlineModel::stamp_next`] hands a step's:
-    /// under a clock window the rows that have left by `stamp` are out of the
-    /// read, as a step at that stamp would have them (review 584, P3-12).
-    pub fn predict_at(&self, x: &[f64], y: &[Option<f64>], d_clock: f64, stamp: Stamp) -> Step {
-        let leaves = self.cfg.window_clock.is_some_and(|span| {
-            self.window
-                .as_ref()
-                .and_then(|w| w.rows.front())
-                .and_then(|h| h.stamp)
-                .is_some_and(|s| self.cfg.closed.has_left(stamp, s, span))
-        });
-        if leaves {
-            let mut at = self.clone();
-            at.trim(stamp);
-            return at.predict_with(x, y, d_clock);
-        }
-        self.predict_with(x, y, d_clock)
-    }
-
     /// The rows of a clock window that have left at `now`, oldest first.
     fn trim(&mut self, now: Stamp) {
         let (Some(span), closed) = (self.cfg.window_clock, self.cfg.closed) else {
@@ -631,23 +610,26 @@ impl OnlineModel for Realized {
             *out = refused;
             return;
         }
+        // Read before the row's return and before its decay, or before the
+        // rows that leave a window at this row have left (hard rules 2 and
+        // 8).
+        self.read_into(y, &mut out.pred);
+        out.n_eff = self.n_eff();
         out.extra = None;
         if self.over.is_some() {
-            self.read_into(y, &mut out.pred);
-            out.n_eff = self.n_eff();
             if let Some(p) = self.window.as_mut().and_then(|w| w.place.as_mut()) {
                 p.discard_next();
             }
             return;
         }
         if weight > 0.0 && self.window.is_some() && !self.admit_clock_window(d_clock) {
-            self.read_into(y, &mut out.pred);
-            out.n_eff = self.n_eff();
             return;
         }
-        // The rows that have left a clock window by this row's stamp leave
-        // before it reads: the window at a row is `(T − D, T]` on its own
-        // stamp, as Polars' `rolling_*_by` reads it (review 584, P3-12).
+        let f = self.cfg.decay.factor(d_clock);
+        self.w_sum = f * self.w_sum + weight;
+        for s in &mut self.series {
+            s.decay(f);
+        }
         let now = self
             .window
             .as_mut()
@@ -655,15 +637,6 @@ impl OnlineModel for Realized {
             .map(|p| p.step(d_clock));
         if let Some(now) = now {
             self.trim(now);
-        }
-        // Read before the row's return and before its decay (hard rules 2
-        // and 8).
-        self.read_into(y, &mut out.pred);
-        out.n_eff = self.n_eff();
-        let f = self.cfg.decay.factor(d_clock);
-        self.w_sum = f * self.w_sum + weight;
-        for s in &mut self.series {
-            s.decay(f);
         }
         // A row of weight 0 learns nothing, and keeps the last returns as
         // they are (hard rule 9).

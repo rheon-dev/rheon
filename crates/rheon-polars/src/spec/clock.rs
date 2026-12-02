@@ -808,13 +808,7 @@ impl ModelKind {
             }) | ModelKind::Dependence(super::DependenceSpec {
                 window_size: Some(_),
                 ..
-            }) | ModelKind::Realized {
-                window_size: Some(_),
-                ..
-            } | ModelKind::PowerVariation {
-                window_size: Some(_),
-                ..
-            }
+            })
         )
     }
 

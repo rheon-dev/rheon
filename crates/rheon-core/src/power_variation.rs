@@ -583,26 +583,6 @@ impl PowerVariation {
         }
     }
 
-    /// [`OnlineModel::predict`] for a row whose place on the clock the caller
-    /// knows, `stamp`: under a clock window the rows that have left by
-    /// `stamp` are out of the read, as a step at that stamp would have them
-    /// (review 584, P3-12).
-    pub fn predict_at(&self, x: &[f64], d_clock: f64, stamp: Stamp) -> Step {
-        let leaves = self.cfg.window_clock.is_some_and(|span| {
-            self.window
-                .as_ref()
-                .and_then(|w| w.rows.front())
-                .and_then(|h| h.stamp)
-                .is_some_and(|s| self.cfg.closed.has_left(stamp, s, span))
-        });
-        if leaves {
-            let mut at = self.clone();
-            at.trim(stamp);
-            return at.predict(x, d_clock);
-        }
-        self.predict(x, d_clock)
-    }
-
     /// The rows of a clock window that have left at `now`, oldest first.
     fn trim(&mut self, now: Stamp) {
         let (Some(span), closed) = (self.cfg.window_clock, self.cfg.closed) else {
@@ -633,10 +613,12 @@ impl OnlineModel for PowerVariation {
             *out = refused;
             return;
         }
+        // Read before the row's return and before its decay, or before the
+        // rows that leave a window at this row have left (hard rules 2, 8).
+        self.read_into(&mut out.pred);
+        out.n_eff = self.n_eff();
         out.extra = None;
         if self.over.is_some() {
-            self.read_into(&mut out.pred);
-            out.n_eff = self.n_eff();
             if let Some(p) = self.window.as_mut().and_then(|w| w.place.as_mut()) {
                 p.discard_next();
             }
@@ -664,17 +646,17 @@ impl OnlineModel for PowerVariation {
             let bytes = Self::state_bytes(&self.plan, self.cfg.n_targets, rows, true);
             let cap = self.cfg.cap();
             if !self.held_cap().admit(bytes, cap) {
-                self.read_into(&mut out.pred);
-                out.n_eff = self.n_eff();
                 if let Some(p) = self.window.as_mut().and_then(|w| w.place.as_mut()) {
                     p.discard_next();
                 }
                 return;
             }
         }
-        // The rows that have left a clock window by this row's stamp leave
-        // before it reads: the window at a row is `(T − D, T]` on its own
-        // stamp, as Polars' `rolling_*_by` reads it (review 584, P3-12).
+        let f = self.cfg.decay.factor(d_clock);
+        self.w_sum = f * self.w_sum + weight;
+        for s in &mut self.series {
+            s.decay(f);
+        }
         let now = self
             .window
             .as_mut()
@@ -682,15 +664,6 @@ impl OnlineModel for PowerVariation {
             .map(|p| p.step(d_clock));
         if let Some(now) = now {
             self.trim(now);
-        }
-        // Read before the row's return and before its decay (hard rules 2,
-        // 8).
-        self.read_into(&mut out.pred);
-        out.n_eff = self.n_eff();
-        let f = self.cfg.decay.factor(d_clock);
-        self.w_sum = f * self.w_sum + weight;
-        for s in &mut self.series {
-            s.decay(f);
         }
         // A row of weight 0 learns nothing (hard rule 9).
         if weight <= 0.0 {

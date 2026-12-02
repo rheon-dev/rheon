@@ -5777,19 +5777,17 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     }
     // Named-msgpack state digests for ewm_moments (first 3) and realized
     // (next 3) reflect renamed config fields (`emit_se`, `lm_window_rows`,
-    // `lm_alpha`); power_variation (last 3) is unchanged. The clock-window
-    // forms of realized (6th) and power_variation (9th) moved with review
-    // 584, P3-12: a row reads the window at its own stamp.
+    // `lm_alpha`); power_variation (last 3) is unchanged.
     let want: [u64; 9] = [
         0x0c4f_7464_eb0a_00e3,
         0x44d3_ac4b_e432_812e,
         0x2bcf_daf7_c7c3_a467,
         0xa193_0f58_a912_05fb,
         0xc44b_117e_7ce7_857d,
-        0xf5b1_5e47_7658_04a9,
+        0xb6ea_6ab8_b8eb_a208,
         0x6429_c0a1_3949_df3a,
         0xeffe_4f4a_b3e4_ecbc,
-        0x0e1f_d7f8_f8df_32d1,
+        0x4690_528a_0a6d_8c28,
     ];
     assert_eq!(
         got.iter().map(|h| format!("{h:#018x}")).collect::<Vec<_>>(),

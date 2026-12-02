@@ -281,10 +281,9 @@ fn a_window_of_rows_is_the_definition_on_its_returns() {
     }
 }
 
-/// A window of the clock: a row at `t` reads the rows before it in `(t −
-/// D, t]` (`Right`), or `[t − D, t]` (`Both`), at its own stamp, on stamps
-/// that land exactly on the window's edge (review 584, P3-12). Measured: at
-/// most 3 ulps.
+/// A window of the clock: a row reads the rows of `(t − D, t]` of the row
+/// before it (`Right`), or `[t − D, t]` (`Both`), on stamps that land
+/// exactly on the window's edge. Measured: at most 3 ulps.
 #[test]
 fn a_window_of_the_clock_is_the_definition_on_its_returns() {
     let terms = terms();
@@ -312,7 +311,7 @@ fn a_window_of_the_clock_is_the_definition_on_its_returns() {
             if i == 0 {
                 return (vec![], vec![], 0.0);
             }
-            let now = clock[i];
+            let now = clock[i - 1];
             let lo = (0..i)
                 .find(|&j| match closed {
                     WindowClosed::Right => now - clock[j] < 5.0,
