@@ -366,7 +366,7 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
     "rls": _LEAST_SQUARES,
     "kalman": _LEAST_SQUARES - {"emit_robust_se"},
     "lasso": {"max_error_inflation"},
-    "huber": {"support_coef"},
+    "huber": {"support_coef", "emit_robust_se"},
     "quantile": {"support_coef"},
     # Its fits are ewridge's: their standard errors, no more.
     "ar": {"emit_se_coef"},

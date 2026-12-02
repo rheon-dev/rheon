@@ -995,7 +995,10 @@ def switched_signature() -> dict[str, float | str | None]:
 #: its own ``ln y`` lands on the row's proximal root instead.
 #: ``tests/test_second_opinion_glm.py`` holds the guarded step row by row to
 #: statsmodels' family objects and scipy's ``brentq``; every other number
-#: kept its value within the tolerance.
+#: kept its value within the tolerance. Review 584 (B1b) moved ``glm``'s six
+#: numbers again, row 25's prediction from 11.90 to 9.91: before the row is
+#: scored the fit is re-solved at the penalty its features set, which the
+#: same file's row-by-row longhand holds.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -1147,12 +1150,12 @@ GOLDEN: dict[str, float | str | None] = {
     "sgd.withheld_reason@25": None,
     "sgd.withheld_reason@60": None,
     "sgd.withheld_reason@119": None,
-    "glm.pred_y0_sq@25": 11.904272922230106,
-    "glm.pred_y0_sq@60": 1.840509199978581,
-    "glm.pred_y0_sq@119": 3.9938466064691687,
-    "glm.resid_y0_sq@25": 11.733806151518117,
-    "glm.resid_y0_sq@60": -1.5176863726836798,
-    "glm.resid_y0_sq@119": -3.891276241092494,
+    "glm.pred_y0_sq@25": 9.906890484455372,
+    "glm.pred_y0_sq@60": 1.8505233116685607,
+    "glm.pred_y0_sq@119": 3.9605909764889815,
+    "glm.resid_y0_sq@25": 13.73118858929285,
+    "glm.resid_y0_sq@60": -1.5277004843736595,
+    "glm.resid_y0_sq@119": -3.8580206111123068,
     "glm.weight_sum@25": 7.999488060097996,
     "glm.weight_sum@60": 12.473100285951407,
     "glm.weight_sum@119": 15.110060335371337,
