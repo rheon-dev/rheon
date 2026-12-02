@@ -293,8 +293,11 @@ pub fn ewm_moments_cfg(
     if let Some(w) = window_size {
         if !clocked {
             no.refuse(format!(
-                "spec {:?}: window_size = {w} is a span of the clock, but the spec has no clock. \
-                 Give window_rows for a window of learned rows, or set clock.",
+                "spec {:?}: window_size = {w} is a span of the clock, but the spec has no clock: \
+                 without one, ewm_moments' lags and window_rows count the rows it learns, \
+                 while a span of the row clock counts every row the stream accepts, so one \
+                 window would be two counts of rows. Give window_rows for a \
+                 window of learned rows, or set clock.",
                 spec.name
             ));
         } else if !(w.value().is_finite() && w.value() > 0.0) {
