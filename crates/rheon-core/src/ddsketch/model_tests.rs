@@ -464,47 +464,66 @@ fn a_bucket_that_decays_to_nothing_is_removed() {
 }
 
 /// The buckets the data spans are checked as the rows go in: the first row
-/// past half of the cap is said once, and a row that would pass the cap is
-/// not learned, nor any after it; under the cap nothing is said.
+/// past half of the cap is said once, and at the cap the sketch collapses
+/// its lowest buckets (review 584, X3-7): every row is learned, the state
+/// stays under the cap, the weights are all kept, a level read from above
+/// the collapsed bucket is the uncollapsed sketch's to the bit, and one
+/// read from it is withheld as `LevelCollapsed`. Under the cap nothing is
+/// said.
 #[test]
-fn the_buckets_are_held_to_the_cap_as_the_rows_go_in() {
+fn the_buckets_collapse_at_the_cap_as_the_rows_go_in() {
+    let levels = [0.05, 0.4, 0.99];
     let c = DdSketchModelCfg {
         max_state_bytes: Some(20_000),
-        ..cfg(1, &[0.4])
+        ..cfg(1, &levels)
     };
-    let mut m = DdSketchModel::new(c).unwrap();
+    let mut m = DdSketchModel::new(c.clone()).unwrap();
+    let mut free = DdSketchModel::new(DdSketchModelCfg {
+        max_state_bytes: Some(crate::STATE_BYTES_CEILING),
+        ..c
+    })
+    .unwrap();
     // A value a factor `gamma` above the last each row: one bucket more a
-    // row, 8 bytes each.
+    // row.
     let mut x = 1.0;
     let mut warned_at = None;
-    let mut over_at = None;
-    for i in 0..5_000 {
+    let mut collapsed_at = None;
+    let rows = 5_000;
+    for i in 0..rows {
         x *= m.mapping().gamma();
-        let before = m.clone();
-        m.step(&[], &[Some(x)], 1.0, 1.0);
+        let step = m.step(&[], &[Some(x)], 1.0, 1.0);
+        let full = free.step(&[], &[Some(x)], 1.0, 1.0);
         if warned_at.is_none()
             && let Some((bytes, cap)) = m.take_state_warning()
         {
             assert!(2 * bytes > cap && cap == 20_000);
             warned_at = Some(i);
         }
-        if m.state_over_cap().is_some() {
-            over_at = Some(i);
-            assert_eq!(
-                m.sketch(0),
-                before.sketch(0),
-                "the row past the cap is not learned"
-            );
-            break;
+        assert!(m.state_over_cap().is_none(), "a summary is not refused");
+        assert!(m.bytes() <= 20_000, "{i}: {}", m.bytes());
+        if m.sketch(0).collapsed() {
+            collapsed_at.get_or_insert(i);
+            // The low levels read the collapsed bucket; the top one is
+            // read above it, as the full sketch reads it.
+            if step.pred[0].is_nan() {
+                assert_eq!(step.withheld, crate::Reason::LevelCollapsed);
+            }
+            if !step.pred[2].is_nan() {
+                assert_eq!(step.pred[2].to_bits(), full.pred[2].to_bits(), "{i}");
+            }
+        } else {
+            assert_eq!(bits(&step.pred), bits(&full.pred), "{i}");
         }
-        assert!(m.bytes() <= 20_000);
     }
-    let (w, o) = (warned_at.unwrap(), over_at.unwrap());
-    assert!(w < o, "{w} {o}");
-    let held = m.clone();
-    m.step(&[], &[Some(1.0)], 1.0, 1.0);
-    assert_eq!(m.sketch(0), held.sketch(0), "nor any row after it");
-    assert!(m.take_state_warning().is_none());
+    let (w, c) = (warned_at.unwrap(), collapsed_at.unwrap());
+    assert!(w < c, "{w} {c}");
+    assert_eq!(m.n_eff(), rows as f64, "every row learned");
+    assert_eq!(m.sketch(0).weight(), rows as f64, "every weight kept");
+    let last = m.step(&[], &[Some(x)], 1.0, 1.0);
+    assert!(last.pred[0].is_nan() && !last.pred[2].is_nan(), "{:?}", last.pred);
+    assert_eq!(last.withheld, crate::Reason::LevelCollapsed);
+    let back = DdSketchModel::restore(&m.state()).unwrap();
+    assert_eq!(back, m);
     // A stream of one scale stays far under the cap and says nothing.
     let mut quiet = DdSketchModel::new(cfg(1, &[0.4])).unwrap();
     let mut s = 4u64;
@@ -512,6 +531,54 @@ fn the_buckets_are_held_to_the_cap_as_the_rows_go_in() {
         quiet.step(&[], &[Some(1.0 + lcg(&mut s))], 1.0, 1.0);
     }
     assert!(quiet.take_state_warning().is_none() && quiet.state_over_cap().is_none());
+    assert!(!quiet.sketch(0).collapsed());
+}
+
+/// A row window collapses at the cap as the unwindowed sketch does, and a
+/// row leaving takes its weight from the bucket its key goes to now; once
+/// every row below the floor has left, the floor goes and the sketch is
+/// the one built from the rows left, to the bit (review 584, X3-7).
+#[test]
+fn a_window_collapses_and_its_floor_goes_with_its_rows() {
+    let levels = [0.25, 0.75];
+    let n = 200;
+    let c = DdSketchModelCfg {
+        max_state_bytes: Some(6_000),
+        ..rows_cfg(1, &levels, n)
+    };
+    let mut m = DdSketchModel::new(c).unwrap();
+    let map = m.mapping().clone();
+    let mut x = 1.0;
+    let mut collapsed = false;
+    for _ in 0..n {
+        x *= map.gamma();
+        m.step(&[], &[Some(x)], 1.0, 1.0);
+        collapsed |= m.sketch(0).collapsed();
+        assert!(m.bytes() <= 6_000);
+    }
+    assert!(collapsed, "the spread passes the cap");
+    // Rows of one value above every one before: the old rows leave,
+    // the collapsed ones (the smallest, the oldest) first.
+    let (top, v) = (x, x * 1e3);
+    for i in 0..n {
+        let step = m.step(&[], &[Some(v)], 1.0, 1.0);
+        if i + 1 == n {
+            // Before its read one old row is left, the largest.
+            assert!(!m.sketch(0).collapsed(), "every row below the floor left");
+            let mut rows = vec![(top, 1.0)];
+            rows.extend(std::iter::repeat_n((v, 1.0), n - 1));
+            let want: Vec<f64> = {
+                let r = bare(&map, &rows, &levels);
+                let q: Vec<f64> = r.iter().map(|x| x.unwrap().0).collect();
+                let es: Vec<f64> = r.iter().map(|x| x.unwrap().1).collect();
+                q.into_iter().chain(es).collect()
+            };
+            assert_eq!(bits(&step.pred), bits(&want));
+            assert_eq!(step.withheld, crate::Reason::None);
+        }
+    }
+    assert!(!m.sketch(0).collapsed());
+    assert!(DdSketchModel::restore(&m.state()).is_ok());
 }
 
 /// Scaling every weight changes nothing but the weight: the thresholds

@@ -511,17 +511,31 @@ class TestWithheld:
 
 
 class TestTheCap:
-    def test_a_range_past_the_cap_stops_the_run_naming_the_group(self) -> None:
-        """20,000 values spread over 300 decades are 20,000 live buckets, 12
-        bytes each: past a cap of 64 KB the run is refused naming the cap,
-        and at 1 MB it runs."""
+    def test_a_range_past_the_cap_collapses_its_smallest_magnitudes(self) -> None:
+        """20,000 values spread over 300 decades are 20,000 live buckets, 20
+        bytes each: under a cap of 64 KB the sketch collapses its smallest
+        magnitudes rather than stop the run. Every row is learned; a low
+        level read from the collapsed bucket is null as ``level_collapsed``,
+        a high one read above it is the roomy sketch's own; at 1 MB nothing
+        collapses."""
         x = 10.0 ** np.linspace(-150, 150, 20_000)
         df = pl.DataFrame({"y": x})
-        tight = ddsketch_spec("d", targets=["y"], quantiles=[0.4], max_state_bytes=65_536)
-        with pytest.raises(Exception, match="max_state_bytes"):
-            rp.ModelBank([tight]).fit_predict(df)
-        roomy = ddsketch_spec("d", targets=["y"], quantiles=[0.4], max_state_bytes=1 << 20)
-        assert _out(roomy, df)["q0.4_y"].drop_nulls().len() > 19_000
+        levels = [0.05, 0.99]
+        tight = _out(
+            ddsketch_spec("d", targets=["y"], quantiles=levels, max_state_bytes=65_536), df
+        )
+        roomy = _out(
+            ddsketch_spec("d", targets=["y"], quantiles=levels, max_state_bytes=1 << 20), df
+        )
+        assert tight["weight_sum"].equals(roomy["weight_sum"])
+        collapsed = tight["withheld_reason"].cast(pl.String) == "level_collapsed"
+        assert collapsed.sum() > 10_000
+        assert tight.filter(collapsed)["q0.05_y"].null_count() == collapsed.sum()
+        high = tight["q0.99_y"].is_not_null()
+        assert high.sum() > 19_000
+        assert tight.filter(high)["q0.99_y"].equals(roomy.filter(high)["q0.99_y"])
+        assert roomy["withheld_reason"].cast(pl.String).ne("level_collapsed").all()
+        assert roomy["q0.05_y"].drop_nulls().len() > 19_000
 
     def test_a_narrow_range_stays_far_under_the_cap(self) -> None:
         """The other side: 100,000 rows of one decade hold a few hundred

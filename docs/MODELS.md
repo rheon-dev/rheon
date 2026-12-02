@@ -442,8 +442,8 @@ Where each kind's state goes past its settings:
 | `garch`, `dcc` | a start's buffer | data | `max_state_bytes` |
 | `kmeans`, `hmm`, `bocpd` | a warm-up over `warm_span` | data | `max_state_bytes` |
 | `bocpd` | its live runs | data | `max_run` and `max_state_bytes` |
-| `ddsketch`, `isotonic` | buckets, distinct feature values | data | `max_state_bytes`: the run is refused |
-| Hoeffding trees, `krls`, `micro`, `audit`, `tdigest` | leaves, atoms, clusters, distinct values, centroids | data | each its own rule: stop splitting, stop admitting, evict the lightest, merge |
+| `isotonic` | distinct feature values | data | `max_state_bytes`: the run is refused |
+| Hoeffding trees, `krls`, `micro`, `audit`, `tdigest`, `ddsketch` | leaves, atoms, clusters, distinct values, centroids, buckets | data | each its own rule: stop splitting, stop admitting, evict the lightest, merge, collapse the smallest magnitudes (a level read from the collapsed bucket is null, `level_collapsed`) |
 | `gmm` | the start's buffer | data | `max_state_bytes`: it stops buffering |
 | `kalman`, `hmm` | a smoother's ring | settings | `max_state_bytes` |
 | `hmm` | its states' transition matrices and moments | settings | `max_state_bytes` |
@@ -5769,7 +5769,21 @@ about 1,470 a store for values spanning `1e-5` to `1e5` at the default `α`,
 whatever the stream's length. A row window adds `window_rows (8 + 4m)` bytes
 for `m` targets, checked at the call; the buckets and a clock window's rows
 are checked against `max_state_bytes` as the rows go in, said past half of
-it and refused at it.
+it.
+
+**At the cap the sketch collapses**, as DDSketch's bounded form does
+(Masson, Rim and Lee, section 2.3): the sketch with the most buckets merges
+the two of its larger store with the smallest magnitudes into one, and a
+value below that bucket goes to it from then on. A sketch's size is its
+accuracy, so it gives the accuracy up where the values are smallest and
+keeps it elsewhere: every weight stays, so every rank is exact, and a level
+read from a bucket above the merged one is within `α` as before. A level
+read from the merged bucket, or whose tail takes in any of its weight, is
+null with `withheld_reason` `level_collapsed`. Under a window, a row leaving
+takes its weight from the bucket its value goes to now, and once the merged
+bucket's rows have all left, the sketch is again the one its rows build. A
+clock window's rows are its answer: a row they would take past the cap with
+every sketch collapsed as far as it goes is refused.
 
 #### Notes
 

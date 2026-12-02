@@ -89,9 +89,17 @@ def ddsketch(
     ``max_state_bytes``
         The bytes a group's state may hold. The buckets are the data's
         log-range over ``ln gamma``, so they are checked as the rows go in:
-        the first row past half of it is said in a notice, and a row that
-        would pass it stops the run with an error naming the group. Default
-        256 KB, ``262144``; at most 64 MiB.
+        the first row past half of it is said in a notice. At the cap the
+        sketch collapses, as DDSketch's bounded form does: the sketch with
+        the most buckets merges its two of smallest magnitude, and the
+        values below the merged bucket go to it from then on. Every weight
+        is kept, so a level read above that bucket keeps its relative
+        accuracy; a level read from it, or a tail that takes in any of its
+        weight, is null with ``withheld_reason`` ``"level_collapsed"``. Under
+        ``window_size`` the window's rows are its answer: a row whose ring
+        would pass the cap with every sketch collapsed as far as it goes
+        stops the run with an error naming the group. Default 256 KB,
+        ``262144``; at most 64 MiB.
 
     .. rubric:: Output
 
@@ -115,7 +123,9 @@ def ddsketch(
     ``settled_frac``, ``withheld_reason``
         As every model reports them (:mod:`rheon.spec`);
         ``withheld_reason`` is ``"level_beyond_sample"`` on a row where a
-        level is null because its rows do not identify it yet.
+        level is null because its rows do not identify it yet, and
+        ``"level_collapsed"`` where one is null because the sketch collapsed
+        at ``max_state_bytes``.
 
     .. rubric:: Raises
 
@@ -129,7 +139,7 @@ def ddsketch(
     ``half_life`` or a ``lam`` below 1 beside a window, a ``window_rows``
     ring past
     ``max_state_bytes``, or a ``max_state_bytes`` of 0 or past 64 MiB.
-    ``fit_predict`` raises when a group's buckets would pass
+    ``fit_predict`` raises when a group's ``window_size`` ring would pass
     ``max_state_bytes``.
 
     .. rubric:: The update

@@ -16,7 +16,7 @@ use rheon_core::Reason;
 /// The first three are the stream's own gates, in their precedence when
 /// several apply; the rest are the models' own reasons ([`Reason`]), which
 /// the stream names where no gate of its own withheld the row.
-pub const WITHHELD_REASONS: [&str; 16] = [
+pub const WITHHELD_REASONS: [&str; 17] = [
     "below_min_settled_frac",
     "below_min_weight",
     "above_max_error_inflation",
@@ -33,6 +33,7 @@ pub const WITHHELD_REASONS: [&str; 16] = [
     "above_max_state_bytes",
     "outside_link_range",
     "on_bound",
+    "level_collapsed",
 ];
 
 /// Every reason any spec can name ([`WITHHELD_REASONS`]): the same for
@@ -63,6 +64,7 @@ pub(super) const fn code_of(r: Reason) -> u8 {
         Reason::AboveMaxStateBytes => 14,
         Reason::OutsideLinkRange => 15,
         Reason::OnBound => 16,
+        Reason::LevelCollapsed => 17,
     }
 }
 
@@ -88,6 +90,7 @@ mod tests {
             (Reason::AboveMaxStateBytes, "above_max_state_bytes"),
             (Reason::OutsideLinkRange, "outside_link_range"),
             (Reason::OnBound, "on_bound"),
+            (Reason::LevelCollapsed, "level_collapsed"),
         ];
         for (r, name) in named {
             let code = code_of(r);

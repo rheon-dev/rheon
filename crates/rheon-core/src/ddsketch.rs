@@ -44,6 +44,20 @@
 //! `10^-5` to `10^5` at the default `relative_accuracy`), never the stream's length; the
 //! range finite doubles span is about `744 / relative_accuracy` keys a store, so the
 //! bound is the data's, checked as the rows go in.
+//!
+//! **At a cap: the paper's collapse** (section 2.3, the bounded form; the
+//! package's collapsing-lowest stores). Where its owner's cap leaves room
+//! for no more buckets, a store merges its lowest two buckets, the
+//! smallest magnitudes, into the higher, and from then on a key below that
+//! one, its *floor*, goes to the floor's bucket ([`Store::collapse_lowest`]).
+//! The weights are kept, so every rank is exact still; a bucket above the
+//! floor holds only its own values, so a quantile read from it keeps its
+//! relative accuracy, while the floor's bucket holds values of any smaller
+//! magnitude, read at its representative, and no accuracy is stated for a
+//! quantile read from it or a tail that takes in any of its weight: the
+//! read says so ([`DdSketch::reads`]). A window's row leaving takes its
+//! weight from the bucket its key goes to now; once the floor's bucket has
+//! no row left, no row below the floor is held, and the floor goes.
 
 use serde::{Deserialize, Serialize};
 
@@ -238,9 +252,51 @@ pub struct Store {
     /// state: [`DdSketch::refill`] works them out again after a load.
     #[serde(skip)]
     reps: Vec<f64>,
+    /// The collapsed bucket's key, where the store has collapsed: a key
+    /// below it goes to its bucket, which is the store's lowest
+    /// ([`Self::collapse_lowest`]). Not written while none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    floor: Option<i32>,
 }
 
 impl Store {
+    /// The key a value of key `k` is held under: its own, or the floor's
+    /// where it is below the floor.
+    fn held_key(&self, k: i32) -> i32 {
+        self.floor.map_or(k, |f| k.max(f))
+    }
+
+    /// The collapsed bucket's key, where the store has collapsed.
+    pub fn floor(&self) -> Option<i32> {
+        self.floor
+    }
+
+    /// Merge the lowest two buckets into the higher, which becomes the
+    /// floor: one bucket fewer, every weight kept. `false`, and nothing
+    /// done, with fewer than two buckets.
+    pub fn collapse_lowest(&mut self) -> bool {
+        if self.keys.len() < 2 {
+            return false;
+        }
+        let w = self.w.remove(0);
+        self.w[0] += w;
+        if !self.n.is_empty() {
+            let n = self.n.remove(0);
+            self.n[0] += n;
+        }
+        self.keys.remove(0);
+        self.reps.remove(0);
+        self.floor = Some(self.keys[0]);
+        true
+    }
+
+    /// The floor goes where its bucket has: no value below it is held.
+    fn settle_floor(&mut self) {
+        if self.floor.is_some() && self.keys.first().copied() != self.floor {
+            self.floor = None;
+        }
+    }
+
     /// The live buckets held.
     pub fn len(&self) -> usize {
         self.keys.len()
@@ -266,11 +322,13 @@ impl Store {
 
     /// The buckets the store would hold with key `k` in it.
     pub fn len_with(&self, k: i32) -> usize {
+        let k = self.held_key(k);
         self.keys.len() + usize::from(self.keys.binary_search(&k).is_err())
     }
 
     /// Add `w` to bucket `k`, making it where it is not held.
     pub fn add(&mut self, map: &Mapping, k: i32, w: f64, counted: bool) {
+        let k = self.held_key(k);
         let i = match self.keys.binary_search(&k) {
             Ok(i) => i,
             Err(i) => {
@@ -292,7 +350,7 @@ impl Store {
     /// Take a row of weight `w` out of bucket `k` (a windowed store): the
     /// last row out removes the bucket, so it holds exactly nothing.
     pub fn remove(&mut self, k: i32, w: f64) {
-        let Ok(i) = self.keys.binary_search(&k) else {
+        let Ok(i) = self.keys.binary_search(&self.held_key(k)) else {
             return;
         };
         self.n[i] -= 1;
@@ -301,6 +359,7 @@ impl Store {
             self.reps.remove(i);
             self.w.remove(i);
             self.n.remove(i);
+            self.settle_floor();
         } else {
             // The rest of the bucket's rows keep a positive weight; a
             // subtraction's rounding could leave a hair under 0, which is 0.
@@ -319,13 +378,16 @@ impl Store {
 
     /// The buckets as `(representative, weight)`, ascending by key, empty
     /// ones skipped.
-    fn reps_and_weights(&self) -> impl DoubleEndedIterator<Item = (f64, f64)> + '_ {
+    /// The buckets as `(representative, weight, collapsed)`, ascending by
+    /// key, empty ones skipped: `collapsed` for the floor's bucket.
+    fn reps_and_weights(&self) -> impl DoubleEndedIterator<Item = (f64, f64, bool)> + '_ {
         debug_assert_eq!(self.reps.len(), self.keys.len());
         self.reps
             .iter()
             .zip(&self.w)
-            .filter(|(_, w)| **w > 0.0)
-            .map(|(&r, &w)| (r, w))
+            .zip(&self.keys)
+            .filter(|((_, w), _)| **w > 0.0)
+            .map(|((&r, &w), &k)| (r, w, Some(k) == self.floor))
     }
 
     /// Every bucket's weight times `f` in `(0, 1)`, one rounding each; a
@@ -346,6 +408,7 @@ impl Store {
                     i += 1;
                 }
             }
+            self.settle_floor();
         }
     }
 
@@ -365,6 +428,7 @@ impl Store {
         };
         self.w.len() == self.keys.len()
             && counts
+            && (self.floor.is_none() || self.keys.first().copied() == self.floor)
             && self.keys.windows(2).all(|p| p[0] < p[1])
             && self
                 .w
@@ -460,6 +524,67 @@ impl DdSketch {
         self.zero_w
     }
 
+    /// The slot a value of `slot` is held in: its own, or a collapsed
+    /// store's floor where its key is below it.
+    pub fn held(&self, slot: Slot) -> Slot {
+        match slot {
+            Slot::Pos(k) => Slot::Pos(self.pos.held_key(k)),
+            Slot::Neg(k) => Slot::Neg(self.neg.held_key(k)),
+            Slot::Zero => Slot::Zero,
+        }
+    }
+
+    /// Whether either store has collapsed.
+    pub fn collapsed(&self) -> bool {
+        self.pos.floor.is_some() || self.neg.floor.is_some()
+    }
+
+    /// Collapse the store with more buckets once ([`Store::collapse_lowest`];
+    /// the positive one where they hold as many): `false`, and nothing done,
+    /// where neither holds two.
+    pub fn collapse_once(&mut self) -> bool {
+        if self.neg.len() > self.pos.len() {
+            self.neg.collapse_lowest()
+        } else {
+            self.pos.collapse_lowest() || self.neg.collapse_lowest()
+        }
+    }
+
+    /// The buckets it holds with `slot` (if any) added once every store
+    /// has collapsed as far as it can: one a store that holds any or takes
+    /// the slot, and one more where the slot's key is above every one its
+    /// store holds.
+    pub fn least_len_with(&self, slot: Option<Slot>) -> usize {
+        let least = |st: &Store, k: Option<i32>| match (st.keys.last(), k) {
+            (None, None) => 0,
+            (None, Some(_)) => 1,
+            (Some(_), None) => 1,
+            (Some(&top), Some(k)) => 1 + usize::from(k > top),
+        };
+        let (p, n) = match slot {
+            Some(Slot::Pos(k)) => (Some(k), None),
+            Some(Slot::Neg(k)) => (None, Some(k)),
+            Some(Slot::Zero) | None => (None, None),
+        };
+        least(&self.pos, p) + least(&self.neg, n)
+    }
+
+    /// An empty sketch that collapses as this one has: its stores' floors
+    /// and no rows, for a window's sums taken again from its ring; the
+    /// floors that no row then reaches go ([`Self::settle_floors`]).
+    pub fn emptied(&self) -> Self {
+        let mut out = Self::default();
+        out.pos.floor = self.pos.floor;
+        out.neg.floor = self.neg.floor;
+        out
+    }
+
+    /// Drop each floor whose bucket holds no row.
+    pub fn settle_floors(&mut self) {
+        self.pos.settle_floor();
+        self.neg.settle_floor();
+    }
+
     /// The buckets it would hold, both stores, with `slot` added.
     pub fn len_with(&self, slot: Slot) -> usize {
         match slot {
@@ -490,7 +615,11 @@ impl DdSketch {
     /// The weight `slot` holds: its bucket's, or the zero count's; 0 where
     /// no bucket is held.
     pub fn weight_at(&self, slot: Slot) -> f64 {
-        let of = |st: &Store, k: i32| st.keys.binary_search(&k).map_or(0.0, |i| st.w[i]);
+        let of = |st: &Store, k: i32| {
+            st.keys
+                .binary_search(&st.held_key(k))
+                .map_or(0.0, |i| st.w[i])
+        };
         match slot {
             Slot::Pos(k) => of(&self.pos, k),
             Slot::Neg(k) => of(&self.neg, k),
@@ -503,7 +632,7 @@ impl DdSketch {
     pub fn rows_at(&self, slot: Slot) -> u64 {
         let of = |st: &Store, k: i32| {
             st.keys
-                .binary_search(&k)
+                .binary_search(&st.held_key(k))
                 .ok()
                 .and_then(|i| st.n.get(i))
                 .map_or(0, |&n| u64::from(n))
@@ -532,16 +661,18 @@ impl DdSketch {
     }
 
     /// The buckets in value order as `(representative, weight)`.
-    fn ascending(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
-        let neg = self.neg.reps_and_weights().rev().map(|(r, w)| (-r, w));
-        let zero = (self.zero_w > 0.0).then_some((0.0, self.zero_w));
+    /// The buckets in value order as `(representative, weight,
+    /// collapsed)`.
+    fn ascending(&self) -> impl Iterator<Item = (f64, f64, bool)> + '_ {
+        let neg = self.neg.reps_and_weights().rev().map(|(r, w, c)| (-r, w, c));
+        let zero = (self.zero_w > 0.0).then_some((0.0, self.zero_w, false));
         neg.chain(zero).chain(self.pos.reps_and_weights())
     }
 
     /// The buckets from the largest value down.
-    fn descending(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
-        let zero = (self.zero_w > 0.0).then_some((0.0, self.zero_w));
-        let neg = self.neg.reps_and_weights().map(|(r, w)| (-r, w));
+    fn descending(&self) -> impl Iterator<Item = (f64, f64, bool)> + '_ {
+        let zero = (self.zero_w > 0.0).then_some((0.0, self.zero_w, false));
+        let neg = self.neg.reps_and_weights().map(|(r, w, c)| (-r, w, c));
         self.pos.reps_and_weights().rev().chain(zero).chain(neg)
     }
 
@@ -575,39 +706,49 @@ impl DdSketch {
     /// ```text
     /// ES = (sum_{k<j} c_k r_k + (m - C_{j-1}) r_j) / m
     /// ```
+    ///
+    /// In a collapsed sketch a quantile read from the floor's bucket is NaN,
+    /// and so is a tail mean whose tail takes in any of its weight: the
+    /// bucket holds values of every smaller magnitude, so neither is within
+    /// any stated accuracy (the module's collapse).
     pub fn reads(&self, levels: &[f64]) -> Vec<Option<(f64, f64)>> {
         if self.is_empty() {
             return vec![None; levels.len()];
         }
         let total = self.weight();
+        let stated = |(v, collapsed): (f64, bool)| if collapsed { f64::NAN } else { v };
         levels
             .iter()
             .map(|&p| {
                 let lower = p < 0.5;
-                let (q, es_lower) = Self::walk(self.ascending(), p * total);
+                let (q, es_lower, end, any) = Self::walk(self.ascending(), p * total);
                 let es = if lower {
-                    es_lower
+                    (es_lower, any)
                 } else {
-                    Self::walk(self.descending(), (1.0 - p) * total).1
+                    let (_, es, _, any) = Self::walk(self.descending(), (1.0 - p) * total);
+                    (es, any)
                 };
-                Some((q, es))
+                Some((stated((q, end)), stated(es)))
             })
             .collect()
     }
 
     /// Walk `buckets` until their weight reaches `m`: the bucket it ends in
-    /// and the mean of the first `m` of weight, the end bucket's in part.
-    fn walk(buckets: impl Iterator<Item = (f64, f64)>, m: f64) -> (f64, f64) {
-        let (mut before, mut sum, mut last) = (0.0, 0.0, 0.0);
-        for (r, c) in buckets {
-            last = r;
+    /// and the mean of the first `m` of weight, the end bucket's in part;
+    /// whether the end bucket is a collapsed one, and whether any it took
+    /// weight from is.
+    fn walk(buckets: impl Iterator<Item = (f64, f64, bool)>, m: f64) -> (f64, f64, bool, bool) {
+        let (mut before, mut sum, mut last, mut any) = (0.0, 0.0, (0.0, false), false);
+        for (r, c, collapsed) in buckets {
+            last = (r, collapsed);
+            any |= collapsed;
             if before + c >= m {
-                return (r, (sum + (m - before) * r) / m);
+                return (r, (sum + (m - before) * r) / m, collapsed, any);
             }
             before += c;
             sum += c * r;
         }
-        (last, sum / before)
+        (last.0, sum / before, last.1, any)
     }
 
     /// Back to no rows.

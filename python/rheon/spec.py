@@ -522,8 +522,8 @@ releases none. A regression writes, with ``<t>`` a target:
     ``below_warm_rows``, ``ill_conditioned``, ``unstable_rate``,
     ``not_identified``, ``scale_ratio_moved``, ``not_separated``,
     ``level_beyond_sample``, ``feature_negative``, ``target_not_positive``,
-    ``not_converged``, ``above_max_state_bytes``, ``outside_link_range`` or
-    ``on_bound``.
+    ``not_converged``, ``above_max_state_bytes``, ``outside_link_range``,
+    ``on_bound`` or ``level_collapsed``.
     ``below_warm_rows`` is the model's own warm-up: the rows ``kmeans``,
     ``hmm`` and ``bocpd`` hold to seed their centres, states or prior from
     (``warm_rows``), a count of rows, where ``min_weight`` is a weight, the

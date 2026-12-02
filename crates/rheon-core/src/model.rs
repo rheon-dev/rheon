@@ -128,6 +128,11 @@ pub enum Reason {
     OutsideLinkRange,
     /// A start whose fit sits on a stationarity or invertibility bound.
     OnBound,
+    /// A quantile level read from a sketch's collapsed bucket, or a tail
+    /// that takes in its weight: the bucket a sketch at its
+    /// `max_state_bytes` merged its smallest magnitudes into, which states
+    /// no accuracy.
+    LevelCollapsed,
 }
 
 /// Model-specific step extras (docs/PLAN.md §4).

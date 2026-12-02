@@ -5049,6 +5049,29 @@ pub fn all() -> Vec<Case> {
             Targets::Zeroed(2),
             60
         ),
+        // A row window at a cap its buckets pass: the sketches collapse
+        // their smallest magnitudes, each store that did keeping its floor,
+        // its rows' counts in the merged buckets (review 584, X3-7).
+        case!(
+            "ddsketch_collapsed",
+            "DdSketch",
+            DdSketchModel,
+            {
+                let c = DdSketchModelCfg {
+                    relative_accuracy: 1e-4,
+                    ..ddsketch_cfg(Some(25), None)
+                };
+                let cap = c.fixed_bytes() + 24 * 12;
+                DdSketchModel::new(DdSketchModelCfg {
+                    max_state_bytes: Some(cap),
+                    ..c
+                })
+                .unwrap()
+            },
+            0,
+            Targets::Linear(2),
+            60
+        ),
         // The decayed form: the decay in the cfg, the weights decayed.
         case!(
             "ddsketch_decayed",

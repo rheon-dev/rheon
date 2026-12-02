@@ -1272,29 +1272,26 @@ fn ddsketch_model_cap_is_atomic() {
         x *= g;
         mu.step(&[], &[Some(x), Some(x * g)], 1.0, 1.0);
     }
+    // The buckets are a summary, so at the cap they collapse (review 584,
+    // X3-7): the row is learned, nothing is refused, the state stays under
+    // the cap with every weight kept.
     let next_x = x * g * g;
-    assert_breach_and_followups_atomic(
-        "ddsketch_unbounded",
-        &mut mu,
-        |m| {
-            m.step(&[], &[Some(next_x), Some(next_x * g)], 2.0, 1.0);
-        },
-        &[],
-        &[Some(1.0), Some(1.0)],
-        |m| {
-            m.step(&[], &[Some(1.0), Some(1.0)], 1.0, 1.0);
-        },
-        |m| {
-            m.step(&[], &[Some(1.0), Some(1.0)], 1.0, 0.0);
-        },
-        |m| {
-            m.step(&[], &[None, None], 1.0, 1.0);
-        },
-    );
+    let weight = |m: &DdSketchModel| (m.sketch(0).weight(), m.sketch(1).weight());
+    let before = weight(&mu);
+    mu.step(&[], &[Some(next_x), Some(next_x * g)], 2.0, 1.0);
+    assert_eq!(mu.state_over_cap(), None, "ddsketch_unbounded: a summary collapses");
+    assert!(mu.bytes() <= cap_u, "ddsketch_unbounded: {} > {cap_u}", mu.bytes());
+    assert!(mu.sketch(0).collapsed() || mu.sketch(1).collapsed());
+    let after = weight(&mu);
+    for (a, b) in [(after.0, before.0), (after.1, before.1)] {
+        let want = b * 0.95f64.powf(2.0) + 1.0;
+        assert!((a - want).abs() <= 1e-12 * want, "ddsketch_unbounded: {a} {want}");
+    }
 
     // Case B: `window_clock` where an expired row leaves at the breaching row's
     // stamp (expired row had 0 buckets removed because repeated value, incoming
-    // row adds 2 brand-new buckets -> STILL breaches cap!).
+    // row adds 2 brand-new buckets -> STILL breaches cap!). Each sketch holds
+    // one bucket, so no collapse makes room: the window's rows are refused.
     let base_w = DdSketchModelCfg {
         n_targets: 2,
         relative_accuracy: crate::EW_QUANTILE_ALPHA,

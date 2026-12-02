@@ -2228,6 +2228,41 @@ fn the_gates_forms_and_the_quantile_scale_are_written() {
     }
 }
 
+/// A collapsed `ddsketch`'s form (review 584, X3-7): `ddsketch_collapsed`
+/// writes a floor in a store of each target's sketch, the merged bucket
+/// first; the uncollapsed cases write none.
+#[test]
+fn the_collapsed_sketch_form_is_written() {
+    if regenerating() {
+        return;
+    }
+    let floors = |name: &str| {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        let d = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let sketches = at(&d, &["model", "DdSketch", "sketches"])
+            .and_then(|v| v.as_array())
+            .unwrap_or_else(|| panic!("{name}: sketches"))
+            .clone();
+        sketches
+            .iter()
+            .map(|sk| {
+                ["pos", "neg"]
+                    .iter()
+                    .filter(|store| at(sk, &[store, "floor"]).is_some())
+                    .count()
+            })
+            .collect::<Vec<_>>()
+    };
+    let collapsed = floors("ddsketch_collapsed");
+    assert!(
+        collapsed.iter().all(|&n| n > 0),
+        "a floor in each target's sketch: {collapsed:?}"
+    );
+    for name in ["ddsketch", "ddsketch_rows", "ddsketch_clock", "ddsketch_decayed"] {
+        assert!(floors(name).iter().all(|&n| n == 0), "{name}");
+    }
+}
+
 /// The one span clock's forms (review 584, M22-4): a place handed stamps
 /// writes the last one (`last`), on a temporal clock, a number clock and
 /// the row clock; a place never handed one writes none. Its keys on the row

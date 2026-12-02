@@ -119,6 +119,12 @@ model that only the new build has is listed as an addition and passes.
   settings of the run, left out of a load's comparison. The state-cap
   pre-pass replays a session-closing spec span by span. Moves: the skip
   notice's text.
+- **`ddsketch` collapses at its cap** (PLAN 584 X3-7): DDSketch's bounded
+  form merges the smallest magnitudes of the sketch with the most buckets
+  where a row would pass `max_state_bytes`, and the run goes on; a level
+  read from the merged bucket, or whose tail takes in its weight, is null
+  as `level_collapsed` (code 17). A clock window's rows past the cap are
+  still refused.
 
 - **`kalman`'s noise estimate is the model's noise, and a weight is a
   precision at the stream's own scale** (PLAN 584 M1-2, M1-4): `σ²` is the

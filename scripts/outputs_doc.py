@@ -487,12 +487,14 @@ ALSO_NULL: dict[str, str] = {
     "lrv_<t>": WITHHELD,
     "n_kish_<t>": WITHHELD,
     "q<level>_<t>": (
-        "while withheld, and while the rows before it do not identify the level "
-        "(`level_beyond_sample`)"
+        "while withheld, while the rows before it do not identify the level "
+        "(`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the "
+        "sketch collapsed at `max_state_bytes` (`level_collapsed`)"
     ),
     "es<level>_<t>": (
-        "while withheld, and while the rows before it do not identify the level "
-        "(`level_beyond_sample`)"
+        "while withheld, while the rows before it do not identify the level "
+        "(`level_beyond_sample`), and in a `ddsketch` while it is read from the bucket the "
+        "sketch collapsed at `max_state_bytes` (`level_collapsed`)"
     ),
     "power_p<k>_<t>": "while withheld, and before the target's first row",
     "var_<h>_<t>": "where the variance is null",
@@ -848,7 +850,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`not_converged` is a start (`gmm`, `garch`, `dcc`, `sarima`) whose fit is not yet at "
         "its optimum, so it buffers more rows; `above_max_state_bytes` a start's buffer at its "
         "`max_state_bytes` with no start; `on_bound` a `sarima` start on a stationarity or "
-        "invertibility bound (difference the series, or add a constant feature for its mean)",
+        "invertibility bound (difference the series, or add a constant feature for its mean); "
+        "`level_collapsed` a `ddsketch` level read from the bucket its sketch merged its "
+        "smallest magnitudes into at `max_state_bytes`, or whose tail takes in its weight",
         "where nothing was withheld",
     ),
     (

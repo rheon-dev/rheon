@@ -73,8 +73,20 @@
 //! targets, checked at the call; a clock window a stamp more a row. The
 //! buckets are the data's distinct ones, so the bytes are
 //! checked as the rows go in: the first row to take the state past half of
-//! `max_state_bytes` is said, and a row that would take it past the cap is
-//! not learned, nor any after it.
+//! `max_state_bytes` is said.
+//!
+//! **At the cap the sketch collapses**, as its paper's bounded form does
+//! ([`crate::ddsketch`], "At a cap"): a row whose buckets would take the
+//! state past `max_state_bytes` is learned, and to make room the sketch with
+//! the most buckets merges its lowest two (the smallest magnitudes of its
+//! larger store) until the row fits. A sketch's size is its accuracy, so it
+//! gives up accuracy where the values are smallest and keeps it everywhere
+//! else: every level read from a bucket above the collapsed one keeps its
+//! relative accuracy, and a level whose quantile is read from the collapsed
+//! bucket, or whose tail takes in any of its weight, is withheld as
+//! `level_collapsed`. A window's rows are its answer, so a clock window's
+//! rows that pass the cap with every sketch collapsed as far as it can are
+//! the one thing refused: that row is not learned, nor any after it.
 
 use std::collections::VecDeque;
 
@@ -459,6 +471,7 @@ impl DdSketchModel {
         if self.beyond_sample() {
             out.withhold(crate::Reason::LevelBeyondSample);
         }
+        let mut collapsed = false;
         for (j, s) in self.sketches.iter().enumerate() {
             let n = self.effective_rows(j);
             if !self.cfg.levels.iter().any(|&p| level_identified(p, n)) {
@@ -467,9 +480,53 @@ impl DdSketchModel {
             let reads = s.reads(&self.cfg.levels);
             for (li, (&p, r)) in self.cfg.levels.iter().zip(reads).enumerate() {
                 if let Some((q, es)) = r.filter(|_| level_identified(p, n)) {
+                    // A read the collapsed bucket decides is NaN
+                    // (`DdSketch::reads`); the values are finite.
+                    collapsed |= q.is_nan() || es.is_nan();
                     out.pred[2 * nl * j + li] = q;
                     out.pred[2 * nl * j + nl + li] = es;
                 }
+            }
+        }
+        if collapsed {
+            out.withhold(crate::Reason::LevelCollapsed);
+        }
+    }
+
+    /// The bytes the state would hold with a row of `slots` added once every
+    /// sketch has collapsed as far as it can ([`DdSketch::least_len_with`]).
+    fn least_bytes_with(&self, slots: &[Option<Slot>]) -> u64 {
+        let per = crate::ddsketch::Store::bucket_bytes(self.cfg.windowed());
+        let (now, least) = self
+            .sketches
+            .iter()
+            .zip(slots)
+            .fold((0u64, 0u64), |(now, least), (s, slot)| {
+                (
+                    now + s.buckets_len() as u64,
+                    least + s.least_len_with(*slot) as u64,
+                )
+            });
+        let ring = if self.cfg.window_clock.is_some() {
+            self.cfg.ring_row_bytes()
+        } else {
+            0
+        };
+        (self.bytes() - per * now) + per * least + ring
+    }
+
+    /// Collapse the sketch with the most buckets, once at a time, until a
+    /// row of `slots` fits `cap`: the module's collapse. The caller has
+    /// checked that it can ([`Self::least_bytes_with`]).
+    fn collapse_to(&mut self, slots: &[Option<Slot>], cap: u64) {
+        while self.bytes_with(slots) > cap {
+            let most = (0..self.sketches.len())
+                .max_by_key(|&j| (self.sketches[j].buckets_len(), std::cmp::Reverse(j)))
+                .expect("a target");
+            if !self.sketches[most].collapse_once() {
+                // No sketch holds two buckets a store: as far as it goes.
+                debug_assert!(false, "collapse_to past least_bytes_with");
+                return;
             }
         }
     }
@@ -572,7 +629,7 @@ impl DdSketchModel {
     fn sum_again(&mut self, j: usize) {
         let m = self.cfg.n_targets;
         let ring = self.ring.as_ref().expect("windowed");
-        let mut sketch = DdSketch::default();
+        let mut sketch = self.sketches[j].emptied();
         let (mut tw, mut tw2, mut n) = (0.0, 0.0, 0u64);
         for (r, &w) in ring.w.iter().enumerate() {
             if let Some(slot) = Slot::decode(ring.codes[r * m + j]) {
@@ -582,6 +639,7 @@ impl DdSketchModel {
                 n += 1;
             }
         }
+        sketch.settle_floors();
         self.sketches[j] = sketch;
         self.target_w[j] = tw;
         self.target_w2[j] = tw2;
@@ -649,12 +707,14 @@ impl DdSketchModel {
             };
             (0..n).all(|j| {
                 let mut tally = std::collections::BTreeMap::<i32, u64>::new();
+                let sketch = &self.sketches[j];
                 for code in r.codes.iter().skip(j).step_by(n.max(1)) {
-                    if Slot::decode(*code).is_some() {
-                        *tally.entry(*code).or_insert(0) += 1;
+                    // A row below a collapsed store's floor is in the
+                    // floor's bucket.
+                    if let Some(slot) = Slot::decode(*code) {
+                        *tally.entry(sketch.held(slot).code()).or_insert(0) += 1;
                     }
                 }
-                let sketch = &self.sketches[j];
                 let zero = u64::from(sketch.rows_at(Slot::Zero) > 0);
                 tally.values().sum::<u64>() == self.target_n[j]
                     && tally.len() as u64 == sketch.buckets_len() as u64 + zero
@@ -722,19 +782,28 @@ impl OnlineModel for DdSketchModel {
             // Trimming only removes rows and shrinks sketch buckets, so
             // `post_trim_bytes <= pre_bytes`. Only check a trimmed copy when
             // rows actually expire and the pre-trim estimate exceeds `cap`.
+            // The buckets collapse to make room (the module's collapse); a
+            // row is refused only where the state passes the cap with every
+            // sketch collapsed as far as it goes, a clock window's rows.
             if self.oldest_has_left(key) {
                 let mut trial = self.clone();
                 trial.trim(key);
-                let bytes = trial.bytes_with(&slots);
-                if !self.held_cap().admit(bytes, cap) {
+                let least = trial.least_bytes_with(&slots);
+                if least > cap {
+                    let bytes = trial.bytes_with(&slots);
+                    self.held_cap().admit(bytes, cap);
                     self.clock.discard_next();
                     trial.read_into(out);
                     return;
                 }
-            } else if !self.held_cap().admit(pre_bytes, cap) {
-                self.clock.discard_next();
-                self.read_into(out);
-                return;
+            } else {
+                let least = self.least_bytes_with(&slots);
+                if least > cap {
+                    self.held_cap().admit(pre_bytes, cap);
+                    self.clock.discard_next();
+                    self.read_into(out);
+                    return;
+                }
             }
         }
         self.note_clock(d_clock);
@@ -743,8 +812,9 @@ impl OnlineModel for DdSketchModel {
         self.trim(key);
         self.read_into(out);
         // The row's own decay, after its read (hard rule 8: `n_eff` before
-        // it), then the row.
+        // it), then the room for the row, then the row.
         self.decay_by(d_clock);
+        self.collapse_to(&slots, cap);
         let counted = self.cfg.windowed();
         for (j, slot) in slots.iter().enumerate() {
             if let Some(slot) = *slot {
