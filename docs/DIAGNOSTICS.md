@@ -775,20 +775,20 @@ row's weight is the inverse of its noise variance, which decay weights are
 not: they read 0.77 to 0.92 of it. So `robust_se_types` offers `"hc0"` and
 `"hc2"` alone. `huber` (the Huber norm) writes its
 M-estimator's sandwich in `se_coef_hc0`: the scores `clamp(e, ±c)` over
-the bread `Σ w 1{|e| ≤ c} z z'`, `c` the cut each row was scored at. `quantile` writes its own: the scores `τ − 1{e ≤ 0}` over the Gram, the
-whole over `f(0)²`, the errors' density at the quantile, an Epanechnikov
-kernel estimate at Hall and Sheather's bandwidth `min(sd(y), IQR(e)/1.34) ·
-(Φ⁻¹(τ + h_n) − Φ⁻¹(τ − h_n))`, `h_n` of order `n^(−1/3)`: statsmodels'
-`QuantReg` `vcov="robust"`. Online each row's kernel term is taken at the
-bandwidth of the rows up to it, `n` their Kish count and the quartiles read
-from two sketches of `|e|`, one each side of 0, at the levels `τ` puts them;
-over 5,000 rows of t(3) noise at `τ` of 0.25, 0.5 and 0.8 it read within
-3.4% of statsmodels'. The cluster member takes each session as a cluster,
-so the clusters are runs of one value in the stream, and keeps the open
-cluster's sum beside the closed ones' `Σ s s'`, `(k + 1)² + k + 1` numbers a
-slot however many sessions pass; with no small-sample factor it is
-statsmodels' `cov_type="cluster"` with `use_correction=False` on the rows
-sorted by session (within 1.6% over 4,000 rows).
+the bread `Σ w 1{|e| ≤ c} z z'`, `c` the cut each row was scored at. `quantile` writes its own, statsmodels' `QuantReg` `vcov="robust"`: the
+scores `τ − 1{e ≤ 0}` over the Gram, the whole over `f(0)²`. `f(0)` is the
+errors' density at the quantile, an Epanechnikov kernel estimate at Hall
+and Sheather's bandwidth `min(sd(y), IQR(e)/1.34) · (Φ⁻¹(τ + h_n) −
+Φ⁻¹(τ − h_n))`, `h_n` of order `n^(−1/3)`. Online each row's kernel term is
+taken at the bandwidth of the rows up to it, `n` their Kish count. The
+quartiles are read from two sketches of `|e|`, one each side of 0, at the
+levels `τ` puts them. Over 5,000 rows of t(3) noise at `τ` of 0.25, 0.5 and
+0.8 it read within 3.4% of statsmodels'. The cluster member takes each
+session as a cluster, so the clusters are runs of one value in the stream.
+It keeps the open cluster's sum beside the closed ones' `Σ s s'`, `(k + 1)²
++ k + 1` numbers a slot however many sessions pass. With no small-sample
+factor it is statsmodels' `cov_type="cluster"` with `use_correction=False`
+on the rows sorted by session, within 1.6% over 4,000 rows.
 Beside `constraints` the sandwich is refused: it is the unconstrained
 fit's, where `se_coef` is the constrained fit's. Each member and lag keeps
 `(k + 1)²` sums per slot. Setting `robust_se_types` or `max_state_bytes`

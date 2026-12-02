@@ -379,7 +379,18 @@ CASES: list[Case] = [
         "quantile",
         "quantile",
         full(
-            **CLOSE, quantile=0.8, ridge=0.01, standardize=True, solve_every=3.0, quantile_eps=1e-4
+            **CLOSE,
+            quantile=0.8,
+            ridge=0.01,
+            standardize=True,
+            solve_every=3.0,
+            quantile_eps=1e-4,
+            # Its sandwich over its errors' density, and each session a
+            # cluster (review 584, M10-3).
+            emit_robust_se=True,
+            robust_se_half_life=40.0,
+            robust_se_lags=2,
+            robust_se_types=["hc0", "cluster"],
         ),
     ),
     Case("quantile2", "quantile", full2(quantile=0.3, max_rows_between_solves=4)),

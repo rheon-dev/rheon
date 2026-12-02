@@ -367,7 +367,7 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
     "kalman": _LEAST_SQUARES - {"emit_robust_se"},
     "lasso": {"max_error_inflation"},
     "huber": {"support_coef", "emit_robust_se"},
-    "quantile": {"support_coef"},
+    "quantile": {"support_coef", "emit_robust_se"},
     # Its fits are ewridge's: their standard errors, no more.
     "ar": {"emit_se_coef"},
     # statsmodels' standard errors of its least squares, no more.

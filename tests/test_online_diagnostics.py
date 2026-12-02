@@ -405,15 +405,19 @@ def test_robust_se_lags_default_to_the_horizons_twice_its_rows():
     [
         (rp.spec.kalman, {"coef_half_life": 100.0}, "its own posterior"),
         (rp.spec.lasso, {"penalties": [0.01]}, "chooses its coefficients from the same rows"),
-        (rp.spec.huber, {}, "a robust fit weighs each row by its loss"),
         (rp.spec.sgd, {}, "gradient fit"),
     ],
 )
 def test_robust_se_is_the_least_squares_fits(build, extra, why):
     with pytest.raises(ValueError, match=f"emit_robust_se needs a least-squares fit.*{why}"):
         build("m", targets=["y"], features=["x0"], half_life=60.0, emit_robust_se=True, **extra)
-    for ok in (rp.spec.ewridge, rp.spec.rls):
+    # huber's and quantile's are their M-estimators' sandwiches, their rows
+    # weighed by their loss.
+    for ok in (rp.spec.ewridge, rp.spec.rls, rp.spec.huber):
         ok("m", targets=["y"], features=["x0"], half_life=60.0, emit_robust_se=True)
+    rp.spec.quantile(
+        "m", targets=["y"], features=["x0"], quantile=0.5, half_life=60.0, emit_robust_se=True
+    )
 
 
 def test_robust_se_knobs_need_their_switch():
