@@ -1054,6 +1054,32 @@ mod tests {
         assert!((score - 1.75).abs() < 4.0 * 0.0075, "{score}");
     }
 
+    /// The same in three dimensions of unequal spans, where the cut's place
+    /// within its span matters too (review 584 M20-12): points `(0, 0, 0)`
+    /// and `(1, 0, 0)`, then `(3, 1, 0.5)`, spans 3, 1 and 0.5 of 4.5. A cut
+    /// on `y` or `z` (probability 1/3) isolates the third point, CoDisp 2. A
+    /// cut on `x` (2/3) isolates it where it falls in `(1, 3)` (2/3 of the
+    /// span), CoDisp 2, and else cuts off `(0, 0, 0)`, after which the third
+    /// point's sibling is `(1, 0, 0)`: CoDisp `max(1/1, 1/2) = 1`. So
+    /// `E[CoDisp] = 1/3 · 2 + 2/3 · (2/3 · 2 + 1/3 · 1) = 16/9`. A dimension
+    /// drawn uniformly reads 17/9, a cut at its span's middle 2; the
+    /// standard error at 4,000 trees is about 0.0066.
+    #[test]
+    fn the_codisp_meets_its_closed_form_in_three_unequal_spans() {
+        let c = RandomCutForestCfg {
+            n_features: 3,
+            n_trees: 4_000,
+            tree_size: 8,
+            shingle_size: 1,
+            ..cfg(1)
+        };
+        let mut f = RandomCutForest::new(c).unwrap();
+        f.step(&[0.0, 0.0, 0.0], &[], 1.0, 1.0);
+        f.step(&[1.0, 0.0, 0.0], &[], 1.0, 1.0);
+        let score = f.step(&[3.0, 1.0, 0.5], &[], 1.0, 1.0).pred[0];
+        assert!((score - 16.0 / 9.0).abs() < 4.0 * 0.0066, "{score}");
+    }
+
     /// Verify every paper invariant on every tree in the forest:
     /// 1. Strict separation at every branch (`left_q <= cut < right_q`).
     /// 2. Every live leaf is reachable via `query_leaf`.

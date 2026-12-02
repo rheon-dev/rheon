@@ -623,7 +623,10 @@ fn an_xor_target_starts_only_without_the_preprune() {
         assert!(mse > 0.9, "seed {seed}: the root's mean, mse {mse}");
         let (leaves, mse) = grow(false, seed);
         assert!(leaves >= 4, "seed {seed}: {leaves} leaves");
-        assert!(mse < 0.2, "seed {seed}: the tie-break learns the XOR, mse {mse}");
+        assert!(
+            mse < 0.2,
+            "seed {seed}: the tie-break learns the XOR, mse {mse}"
+        );
     }
 }
 

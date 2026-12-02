@@ -286,6 +286,13 @@ dev = [
     # correction, Student-t reference, custom losses and one-sided p-values.
     # MIT, pure Python, zero runtime dependencies. The floor is the version measured.
     "dieboldmariano>=1.1.0",
+    # tests/test_random_cut_forest.py: `rrcf` (Bartos et al.'s robust random
+    # cut forest, MIT), which builds the same tree distribution, the oracle
+    # the forest's mean CoDisp is held to. Its package imports
+    # `pkg_resources`, which setuptools ships before 81. The floors are the
+    # versions measured.
+    "rrcf>=0.4.4",
+    "setuptools>=70,<81",
 ]
 # The R oracles (tests/r_oracle/): R's `highfrequency` and `yuima`, the
 # reference implementations of the realized measures and the jump tests,
