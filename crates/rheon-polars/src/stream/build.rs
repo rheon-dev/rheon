@@ -22,10 +22,10 @@ pub fn draw_slot(spec: &Spec) -> u64 {
     rheon_core::FixedState::default().hash_one(spec.name.as_str())
 }
 
-/// Deterministic 64-bit Philox group coordinate for `(spec, key)`: `0` when
-/// `spec.group.is_none()` or when the spec's model does not consume a Philox
-/// stream (`bandit`, `random_cut_forest`, `half_space_trees`), otherwise
-/// `FixedState::default().hash_one(key)`.
+/// Deterministic 64-bit Philox group coordinate for `(spec, key)`:
+/// `FixedState::default().hash_one(key)` for a grouped spec whose model
+/// draws from a Philox stream (`bandit`, `random_cut_forest` and
+/// `half_space_trees`, the three that do), and `0` for any other spec.
 pub fn draw_group_hash(spec: &Spec, key: &crate::bank::GroupKey) -> u64 {
     if spec.group.is_none()
         || !matches!(

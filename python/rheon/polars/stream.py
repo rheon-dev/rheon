@@ -1680,9 +1680,14 @@ def merge(
     ``pl.concat(frames, how="diagonal").sort(clock, maintain_order=True)``,
     computed a chunk of each stream at a time. Under
     ``restart_after_step_back`` a stream that starts again sorts after every
-    row before it starts again: the rows of each stream's second day come after
-    the first day's rows of every stream, as their own day's. So every stream
-    must start again at the same places, each day in each stream.
+    row before it starts again: its ``k``-th start sorts with every stream's
+    ``k``-th. A day is read from each stream's own count of its starts, which
+    the data cannot check against the others': it is the day only where every
+    stream has rows on every day. A stream with no rows on a day starts again
+    once where the others start twice, and from then on its rows sort with
+    the others' rows of the day before, interleaved by time of day; nothing
+    is refused, since no group's merged clock steps back. Merge streams that
+    restart only where each has rows every day, or one stream at a time.
 
     **Memory.** A stream in clock order has its least row still to come at
     its head, so the least head of all the streams is the next row out. The

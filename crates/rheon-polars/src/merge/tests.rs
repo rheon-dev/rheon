@@ -386,6 +386,28 @@ fn an_input_started_again_merges_after_every_row_before_it() {
     );
 }
 
+/// Review 584, P4a-10: a count of restarts is each input's own ordinal,
+/// so an input with no rows on a day sorts its later days with the others'
+/// days before. Three days of `a` (clocks from 0 each day), `b` with rows
+/// on days 1 and 3 only: `b`'s day 3 restarts once, so it sorts with `a`'s
+/// day 2, interleaved by time of day, and nothing is refused. Pinned so the
+/// limit the docs state is the one the merge has.
+#[test]
+fn a_sparse_input_sorts_its_later_day_with_the_others_day_before() {
+    let a = f64_input(&[1.0, 5.0, 2.0, 6.0, 3.0, 7.0], 0);
+    let b = f64_input(&[4.0, 2.5], 1);
+    let mut c = cfg("t");
+    c.restart = Some(Restart::Float(1.0));
+    c.restart_text = Some("1".into());
+    let inputs = [a, b];
+    let chunks: Vec<Vec<DataFrame>> = inputs.iter().map(|d| chunked(d, &[10])).collect();
+    let mut m = merge_of(&inputs, c);
+    let out = drive(&mut m, &chunks, None, false);
+    let got: Vec<i64> = rows_of(&out).into_iter().map(|(_, x)| x).collect();
+    // `b`'s second row (its "day 3", clock 2.5) sorts in `a`'s day 2.
+    assert_eq!(got, [0, 1000, 1, 2, 1001, 3, 4, 5]);
+}
+
 #[test]
 fn a_slice_stops_at_its_last_row_and_a_resumed_run_goes_on() {
     for seed in 0..25 {

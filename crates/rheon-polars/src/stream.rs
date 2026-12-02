@@ -526,7 +526,8 @@ pub struct Persisted {
     /// switches none of them on, so no other spec's bytes move.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<Checks>,
-    /// The output row of the last row learned from (docs/PLAN.md task 34).
+    /// The output row of the last row predicted, a row of weight 0 among
+    /// them (docs/PLAN.md task 34).
     /// `None` before the first, and in files written before it existed.
     #[serde(default)]
     pub last_row: Option<LastRow>,
@@ -1463,7 +1464,8 @@ impl Stream {
             .unwrap_or(0)
     }
 
-    /// The output row of the last row this stream learned from, if any
+    /// The output row of the last row this stream predicted, if any, a row of
+    /// weight 0 among them
     /// (docs/PLAN.md task 34): what [`Stream::process_chunk`] wrote for it,
     /// kept across [`Stream::save`] and [`Stream::restore`].
     pub fn last_row(&self) -> Option<&LastRow> {

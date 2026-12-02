@@ -3061,7 +3061,9 @@ impl Bank {
     }
 
     /// The output struct as it stood on the last row each stream of a spec
-    /// learned from, per group (docs/PLAN.md task 34): the sorted group keys
+    /// predicted, per group (docs/PLAN.md task 34) -- the last row accepted,
+    /// a row of weight 0 among them, which learned nothing and carries no
+    /// `coef`: the sorted group keys
     /// and a struct column with one row for each, in that order -- the row
     /// [`Bank::fit_predict`] reported for that row, field for field,
     /// including `coef` when the row carried it. It travels with the state,
