@@ -52,6 +52,26 @@ def _reg_frame(n: int = 120, *, seed: int = 0, weighted: bool = False) -> pl.Dat
     return pl.DataFrame(cols)
 
 
+def _ssc_tied(y: np.ndarray, y_pis: np.ndarray, num_bins: int) -> float:
+    """Size-stratified coverage over strata that keep equal widths together:
+    MAPIE's equal-count cuts over the sorted widths, each moved past the run
+    of equal widths it falls in. The strata are the definition, written
+    here; MAPIE computes each stratum's coverage. Without ties at a cut this
+    is ``regression_ssc_score``, which splits a run of ties by row order."""
+    widths = y_pis[:, 1, 0] - y_pis[:, 0, 0]
+    order = np.argsort(widths, kind="stable")
+    n = len(order)
+    cuts: list[int] = []
+    for pos in np.cumsum([len(b) for b in np.array_split(np.arange(n), num_bins)])[:-1]:
+        cut = int(pos)
+        while 0 < cut < n and widths[order[cut]] == widths[order[cut - 1]]:
+            cut += 1
+        if cut < n and (not cuts or cut > cuts[-1]):
+            cuts.append(cut)
+    strata = np.split(order, cuts)
+    return min(float(mapie_reg.regression_coverage_score(y[s], y_pis[s])[0]) for s in strata)
+
+
 def _bin_frame(n: int = 140, *, seed: int = 1) -> pl.DataFrame:
     rng = np.random.default_rng(seed)
     x0 = rng.standard_normal(n)
@@ -816,9 +836,7 @@ def test_fifty_seeds_scores_match_sklearn_river_and_mapie():
         # eval interval_metrics (SSC & Winkler) vs MAPIE
         y_pis = np.stack([lo9[iv], hi9[iv]], axis=1)[:, :, None]
         ev_i = res["ev_i"].filter(pl.col("nominal_coverage") == 0.9).to_dicts()[0]
-        eval_ssc_err.append(
-            abs(ev_i["ssc"] - float(mapie_reg.regression_ssc_score(y[iv], y_pis, num_bins=3)[0]))
-        )
+        eval_ssc_err.append(abs(ev_i["ssc"] - _ssc_tied(y[iv], y_pis, 3)))
         eval_winkler_err.append(
             abs(ev_i["winkler"] - float(mapie_reg.regression_mwi_score(y[iv], y_pis, 0.9)))
         )
