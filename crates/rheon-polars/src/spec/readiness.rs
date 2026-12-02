@@ -239,19 +239,8 @@ impl Spec {
                 }
             }
         }
-        let non_gaussian =
-            matches!(self.model, ModelKind::Glm { .. }) || self.kalman_is_non_gaussian();
-        if non_gaussian {
-            let label = if matches!(self.model, ModelKind::Glm { .. }) {
-                "a glm's"
-            } else {
-                "a non-Gaussian kalman's"
-            };
-            let mean_label = if matches!(self.model, ModelKind::Glm { .. }) {
-                "a glm's"
-            } else {
-                "its"
-            };
+        if let Some(label) = self.variance_follows_mean() {
+            let mean_label = "its";
             for (on, key, what) in [
                 (
                     self.emit_specification,
@@ -264,14 +253,25 @@ impl Spec {
                     "emit_tails",
                     "Jarque-Bera's null is a normal residual",
                 ),
+                (
+                    self.emit_white,
+                    "emit_white",
+                    "White's null is a constant variance",
+                ),
+                (
+                    self.emit_arch_lm,
+                    "emit_arch_lm",
+                    "ARCH LM's null is a constant variance, and a squared residual whose \
+                     variance follows a persistent mean is correlated with the last ones",
+                ),
             ] {
                 if on {
                     no.refuse(format!(
                         "spec {name:?}: {key} tests residuals of constant variance and a \
-                         normal shape, but {label} residuals have its family's variance, \
-                         which moves with the mean, and its family's shape, so the test \
-                         rejects on every row of a stream it fits exactly: {what}. Leave \
-                         out {key}; emit_calibration and emit_breaks read {mean_label} mean."
+                         normal shape, but {label} residuals have a variance that moves with \
+                         the mean, and their own shape, so the test rejects on every row of a \
+                         stream it fits exactly: {what}. Leave out {key}; emit_calibration and \
+                         emit_breaks read {mean_label} mean."
                     ));
                 }
             }

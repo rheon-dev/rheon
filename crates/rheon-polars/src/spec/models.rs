@@ -2907,7 +2907,10 @@ impl Spec {
                     } | ModelKind::Krls(KrlsSpec {
                         window_rows: Some(_),
                         ..
-                    })
+                    }) | ModelKind::Isotonic {
+                        window_rows: Some(_),
+                        ..
+                    }
                 ) && self.clock.is_some();
                 let why = if memory.is_some() {
                     "feature_health_half_life is inf"
@@ -2989,15 +2992,21 @@ impl Spec {
         // (Brown, Durbin and Evans' test), as `half_life=inf` does on a kind
         // that decays; an infinite memory that is only the kind's nature is
         // refused, naming `breaks_half_life`, as the feature health is.
+        // "Decays nothing" here is the fit's memory: no decay the kind takes,
+        // or none written on a kind whose absent half-life is `inf`
+        // (`isotonic`, `krls`, ...), and no window either.
+        let no_decay_written =
+            self.half_life.is_none() && self.lam.is_none() && self.decays().is_ok();
         if self.emit_breaks
-            && self.decays_nothing()
+            && (self.decays_nothing() || no_decay_written)
+            && self.memory_window().is_none()
             && !self.model.predicts_no_target()
             && self.breaks_half_life.is_none()
         {
             no.refuse(format!(
                 "spec {name:?}: emit_breaks's break_wald compares a fit of the target at its \
-                 memory with one at four times that memory, but {} decays nothing, so without \
-                 breaks_half_life both read the whole stream and break_wald would be null on \
+                 memory with one at four times that memory, but {} decays nothing here and \
+                 keeps no window, so without breaks_half_life both read the whole stream and break_wald would be null on \
                  every row. Set breaks_half_life to a finite value, or to inf for the CUSUMs \
                  run once over the whole stream with break_wald null.",
                 self.model.kind_name()

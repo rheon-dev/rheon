@@ -212,6 +212,26 @@ impl Spec {
         self.emit_cooks_distance || self.emit_dfbetas
     }
 
+    /// Whose residuals `y − μ` have a variance that is a function of the
+    /// mean, so a test whose null is a constant variance or a normal shape
+    /// rejects on a stream the model fits exactly, as the label the refusal
+    /// names it by: the loss decides it, not the builder's name. `glm`, a
+    /// non-Gaussian `kalman`, a logistic fit (`ftrl`'s default,
+    /// `sgd(loss="logistic")`) and `sgd(loss="poisson")`.
+    pub fn variance_follows_mean(&self) -> Option<&'static str> {
+        match &self.model {
+            super::ModelKind::Glm { .. } => Some("a glm's"),
+            super::ModelKind::Kalman { .. } if self.kalman_is_non_gaussian() => {
+                Some("a non-Gaussian kalman's")
+            }
+            super::ModelKind::Sgd { loss, .. } if loss.as_deref() == Some("poisson") => {
+                Some("a Poisson fit's")
+            }
+            _ if self.is_logistic() => Some("a logistic fit's"),
+            _ => None,
+        }
+    }
+
     /// Whether this spec's model produces binary probabilities against a 0/1
     /// target (`ftrl` logistic, `sgd(loss="logistic")`, or `glm(family="binomial")`).
     pub fn is_logistic(&self) -> bool {
@@ -325,6 +345,21 @@ impl Spec {
                 self.emit_robust_se,
                 "emit_robust_se",
                 "se_coef_hac's lags default to twice it",
+            ),
+            (
+                self.emit_arch_lm,
+                "emit_arch_lm",
+                "it is refused above 1 row, since it reads its residuals as independent",
+            ),
+            (
+                self.emit_white,
+                "emit_white",
+                "it is refused above 1 row, since it reads its residuals as independent",
+            ),
+            (
+                self.emit_spiegelhalter,
+                "emit_spiegelhalter",
+                "it is refused above 1 row, since it reads its residuals as independent",
             ),
         ]
         .into_iter()
@@ -861,7 +896,12 @@ impl Spec {
                 window_size,
                 window_rows,
                 ..
-            }) => window_size.as_ref().map(Span::value).or_else(|| {
+            })
+            | super::ModelKind::Isotonic {
+                window_size,
+                window_rows,
+                ..
+            } => window_size.as_ref().map(Span::value).or_else(|| {
                 window_rows
                     .filter(|_| self.clock.is_none())
                     .map(|n| n as f64)

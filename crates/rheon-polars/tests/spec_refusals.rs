@@ -1867,3 +1867,128 @@ fn a_model_reading_its_newest_learned_values_refuses_every_delay() {
         );
     }
 }
+
+/// Review 584, P3-2: ARCH LM, White and Spiegelhalter read residuals as
+/// independent, which a look-ahead target's are not under a horizon of more
+/// than one row; each is refused there and taken at a horizon of 1, and
+/// `horizon_rows` is taken beside any of them alone.
+#[test]
+fn arch_lm_white_and_spiegelhalter_are_refused_under_a_horizon() {
+    for (model, key) in [
+        (r#"{"type": "ewridge"}"#, "emit_arch_lm"),
+        (r#"{"type": "ewridge"}"#, "emit_white"),
+        (r#"{"type": "ftrl"}"#, "emit_spiegelhalter"),
+    ] {
+        refused(
+            &sup(model, &format!(r#", "embargo": 5.0, "{key}": true"#)),
+            &[&format!(
+                "{key} reads its residuals as independent, but under a horizon of 5 rows"
+            )],
+        );
+        refused(
+            &sup(model, &format!(r#", "horizon_rows": 2, "{key}": true"#)),
+            &[&format!("{key} reads its residuals as independent")],
+        );
+        accepted(&sup(model, &format!(r#", "embargo": 1.0, "{key}": true"#)));
+        accepted(&sup(
+            model,
+            &format!(r#", "horizon_rows": 1, "{key}": true"#),
+        ));
+    }
+}
+
+/// Review 584, P3-3: a test whose null is a constant variance or a normal
+/// shape is refused wherever the residual's variance follows the mean,
+/// which is the loss's property and not the builder's: `glm`, a
+/// non-Gaussian `kalman`, `ftrl`'s logistic default, and `sgd`'s logistic
+/// and Poisson losses; each is taken on a squared loss.
+#[test]
+fn a_constant_variance_test_is_refused_where_the_variance_follows_the_mean() {
+    let fits = [
+        (r#"{"type": "glm"}"#, "a glm's"),
+        (
+            r#"{"type": "kalman", "family": "poisson", "q": [0.01, 0.01, 0.01]}"#,
+            "a non-Gaussian kalman's",
+        ),
+        (r#"{"type": "ftrl"}"#, "a logistic fit's"),
+        (
+            r#"{"type": "sgd", "loss": "logistic", "learning_rate": 0.01}"#,
+            "a logistic fit's",
+        ),
+        (
+            r#"{"type": "sgd", "loss": "poisson", "learning_rate": 0.01}"#,
+            "a Poisson fit's",
+        ),
+    ];
+    for key in [
+        "emit_specification",
+        "emit_tails",
+        "emit_white",
+        "emit_arch_lm",
+    ] {
+        for (model, label) in fits {
+            refused(
+                &sup(model, &format!(r#", "{key}": true"#)),
+                &[&format!(
+                    "{key} tests residuals of constant variance and a normal shape, but {label} residuals"
+                )],
+            );
+        }
+        accepted(&sup(
+            r#"{"type": "ewridge"}"#,
+            &format!(r#", "{key}": true"#),
+        ));
+        accepted(&sup(
+            r#"{"type": "ftrl", "loss": "squared"}"#,
+            &format!(r#", "{key}": true"#),
+        ));
+    }
+}
+
+/// Review 584, P3-7 and P3-8: `isotonic`'s window is the diagnostics'
+/// memory, so a windowed fit takes the feature health it was refused with
+/// a reason that said it had no window; `emit_breaks` on a kind whose
+/// absent half-life is `inf` is refused unless it has a window or
+/// `breaks_half_life`; `min_settled_frac` on `tdigest` names the kind's
+/// nature, not a `half_life` that `tdigest` refuses; and `marginal`'s
+/// `bin_refit_rows` has the refit's ceiling.
+#[test]
+fn isotonic_windows_min_settled_frac_and_bin_refit_rows_follow_one_rule() {
+    let iso = |extra: &str| {
+        format!(
+            r#"{{"name": "m", "model": {{"type": "isotonic"{extra}}}, "targets": ["y"],
+                "features": ["x0"], "emit_feature_health": true}}"#
+        )
+    };
+    accepted(&iso(r#", "window_size": 100.0"#));
+    accepted(&iso(r#", "window_rows": 100"#));
+    refused(&iso(""), &["forgets nothing"]);
+    let breaks = |extra: &str| {
+        format!(
+            r#"{{"name": "m", "model": {{"type": "isotonic"{extra}}}, "targets": ["y"],
+                "features": ["x0"], "emit_breaks": true}}"#
+        )
+    };
+    refused(
+        &breaks(""),
+        &["isotonic decays nothing here and keeps no window"],
+    );
+    accepted(&breaks(r#", "window_rows": 100"#));
+    refused(
+        r#"{"name": "m", "model": {"type": "tdigest", "quantiles": [0.25]}, "targets": ["a"],
+            "features": [], "min_settled_frac": 0.5}"#,
+        &["tdigest does not decay"],
+    );
+    let marginal = |rows: u64| {
+        format!(
+            r#"{{"name": "m", "model": {{"type": "marginal", "bins": 4, "bin_stat": "huber",
+                "bin_refit_rows": {rows}}}, "targets": ["y"], "features": ["x0"],
+                "half_life": 10.0}}"#
+        )
+    };
+    accepted(&marginal(1 << 20));
+    refused(
+        &marginal((1 << 20) + 1),
+        &["bin_refit_rows must be at most 1048576, but it is 1048577"],
+    );
+}

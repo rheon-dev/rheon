@@ -47,6 +47,9 @@ impl Spec {
                 quantile_refit_rows,
                 ..
             } => Some(("quantile_refit_rows", *quantile_refit_rows)),
+            // `marginal`'s bin refit reserves its rows the same way, three
+            // buffers of them (review 584, P3-8).
+            ModelKind::Marginal { bin_refit_rows, .. } => Some(("bin_refit_rows", *bin_refit_rows)),
             _ => None,
         };
         if let Some((key, Some(rows))) = refit_rows

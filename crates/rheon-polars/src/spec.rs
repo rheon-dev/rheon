@@ -4127,15 +4127,6 @@ impl Spec {
                     columns_counted(self.features.len())
                 ));
             }
-        } else if let ModelKind::DistFit { .. } = &self.model {
-            if !self.features.is_empty() {
-                no.refuse(format!(
-                    "spec {name:?}: dist_fit takes no features, but features lists {}: it fits \
-                     a distribution to each target on its own. Put the columns to fit in \
-                     targets, and leave out features.",
-                    columns_counted(self.features.len())
-                ));
-            }
         } else if self.features.is_empty() && !(columns_missing && self.model.is_unsupervised()) {
             columns_missing = true;
             no.refuse(format!(
@@ -4399,19 +4390,9 @@ impl Spec {
                 // Where the decay itself is refused, its own refusal speaks.
                 // Name only what the reader set, and offer decay only to a
                 // model that takes it.
-                // As `decays()` reads it: corrchange decays under scalar=True.
-                let decays_by_kind = match &self.model {
-                    ModelKind::SeqTest { .. }
-                    | ModelKind::Rcov { .. }
-                    | ModelKind::Bocpd { .. }
-                    | ModelKind::Audit { .. }
-                    | ModelKind::Garch { .. }
-                    | ModelKind::HalfSpaceTrees(_)
-                    | ModelKind::RandomCutForest(_)
-                    | ModelKind::Sarima { .. } => false,
-                    ModelKind::CorrChange { scalar, .. } => scalar.unwrap_or(false),
-                    _ => true,
-                };
+                // As `decays()` reads it, from the one list of the kinds that take no
+                // decay.
+                let decays_by_kind = !self.decays_nothing();
                 no.refuse(match (decays_by_kind, self.lam.is_some()) {
                     (true, true) => format!(
                         "spec {name:?}: min_settled_frac waits for the model to come toward its \

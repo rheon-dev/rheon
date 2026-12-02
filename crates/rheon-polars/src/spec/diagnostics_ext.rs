@@ -3,7 +3,7 @@
 //! influence). Extracted from `spec.rs` to keep every source file under the
 //! repository size cap.
 
-use super::{ModelKind, Spec};
+use super::Spec;
 
 impl Spec {
     /// Validate diagnostic flags, lag orders, model compatibility, and state
@@ -44,16 +44,6 @@ impl Spec {
         self.check_calibration_clock_hac(no);
         if predicts {
             self.check_residual_assumptions(no);
-            if matches!(self.model, ModelKind::Glm { .. }) && self.emit_white {
-                no.refuse(format!(
-                    "spec {name:?}: emit_white tests residuals of constant variance and a \
-                     normal shape, but a glm's residuals have its family's variance, \
-                     which moves with the mean, and its family's shape, so the test \
-                     rejects on every row of a stream it fits exactly: White's null is a \
-                     constant variance. Leave out emit_white; emit_calibration and \
-                     emit_breaks read a glm's mean."
-                ));
-            }
         }
         if self.ljung_box_lags.is_some() && !self.emit_specification {
             no.refuse(needs("ljung_box_lags", "emit_specification"));
@@ -118,7 +108,7 @@ impl Spec {
         if self.white_interaction_terms.is_some() && !self.emit_white {
             no.refuse(needs("white_interaction_terms", "emit_white"));
         }
-        if self.emit_white && predicts && !matches!(self.model, ModelKind::Glm { .. }) {
+        if self.emit_white && predicts && self.variance_follows_mean().is_none() {
             let k = self.k();
             if k == 0 {
                 no.refuse(format!(
@@ -158,9 +148,36 @@ impl Spec {
         if self.horizon_rows.is_some() && self.horizon_readers().is_empty() {
             no.refuse(format!(
                 "spec {name:?}: horizon_rows applies only when emit_calibration, emit_breaks, \
-                 emit_specification or emit_robust_se is on, but none is. Turn on the \
-                 diagnostic that should read it, or leave out horizon_rows."
+                 emit_specification, emit_robust_se, emit_arch_lm, emit_white or \
+                 emit_spiegelhalter is on, but none is. Turn on the diagnostic that should \
+                 read it, or leave out horizon_rows."
             ));
+        }
+        // ARCH LM, White and Spiegelhalter read their residuals as
+        // independent: under a horizon of `h` rows the residuals of a
+        // look-ahead target share `h − 1` shocks, the statistic's null
+        // variance is the long-run variance of its terms, and the test
+        // rejects an exact fit on most streams (at `h = 5`, statsmodels'
+        // `het_arch` on every one of 300, `het_white` on 40%, and
+        // Spiegelhalter's `|z| > 1.96` on 26%). No long-run form of the
+        // three is built, so each is refused under a horizon above 1 row.
+        if predicts && self.horizon() > 1 {
+            for (on, key) in [
+                (self.emit_arch_lm, "emit_arch_lm"),
+                (self.emit_white, "emit_white"),
+                (self.emit_spiegelhalter, "emit_spiegelhalter"),
+            ] {
+                if on {
+                    no.refuse(format!(
+                        "spec {name:?}: {key} reads its residuals as independent, but under a \
+                         horizon of {} rows a look-ahead target's residuals share the shocks of \
+                         the rows between, so the test rejects a fit that is exact on most \
+                         streams. Leave out {key}, or give horizon_rows=1 where the target \
+                         does not look ahead.",
+                        self.horizon()
+                    ));
+                }
+            }
         }
         if let Some(h) = self.horizon_rows.filter(|h| *h > rheon_core::MAX_LAG / 2) {
             no.refuse(format!(
