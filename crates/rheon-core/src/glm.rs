@@ -1365,7 +1365,7 @@ impl Glm {
         Some(SecondOrder {
             w: weight,
             mu2,
-            rho: self.decay_share(j, lam),
+            rho: self.decay_share(j, lam, weight),
         })
     }
 
@@ -1373,11 +1373,14 @@ impl Glm {
     /// of `(G + P)⁻¹` that is the fit's variance under decay, a row's
     /// weight in `G` being its decay and in the variance its decay squared
     /// (the module docs, *The second-order term*). 1 where no row has
-    /// carried the target, and 1 to the bit without decay, where `d` and
-    /// `w_target` are the same sums.
-    fn decay_share(&self, j: usize, lam: f64) -> f64 {
+    /// carried the target, or where the history's weight is lost against
+    /// the row's (`λ w_target + w = w`): a history the decay has all but
+    /// forgotten is read as the one it underflows to, not by `d`, whose
+    /// squared decay reaches 0 first and read `ρ = 0` there. 1 to the bit
+    /// without decay, where `d` and `w_target` are the same sums.
+    fn decay_share(&self, j: usize, lam: f64, weight: f64) -> f64 {
         let w = self.w_target[j];
-        if w > 0.0 {
+        if w > 0.0 && lam * w + weight != weight {
             lam * self.w_target_d2[j] / w
         } else {
             1.0

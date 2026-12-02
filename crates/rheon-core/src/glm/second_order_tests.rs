@@ -239,7 +239,7 @@ fn rho_is_one_without_decay_and_the_variances_share_under_it() {
         for (i, (x, y)) in stream(GlmFamily::Poisson, 200, 3).iter().enumerate() {
             let w = (i % 5) as f64 * 0.5;
             let carried = i % 5 != 3;
-            let rho = m.decay_share(0, lam);
+            let rho = m.decay_share(0, lam, w);
             if half.is_infinite() {
                 assert_eq!(rho.to_bits(), 1.0_f64.to_bits(), "row {i}");
             } else if sw > 0.0 {
