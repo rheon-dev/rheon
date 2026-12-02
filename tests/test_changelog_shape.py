@@ -91,7 +91,12 @@ def test_every_sections_release_notes_fit_what_github_publishes():
 def test_a_section_past_the_limit_publishes_its_digest():
     notes = _release_notes()
     entry = "- **`m` moves a field** because " + "x" * 1_000 + ".\n"
-    big = "## [9.9.9] — 2099-01-01\n### Fixed\n\n" + entry * 130 + "## [9.9.8] — x\n### Added\n\n" + entry
+    big = (
+        "## [9.9.9] — 2099-01-01\n### Fixed\n\n"
+        + entry * 130
+        + "## [9.9.8] — x\n### Added\n\n"
+        + entry
+    )
     out = notes.notes(big, "9.9.9", "o/r")
     assert len(out) <= notes.LIMIT and out.count("- **`m` moves a field**") == 130
     assert "https://github.com/o/r/blob/v9.9.9/CHANGELOG.md" in out and "### Fixed" in out

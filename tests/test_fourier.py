@@ -7,8 +7,10 @@ same rational that statsmodels' ``Fourier(n, 1).in_sample`` divides at row
 to that lookup to 0 ulps (the study's §3.1 cases, its §3.5 for why the
 reduction). ``calendar_fourier`` is statsmodels' ``CalendarFourier`` to the
 bit, on ns and us indexes, at the instants around every month's start
-(§3.3). Both are statsmodels' public ``in_sample``; the sines compare to
-the bit because numpy's ``sin`` and Rust's are the platform's libm here.
+(§3.3). Both are statsmodels' public ``in_sample``. The phase's own sines
+are held to Python's ``math.sin``, the C library's on every platform and
+the one Rust's ``f64::sin`` calls, not numpy's, which picks its float64
+loop by the CPU.
 
 Review 584: a ``Date`` clock is read as its midnight (P6-3), the builders
 take Polars' and ``ewm_profile``'s words (``every``, ``harmonics``) and a
@@ -19,6 +21,7 @@ as an integer (P6-8, P6-11).
 from __future__ import annotations
 
 import datetime as dt
+import math
 
 import numpy as np
 import pandas as pd
@@ -186,7 +189,10 @@ def test_the_phase_is_the_correctly_rounded_quotient():
     frame = pl.DataFrame({"t": pl.Series(r).cast(pl.Datetime("ns"))})
     mine = frame.select(fourier("t", period="1d", harmonics=1)).to_numpy()
     x = quotient * (2 * np.pi)
-    assert _bits_differ(mine, np.c_[np.sin(x), np.cos(x)]) == 0
+    # Python's math.sin is the C library's sin on every platform, the one
+    # Rust's f64::sin calls; numpy picks its own float64 loop by the CPU.
+    libm = np.array([[math.sin(v), math.cos(v)] for v in x])
+    assert _bits_differ(mine, libm) == 0
 
 
 @pytest.mark.parametrize("engine", ["in-memory", "streaming"])

@@ -314,14 +314,26 @@ class TestTheWorkflow:
         assert resized == {("true", "false"), ("true", "true")}, resized
 
     def test_the_sde_tests_cover_every_module_running_products_or_the_oracle(self):
+        """A module is needed when its own code runs faer, `pulp` or the CPU
+        dispatch, compares with the oracle, or calls into a module whose own
+        code runs them: `lincon` factors through `solve::SpdFactor` without
+        naming faer, and its tests reach the same kernels (review X5-17)."""
         src = REPO / "crates/rheon-core/src"
-        needed = set()
+        texts: dict[str, str] = {}
         for path in src.rglob("*.rs"):
-            text = path.read_text(encoding="utf-8")
             top = path.relative_to(src).parts[0].removesuffix(".rs")
-            pattern = r"\bfaer\b|crate::oracle|\boracle::|\bpulp\b|is_x86_feature_detected"
-            if top != "lib" and re.search(pattern, text):
-                needed.add(f"{top}::")
+            if top != "lib":
+                texts[top] = texts.get(top, "") + path.read_text(encoding="utf-8")
+        kernels = r"\bfaer\b|\bpulp\b|is_x86_feature_detected"
+        runs = {t for t, x in texts.items() if re.search(kernels, x)}
+        oracle = r"crate::oracle|\boracle::"
+        calls = r"crate::(?:" + "|".join(sorted(runs)) + r")::"
+        needed = {
+            f"{t}::"
+            for t, x in texts.items()
+            if t in runs or re.search(oracle, x) or re.search(calls, x)
+        }
+        assert {"lincon::", "spec_ext::"} <= needed, sorted(needed)
         expected = {"gramfit::", "solve::", "pieces::", "ewcov::", "ewdiag::", "huber_refit::"}
         assert expected <= needed, needed
         listed = set(shlex.split(WF["jobs"]["sde"]["env"]["SDE_TESTS"]))
