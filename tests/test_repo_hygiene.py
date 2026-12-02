@@ -8,6 +8,7 @@ accident and invisible once broken: 136 files of `cargo mutants` output were
 tracked for several commits, swept in by a `git add -A`, and nothing complained.
 """
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -88,10 +89,13 @@ MAX_SOURCE_BYTES = 260_000
 #: inversion and the review batches). Raised to 870 KB on 2026-11-25: it
 #: reached 850 KB with wave W14-15's budget raises. Raised to 920 KB on
 #: 2026-11-27: CHANGELOG.md reached 867 KB ahead of the Wave 5 and Wave 6
-#: Stage 1d feature additions. Raised to 930 KB on 2026-12-01: it reached
-#: 922 KB with review 584's batch B1 (the linear models' fixes); the
-#: CHANGELOG fixer's exemption and content check (X5-2) replaces the cap.
-MAX_DOC_BYTES = 930_000
+#: Stage 1d feature additions. On 2026-12-02 (review 584, X5-2) the
+#: CHANGELOG left the cap: its size is its history, as a lockfile's is, and
+#: both ratchets cite it verbatim (`budgets.py raises`, `oracles.py
+#: raises`), so a cap on it squeezed the entries they rely on. What a data
+#: file renamed `.md` would hide is a long hex or base64 run or a numeric
+#: table, which `test_no_markdown_file_holds_data` finds at any size.
+MAX_DOC_BYTES = 920_000
 
 #: Lockfiles are generated but must be tracked, and grow with every wheel a
 #: dependency publishes (mypy alone added 65 KB); their size says nothing
@@ -103,6 +107,17 @@ LOCKFILES = {"uv.lock", "Cargo.lock"}
 #: for every oracle group and case; it reached the source cap at 248,910
 #: bytes with 61 groups (2026-11-04). Its size says nothing about data.
 GENERATED = LOCKFILES | {"oracles.toml"}
+
+#: Prose whose size is its history (review 584, X5-2): held by its content
+#: (`test_no_markdown_file_holds_data`), not its bytes.
+HISTORY = {"CHANGELOG.md"}
+
+#: A data run in prose: this many characters of hex or base64's alphabet
+#: with no space, or this many lines in a row that are mostly digits. The
+#: longest such run in the tracked docs on 2026-12-02 was no hex run at all
+#: and 14 lines of a numeric table (docs/records/CONFORMAL-STEP.md).
+MAX_ENCODED_RUN = 200
+MAX_NUMERIC_LINES = 50
 
 
 def _tracked() -> list[Path]:
@@ -168,12 +183,52 @@ def test_no_tracked_file_is_data_sized(tracked):
     big = []
     for p in tracked:
         f = REPO / p
-        if p.name in GENERATED:
+        if p.name in GENERATED or str(p) in HISTORY:
             continue
         cap = MAX_DOC_BYTES if p.suffix == ".md" else MAX_SOURCE_BYTES
         if f.is_file() and f.stat().st_size > cap:
             big.append((str(p), f.stat().st_size))
     assert not big, f"suspiciously large tracked files (data in disguise?): {big}"
+
+
+def _data_runs(text: str) -> list[str]:
+    """Where `text` holds an encoded blob or a numeric table: each long run
+    of hex or base64's alphabet, and each run of more than
+    `MAX_NUMERIC_LINES` lines that are mostly digits."""
+    found = [
+        f"line {i}: {m.group()[:40]}..."
+        for i, line in enumerate(text.splitlines(), 1)
+        for m in re.finditer(rf"[0-9A-Za-z+/=]{{{MAX_ENCODED_RUN},}}", line)
+    ]
+    run = 0
+    for i, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        run = run + 1 if s and sum(c.isdigit() for c in s) > len(s) / 2 else 0
+        if run == MAX_NUMERIC_LINES + 1:
+            found.append(f"lines {i - MAX_NUMERIC_LINES}-{i}: mostly digits")
+    return found
+
+
+def test_no_markdown_file_holds_data(tracked):
+    """The size cap's job for prose, done by content (review 584, X5-2): a
+    hex or base64 blob or a numeric table in a `.md` file is data whatever
+    the file's size, and the CHANGELOG, exempt from the cap, is held here."""
+    offenders = {
+        str(p): runs
+        for p in tracked
+        if p.suffix == ".md"
+        and (REPO / p).is_file()
+        and (runs := _data_runs((REPO / p).read_text(encoding="utf-8")))
+    }
+    assert not offenders, f"data in a markdown file: {offenders}"
+
+
+def test_the_content_check_finds_data():
+    """`_data_runs` finds a hex blob and a numeric table, and passes prose."""
+    assert _data_runs("ab12" * 60)
+    assert _data_runs("\n".join(f"{i}, {i * 3.5}" for i in range(60)))
+    assert not _data_runs("plain prose, with 12 numbers and a sha 3d174eac1.\n" * 100)
+    assert not _data_runs("\n".join(f"{i}, {i * 3.5}" for i in range(MAX_NUMERIC_LINES)))
 
 
 def test_the_cache_directory_is_ignored():
