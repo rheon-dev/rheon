@@ -572,7 +572,8 @@ def test_zero_weight_invariance_and_cap_save_resume(tmp_path) -> None:
         max_state_bytes=6000,
     )
     whole = rp.ModelBank([spec]).fit_predict(df)["m"]
-    assert whole.struct.field("withheld_reason").drop_nulls().to_list() == []
+    # Row 0, before any row is learned, the tree's warm-up: its one null.
+    assert whole.struct.field("withheld_reason").drop_nulls().to_list() == ["below_warm_rows"]
     assert whole.struct.field("pred_y").null_count() == 1  # only row 0 before any target
 
     # Save/resume across recheck boundary is bit-identical.

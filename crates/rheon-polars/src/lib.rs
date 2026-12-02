@@ -130,6 +130,7 @@ pub use spec::{
 };
 pub use stream::{
     AnyModel, ChunkOut, LastRow, Stream, StreamState, build_models, combo_labels, marginal_shards,
+    withheld_reasons,
 };
 pub use summary::{ColumnStats, DataSummary, Role};
 pub use targets::{TargetDef, Targets};

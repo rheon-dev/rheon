@@ -794,7 +794,7 @@ class TestEdgeCases:
             "f64",
             "f64",
             "f64",
-            "enum",
+            "cat",
             "list[f64]",
         ]
         assert idx["target"].to_list()[:4] == ["y"] * 4

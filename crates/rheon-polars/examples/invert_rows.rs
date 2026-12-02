@@ -54,7 +54,11 @@ fn main() {
         let values: Vec<Value> = match field.dtype() {
             DataType::Float64 => field.f64().unwrap().iter().map(|v| json!(v)).collect(),
             DataType::UInt32 => field.u32().unwrap().iter().map(|v| json!(v)).collect(),
-            _ => field.str().unwrap().iter().map(|v| json!(v)).collect(),
+            // The reason, a `Categorical`, by its names.
+            _ => {
+                let names = field.cast(&DataType::String).unwrap();
+                names.str().unwrap().iter().map(|v| json!(v)).collect()
+            }
         };
         result.insert(name.to_string(), Value::Array(values));
     }

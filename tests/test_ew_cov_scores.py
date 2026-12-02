@@ -654,7 +654,7 @@ class TestFields:
         assert rows["pc0_loading_x1"]["columns"] == ["x1"]
         assert rows["pc0_score"]["kind"] == "pc_score"
         assert rows["pc0_score"]["columns"] == ["x0", "x1", "x2"]
-        assert set(idx["dtype"].to_list()) == {"f64", "enum"}
+        assert set(idx["dtype"].to_list()) == {"f64", "cat"}
 
     def test_absent_by_default(self):
         assert rp.spec.output_fields(spec(2, stats=["mean"], precision_prior=None)) == [
