@@ -1873,6 +1873,7 @@ class LazyFrameRheonNamespace:
         chunk_size: int | None = None,
         load_state: State | bytes | None = None,
         save_state: State | None = None,
+        max_total_bytes: float | None = None,
         **named: pl.Expr,
     ) -> pl.LazyFrame:
         """Add one column per window operator's expression to a query's rows, as the query runs.
@@ -1939,6 +1940,7 @@ class LazyFrameRheonNamespace:
             chunk_size=chunk_size,
             load_state=load_state,
             save_state=save_state,
+            max_total_bytes=max_total_bytes,
             **named,
         )
 
@@ -2211,6 +2213,7 @@ class DataFrameRheonNamespace:
         chunk_size: int | None = None,
         load_state: State | bytes | None = None,
         save_state: State | None = None,
+        max_total_bytes: float | None = None,
         **named: pl.Expr,
     ) -> pl.DataFrame:
         """Add one column per window operator's expression to a frame's rows.
@@ -2270,6 +2273,7 @@ class DataFrameRheonNamespace:
             chunk_size=chunk_size,
             load_state=load_state,
             save_state=save_state,
+            max_total_bytes=max_total_bytes,
             **named,
         )
 
