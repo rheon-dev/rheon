@@ -125,6 +125,13 @@ model that only the new build has is listed as an addition and passes.
   read from the merged bucket, or whose tail takes in its weight, is null
   as `level_collapsed` (code 17). A clock window's rows past the cap are
   still refused.
+- **2.0.0's count-held settings are held to the group's bytes** (PLAN 584
+  X3-3): `ew_cov`'s and `marginal`'s `lags`, `rcov`'s rings and strides,
+  `horizon_rows`, `ljung_box_lags`, `resid_autocorr_lag`, a ridge grid's
+  and feature sets' systems, `lasso`'s `penalties` and `micro`'s
+  `max_clusters`: past 256 KiB (and their default's bytes) a notice says
+  so where no `max_state_bytes` is given; where one is, a setting past it
+  is refused. Moves: nothing.
 
 - **`kalman`'s noise estimate is the model's noise, and a weight is a
   precision at the stream's own scale** (PLAN 584 M1-2, M1-4): `σ²` is the

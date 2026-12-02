@@ -2659,6 +2659,7 @@ impl Bank {
                     .chain(s.lag_cap_notices())
                     .chain(s.robust_se_cap_notices())
                     .chain(s.bin_warm_notices())
+                    .chain(s.count_cap_notices())
                     .map(move |n| format!("spec {:?}: {n}", s.name))
             })
             .collect();

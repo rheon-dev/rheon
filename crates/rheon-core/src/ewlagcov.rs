@@ -105,6 +105,21 @@ pub struct EwLagCov {
 }
 
 impl EwLagCov {
+    /// The bytes [`Self::new`] sets aside for `k` columns at `lags`, before
+    /// the first row: the ring of `max(lags)` rows of `k` (a vector each)
+    /// and `L k^2` sums. Saturating, so a list past any count reads as
+    /// past any cap (review 584, X3-3).
+    pub fn state_bytes(k: usize, lags: &[usize]) -> u64 {
+        let max = lags.iter().copied().max().unwrap_or(0) as u64;
+        let k = k as u64;
+        max.saturating_mul(k.saturating_mul(8).saturating_add(24))
+            .saturating_add(
+                (lags.len() as u64)
+                    .saturating_mul(k.saturating_mul(k))
+                    .saturating_mul(8),
+            )
+    }
+
     /// `Err` naming the problem: an empty list, a zero lag, a list that is
     /// not strictly increasing (the order is the output order, so it is not
     /// sorted in silence), or a lag past [`MAX_LAG`].

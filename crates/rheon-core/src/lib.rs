@@ -335,6 +335,7 @@ pub use marginal::{
     ShardRunner, Shards, run_in_order,
 };
 pub(crate) use marglag::{LagMoments, MarginalLags, PairMix, TargetLag};
+pub use marglag::marginal_lag_bytes;
 pub use model::{
     CoefVariance, DAMAGED, Extra, INPUT_BOUND, ModelState, OnlineModel, Reason, State, StateError,
     Step, all_usable, check_schema, usable,

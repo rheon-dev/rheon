@@ -18,6 +18,7 @@ fn is_true(v: &bool) -> bool {
 
 mod checks;
 mod conformal;
+mod count_caps;
 pub use conformal::*;
 pub(crate) mod diagnostics;
 mod diagnostics_ext;

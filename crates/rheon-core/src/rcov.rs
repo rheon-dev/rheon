@@ -432,6 +432,31 @@ fn count_text(x: f64) -> String {
 }
 
 impl RcovCfg {
+    /// The bytes [`Rcov::new`] sets aside before the first row for the
+    /// sizes a caller sets: the jitter's two rings, the kernel's ring and
+    /// its lagged products, the pre-averaging ring, and the two strided
+    /// sums (`3 k + 1` numbers an offset each). Saturating; a size past
+    /// [`MAX_RING`] is refused by [`Self::validate`] (review 584, X3-3).
+    pub fn settings_bytes(&self) -> u64 {
+        let k = self.n_features as u64;
+        let row = k.saturating_mul(8).saturating_add(24);
+        let ring = self.ring_for().unwrap_or(0) as u64;
+        let kn = self.window_for().unwrap_or(0) as u64;
+        let strided = |s: usize| (s as u64).saturating_mul(k.saturating_mul(24).saturating_add(8));
+        (self.jitter as u64)
+            .saturating_mul(2)
+            .saturating_mul(row)
+            .saturating_add(ring.saturating_mul(row))
+            .saturating_add(
+                ring.saturating_add(1)
+                    .saturating_mul(k.saturating_mul(k))
+                    .saturating_mul(8),
+            )
+            .saturating_add(kn.saturating_add(1).saturating_mul(row))
+            .saturating_add(strided(self.noise_stride))
+            .saturating_add(strided(self.iv_stride))
+    }
+
     /// The pre-averaging window this configuration fixes before the block
     /// starts: `preavg_rows`, or the one `theta` and `block_rows` give,
     /// at least 2 under `psd` and 3 without it. `None` without either, and

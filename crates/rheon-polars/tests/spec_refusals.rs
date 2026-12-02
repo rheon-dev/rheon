@@ -2036,3 +2036,63 @@ fn spelling_out_the_default_robust_se_type_turns_no_cap_on() {
         &["emit_robust_se holds 266256 bytes in each group, past max_state_bytes of 262144"],
     );
 }
+
+/// Review 584, X3-3: a setting rheon 2.0.0 held to a count sizes a group's
+/// state before its first row, so its bytes are held to the group's cap: a
+/// notice where the spec gives no `max_state_bytes` (a 2.0.0 spec keeps
+/// building), a refusal where it gives one. Both sides of each: `lags` of
+/// 100,000 rows over two features hold 4 MB, of 1,000 rows 40 KB.
+#[test]
+fn a_count_held_setting_is_said_at_the_default_and_refused_past_a_cap_given() {
+    let ew = |lag: usize, extra: &str| {
+        unsup(
+            &format!(r#"{{"type": "ew_cov", "lags": [{lag}]}}"#),
+            &format!(r#", "half_life": 10.0{extra}"#),
+        )
+    };
+    let notices = |json: &str| {
+        let mut s: Spec = serde_json::from_str(json).unwrap();
+        s.check().unwrap();
+        s.count_cap_notices()
+    };
+    accepted(&ew(100_000, ""));
+    let said = notices(&ew(100_000, ""));
+    assert!(
+        said.len() == 1 && said[0].starts_with("lags sizes 4000032 bytes"),
+        "{said:?}"
+    );
+    assert!(notices(&ew(1_000, "")).is_empty());
+    // `ew_cov` takes no cap; a regression's diagnostics do (`ewridge`'s
+    // under `emit_robust_se`): `resid_autocorr_lag` of
+    // 100,000 keeps 800 KB a slot, of 1,000 eight.
+    let ac = |lag: usize, extra: &str| {
+        sup(
+            r#"{"type": "ewridge"}"#,
+            &format!(
+                r#", "emit_autocorr": true, "emit_robust_se": true, "resid_autocorr_lag": {lag}{extra}"#
+            ),
+        )
+    };
+    assert!(notices(&ac(100_000, ""))[0].starts_with("resid_autocorr_lag sizes 800008 bytes"));
+    assert!(notices(&ac(1_000, "")).is_empty());
+    refused(
+        &ac(100_000, r#", "max_state_bytes": 262144"#),
+        &[
+            "resid_autocorr_lag sizes 800008 bytes of each group's state",
+            "past max_state_bytes of 262144",
+        ],
+    );
+    accepted(&ac(1_000, r#", "max_state_bytes": 262144"#));
+    accepted(&ac(100_000, r#", "max_state_bytes": 1048576"#));
+    assert!(notices(&ac(100_000, r#", "max_state_bytes": 1048576"#)).is_empty());
+    // `micro`'s clusters: 20,000 of two features hold 2.6 MB; its default
+    // 200 is never said.
+    let micro = |c: usize| {
+        unsup(
+            &format!(r#"{{"type": "micro", "eps": 1.0, "max_clusters": {c}}}"#),
+            r#", "half_life": 10.0"#,
+        )
+    };
+    assert_eq!(notices(&micro(20_000)).len(), 1);
+    assert!(notices(&micro(200)).is_empty());
+}

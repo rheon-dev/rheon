@@ -559,6 +559,24 @@ pub(crate) fn check_lags(lags: &[usize], cross_lags: Option<&[usize]>) -> Result
     no.finish()
 }
 
+/// The bytes [`MarginalLags::with_origin`] sets aside for `p` features and `t`
+/// targets at `lags` (and `cross_lags`, else the same list), before the
+/// first row: the two rings of `max(lags)` rows and the lagged sums, as
+/// if each target kept its own feature moments. Saturating (review 584,
+/// X3-3).
+pub fn marginal_lag_bytes(p: usize, t: usize, lags: &[usize], cross_lags: Option<&[usize]>) -> u64 {
+    let max = lags.iter().copied().max().unwrap_or(0) as u64;
+    let (p, t) = (p as u64, t as u64);
+    let l = lags.len() as u64;
+    let n_cross = cross_lags.map_or(l, |c| c.len() as u64);
+    let ring = max.saturating_mul(p.saturating_add(t).saturating_mul(8).saturating_add(48));
+    let sums = l
+        .saturating_mul(t.saturating_add(p.saturating_mul(t)))
+        .saturating_add(n_cross.saturating_mul(2).saturating_mul(p.saturating_mul(t)))
+        .saturating_mul(8);
+    ring.saturating_add(sums)
+}
+
 impl MarginalLags {
     /// `cross_lags` is `None` for a cross moment at every lag, or the lags
     /// to keep them at: strictly increasing, each one of `lags`, and empty

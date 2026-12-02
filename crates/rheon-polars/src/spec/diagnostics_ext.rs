@@ -59,6 +59,7 @@ impl Spec {
         self.check_robust_se(no, predicts);
         self.check_max_state_bytes(no);
         self.check_group_parts(no);
+        self.check_count_caps(no);
         self.check_calibration_clock_hac(no);
         if predicts {
             self.check_residual_assumptions(no);
