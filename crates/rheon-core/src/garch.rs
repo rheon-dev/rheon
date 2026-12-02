@@ -760,14 +760,20 @@ impl Garch {
             0
         };
         let fixed = 8 * (2 * k + q + m + n * (n + 1) / 2 + 9 + bins) as u64;
-        fixed + ((16 + 8 * q as u64) * rows as u64).max(8 * cfg.truncation() as u64)
+        // Saturating (review 584, X3-4): a row count or a ring whose bytes
+        // pass `u64` is past every cap, where a wrap read it as a few bytes.
+        let buffer = (16 + 8 * q as u64).saturating_mul(rows as u64);
+        let ring = (cfg.truncation() as u64).saturating_mul(8);
+        fixed.saturating_add(buffer.max(ring))
     }
 
     /// The bytes a model of `cfg` holds with `rows` buffered for each
     /// target's start: [`Self::series_bytes`] for each target, and 16 of
     /// its own.
     pub fn state_bytes(cfg: &GarchCfg, rows: usize) -> u64 {
-        cfg.n_targets as u64 * Self::series_bytes(cfg, rows) + 16
+        (cfg.n_targets as u64)
+            .saturating_mul(Self::series_bytes(cfg, rows))
+            .saturating_add(16)
     }
 
     /// The run-time check of a start of a clock span's rows, over this

@@ -158,11 +158,16 @@ impl IsotonicCfg {
     /// The bytes the settings fix: the header, a target's own, and a row
     /// window at its fullest.
     pub fn fixed_bytes(&self) -> u64 {
-        std::mem::size_of::<Isotonic>() as u64
-            + self.n_targets as u64 * std::mem::size_of::<Target>() as u64
-            + self
-                .window_rows
-                .map_or(0, |n| n as u64 * self.held_row_bytes())
+        // Saturating: a row count whose bytes pass `u64` is past every cap
+        // (review 584, X3-4), where a wrap read it as a few bytes.
+        (std::mem::size_of::<Isotonic>() as u64)
+            .saturating_add(
+                (self.n_targets as u64).saturating_mul(std::mem::size_of::<Target>() as u64),
+            )
+            .saturating_add(
+                self.window_rows
+                    .map_or(0, |n| (n as u64).saturating_mul(self.held_row_bytes())),
+            )
     }
 
     pub fn validate(&self) -> Result<(), String> {

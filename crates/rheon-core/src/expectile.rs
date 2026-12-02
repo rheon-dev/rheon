@@ -346,11 +346,17 @@ impl ExpectileCfg {
     /// ([`Expectile::clock_state_bytes`]).
     pub fn fixed_bytes(&self) -> u64 {
         let (k, m) = (self.n_features, self.n_targets);
+        // Saturating (review 584, X3-4): `window_rows = 737869762948382065`
+        // wrapped to 9 bytes a row and built.
         Expectile::sums_bytes(k, m, self.fit_intercept, self.windowed())
-            + 8 * m as u64 * u64::from(self.refit_rows) * (k as u64 + 2)
-            + self
-                .window_rows
-                .map_or(0, |n| n as u64 * Expectile::window_row_bytes(k, m, false))
+            .saturating_add(
+                (8 * m as u64)
+                    .saturating_mul(u64::from(self.refit_rows))
+                    .saturating_mul(k as u64 + 2),
+            )
+            .saturating_add(self.window_rows.map_or(0, |n| {
+                (n as u64).saturating_mul(Expectile::window_row_bytes(k, m, false))
+            }))
     }
 
     pub fn validate(&self) -> Result<(), String> {

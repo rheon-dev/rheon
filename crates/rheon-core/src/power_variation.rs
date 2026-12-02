@@ -519,10 +519,16 @@ impl PowerVariation {
     /// [`Plan::series_bytes`] and, with a window holding `rows` rows, its
     /// fixed `32` and [`Self::window_row_bytes`] a row.
     fn state_bytes(plan: &Plan, n_targets: usize, rows: Option<usize>, clocked: bool) -> u64 {
-        8 + plan.series_bytes() * n_targets as u64
-            + rows.map_or(0, |r| {
-                32 + r as u64 * Self::window_row_bytes(plan, n_targets, clocked)
-            })
+        // Saturating (review 584, X3-4): a row count whose bytes pass `u64`
+        // is past every cap, where a wrap read it as a few bytes.
+        plan.series_bytes()
+            .saturating_mul(n_targets as u64)
+            .saturating_add(8)
+            .saturating_add(rows.map_or(0, |r| {
+                (r as u64)
+                    .saturating_mul(Self::window_row_bytes(plan, n_targets, clocked))
+                    .saturating_add(32)
+            }))
     }
 
     /// The bytes the state holds now, a window's rows as they are.

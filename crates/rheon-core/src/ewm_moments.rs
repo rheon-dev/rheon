@@ -581,7 +581,9 @@ impl EwmMomentsCfg {
         }
         if let Some(w) = self.window_rows {
             let w = w as u64;
-            n += w * (2 + d.legs.len() as u64);
+            // Saturating (review 584, X3-4): a window past `u64`'s bytes is
+            // past every cap, where a wrap read it as a few bytes.
+            n = n.saturating_add(w.saturating_mul(2 + d.legs.len() as u64));
             working = self.working(sums, w);
         } else if self.window_clock.is_some() {
             // An empty ring's: its rows are the data's, counted as they go in.
@@ -596,14 +598,14 @@ impl EwmMomentsCfg {
     /// the part a read forms.
     fn working(&self, sums: u64, rows: u64) -> u64 {
         let b = self.block_rows();
-        (rows / b + b + 2) * (sums + 2)
+        (rows / b + b + 2).saturating_mul(sums + 2)
     }
 
     /// The state's bytes before the first row: what the settings fix.
     pub fn state_bytes(&self) -> u64 {
         let d = self.derive();
         let (n, working) = self.fixed_numbers(&d);
-        8 * (n + working)
+        n.saturating_add(working).saturating_mul(8)
     }
 
     /// The column count the terms read: one past the highest column.

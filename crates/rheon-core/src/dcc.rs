@@ -307,16 +307,21 @@ impl DccCfg {
         } else {
             self.warm_rows as u64
         };
+        // Saturating (review 584, X3-4): a row count whose bytes pass
+        // `u64` is past every cap, where a wrap read it as a few bytes.
+        let buffer = stage_rows.saturating_mul(self.row_bytes());
         match self.margin_cfg() {
-            None => fixed + stage_rows * self.row_bytes(),
+            None => fixed.saturating_add(buffer),
             Some(m) => {
                 let m_rows = if m.warm_span.is_some() {
                     0
                 } else {
                     m.warm_rows
                 };
-                let first = Garch::state_bytes(&m, m_rows) + fixed;
-                let second = Garch::state_bytes(&m, 0) + fixed + stage_rows * self.row_bytes();
+                let first = Garch::state_bytes(&m, m_rows).saturating_add(fixed);
+                let second = Garch::state_bytes(&m, 0)
+                    .saturating_add(fixed)
+                    .saturating_add(buffer);
                 first.max(second)
             }
         }

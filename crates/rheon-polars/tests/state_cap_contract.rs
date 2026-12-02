@@ -566,3 +566,59 @@ fn a_group_s_parts_share_its_cap() {
     ks.half_life = serde_json::from_str("10.0").unwrap();
     assert!(ks.check().is_ok());
 }
+
+/// A byte check that wraps (review 584, X3-4): settings whose bytes pass
+/// `u64` once multiplied out were taken as a few bytes, and the state then
+/// grew with no check, or the build asked for a vector of 2^62 and panicked.
+/// Each is refused at the call, by name, and none panics.
+#[test]
+fn a_setting_past_the_byte_range_is_refused_not_wrapped() {
+    let cases = [
+        (
+            r#"{"type": "isotonic", "window_rows": 288230376151711744}"#,
+            r#"["x0"]"#,
+        ),
+        (
+            r#"{"type": "realized", "window_rows": 2305843009213693952}"#,
+            "[]",
+        ),
+        (
+            r#"{"type": "power_variation", "terms": [{"name": "rv", "powers": [2.0]}],
+                "window_rows": 1152921504606846976}"#,
+            "[]",
+        ),
+        (
+            r#"{"type": "garch", "warm_rows": 1152921504606846976}"#,
+            "[]",
+        ),
+        (
+            r#"{"type": "expectile", "expectile": 0.9, "window_rows": 737869762948382065}"#,
+            r#"["x0"]"#,
+        ),
+        (
+            r#"{"type": "holt", "seasonal_periods": 4611686018427387904, "seasonal": "add"}"#,
+            "[]",
+        ),
+    ];
+    for (model, features) in cases {
+        let json = format!(
+            r#"{{"name": "s", "model": {model}, "targets": ["y"], "features": {features},
+                "half_life": "inf", "min_weight": 2.0}}"#
+        );
+        let Ok(mut s) = serde_json::from_str::<Spec>(&json) else {
+            continue;
+        };
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.check()));
+        let mut e = got
+            .unwrap_or_else(|_| panic!("panicked: {model}"))
+            .expect_err(model);
+        if e.contains("half_life") {
+            s.half_life = None;
+            e = s.check().expect_err(model);
+        }
+        assert!(
+            e.contains("max_state_bytes") || e.contains("at most"),
+            "{model}: {e}"
+        );
+    }
+}

@@ -106,7 +106,9 @@ impl LmRing {
 
     /// The bytes of a ring of `K`: `16 (K − 2)` and its six sums.
     pub(super) fn bytes(k: usize) -> u64 {
-        16 * k.saturating_sub(2) as u64 + 48
+        (k.saturating_sub(2) as u64)
+            .saturating_mul(16)
+            .saturating_add(48)
     }
 
     fn push(&mut self, wp: f64, w: f64, k: usize) {
