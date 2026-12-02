@@ -179,6 +179,147 @@ def written(v: float, ideal: float = 0.0) -> float:
     return ideal + gap
 
 
+#: A floor is the gap below which a difference is round-off, so a case
+#: cannot fail until its error passes it. It is measured -- a small multiple
+#: of the worst gap on the ledger's platform, where GitHub's runners read
+#: round-off cases up to 7 times apart -- or derived, a rounding bound the
+#: test names with ``floor_derived=``. A floor more than this many times the
+#: measured gap is neither, and lets a case's error grow that far unseen.
+FLOOR_MULTIPLE = 8.0
+#: The cases whose floor passed ``FLOOR_MULTIPLE`` times their gap when the
+#: rule came in (2026-12-02), each to be re-measured or derived. The list
+#: only shrinks: a case leaves it when its floor is tightened or its test
+#: names the bound (``tests/test_oracle_ledger.py`` holds both).
+LOOSE_FLOORS_PENDING: frozenset[str] = frozenset(
+    {
+        "audit_hll.audit_hll_oracle.plain_p12_rel_gap",
+        "audit_hll.audit_hll_oracle.plain_p8_rel_gap",
+        "audit_hll.audit_hll_oracle.sliding_clock_p12_rel_gap",
+        "audit_hll.audit_hll_oracle.sliding_rows_p12_rel_gap",
+        "bandit.mabwiser.eps_greedy_scores",
+        "bandit.mabwiser.linucb_intercept",
+        "bandit.mabwiser.linucb_no_intercept",
+        "basis.spline_oracle.bspline_deg3_max_err",
+        "basis.spline_oracle.bspline_sklearn_subspace_err",
+        "basis.spline_oracle.interactions_poly_max_err",
+        "basis.spline_oracle.natural_spline_qr_max_err",
+        "classification_metrics.continuous_stream.brier_err",
+        "classification_metrics.continuous_stream.ece_err",
+        "classification_metrics.discrete_exact.brier_err",
+        "classification_metrics.discrete_exact.ece_err",
+        "classification_metrics.discrete_exact.mce_err",
+        "classification_metrics.discrete_exact.pr_auc_err",
+        "classification_metrics.discrete_exact.roc_auc_err",
+        "conformal_variants.conformal_variants_oracles.conformal_p_vs_crepes",
+        "convergence.ewridge.prior_inf_at_32000",
+        "convergence.rls.prior_inf_at_32000",
+        "convergence_conditioning.nist_ewridge_rls_gram.wampler1_gram_standardized",
+        "convergence_conditioning.nist_ewridge_rls_gram.wampler1_gram_unstandardized",
+        "convergence_conditioning.nist_ewridge_rls_gram.wampler4_gram_standardized",
+        "dependence.dependence.kendall_gap",
+        "dependence.dependence.mi_sklearn_gap",
+        "dependence.dependence.spearman_gap",
+        "dependence.dependence.xi_gap",
+        "ewridge_bounds.ewridge_bounds_oracle.coef_rel_err",
+        "ewridge_bounds.ewridge_bounds_oracle.kkt_err",
+        "ewridge_bounds.ewridge_bounds_oracle.obj_gap",
+        "features_2a_grids.ew_cov_raw_loglik.loglik_rel_err",
+        "features_2a_grids.ew_cov_raw_loglik.raw_cov_rel_err",
+        "features_2a_grids.forecast_comparison.cm_eb_abs_err",
+        "features_2a_grids.forecast_comparison.dm_max_err",
+        "features_2a_grids.forecast_comparison.gw_max_err",
+        "features_2a_grids.forecast_comparison.special_abs_err",
+        "features_2a_grids.spec_influence_ext.arch_lm_rel_err",
+        "features_2a_grids.spec_influence_ext.cooks_distance_rel_err",
+        "features_2a_grids.spec_influence_ext.dfbetas_rel_err",
+        "features_2a_grids.spec_influence_ext.spiegelhalter_rel_err",
+        "features_2a_grids.spec_influence_ext.white_rel_err",
+        "features_2a_grids.window_ops_exact.ewm_mean_adjust_abs_err",
+        "features_2a_grids.window_ops_exact.rolling_quantile_abs_err",
+        "features_2a_grids.window_ops_exact.rolling_rank_abs_err",
+        "half_space_trees.river.auc_gap",
+        "isotonic.isotonic.bounded",
+        "isotonic.isotonic.decayed_window",
+        "isotonic.isotonic.decreasing_clip",
+        "isotonic.isotonic.half_life_ties",
+        "isotonic.isotonic.plain",
+        "isotonic.isotonic.window_rows",
+        "isotonic.isotonic.window_size",
+        "krls.krls.ald_decayed_vs_nystroem_ridge",
+        "krls.krls.ald_uncapped_vs_kernel_ridge",
+        "krls.krls.window_intercept_vs_nystroem_ridge",
+        "krls.krls.window_rows_vs_kernel_ridge",
+        "linear_constraints.linear_constraints_oracle.ewridge_rel_err",
+        "linear_constraints.linear_constraints_oracle.gram_solve_rel_err",
+        "linear_constraints.linear_constraints_oracle.rls_rel_err",
+        "parent_prior.parent_prior_oracle.coef_rel_err",
+        "parent_prior.parent_prior_oracle.diag_rel_err",
+        "parent_prior.parent_prior_oracle.se_coef_rel_err",
+        "regression_variants.averaged_sgd_pa.pa1_avg_coef_err",
+        "regression_variants.averaged_sgd_pa.pa2_avg_coef_err",
+        "regression_variants.averaged_sgd_pa.sgd_avg_coef_err",
+        "regression_variants.ewridge_evidence.decayed_coef_err",
+        "regression_variants.ewridge_evidence.decayed_pred_std_err",
+        "regression_variants.ewridge_evidence.default_coef_err",
+        "regression_variants.ewridge_evidence.default_pred_std_err",
+        "regression_variants.ewridge_evidence.ml2_coef_err",
+        "regression_variants.ewridge_evidence.ml2_pred_std_err",
+        "regression_variants.huber_redescending.andrews_coef_err",
+        "regression_variants.huber_redescending.hampel_coef_err",
+        "regression_variants.huber_redescending.ramsay_coef_err",
+        "regression_variants.huber_redescending.tukey_coef_err",
+        "regression_variants.lasso_positive.enet_pos_coef_err",
+        "regression_variants.lasso_positive.lasso_small_coef_err",
+        "regression_variants.lasso_positive.lasso_split_coef_err",
+        "regression_variants.sgd_variants.elastic_optimal_coef_err",
+        "regression_variants.sgd_variants.invariant_exact_err",
+        "regression_variants.sgd_variants.l1_coef_err",
+        "regression_variants.sgd_variants.optimal_avg_coef_err",
+        "sarima_filter.filter_grid.airline_7_ulps",
+        "sarima_filter.filter_grid.full_24_ulps",
+        "scores.scores_oracles.d2_pinball_eval_vs_sklearn",
+        "scores.scores_oracles.log_loss_stream_vs_sklearn",
+        "scores.scores_oracles.mae_stream_vs_river",
+        "scores.scores_oracles.pinball_stream_vs_sklearn",
+        "scores.scores_oracles.ssc_eval_vs_mapie",
+        "scores.scores_oracles.winkler_eval_vs_mapie",
+        "scores.scores_oracles.winkler_stream_exact",
+        "second_opinion_bocpd.bocpd_nb_known_var.loglik_error",
+        "second_opinion_bocpd.bocpd_nb_known_var.p_change_error",
+        "second_opinion_bocpd.bocpd_nb_known_var.pred_error",
+        "second_opinion_bocpd.bocpd_nb_known_var.run_mean_error",
+        "second_opinion_hmm.hmm_extensions.partial_error",
+        "second_opinion_hmm.hmm_extensions.priors_error",
+        "second_opinion_hmm.hmm_extensions.smooth_error",
+        "second_opinion_hmm.hmm_extensions.spherical_error",
+        "smaller_options_oracles.ew_class_priors_reg_vs.gnb_priors_vs_abs_gap",
+        "smaller_options_oracles.ew_class_priors_reg_vs.qda_priors_reg_abs_gap",
+        "smaller_options_oracles.feature_ks.ks_p_exact_abs_gap",
+        "smaller_options_oracles.feature_ks.ks_stat_abs_gap",
+        "smaller_options_oracles.holt_known_horizons.forecast_abs_gap",
+        "smaller_options_oracles.holt_known_horizons.forecast_sum_abs_gap",
+        "smaller_options_oracles.kmeans_centers_inertia.distances_abs_gap",
+        "smaller_options_oracles.kmeans_centers_inertia.inertia_rel_gap",
+    }
+)
+
+
+def loose_floor(case: str, measured: dict, floor: float) -> str | None:
+    """Why ``floor`` is no floor for ``case``'s measurement, or None."""
+    if floor <= 0 or measured.get("floor_derived") or case in LOOSE_FLOORS_PENDING:
+        return None
+    gap = abs(float(measured["worst"]) - float(measured.get("ideal", 0.0)))
+    if floor <= FLOOR_MULTIPLE * gap:
+        return None
+    times = f"{floor / gap:,.0f} times" if gap else "above a gap of 0, any multiple of"
+    return (
+        f"{case}: its floor {_fmt(floor)} is {times} the gap measured, {_fmt(gap)}: more than "
+        f"{FLOOR_MULTIPLE:g} times is neither measured nor derived. Tighten it to at most "
+        f"{_fmt(FLOOR_MULTIPLE * gap)} in the test and the ledger, or pass "
+        "`floor_derived=` naming the rounding bound it is"
+    )
+
+
 def judge_case(
     case: str,
     measured: dict,
@@ -191,6 +332,11 @@ def judge_case(
     to ``elsewhere`` past the ledger and never asked to tighten."""
     platform = system(measured.get("platform", "")) or home
     here = not home or platform == home
+    if here:
+        floor_now = float((entry or {}).get("floor", measured.get("floor", 0.0)))
+        why = loose_floor(case, measured, floor_now)
+        if why:
+            return [Verdict(case, "over", why)]
     if entry is None or "worst" not in entry:
         how = "`apply` writes it" if here else f"CI's run on {home} writes it"
         return [
@@ -811,6 +957,8 @@ def apply(
         # Another platform's numbers never enter the ledger: CI's do.
         here = not home or (system(m.get("platform", "")) or home) == home
         if entry is None or "worst" not in entry:
+            if case in refused:
+                continue  # a floor neither measured nor derived (`loose_floor`)
             values = {"ideal": m["ideal"]}
             if here:
                 values["worst"] = written(m["worst"], m["ideal"])

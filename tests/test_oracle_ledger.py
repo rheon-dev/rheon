@@ -534,12 +534,42 @@ class TestTheRules:
         narrow = {**_m("m.g.tiny", 9e-13, 1e-16), "floor": 1e-13}
         assert set(_status(self.doc, narrow).values()) == {"ok"}
         # `apply` writes nothing of it; a new case takes the test's floor.
-        cases = {"m.g.tiny": wide, "m.g.new": {**_m("m.g.new", 1e-14, 1e-15), "floor": 1e-11}}
+        derived = {"floor": 1e-11, "floor_derived": "a test's stated rounding bound"}
+        cases = {"m.g.tiny": wide, "m.g.new": {**_m("m.g.new", 1e-14, 1e-15), **derived}}
         groups = {"m.g": {"oracles": {"scikit-learn": "1.9.1"}, "dataset": "", "tests": []}}
         verdicts = oracles.judge_all(self.doc, cases, groups)
         new = tomllib.loads(oracles.apply(SMALL, self.doc, cases, groups, verdicts)[0])["case"]
         assert new["m.g.tiny"] == self.doc["case"]["m.g.tiny"]
         assert new["m.g.new"]["floor"] == 1e-11
+
+    def test_a_floor_is_measured_or_derived(self):
+        """A floor more than eight times the gap measured on the ledger's
+        platform lets the error grow that far unseen: refused, for a case in
+        the ledger and a new one, unless the test names the bound it is."""
+        loose = _m("m.g.tiny", 1e-14, 1e-15)
+        assert _status(self.doc, loose) == {"m.g.tiny": "over"}
+        assert set(_status(self.doc, _m("m.g.tiny", 2e-13, 1e-15)).values()) == {"ok"}
+        derived = {**loose, "floor_derived": "n u for a sum of n terms"}
+        assert set(_status(self.doc, derived).values()) == {"ok"}
+        # Another platform's run is not the measurement the rule reads.
+        assert set(_status(self.doc, {**loose, "platform": "darwin-arm64"}).values()) == {"ok"}
+        new = {**_m("m.g.new", 1e-14, 1e-15), "floor": 1e-12}
+        groups = {"m.g": {"oracles": {"scikit-learn": "1.9.1"}, "dataset": "", "tests": []}}
+        verdicts = oracles.judge_all(self.doc, {"m.g.new": new}, groups)
+        assert [v.status for v in verdicts if v.key == "m.g.new"] == ["over"]
+        text, _ = oracles.apply(SMALL, self.doc, {"m.g.new": new}, groups, verdicts)
+        assert "m.g.new" not in tomllib.loads(text)["case"]
+
+    def test_the_pending_loose_floors_only_shrink(self):
+        """Each pending case is still in the ledger with a floor past the
+        multiple: one tightened or derived leaves the list, and the list
+        never grows past the 108 it began with."""
+        assert len(oracles.LOOSE_FLOORS_PENDING) <= 108
+        for case in sorted(oracles.LOOSE_FLOORS_PENDING):
+            e = DOC["case"].get(case)
+            assert e is not None and "worst" in e, f"{case}: gone from the ledger; drop it"
+            gap = abs(e["worst"] - e.get("ideal", 0.0))
+            assert e.get("floor", 0.0) > oracles.FLOOR_MULTIPLE * gap, f"{case}: fixed; drop it"
 
     def test_a_case_tolerance_added_or_widened_needs_an_entry(self):
         # A case with no tolerance has the file's: one of its own above it is
@@ -766,7 +796,7 @@ class TestTheCheckCommand:
     one 3% better fails naming the number to tighten to, and one within 2%
     passes."""
 
-    rest = (_m("m.g.ari", 0.9, 0.95, ideal=1.0), _m("m.g.tiny", 1e-14, 1e-15))
+    rest = (_m("m.g.ari", 0.9, 0.95, ideal=1.0), _m("m.g.tiny", 2e-13, 1e-15))
 
     def test_within_the_tolerance_passes(self, tmp_path):
         code, out = _check(tmp_path, _m("m.g.err", 0.101, 0.0495), *self.rest)

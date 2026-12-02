@@ -1204,7 +1204,12 @@ largest error measured on macOS arm64 and on two of CI's Linux x86-64
 runs. Two runs are needed because GitHub's runners vary in CPU and faer
 picks its SIMD kernel by the CPU at run time: the same code read some
 round-off cases up to 7 times apart on two Linux runs (2026-10-26 and
-2026-10-27).
+2026-10-27). `check` and `apply` refuse a floor more than eight times the
+gap measured on the ledger's platform, unless the test names the rounding
+bound it is (`ledger.record(..., floor_derived="...")`): a round decimal
+floor far above the error lets that error grow a thousandfold unseen. The
+cases past it when the rule came in are listed in `oracles.py`'s
+`LOOSE_FLOORS_PENDING`, which only shrinks.
 
 **The numbers are CI's, measured on Linux x86-64.** `[meta] platform`
 names the platform, and `check` judges every push there, so the whole 2%
