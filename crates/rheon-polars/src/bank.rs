@@ -223,6 +223,15 @@ fn default_format_version() -> u32 {
 }
 
 /// Stable, platform-independent 64-bit hash for session-change detection.
+///
+/// A session change is decided by this hash alone: two consecutive session
+/// values whose hashes collide read as one session, so `group_close =
+/// "session"` does not close and `session_gap = "reset"` does not reset.
+/// By chance that is 2^-64 a pair; FNV-1a's collisions can be made at will,
+/// which is why group keys confirm a hash match by their text
+/// (`bank/groups.rs`). Sessions keep that exposure until the stream keeps
+/// the last session's text to confirm by, a layout addition for a later
+/// schema (review 584, P5-13).
 const fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut i = 0;
