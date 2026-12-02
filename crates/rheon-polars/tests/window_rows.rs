@@ -607,7 +607,11 @@ fn the_plan_refuses_what_it_cannot_read() {
     );
     let e = refused(json!(["run_length", ["increment", ["col", "num"]]]));
     assert!(e.contains("its input holds the operator increment"), "{e}");
-    let e = refused(json!(["ewm_mean", ["run_length", ["col", "num"]], {"half_life": "5s"}]));
+    let e = refused(json!(["increment", ["run_length", ["col", "num"]]]));
+    assert!(e.contains("its input holds the operator run_length"), "{e}");
+    let e = refused(
+        json!(["ewm_mean", ["ewm_sum", ["col", "num"], {"half_life": "5s"}], {"half_life": "5s"}]),
+    );
     assert!(e.contains("its input holds a window operator"), "{e}");
     let e = refused(json!(["clock_lag", ["col", "ts"], {"half_life": "5s"}]));
     assert!(e.contains("event is not set"), "{e}");
@@ -741,4 +745,42 @@ fn a_clock_step_counts_by_sign_and_restarts_its_chain_at_a_missing_time() {
     );
     assert_eq!(m[4], None);
     assert_eq!(m[5], m[3]);
+}
+
+/// P2-7: a row operator feeds a window operator in one call, to the bit of
+/// the two calls it replaces: the run length, the clock lag and the clock
+/// step, each under a window operator over the row operator's column.
+#[test]
+fn a_row_operator_feeds_a_window_operator_as_two_calls_do() {
+    let df = stream();
+    let inner = [
+        json!(["run_length", ["col", "x"]]),
+        json!(["clock_lag", ["col", "ts"], {"event": ["col", "ev"], "half_life": "30s"}]),
+        json!(["clock_step", ["col", "ts"], {"half_life": "30s", "stat": "mean"}]),
+    ];
+    for row_op in inner {
+        let one: WindowsConfig = serde_json::from_value(json!({
+            "formulas": [{"name": "o", "tree": ["rolling_max", row_op.clone(), {"window_size": "60s"}]}],
+            "clock": "ts", "gap_cap": "300s",
+        }))
+        .unwrap();
+        let first: WindowsConfig = serde_json::from_value(json!({
+            "formulas": [{"name": "r", "tree": row_op.clone()}],
+            "clock": "ts", "gap_cap": "300s",
+        }))
+        .unwrap();
+        let second: WindowsConfig = serde_json::from_value(json!({
+            "formulas": [{"name": "o", "tree": ["rolling_max", ["col", "r"], {"window_size": "60s"}]}],
+            "clock": "ts", "gap_cap": "300s",
+        }))
+        .unwrap();
+        let got = run(&one, &df, 37);
+        let mid = run(&first, &df, 37);
+        let want = run(&second, &mid, 37);
+        assert_eq!(
+            bits(&floats(&got, "o")),
+            bits(&floats(&want, "o")),
+            "{row_op}"
+        );
+    }
 }

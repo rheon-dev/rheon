@@ -199,11 +199,11 @@ fn what_a_run_refuses_of_an_invert() {
         "clock": "t", "gap_cap": 50.0,
     }))
     .unwrap();
-    let Err(err) = WindowsRun::new(alone, df.schema()) else {
-        panic!("a run of inverts alone is refused");
-    };
-    let err = err.to_string();
-    assert!(err.contains("no window to compute"), "{err}");
+    // A run of inverts alone runs (P2-6): its rows pass an empty core.
+    let mut run = WindowsRun::new(alone, df.schema()).expect("inverts alone run");
+    let mut out = run.feed(&df, None).unwrap();
+    out.vstack_mut(&run.finish().unwrap()).unwrap();
+    assert_eq!(out.height(), df.height());
     let inner = json!(["invert", ["-", ["unknown"], ["ewm_mean", ["col", "mid"], {"half_life": 5.0}]],
         ["lit", 0.0], ["lit", -10.0], ["lit", 10.0], {"increasing": true}]);
     let err = Node::from_json(&inner).unwrap_err();
