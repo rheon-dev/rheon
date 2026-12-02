@@ -37,8 +37,11 @@ use serde::{Deserialize, Serialize};
 use crate::rows::FeatureCol;
 use crate::spec::{ClockScale, ModelKind, Spec};
 
-/// One column of an [`ArrowChunk`], in the form the bank reads it.
+/// One column of an [`ArrowChunk`], in the form the bank reads it. A
+/// caller builds one and does not match on it, so a form added later is no
+/// break (`non_exhaustive`).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum ArrowCol {
     /// A number: null is a NaN to every consumer, so the validity is applied
     /// when the values are read rather than carried alongside.
@@ -147,6 +150,7 @@ impl ArrowCol {
 /// was read, a float32 column was a whole-chunk copy of its own: 160 MB a
 /// chunk at 20,000 rows of 1,000 features.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum NumArray {
     F32(Float32Array),
     I8(Int8Array),

@@ -181,13 +181,16 @@ fn every_bank_fixture_continues_the_same_through_the_plain_columns() {
         );
     }
     // A fixture whose input holds a column of a type no plain column has
-    // (a struct, a column of nulls with no type) is passed over; most hold
-    // none.
-    assert!(
-        skipped.len() * 5 <= all.len(),
-        "{} of {} fixtures passed over: {skipped:?}",
+    // (a struct, a column of nulls with no type) is passed over, and named
+    // here: none today. A fixture added with such a column fails until it
+    // is named, so the parity is never given up in silence (review 584,
+    // P5-11).
+    const PASSED_OVER: &[&str] = &[];
+    assert_eq!(
+        skipped,
+        PASSED_OVER,
+        "fixtures passed over ({} of {}); name each here with its reason",
         skipped.len(),
         all.len()
     );
-    eprintln!("passed over: {skipped:?}");
 }

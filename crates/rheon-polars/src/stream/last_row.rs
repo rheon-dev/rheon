@@ -319,7 +319,9 @@ impl LastRow {
             out.se_coef_hc2.len() == self.se_coef_hc2.len(),
             out.se_coef_hc3.len() == self.se_coef_hc3.len(),
             out.se_coef_hac.len() == self.se_coef_hac.len(),
-            out.dfbetas.len() == self.dfbetas.len(),
+            // A last row saved before `dfbetas` was carried has none, and
+            // shows it null.
+            out.dfbetas.len() == self.dfbetas.len() || self.dfbetas.is_empty(),
             out.scored_clock.len() == self.scored_clock.len(),
             out.learned_clock.len() == self.learned_clock.len(),
             out.smoothed_coef.len() == self.smoothed_coef.len(),

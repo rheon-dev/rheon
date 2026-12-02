@@ -117,8 +117,11 @@ impl Data<'_> {
 /// one place the two differ is an `audit` spec, which counts the nulls and
 /// the `NaN`s of a column apart. So a column of numbers whose only missing
 /// values are `NaN`s needs no mask, and a column of any other type marks
-/// its missing values with one.
+/// its missing values with one. Built by its constructors ([`Column::new`],
+/// [`Column::f64`] and the rest, [`Column::with_valid`]): a field added later
+/// is no break, since no caller builds one by its fields.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Column<'a> {
     pub name: &'a str,
     pub data: Data<'a>,
