@@ -275,7 +275,7 @@ def dist_fit(
     its 95% region lies inside the trust radius: 40 to 50 rows of equal
     weight. Where that maximum holds the skew on its edge, ``|λ| = 0.99``,
     the skew's precision is read from its profile likelihood, not from the
-    information there, which grows as ``1/(1 - |λ|)`` toward the edge: its
+    information there, which grows as ``1/(1 - |λ|)`` toward the edge. Its
     one-sided 95% interval must lie within ``1.96 / 4`` of the edge and
     within the trust radius along it. Each row after the start
     moves the fit to the same ``θ'`` as the

@@ -4794,17 +4794,17 @@ first guess. The start waits until that maximum pins both `ln scale` and
 radius: 40 to 50 rows of equal weight. A start from moments with `λ₀ = 0` walked to a skew
 near its bound for half-lives, and the convergence check withheld the
 rows of that walk. Where the maximum holds the skew on its edge, `|λ| =
-0.99`, the skew's precision is read from the profile likelihood instead of
-the information there, which the rows on the short side carry with a
-factor `1/(1 − |λ|)`, reading a standard error about a seventh of an
-interior maximum's at the same rows: the skew's one-sided 95% interval,
-where the likelihood falls by `χ²₁(0.95)/2` in units of the noise, must lie
-within `1.96 · 1/4` of the edge, and within the trust radius along it. 30
-rows of a skewed t of 5 degrees of freedom at `λ = 0.3` had their maximum
-on that edge with the normal's tail, read both errors under 1/4 from the
-information, and started there; the fit was still not converged 6,000 rows
-on. Their profile does not pin the edge, so the start waits for more rows,
-while a stream whose rows do pin it, a skew past the box, starts there.
+0.99`, the skew's precision is read from the profile likelihood, not the
+information there. The rows on the short side carry that information with
+a factor `1/(1 − |λ|)`, so at the edge it reads a standard error about a
+seventh of an interior maximum's at the same rows. The skew's one-sided 95%
+interval, where the likelihood falls by `χ²₁(0.95)/2` in units of the
+noise, must lie within `1.96 · 1/4` of the edge, and within the trust
+radius along it. Thirty rows of a skewed t of 5 degrees of freedom at `λ =
+0.3` had their maximum on that edge with the normal's tail. The information
+there read both errors under 1/4, the fit started there, and it was still
+not converged 6,000 rows on. Their profile does not pin the edge, so the
+start waits for more rows; rows that do pin it start there.
 
 The quantiles, shortfall, `pit` and `log_score` are the t's on each half
 of `x`, rescaled. `not_converged` withholds as under the t. The shape is
@@ -7183,10 +7183,10 @@ loses its data at the decay's pace and reads, in the limit, as a fresh arm:
 mean 0 and width `‖z‖ / √ridge`. Had the prior decayed with the data, the
 width of an arm not logged would double every two half-lives without bound,
 recommend that arm on every row, and in the end overflow. Each arm is read
-through the Cholesky factor of `A_a` at the row's `g_a`, read afresh from
-`D_a`, `d_a` and `g_a` alone (so a loaded model reads the same bits as one
-that ran on) and kept while the arm's `g_a` does not move: a row costs
-`O(d³)` an arm under a decay and `O(d²)` an arm without one. A computed
+through the Cholesky factor of `A_a` at the row's `g_a`. The factor is read
+afresh from `D_a`, `d_a` and `g_a` alone, so a loaded model reads the same
+bits as one that ran on, and is kept while the arm's `g_a` does not move. A
+row costs `O(d³)` an arm under a decay and `O(d²)` an arm without one. A computed
 width past `‖z‖ / √ridge` is rounding, which a factor conditioned near the
 doubles' limit can reach, and reads that bound. Because `ridge` sits on the
 sum scale, multiplying every row weight by a constant moves the fit against
@@ -7214,9 +7214,10 @@ arm in `arms` order, `[intercept] + features`, indexed by `(arm, term)` in
 `rp.spec.coef_index`).
 
 **State budget.** `max_state_bytes` defaults to 256 KiB (ceiling 64 MiB) and
-is checked eagerly when the spec is built, against the bytes a group holds:
-per arm `D_a`'s upper triangle, `d_a` and `g_a`, and the factor read from
-them (its upper triangle, `R⁻ᵀ g_a d_a` and the `g_a` it was read at).
+is checked eagerly when the spec is built, against the bytes a group holds.
+Per arm those are `D_a`'s upper triangle, `d_a` and `g_a`, and the factor
+read from them: its upper triangle, `R⁻ᵀ g_a d_a` and the `g_a` it was read
+at.
 
 ### `half_space_trees` — streaming Half-Space Trees anomaly detection
 

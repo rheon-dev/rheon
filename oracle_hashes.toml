@@ -8,7 +8,7 @@ platform = "darwin-arm64"
 
 [hashes]
 "audit_hll.audit_hll_oracle" = "f0342c0e4f375a64bbb31db90bb0909f58b77665d79365ecc05c8a2b7dd701bd"
-"bandit.mabwiser" = "c30c6496f1d0a0c96677ec1c3a92b5fa9d92376286146487262001f99bf574fc"
+"bandit.mabwiser" = "f520dc0584a0f6eaa10211e77e21d7581a0c4d785b2ef44bfdb7f7a3c7961037"
 "basis.spline_oracle" = "9d577623f69605aecdfd07ca49e7bfc431282aae142feef2a1483c99967264c1"
 "classification_metrics.continuous_stream" = "cf74aa37892ec66d38d82943ceba79a939eab4a5edf7ffc72af393404113fb41"
 "classification_metrics.discrete_exact" = "b4f82104a6435bc5c5386e5219ba1066da27bdb4c203fc3be89b7fac8cc0b31f"
