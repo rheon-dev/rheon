@@ -85,9 +85,9 @@
 //! buffered rows are not taken as converged there, which is what the check
 //! is to find out. So a fit is first called converged once the rows since
 //! its start hold half the weight, about twice the start's rows on an
-//! undecayed stream (skewed t of 4 and 5 degrees of freedom, twelve
-//! streams: starts at 48 to 192 rows, first converged at 94 to 427, the
-//! exact decrement within its bound on 98% of the checks between). Taking
+//! undecayed stream (skewed t of 4 and 5 degrees of freedom, eleven
+//! streams: starts at 40 to 192 rows, first converged at 80 to 369, the
+//! exact decrement within its bound on 100 of the 111 checks between). Taking
 //! the start's rows as trusted instead called fits converged at beyond three
 //! times the bound where one buffered row's score was far out (a value of
 //! `10⁶` in a t(4) stream), which no quadratic carries; the wait is that
