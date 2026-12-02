@@ -363,14 +363,93 @@ fn every_kind_with_a_clock_span_keeps_the_contract_on_stamps() {
     }
 }
 
-/// The kinds whose stamped pass failed when it was written, each an open
-/// defect of the span clock that one change settles (one place a window
-/// keys its rows by the handed stamp, and reads its weight there): `krls`
-/// keeps a target weight above the shared one on a clock that starts below
-/// zero; `dependence`'s accessor reads its window's weight before the
-/// handed stamp trims it, there; `audit`'s distinct counts read a
-/// different window in the step than in the prediction, there; `ddsketch`
-/// and `isotonic` read a row of weight 0 on the row clock by its handed
-/// stamp in the prediction and not in the step. The list only shrinks: a
-/// kind that fails and is not on it fails the test.
-const STAMPED_PENDING: &[&str] = &["krls", "dependence", "ddsketch", "isotonic", "audit"];
+/// The kinds whose stamped pass fails, each an open defect of the span
+/// clock. Empty since every span reads one clock (`clock_span::Place`, review
+/// 584 M22-4 and M22-5): `krls`, `dependence`, `ddsketch`, `isotonic` and
+/// `audit` failed when the pass was written. The list only shrinks: a kind
+/// that fails and is not on it fails the test.
+const STAMPED_PENDING: &[&str] = &[];
+
+/// One stream with no clock column, a window of 3 row-clock units: rows 1
+/// to 3 learned, row 4 skipped (a null feature; the stream never steps it,
+/// but its row number is spent, so row 5 is handed stamp 5 two rows on),
+/// row 5. A row's key is its handed stamp on the row clock as on any clock
+/// (review 584 M22-5): row 5 reads the window `(2, 5]`, row 3 alone, and
+/// reports its weight, 1. A window keyed by its own count of the rows that
+/// counted read row 5 as 4, the window `(1, 4]`, rows 2 and 3.
+#[test]
+fn a_skipped_row_takes_its_place_on_the_row_clock_in_every_window() {
+    fn run<M: OnlineModel>(name: &str, mut m: M) {
+        let (k, t) = (m.n_features(), m.n_targets());
+        let mut last = None;
+        for (row, d) in [(1u32, 0.0), (2, 1.0), (3, 1.0), (5, 2.0)] {
+            let x: Vec<f64> = (0..k).map(|j| f64::from(row) + j as f64).collect();
+            let y: Vec<Option<f64>> = (0..t).map(|j| Some(0.5 * f64::from(row) - j as f64)).collect();
+            m.stamp_next_on_rows(Stamp::Raw(f64::from(row), 0.0));
+            last = Some(m.step(&x, &y, d, 1.0));
+        }
+        let n_eff = last.unwrap().n_eff;
+        assert_eq!(n_eff, 1.0, "{name}: row 5 read a window of weight {n_eff}, not row 3's alone");
+    }
+    let w = Some(3.0);
+    let inf = Decay::Halflife(f64::INFINITY);
+    run("isotonic", Isotonic::new(stamped_window(isotonic_cfg(), |c| { c.decay = inf; c.window_clock = w; })).unwrap());
+    run("ddsketch", DdSketchModel::new(stamped_window(ddsketch_cfg(), |c| c.window_clock = w)).unwrap());
+    run("krls", Krls::new(stamped_window(krls_window_clock_cfg(), |c| { c.window_clock = w; c.closed = WindowClosed::Right; })).unwrap());
+    run("realized", Realized::new(stamped_window(realized_clock_cfg(), |c| c.window_clock = w)).unwrap());
+    run("power_variation", PowerVariation::new(stamped_window(power_variation_clock_cfg(), |c| c.window_clock = w)).unwrap());
+    // `expectile` reports the weight before the row's trim (the convention
+    // CC1 settles), so its window is read by the rows it holds after the
+    // row: rows 3 and 5.
+    let mut e = Expectile::new(stamped_window(expectile_clock_cfg(), |c| c.window_clock = w)).unwrap();
+    for (row, d) in [(1u32, 0.0), (2, 1.0), (3, 1.0), (5, 2.0)] {
+        let x: Vec<f64> = (0..e.n_features()).map(|j| f64::from(row) + j as f64).collect();
+        let y: Vec<Option<f64>> = (0..e.n_targets()).map(|_| Some(f64::from(row))).collect();
+        e.stamp_next_on_rows(Stamp::Raw(f64::from(row), 0.0));
+        e.step(&x, &y, d, 1.0);
+    }
+    assert_eq!(e.window_rows(), 2, "expectile holds rows 3 and 5");
+}
+
+/// A clock window is read at the row's own stamp, `(T − D, T]` less the row
+/// itself, as Polars' `rolling_*_by` reads it (review 584 P3-12): rows a
+/// minute apart from 09:00 to 09:04 under a window of 5 minutes, then a row
+/// at 12:00, which reads an empty window -- the step, `predict_at` at its
+/// stamp, and the accessors after its stamp is handed -- where the window
+/// as the row before left it held five returns.
+#[test]
+fn realized_and_power_variation_read_the_window_at_the_rows_own_stamp() {
+    let ns = |min: i128| Stamp::Ns(min * 60_000_000_000);
+    let stamps = [(540, 0.0), (541, 60.0), (542, 60.0), (543, 60.0), (544, 60.0)];
+    let late = (720, 176.0 * 60.0);
+    let cfg_r = stamped_window(realized_clock_cfg(), |c| { c.window_clock = Some(300.0); c.min_weight = 0.0; });
+    let cfg_p = stamped_window(power_variation_clock_cfg(), |c| { c.window_clock = Some(300.0); c.min_weight = 0.0; });
+    let mut r = Realized::new(cfg_r).unwrap();
+    let mut p = PowerVariation::new(cfg_p).unwrap();
+    let y = |i: usize| -> Vec<Option<f64>> { (0..2).map(|j| Some(0.01 * (i as f64 + 1.0) * if j == 0 { 1.0 } else { -1.0 })).collect() };
+    for (i, (m, d)) in stamps.iter().enumerate() {
+        r.stamp_next(ns(*m));
+        r.step(&[], &y(i), *d, 1.0);
+        p.stamp_next(ns(*m));
+        p.step(&[], &y(i), *d, 1.0);
+    }
+    assert_eq!(r.n_eff(), 5.0);
+    assert_eq!(p.n_eff(), 5.0);
+    let (m, d) = late;
+    let at_r = r.predict_at(&[], &y(5), d, ns(m));
+    let at_p = p.predict_at(&[], &y(5), d, ns(m));
+    assert_eq!((at_r.n_eff, at_p.n_eff), (0.0, 0.0), "predict_at at 12:00 reads an empty window");
+    r.stamp_next(ns(m));
+    p.stamp_next(ns(m));
+    assert_eq!((r.n_eff(), p.n_eff()), (0.0, 0.0), "the accessors read at the stamp handed");
+    let mut tw = Vec::new();
+    assert!(r.target_n_eff_into(&mut tw));
+    assert!(tw.iter().all(|w| *w == 0.0), "{tw:?}");
+    let sr = r.step(&[], &y(5), d, 1.0);
+    let sp = p.step(&[], &y(5), d, 1.0);
+    assert_eq!((sr.n_eff, sp.n_eff), (0.0, 0.0), "the step reads an empty window");
+    assert_eq!(sr.pred.len(), at_r.pred.len());
+    for (a, b) in sr.pred.iter().zip(&at_r.pred).chain(sp.pred.iter().zip(&at_p.pred)) {
+        assert!(a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()), "{a} vs {b}");
+    }
+}

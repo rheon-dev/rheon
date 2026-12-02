@@ -86,7 +86,10 @@
 //! return and leaves with it. The sums are compensated (TwoSum), and set to
 //! exactly 0 when a target's window empties. `D` is read on the rows'
 //! exact stamps under `closed` (`Right` drops a row exactly `D` old, `Both`
-//! keeps it). A window forgets by dropping, so it takes no decay.
+//! keeps it). A row at `T` reports from the window as it stands at its own
+//! stamp, `(T − D, T]` less the row itself, as Polars' `rolling_*_by` reads
+//! it: the rows that have left by then leave before it reports. A window
+//! forgets by dropping, so it takes no decay.
 //!
 //! **Past the largest double.** A term of returns near the input bound can
 //! pass the largest double: `|r|⁴` of a return of `1e100` is `1e400`, and
@@ -542,7 +545,71 @@ impl PowerVariation {
     /// The weight the terms are of (hard rule 8): every row's, decayed, or
     /// the weight inside the window.
     pub fn n_eff(&self) -> f64 {
+        if let Some(at) = self.at(self.handed()) {
+            return at.n_eff();
+        }
         self.window.as_ref().map_or(self.w_sum, Window::weight)
+    }
+
+    /// The stamp handed for the next row, under a clock window: where an
+    /// accessor read between the hand and the step reads the window (hard
+    /// rule 8, the weight of the rows the row's read sees).
+    fn handed(&self) -> Option<Stamp> {
+        self.window.as_ref()?.place.as_ref()?.handed()
+    }
+
+    /// The place of a row `d_clock` after the last, under a clock window
+    /// ([`crate::clock_span::Place::peek`]).
+    fn peek(&self, d_clock: f64) -> Option<Stamp> {
+        Some(self.window.as_ref()?.place.as_ref()?.peek(d_clock))
+    }
+
+    /// The model as it stands at `now`, on a copy, where a clock window's
+    /// rows have left by then; `None` where none has (or without one).
+    fn at(&self, now: Option<Stamp>) -> Option<Self> {
+        let (now, span) = (now?, self.cfg.window_clock?);
+        let oldest = self.window.as_ref()?.rows.front()?.stamp?;
+        if !self.cfg.closed.has_left(now, oldest, span) {
+            return None;
+        }
+        let mut at = self.clone();
+        at.trim(now);
+        Some(at)
+    }
+
+    /// [`OnlineModel::predict`] for a row whose place on the clock the
+    /// caller knows, `stamp`: a clock window as it stands at the row's own
+    /// stamp, the rows that have left by then out of it (the window is
+    /// `(T − window_size, T]`, as Polars' `rolling_*_by`).
+    pub fn predict_at(&self, x: &[f64], y: &[Option<f64>], d_clock: f64, stamp: Stamp) -> Step {
+        if self.cfg.window_clock.is_none() {
+            return self.predict_with(x, y, d_clock);
+        }
+        if let Some(refused) = crate::model::refused_predict_with(self, &[], y, d_clock) {
+            return refused;
+        }
+        let mut pred = Vec::with_capacity(self.n_outputs());
+        let n_eff = self.read_at_into(Some(stamp), &mut pred);
+        Step {
+            pred,
+            n_eff,
+            extra: None,
+        }
+    }
+
+    /// The read at `now` into `pred`, and its weight: the window as it
+    /// stands there.
+    fn read_at_into(&self, now: Option<Stamp>, pred: &mut Vec<f64>) -> f64 {
+        match self.at(now) {
+            Some(at) => {
+                at.read_into(pred);
+                at.n_eff()
+            }
+            None => {
+                self.read_into(pred);
+                self.n_eff()
+            }
+        }
     }
 
     /// The stamp of the newest row a clock window holds, `None` before one
@@ -619,12 +686,13 @@ impl OnlineModel for PowerVariation {
             *out = refused;
             return;
         }
-        // Read before the row's return and before its decay, or before the
-        // rows that leave a window at this row have left (hard rules 2, 8).
-        self.read_into(&mut out.pred);
-        out.n_eff = self.n_eff();
+        // Read before the row's return and before its decay, from a clock
+        // window as it stands at the row's own stamp: the rows that have
+        // left by then leave before it reads (hard rules 2, 8; review 584,
+        // P3-12).
         out.extra = None;
         if self.over.is_some() {
+            out.n_eff = self.read_at_into(self.peek(d_clock), &mut out.pred);
             if let Some(p) = self.window.as_mut().and_then(|w| w.place.as_mut()) {
                 p.discard_next();
             }
@@ -652,16 +720,12 @@ impl OnlineModel for PowerVariation {
             let bytes = Self::state_bytes(&self.plan, self.cfg.n_targets, rows, true);
             let cap = self.cfg.cap();
             if !self.held_cap().admit(bytes, cap) {
+                out.n_eff = self.read_at_into(Some(now), &mut out.pred);
                 if let Some(p) = self.window.as_mut().and_then(|w| w.place.as_mut()) {
                     p.discard_next();
                 }
                 return;
             }
-        }
-        let f = self.cfg.decay.factor(d_clock);
-        self.w_sum = f * self.w_sum + weight;
-        for s in &mut self.series {
-            s.decay(f);
         }
         let now = self
             .window
@@ -670,6 +734,13 @@ impl OnlineModel for PowerVariation {
             .map(|p| p.step(d_clock));
         if let Some(now) = now {
             self.trim(now);
+        }
+        self.read_into(&mut out.pred);
+        out.n_eff = self.n_eff();
+        let f = self.cfg.decay.factor(d_clock);
+        self.w_sum = f * self.w_sum + weight;
+        for s in &mut self.series {
+            s.decay(f);
         }
         // A row of weight 0 learns nothing (hard rule 9).
         if weight <= 0.0 {
@@ -716,10 +787,10 @@ impl OnlineModel for PowerVariation {
             return refused;
         }
         let mut pred = Vec::with_capacity(self.n_outputs());
-        self.read_into(&mut pred);
+        let n_eff = self.read_at_into(self.peek(d_clock), &mut pred);
         Step {
             pred,
-            n_eff: self.n_eff(),
+            n_eff,
             extra: None,
         }
     }
@@ -748,6 +819,9 @@ impl OnlineModel for PowerVariation {
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        if let Some(at) = self.at(self.handed()) {
+            return at.target_n_eff_into(out);
+        }
         out.clear();
         out.extend(self.series.iter().map(Series::weight));
         true

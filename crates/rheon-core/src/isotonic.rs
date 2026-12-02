@@ -56,7 +56,7 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 use crate::Stamp;
-use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, check_max_state_bytes};
+use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, Place, check_max_state_bytes};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::{Decay, WindowClosed};
 
@@ -274,21 +274,22 @@ struct Ring {
     stamp: VecDeque<Stamp>,
 }
 
-/// Where the clock stands: the decay's clock and origin, and a clock
-/// window's keys.
+/// Where the clock stands: the one span clock ([`Place`]), whose summed
+/// clock is the decay's, and the decay's origin on it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Clock {
-    /// The clock summed from every step.
-    own: f64,
+    /// The place a clock window keys its rows by; its summed clock `own`
+    /// is the decay's.
+    place: Place,
     /// The decay's origin on `own`: a row is kept at its weight over
     /// `decay.factor(own - origin)`.
     origin: f64,
-    /// The rows that counted: the key on the row clock.
-    counted: u64,
-    /// The stamp of the last row stepped, whatever its weight.
-    read: Option<Stamp>,
-    /// The last stamp handed was the row clock's.
-    on_rows: bool,
+}
+
+impl Clock {
+    fn own(&self) -> f64 {
+        self.place.own()
+    }
 }
 
 /// Scratch for a fit: the weights, scipy's block bounds, and which
@@ -321,10 +322,7 @@ pub struct Isotonic {
     over: Option<u64>,
     /// The half-of-the-cap warning has been raised (once a group).
     warned: bool,
-    /// The next row's stamp, and whether it is the row clock's; a warning
-    /// raised and not yet taken; scratch. Never state.
-    #[serde(skip)]
-    next: Option<(Stamp, bool)>,
+    /// A warning raised and not yet taken; scratch. Never state.
     #[serde(skip)]
     warning: Option<u64>,
     #[serde(skip)]
@@ -341,7 +339,6 @@ impl Isotonic {
             clock: Clock::default(),
             over: None,
             warned: false,
-            next: None,
             warning: None,
             scratch: Scratch::default(),
             cfg,
@@ -354,7 +351,23 @@ impl Isotonic {
 
     /// Every learned row's weight (the window's under a window): `n_eff`.
     pub fn n_eff(&self) -> f64 {
-        self.w_sum
+        self.at_handed().map_or(self.w_sum, |at| at.w_sum)
+    }
+
+    /// The window as it stands at the stamp handed for the next row, where
+    /// rows have left it by then: what an accessor read between the hand
+    /// and the step reads (hard rule 8: the weight a row reports is the
+    /// weight of the rows its read sees). `None` where nothing has left.
+    fn at_handed(&self) -> Option<Self> {
+        let s = self
+            .clock
+            .place
+            .handed()
+            .filter(|&s| self.oldest_has_left(s))?;
+        let mut at = self.clone();
+        let mut touched = vec![false; self.cfg.n_targets];
+        at.trim(s, &mut touched);
+        Some(at)
     }
 
     /// Target `j`'s weight over the rows it was present on.
@@ -452,43 +465,11 @@ impl Isotonic {
         out.extra = None;
     }
 
-    /// The window's key for a row: on the row clock the count of the rows
-    /// that counted (this one too, where `counting`), else the stamp
-    /// handed, else the clock summed from the steps.
-    fn window_key(&self, now: Option<(Stamp, bool)>, d_clock: f64, counting: bool) -> Stamp {
-        match now {
-            Some((_, true)) => Stamp::from((self.clock.counted + u64::from(counting)) as f64),
-            Some((s, false)) => s,
-            None => Stamp::from(self.clock.own + d_clock),
-        }
-    }
-
-    /// A read ahead's key, for a row `d_clock` after the last stepped.
-    fn key_ahead(&self, d_clock: f64) -> Stamp {
-        match self.clock.read {
-            _ if self.clock.on_rows => Stamp::from(self.clock.counted as f64 + 1.0),
-            Some(last) => crate::since::back_by(last, -d_clock),
-            None => Stamp::from(self.clock.own + d_clock),
-        }
-    }
-
-    /// Where a row left a clock window's keys: nothing without one, so a
-    /// row of weight 0 changes nothing there.
-    fn note_clock(&mut self, handed: Option<(Stamp, bool)>, counting: bool) {
-        if self.cfg.window_clock.is_none() {
-            return;
-        }
-        self.clock.counted += u64::from(counting);
-        if let Some((s, rows)) = handed {
-            self.clock.read = Some(s);
-            self.clock.on_rows = rows;
-        }
-    }
-
     /// The row's own step of `d_clock`: the weights decay by its factor and
-    /// the clock moves on. Nothing but the clock without a decay.
+    /// the clock moves on, to the row's place ([`Place::step`]). Nothing but
+    /// the clock without a decay.
     fn advance(&mut self, d_clock: f64) {
-        self.clock.own += d_clock;
+        self.clock.place.step(d_clock);
         if !self.cfg.decays() {
             return;
         }
@@ -506,12 +487,12 @@ impl Isotonic {
         if !self.cfg.decays() {
             return 1.0;
         }
-        let scale = self.cfg.decay.factor(self.clock.origin - self.clock.own);
+        let scale = self.cfg.decay.factor(self.clock.origin - self.clock.own());
         if scale <= REBASE_AT {
             return scale;
         }
-        let down = self.cfg.decay.factor(self.clock.own - self.clock.origin);
-        self.clock.origin = self.clock.own;
+        let down = self.cfg.decay.factor(self.clock.own() - self.clock.origin);
+        self.clock.origin = self.clock.own();
         let windowed = self.ring.is_some();
         for t in &mut self.targets {
             for w in &mut t.w {
@@ -566,7 +547,7 @@ impl Isotonic {
         ring.stamp.pop_front();
         let empty = ring.x.is_empty();
         let w = if self.cfg.decays() {
-            kept * self.cfg.decay.factor(self.clock.own - self.clock.origin)
+            kept * self.cfg.decay.factor(self.clock.own() - self.clock.origin)
         } else {
             kept
         };
@@ -650,18 +631,10 @@ impl Isotonic {
         self.read_into_at(x, floor, out);
     }
 
-    fn key_at(&self, d_clock: f64, stamp: Stamp) -> Stamp {
-        if self.cfg.window_clock.is_some() && !self.clock.on_rows {
-            stamp
-        } else {
-            self.key_ahead(d_clock)
-        }
-    }
-
     /// [`OnlineModel::predict`] for a row whose place on the clock the
     /// caller knows, `stamp`, as [`OnlineModel::stamp_next`] hands a
-    /// step's. Without a clock window (or on the row clock, whose keys
-    /// count accepted rows) the stamp is not read.
+    /// step's, on every clock (the row clock's stamp is the stream's row
+    /// number). Without a clock window the stamp is not read.
     pub fn predict_at(&self, x: &[f64], d_clock: f64, stamp: Stamp) -> Step {
         self.predict_with_floor_at(x, d_clock, stamp, self.cfg.min_weight)
     }
@@ -673,23 +646,19 @@ impl Isotonic {
             return refused;
         }
         let mut out = Step::default();
-        let key = self.key_at(d_clock, stamp);
-        self.read_ahead(key, x[0], floor, &mut out);
+        self.read_ahead(stamp, x[0], floor, &mut out);
         out
     }
 
-    /// Whether trimming a clock window at `stamp` (or `d_clock` ahead on
-    /// the row clock) can take any target's weight below `top`.
+    /// Whether trimming a clock window at `stamp` (or, with none, the place
+    /// `d_clock` ahead) can take any target's weight below `top`.
     pub fn trims_below(&self, d_clock: f64, stamp: Option<Stamp>, top: f64) -> bool {
         let (Some(span), Some(ring)) = (self.cfg.window_clock, &self.ring) else {
             return false;
         };
-        let key = match stamp {
-            Some(s) => self.key_at(d_clock, s),
-            None => self.key_ahead(d_clock),
-        };
+        let key = stamp.unwrap_or_else(|| self.clock.place.peek(d_clock));
         let scale = if self.cfg.decays() {
-            self.cfg.decay.factor(self.clock.own - self.clock.origin)
+            self.cfg.decay.factor(self.clock.own() - self.clock.origin)
         } else {
             1.0
         };
@@ -766,7 +735,7 @@ impl Isotonic {
         targets
             && ring
             && finite_pos(&self.w_sum)
-            && self.clock.own.is_finite()
+            && self.clock.own().is_finite()
             && self.clock.origin.is_finite()
     }
 }
@@ -822,9 +791,9 @@ impl OnlineModel for Isotonic {
             return;
         }
         let x0 = x[0];
-        let handed = self.next.take();
+        let key = self.clock.place.peek(d_clock);
         if self.over.is_some() {
-            let key = self.window_key(handed, d_clock, weight >= f64::MIN_POSITIVE);
+            self.clock.place.discard_next();
             self.read_ahead(key, x0, self.cfg.min_weight, out);
             return;
         }
@@ -836,14 +805,11 @@ impl OnlineModel for Isotonic {
             // would stand at the row, and nothing kept but where it stood.
             // Handed to the model directly, under a decay it decays the
             // weights, which advances its clock and learns nothing.
-            let key = self.window_key(handed, d_clock, false);
             self.read_ahead(key, x0, self.cfg.min_weight, out);
-            self.note_clock(handed, false);
             self.advance(d_clock);
             return;
         }
         let m = self.cfg.n_targets;
-        let key = self.window_key(handed, d_clock, true);
         let cap = self.cfg.cap();
         if self.cfg.window_rows.is_none() {
             let drop_bytes = match (&self.ring, self.cfg.window_clock) {
@@ -865,6 +831,7 @@ impl OnlineModel for Isotonic {
             };
             let bytes = self.bytes_with(x0, y) - drop_bytes;
             if !self.held_cap().admit(bytes, cap) {
+                self.clock.place.discard_next();
                 self.read_ahead(key, x0, self.cfg.min_weight, out);
                 return;
             }
@@ -872,7 +839,6 @@ impl OnlineModel for Isotonic {
         let mut touched = std::mem::take(&mut self.scratch.touched);
         touched.clear();
         touched.resize(m, false);
-        self.note_clock(handed, true);
         // The rows out of a clock window by now leave before the row is
         // read, and `n_eff` is the weight of the rows it reads (hard rule 8).
         self.trim(key, &mut touched);
@@ -944,7 +910,7 @@ impl OnlineModel for Isotonic {
             return refused;
         }
         let mut out = Step::default();
-        let key = self.key_ahead(d_clock);
+        let key = self.clock.place.peek(d_clock);
         self.read_ahead(key, x[0], self.cfg.min_weight, &mut out);
         out
     }
@@ -962,12 +928,11 @@ impl OnlineModel for Isotonic {
         out
     }
 
+    /// A clock window keys its rows by the stamp handed, on every clock.
     fn stamp_next(&mut self, stamp: Stamp) {
-        self.next = Some((stamp, false));
-    }
-
-    fn stamp_next_on_rows(&mut self, stamp: Stamp) {
-        self.next = Some((stamp, true));
+        if self.cfg.window_clock.is_some() {
+            self.clock.place.hand(stamp);
+        }
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {
@@ -980,7 +945,8 @@ impl OnlineModel for Isotonic {
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
-        out.extend(self.targets.iter().map(|t| t.weight));
+        let at = self.at_handed();
+        out.extend(at.as_ref().unwrap_or(self).targets.iter().map(|t| t.weight));
         true
     }
 

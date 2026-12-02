@@ -532,44 +532,19 @@ mod generated {
     }
 
     /// The three clauses over one stream, with the save and restore at row
-    /// `split` (past the end: never), in the named msgpack every bank file
-    /// writes (review 584 M22-9 (3)): the positional encoding cannot read
-    /// back a struct whose skipped field is not its last, and no file is
-    /// written in it.
+    /// `split` (past the end: never), in the named msgpack a state is
+    /// serialized in: a state is read by its fields' names, and the
+    /// positional encoding is not supported (review 584 M22-6; `State`'s
+    /// docs).
     fn contract<M: OnlineModel>(
         build: impl Fn() -> M,
         rows: &[GenRow],
         split: usize,
     ) -> Result<(), TestCaseError> {
-        contract_encoding(build, rows, split, true)
-    }
-
-    /// [`contract`] through named msgpack (`to_vec_named`), the encoding every
-    /// bank file writes: for models whose struct carries a non-trailing
-    /// `skip_serializing_if` (`ewm_moments` windowed, as `BOCPD-4` and
-    /// `HMM-5 (4)` do).
-    fn contract_named<M: OnlineModel>(
-        build: impl Fn() -> M,
-        rows: &[GenRow],
-        split: usize,
-    ) -> Result<(), TestCaseError> {
-        contract_encoding(build, rows, split, true)
-    }
-
-    fn contract_encoding<M: OnlineModel>(
-        build: impl Fn() -> M,
-        rows: &[GenRow],
-        split: usize,
-        named: bool,
-    ) -> Result<(), TestCaseError> {
         let (mut whole, mut parted) = (build(), build());
         for (i, r) in rows.iter().enumerate() {
             if i == split {
-                let bytes = if named {
-                    rmp_serde::to_vec_named(&parted.state()).unwrap()
-                } else {
-                    rmp_serde::to_vec(&parted.state()).unwrap()
-                };
+                let bytes = rmp_serde::to_vec_named(&parted.state()).unwrap();
                 parted = M::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
             }
             let d = if i == 0 { 0.0 } else { r.d };
@@ -1845,11 +1820,7 @@ mod generated {
         /// `ewm_moments` under decay, row window, and clock window, each
         /// window both with no decay and under a finite half-life (review
         /// 584, M11-11 (a): the windows under decay, where M11-9's weight
-        /// lived, were held by no contract). Windowed forms round-trip
-        /// through named msgpack (`contract_named`), matching `BOCPD-4` and
-        /// `HMM-5 (4)` (non-trailing `skip_serializing_if` on
-        /// `EwmMoments::bufs` / `EwmMomentsCfg` breaks compact positional
-        /// msgpack; every bank file writes named msgpack).
+        /// lived, were held by no contract).
         #[test]
         fn ewm_moments(rows in stream_of(1, 0, false), split in 0usize..60, mode in 0usize..5) {
             let build = || {
@@ -1877,11 +1848,7 @@ mod generated {
                 };
                 EwmMoments::new(c).unwrap()
             };
-            if mode == 0 {
-                contract(build, &rows, split)?;
-            } else {
-                contract_named(build, &rows, split)?;
-            }
+            contract(build, &rows, split)?;
         }
 
         /// `ar` plain, with AIC order selection, and under a clock window.
@@ -2147,10 +2114,11 @@ fn realized() {
     assert!((r.after_gap - (r.before_gap * 0.5f64.powi(10) + 1.0)).abs() < 1e-9);
     assert!(r.roundtrips);
     // Under a window `n_eff` is the weight inside it (hard rule 8): the six
-    // rows' of a window of six, the thirteen of a span of 12.5 units a step
-    // apart; a gap does not move a window of rows, and a gap past the clock
-    // window's span empties it at the row the gap ends on, after that row
-    // reports.
+    // rows' of a window of six, the twelve of a span of 12.5 units a step
+    // apart, read at the row's own stamp (`(T - 12.5, T]` less the row
+    // itself; review 584, P3-12); a gap does not move a window of rows, and
+    // a gap past the clock window's span empties it at the row the gap ends
+    // on, before that row reports.
     let r = probe_windowed(
         Realized::new(realized_rows_cfg()).unwrap(),
         2,
@@ -2164,7 +2132,7 @@ fn realized() {
         2,
         Some(&Realized::n_eff),
     );
-    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 13.0]);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 12.0]);
     assert!(r.roundtrips);
 }
 
@@ -2288,7 +2256,7 @@ fn power_variation() {
         2,
         Some(&PowerVariation::n_eff),
     );
-    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 13.0]);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 12.0]);
     assert!(r.roundtrips);
 }
 

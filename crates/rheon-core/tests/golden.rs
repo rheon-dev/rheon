@@ -5864,17 +5864,19 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // (next 3) reflect renamed config fields (`emit_se`, `lm_window_rows`,
     // `lm_alpha`); realized's moved again with the products' squared weights
     // its jump flag reads (review 584, M4-1), and power_variation's (last 3)
-    // with its centered term read in double-double (M4-9).
+    // with its centered term read in double-double (M4-9). The clock
+    // windows' (the third of each) moved with the read at the row's own
+    // stamp, the rows that have left by then out of it (P3-12).
     let want: [u64; 9] = [
         0x0c4f_7464_eb0a_00e3,
         0x44d3_ac4b_e432_812e,
         0x2bcf_daf7_c7c3_a467,
         0xb29e_d2f9_50a9_2ff2,
         0x0c8f_00d0_7d0b_a4af,
-        0xd11c_f69b_ef97_c221,
+        0xc3b6_90dc_139c_2cd1,
         0x6d3a_768a_520c_7762,
         0x5a30_a65c_ba4b_1e5d,
-        0xc82e_8630_4d11_0066,
+        0xb7f9_9b99_7ddb_f6b5,
     ];
     assert_eq!(
         got.iter().map(|h| format!("{h:#018x}")).collect::<Vec<_>>(),

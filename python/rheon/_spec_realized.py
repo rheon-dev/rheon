@@ -70,8 +70,10 @@ def realized(
         clock units: a number of the clock's units, or of rows where the
         spec has no clock, or a duration such as ``"30m"`` on a temporal
         clock; finite and above 0. A row leaves the window when it is
-        ``window_size`` old, decided on the rows' exact stamps; a row reads
-        the window as it stood after the row before it. How many rows that
+        ``window_size`` old, decided on the rows' exact stamps; a row at
+        ``T`` reads the window as it stands at its own stamp, the rows of
+        ``(T - window_size, T]`` before it, so a row after a long gap reads
+        an empty window. How many rows that
         holds is the data's, so its bytes are checked as the rows go in
         (see ``max_state_bytes``). Refused beside ``window_rows``. Default
         none.

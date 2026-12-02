@@ -120,6 +120,11 @@ fn probe_checked<M: OnlineModel + Clone>(
     };
 
     for i in 0..40 {
+        // Each row stamped as a stream stamps it, at its place on the clock
+        // the steps sum to (`i`): a window read at the row's own stamp
+        // reads its weight there, in the accessor as in the step (hard
+        // rule 8; review 584, P3-12).
+        m.stamp_next(Stamp::Raw(i as f64, 0.0));
         let before = n_eff_of.map(|f| f(&m));
         let step = row(&mut m, &mut s, if i == 0 { 0.0 } else { 1.0 });
         if let Some(before) = before {
@@ -160,10 +165,8 @@ fn probe_checked<M: OnlineModel + Clone>(
     refuses_unusable_values(&m, &rows[0], &rows[1..], kind, n_eff_of);
 
     // Serialize here, before the two branches diverge, in the named form a
-    // state file is written in: the positional one cannot carry a struct
-    // whose optional fields are skipped before a later one that is written
-    // (a `glm`'s or `expectile`'s adaptive refit, `adaptive_refit` after an
-    // absent `max_state_bytes`), which the bank never writes.
+    // state is serialized in (the positional form is not supported:
+    // `State`'s docs).
     let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
     let mut restored = M::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
 

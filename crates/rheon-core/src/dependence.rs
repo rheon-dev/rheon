@@ -789,9 +789,27 @@ impl Dependence {
         &self.cfg
     }
 
-    /// Accumulated weight before the next row (inside the window under a window).
+    /// Accumulated weight before the next row (inside the window under a
+    /// window, as it stands at the stamp handed for the row where one is:
+    /// hard rule 8, the weight of the rows the row's read sees).
     pub fn n_eff(&self) -> f64 {
-        self.w_sum
+        match self.at_handed() {
+            Some(at) => at.w_sum,
+            None => self.w_sum,
+        }
+    }
+
+    /// The model as it stands at the stamp handed for the next row, where
+    /// rows have left a clock window by then: what an accessor read between
+    /// the hand and the step reads. `None` where none has.
+    fn at_handed(&self) -> Option<Self> {
+        let s = self.place.as_ref()?.handed()?;
+        if self.expired_count(s) == 0 {
+            return None;
+        }
+        let mut at = self.clone();
+        at.trim_before_read(s);
+        Some(at)
     }
 
     /// True while MI bin edges are still collecting warm-up rows.
@@ -2495,6 +2513,9 @@ impl OnlineModel for Dependence {
     /// 0 read every row as expired and withheld every row. The read at the
     /// row's own stamp gates the row itself.
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        if let Some(at) = self.at_handed() {
+            return at.target_n_eff_into(out);
+        }
         out.clear();
         if !(self.mi_hold.is_some() && self.val_ring.is_none() && self.cfg.windowed()) {
             out.extend_from_slice(&self.target_w);

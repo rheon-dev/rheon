@@ -232,6 +232,12 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
         // on a stream whose components differ, with the same weights and
         // gaps.
         0
+    } else if kind == "realized" {
+        // Under a window of 12.5 clock units the stream's gaps of 25 empty
+        // the window at the row each ends on, which reads it at its own
+        // stamp (review 584, P3-12), and the rows after it wait on
+        // `min_weight` (3 rows) before the read is ready again: 297 here.
+        280
     } else {
         300
     };

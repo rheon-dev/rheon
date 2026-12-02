@@ -680,7 +680,7 @@ fn trims_below_over_cap_weight_and_clock_window_drop_bytes() {
     // Set exact `origin = 4.0, own = 6.0` (`own - origin = 2.0 => scale = 0.5`;
     // `own + origin = 10 => 0.03125`, `own / origin = 1.5 => 0.5946`, `kept / scale = 4.0`).
     m_dec.clock.origin = 4.0;
-    m_dec.clock.own = 6.0;
+    m_dec.clock.place.set_own(6.0);
     m_dec.ring.as_mut().unwrap().w[0] = 2.0; // only row 0 (`stamp = 0.0`) leaves at `stamp = 10.5`
     let w0 = m_dec.targets[0].weight;
     // Exact `drop_w = 2.0 * 0.5 = 1.0`: `w0 - 1.0 < w0 - 0.5` is `true` (kills `own + origin` -> 0.0625).
@@ -688,7 +688,7 @@ fn trims_below_over_cap_weight_and_clock_window_drop_bytes() {
     // `w0 - 1.0 < w0 - 1.1` is `false` (kills `own / origin` -> 1.189 and `kept / scale` -> 4.0).
     assert!(!m_dec.trims_below(0.0, Some(Stamp::Raw(10.5, 0.0)), w0 - 1.1));
 
-    // 2. Post-cap (`over.is_some()`) row-clock `window_key`: `weight >= f64::MIN_POSITIVE` (`>=` not `<`).
+    // 2. Post-cap (`over.is_some()`) row-clock reads at the handed stamp.
     let mut m_over = Isotonic::new(IsotonicCfg {
         window_clock: Some(4.0),
         closed: WindowClosed::Right,
@@ -704,7 +704,12 @@ fn trims_below_over_cap_weight_and_clock_window_drop_bytes() {
     m_over.stamp_next_on_rows(Stamp::from(5.0));
     let pos = m_over.step(&[5.0], &[Some(5.0)], 1.0, 1.0);
     assert_eq!(pos.n_eff, 3.0);
+    // A row of weight 0 reads at its handed stamp too (one span clock,
+    // review 584 M22-5): at 5 row 1 has left, at 4 it has not.
     m_over.stamp_next_on_rows(Stamp::from(5.0));
+    let zero = m_over.step(&[5.0], &[Some(5.0)], 1.0, 0.0);
+    assert_eq!(zero.n_eff, 3.0);
+    m_over.stamp_next_on_rows(Stamp::from(4.0));
     let zero = m_over.step(&[5.0], &[Some(5.0)], 1.0, 0.0);
     assert_eq!(zero.n_eff, 4.0);
 

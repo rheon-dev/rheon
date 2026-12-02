@@ -135,15 +135,17 @@ fn a_window_of_clock_units_holds_the_rows_of_its_span_on_either_edge() {
         let rows: Vec<Row> = (0..n).map(|i| (d[i], vec![Some(r[i])], 1.0)).collect();
         let steps = run(&mut m, &rows);
         for i in 1..n {
-            let last = t[i - 1];
+            // The window at the row's own stamp, the rows before it
+            // (review 584, P3-12).
+            let last = t[i];
             let from = (0..i)
                 .find(|&j| {
                     let age = last - t[j];
                     age < span || (closed == WindowClosed::Both && age == span)
                 })
-                .unwrap();
-            ties += usize::from(last - t[from.saturating_sub(1)] == span);
-            if i % 7 == 0 || from > 0 && last - t[from - 1] == span {
+                .unwrap_or(i);
+            ties += usize::from(from > 0 && last - t[from - 1] == span);
+            if from < i && (i % 7 == 0 || from > 0 && last - t[from - 1] == span) {
                 hold(
                     &mut worst,
                     gaps(&steps[i].pred, &paper::measures(&r[from..i])),

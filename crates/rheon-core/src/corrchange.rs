@@ -144,6 +144,7 @@ fn above(a: f64, b: f64) -> bool {
     a > b
 }
 
+use crate::clock_span::Place;
 use crate::since::Since;
 use crate::window_moments::WindowSums;
 use crate::{Decay, EwDiag, SplitMix64, Stamp};
@@ -987,60 +988,6 @@ impl Monitoring {
     }
 }
 
-/// The clock a clock form's spans are read on (docs/PLAN.md task 553):
-/// where the stream stands, and the stamp handed for the next row. Kept only
-/// under `window_size`. A row's key is its stamp where the caller hands one,
-/// the count of the rows that counted on the row clock, and the clock summed
-/// from the steps for a caller that hands none; a row of weight 0 counts in
-/// no clock (hard rule 9), so on the row clock it is no step.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct SpanClock {
-    /// The clock summed from every step.
-    #[serde(with = "crate::humanfloat::f64_or_tag")]
-    own: f64,
-    /// The rows that counted: the key on the row clock.
-    counted: u64,
-    /// The stamp of the last row stepped, where one was handed: what a read
-    /// ahead is taken from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    read: Option<Stamp>,
-    /// The last stamp handed was the row clock's.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    on_rows: bool,
-    /// The next row's stamp, and whether it is the row clock's. Never state.
-    #[serde(skip)]
-    next: Option<(Stamp, bool)>,
-}
-
-impl SpanClock {
-    /// The key of a row `d_clock` after the last, read as a row that counts:
-    /// the stamp handed for it, or a read ahead of the last.
-    fn key(&self, d_clock: f64) -> Stamp {
-        match self.next {
-            Some((_, true)) => Stamp::from((self.counted + 1) as f64),
-            Some((s, false)) => s,
-            None if self.on_rows => Stamp::from((self.counted + 1) as f64),
-            None => match self.read {
-                Some(last) => crate::since::back_by(last, -d_clock),
-                None => Stamp::from(self.own + d_clock),
-            },
-        }
-    }
-
-    /// A row stepped, `d_clock` after the last; it counts where `counts`.
-    fn step(&mut self, d_clock: f64, counts: bool) {
-        let handed = self.next.take();
-        self.own += d_clock;
-        if counts {
-            self.counted += 1;
-        }
-        if let Some((s, rows)) = handed {
-            self.read = Some(s);
-            self.on_rows = rows;
-        }
-    }
-}
-
 /// The constancy monitor; see the module docs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CorrChange {
@@ -1090,7 +1037,7 @@ pub struct CorrChange {
     /// Under `window_size` (docs/PLAN.md task 553), and written only there:
     /// the clock the spans are read on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    clock: Option<SpanClock>,
+    clock: Option<Place>,
     /// The key of the first row of the span, history or period in
     /// progress, or of the ring since it last started (`window`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1343,7 +1290,7 @@ impl CorrChange {
             sums,
             work: Work::default(),
             since_draw: cfg.permute_every.map(|_| Since::default()),
-            clock: cfg.span_clock.map(|_| SpanClock::default()),
+            clock: cfg.span_clock.map(|_| Place::default()),
             first: None,
             keys: VecDeque::new(),
             perm_counts: None,
@@ -3100,16 +3047,13 @@ impl CorrChange {
 
     /// [`crate::OnlineModel::predict`] for a row whose place on the clock
     /// the caller knows, `stamp`, as [`crate::OnlineModel::stamp_next`]
-    /// hands a step's. Without `window_size` (or on the row clock, whose
-    /// keys count accepted rows) the stamp is not read.
+    /// hands a step's, on every clock (the row clock's stamp is the
+    /// stream's row number). Without `window_size` the stamp is not read.
     pub fn predict_at(&self, x: &[f64], d_clock: f64, stamp: Stamp) -> crate::Step {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
-        let key = self
-            .clock
-            .as_ref()
-            .map(|c| if c.on_rows { c.key(d_clock) } else { stamp });
+        let key = self.clock.as_ref().map(|_| stamp);
         crate::Step {
             pred: self.read(x, key),
             n_eff: self.n_eff,
@@ -3135,9 +3079,9 @@ impl crate::OnlineModel for CorrChange {
             *out = refused;
             return;
         }
-        // The row's place on a clock form's clock, read as a row that
-        // counts: a row of weight 0 is reported as one would be.
-        let key = self.clock.as_ref().map(|c| c.key(d_clock));
+        // The row's place on a clock form's clock ([`Place`]): its own
+        // stamp, on every clock.
+        let key = self.clock.as_ref().map(|c| c.peek(d_clock));
         // `predict`'s answer, read before the row: `x` is usable here. Only
         // the window kind's report reads the working space; the others are
         // given an empty one, which allocates nothing, rather than pay to
@@ -3158,7 +3102,7 @@ impl crate::OnlineModel for CorrChange {
                 s.discard_next();
             }
             if let Some(c) = self.clock.as_mut() {
-                c.next = None;
+                c.discard_next();
             }
             return;
         }
@@ -3174,7 +3118,7 @@ impl crate::OnlineModel for CorrChange {
                     s.discard_next();
                 }
                 if let Some(c) = self.clock.as_mut() {
-                    c.next = None;
+                    c.discard_next();
                 }
                 return;
             }
@@ -3183,10 +3127,10 @@ impl crate::OnlineModel for CorrChange {
         if let Some(s) = self.since_draw.as_mut() {
             s.step(d_clock);
         }
-        // A row of weight 0 counts in no clock (hard rule 9): on the row
-        // clock it is no step, and it is in no span or window.
+        // A row of weight 0 is in no span or window (hard rule 9); handed
+        // to the model directly, the place moves to it.
         if let Some(c) = self.clock.as_mut() {
-            c.step(d_clock, weight > 0.0);
+            c.step(d_clock);
         }
         if weight <= 0.0 {
             // Hard rule 8: `n_eff` is the accumulated weight before the
@@ -3325,19 +3269,19 @@ impl crate::OnlineModel for CorrChange {
             s.stamp_next(stamp);
         }
         if let Some(c) = self.clock.as_mut() {
-            c.next = Some((stamp, false));
+            c.hand(stamp);
         }
     }
 
     /// On the row clock the redraw's clock counts from a row before the
-    /// first, as every cadence does; a clock form's span counts the rows
-    /// that counted.
+    /// first, as every cadence does; a clock form's span keys its rows by
+    /// the stamp, as on any clock.
     fn stamp_next_on_rows(&mut self, stamp: crate::Stamp) {
         if let Some(s) = self.since_draw.as_mut() {
             s.stamp_next_on_rows(stamp);
         }
         if let Some(c) = self.clock.as_mut() {
-            c.next = Some((stamp, true));
+            c.hand(stamp);
         }
     }
 
@@ -3353,7 +3297,7 @@ impl crate::OnlineModel for CorrChange {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
-        let key = self.clock.as_ref().map(|c| c.key(d_clock));
+        let key = self.clock.as_ref().map(|c| c.peek(d_clock));
         crate::Step {
             pred: self.read(x, key),
             n_eff: self.n_eff,

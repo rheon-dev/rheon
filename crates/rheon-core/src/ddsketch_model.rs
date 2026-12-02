@@ -81,7 +81,7 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 use crate::Stamp;
-use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, check_max_state_bytes};
+use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, Place, check_max_state_bytes};
 use crate::ddsketch::{DdSketch, Mapping, Slot};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::tdigest_model::level_identified;
@@ -283,20 +283,6 @@ struct Ring {
     stamp: VecDeque<Stamp>,
 }
 
-/// Where the clock stands, for a clock window's keys.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct Clock {
-    /// The clock summed from every step: the key for a caller that hands
-    /// no stamps.
-    own: f64,
-    /// The rows that counted: the key on the row clock.
-    counted: u64,
-    /// The stamp of the last row stepped, whatever its weight.
-    read: Option<Stamp>,
-    /// The last stamp handed was the row clock's.
-    on_rows: bool,
-}
-
 /// A DDSketch a target, read at the configured levels (the module's
 /// equations).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -312,16 +298,15 @@ pub struct DdSketchModel {
     target_w2: Vec<f64>,
     target_n: Vec<u64>,
     ring: Option<Ring>,
-    clock: Clock,
+    /// Where a clock window's rows are keyed: the one span clock
+    /// ([`Place`]), moved only under a clock window.
+    clock: Place,
     /// The bytes a row would have taken the state to, past the cap: from
     /// then on no row is learned.
     over: Option<u64>,
     /// The half-of-the-cap warning has been raised (once a group).
     warned: bool,
-    /// The next row's stamp, and whether it is the row clock's; and a
-    /// warning raised and not yet taken. Never state.
-    #[serde(skip)]
-    next: Option<(Stamp, bool)>,
+    /// A warning raised and not yet taken. Never state.
     #[serde(skip)]
     warning: Option<u64>,
 }
@@ -339,10 +324,9 @@ impl DdSketchModel {
             target_w2: vec![0.0; n],
             target_n: vec![0; n],
             ring: cfg.windowed().then(Ring::default),
-            clock: Clock::default(),
+            clock: Place::default(),
             over: None,
             warned: false,
-            next: None,
             warning: None,
             cfg,
         })
@@ -356,9 +340,17 @@ impl DdSketchModel {
         &self.map
     }
 
-    /// Every learned row's weight (the window's under a window): `n_eff`.
+    /// Every learned row's weight (the window's under a window): `n_eff`,
+    /// at the stamp handed for the next row where one is (hard rule 8).
     pub fn n_eff(&self) -> f64 {
-        self.w_sum
+        match self.clock.handed().filter(|&s| self.oldest_has_left(s)) {
+            Some(s) => {
+                let mut at = self.clone();
+                at.trim(s);
+                at.w_sum
+            }
+            None => self.w_sum,
+        }
     }
 
     /// Target `j`'s sketch.
@@ -392,10 +384,10 @@ impl DdSketchModel {
     /// the state as the last row left it holds more rows than the read sees,
     /// and a level it identifies may be one the row's read does not (rows 13
     /// apart under a window of 25: two rows held, one read; review 584,
-    /// M21-2). As [`Self::predict_at`] keys it; without a clock window, or
-    /// on the row clock, the state as it stands.
+    /// M21-2). As [`Self::predict_at`] keys it, on every clock; without a
+    /// clock window, the state as it stands.
     pub fn beyond_sample_at(&self, stamp: Stamp) -> bool {
-        if self.cfg.window_clock.is_none() || self.clock.on_rows {
+        if self.cfg.window_clock.is_none() {
             return self.beyond_sample();
         }
         if self.oldest_has_left(stamp) {
@@ -471,37 +463,11 @@ impl DdSketchModel {
         }
     }
 
-    /// The window's key for a row: on the row clock the count of the rows
-    /// that counted (this one too, where `counting`), else the stamp
-    /// handed, else the clock summed from the steps.
-    fn window_key(&self, now: Option<(Stamp, bool)>, d_clock: f64, counting: bool) -> Stamp {
-        match now {
-            Some((_, true)) => Stamp::from((self.clock.counted + u64::from(counting)) as f64),
-            Some((s, false)) => s,
-            None => Stamp::from(self.clock.own + d_clock),
-        }
-    }
-
-    /// A read ahead's key, for a row `d_clock` after the last stepped.
-    fn key_ahead(&self, d_clock: f64) -> Stamp {
-        match self.clock.read {
-            _ if self.clock.on_rows => Stamp::from(self.clock.counted as f64 + 1.0),
-            Some(last) => crate::since::back_by(last, -d_clock),
-            None => Stamp::from(self.clock.own + d_clock),
-        }
-    }
-
     /// Where a row left the clock: kept for a clock window's keys alone, so
     /// without one a row of weight 0 changes nothing at all.
-    fn note_clock(&mut self, d_clock: f64, handed: Option<(Stamp, bool)>, counting: bool) {
-        if self.cfg.window_clock.is_none() {
-            return;
-        }
-        self.clock.own += d_clock;
-        self.clock.counted += u64::from(counting);
-        if let Some((s, rows)) = handed {
-            self.clock.read = Some(s);
-            self.clock.on_rows = rows;
+    fn note_clock(&mut self, d_clock: f64) {
+        if self.cfg.window_clock.is_some() {
+            self.clock.step(d_clock);
         }
     }
 
@@ -632,16 +598,11 @@ impl DdSketchModel {
 
     /// [`OnlineModel::predict`] for a row whose place on the clock the
     /// caller knows, `stamp`, as [`OnlineModel::stamp_next`] hands a
-    /// step's. Without a clock window (or on the row clock, whose keys
-    /// count accepted rows) the stamp is not read.
-    pub fn predict_at(&self, _x: &[f64], d_clock: f64, stamp: Stamp) -> Step {
+    /// step's, on every clock (the row clock's stamp is the stream's row
+    /// number). Without a clock window the stamp is not read.
+    pub fn predict_at(&self, _x: &[f64], _d_clock: f64, stamp: Stamp) -> Step {
         let mut out = Step::default();
-        let key = if self.cfg.window_clock.is_some() && !self.clock.on_rows {
-            stamp
-        } else {
-            self.key_ahead(d_clock)
-        };
-        self.read_ahead(key, &mut out);
+        self.read_ahead(stamp, &mut out);
         out
     }
 
@@ -725,9 +686,9 @@ impl OnlineModel for DdSketchModel {
             *out = refused;
             return;
         }
-        let handed = self.next.take();
+        let key = self.clock.peek(d_clock);
         if self.over.is_some() {
-            let key = self.window_key(handed, d_clock, weight > 0.0);
+            self.clock.discard_next();
             self.read_ahead(key, out);
             return;
         }
@@ -736,13 +697,11 @@ impl OnlineModel for DdSketchModel {
             // would stand at the row, and nothing kept but where it stood.
             // Handed to the model directly, under a decay it decays the
             // weights, which advances its clock and learns nothing.
-            let key = self.window_key(handed, d_clock, false);
             self.read_ahead(key, out);
-            self.note_clock(d_clock, handed, false);
+            self.note_clock(d_clock);
             self.decay_by(d_clock);
             return;
         }
-        let key = self.window_key(handed, d_clock, true);
         let slots: Vec<Option<Slot>> = (0..self.cfg.n_targets)
             .map(|j| y.get(j).copied().flatten().map(|v| Slot::of(&self.map, v)))
             .collect();
@@ -757,15 +716,17 @@ impl OnlineModel for DdSketchModel {
                 trial.trim(key);
                 let bytes = trial.bytes_with(&slots);
                 if !self.held_cap().admit(bytes, cap) {
+                    self.clock.discard_next();
                     trial.read_into(out);
                     return;
                 }
             } else if !self.held_cap().admit(pre_bytes, cap) {
+                self.clock.discard_next();
                 self.read_into(out);
                 return;
             }
         }
-        self.note_clock(d_clock, handed, true);
+        self.note_clock(d_clock);
         // The rows out of a clock window by now leave before the row is
         // read, and `n_eff` is the weight of the rows it reads (hard rule 8).
         self.trim(key);
@@ -802,17 +763,15 @@ impl OnlineModel for DdSketchModel {
 
     fn predict(&self, _x: &[f64], d_clock: f64) -> Step {
         let mut out = Step::default();
-        let key = self.key_ahead(d_clock);
-        self.read_ahead(key, &mut out);
+        self.read_ahead(self.clock.peek(d_clock), &mut out);
         out
     }
 
+    /// A clock window keys its rows by the stamp handed, on every clock.
     fn stamp_next(&mut self, stamp: Stamp) {
-        self.next = Some((stamp, false));
-    }
-
-    fn stamp_next_on_rows(&mut self, stamp: Stamp) {
-        self.next = Some((stamp, true));
+        if self.cfg.window_clock.is_some() {
+            self.clock.hand(stamp);
+        }
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {
@@ -823,9 +782,18 @@ impl OnlineModel for DdSketchModel {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
     }
 
+    /// Each target's weight in the window as it stands at the stamp
+    /// handed, if one is (hard rule 8), else as the last row left it.
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
-        out.extend_from_slice(&self.target_w);
+        match self.clock.handed().filter(|&s| self.oldest_has_left(s)) {
+            Some(s) => {
+                let mut at = self.clone();
+                at.trim(s);
+                out.extend_from_slice(&at.target_w);
+            }
+            None => out.extend_from_slice(&self.target_w),
+        }
         true
     }
 

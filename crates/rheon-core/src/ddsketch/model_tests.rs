@@ -537,11 +537,11 @@ fn scaling_every_weight_changes_nothing_but_the_weight() {
     }
 }
 
-/// After a cap breach (`over.is_some()`), row-clock `stamp_next_on_rows` reads
-/// advance the hypothetical window key by 1 for positive-weight rows (`weight > 0.0`)
-/// and by 0 for zero-weight rows.
+/// After a cap breach (`over.is_some()`), a row on the row clock reads the
+/// window at its handed stamp, as on any clock and whatever its weight (one
+/// span clock, review 584 M22-5): at 5, row 1 has left; at 4, it has not.
 #[test]
-fn over_cap_row_clock_read_ahead_distinguishes_positive_and_zero_weight() {
+fn over_cap_row_clock_read_ahead_is_at_the_handed_stamp() {
     let mut c = cfg(1, &[0.25]);
     c.window_clock = Some(4.0);
     c.closed = WindowClosed::Right;
@@ -552,18 +552,22 @@ fn over_cap_row_clock_read_ahead_distinguishes_positive_and_zero_weight() {
         m.step(&[], &[Some(i as f64)], 1.0, 1.0);
     }
     assert_eq!(m.n_eff(), 4.0);
-    // Mark over-cap directly so the post-cap `read_ahead` branch runs on row 5.
+    // Mark over-cap directly so the post-cap `read_ahead` branch runs.
     m.over = Some(20_001);
-
-    // Positive weight (`weight > 0.0`): key = 4 + 1 = 5.0 -> row 1 (`1.0`) leaves (`5 - 1 >= 4`) -> n_eff = 3.0.
-    m.stamp_next_on_rows(Stamp::from(5.0));
-    let pos = m.step(&[], &[Some(5.0)], 1.0, 1.0);
-    assert_eq!(pos.n_eff, 3.0);
-
-    // Zero weight (`weight == 0.0`): key = 4 + 0 = 4.0 -> row 1 stays (`4 - 1 < 4`) -> n_eff = 4.0.
-    m.stamp_next_on_rows(Stamp::from(5.0));
-    let zero = m.step(&[], &[Some(5.0)], 1.0, 0.0);
-    assert_eq!(zero.n_eff, 4.0);
+    for w in [1.0, 0.0] {
+        m.stamp_next_on_rows(Stamp::from(5.0));
+        assert_eq!(
+            m.step(&[], &[Some(5.0)], 1.0, w).n_eff,
+            3.0,
+            "weight {w} at 5"
+        );
+        m.stamp_next_on_rows(Stamp::from(4.0));
+        assert_eq!(
+            m.step(&[], &[Some(5.0)], 1.0, w).n_eff,
+            4.0,
+            "weight {w} at 4"
+        );
+    }
 }
 
 /// A weight large enough to absorb the others' low bits takes them with it

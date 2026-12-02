@@ -1510,10 +1510,11 @@ struct AuditHllState {
     /// Pending half-of-cap warning not yet taken by the caller.
     #[serde(skip)]
     warning: Option<u64>,
-    /// Next row's stamp handed by [`OnlineModel::stamp_next`] /
-    /// [`OnlineModel::stamp_next_on_rows`]. Never persisted.
+    /// The stamp handed for the next row ([`OnlineModel::stamp_next`], into
+    /// the window's [`Place`]) was the row clock's
+    /// ([`OnlineModel::stamp_next_on_rows`]). Never persisted.
     #[serde(skip)]
-    next_stamp: Option<(Stamp, bool)>,
+    next_on_rows: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -1550,8 +1551,16 @@ impl AuditHllState {
             over: None,
             warned: false,
             warning: None,
-            next_stamp: None,
+            next_on_rows: false,
         })
+    }
+
+    /// Drop the stamp handed for the next row, if any.
+    fn discard_next(&mut self) {
+        self.next_on_rows = false;
+        if let HllSketches::SlidingClock { place, .. } = &mut self.sketches {
+            place.discard_next();
+        }
     }
 
     fn live_entry_bytes(&self) -> u64 {
@@ -1736,7 +1745,7 @@ impl Audit {
             c.run = 0;
         }
         if let Some(h) = self.hll.as_mut() {
-            h.next_stamp = None;
+            h.discard_next();
         }
     }
 
@@ -1807,13 +1816,13 @@ impl Audit {
                 cols,
                 place,
                 last_stamp,
-                on_rows,
+                ..
             } => {
                 let span = self.cfg.distinct_window_clock().expect("clock window");
                 let closed = self.cfg.distinct_closed();
                 let now = match stamp {
                     Some(s) => s,
-                    None => Self::clock_ahead(place, *last_stamp, *on_rows, d_clock),
+                    None => Self::clock_ahead(place, *last_stamp, d_clock),
                 };
                 out.extend(
                     cols.iter()
@@ -1823,27 +1832,17 @@ impl Audit {
         }
     }
 
-    /// The place a read `d_clock` ahead of the last row stands at, where no
-    /// stamp is handed: the last handed stamp moved on by `d_clock` (a row
-    /// on the row clock), or, on a place no stamp was ever handed, the
-    /// summed clock read as [`Place::peek`] reads it, the expression the
-    /// step decides the same row's edge by.
-    fn clock_ahead(place: &Place, last_stamp: Option<Stamp>, on_rows: bool, d_clock: f64) -> Stamp {
-        let dt = if d_clock.is_finite() && d_clock >= 0.0 {
+    /// The place a read `d_clock` ahead of the last row stands at: the
+    /// window's [`Place`] read ahead ([`Place::peek`]: the stamp handed,
+    /// else the last moved on by `d_clock`, else the summed clock), with no
+    /// step before the window's first row, as the step reads it.
+    fn clock_ahead(place: &Place, last_stamp: Option<Stamp>, d_clock: f64) -> Stamp {
+        let dt = if last_stamp.is_some() && d_clock.is_finite() && d_clock >= 0.0 {
             d_clock
         } else {
             0.0
         };
-        if on_rows {
-            last_stamp.map_or(Stamp::from(0.0), |s| crate::since::back_by(s, -1.0))
-        } else {
-            match last_stamp {
-                // The place's own clock: no stamp was ever handed.
-                Some(last) if last != place.peek(0.0) => crate::since::back_by(last, -dt),
-                Some(_) => place.peek(dt),
-                None => place.peek(0.0),
-            }
-        }
+        place.peek(dt)
     }
 
     /// Out-of-sample read at an explicit [`Stamp`] (for `ModelBank`'s scored
@@ -1988,7 +1987,7 @@ impl Audit {
             }
             _ => {}
         }
-        ha.next_stamp = None;
+        ha.discard_next();
         ha.over = ha.over.or(hb.over);
         ha.warned |= hb.warned;
         Some(ha)
@@ -2164,9 +2163,12 @@ impl Audit {
         let window_clock = self.cfg.distinct_window_clock();
         let closed = self.cfg.distinct_closed();
 
-        // Take any handed stamp once so a zero-weight or rejected row cannot
-        // leave a stale stamp for the next row.
-        let handed = self.hll.as_mut().and_then(|h| h.next_stamp.take());
+        // The stamp handed for the row, read once: whether it was the row
+        // clock's goes with it, so a refused row leaves neither behind.
+        let rows_handed = self
+            .hll
+            .as_mut()
+            .is_some_and(|h| std::mem::take(&mut h.next_on_rows));
 
         // Plain HLL++ (no sliding window, fixed size checked at validation).
         if window_rows.is_none() && window_clock.is_none() {
@@ -2285,7 +2287,7 @@ impl Audit {
         } else {
             0.0
         };
-        let (now, already_over) = {
+        let (now, already_over, handed) = {
             let h = self.hll.as_ref().expect("hll enabled");
             let HllSketches::SlidingClock {
                 place, last_stamp, ..
@@ -2293,22 +2295,14 @@ impl Audit {
             else {
                 unreachable!("window_clock uses SlidingClock");
             };
-            let now = match handed {
-                Some((s, _)) => s,
-                None => {
-                    if last_stamp.is_none() {
-                        place.peek(0.0)
-                    } else {
-                        place.peek(step_dt)
-                    }
-                }
-            };
-            (now, h.over.is_some())
+            let handed = place.handed().is_some();
+            let now = place.peek(if last_stamp.is_none() { 0.0 } else { step_dt });
+            (now, h.over.is_some(), handed)
         };
         // The clock as fed went back (a reset at a step back): the window's
         // entries are not before this row, so it starts empty here. Only a
         // handed stamp is the clock as fed.
-        if weight != 0.0 && !already_over && handed.is_some() {
+        if weight != 0.0 && !already_over && handed {
             let h = self.hll.as_mut().expect("hll enabled");
             if let HllSketches::SlidingClock {
                 cols, last_stamp, ..
@@ -2323,6 +2317,12 @@ impl Audit {
 
         if weight == 0.0 || already_over {
             self.read_hll_into(Some(now), d_clock, &mut out.pred);
+            // A row of weight 0 leaves the audit as it was, its window's
+            // place included (hard rule 9: it counts in no clock); past the
+            // cap nothing moves.
+            if let Some(h) = self.hll.as_mut() {
+                h.discard_next();
+            }
             return;
         }
 
@@ -2363,6 +2363,9 @@ impl Audit {
                     warning: &mut h.warning,
                 };
                 if !hc.admit(exact_bytes, state_cap) {
+                    if let HllSketches::SlidingClock { place, .. } = &mut h.sketches {
+                        place.discard_next();
+                    }
                     return;
                 }
                 false
@@ -2388,14 +2391,9 @@ impl Audit {
             }
         }
         let dt_for_place = if last_stamp.is_none() { 0.0 } else { step_dt };
-        if let Some((s, rows)) = handed {
-            place.hand(s);
-            let _ = place.step(dt_for_place);
-            *last_stamp = Some(s);
-            *on_rows = rows;
-        } else {
-            let s = place.step(dt_for_place);
-            *last_stamp = Some(s);
+        *last_stamp = Some(place.step(dt_for_place));
+        if handed {
+            *on_rows = rows_handed;
         }
         for (c, &v) in cols.iter_mut().zip(x) {
             if crate::usable(v) {
@@ -2463,17 +2461,19 @@ impl OnlineModel for Audit {
 
     fn stamp_next(&mut self, stamp: Stamp) {
         if let Some(h) = self.hll.as_mut()
-            && self.cfg.distinct_window_clock().is_some()
+            && let HllSketches::SlidingClock { place, .. } = &mut h.sketches
         {
-            h.next_stamp = Some((stamp, false));
+            place.hand(stamp);
+            h.next_on_rows = false;
         }
     }
 
     fn stamp_next_on_rows(&mut self, stamp: Stamp) {
         if let Some(h) = self.hll.as_mut()
-            && self.cfg.distinct_window_clock().is_some()
+            && let HllSketches::SlidingClock { place, .. } = &mut h.sketches
         {
-            h.next_stamp = Some((stamp, true));
+            place.hand(stamp);
+            h.next_on_rows = true;
         }
     }
 

@@ -141,9 +141,11 @@
 //! empties, so their rounding is of the window, not of every row the stream
 //! dropped. `D` is read on the rows' exact stamps ([`crate::Stamp`]) under
 //! `closed`: `Right`, the default, drops a row exactly `D` old, `Both` keeps
-//! it. As under a decay, a row reports from the window as it stood after
-//! the row before; the rows that have left by its own clock leave after it
-//! reports. A window forgets by dropping, so it takes no decay. `weight_sum`
+//! it. A row at `T` reports from the window as it stands at its own stamp,
+//! `(T − D, T]` less the row itself, as Polars' `rolling_*_by` reads it:
+//! the rows that have left by then leave before it reports, and a row
+//! after a long gap reads an empty window. A window forgets by dropping, so
+//! it takes no decay. `weight_sum`
 //! and each target's own weight are then the weights inside the window
 //! (hard rule 8), and its `n` Kish's count of them.
 //!
@@ -487,7 +489,71 @@ impl Realized {
     /// The weight the estimators are of (hard rule 8): every row's, decayed,
     /// or the weight inside the window.
     pub fn n_eff(&self) -> f64 {
+        if let Some(at) = self.at(self.handed()) {
+            return at.n_eff();
+        }
         self.window.as_ref().map_or(self.w_sum, Window::weight)
+    }
+
+    /// The stamp handed for the next row, under a clock window: where an
+    /// accessor read between the hand and the step reads the window (hard
+    /// rule 8, the weight of the rows the row's read sees).
+    fn handed(&self) -> Option<Stamp> {
+        self.window.as_ref()?.place.as_ref()?.handed()
+    }
+
+    /// The place of a row `d_clock` after the last, under a clock window
+    /// ([`Place::peek`]).
+    fn peek(&self, d_clock: f64) -> Option<Stamp> {
+        Some(self.window.as_ref()?.place.as_ref()?.peek(d_clock))
+    }
+
+    /// The model as it stands at `now`, on a copy, where a clock window's
+    /// rows have left by then; `None` where none has (or without one).
+    fn at(&self, now: Option<Stamp>) -> Option<Self> {
+        let (now, span) = (now?, self.cfg.window_clock?);
+        let oldest = self.window.as_ref()?.rows.front()?.stamp?;
+        if !self.cfg.closed.has_left(now, oldest, span) {
+            return None;
+        }
+        let mut at = self.clone();
+        at.trim(now);
+        Some(at)
+    }
+
+    /// [`OnlineModel::predict_with`] for a row whose place on the clock the
+    /// caller knows, `stamp`: a clock window as it stands at the row's own
+    /// stamp, the rows that have left by then out of it (the window is
+    /// `(T − window_size, T]`, as Polars' `rolling_*_by`).
+    pub fn predict_at(&self, x: &[f64], y: &[Option<f64>], d_clock: f64, stamp: Stamp) -> Step {
+        if self.cfg.window_clock.is_none() {
+            return self.predict_with(x, y, d_clock);
+        }
+        if let Some(refused) = crate::model::refused_predict_with(self, &[], y, d_clock) {
+            return refused;
+        }
+        let mut pred = Vec::with_capacity(self.n_outputs());
+        let n_eff = self.read_at_into(Some(stamp), y, &mut pred);
+        Step {
+            pred,
+            n_eff,
+            extra: None,
+        }
+    }
+
+    /// The read of a row whose returns are `y` at `now` into `pred`, and
+    /// its weight: the window as it stands there.
+    fn read_at_into(&self, now: Option<Stamp>, y: &[Option<f64>], pred: &mut Vec<f64>) -> f64 {
+        match self.at(now) {
+            Some(at) => {
+                at.read_into(y, pred);
+                at.n_eff()
+            }
+            None => {
+                self.read_into(y, pred);
+                self.n_eff()
+            }
+        }
     }
 
     /// The stamp of the newest row a clock window holds, `None` before one
@@ -621,25 +687,18 @@ impl OnlineModel for Realized {
             *out = refused;
             return;
         }
-        // Read before the row's return and before its decay, or before the
-        // rows that leave a window at this row have left (hard rules 2 and
-        // 8).
-        self.read_into(y, &mut out.pred);
-        out.n_eff = self.n_eff();
+        // Read before the row's return and before its decay, from a clock
+        // window as it stands at the row's own stamp: the rows that have
+        // left by then leave before it reads (hard rules 2 and 8; review 584,
+        // P3-12).
         out.extra = None;
-        if self.over.is_some() {
+        if self.over.is_some() || (weight > 0.0 && !self.admit_clock_window(d_clock)) {
+            let now = self.peek(d_clock);
+            out.n_eff = self.read_at_into(now, y, &mut out.pred);
             if let Some(p) = self.window.as_mut().and_then(|w| w.place.as_mut()) {
                 p.discard_next();
             }
             return;
-        }
-        if weight > 0.0 && self.window.is_some() && !self.admit_clock_window(d_clock) {
-            return;
-        }
-        let f = self.cfg.decay.factor(d_clock);
-        self.w_sum = f * self.w_sum + weight;
-        for s in &mut self.series {
-            s.decay(f);
         }
         let now = self
             .window
@@ -648,6 +707,13 @@ impl OnlineModel for Realized {
             .map(|p| p.step(d_clock));
         if let Some(now) = now {
             self.trim(now);
+        }
+        self.read_into(y, &mut out.pred);
+        out.n_eff = self.n_eff();
+        let f = self.cfg.decay.factor(d_clock);
+        self.w_sum = f * self.w_sum + weight;
+        for s in &mut self.series {
+            s.decay(f);
         }
         // A row of weight 0 learns nothing, and keeps the last returns as
         // they are (hard rule 9).
@@ -696,10 +762,10 @@ impl OnlineModel for Realized {
             return refused;
         }
         let mut pred = Vec::with_capacity(self.n_outputs());
-        self.read_into(y, &mut pred);
+        let n_eff = self.read_at_into(self.peek(d_clock), y, &mut pred);
         Step {
             pred,
-            n_eff: self.n_eff(),
+            n_eff,
             extra: None,
         }
     }
@@ -729,6 +795,9 @@ impl OnlineModel for Realized {
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        if let Some(at) = self.at(self.handed()) {
+            return at.target_n_eff_into(out);
+        }
         out.clear();
         out.extend(self.series.iter().map(Series::weight));
         true

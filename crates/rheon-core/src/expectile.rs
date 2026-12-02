@@ -152,8 +152,8 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
+use crate::clock_span::Place;
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::since::back_by;
 use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp, WindowClosed};
 
@@ -692,18 +692,12 @@ struct Clock {
     skipped: bool,
     /// Their steps, summed: read only by a caller that hands no stamps.
     carry: f64,
-    /// The stamp of the last row that counted, where one was handed.
+    /// The stamp of the last row that counted, where one was handed off
+    /// the row clock: where the gap over rows of weight 0 is taken from.
     last: Option<Stamp>,
-    /// The stamp of the last row stepped, whatever its weight: where a read
-    /// ahead is taken from.
-    read: Option<Stamp>,
-    /// The clock summed from every step, which keys a clock window's rows
-    /// for a caller that hands no stamps.
-    own: f64,
-    /// The rows that counted: a clock window's key on the row clock.
-    counted: u64,
-    /// The last stamp handed was the row clock's.
-    on_rows: bool,
+    /// The place a clock window and a refit span key their rows by, the
+    /// one span clock ([`Place`]): the row's own stamp on every clock.
+    place: Place,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -734,10 +728,11 @@ pub struct Expectile {
     warned: bool,
     /// Refits that ran to their pass cap or found no fit.
     pub(crate) solve_failures: u64,
-    /// The next row's stamp, and whether it is the row clock's; and a
-    /// warning raised and not yet taken. Never state.
+    /// Whether the stamp handed for the next row is the row clock's, on
+    /// which a row of weight 0 is no step of the decay's gap; and a warning
+    /// raised and not yet taken. Never state.
     #[serde(skip)]
-    next: Option<(Stamp, bool)>,
+    next_on_rows: bool,
     #[serde(skip)]
     warning: Option<u64>,
     #[serde(skip)]
@@ -1384,7 +1379,7 @@ impl Expectile {
             over: None,
             warned: false,
             solve_failures: 0,
-            next: None,
+            next_on_rows: false,
             warning: None,
             work: Work::default(),
             cfg,
@@ -1443,7 +1438,7 @@ impl Expectile {
     /// The stamp last handed to a step, `None` before one: where a caller
     /// that stamps its rows resumes from a restored state.
     pub fn last_stamp(&self) -> Option<Stamp> {
-        self.clock.read
+        self.clock.place.last()
     }
 
     /// The rows a window holds; 0 without a window.
@@ -1597,32 +1592,6 @@ impl Expectile {
             (Some((_, true)), _) => d_clock,
             (Some((now, false)), Some(last)) => now.since(last),
             _ => self.clock.carry + d_clock,
-        }
-    }
-
-    /// A clock window's key for a row: on the row clock the count of the
-    /// rows that counted (this one too, where `counting`), else the stamp
-    /// handed, else the clock summed from the steps.
-    fn window_key(&self, now: Option<(Stamp, bool)>, d_clock: f64, counting: bool) -> Stamp {
-        match now {
-            Some((_, true)) if counting => Stamp::from((self.clock.counted + 1) as f64),
-            // A row of weight 0 counts in no clock, and is read as a row
-            // `d_clock` on would be: as `predict` reads it.
-            Some((_, true)) => Stamp::from(self.clock.counted as f64 + d_clock),
-            Some((s, false)) => s,
-            None => Stamp::from(self.clock.own + d_clock),
-        }
-    }
-
-    /// A read ahead's key, for a row `d_clock` after the last stepped that
-    /// would count: on the row clock `d_clock` rows on, as a clock of
-    /// numbers reads `d_clock` units on (a row scored under `embargo` sits
-    /// after the rows held, its step theirs and its own).
-    fn key_ahead(&self, d_clock: f64) -> Stamp {
-        match self.clock.read {
-            _ if self.clock.on_rows => Stamp::from(self.clock.counted as f64 + d_clock),
-            Some(last) => back_by(last, -d_clock),
-            None => Stamp::from(self.clock.own + d_clock),
         }
     }
 
@@ -1931,8 +1900,8 @@ impl Expectile {
 
     /// [`OnlineModel::predict`] for a row whose place on the clock the
     /// caller knows, `stamp`, as [`OnlineModel::stamp_next`] hands a
-    /// step's. Without a clock window (or on the row clock, whose keys
-    /// count accepted rows) the stamp is not read.
+    /// step's, on every clock (the row clock's stamp is the stream's row
+    /// number). Without a clock window the stamp is not read.
     pub fn predict_at(&self, x: &[f64], d_clock: f64, stamp: Stamp) -> Step {
         self.predict_with_floor_at(x, d_clock, stamp, self.cfg.min_weight)
     }
@@ -1944,12 +1913,7 @@ impl Expectile {
             return refused;
         }
         let mut out = Step::default();
-        let key = if self.cfg.window_clock.is_some() && !self.clock.on_rows {
-            stamp
-        } else {
-            self.key_ahead(d_clock)
-        };
-        self.read_ahead(x, d_clock, key, floor, &mut out);
+        self.read_ahead(x, d_clock, stamp, floor, &mut out);
         out
     }
 
@@ -1961,11 +1925,16 @@ impl Expectile {
         weight: f64,
         out: &mut Step,
     ) {
-        let handed = self.next.take();
+        let key = self.clock.place.peek(d_clock);
+        let handed = self
+            .clock
+            .place
+            .handed()
+            .map(|s| (s, std::mem::take(&mut self.next_on_rows)));
         let floor = self.cfg.min_weight;
         // Once past the cap no row mutates any field, clock included.
         if self.over.is_some() {
-            let key = self.window_key(handed, d_clock, weight > 0.0);
+            self.clock.place.discard_next();
             self.read_ahead(x, d_clock, key, floor, out);
             return;
         }
@@ -1973,7 +1942,6 @@ impl Expectile {
         // row is, from the last row that counted, and nothing kept of it but
         // the clock it stepped over.
         if weight <= 0.0 {
-            let key = self.window_key(handed, d_clock, false);
             self.read_ahead(x, d_clock, key, floor, out);
             match self.clock.seen {
                 Seen::Counted => {
@@ -1982,14 +1950,9 @@ impl Expectile {
                 }
                 _ => self.clock.seen = Seen::OnlyZero,
             }
-            self.clock.own += d_clock;
-            if let Some((s, rows)) = handed {
-                self.clock.read = Some(s);
-                self.clock.on_rows = rows;
-            }
+            self.clock.place.step(d_clock);
             return;
         }
-        let key = self.window_key(handed, d_clock, true);
         // Check a clock window's or clock refit's byte cap atomically before
         // advancing `self.clock`, trimming expired rows, or mutating any target.
         if let Some(span) = self.cfg.window_clock {
@@ -2007,6 +1970,7 @@ impl Expectile {
             );
             let cap = self.cfg.cap();
             if !self.held_cap().admit(bytes, cap) {
+                self.clock.place.discard_next();
                 self.read_ahead(x, d_clock, key, floor, out);
                 return;
             }
@@ -2019,6 +1983,7 @@ impl Expectile {
                 .count();
             let (bytes, cap) = (self.refit_clock_bytes(joining), self.cfg.cap());
             if !self.held_cap().admit(bytes, cap) {
+                self.clock.place.discard_next();
                 self.read_into(x, floor, self.n_eff(), &self.w_target, out);
                 return;
             }
@@ -2031,12 +1996,9 @@ impl Expectile {
         self.clock.seen = Seen::Counted;
         self.clock.skipped = false;
         self.clock.carry = 0.0;
-        self.clock.own += d_clock;
-        self.clock.counted += 1;
+        self.clock.place.step(d_clock);
         if let Some((s, rows)) = handed {
-            self.clock.read = Some(s);
             self.clock.last = (!rows).then_some(s);
-            self.clock.on_rows = rows;
         }
         let lam = self.cfg.decay.factor(gap);
         let n_eff = self.n_eff();
@@ -2190,7 +2152,7 @@ impl OnlineModel for Expectile {
             return refused;
         }
         let mut out = Step::default();
-        let key = self.key_ahead(d_clock);
+        let key = self.clock.place.peek(d_clock);
         self.read_ahead(x, d_clock, key, self.cfg.min_weight, &mut out);
         out
     }
@@ -2198,13 +2160,15 @@ impl OnlineModel for Expectile {
     /// A row's stamp decides the gap over rows of weight 0, and a clock
     /// window's edge.
     fn stamp_next(&mut self, stamp: Stamp) {
-        self.next = Some((stamp, false));
+        self.clock.place.hand(stamp);
+        self.next_on_rows = false;
     }
 
-    /// On the row clock a row of weight 0 is no step, and a clock window
-    /// counts the rows that counted.
+    /// On the row clock a row of weight 0 is no step of the decay's gap; a
+    /// clock window keys its rows by the stamp, as on any clock.
     fn stamp_next_on_rows(&mut self, stamp: Stamp) {
-        self.next = Some((stamp, true));
+        self.clock.place.hand(stamp);
+        self.next_on_rows = true;
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {
@@ -2269,7 +2233,7 @@ impl OnlineModel for Expectile {
                     && m.w_target.iter().copied().all(non_neg)
                     && m.s.iter().copied().all(non_neg)
                     && non_neg(m.clock.carry)
-                    && non_neg(m.clock.own)
+                    && non_neg(m.clock.place.own())
                     && m.refit.iter().all(|r| {
                         r.rows
                             .chunks_exact(width)

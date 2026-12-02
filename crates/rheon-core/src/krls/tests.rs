@@ -505,7 +505,7 @@ fn a_state_of_the_wrong_shape_is_refused() {
         b.w_target.pop();
     });
     corrupt(&|b| b.w_target[0] = f64::INFINITY);
-    corrupt(&|b| b.clock.own = f64::NAN);
+    corrupt(&|b| b.clock.set_own(f64::NAN));
     corrupt(&|b| {
         if let Mode::Ald(a) = &mut b.mode {
             a.atoms.pop();

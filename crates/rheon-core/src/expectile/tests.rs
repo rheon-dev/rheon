@@ -564,7 +564,11 @@ fn rows_of_weight_zero_leave_the_weighted_rows_as_they_were() {
                     if w == 0.0 && !keep_zero {
                         continue;
                     }
-                    place += 1;
+                    // The stream's row clock: a row of weight 0 is read at
+                    // the place the next row that counts takes, and spends
+                    // no row number (hard rule 9).
+                    place += i128::from(w > 0.0);
+                    let row_stamp = place + i128::from(w == 0.0);
                     let d = match clocking {
                         Clocking::Rows => {
                             if prev.is_some() {
@@ -577,7 +581,7 @@ fn rows_of_weight_zero_leave_the_weighted_rows_as_they_were() {
                     };
                     match clocking {
                         Clocking::Temporal => m.stamp_next(Stamp::Ns(at[i] * 1_000_000_000)),
-                        Clocking::Rows => m.stamp_next_on_rows(Stamp::from(place as f64)),
+                        Clocking::Rows => m.stamp_next_on_rows(Stamp::from(row_stamp as f64)),
                         Clocking::Unstamped => {}
                     }
                     prev = Some(at[i]);
