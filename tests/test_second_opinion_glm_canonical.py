@@ -238,7 +238,7 @@ def weights_of(n: int, w: np.ndarray | None, half_life: float) -> np.ndarray:
 
 def online(
     p: float, X: np.ndarray, y: np.ndarray, w: np.ndarray | None, half_life: float
-) -> tuple[np.ndarray, int, int]:
+) -> tuple[np.ndarray, int, int, np.ndarray]:
     """The bank's coefficients after the stream, its defaults otherwise; the
     rows of the whole stream with no prediction; and the null predictions
     after the first finite one. Under these links every coefficient 0 gives
@@ -247,7 +247,7 @@ def online(
     any row after it whose fit gives no mean at its features. The whole
     stream's count is the one compared across builds: a count from the first
     prediction rewards a build for starting later, since a row it newly
-    predicts can only add to it."""
+    predicts can only add to it. Last, the predictions themselves."""
     cols = {f"x{j}": X[:, j] for j in range(1, X.shape[1])}
     kw: dict[str, object] = {"half_life": half_life}
     if w is not None:
@@ -269,17 +269,28 @@ def online(
         first = int(np.argmax(finite))
         nulls = int(np.isnan(pred[first:]).sum())
     coef = np.array([r["coef"] for r in bank.coef().iter_rows(named=True)])
-    return coef, unpredicted, nulls
+    return coef, unpredicted, nulls, pred
 
 
-def gap(name: str, seed: int) -> tuple[float, int, int]:
+def gap(name: str, seed: int) -> tuple[float, int, int, float]:
     """The worst coefficient's distance from statsmodels', in its standard
-    errors; the rows with no prediction; and the null predictions after the
-    first finite one."""
+    errors; the rows with no prediction; the null predictions after the
+    first finite one; and how far the predictions over the last third sit
+    from statsmodels' fit's of the same rows, ``|ln|`` of the median of
+    their ratio. The last is in a unit a far target does not inflate:
+    statsmodels' standard errors carry its Pearson scale, which one target
+    1,000 times its mean multiplies about 26 times, so a fit collapsed to
+    the domain's edge (predictions 51 to 891 times the targets) read 2.6 to
+    6.2 of them; the batch fit's own predictions move with the far target
+    as its fit does."""
     p, X, y, w, half_life = CASES[name](seed)
     b, se = batch(p, X, y, weights_of(len(y), w, half_life))
-    got, unpredicted, nulls = online(p, X, y, w, half_life)
-    return float(np.max(np.abs(got - b) / se)), unpredicted, nulls
+    got, unpredicted, nulls, pred = online(p, X, y, w, half_life)
+    tail = slice(2 * len(y) // 3, None)
+    eta = X[tail] @ b
+    ratio = pred[tail] * np.where(eta > 0, eta, np.nan) ** (1.0 / (p - 1.0))
+    drift = float(abs(np.log(np.median(ratio[np.isfinite(ratio)]))))
+    return float(np.max(np.abs(got - b) / se)), unpredicted, nulls, drift
 
 
 # --- the essentials --------------------------------------------------------
@@ -293,7 +304,7 @@ ESSENTIAL = {"base": 0.09, "outlier_at_row_1500": 6.5, "tweedie_1_5_zeros": 0.08
 
 @pytest.mark.parametrize("name", sorted(ESSENTIAL))
 def test_one_seed_of_three_cases(name):
-    se, _, nulls = gap(name, 0)
+    se, _, nulls, _ = gap(name, 0)
     assert se <= ESSENTIAL[name], se
     assert nulls == 0, nulls
 
@@ -333,13 +344,24 @@ GRID = {
 }
 
 
+#: Each case's worst seed of ``|ln|`` of the median prediction over the
+#: batch fit's, over the last third of the rows: at most 0.35 (a factor of
+#: 1.42) on every case (measured 2026-12-02, macOS arm64). Before the exact
+#: step's pull was the rows' own deviance, ``outlier_at_row_1500`` read up
+#: to 6.8 here (a fit collapsed to the domain's edge on 5 of 20 seeds).
+PRED_DRIFT = 0.5
+
+
 @pytest.mark.oracle_grid(reason="16 adversarial streams over 20 seeds, a statsmodels fit each")
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_each_stream_over_twenty_seeds(name):
-    """Each case's worst coefficient a seed, and the rows of each stream
-    with no prediction (``_unpredicted``): a later first prediction, or a
-    null after it, raises the count either way."""
-    gaps, unpredicted, _ = zip(*(gap(name, s) for s in SEEDS), strict=True)
+    """Each case's worst coefficient a seed, the rows of each stream with no
+    prediction (``_unpredicted``): a later first prediction, or a null after
+    it, raises the count either way; and the predictions' drift from the
+    batch fit's (``_prediction_drift``, :func:`gap`)."""
+    gaps, unpredicted, _, drift = zip(*(gap(name, s) for s in SEEDS), strict=True)
     ledger.record("canonical_links", name, gaps)
     ledger.record("canonical_links", f"{name}_unpredicted", unpredicted, exact=True)
+    ledger.record("canonical_links", f"{name}_prediction_drift", drift)
     assert max(gaps) <= GRID[name], (name, np.median(gaps), max(gaps))
+    assert max(drift) <= PRED_DRIFT, (name, max(drift))

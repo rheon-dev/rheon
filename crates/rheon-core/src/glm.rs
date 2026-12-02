@@ -313,7 +313,44 @@
 //! G_t = λ G_{t−1} + w min(W(η), W(u)) x̃x̃'              W(u) alone where η ≤ 0
 //! ```
 //!
-//! ([`prox_root`]). The deviance is convex in `η` under a canonical link,
+//! ([`prox_root`]), where the fit before the row gives no mean, or `G` was
+//! not built at a batch fit of the rows. Where it was (the refit's, or an
+//! adaptive check's installed fit) and the fit gives a mean, `μ₀ = μ(η)`,
+//! the pull is not left a quadratic in `η` (review 584). The rows' part of
+//! it, `x̃'AGAx̃` of `q`, a share `ρ`, is the
+//! expansion at the fit of the rows' own deviance, and the family's
+//! curvature `W(η) = μ^p/(p − 1)²` grows without bound as `η` falls: as a
+//! quadratic it let one Gamma target 1,000 times its mean, after the refit
+//! of a stream at `η = 0.5`, take its `η` to about `1/y` and the whole fit
+//! with it, and every later row then entered `G` at `W = 1/u²`, up to 1e15
+//! where the truth's is 4 to 12, which held the fit at the domain's edge
+//! for the rest of the stream (5 of 20 seeds of a 3,000-row stream, its
+//! predictions 51 to 891 times the targets). So the rows' part is taken as
+//! what it stands for, `n = ρ/(q W(η))` rows at the fit's mean, under the
+//! family's own deviance, and the penalty's, `1 − ρ`, as the quadratic it
+//! is:
+//!
+//! ```text
+//! argmin_u  w d(y, μ(u))/2 + n d(μ₀, μ(u))/2 + (1 − ρ)(u − η)²/(2q)
+//! = the root above at the target ȳ = (w y + n μ₀)/(w + n) and w q/(1 − ρ) in place of w q
+//! ```
+//!
+//! (the deviance's minimum beside `n` rows at `μ₀` is their pooled mean
+//! under a canonical link, [`pooled_root`] where `ρ = 1`). It agrees with
+//! the quadratic to second order in the move, so a steady stream's rows are
+//! the same to that order, and a far one moves the mean as `n` rows of the
+//! fit's own allow: at row 1,500 the target above moves its row's mean
+//! about three times, not a thousand. Over 20 seeds the median prediction
+//! over the last 1,000 rows against the batch fit's ran past 2 on none
+//! (the worst 1/0.71) where the quadratic's ran to 8.4. The rows the
+//! refit's commit fits are another matter: a target 1,000 times its mean
+//! among the first 128 rows is the batch fit's to own, and `G` keeps that
+//! fit's curvature after it. A refit given up or failed leaves `G` the
+//! rows' curvature at fits scored from the start, which stand for no rows
+//! at the fit's mean: there the pull stays the quadratic (on the no-refit
+//! Tweedie streams of `glm/prox_tests.rs`, the deviance's form took one
+//! stream of 100 at `p = 1.8` to the domain's edge, 27 standard errors
+//! off). The deviance is convex in `η` under a canonical link,
 //! so `u` lies between `η` and `g(y)`: the step never overshoots the
 //! target, and `u > 0` from any `η`, the start's `η = 0` of a given-up
 //! refit included. The row's curvature enters `G` at the smaller of its
@@ -372,6 +409,8 @@ use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp};
 use level::Level;
 
+#[cfg(test)]
+mod collapse_tests;
 #[cfg(test)]
 mod guard_tests;
 mod level;
@@ -917,6 +956,12 @@ struct Work {
     /// it, to the bit, so the tests that hold the term can fail.
     #[cfg(test)]
     first_order: bool,
+    /// The exact step's pull to the fit before taken whole as the
+    /// quadratic in `η`, the step before the rows' share of it took the
+    /// family's own deviance ([`Glm::prox_learn`]), so the tests that hold
+    /// the deviance's form can fail.
+    #[cfg(test)]
+    quadratic_pull: bool,
 }
 
 impl PartialEq for Work {
@@ -1527,13 +1572,25 @@ impl Glm {
     /// refit has run or been given up: the row's own penalized deviance
     /// minimised exactly (the module docs, *The exact row step*). With `P
     /// = (G + R I)⁻¹` after the row's decay and `q = x̃'P x̃`, the row's
-    /// `η` moves to the root `u > 0` of [`prox_root`], `β += ((u − η)/q)
-    /// P x̃` (the move held to `max_step`), and `G += w W x̃x̃'`, `W` the
+    /// `η` moves to the root `u > 0` of [`prox_root`] -- where the fit
+    /// gives a mean, the rows' share of the pull taken as rows at it under
+    /// the family's deviance, its target the pooled mean -- `β += ((u −
+    /// η)/q) P x̃` (the move held to `max_step`), and `G += w W x̃x̃'`, `W` the
     /// smaller of the row's Fisher weights at `η` and at `u`. `false` where
     /// the row teaches nothing: a solve that fails (counted), or a root,
     /// weight or update that is not finite. `mean` is the family's mean at
-    /// `η`, read once a row for its prediction too.
-    fn prox_learn(&mut self, j: usize, weight: f64, y: f64, eta: f64, mean: Option<f64>) -> bool {
+    /// `η`, read once a row for its prediction too. `fitted`: `G` was built
+    /// at a batch fit of the target's rows, so its rows stand for rows at
+    /// the fit's mean.
+    fn prox_learn(
+        &mut self,
+        j: usize,
+        weight: f64,
+        y: f64,
+        eta: f64,
+        mean: Option<f64>,
+        fitted: bool,
+    ) -> bool {
         let k = self.cfg.k_total();
         let fam = self.cfg.family();
         // `p − 1`, and `m = 1/(p − 1)`: `μ = u^(−m)`.
@@ -1557,6 +1614,9 @@ impl Glm {
             work.pen[0] = cfg.ridge;
         }
         let solved = solve_ridged(&gram[j], &work.pen, &work.x, k, &mut work.l, &mut work.d);
+        // `Σ P_i a_i²`, `a = (G + P)⁻¹ x̃`: the penalty's share of the pull
+        // along the step (the module docs).
+        let pen_part: f64 = work.pen.iter().zip(&work.d).map(|(p, d)| p * d * d).sum();
         if cfg.fit_intercept {
             work.pen[0] = 0.0;
         }
@@ -1567,7 +1627,33 @@ impl Glm {
         // `q > 0` and finite wherever `c` is ([`prox_root`] has no root
         // otherwise): the row's weight is above 0.
         let q: f64 = work.x.iter().zip(&work.d).map(|(t, d)| t * d).sum();
-        let Some(r) = prox_root(eta, weight * q / p1, y, 1.0 / p1) else {
+        // The rows' share of the pull, `x̃'AGAx̃ / q`, and the rows it stands
+        // for at the fit's mean; none where the fit gives no mean.
+        let rows_share = if fitted && mean.is_some() {
+            ((q - pen_part) / q).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        #[cfg(test)]
+        let rows_share = if work.quadratic_pull { 0.0 } else { rows_share };
+        let root = match mean {
+            Some(mu0) if rows_share > 0.0 => {
+                let n = rows_share * eta * p1 * p1 / (q * mu0);
+                let pooled = (weight * y + n * mu0) / (weight + n);
+                if rows_share < 1.0 {
+                    prox_root(
+                        eta,
+                        q * (weight + n) / ((1.0 - rows_share) * p1),
+                        pooled,
+                        1.0 / p1,
+                    )
+                } else {
+                    pooled_root(pooled, p1)
+                }
+            }
+            _ => prox_root(eta, weight * q / p1, y, 1.0 / p1),
+        };
+        let Some(r) = root else {
             return false;
         };
         // A root that ran to its pass cap stands, below the root as each
@@ -2077,6 +2163,14 @@ fn guard_root(eta: f64, wq: f64, p: f64, ln_y: f64) -> (f64, u32) {
     (d, passes)
 }
 
+/// The row's `η` where the pull to the fit before is the rows' alone
+/// ([`Glm::prox_learn`] with no penalty): the link at the pooled mean,
+/// `u = μ^(1−p)`. `None` where it is not a positive, finite number.
+fn pooled_root(mu: f64, p1: f64) -> Option<Root> {
+    let u = if p1 == 1.0 { 1.0 / mu } else { mu.powf(-p1) };
+    (u > 0.0 && u.is_finite() && mu > 0.0 && mu.is_finite()).then_some(Root { u, mu, passes: 0 })
+}
+
 /// [`prox_root`]'s answer: the row's new `η`, its mean `μ = u^(−m)`, and
 /// the Newton passes it took (0 for the Gamma).
 #[derive(Debug, Clone, Copy)]
@@ -2517,7 +2611,13 @@ impl OnlineModel for Glm {
             };
             if exact {
                 if let Some(t) = teaching {
-                    self.prox_learn(j, weight, t, eta, mean);
+                    // `G` built at a batch fit of the target's rows (its
+                    // refit's, or an adaptive check's installed one), not at
+                    // a refit given up or failed (the module docs).
+                    let fitted = self.refit.get(j).is_some_and(|r| {
+                        (r.done && !r.over_budget && !r.failed) || (!r.done && r.tried > 0)
+                    });
+                    self.prox_learn(j, weight, t, eta, mean, fitted);
                 }
             } else if let Some((t, wk)) = teaching.and_then(|t| Some((t, fam.working(eta, t)?))) {
                 let c = weight * wk.w;
