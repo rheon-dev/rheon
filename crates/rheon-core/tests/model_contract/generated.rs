@@ -532,13 +532,16 @@ mod generated {
     }
 
     /// The three clauses over one stream, with the save and restore at row
-    /// `split` (past the end: never), using compact (positional) msgpack.
+    /// `split` (past the end: never), in the named msgpack every bank file
+    /// writes (review 584 M22-9 (3)): the positional encoding cannot read
+    /// back a struct whose skipped field is not its last, and no file is
+    /// written in it.
     fn contract<M: OnlineModel>(
         build: impl Fn() -> M,
         rows: &[GenRow],
         split: usize,
     ) -> Result<(), TestCaseError> {
-        contract_encoding(build, rows, split, false)
+        contract_encoding(build, rows, split, true)
     }
 
     /// [`contract`] through named msgpack (`to_vec_named`), the encoding every

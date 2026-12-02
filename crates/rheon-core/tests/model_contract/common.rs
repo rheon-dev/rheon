@@ -159,8 +159,10 @@ fn probe_checked<M: OnlineModel + Clone>(
         .collect();
     refuses_unusable_values(&m, &rows[0], &rows[1..], kind, n_eff_of);
 
-    // Serialize here, before the two branches diverge.
-    let bytes = rmp_serde::to_vec(&m.state()).unwrap();
+    // Serialize here, before the two branches diverge, in the named encoding
+    // every bank file writes: the positional one cannot read back a struct
+    // with a skipped field that is not its last (review 584 M22-6, M22-9).
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
     let mut restored = M::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
 
     let mut s2 = s;
@@ -185,9 +187,9 @@ fn probe_checked<M: OnlineModel + Clone>(
     // Task 47: `clear_lags` drops what is indexed by rows back and *nothing
     // else*. For a model with no such state that is the whole of it, so the
     // bytes must not move; for one with a ring, only the ring may.
-    let before_clear = rmp_serde::to_vec(&m.state()).unwrap();
+    let before_clear = rmp_serde::to_vec_named(&m.state()).unwrap();
     m.clear_lags();
-    let lags_are_a_no_op = rmp_serde::to_vec(&m.state()).unwrap() == before_clear;
+    let lags_are_a_no_op = rmp_serde::to_vec_named(&m.state()).unwrap() == before_clear;
     // Rule 8, here rather than only in `check`, so that every model probed
     // is held to it, the models that assert individually and a model added
     // without its own assertions alike (review S6: `pa` reading the weight
@@ -232,7 +234,7 @@ fn probe_checked<M: OnlineModel + Clone>(
     // of from the configuration and it never refills after this copy, which
     // is what `ew_cov`'s lags did (docs/REVIEW-E54-E64.md L1).
     let mut after_clear =
-        M::restore(&rmp_serde::from_slice(&rmp_serde::to_vec(&m.state()).unwrap()).unwrap())
+        M::restore(&rmp_serde::from_slice(&rmp_serde::to_vec_named(&m.state()).unwrap()).unwrap())
             .unwrap();
     let mut s3 = s;
     for i in 0..8 {
