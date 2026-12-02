@@ -1107,6 +1107,13 @@ impl Glm {
         predicted_mean(&self.cfg.family(), eta).unwrap_or(f64::NAN)
     }
 
+    /// Whether target `j`'s fit gives a mean at `x`: under the inverse and
+    /// power links, `η > 0`.
+    fn beta_has_mean(&self, j: usize, x: &[f64]) -> bool {
+        let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
+        self.cfg.family().mean(eta).is_some()
+    }
+
     fn ensure_work(&mut self) {
         let k = self.cfg.k_total();
         if self.work.x.len() != k {
@@ -2123,11 +2130,19 @@ impl OnlineModel for Glm {
             let teaching = yj.filter(|&t| weight > 0.0 && fam.takes(t));
             // Under the inverse and power links, once the refit has run or
             // been given up, the row's own deviance is minimised exactly
-            // (the module docs); every other link, and these while the
-            // refit waits, take the Fisher step, scored at the fit re-solved
-            // at the penalty the row's features set (after its prediction,
-            // which is the fit before the row's update).
-            let exact = !fam.link.defined_at_zero() && self.refit.get(j).is_none_or(|r| r.done);
+            // (the module docs), and so is a row an adaptive check's
+            // installed fit gives a mean at, while the refit waits: the
+            // Fisher step from that fit took a stream's `η` past 0 on rows
+            // the exact step keeps above it (review 584). Every other link,
+            // and these before a check or where the fit gives no mean, take
+            // the Fisher step, scored at the fit re-solved at the penalty
+            // the row's features set (after its prediction, which is the
+            // fit before the row's update).
+            let exact = !fam.link.defined_at_zero()
+                && self
+                    .refit
+                    .get(j)
+                    .is_none_or(|r| r.done || (r.tried > 0 && self.beta_has_mean(j, x)));
             // Under the inverse and power links a penalty's pull toward 0
             // is a pull toward no mean (`η = 0`): their steps take the
             // penalty as a pull to the fit before, so the fit is not

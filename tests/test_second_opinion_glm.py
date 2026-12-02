@@ -828,12 +828,12 @@ def share_seed(family: str, power: float, seed: int) -> tuple[bool, bool, float]
 #: the test cannot pass on streams with nothing to stop.
 SHARE_RUNAWAYS = {
     "poisson": 0,
-    "gamma": 18,
+    "gamma": 19,
     "tweedie_1_2": 1,
-    "tweedie_1_5": 7,
+    "tweedie_1_5": 8,
     "tweedie_1_8": 18,
     "tweedie_2_5": 39,
-    "tweedie_3_0": 63,
+    "tweedie_3_0": 65,
 }
 
 #: The bank's final fit against statsmodels', in statsmodels' standard
@@ -849,13 +849,13 @@ SHARE_RUNAWAYS = {
 #: (Tweedie 1.2's seed 73, 3's seed 8); the refit and the start's cap of 1,
 #: each a default, are the remedy (``test_the_remedies_hold_the_start``).
 SHARE_SE = {
-    "poisson": 4.65,  # 3.09 (median 0.24)
-    "gamma": 1.6,  # 1.05 (0.26)
-    "tweedie_1_2": 8.75,  # 5.81 (0.31)
-    "tweedie_1_5": 4.05,  # 2.69 (0.21)
+    "poisson": 4.55,  # 3.02 (median 0.24)
+    "gamma": 1.6,  # 1.04 (0.26)
+    "tweedie_1_2": 8.65,  # 5.75 (0.31)
+    "tweedie_1_5": 4.2,  # 2.80 (0.21)
     "tweedie_1_8": 1.1,  # 0.71 (0.18)
-    "tweedie_2_5": 6.4,  # 4.25 (0.84)
-    "tweedie_3_0": 51.35,  # 34.22 (1.49)
+    "tweedie_2_5": 6.65,  # 4.41 (0.84)
+    "tweedie_3_0": 50.75,  # 33.81 (1.44)
 }
 
 ledger.guard(

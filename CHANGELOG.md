@@ -84,8 +84,11 @@ model that only the new build has is listed as an addition and passes.
   set, so a slope fitted on a
   feature's small first draws is not carried onto its first draw of
   ordinary size (no refit and no cap: 138 SEs off on a 300-row stream, now
-  under 6). A log-link mean past the clip of `±30` is withheld as
-  `outside_link_range` where it read `e^30`. Score and binomial weight are
+  under 6). While an adaptive refit waits, a row its installed fit gives a
+  mean at takes the inverse and power links' exact step, which keeps `η`
+  above 0 where the Fisher step left null predictions. A log-link mean past
+  the clip of `±30` is withheld as `outside_link_range` where it read
+  `e^30`. Score and binomial weight are
   in closed form. Moves: `glm.*`.
 - **`expectile` keeps centred moments, penalizes each slope by its
   feature's spread, and reads its refit check at the fit's weights**
