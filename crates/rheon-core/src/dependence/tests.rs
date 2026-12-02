@@ -1354,3 +1354,63 @@ fn a_drifting_column_keeps_its_bins_where_the_window_holds_its_values() {
     }
     assert!(checked > 300);
 }
+
+/// PLAN 584 M14-3: each margin is frozen on its own warm-up, by its own
+/// values' count, not the rows'. A second target null past twice the warm-up's
+/// rows waits, its pairs null, while the first target's pairs read from the
+/// warm-up on; once its own values meet the count, its edges are learned
+/// from them and its pairs read MI over every row held since the start,
+/// the plug-in MI at those edges, written out. Before, it ended the
+/// warm-up with no edge, and its MI was 0 for the rest of the stream.
+#[test]
+fn a_late_target_is_frozen_on_its_own_values() {
+    let mut m = Dependence::new(DependenceCfg {
+        n_features: 1,
+        n_targets: 2,
+        measures: vec![DependenceMeasure::Mi],
+        bins: 4,
+        target_bins: 4,
+        ..Default::default()
+    })
+    .unwrap();
+    let need = m.cfg().resolved_bin_warm_rows().unwrap();
+    let late = 2 * need + 10;
+    let mut seed = 5u64;
+    let (mut xs, mut y0s, mut y1s) = (Vec::new(), Vec::new(), Vec::new());
+    let rule = m.cfg().bin_rule;
+    let edges = |v: &[f64]| {
+        let mut vals: Vec<(f64, f64)> = v
+            .iter()
+            .filter(|a| a.is_finite())
+            .map(|&a| (a, 1.0))
+            .collect();
+        crate::edges_from(rule, 4, &mut vals)
+    };
+    for i in 0..late + 3 * need {
+        let x = lcg(&mut seed);
+        let y0 = x + 0.5 * lcg(&mut seed);
+        let y1 = (i >= late).then(|| -x + 0.5 * lcg(&mut seed));
+        let out = m.step(&[x], &[Some(y0), y1], 1.0, 1.0);
+        // Slots target-outer: (target 0, MI), (target 1, MI).
+        let (mi0, mi1) = (out.pred[0], out.pred[1]);
+        if i > need {
+            assert!(mi0.is_finite(), "row {i}: the first target reads from its warm-up");
+        }
+        let held1 = y1s.iter().filter(|v: &&f64| v.is_finite()).count();
+        if held1 < need {
+            assert!(mi1.is_nan(), "row {i}: the late target is pending: {mi1}");
+        } else {
+            // Edges: the feature's from the warm-up's rows, the late
+            // target's from its first `need` values; MI over every row.
+            let xe = edges(&xs[..need]);
+            let ye = edges(&y1s[..late + need]);
+            let ws = vec![1.0; xs.len()];
+            let (want, _) = plain_mi_and_mm(&xs, &y1s, &ws, &xe, &ye);
+            assert!((mi1 - want).abs() < 1e-12, "row {i}: {mi1} vs {want}");
+            assert!(mi1 > 0.1, "row {i}: {mi1}");
+        }
+        xs.push(x);
+        y0s.push(y0);
+        y1s.push(y1.unwrap_or(f64::NAN));
+    }
+}
