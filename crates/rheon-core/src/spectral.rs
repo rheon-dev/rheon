@@ -1229,6 +1229,10 @@ impl OnlineModel for Spectral {
         }))
     }
 
+    fn window_bytes(&self) -> u64 {
+        self.win.as_ref().map_or(0, |w| w.ring.bytes() as u64)
+    }
+
     fn window_could_refuse(&self, rows: usize) -> bool {
         let bytes = block_bytes(&self.cfg);
         self.win

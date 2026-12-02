@@ -1,0 +1,117 @@
+"""``max_total_bytes``: what one bank, or one stream operator's run, may hold in all.
+
+A group's own state is held to its spec's ``max_state_bytes``, but the count
+of groups is the data's: a key of order ids or of days makes a group a row
+or a day. So each surface whose groups the data numbers carries a total --
+the bank, ``lf.rheon.fit_predict``, ``rp.stream.merge``,
+``rp.stream.refresh_time`` and ``df.rheon.with_windows`` -- which, left at
+its default of 1 GiB, is said in a warning and not refused (each of these
+surfaces held its groups with no bound in rheon 2.0.0), and which, set, refuses
+the input that would take the groups past it, naming the group.
+"""
+
+from __future__ import annotations
+
+import polars as pl
+import pytest
+
+from rheon import polars as rp
+
+TIER = "essential"
+
+_REFUSAL = (pl.exceptions.ComputeError, ValueError)
+
+
+def _groups(n: int) -> pl.DataFrame:
+    """One row a group, ``n`` groups."""
+    return pl.DataFrame(
+        {
+            "g": [f"k{i}" for i in range(n)],
+            "x": [float(i) for i in range(n)],
+            "y": [2.0 * i for i in range(n)],
+        }
+    )
+
+
+def _spec() -> dict:
+    return rp.spec.ewridge("r", targets=["y"], features=["x"], half_life=50.0, group="g")
+
+
+def test_lf_fit_predict_takes_max_total_bytes() -> None:
+    """The query form refuses where the bank would, and runs under no bound."""
+    probe = rp.ModelBank([_spec()])
+    probe.fit_predict(_groups(10))
+    ten = probe.total_bytes()
+    lf = _groups(40).lazy()
+    with pytest.raises(_REFUSAL, match="max_total_bytes"):
+        lf.rheon.fit_predict([_spec()], max_total_bytes=ten * 1.5, chunk_size=10).collect()
+    out = lf.rheon.fit_predict([_spec()], max_total_bytes=float("inf"), chunk_size=10).collect()
+    assert out.height == 40
+    with pytest.raises(_REFUSAL, match="max_total_bytes"):
+        _groups(40).rheon.fit_predict([_spec()], max_total_bytes=ten * 1.5, chunk_size=10)
+    with pytest.raises(_REFUSAL, match="max_total_bytes"):
+        rp.fit_predict(lf, [_spec()], max_total_bytes=ten * 1.5, chunk_size=10).collect()
+
+
+def _ticks(days: int) -> pl.DataFrame:
+    """Two series ticking in a group a day, one stale row a day."""
+    rows = []
+    for d in range(days):
+        for s, c in (("a", 1.0), ("b", 1.5), ("a", 0.5), ("a", 2.0), ("b", 2.5)):
+            rows.append({"series": s, "t": c, "v": float(d), "day": d})
+    return pl.DataFrame(rows)
+
+
+def test_refresh_time_monotone_close_holds_one_day_and_says_the_skips() -> None:
+    """A key that only grows holds one group under a monotone close, the
+    points are those of the run without it, and the warning reads the
+    state's total of stale rows, closed days included."""
+    df = _ticks(30)
+    kw = dict(series="series", names=["a", "b"], clock="t", value="v", group="day")
+    with pytest.warns(rp.ReadinessWarning) as caught:
+        closed = rp.stream.refresh_time(df, **kw, on_step_back="skip", group_close="monotone")
+    with pytest.warns(rp.ReadinessWarning):
+        open_ = rp.stream.refresh_time(df, **kw, on_step_back="skip")
+    assert closed.equals(open_)
+    said = [str(w.message) for w in caught]
+    assert any("across 30 groups" in m and "30 in all in the state" in m for m in said), said
+    # A tiny cap refuses the second day without the close, and holds with it.
+    with pytest.raises(_REFUSAL, match="max_total_bytes"):
+        rp.stream.refresh_time(df, **kw, on_step_back="skip", max_total_bytes=300)
+    with pytest.warns(rp.ReadinessWarning):
+        rp.stream.refresh_time(
+            df, **kw, on_step_back="skip", group_close="monotone", max_total_bytes=300
+        )
+    with pytest.raises(ValueError, match="no group is given"):
+        rp.stream.refresh_time(
+            df, series="series", names=["a", "b"], clock="t", value="v", group_close="monotone"
+        )
+
+
+def test_merge_takes_max_total_bytes() -> None:
+    """A cap set refuses the stream that opens groups past it, naming one."""
+    left = pl.DataFrame({"t": [float(i) for i in range(20)], "g": [f"k{i}" for i in range(20)]})
+    right = pl.DataFrame({"t": [i + 0.5 for i in range(20)], "g": [f"k{i}" for i in range(20)]})
+    with pytest.raises(_REFUSAL, match=r"group \"k\d+\".*past max_total_bytes"):
+        rp.stream.merge(left, right, clock="t", group="g", max_total_bytes=1000)
+    out = rp.stream.merge(left, right, clock="t", group="g", max_total_bytes=float("inf"))
+    assert out.height == 40
+
+
+def test_with_windows_takes_max_total_bytes() -> None:
+    """A cap set refuses the chunk that opens groups past it, before any of
+    its rows is learned; at the default a small run says nothing."""
+    df = pl.DataFrame(
+        {
+            "t": [float(i) for i in range(40)],
+            "x": [float(i) for i in range(40)],
+            "g": [f"k{i}" for i in range(40)],
+        }
+    )
+    m = rp.ops.ewm_mean("x", half_life=1.0).alias("m")
+    with pytest.raises(_REFUSAL, match="opens .* new groups.*max_total_bytes"):
+        rp.stream.with_windows(df, m, clock="t", gap_cap=10.0, group="g", max_total_bytes=2000)
+    out = rp.stream.with_windows(
+        df, m, clock="t", gap_cap=10.0, group="g", max_total_bytes=float("inf")
+    )
+    assert out.height == 40

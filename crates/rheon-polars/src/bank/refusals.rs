@@ -34,17 +34,69 @@ pub(super) fn over_state_cap(
     owner: crate::stream::StateCapOwner,
 ) -> PolarsError {
     let group = super::group_label(spec, key);
+    let text = over_state_cap_message(spec, &group, bytes, cap, owner, CapFound::AsRowsGoIn);
+    polars_err!(ComputeError: "{}", text)
+}
+
+/// [`over_state_cap`] for a chunk refused before any row was learned.
+pub(super) fn over_state_cap_before(
+    spec: &Spec,
+    key: &GroupKey,
+    bytes: u64,
+    cap: u64,
+    owner: crate::stream::StateCapOwner,
+) -> PolarsError {
+    let group = super::group_label(spec, key);
+    let text = over_state_cap_message(spec, &group, bytes, cap, owner, CapFound::BeforeLearning);
+    polars_err!(ComputeError: "{}", text)
+}
+
+/// Where a state past `max_state_bytes` was found, which decides what the
+/// bank did and the way back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CapFound {
+    /// As the rows went in: the bank learned part of the chunk.
+    AsRowsGoIn,
+    /// On a copy of the group's state before any row was learned: the bank
+    /// is as it was.
+    BeforeLearning,
+    /// In a state file loaded under the caller's cap.
+    AtLoad,
+}
+
+/// The words of [`over_state_cap`], wherever the state was found past its
+/// cap. A cap is a setting of the run, not of the fit (review 584, P5-1), so
+/// every way back keeps the fit: a state saved before the chunk loads under
+/// a larger cap and goes on.
+pub(crate) fn over_state_cap_message(
+    spec: &Spec,
+    group: &str,
+    bytes: u64,
+    cap: u64,
+    owner: crate::stream::StateCapOwner,
+    found: CapFound,
+) -> String {
     let fixed = (owner == crate::stream::StateCapOwner::Model)
         .then(|| crate::stream::fixed_span(spec))
         .flatten();
-    let given = if let Some(f) = fixed.as_ref() {
-        format!("{cap} bytes, {}", f.cap)
-    } else if spec.max_state_bytes.is_some() || spec.model.model_max_state_bytes().is_some() {
+    let given = if let Some(w) = spec.cap_share_words() {
+        format!("its share of {cap} bytes ({w})")
+    } else if spec.state_cap_given().is_some() {
         format!("max_state_bytes of {cap}")
     } else {
         format!("the default max_state_bytes of {cap}, which a spec gets when it sets none")
     };
-    let (window, shorten) = if owner == crate::stream::StateCapOwner::CalibrationClock {
+    let (window, shorten) = if owner == crate::stream::StateCapOwner::HeldRows {
+        let why = match (&spec.embargo, &spec.label_clock) {
+            (Some(e), _) => format!("embargo = {e}"),
+            (None, Some(l)) => format!("label_clock = {l:?}"),
+            (None, None) => "its formula targets' look-ahead".to_string(),
+        };
+        (
+            format!("the rows it holds until their labels are known ({why})"),
+            "Shorten the embargo, or give max_held_rows",
+        )
+    } else if owner == crate::stream::StateCapOwner::CalibrationClock {
         let emb = spec
             .embargo
             .as_ref()
@@ -222,14 +274,28 @@ pub(super) fn over_state_cap(
     } else {
         "rows"
     };
-    let text = format!(
-        "spec {:?}{group}: {window} would take its state to {bytes} bytes, above {given}, so the \
-         bank stopped after learning part of the chunk, and learned none of the {what} from the \
-         one that would have passed it. {shorten}{raise}, then build the bank again and fit it \
-         from the start of its input.",
-        spec.name
-    );
-    polars_err!(ComputeError: "{}", text)
+    let name = &spec.name;
+    match found {
+        CapFound::AsRowsGoIn => format!(
+            "spec {name:?}{group}: {window} would take its state to {bytes} bytes, above {given}, \
+             so the bank stopped after learning part of the chunk, and learned none of the {what} \
+             from the one that would have passed it. {shorten}{raise}: the cap is a setting of \
+             the run, not of the fit, so the state saved before this chunk loads under a larger \
+             one and goes on from there; feed it this chunk again."
+        ),
+        CapFound::BeforeLearning => format!(
+            "spec {name:?}{group}: {window} would take its state to {bytes} bytes, \
+             above {given}, so the bank refused the chunk and learned none of it. \
+             {shorten}{raise}: the cap is a setting of the run, not of the fit, so the bank \
+             saved now loads under a larger one and takes the chunk."
+        ),
+        // The load prefixes the spec and the group.
+        CapFound::AtLoad => format!(
+            "{window} holds {bytes} bytes in the state file, above {given}. \
+             Load it with max_state_bytes of at least {bytes}: the cap is a setting of the run, \
+             not of the fit, so the state goes on under it."
+        ),
+    }
 }
 
 /// A clock spacing as the spec writes `snapshot_every`: its own text where the

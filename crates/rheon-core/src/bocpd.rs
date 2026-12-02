@@ -2451,21 +2451,23 @@ impl crate::OnlineModel for Bocpd {
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {
-        let cap = if self.warming() {
-            self.warm_cap()
-        } else {
-            self.run_cap()
-        };
-        self.warning.take().map(|b| (b, cap))
+        self.take_warning()
     }
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
-        let cap = if self.warming() {
-            self.warm_cap()
-        } else {
-            self.run_cap()
-        };
-        self.over.map(|b| (b, cap))
+        self.over.map(|b| (b, self.active_cap()))
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.set_cap(cap);
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.warm_held()
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        self.warm_row_bytes()
     }
 
     /// Never told the row's hazard column, so a per-row hazard read from

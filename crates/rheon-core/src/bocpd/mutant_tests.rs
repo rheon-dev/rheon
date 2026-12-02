@@ -140,7 +140,7 @@ fn the_warm_up_counts_its_bytes_by_row_and_width() {
         }
     }
     let m = Bocpd::new(warming(2)).unwrap();
-    assert_eq!(m.warm_cap(), 256 * 1024 * 1024);
+    assert_eq!(m.warm_cap(), crate::clock_span::DEFAULT_STATE_BYTES);
 }
 
 /// A zero-weight row arriving while the warm-up span buffer is already at its

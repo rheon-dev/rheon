@@ -124,12 +124,14 @@ fn kmeans_sizes_have_ceilings_and_micro_needs_none() {
 /// `k = 2^62` grew memory without bound (review 2026-10-06, CF2's sibling).
 #[test]
 fn hmm_k_has_a_ceiling() {
+    // At the ceiling the states' matrices take 24 MiB, held to a cap that
+    // takes them (review 584, X3-3).
     let hmm = |k: u64| {
         unsup(
             &format!(
                 r#"{{"type": "hmm", "n_components": {k}, "warm_rows": {k}, "precision_prior": 0.1}}"#
             ),
-            r#", "half_life": 10.0"#,
+            r#", "half_life": 10.0, "max_state_bytes": 67108864"#,
         )
     };
     for k in [1025u64, 1 << 62] {

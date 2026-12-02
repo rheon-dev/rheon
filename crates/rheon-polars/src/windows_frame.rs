@@ -1347,6 +1347,12 @@ pub struct WindowsRun {
     first_clock: Option<ClockValue>,
     first_session: Option<u64>,
     started: bool,
+    /// What the groups may hold in all and hold (review 584, P2-9). Not
+    /// state: the caller's, given again on a load.
+    total: crate::totals::Totals,
+    /// The bytes the core's group takes when it is made, fixed by the call
+    /// ([`Windows::group_bytes`]), read once.
+    group_base: u64,
 }
 
 /// Each text and binary column of `rows` with its views rebuilt into the
@@ -1595,7 +1601,69 @@ impl WindowsRun {
             first_clock: None,
             first_session: None,
             started: false,
+            total: crate::totals::Totals::new(WHO),
+            group_base: 0,
         })
+        .map(|mut run: Self| {
+            run.group_base = run.core.group_bytes();
+            run
+        })
+    }
+
+    /// The bytes a group of the run takes when it is made, `key_len` bytes
+    /// of key text included: the core's group, and the increments' state
+    /// and its index entry where the formulas take a `diff` or
+    /// `pct_change`. Fixed by the call: `530` bytes or so a group for one
+    /// `ewm_mean`, growing with the operators and the columns they read.
+    /// What each operator's window holds as rows come is held to its own
+    /// `max_state_bytes`.
+    pub fn group_bytes(&self, key_len: usize) -> u64 {
+        let incr = if self.k.increments.is_empty() {
+            0
+        } else {
+            std::mem::size_of::<IncrState>() as u64 + crate::totals::key_entry_bytes(key_len)
+        };
+        self.group_base + key_len as u64 + incr
+    }
+
+    /// The groups a chunk made, taken into the total: their bytes were
+    /// held to it before the chunk ran.
+    fn count_made(&mut self, codes: &ChunkKeys) {
+        let (fresh, _) = codes.fresh_keys();
+        let bytes = fresh
+            .iter()
+            .filter(|&&(_, made)| made)
+            .map(|&(len, _)| self.group_bytes(len))
+            .fold(0, u64::saturating_add);
+        if bytes > 0 {
+            self.total.grow(bytes);
+        }
+    }
+
+    /// The bytes the run's groups hold in all, as `max_total_bytes` counts
+    /// them.
+    pub fn total_bytes(&self) -> u64 {
+        self.total.bytes
+    }
+
+    /// `max_total_bytes`: what the run's groups may hold in all, `inf` for
+    /// no bound; `None`, the default, is 1 GiB, said in a notice at half of
+    /// it and at it and never refused, as rheon 2.0.0 held these groups with
+    /// no bound. Set, a chunk that would open groups past it is refused
+    /// whole, before any of its rows is learned. A setting of the run: a
+    /// state does not carry it, and one loaded past it is refused here.
+    ///
+    /// # Errors
+    ///
+    /// A cap not above 0, or the groups a loaded state holds already past
+    /// it.
+    pub fn with_max_total_bytes(mut self, cap: Option<f64>) -> Result<Self, String> {
+        let (groups, key_bytes) = self.core.group_keys_len();
+        let bytes = (groups as u64)
+            .saturating_mul(self.group_bytes(0))
+            .saturating_add(key_bytes);
+        self.total.set(cap, bytes, groups)?;
+        Ok(self)
     }
 
     /// The output's schema: the input's columns, then each formula.
@@ -1999,6 +2067,28 @@ impl WindowsRun {
                 df.column(c.as_str())?.as_materialized_series(),
             )?,
         };
+        // The groups the chunk opens, admitted against the run's total
+        // before any row is learned (review 584, P2-9).
+        let (fresh, first_fresh) = codes.fresh_keys();
+        if !fresh.is_empty() {
+            let bytes = fresh
+                .iter()
+                .map(|&(len, _)| self.group_bytes(len))
+                .fold(0, u64::saturating_add);
+            if self.total.refuses(bytes) {
+                let n_fresh = fresh.len();
+                let first = first_fresh.unwrap_or_default();
+                self.total
+                    .admit(bytes, || {
+                        format!(
+                            "the chunk opens {n_fresh} new groups, the first {first}, beside the \
+                             {} the run holds, so the run refused the chunk and learned none of it",
+                            self.core.group_keys_len().0
+                        )
+                    })
+                    .map_err(|e| polars_err!(ComputeError: "{e}"))?;
+            }
+        }
         let group_col = match &self.k.config.group {
             Some(c) if !self.k.increments.is_empty() => {
                 Some(key_text(df.column(c.as_str())?.as_materialized_series())?)
@@ -2144,6 +2234,7 @@ impl WindowsRun {
                     });
                 }
                 self.rewind_increments(snapshot, df, &keys, &clock, session.as_deref(), i)?;
+                self.count_made(&codes);
                 return Err(self.refusal(r, chunk_base));
             }
             if let Some(rows) = resolving {
@@ -2151,6 +2242,7 @@ impl WindowsRun {
             }
             i += 1;
         }
+        self.count_made(&codes);
         if consumed > 0 {
             self.last_row = Some(LastRow {
                 frame: chunk.clone(),
@@ -2816,24 +2908,28 @@ impl WindowsRun {
     /// Summary notices for stale rows skipped under `on_step_back = "skip"`,
     /// drained once per call.
     pub fn take_notices(&mut self) -> Vec<String> {
+        let mut said = self.total.take_notices();
         let Some((rows, groups)) = self.core.take_step_back_counts() else {
-            return Vec::new();
+            return said;
         };
+        let all = self.total_skipped_step_back();
         let row_word = if rows == 1 { "row" } else { "rows" };
         let msg = if self.k.config.group.is_some() {
             let grp_word = if groups == 1 { "group" } else { "groups" };
             format!(
                 "{WHO}: skipped {rows} stale {row_word} across {groups} {grp_word} under \
                  on_step_back=\"skip\" (clock stepped backward; formula outputs left null and \
-                 window state unchanged)."
+                 window state unchanged), {all} in all in the state."
             )
         } else {
             format!(
                 "{WHO}: skipped {rows} stale {row_word} under on_step_back=\"skip\" (clock \
-                 stepped backward; formula outputs left null and window state unchanged)."
+                 stepped backward; formula outputs left null and window state unchanged), {all} \
+                 in all in the state."
             )
         };
-        vec![msg]
+        said.push(msg);
+        said
     }
 
     /// Persisted stale-row skip total across all groups.

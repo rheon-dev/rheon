@@ -201,11 +201,29 @@ pub struct RefreshTime {
     skip_step_back: bool,
     /// Persisted stale-row counts per group under `on_step_back = "skip"`.
     skipped_step_back: HashMap<GroupKey, u64, FixedState>,
-    /// Transient run counters drained by [`Self::take_notices`].
+    /// Stale rows dropped in groups a monotone close has closed, so the
+    /// count the state keeps stays a total (review 584, P4b-15).
+    skipped_closed: u64,
+    /// Transient run counters drained by [`Self::take_notices`]: the rows,
+    /// the open groups that skipped one, and the groups closed since that
+    /// had.
     skipped_step_back_run: u64,
     skipped_groups_run: std::collections::HashSet<GroupKey, FixedState>,
+    skipped_closed_run: u64,
+    /// What the groups may hold in all and hold (review 584, P4b-7). Not
+    /// state.
+    total: crate::totals::Totals,
+    /// `group_close = "monotone"`: a greater key closes every group before
+    /// it (review 584, P6-10), and the greatest key so far, which the state
+    /// keeps; whether the key column is an integer one, which orders its
+    /// keys as numbers.
+    monotone: bool,
+    high_water: Option<GroupKey>,
+    integer_keys: bool,
 }
 
+/// Who a refusal of the sampler names.
+const WHO: &str = "rp.stream.refresh_time";
 /// A clock value as the order check compares it: a float as itself, an
 /// integer as itself (docs/PLAN.md task 200), a temporal value in integer
 /// nanoseconds since the epoch, exactly, whatever the column's unit. Read
@@ -310,10 +328,22 @@ struct RefreshFile {
     /// group key; absent when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skipped_step_back: Vec<(GroupKey, u64)>,
+    /// Stale rows dropped in groups a monotone close has closed; absent
+    /// when none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    skipped_closed: u64,
+    /// Under `group_close = "monotone"`, the greatest key so far; absent
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    high_water: Option<GroupKey>,
     /// The xxh3-64 of every byte before it (`checksum.rs`), last; read from
     /// the file's last bytes, never by serde.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     checksum: Option<crate::checksum::Trailer>,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// A state of version 1 or 2, written before the envelope: the same body
@@ -435,9 +465,78 @@ impl RefreshTime {
             age: false,
             skip_step_back: false,
             skipped_step_back: HashMap::default(),
+            skipped_closed: 0,
             skipped_step_back_run: 0,
             skipped_groups_run: std::collections::HashSet::default(),
+            skipped_closed_run: 0,
+            total: crate::totals::Totals::new(WHO),
+            monotone: false,
+            high_water: None,
+            integer_keys: false,
         })
+    }
+
+    /// `max_total_bytes`: what the groups may hold in all, `inf` for no
+    /// bound; `None`, the default, is 1 GiB, said in a notice at half of it
+    /// and at it and never refused. Set, the row that would open a group past
+    /// it is refused, naming the group. A setting of the run: a state does
+    /// not carry it, and one loaded past it is refused here.
+    ///
+    /// # Errors
+    ///
+    /// A cap not above 0, or the groups already past it.
+    pub fn with_max_total_bytes(mut self, cap: Option<f64>) -> Result<Self, String> {
+        let bytes = self
+            .last_time
+            .keys()
+            .map(|k| self.group_bytes(k.as_str().map_or(0, str::len)))
+            .fold(0, u64::saturating_add);
+        let groups = self.last_time.len();
+        self.total.set(cap, bytes, groups)?;
+        Ok(self)
+    }
+
+    /// `group_close = "monotone"`: each group closes when a row of a
+    /// greater key arrives, its grids and clock dropped and the points it
+    /// had not completed with them, so a key that only grows, such as a
+    /// day, holds one group at a time. The keys must arrive in ascending
+    /// order (as numbers for an integer column) and none may be null.
+    #[must_use]
+    pub fn with_monotone_close(mut self, monotone: bool) -> Self {
+        self.monotone = monotone;
+        self
+    }
+
+    /// The bytes a group holds, `key_len` bytes of key text included: its
+    /// grid states (one, or one a pair) and its last clock, each with its
+    /// map entry. Fixed by the call: `48 + key + s·(G + n·S) + 48 + key + I`
+    /// for `s` states of `n` series, `G` a grid state's bytes, `S` a series'.
+    pub fn group_bytes(&self, key_len: usize) -> u64 {
+        let (states, series) = if self.pairs.is_empty() {
+            (1, self.names.len())
+        } else {
+            (self.pairs.len(), 2)
+        };
+        let ats = if self.age {
+            series * std::mem::size_of::<Option<Instant>>()
+        } else {
+            0
+        };
+        let state =
+            std::mem::size_of::<GridState>() + series * std::mem::size_of::<SeriesState>() + ats;
+        // The grids and the last clock, each with its map entry, and the
+        // count of stale rows a group skipped, which a group may keep
+        // (review 584, P4b-15).
+        (2 * (48 + key_len)
+            + states * state
+            + std::mem::size_of::<Instant>()
+            + crate::totals::key_entry_bytes(key_len) as usize
+            + std::mem::size_of::<u64>()) as u64
+    }
+
+    /// The bytes the groups hold in all, as `max_total_bytes` counts them.
+    pub fn total_bytes(&self) -> u64 {
+        self.total.bytes
     }
 
     /// The sampler, giving each point the age of each series' value: the
@@ -460,33 +559,82 @@ impl RefreshTime {
     /// Summary notices for stale rows dropped under `on_step_back = "skip"`,
     /// drained once per call.
     pub fn take_notices(&mut self) -> Vec<String> {
+        let mut said = self.total.take_notices();
         let rows = std::mem::take(&mut self.skipped_step_back_run);
-        let groups = std::mem::take(&mut self.skipped_groups_run).len();
+        let groups = std::mem::take(&mut self.skipped_groups_run).len() as u64
+            + std::mem::take(&mut self.skipped_closed_run);
         if rows == 0 {
-            return Vec::new();
+            return said;
         }
         let row_word = if rows == 1 { "row" } else { "rows" };
+        let all = self.total_skipped_step_back();
         let msg = if self.grouped == Some(true) {
             let grp_word = if groups == 1 { "group" } else { "groups" };
             format!(
                 "rp.stream.refresh_time: skipped {rows} stale {row_word} across {groups} \
                  {grp_word} under on_step_back=\"skip\" (clock stepped backward; stale rows \
-                 dropped)."
+                 dropped), {all} in all in the state."
             )
         } else {
             format!(
                 "rp.stream.refresh_time: skipped {rows} stale {row_word} under \
-                 on_step_back=\"skip\" (clock stepped backward; stale rows dropped)."
+                 on_step_back=\"skip\" (clock stepped backward; stale rows dropped), {all} in \
+                 all in the state."
             )
         };
-        vec![msg]
+        said.push(msg);
+        said
     }
 
-    /// Total persisted stale rows dropped across all groups.
+    /// Under `group_close = "monotone"`, the row at input row `at` of
+    /// group `key`: a key below the greatest so far is refused, and a
+    /// greater one closes every group, each one's grids, clock and skip
+    /// count dropped (the count kept in the state's total) and its bytes
+    /// given back to the total.
+    fn close_before(&mut self, key: &GroupKey, at: usize, group: &str) -> PolarsResult<()> {
+        if key.as_str().is_none() {
+            polars_bail!(ComputeError:
+                "{WHO}: row {at} (counting from 0) has a null group key, but \
+                 group_close=\"monotone\" closes groups in the order of their keys, and a null \
+                 has no place in that order. Give every row a group key.");
+        }
+        match &self.high_water {
+            Some(h) => match crate::bank::key_cmp(key, h, self.integer_keys) {
+                std::cmp::Ordering::Less => polars_bail!(ComputeError:
+                    "{WHO}: row {at} (counting from 0) has group {key} after group {h}, but \
+                     group_close=\"monotone\" needs the keys in ascending order, as numbers for \
+                     an integer column and as text otherwise. Sort the rows by {group:?}."),
+                std::cmp::Ordering::Equal => return Ok(()),
+                std::cmp::Ordering::Greater => {}
+            },
+            None => {
+                self.high_water = Some(key.clone());
+                return Ok(());
+            }
+        }
+        let closed: Vec<GroupKey> = self.last_time.keys().cloned().collect();
+        for k in closed {
+            self.last_time.remove(&k);
+            self.states.remove(&k);
+            if let Some(n) = self.skipped_step_back.remove(&k) {
+                self.skipped_closed = self.skipped_closed.saturating_add(n);
+            }
+            if self.skipped_groups_run.remove(&k) {
+                self.skipped_closed_run = self.skipped_closed_run.saturating_add(1);
+            }
+            self.total
+                .release(self.group_bytes(k.as_str().map_or(0, str::len)));
+        }
+        self.high_water = Some(key.clone());
+        Ok(())
+    }
+
+    /// Total persisted stale rows dropped across all groups, closed ones
+    /// included.
     pub fn total_skipped_step_back(&self) -> u64 {
         self.skipped_step_back
             .values()
-            .fold(0u64, |acc, &n| acc.saturating_add(n))
+            .fold(self.skipped_closed, |acc, &n| acc.saturating_add(n))
     }
 
     /// Persisted stale-row counts by group key.
@@ -539,6 +687,8 @@ impl RefreshTime {
             age: self.age,
             skip_step_back: self.skip_step_back,
             skipped_step_back,
+            skipped_closed: self.skipped_closed,
+            high_water: self.high_water.clone(),
             checksum: Some(crate::checksum::Trailer::Patched),
         };
         let mut out = rmp_serde::to_vec_named(&file).map_err(|e| e.to_string())?;
@@ -677,6 +827,8 @@ impl RefreshTime {
                     age: false,
                     skip_step_back: false,
                     skipped_step_back: Vec::new(),
+                    skipped_closed: 0,
+                    high_water: None,
                     checksum: None,
                 }
             }
@@ -787,6 +939,16 @@ impl RefreshTime {
                 );
             }
         }
+        if file.high_water.is_some() && !grouped {
+            return Err(
+                "rp.stream.refresh_time: the state is damaged: it keeps a monotone close's \
+                 greatest key, but no group. Load an undamaged copy of the state file, or leave \
+                 out load_state to start over."
+                    .to_string(),
+            );
+        }
+        rt.skipped_closed = file.skipped_closed;
+        rt.high_water = file.high_water;
         rt.grouped = Some(grouped);
         rt.kind = file.clock_kind;
         if let Some(h) = &file.held {
@@ -1080,12 +1242,19 @@ impl RefreshTime {
         let value = df.column(cols.value)?.cast(&DataType::Float64)?;
         let value = value.f64()?;
         let by = match cols.group {
-            Some(b) => Some(key_text(df.column(b)?)?),
+            Some(b) => {
+                self.integer_keys = df.column(b)?.dtype().is_integer();
+                Some(key_text(df.column(b)?)?)
+            }
+            None if self.monotone => polars_bail!(ComputeError:
+                "{WHO}: group_close=\"monotone\" closes each group when a greater key arrives, \
+                 but no group is given. Give group, or leave out group_close."),
             None => None,
         };
         let by = by.as_ref().map(|s| s.str()).transpose()?;
-        let index: HashMap<&str, usize> = self
-            .names
+        // The names apart from `self`, which a monotone close changes.
+        let names = self.names.clone();
+        let index: HashMap<&str, usize> = names
             .iter()
             .enumerate()
             .map(|(i, n)| (n.as_str(), i))
@@ -1139,6 +1308,9 @@ impl RefreshTime {
                 Some(k) if k.0.as_deref() == text => k,
                 _ => key.insert(GroupKey(text.map(str::to_string))),
             };
+            if self.monotone {
+                self.close_before(key, at, cols.group.unwrap_or(""))?;
+            }
             // Update the last-seen time in place; the key is cloned into the
             // map only the first time its group is seen, not on every row
             // (review 2026-09-18, minor).
@@ -1165,6 +1337,18 @@ impl RefreshTime {
                     *prev = t;
                 }
                 None => {
+                    // A group's first row: its bytes admitted against the
+                    // groups' total before it is made (review 584, P4b-7).
+                    let bytes = self.group_bytes(key.as_str().map_or(0, str::len));
+                    let nth = self.last_time.len() + 1;
+                    self.total
+                        .admit(bytes, || {
+                            format!(
+                                "group {key} at row {at} (counting from 0) is group {nth} of \
+                                 the stream"
+                            )
+                        })
+                        .map_err(|e| polars_err!(ComputeError: "{e}"))?;
                     self.last_time.insert(key.clone(), t);
                 }
             }
@@ -1759,6 +1943,131 @@ mod tests {
                 .unwrap_err()
                 .contains("more than once")
         );
+    }
+
+    /// `group_close = "monotone"` (review 584, P6-10): a greater key
+    /// closes every group before it, so the groups' bytes stay one group's
+    /// whatever the count of keys, and the points of a group still open are
+    /// those a run without the close gives; a key below the greatest is
+    /// refused, as a null key is; the state keeps the greatest key and the
+    /// stale rows of the closed groups in its total (P4b-15).
+    #[test]
+    fn a_monotone_close_holds_one_group_and_keeps_the_skips_total() {
+        let names = ["a", "b"].map(str::to_string).to_vec();
+        let gcols = RefreshCols {
+            series: "series",
+            clock: "t",
+            value: "v",
+            group: Some("g"),
+            keep: &[],
+        };
+        let days = 50;
+        let mut series = Vec::new();
+        let mut t = Vec::new();
+        let mut v = Vec::new();
+        let mut g = Vec::new();
+        for d in 0..days {
+            for (i, (s, c)) in [("a", 1.0), ("b", 1.5), ("a", 0.5), ("a", 2.0), ("b", 2.5)]
+                .into_iter()
+                .enumerate()
+            {
+                series.push(s);
+                t.push(c);
+                v.push((d * 10 + i) as f64);
+                g.push(d as i64);
+            }
+        }
+        let df = df!("series" => series, "t" => t, "v" => v, "g" => g).unwrap();
+        let mut open = RefreshTime::new(names.clone(), false)
+            .unwrap()
+            .with_skip_step_back(true);
+        let want = open.feed(&df, &gcols).unwrap();
+        let mut closing = RefreshTime::new(names.clone(), false)
+            .unwrap()
+            .with_skip_step_back(true)
+            .with_monotone_close(true);
+        let got = closing.feed(&df, &gcols).unwrap();
+        assert_eq!(got, want, "the points are the same");
+        let one = closing.group_bytes(2);
+        assert!(closing.total_bytes() <= one, "{}", closing.total_bytes());
+        assert!(open.total_bytes() >= 40 * one);
+        // The stale row of each day is a skip, closed groups' included.
+        assert_eq!(closing.total_skipped_step_back(), days as u64);
+        assert_eq!(open.total_skipped_step_back(), days as u64);
+        let notes = closing.take_notices();
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains(&format!("across {days} groups"))
+                    && n.contains(&format!("{days} in all in the state"))),
+            "{notes:?}"
+        );
+        let bytes = closing.save_bytes().unwrap();
+        let loaded =
+            RefreshTime::load_bytes_with_options(&bytes, names.clone(), false, true, false, true)
+                .unwrap()
+                .with_monotone_close(true);
+        assert_eq!(loaded.total_skipped_step_back(), days as u64);
+        // A key below the greatest, and a null key, are refused.
+        let mut loaded = loaded;
+        let back = df!("series" => ["a"], "t" => [9.0], "v" => [1.0], "g" => [3i64]).unwrap();
+        let e = loaded.feed(&back, &gcols).unwrap_err().to_string();
+        assert!(e.contains("ascending order"), "{e}");
+        let mut fresh = RefreshTime::new(names, false)
+            .unwrap()
+            .with_monotone_close(true);
+        let null =
+            df!("series" => ["a"], "t" => [9.0], "v" => [1.0], "g" => [None::<i64>]).unwrap();
+        let e = fresh.feed(&null, &gcols).unwrap_err().to_string();
+        assert!(e.contains("null group key"), "{e}");
+    }
+
+    /// The groups' total (review 584, P4b-7): set, the row that would open
+    /// a group past it is refused naming the group; left at its default it
+    /// is said, not refused; a loaded state past a cap is refused.
+    #[test]
+    fn the_groups_total_refuses_past_a_cap_set_and_is_counted_on_load() {
+        let df = df!(
+            "series" => ["a", "b", "a", "b", "a", "b"],
+            "t" => [1.0, 1.0, 2.0, 2.0, 3.0, 3.0],
+            "v" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            "g" => ["x", "x", "y", "y", "z", "z"],
+        )
+        .unwrap();
+        let names = ["a", "b"].map(str::to_string).to_vec();
+        let gcols = RefreshCols {
+            series: "series",
+            clock: "t",
+            value: "v",
+            group: Some("g"),
+            keep: &[],
+        };
+        let one = RefreshTime::new(names.clone(), false)
+            .unwrap()
+            .group_bytes(1);
+        let capped = |cap: f64| {
+            RefreshTime::new(names.clone(), false)
+                .unwrap()
+                .with_max_total_bytes(Some(cap))
+                .unwrap()
+        };
+        let mut rt = capped(2.5 * one as f64);
+        let e = rt.feed(&df, &gcols).unwrap_err().to_string();
+        assert!(e.contains("group z at row 4"), "{e}");
+        assert!(e.contains("past max_total_bytes"), "{e}");
+        let mut rt = capped(3.0 * one as f64);
+        rt.feed(&df, &gcols).unwrap();
+        assert_eq!(rt.total_bytes(), 3 * one);
+        // At the default a small stream says nothing; set, past half it does.
+        let mut quiet = RefreshTime::new(names.clone(), false).unwrap();
+        quiet.feed(&df, &gcols).unwrap();
+        assert!(quiet.take_notices().is_empty());
+        assert_eq!(rt.take_notices().len(), 1);
+        let bytes = rt.save_bytes().unwrap();
+        assert!(capped(1.0).with_max_total_bytes(Some(0.0)).is_err());
+        let loaded =
+            RefreshTime::load_bytes_with_options(&bytes, names, false, true, false, false).unwrap();
+        assert!(loaded.with_max_total_bytes(Some(2.0 * one as f64)).is_err());
     }
 
     #[test]

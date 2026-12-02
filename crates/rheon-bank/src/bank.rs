@@ -348,6 +348,28 @@ impl Bank {
             .map_err(|e| Error::new(ErrorKind::Argument, e.to_string()))
     }
 
+    /// `max_total_bytes`: what the bank may hold in all, every group of every
+    /// spec, the closed rows waiting and the notices not yet taken; `inf`
+    /// for no bound. `None`, the default, is 1 GiB, said in a notice at half
+    /// of it and at it and never refused. Set, a chunk that would open groups
+    /// past it, or that comes after a chunk that took the bank past it, is
+    /// refused whole and the bank is left as it was. A setting of the run:
+    /// the state does not carry it, and a loaded bank takes the caller's.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Argument`]: a cap that is not a number above 0.
+    pub fn set_max_total_bytes(&mut self, cap: Option<f64>) -> Result<(), Error> {
+        self.inner
+            .set_max_total_bytes(cap)
+            .map_err(|e| Error::new(ErrorKind::Argument, e))
+    }
+
+    /// The bytes the bank holds in all, as `max_total_bytes` counts them.
+    pub fn total_bytes(&self) -> u64 {
+        self.inner.total_bytes()
+    }
+
     /// The readiness notices raised since the last call -- a spec whose
     /// diagnostic waits on a setting, a group whose fit is withheld for a
     /// reason worth saying once -- each naming its spec. The Python package

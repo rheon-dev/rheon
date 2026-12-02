@@ -191,10 +191,10 @@ const DECAY_PLATEAU_KEPT: f64 = 0.075;
 
 /// The bytes a group's state may hold by default, a spec's
 /// `max_state_bytes`: 256 KB.
-pub const EXPECTILE_MAX_STATE_BYTES: u64 = 256 * 1024;
+pub const EXPECTILE_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 
 /// The most `max_state_bytes` may be set to: 64 MiB a group.
-pub const EXPECTILE_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
+pub const EXPECTILE_STATE_BYTES_CEILING: u64 = crate::clock_span::STATE_BYTES_CEILING;
 
 /// A pivot of `G` below this share of its largest diagonal is no fit.
 const PIVOT_FLOOR: f64 = 1e-12;
@@ -346,11 +346,17 @@ impl ExpectileCfg {
     /// ([`Expectile::clock_state_bytes`]).
     pub fn fixed_bytes(&self) -> u64 {
         let (k, m) = (self.n_features, self.n_targets);
+        // Saturating (review 584, X3-4): `window_rows = 737869762948382065`
+        // wrapped to 9 bytes a row and built.
         Expectile::sums_bytes(k, m, self.fit_intercept, self.windowed())
-            + 8 * m as u64 * u64::from(self.refit_rows) * (k as u64 + 2)
-            + self
-                .window_rows
-                .map_or(0, |n| n as u64 * Expectile::window_row_bytes(k, m, false))
+            .saturating_add(
+                (8 * m as u64)
+                    .saturating_mul(u64::from(self.refit_rows))
+                    .saturating_mul(k as u64 + 2),
+            )
+            .saturating_add(self.window_rows.map_or(0, |n| {
+                (n as u64).saturating_mul(Expectile::window_row_bytes(k, m, false))
+            }))
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -2182,6 +2188,50 @@ impl OnlineModel for Expectile {
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        let (k, m, i) = (
+            self.cfg.n_features,
+            self.cfg.n_targets,
+            self.cfg.fit_intercept,
+        );
+        if self.cfg.window_clock.is_some() {
+            Some((
+                Self::clock_state_bytes(k, m, i, self.window_rows()),
+                self.cfg.cap(),
+            ))
+        } else if self.cfg.refit_clock.is_some() {
+            Some((self.refit_clock_bytes(0), self.cfg.cap()))
+        } else {
+            None
+        }
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        let (k, m, i) = (
+            self.cfg.n_features,
+            self.cfg.n_targets,
+            self.cfg.fit_intercept,
+        );
+        if self.cfg.window_clock.is_some() {
+            let n = self.window_rows();
+            Some(
+                Self::clock_state_bytes(k, m, i, n + 1)
+                    .saturating_sub(Self::clock_state_bytes(k, m, i, n)),
+            )
+        } else if self.cfg.refit_clock.is_some() {
+            Some(
+                self.refit_clock_bytes(m)
+                    .saturating_sub(self.refit_clock_bytes(0)),
+            )
+        } else {
+            None
+        }
     }
 
     fn state(&self) -> State {

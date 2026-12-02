@@ -1309,6 +1309,38 @@ pub trait OnlineModel: Sized {
         None
     }
 
+    /// Hold the state the data sizes to `cap` bytes: the group's
+    /// `max_state_bytes` as the caller resolves it, `None` for the model's
+    /// default. A cap is a setting of the run, not of the fit (review 584,
+    /// P5-1): a state that fits under a smaller cap is a valid state under a
+    /// larger one, as a state fitted on four shards is on eight. So a
+    /// caller sets it again after restoring a model, and a state saved under
+    /// one cap continues under another, checked against it at once
+    /// ([`Self::held_state`]). A model whose state its settings fix ignores
+    /// it -- they are checked against the cap when the model is built --
+    /// hence the default.
+    fn set_state_cap(&mut self, _cap: Option<u64>) {}
+
+    /// The bytes the state the data sizes holds now, counted as its run-time
+    /// check counts them, and the cap they are held to: `(held, cap)`. A
+    /// load refuses a state past the caller's cap in the cap's own words,
+    /// and the bank's total reads the held bytes. `None` for a model whose
+    /// state its settings fix.
+    fn held_state(&self) -> Option<(u64, u64)> {
+        None
+    }
+
+    /// The most one learned row can add to [`Self::held_state`]'s bytes, so
+    /// a caller knows before it runs `n` rows whether they could take the
+    /// state past its cap: if so it runs them on a copy first and refuses
+    /// the chunk whole, the state left as it was (review 584, P5-1). `None`
+    /// where no bound is known -- a sketch whose buckets the values place,
+    /// or a model whose state its settings fix -- and there the run's own
+    /// refusal stops it.
+    fn state_row_bytes(&self) -> Option<u64> {
+        None
+    }
+
     /// The window's ring as a [`crate::WindowShadow`], for a caller that
     /// must know before it runs rows whether they would take the ring past
     /// a refusing budget (docs/PLAN.md task 115 (d)). `None` for a model
@@ -1324,6 +1356,14 @@ pub trait OnlineModel: Sized {
     /// model without a window.
     fn window_could_refuse(&self, _rows: usize) -> bool {
         false
+    }
+
+    /// The bytes a hard window's ring of snapshots holds, as its
+    /// `window_budget` counts them: what the bank's total adds up beside the
+    /// other parts of a group's state (review 584, P5-4). 0 for a model
+    /// without a window.
+    fn window_bytes(&self) -> u64 {
+        0
     }
 
     /// Each target's own accumulated weight, with `n_eff`'s meaning --

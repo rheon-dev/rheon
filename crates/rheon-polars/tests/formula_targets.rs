@@ -240,6 +240,7 @@ fn validate_refuses_a_short_embargo_where_the_run_would() {
         output_layout: Default::default(),
         chunk_size: 64,
         threads: None,
+        max_total_bytes: None,
         load_state: None,
         skip_learned: false,
         clock_runs_on: false,

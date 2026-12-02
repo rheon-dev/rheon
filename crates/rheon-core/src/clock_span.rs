@@ -30,13 +30,34 @@ use serde::{Deserialize, Serialize};
 
 use crate::Stamp;
 
-/// A group's `max_state_bytes` where a spec sets none: 256 KB, every
-/// model's default cap on a state the data sizes (docs/PLAN.md task 537).
-pub const DEFAULT_STATE_BYTES: u64 = 256 * 1024;
+/// What one bank, or one stream operator's run, may hold in all where the
+/// caller sets no `max_total_bytes`: 1 GiB (the user, 2026-12-01). It is the
+/// one figure of the bounded-state policy that no principle sets -- what a
+/// process may spend on state is the machine owner's to say -- and every
+/// other default is derived from it (review 584, X3, rule 2): a group's
+/// [`DEFAULT_STATE_BYTES`] is a 4,096th of it, so the default total holds
+/// four thousand groups each at its cap, and the [`STATE_BYTES_CEILING`] a
+/// sixteenth.
+pub const DEFAULT_TOTAL_BYTES: u64 = 1 << 30;
 
-/// The most `max_state_bytes` may be set to: 64 MiB a group, as every
-/// model's.
-pub const STATE_BYTES_CEILING: u64 = 64 << 20;
+/// A group's `max_state_bytes` where a spec sets none: 256 KiB, a 4,096th
+/// of [`DEFAULT_TOTAL_BYTES`], every model's default cap on a state the
+/// data sizes (docs/PLAN.md task 537).
+pub const DEFAULT_STATE_BYTES: u64 = DEFAULT_TOTAL_BYTES / 4096;
+
+/// The most `max_state_bytes` may be set to: 64 MiB a group, a sixteenth of
+/// [`DEFAULT_TOTAL_BYTES`], as every model's.
+pub const STATE_BYTES_CEILING: u64 = DEFAULT_TOTAL_BYTES / 16;
+
+/// A state whose size its settings fix (class S of the bounded-state
+/// policy), held where no cap is written: to the larger of the group's
+/// default cap and what `default_bytes` -- the kind's own default settings
+/// at this spec's width -- hold, so a spec that changes no shape setting
+/// always builds, and one that raises a shape setting past the default cap
+/// names its bytes (review 584, X3, rule 3). A cap written is the cap.
+pub fn settings_cap(given: Option<u64>, default_bytes: u64) -> u64 {
+    given.unwrap_or_else(|| DEFAULT_STATE_BYTES.max(default_bytes))
+}
 
 /// `kind`'s `max_state_bytes`, as every model words it: above 0 and at most
 /// [`STATE_BYTES_CEILING`].

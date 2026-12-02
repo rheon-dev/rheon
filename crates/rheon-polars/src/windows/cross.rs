@@ -207,10 +207,10 @@ pub struct CrossDef {
 }
 
 /// A cross operator's `max_state_bytes` where the call sets none: 256 KB.
-pub const CROSS_STATE_BYTES: u64 = 256 * 1024;
+pub const CROSS_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
 /// The most `max_state_bytes` may be set to: 64 MiB.
-pub const CROSS_STATE_BYTES_CEILING: u64 = 64 << 20;
+pub const CROSS_STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
 
 /// The weighted moments of one stamp's rows for one operator.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]

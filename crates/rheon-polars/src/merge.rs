@@ -345,7 +345,13 @@ pub struct Merge {
     skipped_step_back: Vec<u64>,
     /// Transient run counters drained by [`Self::take_notices`].
     skipped_step_back_run: u64,
-    skipped_groups_run: Vec<usize>,
+    /// Per group id, whether it skipped a row this run, and how many did:
+    /// a flag a group, not a list searched a skip (review 584, P4b-15).
+    skipped_run: Vec<bool>,
+    skipped_groups_run: u64,
+    /// What the groups may hold in all and hold (review 584, P6-10). Not
+    /// state.
+    total: crate::totals::Totals,
 }
 
 /// A column a dtype refusal names, in Polars' words.
@@ -561,7 +567,9 @@ impl Merge {
             },
             skipped_step_back: if grouped { Vec::new() } else { vec![0] },
             skipped_step_back_run: 0,
-            skipped_groups_run: Vec::new(),
+            skipped_run: if grouped { Vec::new() } else { vec![false] },
+            skipped_groups_run: 0,
+            total: crate::totals::Totals::new(WHO),
         })
     }
 
@@ -697,25 +705,30 @@ impl Merge {
     /// Summary notices for stale rows dropped under `on_step_back = "skip"`,
     /// drained once per call.
     pub fn take_notices(&mut self) -> Vec<String> {
+        let mut said = self.total.take_notices();
         let rows = std::mem::take(&mut self.skipped_step_back_run);
-        let groups = std::mem::take(&mut self.skipped_groups_run).len();
+        let groups = std::mem::take(&mut self.skipped_groups_run);
         if rows == 0 {
-            return Vec::new();
+            return said;
         }
+        self.skipped_run.fill(false);
+        let all = self.total_skipped_step_back();
         let row_word = if rows == 1 { "row" } else { "rows" };
         let msg = if self.cfg.group.is_some() {
             let grp_word = if groups == 1 { "group" } else { "groups" };
             format!(
                 "{WHO}: skipped {rows} stale {row_word} across {groups} {grp_word} under \
-                 on_step_back=\"skip\" (clock stepped backward; stale rows dropped)."
+                 on_step_back=\"skip\" (clock stepped backward; stale rows dropped), {all} in \
+                 all in the state."
             )
         } else {
             format!(
                 "{WHO}: skipped {rows} stale {row_word} under on_step_back=\"skip\" (clock \
-                 stepped backward; stale rows dropped)."
+                 stepped backward; stale rows dropped), {all} in all in the state."
             )
         };
-        vec![msg]
+        said.push(msg);
+        said
     }
 
     /// Total persisted stale rows dropped across all groups.
@@ -741,8 +754,9 @@ impl Merge {
     fn record_skipped(&mut self, gid: usize) {
         self.skipped_step_back[gid] = self.skipped_step_back[gid].saturating_add(1);
         self.skipped_step_back_run = self.skipped_step_back_run.saturating_add(1);
-        if !self.skipped_groups_run.contains(&gid) {
-            self.skipped_groups_run.push(gid);
+        if !self.skipped_run[gid] {
+            self.skipped_run[gid] = true;
+            self.skipped_groups_run += 1;
         }
     }
 
@@ -840,7 +854,10 @@ impl Merge {
         let text = crate::arrow::key_text(df.column(group)?.as_materialized_series())?;
         let text = text.str()?;
         let mut out = Vec::with_capacity(text.len());
-        for v in text.iter() {
+        for (row, v) in text.iter().enumerate() {
+            if v.map_or(self.null_gid.is_none(), |s| !self.gid_of.contains_key(s)) {
+                self.admit_group(v, row)?;
+            }
             let id = match v {
                 Some(s) => match self.gid_of.get(s) {
                     Some(&id) => id,
@@ -864,11 +881,68 @@ impl Merge {
         Ok(out)
     }
 
+    /// The bytes a group holds, `key_len` bytes of key text included: its
+    /// id's map entry, its key, its last clock, its skip count and flag,
+    /// and each carried column's slot with its value, which the store keeps
+    /// up to twice over between compactions. Fixed by the call.
+    pub fn group_bytes(&self, key_len: usize) -> u64 {
+        let carried = self.carry.len()
+            * (std::mem::size_of::<Option<Carried>>() + 2 * 16 + std::mem::size_of::<IdxSize>());
+        crate::totals::key_entry_bytes(key_len)
+            + (std::mem::size_of::<Option<String>>()
+                + key_len
+                + std::mem::size_of::<Option<i64>>()
+                + std::mem::size_of::<u64>()
+                + 1
+                + carried) as u64
+    }
+
+    /// The bytes the groups hold in all, as `max_total_bytes` counts them.
+    pub fn total_bytes(&self) -> u64 {
+        self.total.bytes
+    }
+
+    /// `max_total_bytes`: what the groups may hold in all, `inf` for no
+    /// bound; `None`, the default, is 1 GiB, said in a notice at half of it
+    /// and at it and never refused. Set, the chunk that would open a group
+    /// past it is refused, naming the group. A setting of the run: a state
+    /// does not carry it, and one loaded past it is refused here.
+    ///
+    /// # Errors
+    ///
+    /// A cap not above 0, or the groups already past it.
+    pub fn with_max_total_bytes(mut self, cap: Option<f64>) -> Result<Self, String> {
+        let bytes = self
+            .group_keys
+            .iter()
+            .map(|k| self.group_bytes(k.as_deref().map_or(0, str::len)))
+            .fold(0, u64::saturating_add);
+        let groups = self.group_keys.len();
+        self.total.set(cap, bytes, groups)?;
+        Ok(self)
+    }
+
+    /// A new group of key `key`, at row `row` of the chunk being read,
+    /// admitted against the groups' total before it is made.
+    fn admit_group(&mut self, key: Option<&str>, row: usize) -> PolarsResult<()> {
+        let bytes = self.group_bytes(key.map_or(0, str::len));
+        let nth = self.group_keys.len() + 1;
+        let name = key.map_or_else(|| "the null group".to_string(), |k| format!("group {k:?}"));
+        self.total
+            .admit(bytes, || {
+                format!(
+                    "{name} at the chunk's row {row} (counting from 0) is group {nth} of the stream"
+                )
+            })
+            .map_err(|e| polars_err!(ComputeError: "{e}"))
+    }
+
     fn new_group(&mut self, key: Option<String>) -> u32 {
         let id = u32::try_from(self.group_keys.len()).expect("fewer than 2^32 groups");
         self.group_keys.push(key);
         self.group_last.push(None);
         self.skipped_step_back.push(0);
+        self.skipped_run.push(false);
         for c in &mut self.carry {
             c.slots.push(None);
         }

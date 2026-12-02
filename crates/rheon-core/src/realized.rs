@@ -481,10 +481,16 @@ impl Realized {
     ) -> u64 {
         let m = n_targets as u64;
         let lm = lm_window_rows.map_or(0, LmRing::bytes);
-        8 + (Series::BYTES + lm) * m
-            + rows.map_or(0, |r| {
-                32 + r as u64 * Self::window_row_bytes(n_targets, clocked)
-            })
+        // Saturating: settings whose bytes pass `u64` are past every cap
+        // (review 584, X3-4), where a wrap read them as a few bytes.
+        (Series::BYTES.saturating_add(lm))
+            .saturating_mul(m)
+            .saturating_add(8)
+            .saturating_add(rows.map_or(0, |r| {
+                (r as u64)
+                    .saturating_mul(Self::window_row_bytes(n_targets, clocked))
+                    .saturating_add(32)
+            }))
     }
 
     /// The weight the estimators are of (hard rule 8): every row's, decayed,
@@ -803,6 +809,24 @@ impl OnlineModel for Realized {
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .window_clock
+            .is_some()
+            .then(|| (self.bytes_with(0), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        self.cfg
+            .window_clock
+            .is_some()
+            .then(|| Self::window_row_bytes(self.cfg.n_targets, true))
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {

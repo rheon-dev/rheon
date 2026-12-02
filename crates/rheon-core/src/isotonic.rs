@@ -158,11 +158,16 @@ impl IsotonicCfg {
     /// The bytes the settings fix: the header, a target's own, and a row
     /// window at its fullest.
     pub fn fixed_bytes(&self) -> u64 {
-        std::mem::size_of::<Isotonic>() as u64
-            + self.n_targets as u64 * std::mem::size_of::<Target>() as u64
-            + self
-                .window_rows
-                .map_or(0, |n| n as u64 * self.held_row_bytes())
+        // Saturating: a row count whose bytes pass `u64` is past every cap
+        // (review 584, X3-4), where a wrap read it as a few bytes.
+        (std::mem::size_of::<Isotonic>() as u64)
+            .saturating_add(
+                (self.n_targets as u64).saturating_mul(std::mem::size_of::<Target>() as u64),
+            )
+            .saturating_add(
+                self.window_rows
+                    .map_or(0, |n| (n as u64).saturating_mul(self.held_row_bytes())),
+            )
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -930,6 +935,25 @@ impl OnlineModel for Isotonic {
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .window_rows
+            .is_none()
+            .then(|| (self.bytes(), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        // A row adds a ring row, or a distinct point a target present.
+        self.cfg.window_rows.is_none().then(|| match &self.ring {
+            Some(_) => self.cfg.held_row_bytes(),
+            None => self.cfg.n_targets as u64 * ISOTONIC_POINT_BYTES,
+        })
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {

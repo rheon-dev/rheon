@@ -288,7 +288,7 @@ pub fn ewm_moments_cfg(
         lag_tolerance,
         window_rows,
         window_size,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(format!(
@@ -423,7 +423,7 @@ pub fn ewm_moments_cfg(
         decay,
         terms: out,
         min_weight: spec.min_periods_or_default(),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
         clocked,
         lag_tolerance: lag_tolerance.as_ref().map(Span::value),
         emit_se: emit_se.unwrap_or(false),

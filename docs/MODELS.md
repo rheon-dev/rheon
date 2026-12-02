@@ -127,7 +127,7 @@ reference gives each one's units and default.
 | when a target may be learned | `embargo`, `label_clock`, `max_held_rows`, `held_overflow` | [Learn targets known late](how-to/learn-targets-known-late.md) |
 | what a null does, and how to keep a model from learning a row | a null, a weight of 0, `predict` | [Hold a row back](how-to/hold-a-row-back.md) |
 | which coefficients and diagnostics each row writes | `coef_every`, `max_rows_between_coefs`, the `emit_*` switches and their half-lives | [OUTPUTS.md](OUTPUTS.md) and [DIAGNOSTICS.md](DIAGNOSTICS.md) |
-| how much memory a group's bounded state may hold | `max_state_bytes` | [DIAGNOSTICS.md](DIAGNOSTICS.md#can-its-t-be-trusted) and the bounded-state model sections below |
+| how much memory a group's bounded state may hold, and the bank in all | `max_state_bytes`, `max_total_bytes` | [What a group holds](#what-a-group-holds) |
 
 #### What a spec names
 
@@ -400,6 +400,64 @@ bank. A later chunk whose clock is a float, or an integer of another width,
 is refused by name. A null, NaN or infinite clock value is refused by row.
 A feature may be null and its row skipped, but a clock value cannot: every
 later row's step is measured from it.
+
+### What a group holds
+
+A bank holds a state for each group of each spec, and memory is the sum of
+those states. Two numbers bound it. `max_state_bytes` is what one group may
+hold in all its parts together: 256 KiB unless the spec gives it, at most
+64 MiB. `max_total_bytes` is what the whole bank may hold, every group of
+every spec: 1 GiB unless the bank is given it, `inf` for no bound. The
+default total holds 4,096 groups each at the default group cap. A group's
+own cap bounds nothing while the count of groups is the data's, as it is
+under a key of order ids or of days, so the total is the cap that bounds
+memory.
+
+Each part of a group's state is one of three kinds, and the kind decides
+where it is checked:
+
+| kind of part | its size is set by | checked | at the cap |
+|---|---|---|---|
+| settings-sized | the spec alone: a row window, lags, a smoother's lag, trees and points, states, arms | when the spec is built, and again when a state is loaded | the spec is refused, naming the setting and the bytes |
+| data-sized | the rows: those inside a span of the clock, those held for a label, buckets, distinct values, nodes | as each row goes in, before it is taken, with a warning past half | a window refuses the chunk whole, before any row is learned, so the bank is left as it was; a summary gives up accuracy by its own rule, below |
+| one a group | the count of groups | as each group is made | `max_total_bytes`: a warning past half; refused only where it is given |
+
+A cap given on a spec is the group's in all. Its settings-sized
+diagnostics (`emit_robust_se`, the feature KS rings, `emit_arch_lm`,
+`emit_white`) are summed against it, and what they leave is shared evenly
+by each model instance (one a half-life), the conformal p-value rings, the
+calibration's clock rings and the rows held for their labels. So a grid of
+eight half-lives holds the cap, not eight times it, and a refusal names the
+share. With no cap given, each part keeps the 256 KiB default.
+
+Where each kind's state goes past its settings:
+
+| model | what grows | kind | bound |
+|---|---|---|---|
+| `ewridge`, `lasso`, `ew_cov`, `ew_class`, `marginal`, `ar`, `spectral`, `vector_ar` | a hard window's snapshots | data | `window_budget`, 256 MiB an instance: refused whole, or thinned |
+| `marginal` | the bins | settings | `bin_budget` |
+| `huber`, `quantile`, `sgd` under `loss="huber"`, `glm`, `expectile`, `marginal` | a refit's buffer of rows | settings | `refit_budget` over a spec's groups: past it a new group gives the refit up |
+| the same, over a span of the clock (`*_refit_span`) | the rows the span holds | data | `max_state_bytes` |
+| `hawkes`, `expectile`, `realized`, `power_variation`, `isotonic`, `krls`, `dependence`, `corrchange`, `ddsketch`, `ewm_moments` | a window over a span of the clock | data | `max_state_bytes` |
+| `garch`, `dcc` | a start's buffer | data | `max_state_bytes` |
+| `kmeans`, `hmm`, `bocpd` | a warm-up over `warm_span` | data | `max_state_bytes` |
+| `bocpd` | its live runs | data | `max_run` and `max_state_bytes` |
+| `ddsketch`, `isotonic` | buckets, distinct feature values | data | `max_state_bytes`: the run is refused |
+| Hoeffding trees, `krls`, `micro`, `audit`, `tdigest` | leaves, atoms, clusters, distinct values, centroids | data | each its own rule: stop splitting, stop admitting, evict the lightest, merge |
+| `gmm` | the start's buffer | data | `max_state_bytes`: it stops buffering |
+| `kalman`, `hmm` | a smoother's ring | settings | `max_state_bytes` |
+| `hmm` | its states' transition matrices and moments | settings | `max_state_bytes` |
+| `holt`, `pca`, `bandit`, `half_space_trees`, `random_cut_forest`, `rcov`, `ar`, `spectral`, `vector_ar`, `realized`, `power_variation` | their rings, components, arms, trees and sums | settings | `max_state_bytes`, or the default settings' own bytes where those are larger |
+| any spec under `embargo`, `label_clock` or a formula target | the rows held until their labels are known | data | `max_state_bytes` where given; past the default it is said |
+| any spec with `emit_conformal_p` on a clock, or `emit_calibration` under a clock `embargo` | the residuals inside the window | data | its share of `max_state_bytes` |
+
+The stream operators keep a state a group too, and each takes
+`max_total_bytes`, 1 GiB unless given: `rp.stream.bars`, `refresh_time`,
+`merge` and `with_windows`. A key that only grows, such as a day, holds one
+group at a time under `group_close="monotone"` (`bars`, `refresh_time`). A
+cap is a setting of the run, not of the fit, and a state is never saved
+with one. A state that fits under one cap loads under a larger one and goes
+on, and one past the caller's cap is refused when it is loaded.
 
 ### Examples
 
@@ -7491,5 +7549,6 @@ naming the row.
 `shingle_size` consecutive rows into a single `(k · shingle_size)`-dimensional
 point. A session change or a clock gap past `gap_cap` clears the shingle
 buffer, withholding scores with `withheld_reason = "below_warm_rows"` until
-`shingle_size` consecutive rows arrive. `max_state_bytes` defaults to 9 MiB
-(ceiling 64 MiB).
+`shingle_size` consecutive rows arrive. `max_state_bytes` defaults to the
+larger of 256 KiB and the default forest's bytes at the spec's width, so the
+default forest always builds (ceiling 64 MiB).

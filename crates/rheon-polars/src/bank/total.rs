@@ -1,0 +1,246 @@
+//! The bank's total (review 584, P5-4; the bounded-state policy's rule 2):
+//! what one bank may hold in all, `max_total_bytes`, over every group of
+//! every spec, the closed rows waiting and the notices not yet taken. A
+//! group's own cap bounds nothing while the count of groups is the data's --
+//! a key of order ids, or of days, makes a group a row or a day -- so the
+//! total is the one cap that bounds memory.
+//!
+//! One accountant: a spec's groups are counted at the bytes a fresh group's
+//! state takes (its settings' part, counted once a spec, as the state file
+//! writes it), and each group's parts the data sizes at the bytes their own
+//! checks count ([`Stream::held_bytes`], a hard window's snapshots
+//! included), read after each chunk for the groups it touched and kept as a
+//! running sum, so a chunk pays for its own groups and no other.
+//!
+//! A new group is admitted against the total before any row is learned, so
+//! a chunk that would pass it is refused whole and the bank is left as it
+//! was. A group's data-sized parts grow as its rows go in, each held to its
+//! own cap; a chunk that takes the total past it is learned, and the next
+//! chunk is refused, the bank still whole: the cap is a setting of the run,
+//! not of the fit, so the bank saved then loads under a larger one.
+//!
+//! `max_total_bytes` is not set: 1 GiB, said in a notice at half of it and
+//! at it, and refused only where the caller sets it. The bank's groups had
+//! no total in rheon 2.0.0, and a minor release refuses no call the last one
+//! ran (`docs/VERSIONS.md`); the next major refuses at the default.
+
+use super::*;
+
+/// What a bank may hold in all, and what it holds. Not state: the cap is the
+/// caller's, given again on a load, and the sums are read again from the
+/// groups a load restores.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Total {
+    /// `max_total_bytes` as the caller set it; `None` for the default,
+    /// which only notices.
+    pub cap: Option<f64>,
+    /// Per spec, the bytes a fresh group's state takes.
+    pub fixed: Vec<u64>,
+    /// The bytes the groups' data-sized parts held after their last chunk.
+    pub held: u64,
+    /// The bytes of the closed rows waiting to be read.
+    pub closed: u64,
+    /// Whether the notice at half of the cap was said; once a bank.
+    pub half_said: bool,
+    /// Whether the notice at the default cap was said; once a bank.
+    pub default_said: bool,
+    /// Per spec, whether a group's held rows were said past the default cap
+    /// a group's state is held to; once a spec.
+    pub held_said: Vec<bool>,
+}
+
+/// The bytes a fresh group of `spec` takes: its state as the file writes it.
+pub(super) fn fresh_group_bytes(spec: &Spec) -> u64 {
+    Stream::new_for(spec, 0)
+        .ok()
+        .and_then(|s| rmp_serde::to_vec(&s.save()).ok())
+        .map_or(0, |b| b.len() as u64)
+}
+
+/// The bytes a closed row waiting takes, as the file writes it.
+pub(super) fn closed_row_bytes(row: &ClosedRow) -> u64 {
+    rmp_serde::to_vec(row).map_or(0, |b| b.len() as u64)
+}
+
+/// A stream's data-sized parts and its hard window's snapshots.
+pub(super) fn stream_held(stream: &Stream) -> u64 {
+    stream.held_bytes().saturating_add(
+        stream
+            .models
+            .iter()
+            .map(|(_, m)| m.window_bytes())
+            .fold(0, u64::saturating_add),
+    )
+}
+
+impl Bank {
+    /// `max_total_bytes`: what the bank may hold in all, in bytes, `inf`
+    /// for no bound; `None` for the default of 1 GiB, which only notices. A
+    /// setting of the run, not of the fit: a state file does not carry it,
+    /// and a loaded bank takes the caller's.
+    ///
+    /// # Errors
+    ///
+    /// A cap that is not a number above 0.
+    pub fn set_max_total_bytes(&mut self, cap: Option<f64>) -> Result<(), String> {
+        if let Some(c) = cap
+            && (c.is_nan() || c <= 0.0)
+        {
+            return Err(format!(
+                "bank: max_total_bytes must be a number of bytes above 0, or inf for no bound, \
+                 but it is {c}. Give the bytes the bank may hold in all, or leave it out for 1 \
+                 GiB."
+            ));
+        }
+        self.total.cap = cap;
+        Ok(())
+    }
+
+    /// The bytes the bank holds in all: every group of every spec, the
+    /// closed rows waiting and the notices not yet taken.
+    pub fn total_bytes(&self) -> u64 {
+        let groups = self
+            .states
+            .iter()
+            .zip(&self.total.fixed)
+            .map(|(hm, &f)| f.saturating_mul(hm.len() as u64))
+            .fold(0, u64::saturating_add);
+        let notices = self
+            .notices
+            .iter()
+            .map(|n| n.len() as u64)
+            .fold(0, u64::saturating_add);
+        groups
+            .saturating_add(self.total.held)
+            .saturating_add(self.total.closed)
+            .saturating_add(notices)
+    }
+
+    /// The refusal of a chunk that would take the bank past a
+    /// `max_total_bytes` the caller set, its `new` groups admitted: before
+    /// any row is learned, so the bank is left as it was.
+    pub(super) fn total_refusal(&self, new: usize) -> Option<PolarsError> {
+        let cap = self.total.cap.filter(|c| c.is_finite())?;
+        let total = self.total_bytes();
+        if (total as f64) <= cap {
+            return None;
+        }
+        let (si, groups) = self
+            .states
+            .iter()
+            .enumerate()
+            .map(|(si, hm)| (si, hm.len()))
+            .max_by_key(|&(si, n)| self.total.fixed[si].saturating_mul(n as u64))
+            .unwrap_or((0, 0));
+        let with = if new > 0 {
+            format!(" with the {new} new groups this chunk opens")
+        } else {
+            String::new()
+        };
+        Some(polars_err!(ComputeError:
+            "bank: its groups' states would hold {total} bytes in all{with}, above \
+             max_total_bytes of {}, so the bank refused the chunk and learned none of it. The \
+             spec with the most is {:?}, with {groups} groups. Drop the groups the stream has \
+             finished with (drop_groups, or a group_close), or raise max_total_bytes (inf for \
+             no bound): it is a setting of the run, not of the fit, so the bank saved now \
+             loads under a larger one.",
+            crate::spec::num_label(cap),
+            self.specs[si].name
+        ))
+    }
+
+    /// Read the data-sized parts of the groups a chunk touched (`places`, a
+    /// spec's groups by their place), and say the total's notices.
+    pub(super) fn note_total(&mut self, places: &[Vec<usize>]) {
+        for (si, at) in places.iter().enumerate() {
+            for &i in at {
+                if let Some((_, stream)) = self.states[si].get_index_mut(i) {
+                    let now = stream_held(stream);
+                    self.total.held = self
+                        .total
+                        .held
+                        .saturating_sub(stream.held_noted)
+                        .saturating_add(now);
+                    stream.held_noted = now;
+                    // The rows held for their labels had no cap in 2.0.0, so
+                    // with none given they are said past a group's default
+                    // and not refused (review 584, P4a-8).
+                    let spec = &self.specs[si];
+                    let held = stream.held_row_bytes();
+                    if spec.holds_rows()
+                        && spec.state_cap_given().is_none()
+                        && held > rheon_core::DEFAULT_STATE_BYTES
+                        && !self.total.held_said.get(si).copied().unwrap_or(true)
+                    {
+                        self.total.held_said[si] = true;
+                        self.notices.push(format!(
+                            "spec {:?}: a group holds {held} bytes of rows until their labels \
+                             are known, past the {} a group's state is held to where \
+                             max_state_bytes is not given, which a future major release refuses. \
+                             Give max_state_bytes to choose the cap, or shorten the embargo.",
+                            spec.name,
+                            rheon_core::DEFAULT_STATE_BYTES
+                        ));
+                    }
+                }
+            }
+        }
+        self.say_total();
+    }
+
+    /// The notices of the total: past half of the cap, set or default, and
+    /// past the default where none is set; each once a bank.
+    pub(super) fn say_total(&mut self) {
+        let cap = self
+            .total
+            .cap
+            .unwrap_or(rheon_core::DEFAULT_TOTAL_BYTES as f64);
+        if !cap.is_finite() {
+            return;
+        }
+        let total = self.total_bytes();
+        let what = match self.total.cap {
+            Some(_) => format!(
+                "max_total_bytes of {}, at which the bank refuses the next chunk",
+                crate::spec::num_label(cap)
+            ),
+            None => format!(
+                "the default max_total_bytes of {}, which a bank gets when it sets none and \
+                 which a future major release refuses past",
+                crate::spec::num_label(cap)
+            ),
+        };
+        if !self.total.half_said && 2.0 * total as f64 > cap {
+            self.total.half_said = true;
+            self.notices.push(format!(
+                "bank: its groups' states hold {total} bytes in all, past half of {what}. Drop \
+                 the groups the stream has finished with (drop_groups, or a group_close), or \
+                 raise max_total_bytes (inf for no bound)."
+            ));
+        }
+        if self.total.cap.is_none() && !self.total.default_said && total as f64 > cap {
+            self.total.default_said = true;
+            self.notices.push(format!(
+                "bank: its groups' states hold {total} bytes in all, past {what}. Set \
+                 max_total_bytes to choose, inf for no bound."
+            ));
+        }
+    }
+
+    /// The running sums from every group and closed row a load restored.
+    pub(super) fn count_total(&mut self) {
+        let mut held = 0u64;
+        for hm in &mut self.states {
+            for stream in hm.values_mut() {
+                stream.held_noted = stream_held(stream);
+                held = held.saturating_add(stream.held_noted);
+            }
+        }
+        self.total.held = held;
+        self.total.closed = self
+            .closed
+            .iter()
+            .map(closed_row_bytes)
+            .fold(0, u64::saturating_add);
+    }
+}

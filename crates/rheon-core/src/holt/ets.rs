@@ -147,8 +147,10 @@ impl HoltCfg {
             return 10;
         }
         let m = self.season_periods.max(1);
-        let min_obs = 10 + 2 * (m / 2);
-        5.max(min_obs.div_ceil(m)) * m
+        // Saturating (review 584, X3-4): a season of 2^62 wrapped `5 m` and
+        // the bytes to a few, and the build then asked for 2^62 values.
+        let min_obs = (m / 2).saturating_mul(2).saturating_add(10);
+        5.max(min_obs.div_ceil(m)).saturating_mul(m)
     }
 
     /// The bytes the state holds at most as msgpack writes it, the
@@ -164,12 +166,12 @@ impl HoltCfg {
             self.season_periods as u64
         };
         let held = if self.start == HoltStart::Heuristic {
-            self.start_rows() as u64 * HELD_ROW_BYTES
+            (self.start_rows() as u64).saturating_mul(HELD_ROW_BYTES)
         } else {
             0
         };
-        let per_target = 10 * 9 + 1 + 27 * m + held;
-        NAMES + (self.n_targets as u64).saturating_mul(per_target)
+        let per_target = m.saturating_mul(27).saturating_add(91).saturating_add(held);
+        NAMES.saturating_add((self.n_targets as u64).saturating_mul(per_target))
     }
 
     fn cap(&self) -> u64 {

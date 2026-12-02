@@ -926,6 +926,9 @@ impl OnlineModel for Micro {
                     || m.mw.len() != p
                     || m.mc.iter().any(|c| !c.s.has_width(p))
                     || labels.len() != m.n_clusters
+                    // No more summaries than `max_clusters` keeps: a file
+                    // with more was held to no count (review 584, X3-3).
+                    || m.mc.len() > m.cfg.max_clusters
                 {
                     return Err(crate::model::damaged(
                         "micro",
@@ -1005,6 +1008,29 @@ mod tests {
                 Err(StateError::Invalid(e)) => assert!(e.contains("wrong shape"), "{e}"),
                 other => panic!("{n}: {other:?}"),
             }
+        }
+    }
+
+    /// A state holding more summaries than its `max_clusters` is refused
+    /// as damaged: the count was held at no load (review 584, X3-3).
+    #[test]
+    fn a_state_past_its_max_clusters_is_refused() {
+        use crate::{ModelState, OnlineModel, StateError};
+        let mut m = Micro::new(cfg()).unwrap();
+        for x in [0.0, 5.0, 10.0] {
+            for _ in 0..5 {
+                m.step(&[x, -x], &[], 1.0, 1.0);
+            }
+        }
+        let mut s = m.state();
+        let ModelState::Micro(inner) = &mut s.model else {
+            unreachable!()
+        };
+        assert!(inner.mc.len() > 1, "the fixture holds summaries");
+        inner.cfg.max_clusters = inner.mc.len() - 1;
+        match Micro::restore(&s) {
+            Err(StateError::Invalid(e)) => assert!(e.contains("wrong shape"), "{e}"),
+            other => panic!("{other:?}"),
         }
     }
 

@@ -972,6 +972,7 @@ fn kmeans_start_span_is_atomic() {
         learn: true,
         emit_distances: false,
         emit_inertia: false,
+        max_state_bytes: None,
     };
     let mut m = KMeans::new(cfg).unwrap();
     for i in 0..3 {

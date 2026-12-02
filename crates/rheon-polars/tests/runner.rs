@@ -111,6 +111,7 @@ fn config(input: &Path, output: &Path) -> RunConfig {
         output_layout: Default::default(),
         chunk_size: 64,
         threads: None,
+        max_total_bytes: None,
         load_state: None,
         skip_learned: false,
         clock_runs_on: false,

@@ -5,56 +5,35 @@
 
 use super::*;
 
-/// A span of the clock that holds rows, of a kind with a fixed cap a group
-/// (docs/PLAN.md task 538): the parameter as the spec writes it, what it
-/// holds, the way to hold fewer, and the cap's name, which no setting
-/// raises.
+/// A warm-up over a span of the clock (docs/PLAN.md task 538): the
+/// parameter as the spec writes it, what it holds and the way to hold fewer.
+/// Held to `max_state_bytes` as every other part of the group's state is
+/// (review 584, X3 rule 2; it was a fixed 256 MiB a group no setting moved).
 pub(crate) struct FixedSpan {
     pub span: String,
     pub holds: &'static str,
     pub shorten: &'static str,
-    pub cap: &'static str,
 }
 
 /// The [`FixedSpan`] of a spec, if it has one.
 pub(crate) fn fixed_span(spec: &Spec) -> Option<FixedSpan> {
-    let it = |span: String, holds, shorten, cap| {
+    let warm = |s: &crate::span::Span| {
         Some(FixedSpan {
-            span,
-            holds,
-            shorten,
-            cap,
+            span: format!("warm_span = {s}"),
+            holds: "rows of its warm-up",
+            shorten: "Shorten warm_span, or give warm_rows",
         })
     };
     match &spec.model {
         ModelKind::KMeans {
             warm_span: Some(s), ..
-        } => it(
-            format!("warm_span = {s}"),
-            "rows of its warm-up",
-            "Shorten warm_span, or give warm_rows",
-            "the 256 MiB a warm-up may hold",
-        ),
-        ModelKind::Bocpd {
-            warm_span: Some(s),
-            max_state_bytes: None,
-            ..
-        } => it(
-            format!("warm_span = {s}"),
-            "rows of its warm-up",
-            "Shorten warm_span, or give warm_rows",
-            "the 256 MiB a warm-up may hold",
-        ),
-        ModelKind::Hmm {
-            warm_span: Some(s),
-            max_state_bytes: None,
-            ..
-        } => it(
-            format!("warm_span = {s}"),
-            "rows of its warm-up",
-            "Shorten warm_span, or give warm_rows",
-            "the 256 MiB a warm-up may hold",
-        ),
+        }
+        | ModelKind::Bocpd {
+            warm_span: Some(s), ..
+        }
+        | ModelKind::Hmm {
+            warm_span: Some(s), ..
+        } => warm(s),
         _ => None,
     }
 }
@@ -242,12 +221,9 @@ fn window_words(spec: &Spec) -> (String, &'static str, &'static str) {
     }
 }
 
-/// What a spec's cap is called, and the way out by raising it: a warm-up's
-/// fixed limit, which no setting raises, or `max_state_bytes`.
-pub(crate) fn cap_words(spec: &Spec) -> (&'static str, &'static str) {
-    if let Some(f) = fixed_span(spec) {
-        return (f.cap, "");
-    }
+/// What a spec's cap is called, and the way out by raising it:
+/// `max_state_bytes`, the one key every part of a group's state reads.
+pub(crate) fn cap_words(_spec: &Spec) -> (&'static str, &'static str) {
     ("max_state_bytes", ", or raise max_state_bytes")
 }
 
@@ -276,4 +252,200 @@ pub(super) fn calibration_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> Strin
          refuses the run. Give horizon_rows, shorten embargo, or raise max_state_bytes, to stay \
          clear of it."
     )
+}
+
+impl Stream {
+    /// Whether `rows` rows of a chunk could take a state the data sizes past
+    /// its cap -- a model's, a clocked conformal p-value ring's or the
+    /// calibration's clock ring's -- by the most a learned row adds to each,
+    /// the rows `embargo` holds counted, as they are learned in the chunk at
+    /// the most. The bank then runs the group's rows on a copy before any
+    /// stream learns, and refuses the chunk whole where the copy passes the
+    /// cap (review 584, P5-1). A model with no bound on a row's bytes (a
+    /// sketch whose buckets the values place) is not asked: there the run's
+    /// own refusal stops it.
+    pub fn could_pass_state_cap(&self, rows: usize) -> bool {
+        let rows = (rows + self.persisted.pending.len()) as u64;
+        let pass =
+            |held: u64, row: u64, cap: u64| held.saturating_add(row.saturating_mul(rows)) > cap;
+        self.models.iter().any(|(_, m)| {
+            matches!((m.held_state(), m.state_row_bytes()),
+                (Some((held, cap)), Some(row)) if pass(held, row, cap))
+        }) || self.persisted.conformal_p.iter().flatten().any(|r| {
+            r.is_clocked()
+                && pass(
+                    r.state_bytes(),
+                    ConformalPRing::bytes_for(1) - ConformalPRing::bytes_for(0),
+                    r.cap_bytes(),
+                )
+        }) || self
+            .persisted
+            .checks
+            .iter()
+            .any(|c| c.clock_could_pass(rows))
+    }
+
+    /// The bytes this group holds in the parts of its state the data sizes,
+    /// as each part's own check counts them: what the bank's total adds up
+    /// over the groups (review 584, P5-4).
+    pub fn held_bytes(&self) -> u64 {
+        let models = self
+            .models
+            .iter()
+            .filter_map(|(_, m)| m.held_state())
+            .map(|(held, _)| held);
+        let rings = self
+            .persisted
+            .conformal_p
+            .iter()
+            .flatten()
+            .filter(|r| r.is_clocked())
+            .map(ConformalPRing::state_bytes);
+        let clock = self.persisted.checks.iter().map(Checks::clock_bytes);
+        models
+            .chain(rings)
+            .chain(clock)
+            .fold(self.held_row_bytes(), u64::saturating_add)
+    }
+}
+
+/// A restored state already past the caller's cap: refused at the load in
+/// the cap's own words, never as damage (review 584, P5-1). The load
+/// prefixes the spec and the group.
+fn at_load(spec: &Spec, held: u64, cap: u64, owner: StateCapOwner) -> String {
+    crate::bank::refusals::over_state_cap_message(
+        spec,
+        "",
+        held,
+        cap,
+        owner,
+        crate::bank::refusals::CapFound::AtLoad,
+    )
+}
+
+/// A restored stream's models at the caller's cap: a cap is a setting of
+/// the run, not of the fit, so a state saved under one goes on under the
+/// caller's, and one already past it is refused here in the cap's own words
+/// (review 584, P5-1). A cap given at the call was a part of the spec a load
+/// compared, and a bank stopped by it could only be fitted again from the
+/// start of its input.
+pub(super) fn hold_models_to_cap(
+    spec: &Spec,
+    models: &mut [(String, AnyModel)],
+) -> Result<(), String> {
+    let model_cap = spec.model_state_cap();
+    for (_, m) in models.iter_mut() {
+        m.set_state_cap(model_cap);
+        if let Some((held, cap)) = m.held_state().filter(|&(held, cap)| held > cap) {
+            return Err(at_load(spec, held, cap, StateCapOwner::Model));
+        }
+    }
+    Ok(())
+}
+
+/// A restored stream's conformal p-value rings, each at the caller's share
+/// of the cap, as [`hold_models_to_cap`].
+pub(super) fn hold_rings_to_cap(
+    spec: &Spec,
+    rings: &mut [Vec<ConformalPRing>],
+    fresh: &[Vec<ConformalPRing>],
+) -> Result<(), String> {
+    let n_rings = fresh.iter().map(Vec::len).sum::<usize>().max(1) as u64;
+    for (ring, fresh) in rings.iter_mut().flatten().zip(fresh.iter().flatten()) {
+        ring.set_cap(fresh.cap_bytes());
+        if ring.state_bytes() > ring.cap_bytes() {
+            return Err(at_load(
+                spec,
+                ring.state_bytes().saturating_mul(n_rings),
+                ring.cap_bytes().saturating_mul(n_rings),
+                StateCapOwner::ConformalP,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A restored stream's calibration clock rings, each at the caller's share
+/// of the cap, as [`hold_models_to_cap`].
+pub(super) fn hold_checks_to_cap(spec: &Spec, checks: &mut [Checks]) -> Result<(), String> {
+    let per_slot = spec.calibration_clock_per_slot_cap();
+    let slots = checks
+        .iter()
+        .map(|ch| ch.calibration.len().max(ch.coverage.len()))
+        .sum::<usize>()
+        .max(1) as u64;
+    if let Some((held, cap)) = checks
+        .iter_mut()
+        .filter_map(|ch| ch.set_clock_caps(per_slot))
+        .next()
+    {
+        return Err(at_load(
+            spec,
+            held.saturating_mul(slots),
+            cap.saturating_mul(slots),
+            StateCapOwner::CalibrationClock,
+        ));
+    }
+    Ok(())
+}
+
+impl Stream {
+    /// The bytes the rows held for their labels take, with the prediction
+    /// each instance scored them with: a part of the group's state the data
+    /// sizes, a window whose length the rows' labels set (review 584,
+    /// P4a-8).
+    pub fn held_row_bytes(&self) -> u64 {
+        let rows = self
+            .persisted
+            .pending
+            .iter()
+            .map(|r| {
+                (std::mem::size_of::<PendingRow>() + 8 * r.xs.capacity() + 16 * r.ys.capacity())
+                    as u64
+            })
+            .fold(0, u64::saturating_add);
+        let preds = self
+            .persisted
+            .score_pred
+            .iter()
+            .flatten()
+            .map(|p| (std::mem::size_of::<Vec<f64>>() + 8 * p.capacity()) as u64)
+            .fold(0, u64::saturating_add);
+        rows.saturating_add(preds)
+    }
+
+    /// The most one held row adds to [`Self::held_row_bytes`] under `spec`.
+    pub fn held_row_bound(&self, spec: &Spec) -> u64 {
+        let slots = self
+            .persisted
+            .score_pred
+            .iter()
+            .map(|q| q.front().map_or(0, Vec::len))
+            .sum::<usize>();
+        let per_instance = std::mem::size_of::<Vec<f64>>() * self.models.len();
+        (std::mem::size_of::<PendingRow>()
+            + 8 * spec.k()
+            + 16 * spec.m()
+            + per_instance
+            + 8 * slots.max(self.models.len() * spec.m())) as u64
+    }
+
+    /// Whether `rows` more rows held could take the held rows past the cap
+    /// the spec gives; `None` where it gives none (2.0.0 held these rows with
+    /// no cap, so the default only notices; `bank::total`).
+    pub fn held_rows_could_pass(&self, spec: &Spec, rows: usize) -> bool {
+        spec.holds_rows()
+            && spec.part_cap().is_some_and(|cap| {
+                self.held_row_bytes()
+                    .saturating_add(self.held_row_bound(spec).saturating_mul(rows as u64))
+                    > cap
+            })
+    }
+
+    /// The held rows past the cap the spec gives: `(held, cap)`.
+    pub fn held_rows_over(&self, spec: &Spec) -> Option<(u64, u64)> {
+        let cap = spec.part_cap().filter(|_| spec.holds_rows())?;
+        let held = self.held_row_bytes();
+        (held > cap).then_some((held, cap))
+    }
 }

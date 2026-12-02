@@ -1,0 +1,651 @@
+//! `max_state_bytes`, one key a group's state is held to (review 584, CC4
+//! and P5-1), held over `ModelKind::KINDS` rather than lists kept by hand: a
+//! kind takes the key exactly where its spec says the model does, the cap
+//! reaches every part of the model the data sizes, a cap given for a
+//! diagnostic is never handed to a model that refuses it, and a cap is a
+//! setting of the run -- a state saved under one goes on under another, one
+//! past the caller's is refused at the load in the cap's own words, and a
+//! chunk that would pass it is refused whole with the bank as it was. And the
+//! bank's total, `max_total_bytes` (P5-4).
+
+use polars::prelude::*;
+use rheon_core::Hawkes;
+use rheon_polars::{Bank, ModelKind, Spec, Stream};
+
+/// A model block for every kind, each a spec that builds on two features
+/// `x0`, `x1` (or none, for the kinds that read the target alone) and a
+/// target `y`.
+const KINDS: &[&str] = &[
+    r#"{"type": "ewridge", "ridge": 1e-6}"#,
+    r#"{"type": "lasso", "penalties": [0.1]}"#,
+    r#"{"type": "kalman", "coef_half_life": 100.0}"#,
+    r#"{"type": "huber"}"#,
+    r#"{"type": "quantile", "quantile": 0.5}"#,
+    r#"{"type": "ftrl"}"#,
+    r#"{"type": "sgd", "learning_rate": 0.01}"#,
+    r#"{"type": "pa"}"#,
+    r#"{"type": "holt"}"#,
+    r#"{"type": "rls"}"#,
+    r#"{"type": "ew_cov", "stats": ["mean"]}"#,
+    r#"{"type": "kmeans", "n_clusters": 2}"#,
+    r#"{"type": "gmm", "n_components": 2}"#,
+    r#"{"type": "micro", "eps": 1.0}"#,
+    r#"{"type": "ew_class", "classes": ["a", "b"], "precision_prior": 1.0}"#,
+    r#"{"type": "seqtest"}"#,
+    r#"{"type": "marginal"}"#,
+    r#"{"type": "deco"}"#,
+    r#"{"type": "rcov", "block_rows": 100}"#,
+    r#"{"type": "hmm", "n_components": 2, "precision_prior": 0.1}"#,
+    r#"{"type": "corrchange", "window_rows": 20}"#,
+    r#"{"type": "bocpd"}"#,
+    r#"{"type": "audit"}"#,
+    r#"{"type": "glm"}"#,
+    r#"{"type": "hawkes", "kernel_decays": [1.0, 5.0]}"#,
+    r#"{"type": "expectile", "expectile": 0.9}"#,
+    r#"{"type": "garch"}"#,
+    r#"{"type": "dist_fit", "quantiles": [0.1, 0.9], "es_levels": [0.05]}"#,
+    r#"{"type": "dcc"}"#,
+    r#"{"type": "realized"}"#,
+    r#"{"type": "pca"}"#,
+    r#"{"type": "power_variation", "terms": [{"name": "rv", "powers": [2.0]}]}"#,
+    r#"{"type": "tdigest", "quantiles": [0.25]}"#,
+    r#"{"type": "ddsketch", "quantiles": [0.25]}"#,
+    r#"{"type": "ewm_moments", "terms": {"m2": {"x0": 2}}}"#,
+    r#"{"type": "ar", "lags": 2}"#,
+    r#"{"type": "spectral", "periods": [8.0]}"#,
+    r#"{"type": "isotonic"}"#,
+    r#"{"type": "vector_ar", "lags": 1}"#,
+    r#"{"type": "krls"}"#,
+    r#"{"type": "dependence"}"#,
+    r#"{"type": "hoeffding_tree_classifier", "classes": ["a", "b"]}"#,
+    r#"{"type": "hoeffding_tree_regressor"}"#,
+    r#"{"type": "bandit", "arms": ["a", "b"]}"#,
+    r#"{"type": "half_space_trees"}"#,
+    r#"{"type": "random_cut_forest"}"#,
+    r#"{"type": "sarima", "order": [1, 0, 0]}"#,
+];
+
+/// The spec of `model` with the further top-level keys `extra`: two
+/// features `x0`, `x1` and a target `y`, or what the kind reads in their
+/// place, at a half-life where the kind decays.
+fn spec(model: &str, extra: &str) -> Result<Spec, String> {
+    let is = |k: &str| model.contains(&format!("\"{k}\""));
+    let features = if [
+        "holt",
+        "hawkes",
+        "garch",
+        "dist_fit",
+        "dcc",
+        "realized",
+        "power_variation",
+        "tdigest",
+        "ddsketch",
+        "spectral",
+        "seqtest",
+    ]
+    .iter()
+    .any(|k| is(k))
+    {
+        "[]"
+    } else if is("isotonic") {
+        r#"["x0"]"#
+    } else {
+        r#"["x0", "x1"]"#
+    };
+    let targets = if is("bandit") {
+        r#"["y", "arm"]"#
+    } else if is("dcc") {
+        r#"["y", "z"]"#
+    } else {
+        r#"["y"]"#
+    };
+    let undecayed = [
+        "sarima",
+        "bocpd",
+        "audit",
+        "garch",
+        "tdigest",
+        "hoeffding_tree_classifier",
+        "hoeffding_tree_regressor",
+        "half_space_trees",
+        "random_cut_forest",
+        "corrchange",
+        "seqtest",
+        "rcov",
+    ];
+    let decay = if undecayed.iter().any(|k| is(k)) {
+        ""
+    } else {
+        r#""half_life": 50.0, "#
+    };
+    let close = if is("rcov") {
+        r#""group": "g", "group_close": "monotone", "#
+    } else {
+        ""
+    };
+    serde_json::from_str(&format!(
+        r#"{{"name": "s", "model": {model}, "targets": {targets}, "features": {features},
+            {decay}{close}{extra}"lam": null}}"#
+    ))
+    .map_err(|e| format!("{model}: {e}"))
+}
+
+/// Every kind takes `max_state_bytes` exactly where its spec says its model
+/// does (`takes_model_max_state_bytes` and `model_state_cap`, the one
+/// resolver), and a model that takes it holds every part of its state the
+/// data sizes to that cap; a kind whose spec builds without the key is
+/// refused it, naming it, where its model takes none.
+#[test]
+fn every_kind_takes_the_cap_exactly_where_its_spec_says() {
+    let cap: u64 = 3 << 20;
+    let mut seen = Vec::new();
+    for model in KINDS {
+        let plain = spec(model, "").unwrap();
+        seen.push(plain.model.kind_name());
+        if let Err(e) = Bank::new(vec![plain]) {
+            panic!("{model}: the minimal spec does not build: {e}");
+        }
+        let given = spec(model, &format!(r#""max_state_bytes": {cap}, "#)).unwrap();
+        let takes = given.model.takes_model_max_state_bytes() && given.model_state_cap().is_some();
+        let built = Bank::new(vec![given.clone()]);
+        match &built {
+            Ok(_) => assert!(takes, "{model}: took a cap its spec says it does not"),
+            Err(e) => {
+                assert!(!takes, "{model}: refused a cap its spec says it takes: {e}");
+                assert!(e.contains("max_state_bytes"), "{model}: {e}");
+            }
+        }
+        if takes {
+            let stream = Stream::new_for(&given, 0).unwrap();
+            for (_, m) in &stream.models {
+                if let Some((_, c)) = m.held_state() {
+                    assert_eq!(c, cap, "{model}: the model holds its state to {c}");
+                }
+            }
+        }
+    }
+    seen.sort_unstable();
+    seen.dedup();
+    assert_eq!(seen.len(), ModelKind::KINDS.len(), "{seen:?}");
+}
+
+/// Each kind's form whose state the data sizes, on a clock: the cap given
+/// on the spec is the one its model holds that state to, as it is built and
+/// as a load sets it again (`OnlineModel::set_state_cap`).
+const DATA_SIZED: &[&str] = &[
+    r#"{"type": "hawkes", "kernel_decays": [1.0, 5.0], "window_size": 10.0}"#,
+    r#"{"type": "expectile", "expectile": 0.9, "window_size": 10.0}"#,
+    r#"{"type": "realized", "window_size": 10.0}"#,
+    r#"{"type": "power_variation", "terms": [{"name": "rv", "powers": [2.0]}], "window_size": 10.0}"#,
+    r#"{"type": "ewm_moments", "terms": {"m2": {"x0": 2}}, "window_size": 10.0}"#,
+    r#"{"type": "isotonic"}"#,
+    r#"{"type": "ddsketch", "quantiles": [0.25]}"#,
+    r#"{"type": "krls", "window_size": 10.0}"#,
+    r#"{"type": "dependence", "window_size": 10.0}"#,
+    r#"{"type": "glm", "refit_span": 10.0}"#,
+    r#"{"type": "huber", "huber_refit_span": 10.0}"#,
+    r#"{"type": "quantile", "quantile": 0.5, "quantile_refit_span": 10.0}"#,
+    r#"{"type": "garch", "warm_span": 10.0}"#,
+    r#"{"type": "kmeans", "n_clusters": 2, "warm_span": 10.0}"#,
+    r#"{"type": "hmm", "n_components": 2, "precision_prior": 0.1, "warm_span": 10.0}"#,
+    r#"{"type": "bocpd", "warm_span": 10.0}"#,
+    r#"{"type": "corrchange", "window_size": 10.0}"#,
+];
+
+#[test]
+fn every_data_sized_state_is_held_to_the_spec_s_cap() {
+    let cap: u64 = 3 << 20;
+    for model in DATA_SIZED {
+        let mut given = spec(
+            model,
+            &format!(r#""clock": "t", "gap_cap": 1e9, "max_state_bytes": {cap}, "#),
+        )
+        .unwrap();
+        if model.contains("window_size") && !model.contains("corrchange") {
+            // A window forgets by its edge alone.
+            given.half_life = serde_json::from_str(r#""inf""#).unwrap();
+        }
+        Bank::new(vec![given.clone()]).unwrap_or_else(|e| panic!("{model}: {e}"));
+        let mut stream = Stream::new_for(&given, 0).unwrap();
+        let mut held = 0;
+        for (_, m) in &mut stream.models {
+            let (_, c) = m
+                .held_state()
+                .unwrap_or_else(|| panic!("{model}: no state the data sizes"));
+            assert_eq!(c, cap, "{model}");
+            // A load sets the caller's cap again.
+            m.set_state_cap(Some(cap / 2));
+            assert_eq!(m.held_state().unwrap().1, cap / 2, "{model}");
+            held += 1;
+        }
+        assert!(held > 0, "{model}");
+    }
+}
+
+/// A cap given for a diagnostic -- here the clocked calibration's rings and
+/// the feature KS -- is the diagnostic's, and a kind whose model takes no
+/// cap of its own is never handed it (review 584, P3-4: `sgd` under its
+/// default loss was told to raise `max_state_bytes` and then refused it).
+#[test]
+fn a_cap_for_a_diagnostic_never_reaches_a_model_that_takes_none() {
+    for loss in ["squared", "epsilon_insensitive", "poisson", "logistic"] {
+        let extra = r#""feature_ks_window_rows": 20, "feature_ks_recent_rows": 10,
+            "max_state_bytes": 4194304, "#;
+        let s = spec(
+            &format!(r#"{{"type": "sgd", "learning_rate": 0.01, "loss": "{loss}"}}"#),
+            extra,
+        )
+        .unwrap();
+        assert_eq!(s.model_state_cap(), None, "{loss}");
+        let built = Bank::new(vec![s]);
+        assert!(built.is_ok(), "{loss}: {:?}", built.err());
+    }
+}
+
+/// A `hmm` half-life grid's smoothers are held to the cap the spec gives,
+/// on both sides of it (review 584, P3-5: the model block's key alone was
+/// read, so no cap on the spec moved the grid's).
+#[test]
+fn a_hmm_grid_s_smoothers_are_held_to_the_spec_s_cap() {
+    // Two instances of `8·4·5002 + 16·5000` bytes each: 480,128 in all.
+    let grid = |cap: u64| {
+        spec(
+            r#"{"type": "hmm", "n_components": 4, "precision_prior": 0.1, "smooth_lag": 5000}"#,
+            &format!(r#""max_state_bytes": {cap}, "#),
+        )
+        .map(|mut s| {
+            s.half_life = None;
+            s
+        })
+        .unwrap()
+    };
+    let with_grid = |cap: u64| {
+        let mut s = grid(cap);
+        s.half_life = serde_json::from_str("[50.0, 200.0]").unwrap();
+        s
+    };
+    assert!(Bank::new(vec![with_grid(1 << 20)]).is_ok());
+    let e = Bank::new(vec![with_grid(400_000)]).err().unwrap();
+    assert!(e.contains("past max_state_bytes of 400000"), "{e}");
+}
+
+fn burst(name: &str, from: usize, n: usize) -> DataFrame {
+    let t: Vec<f64> = (from..from + n).map(|i| i as f64 * 0.01).collect();
+    df!(
+        "g" => vec![name; n],
+        "t" => t,
+        "e" => vec![1.0; n],
+        "f" => vec![1.0; n]
+    )
+    .unwrap()
+}
+
+fn hawkes(cap: u64) -> Spec {
+    serde_json::from_str(&format!(
+        r#"{{"name": "h", "model": {{"type": "hawkes", "kernel_decays": [0.8, 4.0],
+            "window_size": 1000.0}}, "targets": ["e", "f"], "features": [], "clock": "t",
+            "group": "g", "half_life": "inf", "gap_cap": 1e9, "max_state_bytes": {cap},
+            "min_weight": 0.0, "max_error_inflation": "inf"}}"#
+    ))
+    .unwrap()
+}
+
+/// A cap is a setting of the run, not of the fit (review 584, P5-1). A
+/// chunk whose rows a clock window would take past the cap is refused whole,
+/// found on a copy before any row is learned, so the bank is as it was and
+/// saves; the state loads under a larger cap and takes the chunk, giving
+/// what a bank built with that cap gives; and under a cap below what it
+/// holds it is refused at the load in the cap's words, not as damage.
+#[test]
+fn a_bank_at_its_cap_saves_and_goes_on_under_a_larger_one() {
+    let cap = Hawkes::clock_state_bytes(2, 2, 150);
+    let mut bank = Bank::new(vec![hawkes(cap)]).unwrap();
+    bank.fit_predict(&burst("a", 0, 100)).unwrap();
+    let before = bank.save_bytes().unwrap();
+    let e = bank
+        .fit_predict(&burst("a", 100, 100))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("refused the chunk and learned none of it"),
+        "{e}"
+    );
+    assert!(e.contains(&format!("max_state_bytes of {cap}")), "{e}");
+    // As it was: the same bytes, and a save.
+    assert_eq!(bank.save_bytes().unwrap(), before);
+    // Under a larger cap the state goes on, as a bank built with it does.
+    let larger = Hawkes::clock_state_bytes(2, 2, 400);
+    let mut resumed = Bank::load_bytes(&before, Some(&[hawkes(larger)])).unwrap();
+    let got = resumed.fit_predict(&burst("a", 100, 100)).unwrap();
+    let mut fresh = Bank::new(vec![hawkes(larger)]).unwrap();
+    fresh.fit_predict(&burst("a", 0, 100)).unwrap();
+    let want = fresh.fit_predict(&burst("a", 100, 100)).unwrap();
+    assert_eq!(got, want);
+    // Under a cap below what it holds: refused in the cap's words.
+    let small = Hawkes::clock_state_bytes(2, 2, 50);
+    let e = Bank::load_bytes(&before, Some(&[hawkes(small)]))
+        .err()
+        .unwrap();
+    assert!(
+        e.contains(&format!("above max_state_bytes of {small}")),
+        "{e}"
+    );
+    assert!(!e.contains("damaged"), "{e}");
+    // And the model itself reads the caller's cap after the load.
+    let held = Hawkes::clock_state_bytes(2, 2, 100);
+    assert!(Bank::load_bytes(&before, Some(&[hawkes(held)])).is_ok());
+}
+
+/// The bank's total over its groups (review 584, P5-4): a `max_total_bytes`
+/// set refuses the chunk that would open groups past it, whole, the bank
+/// left as it was; at its default it only notices; and it is a setting of
+/// the run, not saved, so a load takes the caller's.
+#[test]
+fn the_bank_s_total_refuses_new_groups_past_a_cap_set_and_notices_at_its_default() {
+    let s: Spec = serde_json::from_str(
+        r#"{"name": "r", "model": {"type": "ewridge", "ridge": 1e-6}, "targets": ["y"],
+            "features": ["x"], "group": "g", "half_life": 50.0, "min_weight": 2.0}"#,
+    )
+    .unwrap();
+    let frame = |from: usize, n: usize| {
+        let g: Vec<String> = (from..from + n).map(|i| format!("k{i}")).collect();
+        let x: Vec<f64> = (0..n).map(|i| i as f64).collect();
+        let y: Vec<f64> = x.iter().map(|v| 2.0 * v).collect();
+        df!("g" => g, "x" => x, "y" => y).unwrap()
+    };
+    let mut probe = Bank::new(vec![s.clone()]).unwrap();
+    probe.fit_predict(&frame(0, 10)).unwrap();
+    let ten = probe.total_bytes();
+    assert!(ten > 0);
+    // Room for about fifteen groups.
+    let cap = ten as f64 * 1.5;
+    let mut bank = Bank::new(vec![s.clone()]).unwrap();
+    bank.set_max_total_bytes(Some(cap)).unwrap();
+    bank.fit_predict(&frame(0, 10)).unwrap();
+    let before = bank.save_bytes().unwrap();
+    let e = bank.fit_predict(&frame(10, 10)).unwrap_err().to_string();
+    assert!(e.contains("max_total_bytes"), "{e}");
+    assert!(e.contains("learned none of it"), "{e}");
+    assert_eq!(bank.save_bytes().unwrap(), before, "the bank is as it was");
+    assert_eq!(bank.groups()[0].len(), 10);
+    // Under no bound the same chunk runs; a load takes the caller's cap.
+    let mut free = Bank::load_bytes(&before, None).unwrap();
+    free.set_max_total_bytes(Some(f64::INFINITY)).unwrap();
+    free.fit_predict(&frame(10, 10)).unwrap();
+    // At the default, a bank past half of it says so once, and runs.
+    let mut quiet = Bank::new(vec![s]).unwrap();
+    quiet.fit_predict(&frame(0, 10)).unwrap();
+    assert!(
+        quiet
+            .take_notices()
+            .iter()
+            .all(|n| !n.contains("max_total_bytes")),
+        "a small bank says nothing of its total"
+    );
+    assert!(bank.set_max_total_bytes(Some(0.0)).is_err());
+    assert!(bank.set_max_total_bytes(Some(f64::NAN)).is_err());
+}
+
+/// The rows a group holds until their labels are known (review 584,
+/// P4a-8): held to a `max_state_bytes` the spec gives, the chunk that would
+/// pass it refused whole, the bank as it was, at any chunking; with none
+/// given they are said past a group's default, and run, as 2.0.0 ran them.
+#[test]
+fn rows_held_for_their_labels_are_held_to_the_spec_s_cap() {
+    let make = |extra: &str| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "e", "model": {{"type": "ewridge", "ridge": 1e-6}}, "targets": ["y"],
+                "features": ["x"], "clock": "t", "gap_cap": 1e9, "half_life": 50.0,
+                "embargo": 5000.0, {extra}"min_weight": 2.0}}"#
+        ))
+        .unwrap()
+    };
+    let frame = |from: usize, n: usize| {
+        let t: Vec<f64> = (from..from + n).map(|i| i as f64).collect();
+        let x: Vec<f64> = t.iter().map(|v| (v * 0.37).sin()).collect();
+        let y: Vec<f64> = x.iter().map(|v| 2.0 * v).collect();
+        df!("t" => t, "x" => x, "y" => y).unwrap()
+    };
+    // Room for about a hundred held rows.
+    let probe = Stream::new_for(&make(""), 0).unwrap();
+    let cap = 100 * probe.held_row_bound(&make(""));
+    let s = make(&format!(r#""max_state_bytes": {cap}, "#));
+    for chunk in [7, 60, 500] {
+        let mut bank = Bank::new(vec![s.clone()]).unwrap();
+        let mut at = 0;
+        let refused = loop {
+            match bank.fit_predict(&frame(at, chunk)) {
+                Ok(_) => at += chunk,
+                Err(e) => break e.to_string(),
+            }
+            assert!(at < 2000, "never refused");
+        };
+        assert!(
+            refused.contains("until their labels are known"),
+            "{refused}"
+        );
+        assert!(refused.contains("learned none of it"), "{refused}");
+        // The held rows never passed the cap.
+        assert!(bank.save_bytes().is_ok());
+    }
+    // With no cap given: said once, and run.
+    let mut bank = Bank::new(vec![make("")]).unwrap();
+    let mut said = Vec::new();
+    for at in (0..20_000).step_by(2_000) {
+        bank.fit_predict(&frame(at, 2_000)).unwrap();
+        said.extend(bank.take_notices());
+    }
+    let held: Vec<_> = said
+        .iter()
+        .filter(|n| n.contains("until their labels are known"))
+        .collect();
+    assert_eq!(held.len(), 1, "{said:#?}");
+}
+
+/// `window_budget` and `refit_budget` are settings of the run, not of the
+/// fit (review 584, CC-A2), as `max_state_bytes` is: a state saved under one
+/// loads under another and goes on as a bank built with it does, and a ring
+/// past the caller's refusing budget is refused at the load in the budget's
+/// words, not as damage.
+#[test]
+fn the_window_and_refit_budgets_are_settings_of_the_run() {
+    let windowed = |mib: f64| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "w", "model": {{"type": "ewridge", "ridge": 1e-6, "window_size": 400.0,
+                "window_budget": {{"refuse": {mib}}}}}, "targets": ["y"], "features": ["x"],
+                "half_life": 50.0, "min_weight": 2.0}}"#
+        ))
+        .unwrap()
+    };
+    let frame = |from: usize, n: usize| {
+        let x: Vec<f64> = (from..from + n).map(|i| (i as f64 * 0.37).sin()).collect();
+        let y: Vec<f64> = x.iter().map(|v| 2.0 * v).collect();
+        df!("x" => x, "y" => y).unwrap()
+    };
+    let mut bank = Bank::new(vec![windowed(1.0)]).unwrap();
+    bank.fit_predict(&frame(0, 200)).unwrap();
+    let saved = bank.save_bytes().unwrap();
+    let mut resumed = Bank::load_bytes(&saved, Some(&[windowed(2.0)])).unwrap();
+    let got = resumed.fit_predict(&frame(200, 100)).unwrap();
+    let want = bank.fit_predict(&frame(200, 100)).unwrap();
+    assert_eq!(got, want);
+    let e = Bank::load_bytes(&saved, Some(&[windowed(1e-4)]))
+        .err()
+        .unwrap();
+    assert!(e.contains("above the 0.0001 MiB it is loaded under"), "{e}");
+    assert!(!e.contains("damaged"), "{e}");
+    let huber = |mib: f64| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "h", "model": {{"type": "huber", "huber_refit_rows": 50,
+                "refit_budget": {mib}}}, "targets": ["y"], "features": ["x"],
+                "half_life": 50.0, "min_weight": 2.0}}"#
+        ))
+        .unwrap()
+    };
+    let mut bank = Bank::new(vec![huber(64.0)]).unwrap();
+    bank.fit_predict(&frame(0, 20)).unwrap();
+    let saved = bank.save_bytes().unwrap();
+    let mut resumed = Bank::load_bytes(&saved, Some(&[huber(128.0)])).unwrap();
+    assert_eq!(
+        resumed.fit_predict(&frame(20, 60)).unwrap(),
+        bank.fit_predict(&frame(20, 60)).unwrap()
+    );
+}
+
+/// A spec that closes its groups on a session change is replayed span by
+/// span on the pre-pass (review 584, CC-A2): a chunk whose second session
+/// would take the fresh stream past its cap is refused whole, the bank as it
+/// was, and the same rows in two chunks refuse at the same row.
+#[test]
+fn a_session_close_is_held_to_the_cap_on_the_pre_pass() {
+    let cap = Hawkes::clock_state_bytes(2, 2, 150);
+    let mut s = hawkes(cap);
+    s.session = Some("s".into());
+    s.group_close = Some("session".into());
+    let frame = |sess: &str, from: usize, n: usize| {
+        let mut f = burst("a", from, n);
+        f.with_column(Column::new("s".into(), vec![sess; n]))
+            .unwrap();
+        f
+    };
+    let mut bank = Bank::new(vec![s.clone()]).unwrap();
+    bank.fit_predict(&frame("d1", 0, 100)).unwrap();
+    let before = bank.save_bytes().unwrap();
+    // The first session closes at the second's first row; the second holds
+    // more than the cap.
+    let mut chunk = frame("d1", 100, 20);
+    chunk.vstack_mut(&frame("d2", 120, 200)).unwrap();
+    let e = bank.fit_predict(&chunk).unwrap_err().to_string();
+    assert!(e.contains("learned none of it"), "{e}");
+    assert_eq!(bank.save_bytes().unwrap(), before, "the bank is as it was");
+}
+
+/// A group's cap is the group's in all (review 584, X3-2): a grid of
+/// half-lives shares it, as do the conformal p-value rings, the
+/// calibration's clock rings and the rows held for their labels, after the
+/// parts the settings size; each was held to the whole cap, so a grid of
+/// eight held eight times it.
+#[test]
+fn a_group_s_parts_share_its_cap() {
+    let cap = 1u64 << 20;
+    let grid: Spec = serde_json::from_str(&format!(
+        r#"{{"name": "h", "model": {{"type": "huber", "huber_refit_span": 50.0}},
+            "targets": ["y"], "features": ["x"], "clock": "t",
+            "half_life": [10.0, 20.0, 40.0, 80.0, 160.0, 320.0, 640.0, 1280.0],
+            "max_state_bytes": {cap}}}"#
+    ))
+    .unwrap();
+    assert_eq!(grid.model_state_cap(), Some(cap / 8));
+    let mut with_p = grid.clone();
+    with_p.emit_conformal_p = true;
+    assert_eq!(with_p.model_state_cap(), Some(cap / 9));
+    assert_eq!(with_p.conformal_p_cap_bytes(), cap / 9);
+    let words = with_p.cap_share_words().unwrap();
+    assert!(
+        words.contains("8 model instances and the conformal p-value rings"),
+        "{words}"
+    );
+    // One part alone holds the whole cap, and no cap given shares nothing.
+    let mut one = grid.clone();
+    one.half_life = serde_json::from_str("10.0").unwrap();
+    assert_eq!(one.model_state_cap(), Some(cap));
+    assert!(one.cap_share_words().is_none());
+    let mut free = grid;
+    free.max_state_bytes = None;
+    assert_eq!(free.model_state_cap(), None);
+    // The feature KS rings are held by every instance.
+    let ks: Spec = serde_json::from_str(
+        r#"{"name": "k", "model": {"type": "ewridge"}, "targets": ["y"],
+            "features": ["x0", "x1"], "half_life": [10.0, 20.0, 40.0, 80.0],
+            "feature_ks_window_rows": 5000, "feature_ks_recent_rows": 100}"#,
+    )
+    .unwrap();
+    let mut ks = ks;
+    let e = ks.check().unwrap_err();
+    assert!(e.contains("feature_ks_window_rows (5000)"), "{e}");
+    ks.half_life = serde_json::from_str("10.0").unwrap();
+    assert!(ks.check().is_ok());
+}
+
+/// A byte check that wraps (review 584, X3-4): settings whose bytes pass
+/// `u64` once multiplied out were taken as a few bytes, and the state then
+/// grew with no check, or the build asked for a vector of 2^62 and panicked.
+/// Each is refused at the call, by name, and none panics.
+#[test]
+fn a_setting_past_the_byte_range_is_refused_not_wrapped() {
+    let cases = [
+        (
+            r#"{"type": "isotonic", "window_rows": 288230376151711744}"#,
+            r#"["x0"]"#,
+        ),
+        (
+            r#"{"type": "realized", "window_rows": 2305843009213693952}"#,
+            "[]",
+        ),
+        (
+            r#"{"type": "power_variation", "terms": [{"name": "rv", "powers": [2.0]}],
+                "window_rows": 1152921504606846976}"#,
+            "[]",
+        ),
+        (
+            r#"{"type": "garch", "warm_rows": 1152921504606846976}"#,
+            "[]",
+        ),
+        (
+            r#"{"type": "expectile", "expectile": 0.9, "window_rows": 737869762948382065}"#,
+            r#"["x0"]"#,
+        ),
+        (
+            r#"{"type": "holt", "seasonal_periods": 4611686018427387904, "seasonal": "add"}"#,
+            "[]",
+        ),
+    ];
+    for (model, features) in cases {
+        let json = format!(
+            r#"{{"name": "s", "model": {model}, "targets": ["y"], "features": {features},
+                "half_life": "inf", "min_weight": 2.0}}"#
+        );
+        let Ok(mut s) = serde_json::from_str::<Spec>(&json) else {
+            continue;
+        };
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.check()));
+        let mut e = got
+            .unwrap_or_else(|_| panic!("panicked: {model}"))
+            .expect_err(model);
+        if e.contains("half_life") {
+            s.half_life = None;
+            e = s.check().expect_err(model);
+        }
+        assert!(
+            e.contains("max_state_bytes") || e.contains("at most"),
+            "{model}: {e}"
+        );
+    }
+}
+
+/// Settings that sized the state against a count ceiling alone (review
+/// 584, X3-3): `hmm`'s states, held to the bytes they take, and
+/// `ewm_moments`' cap, held to the ceiling every kind's is.
+#[test]
+fn a_count_ceiling_is_not_the_only_bound() {
+    let hmm = |k: usize| -> Result<(), String> {
+        let features: Vec<String> = (0..50).map(|i| format!("\"x{i}\"")).collect();
+        let mut s: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "h", "model": {{"type": "hmm", "n_components": {k},
+                "precision_prior": 0.1}}, "features": [{}], "half_life": 50.0}}"#,
+            features.join(", ")
+        ))
+        .unwrap();
+        s.check()
+    };
+    let e = hmm(1024).unwrap_err();
+    assert!(e.contains("transition matrices"), "{e}");
+    assert!(hmm(4).is_ok());
+    let mut s: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewm_moments", "terms": {"m2": {"x0": 2}},
+            "max_state_bytes": 1099511627776}, "features": ["x0"], "half_life": 10.0}"#,
+    )
+    .unwrap();
+    let e = s.check().unwrap_err();
+    assert!(e.contains("at most"), "{e}");
+}

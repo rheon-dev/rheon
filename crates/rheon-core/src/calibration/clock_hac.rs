@@ -156,6 +156,12 @@ impl ClockHac {
         self.cap_bytes
     }
 
+    /// Hold the ring to the caller's `cap_bytes` from here on: a cap is a
+    /// setting of the run, set again on a load (review 584, P5-1).
+    pub fn set_cap(&mut self, cap_bytes: u64) {
+        self.cap_bytes = cap_bytes.max(Self::bytes_for(0));
+    }
+
     /// Bandwidth `B = 2 * embargo` in clock units.
     pub fn bandwidth(&self) -> f64 {
         self.bandwidth
@@ -178,13 +184,15 @@ impl ClockHac {
     }
 
     /// Validate deserialized invariants against the spec's parameters.
-    pub fn has_shape(&self, bandwidth: f64, bandwidth_ns: Option<i128>, cap_bytes: u64) -> bool {
-        let cap = cap_bytes.max(CLOCK_HAC_FIXED_BYTES);
+    pub fn has_shape(&self, bandwidth: f64, bandwidth_ns: Option<i128>) -> bool {
+        // Held to the cap it was saved under, which is damage past it; the
+        // caller's cap is set after ([`Self::set_cap`]): a cap is a setting
+        // of the run (review 584, P5-1).
         self.bandwidth.is_finite()
             && self.bandwidth > 0.0
             && self.bandwidth == bandwidth
             && self.bandwidth_ns == bandwidth_ns
-            && self.cap_bytes == cap
+            && self.cap_bytes >= CLOCK_HAC_FIXED_BYTES
             && self.origin.is_none_or(f64::is_finite)
             && self.bread.iter().chain(&self.meat).all(|v| v.is_finite())
             && self.bread[0] >= 0.0
@@ -420,6 +428,12 @@ impl ClockCoverageHac {
         self.cap_bytes
     }
 
+    /// Hold the ring to the caller's `cap_bytes` from here on: a cap is a
+    /// setting of the run, set again on a load (review 584, P5-1).
+    pub fn set_cap(&mut self, cap_bytes: u64) {
+        self.cap_bytes = cap_bytes.max(Self::bytes_for(0));
+    }
+
     pub fn ring_len(&self) -> usize {
         self.ring.len()
     }
@@ -440,13 +454,15 @@ impl ClockCoverageHac {
         self.g
     }
 
-    pub fn has_shape(&self, bandwidth: f64, bandwidth_ns: Option<i128>, cap_bytes: u64) -> bool {
-        let cap = cap_bytes.max(CLOCK_COVERAGE_HAC_FIXED_BYTES);
+    pub fn has_shape(&self, bandwidth: f64, bandwidth_ns: Option<i128>) -> bool {
+        // Held to the cap it was saved under, which is damage past it; the
+        // caller's cap is set after ([`Self::set_cap`]): a cap is a setting
+        // of the run (review 584, P5-1).
         self.bandwidth.is_finite()
             && self.bandwidth > 0.0
             && self.bandwidth == bandwidth
             && self.bandwidth_ns == bandwidth_ns
-            && self.cap_bytes == cap
+            && self.cap_bytes >= CLOCK_COVERAGE_HAC_FIXED_BYTES
             && self.lagged.is_finite()
             && self.g.is_finite()
             && self.g >= 0.0
@@ -616,9 +632,9 @@ mod tests {
                 );
             }
         }
-        assert!(clock_cal.has_shape_clock(bw, None, DEFAULT_STATE_BYTES));
+        assert!(clock_cal.has_shape_clock(bw, None));
         assert!(!clock_cal.has_shape(lags));
-        assert!(clock_cov.has_shape_clock(0.8, bw, None, DEFAULT_STATE_BYTES));
+        assert!(clock_cov.has_shape_clock(0.8, bw, None));
         assert!(!clock_cov.has_shape(0.8, lags));
     }
 
@@ -745,7 +761,7 @@ mod tests {
         assert_eq!(after_ch.meat, before_ch.meat);
         assert_eq!(after_ch.ring, before_ch.ring);
         assert_eq!(after_ch.place, before_ch.place);
-        assert!(cal.has_shape_clock(100.0, None, cap));
+        assert!(cal.has_shape_clock(100.0, None));
     }
 
     /// Existing `Calibration::new()` and `Calibration::with_lags(2)` serialize

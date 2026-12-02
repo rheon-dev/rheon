@@ -193,7 +193,7 @@ const PIVOT_FLOOR: f64 = 1e-10;
 
 /// The bytes a group's state may hold by default, a spec's
 /// `max_state_bytes`: 256 KB.
-pub const MAX_STATE_BYTES: u64 = 256 * 1024;
+pub const MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 
 /// The most `max_state_bytes` may be set to: 64 MiB a group, as every
 /// model's.
@@ -1732,6 +1732,24 @@ impl OnlineModel for Hawkes {
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .window_clock
+            .is_some()
+            .then(|| (self.clock_bytes_with(0), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        self.cfg.window_clock.is_some().then(|| {
+            self.clock_bytes_with(1)
+                .saturating_sub(self.clock_bytes_with(0))
+        })
     }
 
     fn state(&self) -> State {

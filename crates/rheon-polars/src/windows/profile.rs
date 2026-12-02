@@ -75,10 +75,10 @@ const MONDAY_NS: i64 = 4 * DAY_NS;
 pub const BUCKET_BYTES: u64 = 56;
 
 /// An operator's `max_state_bytes` where the call sets none: 256 KB.
-pub const PROFILE_STATE_BYTES: u64 = 256 * 1024;
+pub const PROFILE_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
 /// The most `max_state_bytes` may be set to: 64 MiB.
-pub const PROFILE_STATE_BYTES_CEILING: u64 = 64 << 20;
+pub const PROFILE_STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
 
 /// What the profile reads of each bucket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1023,6 +1023,9 @@ pub struct Stream {
     /// How the bank follows this group's refit reservation through a chunk
     /// (transient, set by the bank before each chunk's run).
     pub(crate) refit_watch: RefitWatch,
+    /// The bytes the bank's total last read of this group's data-sized parts
+    /// (`bank::total`), carried across a session's fresh stream. Not state.
+    pub(crate) held_noted: u64,
 }
 
 /// How the bank follows a group's refit reservation through one chunk, for
@@ -1044,6 +1047,9 @@ pub enum StateCapOwner {
     Model,
     ConformalP,
     CalibrationClock,
+    /// The rows held for their labels (`embargo`, a formula target,
+    /// `label_clock`) and the predictions they were scored with.
+    HeldRows,
 }
 
 impl Stream {
@@ -1579,6 +1585,7 @@ pub(crate) use prior::write_ready_coefs;
 pub use prior::{ParentCapture, PriorRows, PriorView};
 use state_cap::{calibration_cap_notice, state_cap_notice};
 pub(crate) use state_cap::{cap_words, fixed_span};
+use state_cap::{hold_checks_to_cap, hold_models_to_cap, hold_rings_to_cap};
 use unmet_floor::{
     Projection, inflation_notice, unmet_floor_notice, unsolved_notice, unstable_rate_notice,
 };
@@ -1687,6 +1694,7 @@ impl Stream {
             skipped_step_back_chunk: 0,
             skipped_in_run: false,
             refit_watch: RefitWatch::default(),
+            held_noted: 0,
         })
         .inspect(|stream| {
             // The bank replays only the rings of a spec that says it keeps
@@ -1806,7 +1814,25 @@ impl Stream {
         for (_, m) in stream.models.iter_mut() {
             m.set_window_budget(budget);
             m.set_gram_threads(spec.model.gram_threads());
+            // A budget is a setting of the run (review 584, CC-A2): a ring
+            // saved under a larger one and past the caller's refusing one
+            // is refused here, in the budget's words, never as damage.
+            if let Some((bytes, _)) = m.window_over_budget() {
+                let mib = budget.map_or(0.0, |b| b.mib());
+                let held = crate::figures::three_figures(
+                    bytes as f64 / (1024.0 * 1024.0),
+                    crate::figures::Round::Up,
+                );
+                return Err(format!(
+                    "window_budget: the snapshots its hard window keeps hold {held} MiB, above \
+                     the {mib} MiB it is loaded under. Load it with window_budget = \
+                     {{\"refuse\": MiB}} of at least {held} MiB: a budget is a setting of the \
+                     run, not of the fit."
+                ));
+            }
         }
+        // And so is the cap on the state the data sizes (review 584, P5-1).
+        hold_models_to_cap(spec, &mut stream.models)?;
         let fresh = &stream.persisted;
         let mut p = saved.persisted;
         // The decay time per instance, which every file this build loads
@@ -1981,6 +2007,7 @@ impl Stream {
             &fresh.conformal_p,
             |s, l| s.matches_shape(l),
         )?;
+        hold_rings_to_cap(spec, &mut p.conformal_p, &fresh.conformal_p)?;
         // Task 221's accumulators, by the same rule: absent, or kept for
         // another set of switches, they start over; this spec's count but
         // another shape is damage.
@@ -2000,6 +2027,7 @@ impl Stream {
                     .into(),
             );
         }
+        hold_checks_to_cap(spec, &mut p.checks)?;
         // A file written by a spec with a `embargo` carries the rows it
         // had not learned from yet; one written without a delay has none, and
         // one restored under a spec that has since gained or lost a delay

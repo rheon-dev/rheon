@@ -343,6 +343,15 @@ pub struct RunConfig {
         deserialize_with = "threads_count"
     )]
     pub threads: Option<usize>,
+    /// What the bank may hold in all, in bytes (`inf` for no bound); unset,
+    /// 1 GiB, said in a notice and not refused. Not saved with the state: a
+    /// resumed run takes the config's (review 584, P5-4).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "rheon_core::humanfloat::opt_f64_or_tag"
+    )]
+    pub max_total_bytes: Option<f64>,
     /// Load the bank state from here before running (resume).
     #[serde(default)]
     pub load_state: Option<PathBuf>,
@@ -754,6 +763,8 @@ impl RunConfig {
     pub fn open_bank(&self) -> PolarsResult<Bank> {
         let mut bank = self.open_bank_state()?;
         bank.set_threads(self.threads)?;
+        bank.set_max_total_bytes(self.max_total_bytes)
+            .map_err(|e| polars_err!(ComputeError: "{}", e))?;
         Ok(bank)
     }
 

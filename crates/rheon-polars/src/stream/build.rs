@@ -41,7 +41,7 @@ pub(crate) fn default_bin_warm(
     } else {
         None
     };
-    if let Some(sb) = spec.effective_max_state_bytes() {
+    if let Some(sb) = spec.state_cap_given() {
         cap = Some(cap.map_or(sb, |c| c.min(sb)));
     }
     DefaultBinWarm {
@@ -101,6 +101,14 @@ pub fn build_models_for(spec: &Spec, group_hash: u64) -> Result<Vec<(String, Any
             // A model reports every problem with its settings, one to a
             // line; the spec names them once.
             let m = build_one_for(spec, decay, group_hash).map_err(|e| {
+                // The cap a model was refused under may be its share of
+                // the group's (review 584, X3-2): say so.
+                let e = match spec.cap_share_words() {
+                    Some(w) if e.contains("max_state_bytes") => {
+                        format!("{} ({w}).", e.trim_end_matches('.'))
+                    }
+                    _ => e,
+                };
                 let mut no = rheon_core::Refusals::new();
                 no.take(Err(e));
                 crate::spec::render_refusal(&spec.name, spec.model.kind_name(), &no).unwrap_err()
@@ -635,7 +643,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             initial_level,
             initial_trend,
             initial_seasonal,
-            max_state_bytes,
+            max_state_bytes: _,
         } => {
             // The level's half-life is the spec's own, so `half_life` means
             // the same thing here as it does for every other model; it had a
@@ -676,7 +684,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                     .as_ref()
                     .map_or_else(Vec::new, FloatOrList::to_vec),
                 initial_seasonal: holt_seasonal(initial_seasonal.as_deref()),
-                max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+                max_state_bytes: spec.model_state_cap(),
             };
             Ok(AnyModel::Holt(Box::new(Holt::new(cfg)?)))
         }
@@ -743,6 +751,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 standardize: std_on,
                 scale_floor: scale_floor.unwrap_or(0.1),
                 warm_clock: warm_span.as_ref().map(Span::value),
+                max_state_bytes: spec.model_state_cap(),
                 update_every: update_every.as_ref().map(Span::value),
                 split_merge_every: split_merge_every.as_ref().map(Span::value),
                 centers: centers.clone(),

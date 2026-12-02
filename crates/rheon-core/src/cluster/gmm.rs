@@ -154,7 +154,7 @@ impl GmmCfg {
             seed: 0,
             max_iter: 100,
             tol: 1e-3,
-            max_state_bytes: 256 * 1024,
+            max_state_bytes: crate::clock_span::DEFAULT_STATE_BYTES,
             decay: Decay::Halflife(f64::INFINITY),
             min_weight: 0.0,
         }
@@ -1452,6 +1452,12 @@ impl OnlineModel for Gmm {
             n_eff: self.n,
             extra: None,
         }
+    }
+
+    /// A summary that stops growing at its cap, so a load under a larger
+    /// cap lets it grow on, and nothing is refused (review 584, P5-1).
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
     }
 
     fn state(&self) -> State {

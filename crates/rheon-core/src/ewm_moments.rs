@@ -251,7 +251,7 @@ use layout::{
 
 /// The default limit on the state, as the other models' `max_state_bytes`:
 /// 256 KB.
-pub const EWM_MOMENTS_MAX_STATE_BYTES: u64 = 256 * 1024;
+pub const EWM_MOMENTS_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 
 /// The highest order an unbiased form reaches: 2 (Kish), 3 and 4
 /// (Rimoldini). A term asking for one above it is refused by name.
@@ -581,7 +581,9 @@ impl EwmMomentsCfg {
         }
         if let Some(w) = self.window_rows {
             let w = w as u64;
-            n += w * (2 + d.legs.len() as u64);
+            // Saturating (review 584, X3-4): a window past `u64`'s bytes is
+            // past every cap, where a wrap read it as a few bytes.
+            n = n.saturating_add(w.saturating_mul(2 + d.legs.len() as u64));
             working = self.working(sums, w);
         } else if self.window_clock.is_some() {
             // An empty ring's: its rows are the data's, counted as they go in.
@@ -596,14 +598,14 @@ impl EwmMomentsCfg {
     /// the part a read forms.
     fn working(&self, sums: u64, rows: u64) -> u64 {
         let b = self.block_rows();
-        (rows / b + b + 2) * (sums + 2)
+        (rows / b + b + 2).saturating_mul(sums + 2)
     }
 
     /// The state's bytes before the first row: what the settings fix.
     pub fn state_bytes(&self) -> u64 {
         let d = self.derive();
         let (n, working) = self.fixed_numbers(&d);
-        8 * (n + working)
+        n.saturating_add(working).saturating_mul(8)
     }
 
     /// The column count the terms read: one past the highest column.
@@ -628,11 +630,16 @@ impl EwmMomentsCfg {
             "ewm_moments",
             self.min_weight,
         ));
-        if self.max_state_bytes == Some(0) {
-            no.refuse(
-                "ewm_moments: max_state_bytes must be above 0, but it is 0. Give a limit in \
-                 bytes, or leave it unset for 256 KB.",
-            );
+        // Above 0 and at most the ceiling every kind holds it to (review
+        // 584, X3-3: `max_state_bytes = 2**40` was taken). `u64::MAX` is the
+        // window operator's, whose rows are its window's whatever their
+        // number, as every other operator's queue holds them; no spec can
+        // give it, since the spec layer holds the key to the ceiling.
+        if self.max_state_bytes != Some(u64::MAX) {
+            no.take(crate::clock_span::check_max_state_bytes(
+                "ewm_moments",
+                self.max_state_bytes,
+            ));
         }
         self.validate_window(&mut no);
         for (i, t) in self.terms.iter().enumerate() {
@@ -2275,6 +2282,24 @@ impl crate::OnlineModel for EwmMoments {
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
+    }
+
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.data_sized()
+            .then(|| (self.state_bytes(), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        // A row adds one to every clocked lag buffer and to the ring.
+        self.data_sized().then(|| {
+            let (lags, ring) = self.held_rows();
+            self.bytes_for(lags + self.bufs.len(), ring + 1)
+                .saturating_sub(self.bytes_for(lags, ring))
+        })
     }
 
     fn state(&self) -> crate::State {

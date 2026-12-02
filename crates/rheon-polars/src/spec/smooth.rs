@@ -14,10 +14,10 @@
 use super::{ModelKind, Spec};
 
 /// The default bytes a group's smoother may hold, as every model's cap.
-pub const SMOOTH_MAX_STATE_BYTES: u64 = 256 * 1024;
+pub const SMOOTH_MAX_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
 /// The most `max_state_bytes` may be set to: 64 MiB, as every model's cap.
-pub const SMOOTH_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
+pub const SMOOTH_STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
 
 impl Spec {
     /// Fixed-lag smoother lag (`kalman` or `hmm`); `None` for no smoother.
@@ -129,13 +129,7 @@ impl Spec {
     /// form, and the ring's bytes within `max_state_bytes`.
     pub(super) fn check_smoother(&self) -> Result<(), String> {
         let name = &self.name;
-        if let ModelKind::Hmm {
-            k,
-            smooth_lag,
-            max_state_bytes,
-            ..
-        } = &self.model
-        {
+        if let ModelKind::Hmm { k, smooth_lag, .. } = &self.model {
             let Some(lag) = smooth_lag.filter(|&l| l > 0) else {
                 return Ok(());
             };
@@ -144,7 +138,11 @@ impl Spec {
             // instance (single-instance bounds are checked by `HmmCfg::validate`).
             let instances = self.decays().map_or(1, |d| d.len());
             if instances > 1 {
-                let cap = max_state_bytes.unwrap_or(SMOOTH_MAX_STATE_BYTES);
+                // The group's cap, on the spec or in the model block, as
+                // every check reads it (review 584, P3-5: the model block's
+                // key alone was read here, so a cap on the spec never
+                // reached a grid's smoother).
+                let cap = self.state_cap();
                 if cap > 0 && cap <= SMOOTH_STATE_BYTES_CEILING {
                     let bytes = self.smoother_bytes();
                     if bytes > cap {
@@ -177,7 +175,11 @@ impl Spec {
                  for no smoother."
             ));
         }
-        let cap_opt = self.model_max_state_bytes(*max_state_bytes);
+        // The model instances' shares of a cap given, together: the
+        // smoother's bytes are summed over them (review 584, X3-2).
+        let cap_opt = self
+            .model_state_cap()
+            .map(|share| share.saturating_mul(self.decays().map_or(1, |d| d.len()) as u64));
         if smooth_lag.is_none() {
             for (key, set) in [
                 ("emit_smoothed_se", *emit_smoothed_se),

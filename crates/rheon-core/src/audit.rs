@@ -2497,6 +2497,42 @@ impl OnlineModel for Audit {
             .map(|bytes| (bytes, cap))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        if let Some(d) = self.cfg.distinct.as_mut() {
+            d.max_state_bytes = cap;
+        }
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        let (live, entry): (usize, u64) = match &self.hll.as_deref()?.sketches {
+            HllSketches::SlidingRows { cols, .. } => (
+                cols.iter().map(hll::SlidingHll::live_entries).sum(),
+                HLL_ROW_ENTRY_BYTES,
+            ),
+            HllSketches::SlidingClock { cols, .. } => (
+                cols.iter().map(hll::SlidingHll::live_entries).sum(),
+                HLL_CLOCK_ENTRY_BYTES,
+            ),
+            HllSketches::Plain(_) => return None,
+        };
+        Some((
+            self.cfg
+                .capped_fixed_bytes()
+                .saturating_add((live as u64).saturating_mul(entry)),
+            self.cfg.cap(),
+        ))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        // A row adds at most one entry a column.
+        let entry = match &self.hll.as_deref()?.sketches {
+            HllSketches::SlidingRows { .. } => HLL_ROW_ENTRY_BYTES,
+            HllSketches::SlidingClock { .. } => HLL_CLOCK_ENTRY_BYTES,
+            HllSketches::Plain(_) => return None,
+        };
+        Some((self.cfg.n_columns as u64).saturating_mul(entry))
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::Audit(Box::new(self.clone())))
     }

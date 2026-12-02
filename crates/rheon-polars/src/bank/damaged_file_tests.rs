@@ -997,10 +997,12 @@ fn a_clocked_embargo_calibration_state_of_wrong_shape_is_refused() {
     let bytes = bank.save_bytes().unwrap();
     assert!(Bank::load_bytes(&bytes, Some(std::slice::from_ref(&s_base))).is_ok());
 
+    // A cap is a setting of the run, not of the fit (review 584, P5-1): a
+    // larger one loads the state and holds its rings to it.
+    assert!(Bank::load_bytes(&bytes, Some(std::slice::from_ref(&s_diff_cap))).is_ok());
     // Mismatched specs against the saved bytes must be refused at load.
     for (what, other) in [
         ("different embargo", &s_diff_embargo),
-        ("different max_state_bytes", &s_diff_cap),
         ("explicit horizon_rows", &s_horizon),
     ] {
         assert!(

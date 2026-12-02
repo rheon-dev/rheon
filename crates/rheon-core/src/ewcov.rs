@@ -3831,6 +3831,10 @@ impl crate::OnlineModel for EwCovModel {
         }))
     }
 
+    fn window_bytes(&self) -> u64 {
+        self.win.as_ref().map_or(0, |w| w.snaps.bytes() as u64)
+    }
+
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()

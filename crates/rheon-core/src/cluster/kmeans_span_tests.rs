@@ -31,6 +31,7 @@ fn cfg(k: usize) -> KMeansCfg {
         learn: true,
         emit_distances: false,
         emit_inertia: false,
+        max_state_bytes: None,
     }
 }
 
@@ -350,7 +351,7 @@ fn the_row_clock_is_read_at_its_own_spacing() {
 #[test]
 fn the_warm_up_is_counted_and_a_saved_state_is_held_to_its_cfg() {
     let m = KMeans::new(cfg(3)).unwrap();
-    assert_eq!(m.warm_cap(), 256 * 1024 * 1024);
+    assert_eq!(m.warm_cap(), crate::clock_span::DEFAULT_STATE_BYTES);
     assert_eq!(
         m.warm_bytes(1000),
         (1000 * (std::mem::size_of::<Vec<f64>>() + 3 * 8)) as u64

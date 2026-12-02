@@ -16,7 +16,6 @@ import polars.testing as plt
 import pytest
 import statsmodels.api as sm
 
-import rheon
 from rheon import polars as rp
 
 TIER = "essential"
@@ -444,25 +443,16 @@ class TestClockedEmbargoCalibration:
         y_ok = 0.5 + 1.5 * x_ok + rng.normal(scale=0.1, size=len(ts_ok))
         df_ok = pl.DataFrame({"t": ts_ok, "x0": x_ok, "y": y_ok})
 
+        # `max_state_bytes` is one cap for every part of a group's state
+        # (review 584, CC4 and P4a-8): the rows held until their labels are
+        # known count against it beside the calibration's ring, and here they
+        # pass it first, twelve rows held at once. The chunk is refused whole,
+        # before any row is learned, and the bank saves. The ring's own
+        # warning and refusal are held in Rust (`calibration::clock_hac`).
         bank = rp.ModelBank([spec])
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
+        with pytest.raises(ValueError, match="until their labels are known") as e:
             bank.fit_predict(df_ok)
-        cap_warns = [
-            str(w.message)
-            for w in caught
-            if issubclass(w.category, rheon.ReadinessWarning)
-            and "emit_calibration" in str(w.message)
-            and "max_state_bytes" in str(w.message)
-        ]
-        assert len(cap_warns) == 1, cap_warns
-        assert "2 * embargo" in cap_warns[0]
-
-        # Next chunk at t = 211..216 releases t = 111..116 -> 9th entry exceeds cap=8
-        # inside bandwidth 200 -> atomic cap refusal!
-        ts_over = np.arange(211.0, 217.0, 1.0)
-        x_over = rng.normal(size=len(ts_over))
-        y_over = 0.5 + 1.5 * x_over + rng.normal(scale=0.1, size=len(ts_over))
-        df_over = pl.DataFrame({"t": ts_over, "x0": x_over, "y": y_over})
-        with pytest.raises(ValueError, match=r"2 \* embargo"):
-            bank.fit_predict(df_over)
+        assert "embargo = 100" in str(e.value)
+        assert "learned none of it" in str(e.value)
+        assert bank.rows_fed == 0
+        bank.save_bytes()

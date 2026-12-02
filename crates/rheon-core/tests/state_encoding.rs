@@ -1306,6 +1306,7 @@ fn plan_525_models_round_trip_by_name() {
                         learn,
                         emit_distances,
                         emit_inertia,
+                        max_state_bytes: None,
                     };
                     let mut m = rheon_core::KMeans::new(cfg).unwrap();
                     for i in 0..8 {

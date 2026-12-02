@@ -513,15 +513,28 @@ impl PyModelBank {
     /// A bank of `specs_json`'s specs, on the pool `threads` names
     /// (`threads_arg`).
     #[new]
-    #[pyo3(signature = (specs_json, threads=None))]
-    fn new(specs_json: &str, threads: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+    #[pyo3(signature = (specs_json, threads=None, max_total_bytes=None))]
+    fn new(
+        specs_json: &str,
+        threads: Option<&Bound<'_, PyAny>>,
+        max_total_bytes: Option<f64>,
+    ) -> PyResult<Self> {
         let threads = threads_arg(threads)?;
         let specs = parse_specs(specs_json)?;
         let mut inner = Bank::new(specs).map_err(PyValueError::new_err)?;
         inner
             .set_threads(threads)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        inner
+            .set_max_total_bytes(max_total_bytes)
+            .map_err(PyValueError::new_err)?;
         Ok(Self { inner })
+    }
+
+    /// The bytes the bank holds in all, as `max_total_bytes` counts them.
+    fn total_bytes(slf: &Bound<'_, Self>) -> PyResult<u64> {
+        let this = slf.try_borrow().map_err(|_| busy("total_bytes"))?;
+        Ok(this.inner.total_bytes())
     }
 
     /// Run all specs over one chunk; returns the output struct columns only.
@@ -671,12 +684,13 @@ impl PyModelBank {
     ///
     /// `threads` is the loaded bank's pool, as for a new bank: the count is
     /// not in the state, so the file says nothing about it.
-    #[pyo3(signature = (bytes, specs_json=None, threads=None))]
+    #[pyo3(signature = (bytes, specs_json=None, threads=None, max_total_bytes=None))]
     fn load_bytes(
         py: Python<'_>,
         bytes: &[u8],
         specs_json: Option<&str>,
         threads: Option<&Bound<'_, PyAny>>,
+        max_total_bytes: Option<f64>,
     ) -> PyResult<Self> {
         let threads = threads_arg(threads)?;
         let specs = specs_json.map(parse_specs).transpose()?;
@@ -686,6 +700,9 @@ impl PyModelBank {
         inner
             .set_threads(threads)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        inner
+            .set_max_total_bytes(max_total_bytes)
+            .map_err(PyValueError::new_err)?;
         Ok(Self { inner })
     }
 
@@ -1130,7 +1147,7 @@ struct PyRefreshTime {
 #[pymethods]
 impl PyRefreshTime {
     #[new]
-    #[pyo3(signature = (names, series, clock, value, group=None, pairs=false, keep=None, age=false, skip_step_back=false))]
+    #[pyo3(signature = (names, series, clock, value, group=None, pairs=false, keep=None, age=false, skip_step_back=false, max_total_bytes=None, monotone=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         names: Vec<String>,
@@ -1142,12 +1159,17 @@ impl PyRefreshTime {
         keep: Option<Vec<String>>,
         age: bool,
         skip_step_back: bool,
+        max_total_bytes: Option<f64>,
+        monotone: bool,
     ) -> PyResult<Self> {
         Ok(Self {
             inner: rheon_polars::RefreshTime::new(names, pairs)
                 .map_err(PyValueError::new_err)?
                 .with_age(age)
-                .with_skip_step_back(skip_step_back),
+                .with_skip_step_back(skip_step_back)
+                .with_monotone_close(monotone)
+                .with_max_total_bytes(max_total_bytes)
+                .map_err(PyValueError::new_err)?,
             series,
             clock,
             value,
@@ -1159,7 +1181,7 @@ impl PyRefreshTime {
     /// A sampler that goes on from a saved state (`RefreshTime::load_bytes`):
     /// `names` and `pairs` must be the ones it was saved with.
     #[staticmethod]
-    #[pyo3(signature = (state, names, series, clock, value, group=None, pairs=false, keep=None, age=false, skip_step_back=false))]
+    #[pyo3(signature = (state, names, series, clock, value, group=None, pairs=false, keep=None, age=false, skip_step_back=false, max_total_bytes=None, monotone=false))]
     #[allow(clippy::too_many_arguments)]
     fn load_bytes(
         state: &[u8],
@@ -1172,6 +1194,8 @@ impl PyRefreshTime {
         keep: Option<Vec<String>>,
         age: bool,
         skip_step_back: bool,
+        max_total_bytes: Option<f64>,
+        monotone: bool,
     ) -> PyResult<Self> {
         Ok(Self {
             inner: rheon_polars::RefreshTime::load_bytes_with_options(
@@ -1182,6 +1206,10 @@ impl PyRefreshTime {
                 age,
                 skip_step_back,
             )
+            .and_then(|r| {
+                r.with_monotone_close(monotone)
+                    .with_max_total_bytes(max_total_bytes)
+            })
             .map_err(PyValueError::new_err)?,
             series,
             clock,
@@ -1314,7 +1342,7 @@ fn merge_parts(
 #[pymethods]
 impl PyMerge {
     #[new]
-    #[pyo3(signature = (names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false))]
+    #[pyo3(signature = (names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         names: Vec<String>,
@@ -1326,6 +1354,7 @@ impl PyMerge {
         restart_text: Option<String>,
         carry: Option<Vec<String>>,
         skip_step_back: bool,
+        max_total_bytes: Option<f64>,
     ) -> PyResult<Self> {
         let (schemas, cfg) = merge_parts(
             frames,
@@ -1338,13 +1367,16 @@ impl PyMerge {
             skip_step_back,
         );
         Ok(Self {
-            inner: rheon_polars::Merge::new(names, schemas, cfg).map_err(|e| run_err(&e, None))?,
+            inner: rheon_polars::Merge::new(names, schemas, cfg)
+                .map_err(|e| run_err(&e, None))?
+                .with_max_total_bytes(max_total_bytes)
+                .map_err(PyValueError::new_err)?,
         })
     }
 
     /// A merge that goes on from a saved state (`Merge::load_bytes`).
     #[staticmethod]
-    #[pyo3(signature = (state, names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false))]
+    #[pyo3(signature = (state, names, frames, clock, source, group=None, restart=None, restart_text=None, carry=None, skip_step_back=false, max_total_bytes=None))]
     #[allow(clippy::too_many_arguments)]
     fn load_bytes(
         state: &[u8],
@@ -1357,6 +1389,7 @@ impl PyMerge {
         restart_text: Option<String>,
         carry: Option<Vec<String>>,
         skip_step_back: bool,
+        max_total_bytes: Option<f64>,
     ) -> PyResult<Self> {
         let (schemas, cfg) = merge_parts(
             frames,
@@ -1370,7 +1403,9 @@ impl PyMerge {
         );
         Ok(Self {
             inner: rheon_polars::Merge::load_bytes(state, names, schemas, cfg)
-                .map_err(|e| run_err(&e, None))?,
+                .map_err(|e| run_err(&e, None))?
+                .with_max_total_bytes(max_total_bytes)
+                .map_err(PyValueError::new_err)?,
         })
     }
 
@@ -1493,26 +1528,39 @@ impl PyWindows {
     /// A run of `config` (the JSON `rp.stream.with_windows` writes) over an input
     /// whose schema is `input`'s, a frame of no rows.
     #[new]
-    fn new(config: &str, input: PyDataFrame) -> PyResult<Self> {
+    #[pyo3(signature = (config, input, max_total_bytes=None))]
+    fn new(config: &str, input: PyDataFrame, max_total_bytes: Option<f64>) -> PyResult<Self> {
         let config: rheon_polars::WindowsConfig =
             parse_json(config, "windows").map_err(PyValueError::new_err)?;
         // After the run is built, so the call's other refusals come first.
         let unread = config.refuse_unread_session_gap();
         let inner = rheon_polars::WindowsRun::new(config, input.0.schema()).map_err(refused_err)?;
         unread.map_err(refused_err)?;
+        let inner = inner
+            .with_max_total_bytes(max_total_bytes)
+            .map_err(PyValueError::new_err)?;
         Ok(Self { inner })
     }
 
     /// A run that goes on from a saved state, which must have been saved by
     /// the same call.
     #[staticmethod]
-    fn load_bytes(state: &[u8], config: &str, input: PyDataFrame) -> PyResult<Self> {
+    #[pyo3(signature = (state, config, input, max_total_bytes=None))]
+    fn load_bytes(
+        state: &[u8],
+        config: &str,
+        input: PyDataFrame,
+        max_total_bytes: Option<f64>,
+    ) -> PyResult<Self> {
         let config: rheon_polars::WindowsConfig =
             parse_json(config, "windows").map_err(PyValueError::new_err)?;
         let unread = config.refuse_unread_session_gap();
         let inner = rheon_polars::WindowsRun::load_bytes(state, config, input.0.schema())
             .map_err(refused_err)?;
         unread.map_err(refused_err)?;
+        let inner = inner
+            .with_max_total_bytes(max_total_bytes)
+            .map_err(PyValueError::new_err)?;
         Ok(Self { inner })
     }
 

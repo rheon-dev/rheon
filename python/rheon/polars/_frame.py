@@ -82,6 +82,7 @@ def _bank(
     load_state: State | ModelBank | None,
     what: str,
     threads: int | None = None,
+    max_total_bytes: float | None = None,
 ) -> Callable[[], ModelBank]:
     """How to make the bank a plan starts from, from the specs, a state file
     or a bank.
@@ -96,16 +97,21 @@ def _bank(
     move (task 244, M-25: ``predict(bank=)`` already took a bank).
 
     ``threads`` is the bank's pool (task 253); a copied bank keeps its own
-    count unless one is given.
+    count unless one is given. ``max_total_bytes`` is the bank's total (a
+    setting of the run, given again to a copied or loaded bank).
     """
     threads = _check_threads(threads)
     if isinstance(load_state, ModelBank):
         state = load_state.save_bytes()
         count = load_state.threads if threads is None else threads
-        return lambda: ModelBank.load_bytes(state, specs, threads=count)
+        return lambda: ModelBank.load_bytes(
+            state, specs, threads=count, max_total_bytes=max_total_bytes
+        )
     if load_state is not None:
         state = _read_state(load_state)
-        return lambda: ModelBank.load_bytes(state, specs, threads=threads)
+        return lambda: ModelBank.load_bytes(
+            state, specs, threads=threads, max_total_bytes=max_total_bytes
+        )
     if specs is None:
         who = what
         msg = (
@@ -113,7 +119,7 @@ def _bank(
             "specs, or load_state= to take them from a saved state."
         )
         raise ValueError(msg)
-    return lambda: ModelBank(specs, threads=threads)
+    return lambda: ModelBank(specs, threads=threads, max_total_bytes=max_total_bytes)
 
 
 def _check_chunk_size(chunk_size: Any, who: str) -> int | None:
@@ -1182,11 +1188,12 @@ def _fit_predict_lazy(
     chunk_size: int | None,
     closed_groups: State | None = None,
     threads: int | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.LazyFrame:
     specs = list(specs) if specs is not None else None
     return _source(
         lf,
-        _bank(specs, load_state, "lf.rheon.fit_predict", threads),
+        _bank(specs, load_state, "lf.rheon.fit_predict", threads, max_total_bytes),
         "fit_predict",
         chunk_size,
         save_state,
@@ -1439,6 +1446,7 @@ class LazyFrameRheonNamespace:
         closed_groups: State | None = None,
         chunk_size: int | None = None,
         threads: int | None = None,
+        max_total_bytes: float | None = None,
     ) -> pl.LazyFrame:
         """Add each spec's output column to a query's rows, learning the rows as the query runs.
 
@@ -1494,6 +1502,15 @@ class LazyFrameRheonNamespace:
             ``load_state`` keeps its own count unless one is given here. The
             output is the same at any count. The threads Polars reads the
             input with are set by ``POLARS_MAX_THREADS``.
+        ``max_total_bytes``
+            The bytes the bank may hold in all, as
+            :class:`~rheon.polars.ModelBank` takes it: every group of every
+            spec, whose count is the data's. ``None``, the default, is 1 GiB,
+            said in a warning at half of it and at it and not refused;
+            ``float("inf")`` is no bound. Set, the chunk that would take the
+            bank past it is refused, and the run stops with that error. A
+            bank given as ``load_state`` takes the one given here, since the
+            total is not saved with the state.
 
         .. rubric:: Returns
 
@@ -1631,7 +1648,14 @@ class LazyFrameRheonNamespace:
         ``unique``, or sort before the bank.
         """
         return _fit_predict_lazy(
-            self._lf, specs, load_state, save_state, chunk_size, closed_groups, threads
+            self._lf,
+            specs,
+            load_state,
+            save_state,
+            chunk_size,
+            closed_groups,
+            threads,
+            max_total_bytes,
         )
 
     @_renamed_keywords
@@ -1849,6 +1873,7 @@ class LazyFrameRheonNamespace:
         chunk_size: int | None = None,
         load_state: State | bytes | None = None,
         save_state: State | None = None,
+        max_total_bytes: float | None = None,
         **named: pl.Expr,
     ) -> pl.LazyFrame:
         """Add one column per window operator's expression to a query's rows, as the query runs.
@@ -1915,6 +1940,7 @@ class LazyFrameRheonNamespace:
             chunk_size=chunk_size,
             load_state=load_state,
             save_state=save_state,
+            max_total_bytes=max_total_bytes,
             **named,
         )
 
@@ -1935,6 +1961,7 @@ class DataFrameRheonNamespace:
         closed_groups: State | None = None,
         chunk_size: int | None = None,
         threads: int | None = None,
+        max_total_bytes: float | None = None,
     ) -> pl.DataFrame:
         """Add each spec's output column to a frame's rows, learning them, in one call.
 
@@ -1971,6 +1998,9 @@ class DataFrameRheonNamespace:
             chunk's last row of each group.
         ``threads``
             How many threads the bank runs on, as
+            :meth:`LazyFrameRheonNamespace.fit_predict` takes it.
+        ``max_total_bytes``
+            The bytes the bank may hold in all, as
             :meth:`LazyFrameRheonNamespace.fit_predict` takes it.
 
         .. rubric:: Returns
@@ -2020,7 +2050,7 @@ class DataFrameRheonNamespace:
         """
         chunk_size = _check_chunk_size(chunk_size, "df.rheon.fit_predict")
         save_path = _save_path(save_state, "df.rheon.fit_predict")
-        bank = _bank(specs, load_state, "df.rheon.fit_predict", threads)()
+        bank = _bank(specs, load_state, "df.rheon.fit_predict", threads, max_total_bytes)()
         closed_path = _closed_path(closed_groups, bank.specs, "df.rheon.fit_predict")
         if closed_path is not None:
             _check_closed_format(
@@ -2183,6 +2213,7 @@ class DataFrameRheonNamespace:
         chunk_size: int | None = None,
         load_state: State | bytes | None = None,
         save_state: State | None = None,
+        max_total_bytes: float | None = None,
         **named: pl.Expr,
     ) -> pl.DataFrame:
         """Add one column per window operator's expression to a frame's rows.
@@ -2242,6 +2273,7 @@ class DataFrameRheonNamespace:
             chunk_size=chunk_size,
             load_state=load_state,
             save_state=save_state,
+            max_total_bytes=max_total_bytes,
             **named,
         )
 
@@ -2256,6 +2288,7 @@ def fit_predict(
     closed_groups: State | None = None,
     chunk_size: int | None = None,
     threads: int | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -2269,6 +2302,7 @@ def fit_predict(
     closed_groups: State | None = None,
     chunk_size: int | None = None,
     threads: int | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -2282,6 +2316,7 @@ def fit_predict(
     closed_groups: State | None = None,
     chunk_size: int | None = None,
     threads: int | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
     """Add each spec's output column to a query's or a frame's rows, learning them.
 
@@ -2311,6 +2346,9 @@ def fit_predict(
         alike.
     ``threads``
         How many threads the bank runs on, as
+        :class:`~rheon.polars.ModelBank` takes it.
+    ``max_total_bytes``
+        The bytes the bank may hold in all, as
         :class:`~rheon.polars.ModelBank` takes it.
 
     .. rubric:: Returns
@@ -2349,7 +2387,14 @@ def fit_predict(
     """
     if isinstance(frame, pl.LazyFrame):
         return _fit_predict_lazy(
-            frame, specs, load_state, save_state, chunk_size, closed_groups, threads
+            frame,
+            specs,
+            load_state,
+            save_state,
+            chunk_size,
+            closed_groups,
+            threads,
+            max_total_bytes,
         )
     _check_frame(frame, "fit_predict")
     return DataFrameRheonNamespace(frame).fit_predict(
@@ -2359,6 +2404,7 @@ def fit_predict(
         closed_groups=closed_groups,
         chunk_size=chunk_size,
         threads=threads,
+        max_total_bytes=max_total_bytes,
     )
 
 

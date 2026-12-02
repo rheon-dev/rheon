@@ -11,10 +11,10 @@ use crate::span::Span;
 pub const ROBUST_SE_TYPES: [&str; 3] = ["hc0", "hc2", "cluster"];
 
 /// Default group state cap for robust standard-error accumulators (256 KB).
-pub const ROBUST_SE_MAX_STATE_BYTES: u64 = 256 * 1024;
+pub const ROBUST_SE_MAX_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
 /// Ceiling on `max_state_bytes` for robust standard-error accumulators (64 MiB).
-pub const ROBUST_SE_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
+pub const ROBUST_SE_STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
 
 impl ModelKind {
     /// Any `max_state_bytes` set directly inside the `model` block.
@@ -103,6 +103,94 @@ impl ModelKind {
         }
     }
 
+    /// The `max_state_bytes` slot inside the `model` block, where the kind
+    /// has one: what a load clears, the cap being the run's (review 584,
+    /// P5-1).
+    pub fn model_max_state_bytes_mut(&mut self) -> Option<&mut Option<u64>> {
+        match self {
+            ModelKind::Kalman {
+                max_state_bytes, ..
+            }
+            | ModelKind::Huber {
+                max_state_bytes, ..
+            }
+            | ModelKind::Quantile {
+                max_state_bytes, ..
+            }
+            | ModelKind::Sgd {
+                max_state_bytes, ..
+            }
+            | ModelKind::Holt {
+                max_state_bytes, ..
+            }
+            | ModelKind::CorrChange {
+                max_state_bytes, ..
+            }
+            | ModelKind::Audit {
+                max_state_bytes, ..
+            }
+            | ModelKind::Glm {
+                max_state_bytes, ..
+            }
+            | ModelKind::Hawkes {
+                max_state_bytes, ..
+            }
+            | ModelKind::Expectile {
+                max_state_bytes, ..
+            }
+            | ModelKind::Garch {
+                max_state_bytes, ..
+            }
+            | ModelKind::Dcc {
+                max_state_bytes, ..
+            }
+            | ModelKind::Realized {
+                max_state_bytes, ..
+            }
+            | ModelKind::Pca {
+                max_state_bytes, ..
+            }
+            | ModelKind::PowerVariation {
+                max_state_bytes, ..
+            }
+            | ModelKind::TDigest {
+                max_state_bytes, ..
+            }
+            | ModelKind::DdSketch {
+                max_state_bytes, ..
+            }
+            | ModelKind::EwmMoments {
+                max_state_bytes, ..
+            }
+            | ModelKind::Ar {
+                max_state_bytes, ..
+            }
+            | ModelKind::Isotonic {
+                max_state_bytes, ..
+            }
+            | ModelKind::Hmm {
+                max_state_bytes, ..
+            }
+            | ModelKind::Bocpd {
+                max_state_bytes, ..
+            }
+            | ModelKind::Sarima {
+                max_state_bytes, ..
+            } => Some(max_state_bytes),
+            ModelKind::Spectral(s) => Some(&mut s.max_state_bytes),
+            ModelKind::VectorAr(v) => Some(&mut v.max_state_bytes),
+            ModelKind::Krls(k) => Some(&mut k.max_state_bytes),
+            ModelKind::Dependence(d) => Some(&mut d.max_state_bytes),
+            ModelKind::HoeffdingTreeClassifier(t) => Some(&mut t.max_state_bytes),
+            ModelKind::HoeffdingTreeRegressor(t) => Some(&mut t.max_state_bytes),
+            ModelKind::HalfSpaceTrees(h) => Some(&mut h.max_state_bytes),
+            ModelKind::Bandit(b) => Some(&mut b.max_state_bytes),
+            ModelKind::RandomCutForest(r) => Some(&mut r.max_state_bytes),
+            ModelKind::Gmm(g) => Some(&mut g.max_state_bytes),
+            _ => None,
+        }
+    }
+
     /// Whether this model kind has its own bounded-state `max_state_bytes` setting.
     pub fn takes_model_max_state_bytes(&self) -> bool {
         matches!(
@@ -140,6 +228,7 @@ impl ModelKind {
                 | ModelKind::RandomCutForest(_)
                 | ModelKind::Sarima { .. }
                 | ModelKind::Gmm(_)
+                | ModelKind::KMeans { .. }
         )
     }
 }
@@ -443,10 +532,10 @@ impl Spec {
         self.calibration_clock_bandwidth().is_some()
     }
 
-    /// Group byte budget applied to clocked-embargo calibration HAC rings.
+    /// Group byte budget applied to clocked-embargo calibration HAC rings:
+    /// their share of a cap given ([`Self::part_cap`]).
     pub fn calibration_clock_cap_bytes(&self) -> u64 {
-        self.effective_max_state_bytes()
-            .unwrap_or(rheon_core::DEFAULT_STATE_BYTES)
+        self.part_cap().unwrap_or_else(|| self.state_cap())
     }
 
     /// Total `(instance, slot)` calibration accumulators in one group.
@@ -574,13 +663,202 @@ impl Spec {
             || (self.emit_robust_se && self.has_robust_se())
             || self.has_feature_ks()
             || self.uses_calibration_clock_hac()
+            || self.emit_arch_lm
+            || self.emit_white
+            || self.holds_rows()
     }
 
-    /// Effective `max_state_bytes` for a model configuration: model-block value
-    /// if present (for backwards compatibility with saved states), else the
-    /// top-level `Spec::max_state_bytes`.
-    pub fn model_max_state_bytes(&self, model_cap: Option<u64>) -> Option<u64> {
-        model_cap.or(self.max_state_bytes)
+    /// Whether a group holds rows until their labels are known -- under
+    /// `embargo`, a formula target or `label_clock` -- a part of its state
+    /// the data sizes, held to `max_state_bytes` (review 584, P4a-8).
+    pub fn holds_rows(&self) -> bool {
+        self.embargo.is_some() || self.label_clock.is_some() || self.targets.any_formula()
+    }
+
+    /// `max_state_bytes` as given: on the spec, or inside `model`, where a
+    /// spec written before the key moved to the spec carries it (the spec
+    /// refuses both). The one reading of the key (review 584, CC4): the
+    /// model's own state, the conformal p-value rings, the calibration's
+    /// clock rings, the robust standard errors, the feature KS rings, the
+    /// smoother of a half-life grid and ARCH LM and White all read it here,
+    /// at the call and at a load, where four readings used to disagree
+    /// (P3-4, P3-5, M18-2). The drift detectors keep their own key in
+    /// `drift_options`.
+    pub fn state_cap_given(&self) -> Option<u64> {
+        self.max_state_bytes
+            .or_else(|| self.model.model_max_state_bytes())
+    }
+
+    /// What a group's state is held to: [`Self::state_cap_given`], else
+    /// every model's default, 256 KiB.
+    pub fn state_cap(&self) -> u64 {
+        self.state_cap_given()
+            .unwrap_or(rheon_core::DEFAULT_STATE_BYTES)
+    }
+
+    /// The cap the model's own configuration takes: [`Self::state_cap_given`]
+    /// where the model holds a state the key bounds, `None` where it holds
+    /// none and the key is the diagnostics' alone: `sgd` under a loss
+    /// other than `"huber"` (whose refit is the one part it bounds), `kalman`
+    /// with no smoother, `corrchange` with no `window_size` (review 584,
+    /// P3-4: the cap given for a diagnostic was handed to the model, which
+    /// refused it).
+    pub fn model_state_cap(&self) -> Option<u64> {
+        self.model_takes_cap().then(|| self.part_cap()).flatten()
+    }
+
+    /// Whether the model's own state reads the group's cap
+    /// ([`Self::model_state_cap`]).
+    fn model_takes_cap(&self) -> bool {
+        !matches!(
+            &self.model,
+            ModelKind::Sgd { loss, .. } if loss.as_deref() != Some("huber")
+        ) && !matches!(
+            &self.model,
+            ModelKind::Kalman {
+                smooth_lag: None,
+                ..
+            } | ModelKind::CorrChange {
+                window_size: None,
+                ..
+            }
+        )
+    }
+
+    /// The parts of a group's state that its settings size and that read
+    /// the group's cap, each with its bytes in a group, over every instance
+    /// and slot: the robust standard errors' sandwiches, the feature KS
+    /// rings, ARCH LM's and White's sums. The one account of them (review
+    /// 584, X3-2): together they and the parts the data sizes are held to
+    /// one `max_state_bytes`.
+    pub fn settings_parts(&self) -> Vec<(&'static str, u64)> {
+        let mut parts = Vec::new();
+        if self.emit_robust_se && self.has_robust_se() {
+            parts.push(("emit_robust_se", self.robust_se_bytes()));
+        }
+        if let (true, Some(w)) = (self.has_feature_ks(), self.feature_ks_window_rows) {
+            parts.push(("feature_ks_window_rows", self.feature_ks_bytes(w)));
+        }
+        let slots = || {
+            (self.decays().map_or(1, |d| d.len()) as u64)
+                .saturating_mul(self.m() as u64)
+                .saturating_mul(crate::stream::combos(self).len() as u64)
+        };
+        if self.emit_arch_lm {
+            let lags = self.arch_lm_lags_or_default();
+            parts.push((
+                "emit_arch_lm",
+                slots().saturating_mul(rheon_core::ArchLm::state_bytes(lags) as u64),
+            ));
+        }
+        if self.emit_white && self.k() > 0 {
+            let full = self.white_interaction_terms_or_default();
+            parts.push((
+                "emit_white",
+                slots().saturating_mul(rheon_core::WhiteTest::state_bytes(self.k(), full) as u64),
+            ));
+        }
+        parts
+    }
+
+    /// The feature KS rings' bytes in a group: a ring of `w` rows of every
+    /// feature for each instance (review 584, X3-2: checked for one
+    /// instance and held by each).
+    pub fn feature_ks_bytes(&self, w: usize) -> u64 {
+        let instances = self.decays().map_or(1, |d| d.len()) as u64;
+        rheon_core::feature_ks_state_bytes(self.k(), w).saturating_mul(instances)
+    }
+
+    /// The parts of a group's state the data sizes, or that a model holds,
+    /// which share what the settings' parts leave of the group's cap: each
+    /// model instance (one a half-life) whose state reads the cap, the
+    /// conformal p-value rings, the calibration's clock rings, and the rows
+    /// held for their labels. Each with its count of shares.
+    pub fn shared_parts(&self) -> Vec<(&'static str, u64)> {
+        let mut parts = Vec::new();
+        if self.model.takes_model_max_state_bytes() && self.model_takes_cap() {
+            parts.push((
+                "model instances",
+                self.decays().map_or(1, |d| d.len()) as u64,
+            ));
+        }
+        if self.emit_conformal_p {
+            parts.push(("conformal p-value rings", 1));
+        }
+        if self.uses_calibration_clock_hac() {
+            parts.push(("the calibration's clock rings", 1));
+        }
+        if self.holds_rows() {
+            parts.push(("rows held for their labels", 1));
+        }
+        parts
+    }
+
+    /// The bytes each share of a given `max_state_bytes` holds: the cap,
+    /// less the parts its settings size, split evenly over the shares of
+    /// [`Self::shared_parts`] (review 584, X3-2). A group then holds at most
+    /// the cap in all its parts together, where each part read the whole
+    /// cap and a grid of eight half-lives held eight times it. `None` where
+    /// the spec gives no cap: each part then keeps its own default, as
+    /// rheon 2.0.0's parts kept theirs, and the bank's total bounds them.
+    pub fn part_cap(&self) -> Option<u64> {
+        let cap = self.state_cap_given()?;
+        // A cap outside its range is handed on whole, for each part's own
+        // check to refuse in the words of the cap the spec gives.
+        if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING {
+            return Some(cap);
+        }
+        let settings = self
+            .settings_parts()
+            .iter()
+            .map(|&(_, b)| b)
+            .fold(0, u64::saturating_add);
+        let shares = self
+            .shared_parts()
+            .iter()
+            .map(|&(_, n)| n)
+            .sum::<u64>()
+            .max(1);
+        Some((cap.saturating_sub(settings) / shares).max(1))
+    }
+
+    /// Whether a given cap is shared by more than one part, and in what
+    /// words: `max_state_bytes of 1048576, shared by 8 model instances and
+    /// the conformal p-value rings, 116508 each`. `None` for a cap one part
+    /// holds whole, or none given.
+    pub fn cap_share_words(&self) -> Option<String> {
+        let cap = self.state_cap_given()?;
+        let shared = self.shared_parts();
+        let settings = self.settings_parts();
+        let shares: u64 = shared.iter().map(|&(_, n)| n).sum();
+        if shares <= 1 && settings.is_empty() {
+            return None;
+        }
+        let mut names: Vec<String> = shared
+            .iter()
+            .map(|&(what, n)| {
+                if what == "model instances" {
+                    format!("{n} model instance{}", if n == 1 { "" } else { "s" })
+                } else {
+                    format!("the {what}")
+                }
+            })
+            .collect();
+        names.extend(
+            settings
+                .iter()
+                .map(|&(what, b)| format!("{what}'s {b} bytes")),
+        );
+        let list = match names.len() {
+            0 => String::new(),
+            1 => names[0].clone(),
+            n => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
+        };
+        Some(format!(
+            "max_state_bytes of {cap} is the group's in all, shared by {list}: each share \
+             holds {}",
+            self.part_cap().unwrap_or(cap)
+        ))
     }
 
     /// Per-combo active feature indices for `ewridge`/`huber` feature sets, or
@@ -682,7 +960,7 @@ impl Spec {
     /// cap on (review 584, P3-11). With no cap given, a sandwich past the
     /// default is said in a notice ([`Self::robust_se_cap_notices`]).
     fn enforces_robust_se_cap(&self) -> bool {
-        self.emit_robust_se && self.has_robust_se() && self.max_state_bytes.is_some()
+        self.emit_robust_se && self.has_robust_se() && self.state_cap_given().is_some()
     }
 
     /// Warning raised when the robust-SE state exceeds half of
@@ -704,7 +982,7 @@ impl Spec {
                 Vec::new()
             };
         }
-        let cap = self.max_state_bytes.unwrap_or(ROBUST_SE_MAX_STATE_BYTES);
+        let cap = self.state_cap();
         if cap == 0 || cap > ROBUST_SE_STATE_BYTES_CEILING {
             return Vec::new();
         }
@@ -840,7 +1118,7 @@ impl Spec {
             }
         }
         if self.enforces_robust_se_cap() {
-            let cap = self.max_state_bytes.unwrap_or(ROBUST_SE_MAX_STATE_BYTES);
+            let cap = self.state_cap();
             if cap == 0 || cap > ROBUST_SE_STATE_BYTES_CEILING {
                 no.refuse(format!(
                     "spec {name:?}: max_state_bytes must be above 0 and at most \
@@ -886,6 +1164,30 @@ impl Spec {
         }
     }
 
+    /// The parts a group's settings size, together, against a cap given
+    /// (review 584, X3-2): each was held to the whole cap alone, so three
+    /// of them could hold three times it.
+    pub(super) fn check_group_parts(&self, no: &mut rheon_core::Refusals) {
+        let Some(cap) = self.state_cap_given() else {
+            return;
+        };
+        let parts = self.settings_parts();
+        let total = parts.iter().map(|&(_, b)| b).fold(0, u64::saturating_add);
+        if parts.len() > 1 && total > cap {
+            let each: Vec<String> = parts
+                .iter()
+                .map(|(what, b)| format!("{what} {b}"))
+                .collect();
+            no.refuse(format!(
+                "spec {:?}: the diagnostics' state holds {total} bytes in each group ({}), past \
+                 max_state_bytes of {cap}, which is the group's in all. Turn one of them off, \
+                 lower its lags or window, or raise max_state_bytes (at most 64 MiB).",
+                self.name,
+                each.join(", ")
+            ));
+        }
+    }
+
     /// Validate top-level `Spec::max_state_bytes` placement across all model kinds.
     pub(super) fn check_max_state_bytes(&self, no: &mut rheon_core::Refusals) {
         let Some(_) = self.max_state_bytes else {
@@ -928,10 +1230,6 @@ impl Spec {
                          refit by refit_budget"
                     }
                     ModelKind::Rcov { .. } => "whose block is bounded by block_rows",
-                    ModelKind::KMeans { .. } => {
-                        "whose state is its centers, and whose warm_span start holds rows up \
-                         to a fixed 256 MiB ceiling no setting moves"
-                    }
                     _ => "whose state has a fixed size for its parameters",
                 };
                 no.refuse(format!(

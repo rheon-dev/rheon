@@ -91,24 +91,26 @@ pub struct Components {
 pub fn seasonal_reach(seasons: &[(usize, usize)]) -> usize {
     seasons
         .iter()
-        .map(|&(p, s)| p * (s - 1) / 2)
+        .map(|&(p, s)| p.saturating_mul(s.saturating_sub(1)) / 2)
         .max()
         .unwrap_or(0)
 }
 
 /// The default lag: the seasonal reach, plus 1 under `Left`.
 pub fn default_lag(seasons: &[(usize, usize)], closed: Closed) -> usize {
-    seasonal_reach(seasons) + usize::from(closed == Closed::Left)
+    seasonal_reach(seasons).saturating_add(usize::from(closed == Closed::Left))
 }
 
 /// The default window, `2 h + 1` with `h` the seasonal reach.
 pub fn default_window(seasons: &[(usize, usize)]) -> usize {
-    2 * seasonal_reach(seasons) + 1
+    seasonal_reach(seasons).saturating_mul(2).saturating_add(1)
 }
 
 /// A group's state in bytes for a window of `w` rows: `8 w + 24`.
 pub fn state_bytes(w: usize) -> u64 {
-    8 * w as u64 + 24
+    // Saturating (review 584, X3-4): a window past `u64`'s bytes is past
+    // every cap, where a wrap read it as a few bytes.
+    (w as u64).saturating_mul(8).saturating_add(24)
 }
 
 /// Refuses a window whose ring would hold more than `cap` bytes a group,

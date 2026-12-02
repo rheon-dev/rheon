@@ -276,12 +276,13 @@ fn a_warned_flag_survives_a_save() {
     assert!(back.warned);
 }
 
-/// The warm-up's cap is `kmeans`' budget in bytes, and its rows are counted
-/// by `kmeans`' own width.
+/// The warm-up's cap is the group's (every model's default where no
+/// `max_state_bytes` is given), and its rows are counted by `kmeans`' own
+/// width.
 #[test]
 fn the_warm_up_budget_is_counted_in_bytes() {
     let m = Hmm::new(cfg(2, 2)).unwrap();
-    assert_eq!(m.warm_cap(), 256 * 1024 * 1024);
+    assert_eq!(m.warm_cap(), crate::clock_span::DEFAULT_STATE_BYTES);
     assert_eq!(
         m.warm_bytes(1000),
         (1000 * (std::mem::size_of::<Vec<f64>>() + 3 * 8)) as u64

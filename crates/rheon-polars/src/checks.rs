@@ -468,7 +468,6 @@ impl Checks {
     pub fn fits(&self, fresh: &Self, spec: &Spec) -> bool {
         let (k, lags, nw) = (spec.k(), spec.robust_se_lags_or_default(), spec.nw_lags());
         let cal_clock = spec.calibration_clock_bandwidth();
-        let per_cap = spec.calibration_clock_per_slot_cap();
         let q = spec.quantile_level().unwrap_or(0.5);
         self.calibration.len() == fresh.calibration.len()
             && self.coverage.len() == fresh.coverage.len()
@@ -476,7 +475,7 @@ impl Checks {
                 Some((bw, bw_ns)) => self
                     .coverage
                     .iter()
-                    .all(|c| c.has_shape_clock(q, bw, bw_ns, per_cap)),
+                    .all(|c| c.has_shape_clock(q, bw, bw_ns)),
                 None => self.coverage.iter().all(|c| c.has_shape(q, nw)),
             }
             && self.breaks.len() == fresh.breaks.len()
@@ -507,12 +506,7 @@ impl Checks {
             && self.health_ks.as_ref().is_none_or(|h| {
                 spec.feature_ks_window_rows
                     .zip(spec.feature_ks_recent_rows)
-                    .is_some_and(|(w, r)| {
-                        let cap = spec
-                            .max_state_bytes
-                            .unwrap_or(rheon_core::FEATURE_KS_MAX_STATE_BYTES);
-                        h.has_shape(k, w, r, cap)
-                    })
+                    .is_some_and(|(w, r)| h.has_shape(k, w, r, spec.state_cap()))
             })
             && self.specification.iter().all(|s| {
                 s.has_shape(
@@ -526,7 +520,7 @@ impl Checks {
                 Some((bw, bw_ns)) => self
                     .calibration
                     .iter()
-                    .all(|c| c.has_shape_clock(bw, bw_ns, per_cap)),
+                    .all(|c| c.has_shape_clock(bw, bw_ns)),
                 None => self.calibration.iter().all(|c| c.has_shape(nw)),
             }
             && self.breaks.iter().all(|b| b.has_shape(nw))
@@ -845,6 +839,45 @@ impl Checks {
             .iter()
             .find_map(Calibration::state_over_cap)
             .or_else(|| self.coverage.iter().find_map(Coverage::state_over_cap))
+    }
+
+    /// Hold every clock ring to the caller's per-slot cap, as a load does
+    /// (a cap is a setting of the run; review 584, P5-1), and the first
+    /// ring that already holds more: `(held, cap)`.
+    pub fn set_clock_caps(&mut self, per_slot: u64) -> Option<(u64, u64)> {
+        self.calibration
+            .iter_mut()
+            .for_each(|c| c.set_clock_cap(per_slot));
+        self.coverage
+            .iter_mut()
+            .for_each(|c| c.set_clock_cap(per_slot));
+        self.calibration
+            .iter()
+            .filter_map(Calibration::clock_state)
+            .chain(self.coverage.iter().filter_map(Coverage::clock_state))
+            .find(|&(held, cap)| held > cap)
+    }
+
+    /// Whether `rows` learned rows could take a clock ring past its cap: a
+    /// row adds at most one entry to each (review 584, P5-1).
+    pub fn clock_could_pass(&self, rows: u64) -> bool {
+        let entry =
+            rheon_core::CLOCK_HAC_ENTRY_BYTES.max(rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES);
+        self.calibration
+            .iter()
+            .filter_map(Calibration::clock_state)
+            .chain(self.coverage.iter().filter_map(Coverage::clock_state))
+            .any(|(held, cap)| held.saturating_add(entry.saturating_mul(rows)) > cap)
+    }
+
+    /// The clock rings' bytes, summed over the slots.
+    pub fn clock_bytes(&self) -> u64 {
+        self.calibration
+            .iter()
+            .filter_map(Calibration::clock_state)
+            .chain(self.coverage.iter().filter_map(Coverage::clock_state))
+            .map(|(held, _)| held)
+            .fold(0, u64::saturating_add)
     }
 
     /// Fold one learned row: `row` and its recursive residuals `rec`, the

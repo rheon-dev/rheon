@@ -240,7 +240,7 @@ def bocpd(
         condition of the estimate, not a count of rows: on uneven weights it
         waits longer. Where they set only the mean, ``d + 2`` (``2`` when
         ``obs_var`` is set). Held rows that would pass the state's cap
-        (``max_state_bytes``, else 256 MiB) before the condition set the
+        (``max_state_bytes``, else 256 KiB) before the condition set the
         prior from what is held. :func:`hmm` and :func:`kmeans` name theirs
         the same way. At least 2, and refused beside both priors, which
         leave nothing to set.
@@ -256,10 +256,10 @@ def bocpd(
         read off the rows' exact stamps, and a row of weight 0 is no row of
         it, so on a clock of one unit a row it holds ``warm_span + 1`` rows:
         the prior of ``warm_rows = warm_span + 1``, to the bit. The data
-        decides how many rows that is, so they are held to 256 MiB (or
-        ``max_state_bytes`` where set) as they come: past half of it a
-        warning, once a group, and the row that would
-        pass it stops the run with an error naming the group and the bytes.
+        decides how many rows that is, so they are held to
+        ``max_state_bytes`` (256 KiB where not given) as they come: past half
+        of it a warning, once a group, and a chunk whose rows would pass it
+        is refused whole, naming the group and the bytes.
         Refused beside ``warm_rows`` and beside both priors.
 
     .. rubric:: Output

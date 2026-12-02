@@ -270,6 +270,21 @@ impl HmmCfg {
         no.take(Hmm::check_k(self.k));
         // Every size below is read from the features and the states.
         no.stop_here()?;
+        // The chain's bytes, which `n_components` sizes and the count
+        // ceiling alone did not hold (review 584, X3-3): the transition
+        // matrix, its counts and a third `K²`, and each state's moments.
+        let chain = Hmm::chain_bytes(self.k, self.n_features);
+        let cap = self
+            .max_state_bytes()
+            .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
+        if chain > cap {
+            no.refuse(format!(
+                "hmm: n_components = {} over {} features holds {chain} bytes a group in its \
+                 transition matrices and its states' moments, past max_state_bytes of {cap}. \
+                 Lower n_components, or raise max_state_bytes (at most 64 MiB).",
+                self.k, self.n_features
+            ));
+        }
         if !(self.precision_prior.is_finite() && self.precision_prior > 0.0) {
             no.refuse(format!(
                 "hmm: precision_prior must be finite and above 0, but it is {}: each state's \
@@ -747,15 +762,27 @@ impl Hmm {
         (crate::KMeans::warm_mib(rows, self.cfg.n_features) * f64::from(1 << 20)) as u64
     }
 
-    /// A warm-up's cap in bytes: `kmeans`' budget for the buffer its recipe
-    /// seeds from ([`crate::KMeans::WARM_BUDGET_MIB`]), as `kmeans` holds
-    /// its own. `max_state_bytes` caps the smoother alone: one option over
-    /// both held a warm-up sized for 256 MiB to a smoother's 256 KB, and
-    /// its 64 MiB ceiling sat below the warm-up's own default (review 584,
-    /// M2-9).
+    /// A `warm_span`'s cap in bytes: `max_state_bytes`, the group's cap,
+    /// else every model's default (review 584, X3 rule 2: a warm-up over a
+    /// span is a state the data sizes, held to the group's cap like any
+    /// other; it held 256 MiB a group, a thousand times the fit it seeds,
+    /// with no setting to lower it). The smoother is sized by its settings
+    /// and checked against the same cap when the model is built.
     fn warm_cap(&self) -> u64 {
         self.cap_for_test
-            .unwrap_or((crate::KMeans::WARM_BUDGET_MIB * f64::from(1 << 20)) as u64)
+            .or_else(|| self.cfg.max_state_bytes())
+            .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
+    }
+
+    /// The bytes `k` states over `d` features hold whatever the rows:
+    /// `24 K² + 8 K (d (d + 1)/2 + 2 d)`, three `K²` matrices and each
+    /// state's mean, variances and covariance (review 584, X3-3).
+    pub fn chain_bytes(k: usize, d: usize) -> u64 {
+        let (k, d) = (k as u64, d as u64);
+        let moments = d.saturating_mul(d + 1) / 2 + 2 * d;
+        k.saturating_mul(k)
+            .saturating_mul(24)
+            .saturating_add(k.saturating_mul(8).saturating_mul(moments))
     }
 
     /// Bytes held by one group's fixed-lag smoother for `k` states and lag
@@ -2748,6 +2775,32 @@ impl crate::OnlineModel for Hmm {
         self.over.map(|b| (b, self.warm_cap()))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        match (self.cfg.extras.as_deref_mut(), cap) {
+            (Some(e), _) => e.max_state_bytes = cap,
+            (None, Some(_)) => {
+                self.cfg.extras = Some(Box::new(HmmCfgExtras {
+                    max_state_bytes: cap,
+                    ..Default::default()
+                }));
+            }
+            (None, None) => {}
+        }
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        // A warm-up over a span, while it holds its rows.
+        (self.cfg.warm_clock.is_some() && !self.seeded)
+            .then(|| (self.warm_bytes(self.buffer.len()), self.warm_cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        (self.cfg.warm_clock.is_some() && !self.seeded).then(|| {
+            self.warm_bytes(self.buffer.len() + 1)
+                .saturating_sub(self.warm_bytes(self.buffer.len()))
+        })
+    }
+
     fn predict(&self, x: &[f64], d_clock: f64) -> crate::Step {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
@@ -4135,8 +4188,21 @@ mod tests {
                 );
             }
         }
+        // At the ceiling the states' matrices are 24 MiB, held to a cap that
+        // takes them (review 584, X3-3), and refused under the default.
+        assert!(
+            Hmm::new(HmmCfg {
+                warm_rows: Hmm::MAX_K,
+                ..cfg(2, Hmm::MAX_K)
+            })
+            .is_err_and(|e| e.contains("transition matrices"))
+        );
         let at = Hmm::new(HmmCfg {
             warm_rows: Hmm::MAX_K,
+            extras: Some(Box::new(HmmCfgExtras {
+                max_state_bytes: Some(crate::clock_span::STATE_BYTES_CEILING),
+                ..Default::default()
+            })),
             ..cfg(2, Hmm::MAX_K)
         })
         .unwrap();

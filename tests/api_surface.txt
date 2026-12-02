@@ -27,7 +27,7 @@
   ModelBank
   OrderNotGuaranteedWarning
   eval
-  fit_predict(frame: 'pl.LazyFrame | pl.DataFrame', specs: 'Specs | None' = None, *, load_state: 'State | ModelBank | None' = None, save_state: 'State | None' = None, closed_groups: 'State | None' = None, chunk_size: 'int | None' = None, threads: 'int | None' = None) -> 'pl.LazyFrame | pl.DataFrame'
+  fit_predict(frame: 'pl.LazyFrame | pl.DataFrame', specs: 'Specs | None' = None, *, load_state: 'State | ModelBank | None' = None, save_state: 'State | None' = None, closed_groups: 'State | None' = None, chunk_size: 'int | None' = None, threads: 'int | None' = None, max_total_bytes: 'float | None' = None) -> 'pl.LazyFrame | pl.DataFrame'
   ops
   predict(frame: 'pl.LazyFrame | pl.DataFrame', bank: 'ModelBank | State', *, chunk_size: 'int | None' = None, threads: 'int | None' = None) -> 'pl.LazyFrame | pl.DataFrame'
   sim  # unstable
@@ -2185,7 +2185,7 @@
     model.shingle_size = 4
 
 [ModelBank]  # name and signature: a parameter added or a default moved is a diff here
-  __init__(self, specs: 'Iterable[dict[str, Any]]', *, threads: 'int | None' = None) -> 'None'
+  __init__(self, specs: 'Iterable[dict[str, Any]]', *, threads: 'int | None' = None, max_total_bytes: 'float | None' = None) -> 'None'
   __reduce__(self, /)
   audit(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None, *, table: "Literal['columns', 'pairs', 'clock']" = 'columns', pooled: 'bool' = False) -> 'pl.DataFrame'
   check(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
@@ -2201,8 +2201,8 @@
   gram(self, spec: 'str | int', group: 'str | Iterable[str | None] | None' = None, *, dtype: 'Any' = 'float64', layout: "Literal['full', 'packed']" = 'full') -> 'list[Gram]'
   groups(self, spec: 'str | int | None' = None) -> 'pl.DataFrame'
   last_row(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
-  load(source: 'str | os.PathLike[str] | bytes | IO[bytes]', specs: 'Iterable[dict[str, Any]] | None' = None, *, threads: 'int | None' = None) -> 'ModelBank'
-  load_bytes(data: 'bytes', specs: 'Iterable[dict[str, Any]] | None' = None, *, threads: 'int | None' = None) -> 'ModelBank'
+  load(source: 'str | os.PathLike[str] | bytes | IO[bytes]', specs: 'Iterable[dict[str, Any]] | None' = None, *, threads: 'int | None' = None, max_total_bytes: 'float | None' = None) -> 'ModelBank'
+  load_bytes(data: 'bytes', specs: 'Iterable[dict[str, Any]] | None' = None, *, threads: 'int | None' = None, max_total_bytes: 'float | None' = None) -> 'ModelBank'
   marginal(self, spec: 'str | int', group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
   output_fields
   predict(self, df: 'pl.DataFrame') -> 'pl.DataFrame'
@@ -2216,18 +2216,19 @@
   specs
   summary(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None) -> 'pl.DataFrame'
   threads
+  total_bytes(self) -> 'int'
   vector_ar(self, spec: 'str | int | None' = None, group: 'str | Iterable[str | None] | None' = None, *, table: "Literal['irf', 'orth_irf', 'fevd', 'stability', 'mean', 'order', 'causality']" = 'irf', steps: 'int' = 10, se: 'bool' = False, caused: 'str | Iterable[str] | None' = None, causing: 'str | Iterable[str] | None' = None, kind: "Literal['f', 'wald', 'ssr_f', 'ssr_chi2', 'lr'] | None" = None) -> 'pl.DataFrame'
   write_json(self, file: 'str | os.PathLike[str] | IO[str] | IO[bytes] | None' = None, *, pretty: 'bool' = True) -> 'str | None'
 
 [frame namespaces]  # lf.rheon.<method> -> LazyFrame; df.rheon.<method> -> DataFrame
-  LazyFrame.rheon.fit_predict(specs: 'Specs | None' = None, *, load_state: 'State | ModelBank | None' = None, save_state: 'State | None' = None, closed_groups: 'State | None' = None, chunk_size: 'int | None' = None, threads: 'int | None' = None) -> 'pl.LazyFrame'
+  LazyFrame.rheon.fit_predict(specs: 'Specs | None' = None, *, load_state: 'State | ModelBank | None' = None, save_state: 'State | None' = None, closed_groups: 'State | None' = None, chunk_size: 'int | None' = None, threads: 'int | None' = None, max_total_bytes: 'float | None' = None) -> 'pl.LazyFrame'
   LazyFrame.rheon.predict(bank: 'ModelBank | State', *, chunk_size: 'int | None' = None, threads: 'int | None' = None) -> 'pl.LazyFrame'
   LazyFrame.rheon.unnest(specs: 'Specs | ModelBank | State', *, separator: 'str | None' = None) -> 'pl.LazyFrame'
-  LazyFrame.rheon.with_windows(*exprs: 'pl.Expr', clock: 'str | None' = None, gap_cap: 'float | Duration | None' = None, restart_after_step_back: 'float | Duration | None' = None, on_step_back: "Literal['error', 'skip'] | None" = None, session: 'str | None' = None, session_gap: 'float | Duration | None' = None, group: 'str | None' = None, like: 'dict[str, Any] | None' = None, chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None, **named: 'pl.Expr') -> 'pl.LazyFrame'
-  DataFrame.rheon.fit_predict(specs: 'Specs | None' = None, *, load_state: 'State | ModelBank | None' = None, save_state: 'State | None' = None, closed_groups: 'State | None' = None, chunk_size: 'int | None' = None, threads: 'int | None' = None) -> 'pl.DataFrame'
+  LazyFrame.rheon.with_windows(*exprs: 'pl.Expr', clock: 'str | None' = None, gap_cap: 'float | Duration | None' = None, restart_after_step_back: 'float | Duration | None' = None, on_step_back: "Literal['error', 'skip'] | None" = None, session: 'str | None' = None, session_gap: 'float | Duration | None' = None, group: 'str | None' = None, like: 'dict[str, Any] | None' = None, chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None, max_total_bytes: 'float | None' = None, **named: 'pl.Expr') -> 'pl.LazyFrame'
+  DataFrame.rheon.fit_predict(specs: 'Specs | None' = None, *, load_state: 'State | ModelBank | None' = None, save_state: 'State | None' = None, closed_groups: 'State | None' = None, chunk_size: 'int | None' = None, threads: 'int | None' = None, max_total_bytes: 'float | None' = None) -> 'pl.DataFrame'
   DataFrame.rheon.predict(bank: 'ModelBank | State', *, chunk_size: 'int | None' = None, threads: 'int | None' = None) -> 'pl.DataFrame'
   DataFrame.rheon.unnest(specs: 'Specs | ModelBank | State', *, separator: 'str | None' = None) -> 'pl.DataFrame'
-  DataFrame.rheon.with_windows(*exprs: 'pl.Expr', clock: 'str | None' = None, gap_cap: 'float | Duration | None' = None, restart_after_step_back: 'float | Duration | None' = None, on_step_back: "Literal['error', 'skip'] | None" = None, session: 'str | None' = None, session_gap: 'float | Duration | None' = None, group: 'str | None' = None, like: 'dict[str, Any] | None' = None, chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None, **named: 'pl.Expr') -> 'pl.DataFrame'
+  DataFrame.rheon.with_windows(*exprs: 'pl.Expr', clock: 'str | None' = None, gap_cap: 'float | Duration | None' = None, restart_after_step_back: 'float | Duration | None' = None, on_step_back: "Literal['error', 'skip'] | None" = None, session: 'str | None' = None, session_gap: 'float | Duration | None' = None, group: 'str | None' = None, like: 'dict[str, Any] | None' = None, chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None, max_total_bytes: 'float | None' = None, **named: 'pl.Expr') -> 'pl.DataFrame'
 
 [frame columns]  # column: dtype, in order: a column renamed, retyped, moved or added is a diff here
   ModelBank.groups():
@@ -2624,10 +2625,10 @@
     bars(lf: 'pl.LazyFrame | pl.DataFrame', *, clock: 'str', kind: "Literal['count', 'sum', 'imbalance']", threshold: 'float | str | pl.Expr', quantity: 'str | pl.Expr | None' = None, group: 'str | None' = None, weight: 'str | None' = None, session: 'str | None' = None, gap_cap: 'float | Duration | None' = None, max_span: 'float | Duration | None' = None, restart_after_step_back: 'float | Duration | None' = None, on_step_back: "Literal['error', 'skip']" = 'error', partial: "Literal['keep', 'drop']" = 'keep', group_close: "Literal['monotone'] | None" = None, final: 'bool' = False, max_state_bytes: 'int' = 262144, max_total_bytes: 'int' = 1073741824, chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None, **aggregates: 'pl.Expr') -> 'pl.LazyFrame | pl.DataFrame'
     embargo(lf: 'pl.LazyFrame | pl.DataFrame', *, clock: 'str', delay: 'float | Duration', weight: 'str | None' = None, role: 'str' = '_online_role') -> 'pl.LazyFrame | pl.DataFrame'
     load_checkpoint(source: 'str | os.PathLike[str] | bytes') -> 'dict[str, bytes]'
-    merge(*frames: 'pl.LazyFrame | pl.DataFrame | Mapping[str, pl.LazyFrame | pl.DataFrame]', clock: 'str', source: 'str' = 'source', group: 'str | None' = None, carry: 'str | Sequence[str]' = (), restart_after_step_back: 'float | Duration | None' = None, on_step_back: "Literal['error', 'skip']" = 'error', chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None) -> 'pl.LazyFrame | pl.DataFrame'
-    refresh_time(lf: 'pl.LazyFrame | pl.DataFrame', *, series: 'str', names: 'Sequence[str]', clock: 'str', value: 'str', group: 'str | None' = None, pairs: 'bool' = False, keep: 'Sequence[str]' = (), age: 'bool' = False, on_step_back: "Literal['error', 'skip']" = 'error', chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None) -> 'pl.LazyFrame | pl.DataFrame'
+    merge(*frames: 'pl.LazyFrame | pl.DataFrame | Mapping[str, pl.LazyFrame | pl.DataFrame]', clock: 'str', source: 'str' = 'source', group: 'str | None' = None, carry: 'str | Sequence[str]' = (), restart_after_step_back: 'float | Duration | None' = None, on_step_back: "Literal['error', 'skip']" = 'error', chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None, max_total_bytes: 'float | None' = None) -> 'pl.LazyFrame | pl.DataFrame'
+    refresh_time(lf: 'pl.LazyFrame | pl.DataFrame', *, series: 'str', names: 'Sequence[str]', clock: 'str', value: 'str', group: 'str | None' = None, pairs: 'bool' = False, keep: 'Sequence[str]' = (), age: 'bool' = False, on_step_back: "Literal['error', 'skip']" = 'error', chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None, max_total_bytes: 'float | None' = None, group_close: "Literal['monotone'] | None" = None) -> 'pl.LazyFrame | pl.DataFrame'
     save_checkpoint(path: 'str | os.PathLike[str]', stages: 'Mapping[str, ModelBank | bytes | str | os.PathLike[str]]') -> 'None'
-    with_windows(lf: 'pl.LazyFrame | pl.DataFrame', *exprs: 'pl.Expr', clock: 'str | None' = None, gap_cap: 'float | Duration | None' = None, restart_after_step_back: 'float | Duration | None' = None, on_step_back: "Literal['error', 'skip'] | None" = None, session: 'str | None' = None, session_gap: 'float | Duration | None' = None, group: 'str | None' = None, like: 'dict[str, Any] | None' = None, chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None, **named: 'pl.Expr') -> 'pl.LazyFrame | pl.DataFrame'
+    with_windows(lf: 'pl.LazyFrame | pl.DataFrame', *exprs: 'pl.Expr', clock: 'str | None' = None, gap_cap: 'float | Duration | None' = None, restart_after_step_back: 'float | Duration | None' = None, on_step_back: "Literal['error', 'skip'] | None" = None, session: 'str | None' = None, session_gap: 'float | Duration | None' = None, group: 'str | None' = None, like: 'dict[str, Any] | None' = None, chunk_size: 'int | None' = None, load_state: 'State | bytes | None' = None, save_state: 'State | None' = None, max_total_bytes: 'float | None' = None, **named: 'pl.Expr') -> 'pl.LazyFrame | pl.DataFrame'
 
 [output field grammar]  # name: dtype, the strings users index the output struct by, each with the dtype output_index declares
   ewridge minimal:
@@ -4250,6 +4251,7 @@
     input_format
     keep_columns
     load_state
+    max_total_bytes
     output
     output_format
     output_layout

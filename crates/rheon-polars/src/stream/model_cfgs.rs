@@ -48,7 +48,7 @@ pub fn audit_cfg(spec: &Spec) -> Result<rheon_core::AuditCfg, String> {
         distinct_window_rows,
         distinct_window_size,
         closed,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "audit_cfg", "audit"));
@@ -72,7 +72,7 @@ pub fn audit_cfg(spec: &Spec) -> Result<rheon_core::AuditCfg, String> {
             Some(p as u8)
         }
     };
-    let eff_cap = spec.model_max_state_bytes(*max_state_bytes);
+    let eff_cap = spec.model_state_cap();
     let has_distinct = precision.is_some()
         || distinct_window_rows.is_some()
         || distinct_window_size.is_some()
@@ -106,7 +106,6 @@ pub fn hawkes_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::H
         window_events,
         window_size,
         closed,
-        max_state_bytes,
         ..
     } = &spec.model
     else {
@@ -125,7 +124,7 @@ pub fn hawkes_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::H
         window_events: *window_events,
         window_clock: window_size.as_ref().map(Span::value),
         closed: closed.edge(),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
     };
     cfg.validate()?;
     Ok(cfg)
@@ -148,7 +147,7 @@ pub fn expectile_cfg(
         window_rows,
         window_size,
         closed,
-        max_state_bytes,
+        max_state_bytes: _,
         refit_budget,
         ..
     } = &spec.model
@@ -163,7 +162,7 @@ pub fn expectile_cfg(
         refit_span.as_ref(),
     )?;
     let windowed = window_rows.is_some() || window_size.is_some();
-    let eff_cap = spec.model_max_state_bytes(*max_state_bytes);
+    let eff_cap = spec.model_state_cap();
     let cap = eff_cap.unwrap_or(rheon_core::EXPECTILE_MAX_STATE_BYTES);
     let adaptive_refit = refit_rows.is_none()
         && refit_span.is_none()
@@ -257,7 +256,7 @@ pub fn realized_cfg(
         closed,
         lm_window_rows,
         lm_alpha,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "realized_cfg", "realized"));
@@ -271,7 +270,7 @@ pub fn realized_cfg(
         closed: closed.edge(),
         lm_window_rows: *lm_window_rows,
         lm_alpha: lm_alpha.unwrap_or(rheon_core::REALIZED_LM_ALPHA),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
     })
 }
 
@@ -289,7 +288,7 @@ pub fn power_variation_cfg(
         window_rows,
         window_size,
         closed,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "power_variation_cfg", "power_variation"));
@@ -375,7 +374,7 @@ pub fn power_variation_cfg(
         window_rows: *window_rows,
         window_clock: window_size.as_ref().map(Span::value),
         closed: closed.edge(),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
     })
 }
 
@@ -389,7 +388,7 @@ pub fn ar_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::ArCfg
     let ModelKind::Ar {
         lags,
         ridge,
-        max_state_bytes,
+        max_state_bytes: _,
         select,
         window_size,
         snapshot_every,
@@ -408,7 +407,7 @@ pub fn ar_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::ArCfg
         decay,
         ridge: ridge.unwrap_or(0.0),
         min_weight: spec.min_periods_or_default(),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
         select: match select.as_deref() {
             None => None,
             Some("aic") => Some(rheon_core::ArSelect::Aic),
@@ -441,7 +440,7 @@ pub fn sarima_cfg(spec: &Spec) -> Result<rheon_core::SarimaCfg, String> {
         enforce_invertibility,
         max_se,
         spacing,
-        max_state_bytes,
+        max_state_bytes: _,
         params,
     } = &spec.model
     else {
@@ -503,7 +502,7 @@ pub fn sarima_cfg(spec: &Spec) -> Result<rheon_core::SarimaCfg, String> {
         params: given,
         spacing: spacing.as_ref().map_or(1.0, Span::value),
         min_weight: spec.min_periods_or_default(),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
         estimate: est,
     };
     cfg.validate()?;
@@ -575,7 +574,7 @@ pub fn spectral_cfg(
         scaling,
         detrend: s.detrend.unwrap_or(true),
         min_weight: spec.min_periods_or_default(),
-        max_state_bytes: spec.model_max_state_bytes(s.max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
         window: s.window_size.as_ref().map(Span::value),
         window_every: s.snapshot_every.as_ref().map(Span::value),
         max_rows_between_snapshots: s.max_rows_between_snapshots.map(|r| r as usize),
@@ -595,7 +594,7 @@ pub fn garch_cfg(spec: &Spec) -> Result<rheon_core::GarchCfg, String> {
         warm_span,
         horizons,
         max_forecast_work,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "garch_cfg", "garch"));
@@ -641,7 +640,7 @@ pub fn garch_cfg(spec: &Spec) -> Result<rheon_core::GarchCfg, String> {
             .collect(),
         max_forecast_work: *max_forecast_work,
         min_weight: spec.min_periods_or_default(),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
         n_inputs: spec.features.len(),
         adaptive_start: warm_rows.is_none() && warm_span.is_none(),
     };
@@ -662,7 +661,7 @@ pub fn tdigest_cfg(spec: &Spec) -> Result<rheon_core::TDigestModelCfg, String> {
     let ModelKind::TDigest {
         compression,
         quantiles,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "tdigest_cfg", "tdigest"));
@@ -671,7 +670,7 @@ pub fn tdigest_cfg(spec: &Spec) -> Result<rheon_core::TDigestModelCfg, String> {
         n_targets: spec.m(),
         compression: compression.unwrap_or(rheon_core::TDIGEST_COMPRESSION),
         levels: quantiles.clone(),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
     };
     cfg.validate()?;
     Ok(cfg)
@@ -690,7 +689,7 @@ pub fn ddsketch_cfg(
         window_rows,
         window_size,
         closed,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "ddsketch_cfg", "ddsketch"));
@@ -703,7 +702,7 @@ pub fn ddsketch_cfg(
         window_clock: window_size.as_ref().map(Span::value),
         closed: closed.edge(),
         decay,
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
     };
     cfg.validate()?;
     Ok(cfg)
@@ -725,7 +724,7 @@ pub fn isotonic_cfg(
         window_rows,
         window_size,
         closed,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "isotonic_cfg", "isotonic"));
@@ -751,7 +750,7 @@ pub fn isotonic_cfg(
         window_clock: window_size.as_ref().map(Span::value),
         closed: closed.edge(),
         decay,
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
     };
     cfg.validate()?;
     Ok(cfg)
@@ -780,7 +779,7 @@ pub fn dcc_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DccCfg, String> 
         gamma,
         warm_rows,
         warm_span,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "dcc_cfg", "dcc"));
@@ -886,7 +885,7 @@ pub fn dcc_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DccCfg, String> 
             .unwrap_or_else(|| rheon_core::default_dcc_warm_rows(spec.m(), asymmetric)),
         warm_span: warm_span.as_ref().map(Span::value),
         min_weight: spec.min_periods_or_default(),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
         adaptive_start: warm_rows.is_none() && warm_span.is_none(),
     };
     // A margin's refusal names the margins' parameters as the spec spells
@@ -927,7 +926,7 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
         hazard_k,
         hazard_p,
         obs_var,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "bocpd_cfg", "bocpd"));
@@ -1076,7 +1075,7 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
     let extras = rheon_core::BocpdCfgExtras {
         nb_hazard,
         obs_var: obs_var.as_ref().map(FloatOrList::to_vec),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
     };
     let extras = (!extras.is_empty()).then(|| Box::new(extras));
     Ok(BocpdCfg {
@@ -1273,7 +1272,7 @@ pub fn corrchange_cfg(spec: &Spec) -> Result<CorrChangeCfg, String> {
     }
     // The rows a span of rows holds are bounded by its count; only a span
     // of the clock holds what the data sizes.
-    let eff_cap = spec.model_max_state_bytes(*max_state_bytes);
+    let eff_cap = spec.model_state_cap();
     if (max_state_bytes.is_some()
         || (spec.max_state_bytes.is_some() && !spec.has_diagnostic_state_cap()))
         && window_size.is_none()
@@ -1359,7 +1358,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
         prior_rows,
         warm_span,
         smooth_lag,
-        max_state_bytes,
+        max_state_bytes: _,
         params,
         means_weight,
         covariance_prior,
@@ -1453,13 +1452,10 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
     no.finish()?;
     let extras = rheon_core::HmmCfgExtras {
         smooth_lag: smooth_lag.map(|l| usize::try_from(l).unwrap_or(usize::MAX)),
-        // The smoother's cap alone: a spec's own cap reaches it only where
-        // there is a smoother, and a model's is refused without one.
-        max_state_bytes: if smooth_lag.is_some() {
-            spec.model_max_state_bytes(*max_state_bytes)
-        } else {
-            *max_state_bytes
-        },
+        // The group's cap, the smoother's and a warm span's alike (review
+        // 584, CC4: without a smoother the spec's cap never reached the
+        // warm-up).
+        max_state_bytes: spec.model_state_cap(),
         params: params.clone(),
         means_weight: *means_weight,
         covariance_prior: covariance_prior.as_ref().map(FloatOrList::to_vec),
@@ -1802,7 +1798,7 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         emit_huber_scale,
         huber_refit_rows,
         huber_refit_span,
-        max_state_bytes,
+        max_state_bytes: _,
         refit_budget: _,
         norm,
     } = &spec.model
@@ -1875,7 +1871,7 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         mad_anchor: true,
         min_weight_holds_learning: false,
         refit_clock: huber_refit_span.as_ref().map(Span::value),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
         norm,
     };
     let mut m = Robust::new(cfg)?;
@@ -1928,7 +1924,7 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         quantile_eps,
         quantile_refit_rows,
         quantile_refit_span,
-        max_state_bytes,
+        max_state_bytes: _,
         refit_budget: _,
     } = &spec.model
     else {
@@ -1978,7 +1974,7 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         mad_anchor: true,
         min_weight_holds_learning: false,
         refit_clock: quantile_refit_span.as_ref().map(Span::value),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
         norm: rheon_core::HuberNorm::Huber,
     };
     let mut m = Robust::new(cfg)?;
@@ -1996,7 +1992,7 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         huber_scale_half_life,
         huber_refit_rows,
         huber_refit_span,
-        max_state_bytes,
+        max_state_bytes: _,
         refit_budget: _,
         quantile,
         eps,
@@ -2140,11 +2136,9 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         // `huber`'s anchored MAD sketch under the Huber loss.
         mad_anchor: true,
         refit_clock: huber_refit_span.as_ref().map(Span::value),
-        max_state_bytes: if matches!(loss, SgdLoss::Huber { .. }) || !spec.emit_conformal_p {
-            spec.model_max_state_bytes(*max_state_bytes)
-        } else {
-            None
-        },
+        // The resolver's: the Huber refit's alone, never a cap given for a
+        // diagnostic (review 584, P3-4).
+        max_state_bytes: spec.model_state_cap(),
         l1: l1.unwrap_or(0.0),
         average: *average,
         invariant: *invariant,
@@ -2202,7 +2196,7 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         ridge,
         refit_rows,
         refit_span,
-        max_state_bytes,
+        max_state_bytes: _,
         max_step,
         refit_budget,
         ..
@@ -2235,7 +2229,7 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         "refit_span",
         refit_span.as_ref(),
     )?;
-    let eff_cap = spec.model_max_state_bytes(*max_state_bytes);
+    let eff_cap = spec.model_state_cap();
     let cap = eff_cap.unwrap_or(rheon_core::GLM_GROUP_REFIT_CAP as u64);
     let adaptive_refit = refit_rows.is_none()
         && refit_span.is_none()
@@ -2280,7 +2274,7 @@ pub fn pca_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::StreamPcaCfg, St
         n_components,
         method,
         learning_rate,
-        max_state_bytes,
+        max_state_bytes: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "pca_cfg", "pca"));
@@ -2303,7 +2297,7 @@ pub fn pca_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::StreamPcaCfg, St
         decay,
         min_weight: spec.min_periods_or_default(),
         learning_rate: *learning_rate,
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        max_state_bytes: spec.model_state_cap(),
     })
 }
 
@@ -2334,9 +2328,7 @@ pub fn gmm_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::GmmCfg, String> 
     cfg.seed = g.seed.unwrap_or(cfg.seed);
     cfg.max_iter = g.max_iter.map_or(cfg.max_iter, |v| v as usize);
     cfg.tol = g.tol.unwrap_or(cfg.tol);
-    cfg.max_state_bytes = spec
-        .model_max_state_bytes(g.max_state_bytes)
-        .unwrap_or(cfg.max_state_bytes);
+    cfg.max_state_bytes = spec.model_state_cap().unwrap_or(cfg.max_state_bytes);
     cfg.decay = decay;
     cfg.min_weight = spec.min_periods_or_default();
     Ok(cfg)

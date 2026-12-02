@@ -2359,6 +2359,7 @@ fn kmeans_cfg(rule: SeedRule) -> KMeansCfg {
         learn: true,
         emit_distances: false,
         emit_inertia: false,
+        max_state_bytes: None,
     }
 }
 

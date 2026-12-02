@@ -958,6 +958,28 @@ impl OnlineModel for Krls {
         self.over.map(|bytes| (bytes, self.cfg.cap()))
     }
 
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+    }
+
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg
+            .window_clock
+            .is_some()
+            .then(|| (self.bytes(), self.cfg.cap()))
+    }
+
+    fn state_row_bytes(&self) -> Option<u64> {
+        match &self.mode {
+            Mode::Window(w) if self.cfg.window_clock.is_some() => Some(
+                self.cfg
+                    .window_bytes(w.len() + 1)
+                    .saturating_sub(self.cfg.window_bytes(w.len())),
+            ),
+            _ => None,
+        }
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         match self.weight_at_handed() {

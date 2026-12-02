@@ -2994,12 +2994,15 @@ impl Spec {
                                  Raise feature_ks_window_rows or lower feature_ks_recent_rows."
                             ));
                         }
-                        let cap = self
-                            .max_state_bytes
-                            .unwrap_or(rheon_core::FEATURE_KS_MAX_STATE_BYTES);
-                        let bytes = rheon_core::feature_ks_state_bytes(self.k(), w);
+                        let cap = self.state_cap();
+                        // Every instance holds its rings (review 584, X3-2).
+                        let bytes = self.feature_ks_bytes(w);
                         if bytes > cap {
-                            let max_w = cap / (std::mem::size_of::<f64>() as u64 * self.k() as u64);
+                            let instances = self.decays().map_or(1, |d| d.len()) as u64;
+                            let max_w = cap
+                                / (std::mem::size_of::<f64>() as u64
+                                    * (self.k() as u64).max(1)
+                                    * instances);
                             no.refuse(format!(
                                 "spec {name:?}: feature_ks_window_rows ({w}) across {} features holds \
                                  {bytes} bytes per group, above the {cap} byte per-group cap. \
