@@ -31,6 +31,27 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`max_state_bytes` is one cap a group's state is held to, read one way,
+  and a setting of the run** (PLAN 584 CC4, CC9, P5-1): the model, the
+  conformal p and calibration clock rings, the robust SE, the feature KS
+  (at load too), a `hmm` grid's smoothers, ARCH LM and White all read the
+  spec's key; a cap given for a diagnostic no longer reaches an `sgd`,
+  `kalman` or `corrchange` model that refuses it. A load takes the caller's
+  cap: a state past it is refused in the cap's words, one under it goes on.
+  A chunk whose rows would take a clock window, a span's refit or warm-up,
+  or the rows held for their labels past the cap is refused whole, the bank
+  as it was, where it used to stop the bank for good. `kmeans`', `hmm`'s and
+  `bocpd`'s `warm_span` take the key, 256 KiB by default (was 256 MiB);
+  `random_cut_forest` defaults to the larger of 256 KiB and its default
+  forest (was 9 MiB). Every default is derived from the bank's total.
+- **The bank's total, `max_total_bytes`** (PLAN 584 P5-4): 1 GiB by
+  default, said at half and at it; set, a chunk opening groups past it is
+  refused whole. `ModelBank(max_total_bytes=)`, `total_bytes()`, the
+  command line's `max_total_bytes`. Rows held under `embargo` are counted,
+  and said past 256 KiB a group where no cap is given (P4a-8). `bars`
+  holds a loaded state to the caller's caps (P4b-15). Moves: nothing at
+  the defaults.
+
 - **`kalman`'s noise estimate is the model's noise, and a weight is a
   precision at the stream's own scale** (PLAN 584 M1-2, M1-4): `σ²` is the
   EW mean of `e² / (z'P⁻z + 1/w)`, a row counting once, not of `w e²`, which

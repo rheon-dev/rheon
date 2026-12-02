@@ -7485,5 +7485,6 @@ naming the row.
 `shingle_size` consecutive rows into a single `(k · shingle_size)`-dimensional
 point. A session change or a clock gap past `gap_cap` clears the shingle
 buffer, withholding scores with `withheld_reason = "below_warm_rows"` until
-`shingle_size` consecutive rows arrive. `max_state_bytes` defaults to 9 MiB
-(ceiling 64 MiB).
+`shingle_size` consecutive rows arrive. `max_state_bytes` defaults to the
+larger of 256 KiB and the default forest's bytes at the spec's width, so the
+default forest always builds (ceiling 64 MiB).

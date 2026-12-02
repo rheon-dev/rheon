@@ -135,9 +135,10 @@ def kmeans(
         of weight 0 is no row of it, so on a clock of one unit a row it holds
         ``warm_span + 1`` rows: the seeding of ``warm_rows = warm_span + 1``,
         to the bit. The data decides how many rows that is, so they are held
-        to 256 MiB as they come: past half of it a warning, once a group,
-        and the row that would pass it stops the run with an error naming the
-        group and the bytes. Refused beside ``warm_rows``.
+        to ``max_state_bytes`` (256 KiB where not given) as they come: past
+        half of it a warning, once a group, and a chunk whose rows would
+        pass it is refused whole, naming the group and the bytes. Refused
+        beside ``warm_rows``.
     ``update_every``, ``split_merge_every``
         The same two cadences on the clock: the centers move, or the
         split-merge check runs, every this long, as well as every

@@ -117,8 +117,8 @@ def hmm(
         emitted). ``max_state_bytes`` caps a group's smoother bytes
         (default 262,144, ceiling 64 MiB), which are ``8 * k * (2 * lag +
         2) + 16 * lag``, and ``8 * k**2 * lag`` more under ``tvtp_coef``,
-        whose ring keeps each row's matrix. It is refused without
-        ``smooth_lag``: a ``warm_span``'s rows are held to their own 256 MiB.
+        whose ring keeps each row's matrix. It caps a ``warm_span``'s rows
+        as well: one cap for every part of a group's state.
     ``transition_prior``, ``transition``
         The Dirichlet pseudo-count per cell (default 1, finite and at least
         0), and an ``n_components x n_components`` matrix whose rows are
@@ -168,10 +168,10 @@ def hmm(
         of weight 0 is no row of it, so on a clock of one unit a row it holds
         ``warm_span + 1`` rows: the seeding of ``warm_rows = warm_span + 1``,
         to the bit. The data decides how many rows that is, so they are held
-        to 256 MiB as they come: past half of it a warning, once a group,
-        and the row that would pass it stops the run with an error naming the
-        group and the bytes. Refused beside ``warm_rows`` and beside given
-        states.
+        to ``max_state_bytes`` (256 KiB where not given) as they come: past
+        half of it a warning, once a group, and a chunk whose rows would
+        pass it is refused whole, naming the group and the bytes. Refused
+        beside ``warm_rows`` and beside given states.
     ``prior_rows``
         How many rows of weight the prior each state's covariance forgets
         toward is worth, under ``covariance_type`` ``"full"``, ``"diag"`` or
