@@ -3402,7 +3402,7 @@ statistic is `(n - 1) ln(((l + m)/2)^2 / (l m))` at Kish's effective size
 `n`, and the test passes above 9.21, the chi-squared 99th percentile with
 two degrees of freedom, times `1 + κ`. The statistic is chi-squared for
 normal rows and `1 + κ` times one for an elliptical law of kurtosis
-parameter `κ` (Muirhead and Waternaux 1980), so `κ` is read from the rows:
+parameter `κ` (Muirhead and Waternaux 1980). So `κ` is read from the rows:
 the kept directions' pooled fourth moment, `Σ m4 / (3 Σ l²)`, never below
 the normal's. At a tie, multivariate t(5) rows passed the unscaled test on
 13 to 15% of 4,000 draws, and pass the scaled one on about 1%. No count of

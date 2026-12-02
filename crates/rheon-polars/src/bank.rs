@@ -1729,13 +1729,12 @@ fn reserve_refits(
     notices: &mut Vec<String>,
 ) {
     let need = stream.refit_reservation() as f64;
-    if need == 0.0 {
-        refit_off_by_default(spec, noticed, notices);
-        return;
-    }
     let Some(budget) = spec.model.refit_budget_mib() else {
         return;
     };
+    if need == 0.0 {
+        return;
+    }
     let bytes = budget * 1024.0 * 1024.0;
     if *reserved + need <= bytes {
         *reserved += need;
@@ -3762,6 +3761,13 @@ impl Bank {
                         let mut stream =
                             Stream::new_for(spec, crate::stream::draw_group_hash(spec, &key))
                                 .map_err(|e| polars_err!(ComputeError: "{}", e))?;
+                        if stream.refit_reservation() == 0 {
+                            refit_off_by_default(
+                                spec,
+                                &mut self.refit_noticed[si],
+                                &mut self.notices,
+                            );
+                        }
                         if !self.derived[si].returns_reservations {
                             reserve_refits(
                                 spec,
