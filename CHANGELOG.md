@@ -50,6 +50,21 @@ model that only the new build has is listed as an addition and passes.
   bar's carry, NaN-propagating extrema, signed zeros, sums past 2^1020);
   cross_std where V1² <= V2.
 
+- **A window over null rows keeps its values' proportions** (PLAN 584
+  B4b, WIN-8). A row with no value of an operator moves no anchor of its
+  sums (each operator of a kernel with no window keeps its own), and a
+  mean, variance or standard deviation is read where its sums are anchored:
+  after 1,074 half-lives of null rows the mean of 42 and 50 read 33 then
+  null, and a `"left"` window 540 half-lives past its values a null
+  variance; both now read the definition (46, 32). On streams with null
+  runs every build sits as near the 80-digit definition (median 0.09 ulps
+  of the largest value, worst 13.6 against 13.8). Moves by at most 3.6e-15
+  absolute on ordinary streams (O(1) values; more ulps only beside 0);
+  none with no decay. A capped rolling window refuses a row before it is
+  taken. STL components of one call share one fit (two: 1.8 to 0.9 ms a
+  row). Moves: `*.pred_*`, `*.resid_*`, `*.coef` of a model whose target
+  is a decayed window formula over null rows or under `"left"`/`"none"`.
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
