@@ -410,8 +410,10 @@ impl StreamPca {
                 l2 += l * l;
             }
         }
+        // Infinite where the fourth moments sum past the largest double: no
+        // gap passes then.
         let r = m4 / (3.0 * l2);
-        if r.is_finite() && r > 1.0 { r } else { 1.0 }
+        if r > 1.0 { r } else { 1.0 }
     }
 
     /// Whether the method's own rate has found component `j` against its
@@ -482,7 +484,10 @@ impl StreamPca {
         for (j, f) in self.fourth.iter_mut().enumerate() {
             let p = dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d);
             let p2 = p * p;
-            *f = a * *f + ab * (p2 * p2);
+            // A deviation past `1e77` overflows its fourth power: held at
+            // the largest double, a tail as heavy as one can be written,
+            // which withholds the gate rather than reading as normal rows.
+            *f = (a * *f + ab * (p2 * p2)).min(f64::MAX);
         }
         let mut old = std::mem::take(&mut self.scratch.old);
         old.clear();
