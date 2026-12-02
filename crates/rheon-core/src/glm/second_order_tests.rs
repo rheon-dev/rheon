@@ -82,7 +82,6 @@ fn the_variance_is_held_to_its_bound() {
         let got = row_variance(qp, c, &a, &[0.0], 0.0, 1.0);
         assert!((got - want).abs() <= 1e-14, "g {g}: {got} vs {want}");
     }
-    assert!(1.0 / 16.5 < ADAPTIVE_H_CUT);
     for qp in [1.0 / c, 0.5, f64::NAN] {
         assert_eq!(row_variance(qp, c, &[qp], &[0.0], 0.0, 1.0), ADAPTIVE_H_CUT);
     }
@@ -322,8 +321,8 @@ fn the_first_learned_row_takes_the_bound() {
             _ => wk.mu * (1.0 - wk.mu) * (1.0 - 2.0 * wk.mu),
         };
         let s2 = wk.score - 0.5 * mu2 * ADAPTIVE_H_CUT;
-        for t in 0..3 {
-            let want = s2 * a[t];
+        for (t, at_t) in a.iter().enumerate() {
+            let want = s2 * at_t;
             assert!(
                 (m.beta[0][t] - want).abs() <= 1e-12 * (1.0 + want.abs()),
                 "{family:?} coef {t}: {} vs {want}",

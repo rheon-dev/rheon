@@ -1919,7 +1919,8 @@ struct SecondOrder {
 /// its limit as `q` grows.
 fn row_variance(qp: f64, c: f64, a_after: &[f64], pen: &[f64], p0: f64, rho: f64) -> f64 {
     let denom = 1.0 - c * qp;
-    if !(denom > 0.0) {
+    // Not above 0, a NaN included.
+    if denom.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return ADAPTIVE_H_CUT;
     }
     let held: f64 = a_after
