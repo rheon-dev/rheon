@@ -804,3 +804,16 @@ def test_default_bin_warm_rows_scales_with_bins_and_cap():
     out = rp.ModelBank([s4]).fit_predict(df)["d"].struct.unnest()
     assert out["mi_x_y"][249] is None
     assert out["mi_x_y"][250] is not None
+
+
+def test_target_bin_edges_name_a_target_given_as_a_window_expression():
+    """Review 584, P7-14: a target written as a window expression is named
+    by its output name, as a formula target is read, so its edges are
+    found by that name (and the list form counts it)."""
+    fwd = rp.ops.ewm_mean("y", half_life=5.0, window_size=10.0, reverse=True).alias("y_ahead")
+    edges = [-1.0, 0.0, 1.0]
+    by_name = rp.spec.dependence(
+        "dep", targets=[fwd], features=["x"], target_bin_edges={"y_ahead": edges}
+    )
+    by_list = rp.spec.dependence("dep", targets=[fwd], features=["x"], target_bin_edges=[edges])
+    assert by_name["model"] == by_list["model"]

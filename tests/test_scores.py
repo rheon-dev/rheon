@@ -906,3 +906,63 @@ def test_zero_weight_rows_excluded_from_interval_metrics_and_pinball_min_samples
         weighed_fn=_eval._weighed,
     )
     assert q1["pinball_q0.5"][0] is not None and q1["d2_pinball_q0.5"][0] is None
+
+
+def test_interval_metrics_reads_each_target_by_the_index_not_its_name():
+    """Review 584, P7-1: a target whose name begins ``c``, a character and an
+    underscore (``close_px``) read as a level ``lose`` of a slot ``px`` to
+    the multi-level pattern: with the spec dict it was dropped or scored
+    against another target's values. With the spec dict the fields are
+    paired by ``output_index``; by name, a field both readings fit is
+    refused, asking for the spec dict."""
+    rng = np.random.default_rng(58)
+    n = 400
+    x = rng.normal(size=n)
+    df = pl.DataFrame(
+        {
+            "x": x,
+            "close_px": 2.0 * x + 0.3 * rng.normal(size=n),
+            "px": -x + 0.3 * rng.normal(size=n),
+            "c_ret": x + 0.3 * rng.normal(size=n),
+        }
+    )
+    for targets in (["close_px"], ["close_px", "px"], ["c_ret", "px"]):
+        spec = rp.spec.ewridge(
+            "m", targets=targets, features=["x"], half_life=100.0, conformal=0.9
+        )
+        out = pl.concat([df, rp.ModelBank([spec]).fit_predict(df)], how="horizontal")
+        got = rp.eval.interval_metrics(out, spec)
+        assert sorted(got["target"].to_list()) == sorted(targets), (targets, got)
+        for t in targets:
+            row = got.filter(pl.col("target") == t).row(0, named=True)
+            assert row["slot"] == f"pred_{t}", row
+            assert 0.8 < row["coverage"] < 0.97, row
+        if targets == ["close_px", "px"]:
+            with pytest.raises(ValueError, match="Pass the spec dict as spec"):
+                rp.eval.interval_metrics(out, "m", coverage=0.9)
+
+
+def test_metrics_quantiles_keep_each_keys_dtype():
+    """Review 584, P7-3: ``metrics(quantiles=...)`` rebuilt the keys from
+    Python objects and joined on them, so a Categorical or Enum key, or a
+    nanosecond clock, raised a SchemaError, and a null key read a null
+    pinball. Each key keeps its dtype, and a null key is joined as a key."""
+    rng = np.random.default_rng(3)
+    n = 300
+    x = rng.normal(size=n)
+    g = ["a" if i % 3 else None for i in range(n)]
+    df = pl.DataFrame({"x": x, "y": 2.0 * x + 0.5 * rng.normal(size=n), "g": g})
+    spec = rp.spec.ewridge("m", targets=["y"], features=["x"], half_life=50.0)
+    out = pl.concat([df, rp.ModelBank([spec]).fit_predict(df)], how="horizontal")
+    for dtype in (pl.String, pl.Categorical, pl.Enum(["a"])):
+        frame = out.with_columns(pl.col("g").cast(dtype))
+        got = rp.eval.metrics(frame, spec, group="g", quantiles=[0.5])
+        assert got.schema["g"] == frame.schema["g"], dtype
+        assert got["pinball_q0.5"].null_count() == 0, (dtype, got)
+    ts = pl.datetime_range(
+        pl.datetime(2024, 1, 1), pl.datetime(2024, 1, 1, 4, 59), "1m", time_unit="ns", eager=True
+    )
+    timed = out.with_columns(t=ts)
+    got = rp.eval.window_metrics(timed, spec, clock="t", every="1h", quantiles=[0.5])
+    assert got.schema["window_start"] == pl.Datetime("ns")
+    assert got["pinball_q0.5"].null_count() == 0, got

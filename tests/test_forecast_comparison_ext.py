@@ -402,3 +402,64 @@ def test_giacomini_white_kish_effective_df_nw_and_min_samples():
         long_df, a="a", b="b", lags=2, instrument_lags=4, min_samples=1
     )
     assert gw_long["n"][0] == 21 and gw_long["gw"][0] is not None
+
+
+def test_giacomini_white_lags_its_instruments_by_the_horizon():
+    """Review 584, P7-2: under a target that looks ``h`` rows ahead the newest
+    differential known at a row is ``d_{t-h}``; lagged from 1 the default
+    instrument rejected an exact null on every stream at ``h = 5``. With
+    ``horizon=h`` the test holds its level (two sides: ``h = 1`` and 5)."""
+    rng = np.random.default_rng(584)
+    n, streams, delta = 600, 120, 0.3
+
+    def reject_rate(h: int, horizon: int, lags: int) -> float:
+        hits = 0
+        for _ in range(streams):
+            e = rng.standard_normal(n + h)
+            y = np.convolve(e, np.ones(h), mode="valid")[1 : n + 1]
+            df = pl.DataFrame(
+                {
+                    "y": y,
+                    "a": pl.DataFrame({"resid_y": y - delta}).to_struct("a"),
+                    "b": pl.DataFrame({"resid_y": y + delta}).to_struct("b"),
+                }
+            )
+            res = rp.eval.giacomini_white(df, a="a", b="b", lags=lags, horizon=horizon)
+            hits += int(res["p_value"][0] < 0.05)
+        return hits / streams
+
+    assert reject_rate(1, 1, 0) < 0.15
+    assert reject_rate(5, 1, 4) > 0.8
+    assert reject_rate(5, 5, 4) < 0.2
+    with pytest.raises(ValueError, match="horizon must be at least 1"):
+        rp.eval.giacomini_white(
+            pl.DataFrame(
+                {
+                    "a": pl.DataFrame({"resid_y": [0.0]}).to_struct("a"),
+                    "b": pl.DataFrame({"resid_y": [0.0]}).to_struct("b"),
+                }
+            ),
+            a="a",
+            b="b",
+            horizon=0,
+        )
+
+
+def test_a_nan_group_key_is_one_key_across_batches():
+    """Review 584, P7-13: a NaN key is one key, as Polars' ``group_by``
+    reads it: ``giacomini_white`` read one state a NaN row, so its rows'
+    statistic stayed null."""
+    rng = np.random.default_rng(13)
+    n = 400
+    d = rng.standard_normal(n)
+    df = pl.DataFrame(
+        {
+            "g": [float("nan")] * n,
+            "a": pl.DataFrame({"resid_y": d}).to_struct("a"),
+            "b": pl.DataFrame({"resid_y": d + 0.1 * rng.standard_normal(n)}).to_struct("b"),
+        }
+    )
+    res = rp.eval.giacomini_white(df, a="a", b="b", group="g", half_life=50.0)
+    assert res["giacomini_white"].struct.field("gw_y").drop_nulls().len() > 0
+    summary = rp.eval.giacomini_white(df.lazy(), a="a", b="b", group="g")
+    assert summary.height == 1, summary
