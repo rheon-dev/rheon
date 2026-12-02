@@ -1843,7 +1843,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 333] = [
+    const FORMS: [(&str, &[&str]); 334] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -1952,7 +1952,6 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("deco_linear", &["model", "Deco", "ratio", "lin_den"]),
         ("deco_linear", &["model", "Deco", "ratio", "lin_den_b"]),
         ("deco_warming", &["model", "Deco", "ratio", "w2_share"]),
-        ("deco_bounded", &["model", "Deco", "cfg", "level"]),
         ("deco_bounded", &["model", "Deco", "ratio", "u_bar"]),
         ("deco_bounded", &["model", "Deco", "ratio", "lin_u"]),
         // Schema 72 (task 554, parts 4 and 5): `ewm_moments`' summaries over
@@ -2517,6 +2516,15 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "dependence_warming",
             &["model", "Dependence", "mi_hold", "xs"],
+        ),
+        // A margin pending beside the tables (PLAN 584 M14-3).
+        (
+            "dependence_pending",
+            &["model", "Dependence", "mi_hold", "xs"],
+        ),
+        (
+            "dependence_pending",
+            &["model", "Dependence", "mi_tables", "weights"],
         ),
         (
             "dependence_window_rows",

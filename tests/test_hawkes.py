@@ -705,3 +705,35 @@ def test_a_temporal_clock_takes_durations(quarter):
         assert a["intensity_n0"].drop_nulls().len() > 200
         terms = bank_t.coef()["term"].to_list()
         assert "alpha_n1_h500ms" in terms and "alpha_n0_h2s" in terms, terms
+
+
+def test_the_noise_gate_holds_a_node_until_its_events_outnumber_its_parameters():
+    """PLAN 584 M16-8: a node's intensity is withheld while ``sqrt(1 + p /
+    n)`` is at or above ``max_error_inflation`` (``sqrt(2)`` by default):
+    ``p = 1 + D U`` its parameters, ``n = (Σ m)² / Σ m²`` its events' count
+    (no decay: Kish's size at their marks), so at unit marks until its
+    events are more than its parameters, the reason
+    ``above_max_error_inflation``. ``max_error_inflation=inf`` reads from
+    the system's first solve, as before."""
+    rng = np.random.default_rng(16)
+    n = 120
+    t = np.cumsum(rng.exponential(0.7, n))
+    ev = (rng.uniform(size=n) < 0.3).astype(float)
+    df = pl.DataFrame({"t": t, "n0": ev})
+    spec = _spec(1, targets=["n0"], kernel_decays=[2.0], half_life=INF)
+    gated = rp.ModelBank([spec]).fit_predict(df).unnest("h")
+    free_spec = _spec(
+        1, targets=["n0"], kernel_decays=[2.0], half_life=INF, max_error_inflation=INF
+    )
+    off = rp.ModelBank([free_spec]).fit_predict(df).unnest("h")
+    # Events before each row (the row's own are not in its fit); p = 2.
+    before = np.r_[0.0, np.cumsum(ev)[:-1]]
+    for row in range(n):
+        got, free = gated["intensity_n0"][row], off["intensity_n0"][row]
+        if free is None:
+            assert got is None, row
+        elif before[row] <= 2:
+            assert got is None, (row, before[row])
+            assert gated["withheld_reason"][row] == "above_max_error_inflation", row
+        else:
+            assert got == free, row

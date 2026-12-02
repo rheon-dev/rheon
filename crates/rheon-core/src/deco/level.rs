@@ -51,10 +51,7 @@ pub(super) fn mean_u(rho: f64, n: f64) -> (f64, f64) {
     let kappa = (1.0 + (n - 1.0) * rho) / (1.0 - rho);
     let (s, ds) = share(kappa.max(0.0), n);
     let dkappa = n / ((1.0 - rho) * (1.0 - rho));
-    (
-        (n * s - 1.0) / (n - 1.0),
-        n / (n - 1.0) * ds * dkappa,
-    )
+    ((n * s - 1.0) / (n - 1.0), n / (n - 1.0) * ds * dkappa)
 }
 
 /// `g_n⁻¹(ū)`: the equicorrelation whose expected `u` is `ū`, for `n ≥ 2`
@@ -126,7 +123,10 @@ mod tests {
                 }
                 let want = (n * (a / w) - 1.0) / (n - 1.0);
                 let got = mean_u(rho, n).0;
-                assert!((got - want).abs() < 1e-9, "n {n} rho {rho}: {got} vs {want}");
+                assert!(
+                    (got - want).abs() < 1e-9,
+                    "n {n} rho {rho}: {got} vs {want}"
+                );
                 // And the inverse returns the level.
                 let back = level_of(got, n);
                 assert!((back - rho).abs() < 1e-11, "n {n} rho {rho}: {back}");

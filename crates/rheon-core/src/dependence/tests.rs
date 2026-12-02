@@ -1394,7 +1394,10 @@ fn a_late_target_is_frozen_on_its_own_values() {
         // Slots target-outer: (target 0, MI), (target 1, MI).
         let (mi0, mi1) = (out.pred[0], out.pred[1]);
         if i > need {
-            assert!(mi0.is_finite(), "row {i}: the first target reads from its warm-up");
+            assert!(
+                mi0.is_finite(),
+                "row {i}: the first target reads from its warm-up"
+            );
         }
         let held1 = y1s.iter().filter(|v: &&f64| v.is_finite()).count();
         if held1 < need {

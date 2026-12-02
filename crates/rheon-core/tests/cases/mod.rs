@@ -5198,6 +5198,28 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // A target that joins late (PLAN 584 M14-3): the tables built for
+        // the margins ready at the warm-up's end, the rows still held for
+        // the pending one.
+        case!(
+            "dependence_pending",
+            "Dependence",
+            Dependence,
+            Dependence::new(DependenceCfg {
+                n_features: K,
+                n_targets: 2,
+                measures: vec![DependenceMeasure::Mi],
+                decay: decay(),
+                bins: 3,
+                target_bins: 3,
+                bin_warm_rows: Some(8),
+                ..Default::default()
+            })
+            .unwrap(),
+            K,
+            Targets::JoiningFrom(2, 30),
+            20
+        ),
         case!(
             "dependence_warming",
             "Dependence",

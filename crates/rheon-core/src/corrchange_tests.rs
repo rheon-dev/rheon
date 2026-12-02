@@ -4504,7 +4504,13 @@ fn a_moved_scale_ratio_is_read_from_the_quadrant_cusum() {
         let rows: Vec<Vec<f64>> = (0..t)
             .map(|i| {
                 let late = i * 10 >= 3 * t;
-                let rho = if jump && late { 0.8 } else if jump { 0.5 } else { 0.9 };
+                let rho = if jump && late {
+                    0.8
+                } else if jump {
+                    0.5
+                } else {
+                    0.9
+                };
                 let mut r = n.pair(rho);
                 if late {
                     r[0] *= 2.0;
@@ -4532,4 +4538,98 @@ fn a_moved_scale_ratio_is_read_from_the_quadrant_cusum() {
     let size = stable as f64 / reps as f64;
     assert!(size <= 0.09, "stable spans flagged: {size}");
     assert!(moved as f64 / reps as f64 >= 0.25, "power: {moved}");
+}
+
+/// The share of stable spans of `t` rows a monitor flags, over `reps`
+/// spans of `d` equicorrelated Gaussian columns at 0.6, each span read as
+/// the model reads it.
+fn monitor_size(c: &CorrChangeCfg, t: usize, d: usize, reps: usize, seed: u64) -> f64 {
+    let m = CorrChange::new(c.clone()).unwrap();
+    let mut n = Normals::new(seed);
+    let mut flagged = 0usize;
+    for _ in 0..reps {
+        let rows: Vec<Vec<f64>> = (0..t).map(|_| equicorrelated(&mut n, d, 0.6)).collect();
+        let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+        let crit = m.cfg.monitor_crit(t);
+        let mut buf = Vec::new();
+        let mut held = false;
+        let any = (0..d).any(|a| {
+            ((a + 1)..d).any(|b| {
+                let p = m.monitor_pair(&refs, a, b, &mut buf);
+                m.pair_verdict(&refs, a, b, &p, crit, &mut held).is_some()
+            })
+        });
+        flagged += usize::from(any);
+    }
+    flagged as f64 / reps as f64
+}
+
+/// PLAN 584 M15-16 (M15-2, M15-7): the monitor's level, both sides, where
+/// the limit's value did not hold it: at a Bonferroni share of ten pairs
+/// (five features) on spans of 100 rows, where the limit's value flagged
+/// none, and at a configured bandwidth of a quarter and of half the span
+/// of 60 rows (the limit's: 0.4x and 3.9x the level), and of five on a
+/// span of six. Each share of 6,000 stable spans within 0.7x to 1.3x of
+/// 0.05 (Bonferroni over correlated pairs is at or under its level, so its
+/// lower side is wider). The table's own check, 200,000 spans a cell at 7
+/// to 300 rows, is `.claude/coord/584/B2c/size_check.py`.
+#[test]
+#[ignore = "extended: 24,000 simulated spans (about 4 s)"]
+fn the_monitor_holds_its_level_at_a_bonferroni_share_and_a_wide_bandwidth() {
+    let reps = 6000;
+    let five = CorrChangeCfg {
+        span_rows: 100,
+        ..cfg(5, CorrChangeKind::Monitor)
+    };
+    let size = monitor_size(&five, 100, 5, reps, 1);
+    assert!((0.025..=0.065).contains(&size), "ten pairs: {size}");
+    for (t, bw) in [(60, 15), (60, 30), (6, 5)] {
+        // The row form takes spans of 8 rows and more; a clock span reads
+        // the six it holds at the same critical value.
+        let one = CorrChangeCfg {
+            span_rows: t.max(8),
+            bandwidth: Some(bw),
+            alpha_adjust: "none".into(),
+            ..cfg(2, CorrChangeKind::Monitor)
+        };
+        let size = monitor_size(&one, t, 2, reps, 2 + bw as u64);
+        assert!(
+            (0.035..=0.065).contains(&size),
+            "T {t} bandwidth {bw}: {size}"
+        );
+    }
+}
+
+/// PLAN 584 M15-13: a `sequential` history that fails the monitor's test
+/// over its own rows is started again, so a cycle never measures its rows
+/// against a history that straddles a change: a jump inside the first
+/// history is not a baseline, and no monitored row of that cycle is read;
+/// the next history, after the jump, is.
+#[test]
+fn a_history_that_fails_its_own_constancy_test_is_started_again() {
+    let (m_rows, k_rows) = (100, 100);
+    let mut c = seq_cfg(2, m_rows, k_rows, 0.0);
+    c.alpha_adjust = "none".into();
+    let mut m = CorrChange::new(c).unwrap();
+    let mut n = Normals::new(9);
+    let mut first_report = None;
+    for i in 0..400 {
+        // A jump from 0 to 0.9 at row 50, inside the first history.
+        let row = n.pair(if i < 50 { 0.0 } else { 0.9 });
+        let out = m.step(&row, &[], 1.0, 1.0);
+        if out.pred[0].is_finite() && first_report.is_none() {
+            first_report = Some(i);
+        }
+    }
+    // The first history (rows 0..100) fails and is dropped; the second
+    // (100..200) is stable, and its fourth monitored row reports.
+    assert_eq!(first_report, Some(2 * m_rows + 3), "{first_report:?}");
+    // A stable stream's history passes: the first history's monitoring
+    // reports on its fourth row.
+    let mut c = seq_cfg(2, m_rows, k_rows, 0.0);
+    c.alpha_adjust = "none".into();
+    let mut m = CorrChange::new(c).unwrap();
+    let mut n = Normals::new(10);
+    let first = (0..400).find(|_| m.step(&n.pair(0.5), &[], 1.0, 1.0).pred[0].is_finite());
+    assert_eq!(first, Some(m_rows + 3));
 }

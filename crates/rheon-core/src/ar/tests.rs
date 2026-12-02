@@ -1074,9 +1074,7 @@ fn with_spacing_a_lag_is_slots_and_a_hole_is_never_read_past() {
         let yt = (t != 100).then_some(y[t]);
         let out = m.step(&[x[t]], &[yt], d, 1.0);
         held.push(yt);
-        let reads_hole = lags
-            .iter()
-            .any(|&l| t < l || held[t - l].is_none());
+        let reads_hole = lags.iter().any(|&l| t < l || held[t - l].is_none());
         if reads_hole {
             assert!(out.pred[0].is_nan(), "row {t} reads a hole");
         } else if t > 50 {

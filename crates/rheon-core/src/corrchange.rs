@@ -2997,7 +2997,8 @@ impl CorrChange {
             let crit_r = if rank == 0 {
                 crit
             } else {
-                self.cfg.monitor_crit_at(rows.len(), gamma, self.cfg.alpha / (m - rank) as f64)
+                self.cfg
+                    .monitor_crit_at(rows.len(), gamma, self.cfg.alpha / (m - rank) as f64)
             };
             if !(p.stat > crit_r) {
                 break;

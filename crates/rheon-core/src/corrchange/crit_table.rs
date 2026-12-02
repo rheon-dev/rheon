@@ -85,10 +85,7 @@ pub(super) fn monitor_crit(t: usize, gamma: usize, alpha: f64) -> f64 {
     } else {
         (&ROWS[i - 1], &ROWS[i])
     };
-    let (xl, xh) = (
-        1.0 / f64::from(lo.t).sqrt(),
-        1.0 / f64::from(hi.t).sqrt(),
-    );
+    let (xl, xh) = (1.0 / f64::from(lo.t).sqrt(), 1.0 / f64::from(hi.t).sqrt());
     let (yl, yh) = (read(lo), read(hi));
     yl + (yh - yl) * (x - xl) / (xh - xl)
 }

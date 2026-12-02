@@ -744,7 +744,9 @@ impl MiHold {
 
     /// Feature `j`'s held values with their weights.
     pub(crate) fn column_x(&self, j: usize, k: usize) -> Vec<(f64, f64)> {
-        (0..self.rows).map(|r| (self.xs[r * k + j], self.ws[r])).collect()
+        (0..self.rows)
+            .map(|r| (self.xs[r * k + j], self.ws[r]))
+            .collect()
     }
 
     /// Target `t`'s held values with their weights.

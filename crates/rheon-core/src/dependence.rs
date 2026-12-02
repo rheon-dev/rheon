@@ -888,7 +888,13 @@ impl Dependence {
         if let Some(mt) = &self.mi_tables {
             b = b.saturating_add(mt.bytes());
             if let Some(h) = &self.mi_hold {
-                b = b.saturating_add(MiHold::bytes_for(h.rows + 1, k, nt, self.cfg.decays(), clock));
+                b = b.saturating_add(MiHold::bytes_for(
+                    h.rows + 1,
+                    k,
+                    nt,
+                    self.cfg.decays(),
+                    clock,
+                ));
             }
             if let Some(br) = &self.bin_ring {
                 b = b.saturating_add(BinRing::bytes_for(ring_add_len(br.len), k, nt, clock));
@@ -2249,7 +2255,13 @@ impl Dependence {
                 mt.add_binned(&self.mi_scratch.x_bins, &self.mi_scratch.y_bins, weight);
                 if let Some(h) = self.mi_hold.as_mut() {
                     // A margin pending (PLAN 584 M14-3): the row is held too.
-                    h.push(&x[..k], &self.y_buf, weight, self.cfg.decays().then_some(lam), None);
+                    h.push(
+                        &x[..k],
+                        &self.y_buf,
+                        weight,
+                        self.cfg.decays().then_some(lam),
+                        None,
+                    );
                 }
                 if let Some(br) = self.bin_ring.as_mut() {
                     br.push(

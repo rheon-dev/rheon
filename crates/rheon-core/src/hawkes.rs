@@ -924,11 +924,13 @@ impl Hawkes {
         let (n, _, k) = self.cfg.dims();
         let p = 1 + k;
         (0..n)
-            .map(|i| {
-                let (s, q) = (self.b[i * p], self.q[tri(i, i)]);
-                if s > 0.0 && q > 0.0 { s * s / q } else { 0.0 }
-            })
+            .map(|i| Self::kish_of(self.b[i * p], self.q[tri(i, i)]))
             .collect()
+    }
+
+    /// `(Σ w m)² / Σ w m²` from a node's `b_i[0]` and `Q_ii`; 0 with no event.
+    fn kish_of(s: f64, q: f64) -> f64 {
+        if s > 0.0 && q > 0.0 { s * s / q } else { 0.0 }
     }
 
     /// The rows with an event the window holds; 0 without a window.
@@ -1695,7 +1697,9 @@ impl OnlineModel for Hawkes {
         };
         let present = n - absent.iter().filter(|&&a| a).count();
         let p = (1 + present * self.cfg.kernel_decays.len()) as f64;
-        out.extend(self.events_kish().into_iter().map(|ne| {
+        let stride = 1 + n * self.cfg.kernel_decays.len();
+        out.extend((0..n).map(|i| {
+            let ne = Self::kish_of(self.b[i * stride], self.q[tri(i, i)]);
             if ne > 0.0 {
                 (1.0 + p / ne).sqrt()
             } else {

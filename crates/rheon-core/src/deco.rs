@@ -1084,11 +1084,9 @@ impl crate::OnlineModel for Deco {
                 if m.diag.k() != m.cfg.n_features
                     || m.blocks != m.cfg.resolved_blocks()
                     || !m.ratio.has_shape(values, values - k, linear)
-                    || !m.ratio.has_bounded_shape(
-                        k,
-                        linear,
-                        m.cfg.level == DecoLevel::Bounded,
-                    )
+                    || !m
+                        .ratio
+                        .has_bounded_shape(k, linear, m.cfg.level == DecoLevel::Bounded)
                     || m.rho.len() != values
                     || m.rho_w.len() != values
                 {
@@ -3215,9 +3213,15 @@ mod tests {
                 / 5.0
         };
         let (g_ratio, g_bounded) = (rmse(None, DecoLevel::Ratio), rmse(None, DecoLevel::Bounded));
-        assert!(g_ratio < 0.04 && g_bounded < 0.05, "Gaussian: {g_ratio} {g_bounded}");
+        assert!(
+            g_ratio < 0.04 && g_bounded < 0.05,
+            "Gaussian: {g_ratio} {g_bounded}"
+        );
         for df in [4, 3] {
-            let (r, b) = (rmse(Some(df), DecoLevel::Ratio), rmse(Some(df), DecoLevel::Bounded));
+            let (r, b) = (
+                rmse(Some(df), DecoLevel::Ratio),
+                rmse(Some(df), DecoLevel::Bounded),
+            );
             assert!(b < r && b < 0.05, "t{df}: ratio {r}, bounded {b}");
         }
     }
@@ -3255,7 +3259,11 @@ mod tests {
                 };
                 w = w_new;
                 let want = level::level_of(mean, 3.0);
-                assert!((b.rho()[0] - want).abs() < 1e-12, "{} vs {want}", b.rho()[0]);
+                assert!(
+                    (b.rho()[0] - want).abs() < 1e-12,
+                    "{} vs {want}",
+                    b.rho()[0]
+                );
             } else if warm || w > 0.0 {
                 w *= lam;
             }

@@ -491,3 +491,66 @@ def test_the_first_predictions_are_withheld_by_the_noise_gate():
     loose = rp.spec.ar("a", targets=["y"], lags=2, half_life=inf, max_error_inflation=inf)
     out = rp.ModelBank([loose]).fit_predict(df).unnest("a")
     assert out["pred_y"].to_list()[5] is not None
+
+
+def test_select_on_sunspots_is_ar_select_orders_own_example():
+    """PLAN 584 M12-21: a real series, the yearly sunspot numbers that ship
+    with statsmodels and that ``ar_select_order``'s documentation uses.
+    With no decay, ``select`` under each criterion chooses the library's
+    order from lags 1 to 13 on the same rows, and the fit is ``AutoReg``'s
+    at that order."""
+    import statsmodels.api as sm
+
+    y = np.asarray(sm.datasets.sunspots.load_pandas().data["SUNACTIVITY"], dtype=float)
+    df = pl.DataFrame({"y": y})
+    for ic in ("aic", "bic", "hqic"):
+        spec = rp.spec.ar("a", targets=["y"], lags=13, select=ic, half_life=float("inf"))
+        out = _out(spec, df)
+        lib = ar_select_order(y, 13, ic=ic, trend="c")
+        want = max(lib.ar_lags) if lib.ar_lags else 0
+        assert _chosen(out, 13, 0) == want, ic
+        fit = AutoReg(y, lags=want, trend="c", hold_back=13).fit().params
+        assert _rel(_last_coef(out)[: 1 + want], fit) < 1e-8, ic
+
+
+def test_with_spacing_a_lag_is_slots_of_the_clock():
+    """PLAN 584 M12-18: with ``spacing`` a lag counts slots of the clock. On
+    an hourly clock with one null target and one skipped hour, ``lags=[1, 2,
+    24]`` never reads lag 24 from 25 hours back: a row whose lag is a hole
+    predicts nothing, and with no decay the fit is least squares on the rows
+    whose lags are all values at their true slots (``OLS`` on the lag matrix
+    of the series on its hourly grid, holes as NaN, rows with one dropped);
+    without ``spacing`` the rows after the hole splice over it and are
+    learned so (``AutoReg(missing="drop")``)."""
+    import datetime
+
+    n = 1500
+    df = _series(n, 11, phi=(0.5, -0.2))
+    y = df["y"].to_numpy().astype(float)
+    y[400] = np.nan
+    t0 = datetime.datetime(2026, 1, 1)
+    hours = np.arange(n)
+    keep = hours != 900  # the hour the clock skips
+    ts = [t0 + datetime.timedelta(hours=int(h)) for h in hours[keep]]
+    frame = pl.DataFrame({"t": ts, "y": y[keep]})
+    spec = rp.spec.ar(
+        "a",
+        targets=["y"],
+        lags=[1, 2, 24],
+        spacing="1h",
+        half_life=float("inf"),
+        clock="t",
+        gap_cap="10h",
+    )
+    out = _out(spec, frame)
+    grid = y.copy()
+    grid[900] = np.nan
+    lags = np.column_stack([np.r_[np.full(k, np.nan), grid[:-k]] for k in (1, 2, 24)])
+    ok = np.isfinite(grid) & np.all(np.isfinite(lags), axis=1)
+    ok[:24] = False
+    fit = OLS(grid[ok], np.column_stack([np.ones(ok.sum()), lags[ok]])).fit().params
+    assert _rel(_last_coef(out), fit) < 1e-8
+    # The rows that read a hole predict nothing.
+    reads_hole = ~np.all(np.isfinite(lags), axis=1)
+    pred = out["pred_y"].to_numpy()
+    assert np.all(np.isnan(pred[reads_hole[keep] & (hours[keep] > 30)]))
