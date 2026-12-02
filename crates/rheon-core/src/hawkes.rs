@@ -84,8 +84,16 @@
 //! test; and as a node's last event leaves, its sums are set to 0. Every
 //! such report but `min_weight`'s is one the events do not identify
 //! ([`Hawkes::not_identified`]). `coefficients` reads `θ_i` the same way.
-//! The fit is unconstrained: a parameter, and an intensity, can be negative
-//! where the data say so.
+//! The fit is unconstrained: a parameter can be negative where the data
+//! say so (an intensity is reported at or above 0).
+//!
+//! **The noise gate.** A system that solves says the solve kept digits,
+//! not that the events identify the fit to any precision: two events give
+//! one. The stream's noise gate reads each node's `sqrt(1 + p / n_i)`
+//! ([`Hawkes::events_kish`]), `p` the node's parameters and `n_i` the
+//! count of its events, and by default withholds a node's intensity while
+//! that is at or above `sqrt(2)`: while its events are no more than its
+//! parameters.
 //!
 //! **The weight.** A row's weight decides only whether its events are
 //! learned: 0 learns nothing and counts in no clock (hard rule 9: the
@@ -901,6 +909,28 @@ impl Hawkes {
         }
     }
 
+    /// Each node's count of the events its fit rests on: `n_i = (Σ w m)² /
+    /// Σ w m²` over its events, `w` each event's weight in the fit (its
+    /// decay, 1 in a window) and `m` its mark, read from `b_i[0] = Σ w m`
+    /// and `Q_ii = Σ w m²` with no state of its own. Where nothing decays
+    /// (no `half_life`, or a window) it is Kish's effective size of the
+    /// node's events weighted by their marks, exactly: their count at unit
+    /// marks. Under a decay Kish's size has `w² m²` below, which the state
+    /// does not hold; `w m² ≥ w² m²` as `w ≤ 1`, so `n_i` is at most Kish's
+    /// size (half of it on a steady stream of many half-lives) and a gate
+    /// read from it never opens before Kish's would. 0 for a node with no
+    /// event in the observation.
+    pub fn events_kish(&self) -> Vec<f64> {
+        let (n, _, k) = self.cfg.dims();
+        let p = 1 + k;
+        (0..n)
+            .map(|i| {
+                let (s, q) = (self.b[i * p], self.q[tri(i, i)]);
+                if s > 0.0 && q > 0.0 { s * s / q } else { 0.0 }
+            })
+            .collect()
+    }
+
     /// The rows with an event the window holds; 0 without a window.
     pub fn window_rows(&self) -> usize {
         self.window.as_ref().map_or(0, EventWindow::rows)
@@ -1646,6 +1676,33 @@ impl OnlineModel for Hawkes {
         if self.cfg.window_clock.is_some() {
             self.next = Some(stamp);
         }
+    }
+
+    /// Each node's noise-gate statistic, `sqrt(1 + p / n_i)`: `p = 1 + D' U`
+    /// the parameters of the node's fit (its base rate and a kernel for each
+    /// decay of each of the `D'` nodes not struck from the system), over
+    /// `n_i = (Σ w m)² / Σ w m²`, read from the node's `b_i[0]` and `Q_ii`
+    /// as the state stands (see [`Self::events_kish`]). Infinite for a node
+    /// with no event in the observation; NaN where a node's events are all
+    /// at the read's clock, where the fit is not identified and the model's
+    /// own reason stands.
+    fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        let n = self.cfg.n_targets;
+        let Some(absent) = self.excitation(0.0) else {
+            out.resize(n, f64::NAN);
+            return true;
+        };
+        let present = n - absent.iter().filter(|&&a| a).count();
+        let p = (1 + present * self.cfg.kernel_decays.len()) as f64;
+        out.extend(self.events_kish().into_iter().map(|ne| {
+            if ne > 0.0 {
+                (1.0 + p / ne).sqrt()
+            } else {
+                f64::INFINITY
+            }
+        }));
+        true
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {

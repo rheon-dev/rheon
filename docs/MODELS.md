@@ -271,7 +271,7 @@ ready](how-to/decide-when-a-model-is-ready.md) shows how to choose one.
 |---|---|---|---|
 | `min_weight` | by model, as the table of defaults gives | `weight_sum` is below it | the weight behind the state |
 | `min_settled_frac` | `0`, off | the model has come less than this fraction of the way toward its steady state under decay | `settled_frac = 1 − 2^(−T / half_life)`, with `T` the decay time the model has seen: `0.5` at one half-life, `0.75` at two, whatever the row rate |
-| `max_error_inflation` | `sqrt(2)` on `ewridge`; off on `rls`, `kalman` and `lasso` | estimation error would inflate the prediction's error over the noise floor by more than this factor | `error_inflation = sqrt(1 + edf / n_kish)`: the effective degrees of freedom the fit used, over Kish's effective sample size behind it |
+| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman` and `lasso` | estimation error would inflate the prediction's error over the noise floor by more than this factor | `error_inflation = sqrt(1 + edf / n_kish)`: the effective degrees of freedom the fit used, over Kish's effective sample size behind it |
 
 **`weight_sum` means the same in every model, so one `min_weight` means
 the same for every spec in a bank.** It is the *weight behind the state*

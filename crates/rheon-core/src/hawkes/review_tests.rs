@@ -221,3 +221,85 @@ fn a_scored_row_reads_the_window_at_its_own_stamp() {
     // The read ahead from the last stamp parts from the step at some edge.
     assert!(mismatched > 0, "no row sat on an edge");
 }
+
+/// PLAN 584 M16-8: the noise gate's statistic is `sqrt(1 + p / n)` per
+/// node, `p` the node's parameters and `n` its events' count, read from
+/// `b_i[0]` and `Q_ii`. Two nodes, one decay, unit marks, nothing decays:
+/// `n` is each node's count of events, exactly, and `p = 1 + 2`. Before
+/// the second node's first event it is struck (`p = 1 + 1` for the node
+/// that fired) and its own statistic is infinite: no event, no rate.
+#[test]
+fn the_noise_gate_reads_each_nodes_parameters_over_its_events() {
+    let mut m = Hawkes::new(cfg(2, &[1.5])).unwrap();
+    let mut out = Vec::new();
+    assert!(m.error_inflation_into(&mut out));
+    assert!(out.iter().all(|v| v.is_infinite()), "{out:?}");
+    let rows = [
+        (Some(1.0), None),
+        (Some(1.0), None),
+        (None, None),
+        (Some(1.0), Some(1.0)),
+        (None, Some(1.0)),
+        (Some(1.0), None),
+    ];
+    let mut counts = [0.0f64; 2];
+    for (y0, y1) in rows {
+        m.step(&[], &[y0, y1], 0.5, 1.0);
+        let before = counts;
+        counts[0] += f64::from(u8::from(y0.is_some()));
+        counts[1] += f64::from(u8::from(y1.is_some()));
+        assert_eq!(m.events_kish(), counts.to_vec());
+        assert!(m.error_inflation_into(&mut out));
+        // A node's first event, with no clock since: the fit is not
+        // identified, the model's own reason, which the gate leaves.
+        if before.iter().zip(counts).any(|(&b, c)| b == 0.0 && c > 0.0) {
+            assert!(out.iter().all(|v| v.is_nan()), "{out:?}");
+            continue;
+        }
+        let present = counts.iter().filter(|&&c| c > 0.0).count();
+        let p = (1 + present) as f64;
+        for (v, c) in out.iter().zip(counts) {
+            if c > 0.0 {
+                assert_eq!(*v, (1.0 + p / c).sqrt());
+            } else {
+                assert!(v.is_infinite());
+            }
+        }
+    }
+}
+
+/// With marks and a decay, `n = (Σ w m)² / Σ w m²`, which is at most Kish's
+/// size of the mark-weighted events `(Σ w m)² / Σ w² m²`: the gate never
+/// opens before Kish's would. Each written out from the events.
+#[test]
+fn the_noise_gates_count_is_at_most_kishs_size_under_a_decay() {
+    let mut c = cfg(1, &[2.0]);
+    c.decay = Decay::Halflife(3.0);
+    let gamma = std::f64::consts::LN_2 / 3.0;
+    let mut m = Hawkes::new(c).unwrap();
+    let rows = [
+        (0.0, 1.0),
+        (0.7, 3.0),
+        (1.1, 0.0),
+        (0.4, 0.5),
+        (2.5, 2.0),
+        (0.3, 1.0),
+    ];
+    let mut t = 0.0;
+    let mut events: Vec<(f64, f64)> = Vec::new();
+    for (d, mark) in rows {
+        t += d;
+        m.step(&[], &[Some(mark)], d, 1.0);
+        if mark > 0.0 {
+            events.push((t, mark));
+        }
+        let w = |s: f64| (-gamma * (t - s)).exp();
+        let s1: f64 = events.iter().map(|&(s, mk)| w(s) * mk).sum();
+        let s_wm2: f64 = events.iter().map(|&(s, mk)| w(s) * mk * mk).sum();
+        let s_w2m2: f64 = events.iter().map(|&(s, mk)| (w(s) * mk).powi(2)).sum();
+        let n = m.events_kish()[0];
+        let want = s1 * s1 / s_wm2;
+        assert!((n - want).abs() <= 1e-12 * want, "{n} vs {want}");
+        assert!(n <= s1 * s1 / s_w2m2 * (1.0 + 1e-12));
+    }
+}

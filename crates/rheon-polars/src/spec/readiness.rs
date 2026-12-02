@@ -65,7 +65,10 @@ impl Spec {
             ModelKind::Rls { .. }
             | ModelKind::Lasso { .. }
             | ModelKind::Ar { .. }
-            | ModelKind::VectorAr(_) => true,
+            | ModelKind::VectorAr(_)
+            // `hawkes`: its parameters a node over the count of the node's
+            // events (`rheon_core::Hawkes::events_kish`).
+            | ModelKind::Hawkes { .. } => true,
             ModelKind::Kalman { .. } => self.kalman_is_gaussian_identity(),
             _ => false,
         }

@@ -3412,9 +3412,10 @@ impl Spec {
             ModelKind::Bocpd { .. } => 1.0,
             // Nothing is gated: `audit` reports nothing per row.
             ModelKind::Audit { .. } => 0.0,
-            // The fit is read where its system is definite and well posed,
-            // which is the gate: no row count says when the events have
-            // told its terms apart.
+            // The fit is read where its system is definite and well posed
+            // and its events are as many as its parameters (the noise
+            // gate): no row count says when the events have told its terms
+            // apart.
             ModelKind::Hawkes { .. } => 0.0,
             // The start is the gate: nothing is reported before it is fitted.
             ModelKind::Garch { .. } | ModelKind::Dcc { .. } => 0.0,
@@ -3515,7 +3516,9 @@ impl Spec {
     pub fn max_error_inflation_or_default(&self) -> f64 {
         let default = match self.model {
             ModelKind::EwRidge { .. } if !self.ewridge_has_bounds() => 2f64.sqrt(),
-            ModelKind::Ar { .. } | ModelKind::VectorAr(_) => 2f64.sqrt(),
+            // `hawkes` likewise: its fit is a least-squares solve, and the
+            // events it rests on, against its parameters, are the gate.
+            ModelKind::Ar { .. } | ModelKind::VectorAr(_) | ModelKind::Hawkes { .. } => 2f64.sqrt(),
             _ => f64::INFINITY,
         };
         self.max_error_inflation.map_or(default, |v| v.0)
@@ -4450,9 +4453,8 @@ impl Spec {
             if !self.has_error_inflation() && (!self.ewridge_has_bounds() || r.is_finite()) {
                 no.refuse(format!(
                     "spec {name:?}: max_error_inflation needs a model that tracks how uncertain \
-                     each prediction is, as ewridge, rls, kalman, lasso, ar and vector_ar do, \
-                     but {} does not: \
-                     {}. Leave out max_error_inflation, and use min_weight to withhold the first \
+                     each prediction is, as ewridge, rls, kalman, lasso, ar, vector_ar and \
+                     hawkes do, but {} does not: {}. Leave out max_error_inflation, and use min_weight to withhold the first \
                      predictions.",
                     self.model.kind_name(),
                     self.no_noise_statistic()
