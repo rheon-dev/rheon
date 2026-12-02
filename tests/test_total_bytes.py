@@ -15,7 +15,7 @@ from __future__ import annotations
 import polars as pl
 import pytest
 
-import rheon as rp
+from rheon import polars as rp
 
 _REFUSAL = (pl.exceptions.ComputeError, ValueError)
 
