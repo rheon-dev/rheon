@@ -156,50 +156,41 @@ fn basis_to(k: u32, m: u32, phi: f64, y: &mut Vec<f64>) {
     }
 }
 
-/// Entry `i` of a Fourier vector `(1, cos, sin, cos 2, sin 2, …)`: its
-/// harmonic and whether it is a sine.
-fn term(i: usize) -> (i64, bool) {
-    if i == 0 {
-        (0, false)
-    } else {
-        (
-            i64::try_from(i.div_ceil(2)).unwrap_or(i64::MAX),
-            i.is_multiple_of(2),
-        )
-    }
-}
-
-/// Where harmonic `h` (any sign) of kind `sin` sits in a Fourier vector,
-/// and the sign it carries there: `cos(−h) = cos h`, `sin(−h) = −sin h`;
-/// `sin 0` is 0, a coefficient of 0.
-fn index(h: i64, sin: bool) -> (usize, f64) {
-    let m = usize::try_from(h.unsigned_abs()).unwrap_or(usize::MAX);
-    match (m, sin) {
-        (0, false) => (0, 1.0),
-        (0, true) => (0, 0.0),
-        (m, false) => (2 * m - 1, 1.0),
-        (m, true) => (2 * m, if h < 0 { -1.0 } else { 1.0 }),
-    }
+/// Where `cos mθ` sits in a Fourier vector `(1, cos, sin, cos 2, sin 2, …)`.
+#[inline]
+fn cos_at(m: usize) -> usize {
+    if m == 0 { 0 } else { 2 * m - 1 }
 }
 
 /// The product of entries `i` and `j` of two Fourier vectors as two
-/// entries of one, `(index, coefficient)`.
+/// entries of one, `(index, coefficient)`: with `a` and `b` their
+/// harmonics, `cos a cos b = (cos(a − b) + cos(a + b)) / 2`, `sin a sin b =
+/// (cos(a − b) − cos(a + b)) / 2`, `sin a cos b = (sin(a + b) + sin(a − b))
+/// / 2`, and `sin(−m) = −sin m`, `sin 0 = 0` (a coefficient of 0).
+#[inline]
 fn pair(i: usize, j: usize) -> [(usize, f64); 2] {
-    let ((a, sa), (b, sb)) = (term(i), term(j));
-    let (d, s) = (a - b, a + b);
-    let ((i1, c1, sin1), (i2, c2, sin2)) = match (sa, sb) {
-        // cos a cos b = (cos(a − b) + cos(a + b)) / 2
-        (false, false) => ((d, 0.5, false), (s, 0.5, false)),
-        // sin a sin b = (cos(a − b) − cos(a + b)) / 2
-        (true, true) => ((d, 0.5, false), (s, -0.5, false)),
-        // sin a cos b = (sin(a + b) + sin(a − b)) / 2
-        (true, false) => ((s, 0.5, true), (d, 0.5, true)),
-        // cos a sin b = (sin(a + b) − sin(a − b)) / 2
-        (false, true) => ((s, 0.5, true), (d, -0.5, true)),
+    let (a, b) = (i.div_ceil(2), j.div_ceil(2));
+    let (sa, sb) = (i > 0 && i % 2 == 0, j > 0 && j % 2 == 0);
+    let (d, flip) = if a >= b {
+        (a - b, false)
+    } else {
+        (b - a, true)
     };
-    let (k1, f1) = index(i1, sin1);
-    let (k2, f2) = index(i2, sin2);
-    [(k1, c1 * f1), (k2, c2 * f2)]
+    let s = a + b;
+    // `sin(a − b)` at `d`, its sign by the order of `a` and `b`.
+    let sin_d = |c: f64| {
+        if d == 0 {
+            (0, 0.0)
+        } else {
+            (2 * d, if flip { -c } else { c })
+        }
+    };
+    match (sa, sb) {
+        (false, false) => [(cos_at(d), 0.5), (cos_at(s), 0.5)],
+        (true, true) => [(cos_at(d), 0.5), (cos_at(s), -0.5)],
+        (true, false) => [(2 * s, 0.5), sin_d(0.5)],
+        (false, true) => [(2 * s, 0.5), sin_d(-0.5)],
+    }
 }
 
 /// The sum `Σ ω f g` of a product of entries `i`, `j`, read from the
@@ -438,12 +429,20 @@ impl Gram {
         let a = Self::gram_of(&self.s, p);
         // The right-hand sides: the moments of `x − c` and `z`, for `β` and
         // `g = G⁻¹ z`.
+        let var = def.stat != ProfileStat::Mean;
         let mut b = self.t[..p].to_vec();
         b.extend_from_slice(z);
+        if var {
+            // `G⁻¹` too, for `c_B`, from the one factorization.
+            for i in 0..p {
+                b.extend((0..p).map(|j| if i == j { 1.0 } else { 0.0 }));
+            }
+        }
         let Some(x) = solve(&a, &b, p) else {
             return f64::NAN;
         };
-        let (beta, g) = x.split_at(p);
+        let (beta, rest) = x.split_at(p);
+        let (g, inv) = rest.split_at(p);
         let dot = |u: &[f64], v: &[f64]| u.iter().zip(v).map(|(u, v)| u * v).sum::<f64>();
         let n_eff = 1.0 / dot(g, z);
         if !(n_eff.is_finite() && n_eff > 0.0) {
@@ -484,7 +483,7 @@ impl Gram {
             })
             .collect();
         let v = dot(g, &q);
-        let c_b = Self::share_b(&a, &g2, g, &self.s, &self.s2, p);
+        let c_b = Self::share_b(inv, &g2, g, &self.s, &self.s2, p);
         if c_b.is_nan() || c_b <= PIVOT {
             return f64::NAN;
         }
@@ -502,16 +501,9 @@ impl Gram {
     /// `c_B(φ) = Σ aᵢ (1 − 2 hᵢ + zᵢᵀ M zᵢ)` (module docs), `g = G⁻¹ z(φ)`:
     /// `Σ aᵢ = 1`, `Σ aᵢ hᵢ = Σ ω² (zᵀg)(zᵀ G⁻¹ z)` and `Σ aᵢ zᵢᵀ M zᵢ =
     /// Σ ω (zᵀg)(zᵀ M z)`, each a product of series read from `s2` or `s`.
-    /// NaN where `G` has no inverse.
-    fn share_b(a: &[f64], g2: &[f64], g: &[f64], s: &[f64], s2: &[f64], p: usize) -> f64 {
-        let mut eye = vec![0.0; p * p];
-        for i in 0..p {
-            eye[i * p + i] = 1.0;
-        }
-        let Some(inv) = solve(a, &eye, p) else {
-            return f64::NAN;
-        };
-        // `M = G⁻¹ G₂ G⁻¹`; `inv` is symmetric, so its columns are its rows.
+    /// `inv` is `G⁻¹`, its columns `p` at a time (symmetric, so its rows).
+    fn share_b(inv: &[f64], g2: &[f64], g: &[f64], s: &[f64], s2: &[f64], p: usize) -> f64 {
+        // `M = G⁻¹ G₂ G⁻¹`.
         let mut t = vec![0.0; p * p];
         for i in 0..p {
             for j in 0..p {
@@ -524,7 +516,7 @@ impl Gram {
                 m[i * p + j] = (0..p).map(|k| t[i * p + k] * inv[k * p + j]).sum();
             }
         }
-        let lev = on_product(s2, g, &quadratic(&inv, p));
+        let lev = on_product(s2, g, &quadratic(inv, p));
         let spread = on_product(s, g, &quadratic(&m, p));
         1.0 - 2.0 * lev + spread
     }

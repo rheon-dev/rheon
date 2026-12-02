@@ -401,7 +401,7 @@ def test_gram_solve_constraints_on_a_feature_subset_is_the_kkt_solve():
     a = np.column_stack([np.ones(len(y)), x])
     kkt = np.zeros((4, 4))
     kkt[:3, :3] = a.T @ a
-    kkt[3, 1:] = r_mat[0]
+    kkt[3, 1:3] = r_mat[0]
     kkt[1:3, 3] = r_mat[0]
     want = np.linalg.solve(kkt, np.concatenate([a.T @ y, rhs]))[:3]
     got = rg.solve(g, ridge=[0.0, 0.0], features=["x0", "x2"], constraints=(r_mat, rhs))
