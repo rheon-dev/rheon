@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 374] = [
+    const FORMS: [(&str, &[&str]); 375] = [
         // PLAN 584 (M11-1, integration): a window's record of its first
         // learned row after each snapshot, whose weight is its prior.
         ("ew_class_window", &["model", "EwClass", "win", "firsts"]),
@@ -908,6 +908,12 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "dependence_window_rows",
             &["model", "Dependence", "held_xi"],
+        ),
+        // The shares the edges were learned at, under a window that learns
+        // them again on a margin's drift (PLAN 584).
+        (
+            "dependence_window_rows",
+            &["model", "Dependence", "mi_tables", "at_learn"],
         ),
         (
             "dependence_window_clock",

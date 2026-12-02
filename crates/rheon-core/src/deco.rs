@@ -388,6 +388,10 @@ pub struct Deco {
     /// The row's working space ([`RowWork`]). Not state.
     #[serde(skip)]
     work: RowWork,
+    /// The bounded level's quadrature nodes at the column counts read
+    /// ([`level::Cache`]). Not state.
+    #[serde(skip)]
+    nodes: level::Cache,
 }
 
 /// A state as it is read: a state of schema 71 or earlier holds `rho_bar`
@@ -445,6 +449,7 @@ impl From<DecoWire> for Deco {
             rho_w,
             ratio,
             work: RowWork::default(),
+            nodes: level::Cache::default(),
         }
     }
 }
@@ -564,8 +569,9 @@ fn ratio_of(num: f64, den: f64, den_b: Option<f64>) -> f64 {
     }
 }
 
-/// Every field as `derive(Debug)` writes it, but the row's working space,
-/// which is no part of the model ([`RowWork`]): a model's `Debug`,
+/// Every field as `derive(Debug)` writes it, but the row's working space
+/// and the level's nodes, which are no part of the model ([`RowWork`],
+/// `level::Cache`): a model's `Debug`,
 /// and a state's, which holds the model, read the same whatever it holds.
 /// The destructuring names every field, so a new one is written here or
 /// left out on purpose.
@@ -579,6 +585,7 @@ impl std::fmt::Debug for Deco {
             rho_w,
             ratio,
             work: _,
+            nodes: _,
         } = self;
         f.debug_struct("Deco")
             .field("cfg", cfg)
@@ -645,6 +652,7 @@ impl Deco {
             rho_w: vec![0.0; m],
             ratio,
             work: RowWork::default(),
+            nodes: level::Cache::default(),
         })
     }
 
@@ -1216,7 +1224,9 @@ impl Deco {
                 r.lin_u[m]
             }
         };
-        self.rho[m] = level::level_of(read, n);
+        // From the last row's level, which is state, so a restored model
+        // takes the same steps (the module docs of `level`).
+        self.rho[m] = level::level_of(read, n, self.rho[m], &mut self.nodes);
     }
 
     /// One value's step: `x` its numerator and denominator, and the second
@@ -3258,7 +3268,7 @@ mod tests {
                     mean + (u - mean) / w_new
                 };
                 w = w_new;
-                let want = level::level_of(mean, 3.0);
+                let want = level::level_of(mean, 3.0, f64::NAN, &mut level::Cache::default());
                 assert!(
                     (b.rho()[0] - want).abs() < 1e-12,
                     "{} vs {want}",
