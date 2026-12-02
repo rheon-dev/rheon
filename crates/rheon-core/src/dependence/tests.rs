@@ -1306,3 +1306,51 @@ fn entropy_mi(cells: &[f64], bx: usize, by: usize) -> f64 {
     }
     (hx + hy - hxy).max(0.0)
 }
+
+/// PLAN 584 M14-9: under a window whose values the model holds (a rank
+/// measure beside MI), the bin edges are learned again from the window on
+/// the ranks' cadence, so a drifting column keeps equal-mass bins of the
+/// sample read. A feature whose level drifts by 40 of its spreads over the
+/// stream, its target a noisy copy: every row's MI is the plug-in MI of the
+/// window's rows at the window's own edges, written out, and it stays well
+/// above 0, where edges learned once from the first rows left the window's
+/// mass in one bin and MI read null or 0.
+#[test]
+fn a_drifting_column_keeps_its_bins_where_the_window_holds_its_values() {
+    let w_rows = 60;
+    let mut m = Dependence::new(DependenceCfg {
+        n_features: 1,
+        n_targets: 1,
+        measures: vec![DependenceMeasure::Mi, DependenceMeasure::Spearman],
+        window_rows: Some(w_rows),
+        bins: 4,
+        target_bins: 4,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut seed = 77u64;
+    let (mut xs, mut ys) = (Vec::new(), Vec::new());
+    let mut checked = 0;
+    for i in 0..600usize {
+        let x = 0.1 * i as f64 + 0.5 * lcg(&mut seed);
+        let y = x + 0.3 * lcg(&mut seed);
+        let out = m.step(&[x], &[Some(y)], 1.0, 1.0);
+        let mi = out.pred[0];
+        if i > 200 {
+            let (wx, wy) = (&xs[i - w_rows..i], &ys[i - w_rows..i]);
+            let ws = vec![1.0; w_rows];
+            let edges = |v: &[f64], b| {
+                let mut vals: Vec<(f64, f64)> = v.iter().map(|&a| (a, 1.0)).collect();
+                crate::edges_from(m.cfg().bin_rule, b, &mut vals)
+            };
+            let (xe, ye) = (edges(wx, 4), edges(wy, 4));
+            let (want, _) = plain_mi_and_mm(wx, wy, &ws, &xe, &ye);
+            assert!((mi - want).abs() < 1e-12, "row {i}: {mi} vs {want}");
+            assert!(mi > 0.3, "row {i}: {mi}");
+            checked += 1;
+        }
+        xs.push(x);
+        ys.push(y);
+    }
+    assert!(checked > 300);
+}

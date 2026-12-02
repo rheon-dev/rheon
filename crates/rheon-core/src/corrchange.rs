@@ -12,7 +12,7 @@
 //! ```text
 //! ξₜ   = x̃ₜỹₜ − (ρ̂/2)(x̃ₜ² + ỹₜ²)
 //! Q    = max_{1≤j≤T} |Σ_{t≤j} ξₜ| / (√T·D̂)
-//! crit = q(1 − α) − 0.5826/√T
+//! crit = the 1 − α quantile of Q's own law at T rows and bandwidth γ
 //! ```
 //!
 //! `x̃`, `ỹ` are the span's rows centred at its means and scaled by its
@@ -32,10 +32,31 @@
 //! the limit `sup|B|` is the law of the sum. The remainder over-rejected:
 //! `ρ̂ⱼ` of a few rows is `±1` at two rows whatever the data, so at `ρ =
 //! 0.9` and `T = 100` a quarter of stable spans flagged, most on their first
-//! rows. The sum has no remainder, so its level holds at every `T` and `ρ`
-//! (0.008 to 0.049 measured, every cell). `crit` is the Kolmogorov
-//! quantile less `GRID_SHIFT/√T`, the shift between a bridge's maximum over
-//! `T` points and its supremum.
+//! rows. The sum has no remainder.
+//!
+//! **The critical value** is the `1 − α` quantile of `Q`'s own law at the
+//! span's `T` rows and bandwidth `γ`, for Gaussian rows (whose law is the
+//! same at every correlation), read from a simulated table
+//! (`corrchange/crit_table.rs`, PLAN 584 M15-2 and M15-7). The limit's
+//! value, the Kolmogorov quantile less `GRID_SHIFT/√T`, read `Q`'s law as
+//! `sup|B|`'s, which it is only as `T` grows with `γ/T → 0`. `D̂` is
+//! estimated under the null from the same rows, so `Q` is bounded (`√T/2`
+//! at bandwidth 1) and its tail thinner: at a Bonferroni share of 45 or
+//! 190 pairs, stable spans of up to 200 rows flagged at `0.00x` to `0.1x`
+//! of their level, and the power went with it. And at a bandwidth that is
+//! a large share of the span, `D̂` is biased toward 0 (Kiefer and
+//! Vogelsang's fixed-`b` limit, whose critical value moves with `γ/T`): at
+//! `γ = T/2` the limit's value flagged 20% of stable 100-row spans, and a
+//! clock span of 4 rows at a bandwidth of 5, 90%. At the table's value the
+//! share of stable Gaussian spans flagged is within 0.9x to 1.1x of the
+//! level at 7 to 300 rows, every bandwidth up to the span's rows and every
+//! level down to `0.05/190`. Two limits are stated: on heavy tails
+//! (multivariate t of 5 degrees) the automatic bandwidth flags 0.5x to 0.7x
+//! of the level and a bandwidth of a quarter of the span or more 1.1x to
+//! 8x at levels of 0.01 and below; on rows with serial dependence the
+//! automatic bandwidth's `⌊ln T⌋` lags miss some of it (an AR(1) of 0.5:
+//! 1.2x to 1.4x of the level, where the limit's value hid it at 0.8x at
+//! 5% and 0.00x below 1%).
 //!
 //! The kernel is WKD's: `D̂₁ = ΣₜΣᵤ k((t−u)/γ_T)VₜVᵤ'` with `k(x) = 1 − |x|`
 //! (their Appendix A.1), so lag `l` is weighted `1 − l/γ` and lag `γ` not at

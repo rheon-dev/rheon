@@ -6295,8 +6295,13 @@ span reports, per pair:
 ```
 ξ_t  = x̃_t ỹ_t − (ρ̂/2)(x̃_t² + ỹ_t²)
 Q    = max_{1≤j≤T} |Σ_{t≤j} ξ_t| / (√T·D̂)
-crit = q(1 − α) − 0.5826/√T                q the Kolmogorov quantile, 1.3581 at 5%
+crit = the 1 − α quantile of Q's own law at T rows and bandwidth L
 ```
+
+`crit` is read from a table of that law simulated for Gaussian rows (the
+same at every correlation): the limit's value, the Kolmogorov quantile less
+`0.5826/√T`, held stable spans to a tenth of a Bonferroni share's level at
+up to 200 rows and flagged 20% of them at a bandwidth of half the span.
 
 The paper's own statistic, `max_j (j/√T)·|ρ̂_j − ρ̂_T| / D̂`, compares the
 correlation of the span's first few rows, `±1` at two rows whatever the data,

@@ -3208,7 +3208,7 @@ mod tests {
     /// 0.030 at 4 degrees, 0.073 against 0.031 at 3).
     #[test]
     fn the_bounded_level_holds_on_heavy_tails_where_the_ratio_does_not() {
-        let mut rmse = |df: Option<u32>, level: DecoLevel| {
+        let rmse = |df: Option<u32>, level: DecoLevel| {
             (0..5)
                 .map(|seed| level_rmse(level, &elliptical(6000, 10, 0.5, df, 700 + seed), 0.5))
                 .sum::<f64>()

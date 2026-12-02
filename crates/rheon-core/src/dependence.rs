@@ -11,8 +11,11 @@
 //!
 //! - **Mutual information (`mi`)**: per pair a joint histogram of weights
 //!   `n_ab` over feature bins `0..b_x` and target bins `0..b_y` (edges fixed
-//!   from `bin_edges`/`target_bin_edges`, or learned once from `bin_warm_rows`
-//!   or `bin_warm_span` via [`crate::edges_from`] and held rows replayed).
+//!   from `bin_edges`/`target_bin_edges`, or learned from `bin_warm_rows`
+//!   or `bin_warm_span` via [`crate::edges_from`] and held rows replayed;
+//!   under a window whose values the model holds for a rank measure, learned
+//!   again from the window on the ranks' cadence and the tables rebuilt,
+//!   [`Dependence::relearn_edges`]).
 //!   Read in nats with `libm::log` at read time only, using the scale-free
 //!   ratio form:
 //!
@@ -1581,7 +1584,66 @@ impl Dependence {
     }
 
     /// Refresh held Spearman and Chatterjee xi values from `val_ring`.
+    /// Under a window whose rows the model holds as values (a rank measure
+    /// beside MI), the learned bin edges again from the window's own values,
+    /// and the tables rebuilt from them (PLAN 584 M14-9): MI does not move
+    /// under a monotone map of either margin, so its natural bins are the
+    /// equal-mass bins of the sample read, and edges learned once from the
+    /// first rows leave a drifting column's mass in one or two bins, MI
+    /// falling toward 0 whatever the dependence. `O(W)` a margin and a pair,
+    /// on the ranks' cadence; nothing is rebuilt where no edge moved. Given
+    /// edges are kept; a window of bins alone (MI without ranks) keeps no
+    /// values to learn from, and its one-bin margins read null.
+    fn relearn_edges(&mut self) {
+        let (Some(vr), Some(mt)) = (&self.val_ring, &self.mi_tables) else {
+            return;
+        };
+        if !self.cfg.windowed() || self.cfg.edges_all_fixed() || vr.len < 2 {
+            return;
+        }
+        let k = self.cfg.n_features;
+        let nt = self.cfg.n_targets;
+        let x_edges: Vec<Vec<f64>> = match &self.cfg.bin_edges {
+            Some(e) => e.clone(),
+            None => (0..k)
+                .map(|j| {
+                    let mut vals: Vec<(f64, f64)> =
+                        (0..vr.len).map(|r| (vr.xs[r * k + j], vr.ws[r])).collect();
+                    crate::edges_from(self.cfg.bin_rule, self.cfg.bins, &mut vals)
+                })
+                .collect(),
+        };
+        let y_edges: Vec<Vec<f64>> = match &self.cfg.target_bin_edges {
+            Some(e) => e.clone(),
+            None => (0..nt)
+                .map(|t| {
+                    let mut vals: Vec<(f64, f64)> =
+                        (0..vr.len).map(|r| (vr.ys[r * nt + t], vr.ws[r])).collect();
+                    crate::edges_from(self.cfg.bin_rule, self.cfg.target_bins, &mut vals)
+                })
+                .collect(),
+        };
+        if x_edges == mt.x_edges && y_edges == mt.y_edges {
+            return;
+        }
+        let mut fresh = MiTables::new(x_edges, y_edges, true);
+        let (mut xb, mut yb) = (Vec::with_capacity(k), Vec::with_capacity(nt));
+        let (mut x_row, mut y_row) = (vec![0.0; k], vec![0.0; nt]);
+        for r in 0..vr.len {
+            for (j, dst) in x_row.iter_mut().enumerate() {
+                *dst = vr.xs[r * k + j];
+            }
+            for (t, dst) in y_row.iter_mut().enumerate() {
+                *dst = vr.ys[r * nt + t];
+            }
+            fresh.bin_row(&x_row, &y_row, &mut xb, &mut yb);
+            fresh.add_binned(&xb, &yb, vr.ws[r]);
+        }
+        self.mi_tables = Some(fresh);
+    }
+
     fn refresh_periodic_ranks(&mut self) {
+        self.relearn_edges();
         let Some(vr) = &self.val_ring else {
             return;
         };

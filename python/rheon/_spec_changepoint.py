@@ -847,18 +847,20 @@ def corrchange(
 
         xi_t = x_t * y_t - (rho_T / 2) * (x_t**2 + y_t**2)
         Q    = max_{1 <= j <= T} |sum_{t <= j} xi_t| / (sqrt(T) * D)
-        crit = q(1 - alpha) - 0.5826 / sqrt(T)
+        crit = the 1 - alpha quantile of Q's own law at T rows and bandwidth L
 
     with ``x_t``, ``y_t`` the span's rows centered at its means and scaled by
     its standard deviations, ``rho_T`` their correlation, and ``D`` the
     Bartlett long-run standard deviation of ``xi`` (*The long-run deviation*
-    in Notes). ``q`` is the Kolmogorov quantile, the law of ``sup|B|`` for a
-    Brownian bridge ``B``. Over the pairs the statistic is the maximum, and
+    in Notes). ``crit`` is read from a table of that law, simulated for
+    Gaussian rows (*The critical value* in Notes). Over the pairs the statistic is the maximum, and
     the level is ``alpha / npairs`` under the default Bonferroni adjustment,
     or ``alpha`` under ``alpha_adjust="none"``. A pair flags where ``Q``
     passes ``crit`` and the same CUSUM of ``d_t = x_t**2 - y_t**2`` does
-    not; where every pair past ``crit`` is one whose ``d`` passes it too,
-    the flag is withheld.
+    not. A pair whose ``d`` passes it too, its scale ratio moved, takes its
+    verdict from the quadrant CUSUM, the same CUSUM of ``s_t = sign(x_t -
+    median x) * sign(y_t - median y)``, which reads no scale; where that has
+    no spread either, the flag is withheld.
 
     ``"sequential"`` is the monitoring procedure of Wied & Galeano (2013) on
     Fisher's scale. A cycle is ``window_rows`` learned rows of history
@@ -875,7 +877,11 @@ def corrchange(
     with ``rho_k`` the correlation of the ``k`` monitored rows so far, this
     one included, and flags where ``stat`` passes ``crit``. The cycle ends at
     a flag or after its ``K``-th row, and the next learned row starts a new
-    history. Nothing is reported during the history, nor on the first three
+    history. A history is the method's baseline, assumed constant (the
+    paper's Assumption 1), so it is first held to ``"monitor"``'s test over
+    its own rows at the pair's level; one that fails, as a history begun
+    inside a transition does (the history after a flag often is), is
+    started again from the next row. Nothing is reported during the history, nor on the first three
     monitored rows, which carry no information on Fisher's scale. Under
     ``scalar`` the detector is the mean's, ``(k / sqrt(m)) * |mean_k(u) -
     mean_h(u)| / D_u`` against ``w(k / m)``, reported from the second
@@ -954,14 +960,34 @@ def corrchange(
     0.9, and 41% of spans of 8 rows at 0 (the paper's own table has 0.142 at
     ``T = 200``). The partial sums form no correlation of a few rows, so they
     have no remainder to wait for: ``Q`` is valid at every ``T`` and every
-    ``rho``. A span too short to carry a verdict cannot flag, with no least
-    count written anywhere: ``xi`` sums to 0 over the span, so ``Q`` is at
-    most ``max_j sqrt(j (T - j) / T)`` at bandwidth 1, under ``crit`` through
-    ``T = 5``. The term ``0.5826 / sqrt(T)`` is ``-zeta(1/2) / sqrt(2 pi) /
-    sqrt(T)``, how far a Brownian bridge's maximum over ``T`` points falls
-    short of its supremum (Siegmund 1985; Broadie, Glasserman & Kou 1997),
-    since ``Q`` is a maximum over the span's ``T`` rows. Share of stable spans
-    flagged at a nominal 0.05, one pair, 10,000 spans a cell:
+    ``rho``.
+
+    **The critical value.** ``Q``'s limit is Kolmogorov's ``sup|B|`` for a
+    Brownian bridge ``B``, but only as ``T`` grows with ``L / T`` toward 0.
+    ``D`` is estimated under the null from the same rows, so ``Q`` is
+    bounded (``xi`` sums to 0 over the span, so at bandwidth 1 ``Q`` is at
+    most ``max_j sqrt(j (T - j) / T)``) and its tail is thinner than the
+    limit's: at a Bonferroni share of 45 or 190 pairs, stable spans of up to
+    200 rows flagged at a tenth or less of their level with the limit's
+    value, and their power went with it. At a bandwidth that is a large
+    share of the span, ``D`` is biased toward 0 (Kiefer and Vogelsang's
+    fixed-``b`` limit, whose critical value moves with ``L / T``): at ``L =
+    T / 2`` the limit's value flagged 20% of stable spans of 100 rows, and a
+    clock span of 4 rows at a bandwidth of 5, 90%. So ``crit`` is the
+    ``1 - alpha`` quantile of ``Q`` itself at the span's ``T`` and ``L``,
+    for Gaussian rows, whose law is the same at every correlation: a table
+    of 36 span lengths from 3 to 2,048 rows, the bandwidths 1 to 8 and 15
+    shares of the span up to all of it, and 11 levels from 0.2 to 0.0001,
+    2,500,000 simulated spans a length, read between its points linearly
+    in ``1 / sqrt(T)`` and in ``sqrt(-ln alpha)``. Off its points, stable
+    Gaussian spans flag 0.9x to 1.1x of the level at 7 to 300 rows, every
+    bandwidth, and every level down to ``0.05 / 190``. On heavy tails
+    (multivariate t, 5 degrees) the automatic bandwidth flags 0.5x to 0.7x
+    of the level, and a bandwidth of a quarter of the span or more 1.1x to
+    8x at levels of 0.01 and below. Serial dependence the automatic
+    bandwidth's ``floor(ln T)`` lags do not reach (an AR(1) of 0.5) flags
+    1.2x to 1.4x. Share of stable spans flagged at a nominal 0.05, one pair,
+    10,000 spans a cell:
 
     .. list-table::
        :header-rows: 1
@@ -975,54 +1001,47 @@ def corrchange(
          - 200
          - 1000
        * - Gaussian, ``rho`` 0
-         - 0.008
-         - 0.013
-         - 0.026
-         - 0.037
-         - 0.037
+         - 0.048
+         - 0.052
          - 0.043
-       * - Gaussian, ``rho`` 0.6
-         - 0.010
-         - 0.017
-         - 0.026
-         - 0.031
-         - 0.036
-         - 0.043
-       * - Gaussian, ``rho`` 0.9
-         - 0.008
-         - 0.016
-         - 0.024
-         - 0.036
-         - 0.036
-         - 0.043
-       * - multivariate t, 5 df, ``rho`` 0.9
-         - 0.006
-         - 0.011
-         - 0.015
-         - 0.021
-         - 0.023
-         - 0.031
-       * - one GARCH volatility, persistence 0.98, ``rho`` 0.6
-         - 0.009
-         - 0.017
-         - 0.026
-         - 0.035
-         - 0.040
-         - 0.044
-       * - both standard deviations double mid-span, ``rho`` 0.6
-         - 0.011
-         - 0.016
-         - 0.022
-         - 0.027
-         - 0.035
          - 0.046
+         - 0.049
+         - 0.048
+       * - Gaussian, ``rho`` 0.6
+         - 0.049
+         - 0.052
+         - 0.043
+         - 0.048
+         - 0.048
+         - 0.047
+       * - Gaussian, ``rho`` 0.9
+         - 0.049
+         - 0.049
+         - 0.044
+         - 0.050
+         - 0.048
+         - 0.045
+       * - multivariate t, 5 df, ``rho`` 0.9
+         - 0.045
+         - 0.036
+         - 0.030
+         - 0.033
+         - 0.030
+         - 0.035
+       * - both standard deviations double mid-span, ``rho`` 0.6
+         - 0.057
+         - 0.047
+         - 0.044
+         - 0.044
+         - 0.044
+         - 0.048
 
-    So the level is under nominal at short spans and heavy tails, and
-    reaches it by 1000 rows. Power, a jump at the span's middle on Gaussian
-    pairs, at ``T`` = 100 / 200 / 500: 0.19 / 0.42 / 0.83 from 0.5 to 0.7,
-    0.54 / 0.87 / 0.94 from 0.9 to 0.7, 0.19 / 0.41 / 0.82 from 0 to 0.3. A
-    jump in the first tenth of a span, or in its last, is found less often:
-    0.18 and 0.15 of spans of 500 rows. The paper's statistic had about the
+    So the level is held at every span on Gaussian rows, and is under it on
+    heavy tails. Power, a jump at the span's middle on Gaussian pairs, at
+    ``T`` = 100 / 200 / 500: 0.23 / 0.45 / 0.84 from 0.5 to 0.7, 0.59 /
+    0.88 / 0.93 from 0.9 to 0.7, 0.23 / 0.44 / 0.84 from 0 to 0.3. A jump
+    from 0 to 0.8 at the twentieth of a span of 500 rows is found on 0.77 of
+    spans, at its last twentieth on 0.18. The paper's statistic had about the
     same power once both are calibrated, and more for a jump near the span's
     start, for the same reason it over-rejected.
 
@@ -1035,14 +1054,17 @@ def corrchange(
     ``crit`` on 93% of spans of 1000 rows whose one column doubles mid-span.
     The CUSUM of ``d = x² - y²`` has the same limit while the ratio holds,
     and grows with ``sqrt(T)`` when it moves, so it is the check: where it
-    passes ``crit`` too, the flag is withheld. It costs a correlation jump
-    about 5% of its flags, the check's own false alarms (0.04 / 0.06 of
-    spans at ``T`` = 500 at the jumps above). On spans where one column's
-    scale doubles at a correlation of 0.6, the flags withheld are 0.002 /
-    0.014 / 0.037 / 0.056 / 0.12 at ``T`` = 20 / 50 / 100 / 200 / 1000, and
-    the flags left are 0.015 / 0.020 / 0.005 / 0.001 / 0.000. Use
-    ``"window"`` where the scales move and a verdict on every span matters:
-    each of its windows' correlations is free of its own scale.
+    passes ``crit`` too, the pair's verdict is the quadrant CUSUM's. ``s``
+    has mean ``(2/pi) asin(rho)`` whatever positive path either column's
+    scale takes, so its CUSUM tests the same null, a constant correlation.
+    At a correlation steady at 0.9 with one column's scale doubling at 0.3
+    of the span, it flags about its level (0.044 at ``T = 200``, 0.050 at
+    1000), where the linear CUSUM passes ``crit`` on 0.52 and 1.00 of spans;
+    with the correlation also jumping from 0.5 to 0.8 it flags 0.42 and
+    0.99. With steady scales its power is about half the linear CUSUM's
+    (0.42 against 0.84 at ``T = 200``), so it is the fallback and not the
+    test. Use ``"window"`` where the scales move and the full power
+    matters: each of its windows' correlations is free of its own scale.
 
     A span reports on its last row only, and tests only its own rows. So a
     change is found at most ``window_rows`` rows late, and reliably only
@@ -1171,8 +1193,8 @@ def corrchange(
     ``m`` and ``T`` grow.
 
     What it assumes, as the paper does: the history's correlations are
-    constant (their Assumption 1, which ``kind = "monitor"`` over the same
-    rows checks), the rows have finite fourth moments, and dependence fades
+    constant (their Assumption 1, which the history's own ``"monitor"``
+    test checks before monitoring starts), the rows have finite fourth moments, and dependence fades
     (near-epoch dependence, which admits GARCH). Against ``"monitor"``, every
     row is tested and the baseline is fixed. So a change is flagged as soon
     as it is large enough, and a drift that ``"monitor"``'s spans would each
