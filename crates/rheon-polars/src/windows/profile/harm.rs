@@ -170,7 +170,7 @@ fn cos_at(m: usize) -> usize {
 #[inline]
 fn pair(i: usize, j: usize) -> [(usize, f64); 2] {
     let (a, b) = (i.div_ceil(2), j.div_ceil(2));
-    let (sa, sb) = (i > 0 && i % 2 == 0, j > 0 && j % 2 == 0);
+    let (sa, sb) = (i > 0 && i.is_multiple_of(2), j > 0 && j.is_multiple_of(2));
     let (d, flip) = if a >= b {
         (a - b, false)
     } else {
