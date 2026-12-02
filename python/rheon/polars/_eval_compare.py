@@ -1192,7 +1192,33 @@ def mean_seqtest(
 
     Unlike :func:`seqtest`, which tests whether the sign leans one way, this
     tests the mean ``E[d_t]`` directly for observations bounded in
-    ``[-bound, bound]``, remaining valid under optional stopping at every row.
+    ``[-bound, bound]``, remaining valid under optional stopping at every row
+    on one condition: each ``d_t`` has the tested mean given the rows before
+    it. Differentials that persist break it, since the running mean then
+    predicts the next value: over 400 mean-zero streams of 5,000 rows at
+    ``alpha=0.05``, ``reject_<t>`` was true on some row of 2.5% of
+    independent streams, of 99.8% where the differential is an AR(1) at 0.9,
+    and of 75.2% where the target looks 5 rows ahead. Under such errors test
+    one row in each block longer than the errors' memory, as :func:`seqtest`
+    advises.
+
+    Each row ``r = (d / bound + 1) / 2`` is in ``[0, 1]``. Under
+    ``method="cm_eb"`` the running mean is ``μ_t = Σ r / t``, the
+    intrinsic time ``v_t = Σ (r_s - μ_{s-1})²`` (``μ_0 = 1/2``), and the
+    bounds ``μ_t ± b(v_t) / t``, clipped to ``[0, 1]``, where ``b`` is
+    Howard et al.'s gamma-exponential mixture boundary tuned to ``v_opt``
+    (in the units of ``r``, squared, not of ``d``), each side at ``alpha /
+    2``; the bounds are read back in ``d``'s units. Under
+    ``method="betting"`` with ``u = d / bound``, the bets ``λ⁺ = clip(μ /
+    (σ² + μ²), 0, 1/2)`` and ``λ⁻ = clip(-μ / (σ² + μ²), 0, 1/2)`` are
+    taken from the rows before (``μ`` and ``σ²`` their mean and variance of
+    ``u``), and ``log e⁺ += ln(1 + λ⁺ u)``, ``log e⁻ += ln(1 - λ⁻ u)``; a
+    side rejects once its ``log e`` reaches ``ln(2 / alpha)``, each side at
+    ``alpha / 2``.
+
+    ``reject_<t>`` is the row's own reading and can go back to false: the
+    test's rejection is the first row it is true. Under ``clip=True`` the
+    mean tested is the clipped differential's, not ``d``'s.
 
     .. rubric:: Parameters
 
