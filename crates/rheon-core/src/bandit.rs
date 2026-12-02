@@ -24,6 +24,11 @@
 //! z' A_a^-1 z    = ||t||^2               (at most ||z||^2 / ridge)
 //! ```
 //!
+//! `A_a - ridge I` is positive semidefinite, so each of the factor's pivots
+//! is at least `ridge` and the width at most `||z|| / sqrt(ridge)`: a pivot
+//! or a width computed past its bound is rounding (a factor conditioned near
+//! `1/eps`) and reads the bound.
+//!
 //! A row is scored at the information decayed over its own step, `g_a
 //! lam(d)`, so a clock gap widens that row's exploration. Then:
 //!
