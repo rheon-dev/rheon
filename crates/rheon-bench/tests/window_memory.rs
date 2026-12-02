@@ -188,6 +188,7 @@ fn ar(k: usize) -> Ar {
         window: Some(WINDOW),
         window_every: None,
         max_rows_between_snapshots: None,
+        spacing: None,
     })
     .unwrap()
 }

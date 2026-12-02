@@ -392,6 +392,7 @@ pub fn ar_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::ArCfg
         window_size,
         snapshot_every,
         max_rows_between_snapshots,
+        spacing,
         ..
     } = &spec.model
     else {
@@ -421,6 +422,7 @@ pub fn ar_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::ArCfg
         window: window_size.as_ref().map(Span::value),
         window_every: snapshot_every.as_ref().map(Span::value),
         max_rows_between_snapshots: max_rows_between_snapshots.map(|r| r as usize),
+        spacing: spacing.as_ref().map(Span::value),
     };
     cfg.validate()?;
     Ok(cfg)

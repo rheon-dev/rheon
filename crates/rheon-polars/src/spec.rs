@@ -2131,6 +2131,11 @@ pub enum ModelKind {
         /// share of it.
         #[serde(default)]
         window_budget: Option<WindowBudgetSpec>,
+        /// Clock units a slot: with it a lag is that many slots of the
+        /// clock and a null target or a skipped slot is a hole no lag reads
+        /// past; absent, lags count learned rows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spacing: Option<Span>,
     },
     /// An exponentially weighted Fourier transform of each target at the
     /// periods given, read as scipy's periodogram (`rheon_core::Spectral`):

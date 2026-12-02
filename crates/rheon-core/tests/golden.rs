@@ -1126,6 +1126,7 @@ fn ar_golden() {
         window: None,
         window_every: None,
         max_rows_between_snapshots: None,
+        spacing: None,
     })
     .unwrap();
     let mut got = signature(&mut m, 0);
