@@ -409,7 +409,17 @@ def test_bank_rule9_zero_weight_rows_and_embargo_label_clock_and_formula_targets
         got = rp.ModelBank([spec]).fit_predict(df)
     want = rp.ModelBank([oracle_spec]).fit_predict(df.filter(pl.Series(keep)))
     assert_frame_equal(got.filter(pl.Series(keep)), want, check_exact=True)
-    _assert_all_null_struct(got["m"], [3, 4])
+    # The weighted stale row is skipped; the zero-weight one behind the
+    # watermark is in no step-back rule (rule 9), so it is scored as
+    # ``predict`` scores it, under "skip" as under "error".
+    _assert_all_null_struct(got["m"], [4])
+    before = rp.ModelBank([spec])
+    with warnings.catch_warnings(record=True):
+        warnings.simplefilter("always")
+        before.fit_predict(df.head(3))
+    scored = before.predict(df.slice(3, 1))
+    assert got["m"].struct.field("pred_y")[3] is not None
+    assert got["m"].struct.field("pred_y")[3] == scored["m"].struct.field("pred_y")[0]
 
     # Embargo + label_clock + formula target: stale row must not enter held queue
     emb_df = pl.DataFrame(

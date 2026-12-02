@@ -2415,50 +2415,11 @@ impl Stream {
             // A row of weight 0 counts in no clock (hard rule 9): it is
             // planned on copies of the clock and left out of everything the
             // schedule counts ([`Self::weightless_plan`]).
+            // Behind the watermark too, under either step-back policy: a row
+            // of weight 0 is in no step-back rule, so it is scored as
+            // `predict` scores it, at a step of 0, and counted in no tally
+            // of skipped rows (review 584, P4a-9).
             if w == Some(0.0) {
-                if cfg.on_clock_reset.skips() {
-                    let probe = clock_state.clone().advance_stamped(
-                        cfg,
-                        &self.exact_caps,
-                        c,
-                        session.map(|s| s[i]),
-                        accept,
-                    );
-                    if probe.skipped_step_back {
-                        skipped_step_back = skipped_step_back.saturating_add(1);
-                        plans.push(RowPlan {
-                            ri,
-                            i,
-                            pending: usize::MAX,
-                            d_clock: 0.0,
-                            d_fresh: 0.0,
-                            elapsed_step: 0.0,
-                            stamp: None,
-                            clock: c,
-                            reset: false,
-                            blend: false,
-                            session_changed: false,
-                            backwards: true,
-                            stale: true,
-                            capped: false,
-                            accept: false,
-                            want_coef: false,
-                            emit: false,
-                            drift_ri: ri,
-                            learn: false,
-                            buffered: false,
-                            parks: false,
-                            w: 0.0,
-                            zero: Weightless::No,
-                            label_step: None,
-                            age: 0.0,
-                        });
-                        if keep_elapsed {
-                            elapsed.push(None);
-                        }
-                        continue;
-                    }
-                }
                 let plan = self.weightless_plan(
                     spec,
                     cfg,
