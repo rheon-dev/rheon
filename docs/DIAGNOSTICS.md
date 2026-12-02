@@ -705,7 +705,12 @@ false-alarm rate matters, read the errors on a regular clock or a row
 clock.
 
 **ADWIN, DDM, EDDM and KSWIN take their settings in `drift_options`, by
-river's names, and count rows, not clock.** Each statistic is defined on a
+river's names, and count rows, not clock.** Three of river's names are
+words the spec uses for another thing, so they take the spec's: river's
+`clock` (ADWIN's rows between scans) is `scan_every_rows`, KSWIN's
+`window_size` is `window_rows` (a `window_size` is a span of the clock),
+and DDM's `drift_threshold` is `drift_sigmas`; river's spelling of each is
+refused naming the spec's. Each statistic is defined on a
 number of observations: ADWIN's bound on the rows of its window's two
 parts, DDM's binomial deviation of an error rate, EDDM's mean distance
 between errors and KSWIN's exact Kolmogorov-Smirnov null on two samples of

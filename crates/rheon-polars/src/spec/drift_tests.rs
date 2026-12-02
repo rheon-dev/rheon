@@ -108,7 +108,10 @@ fn each_setting_is_held_to_its_range_on_both_sides() {
     for (bad, good) in [
         (adwin(r#""delta": 0"#), adwin(r#""delta": 1e-9"#)),
         (adwin(r#""delta": 1"#), adwin(r#""delta": 0.999"#)),
-        (adwin(r#""clock": 0"#), adwin(r#""clock": 1"#)),
+        (
+            adwin(r#""scan_every_rows": 0"#),
+            adwin(r#""scan_every_rows": 1"#),
+        ),
         (adwin(r#""max_buckets": 0"#), adwin(r#""max_buckets": 1"#)),
         (adwin(r#""max_buckets": 65"#), adwin(r#""max_buckets": 64"#)),
         (
@@ -134,24 +137,18 @@ fn each_setting_is_held_to_its_range_on_both_sides() {
         (kswin(r#""alpha": 1"#), kswin(r#""alpha": 0.999"#)),
         (kswin(r#""stat_size": 0"#), kswin(r#""stat_size": 1"#)),
         (
-            kswin(r#""window_size": 59, "stat_size": 30"#),
-            kswin(r#""window_size": 60, "stat_size": 30"#),
+            kswin(r#""window_rows": 59, "stat_size": 30"#),
+            kswin(r#""window_rows": 60, "stat_size": 30"#),
         ),
         // At or under 1 the minimum's own row passes `p_min + t s_min`, so
         // a stationary stream flags every `warm_start + 1` rows (review
         // 2026-11-23, DRIFT-7).
         (
-            ddm(r#""drift_threshold": 0"#),
-            ddm(r#""drift_threshold": 1.0001"#),
+            ddm(r#""drift_sigmas": 0"#),
+            ddm(r#""drift_sigmas": 1.0001"#),
         ),
-        (
-            ddm(r#""drift_threshold": 1"#),
-            ddm(r#""drift_threshold": 1.5"#),
-        ),
-        (
-            ddm(r#""drift_threshold": 0.5"#),
-            ddm(r#""drift_threshold": 3"#),
-        ),
+        (ddm(r#""drift_sigmas": 1"#), ddm(r#""drift_sigmas": 1.5"#)),
+        (ddm(r#""drift_sigmas": 0.5"#), ddm(r#""drift_sigmas": 3"#)),
         (eddm(r#""beta": 0"#), eddm(r#""beta": 0.1"#)),
         (eddm(r#""beta": 1.0001"#), eddm(r#""beta": 1"#)),
         (
@@ -171,20 +168,20 @@ fn each_setting_is_held_to_its_range_on_both_sides() {
 #[test]
 fn the_bytes_are_held_to_the_cap_at_the_call() {
     // 8 * 32762 + 48 = 262,144, the default cap exactly.
-    passes(r#", "drift_kind": "kswin", "drift_options": {"window_size": 32762}"#);
-    let err = refused(r#", "drift_kind": "kswin", "drift_options": {"window_size": 32763}"#);
+    passes(r#", "drift_kind": "kswin", "drift_options": {"window_rows": 32762}"#);
+    let err = refused(r#", "drift_kind": "kswin", "drift_options": {"window_rows": 32763}"#);
     assert!(
         err.contains("262152 bytes in each group, past max_state_bytes of 262144"),
         "{err}"
     );
     passes(
-        r#", "drift_kind": "kswin", "drift_options": {"window_size": 32763, "max_state_bytes": 262152}"#,
+        r#", "drift_kind": "kswin", "drift_options": {"window_rows": 32763, "max_state_bytes": 262152}"#,
     );
     let two = |w: u64| {
         serde_json::from_str::<Spec>(&format!(
             r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y", "z"],
                 "features": ["x"], "half_life": 10, "emit_drift": true, "drift_kind": "kswin",
-                "drift_options": {{"window_size": {w}, "max_state_bytes": 2000}}}}"#
+                "drift_options": {{"window_rows": {w}, "max_state_bytes": 2000}}}}"#
         ))
         .unwrap()
         .check()
@@ -251,7 +248,7 @@ fn each_kind_builds_its_detector() {
     );
     assert_eq!(
         built(
-            r#", "drift_kind": "adwin", "drift_options": {"delta": 0.01, "clock": 4, "max_buckets": 3, "min_window_length": 2, "grace_period": 7, "max_width": 99, "restart": false, "range": 3}"#
+            r#", "drift_kind": "adwin", "drift_options": {"delta": 0.01, "scan_every_rows": 4, "max_buckets": 3, "min_window_length": 2, "grace_period": 7, "max_width": 99, "restart": false, "range": 3}"#
         ),
         DriftDetector::Adwin(rheon_core::Adwin::new(rheon_core::AdwinCfg {
             delta: 0.01,
@@ -266,7 +263,7 @@ fn each_kind_builds_its_detector() {
     );
     assert_eq!(
         built(
-            r#", "drift_kind": "kswin", "drift_options": {"alpha": 0.01, "window_size": 50, "stat_size": 10, "seed": 9, "restart": false}"#
+            r#", "drift_kind": "kswin", "drift_options": {"alpha": 0.01, "window_rows": 50, "stat_size": 10, "seed": 9, "restart": false}"#
         ),
         DriftDetector::Kswin(rheon_core::Kswin::new(rheon_core::KswinCfg {
             alpha: 0.01,
@@ -285,7 +282,7 @@ fn each_kind_builds_its_detector() {
     );
     assert_eq!(
         built(
-            r#", "drift_kind": "ddm", "drift_options": {"error_above": 2, "warm_start": 5, "drift_threshold": 2}"#
+            r#", "drift_kind": "ddm", "drift_options": {"error_above": 2, "warm_start": 5, "drift_sigmas": 2}"#
         ),
         DriftDetector::Ddm(rheon_core::ErrorRate {
             error_above: 2.0,
@@ -328,10 +325,13 @@ fn a_spec_without_a_kind_writes_neither_key() {
         !text.contains("drift_kind") && !text.contains("drift_options"),
         "{text}"
     );
-    let mut s = spec(r#", "drift_kind": "adwin", "drift_options": {"clock": 3}"#);
+    let mut s = spec(r#", "drift_kind": "adwin", "drift_options": {"scan_every_rows": 3}"#);
     s.check().unwrap();
     let text = serde_json::to_string(&s).unwrap();
-    assert!(text.contains(r#""drift_options":{"clock":3}"#), "{text}");
+    assert!(
+        text.contains(r#""drift_options":{"scan_every_rows":3}"#),
+        "{text}"
+    );
 }
 
 /// A ring or a sample so large that its bytes, or twice the sample, pass
@@ -342,12 +342,12 @@ fn a_spec_without_a_kind_writes_neither_key() {
 fn a_ring_past_what_its_bytes_can_count_is_refused() {
     for w in [1u64 << 61, 1 << 62, u64::MAX / 8 + 1, u64::MAX] {
         let err = refused(&format!(
-            r#", "drift_kind": "kswin", "drift_options": {{"window_size": {w}}}"#
+            r#", "drift_kind": "kswin", "drift_options": {{"window_rows": {w}}}"#
         ));
         assert!(err.contains("past max_state_bytes"), "{w}: {err}");
     }
     let err = refused(
-        r#", "drift_kind": "kswin", "drift_options": {"window_size": 100, "stat_size": 9223372036854775808}"#,
+        r#", "drift_kind": "kswin", "drift_options": {"window_rows": 100, "stat_size": 9223372036854775808}"#,
     );
     assert!(err.contains("at least twice"), "{err}");
     assert_eq!(rheon_core::Kswin::state_bytes(usize::MAX), u64::MAX);
@@ -390,4 +390,35 @@ fn range_builds_adwins_range() {
         window > plain && window < 2 * plain + 200,
         "{plain} {window}"
     );
+}
+
+/// Review 584, P3-14: inside one spec a word means one thing, so river's
+/// three names the spec uses for another thing are refused naming the
+/// spec's: `clock` (the clock column) is `scan_every_rows`, KSWIN's
+/// `window_size` (a span of the clock) is `window_rows`, and DDM's
+/// `drift_threshold` (Page-Hinkley's summed excess) is `drift_sigmas`.
+#[test]
+fn rivers_three_names_the_spec_uses_otherwise_are_refused_naming_ours() {
+    for (kind, river, ours, value) in [
+        ("adwin", "clock", "scan_every_rows", "4"),
+        ("kswin", "window_size", "window_rows", "60"),
+        ("ddm", "drift_threshold", "drift_sigmas", "3"),
+    ] {
+        let extra = if kind == "ddm" {
+            r#""error_above": 1, "#
+        } else {
+            ""
+        };
+        let err = refused(&format!(
+            r#", "drift_kind": "{kind}", "drift_options": {{{extra}"{river}": {value}}}"#
+        ));
+        assert!(
+            err.contains(&format!("drift_options' {river} is river's name"))
+                && err.contains(&format!("Give {ours} in its place")),
+            "{err}"
+        );
+        passes(&format!(
+            r#", "drift_kind": "{kind}", "drift_options": {{{extra}"{ours}": {value}}}"#
+        ));
+    }
 }

@@ -584,11 +584,11 @@ def test_siegmunds_approximation_is_the_published_worked_example_and_near_the_ta
 KINDS = {
     "page_hinkley": {},
     "cusum": {"drift_threshold": 4.0},
-    "adwin": {"drift_options": {"clock": 4}},
+    "adwin": {"drift_options": {"scan_every_rows": 4}},
     "adwin_kept": {"drift_options": {"restart": False, "delta": 0.05}},
     "ddm": {"drift_options": {"error_above": 0.75}},
     "eddm": {"drift_options": {"error_above": 0.75}},
-    "kswin": {"drift_options": {"window_size": 80, "stat_size": 25}},
+    "kswin": {"drift_options": {"window_rows": 80, "stat_size": 25}},
     "kswin_kept": {"drift_options": {"restart": False}},
 }
 

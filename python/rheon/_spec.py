@@ -443,17 +443,17 @@ _FLOOR = {
 #: takes. Unchecked, ``{"delta": True}`` or ``{"stat_size": 1.5}`` reached
 #: the Rust parser and its raw error (review 2026-11-23, PY-13).
 _DRIFT_OPTION_TYPES: dict[str, Any] = {
-    **dict.fromkeys(("delta", "error_above", "drift_threshold", "beta", "alpha"), float),
+    **dict.fromkeys(("delta", "error_above", "drift_sigmas", "beta", "alpha"), float),
     **dict.fromkeys(
         (
-            "clock",
+            "scan_every_rows",
             "max_buckets",
             "min_window_length",
             "grace_period",
             "max_width",
             "max_state_bytes",
             "warm_start",
-            "window_size",
+            "window_rows",
             "stat_size",
             "seed",
         ),

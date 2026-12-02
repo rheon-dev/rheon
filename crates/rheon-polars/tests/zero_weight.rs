@@ -381,7 +381,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "sgd", "loss": "squared", "learning_rate": 0.005, "schedule": "constant", "standardize": false}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset",
-           "drift_options": {"delta": 0.1, "clock": 3, "grace_period": 5, "max_width": 200}"#,
+           "drift_options": {"delta": 0.1, "scan_every_rows": 3, "grace_period": 5, "max_width": 200}"#,
         ALL,
     ),
     (
@@ -389,7 +389,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "sgd", "loss": "squared", "learning_rate": 0.005, "schedule": "constant", "standardize": false}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "adwin",
-           "drift_options": {"delta": 0.1, "clock": 2, "restart": false, "max_buckets": 2}"#,
+           "drift_options": {"delta": 0.1, "scan_every_rows": 2, "restart": false, "max_buckets": 2}"#,
         ALL,
     ),
     (
@@ -397,7 +397,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "ewridge"}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "ddm", "drift_action": "reset",
-           "drift_options": {"error_above": 0.04, "warm_start": 10, "drift_threshold": 1.5}"#,
+           "drift_options": {"error_above": 0.04, "warm_start": 10, "drift_sigmas": 1.5}"#,
         ALL,
     ),
     (
@@ -413,7 +413,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "ewridge"}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "kswin", "drift_action": "reset",
-           "drift_options": {"alpha": 0.3, "window_size": 24, "stat_size": 8, "seed": 3}"#,
+           "drift_options": {"alpha": 0.3, "window_rows": 24, "stat_size": 8, "seed": 3}"#,
         ALL,
     ),
     (
@@ -421,7 +421,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "ewridge"}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "kswin",
-           "drift_options": {"alpha": 0.3, "window_size": 24, "stat_size": 8, "restart": false}"#,
+           "drift_options": {"alpha": 0.3, "window_rows": 24, "stat_size": 8, "restart": false}"#,
         ALL,
     ),
     (
