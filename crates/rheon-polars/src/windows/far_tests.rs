@@ -451,6 +451,71 @@ fn a_left_closed_window_far_from_its_rows_keeps_their_proportions() {
     close(out[0][2], 46.0, "mean at 1080");
 }
 
+/// WIN-8 (3): a windowed kernel's operators on two columns, one null for
+/// 2,600 half-lives while the other is valued on every row. Rows 100 apart,
+/// a window of 3,000: when row 0 leaves at 3,100 the rest turn over into the
+/// older stack, whose sums for `x` held 42 at 500 and 50 at 501 anchored at
+/// the newest row with `y` beside them, 2,600 half-lives on, where every
+/// mass is 0: the mean and the variance read null. Each operator now keeps
+/// its own anchor on each held row: 42 over `(400, 500]` and 50 over `(500,
+/// 501]` weigh the same from any later row, a mean of 46 and a variance of
+/// 32, until 500 leaves the window at 3,500.
+#[test]
+fn a_windowed_operator_null_for_a_long_run_beside_a_valued_one_keeps_its_proportions() {
+    let mut times: Vec<f64> = (0..=40).map(|i| f64::from(i) * 100.0).collect();
+    times.insert(6, 501.0);
+    let rows: Vec<(f64, [f64; 2])> = times
+        .iter()
+        .map(|&t| {
+            let x = match t {
+                500.0 => 42.0,
+                501.0 => 50.0,
+                _ => NAN,
+            };
+            (t, [x, (t / 100.0).floor() % 7.0])
+        })
+        .collect();
+    for closed in [Closed::Right, Closed::Left, Closed::Both, Closed::Neither] {
+        let y = |stat| OpDef {
+            input: 1,
+            ..op(0, stat)
+        };
+        let mut core = Windows::new(
+            vec![kernel(Direction::Backward, 1.0, Some(3000.0), closed)],
+            vec![op(0, Stat::Mean), op(0, Stat::Var), y(Stat::Mean)],
+            clock(1e9),
+        )
+        .unwrap();
+        let mut out = vec![Vec::new(); 3];
+        for (t, x) in &rows {
+            let group = core.group(None);
+            core.push(&RowIn {
+                group,
+                clock: Some(ClockValue::F64(*t)),
+                session: None,
+                values: x,
+                accept: true,
+                lists: &[],
+            })
+            .unwrap();
+            for (o, col) in core.drain().values.into_iter().enumerate() {
+                out[o].extend(col);
+            }
+        }
+        for (o, col) in core.finish().values.into_iter().enumerate() {
+            out[o].extend(col);
+        }
+        for (i, &t) in times.iter().enumerate() {
+            // Read without the row under "left" and "none": 501's own read
+            // has 42 alone.
+            if (3100.0..3500.0).contains(&t) {
+                close(out[0][i], 46.0, &format!("{closed:?}: mean at {t}"));
+                close(out[1][i], 32.0, &format!("{closed:?}: variance at {t}"));
+            }
+        }
+    }
+}
+
 /// WIN-10, WIN-4, WIN-5 (option (b)): a half-life near the largest double is
 /// a kernel `check` takes, under which rows a few units apart weigh alike.
 /// A mean's sum `m·x`, the unbounded mass `h / ln 2` and the variance's `V1²`
