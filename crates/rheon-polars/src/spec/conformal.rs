@@ -177,36 +177,6 @@ impl Spec {
         }
     }
 
-    /// True when `self.model` carries its own model-level `max_state_bytes`
-    /// field (kept for backwards compatibility with saved states and TOML).
-    pub fn model_has_own_max_state_bytes(&self) -> bool {
-        matches!(
-            &self.model,
-            ModelKind::Kalman { .. }
-                | ModelKind::Huber { .. }
-                | ModelKind::Quantile { .. }
-                | ModelKind::Sgd { .. }
-                | ModelKind::Holt { .. }
-                | ModelKind::CorrChange { .. }
-                | ModelKind::Audit { .. }
-                | ModelKind::Glm { .. }
-                | ModelKind::Hawkes { .. }
-                | ModelKind::Expectile { .. }
-                | ModelKind::Garch { .. }
-                | ModelKind::Dcc { .. }
-                | ModelKind::Realized { .. }
-                | ModelKind::Pca { .. }
-                | ModelKind::PowerVariation { .. }
-                | ModelKind::TDigest { .. }
-                | ModelKind::DdSketch { .. }
-                | ModelKind::EwmMoments { .. }
-                | ModelKind::Ar { .. }
-                | ModelKind::Isotonic { .. }
-                | ModelKind::Spectral(_)
-                | ModelKind::VectorAr(_)
-        )
-    }
-
     /// Effective per-group `max_state_bytes`: top-level `Spec::max_state_bytes`
     /// merged with any legacy model-level `max_state_bytes`.
     pub fn effective_max_state_bytes(&self) -> Option<u64> {

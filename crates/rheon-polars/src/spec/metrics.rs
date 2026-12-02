@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-use super::{ModelKind, Spec, num_label, words_body};
+use super::{Spec, num_label, words_body};
 
 /// Every streaming metric name accepted inside `emit_metrics = [...]`.
 pub const METRIC_KINDS: [&str; 9] = [
@@ -170,30 +170,6 @@ impl EmitMetrics {
 }
 
 impl Spec {
-    /// True for binary probability models where streaming `log_loss` is valid:
-    /// `sgd(loss="logistic")`, `ftrl(loss="logistic")` (its default), and
-    /// `glm(family="binomial")`.
-    pub fn is_binary_logistic(&self) -> bool {
-        match &self.model {
-            ModelKind::Sgd { loss, .. } => loss.as_deref() == Some("logistic"),
-            ModelKind::Ftrl { loss, .. } => loss.as_deref().unwrap_or("logistic") == "logistic",
-            ModelKind::Glm { family, .. } => family.as_deref() == Some("binomial"),
-            _ => false,
-        }
-    }
-
-    /// The model's own quantile level, if this is a quantile regression model
-    /// (`quantile`, or `sgd(loss="quantile")`).
-    pub fn model_quantile(&self) -> Option<f64> {
-        match &self.model {
-            ModelKind::Quantile { quantile, .. } => Some(*quantile),
-            ModelKind::Sgd { loss, quantile, .. } if loss.as_deref() == Some("quantile") => {
-                Some(quantile.unwrap_or(0.5))
-            }
-            _ => None,
-        }
-    }
-
     /// Quantile levels scored by streaming `pinball` (empty when `pinball` is
     /// not active).
     pub fn pinball_levels(&self) -> Vec<f64> {
@@ -203,7 +179,7 @@ impl Spec {
         if let Some(qs) = &self.metric_quantiles {
             return qs.clone();
         }
-        self.model_quantile().into_iter().collect()
+        self.quantile_level().into_iter().collect()
     }
 
     /// Allocation-free count of quantile levels scored by streaming `pinball`.
@@ -215,7 +191,7 @@ impl Spec {
         if let Some(qs) = &self.metric_quantiles {
             return qs.len();
         }
-        usize::from(self.model_quantile().is_some())
+        usize::from(self.quantile_level().is_some())
     }
 
     /// Whether pinball fields carry explicit `_q<level>` suffixes (true when
@@ -309,7 +285,7 @@ impl Spec {
         if !self.model.predicts_no_target() {
             if self.emit_metrics.has(MetricKind::Pinball)
                 && self.metric_quantiles.is_none()
-                && self.model_quantile().is_none()
+                && self.quantile_level().is_none()
             {
                 no.refuse(format!(
                     "spec {name:?}: emit_metrics includes \"pinball\", but {} has no quantile \
@@ -318,7 +294,7 @@ impl Spec {
                     self.model.kind_name()
                 ));
             }
-            if self.emit_metrics.has(MetricKind::LogLoss) && !self.is_binary_logistic() {
+            if self.emit_metrics.has(MetricKind::LogLoss) && !self.is_logistic() {
                 no.refuse(format!(
                     "spec {name:?}: emit_metrics includes \"log_loss\", which applies only to \
                      binary probability models (sgd or ftrl with loss=\"logistic\", or glm with \
