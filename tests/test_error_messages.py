@@ -1612,7 +1612,12 @@ def test_hmm_k_has_a_ceiling():
         match=re.escape(f'spec "m": n_components must be at most 1024, but it is {2**62}'),
     ):
         rp.ModelBank([spec])
-    rp.ModelBank([rp.spec.hmm("m", n_components=1024, warm_rows=1024, **kw)])
+    # At the ceiling its states take 24 MiB, held to a cap that takes them.
+    rp.ModelBank(
+        [rp.spec.hmm("m", n_components=1024, warm_rows=1024, max_state_bytes=64 << 20, **kw)]
+    )
+    with pytest.raises(ValueError, match="transition matrices"):
+        rp.ModelBank([rp.spec.hmm("m", n_components=1024, warm_rows=1024, **kw)])
 
 
 def test_kmeans_k_and_buffer_have_ceilings_and_micro_needs_none():

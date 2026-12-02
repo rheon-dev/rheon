@@ -1934,6 +1934,7 @@ CASES: list[Case] = [
             "features": ["x1", "x2"],
             "n_clusters": 3,
             "warm_span": 25.0,
+            "max_state_bytes": 1 << 20,
             "update_every": 2.0,
             "split_merge_every": 40.0,
         },
@@ -2247,6 +2248,9 @@ CASES += [
             "fit_intercept": False,
             "restart_after_step_back": 10.0,
             "on_step_back": "skip",
+            # The rows an embargo holds are what the cap bounds here.
+            "embargo": 3.0,
+            "max_state_bytes": 1 << 20,
         },
     ),
     # A decay by lambda, which takes the half-life's place.

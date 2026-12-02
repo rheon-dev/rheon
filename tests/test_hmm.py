@@ -780,6 +780,8 @@ def test_warm_rows_defaults_to_n_components_above_1000():
             precision_prior=1e-2,
             half_life=1e9,
             init="first",
+            # 1,001 states' matrices take 24 MiB.
+            max_state_bytes=64 << 20,
             **kw,
         )
 
