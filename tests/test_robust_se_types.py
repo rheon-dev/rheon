@@ -259,9 +259,9 @@ def test_quantiles_sandwich_is_quantregs(tau):
     term at the bandwidth of the rows up to it, and its quartiles are read
     from sketches; statsmodels' is the final fit's in-sample residuals at
     one bandwidth. The two agree within 3.4% at the levels 0.5, 0.25 and
-    0.8 (measured 2026-12-02), held at 10%; the least-squares sandwich of the same rows, held apart at
-    ``tau`` = 0.5, keeps the test from passing on a model that ignored the
-    loss."""
+    0.8 (measured 2026-12-02), held at 10%; the least-squares sandwich of
+    the same rows, held apart at ``tau`` = 0.5, keeps the test from passing
+    on a model that ignored the loss."""
     rng = np.random.default_rng(5844)
     n, k = 5_000, 2
     x = rng.normal(size=(n, k))
