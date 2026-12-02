@@ -609,10 +609,18 @@ impl WinBucket {
         }
     }
 
-    /// The moments of the rows it holds, seen from `tau`.
-    fn moments(&self, k: &KernelDef, tau: f64) -> Mom {
-        let front = self.suffix.front().map_or(Mom::EMPTY, |m| m.at(k, tau));
-        front.merge(self.back.at(k, tau))
+    /// The moments of the rows it holds, seen from the newer stack's time:
+    /// every statistic read from them is a ratio in which a common decay
+    /// cancels, so they are not decayed to the row read, where a bucket
+    /// whose rows are all more than 1,074 half-lives old would read `0/0`.
+    fn moments(&self, k: &KernelDef) -> Mom {
+        let front = self.suffix.front().copied().unwrap_or(Mom::EMPTY);
+        let at = if self.back.n > 0.0 {
+            self.back.tau
+        } else {
+            front.tau
+        };
+        front.at(k, at).merge(self.back.at(k, at))
     }
 }
 
@@ -771,19 +779,21 @@ fn share(def: &ProfileDef, clock: Option<ClockValue>, rows: i64) -> f64 {
     }
 }
 
-/// The profile of a windowed or sketched bucket read at `now`, `tau` from
-/// the origin, its rows outside the window gone.
-fn read_win(def: &ProfileDef, k: &KernelDef, b: &WinBucket, tau: f64) -> f64 {
+/// The profile of a windowed or sketched bucket, its rows outside the
+/// window gone. A quantile is read wherever the sketches hold stored weight:
+/// it is read relative to the newest anchor, so the decay to the row read
+/// cancels.
+fn read_win(def: &ProfileDef, k: &KernelDef, b: &WinBucket) -> f64 {
     let enough = |n: u64| n > 0 && n >= u64::from(def.min_samples);
     if let Some(q) = &b.q {
-        if !enough(b.count(def)) || q.weight(k, tau) <= 0.0 {
+        if !enough(b.count(def)) || !q.holds_weight() {
             return f64::NAN;
         }
         return q
             .read(k, def.quantile.expect("a quantile's level"), None)
             .unwrap_or(f64::NAN);
     }
-    let m = b.moments(k, tau);
+    let m = b.moments(k);
     if !enough(m.n as u64) {
         return f64::NAN;
     }
@@ -1047,7 +1057,7 @@ pub(super) fn row(
             }
             if !def.waits() {
                 st.left = if def.keeps_rows() {
-                    read_win(def, &k, &st.win[b as usize], tau)
+                    read_win(def, &k, &st.win[b as usize])
                 } else {
                     read(def, &st.buckets[b as usize], now)
                 };
@@ -1096,8 +1106,7 @@ pub(super) fn flush(out: &Out<'_>, g: &mut Group, pending: &[u64], held: &mut He
                 let before = wb.bytes(def);
                 wb.evict(def, &k, now);
                 st.bytes = st.bytes - before + wb.bytes(def);
-                let tau = st.origin.map_or(0.0, |o| age(o, now));
-                read_win(def, &k, &st.win[b as usize], tau)
+                read_win(def, &k, &st.win[b as usize])
             }
             Some((b, now)) => read(def, &st.buckets[b as usize], now),
         };
@@ -1540,6 +1549,83 @@ mod tests {
                 lists: &[],
             });
             assert_eq!(r.is_ok(), taken, "cap {cap}: {r:?}");
+        }
+    }
+
+    /// P1b-6: a bucket whose rows are far more half-lives old than a
+    /// double's exponent reaches reads what it read, windowed or not, for a
+    /// mean, a variance and a quantile: each is a ratio in which the decay
+    /// cancels. A row every 0.5 of a period of 24 in 24 bins, a half-life
+    /// of 0.01: a bin is next reached 2,400 half-lives later.
+    #[test]
+    fn a_bucket_far_from_its_rows_reads_as_it_did() {
+        use super::super::{RowIn, Windows};
+        use rheon_core::ClockCfg;
+        let base = ProfileDef {
+            half_life: 0.01,
+            closed: Closed::Left,
+            ..def(PhaseSpan::Units(24.0), 24)
+        };
+        let win = Some(PhaseSpan::Units(1e6));
+        let defs = vec![
+            base.clone(),
+            ProfileDef {
+                window: win,
+                ..base.clone()
+            },
+            ProfileDef {
+                stat: ProfileStat::Var,
+                bias: true,
+                ..base.clone()
+            },
+            ProfileDef {
+                stat: ProfileStat::Var,
+                bias: true,
+                window: win,
+                ..base.clone()
+            },
+            ProfileDef {
+                stat: ProfileStat::Quantile,
+                quantile: Some(0.5),
+                window: win,
+                ..base
+            },
+        ];
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            ..ClockCfg::default()
+        };
+        let mut core = Windows::with_profiles(Vec::new(), Vec::new(), defs.clone(), cfg).unwrap();
+        let mut out: Vec<Vec<f64>> = vec![Vec::new(); defs.len()];
+        for k in 0..240u32 {
+            let gi = core.group(None);
+            core.push(&RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(f64::from(k) * 0.5)),
+                session: None,
+                values: &[f64::from(k % 7)],
+                accept: true,
+                lists: &[],
+            })
+            .unwrap();
+            for (o, col) in core.drain().values.iter().enumerate() {
+                out[o].extend(col);
+            }
+        }
+        for (o, col) in core.finish().values.iter().enumerate() {
+            out[o].extend(col);
+        }
+        // From the second day each row's bin holds rows a day back.
+        for i in 48..240 {
+            assert!(
+                (out[1][i] - out[0][i]).abs() < 1e-12,
+                "mean row {i}: {} {}",
+                out[1][i],
+                out[0][i]
+            );
+            assert!(!out[3][i].is_nan(), "variance row {i}");
+            assert!((out[3][i] - out[2][i]).abs() < 1e-9, "variance row {i}");
+            assert!(!out[4][i].is_nan(), "quantile row {i}");
         }
     }
 }
