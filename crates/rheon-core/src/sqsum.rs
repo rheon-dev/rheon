@@ -63,7 +63,7 @@ fn add_scaled(q: &mut f64, s: &mut i32, lam: f64, w: f64) {
     let mut held = lam * lam * *q;
     // Where the decay would take the sum held below the normal doubles, the
     // scale takes the decay's power of two and the sum's own: `λ = f · 2^e`
-    // and `q = g · 4^t`, `g` in `[1/4, 1)`, so `λ² · q · 4^s = (f² · g) ·
+    // and `q = g · 4^t`, `g` in `[1/2, 2)`, so `λ² · q · 4^s = (f² · g) ·
     // 4^(s + e + t)`, exactly, and the part kept is near 1. Only while the
     // weight the sum is of can still be a normal double, `Σw² ≤ (Σw)²`, so
     // to a scale of `2^-1022`: past it the weight itself is subnormal, and
@@ -84,11 +84,21 @@ fn add_scaled(q: &mut f64, s: &mut i32, lam: f64, w: f64) {
     // weight's own, read from the weight, not from its scaled value.
     if w.is_finite() && ws != 0.0 && !(LO..=HI).contains(&ws) {
         let (_, e) = crate::held_median::frexp(w.abs());
-        let t = e - i64::from(*s);
+        // Back to scale 0 where the weight is in range there and the sum
+        // held is a double at it, so that after a gap or one tiny row the
+        // sum returns to the plain form and `add`'s inlined path; else to
+        // the weight's own exponent. Either is exact where the sum held is
+        // a double at the new scale.
+        let home = (LO..=HI).contains(&w.abs()) && ldexp(held, 2 * i64::from(*s)).is_finite();
+        let (t, at) = if home {
+            (-i64::from(*s), 0)
+        } else {
+            (e - i64::from(*s), e)
+        };
         let moved = ldexp(held, -2 * t);
         if moved.is_finite() {
             held = moved;
-            ws = ldexp(w, -e);
+            ws = ldexp(w, -at);
             *s += t as i32;
         } else {
             // The sum held is more than `2^512` times the row's square at
@@ -316,7 +326,46 @@ mod tests {
         assert_eq!(count(4e-300, q, s).unwrap(), 4.0);
         add(&mut q, &mut s, 1.0, 1.0);
         assert!((count(1.0 + 4e-300, q, s).unwrap() - 1.0).abs() < 1e-15);
-        assert!(s.abs() < 2, "{s}");
+        assert_eq!(s, 0, "an ordinary row takes the scale back to 0");
+    }
+
+    /// PLAN 584 (M9-9): **after a long gap, or one tiny row, ordinary rows
+    /// return the sum to scale 0**, the plain form and `add`'s inlined
+    /// path, with the plain sum's bits. A gap of 600 half-lives (a half-life
+    /// of five minutes over a weekend is 786) moved the scale and left it
+    /// at the next weight's exponent, 1, so every later row took the cold
+    /// path and the state wrote the pair for good.
+    #[test]
+    fn ordinary_rows_take_the_scale_back_to_zero() {
+        let gap = 0.5f64.powf(600.0);
+        for first in [None, Some(1e-200)] {
+            let (mut q, mut s) = (0.0, 0);
+            let mut plain = 0.0f64;
+            match first {
+                None => {
+                    for i in 0..20 {
+                        add(&mut q, &mut s, 0.9, 0.7 + 0.01 * f64::from(i));
+                        plain = 0.81 * plain + (0.7 + 0.01 * f64::from(i)).powi(2);
+                    }
+                    add(&mut q, &mut s, gap, 0.0);
+                }
+                Some(w) => add(&mut q, &mut s, 1.0, w),
+            }
+            assert_ne!(s, 0, "the gap or the tiny row moved the scale");
+            let _ = plain;
+            plain = 0.0;
+            for i in 0..30 {
+                let w = 0.5 + 0.02 * f64::from(i);
+                add(&mut q, &mut s, 0.9, w);
+                plain = 0.81 * plain + w * w;
+                assert_eq!(s, 0, "{first:?} row {i}");
+            }
+            if first.is_none() {
+                assert_eq!(q.to_bits(), plain.to_bits());
+            } else {
+                assert!((q - plain).abs() <= 4.0 * f64::EPSILON * plain);
+            }
+        }
     }
 
     /// A row whose weight, taken to the sum's scale, is past the doubles

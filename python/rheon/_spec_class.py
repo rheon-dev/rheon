@@ -142,9 +142,14 @@ def ew_class(
         ``mu_c * I`` with ``mu_c`` the class's mean variance; or a number
         from 0 to 1 for a fixed intensity, toward ``mu_c * I`` or toward
         ``shrinkage_target``, a symmetric positive semidefinite matrix in
-        the features' units. ``"tied"`` pools the shrunk class matrices by
-        the priors, scikit-learn's ``LinearDiscriminantAnalysis`` with a
-        ``covariance_estimator``. ``precision_prior`` is still required and
+        the features' units. ``"tied"`` pools the class matrices by the
+        priors first and shrinks the pooled one once, its intensity read at
+        the pooled rows' Kish size, as Ledoit and Wolf's and OAS's
+        intensities are for the matrix being shrunk: scikit-learn's
+        ``LinearDiscriminantAnalysis`` with a ``covariance_estimator``
+        shrinks each class at its own size and then pools, which shrinks each
+        about as many times too hard as there are classes (14% to 90%
+        further from the true matrix). ``precision_prior`` is still required and
         added after: a class seen once has no spread and a trace of 0, so
         shrinkage alone leaves its matrix singular. Refused under
         ``covariance_type="diag"``, whose classes keep variances alone, and

@@ -118,10 +118,14 @@ fn simplex_nonneg_box_and_box_sum_satisfy_kkt_and_disable_ls_uncertainty() {
                 );
             }
 
-            // Linear least-squares uncertainty / leverage / support_coef are disabled.
+            // The noise gate reads the unbounded fit's statistic on the same
+            // moments (review 584, M10-7); the row's own inflation, the
+            // covariance and `support_coef` are the unbounded fit's alone
+            // and stay disabled.
             let mut buf = vec![0.0; 1];
-            assert!(!m.error_inflation_into(&mut buf));
-            assert!(!m.error_inflation_gate_into(&[0.1, 0.2, 0.3, 0.4], 1.0, &mut buf, 2.0));
+            assert!(m.error_inflation_into(&mut buf));
+            assert!(buf.iter().all(|r| *r >= 1.0), "{buf:?}");
+            assert!(m.error_inflation_gate_into(&[0.1, 0.2, 0.3, 0.4], 1.0, &mut buf, 2.0));
             assert!(!m.row_error_inflation_into(&[0.1, 0.2, 0.3, 0.4], 1.0, &mut buf));
             let mut sup = Vec::new();
             assert!(!m.support_coef_into(&mut sup));
@@ -233,7 +237,14 @@ fn collinear_and_constant_features_at_zero_ridge_solve_cleanly() {
         let slopes = &coef[1..];
         assert!((slopes.iter().sum::<f64>() - 1.0).abs() < 1e-10);
         assert!(slopes.iter().all(|&v| v >= -1e-10));
-        assert_eq!(m.solve_failures, 0);
+        // The duplicated column leaves the Hessian singular at `ridge = 0`:
+        // each solve starts from the projection of zero and is counted, as
+        // an ill-conditioned unbounded solve is (review 584, M10-6).
+        assert!(m.solve_failures > 0, "{}", m.solve_failures);
+        if standardize {
+            // The constant column takes the point of its box nearest 0.
+            assert_eq!(slopes[3], 0.0, "{slopes:?}");
+        }
     }
 }
 
@@ -317,20 +328,40 @@ fn gram_qp_solve_matches_ewridge_to_the_bit() {
         hi: vec![0.8, 0.6, 0.9],
         sum: Some(1.0),
     };
-    for &(fit_intercept, standardize) in
-        &[(true, false), (true, true), (false, false), (false, true)]
-    {
+    // Review 584 (M10-6, M10-13): at `ridge = 0` beside a duplicated column
+    // too, where the Hessian is singular and the model's warm start and the
+    // Gram's projection of zero parted on the build before.
+    for &(fit_intercept, standardize, collinear) in &[
+        (true, false, false),
+        (true, true, false),
+        (false, false, false),
+        (false, true, false),
+        (true, false, true),
+        (true, true, true),
+        (false, false, true),
+        (false, true, true),
+    ] {
+        let ridges: &[f64] = if collinear {
+            &[0.0, 1e-4, 0.2]
+        } else {
+            &[1e-4, 0.2]
+        };
         let mut cfg = base_cfg(k, 1, con.clone());
         cfg.fit_intercept = fit_intercept;
         cfg.standardize = standardize;
-        cfg.ridge = vec![1e-4, 0.2];
+        cfg.ridge = ridges.to_vec();
         let mut m = EwRidge::new(cfg).unwrap();
         let mut seed = 42u64;
         for t in 0..60 {
+            let x0 = 1.0 + 0.7 * lcg(&mut seed);
             let x = [
-                1.0 + 0.7 * lcg(&mut seed),
+                x0,
                 -2.0 + 3.0 * lcg(&mut seed),
-                0.5 + 0.2 * lcg(&mut seed),
+                if collinear {
+                    x0
+                } else {
+                    0.5 + 0.2 * lcg(&mut seed)
+                },
             ];
             let y = 0.7 + 1.2 * x[0] - 0.5 * x[1] + 0.6 * x[2] + 0.1 * lcg(&mut seed);
             m.step(&x, &[Some(y)], t as f64, 1.0);
@@ -377,7 +408,7 @@ fn gram_qp_solve_matches_ewridge_to_the_bit() {
         } else {
             (0..k_tot).collect()
         };
-        let res = qp_solve(&ga, 0, &slots, icept, &[1e-4, 0.2], standardize, &con);
+        let res = qp_solve(&ga, 0, &slots, icept, ridges, standardize, &con);
         assert!(res.hit_max_iter.iter().all(|&h| !h));
 
         let coefs = m.coefficients().unwrap();
@@ -387,7 +418,8 @@ fn gram_qp_solve_matches_ewridge_to_the_bit() {
                 assert_eq!(
                     got[c].to_bits(),
                     want[c].to_bits(),
-                    "({fit_intercept},{standardize}) ridge[{ri}] col {c}: got={} want={}",
+                    "({fit_intercept},{standardize},{collinear}) ridge[{ri}] col {c}: got={} \
+                     want={}",
                     got[c],
                     want[c]
                 );

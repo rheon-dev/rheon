@@ -83,7 +83,12 @@ fn run(m: &mut Glm, rows: &[(Vec<f64>, f64)], w: impl Fn(usize) -> f64) -> Vec<f
         .collect()
 }
 
-/// The batch target, `argmin Σ v d(y, μ)/2 + R/2 |b|²`, by Newton with step
+fn x_len(rows: &[(Vec<f64>, f64)]) -> usize {
+    rows.first().map_or(0, |(x, _)| x.len())
+}
+
+/// The batch target, `argmin Σ v d(y, μ)/2 + Σ P_i b_i²/2` (the refit's
+/// penalty, [`buffer_penalties`]), by Newton with step
 /// halving on full square systems solved by the oracle's LU (no arithmetic
 /// of the model's Cholesky), from 0, for 200 passes: a step under 1e-6
 /// is taken whole, since the objective's rounding can hide what it changes
@@ -91,8 +96,16 @@ fn run(m: &mut Glm, rows: &[(Vec<f64>, f64)], w: impl Fn(usize) -> f64) -> Vec<f
 fn batch(c: &GlmCfg, rows: &[(Vec<f64>, f64)], v: &[f64]) -> Vec<f64> {
     let fam = c.family();
     let k = c.k_total();
+    // The refit's penalty: its rows' own spreads at their weights.
+    let mut buf = Vec::new();
+    for ((x, y), vi) in rows.iter().zip(v) {
+        buf.extend_from_slice(x);
+        buf.push(*y);
+        buf.push(*vi);
+    }
+    let pen = buffer_penalties(c, &buf, x_len(rows));
     let obj = |b: &[f64]| -> f64 {
-        let mut f = 0.5 * c.ridge * b.iter().map(|t| t * t).sum::<f64>();
+        let mut f = 0.5 * pen.iter().zip(b).map(|(p, t)| p * t * t).sum::<f64>();
         for ((x, y), vi) in rows.iter().zip(v) {
             let (_, mu) = fam.mean(dot_aug(b, x, true)).unwrap();
             f += 0.5 * vi * fam.unit_deviance(*y, mu);
@@ -102,15 +115,15 @@ fn batch(c: &GlmCfg, rows: &[(Vec<f64>, f64)], v: &[f64]) -> Vec<f64> {
     let mut b = vec![0.0; k];
     for _ in 0..200 {
         let mut hess = vec![0.0; k * k];
-        let mut g: Vec<f64> = b.iter().map(|t| -c.ridge * t).collect();
+        let mut g: Vec<f64> = b.iter().zip(&pen).map(|(t, p)| -p * t).collect();
         for i in 0..k {
-            hess[i * k + i] = c.ridge;
+            hess[i * k + i] = pen[i];
         }
         for ((x, y), vi) in rows.iter().zip(v) {
             let xt: Vec<f64> = std::iter::once(1.0).chain(x.iter().copied()).collect();
             let wk = fam.working(dot_aug(&b, x, true), *y).unwrap();
             for i in 0..k {
-                g[i] += vi * wk.w * (wk.z - wk.eta) * xt[i];
+                g[i] += vi * wk.score * xt[i];
                 for m in 0..k {
                     hess[i * k + m] += vi * wk.w * xt[i] * xt[m];
                 }
@@ -138,14 +151,24 @@ fn max_gap(a: &[f64], b: &[f64]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// Without decay the increment form is the sums form `β = (G + R I)⁻¹ h`,
-/// `h += w W z x̃` (the module docs), checked row by row against the sums
-/// form written longhand with the oracle's LU, a capped row resetting `h`
-/// to `(G + R I) β`: the two share no solve, and agree to rounding
-/// (measured 2e-15 over 300 rows; the bound is 1e-10 of the fit's size).
+/// Without decay the increment form is the sums form `β_t = (G_t + P_t)⁻¹
+/// h_t`, `h_t = h_{t−1} + H (β_{t−1} − β') + w W z x̃`, at the penalty
+/// `P_t` of the row's own features (the module docs): the row scored at
+/// `β'`, `(G_{t−1} + P_t + H) β' = (G_{t−1} + P_{t−1} + H) β_{t−1}`, the fit
+/// before it re-solved at that penalty, `H` the intercept held by `R²/(R +
+/// G₀₀)`. Checked row by
+/// row against that sums form written longhand with the oracle's LU, `P_t`
+/// 0 on the intercept and `R` times each feature's running mean square on
+/// its slope, replayed from the rows, a capped row resetting `h` to `(G +
+/// P) β`: the two share no solve, and agree to rounding (the bound is 1e-10
+/// of the fit's size). Before review 584 the penalty's moves were a pull
+/// to the fit before, `h_t = h_{t−1} + (P_t − P_{t−1}) β_{t−1} + w W z x̃`,
+/// so a slope fitted while its feature had shown only small values kept
+/// the size that small penalty allowed.
 /// This is the Fisher recursion's algebra, so the target guard is off
-/// here: a row it scales is scaled as a capped row is
-/// (`guard_tests.rs` holds it).
+/// here: a row it scales is scaled as a capped row is (`guard_tests.rs`
+/// holds it); and so is the Poisson's second-order term
+/// (`second_order_tests.rs`).
 #[test]
 fn the_increment_form_is_the_sums_form() {
     for family in [GlmFamily::Poisson, GlmFamily::Gamma] {
@@ -154,14 +177,40 @@ fn the_increment_form_is_the_sums_form() {
             max_step: 1.0,
             ..cfg(family, 3, 0)
         };
-        let mut m = Glm::new(c.clone()).unwrap();
+        let mut m = Glm::new(c.clone()).unwrap().unlevelled();
         m.work.unguarded = true;
+        m.work.first_order = true;
         let fam = c.family();
         let k = 4;
         let mut g = vec![0.0; k * k];
         let mut h = vec![0.0; k];
         let mut b = vec![0.0; k];
-        for (x, y) in &rows {
+        let mut msq = [0.0; 3];
+        let mut pen_before = vec![0.0; k];
+        for (n, (x, y)) in rows.iter().enumerate() {
+            let f = 1.0 / (n + 1) as f64;
+            for i in 0..3 {
+                msq[i] += f * (x[i] * x[i] - msq[i]);
+            }
+            let mut pen = vec![0.0; k];
+            for i in 0..3 {
+                pen[i + 1] = c.ridge * msq[i];
+            }
+            if (0..k).any(|i| (pen[i] - pen_before[i]) * b[i] != 0.0) {
+                // `(G + P' + H) β' = (G + P + H) β = h + H β`, `H` the
+                // intercept held by `R²/(R + G₀₀)`; then `h = (G + P') β'`.
+                let hold = c.ridge * c.ridge / (c.ridge + g[0]);
+                let mut a = g.clone();
+                for i in 0..k {
+                    a[i * k + i] += pen[i];
+                }
+                a[0] += hold;
+                let mut rhs = h.clone();
+                rhs[0] += hold * b[0];
+                let nb = oracle::solve(&a, &rhs);
+                h[0] += hold * (b[0] - nb[0]);
+                b = nb;
+            }
             let xt: Vec<f64> = std::iter::once(1.0).chain(x.iter().copied()).collect();
             let wk = fam.working(dot_aug(&b, x, true), *y).unwrap();
             for i in 0..k {
@@ -172,7 +221,7 @@ fn the_increment_form_is_the_sums_form() {
             }
             let mut a = g.clone();
             for i in 0..k {
-                a[i * k + i] += 1.0;
+                a[i * k + i] += pen[i];
             }
             let mut nb = oracle::solve(&a, &h);
             let moved: f64 = xt
@@ -189,6 +238,7 @@ fn the_increment_form_is_the_sums_form() {
                     .collect();
             }
             b = nb;
+            pen_before = pen;
             m.step(x, &[Some(*y)], 1.0, 1.0);
             let got = &m.coefficients()[0];
             let size = b.iter().fold(1.0_f64, |a, v| a.max(v.abs()));
@@ -323,7 +373,9 @@ fn a_zero_weight_first_row_under_decay_is_finite() {
     assert_eq!(s.n_eff, 0.0);
     assert!(m.beta[0].iter().chain(&m.gram[0]).all(|v| *v == 0.0));
     m.step(&[0.5, -1.0], &[Some(3.0)], 1.0, 1.0);
-    assert!(m.beta[0].iter().all(|v| v.is_finite() && *v != 0.0));
+    // The first row moves the unpenalized intercept alone: it fits the row
+    // with no slope, the penalty's least.
+    assert!(m.beta[0].iter().all(|v| v.is_finite()) && m.beta[0][0] != 0.0);
     let b = m.beta.clone();
     m.step(&[0.5, -1.0], &[Some(3.0)], 7.0, 0.0);
     assert_eq!(m.beta, b);
@@ -355,7 +407,7 @@ fn the_cap_holds_a_rows_own_step() {
         max_step: 0.25,
         ..cfg(GlmFamily::Gamma, 2, 0)
     };
-    let mut m = Glm::new(c).unwrap();
+    let mut m = Glm::new(c).unwrap().unlevelled();
     let x = [1.5, -0.5];
     let before = dot_aug(&m.beta[0], &x, true);
     m.step(&x, &[Some(40.0)], 1.0, 1.0);
@@ -373,22 +425,28 @@ fn the_cap_holds_a_rows_own_step() {
 /// with either remedy stays near the truth.
 #[test]
 fn the_remedies_hold_the_start() {
-    let rows = stream(GlmFamily::Gamma, 20, 2000, 6);
-    let fit_of = |refit: u32, cap: f64, guarded: bool| {
+    let rows = stream(GlmFamily::Gamma, 20, 2000, 0);
+    let fit_of = |refit: u32, cap: f64, guarded: bool, level: bool| {
         let mut m = Glm::new(GlmCfg {
             max_step: cap,
             ..cfg(GlmFamily::Gamma, 19, refit)
         })
         .unwrap();
+        if !level {
+            m = m.unlevelled();
+        }
         m.work.unguarded = !guarded;
         run(&mut m, &rows, |_| 1.0);
         (m.coefficients()[0][0] - 0.5).abs()
     };
-    let fit = |refit: u32, cap: f64| fit_of(refit, cap, true);
+    let fit = |refit: u32, cap: f64| fit_of(refit, cap, true, true);
     assert!(
-        fit_of(0, f64::INFINITY, false) > 1.0,
+        fit_of(0, f64::INFINITY, false, false) > 1.0,
         "the plain recursion held on this seed"
     );
+    // The level's wait alone holds it: the rows enter `G` at the level
+    // they identify, not at the falling fits of an unidentified start.
+    assert!(fit_of(0, f64::INFINITY, false, true) < 0.1);
     assert!(fit(200, f64::INFINITY) < 0.1);
     assert!(fit(0, 1.0) < 0.1);
 }
@@ -471,7 +529,7 @@ fn cfg_validation_refuses_each_bad_field() {
             refit_clock: None,
             ..base.clone()
         },
-        "needs refit_rows above 0",
+        "needs a refit of the first rows",
     );
     refused(
         GlmCfg {

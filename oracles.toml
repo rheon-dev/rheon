@@ -5623,13 +5623,13 @@ p95 = 0.0
 [case."second_opinion_hmm.hmm_batch_limit.covs_over_tolerance"]
 ideal = 0.0
 n = 50
-worst = 0.230516
+worst = 0.243947
 p95 = 0.0999406
 
 [case."second_opinion_hmm.hmm_batch_limit.means_over_tolerance"]
 ideal = 0.0
 n = 50
-worst = 0.0683633
+worst = 0.0721127
 p95 = 0.040873
 
 [case."second_opinion_hmm.hmm_batch_limit.transitions_over_tolerance"]
@@ -6717,12 +6717,10 @@ n = 20
 worst = 0.297383
 p95 = 0.255085
 
-[case."second_opinion_glm_canonical.canonical_links.base_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.base_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.covariate_order"]
 ideal = 0.0
@@ -6730,12 +6728,10 @@ n = 20
 worst = 0.743191
 p95 = 0.356182
 
-[case."second_opinion_glm_canonical.canonical_links.covariate_order_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.covariate_order_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge"]
 ideal = 0.0
@@ -6743,12 +6739,10 @@ n = 20
 worst = 0.790715
 p95 = 0.272517
 
-[case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge"]
 ideal = 0.0
@@ -6756,12 +6750,10 @@ n = 20
 worst = 1.17866
 p95 = 1.16369
 
-[case."second_opinion_glm_canonical.canonical_links.first_y_huge_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.first_y_huge_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 15.0
-p95 = 14.0
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_tiny"]
 ideal = 0.0
@@ -6769,12 +6761,10 @@ n = 20
 worst = 0.298736
 p95 = 0.252359
 
-[case."second_opinion_glm_canonical.canonical_links.first_y_tiny_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.first_y_tiny_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.half_life_300"]
 ideal = 0.0
@@ -6782,12 +6772,10 @@ n = 20
 worst = 0.109844
 p95 = 0.0874313
 
-[case."second_opinion_glm_canonical.canonical_links.half_life_300_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.half_life_300_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.heavy_noise"]
 ideal = 0.0
@@ -6795,25 +6783,21 @@ n = 20
 worst = 0.361623
 p95 = 0.290429
 
-[case."second_opinion_glm_canonical.canonical_links.heavy_noise_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.heavy_noise_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.log_linear_truth"]
 ideal = 0.0
 n = 20
 worst = 0.266391
-p95 = 0.243035
+p95 = 0.249631
 
-[case."second_opinion_glm_canonical.canonical_links.log_linear_truth_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.log_linear_truth_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500"]
 ideal = 0.0
@@ -6821,12 +6805,10 @@ n = 20
 worst = 6.21617
 p95 = 6.14881
 
-[case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 11.0
-p95 = 11.0
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30"]
 ideal = 0.0
@@ -6834,25 +6816,21 @@ n = 20
 worst = 5.00582
 p95 = 2.85152
 
-[case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 13.0
-p95 = 5.0
 
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0"]
 ideal = 0.0
 n = 20
-worst = 0.513677
+worst = 0.538431
 p95 = 0.452334
 
-[case."second_opinion_glm_canonical.canonical_links.rare_category_near_0_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.rare_category_near_0_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.target_in_other_units"]
 ideal = 0.0
@@ -6860,12 +6838,10 @@ n = 20
 worst = 0.292221
 p95 = 0.245663
 
-[case."second_opinion_glm_canonical.canonical_links.target_in_other_units_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.target_in_other_units_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros"]
 ideal = 0.0
@@ -6873,12 +6849,10 @@ n = 20
 worst = 0.29802
 p95 = 0.228359
 
-[case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_3"]
 ideal = 0.0
@@ -6886,12 +6860,10 @@ n = 20
 worst = 0.392124
 p95 = 0.281881
 
-[case."second_opinion_glm_canonical.canonical_links.tweedie_3_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.tweedie_3_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.twenty_features"]
 ideal = 0.0
@@ -6899,12 +6871,10 @@ n = 20
 worst = 0.372317
 p95 = 0.368782
 
-[case."second_opinion_glm_canonical.canonical_links.twenty_features_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.twenty_features_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [case."second_opinion_glm_canonical.canonical_links.weights_with_zeros"]
 ideal = 0.0
@@ -6912,12 +6882,10 @@ n = 20
 worst = 0.255551
 p95 = 0.234697
 
-[case."second_opinion_glm_canonical.canonical_links.weights_with_zeros_nulls"]
+[case."second_opinion_glm_canonical.canonical_links.weights_with_zeros_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
-worst = 0.0
-p95 = 0.0
 
 [group."second_opinion_glm.log_link_guard"]
 tests = [
@@ -7445,13 +7413,6 @@ tests = [
 oracles = { "statsmodels" = "0.15.0" }
 dataset = ""
 
-[group."robust_se_types.robust_se_hc0_hc3_oracle"]
-tests = [
-    "tests/test_robust_se_types.py::test_robust_se_hc0_hc3_matches_statsmodels_over_50_seeds",
-]
-oracles = { "statsmodels" = "0.15.0" }
-dataset = ""
-
 [case."linear_constraints.linear_constraints_oracle.ewridge_rel_err"]
 ideal = 0.0
 n = 50
@@ -7472,30 +7433,6 @@ n = 50
 floor = 1e-08
 worst = 2.10488e-13
 p95 = 2.05191e-13
-
-[case."robust_se_types.robust_se_hc0_hc3_oracle.hc0_rel_gap"]
-ideal = 0.0
-n = 50
-worst = 0.0204339
-p95 = 0.0176112
-
-[case."robust_se_types.robust_se_hc0_hc3_oracle.hc1_rel_gap"]
-ideal = 0.0
-n = 50
-worst = 0.0204328
-p95 = 0.0176101
-
-[case."robust_se_types.robust_se_hc0_hc3_oracle.hc2_rel_gap"]
-ideal = 0.0
-n = 50
-worst = 0.0133467
-p95 = 0.012386
-
-[case."robust_se_types.robust_se_hc0_hc3_oracle.hc3_rel_gap"]
-ideal = 0.0
-n = 50
-worst = 0.029427
-p95 = 0.021169
 
 [group."conformal_variants.conformal_variants_oracles"]
 tests = [
@@ -8604,6 +8541,21 @@ tolerance = 0.0
 ideal = 0.0
 n = 1
 tolerance = 0.0
+
+[group."robust_se_types.robust_se_members_oracle"]
+tests = [
+    "tests/test_robust_se_types.py::test_robust_se_members_match_statsmodels_over_50_seeds",
+]
+oracles = { "statsmodels" = "0.15.0" }
+dataset = ""
+
+[case."robust_se_types.robust_se_members_oracle.hc0_rel_gap"]
+ideal = 0.0
+n = 50
+
+[case."robust_se_types.robust_se_members_oracle.hc2_rel_gap"]
+ideal = 0.0
+n = 50
 
 # --- raises
 
@@ -10934,6 +10886,22 @@ date = 2026-11-30
 reason = "a round-off case: arch's SciPy SLSQP optimum, which the shortfall is measured from, is computed on a runner whose CPU the run does not choose, and the gjr_t start cases read it a few times apart from run to run (1.24e-10 in the ledger, the same family of case as the one that read 3.59e-09); rheon's side is bit-identical (the case's fifty seeds' coefficients, variances and shortfalls read the same bits on darwin-arm64 at a580bca0 and at 349919d2a, whose garch linear algebra was rewritten in place), so the move is arch's; the quantity is a difference of two log-likelihoods near 1e3, three orders below the 1e-6 nats start bound; the 1e-8 floor of the other start cases cannot mask a real start shortfall"
 changelog = "A case whose oracle agrees to round-off has a floor"
 
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.rare_category_near_0.worst"
+from = 0.513677
+to = 0.538431
+date = 2026-12-01
+reason = "review 584, M8-1: each slope's penalty is R times its feature's mean square, where it was R in the feature's raw units, so the fit of x and of 1000 x predict the same; bisected on darwin-arm64 between 3d174eac1 and the branch head: the parent 838c398e4 reads the ledger to the digit (0.513677 worst, 0.243035 p95), 335703345 (M8-1..M8-14) reads 0.538431 and 0.249631 as the head does, and 335703345 with the penalty alone put back in raw units reads 0.518161 and 0.244979, within 1% of the ledger: the penalty is the move. On this design R times the mean square is R/3 for a feature uniform on [-1, 1] and R/50 for the 2% category, where it was R, so one seed's coefficient sits 0.025 (rare_category_near_0, seed 13) and 0.007 (log_linear_truth, seed 4) standard errors further from statsmodels' unpenalized fit; the rest of the group holds or tightens, and no error is left that a change would remove (the ruling on the glm ledger, 2026-12-01). Measured on darwin-arm64, whose base wheel reads this group's ledger to four digits."
+changelog = "penalizes each slope in its feature's units"
+
+[[raised]]
+key = "second_opinion_glm_canonical.canonical_links.log_linear_truth.p95"
+from = 0.243035
+to = 0.249631
+date = 2026-12-01
+reason = "review 584, M8-1: each slope's penalty is R times its feature's mean square, where it was R in the feature's raw units, so the fit of x and of 1000 x predict the same; bisected on darwin-arm64 between 3d174eac1 and the branch head: the parent 838c398e4 reads the ledger to the digit (0.513677 worst, 0.243035 p95), 335703345 (M8-1..M8-14) reads 0.538431 and 0.249631 as the head does, and 335703345 with the penalty alone put back in raw units reads 0.518161 and 0.244979, within 1% of the ledger: the penalty is the move. On this design R times the mean square is R/3 for a feature uniform on [-1, 1] and R/50 for the 2% category, where it was R, so one seed's coefficient sits 0.025 (rare_category_near_0, seed 13) and 0.007 (log_linear_truth, seed 4) standard errors further from statsmodels' unpenalized fit; the rest of the group holds or tightens, and no error is left that a change would remove (the ruling on the glm ledger, 2026-12-01). Measured on darwin-arm64, whose base wheel reads this group's ledger to four digits."
+changelog = "penalizes each slope in its feature's units"
+
 # --- retired
 
 [[raised]]
@@ -11143,6 +11111,22 @@ to = 0.00436383
 date = 2026-12-01
 reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
 changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
+
+[[raised]]
+key = "second_opinion_hmm.hmm_batch_limit.covs_over_tolerance.worst"
+from = 0.230516
+to = 0.243947
+date = 2026-12-01
+reason = "review 584 (M2-2, M2-3): under full each state forgets toward the pooled within-state covariance, where it forgot toward diag(psi), and the prior's scale takes each row winsorized at 5.646 psi; at no decay the prior's share fades as P0/(W + P0), but over these long streams of strongly correlated states the shrink's target is another matrix, so the online limit sits another distance from Baum-Welch's fit: worst seed of 50 measured on darwin-arm64, still under a quarter of the tolerance; the change buys 0.93 of rows in their true state where 0.51 were (8 features correlated at 0.8, half-life 30) and a prior scale one extreme row no longer moves 500-fold"
+changelog = "forgets each state toward the pooled within-state"
+
+[[raised]]
+key = "second_opinion_hmm.hmm_batch_limit.means_over_tolerance.worst"
+from = 0.0683633
+to = 0.0721127
+date = 2026-12-01
+reason = "review 584 (M2-2, M2-3): under full each state forgets toward the pooled within-state covariance, where it forgot toward diag(psi), and the prior's scale takes each row winsorized at 5.646 psi; at no decay the prior's share fades as P0/(W + P0), but over these long streams of strongly correlated states the shrink's target is another matrix, so the online limit sits another distance from Baum-Welch's fit: worst seed of 50 measured on darwin-arm64, still under a quarter of the tolerance; the change buys 0.93 of rows in their true state where 0.51 were (8 features correlated at 0.8, half-life 30) and a prior scale one extreme row no longer moves 500-fold"
+changelog = "forgets each state toward the pooled within-state"
 
 [[retired]]
 key = "second_opinion_ets.holtwinters_known.add_add"
@@ -11373,3 +11357,108 @@ reason = "The case held the start's fit to the best over the bank's set by arch'
 key = "second_opinion_garch.arch_grids.start_lo_gjr_t_500_short_in_set"
 date = 2026-12-01
 reason = "The case held the start's fit to the best over the bank's set by arch's likelihood, SLSQP's optimum less the start's: a difference of two values near 1e3 whose SLSQP side moved 1e-10 to 4e-9 nats between runners while the bank's bits did not, so it measured the oracle's noise far under the 1e-6 bound and could not tighten (three raises in two days). The grid now ledgers the count of seeds short of that best by more than the bound, the case of the same cell ending _over_bound, exact, ideal 0; the start's own decrement inside its set, the number its gate reads, is held at 1e-6 by construction (review 584, M3-13)."
+
+[[retired]]
+key = "robust_se_types.robust_se_hc0_hc3_oracle"
+date = 2026-12-01
+reason = "The grid held hc0 to hc3 each to statsmodels' member of the same name. hc0 is now 2.0.0's out-of-sample meat, each row's residual read before its update as HC3's leave-one-out residual is, and hc2 divides each residual by the row's error inflation; hc1 and hc3 were retired from the spec (review 584, M10-4 and M10-5). The grid now holds hc0 to HC3 and hc2 to HC2 as robust_se_types.robust_se_members_oracle, whose numbers CI's run writes."
+
+[[retired]]
+key = "robust_se_types.robust_se_hc0_hc3_oracle.hc0_rel_gap"
+date = 2026-12-01
+reason = "The grid held hc0 to hc3 each to statsmodels' member of the same name. hc0 is now 2.0.0's out-of-sample meat, each row's residual read before its update as HC3's leave-one-out residual is, and hc2 divides each residual by the row's error inflation; hc1 and hc3 were retired from the spec (review 584, M10-4 and M10-5). The grid now holds hc0 to HC3 and hc2 to HC2 as robust_se_types.robust_se_members_oracle, whose numbers CI's run writes."
+
+[[retired]]
+key = "robust_se_types.robust_se_hc0_hc3_oracle.hc1_rel_gap"
+date = 2026-12-01
+reason = "The grid held hc0 to hc3 each to statsmodels' member of the same name. hc0 is now 2.0.0's out-of-sample meat, each row's residual read before its update as HC3's leave-one-out residual is, and hc2 divides each residual by the row's error inflation; hc1 and hc3 were retired from the spec (review 584, M10-4 and M10-5). The grid now holds hc0 to HC3 and hc2 to HC2 as robust_se_types.robust_se_members_oracle, whose numbers CI's run writes."
+
+[[retired]]
+key = "robust_se_types.robust_se_hc0_hc3_oracle.hc2_rel_gap"
+date = 2026-12-01
+reason = "The grid held hc0 to hc3 each to statsmodels' member of the same name. hc0 is now 2.0.0's out-of-sample meat, each row's residual read before its update as HC3's leave-one-out residual is, and hc2 divides each residual by the row's error inflation; hc1 and hc3 were retired from the spec (review 584, M10-4 and M10-5). The grid now holds hc0 to HC3 and hc2 to HC2 as robust_se_types.robust_se_members_oracle, whose numbers CI's run writes."
+
+[[retired]]
+key = "robust_se_types.robust_se_hc0_hc3_oracle.hc3_rel_gap"
+date = 2026-12-01
+reason = "The grid held hc0 to hc3 each to statsmodels' member of the same name. hc0 is now 2.0.0's out-of-sample meat, each row's residual read before its update as HC3's leave-one-out residual is, and hc2 divides each residual by the row's error inflation; hc1 and hc3 were retired from the spec (review 584, M10-4 and M10-5). The grid now holds hc0 to HC3 and hc2 to HC2 as robust_se_types.robust_se_members_oracle, whose numbers CI's run writes."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.base_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.covariate_order_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.eta_to_the_edge_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.first_y_huge_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.first_y_tiny_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.half_life_300_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.heavy_noise_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.log_linear_truth_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.outlier_at_row_30_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.rare_category_near_0_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.target_in_other_units_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.tweedie_3_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.twenty_features_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_glm_canonical.canonical_links.weights_with_zeros_nulls"
+date = 2026-12-01
+reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."

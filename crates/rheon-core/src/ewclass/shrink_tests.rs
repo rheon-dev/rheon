@@ -37,9 +37,11 @@ fn rows(n: usize, k: usize, seed: u64) -> Vec<(Vec<f64>, usize)> {
 }
 
 /// The posteriors by definition: per class the biased covariance of its
-/// rows, shrunk at the estimator's intensity on those rows, the ridge
-/// `prior · s_c` added (`s_c` the class's scale, `1/n_c` at unit weights
-/// and no decay), pooled by the priors under `tied`; then Gaussian scores
+/// rows, shrunk at the estimator's intensity on those rows (under `tied` the
+/// classes' covariances pooled by the priors first and the pooled matrix
+/// shrunk once, at the pooled rows' size), the ridge `prior · s_c` added
+/// (`s_c` the class's scale, `1/n_c` at unit weights and no decay); then
+/// Gaussian scores
 /// through `crate::oracle`'s LU and a softmax.
 fn definition(
     seen: &[(Vec<f64>, usize)],
@@ -50,9 +52,22 @@ fn definition(
     sh: &Shrinkage,
     prior: f64,
 ) -> Vec<f64> {
-    let mut mats = Vec::new();
-    let mut means = Vec::new();
-    let mut counts = Vec::new();
+    let intensity = |s: &[f64], f: f64, n: f64| {
+        let tr: f64 = (0..k).map(|i| s[i * k + i]).sum();
+        let frob2: f64 = s.iter().map(|v| v * v).sum();
+        let sc = match sh {
+            Shrinkage::LedoitWolf => crate::shrink::ledoit_wolf(k, tr, frob2, f, Some(n)),
+            Shrinkage::Oas => crate::shrink::oas(k, tr, frob2, Some(n)),
+            Shrinkage::Fixed { intensity, .. } => *intensity,
+        };
+        let mut shrunk: Vec<f64> = s.iter().map(|v| (1.0 - sc) * v).collect();
+        for i in 0..k {
+            shrunk[i * k + i] += sc * tr / k as f64;
+        }
+        shrunk
+    };
+    let (mut raw, mut fourths, mut means, mut counts) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for c in 0..nc {
         let xs: Vec<&Vec<f64>> = seen
             .iter()
@@ -75,25 +90,37 @@ fn definition(
                 }
             }
         }
-        let tr: f64 = (0..k).map(|i| s[i * k + i]).sum();
-        let frob2: f64 = s.iter().map(|v| v * v).sum();
-        let sc = match sh {
-            Shrinkage::LedoitWolf => crate::shrink::ledoit_wolf(k, tr, frob2, f, Some(n)),
-            Shrinkage::Oas => crate::shrink::oas(k, tr, frob2, Some(n)),
-            Shrinkage::Fixed { intensity, .. } => *intensity,
-        };
-        let mut shrunk: Vec<f64> = s.iter().map(|v| (1.0 - sc) * v).collect();
-        for i in 0..k {
-            shrunk[i * k + i] += sc * tr / k as f64 + prior / n;
-        }
-        mats.push(shrunk);
+        raw.push(s);
+        fourths.push(f);
         means.push(m);
         counts.push(n);
     }
     let total: f64 = counts.iter().sum();
-    let pooled: Vec<f64> = (0..k * k)
-        .map(|ij| (0..nc).map(|c| counts[c] / total * mats[c][ij]).sum())
+    // `full`: each class shrunk at its own size; `tied`: the pooled
+    // co-moments shrunk once at the pooled size (here `Σ n_c`) and the pooled
+    // fourth moment (review 584, M11-3); each with its ridge `prior / n_c`.
+    let mats: Vec<Vec<f64>> = (0..nc)
+        .map(|c| {
+            let mut m = intensity(&raw[c], fourths[c], counts[c]);
+            for i in 0..k {
+                m[i * k + i] += prior / counts[c];
+            }
+            m
+        })
         .collect();
+    let pooled: Vec<f64> = {
+        let s: Vec<f64> = (0..k * k)
+            .map(|ij| (0..nc).map(|c| counts[c] / total * raw[c][ij]).sum())
+            .collect();
+        let f: f64 = (0..nc).map(|c| counts[c] / total * fourths[c]).sum();
+        let mut m = intensity(&s, f, total);
+        for n_c in &counts {
+            for i in 0..k {
+                m[i * k + i] += n_c / total * prior / n_c;
+            }
+        }
+        m
+    };
     let ell: Vec<f64> = (0..nc)
         .map(|c| {
             let m = if matches!(covariance, Covariance::Shared) {
@@ -117,7 +144,7 @@ fn definition(
 /// `full` shape under Ledoit and Wolf's); the bound is about fifteen times
 /// that, the definition's LU against the model's Cholesky.
 #[test]
-fn each_class_is_shrunk_then_pooled() {
+fn full_shrinks_each_class_and_tied_the_pooled_matrix() {
     let (k, nc) = (4, 3);
     let data = rows(150, k, 7);
     let fixed = Shrinkage::Fixed {

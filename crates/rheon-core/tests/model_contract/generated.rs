@@ -1836,23 +1836,34 @@ mod generated {
             }, &rows, split)?;
         }
 
-        /// `ewm_moments` under decay, row window, and clock window. Windowed
-        /// forms round-trip through named msgpack (`contract_named`), matching
-        /// `BOCPD-4` and `HMM-5 (4)` (non-trailing `skip_serializing_if` on
+        /// `ewm_moments` under decay, row window, and clock window, each
+        /// window both with no decay and under a finite half-life (review
+        /// 584, M11-11 (a): the windows under decay, where M11-9's weight
+        /// lived, were held by no contract). Windowed forms round-trip
+        /// through named msgpack (`contract_named`), matching `BOCPD-4` and
+        /// `HMM-5 (4)` (non-trailing `skip_serializing_if` on
         /// `EwmMoments::bufs` / `EwmMomentsCfg` breaks compact positional
         /// msgpack; every bank file writes named msgpack).
         #[test]
-        fn ewm_moments(rows in stream_of(1, 0, false), split in 0usize..60, mode in 0usize..3) {
+        fn ewm_moments(rows in stream_of(1, 0, false), split in 0usize..60, mode in 0usize..5) {
             let build = || {
                 let c = match mode {
                     0 => ewm_moments_cfg(),
-                    1 => EwmMomentsCfg {
-                        decay: Decay::Halflife(f64::INFINITY),
+                    1 | 3 => EwmMomentsCfg {
+                        decay: if mode == 1 {
+                            Decay::Halflife(f64::INFINITY)
+                        } else {
+                            Decay::Halflife(6.0)
+                        },
                         window_rows: Some(8),
                         ..ewm_moments_cfg()
                     },
                     _ => EwmMomentsCfg {
-                        decay: Decay::Halflife(f64::INFINITY),
+                        decay: if mode == 2 {
+                            Decay::Halflife(f64::INFINITY)
+                        } else {
+                            Decay::Halflife(6.0)
+                        },
                         clocked: true,
                         window_clock: Some(12.5),
                         ..ewm_moments_cfg()

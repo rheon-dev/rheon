@@ -123,6 +123,92 @@ model that only the new build has is listed as an addition and passes.
   terms, where both rested on Kish's count (22 rows); `sgd`'s level compares
   its two gains as gains, and its refit's ridge is relative to each
   column's spread. Moves: `sgd.*`, `pa.*`, `ftrl.*`.
+- **A target's Kish size holds at weights whose squares leave the
+  doubles** (review 584): its `Σw²` is kept at a power of 4 of its own, as
+  the Gram's is, so `ar`'s `select`, `vector_ar`'s reads and `ewridge`'s
+  pairwise sizes at weights of `1e-200` read as at 1. `ewm_moments` takes
+  `bias` as a table from each term to its own.
+- **`rcov`'s kernel estimates a block that is one stretch of `2m − 1`
+  returns** (review 584): its condition is the block's jittered return,
+  where `n < 2m` refused it and a later one-return stretch then read its
+  fused return. `ewm_moments` refuses an order past 1,000 (500 beside
+  `emit_se`), which no summary holds, and a windowed model decays its weight
+  over a row of weight 0 as an unwindowed one does. `ew_cov`'s `raw_cov` and
+  `lag_corr` read the unshrunk moments. Moves: `rcov.*`.
+- **A windowed `ew_cov` or `ew_class` under decay reads its precision
+  prior as one unit row at the window's start** (review 584): the scale is
+  the decay since the cut over the window's weight. It kept the stream's
+  decay, so the window's ridge tended to 0 as the stream ran: at a
+  half-life of 50 after 400 rows a class read 1.00 where a model of the
+  window's rows reads 0.46. `oas` is the paper's Eq. 23 (scikit-learn's
+  `OAS` drops its `2/p` terms, which at two features shrink more than no
+  shrinkage), and `ew_class`'s `tied` shrinks the pooled matrix once. Moves: `ew_class.p_*`, `ew_class.loglik*`, `ew_cov.mahal*`,
+  `ew_cov.partial_corr*`, `ew_cov.loglik*`.
+- **`ewridge`'s influence reads the fit's own system, `evidence` defaults
+  to no hyperprior, and the gate under `pairwise` stops truncating every
+  Gram** (review 584). Cook's distance and DFBETAS read the projected
+  system under `constraints` (both paths now agree; `k − q` free
+  coefficients) and the pooled intercept's share under `prior_weight`;
+  both are refused beside `evidence`. `evidence_prior` defaults to 0, the
+  same fit in every unit of the target, and its fixed point stops on the
+  coefficients' relative move, counting a pass cap in `solve_failures`; a
+  centred fit counts its level's degree of freedom and variance, which
+  scikit-learn's form leaves out (a 90% interval covered 0.72 of next rows
+  at 8 rows, now 0.78). A child with no weight reports its prior's row
+  inflation, `sqrt(1 + z̃'z̃/τ)`, and one whose parent gives no prior reads
+  the plain floor of a row per unknown. A bounded fit is gated by the
+  unbounded fit's `error_inflation` on the same moments, not a row per
+  unknown; a constant column takes its box's point nearest 0, and a
+  singular one is solved from the projection of zero, so `rheon.gram.solve`
+  agrees on every Gram. Moves: `ewridge.pred_std_*`, `ewridge.pred_*`,
+  `ewridge.coef`, `ewridge.withheld_reason`, `ewridge.resid_*`.
+- **`glm` penalizes each slope in its feature's units and not the
+  intercept, takes the exact step on every upward log-link row, and its
+  adaptive refit commits only once the rows determine the fit** (review
+  584). The ridge is `R` times each feature's mean square, so `x` and
+  `1000 x` fit alike; the unpenalized intercept no longer pulls a 0.1% rate
+  to 1.6 times itself. A refit check needs no penalty pseudo-row to hold
+  more than 1/16 of its coefficient and, under the log and logit links,
+  each row's `η` to a quarter of a unit (16 rows of zeros committed and
+  stayed 5 to 7 SEs off); its plateau is read from the decay, and a check
+  that does not commit installs its fit. Before a row is scored under the
+  log and logit links, the fit is re-solved at the penalty its features
+  set, so a slope fitted on a
+  feature's small first draws is not carried onto its first draw of
+  ordinary size (no refit and no cap: 138 SEs off on a 300-row stream).
+  With no refit a target's level waits, withheld as `not_identified`, until
+  its mean's standard error on the log (log-odds) scale is at most 1/4, and
+  the fit starts from it by one Fisher pass of those rows: a start on zeros
+  or one far draw sat up to 34 SEs off at 300 rows, now under 4. While an adaptive refit waits, a row its installed fit gives a
+  mean at takes the inverse and power links' exact step, which keeps `η`
+  above 0 where the Fisher step left null predictions. A log-link mean past
+  the clip of `±30` is withheld as `outside_link_range` where it read
+  `e^30`. Score and binomial weight are
+  in closed form. Moves: `glm.*`.
+- **`expectile` keeps centred moments, penalizes each slope by its
+  feature's spread, and reads its refit check at the fit's weights**
+  (review 584). A feature at 1e6 with a spread of 1e-3 is fitted; the Kish
+  count and leverages are of `w a`, so at 0.99 the check waits for the
+  heavy side; the plateau is the decay's; no default refit at `tau = 0.5`.
+  Moves: `expectile.*`.
+- **`hmm` under `"full"` forgets each state toward the pooled within-state
+  covariance, and every shape tracks the prior's scale by a winsorized
+  step** (review 584). The diagonal target shrank every correlation by the
+  prior's share: on two regimes in 8 features correlated at 0.8 a learning
+  filter put 0.51 of the rows in their true state at a half-life of 30, now
+  0.93; with the features independent nothing changes. Each row's squared
+  deviation enters the scale clipped at 5.646 times it (95% Gaussian
+  efficiency), so one row at `(1000, 1000)` no longer takes it from 0.9 to
+  500 for ten half-lives. The factor form moves its prior where the
+  coordinates' ratios spread past `2τ/√κ(R)` as well. A state saved before
+  keeps the old target and step. Moves: `hmm.filtered_state*`, `hmm.predicted_state*`, `hmm.state`,
+  `hmm.loglik`, `hmm.coef`.
+- **`hmm` refuses `means_weight = 0`, a `warm_rows` whose buffer passes 256
+  MiB, and `max_state_bytes` without `smooth_lag`**: a weight of 0 put
+  every state's mean on the first learned row, the buffer had no cap, and
+  one cap over a smoother of 256 KB and a warm-up of 256 MiB cut the
+  warm-up a thousandfold. `max_state_bytes` now caps the smoother alone
+  (review 584).
 
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
@@ -281,7 +367,7 @@ model that only the new build has is listed as an addition and passes.
   `feature_ks_window_rows`/`feature_ks_recent_rows`; `rp.spec.realized`
   `lm_window` → `lm_window_rows` and `lm_beta` → `lm_alpha` (the significance, one minus the old confidence);
   `rp.spec.kalman` `alpha`/`beta`/`kappa` → `ukf_alpha`/`ukf_beta`/`ukf_kappa`;
-  `rp.spec.huber(huber_norm -> norm)`; `rp.spec.ewm_moments(se -> emit_se)`;
+  `rp.spec.huber(huber_norm -> norm)`;
   `ModelBank.vector_ar(stderr -> se)`; `rp.ops.ewm_profile(offset -> origin,
   buckets -> bins)`; `rp.corr.epps_invert(L -> lags)`;
   `rp.eval.classification_metrics`/`reliability_bins(n_bins -> bins)`;
@@ -673,8 +759,8 @@ model that only the new build has is listed as an addition and passes.
   clustering** (PLAN 517–525; all new options default off so existing outputs
   and schemas are unchanged):
   - **`ew_cov` uncentered covariance and Gaussian log-likelihood** (PLAN 517):
-    `assume_centered=True` emits uncentered `raw_cov` (RiskMetrics EWMA) and
-    `emit_loglik=True` emits Gaussian log-likelihood beside `mahal`, verified
+    `stats=["raw_cov"]` emits uncentered `raw_cov` (RiskMetrics EWMA) and
+    `stats=["loglik"]` emits Gaussian log-likelihood beside `mahal`, verified
     against `scikit-learn` and `scipy.stats.multivariate_normal.logpdf`.
   - **Window operators** (PLAN 518): `rp.ops.rolling_quantile` (exact windowed
     quantile with Polars `interpolation=`), `rp.ops.rolling_rank`, and
@@ -797,8 +883,9 @@ model that only the new build has is listed as an addition and passes.
   - `rp.spec.bandit` fits disjoint per-arm exponentially weighted ridge models (`policy="linucb"` default, `"thompson"`, `"epsilon_greedy"`), emitting out-of-sample `arm`, `score`, `score_<arm>` (and `p_arm` under `"epsilon_greedy"`), with counter-based Philox4x64-10 draws keyed by spec name and step for chunk-invariant reproducibility across platforms. Supports decay (`half_life`/`lam`), frequency weights, `fit_intercept`, and `max_state_bytes` (default 256 KiB, ceiling 64 MiB). Verified against `mabwiser` and longhand definitions across 50 seeds.
   - `rp.spec.half_space_trees` implements Tan, Ting and Liu's Half-Space Trees with fixed tumbling reference/working windows (`n_trees=10`, `height=8`, `window_rows=250`, optional per-feature `limits`, Philox4x64-10 seeding), emitting normalized anomaly `score` in `[0, 1]` after the first tumbling window (`below_warm_rows` until warm). Matches `river.anomaly.HalfSpaceTrees` to the bit on shared trees.
   - `rp.spec.random_cut_forest` implements Guha et al.'s Robust Random Cut Forest (`n_trees=40`, `tree_size=256`, `shingle_size=1`, Philox4x64-10 seeding) with uniform cut dimension selection over bounding-box spans and incremental CoDisp scoring (`score >= 0`, `below_warm_rows` until `shingle_size` consecutive rows fill the buffer). Both anomaly models enforce `max_state_bytes` at spec validation (up to 64 MiB ceiling), ignore zero-weight rows (hard rule 9), and add schema-72 (unreleased) frozen fixtures (`bandit`, `half_space_trees`, `random_cut_forest`, and `bank_bandit_anomaly`).
-- **HC0–HC3 robust standard errors, linear equality constraints, and top-level `max_state_bytes`** (PLAN 512, 516; the user, 2026-11-27).
-  - `robust_se_types` (list of `"hc0"`, `"hc1"`, `"hc2"`, `"hc3"`, default `["hc0"]` when `emit_robust_se=True`) computes heteroskedasticity-consistent sandwich covariance variants in one pass (with HC2/HC3 leverage scaling `1/(1-h_t)` and `1/(1-h_t)^2`, clipped away from singular leverages) and emits `robust_se_coef` (or per-type fields when multiple types are requested); `emit_robust_se=True` alone keeps 2.0.0 bit-exact outputs and state. Also adds M-estimator sandwich SEs for `huber`, Hall-Sheather kernel-density robust SEs for `quantile`, and ordered cluster-robust SEs (`robust_se_lags` / cluster support), verified against `statsmodels`.
+- **A second robust standard error, huber's M-estimator sandwich, linear equality constraints, and top-level `max_state_bytes`** (PLAN 512, 516; the user, 2026-11-27; review 584).
+  - `robust_se_types` lists the members to write, from `"hc0"` and `"hc2"`. `se_coef_hc0` is 2.0.0's column on every spec, the out-of-sample residual's meat (HC3's numbers in MacKinnon and White's taxonomy); `se_coef_hc2` divides each residual by the row's own `error_inflation`, unbiased for the noise under the fit as it is: at a half-life of 20 rows it read 0.97 to 1.01 of the coefficients' true variance where `hc0` read 1.07 to 1.09. The in-sample HC0 to HC2 divide by a leverage that holds only where a row's weight is its noise's inverse, and read 0.77 to 0.92 under decay, so `"hc1"` and `"hc3"` are not offered.
+  - `huber` (the Huber norm) takes `emit_robust_se`: its `se_coef_hc0` is the M-estimator's sandwich, the scores `clamp(e, ±c)` over the bread of `1{|e| <= c}` at the cut each row was scored at, held to statsmodels `RLM`'s. `quantile`'s Hall-Sheather errors and cluster-robust errors are not built.
   - `constraints` on `rp.spec.ewridge`, `rp.spec.rls`, and `rheon.gram.solve` imposes exact linear equality constraints `C beta = d` via closed-form KKT / null-space projection on the Gram system (zero extra state bytes for the solver beyond the constraint matrix, compatible with decay, windows, and uncertainty outputs), verified against `statsmodels` `RecursiveLS(constraints=)` and `GLM.fit_constrained`.
   - `max_state_bytes` is promoted to top-level `Spec` / `CommonKwargs` so every model and diagnostic buffer shares one uniform per-group byte-cap parameter (schema 72, unreleased; new frozen fixtures `bank_robust_se_types` and `bank_constrained`).
 - **Streaming and evaluation interval/loss scores, plus asymmetric, multi-level and p-value conformal variants** (PLAN 513, 515; the user, 2026-11-27).
@@ -1326,7 +1413,7 @@ model that only the new build has is listed as an addition and passes.
   temporal clock), to a power, and reads it as a central, raw or
   standardized moment or a cumulant (`kind`), plug-in or unbiased to order
   4 (`bias`, each statistic's Polars default), with its standard error
-  under `se=True`, decayed or over `window_rows` or `window_size`. Skew,
+  under `emit_se=True`, decayed or over `window_rows` or `window_size`. Skew,
   kurtosis, cumulants, co-skewness, autocovariances and autocorrelations
   are its terms, read before each row from one bounded state, merged a row
   at a time by Pebay's update. Its fields are each term, `se_<term>` after
@@ -1547,10 +1634,13 @@ model that only the new build has is listed as an addition and passes.
   while the buffer fills its rows are held to a step of 1 in their own
   linear predictor, and `max_step` is the alternative with no buffer, at
   1.5 to 2 times the refit's gap without decay. A row weight counts its row
-  (statsmodels' `freq_weights`). Against statsmodels' `GLM` and glum over
-  50 seeds at 20 coefficients the largest gap was 0.47, 0.33 and 0.61
-  standard errors at 10,000 rows (Poisson, Gamma, Tweedie at `p = 1.5`) and
-  0.20, 0.16 and 0.31 at 100,000. A target outside the family's range is
+  (statsmodels' `freq_weights`). A Poisson or binomial row is scored
+  against `y − ½μ''(η)v`, `v` the fit's variance at the row (a
+  second-order term, no new solve), which removes the frozen weights'
+  `k ln(n/n₀)/(2μ̄n)` drift from the batch fit. Against statsmodels' `GLM`
+  and glum over 5 seeds at 20 coefficients the largest gap was 0.10, 0.15
+  and 0.11 standard errors at 10,000 rows (Poisson, Gamma, Tweedie at
+  `p = 1.5`) and 0.023, 0.057 and 0.058 at 100,000. A target outside the family's range is
   refused, naming the row. Decay only, no window: an exact window needs
   each row in it. The family objects (variance, link, unit deviance,
   working weight and response) are written once in `rheon-core`'s
@@ -1770,6 +1860,12 @@ model that only the new build has is listed as an addition and passes.
 
 - A `kalman` state with a smoother round-trips the positional msgpack
   encoding (PLAN 584 M1-8).
+- **`hmm`'s fixed-lag smoother reads each lagged row through the matrix it
+  had**: under `tvtp_coef` its own `Π(z)`, where every step read the
+  current row's and a smoothed posterior was off by up to 0.98. It anchors
+  at the filter's own posterior, so a row 745 nats nearer a state the chain
+  cannot reach no longer leaves a stale anchor and a label with no value
+  (review 584).
 - **The incomplete beta and gamma functions in the deep tail** (PLAN 558).
   `betainc`, `gammainc` and `gammaincc` now compute with the core's own
   series and continued fractions on `libm`, in place of the earlier ones,
@@ -3753,6 +3849,12 @@ model that only the new build has is listed as an addition and passes.
 
 - `kalman`'s EKF takes 125 to 278 ns a row at 5 features, 391 to 553 at 20
   (arm64), the UKF 9% to 25% more, the linear filter 3% to 7% (PLAN 584 M1).
+- **`glm` under the log link costs 8% to 44% more a row** (review 584):
+  the exact step's root on every upward row and the slopes' penalty from
+  the features' mean squares. Poisson, adaptive refit, arm64, best of 3:
+  112 to 161 ns at 4 coefficients, 327 to 389 at 9, 1,780 to 1,921 at 21
+  (load 4). It buys a step that rises with its target. `expectile`'s
+  centred one pass is 0% to 8% faster.
 - **Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and
   a windowed `ewm_mean` or `ewm_sum` take 9% to 31% fewer instructions a
   row.** `ewridge`'s solve keeps its rarer paths (the evidence, a prior,

@@ -37,58 +37,6 @@ fn base_cfg(n_features: usize, n_targets: usize) -> EwRidgeCfg {
     }
 }
 
-/// Dense Gaussian elimination with partial pivoting (`A x = b`, `n x n`).
-fn dense_solve(mut a: Vec<f64>, mut b: Vec<f64>, n: usize) -> Vec<f64> {
-    for i in 0..n {
-        let mut piv = i;
-        let mut best = a[i * n + i].abs();
-        for r in (i + 1)..n {
-            let v = a[r * n + i].abs();
-            if v > best {
-                best = v;
-                piv = r;
-            }
-        }
-        assert!(best > 1e-15, "singular oracle system at col {i}");
-        if piv != i {
-            for c in i..n {
-                a.swap(i * n + c, piv * n + c);
-            }
-            b.swap(i, piv);
-        }
-        let d = a[i * n + i];
-        for r in (i + 1)..n {
-            let f = a[r * n + i] / d;
-            for c in i..n {
-                a[r * n + c] -= f * a[i * n + c];
-            }
-            b[r] -= f * b[i];
-        }
-    }
-    let mut x = vec![0.0; n];
-    for i in (0..n).rev() {
-        let mut s = b[i];
-        for c in (i + 1)..n {
-            s -= a[i * n + c] * x[c];
-        }
-        x[i] = s / a[i * n + i];
-    }
-    x
-}
-
-fn dense_inv(a: &[f64], n: usize) -> Vec<f64> {
-    let mut inv = vec![0.0; n * n];
-    for c in 0..n {
-        let mut e = vec![0.0; n];
-        e[c] = 1.0;
-        let col = dense_solve(a.to_vec(), e, n);
-        for r in 0..n {
-            inv[r * n + c] = col[r];
-        }
-    }
-    inv
-}
-
 fn synthetic_rows(n: usize, k: usize, seed: u64, shift: f64) -> Vec<(Vec<f64>, f64, f64)> {
     let mut s = seed;
     let mut next = || -> f64 {
@@ -177,8 +125,11 @@ fn unstd_oracle(
         }
         b[i] += p_pen * bp[i];
     }
-    let beta = dense_solve(a.clone(), b, kc);
-    let a_inv = dense_inv(&a, kc);
+    // The oracle's partial-pivot LU, which shares no arithmetic with the
+    // model's Cholesky (CLAUDE.md, oracles in Rust tests).
+    let beta = crate::oracle::solve(&a, &b);
+    let a_inv = crate::oracle::inverse(&a);
+    let _ = kc;
     let n_kish = (w_tot * w_tot) / w2_tot;
     (beta, a_inv, w_tot, n_kish)
 }
@@ -444,14 +395,17 @@ fn cold_start_limits_and_zero_weight_immutability() {
     m.set_keep_factor(true);
     m.set_step_priors_flat(Some(&bp), Some(&bp));
 
-    // At W = 0: cold-start predicts dot(bp, [1, x]) and inflation is 1.0.
+    // At W = 0: cold-start predicts dot(bp, [1, x]); the stream's average
+    // inflation is 1 (`edf → 0`), and the row's is the prior's alone, the
+    // limit of the child's form as its weight falls to 0: `sqrt(1 + (1 +
+    // |x|²)/τ)` (PLAN 584, M9-6), where 1 read a weak prior as exact.
     let x0 = vec![1.0, 2.0];
     let mut infl = Vec::new();
     assert!(m.error_inflation_into(&mut infl));
     assert_eq!(infl[0], 1.0);
     let mut row_infl = Vec::new();
     assert!(m.row_error_inflation_into(&x0, 1.0, &mut row_infl));
-    assert_eq!(row_infl[0], 1.0);
+    assert_eq!(row_infl[0], (1.0f64 + (1.0 + 1.0 + 4.0) / 10.0).sqrt());
 
     // Zero-weight row: predicts from cold-start prior, does NOT mutate
     // moments, dynamic_prior, or beta (Rule 9: clock/decay only).
@@ -576,4 +530,35 @@ fn cfg_validation_refuses_invalid_prior_options() {
     let mut cfg = base_cfg(2, 1);
     cfg.feature_sets = vec![("a".into(), vec![0])];
     assert!(EwRidge::new(cfg).is_err());
+}
+
+/// PLAN 584 (M9-7): **the floor follows the prior, not the configuration.**
+/// A child under `prior_weight` with no `min_weight` given: where its parent
+/// gives a prior it predicts from its first rows; where the parent gives
+/// none (a null prior, its parent not ready), its solve is the plain fit,
+/// which withholds until the target's weight reaches a row per unknown --
+/// on the build before, its second row was predicted from a plain fit of
+/// one row against three unknowns. The first row the floor is met, it
+/// predicts again.
+#[test]
+fn a_solve_with_no_prior_reads_the_plain_floor() {
+    let rows = synthetic_rows(6, 2, 7, 0.0);
+    let bp = vec![2.0, 0.5, -1.0];
+    let nan = vec![f64::NAN; 3];
+    let run = |prior: &[f64]| {
+        let mut m = EwRidge::new(base_cfg(2, 1)).unwrap();
+        rows.iter()
+            .map(|(x, y, _)| {
+                m.set_step_priors_flat(Some(prior), Some(prior));
+                m.step(x, &[Some(*y)], 1.0, 1.0).pred[0]
+            })
+            .collect::<Vec<f64>>()
+    };
+    let with = run(&bp);
+    assert!(with.iter().all(|p| p.is_finite()), "{with:?}");
+    let without = run(&nan);
+    // Rows 0 to 3 are predicted from the fits of 0 to 3 rows: below three
+    // unknowns' floor through the fit of two rows.
+    assert!(without[..3].iter().all(|p| p.is_nan()), "{without:?}");
+    assert!(without[4..].iter().all(|p| p.is_finite()), "{without:?}");
 }

@@ -197,6 +197,11 @@ pub struct Working {
     pub w: f64,
     /// The working response `z = η + (y − μ) g'(μ)`.
     pub z: f64,
+    /// The score a unit of row weight gives, `W (z − η) = (y − μ)/(g'(μ)
+    /// V(μ))`, in closed form (the [`Family::working`] table): formed
+    /// through `z` it would keep only the digits of `y − μ` that survive
+    /// `η`'s rounding, two at `η = 30`.
+    pub score: f64,
     /// `η` as `μ` was formed from it: clipped under the log and logit links.
     pub eta: f64,
 }
@@ -388,16 +393,21 @@ impl Family {
 
     /// The working weight and response at `η` for a target `y`: `None`
     /// where the link gives no mean ([`Self::mean`]) or the weight is not
-    /// a positive, finite number. Each pair's closed form:
+    /// a positive, finite number. Each pair's closed form, with the score
+    /// `W (z − η)`:
     ///
     /// ```text
-    /// Poisson, log     W = μ          z = η + (y − μ)/μ
-    /// Gamma, log       W = 1          z = η + (y − μ)/μ
-    /// Gamma, inverse   W = μ²         z = η − (y − μ)/μ²
-    /// binomial, logit  W = μ(1 − μ)   z = η + (y − μ)/(μ(1 − μ))
-    /// Tweedie, log     W = μ^(2−p)    z = η + (y − μ)/μ
-    /// Tweedie, power   W = μᵖ/q²      z = η + (y − μ) q μ^(q−1),  q = 1 − p
+    /// Poisson, log     W = μ          z = η + (y − μ)/μ                    score = y − μ
+    /// Gamma, log       W = 1          z = η + (y − μ)/μ                    score = (y − μ)/μ
+    /// Gamma, inverse   W = μ²         z = η − (y − μ)/μ²                   score = μ − y
+    /// binomial, logit  W = e/(1 + e)² z = η + (y − μ)/W,  e = e^(−η)       score = (y e − (1 − y))/(1 + e)
+    /// Tweedie, log     W = μ^(2−p)    z = η + (y − μ)/μ                    score = μ^(1−p) (y − μ)
+    /// Tweedie, power   W = μᵖ/q²      z = η + (y − μ) q μ^(q−1),  q = 1 − p  score = (y − μ)/q
     /// ```
+    ///
+    /// The binomial's weight and score are formed from `e^(−η)`, not from
+    /// `1 − μ`, which at `η = 30` is `1e-13` read off 1 and keeps three
+    /// digits.
     #[inline(always)]
     pub fn working(&self, eta: f64, y: f64) -> Option<Working> {
         self.working_with::<StdMath>(eta, y)
@@ -407,34 +417,47 @@ impl Family {
     #[inline(always)]
     pub fn working_with<M: FamilyMath>(&self, eta: f64, y: f64) -> Option<Working> {
         let (eta, mu) = self.mean_with::<M>(eta)?;
-        let (w, z) = match (self.family, self.link) {
-            (GlmFamily::Poisson, GlmLink::Log) => (mu, eta + (y - mu) / mu),
-            (GlmFamily::Gamma, GlmLink::Log) => (1.0, eta + (y - mu) / mu),
-            (GlmFamily::Gamma, GlmLink::Inverse) => (mu * mu, eta - (y - mu) / (mu * mu)),
+        let (w, z, score) = match (self.family, self.link) {
+            (GlmFamily::Poisson, GlmLink::Log) => (mu, eta + (y - mu) / mu, y - mu),
+            (GlmFamily::Gamma, GlmLink::Log) => {
+                let r = (y - mu) / mu;
+                (1.0, eta + r, r)
+            }
+            (GlmFamily::Gamma, GlmLink::Inverse) => (mu * mu, eta - (y - mu) / (mu * mu), mu - y),
             (GlmFamily::Binomial, GlmLink::Logit) => {
-                let v = mu * (1.0 - mu);
-                (v, eta + (y - mu) / v)
+                let e = M::exp(-eta);
+                let one_e = 1.0 + e;
+                let v = e / (one_e * one_e);
+                let score = (y * e - (1.0 - y)) / one_e;
+                (v, eta + score / v, score)
             }
-            (GlmFamily::Tweedie, GlmLink::Log) => {
-                (M::powf(mu, 2.0 - self.power), eta + (y - mu) / mu)
-            }
+            (GlmFamily::Tweedie, GlmLink::Log) => (
+                M::powf(mu, 2.0 - self.power),
+                eta + (y - mu) / mu,
+                M::powf(mu, 1.0 - self.power) * (y - mu),
+            ),
             (GlmFamily::Tweedie, GlmLink::Power) => {
                 let q = 1.0 - self.power;
                 (
                     M::powf(mu, self.power) / (q * q),
                     eta + (y - mu) * q * M::powf(mu, q - 1.0),
+                    (y - mu) / q,
                 )
             }
             // A pair `check` refuses: the general form.
             _ => {
                 let d = self.link_deriv_with::<M>(mu);
-                (
-                    1.0 / (d * d * self.variance_with::<M>(mu)),
-                    eta + (y - mu) * d,
-                )
+                let v = self.variance_with::<M>(mu);
+                (1.0 / (d * d * v), eta + (y - mu) * d, (y - mu) / (d * v))
             }
         };
-        (w.is_finite() && w > 0.0 && z.is_finite()).then_some(Working { mu, w, z, eta })
+        (w.is_finite() && w > 0.0 && z.is_finite() && score.is_finite()).then_some(Working {
+            mu,
+            w,
+            z,
+            eta,
+            score,
+        })
     }
 
     /// The unit deviance `d(y, μ)` (the module docs), `0 · ln 0 = 0`.
@@ -725,11 +748,13 @@ mod tests {
             let wk = f.working(e, y).unwrap();
             assert_eq!(wk.w.to_bits(), mu.to_bits(), "Poisson W at {e}");
             assert_eq!(wk.z.to_bits(), (e + (y - mu) / mu).to_bits(), "Poisson z");
+            assert_eq!(wk.score.to_bits(), (y - mu).to_bits(), "Poisson score");
 
             let f = fam(GlmFamily::Gamma, GlmLink::Log, 0.0);
             let wk = f.working(e, y).unwrap();
             assert_eq!(wk.w, 1.0, "Gamma log W");
             assert_eq!(wk.z.to_bits(), (e + (y - mu) / mu).to_bits(), "Gamma z");
+            assert_eq!(wk.score.to_bits(), ((y - mu) / mu).to_bits(), "Gamma score");
 
             let f = fam(GlmFamily::Gamma, GlmLink::Inverse, 0.0);
             let mu = 1.0 / eta;
@@ -740,13 +765,25 @@ mod tests {
                 (eta - (y - mu) / (mu * mu)).to_bits(),
                 "Gamma inverse z at {eta}"
             );
+            assert_eq!(
+                wk.score.to_bits(),
+                (mu - y).to_bits(),
+                "Gamma inverse score"
+            );
 
             let f = fam(GlmFamily::Binomial, GlmLink::Logit, 0.0);
-            let mu = 1.0 / (1.0 + (-e).exp());
-            let v = mu * (1.0 - mu);
+            let ex = (-e).exp();
+            let mu = 1.0 / (1.0 + ex);
+            let v = ex / ((1.0 + ex) * (1.0 + ex));
+            let score = (0.3 * ex - 0.7) / (1.0 + ex);
             let wk = f.working(e, 0.3).unwrap();
+            assert_eq!(wk.mu.to_bits(), mu.to_bits(), "binomial mu");
             assert_eq!(wk.w.to_bits(), v.to_bits(), "binomial W");
-            assert_eq!(wk.z.to_bits(), (e + (0.3 - mu) / v).to_bits(), "binomial z");
+            assert_eq!(wk.score.to_bits(), score.to_bits(), "binomial score");
+            assert_eq!(wk.z.to_bits(), (e + score / v).to_bits(), "binomial z");
+            // The same numbers as the textbook forms, to rounding.
+            assert!((v - mu * (1.0 - mu)).abs() <= 4.0 * f64::EPSILON * v);
+            assert!((score - (0.3 - mu)).abs() <= 8.0 * f64::EPSILON);
 
             let p = 1.5;
             let f = fam(GlmFamily::Tweedie, GlmLink::Log, p);
@@ -754,6 +791,11 @@ mod tests {
             let wk = f.working(e, y).unwrap();
             assert_eq!(wk.w.to_bits(), mu.powf(2.0 - p).to_bits(), "Tweedie log W");
             assert_eq!(wk.z.to_bits(), (e + (y - mu) / mu).to_bits(), "Tweedie z");
+            assert_eq!(
+                wk.score.to_bits(),
+                (mu.powf(1.0 - p) * (y - mu)).to_bits(),
+                "Tweedie score"
+            );
 
             let f = fam(GlmFamily::Tweedie, GlmLink::Power, p);
             let (q, mu) = (1.0 - p, eta.powf(1.0 / (1.0 - p)));
@@ -764,13 +806,15 @@ mod tests {
                 (eta + (y - mu) * q * mu.powf(q - 1.0)).to_bits(),
                 "power z at {eta}"
             );
+            assert_eq!(wk.score.to_bits(), ((y - mu) / q).to_bits(), "power score");
         }
     }
 
     /// A pair `check` refuses (here a Poisson family under the inverse
     /// link, built as a literal) gets the general form `W = 1/(g'² V)`,
-    /// `z = η + (y − μ) g'`. At `η = 1/2`, `μ = 2`, `g' = −1/4`, `V = 2`:
-    /// `W = 8`, and `z = 1/2 − 1/4` at `y = 3`; every number is exact.
+    /// `z = η + (y − μ) g'`, score `(y − μ)/(g' V)`. At `η = 1/2`, `μ = 2`,
+    /// `g' = −1/4`, `V = 2`: `W = 8`, `z = 1/2 − 1/4` and the score −2 at `y
+    /// = 3`; every number is exact.
     #[test]
     fn a_pair_the_family_refuses_gets_the_general_form() {
         let f = Family {
@@ -780,6 +824,8 @@ mod tests {
         };
         let wk = f.working(0.5, 3.0).unwrap();
         assert_eq!((wk.mu, wk.w, wk.z, wk.eta), (2.0, 8.0, 0.25, 0.5));
+        // `(y − μ)/(g' V) = 1/(−1/2)`.
+        assert_eq!(wk.score, -2.0);
     }
 
     /// A weight that is 0, infinite or not a number, or a response that is

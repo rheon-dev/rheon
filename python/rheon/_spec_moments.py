@@ -46,7 +46,7 @@ def ewm_moments(
     terms: dict[str, dict[str, int]],
     features: list[str] | None = None,
     kind: Literal["central", "raw", "standardized", "cumulant"] | dict[str, str] | None = None,
-    bias: bool | None = None,
+    bias: bool | dict[str, bool] | None = None,
     emit_se: bool = False,
     lag_tolerance: float | Duration | None = None,
     window_rows: int | None = None,
@@ -86,8 +86,11 @@ def ewm_moments(
         temporal clock. ``{"m3": {"x": 3}}`` is the third moment of ``x``,
         ``{"xy2": {"x": 1, "y": 2}}`` a cross-moment and
         ``{"ac1": {"x": 1, "x@1": 1}}`` the first autocovariance, or under
-        ``kind="standardized"`` the autocorrelation. No order is capped:
-        ``max_state_bytes`` bounds the state. Required.
+        ``kind="standardized"`` the autocorrelation. A term's order (its
+        powers' sum) is at most 1,000, and at most 500 beside ``emit_se``,
+        whose standard error reads moments to twice it: past about 1,030 a
+        moment's binomial coefficients leave the doubles and the term would
+        be null on every row. ``max_state_bytes`` bounds the state. Required.
     ``features``
         The columns the legs name. The default, ``None``, is every column
         the terms name, lags taken off, in the order they first name them.
@@ -103,13 +106,19 @@ def ewm_moments(
     ``bias``
         ``True`` reads every term as the plug-in moment of the weighted
         rows; ``False`` as the form unbiased for rows drawn independently
-        under these weights (orders 2 to 4). The default, ``None``, gives
-        each term the default its statistic has in Polars: a variance
-        unbiased, as ``ewm_var``'s, and every other order the plug-in, as
-        ``skew``'s and ``kurtosis``'s.
+        under these weights (orders 2 to 4). One switch for every term, or a
+        table from a term's name to its own, as ``kind`` is taken, so an
+        unbiased skew beside a sixth moment is one spec:
+        ``bias={"skew": False, "m6": True}``. The default, ``None``, and a
+        term a table leaves out, takes the default its statistic has in
+        Polars: a variance unbiased, as ``ewm_var``'s, and every other order
+        the plug-in, as ``skew``'s and ``kurtosis``'s.
     ``emit_se``
         Also emit each term's standard error, ``se_<term>``. The state then
-        keeps the moments to twice each term's order. Default ``False``.
+        keeps the moments to twice each term's order. The error is for rows
+        drawn independently: on a serially dependent stream it is too small,
+        by ``sqrt((1 + phi) / (1 - phi))`` for the mean of an AR(1) at
+        ``phi`` (2 at 0.6). Default ``False``.
     ``lag_tolerance``
         How far before ``t - k`` the row a clock lag ``k`` pairs with may
         sit, in clock units, or a duration on a temporal clock. The
@@ -162,15 +171,22 @@ def ewm_moments(
     nor a duration, a lag of part of a row without a clock or a duration
     without one, a power below 1, a cumulant of more than one leg,
     ``bias=False`` on a term past order 4, a word of ``kind`` that is no
-    kind or a term ``kind`` names that ``terms`` does not have,
+    kind, a term ``kind`` or ``bias`` names that ``terms`` does not have,
     ``lag_tolerance`` or ``window_size`` without a clock, ``window_rows``
     below 1 or beside ``window_size``, and a state past
     ``max_state_bytes``, or a ``max_state_bytes`` of 0.
 
     .. rubric:: The update
 
-    A term is computed over the rows at which every one of its legs has a
-    value, ``z_t``. Row ``t`` holds the weight ``ω_t = w_t Π_{s>t} λ_s``,
+    A term is computed over the rows the bank learns, ``z_t``. The bank
+    learns a row only where every feature of the spec has a value, as it
+    does for every model: a null in one column leaves the row out of every
+    term, the terms over other columns included, and a lag of ``k`` rows
+    counts learned rows, so it pairs a row with the ``k``-th learned row
+    before it, across any rows left out. A term that should read its own
+    legs' rows alone, or a lag that should leave no pair across a gap,
+    takes a spec of its own over those columns, or the gap filled. Row
+    ``t`` holds the weight ``ω_t = w_t Π_{s>t} λ_s``,
     its own weight times every later row's decay, and with ``W = Σ ω_t``:
 
     .. code-block:: text
@@ -284,7 +300,7 @@ def ewm_moments(
     if kind is not None:
         model["kind"] = dict(kind) if isinstance(kind, dict) else kind
     if bias is not None:
-        model["bias"] = bias
+        model["bias"] = dict(bias) if isinstance(bias, dict) else bias
     if emit_se:
         model["emit_se"] = True
     if lag_tolerance is not None:

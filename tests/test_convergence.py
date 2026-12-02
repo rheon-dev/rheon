@@ -324,9 +324,12 @@ CONSISTENCY: dict[str, tuple[float, float | None]] = {
     # and -0.43 (sgd at power 1, rate 2).
     "huber": (0.0025, -0.35),
     "sgd:huber": (0.006, -0.35),
-    # One Newton step a row after a refit of the first 210 rows: the frozen
-    # weights' bias falls about as 1/n. Measured 2026-11-21, 50 seeds:
-    # 0.000476 (seed 3) at 32,000 rows and -0.67.
+    # One Fisher-scoring step a row after the adaptive refit commits, each
+    # row scored against the mean its fit's uncertainty expects (the
+    # second-order term), which removes the frozen weights' k ln(n/n0)/(2 mu n)
+    # drift; what is left falls about as the standard error. Measured
+    # 2026-11-21, 50 seeds, before the adaptive refit and the term: 0.000476
+    # (seed 3) at 32,000 rows and -0.67.
     "glm": (0.00075, -0.5),
     # One pass after an exact refit of the first 200 rows, each row's side
     # judged at the fit before it: the rows judged on the wrong side early
@@ -385,6 +388,37 @@ def test_consistency_essential():
     a, b = p.worst()
     assert b <= 0.012
     assert b <= 0.75 * a, "the worst seed's gap falls with n"
+
+
+def test_glm_tracks_the_batch_fit_without_the_frozen_weights_drift():
+    """``glm``'s Poisson rows are scored against the mean the fit's own
+    uncertainty expects (``y - mu v / 2``, ``v`` the fit's variance at the
+    row: the second-order term). Without it the recursion, each row's weight
+    frozen at the fit that scored it, drifts from the batch fit by ``k
+    ln(n/n0) / (2 mu n)`` on the intercept (``k`` coefficients, ``mu`` the
+    stream's mean, ``n0`` the row its refit committed at): the intercept's
+    mean signed gap to statsmodels' fit, times ``n``, was 1.84, 2.88 and 4.24
+    at 2,000, 8,000 and 32,000 rows over 50 seeds, the seeds' spread 1.6 at
+    8,000. With the term it is about 0: predicted -0.11 at 8,000 rows by a
+    numpy replica of the recursion, measured 0.225 on these 20 seeds (their
+    spread 1.29, 2026-12-01, macOS arm64).
+    Here 20 seeds at 8,000 rows, the mean held within MEAN_GAP_BOUND, three
+    standard errors of a mean of 20 at that spread, which the drift's 2.88
+    is far outside."""
+    reg = cv.REGISTRY["glm"]
+    n = 8000
+    signed = []
+    for seed in cv.seeds(20):
+        s = cv.poisson(n, seed)
+        got = cv.fit(reg.build(cv.INF), s.frame, [n])[n]
+        signed.append((got[0] - cv.oracle_at(reg, s, n, cv.INF)[0]) * n)
+    mean = float(np.mean(signed))
+    print(f"glm: intercept's mean signed gap x n {mean:.3f}, sd {np.std(signed):.3f}")
+    assert abs(mean) <= MEAN_GAP_BOUND, mean
+
+
+#: Three standard errors of a mean of 20 seeds whose spread is 1.6.
+MEAN_GAP_BOUND = 3.0 * 1.6 / np.sqrt(20)
 
 
 @pytest.mark.oracle_grid(reason="a grid of 50 seeds at three settings of C")

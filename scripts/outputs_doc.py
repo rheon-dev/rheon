@@ -157,8 +157,9 @@ MEANING: dict[str, str] = {
         "before this one"
     ),
     "se_<term>": (
-        "the term's delta-method standard error at Kish's effective number of rows, after every "
-        "term and in the same order"
+        "the term's delta-method standard error at Kish's effective number of rows, for rows "
+        "drawn independently (on a serially dependent stream it is too small: by "
+        "`sqrt((1 + φ)/(1 − φ))` for an AR(1)'s mean), after every term and in the same order"
     ),
     "support_coef": (
         "on `coef`'s rows, each coefficient's data share `1 - ridge * (S^-1)_jj`, with `S` "
@@ -805,8 +806,11 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "own row's residual and the fit diverges. `not_identified` is a `garch` start whose rows "
         "do not yet tell its variance process from a constant variance, or do not yet localize "
         "its parameters inside their ranges, so it buffers more, a `hawkes` fit its events do "
-        "not identify, or a `kalman` under the `inverse` or `power` link whose fit gives no mean "
-        "at the row's features, its index there 0 or below (the row still teaches it). "
+        "not identify, a `kalman` under the `inverse` or `power` link whose fit gives no mean "
+        "at the row's features, its index there 0 or below (the row still teaches it), or a "
+        "`glm` with no refit whose target's level its rows do not yet identify: the targets' "
+        "mean, on the log scale (the log-odds for the binomial), has a standard error above "
+        "1/4, as while every target so far is 0. "
         "`scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' "
         "scale ratio moved inside it, so its `flag` is null. `not_separated` is a `pca` component "
         "the data does not yet tell apart from a neighbor: the test of the equality of their two "
@@ -818,7 +822,10 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` "
         "season's row whose target, or the level or seasonal factor its update would make, is 0 "
         "or below, which is predicted and not learned. Only that form's `enum` holds "
-        "`target_not_positive`; every other spec's holds the reasons before it",
+        "`target_not_positive`; every other spec's holds the reasons before it. A `glm` spec's "
+        "holds `outside_link_range` after them: a fit whose link gives no mean at the row, the "
+        "inverse and power links at `η ≤ 0` and the log link past its clip of `±30`, where its "
+        "mean would read `e^±30` whatever the fit says (divide the target by a power of ten)",
         "where nothing was withheld",
     ),
     (
@@ -873,8 +880,8 @@ OPTIONAL: list[tuple[str, str]] = [
         "[Warm-up gates](MODELS.md#warm-up-gates)",
     ),
     (
-        "`emit_robust_se` (with optional `robust_se_types` for `hc0` to `hc3`), "
-        "`ewridge`'s and `rls`'s",
+        '`emit_robust_se` (with optional `robust_se_types`, `"hc0"` and `"hc2"`), '
+        "`ewridge`'s, `rls`'s and `huber`'s",
         "[Can its t be trusted?](DIAGNOSTICS.md#can-its-t-be-trusted)",
     ),
     (

@@ -86,10 +86,11 @@ fn the_guards_root_solves_its_equation() {
             if !(ln_y > eta && ln_y.is_finite()) {
                 continue;
             }
-            let (u, passes) = guard_root(eta, wq, p, ln_y);
+            let (d, passes) = guard_root(eta, wq, p, ln_y);
+            let u = eta + d;
             (most, total, roots) = (most.max(passes), total + passes, roots + 1);
             let what = format!("p {p} eta {eta} ln y {ln_y} wq {wq}: u {u}");
-            assert!(u >= eta && u <= ln_y, "{what}");
+            assert!(d >= 0.0 && d <= ln_y - eta, "{what}");
             let e = (ln_y + (1.0 - p) * u).exp();
             let terms = u.abs() + eta.abs() + wq * e * (2.0 + (u - ln_y).exp());
             let tol = 16.0 * eps * terms * (2.0 + ln_y.abs() + u.abs() * p.max(1.0));
@@ -106,9 +107,10 @@ fn the_guards_root_solves_its_equation() {
         for (eta, y) in [(-30.0, 1e300), (5.0, 1e300), (-30.0, 1e-12)] {
             let ln_y: f64 = f64::ln(y);
             for wq in [1e-300, 1.0, 1e300] {
-                let (u, _) = guard_root(eta, wq, p, ln_y);
+                let (d, _) = guard_root(eta, wq, p, ln_y);
+                let u = eta + d;
                 assert!(
-                    u >= eta && u <= ln_y,
+                    d >= 0.0 && d <= ln_y - eta,
                     "p {p} eta {eta} y {y} wq {wq}: u {u}"
                 );
             }
@@ -155,13 +157,15 @@ fn aug(x: &[f64]) -> Vec<f64> {
 }
 
 /// **A guarded step lands the row's `η` on its proximal root, along the
-/// Fisher step.** After 40 rows of each family's stream, no refit and no
+/// Fisher step.** After 40 rows of each family's stream, refit on the 40th, no
 /// cap, a row whose target is a million times its mean: the Fisher step
 /// carries `η` past `ln y` (the model with the guard off), and the guarded
 /// model's `η` lands on the root of `h(u) = u − η + w q f'(u)` in `(η, ln
 /// y]`, found by bisection, with `q = x̃'(λG + R I)⁻¹x̃` before the row from
 /// the oracle's LU rather than by Sherman-Morrison; its move is the Fisher
 /// step's direction, `(G_t + R I)⁻¹x̃` by the LU, scaled to that root.
+/// The Poisson's target is `y − ½ μ v`, its second-order term, `v` formed
+/// as `x̃'A G A x̃` by the LU and `ρ` from the model's sums.
 /// Under no decay and a half-life of 50 rows, weights 1 and 2.5. Bounds:
 /// `q` from the Cholesky and Sherman-Morrison against the LU's, a relative
 /// 1e-12 at these conditions, moves the root by less than that over the
@@ -177,7 +181,7 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                     } else {
                         Decay::Lam(1.0)
                     },
-                    ..log_cfg(family, p, 0)
+                    ..log_cfg(family, p, 40)
                 };
                 let fam = c.family();
                 let lam = c.decay.factor(1.0);
@@ -188,23 +192,53 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                 }
                 let x = rows[40].0.clone();
                 let xt = aug(&x);
-                let eta = dot_aug(&m.beta[0], &x, true);
-                let (_, mu) = fam.mean(eta).unwrap();
+                let (_, mu) = fam.mean(dot_aug(&m.beta[0], &x, true)).unwrap();
                 let y = 1e6 * mu;
                 let what = format!("{family:?} {p} half {half} w {w}");
                 let g: Vec<f64> = m.gram[0].iter().map(|v| v * lam).collect();
-                let q = oracle::quad_form(&full(&g, 3, c.ridge), &xt);
-                let u = bisect(eta, w * q, y.ln(), p);
+                // The penalty at the row: its features' spreads with it;
+                // the row is scored at the fit re-solved at it.
+                let mut e = m.clone();
+                e.ensure_work();
+                e.learn_scales(&x, lam, w);
+                let pen = e.work.pen.clone();
+                let hold = c.ridge * c.ridge / (c.ridge + g[0]);
+                let held = |p: &[f64]| -> Vec<f64> {
+                    let mut p = p.to_vec();
+                    p[0] += hold;
+                    p
+                };
+                let was = full(&g, 3, &held(&e.work.pen_before));
+                let h: Vec<f64> = (0..3)
+                    .map(|i| (0..3).map(|j| was[i * 3 + j] * m.beta[0][j]).sum())
+                    .collect();
+                let before = oracle::solve(&full(&g, 3, &held(&pen)), &h);
+                let eta = dot_aug(&before, &x, true);
+                let q = oracle::quad_form(&full(&g, 3, &pen), &xt);
                 let wk = fam.working(eta, y).unwrap();
+                // The Poisson's row is scored at `y − ½ μ v`, `v` the fit's
+                // variance at the row, `x̃'A G A x̃` with `A = (λG + P)⁻¹`
+                // by the LU (the module docs, *The second-order term*).
+                let y_eff = if family == GlmFamily::Poisson {
+                    let a = oracle::solve(&full(&g, 3, &pen), &xt);
+                    let ga: Vec<f64> = (0..3)
+                        .map(|i| (0..3).map(|j| g[at(i.max(j), i.min(j))] * a[j]).sum())
+                        .collect();
+                    let rho = lam * m.w_target_d2[0] / m.w_target[0];
+                    let v = (rho * oracle::dot(a.iter().copied().zip(ga))).min(ADAPTIVE_H_CUT);
+                    y - 0.5 * wk.mu * v
+                } else {
+                    y
+                };
+                let u = bisect(eta, w * q, y_eff.ln(), p);
                 let mut gt = g.clone();
                 for i in 0..3 {
                     for j in 0..=i {
                         gt[at(i, j)] += w * wk.w * xt[i] * xt[j];
                     }
                 }
-                let d = oracle::solve(&full(&gt, 3, c.ridge), &xt);
+                let d = oracle::solve(&full(&gt, 3, &pen), &xt);
                 let qp: f64 = xt.iter().zip(&d).map(|(a, b)| a * b).sum();
-                let before = m.beta[0].clone();
                 let mut off = m.clone();
                 off.work.unguarded = true;
                 off.step(&x, &[Some(y)], 1.0, w);
@@ -216,7 +250,7 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                 m.step(&x, &[Some(y)], 1.0, w);
                 assert_eq!(m.guarded_rows(), fired + 1, "{what}");
                 let got = dot_aug(&m.beta[0], &x, true);
-                assert!(u > eta && u <= y.ln(), "{what}");
+                assert!(u > eta && u <= y_eff.ln(), "{what}");
                 assert!(
                     (got - u).abs() <= 1e-9 * (1.0 + u.abs()),
                     "{what}: eta {got} against the root {u}"
@@ -373,12 +407,18 @@ fn runaways(seeds: std::ops::Range<u64>, default: bool) -> Vec<(usize, usize, u6
             for seed in seeds.clone() {
                 let rows = c_stream(family, p, seed, default);
                 for guarded in [false, true] {
-                    let mut m = Glm::new(c.clone()).unwrap();
+                    // The exact step on its own: the recursion from every
+                    // coefficient 0, without the level's wait.
+                    let mut m = Glm::new(c.clone()).unwrap().unlevelled();
                     m.work.unguarded = !guarded;
                     let mut away = false;
                     for (x, y) in &rows {
                         m.step(x, &[Some(*y)], 1.0, 1.0);
-                        away |= !m.beta[0].iter().all(|b| b.abs() < 10.0);
+                        // While the refit waits its rows are held to the
+                        // start's cap, and the refit replaces what they
+                        // leave: the guard has nothing to do there.
+                        let acting = m.refit.first().is_none_or(|r| r.done);
+                        away |= acting && !m.beta[0].iter().all(|b| b.abs() < 10.0);
                     }
                     if guarded {
                         on += usize::from(away);
@@ -395,13 +435,16 @@ fn runaways(seeds: std::ops::Range<u64>, default: bool) -> Vec<(usize, usize, u6
 
 /// The seeds, of those run, on which the Fisher step with the guard off
 /// ran away, per family in [`LOG_FAMILIES`]' order (Poisson, Gamma,
-/// Tweedie 1.2, 1.5, 1.8, 2.5, 3), measured 2026-11-24: with no refit and
-/// no cap, and under the default spec with the outlier at row 250.
+/// Tweedie 1.2, 1.5, 1.8, 2.5, 3), measured 2026-12-01 (each slope's
+/// penalty `R` times its feature's mean square, the intercept's none, the
+/// fit re-solved at each row's penalty): with no refit and no cap, and
+/// under the default spec with the outlier at row 250. A seed runs away only on a row the guard can act on, the refit no
+/// longer waiting.
 const ESSENTIAL_SEEDS: std::ops::Range<u64> = 0..8;
-const MEASURED_NO_REFIT_8: [usize; 7] = [0, 1, 0, 1, 0, 3, 3];
+const MEASURED_NO_REFIT_8: [usize; 7] = [0, 1, 0, 0, 0, 4, 4];
 const MEASURED_DEFAULT_8: [usize; 7] = [3, 3, 2, 2, 3, 6, 3];
-const MEASURED_NO_REFIT_100: [usize; 7] = [0, 8, 0, 5, 7, 40, 57];
-const MEASURED_DEFAULT_100: [usize; 7] = [23, 35, 26, 29, 27, 43, 44];
+const MEASURED_NO_REFIT_100: [usize; 7] = [2, 14, 0, 8, 14, 33, 53];
+const MEASURED_DEFAULT_100: [usize; 7] = [23, 34, 26, 29, 28, 42, 43];
 
 fn hold_runaways(seeds: std::ops::Range<u64>, default: bool, measured: [usize; 7]) {
     let got = runaways(seeds, default);

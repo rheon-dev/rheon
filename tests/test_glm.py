@@ -139,7 +139,7 @@ def test_a_target_outside_the_family_is_refused_naming_the_row(family, bad, what
         (dict(ridge=0.0), "ridge must be above 0"),
         (dict(max_step=0.0), "max_step must be above 0"),
         (dict(refit_rows=2**21), "bytes a group, past the cap of 262144"),
-        (dict(family="gamma", link="inverse", refit_rows=0), "needs refit_rows above 0"),
+        (dict(family="gamma", link="inverse", refit_rows=0), "needs a refit of the first rows"),
         (dict(refit_budget=0.0), "refit_budget must be above 0"),
     ],
 )
@@ -407,4 +407,41 @@ def test_a_cap_of_1_after_the_refit_is_free_on_calm_rows_and_bounds_a_far_target
             np.mean(np.abs(np.log(p[2001:2201] / mu[2001:2201])))
             for p in (pred(frame), pred(frame, max_step=1.0))
         ]
-        assert err[1] < err[0], (seed, err)
+        # Under the Gamma the exact step (review 584, M8-10) already keeps the
+        # far row's move under 1, so the cap has nothing to hold there.
+        if family == "gamma":
+            assert err[1] <= err[0], (seed, err)
+        else:
+            assert err[1] < err[0], (seed, err)
+
+
+def test_a_log_mean_past_the_clip_is_withheld_with_its_reason():
+    """Review 584 (M10-15): the log link forms its mean at ``η`` clipped to
+    ``±30``, so a fit past it read ``e^30`` (1.07e13) whatever it said: a
+    Gamma of a notional with a mean near 4e14 read 37 times low on every
+    row, with no reason. Such a row is withheld, named
+    ``outside_link_range``, and the same rows in their own units are
+    predicted."""
+    rng = np.random.default_rng(58415)
+    n = 600
+    x = rng.standard_normal((n, 2))
+    mu = np.exp(0.5 + x @ [0.3, -0.2])
+    y = rng.gamma(2.0, mu / 2.0)
+    frame = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
+    s = rp.spec.glm(
+        "m", targets=["y"], features=["x0", "x1"], family="gamma", link="log",
+        half_life=float("inf"),
+    )  # fmt: skip
+    out = {
+        scale: rp.ModelBank([s])
+        .fit_predict(frame.with_columns(pl.col("y") * scale))
+        .select(pl.col("m").struct.unnest())
+        for scale in (1.0, 2.5e14)
+    }
+    tail = slice(400, None)
+    small, big = out[1.0][tail], out[2.5e14][tail]
+    assert small["pred_y"].is_not_null().all()
+    assert small["withheld_reason"].is_null().all()
+    assert big["pred_y"].is_null().all()
+    assert (big["withheld_reason"] == "outside_link_range").all()
+    assert "outside_link_range" in big["withheld_reason"].dtype.categories

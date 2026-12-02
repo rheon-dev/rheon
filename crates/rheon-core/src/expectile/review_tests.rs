@@ -12,9 +12,11 @@ fn z_of(x: &[f64]) -> Vec<f64> {
 }
 
 /// The penalized WLS fit `(Σ c z z' + r V D) β = Σ c z y` by faer's LU on
-/// the sums form, `D` the slopes' diagonal and `V` the rows' weight: no
-/// arithmetic shared with the model's Cholesky or its centred solves.
-fn lu_ridged(rows: &[(Vec<f64>, f64, f64, f64)], ridge: f64) -> Vec<f64> {
+/// the sums form, `D` the slopes' diagonal of each feature's spread about
+/// its mean at the rows' weights (1 where it has none) and `V` the rows'
+/// weight: no arithmetic shared with the model's Cholesky or its centred
+/// solves.
+pub(super) fn lu_ridged(rows: &[(Vec<f64>, f64, f64, f64)], ridge: f64) -> Vec<f64> {
     let p = rows[0].0.len();
     let (mut g, mut b) = (vec![0.0; p * p], vec![0.0; p]);
     let mut v = 0.0;
@@ -29,7 +31,14 @@ fn lu_ridged(rows: &[(Vec<f64>, f64, f64, f64)], ridge: f64) -> Vec<f64> {
         }
     }
     for i in 1..p {
-        g[i * p + i] += ridge * v;
+        let mean = rows.iter().map(|(z, _, w, _)| w * z[i]).sum::<f64>() / v;
+        let spread = rows
+            .iter()
+            .map(|(z, _, w, _)| w * (z[i] - mean) * (z[i] - mean))
+            .sum::<f64>()
+            / v;
+        let spread = if spread > 0.0 { spread } else { 1.0 };
+        g[i * p + i] += ridge * v * spread;
     }
     oracle::solve(&g, &b)
 }
@@ -469,18 +478,14 @@ fn low_5_a_state_missing_its_span_start_or_stopped_without_a_span_is_refused() {
     assert!(Expectile::restore(&bad.state()).is_err());
 }
 
-/// EXP-2 (2), the one pass, a confirmed defect whose fix is the user's to
-/// allow: a feature at `1e6 + 1e-3 N(0, 1)`. The one pass keeps the
-/// mean-form Gram over `[1, x]`, whose centred block `E[x²] − E[x]²` is a
-/// spread of 1e-6 read off a level of 1e12, its digits lost, so the solve
-/// about the means fails on 118 of 200 rows (31 under a half-life of 69
-/// rows) and the fit before stands: a prediction up to 4.9 from the ridged
-/// least-squares fit's, against noise of spread 1.5. Only a state that
-/// keeps the features' centred moments (Welford's) fits it, a layout
-/// change. This test fails once that lands, and is then turned into a
-/// plain test.
+/// EXP-2 (2), the one pass, fixed in PLAN 584 (M8-9): a feature at `1e6 +
+/// 1e-3 N(0, 1)`. The one pass kept the mean-form Gram over `[1, x]`, whose
+/// centred block `E[x²] − E[x]²` is a spread of 1e-6 read off a level of
+/// 1e12, its digits lost, so the solve about the means failed on 118 of 200
+/// rows and the fit before stood. It keeps the features' means and centred
+/// moments (Welford's) now, and every row reads the ridged least-squares
+/// fit, the penalty `1e-6` times the feature's spread.
 #[test]
-#[should_panic(expected = "the one pass")]
 fn exp_2_the_one_pass_fits_a_feature_far_from_zero() {
     let rows: Vec<(Vec<f64>, f64)> = stream_of(1, 200, 6)
         .iter()

@@ -25,19 +25,51 @@
 //! features) by default: the degrees of freedom scikit-learn's
 //! `BayesianGaussianMixture` gives its Wishart prior.
 //!
+//! **The prior's target** under `full` is the pooled within-state
+//! covariance `Ŝ`, its diagonal floored and itself under the prior a
+//! state takes: `Ψ = diag(√ψ)·R·diag(√ψ)`, with `R` the pooled within-state
+//! correlation `Ŝᵢⱼ/√(ψᵢψⱼ)` off the diagonal at `V/(V + P₀)` of itself,
+//! `V` the rows of weight `Ŝ` is read from. `Ŝ` from fewer rows than
+//! features is singular (after a gap that empties `V`, one row's outer
+//! product), and the shrink keeps `R` positive definite, its least
+//! eigenvalue at least `P₀/(V + P₀)`; at the `V` of ten half-lives it keeps
+//! nearly all of `R` (0.96 at `d = 13`, `h = 20`). Shrinking each class's covariance toward the pooled one is
+//! Friedman's regularized discriminant analysis (1989), what `tied` reads,
+//! and what scikit-learn's `BayesianGaussianMixture` takes as its
+//! `covariance_prior` under `full`; it is affine-equivariant, where the
+//! diagonal `diag(ψ)` is only scale-equivariant, and erased every
+//! correlation by the prior's share, the one all regimes share (a common
+//! factor) included (review 584, M2-2). With features independent within a
+//! state it is the diagonal one. Under `diag` and `spherical` the target is
+//! `diag(ψ)`, all they read.
+//!
 //! **The prior's scale** `ψ` is the pooled within-state variance, tracked
 //! at ten times the model's half-life from the row's squared deviations
-//! from the states' means before it, weighted by the posterior:
+//! from the states' means before it, weighted by the posterior, each
+//! winsorized at `c` times its `ψ` (`c = a²`, [`CAP`]):
 //!
 //! ```text
-//! eᵢ  = Σₛ pₛ·(xᵢ − μₛᵢ)²
+//! eᵢ  = Σₛ pₛ·(xᵢ − μₛᵢ)²,   Eᵢⱼ = Σₛ pₛ·(xᵢ − μₛᵢ)(xⱼ − μₛⱼ)
+//! rᵢ  = min(1, √(c·ψᵢ/eᵢ))           the row's shrink on coordinate i
 //! V'  = λ_slow·V + w                 λ_slow the decay at 10 half-lives
-//! ŝᵢ' = ŝᵢ + (w/V')·(eᵢ − ŝᵢ)
+//! ŝᵢ' = ŝᵢ + (w/V')·(rᵢ²·eᵢ/κ − ŝᵢ)
+//! Ŝᵢⱼ' = Ŝᵢⱼ + (w/V')·(rᵢrⱼ·Eᵢⱼ/κ − Ŝᵢⱼ)   under full, i ≠ j
 //! ψᵢ  = max(ŝᵢ, 2⁻¹⁰⁰·maxⱼ ŝⱼ)        precision_prior where every ŝ is 0
 //! ```
 //!
-//! seeded from the seeded states' variances, pooled by weight (`V` their
-//! total weight). The floor keeps a feature that never varies from a zero
+//! seeded from the seeded states' covariances, pooled by weight (`V` their
+//! total weight). The scale is a nuisance statistic shared by every state
+//! and remembered ten times longer than the data, so it is a robust one: a
+//! row moves it by at most `c·ψ` a coordinate, where one row at `(1000,
+//! 1000)` took `ψ` from 0.9 to 501 and every state's prior with it for ten
+//! half-lives (M2-3). With `rᵢ·(xᵢ − μᵢ)` the deviation clipped at
+//! `±√(c·ψᵢ)`, the step is Huber's winsorized scale: `a = 2.3761` is where
+//! its Gaussian efficiency is 95%, and `κ = E[min(Z², c)] = 0.96862` makes
+//! it consistent for a normal variance. The winsorized correlation it
+//! tracks is within 0.0015 of a normal's (0.7987 at 0.8). A coordinate
+//! whose scale has collapsed takes a sudden move by a factor of at most
+//! `1 + (c/κ − 1)·w/V` a row: bounded influence is slow acceptance.
+//! The floor keeps a feature that never varies from a zero
 //! variance: its deviations are then 0 and read nothing, and one that moves
 //! again reads a large but finite form, so the row is learned and `ŝ`
 //! follows it.
@@ -68,6 +100,15 @@
 //! A coordinate is also due where it holds more than `1 + τ` of its target:
 //! `ψ` has fallen faster than `f` decays (after the seeding, or a gap long
 //! enough to empty `V`).
+//!
+//! Under the pooled target the factor holds `W·M + diag(√f)·R_f·diag(√f)`,
+//! `R_f` the correlation as factored, taken at each move: a move adds the
+//! difference of the two such matrices, as under a shape below. `R` moves
+//! with the pooled tracker's steps `w/V`, so a move is also due once those
+//! have summed to `τ/4` since the last one ([`Stabilized::drift`]): under
+//! a finite half-life the decay's moves come first (the tracker sums
+//! `0.15τ` between them), and without one, where `f` does not decay, they
+//! keep `R_f` within `τ/4` of the pooled weight of `R`.
 //!
 //! On a row of weight 0 the move before the read serves that read alone and
 //! is put back after it, so the row leaves the factors as the gap it sits
@@ -108,11 +149,18 @@
 //! within `√(1 ± τ)` of it.
 //!
 //! The state is `ŝ`, `V` and, in the factor form, `f`: `2d + 1` numbers a
-//! model there, `d + 1` elsewhere, and under a shape a flag that says so.
-//! `ψ`, the slow decay, `P₀` and the shape are derived from `ŝ` and the
-//! configuration when a state is loaded. A state without the flag, written
-//! by a build that kept no shape for the same diagonal in every state,
-//! loads without one there and keeps its variances.
+//! model there, `d + 1` elsewhere, a flag that a shape is kept and one that
+//! the step is bounded. Under the pooled target `Ŝ`'s `d(d − 1)/2` entries
+//! off the diagonal and the `V` its `R` is read at, and, in the factor form,
+//! `R_f`'s `d(d + 1)/2` and the drift beside them: at 13 features, 78, 91
+//! and 2 doubles a model, 1.36 KB.
+//! `ψ`, `R`, the slow decay, `P₀` and the shape are derived from `ŝ`, `Ŝ`
+//! and the configuration when a state is loaded. A state without the flag,
+//! written by a build that kept no shape for the same diagonal in every
+//! state, loads without one there and keeps its variances; one written
+//! without the pooled target, by a build before it, keeps `diag(ψ)`, and
+//! one without the bound's flag takes each row at full weight, so it goes
+//! on as that build would have.
 
 use serde::{Deserialize, Serialize};
 
@@ -122,6 +170,30 @@ use crate::Decay;
 /// it is more than `TAU` of it away.
 pub(crate) const TAU: f64 = 1.0 / 16.0;
 
+/// The winsorizing point of a row's squared deviation, in units of `ψ`:
+/// `a²`, `a = 2.376131682770361` the clip at which a winsorized normal
+/// variance keeps 95% Gaussian efficiency (the module docs).
+pub(crate) const CAP: f64 = 5.646001773865108;
+
+/// `κ = E[min(Z², CAP)]`, `Z` standard normal: `(2Φ(a) − 1) − 2aφ(a) +
+/// 2a²(1 − Φ(a))`, which makes the winsorized step consistent for a normal
+/// variance.
+pub(crate) const KAPPA: f64 = 0.9686157802477136;
+
+/// `1/κ`, the product a row's winsorized deviations take in place of a
+/// division by [`KAPPA`].
+const INV_KAPPA: f64 = 1.0 / KAPPA;
+
+/// The pooled tracker's summed steps `w/V` at which the correlation as
+/// factored is moved to the pooled one (the module docs).
+const DRIFT_DUE: f64 = TAU / 4.0;
+
+/// Where entry `(i, j)`, `j < i`, of a strict lower triangle packed row by
+/// row sits, less `j`.
+pub(crate) fn strict_at(i: usize) -> usize {
+    i * i.saturating_sub(1) / 2
+}
+
 /// The floor of `ψ`, relative to the largest `ŝ`.
 const FLOOR: f64 = 7.888609052210118e-31; // 2⁻¹⁰⁰
 
@@ -130,6 +202,9 @@ thread_local! {
     /// A test's switch: every coordinate topped up before every read, so
     /// the factor form holds the exact recursion, to rounding.
     pub(crate) static EAGER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A test's switch: no row is winsorized, as a build before the bound
+    /// on a row's influence read it.
+    pub(crate) static UNBOUNDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The shape of each state's prior where the states were given: the given
@@ -225,6 +300,12 @@ impl Shape {
     }
 }
 
+/// Whether a test runs the update without its bound ([`UNBOUNDED`]).
+#[cfg(test)]
+pub(crate) fn unbounded() -> bool {
+    UNBOUNDED.with(std::cell::Cell::get)
+}
+
 /// The model's part of stabilized forgetting; see the module docs. Written
 /// as `ŝ`, `V` and `f` alone (`Saved`); the rest is derived on load from
 /// the configuration (`rebuild`).
@@ -239,6 +320,10 @@ pub struct Stabilized {
     scale_w: f64,
     /// `ψ`, `ŝ` floored (derived).
     psi: Vec<f64>,
+    /// `P₀ψ`, the prior's target in rows, kept with `ψ` (derived): every
+    /// state's shrink reads it, where each formed `P₀·ψᵢ` again (review 584,
+    /// M2-14), to the bit.
+    p0psi: Vec<f64>,
     /// The factor form's `f`, in the units of `W·M + F`; empty elsewhere.
     pub(crate) held: Vec<f64>,
     /// The decay at ten half-lives (derived).
@@ -253,30 +338,119 @@ pub struct Stabilized {
     /// is kept. Written as such; read back, it says which shape
     /// [`Self::rebuild`] takes.
     shaped: bool,
+    /// Whether the target is the pooled within-state covariance (`full`
+    /// with no shape): written, so a state of a build before it, which
+    /// read `diag(ψ)`, goes on as it did.
+    pooled: bool,
+    /// Whether each row is winsorized before `ŝ` takes it: written, so a
+    /// state of a build before the bound goes on as it did.
+    bounded: bool,
+    /// `Ŝ` off the diagonal, a strict lower triangle packed row by row,
+    /// under the pooled target; empty elsewhere.
+    cross: Vec<f64>,
+    /// `R`, the pooled correlation `Ŝᵢⱼ/√(ψᵢψⱼ)` at `V/(V + P₀)` of itself
+    /// with a unit diagonal, a lower triangle packed row by row, under the
+    /// pooled target (derived).
+    corr: Vec<f64>,
+    /// `P₀·Ψ`, the pooled target in rows, a lower triangle packed row by
+    /// row (derived): what a state in co-moments reads, `m·C + T/(W + P₀)`,
+    /// kept with `Ŝ` so a row forms no root a state.
+    target: Vec<f64>,
+    /// `R_f`, the correlation as factored, in the factor form under the
+    /// pooled target; empty elsewhere.
+    pub(crate) held_corr: Vec<f64>,
+    /// The pooled tracker's steps `w/V` summed since the last move, in the
+    /// factor form under the pooled target.
+    drift: f64,
+    /// `V` as the last learned row left it, which `R` is read at: a row of
+    /// weight 0 ages `V` but is no step of `Ŝ`, so it moves no `R` (hard
+    /// rule 9), and a state saved after one reads on as it would have.
+    corr_w: f64,
     /// Working space: the row's deviations, and every coordinate's move.
     pub(crate) e: Vec<f64>,
+    /// Working space: the row's cross products `Eᵢⱼ`, under the pooled
+    /// target, as [`Self::cross`] packs them; and the correlation the last
+    /// move left (the shift's old one).
+    pub(crate) eo: Vec<f64>,
+    old_corr: Vec<f64>,
     add: Vec<f64>,
     moves: Vec<f64>,
     /// Working space under a shape: `√f` before a move and after it.
     roots: (Vec<f64>, Vec<f64>),
+    /// Under the pooled target in the factor form, the spread of the
+    /// coordinates' ratios to their targets past which a move is due,
+    /// `2τ/√κ(R_f)` (derived from `R_f` wherever it is set; review 584,
+    /// M2b): the factored prior is `D R_f D`, and coordinates each within
+    /// `1 ± τ` of their targets bound no quadratic form where `R_f` is far
+    /// from the identity, since a spread `e` of the roots `D` moves `xᵀFx`
+    /// by up to `2e√κ` of itself. Infinite (no check) elsewhere.
+    spread_cut: f64,
+    /// [`Self::spread_cut`]'s eigenvalues' scratch, kept so a move
+    /// allocates nothing.
+    eig: crate::solve::EigenvaluesWork,
     /// A test's exact recursion: read through co-moments at every width.
     #[cfg(test)]
     pub(crate) comoments: bool,
 }
 
 /// How [`Stabilized`] is written: `ŝ`, `V`, `f` and, where a shape is
-/// kept, `shaped`.
-#[derive(Serialize, Deserialize)]
+/// kept, `shaped`; under the pooled target `pooled` after it.
+#[derive(Deserialize)]
 struct Saved {
     scale: Vec<f64>,
     scale_weight: f64,
     factored_prior: Vec<f64>,
-    /// Written, and last, only where a shape is kept, so a state without
-    /// one keeps its bytes. A state without it was written either with no
-    /// shape or by a build that kept none for the same diagonal in every
-    /// state, and loads as that build read it (review 2026-11-23, HMM-3).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// Written only where a shape is kept or `pooled` follows, so a state
+    /// with neither keeps its bytes. A state without it was written either
+    /// with no shape or by a build that kept none for the same diagonal in
+    /// every state, and loads as that build read it (review 2026-11-23,
+    /// HMM-3).
+    #[serde(default)]
     shaped: bool,
+    /// Written by every build since the bound on a row's influence (review
+    /// 584, M2-3); a state without it goes on unbounded, as it was.
+    #[serde(default)]
+    bounded: bool,
+    /// The pooled target's state; absent from a state of a build before
+    /// it, which loads on `diag(ψ)` (review 584, M2-2).
+    #[serde(default)]
+    pooled: Option<SavedPooled>,
+}
+
+/// The pooled target's part of a written [`Stabilized`].
+#[derive(Serialize, Deserialize)]
+struct SavedPooled {
+    cross: Vec<f64>,
+    factored_corr: Vec<f64>,
+    drift: f64,
+    corr_weight: f64,
+}
+
+/// Each field written where it holds something or a later one is written:
+/// only a suffix is skipped, so the compact encoding reads every field in
+/// its place.
+impl Serialize for Saved {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let w_pooled = self.pooled.is_some();
+        let w_bounded = w_pooled || self.bounded;
+        let w_shaped = w_bounded || self.shaped;
+        let len = 3 + usize::from(w_shaped) + usize::from(w_bounded) + usize::from(w_pooled);
+        let mut st = serializer.serialize_struct("Saved", len)?;
+        st.serialize_field("scale", &self.scale)?;
+        st.serialize_field("scale_weight", &self.scale_weight)?;
+        st.serialize_field("factored_prior", &self.factored_prior)?;
+        if w_shaped {
+            st.serialize_field("shaped", &self.shaped)?;
+        }
+        if w_bounded {
+            st.serialize_field("bounded", &self.bounded)?;
+        }
+        if w_pooled {
+            st.serialize_field("pooled", &self.pooled)?;
+        }
+        st.end()
+    }
 }
 
 impl From<Stabilized> for Saved {
@@ -288,6 +462,13 @@ impl From<Stabilized> for Saved {
             // The flag as held, not the shape: a state read and not yet
             // rebuilt holds no shape, and writes back what it read.
             shaped: st.shaped,
+            bounded: st.bounded,
+            pooled: st.pooled.then_some(SavedPooled {
+                cross: st.cross,
+                factored_corr: st.held_corr,
+                drift: st.drift,
+                corr_weight: st.corr_w,
+            }),
         }
     }
 }
@@ -301,16 +482,32 @@ impl From<Saved> for Stabilized {
             scale: s.scale,
             scale_w: s.scale_weight,
             psi: Vec::new(),
+            p0psi: Vec::new(),
             held: s.factored_prior,
             slow: Decay::Lam(1.0),
             slow_at: None,
             fallback: f64::NAN,
             shape: None,
             shaped: s.shaped,
+            bounded: s.bounded,
+            pooled: s.pooled.is_some(),
+            corr: Vec::new(),
+            target: Vec::new(),
+            drift: s.pooled.as_ref().map_or(0.0, |p| p.drift),
+            corr_w: s.pooled.as_ref().map_or(0.0, |p| p.corr_weight),
+            held_corr: s
+                .pooled
+                .as_ref()
+                .map_or_else(Vec::new, |p| p.factored_corr.clone()),
+            cross: s.pooled.map_or_else(Vec::new, |p| p.cross),
             e: Vec::new(),
+            eo: Vec::new(),
+            old_corr: Vec::new(),
             add: Vec::new(),
             moves: Vec::new(),
             roots: (Vec::new(), Vec::new()),
+            spread_cut: f64::INFINITY,
+            eig: Default::default(),
             #[cfg(test)]
             comoments: false,
         }
@@ -327,6 +524,12 @@ impl PartialEq for Stabilized {
             && self.scale_w.to_bits() == other.scale_w.to_bits()
             && self.held == other.held
             && self.shaped == other.shaped
+            && self.bounded == other.bounded
+            && self.pooled == other.pooled
+            && self.cross == other.cross
+            && self.held_corr == other.held_corr
+            && self.drift.to_bits() == other.drift.to_bits()
+            && self.corr_w.to_bits() == other.corr_w.to_bits()
     }
 }
 
@@ -339,6 +542,12 @@ impl std::fmt::Debug for Stabilized {
             .field("scale_w", &self.scale_w)
             .field("held", &self.held)
             .field("shaped", &self.shaped)
+            .field("bounded", &self.bounded)
+            .field("pooled", &self.pooled)
+            .field("cross", &self.cross)
+            .field("held_corr", &self.held_corr)
+            .field("drift", &self.drift)
+            .field("corr_w", &self.corr_w)
             .finish()
     }
 }
@@ -365,18 +574,134 @@ impl Stabilized {
             scale: vec![0.0; d],
             scale_w: 0.0,
             psi: vec![fallback; d],
+            p0psi: vec![prior_rows * fallback; d],
             held: Vec::new(),
             slow: slow_of(decay),
             slow_at: None,
             fallback,
             shaped: shape.is_some(),
             shape,
+            pooled: false,
+            bounded: true,
+            cross: Vec::new(),
+            corr: Vec::new(),
+            target: Vec::new(),
+            held_corr: Vec::new(),
+            drift: 0.0,
+            corr_w: 0.0,
             e: Vec::with_capacity(d),
+            eo: Vec::new(),
+            old_corr: Vec::new(),
             add: Vec::with_capacity(d),
             moves: Vec::with_capacity(d),
             roots: (Vec::new(), Vec::new()),
+            spread_cut: f64::INFINITY,
+            eig: Default::default(),
             #[cfg(test)]
             comoments: false,
+        }
+    }
+
+    /// The pooled within-state covariance as the target (`full` with no
+    /// shape; the module docs): `Ŝ` off the diagonal starts at 0, `R` at
+    /// the identity, until the seeding.
+    pub(crate) fn with_pooled(mut self) -> Self {
+        if self.shape.is_none() {
+            let d = self.scale.len();
+            self.pooled = true;
+            self.cross = vec![0.0; strict_at(d)];
+            self.refresh_corr();
+            self.refresh_target();
+        }
+        self
+    }
+
+    /// Whether the target is the pooled within-state covariance.
+    pub(crate) fn pooled(&self) -> bool {
+        self.pooled
+    }
+
+    /// Whether each row is winsorized before `ŝ` takes it.
+    pub(crate) fn bounded(&self) -> bool {
+        self.bounded
+    }
+
+    /// A state as a build before the bound on a row's influence kept it.
+    #[cfg(test)]
+    pub(crate) fn set_unbounded_for_test(&mut self) {
+        self.bounded = false;
+    }
+
+    /// `Ŝ` off the diagonal, a strict lower triangle packed row by row;
+    /// empty but under the pooled target.
+    pub fn cross(&self) -> &[f64] {
+        &self.cross
+    }
+
+    /// The pooled tracker's steps summed since the factor form's last move.
+    pub fn drift(&self) -> f64 {
+        self.drift
+    }
+
+    /// `T = P₀·Ψ` from `Ŝ` and `ψ`, under the pooled target: `P₀ψᵢ` on the
+    /// diagonal and `P₀·V/(V + P₀)·Ŝᵢⱼ` off it, `diag(√ψ)·R·diag(√ψ)` in rows.
+    fn refresh_target(&mut self) {
+        if !self.pooled {
+            return;
+        }
+        let d = self.scale.len();
+        let v = self.corr_w;
+        let keep = if v > 0.0 {
+            v / (v + self.prior_rows)
+        } else {
+            0.0
+        };
+        let off = self.prior_rows * keep;
+        self.target.clear();
+        self.target.reserve(crate::ewcov::row_at(d));
+        for i in 0..d {
+            let at = strict_at(i);
+            self.target
+                .extend(self.cross[at..at + i].iter().map(|&c| off * c));
+            self.target.push(self.p0psi[i]);
+        }
+    }
+
+    /// The pooled target in rows, `T = P₀·Ψ`, packed: what a state in
+    /// co-moments reads; `None` but under the pooled target.
+    pub(crate) fn pooled_tri(&self) -> Option<&[f64]> {
+        (self.pooled && self.shape.is_none()).then_some(&self.target[..])
+    }
+
+    /// `R` from `Ŝ` and `ψ`, under the pooled target.
+    pub(crate) fn refresh_corr(&mut self) {
+        if !self.pooled {
+            return;
+        }
+        let d = self.scale.len();
+        // `Ŝ` is itself an estimate of `V` rows of weight, rank-deficient
+        // below `d` (one row after a gap that empties `V`): it takes the
+        // prior a state takes, `P₀` rows at its diagonal, so `R`'s entries
+        // off the diagonal are `V/(V + P₀)` of the sample's and `R` is
+        // positive definite, its least eigenvalue at least `P₀/(V + P₀)`.
+        let v = self.corr_w;
+        let keep = if v > 0.0 {
+            v / (v + self.prior_rows)
+        } else {
+            0.0
+        };
+        self.add.clear();
+        self.add
+            .extend(self.psi.iter().map(|p| keep.sqrt() / p.sqrt()));
+        self.corr.clear();
+        self.corr.reserve(crate::ewcov::row_at(d));
+        for i in 0..d {
+            let at = strict_at(i);
+            for j in 0..i {
+                self.corr
+                    .push(self.cross[at + j] * self.add[i] * self.add[j]);
+            }
+            self.corr.push(1.0);
         }
     }
 
@@ -384,7 +709,9 @@ impl Stabilized {
     /// slow decay, the fallback, the shape and `ψ`. `false` where what was read
     /// cannot be this model's: `ŝ` not `d` numbers, any of `ŝ`, `V` and `f`
     /// not finite or below 0, `f` neither empty nor `d` long, or written
-    /// under a shape the configuration does not give.
+    /// under a shape the configuration does not give; or under the pooled
+    /// target, which `pooled_cfg` says the configuration takes, with `Ŝ`,
+    /// `R_f` or the drift not this model's.
     ///
     /// `shape` is the configuration's ([`Shape::of`]). A state written
     /// under a shape takes it; one written without takes it only where a
@@ -398,14 +725,31 @@ impl Stabilized {
         decay: Decay,
         fallback: f64,
         shape: Option<Shape>,
+        pooled_cfg: bool,
     ) -> bool {
         let fine = |v: &f64| v.is_finite() && *v >= 0.0;
+        let pooled_ok = !self.pooled
+            || (shape.is_none()
+                && !self.shaped
+                && pooled_cfg
+                && self.cross.len() == strict_at(d)
+                && self.cross.iter().all(|v| v.is_finite())
+                && self.held_corr.len()
+                    == if self.held.is_empty() {
+                        0
+                    } else {
+                        crate::ewcov::row_at(d)
+                    }
+                && self.held_corr.iter().all(|v| v.is_finite())
+                && fine(&self.drift)
+                && fine(&self.corr_w));
         if self.scale.len() != d
             || !(self.held.is_empty() || self.held.len() == d)
             || !self.scale.iter().all(fine)
             || !self.held.iter().all(fine)
             || !fine(&self.scale_w)
             || (self.shaped && shape.is_none())
+            || !pooled_ok
         {
             return false;
         }
@@ -418,7 +762,31 @@ impl Stabilized {
         self.shape = shape;
         self.psi = vec![fallback; d];
         self.refresh_psi();
+        self.refresh_corr();
+        self.refresh_target();
+        self.set_spread_cut();
         true
+    }
+
+    /// [`Self::spread_cut`] from `R_f` as it stands: `2τ/√κ`, `κ` its
+    /// eigenvalues' ratio, read by the eigensolver at each move (one
+    /// `O(d³)` beside the move's own factorization of each state); 0, a move
+    /// on every row, where `R_f` has no positive least eigenvalue; infinite
+    /// where no correlation is factored.
+    fn set_spread_cut(&mut self) {
+        self.spread_cut = if self.pooled && !self.held_corr.is_empty() {
+            let d = self.scale.len();
+            let at = |i: usize, j: usize| {
+                let (hi, lo) = if i >= j { (i, j) } else { (j, i) };
+                self.held_corr[crate::ewcov::row_at(hi) + lo]
+            };
+            match self.eig.extremes(d, at) {
+                Some((lo, hi)) if lo > 0.0 && hi.is_finite() => 2.0 * TAU / (hi / lo).sqrt(),
+                _ => 0.0,
+            }
+        } else {
+            f64::INFINITY
+        };
     }
 
     /// `ψ` where every `ŝ` is 0: the ridge `precision_prior`, a variance,
@@ -441,7 +809,7 @@ impl Stabilized {
 
     /// `P₀ψ`.
     pub(crate) fn targets(&self) -> Vec<f64> {
-        self.psi.iter().map(|p| self.prior_rows * p).collect()
+        self.p0psi.clone()
     }
 
     /// A state of weight `w` reads `m·C + diag(add)`: `(m, add)`, with
@@ -449,15 +817,14 @@ impl Stabilized {
     pub(crate) fn shrink(&mut self, w: f64) -> (f64, &[f64]) {
         let t = w + self.prior_rows;
         self.add.clear();
-        let p0 = self.prior_rows;
-        self.add.extend(self.psi.iter().map(|p| p0 * p / t));
+        self.add.extend(self.p0psi.iter().map(|q| q / t));
         (w / t, &self.add)
     }
 
     /// [`Self::shrink`] without its working space: `addᵢ` as a function.
     pub(crate) fn shrink_of(&self, w: f64) -> (f64, impl Fn(usize) -> f64 + '_) {
         let t = w + self.prior_rows;
-        (w / t, move |i| self.prior_rows * self.psi[i] / t)
+        (w / t, move |i| self.p0psi[i] / t)
     }
 
     /// The shape of each state's prior, where the states were given.
@@ -472,11 +839,30 @@ impl Stabilized {
     pub(crate) fn shrink_roots(&mut self, w: f64, s: usize) -> (f64, &[f64], &[f64]) {
         let t = w + self.prior_rows;
         self.add.clear();
-        let p0 = self.prior_rows;
-        self.add
-            .extend(self.psi.iter().map(|p| (p0 * p / t).sqrt()));
-        let g = self.shape.as_ref().map_or(&[][..], |g| g.tri(s));
+        self.add.extend(self.p0psi.iter().map(|q| (q / t).sqrt()));
+        let g = self.prior_tri(s).unwrap_or(&[]);
         (w / t, &self.add, g)
+    }
+
+    /// State `s`'s prior's matrix, its lower triangle packed row by row:
+    /// the given shape, or under the pooled target `R`; `None` for
+    /// `diag(ψ)`. What a state in co-moments reads.
+    pub(crate) fn prior_tri(&self, s: usize) -> Option<&[f64]> {
+        match &self.shape {
+            Some(g) => Some(g.tri(s)),
+            None if self.pooled => Some(&self.corr),
+            None => None,
+        }
+    }
+
+    /// [`Self::prior_tri`] as the factor form holds it: under the pooled
+    /// target `R_f`, the correlation as factored.
+    pub(crate) fn held_tri(&self, s: usize) -> Option<&[f64]> {
+        match &self.shape {
+            Some(g) => Some(g.tri(s)),
+            None if self.pooled => Some(&self.held_corr),
+            None => None,
+        }
     }
 
     /// `ŝ` and `V`. Where the states were given, `ŝ` is in units of each
@@ -520,24 +906,50 @@ impl Stabilized {
         } else {
             self.psi.iter_mut().for_each(|p| *p = self.fallback);
         }
+        let p0 = self.prior_rows;
+        self.p0psi.clear();
+        self.p0psi.extend(self.psi.iter().map(|p| p0 * p));
     }
 
-    /// `ŝ` from the seeded states' variances `pooled`, at weight `w`.
+    /// `ŝ` from the seeded states' variances `pooled`, at weight `w`; under
+    /// the pooled target `Ŝ` from their covariances off the diagonal,
+    /// `cross`, packed as [`Self::cross`].
+    #[cfg(test)]
     pub(crate) fn seed(&mut self, pooled: &[f64], w: f64) {
-        if w > 0.0 && pooled.iter().all(|p| p.is_finite()) {
+        self.seed_with(pooled, &[], w);
+    }
+
+    /// [`Self::seed`] with `Ŝ` off the diagonal.
+    pub(crate) fn seed_with(&mut self, pooled: &[f64], cross: &[f64], w: f64) {
+        if w > 0.0 && pooled.iter().all(|p| p.is_finite()) && cross.iter().all(|p| p.is_finite()) {
             self.scale.copy_from_slice(pooled);
+            if self.pooled && cross.len() == self.cross.len() {
+                self.cross.copy_from_slice(cross);
+            }
             self.scale_w = w;
+            if self.pooled {
+                self.corr_w = w;
+            }
         }
         self.refresh_psi();
+        self.refresh_corr();
+        self.refresh_target();
     }
 
-    /// The factor form's start: every coordinate at its target.
+    /// The factor form's start: every coordinate at its target, and the
+    /// correlation as factored the pooled one.
     pub(crate) fn hold_all(&mut self) {
         self.held = self.targets();
+        if self.pooled {
+            self.held_corr.clone_from(&self.corr);
+            self.drift = 0.0;
+        }
+        self.set_spread_cut();
     }
 
     /// The row's deviations `e` at weight `w` into `ŝ` (none at `w = 0`,
-    /// where `V` decays alone), after a clock step of `d_clock`.
+    /// where `V` decays alone), after a clock step of `d_clock`; under the
+    /// pooled target its cross products [`Self::eo`] into `Ŝ`.
     pub(crate) fn observe(&mut self, d_clock: f64, w: f64, e: &[f64]) {
         let lam = match self.slow_at {
             Some((at, lam)) if at.to_bits() == d_clock.to_bits() => lam,
@@ -551,7 +963,9 @@ impl Stabilized {
         // state given a variance of `1e-150`) would leave `ŝ` infinite, and
         // the next row NaN, a state no load takes: it ages `V` as a row of
         // no weight does (review 2026-11-23, HMM-1).
-        let w = if e.iter().all(|v| v.is_finite()) {
+        let w = if e.iter().all(|v| v.is_finite())
+            && (!self.pooled || self.eo.iter().all(|v| v.is_finite()))
+        {
             w
         } else {
             0.0
@@ -559,29 +973,86 @@ impl Stabilized {
         let v = lam * self.scale_w + w;
         if v > 0.0 && w > 0.0 {
             let b = w / v;
+            // Each coordinate winsorized at `c·ψ` (the module docs), where
+            // there is a scale to hold it to: before one (`V = 0`) the row
+            // is the scale.
+            let held = self.scale_w > 0.0 && self.bounded;
+            let inv_kappa = if self.bounded { INV_KAPPA } else { 1.0 };
+            let mut clipped = false;
+            #[cfg(test)]
+            let (held, inv_kappa) = if unbounded() {
+                (false, 1.0)
+            } else {
+                (held, inv_kappa)
+            };
+            self.add.clear();
             // `ŝ`'s largest in the pass that moves it, for the floor.
             let mut top = 0.0;
-            for (s, &ei) in self.scale.iter_mut().zip(e) {
-                *s += b * (ei - *s);
+            for ((s, &ei), &p) in self.scale.iter_mut().zip(e).zip(&self.psi) {
+                let cap = CAP * p;
+                let (r, ei) = if held && ei > cap {
+                    clipped = true;
+                    ((cap / ei).sqrt(), cap)
+                } else {
+                    (1.0, ei)
+                };
+                self.add.push(r);
+                *s += b * (ei * inv_kappa - *s);
                 top = f64::max(top, *s);
             }
+            if self.pooled && self.eo.len() == self.cross.len() {
+                // Unclipped, every `rᵢrⱼ` is 1: the products are skipped.
+                if clipped {
+                    for i in 1..self.scale.len() {
+                        let (at, ri) = (strict_at(i), self.add[i]);
+                        let row = self.cross[at..at + i].iter_mut().zip(&self.eo[at..at + i]);
+                        for ((c, &eij), &rj) in row.zip(&self.add[..i]) {
+                            *c += b * ((ri * rj) * eij * inv_kappa - *c);
+                        }
+                    }
+                } else {
+                    for (c, &eij) in self.cross.iter_mut().zip(&self.eo) {
+                        *c += b * (eij * inv_kappa - *c);
+                    }
+                }
+                if !self.held.is_empty() {
+                    self.drift += b;
+                }
+            }
             self.floor_psi(top);
+            self.scale_w = v;
+            // `R` at the weight `V` has after the row: co-moments read it on
+            // the next row, and the factor form at its next move, so a row
+            // of weight 0 between, whose decay of `V` is no step of `Ŝ`,
+            // moves neither (hard rule 9).
+            if self.pooled {
+                self.corr_w = v;
+                if self.held.is_empty() {
+                    self.refresh_target();
+                }
+            }
         }
         self.scale_w = v;
     }
 
     /// The factored prior's decay, `f ← λf`, and whether a move is due
     /// before the read: some coordinate below `1 − τ` or above `1 + τ` of its
-    /// target, or `all` (handed back too).
+    /// target, the pooled correlation's drift at [`DRIFT_DUE`], or `all`
+    /// (handed back too).
     pub(crate) fn age(&mut self, lam: f64, all: bool) -> (bool, bool) {
         #[cfg(test)]
         let all = all || EAGER.with(std::cell::Cell::get);
-        let mut due = false;
-        for (h, p) in self.held.iter_mut().zip(&self.psi) {
+        let mut due = self.pooled && self.drift >= DRIFT_DUE;
+        let (mut lo, mut hi) = (f64::INFINITY, 0.0_f64);
+        for (h, &t) in self.held.iter_mut().zip(&self.p0psi) {
             *h *= lam;
-            let t = self.prior_rows * p;
             due |= *h < (1.0 - TAU) * t || *h > (1.0 + TAU) * t;
+            let r = *h / t;
+            lo = lo.min(r);
+            hi = hi.max(r);
         }
+        // The ratios' spread under the pooled target ([`Self::spread_cut`]).
+        due |= !self.held.is_empty() && hi > (1.0 + self.spread_cut) * lo;
         (all, due || all)
     }
 
@@ -592,9 +1063,19 @@ impl Stabilized {
     /// moved by, of either sign, is [`Self::moves`].
     pub(crate) fn settle_all(&mut self, all: bool) {
         let lift = if all { 1.0 } else { 1.0 + 0.5 * TAU };
-        if self.shape.is_some() {
+        let full = self.shape.is_some() || self.pooled;
+        if full {
             self.roots.0.clear();
             self.roots.0.extend(self.held.iter().map(|h| h.sqrt()));
+        }
+        if self.pooled {
+            // `R` as the last learned row left it, and `R_f` as the factor
+            // held it.
+            self.refresh_corr();
+            std::mem::swap(&mut self.old_corr, &mut self.held_corr);
+            self.held_corr.clone_from(&self.corr);
+            self.drift = 0.0;
+            self.set_spread_cut();
         }
         self.moves.clear();
         for (h, p) in self.held.iter_mut().zip(&self.psi) {
@@ -602,17 +1083,38 @@ impl Stabilized {
             self.moves.push(goal - *h);
             *h = goal;
         }
-        if self.shape.is_some() {
+        if full {
             self.roots.1.clear();
             self.roots.1.extend(self.held.iter().map(|h| h.sqrt()));
         }
     }
 
-    /// Under a shape, `√f` as [`Self::settle_all`] found it and as it left
-    /// it: a state's factored prior moved from `diag(old)·G·diag(old)` to
-    /// `diag(new)·G·diag(new)`.
+    /// State `s`'s prior's matrix as [`Self::settle_all`] found it and as it
+    /// left it: the given shape both times, or under the pooled target
+    /// `R_f` before the move and `R` after it.
+    pub(crate) fn moved_tris(&self, s: usize) -> Option<(&[f64], &[f64])> {
+        match &self.shape {
+            Some(g) => Some((g.tri(s), g.tri(s))),
+            None if self.pooled => Some((&self.old_corr, &self.held_corr)),
+            None => None,
+        }
+    }
+
+    /// Under a shape or the pooled target, `√f` as [`Self::settle_all`]
+    /// found it and as it left it: a state's factored prior moved from
+    /// `diag(old)·G·diag(old)` to `diag(new)·G'·diag(new)`
+    /// ([`Self::moved_tris`]).
     pub(crate) fn roots(&self) -> (&[f64], &[f64]) {
         (&self.roots.0, &self.roots.1)
+    }
+
+    /// The factor form's prior as it stood before a zero-weight row's move,
+    /// put back after its read ([`super::Hmm::age_stabilized`]).
+    pub(crate) fn put_back(&mut self, held: Vec<f64>, held_corr: Vec<f64>, drift: f64) {
+        self.held = held;
+        self.held_corr = held_corr;
+        self.drift = drift;
+        self.set_spread_cut();
     }
 
     /// What [`Self::settle_all`] moved each coordinate by.
@@ -685,8 +1187,10 @@ mod tests {
                 scale_weight: w,
                 factored_prior: held.to_vec(),
                 shaped: false,
+                bounded: true,
+                pooled: None,
             });
-            st.rebuild(2.0, 3, Decay::Halflife(5.0), 1e-3, None)
+            st.rebuild(2.0, 3, Decay::Halflife(5.0), 1e-3, None, false)
         };
         let ok = [1.0, 2.0, 3.0];
         assert!(built(&ok, 4.0, &[]));

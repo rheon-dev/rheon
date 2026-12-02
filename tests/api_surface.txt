@@ -2884,9 +2884,7 @@
     support_coef@h100: list[f64]
     se_coef@h100: list[f64]
     se_coef_hc0@h100: list[f64]
-    se_coef_hc1@h100: list[f64]
     se_coef_hc2@h100: list[f64]
-    se_coef_hc3@h100: list[f64]
     se_coef_hac@h100: list[f64]
     dfbetas@h100: list[f64]
     pred_y__a_r0.000001@h500: f64
@@ -3158,9 +3156,7 @@
     support_coef@h500: list[f64]
     se_coef@h500: list[f64]
     se_coef_hc0@h500: list[f64]
-    se_coef_hc1@h500: list[f64]
     se_coef_hc2@h500: list[f64]
-    se_coef_hc3@h500: list[f64]
     se_coef_hac@h500: list[f64]
     dfbetas@h500: list[f64]
     pred_y__selected: f64
@@ -4100,7 +4096,7 @@
   spec.group_close: monotone, session
   spec.held_overflow: drop_oldest, refuse
   spec.on_step_back: error, skip
-  spec.robust_se_types: hc0, hc1, hc2, hc3
+  spec.robust_se_types: hc0, hc2
   spec.session_gap: reset
   bocpd.covariance_type: diag, full
   bocpd.hazard_kind: constant, neg_binomial

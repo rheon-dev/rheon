@@ -79,11 +79,18 @@ def glm(
         defaults to 1.0, the Poisson variance, which ``family="poisson"`` is here.
         Refused for another family.
     ``ridge``
-        ``R``, the penalty ``R/2 * |β|²`` on the sum of the rows' half
-        deviances, above 0. Default 1: next to a few hundred rows it moves
-        the fit by a small share of a standard error, and it keeps every
-        solve defined before the coefficients are determined. The intercept
-        is penalized too. Under the inverse and power links the penalty is
+        ``R``, the penalty ``Σ R s_i β_i²/2`` on the slopes beside the sum of
+        the rows' half deviances, ``s_i`` each feature's weighted mean
+        square over the rows, decayed as ``weight_sum`` is: above 0. So ``R``
+        is ``R`` pseudo-rows of each feature's own size, and the fit of
+        ``x`` and of ``1000 * x`` predict the same. Default 1: one
+        pseudo-row, beside a few hundred rows a small share of a standard
+        error; it keeps every solve defined before the coefficients are
+        determined. The intercept is not penalized, as in glum and
+        scikit-learn: a penalty on it pulls a rare event's rate toward 1/2.
+        A feature's mean square counts its level as well as its spread, so
+        center a feature far from 0 against its spread. Under the inverse
+        and power links the penalty is
         not free of the target's units: ``β`` is on the scale of ``1/μ`` (or
         ``μ^(1 - p)``), so a target in units a hundredth as large has
         coefficients a hundred times as large (``100^(p - 1)`` times under
@@ -99,13 +106,26 @@ def glm(
         uses an adaptive doubling refit whenever ``max_state_bytes`` holds
         at least ``2 * k`` rows per target (``k`` the coefficients, with no
         feature-count cliff): it checks at ``max(16, 2 * k)`` rows and
-        doubles until the converged IRLS fit satisfies ``n_kish ≥ 16 * edf``
-        with ``max_i h_i ≤ 1/16`` (or at least 95% of rows at ``h_i ≤ 1/32``),
-        reaches a decay plateau, or reaches the rows ``max_state_bytes``
-        holds, then commits
-        and frees the buffer. When ``max_state_bytes`` holds fewer than
+        doubles until the converged IRLS fit is determined by the rows --
+        ``n_kish ≥ 16 * edf`` with ``max_i h_i ≤ 1/16`` (or at least 95% of
+        rows at ``h_i ≤ 1/32`` whose information alone gives at least half of
+        ``edf``), no penalty's pseudo-row holding more than 1/16 of its own
+        coefficient, and under the log and logit links each row's ``η``
+        known to within a quarter of a unit (the Poisson's and binomial's
+        dispersion 1, Pearson's estimate otherwise) -- or until the rows of
+        the last check have kept at most 7.5% of their weight under decay,
+        or until the rows ``max_state_bytes`` holds, then commits and frees
+        the buffer. A check that does not commit installs its fit, so the
+        rows until the next check are learned from it. When ``max_state_bytes`` holds fewer than
         ``2 * k`` rows per target, the default refit is off and ``max_step =
-        1`` stands in. ``0`` turns the refit off. An explicit ``refit_rows``
+        1`` stands in. ``0`` turns the refit off: each target's level then
+        waits, its predictions null and ``withheld_reason``
+        ``not_identified``, until its rows identify it -- the targets' mean
+        known to a standard error of a quarter on the log scale (the
+        log-odds for the binomial), at the Poisson's and binomial's
+        dispersion of 1 or at an upper bound of the rows' own -- and the fit
+        starts from it by one Fisher-scoring pass of those rows, which a
+        refit's start already is. An explicit ``refit_rows``
         holds ``8 * targets * refit_rows * (features + 2)`` bytes until the
         refit runs, at most ``max_state_bytes``: a count past that is
         refused, naming the bytes.
@@ -296,18 +316,36 @@ def glm(
     **What the fit is.** Each row takes one Fisher-scoring step on the
     penalized likelihood of every row so far, each past row's curvature
     ``W`` frozen at the fit that scored it. Without decay that is the
-    penalized batch fit's IRLS, one row at a time: measured over 50 seeds
-    at 20 coefficients, the largest gap to statsmodels' ``GLM`` and to glum
-    on the same rows, ridge matched, was 0.47, 0.33 and 0.61 standard errors
-    at 10,000 rows (Poisson, Gamma of shape 2, Tweedie at ``p = 1.5`` and
-    dispersion 2) and 0.20, 0.16 and 0.31 at 100,000. The gap is a bias of
-    the frozen weights, which shrinks as ``1/n`` against the standard
-    error's ``1/√n``, and grows with the dispersion as its square root. Its
-    error against the true coefficients equals the batch fit's to 0.01
-    standard errors on average. Under decay ``G`` decays and the ridge does
-    not: each step's penalty is in part one toward 0 that ages as the first
-    row does, and in part a pull toward the fits before the row, which
-    vanishes as the fit stops moving. So a row of weight 0 moves no
+    penalized batch fit's IRLS, one row at a time: measured over 5 seeds at
+    20 coefficients, the largest gap to statsmodels' ``GLM`` and to glum on
+    the same rows, ridge matched, was 0.10, 0.15 and 0.11 standard errors at
+    10,000 rows (Poisson, Gamma of shape 2, Tweedie at ``p = 1.5`` and
+    dispersion 2) and 0.023, 0.057 and 0.058 at 100,000. Frozen weights
+    leave a bias: rows scored while the fit was high carry more weight, so
+    each row's expected score is off by ``½ μ''(η) v``, ``v`` the fit's
+    variance at the row, and summed over a stream the intercept drifts from
+    the batch fit by about ``k ln(n/n₀)/(2 μ̄ n)`` (``k`` coefficients, ``μ̄``
+    the mean, ``n₀`` the row the refit committed at). Under the Poisson and
+    the binomial, whose dispersion is 1, each row is scored against that
+    expected mean instead, ``y − ½ μ''(η) v`` (the second-order term of the
+    extended Kalman filter), ``v`` read from the solve the step already
+    makes and held to 1/16: at 20 coefficients the Poisson's worst gap fell
+    from 0.23 to 0.10 standard errors at 10,000 rows and from 0.13 to 0.023
+    at 100,000, and on a stream at 3 coefficients the intercept's mean
+    signed gap times ``n`` from 2.88 to about 0 at 8,000 rows. It buys
+    agreement with the batch fit and fitted totals that match the observed,
+    not a smaller error against the true coefficients, which equals the
+    batch fit's either way. The Gamma and the Tweedie take no such term
+    (their ``v`` needs the dispersion, which the fit does not keep), so a
+    Poisson and a Tweedie at a power just above 1 differ by it. What else
+    sets the gap is the curvature of the rows before the refit commits,
+    which is why the default refit waits until the rows determine the fit
+    (a rare-event stream committed at its first 16 rows stayed 5 to 7
+    standard errors off for good).
+    Under decay ``G`` decays and the ridge does not: each step's penalty is
+    in part one toward 0 that ages as the first row does, and in part a
+    pull toward the fits before the row, which vanishes as the fit stops
+    moving. So a row of weight 0 moves no
     coefficient, and the fit tends to the decayed likelihood's maximum,
     unpenalized: statsmodels' ``GLM`` with the decayed weights as
     ``freq_weights``. The refit fits its rows at their decayed weights
@@ -330,29 +368,40 @@ def glm(
     2.9 times the refit's for the Poisson family and 1.8 times for the
     Gamma. Under decay the two are the same.
 
-    **The target guard.** Under the log link a downward step moves ``η``
-    by less than 1, but an upward one grows as ``y μ^(1-p)`` without bound
-    as ``μ`` falls. With neither the refit nor a cap, over 100 seeded
-    streams of 300 rows at 3 coefficients, the step without the guard
-    passed ``|β|`` 10 on 0, 17, 0, 1, 7, 35 and 64 of them (Poisson, Gamma,
-    Tweedie at ``p`` 1.2, 1.5, 1.8, 2.5 and 3); under the default spec, after
-    its refit, one target 1000 times its draw did on 14, 41, 17, 38 and 48
-    of 100 (Poisson, Gamma, Tweedie at 1.5, 2.5 and 3). With the guard none
-    did. It is a floor, not a remedy: without a refit the first rows'
-    curvature stays in ``G``, and the refit or a cap of 1 is what makes the
-    fit accurate. The logit link needs no guard: its step moves ``η`` by
-    ``w (y - μ)`` times ``x̃'(G + R I)⁻¹x̃``, at most ``w |x̃|²/R`` either
-    way, and over 960 seeded streams down to means of ``e^-7`` it passed
-    10 on none.
+    **The exact step under the log link.** A downward Fisher step moves
+    ``η`` by less than 1, but an upward one grows as ``y μ^(1-p)`` without
+    bound as ``μ`` falls, and passes the row's own optimum ``ln y``. So
+    once the refit has run, an upward row's ``η`` lands on the root of the
+    row's own penalized deviance in ``(η, ln y]``, the step's direction
+    kept: the exact minimiser of that row's part of the objective, found by
+    a few Newton passes (one ``exp`` and one ``expm1`` each, four or five
+    on average). At a variance power of at most 2 every upward row takes
+    it, so a row's move rises with its target, where a guard that switched
+    on only past ``ln y`` moved a Poisson row by 1.255 for a target of
+    3.509 and by 0.945 for one of 3.516; above 2 the row's deviance is not
+    convex in ``η`` and only a row whose step would pass ``ln y`` takes it.
+    With neither the refit nor a cap, over 100 seeded streams of 300 rows
+    at 3 coefficients, the Fisher step passed ``|β|`` 10 on 1, 19, 2, 9, 22,
+    38 and 56 of them (Poisson, Gamma, Tweedie at ``p`` 1.2, 1.5, 1.8, 2.5
+    and 3); after the default refit, one target 1000 times its draw did on
+    23 to 43 of 100. With the exact step none did. It is a floor, not a
+    remedy: without a refit the first rows' curvature stays in ``G``, and
+    the refit or a cap of 1 is what makes the fit accurate. The logit link
+    needs no such step: its score is ``w (y - μ)``, so a step moves ``η``
+    by less than the row's own leverage over its weight either way, and
+    over 960 seeded streams down to means of ``e^-7`` it passed 10 on
+    none.
 
     **A cap after the refit.** Once the refit has run, nothing caps a
     row's step by default: the target guard keeps any step from passing the
     row's own optimum, and the fit is then the recursion whose answer a
     batch GLM computes. ``max_step=1`` adds a bound on how far any one row
-    moves its own ``η``. Under the log link a row moves it by its leverage
-    ``h`` times ``y/μ - 1``, and the default refit commits only once every
-    leverage is at most 1/16, so after it only a target about 17 or more
-    times its mean steps past 1. Calm data never meets the cap: over 20
+    moves its own ``η``. Under the log link a row's Fisher step moves it
+    by that row's own leverage ``h`` times ``y/μ - 1`` (the exact step by
+    less), so a row far out in the features or a target many times its
+    mean (a count of 1 at a mean of 0.05 is 20 times it) can step past 1;
+    the leverages the refit checked are its buffered rows', not later
+    ones'. Calm data never meets the cap: over 20
     seeded streams of 4,000 rows at 3 features under the log link, not one
     prediction changed under the Poisson or the Gamma family, and a real
     shift of the mean, 20 times under a half-life of 200 rows, was followed
@@ -379,12 +428,19 @@ def glm(
     worst 6.2, with at most 16 null predictions after the refit, where the
     Fisher step left 58 standard errors and up to 933 null predictions.
 
-    **The state** is ``k(k+1)/2 + k + 1`` numbers a target and, until its
-    refit runs, ``refit_rows (features + 2)`` more: 35 KB a target at 20
-    features. The buffers are the one part whose size is not the model's
-    shape, and a group's are held to ``max_state_bytes`` (256 KB by default). There is
-    no window: removing a row exactly would need each row in the window,
-    stored with the weight it was scored at.
+    **The state** is ``k(k+1)/2 + k + 1`` numbers a target and each
+    feature's mean square and, until a target's refit runs, ``features +
+    2`` numbers a buffered row: ``refit_rows`` rows, or under the adaptive
+    default as many as ``max_state_bytes`` holds (256 KB a group by
+    default, all targets together). The buffers are the one part whose size
+    is not the model's shape. Each group reserves its cap against
+    ``refit_budget`` as the bank first sees it and returns it as its refit
+    runs, so the default budget of 320 MiB lets 1,280 groups wait on their
+    refits at a time; the rest give theirs up. There is no window: a window
+    needs each row in it, stored with the weight it was scored at, refit
+    on every row at a cost of passes times rows times ``k²``; statsmodels'
+    ``GLM`` on the window's rows would check it. It is left out for that
+    cost.
 
     **The spans.** ``half_life``, ``gap_cap`` and ``refit_span`` take a
     number (rows, with no clock) or a clock duration, as every spec's do.

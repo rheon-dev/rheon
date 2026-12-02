@@ -2654,6 +2654,22 @@ pub fn all() -> Vec<Case> {
             Targets::Positive(2),
             40
         ),
+        // The default, adaptive refit, saved between its first check and
+        // its second: each target's buffer, the row its check was at and
+        // the weight the rows of that check have kept since.
+        case!(
+            "glm_adaptive",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                adaptive_refit: true,
+                ..glm_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            24
+        ),
         // Gamma amounts drawn from the family at a log-linear mean, saved
         // after each target's refit ran: a fit with a dispersion to learn.
         case!(
@@ -2665,7 +2681,57 @@ pub fn all() -> Vec<Case> {
             Targets::GammaDraw(2),
             120
         ),
-        // No refit: a Tweedie fit at p = 1.5 held to the step cap.
+        // No refit: Gamma draws whose levels the rows identify one target
+        // at a time, saved with the first target's fit started from its
+        // level and the second's still waiting (review 584, B1c).
+        case!(
+            "glm_level",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                refit_rows: 0,
+                refit_clock: None,
+                max_step: 1.0,
+                ..glm_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::GammaDraw(2),
+            20
+        ),
+        // Poisson and binomial fits under decay, saved after each target's
+        // refit ran: the rows after it take the second-order term, which
+        // reads the decayed squared weights `w_target_d2` (review 584).
+        case!(
+            "glm_poisson",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Poisson,
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            40
+        ),
+        case!(
+            "glm_binomial",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Binomial,
+                link: GlmLink::Logit,
+                n_targets: 1,
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Binary,
+            40
+        ),
+        // No refit: a Tweedie fit at p = 1.5 held to the step cap, its
+        // levels still waiting for rows that identify them.
         case!(
             "glm_cap",
             "Glm",
@@ -3623,6 +3689,56 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             40
         ),
+        // The factor form under a shape (review 584, M2-13): given states at
+        // 13 features, each its own correlation, so the prior's moves add
+        // the difference of two shaped matrices to each factor.
+        case!(
+            "hmm_given_wide",
+            "Hmm",
+            Hmm,
+            Hmm::new(HmmCfg {
+                means: Some([vec![-0.5; 13], vec![0.5; 13]].concat()),
+                covs: Some(
+                    (0..2)
+                        .flat_map(|s| {
+                            (0..13 * 13).map(move |ij| {
+                                let (i, j) = (ij / 13, ij % 13);
+                                match (i == j, s) {
+                                    (true, _) => 1.0,
+                                    (false, 0) => 0.3,
+                                    (false, _) => 0.0,
+                                }
+                            })
+                        })
+                        .collect()
+                ),
+                ..hmm_full_cfg(13)
+            })
+            .unwrap(),
+            13,
+            Targets::None,
+            40
+        ),
+        // The smoother under `tvtp`: its ring keeps each row's matrix
+        // beside its likelihoods and the filter's posterior (review 584,
+        // M2-1), the exogenous value the stream's target.
+        case!(
+            "hmm_smoothed_tvtp",
+            "Hmm",
+            Hmm,
+            Hmm::new(HmmCfg {
+                tvtp: Some((vec![0.5, -0.5, -0.5, 0.5], vec![1.5, -1.5, -1.0, 1.0])),
+                extras: Some(Box::new(rheon_core::HmmCfgExtras {
+                    smooth_lag: Some(3),
+                    ..Default::default()
+                })),
+                ..hmm_full_cfg(K)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(1),
+            40
+        ),
         // Given states with conjugate prior weights and partial learning.
         case!(
             "hmm_priors",
@@ -4076,6 +4192,21 @@ pub fn all() -> Vec<Case> {
             K,
             Targets::Linear(2),
             40
+        ),
+        // The default, adaptive refit, saved between its first check and
+        // its second.
+        case!(
+            "expectile_adaptive",
+            "Expectile",
+            Expectile,
+            Expectile::new(ExpectileCfg {
+                adaptive_refit: true,
+                ..expectile_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            24
         ),
         // Saved after each target's refit ran, its buffer freed.
         case!(

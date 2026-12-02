@@ -410,3 +410,34 @@ def test_a_first_row_of_weight_zero_changes_no_later_row():
         ),
     )
     assert zeroed.slice(1).equals(without)
+
+
+def test_bias_is_a_switch_or_a_table_of_terms():
+    """Review 584 (M11-12): ``bias`` is taken as ``kind`` is, one switch or a
+    table from a term's name to its own, so an unbiased skew beside a sixth
+    moment is one spec where one switch for both was refused. Each term
+    reads as the same term in a spec of its own with its own switch, to the
+    bit; a term the table leaves out takes its default; the refusal of
+    ``False`` past order 4 names the table, and a table naming no term is
+    refused."""
+    rng = np.random.default_rng(58412)
+    frame = pl.DataFrame({"x": rng.standard_normal(300)})
+    terms = {"s": {"x": 3}, "m6": {"x": 6}}
+    kind = {"s": "standardized"}
+    both = rp.spec.ewm_moments(
+        "m", terms=terms, kind=kind, bias={"s": False, "m6": True}, half_life=50.0
+    )
+    out = rp.ModelBank([both]).fit_predict(frame).select(pl.col("m").struct.unnest())
+    alone = {
+        t: rp.ModelBank(
+            [rp.spec.ewm_moments("m", terms={t: terms[t]}, kind=kind if t == "s" else None,
+                                 bias=b, half_life=50.0)]
+        ).fit_predict(frame).select(pl.col("m").struct.unnest())[t]
+        for t, b in (("s", False), ("m6", True))
+    }  # fmt: skip
+    for t, col in alone.items():
+        assert out[t].equals(col, null_equal=True), t
+    with pytest.raises(ValueError, match="bias=\\{"):
+        rp.ModelBank([rp.spec.ewm_moments("m", terms=terms, bias=False, half_life=50.0)])
+    with pytest.raises(ValueError, match='"k"'):
+        rp.spec.ewm_moments("m", terms=terms, bias={"k": False}, half_life=50.0)

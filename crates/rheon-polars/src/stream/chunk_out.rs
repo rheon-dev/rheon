@@ -90,9 +90,7 @@ pub struct ChunkOut {
     /// The robust standard errors under `emit_robust_se`, HC0..HC3 and Newey
     /// and West's, laid out like `se_coef`.
     pub se_coef_hc0: Vec<Vec<Option<Vec<f64>>>>,
-    pub se_coef_hc1: Vec<Vec<Option<Vec<f64>>>>,
     pub se_coef_hc2: Vec<Vec<Option<Vec<f64>>>>,
-    pub se_coef_hc3: Vec<Vec<Option<Vec<f64>>>>,
     pub se_coef_hac: Vec<Vec<Option<Vec<f64>>>>,
     /// Per-coefficient DFBETAS under `emit_dfbetas`, laid out like `coef`,
     /// written on every scored row (empty when `emit_dfbetas` is false).
@@ -248,9 +246,7 @@ impl ChunkOut {
             support_coef: Vec::new(),
             se_coef: Vec::new(),
             se_coef_hc0: Vec::new(),
-            se_coef_hc1: Vec::new(),
             se_coef_hc2: Vec::new(),
-            se_coef_hc3: Vec::new(),
             se_coef_hac: Vec::new(),
             dfbetas: Vec::new(),
             scored_clock: Vec::new(),
@@ -410,15 +406,6 @@ impl ChunkOut {
         lists(&mut self.se_coef_hc0, n_models, n_rows);
         if spec.robust_se_types.is_some() {
             lists(
-                &mut self.se_coef_hc1,
-                if spec.emits_robust_se_type(rheon_core::RobustSeType::Hc1) {
-                    n_models
-                } else {
-                    0
-                },
-                n_rows,
-            );
-            lists(
                 &mut self.se_coef_hc2,
                 if spec.emits_robust_se_type(rheon_core::RobustSeType::Hc2) {
                     n_models
@@ -427,19 +414,8 @@ impl ChunkOut {
                 },
                 n_rows,
             );
-            lists(
-                &mut self.se_coef_hc3,
-                if spec.emits_robust_se_type(rheon_core::RobustSeType::Hc3) {
-                    n_models
-                } else {
-                    0
-                },
-                n_rows,
-            );
         } else {
-            lists(&mut self.se_coef_hc1, 0, n_rows);
             lists(&mut self.se_coef_hc2, 0, n_rows);
-            lists(&mut self.se_coef_hc3, 0, n_rows);
         }
         lists(&mut self.se_coef_hac, n_models, n_rows);
         let dfb = if spec.emit_dfbetas && spec.has_row_error_inflation() {
@@ -621,9 +597,7 @@ impl ChunkOut {
             &self.support_coef,
             &self.se_coef,
             &self.se_coef_hc0,
-            &self.se_coef_hc1,
             &self.se_coef_hc2,
-            &self.se_coef_hc3,
             &self.se_coef_hac,
             &self.dfbetas,
             &self.smoothed_coef,

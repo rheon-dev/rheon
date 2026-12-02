@@ -261,8 +261,12 @@ struct Track {
 fn track(d: usize, decay: Decay, n: usize, seed: u64, eager: bool) -> Track {
     EAGER.with(|c| c.set(eager));
     let p0 = d as f64;
-    let mut m = Hmm::new(wide(d, decay)).unwrap();
-    let mut e = Hmm::new_comoments(wide(d, decay)).unwrap();
+    // The shadow below is the diagonal target's recursion: the pooled
+    // target's factor form is held to its co-moments by
+    // `tests_584::the_pooled_factor_form_holds_the_exact_recursion`.
+    use super::tests_584::diagonal_target;
+    let mut m = diagonal_target(|| Hmm::new(wide(d, decay))).unwrap();
+    let mut e = diagonal_target(|| Hmm::new_comoments(wide(d, decay))).unwrap();
     let base = -0.5 * d as f64 * std::f64::consts::TAU.ln();
     let mut quad = QuadWork::default();
     let mut exact: Vec<Recursion> = Vec::new();
@@ -697,9 +701,27 @@ fn loaded_under_the_prior(widths: &[(usize, Covariance)], n: usize) -> Loaded {
                             "{what}: ŝ[{i}] {si} against {want}"
                         );
                     }
+                    // Under `full` `Ŝ` off the diagonal, from the same
+                    // moments.
+                    assert_eq!(st.pooled(), covariance == Covariance::Full, "{what}");
+                    for i in 1..d {
+                        for j in 0..i {
+                            if !st.pooled() {
+                                break;
+                            }
+                            let want =
+                                moments.iter().map(|(w, c)| w * c[i * d + j]).sum::<f64>() / total;
+                            let got = st.cross()[i * (i - 1) / 2 + j];
+                            assert!(
+                                (got - want).abs() <= 1e-13 * scale[i].max(scale[j]),
+                                "{what}: Ŝ[{i}][{j}] {got} against {want}"
+                            );
+                        }
+                    }
                     assert_eq!(back.factored(), factor_width, "{what}");
                     if factor_width {
                         out.factored += 1;
+                        let r = pooled_corr(st);
                         let psi = st.psi().to_vec();
                         let held = st.held.clone();
                         assert_eq!(held, st.targets(), "{what}: f at its target");
@@ -712,7 +734,7 @@ fn loaded_under_the_prior(widths: &[(usize, Covariance)], n: usize) -> Loaded {
                             let mut apart = 0f64;
                             for i in 0..d {
                                 for j in 0..d {
-                                    let prior = if i == j { p0 * psi[i] } else { 0.0 };
+                                    let prior = p0 * (psi[i] * psi[j]).sqrt() * r[i * d + j];
                                     let want = (w * c[i * d + j] + prior) / (w + p0);
                                     apart = apart.max((got[i * d + j] - want).abs());
                                     top = top.max(want.abs());
@@ -819,6 +841,28 @@ fn shaped_cfg(d: usize, var: f64) -> HmmCfg {
     }
 }
 
+/// The pooled target's correlation `R` (`d·d`, row-major), from what a
+/// state holds: `Ŝᵢⱼ/√(ψᵢψⱼ)` at `V/(V + P₀)` of itself off the diagonal,
+/// 1 on it.
+pub(super) fn pooled_corr(st: &Stabilized) -> Vec<f64> {
+    let d = st.psi().len();
+    let (_, v) = st.scale();
+    let keep = v / (v + st.prior_rows);
+    let mut r = vec![0.0; d * d];
+    for i in 0..d {
+        for j in 0..d {
+            r[i * d + j] = if i == j {
+                1.0
+            } else {
+                let (hi, lo) = (i.max(j), i.min(j));
+                let c = st.cross()[hi * (hi - 1) / 2 + lo];
+                keep * c / (st.psi()[i] * st.psi()[j]).sqrt()
+            };
+        }
+    }
+    r
+}
+
 /// `(W·C + P₀Ψ)/(W + P₀)` for state `s`'s co-moments `c` (row-major), its
 /// weight, `ψ` and, under a shape, the matrix `G` given for it: row-major.
 fn stabilized_matrix(c: &[f64], w: f64, p0: f64, psi: &[f64], g: Option<&[f64]>) -> Vec<f64> {
@@ -854,10 +898,12 @@ fn assert_close(got: &[f64], want: &[f64], what: &str) {
 #[test]
 fn the_state_matrix_is_the_comoments_beside_the_prior() {
     let d = 3;
-    // The diagonal prior.
+    // The pooled target.
     let m = fed(super::tests_stabilized::cfg(d, 20.0, Covariance::Full), 120);
     assert!(m.seeded && !m.factored());
     let st = m.stabilized().unwrap();
+    assert!(st.pooled());
+    let r = pooled_corr(st);
     for s in 0..2 {
         let cov = &m.states[s];
         let got = m.state_matrix(s);
@@ -867,7 +913,7 @@ fn the_state_matrix_is_the_comoments_beside_the_prior() {
             cov.n_eff(),
             st.prior_rows,
             st.psi(),
-            None,
+            Some(&r),
         );
         for i in 0..d {
             for j in 0..d {
@@ -917,7 +963,7 @@ fn the_factors_taken_up_read_the_prior_beside_the_comoments() {
     let d = 13;
     let cases: [(&str, HmmCfg); 2] = [
         (
-            "diagonal",
+            "pooled",
             super::tests_factor::wide(d, Decay::Halflife(50.0)),
         ),
         ("shaped", shaped_cfg(d, 0.5)),
@@ -926,18 +972,28 @@ fn the_factors_taken_up_read_the_prior_beside_the_comoments() {
         let covs = cfg.covs.clone();
         let mut a = old(|| fed(cfg, 150));
         assert!(a.seeded && !a.factored(), "{what}");
-        // A scale of the prior that is not 1, so that `ψ` and `1/ψ` differ.
-        a.stabilized
-            .as_deref_mut()
-            .unwrap()
-            .seed(&vec![2.0; d], 5.0);
+        // A scale of the prior that is not 1, so that `ψ` and `1/ψ` differ:
+        // under the pooled target `Ŝ` off the diagonal scaled with it.
+        let st = a.stabilized.as_deref_mut().unwrap();
+        let k = 2.0 / st.scale().0[0];
+        let cross: Vec<f64> = st.cross().iter().map(|c| c * k).collect();
+        st.seed_with(&vec![2.0; d], &cross, 5.0);
         let mut b = a.clone();
         b.take_up_factors();
         assert!(b.factored(), "{what}");
         let st = a.stabilized().unwrap();
+        assert_eq!(st.pooled(), covs.is_none(), "{what}");
+        let r = if st.pooled() {
+            pooled_corr(st)
+        } else {
+            Vec::new()
+        };
         for s in 0..2 {
             let cov = &a.states[s];
-            let g = covs.as_ref().map(|c| &c[s * d * d..(s + 1) * d * d]);
+            let g = covs
+                .as_ref()
+                .map_or(&r[..], |c| &c[s * d * d..(s + 1) * d * d]);
+            let g = Some(g);
             let want = stabilized_matrix(
                 &cov.comoments().to_full(),
                 cov.n_eff(),
@@ -958,7 +1014,7 @@ fn the_cached_factors_are_made_under_the_diagonal_prior_and_a_shape() {
     let d = 3;
     let cfgs: [(&str, HmmCfg); 2] = [
         (
-            "diagonal",
+            "pooled",
             super::tests_stabilized::cfg(d, 20.0, Covariance::Full),
         ),
         ("shaped", shaped_cfg(d, 0.5)),
@@ -1024,11 +1080,11 @@ fn a_move_of_the_prior_that_leaves_no_factor_restarts_the_state_and_counts_it() 
         let got = f.matrix();
         for i in 0..d {
             for j in 0..d {
-                let want = if i == j {
-                    st.held[i] / (f.n_eff() + p0)
-                } else {
-                    0.0
-                };
+                // The prior as factored: under the pooled target its
+                // correlation as factored off the diagonal.
+                let (hi, lo) = (i.max(j), i.min(j));
+                let r = st.held_corr[crate::ewcov::row_at(hi) + lo];
+                let want = (st.held[i] * st.held[j]).sqrt() * r / (f.n_eff() + p0);
                 assert!(
                     (got[i * d + j] - want).abs() <= 1e-12 * want.max(1e-300).max(got[0].abs()),
                     "state {s}, ({i}, {j}): {} against {want}",

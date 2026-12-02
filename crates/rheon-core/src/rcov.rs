@@ -1054,15 +1054,19 @@ impl Rcov {
                 (self.raw.clone(), self.n as i64, None)
             }
             RcovKind::Kernel => {
-                let m = self.cfg.jitter as u64;
                 // The last stretch contributes a trailing jitter only if it
-                // ran far enough to fill the tail. With no break the two
-                // agree: `n >= 2m` is exactly a full tail.
+                // ran far enough to fill the tail, and a last stretch of `2m
+                // − 1` returns closes with its one jittered return
+                // ([`Self::fused`]). The block has an estimate where it has a
+                // jittered return: one emitted, or one the last stretch
+                // closes or fuses. `n < 2m`, the block's returns over every
+                // stretch, stood for that before a stretch of `2m − 1` had
+                // one, and refused a block that is one such stretch while a
+                // return that adds nothing (a stretch of one after a break)
+                // turned it into a value.
                 let closes = self.tail.len() == self.cfg.jitter;
-                // A last stretch of `2m − 1` returns closes with its one
-                // jittered return ([`Self::fused`]).
                 let fuses = self.fuses();
-                if self.n < 2 * m || (self.emitted == 0 && !closes && !fuses) {
+                if self.emitted == 0 && !closes && !fuses {
                     return short(0);
                 }
                 let max_bandwidth = self.cfg.ring_for().unwrap_or(0);
@@ -2408,6 +2412,34 @@ mod tests {
         assert_eq!(count(&two), 0);
     }
 
+    /// PLAN 584 (M11-4): **a block that is one stretch has an estimate
+    /// exactly where the stretch has a jittered return**: none at `2m − 2`
+    /// returns, one at `2m − 1` (the fused return) and at `2m`; and a return
+    /// that adds nothing (a stretch of one after a break) does not turn a
+    /// block's null into a value. The block's `n < 2m` refused the stretch
+    /// of `2m − 1`, and the stretch of one after it then read the first
+    /// stretch's fused return.
+    #[test]
+    fn a_one_stretch_block_reads_its_jittered_return() {
+        let mut c = cfg(1, RcovKind::Kernel);
+        c.bandwidth = Some(0);
+        let rows = returns(10, 1, 5, 0.1);
+        let estimate = |stretches: &[&[Vec<f64>]]| {
+            let mut m = Rcov::new(c.clone()).unwrap();
+            for s in stretches {
+                feed(&mut m, s);
+                m.clear_lags();
+            }
+            m.estimate().rcov
+        };
+        // `m = 2`: 2, 3 and 4 returns.
+        assert!(estimate(&[&rows[..2]]).is_none());
+        let fused = estimate(&[&rows[..3]]).expect("a stretch of 2m − 1 fuses");
+        assert!(estimate(&[&rows[..4]]).is_some());
+        let with_one = estimate(&[&rows[..3], &rows[3..4]]).expect("the fused return stands");
+        assert_eq!(fused[0].to_bits(), with_one[0].to_bits());
+    }
+
     /// A break splits the group into stretches: the estimate is what the two
     /// stretches give as separate groups, added. At `H = 0` that is exactly
     /// `Σ ỹỹ'` over each stretch's own effective returns, so the two sides
@@ -3265,8 +3297,8 @@ mod tests {
 
     /// Each kind's shortest block with an estimate, and the block one
     /// return shorter: `plain` from one return, which is its own outer
-    /// product; `kernel` from `2m` (one leading and one trailing jittered
-    /// return); `preavg` from `kₙ − 1` (one pre-averaged return, CKP's `Ȳ₀`
+    /// product; `kernel` from `2m − 1` (one fused jittered return) and
+    /// `2m` (one leading and one trailing); `preavg` from `kₙ − 1` (one pre-averaged return, CKP's `Ȳ₀`
     /// over the first `kₙ − 1` returns; task 159, D1), the smallest windows
     /// included: 2 under `psd`, 3 without it.
     #[test]
@@ -3294,12 +3326,21 @@ mod tests {
             feed(&mut a, &rows[..2 * m_j]);
             let e = a.estimate();
             assert!(e.rcov.is_some() && e.n == 2, "jitter {m_j}, 2m rows: {e:?}");
+            // `2m − 1` returns close with one fused jittered return (PLAN
+            // 584, M11-4); `2m − 2` have none.
             let mut b = kern();
             feed(&mut b, &rows[..2 * m_j - 1]);
             let e = b.estimate();
             assert!(
-                e.rcov.is_none() && e.n == 0,
+                e.rcov.is_some() && e.n == 1,
                 "jitter {m_j}, 2m − 1 rows: {e:?}"
+            );
+            let mut b = kern();
+            feed(&mut b, &rows[..2 * m_j - 2]);
+            let e = b.estimate();
+            assert!(
+                e.rcov.is_none() && e.n == 0,
+                "jitter {m_j}, 2m − 2 rows: {e:?}"
             );
         }
         // A window of 2 is `psd`'s alone: without it the estimate there is

@@ -454,27 +454,35 @@ impl EwFactor {
         work.refactor_shifted(&mut self.l, add)
     }
 
-    /// [`Self::shift_prior`] under a shape `g` (a lower triangle packed row
-    /// by row): the factored prior moved from `diag(old)·G·diag(old)` to
-    /// `diag(new)·G·diag(new)`, the difference over `Tσ` added to `L Lᵀ`
-    /// and that factorized afresh ([`FactorWork::refactor_shifted_full`]).
+    /// [`Self::shift_prior`] under a shape (each a lower triangle packed
+    /// row by row): the factored prior moved from `diag(old)·G·diag(old)`
+    /// to `diag(new)·G'·diag(new)`, the difference over `Tσ` added to
+    /// `L Lᵀ` and that factorized afresh
+    /// ([`FactorWork::refactor_shifted_full`]). `G' = G` under a given
+    /// shape; under the pooled target `G` is the correlation as factored
+    /// and `G'` the pooled one now.
     pub(crate) fn shift_prior_shaped(
         &mut self,
         (old, new): (&[f64], &[f64]),
-        g: &[f64],
+        (g_old, g_new): (&[f64], &[f64]),
         prior_rows: f64,
         add: &mut Vec<f64>,
         work: &mut FactorWork,
     ) -> bool {
         let c = (self.w_sum + prior_rows) * self.sigma;
         add.clear();
-        add.resize(g.len(), 0.0);
+        add.resize(g_new.len(), 0.0);
         let mut at = 0;
         for i in 0..old.len() {
             let (ni, oi) = (new[i] / c, old[i] / c);
-            let row = add[at..=at + i].iter_mut().zip(&g[at..=at + i]);
-            for ((a, &gij), (&nj, &oj)) in row.zip(new.iter().zip(old)) {
-                *a = gij * (ni * nj - oi * oj);
+            let gs = g_old[at..=at + i].iter().zip(&g_new[at..=at + i]);
+            let row = add[at..=at + i].iter_mut().zip(gs);
+            for ((a, (&go, &gn)), (&nj, &oj)) in row.zip(new.iter().zip(old)) {
+                *a = if go.to_bits() == gn.to_bits() {
+                    go * (ni * nj - oi * oj)
+                } else {
+                    gn * (ni * nj) - go * (oi * oj)
+                };
             }
             at += i + 1;
         }

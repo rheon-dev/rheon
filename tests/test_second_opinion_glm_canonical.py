@@ -238,11 +238,16 @@ def weights_of(n: int, w: np.ndarray | None, half_life: float) -> np.ndarray:
 
 def online(
     p: float, X: np.ndarray, y: np.ndarray, w: np.ndarray | None, half_life: float
-) -> tuple[np.ndarray, int]:
-    """The bank's coefficients after the stream, its defaults otherwise, and
-    its null predictions after the refit: every row up to the one that
-    fills the refit's buffer (its default ``max(200, 10 k)`` learned rows)
-    is null under these links, every coefficient 0 giving no mean."""
+) -> tuple[np.ndarray, int, int]:
+    """The bank's coefficients after the stream, its defaults otherwise; the
+    rows of the whole stream with no prediction; and the null predictions
+    after the first finite one. Under these links every coefficient 0 gives
+    no mean, so the rows before the first fit are null: before the first
+    adaptive check whose fit is installed (whether or not it commits), and
+    any row after it whose fit gives no mean at its features. The whole
+    stream's count is the one compared across builds: a count from the first
+    prediction rewards a build for starting later, since a row it newly
+    predicts can only add to it."""
     cols = {f"x{j}": X[:, j] for j in range(1, X.shape[1])}
     kw: dict[str, object] = {"half_life": half_life}
     if w is not None:
@@ -257,36 +262,38 @@ def online(
     out = bank.fit_predict(pl.DataFrame({**cols, "y": y}))
     pred = out["m"].struct.field("pred_y").to_numpy()
     finite = np.isfinite(pred)
+    unpredicted = int((~finite).sum())
     if not finite.any():
         nulls = len(y)
     else:
         first = int(np.argmax(finite))
         nulls = int(np.isnan(pred[first:]).sum())
     coef = np.array([r["coef"] for r in bank.coef().iter_rows(named=True)])
-    return coef, nulls
+    return coef, unpredicted, nulls
 
 
-def gap(name: str, seed: int) -> tuple[float, int]:
+def gap(name: str, seed: int) -> tuple[float, int, int]:
     """The worst coefficient's distance from statsmodels', in its standard
-    errors, and the null predictions after the refit."""
+    errors; the rows with no prediction; and the null predictions after the
+    first finite one."""
     p, X, y, w, half_life = CASES[name](seed)
     b, se = batch(p, X, y, weights_of(len(y), w, half_life))
-    got, nulls = online(p, X, y, w, half_life)
-    return float(np.max(np.abs(got - b) / se)), nulls
+    got, unpredicted, nulls = online(p, X, y, w, half_life)
+    return float(np.max(np.abs(got - b) / se)), unpredicted, nulls
 
 
 # --- the essentials --------------------------------------------------------
 
 #: Three cells at seed 0, each held at half as much again as measured
 #: (2026-11-24, macOS arm64): 0.058, 4.36 and 0.051 standard errors, and no
-#: null prediction after the refit. Before the exact step the outlier's
+#: null prediction after the first. Before the exact step the outlier's
 #: seed sat 58 standard errors off with 454 null predictions after it.
 ESSENTIAL = {"base": 0.09, "outlier_at_row_1500": 6.5, "tweedie_1_5_zeros": 0.08}
 
 
 @pytest.mark.parametrize("name", sorted(ESSENTIAL))
 def test_one_seed_of_three_cases(name):
-    se, nulls = gap(name, 0)
+    se, _, nulls = gap(name, 0)
     assert se <= ESSENTIAL[name], se
     assert nulls == 0, nulls
 
@@ -329,7 +336,10 @@ GRID = {
 @pytest.mark.oracle_grid(reason="16 adversarial streams over 20 seeds, a statsmodels fit each")
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_each_stream_over_twenty_seeds(name):
-    gaps, nulls = zip(*(gap(name, s) for s in SEEDS), strict=True)
+    """Each case's worst coefficient a seed, and the rows of each stream
+    with no prediction (``_unpredicted``): a later first prediction, or a
+    null after it, raises the count either way."""
+    gaps, unpredicted, _ = zip(*(gap(name, s) for s in SEEDS), strict=True)
     ledger.record("canonical_links", name, gaps)
-    ledger.record("canonical_links", f"{name}_nulls", nulls, exact=True)
+    ledger.record("canonical_links", f"{name}_unpredicted", unpredicted, exact=True)
     assert max(gaps) <= GRID[name], (name, np.median(gaps), max(gaps))

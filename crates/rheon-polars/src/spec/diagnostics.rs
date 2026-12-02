@@ -8,7 +8,7 @@ use crate::span::Span;
 
 /// The heteroskedasticity-consistent standard-error variants accepted by
 /// `robust_se_types`.
-pub const ROBUST_SE_TYPES: [&str; 4] = ["hc0", "hc1", "hc2", "hc3"];
+pub const ROBUST_SE_TYPES: [&str; 2] = ["hc0", "hc2"];
 
 /// Default group state cap for robust standard-error accumulators (256 KB).
 pub const ROBUST_SE_MAX_STATE_BYTES: u64 = 256 * 1024;
@@ -199,6 +199,7 @@ impl Spec {
     /// its field, and the recursive residual of the breaks and the tails.
     pub fn reads_row_inflation(&self) -> bool {
         self.emit_error_inflation
+            || self.emits_robust_se_type(RobustSeType::Hc2)
             || self.emit_breaks
             || self.emit_tails
             || self.emit_influence
@@ -447,9 +448,15 @@ impl Spec {
     /// Whether this spec's model takes `emit_robust_se`: the least-squares
     /// fits, whose coefficients the sandwich is of (task 221 (c)).
     pub fn has_robust_se(&self) -> bool {
-        match self.model {
-            super::ModelKind::EwRidge { .. } => !self.ewridge_has_bounds(),
-            super::ModelKind::Rls { .. } => true,
+        match &self.model {
+            super::ModelKind::EwRidge { constraints, .. } => {
+                !self.ewridge_has_bounds() && constraints.is_none()
+            }
+            super::ModelKind::Rls { constraints, .. } => constraints.is_none(),
+            // The M-estimator's sandwich (review 584, M10-3): `huber`'s
+            // scores and their derivative's bread, not the least-squares
+            // ones.
+            super::ModelKind::Huber { norm, .. } => norm.as_deref().is_none_or(|n| n == "huber"),
             _ => false,
         }
     }
@@ -525,7 +532,8 @@ impl Spec {
     }
 
     /// Parsed `robust_se_types` when explicitly requested, `None` when absent
-    /// (legacy `emit_robust_se` emits `se_coef_hc0` alone).
+    /// (`emit_robust_se` then emits `se_coef_hc0` alone, 2.0.0's column: the
+    /// out-of-sample residual's meat, which `"hc0"` names on every spec).
     pub fn robust_se_types_parsed(&self) -> Option<Vec<RobustSeType>> {
         let words = self.robust_se_types.as_ref()?;
         let parsed: Vec<RobustSeType> = words
@@ -541,6 +549,13 @@ impl Spec {
         if !self.emit_robust_se || !self.has_robust_se() {
             return false;
         }
+        // Without `robust_se_types` the one column is 2.0.0's `se_coef_hc0`,
+        // and `"hc0"` names that same quantity on every spec, the raw
+        // out-of-sample residual's meat (HC3's numbers in the taxonomy); the
+        // other member takes a name of its own, `se_coef_hc2`, written only
+        // where it is asked for. So every 2.0.0 bank loads and writes its
+        // columns as it did, and no name means two things (review 584,
+        // M10-4).
         match self.robust_se_types_parsed() {
             None => kind == RobustSeType::Hc0,
             Some(ts) => ts.contains(&kind),
@@ -559,13 +574,10 @@ impl Spec {
         let types = self.robust_se_types_parsed();
         let combos = self.combo_features();
         let m = self.m() as u64;
-        let mut per_instance = 0u64;
-        for idx in &combos {
-            let active_k = (idx.len() < k).then_some(idx.len());
-            let slot_bytes =
-                rheon_core::Sandwich::state_bytes(k, intercept, lags, types.as_deref(), active_k);
-            per_instance = per_instance.saturating_add(slot_bytes.saturating_mul(m));
-        }
+        let slot_bytes = rheon_core::Sandwich::state_bytes(k, intercept, lags, types.as_deref());
+        let per_instance = slot_bytes
+            .saturating_mul(m)
+            .saturating_mul(combos.len() as u64);
         let instances = self.decays().map_or(1, |d| d.len()) as u64;
         per_instance.saturating_mul(instances)
     }
@@ -603,7 +615,21 @@ impl Spec {
     pub(super) fn check_robust_se(&self, no: &mut rheon_core::Refusals, predicts: bool) {
         let name = &self.name;
         if self.emit_robust_se && predicts && !self.has_robust_se() {
-            let why = match self.model {
+            let why = match &self.model {
+                ModelKind::EwRidge {
+                    constraints: Some(_),
+                    ..
+                }
+                | ModelKind::Rls {
+                    constraints: Some(_),
+                    ..
+                } => {
+                    "under equality constraints the fit is the projection of the \
+                     unconstrained one, so its covariance is the sandwich projected through \
+                     the constraints (zero along them), which the sandwich does not form: \
+                     its unprojected one read 39% above the constrained coefficients' spread \
+                     on a slope; se_coef is the constrained fit's"
+                }
                 ModelKind::EwRidge { .. } => {
                     "a bounded or fixed-sum ewridge fit's active constraints change with the \
                      data, so a least-squares sandwich does not hold for it"
@@ -616,8 +642,13 @@ impl Spec {
                     "it chooses its coefficients from the same rows, and a covariance that \
                      ignores the choice understates their error"
                 }
-                ModelKind::Huber { .. } | ModelKind::Quantile { .. } => {
-                    "a robust fit weighs each row by its loss, not as least squares does"
+                ModelKind::Huber { .. } => {
+                    "its sandwich is the Huber norm's, clamp(e, ±c) over the bread of \
+                     1{|e| <= c}, and a redescending norm's score and derivative are others"
+                }
+                ModelKind::Quantile { .. } => {
+                    "a quantile fit's covariance needs the density of its errors at the \
+                     quantile, which it does not estimate"
                 }
                 ModelKind::Glm { .. } => {
                     "a generalized linear fit weighs each row by its family's variance, not as \
@@ -664,20 +695,33 @@ impl Spec {
             if words.is_empty() {
                 types_ok = false;
                 no.refuse(format!(
-                    "spec {name:?}: robust_se_types must list at least one type from \"hc0\", \
-                     \"hc1\", \"hc2\" and \"hc3\", but it is empty. List the types to report, or \
-                     leave out robust_se_types."
+                    "spec {name:?}: robust_se_types must list at least one type from \"hc0\" \
+                     and \"hc2\", but it is empty. List the types to report, or leave out \
+                     robust_se_types."
                 ));
             }
             let mut seen = std::collections::HashSet::new();
             for w in words {
-                if RobustSeType::from_name(w).is_none() {
+                if let Some(why) = retired_robust_se_type(w) {
+                    types_ok = false;
+                    no.refuse(format!(
+                        "spec {name:?}: robust_se_types does not offer {w:?}: {why}. List \"hc0\" \
+                         or \"hc2\" instead."
+                    ));
+                } else if RobustSeType::from_name(w).is_none() {
                     types_ok = false;
                     no.refuse(super::spec_words_refusal(
                         name,
                         "robust_se_types",
                         &ROBUST_SE_TYPES,
                         w,
+                    ));
+                } else if w == "hc2" && matches!(self.model, ModelKind::Huber { .. }) {
+                    types_ok = false;
+                    no.refuse(format!(
+                        "spec {name:?}: robust_se_types lists \"hc2\", which divides each \
+                         residual by the fit's own error inflation, and huber keeps none. List \
+                         \"hc0\", huber's M-estimator sandwich, or leave out robust_se_types."
                     ));
                 } else if !seen.insert(w.as_str()) {
                     types_ok = false;
@@ -1066,6 +1110,24 @@ pub(crate) fn window_half_life(w: f64, model: Decay, clocked: bool) -> f64 {
         kappa / (kappa * w / 2.0).tanh()
     };
     ln2 / rate
+}
+
+/// Why a spelling of the HC taxonomy that `robust_se_types` does not offer
+/// is not offered (review 584, M10-4, M10-5), `None` for any other word.
+fn retired_robust_se_type(w: &str) -> Option<&'static str> {
+    match w {
+        "hc3" => Some(
+            "the out-of-sample residual is the in-sample one over 1 - h, so HC3's sandwich is \
+             se_coef_hc0, which \"hc0\" names",
+        ),
+        "hc1" => Some(
+            "it scales the in-sample meat by n / (n - p), and under decay the in-sample meat reads \
+             low by about 3p / n_kish (0.83 of the coefficients' variance at a half-life of 20 \
+             rows): \"hc2\" divides each residual by the fit's own error inflation, which is \
+             unbiased",
+        ),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

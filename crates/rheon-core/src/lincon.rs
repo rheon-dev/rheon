@@ -332,6 +332,25 @@ impl ConstraintProj {
         self.projected_quad_from_whitened(&a)
     }
 
+    /// The projected solve `H_c⁻¹ v = L⁻ᵀ (I − W Wᵀ) L⁻¹ v` from an
+    /// `SpdFactor` `L`: the change of the constrained fit for a change `v`
+    /// of the normal equations' right-hand side.
+    pub(crate) fn projected_solve_spd(&self, factor: &SpdFactor, v: &[f64]) -> Vec<f64> {
+        let d = self.d;
+        let mut a = factor.solve_lower_cols(v, d, 1);
+        let mut t = vec![0.0; self.q];
+        for (c, tc) in t.iter_mut().enumerate() {
+            let col = &self.w[c * d..(c + 1) * d];
+            *tc = col.iter().zip(a.iter()).map(|(w, x)| w * x).sum();
+        }
+        for (i, ai) in a.iter_mut().enumerate() {
+            for (c, &tc) in t.iter().enumerate() {
+                *ai -= self.w[c * d + i] * tc;
+            }
+        }
+        factor.solve_upper_transpose_cols(&a, d, 1)
+    }
+
     /// Exact diagonal of `H_c⁻¹ = L⁻ᵀ (I − W Wᵀ) L⁻¹` from an `SpdFactor` `L`.
     pub(crate) fn projected_inverse_diagonal_spd(&self, factor: &SpdFactor) -> Vec<f64> {
         let d = self.d;
@@ -826,5 +845,19 @@ mod tests {
                 .is_none_or(|cs| cs[0].iter().all(|c| c.is_nan()))
         );
         assert!(ew_sing.solve_failures > 0);
+    }
+
+    /// Review 584 (M10-12): **the row rank's tolerance, both sides.** Two
+    /// unit rows apart by an angle whose sine is a tenth of the tolerance
+    /// (`max(q, k) ε`) are one row; at a hundred times it they are two.
+    /// The tests before tried exactly dependent rows alone.
+    #[test]
+    fn the_row_ranks_tolerance_holds_on_both_sides() {
+        let tol = 2.0 * f64::EPSILON;
+        for (sine, rank) in [(0.1 * tol, 1), (100.0 * tol, 2)] {
+            let c = (1.0 - sine * sine).sqrt();
+            let mut rows = vec![vec![1.0, 0.0], vec![c, sine]];
+            assert_eq!(super::row_rank_unit(&mut rows, 2), rank, "sine {sine}");
+        }
     }
 }

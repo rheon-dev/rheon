@@ -194,7 +194,9 @@ fn collinear_and_constant_features_at_zero_ridge_solve_cleanly() {
     assert!(kkt.max_err() < 1e-11, "dup kkt={kkt:?} x={x:?}");
 
     // Case 2: constant feature (row/col 0 is zero) + active feature, simplex.
-    // True optimal beta_1 = 0.3, beta_0 absorbs slack 0.7!
+    // No row estimates the constant column's coefficient: it takes its box's
+    // point nearest 0 and the active column the whole sum (review 584,
+    // M10-6), where the build before put the slack, 0.7, on it.
     let h_const = vec![
         0.0, 0.0, //
         0.0, 1.0,
@@ -210,20 +212,10 @@ fn collinear_and_constant_features_at_zero_ridge_solve_cleanly() {
         &h_const, &c_const, 2, 0.0, false, None, None, &con2, None, &mut work, &mut x2,
     );
     assert_eq!(out2.status, QpStatus::Converged);
-    assert!(
-        (x2[0] - 0.7).abs() < 1e-12 && (x2[1] - 0.3).abs() < 1e-12,
-        "x2={x2:?}"
-    );
-    let kkt2 = kkt_residuals(
-        &h_const,
-        &c_const,
-        2,
-        &con2.lo,
-        &con2.hi,
-        Some((&[1.0; 2], 1.0)),
-        &x2,
-    );
-    assert!(kkt2.max_err() < 1e-12, "const kkt={kkt2:?}");
+    assert_eq!(x2, [0.0, 1.0], "x2={x2:?}");
+    // Not a KKT point of the problem with the constant column free (whose
+    // minimizers put any slack on it): of the problem with it fixed, where
+    // the active column alone meets the sum.
 
     // Case 3: standardized with constant feature + ridge > 0 + simplex.
     let mut x3 = vec![0.0; 2];
@@ -241,12 +233,136 @@ fn collinear_and_constant_features_at_zero_ridge_solve_cleanly() {
         &mut x3,
     );
     assert_eq!(out3.status, QpStatus::Converged);
-    // Active col has H_11 = 1 + 0.1 = 1.1, c_1 = 0.3 => beta_1 = 0.3 / 1.1, beta_0 = 1 - beta_1.
-    let want1 = 0.3 / 1.1;
-    assert!(
-        (x3[1] - want1).abs() < 1e-12 && (x3[0] - (1.0 - want1)).abs() < 1e-12,
-        "x3={x3:?}"
+    // The constant column has no usable variance, so no row estimates its
+    // coefficient: it is fixed at the point of its box nearest 0 and the
+    // active column takes the whole sum (review 584, M10-6). The build
+    // before put the slack on it, `1 - 0.3 / 1.1`.
+    assert_eq!(x3, [0.0, 1.0], "x3={x3:?}");
+    // Its `coef_prior`, clamped to its box, where one is given; and without
+    // the sum the active column is its own ridge fit.
+    let mut x4 = vec![0.0; 2];
+    solve_ridge_qp(
+        &h_const,
+        &c_const,
+        2,
+        0.1,
+        true,
+        Some(&[1.0, 1.0]),
+        Some(&[0.25, 0.0]),
+        &con2,
+        Some(&[0.9, 0.1]),
+        &mut work,
+        &mut x4,
     );
+    assert!(x4[0] == 0.25 && (x4[1] - 0.75).abs() < 1e-15, "x4={x4:?}");
+    let free = Constraint {
+        lo: vec![0.0; 2],
+        hi: vec![f64::INFINITY; 2],
+        sum: None,
+    };
+    let mut x5 = vec![0.0; 2];
+    solve_ridge_qp(
+        &h_const,
+        &c_const,
+        2,
+        0.1,
+        true,
+        Some(&[1.0, 1.0]),
+        None,
+        &free,
+        Some(&[0.9, 0.1]),
+        &mut work,
+        &mut x5,
+    );
+    assert!(
+        x5[0] == 0.0 && (x5[1] - 0.3 / 1.1).abs() < 1e-12,
+        "x5={x5:?}"
+    );
+}
+
+/// Review 584 (M10-6): **a singular problem's answer is not its start's.**
+/// At `ridge = 0` with a duplicated column the minimizers form a line, and
+/// the active-set steps keep the start's component along it; the solve now
+/// starts from the projection of zero wherever the Hessian is singular, so
+/// two random warm starts give the same answer to the bit (on the build
+/// before they parted on 952 of 3,000 such problems), and the solve says it
+/// met a singular Hessian. A definite problem keeps its warm start and
+/// says nothing.
+#[test]
+fn a_singular_problems_answer_is_the_same_from_every_start() {
+    let mut work = QpWork::default();
+    let mut s = 11u64;
+    let mut u = || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    for _ in 0..200 {
+        let (a, b) = (u() + 0.5, u() - 0.5);
+        // Columns 0 and 1 are the same column: rank 2 of 3.
+        let h = vec![
+            1.0,
+            1.0,
+            a * 0.3, //
+            1.0,
+            1.0,
+            a * 0.3, //
+            a * 0.3,
+            a * 0.3,
+            a,
+        ];
+        let c = vec![b, b, 0.2];
+        let con = Constraint {
+            lo: vec![-1.0; 3],
+            hi: vec![2.0; 3],
+            sum: Some(1.0),
+        };
+        let starts = [[u(), u(), u()], [u(), u(), u()]];
+        let got: Vec<Vec<f64>> = starts
+            .iter()
+            .map(|st| {
+                let mut x = vec![0.0; 3];
+                solve_ridge_qp(
+                    &h,
+                    &c,
+                    3,
+                    0.0,
+                    false,
+                    None,
+                    None,
+                    &con,
+                    Some(st),
+                    &mut work,
+                    &mut x,
+                );
+                assert!(work.singular);
+                x
+            })
+            .collect();
+        assert_eq!(got[0], got[1]);
+    }
+    let h = vec![2.0, 0.5, 0.5, 1.0];
+    let mut x = vec![0.0; 2];
+    let con = Constraint {
+        lo: vec![0.0; 2],
+        hi: vec![1.0; 2],
+        sum: Some(1.0),
+    };
+    solve_ridge_qp(
+        &h,
+        &[1.0, 0.2],
+        2,
+        0.0,
+        false,
+        None,
+        None,
+        &con,
+        Some(&[0.3, 0.7]),
+        &mut work,
+        &mut x,
+    );
+    assert!(!work.singular);
 }
 
 #[test]
@@ -386,4 +502,74 @@ fn warm_start_on_unchanged_active_set_finishes_in_one_iteration() {
         "expected 1 warm-started iter, got {}",
         out2.iters
     );
+}
+
+/// PLAN 584 (M10-11): **at the optimum of a nearly singular problem the
+/// solve stops by its conditions.** Problems of six variables whose
+/// Hessians are `Q diag(e) Qᵀ`, the eigenvalues spread from `1e-16` to `1e6`
+/// with the features' scales `10^±3` apart, under a box and a sum: every
+/// solve converges, none runs to the iteration cap. (The review's port of
+/// the solver ran one problem in 1,500 of its own generator to the cap at
+/// the optimum, the stop reading the pseudoinverse step's size alone; this
+/// generator reaches none on the build with or without the stationarity
+/// stop, which is kept as the condition the loop should read.)
+#[test]
+fn a_nearly_singular_problem_stops_at_its_optimum() {
+    let mut s = 14u64;
+    let d = 6;
+    let mut work = QpWork::default();
+    let mut capped = 0;
+    for _ in 0..1500 {
+        // A random orthogonal `Q` by Gram-Schmidt on a random matrix.
+        let mut q: Vec<f64> = (0..d * d).map(|_| lcg(&mut s) - 0.5).collect();
+        for i in 0..d {
+            for j in 0..i {
+                let dot: f64 = (0..d).map(|t| q[i * d + t] * q[j * d + t]).sum();
+                for t in 0..d {
+                    q[i * d + t] -= dot * q[j * d + t];
+                }
+            }
+            let n: f64 = (0..d)
+                .map(|t| q[i * d + t] * q[i * d + t])
+                .sum::<f64>()
+                .sqrt();
+            for t in 0..d {
+                q[i * d + t] /= n;
+            }
+        }
+        let e: Vec<f64> = (0..d)
+            .map(|i| 10f64.powf(-16.0 + 22.0 * i as f64 / 5.0))
+            .collect();
+        let sc: Vec<f64> = (0..d)
+            .map(|_| 10f64.powf(6.0 * lcg(&mut s) - 3.0))
+            .collect();
+        let mut h = vec![0.0; d * d];
+        for i in 0..d {
+            for j in 0..d {
+                let v: f64 = (0..d).map(|t| q[t * d + i] * e[t] * q[t * d + j]).sum();
+                h[i * d + j] = v * sc[i] * sc[j];
+            }
+        }
+        let c: Vec<f64> = (0..d)
+            .map(|i| (lcg(&mut s) - 0.5) * 1000.0 * sc[i])
+            .collect();
+        let lo = vec![0.0; d];
+        let hi = vec![f64::INFINITY; d];
+        let a = vec![1.0; d];
+        let x0 = vec![1.0 / d as f64; d];
+        let mut out = vec![0.0; d];
+        let got = solve_qp(
+            &h,
+            &c,
+            d,
+            &lo,
+            &hi,
+            Some((&a, 1.0)),
+            &x0,
+            &mut work,
+            &mut out,
+        );
+        capped += usize::from(got.status == QpStatus::MaxIter);
+    }
+    assert_eq!(capped, 0);
 }

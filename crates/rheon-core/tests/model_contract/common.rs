@@ -159,8 +159,12 @@ fn probe_checked<M: OnlineModel + Clone>(
         .collect();
     refuses_unusable_values(&m, &rows[0], &rows[1..], kind, n_eff_of);
 
-    // Serialize here, before the two branches diverge.
-    let bytes = rmp_serde::to_vec(&m.state()).unwrap();
+    // Serialize here, before the two branches diverge, in the named form a
+    // state file is written in: the positional one cannot carry a struct
+    // whose optional fields are skipped before a later one that is written
+    // (a `glm`'s or `expectile`'s adaptive refit, `adaptive_refit` after an
+    // absent `max_state_bytes`), which the bank never writes.
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
     let mut restored = M::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
 
     let mut s2 = s;
@@ -232,7 +236,7 @@ fn probe_checked<M: OnlineModel + Clone>(
     // of from the configuration and it never refills after this copy, which
     // is what `ew_cov`'s lags did (docs/REVIEW-E54-E64.md L1).
     let mut after_clear =
-        M::restore(&rmp_serde::from_slice(&rmp_serde::to_vec(&m.state()).unwrap()).unwrap())
+        M::restore(&rmp_serde::from_slice(&rmp_serde::to_vec_named(&m.state()).unwrap()).unwrap())
             .unwrap();
     let mut s3 = s;
     for i in 0..8 {

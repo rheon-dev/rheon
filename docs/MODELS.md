@@ -18,7 +18,7 @@ symbols beside its rule:
 | `S_j`, `η_j` | target `j`'s running means of `z zᵀ` and of `z·y_j`, which the least-squares fits solve from | `ewridge`, `huber`, `quantile`, `ar` |
 | `e` | the row's residual: `y` less the prediction made before the row | `huber`, `quantile` |
 | `ω` | a ridge added to a covariance: `precision_prior`, fading as `ew_cov`'s prior does, so that a row's class or state can be predicted from the model's first row | `ew_class`, `hmm` under `"tied"` or `learn = False` |
-| `P₀`, `ψ` | a stabilized prior a covariance forgets toward: `prior_rows` rows of weight at the features' pooled within-state variance `ψ` (at each state's given covariance, where `covs` is given), which does not fade | `hmm` under `"full"` and `"diag"` with `learn = True` |
+| `P₀`, `ψ` | a stabilized prior a covariance forgets toward: `prior_rows` rows of weight at the features' pooled within-state covariance under `"full"` and their pooled variances `ψ` under `"diag"` and `"spherical"` (at each state's given covariance, where `covs` is given), which does not fade | `hmm` under `"full"`, `"diag"` and `"spherical"` with `learn = True` |
 
 Without a clock column, each row is one unit of clock. A model keeps its
 running sums as means, decayed sums or centered second moments, and [The
@@ -515,7 +515,7 @@ on features where they are given. Several of them take the same parameters:
 | `solve_every`, `max_rows_between_solves` | `ewridge`, `lasso`, `huber`, `quantile`, `vector_ar` | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) |
 | `target_gaps` | `ewridge`, `lasso` | [`ewridge`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) |
 | `window_size` | `ewridge`, `lasso`, `ar`, `expectile`, `vector_ar` | [A hard window](#a-hard-window), and [Forget rows past a window](how-to/forget-rows-past-a-window.md) |
-| `standardize` | `ewridge`, `huber`, `quantile` and `ftrl`, off by default; `kalman`, `sgd` and `pa`, on by default. `lasso` always standardizes. `rls`, `expectile` and `glm` take no `standardize` and refuse it by name: `rls`'s prior (`delta`, `coef_prior`) is in the features' own units; and `expectile`'s and `glm`'s `ridge` is a penalty in the features' squared units. Scale such a feature before the bank | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), [`kalman`](#kalman--random-walk-β-dynamic-linear-model) and [`ftrl`](#ftrl--online-logistic-regression) |
+| `standardize` | `ewridge`, `huber`, `quantile` and `ftrl`, off by default; `kalman`, `sgd` and `pa`, on by default. `lasso` always standardizes. `rls`, `expectile` and `glm` take no `standardize` and refuse it by name: `rls`'s prior (`delta`, `coef_prior`) is in the features' own units, so scale such a feature before the bank; `expectile`'s and `glm`'s `ridge` already reads each feature in its own units (its spread, or its mean square) | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), [`kalman`](#kalman--random-walk-β-dynamic-linear-model) and [`ftrl`](#ftrl--online-logistic-regression) |
 | `coef_min`, `coef_max`, `coef_sum` | `ewridge` (and `rheon.gram.solve`), `sgd`, `pa` | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) and [`sgd`](#sgd--stochastic-gradient-descent) |
 | `constraints` | `ewridge`, `rls` (and `rheon.gram.solve`) | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) and [`rls`](#rls--recursive-least-squares) |
 | `weight` | every model, though `rls`, `kalman`, `sgd`, `pa`, `ftrl` and `glm` read it differently from a weighted mean | [Weights](how-to/weight-rows.md) |
@@ -581,7 +581,7 @@ S_j' = (λW_j·S_j + w·z zᵀ) / W_j'   η_j' = (λW_j·η_j + w·z·y_j) / W_j
 solve, ridge_scale="mean":  (S_j + ridge·D) β_j = η_j + ridge·D·β₀      D = I with a 0 at the intercept
 solve, ridge_scale="sum":   (W_j·S_j + p·ridge·I) β_j = W_j·η_j + p·ridge·β₀
                             p the product of every decay so far, β₀ = coef_prior (0 by default)
-solve, evidence=True:       maximize log marginal likelihood over (α, λ) on S_j's eigenvalues;
+solve, evidence=True:       maximize log marginal likelihood over (α, λ) on the centered, scaled Gram's eigenvalues;
                             pred_std = sqrt(1/α + zᵀ Σ z)
 ```
 
@@ -664,8 +664,10 @@ bank:
 
 **With decay off and `evidence=True`, `ewridge` matches scikit-learn's
 `BayesianRidge` on the same rows**, both its fitted coefficients and its
-predictive standard deviation `pred_std_<t>`, under the default `1e-6`
-Gamma hyperpriors and under `evidence_prior=0.0`.
+predictive standard deviation `pred_std_<t>`. It does so under the default
+`evidence_prior=0.0` (pure maximum marginal likelihood, the same fit in
+every unit of the target) and under scikit-learn's own `1e-6`, which is in
+the target's squared units.
 
 **With decay off and `ridge=0`, `ewridge` fits ordinary least squares over
 every row seen, in any row order.** Its coefficients match
@@ -692,24 +694,43 @@ quadratic program in original feature units, even with `standardize=True`. A
 warm-started primal active-set solver runs on `ewridge`'s solve cadence and
 leaves the intercept unconstrained when `fit_intercept=True`. Setting
 `coef_min=0.0, coef_sum=1.0` fits simplex-constrained convex combinations
-directly. Because active constraints change with the data, the default
-readiness gate switches from `max_error_inflation` to `min_weight` (one row per
-unknown), `support_coef` is omitted, and `emit_se_coef`, `emit_robust_se`,
-`emit_error_inflation`, `emit_influence`, finite `max_error_inflation`,
-`feature_sets`, and `constraints` are refused. Any solve that reaches the
-solver's iteration cap is counted in `solve_failures`.
+directly. The readiness gate is the unbounded fit's `max_error_inflation` on
+the same moments. The bounded fit is that fit's projection onto a convex set
+holding the truth, in the Gram's metric, so it is no further from the truth,
+and the unbounded fit's estimation error bounds its own. A count of a row per
+unknown, at which an unpenalized fit interpolates its rows, said nothing of
+when it was usable. That costs the `k × k` factorization the bounded path
+otherwise skips, a solve. A column with no spread takes the point of its box
+nearest 0 (its `coef_prior` where given), and the rest meet the sum without
+it, as linear constraints drop such a column. Where the Hessian is singular
+(collinear columns at `ridge = 0`) the solve starts from the projection of
+zero, so `rheon.gram.solve` gives the same answer on every Gram, and the
+solve is counted in `solve_failures`. Because active constraints change with
+the data, `support_coef` is omitted, and `emit_se_coef`, `emit_robust_se`,
+`emit_error_inflation`, `emit_influence`, `feature_sets`, and `constraints`
+are refused. Any solve that reaches the solver's iteration cap is counted in
+`solve_failures`.
 
 **Hierarchical shrinkage toward a parent spec or prior column (`prior_from`,
 `prior_weight`, `prior_include_intercept`, and column `coef_prior`).** Setting
 `prior_from="<parent>"` and a positive `prior_weight` shrinks a child `ewridge`
 spec toward a parent spec in the same `ModelBank` (for example, ticker-level
 groups shrinking toward a sector-level or global fit). On the sum-scale normal
-equations the prior adds `prior_weight * D_prior * (β − β_parent)`, with
-`D_prior = I` when `prior_include_intercept=True` (the default) and
-`D_prior = diag(0, 1, ..., 1)` when `prior_include_intercept=False`. When a
-child group's accumulated weight `W` is small or zero, its coefficients borrow
-smoothly from the parent; as `W` grows well past `prior_weight`, the fit
-converges to the child's own data. Within each chunk the bank runs parent specs
+equations the prior adds `prior_weight * D_prior * (β − β_parent)` under
+`standardize=False`, with `D_prior = I` when `prior_include_intercept=True`
+(the default) and `D_prior = diag(0, 1, ..., 1)` when
+`prior_include_intercept=False`. That is in the features' own units: a slope
+crosses from the parent's to the child's own where `W · var(x_i)` passes
+`prior_weight`, so `prior_weight` counts rows of a feature of variance 1, and
+a feature of spread 0.01 takes `10⁴` times as many. Under `standardize=True`
+the prior pools the level at the child's mean and each slope in its feature's
+spread, `[β₀ + m·β, s∘β]`, toward the parent's: `prior_weight` rows of the
+stream's own design in every unit. A column with no spread takes the parent's
+slope. When a child group's accumulated weight `W` is small or zero,
+its coefficients borrow smoothly from the parent, and a group with none
+predicts the parent's from its first row. `min_weight` defaults to 0; a
+target whose parent gives no prior for a solve reads the plain floor of a row
+per unknown. The child's fit moves on its own solve cadence. Within each chunk the bank runs parent specs
 before children in topological order: predictions on row `t` never see row `t`'s
 target (from either parent or child), and after row `t` the child solves toward
 the parent's post-row-`t` coefficients. Parent and child must share the same
@@ -1621,24 +1642,30 @@ takes](#what-every-spec-takes).
 #### The update
 
 `a(r)` is `tau` for a residual above 0 and `1 - tau` at or below it, and
-`z`, `w` are as in the [notation table](#models). Each target keeps a
-mean-form Gram `G`, a cross-moment `c` and the asymmetric weight `S`; `λ`
-is the decay over the clock since the last row that counted:
+`x`, `y`, `w` are as in the [notation table](#models). Each target keeps,
+at the asymmetric weights, the features' means `m` and their centered
+moments `C`, the target's mean `ȳ` and the centered cross-moments `c`, and
+the asymmetric weight `S`; `λ` is the decay over the clock since the last
+row that counted:
 
 ```
-pred = zᵀβ                    r = y − pred       (before the update)
+pred = β₀ + xᵀβ_s             r = y − pred       (before the update)
 a    = a(r), or ½ before the target's first fit
-S    = λ S + w a
+S    = λ S + w a              f = w a / S
 W    = λ W + w
-G    = G + (w a / S)(z zᵀ − G)
-c    = c + (w a / S)(z y − c)
-β    = (G + ridge (W / S) D)⁻¹ c
+d    = x − m                  e = y − ȳ
+m    = m + f d                ȳ = ȳ + f e
+C    = (1 − f)(C + f d dᵀ)    c = (1 − f)(c + f d e)
+β_s  = (C + ridge (W / S) diag(C))⁻¹ c        β₀ = ȳ − mᵀβ_s
 ```
 
-`D` is the slopes' diagonal, so `ridge` penalizes the slopes by the
-target's weight `W`, the intercept spared. Its default, 1e-6, keeps
-every solve defined from the first row; at 0 the fit is the exact
-loss's and waits for a row per coefficient.
+`ridge` penalizes each slope by the target's weight `W` times its
+feature's spread, the intercept spared, so it is `ridge` pseudo-rows'
+share in every feature's own units and the fit of `x`, of `1000·x` and of
+`x + 10⁴` predict the same. Its default, 1e-6, keeps every solve defined
+from the first row; at 0 the fit is the exact loss's and waits for a row
+per coefficient. The centered moments keep the digits of a feature far
+from 0 against its spread.
 
 A row's own update cannot move its residual across zero, so one solve a
 row is the whole step. What one pass cannot do is judge an earlier row
@@ -1648,7 +1675,15 @@ them. By default (with no `refit_rows`, `refit_span`, or window), the refit runs
 adaptively by doubling from `max(16, 2 k)` rows up to what `max_state_bytes`
 holds beside the sums, with no feature-count cliff. It commits once the
 converged fit has `n_kish ≥ 16 edf` with `max_i h_i ≤ 1/16` (or ≥95% of rows at
-`h_i ≤ 1/32`), hits a decay plateau, or hits the byte cap. Explicit `refit_rows`
+`h_i ≤ 1/32`). Both are read at the weights the fit uses, `w a`: at a tail
+level the few rows on the heavy side are what the fit is made of. It
+commits too where the rows of the last check have kept at most 7.5% of
+their weight under decay, and at the byte cap. A check that does not
+commit installs its fit. At
+`expectile = 0.5` the one pass is the least-squares fit and the default
+refit is off. Each group reserves its `max_state_bytes` against
+`refit_budget`, so the default budget lets 1,280 groups wait on their
+refits at a time. Explicit `refit_rows`
 fixes the row count, and `refit_span` runs the same refit over a span of the
 clock from
 the target's first learned row, the row that reaches the span its last,
@@ -2188,19 +2223,29 @@ every spec takes are in [What every spec takes](#what-every-spec-takes).
 
 Each target keeps a Gram `G` and its coefficients `β`. With `η = zᵀβ` the
 fit before the row, `μ = g⁻¹(η)` its mean through the link `g`, `V` the
-family's variance and `R` the ridge:
+family's variance and `P` the penalty's diagonal:
 
 ```
 W  = 1 / (g'(μ)² V(μ))          z̃ = η + (y − μ) g'(μ)
 G  = λ·G + w·W·z zᵀ
-β += (G + R·I)⁻¹ · w·W·(z̃ − η)·z
+β += (G + P)⁻¹ · w·W·(z̃ − η)·z
 ```
 
-`pred` is `μ`, made before the row is learned. Without decay this is the
-penalized batch fit's IRLS, the rows' weights `W` frozen at the fit that
-scored them, so it tracks statsmodels' `GLM` with `freq_weights` on the
-same rows. The bias the frozen weights leave shrinks as `1/n`, against
-the standard error's `1/√n`. A family's links are its canonical one and the
+`P` is 0 on the intercept and `R·sᵢ` on slope `i`, `R` the ridge and `sᵢ`
+the feature's weighted mean square over the rows, decayed as the weight
+is. That is `R` pseudo-rows of each feature's own size, so the fit of `x`
+and of `1000·x` predict the same. The intercept is not penalized, as in glum and
+scikit-learn: a penalty on it pulls a rare event's rate toward 1/2 (1.6
+times the rate at 10,000 rows of a rate of 0.1%). The score `w·W·(z̃ −
+η)` is formed in closed form, `w·(y − μ)` for the Poisson and the
+binomial. `pred` is `μ`, made before the row is learned. Without decay
+this is the penalized batch fit's IRLS, the rows' weights `W` frozen at
+the fit that scored them, so it tracks statsmodels' `GLM` with
+`freq_weights` on the same rows. The frozen weights leave a drift from
+it of about `k·ln(n/n₀)/(2·μ̄·n)`, which the Poisson's and binomial's
+second-order term removes (Notes), and a bias set by the rows before the
+refit commits, which is why the refit waits for the rows to determine the
+fit. A family's links are its canonical one and the
 log: the Poisson's log, the Gamma's log and inverse, the binomial's logit,
 and the Tweedie's log and power `μ^(1 − p)`.
 
@@ -2211,12 +2256,13 @@ times it, pushes `β` past the domain's edge for the rows around it. Those
 rows then have no mean and teach nothing, so none brings the fit back.
 Once a target's refit has run, each row instead minimises its own
 penalized deviance exactly, `w·d(y, μ) / 2` plus the penalty
-`(b − β)ᵀ(G + R·I)(b − β) / 2`. With `P = (G + R·I)⁻¹` and `q = zᵀP z`,
-the row's `η` moves to the one root `u > 0` of
+`(b − β)ᵀ(G + P)(b − β) / 2`. Here `P` holds the intercept by `R` too:
+a pull to the fit before, the refit's at the start. With `A = (G +
+P)⁻¹` and `q = zᵀA z`, the row's `η` moves to the one root `u > 0` of
 `u − η + (w·q / (p − 1))·(y − u^(−1/(p − 1)))`, with `p = 2` for the Gamma:
 
 ```
-β += ((u − η) / q) · P·z
+β += ((u − η) / q) · A·z
 G  = λ·G + w·min(W(η), W(u))·z zᵀ
 ```
 
@@ -2256,32 +2302,45 @@ are therefore kept and fitted to convergence by penalized IRLS, and `G` is
 rebuilt at that fit; the buffer is then freed. By default (with neither
 `refit_rows` nor `refit_span` given), the refit doubles from `max(16, 2 k)`
 rows up to what `max_state_bytes` holds, with no feature-count cliff. It
-commits once the converged fit has `n_kish ≥ 16 edf` with `max_i h_i ≤ 1/16`
-(or ≥95% of rows at `h_i ≤ 1/32`), hits a decay plateau, or hits the byte cap. Explicit `refit_rows` fixes the row
+commits once the rows determine the fit: `n_kish ≥ 16 edf` with `max_i h_i
+≤ 1/16` (or ≥95% of rows at `h_i ≤ 1/32` whose information alone gives at
+least half of `edf`). No penalty's pseudo-row may hold more than 1/16 of
+its own coefficient. Under the log and logit links each row's `η` must be
+known to within a quarter of a unit too: 16 rows of zeros, each of
+leverage 1/16, determine no rate. It commits too where the rows of the last check have
+kept at most 7.5% of their weight under decay, and at the byte cap; a check
+that does not commit installs its fit. Each group reserves its
+`max_state_bytes` against `refit_budget`, so the default budget lets 1,280
+groups wait on their refits at a time. Explicit `refit_rows` fixes the row
 count, and `0` disables the refit so `max_step = 1` stands in. While the
 buffer fills, each row's own step in `η` is held to 1, so the predictions
 before the refit are sound. `max_step` instead holds each row's own step in
 `η` to a bound, with no buffer, at a larger bias without decay.
 
-**Under the log link a step stops at the row's own target.** An upward
+**Under the log link an upward row is fitted exactly.** An upward Fisher
 step moves `η` by an amount that grows as `y μ^(1−p)` as the mean falls,
-`p` the variance power. So with neither a refit nor a cap, or after the
-default refit, where the cap is off, one far target can send the
-coefficients away. Without either remedy that happened on 17 of 100
-seeded streams of 300 rows for the Gamma and on 64 for the Tweedie at `p =
-3`. Under the default spec, one target 1000 times its draw did it on 14 to
-48 of 100. On each row the start's cap does not hold, a step that would
-carry `η` past `ln y` is scaled as `max_step` scales one. It lands on the
-root in `(η, ln y]` of the row's own penalized deviance, and none of those
-seeds runs away. Rows it does not fire on take the step unchanged. It is a
+`p` the variance power, and passes the row's own optimum `ln y`. So with
+neither a refit nor a cap, or after the default refit, where the cap is
+off, one far target can send the coefficients away. Without either remedy
+that happened on 19 of 100 seeded streams of 300 rows for the Gamma and on
+56 for the Tweedie at `p = 3`. Under the default spec, one target 1000
+times its draw did it on 23 to 43 of 100. On each row the start's cap does
+not hold, an upward row's `η` lands on the root in `(η, ln y]` of the
+row's own penalized deviance, the step's direction kept and the move held
+to `max_step`, and none of those seeds runs away. At a variance power of at
+most 2 every upward row takes it, so a row's move rises with its target. A
+guard that switched on only past `ln y` moved a Poisson row by 1.255 for a
+target of 3.509 and by 0.945 for one of 3.516. Above 2 only a row whose
+step would pass `ln y` takes it. Downward rows take the Fisher step unchanged. It
+costs a root on every upward row, four or five Newton passes. It is a
 floor, not a remedy: the refit, or a cap, is what makes the fit accurate.
 
 **`max_step = 1` after the refit bounds each row's influence.** By default
 nothing caps a step once the refit has run, so the fit stays the recursion
-a batch GLM computes. Under the log link a row moves its own `η` by its
-leverage times `y/μ − 1`. The refit commits only with every leverage at
-most 1/16, so a cap of 1 binds only on a target about 17 or more times its
-mean. On 20 seeded calm streams of 4,000 rows it changed no prediction,
+a batch GLM computes. Under the log link a row's Fisher step moves its own
+`η` by that row's own leverage times `y/μ − 1`, and the exact step by less.
+So a row far out in the features, or a target many times its mean (a count
+of 1 at a mean of 0.05), can step past 1. On 20 seeded calm streams of 4,000 rows it changed no prediction,
 Poisson or Gamma, and it followed a twentyfold shift of the mean as fast.
 After one target 1000 times its draw it cut the mean error of `log μ` over
 the next 200 rows from 1.08 to 0.32 (Poisson) and from 0.95 to 0.32
@@ -2347,12 +2406,23 @@ When `glm`'s fit is not the one you need:
 
 #### Notes
 
-**Measured against statsmodels and glum** over 50 seeds at 20
-coefficients, the ridge matched. The largest gap was 0.47, 0.33 and 0.61
+**Measured against statsmodels and glum** over 5 seeds at 20
+coefficients, the ridge matched. The largest gap was 0.10, 0.15 and 0.11
 standard errors at 10,000 rows (Poisson; Gamma of shape 2; Tweedie at
-`p = 1.5`, dispersion 2), and 0.20, 0.16 and 0.31 at 100,000. The fit's
-error against the true coefficients equals the batch fit's to 0.01
-standard errors on average.
+`p = 1.5`, dispersion 2), and 0.023, 0.057 and 0.058 at 100,000. The fit's
+error against the true coefficients equals the batch fit's.
+
+**The Poisson and the binomial take a second-order term.** Each row's
+weight is frozen at the fit that scored it, and rows scored while the fit
+was high carry more weight. So a row's expected score is off by
+`½·μ''(η)·v`, `v` the fit's variance at the row, and over a stream the
+intercept drifts from the batch fit by about `k·ln(n/n₀)/(2·μ̄·n)`: `k`
+coefficients, `μ̄` the mean, `n₀` the row the refit committed at. Under
+these two families, whose dispersion is 1, a row is scored against
+`y − ½·μ''(η)·v` instead, `v` read from the step's own solve and held to
+1/16. At 20 coefficients the Poisson's worst gap fell from 0.23 to 0.10
+standard errors at 10,000 rows. The Gamma and the Tweedie take no such
+term, since their `v` needs the dispersion.
 
 **The state is bounded by the spec.** A target keeps `k(k+1)/2 + k + 1`
 numbers, and until its refit runs a buffer of `refit_rows·(features + 2)`,
@@ -6713,39 +6783,97 @@ rows have passed. Under `embargo`, one arriving row can release zero, one
 or many held rows, so `smoothed_state<j>` becomes `List(Float64)` and
 `smoothed_for` becomes `List(<clock>)`, holding one parallel entry per
 emitting release in release order and null when zero releases emitted.
-Smoothed posteriors are never fed back into filtering. The ring's size
-(`8·K·(L + 2) + 16·L` bytes per instance) is checked against
-`max_state_bytes` (default 256 KB, ceiling 64 MiB) when the spec is built.
+Smoothed posteriors are never fed back into filtering. Each lagged row's
+backward step reads the transition matrix that row read: under `tvtp_coef`
+its own `Π(z)`, kept in the ring, and with learned counts the current
+matrix. The forward anchor is the filter's own posterior for the lagged
+row. The ring's size (`8·K·(2·L + 2) + 16·L` bytes per instance, and
+`8·K²·L` more under `tvtp_coef`) is checked against `max_state_bytes`
+(default 256 KB, ceiling 64 MiB), which caps the smoother alone, when the
+spec is built.
 
-**Under `"full"` and `"diag"` with `learn = True`, each state's covariance
-forgets toward a prior** (stabilized forgetting: Kulhavý and Zarrop, "On a
-general concept of forgetting", Int. J. Control 58(4), 1993). Exponential
-forgetting flattens a state's posterior toward nothing: a state that wins no
-rows for a while keeps a ridge that decays with its weight, and on its first
-row back its matrix collapses onto that row, so a returning regime is not
-recognized. Stabilized forgetting flattens it toward a prior worth
-`P₀ = prior_rows` rows (the number of features by default), and a prior
-worth `P₀` rows stays worth `P₀` rows. With `ψ` the features' pooled
-within-state variance:
+**Under `"full"`, `"diag"` and `"spherical"` with `learn = True`, each
+state's covariance forgets toward a prior** (stabilized forgetting: Kulhavý
+and Zarrop, "On a general concept of forgetting", Int. J. Control 58(4),
+1993). Exponential forgetting flattens a state's posterior toward nothing:
+a state that wins no rows for a while keeps a ridge that decays with its
+weight, and on its first row back its matrix collapses onto that row, so a
+returning regime is not recognized. Stabilized forgetting flattens it toward
+a prior worth `P₀ = prior_rows` rows (the number of features by default),
+and a prior worth `P₀` rows stays worth `P₀` rows. With `Ψ` the prior's
+target:
 
 ```
 W_l ← λ·W_l                                      the row's decay, before the read
-Σ_l = (W_l·M_l + P₀·diag(ψ)) / (W_l + P₀)
+Σ_l = (W_l·M_l + P₀·Ψ) / (W_l + P₀)
 ```
 
-With no data (`W_l → 0`) a state reads `diag(ψ)`, a broad density, never a
+With no data (`W_l → 0`) a state reads `Ψ`, a broad density, never a
 collapsed one. With no decay it is scikit-learn QDA's `reg_param`
-shrinkage, `reg_param = P₀ / (W_l + P₀)`, toward `diag(ψ)`. `ψ` follows
-each row's squared deviations from the states' means before it, weighted
-by the filtered state, at ten times the half-life, from the seeded states'
-variances pooled by weight:
+shrinkage, `reg_param = P₀ / (W_l + P₀)`, toward `Ψ`.
+
+Under `"full"` the target is the features' pooled within-state covariance,
+`Ψ = diag(√ψ)·R·diag(√ψ)`, with `ψ` their pooled variances and `R` their
+pooled correlation. Shrinking each class's covariance toward the pooled one
+is Friedman's regularized discriminant analysis (1989); it is the matrix
+`"tied"` reads, and the `covariance_prior` scikit-learn's
+`BayesianGaussianMixture` takes under `"full"`. A diagonal target shrank
+every correlation by the prior's share, the one all regimes share (a common
+factor) included, and inflated the variance along a low-variance direction
+most. With the features independent within a state the two are the same.
+Under `"diag"` the target is `diag(ψ)`, and under `"spherical"` `ψ·I` with
+`ψ` one variance for every feature.
+
+`ψ` and `R` follow each row's deviations from the states' means before it,
+weighted by the filtered state, at ten times the half-life, from the seeded
+states' variances and covariances pooled by weight. Each deviation is
+clipped at `√(c·ψ_i)`:
 
 ```
-e_i  = Σ_l p_l·(x_i − μ_li)²
+e_i  = Σ_l p_l·(x_i − μ_li)²,   E_ij = Σ_l p_l·(x_i − μ_li)·(x_j − μ_lj)
+r_i  = min(1, √(c·ψ_i / e_i))                     c = 5.646
 V   ← λ^(1/10)·V + w
-s_i ← s_i + (w/V)·(e_i − s_i)
+s_i ← s_i + (w/V)·(r_i²·e_i / κ − s_i)            κ = 0.96862
+S_ij ← S_ij + (w/V)·(r_i·r_j·E_ij / κ − S_ij)     under "full"
 ψ_i  = max(s_i, 2⁻¹⁰⁰·max_j s_j)                 precision_prior where every s_i is 0
+R_ij = V/(V + P₀)·S_ij / √(ψ_i·ψ_j)
 ```
+
+The scale is shared by every state and remembered ten times longer than the
+data, so it is a robust statistic: one row moves it by at most `c·ψ` a
+feature. With `rᵢ·(xᵢ − μᵢ)` the deviation clipped, the step is Huber's
+winsorized scale; `c = a²`, `a = 2.3761`, is where a winsorized normal
+variance keeps 95% of its Gaussian efficiency, and `κ = E[min(Z², c)]`
+makes it consistent for a normal variance. The winsorized correlation is
+within 0.0015 of a normal's. A sudden, lasting change of scale is taken up
+more slowly for it, by a factor of at most `1 + (c/κ − 1)·w/V` a row. `S`
+is itself an estimate from `V` rows of weight. It is singular when they are
+fewer than the features, as after a gap that empties `V`, where it is one
+row's outer product. `V/(V + P₀)` is the prior a state takes, applied one
+level up: it keeps `R` positive definite, its least eigenvalue at least
+`P₀/(V + P₀)`.
+`R` is read at the `V` the last learned row left, so a row of weight 0
+between moves it no more than the gap it sits in.
+
+The table was measured on the library. Each stream has two regimes, `d`
+features equicorrelated at 0.8 within each, and means apart along the
+contrast `(1, −1, 1, …)`. The states are seeded at their true labels. Each
+cell is the share of rows in their true state over ten seeds of 4,000 rows,
+the mean and the worst:
+
+| stream | `h` | decaying ridge | `diag(ψ)` | pooled `Ψ` |
+|---|---|---|---|---|
+| `d` 8, separation 0.2 | 30 | 0.548 (0.466) | 0.510 (0.428) | 0.926 (0.915) |
+| `d` 8, separation 0.2 | 60 | 0.867 (0.588) | 0.621 (0.554) | 0.940 (0.930) |
+| `d` 16, separation 0.15 | 60 | 0.591 (0.556) | 0.521 (0.427) | 0.926 (0.915) |
+| `d` 4, correlation 0 | 30 | 0.764 (0.587) | 0.899 (0.872) | 0.899 (0.869) |
+
+On steady streams at a half-life of 400 the three are within 0.004 of each
+other. Take a regime absent for 20 half-lives and back for 300 rows (`d` 4,
+separation 0.35). At a half-life of 30 it put 0.16 of its rows in its state
+under the ridge, 0.38 under `diag(ψ)` and 0.97 under the pooled target; at
+100, 0.02, 0.94 and 0.98. And one row at `(1000, 1000)` among rows of
+variance 1 took `ψ` to 500 without the clip and 0.95 with it.
 
 **Where the states are given (`means` and `covs`), each state's prior is
 the covariance it was given.** With `G_l` state `l`'s given matrix:
@@ -6776,8 +6904,8 @@ the wrong shape cost. With the two regimes' matrices given the wrong way
 round, a regime back from an absence kept the label it was given in 14 of
 24 simulated returns, against 24 under the diagonal prior. A steady
 stream's posteriors were 9% further from the exact filter's. Given
-covariances that are the same multiple of the identity for every state are
-the diagonal prior exactly. The same diagonal with variances that differ
+covariances that are the same multiple of the identity for every state take
+the pooled target, as seeded states do. The same diagonal with variances that differ
 keeps its shape: as plain variances, the floor on `psi` (`2^-100` of the
 largest) would lift a variance more than `2^100` below the largest, which
 in units of the given variances reads as given.
@@ -6793,35 +6921,41 @@ A state's density reads `Σ_l` through its Cholesky factor. Under
 factor itself, as `s·L·Lᵀ` with a scalar `s` between 1/4 and 1. The row
 moves it by plane rotations in time `d²`. Narrower states keep their
 co-moments and factorize them in time `d³`. The prior's share of `Σ_l`
-changes with `W_l`, a diagonal of full rank that no rotation adds. So the
-factor holds the prior as factored, `f`, which decays with the data. One
-factorization of each state moves it back to its target whenever any
-coordinate has drifted more than 1/16 from it. With `W'` the weight after
-the row:
+changes with `W_l`, a matrix of full rank that no rotation adds. So the
+factor holds the prior as factored, `F = diag(√f)·R_f·diag(√f)` (`R_f` the
+correlation as factored, `I` under `diag(ψ)`, the given shape with `covs`),
+and `f` decays with the data. One factorization of each state moves both
+back to their targets whenever any coordinate has drifted more than 1/16
+from its target, or the steps `w/V` that move `R` have summed to 1/64 since
+the last move. With `W'` the weight after the row:
 
 ```
-Σ_l    = s·L·Lᵀ = (W_l·M_l + diag(f)) / (W_l + P₀)
+Σ_l    = s·L·Lᵀ = (W_l·M_l + F) / (W_l + P₀)
 f_i   ← λ·f_i                                     every row, with W_l
-f_i   ← (1 + 1/32)·P₀·ψ_i                         when any f_i leaves [15/16, 17/16]·P₀·ψ_i
+f_i   ← (1 + 1/32)·P₀·ψ_i, R_f ← R                when any f_i leaves [15/16, 17/16]·P₀·ψ_i
 s'     = s·(W_l + P₀) / (W' + P₀)                 the row learned
 L'L'ᵀ  = L·Lᵀ + (a·w·p_l) / ((W' + P₀)·s')·δδᵀ    by plane rotations
 ```
 
-So the factor form reads `Σ_l` within 1/16 of the prior's share of it: a
-quadratic form within a factor 16/15 of the exact recursion's. Over 2,000 rows
-(13 and 20 features, half-lives of 20 and 500), filtered posteriors parted from
-the exact recursion by at most 0.009. Early in a stream, where the prior carries
-more weight (200 rows at a half-life of 30 across 13 to 20 features), they
-parted by up to 0.050. Every coordinate decays alike, so all fall due together,
-about every `1.5·(1/16)·h / ln 2` rows at a half-life of `h` rows (7 rows at 50,
-68 at 500). Measured on arm64 with two states, against the decaying ridge it
-replaces, a row of the factor form costs 0.95 to 0.98 of its time at 13 to
-32 features and a half-life of 500 rows. At a half-life of 50 rows it costs
-1.1 to 1.2. A `"diag"` row costs 1.19 to 1.29 of its time, and a `"full"` row
-below 13 features 1.08 to 1.16. Under given states' own matrices the
-factor holds `diag(√f)·G_l·diag(√f)` in place of `diag(f)`, and a row costs
-1.00 to 1.05 of the diagonal prior's time at 4 to 32 features, in every
-form.
+Under `diag(ψ)` the factor form reads `Σ_l` within 1/16 of the prior's
+share of it: a quadratic form within a factor 16/15 of the exact
+recursion's. Under the pooled target each feature's scale is within
+`√(1 ± 1/16)` of its target, which bounds no quadratic form: where features
+are strongly correlated a thin direction's variance moves more. The oracle test draws states correlated as `a·aᵀ + 0.3·I`. Over 200 such
+rows at a half-life of 30 across 13 to 20 features, filtered posteriors
+parted from the exact recursion by up to 0.27, where under `diag(ψ)` they
+parted by up to 0.050. A near log-density parted by up to 0.33 nats. Over 2,000 rows they
+parted by up to 0.009. Every coordinate decays alike, so all fall due
+together, about every `1.5·(1/16)·h / ln 2` rows at a half-life of `h` rows
+(7 rows at 50, 68 at 500), and each move costs a factorization and a
+layout. The cost was measured on arm64 with two states, against the exact form at
+the same width, over 13 to 32 features. A row of the factor form costs
+1.12 to 1.26 of its time at a half-life of 20 rows, 0.84 to 0.97 at 50,
+and 0.57 to 0.83 at 500 and 1,000. Below 13 features the exact form is the faster at
+every half-life. Against the decaying ridge it replaced, the stabilized prior first cost
+0.95 to 1.2 of a row's time. The pooled target and the winsorized scale
+cost 1.11 of that at 4 features and 1.15 at 12 (`"full"`), and 1.12 to
+1.19 in the factor form (half-life 1,000 rows).
 
 #### Example
 

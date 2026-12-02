@@ -52,7 +52,8 @@ enum BoundState {
     Fixed,
 }
 
-/// Reusable scratch buffers for [`solve_qp`] and [`solve_ridge_qp`], avoiding
+/// Reusable scratch buffers for [`solve_qp`] and [`solve_ridge_qp`] (the
+/// singular subproblem's path allocates its own a call), avoiding
 /// per-solve heap allocations on the streaming path.
 #[derive(Debug, Clone, Default)]
 pub struct QpWork {
@@ -84,6 +85,11 @@ pub struct QpWork {
     a_s: Vec<f64>,
     init: Vec<f64>,
     proj: ProjScratch,
+    /// Whether the last [`solve_ridge_qp`] met a singular Hessian (at
+    /// `ridge = 0`, collinear columns) and so solved from the projection of
+    /// zero rather than its warm start: its answer is then one of several
+    /// minimizers, the same one from every start (review 584, M10-6).
+    pub singular: bool,
 }
 
 impl QpWork {
@@ -321,17 +327,41 @@ pub fn solve_ridge_qp(
     debug_assert_eq!(a_mat.len(), k * k);
     debug_assert_eq!(rhs.len(), k);
     debug_assert_eq!(out.len(), k);
+    work.singular = false;
     if k == 0 {
         return QpOutcome {
             status: QpStatus::Converged,
             iters: 0,
         };
     }
+    if let Some(outcome) = solve_with_fixed_columns(
+        a_mat,
+        rhs,
+        k,
+        ridge,
+        standardize,
+        raw_diag,
+        coef_prior,
+        constraint,
+        warm_start,
+        work,
+        out,
+    ) {
+        return outcome;
+    }
 
-    // Feasible starting point in original units via exact Euclidean projection.
+    // Feasible starting point in original units via exact Euclidean
+    // projection: the warm start's, unless the Hessian is singular, where
+    // the minimizers form a set and the active-set steps keep the start's
+    // component in its null space, so two starts gave two answers (952 of
+    // 3,000 singular problems; review 584, M10-6). There the start is the
+    // projection of zero, as a cold solve's is, so `rheon.gram.solve` and
+    // the model agree on every Gram.
+    let singular = ridge == 0.0 && !lower_is_definite(a_mat, k);
+    work.singular = singular;
     work.init.clear();
     match warm_start {
-        Some(w) if w.len() == k && w.iter().all(|v| v.is_finite()) => {
+        Some(w) if !singular && w.len() == k && w.iter().all(|v| v.is_finite()) => {
             work.init.extend_from_slice(w);
         }
         _ => work.init.resize(k, 0.0),
@@ -489,6 +519,133 @@ pub fn solve_ridge_qp(
     work.init = init;
     work.scales = scales;
     outcome
+}
+
+/// Whether the symmetric `k × k` matrix whose lower triangle is in `a`
+/// (row-major) is positive definite: a Cholesky factor with every pivot a
+/// finite number above the rounding of its own diagonal, `64 ε a_ii` (a
+/// duplicated column's pivot is that rounding, of either sign).
+fn lower_is_definite(a: &[f64], k: usize) -> bool {
+    let mut l = vec![0.0; k * k];
+    for i in 0..k {
+        for j in 0..=i {
+            let mut v = a[i * k + j];
+            for m in 0..j {
+                v -= l[i * k + m] * l[j * k + m];
+            }
+            if i == j {
+                if !(v > 64.0 * f64::EPSILON * a[i * k + i].abs() && v.is_finite()) {
+                    return false;
+                }
+                l[i * k + i] = v.sqrt();
+            } else {
+                l[i * k + j] = v / l[j * k + j];
+            }
+        }
+    }
+    true
+}
+
+/// [`solve_ridge_qp`] where a column has no usable variance (a centred
+/// system's constant column, standardized or not): no row estimates its
+/// coefficient, so it is not the optimizer's
+/// to choose, nor the place for a constraint's slack (review 584, M10-6).
+/// It is fixed at the point of its box nearest its `coef_prior` (0 where
+/// none is given), and the rest are solved with the sum reduced by it, as
+/// the linear constraints drop such a column. On the build before, two
+/// forecasts under `coef_min = 0, coef_sum = 1`, one constant since the
+/// first row, read `(0.7, 0.3)`: 0.7 on the forecast no row had seen move.
+/// `None` where every column is usable, or where the rest cannot meet the
+/// reduced sum inside their boxes (the fixed columns then move with the
+/// rest, as before).
+#[allow(clippy::too_many_arguments)]
+fn solve_with_fixed_columns(
+    a_mat: &[f64],
+    rhs: &[f64],
+    k: usize,
+    ridge: f64,
+    standardize: bool,
+    raw_diag: Option<&[f64]>,
+    coef_prior: Option<&[f64]>,
+    constraint: &Constraint,
+    warm_start: Option<&[f64]>,
+    work: &mut QpWork,
+    out: &mut [f64],
+) -> Option<QpOutcome> {
+    let usable = |i: usize| {
+        let var = a_mat[i * k + i];
+        match raw_diag {
+            Some(rd) => crate::variance_is_usable(var, rd[i]),
+            None => var > 0.0 && var.is_finite(),
+        }
+    };
+    if (0..k).all(usable) {
+        return None;
+    }
+    let keep: Vec<usize> = (0..k).filter(|&i| usable(i)).collect();
+    let fixed = |i: usize| {
+        coef_prior
+            .map_or(0.0, |c| c[i])
+            .clamp(constraint.lo[i], constraint.hi[i])
+    };
+    let held: f64 = (0..k).filter(|&i| !usable(i)).map(fixed).sum();
+    let sum = constraint.sum.map(|s| s - held);
+    if let Some(s) = sum {
+        let lo: f64 = keep.iter().map(|&i| constraint.lo[i]).sum();
+        let hi: f64 = keep.iter().map(|&i| constraint.hi[i]).sum();
+        let slack = 1e-12 * (1.0 + s.abs());
+        if keep.is_empty() {
+            if s.abs() > slack {
+                return None;
+            }
+        } else if !(lo <= s + slack && s - slack <= hi) {
+            return None;
+        }
+    }
+    for (i, o) in out.iter_mut().enumerate().take(k) {
+        if !usable(i) {
+            *o = fixed(i);
+        }
+    }
+    if keep.is_empty() {
+        return Some(QpOutcome {
+            status: QpStatus::Converged,
+            iters: 0,
+        });
+    }
+    let kr = keep.len();
+    let a_r: Vec<f64> = keep
+        .iter()
+        .flat_map(|&i| keep.iter().map(move |&j| a_mat[i * k + j]))
+        .collect();
+    let pick = |v: &[f64]| keep.iter().map(|&i| v[i]).collect::<Vec<f64>>();
+    let rhs_r = pick(rhs);
+    let diag_r = raw_diag.map(pick);
+    let prior_r = coef_prior.map(pick);
+    let warm_r = warm_start.filter(|w| w.len() == k).map(pick);
+    let con_r = Constraint {
+        lo: pick(&constraint.lo),
+        hi: pick(&constraint.hi),
+        sum,
+    };
+    let mut out_r = vec![0.0; kr];
+    let outcome = solve_ridge_qp(
+        &a_r,
+        &rhs_r,
+        kr,
+        ridge,
+        standardize,
+        diag_r.as_deref(),
+        prior_r.as_deref(),
+        &con_r,
+        warm_r.as_deref(),
+        work,
+        &mut out_r,
+    );
+    for (r, &i) in keep.iter().enumerate() {
+        out[i] = out_r[r];
+    }
+    Some(outcome)
 }
 
 /// Solve `min_{x in R^d} 0.5 x^T H x - c^T x` subject to `lo <= x <= hi`
@@ -851,8 +1008,21 @@ pub fn solve_qp(
             .map(|&i| work.p[i].abs())
             .fold(0.0f64, f64::max);
         let y_norm = work.y.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
+        // Stationarity on the free set, `g_i = μ a_i` (`g_i = 0` with no
+        // sum): where it holds to the duals' tolerance the point is the
+        // subproblem's minimiser whatever the step reads. On a nearly
+        // singular reduced Hessian the pseudoinverse step divides the
+        // gradient's rounding by an eigenvalue just above its cut, so the step
+        // never fell below its stop at the optimum and the loop ran to its
+        // cap, a solve counted failed for a fit that was right.
+        let stationary = work
+            .free
+            .iter()
+            .map(|&i| (work.g[i] - if has_eq { mu * work.a[i] } else { 0.0 }).abs())
+            .fold(0.0f64, f64::max)
+            <= tol_dual;
 
-        if p_norm <= 1e-12 * (1.0 + y_norm) && !is_ray {
+        if (p_norm <= 1e-12 * (1.0 + y_norm) || stationary) && !is_ray {
             // Take the tiny polish step if it stays feasible.
             if direct_target {
                 let feasible = work.free.iter().all(|&i| {

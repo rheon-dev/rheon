@@ -88,8 +88,10 @@ MAX_SOURCE_BYTES = 260_000
 #: inversion and the review batches). Raised to 870 KB on 2026-11-25: it
 #: reached 850 KB with wave W14-15's budget raises. Raised to 920 KB on
 #: 2026-11-27: CHANGELOG.md reached 867 KB ahead of the Wave 5 and Wave 6
-#: Stage 1d feature additions.
-MAX_DOC_BYTES = 920_000
+#: Stage 1d feature additions. Raised to 930 KB on 2026-12-01: it reached
+#: 922 KB with review 584's batch B1 (the linear models' fixes); the
+#: CHANGELOG fixer's exemption and content check (X5-2) replaces the cap.
+MAX_DOC_BYTES = 930_000
 
 #: Lockfiles are generated but must be tracked, and grow with every wheel a
 #: dependency publishes (mypy alone added 65 KB); their size says nothing

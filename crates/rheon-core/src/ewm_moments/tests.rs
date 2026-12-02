@@ -612,18 +612,29 @@ fn the_state_is_held_to_max_state_bytes() {
         err.contains("360 bytes") && err.contains("max_state_bytes (352)"),
         "{err}"
     );
-    // The default, 256 KB: 32,764 orders fit and the next does not.
-    let mut c = cfg(
-        Decay::Lam(0.9),
-        vec![term("c", 32_764, MomentKind::Central, true)],
-    );
-    assert_eq!(c.state_bytes(), 256 * 1024);
-    assert!(c.validate().is_ok());
-    c.terms[0].powers[0].1 += 1;
+    // The default, 256 KB, against two legs of a joint moment, whose kept
+    // moments grow as the product of their powers: 180 and 180 fit, 181 and
+    // 181 do not. (One leg's order stops at 1,000 before its bytes do.)
+    let joint = |p: u32| {
+        let mut t = term("c", p, MomentKind::Central, true);
+        let leg = t.powers[0].0;
+        t.powers.push((
+            Leg {
+                col: leg.col + 1,
+                ..leg
+            },
+            p,
+        ));
+        cfg(Decay::Lam(0.9), vec![t])
+    };
+    let c = joint(180);
+    assert!(c.state_bytes() <= 256 * 1024, "{}", c.state_bytes());
+    assert!(c.validate().is_ok(), "{:?}", c.validate());
     assert!(
-        c.validate()
+        joint(181)
+            .validate()
             .unwrap_err()
-            .contains("over max_state_bytes (262144)")
+            .contains("max_state_bytes (262144)")
     );
 }
 
@@ -745,4 +756,48 @@ fn clock_cap_zero_weight_lag_eviction_and_learn_at() {
     m.learn_at(&[5.0], 0.1, 1.0, Stamp::Raw(1.6, 0.0));
     assert!(m.state_over_cap().is_some());
     assert_eq!(m.n_eff().to_bits(), n_before.to_bits());
+}
+
+/// PLAN 584 (M11-8): **an order a summary cannot hold is refused by name**,
+/// both sides of the bound: order 1,000 builds; 1,001 is refused, as is 501 beside `emit_se` (whose error
+/// reads twice the order) where 500 builds; and a power of four billion is
+/// refused before any layout is formed. Order 1,040 built and read null on
+/// every row.
+#[test]
+fn an_order_past_what_a_summary_holds_is_refused() {
+    let big = |order: u32, emit_se: bool| {
+        let mut c = cfg(
+            Decay::Halflife(50.0),
+            vec![term("t", order, MomentKind::Central, true)],
+        );
+        c.emit_se = emit_se;
+        c.max_state_bytes = Some(64 << 20);
+        c
+    };
+    assert!(big(1000, false).validate().is_ok());
+    let e = big(1001, false).validate().unwrap_err();
+    assert!(e.contains("\"t\"") && e.contains("1000"), "{e}");
+    assert!(big(500, true).validate().is_ok());
+    let e = big(501, true).validate().unwrap_err();
+    assert!(e.contains("emit_se"), "{e}");
+    assert!(big(4_000_000_000, false).validate().is_err());
+}
+
+/// PLAN 584 (M11-9): **a row of weight 0 decays a window's weight as it
+/// does the sums'.** `Halflife(4)`, one row of weight 1, then a row of
+/// weight 0 four clock units on: `n_eff` reads 0.5 with a window of 8 rows
+/// and without one, where the window parked the decay and read 1.
+#[test]
+fn a_zero_weight_row_decays_a_windows_weight() {
+    for window in [None, Some(8)] {
+        let mut c = cfg(
+            Decay::Halflife(4.0),
+            vec![term("m", 2, MomentKind::Central, true)],
+        );
+        c.window_rows = window;
+        let mut m = EwmMoments::new(c).unwrap();
+        m.step(&[1.0], &[], 1.0, 1.0);
+        m.step(&[2.0], &[], 4.0, 0.0);
+        assert!((m.n_eff() - 0.5).abs() < 1e-15, "{window:?}: {}", m.n_eff());
+    }
 }

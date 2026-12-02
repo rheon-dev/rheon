@@ -156,6 +156,10 @@ pub struct CheckCfg {
     /// Whether `cooks_distance_<slot>` is in the checks buffer (since
     /// `influence_w` is shared with `emit_dfbetas`).
     emit_cooks_distance: bool,
+    /// The linear equality constraints on the slopes (`constraints`), each
+    /// of which takes a free coefficient from the fit: Cook's distance
+    /// divides by the free ones.
+    n_constraints: usize,
 }
 
 impl CheckCfg {
@@ -207,6 +211,17 @@ impl CheckCfg {
             intercept: spec.fit_intercept || spec.k() == 0,
             width: spec.k() + usize::from(spec.fit_intercept),
             emit_cooks_distance: spec.emit_cooks_distance,
+            n_constraints: match &spec.model {
+                ModelKind::EwRidge {
+                    constraints: Some(c),
+                    ..
+                }
+                | ModelKind::Rls {
+                    constraints: Some(c),
+                    ..
+                } => c.n_constraints(),
+                _ => 0,
+            },
         };
         // A least-squares fit with an intercept absorbs a level as an EW
         // mean at its own memory, and takes that part of every mean the
@@ -266,6 +281,9 @@ pub struct RowView<'a> {
     pub preds: &'a [f64],
     /// Each slot's residual, NaN where there is none.
     pub resid: &'a [f64],
+    /// A `huber` fit's cut per target as the row was scored (NaN where it
+    /// has no scale yet): its M-estimator's sandwich scores the row at it.
+    pub huber_cut: Option<&'a [f64]>,
     /// Each slot's error inflation for the row's features, where the model
     /// reads one (`ewridge`, `rls`, `kalman`); `None` stands in 1.
     pub inflation: Option<&'a [f64]>,
@@ -382,15 +400,9 @@ impl Checks {
             twin: vec![TwinFit::new(spec.k()); on(spec.emit_breaks, spec.m())],
             sandwich: if spec.emit_robust_se {
                 if let Some(types) = spec.robust_se_types_parsed() {
-                    let combos = spec.combo_features();
-                    let nc = combos.len().max(1);
                     let lags = spec.robust_se_lags_or_default();
                     (0..n_slots)
-                        .map(|slot| {
-                            let idx = &combos[slot % nc];
-                            let active = (idx.len() < spec.k()).then(|| idx.clone());
-                            Sandwich::with_types(spec.k(), spec.fit_intercept, lags, &types, active)
-                        })
+                        .map(|_| Sandwich::with_types(spec.k(), spec.fit_intercept, lags, &types))
                         .collect()
                 } else {
                     vec![
@@ -521,19 +533,9 @@ impl Checks {
             && self.twin.iter().all(|t| t.has_shape(k))
             && {
                 let types = spec.robust_se_types_parsed();
-                let combos = spec.combo_features();
-                let nc = combos.len().max(1);
                 self.sandwich
                     .iter()
-                    .enumerate()
-                    .all(|(slot, s)| match &types {
-                        None => s.has_shape(k, spec.fit_intercept, lags),
-                        Some(ts) => {
-                            let idx = &combos[slot % nc];
-                            let active = (idx.len() < k).then_some(idx.as_slice());
-                            s.has_shape_with_types(k, spec.fit_intercept, lags, Some(ts), active)
-                        }
-                    })
+                    .all(|s| s.has_shape_with_types(k, spec.fit_intercept, lags, types.as_deref()))
             }
     }
 
@@ -553,7 +555,7 @@ impl Checks {
     }
 
     /// Every slot's robust standard errors for a specific HC variant
-    /// (`hc0`..`hc3`), flattened in `coef`'s layout: `None` until any slot has one.
+    /// (`hc0` or `hc2`), flattened in `coef`'s layout: `None` until any slot has one.
     pub fn robust_se_type(&self, cfg: &CheckCfg, kind: RobustSeType) -> Option<Vec<f64>> {
         if self.sandwich.is_empty() {
             return None;
@@ -750,10 +752,14 @@ impl Checks {
                     .gram_h
                     .and_then(|g| g.get(slot).copied())
                     .unwrap_or(f64::NAN);
+                // The fit's free coefficients: each equality constraint
+                // fixes one.
                 let k_slot = cfg
                     .combo_features
                     .get(slot % nc)
-                    .map_or(cfg.width, |idx| idx.len() + usize::from(cfg.intercept));
+                    .map_or(cfg.width, |idx| idx.len() + usize::from(cfg.intercept))
+                    .saturating_sub(cfg.n_constraints)
+                    .max(1);
                 put(v, slot, i.cooks_distance(e, h_unit, w_score, lam, k_slot));
             }
             v += 1;
@@ -966,13 +972,27 @@ impl Checks {
         }
         if !self.sandwich.is_empty() {
             let lam = cfg.robust.factor(d_clock);
+            // `hc2`'s meat divides each residual by the row's own error
+            // inflation (review 584, M10-5).
             for (slot, s) in self.sandwich.iter_mut().enumerate() {
-                s.update(
-                    row.xs,
-                    row.resid.get(slot).copied().unwrap_or(f64::NAN),
-                    lam,
-                    wd,
-                );
+                let (e, infl) = row.resid_and_inflation(slot);
+                // A `huber` fit's score is `ψ(e) = clamp(e, ±c)` and its
+                // bread's weight `ψ'(e) = 1{|e| ≤ c}` (review 584, M10-3).
+                // A row scored before its target had a scale has no cut, so
+                // no ψ: it ages the sums and folds nothing, where folding
+                // its raw residual let one draw of a heavy tail (|e| of 57
+                // among 20,000 rows of t(2) noise) carry a slope's error 48%
+                // above the M-estimator's.
+                match row.huber_cut {
+                    Some(cuts) => match cuts.get(slot / row.nc.max(1)).copied() {
+                        Some(c) if !c.is_nan() => {
+                            let dpsi = if e.abs() <= c { 1.0 } else { 0.0 };
+                            s.update_scored(row.xs, e.clamp(-c, c), dpsi, lam, wd, infl);
+                        }
+                        _ => s.age(lam),
+                    },
+                    None => s.update_inflated(row.xs, e, lam, wd, infl),
+                }
             }
         }
         cal_warn

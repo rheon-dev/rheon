@@ -133,12 +133,10 @@ pub(super) enum Source {
     SupportCoef(usize),
     /// `se_coef`, per instance, laid out like `Coef` (task 116).
     SeCoef(usize),
-    /// `se_coef_hc0`..`se_coef_hc3` and `se_coef_hac`, per instance, laid out
-    /// like `Coef`.
+    /// `se_coef_hc0`, `se_coef_hc2` and `se_coef_hac`, per instance, laid
+    /// out like `Coef`.
     SeCoefHc0(usize),
-    SeCoefHc1(usize),
     SeCoefHc2(usize),
-    SeCoefHc3(usize),
     SeCoefHac(usize),
     /// `dfbetas`, per instance, laid out like `Coef` on every scored row.
     Dfbetas(usize),
@@ -250,9 +248,7 @@ impl FieldMeta {
             | Source::SupportCoef(_)
             | Source::SeCoef(_)
             | Source::SeCoefHc0(_)
-            | Source::SeCoefHc1(_)
             | Source::SeCoefHc2(_)
-            | Source::SeCoefHc3(_)
             | Source::SeCoefHac(_)
             | Source::Dfbetas(_)
             | Source::SmoothedCoef(_)
@@ -915,14 +911,8 @@ pub fn output_index(spec: &Spec) -> Vec<FieldMeta> {
                                 rheon_core::RobustSeType::Hc0 => {
                                     ("se_coef_hc0", Source::SeCoefHc0(mi))
                                 }
-                                rheon_core::RobustSeType::Hc1 => {
-                                    ("se_coef_hc1", Source::SeCoefHc1(mi))
-                                }
                                 rheon_core::RobustSeType::Hc2 => {
                                     ("se_coef_hc2", Source::SeCoefHc2(mi))
-                                }
-                                rheon_core::RobustSeType::Hc3 => {
-                                    ("se_coef_hc3", Source::SeCoefHc3(mi))
                                 }
                             };
                             fields.push(like(

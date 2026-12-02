@@ -689,9 +689,10 @@ def _registrations() -> list[Registration]:
             oracle=glm(sm.families.Poisson()),
             classes=frozenset({1, 2, 5}),
             limit="the Poisson maximum likelihood fit (statsmodels GLM), one Fisher-scoring "
-            "step a row with each row's weight frozen at the fit that scored it: a bias of "
-            "order 1/n against the 1/sqrt(n) noise, after a refit of the first rows; a count "
-            "has no level to add",
+            "step a row with each row's weight frozen at the fit that scored it, the row "
+            "scored against the mean the fit's own uncertainty expects (a second-order "
+            "term), which removes the frozen weights' k ln(n/n0)/(2 mu n) drift, after a "
+            "refit of the first rows; a count has no level to add",
             other=OTHER_POISSON,
             level=None,
         ),

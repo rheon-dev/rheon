@@ -57,12 +57,40 @@ def _paper_lw(z: np.ndarray, omega: np.ndarray, n: float) -> float:
 
 
 def _paper_oas(s: np.ndarray, n: float) -> float:
-    """Chen, Wiesel, Eldar and Hero (2010), Eq. 23, without its ``2/p``
-    terms, as scikit-learn documents it."""
+    """Chen, Wiesel, Eldar and Hero (2010), Eq. 23, with its ``2/p`` terms,
+    which scikit-learn's ``OAS`` drops (at two or three features it then
+    shrinks more than no shrinkage would cost; review 584, M10-8)."""
     p = s.shape[0]
     tr, tr_s2 = np.trace(s), (s**2).sum()
-    den = (n + 1.0) * (tr_s2 - tr**2 / p)
-    return 1.0 if den == 0 else min((tr_s2 + tr**2) / den, 1.0)
+    den = (n + 1.0 - 2.0 / p) * (tr_s2 - tr**2 / p)
+    return 1.0 if den == 0 else min(((1.0 - 2.0 / p) * tr_s2 + tr**2) / den, 1.0)
+
+
+class PaperOAS:
+    """OAS by the paper's Eq. 23: scikit-learn's empirical covariance and
+    its ``shrunk_covariance`` toward ``mu I``, the intensity
+    [`_paper_oas`] written here; ``OAS``'s interface, for the tests and for
+    ``LinearDiscriminantAnalysis(covariance_estimator=)``."""
+
+    def __init__(self, assume_centered: bool = False) -> None:
+        self.assume_centered = assume_centered
+
+    def get_params(self, deep: bool = True) -> dict[str, Any]:
+        return {"assume_centered": self.assume_centered}
+
+    def set_params(self, **params: Any) -> PaperOAS:
+        self.assume_centered = params.get("assume_centered", self.assume_centered)
+        return self
+
+    def fit(self, x: np.ndarray, y: Any = None) -> PaperOAS:
+        from sklearn.covariance import empirical_covariance, shrunk_covariance
+
+        x = np.asarray(x)
+        self.location_ = np.zeros(x.shape[1]) if self.assume_centered else x.mean(axis=0)
+        emp = empirical_covariance(x, assume_centered=self.assume_centered)
+        self.shrinkage_ = _paper_oas(emp, len(x))
+        self.covariance_ = shrunk_covariance(emp, self.shrinkage_)
+        return self
 
 
 class TestShrinkageIsScikitLearns:
@@ -83,11 +111,11 @@ class TestShrinkageIsScikitLearns:
     P = 5
 
     def _est(self, kind: str):
-        from sklearn.covariance import OAS, LedoitWolf, ShrunkCovariance
+        from sklearn.covariance import LedoitWolf, ShrunkCovariance
 
         return {
             "ledoit_wolf": LedoitWolf(),
-            "oas": OAS(),
+            "oas": PaperOAS(),
             "fixed": ShrunkCovariance(shrinkage=0.3),
         }[kind]
 
@@ -121,8 +149,6 @@ class TestShrinkageIsScikitLearns:
                 assert abs(out["shrinkage"][i] - ledoit_wolf_shrinkage(x[:i])) < 1e-13
 
     def test_bias_false_multiplies_the_shrunk_matrix_and_not_the_intensity(self):
-        from sklearn.covariance import OAS
-
         p, n = self.P, 80
         x = _shrunk_rows(n, p, 22)
         spec = rp.spec.ew_cov(
@@ -135,7 +161,7 @@ class TestShrinkageIsScikitLearns:
         )
         out = _shrunk_out(spec, x)
         for i in [5, 30, n - 1]:
-            est = OAS().fit(x[:i])
+            est = PaperOAS().fit(x[:i])
             want = est.covariance_ * i / (i - 1)
             got = _shrunk_matrix(out, i, p)
             np.testing.assert_allclose(got, want, rtol=0, atol=1e-12 * np.abs(want).max())
@@ -220,9 +246,8 @@ class TestShrinkageIsScikitLearns:
 
 class TestClassShrinkageIsScikitLearns:
     """``ew_class(shrinkage=...)`` against scikit-learn at unit weights and
-    no decay, the class priors the class proportions: ``tied`` is
-    ``LinearDiscriminantAnalysis(solver="lsqr", covariance_estimator=...)``,
-    which shrinks each class's covariance and pools them by the priors, and
+    no decay, the class priors the class proportions: ``tied`` is the
+    estimator on the class-centred rows (the pooled matrix shrunk once), and
     ``full`` is each class's ``LedoitWolf`` or ``OAS`` covariance through
     ``scipy.stats.multivariate_normal.logpdf`` plus ``ln pi_c``, softmaxed.
     ``precision_prior`` is required and added after shrinkage: at 1e-12 it
@@ -259,23 +284,46 @@ class TestClassShrinkageIsScikitLearns:
         return rp.ModelBank([spec]).fit_predict(pl.DataFrame(cols))["m"].struct.unnest()
 
     def _est(self, kind: str):
-        from sklearn.covariance import OAS, LedoitWolf, ShrunkCovariance
+        from sklearn.covariance import LedoitWolf, ShrunkCovariance
 
         return {
             "ledoit_wolf": LedoitWolf(),
-            "oas": OAS(),
+            "oas": PaperOAS(),
             "fixed": ShrunkCovariance(shrinkage=0.3),
         }[kind]
 
     @pytest.mark.parametrize("kind", ["ledoit_wolf", "oas", "fixed"])
-    def test_tied_is_lda_with_the_estimator(self, kind):
-        from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+    def test_tied_is_the_estimator_on_the_class_centred_rows(self, kind):
+        """``tied`` shrinks the pooled within-class matrix once (review 584,
+        M11-3): the estimator on the class-centred rows with
+        ``assume_centered=True`` (its matrix the pooled one, its ``n`` the
+        rows', its fourth moment the pooled one), then each class's Gaussian
+        score against it through scipy plus ``ln pi_c``, softmaxed.
+        scikit-learn's ``LinearDiscriminantAnalysis(covariance_estimator=)``
+        shrinks each class at its own size and then pools, about as many
+        times too hard as there are classes."""
+        from scipy.stats import multivariate_normal
+        from sklearn.covariance import LedoitWolf, ShrunkCovariance
 
         x, y = self._rows(240, 31)
         out = self._out(x, y, "tied", kind)
         for i in [30, 31, 90, 239]:
-            lda = LinearDiscriminantAnalysis(solver="lsqr", covariance_estimator=self._est(kind))
-            want = lda.fit(x[:i], y[:i]).predict_proba(x[i : i + 1])[0]
+            xs, ys = x[:i], y[:i]
+            means = np.array([xs[ys == c].mean(0) for c in range(self.NC)])
+            centred = xs - means[ys]
+            est = {
+                "ledoit_wolf": LedoitWolf(assume_centered=True),
+                "oas": PaperOAS(assume_centered=True),
+                "fixed": ShrunkCovariance(shrinkage=0.3, assume_centered=True),
+            }[kind].fit(centred)
+            ell = np.array(
+                [
+                    np.log((ys == c).mean())
+                    + multivariate_normal(means[c], est.covariance_).logpdf(x[i])
+                    for c in range(self.NC)
+                ]
+            )
+            want = np.exp(ell - ell.max()) / np.exp(ell - ell.max()).sum()
             got = [out[f"p_{c}"][i] for c in range(self.NC)]
             np.testing.assert_allclose(got, want, rtol=0, atol=1e-10)
 

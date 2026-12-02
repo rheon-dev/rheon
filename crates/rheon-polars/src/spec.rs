@@ -2062,13 +2062,14 @@ pub enum ModelKind {
         /// its kind. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kind: Option<MomentKinds>,
-        /// Polars' `bias` for every term: `true` the plug-in moment,
-        /// `false` the unbiased form (orders 2 to 4). Absent, each term
-        /// takes its statistic's default in Polars: a variance unbiased,
-        /// as `ewm_var`'s; every other order the plug-in, as `skew`'s and
-        /// `kurtosis`'s. Skipped when absent.
+        /// Polars' `bias` for every term, or a table from a term's name to
+        /// its own: `true` the plug-in moment, `false` the unbiased form
+        /// (orders 2 to 4). Absent, or a term the table leaves out, each
+        /// term takes its statistic's default in Polars: a variance
+        /// unbiased, as `ewm_var`'s; every other order the plug-in, as
+        /// `skew`'s and `kurtosis`'s. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        bias: Option<bool>,
+        bias: Option<crate::spec::moments::MomentBiases>,
         /// Emit each term's standard error, `se_<term>`, after the terms.
         /// Absent is false. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2851,9 +2852,9 @@ pub struct Spec {
     /// measurement behind twice).
     #[serde(default)]
     pub robust_se_lags: Option<usize>,
-    /// Which heteroskedasticity-consistent standard-error variants to emit
-    /// under `emit_robust_se`: any distinct non-empty subset of `"hc0"`,
-    /// `"hc1"`, `"hc2"`, `"hc3"`.
+    /// Which heteroskedasticity-consistent standard-error members to emit
+    /// under `emit_robust_se`: a distinct non-empty subset of `"hc0"` (2.0.0's
+    /// `se_coef_hc0`, the default) and `"hc2"` ([`rheon_core::RobustSeType`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub robust_se_types: Option<Vec<String>>,
     /// Emit `ljung_box_<slot>`, `breusch_pagan_<slot>` and `reset_<slot>`
@@ -3465,9 +3466,11 @@ impl Spec {
             // tracks the model where a count of weight cannot, and the
             // `k + 1` rows its first solve needs are the model's own floor
             // (`build_one`), not a setting. An explicit value still floors.
-            // Bounded or fixed-sum fits have no linear least-squares noise gate
-            // and fall through to `min_weight = k + fit_intercept`.
-            ModelKind::EwRidge { .. } if !self.ewridge_has_bounds() => 0.0,
+            // A bounded or fixed-sum fit reads the unbounded fit's gate on the
+            // same moments, which bounds its own (review 584, M10-7): a count
+            // of `k + 1` rows, at which an unpenalized fit interpolates its
+            // rows, said nothing of when it was usable.
+            ModelKind::EwRidge { .. } => 0.0,
             // Fixed centers are ready from the first row.
             ModelKind::KMeans {
                 centers: Some(_), ..
@@ -3505,12 +3508,11 @@ impl Spec {
     /// those keep their `min_weight` defaults, and no default moves
     /// (docs/PLAN.md task 116, D8).
     pub fn max_error_inflation_or_default(&self) -> f64 {
-        let default =
-            if matches!(self.model, ModelKind::EwRidge { .. }) && !self.ewridge_has_bounds() {
-                2f64.sqrt()
-            } else {
-                f64::INFINITY
-            };
+        let default = if matches!(self.model, ModelKind::EwRidge { .. }) {
+            2f64.sqrt()
+        } else {
+            f64::INFINITY
+        };
         self.max_error_inflation.map_or(default, |v| v.0)
     }
 
@@ -4429,9 +4431,8 @@ impl Spec {
             }
             // Range-checked and then dropped on every other model before
             // release 0.11.1 (docs/PLAN.md task 109): refused by name, as
-            // `emit_error_inflation` is, with the reason (task 116). Bounded
-            // `ewridge` allows `inf` (the off sentinel) and refuses finite values.
-            if !self.has_error_inflation() && (!self.ewridge_has_bounds() || r.is_finite()) {
+            // `emit_error_inflation` is, with the reason (task 116).
+            if !self.has_error_inflation() {
                 no.refuse(format!(
                     "spec {name:?}: max_error_inflation needs a model that tracks how uncertain \
                      each prediction is, as ewridge, rls, kalman and lasso do, but {} does not: \

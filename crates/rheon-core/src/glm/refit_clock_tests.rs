@@ -169,5 +169,5 @@ fn the_span_is_checked() {
     c.refit_clock = Some(5.0);
     assert!(Glm::new(c.clone()).is_ok());
     c.refit_clock = None;
-    refuse(c, "needs refit_rows above 0");
+    refuse(c, "needs a refit of the first rows");
 }

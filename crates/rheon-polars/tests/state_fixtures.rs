@@ -3511,12 +3511,13 @@ fn conformal_scores_specs() -> Vec<Spec> {
     .collect()
 }
 
-/// The spec of `bank_robust_se_types`: HC0–HC3 row-time leverage-adjusted
-/// standard errors with HAC lags and a top-level `max_state_bytes` budget
-/// (schema 72, PLAN 512).
+/// The spec of `bank_robust_se_types`: both members, `hc0` (2.0.0's
+/// out-of-sample meat) and `hc2` (each residual over the row's error
+/// inflation), with HAC lags and a top-level `max_state_bytes` budget
+/// (schema 72, PLAN 512; review 584, M10-4, M10-5).
 fn robust_se_types_specs() -> Vec<Spec> {
     [
-        r#"{"name": "robust_se_hc", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 10.0, "gap_cap": 50.0, "weight": "w", "min_weight": 0.0, "max_error_inflation": "inf", "coef_every": 0.0, "emit_robust_se": true, "robust_se_types": ["hc0", "hc1", "hc2", "hc3"], "robust_se_lags": 2, "max_state_bytes": 131072}"#,
+        r#"{"name": "robust_se_hc", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 10.0, "gap_cap": 50.0, "weight": "w", "min_weight": 0.0, "max_error_inflation": "inf", "coef_every": 0.0, "emit_robust_se": true, "robust_se_types": ["hc0", "hc2"], "robust_se_lags": 2, "max_state_bytes": 131072}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
@@ -3582,8 +3583,8 @@ fn robust_se_types_run(bytes: &[u8], input: &DataFrame) -> Ran {
 }
 
 /// The `bank_robust_se_types` fixture freezes `robust_se_types`,
-/// `max_state_bytes`, the HC0–HC3 `variants` meat accumulators, and `LastRow`'s
-/// `se_coef_hc1..hc3` fields (hard rule 5: new forms held non-empty).
+/// `max_state_bytes`, the `hc2` meat (`variants`), and `LastRow`'s
+/// `se_coef_hc2` field (hard rule 5: new forms held non-empty).
 #[test]
 fn the_robust_se_types_fixture_freezes_its_forms() {
     if regenerating() {
@@ -3598,7 +3599,7 @@ fn the_robust_se_types_fixture_freezes_its_forms() {
     leaves(&v, "", &mut all);
     assert!(
         all.iter()
-            .any(|(p, v)| p.contains(".robust_se_types.") && v.as_str() == Some("hc3")),
+            .any(|(p, v)| p.contains(".robust_se_types.") && v.as_str() == Some("hc2")),
         "robust_se_types is not in the file"
     );
     assert!(
@@ -3611,11 +3612,7 @@ fn the_robust_se_types_fixture_freezes_its_forms() {
             .any(|(p, v)| p.contains(".variants.") && v.as_f64().is_some_and(|x| x != 0.0)),
         "Sandwich variants are empty in the file"
     );
-    for col in [
-        ".last_row.se_coef_hc1.",
-        ".last_row.se_coef_hc2.",
-        ".last_row.se_coef_hc3.",
-    ] {
+    for col in [".last_row.se_coef_hc0.", ".last_row.se_coef_hc2."] {
         assert!(
             all.iter()
                 .any(|(p, v)| p.contains(col) && v.as_f64().is_some_and(f64::is_finite)),

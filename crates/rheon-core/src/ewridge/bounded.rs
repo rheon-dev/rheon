@@ -49,11 +49,12 @@ impl EwRidge {
                     parts.a[i * kf + j] = cov.cov(zi, j + 1);
                 }
             }
-            if self.cfg.standardize {
-                parts.scale.clear();
-                parts.scale.extend((0..kf).map(|i| cov.raw(i + 1, i + 1)));
-            }
-            let raw_diag = self.cfg.standardize.then_some(parts.scale.as_slice());
+            // The raw second moments tell a column with no spread from one
+            // whose centred variance rounds to a few ulps, standardized or
+            // not (review 584, M10-6).
+            parts.scale.clear();
+            parts.scale.extend((0..kf).map(|i| cov.raw(i + 1, i + 1)));
+            let raw_diag = Some(parts.scale.as_slice());
             let pairwise = self.cfg.target_gaps == TargetGaps::Pairwise;
 
             for &j in readers {
@@ -74,6 +75,11 @@ impl EwRidge {
                     qp,
                     &mut beta[slot][1..=kf],
                 );
+                // A singular Hessian solved from the projection of zero is
+                // counted, as an ill-conditioned unbounded solve is.
+                if qp.singular {
+                    *failures += 1;
+                }
                 match out.status {
                     QpStatus::Converged | QpStatus::MaxIter => {
                         if out.status == QpStatus::MaxIter {
@@ -127,6 +133,9 @@ impl EwRidge {
                     qp,
                     &mut beta[slot][..kf],
                 );
+                if qp.singular {
+                    *failures += 1;
+                }
                 match out.status {
                     QpStatus::Converged => {}
                     QpStatus::MaxIter => *failures += 1,

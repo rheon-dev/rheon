@@ -431,9 +431,8 @@ impl EwCovDiag {
     /// `src`'s shape it is the clone.
     /// The precision prior's scale for these moments as a window cut from
     /// `src`, once `w_sum` is the window's ([`super::window_precision_scale`]).
-    pub(crate) fn scale_prior_to_window_of(&mut self, src: &EwCovDiag) {
-        self.precision_scale =
-            super::window_precision_scale(src.precision_scale, src.w_sum, self.w_sum);
+    pub(crate) fn scale_prior_to_window_of(&mut self, src: &EwCovDiag, f: Option<f64>) {
+        self.precision_scale = super::window_precision_scale(src.precision_scale, f, self.w_sum);
     }
 
     pub(crate) fn set_window_of(
@@ -443,11 +442,12 @@ impl EwCovDiag {
         variances: &[f64],
         w_sum: f64,
         q_sum: Option<f64>,
+        f: Option<f64>,
     ) {
         if !self.has_shape(src.k) {
             *self = src.clone();
             self.set_moments(mean, variances, w_sum, q_sum);
-            self.scale_prior_to_window_of(src);
+            self.scale_prior_to_window_of(src, f);
             return;
         }
         // Every field named, as `EwCov::set_window_of` names them.
@@ -466,7 +466,7 @@ impl EwCovDiag {
         } = src;
         self.prior_scale = *prior_scale;
         self.precision_prior = *precision_prior;
-        self.precision_scale = super::window_precision_scale(*precision_scale, src.w_sum, w_sum);
+        self.precision_scale = super::window_precision_scale(*precision_scale, f, w_sum);
         self.rows_learned = *rows_learned;
         self.runs.forget_as(runs);
         self.m.copy_from_slice(mean);

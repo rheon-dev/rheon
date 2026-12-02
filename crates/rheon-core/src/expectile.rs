@@ -20,29 +20,41 @@
 //! `min(τ, 1 − τ)` and `max(τ, 1 − τ)` times least squares' everywhere, so
 //! no smoothing band and no residual scale are needed, as `quantile` needs.
 //!
-//! **One pass** (the default). Each target keeps a mean-form Gram `G`, a
-//! cross-moment `c`, the asymmetric weight `S` and its coefficients `β`.
-//! Row `t`, of weight `w` and clock step `Δ`, `λ = 2^(−Δ/half_life)`:
+//! **One pass** (the default). Each target keeps, at the asymmetric
+//! weights, its features' means `m` and their centred co-moments `C`, the
+//! target's mean `ȳ` and the centred cross-moments `c`, the asymmetric
+//! weight `S` and its coefficients `β` (Welford's recursion, so a feature
+//! far from 0 against its spread keeps its digits). Row `t`, of weight `w`
+//! and clock step `Δ`, `λ = 2^(−Δ/half_life)`:
 //!
 //! ```text
 //! pred = x̃'β                    r = y − pred       (out of sample: before the update)
 //! a    = a(r), or 1/2 before the target's first fit
 //! S'   = λ S + w a
 //! f    = w a / S'               (no update where w a = 0)
-//! G'   = G + f (x̃x̃' − G)
-//! c'   = c + f (x̃ y − c)
+//! d    = x − m,  e = y − ȳ
+//! m'   = m + f d,  ȳ' = ȳ + f e
+//! C'   = (1 − f)(C + f d d'),  c' = (1 − f)(c + f d e)
 //! W'   = λ W + w                (the raw weight of the target's rows; n_eff is every row's)
-//! β'   = (G' + r (W'/S') D)⁻¹ c'
+//! β_s' = (C' + r (W'/S') diag(C'))⁻¹ c',   β₀' = ȳ' − m''β_s'
 //! ```
 //!
-//! `D` is the slopes' diagonal (the intercept unpenalized) and `r` the
-//! `ridge`, so `β` minimises `Σ v a(r) r² + r W |β_s|²` at the sides judged:
-//! a penalty on the mean-form Gram, in the features' squared units, which
-//! keeps every solve defined from the first row, a constant or duplicated
-//! feature included. With `r = 0` the fit is the exact loss's, and waits for
-//! `p` rows of positive weight and a pivot of `G` above 1e-12 of its largest
-//! diagonal. The refits minimise the same penalized loss, `W` the weight of
-//! the rows they hold.
+//! `r` is the `ridge`, on the slopes alone (the intercept unpenalized), each
+//! slope's in its feature's own spread, so `β` minimises `Σ v a(r) r² + r W
+//! Σ s_i β_i²` at the sides judged, `s_i` the feature's spread: `r` is `r`
+//! pseudo-rows' share of the weight in every feature's units, and the fit
+//! of `x`, of `1000 x` and of `x + 10⁴` predict the same (a ridge in the
+//! raw units all but ignored a feature of spread 0.001). It keeps every
+//! solve defined from the first row, a duplicated feature included; a
+//! feature constant over the rows has no spread, takes a penalty of `r
+//! W/S` and a slope of 0. With `r = 0` the fit is the exact loss's, and
+//! waits for `p` rows of positive weight and a pivot of `C` above 1e-12 of
+//! its own diagonal. Without an intercept the sums are the mean-form `G =
+//! E[x x']` and `c = E[x y]`, and `s_i` each feature's mean square. The
+//! refits minimise the same penalized loss, `W` the weight of the rows they
+//! hold and `s_i` each feature's spread at those rows' raw weights (the
+//! one pass's is at the sides' weights its sums hold, which differ by the
+//! asymmetry alone).
 //!
 //! A row's own update cannot move its residual across zero: `β' − β = w a
 //! (S'G')⁻¹ x̃ r`, so `r_after = r (1 − w a h)`, `h = x̃'(S'G')⁻¹x̃`, and `0 ≤ w
@@ -60,8 +72,22 @@
 //! `refit_rows` learned rows are kept, and on the row that fills the
 //! buffer, after its update, they are fitted exactly (below) at their
 //! decayed weights, warm-started at the one-pass fit; the sums are rebuilt
-//! with each row's side judged at the converged fit, `S = Σ v a`, `G = Σ v a
-//! x̃x̃' / S`, `c = Σ v a x̃ y / S`, and the buffer freed. The study measured
+//! with each row's side judged at the converged fit (`S = Σ v a`, the means
+//! and centred moments at the weights `v a`), and the buffer freed.
+//! **The adaptive refit**, the default away from `τ = 1/2` (at 1/2 the one
+//! pass is the decayed least-squares fit to rounding, and a refit would
+//! change last bits only), needs no count: the buffer grows by doubling
+//! from `max(2p, 16)` rows and at each doubling the rows are fitted exactly
+//! and checked, committing once every row's leverage at the weights the fit
+//! uses, `c = v a`, is at most 1/16 (or at most one row in 20 above half
+//! that) and the Kish count of those weights, `(Σ c)²/Σ c²`, is at least
+//! 16 times the fit's degrees of freedom: at a tail level the rows on the
+//! heavy side weigh `τ/(1 − τ)` times the rest and are what the fit is
+//! made of (at 0.99 the raw weights' count committed with six rows above
+//! the fit, two yardsticks off). It commits too where the rows of the last
+//! check have kept at most 7.5% of their weight under decay, and at
+//! `max_state_bytes`. A check that does not commit installs its fit and
+//! sums, so the rows until the next check are the one pass's from it. The study measured
 //! a fivefold cut in the gap at 500 rows without decay (0.102 to 0.020 of
 //! the yardstick at `τ = 0.9`). `refit_clock = D` is the same refit over a
 //! span of the clock (docs/PLAN.md task 538): a target's rows from its first
@@ -106,14 +132,18 @@
 //! where a row of weight 0 is no step, and the steps summed only for a
 //! caller that hands no stamps. It is in no window and none of `n_eff`.
 //!
-//! **The state.** Per target, `p(p+1)/2 + 2p + 4` numbers (`G` packed, `c`,
-//! `β`, `S`, the target's weight, its row count and whether it has a fit),
-//! and the shared weight and clock; under a window only `β` and the flags,
-//! the fit being the window's. The parts the data could size are bounded at
-//! the call: a refit buffer of `refit_rows (k + 2)` numbers a target and a
+//! **The state.** Per target, `p(p+1)/2 + 2p + 4` numbers (the means and
+//! `C` packed, `c`, `β`, `S`, the target's weight, its row count and
+//! whether it has a fit), and the shared weight and clock; under a window
+//! only `β` and the flags, the fit being the window's. The parts the data
+//! could size are bounded at the call: a refit buffer of `k + 2` numbers a
+//! row a target -- `refit_rows` rows, or under the adaptive default up to
+//! `max_state_bytes`, 256 KB a group, sums included, which a spec's
+//! `refit_budget` of 320 MiB reserves for 1,280 groups at a time -- and a
 //! row window of `window_rows (k + m + 1)` numbers (`k` features, `m`
 //! targets) beside one flag a target a row, checked against
-//! `max_state_bytes` as the model is built. A clock window holds the rows
+//! `max_state_bytes` as the model is built. The buffered weights are aged
+//! one multiply a buffered row a row, quadratic in the buffer. A clock window holds the rows
 //! its span has, which the data decides: it is checked as it runs, a warning
 //! at half of `max_state_bytes` and the row that would pass it not learned,
 //! nor any after it ([`OnlineModel::state_over_cap`]).
@@ -135,6 +165,8 @@ mod refit_clock_tests;
 mod review_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_584;
 
 /// The most passes an exact refit takes; one that takes them all counts in
 /// `solve_failures`. The study's refits took at most 10 on awkward
@@ -150,8 +182,12 @@ pub const DEFAULT_EXPECTILE_REFIT_ROWS: u32 = 200;
 const ADAPTIVE_H_CUT: f64 = 0.0625;
 /// Smallest initial row count before the first adaptive refit check.
 const ADAPTIVE_MIN_INIT: u32 = 16;
-/// Kish effective sample growth floor across a doubling under finite decay.
-const DECAY_PLATEAU_RATIO: f64 = 1.15;
+/// The share of their weight the rows held at the last check keep, at or
+/// under which the buffer has plateaued: read from the decay itself, which
+/// no weight moves (`glm`'s rule: a doubling of rows of the same weight
+/// raises the Kish count by `(1 + D)²/(1 + D²)` where the older half keeps
+/// `D`, and the 15% growth this was first written as is `D ≤ 0.075`).
+const DECAY_PLATEAU_KEPT: f64 = 0.075;
 
 /// The bytes a group's state may hold by default, a spec's
 /// `max_state_bytes`: 256 KB.
@@ -186,16 +222,20 @@ pub fn adaptive_expectile_refit_cap_rows(
 }
 
 /// Whether the default adaptive refit is enabled for Expectile: enabled
-/// whenever non-windowed and `cap` holds at least `2 k` rows per target
-/// beside the sums (with no fixed feature-count cliff).
+/// whenever non-windowed, the level `tau` is not 1/2 and `cap` holds at
+/// least `2 k` rows per target beside the sums (with no fixed feature-count
+/// cliff). At 1/2 every side weighs 1/2 and the one pass is the decayed
+/// least-squares fit to rounding, so a refit would buffer, reserve and
+/// check for nothing; an explicit `refit_rows` still runs.
 pub fn default_expectile_adaptive_refit(
     n_features: usize,
     n_targets: usize,
     fit_intercept: bool,
     windowed: bool,
     cap: u64,
+    tau: f64,
 ) -> bool {
-    if windowed {
+    if windowed || tau == 0.5 {
         return false;
     }
     let k = (n_features + usize::from(fit_intercept)).max(1) as u32;
@@ -236,8 +276,8 @@ pub struct ExpectileCfg {
     pub decay: Decay,
     /// `τ`, the level, in `(0, 1)`.
     pub expectile: f64,
-    /// `r`, the penalty `r V |β_s|²` on the slopes, `V` the rows' weight
-    /// (on the mean-form Gram, in the features' squared units): at least 0.
+    /// `r`, the penalty `r V Σ s_i β_i²` on the slopes, `V` the rows'
+    /// weight and `s_i` each feature's spread (the module docs): at least 0.
     pub ridge: f64,
     #[serde(with = "crate::humanfloat::f64_or_tag")]
     pub min_weight: f64,
@@ -265,8 +305,9 @@ pub struct ExpectileCfg {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refit_clock: Option<f64>,
     /// Adaptive doubling refit gated on leverage (`h_max ≤ 1/16` or ≥95% of
-    /// rows at `h_i ≤ 1/32`, with `n_kish ≥ 16 · edf`, plus decay-plateau
-    /// handling) and bounded strictly by `max_state_bytes`.
+    /// rows at `h_i ≤ 1/32`, with `n_kish ≥ 16 · edf`, both at the weights
+    /// the fit uses, or the rows of the last check faded under decay to
+    /// 7.5% of their weight) and bounded strictly by `max_state_bytes`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub adaptive_refit: bool,
 }
@@ -504,17 +545,23 @@ struct Refit {
     /// Under adaptive refit, the row count of the previous doubling check.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     tried: u32,
-    /// Under adaptive refit, the row-weight Kish count at the previous check.
-    #[serde(default, skip_serializing_if = "is_zero_f64")]
-    prev_n_kish: f64,
+    /// Under adaptive refit, the share of their weight the rows held at
+    /// the previous check keep now: the product of the decay factors since
+    /// it, 1 with no decay ([`DECAY_PLATEAU_KEPT`]).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    kept: f64,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
 }
 
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
-}
-
-fn is_zero_f64(v: &f64) -> bool {
-    *v == 0.0
 }
 
 impl Refit {
@@ -528,7 +575,7 @@ impl Refit {
             over_budget: false,
             first: None,
             tried: 0,
-            prev_n_kish: 0.0,
+            kept: 1.0,
         }
     }
 
@@ -557,9 +604,9 @@ impl Refit {
             self.learned < cfg.refit_rows.max(1)
         };
         let adaptive_fields_ok = if adaptive {
-            self.tried <= self.learned && self.prev_n_kish.is_finite() && self.prev_n_kish >= 0.0
+            self.tried <= self.learned && (0.0..=1.0).contains(&self.kept)
         } else {
-            self.tried == 0 && self.prev_n_kish == 0.0
+            self.tried == 0 && self.kept == 1.0
         };
         n.checked_mul(width) == Some(self.rows.len())
             && limit_ok
@@ -701,8 +748,10 @@ pub struct Expectile {
 #[derive(Debug, Clone, Default)]
 struct Work {
     x: Vec<f64>,
-    /// The system a one-pass solve factorizes: `G` and its ridge.
+    /// The system a one-pass solve factorizes, `G` (or `C`) and its ridge,
+    /// and its right-hand side.
     a: Vec<f64>,
+    b: Vec<f64>,
     l: Vec<f64>,
     d: Vec<f64>,
     fit: Fit,
@@ -720,10 +769,12 @@ impl PartialEq for Work {
 /// `n × p`), their targets and weights, and the solve's scratch.
 #[derive(Debug, Clone, Default)]
 struct Fit {
-    /// The penalty `r V |β_s|²` and whether `β`'s first entry is the
-    /// intercept, which it spares.
+    /// The ridge `r` and whether `β`'s first entry is the intercept, which
+    /// the penalty spares; the penalty's diagonal in sums form
+    /// ([`Fit::set_penalty`]), 0 on the intercept.
     ridge: f64,
     icpt: bool,
+    pen: Vec<f64>,
     z: Vec<f64>,
     y: Vec<f64>,
     v: Vec<f64>,
@@ -739,6 +790,18 @@ struct Fit {
 #[inline]
 fn at(i: usize, j: usize) -> usize {
     i * (i + 1) / 2 + j
+}
+
+/// A feature's spread as the penalty reads it: the spread itself, or 1
+/// where it is 0 (a feature constant over the rows, whose slope the rows
+/// say nothing of: any positive penalty holds it at 0) or not a number.
+#[inline]
+fn penalty_scale(spread: f64) -> f64 {
+    if spread > 0.0 && spread.is_finite() {
+        spread
+    } else {
+        1.0
+    }
 }
 
 /// The asymmetric weight of a residual: `τ` above 0, `1 − τ` at or below.
@@ -822,41 +885,6 @@ fn chol_solve_floor<const OWN: bool>(
     x.iter().all(|v| v.is_finite())
 }
 
-/// The ridged system solved about the features' means, where the raw one
-/// failed its pivot floor: `G` is the mean-form Gram over `[1, x]`, so its
-/// first row holds the means `m` and `G_xx − m m'` is the features'
-/// covariance; the slopes solve `(G_xx − m m' + pen I) β_s = c_x − m c_0`
-/// and the intercept is `c_0 − m'β_s`, the same minimiser of the same
-/// penalized loss, the intercept being unpenalized. The floor is then read
-/// against the covariance's largest diagonal, the features' spread, where
-/// the raw system's was their squared level: a feature constant at -1000
-/// left a pivot of the ridge alone, 1e-6, below 1e-12 of a diagonal of 1e6,
-/// and the model never fitted (docs/PLAN.md task 538, the property stream
-/// `test_expectile_collinear.py` pins). Reached only where the raw solve
-/// fails, so every stream it fitted keeps its bits. Its floor is read
-/// against each pivot's own diagonal ([`chol_solve_floor`]).
-fn centred_solve(g: &[f64], c: &[f64], k: usize, pen: f64) -> Option<Vec<f64>> {
-    let p = k.checked_sub(1).filter(|&p| p > 0)?;
-    let m: Vec<f64> = (0..p).map(|i| g[at(i + 1, 0)]).collect();
-    let mut a = vec![0.0; p * (p + 1) / 2];
-    for i in 0..p {
-        for t in 0..=i {
-            a[at(i, t)] = g[at(i + 1, t + 1)] - m[i] * m[t];
-        }
-        a[at(i, i)] += pen;
-    }
-    let b: Vec<f64> = (0..p).map(|i| c[i + 1] - m[i] * c[0]).collect();
-    let (mut l, mut x) = (Vec::new(), Vec::new());
-    if !chol_solve_floor::<true>(&a, &b, p, &mut l, &mut x) {
-        return None;
-    }
-    let intercept = c[0] - m.iter().zip(&x).map(|(mi, xi)| mi * xi).sum::<f64>();
-    let mut beta = Vec::with_capacity(k);
-    beta.push(intercept);
-    beta.extend_from_slice(&x);
-    beta.iter().all(|v| v.is_finite()).then_some(beta)
-}
-
 /// What an exact refit found: the fit, the passes it took, and whether it
 /// stopped by a rule rather than at the cap.
 #[derive(Debug, Clone, PartialEq)]
@@ -877,20 +905,52 @@ impl Fit {
         self.v.clear();
     }
 
-    /// The asymmetric loss and its penalty, `Σ v a(r) r² + r V |β_s|²`, at
-    /// `b`.
+    /// The asymmetric loss and its penalty, `Σ v a(r) r² + Σ_i P_i β_i²`,
+    /// at `b` ([`Fit::set_penalty`]).
     fn loss(&self, b: &[f64], p: usize, tau: f64) -> f64 {
         let mut f = 0.0;
         for i in 0..self.n() {
             let r = self.y[i] - dot(&self.z[i * p..(i + 1) * p], b);
             f += self.v[i] * side_weight(r, tau) * r * r;
         }
-        if self.ridge > 0.0 {
-            let slopes = &b[usize::from(self.icpt)..];
-            let v: f64 = self.v.iter().sum();
-            f += self.ridge * v * slopes.iter().map(|x| x * x).sum::<f64>();
+        f + self.pen.iter().zip(b).map(|(q, x)| q * x * x).sum::<f64>()
+    }
+
+    /// The penalty of the rows held, into `pen`, in sums form: `r V s_i` on
+    /// slope `i`, `V = Σ v` and `s_i` the feature's spread over the rows at
+    /// their weights `v` ([`penalty_scale`]) -- about its weighted mean
+    /// beside an intercept, its mean square without one -- so that `r` is
+    /// `r` pseudo-rows' share of the weight in every feature's own units; 0
+    /// on the intercept. Read at the raw weights, not at the sides', so the
+    /// refit's loss is one convex function whose minimiser the passes seek;
+    /// the one pass reads the spread at the sides' weights its sums hold
+    /// (`r (W/S) G_ii`), which differ from these by the asymmetry alone.
+    fn set_penalty(&mut self, p: usize) {
+        self.pen.clear();
+        self.pen.resize(p, 0.0);
+        if self.ridge <= 0.0 {
+            return;
         }
-        f
+        let n = self.n();
+        let v: f64 = self.v.iter().sum();
+        if !(v > 0.0 && v.is_finite()) {
+            return;
+        }
+        for q in usize::from(self.icpt)..p {
+            let mean = if self.icpt {
+                (0..n).map(|i| self.v[i] * self.z[i * p + q]).sum::<f64>() / v
+            } else {
+                0.0
+            };
+            let spread = (0..n)
+                .map(|i| {
+                    let d = self.z[i * p + q] - mean;
+                    self.v[i] * d * d
+                })
+                .sum::<f64>()
+                / v;
+            self.pen[q] = self.ridge * v * penalty_scale(spread);
+        }
     }
 
     /// The WLS fit at the sides `b` gives (`None` for least squares, every
@@ -920,11 +980,8 @@ impl Fit {
                 self.c[r] += cz * self.y[i];
             }
         }
-        if self.ridge > 0.0 {
-            let v: f64 = self.v.iter().sum();
-            for i in usize::from(self.icpt)..p {
-                self.g[at(i, i)] += self.ridge * v;
-            }
+        for i in 0..p {
+            self.g[at(i, i)] += self.pen[i];
         }
         let enough = if self.ridge > 0.0 { 1 } else { p };
         counted >= enough
@@ -995,11 +1052,8 @@ impl Fit {
                 b[t] += cd * r;
             }
         }
-        if self.ridge > 0.0 {
-            let v: f64 = self.v.iter().sum();
-            for t in 0..q {
-                a[at(t, t)] += self.ridge * v;
-            }
+        for t in 0..q {
+            a[at(t, t)] += self.pen[t + 1];
         }
         let (mut l, mut x) = (Vec::new(), Vec::new());
         if !chol_solve_floor::<true>(&a, &b, q, &mut l, &mut x) {
@@ -1014,6 +1068,7 @@ impl Fit {
     /// The exact expectile regression of the rows held, warm-started at
     /// `warm` (the module docs): `None` where the rows determine no fit.
     fn refit(&mut self, p: usize, tau: f64, warm: Option<&[f64]>) -> Option<Refitted> {
+        self.set_penalty(p);
         if tau == 0.5 {
             let mut b = std::mem::take(&mut self.b);
             let ok = self.wls(None, p, tau, &mut b);
@@ -1142,6 +1197,165 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
         s += x * y;
     }
     s
+}
+
+/// What an adaptive check reads of a fit: its largest leverage, its
+/// effective degrees of freedom (the leverages' sum), the rows above half
+/// the cut, and the Kish count of the weights the fit uses.
+struct Leverage {
+    h_max: f64,
+    edf: f64,
+    hi_count: usize,
+    n_kish: f64,
+}
+
+/// The leverages of the rows held at the fit `beta`, at the weights it
+/// uses, `c = v a` (each row's weight times its side's), under the fit's
+/// penalty: `h = c (1/S + d'(C + P)⁻¹d)` about the weighted means beside an
+/// intercept (`S = Σ c`, `d` the row's features less their means), `h = c
+/// x'(G + P)⁻¹x` without one. `n_kish = (Σ c)²/Σ c²`: at a tail level the
+/// rows on the heavy side weigh `τ/(1 − τ)` times the rest and are what
+/// the fit is made of, so the count of the raw weights would count the
+/// light side's rows as if they determined it. `None` where the system has
+/// no factor.
+fn leverage_check(fit: &Fit, beta: &[f64], p: usize, tau: f64) -> Option<Leverage> {
+    let n = fit.n();
+    let icpt = fit.icpt;
+    let cw: Vec<f64> = (0..n)
+        .map(|i| fit.v[i] * side_weight(fit.y[i] - dot(&fit.z[i * p..(i + 1) * p], beta), tau))
+        .collect();
+    let s: f64 = cw.iter().sum();
+    let s2: f64 = cw.iter().map(|c| c * c).sum();
+    if !(s > 0.0 && s.is_finite()) {
+        return None;
+    }
+    let off = usize::from(icpt);
+    let q = p - off;
+    let mut m = vec![0.0; q];
+    if icpt {
+        for (i, &c) in cw.iter().enumerate() {
+            let z = &fit.z[i * p + 1..(i + 1) * p];
+            for (mt, zt) in m.iter_mut().zip(z) {
+                *mt += c * zt;
+            }
+        }
+        m.iter_mut().for_each(|v| *v /= s);
+    }
+    let mut a = vec![0.0; q * (q + 1) / 2];
+    let mut d = vec![0.0; q];
+    for (i, &c) in cw.iter().enumerate() {
+        if c == 0.0 {
+            continue;
+        }
+        let z = &fit.z[i * p + off..(i + 1) * p];
+        for ((dt, zt), mt) in d.iter_mut().zip(z).zip(&m) {
+            *dt = zt - mt;
+        }
+        for t in 0..q {
+            let cd = c * d[t];
+            for (u, du) in d.iter().enumerate().take(t + 1) {
+                a[at(t, u)] += cd * du;
+            }
+        }
+    }
+    for t in 0..q {
+        a[at(t, t)] += fit.pen[t + off];
+    }
+    let mut l = Vec::new();
+    if q > 0 && !chol_factor_floor::<true>(&a, q, &mut l) {
+        return None;
+    }
+    let (mut h_max, mut edf, mut hi_count) = (0.0_f64, 0.0_f64, 0usize);
+    let mut u = vec![0.0; q];
+    for (i, &c) in cw.iter().enumerate() {
+        if c <= 0.0 {
+            continue;
+        }
+        let z = &fit.z[i * p + off..(i + 1) * p];
+        for t in 0..q {
+            let mut acc = z[t] - m[t];
+            for w in 0..t {
+                acc -= l[at(t, w)] * u[w];
+            }
+            u[t] = acc / l[at(t, t)];
+        }
+        let quad: f64 = u.iter().map(|t| t * t).sum();
+        let level = if icpt { 1.0 / s } else { 0.0 };
+        let h = (c * (level + quad)).min(1.0);
+        h_max = h_max.max(h);
+        edf += h;
+        if h > 0.5 * ADAPTIVE_H_CUT {
+            hi_count += 1;
+        }
+    }
+    Some(Leverage {
+        h_max,
+        edf,
+        hi_count,
+        n_kish: if s2 > 0.0 { s * s / s2 } else { 0.0 },
+    })
+}
+
+/// The one pass's sums rebuilt at the fit `beta`'s sides, in the model's
+/// mean form: `S = Σ c`, `c = v a`; beside an intercept the weighted means
+/// in `G`'s first column (`G[0]` is 1) and the target's in `c[0]`, the
+/// centred co-moments and cross-moments over `S` in the rest; without one
+/// `G = Σ c x x' / S` and `c = Σ c x y / S`.
+fn sums_at(fit: &Fit, beta: &[f64], p: usize, tau: f64) -> (f64, Vec<f64>, Vec<f64>) {
+    let n = fit.n();
+    let cw: Vec<f64> = (0..n)
+        .map(|i| fit.v[i] * side_weight(fit.y[i] - dot(&fit.z[i * p..(i + 1) * p], beta), tau))
+        .collect();
+    let s: f64 = cw.iter().sum();
+    let mut g = vec![0.0; p * (p + 1) / 2];
+    let mut c = vec![0.0; p];
+    if s.is_nan() || s <= 0.0 {
+        return (s, g, c);
+    }
+    if fit.icpt {
+        let mut m = vec![0.0; p];
+        let mut ybar = 0.0;
+        for (i, &w) in cw.iter().enumerate() {
+            let z = &fit.z[i * p..(i + 1) * p];
+            for (mt, zt) in m.iter_mut().zip(z) {
+                *mt += w * zt;
+            }
+            ybar += w * fit.y[i];
+        }
+        m.iter_mut().for_each(|v| *v /= s);
+        ybar /= s;
+        for (i, &w) in cw.iter().enumerate() {
+            let z = &fit.z[i * p..(i + 1) * p];
+            let e = fit.y[i] - ybar;
+            for t in 1..p {
+                let dt = w * (z[t] - m[t]);
+                for u in 1..=t {
+                    g[at(t, u)] += dt * (z[u] - m[u]);
+                }
+                c[t] += dt * e;
+            }
+        }
+        g.iter_mut().for_each(|v| *v /= s);
+        c.iter_mut().for_each(|v| *v /= s);
+        g[0] = 1.0;
+        for t in 1..p {
+            g[at(t, 0)] = m[t];
+        }
+        c[0] = ybar;
+    } else {
+        for (i, &w) in cw.iter().enumerate() {
+            let z = &fit.z[i * p..(i + 1) * p];
+            for t in 0..p {
+                for u in 0..=t {
+                    g[at(t, u)] += w * z[t] * z[u];
+                }
+                c[t] += w * z[t] * fit.y[i];
+            }
+        }
+        g.iter_mut().for_each(|v| *v /= s);
+        c.iter_mut().for_each(|v| *v /= s);
+    }
+    (s, g, c)
 }
 
 impl Expectile {
@@ -1480,7 +1694,12 @@ impl Expectile {
         }
     }
 
-    /// Target `j`'s one-pass update at the asymmetric weight `c = w a`.
+    /// Target `j`'s one-pass update at the asymmetric weight `c = w a`
+    /// (the module docs): with an intercept the means and the centred
+    /// moments by Welford's recursion, `d = x − m`, `e = y − ȳ`, `m' = m + f
+    /// d`, `ȳ' = ȳ + f e`, `C' = (1 − f)(C + f d d')`, `c' = (1 − f)(c + f d
+    /// e)`; without one the mean-form `G' = G + f (x x' − G)`, `c' = c + f
+    /// (x y − c)`.
     fn learn(&mut self, j: usize, y: f64, c: f64, lam: f64) {
         let k = self.cfg.k_total();
         let s = lam * self.s[j] + c;
@@ -1491,21 +1710,47 @@ impl Expectile {
         let f = c / s;
         let x = &self.work.x;
         let g = &mut self.gram[j];
-        for i in 0..k {
-            for (m, xm) in x.iter().enumerate().take(i + 1) {
-                let at_im = at(i, m);
-                g[at_im] += f * (x[i] * xm - g[at_im]);
+        let cr = &mut self.cross[j];
+        if self.cfg.fit_intercept {
+            // `g[at(i, 0)]` is feature `i`'s mean, `g[at(i, m)]` (`i, m ≥
+            // 1`) the centred co-moment, `cr[0]` the target's mean and
+            // `cr[i]` the centred cross-moment; `g[0]` is 1.
+            let e = y - cr[0];
+            for i in 1..k {
+                let di = x[i] - g[at(i, 0)];
+                for m in 1..=i {
+                    let dm = x[m] - g[at(m, 0)];
+                    let at_im = at(i, m);
+                    g[at_im] = (1.0 - f) * (g[at_im] + f * di * dm);
+                }
+                cr[i] = (1.0 - f) * (cr[i] + f * di * e);
             }
-        }
-        for (ci, xi) in self.cross[j].iter_mut().zip(x) {
-            *ci += f * (xi * y - *ci);
+            for (i, xi) in x.iter().enumerate().skip(1) {
+                let at_i0 = at(i, 0);
+                g[at_i0] += f * (xi - g[at_i0]);
+            }
+            g[0] = 1.0;
+            cr[0] += f * e;
+        } else {
+            for i in 0..k {
+                for (m, xm) in x.iter().enumerate().take(i + 1) {
+                    let at_im = at(i, m);
+                    g[at_im] += f * (x[i] * xm - g[at_im]);
+                }
+            }
+            for (ci, xi) in cr.iter_mut().zip(x) {
+                *ci += f * (xi * y - *ci);
+            }
         }
         self.rows[j] += 1;
         self.solve(j);
     }
 
-    /// `β = (G + r (W/S) D)⁻¹ c` for target `j`, `W` its rows' raw weight
-    /// and `D` the slopes' diagonal, from its first row under a ridge and
+    /// Target `j`'s fit from its sums, `β = (G + r (W/S) D)⁻¹ c`, `W` its
+    /// rows' raw weight and `D` the slopes' diagonal of their spreads: with
+    /// an intercept the slopes solve the centred system `(C + r (W/S)
+    /// diag(C)) β_s = c` and the intercept is `ȳ − m'β_s`; without one
+    /// `diag` reads the mean squares. From its first row under a ridge and
     /// once it has a row per coefficient without one; where the system is
     /// not positive definite -- a history forgotten to its last row -- the
     /// fit before stands.
@@ -1515,43 +1760,66 @@ impl Expectile {
         if ridge == 0.0 && self.rows[j] < k as u64 {
             return;
         }
-        let Work { l, d, a, .. } = &mut self.work;
-        a.clear();
-        a.extend_from_slice(&self.gram[j]);
-        if ridge > 0.0 && self.s[j] > 0.0 {
-            let pen = ridge * self.w_target[j] / self.s[j];
-            for i in usize::from(self.cfg.fit_intercept)..k {
-                a[at(i, i)] += pen;
+        let pen = if ridge > 0.0 && self.s[j] > 0.0 {
+            ridge * self.w_target[j] / self.s[j]
+        } else {
+            0.0
+        };
+        let (g, c) = (&self.gram[j], &self.cross[j]);
+        let Work { l, d, a, b, .. } = &mut self.work;
+        if self.cfg.fit_intercept {
+            let q = k - 1;
+            if q == 0 {
+                self.beta[j][0] = c[0];
+                self.fitted[j] = true;
+                return;
             }
-        }
-        if chol_solve(a, &self.cross[j], k, l, d) {
-            self.beta[j].copy_from_slice(d);
-            self.fitted[j] = true;
-        } else if ridge > 0.0
-            && self.cfg.fit_intercept
-            && self.s[j] > 0.0
-            && let Some(beta) = centred_solve(
-                &self.gram[j],
-                &self.cross[j],
-                k,
-                ridge * self.w_target[j] / self.s[j],
-            )
-        {
-            self.beta[j].copy_from_slice(&beta);
-            self.fitted[j] = true;
+            a.clear();
+            a.resize(q * (q + 1) / 2, 0.0);
+            for i in 0..q {
+                for m in 0..=i {
+                    a[at(i, m)] = g[at(i + 1, m + 1)];
+                }
+                a[at(i, i)] += pen * penalty_scale(g[at(i + 1, i + 1)]);
+            }
+            b.clear();
+            b.extend_from_slice(&c[1..]);
+            if chol_solve_floor::<true>(a, b, q, l, d) {
+                let level = c[0] - (0..q).map(|i| g[at(i + 1, 0)] * d[i]).sum::<f64>();
+                if level.is_finite() {
+                    let beta = &mut self.beta[j];
+                    beta[0] = level;
+                    beta[1..].copy_from_slice(d);
+                    self.fitted[j] = true;
+                }
+            }
+        } else {
+            a.clear();
+            a.extend_from_slice(g);
+            for i in 0..k {
+                a[at(i, i)] += pen * penalty_scale(g[at(i, i)]);
+            }
+            if chol_solve(a, c, k, l, d) {
+                self.beta[j].copy_from_slice(d);
+                self.fitted[j] = true;
+            }
         }
     }
 
     /// Target `j`'s first rows fitted exactly, and its sums rebuilt at the
     /// converged sides (the module docs). Under `adaptive_check`, checks
     /// leverage and Kish criteria before committing (always committing at
-    /// `adaptive_cap_rows` so `max_state_bytes` is never exceeded).
+    /// `adaptive_cap_rows` so `max_state_bytes` is never exceeded); a check
+    /// that does not commit installs its fit and sums all the same, so the
+    /// rows until the next check are the one pass's from it.
     fn run_refit(&mut self, j: usize, adaptive_check: bool) {
         let (nf, p) = (self.cfg.n_features, self.cfg.k_total());
         let tau = self.cfg.expectile;
         let icpt = self.cfg.fit_intercept;
         let cap_rows = self.cfg.adaptive_cap_rows();
         let at_cap = !adaptive_check || self.refit[j].learned >= cap_rows;
+        // Read before the check starts the count again.
+        let plateau_kept = self.refit[j].kept <= DECAY_PLATEAU_KEPT;
         let fit = &mut self.work.fit;
         fit.ridge = self.cfg.ridge;
         fit.icpt = icpt;
@@ -1567,161 +1835,35 @@ impl Expectile {
         let warm = self.fitted[j].then_some(self.beta[j].as_slice());
         let got = fit.refit(p, tau, warm);
         if adaptive_check && !at_cap {
-            let Some(got) = got.filter(|g| g.converged) else {
-                let r = &mut self.refit[j];
-                r.tried = r.learned;
-                return;
-            };
-            // Build sums-form Gram and compute row leverages from its factor.
-            let n = self.work.fit.n();
-            let mut g_sum = vec![0.0; p * (p + 1) / 2];
-            let mut c_sum = vec![0.0; p];
-            let (mut s_sum, mut v_sum, mut v2_sum) = (0.0_f64, 0.0_f64, 0.0_f64);
-            {
-                let fit = &self.work.fit;
-                for i in 0..n {
-                    let z = &fit.z[i * p..(i + 1) * p];
-                    let v = fit.v[i];
-                    v_sum += v;
-                    v2_sum += v * v;
-                    let a = v * side_weight(fit.y[i] - dot(z, &got.beta), tau);
-                    s_sum += a;
-                    for q in 0..p {
-                        for (t, zt) in z.iter().enumerate().take(q + 1) {
-                            g_sum[at(q, t)] += a * z[q] * zt;
-                        }
-                        c_sum[q] += a * z[q] * fit.y[i];
-                    }
-                }
-            }
-            let mut h_mat = g_sum.clone();
-            if self.cfg.ridge > 0.0 {
-                for q in usize::from(icpt)..p {
-                    h_mat[at(q, q)] += self.cfg.ridge * v_sum;
-                }
-            }
-            let mut l = Vec::new();
-            let mut u = vec![0.0; p];
-            let (mut h_max, mut edf, mut hi_count) = (0.0_f64, 0.0_f64, 0usize);
-            let leveraged = if chol_factor_floor::<false>(&h_mat, p, &mut l) {
-                let fit = &self.work.fit;
-                for i in 0..n {
-                    let z = &fit.z[i * p..(i + 1) * p];
-                    let c = fit.v[i] * side_weight(fit.y[i] - dot(z, &got.beta), tau);
-                    if c <= 0.0 {
-                        continue;
-                    }
-                    for q in 0..p {
-                        let mut s = z[q];
-                        for t in 0..q {
-                            s -= l[at(q, t)] * u[t];
-                        }
-                        u[q] = s / l[at(q, q)];
-                    }
-                    let quad: f64 = u.iter().map(|t| t * t).sum();
-                    let h = (c * quad).min(1.0);
-                    if h > h_max {
-                        h_max = h;
-                    }
-                    edf += h;
-                    if h > 0.5 * ADAPTIVE_H_CUT {
-                        hi_count += 1;
-                    }
-                }
-                true
-            } else if icpt && p > 1 && s_sum > 0.0 {
-                // Centred leverage fallback matching `centred_wls`.
-                let q = p - 1;
-                let m: Vec<f64> = (0..q).map(|i| g_sum[at(i + 1, 0)] / s_sum).collect();
-                let mut a_c = vec![0.0; q * (q + 1) / 2];
-                let fit = &self.work.fit;
-                let mut d_c = vec![0.0; q];
-                for i in 0..n {
-                    let z = &fit.z[i * p..(i + 1) * p];
-                    let c = fit.v[i] * side_weight(fit.y[i] - dot(z, &got.beta), tau);
-                    if c <= 0.0 {
-                        continue;
-                    }
-                    for t in 0..q {
-                        d_c[t] = z[t + 1] - m[t];
-                    }
-                    for t in 0..q {
-                        let cd = c * d_c[t];
-                        for (uu, du) in d_c.iter().enumerate().take(t + 1) {
-                            a_c[at(t, uu)] += cd * du;
-                        }
-                    }
-                }
-                if self.cfg.ridge > 0.0 {
-                    for t in 0..q {
-                        a_c[at(t, t)] += self.cfg.ridge * v_sum;
-                    }
-                }
-                if chol_factor_floor::<true>(&a_c, q, &mut l) {
-                    u.resize(q, 0.0);
-                    for i in 0..n {
-                        let z = &fit.z[i * p..(i + 1) * p];
-                        let c = fit.v[i] * side_weight(fit.y[i] - dot(z, &got.beta), tau);
-                        if c <= 0.0 {
-                            continue;
-                        }
-                        for t in 0..q {
-                            let mut s = z[t + 1] - m[t];
-                            for uu in 0..t {
-                                s -= l[at(t, uu)] * u[uu];
-                            }
-                            u[t] = s / l[at(t, t)];
-                        }
-                        let quad: f64 = u.iter().map(|t| t * t).sum();
-                        let h = (c * (1.0 / s_sum + quad)).min(1.0);
-                        if h > h_max {
-                            h_max = h;
-                        }
-                        edf += h;
-                        if h > 0.5 * ADAPTIVE_H_CUT {
-                            hi_count += 1;
-                        }
-                    }
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-            if !leveraged {
-                let r = &mut self.refit[j];
-                r.tried = r.learned;
-                return;
-            }
-            let n_kish = if v2_sum > 0.0 {
-                (v_sum * v_sum) / v2_sum
-            } else {
-                0.0
-            };
             let r = &mut self.refit[j];
-            let primary = h_max <= ADAPTIVE_H_CUT && n_kish >= (1.0 / ADAPTIVE_H_CUT) * edf;
-            let bulk_settled = 20 * hi_count <= n && n_kish >= (1.0 / ADAPTIVE_H_CUT) * edf;
-            let decay_plateau =
-                r.tried > 0 && r.prev_n_kish > 0.0 && n_kish <= DECAY_PLATEAU_RATIO * r.prev_n_kish;
-            if !(primary || bulk_settled || decay_plateau) {
-                r.tried = r.learned;
-                r.prev_n_kish = n_kish;
+            let had_check = r.tried > 0;
+            r.tried = r.learned;
+            r.kept = 1.0;
+            let Some(got) = got.filter(|g| g.converged) else {
                 return;
-            }
-            // Commit using the sums already built above and free the buffer.
-            r.rows = Vec::new();
-            r.done = true;
-            r.passes = got.passes;
-            if s_sum > 0.0 {
-                g_sum.iter_mut().for_each(|v| *v /= s_sum);
-                c_sum.iter_mut().for_each(|v| *v /= s_sum);
-            }
+            };
+            let fit = &self.work.fit;
+            let Some(check) = leverage_check(fit, &got.beta, p, tau) else {
+                return;
+            };
+            let primary =
+                check.h_max <= ADAPTIVE_H_CUT && check.n_kish >= (1.0 / ADAPTIVE_H_CUT) * check.edf;
+            let bulk_settled = 20 * check.hi_count <= fit.n()
+                && check.n_kish >= (1.0 / ADAPTIVE_H_CUT) * check.edf;
+            let decay_plateau = had_check && plateau_kept;
+            let (s_sum, g, c) = sums_at(fit, &got.beta, p, tau);
+            // The check's fit and sums, whether or not it commits.
             self.s[j] = s_sum;
-            self.gram[j] = g_sum;
-            self.cross[j] = c_sum;
+            self.gram[j] = g;
+            self.cross[j] = c;
             self.beta[j] = got.beta;
             self.fitted[j] = true;
+            if primary || bulk_settled || decay_plateau {
+                let r = &mut self.refit[j];
+                r.rows = Vec::new();
+                r.done = true;
+                r.passes = got.passes;
+            }
             return;
         }
         self.refit[j].rows = Vec::new();
@@ -1736,28 +1878,10 @@ impl Expectile {
         if !got.converged {
             self.solve_failures += 1;
         }
-        // The sums rebuilt at the converged sides, in sums form, then as
-        // means.
-        let (mut s, g, c) = (0.0, &mut self.gram[j], &mut self.cross[j]);
-        g.fill(0.0);
-        c.fill(0.0);
-        let fit = &self.work.fit;
-        for i in 0..fit.n() {
-            let z = &fit.z[i * p..(i + 1) * p];
-            let a = fit.v[i] * side_weight(fit.y[i] - dot(z, &got.beta), tau);
-            s += a;
-            for q in 0..p {
-                for (t, zt) in z.iter().enumerate().take(q + 1) {
-                    g[at(q, t)] += a * z[q] * zt;
-                }
-                c[q] += a * z[q] * fit.y[i];
-            }
-        }
-        if s > 0.0 {
-            g.iter_mut().for_each(|v| *v /= s);
-            c.iter_mut().for_each(|v| *v /= s);
-        }
-        self.s[j] = s;
+        let (s_sum, g, c) = sums_at(&self.work.fit, &got.beta, p, tau);
+        self.s[j] = s_sum;
+        self.gram[j] = g;
+        self.cross[j] = c;
         self.beta[j] = got.beta;
         self.fitted[j] = true;
     }
@@ -1958,6 +2082,7 @@ impl Expectile {
         // The targets' weights first: a solve reads its rows' weight `W`
         // with this row's in it, as `S` has it.
         crate::model::age_target_weights(&mut self.w_target, |j| y[j].is_some(), lam, weight);
+        let adaptive = self.cfg.adaptive_refit;
         for (j, &yj) in y.iter().enumerate().take(m) {
             let Some(t) = yj else {
                 // The sums age with the clock, whether or not the row
@@ -1966,6 +2091,9 @@ impl Expectile {
                 if let Some(r) = self.refit.get_mut(j).filter(|r| !r.done) {
                     for row in r.rows.chunks_exact_mut(nf + 2) {
                         row[nf + 1] *= lam;
+                    }
+                    if adaptive {
+                        r.kept *= lam;
                     }
                 }
                 continue;
@@ -1980,6 +2108,9 @@ impl Expectile {
             if let Some(r) = self.refit.get_mut(j).filter(|r| !r.done) {
                 for row in r.rows.chunks_exact_mut(nf + 2) {
                     row[nf + 1] *= lam;
+                }
+                if adaptive {
+                    r.kept *= lam;
                 }
                 r.rows.extend_from_slice(x);
                 r.rows.push(t);

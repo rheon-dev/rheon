@@ -650,6 +650,14 @@ fn glm() {
     };
     let r = probe_with(Glm::new(c).unwrap(), 2, Some(&Glm::n_eff));
     check(&r, "glm", 2, 1);
+    // The default every bank spec gets: the adaptive refit.
+    let c = GlmCfg {
+        refit_rows: 0,
+        adaptive_refit: true,
+        ..glm_cfg()
+    };
+    let r = probe_with(Glm::new(c).unwrap(), 2, Some(&Glm::n_eff));
+    check(&r, "glm", 2, 1);
 }
 
 #[test]
@@ -712,6 +720,14 @@ fn expectile() {
     let c = ExpectileCfg {
         refit_rows: 0,
         expectile: 0.1,
+        ..expectile_cfg()
+    };
+    let r = probe_with(Expectile::new(c).unwrap(), 2, Some(&Expectile::n_eff));
+    check(&r, "expectile", 2, 1);
+    // The default every bank spec gets: the adaptive refit.
+    let c = ExpectileCfg {
+        refit_rows: 0,
+        adaptive_refit: true,
         ..expectile_cfg()
     };
     let r = probe_with(Expectile::new(c).unwrap(), 2, Some(&Expectile::n_eff));

@@ -131,10 +131,11 @@ pub fn hawkes_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::H
     Ok(cfg)
 }
 
-/// An `expectile` spec's [`rheon_core::ExpectileCfg`] at `decay`: the
-/// refit's default from the features, the targets and the state's cap
-/// ([`rheon_core::default_expectile_refit_rows`]); every parameter check is
-/// the model's, the state's bytes against `max_state_bytes` among them.
+/// An `expectile` spec's [`rheon_core::ExpectileCfg`] at `decay`: with no
+/// refit given, the adaptive refit where the state's cap holds room for it
+/// and the level is not 1/2 ([`rheon_core::default_expectile_adaptive_refit`]);
+/// every parameter check is the model's, the state's bytes against
+/// `max_state_bytes` among them.
 pub fn expectile_cfg(
     spec: &Spec,
     decay: rheon_core::Decay,
@@ -172,6 +173,7 @@ pub fn expectile_cfg(
             spec.fit_intercept,
             windowed,
             cap,
+            *expectile,
         );
     let cfg = rheon_core::ExpectileCfg {
         n_features: spec.k(),
@@ -1400,7 +1402,13 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
     no.finish()?;
     let extras = rheon_core::HmmCfgExtras {
         smooth_lag: smooth_lag.map(|l| usize::try_from(l).unwrap_or(usize::MAX)),
-        max_state_bytes: spec.model_max_state_bytes(*max_state_bytes),
+        // The smoother's cap alone: a spec's own cap reaches it only where
+        // there is a smoother, and a model's is refused without one.
+        max_state_bytes: if smooth_lag.is_some() {
+            spec.model_max_state_bytes(*max_state_bytes)
+        } else {
+            *max_state_bytes
+        },
         params: params.clone(),
         means_weight: *means_weight,
         covariance_prior: covariance_prior.as_ref().map(FloatOrList::to_vec),
@@ -2117,9 +2125,10 @@ pub const GLM_FAMILIES: [&str; 4] = ["poisson", "gamma", "binomial", "tweedie"];
 pub const GLM_LINKS: [&str; 4] = ["log", "logit", "inverse", "power"];
 
 /// A `glm` spec's configuration, its decay `Lam(1)` for the caller to set:
-/// the family and link read from their words, the refit's default from the
-/// features ([`rheon_core::default_glm_refit_rows`]) and the cap's from the
-/// refit ([`rheon_core::default_glm_max_step`]).
+/// the family and link read from their words, with no refit given the
+/// adaptive refit where the cap holds room for it
+/// ([`rheon_core::default_glm_adaptive_refit`]), and the step cap's default
+/// from the refit ([`rheon_core::default_glm_max_step`]).
 pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
     use rheon_core::{GlmFamily, GlmLink};
     let ModelKind::Glm {

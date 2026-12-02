@@ -294,4 +294,113 @@ mod tests {
         assert!(!shaped(-1.0, 1.0));
         assert!(!shaped(1.0, -1.0));
     }
+
+    /// Review 584 (M10-12): **the weighted, decayed Cook's distance and
+    /// DFBETAS are their definitions.** A weighted least-squares stream at
+    /// unequal weights of mean 1.6 under a decay of 0.97, its Gram and fit
+    /// kept longhand: each row's `RSS' = λ RSS + w e²/(1 + h)` is the spread
+    /// the accumulator holds; Cook's distance is `Δβ' G' Δβ / (k s²)`, `Δβ`
+    /// the row's move of the fit by the oracle's two solves (before and
+    /// after the row) and `s²` the spread with the row; each DFBETAS is
+    /// `Δβ_j / (s₍ᵢ₎ √[G'⁻¹]_jj)`, the downdated inverse's diagonal by the
+    /// oracle's inverse. A factor of the row's weight or of `1 + h` in
+    /// either would miss by its size; the Python test held signs alone.
+    #[test]
+    fn cooks_distance_and_dfbetas_are_their_definitions_under_weights_and_decay() {
+        let k = 3;
+        let lam = 0.97;
+        let mut s = 11u64;
+        let mut u = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        };
+        let mut g = vec![0.0; k * k];
+        let mut b = vec![0.0; k];
+        let mut xy = vec![0.0; k];
+        let mut acc = Influence::default();
+        let (mut rss_w, mut rss_q) = (0.0, 0.0);
+        let mut checked = 0;
+        for i in 0..200 {
+            let x = [1.0, u() * 2.0 - 1.0, u() * 3.0];
+            let y = 0.5 + x[1] - 0.3 * x[2] + (u() - 0.5);
+            let w = 0.6 + 2.0 * u();
+            let gd: Vec<f64> = g.iter().map(|v| lam * v).collect();
+            let solvable = i >= 6;
+            if solvable {
+                let e = y - (0..k).map(|j| x[j] * b[j]).sum::<f64>();
+                let gdx = crate::oracle::solve(&gd, &x);
+                let h_unit: f64 = (0..k).map(|j| x[j] * gdx[j]).sum();
+                // The fit with the row, by the oracle on the full sums.
+                let mut g_new = gd.clone();
+                for a in 0..k {
+                    for c in 0..k {
+                        g_new[a * k + c] += w * x[a] * x[c];
+                    }
+                }
+                let xy_new: Vec<f64> = (0..k).map(|a| lam * xy[a] + w * x[a] * y).collect();
+                let b_new = crate::oracle::solve(&g_new, &xy_new);
+                let db: Vec<f64> = (0..k).map(|a| b_new[a] - b[a]).collect();
+                let quad: f64 = (0..k)
+                    .map(|a| db[a] * (0..k).map(|c| g_new[a * k + c] * db[c]).sum::<f64>())
+                    .sum();
+                let h = w * h_unit;
+                let v2 = w * e * e / (1.0 + h);
+                let s2_full = (lam * rss_q + v2) / (lam * rss_w + w);
+                let got = acc.cooks_distance(e, h_unit, w, lam, k);
+                if rss_w > 0.0 {
+                    let want = quad / (k as f64 * s2_full);
+                    let d = got.unwrap();
+                    assert!(
+                        (d - want).abs() <= 1e-9 * want.max(1e-12),
+                        "row {i}: {d} vs {want}"
+                    );
+                    let mut dfb = vec![0.0; k];
+                    let diag: Vec<f64> = (0..k)
+                        .map(|a| {
+                            let mut unit = vec![0.0; k];
+                            unit[a] = 1.0;
+                            crate::oracle::solve(&gd, &unit)[a]
+                        })
+                        .collect();
+                    assert!(acc.dfbetas_into(e, h_unit, w, &gdx, &diag, &mut dfb));
+                    let s_ext = (rss_q / rss_w).sqrt();
+                    for a in 0..k {
+                        let mut unit = vec![0.0; k];
+                        unit[a] = 1.0;
+                        let post = crate::oracle::solve(&g_new, &unit)[a];
+                        let want = db[a] / (s_ext * post.sqrt());
+                        assert!(
+                            (dfb[a] - want).abs() <= 1e-8 * want.abs().max(1e-12),
+                            "row {i} coef {a}: {} vs {want}",
+                            dfb[a]
+                        );
+                    }
+                    checked += 1;
+                }
+                acc.update_weighted(e, h_unit, lam, w);
+                rss_w = lam * rss_w + w;
+                rss_q = lam * rss_q + v2;
+                assert!(
+                    (acc.q - rss_q).abs() <= 1e-12 * rss_q,
+                    "row {i}: the spread"
+                );
+                b = b_new;
+                xy = xy_new;
+                g = g_new;
+            } else {
+                for a in 0..k {
+                    xy[a] = lam * xy[a] + w * x[a] * y;
+                    for c in 0..k {
+                        g[a * k + c] = lam * g[a * k + c] + w * x[a] * x[c];
+                    }
+                }
+                if i == 5 {
+                    b = crate::oracle::solve(&g, &xy);
+                }
+            }
+        }
+        assert!(checked > 150, "{checked}");
+    }
 }

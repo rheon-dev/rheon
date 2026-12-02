@@ -245,15 +245,19 @@ def test_a_wide_window_grid(tau):
 
 
 def penalized(X: np.ndarray, y: np.ndarray, v: np.ndarray, tau: float, ridge: float) -> np.ndarray:
-    """The exact minimiser of ``Σ v a(r) r² + ridge V |slopes|²``, ``a(r)``
-    ``tau`` above the fit and ``1 - tau`` below, ``V = Σ v``, the intercept
-    (the first column) unpenalized: the definition written here, scipy's
-    trust-region Newton computing it from statsmodels' unpenalized fit."""
+    """The exact minimiser of ``Σ v a(r) r² + ridge V Σ s_i β_i²``, ``a(r)``
+    ``tau`` above the fit and ``1 - tau`` below, ``V = Σ v``, ``s_i`` each
+    feature's spread about its mean at the weights ``v`` (1 where it has
+    none), the intercept (the first column) unpenalized: the definition
+    written here, scipy's trust-region Newton computing it from statsmodels'
+    unpenalized fit."""
     from scipy.optimize import minimize
 
-    d = np.ones(X.shape[1])
-    d[0] = 0.0
     big_v = v.sum()
+    mean = (v[:, None] * X).sum(axis=0) / big_v
+    spread = (v[:, None] * (X - mean) ** 2).sum(axis=0) / big_v
+    d = np.where(spread > 0, spread, 1.0)
+    d[0] = 0.0
 
     def f(b: np.ndarray) -> tuple[float, np.ndarray]:
         r = y - X @ b
@@ -275,7 +279,8 @@ def penalized(X: np.ndarray, y: np.ndarray, v: np.ndarray, tau: float, ridge: fl
 def test_a_ridged_window_is_the_penalized_minimiser_of_its_rows(tau, ridge):
     """A window's fit at ``ridge`` (the default ``1e-6`` among them) is the
     penalized expectile regression of the rows it holds, at their weights:
-    the slopes shrunk by ``ridge`` times the window's weight, the intercept
+    the slopes shrunk by ``ridge`` times the window's weight times each
+    feature's spread, the intercept
     not at all (the targets sit about 25, far from 0, where a penalized
     intercept would move every prediction)."""
     k, n, w = 3, 200, 50

@@ -756,21 +756,32 @@ back, at Bartlett weights that keep the estimate positive.
 | field | standard error | robust to |
 |---|---|---|
 | `se_coef` (`emit_se_coef`) | `sigma · sqrt(diag(M))`, `M` the inverse Gram over `n_kish`; `kalman`'s posterior | nothing: it assumes independent residuals of one spread |
-| `se_coef_hc0` (`emit_robust_se`) | White's (1980) sandwich `B⁻¹ M B⁻¹`, `B` the weighted Gram of `(1, x)` | a spread that moves with the features |
-| `se_coef_hc1`, `se_coef_hc2`, `se_coef_hc3` (`emit_robust_se`, `robust_se_types`) | row-time leverage-adjusted HC0–HC3 variants (`hc0` uses `(e / (1 + g))²`, `hc1` scales `hc0` by `n / (n − p)` with Kish `n`, `hc2` uses `e² / (1 + g)`, `hc3` uses `e²`, where `g = w z' B_prev⁻¹ z` is the pre-fold leverage) | heteroskedasticity and finite-sample leverage distortion |
+| `se_coef_hc0` (`emit_robust_se`) | the sandwich `B⁻¹ M B⁻¹`, `B` the weighted Gram of `(1, x)`, `M` from the raw out-of-sample residual `e²`, which is `e_in / (1 − h)`: White's (1980) sandwich at the meat the taxonomy calls HC3 | a spread that moves with the features |
+| `se_coef_hc2` (`robust_se_types` holding `"hc2"`) | the same sandwich with each residual over the row's own `error_inflation`, `M = Σ w² (e / ε)² z z'` | the same, without the estimation error `e` carries |
 | `se_coef_hac` (`emit_robust_se`) | the primary sandwich with Newey and West's lag products to `robust_se_lags`, weighted `1 − l / (L + 1)` | heteroskedasticity and residuals correlated up to `L` rows apart |
 
 All sit on `coef`'s rows, laid out like `coef`, the intercept first.
-Without `robust_se_types`, `emit_robust_se=True` emits `se_coef_hc0` using
-the raw out-of-sample residual `e²` (matching `robust_se_types=["hc3"]`),
-plus `se_coef_hac` when `robust_se_lags` or the horizon gives a lag.
-When `robust_se_types` is set to a non-empty list from `"hc0"`, `"hc1"`,
-`"hc2"`, `"hc3"`, the bank emits only the requested `se_coef_hc*` columns
-using the row-time leverage adjustments above (`se_coef_hac`, when lags are
-present, stays on the primary meat). Each variant and lag keeps `(k + 1)²`
-sums per slot. Setting `robust_se_types` or `max_state_bytes` therefore
-enforces `max_state_bytes` (256 KB per group by default, ceiling 64 MiB):
-a spec past the cap is refused at build time, and one past half raises a
+`se_coef_hc0` is one quantity on every spec, 2.0.0's column, whether
+`robust_se_types` is left out or names it. `se_coef_hac` is written when
+`robust_se_lags` or the horizon gives a lag. The raw residual `e` carries
+its row's estimation error, `ε² = 1 + h` times the noise under the fit as
+it is (its decay, ridge, window and solve cadence), so `hc0` errs large;
+`hc2` divides it out. On an every-row unpenalized fit at a half-life of 20
+rows, over 2,000 streams, the variance from `hc2` was 0.97 to 1.01 of the
+coefficients' true variance and from `hc0` 1.07 to 1.09. The in-sample
+members HC0 to HC2 divide by the leverage of the every-row unpenalized fit
+at the sandwich's own memory. That is the residual's variance only where a
+row's weight is the inverse of its noise variance, which decay weights are
+not: they read 0.77 to 0.92 of it. So `robust_se_types` offers `"hc0"` and
+`"hc2"` alone. `huber` (the Huber norm) writes its
+M-estimator's sandwich in `se_coef_hc0`: the scores `clamp(e, ±c)` over
+the bread `Σ w 1{|e| ≤ c} z z'`, `c` the cut each row was scored at.
+Beside `constraints` the sandwich is refused: it is the unconstrained
+fit's, where `se_coef` is the constrained fit's. Each member and lag keeps
+`(k + 1)²` sums per slot. Setting `robust_se_types` or `max_state_bytes`
+therefore enforces `max_state_bytes` (256 KB per group by default, ceiling
+64 MiB): a spec past the cap is refused at build time, and one past half
+raises a
 `ReadinessWarning`. `e` is the row's out-of-sample
 residual, so the sandwich carries the estimation error that a sandwich over
 in-sample residuals leaves out, and it tends to read above statsmodels'
@@ -1022,9 +1033,16 @@ rows past the cutoff.
 `kalman`:**
 
 - **`emit_cooks_distance`** writes `cooks_distance_<t>`: online Cook's (1977)
-  distance `(v² / (p · s²)) · (h / (1 + h))` with `p` parameters, adding zero
-  bytes to state. Run once with no ridge, it matches statsmodels'
-  `OLSInfluence.cooks_distance` at the last row of the prefix.
+  distance `w e² h / ((1 + h) · p · s²)`. Here `e` is the row's
+  out-of-sample residual, `h` its leverage and `p` the fit's free
+  parameters (each equality constraint fixes one). In the recursive
+  residual `v = e / sqrt(1 + h)` it is `v² h / (p s²)`. `s²` is `Σ ω v² / Σ ω`, the spread of a
+  unit-weight row under the importance weights (statsmodels' WLS divides
+  the same sum by `n − k`, which differs by the mean weight and, under
+  decay, by the weight over the row count). It adds two numbers a slot to
+  the state (16 bytes). A row of weight 0 is scored as a unit-weight
+  candidate: predicted and not learned. Run once with no ridge, it matches
+  statsmodels' `OLSInfluence.cooks_distance` at the last row of the prefix.
 - **`emit_dfbetas`** writes `dfbetas` as a `List(Float64)` laid out like `coef`
   (unnested as `dfbetas_<t>_<term>`): each coefficient's standardized shift
   from the row, in the caller's original units even under `standardize=True`.

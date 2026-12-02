@@ -1,23 +1,33 @@
-//! Fixed-lag smoothing for [`super::Hmm`]: the half-size single-ring advance
-//! form holding `L` scaled emission-likelihood vectors, one lagged filtered
-//! state `alpha_{t-L-1}`, and the `L` clock labels of the buffered rows.
+//! Fixed-lag smoothing for [`super::Hmm`]: a ring of the last `L` learned
+//! rows, each with its scaled emission likelihoods `f_s`, the filter's own
+//! posterior after it `α_s`, and, under `tvtp`, the transition matrix it
+//! read `Π_s`, beside their clock labels.
 //!
-//! On row `t` (once `L` seeded learned rows are held in the ring), using the
-//! pre-row transition matrix `Π` and current scaled likelihood vector `f_t`:
+//! On row `t`, once `L` seeded learned rows are held in the ring, with `Π_t`
+//! the matrix the row reads and `f_t` its scaled likelihoods:
 //!
 //! ```text
-//! α_{t-L}  ∝ (α_{t-L-1} · Π) ⊙ f_{t-L}
-//! β_t      = 1
-//! β_{s-1}  ∝ Π · (f_s ⊙ β_s),   s = t, t-1, …, t-L+1
+//! α_{t-L}   the filter's posterior after row t-L, as it computed it
+//! β_t       = 1
+//! β_{s-1}   ∝ Π_s · (f_s ⊙ β_s),   s = t, t-1, …, t-L+1
 //! γ_{t-L|t} ∝ α_{t-L} ⊙ β_{t-L}
 //! ```
 //!
-//! At fixed parameters (`params = ""` / `learn = false`) this agrees with full
-//! batch forward-backward (`hmmlearn.predict_proba(X[:t+1])[t-L]`) to double
-//! round-off while keeping `8 K (L + 2) + 16 L` bytes per group. Under
-//! learning it runs the same online pass with the current `Π`. Zero-weight
-//! rows leave the ring untouched; `clear_lags` clears the ring and anchors
-//! `alpha_old` at the current filtered state.
+//! Each backward step reads the matrix its own row had. Under `tvtp` that
+//! is the row's `Π(z_s)`, kept in the ring: the matrix is the model there,
+//! and the current row's read for every step was off by up to the whole
+//! probability (review 584, M2-1). With counts the matrix every step reads
+//! is the current one, which is the learned estimate of a parameter that
+//! drifts. The forward anchor is the posterior the filter itself computed,
+//! in logs, so it carries every row's evidence; re-deriving it from scaled
+//! likelihoods underflowed to 0 where the filter's logs did not, and a
+//! failed step kept a stale anchor (M2-8).
+//!
+//! At fixed parameters (`params = ""` / `learn = false`) this agrees with
+//! batch forward-backward (`hmmlearn.predict_proba(X[:t+1])[t-L]`, each row
+//! with its own matrix under `tvtp`) to double round-off, holding
+//! [`HmmSmoother::bytes`] a group. Zero-weight rows leave the ring
+//! untouched; `clear_lags` clears it.
 
 use std::collections::VecDeque;
 
@@ -29,11 +39,16 @@ use crate::ClockValue;
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct HmmSmoother {
     lag: usize,
-    /// Filtered state distribution immediately before `fring[0]`.
-    alpha_old: Vec<f64>,
     /// Scaled emission likelihoods `exp(ln f_s - max ln f_s)` of the last
     /// `<= lag` seeded learned rows, oldest first.
     fring: VecDeque<Vec<f64>>,
+    /// The filter's posterior after each row of `fring`.
+    posts: VecDeque<Vec<f64>>,
+    /// Under `tvtp`, the transition matrix each row of `fring` read, `K*K`
+    /// row-major; empty otherwise.
+    pis: VecDeque<Vec<f64>>,
+    /// Whether the ring keeps each row's matrix (`tvtp`).
+    tvtp: bool,
     /// Clock labels of the rows in `fring`, oldest first.
     labels: VecDeque<Option<ClockValue>>,
     /// Clock label handed for the next stepped row (`OnlineModel::label_next`).
@@ -52,8 +67,10 @@ pub(super) struct HmmSmoother {
 impl PartialEq for HmmSmoother {
     fn eq(&self, other: &Self) -> bool {
         self.lag == other.lag
-            && self.alpha_old == other.alpha_old
             && self.fring == other.fring
+            && self.posts == other.posts
+            && self.pis == other.pis
+            && self.tvtp == other.tvtp
             && self.labels == other.labels
             && self.next_label == other.next_label
             && self.row_index == other.row_index
@@ -64,8 +81,10 @@ impl std::fmt::Debug for HmmSmoother {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HmmSmoother")
             .field("lag", &self.lag)
-            .field("alpha_old", &self.alpha_old)
             .field("fring", &self.fring)
+            .field("posts", &self.posts)
+            .field("pis", &self.pis)
+            .field("tvtp", &self.tvtp)
             .field("labels", &self.labels)
             .field("next_label", &self.next_label)
             .field("row_index", &self.row_index)
@@ -75,21 +94,30 @@ impl std::fmt::Debug for HmmSmoother {
 
 impl HmmSmoother {
     /// Bytes held by one group's smoother for `k` states and lag `lag`:
-    /// `8 * k * (lag + 2)` for the ring + lagged vector + working vector,
-    /// plus `16 * lag` for the clock labels.
-    pub(crate) fn bytes(k: usize, lag: usize) -> u64 {
+    /// `8·k·(2·lag + 2)` for the likelihoods and posteriors in the ring and
+    /// the backward pass's two vectors, `16·lag` for the clock labels, and
+    /// under `tvtp` `8·k²·lag` for each row's matrix.
+    pub(crate) fn bytes(k: usize, lag: usize, tvtp: bool) -> u64 {
+        let (k, lag) = (k as u64, lag as u64);
         let state = 8u64
-            .saturating_mul(k as u64)
-            .saturating_mul((lag as u64).saturating_add(2));
-        let stamps = 16u64.saturating_mul(lag as u64);
-        state.saturating_add(stamps)
+            .saturating_mul(k)
+            .saturating_mul(lag.saturating_mul(2).saturating_add(2));
+        let stamps = 16u64.saturating_mul(lag);
+        let pis = if tvtp {
+            8u64.saturating_mul(k.saturating_mul(k)).saturating_mul(lag)
+        } else {
+            0
+        };
+        state.saturating_add(stamps).saturating_add(pis)
     }
 
-    pub(super) fn new(k: usize, lag: usize) -> Self {
+    pub(super) fn new(lag: usize, tvtp: bool) -> Self {
         Self {
             lag,
-            alpha_old: vec![1.0 / k as f64; k],
             fring: VecDeque::with_capacity(lag),
+            posts: VecDeque::with_capacity(lag),
+            pis: VecDeque::new(),
+            tvtp,
             labels: VecDeque::with_capacity(lag),
             next_label: None,
             row_index: 0,
@@ -106,17 +134,12 @@ impl HmmSmoother {
     /// Returns `true` when the ring is full (`len == lag`) and the smoothed
     /// posterior is finite; writes `NaN` and returns `false` otherwise.
     pub(super) fn read(&self, pi: &[f64], f_cur: &[f64], out: &mut [f64]) -> bool {
-        let k = self.alpha_old.len();
-        debug_assert_eq!(out.len(), k);
+        let k = out.len();
         if self.fring.len() < self.lag {
             out.fill(f64::NAN);
             return false;
         }
-        let mut alpha = vec![0.0; k];
-        if !Self::advance_alpha(&self.alpha_old, pi, &self.fring[0], &mut alpha) {
-            out.fill(f64::NAN);
-            return false;
-        }
+        let alpha = &self.posts[0];
         let mut beta = vec![1.0; k];
         let mut next = vec![0.0; k];
         if !Self::backward_step(pi, f_cur, &beta, &mut next) {
@@ -124,8 +147,9 @@ impl HmmSmoother {
             return false;
         }
         std::mem::swap(&mut beta, &mut next);
-        for f_s in self.fring.iter().skip(1).rev() {
-            if !Self::backward_step(pi, f_s, &beta, &mut next) {
+        for s in (1..self.fring.len()).rev() {
+            let pi_s = if self.tvtp { &self.pis[s][..] } else { pi };
+            if !Self::backward_step(pi_s, &self.fring[s], &beta, &mut next) {
                 out.fill(f64::NAN);
                 return false;
             }
@@ -147,21 +171,20 @@ impl HmmSmoother {
         true
     }
 
-    /// Fold a learned, seeded row into the ring and record whether this row
-    /// emitted a smoothed posterior (and for which clock label).
-    pub(super) fn advance(&mut self, pi: &[f64], f_cur: &[f64], emitted_ok: bool) {
-        let k = self.alpha_old.len();
+    /// Fold a learned, seeded row into the ring: its matrix `pi`, scaled
+    /// likelihoods `f_cur` and the filter's posterior after it `post`; and
+    /// record whether this row emitted a smoothed posterior, `emitted_ok`
+    /// (its read gave one), and for which clock label.
+    pub(super) fn advance(&mut self, pi: &[f64], f_cur: &[f64], post: &[f64], emitted_ok: bool) {
         let lbl = self
             .next_label
             .take()
             .unwrap_or(ClockValue::F64(self.row_index as f64));
         self.row_index += 1;
         if self.fring.len() == self.lag {
-            let mut next_alpha = vec![0.0; k];
-            if Self::advance_alpha(&self.alpha_old, pi, &self.fring[0], &mut next_alpha) {
-                self.alpha_old = next_alpha;
-            }
             self.fring.pop_front();
+            self.posts.pop_front();
+            self.pis.pop_front();
             let out_lbl = self.labels.pop_front().flatten();
             self.last_valid = emitted_ok;
             self.last_emitted = if emitted_ok { out_lbl } else { None };
@@ -170,6 +193,10 @@ impl HmmSmoother {
             self.last_emitted = None;
         }
         self.fring.push_back(f_cur.to_vec());
+        self.posts.push_back(post.to_vec());
+        if self.tvtp {
+            self.pis.push_back(pi.to_vec());
+        }
         self.labels.push_back(Some(lbl));
     }
 
@@ -193,13 +220,14 @@ impl HmmSmoother {
         self.last_emitted = None;
     }
 
-    /// Clear the ring on a clock reset or `clear_lags`, anchoring `alpha_old`
-    /// at the current filtered state `p`.
-    pub(super) fn clear(&mut self, p: &[f64]) {
+    /// Clear the ring on a clock reset or `clear_lags`: the next `lag`
+    /// learned rows fill it again, the first of them anchored at the
+    /// filter's posterior after it.
+    pub(super) fn clear(&mut self) {
         self.fring.clear();
+        self.posts.clear();
+        self.pis.clear();
         self.labels.clear();
-        self.alpha_old.clear();
-        self.alpha_old.extend_from_slice(p);
         self.next_label = None;
         self.last_valid = false;
         self.last_emitted = None;
@@ -217,45 +245,27 @@ impl HmmSmoother {
         out.held.push(crate::SMOOTH_STOOD);
     }
 
-    pub(super) fn is_valid(&self, k: usize, expected_lag: usize) -> bool {
+    pub(super) fn is_valid(&self, k: usize, expected_lag: usize, tvtp: bool) -> bool {
         let non_neg = |v: f64| v.is_finite() && v >= 0.0;
+        let n = self.fring.len();
         self.lag == expected_lag
             && self.lag >= 1
-            && self.alpha_old.len() == k
-            && self.alpha_old.iter().copied().all(non_neg)
-            && self.alpha_old.iter().sum::<f64>() > 0.0
-            && self.fring.len() <= self.lag
-            && self.labels.len() == self.fring.len()
+            && self.tvtp == tvtp
+            && n <= self.lag
+            && self.labels.len() == n
+            && self.posts.len() == n
+            && self.pis.len() == if tvtp { n } else { 0 }
             && self
                 .fring
                 .iter()
                 .all(|f| f.len() == k && f.iter().copied().all(non_neg))
-    }
-
-    /// `out ∝ (alpha · pi) ⊙ f`.
-    fn advance_alpha(alpha: &[f64], pi: &[f64], f: &[f64], out: &mut [f64]) -> bool {
-        let k = alpha.len();
-        out.fill(0.0);
-        for kk in 0..k {
-            let ak = alpha[kk];
-            let row = &pi[kk * k..(kk + 1) * k];
-            for l in 0..k {
-                out[l] += ak * row[l];
-            }
-        }
-        let mut sum = 0.0;
-        for l in 0..k {
-            let v = out[l] * f[l];
-            out[l] = v;
-            sum += v;
-        }
-        if !(sum > 0.0 && sum.is_finite()) {
-            return false;
-        }
-        for v in out.iter_mut() {
-            *v /= sum;
-        }
-        true
+            && self.posts.iter().all(|p| {
+                p.len() == k && p.iter().copied().all(non_neg) && p.iter().sum::<f64>() > 0.0
+            })
+            && self
+                .pis
+                .iter()
+                .all(|p| p.len() == k * k && p.iter().copied().all(non_neg))
     }
 
     /// `out ∝ pi · (f ⊙ beta)`.

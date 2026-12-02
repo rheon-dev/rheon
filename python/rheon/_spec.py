@@ -1259,7 +1259,7 @@ def _common(
     emit_robust_se: bool = False,
     robust_se_half_life: float | Duration | None = None,
     robust_se_lags: int | None = None,
-    robust_se_types: list[Literal["hc0", "hc1", "hc2", "hc3"]] | None = None,
+    robust_se_types: list[Literal["hc0", "hc2"]] | None = None,
     emit_specification: bool = False,
     emit_arch_lm: bool = False,
     arch_lm_lags: int | None = None,
@@ -1711,20 +1711,36 @@ def ewridge(
         TOML specs.
     ``evidence``
         Choose the ridge and noise precision automatically at solve time by
-        MacKay empirical-Bayes evidence maximization (matching
-        scikit-learn's ``BayesianRidge``). Default ``False``. When ``True``,
-        emits ``pred_std_<t>`` (per target and feature set), the predictive
-        standard deviation ``sqrt(1 / alpha + z' Sigma z)``, and refuses
-        explicit ``ridge``, ``ridge_scale = "sum"``, ``coef_prior``,
-        ``constraints`` and ``coef_min`` / ``coef_max`` / ``coef_sum``.
+        MacKay empirical-Bayes evidence maximization (scikit-learn's
+        ``BayesianRidge``'s fixed point). With ``e_m`` and ``V`` the
+        eigenvalues and vectors of ``X'X = n C`` (``C`` the centered Gram, its
+        columns divided by their scales under ``standardize``, ``n`` Kish's
+        size of the target's weights), starting at ``alpha = 1/var(y)`` and
+        ``lambda = 1``, each pass sets ``coef = V diag(1/(e_m + lambda/alpha))
+        V'X'y``, ``gamma = Σ alpha e_m/(lambda + alpha e_m)``, ``lambda =
+        (gamma + 2 lambda_1)/(|coef|² + 2 lambda_2)`` and ``alpha = (n − gamma
+        + 2 alpha_1)/(SSE + 2 alpha_2)``, until the coefficients move by under
+        1e-12 or 500 passes, which costs an eigendecomposition and up to 500
+        passes a target a solve. Default ``False``. When ``True``, emits
+        ``pred_std_<t>`` (per target and feature set), the predictive
+        standard deviation ``sqrt(1 / alpha + z' Sigma z)``, ``Sigma = V
+        diag(1/(alpha e_m + lambda)) V'`` and ``z`` the row centered at the
+        column means (and divided by their scales under ``standardize``),
+        and refuses explicit ``ridge``, ``ridge_scale = "sum"``,
+        ``coef_prior``, ``constraints`` and ``coef_min`` / ``coef_max`` /
+        ``coef_sum``, and ``emit_cooks_distance`` / ``emit_dfbetas``, whose
+        leverage is read against a ridge system the fit does not keep.
     ``evidence_prior``
         Gamma hyperprior parameters for ``evidence = True``: either a single
         non-negative finite value applied to all four parameters
         ``(alpha_1, alpha_2, lambda_1, lambda_2)`` or a list of four
         non-negative finite values ``[alpha_1, alpha_2, lambda_1, lambda_2]``.
-        Default ``1e-6`` (matching scikit-learn's ``BayesianRidge``); ``0.0``
-        gives pure maximum marginal likelihood. Refused when
-        ``evidence = False``.
+        Default ``0.0``, pure maximum marginal likelihood, which gives the
+        same fit in every unit of the target. ``1e-6`` is scikit-learn's
+        ``BayesianRidge`` default; a positive ``alpha_2`` or ``lambda_2`` is
+        added to a sum of squared residuals or to ``|coef|²``, so it is in
+        the target's squared units, and on a target of spread 1e-4 it
+        widens ``pred_std`` twofold. Refused when ``evidence = False``.
     ``coef_min``, ``coef_max``, ``coef_sum``
         Box bounds and an optional fixed sum on the slopes, all in the
         features' original units (even when ``standardize=True``). The
@@ -1736,11 +1752,18 @@ def ewridge(
         for convex combinations). Solved on ``ewridge``'s solve cadence by a
         warm-started active-set quadratic program; any solve that reaches its
         iteration limit is counted in ``solve_failures``. When active, the
-        default readiness gate switches to ``min_weight`` (one row per
-        unknown), ``support_coef`` is omitted from outputs, and
-        ``emit_se_coef``, ``emit_robust_se``, ``emit_error_inflation``,
-        ``emit_influence``, finite ``max_error_inflation``, ``feature_sets``,
-        ``constraints`` and ``evidence = True`` are refused. Default: no
+        readiness gate is the unbounded fit's ``max_error_inflation`` on
+        the same moments: the bounded fit is that fit's projection onto a
+        convex set holding the truth, so its estimation error is no larger,
+        and the gate errs on the safe side (a ``k x k`` factorization a
+        solve, which the bounded path otherwise skips). ``support_coef`` is
+        omitted from outputs, and ``emit_se_coef``, ``emit_robust_se``,
+        ``emit_error_inflation``, ``emit_influence``, ``feature_sets``,
+        ``constraints`` and ``evidence = True`` are refused. A column with
+        no spread takes the point of its box nearest 0 (its ``coef_prior``
+        where given), and the rest meet the sum without it; at ``ridge = 0``
+        beside collinear columns the solve starts from the projection of
+        zero, so :func:`rheon.gram.solve` gives the same answer. Default: no
         bounds or fixed sum.
     ``prior_from``
         Name of a parent spec in the same :class:`~rheon.polars.ModelBank`
@@ -1760,15 +1783,25 @@ def ewridge(
         coefficients. Refused without ``prior_weight``, beside a column
         ``coef_prior``, or beside ``evidence = True``. Default none.
     ``prior_weight``
-        Positive finite shrinkage strength, in pseudo-observation weight units
-        (sum scale), toward the dynamic prior from ``prior_from`` or a column
-        ``coef_prior``. On the sum-scale normal equations the prior adds
-        ``prior_weight * D_prior * (beta - beta_parent)``, so when the child's
-        own accumulated weight ``W_j`` is small the fit borrows from the
-        parent, and as ``W_j`` grows past ``prior_weight`` the fit converges
-        to the child's own data. Refused without ``prior_from`` or a column
-        ``coef_prior``, or beside ``feature_sets`` or ``evidence = True``.
-        Default none.
+        Positive finite shrinkage strength ``τ`` toward the dynamic prior
+        from ``prior_from`` or a column ``coef_prior``. Under
+        ``standardize=False`` the prior adds ``τ D_prior (β - β_parent)`` to
+        the sum-scale normal equations in the features' own units: a slope
+        crosses from the parent's to the child's own where ``W_j var(x_i)``
+        passes ``τ``, so ``τ`` counts rows of a feature of variance 1 (a
+        feature in returns, of spread 0.01, takes ``10^4`` times the rows).
+        Under ``standardize=True`` it pools ``[β₀ + m·β, s∘β]``, the level at
+        the child's mean and each slope in its feature's spread, toward the
+        parent's: ``τ`` rows of the stream's own design, the same in every
+        unit and under a shift of the features. A column with no spread
+        takes the parent's slope. A target whose weight is 0 predicts the
+        parent's coefficients from its first row, reading an inflation of
+        ``sqrt(1 + (1 + |z|²)/τ)``; ``min_weight`` defaults to 0 under a
+        prior, and a target whose parent gives no prior for a solve (not
+        ready, withheld, or a null ``coef_prior``) reads the plain floor of
+        a row per unknown instead. The child's fit moves on its own solve
+        cadence. Refused without ``prior_from`` or a column ``coef_prior``,
+        or beside ``feature_sets`` or ``evidence = True``. Default none.
     ``prior_include_intercept``
         Whether ``prior_weight`` pools the intercept alongside the slopes
         (``D_prior = I`` when ``True``, ``diag(0, 1, ..., 1)`` when
@@ -1859,8 +1892,7 @@ def ewridge(
       ``coef_min > coef_max``, an infeasible ``coef_sum`` outside
       ``[sum(coef_min), sum(coef_max)]``, or combined with ``constraints``,
       ``evidence = True``, ``feature_sets``, ``emit_se_coef``,
-      ``emit_robust_se``, ``emit_error_inflation``, ``emit_influence`` or a
-      finite ``max_error_inflation``;
+      ``emit_robust_se``, ``emit_error_inflation`` or ``emit_influence``;
     - ``prior_from`` empty, naming the spec itself, combined with a column
       ``coef_prior``, or without ``prior_weight``; ``prior_weight`` not finite
       or not above 0, without ``prior_from`` or a column ``coef_prior``, or

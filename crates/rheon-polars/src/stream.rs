@@ -895,6 +895,13 @@ pub const WITHHELD_REASONS: [&str; 12] = [
 /// checks.
 pub const GMM_WITHHELD_REASONS: [&str; 2] = ["not_converged", "above_max_state_bytes"];
 
+/// `glm`'s own reason, after the shared ones (review 584, M10-15): a fit
+/// whose link gives no mean at the row -- the inverse and power links at
+/// `η ≤ 0`, the log link past its clip of `±30`, where its mean would be
+/// read at the clip whatever the fit says. Only a `glm` spec's `Enum`
+/// holds it.
+pub const GLM_WITHHELD_REASONS: [&str; 1] = ["outside_link_range"];
+
 /// The shared reasons a spec that is not a multiplicative `holt` names:
 /// every one but the last (`target_not_positive`).
 const SHARED_REASONS: usize = WITHHELD_REASONS.len() - 1;
@@ -917,11 +924,24 @@ static GMM_REASON_ENUM: [&str; SHARED_REASONS + GMM_WITHHELD_REASONS.len()] = {
     out
 };
 
+/// A `glm` spec's categories: the shared reasons, then its own.
+static GLM_REASON_ENUM: [&str; SHARED_REASONS + GLM_WITHHELD_REASONS.len()] = {
+    let mut out = [""; SHARED_REASONS + GLM_WITHHELD_REASONS.len()];
+    let mut i = 0;
+    while i < SHARED_REASONS {
+        out[i] = WITHHELD_REASONS[i];
+        i += 1;
+    }
+    out[i] = GLM_WITHHELD_REASONS[0];
+    out
+};
+
 /// The categories of `spec`'s `withheld_reason` `Enum`: every reason but
 /// `target_not_positive`, and that one too on a `holt` with a multiplicative
 /// season, the one form that can name it; on a `gmm`, every shared reason and
 /// then its own two, the one kind that can name them; on a `garch` or a
-/// `dcc`, the shared reasons and `not_converged`. So the output of every
+/// `dcc`, the shared reasons and `not_converged`; on a `glm`, the shared
+/// reasons and `outside_link_range`. So the output of every
 /// other spec, a `holt` without a season included, keeps the `Enum` it had
 /// before the reasons were added (task 488, the coordinator's answer 3): a
 /// dtype is part of what a reader's code checks. The codes are the same
@@ -933,6 +953,7 @@ pub fn withheld_reasons(spec: &Spec) -> &'static [&'static str] {
         // optimum name `not_converged`, `gmm`'s first own reason at the same
         // code (review 584, M3-10); neither names `above_max_state_bytes`
         ModelKind::Garch { .. } | ModelKind::Dcc { .. } => &GMM_REASON_ENUM[..SHARED_REASONS + 1],
+        ModelKind::Glm { .. } => &GLM_REASON_ENUM,
         ModelKind::Holt {
             seasonal: Some(season),
             ..
@@ -961,6 +982,9 @@ const REASON_NOT_POSITIVE: u8 = 12;
 // `target_not_positive`, which no `gmm` names, and no spec holds both.
 const REASON_NOT_CONVERGED: u8 = SHARED_REASONS as u8 + 1;
 const REASON_ABOVE_MAX_STATE_BYTES: u8 = SHARED_REASONS as u8 + 2;
+/// `glm`'s, the same first code past the shared list: no spec holds it and
+/// another's.
+const REASON_OUTSIDE_LINK: u8 = SHARED_REASONS as u8 + 1;
 
 /// The settled fraction at which a readiness notice judges a stream
 /// (docs/WARMUP-AND-CONVERGENCE.md §3): the one rule all three notices
@@ -3786,6 +3810,10 @@ pub struct Scratch {
     /// has one, and the row's own (docs/WARMUP-AND-CONVERGENCE.md §2.1).
     infl: Vec<f64>,
     row_infl: Vec<f64>,
+    /// A `huber` fit's cut `δ s_j` per target as the row was scored, NaN
+    /// where it has no scale yet, for its M-estimator's sandwich (review
+    /// 584, M10-3).
+    huber_cut: Vec<f64>,
     gram_h: Vec<f64>,
     gram_g_inv_x: Vec<f64>,
     gram_diag: Vec<f64>,
@@ -3874,9 +3902,7 @@ struct Instance<'a> {
     o_support_coef: &'a mut Vec<Option<Vec<f64>>>,
     o_se_coef: &'a mut Vec<Option<Vec<f64>>>,
     o_se_hc0: &'a mut Vec<Option<Vec<f64>>>,
-    o_se_hc1: Option<&'a mut Vec<Option<Vec<f64>>>>,
     o_se_hc2: Option<&'a mut Vec<Option<Vec<f64>>>>,
-    o_se_hc3: Option<&'a mut Vec<Option<Vec<f64>>>>,
     o_se_hac: &'a mut Vec<Option<Vec<f64>>>,
     o_dfbetas: Option<&'a mut Vec<Option<Vec<f64>>>>,
     /// Fixed-lag smoother outputs (`smoothed_coef`, `smoothed_se_coef`, and
@@ -4240,6 +4266,7 @@ fn run_instance(
     let is_hawkes = matches!(inst.model.get(), AnyModel::Hawkes(_));
     let is_pca = matches!(inst.spec.model, ModelKind::Pca { .. });
     let is_isotonic = matches!(inst.spec.model, ModelKind::Isotonic { .. });
+    let is_glm = matches!(inst.spec.model, ModelKind::Glm { .. });
     let is_krls = matches!(inst.spec.model, ModelKind::Krls(_));
     let has_levels = matches!(
         inst.model.get(),
@@ -4630,6 +4657,16 @@ fn run_instance(
             }
         }
 
+        // A `huber` fit's cuts as the row is scored, before its step moves
+        // them: the M-estimator's sandwich reads the row's score at them.
+        let has_huber_cut = inst.checks.is_some()
+            && inst.spec.emit_robust_se
+            && matches!(inst.model.get(), AnyModel::Robust(_));
+        if has_huber_cut && let AnyModel::Robust(m) = inst.model.get() {
+            sc.huber_cut.clear();
+            sc.huber_cut
+                .extend((0..inst.spec.m()).map(|j| m.huber_cut(j).unwrap_or(f64::NAN)));
+        }
         // The instance's kept step, its buffers reused (task 270, M-4).
         let step = &mut sc.step;
         if learn {
@@ -4960,6 +4997,12 @@ fn run_instance(
         // gate above has withheld the row: its only null past its floor.
         if reason == 0 && (is_isotonic || is_krls) && step.pred.iter().any(|p| p.is_nan()) {
             reason = REASON_NOT_IDENTIFIED;
+        }
+        // A `glm` fit whose link gives no mean at the row (review 584,
+        // M10-15), where nothing above was withheld: its only null past its
+        // floor.
+        if reason == 0 && is_glm && step.pred.iter().any(|p| p.is_nan()) {
+            reason = REASON_OUTSIDE_LINK;
         }
         // A row a multiplicative `holt` form could not learn from, its
         // prediction standing (task 488), where nothing above was withheld.
@@ -5435,6 +5478,7 @@ fn run_instance(
             let row = RowView {
                 preds: &step.pred,
                 resid: &sc.r,
+                huber_cut: has_huber_cut.then_some(sc.huber_cut.as_slice()),
                 inflation: has_row_infl.then_some(sc.row_infl.as_slice()),
                 gram_h: has_gram_lev.then_some(sc.gram_h.as_slice()),
                 gram_g_inv_x: (has_gram_lev && inst.spec.emit_dfbetas)
@@ -5642,14 +5686,8 @@ fn run_instance(
                         inst.o_se_hc0[ri] =
                             c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc0);
                     }
-                    if let Some(dst) = inst.o_se_hc1.as_deref_mut() {
-                        dst[ri] = c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc1);
-                    }
                     if let Some(dst) = inst.o_se_hc2.as_deref_mut() {
                         dst[ri] = c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc2);
-                    }
-                    if let Some(dst) = inst.o_se_hc3.as_deref_mut() {
-                        dst[ri] = c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc3);
                     }
                 } else if let Some(hc0) = c.robust_se(inst.check_cfg, false) {
                     inst.o_se_hc0[ri] = Some(hc0);

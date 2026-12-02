@@ -93,8 +93,12 @@ fn a_deviation_past_the_doubles_leaves_the_prior_loadable() {
         if post[0] > 0.0 {
             assert!(w <= before, "{post:?}: V {w} from {before}");
         } else {
+            // Learned, at most `c` times the scale it held (1, the given
+            // variance): each row's influence is bounded (review 584, M2-3).
             assert!(
-                w > before && scale[0] > 1e159,
+                w > before
+                    && scale[0] > 1.0
+                    && scale[0] <= super::stabilized::CAP / super::stabilized::KAPPA,
                 "{post:?}: V {w}, ŝ {scale:?}"
             );
         }
@@ -189,9 +193,15 @@ fn a_state_saved_without_the_shape_reads_on_as_it_was_saved() {
         .collect();
     for covariance in [Covariance::Diagonal, Covariance::Full] {
         let c = anisotropic(same_diagonal(), covariance);
-        // The build before: no shape, `ŝ` the given variances pooled.
+        // The build before: no shape, `ŝ` the given variances pooled, the
+        // diagonal target.
         NO_SHAPE.with(|f| f.set(true));
-        let mut before = Hmm::new(c.clone()).unwrap();
+        let mut before = super::tests_584::diagonal_target(|| Hmm::new(c.clone())).unwrap();
+        before
+            .stabilized
+            .as_deref_mut()
+            .unwrap()
+            .set_unbounded_for_test();
         for x in &rows[..30] {
             before.step(x, &[], 1.0, 1.0);
         }
@@ -366,13 +376,12 @@ fn the_seeding_row_raises_the_half_cap_warning() {
     assert_eq!(m.take_state_warning(), Some((m.warm_bytes(11), cap)));
 }
 
-/// HMM-5 (4) and BOCPD-4: the compact (positional) msgpack encoding does
-/// not round-trip a state whose skipped field is not its last: `hmm` under
-/// `tied` writes no prior and then its warm-up's place. Every file the
-/// library writes is named msgpack, which does, so this is the user's call
-/// (writing every field always changes the bytes of every saved state).
+/// HMM-5 (4), BOCPD-4 and review 584, M2-12: the compact (positional)
+/// msgpack encoding did not round-trip a state whose skipped field was not
+/// its last: `hmm` under `tied` wrote no prior and then its warm-up's place.
+/// Only a suffix is skipped now, so the prior is written as nil before the
+/// place and both encodings read the state back.
 #[test]
-#[should_panic(expected = "compact")]
 fn a_compact_state_with_a_skipped_middle_field_round_trips() {
     let mut m = Hmm::new(HmmCfg {
         covariance: Covariance::Shared,

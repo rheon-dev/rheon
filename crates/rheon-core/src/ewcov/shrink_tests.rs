@@ -329,3 +329,54 @@ fn shrinkage_is_refused_where_it_cannot_be_read() {
     }
     assert!(EwCovModel::restore(&s).is_err());
 }
+
+/// PLAN 584 (M11-6): **`raw_cov` is the data's and `lag_corr` the plain
+/// ratio under shrinkage; `loglik` reads the shrunk matrix in the accessor
+/// as in the row.** With shrinkage 0.5 and two columns of spreads 1 and 3,
+/// `raw_cov_x0_x0 − mean_x0²` is the unshrunk variance while `var_x0` is the
+/// shrunk one; `raw_cov` and `lag_corr` read the same with and without the
+/// shrinkage; and `EwCovModel::loglik` is the emitted `loglik`.
+#[test]
+fn raw_cov_and_lag_corr_read_the_data_and_loglik_the_shrunk() {
+    let mut g = crate::SplitMix64::new(4);
+    let xs: Vec<Vec<f64>> = (0..200)
+        .map(|_| {
+            vec![
+                g.uniform() * 2.0 - 1.0,
+                3.0 * (g.uniform() * 2.0 - 1.0) + 1.0,
+            ]
+        })
+        .collect();
+    let stats = vec![
+        EwCovStat::Mean,
+        EwCovStat::Var,
+        EwCovStat::RawCov,
+        EwCovStat::LagCorr,
+        EwCovStat::Loglik,
+    ];
+    let run = |sh: Option<Shrinkage>| {
+        let mut c = cfg(2, stats.clone(), sh);
+        c.lags = vec![1];
+        let mut m = EwCovModel::new(c).unwrap();
+        for x in &xs {
+            m.step(x, &[], 1.0, 1.0);
+        }
+        let out = m.predict(&[0.2, 0.5], 1.0).pred;
+        (out, m.loglik(&[0.2, 0.5]))
+    };
+    let half = Shrinkage::Fixed {
+        intensity: 0.5,
+        target: None,
+    };
+    let (plain, _) = run(None);
+    let (shrunk, ll) = run(Some(half));
+    // Layout: mean (2), var (2), raw_cov (3), lag_corr (4), loglik (1).
+    let (mean0, var0, raw00) = (shrunk[0], shrunk[2], shrunk[4]);
+    let data_var0 = raw00 - mean0 * mean0;
+    assert!((data_var0 - (plain[4] - plain[0] * plain[0])).abs() <= 1e-12);
+    assert!((var0 - data_var0).abs() > 0.1, "{var0} vs {data_var0}");
+    for i in 4..11 {
+        assert_eq!(shrunk[i].to_bits(), plain[i].to_bits(), "slot {i}");
+    }
+    assert_eq!(ll.to_bits(), shrunk[11].to_bits());
+}

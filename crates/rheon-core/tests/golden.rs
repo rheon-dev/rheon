@@ -565,7 +565,10 @@ fn glm_golden() {
 }
 
 /// A Tweedie `glm` at `p = 1.5` with no refit, every row held to the step
-/// cap.
+/// cap. Its level waits until the rows identify it, which the stream's
+/// sixty rows under a half-life of 20 do not (its targets' spread is
+/// mostly the features'), so it reads the stream once to start and is
+/// signed on the second reading, whose row 20 still waits.
 #[test]
 fn glm_cap_golden() {
     let mut m = Glm::new(GlmCfg {
@@ -585,7 +588,32 @@ fn glm_cap_golden() {
         adaptive_refit: false,
     })
     .unwrap();
+    glm_signature(&mut m);
     check("glm_cap", &glm_signature(&mut m), GOLDEN_GLM_CAP);
+}
+
+/// The default a bank spec gets: the Gamma `glm` above with the adaptive
+/// refit in place of a count.
+#[test]
+fn glm_adaptive_golden() {
+    let mut m = Glm::new(GlmCfg {
+        n_features: 2,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: Decay::Halflife(20.0),
+        family: GlmFamily::Gamma,
+        link: GlmLink::Log,
+        var_power: 1.5,
+        ridge: 1.0,
+        min_weight: 3.0,
+        refit_rows: 0,
+        refit_clock: None,
+        max_step: f64::INFINITY,
+        max_state_bytes: None,
+        adaptive_refit: true,
+    })
+    .unwrap();
+    check("glm_adaptive", &glm_signature(&mut m), GOLDEN_GLM_ADAPTIVE);
 }
 
 /// The constrained path (ENHANCEMENTS E40): slopes on the simplex, so the
@@ -1327,6 +1355,32 @@ fn expectile_golden() {
     let mut got = signature(&mut m, 0);
     got.extend(&m.coefficients()[0]);
     check("expectile", &got, GOLDEN_EXPECTILE);
+}
+
+/// The default a bank spec gets: the upper expectile above with the
+/// adaptive refit in place of a count.
+#[test]
+fn expectile_adaptive_golden() {
+    let cfg = ExpectileCfg {
+        n_features: 2,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: Decay::Halflife(20.0),
+        expectile: 0.85,
+        ridge: 1e-6,
+        min_weight: 3.0,
+        refit_rows: 0,
+        refit_clock: None,
+        window_rows: None,
+        window_clock: None,
+        closed: WindowClosed::Right,
+        max_state_bytes: None,
+        adaptive_refit: true,
+    };
+    let mut m = Expectile::new(cfg).unwrap();
+    let mut got = signature(&mut m, 0);
+    got.extend(&m.coefficients()[0]);
+    check("expectile_adaptive", &got, GOLDEN_EXPECTILE_ADAPTIVE);
 }
 
 /// A window of twelve rows at a lower level, refit exactly on every row.
@@ -3623,23 +3677,32 @@ const GOLDEN_EWM_MOMENTS_WINDOW: &[f64] = &[
     0.10613107986933701,
     46.13394192468252,
 ];
-const GOLDEN_GLM: &[f64] = &[0.8190287945803094, 1.5909174696403168, 1.3226756022889994];
-const GOLDEN_GLM_CAP: &[f64] = &[0.8059966005129862, 2.2639186345702202, 1.0964813502655293];
+const GOLDEN_GLM_ADAPTIVE: &[f64] = &[0.9284927463230411, 1.6494427816805224, 1.3333713530638411];
+const GOLDEN_EXPECTILE_ADAPTIVE: &[f64] = &[
+    0.2872271640093196,
+    2.238385860014108,
+    -0.025334452068020513,
+    0.29748360685723635,
+    1.5010144306152822,
+    -0.7626980901414837,
+];
+const GOLDEN_GLM: &[f64] = &[0.7953459585578762, 1.7757444344340507, 1.129732143688659];
+const GOLDEN_GLM_CAP: &[f64] = &[f64::NAN, 2.5306108014358126, 1.1361000087018864];
 const GOLDEN_EXPECTILE: &[f64] = &[
-    0.28722805885299973,
-    2.2382733779673214,
-    -0.02537400516394961,
-    0.29742742033317526,
-    1.5009295142639878,
-    -0.7627708885306641,
+    0.2872271640093199,
+    2.238280866197891,
+    -0.025375140188582418,
+    0.2974278966970813,
+    1.5009373686197527,
+    -0.7627745719764837,
 ];
 const GOLDEN_EXPECTILE_WINDOW: &[f64] = &[
-    0.17140744111304002,
-    2.1597812960535903,
-    -0.09429068171192226,
-    0.214942275621624,
-    1.5275050476441234,
-    -0.7809933429467285,
+    0.17140230333420894,
+    2.1597897765029037,
+    -0.09429148958664912,
+    0.21494535870088397,
+    1.5275121622468841,
+    -0.7810027335106366,
 ];
 const GOLDEN_HAWKES: &[f64] = &[
     0.5698035355306798,
@@ -3712,10 +3775,15 @@ const GOLDEN_CORRCHANGE: &[f64] = &[0.6469993250907099, 0.6637003325160533, 0.50
 // `tests_stabilized` holds that recursion against one carried in 512 bits,
 // and `tests/test_second_opinion.py` against scikit-learn's QDA at no decay.
 // Before: -1.1509510476558056, -2.6217067703865613, -0.8756632595908331.
+// Re-pinned 2026-12-01 (review 584, M2-2 and M2-3): under `full` the prior's
+// target is the pooled within-state covariance, `diag(√ψ)·R·diag(√ψ)`, and
+// each row's squared deviations are winsorized at `c·ψ` before `ψ` takes
+// them; `hmm`'s `tests_584` holds both. Before: -1.1938166867425974,
+// -2.6918303565613972, -0.8942115051164505.
 const GOLDEN_HMM: &[f64] = &[
-    -1.1938166867425974,
-    -2.6918303565613972,
-    -0.8942115051164505,
+    -1.1942011775144614,
+    -2.5894938752790817,
+    -0.9008344505090158,
 ];
 const GOLDEN_RCOV: &[f64] = &[15.118271471980519, -2.2219191583655915, 22.721761773534745];
 // Re-pinned 2026-10-05 (docs/PLAN.md task 158): the stream runs `preavg_rows
@@ -4019,8 +4087,11 @@ const GOLDEN_CORRCHANGE_SEQUENTIAL: &[f64] = &[
     1.072890953651047,
     0.7050611338478604,
 ];
-const GOLDEN_EW_CLASS_WINDOWED: &[f64] =
-    &[0.7905217777831282, 0.999999973946462, 0.8824779940832221];
+const GOLDEN_EW_CLASS_WINDOWED: &[f64] = &[
+    0.7905217777831282,
+    2.0795409850094115e-6,
+    0.8583003992036371,
+];
 const GOLDEN_EW_COV_LAGS: &[f64] = &[
     0.42675674146655357,
     -0.2941126260468523,
@@ -4052,10 +4123,12 @@ const GOLDEN_EW_RIDGE_SET_ONE: &[f64] =
     &[0.6226036377649254, 1.6401144565737151, -0.12394041898406416];
 // Re-pinned 2026-11-20 as `GOLDEN_HMM` was (schema 70). Before:
 // -1.0643298399245595, -1.8091334719187875, -1.0356264682715979.
+// Again 2026-12-01, as `GOLDEN_HMM` was (review 584). Before:
+// -1.1218784704483222, -1.9440536711070382, -1.0190379841570159.
 const GOLDEN_HMM_TVTP: &[f64] = &[
-    -1.1218784704483222,
-    -1.9440536711070382,
-    -1.0190379841570159,
+    -1.1238077478570656,
+    -1.9189329441830392,
+    -1.0165612102662813,
 ];
 // Both again for task 211 (`GOLDEN_KALMAN_PLAIN`'s note).
 const GOLDEN_KALMAN_OBS_VAR: &[f64] =

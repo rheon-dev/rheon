@@ -27,19 +27,22 @@ fn buffer(rows: &[(Vec<f64>, f64, f64)]) -> Vec<f64> {
     out
 }
 
-/// The batch target, `argmin Σ v d(y, μ)/2 + R/2 |b|²`, by Newton with step
-/// halving on full square systems solved by the oracle's LU (no arithmetic
-/// of the model's Cholesky), from `start`, for 200 passes.
+/// The batch target, `argmin Σ v d(y, μ)/2 + Σ P_i b_i²/2` (`P` the
+/// buffer's own penalty: 0 on the intercept, `R` times each feature's
+/// spread on its slope), by Newton with step halving on full square
+/// systems solved by the oracle's LU (no arithmetic of the model's
+/// Cholesky), from `start`, for 200 passes.
 pub(super) fn batch(c: &GlmCfg, buf: &[f64], start: &[f64]) -> Vec<f64> {
     let fam = c.family();
     let (k, nf) = (c.k_total(), c.n_features);
     let obj = |b: &[f64]| objective(c, &fam, buf, nf, b);
+    let pen = buffer_penalties(c, buf, nf);
     let mut b = start.to_vec();
     for _ in 0..200 {
         let mut hess = vec![0.0; k * k];
-        let mut g: Vec<f64> = b.iter().map(|t| -c.ridge * t).collect();
+        let mut g: Vec<f64> = b.iter().zip(&pen).map(|(t, p)| -p * t).collect();
         for i in 0..k {
-            hess[i * k + i] = c.ridge;
+            hess[i * k + i] = pen[i];
         }
         for row in buf.chunks_exact(nf + 2) {
             let xt: Vec<f64> = std::iter::once(1.0)
@@ -47,7 +50,7 @@ pub(super) fn batch(c: &GlmCfg, buf: &[f64], start: &[f64]) -> Vec<f64> {
                 .collect();
             let wk = fam.working(dot_aug(&b, &row[..nf], true), row[nf]).unwrap();
             for i in 0..k {
-                g[i] += row[nf + 1] * wk.w * (wk.z - wk.eta) * xt[i];
+                g[i] += row[nf + 1] * wk.score * xt[i];
                 for m in 0..k {
                     hess[i * k + m] += row[nf + 1] * wk.w * xt[i] * xt[m];
                 }
@@ -181,12 +184,18 @@ fn glm_1_the_trapezoid_rule_holds_on_non_quadratic_deviances() {
 /// objective the module docs gave, `F_t = Σ w λ^age d/2 + λ^(age_0) R/2
 /// |β|²`, whose stationarity reads `h_t = λ h_{t−1} + w W z x̃` for `h_t =
 /// (G_t + R_t I) β_t`. Since `G` decays and the step's `R` does not, the
-/// recursion's identity is `h_t = λ h_{t−1} + (1 − λ) R β_{t−1} + w W z
-/// x̃`, `h_t = (G_t + R I) β_t`: a proximal term pulling to the past fits,
-/// which vanishes as the fit stops moving. The identity, row by row, to 1e-10 of
+/// recursion's identity is `h_t = λ h_{t−1} + (1 − λ) P_{t−1} β_{t−1} +
+/// H (β_{t−1} − β') + w W z x̃`, `h_t = (G_t + P_t) β_t` (`P_t` the penalty's diagonal at row
+/// `t`, which moves with the features' mean squares, the row scored at the
+/// fit re-solved at `P_t`, `(λ G_{t−1} + P_t + H) β' = (λ G_{t−1} +
+/// P_{t−1} + H) β_{t−1}`, `H` the intercept held by `R²/(R + λG₀₀)`, which
+/// adds `H (β_{t−1} − β')`; review 584): proximal terms pulling to the past fits, which
+/// vanish as the fit stops moving, while a move of the penalty itself
+/// pulls toward 0 as the objective at `P_t` does. The identity, row by row, to 1e-10 of
 /// its terms' size; the documented one misses by far more. It is the
 /// Fisher recursion's, so the target guard is off (a row it scales leaves
-/// the sums as a capped row does; `guard_tests.rs` holds it).
+/// the sums as a capped row does; `guard_tests.rs` holds it), and so is
+/// the second-order term (`second_order_tests.rs` holds it).
 #[test]
 fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
     let lam: f64 = 0.9;
@@ -196,17 +205,18 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
         ..cfg_of(GlmFamily::Poisson, 2, 0)
     };
     let fam = c.family();
-    let (k, r) = (3, c.ridge);
-    let mut m = Glm::new(c).unwrap();
+    let k = 3;
+    let mut m = Glm::new(c).unwrap().unlevelled();
     m.work.unguarded = true;
-    let full = |g: &[f64]| -> Vec<f64> {
+    m.work.first_order = true;
+    let full = |g: &[f64], pen: &[f64]| -> Vec<f64> {
         let mut a = vec![0.0; k * k];
         for i in 0..k {
             for j in 0..=i {
                 a[i * k + j] = g[at(i, j)];
                 a[j * k + i] = g[at(i, j)];
             }
-            a[i * k + i] += r;
+            a[i * k + i] += pen[i];
         }
         a
     };
@@ -216,18 +226,42 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
             .collect()
     };
     let mut worst_doc = 0.0_f64;
+    let mut pen0 = vec![0.0; k];
     for (i, (x, y)) in stream_of(GlmFamily::Poisson, 3, 60, 3).iter().enumerate() {
         let (b0, g0) = (m.beta[0].clone(), m.gram[0].clone());
-        let wk = fam.working(dot_aug(&b0, x, true), *y).unwrap();
         let w = 1.0 + (i % 3) as f64 * 0.5;
         m.step(x, &[Some(*y)], 1.0, w);
-        let h = times(&full(&m.gram[0]), &m.beta[0]);
-        let h0 = times(&full(&g0), &b0);
+        let pen = m.work.pen.clone();
+        // The row is scored at the fit re-solved at its own penalty.
+        let g_lam: Vec<f64> = g0.iter().map(|v| lam * v).collect();
+        let r = m.cfg.ridge;
+        let hold = r * r / (r + g_lam[0]);
+        let held = |p: &[f64]| -> Vec<f64> {
+            let mut p = p.to_vec();
+            p[0] += hold;
+            p
+        };
+        let scored = if (0..k).any(|t| (pen[t] - pen0[t]) * b0[t] != 0.0) {
+            crate::oracle::solve(
+                &full(&g_lam, &held(&pen)),
+                &times(&full(&g_lam, &held(&pen0)), &b0),
+            )
+        } else {
+            b0.clone()
+        };
+        let wk = fam.working(dot_aug(&scored, x, true), *y).unwrap();
+        let h = times(&full(&m.gram[0], &pen), &m.beta[0]);
+        let h0 = times(&full(&g0, &pen0), &b0);
         let xt = [1.0, x[0], x[1]];
         let size = h.iter().chain(&h0).fold(1.0_f64, |s, v| s.max(v.abs()));
         for t in 0..k {
             let score = w * wk.w * wk.z * xt[t];
-            let want = lam * h0[t] + (1.0 - lam) * r * b0[t] + score;
+            let pull = if t == 0 {
+                hold * (b0[0] - scored[0])
+            } else {
+                0.0
+            };
+            let want = lam * h0[t] + (1.0 - lam) * pen0[t] * b0[t] + pull + score;
             assert!(
                 (h[t] - want).abs() <= 1e-10 * size,
                 "row {i}: {} vs {want}",
@@ -235,6 +269,7 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
             );
             worst_doc = worst_doc.max((h[t] - (lam * h0[t] + score)).abs() / size);
         }
+        pen0 = pen;
     }
     assert!(worst_doc > 1e-3, "{worst_doc}");
 }
@@ -265,10 +300,13 @@ fn glm_3_a_given_up_refit_under_a_link_undefined_at_zero_learns() {
         for (x, y) in stream_of(GlmFamily::Gamma, 3, 400, 21) {
             finite += usize::from(m.step(&x, &[Some(y)], 1.0, 1.0).pred[0].is_finite());
         }
-        assert_eq!(
-            finite,
-            399,
-            "{family:?} {link:?}: a given-up refit learns from its first row, {:?}",
+        // The second row on predicts but where the fit of the first few
+        // rows leaves a row's `η` at or below 0, which these links give no
+        // mean at (measured 3 such rows of the Gamma's and 1 of the
+        // Tweedie's, each among the first 10).
+        assert!(
+            finite >= 395,
+            "{family:?} {link:?}: a given-up refit learns from its first row, {finite} predicted, {:?}",
             m.coefficients()
         );
     }
@@ -388,7 +426,7 @@ fn glm_5_a_row_whose_score_overflows_leaves_the_gram_as_it_was() {
         max_step: f64::INFINITY,
         ..cfg_of(GlmFamily::Gamma, 1, 0)
     };
-    let mut m = Glm::new(c).unwrap();
+    let mut m = Glm::new(c).unwrap().unlevelled();
     m.beta[0] = vec![-30.0, 0.0];
     let twin = m.clone();
     m.step(&[1e100], &[Some(1e100)], 1.0, 1e98);
@@ -490,46 +528,44 @@ fn low_6_the_links_refusal_names_both_refits() {
     assert!(e.contains("refit_rows") && e.contains("refit_span"), "{e}");
 }
 
-/// GLM-4 (1), a confirmed defect whose fix is the user's to allow: the
-/// score `W (z − η)` is formed through `z = η + (y − μ) g'(μ)`, so at `η =
-/// 30` and a residual of order 1 it keeps two digits of `y − μ`, the rest
-/// lost to `η`'s rounding. The fix, a closed-form score in `Working`,
-/// moves every `glm` output's last bits; this test fails once it lands, and
-/// is then turned into a plain test.
+/// GLM-4 (1), fixed in PLAN 584 (M8-9): the score `W (z − η)` is formed in
+/// closed form, `y − μ` for the Poisson under the log link, so at `η = 30`
+/// and a residual of order 1 it keeps every digit, where formed through `z
+/// = η + (y − μ) g'(μ)` it kept two.
 #[test]
-#[should_panic(expected = "digits")]
-fn glm_4_the_score_at_the_clip_loses_its_digits() {
+fn glm_4_the_score_at_the_clip_keeps_its_digits() {
     let f = Family::new("glm", GlmFamily::Poisson, GlmLink::Log, 0.0).unwrap();
     let wk = f.working(ETA_CLIP, ETA_CLIP.exp().round() + 1.0).unwrap();
     let y = ETA_CLIP.exp().round() + 1.0;
-    let got = wk.w * (wk.z - wk.eta);
     // Exact: `y` and `μ` are within a factor of 2 (Sterbenz).
     let want = y - wk.mu;
-    let rel = (got - want).abs() / want.abs();
-    assert!(
-        rel <= 1e-12,
-        "the score keeps {:.1} digits: {got} vs {want}",
-        -rel.log10()
-    );
+    assert_eq!(wk.score.to_bits(), want.to_bits());
+    // Through `z` the digits went to `η`'s rounding.
+    let through_z = wk.w * (wk.z - wk.eta);
+    assert!((through_z - want).abs() / want.abs() > 1e-12);
 }
 
-/// GLM-4 (2), a confirmed defect whose fix is the user's to allow: the
-/// binomial's weight `μ (1 − μ)` at `η = 30` forms `1 − μ` by subtraction,
-/// `1e-13` from 1, so it keeps three digits. The exact weight is `e^−η /
-/// (1 + e^−η)²`. The fix moves every binomial `glm` output's last bits.
+/// GLM-4 (2), fixed in PLAN 584 (M8-9): the binomial's weight at `η = 30`
+/// is `e^−η / (1 + e^−η)²`, not `μ (1 − μ)`, whose `1 − μ`, `1e-13` read
+/// off 1, kept three digits; and its score at `y = 1` is `1 − μ` in the
+/// same closed form.
 #[test]
-#[should_panic(expected = "digits")]
-fn glm_4_the_binomials_weight_at_the_clip_loses_its_digits() {
+fn glm_4_the_binomials_weight_at_the_clip_keeps_its_digits() {
     let f = Family::new("glm", GlmFamily::Binomial, GlmLink::Logit, 0.0).unwrap();
     let wk = f.working(ETA_CLIP, 1.0).unwrap();
     let e = (-ETA_CLIP).exp();
     let want = e / ((1.0 + e) * (1.0 + e));
-    let rel = (wk.w - want).abs() / want;
+    assert!((wk.w - want).abs() <= 1e-15 * want, "{} vs {want}", wk.w);
+    let one_less = e / (1.0 + e);
     assert!(
-        rel <= 1e-12,
-        "the weight keeps {:.1} digits: {} vs {want}",
-        -rel.log10(),
-        wk.w
+        (wk.score - one_less).abs() <= 1e-15 * one_less,
+        "{}",
+        wk.score
+    );
+    let naive = wk.mu * (1.0 - wk.mu);
+    assert!(
+        (naive - want).abs() / want > 1e-12,
+        "the old form kept its digits"
     );
 }
 

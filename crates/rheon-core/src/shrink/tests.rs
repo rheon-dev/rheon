@@ -133,17 +133,89 @@ fn paper_lw(tp: &TwoPass, p: usize, n: f64) -> f64 {
     b_bar2.min(d2) / d2
 }
 
-/// Chen, Wiesel, Eldar and Hero (2010), Eq. 23, without the `2/p` terms, as
-/// scikit-learn has it: `min((tr S² + tr² S) / ((n + 1)(tr S² − tr² S / p)), 1)`.
+/// Chen, Wiesel, Eldar and Hero (2010), Eq. 23: `min(((1 − 2/p) tr S² +
+/// tr² S) / ((n + 1 − 2/p)(tr S² − tr² S / p)), 1)`.
 fn paper_oas(s: &[f64], p: usize, n: f64) -> f64 {
     let tr: f64 = (0..p).map(|i| s[i * p + i]).sum();
     let tr_s2: f64 = s.iter().map(|v| v * v).sum();
-    let den = (n + 1.0) * (tr_s2 - tr * tr / p as f64);
+    let two_p = 2.0 / p as f64;
+    let den = (n + 1.0 - two_p) * (tr_s2 - tr * tr / p as f64);
     if den == 0.0 {
         1.0
     } else {
-        ((tr_s2 + tr * tr) / den).min(1.0)
+        (((1.0 - two_p) * tr_s2 + tr * tr) / den).min(1.0)
     }
+}
+
+/// The paper's iteration (Eqs. 21 and 22), `Σ_j = (1 − ρ_j) S + ρ_j F`,
+/// `F = (tr S / p) I`, `ρ_{j+1} = ((1 − 2/p) tr(Σ_j S) + tr² Σ_j) / ((n + 1 −
+/// 2/p) tr(Σ_j S) + (1 − n/p) tr² Σ_j)`, run from `ρ = 0` to its fixed point
+/// on the full matrices: no arithmetic shared with Eq. 23's closed form.
+fn oas_iteration(s: &[f64], p: usize, n: f64) -> f64 {
+    let pf = p as f64;
+    let tr: f64 = (0..p).map(|i| s[i * p + i]).sum();
+    let mut rho = 0.0f64;
+    for _ in 0..100_000 {
+        let sig: Vec<f64> = (0..p * p)
+            .map(|ij| {
+                let f = if ij / p == ij % p { tr / pf } else { 0.0 };
+                (1.0 - rho) * s[ij] + rho * f
+            })
+            .collect();
+        let tr_sig_s: f64 = (0..p)
+            .map(|i| (0..p).map(|k| sig[i * p + k] * s[k * p + i]).sum::<f64>())
+            .sum();
+        let tr_sig: f64 = (0..p).map(|i| sig[i * p + i]).sum();
+        let next = ((1.0 - 2.0 / pf) * tr_sig_s + tr_sig * tr_sig)
+            / ((n + 1.0 - 2.0 / pf) * tr_sig_s + (1.0 - n / pf) * tr_sig * tr_sig);
+        let next = next.min(1.0);
+        if (next - rho).abs() <= 1e-15 {
+            return next;
+        }
+        rho = next;
+    }
+    rho
+}
+
+/// PLAN 584 (M10-8): **OAS is the paper's estimator**, the limit of its
+/// iteration, on matrices of 2, 3, 5 and 20 features, and not
+/// scikit-learn's form, which drops the `2/p` terms and at two features
+/// shrinks far more.
+#[test]
+fn oas_is_the_limit_of_the_papers_iteration() {
+    let mut s = 17u64;
+    for p in [2usize, 3, 5, 20] {
+        let n = 10.0 * p as f64 + 20.0;
+        // A covariance with unequal variances and correlated neighbours.
+        let a: Vec<f64> = (0..p * p).map(|_| lcg_u(&mut s) - 0.5).collect();
+        let m: Vec<f64> = (0..p * p)
+            .map(|ij| {
+                let (i, j) = (ij / p, ij % p);
+                (0..p).map(|k| a[i * p + k] * a[j * p + k]).sum::<f64>()
+                    + if i == j { (i + 1) as f64 } else { 0.0 }
+            })
+            .collect();
+        let tr: f64 = (0..p).map(|i| m[i * p + i]).sum();
+        let frob2: f64 = m.iter().map(|v| v * v).sum();
+        let got = oas(p, tr, frob2, Some(n));
+        let want = oas_iteration(&m, p, n);
+        assert!((got - want).abs() <= 1e-9, "p {p}: {got} vs {want}");
+        let sklearn = {
+            let alpha = frob2 / (p * p) as f64;
+            let mu2 = (tr / p as f64).powi(2);
+            ((alpha + mu2) / ((n + 1.0) * (alpha - mu2 / p as f64))).min(1.0)
+        };
+        if p == 2 {
+            assert!(sklearn > got, "{sklearn} vs {got}");
+        }
+    }
+}
+
+fn lcg_u(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
 }
 
 fn rel(a: f64, b: f64) -> f64 {
@@ -279,9 +351,11 @@ fn unit_weights_give_scikit_learns_intensities() {
             let delta = (delta_ - 2.0 * mu * emp_tr + pf * mu * mu) / pf;
             let beta = beta.min(delta);
             let sk_lw = if beta == 0.0 { 0.0 } else { beta / delta };
+            // OAS: scikit-learn's form with the paper's `2/p` terms, which
+            // its `OAS` drops (the module docs).
             let alpha = delta_ / (pf * pf);
-            let num = alpha + mu * mu;
-            let den = (nf + 1.0) * (alpha - mu * mu / pf);
+            let num = (1.0 - 2.0 / pf) * alpha + mu * mu;
+            let den = (nf + 1.0 - 2.0 / pf) * (alpha - mu * mu / pf);
             let sk_oas = if den == 0.0 {
                 1.0
             } else {
@@ -351,13 +425,11 @@ fn every_threshold_is_held_on_both_sides() {
     let s = ledoit_wolf(2, 2.0, 3.0, 3.0 + 1e-9, Some(10.0));
     assert!(s > 0.0 && s < 1e-8, "{s}");
     // OAS's clip at 1: a ratio above 1 (n small, S near μI) and below it.
-    // tr 2, ‖S‖² 2.02: α = 0.505, μ² = 1, num 1.505, den (n+1)·0.005.
+    // tr 2, ‖S‖² 2.02, p = 2: α = 0.505, μ² = 1, num (1 − 1) α + 1 = 1,
+    // den (n + 1 − 1)·0.005.
     assert_eq!(oas(2, 2.0, 2.02, Some(10.0)), 1.0);
     let s = oas(2, 2.0, 2.02, Some(400.0));
-    assert!(
-        (s - 1.505 / (401.0 * 0.005)).abs() < 1e-12 && s < 1.0,
-        "{s}"
-    );
+    assert!((s - 1.0 / (400.0 * 0.005)).abs() < 1e-12 && s < 1.0, "{s}");
 }
 
 #[test]

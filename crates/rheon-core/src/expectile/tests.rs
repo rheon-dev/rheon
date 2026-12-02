@@ -278,15 +278,11 @@ fn the_first_rows_refit_is_the_exact_fit_of_its_rows() {
         let want = lu_expectile(&kept, 0.85);
         let got = &m.coefficients()[0];
         assert!(rel(got, &want) < 1e-12, "{got:?} {want:?}");
-        let mut x = Vec::new();
-        assert!(chol_solve(
-            &m.gram[0],
-            &m.cross[0],
-            4,
-            &mut Vec::new(),
-            &mut x
-        ));
-        assert!(rel(&x, &want) < 1e-12);
+        // The sums it leaves solve to it.
+        let mut again = m.clone();
+        again.beta[0].fill(0.0);
+        again.solve(0);
+        assert!(rel(&again.beta[0], &want) < 1e-12);
     }
 }
 
@@ -458,7 +454,8 @@ fn the_fixed_bytes_are_the_shape_s() {
     );
 }
 
-/// The default refit is `max(200, 10 k)` held to the cap, and off under a
+/// The count refit a direct caller can take, `max(200, 10 k)` held to the
+/// cap (the bank's default is the adaptive refit), is off under a
 /// window or where the cap holds fewer than `2 k` rows.
 #[test]
 fn the_default_refit_fits_the_cap() {
@@ -484,10 +481,36 @@ fn the_default_refit_fits_the_cap() {
         1,
         true,
         false,
-        1 << 26
+        1 << 26,
+        0.9
     ));
-    assert!(!default_expectile_adaptive_refit(5, 1, true, true, cap));
-    assert!(!default_expectile_adaptive_refit(5, 4000, true, false, cap));
+    assert!(!default_expectile_adaptive_refit(
+        5, 1, true, true, cap, 0.9
+    ));
+    assert!(!default_expectile_adaptive_refit(
+        5, 4000, true, false, cap, 0.9
+    ));
+    // At 1/2 the one pass is the least-squares fit: no refit by default,
+    // on either side of the level.
+    assert!(!default_expectile_adaptive_refit(
+        5, 1, true, false, cap, 0.5
+    ));
+    assert!(default_expectile_adaptive_refit(
+        5,
+        1,
+        true,
+        false,
+        cap,
+        0.5 + 1e-9
+    ));
+    assert!(default_expectile_adaptive_refit(
+        5,
+        1,
+        true,
+        false,
+        cap,
+        0.5 - 1e-9
+    ));
 }
 
 /// Rows of weight 0 count in no clock (hard rule 9): the weighted rows of a
@@ -659,8 +682,9 @@ fn a_state_of_the_wrong_shape_is_refused() {
 }
 
 /// Under a ridge `r`, the one pass at `τ = 1/2` solves `(Σ v z z'/2 + r W D)
-/// β = Σ v z y / 2`, `W = Σ v` and `D` the slopes' diagonal: the penalized
-/// loss `Σ v a r² + r W |β_s|²` at every side 1/2, by faer's LU. And the
+/// β = Σ v z y / 2`, `W = Σ v` and `D` the slopes' diagonal of each
+/// feature's spread about its weighted mean, `Σ v (z − m)²/W`: the penalized
+/// loss `Σ v a r² + r W Σ s_i β_i²` at every side 1/2, by faer's LU. And the
 /// first rows' refit lands on the same penalized loss's minimiser, whose
 /// stationarity holds with the penalty's term.
 #[test]
@@ -688,8 +712,15 @@ fn a_ridge_penalizes_the_slopes_on_the_rows_weight() {
             b[i] += 0.5 * v * z[i] * y;
         }
     }
-    g[4] += r * w;
-    g[8] += r * w;
+    for i in 1..3 {
+        let mean = kept.iter().map(|(z, _, v)| v * z[i]).sum::<f64>() / w;
+        let spread = kept
+            .iter()
+            .map(|(z, _, v)| v * (z[i] - mean) * (z[i] - mean))
+            .sum::<f64>()
+            / w;
+        g[i * 3 + i] += r * w * spread;
+    }
     let want = oracle::solve(&g, &b);
     assert!(rel(&m.coefficients()[0], &want) < 1e-12);
     // A constant feature and a ridge: a fit from the first rows on.
@@ -772,7 +803,7 @@ fn adaptive_refit_doubles_plateaus_caps_and_roundtrips() {
     // 5. No k > 100 cliff: n_features = 105 refits cleanly when cap allows it.
     let big_cap = 1 << 20;
     assert!(default_expectile_adaptive_refit(
-        105, 1, true, false, big_cap
+        105, 1, true, false, big_cap, 0.8
     ));
     let wide = stream(105, 1200, 82);
     let mut c_wide = cfg(105, 0.8);

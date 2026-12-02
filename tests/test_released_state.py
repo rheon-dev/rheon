@@ -1209,6 +1209,10 @@ def _under_the_prior(got: pl.DataFrame, want: pl.DataFrame) -> list[str]:
             bad = np.isnan(a) != np.isnan(b)
         elif isinstance(u.dtype, pl.List) or isinstance(v.dtype, pl.List):
             bad = (u.is_null() != v.is_null()).to_numpy()
+        elif u.dtype.is_integer() and v.dtype.is_integer():
+            # `state`, the argmax of the posteriors the prior moves: a
+            # number where the release's is, as the floats are.
+            bad = (u.is_null() != v.is_null()).to_numpy()
         else:
             bad = ~(u.eq_missing(v).to_numpy())
         if bad.any():
