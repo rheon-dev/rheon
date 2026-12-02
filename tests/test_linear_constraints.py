@@ -384,6 +384,83 @@ def test_constraints_validation_refusals():
         rg.solve(g, constraints=([[1.0, 2.0, 0.0], [2.0, 4.0, 0.0]], [1.0, 2.0]))
 
 
+def test_gram_solve_constraints_on_a_feature_subset_is_the_kkt_solve():
+    """Review 584, P6-15: ``constraints`` beside ``features=`` (a subset of
+    the Gram's columns) and a ridge grid, held to the KKT system of the
+    constrained least squares on the rows themselves (numpy's LU, no
+    arithmetic shared with the Gram's Cholesky)."""
+    df = _linear_frame(21, n=300, k=3)
+    spec = rp.spec.ewridge("m", targets=["y"], features=["x0", "x1", "x2"], half_life=float("inf"))
+    bank = rp.ModelBank([spec])
+    bank.fit(df)
+    g = bank.gram("m")[0]
+    x = df.select("x0", "x2").to_numpy()
+    y = df["y"].to_numpy()
+    r_mat = np.array([[1.0, 2.0]])
+    rhs = np.array([0.5])
+    a = np.column_stack([np.ones(len(y)), x])
+    kkt = np.zeros((4, 4))
+    kkt[:3, :3] = a.T @ a
+    kkt[3, 1:3] = r_mat[0]
+    kkt[1:3, 3] = r_mat[0]
+    want = np.linalg.solve(kkt, np.concatenate([a.T @ y, rhs]))[:3]
+    got = rg.solve(g, ridge=[0.0, 0.0], features=["x0", "x2"], constraints=(r_mat, rhs))
+    assert g["columns"][1:] == ["x0", "x1", "x2"]
+    for beta in got:
+        # Over all the Gram's columns, the intercept first, x1 left out at 0.
+        coef = np.asarray(beta, dtype=float)
+        assert coef[2] == 0.0
+        kept = coef[[0, 1, 3]]
+        np.testing.assert_allclose(kept[1:] @ r_mat[0], rhs[0], atol=1e-12)
+        np.testing.assert_allclose(kept, want, rtol=1e-9, atol=1e-10)
+
+
+_ONE_RULE_CASES = [
+    # (R, r): rows a hair apart are independent to a spec, and so to the solve.
+    ([[1.0, 1.0, 0.0], [1.0, 1.0, 1e-15]], [1.0, 1.0]),
+    # Booleans are not numbers to a spec's annotation.
+    ([[True, False, False]], [1.0]),
+    # One axis of R, a scalar r, text.
+    ([1.0, 1.0, 0.0], [1.0]),
+    ([[1.0, 1.0, 0.0]], 1.0),
+    ("R", [1.0]),
+    # A row and its right-hand side at any scale are one constraint.
+    ([[1e200, 1e200, 0.0]], [1e200]),
+    ([[1e-200, 1e-200, 0.0]], [1e-200]),
+    ([[float("nan"), 1.0, 0.0]], [1.0]),
+    ([[0.0, 0.0, 0.0]], [0.0]),
+]
+
+
+@pytest.mark.parametrize("case", range(len(_ONE_RULE_CASES)))
+def test_gram_solve_and_a_spec_check_constraints_by_one_rule(case: int):
+    """Review 584, P6-9: ``gram.solve`` checked ``constraints`` with a second
+    implementation, which refused rows a spec accepts and accepted Booleans
+    a spec refuses. Now one rule: each pair is refused by both, as the same
+    exception type, or accepted by both; and a row at 1e200 or 1e-200, whose
+    norm is finite though its square is not, is one constraint for both."""
+    pair = _ONE_RULE_CASES[case]
+    base = dict(targets=["y"], features=["x0", "x1", "x2"], half_life=50.0)
+    df = _linear_frame(0, n=50, k=3)
+    bank = rp.ModelBank([rp.spec.ewridge("m", **base)])
+    bank.fit(df)
+    g = bank.gram("m")[0]
+    spec_error: type[Exception] | None = None
+    try:
+        rp.spec.ewridge("c", **base, constraints=pair)
+    except (TypeError, ValueError) as e:
+        spec_error = TypeError if isinstance(e, TypeError) else ValueError
+    solve_error: type[Exception] | None = None
+    try:
+        beta = rg.solve(g, constraints=pair)
+    except (TypeError, ValueError) as e:
+        solve_error = TypeError if isinstance(e, TypeError) else ValueError
+    assert spec_error == solve_error, (pair, spec_error, solve_error)
+    if solve_error is None and case in (5, 6):
+        unit = rg.solve(g, constraints=([[1.0, 1.0, 0.0]], [1.0]))
+        np.testing.assert_allclose(np.asarray(beta), np.asarray(unit), rtol=1e-12, atol=1e-12)
+
+
 # ---------------------------------------------------------------------------
 # 50-seed oracle grid + ledger guard against statsmodels GLM.fit_constrained
 # ---------------------------------------------------------------------------

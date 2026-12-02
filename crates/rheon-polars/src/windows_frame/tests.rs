@@ -2458,3 +2458,165 @@ fn a_state_that_does_not_fit_its_call_or_its_frame_is_refused() {
         "{err}"
     );
 }
+
+/// P2-3: `since` is held to a boolean whatever another formula read of the
+/// same node first: an integer `e` read as an `ewm_mean`'s input before a
+/// `rolling_max`'s `since` is refused as it is alone, in both orders.
+#[test]
+fn a_since_is_a_boolean_whichever_formula_reads_it_first() {
+    let df = df!("t" => [0.0, 1.0, 2.0], "x" => [1.0, 2.0, 3.0], "e" => [0i64, 1, 0]).unwrap();
+    let mean = r#"{"name": "a", "tree": ["ewm_mean", ["col", "e"], {"half_life": 1}]}"#;
+    let max = r#"{"name": "m", "tree": ["rolling_max", ["col", "x"], {"window_size": 5, "since": ["col", "e"]}]}"#;
+    for formulas in [
+        format!("{mean}, {max}"),
+        format!("{max}, {mean}"),
+        max.to_string(),
+    ] {
+        let json = format!(r#"{{"formulas": [{formulas}], "clock": "t", "gap_cap": 100}}"#);
+        let err = WindowsRun::new(config(&json), df.schema())
+            .err()
+            .expect("refused")
+            .into_string();
+        assert!(err.contains("since must be a boolean"), "{formulas}: {err}");
+    }
+}
+
+/// P2-6: a call of inverts alone runs, on an empty core, as a call of row
+/// operators alone does, and saves and resumes; each root is the row's own.
+#[test]
+fn a_call_of_inverts_alone_runs() {
+    const INV: &str = r#"{"formulas": [{"name": "r", "tree": ["invert",
+            ["+", ["unknown"], ["lit", 1.0]], ["col", "x"], ["lit", -50.0], ["lit", 50.0],
+            {"increasing": true}]}], "clock": "t", "gap_cap": 100}"#;
+    let df = frame(&[0.0, 1.0, 2.0, 3.0]);
+    let mut run = WindowsRun::new(config(INV), df.schema()).unwrap();
+    let mut out = run.feed(&df.slice(0, 2), None).unwrap();
+    let state = run.save_bytes().unwrap();
+    let rest = df.slice(2, 2);
+    let mut run = WindowsRun::load_bytes(&state, config(INV), rest.schema()).unwrap();
+    out.vstack_mut(&run.feed(&rest, None).unwrap()).unwrap();
+    out.vstack_mut(&run.finish().unwrap()).unwrap();
+    assert_eq!(out.height(), 4);
+    let r: Vec<f64> = out
+        .column("r")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .iter()
+        .map(|v| v.unwrap())
+        .collect();
+    for (got, x) in r.iter().zip([0.0, 10.0, 20.0, 30.0]) {
+        assert!((got - (x - 1.0)).abs() < 1e-9, "{got} against {}", x - 1.0);
+    }
+}
+
+/// P2-4: a state holding rows with a row operator's column resumes under
+/// another spelling of its duration, as one with window operators alone
+/// does: the held column is named by the operator, not its spelling.
+#[test]
+fn a_state_with_a_clock_operator_resumes_another_spelling() {
+    let ms = |v: Vec<i64>| {
+        Series::new("t".into(), v)
+            .cast(&DataType::Datetime(TimeUnit::Milliseconds, None))
+            .unwrap()
+    };
+    let t: Vec<i64> = (0..6).map(|i| i * 1_000).collect();
+    let e: Vec<i64> = t.iter().map(|v| v - 250 - v / 10).collect();
+    let mut es = ms(e);
+    es.rename("e".into());
+    let df = df!("t" => ms(t), "e" => es, "x" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
+    let call = |h: &str| {
+        config(&format!(
+            r#"{{"formulas": [
+                {{"name": "lag", "tree": ["clock_lag", ["col", "t"], {{"event": ["col", "e"], "half_life": "{h}"}}]}},
+                {{"name": "ahead", "tree": ["rewm_mean", ["col", "x"], {{"half_life": "1m", "window_size": "1m"}}]}}],
+                "clock": "t", "gap_cap": "1h"}}"#
+        ))
+    };
+    let mut whole = WindowsRun::new(call("60s"), df.schema()).unwrap();
+    let mut want = whole.feed(&df, None).unwrap();
+    want.vstack_mut(&whole.finish().unwrap()).unwrap();
+    let mut first = WindowsRun::new(call("60s"), df.schema()).unwrap();
+    let got = first.feed(&df.slice(0, 3), None).unwrap();
+    let bytes = first.save_bytes().unwrap();
+    for h in ["1m", "60000ms"] {
+        let mut second = WindowsRun::load_bytes(&bytes, call(h), df.schema())
+            .unwrap_or_else(|e| panic!("{h}: {e}"));
+        let mut out = got.clone();
+        out.vstack_mut(&second.feed(&df.slice(3, 3), None).unwrap())
+            .unwrap();
+        out.vstack_mut(&second.finish().unwrap()).unwrap();
+        assert!(out.equals_missing(&want), "{h}");
+    }
+}
+
+/// P2-2: `settle` lets a group's windows waiting on the last stamp out as
+/// they stand, so a later row of that group at that stamp in the same
+/// session is refused, by row, even where the input's first row (another
+/// group's, opening a new session) passes the first-row check. A row of a
+/// group the settle did not read at that stamp is taken.
+#[test]
+fn a_row_joining_a_settled_stamp_is_refused_by_group() {
+    const CALL: &str = r#"{"formulas": [{"name": "b", "tree": ["ewm_mean", ["col", "x"],
+            {"half_life": 2, "window_size": 5}]}], "clock": "t", "gap_cap": 100,
+            "group": "g", "session": "s"}"#;
+    let frame = |g: &[&str], s: &[i64], t: &[f64]| {
+        df!("g" => g, "s" => s, "t" => t, "x" => t.iter().map(|v| v + 1.0).collect::<Vec<_>>())
+            .unwrap()
+    };
+    let first = frame(&["A", "B"], &[1, 1], &[0.0, 3.0]);
+    let mut run = WindowsRun::new(config(CALL), first.schema()).unwrap();
+    run.feed(&first, None).unwrap();
+    run.settle().unwrap();
+    let state = run.save_bytes().unwrap();
+    // A's new session at the stamp passes the first-row check; B's row at
+    // the stamp B's windows were read at is refused.
+    let next = frame(&["A", "B"], &[2, 1], &[3.0, 3.0]);
+    let mut run = WindowsRun::load_bytes(&state, config(CALL), next.schema()).unwrap();
+    let err = run.feed(&next, None).expect_err("refused").to_string();
+    assert!(
+        err.contains("row 1 (counting from 0) is at the last clock value"),
+        "{err}"
+    );
+    // B in a new session at the stamp, or at a later stamp, is taken.
+    for (s, t) in [(2, 3.0), (1, 4.0)] {
+        let next = frame(&["A", "B"], &[2, s], &[3.0, t]);
+        let mut run = WindowsRun::load_bytes(&state, config(CALL), next.schema()).unwrap();
+        run.feed(&next, None).unwrap();
+    }
+}
+
+/// P1a-7: a capped window warns once when a group's queue passes half its
+/// `max_state_bytes`, as a cross operator and a profile do, before the row
+/// that passes the cap is refused.
+#[test]
+fn a_rolling_window_warns_at_half_its_cap() {
+    const CALL: &str = r#"{"formulas": [{"name": "m", "tree": ["rolling_max", ["col", "x"],
+            {"window_size": 1000, "max_state_bytes": 4000}]}], "clock": "t", "gap_cap": 100}"#;
+    let t: Vec<f64> = (0..200).map(f64::from).collect();
+    let df = frame(&t);
+    let mut run = WindowsRun::new(config(CALL), df.schema()).unwrap();
+    let mut warned = Vec::new();
+    let mut refused = None;
+    for i in 0..200 {
+        match run.feed(&df.slice(i, 1), None) {
+            Ok(_) => warned.extend(run.take_warning()),
+            Err(e) => {
+                refused = Some(e.to_string());
+                break;
+            }
+        }
+    }
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(
+        warned[0].contains("rolling_max (in m)")
+            && warned[0].contains("past half of its max_state_bytes of 4000"),
+        "{}",
+        warned[0]
+    );
+    assert!(
+        refused
+            .expect("refused at the cap")
+            .contains("max_state_bytes of")
+    );
+}

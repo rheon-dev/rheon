@@ -724,6 +724,24 @@ impl PyModelBank {
         Ok(this.inner.take_notices())
     }
 
+    /// Hold the stale-row summary for a run's end, or not
+    /// (`Bank::set_defer_step_back`).
+    fn set_defer_step_back(slf: &Bound<'_, Self>, on: bool) -> PyResult<()> {
+        let mut this = slf
+            .try_borrow_mut()
+            .map_err(|_| busy("set_defer_step_back"))?;
+        this.inner.set_defer_step_back(on);
+        Ok(())
+    }
+
+    /// The held stale-row summary (`Bank::take_step_back_summary`).
+    fn take_step_back_summary(slf: &Bound<'_, Self>) -> PyResult<Vec<String>> {
+        let mut this = slf
+            .try_borrow_mut()
+            .map_err(|_| busy("take_step_back_summary"))?;
+        Ok(this.inner.take_step_back_summary())
+    }
+
     /// Output struct field names per spec (in order), for schema inspection.
     fn output_fields(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<String>>> {
         let this = slf.try_borrow().map_err(|_| busy("output_fields"))?;
@@ -2231,11 +2249,12 @@ impl PyBars {
         Ok(PyDataFrame(out))
     }
 
-    /// The open bars at the input's end, each with `complete = false`
-    /// (`Bars::finish`).
-    fn finish(slf: &Bound<'_, Self>) -> PyResult<PyDataFrame> {
+    /// The open bars at the input's end, each with `complete = false`;
+    /// with `limit`, at most that many, the rest left open (`Bars::finish`).
+    #[pyo3(signature = (limit=None))]
+    fn finish(slf: &Bound<'_, Self>, limit: Option<usize>) -> PyResult<PyDataFrame> {
         let mut this = slf.try_borrow_mut().map_err(|_| bars_busy())?;
-        let out = this.inner.finish().map_err(|e| run_err(&e, None))?;
+        let out = this.inner.finish(limit).map_err(|e| run_err(&e, None))?;
         Ok(PyDataFrame(out))
     }
 
@@ -2356,6 +2375,7 @@ fn _rheon(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gramfit::gram_ridge_jobs, m)?)?;
     m.add_function(wrap_pyfunction!(gramfit::gram_path_jobs, m)?)?;
     m.add_function(wrap_pyfunction!(gramfit::gram_qp_solve, m)?)?;
+    m.add_function(wrap_pyfunction!(gramfit::validate_constraints, m)?)?;
     m.add_function(wrap_pyfunction!(native_version, m)?)?;
     m.add_function(wrap_pyfunction!(schema_version, m)?)?;
     m.add_function(wrap_pyfunction!(thread_pool_size, m)?)?;

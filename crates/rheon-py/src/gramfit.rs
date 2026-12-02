@@ -719,6 +719,22 @@ pub(crate) fn gram_path_jobs<'py>(
         .collect())
 }
 
+/// Check `constraints = (R, r)` for `n_features` slopes by the rule a spec's
+/// `constraints` is checked by (`LinearConstraints::validate`), so
+/// `rheon.gram.solve` and a spec say one thing of one pair (review 584,
+/// P6-9): the shape, finite values, no zero row, full row rank.
+#[pyfunction]
+pub(crate) fn validate_constraints(
+    matrix: Vec<Vec<f64>>,
+    rhs: Vec<f64>,
+    n_features: usize,
+    who: &str,
+) -> PyResult<()> {
+    rheon_polars::rheon_core::LinearConstraints { matrix, rhs }
+        .validate(who, n_features)
+        .map_err(PyValueError::new_err)
+}
+
 /// Solve bounded / fixed-sum ridge regression on one Gram target across a grid
 /// of penalties, using the exact same primal active-set QP solver as `ewridge`.
 #[pyfunction]

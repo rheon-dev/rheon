@@ -594,7 +594,8 @@ def refresh_time(
         (default) refuses the row, while ``"skip"`` drops the stale row without
         advancing the group's clock or emitting into the grid, records the
         per-group count in state, and emits one :class:`~rheon.ReadinessWarning`
-        when any row is dropped.
+        a run when any row is dropped. A state saved under either policy goes
+        on under the other, its counts kept.
     ``chunk_size``
         The rows read at a time, at least 1. The default, ``None``, is the
         library's default chunk size. It changes no output.
@@ -919,14 +920,64 @@ def refresh_time(
     return plan if isinstance(lf, pl.LazyFrame) else plan.collect()
 
 
+def _warn_spent_source(who: str, what: str) -> None:
+    """The bank's `ConsumedSourceWarning`, for a stream function whose
+    Python-scan input gave no rows: the shape of a spent single-use
+    stream. ``what`` says what gave none, such as "the query"."""
+    warnings.warn(
+        ConsumedSourceWarning(
+            f"{who}: {what} gave no rows, and it reads a source written in Python, such as "
+            "`pl.scan_arrow_c_stream` over a DuckDB relation, a pyarrow reader or anything with "
+            "`__arrow_c_stream__`, which gives its rows once, so a second run of the query reads "
+            "nothing. Build the query again for each run, calling `pl.scan_arrow_c_stream(...)` "
+            "inside the loop, or, if the source really is empty, silence this warning with "
+            '`warnings.simplefilter("ignore", rheon.polars.ConsumedSourceWarning)`.'
+        ),
+        stacklevel=_user_stacklevel(),
+    )
+
+
 #: The kinds of bar :func:`bars` builds.
 _BAR_KINDS = ("count", "sum", "imbalance")
 
 #: The aggregations a bar takes, by Polars' serialized name.
 _BAR_AGGS = {"First": "first", "Last": "last", "Min": "min", "Max": "max", "Sum": "sum"}
 
+#: The keys an aggregation's body may hold beside its input, by Polars'
+#: serialized name: any other is an option this version does not read, and
+#: is refused by name rather than dropped.
+_BAR_AGG_KEYS = {
+    "Min": {"input", "propagate_nans"},
+    "Max": {"input", "propagate_nans"},
+    "Count": {"input", "include_nulls"},
+}
+
 #: The columns every bar has, which an aggregate cannot be named.
-_BAR_COLUMNS = ("bar", "time_open", "time_close", "thresholds", "carry", "complete")
+_BAR_COLUMNS = (
+    "bar",
+    "time_open",
+    "time_close",
+    "time_known",
+    "thresholds",
+    "carry",
+    "complete",
+)
+
+
+def _refuse_operator(tree: Any, who: str, role: str) -> None:
+    """Refuse a part of :func:`bars` that holds a window operator or an
+    invert: a bar reads its columns a row at a time, and computes no
+    operator, so the operator's column would reach Polars as a column no
+    frame has."""
+    ops = _formula.operators(tree)
+    if ops or _formula.holds_invert(tree):
+        name = ops[0][0] if ops else "invert"
+        raise RefusedValueError(
+            f"{who}: {role} holds the operator {name}, which a bar does not compute. Add it as a "
+            "column with rp.stream.with_windows first, and pass that column, such as "
+            f'{role}=pl.col("signed") after with_windows(..., signed=...).'
+        )
+
 
 #: The prefix of the columns :func:`bars` computes for itself.
 _BAR_HIDDEN = "_rp_bars_"
@@ -962,16 +1013,31 @@ def _bar_aggregates(
                 "otherwise."
             )
         found = 0
+        used: list[str] = []
 
-        def walk(node: Any, name: str = name) -> Any:
+        def walk(node: Any, name: str = name, used: list[str] = used) -> Any:
             nonlocal found
             if node == "Len":
                 kind, tree = "len", None
             elif isinstance(node, dict) and len(node) == 1 and "Agg" in node:
                 ((agg, body),) = node["Agg"].items()
+                if isinstance(body, dict) and "input" in body:
+                    extra = sorted(set(body) - _BAR_AGG_KEYS.get(agg, {"input"}))
+                    if extra:
+                        raise RefusedValueError(
+                            f"{who}: aggregate {name!r} gives the aggregation {agg} the option "
+                            f"{extra[0]}, which a bar does not read. Write it with {accepted}, "
+                            "without that option."
+                        )
                 if agg in _BAR_AGGS:
                     inner = body["input"] if isinstance(body, dict) and "input" in body else body
                     kind = _BAR_AGGS[agg]
+                    if (
+                        agg in ("Min", "Max")
+                        and isinstance(body, dict)
+                        and body.get("propagate_nans")
+                    ):
+                        kind = "nan_" + kind
                 elif agg == "Count" and isinstance(body, dict):
                     inner = body["input"]
                     kind = "len" if body.get("include_nulls") else "count"
@@ -982,6 +1048,7 @@ def _bar_aggregates(
                         "the row, with element-wise arithmetic around them."
                     )
                 tree = _formula._walk(inner, f"{who}: the input of aggregate {name!r}")
+                _refuse_operator(tree, who, f"the input of aggregate {name!r}")
             else:
                 if isinstance(node, dict):
                     return {k: walk(v) for k, v in node.items()}
@@ -1000,6 +1067,11 @@ def _bar_aggregates(
                         inputs[column] = _formula.from_tree(tree)
                 seen[key] = f"{prefix}agg{len(aggs)}"
                 aggs.append({"kind": kind, "column": column, "name": seen[key]})
+            # The aggregation itself in the aggregate's text, so a load
+            # compares what each aggregation is of, not just the arithmetic
+            # around it: an edited kind, input column or input expression
+            # is another call.
+            used.append(f"{seen[key]}={kind}({'' if tree is None else _formula.compact(tree)})")
             return {"Column": seen[key]}
 
         try:
@@ -1016,9 +1088,64 @@ def _bar_aggregates(
                 f"{accepted}."
             )
         tree = _formula._walk(replaced, f"{who}: aggregate {name!r}")
+        _refuse_operator(tree, who, f"aggregate {name!r}")
         outer.append((name, tree))
-        texts.append(f"{name}={_formula.compact(tree)}")
+        texts.append(f"{name}={_formula.compact(tree)} with {', '.join(used)}")
     return outer, aggs, inputs, texts
+
+
+@overload
+def bars(
+    lf: pl.LazyFrame,
+    *,
+    clock: str,
+    kind: Literal["count", "sum", "imbalance"],
+    threshold: float | str | pl.Expr,
+    quantity: str | pl.Expr | None = None,
+    group: str | None = None,
+    weight: str | None = None,
+    session: str | None = None,
+    gap_cap: float | Duration | None = None,
+    max_span: float | Duration | None = None,
+    restart_after_step_back: float | Duration | None = None,
+    on_step_back: Literal["error", "skip"] = "error",
+    partial: Literal["keep", "drop"] = "keep",
+    group_close: Literal["monotone"] | None = None,
+    final: bool = False,
+    max_state_bytes: int = 256 * 1024,
+    max_total_bytes: int = 1 << 30,
+    chunk_size: int | None = None,
+    load_state: State | bytes | None = None,
+    save_state: State | None = None,
+    **aggregates: pl.Expr,
+) -> pl.LazyFrame: ...
+
+
+@overload
+def bars(
+    lf: pl.DataFrame,
+    *,
+    clock: str,
+    kind: Literal["count", "sum", "imbalance"],
+    threshold: float | str | pl.Expr,
+    quantity: str | pl.Expr | None = None,
+    group: str | None = None,
+    weight: str | None = None,
+    session: str | None = None,
+    gap_cap: float | Duration | None = None,
+    max_span: float | Duration | None = None,
+    restart_after_step_back: float | Duration | None = None,
+    on_step_back: Literal["error", "skip"] = "error",
+    partial: Literal["keep", "drop"] = "keep",
+    group_close: Literal["monotone"] | None = None,
+    final: bool = False,
+    max_state_bytes: int = 256 * 1024,
+    max_total_bytes: int = 1 << 30,
+    chunk_size: int | None = None,
+    load_state: State | bytes | None = None,
+    save_state: State | None = None,
+    **aggregates: pl.Expr,
+) -> pl.DataFrame: ...
 
 
 @_renamed_keywords
@@ -1080,14 +1207,19 @@ def bars(
         A number above 0 and at most 1e100 (under ``"count"`` a whole number
         of rows), or a column or an element-wise expression read at each row,
         such as a day's expected volume joined from a small table. A bar
-        closes when its quantity *reaches* the threshold: ``>=``.
+        closes when its quantity *reaches* the threshold: ``>=``. An
+        expression holds no window operator: compute one with
+        :func:`with_windows` first and pass its column (Examples).
     ``quantity``
         Under ``"sum"`` and ``"imbalance"``, the column or element-wise
         expression of the row to sum, such as
         ``pl.col("price") * pl.col("size")``. A value that is null, NaN,
         infinite or past 1e100 in magnitude (the rule every spec column
-        follows) adds 0, and the row is still a row of the bar. Not taken under
-        ``"count"``.
+        follows) adds 0, and the row is still a row of the bar. An integer
+        column wider than 64 bits is refused, and so is an expression that
+        holds a window operator, such as ``rp.ops.tick_sign``: compute it
+        with :func:`with_windows` first and pass its column (Examples). Not
+        taken under ``"count"``.
     ``group``
         A column whose every value has bars of its own, such as a symbol: an
         integer, a String, a Categorical or a Date. The bars of all groups come
@@ -1095,8 +1227,10 @@ def bars(
     ``weight``
         A column of 0 and 1. A row of weight 0 is in no bar and no clock: it
         adds nothing to the quantity, enters no aggregate, is never a bar's
-        open or close, and cannot end a gap or start a session; it is still
-        read for the order check. A null weight is 0. Any other value is
+        open or close, and cannot end a gap or start a session. It is still
+        held to its group's order, against the last row of positive weight,
+        and moves no clock, so the stream behaves as if it were not there.
+        A null weight is 0. Any other value is
         refused: a row is in its bar or not, and a bar's count or high has no
         meaning for a fraction of a row. For a weighted count, sum the weight
         column with ``kind="sum"``. Default ``None``: every row is in.
@@ -1108,16 +1242,19 @@ def bars(
         row; and at a row whose clock steps back by more than
         ``restart_after_step_back`` (without it any step back follows
         ``on_step_back``).
-        A span is a number of clock units, or a duration on a temporal clock.
-        A cut also drops the remainder carried, since the carry counts
-        thresholds over one unbroken stretch of the stream.
+        A span is a number of clock units, or a duration on a temporal clock;
+        an infinite one is no cut. A cut also drops the remainder carried,
+        since the carry counts thresholds over one unbroken stretch of the
+        stream.
     ``on_step_back``
         What to do when a group's clock steps strictly backward without
         exceeding ``restart_after_step_back``: ``"error"`` (default) refuses
         the row, while ``"skip"`` drops the stale row without updating any bar
-        or advancing the group's clock, persists per-group drop counts in
-        state, and emits one :class:`~rheon.ReadinessWarning` when any row is
-        dropped.
+        or advancing the group's clock, keeps each open group's drop count in
+        the state, and emits one :class:`~rheon.ReadinessWarning` a run when
+        any row is dropped. The policy shapes nothing else in the state, so a
+        state saved under either goes on under the other: a day that failed
+        on a late row reruns from the day before's state under ``"skip"``.
     ``partial``
         ``"keep"``, the default, emits a bar cut short with ``complete`` false
         and ``thresholds`` 0; ``"drop"`` leaves it out.
@@ -1130,10 +1267,13 @@ def bars(
     ``final``
         ``True`` when the input is the whole stream: the bars still open at its
         end are emitted, with ``complete`` false, and a saved state holds none
-        open. Default ``False``: an open bar has not reached its threshold, so
+        open. The open bars come out in the order of the groups' keys, as
+        numbers for an integer ``group`` and as text otherwise; under a slice
+        of the output only those the slice wants, the rest kept open in the
+        state. Default ``False``: an open bar has not reached its threshold, so
         it is not a bar of the rule; it is kept in the state for the next run.
     ``max_state_bytes``
-        The most bytes one group may hold, 256 KiB by default. A group's bytes
+        The most bytes one group may hold, 262144 (256 KB) by default. A group's bytes
         are fixed by the call but for its key's text, so a call past it is
         refused when the query is built, and a group whose key takes it past
         is refused when it first appears.
@@ -1147,32 +1287,47 @@ def bars(
     ``load_state``
         The path of a state :func:`bars` saved, to go on from, or the state's
         bytes, such as a stage :func:`load_checkpoint` gives back. It must have
-        been saved by the same call. Default ``None``.
+        been saved by the same call: the same settings, the same aggregations
+        of the same inputs, each read from a column of the same kind (an
+        integer, an unsigned integer, a float, a Boolean, or one temporal
+        type), so that an open bar's values mean what they say; anything
+        else is named and refused. ``on_step_back`` may differ. Default
+        ``None``.
     ``save_state``
         The path of a file to save the state to once the input is fed. Default
         ``None``: save nothing.
     ``**aggregates``
         Each output column's name and its Polars aggregation over the bar's
-        rows: ``first``, ``last``, ``min``, ``max``, ``sum``, ``count`` and
-        ``pl.len()``, each over an element-wise expression of the row, with
-        element-wise arithmetic around them, such as
-        ``vwap=(pl.col("price") * pl.col("size")).sum() / pl.col("size").sum()``.
+        rows: ``first``, ``last``, ``min``, ``max``, ``nan_min``, ``nan_max``,
+        ``sum``, ``count`` and ``pl.len()``, each over an element-wise
+        expression of the row, with element-wise arithmetic around them, such
+        as ``vwap=(pl.col("price") * pl.col("size")).sum() / pl.col("size").sum()``.
         Each gives what Polars' ``group_by`` gives over the bar's rows, dtype
-        and nulls included. A float sum is rounded once, to nearest, as
-        Python's ``math.fsum`` rounds it; Polars' own float sum is not
-        correctly rounded, so it can differ from it in the last bits.
+        and nulls included, but for sums. A float sum is rounded once, to
+        nearest, as Python's ``math.fsum`` rounds it; Polars' own float sum
+        is not correctly rounded, so it can differ from it in the last bits.
+        Past ``2**1020`` in magnitude, where an exact sum could overflow, the
+        sum goes on in one double, as Polars' does. A ``Float32`` sum is
+        rounded twice, to a double and then to ``Float32``. An integer sum
+        past its dtype is refused, where Polars wraps it. An option of an
+        aggregation that a bar does not read is refused by name.
 
     .. rubric:: Returns
 
     The kind of frame it was given, with one row per bar, in the order of the
-    rows that closed them: the ``group`` column, in its input dtype;
+    rows that emitted them: the ``group`` column, in its input dtype;
     ``bar``, the bar's index within its group from 0, continued across a
     resume; ``time_open`` and ``time_close``, the clock of the bar's first
-    and last row, in the clock's dtype; ``thresholds``, how many thresholds
-    the closing row crossed (1 almost always, more for a row larger than the
-    threshold, which stays whole in one bar; 0 for a bar cut short);
-    ``carry``, under ``"sum"`` only, the remainder carried into the next bar,
-    rounded once to a double; ``complete``, false for a bar cut short or
+    and last row, in the clock's dtype; ``time_known``, the clock of the row
+    the bar was emitted at, when it became known: its ``time_close`` for a
+    bar that reached its threshold, the clock of the row that cut it for a
+    bar cut short, and null for one ``final`` emits; ``thresholds``, how many
+    thresholds the closing row crossed (1 almost always, more for a row
+    larger than the threshold, which stays whole in one bar; 0 for a bar cut
+    short); ``carry``, under ``"sum"`` only, the quantity past the last
+    multiple of the threshold at the bar's end, rounded once to a double,
+    which a complete bar carries into the next and a bar cut short or
+    emitted by ``final`` drops; ``complete``, false for a bar cut short or
     emitted by ``final``; and the aggregates, in the order given.
 
     .. rubric:: Raises
@@ -1180,14 +1335,20 @@ def bars(
     :class:`~rheon.ColumnNotFoundError`
         A column named is not in the frame.
     :class:`~rheon.WrongTypeError`
-        A column is of a type the call cannot read, or a keyword's value is.
+        A column is of a type the call cannot read, or a keyword's value is,
+        such as a ``max_state_bytes`` that is not an int.
     ``ValueError``
-        A setting outside its range, an aggregate that is not one a bar
-        takes, a ``load_state`` saved by another call, or, when the query
-        runs, a row the call cannot take, named: a null clock, a step back, a
-        weight other than 0 or 1, a quantity below 0 under ``"sum"``, a
-        missing or non-positive threshold, or a group past the caps. Under
-        py-polars 1.x the error arrives inside Polars' ``ComputeError``.
+        A setting outside its range; a threshold that is not finite, above
+        0 and at most 1e100; an aggregate that is not one a bar takes, or an
+        option of one it does not read; a window operator or an invert in
+        ``quantity``, ``threshold`` or an aggregate
+        (:class:`~rheon.RefusedValueError`); a ``load_state`` saved by
+        another call; or, when the query runs, a row the call cannot take,
+        named: a null clock, a step back, a weight other than 0 or 1, a
+        quantity below 0 under ``"sum"``, a missing or non-positive
+        threshold, a row that crosses ``2**53`` thresholds, an integer sum
+        past its dtype, or a group past the caps. Under py-polars 1.x the
+        error arrives inside Polars' ``ComputeError``.
 
     .. rubric:: Examples
 
@@ -1207,14 +1368,38 @@ def bars(
 
     .. code-block:: text
 
-        (0, 1, 2, 1, 0.0, True, 10.5, 10.0)
-        (1, 3, 4, 3, 8.0, True, 10.0, 38.0)
-        (2, 5, 5, 1, 0.0, True, 9.75, 2.0)
+        (0, 1, 2, 2, 1, 0.0, True, 10.5, 10.0)
+        (1, 3, 4, 4, 3, 8.0, True, 10.0, 38.0)
+        (2, 5, 5, 5, 1, 0.0, True, 9.75, 2.0)
 
     The second bar's last row, a trade of 35, takes the total from 13 to 48:
     it crosses three multiples of 10 at once and stays whole in the bar, and
     the 8 past the fourth multiple is carried, so the next bar closes at the
     row of size 2, at a total of 50.
+
+    Imbalance bars of signed volume take the sign from a window operator,
+    which a bar does not compute, so the sign is a column of a
+    :func:`with_windows` run first:
+
+    .. code-block:: python
+
+        ticks = pl.DataFrame(
+            {
+                "t": [0, 1, 2, 3, 4, 5],
+                "price": [10.0, 10.5, 10.5, 10.0, 9.5, 10.0],
+                "size": [5.0, 6.0, 7.0, 3.0, 4.0, 9.0],
+            }
+        )
+        ticks.write_parquet("ticks.parquet")
+        signed = rp.stream.with_windows(
+            pl.scan_parquet("ticks.parquet"),
+            clock="t",
+            gap_cap=10,
+            signed=rp.ops.tick_sign("price") * pl.col("size"),
+        )
+        imbalance = rp.stream.bars(
+            signed, clock="t", kind="imbalance", quantity="signed", threshold=10.0
+        ).collect()
 
     .. rubric:: Notes
 
@@ -1227,19 +1412,28 @@ def bars(
     and the same bits on every system: a state saved on one continues to
     the bit on another.
 
-    **A bar's clock is its close.** A bar is known only at the row that
-    closes it, and every value in it comes from rows at or before that row, so
-    a bank that learns on bars at ``time_close`` still predicts each bar
-    before learning from it. Ties on the clock are broken by row order: a row
-    at the closing row's clock but after it opens the next bar, so two bars
-    can share a ``time_close``.
+    **A bar's clock is when it is known.** Every value in a bar comes from
+    rows at or before its ``time_close``, but a bar is known only at the row
+    that emitted it: the closing row for a bar that reached its threshold,
+    and for a bar cut short the row that cut it, which may come a
+    ``gap_cap`` later, at the next session, or at another group's row under
+    a monotone close. Join or merge the bars with other streams on
+    ``time_known``, so a consumer at that clock reads nothing ahead; a bank
+    that learns on bars at ``time_known`` predicts each bar before learning
+    from it. Ties on the clock are broken by row order: a row at the closing
+    row's clock but after it opens the next bar, so two bars can share a
+    ``time_close``.
 
     **It streams and it resumes.** A chunk gives the bars it closed, and the
     open bars stay in memory, one a group: feeding the input as one chunk or a
     thousand gives the same bars, to the bit. Under a slice of the output
     (``.head(n)``) the input is read up to the row that gave the last bar
     returned, and the state saved is the state after it. A run resumed from
-    a state goes on with the next bar. A bar has no decay and no window: a
+    a state goes on with the next bar. The state holds one open bar a group,
+    bytes fixed by the call but for the key, so it is flat in the stream's
+    length and linear in its groups; ``group_close="monotone"`` drops the
+    groups a key that only grows has passed. A bar has no decay and no
+    window: a
     bar of 10,000 shares holds 10,000 shares however long they took; decay
     and windows belong to the statistics over the bars.
     """
@@ -1266,7 +1460,12 @@ def bars(
             f"the bars still open at the end."
         )
     for key, cap in (("max_state_bytes", max_state_bytes), ("max_total_bytes", max_total_bytes)):
-        if isinstance(cap, bool) or not isinstance(cap, numbers.Integral) or cap < 1:
+        if isinstance(cap, bool) or not isinstance(cap, numbers.Integral):
+            raise WrongTypeError(
+                f"{who}: {key} must be a whole number of bytes, but its type is "
+                f"{type(cap).__name__}. Give it as an int, such as {key}=1 << 20."
+            )
+        if cap < 1:
             raise ValueError(
                 f"{who}: {key} must be a whole number of bytes of at least 1, but it is {cap!r}. "
                 f"Give it as an int, such as {key}=1 << 20."
@@ -1316,6 +1515,7 @@ def bars(
             call[role] = value
             return value
         tree = _formula.to_tree(value, f"{who}: {role}")
+        _refuse_operator(tree, who, role)
         call[role] = _formula.compact(tree)
         name = f"{_BAR_HIDDEN}{role}"
         computed[name] = value
@@ -1344,6 +1544,12 @@ def bars(
         )
     if isinstance(threshold, numbers.Real):
         th: dict[str, Any] = {"value": float(threshold)}
+        x = float(threshold)
+        if not math.isfinite(x) or x <= 0 or x > 1e100:
+            raise ValueError(
+                f"{who}: threshold is {threshold!r}, but a threshold must be a number above 0 and "
+                "at most 1e100. Give a threshold that is."
+            )
         if float(threshold) != threshold:
             raise ValueError(
                 f"{who}: threshold {threshold!r} is not exactly a double. Give a number a double "
@@ -1358,6 +1564,23 @@ def bars(
             f"{type(threshold).__name__}. Give a number, such as threshold=500, or a column."
         )
     outer, aggs, inputs, texts = _bar_aggregates(aggregates, _BAR_HIDDEN)
+    if group is not None and group in aggregates:
+        raise ValueError(
+            f"{who}: an aggregate is named {group!r}, which the group column takes in the "
+            "output. Name it otherwise."
+        )
+    # Each aggregation's input columns, named here in this library's words
+    # rather than by Polars' error from inside the plan.
+    read = [a["column"] for a in aggs if a["column"] and not a["column"].startswith(_BAR_HIDDEN)]
+    for e in inputs.values():
+        read += e.meta.root_names()
+    for c in read:
+        if c not in in_schema:
+            raise ColumnNotFoundError(
+                f"{who}: an aggregate reads column {c!r}, which the input does not have, only "
+                f"{in_schema.names()}. Correct the column's name, or add the column to the "
+                f"input."
+            )
     computed.update(inputs)
     call["aggregates"] = ";".join(texts)
     spans: dict[str, Any] = {}
@@ -1367,7 +1590,8 @@ def bars(
         ("restart_after_step_back", restart_after_step_back),
     ):
         x, text = _restart_setting(value, clock_dtype, who, clock, key)
-        if x is not None:
+        # An infinite span is no cut, as a spec reads it: left out.
+        if x is not None and not (isinstance(x, float) and math.isinf(x)):
             spans[key] = x
     if step_back != "error":
         call["on_step_back"] = step_back
@@ -1398,10 +1622,13 @@ def bars(
     prepared = lazy.with_columns(**computed) if computed else lazy
     prepared = prepared.select(keep_cols)
     rows = _check_chunk_size(chunk_size, who) or _native.default_chunk_size()
+    # The two plan checks a bank makes of its input, as `refresh_time`
+    # makes them: the order, and a spent single-use source.
     plan_text = _plan_text(lazy)
     _warn_if_order_unspecified(
         lazy, who, plan_text, reads="a bar is a run of rows in row order", before="the bars"
     )
+    python_scan = _is_python_scan(lazy, plan_text)
     loaded = _read_state(load_state) if load_state is not None else None
     save_path = _save_path(save_state, who)
     empty = pl.DataFrame(schema=prepared.collect_schema())
@@ -1412,7 +1639,7 @@ def bars(
         return _native.Bars(config_json, empty)
 
     fixed = [c for c in ([group] if group is not None else [])]
-    fixed += ["bar", "time_open", "time_close", "thresholds"]
+    fixed += ["bar", "time_open", "time_close", "time_known", "thresholds"]
     fixed += ["carry"] if kind == "sum" else []
     fixed += ["complete"]
     finals = [pl.col(c) for c in fixed] + [
@@ -1433,8 +1660,10 @@ def bars(
         # The slice counts bars, the output's rows: under it the run stops
         # at the row that gave the last bar wanted, so a saved state goes on
         # from there whatever the chunk size.
+        this_run = _source_started()
         b = build()
         seen = 0
+        read = 0
 
         def emit(out: pl.DataFrame) -> pl.DataFrame:
             for notice in b.take_notices():
@@ -1448,6 +1677,7 @@ def bars(
 
         sliced = False
         for chunk in prepared.collect_batches(chunk_size=rows, maintain_order=True):
+            read += chunk.height
             out = b.feed(chunk, None if n_rows is None else n_rows - seen)
             seen += out.height
             yield from _in_morsels(emit(out))
@@ -1455,14 +1685,17 @@ def bars(
                 sliced = True
                 break
         if final and not sliced:
-            out = b.finish()
-            if n_rows is not None:
-                out = out.head(n_rows - seen)
+            # Under a slice, only the open bars it still wants: the rest
+            # stay open, in the state too, so the state is the state after
+            # the last bar returned.
+            out = b.finish(None if n_rows is None else n_rows - seen)
             yield from _in_morsels(emit(out))
         for notice in b.take_step_back_notices():
             warnings.warn(ReadinessWarning(notice), stacklevel=_user_stacklevel())
         if save_path is not None:
             b.save(save_path)
+        if python_scan and read == 0 and n_rows != 0 and not _sources_ran_since(this_run):
+            _warn_spent_source(who, "the query")
 
     plan = register_io_source(
         source,
@@ -1492,6 +1725,55 @@ def merge(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
 ) -> pl.DataFrame: ...
+
+
+@overload
+def merge(
+    *frames: pl.LazyFrame,
+    clock: str,
+    source: str = "source",
+    group: str | None = None,
+    carry: str | Sequence[str] = (),
+    restart_after_step_back: float | Duration | None = None,
+    on_step_back: Literal["error", "skip"] = "error",
+    chunk_size: int | None = None,
+    load_state: State | bytes | None = None,
+    save_state: State | None = None,
+) -> pl.LazyFrame: ...
+
+
+@overload
+def merge(
+    frames: Mapping[str, pl.DataFrame],
+    /,
+    *,
+    clock: str,
+    source: str = "source",
+    group: str | None = None,
+    carry: str | Sequence[str] = (),
+    restart_after_step_back: float | Duration | None = None,
+    on_step_back: Literal["error", "skip"] = "error",
+    chunk_size: int | None = None,
+    load_state: State | bytes | None = None,
+    save_state: State | None = None,
+) -> pl.DataFrame: ...
+
+
+@overload
+def merge(
+    frames: Mapping[str, pl.LazyFrame],
+    /,
+    *,
+    clock: str,
+    source: str = "source",
+    group: str | None = None,
+    carry: str | Sequence[str] = (),
+    restart_after_step_back: float | Duration | None = None,
+    on_step_back: Literal["error", "skip"] = "error",
+    chunk_size: int | None = None,
+    load_state: State | bytes | None = None,
+    save_state: State | None = None,
+) -> pl.LazyFrame: ...
 
 
 @overload
@@ -1784,14 +2066,20 @@ def merge(
     # compare and a state that does not fit are reported while the plan is
     # built, as polars reports its own schema errors.
     schema = build().empty().schema
+    # Both plan checks a bank makes of its input, made of each stream: the
+    # order, and a spent single-use source (a merged stream missing one of
+    # its streams would look like a quiet stream).
+    python_scans: list[bool] = []
     for name, lz in zip(names, lazies, strict=True):
+        text = _plan_text(lz)
         _warn_if_order_unspecified(
             lz,
             f"{who} (stream {name!r})",
-            _plan_text(lz),
+            text,
             reads="the merge reads each stream in row order",
             before="the merge",
         )
+        python_scans.append(_is_python_scan(lz, text))
 
     def source_fn(
         with_columns: list[str] | None,
@@ -1804,12 +2092,15 @@ def merge(
         # The slice counts *output* rows, and the merge reads each stream
         # only up to its last row returned, so a state saved there is the
         # state after the rows returned, whatever the chunk size.
+        this_run = _source_started()
         m = build()
         # A run that saves its state holds the rows at the last clock it
         # read, for the next part of the streams; a slice holds nothing, so
         # each stream resumes after its rows the slice returned.
         hold = save_path is not None and n_rows is None
         batches: list[Iterator[pl.DataFrame] | None] = [None] * len(lazies)
+        read = [0] * len(lazies)
+        ended = [False] * len(lazies)
         seen = 0
 
         def emit(out: pl.DataFrame) -> pl.DataFrame:
@@ -1840,8 +2131,10 @@ def merge(
                 batches[want] = lazies[want].collect_batches(chunk_size=rows, maintain_order=True)
             chunk = next(batches[want], None)  # type: ignore[arg-type]
             if chunk is None:
+                ended[want] = True
                 m.end(want)
             else:
+                read[want] += chunk.height
                 m.push(want, chunk)
         # Reached once the streams are read, or the slice is: not on a run
         # the caller abandons, nor one the merge ended with an error.
@@ -1849,6 +2142,11 @@ def merge(
             warnings.warn(ReadinessWarning(notice), stacklevel=_user_stacklevel())
         if save_path is not None:
             m.save(save_path)
+        # A stream read to its end with no row, from a Python scan: named.
+        if not _sources_ran_since(this_run):
+            for name, scan, n, done in zip(names, python_scans, read, ended, strict=True):
+                if scan and done and n == 0:
+                    _warn_spent_source(who, f"stream {name!r}")
 
     plan = register_io_source(
         source_fn,
@@ -2064,14 +2362,8 @@ def _formulas(who: str, exprs: tuple[Any, ...], named: dict[str, Any]) -> list[d
                 f"{who}: {f['name']!r} holds no window operator, so it reads only its own row. "
                 "Compute it with Polars' with_columns instead."
             )
-    if out and not any(_formula.operators(f["tree"]) for f in out):
-        # An invert counts as a formula's node, but reads the row alone: a
-        # run of inverts alone would compute no window.
-        raise ValueError(
-            f"{who}: no expression holds a window operator, and rp.ops.invert reads the row alone, "
-            "so the run has no window to compute. Add the inverts to a run that computes a "
-            "window operator, such as a running mean of a column the run reads."
-        )
+    # A run of inverts alone is a run: it computes on an empty core, as a
+    # run of row operators alone does (review 584, P2-6).
     return out
 
 
@@ -2178,7 +2470,7 @@ def with_windows(
         A column whose every value has its own clock, sessions and windows. A
         window looking ahead under ``group`` needs ``clock``.
     ``like``
-        A spec to take the clock settings from, all six above, in place of
+        A spec to take the clock settings from, all seven above, in place of
         giving them. With them it takes the rule for the rows the spec learns
         from: a window looking ahead over a row the spec would skip is null
         (Notes). Default ``None``.
@@ -2193,7 +2485,7 @@ def with_windows(
         The path of a file to save the state to once the input is fed, or the
         slice of the output is. Default ``None``: save nothing (Notes).
     ``**named``
-        Formulas by keyword, each named by its keyword. The six clock keywords
+        Formulas by keyword, each named by its keyword. The seven clock keywords
         (``clock`` to ``group``) are the call's clock settings, not output
         names: to add a column named
         ``session``, name its expression with ``.alias("session")`` and pass it
@@ -2653,7 +2945,7 @@ def save_checkpoint(
         them: a :class:`~rheon.polars.ModelBank`, whose state is saved; the
         bytes of a state, such as ``bank.save_bytes()``; or the path of a
         state file a stage wrote, such as ``with_windows(save_state=...)``.
-        At least one, and no name twice.
+        At least one.
 
     .. rubric:: Returns
 
@@ -2662,7 +2954,7 @@ def save_checkpoint(
     .. rubric:: Raises
 
     ``ValueError``
-        No stage is given, a name is empty or given twice, or a state is not
+        No stage is given, a name is empty, or a state is not
         one this version of rheon saves, is damaged, or is itself a
         checkpoint. The file at ``path`` is left as it was.
     ``FileNotFoundError``
@@ -2694,7 +2986,7 @@ def save_checkpoint(
     """
     who = "rp.stream.save_checkpoint"
     target = os.fspath(path)
-    _save_path(target, who)
+    _save_path(target, who, "path")
     if not isinstance(stages, Mapping):
         msg = (
             f"{who}: stages must map each stage's name to its state, but it is a "

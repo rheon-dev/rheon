@@ -618,7 +618,7 @@ The build owes these, each in its tier under the testing rules:
   near 1e100; a negative quantity refused under `"sum"`; nulls and NaN in the
   quantity, the threshold column and each aggregate's input; a step back;
   each cut; the group cap reached.
-- **The expansion's invariant** after every operation, and its bound of 28
+- **The expansion's invariant** after every operation, and its bound of 27
   parts on values spread over the whole exponent range.
 - **State fixtures** for every form, continued and re-saved byte for byte on
   each system.
@@ -727,7 +727,7 @@ recommendation:
 3. **`>=` or `>`?** Recommended: `>=`, a bar closing when its total reaches
    the threshold.
 4. **The running total in exact arithmetic?** Recommended: yes, as an
-   expansion of at most 28 doubles, typically one to three, with only
+   expansion of at most 27 doubles, typically one to three, with only
    addition and exact scaling, so the same bits on every system. The
    alternative, a plain double, drifts with the stream's length, and moves
    a row between bars when it does.

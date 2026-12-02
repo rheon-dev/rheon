@@ -9,9 +9,11 @@
 //! - a numeric clock: `(t − offset) mod P`, in integers where the clock,
 //!   `P` and the offset are integers;
 //! - a temporal clock (a `Datetime`, a `Date` or a `Duration`, in
-//!   nanoseconds): `(t − origin − offset) mod P`, `origin` the epoch, or the
-//!   Monday after it (1970-01-05) where `P` is a whole number of weeks: the
-//!   phase Polars' `t − t.dt.truncate(P)` gives;
+//!   nanoseconds): `(t − start − offset) mod P`, `start` the epoch, or the
+//!   Monday after it (1970-01-05) where `P` is a whole number of weeks,
+//!   however it is written. That is Polars' `t − t.dt.truncate(P)` for a
+//!   period written in weeks (`"1w"`, `"2w"`); Polars starts `"7d"` and
+//!   `"14d"` at the epoch, a Thursday, where one span has one phase here;
 //! - a zoned `Datetime`: the same on the **wall clock** in the column's own
 //!   zone, `t` plus the zone's offset at `t`, as Polars' `dt` namespace reads
 //!   a zoned value. On the day the clocks go forward a day has 23 hours, and
@@ -26,8 +28,10 @@
 //! **The statistic** of each bucket is the weighted mean, or the weighted
 //! variance about it in Welford's form, of the bucket's rows, each weighed
 //! by its weight `w` times `0.5^(age / half_life)`, its age taken on the
-//! clock from the row the profile is read at. A bucket decays by the clock
-//! whether or not a row falls in it, so one long unseen weighs little:
+//! clock from the row the profile is read at. Every statistic is a ratio
+//! in which that decay cancels, so a bucket unseen for a long time reads
+//! the value it read when it was last fed; `window_size` is what drops old
+//! rows:
 //!
 //! ```text
 //! V1' = d V1 + w,  V2' = d² V2 + w²,  m' = m + (w / V1')(x − m),
@@ -124,7 +128,8 @@ pub struct ProfileDef {
     pub stat: ProfileStat,
     pub bins: u32,
     pub period: PhaseSpan,
-    pub origin: PhaseSpan,
+    /// A span added to the period's default start (Polars' `offset`).
+    pub offset: PhaseSpan,
     /// The clock column's time zone, whose wall clock the phase is read on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zone: Option<String>,
@@ -160,19 +165,15 @@ impl ProfileDef {
     /// The bytes one group's state of this operator holds.
     pub fn bytes(&self) -> u64 {
         if self.harmonics > 0 {
-            harm::gram_bytes(self.terms(), self.keeps_g2())
+            harm::gram_bytes(self.harmonics, self.keeps_g2())
         } else {
             u64::from(self.bins) * BUCKET_BYTES
         }
     }
 
-    /// The harmonic form's terms, `2K + 1`.
-    fn terms(&self) -> usize {
-        2 * self.harmonics as usize + 1
-    }
-
-    /// Whether the harmonic form keeps `G₂` for a variance's residual
-    /// freedom: for a variance and a standard deviation.
+    /// Whether the harmonic form keeps the sums a variance reads (the
+    /// squared residuals' `t` and `u`, and `s` and `s2` to `3K` harmonics):
+    /// for a variance and a standard deviation.
     fn keeps_g2(&self) -> bool {
         self.stat != ProfileStat::Mean
     }
@@ -191,7 +192,7 @@ impl ProfileDef {
             // Its clock, time, phase, value and weight, and the Gram and
             // moments a front row keeps.
             return if self.window.is_some() {
-                40 + harm::gram_bytes(self.terms(), self.keeps_g2())
+                40 + harm::gram_bytes(self.harmonics, self.keeps_g2())
             } else {
                 0
             };
@@ -240,18 +241,18 @@ impl ProfileDef {
             PhaseSpan::Units(u) => u.is_finite() && u > 0.0,
         };
         let same_kind = matches!(
-            (self.period, self.origin),
+            (self.period, self.offset),
             (PhaseSpan::Ns(_), PhaseSpan::Ns(_)) | (PhaseSpan::Units(_), PhaseSpan::Units(_))
         );
-        let origin_finite = match self.origin {
+        let offset_finite = match self.offset {
             PhaseSpan::Ns(_) => true,
             PhaseSpan::Units(u) => u.is_finite(),
         };
         if (self.bins == 0) == (self.harmonics == 0)
-            || (self.harmonics > 0 && (self.stat == ProfileStat::Quantile || self.bias))
+            || (self.harmonics > 0 && self.stat == ProfileStat::Quantile)
             || !positive(self.period)
             || !same_kind
-            || !origin_finite
+            || !offset_finite
             || self.half_life.is_nan()
             || self.half_life <= 0.0
             || self.min_samples == 0
@@ -603,10 +604,18 @@ impl WinBucket {
         }
     }
 
-    /// The moments of the rows it holds, seen from `tau`.
-    fn moments(&self, k: &KernelDef, tau: f64) -> Mom {
-        let front = self.suffix.front().map_or(Mom::EMPTY, |m| m.at(k, tau));
-        front.merge(self.back.at(k, tau))
+    /// The moments of the rows it holds, seen from the newer stack's time:
+    /// every statistic read from them is a ratio in which a common decay
+    /// cancels, so they are not decayed to the row read, where a bucket
+    /// whose rows are all more than 1,074 half-lives old would read `0/0`.
+    fn moments(&self, k: &KernelDef) -> Mom {
+        let front = self.suffix.front().copied().unwrap_or(Mom::EMPTY);
+        let at = if self.back.n > 0.0 {
+            self.back.tau
+        } else {
+            front.tau
+        };
+        front.at(k, at).merge(self.back.at(k, at))
     }
 }
 
@@ -711,11 +720,11 @@ enum Phase {
 
 /// The phase of a clock value (`None`: the row clock's `rows`).
 fn phase(def: &ProfileDef, clock: Option<ClockValue>, rows: i64) -> Phase {
-    let units = |t: f64| match (def.period, def.origin) {
+    let units = |t: f64| match (def.period, def.offset) {
         (PhaseSpan::Units(p), PhaseSpan::Units(o)) => Phase::Float((t - o).rem_euclid(p), p),
         _ => Phase::Float(0.0, 1.0),
     };
-    let int = |t: i64| match (def.period, def.origin) {
+    let int = |t: i64| match (def.period, def.offset) {
         (PhaseSpan::Units(p), PhaseSpan::Units(o))
             if p.fract() == 0.0 && o.fract() == 0.0 && p.abs() < 9e18 && o.abs() < 9e18 =>
         {
@@ -729,7 +738,7 @@ fn phase(def: &ProfileDef, clock: Option<ClockValue>, rows: i64) -> Phase {
         Some(ClockValue::I64(t)) => int(t),
         Some(ClockValue::F64(t)) => units(t),
         Some(ClockValue::Ns(t)) => {
-            let (PhaseSpan::Ns(p), PhaseSpan::Ns(o)) = (def.period, def.origin) else {
+            let (PhaseSpan::Ns(p), PhaseSpan::Ns(o)) = (def.period, def.offset) else {
                 return Phase::Float(0.0, 1.0);
             };
             let local = match def.zone.as_deref().map(zone_of) {
@@ -765,19 +774,21 @@ fn share(def: &ProfileDef, clock: Option<ClockValue>, rows: i64) -> f64 {
     }
 }
 
-/// The profile of a windowed or sketched bucket read at `now`, `tau` from
-/// the origin, its rows outside the window gone.
-fn read_win(def: &ProfileDef, k: &KernelDef, b: &WinBucket, tau: f64) -> f64 {
+/// The profile of a windowed or sketched bucket, its rows outside the
+/// window gone. A quantile is read wherever the sketches hold stored weight:
+/// it is read relative to the newest anchor, so the decay to the row read
+/// cancels.
+fn read_win(def: &ProfileDef, k: &KernelDef, b: &WinBucket) -> f64 {
     let enough = |n: u64| n > 0 && n >= u64::from(def.min_samples);
     if let Some(q) = &b.q {
-        if !enough(b.count(def)) || q.weight(k, tau) <= 0.0 {
+        if !enough(b.count(def)) || !q.holds_weight() {
             return f64::NAN;
         }
         return q
             .read(k, def.quantile.expect("a quantile's level"), None)
             .unwrap_or(f64::NAN);
     }
-    let m = b.moments(k, tau);
+    let m = b.moments(k);
     if !enough(m.n as u64) {
         return f64::NAN;
     }
@@ -939,14 +950,23 @@ fn bytes_with(
 pub(super) fn check_row(
     defs: &[ProfileDef],
     g: &Group,
+    resets: bool,
     clock: Option<ClockValue>,
     values: &[f64],
     seq: u64,
 ) -> Result<Option<(usize, u64, u64)>, Refusal> {
     let mut said = None;
     for (op, def) in defs.iter().enumerate() {
-        let st = if g.restart { None } else { g.profile.get(op) };
-        let bytes = bytes_with(def, st, clock, values);
+        // A row that resets its group starts a fresh state; any other keeps
+        // the profile, across a cut too.
+        let st = if resets { None } else { g.profile.get(op) };
+        let bytes = match st {
+            Some(st) => bytes_with(def, Some(st), clock, values),
+            // A fresh state with the row in it: the row and a sketch's first
+            // buckets count, so the row that passes the cap is the one
+            // refused.
+            None => bytes_with(def, Some(&ProfState::new(def)), clock, values),
+        };
         if bytes > def.cap {
             return Err(Refusal::StateCap {
                 seq,
@@ -1003,7 +1023,7 @@ pub(super) fn row(
                 h.evict(def, &k, now);
                 st.bytes = st.bytes - before + h.bytes(def);
                 if !def.waits() {
-                    st.left = h.read(def, &k, phi, tau);
+                    st.left = h.read(def, &k, phi);
                 }
             }
             if !def.waits() {
@@ -1032,7 +1052,7 @@ pub(super) fn row(
             }
             if !def.waits() {
                 st.left = if def.keeps_rows() {
-                    read_win(def, &k, &st.win[b as usize], tau)
+                    read_win(def, &k, &st.win[b as usize])
                 } else {
                     read(def, &st.buckets[b as usize], now)
                 };
@@ -1073,8 +1093,7 @@ pub(super) fn flush(out: &Out<'_>, g: &mut Group, pending: &[u64], held: &mut He
                 let before = h.bytes(def);
                 h.evict(def, &k, now);
                 st.bytes = st.bytes - before + h.bytes(def);
-                let tau = st.origin.map_or(0.0, |o| age(o, now));
-                h.read(def, &k, st.phi.unwrap_or(0.0), tau)
+                h.read(def, &k, st.phi.unwrap_or(0.0))
             }
             Some((b, now)) if def.keeps_rows() => {
                 let k = def.kernel();
@@ -1082,8 +1101,7 @@ pub(super) fn flush(out: &Out<'_>, g: &mut Group, pending: &[u64], held: &mut He
                 let before = wb.bytes(def);
                 wb.evict(def, &k, now);
                 st.bytes = st.bytes - before + wb.bytes(def);
-                let tau = st.origin.map_or(0.0, |o| age(o, now));
-                read_win(def, &k, &st.win[b as usize], tau)
+                read_win(def, &k, &st.win[b as usize])
             }
             Some((b, now)) => read(def, &st.buckets[b as usize], now),
         };
@@ -1103,7 +1121,7 @@ mod tests {
             stat: ProfileStat::Mean,
             bins,
             period,
-            origin: match period {
+            offset: match period {
                 PhaseSpan::Ns(_) => PhaseSpan::Ns(0),
                 PhaseSpan::Units(_) => PhaseSpan::Units(0.0),
             },
@@ -1340,6 +1358,267 @@ mod tests {
                     "row {i} op {o}: {got} against {want}"
                 );
             }
+        }
+    }
+
+    /// Run `cross` and `profiles` in one core over two groups and return
+    /// each output column.
+    fn run_cross_and_profiles(
+        cross: Vec<super::super::cross::CrossDef>,
+        profiles: Vec<ProfileDef>,
+    ) -> Vec<Vec<f64>> {
+        use super::super::{RowIn, Windows};
+        use rheon_core::ClockCfg;
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            ..ClockCfg::default()
+        };
+        let n = cross.len() + profiles.len();
+        let mut core =
+            Windows::with_all(Vec::new(), Vec::new(), cross, Vec::new(), profiles, cfg).unwrap();
+        core.set_grouped(true);
+        let mut out: Vec<Vec<f64>> = vec![Vec::new(); n];
+        for k in 0..60u32 {
+            let t = f64::from(k / 2);
+            let gi = core.group(Some(&format!("g{}", k % 2)));
+            let x = f64::from((k * 7) % 11) - 3.0;
+            core.push(&RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(t)),
+                session: None,
+                values: &[x, 1.0],
+                accept: true,
+                lists: &[],
+            })
+            .unwrap();
+            for (o, col) in core.drain().values.iter().enumerate() {
+                out[o].extend(col);
+            }
+        }
+        for (o, col) in core.finish().values.iter().enumerate() {
+            out[o].extend(col);
+        }
+        out
+    }
+
+    /// P1a-1: a profile that waits for its stamp writes its own column, not
+    /// a cross operator's, when one call holds both: each column equals the
+    /// operator's run alone, for each `closed` of each.
+    #[test]
+    fn a_profile_beside_a_cross_operator_writes_its_own_column() {
+        use super::super::cross::{
+            CROSS_STATE_BYTES, CrossClosed, CrossDef, CrossStat, Interp, RankMethod,
+        };
+        let cross = |closed| CrossDef {
+            stat: CrossStat::Mean,
+            closed,
+            input: 0,
+            weight: None,
+            bias: false,
+            cap: CROSS_STATE_BYTES,
+            rank: RankMethod::Average,
+            descending: false,
+            quantile: 0.5,
+            interpolation: Interp::Nearest,
+            neighbors: None,
+            pick: None,
+        };
+        let prof = |closed| ProfileDef {
+            closed,
+            ..def(PhaseSpan::Units(6.0), 3)
+        };
+        for cc in [CrossClosed::Left, CrossClosed::Right] {
+            for pc in [Closed::Left, Closed::Right] {
+                let both = run_cross_and_profiles(vec![cross(cc)], vec![prof(pc), prof(pc)]);
+                let c = run_cross_and_profiles(vec![cross(cc)], Vec::new());
+                let p = run_cross_and_profiles(Vec::new(), vec![prof(pc), prof(pc)]);
+                let same = |a: &[f64], b: &[f64]| {
+                    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
+                };
+                assert!(same(&both[0], &c[0]), "cross {cc:?} beside profile {pc:?}");
+                assert!(same(&both[1], &p[0]), "profile {pc:?} beside cross {cc:?}");
+                assert!(same(&both[2], &p[1]), "second profile {pc:?}");
+                assert!(both[1].iter().any(|v| !v.is_nan()), "the profile reads");
+            }
+        }
+    }
+
+    /// P1b-2: a gap past `gap_cap` cuts the windows, not a profile, whose
+    /// phase and weights read the absolute clock: three sessions of rows a
+    /// long gap apart read the same profile under a `gap_cap` that cuts
+    /// each gap as under one that cuts none, bins and harmonics, each
+    /// `closed`, a window and none.
+    #[test]
+    fn a_gap_does_not_empty_a_profile() {
+        use super::super::{RowIn, Windows};
+        use rheon_core::ClockCfg;
+        let base = def(PhaseSpan::Units(6.0), 3);
+        let defs = vec![
+            base.clone(),
+            ProfileDef {
+                closed: Closed::Left,
+                stat: ProfileStat::Var,
+                ..base.clone()
+            },
+            ProfileDef {
+                window: Some(PhaseSpan::Units(150.0)),
+                ..base.clone()
+            },
+            ProfileDef {
+                bins: 0,
+                harmonics: 1,
+                closed: Closed::Left,
+                ..base
+            },
+        ];
+        let run = |gap_cap: f64| {
+            let cfg = ClockCfg {
+                gap_cap,
+                ..ClockCfg::default()
+            };
+            let mut core =
+                Windows::with_profiles(Vec::new(), Vec::new(), defs.clone(), cfg).unwrap();
+            let mut out: Vec<Vec<f64>> = vec![Vec::new(); defs.len()];
+            for day in 0..3u32 {
+                for k in 0..12u32 {
+                    let t = f64::from(day * 100) + f64::from(k) * 0.5;
+                    let x = f64::from((k * 5 + day) % 7);
+                    let gi = core.group(None);
+                    core.push(&RowIn {
+                        group: gi,
+                        clock: Some(ClockValue::F64(t)),
+                        session: None,
+                        values: &[x],
+                        accept: true,
+                        lists: &[],
+                    })
+                    .unwrap();
+                    for (o, col) in core.drain().values.iter().enumerate() {
+                        out[o].extend(col);
+                    }
+                }
+            }
+            for (o, col) in core.finish().values.iter().enumerate() {
+                out[o].extend(col);
+            }
+            out
+        };
+        let (cut, whole) = (run(10.0), run(1e9));
+        for (o, (a, b)) in cut.iter().zip(&whole).enumerate() {
+            assert_eq!(a.len(), 36);
+            for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                assert_eq!(x.to_bits(), y.to_bits(), "op {o} row {i}: {x} against {y}");
+            }
+            // The second session's first row reads the first's rows.
+            assert!(!a[12].is_nan() || o == 1 || o == 3, "op {o}: {}", a[12]);
+        }
+    }
+
+    /// P1b-7 (a): a group's first row is counted with the state it makes,
+    /// so the row that would pass the cap is the one refused: one bin of a
+    /// window holds `BUCKET_BYTES + ROW_BYTES` with its first row, and a cap
+    /// one byte below that refuses that row, where one at it takes it.
+    #[test]
+    fn a_groups_first_row_is_counted_against_the_cap() {
+        use super::super::{RowIn, Windows};
+        use rheon_core::ClockCfg;
+        let held = BUCKET_BYTES + ROW_BYTES;
+        for (cap, taken) in [(held - 1, false), (held, true)] {
+            let d = ProfileDef {
+                window: Some(PhaseSpan::Units(5.0)),
+                cap,
+                ..def(PhaseSpan::Units(6.0), 1)
+            };
+            let cfg = ClockCfg {
+                gap_cap: 1e9,
+                ..ClockCfg::default()
+            };
+            let mut core = Windows::with_profiles(Vec::new(), Vec::new(), vec![d], cfg).unwrap();
+            let gi = core.group(None);
+            let r = core.push(&RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(0.0)),
+                session: None,
+                values: &[1.0],
+                accept: true,
+                lists: &[],
+            });
+            assert_eq!(r.is_ok(), taken, "cap {cap}: {r:?}");
+        }
+    }
+
+    /// P1b-6: a bucket whose rows are far more half-lives old than a
+    /// double's exponent reaches reads what it read, windowed or not, for a
+    /// mean, a variance and a quantile: each is a ratio in which the decay
+    /// cancels. A row every 0.5 of a period of 24 in 24 bins, a half-life
+    /// of 0.01: a bin is next reached 2,400 half-lives later.
+    #[test]
+    fn a_bucket_far_from_its_rows_reads_as_it_did() {
+        use super::super::{RowIn, Windows};
+        use rheon_core::ClockCfg;
+        let base = ProfileDef {
+            half_life: 0.01,
+            closed: Closed::Left,
+            ..def(PhaseSpan::Units(24.0), 24)
+        };
+        let win = Some(PhaseSpan::Units(1e6));
+        let defs = vec![
+            base.clone(),
+            ProfileDef {
+                window: win,
+                ..base.clone()
+            },
+            ProfileDef {
+                stat: ProfileStat::Var,
+                bias: true,
+                ..base.clone()
+            },
+            ProfileDef {
+                stat: ProfileStat::Var,
+                bias: true,
+                window: win,
+                ..base.clone()
+            },
+            ProfileDef {
+                stat: ProfileStat::Quantile,
+                quantile: Some(0.5),
+                window: win,
+                ..base
+            },
+        ];
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            ..ClockCfg::default()
+        };
+        let mut core = Windows::with_profiles(Vec::new(), Vec::new(), defs.clone(), cfg).unwrap();
+        let mut out: Vec<Vec<f64>> = vec![Vec::new(); defs.len()];
+        for k in 0..240u32 {
+            let gi = core.group(None);
+            core.push(&RowIn {
+                group: gi,
+                clock: Some(ClockValue::F64(f64::from(k) * 0.5)),
+                session: None,
+                values: &[f64::from(k % 7)],
+                accept: true,
+                lists: &[],
+            })
+            .unwrap();
+            for (o, col) in core.drain().values.iter().enumerate() {
+                out[o].extend(col);
+            }
+        }
+        for (o, col) in core.finish().values.iter().enumerate() {
+            out[o].extend(col);
+        }
+        // From the second day each row's bin holds rows a day back.
+        let row = |i: usize| -> [f64; 5] { std::array::from_fn(|o| out[o][i]) };
+        for [m0, m1, v0, v1, q] in (48..240).map(row) {
+            assert!((m1 - m0).abs() < 1e-12, "mean: {m1} {m0}");
+            assert!(
+                !v1.is_nan() && (v1 - v0).abs() < 1e-9,
+                "variance: {v1} {v0}"
+            );
+            assert!(!q.is_nan(), "quantile");
         }
     }
 }

@@ -151,6 +151,18 @@ impl StlDef {
     }
 }
 
+impl StlDef {
+    /// Whether `other` is the same decomposition of the same input over the
+    /// same window and lag: its rings are this one's, row for row, and so
+    /// are its components; only the component read may differ.
+    fn same_fit(&self, other: &StlDef) -> bool {
+        StlDef {
+            component: other.component,
+            ..self.clone()
+        } == *other
+    }
+}
+
 /// One group's ring of one operator.
 pub(super) type SeasState = StlRing;
 
@@ -174,6 +186,12 @@ pub(super) struct Out<'a> {
 /// and writes its component, or NaN while its window is not full. The
 /// operator is built from its settings, checked when the run was: a fit
 /// of `W` rows costs far more than the check.
+///
+/// The components of one decomposition are one fit: an operator whose
+/// settings are an earlier one's but for the component (`stl(...,
+/// component="trend")` beside `component="resid"`) keeps its own ring, the
+/// earlier one's row for row, and reads the earlier one's fit of it rather
+/// than fitting the same window again.
 pub(super) fn row(
     out: &Out<'_>,
     g: &mut Group,
@@ -189,8 +207,6 @@ pub(super) fn row(
             .map(|d| StlRing::new(d.window_rows as usize))
             .collect();
     }
-    // Operators that differ only in the component they emit hold the same
-    // rows and fit the same window: one fit a row serves them all.
     let mut fitted: Vec<Option<Option<rheon_core::Components>>> =
         Vec::with_capacity(out.defs.len());
     for (j, (def, ring)) in out.defs.iter().zip(g.seasonal.iter_mut()).enumerate() {
@@ -199,7 +215,7 @@ pub(super) fn row(
         let x = usable(x).then_some(x);
         let twin = out.defs[..j]
             .iter()
-            .position(|d| same_fit(d, def))
+            .position(|d| d.same_fit(def))
             .and_then(|i| fitted[i].as_ref());
         let comps = op.step_shared(ring, x, clock, twin);
         let v = comps.clone().map_or(f64::NAN, |c| match def.component {
@@ -211,23 +227,6 @@ pub(super) fn row(
         held.values[r * held.n_outputs + out.first + j] = v;
         fitted.push(Some(comps));
     }
-}
-
-/// Whether two operators run the same fit on the same rows: every setting
-/// but the component they emit.
-fn same_fit(a: &StlDef, b: &StlDef) -> bool {
-    a.input == b.input
-        && a.seasons == b.seasons
-        && a.iterate == b.iterate
-        && a.trend == b.trend
-        && a.low_pass == b.low_pass
-        && (a.seasonal_deg, a.trend_deg, a.low_pass_deg)
-            == (b.seasonal_deg, b.trend_deg, b.low_pass_deg)
-        && (a.seasonal_jump, a.trend_jump, a.low_pass_jump)
-            == (b.seasonal_jump, b.trend_jump, b.low_pass_jump)
-        && a.robust == b.robust
-        && (a.inner_iter, a.outer_iter) == (b.inner_iter, b.outer_iter)
-        && (a.window_rows, a.lag, a.closed) == (b.window_rows, b.lag, b.closed)
 }
 
 #[cfg(test)]

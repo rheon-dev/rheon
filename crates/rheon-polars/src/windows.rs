@@ -307,6 +307,84 @@ pub enum OpKind {
 }
 
 impl OpKind {
+    /// Every kind, in declaration order: a test holds it to the enum.
+    pub const ALL: &'static [OpKind] = &[
+        OpKind::EwmMean,
+        OpKind::RewmMean,
+        OpKind::EwmSum,
+        OpKind::RewmSum,
+        OpKind::EwmRate,
+        OpKind::RewmRate,
+        OpKind::EwmVar,
+        OpKind::EwmStd,
+        OpKind::EwmQuantile,
+        OpKind::RewmQuantile,
+        OpKind::EwmMoments,
+        OpKind::RollingMax,
+        OpKind::RollingMin,
+        OpKind::RrollingMax,
+        OpKind::RrollingMin,
+        OpKind::RollingQuantile,
+        OpKind::RrollingQuantile,
+        OpKind::RollingRank,
+        OpKind::RrollingRank,
+        OpKind::Increment,
+        OpKind::CrossMean,
+        OpKind::CrossStd,
+        OpKind::CrossRank,
+        OpKind::CrossQuantile,
+        OpKind::CrossRef,
+        OpKind::EwmProfile,
+        OpKind::TickSign,
+        OpKind::RunLength,
+        OpKind::ClockLag,
+        OpKind::ClockDrift,
+        OpKind::ClockStep,
+        OpKind::Stl,
+        OpKind::Mstl,
+    ];
+
+    /// The kind's place in [`Self::ALL`]: an exhaustive match, so a kind
+    /// added to the enum fails to compile here until it is placed.
+    #[cfg(test)]
+    pub(crate) fn ordinal(self) -> usize {
+        match self {
+            OpKind::EwmMean => 0,
+            OpKind::RewmMean => 1,
+            OpKind::EwmSum => 2,
+            OpKind::RewmSum => 3,
+            OpKind::EwmRate => 4,
+            OpKind::RewmRate => 5,
+            OpKind::EwmVar => 6,
+            OpKind::EwmStd => 7,
+            OpKind::EwmQuantile => 8,
+            OpKind::RewmQuantile => 9,
+            OpKind::EwmMoments => 10,
+            OpKind::RollingMax => 11,
+            OpKind::RollingMin => 12,
+            OpKind::RrollingMax => 13,
+            OpKind::RrollingMin => 14,
+            OpKind::RollingQuantile => 15,
+            OpKind::RrollingQuantile => 16,
+            OpKind::RollingRank => 17,
+            OpKind::RrollingRank => 18,
+            OpKind::Increment => 19,
+            OpKind::CrossMean => 20,
+            OpKind::CrossStd => 21,
+            OpKind::CrossRank => 22,
+            OpKind::CrossQuantile => 23,
+            OpKind::CrossRef => 24,
+            OpKind::EwmProfile => 25,
+            OpKind::TickSign => 26,
+            OpKind::RunLength => 27,
+            OpKind::ClockLag => 28,
+            OpKind::ClockDrift => 29,
+            OpKind::ClockStep => 30,
+            OpKind::Stl => 31,
+            OpKind::Mstl => 32,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             OpKind::EwmMean => "ewm_mean",
@@ -852,6 +930,9 @@ pub enum StateOf {
     Cross,
     /// A profile operator, holding a group's buckets.
     Profile,
+    /// A rolling extremum's, quantile's or rank's window, holding a group's
+    /// rows inside its span; `op` is its kernel.
+    Window,
 }
 
 /// Why a row was refused. The caller names the row in the input.
@@ -881,9 +962,11 @@ pub enum Refusal {
     /// The reference read `op` (its index among the cross operators) picks
     /// this row at a stamp where it picked the row `first` already.
     CrossRefTwice { seq: u64, op: usize, first: u64 },
-    /// A row took a window's queue past its extrema's `max_state_bytes` a
-    /// group (task 561): the row is taken, the run is refused, and the core
-    /// is not to be fed again. `rows` held at `row_bytes` each.
+    /// A row would take a window's queue past its extrema's or exact-order
+    /// operators' `max_state_bytes` a group (task 561): `rows` held at
+    /// `row_bytes` each. The rows the queue would hold with the row are
+    /// worked out before anything moves, so the row is not taken, as for
+    /// [`Refusal::StateCap`] (PLAN 584 P1a-7).
     OverCap {
         seq: u64,
         rows: usize,
@@ -900,11 +983,15 @@ pub enum Refusal {
         origin: ClockValue,
         now: ClockValue,
     },
+    /// A row of a group at the stamp [`Windows::settle`] read that group's
+    /// backward windows at, in the same session: its windows were already
+    /// let out, so it cannot join them. The row is not taken.
+    Settled { seq: u64 },
 }
 
 /// A segment's sums and how two are joined, in a module of their own.
 mod acc;
-use acc::{Acc, then, then_by, then_by_point, then_point};
+use acc::{Acc, then, then_by, then_by_moving, then_by_point, then_by_point_moving, then_point};
 
 /// Per row, per operator, in a stack's `vals`: where the held interval
 /// starts, the value held (NaN for none), and the row's own sums.
@@ -1185,7 +1272,15 @@ struct Queue {
     back: Stack,
     /// Stride `sum_w() * n`; empty until the first row.
     total: Vec<f64>,
+    /// The newest row's time, where every operator's running sums are
+    /// anchored unless `total_at_op` says otherwise.
     total_at: f64,
+    /// Per operator, where its running sums are anchored: its last row that
+    /// added to them, where that is not the newest row (`then_by`). Empty,
+    /// and then not written, while every operator's is `total_at`, so a state
+    /// written before there was one reads as it was meant.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    total_at_op: Vec<f64>,
     /// Per operator, a quantile's sketches, `None` for any other; empty for
     /// a kernel with no quantile, and then not written, so its state keeps
     /// the bytes it had before there was one.
@@ -1230,6 +1325,7 @@ impl Queue {
             back: Stack::new(n, wide),
             total: Vec::new(),
             total_at: 0.0,
+            total_at_op: Vec::new(),
             quant: if quant.contains(&true) {
                 quant.iter().map(|&q| q.then(QSide::default)).collect()
             } else {
@@ -1412,11 +1508,21 @@ impl Queue {
                 Some(last) => {
                     let last_at = self.back.at[last];
                     let f = k.discount_in(tau - last_at, &mut self.decay);
+                    // The operators share the row's anchor: a row that adds
+                    // nothing to any of them leaves it where it was
+                    // (`then_by`); one that adds to one moves it for all.
+                    let keep = (0..n).all(|j| own(j).is_empty());
                     for j in 0..n {
                         let (a, a_at) = if self.is_point(j) {
-                            then_by_point(k, f, self.back.sum::<W>(last, j), last_at, own(j), tau)
+                            let then = if keep {
+                                then_by_point
+                            } else {
+                                then_by_point_moving
+                            };
+                            then(k, f, self.back.sum::<W>(last, j), last_at, own(j), tau)
                         } else {
-                            then_by(
+                            let then = if keep { then_by } else { then_by_moving };
+                            then(
                                 k,
                                 f,
                                 self.back.sum::<W>(last, j),
@@ -1438,21 +1544,45 @@ impl Queue {
                 put::<W>(&mut self.total, j, own(j));
             }
             self.total_at = tau;
+            self.total_at_op.clear();
         } else {
-            let mut at = tau;
+            // Each operator's running sums are anchored at its own last row
+            // that added to them (`then_by`), the kernel's at its newest
+            // row; `total_at_op` holds the operators' where one differs.
             let sw = sum_w::<W>();
             let f = k.discount_in(tau - self.total_at, &mut self.decay);
+            let mut apart = false;
             for j in 0..n {
                 let t = Acc::read(&self.total[j * sw..], W);
-                let (a, a_at) = if self.is_point(j) {
-                    then_by_point(k, f, t, self.total_at, own(j), tau)
+                let anchor = self.total_at_op.get(j).copied().unwrap_or(self.total_at);
+                let f = if anchor == self.total_at {
+                    f
                 } else {
-                    then_by(k, f, t, self.total_at, own(j), tau, W && self.var[j])
+                    k.discount_in(tau - anchor, &mut self.decay)
+                };
+                let (a, a_at) = if self.is_point(j) {
+                    then_by_point(k, f, t, anchor, own(j), tau)
+                } else {
+                    then_by(k, f, t, anchor, own(j), tau, W && self.var[j])
                 };
                 put::<W>(&mut self.total, j, a);
-                at = a_at;
+                // Sums of nothing are anchored anywhere: at the row.
+                let a_at = if a.is_empty() { tau } else { a_at };
+                if a_at != tau && self.total_at_op.is_empty() {
+                    // The operators before this one are all at the row now;
+                    // the ones after it still at the kernel's last row.
+                    self.total_at_op = vec![self.total_at; n];
+                    self.total_at_op[..j].fill(tau);
+                }
+                if let Some(at) = self.total_at_op.get_mut(j) {
+                    *at = a_at;
+                }
+                apart |= a_at != tau;
             }
-            self.total_at = at;
+            if !apart {
+                self.total_at_op.clear();
+            }
+            self.total_at = tau;
         }
         // A quantile's value joins its sketch: the row's `x`, its own value
         // in either direction (`fill_forward`).
@@ -1535,9 +1665,19 @@ impl Queue {
                 Some(newer) => {
                     let newer_at = self.front.at[newer];
                     let f = k.discount_in(newer_at - tau, &mut self.decay);
+                    // The operators share the row's anchor: it stays at
+                    // this row where the newer rows add nothing to any of
+                    // them (`then_by`), and moves for all where they add
+                    // to one.
+                    let keep = (0..n).all(|j| self.front.sum::<W>(newer, j).is_empty());
                     for j in 0..n {
                         let (a, a_at) = if self.is_point(j) {
-                            then_by_point(
+                            let then = if keep {
+                                then_by_point
+                            } else {
+                                then_by_point_moving
+                            };
+                            then(
                                 k,
                                 f,
                                 self.back.own::<W>(i, j),
@@ -1546,7 +1686,8 @@ impl Queue {
                                 newer_at,
                             )
                         } else {
-                            then_by(
+                            let then = if keep { then_by } else { then_by_moving };
+                            then(
                                 k,
                                 f,
                                 self.back.own::<W>(i, j),
@@ -1639,7 +1780,8 @@ impl Queue {
             if self.total.is_empty() {
                 return None;
             }
-            return Some((Acc::read(&self.total[j * sum_w::<W>()..], W), self.total_at));
+            let at = self.total_at_op.get(j).copied().unwrap_or(self.total_at);
+            return Some((Acc::read(&self.total[j * sum_w::<W>()..], W), at));
         }
         let f = self
             .front
@@ -1804,6 +1946,7 @@ impl Queue {
         self.front.clear();
         self.back.clear();
         self.total.clear();
+        self.total_at_op.clear();
         self.quant.iter_mut().flatten().for_each(QSide::clear);
         self.ext.iter_mut().flatten().for_each(XSide::clear);
         self.ord.iter_mut().flatten().for_each(OrdSide::clear);
@@ -1865,6 +2008,13 @@ impl Queue {
             && self.front.has_width(n, wide)
             && self.back.has_width(n, wide)
             && (self.total.is_empty() || self.total.len() == self.sum_w() * n)
+            // An operator's anchor is a time up to the newest row's, for an
+            // operator of a running total (a NaN or a later one would read
+            // its sums from nowhere).
+            && (self.total_at_op.is_empty()
+                || (self.total_at_op.len() == n
+                    && !self.total.is_empty()
+                    && self.total_at_op.iter().all(|&a| a.is_finite() && a <= self.total_at)))
             && if quant.contains(&true) {
                 self.quant.len() == n
                     && (self.quant.iter().zip(quant).enumerate()).all(|(j, (s, &q))| match s {
@@ -1934,6 +2084,11 @@ struct Group {
     pending: Vec<u64>,
     /// The raw clock of the group's last row and of `pending`.
     stamp: Option<ClockValue>,
+    /// The stamp [`Windows::settle`] read this group's waiting backward
+    /// windows at: a later row of the group at it, in the same session, is
+    /// refused, since its windows were let out as they stood.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settled: Option<ClockValue>,
     /// Per backward kernel under `"left"` or `"none"`, the values of the
     /// current stamp's window, per operator of the kernel, read before the
     /// stamp's rows joined.
@@ -2081,6 +2236,13 @@ pub struct Windows {
     state_warned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     state_warning: Option<(usize, u64, u64)>,
+    /// The same for a capped window's queue (`rolling_max` and its kin), as
+    /// `(kernel, bytes, cap)`: the warning at half of `max_state_bytes`
+    /// that a cross operator and a profile give.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    window_warned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window_warning: Option<(usize, u64, u64)>,
     /// Held rows skipped as stale under `on_step_back = "skip"`, ascending by `seq`.
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
     stale_seqs: VecDeque<u64>,
@@ -2303,6 +2465,8 @@ impl Windows {
             seasonals: Arc::new(seasonals),
             state_warned: false,
             state_warning: None,
+            window_warned: false,
+            window_warning: None,
             stale_seqs: VecDeque::new(),
             skipped_run: step_back::TransientSkips::default(),
             n_forward: u32::try_from(n_forward).map_err(|_| "too many kernels")?,
@@ -2463,8 +2627,11 @@ impl Windows {
         if let Some((op, bytes, cap)) = self.cross.as_mut().and_then(|c| c.take_warning()) {
             return Some((StateOf::Cross, op, bytes, cap));
         }
-        let (op, bytes, cap) = self.state_warning.take()?;
-        Some((StateOf::Profile, op, bytes, cap))
+        if let Some((op, bytes, cap)) = self.state_warning.take() {
+            return Some((StateOf::Profile, op, bytes, cap));
+        }
+        let (ki, bytes, cap) = self.window_warning.take()?;
+        Some((StateOf::Window, ki, bytes, cap))
     }
 
     pub fn clock_cfg(&self) -> &ClockCfg {
@@ -2559,6 +2726,7 @@ impl Windows {
             held: vec![f64::NAN; self.ops.len()],
             pending: Vec::new(),
             stamp: None,
+            settled: None,
             stamp_values: self
                 .members
                 .iter()
@@ -2666,7 +2834,11 @@ impl Windows {
                 .map(|b| (a, b)),
             None => None,
         };
-        let pre_stepped = if plain.is_none() && self.clock_cfg.on_clock_reset.skips() {
+        // A row that is not a plain step forward has its clocks stepped
+        // before the checks below (`step_clocks` moves nothing until its
+        // result is taken), so a row that resets its group is checked
+        // against the empty state it starts, not the one it discards.
+        let pre_stepped = if plain.is_none() {
             let res = self.step_clocks(Some(gi), row.clock, row.session)?;
             if res.1.skipped_step_back || res.3.skipped_step_back {
                 self.push_stale(gi, seq);
@@ -2676,6 +2848,18 @@ impl Windows {
         } else {
             None
         };
+        let resets = pre_stepped.as_ref().is_some_and(|r| r.1.reset || r.3.reset);
+        // A row at the stamp `settle` let this group's windows out at, in the
+        // same session, would join windows already read.
+        if let (Some(s), Some(now)) = (self.groups[gi].settled, row.clock) {
+            let same = !s.is_before(now) && !now.is_before(s);
+            let anew = pre_stepped
+                .as_ref()
+                .is_some_and(|r| r.1.reset || r.3.reset || r.3.session_changed);
+            if same && !anew {
+                return Err(Refusal::Settled { seq });
+            }
+        }
         // The cross-group operators' state with this row, before anything
         // moves: a row that would take an operator past its cap is refused.
         let cross_held = match &self.cross {
@@ -2687,8 +2871,31 @@ impl Windows {
         let said = if self.profiles.is_empty() {
             None
         } else {
-            profile::check_row(&self.profiles, &self.groups[gi], row.clock, row.values, seq)?
+            profile::check_row(
+                &self.profiles,
+                &self.groups[gi],
+                resets,
+                row.clock,
+                row.values,
+                seq,
+            )?
         };
+        // A queue its extrema or exact-order operators cap, with this row,
+        // before anything moves: a row that would take one past its cap is
+        // refused, as a profile's or a cross operator's is.
+        if let Some(now) = row.clock
+            && self.derived.cap_rows.iter().any(Option::is_some)
+        {
+            let ends = pre_stepped.as_ref().is_some_and(|r| {
+                r.1.reset
+                    || r.1.session_changed
+                    || r.1.capped
+                    || r.3.reset
+                    || r.3.session_changed
+                    || r.3.capped
+            });
+            self.refuse_over_cap(gi, row, now, ends, seq)?;
+        }
         let (adv, clock, own) = if let Some((a, b)) = plain {
             let adv = self
                 .shared
@@ -2799,6 +3006,7 @@ impl Windows {
         if let Some(clock) = clock {
             g.clock = clock;
         }
+        g.settled = None;
         let restarted = own.reset || own.session_changed || own.capped || g.restart;
         if restarted {
             // Every window of the group was ended above or before: nothing
@@ -2836,6 +3044,7 @@ impl Windows {
         let new_stamp = g.stamp != row.clock || !has_clock;
         // A queue past its extrema's cap: the row is taken and refused after.
         let mut over: Option<(usize, usize)> = None;
+        let mut half: Option<usize> = None;
 
         // Forward kernels: the windows this row reaches past close first --
         // it is not in them -- with the kernel's open row, the last one,
@@ -2896,10 +3105,13 @@ impl Windows {
                     &mut held,
                 );
             }
-            if let Some(limit) = self.derived.cap_rows[ki]
-                && g.queues[ki].len() > limit
-            {
-                over = Some((ki, g.queues[ki].len()));
+            if let Some(limit) = self.derived.cap_rows[ki] {
+                let len = g.queues[ki].len();
+                if len > limit {
+                    over = Some((ki, len));
+                } else if 2 * len > limit && half.is_none() {
+                    half = Some(ki);
+                }
             }
         }
         if !self.derived.forward.is_empty() {
@@ -2999,10 +3211,13 @@ impl Windows {
                 let now = row.clock.unwrap_or(ClockValue::F64(tau));
                 learn_moments(k, ki, &self.ops, &self.moments, g, row.values, now);
             }
-            if let Some(limit) = self.derived.cap_rows[ki]
-                && g.queues[ki].len() > limit
-            {
-                over = Some((ki, g.queues[ki].len()));
+            if let Some(limit) = self.derived.cap_rows[ki] {
+                let len = g.queues[ki].len();
+                if len > limit {
+                    over = Some((ki, len));
+                } else if 2 * len > limit && half.is_none() {
+                    half = Some(ki);
+                }
             }
             if !k.waits() {
                 let complete = k.window_size.is_none_or(|w| tau >= w);
@@ -3066,6 +3281,12 @@ impl Windows {
             self.flush_group(gi);
         }
         self.advance_ready();
+        if let Some(ki) = half.filter(|_| !self.window_warned && over.is_none()) {
+            let q = &self.groups[gi].queues[ki];
+            let cap = extrema::cap_of(&self.kernels[ki], &self.ops, &self.members[ki]).unwrap_or(0);
+            self.window_warned = true;
+            self.window_warning = Some((ki, extrema::queue_bytes(q) as u64, cap));
+        }
         match over {
             Some((ki, rows)) => {
                 let q = &self.groups[gi].queues[ki];
@@ -3079,6 +3300,48 @@ impl Windows {
             }
             None => Ok(()),
         }
+    }
+
+    /// [`Refusal::OverCap`] for a row at `now` of group `gi` that would take
+    /// a capped queue past its cap, worked out before anything moves
+    /// ([`extrema::rows_after`]); `ends` says the row's clocks end the
+    /// group's windows before it.
+    fn refuse_over_cap(
+        &self,
+        gi: usize,
+        row: &RowIn<'_>,
+        now: ClockValue,
+        ends: bool,
+        seq: u64,
+    ) -> Result<(), Refusal> {
+        let g = &self.groups[gi];
+        let cap = self.clock_cfg.gap_cap;
+        let ends = ends
+            || g.restart
+            || (cap.is_finite() && g.last_raw.is_some_and(|last| past_cap(now, last, cap)));
+        let (off, form) = match now {
+            ClockValue::Ns(c) => (c, OffForm::Ns),
+            ClockValue::I64(c) => (c, OffForm::Int),
+            ClockValue::F64(c) => (c.to_bits() as i64, OffForm::Bits),
+        };
+        let new_stamp = g.stamp != row.clock;
+        for (ki, limit) in self.derived.cap_rows.iter().enumerate() {
+            let Some(limit) = *limit else {
+                continue;
+            };
+            let k = &self.kernels[ki];
+            let event = k.since.is_some_and(|i| row.values[i] == 1.0);
+            let rows = extrema::rows_after(k, g, ki, off, form, new_stamp, event, ends);
+            if rows > limit {
+                return Err(Refusal::OverCap {
+                    seq,
+                    rows,
+                    row_bytes: extrema::row_bytes_of(&g.queues[ki]),
+                    cap: extrema::cap_of(k, &self.ops, &self.members[ki]).unwrap_or(0),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Resolve the backward windows of every group's stamp before `now`.
@@ -3131,6 +3394,7 @@ impl Windows {
             derived,
             moments,
             profiles,
+            cross,
             ..
         } = self;
         (
@@ -3148,6 +3412,7 @@ impl Windows {
                 n_forward: *n_forward,
                 moments: moments.as_slice(),
                 profiles: profiles.as_slice(),
+                n_cross: cross.as_ref().map_or(0, |c| c.defs().len()),
                 fast: derived.fast.as_slice(),
             },
             groups,
@@ -3295,6 +3560,9 @@ impl Windows {
     pub fn settle(&mut self) {
         self.scratch();
         for gi in 0..self.groups.len() {
+            if !self.groups[gi].pending.is_empty() {
+                self.groups[gi].settled = self.groups[gi].stamp;
+            }
             self.flush_group(gi);
         }
         self.advance_ready();
@@ -3972,7 +4240,7 @@ fn flush_in(p: &mut Parts<'_>, g: &mut Group) {
     if !p.profiles.is_empty() {
         let out = profile::Out {
             defs: p.profiles,
-            first: p.ops.len(),
+            first: p.ops.len() + p.n_cross,
         };
         let mut held = Held {
             first: p.held_first,
@@ -4001,6 +4269,13 @@ fn flush_in(p: &mut Parts<'_>, g: &mut Group) {
 fn end_in(p: &mut Parts<'_>, g: &mut Group, how: End) {
     flush_in(p, g);
     g.restart = true;
+    // A profile reads its phase from the absolute clock and weighs its rows
+    // by their absolute age, so nothing in it spans a gap or a session
+    // change: it is kept across a cut, and only a reset, after which ages
+    // mean nothing, empties it.
+    if how == End::Discard {
+        g.profile.clear();
+    }
     let end_tau = g.tau;
     for (ki, k) in p.kernels.iter().enumerate() {
         if k.direction != Direction::Forward {
@@ -4078,7 +4353,6 @@ fn restart_in(g: &mut Group, origin: Option<ClockValue>) {
     g.restart = false;
     g.stamp = None;
     g.pending.clear();
-    g.profile.clear();
     g.seasonal.clear();
 }
 

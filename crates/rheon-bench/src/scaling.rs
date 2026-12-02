@@ -32,7 +32,8 @@ use std::collections::HashMap;
 
 use polars::prelude::*;
 use rheon_polars::{
-    AnyModel, Bank, Merge, MergeConfig, RefreshCols, RefreshTime, Spec, WindowsConfig, WindowsRun,
+    AggKind, AggSpec, AnyModel, Bank, BarThreshold, Bars, BarsConfig, Merge, MergeConfig,
+    RefreshCols, RefreshTime, Spec, WindowsConfig, WindowsRun,
 };
 use serde_json::{Value, json};
 
@@ -434,6 +435,12 @@ pub const CELLS: &[Cell] = &[
     // a series a group, beside its value.
     cell("refresh.age_groups", 100, 8, Const, Pow(1)),
     cell("refresh.age_history", 1000, 8, Const, Const),
+    // --- rp.stream.bars, `Bars::feed` -----------------------------------------
+    // A group's open bar is bytes fixed by the call, so the state is flat in
+    // the rows the stream has seen and linear in its groups (review 584,
+    // P4b-19: the design argued it; these cells hold it).
+    cell("bars.groups", 100, 8, Const, Pow(1)),
+    cell("bars.history", 1000, 8, Const, Const),
     // --- rp.stream.merge's `carry`, `Merge::pull` ----------------------------
     // Two columns filled forward over groups (PLAN 556): one value a column
     // a group, whatever the rows already merged.
@@ -541,6 +548,10 @@ enum Work {
         merge: Box<Merge>,
         frames: Vec<DataFrame>,
     },
+    Bars {
+        bars: Box<Bars>,
+        frames: Vec<DataFrame>,
+    },
     Gbdt {
         sampler: Box<rheon_polars::gbdt::Sampler>,
         layout: rheon_polars::gbdt::Layout,
@@ -577,6 +588,7 @@ impl ScaleRun {
             Work::Windows { run, .. } => run.save_bytes().expect("a window core saves").len(),
             Work::Refresh { rt, .. } => rt.save_bytes().expect("a sampler saves").len(),
             Work::Merge { merge, .. } => merge.save_bytes().expect("a merge saves").len(),
+            Work::Bars { bars, .. } => bars.save_bytes().expect("bars save").len(),
             // The sampler is never saved: its state is its kept rows,
             // `rows_kept` of them, each a float a feature.
             Work::Gbdt {
@@ -637,6 +649,7 @@ impl ScaleRun {
             Work::Windows { frames, .. }
             | Work::Refresh { frames, .. }
             | Work::Merge { frames, .. }
+            | Work::Bars { frames, .. }
             | Work::Gbdt { frames, .. } => *frames = Vec::new(),
         }
     }
@@ -712,6 +725,12 @@ pub fn rheon_budget_scale_rows(run: &mut ScaleRun) -> f64 {
             out.height() as f64
         }
         Work::Merge { merge, frames } => merge_block(merge, frames[b].clone()),
+        Work::Bars { bars, frames } => {
+            let out = bars
+                .feed(&frames[b], None)
+                .unwrap_or_else(|e| panic!("{e}"));
+            out.height() as f64
+        }
         Work::Gbdt {
             sampler,
             layout,
@@ -2178,6 +2197,94 @@ fn refresh_setup(id: &'static str, n: usize, blocks: usize) -> ScaleRun {
     }
 }
 
+/// Trades over `groups` groups in turn (0: none), a clock unit apart: a
+/// price and a size, rows `from..from + n`.
+fn trades(n: usize, groups: usize, from: usize) -> DataFrame {
+    let mut g = Lcg(13 + from as u64);
+    let rows = from..from + n;
+    let mut cols = vec![
+        Column::new(
+            "t".into(),
+            rows.clone().map(|i| i as i64).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "p".into(),
+            (0..n).map(|_| 100.0 + g.signed()).collect::<Vec<_>>(),
+        ),
+        Column::new(
+            "q".into(),
+            (0..n).map(|_| 1.0 + g.signed().abs()).collect::<Vec<_>>(),
+        ),
+    ];
+    if groups > 0 {
+        cols.push(Column::new(
+            "g".into(),
+            rows.map(|i| (i % groups) as i64).collect::<Vec<_>>(),
+        ));
+    }
+    DataFrame::new_infer_height(cols).expect("columns of one length")
+}
+
+/// Volume bars of OHLC and a float sum, over `n` groups (`bars.groups`) or
+/// after `n` rows (`bars.history`).
+fn bars_setup(id: &'static str, n: usize, blocks: usize) -> ScaleRun {
+    let dim = id.split_once('.').expect("bars.<dimension>").1;
+    let block = 1_000;
+    let (groups, warm) = match dim {
+        "groups" => (n, 8 * n),
+        "history" => (0, n),
+        other => panic!("no bars cell {other:?}"),
+    };
+    let agg = |kind, column: Option<&str>, name: &str| AggSpec {
+        kind,
+        column: column.map(str::to_string),
+        name: name.into(),
+    };
+    let cfg = BarsConfig {
+        kind: rheon_polars::rheon_core::bars::BarKind::Sum,
+        clock: "t".into(),
+        threshold: BarThreshold::Value(50.0),
+        quantity: Some("q".into()),
+        group: (groups > 0).then(|| "g".into()),
+        weight: None,
+        session: None,
+        gap_cap: None,
+        max_span: None,
+        restart_after_step_back: None,
+        on_step_back: None,
+        keep_partial: true,
+        monotone: false,
+        max_state_bytes: 256 * 1024,
+        max_total_bytes: 1 << 30,
+        aggregates: vec![
+            agg(AggKind::First, Some("p"), "open"),
+            agg(AggKind::Max, Some("p"), "high"),
+            agg(AggKind::Min, Some("p"), "low"),
+            agg(AggKind::Last, Some("p"), "close"),
+            agg(AggKind::Sum, Some("q"), "volume"),
+        ],
+        call: Default::default(),
+    };
+    let first = trades(warm, groups, 0);
+    let mut bars = Bars::new(cfg, first.schema()).unwrap_or_else(|e| panic!("{id}: {e}"));
+    bars.feed(&first, None)
+        .unwrap_or_else(|e| panic!("{id}: {e}"));
+    let frames = (0..blocks)
+        .map(|b| trades(block, groups, warm + b * block))
+        .collect();
+    ScaleRun {
+        id,
+        size: n,
+        work: Work::Bars {
+            bars: Box::new(bars),
+            frames,
+        },
+        block_rows: block,
+        blocks,
+        next: 0,
+    }
+}
+
 /// One input's rows: over `groups` groups in turn, a clock unit apart, a
 /// float `x` null every third row and a text `s` null every other.
 fn merge_rows(n: usize, groups: usize, from: usize) -> DataFrame {
@@ -2349,6 +2456,7 @@ pub fn scale_setup_blocks(id: &'static str, n: usize, blocks: usize) -> ScaleRun
         "windows" => windows_setup(id, n, blocks),
         "refresh" => refresh_setup(id, n, blocks),
         "merge" => merge_setup(id, n, blocks),
+        "bars" => bars_setup(id, n, blocks),
         "gbdt" => gbdt_setup(id, n, blocks),
         _ => model_setup(id, n, blocks),
     }

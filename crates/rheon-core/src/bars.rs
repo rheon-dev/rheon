@@ -80,11 +80,29 @@ pub enum Refused {
     TooMany,
 }
 
-/// The crossing rule for one group's bars.
+/// The crossing rule for one group's bars. A saved one is read through
+/// [`Crossing::from_parts`], so a running quantity not of its kind's form
+/// is refused where it is read.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "CrossingParts")]
 pub struct Crossing {
     kind: BarKind,
     running: Running,
+}
+
+/// [`Crossing`]'s fields as a file holds them, before the check.
+#[derive(Deserialize)]
+struct CrossingParts {
+    kind: BarKind,
+    running: Running,
+}
+
+impl TryFrom<CrossingParts> for Crossing {
+    type Error = String;
+
+    fn try_from(p: CrossingParts) -> Result<Self, String> {
+        Self::from_parts(p.kind, p.running)
+    }
 }
 
 impl Crossing {

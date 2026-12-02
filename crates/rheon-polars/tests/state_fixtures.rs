@@ -622,7 +622,7 @@ fn windows_profile_config() -> WindowsConfig {
     serde_json::from_str(
         r#"{"formulas": [
                {"name": "level", "tree": ["ewm_profile", ["col", "mid"], {"period": "10s", "bins": 5, "half_life": "20s", "weight": ["col", "w"]}]},
-               {"name": "spread", "tree": ["ewm_profile", ["col", "mid"], {"period": "10s", "bins": 5, "half_life": "20s", "stat": "var", "bias": true, "closed": "left", "origin": "3s"}]},
+               {"name": "spread", "tree": ["ewm_profile", ["col", "mid"], {"period": "10s", "bins": 5, "half_life": "20s", "stat": "var", "bias": true, "closed": "left", "offset": "3s"}]},
                {"name": "median", "tree": ["ewm_profile", ["col", "mid"], {"period": "4s", "bins": 2, "half_life": "20s", "stat": "quantile", "quantile": 0.5, "window_size": "5s", "weight": ["col", "w"]}]},
                {"name": "high", "tree": ["ewm_profile", ["col", "mid"], {"period": "10s", "bins": 5, "half_life": "20s", "stat": "quantile", "quantile": 0.9}]}
              ],
@@ -682,11 +682,63 @@ fn windows_profile_units_config() -> WindowsConfig {
         r#"{"formulas": [
                {"name": "level", "tree": ["ewm_profile", ["col", "mid"], {"period": 6.0, "bins": 3, "half_life": 12.0, "weight": ["col", "w"], "stat": "std"}]},
                {"name": "recent", "tree": ["ewm_profile", ["col", "mid"], {"period": 6.0, "bins": 3, "half_life": 12.0, "window_size": 20.0, "closed": "both", "min_samples": 2}]},
-               {"name": "shape", "tree": ["ewm_profile", ["col", "mid"], {"period": 6.0, "harmonics": 1, "half_life": 12.0, "window_size": 4.0, "stat": "var", "weight": ["col", "w"], "min_samples": 4}]}
+               {"name": "shape", "tree": ["ewm_profile", ["col", "mid"], {"period": 6.0, "harmonics": 1, "half_life": 12.0, "window_size": 4.0, "stat": "var", "weight": ["col", "w"], "min_samples": 4}]},
+               {"name": "curve", "tree": ["ewm_profile", ["col", "mid"], {"period": 6.0, "harmonics": 2, "half_life": 12.0, "weight": ["col", "w"]}]}
              ],
              "clock": "t", "gap_cap": 50.0, "group": "g"}"#,
     )
     .unwrap()
+}
+
+/// The cross-group operators (PLAN 584, P1b-5): three groups at each stamp,
+/// saved before the open stamp closes, so a `"right"` mean (past half its cap, so its
+/// warning is raised), a `"right"` quantile's open rows, a `"left"` weighted
+/// deviation's last value, a `"left"` rank's stamp before, a neighbors
+/// mean of each side and a reference read whose row is seen are all held.
+fn windows_cross_config() -> WindowsConfig {
+    serde_json::from_str(
+        r#"{"formulas": [
+               {"name": "m", "tree": ["cross_mean", ["col", "mid"], {"closed": "right", "max_state_bytes": 200}]},
+               {"name": "s", "tree": ["cross_std", ["col", "mid"], {"closed": "left", "weight": ["col", "w"]}]},
+               {"name": "r", "tree": ["cross_rank", ["col", "mid"], {"closed": "left"}]},
+               {"name": "q", "tree": ["cross_quantile", ["col", "mid"], {"closed": "right", "quantile": 0.5}]},
+               {"name": "nr", "tree": ["cross_mean", ["col", "mid"], {"closed": "right", "neighbors": "nb"}]},
+               {"name": "nl", "tree": ["cross_mean", ["col", "mid"], {"closed": "left", "neighbors": "nb"}]},
+               {"name": "ref", "tree": ["cross_ref", ["col", "mid"], {"closed": "right", "where": ["==", ["col", "k"], ["lit", "a"]]}]}
+             ],
+             "clock": "tc", "gap_cap": 100.0, "group": "k"}"#,
+    )
+    .unwrap()
+}
+
+/// Three groups a stamp: a stamp every third row, the groups `a`, `b` and
+/// `c`, each row's neighbors the other two groups.
+fn window_cross_input(df: &DataFrame) -> DataFrame {
+    let n = df.height();
+    let keys = ["a", "b", "c"];
+    // A stamp ends at the save (`SPLIT`), so the run resumes at the next
+    // one with the last stamp's rows still open in the `"right"` operators.
+    let tc: Vec<f64> = (0..n).map(|i| ((i + 1) / 3) as f64).collect();
+    let k: Vec<&str> = (0..n).map(|i| keys[i % 3]).collect();
+    let nb: Vec<Series> = (0..n)
+        .map(|i| {
+            let others: Vec<&str> = keys.iter().copied().filter(|g| *g != keys[i % 3]).collect();
+            Series::new("".into(), others)
+        })
+        .collect();
+    let mut out = df.select(["mid", "w"]).unwrap();
+    out.with_column(Column::new("tc".into(), tc)).unwrap();
+    out.with_column(Column::new("k".into(), k)).unwrap();
+    out.with_column(Column::new("nb".into(), nb)).unwrap();
+    out
+}
+
+fn windows_cross_first() -> (Vec<u8>, DataFrame) {
+    windows_first_of(windows_cross_config(), window_cross_input(&frame()))
+}
+
+fn windows_cross_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    windows_run_of(windows_cross_config(), bytes, input)
 }
 
 fn window_tick_input(df: &DataFrame) -> DataFrame {
@@ -2912,6 +2964,8 @@ fn bars_cfg(name: &str) -> BarsConfig {
             bar_agg(AggKind::Sum, Some("n"), "sn"),
             bar_agg(AggKind::Count, Some("p"), "np"),
             bar_agg(AggKind::Len, None, "rows"),
+            bar_agg(AggKind::NanMax, Some("x"), "nhi"),
+            bar_agg(AggKind::Sum, Some("big"), "sbig"),
         ],
         call: [("clock".to_string(), "t".to_string())]
             .into_iter()
@@ -3004,7 +3058,9 @@ fn bars_input(name: &str) -> (DataFrame, usize) {
                 1.0,
             ];
             let n: Vec<i32> = (0..12).map(|i| i * 7 - 30).collect();
-            let df = df!("t" => t, "q" => q, "p" => p, "x" => x, "n" => n).unwrap();
+            // Past 2^1020 by the open bar's second row: a plain double.
+            let big = [1.5e307; 12];
+            let df = df!("t" => t, "q" => q, "p" => p, "x" => x, "n" => n, "big" => big).unwrap();
             (df, 5)
         }
         "bars_by" => {
@@ -3074,7 +3130,7 @@ fn bars_run_of(name: &str, bytes: &[u8], input: &DataFrame) -> Ran {
     let mut b = Bars::load_bytes(bytes, bars_cfg(name), input.schema())?;
     let again = b.save_bytes()?;
     let out = b.feed(input, None).map_err(|e| e.to_string())?;
-    let open = b.finish().map_err(|e| e.to_string())?;
+    let open = b.finish(None).map_err(|e| e.to_string())?;
     Ok((again, vec![("bars".into(), out), ("open".into(), open)]))
 }
 
@@ -3253,6 +3309,11 @@ fn kinds() -> Vec<Kind> {
             name: "with_windows_extrema",
             first: windows_extrema_first,
             run: windows_extrema_run,
+        },
+        Kind {
+            name: "with_windows_cross",
+            first: windows_cross_first,
+            run: windows_cross_run,
         },
         Kind {
             name: "with_windows_exact_order",
@@ -4690,7 +4751,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
             ("checkpoint", 1),
             ("merge", 4),
             ("refresh_time", 6),
-            ("windows", 14)
+            ("windows", 15)
         ]
     );
     // A checkpoint's stages, each a whole state of its kind; and the bank's
@@ -5592,12 +5653,12 @@ mod extra;
 mod step_back_fixtures;
 use extra::dir;
 
-/// The `with_windows_profile_units` fixture freezes a harmonic variance's
-/// `G₂` beside its Gram (hard rule 5: a new form held non-empty): one
-/// harmonic, three terms, so each Gram's `g` holds `G`'s six entries and
-/// `G₂`'s six after them, and `G₂`'s are above 0.
+/// The `with_windows_profile_units` fixture freezes the harmonic form's
+/// sums (hard rule 5: each form held non-empty): a windowed variance's `s`,
+/// `s2` to three harmonics (seven entries) and `u`, and an unwindowed mean
+/// of two harmonics (`s2` of nine entries, no `u`).
 #[test]
-fn the_profile_units_fixture_freezes_the_harmonic_variances_second_gram() {
+fn the_profile_units_fixture_freezes_the_harmonic_sums() {
     if regenerating() {
         return;
     }
@@ -5609,9 +5670,52 @@ fn the_profile_units_fixture_freezes_the_harmonic_variances_second_gram() {
     let mut all = Vec::new();
     leaves(&v, "", &mut all);
     let harm: Vec<_> = all.iter().filter(|(p, _)| p.contains(".harm.")).collect();
-    assert!(
+    let nonzero = |end: &str| {
         harm.iter()
-            .any(|(p, v)| p.ends_with(".g.11") && v.as_f64().is_some_and(|x| x > 0.0)),
-        "no harmonic Gram holds G₂ in the file"
+            .any(|(p, v)| p.ends_with(end) && v.as_f64().is_some_and(|x| x != 0.0))
+    };
+    assert!(nonzero(".s2.6"), "no variance's sums to 3K in the file");
+    assert!(
+        nonzero(".s2.8"),
+        "no mean's sums of two harmonics in the file"
+    );
+    assert!(
+        harm.iter().any(|(p, _)| p.contains(".u.")),
+        "no variance's squared sums in the file"
+    );
+}
+
+/// The `with_windows_cross` fixture freezes every form of a cross
+/// operator's state (P1b-5): the open stamp's rows, the rank's stamp
+/// before, the neighbors' rows of each side, a reference row seen, and the
+/// half-cap warning.
+#[test]
+fn the_cross_fixture_freezes_every_form_of_its_state() {
+    if regenerating() {
+        return;
+    }
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "with_windows_cross")
+        .expect("the with_windows_cross fixture");
+    let v = rmpv::decode::read_value(&mut unhex(f.state).as_slice()).unwrap();
+    let mut all = Vec::new();
+    leaves(&v, "", &mut all);
+    for part in [
+        ".open_rows.",
+        ".prev_rows.",
+        ".nb_open.",
+        ".nb_prev.",
+        ".refs.",
+    ] {
+        assert!(
+            all.iter().any(|(p, v)| p.contains(part) && !v.is_nil()),
+            "no {part} held in the file"
+        );
+    }
+    assert!(
+        all.iter()
+            .any(|(p, v)| p.ends_with(".warned") && v.as_bool() == Some(true)),
+        "no warning raised in the file"
     );
 }

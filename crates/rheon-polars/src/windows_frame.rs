@@ -595,18 +595,6 @@ fn plan(config: &WindowsConfig, input: &Schema) -> Result<Plan, Refused> {
             has("input", &c)?;
         }
     }
-    if config
-        .formulas
-        .iter()
-        .all(|f| f.tree.operators().is_empty())
-    {
-        return Err(format!(
-            "{WHO}: no expression holds a window operator or increment, and an invert reads \
-             the row alone, so the run has no window to compute. Add the inverts to a run that \
-             computes a window operator, such as a running mean of a column the run reads."
-        )
-        .into());
-    }
     let mut p = Plan {
         kernels: Vec::new(),
         ops: Vec::new(),
@@ -929,14 +917,8 @@ fn plan(config: &WindowsConfig, input: &Schema) -> Result<Plan, Refused> {
         p.columns
             .push((key, p.ops.len() + p.cross.len() + p.profiles.len() + si));
     }
-    debug_assert!(
-        !(p.ops.is_empty()
-            && p.increments.is_empty()
-            && p.cross.is_empty()
-            && p.profiles.is_empty()
-            && p.seasonals.is_empty()),
-        "checked per formula"
-    );
+    // A call of inverts alone computes no operator: its rows pass through
+    // an empty core, as a call of row operators alone does.
     p.bare = config
         .formulas
         .iter()
@@ -954,9 +936,8 @@ fn since_input(
     name: &str,
     op: &OpNode,
 ) -> Result<usize, Refused> {
-    if let Some(i) = p.inputs.iter().position(|n| n == e) {
-        return Ok(i);
-    }
+    // The dtype is the parameter's check, made whether or not another
+    // operator read the same node first as its input.
     let dtype =
         dtypes_of(schema, vec![e.to_expr(&|_| unreachable!()).alias("@t")]).map_err(|err| {
             format!(
@@ -974,6 +955,9 @@ fn since_input(
             op.kind.name(),
             crate::arrow::dtype_name(&dtype)
         )));
+    }
+    if let Some(i) = p.inputs.iter().position(|n| n == e) {
+        return Ok(i);
     }
     p.inputs.push(e.clone());
     Ok(p.inputs.len() - 1)
@@ -2798,6 +2782,34 @@ impl WindowsRun {
         match of {
             StateOf::Cross => self.cross_name(op),
             StateOf::Profile => self.profile_name(op),
+            StateOf::Window => self.window_name(op),
+        }
+    }
+
+    /// The capped operators of kernel `ki` (`rolling_max` and its kin), in
+    /// the reader's words: each with the formulas it is in.
+    fn window_name(&self, ki: usize) -> String {
+        let defs = self.core.ops();
+        let mut names: Vec<String> = Vec::new();
+        for f in &self.k.config.formulas {
+            for op in f.tree.operators() {
+                let key = hidden(op);
+                let Some(&(_, i)) = self.k.columns.iter().find(|(k, _)| *k == key) else {
+                    continue;
+                };
+                if defs
+                    .get(i)
+                    .is_some_and(|d| d.kernel == ki && d.stat.is_capped())
+                {
+                    names.push(format!("{} (in {})", op.kind.name(), f.name));
+                }
+            }
+        }
+        names.dedup();
+        if names.is_empty() {
+            "a rolling window".into()
+        } else {
+            names.join(", ")
         }
     }
 
@@ -2850,6 +2862,11 @@ impl WindowsRun {
                 "a group whose state grows to twice that will be refused",
                 "Raise max_state_bytes, or shorten window_size.",
             ),
+            StateOf::Window => (
+                "the rows of one group's window",
+                "a window that holds twice as many rows will be refused",
+                "Raise max_state_bytes (at most 64 MiB), or shorten window_size.",
+            ),
         };
         Some(format!(
             "{WHO}: {} holds {bytes} bytes for {held}, past half of its max_state_bytes of \
@@ -2882,6 +2899,14 @@ impl WindowsRun {
                             row(seq)
                         )
                     }
+                    StateOf::Window => {
+                        polars_err!(ComputeError:
+                            "{WHO}: {name} would hold {bytes} bytes for one group's window at row \
+                             {} (counting from 0), past its max_state_bytes of {cap}. Shorten \
+                             window_size, or raise max_state_bytes (at most 64 MiB).",
+                            row(seq)
+                        )
+                    }
                     StateOf::Profile => {
                         polars_err!(ComputeError:
                             "{WHO}: {name} would hold {bytes} bytes for one group at row {} (counting \
@@ -2892,6 +2917,17 @@ impl WindowsRun {
                         )
                     }
                 }
+            }
+            Refusal::Settled { seq } => {
+                polars_err!(ComputeError:
+                    "{WHO}: row {} (counting from 0) is at the last clock value the state read, \
+                     of a group whose windows were read there when the state was saved, so it \
+                     may repeat a row the state read, which would come out twice. A file that \
+                     begins inside a run of tied clock values cannot be told from one. Resume \
+                     on the next file, which starts after the last clock value the state read, \
+                     and cut files between clock values rather than inside a run of tied ones.",
+                    row(seq)
+                )
             }
             Refusal::CrossRefTwice { seq, op, first } => {
                 let name = self.cross_name(op);
@@ -2969,7 +3005,7 @@ impl WindowsRun {
                 cap,
             } => polars_err!(ComputeError:
                 "{WHO}: at row {} (counting from 0) a group's rolling window \
-                 holds {rows} rows of {row_bytes} bytes each, {} bytes, past max_state_bytes of \
+                 would hold {rows} rows of {row_bytes} bytes each, {} bytes, past max_state_bytes of \
                  {cap}. A window on a clock holds every row inside its span, so a burst of rows \
                  fills it. Shorten window_size, or raise max_state_bytes (at most 64 MiB).",
                 row(seq),
@@ -3436,6 +3472,34 @@ impl WindowsRun {
             .into());
         }
         let hidden_names = run.hidden_names();
+        // A row operator's held column is named by its key, which writes a
+        // duration as it was spelled; a state saved under another spelling
+        // of one length is the same call (`same_call`), so its held columns
+        // take this call's names, matched by the operator they name.
+        let mut held = held;
+        for name in held.get_column_names_owned() {
+            let Some(json) = name.strip_prefix("@po:") else {
+                continue;
+            };
+            if hidden_names.iter().any(|h| h == name.as_str()) {
+                continue;
+            }
+            let Ok(Node::Op(old)) = Node::parse(json) else {
+                continue;
+            };
+            let new = run
+                .k
+                .config
+                .formulas
+                .iter()
+                .flat_map(|f| f.tree.operators())
+                .find(|o| o.kind.is_row() && **o == old)
+                .map(hidden);
+            if let Some(new) = new {
+                held.rename(name.as_str(), new.into())
+                    .map_err(|e| format!("{WHO}: {e}"))?;
+            }
+        }
         let held_input: Vec<(String, DataType)> = held
             .schema()
             .iter()

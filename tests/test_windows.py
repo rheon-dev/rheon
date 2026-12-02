@@ -686,6 +686,9 @@ def test_the_tree_round_trips_every_node_kind() -> None:
 
 def test_what_is_not_element_wise_is_refused_by_name() -> None:
     df = ticks(50, 1)
+    # `~` and `is_nan` read the row alone, and are read (P2-8).
+    ok = (~(rp.ops.ewm_mean("x", half_life=2.0) > 0)) & ~pl.col("x").is_nan()
+    assert rp.stream.with_windows(df, y=ok, **CLOCK).height == df.height
     for expr, says in [
         (rp.ops.ewm_mean("x", half_life=2.0).shift(1), "holds the method shift,"),
         (rp.ops.ewm_mean("x", half_life=2.0).cum_sum(), "holds the method cum_sum,"),
@@ -696,7 +699,7 @@ def test_what_is_not_element_wise_is_refused_by_name() -> None:
         (rp.ops.ewm_mean("x", half_life=2.0).over("g"), "holds the method over,"),
         # `Date` is read since review 2026-10-05 (YB1), a date literal's dtype.
         (rp.ops.ewm_mean("x", half_life=2.0).cast(pl.Datetime("us")), 'a cast to "Datetime" \\('),
-        (~(rp.ops.ewm_mean("x", half_life=2.0) > 0), "holds the operator ~,"),
+        (rp.ops.ewm_mean("x", half_life=2.0).log1p(), "holds the method log1p,"),
     ]:
         with pytest.raises(FormulaError, match=says):
             rp.stream.with_windows(df, y=expr, **CLOCK)
@@ -733,7 +736,9 @@ def test_the_refusal_lists_exactly_what_a_formula_reads() -> None:
     every = (
         pl.when((w > 0) & (w >= 1) | (w < 2) & (w <= 3) | (w == 4) | (w != 5) | w.is_null())
         .then(-(((w + 1) - (x * 2) / pl.lit(3.0)) ** 2))
-        .otherwise(w.log(2).exp().abs().sqrt().clip(0.0, 1.0).fill_null(x.is_not_null()))
+        .otherwise(
+            w.log(2).exp().abs().sqrt().clip(0.0, 1.0).fill_null(x.is_not_null() & ~w.is_nan())
+        )
         .cast(pl.Float32)
         .alias("y")
     )
@@ -1489,6 +1494,55 @@ def test_windows_across_null_runs_are_the_definition(
         e, rows = _from_the_definition(t, x, op, **kw)
         assert rows > 100, rows
         assert e <= _FAR_TOL, (kw, e)
+
+
+@pytest.mark.parametrize("closed", ["right", "left", "both", "none"])
+@pytest.mark.parametrize("window_size", [None, 5000.0])
+def test_a_window_over_a_null_run_past_the_doubles_is_the_definition(
+    closed: str, window_size: float | None
+) -> None:
+    """The review of 2026-11-23, WIN-8. A row with no value discounted a
+    mean's and a variance's sums to it, numerator and masses alike, so after
+    1,074 half-lives of null rows every mass was 0: the mean of 42 and 50
+    went to 33, then null, and the variance was null from 540 (its pairs'
+    products underflow first). Under ``"left"`` a row 540 half-lives past
+    its window's values read them discounted to the row the same way. A row
+    that adds nothing now moves no anchor, and a ratio is read where its
+    sums are anchored. Held to the definition at 80 digits over 1,200 rows
+    a half-life apart, and with a second column of the same kernel valued
+    on every row, whose rows move the kernel's newest row but not the first
+    column's anchor."""
+    n = 1200
+    t = [float(i) for i in range(n)]
+    x: list[float | None] = [42.0, 50.0] + [None] * (n - 2)
+    kw: dict[str, Any] = {"half_life": 1.0, "window_size": window_size, "closed": closed}
+    for op in ("ewm_mean", "ewm_var", "ewm_std"):
+        e, rows = _from_the_definition(t, x, op, **kw)
+        assert rows >= n - 3, (op, rows)
+        assert e <= _FAR_TOL, (op, e)
+    df = pl.DataFrame({"t": t, "x": x, "y": [float(i % 7) for i in range(n)]})
+    got = rp.stream.with_windows(
+        df,
+        a=rp.ops.ewm_mean("x", **kw),
+        b=rp.ops.ewm_var("x", **kw),
+        c=rp.ops.ewm_mean("y", **kw),
+        **CLOCK,
+    )
+    for name, op in (("a", "ewm_mean"), ("b", "ewm_var")):
+        want = loop_exact(t, x, op, **kw)
+        scale = 50.0 if op == "ewm_mean" else 2500.0
+        for i, (g, w) in enumerate(zip(got[name].to_list(), want, strict=True)):
+            assert (g is None) == (w is None), f"{op} row {i}: {g} against {w}"
+            if g is not None and w is not None:
+                assert float(abs(Decimal(g) - w)) / scale <= _FAR_TOL, (op, i, g, w)
+    # Read 540 and 1,080 half-lives past two values, without the row (with
+    # it, its weight holds all but `2^-540` of the window's, and the count
+    # correction's `V1^2 - V2` is past the definition's 80 digits).
+    if closed in ("left", "none"):
+        for far in (540.0, 1080.0):
+            tl = [0.0, 1.0, far]
+            e, rows = _from_the_definition(tl, [42.0, 50.0, 60.0], "ewm_var", **kw)
+            assert rows == 1 and e <= _FAR_TOL, (far, rows, e)
 
 
 def test_a_number_clock_decides_an_edge_from_the_two_rows_clocks() -> None:

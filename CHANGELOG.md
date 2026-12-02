@@ -209,6 +209,39 @@ model that only the new build has is listed as an addition and passes.
   one cap over a smoother of 256 KB and a warm-up of 256 MiB cut the
   warm-up a thousandfold. `max_state_bytes` now caps the smoother alone
   (review 584).
+- **PLAN 584 B4** (windows, formulas, profiles, bars; every surface here is
+  new since 2.0.0, so no 2.0.0 output changes). `ewm_profile`'s harmonic variance is
+  the fit of the squared residuals about the curve over its noise share
+  `c_B` (`bias=True` reads it uncorrected), unbiased whatever the curve's
+  shape; the harmonic mean and variance are null at a phase past the rows;
+  a gap or a session change keeps a profile; a windowed bin and the
+  harmonic fit read where their sums are anchored. Formulas: `UInt64`
+  literals exact, `not` and `is_nan` nodes, a row operator may feed a window
+  operator, `rp.ops.norm_cdf` in `invert` (Black-76), inverts may run alone,
+  `since` is held to a boolean always, a respelled duration resumes a state
+  holding a row operator's column. A capped rolling window warns at half
+  its cap. Bars: `nan_min`/`nan_max`, `time_known`, a cut bar's `carry`,
+  weight-0 rows move no clock, load checks. `fourier`/`calendar_fourier`
+  take `harmonics`, `every`, `prefix`. `cross_std` is null, not 0.0, where
+  its weights have no spread. Outputs that change: the profile's harmonic
+  variance (all), its windowed bins' last bits; bars (a new column, a cut
+  bar's carry, NaN-propagating extrema, signed zeros, sums past 2^1020);
+  cross_std where V1² <= V2.
+
+- **A window over null rows keeps its values' proportions** (PLAN 584
+  B4b, WIN-8). A row with no value of an operator moves no anchor of its
+  sums (each operator of a kernel with no window keeps its own), and a
+  mean, variance or standard deviation is read where its sums are anchored:
+  after 1,074 half-lives of null rows the mean of 42 and 50 read 33 then
+  null, and a `"left"` window 540 half-lives past its values a null
+  variance; both now read the definition (46, 32). On streams with null
+  runs every build sits as near the 80-digit definition (median 0.09 ulps
+  of the largest value, worst 13.6 against 13.8). Moves by at most 3.6e-15
+  absolute on ordinary streams (O(1) values; more ulps only beside 0);
+  none with no decay. A capped rolling window refuses a row before it is
+  taken. STL components of one call share one fit (two: 1.8 to 0.9 ms a
+  row). Moves: `*.pred_*`, `*.resid_*`, `*.coef` of a model whose target
+  is a decayed window formula over null rows or under `"left"`/`"none"`.
 
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
@@ -368,8 +401,8 @@ model that only the new build has is listed as an addition and passes.
   `lm_window` → `lm_window_rows` and `lm_beta` → `lm_alpha` (the significance, one minus the old confidence);
   `rp.spec.kalman` `alpha`/`beta`/`kappa` → `ukf_alpha`/`ukf_beta`/`ukf_kappa`;
   `rp.spec.huber(huber_norm -> norm)`;
-  `ModelBank.vector_ar(stderr -> se)`; `rp.ops.ewm_profile(offset -> origin,
-  buckets -> bins)`; `rp.corr.epps_invert(L -> lags)`;
+  `ModelBank.vector_ar(stderr -> se)`; `rp.ops.ewm_profile(buckets -> bins)`
+  (its `offset`, Polars' word, kept); `rp.corr.epps_invert(L -> lags)`;
   `rp.eval.classification_metrics`/`reliability_bins(n_bins -> bins)`;
   `rp.ops.bspline`/`natural_spline`/`hinge(col -> input)` and
   `interactions(sep -> separator)`; `rp.spec.hmm`
@@ -475,15 +508,14 @@ model that only the new build has is listed as an addition and passes.
   stamp's rows** (PLAN 567). At the end of the whole input, the windows
   looking back that waited on the last stamp (under `closed="right"` or
   `"both"`) were held in the state and came out with the next run. A run
-  resumed on an input that starts at that stamp is refused, so no row can
-  join them: they are now read as they stand, and the rows whose windows
+  resumed on an input whose row of a group so read is at that stamp, in the
+  same session, is refused by row, so no row can join them: they are now
+  read as they stand, and the rows whose windows
   have all resolved leave with this run, the last stamp's included. Only the
   rows with a window looking ahead still open are saved. One run equals any
   split into saved runs, to the bit, at every split point between stamps;
-  the windows state's format is unchanged. With `group` the refusal needed
-  no extension: the stream's clock refuses a row at any group's last stamp
-  that follows a later row, as a step back. A run that the slice `head(n)`
-  stopped holds its rows as before.
+  each such group keeps the stamp it was read at. A run that the slice
+  `head(n)` stopped holds its rows as before.
 - **A zero-weight row leaves the clock where it was**, in the wording of
   the docs: the `weight` parameter's, `embargo`'s, `rows_zero_weight`'s and
   two Notes said it advanced the clock. The behavior is as it was.

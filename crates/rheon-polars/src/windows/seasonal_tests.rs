@@ -202,3 +202,50 @@ fn a_ring_past_its_cap_is_refused_when_the_run_is_built() {
     };
     assert!(bad.check().unwrap_err().contains("seasonal component 1"));
 }
+
+/// P1a-13: the components of one decomposition are one fit. Trend, resid and
+/// seasonal of the same settings read the first one's fit, each keeping its
+/// own ring, and give each component alone's bits on every row; a different
+/// window beside them fits its own. Two groups, missing values and a
+/// session change, through the state round trip at every row.
+#[test]
+fn the_components_of_one_decomposition_share_its_fit() {
+    let of = |component| StlDef {
+        component,
+        ..def(&[(4, 7)], 24, 5, RingClosed::Left)
+    };
+    let other = StlDef {
+        component: StlComponent::Resid,
+        ..def(&[(4, 7)], 28, 5, RingClosed::Left)
+    };
+    let all = vec![
+        of(StlComponent::Trend),
+        of(StlComponent::Resid),
+        other.clone(),
+        of(StlComponent::Seasonal(0)),
+    ];
+    let rows: Vec<_> = (0..160usize)
+        .map(|k| {
+            let x = if k % 13 == 5 { f64::NAN } else { value(k) };
+            (
+                k as f64,
+                usize::from(k % 3 == 0),
+                x,
+                Some(u64::from(k >= 100)),
+            )
+        })
+        .collect();
+    let together = feed(&mut core(all.clone()), &rows, 4);
+    let mut read = 0;
+    for (o, d) in all.into_iter().enumerate() {
+        let alone = feed(&mut core(vec![d]), &rows, 1);
+        for (i, (&got, &want)) in together[o].iter().zip(&alone[0]).enumerate() {
+            assert!(
+                same(got, want),
+                "operator {o} row {i}: {got} against {want}"
+            );
+            read += usize::from(!got.is_nan());
+        }
+    }
+    assert!(read > 200, "{read} values read");
+}

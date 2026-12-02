@@ -20,9 +20,11 @@
 //!
 //! A row of weight 0 is in no bar and no clock: it adds nothing to the
 //! quantity, enters no aggregate, is never a bar's open or close, and cannot
-//! end a gap or start a session. It is still read for the order check, since
-//! an input out of order is refused whatever its weights. A weight is 0 or 1
-//! only: a bar's count or high has no meaning for a weight of 2.5.
+//! end a gap or start a session. It is checked against its group's last row
+//! of positive weight, since an input out of order is refused whatever its
+//! weights, and moves nothing: the order check reads the same clock a gap
+//! is measured from. A weight is 0 or 1 only: a bar's count or high has no
+//! meaning for a weight of 2.5.
 //!
 //! # The bound on memory
 //!
@@ -65,6 +67,10 @@ pub enum AggKind {
     Last,
     Min,
     Max,
+    /// Polars' `nan_min`: NaN where the bar holds a NaN, else `min`.
+    NanMin,
+    /// Polars' `nan_max`: NaN where the bar holds a NaN, else `max`.
+    NanMax,
     Sum,
     /// The non-null values.
     Count,
@@ -181,13 +187,16 @@ enum Acc {
     /// An integer or Boolean column's sum, exactly.
     SumInt(i128),
     /// A float column's sum: the finite values exactly, NaN and the
-    /// infinities apart, and a sum past `2^1020` as its sign.
+    /// infinities apart. Past `2^1020`, where an exact two-sum could
+    /// overflow, the sum goes on in one plain double (`plain`), as Polars'
+    /// own sum does: finite wherever Polars' is.
     SumFloat {
         exact: Expansion,
         nan: bool,
         pos_inf: bool,
         neg_inf: bool,
-        over: i8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plain: Option<f64>,
     },
     Count(u64),
     Len(u64),
@@ -198,11 +207,11 @@ impl Acc {
         match kind {
             AggKind::First => Self::First(None),
             AggKind::Last => Self::Last(None),
-            AggKind::Min => Self::Min {
+            AggKind::Min | AggKind::NanMin => Self::Min {
                 best: None,
                 nan: false,
             },
-            AggKind::Max => Self::Max {
+            AggKind::Max | AggKind::NanMax => Self::Max {
                 best: None,
                 nan: false,
             },
@@ -211,7 +220,7 @@ impl Acc {
                 nan: false,
                 pos_inf: false,
                 neg_inf: false,
-                over: 0,
+                plain: None,
             },
             AggKind::Sum => Self::SumInt(0),
             AggKind::Count => Self::Count(0),
@@ -219,26 +228,45 @@ impl Acc {
         }
     }
 
-    /// Whether this accumulator is of the form `kind` over `class` takes: a
-    /// saved state's check.
+    /// Whether this accumulator is of the form `kind` over `class` takes,
+    /// each value it holds of `class`: a saved state's check.
     fn fits(&self, kind: AggKind, class: Option<Class>) -> bool {
-        matches!(
-            (self, kind),
-            (Self::First(_), AggKind::First)
-                | (Self::Last(_), AggKind::Last)
-                | (Self::Min { .. }, AggKind::Min)
-                | (Self::Max { .. }, AggKind::Max)
-                | (Self::Count(_), AggKind::Count)
-                | (Self::Len(_), AggKind::Len)
-        ) || matches!(
-            (self, kind, class),
-            (Self::SumFloat { .. }, AggKind::Sum, Some(Class::Float))
-                | (
-                    Self::SumInt(_),
-                    AggKind::Sum,
-                    Some(Class::Int | Class::UInt | Class::Bool)
-                )
-        )
+        let of_class = |v: &Option<Val>| {
+            matches!(
+                (v, class),
+                (None | Some(Val::Null), _)
+                    | (Some(Val::F(_)), Some(Class::Float))
+                    | (Some(Val::I(_)), Some(Class::Int))
+                    | (Some(Val::U(_)), Some(Class::UInt))
+                    | (Some(Val::B(_)), Some(Class::Bool))
+            )
+        };
+        let values = match self {
+            Self::First(v) | Self::Last(v) => of_class(v),
+            Self::Min { best, nan } | Self::Max { best, nan } => {
+                of_class(best) && (!*nan || class == Some(Class::Float))
+            }
+            Self::SumFloat { plain, .. } => plain.is_none_or(|p| !p.is_nan()),
+            _ => true,
+        };
+        values
+            && (matches!(
+                (self, kind),
+                (Self::First(_), AggKind::First)
+                    | (Self::Last(_), AggKind::Last)
+                    | (Self::Min { .. }, AggKind::Min | AggKind::NanMin)
+                    | (Self::Max { .. }, AggKind::Max | AggKind::NanMax)
+                    | (Self::Count(_), AggKind::Count)
+                    | (Self::Len(_), AggKind::Len)
+            ) || matches!(
+                (self, kind, class),
+                (Self::SumFloat { .. }, AggKind::Sum, Some(Class::Float))
+                    | (
+                        Self::SumInt(_),
+                        AggKind::Sum,
+                        Some(Class::Int | Class::UInt | Class::Bool)
+                    )
+            ))
     }
 
     /// The bytes it holds at most: the enum, and a float sum's parts.
@@ -253,9 +281,11 @@ impl Acc {
     fn update(&mut self, v: Val) {
         // A value min and max read: not null, not NaN.
         let ordered = !matches!(v, Val::Null) && !matches!(v, Val::F(x) if x.is_nan());
+        // `total_cmp` on the values min and max read (no NaN), so `-0.0`
+        // is below `0.0`, as Polars orders them.
         let cmp = |a: Val, b: Val| -> Ordering {
             match (a, b) {
-                (Val::F(a), Val::F(b)) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
+                (Val::F(a), Val::F(b)) => a.total_cmp(&b),
                 (Val::I(a), Val::I(b)) => a.cmp(&b),
                 (Val::U(a), Val::U(b)) => a.cmp(&b),
                 (Val::B(a), Val::B(b)) => a.cmp(&b),
@@ -298,7 +328,7 @@ impl Acc {
                 nan,
                 pos_inf,
                 neg_inf,
-                over,
+                plain,
             } => {
                 if let Val::F(x) = v {
                     if x.is_nan() {
@@ -307,8 +337,10 @@ impl Acc {
                         *pos_inf = true;
                     } else if x == f64::NEG_INFINITY {
                         *neg_inf = true;
-                    } else if *over == 0 && !exact.add_checked(x) {
-                        *over = if exact.value() + x > 0.0 { 1 } else { -1 };
+                    } else if let Some(p) = plain {
+                        *p += x;
+                    } else if !exact.add_checked(x) {
+                        *plain = Some(exact.value() + x);
                     }
                 }
             }
@@ -333,13 +365,23 @@ struct Group {
     /// The clock of the open bar's first row.
     time_open: Option<Instant>,
     /// The clock of the group's last row of positive weight: the open bar's
-    /// last row, and where a gap is measured from.
+    /// last row, where a gap is measured from, and what the order check
+    /// reads (a row of weight 0 is in no clock).
     time_last: Option<Instant>,
-    /// The clock of the group's last row of any weight, for the order check.
-    last_clock: Option<Instant>,
     /// The session of the group's last row of positive weight.
     session: Option<u64>,
     aggs: Vec<Acc>,
+    /// Stale rows the group dropped under `on_step_back = "skip"`, over the
+    /// stream: inside the group's bytes, so the caps count it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    skipped: u64,
+    /// Whether the group dropped a row in this run, for the run's notice.
+    #[serde(skip)]
+    skipped_run: bool,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// One bar to write.
@@ -348,6 +390,10 @@ struct Out {
     bar: u64,
     open: Instant,
     close: Instant,
+    /// The clock of the row the bar was emitted at: its close for a bar
+    /// that reached its threshold, the cutting row's for a bar cut short,
+    /// none for one `finish` emits.
+    known: Option<Instant>,
     thresholds: u64,
     carry: f64,
     complete: bool,
@@ -368,10 +414,6 @@ struct BarsFile {
     groups: Vec<(GroupKey, Group)>,
     #[serde(default)]
     high_water: Option<GroupKey>,
-    /// Per-group stale rows dropped under `on_step_back = "skip"`, sorted by
-    /// group key; absent when empty so default state bytes are untouched.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    skipped_step_back: Vec<(GroupKey, u64)>,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     checksum: Option<crate::checksum::Trailer>,
 }
@@ -392,12 +434,40 @@ pub struct Bars {
     total_bytes: u64,
     warned_half: bool,
     notices: Vec<String>,
-    /// Persisted stale-row drop counts per group under `on_step_back = "skip"`,
-    /// kept outside [`Group`] so `group_bytes` is unchanged.
-    skipped_step_back: HashMap<GroupKey, u64, FixedState>,
-    /// Transient run counters drained by [`Self::take_step_back_notices`].
+    /// The run's stale rows and the groups they were in, drained by
+    /// [`Self::take_step_back_notices`]: two counts, so the notice holds no
+    /// key (a group's first skip of the run flags it).
     skipped_step_back_run: u64,
-    skipped_groups_run: std::collections::HashSet<GroupKey, FixedState>,
+    skipped_groups_run: u64,
+}
+
+/// The call's entry that names the kind of value each aggregate read: an
+/// accumulator holds a value of its column's physical class (and a temporal
+/// one in its unit), so a state means what it says only on columns of the
+/// classes it was read from. A load compares it with the rest of the call,
+/// so a column that changed class between two runs is refused as another
+/// call's, naming the aggregate.
+const AGG_TYPES: &str = "aggregate types";
+
+fn type_call(cfg: &mut BarsConfig, input: &Schema) {
+    let kinds: Vec<String> = cfg
+        .aggregates
+        .iter()
+        .filter_map(|a| {
+            let d = input.get(a.column.as_deref()?)?;
+            let what = match class_of(d) {
+                Some(Class::Float) => "float".to_string(),
+                Some(Class::UInt) => "unsigned integer".to_string(),
+                Some(Class::Bool) => "boolean".to_string(),
+                Some(Class::Int) if d.is_integer() => "integer".to_string(),
+                _ => crate::arrow::dtype_name(d),
+            };
+            Some(format!("{}: {what}", a.name))
+        })
+        .collect();
+    if !kinds.is_empty() {
+        cfg.call.insert(AGG_TYPES.into(), kinds.join(", "));
+    }
 }
 
 /// The group key's text forms a monotone close orders as numbers.
@@ -413,6 +483,8 @@ impl Bars {
     /// A column the input does not have or of a type the call cannot read,
     /// or settings outside their range: each named.
     pub fn new(cfg: BarsConfig, input: &Schema) -> Result<Self, String> {
+        let mut cfg = cfg;
+        type_call(&mut cfg, input);
         let col = |role: &str, name: &str| -> Result<DataType, String> {
             input.get(name).cloned().ok_or_else(|| {
                 format!(
@@ -464,7 +536,13 @@ impl Bars {
         };
         let numeric = |role: &str, name: &str| -> Result<(), String> {
             let d = col(role, name)?;
-            if d.is_numeric() || matches!(d, DataType::Boolean | DataType::Null) {
+            if d.is_integer() && !crate::arrow::fits_64(&d) {
+                Err(format!(
+                    "{WHO}: {role} column {name:?} is {}, wider than the 64 bits a bar reads. \
+                     Cast it, such as with pl.col({name:?}).cast(pl.Int64), or to pl.Float64.",
+                    crate::arrow::dtype_name(&d)
+                ))
+            } else if d.is_numeric() || matches!(d, DataType::Boolean | DataType::Null) {
                 Ok(())
             } else {
                 Err(format!(
@@ -517,7 +595,6 @@ impl Bars {
                 ));
             }
         }
-        let mut cfg = cfg;
         crate::spec::parse_step_back(WHO, cfg.on_step_back.as_deref(), true)?;
         if cfg.on_step_back.as_deref() == Some("error") {
             cfg.on_step_back = None;
@@ -562,7 +639,8 @@ impl Bars {
                 }
                 (None, _) => {
                     return Err(format!(
-                        "{WHO}: aggregate {:?} names no column to aggregate.",
+                        "{WHO}: aggregate {:?} names no column to aggregate. Give it a column \
+                         of the input, such as pl.col(\"price\").last().",
                         a.name
                     ));
                 }
@@ -581,9 +659,8 @@ impl Bars {
             total_bytes: 0,
             warned_half: false,
             notices: Vec::new(),
-            skipped_step_back: HashMap::default(),
             skipped_step_back_run: 0,
-            skipped_groups_run: std::collections::HashSet::default(),
+            skipped_groups_run: 0,
         };
         if bars.cfg.max_state_bytes == 0 || bars.cfg.max_total_bytes == 0 {
             return Err(format!(
@@ -637,7 +714,10 @@ impl Bars {
     /// drained once at the end of a run.
     pub fn take_step_back_notices(&mut self) -> Vec<String> {
         let rows = std::mem::take(&mut self.skipped_step_back_run);
-        let groups = std::mem::take(&mut self.skipped_groups_run).len();
+        let groups = std::mem::take(&mut self.skipped_groups_run);
+        for g in self.groups.values_mut() {
+            g.skipped_run = false;
+        }
         if rows == 0 {
             return Vec::new();
         }
@@ -657,20 +737,20 @@ impl Bars {
         vec![msg]
     }
 
-    /// Total persisted stale rows dropped across all groups.
+    /// The stale rows the open groups have dropped, over the stream.
     pub fn total_skipped_step_back(&self) -> u64 {
-        self.skipped_step_back
+        self.groups
             .values()
-            .fold(0u64, |acc, &n| acc.saturating_add(n))
+            .fold(0u64, |acc, g| acc.saturating_add(g.skipped))
     }
 
-    /// Persisted stale-row counts by group key.
+    /// The stale rows each open group has dropped, by group key.
     pub fn skipped_step_back_by_group(&self) -> Vec<(GroupKey, u64)> {
         let mut out: Vec<_> = self
-            .skipped_step_back
+            .groups
             .iter()
-            .filter(|&(_, &n)| n > 0)
-            .map(|(k, &n)| (k.clone(), n))
+            .filter(|(_, g)| g.skipped > 0)
+            .map(|(k, g)| (k.clone(), g.skipped))
             .collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
@@ -685,6 +765,7 @@ impl Bars {
         out.insert("bar".into(), DataType::Int64);
         out.insert("time_open".into(), self.clock_dtype.clone());
         out.insert("time_close".into(), self.clock_dtype.clone());
+        out.insert("time_known".into(), self.clock_dtype.clone());
         out.insert("thresholds".into(), DataType::Int64);
         if self.cfg.kind == BarKind::Sum {
             out.insert("carry".into(), DataType::Float64);
@@ -704,13 +785,6 @@ impl Bars {
             .map(|(k, g)| (k.clone(), g.clone()))
             .collect();
         groups.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut skipped_step_back: Vec<(GroupKey, u64)> = self
-            .skipped_step_back
-            .iter()
-            .filter(|&(_, &n)| n > 0)
-            .map(|(k, &n)| (k.clone(), n))
-            .collect();
-        skipped_step_back.sort_by(|a, b| a.0.cmp(&b.0));
         let file = BarsFile {
             magic: crate::envelope::MAGIC.into(),
             kind: crate::envelope::Kind::Bars.tag().into(),
@@ -719,7 +793,6 @@ impl Bars {
             clock_kind: self.clock_kind,
             groups,
             high_water: self.high_water.clone(),
-            skipped_step_back,
             checksum: Some(crate::checksum::Trailer::Patched),
         };
         let mut out = rmp_serde::to_vec_named(&file).map_err(|e| e.to_string())?;
@@ -776,6 +849,8 @@ impl Bars {
         let file: BarsFile = rmp_serde::from_slice(bytes).map_err(|e| {
             format!("{WHO}: the state cannot be read ({e}), so it is damaged. {START_OVER}")
         })?;
+        let mut cfg = cfg;
+        type_call(&mut cfg, input);
         let mut differs: Vec<String> = Vec::new();
         let (a, b) = (&file.config, &cfg);
         if a.kind != b.kind {
@@ -786,8 +861,12 @@ impl Bars {
             ));
         }
         if a.call != b.call {
+            // The step-back policy is no part of the comparison (below).
             for k in a.call.keys().chain(b.call.keys()) {
-                if a.call.get(k) != b.call.get(k) && !differs.iter().any(|d| d.starts_with(k)) {
+                if k != "on_step_back"
+                    && a.call.get(k) != b.call.get(k)
+                    && !differs.iter().any(|d| d.starts_with(k))
+                {
                     differs.push(format!(
                         "{k} ({}, here {})",
                         a.call.get(k).map_or("not given", String::as_str),
@@ -809,28 +888,17 @@ impl Bars {
                 differs.push(format!("{key} ({x:?}, here {y:?})"));
             }
         }
-        fn norm_step(s: Option<&str>) -> &str {
-            match s {
-                None | Some("error") => "error",
-                Some(other) => other,
-            }
-        }
-        if norm_step(a.on_step_back.as_deref()) != norm_step(b.on_step_back.as_deref())
-            && !differs.iter().any(|d| d.starts_with("on_step_back"))
-        {
-            differs.push(format!(
-                "on_step_back ({:?}, here {:?})",
-                norm_step(a.on_step_back.as_deref()),
-                norm_step(b.on_step_back.as_deref())
-            ));
-        }
+        // The policy for a step back shapes nothing in the state but the
+        // skip counts, so a state saved under either goes on under the
+        // other: a day that failed on a late row reruns from the day
+        // before's state under "skip". It is no part of the comparison.
         if a.threshold != b.threshold && !b.call.contains_key("threshold") {
             differs.push("threshold".into());
         }
         if a.monotone != b.monotone {
             differs.push("group_close".into());
         }
-        if a.aggregates != b.aggregates && !b.call.contains_key("aggregates") {
+        if a.aggregates != b.aggregates && !differs.iter().any(|d| d.starts_with("aggregate")) {
             differs.push("the aggregates".into());
         }
         if !differs.is_empty() {
@@ -846,15 +914,32 @@ impl Bars {
             .iter()
             .map(|d| d.as_ref().and_then(class_of))
             .collect();
+        // Each instant of the kind of clock the state was saved on, and a
+        // number finite: a NaN is below no later clock, so no step back
+        // would be seen (as `refresh_time`'s last clocks are held).
+        let instant_ok = |t: &Option<Instant>| {
+            t.is_none_or(|t| {
+                file.clock_kind == Some(t.kind())
+                    && !matches!(t, Instant::Number(v) if !v.is_finite())
+            })
+        };
         for (key, g) in &file.groups {
+            let running_ok = match g.crossing.running() {
+                rheon_core::bars::Running::Exact(e) => e.parts().len() <= RUNNING_PARTS,
+                rheon_core::bars::Running::Count(_) => true,
+            };
             let fits = g.aggs.len() == bars.cfg.aggregates.len()
                 && g.aggs
                     .iter()
                     .zip(&bars.cfg.aggregates)
                     .zip(&classes)
                     .all(|((acc, a), c)| acc.fits(a.kind, *c))
-                && Crossing::from_parts(bars.cfg.kind, g.crossing.running().clone()).is_ok()
-                && (g.rows == 0) == g.time_open.is_none();
+                && g.crossing.kind() == bars.cfg.kind
+                && running_ok
+                && (g.rows == 0) == g.time_open.is_none()
+                && (g.rows == 0 || g.time_last.is_some())
+                && instant_ok(&g.time_open)
+                && instant_ok(&g.time_last);
             if !fits || (bars.cfg.group.is_none() && key.as_str() != Some("")) {
                 return Err(format!(
                     "{WHO}: the state is damaged: group {key} does not hold a bar of this call. \
@@ -864,45 +949,25 @@ impl Bars {
         }
         bars.clock_kind = file.clock_kind;
         bars.high_water = file.high_water;
-        let skips = bars.cfg.on_step_back.as_deref() == Some("skip");
-        let damaged = |why: &str| {
-            format!(
-                "{WHO}: the state is damaged: {why}. Load an undamaged copy of the state file, or \
-                 leave out load_state to start over."
-            )
-        };
-        if !skips && !file.skipped_step_back.is_empty() {
-            return Err(damaged(
-                "it records skipped step-back rows under on_step_back=\"error\"",
-            ));
-        }
-        for (key, count) in file.skipped_step_back {
-            if count == 0 || (bars.cfg.group.is_none() && key.as_str() != Some("")) {
-                return Err(damaged(
-                    "its skipped step-back counts do not match this call",
-                ));
-            }
-            if bars.skipped_step_back.insert(key, count).is_some() {
-                return Err(damaged("a group's skipped step-back count is held twice"));
-            }
-        }
         for (key, g) in file.groups {
             bars.total_bytes += bars.group_bytes(key.as_str().map_or(0, str::len));
-            bars.groups.insert(key, g);
+            if bars.groups.insert(key.clone(), g).is_some() {
+                return Err(format!(
+                    "{WHO}: the state is damaged: group {key} is held twice. {START_OVER}"
+                ));
+            }
         }
         Ok(bars)
     }
 
-    /// A row whose clock `t` stepped back from its group's last row of any
-    /// weight (`back_any`) or of positive weight (`back_learned`): the order
-    /// check, for every row whatever its weight, against the group's last
-    /// row of any weight, and for a row of positive weight against its last
-    /// row of positive weight too, since a row of weight 0 is in no clock.
-    /// A step back past `restart_after_step_back` from the learned row
-    /// starts the stream over (`Some(true)`); under `on_step_back = "skip"`
-    /// one that does not is counted and the row skipped (`None`); otherwise
-    /// it is refused. Out of `feed`'s loop, which only a step back calls it
-    /// from.
+    /// A row whose clock `t` stepped back from its group's last row of
+    /// positive weight at `prev`: the order check, for every row whatever
+    /// its weight, against the one clock a row of positive weight moves. A
+    /// step back past `restart_after_step_back` starts the stream over
+    /// (`Some(true)`; a row of weight 0 then moves nothing, and the next row
+    /// of positive weight decides); under `on_step_back = "skip"` one that
+    /// does not is counted and the row skipped (`None`); otherwise it is
+    /// refused. Out of `feed`'s loop, which only a step back calls it from.
     #[cold]
     #[inline(never)]
     fn step_back(
@@ -910,30 +975,16 @@ impl Bars {
         key: &GroupKey,
         t: Instant,
         at: usize,
-        back_any: Option<Instant>,
-        back_learned: Option<Instant>,
+        prev: Instant,
     ) -> PolarsResult<Option<bool>> {
-        #[derive(Clone, Copy)]
-        enum StepCheck {
-            Ok,
-            Restart,
-            Skip,
-        }
         let cfg = &self.cfg;
-        let skip_step_back = cfg.on_step_back.as_deref() == Some("skip");
-        let check = |prev: Instant| -> PolarsResult<StepCheck> {
-            if t.partial_cmp(&prev) != Some(Ordering::Less) {
-                return Ok(StepCheck::Ok);
-            }
-            if cfg
-                .restart_after_step_back
-                .is_some_and(|r| span_past(prev, t, r))
-            {
-                return Ok(StepCheck::Restart);
-            }
-            if skip_step_back {
-                return Ok(StepCheck::Skip);
-            }
+        if cfg
+            .restart_after_step_back
+            .is_some_and(|r| span_past(prev, t, r))
+        {
+            return Ok(Some(true));
+        }
+        if cfg.on_step_back.as_deref() != Some("skip") {
             polars_bail!(ComputeError:
             "{WHO}: clock column {:?} is {} at row {at} (counting from 0), below the \
              previous row's {} in the same group. Sort the input by the clock{}.",
@@ -943,29 +994,15 @@ impl Bars {
             } else {
                 ", or give restart_after_step_back if the clock starts over on purpose"
             });
-        };
-        let mut skipped = false;
-        let mut restart = false;
-        if let Some(prev) = back_any
-            && matches!(check(prev)?, StepCheck::Skip)
-        {
-            skipped = true;
         }
-        if !skipped && let Some(last) = back_learned {
-            match check(last)? {
-                StepCheck::Skip => skipped = true,
-                StepCheck::Restart => restart = true,
-                StepCheck::Ok => {}
-            }
+        let g = self.groups.get_mut(key).expect("admitted");
+        g.skipped = g.skipped.saturating_add(1);
+        if !g.skipped_run {
+            g.skipped_run = true;
+            self.skipped_groups_run = self.skipped_groups_run.saturating_add(1);
         }
-        if skipped {
-            let entry = self.skipped_step_back.entry(key.clone()).or_insert(0);
-            *entry = entry.saturating_add(1);
-            self.skipped_step_back_run = self.skipped_step_back_run.saturating_add(1);
-            self.skipped_groups_run.insert(key.clone());
-            return Ok(None);
-        }
-        Ok(Some(restart))
+        self.skipped_step_back_run = self.skipped_step_back_run.saturating_add(1);
+        Ok(None)
     }
 
     /// One chunk, in clock order within each group, stopping once `limit`
@@ -1083,11 +1120,10 @@ impl Bars {
                         closed.sort();
                         for k in closed {
                             if let Some(mut g) = self.groups.remove(&k) {
-                                self.skipped_step_back.remove(&k);
                                 self.total_bytes = self.total_bytes.saturating_sub(
                                     self.group_bytes(k.as_str().map_or(0, str::len)),
                                 );
-                                if let Some(o) = self.cut(&k, &mut g) {
+                                if let Some(o) = self.cut(&k, &mut g, t) {
                                     out.push(o);
                                 }
                             }
@@ -1114,29 +1150,21 @@ impl Bars {
             // the two comparisons alone; a step back goes to `step_back`, out
             // of this loop, which decides a restart, a skip or the refusal.
             let g = self.groups.get_mut(&key).expect("admitted above");
-            let back =
-                |prev: Option<Instant>| prev.filter(|p| t.partial_cmp(p) == Some(Ordering::Less));
-            let back_any = back(g.last_clock);
-            let back_learned = if weight == 0.0 {
-                None
-            } else {
-                back(g.time_last)
-            };
             let mut restart = false;
-            let g = if back_any.is_some() || back_learned.is_some() {
-                match self.step_back(&key, t, at, back_any, back_learned)? {
-                    Some(r) => restart = r,
-                    None => continue,
+            let g = match g.time_last {
+                Some(prev) if t.partial_cmp(&prev) == Some(Ordering::Less) => {
+                    match self.step_back(&key, t, at, prev)? {
+                        Some(r) => restart = r,
+                        None => continue,
+                    }
+                    self.groups.get_mut(&key).expect("admitted above")
                 }
-                self.groups.get_mut(&key).expect("admitted above")
-            } else {
-                g
+                _ => g,
             };
-            let cfg = &self.cfg;
-            g.last_clock = Some(t);
             if weight == 0.0 {
                 continue;
             }
+            let cfg = &self.cfg;
             let session = sessions.map(|s| session_hash(s.get(row)));
             // The cuts, each optional: the open bar ends before this row.
             let cut = restart
@@ -1145,7 +1173,7 @@ impl Bars {
                 || matches!((cfg.max_span, g.time_open), (Some(c), Some(open)) if span_past(t, open, c));
             if cut {
                 let mut taken = std::mem::replace(g, Group::placeholder());
-                let o = self.cut(&key, &mut taken);
+                let o = self.cut(&key, &mut taken, t);
                 *self.groups.get_mut(&key).expect("present") = taken;
                 if let Some(o) = o {
                     out.push(o);
@@ -1202,6 +1230,7 @@ impl Bars {
                     bar: g.bar,
                     open: g.time_open.take().expect("a bar holds a row"),
                     close: t,
+                    known: Some(t),
                     thresholds: m,
                     carry: g.crossing.carry(),
                     complete: true,
@@ -1216,13 +1245,20 @@ impl Bars {
     }
 
     /// The open bars, at the input's end: each emitted with `complete =
-    /// false`, in the order of the groups' keys, and the state left with
-    /// none open.
-    pub fn finish(&mut self) -> PolarsResult<DataFrame> {
+    /// false`, in the order of the groups' keys (as numbers for an integer
+    /// column), and the state left with none open. With `limit`, the groups
+    /// are finished in that order only until `limit` bars are out, and the
+    /// rest stay open as they were: a slice's state is the state after the
+    /// last bar it returned.
+    pub fn finish(&mut self, limit: Option<usize>) -> PolarsResult<DataFrame> {
         let mut keys: Vec<GroupKey> = self.groups.keys().cloned().collect();
-        keys.sort();
+        let integer = self.group_dtype.as_ref().is_some_and(integer_key);
+        keys.sort_by(|a, b| key_cmp(a, b, integer));
         let mut out = Vec::new();
         for k in keys {
+            if limit.is_some_and(|l| out.len() >= l) {
+                break;
+            }
             let mut g = self.groups.remove(&k).expect("listed");
             if g.rows > 0 {
                 let fresh = self.fresh_aggs();
@@ -1231,6 +1267,7 @@ impl Bars {
                     bar: g.bar,
                     open: g.time_open.take().expect("a bar holds a row"),
                     close: g.time_last.expect("a bar holds a row"),
+                    known: None,
                     thresholds: 0,
                     carry: g.crossing.carry(),
                     complete: false,
@@ -1289,20 +1326,23 @@ impl Bars {
             rows: 0,
             time_open: None,
             time_last: None,
-            last_clock: None,
             session: None,
             aggs: self.fresh_aggs(),
+            skipped: 0,
+            skipped_run: false,
         };
         self.groups.insert(key.clone(), g);
         Ok(())
     }
 
-    /// Cut the open bar of `g` short: emitted, unless empty or under
-    /// `partial="drop"`, with `complete = false`; the remainder goes, since a
-    /// cut ends the stretch the carry counts over. Done twice it does
-    /// nothing the second time, which is what lets a limited feed stop
+    /// Cut the open bar of `g` short at the row of clock `at`: emitted,
+    /// unless empty or under `partial="drop"`, with `complete = false` and
+    /// the remainder it ended with as its carry; the remainder then goes,
+    /// since a cut ends the stretch the carry counts over. Done twice it
+    /// does nothing the second time, which is what lets a limited feed stop
     /// between a cut and its row.
-    fn cut(&self, key: &GroupKey, g: &mut Group) -> Option<Out> {
+    fn cut(&self, key: &GroupKey, g: &mut Group, at: Instant) -> Option<Out> {
+        let carry = g.crossing.carry();
         g.crossing.reset();
         if g.rows == 0 {
             return None;
@@ -1318,8 +1358,9 @@ impl Bars {
             bar: g.bar,
             open,
             close: g.time_last.expect("a bar holds a row"),
+            known: Some(at),
             thresholds: 0,
-            carry: 0.0,
+            carry,
             complete: false,
             aggs,
         };
@@ -1336,7 +1377,7 @@ impl Bars {
             let s = Series::new(g.as_str().into(), text);
             let s = match d {
                 DataType::Categorical(..) => s.cast(d)?,
-                _ if d.is_integer() => s.strict_cast(&DataType::Int64)?.strict_cast(d)?,
+                _ if d.is_integer() => s.strict_cast(d)?,
                 _ => s.strict_cast(d)?,
             };
             cols.push(s.into_column());
@@ -1347,12 +1388,17 @@ impl Bars {
         ));
         cols.push(instants_column(
             "time_open",
-            out.iter().map(|o| o.open),
+            out.iter().map(|o| Some(o.open)),
             &self.clock_dtype,
         )?);
         cols.push(instants_column(
             "time_close",
-            out.iter().map(|o| o.close),
+            out.iter().map(|o| Some(o.close)),
+            &self.clock_dtype,
+        )?);
+        cols.push(instants_column(
+            "time_known",
+            out.iter().map(|o| o.known),
             &self.clock_dtype,
         )?);
         cols.push(Column::new(
@@ -1375,6 +1421,7 @@ impl Bars {
             let target = agg_dtype(a.kind, d.as_ref());
             cols.push(acc_column(
                 &a.name,
+                a.kind,
                 out.iter().map(|o| &o.aggs[j]),
                 d.as_ref(),
                 &target,
@@ -1394,9 +1441,10 @@ impl Group {
             rows: 0,
             time_open: None,
             time_last: None,
-            last_clock: None,
             session: None,
             aggs: Vec::new(),
+            skipped: 0,
+            skipped_run: false,
         }
     }
 }
@@ -1419,6 +1467,8 @@ fn agg_name(k: AggKind) -> &'static str {
         AggKind::Last => "last",
         AggKind::Min => "min",
         AggKind::Max => "max",
+        AggKind::NanMin => "nan_min",
+        AggKind::NanMax => "nan_max",
         AggKind::Sum => "sum",
         AggKind::Count => "count",
         AggKind::Len => "len",
@@ -1506,16 +1556,18 @@ fn read_instants(df: &DataFrame, clock: &str, base: usize) -> PolarsResult<Vec<O
 /// Instants written back in the clock's dtype.
 fn instants_column(
     name: &str,
-    it: impl Iterator<Item = Instant>,
+    it: impl Iterator<Item = Option<Instant>>,
     dtype: &DataType,
 ) -> PolarsResult<Column> {
-    let v: Vec<Instant> = it.collect();
+    let v: Vec<Option<Instant>> = it.collect();
     let s = if dtype.is_temporal() {
-        let ns: Vec<i64> = v
+        let ns: Vec<Option<i64>> = v
             .iter()
-            .map(|i| match *i {
-                Instant::Nanos(x) | Instant::Int(x) => x,
-                Instant::Number(x) => x as i64,
+            .map(|i| {
+                i.map(|i| match i {
+                    Instant::Nanos(x) | Instant::Int(x) => x,
+                    Instant::Number(x) => x as i64,
+                })
             })
             .collect();
         let s = Series::new(name.into(), ns);
@@ -1531,20 +1583,24 @@ fn instants_column(
                 .cast(dtype)?,
         }
     } else if dtype.is_integer() {
-        let ints: Vec<i64> = v
+        let ints: Vec<Option<i64>> = v
             .iter()
-            .map(|i| match *i {
-                Instant::Int(x) | Instant::Nanos(x) => x,
-                Instant::Number(x) => x as i64,
+            .map(|i| {
+                i.map(|i| match i {
+                    Instant::Int(x) | Instant::Nanos(x) => x,
+                    Instant::Number(x) => x as i64,
+                })
             })
             .collect();
         Series::new(name.into(), ints).strict_cast(dtype)?
     } else {
-        let fl: Vec<f64> = v
+        let fl: Vec<Option<f64>> = v
             .iter()
-            .map(|i| match *i {
-                Instant::Number(x) => x,
-                Instant::Int(x) | Instant::Nanos(x) => x as f64,
+            .map(|i| {
+                i.map(|i| match i {
+                    Instant::Number(x) => x,
+                    Instant::Int(x) | Instant::Nanos(x) => x as f64,
+                })
             })
             .collect();
         Series::new(name.into(), fl).cast(dtype)?
@@ -1555,6 +1611,7 @@ fn instants_column(
 /// One aggregation's column, from each bar's accumulator.
 fn acc_column<'a>(
     name: &str,
+    kind: AggKind,
     accs: impl Iterator<Item = &'a Acc>,
     input: Option<&DataType>,
     target: &DataType,
@@ -1619,7 +1676,12 @@ fn acc_column<'a>(
             _ => None,
         }))?,
         Some(Acc::Min { .. }) | Some(Acc::Max { .. }) => physical(vals(&|a| match a {
+            // `nan_min` and `nan_max` give NaN wherever the bar held one;
+            // `min` and `max` only where it held nothing else.
             Acc::Min { best, nan } | Acc::Max { best, nan } => match best {
+                _ if *nan && matches!(kind, AggKind::NanMin | AggKind::NanMax) => {
+                    Some(Val::F(f64::NAN))
+                }
                 Some(v) => Some(*v),
                 None if *nan => Some(Val::F(f64::NAN)),
                 None => None,
@@ -1635,19 +1697,18 @@ fn acc_column<'a>(
                         nan,
                         pos_inf,
                         neg_inf,
-                        over,
+                        plain,
                     } => {
-                        if *nan || (*pos_inf && *neg_inf) {
-                            f64::NAN
-                        } else if *pos_inf {
-                            f64::INFINITY
-                        } else if *neg_inf {
-                            f64::NEG_INFINITY
-                        } else if *over != 0 {
-                            f64::from(*over) * f64::INFINITY
-                        } else {
-                            exact.value()
+                        // The finite values' sum, then the infinities,
+                        // as a plain sum meets them: `inf + -inf` is NaN.
+                        let mut v = plain.unwrap_or_else(|| exact.value());
+                        if *pos_inf {
+                            v += f64::INFINITY;
                         }
+                        if *neg_inf {
+                            v += f64::NEG_INFINITY;
+                        }
+                        if *nan { f64::NAN } else { v }
                     }
                     _ => f64::NAN,
                 })

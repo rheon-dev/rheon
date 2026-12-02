@@ -445,7 +445,9 @@ const SURFACES: &[&[&str]] = &[
         "sarima.",
     ],
     &["bank."],
-    &["runner.", "windows.", "refresh.", "merge.", "gbdt."],
+    &[
+        "runner.", "windows.", "refresh.", "merge.", "bars.", "gbdt.",
+    ],
 ];
 
 #[test]

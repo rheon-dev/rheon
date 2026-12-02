@@ -183,9 +183,9 @@ fn a_cut_done_twice_does_nothing_the_second_time() {
     let key = b.groups.keys().next().unwrap().clone();
     let mut g = b.groups.remove(&key).unwrap();
     assert!(g.rows > 0);
-    assert!(b.cut(&key, &mut g).is_some());
+    assert!(b.cut(&key, &mut g, Instant::Int(0)).is_some());
     let after = g.clone();
-    assert!(b.cut(&key, &mut g).is_none());
+    assert!(b.cut(&key, &mut g, Instant::Int(0)).is_none());
     assert_eq!(g, after);
 }
 
@@ -259,7 +259,7 @@ fn finish_emits_each_open_bar_and_leaves_none() {
     let c = cfg(BarKind::Count, None, 100.0);
     let mut b = Bars::new(c, df.schema()).unwrap();
     assert_eq!(b.feed(&df, None).unwrap().height(), 0);
-    let out = b.finish().unwrap();
+    let out = b.finish(None).unwrap();
     assert_eq!(out.height(), b.groups.len());
     let rows: i64 = out
         .column("rows")
@@ -272,13 +272,15 @@ fn finish_emits_each_open_bar_and_leaves_none() {
         .unwrap();
     assert_eq!(rows, 20);
     assert!(b.groups.values().all(|g| g.rows == 0));
-    assert_eq!(b.finish().unwrap().height(), 0);
+    assert_eq!(b.finish(None).unwrap().height(), 0);
 }
 
-/// STATE-3: `on_step_back` mismatch and malformed `skipped_step_back`
-/// tables in a bars state file are refused cleanly.
+/// STATE-3, then review 584 (P4b-8, P4b-6): a skip count lives in its
+/// group, inside the caps; a state loads under either policy and keeps its
+/// counts; and a resealed file whose fields do not fit the call is refused
+/// as damaged where it is read, never at a later row's panic.
 #[test]
-fn damaged_step_back_state_and_policy_mismatch_are_refused() {
+fn step_back_counts_and_damaged_states() {
     let df = df!(
         "t" => [1i64, 5, 3, 6],
         "g" => ["a", "a", "a", "a"],
@@ -287,52 +289,416 @@ fn damaged_step_back_state_and_policy_mismatch_are_refused() {
         "n" => [1i64, 1, 1, 1],
     )
     .unwrap();
-    let mut skip_cfg = cfg(BarKind::Count, None, 10.0);
+    let mut skip_cfg = cfg(BarKind::Sum, Some("q"), 10.0);
     skip_cfg.on_step_back = Some("skip".into());
     let mut b = Bars::new(skip_cfg.clone(), df.schema()).unwrap();
     let _ = b.feed(&df, None).unwrap();
     assert_eq!(b.total_skipped_step_back(), 1);
+    assert_eq!(b.take_step_back_notices().len(), 1);
+    assert!(b.take_step_back_notices().is_empty());
     let bytes = b.save_bytes().unwrap();
+    let err_cfg = cfg(BarKind::Sum, Some("q"), 10.0);
+    let r = Bars::load_bytes(&bytes, err_cfg.clone(), df.schema()).unwrap();
+    assert_eq!(r.total_skipped_step_back(), 1);
 
-    // Policy mismatch on load.
-    let err_cfg = cfg(BarKind::Count, None, 10.0);
-    let e = Bars::load_bytes(&bytes, err_cfg.clone(), df.schema()).unwrap_err();
-    assert!(e.contains("on_step_back"), "{e}");
-
-    let reseal = |mut f: BarsFile, load_cfg: BarsConfig, schema: &Schema| -> String {
+    let reseal = |f: &BarsFile| -> String {
+        let mut f = BarsFile {
+            magic: f.magic.clone(),
+            kind: f.kind.clone(),
+            version: f.version,
+            config: f.config.clone(),
+            clock_kind: f.clock_kind,
+            groups: f.groups.clone(),
+            high_water: f.high_water.clone(),
+            checksum: Some(crate::checksum::Trailer::Patched),
+        };
         f.checksum = Some(crate::checksum::Trailer::Patched);
         let mut raw = rmp_serde::to_vec_named(&f).unwrap();
         crate::checksum::seal(&mut raw);
-        Bars::load_bytes(&raw, load_cfg, schema)
+        Bars::load_bytes(&raw, skip_cfg.clone(), df.schema())
             .err()
             .unwrap_or_default()
     };
-
-    // 1) Zero count.
-    let mut f: BarsFile = rmp_serde::from_slice(&bytes).unwrap();
-    f.skipped_step_back = vec![(GroupKey(Some("a".into())), 0)];
-    assert!(reseal(f, skip_cfg.clone(), df.schema()).contains("the state is damaged"));
-
-    // 2) Duplicate group key.
-    let mut f: BarsFile = rmp_serde::from_slice(&bytes).unwrap();
-    f.skipped_step_back = vec![
-        (GroupKey(Some("a".into())), 1),
-        (GroupKey(Some("a".into())), 2),
-    ];
-    assert!(reseal(f, skip_cfg.clone(), df.schema()).contains("the state is damaged"));
-
-    // 3) Non-empty skipped_step_back under on_step_back = "error".
-    let mut f: BarsFile = rmp_serde::from_slice(&bytes).unwrap();
-    f.config.on_step_back = None;
-    assert!(reseal(f, err_cfg, df.schema()).contains("the state is damaged"));
-
-    // 4) Non-null group key in ungrouped bars.
+    let file: BarsFile = rmp_serde::from_slice(&bytes).unwrap();
+    assert_eq!(reseal(&file), "");
+    let damaged = |f: &BarsFile| {
+        let e = reseal(f);
+        assert!(e.contains("damaged"), "{e:?}");
+    };
+    // A NaN clock is below no later clock.
+    let mut f = rmp_serde::from_slice::<BarsFile>(&bytes).unwrap();
+    f.groups[0].1.time_last = Some(Instant::Number(f64::NAN));
+    damaged(&f);
+    // An instant of another kind of clock than the state's.
+    let mut f = rmp_serde::from_slice::<BarsFile>(&bytes).unwrap();
+    f.groups[0].1.time_open = Some(Instant::Nanos(1));
+    damaged(&f);
+    // A bar that holds rows with no last row.
+    let mut f = rmp_serde::from_slice::<BarsFile>(&bytes).unwrap();
+    f.groups[0].1.time_last = None;
+    damaged(&f);
+    // A crossing of another kind than the call's.
+    let mut f = rmp_serde::from_slice::<BarsFile>(&bytes).unwrap();
+    f.groups[0].1.crossing = rheon_core::bars::Crossing::new(BarKind::Imbalance);
+    damaged(&f);
+    // A group held twice.
+    let mut f = rmp_serde::from_slice::<BarsFile>(&bytes).unwrap();
+    f.groups.push(f.groups[0].clone());
+    damaged(&f);
+    // An accumulator whose value is not of its column's class.
+    let mut f = rmp_serde::from_slice::<BarsFile>(&bytes).unwrap();
+    f.groups[0].1.aggs[0] = Acc::First(Some(Val::I(1)));
+    damaged(&f);
+    // A non-null group key in ungrouped bars.
     let mut u_cfg = cfg(BarKind::Count, None, 10.0);
     u_cfg.group = None;
-    u_cfg.on_step_back = Some("skip".into());
     let mut bu = Bars::new(u_cfg.clone(), df.schema()).unwrap();
-    let _ = bu.feed(&df, None).unwrap();
+    let _ = bu.feed(&df.slice(0, 2), None).unwrap();
     let mut f: BarsFile = rmp_serde::from_slice(&bu.save_bytes().unwrap()).unwrap();
-    f.skipped_step_back = vec![(GroupKey(Some("a".into())), 1)];
-    assert!(reseal(f, u_cfg, df.schema()).contains("the state is damaged"));
+    f.groups[0].0 = GroupKey(Some("a".into()));
+    f.checksum = Some(crate::checksum::Trailer::Patched);
+    let mut raw = rmp_serde::to_vec_named(&f).unwrap();
+    crate::checksum::seal(&mut raw);
+    assert!(
+        Bars::load_bytes(&raw, u_cfg, df.schema())
+            .unwrap_err()
+            .contains("damaged")
+    );
+}
+
+// ---- Review 584, P4b: each test held the defect on the build before its fix.
+
+/// A call over the columns `t` (Int64), `g` and the aggregate inputs given.
+fn one_agg(kind: AggKind, column: &str) -> BarsConfig {
+    let mut c = cfg(BarKind::Count, None, 100.0);
+    c.group = None;
+    c.aggregates = vec![AggSpec {
+        kind,
+        column: Some(column.into()),
+        name: "a".into(),
+    }];
+    c
+}
+
+fn finish_of(c: &BarsConfig, df: &DataFrame) -> DataFrame {
+    let mut b = Bars::new(c.clone(), df.schema()).unwrap();
+    let mut out = b.feed(df, None).unwrap();
+    out.vstack_mut(&b.finish(None).unwrap()).unwrap();
+    out
+}
+
+/// P4b-3: a row of weight 0 moves no clock, the order check's included:
+/// `t = 10 (w=1), 15 (w=0), 12 (w=1)` is in order, as the bank reads it,
+/// and gives the bars of the stream with the weight-0 row deleted.
+#[test]
+fn p4b_3_a_row_of_weight_0_moves_no_clock_the_order_check_reads() {
+    let mut c = cfg(BarKind::Count, None, 2.0);
+    c.weight = Some("w".into());
+    let df = df!(
+        "t" => [10i64, 15, 12, 20],
+        "g" => ["a"; 4],
+        "x" => [1.0, 2.0, 3.0, 4.0],
+        "q" => [1.0; 4],
+        "n" => [1i64; 4],
+        "w" => [1.0, 0.0, 1.0, 1.0],
+    )
+    .unwrap();
+    let mut b = Bars::new(c.clone(), df.schema()).unwrap();
+    let with = b.feed(&df, None).unwrap();
+    let kept = df
+        .filter(&df.column("w").unwrap().f64().unwrap().equal(1.0))
+        .unwrap();
+    let mut b = Bars::new(c.clone(), kept.schema()).unwrap();
+    let without = b.feed(&kept, None).unwrap();
+    assert!(with.equals_missing(&without), "{with}\n{without}");
+    // A row of weight 0 behind the last row of positive weight is still
+    // out of order: refused, or skipped and counted under "skip".
+    let df = df!(
+        "t" => [10i64, 5, 12],
+        "g" => ["a"; 3],
+        "x" => [1.0, 2.0, 3.0],
+        "q" => [1.0; 3],
+        "n" => [1i64; 3],
+        "w" => [1.0, 0.0, 1.0],
+    )
+    .unwrap();
+    let mut b = Bars::new(c.clone(), df.schema()).unwrap();
+    assert!(b.feed(&df, None).unwrap_err().to_string().contains("below"));
+    c.on_step_back = Some("skip".into());
+    let mut b = Bars::new(c, df.schema()).unwrap();
+    b.feed(&df, None).unwrap();
+    assert_eq!(b.take_step_back_notices().len(), 1);
+}
+
+/// P4b-4: a `UInt64` key past `i64::MAX` and a negative `Int8` key are
+/// written back in their dtype.
+#[test]
+fn p4b_4_integer_group_keys_of_every_width_are_written_back() {
+    let mut c = cfg(BarKind::Count, None, 1.0);
+    c.aggregates.truncate(1);
+    let df = df!(
+        "t" => [1i64, 2],
+        "g" => [u64::MAX, 7],
+        "x" => [1.0, 2.0],
+    )
+    .unwrap();
+    let out = finish_of(&c, &df);
+    let g = out.column("g").unwrap();
+    assert_eq!(g.dtype(), &DataType::UInt64);
+    assert_eq!(g.u64().unwrap().get(0), Some(u64::MAX));
+    let df = df!("t" => [1i64, 2], "g" => [-5i8, 3], "x" => [1.0, 2.0]).unwrap();
+    let out = finish_of(&c, &df);
+    assert_eq!(out.column("g").unwrap().i8().unwrap().get(0), Some(-5));
+}
+
+/// P4b-5: a state whose aggregate read an integer column is refused on a
+/// float one as another call's, naming the aggregates, not as damage.
+#[test]
+fn p4b_5_an_aggregate_whose_column_changed_class_is_another_call() {
+    let c = one_agg(AggKind::Min, "x");
+    let ints = df!("t" => [1i64, 2], "x" => [100i64, 90]).unwrap();
+    let mut b = Bars::new(c.clone(), ints.schema()).unwrap();
+    b.feed(&ints, None).unwrap();
+    let bytes = b.save_bytes().unwrap();
+    let floats = df!("t" => [3i64], "x" => [80.0]).unwrap();
+    let e = Bars::load_bytes(&bytes, c, floats.schema()).unwrap_err();
+    assert!(e.contains("another call") && e.contains("aggregate"), "{e}");
+}
+
+/// P4b-10: `min` and `max` order `-0.0` below `0.0`, as Polars does.
+#[test]
+fn p4b_10_min_and_max_order_the_signed_zeros() {
+    for xs in [[0.0f64, -0.0], [-0.0, 0.0]] {
+        let df = df!("t" => [1i64, 2], "x" => xs).unwrap();
+        let lo = finish_of(&one_agg(AggKind::Min, "x"), &df);
+        let hi = finish_of(&one_agg(AggKind::Max, "x"), &df);
+        let lo = lo.column("a").unwrap().f64().unwrap().get(0).unwrap();
+        let hi = hi.column("a").unwrap().f64().unwrap().get(0).unwrap();
+        assert!(lo == 0.0 && lo.is_sign_negative(), "{xs:?}: min {lo}");
+        assert!(hi == 0.0 && hi.is_sign_positive(), "{xs:?}: max {hi}");
+    }
+}
+
+/// P4b-11: a float sum past `2^1020` goes on in one double, finite where
+/// Polars' and `fsum`'s is, on either side of the bound.
+#[test]
+fn p4b_11_a_float_sum_past_the_exact_bound_is_a_plain_double() {
+    let sum = |xs: &[f64]| {
+        let t: Vec<i64> = (0..xs.len() as i64).collect();
+        let df = df!("t" => t, "x" => xs).unwrap();
+        let out = finish_of(&one_agg(AggKind::Sum, "x"), &df);
+        out.column("a").unwrap().f64().unwrap().get(0).unwrap()
+    };
+    assert_eq!(sum(&[1.5e307]), 1.5e307);
+    assert_eq!(sum(&[1.1e307]), 1.1e307);
+    assert_eq!(sum(&[1e307, 1e307, -1e307, -1e307]), 0.0);
+    assert_eq!(sum(&[1e308, 1e308]), f64::INFINITY);
+    assert!(sum(&[1e308, 1e308, f64::NEG_INFINITY]).is_nan());
+    assert_eq!(sum(&[1e308, f64::NEG_INFINITY]), f64::NEG_INFINITY);
+}
+
+/// P4b-12: an `Int128` quantity is refused by name, as an `Int128` clock and
+/// aggregate are, rather than read as null past `Int64`.
+#[test]
+fn p4b_12_a_quantity_past_64_bits_is_refused() {
+    let c = cfg(BarKind::Sum, Some("q"), 10.0);
+    let df = df!("t" => [1i64], "g" => ["a"], "x" => [1.0], "n" => [1i64]).unwrap();
+    let q = Series::new("q".into(), [1i64])
+        .cast(&DataType::Int128)
+        .unwrap()
+        .into_column();
+    let df = df.hstack(&[q]).unwrap();
+    let e = Bars::new(c, df.schema()).unwrap_err();
+    assert!(e.contains("quantity"), "{e}");
+}
+
+/// P4b-14: a bar cut short carries the quantity past the last multiple at
+/// its end, as a bar `final` emits does; the next bar starts from 0.
+#[test]
+fn p4b_14_a_cut_bar_carries_its_running_remainder() {
+    let mut c = cfg(BarKind::Sum, Some("q"), 10.0);
+    c.group = None;
+    c.gap_cap = Some(5.0);
+    let df = df!(
+        "t" => [1i64, 2, 3, 100, 101],
+        "x" => [0.0; 5],
+        "q" => [6.0, 7.0, 2.0, 4.0, 1.0],
+        "n" => [0i64; 5],
+    )
+    .unwrap();
+    let out = finish_of(&c, &df);
+    let carry: Vec<f64> = out
+        .column("carry")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .into_no_null_iter()
+        .collect();
+    // Bar 0 closes at 13 carrying 3; bar 1, the 3 and 2 after it, is cut
+    // short by the gap at 5; bar 2, the 5 after the gap, is emitted at the
+    // end.
+    assert_eq!(carry, [3.0, 5.0, 5.0]);
+    // P4b-9: each bar's `time_known` is the clock of the row it was emitted
+    // at: its close, the row that cut it, none at the end.
+    let known: Vec<Option<i64>> = out
+        .column("time_known")
+        .unwrap()
+        .i64()
+        .unwrap()
+        .iter()
+        .collect();
+    assert_eq!(known, [Some(2), Some(100), None]);
+}
+
+/// P4b-16: `final` emits integer groups in their numeric order.
+#[test]
+fn p4b_16_final_orders_integer_groups_as_numbers() {
+    let mut c = cfg(BarKind::Count, None, 100.0);
+    c.aggregates.truncate(1);
+    let df = df!(
+        "t" => [1i64, 2, 3, 4],
+        "g" => [10i64, 9, -5, -9],
+        "x" => [1.0; 4],
+    )
+    .unwrap();
+    let out = finish_of(&c, &df);
+    let g: Vec<i64> = out
+        .column("g")
+        .unwrap()
+        .i64()
+        .unwrap()
+        .into_no_null_iter()
+        .collect();
+    assert_eq!(g, [-9, -5, 9, 10]);
+}
+
+/// P4b-1: the aggregations are compared on a load whatever text the call
+/// carries, so an edited input or kind is named as the aggregates.
+#[test]
+fn p4b_1_a_load_compares_the_aggregations() {
+    let df = frame(40, 9);
+    let mut a = cfg(BarKind::Count, None, 100.0);
+    a.call.insert("aggregates".into(), "open=agg0".into());
+    let mut b = Bars::new(a.clone(), df.schema()).unwrap();
+    b.feed(&df, None).unwrap();
+    let bytes = b.save_bytes().unwrap();
+    let mut other = a.clone();
+    other.aggregates[0].column = Some("q".into());
+    let e = Bars::load_bytes(&bytes, other, df.schema()).unwrap_err();
+    assert!(e.contains("the aggregates"), "{e}");
+    let mut other = a;
+    other.aggregates[0].kind = AggKind::Last;
+    let e = Bars::load_bytes(&bytes, other, df.schema()).unwrap_err();
+    assert!(e.contains("the aggregates"), "{e}");
+}
+
+/// P4b-8: the policy for a step back shapes nothing in the state, so a
+/// state saved under either loads under the other.
+#[test]
+fn p4b_8_a_state_loads_under_either_step_back_policy() {
+    let df = frame(40, 2);
+    let a = cfg(BarKind::Count, None, 7.0);
+    let mut skip = a.clone();
+    skip.on_step_back = Some("skip".into());
+    for (from, to) in [(&a, &skip), (&skip, &a)] {
+        let mut b = Bars::new(from.clone(), df.schema()).unwrap();
+        b.feed(&df.slice(0, 20), None).unwrap();
+        let bytes = b.save_bytes().unwrap();
+        let mut r = Bars::load_bytes(&bytes, to.clone(), df.schema()).unwrap();
+        let mut whole = Bars::new(to.clone(), df.schema()).unwrap();
+        whole.feed(&df.slice(0, 20), None).unwrap();
+        let rest = r.feed(&df.slice(20, 20), None).unwrap();
+        assert!(rest.equals_missing(&whole.feed(&df.slice(20, 20), None).unwrap()));
+    }
+}
+
+/// P4b-2 / P6-1: `nan_min` and `nan_max` give NaN where the bar held one,
+/// as Polars' do; `min` and `max` skip it unless it is alone.
+#[test]
+fn p4b_2_nan_min_and_nan_max_propagate_a_nan() {
+    let read = |kind, xs: Vec<Option<f64>>| {
+        let t: Vec<i64> = (0..xs.len() as i64).collect();
+        let df = df!("t" => t, "x" => xs).unwrap();
+        let out = finish_of(&one_agg(kind, "x"), &df);
+        out.column("a").unwrap().f64().unwrap().get(0)
+    };
+    let xs = vec![Some(1.0), Some(f64::NAN), None, Some(3.0)];
+    assert!(read(AggKind::NanMax, xs.clone()).unwrap().is_nan());
+    assert!(read(AggKind::NanMin, xs.clone()).unwrap().is_nan());
+    assert_eq!(read(AggKind::Max, xs.clone()), Some(3.0));
+    assert_eq!(read(AggKind::Min, xs), Some(1.0));
+    assert_eq!(
+        read(AggKind::NanMax, vec![Some(1.0), None, Some(3.0)]),
+        Some(3.0)
+    );
+    assert_eq!(read(AggKind::NanMax, vec![None, None]), None);
+}
+
+/// P4b-18: each side of each threshold rule, and the quantity's bound.
+#[test]
+fn p4b_18_threshold_and_quantity_bounds_on_both_sides() {
+    assert!(check_threshold(BarKind::Sum, 1e100).is_ok());
+    assert!(check_threshold(BarKind::Sum, 1.0000000000000002e100).is_err());
+    assert!(check_threshold(BarKind::Sum, f64::MIN_POSITIVE).is_ok());
+    assert!(check_threshold(BarKind::Sum, 0.0).is_err());
+    assert!(check_threshold(BarKind::Sum, -1.0).is_err());
+    assert!(check_threshold(BarKind::Sum, f64::NAN).is_err());
+    assert!(check_threshold(BarKind::Sum, f64::INFINITY).is_err());
+    assert!(check_threshold(BarKind::Count, 9_007_199_254_740_992.0).is_ok());
+    assert!(check_threshold(BarKind::Count, 9_007_199_254_740_994.0).is_err());
+    assert!(check_threshold(BarKind::Count, 2.5).is_err());
+    assert!(check_threshold(BarKind::Count, 3.0).is_ok());
+    // A quantity past 1e100 adds 0; at 1e100 it is read.
+    let q = Quantity::Float(Float64Chunked::from_slice(
+        "q".into(),
+        &[1e100, 1.0000000000000002e100],
+    ));
+    let mut buf = [0.0; 2];
+    assert_eq!(q.at(0, &mut buf), 1);
+    assert_eq!(q.at(1, &mut buf), 0);
+    // A row that crosses 2^53 thresholds is refused, naming the threshold.
+    let mut c = cfg(BarKind::Sum, Some("q"), 1e-10);
+    c.aggregates.clear();
+    let df = df!("t" => [1i64], "g" => ["a"], "q" => [1e7]).unwrap();
+    let mut b = Bars::new(c.clone(), df.schema()).unwrap();
+    let e = b.feed(&df, None).unwrap_err().to_string();
+    assert!(e.contains("2^53 thresholds"), "{e}");
+    // One under it is taken.
+    let df = df!("t" => [1i64], "g" => ["a"], "q" => [1e5]).unwrap();
+    let mut b = Bars::new(c, df.schema()).unwrap();
+    assert_eq!(b.feed(&df, None).unwrap().height(), 1);
+    // A stream whose quantities are all 0 closes no bar and holds one open.
+    let mut c = cfg(BarKind::Sum, Some("q"), 1.0);
+    c.aggregates.clear();
+    let df = df!("t" => [1i64, 2, 3], "g" => ["a"; 3], "q" => [0.0; 3]).unwrap();
+    let mut b = Bars::new(c, df.schema()).unwrap();
+    assert_eq!(b.feed(&df, None).unwrap().height(), 0);
+    assert_eq!(b.finish(None).unwrap().height(), 1);
+}
+
+/// P6-7: `finish` under a limit emits only the open bars it still wants, in
+/// key order, and leaves the rest open, so a slice's state is the state
+/// after its last bar.
+#[test]
+fn p6_7_a_limited_finish_leaves_the_bars_past_it_open() {
+    let mut c = cfg(BarKind::Count, None, 4.0);
+    c.aggregates.truncate(1);
+    let df = df!(
+        "t" => (0..10i64).collect::<Vec<_>>(),
+        "g" => ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b"],
+        "x" => [1.0; 10],
+    )
+    .unwrap();
+    let mut b = Bars::new(c.clone(), df.schema()).unwrap();
+    assert_eq!(b.feed(&df, None).unwrap().height(), 2);
+    let one = b.finish(Some(1)).unwrap();
+    assert_eq!(one.height(), 1);
+    assert_eq!(one.column("g").unwrap().str().unwrap().get(0), Some("a"));
+    // "b"'s open bar is still open, in the state too.
+    let bytes = b.save_bytes().unwrap();
+    let mut r = Bars::load_bytes(&bytes, c, df.schema()).unwrap();
+    let rest = r.finish(None).unwrap();
+    assert_eq!(rest.height(), 1);
+    assert_eq!(rest.column("g").unwrap().str().unwrap().get(0), Some("b"));
+    assert_eq!(rest.column("bar").unwrap().i64().unwrap().get(0), Some(1));
 }

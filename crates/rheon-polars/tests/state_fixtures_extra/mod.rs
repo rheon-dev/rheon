@@ -440,7 +440,7 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             "a harmonic window's front Grams",
             |p, v| {
                 p.contains(".harm.suffix.")
-                    && p.contains(".g.")
+                    && p.contains(".s.")
                     && v.as_f64().is_some_and(|f| f != 0.0)
             },
         ),
@@ -991,7 +991,18 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             p == ".groups.0.0" && v.as_str() == Some("")
         }),
         ("bars_by", "Instant::Int", |p, _| {
-            p.ends_with(".last_clock.Int")
+            p.ends_with(".time_last.Int")
+        }),
+        // Review 584: a float sum past 2^1020 goes on as one plain double,
+        // and an aggregate of Polars' `nan_max`, each in the state.
+        ("bars", "a float sum past the exact bound", |p, v| {
+            p.ends_with(".SumFloat.plain") && v.as_f64().is_some()
+        }),
+        ("bars", "a nan_max aggregate", |p, v| {
+            p.ends_with(".kind") && v.as_str() == Some("nan_max")
+        }),
+        ("bars", "the kind of value each aggregate read", |p, v| {
+            p == ".config.call.aggregate types" && v.as_str().is_some()
         }),
         ("bars_by", "a threshold column", |p, v| {
             p == ".config.threshold.column" && v.as_str() == Some("th")

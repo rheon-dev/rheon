@@ -819,3 +819,19 @@ def test_basis_operators_match_scipy_and_sklearn_over_50_seeds() -> None:
     assert max(ns_qr_errs) < 1e-12
     assert max(ns_cs_errs) < 1e-12
     assert max(inter_errs) < 1e-13
+
+
+def test_an_output_named_as_an_input_or_a_pattern_input_is_refused():
+    """Review 584, P6-8: ``interactions`` refuses an output named as one of
+    its inputs, which ``with_columns`` would overwrite with the product
+    (columns ``a``, ``b`` and ``a_x_b``); a ``str`` input that is a pattern
+    naming several columns is refused by name, not as Polars' duplicate
+    output name."""
+    with pytest.raises(ValueError, match="an input"):
+        rp.ops.interactions(["a", "b", "a_x_b"])
+    with pytest.raises(ValueError, match="pattern"):
+        rp.ops.interactions(["^a.*$", "b"])
+    with pytest.raises(ValueError, match="pattern"):
+        rp.ops.hinge("*", knots=[0.0])
+    with pytest.raises(ValueError, match="pattern"):
+        rp.ops.bspline("^x.*$", [0.0, 1.0])

@@ -87,7 +87,15 @@ const MASKS: u64 = 0x8ab94abb9163ebc2;
 /// discount times the interval's own mass, so a window's cut makes one
 /// libm call a row. The CASE lines that move are the 184 with a window, by
 /// rounding, and none of the 52 without; [`MASKS`] did not move.
-const BITS: u64 = 0x54875b8d250bd781;
+///
+/// 0x54875b8d250bd781 until PLAN 584 B4b (WIN-8, option (d)): a row with no
+/// value of an operator moves no anchor of its sums (each operator of a
+/// kernel with no window keeps its own), and a mean, variance or standard
+/// deviation is read where its sums are anchored, not discounted to the
+/// row. 233 of the 236 CASE lines move (outputs by rounding where a value
+/// is null or under `"left"` and `"none"`, and state bytes where an anchor
+/// stays); [`MASKS`] did not move.
+const BITS: u64 = 0x4699b5a6acaa26d4;
 /// Rows a case runs over.
 const ROWS: usize = 2000;
 

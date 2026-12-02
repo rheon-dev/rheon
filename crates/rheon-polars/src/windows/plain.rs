@@ -81,6 +81,8 @@ pub(super) struct Bufs {
     m: Vec<f64>,
     /// A rate's mass over the span each step's read has.
     rate: Vec<f64>,
+    /// Per operator of a kernel, where its running sums are anchored.
+    anchor: Vec<f64>,
     /// Per row, whether its stamp is a new one: not the stamp of the row before.
     new: Vec<bool>,
     /// Per row, its raw clock as a window's edge is decided from it.
@@ -217,8 +219,12 @@ fn fold_op<const NEAR: bool, const TIES: bool, const NULLS: bool, const AFTER: b
     rows_at: Rows<'_>,
     stamp: &mut f64,
     last_valued: &mut f64,
+    anchor_io: &mut f64,
 ) {
     let mut acc = Acc::read(total, wide);
+    // Where the sums are anchored: the operator's last row that added to
+    // them, as `Queue::push` keeps it (`then_by`), not the kernel's newest.
+    let mut anchor = *anchor_io;
     let weighs = op.stat.weighs_held();
     let rate = op.stat == Stat::Rate;
     let read = |a: Acc, r: usize| -> f64 {
@@ -232,6 +238,19 @@ fn fold_op<const NEAR: bool, const TIES: bool, const NULLS: bool, const AFTER: b
             value_of(k, op, a, 0.0)
         }
     };
+    // A mean and a variance are ratios of the sums, read where the sums are
+    // anchored; a sum and a rate are seen from the time read, `t`, as
+    // `read_backward` reads them: by the step's own discount `f` where the
+    // sums are at the kernel's last time `before`, as the kernel's are.
+    let seen = |acc: Acc, anchor: f64, t: f64, before: f64, f: f64, decay: &mut DecayMemo| {
+        if weighs || anchor == t {
+            acc
+        } else if anchor == before {
+            acc.scaled(f, var)
+        } else {
+            acc.scaled(k.discount_in(t - anchor, decay), var)
+        }
+    };
     // Where the stamp the next read is of begins, among the block's rows: -1
     // for the rows pending from before the block, which it includes.
     let mut began: isize = -1;
@@ -239,16 +258,21 @@ fn fold_op<const NEAR: bool, const TIES: bool, const NULLS: bool, const AFTER: b
     let mut cur = *stamp;
     for (r, &xr) in x.iter().enumerate() {
         let f = steps.f[r];
-        let scaled = acc.scaled(f, var);
+        let before = if r == 0 {
+            steps.before
+        } else {
+            steps.tau[r - 1]
+        };
+        let t = steps.tau[r];
         let is_new = !TIES || steps.new[r];
         // Under "left" and "none" the stamp's window is read before its first
         // row joins, from the sums a step older than the row; its other rows
         // are written the same. Under "right" and "both" the previous stamp's
         // window is read as the new one arrives, from the sums as they stand
-        // (a distance of 0 discounts nothing), and written to its rows.
+        // at the previous stamp, and written to its rows.
         if NEAR {
             if is_new {
-                cur = read(acc, r);
+                cur = read(seen(acc, anchor, before, before, 1.0, decay), r);
                 if began < 0 {
                     for &at in rows_at.pending {
                         out[at * n_out + o] = cur;
@@ -262,13 +286,13 @@ fn fold_op<const NEAR: bool, const TIES: bool, const NULLS: bool, const AFTER: b
             }
         } else if !AFTER {
             if is_new {
-                cur = read(scaled, r);
+                cur = read(seen(acc, anchor, t, before, f, decay), r);
             }
             out[rows_at.at(r) * n_out + o] = cur;
         }
         // The row's own sums, as `push` makes them: a value held over its
         // interval for a mean or a variance, the value itself for a sum, and
-        // nothing for a null.
+        // nothing for a null, which moves neither the sums nor their anchor.
         let own = if NULLS && !usable(xr) {
             Acc::default()
         } else if weighs {
@@ -298,21 +322,35 @@ fn fold_op<const NEAR: bool, const TIES: bool, const NULLS: bool, const AFTER: b
         if NULLS && usable(xr) {
             lv = steps.tau[r];
         }
-        acc = scaled.plus(own, var);
+        if !own.is_empty() {
+            let f = if anchor == before {
+                f
+            } else {
+                k.discount_in(t - anchor, decay)
+            };
+            acc = acc.scaled(f, var).plus(own, var);
+            anchor = t;
+        } else if acc.is_empty() {
+            // Sums of nothing are anchored anywhere: at the row.
+            anchor = t;
+        }
         if AFTER {
-            // Read as the sums stand, a distance of 0 from the row.
-            cur = read(acc, r);
+            // Read as the sums stand at the row.
+            cur = read(seen(acc, anchor, t, t, 1.0, decay), r);
             out[rows_at.at(r) * n_out + o] = cur;
         }
     }
     acc.write(total, wide);
     *stamp = cur;
     *last_valued = if NULLS { lv } else { steps.tau[x.len() - 1] };
+    *anchor_io = anchor;
 }
 
 /// A kernel's per-row factors over a block.
 #[derive(Clone, Copy)]
 struct Steps<'a> {
+    /// The kernel's time before the block's first row.
+    before: f64,
     tau: &'a [f64],
     f: &'a [f64],
     m: &'a [f64],
@@ -452,8 +490,10 @@ pub(super) struct Parts<'a> {
     /// The moments operators' terms: none in the plain loop, which a core
     /// with one never takes.
     pub(super) moments: &'a [MomentsDef],
-    /// The profile operators, after the window operators.
+    /// The profile operators, after the window and the cross operators.
     pub(super) profiles: &'a [super::ProfileDef],
+    /// The cross operators' count: a profile's outputs follow theirs.
+    pub(super) n_cross: usize,
     /// [`Derived::fast`]: read by the plain loop alone, whose core's
     /// `Derived` is worked out; empty where it is not.
     pub(super) fast: &'a [bool],
@@ -827,6 +867,7 @@ impl Windows {
             n_forward: *n_forward,
             moments: &[],
             profiles: &[],
+            n_cross: 0,
             fast: derived.fast.as_slice(),
         };
         let cols = Cols {
@@ -1170,6 +1211,7 @@ impl Windows {
             n_forward: *n_forward,
             moments: &[],
             profiles: &[],
+            n_cross: 0,
             fast: derived.fast.as_slice(),
         };
         let n_inputs = rows.values.len();
@@ -1755,23 +1797,22 @@ fn run_group_queue_one_narrow(
                                 )
                             })
                             .filter(|&(_, start, _, _, on_edge)| on_edge || start < edge);
+                        // A mean is read where its sums are anchored, as
+                        // `read_backward` reads it.
                         match cut {
                             Some((pos, start, end, x, on_edge)) => {
-                                let mut a = q.sum_after_op::<false>(k, pos, 0).map_or(
-                                    Acc::default(),
-                                    |(rem, r_at)| {
-                                        rem.scaled(k.discount_in(ptau - r_at, &mut q.decay), false)
-                                    },
-                                );
+                                let (mut a, from) = q
+                                    .sum_after_op::<false>(k, pos, 0)
+                                    .unwrap_or((Acc::default(), end));
                                 let m = if on_edge {
                                     0.0
                                 } else {
-                                    mass_between_in(k, &mut q.decay, ptau, start.max(edge), end)
+                                    mass_between_in(k, &mut q.decay, from, start.max(edge), end)
                                 };
                                 a = a.plus(Acc::held(x, m, false), false);
                                 a
                             }
-                            None => sum.scaled(k.discount_in(ptau - at, &mut q.decay), false),
+                            None => sum,
                         }
                     } else {
                         sum.scaled(k.discount_in(ptau - at, &mut q.decay), false)
@@ -2121,6 +2162,9 @@ fn run_group(p: &mut Parts<'_>, g: &mut Group, cols: Cols<'_>, bufs: &mut Bufs, 
             before = t;
         }
         let ties = news < len;
+        bufs.anchor.clear();
+        bufs.anchor
+            .extend((0..q.n).map(|j| q.total_at_op.get(j).copied().unwrap_or(q.total_at)));
         for (j, &o) in p.members[ki].iter().enumerate() {
             let op = &p.ops[o];
             let var = wide && q.var[j];
@@ -2139,6 +2183,7 @@ fn run_group(p: &mut Parts<'_>, g: &mut Group, cols: Cols<'_>, bufs: &mut Bufs, 
                 0.0
             };
             let steps = Steps {
+                before: q.total_at,
                 tau: &bufs.tau,
                 f: &bufs.f,
                 m: &bufs.m,
@@ -2163,6 +2208,7 @@ fn run_group(p: &mut Parts<'_>, g: &mut Group, cols: Cols<'_>, bufs: &mut Bufs, 
                         rows_at,
                         &mut g.stamp_values[ki][j],
                         &mut g.last_valued[o],
+                        &mut bufs.anchor[j],
                     )
                 };
             }
@@ -2184,6 +2230,12 @@ fn run_group(p: &mut Parts<'_>, g: &mut Group, cols: Cols<'_>, bufs: &mut Bufs, 
             }
         }
         q.total_at = bufs.tau[len - 1];
+        // Each operator's anchor, written only where one is not the newest
+        // row's (`Queue::push`).
+        q.total_at_op.clear();
+        if bufs.anchor.iter().any(|&a| a != q.total_at) {
+            q.total_at_op.extend_from_slice(&bufs.anchor);
+        }
     }
 
     // The group where the last row leaves it.

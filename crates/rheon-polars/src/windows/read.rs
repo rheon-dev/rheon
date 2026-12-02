@@ -140,22 +140,30 @@ pub(super) fn read_backward<const W: bool>(
                 .filter(|&(_, start, _, _, on_edge)| on_edge || start < edge),
             _ => None,
         };
+        // A mean and a variance are ratios of the sums, which no common
+        // discount changes, so they are read where the sums are anchored,
+        // not discounted to the row: seen from a row more than 1,074
+        // half-lives on, every mass was 0 and the read null (review
+        // 2026-11-23, WIN-8). A sum and a rate are read at the row.
         let a = match cut {
             Some((p, start, end, x, on_edge)) => {
-                let mut a = q
+                // The rows past the cut, at their anchor, or at the cut
+                // row's own time where none is; the cut row's mass inside
+                // the window seen from the same time.
+                let (mut a, from) = q
                     .sum_after_op::<W>(k, p, j)
-                    .map_or(Acc::default(), |(r, r_at)| {
-                        r.scaled(k.discount_in(tau - r_at, &mut q.decay), var)
-                    });
+                    .unwrap_or((Acc::default(), end));
                 let m = if on_edge {
                     0.0
                 } else {
-                    mass_between_in(k, &mut q.decay, tau, start.max(edge), end)
+                    mass_between_in(k, &mut q.decay, from, start.max(edge), end)
                 };
                 a = a.plus(Acc::held(x, m, var), var);
                 a
             }
-            // The sums are anchored at the newest row; seen from `tau`.
+            None if op.stat.weighs_held() => sum,
+            // The sums are anchored at the operator's newest row; seen from
+            // `tau`.
             None => sum.scaled(k.discount_in(tau - at, &mut q.decay), var),
         };
         out[j] = value_of(k, op, a, span);

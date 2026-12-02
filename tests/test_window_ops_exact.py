@@ -36,9 +36,12 @@ def _clock_frame(seed: int = 11, n: int = 160) -> pl.DataFrame:
     "interpolation", ["nearest", "higher", "lower", "midpoint", "linear", "equiprobable"]
 )
 @pytest.mark.parametrize("closed", ["right", "left", "both", "none"])
-def test_rolling_quantile_matches_polars_bit_exact(interpolation, closed):
+@pytest.mark.parametrize(("q", "w"), [(0.37, 12), (0.0, 12), (0.5, 4), (0.5, 12), (1.0, 5)])
+def test_rolling_quantile_matches_polars_bit_exact(interpolation, closed, q, w):
     """``rp.ops.rolling_quantile`` matches Polars ``rolling_quantile_by`` across
-    all 6 interpolations and all 4 edge modes, streaming chunk-invariantly."""
+    all 6 interpolations and all 4 edge modes, streaming chunk-invariantly,
+    at the levels 0, 0.5 and 1 too, where ``(n − 1) q`` is 0, ``n − 1`` or a
+    half on a window of an even count, and ``"nearest"`` rounds a half."""
     rng = np.random.default_rng(42)
     n = 140
     # Use integer timestamps to match Polars rolling_quantile_by directly.
@@ -48,8 +51,6 @@ def test_rolling_quantile_matches_polars_bit_exact(interpolation, closed):
     x[25] = 0.0
     x[26] = -0.0
     df = pl.DataFrame({"t": t, "x": x})
-    q = 0.37
-    w = 12
     want = df.select(
         pl.col("x")
         .rolling_quantile_by(
@@ -202,8 +203,10 @@ def test_rolling_quantile_and_rank_forward_windows_and_refusals():
 @pytest.mark.parametrize("half_life", [1.0, 5.0, 20.0, 100.0])
 def test_ewm_mean_adjust_true_matches_polars_on_row_clock(half_life):
     """``rp.ops.ewm_mean(..., adjust=True)`` matches Polars
-    ``ewm_mean(half_life=..., adjust=True, ignore_nulls=False)`` to 1 ULP on
-    non-null rows, and carries the standing window value on null rows."""
+    ``ewm_mean(half_life=..., adjust=True, ignore_nulls=False)`` to 1e-14
+    relative on non-null rows (Polars decays by ``1 - alpha`` a row where the
+    operator takes ``exp2`` of the distance, so the two part by a few ulps),
+    and carries the standing window value on null rows."""
     rng = np.random.default_rng(123)
     n = 200
     x: list[float | None] = [float(v) for v in rng.normal(size=n)]
@@ -285,3 +288,130 @@ def test_ewm_mean_adjust_true_clock_window_reverse_and_none_unchanged():
     # adjust=False refused
     with pytest.raises(ValueError, match="adjust"):
         rp.ops.ewm_mean(pl.col("x"), half_life=10.0, adjust=False)  # type: ignore[arg-type]
+
+
+MIRROR = {"right": "left", "left": "right", "both": "both", "none": "none"}
+
+
+@pytest.mark.parametrize("closed", ["right", "left", "both", "none"])
+@pytest.mark.parametrize("interpolation", ["nearest", "linear", "equiprobable"])
+def test_a_forward_quantile_and_rank_are_the_backward_over_the_reversed_stream(
+    closed: str, interpolation: str
+):
+    """Looking ahead, ``rolling_quantile`` and ``rolling_rank`` are the
+    backward operators over the stream reversed and its clock negated, with
+    ``closed`` mirrored, to the bit, on every row whose window closed
+    before the input's end."""
+    rng = np.random.default_rng(9)
+    n = 160
+    t = np.cumsum(rng.integers(0, 3, size=n)).astype(np.int64)
+    x = rng.normal(size=n).round(1)
+    df = pl.DataFrame({"t": t, "x": x})
+    rev = df.reverse().with_columns(t=-pl.col("t"))
+    w = 6
+    kw = {"clock": "t", "gap_cap": 100}
+    fwd = rp.stream.with_windows(
+        df,
+        q=rp.ops.rolling_quantile(
+            "x",
+            quantile=0.3,
+            window_size=w,
+            interpolation=interpolation,
+            closed=closed,
+            reverse=True,
+            partial="keep",
+        ),
+        **kw,
+    )
+    back = rp.stream.with_windows(
+        rev,
+        q=rp.ops.rolling_quantile(
+            "x",
+            quantile=0.3,
+            window_size=w,
+            interpolation=interpolation,
+            closed=MIRROR[closed],
+        ),
+        **kw,
+    ).reverse()
+    done = (df["t"] + w < df["t"].max()).to_list()
+    for i in range(n):
+        if done[i]:
+            assert fwd["q"][i] == back["q"][i], (i, fwd["q"][i], back["q"][i])
+    if closed in ("left", "both"):
+        for method in ("average", "min", "max", "dense"):
+            fr = rp.stream.with_windows(
+                df,
+                r=rp.ops.rolling_rank(
+                    "x",
+                    window_size=w,
+                    method=method,
+                    closed=closed,
+                    reverse=True,
+                    partial="keep",
+                ),
+                **kw,
+            )
+            br = rp.stream.with_windows(
+                rev,
+                r=rp.ops.rolling_rank("x", window_size=w, method=method, closed=MIRROR[closed]),
+                **kw,
+            ).reverse()
+            for i in range(n):
+                if done[i]:
+                    assert fr["r"][i] == br["r"][i], (method, i)
+
+
+@pytest.mark.parametrize("half_life", [1.0, 3.0, 10.0])
+def test_a_constant_rate_reads_its_stated_bias_and_the_interval_form_reads_it(half_life):
+    """One unit a row on a grid of one clock unit, a true rate of 1:
+    ``ewm_rate`` settles at ``u / (1 - e^-u)`` under ``"right"`` and at ``u
+    e^-u / (1 - e^-u)`` under ``"left"``, ``u = ln 2 / half_life``, as its
+    docstring states; the interval form, ``ewm_mean`` of ``x`` over
+    ``increment`` of the clock, reads 1 on every row after the first, back
+    and ahead."""
+    n = 400
+    df = pl.DataFrame({"t": [float(i) for i in range(n)], "x": [1.0] * n})
+    u = np.log(2.0) / half_life
+    out = rp.stream.with_windows(
+        df,
+        r=rp.ops.ewm_rate("x", half_life=half_life),
+        rl=rp.ops.ewm_rate("x", half_life=half_life, closed="left"),
+        i=rp.ops.ewm_mean(pl.col("x") / rp.ops.increment("t"), half_life=half_life),
+        ia=rp.ops.ewm_mean(
+            pl.col("x") / rp.ops.increment("t"),
+            half_life=half_life,
+            window_size=5.0,
+            reverse=True,
+        ),
+        clock="t",
+        gap_cap=10.0,
+    )
+    assert abs(out["r"][-1] - u / (1 - np.exp(-u))) < 1e-9
+    assert abs(out["rl"][-1] - u * np.exp(-u) / (1 - np.exp(-u))) < 1e-9
+    assert np.allclose(out["i"].to_numpy()[1:], 1.0, rtol=1e-12)
+    assert np.allclose(out["ia"].to_numpy()[1 : n - 6], 1.0, rtol=1e-12)
+
+
+def test_a_moments_leg_named_with_an_at_sign_is_a_pair():
+    """A ``(column, lag)`` pair names its column whole: with columns ``bid``
+    and ``bid@1``, ``("bid@1", 0)`` reads the column ``bid@1``, as the same
+    column renamed does, where the text ``"bid@1"`` is ``bid`` lagged 1."""
+    df = pl.DataFrame(
+        {
+            "t": [float(i) for i in range(8)],
+            "bid": [1.0, 3, 2, 5, 4, 6, 5, 8],
+            "bid@1": [9.0, 1, 7, 2, 8, 3, 9, 4],
+        }
+    )
+    kw = {"half_life": float("inf"), "window_size": 100.0, "bias": True}
+    out = rp.stream.with_windows(
+        df.with_columns(z=pl.col("bid@1")),
+        pair=rp.ops.ewm_moments({("bid@1", 0): 2}, **kw),
+        renamed=rp.ops.ewm_moments({"z": 2}, **kw),
+        text=rp.ops.ewm_moments({"bid@1": 2}, **kw),
+        clock="t",
+        gap_cap=100.0,
+    )
+    assert out["pair"].to_list() == out["renamed"].to_list()
+    assert out["text"].to_list() != out["pair"].to_list()

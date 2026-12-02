@@ -1684,92 +1684,31 @@ def _parse_constraints(
     k_slopes: int,
     who: str,
 ) -> tuple[Any, Any]:
-    """Validate ``constraints=(R, r)`` for ``k_slopes`` slope columns."""
-    if (
-        isinstance(constraints, (str, bytes, Mapping))
-        or not isinstance(constraints, Sequence)
-        or len(constraints) != 2
-    ):
+    """Check ``constraints=(R, r)`` for ``k_slopes`` slope columns by the
+    rules a spec's ``constraints`` is checked by: its type as the spec
+    builders read the annotation, then the native check (shape, finite
+    values, no zero row, full row rank) the spec's goes through, so a pair a
+    bank fitted under is a pair this solves under (review 584, P6-9)."""
+    from rheon import _spec
+
+    pair = tuple(constraints) if isinstance(constraints, list) else constraints
+    hint = tuple[Sequence[Sequence[float]], Sequence[float]]
+    if isinstance(constraints, (str, bytes, Mapping)) or not _spec._matches(pair, hint):
         msg = (
-            f"{who}: constraints must be a (R, r) pair of a 2-d matrix and a 1-d right-hand side, "
-            f"but it is {type(constraints).__name__}. Pass a pair (R, r) with R of shape "
-            f"(q, {k_slopes}) and r of length q."
+            f"{who}: constraints must be a pair (R, r) of a list of rows of numbers and a list "
+            f"of numbers, but it is {constraints!r}. Pass R of shape (q, {k_slopes}) and r of "
+            "length q."
         )
-        raise TypeError(msg)
-    raw_r, raw_rhs = constraints
-    try:
-        r_mat = np.asarray(raw_r, dtype=float)
-        r_rhs = np.asarray(raw_rhs, dtype=float)
-    except (TypeError, ValueError) as exc:
-        msg = (
-            f"{who}: constraints must hold numeric arrays (R, r), but conversion failed: {exc}. "
-            "Pass finite floats for R and r."
-        )
-        raise ValueError(msg) from exc
-    if r_mat.ndim != 2:
-        msg = (
-            f"{who}: constraints matrix R must be 2-d with shape (q, {k_slopes}), "
-            f"but it has shape {r_mat.shape}. Pass a list of constraint rows."
-        )
-        raise ValueError(msg)
-    if r_rhs.ndim != 1:
-        msg = (
-            f"{who}: constraints rhs r must be 1-d, but it has shape {r_rhs.shape}. "
-            "Pass one right-hand side value per constraint row."
-        )
-        raise ValueError(msg)
-    q, cols = r_mat.shape
-    if q == 0:
-        msg = (
-            f"{who}: constraints matrix must have at least 1 row, but it is empty. "
-            "Pass at least one constraint row, or leave constraints out."
-        )
-        raise ValueError(msg)
-    if cols != k_slopes:
-        msg = (
-            f"{who}: constraints matrix R must have {k_slopes} columns (one per active slope "
-            f"feature), but it has {cols}. Provide one column per active slope feature."
-        )
-        raise ValueError(msg)
-    if r_rhs.shape[0] != q:
-        msg = (
-            f"{who}: constraints rhs must have {q} entries (one per row of R), "
-            f"but it has {r_rhs.shape[0]}. Provide one right-hand side value per row of R."
-        )
-        raise ValueError(msg)
-    if q > k_slopes:
-        msg = (
-            f"{who}: constraints has {q} rows for {k_slopes} features, but at most "
-            f"{k_slopes} linearly independent equality constraints can hold on the slopes. "
-            f"Remove redundant constraints so there are at most {k_slopes}."
-        )
-        raise ValueError(msg)
-    if not (np.all(np.isfinite(r_mat)) and np.all(np.isfinite(r_rhs))):
-        msg = (
-            f"{who}: constraints matrix and rhs must hold finite values. "
-            "Replace any NaN or infinite entry."
-        )
-        raise ValueError(msg)
-    norms = np.linalg.norm(r_mat, axis=1)
-    if not np.all((norms > 0.0) & np.isfinite(norms)):
-        zero_row = int(np.flatnonzero(~((norms > 0.0) & np.isfinite(norms)))[0])
-        msg = (
-            f"{who}: constraints matrix row {zero_row} is all zeros (or overflows its norm). "
-            "Replace that row with at least one non-zero finite entry."
-        )
-        raise ValueError(msg)
-    if q > 1:
-        unit = r_mat / norms[:, None]
-        s = np.linalg.svd(unit, compute_uv=False)
-        tol = max(q, k_slopes) * np.finfo(float).eps * s[0]
-        rank = int(np.sum(s > tol))
-        if rank < q:
-            msg = (
-                f"{who}: constraints matrix rows are linearly dependent (rank {rank} for {q} "
-                "rows). Remove redundant or conflicting rows so R has full row rank."
-            )
-            raise ValueError(msg)
-    return r_mat, r_rhs
+        raise WrongTypeError(msg)
+    table = _spec._constraints_table(pair)
+    _native.validate_constraints(table["matrix"], table["rhs"], k_slopes, who)
+    r_mat = np.asarray(table["matrix"], dtype=float)
+    rhs = np.asarray(table["rhs"], dtype=float)
+    # A row and its right-hand side scaled together are one constraint, so
+    # each is taken by its largest entry: a row at 1e200 or 1e-200, which
+    # the check accepts, would overflow or underflow the solve's products.
+    scale = np.max(np.abs(r_mat), axis=1)
+    return r_mat / scale[:, None], rhs / scale
 
 
 def _ridge_solves_constrained(

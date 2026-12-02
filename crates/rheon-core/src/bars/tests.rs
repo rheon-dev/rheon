@@ -204,3 +204,60 @@ fn reset_and_from_parts() {
     assert!(Crossing::from_parts(BarKind::Count, Running::Exact(Expansion::new())).is_err());
     assert!(Crossing::from_parts(BarKind::Sum, Running::Count(0)).is_err());
 }
+
+/// Review 584, P4b-6: a saved crossing and its exact sum are read through
+/// their checks, so a damaged list is refused where it is read: a NaN or an
+/// infinity once grew a part each pass and indexed past the canonical
+/// form's array (a panic); a list out of the canonical form read as another
+/// value; a negative remainder under `"sum"` passed.
+#[test]
+fn a_damaged_crossing_is_refused_where_it_is_read() {
+    let good = {
+        let mut c = Crossing::new(BarKind::Sum);
+        c.step(&[2.5, 1e-20], 100.0).unwrap();
+        c
+    };
+    let bytes = rmp_serde::to_vec_named(&good).unwrap();
+    let back: Crossing = rmp_serde::from_slice(&bytes).unwrap();
+    assert_eq!(back, good);
+    #[derive(serde::Serialize)]
+    struct Raw {
+        kind: BarKind,
+        running: RawRunning,
+    }
+    #[derive(serde::Serialize)]
+    enum RawRunning {
+        #[allow(dead_code)]
+        Count(u64),
+        Exact(Vec<f64>),
+    }
+    let read = |kind, parts: Vec<f64>| {
+        let raw = rmp_serde::to_vec_named(&Raw {
+            kind,
+            running: RawRunning::Exact(parts),
+        })
+        .unwrap();
+        rmp_serde::from_slice::<Crossing>(&raw)
+    };
+    assert!(read(BarKind::Sum, vec![1.0]).is_ok());
+    for parts in [
+        vec![f64::NAN],
+        vec![f64::INFINITY],
+        vec![1.0, f64::NAN],
+        vec![0.0],
+        vec![2.0, 1.0],
+    ] {
+        assert!(
+            read(BarKind::Imbalance, parts.clone()).is_err(),
+            "{parts:?}"
+        );
+    }
+    // A remainder below 0 is no remainder of a sum; an imbalance may be.
+    assert!(read(BarKind::Sum, vec![-5.0]).is_err());
+    assert!(read(BarKind::Imbalance, vec![-5.0]).is_ok());
+    // A count's running quantity is a count.
+    assert!(read(BarKind::Count, vec![1.0]).is_err());
+    let e: Result<Expansion, _> =
+        rmp_serde::from_slice(&rmp_serde::to_vec(&vec![f64::NAN]).unwrap());
+    assert!(e.is_err());
+}

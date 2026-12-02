@@ -436,14 +436,9 @@ impl QSide {
         }
     }
 
-    /// The weight the sketches hold, seen from `tau`, at or after every
-    /// row of a backward queue.
-    pub(crate) fn weight(&self, k: &KernelDef, tau: f64) -> f64 {
-        [&self.front, &self.back]
-            .iter()
-            .filter(|s| s.has_weight())
-            .map(|s| s.total * s.scale * k.discount(tau - s.anchor))
-            .sum()
+    /// Whether either sketch holds stored weight, whatever its decay.
+    pub(crate) fn holds_weight(&self) -> bool {
+        self.front.has_weight() || self.back.has_weight()
     }
 
     /// `back`'s rows, their times `tau` and values `x(i)` (NaN for none),

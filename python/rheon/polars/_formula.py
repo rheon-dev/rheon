@@ -35,7 +35,7 @@ import math
 import numbers
 import re
 from datetime import timedelta
-from typing import Any
+from typing import Any, NoReturn
 
 import polars as pl
 
@@ -89,6 +89,30 @@ OPERATORS = (
 #: The column the unknown of :func:`~rheon.polars.ops.invert` stands in as
 #: while its function is read: an operator's prefix and the leaf's list.
 UNKNOWN_COLUMN = PREFIX + '["unknown"]'
+
+#: The column :func:`~rheon.polars.ops.norm_cdf` pairs its argument with in
+#: a struct, so an invert's reader knows the node and Polars, which has no
+#: such column, refuses the expression anywhere else.
+NORM_CDF_COLUMN = PREFIX + '["norm_cdf"]'
+
+#: The name :func:`~rheon.polars.ops.norm_cdf` gives its argument in the
+#: struct.
+NORM_CDF_ARG = PREFIX + "arg"
+
+
+def norm_cdf_node(x: Any) -> pl.Expr:
+    """The standard normal CDF of ``x`` as an invert's part writes it."""
+    if isinstance(x, str):
+        x = pl.col(x)
+    if isinstance(x, (int, float)) and not isinstance(x, bool):
+        x = pl.lit(float(x))
+    if not isinstance(x, pl.Expr):
+        raise TypeError(
+            f"rp.ops.norm_cdf: x must be a pl.Expr, a column name or a number, but it is of type "
+            f"{type(x).__name__}. Give it an expression of the row or of rp.ops.unknown()."
+        )
+    return pl.struct(x.alias(NORM_CDF_ARG), pl.col(NORM_CDF_COLUMN))
+
 
 #: An invert's node: its head, its four parts and its parameters.
 INVERT_ARITY = 6
@@ -197,6 +221,8 @@ ACCEPTED: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("fill_null", ("fill_null",)),
     ("is_null", ("is_null",)),
     ("is_not_null", ("is_not_null",)),
+    ("is_nan", ("is_nan",)),
+    ("not", ("not",)),
     ("when/then/otherwise", ("when",)),
     ("cast", ("cast",)),
     ("alias", ("alias",)),
@@ -214,17 +240,69 @@ class FormulaError(ValueError):
     a literal with no JSON form, a cast to a dtype not read."""
 
 
-def _refuse(who: str, kind: str, detail: str = "") -> FormulaError:
+def _refuse(who: str, kind: str, detail: str = "", *, other_rows: bool = False) -> FormulaError:
     """The refusal of a node a formula cannot carry, named by ``kind`` (and
-    ``detail``, which follows it in the sentence)."""
+    ``detail``, which follows it in the sentence). ``other_rows`` gives the
+    reason of a node that reads other rows; any other node is refused as one
+    the formula does not read."""
+    if other_rows:
+        why = (
+            "The formula is computed a chunk at a time, so a part that reads other rows, such "
+            "as a shift, a cumulative or rolling function or an aggregation, would read only its "
+            "chunk's rows."
+        )
+    else:
+        why = (
+            "It reads a short list of element-wise nodes, each rebuilt from Polars' serialized "
+            "form, which changes between Polars versions, so each node read is one maintained."
+        )
     return FormulaError(
         f"{who}: a formula over window operators reads each row alone, but its expression (a "
         f'column computation, such as pl.col("x") + 1) holds {kind}{detail}, which it cannot '
-        f"read. The formula is computed a chunk at a time, so a part that reads other rows, "
-        f"such as a shift, a cumulative or rolling function or an aggregation, would read "
-        f"only its chunk's rows. Build the formula from "
+        f"read. {why} Build the formula from "
         f"{accepted_text()} around the operators, and compute anything else as a column first."
     )
+
+
+#: Polars' functions that read other rows than the row's own, as the reader
+#: names them (prefixes end in ``_``).
+_OTHER_ROWS = (
+    "shift",
+    "diff",
+    "pct_change",
+    "rank",
+    "sort",
+    "reverse",
+    "interpolate",
+    "unique",
+    "mode",
+    "head",
+    "tail",
+    "slice",
+    "gather",
+    "explode",
+    "implode",
+    "top_k",
+    "bottom_k",
+    "forward_fill",
+    "backward_fill",
+    "fill_null_with_strategy",
+    "peak_max",
+    "peak_min",
+    "rle",
+    "rle_id",
+    "cum_",
+    "rolling",
+    "ewm_",
+    "arg_",
+)
+
+
+def _refuse_method(who: str, method: str) -> NoReturn:
+    """Refuse a method, with the reason that is its own."""
+    rows = any(method == m or (m.endswith("_") and method.startswith(m)) for m in _OTHER_ROWS)
+    rows = rows or method.startswith("rolling")
+    raise _refuse(who, f"the method {method}", other_rows=rows)
 
 
 #: What a refused cast is told: the types a formula casts to.
@@ -250,12 +328,19 @@ _REFUSED_KINDS = {
     "Over": "the method over",
     "Window": "the method over",
     "Len": "pl.len()",
-    "Not": "the operator ~",
     "Selector": "pl.all() or another selector",
     "Wildcard": "pl.all()",
     "RollingExpr": "a rolling function",
     "RollingExprBy": "a rolling function",
 }
+
+
+def _refuse_kind(who: str, kind: str) -> NoReturn:
+    """Refuse a node of :data:`_REFUSED_KINDS`: a selector expands to
+    columns, every other one reads other rows."""
+    rows = kind not in ("Selector", "Wildcard")
+    raise _refuse(who, _REFUSED_KINDS[kind], other_rows=rows)
+
 
 #: Function families Polars serializes under one name, the method in the
 #: detail: ``.sin()`` is ``{"Trigonometry": "Sin"}``.
@@ -290,6 +375,21 @@ def _literal(v: Any, who: str) -> tuple[Any, str | None]:
             ((dtype, value),) = inner.items()
             if dtype == "Null":
                 return None, None
+            if (
+                kind == "Scalar"
+                and dtype.startswith(("Int", "UInt", "Float", "Decimal"))
+                and dtype not in _DTYPES
+            ):
+                # A typed literal of a dtype no cast reads (Int128, UInt128,
+                # Float16, a decimal) would lose its type, and with it
+                # Polars' arithmetic, if carried bare.
+                raise _refuse(
+                    who,
+                    f"a literal of type {dtype}",
+                    " (a formula carries a literal of a type it casts to"
+                    + _CASTS.removeprefix(" (a formula casts only to").removesuffix(")")
+                    + ")",
+                )
             if value is None:
                 # Polars serializes inf and nan alike, as a null value under
                 # the float's type, so a formula cannot carry either; a clip
@@ -299,6 +399,16 @@ def _literal(v: Any, who: str) -> tuple[Any, str | None]:
                     "a literal that is inf or nan",
                     " (for a clip with one bound, leave the other out)",
                 )
+            if (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and not -(2**63) <= value < 2**64
+            ):
+                raise _refuse(
+                    who,
+                    f"the integer literal {value}",
+                    " (an integer literal must fit in Int64 or UInt64)",
+                )
             if isinstance(value, (bool, int, float, str)):
                 # A typed numeric literal keeps its type through a cast, so
                 # its dtype and last bits are Polars' own (task 159, F3), and
@@ -307,12 +417,22 @@ def _literal(v: Any, who: str) -> tuple[Any, str | None]:
                 numeric = dtype in _DTYPES and dtype not in ("String", "Boolean")
                 typed = dtype if kind == "Scalar" and numeric else None
                 return value, typed
+    if isinstance(v, dict) and len(v) == 1:
+        ((kind, inner),) = v.items()
+        if kind in ("Dyn", "Scalar") and isinstance(inner, dict) and len(inner) == 1:
+            ((dtype, _),) = inner.items()
+            if dtype.startswith(("Datetime", "Duration")):
+                raise _refuse(
+                    who,
+                    f"a {dtype.split('(')[0].lower()} literal (a datetime or timedelta)",
+                    " (compare against a date, or compute the comparison as a column first)",
+                )
     raise _refuse(who, "a literal of a type a formula does not carry, such as a list or bytes")
 
 
 def _walk(node: Any, who: str, unknown: bool = False) -> Any:
     if isinstance(node, str) and node in _REFUSED_KINDS:
-        raise _refuse(who, _REFUSED_KINDS[node])
+        _refuse_kind(who, node)
     if not isinstance(node, dict) or len(node) != 1:
         raise _refuse(who, "a part of the expression it does not recognize")
     ((kind, body),) = node.items()
@@ -388,17 +508,29 @@ def _walk(node: Any, who: str, unknown: bool = False) -> Any:
         return ["alias", _walk(expr, who, unknown), name]
     if kind == "Function":
         fn = body.get("function")
-        args = [_walk(a, who, unknown) for a in body.get("input", [])]
+        inputs = body.get("input", [])
+        if fn == "AsStruct" and len(inputs) == 2 and inputs[1] == {"Column": NORM_CDF_COLUMN}:
+            if not unknown:
+                raise FormulaError(
+                    f"{who}: an expression holds rp.ops.norm_cdf outside the function f of "
+                    f"rp.ops.invert, the one place it is read. Compute a normal CDF elsewhere "
+                    f"as a column first."
+                )
+            arg = inputs[0]
+            if isinstance(arg, dict) and "Alias" in arg and arg["Alias"][1] == NORM_CDF_ARG:
+                arg = arg["Alias"][0]
+            return ["norm_cdf", _walk(arg, who, unknown)]
+        args = [_walk(a, who, unknown) for a in inputs]
         if isinstance(fn, str):
             if fn in _REFUSED_KINDS:
-                raise _refuse(who, _REFUSED_KINDS[fn])
+                _refuse_kind(who, fn)
             if fn in _UNARY and len(args) == 1:
                 return [_UNARY[fn], args[0]]
             if fn == "Log" and len(args) == 2:
                 return ["log", args[0], args[1]]
             if fn == "FillNull" and len(args) == 2:
                 return ["fill_null", args[0], args[1]]
-            raise _refuse(who, f"the method {_method(fn)}")
+            _refuse_method(who, _method(fn))
         if isinstance(fn, dict) and len(fn) == 1:
             ((name, detail),) = fn.items()
             if name == "Pow" and detail == "Generic" and len(args) == 2:
@@ -407,6 +539,10 @@ def _walk(node: Any, who: str, unknown: bool = False) -> Any:
                 return ["sqrt", args[0]]
             if name == "Boolean" and detail in ("IsNull", "IsNotNull") and len(args) == 1:
                 return ["is_null" if detail == "IsNull" else "is_not_null", args[0]]
+            if name == "Boolean" and detail == "IsNan" and len(args) == 1:
+                return ["is_nan", args[0]]
+            if name == "Boolean" and detail == "Not" and len(args) == 1:
+                return ["not", args[0]]
             if name == "Clip" and isinstance(detail, dict):
                 rest = args[1:]
                 lo = rest.pop(0) if detail.get("has_min") else ["lit"]
@@ -414,17 +550,19 @@ def _walk(node: Any, who: str, unknown: bool = False) -> Any:
                 return ["clip", args[0], lo, hi]
             for part in (name, detail):
                 if isinstance(part, str) and part in _REFUSED_KINDS:
-                    raise _refuse(who, _REFUSED_KINDS[part])
+                    _refuse_kind(who, part)
             shown = name
             if name in _FAMILIES and isinstance(detail, str):
                 shown = detail
             elif name in _FAMILIES and isinstance(detail, dict) and detail:
                 shown = str(next(iter(detail)))
-            raise _refuse(who, f"the method {_method(shown)}")
+            _refuse_method(who, _method(shown))
         if isinstance(fn, dict) and fn:
-            raise _refuse(who, f"the method {_method(str(next(iter(fn))))}")
+            _refuse_method(who, _method(str(next(iter(fn)))))
         raise _refuse(who, "a function it does not recognize")
-    raise _refuse(who, _REFUSED_KINDS.get(kind, "a part of the expression it does not recognize"))
+    if kind in _REFUSED_KINDS:
+        _refuse_kind(who, kind)
+    raise _refuse(who, "a part of the expression it does not recognize")
 
 
 def to_tree(expr: pl.Expr, who: str = "window formula", *, unknown: bool = False) -> list[Any]:
@@ -582,6 +720,10 @@ def from_tree(tree: Any) -> pl.Expr:
             return e[0].is_null()
         case "is_not_null":
             return e[0].is_not_null()
+        case "is_nan":
+            return e[0].is_nan()
+        case "not":
+            return e[0].not_()
         case "log":
             return e[0].log(args[1][1]) if args[1][0] == "lit" else e[0].log() / e[1].log()
         case "fill_null":
@@ -605,12 +747,13 @@ def _input_tree(who: str, value: Any) -> list[Any]:
         return ["col", value]
     if isinstance(value, pl.Expr):
         tree = to_tree(value, who)
-        if any(op[0] not in STEPS for op in operators(tree)):
+        if any(op[0] not in ROW_OPERATORS for op in operators(tree)):
             raise ValueError(
                 f"{who}: the input holds another window operator, but an operator's input may "
                 f"hold only columns and Polars expressions of the same row (a column "
-                f'computation, such as pl.col("x") + 1), rp.ops.increment or rp.ops.tick_sign. To '
-                f"apply an operator to another's output, add the inner one as a column with "
+                f'computation, such as pl.col("x") + 1) and the row operators (rp.ops.increment, '
+                f"tick_sign, run_length, clock_lag, clock_drift, clock_step). To apply an "
+                f"operator to another's output, add the inner one as a column with "
                 f"rp.stream.with_windows first, and pass that column."
             )
         return tree
@@ -715,6 +858,14 @@ def operator(
     who = who or f"rp.ops.{name}"
     tree = _input_tree(who, input)
     if name in STEPS:
+        inner = [op[0] for op in operators(tree) if op[0] not in STEPS]
+        if inner:
+            raise ValueError(
+                f"{who}: the input holds the row operator {inner[0]}, but a step's input may "
+                f"hold only columns, Polars expressions of the same row and another step. Add "
+                f"the inner operator as a column with rp.stream.with_windows first, and pass "
+                f"that column."
+            )
         return operator_column([name, tree])
     if name in CROSS:
         return _cross(
@@ -947,8 +1098,7 @@ def _cross(
     """A cross-group operator's node: its stamp (``closed``), a standard
     deviation's ``bias``, a rank's ``method`` and ``descending``, a
     quantile's level and ``interpolation``, its weight's tree and its cap
-    where given. The node carries what the native reader writes back, each
-    default resolved, so the two spell an operator's column alike."""
+    where given, each default resolved."""
     if closed not in ("right", "left"):
         raise ValueError(
             f'{who}: closed must be "right" (the row\'s own stamp) or "left" (the stamp before '
@@ -1082,10 +1232,12 @@ def moments_operator(
     powers: list[int] = []
     lags: list[float | str] = []
     for key, power in legs.items():
-        if not isinstance(key, str) or not key:
+        pair = isinstance(key, tuple) and len(key) == 2 and isinstance(key[0], str) and key[0]
+        if not pair and (not isinstance(key, str) or not key):
             raise TypeError(
-                f"{who}: a leg must be a column's name as text, or a column and its lag written "
-                f'"x@1", but it is {key!r}. Name the leg as text.'
+                f"{who}: a leg must be a column's name as text, a column and its lag written "
+                f'"x@1", or a (column, lag) pair, but it is {key!r}. Name the leg as text, or as '
+                f'a pair such as ("bid@1", 0) for a column whose name holds "@".'
             )
         if isinstance(power, bool) or not isinstance(power, numbers.Integral):
             raise WrongTypeError(
@@ -1097,13 +1249,31 @@ def moments_operator(
                 f"{who}: the leg {key!r} has the power {power}, but a power is a whole number "
                 f"from 1. Give the leg a power of at least 1, or leave the leg out."
             )
-        column: str = key
         lag: float | str = 0.0
-        if "@" in key:
-            head, _, tail = key.rpartition("@")
-            parsed = _lag(who, key, tail)
-            if parsed is not None and head:
-                column, lag = head, parsed
+        if isinstance(key, tuple):
+            # A pair names the column whole, so a name holding "@" is that
+            # column, never a column and its lag.
+            column = key[0]
+            given = key[1]
+            if isinstance(given, bool) or not isinstance(given, (numbers.Real, str)):
+                raise TypeError(
+                    f"{who}: the leg {key!r} has the lag {given!r}, but a lag is a number of "
+                    f"clock units or a duration. Give one, or 0 for the row itself."
+                )
+            parsed = _lag(who, str(key), str(given))
+            if parsed is None:
+                raise ValueError(
+                    f"{who}: the leg {key!r} has the lag {given!r}, which is neither a number "
+                    f'nor a duration. Give a number of clock units, or a duration such as "5s".'
+                )
+            lag = parsed
+        else:
+            column = key
+            if "@" in key:
+                head, _, tail = key.rpartition("@")
+                parsed = _lag(who, key, tail)
+                if parsed is not None and head:
+                    column, lag = head, parsed
         if column.startswith(PREFIX):
             raise _reserved(who, column)
         tree = ["col", column]
@@ -1212,7 +1382,7 @@ def profile(
     quantile: Any = None,
     window_size: Any = None,
     closed: Any = "right",
-    origin: Any = None,
+    offset: Any = None,
     weight: Any = None,
     min_samples: Any = 1,
     bias: Any = None,
@@ -1220,8 +1390,7 @@ def profile(
     who: str = "rp.ops.ewm_profile",
 ) -> pl.Expr:
     """The expression of an ``ewm_profile`` node, each parameter checked
-    here by name, written with the keys the native reader writes back, so
-    the two spell its column alike."""
+    here by name, written with the keys the native reader reads."""
     tree = _input_tree(who, input)
     if half_life is None:
         raise TypeError(
@@ -1237,8 +1406,8 @@ def profile(
         "half_life": _span(who, "half_life", half_life, inf_ok=True),
         "period": _span(who, "period", period, inf_ok=False),
     }
-    if origin is not None:
-        params["origin"] = _origin(who, origin)
+    if offset is not None:
+        params["offset"] = _offset(who, offset)
     if window_size is not None:
         params["window_size"] = _span(who, "window_size", window_size, inf_ok=False)
     if closed not in ("right", "left", "both", "none"):
@@ -1273,11 +1442,10 @@ def profile(
                 f"3 for the daily shape of an hourly series."
             )
             raise WrongTypeError(msg) if wrong else ValueError(msg)
-        if stat == "quantile" or bias is not None:
+        if stat == "quantile":
             raise ValueError(
-                f'{who}: harmonics takes stat "mean", "var" or "std" and no bias: a Fourier '
-                f"fit's variance is the fit of x² less the square of the fit of x, and a "
-                f"quantile has no one-pass fit. Leave out bias or quantile, or give bins."
+                f'{who}: harmonics takes stat "mean", "var" or "std": a quantile has no '
+                f"one-pass Fourier fit. Give bins for a quantile."
             )
         params["harmonics"] = int(harmonics)
     if stat not in PROFILE_STATS:
@@ -1302,7 +1470,7 @@ def profile(
         raise TypeError(
             f'{who}: quantile is given, but only stat="quantile" takes it. Leave out quantile.'
         )
-    if stat in ("var", "std") and harmonics is None:
+    if stat in ("var", "std"):
         if bias is None:
             bias = False
         if not isinstance(bias, bool):
@@ -1380,8 +1548,8 @@ def seasonal_decomposition(
     who: str,
 ) -> pl.Expr:
     """The expression of an ``stl`` or ``mstl`` node, each parameter checked
-    here by name and written with the keys and defaults the native reader
-    writes back, so the two spell its column alike."""
+    here by name and written with the keys the native reader reads, each
+    default resolved."""
     tree = _input_tree(who, input)
     ps = [_whole(who, "periods" if mstl else "period", p, 2) for p in periods]
     if windows is None:
@@ -1485,25 +1653,28 @@ def seasonal_decomposition(
     return operator_column(["mstl" if mstl else "stl", tree, params])
 
 
-def _origin(who: str, value: Any) -> float | str:
-    """A profile's origin: any finite span, 0 or negative included, where
-    every other span is above 0."""
+def _offset(who: str, value: Any) -> float | str:
+    """A profile's offset, Polars' word for a span added to a period's
+    default start: any finite span, 0 or negative included (the phase is a
+    remainder, so every finite span means something), where every other
+    span is above 0."""
     if isinstance(value, numbers.Real) and not isinstance(value, bool):
         if not math.isfinite(value):
             raise ValueError(
-                f"{who}: origin must be finite, but it is {value!r}. Set origin to where the "
-                f'period starts after its default start, such as "9h30m".'
+                f"{who}: offset must be finite, but it is {value!r}. Set offset to how far after "
+                f'its default start the period starts, such as "9h30m".'
             )
         return float(value)
     if isinstance(value, (str, timedelta)) and not isinstance(value, bool):
-        if isinstance(value, timedelta) and value <= timedelta(0):
+        text = duration_text(value, who, "offset")
+        if str(text).strip().lower() in {*_INFINITY, "nan", "reset"}:
             raise ValueError(
-                f"{who}: origin must be above 0 as a duration, but it is {value!r}. Give it as "
-                f'a positive duration within the period, such as "9h30m".'
+                f"{who}: offset must be finite, but it is {value!r}. Set offset to how far after "
+                f'its default start the period starts, such as "9h30m".'
             )
-        return _span(who, "origin", value, inf_ok=False)
+        return str(text)
     raise TypeError(
-        f"{who}: origin must be a number or a duration, but it is of type "
+        f"{who}: offset must be a number or a duration, but it is of type "
         f'{type(value).__name__}. Give it in clock units, or as a duration such as "9h30m".'
     )
 
@@ -1650,6 +1821,7 @@ INVERT_NODES = (
     "abs",
     "exp",
     "sqrt",
+    "norm_cdf",
     "cast",
 )
 
@@ -1676,8 +1848,9 @@ def _invert_nodes(who: str, part: str, tree: Any) -> None:
     if head not in INVERT_NODES:
         raise FormulaError(
             f"{who}: its {part} holds {head!r}, which the solve does not evaluate. It can hold "
-            f"columns, numbers, + - * /, ** (pow), negation, abs, exp, log and sqrt, and a cast "
-            f"to Float64. Compute anything else as a column first and read that column."
+            f"columns, numbers, + - * /, ** (pow), negation, abs, exp, log, sqrt and "
+            f"rp.ops.norm_cdf, and a cast to Float64. Compute anything else as a column first "
+            f"and read that column."
         )
     if head == "lit":
         value = tree[1] if len(tree) == 2 else None

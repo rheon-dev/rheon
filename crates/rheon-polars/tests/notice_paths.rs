@@ -531,3 +531,54 @@ proptest! {
         prop_assert!(of(&whole, "mono").iter().all(|n| !n.contains(" session ")));
     }
 }
+
+/// Review 584, P6-13: a run fed in several calls, under a held summary
+/// (`set_defer_step_back`), says its stale rows once, at its end, each group
+/// counted once however many calls it skipped in; a call at a time says
+/// them a call, as a caller who made the chunks asked.
+#[test]
+fn a_held_step_back_summary_is_one_notice_a_run() {
+    let spec: Spec = serde_json::from_str(
+        r#"{"name": "s", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x"],
+            "clock": "t", "half_life": 5.0, "gap_cap": 50.0, "group": "g",
+            "on_step_back": "skip"}"#,
+    )
+    .unwrap();
+    // Group 1 steps back at rows 2 and 8, group 2 at row 5: three stale rows
+    // in two groups, across three chunks of three rows.
+    let df = df!(
+        "t" => [10.0, 10.0, 9.0, 11.0, 12.0, 11.0, 13.0, 14.0, 12.0],
+        "g" => [1i64, 2, 1, 1, 2, 2, 1, 2, 1],
+        "x" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+        "y" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+    )
+    .unwrap();
+    let skips = |notices: &[String]| -> Vec<String> {
+        notices
+            .iter()
+            .filter(|n| n.contains("stale"))
+            .cloned()
+            .collect()
+    };
+    let mut held = Bank::new(vec![spec.clone()]).unwrap();
+    held.set_defer_step_back(true);
+    for at in [0, 3, 6] {
+        held.fit_predict(&df.slice(at, 3)).unwrap();
+        assert!(skips(&held.take_notices()).is_empty());
+    }
+    let summary = held.take_step_back_summary();
+    assert_eq!(summary.len(), 1, "{summary:?}");
+    assert!(
+        summary[0].contains("skipped 3 stale rows across 2 groups"),
+        "{}",
+        summary[0]
+    );
+    assert!(held.take_step_back_summary().is_empty());
+    let mut each = Bank::new(vec![spec]).unwrap();
+    let mut said = 0;
+    for at in [0, 3, 6] {
+        each.fit_predict(&df.slice(at, 3)).unwrap();
+        said += skips(&each.take_notices()).len();
+    }
+    assert_eq!(said, 3);
+}

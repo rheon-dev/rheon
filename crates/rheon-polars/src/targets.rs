@@ -316,7 +316,8 @@ impl<'de> Deserialize<'de> for Targets {
                         if tree.operators().iter().any(|op| op.kind.cross().is_some()) {
                             return Err(serde::de::Error::custom(format!(
                                 "target {name:?}: a formula target holds a cross-group operator \
-                                 (cross_mean or cross_std), which reads every group's row at a \
+                                 (cross_mean, cross_std, cross_rank, cross_quantile or \
+                                 cross_ref), which reads every group's row at a \
                                  stamp, and a spec learns each group apart; make the column with \
                                  rp.stream.with_windows and name it as the target"
                             )));

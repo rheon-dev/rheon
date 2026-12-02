@@ -72,10 +72,29 @@ pub const fn parts_below(e: i32) -> usize {
 /// An exact sum of doubles, in the canonical form of the module's
 /// documentation: `parts` in increasing magnitude, the last the sum rounded
 /// to nearest, no part zero. The empty list is 0.
+///
+/// A saved list is read through [`Expansion::from_parts`], so a list that
+/// is not in that form (a NaN, an infinity, a zero, parts out of order) is
+/// refused as damaged where it is read, rather than read as another value
+/// or left to panic at the next addition.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
+#[serde(try_from = "Vec<f64>", into = "Vec<f64>")]
 pub struct Expansion {
     parts: Vec<f64>,
+}
+
+impl TryFrom<Vec<f64>> for Expansion {
+    type Error = String;
+
+    fn try_from(parts: Vec<f64>) -> Result<Self, String> {
+        Self::from_parts(parts)
+    }
+}
+
+impl From<Expansion> for Vec<f64> {
+    fn from(e: Expansion) -> Self {
+        e.parts
+    }
 }
 
 /// `x + y` and its rounding error, exactly, when `|x| >= |y|` (Dekker's

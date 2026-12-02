@@ -161,8 +161,8 @@ pub(super) fn profile_def(
     if let Some(w) = &op.window_size {
         p.spans.push(("window_size", w.clone()));
     }
-    if let Some(o) = &params.origin {
-        p.spans.push(("origin", o.clone()));
+    if let Some(o) = &params.offset {
+        p.spans.push(("offset", o.clone()));
     }
     let clock_dtype = config.clock.as_deref().and_then(|c| input.get(c));
     let temporal = clock_dtype.is_some_and(DataType::is_temporal);
@@ -171,7 +171,7 @@ pub(super) fn profile_def(
         Span::Units(u) => PhaseSpan::Units(*u),
     };
     let period = phase(&params.period);
-    let origin = match &params.origin {
+    let offset = match &params.offset {
         Some(o) => phase(o),
         None if temporal => PhaseSpan::Ns(0),
         None => PhaseSpan::Units(0.0),
@@ -193,7 +193,7 @@ pub(super) fn profile_def(
         stat: params.stat,
         bins: params.bins,
         period,
-        origin,
+        offset,
         zone,
         half_life: half_life.value(),
         closed: op.closed,
