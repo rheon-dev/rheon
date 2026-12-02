@@ -110,7 +110,15 @@ fn derived(model: &AnyModel) -> Option<Value> {
                 "mean_prior": c.prior_mean.as_ref().map_or(json!("data"), |_| numbers(&c.mu0())),
                 "degrees_of_freedom_prior": number(c.nu0()),
                 "covariance_prior": c.prior_scale.as_ref().map_or(json!("data"), |_| numbers(&c.psi0())),
-                "warm_rows": if c.warms_up() { json!(c.warm_rows_or_default()) } else { Value::Null },
+                // Held to the scale's precision, not a count, where the rows
+                // set the scale and no count is given.
+                "warm_rows": if c.warms_by_condition() {
+                    json!("scale_rel_se_0.5")
+                } else if c.warms_up() {
+                    json!(c.warm_rows_or_default())
+                } else {
+                    Value::Null
+                },
             }))
         }
         AnyModel::Rcov(m) => {

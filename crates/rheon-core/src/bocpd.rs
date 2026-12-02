@@ -121,8 +121,13 @@
 //! The prior decides what counts as surprising, and in the data's units: a
 //! scale of 1 makes every row of data in 1e-4 a break, and a mean of 0
 //! leaves no row of data at 1e4 any density under a run that begins on it.
-//! So where `prior_mean` or `prior_scale` is left out, the first
-//! `warm_rows` learned rows (default `d + 2`) are held and report nothing;
+//! So where `prior_mean` or `prior_scale` is left out, the first learned
+//! rows are held and report nothing: `warm_rows` of them where it is set;
+//! where the rows set the scale and it is not, until the scale is set to a
+//! relative standard error of [`SCALE_REL_SE`] (`n_kish ≥ 9`, and more than
+//! `d + 1` rows under `gaussian`), a condition of the estimate and not a
+//! count chosen as the least at which a covariance exists; where they set
+//! only the mean, `d + 2` (2 under `obs_var`);
 //! their weighted mean and covariance, with the weights over their largest,
 //!
 //! ```text
@@ -347,9 +352,11 @@ pub struct BocpdCfg {
     pub max_run: usize,
     pub min_weight: f64,
     /// Learned rows buffered to set the prior from, where `prior_mean` or
-    /// `prior_scale` is absent; `None` is `d + 2`, the name and the default
-    /// `hmm` and `kmeans` give theirs (docs/PLAN.md task 195, U4). Refused
-    /// beside both, which leave nothing to learn.
+    /// `prior_scale` is absent; `None` holds them until the scale is set to
+    /// [`SCALE_REL_SE`] where the rows set it
+    /// ([`BocpdCfg::warms_by_condition`]), and is `d + 2` where they set
+    /// only the mean (2 under `obs_var`). Refused beside both priors, which
+    /// leave nothing to learn.
     #[serde(default)]
     pub warm_rows: Option<usize>,
     /// `hazard` is `τ`, the expected clock time between changepoints: the
@@ -372,6 +379,31 @@ pub struct BocpdCfg {
 /// The most rows the warm-up buffers, MiB: `kmeans`' budget for its own.
 pub const WARM_BUDGET_MIB: f64 = 256.0;
 
+/// The relative standard error of the prior's scale the warm-up waits for
+/// where it sets the scale from the rows ([`BocpdCfg::warms_by_condition`]):
+/// a variance of `n` rows has `sqrt(2 / (n − 1))`, so `1/2` is `n_kish ≥ 9`
+/// (Kish's size of the held rows' weights). The prior decides what counts as
+/// a break for the stream's life, and a variance of three rows lies between
+/// 0.05 and 3 times the truth nine times in ten, which moves a quiet stream's
+/// live runs by a factor of hundreds; at this precision it lies between 0.34
+/// and 1.94 times it.
+pub const SCALE_REL_SE: f64 = 0.5;
+
+/// Whether held rows of these weights set a scale to [`SCALE_REL_SE`]:
+/// `2 / (n_kish − 1) ≤ SCALE_REL_SE²`, `n_kish = (Σ w)² / Σ w²`; and, for a
+/// full covariance, more rows than features plus one, so it can be positive
+/// definite.
+fn scale_settled<'a>(
+    weights: impl Iterator<Item = &'a f64>,
+    rows: usize,
+    d: usize,
+    full: bool,
+) -> bool {
+    let (v1, v2) = weights.fold((0.0f64, 0.0f64), |(a, b), &w| (a + w, b + w * w));
+    let kish = if v2 > 0.0 { v1 / v2 * v1 } else { 0.0 };
+    (kish - 1.0) * SCALE_REL_SE * SCALE_REL_SE >= 2.0 && (!full || rows > d + 1)
+}
+
 impl BocpdCfg {
     pub fn nu0(&self) -> f64 {
         self.prior_nu.unwrap_or(match self.emission {
@@ -384,6 +416,18 @@ impl BocpdCfg {
     /// `prior_scale` left out.
     pub fn warms_up(&self) -> bool {
         self.prior_mean.is_none() || self.prior_scale.is_none()
+    }
+
+    /// Whether the warm-up holds its rows until the prior's scale is set
+    /// to a stated precision ([`SCALE_REL_SE`]) rather than for a count of
+    /// rows: where the rows set the scale (`prior_scale` left out, an
+    /// emission with a scale to estimate) and neither `warm_rows` nor
+    /// `warm_clock` says how many to hold.
+    pub fn warms_by_condition(&self) -> bool {
+        self.prior_scale.is_none()
+            && self.warm_rows.is_none()
+            && self.warm_clock.is_none()
+            && self.emission != BocpdEmission::KnownVariance
     }
 
     /// The learned rows the warm-up buffers: `warm_rows`, or `2` for
@@ -640,10 +684,12 @@ impl BocpdCfg {
         }
         // The buffer is `d` values a row, sized by a spec value, so it has a
         // ceiling, as `kmeans`' has (review 2026-10-06, CD10).
+        // A warm-up held to its condition is held to the same ceiling as it
+        // runs ([`Bocpd::hold`]).
         let rows = self.warm_rows_or_default();
         let row_bytes = (self.n_features as f64 + 4.0) * 8.0;
         let mib = rows as f64 * row_bytes / f64::from(1 << 20);
-        if self.warms_up() && mib > WARM_BUDGET_MIB {
+        if self.warms_up() && !self.warms_by_condition() && mib > WARM_BUDGET_MIB {
             let most = (WARM_BUDGET_MIB * f64::from(1 << 20) / row_bytes).floor();
             no.refuse(format!(
                 "bocpd: the first {rows} rows, which set the prior, would take {} MiB at {d} \
@@ -1523,6 +1569,13 @@ impl Bocpd {
         self.n_eff += weight;
         let due = match span {
             Some((d, now)) => start_due(&mut self.warm_first, now, d, self.warm.len(), 2),
+            // Held until the scale is set to its precision, or until one
+            // more row would take the buffer past its cap: rows of weights
+            // so uneven that Kish's size does not grow start from what is
+            // held rather than hold without bound.
+            None if self.cfg.warms_by_condition() => {
+                self.warm_settled() || self.warm_bytes(self.warm.len() + 1) > self.warm_cap()
+            }
             None => self.warm.len() >= self.cfg.warm_rows_or_default(),
         };
         if span.is_some() && !due {
@@ -1548,6 +1601,16 @@ impl Bocpd {
                 self.learn(&r.x, y, r.d_clock, r.weight, &mut replayed);
             }
         }
+    }
+
+    /// Whether the held rows set the prior's scale to [`SCALE_REL_SE`].
+    fn warm_settled(&self) -> bool {
+        scale_settled(
+            self.warm.iter().map(|r| &r.weight),
+            self.warm.len(),
+            self.cfg.n_features,
+            self.full(),
+        )
     }
 
     /// A row of weight `w > 0` against the mean weight of the rows learned
@@ -2459,7 +2522,12 @@ impl crate::OnlineModel for Bocpd {
                     || !prior_ok
                     || m.warm.iter().any(|r| r.x.len() != d)
                     || (m.data_prior.is_some() && !m.warm.is_empty())
-                    || (m.cfg.warm_clock.is_none() && m.warm.len() >= m.cfg.warm_rows_or_default())
+                    || (m.cfg.warm_clock.is_none()
+                        && if m.cfg.warms_by_condition() {
+                            !m.warm.is_empty() && m.warm_settled()
+                        } else {
+                            m.warm.len() >= m.cfg.warm_rows_or_default()
+                        })
                     || m.place.is_some() != m.cfg.warm_clock.is_some()
                 {
                     return Err(crate::model::damaged(
@@ -5451,8 +5519,9 @@ mod tests {
         }
     }
 
-    /// The warm-up: the first `warm_rows` learned rows (default `d + 2`)
-    /// report nothing; their sample mean and covariance -- the diagonal
+    /// The warm-up: the first learned rows, held until the scale is set to a
+    /// relative standard error of 1/2 (nine rows of equal weight), report
+    /// nothing; their sample mean and covariance -- the diagonal
     /// under `diag` -- are the prior, held to the definition; and they are
     /// then read as rows of a model given that prior from the start: every
     /// row after them reports what that model reports, to the bit. A state
@@ -5463,7 +5532,8 @@ mod tests {
         for emission in [BocpdEmission::Gaussian, BocpdEmission::Diag] {
             let d = 3;
             let c = from_the_data(d, emission);
-            assert_eq!(c.warm_rows_or_default(), 5);
+            assert!(c.warms_by_condition());
+            let held = 9;
             let mut n = Normals::new(41);
             let rows: Vec<Vec<f64>> = (0..60)
                 .map(|t| {
@@ -5484,26 +5554,30 @@ mod tests {
                     assert_eq!(back, m, "{emission:?}: inside the warm-up");
                 }
                 let p = m.step(x, &[], 1.0, 1.0).pred;
-                assert_eq!(p.iter().all(|v| v.is_nan()), t < 5, "{emission:?}, row {t}");
+                assert_eq!(
+                    p.iter().all(|v| v.is_nan()),
+                    t < held,
+                    "{emission:?}, row {t}"
+                );
                 outs.push(p);
             }
             // The definition: the sample mean and the unbiased covariance of
-            // the five rows.
+            // the held rows.
             let (mean, scale) = m.prior().expect("set");
-            let first = &rows[..5];
+            let first = &rows[..held];
             for i in 0..d {
-                let want = first.iter().map(|x| x[i]).sum::<f64>() / 5.0;
+                let want = first.iter().map(|x| x[i]).sum::<f64>() / (held as f64);
                 // Tolerances (task 252 (b)): the definition computed another
                 // way (two-pass sums, where the model steps a weighted
                 // Welford update), on rows drawn through libm.
                 assert!((mean[i] - want).abs() <= 1e-14 * want.abs().max(1.0));
                 for j in 0..d {
-                    let mj = first.iter().map(|x| x[j]).sum::<f64>() / 5.0;
+                    let mj = first.iter().map(|x| x[j]).sum::<f64>() / (held as f64);
                     let cov = first
                         .iter()
                         .map(|x| (x[i] - want) * (x[j] - mj))
                         .sum::<f64>()
-                        / 4.0;
+                        / (held - 1) as f64;
                     let want = if emission == BocpdEmission::Gaussian || i == j {
                         cov
                     } else {
@@ -5526,12 +5600,53 @@ mod tests {
             .unwrap();
             for (t, x) in rows.iter().enumerate() {
                 let p = given.step(x, &[], 1.0, 1.0).pred;
-                if t >= 5 {
+                if t >= held {
                     let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
                     assert_eq!(bits(&p), bits(&outs[t]), "{emission:?}, row {t}");
                 }
             }
         }
+    }
+
+    /// PLAN 584 M16-6: the warm-up waits on its condition, `n_kish ≥ 9`,
+    /// read from the held rows' weights, both sides of it; and under
+    /// `gaussian` on more rows than features plus one besides. Rows of weight
+    /// 4 then 1: Kish's size of `4, 1 × (r − 1)` is `(r + 3)² / (r + 15)`,
+    /// 8.33 at 12 rows and 9.14 at 13; `d = 9` full needs 11 rows at equal
+    /// weights though 9 meet the scale's condition.
+    #[test]
+    fn the_warm_up_waits_for_the_scales_precision_by_kishs_size() {
+        let held_at = |c: BocpdCfg, weights: &dyn Fn(usize) -> f64| {
+            let d = c.n_features;
+            let mut g = Normals::new(5);
+            let mut m = Bocpd::new(c).unwrap();
+            for t in 0..40 {
+                let x: Vec<f64> = (0..d).map(|_| g.normal()).collect();
+                m.step(&x, &[], 1.0, weights(t));
+                if !m.warming() {
+                    return t + 1;
+                }
+            }
+            panic!("never started");
+        };
+        let diag = from_the_data(2, BocpdEmission::Diag);
+        assert_eq!(held_at(diag.clone(), &|_| 1.0), 9);
+        let w = |t: usize| if t == 0 { 4.0 } else { 1.0 };
+        let kish = |r: f64| (r + 3.0) * (r + 3.0) / (r + 15.0);
+        assert!(kish(12.0) < 9.0 && kish(13.0) >= 9.0);
+        assert_eq!(held_at(diag, &w), 13);
+        assert_eq!(
+            held_at(from_the_data(9, BocpdEmission::Gaussian), &|_| 1.0),
+            11
+        );
+        assert_eq!(held_at(from_the_data(9, BocpdEmission::Diag), &|_| 1.0), 9);
+        // A scale given: the rows set only the mean, `d + 2` of them.
+        let mean_only = BocpdCfg {
+            prior_scale: Some(vec![1.0]),
+            ..from_the_data(2, BocpdEmission::Diag)
+        };
+        assert!(!mean_only.warms_by_condition());
+        assert_eq!(held_at(mean_only, &|_| 1.0), 4);
     }
 
     /// The prior's weights are the rows' own against their largest, so a

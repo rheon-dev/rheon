@@ -231,12 +231,19 @@ def bocpd(
         a ``warm_span``'s rows where it is set.
     ``warm_rows``
         The learned rows held to set the prior from, where ``mean_prior`` or
-        ``covariance_prior`` is left out. Default ``2`` when ``obs_var`` is
-        set (per-feature normal-normal with known observation variance,
-        independent of ``d``), and ``d + 2`` otherwise, one more than
-        ``d + 1``, the smallest count whose covariance is positive definite in
-        general. :func:`hmm` and :func:`kmeans` name theirs the same way. At
-        least 2, and refused beside both priors, which leave nothing to set.
+        ``covariance_prior`` is left out. By default, where the rows set
+        the covariance, they are held until its scale is known to a relative
+        standard error of 1/2: a variance of ``n`` rows has ``sqrt(2 / (n -
+        1))``, so Kish's effective size of the held rows' weights reaches 9
+        (nine rows of equal weight), and under ``"full"`` more rows than
+        ``d + 1`` besides, so it can be positive definite. That is a
+        condition of the estimate, not a count of rows: on uneven weights it
+        waits longer. Where they set only the mean, ``d + 2`` (``2`` when
+        ``obs_var`` is set). Held rows that would pass the state's cap
+        (``max_state_bytes``, else 256 MiB) before the condition set the
+        prior from what is held. :func:`hmm` and :func:`kmeans` name theirs
+        the same way. At least 2, and refused beside both priors, which
+        leave nothing to set.
         Where the first rows are not representative and rows are to spare,
         pass a ``warm_rows`` of tens, all from one regime (*The prior* in
         Notes).
@@ -415,7 +422,7 @@ def bocpd(
     after a reset. With ``mean_prior`` and ``covariance_prior`` both
     given, the default ``min_weight`` withholds such a row, and with
     ``min_weight=0`` it reports a ``p_change`` of 1 there. Unless both are
-    given, the first ``warm_rows`` rows report null.
+    given, the rows the warm-up holds report null.
 
     ``run_mode`` dates a break more reliably than ``p_change`` flags one. A
     break the posterior accepts a row or two late shows as a fall in
@@ -488,7 +495,7 @@ def bocpd(
     row is surprising under a predictive that wide. Too narrow or
     off-center, and every run that begins on a row has no density for it.
     With ``mean_prior`` or ``covariance_prior`` left out, the first
-    ``warm_rows`` learned rows report null and are held. Their weighted mean
+    learned rows (``warm_rows``) report null and are held. Their weighted mean
     and covariance (``numpy.cov``'s with ``aweights``, the sample covariance
     at equal weights) set what was left out, and then they are read, in
     order, as rows of a model that had that prior from the start. At the
@@ -504,10 +511,13 @@ def bocpd(
     example (``a = 1``, ``b = 1e-4``, ``hazard_rows = 250``: in this model's
     terms ``degrees_of_freedom_prior=2.0`` and ``covariance_prior=[2e-4]``).
 
-    The prior is set once from the ``warm_rows`` rows and kept for the
-    stream's life, so at ``d + 2`` rows its scale rests on ``d + 1``
-    degrees of freedom. For one feature, a 3-row variance lies between 0.05
-    and 3 times the truth nine times in ten. A warm-up that straddles a
+    The prior is set once from the held rows and kept for the stream's
+    life, so its scale decides what counts as a break: for one feature, a
+    3-row variance lies between 0.05 and 3 times the truth nine times in
+    ten, and on a quiet stream that moved the live runs by a factor of
+    hundreds. The default holds the rows until the scale's relative
+    standard error is 1/2, where a variance lies between 0.34 and 1.94
+    times the truth nine times in ten. A warm-up that straddles a
     regime change sets a wide prior: a variance of 37 across a 10-sigma
     step, against 0.53 from rows inside one regime.
 
