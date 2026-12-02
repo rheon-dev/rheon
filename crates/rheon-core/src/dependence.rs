@@ -366,7 +366,14 @@ impl DependenceCfg {
             Some(e) => e.iter().map(|v| v.len() + 1).collect(),
             None => vec![self.target_bins; self.n_targets],
         };
-        MiTables::max_bytes_for(self.n_features, self.n_targets, &xb, &yb, self.windowed())
+        MiTables::max_bytes_for(
+            self.n_features,
+            self.n_targets,
+            &xb,
+            &yb,
+            self.windowed(),
+            self.windowed() && self.has_ranks() && !self.edges_all_fixed(),
+        )
     }
 
     fn fixed_rank_bytes(&self) -> u64 {
@@ -1620,6 +1627,13 @@ impl Dependence {
         if !self.cfg.windowed() || self.cfg.edges_all_fixed() || vr.len < 2 {
             return;
         }
+        // Learned again where a margin has drifted from its bins, by half a
+        // bin's share at an edge (`MiTables::drifted`), not on every
+        // refresh: each learning sorts the window a margin and rebuilds every
+        // table, which on every row cost more than the ranks (PLAN 584).
+        if !mt.drifted() {
+            return;
+        }
         let k = self.cfg.n_features;
         let nt = self.cfg.n_targets;
         let x_edges: Vec<Vec<f64>> = match &self.cfg.bin_edges {
@@ -1643,6 +1657,9 @@ impl Dependence {
                 .collect(),
         };
         if x_edges == mt.x_edges && y_edges == mt.y_edges {
+            if let Some(mt) = self.mi_tables.as_mut() {
+                mt.remember_shares();
+            }
             return;
         }
         let mut fresh = MiTables::new(x_edges, y_edges, true);
@@ -1658,6 +1675,7 @@ impl Dependence {
             fresh.bin_row(&x_row, &y_row, &mut xb, &mut yb);
             fresh.add_binned(&xb, &yb, vr.ws[r]);
         }
+        fresh.remember_shares();
         self.mi_tables = Some(fresh);
     }
 

@@ -323,6 +323,15 @@ pub(crate) struct MiTables {
     /// Undecayed scale under decay (`1.0` without decay).
     pub(crate) scale: f64,
     pub(crate) empty: bool,
+    /// Under a window whose bin edges are learned again from its values
+    /// ([`crate::Dependence`]'s `relearn_edges`): per pair, in pair order,
+    /// the share of its table's weight below each interior edge of its
+    /// feature and then of its target, as the edges were learned (NaN where
+    /// the pair held no weight); the drift they are learned again on is
+    /// read against these ([`Self::drifted`]). Empty otherwise, and before
+    /// the first learning.
+    #[serde(default)]
+    pub(crate) at_learn: Vec<f64>,
 }
 
 impl MiTables {
@@ -354,7 +363,93 @@ impl MiTables {
             counts,
             scale: 1.0,
             empty: true,
+            at_learn: Vec::new(),
         }
+    }
+
+    /// The length [`Self::at_learn`] has once set: per pair the feature's
+    /// interior edges and the target's.
+    fn at_learn_len(&self) -> usize {
+        let nt = self.n_targets();
+        let ex: usize = self.x_edges.iter().map(Vec::len).sum();
+        let ey: usize = self.y_edges.iter().map(Vec::len).sum();
+        ex * nt + ey * self.n_features()
+    }
+
+    /// Pair `(j, t)`'s margins' cumulative shares at their interior edges,
+    /// the feature's then the target's, each passed to `f` with the bins of
+    /// its margin; nothing where the pair holds no weight.
+    fn for_each_share(&self, j: usize, t: usize, mut f: impl FnMut(f64, usize)) -> bool {
+        let nt = self.n_targets();
+        let p = j * nt + t;
+        let cells = &self.weights[self.pair_off[p]..self.pair_off[p + 1]];
+        let (bx, by) = (self.n_x_bins(j), self.n_y_bins(t));
+        let total: f64 = cells.iter().sum();
+        if !(total > 0.0 && total.is_finite()) {
+            return false;
+        }
+        let mut c = 0.0;
+        for a in 0..bx - 1 {
+            c += cells[a * by..(a + 1) * by].iter().sum::<f64>();
+            f(c / total, bx);
+        }
+        let mut c = 0.0;
+        for b in 0..by - 1 {
+            c += (0..bx).map(|a| cells[a * by + b]).sum::<f64>();
+            f(c / total, by);
+        }
+        true
+    }
+
+    /// Each pair's margins' shares below their edges taken as the ones the
+    /// edges were learned at ([`Self::at_learn`]).
+    pub(crate) fn remember_shares(&mut self) {
+        let (k, nt) = (self.n_features(), self.n_targets());
+        let mut out = Vec::with_capacity(self.at_learn_len());
+        for j in 0..k {
+            for t in 0..nt {
+                let before = out.len();
+                if !self.for_each_share(j, t, |c, _| out.push(c)) {
+                    let n = self.x_edges[j].len() + self.y_edges[t].len();
+                    out.truncate(before);
+                    out.resize(before + n, f64::NAN);
+                }
+            }
+        }
+        self.at_learn = out;
+    }
+
+    /// Whether a margin has drifted from the bins its edges were learned
+    /// for: the share of some pair's weight below one of its edges has moved
+    /// by more than half a bin's share (`1/(2b)` of a margin of `b` bins)
+    /// from what it was as they were learned, so a quantile of the window
+    /// has left its bin by half a bin. True where nothing was learned yet,
+    /// and where a pair that held no weight then holds some now. A pair
+    /// that holds none now reads nothing either way.
+    pub(crate) fn drifted(&self) -> bool {
+        if self.at_learn.len() != self.at_learn_len() {
+            return true;
+        }
+        let (k, nt) = (self.n_features(), self.n_targets());
+        let mut i = 0;
+        for j in 0..k {
+            for t in 0..nt {
+                let n = self.x_edges[j].len() + self.y_edges[t].len();
+                let learned = &self.at_learn[i..i + n];
+                let mut moved = false;
+                let mut at = 0;
+                self.for_each_share(j, t, |c, b| {
+                    // NaN learned (the pair was empty) reads as moved.
+                    moved |= !((c - learned[at]).abs() <= 0.5 / b as f64);
+                    at += 1;
+                });
+                if moved {
+                    return true;
+                }
+                i += n;
+            }
+        }
+        false
     }
 
     #[inline]
@@ -384,7 +479,8 @@ impl MiTables {
             + self.counts.len() * std::mem::size_of::<u32>()
             + edge_floats * std::mem::size_of::<f64>()
             + (self.x_edges.len() + self.y_edges.len()) * std::mem::size_of::<Vec<f64>>()
-            + self.pair_off.len() * std::mem::size_of::<usize>()) as u64
+            + self.pair_off.len() * std::mem::size_of::<usize>()
+            + self.at_learn.len() * std::mem::size_of::<f64>()) as u64
     }
 
     pub(crate) fn max_bytes_for(
@@ -393,6 +489,7 @@ impl MiTables {
         x_bins: &[usize],
         y_bins: &[usize],
         windowed: bool,
+        relearns: bool,
     ) -> u64 {
         let mut total_cells: u64 = 0;
         let mut edge_floats: u64 = 0;
@@ -406,9 +503,22 @@ impl MiTables {
             edge_floats = edge_floats.saturating_add(by.saturating_sub(1) as u64);
         }
         let cell_bytes = if windowed { 12u64 } else { 8u64 };
+        // Where the edges are learned again from a window's values, the
+        // shares they were learned at: each pair's feature edges and target
+        // edges.
+        let at_learn = if relearns {
+            let ex: u64 = x_bins.iter().map(|&b| b.saturating_sub(1) as u64).sum();
+            let ey: u64 = y_bins.iter().map(|&b| b.saturating_sub(1) as u64).sum();
+            ex.saturating_mul(y_bins.len() as u64)
+                .saturating_add(ey.saturating_mul(x_bins.len() as u64))
+                .saturating_mul(8)
+        } else {
+            0
+        };
         total_cells
             .saturating_mul(cell_bytes)
             .saturating_add(edge_floats.saturating_mul(8))
+            .saturating_add(at_learn)
             .saturating_add(
                 ((k + n_targets) as u64).saturating_mul(std::mem::size_of::<Vec<f64>>() as u64),
             )
@@ -472,6 +582,18 @@ impl MiTables {
             return false;
         }
         if !decays && self.scale != 1.0 {
+            return false;
+        }
+        // The learned shares: none, or a share or NaN at every edge of every
+        // pair, and only under a window.
+        if !self.at_learn.is_empty()
+            && (!windowed
+                || self.at_learn.len() != self.at_learn_len()
+                || !self
+                    .at_learn
+                    .iter()
+                    .all(|v| v.is_nan() || (0.0..=1.0).contains(v)))
+        {
             return false;
         }
         true
