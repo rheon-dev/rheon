@@ -1685,17 +1685,17 @@ impl OnlineModel for Hawkes {
     /// decay of each of the `D'` nodes not struck from the system), over
     /// `n_i = (Σ w m)² / Σ w m²`, read from the node's `b_i[0]` and `Q_ii`
     /// as the state stands (see [`Self::events_kish`]). Infinite for a node
-    /// with no event in the observation; NaN where a node's events are all
-    /// at the read's clock, where the fit is not identified and the model's
-    /// own reason stands.
+    /// with no event in the observation.
     fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         let n = self.cfg.n_targets;
-        let Some(absent) = self.excitation(0.0) else {
-            out.resize(n, f64::NAN);
-            return true;
+        // The nodes with an event in the observation: whether their own
+        // events identify the fit at the next read is the model's to say
+        // (it reads ahead of the state, past an event at the state's clock).
+        let present = match self.window.as_ref() {
+            Some(w) => w.held.iter().filter(|&&h| h > 0).count(),
+            None => self.fired.iter().filter(|&&f| f != FIRED_NEVER).count(),
         };
-        let present = n - absent.iter().filter(|&&a| a).count();
         let p = (1 + present * self.cfg.kernel_decays.len()) as f64;
         let stride = 1 + n * self.cfg.kernel_decays.len();
         out.extend((0..n).map(|i| {

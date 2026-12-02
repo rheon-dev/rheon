@@ -1158,6 +1158,15 @@ def corrchange(
          - 0.150
          - 0.156
 
+    A history that fails its own constancy test is now started again, so a
+    cycle's baseline is one the monitor's test accepts: at the critical value
+    below, the share of cycles flagged with nothing changed is 0.046 /
+    0.045 / 0.046 / 0.042 for the Gaussian ``rho`` 0 row and 0.061 / 0.062
+    / 0.054 / 0.049 for the multivariate t row of ``rho`` 0, at the cost of
+    about one history in twenty at the level (power at ``m = 250`` from
+    0.86 to 0.82 for a jump from 0.5 to 0.7, from 1.00 to 0.95 for 0.5 to
+    -0.5).
+
     The table was measured with the history's scale ``D`` read as known.
     It is an estimate: the critical value now carries its degrees of
     freedom, ``nu = 2m / ((kurt(xi) - 1) + 4 Σ_{l>=1} w_l²)`` from the

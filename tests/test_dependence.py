@@ -862,9 +862,10 @@ def test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn(closed, r
     x = rng.standard_normal(n)
     y = np.sin(2 * x) + 0.3 * rng.standard_normal(n)
     span = 10.0
-    # Two rows exactly the window apart, so `closed` decides one of them.
-    t[90] = t[80] + span
-    t[91:] = t[90] + np.cumsum(gaps[91:])
+    # Two rows exactly the window apart, so `closed` decides one of them:
+    # the first row past `t[80] + span` moved back onto it.
+    j = int(np.searchsorted(t, t[80] + span, side="right"))
+    t[j] = t[80] + span
     edges = [-1.0, -0.3, 0.3, 1.0]
     measures = ["mi", "mi_mm"] + (["kendall", "spearman", "xi"] if ranks else [])
     spec = rp.spec.dependence(

@@ -999,6 +999,10 @@ def test_the_bounded_level_is_g_inverse_of_the_mean_of_u():
     q, w, mean, wm = 1.0, 0.0, np.nan, 0.0
     checked = 0
     for i in range(len(u)):
+        # `rho` is read before the row: the mean of the rows before it.
+        if np.isfinite(mean) and i % 50 == 0:
+            assert _g(rho[i], 5) == pytest.approx(mean, abs=1e-9), f"row {i}"
+            checked += 1
         warm = 5.0 * q < 1.0 - 4.0 * np.finfo(float).eps
         if warm and np.isfinite(u[i]):
             wm = lam * wm + 1.0
@@ -1009,9 +1013,6 @@ def test_the_bounded_level_is_g_inverse_of_the_mean_of_u():
         a, b = lam * w / w_new, 1.0 / w_new
         q = a * a * q + b * b
         w = w_new
-        if np.isfinite(mean) and i % 50 == 0:
-            assert _g(rho[i], 5) == pytest.approx(mean, abs=1e-9), f"row {i}"
-            checked += 1
     assert checked > 5
 
 

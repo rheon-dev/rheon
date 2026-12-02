@@ -1287,7 +1287,17 @@ impl Dependence {
         let nm = self.cfg.measures.len();
         let mut pred = Vec::new();
         let (mut ms, mut rs) = take_scratch();
-        self.read_into_with_scratch(None, true, &mut pred, &mut ms, &mut rs);
+        // Fresh as the ranks are: MI at the window's edges learned now, not
+        // at the last refresh's (PLAN 584 M14-9).
+        let fresh = (self.val_ring.is_some() && self.mi_tables.is_some()).then(|| {
+            let mut m = self.clone();
+            m.relearn_edges();
+            m
+        });
+        fresh
+            .as_ref()
+            .unwrap_or(self)
+            .read_into_with_scratch(None, true, &mut pred, &mut ms, &mut rs);
         put_scratch((ms, rs));
 
         let mi_idx = self

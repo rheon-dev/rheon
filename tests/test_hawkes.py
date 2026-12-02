@@ -347,11 +347,17 @@ def test_two_nodes_on_the_same_rows_report_nothing():
     df = pl.DataFrame({"t": t, "n0": np.ones(n), "n1": np.ones(n)})
     out = rp.ModelBank([_spec()]).fit_predict(df).unnest("h")
     assert out["intensity_n0"].is_null().all()
-    assert (out["withheld_reason"] == "not_identified").all()
+    # Held by the noise gate while a node's events are no more than its five
+    # parameters, and then by the fit, which they do not identify.
+    reasons = out["withheld_reason"].to_list()
+    assert set(reasons[:8]) <= {"above_max_error_inflation", "not_identified"}
+    assert all(r == "not_identified" for r in reasons[8:]), reasons[:12]
     apart = df.with_columns(pl.Series("n1", (np.arange(n) % 2).astype(float)))
     out = rp.ModelBank([_spec()]).fit_predict(apart).unnest("h")
     assert out["intensity_n0"].drop_nulls().len() > 250
-    assert out.filter(pl.col("intensity_n0").is_not_null())["withheld_reason"].is_null().all()
+    # Past the noise gate's first rows, nothing is withheld.
+    late = out.slice(20)
+    assert late.filter(pl.col("intensity_n0").is_not_null())["withheld_reason"].is_null().all()
 
 
 def test_a_window_without_a_nodes_events_strikes_it():
@@ -370,7 +376,10 @@ def test_a_window_without_a_nodes_events_strikes_it():
     n1 = np.where(~quiet & (rng.uniform(size=n) < 0.5), 0.2 + 2.3 * rng.uniform(size=n), 0.0)
     df = pl.DataFrame({"t": t, "n0": n0, "n1": n1})
     w = 3
-    out = rp.ModelBank([_spec(half_life=INF, window_events=w)]).fit_predict(df).unnest("h")
+    # The noise gate off: three events cannot carry a node's three
+    # parameters, and this test is of the strike.
+    spec = _spec(half_life=INF, window_events=w, max_error_inflation=INF)
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("h")
     marks = _marks(df, 2)
     events = np.flatnonzero(marks.sum(axis=1) > 0)
     silent = np.zeros(n, dtype=bool)
@@ -568,7 +577,9 @@ def test_a_zero_weight_row_counts_in_no_clock(kw):
     row that counted, the zero-weight row is in no window and none of
     ``weight_sum``. It is still predicted."""
     df = _grid(500, 21, weights=True)
-    s = _spec(**kw, weight="w", coef_every=0)
+    # The noise gate off: a window of a few events would hold it back, and
+    # this test is of the clock.
+    s = _spec(**kw, weight="w", coef_every=0, max_error_inflation=INF)
     full = rp.ModelBank([s]).fit_predict(df).unnest("h")
     kept = df.filter(pl.col("w") > 0)
     thin = rp.ModelBank([s]).fit_predict(kept).unnest("h")
@@ -627,6 +638,8 @@ def test_a_temporal_clock_takes_durations(quarter):
         "targets": ["n0", "n1"],
         "clock": "t",
         "half_life": INF,
+        # The noise gate off: a window of a few events would hold it back.
+        "max_error_inflation": INF,
         "weight": "w",
         "coef_every": 0,
     }

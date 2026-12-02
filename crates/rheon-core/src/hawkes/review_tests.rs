@@ -250,12 +250,7 @@ fn the_noise_gate_reads_each_nodes_parameters_over_its_events() {
         counts[1] += f64::from(u8::from(y1.is_some()));
         assert_eq!(m.events_kish(), counts.to_vec());
         assert!(m.error_inflation_into(&mut out));
-        // A node's first event, with no clock since: the fit is not
-        // identified, the model's own reason, which the gate leaves.
-        if before.iter().zip(counts).any(|(&b, c)| b == 0.0 && c > 0.0) {
-            assert!(out.iter().all(|v| v.is_nan()), "{out:?}");
-            continue;
-        }
+        let _ = before;
         let present = counts.iter().filter(|&&c| c > 0.0).count();
         let p = (1 + present) as f64;
         for (v, c) in out.iter().zip(counts) {

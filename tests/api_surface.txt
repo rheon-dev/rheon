@@ -126,6 +126,7 @@
     snapshot_every = None
     max_rows_between_snapshots = None
     window_budget = None
+    spacing = None
     common
   audit:
     name
@@ -230,6 +231,7 @@
     alpha = None
     beta = None
     blocks = None
+    level = 'ratio'
     common
   dependence:
     name
@@ -900,7 +902,7 @@
     derived.covariance_prior = "data"
     derived.degrees_of_freedom_prior = 3.0
     derived.mean_prior = "data"
-    derived.warm_rows = 4
+    derived.warm_rows = "scale_rel_se_0.5"
     model.emission = "diag"
     model.hazard = 250.0
     model.hazard_from_row = false
@@ -1311,7 +1313,7 @@
     stream.conformal_p_window_rows = 500
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
-    stream.max_error_inflation = "inf"
+    stream.max_error_inflation = 1.41421356237
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
     stream.specification_half_life = 50.0
@@ -4101,6 +4103,7 @@
   corrchange.norm: l1, linf
   corrchange.change_action: flag, reset
   deco.dynamics: ew, linear
+  deco.level: bounded, ratio
   audit.closed: both, right
   ew_class.closed: both, right
   ew_cov.closed: both, right
@@ -4318,14 +4321,14 @@
     kswin: alpha, max_state_bytes, restart, seed, stat_size, window_size
     page_hinkley: none
   [specs.model], by type:
-    ar: closed, lags, max_rows_between_snapshots, max_state_bytes, ridge, select, snapshot_every, window_budget, window_size
+    ar: closed, lags, max_rows_between_snapshots, max_state_bytes, ridge, select, snapshot_every, spacing, window_budget, window_size
     audit: closed, distinct_cap, distinct_precision, distinct_window_rows, distinct_window_size, max_state_bytes, pairs
     bandit: alpha, arms, epsilon, max_state_bytes, policy, ridge, seed
     bocpd: covariance_prior, covariance_type, degrees_of_freedom_prior, hazard, hazard_col, hazard_k, hazard_kind, hazard_p, hazard_rows, max_run, max_state_bytes, mean_precision_prior, mean_prior, obs_var, prune_below, robust_beta, warm_rows, warm_span
     corrchange: alpha, alpha_adjust, bandwidth, boundary_gamma, change_action, crit, emit_n_flagged, kind, max_state_bytes, monitor_rows, monitor_span, n_perm, norm, perm_block, permute_every, permute_every_rows, scalar, seed, window_rows, window_size
     dcc: alpha, asymmetric, beta, dist, gamma, margin_warm_rows, margin_warm_span, margins, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
     ddsketch: closed, max_state_bytes, quantiles, relative_accuracy, window_rows, window_size
-    deco: alpha, beta, blocks, dynamics
+    deco: alpha, beta, blocks, dynamics, level
     dependence: bin_edges, bin_rule, bin_warm_rows, bin_warm_span, bins, closed, max_state_bytes, measures, rank_every, rank_every_rows, target_bin_edges, target_bins, window_rows, window_size
     dist_fit: es_levels, family, floc, quantiles
     ew_class: classes, closed, covariance_type, max_rows_between_snapshots, precision_prior, priors, reg_param, shrinkage, shrinkage_target, snapshot_every, var_smoothing, window_budget, window_size
