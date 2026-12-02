@@ -52,6 +52,26 @@ model that only the new build has is listed as an addition and passes.
   `refresh_time(max_total_bytes=)` bounds its groups the same way (P4b-7).
   `bars` holds a loaded state to the caller's caps (P4b-15). Moves: nothing at
   the defaults.
+- **A group's `max_state_bytes` is the group's in all** (PLAN 584 X3-2):
+  where a spec gives it, its robust SE, feature KS (now every instance's),
+  ARCH LM and White are summed against it, and what they leave is shared by
+  the model instances (one a half-life), the conformal p and calibration
+  clock rings and the held rows; a grid of eight held eight caps. No cap
+  given keeps each part's default. `hmm`'s states are held to their bytes,
+  `ewm_moments`' cap to the 64 MiB ceiling, a restored `micro` to
+  `max_clusters`, and nine kinds' byte checks saturate instead of wrapping
+  (X3-3, X3-4). Moves: specs that give `max_state_bytes` beside a grid or a
+  second part refuse at the share.
+- **Totals and closes for the stream operators** (PLAN 584 P2-9, P6-10,
+  P4b-15): `merge` and `with_windows` take `max_total_bytes` (1 GiB, said;
+  refused where set; `with_windows` refuses the chunk whole);
+  `refresh_time` takes `group_close="monotone"`; `lf.rheon.fit_predict`,
+  `df.rheon.fit_predict` and `rp.fit_predict` take `max_total_bytes`. The
+  step-back notice says the state's total of skipped rows, a monotone
+  close's closed groups kept. `window_budget` and `refit_budget` are
+  settings of the run, left out of a load's comparison. The state-cap
+  pre-pass replays a session-closing spec span by span. Moves: the skip
+  notice's text.
 
 - **`kalman`'s noise estimate is the model's noise, and a weight is a
   precision at the stream's own scale** (PLAN 584 M1-2, M1-4): `σ²` is the
