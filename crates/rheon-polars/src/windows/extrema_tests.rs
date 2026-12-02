@@ -532,7 +532,7 @@ fn a_queue_is_measured_with_the_row_before_the_row_is_taken() {
                 assert_eq!(rmp_serde::to_vec_named(&core).unwrap(), before, "row {i}");
                 refused += 1;
             }
-            Ok(()) => assert!(i < 4 || i >= 6, "row {i} taken"),
+            Ok(()) => assert!(!(4..6).contains(&i), "row {i} taken"),
             other => panic!("{other:?}"),
         }
     }
