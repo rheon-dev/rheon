@@ -3650,16 +3650,16 @@ fn a_targets_kish_size_holds_at_weights_too_small_to_square() {
         for i in 0..40 {
             let lam = if i == 20 { gap } else { 0.9 };
             let w = scale * (1.0 + f64::from(i % 4));
-            for t in 0..2 {
+            for (t, wt) in w_t.iter_mut().enumerate() {
                 // Target 1 is absent on the rows past 10 and before 30.
                 if t == 1 && (10..30).contains(&i) {
                     tm.age(t, lam);
-                    w_t[t] *= lam;
+                    *wt *= lam;
                 } else {
-                    let total = lam * w_t[t] + w;
+                    let total = lam * *wt + w;
                     let b = w / total;
                     tm.learn(t, f64::from(i % 7), 1.0 - b, b, lam, w);
-                    w_t[t] = total;
+                    *wt = total;
                 }
             }
             sizes.push(

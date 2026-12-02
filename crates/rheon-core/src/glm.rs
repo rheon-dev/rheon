@@ -897,7 +897,9 @@ fn intercept_hold(ridge: f64, g00: f64) -> f64 {
 /// alone. The logit's clip leaves a probability `1e-13` from its bound and
 /// withholds nothing.
 fn predicted_mean(fam: &Family, eta: f64) -> Option<f64> {
-    if fam.link == GlmLink::Log && !(eta.abs() < crate::family::ETA_CLIP) {
+    if fam.link == GlmLink::Log
+        && eta.abs().partial_cmp(&crate::family::ETA_CLIP) != Some(std::cmp::Ordering::Less)
+    {
         return None;
     }
     fam.mean(eta).map(|(_, mu)| mu)
@@ -1312,18 +1314,16 @@ impl Glm {
 
     /// Target `j`'s fit re-solved at the row's penalty before the row is
     /// scored (the module docs, *The penalty*): where the row's features
-    /// moved the mean squares from `P` to `P'`, `(λG + P' + H) β' = (λG + P
-    /// + H) β`, that is `β' = β − (λG + P' + H)⁻¹ (P' − P) β`, `G` already
+    /// moved the mean squares from `P` to `P'`, `(λG + P' + H) β' = (λG +
+    /// P + H) β`, that is `β' = β − (λG + P' + H)⁻¹ (P' − P) β`, `G` already
     /// decayed and `H` the intercept held toward where it stands by
-    /// [`intercept_hold`]: `R` where no row informs it, fading as they do. So a penalty that has grown pulls its share
-    /// toward 0, as the objective at `P'` asks, before the row is scored: a
-    /// slope fitted while its feature had shown only small values is not
-    /// carried, at the size that small penalty allowed, onto the first row
-    /// where the feature is of its usual size. The intercept moves to keep
-    /// the level as far as the rows' own information on it (`λG₀₀` beside
-    /// `R`) says, so a history decayed to nothing does not decide it. A
-    /// solve that fails is counted and moves nothing. `true` where the fit
-    /// moved.
+    /// [`intercept_hold`]: `R` where no row informs it, fading as they do.
+    /// So a penalty that has grown pulls its share toward 0, as the
+    /// objective at `P'` asks, before the row is scored: a slope fitted
+    /// while its feature had shown only small values is not carried, at the
+    /// size that small penalty allowed, onto the first row where the
+    /// feature is of its usual size. A solve that fails is counted and moves
+    /// nothing; `true` where the fit moved.
     fn rescale(&mut self, j: usize) -> bool {
         let k = self.cfg.k_total();
         let Self {

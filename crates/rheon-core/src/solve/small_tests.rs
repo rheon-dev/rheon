@@ -896,7 +896,7 @@ fn the_unfused_column_loop_is_its_arithmetic_at_every_order() {
             for i in j..n {
                 let mut acc = l[(i, j)];
                 for c in 0..j {
-                    acc = (-l[(j, c)]) * l[(i, c)] + acc;
+                    acc += (-l[(j, c)]) * l[(i, c)];
                 }
                 l[(i, j)] = acc;
             }

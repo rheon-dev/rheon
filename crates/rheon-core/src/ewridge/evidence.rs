@@ -242,6 +242,7 @@ struct MacKayResult {
 
 /// Run MacKay's fixed-point evidence maximization in the eigenbasis for one
 /// target. Returns `(alpha, lambda, coef, gamma)` where `coef = V c`.
+#[allow(clippy::too_many_arguments)]
 fn mackay_fixed_point(
     e: &[f64],
     v: &Mat<f64>,

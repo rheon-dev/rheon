@@ -187,9 +187,9 @@ fn glm_1_the_trapezoid_rule_holds_on_non_quadratic_deviances() {
 /// recursion's identity is `h_t = λ h_{t−1} + (1 − λ) P_{t−1} β_{t−1} +
 /// H (β_{t−1} − β') + w W z x̃`, `h_t = (G_t + P_t) β_t` (`P_t` the penalty's diagonal at row
 /// `t`, which moves with the features' mean squares, the row scored at the
-/// fit re-solved at `P_t`, `(λ G_{t−1} + P_t + H) β' = (λ G_{t−1} + P_{t−1}
-/// + H) β_{t−1}`, `H` the intercept held by `R²/(R + λG₀₀)`, which adds `H (β_{t−1} −
-/// β')`; review 584): proximal terms pulling to the past fits, which
+/// fit re-solved at `P_t`, `(λ G_{t−1} + P_t + H) β' = (λ G_{t−1} +
+/// P_{t−1} + H) β_{t−1}`, `H` the intercept held by `R²/(R + λG₀₀)`, which
+/// adds `H (β_{t−1} − β')`; review 584): proximal terms pulling to the past fits, which
 /// vanish as the fit stops moving, while a move of the penalty itself
 /// pulls toward 0 as the objective at `P_t` does. The identity, row by row, to 1e-10 of
 /// its terms' size; the documented one misses by far more. It is the

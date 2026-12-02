@@ -602,9 +602,9 @@ fn solve_with_fixed_columns(
             return None;
         }
     }
-    for i in 0..k {
+    for (i, o) in out.iter_mut().enumerate().take(k) {
         if !usable(i) {
-            out[i] = fixed(i);
+            *o = fixed(i);
         }
     }
     if keep.is_empty() {

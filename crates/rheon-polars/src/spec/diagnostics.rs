@@ -1112,6 +1112,24 @@ pub(crate) fn window_half_life(w: f64, model: Decay, clocked: bool) -> f64 {
     ln2 / rate
 }
 
+/// Why a spelling of the HC taxonomy that `robust_se_types` does not offer
+/// is not offered (review 584, M10-4, M10-5), `None` for any other word.
+fn retired_robust_se_type(w: &str) -> Option<&'static str> {
+    match w {
+        "hc3" => Some(
+            "the out-of-sample residual is the in-sample one over 1 - h, so HC3's sandwich is \
+             se_coef_hc0, which \"hc0\" names",
+        ),
+        "hc1" => Some(
+            "it scales the in-sample meat by n / (n - p), and under decay the in-sample meat reads \
+             low by about 3p / n_kish (0.83 of the coefficients' variance at a half-life of 20 \
+             rows): \"hc2\" divides each residual by the fit's own error inflation, which is \
+             unbiased",
+        ),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1274,23 +1292,5 @@ mod tests {
         assert_eq!(robust("").robust_se_lags_or_default(), 0);
         let s = robust(r#", "embargo": 2.5, "clock": "t", "gap_cap": 10"#);
         assert_eq!(s.robust_se_lags_or_default(), 0);
-    }
-}
-
-/// Why a spelling of the HC taxonomy that `robust_se_types` does not offer
-/// is not offered (review 584, M10-4, M10-5), `None` for any other word.
-fn retired_robust_se_type(w: &str) -> Option<&'static str> {
-    match w {
-        "hc3" => Some(
-            "the out-of-sample residual is the in-sample one over 1 - h, so HC3's sandwich is \
-             se_coef_hc0, which \"hc0\" names",
-        ),
-        "hc1" => Some(
-            "it scales the in-sample meat by n / (n - p), and under decay the in-sample meat reads \
-             low by about 3p / n_kish (0.83 of the coefficients' variance at a half-life of 20 \
-             rows): \"hc2\" divides each residual by the fit's own error inflation, which is \
-             unbiased",
-        ),
-        _ => None,
     }
 }
