@@ -106,7 +106,6 @@ pub fn hawkes_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::H
         window_events,
         window_size,
         closed,
-        max_state_bytes: _,
         ..
     } = &spec.model
     else {

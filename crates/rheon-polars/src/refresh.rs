@@ -512,7 +512,7 @@ impl RefreshTime {
     /// A cap not above 0, or the groups already past it.
     pub fn with_max_total_bytes(mut self, cap: Option<f64>) -> Result<Self, String> {
         if let Some(c) = cap
-            && !(c > 0.0)
+            && (c.is_nan() || c <= 0.0)
         {
             return Err(format!(
                 "{WHO}: max_total_bytes must be a number of bytes above 0, or inf for no bound, \
@@ -1318,7 +1318,7 @@ impl RefreshTime {
             if !self.states.contains_key(&*key) {
                 let bytes = self.group_bytes(key.as_str().map_or(0, str::len));
                 self.total
-                    .admit(bytes, self.states.len() + 1, &key, self.rows_fed + row)?;
+                    .admit(bytes, self.states.len() + 1, key, self.rows_fed + row)?;
                 let init: Vec<GridState> = (0..n_states)
                     .map(|_| GridState::new(if self.pairs.is_empty() { m } else { 2 }, self.age))
                     .collect();

@@ -84,7 +84,7 @@ impl Bank {
     /// A cap that is not a number above 0.
     pub fn set_max_total_bytes(&mut self, cap: Option<f64>) -> Result<(), String> {
         if let Some(c) = cap
-            && !(c > 0.0)
+            && (c.is_nan() || c <= 0.0)
         {
             return Err(format!(
                 "bank: max_total_bytes must be a number of bytes above 0, or inf for no bound, \

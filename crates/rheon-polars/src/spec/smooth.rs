@@ -129,13 +129,7 @@ impl Spec {
     /// form, and the ring's bytes within `max_state_bytes`.
     pub(super) fn check_smoother(&self) -> Result<(), String> {
         let name = &self.name;
-        if let ModelKind::Hmm {
-            k,
-            smooth_lag,
-            max_state_bytes: _,
-            ..
-        } = &self.model
-        {
+        if let ModelKind::Hmm { k, smooth_lag, .. } = &self.model {
             let Some(lag) = smooth_lag.filter(|&l| l > 0) else {
                 return Ok(());
             };
