@@ -1547,10 +1547,13 @@ model that only the new build has is listed as an addition and passes.
   while the buffer fills its rows are held to a step of 1 in their own
   linear predictor, and `max_step` is the alternative with no buffer, at
   1.5 to 2 times the refit's gap without decay. A row weight counts its row
-  (statsmodels' `freq_weights`). Against statsmodels' `GLM` and glum over
-  50 seeds at 20 coefficients the largest gap was 0.47, 0.33 and 0.61
-  standard errors at 10,000 rows (Poisson, Gamma, Tweedie at `p = 1.5`) and
-  0.20, 0.16 and 0.31 at 100,000. A target outside the family's range is
+  (statsmodels' `freq_weights`). A Poisson or binomial row is scored
+  against `y − ½μ''(η)v`, `v` the fit's variance at the row (a
+  second-order term, no new solve), which removes the frozen weights'
+  `k ln(n/n₀)/(2μ̄n)` drift from the batch fit. Against statsmodels' `GLM`
+  and glum over 5 seeds at 20 coefficients the largest gap was 0.10, 0.15
+  and 0.11 standard errors at 10,000 rows (Poisson, Gamma, Tweedie at
+  `p = 1.5`) and 0.023, 0.057 and 0.058 at 100,000. A target outside the family's range is
   refused, naming the row. Decay only, no window: an exact window needs
   each row in it. The family objects (variance, link, unit deviance,
   working weight and response) are written once in `rheon-core`'s

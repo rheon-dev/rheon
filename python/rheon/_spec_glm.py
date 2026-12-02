@@ -316,18 +316,32 @@ def glm(
     **What the fit is.** Each row takes one Fisher-scoring step on the
     penalized likelihood of every row so far, each past row's curvature
     ``W`` frozen at the fit that scored it. Without decay that is the
-    penalized batch fit's IRLS, one row at a time: measured over 50 seeds
-    at 20 coefficients, the largest gap to statsmodels' ``GLM`` and to glum
-    on the same rows, ridge matched, was 0.47, 0.33 and 0.61 standard errors
-    at 10,000 rows (Poisson, Gamma of shape 2, Tweedie at ``p = 1.5`` and
-    dispersion 2) and 0.20, 0.16 and 0.31 at 100,000. The gap is a bias of
-    the frozen weights, which on that design shrank as ``1/n`` against the
-    standard error's ``1/√n`` and grew with the dispersion as its square
-    root; what sets it is the curvature of the rows before the refit
-    commits, which is why the default refit waits until the rows determine
-    the fit (a rare-event stream committed at its first 16 rows stayed 5 to
-    7 standard errors off for good). Its error against the true
-    coefficients equals the batch fit's to 0.01 standard errors on average.
+    penalized batch fit's IRLS, one row at a time: measured over 5 seeds at
+    20 coefficients, the largest gap to statsmodels' ``GLM`` and to glum on
+    the same rows, ridge matched, was 0.10, 0.15 and 0.11 standard errors at
+    10,000 rows (Poisson, Gamma of shape 2, Tweedie at ``p = 1.5`` and
+    dispersion 2) and 0.023, 0.057 and 0.058 at 100,000. Frozen weights
+    leave a bias: rows scored while the fit was high carry more weight, so
+    each row's expected score is off by ``½ μ''(η) v``, ``v`` the fit's
+    variance at the row, and summed over a stream the intercept drifts from
+    the batch fit by about ``k ln(n/n₀)/(2 μ̄ n)`` (``k`` coefficients, ``μ̄``
+    the mean, ``n₀`` the row the refit committed at). Under the Poisson and
+    the binomial, whose dispersion is 1, each row is scored against that
+    expected mean instead, ``y − ½ μ''(η) v`` (the second-order term of the
+    extended Kalman filter), ``v`` read from the solve the step already
+    makes and held to 1/16: at 20 coefficients the Poisson's worst gap fell
+    from 0.23 to 0.10 standard errors at 10,000 rows and from 0.13 to 0.023
+    at 100,000, and on a stream at 3 coefficients the intercept's mean
+    signed gap times ``n`` from 2.88 to about 0 at 8,000 rows. It buys
+    agreement with the batch fit and fitted totals that match the observed,
+    not a smaller error against the true coefficients, which equals the
+    batch fit's either way. The Gamma and the Tweedie take no such term
+    (their ``v`` needs the dispersion, which the fit does not keep), so a
+    Poisson and a Tweedie at a power just above 1 differ by it. What else
+    sets the gap is the curvature of the rows before the refit commits,
+    which is why the default refit waits until the rows determine the fit
+    (a rare-event stream committed at its first 16 rows stayed 5 to 7
+    standard errors off for good).
     Under decay ``G`` decays and the ridge does not: each step's penalty is
     in part one toward 0 that ages as the first row does, and in part a
     pull toward the fits before the row, which vanishes as the fit stops

@@ -399,8 +399,9 @@ def test_glm_tracks_the_batch_fit_without_the_frozen_weights_drift():
     stream's mean, ``n0`` the row its refit committed at): the intercept's
     mean signed gap to statsmodels' fit, times ``n``, was 1.84, 2.88 and 4.24
     at 2,000, 8,000 and 32,000 rows over 50 seeds, the seeds' spread 1.6 at
-    8,000. With the term it is about 0 (predicted -0.11 at 8,000 rows by a
-    numpy replica of the recursion; measured on this build in the print).
+    8,000. With the term it is about 0: predicted -0.11 at 8,000 rows by a
+    numpy replica of the recursion, measured 0.225 on these 20 seeds (their
+    spread 1.29, 2026-12-01, macOS arm64).
     Here 20 seeds at 8,000 rows, the mean held within MEAN_GAP_BOUND, three
     standard errors of a mean of 20 at that spread, which the drift's 2.88
     is far outside."""

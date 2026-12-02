@@ -2243,9 +2243,11 @@ times the rate at 10,000 rows of a rate of 0.1%). The score `w·W·(z̃ −
 binomial. `pred` is `μ`, made before the row is learned. Without decay
 this is the penalized batch fit's IRLS, the rows' weights `W` frozen at
 the fit that scored them, so it tracks statsmodels' `GLM` with
-`freq_weights` on the same rows. The bias the frozen weights leave is set
-by the rows before the refit commits, which is why the refit waits for
-the rows to determine the fit. A family's links are its canonical one and the
+`freq_weights` on the same rows. The frozen weights leave a drift from
+it of about `k·ln(n/n₀)/(2·μ̄·n)`, which the Poisson's and binomial's
+second-order term removes (Notes), and a bias set by the rows before the
+refit commits, which is why the refit waits for the rows to determine the
+fit. A family's links are its canonical one and the
 log: the Poisson's log, the Gamma's log and inverse, the binomial's logit,
 and the Tweedie's log and power `μ^(1 − p)`.
 
@@ -2406,12 +2408,23 @@ When `glm`'s fit is not the one you need:
 
 #### Notes
 
-**Measured against statsmodels and glum** over 50 seeds at 20
-coefficients, the ridge matched. The largest gap was 0.47, 0.33 and 0.61
+**Measured against statsmodels and glum** over 5 seeds at 20
+coefficients, the ridge matched. The largest gap was 0.10, 0.15 and 0.11
 standard errors at 10,000 rows (Poisson; Gamma of shape 2; Tweedie at
-`p = 1.5`, dispersion 2), and 0.20, 0.16 and 0.31 at 100,000. The fit's
-error against the true coefficients equals the batch fit's to 0.01
-standard errors on average.
+`p = 1.5`, dispersion 2), and 0.023, 0.057 and 0.058 at 100,000. The fit's
+error against the true coefficients equals the batch fit's.
+
+**The Poisson and the binomial take a second-order term.** Each row's
+weight is frozen at the fit that scored it, and rows scored while the fit
+was high carry more weight. So a row's expected score is off by
+`½·μ''(η)·v`, `v` the fit's variance at the row, and over a stream the
+intercept drifts from the batch fit by about `k·ln(n/n₀)/(2·μ̄·n)`: `k`
+coefficients, `μ̄` the mean, `n₀` the row the refit committed at. Under
+these two families, whose dispersion is 1, a row is scored against
+`y − ½·μ''(η)·v` instead, `v` read from the step's own solve and held to
+1/16. At 20 coefficients the Poisson's worst gap fell from 0.23 to 0.10
+standard errors at 10,000 rows. The Gamma and the Tweedie take no such
+term, since their `v` needs the dispersion.
 
 **The state is bounded by the spec.** A target keeps `k(k+1)/2 + k + 1`
 numbers, and until its refit runs a buffer of `refit_rows·(features + 2)`,

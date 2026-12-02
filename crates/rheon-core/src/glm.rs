@@ -94,7 +94,9 @@
 //!   decayed, and `G` rebuilt at that fit: `G = Σ v_i W_i(β*) x̃_i x̃_i'`,
 //!   `β = β*`. The buffer is then freed. Its largest gap to the batch fit
 //!   at 100,000 rows was 0.20, 0.16 and 0.31 standard errors (Poisson,
-//!   Gamma, Tweedie at `p = 1.5`, a refit of 210 rows).
+//!   Gamma, Tweedie at `p = 1.5`, a refit of 210 rows, before the
+//!   second-order term below; with it and the adaptive refit, 0.023, 0.057
+//!   and 0.058 over 5 seeds).
 //!   **The adaptive refit**, the default, needs no count: the buffer grows
 //!   by doubling from `max(2k, 16)` rows and at each doubling the rows are
 //!   fitted and checked, committing once the fit is determined by the data:
@@ -211,9 +213,10 @@
 //! (`freq_weights`). The exact upward step below reads the same row, at the
 //! target `y − ½ μ v`. There is no new solve: the step's own solve takes
 //! `x̃` as its right side. With the term the intercept's mean signed gap to
-//! statsmodels over `n` fell from 2.88 to −0.11 (50 seeds, 8,000 rows; the
-//! seeds' spread 1.6), and at 20 coefficients the worst seed's gap from
-//! 0.215 to about 0.1 standard errors at 10,000 rows. It buys agreement
+//! statsmodels times `n` fell from 2.88 (50 seeds, 8,000 rows, the seeds'
+//! spread 1.6) to 0.23 (20 seeds, spread 1.3), and at 20 coefficients the
+//! worst of 5 seeds' gap from 0.23 to 0.10 standard errors at 10,000 rows
+//! and from 0.13 to 0.023 at 100,000. It buys agreement
 //! with the batch fit, and fitted totals that match the observed (a
 //! canonical link's defining property, 0.07% to 0.18% high at 20
 //! coefficients without it), not a smaller error against the true
