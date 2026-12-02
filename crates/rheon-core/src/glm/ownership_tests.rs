@@ -247,10 +247,7 @@ fn a_rows_deletion_past_a_quarter_holds_the_commit() {
 
 /// A buffer of 60 Gamma rows, row 7's target `scale` times its draw: its
 /// rows, the refit's fit `b`, `G + P` at it (full) and its factor.
-fn hand_buffer(
-    c: &GlmCfg,
-    scale: f64,
-) -> (Vec<(Vec<f64>, f64)>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+fn hand_buffer(c: &GlmCfg, scale: f64) -> Hand {
     let (nf, k) = (2, 3);
     let fam = c.family();
     let mut src = canonical_stream(GlmFamily::Gamma, 2.0, 2, 60, 0.5, 4);
@@ -271,7 +268,22 @@ fn hand_buffer(
     }
     let mut l = Vec::new();
     assert!(factor_ridged(&g, &pen, k, &mut l));
-    (src, buf, b, full(&g, k, &pen), l)
+    Hand {
+        src,
+        buf,
+        b,
+        gp: full(&g, k, &pen),
+        l,
+    }
+}
+
+/// [`hand_buffer`]'s parts.
+struct Hand {
+    src: Vec<(Vec<f64>, f64)>,
+    buf: Vec<f64>,
+    b: Vec<f64>,
+    gp: Vec<f64>,
+    l: Vec<f64>,
 }
 
 /// A buffer's rows, each of weight 1.
@@ -300,7 +312,7 @@ fn the_deletion_is_pregibons_one_step() {
     let fam = c.family();
     let i = 7;
     for scale in [1.0, 30.0] {
-        let (src, buf, b, gp, l) = hand_buffer(&c, scale);
+        let Hand { src, buf, b, gp, l } = hand_buffer(&c, scale);
         let (x, y) = &src[i];
         let xt = [1.0, x[0], x[1]];
         let wk = fam.working(dot_aug(&b, x, true), *y).unwrap();
