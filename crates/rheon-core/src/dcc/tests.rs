@@ -1560,7 +1560,7 @@ fn a_stage_read_by_a_null_starts_afresh_when_that_margin_starts() {
     let mut c = cfg(k, false, None);
     c.margins = Some(default_margins(k));
     // the margins' buffers reach their bound at about 1,500 rows
-    c.max_state_bytes = Some(std::env::var("CAPX").map_or(48_000, |v| v.parse().unwrap()));
+    c.max_state_bytes = Some(48_000);
     let mut m = Dcc::new(c.clone()).unwrap();
     let (mut restarted, mut was_nulled) = (false, false);
     for r in &rows {
