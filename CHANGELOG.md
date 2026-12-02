@@ -51,6 +51,14 @@ model that only the new build has is listed as an addition and passes.
   half-life of about `2.1 k` rows and the fit stayed least squares for
   good (ten features at `half_life=20`: the conditional mean reported as
   the 0.9 quantile). Moves: `quantile.*`.
+- **`check()` reads a young Gram and a short column by their own
+  uncertainty, not a count of rows** (PLAN 584 X2-9, P7-8): `collinear`
+  and `leakage` where the VIF's exact `F` or the correlation's `t` at the
+  Kish size is past five standard errors' level, where they waited for ten
+  Kish rows a coefficient; `few_values` once Good and Turing's bound on the
+  chance of an unseen value, distinct values over rows, is at most 5%, where
+  it waited for 100 rows. The random-walk check no longer divides by zero
+  on a column alternating at a lag-1 correlation of −1.
 - **A break diagnostic's studentized residual is Student's `t` carried to
   a normal** (PLAN 584 X2-4): `z = Φ⁻¹(F_ν(v/s))` at the spread's Kish
   size `ν`, exactly `N(0, 1)` from the first row with a spread, where `v/s`
