@@ -31,8 +31,8 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
-- **PLAN 584 B4** (windows, formulas, profiles, bars; unreleased surfaces
-  unless a Moves line says otherwise). `ewm_profile`'s harmonic variance is
+- **PLAN 584 B4** (windows, formulas, profiles, bars; every surface here is
+  new since 2.0.0, so no 2.0.0 output changes). `ewm_profile`'s harmonic variance is
   the fit of the squared residuals about the curve over its noise share
   `c_B` (`bias=True` reads it uncorrected), unbiased whatever the curve's
   shape; the harmonic mean and variance are null at a phase past the rows;
@@ -45,9 +45,10 @@ model that only the new build has is listed as an addition and passes.
   its cap. Bars: `nan_min`/`nan_max`, `time_known`, a cut bar's `carry`,
   weight-0 rows move no clock, load checks. `fourier`/`calendar_fourier`
   take `harmonics`, `every`, `prefix`. `cross_std` is null, not 0.0, where
-  its weights have no spread. Moves: `ewm_profile` harmonic variance
-  (all), windowed bins' last bits; bars outputs (new column, `carry`,
-  `nan_*`, signed zeros, sums past 2^1020); `cross_std` at `V1² <= V2`.
+  its weights have no spread. Outputs that change: the profile's harmonic
+  variance (all), its windowed bins' last bits; bars (a new column, a cut
+  bar's carry, NaN-propagating extrema, signed zeros, sums past 2^1020);
+  cross_std where V1² <= V2.
 
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse

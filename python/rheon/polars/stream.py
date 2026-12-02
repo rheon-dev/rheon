@@ -1383,8 +1383,16 @@ def bars(
 
     .. code-block:: python
 
+        ticks = pl.DataFrame(
+            {
+                "t": [0, 1, 2, 3, 4, 5],
+                "price": [10.0, 10.5, 10.5, 10.0, 9.5, 10.0],
+                "size": [5.0, 6.0, 7.0, 3.0, 4.0, 9.0],
+            }
+        )
+        ticks.write_parquet("ticks.parquet")
         signed = rp.stream.with_windows(
-            trades.lazy(),
+            pl.scan_parquet("ticks.parquet"),
             clock="t",
             gap_cap=10,
             signed=rp.ops.tick_sign("price") * pl.col("size"),

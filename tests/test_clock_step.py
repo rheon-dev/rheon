@@ -235,7 +235,10 @@ def test_what_a_clock_step_refuses() -> None:
         rp.ops.clock_step("t", half_life=1.0, stat="std", bias=1)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="holds the operator increment"):
         rp.ops.clock_step(rp.ops.increment("t"), half_life=1.0)
-    with pytest.raises(ValueError, match="another window operator"):
-        rp.ops.ewm_mean(rp.ops.clock_step("t", half_life=1.0), half_life=1.0)
+    # A row operator may feed a window operator (P2-7); a step may not read
+    # one.
+    rp.ops.ewm_mean(rp.ops.clock_step("t", half_life=1.0), half_life=1.0)
+    with pytest.raises(ValueError, match="holds the row operator clock_step"):
+        rp.ops.increment(rp.ops.clock_step("t", half_life=1.0))
     with pytest.raises(rp.WrongTypeError, match="must be a number or a temporal column"):
         rp.stream.with_windows(df, m=rp.ops.clock_step("s", half_life=1.0))
