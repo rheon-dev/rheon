@@ -197,7 +197,9 @@ def dependence(
         warming up, before enough observations exist, when a column is constant
         in the window (for MI, a column whose warm-up placed no bin edge, being
         null or constant on its rows, reads null for good rather than an MI of
-        0). The rank
+        0; and a column whose weight in the table sits in one bin, as a
+        drifting column's does once its values leave the learned edges, reads
+        null while it does). The rank
         measures count rows and do not read the ``weight`` column, while
         ``weight_sum`` and the gate beside them sum it.
     ``weight_sum``

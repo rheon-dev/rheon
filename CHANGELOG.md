@@ -1707,7 +1707,8 @@ model that only the new build has is listed as an addition and passes.
   `on_bound` (a unit root: difference, or add a constant). `holt`'s fixed
   forms' level and trend gains are weighted means (rows sharing a clock
   count). `dependence`: `mi_mm` reads Kish's size (any weights, decay);
-  default `bins` fit `window_rows` or a row-clock decay (`5B² ≤ N`).
+  default `bins` fit `window_rows` or a row-clock decay (`5B² ≤ N`); a
+  margin in one occupied bin reads null, not MI 0.
   `corrchange`: a bandwidth past a span's rows reads no verdict. Moves:
   `sarima.pred`/`coef` with features and missing slots; fixed-form
   `holt.pred` off unit steps or weights; `dependence.mi`/`mi_mm` at default

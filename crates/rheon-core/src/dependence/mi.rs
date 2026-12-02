@@ -141,6 +141,14 @@ pub(crate) fn mi_from_slice(
     if !n.is_finite() || n <= 0.0 {
         return (f64::NAN, f64::NAN);
     }
+    // A margin whose weight sits in one bin carries no information: MI is 0
+    // there by construction, whatever the dependence. Edges learned once
+    // while the table forgets put a drifting column's mass in one bin, and a
+    // 0 read then as independence: no reading (PLAN 584 M14-9).
+    let occupied = |v: &[f64]| v.iter().filter(|&&w| w > 0.0).take(2).count();
+    if occupied(na) < 2 || occupied(nb) < 2 {
+        return (f64::NAN, f64::NAN);
+    }
     let mut mi_sum = 0.0;
     let mut b_xy: usize = 0;
     for a in 0..bx {

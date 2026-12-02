@@ -38,6 +38,10 @@ fn plain_mi_and_mm(xs: &[f64], ys: &[f64], ws: &[f64], xe: &[f64], ye: &[f64]) -
             nb[b] += v;
         }
     }
+    // A margin in one occupied bin: no reading (PLAN 584 M14-9).
+    if na.iter().filter(|v| **v > 0.0).count() < 2 || nb.iter().filter(|v| **v > 0.0).count() < 2 {
+        return (f64::NAN, f64::NAN);
+    }
     let hx: f64 = na
         .iter()
         .filter(|&&v| v > 0.0)
@@ -512,7 +516,10 @@ fn decayed_mi_matches_longhand_across_scale_folds() {
             // The definition over the decayed table, `H(X) + H(Y) − H(X, Y)`
             // (PLAN 584 M14-16), not the read's own `mi_from_slice`.
             let ref_mi = entropy_mi(&longhand, bx, by);
-            max_gap = max_gap.max((step.pred[0] - ref_mi).abs());
+            assert_eq!(ref_mi.is_nan(), step.pred[0].is_nan(), "row {i}");
+            if ref_mi.is_finite() {
+                max_gap = max_gap.max((step.pred[0] - ref_mi).abs());
+            }
             for v in &mut longhand {
                 *v *= lam;
             }
@@ -556,6 +563,14 @@ fn windowed_mi_recovers_from_1e100_weight_and_reads_mm_at_kish_size() {
             let start = i.saturating_sub(10);
             let (ref_mi, ref_mm) =
                 plain_mi_and_mm(&xs[start..i], &ys[start..i], &ws[start..i], &xe, &ye);
+            assert_eq!(step.pred[0].is_nan(), ref_mi.is_nan(), "row {i}");
+            assert_eq!(step.pred[1].is_nan(), ref_mm.is_nan(), "row {i}");
+            if ref_mi.is_nan() {
+                xs.push(x);
+                ys.push(y);
+                ws.push(w);
+                continue;
+            }
             assert!(
                 (step.pred[0] - ref_mi).abs() < 1e-12,
                 "row {i}: mi {} vs {ref_mi}",
@@ -1275,5 +1290,19 @@ fn entropy_mi(cells: &[f64], bx: usize, by: usize) -> f64 {
     let hx = h(&mut (0..bx).map(|a| cells[a * by..(a + 1) * by].iter().sum::<f64>()));
     let hy = h(&mut (0..by).map(|b| (0..bx).map(|a| cells[a * by + b]).sum::<f64>()));
     let hxy = h(&mut cells.iter().copied());
+    let occupied = |v: Vec<f64>| v.iter().filter(|w| **w > 0.0).count();
+    if occupied(
+        (0..bx)
+            .map(|a| cells[a * by..(a + 1) * by].iter().sum())
+            .collect(),
+    ) < 2
+        || occupied(
+            (0..by)
+                .map(|b| (0..bx).map(|a| cells[a * by + b]).sum())
+                .collect(),
+        ) < 2
+    {
+        return f64::NAN;
+    }
     (hx + hy - hxy).max(0.0)
 }

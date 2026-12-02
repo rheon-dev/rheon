@@ -546,7 +546,8 @@ ALSO_NULL: dict[str, str] = {
     },
     "mi_<f>_<t>": (
         "while withheld (which includes the rows held to learn bin edges under `bin_warm_rows` "
-        "or `bin_warm_span`), and before `<t>` has any positive-weight row"
+        "or `bin_warm_span`), before `<t>` has any positive-weight row, and while either "
+        "column's weight in the table sits in one bin, where MI is 0 by construction"
     ),
     "mi_mm_<f>_<t>": ("where `mi_<f>_<t>` is"),
     "spearman_<f>_<t>": (

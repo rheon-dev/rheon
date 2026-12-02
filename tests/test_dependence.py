@@ -79,6 +79,10 @@ def _plain_mi_mm(
         return math.nan, math.nan
     na = table.sum(axis=1)
     nb = table.sum(axis=0)
+    # A margin in one occupied bin has MI 0 by construction: no reading
+    # (PLAN 584 M14-9).
+    if np.count_nonzero(na > 0.0) < 2 or np.count_nonzero(nb > 0.0) < 2:
+        return math.nan, math.nan
     mi_sum = 0.0
     b_xy = 0
     for a in range(bx):
@@ -188,7 +192,10 @@ def test_mi_and_miller_madow_match_sklearn_and_definition():
     bank = rp.ModelBank([spec])
     out = bank.fit_predict(df).unnest("dep")
 
-    for i in [1, 15, 59, 60, 120, 239]:
+    # One row: each margin in one bin, MI 0 by construction, so no reading
+    # (PLAN 584 M14-9).
+    assert out["mi_x0_y0"][1] is None
+    for i in [15, 59, 60, 120, 239]:
         start = max(0, i - 60)
         for f, xv in [("x0", x0), ("x1", x1)]:
             for t, yv in [("y0", y0), ("y1", y1)]:
@@ -255,7 +262,8 @@ def test_decayed_mi_matches_scipy_entropy_and_longhand():
     bank = rp.ModelBank([spec])
     out = bank.fit_predict(df).unnest("dep")
 
-    for i in [1, 10, 50, 120, 179]:
+    assert out["mi_x_y"][1] is None  # one row: no reading (PLAN 584 M14-9)
+    for i in [10, 50, 120, 179]:
         # Effective decayed weights at time t_{i-1} (before row i is learned).
         ages = t_col[i - 1] - t_col[:i]
         dw = (w[:i] * (0.5 ** (ages / hl))).tolist()
