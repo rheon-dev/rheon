@@ -136,12 +136,13 @@ model that only the new build has is listed as an addition and passes.
   `emit_se`), which no summary holds, and a windowed model decays its weight
   over a row of weight 0 as an unwindowed one does. `ew_cov`'s `raw_cov` and
   `lag_corr` read the unshrunk moments. Moves: `rcov.*`.
-- **A windowed `ew_cov` or `ew_class` under decay reads its precision
-  prior as one unit row at the window's start** (review 584): the scale is
-  the decay since the cut over the window's weight. It kept the stream's
-  decay, so the window's ridge tended to 0 as the stream ran: at a
+- **A windowed `ew_cov` or `ew_class` reads its precision prior as a model
+  of the window's rows does: its first row in the window, at that row's
+  weight, decayed as the rows are** (review 584). It kept the stream's
+  decay, so the window's ridge tended to 0 as the stream ran (at a
   half-life of 50 after 400 rows a class read 1.00 where a model of the
-  window's rows reads 0.46. `oas` is the paper's Eq. 23 (scikit-learn's
+  window's rows reads 0.46), and a weight column times a constant moved
+  it. A state saved before reads one unit row at the window's start. `oas` is the paper's Eq. 23 (scikit-learn's
   `OAS` drops its `2/p` terms, which at two features shrink more than no
   shrinkage), and `ew_class`'s `tied` shrinks the pooled matrix once. Moves: `ew_class.p_*`, `ew_class.loglik*`, `ew_cov.mahal*`,
   `ew_cov.partial_corr*`, `ew_cov.loglik*`.

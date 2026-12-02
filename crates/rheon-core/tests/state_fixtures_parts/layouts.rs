@@ -1,0 +1,1568 @@
+//! The layouts each schema moved, each written by a fixture: a part of
+//! `state_fixtures.rs`, kept apart to hold that file under the repository's
+//! size cap for a source file.
+
+use super::*;
+
+/// A layout a schema bump moved is written by a fixture that holds it, so
+/// a change to its tags or fields cannot pass the harness unseen (review
+/// round 5, D3): `sgd`'s per-loss state -- the residual scale under the
+/// Huber loss (schema 40), the target's spread under the epsilon-insensitive
+/// one (44) -- `ewridge`'s kept systems (38, under `set_keep_factor`),
+/// `bocpd`'s warm-up rows (40), `rls`'s second weight sum `s₂` and the
+/// robust models' data shares (45, docs/PLAN.md task 116). Each was empty
+/// in every fixture before. The standardizing models' warm-up (47,
+/// docs/PLAN.md task 206) is written twice for each of `sgd` and `pa`:
+/// saved inside it, its count short of 22 and not switched, and saved past
+/// it, switched, where the coefficients mean another thing. `kalman`'s
+/// anchor, the squared innovations its prior is sized from and its clock
+/// since an observation (49, docs/PLAN.md task 211): the last written by
+/// `kalman_gap`, saved after a row whose targets are null, where `kalman`'s
+/// clocks are 0, its last row having observed both targets. The clusters'
+/// centres as pairs (51, docs/PLAN.md task 215, D2): each summary in a list
+/// keeps its own low parts, so the check runs through every element, and
+/// some of `kmeans`' centres and of `micro`'s must hold one. The row counts
+/// of `ewridge`'s and `lasso`'s cross-moments (52, docs/PLAN.md task 217),
+/// per target and over every row, live and in every snapshot a window
+/// holds. `audit`'s state (54, docs/PLAN.md task 223 (b)): its pairs, its
+/// clock's regular steps, and per column its lag pairs and a digest with
+/// both centroids and values waiting; its counters' two forms, and its
+/// moments over a power of two (`audit_scaled`), are
+/// `an_audits_counters_are_written_in_both_forms`'. Its smallest change per
+/// column and the changes at it (59, task 233). A blocked `ewridge`'s held
+/// targets (62, task 257), `acc.held`, written only while a block holds a
+/// target's values: `ewridge_blocked` is saved mid-block. The Huber
+/// scale's two forms (63, task 271): `huber_mad` and `sgd_huber_mad` keep
+/// a sketch of `|e|` per target, `huber_mad` its own scale memory, and each
+/// cfg names its scale, `"mad"` there and `"rms"` in `huber` and
+/// `sgd_huber`; each MAD sketch names its band (task 271 (b)). `huber`'s
+/// feature sets (63, task 272 (a)): `huber_sets` names them in its cfg and
+/// holds a fit per target and set; `huber_sum` asks for the sum-scale
+/// prior and the emitted scale. `marginal`'s Huber location per bin (63,
+/// task 272 (c)): `marginal_bins_huber` keeps each cell's robust weight and
+/// each target's location and scale, and its cfg names its statistic and
+/// cut. `holt`'s line fit (64, task 278, D-H): its weight, mean age and
+/// spread per target, under a half-life (`holt`) and without one
+/// (`holt_inf`). `marginal`'s windowed lag moments about an origin (64,
+/// task 280 phase 3): `marginal_window_lags` keeps the origin and the
+/// lagged sides' sums. `corrchange`'s count of the rows its window ring has
+/// taken (66, task 328): `corrchange_window` is saved past the ring's
+/// first row, so the count is more than the ring holds.
+#[test]
+fn every_layout_a_schema_moved_is_written_by_a_fixture() {
+    if regenerating() {
+        return;
+    }
+    const FORMS: [(&str, &[&str]); 374] = [
+        // PLAN 584 (M11-1, integration): a window's record of its first
+        // learned row after each snapshot, whose weight is its prior.
+        ("ew_class_window", &["model", "EwClass", "win", "firsts"]),
+        ("ew_cov_window", &["model", "EwCovModel", "win", "firsts"]),
+        // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
+        // `standardize`, past the warm-up's count and inside it.
+        ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
+        ("ftrl_standardized", &["model", "Ftrl", "warmup", "w"]),
+        (
+            "ftrl_standardized_warming",
+            &["model", "Ftrl", "scaler", "c"],
+        ),
+        (
+            "ftrl_standardized_warming",
+            &["model", "Ftrl", "warmup", "w2"],
+        ),
+        // Schema 72, unreleased (task 488): `holt`'s fixed forms -- each season, the
+        // damping, both starts, a start holding its rows, and the clocks
+        // the seasonal values were learned at.
+        ("holt_season_add", &["model", "Holt", "season"]),
+        ("holt_season_add", &["model", "Holt", "season_at"]),
+        // Each phase's weight, its gain's `W` (584, M13-4).
+        ("holt_season_add", &["model", "Holt", "season_w"]),
+        // The level's and the trend's weights, their gains' `W` (584 B2, M13-4).
+        ("holt_season_mul_damped", &["model", "Holt", "gain_w"]),
+        (
+            "holt_season_add",
+            &["model", "Holt", "cfg", "initial_seasonal"],
+        ),
+        ("holt_season_mul_damped", &["model", "Holt", "season"]),
+        (
+            "holt_season_mul_damped",
+            &["model", "Holt", "cfg", "damping_half_life"],
+        ),
+        ("holt_heuristic", &["model", "Holt", "season"]),
+        ("holt_heuristic", &["model", "Holt", "clock"]),
+        ("holt_heuristic_holding", &["model", "Holt", "held"]),
+        // `power_variation` (task 555): the sums, the last raw returns, the
+        // scales' rings, a window's credits and rows, a clock window's
+        // stamps and clock, and a cap's overrun.
+        (
+            "power_variation",
+            &["model", "PowerVariation", "series", "1", "hi"],
+        ),
+        (
+            "power_variation",
+            &["model", "PowerVariation", "series", "1", "raw"],
+        ),
+        (
+            "power_variation",
+            &["model", "PowerVariation", "series", "1", "rings", "1"],
+        ),
+        (
+            "power_variation_window",
+            &["model", "PowerVariation", "series", "0", "held"],
+        ),
+        (
+            "power_variation_window",
+            &["model", "PowerVariation", "series", "1", "credits"],
+        ),
+        (
+            "power_variation_window",
+            &["model", "PowerVariation", "window", "rows"],
+        ),
+        (
+            "power_variation_clock_window",
+            &["model", "PowerVariation", "window", "rows", "0", "stamp"],
+        ),
+        (
+            "power_variation_clock_window",
+            &["model", "PowerVariation", "window", "place"],
+        ),
+        (
+            "power_variation_clock_capped",
+            &["model", "PowerVariation", "over"],
+        ),
+        // `realized` (task 499): the sums and the last returns, Lee and
+        // Mykland's ring of products, a window's terms and rows, a clock
+        // window's stamps and clock, and a cap's warning and overrun.
+        ("realized", &["model", "Realized", "series", "1", "hi"]),
+        (
+            "realized",
+            &["model", "Realized", "series", "1", "lm", "products"],
+        ),
+        (
+            "realized_window",
+            &["model", "Realized", "series", "0", "held"],
+        ),
+        (
+            "realized_window",
+            &["model", "Realized", "series", "1", "held"],
+        ),
+        ("realized_window", &["model", "Realized", "window", "rows"]),
+        (
+            "realized_clock_window",
+            &["model", "Realized", "window", "rows", "0", "stamp"],
+        ),
+        (
+            "realized_clock_window",
+            &["model", "Realized", "window", "place"],
+        ),
+        // PLAN 551, at schema 72: the ratio level's sums, the form a spec
+        // builds, under each dynamics, with a pair's second denominator, and
+        // the standardiser's share inside its warm-up.
+        ("deco", &["model", "Deco", "ratio", "num"]),
+        ("deco", &["model", "Deco", "ratio", "den"]),
+        ("deco", &["model", "Deco", "ratio", "w2_share"]),
+        ("deco_linear", &["model", "Deco", "ratio", "den_b"]),
+        ("deco_linear", &["model", "Deco", "ratio", "lin_num"]),
+        ("deco_linear", &["model", "Deco", "ratio", "lin_den"]),
+        ("deco_linear", &["model", "Deco", "ratio", "lin_den_b"]),
+        ("deco_warming", &["model", "Deco", "ratio", "w2_share"]),
+        ("deco_bounded", &["model", "Deco", "ratio", "u_bar"]),
+        ("deco_bounded", &["model", "Deco", "ratio", "lin_u"]),
+        // Schema 72 (task 554, parts 4 and 5): `ewm_moments`' summaries over
+        // legs, its lag buffers (and their stamps on a clock), the clock's
+        // place and a window's ring (and its stamps on a clock), and the
+        // boundary of the window's two stacks, `flip`.
+        ("ewm_moments_lags", &["model", "EwmMoments", "sums"]),
+        // PLAN 578j, at schema 72 before any release: a summary's scale, the
+        // form a stream whose moments pass the largest double leaves.
+        (
+            "ewm_moments_scaled",
+            &["model", "EwmMoments", "sums", "0", "e"],
+        ),
+        ("ewm_moments_lags", &["model", "EwmMoments", "bufs"]),
+        (
+            "ewm_moments_clock_lags",
+            &["model", "EwmMoments", "bufs", "0", "stamps"],
+        ),
+        ("ewm_moments_clock_lags", &["model", "EwmMoments", "place"]),
+        (
+            "ewm_moments_window",
+            &["model", "EwmMoments", "ring", "vals"],
+        ),
+        (
+            "ewm_moments_clock_window",
+            &["model", "EwmMoments", "ring", "vals"],
+        ),
+        (
+            "ewm_moments_clock_window",
+            &["model", "EwmMoments", "ring", "stamps"],
+        ),
+        (
+            "ewm_moments_window",
+            &["model", "EwmMoments", "ring", "flip"],
+        ),
+        (
+            "ewm_moments_clock_window",
+            &["model", "EwmMoments", "ring", "flip"],
+        ),
+        // Schema 70 (rule 5's twenty-second exception): the stabilized
+        // prior's `ŝ` and `V` under `full` in each form and under `diag`,
+        // the factor form's `f`, and a spec's own `prior_rows`.
+        ("hmm_full", &["model", "Hmm", "stabilized", "scale"]),
+        ("hmm_full", &["model", "Hmm", "stabilized", "scale_weight"]),
+        (
+            "hmm_full",
+            &["model", "Hmm", "stabilized", "factored_prior"],
+        ),
+        ("hmm_full_narrow", &["model", "Hmm", "stabilized", "scale"]),
+        ("hmm_diag", &["model", "Hmm", "stabilized", "scale"]),
+        ("hmm_diag", &["model", "Hmm", "stabilized", "scale_weight"]),
+        ("hmm_full_warming", &["model", "Hmm", "cfg", "prior_rows"]),
+        // Schema 72 (review 2026-11-23, HMM-3): given states of the same
+        // diagonal with variances that differ, `ŝ` in units of them.
+        ("hmm_given", &["model", "Hmm", "stabilized", "scale"]),
+        ("hmm_given", &["model", "Hmm", "stabilized", "scale_weight"]),
+        // Schema 72 (review 584, M2-2): under `full` the pooled target's
+        // `Ŝ` off the diagonal, in both forms, and the factor form's
+        // correlation as factored and its drift; and (M2-13) the factor
+        // form under a shape.
+        (
+            "hmm_full",
+            &["model", "Hmm", "stabilized", "pooled", "cross"],
+        ),
+        (
+            "hmm_full",
+            &["model", "Hmm", "stabilized", "pooled", "factored_corr"],
+        ),
+        (
+            "hmm_full_narrow",
+            &["model", "Hmm", "stabilized", "pooled", "cross"],
+        ),
+        (
+            "hmm_given_wide",
+            &["model", "Hmm", "stabilized", "factored_prior"],
+        ),
+        ("hmm_given_wide", &["model", "Hmm", "factor_states"]),
+        // Schema 72 (review 584, M2-1 and M2-8): the smoother's ring keeps
+        // the filter's posterior after each row, and under `tvtp` each
+        // row's matrix.
+        (
+            "hmm_smoothed",
+            &["model", "Hmm", "extras", "smoother", "posts"],
+        ),
+        (
+            "hmm_smoothed_tvtp",
+            &["model", "Hmm", "extras", "smoother", "posts"],
+        ),
+        (
+            "hmm_smoothed_tvtp",
+            &["model", "Hmm", "extras", "smoother", "pis"],
+        ),
+        // Schema 69 (task 479): a wide `full` state's factor.
+        ("hmm_full", &["model", "Hmm", "factor_states"]),
+        // Schema 66 (task 327): a diagonal shape's variances alone.
+        ("hmm_diag", &["model", "Hmm", "diag_states"]),
+        ("ew_class_diag", &["model", "EwClass", "diag_classes"]),
+        ("ew_class_window", &["model", "EwClass", "diag_classes"]),
+        // Schema 66 (task 328): the rows a window's ring has taken.
+        ("corrchange_window", &["model", "CorrChange", "ring_rows"]),
+        (
+            "marginal_window_lags",
+            &["model", "Marginal", "lag", "origin", "x"],
+        ),
+        (
+            "marginal_window_lags",
+            &["model", "Marginal", "lag", "origin", "bx"],
+        ),
+        (
+            "marginal_window_lags",
+            &["model", "Marginal", "lag", "origin", "by"],
+        ),
+        ("holt", &["model", "Holt", "fit_weight"]),
+        ("holt", &["model", "Holt", "fit_age"]),
+        ("holt", &["model", "Holt", "fit_spread"]),
+        ("holt_inf", &["model", "Holt", "fit_weight"]),
+        ("holt_inf", &["model", "Holt", "fit_age"]),
+        ("holt_inf", &["model", "Holt", "fit_spread"]),
+        ("huber_sets", &["model", "Robust", "cfg", "feature_sets"]),
+        (
+            "marginal_bins_huber",
+            &["model", "Marginal", "bins", "hist", "om"],
+        ),
+        (
+            "marginal_bins_huber",
+            &["model", "Marginal", "bins", "hist", "scales", "w"],
+        ),
+        (
+            "marginal_bins_huber",
+            &["model", "Marginal", "bins", "hist", "scales", "mad"],
+        ),
+        (
+            "marginal_bins_huber",
+            &["model", "Marginal", "cfg", "bins", "stat", "huber", "delta"],
+        ),
+        ("huber_mad", &["model", "Robust", "mad"]),
+        (
+            "huber_mad",
+            &["model", "Robust", "cfg", "huber_scale_decay"],
+        ),
+        ("sgd_huber_mad", &["model", "Sgd", "mad"]),
+        ("ewridge_blocked", &["model", "EwRidge", "acc", "held", "y"]),
+        (
+            "ewridge_blocked",
+            &["model", "EwRidge", "acc", "held", "w_end"],
+        ),
+        ("ewridge", &["model", "EwRidge", "acc", "cross", "nj"]),
+        ("ewridge", &["model", "EwRidge", "acc", "cross", "n"]),
+        (
+            "ewridge_window",
+            &["model", "EwRidge", "acc", "cross", "nj"],
+        ),
+        ("ewridge_window", &["model", "EwRidge", "acc", "cross", "n"]),
+        ("lasso", &["model", "Lasso", "acc", "cross", "nj"]),
+        ("lasso", &["model", "Lasso", "acc", "cross", "n"]),
+        ("lasso_window", &["model", "Lasso", "acc", "cross", "nj"]),
+        ("lasso_window", &["model", "Lasso", "acc", "cross", "n"]),
+        ("sgd", &["model", "Sgd", "warmup"]),
+        ("sgd_warming", &["model", "Sgd", "warmup"]),
+        ("pa", &["model", "Pa", "warmup"]),
+        ("pa_warming", &["model", "Pa", "warmup"]),
+        ("kalman", &["model", "Kalman", "anchor_hi"]),
+        ("kalman", &["model", "Kalman", "anchor_lo"]),
+        ("kalman", &["model", "Kalman", "anchor_scale"]),
+        ("kalman", &["model", "Kalman", "basis"]),
+        ("kalman_gap", &["model", "Kalman", "elapsed"]),
+        ("sgd_huber", &["model", "Sgd", "sig2"]),
+        ("sgd_huber", &["model", "Sgd", "wsig"]),
+        ("sgd_eps", &["model", "Sgd", "spread"]),
+        (
+            "ewridge_leverage",
+            &["model", "EwRidge", "ready", "systems"],
+        ),
+        ("bocpd_warming", &["model", "Bocpd", "warm"]),
+        ("rls", &["model", "Rls", "s2"]),
+        ("huber", &["model", "Robust", "support"]),
+        ("quantile", &["model", "Robust", "support"]),
+        ("audit", &["model", "Audit", "pairs"]),
+        ("audit", &["model", "Audit", "clock", "regular"]),
+        ("glm_refit", &["model", "Glm", "refit"]),
+        ("glm_refit_done", &["model", "Glm", "refit"]),
+        ("glm_cap", &["model", "Glm", "gram"]),
+        // With no refit, a level waiting on both targets, and on one with
+        // the other's fit started from its level (review 584, B1c).
+        ("glm_cap", &["model", "Glm", "level", "0", "xy"]),
+        ("glm_level", &["model", "Glm", "level", "1", "xy"]),
+        // The adaptive refit between two checks (PLAN 584, M8-8): the row of
+        // the check and the share of weight its rows keep since.
+        ("glm_adaptive", &["model", "Glm", "refit", "0", "tried"]),
+        ("glm_adaptive", &["model", "Glm", "refit", "0", "kept"]),
+        ("glm_adaptive", &["model", "Glm", "x_square"]),
+        // The second-order term's decayed squared weights, under a Poisson
+        // and a binomial fit after their refits (review 584).
+        ("glm_poisson", &["model", "Glm", "w_target_d2"]),
+        ("glm_binomial", &["model", "Glm", "w_target_d2"]),
+        // A `hawkes` window in both of its blocks (task 498): the older's
+        // forward sums, the newer's sum `B`.
+        ("hawkes", &["model", "Hawkes", "q"]),
+        ("hawkes_window", &["model", "Hawkes", "window", "time"]),
+        ("hawkes_window", &["model", "Hawkes", "window", "fwd"]),
+        ("hawkes_window", &["model", "Hawkes", "window", "new_sum"]),
+        ("hawkes_window", &["model", "Hawkes", "window", "weight"]),
+        // Saved on a row with no event while the newer block holds three
+        // rows (HAWKES-7): the clock since the newest row, and the newer
+        // rows' gaps.
+        (
+            "hawkes_window_quiet",
+            &["model", "Hawkes", "window", "last"],
+        ),
+        (
+            "hawkes_window_quiet",
+            &["model", "Hawkes", "window", "time"],
+        ),
+        // A window of clock units, its rows stamped: a stamp a row, and the
+        // stamp the clock was last handed.
+        (
+            "hawkes_clock_window",
+            &["model", "Hawkes", "window", "stamp"],
+        ),
+        (
+            "hawkes_clock_window",
+            &["model", "Hawkes", "window", "track", "last"],
+        ),
+        // `expectile` (task 501): the one pass's sums, the refit's buffer,
+        // a window of rows and one of clock units with its stamps, and the
+        // clock rows of weight 0 left uncounted.
+        ("expectile", &["model", "Expectile", "gram"]),
+        ("expectile", &["model", "Expectile", "clock", "carry"]),
+        ("expectile_refit", &["model", "Expectile", "refit"]),
+        (
+            "expectile_adaptive",
+            &["model", "Expectile", "refit", "0", "tried"],
+        ),
+        (
+            "expectile_adaptive",
+            &["model", "Expectile", "refit", "0", "kept"],
+        ),
+        ("expectile_refit_done", &["model", "Expectile", "refit"]),
+        ("expectile_window", &["model", "Expectile", "window", "x"]),
+        ("expectile_window", &["model", "Expectile", "window", "y"]),
+        (
+            "expectile_clock_window",
+            &["model", "Expectile", "window", "stamp"],
+        ),
+        (
+            "expectile_clock_window",
+            &["model", "Expectile", "clock", "last"],
+        ),
+        // `garch`'s series (task 492), a path into the list by index: its
+        // start's buffer, then each process's lags once started, the
+        // targeted GARCH's Huber score, a skewed t's shape, EGARCH's
+        // binned residuals and FIGARCH's ring, and a start of a clock span's
+        // stamp. Started on realistic series (PLAN 550): the degenerate
+        // cases' starts now wait (PLAN 548), and `garch_started` holds the
+        // fit such a wait withheld.
+        ("garch", &["model", "Garch", "series", "1", "buffer"]),
+        ("garch_started", &["model", "Garch", "series", "0", "theta"]),
+        // the forecasts' horizons (task 559): several, out of order, and a
+        // work cap of the spec's own
+        (
+            "garch_realistic",
+            &["model", "Garch", "cfg", "forecast_rows"],
+        ),
+        (
+            "garch_figarch_realistic",
+            &["model", "Garch", "cfg", "max_forecast_work"],
+        ),
+        ("garch_realistic", &["model", "Garch", "series", "0", "h"]),
+        (
+            "garch_realistic",
+            &["model", "Garch", "series", "0", "filter", "sens"],
+        ),
+        ("garch_t_realistic", &["model", "Garch", "series", "1", "h"]),
+        (
+            "garch_targeted_realistic",
+            &["model", "Garch", "series", "0", "kappa"],
+        ),
+        (
+            "garch_targeted_realistic",
+            &["model", "Garch", "series", "0", "slope"],
+        ),
+        (
+            "garch_skewt_realistic",
+            &["model", "Garch", "series", "0", "theta"],
+        ),
+        (
+            "garch_egarch_realistic",
+            &["model", "Garch", "series", "0", "zbins"],
+        ),
+        (
+            "garch_figarch_realistic",
+            &["model", "Garch", "series", "0", "filter", "ring"],
+        ),
+        ("garch_span", &["model", "Garch", "series", "0", "buffer"]),
+        ("garch_bound", &["model", "Garch", "series", "0", "buffer"]),
+        // `dcc`'s stage (task 493): its start's buffer, then the targets,
+        // `Q`, its sensitivities and the information, the decay carried to
+        // the next row, given parameters, the margins, and a start of a
+        // clock span's stamp.
+        ("dcc", &["model", "Dcc", "stage", "buffer"]),
+        ("dcc_started", &["model", "Dcc", "stage", "qbar"]),
+        ("dcc_started", &["model", "Dcc", "stage", "nbar"]),
+        // Schema 72, PLAN 558 part 5: `dist_fit`'s skewed t, a target's
+        // started fit (its four parameters, the anchor and trusted sums of
+        // its convergence check, PLAN 584-pre) and a target still
+        // buffering its start, under a fitted and a fixed location (the t's place,
+        // written empty before them, is held below).
+        (
+            "dist_fit_skewt_heavy",
+            &["model", "DistFit", "skewt", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_skewt_heavy",
+            &["model", "DistFit", "skewt", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_skewt_heavy",
+            &["model", "DistFit", "skewt", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_skewt_heavy",
+            &["model", "DistFit", "skewt", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_skewt_heavy",
+            &["model", "DistFit", "skewt", "0", "fit", "w_t"],
+        ),
+        // PLAN 584-pre: the skewed t after a re-anchor.
+        (
+            "dist_fit_skewt_reanchored",
+            &["model", "DistFit", "skewt", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_skewt_reanchored",
+            &["model", "DistFit", "skewt", "0", "fit", "g_t"],
+        ),
+        // PLAN 584 M5-4: a target's start buffering its rows, with its last
+        // try's maximum kept (the moments it read before are gone).
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "1", "start", "rows"],
+        ),
+        (
+            "dist_fit_skewt",
+            &["model", "DistFit", "skewt", "1", "start", "cand"],
+        ),
+        (
+            "dist_fit_skewt_floc",
+            &["model", "DistFit", "skewt", "1", "fit", "theta"],
+        ),
+        // Schema 72, PLAN 558 part 5: `dist_fit`'s t, a target's started
+        // fit (its parameters, the anchor and trusted sums of its
+        // convergence check, PLAN 584-pre) and a target still
+        // buffering its start, under a fitted and a fixed location.
+        (
+            "dist_fit_t",
+            &["model", "DistFit", "t", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_t",
+            &["model", "DistFit", "t", "0", "fit", "anchor"],
+        ),
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "g_t"]),
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "c_t"]),
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "fit", "w_t"]),
+        // PLAN 584-pre: the t after a re-anchor.
+        (
+            "dist_fit_t_reanchored",
+            &["model", "DistFit", "t", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_t_reanchored",
+            &["model", "DistFit", "t", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_t",
+            &["model", "DistFit", "t", "1", "start", "rows"],
+        ),
+        // PLAN 584 M5-8: the Kish ratio in place of the sum of squared weights.
+        ("dist_fit_t", &["model", "DistFit", "t", "0", "kappa"]),
+        // PLAN 584 M5-4: a start that reached no maximum waits, its buffer
+        // at the bound `max_state_bytes` gives it, and Johnson's SU's and the
+        // normal inverse Gaussian's standardized moments (M5-7) beside a
+        // started fit that has moved off its start on a heavy, skewed stream
+        // (M5-12f), Johnson's SU's at a fixed location too.
+        (
+            "dist_fit_nig_buffering",
+            &["model", "DistFit", "nig", "0", "start", "wait"],
+        ),
+        (
+            "dist_fit_nig_buffering",
+            &["model", "DistFit", "nig", "1", "start", "cand"],
+        ),
+        (
+            "dist_fit_t_bound",
+            &["model", "DistFit", "cfg", "max_state_bytes"],
+        ),
+        (
+            "dist_fit_t_bound",
+            &["model", "DistFit", "t", "0", "start", "rows"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "s3"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "s4"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_johnsonsu_floc",
+            &["model", "DistFit", "jsu", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_nig_heavy",
+            &["model", "DistFit", "nig", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_ged_heavy",
+            &["model", "DistFit", "ged", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_t_heavy",
+            &["model", "DistFit", "t", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_skewt_heavy",
+            &["model", "DistFit", "skewt", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_t_floc",
+            &["model", "DistFit", "t", "1", "fit", "theta"],
+        ),
+        ("dcc_started", &["model", "Dcc", "stage", "q"]),
+        ("dcc_started", &["model", "Dcc", "stage", "dq"]),
+        ("dcc_started", &["model", "Dcc", "stage", "h"]),
+        ("dcc_started", &["model", "Dcc", "stage", "theta"]),
+        ("dcc_started", &["model", "Dcc", "stage", "lr"]),
+        ("dcc_withheld", &["model", "Dcc", "stage", "buffer"]),
+        ("dcc_bound", &["model", "Dcc", "stage", "buffer"]),
+        ("dcc_given", &["model", "Dcc", "cfg", "params"]),
+        ("dcc_margins", &["model", "Dcc", "margins", "series"]),
+        ("dcc_margins", &["model", "Dcc", "stage", "buffer"]),
+        ("dcc_span", &["model", "Dcc", "place"]),
+        ("dcc_margins_null", &["model", "Dcc", "null_e2"]),
+        ("dcc_margins_null", &["model", "Dcc", "null_w"]),
+        ("dcc_margins_null", &["model", "Dcc", "stage", "buffer"]),
+        // `tdigest`'s digests (PLAN 544): a buffer before the first
+        // merge, then the centroids beside it, and the weights.
+        ("tdigest", &["model", "TDigest", "digests", "1", "buffer"]),
+        ("tdigest", &["model", "TDigest", "target_w2"]),
+        (
+            "tdigest_merged",
+            &["model", "TDigest", "digests", "0", "centroids"],
+        ),
+        (
+            "tdigest_merged",
+            &["model", "TDigest", "digests", "0", "buffer"],
+        ),
+        // `ddsketch`'s sketches (PLAN 544, part 7): both stores, then a row
+        // window's ring and counts, then a clock window's stamps and clock.
+        (
+            "ddsketch",
+            &["model", "DdSketch", "sketches", "0", "pos", "w"],
+        ),
+        (
+            "ddsketch",
+            &["model", "DdSketch", "sketches", "1", "neg", "w"],
+        ),
+        ("ddsketch_rows", &["model", "DdSketch", "ring", "codes"]),
+        (
+            "ddsketch_rows",
+            &["model", "DdSketch", "sketches", "0", "pos", "n"],
+        ),
+        ("ddsketch_clock", &["model", "DdSketch", "ring", "stamp"]),
+        ("ddsketch_decayed", &["model", "DdSketch", "cfg", "decay"]),
+        (
+            "ddsketch_clock",
+            &["model", "DdSketch", "cfg", "window_clock"],
+        ),
+        // GARCH-X (task 559, part 4): the inputs' count, their running
+        // mean once started, and the start's inputs within it.
+        ("garch_x_realistic", &["model", "Garch", "cfg", "n_inputs"]),
+        (
+            "garch_x_realistic",
+            &["model", "Garch", "series", "1", "xbar"],
+        ),
+        ("garch_x_start", &["model", "Garch", "series", "0", "xbuf"]),
+        // A refit over a span of the clock (task 538): the span in each
+        // cfg, glm's clock summed from the steps, and each buffer.
+        ("glm_refit_clock", &["model", "Glm", "cfg", "refit_clock"]),
+        ("glm_refit_clock", &["model", "Glm", "own"]),
+        ("glm_refit_clock", &["model", "Glm", "refit", "0", "rows"]),
+        (
+            "expectile_refit_clock",
+            &["model", "Expectile", "cfg", "refit_clock"],
+        ),
+        (
+            "expectile_refit_clock",
+            &["model", "Expectile", "refit", "0", "rows"],
+        ),
+        // Task 538, part 2: kmeans' warm-up over a span and its cadences.
+        ("kmeans_spans_warming", &["model", "KMeans", "place"]),
+        ("kmeans_spans_warming", &["model", "KMeans", "buf"]),
+        ("kmeans_spans", &["model", "KMeans", "cfg", "warm_clock"]),
+        ("kmeans_spans", &["model", "KMeans", "cfg", "update_every"]),
+        (
+            "kmeans_spans",
+            &["model", "KMeans", "cfg", "split_merge_every"],
+        ),
+        ("kmeans_spans", &["model", "KMeans", "since_update"]),
+        ("kmeans_spans", &["model", "KMeans", "since_split"]),
+        ("hmm_warm_span", &["model", "Hmm", "cfg", "warm_clock"]),
+        ("hmm_warm_span", &["model", "Hmm", "place"]),
+        ("hmm_warm_span", &["model", "Hmm", "buffer"]),
+        ("bocpd_warm_span", &["model", "Bocpd", "cfg", "warm_clock"]),
+        ("bocpd_warm_span", &["model", "Bocpd", "place"]),
+        ("bocpd_warm_span", &["model", "Bocpd", "warm"]),
+        (
+            "corrchange_permute_every",
+            &["model", "CorrChange", "cfg", "permute_every"],
+        ),
+        (
+            "corrchange_permute_every",
+            &["model", "CorrChange", "since_draw"],
+        ),
+        // Task 553: each kind's span on the clock.
+        (
+            "corrchange_monitor_clock",
+            &["model", "CorrChange", "cfg", "span_clock"],
+        ),
+        (
+            "corrchange_monitor_clock",
+            &["model", "CorrChange", "cfg", "max_state_bytes"],
+        ),
+        (
+            "corrchange_monitor_clock",
+            &["model", "CorrChange", "clock"],
+        ),
+        (
+            "corrchange_monitor_clock",
+            &["model", "CorrChange", "first"],
+        ),
+        (
+            "corrchange_sequential_clock",
+            &["model", "CorrChange", "cfg", "monitor_clock"],
+        ),
+        (
+            "corrchange_sequential_clock",
+            &["model", "CorrChange", "monitoring", "history"],
+        ),
+        (
+            "corrchange_sequential_clock",
+            &["model", "CorrChange", "monitoring", "horizon"],
+        ),
+        ("corrchange_window_clock", &["model", "CorrChange", "keys"]),
+        (
+            "corrchange_window_clock",
+            &["model", "CorrChange", "perm_counts"],
+        ),
+        (
+            "huber_refit_span",
+            &["model", "Robust", "cfg", "refit_clock"],
+        ),
+        ("huber_refit_span", &["model", "Robust", "place"]),
+        (
+            "huber_refit_span",
+            &["model", "Robust", "refit", "0", "rows"],
+        ),
+        (
+            "quantile_refit_span",
+            &["model", "Robust", "refit", "0", "rows"],
+        ),
+        (
+            "sgd_huber_refit_span",
+            &["model", "Sgd", "cfg", "refit_clock"],
+        ),
+        ("sgd_huber_refit_span", &["model", "Sgd", "place"]),
+        (
+            "sgd_huber_refit_span",
+            &["model", "Sgd", "refit", "0", "rows"],
+        ),
+        // Task 538: the span's cap, settable (537's rule).
+        (
+            "glm_refit_clock",
+            &["model", "Glm", "cfg", "max_state_bytes"],
+        ),
+        (
+            "huber_refit_span",
+            &["model", "Robust", "cfg", "max_state_bytes"],
+        ),
+        (
+            "sgd_huber_refit_span",
+            &["model", "Sgd", "cfg", "max_state_bytes"],
+        ),
+        // `ar`'s slots (PLAN 584 M12-18): the spacing and the carried place.
+        ("ar_spacing", &["model", "Ar", "cfg", "spacing"]),
+        ("ar_spacing", &["model", "Ar", "pos"]),
+        // `ar` (task 486): each target's ring of lags, full and filling,
+        // and its fit, solved and not yet.
+        ("ar", &["model", "Ar", "rings", "1"]),
+        ("ar", &["model", "Ar", "fits", "1", "beta"]),
+        ("ar", &["model", "Ar", "cfg", "lags"]),
+        ("ar_select", &["model", "Ar", "chosen", "1"]),
+        ("ar_select", &["model", "Ar", "chosen", "0"]),
+        ("ar_window", &["model", "Ar", "fits", "0", "win"]),
+        // `spectral` (task 491): each target's transform and its weights'.
+        ("spectral", &["model", "Spectral", "sums", "1", "x"]),
+        ("spectral", &["model", "Spectral", "sums", "0", "u"]),
+        // Under Lomb-Scargle, the weights' transform at twice each
+        // frequency.
+        ("spectral_ls", &["model", "Spectral", "sums", "1", "v"]),
+        // Under a window, its blocks and the closed blocks' total.
+        ("spectral_window", &["model", "Spectral", "win", "blocks"]),
+        ("spectral_window", &["model", "Spectral", "win", "total"]),
+        ("ar_filling", &["model", "Ar", "rings", "0"]),
+        ("ar_filling", &["model", "Ar", "fits", "0", "acc"]),
+        // `vector_ar`: its ring, full and filling, its fit, and what the
+        // last solve read: each test's statistic, the variances, and the
+        // chosen coefficients under `select`.
+        ("vector_ar", &["model", "VectorAr", "ring"]),
+        ("vector_ar", &["model", "VectorAr", "fit", "beta"]),
+        ("vector_ar", &["model", "VectorAr", "last", "wald"]),
+        ("vector_ar", &["model", "VectorAr", "last", "coef_var"]),
+        ("vector_ar", &["model", "VectorAr", "cfg", "causality"]),
+        ("vector_ar_select", &["model", "VectorAr", "last", "chosen"]),
+        ("vector_ar_window", &["model", "VectorAr", "fit", "win"]),
+        ("vector_ar_filling", &["model", "VectorAr", "ring"]),
+        // `audit` HLL++ and sliding-window HLL++ (PLAN 509): plain registers,
+        // sliding row-window Pareto entries, and sliding clock-window entries
+        // and place.
+        ("audit_hll", &["model", "Audit", "cfg", "distinct"]),
+        (
+            "audit_hll",
+            &["model", "Audit", "hll", "sketches", "Plain", "0"],
+        ),
+        ("audit_hll_rows", &["model", "Audit", "cfg", "distinct"]),
+        (
+            "audit_hll_rows",
+            &[
+                "model",
+                "Audit",
+                "hll",
+                "sketches",
+                "SlidingRows",
+                "cols",
+                "0",
+                "entries",
+            ],
+        ),
+        // Review 584 M17-11 (4): a temporal stamp in a clock window, the
+        // row clock's, a set cap, and a window saved past its cap.
+        (
+            "audit_hll_ns",
+            &[
+                "model",
+                "Audit",
+                "hll",
+                "sketches",
+                "SlidingClock",
+                "last_stamp",
+                "Ns",
+            ],
+        ),
+        (
+            "audit_hll_ns",
+            &["model", "Audit", "cfg", "distinct", "max_state_bytes"],
+        ),
+        (
+            "audit_hll_on_rows",
+            &[
+                "model",
+                "Audit",
+                "hll",
+                "sketches",
+                "SlidingClock",
+                "last_stamp",
+                "Int",
+            ],
+        ),
+        ("audit_hll_over", &["model", "Audit", "hll", "over"]),
+        ("audit_hll_clock", &["model", "Audit", "cfg", "distinct"]),
+        (
+            "audit_hll_clock",
+            &[
+                "model",
+                "Audit",
+                "hll",
+                "sketches",
+                "SlidingClock",
+                "cols",
+                "0",
+                "entries",
+            ],
+        ),
+        // `dependence`: decayed MI tables & scale, warm-up hold, row-windowed
+        // value ring & held ranks, and clock-windowed stamps & cadence.
+        (
+            "dependence_mi_decayed",
+            &["model", "Dependence", "mi_tables", "weights"],
+        ),
+        // Each target's squared weights, Miller-Madow's Kish size (584 B2, M14-8).
+        (
+            "dependence_mi_decayed",
+            &["model", "Dependence", "target_w2"],
+        ),
+        (
+            "dependence_mi_decayed",
+            &["model", "Dependence", "mi_tables", "x_edges"],
+        ),
+        (
+            "dependence_mi_decayed",
+            &["model", "Dependence", "mi_tables", "scale"],
+        ),
+        (
+            "dependence_warming",
+            &["model", "Dependence", "mi_hold", "xs"],
+        ),
+        // A margin pending beside the tables (PLAN 584 M14-3).
+        (
+            "dependence_pending",
+            &["model", "Dependence", "mi_hold", "xs"],
+        ),
+        (
+            "dependence_pending",
+            &["model", "Dependence", "mi_tables", "weights"],
+        ),
+        (
+            "dependence_window_rows",
+            &["model", "Dependence", "val_ring", "xs"],
+        ),
+        (
+            "dependence_window_rows",
+            &["model", "Dependence", "held_spearman"],
+        ),
+        (
+            "dependence_window_rows",
+            &["model", "Dependence", "held_xi"],
+        ),
+        (
+            "dependence_window_clock",
+            &["model", "Dependence", "val_ring", "stamps"],
+        ),
+        (
+            "dependence_window_clock",
+            &["model", "Dependence", "rank_since"],
+        ),
+        // `hoeffding_tree_classifier` & `hoeffding_tree_regressor` (task 503):
+        // branches, leaves, active observers, and capped-leaf deactivation.
+        (
+            "hoeffding_tree_classifier",
+            &["model", "HoeffdingTreeClassifier", "branches"],
+        ),
+        (
+            "hoeffding_tree_classifier",
+            &["model", "HoeffdingTreeClassifier", "leaves"],
+        ),
+        (
+            "hoeffding_tree_classifier_capped",
+            &["model", "HoeffdingTreeClassifier", "branches"],
+        ),
+        (
+            "hoeffding_tree_regressor",
+            &["model", "HoeffdingTreeRegressor", "trees", "0", "branches"],
+        ),
+        (
+            "hoeffding_tree_regressor",
+            &["model", "HoeffdingTreeRegressor", "trees", "1", "branches"],
+        ),
+        (
+            "hoeffding_tree_regressor_capped",
+            &["model", "HoeffdingTreeRegressor", "trees", "0", "branches"],
+        ),
+        // `bandit`: per-arm decayed data information and right-hand side.
+        ("bandit", &["model", "Bandit", "arms", "0", "d_info"]),
+        ("bandit", &["model", "Bandit", "arms", "0", "d_rhs"]),
+        ("bandit_lints", &["model", "Bandit", "arms", "1", "d_rhs"]),
+        (
+            "bandit_eps_greedy",
+            &["model", "Bandit", "arms", "2", "d_info"],
+        ),
+        // `half_space_trees`: latest and reference tumbling mass arrays.
+        ("half_space_trees", &["model", "HalfSpaceTrees", "l"]),
+        ("half_space_trees", &["model", "HalfSpaceTrees", "r"]),
+        (
+            "half_space_trees_warming",
+            &["model", "HalfSpaceTrees", "l"],
+        ),
+        // `random_cut_forest`: trees, bounding boxes, ring, FIFO, and shingle lag ring.
+        ("random_cut_forest", &["model", "RandomCutForest", "ring"]),
+        (
+            "random_cut_forest",
+            &["model", "RandomCutForest", "trees", "0", "boxes"],
+        ),
+        (
+            "random_cut_forest",
+            &["model", "RandomCutForest", "trees", "0", "free_nodes"],
+        ),
+        (
+            "random_cut_forest_shingle",
+            &["model", "RandomCutForest", "shingle"],
+        ),
+        // `sarima` (task 487): each target's ring and its flags, the
+        // filter's mean and covariance, the regressors' rings; filling,
+        // the ring alone.
+        ("sarima", &["model", "Sarima", "series", "1", "ys"]),
+        ("sarima", &["model", "Sarima", "series", "0", "a"]),
+        ("sarima", &["model", "Sarima", "series", "0", "p"]),
+        ("sarima", &["model", "Sarima", "xs", "1"]),
+        ("sarima", &["model", "Sarima", "cfg", "params", "1", "exog"]),
+        ("sarima_filling", &["model", "Sarima", "series", "0", "ys"]),
+        ("sarima_filling", &["model", "Sarima", "xs", "0"]),
+        // Estimated (task 487, part 3): a run's parameters, `R`, its rings
+        // and its regressors' filtered ring; a buffer's slots and their
+        // regressors before the start (in both fixtures; `sarima_estimated`
+        // holds a run and a buffer side by side).
+        (
+            "sarima_estimated",
+            &["model", "Sarima", "est", "0", "run", "x"],
+        ),
+        (
+            "sarima_estimated",
+            &["model", "Sarima", "est", "0", "run", "rm"],
+        ),
+        (
+            "sarima_estimated",
+            &["model", "Sarima", "est", "0", "run", "rings", "z"],
+        ),
+        (
+            "sarima_estimated",
+            &["model", "Sarima", "est", "0", "run", "rings", "xf", "1"],
+        ),
+        (
+            "sarima_buffering",
+            &["model", "Sarima", "est", "1", "buf", "w"],
+        ),
+        (
+            "sarima_buffering",
+            &["model", "Sarima", "est", "1", "buf", "xw"],
+        ),
+        // `gmm` (task 506): its started components, and before the start
+        // its buffer and the last try's fits with `K` and `K − 1`
+        // components (584).
+        ("gmm", &["model", "Gmm", "comps", "Full", "0", "w_sum"]),
+        (
+            "gmm_spherical",
+            &["model", "Gmm", "comps", "Spherical", "0", "w_sum"],
+        ),
+        (
+            "gmm_tied",
+            &["model", "Gmm", "comps", "Tied", "total", "w_sum"],
+        ),
+        (
+            "gmm_tied",
+            &["model", "Gmm", "comps", "Tied", "comps", "0", "w_sum"],
+        ),
+        // Review 584 M19-14: `Comps::Diag`, a krls decay pending on a null
+        // row, and the krls state's own fields.
+        ("gmm_diag", &["model", "Gmm", "comps", "Diag", "0"]),
+        ("gmm_full_buffer", &["model", "Gmm", "since_try"]),
+        (
+            "krls_decayed_waiting",
+            &["model", "Krls", "mode", "Ald", "pending_decay"],
+        ),
+        ("krls", &["model", "Krls", "mode", "Ald", "atoms"]),
+        ("krls", &["model", "Krls", "mode", "Ald", "l_d"]),
+        ("krls", &["model", "Krls", "w_target"]),
+        ("gmm_buffer", &["model", "Gmm", "buf_w"]),
+        ("gmm_buffer", &["model", "Gmm", "last_fit"]),
+        ("gmm_buffer", &["model", "Gmm", "last_fewer"]),
+        // PLAN 558 part 5, PLAN 584 M5-4: the GED fit: a started target's
+        // anchor, trusted sums and fit on a heavy stream; on a short linear
+        // one, both targets' starts still buffering, the Kish ratio beside.
+        ("dist_fit_ged", &["model", "DistFit", "ged", "0", "kappa"]),
+        (
+            "dist_fit_ged",
+            &["model", "DistFit", "ged", "1", "start", "rows"],
+        ),
+        (
+            "dist_fit_ged_heavy",
+            &["model", "DistFit", "ged", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_ged_heavy",
+            &["model", "DistFit", "ged", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_ged_heavy",
+            &["model", "DistFit", "ged", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_ged_heavy",
+            &["model", "DistFit", "ged", "0", "fit", "w_t"],
+        ),
+        // PLAN 558: the GED fit after a re-anchor: the anchor and trusted sums.
+        (
+            "dist_fit_ged_reanchored",
+            &["model", "DistFit", "ged", "0", "fit", "anchor"],
+        ),
+        // PLAN 558, PLAN 584 M5-1: Johnson's SU in its stepped coordinates:
+        // a started target's fit, its information, anchor and trusted sums;
+        // on the short linear stream, a target's start buffering.
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "fit", "info"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "fit", "g_t"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_johnsonsu_heavy",
+            &["model", "DistFit", "jsu", "0", "fit", "w_t"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "1", "start", "rows"],
+        ),
+        (
+            "dist_fit_johnsonsu",
+            &["model", "DistFit", "jsu", "1", "s4"],
+        ),
+        // PLAN 558: the normal inverse Gaussian, as Johnson's SU.
+        (
+            "dist_fit_nig_heavy",
+            &["model", "DistFit", "nig", "0", "fit", "theta"],
+        ),
+        (
+            "dist_fit_nig_heavy",
+            &["model", "DistFit", "nig", "0", "fit", "info"],
+        ),
+        (
+            "dist_fit_nig_heavy",
+            &["model", "DistFit", "nig", "0", "fit", "anchor"],
+        ),
+        (
+            "dist_fit_nig_heavy",
+            &["model", "DistFit", "nig", "0", "fit", "c_t"],
+        ),
+        (
+            "dist_fit_nig_heavy",
+            &["model", "DistFit", "nig", "0", "fit", "w_t"],
+        ),
+        ("dist_fit_nig", &["model", "DistFit", "nig", "1", "s4"]),
+        (
+            "dist_fit_nig_floc",
+            &["model", "DistFit", "nig", "0", "start", "wait"],
+        ),
+    ];
+    // Capped Hoeffding tree fixtures hold at least one cap-deactivated leaf.
+    {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == "hoeffding_tree_classifier_capped")
+            .expect("hoeffding_tree_classifier_capped");
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let leaves = at(&v, &["model", "HoeffdingTreeClassifier", "leaves"])
+            .and_then(rmpv::Value::as_array)
+            .expect("classifier leaves");
+        assert!(
+            leaves
+                .iter()
+                .any(|l| at(l, &["capped"]).and_then(rmpv::Value::as_bool) == Some(true)),
+            "hoeffding_tree_classifier_capped: expected at least one capped leaf"
+        );
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == "hoeffding_tree_regressor_capped")
+            .expect("hoeffding_tree_regressor_capped");
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let leaves = at(
+            &v,
+            &["model", "HoeffdingTreeRegressor", "trees", "0", "leaves"],
+        )
+        .and_then(rmpv::Value::as_array)
+        .expect("regressor leaves");
+        assert!(
+            leaves
+                .iter()
+                .any(|l| at(l, &["capped"]).and_then(rmpv::Value::as_bool) == Some(true)),
+            "hoeffding_tree_regressor_capped: expected at least one capped leaf"
+        );
+    }
+    // Each refit's first stamp, written only under a span (task 538): in
+    // glm on the summed clock, in expectile an integer stamp.
+    for (name, variant) in [
+        ("glm_refit_clock", "Glm"),
+        ("expectile_refit_clock", "Expectile"),
+    ] {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let first = at(&v, &["model", variant, "refit", "0", "first"]).expect("a first stamp");
+        assert!(!first.is_nil(), "{name}: no first stamp");
+    }
+    // kmeans' warm-up's first stamp (task 538, part 2), the first row's.
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "kmeans_spans_warming")
+        .expect("kmeans_spans_warming");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let first = at(&v, &["model", "KMeans", "warm_first"]).expect("a warm-up's first stamp");
+    assert!(!first.is_nil(), "kmeans_spans_warming: no first stamp");
+    // The span's first stamp, an integer stamp msgpack writes as integers
+    // (which `held` does not count): present, not nil.
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "garch_span")
+        .expect("garch_span");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let first = at(&v, &["model", "Garch", "series", "0", "first"]).expect("a first stamp");
+    assert!(!first.is_nil(), "garch_span: no first stamp");
+    // garch's start at its bound: a ring whose oldest row is not the first
+    // slot, rows let go, and the rows of its last try and since it, each
+    // an integer `held` does not count.
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "garch_bound")
+        .expect("garch_bound");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    for j in ["0", "1"] {
+        let series = |key: &str| {
+            at(&v, &["model", "Garch", "series", j, key])
+                .and_then(rmpv::Value::as_u64)
+                .unwrap_or(0)
+        };
+        for key in ["head", "tried", "since", "dropped"] {
+            assert!(series(key) > 0, "garch_bound: series {j}'s {key} is 0");
+        }
+    }
+    // dcc's start over a span: its first stamp, the clock's 0 on this
+    // stream, so present and not nil rather than held.
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dcc_span")
+        .expect("dcc_span");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let first = at(&v, &["model", "Dcc", "stage", "first"]).expect("a first stamp");
+    assert!(!first.is_nil(), "dcc_span: no first stamp");
+    // dcc's withheld start: the flag set and a refit counted (a bool and an
+    // integer, which `held` does not count); its statistic is 0 where the
+    // fit sits at a = 0, so present rather than held.
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dcc_withheld")
+        .expect("dcc_withheld");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let stage = |key: &str| at(&v, &["model", "Dcc", "stage", key]).cloned();
+    assert_eq!(stage("withheld"), Some(rmpv::Value::Boolean(true)));
+    assert!(
+        stage("refits")
+            .and_then(|r| r.as_u64())
+            .is_some_and(|r| r >= 1)
+    );
+    assert!(stage("lr").is_some_and(|l| l.as_f64().is_some_and(f64::is_finite)));
+    // dcc's margins read by their constant-variance nulls (review 584,
+    // M4-7): every series marked (a bool, which `held` does not count), its
+    // mean square above 0.
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dcc_margins_null")
+        .expect("dcc_margins_null");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let nulled = at(&v, &["model", "Dcc", "nulled"]).and_then(rmpv::Value::as_array);
+    assert!(nulled.is_some_and(|a| a.iter().all(|b| b.as_bool() == Some(true))));
+    let e2 = at(&v, &["model", "Dcc", "null_e2"]).and_then(rmpv::Value::as_array);
+    assert!(e2.is_some_and(|a| a.iter().all(|x| x.as_f64().is_some_and(|x| x > 0.0))));
+    // dcc's start at its bound: a ring whose oldest row is not the first
+    // slot, rows let go, and the rows of its last try and since it, each
+    // an integer `held` does not count.
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "dcc_bound")
+        .expect("dcc_bound");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let stage = |key: &str| {
+        at(&v, &["model", "Dcc", "stage", key])
+            .and_then(rmpv::Value::as_u64)
+            .unwrap_or(0)
+    };
+    for key in ["head", "tried", "since", "dropped"] {
+        assert!(stage(key) > 0, "dcc_bound: {key} is 0");
+    }
+    // Every form of `ddsketch`'s layout (review 584, M21-15): a zero count
+    // and its rows, a ring holding an absent target's code and a zero's, and
+    // a clock window that keeps its edge under a cap its rows passed, the
+    // overrun and the warning in the state.
+    let ddsketch = |name: &str| {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture"));
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    {
+        let name = "ddsketch_rows";
+        let v = ddsketch(name);
+        let codes: Vec<i64> = at(&v, &["model", "DdSketch", "ring", "codes"])
+            .and_then(rmpv::Value::as_array)
+            .expect("a ring")
+            .iter()
+            .filter_map(rmpv::Value::as_i64)
+            .collect();
+        assert!(codes.contains(&3), "{name}: no absent target's code");
+        assert!(codes.contains(&2), "{name}: no zero's code");
+        let zero =
+            at(&v, &["model", "DdSketch", "sketches", "0", "zero_n"]).and_then(rmpv::Value::as_u64);
+        assert!(zero.is_some_and(|n| n > 0), "{name}: zero_n {zero:?}");
+        assert!(held(at(&v, &["model", "DdSketch", "sketches", "0", "zero_w"]).unwrap()) > 0);
+    }
+    let v = ddsketch("ddsketch_over");
+    let over = at(&v, &["model", "DdSketch", "over"]).expect("the overrun");
+    assert!(over.as_u64().is_some_and(|b| b > 1_480), "{over}");
+    let warned = at(&v, &["model", "DdSketch", "warned"]).and_then(rmpv::Value::as_bool);
+    assert_eq!(warned, Some(true));
+    let closed = at(&v, &["model", "DdSketch", "cfg", "closed"]).and_then(rmpv::Value::as_str);
+    assert_eq!(closed, Some("both"));
+    let cap =
+        at(&v, &["model", "DdSketch", "cfg", "max_state_bytes"]).and_then(rmpv::Value::as_u64);
+    assert_eq!(cap, Some(1_480));
+    // A clock window's cap (task 499): the bytes of the row that would have
+    // passed it, an integer, and the warning raised.
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "realized_clock_capped")
+        .expect("realized_clock_capped");
+    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+    let over = at(&v, &["model", "Realized", "over"]).expect("the overrun");
+    assert!(over.as_u64().is_some_and(|b| b > 1_500), "{over}");
+    let warned = at(&v, &["model", "Realized", "warned"]).and_then(rmpv::Value::as_bool);
+    assert_eq!(warned, Some(true));
+    // `deco_warming` is saved inside the standardiser's warm-up (PLAN 551):
+    // its share at a fifth or more, so Kish's size at 5 or less, and no level;
+    // `deco` past it.
+    for (name, warm) in [("deco_warming", false), ("deco", true)] {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let share = at(&v, &["model", "Deco", "ratio", "w2_share"])
+            .and_then(rmpv::Value::as_f64)
+            .expect("a share");
+        let rho = at(&v, &["model", "Deco", "rho", "0"])
+            .and_then(rmpv::Value::as_f64)
+            .expect("a level");
+        assert_eq!(share < 0.2, warm, "{name}: share {share}");
+        assert_eq!(rho.is_finite(), warm, "{name}: level {rho}");
+    }
+    for (name, path) in FORMS {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let Some(field) = at(&v, path) else {
+            panic!("{name}: the state has no {}", path.join("."));
+        };
+        assert!(
+            held(field) > 0,
+            "{name}: {} is empty, so the fixture holds nothing of the layout it is there for",
+            path.join(".")
+        );
+        if path.last() == Some(&"warmup") {
+            let switched = at(field, &["switched"]).and_then(rmpv::Value::as_bool);
+            assert_eq!(
+                switched,
+                Some(!name.ends_with("_warming")),
+                "{name}: saved on the wrong side of the switch"
+            );
+        }
+    }
+    // Each shape keeps one list (66, task 327): the diagonal ones their
+    // variances alone and no whole matrix, in the model and in every window
+    // snapshot; the others their matrices and no diagonal list.
+    for (name, variant, list, diag) in [
+        ("hmm_diag", "Hmm", "states", true),
+        ("hmm", "Hmm", "states", false),
+        ("ew_class_diag", "EwClass", "classes", true),
+        ("ew_class_window", "EwClass", "classes", true),
+        ("ew_class", "EwClass", "classes", false),
+    ] {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let len = |key: &str| {
+            at(&v, &["model", variant, key])
+                .and_then(rmpv::Value::as_array)
+                .unwrap_or_else(|| panic!("{name}: the state has no {key}"))
+                .len()
+        };
+        let (whole, part) = (len(list), len(&format!("diag_{list}")));
+        assert_eq!(
+            (whole == 0, part == 0),
+            (diag, !diag),
+            "{name}: {whole} {part}"
+        );
+        if let Some(ring) =
+            at(&v, &["model", variant, "win", "snaps", "ring"]).and_then(rmpv::Value::as_array)
+        {
+            assert!(!ring.is_empty(), "{name}: the window holds no snapshot");
+            for (i, item) in ring.iter().enumerate() {
+                let moments = item.as_array().and_then(|t| t.get(2)).unwrap();
+                let n = |key: &str| {
+                    at(moments, &[key])
+                        .and_then(rmpv::Value::as_array)
+                        .map(Vec::len)
+                };
+                assert_eq!(n("classes"), Some(0), "{name}: snapshot {i}");
+                assert_eq!(n("diag_classes"), Some(3), "{name}: snapshot {i}");
+                assert!(
+                    held(at(moments, &["diag_classes"]).unwrap()) > 0,
+                    "{name}: snapshot {i}"
+                );
+            }
+        }
+    }
+    // `huber_sum` asks for the sum-scale prior and the emitted scale, and
+    // the rest do not (63, task 272 (a)).
+    for (name, want) in [("huber_sum", true), ("huber", false), ("huber_sets", false)] {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        for field in ["ridge_scale", "emit_scale"] {
+            let got = at(&v, &["model", "Robust", "cfg", field]).and_then(rmpv::Value::as_bool);
+            assert_eq!(got, Some(want), "{name}: cfg.{field}");
+        }
+    }
+    // Each Huber form names its scale, and the RMS's keeps no sketch.
+    for (name, variant, scale) in [
+        ("huber", "Robust", "rms"),
+        ("huber_mad", "Robust", "mad"),
+        ("sgd_huber", "Sgd", "rms"),
+        ("sgd_huber_mad", "Sgd", "mad"),
+    ] {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let got = at(&v, &["model", variant, "cfg", "huber_scale"]).and_then(rmpv::Value::as_str);
+        assert_eq!(got, Some(scale), "{name}: cfg.huber_scale");
+        let sketches = at(&v, &["model", variant, "mad"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap_or_else(|| panic!("{name}: the state has no mad"));
+        assert_eq!(sketches.is_empty(), scale == "rms", "{name}: mad");
+        // A MAD's sketch is bounded and names its band (docs/PLAN.md task
+        // 271 (b)); a sketch without one loads unbounded.
+        for q in sketches {
+            let band = at(q, &["band"]).and_then(rmpv::Value::as_u64);
+            let want = u64::from(rheon_core::MAD_BAND_OCTAVES);
+            assert_eq!(band, Some(want), "{name}: mad.band");
+        }
+    }
+    // Every snapshot a window holds keeps the counts as they stood before
+    // its row; past the first rows, a target's are above 0.
+    for (name, variant) in [("ewridge_window", "EwRidge"), ("lasso_window", "Lasso")] {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let ring = at(&v, &["model", variant, "win", "snaps", "ring"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap_or_else(|| panic!("{name}: the state has no window ring"));
+        assert!(!ring.is_empty(), "{name}: the window holds no snapshot");
+        for (i, item) in ring.iter().enumerate() {
+            let moments = item.as_array().and_then(|t| t.get(2)).unwrap_or_else(|| {
+                panic!("{name}: snapshot {i} is no (clock, stamp, moments, products)")
+            });
+            for field in ["nj", "n"] {
+                let Some(count) = at(moments, &["acc", "cross", field]) else {
+                    panic!("{name}: snapshot {i} has no acc.cross.{field}");
+                };
+                assert!(
+                    held(count) > 0,
+                    "{name}: snapshot {i}'s acc.cross.{field} is empty"
+                );
+            }
+        }
+    }
+    // Every windowed model keeps the running products of its decays, one
+    // per decay its window is read with -- two for `lasso`, its selection's
+    // beside its moments' -- and every snapshot the products it was taken
+    // at (docs/PLAN.md task 275).
+    for (name, variant, decays) in [
+        ("ewridge_window", "EwRidge", 1),
+        ("lasso_window", "Lasso", 2),
+        ("ew_cov_window", "EwCovModel", 1),
+        ("ew_class_window", "EwClass", 1),
+        ("marginal_window", "Marginal", 1),
+    ] {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let snaps = at(&v, &["model", variant, "win", "snaps"])
+            .unwrap_or_else(|| panic!("{name}: the state has no window"));
+        let live = at(snaps, &["decay"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap_or_else(|| panic!("{name}: the window has no running products"));
+        assert_eq!(live.len(), decays, "{name}: the running products");
+        assert!(held(&rmpv::Value::Array(live.clone())) > 0, "{name}: decay");
+        let ring = at(snaps, &["ring"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap();
+        assert!(!ring.is_empty(), "{name}: the window holds no snapshot");
+        for (i, item) in ring.iter().enumerate() {
+            let products = item
+                .as_array()
+                .and_then(|t| t.get(3))
+                .and_then(rmpv::Value::as_array)
+                .unwrap_or_else(|| panic!("{name}: snapshot {i} keeps no products"));
+            assert_eq!(products.len(), decays, "{name}: snapshot {i}'s products");
+            assert!(
+                held(item.as_array().unwrap().get(3).unwrap()) > 0,
+                "{name}: snapshot {i}"
+            );
+        }
+    }
+    type Listed<'a> = (&'a str, &'a [&'a str], &'a [&'a str]);
+    const LISTED: [Listed; 8] = [
+        ("kmeans", &["model", "KMeans", "clusters"], &["c_lo"]),
+        // Schema 59 (task 233, C-1): each column's smallest change and the
+        // changes at it, continuous values and a few values both.
+        (
+            "audit",
+            &["model", "Audit", "columns"],
+            &["min_change_count"],
+        ),
+        (
+            "audit_exact",
+            &["model", "Audit", "columns"],
+            &["min_change_count"],
+        ),
+        ("micro", &["model", "Micro", "mc"], &["s", "c_lo"]),
+        (
+            "audit",
+            &["model", "Audit", "columns"],
+            &["digest", "centroids"],
+        ),
+        (
+            "audit",
+            &["model", "Audit", "columns"],
+            &["digest", "buffer"],
+        ),
+        ("audit", &["model", "Audit", "columns"], &["lag"]),
+        (
+            "audit_exact",
+            &["model", "Audit", "columns"],
+            &["digest", "buffer"],
+        ),
+    ];
+    for (name, list, inner) in LISTED {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let Some(items) = at(&v, list).and_then(rmpv::Value::as_array) else {
+            panic!("{name}: the state has no list {}", list.join("."));
+        };
+        let mut lows = 0;
+        for item in items {
+            let Some(field) = at(item, inner) else {
+                panic!(
+                    "{name}: an element of {} has no {}",
+                    list.join("."),
+                    inner.join(".")
+                );
+            };
+            lows += held(field);
+        }
+        assert!(
+            lows > 0,
+            "{name}: no {} in {} holds a number, so the fixture holds nothing of the layout",
+            inner.join("."),
+            list.join(".")
+        );
+    }
+}

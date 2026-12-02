@@ -317,10 +317,11 @@ def ew_class(
     ``λ * n_c / (λ * n_c + w)`` on every row the class learns but its
     first, where ``n_c`` is 0 and the scale stays 1, so the
     ridge washes out as the class fills in, exactly as :func:`ew_cov`'s
-    ``precision_prior`` does. Under ``window_size`` the prior is one row of
-    weight 1 at the window's start, decayed as its rows are, over the
-    window's weight: a model of the window's rows at unit weights, so, as
-    :func:`rls`'s ``delta``, a weight column's scale moves a windowed model.
+    ``precision_prior`` does. Under ``window_size`` the prior is the
+    class's first row inside the window, at that row's weight, decayed as
+    its rows are, over the class's weight in the window: what a model fed
+    the window's rows reads, so a weight column times a constant moves
+    nothing, windowed or not.
     """
     if precision_prior is None:
         if reg_param is not None or var_smoothing is not None:

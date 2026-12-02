@@ -873,6 +873,16 @@ window's rows reads 0.46, at a half-life of 50 after 400 rows). It moves
 the same outputs under decay (the `ew_class_windowed` golden from 1.00 to
 2e-6 on one class's probability), changes no layout, and the kept
 `ew_class_window` sets go on as the current fixture does, as above.
+Then (PLAN 584, integration, the coordinator's ruling on M11-1): the unit
+row broke weight-scale invariance, a library contract, so a window's prior
+is its first learned row (each class's own, under `ew_class`) at that
+row's weight, decayed as the rows are, what a fresh model fed the
+window's rows reads. Each windowed `ew_cov` and `ew_class` keeps, beside
+its snapshots, a record of the first learned row after each
+(`FirstRows`: the snapshot's row count, the row's weight and the decay
+product at it, 32 bytes a class a snapshot). A state saved without the
+record (every kept set) reads the unit row as before and so goes on to
+the bit; the current fixtures regenerated.
 
 A thirty-third, the user's (2026-11-24: "No concern for continuing
 differently here"; PLAN 578h, review 2026-11-23 COV-5): `rcov`'s kernel

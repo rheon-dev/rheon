@@ -3697,3 +3697,58 @@ fn a_targets_kish_size_holds_at_weights_too_small_to_square() {
     let (tiny, _) = run(1e-200);
     assert!(tiny.iter().all(|r| r[0].is_some()), "1e-200");
 }
+
+/// A windowed `ew_cov`'s precision prior is the window's own: its first
+/// row inside the window at that row's weight, decayed as the rows are. So
+/// `mahal` reads what a fresh model fed the window's rows at their weights
+/// reads, to rounding, with and without decay, and a weight column times
+/// 100 moves it no further than rounding. One unit row at the window's
+/// start read the prior at the weights' scale (review 584, M11-1).
+#[test]
+fn a_window_reads_the_prior_its_own_rows_give() {
+    let cfg = |half_life: f64, window: Option<f64>| EwCovCfg {
+        bias: true,
+        n_features: 2,
+        decay: crate::Decay::Halflife(half_life),
+        stats: vec![EwCovStat::Mahal],
+        min_weight: 0.0,
+        precision_prior: Some(1.0),
+        mahal_quantiles: Vec::new(),
+        pca: 0,
+        pca_every: 0.0,
+        max_rows_between_pca: u32::MAX,
+        lags: Vec::new(),
+        window,
+        window_every: None,
+        max_rows_between_snapshots: None,
+        shrinkage: None,
+    };
+    let width = 6usize;
+    let mut s = 23u64;
+    let rows: Vec<([f64; 2], f64)> = (0..300)
+        .map(|i| {
+            let w = 1.0 + 0.75 * ((i % 3) as f64);
+            ([lcg(&mut s), 0.5 * lcg(&mut s)], w)
+        })
+        .collect();
+    for half_life in [f64::INFINITY, 50.0, 10.0] {
+        let mut at_unit = None;
+        for scale in [1.0, 100.0] {
+            let mut m = EwCovModel::new(cfg(half_life, Some(width as f64))).unwrap();
+            for (x, w) in &rows {
+                crate::OnlineModel::step(&mut m, x, &[], 1.0, scale * w);
+            }
+            let mut fresh = EwCovModel::new(cfg(half_life, None)).unwrap();
+            for (x, w) in &rows[rows.len() - width..] {
+                crate::OnlineModel::step(&mut fresh, x, &[], 1.0, scale * w);
+            }
+            let probe = [0.3, -0.2];
+            let got = m.mahal(&probe);
+            let want = fresh.mahal(&probe);
+            let what = format!("half-life {half_life} scale {scale}");
+            assert!((got - want).abs() <= 1e-9 * want, "{what}: {got} against {want}");
+            let unit = *at_unit.get_or_insert(got);
+            assert!((got - unit).abs() <= 1e-9 * unit, "{what}: {got} against {unit}");
+        }
+    }
+}

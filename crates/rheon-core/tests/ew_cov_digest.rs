@@ -244,7 +244,10 @@ fn digest_of(cfgs: Vec<(usize, String)>, libm: bool, states: bool, zero_shrinkag
 fn without_shrinkage_every_output_and_state_byte_is_as_before() {
     assert_eq!(
         format!("{:016x}", digest(portable(), false)),
-        "1a6a1da1414d7507",
+        // Moved by review 584's window prior (M11-1, integration): a
+        // window's prior is its first row at that row's weight, and its
+        // record of those rows is state; was 1a6a1da1414d7507.
+        "ee7adad8e8bd2074",
         "ew_cov without shrinkage moved"
     );
 }
@@ -338,7 +341,9 @@ fn classifier_digest_of(libm: bool, states: bool, zero_shrinkage: bool) -> u64 {
 fn without_shrinkage_every_classifier_state_byte_is_as_before() {
     assert_eq!(
         format!("{:016x}", classifier_digest(false)),
-        "d8a441ad73bdcfa4",
+        // Moved by review 584's window prior (M11-1, integration), as
+        // `ew_cov`'s above; was d8a441ad73bdcfa4.
+        "1d154b619d1ad091",
         "ew_class without shrinkage moved"
     );
 }

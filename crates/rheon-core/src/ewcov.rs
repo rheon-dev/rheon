@@ -37,9 +37,13 @@ mod merge_bound;
 /// co-moments, the prior read as one row at the start that decays as the
 /// rows do) for a window of weight `w_window` whose rows have decayed by `f`
 /// since its start (the factor the window's snapshot is carried forward
-/// by): the prior is a unit row at the window's start, so its weight in sum
+/// by), where the window keeps no record of its first row's weight (a state
+/// saved before [`crate::window::FirstRows`], which goes on as it was saved):
+/// the prior is a unit row at the window's start, so its weight in sum
 /// form is `f` and its share `f / W_R`, what a fresh model fed the window's
-/// rows reads at unit weights. The stream's `s·W` over the window's weight
+/// rows reads at unit weights. A window that keeps the record reads the
+/// prior at its first row's weight instead, so a weight's scale moves
+/// nothing (review 584, M11-1). The stream's `s·W` over the window's weight
 /// kept the whole stream's decay in it, so under a half-life the window's
 /// ridge tended to 0 as the stream ran: a windowed `ew_class` of 6 rows at a
 /// half-life of 50 read 1.00 after 400 rows where a model of the window's
@@ -1539,6 +1543,18 @@ impl EwCov {
         self.runs.forget();
     }
 
+    /// The precision prior of a window's view, once `w_sum` is the window's,
+    /// read as `sum` in sum form, the weight of the window's first learned
+    /// row decayed to now ([`crate::window::FirstRows`]): its share is
+    /// `sum / W_R`. A `sum` that is not a positive number, or a share past
+    /// the doubles, leaves the scale as it was.
+    pub(crate) fn set_window_prior(&mut self, sum: f64) {
+        let v = sum / self.w_sum;
+        if sum > 0.0 && v.is_finite() && v > 0.0 {
+            self.precision_scale = v;
+        }
+    }
+
     /// `self` made `src.clone()` with [`Self::set_moments_packed`]`(mean,
     /// lower, w_sum, q_sum)` applied, field for field, writing over what
     /// `self` holds rather than allocating: what a window's view is kept in
@@ -2820,6 +2836,22 @@ struct Windowed {
     /// the snapshots' stamps' ([`crate::Stamp`], task 175).
     clock: f64,
     snaps: crate::Snapshots<crate::Moments>,
+    /// The accumulator's first learned row after each snapshot, whose
+    /// weight is the precision prior over a window cut there
+    /// ([`crate::window::FirstRows`]). `None` in a state saved before it,
+    /// which reads a window's prior as one unit row at its start, as it was
+    /// saved under. Last, and not skipped, so both encodings read a state
+    /// without it.
+    #[serde(default)]
+    firsts: Option<crate::window::FirstRows>,
+}
+
+impl Windowed {
+    /// The precision prior in sum form of the window cut at `old`
+    /// ([`crate::window::FirstRows::prior`]).
+    fn prior(&self, old: &crate::Moments) -> Option<f64> {
+        self.firsts.as_ref()?.prior(old.rows?, self.snaps.product(0)?)
+    }
 }
 
 /// The next `n` slots of the row's output, for the caller to write whole:
@@ -2883,6 +2915,7 @@ impl EwCovModel {
                 Some(w) => Some(Windowed {
                     clock: 0.0,
                     snaps: crate::Snapshots::with_cadence(w, cadence)?,
+                    firsts: Some(crate::window::FirstRows::default()),
                 }),
                 None => None,
             },
@@ -2906,11 +2939,13 @@ impl EwCovModel {
     /// superset of the rows the window excludes -- the guarantee is honoured
     /// exactly and the shortfall is at most one snapshot's spacing.
     ///
-    /// Two things this does *not* carry over from the live accumulator: the
-    /// precision prior fades with the whole stream's decay rather than the
-    /// window's, and the subtraction is a difference of positives, so its
-    /// precision falls with the fraction discarded (negligible at
-    /// `window = 3·half_life`, where the correction is an eighth).
+    /// The precision prior is the window's own: its first learned row at
+    /// that row's weight, decayed as the rows are
+    /// ([`crate::window::FirstRows`]), what a fresh accumulator fed the
+    /// window's rows starts from. The subtraction is a difference of
+    /// positives, so its precision falls with the fraction discarded
+    /// (negligible at `window = 3·half_life`, where the correction is an
+    /// eighth).
     fn view(&self) -> std::borrow::Cow<'_, EwCov> {
         use std::borrow::Cow;
         let Some(win) = self.win.as_ref() else {
@@ -2927,7 +2962,12 @@ impl EwCovModel {
             return Cow::Borrowed(&self.cov);
         }
         match crate::truncated(&self.cov, old, f) {
-            Some(cov) => Cow::Owned(cov),
+            Some(mut cov) => {
+                if let Some(sum) = win.prior(old) {
+                    cov.set_window_prior(sum);
+                }
+                Cow::Owned(cov)
+            }
             None => {
                 // Nothing inside the window: every row since the boundary
                 // carried no weight, as rows of weight 0 after a gap longer
@@ -2960,7 +3000,7 @@ impl EwCovModel {
         if old.w == 0.0 {
             return &self.cov;
         }
-        kept.get().of(&self.cov, old, f, old.q.map(|_| 0.0))
+        kept.get().of(&self.cov, old, f, old.q.map(|_| 0.0), win.prior(old))
     }
 
     /// The components currently in force, if a refresh has happened.
@@ -3867,11 +3907,25 @@ impl crate::OnlineModel for EwCovModel {
                         lam,
                     }
                 });
+            if let Some(first) = win.firsts.as_mut() {
+                if win.snaps.took_last() {
+                    first.snapshot(self.cov.rows_learned());
+                }
+                if let Some(edge) = win.snaps.boundary().and_then(|(_, old)| old.rows) {
+                    first.trim(edge);
+                }
+            }
         }
         if self.shrink.is_some() {
             self.learn_fourth(x, lam, weight);
         }
         self.cov.update(x, lam, weight);
+        if weight > 0.0
+            && let Some(win) = self.win.as_mut()
+            && let (Some(first), Some(at)) = (win.firsts.as_mut(), win.snaps.product(0))
+        {
+            first.learned(self.cov.rows_learned(), weight, at);
+        }
         // Kish's size as of this learned row: a row that only ages the
         // moments keeps it ([`crate::ShrinkState`]).
         if weight > 0.0

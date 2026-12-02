@@ -662,6 +662,14 @@ impl Serialize for EwClass {
 struct Windowed {
     clock: f64,
     snaps: crate::Snapshots<ClassMoments>,
+    /// Each class's first learned row after each snapshot, whose weight is
+    /// the class's precision prior over a window cut there
+    /// ([`crate::window::FirstRows`]). `None` in a state saved before it,
+    /// which reads a window's prior as one unit row at its start, as it was
+    /// saved under. Last, and not skipped, so both encodings read a state
+    /// without it.
+    #[serde(default)]
+    firsts: Option<Vec<crate::window::FirstRows>>,
 }
 
 /// Every class's moments, before a row and decayed to it: in `classes`
@@ -816,6 +824,7 @@ impl EwClass {
             Some(w) => Some(Windowed {
                 clock: 0.0,
                 snaps: crate::Snapshots::with_cadence(w, cadence)?,
+                firsts: Some(vec![crate::window::FirstRows::default(); cfg.n_classes]),
             }),
             None => None,
         };
@@ -905,20 +914,33 @@ impl EwClass {
         if classes.len() != n {
             *classes = self.classes[..n].to_vec();
         }
-        for ((cov, old_c), out) in self.classes.iter().zip(&old.classes).zip(classes) {
+        // Each class's prior, the weight of its first row inside the window
+        // decayed to now ([`crate::window::FirstRows`]).
+        let now = win.snaps.product(0);
+        let prior = |c: usize, rows: Option<u64>| {
+            let firsts = win.firsts.as_ref()?.get(c)?;
+            firsts.prior(rows?, now?)
+        };
+        for (c, ((cov, old_c), out)) in self.classes.iter().zip(&old.classes).zip(classes).enumerate() {
             // A class with nothing inside the window scores nothing rather
             // than scoring on rows the window excludes.
             if !crate::window::truncated_into(cov, old_c, f, out, work) {
                 crate::window::emptied_into(cov, None, out, work);
+            } else if let Some(sum) = prior(c, old_c.rows) {
+                out.set_window_prior(sum);
             }
         }
         let n = self.diag_classes.len().min(old.diag_classes.len());
         if diag.len() != n {
             *diag = self.diag_classes[..n].to_vec();
         }
-        for ((cov, old_c), out) in self.diag_classes.iter().zip(&old.diag_classes).zip(diag) {
+        for (c, ((cov, old_c), out)) in
+            self.diag_classes.iter().zip(&old.diag_classes).zip(diag).enumerate()
+        {
             if !crate::window::truncated_diag_into(cov, old_c, f, out, work) {
                 crate::window::emptied_diag_into(cov, None, out, work);
+            } else if let Some(sum) = prior(c, old_c.rows) {
+                out.set_window_prior(sum);
             }
         }
         true
@@ -1596,6 +1618,26 @@ impl OnlineModel for EwClass {
             // decay carried to the boundary does, so no cached factor
             // survives a row. This is the cost the `window` doc states.
             self.factors.invalidate_all();
+            if let Some(firsts) = win.firsts.as_mut() {
+                let rows = |c: usize| match self.classes.get(c) {
+                    Some(cov) => cov.rows_learned(),
+                    None => self.diag_classes.get(c).map_or(0, EwCovDiag::rows_learned),
+                };
+                let took = win.snaps.took_last();
+                let front = win.snaps.boundary().map(|(_, old)| old);
+                for (c, first) in firsts.iter_mut().enumerate() {
+                    if took {
+                        first.snapshot(rows(c));
+                    }
+                    let edge = front.and_then(|old| match old.classes.get(c) {
+                        Some(m) => m.rows,
+                        None => old.diag_classes.get(c).and_then(|m| m.rows),
+                    });
+                    if let Some(edge) = edge {
+                        first.trim(edge);
+                    }
+                }
+            }
         }
         for (c, cov) in self.classes.iter_mut().enumerate() {
             if label == Some(c) {
@@ -1628,6 +1670,16 @@ impl OnlineModel for EwClass {
             } else {
                 cov.decay(lam);
             }
+        }
+        if let (Some(c), Some(win)) = (label, self.win.as_mut())
+            && let (Some(firsts), Some(at)) = (win.firsts.as_mut(), win.snaps.product(0))
+            && let Some(first) = firsts.get_mut(c)
+        {
+            let rows = match self.classes.get(c) {
+                Some(cov) => cov.rows_learned(),
+                None => self.diag_classes.get(c).map_or(0, EwCovDiag::rows_learned),
+            };
+            first.learned(rows, weight, at);
         }
         self.n_eff = lam * self.n_eff + if learn { weight } else { 0.0 };
         out.n_eff = n_before;
@@ -3858,58 +3910,88 @@ mod tests {
     }
 
     /// Under a window, the ridge each class's covariance takes is the
-    /// window's: the same rows learned by a fresh model give the same class
-    /// probabilities, under every covariance, with no decay (to rounding) and
-    /// under a half-life of 50 and of 10 rows (to the prior's offset, the
-    /// window's start against each class's first row: measured 0.002 and
-    /// 0.011, held to 0.02), whatever weight
-    /// the stream's first row had. The prior is one unit row at the window's start that
-    /// decays as the rows do; every view's ridge was the whole history's
-    /// share `s` (COV-3; rule 5's thirty-second exception), then `s·W /
-    /// W_R`, which kept the stream's decay and first weight: under a
-    /// half-life of 50, `full` read 1.00 after 400 rows for the class a
-    /// fresh model reads at 0.46 (review 584, M11-1).
+    /// window's: the same rows at the same weights learned by a fresh model
+    /// give the same class probabilities, to rounding, under every
+    /// covariance, with no decay and under a half-life of 50 and of 10 rows,
+    /// whatever weight the stream's first row had, and a weight column times
+    /// 100 moves none of them. A class's prior is its first row inside the
+    /// window, at that row's weight, decayed as the rows are: what a fresh
+    /// model's prior is. Every view's ridge was the whole history's share `s`
+    /// (COV-3; rule 5's thirty-second exception), then `s·W / W_R`, which
+    /// kept the stream's decay and first weight (under a half-life of 50,
+    /// `full` read 1.00 after 400 rows for the class a fresh model reads at
+    /// 0.46), then one unit row at the window's start, which a weight's scale
+    /// moved against the window's moments and which sat a row or two before
+    /// each class's first row (review 584, M11-1).
     #[test]
     fn a_window_reads_the_ridge_its_own_rows_give() {
         let (k, nc, width) = (2, 2, 6usize);
         let mut s = 11u64;
-        let rows: Vec<(Vec<f64>, usize)> = (0..400)
+        let rows: Vec<(Vec<f64>, usize, f64)> = (0..400)
             .map(|i| {
                 let c = i % nc;
                 let at = if c == 0 { -0.5 } else { 0.5 };
-                (vec![at + 0.3 * lcg(&mut s), 0.4 * lcg(&mut s)], c)
+                let w = 1.0 + 0.75 * ((i % 3) as f64);
+                (vec![at + 0.3 * lcg(&mut s), 0.4 * lcg(&mut s)], c, w)
             })
             .collect();
         for half_life in [f64::INFINITY, 50.0, 10.0] {
             for first_weight in [1.0, 2.5] {
                 for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
-                    let mut c = cfg(k, nc, covariance);
-                    c.decay = Decay::Halflife(half_life);
-                    c.precision_prior = 1.0;
-                    let mut windowed = c.clone();
-                    windowed.window = Some(width as f64);
-                    let mut m = EwClass::new(windowed).unwrap();
-                    for (i, (x, label)) in rows.iter().enumerate() {
-                        let w = if i == 0 { first_weight } else { 1.0 };
-                        m.step(x, &[Some(*label as f64)], 1.0, w);
-                    }
-                    let mut fresh = EwClass::new(c).unwrap();
-                    for (x, label) in &rows[rows.len() - width..] {
-                        fresh.step(x, &[Some(*label as f64)], 1.0, 1.0);
-                    }
                     let probe = [0.1, 0.05];
-                    let got = m.predict(&probe, 1.0).pred;
-                    let want = fresh.predict(&probe, 1.0).pred;
-                    let what = format!("{covariance:?} half-life {half_life} first {first_weight}");
-                    // Under decay the window's prior sits at its start and a
-                    // fresh model's at each class's first row in it, a row or
-                    // two later, so the two differ by that much decay.
-                    let tol = if half_life.is_finite() { 0.02 } else { 1e-9 };
-                    assert_eq!(got[0], want[0], "{what}: {got:?} against {want:?}");
-                    for (g, w) in got[1..].iter().zip(&want[1..]) {
-                        assert!((g - w).abs() <= tol, "{what}: {got:?} against {want:?}");
+                    let mut at_unit = None;
+                    for scale in [1.0, 100.0] {
+                        let mut c = cfg(k, nc, covariance);
+                        c.decay = Decay::Halflife(half_life);
+                        c.precision_prior = 1.0;
+                        let mut windowed = c.clone();
+                        windowed.window = Some(width as f64);
+                        let mut m = EwClass::new(windowed).unwrap();
+                        for (i, (x, label, w)) in rows.iter().enumerate() {
+                            let w = if i == 0 { first_weight } else { *w };
+                            m.step(x, &[Some(*label as f64)], 1.0, scale * w);
+                        }
+                        let mut fresh = EwClass::new(c).unwrap();
+                        for (x, label, w) in &rows[rows.len() - width..] {
+                            fresh.step(x, &[Some(*label as f64)], 1.0, scale * w);
+                        }
+                        let got = m.predict(&probe, 1.0).pred;
+                        let want = fresh.predict(&probe, 1.0).pred;
+                        let what = format!(
+                            "{covariance:?} half-life {half_life} first {first_weight} \
+                             scale {scale}"
+                        );
+                        assert_eq!(got[0], want[0], "{what}: {got:?} against {want:?}");
+                        for (g, w) in got[1..].iter().zip(&want[1..]) {
+                            assert!((g - w).abs() <= 1e-9, "{what}: {got:?} against {want:?}");
+                        }
+                        let unit = at_unit.get_or_insert_with(|| got.clone());
+                        for (g, u) in got[1..].iter().zip(&unit[1..]) {
+                            assert!((g - u).abs() <= 1e-9, "{what}: {got:?} against {unit:?}");
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    /// The records of each class's first row stay as many as the ring's
+    /// snapshots, at most: a long stream under a short window keeps them
+    /// bounded (`crate::window::FirstRows`).
+    #[test]
+    fn the_first_rows_kept_are_bounded_by_the_window() {
+        let mut c = cfg(2, 2, Covariance::Full);
+        c.decay = Decay::Halflife(20.0);
+        c.window = Some(8.0);
+        let mut m = EwClass::new(c).unwrap();
+        let mut s = 5u64;
+        for i in 0..2000 {
+            let label = i % 2;
+            m.step(&[lcg(&mut s), lcg(&mut s)], &[Some(label as f64)], 1.0, 1.0);
+            let win = m.win.as_ref().unwrap();
+            let held = win.snaps.len();
+            for first in win.firsts.as_ref().unwrap() {
+                assert!(first.len() <= held + 1, "row {i}: {} for {held}", first.len());
             }
         }
     }

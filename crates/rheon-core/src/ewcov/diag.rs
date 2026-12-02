@@ -425,6 +425,18 @@ impl EwCovDiag {
         self.runs.forget();
     }
 
+    /// The precision prior of a window's view, once `w_sum` is the window's,
+    /// read as `sum` in sum form, the weight of the window's first learned
+    /// row decayed to now ([`crate::window::FirstRows`]): its share is
+    /// `sum / W_R`. A `sum` that is not a positive number, or a share past
+    /// the doubles, leaves the scale as it was.
+    pub(crate) fn set_window_prior(&mut self, sum: f64) {
+        let v = sum / self.w_sum;
+        if sum > 0.0 && v.is_finite() && v > 0.0 {
+            self.precision_scale = v;
+        }
+    }
+
     /// `self` made `src.clone()` with [`Self::set_moments`] applied, field
     /// for field, writing over what `self` holds: [`EwCov`]'s
     /// `set_window_of`, for a diagonal accumulator. Where `self` is not of

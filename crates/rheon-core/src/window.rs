@@ -972,6 +972,20 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         })
     }
 
+    /// Whether the row [`Self::learn_decayed`] last placed was taken as a
+    /// snapshot: what an owner keeping a record beside each snapshot
+    /// ([`FirstRows`]) reads after it.
+    pub(crate) fn took_last(&self) -> bool {
+        self.since == 0 && self.limit.over.is_none()
+    }
+
+    /// The running product of the `which`-th decay as of the last learned
+    /// row, `None` before the first or in a state saved before the products
+    /// ([`Self::cut`]).
+    pub(crate) fn product(&self, which: usize) -> Option<Product> {
+        self.decay.get(which)
+    }
+
     /// The newest snapshot's place, which the spacing is measured from.
     pub(crate) fn newest(&self) -> Option<At> {
         self.ring
@@ -1488,16 +1502,21 @@ impl KeptView {
     /// `cov` with everything before the snapshot `old` subtracted (`f` the
     /// decay since it), [`truncated`]'s to the bit; or, where that holds no
     /// weight, `cov` emptied with Kish's sum `q_empty` ([`emptied_into`]).
+    /// `prior`, where given, is the window's precision prior in sum form
+    /// ([`FirstRows::prior`]).
     pub(crate) fn of(
         &mut self,
         cov: &EwCov,
         old: &Moments,
         f: f64,
         q_empty: Option<f64>,
+        prior: Option<f64>,
     ) -> &EwCov {
         let out = self.cov.get_or_insert_with(|| cov.clone());
         if !truncated_into(cov, old, f, out, &mut self.work) {
             emptied_into(cov, q_empty, out, &mut self.work);
+        } else if let Some(sum) = prior {
+            out.set_window_prior(sum);
         }
         out
     }
@@ -1624,6 +1643,81 @@ fn truncated_parts(
 fn no_spread(c: &mut [f64], k: usize, i: usize) {
     for j in 0..k {
         c[crate::ewcov::row_at(i.max(j)) + i.min(j)] = 0.0;
+    }
+}
+
+/// One accumulator's first learned row after each snapshot of its window
+/// that the ring holds: the snapshot's count of the accumulator's learned
+/// rows, that row's weight, and the window's running decay product at it.
+/// A window's precision prior is that row's weight decayed to now, as a
+/// fresh accumulator fed the window's rows starts its prior at its own first
+/// row's weight ([`FirstRows::prior`]); a unit row read the prior at a
+/// stream's scale, so a weight column times a constant moved the window's
+/// ridge against its moments (review 584, M11-1). One record per distinct
+/// count, so at most one per snapshot: bounded by the ring.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FirstRows(std::collections::VecDeque<FirstRow>);
+
+/// [`FirstRows`]' record: `w` 0 until the row is learned.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FirstRow {
+    rows: u64,
+    w: f64,
+    at: Product,
+}
+
+impl FirstRows {
+    /// A snapshot was taken while the accumulator had learned `rows` rows.
+    pub(crate) fn snapshot(&mut self, rows: u64) {
+        if self.0.back().is_none_or(|e| e.rows != rows) {
+            self.0.push_back(FirstRow {
+                rows,
+                w: 0.0,
+                at: Product::ONE,
+            });
+        }
+    }
+
+    /// The accumulator learned its `rows`-th row, of weight `w`, the
+    /// window's decay product at it `at`.
+    pub(crate) fn learned(&mut self, rows: u64, w: f64, at: Product) {
+        if let Some(e) = self.0.back_mut()
+            && e.rows + 1 == rows
+            && e.w == 0.0
+        {
+            e.w = w;
+            e.at = at;
+        }
+    }
+
+    /// The records before the window's boundary, a snapshot whose count was
+    /// `rows`, forgotten.
+    pub(crate) fn trim(&mut self, rows: u64) {
+        while self.0.front().is_some_and(|e| e.rows < rows) {
+            self.0.pop_front();
+        }
+    }
+
+    /// The precision prior's weight in sum form for a window whose boundary
+    /// is the snapshot whose count was `rows`: the first learned row's weight
+    /// after it, decayed to the product `now`. `None` where no record is
+    /// kept for it or its row is not yet learned.
+    pub(crate) fn prior(&self, rows: u64, now: Product) -> Option<f64> {
+        let e = self.0.iter().find(|e| e.rows == rows)?;
+        let v = e.w * now.since(e.at);
+        (e.w > 0.0 && v.is_finite()).then_some(v)
+    }
+
+    /// The records held.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+impl Footprint for FirstRows {
+    fn footprint(&self) -> usize {
+        self.0.len() * std::mem::size_of::<FirstRow>()
     }
 }
 

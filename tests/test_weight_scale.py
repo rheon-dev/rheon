@@ -89,10 +89,6 @@ REACH_EXCEPTIONS = {
     # scale, so rows a hundred times heavier are a hundred times surer
     # against the same drift.
     "kalman_shared": "an explicit q is absolute and is not scaled",
-    # The window's precision prior is one row of weight 1 at the window's
-    # start (a model of the window's rows at unit weights), a fixed mass a
-    # heavier stream outweighs sooner, as rls's delta.
-    "ew_class_window": "a window's prior is one unit row at its start",
 }
 
 SCALE = 100.0
