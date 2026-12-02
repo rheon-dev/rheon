@@ -235,7 +235,11 @@ pub fn checkpoint_bytes(stages: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
 /// # Errors
 ///
 /// What [`checkpoint_bytes`] refuses, as `InvalidInput`; or the
-/// filesystem's own error, the old file left as it was.
+/// filesystem's own error, the old file left as it was -- a folder that
+/// cannot be opened to be synced among them, checked before the rename.
+/// Once the rename is done, only a failed sync of the folder is an error,
+/// and its message says the new checkpoint is in place and not known to be
+/// on the disk; a filesystem that cannot sync a folder is no error.
 pub fn save_checkpoint(path: &Path, stages: &[(&str, &[u8])]) -> io::Result<()> {
     check_stages(stages).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     let (file, pending) = crate::atomic::AtomicFile::create(path)?;

@@ -2645,9 +2645,14 @@ def save_checkpoint(
     after the saves has no single point to resume from. A checkpoint holds every
     stage's state in one file. The file is written beside ``path`` under
     another name, flushed to the disk, and renamed over ``path``, so a reader
-    finds the old checkpoint or the new one and never a part of either. Once
-    the call returns, the new one survives a power loss. Commit the offsets
-    after it returns.
+    finds the old checkpoint or the new one and never a part of either. On
+    macOS and Linux, once the call returns, the new one survives a power
+    loss, since the folder is flushed after the rename; commit the offsets
+    after it returns. On Windows, which has no call that flushes a folder,
+    the rename is asked to write through to the disk before it returns; a
+    filesystem that does not take that request, and a Unix filesystem that
+    cannot flush a folder, give the weaker guarantee: a power loss soon
+    after the call may bring back the old checkpoint, whole.
 
     .. rubric:: Parameters
 
@@ -2675,7 +2680,10 @@ def save_checkpoint(
     ``IsADirectoryError``
         ``path`` is a folder.
     ``OSError``
-        The file cannot be written; the file at ``path`` is left as it was.
+        The file cannot be written, or the folder cannot be opened to be
+        flushed; the file at ``path`` is left as it was. Or, once the new
+        file is in place, flushing its folder failed: the message says the
+        new checkpoint is in place and not known to survive a power loss.
 
     .. rubric:: Examples
 
