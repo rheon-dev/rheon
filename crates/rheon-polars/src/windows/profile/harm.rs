@@ -162,7 +162,10 @@ fn term(i: usize) -> (i64, bool) {
     if i == 0 {
         (0, false)
     } else {
-        (i64::try_from(i.div_ceil(2)).unwrap_or(i64::MAX), i % 2 == 0)
+        (
+            i64::try_from(i.div_ceil(2)).unwrap_or(i64::MAX),
+            i.is_multiple_of(2),
+        )
     }
 }
 
@@ -458,7 +461,7 @@ impl Gram {
                 .sum::<f64>()
         };
         let share = 1.0 - quad(&g2, g);
-        if !(share >= -PIVOT) {
+        if share.is_nan() || share < -PIVOT {
             return f64::NAN;
         }
         // The fit of `x − c` at `φ`: the mean less `c`.
@@ -482,11 +485,11 @@ impl Gram {
             .collect();
         let v = dot(g, &q);
         let c_b = Self::share_b(&a, &g2, g, &self.s, &self.s2, p);
-        if !(c_b > PIVOT) {
+        if c_b.is_nan() || c_b <= PIVOT {
             return f64::NAN;
         }
         let v = if def.bias { v } else { v / c_b };
-        if !(v >= 0.0) {
+        if v.is_nan() || v < 0.0 {
             return f64::NAN;
         }
         if def.stat == ProfileStat::Std {

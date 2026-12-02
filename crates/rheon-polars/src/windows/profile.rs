@@ -1616,16 +1616,14 @@ mod tests {
             out[o].extend(col);
         }
         // From the second day each row's bin holds rows a day back.
-        for i in 48..240 {
+        let row = |i: usize| -> [f64; 5] { std::array::from_fn(|o| out[o][i]) };
+        for [m0, m1, v0, v1, q] in (48..240).map(row) {
+            assert!((m1 - m0).abs() < 1e-12, "mean: {m1} {m0}");
             assert!(
-                (out[1][i] - out[0][i]).abs() < 1e-12,
-                "mean row {i}: {} {}",
-                out[1][i],
-                out[0][i]
+                !v1.is_nan() && (v1 - v0).abs() < 1e-9,
+                "variance: {v1} {v0}"
             );
-            assert!(!out[3][i].is_nan(), "variance row {i}");
-            assert!((out[3][i] - out[2][i]).abs() < 1e-9, "variance row {i}");
-            assert!(!out[4][i].is_nan(), "quantile row {i}");
+            assert!(!q.is_nan(), "quantile");
         }
     }
 }
