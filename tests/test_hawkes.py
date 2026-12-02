@@ -541,9 +541,11 @@ def test_a_burst_in_a_clock_window_is_warned_of_once_and_refused_at_the_cap():
     with pytest.raises(Exception, match=r'group "a".*to \d+ bytes, above max_state_bytes of') as e:
         bank.fit_predict(burst("a", 100, 130))
     assert str(cap) in str(e.value)
-    # The bank learned part of the chunk and stops there.
-    with pytest.raises(Exception, match="cannot go on"):
-        bank.fit_predict(burst("b", 1, 30))
+    # Found on a copy before any row was learned: the bank is as it was, goes
+    # on with other groups' rows, and saves (a cap is a setting of the run).
+    assert "learned none of it" in str(e.value)
+    bank.fit_predict(burst("b", 1, 30))
+    bank.save_bytes()
 
 
 def _grid(n: int, seed: int, weights: bool = False) -> pl.DataFrame:

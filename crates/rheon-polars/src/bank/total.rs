@@ -87,8 +87,9 @@ impl Bank {
             && !(c > 0.0)
         {
             return Err(format!(
-                "max_total_bytes must be a number of bytes above 0, or inf for no bound, but it \
-                 is {c}. Give the bytes the bank may hold in all, or leave it out for 1 GiB."
+                "bank: max_total_bytes must be a number of bytes above 0, or inf for no bound, \
+                 but it is {c}. Give the bytes the bank may hold in all, or leave it out for 1 \
+                 GiB."
             ));
         }
         self.total.cap = cap;
@@ -175,8 +176,8 @@ impl Bank {
                         self.notices.push(format!(
                             "spec {:?}: a group holds {held} bytes of rows until their labels \
                              are known, past the {} a group's state is held to where \
-                             max_state_bytes is not given. A future major release refuses past \
-                             it; give max_state_bytes to choose the cap, or shorten the embargo.",
+                             max_state_bytes is not given, which a future major release refuses. \
+                             Give max_state_bytes to choose the cap, or shorten the embargo.",
                             spec.name,
                             rheon_core::DEFAULT_STATE_BYTES
                         ));
@@ -198,32 +199,30 @@ impl Bank {
             return;
         }
         let total = self.total_bytes();
-        let (what, past) = match self.total.cap {
-            Some(_) => (
-                format!("max_total_bytes of {}", crate::spec::num_label(cap)),
-                "At it the bank refuses the next chunk.",
+        let what = match self.total.cap {
+            Some(_) => format!(
+                "max_total_bytes of {}, at which the bank refuses the next chunk",
+                crate::spec::num_label(cap)
             ),
-            None => (
-                format!(
-                    "the default max_total_bytes of {}, which a bank gets when it sets none",
-                    crate::spec::num_label(cap)
-                ),
-                "A future major release refuses past it; set max_total_bytes (inf for no \
-                 bound) to choose.",
+            None => format!(
+                "the default max_total_bytes of {}, which a bank gets when it sets none and \
+                 which a future major release refuses past",
+                crate::spec::num_label(cap)
             ),
         };
         if !self.total.half_said && 2.0 * total as f64 > cap {
             self.total.half_said = true;
             self.notices.push(format!(
-                "bank: its groups' states hold {total} bytes in all, past half of {what}. \
-                 {past} Drop the groups the stream has finished with (drop_groups, or a \
-                 group_close), or raise max_total_bytes, to stay clear of it."
+                "bank: its groups' states hold {total} bytes in all, past half of {what}. Drop \
+                 the groups the stream has finished with (drop_groups, or a group_close), or \
+                 raise max_total_bytes (inf for no bound)."
             ));
         }
         if self.total.cap.is_none() && !self.total.default_said && total as f64 > cap {
             self.total.default_said = true;
             self.notices.push(format!(
-                "bank: its groups' states hold {total} bytes in all, past {what}. {past}"
+                "bank: its groups' states hold {total} bytes in all, past {what}. Set \
+                 max_total_bytes to choose, inf for no bound."
             ));
         }
     }

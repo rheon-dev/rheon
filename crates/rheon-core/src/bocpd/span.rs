@@ -143,3 +143,52 @@ impl Bocpd {
         Ok(())
     }
 }
+
+impl Bocpd {
+    /// The cap the state is held to now: the warm-up's while it warms up,
+    /// the runs' after.
+    pub(super) fn active_cap(&self) -> u64 {
+        if self.warming() {
+            self.warm_cap()
+        } else {
+            self.run_cap()
+        }
+    }
+
+    /// [`crate::OnlineModel::take_state_warning`].
+    pub(super) fn take_warning(&mut self) -> Option<(u64, u64)> {
+        let cap = self.active_cap();
+        self.warning.take().map(|b| (b, cap))
+    }
+
+    /// [`crate::OnlineModel::set_state_cap`]: the group's cap, in the
+    /// extras (review 584, P5-1).
+    pub(super) fn set_cap(&mut self, cap: Option<u64>) {
+        match (self.cfg.extras.as_deref_mut(), cap) {
+            (Some(e), _) => e.max_state_bytes = cap,
+            (None, Some(_)) => {
+                self.cfg.extras = Some(Box::new(super::BocpdCfgExtras {
+                    max_state_bytes: cap,
+                    ..Default::default()
+                }));
+            }
+            (None, None) => {}
+        }
+    }
+
+    /// [`crate::OnlineModel::held_state`]: the live runs are a summary that
+    /// sheds its runs of least mass at the cap, so only a warm-up over a span
+    /// is a state the cap refuses.
+    pub(super) fn warm_held(&self) -> Option<(u64, u64)> {
+        (self.warming() && self.cfg.warm_clock.is_some())
+            .then(|| (self.warm_bytes(self.warm.len()), self.warm_cap()))
+    }
+
+    /// [`crate::OnlineModel::state_row_bytes`].
+    pub(super) fn warm_row_bytes(&self) -> Option<u64> {
+        (self.warming() && self.cfg.warm_clock.is_some()).then(|| {
+            self.warm_bytes(self.warm.len() + 1)
+                .saturating_sub(self.warm_bytes(self.warm.len()))
+        })
+    }
+}

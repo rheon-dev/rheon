@@ -349,6 +349,22 @@ class ModelBank:
         .. rubric:: Returns
 
         An ``int`` of bytes.
+
+        .. rubric:: Examples
+
+        This code reads ``df`` from `Example data
+        <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
+
+        .. code-block:: python
+
+            spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], half_life=100.0)
+            bank = rp.ModelBank([spec], max_total_bytes=1 << 20)
+            bank.fit_predict(df)
+            print(bank.total_bytes() < 1 << 20)
+
+        .. code-block:: text
+
+            True
         """
         return int(self._native.total_bytes())
 

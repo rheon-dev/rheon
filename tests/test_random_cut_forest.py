@@ -524,8 +524,15 @@ def test_the_mean_codisp_is_rrcfs(case: int) -> None:
 
     n_trees = 4_000
     df = pl.DataFrame({f"x{j}": rows[:, j] for j in range(dims)})
+    # A hundred times the default forest's trees: its cap is written, as a
+    # spec that raises a shape setting past the default forest writes it.
     spec = rp.spec.random_cut_forest(
-        "r", features=[f"x{j}" for j in range(dims)], n_trees=n_trees, tree_size=16, seed=case
+        "r",
+        features=[f"x{j}" for j in range(dims)],
+        n_trees=n_trees,
+        tree_size=16,
+        seed=case,
+        max_state_bytes=16 << 20,
     )
     got = rp.ModelBank([spec]).fit_predict(df).unnest("r")["score"].to_numpy()[-1]
     se = math.sqrt(rr.var(ddof=1) * (1 / n_rrcf + 1 / n_trees))

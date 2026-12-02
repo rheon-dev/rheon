@@ -2446,48 +2446,23 @@ impl crate::OnlineModel for Bocpd {
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {
-        let cap = if self.warming() {
-            self.warm_cap()
-        } else {
-            self.run_cap()
-        };
-        self.warning.take().map(|b| (b, cap))
+        self.take_warning()
     }
 
     fn state_over_cap(&self) -> Option<(u64, u64)> {
-        let cap = if self.warming() {
-            self.warm_cap()
-        } else {
-            self.run_cap()
-        };
-        self.over.map(|b| (b, cap))
+        self.over.map(|b| (b, self.active_cap()))
     }
 
     fn set_state_cap(&mut self, cap: Option<u64>) {
-        match (self.cfg.extras.as_deref_mut(), cap) {
-            (Some(e), _) => e.max_state_bytes = cap,
-            (None, Some(_)) => {
-                self.cfg.extras = Some(Box::new(extras::BocpdCfgExtras {
-                    max_state_bytes: cap,
-                    ..Default::default()
-                }));
-            }
-            (None, None) => {}
-        }
+        self.set_cap(cap);
     }
 
-    // The live runs are a summary that sheds its runs of least mass at the
-    // cap, so only a warm-up over a span is a state the cap refuses.
     fn held_state(&self) -> Option<(u64, u64)> {
-        (self.warming() && self.cfg.warm_clock.is_some())
-            .then(|| (self.warm_bytes(self.warm.len()), self.warm_cap()))
+        self.warm_held()
     }
 
     fn state_row_bytes(&self) -> Option<u64> {
-        (self.warming() && self.cfg.warm_clock.is_some()).then(|| {
-            self.warm_bytes(self.warm.len() + 1)
-                .saturating_sub(self.warm_bytes(self.warm.len()))
-        })
+        self.warm_row_bytes()
     }
 
     /// Never told the row's hazard column, so a per-row hazard read from

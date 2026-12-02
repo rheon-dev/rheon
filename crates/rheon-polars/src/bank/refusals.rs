@@ -282,7 +282,7 @@ pub(crate) fn over_state_cap_message(
              one and goes on from there; feed it this chunk again."
         ),
         CapFound::BeforeLearning => format!(
-            "spec {name:?}{group}: {window} would take its state to {bytes} bytes in this chunk, \
+            "spec {name:?}{group}: {window} would take its state to {bytes} bytes, \
              above {given}, so the bank refused the chunk and learned none of it. \
              {shorten}{raise}: the cap is a setting of the run, not of the fit, so the bank \
              saved now loads under a larger one and takes the chunk."

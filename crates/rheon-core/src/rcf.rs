@@ -101,10 +101,11 @@ impl RandomCutForestCfg {
     /// 9 MiB this replaced held the default forest up to 32 features and
     /// refused it past them).
     pub fn cap_bytes(&self) -> u64 {
+        // The width a point has, `n_features * shingle_size`, is the
+        // spec's; the forest's trees and their points are the settings.
         let default_forest = Self {
             n_trees: RCF_DEFAULT_TREES,
             tree_size: RCF_DEFAULT_TREE_SIZE,
-            shingle_size: 1,
             ..self.clone()
         };
         crate::clock_span::settings_cap(self.max_state_bytes, default_forest.state_bytes())

@@ -380,14 +380,14 @@ impl HmmCfg {
                  more, or leave it out for no smoother.",
             );
         }
-        if let Some(cap) = ex.max_state_bytes {
-            if cap == 0 || cap > STATE_BYTES_CEILING {
-                no.refuse(format!(
-                    "hmm: max_state_bytes must be above 0 and at most {STATE_BYTES_CEILING} (64 MiB), \
-                     but it is {cap}. Give the bytes a group may hold, or leave it out for \
-                     {DEFAULT_STATE_BYTES} (256 KB)."
-                ));
-            }
+        if let Some(cap) = ex.max_state_bytes
+            && (cap == 0 || cap > STATE_BYTES_CEILING)
+        {
+            no.refuse(format!(
+                "hmm: max_state_bytes must be above 0 and at most {STATE_BYTES_CEILING} (64 MiB), \
+                 but it is {cap}. Give the bytes a group may hold, or leave it out for \
+                 {DEFAULT_STATE_BYTES} (256 KB)."
+            ));
         }
         if let Some(lag) = ex.smooth_lag.filter(|&l| l > 0) {
             let cap = ex.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES);
