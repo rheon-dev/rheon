@@ -90,10 +90,14 @@ pub fn row_bytes(n: usize, wide: bool, ext: usize) -> usize {
 }
 
 /// The bytes a queue holds in its rows, as [`row_bytes_with_ord`] counts them.
-pub(super) fn queue_bytes(q: &Queue) -> usize {
+pub(super) fn row_bytes_of(q: &Queue) -> usize {
     let ext = q.ext.iter().flatten().count();
     let ord = q.ord.iter().flatten().count();
-    q.len() * row_bytes_with_ord(q.n, q.wide(), ext, ord)
+    row_bytes_with_ord(q.n, q.wide(), ext, ord)
+}
+
+pub(super) fn queue_bytes(q: &Queue) -> usize {
+    q.len() * row_bytes_of(q)
 }
 
 /// Kernel `k`'s cap on its queue's bytes a group: the least its extrema or
@@ -106,6 +110,110 @@ pub(super) fn cap_of(k: &KernelDef, ops: &[OpDef], members: &[usize]) -> Option<
         .filter(|&&o| ops[o].stat.is_capped())
         .map(|&o| ops[o].max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES))
         .min()
+}
+
+/// The rows at the oldest end of `q` that `stale` takes, given each row's
+/// raw clock: the rows an eviction by it pops, counted with nothing moved.
+/// A queue's rows are in clock order, so `stale` holds on a prefix.
+fn leaving(q: &Queue, stale: impl Fn(i64) -> bool) -> usize {
+    let front = (0..q.front.len()).rev().map(|i| q.front.off[i]);
+    let back = (0..q.back.len()).map(|i| q.back.off[i]);
+    front.chain(back).take_while(|&off| stale(off)).count()
+}
+
+/// The rows kernel `ki`'s queue of group `g` holds once a row at raw clock
+/// `off` (`form`), at a new stamp or not, with `values`, is taken: what the
+/// row's own reads and its `since` event let go, and what it adds. `ends`
+/// says the group's windows end before the row (a reset, a cut, a session),
+/// which empties them. A row of a backward kernel joins its queue; a
+/// forward kernel's queue takes its open row, the row before, once the rows
+/// waiting on it this row reaches past have closed their windows. Each of
+/// those moves pops a prefix of the queue, the rows too old for one window
+/// being too old for every later one, so the rows that go are the longest
+/// such prefix.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn rows_after(
+    k: &KernelDef,
+    g: &Group,
+    ki: usize,
+    off: i64,
+    form: OffForm,
+    new_stamp: bool,
+    event: bool,
+    ends: bool,
+) -> usize {
+    let q = &g.queues[ki];
+    let joins = usize::from(k.direction == Direction::Backward || (!ends && g.open[ki].is_some()));
+    if ends {
+        return joins;
+    }
+    let past = |from: i64, far: bool| {
+        move |t_off: i64| {
+            let age = gap(form, t_off, from).cmp_window(k);
+            if far {
+                age == Ordering::Greater
+            } else {
+                age != Ordering::Less
+            }
+        }
+    };
+    let gone = match k.direction {
+        Direction::Backward => {
+            let far = k.closed.far(Direction::Backward);
+            let waits = k.closed.near(Direction::Backward);
+            // Under "right" and "both" the last stamp is read, at its own
+            // clock, as this one arrives; under "left" and "none" this
+            // stamp is read before its first row joins.
+            let read = if !new_stamp {
+                0
+            } else if waits {
+                if g.pending.is_empty() {
+                    0
+                } else {
+                    leaving(q, past(g.off, far))
+                }
+            } else {
+                leaving(q, past(off, far))
+            };
+            let since = if event {
+                leaving(q, |t_off| {
+                    gap(form, t_off, off).cmp_zero() == Ordering::Greater
+                })
+            } else {
+                0
+            };
+            read.max(since)
+        }
+        Direction::Forward => {
+            // The last waiting row whose window this row reaches past: the
+            // rows behind it leave as it closes.
+            let reaches = |t: &super::Wait| {
+                let d = gap(form, t.off, off).cmp_window(k);
+                if k.closed.far(Direction::Forward) {
+                    d == Ordering::Greater
+                } else {
+                    d != Ordering::Less
+                }
+            };
+            let near_in = k.closed.near(Direction::Forward);
+            g.waiting
+                .iter()
+                .skip(g.closed[ki])
+                .take_while(|t| reaches(t))
+                .last()
+                .map_or(0, |t| {
+                    leaving(q, |j_off| {
+                        let ahead = gap(form, t.off, j_off).cmp_zero();
+                        if near_in {
+                            ahead == Ordering::Less
+                        } else {
+                            ahead != Ordering::Greater
+                        }
+                    })
+                })
+        }
+    };
+    q.len() - gone + joins
 }
 
 impl super::Windows {

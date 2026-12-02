@@ -24,6 +24,18 @@ pub(super) struct Acc {
 }
 
 impl Acc {
+    /// Nothing in it: the sums of a row with no value of the operator, or of
+    /// no row. A segment of nothing moves no anchor ([`then_by`]).
+    #[inline]
+    pub(super) fn is_empty(&self) -> bool {
+        self.s == 0.0
+            && self.w == 0.0
+            && self.n == 0.0
+            && self.lo == 0.0
+            && self.q == 0.0
+            && self.e == 0.0
+    }
+
     /// A held value `x` of mass `m`: its sums as one row.
     #[inline]
     pub(super) fn held(x: f64, m: f64, var: bool) -> Acc {
@@ -217,8 +229,33 @@ pub(super) fn then(
 /// [`then`] with the discount across the two anchors given: the operators
 /// of a queue are folded at the same two anchors on a row, so the caller
 /// takes it once.
+///
+/// Looking back, a newer segment that adds nothing (a row with no value of
+/// the operator) leaves the sums where they are anchored: discounted to it
+/// at each such row, a run of them 1,074 half-lives long took every mass to
+/// 0 and a mean or a variance, a ratio of the masses that no discount
+/// changes, to null (review 2026-11-23, WIN-8). Where the operators of a
+/// queue share an anchor, [`then_by_moving`] keeps them together.
 #[inline]
 pub(super) fn then_by(
+    k: &KernelDef,
+    f: f64,
+    a: Acc,
+    a_at: f64,
+    b: Acc,
+    b_at: f64,
+    var: bool,
+) -> (Acc, f64) {
+    if k.direction == Direction::Backward && b.is_empty() {
+        return (a, a_at);
+    }
+    then_by_moving(k, f, a, a_at, b, b_at, var)
+}
+
+/// [`then_by`] with the anchor moved whatever `b` holds: for a row whose
+/// anchor its operators share, where some of them add to it.
+#[inline]
+pub(super) fn then_by_moving(
     k: &KernelDef,
     f: f64,
     a: Acc,
@@ -236,6 +273,22 @@ pub(super) fn then_by(
 /// [`then_by`] for a point-mass mean (`Stat::PointMean`).
 #[inline]
 pub(super) fn then_by_point(
+    k: &KernelDef,
+    f: f64,
+    a: Acc,
+    a_at: f64,
+    b: Acc,
+    b_at: f64,
+) -> (Acc, f64) {
+    if k.direction == Direction::Backward && b.is_empty() {
+        return (a, a_at);
+    }
+    then_by_point_moving(k, f, a, a_at, b, b_at)
+}
+
+/// [`then_by_moving`] for a point-mass mean.
+#[inline]
+pub(super) fn then_by_point_moving(
     k: &KernelDef,
     f: f64,
     a: Acc,

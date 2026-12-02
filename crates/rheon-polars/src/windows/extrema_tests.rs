@@ -401,3 +401,140 @@ fn the_flush_completeness_gated_on_since_agrees_with_the_extrema_test() {
     // Both forms of a queue were read: with an event's offset and without.
     assert!(checked.iter().all(|&n| n > 0), "{checked:?}");
 }
+
+/// P1a-7: the rows a capped queue holds once a row is taken are worked out
+/// before anything moves, and are the rows it then holds, on every row:
+/// both directions, every `closed`, ties, a `since` event, two groups, a
+/// gap past the cap and a session change. A queue whose cap one row passes
+/// refuses that row with the core as it was, to the byte, and takes the
+/// rows after it that fit.
+#[test]
+fn a_queue_is_measured_with_the_row_before_the_row_is_taken() {
+    let cfg = ClockCfg {
+        gap_cap: 5.0,
+        ..cfg()
+    };
+    let mut kernels = Vec::new();
+    let mut ops = Vec::new();
+    for direction in [Direction::Backward, Direction::Forward] {
+        for closed in [Closed::Right, Closed::Left, Closed::Both, Closed::Neither] {
+            for since in [None, Some(1)] {
+                if since.is_some() && direction == Direction::Forward {
+                    continue;
+                }
+                ops.push(OpDef {
+                    kernel: kernels.len(),
+                    ..op(Stat::Max, Partial::Keep, Some(1 << 20))
+                });
+                kernels.push(KernelDef {
+                    direction,
+                    ..kernel(Some(1.5), closed, since)
+                });
+            }
+        }
+    }
+    let mut core = Windows::new(kernels.clone(), ops.clone(), cfg).unwrap();
+    core.set_grouped(true);
+    let mut s = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut t = 0.0;
+    let mut checked = 0;
+    let mut sessions: HashMap<String, u64> = HashMap::new();
+    for i in 0..3000 {
+        let u = next();
+        t += if u < 0.3 {
+            0.0
+        } else if u < 0.31 {
+            7.0
+        } else {
+            0.25 * (next() * 4.0).floor()
+        };
+        let key = format!("g{}", usize::from(next() < 0.4));
+        let gi = core.group(Some(&key));
+        let session = u64::from(i >= 2000);
+        // A group's first row in the new session ends its windows.
+        let new_session = sessions.insert(key, session).is_some_and(|s| s != session);
+        let values = [next(), if next() < 0.05 { 1.0 } else { 0.0 }];
+        let row = RowIn {
+            group: gi,
+            clock: Some(ClockValue::F64(t)),
+            session: Some(session),
+            values: &values,
+            accept: true,
+            lists: &[],
+        };
+        let g = &core.groups[gi];
+        let new_stamp = g.stamp != row.clock;
+        let off = t.to_bits() as i64;
+        // The clocks' verdict, as `push` takes it, without moving them.
+        let ends = g.restart
+            || g.last_raw
+                .is_some_and(|l| super::past_cap(ClockValue::F64(t), l, 5.0))
+            || new_session;
+        let want: Vec<usize> = (0..kernels.len())
+            .map(|ki| {
+                let event = kernels[ki].since.is_some() && values[1] == 1.0;
+                extrema::rows_after(
+                    &kernels[ki],
+                    g,
+                    ki,
+                    off,
+                    OffForm::Bits,
+                    new_stamp,
+                    event,
+                    ends,
+                )
+            })
+            .collect();
+        core.push(&row).unwrap();
+        let g = &core.groups[gi];
+        for (ki, w) in want.iter().enumerate() {
+            assert_eq!(g.queues[ki].len(), *w, "row {i} kernel {ki}");
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 3000 * kernels.len());
+
+    // A cap of 4 rows: the fifth row at once is refused, the core untouched.
+    let row = extrema::row_bytes(1, false, 1);
+    let mut core = Windows::new(
+        vec![kernel(Some(100.0), Closed::Right, None)],
+        vec![op(Stat::Max, Partial::Keep, Some(4 * row as u64))],
+        cfg,
+    )
+    .unwrap();
+    let mut refused = 0;
+    // Rows 6 to 8 start over past the gap cap and fit.
+    for i in 0..9 {
+        let t = if i < 6 {
+            f64::from(i)
+        } else {
+            200.0 + f64::from(i)
+        };
+        let before = rmp_serde::to_vec_named(&core).unwrap();
+        let group = core.group(None);
+        let r = core.push(&RowIn {
+            group,
+            clock: Some(ClockValue::F64(t)),
+            session: None,
+            values: &[1.0, 0.0],
+            accept: true,
+            lists: &[],
+        });
+        match r {
+            Err(Refusal::OverCap { rows, .. }) => {
+                assert_eq!(rows, 5, "row {i}");
+                assert_eq!(rmp_serde::to_vec_named(&core).unwrap(), before, "row {i}");
+                refused += 1;
+            }
+            Ok(()) => assert!(i < 4 || i >= 6, "row {i} taken"),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(refused, 2);
+}

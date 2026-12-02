@@ -399,11 +399,10 @@ fn a_quantile_far_from_its_anchor_is_the_quantile_of_the_rows_moved_close() {
 /// the mean is the same on every null row, however far: 42 over `(−∞, 0]`
 /// and 50 over `(0, 1]` weigh the same from any later row, a mean of 46
 /// and a variance of 16, 32 with the count correction. The sums sank into
-/// the subnormals, the mean went to 33, then null.
-// Confirmed; the fix moves outputs past 5 ulps or the state's layout, so
-// it waits on the user (PLAN 578d, WIN-8), and this test fails until it lands.
+/// the subnormals, the mean went to 33, then null; a row with no value now
+/// moves no anchor, and a ratio is read where its sums are anchored (PLAN
+/// 584 B4b, option (d)).
 #[test]
-#[should_panic(expected = "against")]
 fn a_mean_over_null_rows_holds_however_far_they_run() {
     let rows: Vec<(f64, f64)> = (0..1100)
         .map(|i| {
@@ -429,11 +428,9 @@ fn a_mean_over_null_rows_holds_however_far_they_run() {
 
 /// WIN-8 (2): under `"left"` a row reads its window without itself, so
 /// at 540 and at 1080 the window holds 42 and 50 alone, 539 half-lives and
-/// more back: the variance went null at 540, the mean at 1080.
-// Confirmed; the fix moves outputs past 5 ulps or the state's layout, so
-// it waits on the user (PLAN 578d, WIN-1 and WIN-8), and this test fails until it lands.
+/// more back: the variance went null at 540, the mean at 1080. Read where
+/// their sums are anchored, they hold (PLAN 584 B4b, option (d)).
 #[test]
-#[should_panic(expected = "against")]
 fn a_left_closed_window_far_from_its_rows_keeps_their_proportions() {
     let k = || vec![kernel(Direction::Backward, 1.0, Some(5000.0), Closed::Left)];
     let ops = || vec![op(0, Stat::Mean), op(0, Stat::Var)];

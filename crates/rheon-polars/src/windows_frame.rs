@@ -3005,7 +3005,7 @@ impl WindowsRun {
                 cap,
             } => polars_err!(ComputeError:
                 "{WHO}: at row {} (counting from 0) a group's rolling window \
-                 holds {rows} rows of {row_bytes} bytes each, {} bytes, past max_state_bytes of \
+                 would hold {rows} rows of {row_bytes} bytes each, {} bytes, past max_state_bytes of \
                  {cap}. A window on a clock holds every row inside its span, so a burst of rows \
                  fills it. Shorten window_size, or raise max_state_bytes (at most 64 MiB).",
                 row(seq),
