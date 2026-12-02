@@ -13,19 +13,23 @@ impl Spec {
     /// the mechanism's, so it is decided by [`Spec::learns_late`] and not by
     /// the key that asks for the delay.
     fn refuse_late_lags(&self, kind: &str, lags: &str, no: &mut rheon_core::Refusals) {
-        if let Some(by) = self.learns_late() {
-            let leave = if by == "a formula target" {
-                "Give the target as a column".to_string()
-            } else {
-                format!("Leave {by} out")
-            };
-            no.refuse(format!(
+        match self.learns_late() {
+            Some("a formula target") => no.refuse(format!(
+                "spec {:?}: a formula target does not apply to {kind}, whose prediction reads \
+                 {lags}: a row learned late reads its own lags, one row back, but a row \
+                 predicted reads the newest values learned, the delay's span back, so the fit \
+                 and its predictions would not be the same regression. Give the target as a \
+                 column.",
+                self.name
+            )),
+            Some(by) => no.refuse(format!(
                 "spec {:?}: {by} does not apply to {kind}, whose prediction reads {lags}: a row \
                  learned late reads its own lags, one row back, but a row predicted reads the \
                  newest values learned, the delay's span back, so the fit and its predictions \
-                 would not be the same regression. {leave}.",
+                 would not be the same regression. Leave {by} out.",
                 self.name
-            ));
+            )),
+            None => {}
         }
     }
 
@@ -2361,8 +2365,8 @@ impl Spec {
                         no.refuse(format!(
                             "spec {:?}: evidence=True cannot be combined with prior_from, \
                              prior_weight or prior_include_intercept=False: the evidence chooses \
-                             the precision of a prior centred on 0, and a hierarchical prior is a \
-                             second prior, with its own centre and weight, that the evidence's \
+                             the precision of a prior centered on 0, and a hierarchical prior is a \
+                             second prior, with its own center and weight, that the evidence's \
                              fixed point does not account for. Leave them out, or set \
                              evidence=False.",
                             self.name

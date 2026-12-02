@@ -98,7 +98,7 @@ jobs:
         ewdiag:: ewridge:: exact:: expectile:: gaps:: garch:: glm:: gramfit:: hawkes:: hmm:: holt:: huber_refit::
         kalman:: krls:: lasso:: margbins:: oracle:: pieces:: power_variation:: rcov:: realized:: rls:: robust:: sandwich:: sarima::
         seqtest:: sgd:: shrink:: solve:: spectral::
-        specification:: streampca:: vector_ar:: window_moments::
+        spec_ext:: specification:: streampca:: vector_ar:: window_moments::
       # A release build, ten or more times faster than the debug build CI
       # tests, which matters under an emulator; with the debug build's
       # assertions and overflow checks, so the tests that expect one to

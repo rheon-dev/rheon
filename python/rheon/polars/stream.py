@@ -1687,7 +1687,7 @@ def merge(
     once where the others start twice, and from then on its rows sort with
     the others' rows of the day before, interleaved by time of day; nothing
     is refused, since no group's merged clock steps back. Merge streams that
-    restart only where each has rows every day, or one stream at a time.
+    start again only where each has rows every day, or one stream at a time.
 
     **Memory.** A stream in clock order has its least row still to come at
     its head, so the least head of all the streams is the next row out. The

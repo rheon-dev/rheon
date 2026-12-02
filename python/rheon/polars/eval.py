@@ -4525,12 +4525,15 @@ def _check_ew_gate_reachable(stat: str, half_life: float, min_samples: int, lags
     # need at μ = (need − 1)/(need + 1), μ = 0.5^(2/h).
     mu = (need - 1.0) / (need + 1.0)
     least = 2.0 * math.log(0.5) / math.log(mu)
+    # Up to three figures, rounded up, so the half-life named passes.
+    scale = 10.0 ** (2 - math.floor(math.log10(least)))
+    least = math.ceil(least * scale) / scale
     who = "rp.eval.diebold_mariano" if stat == "dm" else "rp.eval.clark_west"
     msg = (
-        f"{who}: half_life={half_life:g} can never be read: the statistic's variance is "
+        f"{who}: half_life={half_life:.3g} can never be read: the statistic's variance is "
         f"summed at weights whose size never passes {sup:.3g} rows, below the "
-        f"{need:g} that min_samples={min_samples} and lags={lags} ask for, so every row "
-        f"would be null. Set half_life to at least {least:.4g}, or lower min_samples or "
+        f"{int(need)} that min_samples={min_samples} and lags={lags} ask for, so every row "
+        f"would be null. Set half_life to at least {least:.3g}, or lower min_samples or "
         "lags."
     )
     raise ValueError(msg)

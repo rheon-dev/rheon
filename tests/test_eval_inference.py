@@ -169,7 +169,7 @@ class TestThePerRowFormAppliesMinSamples:
         with pytest.raises(ValueError, match="can never be read"):
             getattr(rp.eval, call)(df, **sides, lags=0, half_life=6.8, min_samples=10)
         # The default min_samples of 30 opens from a half-life of about 20.8.
-        with pytest.raises(ValueError, match="at least 20.79"):
+        with pytest.raises(ValueError, match="at least 20.8"):
             getattr(rp.eval, call)(df, **sides, half_life=20.0)
         getattr(rp.eval, call)(df, **sides, half_life=21.0)
         # Unweighted remains unaffected and reports on all 500 rows.

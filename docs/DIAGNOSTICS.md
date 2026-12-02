@@ -706,10 +706,10 @@ clock.
 
 **ADWIN, DDM, EDDM and KSWIN take their settings in `drift_options`, by
 river's names, and count rows, not clock.** Three of river's names are
-words the spec uses for another thing, so they take the spec's: river's
+words the spec uses for another thing, so they take the spec's. River's
 `clock` (ADWIN's rows between scans) is `scan_every_rows`, KSWIN's
 `window_size` is `window_rows` (a `window_size` is a span of the clock),
-and DDM's `drift_threshold` is `drift_sigmas`; river's spelling of each is
+and DDM's `drift_threshold` is `drift_sigmas`. River's spelling of each is
 refused naming the spec's. Each statistic is defined on a
 number of observations: ADWIN's bound on the rows of its window's two
 parts, DDM's binomial deviation of an error rate, EDDM's mean distance
@@ -1240,7 +1240,7 @@ runs.
   (`|d_t| <= bound`) using either the conjugate-mixture empirical Bernstein
   bound (`method="cm_eb"`, Howard et al. 2021) or predictable plug-in betting
   (`method="betting"`, Waudby-Smith and Ramdas 2024). Both are valid when each
-  differential has the tested mean given the rows before it; persistent
+  differential has the tested mean given the rows before it. Persistent
   differentials, or a target that looks ahead, reject a true null nearly
   always (99.8% of mean-zero AR(1) streams at 0.9), so test one row in each
   block longer than the errors' memory.
@@ -1265,9 +1265,9 @@ bounded memory per key. It accepts either a bank spec or plain `pred` and
 invariance. `rp.eval.reliability_bins` returns the underlying per-bin table
 without building t-digests. For an output too large to hold, each takes a query
 of it in place of the frame, as the tests of two specs do, and reads it a chunk
-at a time, reducing each chunk to bounded state per slot and group, except
-`interval_metrics` and the `quantiles` of `metrics` and `window_metrics`,
-which collect the query's rows for the slots they score.
+at a time, reducing each chunk to bounded state per slot and group.
+Two do not: `interval_metrics`, and the `quantiles` of `metrics` and
+`window_metrics`, collect the query's rows for the slots they score.
 The sums are centered, so a target far from zero keeps its variance.
 `merge_sums` adds the sums of several runs, the same to rounding whatever
 the split, and `from_sums` turns the total into the metrics. [Evaluate an output
