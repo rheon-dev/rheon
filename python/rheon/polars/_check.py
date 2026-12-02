@@ -1219,8 +1219,10 @@ def _audit_column(r: dict[str, Any], add: Any) -> None:
         ac is not None
         and math.isfinite(ac)
         and adjacent > 2
-        and (ac >= 1.0 or ac * math.sqrt(adjacent - 2) / math.sqrt(1.0 - ac * ac)
-             > RANDOM_WALK_PERSISTS_T)
+        and (
+            ac >= 1.0
+            or ac * math.sqrt(adjacent - 2) / math.sqrt(1.0 - ac * ac) > RANDOM_WALK_PERSISTS_T
+        )
     )
     if tau is not None and persists:
         crit = mackinnon_tau_c_1pct(adjacent)

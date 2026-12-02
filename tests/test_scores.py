@@ -927,9 +927,7 @@ def test_interval_metrics_reads_each_target_by_the_index_not_its_name():
         }
     )
     for targets in (["close_px"], ["close_px", "px"], ["c_ret", "px"]):
-        spec = rp.spec.ewridge(
-            "m", targets=targets, features=["x"], half_life=100.0, conformal=0.9
-        )
+        spec = rp.spec.ewridge("m", targets=targets, features=["x"], half_life=100.0, conformal=0.9)
         out = pl.concat([df, rp.ModelBank([spec]).fit_predict(df)], how="horizontal")
         got = rp.eval.interval_metrics(out, spec)
         assert sorted(got["target"].to_list()) == sorted(targets), (targets, got)

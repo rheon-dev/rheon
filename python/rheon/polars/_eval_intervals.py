@@ -218,9 +218,7 @@ def pinball_and_d2_frame(
                 parts.append(
                     part.select(keys)
                     .head(1)
-                    .with_columns(
-                        pl.lit(row.get(c), dtype=pl.Float64).alias(c) for c in col_names
-                    )
+                    .with_columns(pl.lit(row.get(c), dtype=pl.Float64).alias(c) for c in col_names)
                 )
 
             if n_pos < min_samples:
@@ -405,8 +403,7 @@ def _conformal_slots(
             if single_fits:
                 multi = None
             if multi is not None:
-                m = multi
-                lvl_str, suffix = m.group(1), m.group(2)
+                lvl_str, suffix = multi.group(1), multi.group(2)
                 hi_f = f"hi_c{lvl_str}_{suffix}"
                 pred_name = f"pred_{suffix}"
                 if hi_f in field_set and pred_name in pred_map:
@@ -416,8 +413,8 @@ def _conformal_slots(
                         continue
                     target, y_expr = pred_map[pred_name]
                     found.append((pred_name, target, lvl, fname, hi_f, y_expr))
-            elif (m := single) is not None:
-                suffix = m.group(1)
+            elif single is not None:
+                suffix = single.group(1)
                 hi_f = f"hi_{suffix}"
                 pred_name = f"pred_{suffix}"
                 if hi_f in field_set and pred_name in pred_map:
@@ -543,10 +540,10 @@ def _score_interval_arrays(
                 cuts.append(cut)
         bin_covs: list[float] = []
         valid = True
-        lo = 0
-        for hi in [*cuts, n]:
-            b_slice = order[lo:hi]
-            lo = hi
+        start = 0
+        for end in [*cuts, n]:
+            b_slice = order[start:end]
+            start = end
             if not b_slice:
                 valid = False
                 break

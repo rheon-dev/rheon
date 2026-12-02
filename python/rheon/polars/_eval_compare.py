@@ -834,7 +834,16 @@ def giacomini_white(
             return _eval._row_query(df, needed, schema, _step)
         states: dict[str, dict[tuple[Any, ...], _GwState]] = {t: {} for t in values}
         return _gw_chunk_rows(
-            df, values, keys, inst_cols, lags_i, inst_lags_i, horizon_i, lam, min_samples, name,
+            df,
+            values,
+            keys,
+            inst_cols,
+            lags_i,
+            inst_lags_i,
+            horizon_i,
+            lam,
+            min_samples,
+            name,
             states,
         )
 
@@ -879,9 +888,7 @@ def giacomini_white(
                 key = _key(kc[i] for kc in key_cols) if keys else ()
                 st = by_key.get(key)
                 if st is None:
-                    st = _GwState(
-                        q=q, lags=lags_i, instrument_lags=inst_lags_i, horizon=horizon_i
-                    )
+                    st = _GwState(q=q, lags=lags_i, instrument_lags=inst_lags_i, horizon=horizon_i)
                     by_key[key] = st
                     order.append(key)
                 st.step(float(d_val), exog, 1.0)

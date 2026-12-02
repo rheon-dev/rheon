@@ -697,9 +697,7 @@ def test_mackinnon_tau_c_matches_statsmodels_and_detects_short_random_walk():
     for n in (25, 30, 50, 100, 250, 1000, 10_000):
         crit = mackinnoncrit(N=1, regression="c", nobs=n)
         assert _check.mackinnon_tau_c(n) == pytest.approx(float(crit[1]), abs=1e-12, rel=1e-12)
-        assert _check.mackinnon_tau_c_1pct(n) == pytest.approx(
-            float(crit[0]), abs=1e-12, rel=1e-12
-        )
+        assert _check.mackinnon_tau_c_1pct(n) == pytest.approx(float(crit[0]), abs=1e-12, rel=1e-12)
 
     def audited(x: np.ndarray) -> rp.ModelBank:
         frame = pl.DataFrame({"t": np.arange(len(x), dtype=float), "x": x})
