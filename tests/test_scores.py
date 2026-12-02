@@ -966,3 +966,27 @@ def test_metrics_quantiles_keep_each_keys_dtype():
     got = rp.eval.window_metrics(timed, spec, clock="t", every="1h", quantiles=[0.5])
     assert got.schema["window_start"] == pl.Datetime("ns")
     assert got["pinball_q0.5"].null_count() == 0, got
+
+
+def test_ssc_keeps_equal_widths_in_one_stratum():
+    """Review 584, P7-11: equal-count strata over a stable sort put rows of
+    one width in different strata by their place in the frame; a stratum is
+    a set of sizes, so equal widths share one. With every width equal there
+    is one stratum and ``ssc`` is the coverage, however the rows are
+    ordered."""
+    rng = np.random.default_rng(11)
+    n = 300
+    y = rng.normal(size=n)
+    pred = np.zeros(n)
+    width = np.full(n, 1.6449)
+    for order in (np.arange(n), np.argsort(np.abs(y))):
+        df = pl.DataFrame(
+            {
+                "y": y[order],
+                "m": pl.DataFrame(
+                    {"pred_y": pred, "lo_y": pred - width, "hi_y": pred + width}
+                ).to_struct("m"),
+            }
+        )
+        got = rp.eval.interval_metrics(df, "m", coverage=0.9, ssc_bins=3).row(0, named=True)
+        assert got["ssc"] == pytest.approx(got["coverage"], abs=1e-15), got

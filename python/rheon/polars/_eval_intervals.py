@@ -527,16 +527,29 @@ def _score_interval_arrays(
     else:
         order = sorted(range(n), key=widths.__getitem__)
         q_sz, r_sz = divmod(n, ssc_bins)
+        # The equal-count cuts, each moved past the run of equal widths it
+        # falls in: a stratum is a set of sizes, so equal sizes share one
+        # (fewer strata where widths repeat), where a cut by position put
+        # rows of one width in two strata by their place in the frame
+        # (review 584, P7-11). Without ties the cuts are MAPIE's.
+        cuts: list[int] = []
+        pos = 0
+        for b_idx in range(ssc_bins - 1):
+            pos += q_sz + (1 if b_idx < r_sz else 0)
+            cut = pos
+            while 0 < cut < n and widths[order[cut]] == widths[order[cut - 1]]:
+                cut += 1
+            if cut < n and (not cuts or cut > cuts[-1]):
+                cuts.append(cut)
         bin_covs: list[float] = []
         valid = True
-        pos = 0
-        for b_idx in range(ssc_bins):
-            sz = q_sz + (1 if b_idx < r_sz else 0)
-            if sz == 0:
+        lo = 0
+        for hi in [*cuts, n]:
+            b_slice = order[lo:hi]
+            lo = hi
+            if not b_slice:
                 valid = False
                 break
-            b_slice = order[pos : pos + sz]
-            pos += sz
             bw = sum(pos_w[i] for i in b_slice)
             if bw <= 0.0:
                 valid = False
