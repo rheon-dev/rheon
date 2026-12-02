@@ -440,7 +440,8 @@ impl MiTables {
                 let mut at = 0;
                 self.for_each_share(j, t, |c, b| {
                     // NaN learned (the pair was empty) reads as moved.
-                    moved |= !((c - learned[at]).abs() <= 0.5 / b as f64);
+                    let within = (c - learned[at]).abs() <= 0.5 / b as f64;
+                    moved |= !within;
                     at += 1;
                 });
                 if moved {
