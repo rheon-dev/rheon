@@ -4979,8 +4979,8 @@ fn started_fresh(name: &str, schema: u32) -> bool {
 /// and RESET's moving origins (M22-2, DIAG-7 and DIAG-3) and the coverage
 /// test's ratio form (M18-3). Such a state saves its flag off, not the
 /// current fixture's bytes: it is held to saving bytes that load back the
-/// same (`bank_drift_kinds`: a kept ADWIN keeps the range it was built at). PROPOSED as rule 5's thirty-ninth exception, for the user's word
-/// (the coordinator's to raise): the precedent is the thirty-eighth's.
+/// same (`bank_drift_kinds`: a kept ADWIN keeps the range it was built at).
+/// Rule 5's fortieth exception, the user's, 2026-12-01.
 const OLD_FORM_KEPT: &[&str] = &["bank_autocorr", "bank_gated", "bank_drift_kinds"];
 
 fn old_form_kept(name: &str, schema: u32) -> bool {
