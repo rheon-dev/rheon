@@ -48,8 +48,9 @@ model that only the new build has is listed as an addition and passes.
   default, said at half and at it; set, a chunk opening groups past it is
   refused whole. `ModelBank(max_total_bytes=)`, `total_bytes()`, the
   command line's `max_total_bytes`. Rows held under `embargo` are counted,
-  and said past 256 KiB a group where no cap is given (P4a-8). `bars`
-  holds a loaded state to the caller's caps (P4b-15). Moves: nothing at
+  and said past 256 KiB a group where no cap is given (P4a-8).
+  `refresh_time(max_total_bytes=)` bounds its groups the same way (P4b-7).
+  `bars` holds a loaded state to the caller's caps (P4b-15). Moves: nothing at
   the defaults.
 
 - **`kalman`'s noise estimate is the model's noise, and a weight is a

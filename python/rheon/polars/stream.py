@@ -502,6 +502,7 @@ def refresh_time(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -521,6 +522,7 @@ def refresh_time(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -540,6 +542,7 @@ def refresh_time(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
     """Put series that tick at their own times on a common grid of refresh times.
 
@@ -609,6 +612,14 @@ def refresh_time(
     ``save_state``
         The path of a file to save the state to once the input is fed. Default
         ``None``: save nothing (Notes).
+    ``max_total_bytes``
+        The bytes the groups' states may hold in all; ``float("inf")`` for no
+        bound. A group holds a grid state for its series, or one a pair under
+        ``pairs=True``, fixed by the call, and a ``group`` key that only
+        grows, such as a day, adds one for each. ``None``, the default, is
+        1 GiB, said in a warning at half of it and at it, and not refused.
+        Set, the row that would open a group past it is refused, naming the
+        group. Not saved with the state.
 
     .. rubric:: Returns
 
@@ -834,10 +845,20 @@ def refresh_time(
     def build() -> _native.RefreshTime:
         if loaded is not None:
             return _native.RefreshTime.load_bytes(
-                loaded, names, series, clock, value, group, pairs, keep, age, skip_step_back
+                loaded,
+                names,
+                series,
+                clock,
+                value,
+                group,
+                pairs,
+                keep,
+                age,
+                skip_step_back,
+                max_total_bytes,
             )
         return _native.RefreshTime(
-            names, series, clock, value, group, pairs, keep, age, skip_step_back
+            names, series, clock, value, group, pairs, keep, age, skip_step_back, max_total_bytes
         )
 
     # The schema is what the operator says it is, taken from a run over no

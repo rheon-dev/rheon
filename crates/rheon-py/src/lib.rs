@@ -1147,7 +1147,7 @@ struct PyRefreshTime {
 #[pymethods]
 impl PyRefreshTime {
     #[new]
-    #[pyo3(signature = (names, series, clock, value, group=None, pairs=false, keep=None, age=false, skip_step_back=false))]
+    #[pyo3(signature = (names, series, clock, value, group=None, pairs=false, keep=None, age=false, skip_step_back=false, max_total_bytes=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         names: Vec<String>,
@@ -1159,12 +1159,15 @@ impl PyRefreshTime {
         keep: Option<Vec<String>>,
         age: bool,
         skip_step_back: bool,
+        max_total_bytes: Option<f64>,
     ) -> PyResult<Self> {
         Ok(Self {
             inner: rheon_polars::RefreshTime::new(names, pairs)
                 .map_err(PyValueError::new_err)?
                 .with_age(age)
-                .with_skip_step_back(skip_step_back),
+                .with_skip_step_back(skip_step_back)
+                .with_max_total_bytes(max_total_bytes)
+                .map_err(PyValueError::new_err)?,
             series,
             clock,
             value,
@@ -1176,7 +1179,7 @@ impl PyRefreshTime {
     /// A sampler that goes on from a saved state (`RefreshTime::load_bytes`):
     /// `names` and `pairs` must be the ones it was saved with.
     #[staticmethod]
-    #[pyo3(signature = (state, names, series, clock, value, group=None, pairs=false, keep=None, age=false, skip_step_back=false))]
+    #[pyo3(signature = (state, names, series, clock, value, group=None, pairs=false, keep=None, age=false, skip_step_back=false, max_total_bytes=None))]
     #[allow(clippy::too_many_arguments)]
     fn load_bytes(
         state: &[u8],
@@ -1189,6 +1192,7 @@ impl PyRefreshTime {
         keep: Option<Vec<String>>,
         age: bool,
         skip_step_back: bool,
+        max_total_bytes: Option<f64>,
     ) -> PyResult<Self> {
         Ok(Self {
             inner: rheon_polars::RefreshTime::load_bytes_with_options(
@@ -1199,6 +1203,7 @@ impl PyRefreshTime {
                 age,
                 skip_step_back,
             )
+            .and_then(|r| r.with_max_total_bytes(max_total_bytes))
             .map_err(PyValueError::new_err)?,
             series,
             clock,

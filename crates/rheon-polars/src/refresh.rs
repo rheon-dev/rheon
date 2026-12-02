@@ -204,8 +204,68 @@ pub struct RefreshTime {
     /// Transient run counters drained by [`Self::take_notices`].
     skipped_step_back_run: u64,
     skipped_groups_run: std::collections::HashSet<GroupKey, FixedState>,
+    /// What the groups may hold in all and hold (review 584, P4b-7). Not
+    /// state.
+    total: Totals,
 }
 
+/// The groups' total: `max_total_bytes`, `None` for the default of 1 GiB,
+/// which only notices, as rheon 2.0.0 held these groups with no bound; the
+/// bytes the groups hold, at [`RefreshTime::group_bytes`] each; and the
+/// notices past half of the cap and past the default.
+#[derive(Debug, Default)]
+struct Totals {
+    cap: Option<f64>,
+    bytes: u64,
+    notices: Vec<String>,
+    half_said: bool,
+    default_said: bool,
+}
+
+impl Totals {
+    /// A new group of `bytes`, the stream's `nth`, `key` at the input's row
+    /// `row`, admitted: refused past a cap the caller set, said past half
+    /// of it, and past the default where none is set.
+    fn admit(&mut self, bytes: u64, nth: usize, key: &GroupKey, row: usize) -> PolarsResult<()> {
+        let total = self.bytes.saturating_add(bytes);
+        let cap = self.cap.unwrap_or(rheon_core::DEFAULT_TOTAL_BYTES as f64);
+        if self.cap.is_some() && cap.is_finite() && total as f64 > cap {
+            polars_bail!(ComputeError:
+                "{WHO}: group {key} at row {row} (counting from 0) is group {nth} of the stream, \
+                 and the groups would hold {total} bytes, past max_total_bytes of {}. Raise \
+                 max_total_bytes (inf for no bound), or run each group's rows on its own.",
+                crate::spec::num_label(cap));
+        }
+        let words = match self.cap {
+            Some(_) => format!("max_total_bytes ({})", crate::spec::num_label(cap)),
+            None => format!(
+                "the default max_total_bytes ({}), which a call gets when it sets none; a \
+                 future major release refuses past it",
+                crate::spec::num_label(cap)
+            ),
+        };
+        if cap.is_finite() && !self.half_said && 2.0 * total as f64 > cap {
+            self.half_said = true;
+            self.notices.push(format!(
+                "{WHO}: the groups hold {total} bytes, past half of {words}, and each new group \
+                 adds {bytes}. Raise max_total_bytes, or run each group's rows on its own, to \
+                 stay clear of it."
+            ));
+        }
+        if self.cap.is_none() && !self.default_said && total as f64 > cap {
+            self.default_said = true;
+            self.notices.push(format!(
+                "{WHO}: the groups hold {total} bytes, past {words}. Set max_total_bytes (inf \
+                 for no bound) to choose."
+            ));
+        }
+        self.bytes = total;
+        Ok(())
+    }
+}
+
+/// Who a refusal of the sampler names.
+const WHO: &str = "rp.stream.refresh_time";
 /// A clock value as the order check compares it: a float as itself, an
 /// integer as itself (docs/PLAN.md task 200), a temporal value in integer
 /// nanoseconds since the epoch, exactly, whatever the column's unit. Read
@@ -437,7 +497,73 @@ impl RefreshTime {
             skipped_step_back: HashMap::default(),
             skipped_step_back_run: 0,
             skipped_groups_run: std::collections::HashSet::default(),
+            total: Totals::default(),
         })
+    }
+
+    /// `max_total_bytes`: what the groups may hold in all, `inf` for no
+    /// bound; `None`, the default, is 1 GiB, said in a notice at half of it
+    /// and at it and never refused. Set, the row that would open a group past
+    /// it is refused, naming the group. A setting of the run: a state does
+    /// not carry it, and one loaded past it is refused here.
+    ///
+    /// # Errors
+    ///
+    /// A cap not above 0, or the groups already past it.
+    pub fn with_max_total_bytes(mut self, cap: Option<f64>) -> Result<Self, String> {
+        if let Some(c) = cap
+            && !(c > 0.0)
+        {
+            return Err(format!(
+                "{WHO}: max_total_bytes must be a number of bytes above 0, or inf for no bound, \
+                 but it is {c}. Give the bytes the groups may hold in all, or leave it out for 1 \
+                 GiB."
+            ));
+        }
+        self.total.cap = cap;
+        self.total.bytes = self
+            .states
+            .keys()
+            .map(|k| self.group_bytes(k.as_str().map_or(0, str::len)))
+            .fold(0, u64::saturating_add);
+        if let Some(c) = cap.filter(|c| c.is_finite())
+            && self.total.bytes as f64 > c
+        {
+            return Err(format!(
+                "{WHO}: the state's {} groups hold {} bytes, past max_total_bytes of {}. Load it \
+                 with max_total_bytes of at least {}.",
+                self.states.len(),
+                self.total.bytes,
+                crate::spec::num_label(c),
+                self.total.bytes
+            ));
+        }
+        Ok(self)
+    }
+
+    /// The bytes a group holds, `key_len` bytes of key text included: its
+    /// grid states (one, or one a pair) and its last clock, each with its
+    /// map entry. Fixed by the call: `48 + key + s·(G + n·S) + 48 + key + I`
+    /// for `s` states of `n` series, `G` a grid state's bytes, `S` a series'.
+    pub fn group_bytes(&self, key_len: usize) -> u64 {
+        let (states, series) = if self.pairs.is_empty() {
+            (1, self.names.len())
+        } else {
+            (self.pairs.len(), 2)
+        };
+        let ats = if self.age {
+            series * std::mem::size_of::<Option<Instant>>()
+        } else {
+            0
+        };
+        let state =
+            std::mem::size_of::<GridState>() + series * std::mem::size_of::<SeriesState>() + ats;
+        (2 * (48 + key_len) + states * state + std::mem::size_of::<Instant>()) as u64
+    }
+
+    /// The bytes the groups hold in all, as `max_total_bytes` counts them.
+    pub fn total_bytes(&self) -> u64 {
+        self.total.bytes
     }
 
     /// The sampler, giving each point the age of each series' value: the
@@ -460,10 +586,11 @@ impl RefreshTime {
     /// Summary notices for stale rows dropped under `on_step_back = "skip"`,
     /// drained once per call.
     pub fn take_notices(&mut self) -> Vec<String> {
+        let mut said = std::mem::take(&mut self.total.notices);
         let rows = std::mem::take(&mut self.skipped_step_back_run);
         let groups = std::mem::take(&mut self.skipped_groups_run).len();
         if rows == 0 {
-            return Vec::new();
+            return said;
         }
         let row_word = if rows == 1 { "row" } else { "rows" };
         let msg = if self.grouped == Some(true) {
@@ -479,7 +606,8 @@ impl RefreshTime {
                  on_step_back=\"skip\" (clock stepped backward; stale rows dropped)."
             )
         };
-        vec![msg]
+        said.push(msg);
+        said
     }
 
     /// Total persisted stale rows dropped across all groups.
@@ -1188,6 +1316,9 @@ impl RefreshTime {
             // it by reference, rather than cloning the key into `entry` every
             // row (review 2026-09-18, minor).
             if !self.states.contains_key(&*key) {
+                let bytes = self.group_bytes(key.as_str().map_or(0, str::len));
+                self.total
+                    .admit(bytes, self.states.len() + 1, &key, self.rows_fed + row)?;
                 let init: Vec<GridState> = (0..n_states)
                     .map(|_| GridState::new(if self.pairs.is_empty() { m } else { 2 }, self.age))
                     .collect();
@@ -1759,6 +1890,54 @@ mod tests {
                 .unwrap_err()
                 .contains("more than once")
         );
+    }
+
+    /// The groups' total (review 584, P4b-7): set, the row that would open
+    /// a group past it is refused naming the group; left at its default it
+    /// is said, not refused; a loaded state past a cap is refused.
+    #[test]
+    fn the_groups_total_refuses_past_a_cap_set_and_is_counted_on_load() {
+        let df = df!(
+            "series" => ["a", "b", "a", "b", "a", "b"],
+            "t" => [1.0, 1.0, 2.0, 2.0, 3.0, 3.0],
+            "v" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            "g" => ["x", "x", "y", "y", "z", "z"],
+        )
+        .unwrap();
+        let names = ["a", "b"].map(str::to_string).to_vec();
+        let gcols = RefreshCols {
+            series: "series",
+            clock: "t",
+            value: "v",
+            group: Some("g"),
+            keep: &[],
+        };
+        let one = RefreshTime::new(names.clone(), false)
+            .unwrap()
+            .group_bytes(1);
+        let capped = |cap: f64| {
+            RefreshTime::new(names.clone(), false)
+                .unwrap()
+                .with_max_total_bytes(Some(cap))
+                .unwrap()
+        };
+        let mut rt = capped(2.5 * one as f64);
+        let e = rt.feed(&df, &gcols).unwrap_err().to_string();
+        assert!(e.contains("group z at row 4"), "{e}");
+        assert!(e.contains("past max_total_bytes"), "{e}");
+        let mut rt = capped(3.0 * one as f64);
+        rt.feed(&df, &gcols).unwrap();
+        assert_eq!(rt.total_bytes(), 3 * one);
+        // At the default a small stream says nothing; set, past half it does.
+        let mut quiet = RefreshTime::new(names.clone(), false).unwrap();
+        quiet.feed(&df, &gcols).unwrap();
+        assert!(quiet.take_notices().is_empty());
+        assert_eq!(rt.take_notices().len(), 1);
+        let bytes = rt.save_bytes().unwrap();
+        assert!(capped(1.0).with_max_total_bytes(Some(0.0)).is_err());
+        let loaded =
+            RefreshTime::load_bytes_with_options(&bytes, names, false, true, false, false).unwrap();
+        assert!(loaded.with_max_total_bytes(Some(2.0 * one as f64)).is_err());
     }
 
     #[test]

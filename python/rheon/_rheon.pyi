@@ -21,6 +21,7 @@ class RefreshTime:
         keep: list[str] | None = None,
         age: bool = False,
         skip_step_back: bool = False,
+        max_total_bytes: float | None = None,
     ) -> None: ...
     @staticmethod
     def load_bytes(
@@ -34,6 +35,7 @@ class RefreshTime:
         keep: list[str] | None = None,
         age: bool = False,
         skip_step_back: bool = False,
+        max_total_bytes: float | None = None,
     ) -> RefreshTime: ...
     def save(self, path: str) -> None: ...
     def feed(self, df: pl.DataFrame, limit: int | None = None) -> pl.DataFrame: ...
