@@ -4613,6 +4613,7 @@ fn most_under_key(v: &rmpv::Value, key: &str) -> f64 {
                 let own = if k.as_str() == Some(key) {
                     x.as_f64()
                         .or_else(|| x.as_u64().map(|u| u as f64))
+                        .or_else(|| x.as_bool().map(|b| f64::from(u8::from(b))))
                         .unwrap_or(0.0)
                 } else {
                     0.0
@@ -4628,13 +4629,18 @@ fn most_under_key(v: &rmpv::Value, key: &str) -> f64 {
 /// A start whose level is spent over its tries counts them in the state
 /// (review X1-6): `sarima`'s `tries` and `gmm`'s `held_out_tests` are
 /// written above 0 by a fixture that waited, so the form a waiting start
-/// takes is frozen.
+/// takes is frozen; and a quantile fit's `warm_by_variance` is written true
+/// (review X2-1), the kept sets holding its old form.
 #[test]
 fn the_spent_levels_try_counts_are_written() {
     if regenerating() {
         return;
     }
-    for (prefix, key) in [("sarima", "tries"), ("gmm", "held_out_tests")] {
+    for (prefix, key) in [
+        ("sarima", "tries"),
+        ("gmm", "held_out_tests"),
+        ("quantile", "warm_by_variance"),
+    ] {
         let most = frozen::ALL
             .iter()
             .filter(|f| f.name.starts_with(prefix))

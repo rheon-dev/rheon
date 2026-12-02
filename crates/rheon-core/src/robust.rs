@@ -2746,7 +2746,7 @@ impl Robust {
     fn leans(rows: f64, k: usize, intercept: bool) -> bool {
         let slopes = if intercept { k - 1 } else { k } as f64;
         let dof = rows - k as f64 - 1.0;
-        if !(dof > 0.0) {
+        if dof.is_nan() || dof <= 0.0 {
             return false;
         }
         let own = if intercept { 1.0 } else { 0.0 };
