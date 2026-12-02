@@ -4172,8 +4172,21 @@ mod tests {
                 );
             }
         }
+        // At the ceiling the states' matrices are 24 MiB, held to a cap that
+        // takes them (review 584, X3-3), and refused under the default.
+        assert!(
+            Hmm::new(HmmCfg {
+                warm_rows: Hmm::MAX_K,
+                ..cfg(2, Hmm::MAX_K)
+            })
+            .is_err_and(|e| e.contains("transition matrices"))
+        );
         let at = Hmm::new(HmmCfg {
             warm_rows: Hmm::MAX_K,
+            extras: Some(Box::new(HmmCfgExtras {
+                max_state_bytes: Some(crate::clock_span::STATE_BYTES_CEILING),
+                ..Default::default()
+            })),
             ..cfg(2, Hmm::MAX_K)
         })
         .unwrap();
