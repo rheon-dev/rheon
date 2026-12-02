@@ -310,7 +310,7 @@ pub use isotonic::{
 pub use kalman::{
     CovarianceForm, KALMAN_MAX_HORIZONS, Kalman, KalmanCfg, KalmanFamily, KalmanFilter, KalmanLink,
     KalmanObs, SMOOTH_MIN_WEIGHT, SMOOTH_STOOD, SMOOTH_UNSEEN, Smoothed, SmoothedRow, UkfNoise,
-    UkfRule,
+    UkfRule, kalman_gaussian_identity_refusal,
 };
 pub use krls::{
     ALD_PIVOT_FLOOR, DEFAULT_ALD_THRESHOLD as KRLS_DEFAULT_ALD_THRESHOLD,

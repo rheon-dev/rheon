@@ -451,6 +451,7 @@ fn kalman_predicts_the_same_at_every_level() {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     };
     holds(
         "kalman",
@@ -988,6 +989,7 @@ fn a_state_saved_mid_hold_resumes_to_the_bit() {
             coef_prior: None,
             emit_loglik: false,
             emit_mahal: false,
+            calibrated_noise: false,
         })
         .unwrap()
     });
@@ -1230,6 +1232,7 @@ fn a_row_of_no_weight_moves_no_mean() {
             coef_prior: None,
             emit_loglik: false,
             emit_mahal: false,
+            calibrated_noise: false,
         })
         .unwrap()
     });

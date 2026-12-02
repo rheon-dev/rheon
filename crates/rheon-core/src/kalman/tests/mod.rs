@@ -29,6 +29,7 @@ fn cfg(k: usize, m: usize, hl: Vec<f64>) -> KalmanCfg {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 
@@ -609,6 +610,7 @@ fn unstandardized_with_no_process_noise_is_bayesian_regression() {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     })
     .unwrap();
     // Accumulate the normal equations alongside, then compare with the
@@ -1800,6 +1802,7 @@ fn an_innovation_of_zero_or_a_target_not_a_number_corrects_nothing() {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     })
     .unwrap();
     assert_eq!(f64::from_bits(1) / 4.0, 0.0, "R / w underflows");
@@ -2126,6 +2129,7 @@ fn plain(p0: f64, half_life: f64, obs_var: Option<f64>) -> KalmanCfg {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 
@@ -2436,6 +2440,7 @@ fn settled_readiness(n_feat: usize, coef_hl: f64) -> (f64, f64, f64) {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     };
     let mut m = Kalman::new(c).unwrap();
     let mut s = 29u64;
@@ -2576,3 +2581,12 @@ mod smooth;
 mod nonlinear;
 // Task 519's coef_prior, emit_loglik and emit_mahal.
 mod extras;
+// Review 584's M1-2 and M1-4: the noise estimate is the model's noise, and
+// a weight column's scale moves no prediction.
+mod calibration;
+// Review 584's M1-3: `coef_prior` under `standardize`, the caller's prior
+// whatever the coordinates.
+mod prior_coords;
+// Review 584's M1-1 and M1-5: the nonlinear filters' start and iterated
+// step on targets far from a mean of 1.
+mod nonlinear_start;

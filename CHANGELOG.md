@@ -31,6 +31,28 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`kalman`'s noise estimate is the model's noise, and a weight is a
+  precision at the stream's own scale** (PLAN 584 M1-2, M1-4): `σ²` is the
+  EW mean of `e² / (z'P⁻z + 1/w)`, a row counting once, not of `w e²`, which
+  read the noise too large by the mean leverage (1.85 times at 20
+  coefficients and `coef_half_life` 20) and put the mean squared `mahal` at
+  50.7 under weights of 1 or 100 (1.00 now). The drift and `p0` are measured
+  at the EW mean weight, so a weight column times a constant moves no
+  prediction. Moves: `kalman.se_coef`, `kalman.forecast_var_*`,
+  `kalman.loglik_*`, `kalman.mahal_*`, `kalman.smoothed_se_coef`,
+  `kalman.error_inflation_*`; every `kalman` field under a weight column
+  whose mean is not 1 or an explicit `q`.
+- **`kalman`'s EKF and UKF start the level from the first observation and
+  take the iterated step** (PLAN 584 M1-1): from a start of 0 with one
+  linearized step, counts of mean 50 first predicted 4.4e10 and the inverse
+  link died on a first Gamma target above 3. A row whose index has no mean
+  is `not_identified`. `filter="ekf"`/`"ukf"` with a Gaussian identity
+  observation is refused (M1-9). Moves: every nonlinear `kalman` field.
+- **`kalman`'s `coef_prior` under `standardize` is the caller's prior**
+  (PLAN 584 M1-3); it was 17.2 off at the first row on a feature of mean 10.
+  Moves: `kalman.*` with `coef_prior`. A huge `p0` in the covariance form
+  warns at the call (M1-10).
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
@@ -1680,6 +1702,8 @@ model that only the new build has is listed as an addition and passes.
 
 ### Fixed
 
+- A `kalman` state with a smoother round-trips the positional msgpack
+  encoding (PLAN 584 M1-8).
 - **The incomplete beta and gamma functions in the deep tail** (PLAN 558).
   `betainc`, `gammainc` and `gammaincc` now compute with the core's own
   series and continued fractions on `libm`, in place of the earlier ones,
@@ -3669,6 +3693,8 @@ model that only the new build has is listed as an addition and passes.
 
 ### Performance
 
+- `kalman`'s EKF takes 125 to 278 ns a row at 5 features, 391 to 553 at 20
+  (arm64), the UKF 9% to 25% more, the linear filter 3% to 7% (PLAN 584 M1).
 - **Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and
   a windowed `ewm_mean` or `ewm_sum` take 9% to 31% fewer instructions a
   row.** `ewridge`'s solve keeps its rarer paths (the evidence, a prior,

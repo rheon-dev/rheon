@@ -93,6 +93,48 @@
 //! and nothing here changes. The sections below say which form each rule
 //! is.
 //!
+//! **The noise estimate, and a weight as a precision (review 584, M1-2 and
+//! M1-4; [`KalmanCfg::calibrated_noise`], which every model the bank builds
+//! sets).** Under the model a row's innovation is `e ~ N(0, σ² s)`, `s = z'
+//! P⁻ z + 1 / w` in units of the noise: the gain reads a weight as a
+//! precision, a row of weight `w` carrying the noise `σ² / w`. The noise
+//! `σ²_j` is the EW mean of each row's `e² / s`, a row counting once: the
+//! squared standardized innovation, one draw of `σ² χ²₁` whatever the row's
+//! leverage and weight, the scale's estimate in West and Harrison §4.5. So
+//! `pred_var = σ² s` is calibrated by construction, and so are `se_coef`,
+//! the forecasts' variances, `loglik` and `mahal`. The estimate before it,
+//! the EW mean of `w e²` over `w`, read `σ² (1 + w z' P⁻ z)` averaged, too
+//! large by the mean leverage, which grows with `k / coef_half_life`:
+//! measured on the model's own truth, a walk at the drift the half-life
+//! implies, 1.16 times `σ²` at `k = 10` and `coef_half_life` 50, 1.28 at
+//! `k = 20`, 1.85 at `k = 20` and 20, the predictive variance as much too
+//! large (`kalman/tests/calibration.rs`). And under a weight column it read
+//! `σ² / w̄`, where the gain read a precision: weights of 1 or 100 put the
+//! mean squared `mahal` at 50.7, weights uniform on 0.3 to 3 at 1.65; it is
+//! 1 under each now. On a truth that does not move the estimate reads below
+//! `σ²`, as the drift's variance the truth lacks is counted as the
+//! coefficients' (the readout `se_coef` below).
+//!
+//! The drift `coef_half_life` derives is matched to EW-RLS at the
+//! information the rows carry, and the prior `p0` is "as uncertain as one
+//! observation" of the rows the stream has: both are measured at the
+//! stream's own weight scale `w̄`, the EW mean weight of the rows a
+//! covariance took (each target's EW weight `wj` over its EW count of
+//! rows), so the drift is `(ln 2 D / h)² / w̄` and the prior `p0 / w̄` in
+//! units of the noise. At a constant weight `w` the steady state is `p² w /
+//! (1 + p w) = c²`, so measured against a weight of 1 the gain was about `c
+//! √w` and the memory `h / √w`: a step in the truth took 51 rows to half
+//! learn at `w = 1` and `coef_half_life` 50, 26 at 4, 6 at 100 and 501 at
+//! 0.01; it takes 51 at each now, and a weight column times a constant moves
+//! no prediction, as it moves none in `ewridge` or `rls`. The prior waits
+//! for the first row that observes its covariance's targets, whose weight is
+//! the scale until a history gives one; the readouts that describe a row
+//! with no weight -- `pred_var`, the forecasts' variances, the readiness --
+//! read the noise of a row at `w̄`. Without a weight column `w̄` is 1 and
+//! nothing of this moves. An explicit `q` is absolute and is not scaled.
+//! A state saved before it has no such setting and goes on as it was
+//! fitted.
+//!
 //! **Reversion (ENHANCEMENTS E41).** `revert_half_life` gives each slot a
 //! reversion half-life `r_i`: between observations the coefficient mean
 //! shrinks toward zero by `2^(-d/r_i)`, so a coefficient no row has
@@ -151,14 +193,18 @@
 //! the last (docs/PLAN.md task 211).** `D` is the clock since the
 //! covariance last took a row that observes its target -- present, at a
 //! positive weight; under `share_p` any of the targets -- and a row that
-//! observes none, a null target or a weight of 0, only adds its `d` to it.
-//! The noise is not additive over a split gap: `q (d₁² + d₂²) < q (d₁ +
-//! d₂)²`. Charged per row, as it was, a row of weight 0 inside a gap -- which
-//! must advance the clock and teach nothing (hard rule 9) -- shrank the
-//! gap's noise and moved every later prediction (0.197 at `coef_half_life`
-//! 20 on the review's stream of 2026-10-08), and so did a null target, and
-//! `rp.stream.embargo`'s doubled stream, whose predict rows are such rows,
-//! parted from the native embargo. And a target seen on one row in `n` took
+//! observes none, a null target, only adds its `d` to it. The model's own
+//! `step` at a weight of 0 does the same: a direct caller reaches it, and so
+//! does a row of the stream whose feature is not usable. A row of a stream
+//! whose weight is 0 never reaches `step`: the stream scores it with
+//! `predict` and leaves every clock where it was, the next row decaying as
+//! if it were not there (hard rule 9). The noise is not additive over a
+//! split gap: `q (d₁² + d₂²) < q (d₁ + d₂)²`. Charged per row, as it was, a
+//! row of weight 0 inside a gap shrank the gap's noise and moved every later
+//! prediction (0.197 at `coef_half_life` 20 on the review's stream of
+//! 2026-10-08), and so did a null target, and `rp.stream.embargo`'s doubled
+//! stream, whose predict rows are such rows, parted from the native
+//! embargo. And a target seen on one row in `n` took
 //! `n` charges of `q d²` where one of `q (n d)²` was due: its memory grew as
 //! `h √n`, 166, 270 and 462 clock units at `n` = 4, 10 and 25 against 74.5
 //! seen on every row. Charged per observation, the matching above is made at
@@ -290,8 +336,9 @@
 //! The weight kept is `lam·W + w` as ever, so `n_eff` is the
 //! plain recursion's, and a row within a half-life of the last one that
 //! moved the moments is the plain update, to the bit. The gap is the
-//! moments' own: the clock since the last row of weight above 0, which a
-//! zero-weight row adds to and does not clear. A row that observes no
+//! moments' own: the clock since the last row of weight above 0, which the
+//! model's `step` at a weight of 0 adds to and does not clear (a stream's
+//! zero-weight row never reaches `step`, above). A row that observes no
 //! target still moves the moments, so it closes the gap; read from the
 //! clock since a target was observed, the floor opened on rows whose
 //! moments had moved one row before (16 of 20 such rows at a half-life of
@@ -471,11 +518,12 @@
 //! a Kalman filter's `predict` step gives: exact where the model is
 //! specified exactly, and per row, so the noise gate reads it per row.
 //! `O(k²)`, paid only when the gate is set or the field emitted. It is
-//! exact *under the model*: with `R` the EW residual variance of the
-//! out-of-sample errors, which already carry the estimation error, the
-//! ratio counts that error twice, and measured the mean squared error over
-//! the mean `sigma² error_inflation²` is 0.96 at `coef_half_life` 50 (0.99
-//! at 200).
+//! exact *under the model*, and so is `R` under `calibrated_noise` (above).
+//! With `R` the EW residual variance of the out-of-sample errors, the form
+//! a state saved before it keeps, which already carry the estimation error,
+//! the ratio counts that error twice, and measured the mean squared error
+//! over the mean `sigma² error_inflation²` was 0.96 at `coef_half_life` 50
+//! (0.99 at 200).
 //!
 //! Without a row to read it at (the bank's summary) the statistic is its
 //! mean field over the design, `sqrt(1 + Σ_i P_ii E[z_i²] / R)` at the
@@ -523,7 +571,10 @@ mod innovation;
 mod nonlinear;
 mod smooth;
 pub use forms::CovarianceForm;
-pub use nonlinear::{KalmanFamily, KalmanFilter, KalmanLink, KalmanObs, UkfNoise, UkfRule};
+pub use nonlinear::{
+    KalmanFamily, KalmanFilter, KalmanLink, KalmanObs, UkfNoise, UkfRule,
+    kalman_gaussian_identity_refusal,
+};
 pub use smooth::{SMOOTH_MIN_WEIGHT, SMOOTH_STOOD, SMOOTH_UNSEEN, Smoothed, SmoothedRow};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -608,6 +659,21 @@ pub struct KalmanCfg {
     /// Emit per-target out-of-sample innovation Mahalanobis distance.
     #[serde(default)]
     pub emit_mahal: bool,
+    /// Read a weight as a precision throughout, and make the noise estimate
+    /// the model's noise (the module doc, "The noise estimate"): `σ²_j` is
+    /// the EW mean of each row's squared innovation over its own predictive
+    /// variance, `e² / (z' P⁻ z + 1 / w)`, a row counting once, so
+    /// `pred_var`, `se_coef`, `loglik` and `mahal` are calibrated whatever
+    /// the leverage and the weights; and the derived drift and the prior are
+    /// measured at the stream's own weight scale, the EW mean weight of the
+    /// rows a covariance took, so a weight column times a constant moves no
+    /// prediction. Every model the bank builds sets it; a state saved before
+    /// it existed has none and goes on as it was fitted (the EW mean of `w e²`
+    /// over `w`, the drift and prior at a weight of 1). The linear filter's,
+    /// with `obs_var` or in units of the noise; the nonlinear filters read no
+    /// noise estimate.
+    #[serde(default)]
+    pub calibrated_noise: bool,
 }
 
 pub use horizons::KALMAN_MAX_HORIZONS;
@@ -969,10 +1035,18 @@ pub struct Kalman {
     moments_gap: f64,
     /// Per covariance: the squared innovations its prior is sized from.
     basis: Vec<NoiseBasis>,
-    /// EW residual variance per target and its weight sum.
+    /// EW residual variance per target and its weight sum: under
+    /// [`KalmanCfg::calibrated_noise`] the EW mean of the standardized
+    /// squared innovations and their count (the module doc, "The noise
+    /// estimate").
     sig2: Vec<f64>,
     wsig: Vec<f64>,
     wj: Vec<f64>,
+    /// Per target, under [`KalmanCfg::calibrated_noise`] (the linear
+    /// filter's): the EW count of the rows that observed it, beside `wj`,
+    /// their EW weight, so `wj / wn` is the stream's own weight scale (the
+    /// module doc). Empty otherwise.
+    wn: Vec<f64>,
     #[serde(skip)]
     zbuf: Vec<f64>,
     #[serde(skip)]
@@ -1071,12 +1145,17 @@ struct KalmanV4 {
     /// A state without one has no smoother.
     #[serde(default)]
     smoother: Option<Box<smooth::Smoother>>,
+    /// A state without it keeps no weight scale: one saved before
+    /// [`KalmanCfg::calibrated_noise`], or one that does not set it.
+    #[serde(default)]
+    wn: Vec<f64>,
 }
 
 /// How [`Kalman`] is written: its fields in [`KalmanV4`]'s order, the
 /// covariance form only where it is not the default, and the moments' gap
 /// next, only where it is not the clock since a target was last observed,
-/// and the smoother last, only where one was asked for. Where a later field
+/// the smoother next, only where one was asked for, and the weight scale's
+/// counts last, only under [`KalmanCfg::calibrated_noise`]. Where a later field
 /// is written so is every one before it (the gap as `None` where it is the
 /// default), so the positional encoding, which has no names, never reads one
 /// in the other's place.
@@ -1085,9 +1164,15 @@ impl Serialize for Kalman {
         use serde::ser::SerializeStruct;
         let gap = self.written_gap();
         let smoother = self.smoother.as_ref();
-        let form = gap.is_some() || smoother.is_some() || !self.form.is_covariance();
-        let write_gap = gap.is_some() || smoother.is_some();
-        let n = 12 + usize::from(form) + usize::from(write_gap) + usize::from(smoother.is_some());
+        let write_wn = !self.wn.is_empty();
+        let write_smoother = smoother.is_some() || write_wn;
+        let form = gap.is_some() || write_smoother || !self.form.is_covariance();
+        let write_gap = gap.is_some() || write_smoother;
+        let n = 12
+            + usize::from(form)
+            + usize::from(write_gap)
+            + usize::from(write_smoother)
+            + usize::from(write_wn);
         let mut st = s.serialize_struct("Kalman", n)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("stats", &self.stats)?;
@@ -1111,9 +1196,15 @@ impl Serialize for Kalman {
         } else {
             st.skip_field("moments_gap")?;
         }
-        match smoother {
-            Some(sm) => st.serialize_field("smoother", sm)?,
-            None => st.skip_field("smoother")?,
+        if write_smoother {
+            st.serialize_field("smoother", &smoother)?;
+        } else {
+            st.skip_field("smoother")?;
+        }
+        if write_wn {
+            st.serialize_field("wn", &self.wn)?;
+        } else {
+            st.skip_field("wn")?;
         }
         st.end()
     }
@@ -1138,6 +1229,7 @@ impl TryFrom<KalmanV4> for Kalman {
             || v.sig2.len() != m
             || v.wsig.len() != m
             || v.wj.len() != m
+            || v.wn.len() != if keeps_weight_scale(&cfg) { m } else { 0 }
         {
             return Err(
                 "kalman: its saved state has the wrong shape. Load an undamaged copy of \
@@ -1201,6 +1293,13 @@ impl TryFrom<KalmanV4> for Kalman {
                     .into(),
             );
         }
+        if !v.wn.iter().all(|n| n.is_finite() && *n >= 0.0) {
+            return Err(
+                "kalman: its saved row counts hold values no fit could have. Load an undamaged \
+                 copy of the state file, or rebuild it from its input."
+                    .into(),
+            );
+        }
         if !v.basis.iter().all(NoiseBasis::is_valid) {
             return Err(
                 "kalman: its saved prior rows hold values no fit could have. Load an \
@@ -1223,6 +1322,7 @@ impl TryFrom<KalmanV4> for Kalman {
             sig2: v.sig2,
             wsig: v.wsig,
             wj: v.wj,
+            wn: v.wn,
             zbuf: vec![],
             zs: vec![],
             pz: vec![],
@@ -1261,10 +1361,19 @@ impl Kalman {
         // unstandardized, and standardized of the intercept, each feature's
         // waiting for its scale (the module doc).
         let mut p_init = vec![0.0; k * k];
-        if !cfg.obs.is_gaussian_identity() {
-            let sized = if cfg.standardize { off } else { k };
-            for i in 0..sized {
-                p_init[i * k + i] = cfg.p0;
+        if calibrated_cfg(&cfg) {
+            // Sized on the first row that observes the target, at the
+            // stream's weight scale, which no row has given yet (the module
+            // doc, "The noise estimate").
+        } else if !cfg.obs.is_gaussian_identity() {
+            // The nonlinear filters' intercept is open for the observation
+            // that starts the level (`Kalman::level_start`); unstandardized,
+            // the slopes take `p0` now, standardized each once its scale is
+            // usable.
+            if !cfg.standardize {
+                for i in off..k {
+                    p_init[i * k + i] = cfg.p0;
+                }
             }
         } else if let Some(r) = cfg.obs_var {
             let sized = if cfg.standardize { off } else { k };
@@ -1293,6 +1402,11 @@ impl Kalman {
             sig2: vec![0.0; m],
             wsig: vec![0.0; m],
             wj: vec![0.0; m],
+            wn: if keeps_weight_scale(&cfg) {
+                vec![0.0; m]
+            } else {
+                vec![]
+            },
             zbuf: vec![],
             zs: vec![],
             pz: vec![],
@@ -1468,7 +1582,18 @@ impl Kalman {
         let k = self.cfg.k_total();
         let off = usize::from(self.cfg.fit_intercept);
         let mut out = Vec::with_capacity(self.cfg.n_targets);
-        for b in &self.beta {
+        for (j, b) in self.beta.iter().enumerate() {
+            let pi = if self.cfg.share_p { 0 } else { j };
+            // A prior slope not yet in the coordinates reads as itself, an
+            // offset on the raw feature (review 584, M1-3).
+            let waits = |i: usize| {
+                self.cfg.coef_prior.is_some()
+                    && !(if self.factor() {
+                        self.sized::<true>(pi, i)
+                    } else {
+                        self.sized::<false>(pi, i)
+                    })
+            };
             let mut c = vec![0.0; k];
             for (i, ci) in c.iter_mut().enumerate().skip(off) {
                 *ci = b[i] / self.anchor_scale[i];
@@ -1477,10 +1602,20 @@ impl Kalman {
                 // b0 is on centred features: unshift by the anchor's means.
                 let mut b0 = b[0];
                 for (i, ci) in c.iter().enumerate().skip(off) {
+                    if waits(i) {
+                        continue;
+                    }
                     b0 -= ci * self.anchor_hi[i];
                     b0 -= ci * self.anchor_lo[i];
                 }
                 c[0] = b0;
+            }
+            if let Some(prior) = &self.cfg.coef_prior {
+                for (i, ci) in c.iter_mut().enumerate().skip(off) {
+                    if waits(i) {
+                        *ci = prior[j][i];
+                    }
+                }
             }
             out.push(c);
         }
@@ -1518,6 +1653,61 @@ impl Kalman {
     /// noise learned, under [`KalmanCfg::noise_units`].
     fn units(&self) -> bool {
         self.cfg.obs.is_gaussian_identity() && self.cfg.noise_units && self.cfg.obs_var.is_none()
+    }
+
+    /// Whether [`KalmanCfg::calibrated_noise`] acts on this filter: the
+    /// linear one, with `obs_var` or in units of the noise.
+    fn calibrated(&self) -> bool {
+        calibrated_cfg(&self.cfg)
+    }
+
+    /// The targets covariance `pi` holds: itself, or every one under
+    /// `share_p`.
+    fn targets_of(&self, pi: usize) -> std::ops::Range<usize> {
+        if self.cfg.share_p {
+            0..self.cfg.n_targets
+        } else {
+            pi..pi + 1
+        }
+    }
+
+    /// Covariance `pi`'s weight scale as the state holds it, before a row:
+    /// the EW mean weight of the rows that observed its targets, `Σ wj / Σ
+    /// wn` (the module doc, "The noise estimate"); `None` before any has,
+    /// and 1 where [`Self::calibrated`] does not act.
+    fn weight_scale(&self, pi: usize) -> Option<f64> {
+        if !self.calibrated() {
+            return Some(1.0);
+        }
+        let (mut w, mut n) = (0.0, 0.0);
+        for j in self.targets_of(pi) {
+            w += self.wj[j];
+            n += self.wn[j];
+        }
+        let v = w / n;
+        (n > 0.0 && v > 0.0 && v.is_finite()).then_some(v)
+    }
+
+    /// [`Self::weight_scale`], 1 before a row has given one: what a readout
+    /// reads, which before then has nothing sized to read.
+    fn scale_of(&self, pi: usize) -> f64 {
+        self.weight_scale(pi).unwrap_or(1.0)
+    }
+
+    /// [`Self::q_held_into`] for covariance `pi`: a derived drift measured
+    /// at the stream's weight scale, `(ln 2 / h)²` over [`Self::scale_of`],
+    /// where [`Self::calibrated`] acts (the module doc, "The noise
+    /// estimate"); an explicit `q`, absolute, is not.
+    fn q_scaled_into(&self, sigma2: f64, pi: usize, out: &mut [f64]) {
+        self.q_held_into(sigma2, out);
+        if self.cfg.q.is_none() {
+            let w = self.scale_of(pi);
+            if w != 1.0 {
+                for qi in out.iter_mut() {
+                    *qi /= w;
+                }
+            }
+        }
     }
 
     /// The process noise `P` takes for a noise `sigma2`, in the units `P` is
@@ -1931,7 +2121,11 @@ impl Kalman {
     /// [`Kalman::predicts`] in the form `FACTOR` names (`Kalman::sized`).
     fn predicts_as<const FACTOR: bool>(&self, j: usize) -> bool {
         let pi = if self.cfg.share_p { 0 } else { j };
-        self.wj[j] > 0.0 && !self.is_unsized_as::<FACTOR>(pi)
+        // A nonlinear filter's level waits for an observation that starts
+        // it (`Kalman::level_start`), which a target's first may not give.
+        self.wj[j] > 0.0
+            && !self.is_unsized_as::<FACTOR>(pi)
+            && (self.cfg.obs.is_gaussian_identity() || !self.level_open(pi))
     }
 
     /// Whether a target with weight waits for its prior to be sized, and so
@@ -1939,6 +2133,14 @@ impl Kalman {
     /// the rows its noise estimate is taken from.
     pub fn sizing(&self) -> bool {
         (0..self.cfg.n_targets).any(|j| self.wj[j] > 0.0 && !self.predicts(j))
+    }
+
+    /// What a squared innovation is read at as the noise before a target has
+    /// a residual variance: at a weight of 1 under `calibrated_noise`, a
+    /// row of weight `w` carrying the noise over `w` (the module doc), so
+    /// its square times `w`; as it stands otherwise.
+    fn first_noise_weight(&self, weight: f64) -> f64 {
+        if self.calibrated() { weight } else { 1.0 }
     }
 
     /// `share_p`'s noise before any target has a residual variance: the
@@ -1955,7 +2157,7 @@ impl Kalman {
             let mut buf = Vec::new();
             let sum = sum_ascending(&mut buf, squares);
             if !buf.is_empty() {
-                return first_noise(sum / buf.len() as f64);
+                return first_noise(sum / buf.len() as f64 * self.first_noise_weight(weight));
             }
         }
         0.0
@@ -2028,7 +2230,7 @@ impl Kalman {
         let k = self.cfg.k_total();
         let off = usize::from(self.cfg.fit_intercept);
         let mut q = std::mem::take(&mut self.qbuf);
-        self.q_held_into(sigma2, &mut q);
+        self.q_scaled_into(sigma2, pi, &mut q);
         let open = self.open::<FACTOR>(pi);
         let gaps = self.gap_factors.of(&self.cfg, d);
         let p = &mut self.p[pi];
@@ -2088,7 +2290,7 @@ impl Kalman {
         let k = self.cfg.k_total();
         let off = usize::from(self.cfg.fit_intercept);
         let mut q = vec![0.0; k];
-        self.q_held_into(noise, &mut q);
+        self.q_scaled_into(noise, pi, &mut q);
         let live: Vec<bool> = (0..k).map(|i| self.is_live(i)).collect();
         let (mut a, mut c) = (vec![1.0; k], vec![0.0; k]);
         self.map_into(&live, &mut a, &mut c);
@@ -2218,13 +2420,15 @@ impl Kalman {
             s.cut(Some(pi));
         }
         self.p[pi].fill(0.0);
+        // At the stream's weight scale under `calibrated_noise`.
+        let w = self.scale_of(pi);
         if self.units() || !self.cfg.obs.is_gaussian_identity() {
             // In units of the noise the prior needs none: `p0` on every
             // usable slot, the intercept's too, its level already in `b`.
             if self.cfg.standardize {
-                self.size_slots(pi, 1.0, true);
+                self.size_slots(pi, 1.0 / w, true);
             } else {
-                self.size_whole(pi, self.cfg.p0);
+                self.size_whole(pi, self.cfg.p0 / w, 0);
             }
             return;
         }
@@ -2234,16 +2438,17 @@ impl Kalman {
             return;
         }
         if self.cfg.standardize {
-            self.size_slots(pi, r, true);
+            self.size_slots(pi, r / w, true);
         } else {
-            self.size_whole(pi, self.cfg.p0 * r);
+            self.size_whole(pi, self.cfg.p0 * r / w, 0);
         }
     }
 
-    /// Unstandardized, covariance `pi` sized whole to `v I`, where `v` is a
+    /// Unstandardized, covariance `pi` sized whole to `v I` from slot
+    /// `from` on (1 leaves a diffuse intercept open), where `v` is a
     /// positive number: the first row with a noise does it, at `p0` times
     /// that noise, and so does [`Self::size_again`].
-    fn size_whole(&mut self, pi: usize, v: f64) {
+    fn size_whole(&mut self, pi: usize, v: f64, from: usize) {
         let k = self.cfg.k_total();
         if v > 0.0 && v.is_finite() {
             let v = if self.form == CovarianceForm::SquareRoot {
@@ -2253,7 +2458,7 @@ impl Kalman {
             };
             let p = &mut self.p[pi];
             p.fill(0.0);
-            for i in 0..k {
+            for i in from..k {
                 p[i * k + i] = v;
             }
         }
@@ -2323,7 +2528,7 @@ impl Kalman {
         }
         let z = self.standardized(x);
         let mut q = vec![0.0; k];
-        self.q_held_into(r, &mut q);
+        self.q_scaled_into(r, pi, &mut q);
         let gap = self.elapsed[pi] + d_clock;
         let dd = gap.powi(2);
         let sized = |i: &usize| p[i * k + i] != 0.0;
@@ -2358,7 +2563,9 @@ impl Kalman {
             if self.is_unsized(pi) || r.is_nan() {
                 continue;
             }
-            *o = (1.0 + self.per_noise(self.prior_quad(pi, x, d_clock, r), r)).sqrt();
+            // Against the noise of a row at the stream's weight scale.
+            let h = self.per_noise(self.prior_quad(pi, x, d_clock, r), r) * self.scale_of(pi);
+            *o = (1.0 + h).sqrt();
         }
     }
 
@@ -2521,6 +2728,26 @@ fn transit(b: &mut [f64], phi: &[f64], g: Option<&[f64]>) {
 /// of a scale: past this it is thousands of standard deviations out.
 const REMAP_LIMIT: f64 = 1024.0;
 
+/// Whether a configuration keeps the weight scale's counts: the linear
+/// filter's under [`KalmanCfg::calibrated_noise`].
+fn keeps_weight_scale(cfg: &KalmanCfg) -> bool {
+    cfg.calibrated_noise && cfg.obs.is_linear()
+}
+
+/// Whether [`KalmanCfg::calibrated_noise`] acts: the linear filter, with
+/// `obs_var` or in units of the noise ([`Kalman::units`]).
+fn calibrated_cfg(cfg: &KalmanCfg) -> bool {
+    keeps_weight_scale(cfg)
+        && cfg.obs.is_gaussian_identity()
+        && (cfg.obs_var.is_some() || cfg.noise_units)
+}
+
+/// The clock since any target was last observed: the least of each
+/// covariance's ([`Kalman`]'s `elapsed`).
+fn unobserved(elapsed: &[f64]) -> f64 {
+    elapsed.iter().copied().fold(f64::INFINITY, f64::min)
+}
+
 /// A prediction, or none (NaN) when it is not a number. A feature at the
 /// input bound, standardized against a scale the earlier rows set, times its
 /// coefficient can overflow `z . beta` to `inf`, and an infinite prediction
@@ -2528,12 +2755,6 @@ const REMAP_LIMIT: f64 = 1024.0;
 /// skips the update such a row would poison (docs/IMPROVEMENTS.md C2). Found
 /// by the generated stream in `tests/model_contract.rs` (docs/PLAN.md
 /// task 158).
-/// The clock since any target was last observed: the least of each
-/// covariance's ([`Kalman`]'s `elapsed`).
-fn unobserved(elapsed: &[f64]) -> f64 {
-    elapsed.iter().copied().fold(f64::INFINITY, f64::min)
-}
-
 fn a_number_or_none(v: f64) -> f64 {
     if v.is_finite() { v } else { f64::NAN }
 }
@@ -2676,7 +2897,7 @@ impl OnlineModel for Kalman {
             }
             let diag = self.current_diagonal(pi);
             let trace: f64 = diag.iter().zip(&ez2).map(|(p, e)| p * e).sum();
-            *o = (1.0 + self.per_noise(trace, r)).sqrt();
+            *o = (1.0 + self.per_noise(trace, r) * self.scale_of(pi)).sqrt();
         }
         true
     }
@@ -2790,7 +3011,7 @@ impl OnlineModel for Kalman {
             // Process noise effective diagonal in current standardized coords.
             let z_cur = self.standardized(x);
             let mut q_h = vec![0.0; k];
-            self.q_held_into(r, &mut q_h);
+            self.q_scaled_into(r, pi, &mut q_h);
             let gap = self.elapsed[pi] + d_clock;
             let dd = gap * gap;
             let mut q_eff = vec![0.0; k];
@@ -2958,7 +3179,7 @@ impl OnlineModel for Kalman {
             // after the transition, which across a long enough reversion gap
             // takes every entry to 0 (review fable2, C6). Before it, `predict`
             // gave `z·b` at a `b` shrunk to nothing where the step withheld.
-            let sized_after: Vec<bool> = if reverts {
+            let after: Vec<Vec<f64>> = if reverts {
                 let g = coupled.then_some(&g[..]);
                 let mut v = vec![0.0; k];
                 (0..self.p.len())
@@ -2966,15 +3187,38 @@ impl OnlineModel for Kalman {
                         let mut p = self.p[pi].clone();
                         if self.factor() {
                             forms::transit_cov::<true>(&mut p, &phi, g, &mut v);
-                            !forms::unsized_of::<true>(&p, k)
                         } else {
                             forms::transit_cov::<false>(&mut p, &phi, g, &mut v);
-                            !forms::unsized_of::<false>(&p, k)
                         }
+                        p
                     })
                     .collect()
             } else {
                 vec![]
+            };
+            let sized_after: Vec<bool> = after
+                .iter()
+                .map(|p| {
+                    if self.factor() {
+                        !forms::unsized_of::<true>(p, k)
+                    } else {
+                        !forms::unsized_of::<false>(p, k)
+                    }
+                })
+                .collect();
+            // A prior slope not yet in the coordinates, as `step` reads it
+            // after the transition (review 584, M1-3).
+            let offset = |j: usize| {
+                if self.cfg.coef_prior.is_none() || !self.cfg.standardize {
+                    return None;
+                }
+                let pi = if self.cfg.share_p { 0 } else { j };
+                let p = if reverts { &after[pi] } else { &self.p[pi] };
+                Some(if self.factor() {
+                    self.prior_offset::<true>(j, p, x)
+                } else {
+                    self.prior_offset::<false>(j, p, x)
+                })
             };
             for (j, p) in pred.iter_mut().enumerate() {
                 let sized = if reverts {
@@ -2983,20 +3227,23 @@ impl OnlineModel for Kalman {
                     self.predicts(j)
                 };
                 if sized {
-                    let v = if reverts {
+                    let mut v: f64 = if reverts {
                         let mut b = self.beta[j].clone();
                         transit(&mut b, &phi, coupled.then_some(&g[..]));
                         zs.iter().zip(&b).map(|(z, b)| z * b).sum()
                     } else {
                         zs.iter().zip(&self.beta[j]).map(|(z, b)| z * b).sum()
                     };
+                    if let Some(o) = offset(j) {
+                        v += o;
+                    }
                     *p = a_number_or_none(v);
                 }
             }
             // The forecasts at the horizons, from the state `step` reads.
             if !self.cfg.horizons.is_empty() {
                 let g = coupled.then_some(&g[..]);
-                let ahead = self.ahead_of_the_read(&pred, &zs, reverts, &phi, g, d_clock);
+                let ahead = self.ahead_of_the_read(&pred, x, &zs, reverts, &phi, g, d_clock);
                 pred.extend_from_slice(&ahead);
             }
         }
@@ -3145,6 +3392,15 @@ impl Kalman {
         for (zb, b) in self.zb.iter_mut().zip(&self.beta) {
             *zb = self.zs.iter().zip(b).map(|(z, b)| z * b).sum();
         }
+        // A prior slope not yet in the coordinates is an offset on its raw
+        // feature (review 584, M1-3).
+        if self.cfg.coef_prior.is_some() && self.cfg.standardize {
+            let off = usize::from(self.cfg.fit_intercept);
+            for j in 0..m {
+                let pi = if self.cfg.share_p { 0 } else { j };
+                self.zb[j] += self.prior_offset::<FACTOR>(j, &self.p[pi], &self.zbuf[off..]);
+            }
+        }
         // The filter's own prediction, which its residual variance learns
         // from: on every row it predicts, whatever `min_weight` says, which
         // withholds the output alone (task 278, D10). A state written
@@ -3210,7 +3466,7 @@ impl Kalman {
                     } else {
                         obs(j).map_or(0.0, |yj| {
                             let e = yj - self.zb[j];
-                            first_noise(e * e)
+                            first_noise(e * e * self.first_noise_weight(weight))
                         })
                     }
                 }
@@ -3264,26 +3520,36 @@ impl Kalman {
             let gap = self.elapsed[pi];
             self.elapsed[pi] = 0.0;
             let sigma2 = self.noise[if self.cfg.share_p { 0 } else { pi }];
+            // The prior's weight scale under `calibrated_noise`: the
+            // stream's, or on the first row that observes the covariance's
+            // targets, the row's own (the module doc, "The noise
+            // estimate"); 1 otherwise.
+            let w_bar = self.weight_scale(pi).unwrap_or(weight);
             if self.cfg.standardize {
                 self.add_process_noise::<FACTOR>(pi, sigma2, gap);
                 let seeded = if self.units() {
                     // `p0` in units of the noise on each slope whose scale
                     // is usable; the intercept stays diffuse for the update.
-                    self.size_slots_as::<FACTOR>(pi, 1.0, false, true)
+                    self.size_slots_as::<FACTOR>(pi, 1.0 / w_bar, false, true)
                 } else if let Some(r) = self.cfg.obs_var.or_else(|| self.basis[pi].noise()) {
-                    self.size_slots_as::<FACTOR>(pi, r, true, true)
+                    self.size_slots_as::<FACTOR>(pi, r / w_bar, true, true)
                 } else {
                     false
                 };
                 if seeded {
                     self.refresh_zb_for_cov(pi);
                 }
-            } else if self.units() {
+            } else if self.units() && !(self.calibrated() && self.is_unsized_as::<FACTOR>(pi)) {
                 self.add_process_noise::<FACTOR>(pi, sigma2, gap);
+            } else if self.units() {
+                // `p0` in units of the noise on each slope, at the weight
+                // scale, the intercept left diffuse for the update.
+                let from = usize::from(self.cfg.fit_intercept);
+                self.size_whole(pi, self.cfg.p0 / w_bar, from);
             } else if self.is_unsized_as::<FACTOR>(pi) {
                 // The first row with a noise sizes the prior, to `p0` times
                 // that noise, before its gain, and adds no process noise.
-                self.size_whole(pi, self.cfg.p0 * sigma2);
+                self.size_whole(pi, self.cfg.p0 * sigma2 / w_bar, 0);
             } else {
                 self.add_process_noise::<FACTOR>(pi, sigma2, gap);
             }
@@ -3317,9 +3583,15 @@ impl Kalman {
             let Some(yj) = obs(j) else {
                 self.wj[j] *= lam;
                 self.wsig[j] *= lam;
+                if let Some(n) = self.wn.get_mut(j) {
+                    *n *= lam;
+                }
                 continue;
             };
             let sigma2 = self.noise[j];
+            // The row's predictive variance in units of the noise, which
+            // `calibrated_noise`'s estimate reads its innovation against.
+            let mut s_row = f64::NAN;
             // Unshared, target `j`'s covariance moves only below.
             let open =
                 open_shared || (diffuse && !self.cfg.share_p && !self.sized::<FACTOR>(pi, 0));
@@ -3340,6 +3612,7 @@ impl Kalman {
             // with no noise yet to weigh it against: at `R = 0` the update
             // would take it as exact and collapse `P` along `z` (CC4).
             if r_inn > 0.0 && s_inn > 0.0 && s_inn.is_finite() && err.is_finite() {
+                s_row = s_inn / if units { 1.0 } else { sigma2 };
                 if let Some(ev) = extra_vals.as_deref_mut()
                     && ready
                     && !open
@@ -3385,14 +3658,33 @@ impl Kalman {
             self.wsig[j] = aged;
             if pred_j.is_finite() {
                 let resid = yj - pred_j;
-                let ws_new = aged + weight;
-                let s2 = (aged * self.sig2[j] + weight * resid * resid) / ws_new;
+                // Under `calibrated_noise` the conjugate estimate (West and
+                // Harrison §4.5): the squared innovation over its own
+                // predictive variance in units of the noise, one draw of
+                // `σ² χ²₁` whatever the row's leverage and weight, a row
+                // counting once (the module doc, "The noise estimate").
+                let (ws_new, s2) = if self.calibrated() {
+                    let ws_new = aged + 1.0;
+                    (
+                        ws_new,
+                        (aged * self.sig2[j] + resid * resid / s_row) / ws_new,
+                    )
+                } else {
+                    let ws_new = aged + weight;
+                    (
+                        ws_new,
+                        (aged * self.sig2[j] + weight * resid * resid) / ws_new,
+                    )
+                };
                 if s2.is_finite() {
                     self.sig2[j] = s2;
                     self.wsig[j] = ws_new;
                 }
             }
             self.wj[j] = lam * self.wj[j] + weight;
+            if let Some(n) = self.wn.get_mut(j) {
+                *n = lam * *n + 1.0;
+            }
         }
         // Every target that updated read the same `P z` and the same noise,
         // so the same gain: `P` takes the row once.

@@ -30,14 +30,12 @@ import numpy as np
 import polars as pl
 import pytest
 from filterpy.kalman import (
-    ExtendedKalmanFilter,
     KalmanFilter,
-    MerweScaledSigmaPoints,
-    UnscentedKalmanFilter,
 )
 
 import ledger
 from rheon import polars as rp
+from test_kalman_nonlinear import run_filterpy_ekf, run_filterpy_ukf
 
 TIER = "mixed"
 
@@ -97,7 +95,11 @@ def run_filterpy_linear(
     k = k_feat + (1 if fit_intercept else 0)
     kf = KalmanFilter(dim_x=k, dim_z=1)
     kf.x = np.asarray(coef_prior, dtype=float).reshape(k, 1).copy()
-    kf.P = np.eye(k) * (p0 * obs_var)
+    # The prior is as uncertain as one observation at the stream's weight
+    # scale, which before it has a history is the weight of the first row
+    # that observes the target.
+    w_first = float(w[(w > 0.0) & np.isfinite(y)][0])
+    kf.P = np.eye(k) * (p0 * obs_var / w_first)
     kf.F = np.eye(k)
     kf.Q = np.zeros((k, k))
 
@@ -402,63 +404,113 @@ def test_nonlinear_ekf_ukf_coef_prior_matches_filterpy(flt, ukf_rule):
     zero_coef = np.vstack(zero_col.struct.field("coef").to_list())
     assert np.max(np.abs(got_coef[0] - zero_coef[0])) > 0.1
 
+    # The filters' oracles (`tests/test_kalman_nonlinear.py`): filterpy's
+    # updates from the slopes' prior, the intercept diffuse until the first
+    # observation starts the level, which reads no prior intercept.
+    fam = {"family": "poisson", "link": "log", "q": q, "p0": p0, "coef_prior": prior}
     if flt == "ekf":
-        ekf = ExtendedKalmanFilter(dim_x=3, dim_z=1)
-        ekf.x = prior.reshape(3, 1).copy()
-        ekf.P = np.eye(3) * p0
-        ekf.F = np.eye(3)
-        ekf.Q = np.zeros((3, 3))
-        want_coef = np.zeros((n, 3))
-        want_pred = np.full(n, np.nan)
-        for i in range(n):
-            z = Z[i]
-            if i > 0:
-                want_pred[i] = math.exp(float((z @ ekf.x).item()))
-                ekf.P = ekf.P + np.diag(q)
-            eta = float((z @ ekf.x).item())
-            mu = math.exp(eta)
-            ekf.update(
-                np.array([[y[i]]]),
-                HJacobian=lambda x, z_=z: (math.exp(float((z_ @ x).item())) * z_).reshape(1, 3),
-                Hx=lambda x, z_=z: np.array([[math.exp(float((z_ @ x).item()))]]),
-                R=np.array([[mu]]),
+        want = run_filterpy_ekf(X, y, t, w, **fam)
+    else:
+        want = run_filterpy_ukf(X, y, t, w, ukf_rule=ukf_rule or "scalar_index", **fam)
+    assert max_rel(got_coef, want["coef"]) < 1e-12
+    assert max_rel(got_pred[1:], want["pred"][1:]) < 1e-12
+
+
+# --- 2b. loglik and mahal where the noise is learned -----------------------
+
+
+def _learned_noise_stream(k_feat: int, n: int, h: float, hetero: bool, seed: int):
+    """A stream under the model's own truth: unit noise at a weight of 1
+    (a row of weight ``w`` carries ``1 / w``), coefficients walking at the
+    drift ``coef_half_life = h`` implies at the stream's weight scale."""
+    rng = np.random.default_rng([584, k_feat, int(h), int(hetero), seed])
+    w = rng.uniform(0.3, 3.0, size=n) if hetero else np.ones(n)
+    X = rng.standard_normal((n, k_feat))
+    beta = rng.standard_normal(k_feat + 1)
+    y = np.empty(n)
+    drift = math.log(2.0) / h
+    w_sum = n_sum = 0.0
+    for i in range(n):
+        if i > 0:
+            beta = beta + drift * rng.standard_normal(k_feat + 1) / math.sqrt(w_sum / n_sum)
+        y[i] = beta[0] + X[i] @ beta[1:] + rng.standard_normal() / math.sqrt(w[i])
+        w_sum, n_sum = 0.5 ** (1.0 / 50.0) * w_sum + w[i], 0.5 ** (1.0 / 50.0) * n_sum + 1.0
+    return X, y, np.arange(n, dtype=float), w
+
+
+@pytest.mark.parametrize("hetero", [False, True], ids=["unit", "hetero_weights"])
+@pytest.mark.parametrize("k_feat", [10, 20])
+def test_loglik_and_mahal_under_learned_noise_match_statsmodels_and_are_calibrated(k_feat, hetero):
+    """``loglik`` and ``mahal`` where the noise is learned, the default
+    configuration (review 584, M1-6), against statsmodels' Kalman filter on
+    the same state space: unstandardized, ``P`` in units of the noise, the
+    intercept exactly diffuse and the slopes at ``p0 / w_0`` (the first row's
+    weight), the drift ``(ln 2 / h) ** 2 / w_bar`` (``w_bar`` the EW mean
+    weight of the rows before, the state covariance statsmodels takes per
+    step), and ``R = 1 / w``. statsmodels gives each row's innovation ``v``
+    and its variance ``F`` in units of the noise; the noise is the EW mean
+    of ``v ** 2 / F`` over the rows predicted before the row, each counting
+    once (the scale's estimate in West and Harrison §4.5, the definition
+    written here), so ``loglik = -(ln 2 pi + ln(s2 F) + v ** 2 / (s2 F)) / 2``
+    and ``mahal = |v| / sqrt(s2 F)``. And under the model they are
+    calibrated: the mean squared ``mahal`` is 1 within its sampling error,
+    where the noise as it was estimated, the residuals' EW variance, put it
+    at 1.65 under these weights; the mean ``loglik`` is the Gaussian's at
+    the true noise."""
+    from statsmodels.tsa.statespace.initialization import Initialization
+    from statsmodels.tsa.statespace.kalman_filter import KalmanFilter as SmKalman
+
+    n, h, half = 3000, 50.0, 50.0
+    X, y, t, w = _learned_noise_stream(k_feat, n, h, hetero, seed=6)
+    kt = k_feat + 1
+    got = run_rheon_linear(X, y, t, w, obs_var=None, p0=1.0, coef_half_life=h, standardize=False)
+    # The drift at each row, over the stream's weight scale before it.
+    lam = 0.5 ** (1.0 / half)
+    w_bar = np.empty(n)
+    ws = ns = 0.0
+    for i in range(n):
+        w_bar[i] = ws / ns if ns > 0.0 else w[i]
+        ws, ns = lam * ws + w[i], lam * ns + 1.0
+    kf = SmKalman(k_endog=1, k_states=kt)
+    kf.bind(y[:, None])
+    kf["design"] = np.column_stack([np.ones(n), X]).T[None, :, :]
+    kf["obs_cov"] = (1.0 / w)[None, None, :]
+    kf["transition"] = np.eye(kt)
+    kf["selection"] = np.eye(kt)
+    # statsmodels' state_cov at row i moves the state from row i to i + 1.
+    q_next = np.append((math.log(2.0) / h) ** 2 / w_bar[1:], 0.0)
+    kf["state_cov"] = np.eye(kt)[:, :, None] * q_next[None, None, :]
+    init = Initialization(kt)
+    init.set(0, "diffuse")
+    init.set((1, kt), "known", constant=np.zeros(k_feat), stationary_cov=np.eye(k_feat) / w[0])
+    kf.initialization = init
+    res = kf.filter()
+    assert res.nobs_diffuse == 1
+    v = res.forecasts_error[0]
+    f = res.forecasts_error_cov[0, 0]
+    # The noise each row reads: the EW mean of v^2 / F over the predicted
+    # rows before it, a row counting once.
+    want_ll = np.full(n, np.nan)
+    want_mh = np.full(n, np.nan)
+    s2 = cnt = 0.0
+    for i in range(1, n):
+        if s2 > 0.0:
+            want_ll[i] = -0.5 * (
+                math.log(2.0 * math.pi) + math.log(s2 * f[i]) + v[i] ** 2 / (s2 * f[i])
             )
-            want_coef[i] = ekf.x.ravel()
-        assert max_rel(got_coef, want_coef) < 1e-12
-        assert max_rel(got_pred[1:], want_pred[1:]) < 1e-12
-    elif ukf_rule == "merwe":
-        pts = MerweScaledSigmaPoints(n=3, alpha=1.0, beta=2.0, kappa=0.0)
-        ukf = UnscentedKalmanFilter(
-            dim_x=3,
-            dim_z=1,
-            dt=1.0,
-            hx=lambda x: np.array([0.0]),
-            fx=lambda x, dt: x,
-            points=pts,
-        )
-        ukf.x = prior.copy()
-        ukf.P = np.eye(3) * p0
-        want_coef = np.zeros((n, 3))
-        want_pred = np.full(n, np.nan)
-        for i in range(n):
-            z = Z[i]
-            if i > 0:
-                ukf.P = ukf.P + np.diag(q)
-            sigmas = pts.sigma_points(ukf.x, ukf.P)
-            etas = sigmas @ z
-            mus = np.exp(np.clip(etas, -30.0, 30.0))
-            if i > 0:
-                want_pred[i] = float(np.dot(pts.Wm, mus))
-            r_exp = float(np.dot(pts.Wm, mus))
-            ukf.sigmas_f = sigmas
-            ukf.update(
-                np.array([y[i]]),
-                R=np.array([[r_exp]]),
-                hx=lambda x, z_=z: np.array([math.exp(float(np.clip(z_ @ x, -30.0, 30.0)))]),
-            )
-            want_coef[i] = ukf.x.copy()
-        assert max_rel(got_coef, want_coef) < 1e-12
-        assert max_rel(got_pred[1:], want_pred[1:]) < 1e-12
+            want_mh[i] = abs(v[i]) / math.sqrt(s2 * f[i])
+        cnt_new = lam * cnt + 1.0
+        s2 = (lam * cnt * s2 + v[i] ** 2 / f[i]) / cnt_new
+        cnt = cnt_new
+    np.testing.assert_array_equal(np.isnan(got["loglik"]), np.isnan(want_ll))
+    ok = ~np.isnan(want_ll)
+    assert max_abs(got["loglik"][ok], want_ll[ok]) < 1e-9
+    assert max_abs(got["mahal"][ok], want_mh[ok]) < 1e-9
+    # Calibrated under the model.
+    m2 = got["mahal"][ok] ** 2
+    assert abs(float(np.mean(m2)) - 1.0) < 4.0 * math.sqrt(2.0 / m2.size)
+    at_truth = -0.5 * (np.log(2.0 * np.pi) + np.log(f[ok]) + v[ok] ** 2 / f[ok])
+    assert abs(float(np.mean(got["loglik"][ok])) - float(np.mean(at_truth))) < 0.02
 
 
 # --- 3. Stream contracts (OOS, chunks, zero-weight, embargo, predict, I/O) --

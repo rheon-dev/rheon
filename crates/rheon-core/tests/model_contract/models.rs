@@ -114,6 +114,7 @@ fn kalman_cfg() -> KalmanCfg {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 

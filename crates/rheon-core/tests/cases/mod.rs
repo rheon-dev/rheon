@@ -791,6 +791,7 @@ fn kalman_cfg() -> KalmanCfg {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 
@@ -1532,6 +1533,52 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // The forecasts at horizons (schema 72, before any release; review
+        // 584, M1-7): `forecast_spans` written, which moves every field after
+        // it, on the spec's form with the reversion's coupling, so the
+        // forecasts' transitions and integrals have acted.
+        case!(
+            "kalman_horizons",
+            "Kalman",
+            Kalman,
+            Kalman::new(KalmanCfg {
+                noise_units: true,
+                min_weight_holds_learning: false,
+                horizons: vec![0.0, 2.5, 10.0],
+                calibrated_noise: true,
+                ..kalman_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
+        // The noise as the model's and a weight as a precision (schema 72,
+        // before any release; review 584, M1-2 and M1-4): the spec's form,
+        // the residual variance the EW mean of the standardized squared
+        // innovations over their count, the rows' EW count kept beside their
+        // weight, and the prior and the drift at that weight scale; here
+        // unstandardized, the slopes sized on the first row at its weight,
+        // and held as the square root's factor.
+        case!(
+            "kalman_calibrated",
+            "Kalman",
+            Kalman,
+            Kalman::new(KalmanCfg {
+                noise_units: true,
+                min_weight_holds_learning: false,
+                calibrated_noise: true,
+                standardize: false,
+                revert_half_life: vec![f64::INFINITY],
+                ..kalman_cfg()
+            })
+            .unwrap()
+            .with_covariance_form(rheon_core::CovarianceForm::SquareRoot)
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
         // The square root's form (schema 68, docs/PLAN.md task 281 (3)): the
         // spec's form, `P` in units of the noise with its intercepts
         // diffuse until a row observes the targets, held as its factor
@@ -1569,6 +1616,7 @@ pub fn all() -> Vec<Case> {
             Kalman::new(KalmanCfg {
                 noise_units: true,
                 min_weight_holds_learning: false,
+                calibrated_noise: true,
                 ..kalman_cfg()
             })
             .unwrap()
@@ -1588,6 +1636,7 @@ pub fn all() -> Vec<Case> {
                 noise_units: true,
                 min_weight_holds_learning: false,
                 share_p: true,
+                calibrated_noise: true,
                 ..kalman_cfg()
             })
             .unwrap()
@@ -1606,6 +1655,7 @@ pub fn all() -> Vec<Case> {
             Kalman::new(KalmanCfg {
                 noise_units: true,
                 min_weight_holds_learning: false,
+                calibrated_noise: true,
                 ..kalman_cfg()
             })
             .unwrap()
@@ -1626,6 +1676,7 @@ pub fn all() -> Vec<Case> {
                 let mut m = Kalman::new(KalmanCfg {
                     noise_units: true,
                     min_weight_holds_learning: false,
+                    calibrated_noise: true,
                     ..kalman_cfg()
                 })
                 .unwrap()
@@ -1772,6 +1823,7 @@ pub fn all() -> Vec<Case> {
                 coef_prior: Some(vec![vec![0.5, 1.0, -0.5], vec![-0.25, 0.3, 0.8]]),
                 emit_loglik: true,
                 emit_mahal: true,
+                calibrated_noise: true,
                 ..kalman_cfg()
             })
             .unwrap(),

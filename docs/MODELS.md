@@ -1054,23 +1054,39 @@ observation mean `μ = g⁻¹(η)` with variance `φ V(μ) / w`:
 
 | `family` | `link` (default first) | variance `V(μ)` | target support |
 |---|---|---|---|
-| `"gaussian"` | `"identity"`, `"log"`, `"logit"` | `1` (fixed `obs_var` required for `"log"` / `"logit"`) | any finite value |
+| `"gaussian"` | `"log"`, `"logit"` | `1` (fixed `obs_var` required) | any finite value |
 | `"poisson"` | `"log"` | `μ` | `y ≥ 0` |
 | `"binomial"` | `"logit"` | `μ(1 − μ)` | `0 ≤ y ≤ 1` |
 | `"gamma"` | `"log"`, `"inverse"` | `μ²` | `y > 0` |
 | `"tweedie"` (`var_power = p`) | `"log"`, `"power"` | `μᵖ` (`p > 1`, `p ≠ 2`, default `1.5`) | `y ≥ 0` (`1 < p < 2`) or `y > 0` (`p > 2`) |
 
+A Gaussian observation on the identity link is linear in the coefficients,
+so `filter = "linear"` is exact for it, and `"ekf"` and `"ukf"` refuse it.
+
 Under a nonlinear observation, the transition `β⁻ = Φβ`, `P⁻ = ΦPΦ + Q·g(D)²`
-is unchanged. `P` is held on the absolute `η` scale with a proper intercept
-prior `p0` and explicit `q`. `coef_half_life`, `share_p`, `forecast_spans`
+is unchanged. `P` is held on the absolute `η` scale with explicit `q` and
+each slope's prior `p0`. The intercept's prior is diffuse, the analogue
+through the link of the linear filter's: a target's first observation `y`
+starts the level at `η = g(μ₀)`, with the variance `φ V(μ₀) / (w m²)` of
+that reading. `μ₀` is `y` where it lies inside the link's domain; for a count
+of 0 or an outcome of 0 or 1 it is the Jeffreys posterior mean given it,
+`1/(2w)` or `(wy + ½)/(w + 1)`. `coef_half_life`, `share_p`, `forecast_spans`
 and `covariance_form = "square_root"` are refused. `dispersion` sets the fixed
 scale `φ > 0` for non-Gaussian families, where `obs_var` is refused.
 
-- **EKF (`filter = "ekf"`):** linearizes at the clipped prior index
-  `η̃ = clip(z̃ᵀβ⁻)`, clipped to `±30` for `"log"` and `"logit"`. Using the
-  closed-form derivative `m = dμ/dη`, it computes
-  `s = m² z̃ᵀP⁻z̃ + φ V(μ̃) / w` and `K = (m / s) P⁻z̃`. It then updates
-  `β ← β⁻ + K(y − μ̃)` and `P ← P⁻ − s K Kᵀ` in `O(k²)` per row.
+- **EKF (`filter = "ekf"`):** the row reads `β` only through `η = z̃ᵀβ`, so
+  its posterior mode lies along `P⁻z̃` and solves the scalar problem
+  `min_δ δ²/(2v) + w d(y, g⁻¹(η̃ + δ))/(2φ)`, `v = z̃ᵀP⁻z̃`, `d` the unit
+  deviance. Newton's method on the row's own curvature (Fisher scoring where
+  it is not positive) takes it from `δ = 0` to the index's rounding, with a
+  backtracking line search that never leaves the link's domain. That is the
+  iterated EKF's posterior. Its first (Fisher) step is the EKF's,
+  `δ = v m (y − μ̃) / s` with `s = m² v + φ V(μ̃) / w`, `m = dμ/dη`. Then
+  `β ← β⁻ + (δ / v) P⁻z̃` and `P ← P⁻ − s K Kᵀ`, `K = (m / s) P⁻z̃`, read at
+  the mode, in `O(k²)` per row and `O(1)` an iteration. `η` is clipped to
+  `±30` for `"log"` and `"logit"`. One linearized step from the prior ran
+  counts of mean 50 to `4.4e10` on their first prediction and left the
+  `"inverse"` link at `η ≤ 0`, where it never learned again.
 - **UKF (`filter = "ukf"`):** propagates sigma points through `g⁻¹(clip(·))`
   to compute the predicted mean `ζ̄`, innovation variance `s`, and
   cross-covariance `C`, then updates `β ← β⁻ + K(y − ζ̄)` and
@@ -1085,11 +1101,14 @@ scale `φ > 0` for non-Gaussian families, where `obs_var` is refused.
     points via Cholesky in `O(k³)` with defaults `ukf_alpha = 1`, `ukf_beta = 2`,
     `ukf_kappa = 0`. Using `ukf_alpha = 1` keeps the center weight at 0 rather
     than `−10⁶` at `ukf_alpha = 1e-3`.
-- **Guards:** if Cholesky fails on `P⁻`, or if a UKF sigma point crosses
-  `η ≤ 0` under `"inverse"` or `"power"`, that row falls back to the EKF step
-  on the same state with no jitter. Under `"inverse"` or `"power"`,
-  `fit_intercept = True` is required (starting `β_0 = 1`), and rows with
-  `η ≤ 0` withhold their prediction and learn nothing.
+- **Guards:** a UKF row takes the iterated step on the same state, with no
+  jitter, where Cholesky fails on `P⁻` or a sigma point crosses `η ≤ 0`
+  under `"inverse"` or `"power"`. It does so too where its posterior index
+  has no mean or is less likely under the row than the prior's. Under `"inverse"` or `"power"`,
+  `fit_intercept = True` is required, and a row whose prior index is 0 or
+  below withholds its prediction (`withheld_reason` `not_identified`) and
+  still teaches the filter, starting its step from the observation's own
+  index.
 - **Fixed-lag smoothing:** `smooth_lag` composes directly with `filter = "ekf"`
   and `filter = "ukf"`, running the RTS backward pass on the linear transition
   over the filter's stored steps.
@@ -1103,13 +1122,15 @@ innovation diagnostics via `emit_loglik` and `emit_mahal`.
 - **`coef_prior`:** sets the prior coefficient mean `β_0` per target, shaped
   `(n_targets, k_total)` in the original feature units (intercept first when
   `fit_intercept = True`), every entry finite. Works on both the linear filter
-  and nonlinear `filter = "ekf"` / `"ukf"` (replacing the default `β_0 = 1`
-  intercept start for `"inverse"` and `"power"` links when provided). Under
-  `standardize = True`, each slope's prior is mapped into anchor coordinates on
-  the first observed row where that feature's scale becomes usable. On the
-  linear filter without `obs_var` (where the intercept prior is diffuse), the
-  intercept entry is not read because the target's first observation sets the
-  level directly. `revert_half_life` continues to pull coefficients toward 0
+  and nonlinear `filter = "ekf"` / `"ukf"`. The
+  prior is the function `c_0 + Σ c_i x_i` in the caller's units, and no change
+  of coordinates moves it. Under `standardize = True` a slope's prior acts on
+  the raw feature until that feature's scale becomes usable. It is then
+  mapped into anchor coordinates with the intercept taking `c_i m_i` at the
+  feature's mean, so the prior's prediction does not move. Where the
+  intercept's prior is diffuse -- the linear filter without `obs_var`, and
+  every nonlinear filter -- the intercept entry is not read because the
+  target's first observation sets the level directly. `revert_half_life` continues to pull coefficients toward 0
   (`β ← Φβ`), not toward `coef_prior`.
 - **`emit_loglik` and `emit_mahal`:** linear Gaussian filter only (refused
   under `filter = "ekf"`, `filter = "ukf"`, or any non-Gaussian family or

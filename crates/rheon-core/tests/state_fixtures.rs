@@ -3781,8 +3781,10 @@ fn kalmans_smoother_is_written_in_each_form() {
     for f in frozen::ALL {
         if f.variant == "Kalman" && !f.name.starts_with("kalman_smooth") {
             let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+            // None, or nil where the weight scale's counts are written after
+            // it (review 584, M1-2).
             assert!(
-                at(&v, &["model", "Kalman", "smoother"]).is_none(),
+                at(&v, &["model", "Kalman", "smoother"]).is_none_or(rmpv::Value::is_nil),
                 "{}",
                 f.name
             );
@@ -3823,25 +3825,35 @@ fn kalmans_square_root_is_written_as_its_factor() {
             && (0..k).all(|i| l[i * k + i] > 0.0)
             && (0..k * k).any(|ij| ij / k > ij % k && l[ij] != 0.0)
     };
-    let f = frozen::ALL
-        .iter()
-        .find(|f| f.name == "kalman_square_root")
-        .expect("kalman_square_root: no fixture; add the case and regenerate");
-    let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
-    let form = at(&v, &["model", "Kalman", "covariance_form"]).and_then(rmpv::Value::as_str);
-    assert_eq!(form, Some("square_root"), "covariance_form");
-    let held = factors(&v);
-    assert!(held.len() == 2 && held.iter().all(|l| lower(l)), "{held:?}");
-    let mut m = load(&case_of(f), &f.bytes()).unwrap();
-    for row in f.rows() {
-        m.step(&row);
+    // `kalman_calibrated` too, unstandardized (review 584, M1-2).
+    let roots = ["kalman_square_root", "kalman_calibrated"];
+    for name in roots {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let form = at(&v, &["model", "Kalman", "covariance_form"]).and_then(rmpv::Value::as_str);
+        assert_eq!(form, Some("square_root"), "{name}: covariance_form");
+        let held = factors(&v);
+        assert!(
+            held.len() == 2 && held.iter().all(|l| lower(l)),
+            "{name}: {held:?}"
+        );
+        let mut m = load(&case_of(f), &f.bytes()).unwrap();
+        for row in f.rows() {
+            m.step(&row);
+        }
+        let after = rmpv::decode::read_value(&mut named(&m.state()).as_slice()).unwrap();
+        assert!(
+            factors(&after).iter().all(|l| lower(l)),
+            "{name}: the continuation"
+        );
     }
-    let after = rmpv::decode::read_value(&mut named(&m.state()).as_slice()).unwrap();
-    assert!(factors(&after).iter().all(|l| lower(l)), "the continuation");
     // The others write no form, or, where the moments' gap is written
     // after it (review 2026-11-23, KAL-6), the default one.
     for f in frozen::ALL.iter().filter(|f| f.variant == "Kalman") {
-        if f.name == "kalman_square_root" {
+        if roots.contains(&f.name) {
             continue;
         }
         let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
@@ -5185,7 +5197,6 @@ fn kalman_nonlinear_fixtures_write_their_obs_forms() {
         "kalman_noise_units",
         "kalman_output_only",
         "kalman_square_root",
-        "kalman_smooth",
     ] {
         let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
         let v = decoded(f);
@@ -5194,6 +5205,18 @@ fn kalman_nonlinear_fixtures_write_their_obs_forms() {
             "{name}: linear kalman fixture must not write cfg.obs"
         );
     }
+    // A linear case that writes `calibrated_noise`, the last field, writes
+    // `obs` before it at its default (review 584, M1-2).
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "kalman_smooth")
+        .unwrap();
+    let v = decoded(f);
+    assert_eq!(
+        at(&v, &["model", "Kalman", "cfg", "obs", "filter"]).and_then(rmpv::Value::as_str),
+        Some("linear"),
+        "kalman_smooth"
+    );
 }
 
 /// The `kalman` prior and innovation-diagnostic fixtures freeze `coef_prior`,
@@ -5246,7 +5269,6 @@ fn kalman_extras_fixtures_write_prior_and_innovation_flags() {
         "kalman_noise_units",
         "kalman_output_only",
         "kalman_square_root",
-        "kalman_smooth",
     ] {
         let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
         let v = decoded(f);
@@ -5261,6 +5283,75 @@ fn kalman_extras_fixtures_write_prior_and_innovation_flags() {
         assert!(
             at(&v, &["model", "Kalman", "cfg", "emit_mahal"]).is_none(),
             "{name}"
+        );
+    }
+}
+
+/// `kalman_horizons` (schema 72, before any release; review 584, M1-7)
+/// writes its `forecast_spans` non-empty, the field whose presence moves
+/// every position after it, and every other `kalman` fixture writes none.
+#[test]
+fn kalman_horizons_fixture_writes_its_forecast_spans() {
+    if regenerating() {
+        return;
+    }
+    for f in frozen::ALL.iter().filter(|f| f.variant == "Kalman") {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let spans = at(&v, &["model", "Kalman", "cfg", "forecast_spans"])
+            .and_then(rmpv::Value::as_array)
+            .map_or(0, Vec::len);
+        if f.name == "kalman_horizons" {
+            assert_eq!(spans, 3, "{}: forecast_spans not frozen", f.name);
+        } else {
+            assert_eq!(spans, 0, "{}: forecast_spans written", f.name);
+        }
+    }
+    assert!(
+        frozen::ALL.iter().any(|f| f.name == "kalman_horizons"),
+        "kalman_horizons: no fixture; add the case and regenerate"
+    );
+}
+
+/// `calibrated_noise` (schema 72, before any release; review 584, M1-2 and
+/// M1-4): every case built in the spec's form since writes it with the
+/// rows' EW count `wn`, one a target, non-empty and above 0, and every case
+/// a state saved before it continues writes neither.
+#[test]
+fn kalman_calibrated_fixtures_write_their_row_counts() {
+    if regenerating() {
+        return;
+    }
+    let calibrated = [
+        "kalman_calibrated",
+        "kalman_smooth",
+        "kalman_smooth_shared",
+        "kalman_smooth_early",
+        "kalman_smooth_break",
+        "kalman_horizons",
+        "kalman_prior_loglik_mahal",
+    ];
+    for f in frozen::ALL.iter().filter(|f| f.variant == "Kalman") {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let flag =
+            at(&v, &["model", "Kalman", "cfg", "calibrated_noise"]).and_then(rmpv::Value::as_bool);
+        let wn = at(&v, &["model", "Kalman", "wn"]).and_then(rmpv::Value::as_array);
+        if calibrated.contains(&f.name) {
+            assert_eq!(flag, Some(true), "{}", f.name);
+            let wn = wn.unwrap_or_else(|| panic!("{}: wn not written", f.name));
+            assert_eq!(wn.len(), 2, "{}", f.name);
+            assert!(
+                wn.iter().all(|n| n.as_f64().is_some_and(|n| n > 0.0)),
+                "{}: {wn:?}",
+                f.name
+            );
+        } else {
+            assert!(flag.is_none() && wn.is_none(), "{}", f.name);
+        }
+    }
+    for name in calibrated {
+        assert!(
+            frozen::ALL.iter().any(|f| f.name == name),
+            "{name}: no fixture; add the case and regenerate"
         );
     }
 }

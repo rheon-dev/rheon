@@ -25,6 +25,7 @@ fn nl_cfg(k: usize, obs: KalmanObs, q: Vec<f64>) -> KalmanCfg {
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 
@@ -64,156 +65,28 @@ fn rel_err(a: &[f64], b: &[f64]) -> f64 {
     num / den
 }
 
-/// On `gaussian + identity`, EKF and both UKF rules (`scalar_index` and `merwe`,
-/// `expected` and `plugin`) match the linear `Kalman` filter to ~1e-13 across
-/// fixed `obs_var`, learned `noise_units`, standardized/unstandardized,
-/// reverting, and `share_p = true`.
+/// `filter="ekf"` or `"ukf"` with a Gaussian observation on the identity
+/// link is refused: that observation is linear, so the linear filter is
+/// exact, and the two nonlinear paths reached it only through branches no
+/// other case took, a third copy of the linear recursion held equal to it by
+/// this test alone (review 584, M1-9).
 #[test]
-fn gaussian_identity_ekf_and_ukf_match_linear() {
-    let filters = [
-        obs_ekf(KalmanFamily::Gaussian, KalmanLink::Identity),
-        obs_ukf(
-            KalmanFamily::Gaussian,
-            KalmanLink::Identity,
-            UkfRule::ScalarIndex,
-            UkfNoise::Expected,
-        ),
-        obs_ukf(
-            KalmanFamily::Gaussian,
-            KalmanLink::Identity,
-            UkfRule::ScalarIndex,
-            UkfNoise::Plugin,
-        ),
-        obs_ukf(
-            KalmanFamily::Gaussian,
-            KalmanLink::Identity,
-            UkfRule::Merwe,
-            UkfNoise::Expected,
-        ),
-        obs_ukf(
-            KalmanFamily::Gaussian,
-            KalmanLink::Identity,
-            UkfRule::Merwe,
-            UkfNoise::Plugin,
-        ),
-    ];
-
-    for (case_idx, (standardize, obs_var, revert, share_p, m_targets)) in [
-        (false, Some(0.5), f64::INFINITY, false, 1usize),
-        (true, Some(0.5), 40.0, false, 1),
-        (true, None, 60.0, false, 1),
-        (true, None, f64::INFINITY, true, 2),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let base_cfg = KalmanCfg {
-            n_features: 3,
-            n_targets: m_targets,
-            fit_intercept: true,
-            decay: Decay::Halflife(100.0),
-            half_life: if obs_var.is_some() {
-                Vec::new()
-            } else {
-                vec![50.0]
+fn gaussian_identity_ekf_and_ukf_are_refused_as_the_linear_filter() {
+    for filter in [KalmanFilter::Ekf, KalmanFilter::Ukf] {
+        let cfg = KalmanCfg {
+            obs: KalmanObs {
+                filter,
+                ..KalmanObs::default()
             },
-            q: obs_var.map(|_| vec![1e-4; 4]),
-            obs_var,
-            p0: 1.5,
-            share_p,
-            min_weight: 0.0,
-            revert_half_life: vec![revert],
-            standardize,
-            min_weight_holds_learning: false,
-            noise_units: true,
-            horizons: Vec::new(),
-            obs: KalmanObs::default(),
-            coef_prior: None,
-            emit_loglik: false,
-            emit_mahal: false,
+            half_life: vec![50.0],
+            q: None,
+            ..nl_cfg(2, KalmanObs::default(), vec![1e-4; 3])
         };
-
-        for obs in &filters {
-            let mut lin = Kalman::new(base_cfg.clone()).unwrap();
-            let mut nl = Kalman::new(KalmanCfg {
-                obs: obs.clone(),
-                ..base_cfg.clone()
-            })
-            .unwrap();
-            let mut s = 100u64 + case_idx as u64;
-            for t in 0..120 {
-                let x = [lcg(&mut s), lcg(&mut s) * 2.0, lcg(&mut s) - 0.5];
-                let d = if t == 0 {
-                    0.0
-                } else {
-                    1.0 + (t % 3) as f64 * 0.5
-                };
-                let w = if t % 17 == 5 {
-                    0.0
-                } else {
-                    0.7 + 0.3 * (t % 4) as f64
-                };
-                let ys: Vec<Option<f64>> = (0..m_targets)
-                    .map(|j| {
-                        if t % 19 == 7 + j {
-                            None
-                        } else {
-                            Some(
-                                (0.5 + j as f64) + 1.2 * x[0] - 0.7 * x[1]
-                                    + 0.4 * x[2]
-                                    + 0.3 * lcg(&mut s),
-                            )
-                        }
-                    })
-                    .collect();
-
-                // Predict parity before stepping.
-                let pr_nl = nl.predict(&x, d);
-                let st_lin = lin.step(&x, &ys, d, w);
-                let st_nl = nl.step(&x, &ys, d, w);
-                for j in 0..m_targets {
-                    if pr_nl.pred[j].is_nan() {
-                        assert!(
-                            st_nl.pred[j].is_nan(),
-                            "case {case_idx} t={t} j={j}: predict NaN vs step {}",
-                            st_nl.pred[j]
-                        );
-                    } else {
-                        assert_eq!(
-                            pr_nl.pred[j].to_bits(),
-                            st_nl.pred[j].to_bits(),
-                            "case {case_idx} t={t} j={j} {:?}: predict != step",
-                            obs.filter
-                        );
-                    }
-                    if st_lin.pred[j].is_nan() {
-                        assert!(st_nl.pred[j].is_nan());
-                    } else {
-                        let diff = (st_lin.pred[j] - st_nl.pred[j]).abs();
-                        assert!(
-                            diff < 1e-12 * (1.0 + st_lin.pred[j].abs()),
-                            "case {case_idx} t={t} j={j} {:?}/{:?}: pred diff {diff}",
-                            obs.filter,
-                            obs.ukf_rule
-                        );
-                    }
-                }
-            }
-            for j in 0..m_targets {
-                assert!(
-                    rel_err(&nl.beta[j], &lin.beta[j]) < 1e-12,
-                    "case {case_idx} j={j} {:?}: beta mismatch",
-                    obs.filter
-                );
-            }
-            for pi in 0..lin.p.len() {
-                assert!(
-                    rel_err(&nl.p[pi], &lin.p[pi]) < 1e-12,
-                    "case {case_idx} pi={pi} {:?}: P mismatch",
-                    obs.filter
-                );
-            }
-        }
+        let err = Kalman::new(cfg).unwrap_err();
+        assert!(
+            err.contains("is the linear Kalman filter") && err.contains("filter=\"linear\""),
+            "{filter:?}: {err}"
+        );
     }
 }
 
@@ -663,35 +536,43 @@ fn merwe_cholesky_failure_falls_back_to_ekf_on_same_state() {
     );
 }
 
-/// Inverse/power link guards:
-/// 1. When `η_0 ≤ 0`, `pred` is withheld (NaN), `b` and `P` do not move, and `elapsed` accumulates.
-/// 2. When `η_0 > 0` is valid but a UKF sigma point crosses `η ≤ 0`, UKF falls back to EKF on the same state.
+/// Inverse/power link guards (review 584, M1-1):
+/// 1. When `η̃ ≤ 0`, `pred` is withheld (NaN) and the bank names it, but the
+///    row still teaches the filter: the iterated step starts from the
+///    observation's own index and its line search keeps the posterior's
+///    index where the link gives a mean, so no row leaves the filter dead.
+/// 2. When `η̃ > 0` but a UKF sigma point crosses `η ≤ 0`, UKF takes the
+///    iterated step on the same state, to the bit the EKF's.
 #[test]
 fn inverse_link_guards_withhold_at_nonpositive_eta_and_fallback_ukf_sigma() {
-    // Case 1: η_0 <= 0 withholds and learns nothing.
+    // Case 1: η̃ <= 0 withholds the prediction and learns.
     let cfg = nl_cfg(
         1,
         obs_ekf(KalmanFamily::Gamma, KalmanLink::Inverse),
         vec![1e-3; 2],
     );
     let mut m = Kalman::new(cfg).unwrap();
-    // Initial intercept is 1.0 (defined at zero-slope).
-    assert_eq!(m.beta[0], vec![1.0, 0.0]);
+    // The intercept is open until the first observation starts the level.
+    assert!(m.level_open(0));
     m.step(&[0.5], &[Some(1.0)], 0.0, 1.0);
+    assert!(!m.level_open(0));
+    assert_eq!(m.beta[0][0], 1.0, "the level starts at g(y) = 1 / 1");
     // Force `beta` so `eta0 = -0.5 <= 0` at `x = [1.0]`.
     m.beta[0] = vec![0.5, -1.0];
     let b_before = m.beta[0].clone();
-    let p_before = m.p[0].clone();
-    let el_before = m.elapsed[0];
     let pr = m.predict(&[1.0], 2.0);
     assert!(pr.pred[0].is_nan());
+    assert!(m.mean_undefined_at(&[1.0], 2.0));
+    assert!(!m.mean_undefined_at(&[0.0], 2.0));
     let st = m.step(&[1.0], &[Some(1.5)], 2.0, 1.0);
     assert!(st.pred[0].is_nan());
-    assert_eq!(m.beta[0], b_before);
-    assert_eq!(m.p[0], p_before);
-    assert_eq!(m.elapsed[0], el_before + 2.0);
+    assert_ne!(m.beta[0], b_before, "the row taught the filter");
+    let eta = m.beta[0][0] + m.beta[0][1];
+    assert!(eta > 0.0, "the posterior's index has a mean: {eta}");
+    assert!(m.predict(&[1.0], 1.0).pred[0].is_finite());
 
-    // Case 2: η_0 = 1.0 > 0, but large `p0 = 1.0` sends `η_0 - sqrt(3) * s <= 0`.
+    // Case 2: after the start, the intercept's variance `φ / μ²` sends
+    // `η̃ - sqrt(3) * s <= 0`.
     let cfg_ukf = nl_cfg(
         1,
         obs_ukf(
@@ -706,16 +587,13 @@ fn inverse_link_guards_withhold_at_nonpositive_eta_and_fallback_ukf_sigma() {
     cfg_ekf.obs.filter = KalmanFilter::Ekf;
     let mut ukf = Kalman::new(cfg_ukf).unwrap();
     let mut ekf = Kalman::new(cfg_ekf).unwrap();
-    ukf.wj[0] = 1.0;
-    ekf.wj[0] = 1.0;
     let x = [0.5];
-    assert_eq!(
-        ukf.predict(&x, 1.0).pred[0].to_bits(),
-        ekf.predict(&x, 1.0).pred[0].to_bits()
-    );
-    let su = ukf.step(&x, &[Some(1.2)], 1.0, 1.0);
-    let se = ekf.step(&x, &[Some(1.2)], 1.0, 1.0);
-    assert_eq!(su.pred[0].to_bits(), se.pred[0].to_bits());
+    ukf.step(&x, &[Some(1.2)], 0.0, 1.0);
+    ekf.step(&x, &[Some(1.2)], 0.0, 1.0);
+    assert_eq!(ukf.beta[0], ekf.beta[0], "one start");
+    let su = ukf.step(&x, &[Some(0.9)], 1.0, 1.0);
+    let se = ekf.step(&x, &[Some(0.9)], 1.0, 1.0);
+    assert!(su.pred[0].is_finite() && se.pred[0].is_finite());
     assert_eq!(ukf.beta[0], ekf.beta[0]);
     assert_eq!(ukf.p[0], ekf.p[0]);
 }
@@ -732,6 +610,7 @@ fn clipped_eta_linearizes_at_bound_without_freezing() {
     let mut m = Kalman::new(cfg).unwrap();
     m.beta[0] = vec![40.0, 0.0]; // well past ETA_CLIP = 30
     m.wj[0] = 1.0;
+    m.p[0][0] = 1.0; // the level started
     let b0_before = m.beta[0][0];
     let st = m.step(&[0.0], &[Some(1.0)], 1.0, 1.0);
     assert!(st.pred[0].is_finite());

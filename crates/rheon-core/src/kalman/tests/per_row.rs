@@ -58,6 +58,7 @@ fn cfg_with(revert: Vec<f64>, fit_intercept: bool, standardize: bool) -> KalmanC
         coef_prior: None,
         emit_loglik: false,
         emit_mahal: false,
+        calibrated_noise: false,
     }
 }
 

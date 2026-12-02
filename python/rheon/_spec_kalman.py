@@ -5,12 +5,18 @@ Import it from :mod:`rheon.spec`.
 
 from __future__ import annotations
 
+import math
+import warnings
 from typing import Any, Literal, Unpack
 
 from rheon._duration import Duration, duration_text
 from rheon._kwargs import CommonKwargs
 from rheon._spec import TargetList, _checked, _common
 from rheon._spec_words import quoted, words_refusal
+from rheon._warnings import RheonWarning, _user_stacklevel
+
+#: The doubles' unit roundoff, `2^-52`.
+_EPS = 2.0**-52
 
 
 @_checked
@@ -105,9 +111,10 @@ def kalman(
     ``obs_var``
         A fixed observation noise in place of the estimated one: the
         variance of the target about its prediction, in the target's squared
-        units, finite and above 0. Default none, which estimates it as the
-        exponentially weighted (EW) variance of the target's out-of-sample
-        residuals. It scales ``se_coef``. Under ``coef_half_life`` the gain
+        units at a weight of 1, finite and above 0. Default none, which
+        estimates it from the target's out-of-sample residuals, each squared
+        over its own predictive variance (*The noise* in Notes). It scales
+        ``se_coef``. Under ``coef_half_life`` the gain
         does not depend on its value, and under ``q`` it is the ``R_j`` that
         ``q`` is measured against. ``P`` is then absolute, and starts at
         ``p0 * obs_var`` on the intercept, and on each slope too where
@@ -118,9 +125,12 @@ def kalman(
         with no units under ``standardize``. Without ``standardize`` a
         slope's prior ``p0 * R`` carries its feature's units, so ``p0`` is in
         one over the feature's squared units there. Default 1.0, a prior as
-        uncertain as one observation. Finite and above 0. From about 1e8 the
-        default ``covariance_form`` loses digits; ``"square_root"`` keeps
-        them (*The square root* in Notes).
+        uncertain as one observation at the stream's own weight scale, the
+        exponentially weighted (EW) mean of the rows' weights. Finite and
+        above 0. The default ``covariance_form`` rounds at ``p0`` times the
+        doubles' unit, so from ``p0`` of about 7e7, half their digits, it
+        warns at the call (:class:`rheon.RheonWarning`), naming
+        ``"square_root"``, which keeps them (*The square root* in Notes).
     ``share_p``
         Keep one ``P`` for every target, where by default each target has its
         own. Targets observed on the same rows would each carry the same
@@ -239,9 +249,10 @@ def kalman(
         Gamma and Tweedie. Gaussian accepts ``"identity"``, ``"log"`` or
         ``"logit"``; ``"log"`` and ``"logit"`` with Gaussian require a fixed
         ``obs_var`` and ``filter="ekf"`` or ``filter="ukf"``. Under
-        ``"inverse"`` and ``"power"``, ``fit_intercept=True`` is required
-        (starting the intercept at 1 so ``eta > 0``), and rows where
-        ``eta <= 0`` withhold their prediction and learn nothing.
+        ``"inverse"`` and ``"power"``, ``fit_intercept=True`` is required,
+        and a row where the prior's ``eta <= 0`` withholds its prediction
+        (``withheld_reason`` ``"not_identified"``) and still teaches the
+        filter.
     ``var_power``
         The Tweedie family's variance power ``p``, finite, above 1 and not 2.
         Default 1.5 when ``family="tweedie"``. Refused for other families.
@@ -254,9 +265,10 @@ def kalman(
         filter for ``family="gaussian"`` with ``link="identity"``),
         ``"ekf"`` (extended Kalman filter using the closed-form link
         Jacobian at the clipped prior mean, ``O(k ** 2)`` per row), or
-        ``"ukf"`` (unscented Kalman filter using sigma points). Both
-        ``"ekf"`` and ``"ukf"`` also accept ``family="gaussian"`` with
-        ``link="identity"``, where they agree with ``"linear"`` to rounding.
+        ``"ukf"`` (unscented Kalman filter using sigma points). Both are
+        refused with ``family="gaussian"`` and ``link="identity"``: that
+        observation is linear in the coefficients, so ``"linear"`` is exact
+        there and needs no linearization.
         Refused under ``covariance_form="square_root"``.
     ``ukf_rule``
         The sigma-point quadrature rule for ``filter="ukf"``:
@@ -298,14 +310,18 @@ def kalman(
     ``coef_prior``
         Prior coefficient mean, shaped ``(n_targets, k_total)`` in the
         original feature units (intercept first when ``fit_intercept=True``),
-        every entry finite. Default none, which starts coefficients at 0
-        (or 1 for the intercept under ``"inverse"`` and ``"power"`` links).
+        every entry finite. Default none, which starts the slopes at 0.
         Applies to both linear and nonlinear (``filter="ekf"`` / ``"ukf"``)
-        filters. Under ``standardize=True`` each slope's prior is converted
-        to anchor coordinates when that feature's scale first becomes usable.
-        When the linear filter's intercept prior is diffuse (no ``obs_var``
-        and ``fit_intercept=True``), the intercept entry is not read because
-        the target's first observation sets the level directly. Note that
+        filters. The prior is the function ``c_0 + sum_i c_i x_i`` in the
+        caller's units, and no change of coordinates moves it: under
+        ``standardize=True`` a slope's prior acts on the raw feature until
+        that feature's scale first becomes usable, and is then carried into
+        the standardized coordinates with the intercept taking ``c_i m_i``
+        at the feature's mean ``m_i``, so the prior's prediction does not
+        move. Where the intercept's prior is diffuse (``fit_intercept=True``
+        on the linear filter with no ``obs_var``, and on every nonlinear
+        filter), the intercept entry is not read because the target's first
+        observation sets the level directly. Note that
         ``revert_half_life`` continues to pull coefficients toward 0, not
         toward ``coef_prior``.
     ``emit_loglik``
@@ -460,9 +476,12 @@ def kalman(
 
     ``P_j`` is the coefficients' covariance in units of the observation
     noise ``R_j``, so the covariance itself is ``R_j * P_j``. ``Q`` is the
-    process noise in the same units, ``(ln 2 / h_i) ** 2`` from
-    ``coef_half_life`` or ``q_i / R_j`` from ``q``. ``R_j`` is the target's
-    EW residual variance, or ``obs_var``. Under ``obs_var`` the filter runs
+    process noise in the same units, ``(ln 2 / h_i) ** 2 / w_bar`` from
+    ``coef_half_life`` or ``q_i / R_j`` from ``q``, and the prior is
+    ``p0 / w_bar``, with ``w_bar`` the EW mean weight of the rows the target
+    was observed on (1 without a weight column). ``R_j`` is the noise of a
+    row of weight 1, the EW mean of ``(y_j - z' b_j) ** 2 / v`` over the
+    rows the target was predicted on, or ``obs_var``. Under ``obs_var`` the filter runs
     on the covariance itself: ``P_j`` and ``Q`` are ``R_j`` times the above,
     and ``v`` is ``z' P_j z + R_j / w``. A reverting coefficient's drift
     over a gap ``D`` is ``Q_i * r_i(D) ** 2`` in place of ``Q_i * D ** 2``,
@@ -471,25 +490,37 @@ def kalman(
 
     Under ``filter="ekf"`` or ``filter="ukf"`` the transition is the same
     linear step above, with ``P`` held on the absolute ``eta`` scale (prior
-    ``p0 * I`` on sized slots, proper intercept prior) and explicit ``q``.
-    The EKF linearizes at the clipped prior index ``eta = clip(z' b⁻)``
-    (clipped to ``+-30`` for log and logit) with closed-form slope
-    ``m = d mu / d eta`` and ``R = phi * V(mu) / w``:
+    ``p0`` on each slope) and explicit ``q``. The intercept's prior is
+    diffuse: a target's first observation ``y`` starts the level at
+    ``eta = g(mu_0)``, ``mu_0 = y`` where it lies inside the link's domain,
+    and for a count of 0 or an outcome of 0 or 1 the Jeffreys posterior mean
+    given it, ``1 / (2 w)`` or ``(w y + 1/2) / (w + 1)``, with the variance
+    ``phi * V(mu_0) / (w * m ** 2)`` of that reading. The row reads ``b``
+    only through ``eta = z' b``, so its posterior mode lies along ``P⁻ z``.
+    The EKF solves that scalar problem by Newton's method on the row's own
+    curvature (Fisher scoring where it is not positive) to the index's
+    rounding, with a line search that never leaves the link's domain (the
+    iterated EKF), with ``m = d mu / d eta``, ``R = phi * V(mu) / w`` and
+    ``d`` the unit deviance:
 
     .. code-block:: text
 
-        s = m ** 2 * (z' P⁻ z) + R
-        K = (m / s) * (P⁻ z)
-        b <- b⁻ + K * (y - mu)
+        v = z' P⁻ z
+        delta = argmin  delta ** 2 / (2 v) + w * d(y, g^-1(eta + delta)) / (2 phi)
+        s = m ** 2 * v + R,  K = (m / s) * (P⁻ z)       at the mode
+        b <- b⁻ + (delta / v) * (P⁻ z)
         P <- P⁻ - s * K K'
 
-    The UKF propagates sigma points through ``g^-1(clip(.))`` to form the
-    predicted mean ``zeta_bar``, innovation variance ``s``, and
-    cross-covariance ``C``, then updates ``b <- b⁻ + K * (y - zeta_bar)``
-    and ``P <- P⁻ - s * K K'`` with ``K = C / s``. If Cholesky fails on
-    ``P⁻`` or a sigma point crosses ``eta <= 0`` under the inverse or power
-    link, that row falls back to the EKF step on the same state without
-    adding jitter.
+    Its first step is the single linearized step, which from a start of 0
+    put the first prediction on counts of mean 50 at 4.4e10 and left the
+    inverse link at ``eta <= 0`` for good. The UKF propagates sigma points
+    through ``g^-1(clip(.))`` to form the predicted mean ``zeta_bar``,
+    innovation variance ``s``, and cross-covariance ``C``, then updates
+    ``b <- b⁻ + K * (y - zeta_bar)`` and ``P <- P⁻ - s * K K'`` with
+    ``K = C / s``. If Cholesky fails on ``P⁻``, a sigma point crosses
+    ``eta <= 0`` under the inverse or power link, or the posterior's index
+    has no mean or is less likely under the row than the prior's, that row
+    takes the EKF's iterated step on the same state without adding jitter.
 
     With ``smooth_lag = L``, on the row of observation ``t`` of a target,
     after its update, the Rauch-Tung-Striebel recursion runs back over the
@@ -562,6 +593,24 @@ def kalman(
     nothing for it. A row of weight 0 counts in no clock: it ages nothing
     and adds no process noise, and the next row decays as if it were not
     there.
+
+    A weight is a precision: a row of weight ``w`` has the noise
+    ``R_j / w``, as the gain reads it. The estimate of ``R_j`` is the EW
+    mean of each row's squared innovation over its own predictive variance
+    ``v`` in units of the noise, a row counting once, so the prediction's
+    variance ``R_j * v`` is calibrated whatever the row's leverage and
+    weight. The EW variance of the residuals that a state saved before this
+    estimate keeps read the noise too large by the mean leverage, 1.85
+    times at 20 coefficients and ``coef_half_life=20``, and under a weight
+    column read the noise of a row at the mean weight where the gain read a
+    precision, which put the mean squared ``mahal`` at 50.7 for weights of 1
+    or 100. The drift and the prior are measured at the stream's own weight
+    scale, so multiplying a weight column by a constant moves no
+    prediction: at a weight of 1 throughout, a step in the truth is half
+    learned in 51 rows at ``coef_half_life=50``, and at 100 throughout in 51
+    too, where read against a weight of 1 it took 6. ``pred_var``, the
+    forecasts' variances and ``error_inflation`` read the noise of a row at
+    that scale.
 
     Under ``coef_half_life`` the noise is a scale, not a weight: the gain
     never reads the noise estimate. The model's noise is one constant per
@@ -818,4 +867,26 @@ def kalman(
         model["emit_loglik"] = True
     if emit_mahal:
         model["emit_mahal"] = True
-    return _common(name, model, targets=targets, features=features, **common)
+    spec = _common(name, model, targets=targets, features=features, **common)
+    # The covariance form rounds at `u * p0` against a posterior of order 1:
+    # past half the doubles' digits it is told at the call, with the form
+    # that keeps them (the spec's own checks first, so a refused spec is
+    # not warned of).
+    if (
+        covariance_form == "covariance"
+        and filter == "linear"
+        and isinstance(p0, int | float)
+        and p0 * _EPS >= math.sqrt(_EPS)
+    ):
+        warnings.warn(
+            RheonWarning(
+                f"spec {quoted(name)}: p0={p0:g} holds the covariance P at {p0:g} times the "
+                "noise, and the default covariance_form rounds at that size, losing about "
+                f"{math.log10(p0):.0f} of the doubles' 16 digits in the coefficients (at "
+                "p0=1e15 its predictions were 0.78 off statsmodels' exact diffuse filter). Set "
+                'covariance_form="square_root", which holds P as its square root and rounds '
+                "at sqrt(p0), or lower p0."
+            ),
+            stacklevel=_user_stacklevel(),
+        )
+    return spec

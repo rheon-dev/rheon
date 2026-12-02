@@ -229,3 +229,93 @@ def test_a_short_delay_is_the_undelayed_run_with_horizons(kind):
             assert delay.same(held[c][1:], plain[c][:-1]), c
         else:
             assert delay.same(held[c], plain[c]), c
+
+
+def test_the_default_form_is_the_reference_in_the_current_coordinates():
+    """The forecasts in the form a spec builds by default -- ``standardize``,
+    the noise learned, ``coef_half_life`` -- with a reversion of its own on
+    each slope beside an intercept, under a weight column (review 584,
+    M1-12). The filter holds ``b`` and ``P`` at an anchor, where the noise is
+    an arrowhead and the transition couples the intercept to each reverting
+    slope (``g_i = c_i (phi_0 - phi_i)``). ``tests/reference.py``'s
+    ``kalman_ref`` holds them in the current coordinates instead, re-mapped
+    on every row, where both are diagonal: the mean ``z' Phi(s) b``, the
+    integral, and the variance ``s2 (z' (Phi P Phi + Q g(D + s)**2) z + 1 /
+    w_bar)``, written from the definitions. The two agree to the rounding of
+    their different arithmetic; and each forecast's integral is the
+    Gauss-Legendre quadrature (scipy's nodes and weights) of the reference's
+    mean over the span."""
+    from scipy.special import roots_legendre
+
+    from reference import kalman_ref
+
+    rng = np.random.default_rng(584)
+    n = 300
+    t = np.cumsum(rng.uniform(0.3, 1.7, n))
+    x = rng.normal(0, 1, (n, 2)) * [1.0, 0.5] + [0.0, 1.0]
+    y = 0.5 + 1.2 * x[:, 0] - 0.7 * x[:, 1] + rng.normal(0, 0.5, n)
+    w = rng.uniform(0.5, 2.5, n)
+    df = pl.DataFrame({"t": t, "x0": x[:, 0], "x1": x[:, 1], "y": y, "w": w})
+    revert = [math.inf, 30.0, 12.0]
+    spec = rp.spec.kalman(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        clock="t",
+        gap_cap=100.0,
+        weight="w",
+        half_life=200.0,
+        coef_half_life=40.0,
+        revert_half_life=revert,
+        min_weight=0.0,
+        forecast_spans=SPANS,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
+    dclock = np.concatenate([[0.0], np.diff(t)])
+    ref = kalman_ref(
+        x,
+        y[:, None],
+        dclock,
+        w,
+        half_life=200.0,
+        coef_half_life=40.0,
+        revert_half_life=revert,
+        min_weight=0.0,
+        gap_cap=100.0,
+        forecast_spans=SPANS,
+    )
+    seen = 0
+    for i in range(n):
+        if not np.isfinite(ref["pred"][i, 0]):
+            continue
+        for h, s in enumerate(SPANS):
+            label = f"h{s:g}"
+            mean, area, var = ref["forecast"][i, 0, h]
+            got = (out[f"forecast_{label}_y"][i], out[f"forecast_sum_{label}_y"][i])
+            assert got[0] == pytest.approx(mean, rel=1e-9, abs=1e-9), (i, s)
+            assert got[1] == pytest.approx(area, rel=1e-9, abs=1e-9), (i, s)
+            if np.isfinite(var):
+                seen += 1
+                assert out[f"forecast_var_{label}_y"][i] == pytest.approx(var, rel=1e-9), (i, s)
+    assert seen > 0.9 * n * len(SPANS)
+    # The integral at the largest span, on a few rows, by quadrature of the
+    # reference's mean at scipy's Gauss-Legendre nodes.
+    span = SPANS[-1]
+    nodes, weights = roots_legendre(30)
+    at = list(0.5 * span * (nodes + 1.0))
+    means = kalman_ref(
+        x,
+        y[:, None],
+        dclock,
+        w,
+        half_life=200.0,
+        coef_half_life=40.0,
+        revert_half_life=revert,
+        min_weight=0.0,
+        gap_cap=100.0,
+        forecast_spans=at,
+    )["forecast"][:, 0, :, 0]
+    for i in (50, 150, 299):
+        area = 0.5 * span * float(weights @ means[i])
+        got = out[f"forecast_sum_h{span:g}_y"][i]
+        assert got == pytest.approx(area, rel=1e-11, abs=1e-11), i
