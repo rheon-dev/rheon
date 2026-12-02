@@ -237,7 +237,7 @@ fn the_n_eff_accessor_is_the_steps_under_a_window() {
     }
 }
 
-/// 40 rows, the second target absent on every third row: each target's
+/// 40 rows, the last target absent on every third row: each target's
 /// weight from `target_n_eff_into` after each row, against its recursion
 /// over the rows it learned, `w_j <- lam * w_j + [learned]`. A model that
 /// fits its targets on one shared solve (`joint`, `rls`) learns a row only
@@ -245,31 +245,76 @@ fn the_n_eff_accessor_is_the_steps_under_a_window() {
 /// rows; any other learns each target on the rows that carry it. Either
 /// way a weight with gaps ends under the shared weight of every row, so a
 /// model that reported the shared weight fails. Whether the model keeps a
-/// weight per target at all.
-fn each_target_weight_is_its_own<M: OnlineModel>(mut m: M, joint: bool) -> bool {
+/// weight per target at all. The row's features are the model's own count
+/// of draws, and its targets the linear ones of [`linear_targets`].
+fn each_target_weight_is_its_own<M: OnlineModel>(m: M, joint: bool) -> bool {
+    each_target_weight_is_its_own_with(m, joint, HALF, 0, linear_targets)
+}
+
+/// The probes' decay a unit step, `0.5^(1/HALFLIFE)`; `1.0` for a model
+/// that does not decay (`garch`'s likelihood).
+const HALF: f64 = -1.0;
+
+/// Target `j` of row `i` from its features `x` and a draw `u`: a linear
+/// function of the features where there are any, the draw otherwise.
+fn linear_targets(_i: usize, j: usize, x: &[f64], u: f64) -> f64 {
+    match (j, x) {
+        (0, [x0, x1, ..]) => 0.5 + x0 - 0.5 * x1,
+        (_, [_, x1, ..]) => 1.0 + x1,
+        _ => 0.5 * j as f64 + u,
+    }
+}
+
+/// [`each_target_weight_is_its_own`] at the decay `lam` a unit step
+/// ([`HALF`] for the probes' half-life), each target learned once `warm`
+/// rows carrying it have come (an autoregression's lags, which count the
+/// rows a target was learned on), with the targets from `target(i, j, x,
+/// u)`: a count for a log link, a class for a classifier.
+fn each_target_weight_is_its_own_with<M: OnlineModel>(
+    mut m: M,
+    joint: bool,
+    lam: f64,
+    warm: usize,
+    target: impl Fn(usize, usize, &[f64], f64) -> f64,
+) -> bool {
     let kind = m.state().model.kind();
-    let lam = 0.5f64.powf(1.0 / HALFLIFE);
+    let lam = if lam == HALF {
+        0.5f64.powf(1.0 / HALFLIFE)
+    } else {
+        lam
+    };
+    // `ew_class` reads its label where a target would be, and keeps the
+    // labelled rows' weight as the one target's.
+    let (k, t) = (m.n_features(), m.n_targets().max(1));
     let mut s = 20261122u64;
-    let (mut want, mut every) = ([0.0f64; 2], 0.0f64);
+    let mut want = vec![0.0f64; t];
+    let mut carried = vec![0usize; t];
+    let mut every = 0.0f64;
     let mut got = Vec::new();
     for i in 0..40 {
-        let x: Vec<f64> = (0..K).map(|_| lcg(&mut s)).collect();
-        let y0 = 0.5 + x[0] - 0.5 * x[1];
-        let y = [Some(y0), (i % 3 != 2).then_some(1.0 + x[1])];
+        let x: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
+        let y: Vec<Option<f64>> = (0..t)
+            .map(|j| {
+                let v = target(i, j, &x, lcg(&mut s));
+                (j + 1 < t || i % 3 != 2).then_some(v)
+            })
+            .collect();
         let d = if i == 0 { 0.0 } else { 1.0 };
         m.step(&x, &y, d, 1.0);
         let lam = if i == 0 { 1.0 } else { lam };
         let all = y.iter().all(Option::is_some);
-        for (w, y) in want.iter_mut().zip(&y) {
-            let learned = if joint { all } else { y.is_some() };
+        for ((w, y), c) in want.iter_mut().zip(&y).zip(&mut carried) {
+            let present = if joint { all } else { y.is_some() };
+            let learned = present && *c >= warm;
+            *c += usize::from(present);
             *w = lam * *w + f64::from(u8::from(learned));
         }
         every = lam * every + 1.0;
         if !m.target_n_eff_into(&mut got) {
             return false;
         }
-        assert_eq!(got.len(), 2, "{kind}: one weight a target");
-        for j in 0..2 {
+        assert_eq!(got.len(), t, "{kind}: one weight a target");
+        for j in 0..t {
             assert!(
                 (got[j] - want[j]).abs() <= 1e-12 * want[j].max(1.0),
                 "{kind}, row {i}, target {j}: weight {} where the rows it learned give {}",
@@ -279,7 +324,7 @@ fn each_target_weight_is_its_own<M: OnlineModel>(mut m: M, joint: bool) -> bool 
         }
     }
     assert!(
-        want[1] < every - 1.0,
+        want[t - 1] < every - 1.0,
         "{kind}: the absent rows took nothing off"
     );
     true
@@ -347,18 +392,228 @@ fn every_per_target_weight_is_the_rows_that_carried_that_target() {
             "dependence",
             each_target_weight_is_its_own(Dependence::new(dependence_cfg()).unwrap(), false),
         ),
+        // Review 584 M22-9: the models since, each with the targets its
+        // kind reads (a count under a log link, a class for a classifier).
+        (
+            "glm",
+            each_target_weight_is_its_own_with(
+                Glm::new(glm_cfg()).unwrap(),
+                false,
+                HALF,
+                0,
+                |i, j, _, _| ((i + j) % 4) as f64,
+            ),
+        ),
+        (
+            "expectile",
+            each_target_weight_is_its_own(Expectile::new(expectile_cfg()).unwrap(), false),
+        ),
+        (
+            "garch",
+            each_target_weight_is_its_own_with(
+                Garch::new(GarchCfg {
+                    n_targets: 2,
+                    max_state_bytes: None,
+                    ..garch_cfg()
+                })
+                .unwrap(),
+                false,
+                1.0,
+                0,
+                linear_targets,
+            ),
+        ),
+        (
+            "realized",
+            each_target_weight_is_its_own(Realized::new(realized_cfg()).unwrap(), false),
+        ),
+        (
+            "power_variation",
+            each_target_weight_is_its_own(
+                PowerVariation::new(power_variation_cfg()).unwrap(),
+                false,
+            ),
+        ),
+        (
+            "tdigest",
+            // Undecayed: a sketch cannot take a row out.
+            each_target_weight_is_its_own_with(
+                TDigestModel::new(tdigest_cfg()).unwrap(),
+                false,
+                1.0,
+                0,
+                linear_targets,
+            ),
+        ),
+        (
+            "ddsketch",
+            // Undecayed: a sketch cannot take a row out.
+            each_target_weight_is_its_own_with(
+                DdSketchModel::new(ddsketch_cfg()).unwrap(),
+                false,
+                1.0,
+                0,
+                linear_targets,
+            ),
+        ),
+        (
+            "spectral",
+            each_target_weight_is_its_own(Spectral::new(spectral_cfg()).unwrap(), false),
+        ),
+        (
+            "hoeffding_tree_classifier",
+            each_target_weight_is_its_own_with(
+                HoeffdingTreeClassifier::new(hoeffding_tree_classifier_cfg()).unwrap(),
+                false,
+                1.0,
+                0,
+                |i, _, _, _| (i % 2) as f64,
+            ),
+        ),
+        (
+            "hoeffding_tree_regressor",
+            // The trees do not decay.
+            each_target_weight_is_its_own_with(
+                HoeffdingTreeRegressor::new(hoeffding_tree_regressor_cfg()).unwrap(),
+                false,
+                1.0,
+                0,
+                linear_targets,
+            ),
+        ),
+        (
+            "dist_fit",
+            each_target_weight_is_its_own(
+                DistFit::new(DistFitCfg {
+                    n_targets: 2,
+                    ..dist_fit_cfg()
+                })
+                .unwrap(),
+                false,
+            ),
+        ),
+        (
+            "ar",
+            // Learned once its two lags are values it learned.
+            each_target_weight_is_its_own_with(
+                Ar::new(ar_cfg()).unwrap(),
+                false,
+                HALF,
+                2,
+                linear_targets,
+            ),
+        ),
+        (
+            // One fit over every series: each learned on the rows that
+            // carry them all.
+            "vector_ar",
+            each_target_weight_is_its_own_with(
+                VectorAr::new(vector_ar_cfg()).unwrap(),
+                true,
+                HALF,
+                2,
+                linear_targets,
+            ),
+        ),
+        (
+            "ew_class",
+            each_target_weight_is_its_own_with(
+                EwClass::new(ew_class_cfg()).unwrap(),
+                false,
+                HALF,
+                0,
+                |i, _, _, _| (i % 2) as f64,
+            ),
+        ),
+        (
+            "sarima",
+            // A filter's likelihood, undecayed.
+            each_target_weight_is_its_own_with(
+                Sarima::new(sarima_cfg()).unwrap(),
+                false,
+                1.0,
+                0,
+                linear_targets,
+            ),
+        ),
     ]
     .into_iter()
     .filter_map(|(k, kept)| kept.then_some(k))
     .collect();
+    // Driven from every kind, not written by hand: a kind whose accessor
+    // says it keeps a weight per target and is not held above fails here.
+    let mut keeping = keeps_a_weight_per_target();
+    keeping.sort_unstable();
+    let mut held = kept.clone();
+    held.sort_unstable();
+    assert_eq!(held, keeping, "the models that keep a weight per target");
+}
+
+/// The kind of `m` where its accessor says it keeps a weight per target.
+fn keeping_kind<M: OnlineModel>(m: M) -> Option<&'static str> {
+    m.target_n_eff_into(&mut Vec::new())
+        .then(|| m.state().model.kind())
+}
+
+/// Every model kind whose accessor says it keeps a weight per target, read
+/// off one model of each kind (the roll call `every_state_kind_is_distinct_
+/// and_named` holds to `PROBED`).
+fn keeps_a_weight_per_target() -> Vec<&'static str> {
+    let kinds = [
+        keeping_kind(EwRidge::new(ewridge_cfg()).unwrap()),
+        keeping_kind(Rls::new(rls_cfg()).unwrap()),
+        keeping_kind(Lasso::new(lasso_cfg()).unwrap()),
+        keeping_kind(Kalman::new(kalman_cfg()).unwrap()),
+        keeping_kind(Robust::new(robust_cfg(ROBUST_LOSSES[0])).unwrap()),
+        keeping_kind(Ftrl::new(ftrl_cfg()).unwrap()),
+        keeping_kind(Sgd::new(sgd_cfg()).unwrap()),
+        keeping_kind(Pa::new(pa_cfg()).unwrap()),
+        keeping_kind(Holt::new(holt_cfg()).unwrap()),
+        keeping_kind(EwCovModel::new(ew_cov_model_cfg()).unwrap()),
+        keeping_kind(KMeans::new(kmeans_cfg()).unwrap()),
+        keeping_kind(Micro::new(micro_cfg()).unwrap()),
+        keeping_kind(EwClass::new(ew_class_cfg()).unwrap()),
+        keeping_kind(SeqTest::new(seqtest_cfg()).unwrap()),
+        keeping_kind(Marginal::new(marginal_cfg()).unwrap()),
+        keeping_kind(Deco::new(deco_cfg()).unwrap()),
+        keeping_kind(Rcov::new(rcov_cfg()).unwrap()),
+        keeping_kind(Hmm::new(hmm_cfg()).unwrap()),
+        keeping_kind(CorrChange::new(corrchange_cfg()).unwrap()),
+        keeping_kind(Bocpd::new(bocpd_cfg()).unwrap()),
+        keeping_kind(Audit::new(audit_cfg()).unwrap()),
+        keeping_kind(Glm::new(glm_cfg()).unwrap()),
+        keeping_kind(Hawkes::new(hawkes_cfg()).unwrap()),
+        keeping_kind(Expectile::new(expectile_cfg()).unwrap()),
+        keeping_kind(Garch::new(garch_cfg()).unwrap()),
+        keeping_kind(Dcc::new(dcc_cfg()).unwrap()),
+        keeping_kind(Realized::new(realized_cfg()).unwrap()),
+        keeping_kind(StreamPca::new(pca_cfg()).unwrap()),
+        keeping_kind(PowerVariation::new(power_variation_cfg()).unwrap()),
+        keeping_kind(TDigestModel::new(tdigest_cfg()).unwrap()),
+        keeping_kind(DdSketchModel::new(ddsketch_cfg()).unwrap()),
+        keeping_kind(EwmMoments::new(ewm_moments_cfg()).unwrap()),
+        keeping_kind(Ar::new(ar_cfg()).unwrap()),
+        keeping_kind(Spectral::new(spectral_cfg()).unwrap()),
+        keeping_kind(Isotonic::new(isotonic_cfg()).unwrap()),
+        keeping_kind(VectorAr::new(vector_ar_cfg()).unwrap()),
+        keeping_kind(Krls::new(krls_cfg()).unwrap()),
+        keeping_kind(Dependence::new(dependence_cfg()).unwrap()),
+        keeping_kind(HoeffdingTreeClassifier::new(hoeffding_tree_classifier_cfg()).unwrap()),
+        keeping_kind(HoeffdingTreeRegressor::new(hoeffding_tree_regressor_cfg()).unwrap()),
+        keeping_kind(Bandit::new(bandit_cfg()).unwrap()),
+        keeping_kind(HalfSpaceTrees::new(half_space_trees_cfg()).unwrap()),
+        keeping_kind(RandomCutForest::new(random_cut_forest_cfg()).unwrap()),
+        keeping_kind(DistFit::new(dist_fit_cfg()).unwrap()),
+        keeping_kind(Sarima::new(sarima_cfg()).unwrap()),
+        keeping_kind(Gmm::new(gmm_cfg()).unwrap()),
+    ];
+    // One model of every kind `PROBED` names but the bare accumulator.
     assert_eq!(
-        kept,
-        [
-            "ewridge", "rls", "lasso", "kalman", "robust", "ftrl", "sgd", "pa", "holt",
-            "isotonic", "krls", "dependence",
-        ],
-        "the models that keep a weight per target"
+        kinds.len(),
+        PROBED.len() - 1,
+        "a kind left out of the roll call"
     );
+    kinds.into_iter().flatten().collect()
 }
 
 #[test]
