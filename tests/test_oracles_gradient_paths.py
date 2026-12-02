@@ -340,7 +340,7 @@ class TestSgd:
         assert ref["clipped"] > 1000, f"the clip bound {ref['clipped']} times"
 
 
-GATED = [
+CAPPED = [
     ("squared", "linear", {}, 6.0),
     # At 4 (task 278's rate) a cut of 0.3 leaves few rows inside it, and the
     # rows beyond it, whose gain is the ridge's alone, hold the running mean
@@ -353,20 +353,17 @@ GATED = [
 ]
 
 
-class TestTheUnstableRate:
-    """``sgd``'s gate on a rate past its stability bound (task 278, D8),
-    held to the rule ``sgd_ref`` writes out: each stepped row's gain ``q =
-    lr * (w * c * |z|^2 + l2)``, ``c`` the loss's curvature at the
-    prediction, summed with its square under a decay of ``2^(-1/100)`` a
-    row (a gain of 0 left out, each after the first bounded at the larger
-    of 2 and four times the running mean), and a target's prediction
-    withheld while the squares' sum passes twice the gains'. ``inv_scaling``
-    from a rate past the bound withholds the first rows and releases the
-    rest as the rate falls: both are held, and printed as the evidence the
-    gate ran."""
+class TestTheCappedRate:
+    """``sgd``'s shared rate capped where a step would overshoot its own row
+    (review 584, M6-1), held to the rule ``sgd_ref`` writes out: each
+    stepped row's gain ``q = lr * (w * c * |z|^2 + l2)``, ``c`` the loss's
+    curvature, at most 1, the rate ``1 / (w * c * |z|^2 + l2)`` on a row
+    where it would pass it. ``inv_scaling`` from a rate past the stability
+    bound, which the gate the cap replaced withheld over its first rows, is
+    capped on those rows and predicted on every one."""
 
-    @pytest.mark.parametrize(("loss", "kind", "extra", "rate"), GATED, ids=[g[0] for g in GATED])
-    def test_the_gate_withholds_while_the_gains_say_so(self, loss, kind, extra, rate):
+    @pytest.mark.parametrize(("loss", "kind", "extra", "rate"), CAPPED, ids=[g[0] for g in CAPPED])
+    def test_the_cap_binds_and_every_row_is_predicted(self, loss, kind, extra, rate):
         df = _stream(3, kind=kind)
         x, y, dc, w = _inputs(df)
         kw = {"loss": loss, "schedule": "inv_scaling", "power": 1.0, "learning_rate": rate}
@@ -388,12 +385,11 @@ class TestTheUnstableRate:
             out = rp.ModelBank([spec]).fit_predict(df).filter(counts())["m"]
         ref = sgd_ref(x, y, dc, w, gap_cap=MAX_DCLOCK, **kw)
         reasons = out.struct.field("withheld_reason").cast(pl.String)
-        gated = int((reasons == "unstable_rate").sum())
+        assert (reasons.drop_nulls() != "unstable_rate").all()
         scored = int(np.isfinite(ref["pred"]).any(axis=1).sum())
-        print(f"{loss}: {gated} rows withheld as unstable_rate, {scored} scored")
-        assert gated >= 3, "the gate never withheld a row"
-        assert scored >= 200, "the gate never released the fit"
-        assert sum("stability bound" in str(c.message) for c in caught) == 1
+        print(f"{loss}: {scored} rows scored")
+        assert scored >= 290, "a row past min_weight was not predicted"
+        assert not any("stability bound" in str(c.message) for c in caught)
         for j, t in enumerate(TARGETS):
             _close(
                 out.struct.field(f"pred_{t}").to_numpy().astype(float),
@@ -417,13 +413,13 @@ class TestStandardized:
     """``sgd`` and ``pa`` under ``standardize``, their default, held to the
     references' standardized paths, written from the builders' docstrings
     with the scaler's moments by their definition (docs/PLAN.md task 206):
-    while Kish's count of the weights the scaler has learned is below 22 the
-    coefficients are in its coordinates and read out through the moments as
-    they stand; on the row it reaches 22 they are read out once and held in
-    the caller's units, each later step taken on the row standardized with
-    itself admitted and mapped back by the row's own means and scales. The
-    weights here end the warm-up on row 24 or 25 of 400; every row after it
-    is the held fit's. A box and a sum are projected in the standardized
+    until every feature's variance is known to a relative standard error of
+    0.3, read from the rows' own terms of it, the coefficients are in its
+    coordinates and read out through the moments as they stand; on the row
+    it is known they are read out once and held in the caller's units, each
+    later step taken on the row standardized with itself admitted and mapped
+    back by the row's own means and scales. Every row after the switch is
+    the held fit's. A box and a sum are projected in the standardized
     coordinates before the switch and in their metric after it."""
 
     @pytest.mark.parametrize(("schedule", "rate"), SCHEDULES, ids=[s for s, _ in SCHEDULES])

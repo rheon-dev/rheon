@@ -467,12 +467,17 @@ fn sgd_later_rows_golden() {
     check("sgd_later_rows", &got, GOLDEN_SGD_LATER_ROWS);
 }
 
+// Re-pinned for review 584 (M6-3): the scaler's warm-up switches once every
+// feature's variance is known, row 24 at the earliest, where 22 rows of
+// Kish's count switched it on row 21; the decaying fit's numbers moved in
+// their last digits (row 100 was -1.9027506861603674), the constant one's
+// tail not at all.
 const GOLDEN_SGD_LATER_ROWS: &[f64] = &[
-    -1.9027506861603674,
-    5.192668933381674,
-    -4.464291996188404,
-    0.4991811187649941,
-    1.998439464198432,
-    -1.000020153224453,
+    -1.9042715085414565,
+    5.192926062049606,
+    -4.464292187784392,
+    0.49918131527075704,
+    1.998439634627167,
+    -1.0000201793006172,
     0.017763595796642762,
 ];

@@ -67,7 +67,7 @@ def test_the_refit_is_statsmodels_converged_fit_on_the_buffer(kind, share):
 
 @pytest.mark.parametrize(
     ("kind", "rows", "seed", "share", "before", "after"),
-    [("huber", 20_000, 110, 0.25, 0.4261, 0.0025), ("sgd", 2_000, 100, 0.4, 2.9756, 0.0347)],
+    [("huber", 20_000, 110, 0.25, 0.4261, 0.0025), ("sgd", 2_000, 100, 0.4, 2.9794, 0.0347)],
 )
 def test_the_refit_frees_a_captured_stream(kind, rows, seed, share, before, after):
     """The capture the refit is there for (the module doc of
@@ -87,7 +87,10 @@ def test_the_refit_frees_a_captured_stream(kind, rows, seed, share, before, afte
     0.0349. With the refit off the sketch is on those fixed buckets again
     (task 323: no anchor is chosen from the first residuals; the anchored
     one-pass gaps had read 0.4257 and 2.9735), so the one-pass gaps are
-    0.4261 and 2.9756 once more; the refitted ones do not move."""
+    0.4261 and 2.9756 once more; the refitted ones do not move. With
+    ``sgd``'s warm-up switching once its scale is known, its level's gains
+    compared as gains and its rate capped (review 584), its one-pass gap
+    reads 2.9794; the refitted one does not move."""
     df = stream(rows, share, seed, level=1000.0)
     X = sm.add_constant(df["x"].to_numpy())
     oracle = sm.RLM(df["y"].to_numpy(), X, M=HuberT(1.345)).fit(scale_est="mad").params

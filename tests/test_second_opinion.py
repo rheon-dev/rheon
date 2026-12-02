@@ -4352,11 +4352,14 @@ class TestSgdIsScikitLearnsSgd:
     One rule has no scikit-learn twin and is written into its loop by its
     definition (task 278, D-S): a regression's intercept takes the running
     mean's step, ``(w / W) * (y - p)`` with ``W`` the weight learned so far,
-    in place of its gradient's while that gain is the larger or Kish's count
-    of the rows is at most 22 (the count alone for the sign-valued loss), and
-    on the first row that step alone. scikit-learn's ``partial_fit`` steps,
-    then its intercept is set to the one before plus that step (and its
-    slopes put back, on the first row)."""
+    in place of its gradient's while that gain is the larger, ``lr * W < 1``,
+    or the target's spread is not yet known, ``(n - 1) * 0.3**2 < 2``, ``n`` Kish's count
+    of the rows (the latter alone for the sign-valued loss), and the
+    gradient's for good from the first row neither holds (review 584,
+    M6-3, M6-5); on the first row that step alone. The rate's cap (M6-1)
+    never binds on these rows, whose gain ``lr * w * |z|^2`` stays below 1.
+    scikit-learn's ``partial_fit`` steps, then its intercept is set to the
+    one before plus that step (and its slopes put back, on the first row)."""
 
     TOL = 1e-12
     LR = 0.02
@@ -4402,6 +4405,7 @@ class TestSgdIsScikitLearnsSgd:
         classifier = hasattr(est, "predict_proba")
         pred = np.full(len(y), 0.5 if classifier else 0.0)
         lw = lw2 = 0.0
+        settled = False
         for i in range(len(y)):
             row = x[i : i + 1]
             if i:
@@ -4414,15 +4418,19 @@ class TestSgdIsScikitLearnsSgd:
             est.partial_fit(row, y[i : i + 1], **kw)
             if level is None:
                 continue
+            if settled:
+                continue
             lw, lw2 = lw + wi, lw2 + wi * wi
             a = wi / lw
             step = a * (y[i] - pred[i])
-            young = lw * lw / lw2 <= 22.0
+            young = (lw * lw / lw2 - 1.0) * 0.3**2 < 2.0
             if before is None:
                 est.coef_ = np.zeros_like(est.coef_)
                 est.intercept_ = np.array([step])
-            elif young or (level == "squared" and a > rate(i)):
+            elif young or (level == "squared" and rate(i) * lw < 1.0):
                 est.intercept_ = np.array([before[1] + step])
+            else:
+                settled = True
         return pred
 
     @pytest.mark.parametrize("weighted", [False, True], ids=["unit weights", "weighted"])

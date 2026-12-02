@@ -595,6 +595,21 @@ const COUNTED_ZERO_WEIGHT: &[&str] = &["audit", "audit_exact", "audit_scaled"];
 /// `v71/`.
 const MOMENTS_GAP: &[&str] = &["kalman_noise_units"];
 
+/// The `sgd`, `pa` and `ftrl` cases a kept set holds (schemas 71 and
+/// before), saved before review 584's rules (M6-1, M6-2, M6-3, M6-5, M6-8):
+/// the step's cap, one row's weight as the scaler's mean weight, the
+/// warm-up's switch once each feature's scale is known, the level's gains
+/// compared as gains and its settling, the refit's ridge relative to each
+/// column. Such a state keeps no mark of them -- `sgd`'s keeps the gate's
+/// sums in the place this build writes its rules, and its warm-up no count
+/// of the scaler's rows -- and goes on under the rules it was saved under,
+/// so it continues to the bit of its frozen continuation and saves bytes
+/// that load back the same; it is not held to the current fixture's bytes,
+/// which this build writes under its own.
+fn rules_before_584(name: &str) -> bool {
+    name.starts_with("sgd") || name.starts_with("pa") || name.starts_with("ftrl_standardized")
+}
+
 /// The `corrchange` cases whose statistics were replaced with no layout
 /// changed (rule 5's twenty-seventh exception, the user's, 2026-11-22:
 /// "Switch to the new statistics"; PLAN 553): `monitor` is the linear
@@ -1168,6 +1183,16 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     without_matched(&decode(&current.bytes())),
                     "{what}: converted, but for the sides over the matched rows"
                 );
+            } else if schema <= 71 && rules_before_584(f.name) {
+                // Kept under the rules it was saved under
+                // ([`rules_before_584`]): held to loading back the same.
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if schema <= 71 && MOMENTS_GAP.contains(&f.name) {
                 // The moments' gap ([`MOMENTS_GAP`]): today's reading, held
                 // to loading back the same.
@@ -3315,14 +3340,17 @@ fn the_gates_forms_and_the_quantile_scale_are_written() {
 }
 
 /// `sgd`'s target-spread forms (schema 64, docs/PLAN.md task 278: D1, D2,
-/// D8, D-S): `sgd_spread` keeps each target's spread under the squared loss,
-/// its step gains (with their rows' weight, task 282 M1) and its level,
-/// every one holding a number; `sgd_unstable`
-/// is saved with its gate withholding, so its continuation reads the gains
-/// from the file and withholds every row; `sgd_resting` is saved with its
-/// gate resting (task 314); `sgd_spread_adagrad` keeps the
-/// spread and the level and no gains, AdaGrad's step being bounded. The
-/// cases without the flag write none of them.
+/// D8, D-S): `sgd_spread`, `sgd_unstable`, `sgd_resting` and
+/// `sgd_spread_adagrad` keep each target's spread under the squared loss and
+/// its level, every one holding a number, and the cases without the flag
+/// write none. A state of this build writes, in the place the unstable
+/// rate's gate kept its sums, the rules it is fitted under (review 584,
+/// M6-1): every `sgd` case here, the gate being a kept set's alone. A
+/// settled level writes `done` (M6-6): `sgd_unstable` at a constant rate of
+/// 2, whose gain passed the mean's once the mean was known, `sgd_resting` at
+/// 0.01 once its weight passed 100, and `sgd_spread_adagrad`, whose level
+/// waits on the mean's precision alone.
+/// `sgd_unstable` is capped and predicts every row after its save.
 #[test]
 fn the_target_spread_forms_are_written() {
     if regenerating() {
@@ -3351,60 +3379,71 @@ fn the_target_spread_forms_are_written() {
             assert_eq!(len(&field(name, key)), 2, "{name}: {key}, one a target");
             assert!(held(&field(name, key)) > 0, "{name}: {key} holds nothing");
         }
-    }
-    // The gate's two forms (task 314): awake in `sgd_spread` and
-    // `sgd_unstable`, resting in `sgd_resting`, each target's.
-    for (name, rests) in [
-        ("sgd_spread", false),
-        ("sgd_unstable", false),
-        ("sgd_resting", true),
-    ] {
-        for g in field(name, "gain").as_array().unwrap() {
-            let resting = at(g, &["resting"]).and_then(rmpv::Value::as_bool);
-            assert_eq!(resting, Some(rests), "{name}: gain {g}");
-            // The gate's count, the second new field, written non-zero
-            // where the gate rests: the rows let pass since it rested
-            // (task 316, review 11's S2-4).
-            if rests {
-                let rested = at(g, &["rested"]).and_then(rmpv::Value::as_u64);
-                assert!(rested.is_some_and(|r| r > 0), "{name}: gain {g}");
-            }
+        // Settled where the rate's gain has passed the mean's: at a
+        // constant 2, at 0.01 over 300 rows, and under AdaGrad (the mean's
+        // precision alone); not under `inv_scaling` from 0.05 by row 40.
+        let settled = matches!(name, "sgd_unstable" | "sgd_spread_adagrad" | "sgd_resting");
+        for lv in field(name, "level").as_array().unwrap() {
+            let done = at(lv, &["done"]).and_then(rmpv::Value::as_bool);
+            assert_eq!(done, settled.then_some(true), "{name}: level {lv}");
         }
+    }
+    for f in frozen::ALL.iter().filter(|f| f.variant == "Sgd") {
+        let rules = at(&decoded(f.name), &["model", "Sgd", "gain"]).and_then(rmpv::Value::as_u64);
+        assert_eq!(rules, Some(1), "{}: the rules in the gate's place", f.name);
+    }
+    for name in ["sgd", "sgd_huber", "sgd_logistic"] {
+        assert_eq!(
+            len(&field(name, "level")),
+            0,
+            "{name}: level without the flag"
+        );
     }
     for name in ["sgd_spread", "sgd_unstable", "sgd_resting"] {
-        assert_eq!(len(&field(name, "gain")), 2, "{name}: gains, one a target");
-        assert!(
-            held(&field(name, "gain")) > 0,
-            "{name}: the gains hold nothing"
-        );
-        // Each target's gains carry their rows' weight, `n`, beside the two
-        // sums: the running mean each gain is bounded by.
-        for g in field(name, "gain").as_array().unwrap() {
-            let n = at(g, &["n"]).and_then(rmpv::Value::as_f64);
-            assert!(n.is_some_and(|n| n > 1.0), "{name}: gain {g}");
-        }
-    }
-    assert_eq!(len(&field("sgd_spread_adagrad", "gain")), 0);
-    for name in ["sgd", "sgd_huber", "sgd_logistic"] {
-        for key in ["gain", "level"] {
-            assert_eq!(len(&field(name, key)), 0, "{name}: {key} without the flag");
-        }
-    }
-    // The gate: the stable case predicts after its save, the unstable one
-    // withholds every row, read from the gains in the file.
-    for (name, withheld) in [
-        ("sgd_spread", false),
-        ("sgd_unstable", true),
-        ("sgd_resting", false),
-    ] {
         let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
         let mut m = load(&case_of(f), &f.bytes()).unwrap();
         let preds: Vec<f64> = f.rows().iter().flat_map(|r| m.step(r).pred).collect();
-        assert_eq!(
-            preds.iter().all(|p| p.is_nan()),
-            withheld,
-            "{name}: {preds:?}"
-        );
+        assert!(preds.iter().all(|p| p.is_finite()), "{name}: {preds:?}");
+    }
+}
+
+/// The warm-up's forms of review 584 (M6-2, M6-3): every standardizing
+/// case writes its count of the scaler's weighted rows, `rows`, once it has
+/// learned one; a warming case writes each feature's terms beside it, and a
+/// switched one none (they are dropped at the switch). A kept set's warm-up
+/// writes neither, which is how it is read as one saved before them.
+#[test]
+fn the_warm_ups_new_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let warmup = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", f.variant, "warmup"])
+            .cloned()
+            .unwrap_or_else(|| panic!("{name}: no warm-up"))
+    };
+    for (name, warming) in [
+        ("sgd_warming", true),
+        ("pa_warming", true),
+        ("ftrl_standardized_warming", true),
+        ("sgd", false),
+        ("pa", false),
+        ("ftrl_standardized", false),
+    ] {
+        let w = warmup(name);
+        let rows = at(&w, &["rows"]).and_then(rmpv::Value::as_f64);
+        assert!(rows.is_some_and(|r| r > 1.0), "{name}: rows {w}");
+        let terms = at(&w, &["terms"]).and_then(|t| t.as_array().map(Vec::len));
+        let switched = at(&w, &["switched"]).and_then(rmpv::Value::as_bool);
+        assert_eq!(switched, Some(!warming), "{name}: {w}");
+        if warming {
+            assert!(terms.is_some_and(|n| n > 0), "{name}: terms {w}");
+            assert!(held(at(&w, &["terms"]).unwrap()) > 0, "{name}: {w}");
+        } else {
+            assert_eq!(terms, None, "{name}: terms past the switch {w}");
+        }
     }
 }
 
@@ -4964,12 +5003,14 @@ fn the_kish_sums_exponents_are_written() {
             "{name}: {key} {s:?}"
         );
     }
+    // A settled level writes its exponent, 0, beside `done` (review 584,
+    // M6-6), so the ordinary cases write none or 0.
     for (name, key) in [
         ("sgd_spread", "w2_scale"),
         ("rls", "s2_scale"),
         ("ewridge", "q_scale"),
     ] {
-        assert_eq!(scales(name, key), Vec::<i64>::new(), "{name}: {key}");
+        assert!(scales(name, key).iter().all(|&s| s == 0), "{name}: {key}");
     }
 }
 

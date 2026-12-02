@@ -20,7 +20,8 @@ give a second opinion on the plateau of a constant rate.
 
 A learning rate too large must fail loudly (a refusal, a notice, a
 ``withheld_reason``, or bounded output): ``sgd``'s rate past its stability
-bound is withheld as ``unstable_rate``, with a notice.
+bound is capped on each row where its step would overshoot the row, so its
+output is bounded and converges.
 
 `sgd(loss="huber")` joined once task 277's refit of its first rows merged.
 Its loss is Huber's at ``delta`` times a scale the model learns, the
@@ -548,15 +549,17 @@ def test_a_constant_rate_too_large_fails_loudly(rate):
 
 
 @pytest.mark.parametrize("rate", [0.5, 2.0, 100.0])
-def test_a_constant_rate_past_its_bound_is_withheld_with_a_notice(rate):
-    """What ``sgd`` does past the bound (task 278, D8; it was quiet: at 0.5
-    the last 1,000 rows' error was 3.6e4 times the target's variance, the clip
-    holding the fit finite and wrong). A step multiplies its own row's
-    residual by ``1 - q``, ``q = lr * w * |z|^2`` here, so the fit diverges in
-    mean square once ``E[q^2] > 2 E[q]``: on five standardized normal
-    features and the intercept's 1 that is a rate past 0.261. From the first
-    rows on every prediction is withheld as ``unstable_rate``, and the bank
-    says so once."""
+def test_a_constant_rate_past_its_bound_is_capped_and_converges(rate):
+    """What ``sgd`` does past the bound (it was quiet: at 0.5 the last 1,000
+    rows' error was 3.6e4 times the target's variance, the clip holding the
+    fit finite and wrong; then withheld as ``unstable_rate``). A step
+    multiplies its own row's residual by ``1 - q``, ``q = lr * w * |z|^2``
+    here, so the fit diverges in mean square once ``E[q^2] > 2 E[q]``: on
+    five standardized normal features and the intercept's 1 that is a rate
+    past 0.261. Each row's rate is now capped where ``q`` would pass 1
+    (review 584, M6-1): every prediction past ``min_weight`` is served, the
+    last 1,000 rows' error about twice the noise's, and nothing is said of a
+    stability bound."""
     x, y = stream(0, 2_000, "squared")
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -565,11 +568,18 @@ def test_a_constant_rate_past_its_bound_is_withheld_with_a_notice(rate):
     reasons = out["withheld_reason"].cast(pl.String)
     counts = reasons.value_counts().sort("withheld_reason").to_dicts()
     print(f"rate {rate}: {counts}")
-    assert out["pred_y"].is_not_null().sum() == 0
-    assert (reasons == "unstable_rate").sum() > 1_990
-    said = [str(w.message) for w in caught if "stability bound" in str(w.message)]
-    assert len(said) == 1, said
-    assert "bound at 0.26)" in said[0]
+    assert (reasons.drop_nulls() == "below_min_weight").all(), counts
+    assert out["pred_y"].is_not_null().sum() > 1_990
+    pred = out["pred_y"].to_numpy()[-1000:]
+    mse = float(np.mean((pred - y[-1000:]) ** 2))
+    print(
+        f"rate {rate}: the last 1,000 rows' squared error {mse:.4g},"
+        f" target variance {np.var(y):.4g}"
+    )
+    # A capped step fits its own row, so the error is about twice the
+    # noise's, where uncapped it was 36,000 times the target's variance.
+    assert mse < 0.15 * float(np.var(y)), mse
+    assert not [w for w in caught if "stability bound" in str(w.message)]
 
 
 @pytest.mark.parametrize(

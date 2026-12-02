@@ -3146,10 +3146,14 @@ def ftrl(
     units with the moments as they stand: ``b_i = beta_i / s_i`` and the
     intercept ``beta_0 - sum_i m_i b_i``, so a slope ``l1`` zeroes is 0 in
     either. The fit is not moved to the features' own units once the moments
-    settle, as :func:`sgd`'s is, because ``l1`` would then act in those units
-    again. The cost is that under a finite half-life the moments keep moving,
-    and a prediction moves with them though no row was learned. Without a
-    half-life they settle, and the fit is FTRL on the standardized features.
+    settle, as :func:`sgd`'s is: FTRL's coefficients are a closed form of its
+    running sums, recomputed every row, with no coefficients of their own to
+    carry into those units. The cost is that under a finite half-life the
+    moments keep moving, and a prediction moves with them though no row was
+    learned: :func:`sgd` measured 248 noise variances of out-of-sample error
+    from that alone, at R² 0.99998 and a half-life of 50, before its fit was
+    held. Without a half-life they settle, and the fit is FTRL on the
+    standardized features.
     """
     model: dict[str, Any] = {
         "type": "ftrl",
@@ -4080,10 +4084,11 @@ def pa(
     as in every model. It decays the scaler and ``sigma`` too. The coefficients
     have no half-life.
 
-    **Standardizing.** Until Kish's count of the rows the moments have
-    learned reaches 22, the coefficients are held in the standardized
-    coordinates and read back in the caller's units through the moments as
-    they stand. On the row that count reaches 22, the coefficients are
+    **Standardizing.** Until every feature's variance is known to a relative
+    standard error of 0.3, read from the rows' own terms of it as for
+    :func:`sgd`, the coefficients are held in the standardized coordinates
+    and read back in the caller's units through the moments as they stand.
+    On the row every scale is known, the coefficients are
     converted to the caller's units once, and from then on held there, the
     step mapped into them as *The update* shows. The step still puts the
     row where the update's equations say. The row's change of prediction is

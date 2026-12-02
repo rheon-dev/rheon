@@ -372,17 +372,18 @@ fn two_long_gaps_in_a_row_are_one() {
 /// the bits they were before the floor (the check measured 0 of 80,000
 /// predictions moved, `results/bits.txt`). At a half-life of 5 rows the
 /// history weighs about 8 rows, and a gap of up to 2 half-lives keeps a
-/// quarter of it or more, about two rows, so the floor binds only where
-/// two such gaps come close together: a few held rows in 10 streams of
-/// 3,000 (`.claude/coord/review-fable2/C1-RULE-A.md`, which restated the
-/// premise from `lam·W < 1`, a floor in the weights' units).
+/// quarter of it or more, about two rows of the stream's mean weight, so
+/// the floor binds on none of 10 streams of 3,000 either. (Read in the
+/// warm-up's size-biased unit, `Σw²/Σw`, which these weights put 8% above
+/// their mean, it bound on a few held rows where two such gaps came close
+/// together; review 584, M6-2.)
 /// That the floor binds on a stream with a long gap shows the probe reaches
 /// it.
 #[test]
 fn the_floor_binds_only_where_the_history_weighs_less_than_a_row() {
     for (hl, gmax, most, binds) in [
         (20.0, 2.0, 0, false),
-        (5.0, 2.0, 40, true),
+        (5.0, 2.0, 0, false),
         (20.0, 30.0, usize::MAX, true),
     ] {
         let mut bound = 0usize;
@@ -407,7 +408,7 @@ fn the_floor_binds_only_where_the_history_weighs_less_than_a_row() {
                 let lam = m.cfg.decay.factor(d);
                 if m.warmup.switched() {
                     let sc = m.scaler.as_ref().unwrap();
-                    let (admit, floor) = m.warmup.read(w);
+                    let (admit, floor) = m.warmup.read(sc.n_eff(), w);
                     let short = lam < 1.0 && lam * sc.n_eff() < floor;
                     for v in [admit, w] {
                         let (held, warm) = (

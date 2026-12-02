@@ -812,9 +812,10 @@ def test_holts_cusum_waits_for_its_trend():
 
 def test_a_standardizing_fit_folds_once_its_scaler_has_warmed_up():
     """`sgd` and `pa` under `standardize` run another fit while their
-    scaler warms up (22 rows of Kish's size, `rheon_core::WARMUP_ROWS`):
-    a diagnostic folds from the row after the switch, not from the first
-    prediction (task 232 (1))."""
+    scaler warms up (until every feature's variance is known to a relative
+    standard error of 0.3, `rheon_core::Warmup`): a diagnostic folds from
+    the row after the switch, not from the first prediction (task 232
+    (1)). The switch is read from the model's state."""
     df = _frame().with_columns(pl.lit(1.0).alias("w"))
     spec = rp.spec.sgd(
         "m",
@@ -828,9 +829,16 @@ def test_a_standardizing_fit_folds_once_its_scaler_has_warmed_up():
     out = _run(df, spec)
     first_pred = int(out["pred_y"].is_not_null().arg_true()[0])
     first_read = int(out["calibration_intercept_y"].is_not_null().arg_true()[0])
+
+    def switched(rows: int) -> bool:
+        bank = rp.ModelBank([spec])
+        bank.fit_predict(df.head(rows))
+        return '"switched":true' in bank.write_json().replace(" ", "")
+
+    switch = next(n for n in range(1, df.height + 1) if switched(n))
     # Two rows with a spread make a slope: without the wait, two rows past
     # the first prediction.
-    assert first_read >= 22 > first_pred + 2
+    assert first_read >= switch > first_pred + 2, (first_pred, switch, first_read)
 
 
 # --- the memory from the fit's (task 232 (2)) --------------------------------

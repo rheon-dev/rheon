@@ -74,13 +74,14 @@
 //! m_i) / s_i` (`z_i = x_i / s_i`, the root of the raw second moment,
 //! without an intercept).
 //!
-//! - **While the scaler warms up**, until Kish's count of the rows it has
-//!   learned reaches 22, `b` is in the coordinates of the moments, `p =
+//! - **While the scaler warms up**, until every feature's variance is known
+//!   to a relative standard error of 0.3 ([`crate::Warmup`]), `b` is in the
+//!   coordinates of the moments, `p =
 //!   z·b`, the step is the one above, and the coefficients are read out in
 //!   the caller's units through the moments as they stand; a box or a sum is
 //!   projected in the standardized coordinates, the bounds scaled as `sgd`
 //!   scales them.
-//! - **On the row the count reaches 22** the coefficients are read out so
+//! - **On the row every scale is known** the coefficients are read out so
 //!   once and held in the caller's units; **after it** `p = x̃·b`, and the
 //!   step is mapped by the row's map:
 //!
@@ -129,7 +130,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::sgd::{scaler_decay, scales_of, standardize_row, standardized, unscaled};
+use crate::sgd::{scales_of, standardize_row, standardize_row_learning, standardized, unscaled};
 use crate::solve::dot_aug;
 use crate::spread::TargetSpread;
 use crate::{Constraint, Decay, EwDiag, Warmup};
@@ -302,6 +303,10 @@ pub struct Pa {
     /// Which targets stepped this row (kept under a constraint only).
     #[serde(skip)]
     learned: Vec<bool>,
+    /// Under `average`, which targets' iterates the row counts, for the
+    /// fold after the targets' loop.
+    #[serde(skip)]
+    avg_taught: Vec<bool>,
 }
 
 thread_local! {
@@ -340,6 +345,7 @@ impl Pa {
             rawbuf: vec![0.0; k],
             pbuf: crate::constraint::Scratch::default(),
             learned: Vec::new(),
+            avg_taught: Vec::new(),
             cfg,
         })
     }
@@ -516,168 +522,6 @@ impl Pa {
             }
         }
     }
-    #[cold]
-    #[inline(never)]
-    fn step_with_avg_into(
-        &mut self,
-        x: &[f64],
-        y: &[Option<f64>],
-        d_clock: f64,
-        weight: f64,
-        out: &mut Step,
-    ) {
-        self.ensure_buffers();
-        let m = self.cfg.n_targets;
-        let lam = self.cfg.decay.factor(d_clock);
-        let off = usize::from(self.cfg.fit_intercept);
-        let held = self.warmup.switched();
-        let (admit, floor) = self.warmup.read(weight);
-        let direct = self.scaler.is_none();
-        if !direct {
-            if off == 1 {
-                self.zbuf[0] = 1.0;
-                self.rawbuf[0] = 1.0;
-            }
-            self.rawbuf[off..].copy_from_slice(x);
-        }
-        match &self.scaler {
-            Some(sc) if held => standardize_row(
-                sc,
-                off,
-                x,
-                lam,
-                admit,
-                floor,
-                &mut self.zbuf[off..],
-                &mut self.mbuf[off..],
-                &mut self.sbuf[off..],
-            ),
-            Some(sc) => {
-                for (z, v) in self.zbuf[off..]
-                    .iter_mut()
-                    .zip(standardized(sc, off, x, lam, admit, floor))
-                {
-                    *z = v;
-                }
-            }
-            None => {}
-        }
-        let n_eff = self.w_sum;
-        let (head, tail) = row_parts(direct, off, x, &self.zbuf);
-        let sq_norm: f64 = head.iter().chain(tail).map(|z| z * z).sum();
-        out.pred.clear();
-        out.pred.resize(m, f64::NAN);
-        let pred = &mut out.pred;
-        if self.cfg.constraint.is_some() {
-            self.learned.clear();
-            self.learned.resize(m, false);
-        }
-        let mut avg_taught = vec![false; m];
-        for j in 0..m {
-            let p: f64 = if held {
-                dot_aug(&self.beta[j], x, self.cfg.fit_intercept)
-            } else {
-                let (b0, slopes) = self.beta[j].split_at(off);
-                let (head, tail) = row_parts(direct, off, x, &self.zbuf);
-                head.iter()
-                    .zip(b0)
-                    .map(|(z, b)| z * b)
-                    .chain(tail.iter().zip(slopes).map(|(z, b)| z * b))
-                    .sum()
-            };
-            if self.w_target[j] >= self.cfg.min_weight {
-                pred[j] = self.predict_avg_target(j, held, direct, off, x);
-            }
-            let tube = self.tube(j);
-            self.spread.update(j, y[j], lam, weight);
-            let Some(yj) = y[j] else { continue };
-            if weight <= 0.0 || !yj.is_finite() || !p.is_finite() {
-                continue;
-            }
-            let err = yj - p;
-            if sq_norm <= 0.0 {
-                avg_taught[j] = true;
-                continue;
-            }
-            let loss = (err.abs() - tube).max(0.0);
-            if loss == 0.0 {
-                avg_taught[j] = true;
-                continue;
-            }
-            let tau = weight.min(1.0)
-                * match self.cfg.mode {
-                    PaMode::Pa => loss / sq_norm,
-                    PaMode::Pa1 => (loss / sq_norm).min(self.cfg.c),
-                    PaMode::Pa2 => loss / (sq_norm + 0.5 / self.cfg.c),
-                };
-            let step = tau * err.signum();
-            if held {
-                if self.step_mapped(j, off, step) {
-                    if self.cfg.constraint.is_some() {
-                        self.project_mapped(j, off);
-                    }
-                    avg_taught[j] = true;
-                }
-                continue;
-            }
-            let (head, tail) = row_parts(direct, off, x, &self.zbuf);
-            let (b0, slopes) = self.beta[j].split_at_mut(off);
-            for (b, z) in b0.iter_mut().zip(head) {
-                *b += step * z;
-            }
-            for (b, z) in slopes.iter_mut().zip(tail) {
-                *b += step * z;
-            }
-            if let Some(l) = self.learned.get_mut(j) {
-                *l = true;
-            }
-            avg_taught[j] = true;
-        }
-        if let Some(sc) = &mut self.scaler {
-            sc.update(&self.rawbuf, scaler_decay(sc, lam, weight, floor), weight);
-        }
-        if let Some(c) = self.cfg.constraint.as_ref().filter(|_| !held) {
-            let scales = self.scaler.as_ref().map(|sc| scales_of(sc, off));
-            let rescaled = self.scaler.is_some() && weight > 0.0;
-            for (j, b) in self.beta.iter_mut().enumerate() {
-                if rescaled || self.learned[j] {
-                    c.project(
-                        &mut b[off..],
-                        scales.as_deref().map(|s| &s[off..]),
-                        &mut self.pbuf,
-                    );
-                }
-            }
-            if rescaled && let Some(avg) = self.avg.as_mut() {
-                for b in avg.beta.iter_mut() {
-                    c.project(
-                        &mut b[off..],
-                        scales.as_deref().map(|s| &s[off..]),
-                        &mut self.pbuf,
-                    );
-                }
-            }
-        }
-        self.update_avg(&avg_taught, lam, weight);
-        if !held
-            && let Some(sc) = &self.scaler
-            && self.warmup.learn(weight)
-        {
-            self.beta = unscaled(&self.beta, sc, self.cfg.fit_intercept);
-            if let Some(avg) = self.avg.as_mut() {
-                avg.beta = unscaled(&avg.beta, sc, self.cfg.fit_intercept);
-            }
-        }
-        self.w_sum = lam * self.w_sum + weight;
-        crate::model::age_target_weights(
-            &mut self.w_target,
-            |j| y[j].is_some_and(f64::is_finite),
-            lam,
-            weight,
-        );
-        out.n_eff = n_eff;
-        out.extra = None;
-    }
 }
 
 impl OnlineModel for Pa {
@@ -690,7 +534,9 @@ impl OnlineModel for Pa {
         true
     }
 
-    /// The step, into the caller's buffer (task 270, M-4).
+    /// The step, into the caller's buffer (task 270, M-4). One copy of the
+    /// step with and without `average`, whose prediction and fold are cold
+    /// calls beside it (review 584, M6-7).
     fn step_into(
         &mut self,
         x: &[f64],
@@ -703,10 +549,6 @@ impl OnlineModel for Pa {
         // (`OnlineModel`).
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             *out = refused;
-            return;
-        }
-        if self.avg.is_some() {
-            self.step_with_avg_into(x, y, d_clock, weight, out);
             return;
         }
         self.ensure_buffers();
@@ -730,7 +572,9 @@ impl OnlineModel for Pa {
         let held = self.warmup.switched();
         // As `sgd`: the weight the row is read at and the weight the
         // scaler's history keeps into it (`Warmup::read`).
-        let (admit, floor) = self.warmup.read(weight);
+        let (admit, floor) = self
+            .warmup
+            .read(self.scaler.as_ref().map_or(0.0, EwDiag::n_eff), weight);
         let direct = self.scaler.is_none();
         if !direct {
             if off == 1 {
@@ -739,7 +583,23 @@ impl OnlineModel for Pa {
             }
             self.rawbuf[off..].copy_from_slice(x);
         }
-        match &self.scaler {
+        // As `sgd`'s: a held row read at its own weight is learned by its
+        // read, and the scaler's update after the steps is not run.
+        let mut learned = None;
+        match &mut self.scaler {
+            Some(sc) if held && admit == weight => {
+                learned = standardize_row_learning(
+                    sc,
+                    off,
+                    &self.rawbuf,
+                    lam,
+                    weight,
+                    floor,
+                    &mut self.zbuf[off..],
+                    &mut self.mbuf[off..],
+                    &mut self.sbuf[off..],
+                );
+            }
             Some(sc) if held => standardize_row(
                 sc,
                 off,
@@ -775,6 +635,15 @@ impl OnlineModel for Pa {
             self.learned.clear();
             self.learned.resize(m, false);
         }
+        // Under `average`, which targets' iterates this row counts -- every
+        // learned row's, a passive one's too -- for the fold after the
+        // loop; the model's own scratch, so a row allocates nothing.
+        let track_avg = self.avg.is_some();
+        let mut avg_taught = std::mem::take(&mut self.avg_taught);
+        avg_taught.clear();
+        if track_avg {
+            avg_taught.resize(m, false);
+        }
         for j in 0..m {
             let p: f64 = if held {
                 // `x̃ᵀb`, in the caller's units: no moment is read.
@@ -791,7 +660,11 @@ impl OnlineModel for Pa {
                     .sum()
             };
             if self.w_target[j] >= self.cfg.min_weight {
-                pred[j] = p;
+                pred[j] = if track_avg {
+                    self.predict_avg_target(j, held, direct, off, x)
+                } else {
+                    p
+                };
             }
             // The tube is drawn in the target's spread as the row arrives;
             // the row's own `y` joins it afterwards, whatever the fit, and
@@ -807,11 +680,18 @@ impl OnlineModel for Pa {
             }
             let err = yj - p;
             if sq_norm <= 0.0 {
+                if track_avg {
+                    avg_taught[j] = true;
+                }
                 continue;
             }
             let loss = (err.abs() - tube).max(0.0);
             if loss == 0.0 {
-                continue; // passive: the constraint already holds
+                // Passive: the constraint already holds.
+                if track_avg {
+                    avg_taught[j] = true;
+                }
+                continue;
             }
             // A weight below 1 scales the step, so a half-weight row moves the
             // fit half as far. A weight above 1 counts as 1: the update is a
@@ -830,8 +710,13 @@ impl OnlineModel for Pa {
             if held {
                 // Mapped into the caller's units by the row's map, and
                 // projected there.
-                if self.step_mapped(j, off, step) && self.cfg.constraint.is_some() {
-                    self.project_mapped(j, off);
+                if self.step_mapped(j, off, step) {
+                    if self.cfg.constraint.is_some() {
+                        self.project_mapped(j, off);
+                    }
+                    if track_avg {
+                        avg_taught[j] = true;
+                    }
                 }
                 continue;
             }
@@ -846,10 +731,22 @@ impl OnlineModel for Pa {
             if let Some(l) = self.learned.get_mut(j) {
                 *l = true;
             }
+            if track_avg {
+                avg_taught[j] = true;
+            }
         }
-        if let Some(sc) = &mut self.scaler {
-            sc.update(&self.rawbuf, scaler_decay(sc, lam, weight, floor), weight);
-        }
+        // The scaler learns the row, and the warm-up with it
+        // (`Warmup::learn_row`): `true` on the row that switches the fit.
+        let switches = match (&mut self.scaler, learned) {
+            (Some(_), Some(factor)) => {
+                self.warmup.count_row(factor, weight);
+                false
+            }
+            (Some(sc), None) => self
+                .warmup
+                .learn_row(sc, &self.rawbuf, off, lam, weight, floor),
+            (None, _) => false,
+        };
         // Project after the scaler moved, as `sgd` does: the bounds live in
         // the caller's units, and in standardized coordinates they move with
         // the scales, so every target is re-projected when the scales
@@ -870,16 +767,29 @@ impl OnlineModel for Pa {
                     );
                 }
             }
+            if rescaled && let Some(avg) = self.avg.as_mut() {
+                for b in avg.beta.iter_mut() {
+                    c.project(
+                        &mut b[off..],
+                        scales.as_deref().map(|s| &s[off..]),
+                        &mut self.pbuf,
+                    );
+                }
+            }
         }
+        if track_avg {
+            self.update_avg(&avg_taught, lam, weight);
+        }
+        self.avg_taught = avg_taught;
         // The warm-up: the scaler has learned the row. On the row that
         // completes it the coefficients are read out once, with the moments
         // as they stand -- the numbers `coefficients()` gave until now --
         // and held in the caller's units from then on.
-        if !held
-            && let Some(sc) = &self.scaler
-            && self.warmup.learn(weight)
-        {
+        if switches && let Some(sc) = &self.scaler {
             self.beta = unscaled(&self.beta, sc, self.cfg.fit_intercept);
+            if let Some(avg) = self.avg.as_mut() {
+                avg.beta = unscaled(&avg.beta, sc, self.cfg.fit_intercept);
+            }
         }
         self.w_sum = lam * self.w_sum + weight;
         crate::model::age_target_weights(
@@ -934,7 +844,7 @@ impl OnlineModel for Pa {
             Some(sc) => crate::scratch::with_borrow_mut(&PREDICT_Z, |z| {
                 let off = usize::from(fit_intercept);
                 let lam = self.cfg.decay.factor(d_clock);
-                let (admit, floor) = self.warmup.read(f64::INFINITY);
+                let (admit, floor) = self.warmup.read(sc.n_eff(), f64::INFINITY);
                 z.clear();
                 z.extend(standardized(sc, off, x, lam, admit, floor));
                 predict_with(z, &mut pred);
@@ -994,6 +904,15 @@ impl OnlineModel for Pa {
                         "pa: its saved warm-up does not match its standardize setting. Load an \
                          undamaged copy of the state file, or rebuild it from its input."
                             .into(),
+                    ));
+                }
+                // Sums of non-negative terms, as `ftrl`'s are (review 584,
+                // M6-4): a NaN `w_target` failed `min_weight` for ever.
+                let non_negative = |v: f64| v.is_finite() && v >= 0.0;
+                if !non_negative(m.w_sum) || !m.w_target.iter().all(|&v| non_negative(v)) {
+                    return Err(crate::model::damaged(
+                        "pa",
+                        "its running sums hold a value no stream writes",
                     ));
                 }
                 if m.cfg.average != m.avg.is_some()
@@ -2095,38 +2014,57 @@ mod tests {
         }
     }
 
-    /// The warm-up ends on the row after whose scaler update Kish's count of
-    /// the weights first reaches 22 (`crate::Warmup`); rows of weight 0
-    /// count nothing, and uneven weights count for fewer rows. Without a
-    /// scaler there is no warm-up. (`tests/standardized_fit.rs` holds the
-    /// rows up to the switch to the build before it, to the bit.)
+    /// The warm-up ends on the row after whose scaler update every
+    /// feature's variance is known to a relative standard error of 0.3, read
+    /// from the rows' own terms of it (`crate::Warmup`): computed here by
+    /// hand, the running mean's deviation `d` before each row and the
+    /// history's share `a` of the moments with the row in, `t = w·a·d²`, and
+    /// `(n / n_t − 1) / (n − 1) <= 0.09`, `n` Kish's count of the rows and
+    /// `n_t` the terms', and the normal law's `2 / (n − 1)` too. Rows of
+    /// weight 0 count nothing. Without a scaler
+    /// there is no warm-up. (`tests/standardized_fit.rs` holds the rows up
+    /// to the switch to the build before it, to the bit.)
     #[test]
-    fn the_warm_up_ends_on_the_row_that_completes_kishs_count() {
+    fn the_warm_up_ends_on_the_row_that_knows_every_scale() {
         let mut c = cfg(2, PaMode::Pa1);
         c.standardize = true;
-        c.decay = Decay::Lam(0.9);
         let mut m = Pa::new(c.clone()).unwrap();
         let mut s = 3u64;
         let (mut w1, mut w2) = (0.0f64, 0.0f64);
+        let (mut mean, mut wsum) = ([0.0f64; 2], 0.0f64);
+        let mut terms = [(0.0f64, 0.0f64); 2];
         let mut switch = None;
-        for i in 0..60 {
+        for i in 0..200 {
             let x = [lcg(&mut s), 2.0 + lcg(&mut s)];
             let w = [1.0, 2.5, 0.0, 0.5][i % 4];
-            if switch.is_none() {
+            if switch.is_none() && w > 0.0 {
                 w1 += w;
                 w2 += w * w;
+                let a = wsum / (wsum + w);
+                for f in 0..2 {
+                    let d = x[f] - mean[f];
+                    let t = w * a * d * d;
+                    terms[f].0 += t;
+                    terms[f].1 += t * t;
+                    mean[f] += (w / (wsum + w)) * d;
+                }
+                wsum += w;
             }
             m.step(&x, &[Some(x[0] - x[1])], 1.0, w);
-            let now = w2 > 0.0 && w1 * w1 / w2 >= crate::WARMUP_ROWS;
+            let n = if w2 > 0.0 { w1 * w1 / w2 } else { 0.0 };
+            let now = switch.is_some()
+                || (n > 1.0
+                    && 2.0 / (n - 1.0) <= 0.09
+                    && terms.iter().all(|&(s1, s2)| {
+                        s1 > 0.0 && (n / (s1 * s1 / s2) - 1.0) / (n - 1.0) <= 0.09
+                    }));
             assert_eq!(m.warmup().switched(), now, "row {i}");
             assert_eq!(m.scaler_warming(), !now, "row {i}");
             if now && switch.is_none() {
                 switch = Some(i);
             }
         }
-        // Four rows bring Σw = 4 and Σw² = 7.5, 2.13 rows of Kish's count:
-        // 21.3 after row 39, and 41² / 76 = 22.1 after row 40.
-        assert_eq!(switch, Some(40), "{:?}", m.warmup());
+        assert!(switch.is_some_and(|r| r > 22), "{switch:?}");
         c.standardize = false;
         let mut raw = Pa::new(c).unwrap();
         raw.step(&[1.0, 2.0], &[Some(1.0)], 0.0, 1.0);
@@ -2232,5 +2170,82 @@ mod tests {
             &|inner| inner.warmup = scaled.warmup.clone(),
             "pa: its saved warm-up does not match its standardize setting",
         );
+    }
+
+    /// M6-4 (review 584): `pa`'s weights are held to finite and at least 0
+    /// on load, as `ftrl`'s are: a NaN `w_target` failed `min_weight` for
+    /// ever with no notice.
+    #[test]
+    fn state_3_a_weight_no_stream_writes_is_refused_on_load() {
+        let mut m = Pa::new(cfg(2, PaMode::Pa1)).unwrap();
+        for i in 0..20 {
+            let x = [f64::from(i).sin(), f64::from(i).cos()];
+            m.step(&x, &[Some(x[0] - x[1])], 1.0, 1.0);
+        }
+        assert!(Pa::restore(&m.state()).is_ok());
+        type Edit = (&'static str, fn(&mut Pa, f64));
+        let edits: [Edit; 2] = [
+            ("w_sum", |m, v| m.w_sum = v),
+            ("w_target", |m, v| m.w_target[0] = v),
+        ];
+        for bad in [-1.0, f64::NAN, f64::INFINITY] {
+            for (name, edit) in edits {
+                let mut damaged = m.clone();
+                edit(&mut damaged, bad);
+                match Pa::restore(&damaged.state()) {
+                    Err(StateError::Invalid(e)) => {
+                        assert!(e.contains("running sums"), "{name} {bad}: {e}");
+                    }
+                    other => panic!("{name} = {bad}: expected refusal, got {other:?}"),
+                }
+            }
+        }
+    }
+
+    /// M6-10 (review 584): `average` reads the averaged fit and folds the
+    /// row's iterate in, and moves nothing else: beside the same
+    /// configuration without it the live fit is the same to the bit on
+    /// every row, through the warm-up and the held path, under a constraint
+    /// and on rows of weight 0.
+    #[test]
+    fn average_moves_nothing_but_the_average() {
+        let live = |m: &Pa| {
+            format!(
+                "{:?} {:?} {:?} {:?} {:?} {:?}",
+                m.beta, m.scaler, m.warmup, m.w_target, m.w_sum, m.spread
+            )
+        };
+        for (standardize, constraint) in [(true, false), (false, false), (true, true)] {
+            let mut c = if constraint {
+                constrained(3, -1.0, 2.0, None)
+            } else {
+                cfg(3, PaMode::Pa1)
+            };
+            c.standardize = standardize;
+            c.n_targets = 2;
+            c.decay = Decay::Halflife(60.0);
+            let mut plain = Pa::new(c.clone()).unwrap();
+            let mut avg = Pa::new(PaCfg {
+                average: true,
+                ..c.clone()
+            })
+            .unwrap();
+            let mut s = 3u64;
+            for i in 0..200 {
+                let x = [1.0 + lcg(&mut s), 4.0 * lcg(&mut s), -2.0 + lcg(&mut s)];
+                let y = 0.5 + x[0] - 0.3 * x[1] + 0.7 * x[2] + 0.1 * lcg(&mut s);
+                let w = if i % 13 == 4 { 0.0 } else { 1.0 };
+                let ys = [Some(y), (i % 5 != 2).then_some(2.0 * y)];
+                let a = plain.step(&x, &ys, 1.0, w);
+                let b = avg.step(&x, &ys, 1.0, w);
+                assert_eq!(a.n_eff.to_bits(), b.n_eff.to_bits(), "row {i}");
+                assert_eq!(
+                    live(&plain),
+                    live(&avg),
+                    "{standardize} {constraint} row {i}"
+                );
+            }
+            assert_eq!(plain.warmup().switched(), standardize);
+        }
     }
 }

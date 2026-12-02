@@ -733,7 +733,9 @@ impl AnyModel {
     /// gate (`rheon_core::Sgd::unstable_targets`), read from the state, so
     /// it names the prediction the next row makes; empty for every other
     /// model, which takes no gradient step of a rate the caller sets (task
-    /// 278, D8).
+    /// 278, D8), and for an `sgd` this build makes, whose step's rate is
+    /// capped instead: only a state saved before the cap keeps the gate
+    /// (review 584, M6-1).
     pub fn unstable_targets(&self) -> Vec<bool> {
         match self {
             AnyModel::Sgd(m) if m.unstable() => m.unstable_targets(),

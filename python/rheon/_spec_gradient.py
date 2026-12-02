@@ -187,18 +187,24 @@ def sgd(
              - Bottou's schedule ``1 / (alpha * (t0 + t))`` with
                ``alpha = l1 + l2 > 0`` and ``t0 = 1 / (alpha * sqrt(1 / sqrt(alpha)))``,
                matching scikit-learn's ``SGDRegressor(learning_rate="optimal")``.
-               Refuses an explicit ``learning_rate``.
+               Refuses an explicit ``learning_rate``. The first rate is
+               ``1 / (alpha * t0)``, which is 10 at ``alpha = 1e-4``, past
+               the stability bound of any fit, and the rate falls under 0.26,
+               the bound at five standardized features, only after about
+               ``1 / (alpha * 0.26)`` rows, 38,000 at ``alpha = 1e-4``. Over
+               those rows each step is capped (below).
 
-        Past a
-        stability bound a constant rate diverges, and the predictions are
-        withheld (*A rate past its stability bound* in Notes). The
-        coefficients themselves do not decay (*Decay and the rate* in
+        A rate past a stability bound would diverge, so under the squared,
+        Huber, Poisson and logistic losses each row's rate is capped so that
+        its step cannot overshoot its own row (*The step's cap* in Notes).
+        The coefficients themselves do not decay (*Decay and the rate* in
         Notes).
     ``l1``
         Cumulative L1 penalty on the slopes (intercept unconstrained), using
         Tsuruoka et al.'s lazy clipping matching scikit-learn's
-        ``SGDRegressor(penalty="l1"/"elasticnet")``. Default 0.0, finite and
-        at least 0.
+        ``SGDRegressor(penalty="l1"/"elasticnet")``. Under ``standardize`` it
+        is on the slope in the row's standardized coordinates, ``s_i * b_i``,
+        as ``l2`` is. Default 0.0, finite and at least 0.
     ``l2``
         A ridge on every step, on the slopes only: the intercept is not
         penalized. Under ``standardize`` it is on the slope in the row's
@@ -212,11 +218,13 @@ def sgd(
         a spread. Under the other losses, whose gradient is a sign, a
         count's residual or a probability's, it is ``+/- clip_gradient``.
         Either way the cap is the same at every scale of the target
-        (*The gradient's cap* in Notes). Default ``1e3``, not off, because
-        ``poisson`` needs it: ``p = exp(eta)``, so a row that pushes ``eta``
-        up makes the next gradient exponentially larger, and a constant rate
-        diverges within a few thousand rows. It does not bind at ordinary
-        scales for an identity-link fit. Above 0. ``inf`` clips nothing.
+        (*The gradient's cap* in Notes). Default ``1e3``, not off. Under
+        ``poisson``, ``p = exp(eta)``, so a row that pushes ``eta`` up makes
+        the next gradient exponentially larger; the step's own cap (*The
+        step's cap* in Notes) now holds such a fit at a shared rate, and the
+        clip still bounds ``"adagrad"``'s gradients. It does not bind at
+        ordinary scales for an identity-link fit. Above 0. ``inf`` clips
+        nothing.
     ``standardize``
         Take the step in standardized coordinates, so that one learning rate
         suits every column. Default ``True``, as for :func:`kalman`: without
@@ -285,9 +293,7 @@ def sgd(
         Why the row's predictions were withheld, null where they were not:
         a reason of the shared gates (:mod:`rheon.spec`), such as
         ``below_min_weight`` on the first rows under the default
-        ``min_weight``, or this model's own ``unstable_rate``, where the
-        learning rate is past
-        its stability bound.
+        ``min_weight``.
     ``coef``
         Per target, the intercept then one entry per feature, in the caller's
         units, after the row is learned, the constraints satisfied
@@ -407,9 +413,18 @@ def sgd(
 
     Under an identity link with an intercept, the intercept takes the
     running mean's step in place of its gradient's: under the squared and
-    Huber losses while that is the larger or the target is in its first 22
-    rows, and under the quantile and epsilon-insensitive losses over those
-    rows alone (*The target's level* in Notes).
+    Huber losses while that is the larger or the mean is not yet known, and
+    under the quantile and epsilon-insensitive losses while the mean is not
+    known alone (*The target's level* in Notes). Under the squared, Huber,
+    Poisson and logistic losses and a shared rate, ``lr`` is capped so that
+    the step cannot overshoot its own row (*The step's cap* in Notes).
+
+    With ``l1 > 0``, ``schedule = "optimal"`` or ``invariant``, the clip is
+    on the loss's gradient alone and ``l2`` is a shrink factor, as
+    scikit-learn's is: ``b_i = b_i * max(0, 1 - lr_i * l2) - lr_i *
+    clamp(d * z_i * w)``, then under ``l1`` Tsuruoka et al.'s clipping of
+    the cumulative penalty; under ``invariant`` the step's ``lr * w`` is
+    ``-expm1(-lr * w * |z|^2) / |z|^2``.
 
     .. rubric:: Example
 
@@ -584,19 +599,25 @@ def sgd(
     .. code-block:: text
 
         W = the target's learned weight, undecayed, this row's in it;  a = w / W
-        squared, huber:  b_0 += -a * d        while a > the row's rate, or n <= 22
-        quantile, epsilon_insensitive:  b_0 += a * (y - p)        while n <= 22
+        squared, huber:  b_0 += -a * d        while lr * W < 1, or (n - 1) * 0.3 ** 2 < 2
+        quantile, epsilon_insensitive:  b_0 += a * (y - p)        while (n - 1) * 0.3 ** 2 < 2
 
-    The row's rate is ``learning_rate`` under ``"constant"`` and the rate as
-    it has fallen under ``"inv_scaling"``. ``"adagrad"`` has no rate shared
-    by the coefficients, so there the level's step is taken over the warm-up
-    alone. ``d`` is the loss's gradient (the residual, clipped at the Huber
-    cut), ``n`` Kish's effective sample size of the rows,
-    ``W ** 2 / sum(w ** 2)``, and 22
-    the count the scaler warms up over (*Standardizing* in Notes). The
-    sign-valued losses' gradient is not in the target's units, so they take
-    the residual's running mean for the warm-up alone. On the target's first
-    learned row that is its whole residual, and nothing else moves.
+    ``lr`` is the row's rate, ``learning_rate`` under ``"constant"`` and the
+    rate as it has fallen under ``"inv_scaling"``, so ``lr * W < 1`` says the
+    running mean's gain on the intercept, ``a``, is above the rate's,
+    ``lr * w``: the larger of the two is taken, at every scale of the
+    weights. ``"adagrad"`` has no rate shared by the coefficients, so there
+    the level's step is taken while the spread is not yet known alone. ``d``
+    is the loss's gradient (the residual, clipped at the Huber cut), ``n``
+    Kish's effective sample size of the rows, ``W ** 2 / sum(w ** 2)``, and
+    ``(n - 1) * 0.3 ** 2 < 2``, about 23 rows, says the target's own spread,
+    in which the clip and the tube are drawn, is not yet known to a relative
+    standard error of 0.3 under the normal law. The sign-valued losses'
+    gradient is not in the target's units, so they take the residual's
+    running mean while the spread is not known alone. Once neither holds the
+    level is done for good, and the rate's step tracks it. On the
+    target's first learned row the step is its whole residual, and nothing
+    else moves.
     AdaGrad's sum learns the intercept's gradient either way. With the
     running mean's step, a level of 1,000 adds nothing to the error: 0.0077
     at either level.
@@ -607,78 +628,48 @@ def sgd(
     gradient's step alone. At a level of 10 per group they reach 0.44,
     against -47,000.
 
-    **A rate past its stability bound.** A step multiplies its own row's
-    residual by ``1 - q``, with
+    **The step's cap.** A step multiplies its own row's residual by
+    ``1 - q``, with
 
     .. code-block:: text
 
         q = lr * (w * c * |z|^2 + l2)
 
     ``lr`` is the row's rate from the schedule, and ``z`` the row the step
-    is taken on (the intercept's 1 in it). ``c`` is the loss's curvature at
-    the prediction: 1 for ``squared`` and inside the Huber cut, 0 beyond it,
-    ``p`` for ``poisson``, ``p * (1 - p)`` for ``logistic``. The residual
-    shrinks in mean square while ``E[(1 - q)^2] < 1``, that is while
-    ``E[q^2] < 2 * E[q]``. Each target keeps both sums over its stepped
-    rows, each decayed by ``2 ** (-1/100)`` a row. While the squares' sum is
-    above twice the gains' sum, its predictions are withheld, with
-    ``withheld_reason`` ``unstable_rate`` and a readiness warning the first
-    time. The fit learns every row as before.
+    is taken on (the intercept's 1 in it). ``c`` is the loss's largest
+    curvature between the prediction and the target: 1 for ``squared`` and
+    ``huber``, ``max(p, y)`` for ``poisson``, and for ``logistic`` ``p * (1
+    - p)`` at whichever of ``p`` and ``y`` is nearer 1/2, or 1/4 where they
+    lie on either side of it. Past ``q = 1`` the step moves the row's own
+    prediction past its target, and past 2 it leaves it further off than it
+    found it. So under a shared rate (not ``"adagrad"``) and those losses, a
+    row whose ``q`` would pass 1 takes the rate ``1 / (w * c * |z|^2 +
+    l2)``, normalized least mean squares' step, which converges at any
+    rate, and every other row the rate itself, to the bit. While the
+    intercept takes the level's step (*The target's level*), whose gain on
+    the residual is ``a``, the slopes' gain is capped at ``1 - a``.
 
-    Each gain after a target's first enters the sums bounded, at most the
-    larger of 2 and four times the running mean before it. The first has no
-    mean to be wide against and enters whole. A gain of 0 (a row the loss
-    is flat at, with no ``l2``) says nothing of the rate and is left out. A
-    gain of 2 leaves its row's residual where it was. So one wide row (a
-    feature far outside its spread, a weight far above the rest) moves the
-    verdict by a bounded amount, and never toward withholding while the
-    mean is below 1/2. Entered whole, one row at 100 times a feature's spread held a
-    stable rate's output for about 1,000 rows. A rate whose every gain is
-    high still passes the bound: the mean rises fourfold a row to meet it.
-    In exchange, a stream whose gains average below 1/2 and pass 2 on a few
-    rows only is not withheld for them.
-
-    The rule is the one-row mean-square contraction ``E[(1 - q)^2] < 1``. On
-    standardized independent normal features with an intercept, it bounds a
-    constant rate at ``2 * (k + 1) / (k ** 2 + 4 * k + 1)`` for ``k``
-    features. That is 0.261 at five, where a measured fit stayed put at
-    0.25 and diverged at 0.3. Past it the fit diverged until
-    ``clip_gradient`` held it, finite and wrong: at 0.5 the last 1,000 of
-    20,000 rows' error was 36,000 times the target's variance.
-
-    The memory, a half-life of 100 stepped rows, is a count of rows because
-    the verdict estimates an expectation from a sample of the rate's rows.
-    Its error is set by the spread of the gains, which is the rows', not the
-    rate's or the decay's. At this memory, at one feature, where the gains
-    spread most, a constant rate at 0.9 times the bound was withheld on 0.9%
-    of its rows and one at 1.2 times on 99%. At five and at twenty features,
-    none at 0.9 was withheld and all at 1.1. The fit's own memory, about
-    ``k / mean(q)`` rows, is a handful of rows near the bound, too few to
-    estimate from. As the check's memory it withheld 6-11% of a stable
-    rate's rows and served a third to a half of a diverging one's. A rate
-    increased past the bound after 2,000 stable rows was withheld from 68 to
-    201 rows later.
-
-    Under ``squared`` and ``huber`` a calm stability check rests. Once a target's sums
-    hold two half-lives of rows, and the gains' mean square is at most their
-    mean (half the bound or less), it takes no gains. So no row forms
-    ``|z|^2`` for it, and its verdict stays stable. It probes every 8th
-    row's gain, and wakes where the probe passes twice the resting mean or
-    where a row's residual passes 8 of the target's spreads. Awake, it takes
-    every gain, and rests again after 100 of them, once calm. A rate
-    increased past the bound increases its gains, so a probe finds it within
-    a few rows. On five standardized features over 10 streams, a rate
-    increased from half the bound to 1.15 times it was first withheld within
-    a row of where an awake check withheld it. One from 0.3 to 1.5 times
-    was withheld within 27 rows, 65 to 99 rows after the change, the awake
-    check's range. A rate near the bound is never calm, and its check never
-    rests. ``"inv_scaling"`` from a rate past the bound is withheld on its
-    first rows and released as the rate falls, once the large gains of those
-    rows have faded from the sums. ``"adagrad"`` moves a coefficient at most
-    the rate a row (under ``standardize``, a slope at most ``sqrt(2)`` rates
-    of its feature's spread, across any gap: *Decay and the rate*), and the
-    quantile and epsilon-insensitive steps are a sign times the rate, so
-    none of them is withheld for its rate.
+    On standardized independent normal features with an intercept, a
+    constant rate past ``2 * (k + 1) / (k ** 2 + 4 * k + 1)`` for ``k``
+    features (0.261 at five) diverges without the cap: past it the fit
+    diverged until ``clip_gradient`` held it, finite and wrong, and at 0.5
+    the last 1,000 of 20,000 rows' error was 36,000 times the target's
+    variance. Capped, it converges. The cap also holds where no measure of
+    the rate's recent steps can see the trouble: a feature with no spread
+    for its first rows, long after the warm-up, reads its first active row
+    at ``z = sqrt(lam * W / w)``, 35.5 at a half-life of 1,000 rows, a gain
+    of 12.6 on that row and above 2 on the rows after. Uncapped, its slope
+    went to 11.8 for a truth of 1, and the first 50 rows' squared error was
+    377 times the target's variance. Capped, the slope stays within 1.21 of
+    the truth and that error under 0.03, at a half-life of 300, 1,000 or
+    none. ``"adagrad"`` moves a coefficient at most the rate a row (under
+    ``standardize``, a slope at most ``sqrt(2)`` rates of its feature's
+    spread, across any gap: *Decay and the rate*), ``invariant``'s step is
+    capped by its own form, and the quantile and epsilon-insensitive steps
+    are a sign times the rate, so none of them is capped. A state saved
+    before the cap goes on as it was saved, uncapped and under the check it
+    had then: while a target's recent steps' gains have a mean square above
+    twice their mean, its predictions are withheld as ``unstable_rate``.
 
     **Decay and the rate.** A sign-valued step moves the fit's level by the
     rate times the row's weight. So at the default 0.01, a level the target
@@ -696,9 +687,11 @@ def sgd(
     scales ``s`` and ``s_y``, and AdaGrad's sum, not the coefficients.
 
     Under ``standardize`` the scaler reads every row in the stream's own
-    unit of weight, one row's: ``w1 = sum w**2 / sum w`` over the rows it
-    learned while it warmed up, the weight Kish's count gives each of them,
-    exactly 1 when every weight is 1. While the scaler warms up a row is
+    unit of weight, one row's: ``w1 = W / N``, the scaler's weight over its
+    weighted rows, each decayed by the scaler's own factor, so the mean
+    weight of a row its moments hold. It is exactly 1 when every weight is
+    1, a gap or a row of weight 0 leaves it where it was, and it follows
+    the weights' level. While the scaler warms up a row is
     read at ``w1`` and the history keeps at least ``n / (n + 1)`` of it,
     ``n`` Kish's count; once the coefficients are held in the caller's
     units a row is read at its own weight, at most ``w1``, and the history
@@ -766,20 +759,37 @@ def sgd(
     rule is about the target, and the features of the row being predicted
     are known. Against the moments from before the row, a variance a few
     rows old can be tiny by chance, and one step throws a coefficient the
-    rest of a short group never brings back. Admitted, the row's
-    standardized value is at most ``sqrt(weight_sum / w1)``, the history's
-    weight in rows of the stream (*Decay and the rate*), and
-    ``sqrt(weight_sum / w1 + 1)`` without an intercept. Without ``standardize``,
-    features 100 times larger put the default rate past its stability
-    bound, so every prediction is withheld as ``unstable_rate``.
+    rest of a short group never brings back. Admitted at weight ``u``, the
+    row's standardized value is at most ``sqrt(lam * W / u)``, ``W`` the
+    scaler's weight, at least ``w1`` (*Decay and the rate*), before the row:
+    ``u`` is ``w1`` while the scaler warms up and ``min(w1, w)`` after it,
+    so a light row can read further out. Add 1 under the root without an
+    intercept. The bound is reached by a feature with no spread before the
+    row, which is no protection: the step's cap is (*The step's cap*).
+    Without ``standardize``, features 100 times larger put the default rate
+    past its stability bound, and the cap then holds every row's step at
+    normalized least mean squares', so the fit converges at the pace the
+    features' scale allows.
 
     The moments warm up before the coefficients are held in the caller's
-    units. Until Kish's effective sample size of the rows they have
-    learned, ``(sum w) ** 2 / sum w ** 2`` undecayed, reaches 22, the
-    coefficients are held in the standardized coordinates. The same
+    units. Until every feature's variance is known to a relative standard
+    error of 0.3, the coefficients are held in the standardized
+    coordinates. Each feature's variance is read from the rows' own terms
+    of it, ``t = w * a * d ** 2``, ``d`` the row's deviation from the mean
+    before it and ``a`` the history's share of the moments with the row in
+    (``w * x ** 2`` without an intercept), summed undecayed with their
+    squares. With ``n`` Kish's effective sample size of the rows,
+    ``(sum w) ** 2 / sum w ** 2``, and ``n_t = (sum t) ** 2 / sum t ** 2``
+    the terms' own, the variance's relative variance is ``(n / n_t - 1) /
+    (n - 1)``, which must be at most ``0.3 ** 2``. It is read as no less
+    than the normal law's ``2 / (n - 1)``, since over the first rows the
+    terms are too few to read a tail from, so the switch comes on row 24 at
+    the earliest, and on heavy-tailed features later: at a kurtosis of 30 a
+    fixed 22 rows left the scale's relative error at 1.15. A feature with no
+    spread yet holds nothing up, but some feature must have one. The same
     standardized row serves the prediction and the step, and the
     coefficients are read out in the caller's units through the moments as
-    they stand. On the row the count reaches 22, the coefficients are
+    they stand. On the row every scale is known, the coefficients are
     converted to the caller's units once, and from then on held there, the
     step taken in ``z`` mapped into them by the row's own ``m_i`` and
     ``s_i``, as *The update* shows. So a step moves the row's own prediction

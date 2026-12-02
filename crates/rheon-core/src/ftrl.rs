@@ -113,20 +113,26 @@
 //! `z = [1, z_1, ..]`, `z_i = (x_i − m_i)/s_i` (without an intercept
 //! `x_i/s_i`, `s_i` the root of the raw second moment), the moments being
 //! `sgd`'s scaler's: the features' EW moments on the model's clock with the
-//! row admitted, at one row's weight of the stream, the history keeping at
-//! least `n/(n + 1)` of one row's weight into it, `n` Kish's count
+//! row admitted, at one row's weight of the stream (the scaler's weight
+//! over its weighted rows), the history keeping at least `n/(n + 1)` of one
+//! row's weight into it, `n` Kish's count
 //! ([`crate::Warmup::read_in_moments`], [`crate::SgdCfg::standardize`]). So
 //! `l1`, `l2`, `alpha` and `beta` act on every feature in units of its
 //! spread, and a coefficient is zeroed when its evidence in those units is
-//! below `l1`. The fit is held in the standardized coordinates, where `l1`
-//! acts, for good: `sgd` and `pa` move theirs to the caller's units once
-//! their scaler has warmed up, which would take `l1` back to the features'
-//! own units. `coefficients()` reads it out with the moments as they stand,
+//! below `l1`. The fit is held in the standardized coordinates for good:
+//! FTRL's weights are a closed form of its sums `z` and `n`, recomputed
+//! from them every row, with no iterate of their own to map into the
+//! caller's units as `sgd` and `pa` map theirs once their scaler has warmed
+//! up. (`l1` alone would not stop it: `sgd`'s `l1`, held in the caller's
+//! units, acts on the standardized slope `s_i·b_i` through the row's map.)
+//! `coefficients()` reads it out with the moments as they stand,
 //! `b_i = β_i/s_i` and `b_0 = β_0 − Σ m_i b_i`, so a slope `l1` zeroes is 0
-//! in either. The cost is the one `sgd`'s warm-up pays: under a finite
-//! half-life the moments wander, and a prediction moves with them though no
-//! step was taken, and a row that teaches a target nothing still reads the
-//! moments as they now stand. Without decay the moments settle and the
+//! in either. The cost is the one `sgd` paid before its fit was held: under
+//! a finite half-life the moments wander, and a prediction moves with them
+//! though no step was taken (248 noise variances of out-of-sample error at
+//! R² 0.99998 and a half-life of 50, against 0.010 unstandardized), and a
+//! row that teaches a target nothing still reads the moments as they now
+//! stand. Without decay the moments settle and the
 //! fit is plain FTRL on the standardized features
 //! (`ftrl/standardize_tests.rs` holds it to that, standardized longhand).
 //!
@@ -139,7 +145,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::sgd::{scaler_decay, standardized, unscaled};
+use crate::sgd::{standardized, unscaled};
 use crate::{Decay, EwDiag, Warmup};
 
 /// Which loss the FTRL updates follow.
@@ -570,7 +576,10 @@ impl OnlineModel for Ftrl {
         // Read only beside a scaler: Kish's count and one row's weight are
         // sums of squares kept at a power of two of their own, work a model
         // without `standardize` never uses (task 583).
-        let read = self.scaler.as_ref().map(|_| self.warmup.read_in_moments());
+        let read = self
+            .scaler
+            .as_ref()
+            .map(|sc| self.warmup.read_in_moments(sc.n_eff()));
         match (&self.scaler, read) {
             (Some(sc), Some((admit, floor))) => {
                 for (z, v) in self.zbuf[off..]
@@ -626,8 +635,8 @@ impl OnlineModel for Ftrl {
             self.w_target[j] = lam * self.w_target[j] + if taught { weight } else { 0.0 };
         }
         if let (Some(sc), Some((_, floor))) = (&mut self.scaler, read) {
-            sc.update(&self.rawbuf, scaler_decay(sc, lam, weight, floor), weight);
-            self.warmup.learn(weight);
+            self.warmup
+                .learn_row(sc, &self.rawbuf, off, lam, weight, floor);
         }
         self.w_sum = lam * self.w_sum + weight;
         out.n_eff = n_eff;
@@ -686,7 +695,7 @@ impl OnlineModel for Ftrl {
             // step admits it at, so `predict` gives the step's number.
             Some(sc) => crate::scratch::with_borrow_mut(&PREDICT_Z, |z| {
                 let lam = self.cfg.decay.factor(d_clock);
-                let (admit, floor) = self.warmup.read_in_moments();
+                let (admit, floor) = self.warmup.read_in_moments(sc.n_eff());
                 z.clear();
                 z.extend(standardized(sc, off, x, lam, admit, floor));
                 score(z, &mut pred);

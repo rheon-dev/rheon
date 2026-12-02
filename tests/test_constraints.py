@@ -237,11 +237,13 @@ def sgd_replay(
     ``1e-8 * s_y``, ``s_y`` the target's EW standard deviation before the row
     (no clip before it is above 0); the intercept stepping by the running
     mean's ``(w / W) * (y - p)``, ``W`` the learned weight with the row in,
-    while that gain is above the shared rate or Kish's count of the rows is
-    at most 22, the first learned row's whole residual and no other step;
-    and, under a shared rate, a prediction
-    withheld while the decayed sum of the step gains' squares is above twice
-    theirs."""
+    while that gain is above the rate's, ``lr * W < 1``, or the mean is not
+    yet known, ``(n - 1) * 0.3**2 < 2`` with ``n`` Kish's count of the rows, and
+    the gradient's step for good from the first row neither holds, the first
+    learned row's whole residual and no other step; and, under a shared
+    rate, the rate capped so that the step's gain on its own row, ``rate *
+    (w * |z|^2 + l2)`` (``1 - a`` with the intercept's 1 out while the level
+    steps), is at most 1 (review 584, M6-1, M6-3, M6-5)."""
     n, k = X.shape
     lo = [-INF] * k if lo is None else list(lo)
     hi = [INF] * k if hi is None else list(hi)
@@ -253,9 +255,8 @@ def sgd_replay(
     g2 = [0.0] * (k + 1)
     w_sum = 0.0
     lev_w = lev_w2 = 0.0
+    settled = False
     history: list[list[float]] = []
-    q1 = q2 = 0.0
-    rho = 0.9930924954370359
     pending = 0.0
     preds, neffs, coefs = [], [], []
     for i in range(n):
@@ -275,7 +276,7 @@ def sgd_replay(
         if lam != 1.0:
             g2 = [v * lam for v in g2]
         weight_sum = w_sum
-        ready = weight_sum >= min_weight and not q2 > 2.0 * q1
+        ready = weight_sum >= min_weight
         eta = 0.0
         for zi, bi in zip(z, beta, strict=True):
             eta += zi * bi
@@ -289,34 +290,41 @@ def sgd_replay(
         clip_row = clip * unit if unit > 0.0 else INF
         learned = False
         level_step = None
-        if present and wi > 0.0:
+        first = False
+        shared = None
+        if schedule != "adagrad":
+            shared = lr if schedule == "constant" else lr / (1.0 + lam * weight_sum) ** power
+        if present and wi > 0.0 and not settled:
             first = lev_w == 0.0
             lev_w += wi
             lev_w2 += wi * wi
             a = wi / lev_w
-            shared = None
-            if schedule != "adagrad":
-                shared = lr if schedule == "constant" else lr / (1.0 + lam * weight_sum) ** power
+            young = (lev_w * lev_w / lev_w2 - 1.0) * 0.3**2 < 2.0
             if first:
                 beta[0] += a * (yi - eta)
-            elif lev_w * lev_w / lev_w2 <= 22.0 or (shared is not None and a > shared):
+            elif young or (shared is not None and shared * lev_w < 1.0):
                 level_step = a * (yi - eta)
+            else:
+                settled = True
         if present and wi > 0.0 and not first:
             dl = eta - yi
-            if schedule != "adagrad":
-                rate = lr if schedule == "constant" else lr / (1.0 + lam * weight_sum) ** power
-                q = min(rate * (wi * sum(v * v for v in z) + l2), 1e150)
-                q1, q2 = rho * q1 + q, rho * q2 + q * q
+            capped = shared
+            if shared is not None:
+                zs = sum(v * v for v in z[1:])
+                if level_step is not None:
+                    along, budget = wi * zs + l2, 1.0 - a
+                else:
+                    along, budget = wi * (1.0 + zs) + l2, 1.0
+                if shared * along > budget:
+                    capped = budget / along
             for j in range(k + 1):
                 g = dl * z[j] * wi
                 if j >= 1:
                     g += l2 * beta[j]
                 g = _clamp(g, -clip_row, clip_row)
-                if schedule == "constant":
-                    rate = lr
-                elif schedule == "inv_scaling":
-                    # The weight decayed to the row (task 270 (h)-B).
-                    rate = lr / (1.0 + lam * weight_sum) ** power
+                if schedule != "adagrad":
+                    # The weight decayed to the row (task 270 (h)-B), capped.
+                    rate = capped
                 else:
                     g2[j] += g * g
                     den = math.sqrt(g2[j]) + 1e-8 * unit

@@ -672,6 +672,12 @@ X_SCALE: dict[str, Builder] = {
     "pa": Y_SCALE["pa"],
     "pa1": Y_SCALE["pa1"],
     "pa2": Y_SCALE["pa2"],
+    # Under `standardize` every parameter acts in units of each feature's
+    # spread, which a power of two per feature leaves to the bit (review
+    # 584, M6-11: the option exists for this property, and was not here).
+    "ftrl_standardized": lambda c, **kw: rp.spec.ftrl(
+        "m", loss="squared", standardize=True, l1=0.01, l2=0.1, **_COMMON, **kw
+    ),
 }
 
 #: A uniform scale `a` of every feature, with each parameter in the
@@ -736,8 +742,9 @@ class TestAffineFeatures:
 
     A ridge in the features' squared units is not equivariant by design
     (the builders say so), so an unstandardized ridge enters `X_SCALE` only
-    at 0 and `UNIFORM_X_SCALE` with the ridge scaled; `ftrl` has no feature
-    scaling at all with an intercept, whose 1 does not scale.
+    at 0 and `UNIFORM_X_SCALE` with the ridge scaled; `ftrl` without
+    `standardize` has no feature scaling at all with an intercept, whose 1
+    does not scale, and under it is in `X_SCALE`.
     """
 
     @pytest.mark.parametrize("model", sorted(X_SCALE))

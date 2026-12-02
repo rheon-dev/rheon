@@ -344,7 +344,7 @@ readiness fields:
 | field | on | what it holds |
 |---|---|---|
 | `settled_frac` | every model but `marginal`, `rcov` and `audit` | how far the model has come toward its steady state under decay |
-| `withheld_reason` | every model but `marginal`, `rcov` and `audit` | why `pred_y` is null, or null when it is not: `below_min_settled_frac`, `below_min_weight`, `above_max_error_inflation`, `below_warm_rows` (the rows `kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for a target's start, the rows a `holt` heuristic start holds, the rows before `kalman` has sized any of a target's coefficients, standardized with no intercept, and the rows before `deco`'s standardizer holds more than five effective rows, while it has no level), `ill_conditioned` (an `ewridge` fit whose normal equations are too nearly singular to keep a digit), `unstable_rate` (an `sgd` target whose learning rate is past its stability bound, so the fit diverges), `not_identified` (a `garch` start whose rows do not tell its variance process from a constant variance, an `isotonic` fit read at a feature beyond the rows before it, or a `krls` fit before its first learned row or after a clock window empties), `scale_ratio_moved` (a `corrchange` flag withheld on a span whose two columns' scale ratio moved), `not_separated` (a `pca` component the data does not yet tell apart from a neighbor, or a `gmm` start whose components do not beat one fewer by `delta_bic`), `level_beyond_sample` (a `tdigest` or `ddsketch` level past what the rows before it identify, `feature_negative` (a `garch` row under GARCH or GJR whose input is below 0, `target_not_positive` (a multiplicative `holt` season's row predicted and not learned, its target or its update 0 or below: the one reason beside a prediction, and in that form's `enum` alone), `not_converged` (a `gmm` start whose fit still moves between tries) or `above_max_state_bytes` (a `gmm` buffer at its bound with no start), in that order of precedence; the last two are in a `gmm` spec's `Enum` alone |
+| `withheld_reason` | every model but `marginal`, `rcov` and `audit` | why `pred_y` is null, or null when it is not: `below_min_settled_frac`, `below_min_weight`, `above_max_error_inflation`, `below_warm_rows` (the rows `kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for a target's start, the rows a `holt` heuristic start holds, the rows before `kalman` has sized any of a target's coefficients, standardized with no intercept, and the rows before `deco`'s standardizer holds more than five effective rows, while it has no level), `ill_conditioned` (an `ewridge` fit whose normal equations are too nearly singular to keep a digit), `unstable_rate` (an `sgd` target whose learning rate is past its stability bound, in a state saved before each step's rate was capped), `not_identified` (a `garch` start whose rows do not tell its variance process from a constant variance, an `isotonic` fit read at a feature beyond the rows before it, or a `krls` fit before its first learned row or after a clock window empties), `scale_ratio_moved` (a `corrchange` flag withheld on a span whose two columns' scale ratio moved), `not_separated` (a `pca` component the data does not yet tell apart from a neighbor, or a `gmm` start whose components do not beat one fewer by `delta_bic`), `level_beyond_sample` (a `tdigest` or `ddsketch` level past what the rows before it identify, `feature_negative` (a `garch` row under GARCH or GJR whose input is below 0, `target_not_positive` (a multiplicative `holt` season's row predicted and not learned, its target or its update 0 or below: the one reason beside a prediction, and in that form's `enum` alone), `not_converged` (a `gmm` start whose fit still moves between tries) or `above_max_state_bytes` (a `gmm` buffer at its bound with no start), in that order of precedence; the last two are in a `gmm` spec's `Enum` alone |
 | `error_inflation_y` | `ewridge`, `rls`, `kalman`, under `emit_error_inflation` | the row's own estimation variance over the noise: high on a row leaning on a direction the data never showed, at one triangular solve a row |
 | `support_coef` | `ewridge`, `huber`, `quantile`, beside `coef` | each coefficient's data share, `1 - ridge * (S^-1)_jj` on the system the solve inverts. A duplicated pair of features reads 0.5 each |
 | `se_coef` | `ewridge`, `rls`, `kalman`, under `emit_se_coef`, beside `coef` | each coefficient's standard error in its own units: `sigma` times the fit's own covariance, `kalman`'s posterior exactly. A report, not a gate; it errs large in warm-up and under a ridge |
@@ -1891,53 +1891,30 @@ When `sgd`'s steps are not the fit you need:
 
 #### Notes
 
-**The stability check reads a sample of rows, so it is built to resist one
-wide row and to rest while the rate is calm.** The docstring's Notes,
-under *A rate past its stability bound*, give the rule and the check.
-
-**One wide row cannot hold the output.** Each gain after a target's first
-enters the sums bounded, at most the larger of 2 and four times the
-running mean `m` before it. A gain of 2 leaves its row's residual where it
-was and adds nothing to the margin `Σ(q² − 2q)`. So while `m` is below 1/2,
-no single row moves the verdict toward unstable. Above it, a row moves the
-verdict by at most `16m² − 8m`. Entered whole, one row at 100 times a
-feature's spread held a stable rate's output for 1,075 rows (raw features,
-a rate of 0.01), and one at 10,000 times for 3,736.
-
-**The check's memory counts rows, a half-life of 100 stepped rows, because
-its verdict estimates an expectation from a sample of the rate's rows.** The error of a ratio of two means of `N` gains is about `CV(q)/√N`, where
-`CV(q)` is the gains' standard deviation over their mean. That spread is
-set by the spread of `|z|²`, which is the rows' and not the rate's or the
-decay's.
-The fit's own memory, about `k / mean(q)` rows for a coefficient, is a
-handful of rows near the bound, too few to estimate from. As the check's
-memory it withheld 6-11% of a stable rate's rows (at 0.77 times the bound),
-and served a third to a half of a diverging one's (at 1.15 times). The
-model's decay ages the target's weight and AdaGrad's sums, not the
-coefficients, so it is no memory of the rate either.
-
-**A calm check rests.** Under the squared and Huber losses, it rests once a
-target's sums hold two of those half-lives (200 stepped rows, a weight of 108, three quarters
-of their limit) and the gains' mean square is at most their mean. Resting,
-it takes no gains, so no row forms `|z|²` for it. It probes every 8th
-row's gain, and wakes where the probe passes twice the resting mean, or
-where a row's residual passes 8 of the target's spreads. On five
-standardized features over 10 streams each, a rate increased after 2,000
-rows from half the bound to 1.15 times it was first withheld within a row
-of where an awake check withheld it (113 to 225 rows after the change).
-From half the bound to 1.9 times, it was withheld within 8 rows of it (26
-to 47 rows after). From 0.3 to 1.5 times, it was withheld within 27 rows
-(65 to 99 rows after, the awake check's range). At a constant rate of 0.01
-on 20 features, the check rests on 95% of the
-rows. The Poisson and logistic checks take every gain, since their
-residual is not in the target's units.
+**Each step's rate is capped so that the step cannot overshoot its own
+row.** A step multiplies its row's residual by `1 − q`, `q = lr·(w·c·|z|² +
+l2)`, `c` the loss's curvature. Past `q = 1` the row's own prediction moves
+past its target, and past 2 it ends further off than it started. A row
+whose `q` would pass 1 takes the rate `1 / (w·c·|z|² + l2)`, normalized
+least mean squares' step, and every other row the rate itself, to the bit.
+A constant rate past the bound a shared step has without the cap (0.261 at
+five standardized features) diverged until the clip held it; capped, it
+converges. The cap also holds where the trouble is one row wide. A feature
+with no spread for its first 3,000 rows read its first active row at
+`z = 35.5` at a half-life of 1,000 rows, and its slope went to 11.8 for a
+truth of 1. Capped, it stays within 1.21. A state saved before the cap
+goes on under the check it had, which withholds a target as
+`unstable_rate` while its steps' gains say the rate is past its bound. The
+docstring's Notes, under *The step's cap*, give the rule.
 
 **`sgd` standardizes its features by default, as `kalman` does, because one
 learning rate has to suit every feature.** Without it, features 100 times
-larger put the default rate past its stability bound, so every prediction
-is withheld as `unstable_rate`. Once the scaler has learned 22 rows by
-Kish's effective sample size, the coefficients are held in the caller's
-units, so the scaler's moving moves no prediction. Read through the
+larger put the default rate past its stability bound, and the cap holds
+every step at normalized least mean squares' pace. Once every feature's
+variance is known to a relative standard error of 0.3, read from the rows'
+own terms of it, the coefficients are held in the caller's units, so the
+scaler's moving moves no prediction. That is row 24 at the earliest; a
+heavy-tailed feature waits longer. Read through the
 moments instead, a half-life of 10 put the slope at 3.03 for a truth of 2
 at R² 0.978. Held in the caller's units, it is 2.02.
 

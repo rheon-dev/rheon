@@ -1738,9 +1738,10 @@ fn reset_held_run(bytes: &[u8], input: &DataFrame) -> Ran {
 }
 
 /// The spec of the eighth bank file, `bank_unstable`: an `sgd` at a
-/// constant rate past its stability bound on two features (task 278, D8),
-/// whose instance has said so (`Notified::unstable`; review round 10,
-/// S7-4).
+/// constant rate past the stability bound an uncapped step has, on two
+/// features (task 278, D8). Its instance said so (`Notified::unstable`;
+/// review round 10, S7-4) until the step was capped (review 584, M6-1): a
+/// kept set's file holds the flag, which loads, and this build's holds none.
 fn unstable_specs() -> Vec<Spec> {
     [
         r#"{"name": "unstable", "model": {"type": "sgd", "learning_rate": 0.5}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 60.0}"#,
@@ -4821,6 +4822,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if moved_by_the_held_mass(f.name)
                 || started_fresh(f.name, schema)
                 || moved_by_the_mean_weight(schema, f.name)
+                || rules_before_584(schema, f.name)
             {
                 // Rule 5's fifteenth exception: the queue's sums hold the old
                 // form's bits for the rows before the save, so the state this
@@ -5169,6 +5171,25 @@ fn moved_by_the_centred_mean(schema: u32, name: &str) -> bool {
 /// [`moved_by_the_centred_mean`]'s field and bound, relative to `1 +
 /// |frozen|`: one ulp of the measured value is 1.4e-17 of it.
 const CENTRED_MEAN: &[Within] = &[("spread_window", &["sigma_y"], 1e-15)];
+
+/// The kept bank fixtures whose `sgd`, `pa` or standardizing `ftrl`
+/// instances were saved before review 584's rules (the step's cap, one
+/// row's weight as the scaler's mean weight, the warm-up's switch on known
+/// scales, the level's gains compared as gains, the refit's relative ridge):
+/// each such model goes on under the rules it was saved under, to the bit
+/// of the frozen frames, and keeps them when saved, so the bank saves bytes
+/// that load back the same, not the current fixture's, which this build
+/// writes under its own (`rheon_core`'s `Sgd::legacy` and `Warmup`).
+fn rules_before_584(schema: u32, name: &str) -> bool {
+    schema <= 71
+        && [
+            "bank_unstable",
+            "bank_regression_variants",
+            "bank_refit",
+            "bank_refit_64",
+        ]
+        .contains(&name)
+}
 
 fn moved_by_the_mean_weight(schema: u32, name: &str) -> bool {
     schema <= 71 && MEAN_WEIGHT_MOVED.contains(&name)

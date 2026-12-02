@@ -477,10 +477,15 @@ fn scaling_admits_the_row_it_scales() {
     // against the moments from *before* the row -- the order this
     // replaced -- the same row predicted about 1.7e6.
     let mut m = Sgd::new(c).unwrap();
-    for i in 0..10 {
-        let x = if i % 2 == 0 { 1.0 } else { -1.0 };
+    // Uneven deviations, so the scale is not yet known and the fit is still
+    // in standardized coordinates (`crate::Warmup`).
+    for (i, x) in [0.0, 1.0, 3.0, -2.0, 7.0, -5.0, 2.0, 9.0, -8.0, 4.0]
+        .into_iter()
+        .enumerate()
+    {
         m.step(&[x], &[Some(0.5 * x)], f64::from(u8::from(i > 0)), 1.0);
     }
+    assert!(m.scaler_warming());
     let b = m.beta[0].clone(); // in standardized coordinates
     let w = m.scaler.as_ref().unwrap().n_eff();
     assert_eq!(w, 10.0);
@@ -1587,6 +1592,13 @@ fn standardizing_without_an_intercept_is_the_raw_moment_scaling() {
     let mut m = Sgd::new(c).unwrap();
     let (mut w_sum, mut s2, mut b) = (0.0f64, [0.0f64; 3], [0.0f64; 3]);
     let (mut kish_w, mut kish_w2, mut held) = (0.0f64, 0.0f64, false);
+    // The scaler's weighted rows, decayed as its weight is, and each
+    // feature's terms of its raw second moment, `w·x²`, and their squares,
+    // undecayed until the switch (`crate::Warmup`).
+    let mut n_rows = 0.0f64;
+    let mut terms = [(0.0f64, 0.0f64); 3];
+    // The rows' weights' squares over the scaler's memory, for `n_w`.
+    let mut ew2 = 0.0f64;
     let mut s = 73u64;
     for i in 0..300 {
         let x = [3.0 + 2.0 * lcg(&mut s), 0.01 * lcg(&mut s), 0.0];
@@ -1594,7 +1606,11 @@ fn standardizing_without_an_intercept_is_the_raw_moment_scaling() {
         let w = 0.5 + 0.5 * (lcg(&mut s) + 1.0);
         let d_clock = if i == 0 { 0.0 } else { 1.0 };
         let lam = 0.5f64.powf(d_clock / 10.0);
-        let one = if kish_w > 0.0 { kish_w2 / kish_w } else { 1.0 };
+        let one = if n_rows > 0.0 && w_sum > 0.0 {
+            w_sum / n_rows
+        } else {
+            1.0
+        };
         let n = if kish_w2 > 0.0 {
             kish_w * kish_w / kish_w2
         } else {
@@ -1637,10 +1653,22 @@ fn standardizing_without_an_intercept_is_the_raw_moment_scaling() {
             s2[f] = lam_s * s2[f] + w * x[f] * x[f];
         }
         w_sum = lam_s * w_sum + w;
+        n_rows = lam_s * n_rows + 1.0;
         if !held {
             kish_w += w;
             kish_w2 += w * w;
-            if kish_w * kish_w / kish_w2 >= crate::WARMUP_ROWS {
+            ew2 = lam_s * lam_s * ew2 + w * w;
+            for f in 0..3 {
+                let t = w * x[f] * x[f];
+                terms[f].0 = lam_s * terms[f].0 + t;
+                terms[f].1 = lam_s * lam_s * terms[f].1 + t * t;
+            }
+            let n = kish_w * kish_w / kish_w2;
+            let nw = w_sum * w_sum / ew2;
+            let known = |&(s1, s2): &(f64, f64)| {
+                s1 == 0.0 || (nw / (s1 * s1 / s2) - 1.0).max(2.0) / (n - 1.0) <= 0.09
+            };
+            if n > 1.0 && terms.iter().any(|t| t.0 > 0.0) && terms.iter().all(known) {
                 held = true;
                 for f in 0..3 {
                     let raw = s2[f] / w_sum;
@@ -1990,6 +2018,13 @@ fn a_target_held_constant_is_learned_under_epsilon_insensitive() {
 /// 2.7e-15 (it has no `min_weight_holds_learning`, which the Huber
 /// loss's scale reads here, and is 1.2e-3 off that loss's picks, as it
 /// was off the old ones).
+/// Re-pinned for review 584 (M6-2, M6-3, M6-5): one row's weight is the
+/// scaler's weight over its weighted rows, the warm-up switches when every
+/// feature's scale is known to 0.3, and the level compares its two gains as
+/// gains. The picks were `[2.494501641711098, 0.14615718195207794,
+/// 4.245156316660929]` and `[3.811314295083695, 0.6033274744442707,
+/// 4.811773607294475]`, the digests `0x64d4_76ea_964d_a496` and
+/// `0xf556_bcfe_7a79_a474`.
 #[test]
 fn the_huber_and_squared_losses_did_not_move() {
     let run = |loss: SgdLoss| {
@@ -2029,12 +2064,12 @@ fn the_huber_and_squared_losses_did_not_move() {
     assert_ne!(huber.0, squared.0, "the cut binds on the outliers");
     for ((h, got), (digest, picks)) in [huber, squared].into_iter().zip([
         (
-            0x64d4_76ea_964d_a496_u64,
-            [2.494501641711098, 0.14615718195207794, 4.245156316660929],
+            0xf2fe_8606_b5a9_35a7_u64,
+            [2.5011446126832855, 0.14621091844939738, 4.245028849837373],
         ),
         (
-            0xf556_bcfe_7a79_a474_u64,
-            [3.811314295083695, 0.6033274744442707, 4.811773607294475],
+            0x26cc_4e82_700b_b0f5_u64,
+            [3.8288410154459034, 0.6037773589112128, 4.811283838288721],
         ),
     ]) {
         assert_eq!(h, digest, "picks {got:?}");

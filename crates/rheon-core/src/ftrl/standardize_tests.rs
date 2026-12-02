@@ -262,3 +262,50 @@ fn a_scaler_that_does_not_match_the_setting_is_refused() {
     assert!(Ftrl::restore(&on.state()).is_ok());
     assert!(Ftrl::restore(&off.state()).is_ok());
 }
+
+/// `ftrl` reads every row at one row's weight for good (review 584, M6-2
+/// and M6-11): the scaler's weight over its weighted rows, so a row is the
+/// share of its moments a row of the stream's mean weight is. On weights
+/// falling 100-fold after 200 rows the warm-up's frozen `Σw²/Σw` read each
+/// later row at about half its own moments, a soft sign of each feature;
+/// here at most 0.08 (0.034 at unit weights and this half-life). And a
+/// stream whose weights are all scaled by a power of two reads every row
+/// as the unscaled one does, to the bit (the fit itself steps in the
+/// weights' units, as plain FTRL does).
+#[test]
+fn a_row_is_read_at_the_streams_mean_weight() {
+    let lam = 0.5f64.powf(1.0 / 20.0);
+    let rows = scaled_rows(600, 9);
+    let mut m = Ftrl::new(cfg(2, Decay::Halflife(20.0), true)).unwrap();
+    let mut worst = 0.0f64;
+    for (t, (x, y)) in rows.iter().enumerate() {
+        let w = if t < 200 { 1.0 } else { 0.01 };
+        if t >= 50 {
+            let sc = m.scaler.as_ref().unwrap();
+            let (admit, floor) = m.warmup.read_in_moments(sc.n_eff());
+            let carried = crate::sgd::scaler_decay(sc, lam, admit, floor) * sc.n_eff();
+            worst = worst.max(admit / (carried + admit));
+        }
+        m.step(x, &[Some(*y)], 1.0, w);
+    }
+    assert!(worst < 0.08, "a row's share {worst}");
+
+    // The read of each row, `z`, in place of the fit, whose gradients are
+    // in the weights' units.
+    let read = |m: &Ftrl, x: &[f64]| -> Vec<u64> {
+        let sc = m.scaler.as_ref().unwrap();
+        let (admit, floor) = m.warmup.read_in_moments(sc.n_eff());
+        crate::sgd::standardized(sc, 1, x, lam, admit, floor)
+            .map(f64::to_bits)
+            .collect()
+    };
+    let mut a = Ftrl::new(cfg(2, Decay::Halflife(20.0), true)).unwrap();
+    let mut b = a.clone();
+    let mut s = 5u64;
+    for (t, (x, y)) in rows.iter().enumerate() {
+        let w = 0.5 + lcg(&mut s).abs() + if t % 50 == 7 { 30.0 } else { 0.0 };
+        assert_eq!(read(&a, x), read(&b, x), "row {t}");
+        a.step(x, &[Some(*y)], 1.0, w);
+        b.step(x, &[Some(*y)], 1.0, 8.0 * w);
+    }
+}

@@ -5604,6 +5604,42 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // `l1` under AdaGrad alone: the per-coordinate cumulative penalty
+        // (review 584, M6-12).
+        case!(
+            "sgd_l1_adagrad",
+            "Sgd",
+            Sgd,
+            Sgd::new(SgdCfg {
+                l1: 0.01,
+                target_spread: true,
+                mad_anchor: true,
+                min_weight_holds_learning: false,
+                ..sgd_cfg(SgdLoss::Squared, 2)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
+        // `average` alone, at a constant rate (review 584, M6-12).
+        case!(
+            "sgd_average",
+            "Sgd",
+            Sgd,
+            Sgd::new(SgdCfg {
+                schedule: LearningRate::Constant,
+                average: true,
+                target_spread: true,
+                mad_anchor: true,
+                min_weight_holds_learning: false,
+                ..sgd_cfg(SgdLoss::Squared, 2)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
         // A normal fit, its location fitted: each target's weighted Welford
         // moments, the second target saved before it has joined (no weight).
         case!(

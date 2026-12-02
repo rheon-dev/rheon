@@ -3880,11 +3880,16 @@ const GOLDEN_FTRL: &[f64] = &[0.4937166166955374, 0.5893822512193234, 0.45266254
 // every row at 1, and keeps that weight of history into a row; this stream's
 // weights are 0.5, 1 and 1.5, so every row from the second moved. The three
 // were -0.038104258384859244, 0.9538283159665557 and -0.1118003974730884;
-// `sgd_ref` with the new read gives the new ones to 2.3e-16.
+// `sgd_ref` with the new read gives the new ones to 2.3e-16. Again for
+// review 584 (M6-1, M6-2, M6-3, M6-5): one row's weight is the scaler's
+// weight over its weighted rows, the warm-up switches once each feature's
+// variance is known to 0.3, the level compares its gains as gains, and the
+// shared rate is capped where a step would overshoot its row; the three
+// were -0.042084949526490584, 0.9624471778471987 and -0.11215033114181669.
 const GOLDEN_SGD: &[f64] = &[
-    -0.042084949526490584,
-    0.9624471778471987,
-    -0.11215033114181669,
+    -0.04487749837390256,
+    0.9572153318533523,
+    -0.1333693329363017,
 ];
 const GOLDEN_SGD_SQUARED: &[f64] = &[
     0.31727038792368356,

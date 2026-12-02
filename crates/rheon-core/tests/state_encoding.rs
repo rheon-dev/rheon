@@ -1301,6 +1301,8 @@ fn regression_variants_round_trip_in_both_encodings() {
         (rheon_core::LearningRate::Optimal, 0.01, 0.05, true, false),
         (rheon_core::LearningRate::Constant, 0.0, 0.01, false, true),
         (rheon_core::LearningRate::Optimal, 0.01, 0.05, true, true),
+        (rheon_core::LearningRate::AdaGrad, 0.01, 0.0, false, false),
+        (rheon_core::LearningRate::Constant, 0.0, 0.0, true, false),
     ] {
         for standardize in [false, true] {
             let cfg = rheon_core::SgdCfg {
@@ -1330,8 +1332,10 @@ fn regression_variants_round_trip_in_both_encodings() {
                 invariant,
             };
             let mut m = rheon_core::Sgd::new(cfg).unwrap();
-            for i in 0..15 {
-                let x0 = (i as f64) * 0.2 - 1.0;
+            // Past the scaler's switch, so a held variant state is saved
+            // (review 584, M6-12).
+            for i in 0..80 {
+                let x0 = ((i * 5) % 13) as f64 * 0.2 - 1.0;
                 let x1 = ((i * 3) % 7) as f64 * 0.25 - 0.8;
                 OnlineModel::step(
                     &mut m,
@@ -1341,6 +1345,7 @@ fn regression_variants_round_trip_in_both_encodings() {
                     1.0,
                 );
             }
+            assert!(!standardize || m.warmup().switched(), "the held path");
             roundtrip_model(
                 &m,
                 &next_rows,

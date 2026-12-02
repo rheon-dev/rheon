@@ -319,8 +319,10 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         // Schema 64 (review round 10): the rows a restarted instance has
         // learned, which bound its notices' rounding (S7-7); under a drift
         // reset, the clock a fresh stream begun at a skipped row keeps, and
-        // a held row's step as that stream's first (S7-3); and an `sgd`
-        // instance that has said its rate is past its bound (S7-4).
+        // a held row's step as that stream's first (S7-3). (An `sgd`
+        // instance that has said its rate is past its bound, S7-4, is a kept
+        // set's alone since the step's cap, review 584, M6-1: this build's
+        // `sgd` never says it.)
         ("bank_reset", "the rows learned since a restart", |p, v| {
             p.ends_with(".learned_since_restart") && v.as_u64().is_some()
         }),
@@ -331,9 +333,6 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             p.contains(".pending.")
                 && p.ends_with(".d_fresh")
                 && v.as_f64().is_some_and(|f| f > 0.0)
-        }),
-        ("bank_unstable", "an unstable rate said", |p, v| {
-            p.contains(".notified.") && p.ends_with(".unstable") && v.as_bool() == Some(true)
         }),
         (
             "bank_gated",
