@@ -495,3 +495,82 @@ fn a_raw_nanosecond_clock_writes_its_clock_fields_as_instants() {
         assert_eq!(scored.values, rheon_bank::Values::I64(t_us[3..].to_vec()));
     }
 }
+
+/// Review 584, P5-3: a raw Arrow chunk meets the clock rules a frame
+/// meets, which live with the bank: plain-number clock parameters beside a
+/// nanosecond clock, durations beside a number clock, and a bank that kept
+/// a float clock then fed a nanosecond one are each refused, where they ran
+/// with a half-life in seconds or in whatever the numbers were.
+#[test]
+fn a_raw_chunks_clock_meets_the_spec_s_clock_parameters() {
+    let chunk = |clock: ArrowCol| {
+        ArrowChunk::new(
+            3,
+            vec![
+                ("t", clock),
+                (
+                    "x",
+                    ArrowCol::F64(Float64Array::from_vec(vec![0.1, 0.2, 0.3])),
+                ),
+                (
+                    "y",
+                    ArrowCol::F64(Float64Array::from_vec(vec![1.0, 2.0, 3.0])),
+                ),
+            ],
+            vec!["t", "x", "y"],
+        )
+        .unwrap()
+    };
+    let nanos = || {
+        ArrowCol::Nanos(rheon_bank::arrow::Int64Array::from_vec(vec![
+            0, 1_000, 2_000,
+        ]))
+    };
+    let floats = || ArrowCol::F64(Float64Array::from_vec(vec![0.0, 1.0, 2.0]));
+    let ints = || ArrowCol::I64(rheon_bank::arrow::Int64Array::from_vec(vec![0, 1, 2]));
+    let with = |half_life: &str| {
+        let gap_cap = if half_life.starts_with('"') {
+            r#""1d""#
+        } else {
+            "1e9"
+        };
+        spec(&format!(
+            r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y"],
+                "features": ["x"], "clock": "t", "half_life": {half_life},
+                "gap_cap": {gap_cap}}}"#
+        ))
+    };
+    let e = Bank::new(vec![with("20.0")])
+        .unwrap()
+        .fit_predict_arrow(&chunk(nanos()))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("a temporal clock, but half_life is a plain number"),
+        "{e}"
+    );
+    for c in [floats(), ints()] {
+        let e = Bank::new(vec![with(r#""10m""#)])
+            .unwrap()
+            .fit_predict_arrow(&chunk(c))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("half_life is a duration, but clock column"),
+            "{e}"
+        );
+    }
+    // Each is taken where the kinds agree.
+    Bank::new(vec![with(r#""10m""#)])
+        .unwrap()
+        .fit_predict_arrow(&chunk(nanos()))
+        .unwrap();
+    // A bank that kept a float clock is refused a nanosecond one.
+    let mut kept = Bank::new(vec![with("20.0")]).unwrap();
+    kept.fit_predict_arrow(&chunk(floats())).unwrap();
+    let e = kept
+        .fit_predict_arrow(&chunk(nanos()))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("a temporal clock"), "{e}");
+}

@@ -3551,6 +3551,27 @@ impl Bank {
         Vec<Option<crate::stream::ClockDtype>>,
         Vec<Option<crate::stream::ClockDtype>>,
     )> {
+        // The clock's kind against the spec's clock parameters and its
+        // label column, for every chunk however it was built: a frame's
+        // adapter says it first in its own words, and a raw Arrow chunk
+        // meets the same rule here (review 584, P5-3). A float column is
+        // the type a raw chunk gives no name for.
+        for s in &self.specs {
+            let Some(c) = s.clock.as_deref().filter(|c| chunk.has(c)) else {
+                continue;
+            };
+            let dtype = chunk.clock_dtype(c).unwrap_or(DataType::Float64);
+            crate::arrow::check_clock_scale(s, c, &dtype)?;
+            if let Some(label) = s
+                .label_clock
+                .as_ref()
+                .map(|l| l.column())
+                .filter(|l| chunk.has(l))
+            {
+                let ldt = chunk.clock_dtype(label).unwrap_or(DataType::Float64);
+                crate::arrow::check_label_dtype(s, label, &ldt, c, &dtype)?;
+            }
+        }
         let forms: Vec<_> = self
             .specs
             .iter()
@@ -3569,8 +3590,9 @@ impl Bank {
                         polars_bail!(ComputeError:
                             "spec {:?}: clock column {:?} was {} and is now {}, but a stream \
                              keeps the type its clock began with, since an integer clock steps in \
-                             integers and writes its fields in its own width, and a float clock \
-                             steps in doubles. Cast the column back to {}.",
+                             integers and writes its fields in its own width, a float clock \
+                             steps in doubles, and a temporal clock in seconds. Cast the column \
+                             back to {}.",
                             s.name,
                             c,
                             crate::arrow::dtype_name(&was.dtype()),
