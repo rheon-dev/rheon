@@ -970,8 +970,8 @@ reservations of the refits that ran before the save are returned) and `bank_regr
 reservation is held and the field is not written) regenerated (on macOS). No layout moved; the field's meaning
 did, from schema 72 (rheon-core's SCHEMA_VERSION note).
 
-A thirty-eighth, PROPOSED (PLAN 584, review M8; awaiting the user's word,
-on the thirty-sixth's grounds): the kept schema-71 fixtures `v71/glm_refit`
+A thirty-ninth, the user's (2026-12-01, granting it on the thirty-sixth's
+grounds; PLAN 584, review M8; the thirty-eighth is `lasso`'s): the kept schema-71 fixtures `v71/glm_refit`
 and `v71/expectile`, `v71/expectile_clock_window`, `v71/expectile_refit`,
 `v71/expectile_refit_done` and `v71/expectile_window` (`rheon-core`) are
 deleted, and `KEPT_COUNTS` holds `v71/` at 96. `glm`'s penalty now reads
@@ -982,5 +982,6 @@ feature's spread: a schema-71 state of either holds arithmetic no build
 reaches from the same rows, and `glm`'s lacks the new field. No release
 wrote such a state: both models are new since 2.0.0, whose schema was 67.
 The current fixtures of both regenerated (on macOS), and `glm_adaptive`
-and `expectile_adaptive` freeze the adaptive refit between two checks.
-There is no schema bump: 72 is unreleased.
+and `expectile_adaptive` freeze the adaptive refit between two checks;
+`glm`'s regenerated again for its fit re-solved at each row's penalty
+(B1b). There is no schema bump: 72 is unreleased.
