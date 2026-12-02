@@ -1025,7 +1025,7 @@
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   dependence(features=['x0'], half_life=50.0, targets=['y']):
-    derived.bin_warm_rows = 313
+    derived.bin_warm_rows = 125
     model.bin_edges = null
     model.bin_rule = "quantile"
     model.bin_warm_rows = null
@@ -2083,7 +2083,7 @@
     stream.specification_half_life = 10.3933557491
     stream.tails_half_life = 10.3933557491
   dependence(features=['x0'], measures=['mi', 'mi_mm', 'spearman', 'kendall', 'xi'], rank_every_rows=5, targets=['y'], window_rows=50), the lines that differ from dependence's:
-    derived.bin_warm_rows = 50
+    derived.bin_warm_rows = 45
     model.bins = 3
     model.decay.Halflife = "inf"
     model.measures = ["mi", "mi_mm", "spearman", "kendall", "xi"]

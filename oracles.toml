@@ -11128,6 +11128,7 @@ date = 2026-12-01
 reason = "review 584 (M2-2, M2-3): under full each state forgets toward the pooled within-state covariance, where it forgot toward diag(psi), and the prior's scale takes each row winsorized at 5.646 psi; at no decay the prior's share fades as P0/(W + P0), but over these long streams of strongly correlated states the shrink's target is another matrix, so the online limit sits another distance from Baum-Welch's fit: worst seed of 50 measured on darwin-arm64, still under a quarter of the tolerance; the change buys 0.93 of rows in their true state where 0.51 were (8 features correlated at 0.8, half-life 30) and a prior scale one extreme row no longer moves 500-fold"
 changelog = "forgets each state toward the pooled within-state"
 
+[[raised]]
 key = "hoeffding_tree_regressor.river_accuracy.tail_mae_excess_vs_tebst.p95"
 from = 0.0708243
 to = 0.144674
