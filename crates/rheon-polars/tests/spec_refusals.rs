@@ -1792,3 +1792,78 @@ fn an_expectile_window_is_feature_healths_memory_and_garch_is_told_it_does_not_d
     assert!(!e.contains("Set half_life to a finite value"), "{e}");
     assert!(e.contains("min_settled_frac"), "{e}");
 }
+
+/// Review 584, P3-1 and P4a-3: a model whose prediction reads its newest
+/// learned values (`ar`, `vector_ar`, `sarima`, `garch`, `dcc`) refuses a row
+/// learned late whichever key asks for it: `embargo`, `label_clock` or a
+/// formula target. `label_clock` and the formula target were accepted on the
+/// three lag models, and all three on `garch` and `dcc`, which then wrote
+/// the one-step variance after the newest matured return on a row the
+/// delay's span later. Each is accepted with no delay.
+#[test]
+fn a_model_reading_its_newest_learned_values_refuses_every_delay() {
+    let tree = r#"["-", ["rewm_mean", ["col", "y"], {"half_life": 5.0, "window_size": 10.0}], ["col", "y"]]"#;
+    let kinds: [(&str, &str, &str, &str); 5] = [
+        (
+            "ar",
+            r#"{"type": "ar", "lags": 2}"#,
+            r#"["x0", "x1"]"#,
+            r#""half_life": 10.0,"#,
+        ),
+        (
+            "vector_ar",
+            r#"{"type": "vector_ar", "lags": 1}"#,
+            r#"["x0", "x1"]"#,
+            r#""half_life": 10.0,"#,
+        ),
+        (
+            "sarima",
+            r#"{"type": "sarima", "order": [1, 0, 0]}"#,
+            "[]",
+            "",
+        ),
+        ("garch", r#"{"type": "garch", "warm_rows": 50}"#, "[]", ""),
+        (
+            "dcc",
+            r#"{"type": "dcc", "margins": "none", "alpha": 0.05, "beta": 0.9, "warm_rows": 50}"#,
+            "[]",
+            r#""half_life": 50.0,"#,
+        ),
+    ];
+    for (kind, model, features, decay) in kinds {
+        let targets = if kind == "dcc" || kind == "vector_ar" {
+            r#"["y", "z"]"#
+        } else {
+            r#"["y"]"#
+        };
+        let base = |targets: &str, extra: &str| {
+            format!(
+                r#"{{"name": "m", "model": {model}, "targets": {targets}, "features": {features},
+                    {decay} "clock": "t", "gap_cap": 10.0 {extra}}}"#
+            )
+        };
+        accepted(&base(targets, ""));
+        for (by, extra) in [
+            ("embargo", r#", "embargo": 3.0"#),
+            ("label_clock", r#", "label_clock": "avail""#),
+        ] {
+            refused(
+                &base(targets, extra),
+                &[&format!(
+                    "{by} does not apply to {kind}, whose prediction reads"
+                )],
+            );
+        }
+        let formula = if kind == "dcc" || kind == "vector_ar" {
+            format!(r#"[{{"name": "fwd", "formula": {tree}}}, "z"]"#)
+        } else {
+            format!(r#"[{{"name": "fwd", "formula": {tree}}}]"#)
+        };
+        refused(
+            &base(&formula, ""),
+            &[&format!(
+                "a formula target does not apply to {kind}, whose prediction reads"
+            )],
+        );
+    }
+}

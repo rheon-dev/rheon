@@ -5,6 +5,30 @@ use super::*;
 
 impl Spec {
     /// Every problem in the model's own settings, added to `no`.
+    /// Refuses a delay of any of the three kinds (`embargo`, `label_clock`,
+    /// a formula target) on a model whose prediction reads `lags`: a row
+    /// learned late reads its own lags, one row back, but a row predicted
+    /// reads the newest values learned, the delay's span back, so the fit
+    /// and its predictions would not be the same regression. The reason is
+    /// the mechanism's, so it is decided by [`Spec::learns_late`] and not by
+    /// the key that asks for the delay.
+    fn refuse_late_lags(&self, kind: &str, lags: &str, no: &mut rheon_core::Refusals) {
+        if let Some(by) = self.learns_late() {
+            let leave = if by == "a formula target" {
+                "Give the target as a column".to_string()
+            } else {
+                format!("Leave {by} out")
+            };
+            no.refuse(format!(
+                "spec {:?}: {by} does not apply to {kind}, whose prediction reads {lags}: a row \
+                 learned late reads its own lags, one row back, but a row predicted reads the \
+                 newest values learned, the delay's span back, so the fit and its predictions \
+                 would not be the same regression. {leave}.",
+                self.name
+            ));
+        }
+    }
+
     pub(super) fn validate_model(&self, no: &mut rheon_core::Refusals) {
         // The decay parameter a spec set, named in the refusals of the
         // models that take none.
@@ -1137,6 +1161,10 @@ impl Spec {
                         self.name
                     ));
                 }
+                // The recursion is a row's: its prediction is the one-step
+                // variance after the newest return learned, which under a
+                // delay is the delay's rows behind the row predicted.
+                self.refuse_late_lags("garch", "the newest return learned", no);
                 no.take(crate::stream::garch_cfg(self).map(|_| ()).map_err(|e| {
                     format!("spec {:?}: {}", self.name, e.trim_start_matches("garch: "))
                 }));
@@ -1190,6 +1218,7 @@ impl Spec {
                         ));
                     }
                 }
+                self.refuse_late_lags("dcc", "the newest returns learned", no);
                 no.take(
                     crate::stream::dcc_cfg(self, Decay::Halflife(f64::INFINITY))
                         .map(|_| ())
@@ -1357,14 +1386,7 @@ impl Spec {
             ModelKind::VectorAr(_) => {
                 // As for `ar`: under a delay the rows predicted would read
                 // older lags than the rows learned.
-                if self.embargo.is_some() {
-                    no.refuse(format!(
-                        "spec {:?}: embargo does not apply to vector_ar, whose lags are the \
-                         targets' last values: under a delay the rows it predicts would read \
-                         older lags than the rows it learns from. Leave embargo out.",
-                        self.name
-                    ));
-                }
+                self.refuse_late_lags("vector_ar", "the targets' last values", no);
                 no.take(
                     crate::spec::vector_ar_cfg(self, rheon_core::Decay::Halflife(f64::INFINITY))
                         .map(|_| ())
@@ -1394,16 +1416,9 @@ impl Spec {
                         self.name
                     ));
                 }
-                // As `ar`'s: a row learned under an embargo reads lags one
-                // slot back, a row predicted the last values learned.
-                if self.embargo.is_some() {
-                    no.refuse(format!(
-                        "spec {:?}: embargo does not apply to sarima, whose lags are the \
-                     target's last slots: under a delay the rows it predicts would read older \
-                     lags than the rows it learns from. Leave embargo out.",
-                        self.name
-                    ));
-                }
+                // As `ar`'s: a row learned late reads lags one slot back,
+                // a row predicted the last values learned.
+                self.refuse_late_lags("sarima", "the target's last slots", no);
                 no.take(crate::stream::sarima_cfg(self).map(|_| ()).map_err(|e| {
                     format!("spec {:?}: {}", self.name, e.trim_start_matches("sarima: "))
                 }));
@@ -1413,14 +1428,7 @@ impl Spec {
                 // embargo reads lags one row back, but a row predicted reads
                 // the last values learned, the embargo's span back, so the
                 // fit and its predictions would not be the same regression.
-                if self.embargo.is_some() {
-                    no.refuse(format!(
-                        "spec {:?}: embargo does not apply to ar, whose lags are the target's \
-                     last values: under a delay the rows it predicts would read older lags \
-                     than the rows it learns from. Leave embargo out.",
-                        self.name
-                    ));
-                }
+                self.refuse_late_lags("ar", "the target's last values", no);
                 no.take(
                     crate::stream::ar_cfg(self, rheon_core::Decay::Halflife(f64::INFINITY))
                         .map(|_| ())

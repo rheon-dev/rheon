@@ -3107,6 +3107,24 @@ impl Spec {
         self.group_close.as_deref() == Some("session")
     }
 
+    /// The setting under which this spec learns a row later than it
+    /// predicts it, named as the reader wrote it: `embargo`, `label_clock`
+    /// or a formula target, which all hold rows the same way (each is
+    /// learned when its target is known), or `None` where every row is
+    /// learned right after it is predicted. One predicate, so a rule that
+    /// is about rows learned late holds for whichever key asks for it.
+    pub fn learns_late(&self) -> Option<&'static str> {
+        if self.embargo.is_some() {
+            Some("embargo")
+        } else if self.label_clock.is_some() {
+            Some("label_clock")
+        } else if self.targets.any_formula() {
+            Some("a formula target")
+        } else {
+            None
+        }
+    }
+
     /// Whether a call of this spec's can leave the calling thread for reasons
     /// of its own, which a call run inline ([`crate::pool::Inline`]) must not
     /// let reach rayon's global pool: a formula target's window pass, a
