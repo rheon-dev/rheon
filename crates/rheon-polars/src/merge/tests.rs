@@ -869,14 +869,14 @@ fn the_groups_total_refuses_past_a_cap_set() {
     let mut c = cfg("t");
     c.group = Some("g".into());
     let first = input(0, 4);
-    let one = merge_of(&[first.clone()], c.clone()).group_bytes(2);
-    let mut m = merge_of(&[first.clone()], c.clone())
+    let one = merge_of(std::slice::from_ref(&first), c.clone()).group_bytes(2);
+    let mut m = merge_of(std::slice::from_ref(&first), c.clone())
         .with_max_total_bytes(Some(3.5 * one as f64))
         .unwrap();
     let e = m.push(0, first.clone()).unwrap_err().to_string();
     assert!(e.contains("group \"k3\""), "{e}");
     assert!(e.contains("past max_total_bytes"), "{e}");
-    let mut m = merge_of(&[first.clone()], c.clone())
+    let mut m = merge_of(std::slice::from_ref(&first), c.clone())
         .with_max_total_bytes(Some(4.0 * one as f64))
         .unwrap();
     let out = drive(&mut m, &[vec![first.clone()]], None, true);
@@ -891,7 +891,7 @@ fn the_groups_total_refuses_past_a_cap_set() {
     )
     .unwrap();
     assert!(loaded.with_max_total_bytes(Some(2.0 * one as f64)).is_err());
-    let mut quiet = merge_of(&[first.clone()], c);
+    let mut quiet = merge_of(std::slice::from_ref(&first), c);
     drive(&mut quiet, &[vec![first]], None, false);
     assert!(quiet.take_notices().is_empty());
 }

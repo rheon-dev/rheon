@@ -48,7 +48,7 @@ impl Totals {
     pub fn set(&mut self, cap: Option<f64>, bytes: u64, groups: usize) -> Result<(), String> {
         let who = self.who;
         if let Some(c) = cap
-            && !(c > 0.0)
+            && (c.is_nan() || c <= 0.0)
         {
             return Err(format!(
                 "{who}: max_total_bytes must be a number of bytes above 0, or inf for no bound, \
