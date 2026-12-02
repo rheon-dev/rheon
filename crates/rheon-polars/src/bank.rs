@@ -2458,7 +2458,20 @@ impl Bank {
     /// No specs; two with the same name; a spec [`Spec::validate`] refuses
     /// or whose model cannot be built from its parameters -- the message
     /// names the spec and the parameter, as the Python builders' do.
-    pub fn new(mut specs: Vec<Spec>) -> Result<Self, String> {
+    pub fn new(specs: Vec<Spec>) -> Result<Self, String> {
+        // A spec 2.0.0 took and this release refuses is refused for a new
+        // bank only: a state saved with one loads, and is told
+        // ([`Spec::refit_budget_runs_nothing`]).
+        for s in &specs {
+            if s.refit_budget_runs_nothing() {
+                return Err(s.refit_budget_runs_nothing_words());
+            }
+        }
+        Self::built(specs)
+    }
+
+    /// [`Self::new`] without the refusals a loaded state is spared.
+    fn built(mut specs: Vec<Spec>) -> Result<Self, String> {
         if specs.is_empty() {
             return Err(
                 "specs: the list of specs is empty, and a bank needs at least one. \
@@ -4994,7 +5007,18 @@ impl Bank {
             ));
         }
         let specs_len = specs.len();
-        let mut bank = Bank::new(specs)?;
+        let kept_unused_budget: Vec<String> = specs
+            .iter()
+            .filter(|s| s.refit_budget_runs_nothing())
+            .map(|s| {
+                format!(
+                    "{} A state saved with it still loads; a new bank refuses it.",
+                    s.refit_budget_runs_nothing_words()
+                )
+            })
+            .collect();
+        let mut bank = Bank::built(specs)?;
+        bank.notices.extend(kept_unused_budget);
         // A stream saved after a call that learned and then failed keeps the
         // notices that call raised (`Notified::pending`), in any group of any
         // spec: the first call that completes takes every stream's, as the

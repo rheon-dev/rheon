@@ -300,13 +300,12 @@ fn a_refit_budget_with_no_refit_is_refused() {
     }
 }
 
-/// SPEC-10 (3), on the kinds 2.0.0 released: `huber`, `quantile` and
-/// `sgd(loss="huber")` still take a `refit_budget` with no refit, because a
-/// refusal would refuse to load a 2.0.0 state saved with such a spec. Left
-/// for the user (`REVIEW-2026-11-23-OUTCOMES.md`, batch i); this test fails
-/// once the refusal lands, and is then turned into a plain one.
+/// SPEC-10 (3), on the kinds 2.0.0 released (review 584, X5-6): `huber`,
+/// `quantile` and `sgd(loss="huber")` refuse a `refit_budget` with no refit
+/// in a new bank, as `glm` and `expectile` do; a state saved with one still
+/// loads, and the load says so in a notice. Each is taken with the refit
+/// on.
 #[test]
-#[should_panic(expected = "accepted")]
 fn a_refit_budget_with_no_refit_on_a_released_kind_is_refused() {
     for model in [
         r#"{"type": "huber", "huber_refit_rows": 0, "refit_budget": 8.0}"#,
@@ -314,7 +313,59 @@ fn a_refit_budget_with_no_refit_on_a_released_kind_is_refused() {
         r#"{"type": "quantile", "quantile": 0.5, "quantile_refit_rows": 0, "refit_budget": 8.0}"#,
         r#"{"type": "sgd", "loss": "huber", "huber_refit_rows": 0, "refit_budget": 8.0}"#,
     ] {
-        refused(&sup(model, ""), &["refit_budget", "no refit"]);
+        let s: Spec = serde_json::from_str(&sup(model, "")).unwrap();
+        let e = Bank::new(vec![s]).err().expect("accepted");
+        assert!(e.contains("refit_budget") && e.contains("no refit"), "{e}");
+    }
+    // A state saved by a build that took the spec: the same spec without the
+    // budget, the budget written into the file and the file sealed again.
+    let s: Spec =
+        serde_json::from_str(&sup(r#"{"type": "huber", "huber_refit_rows": 0}"#, "")).unwrap();
+    let bytes = Bank::new(vec![s]).unwrap().save_bytes().unwrap();
+    let mut v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
+    fn add_budget(v: &mut rmpv::Value, n: &mut usize) {
+        match v {
+            rmpv::Value::Map(m) => {
+                let is_huber = m
+                    .iter()
+                    .any(|(k, val)| k.as_str() == Some("type") && val.as_str() == Some("huber"));
+                if is_huber
+                    && m.iter()
+                        .any(|(k, _)| k.as_str() == Some("huber_refit_rows"))
+                {
+                    m.push(("refit_budget".into(), rmpv::Value::F64(8.0)));
+                    *n += 1;
+                    return;
+                }
+                for (_, val) in m.iter_mut() {
+                    add_budget(val, n);
+                }
+            }
+            rmpv::Value::Array(a) => a.iter_mut().for_each(|val| add_budget(val, n)),
+            _ => {}
+        }
+    }
+    let mut n = 0;
+    add_budget(&mut v, &mut n);
+    assert_eq!(n, 1, "one huber spec in the file");
+    let mut out = Vec::new();
+    rmpv::encode::write_value(&mut out, &v).unwrap();
+    let mut loaded = Bank::load_bytes(&rheon_polars::reseal(&out), None)
+        .unwrap_or_else(|e| panic!("refused at the load: {e}"));
+    assert!(
+        loaded
+            .take_notices()
+            .iter()
+            .any(|n| n.contains("no refit") && n.contains("still loads")),
+        "no notice"
+    );
+    for model in [
+        r#"{"type": "huber", "refit_budget": 8.0}"#,
+        r#"{"type": "quantile", "quantile": 0.5, "refit_budget": 8.0}"#,
+        r#"{"type": "sgd", "loss": "huber", "refit_budget": 8.0}"#,
+    ] {
+        let s: Spec = serde_json::from_str(&sup(model, "")).unwrap();
+        Bank::new(vec![s]).unwrap_or_else(|e| panic!("{model}: {e}"));
     }
 }
 
