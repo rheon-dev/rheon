@@ -100,8 +100,7 @@ impl Stream {
             parks: false,
             w: 0.0,
             zero,
-            label_step: None,
-            age: 0.0,
+            label: f64::NAN,
         }
     }
 }

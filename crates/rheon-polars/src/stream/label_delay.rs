@@ -385,8 +385,7 @@ impl Stream {
             parks: false,
             w: row.w,
             zero: Weightless::No,
-            label_step: None,
-            age: 0.0,
+            label: f64::NAN,
         };
         // The events of rows skipped since the last accepted one fall before
         // the next accepted row, so they wait with it, across a chunk
@@ -462,8 +461,7 @@ impl Stream {
                 if let Some(lr) = labels.as_deref() {
                     // Counted in no clock (hard rule 9): its place is the
                     // one its step would take, read on a copy.
-                    plan.label_step =
-                        Some(scored_step(*lr.newest, plan.stamp, plan.d_clock, &lr.cfg));
+                    plan.label = scored_step(*lr.newest, plan.stamp, plan.d_clock, &lr.cfg);
                     if lr.reads_at_stamp {
                         plan.stamp =
                             weightless::read_stamp(lr.learned, &lr.cfg, &lr.caps, plan.clock, None);
@@ -639,7 +637,7 @@ impl Stream {
             // The place the stream began, before any row is learned.
             *lr.newest = Some((at, plan.d_clock));
         }
-        quiet.label_step = Some(scored_step(*lr.newest, plan.stamp, plan.d_clock, &lr.cfg));
+        quiet.label = scored_step(*lr.newest, plan.stamp, plan.d_clock, &lr.cfg);
         if lr.reads_at_stamp {
             quiet.stamp = weightless::read_stamp(lr.learned, &lr.cfg, &lr.caps, plan.clock, None);
         }
@@ -753,8 +751,7 @@ impl Stream {
                 parks: false,
                 w: row.w,
                 zero: Weightless::No,
-                label_step: None,
-                age,
+                label: age,
             });
         }
     }

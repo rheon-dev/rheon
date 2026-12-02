@@ -2506,8 +2506,7 @@ impl Stream {
                     parks: false,
                     w: w.unwrap_or(1.0),
                     zero: Weightless::No,
-                    label_step: None,
-                    age: 0.0,
+                    label: f64::NAN,
                 });
                 if keep_elapsed {
                     elapsed.push(None);
@@ -2576,8 +2575,7 @@ impl Stream {
                 parks: false,
                 w: w.unwrap_or(1.0),
                 zero: Weightless::No,
-                label_step: None,
-                age: 0.0,
+                label: f64::NAN,
             });
             if keep_elapsed {
                 elapsed.push(adv.elapsed_stamp);
@@ -3310,7 +3308,9 @@ impl Stream {
                 // Under `label_clock`, its distance from the newest row
                 // learned on the capped clock of arrivals, as a row the
                 // stream scores reads it (review 584, P4a-2).
-                label_step: spec.label_clock.is_some().then(|| {
+                label: if spec.label_clock.is_none() {
+                    f64::NAN
+                } else {
                     let at = weightless::read_stamp(
                         &self.persisted.clock,
                         cfg,
@@ -3319,8 +3319,7 @@ impl Stream {
                         session.map(|s| s[i]),
                     );
                     label_delay::scored_step(self.persisted.label_newest, at, adv.d_clock, cfg)
-                }),
-                age: 0.0,
+                },
             };
             // A new session's row under `group_close = "session"` is a fresh
             // stream's first row, as `fit_predict` restarts the stream at the
@@ -3763,17 +3762,15 @@ struct RowPlan {
     /// A row of weight 0, and the state it is scored by: scored, never
     /// learned, in no clock ([`Stream::weightless_plan`]; hard rule 9).
     zero: Weightless,
-    /// Under `label_clock`, a row only scored is scored over its distance
-    /// from the newest label learned: the clock of labels learned advanced
-    /// to the row's clock on a copy, capped once, never below 0 (review
-    /// 584, P4a-2). `None` elsewhere, where the held rows' clock and the
-    /// row's own step give it.
-    label_step: Option<f64>,
-    /// Under `label_clock`, a released row older than the newest row the
-    /// models have learned: its age on the capped clock of arrivals, by
-    /// which its weight is discounted (`w·λ^age`) where it is learned with
-    /// no step (review 584, P4a-11). 0 elsewhere.
-    age: f64,
+    /// Under `label_clock`, one number, read by whether the row is learned
+    /// (review 584, P4a-2 and P4a-11): a row only scored is scored over this
+    /// step, its distance from the newest row learned on the capped clock
+    /// of arrivals; a released row older than the newest row learned is
+    /// learned with no step at its weight times `λ^this`, its age on that
+    /// clock. NaN elsewhere, where the held rows' clock and the row's own
+    /// step give the scored step, and a learned row weighs its own weight.
+    /// One word, so the plan the schedule keeps a row grows by eight bytes.
+    label: f64,
 }
 
 impl RowPlan {
@@ -4402,8 +4399,8 @@ fn run_instance(
         let (i, ri, w) = (plan.i, plan.ri, plan.w);
         // A late label's row older than the newest row learned: weighed by
         // its age at this instance's decay (review 584, P4a-11).
-        let w = if plan.age > 0.0 {
-            w * inst.decay.factor(plan.age)
+        let w = if plan.learn && plan.label > 0.0 {
+            w * inst.decay.factor(plan.label)
         } else {
             w
         };
@@ -4495,10 +4492,10 @@ fn run_instance(
         // row's variance (task 278, D11).
         // Under `label_clock` the row's distance from the newest label
         // learned, which the schedule read on a copy of that clock
-        // ([`RowPlan::label_step`]; review 584, P4a-2).
-        let score_d = match (plan.label_step, held_cap) {
-            (Some(step), _) if !learn => step,
-            (None, Some(cap)) if !learn => (held + d_clock).min(cap),
+        // ([`RowPlan::label`]; review 584, P4a-2).
+        let score_d = match held_cap {
+            _ if !learn && !plan.label.is_nan() => plan.label,
+            Some(cap) if !learn => (held + d_clock).min(cap),
             _ => d_clock,
         };
         debug_assert!(
