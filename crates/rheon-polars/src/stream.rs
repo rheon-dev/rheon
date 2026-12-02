@@ -1862,9 +1862,21 @@ impl Stream {
                     (AnyModel::Robust(a), AnyModel::Robust(b)) => {
                         a.cfg().emit_scale != b.cfg().emit_scale
                     }
+                    // The smoother's presence, lag and variances and the
+                    // covariance form are the spec's too: a file without the
+                    // variances the spec emits panicked at the first row
+                    // that completed a lag, and a lag of 50 under a spec of
+                    // 5 described rows 50 back and held ten times the bytes
+                    // the cap was checked for (review 584, P5-6).
                     (AnyModel::Kalman(a), AnyModel::Kalman(b)) => {
                         a.cfg().emit_loglik != b.cfg().emit_loglik
                             || a.cfg().emit_mahal != b.cfg().emit_mahal
+                            || a.smooth_lag() != b.smooth_lag()
+                            || a.smooth_se() != b.smooth_se()
+                            || a.covariance_form() != b.covariance_form()
+                    }
+                    (AnyModel::Hmm(a), AnyModel::Hmm(b)) => {
+                        a.cfg().smooth_lag() != b.cfg().smooth_lag()
                     }
                     _ => false,
                 };
