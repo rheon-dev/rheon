@@ -117,6 +117,11 @@ fn f64s(s: &Series) -> Vec<Option<f64>> {
 /// A series by its exact contents: a float by its bits, a list by its
 /// values' bits, anything else by its text.
 fn bits(s: &Series) -> Vec<String> {
+    // A reason by its word: a `Categorical` value's debug form carries the
+    // process-wide mapping's size, which other tests grow.
+    if matches!(s.dtype(), DataType::Categorical(..)) {
+        return bits(&s.cast(&DataType::String).unwrap());
+    }
     if let Ok(f) = s.f64() {
         return f
             .iter()

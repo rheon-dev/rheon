@@ -115,7 +115,7 @@ fn stamped_pass_inner<M: OnlineModel>(name: &str, make: impl Fn() -> M, n_eff_of
                 copies.push(M::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap());
             }
             clock.hand(&mut m, stamp);
-            let p = m.predict_with(x, y, d);
+            let p = m.predict_reported(x, y, d);
             let accessor = n_eff_of.map(|f| f(&m));
             let keeps = m.target_n_eff_into(&mut tw);
             let s = m.step(x, y, d, *w);

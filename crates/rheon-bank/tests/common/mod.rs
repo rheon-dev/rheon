@@ -316,7 +316,19 @@ fn sub(field: &Field, lo: usize, hi: usize) -> Field {
 pub fn assert_field(field: &Field, s: &Series, ctx: &str) {
     let ctx = format!("{ctx}, field {:?}", field.name);
     assert_eq!(field.name, s.name().as_str(), "{ctx}");
-    assert_eq!(field.dtype, dtype_of(s.dtype()), "{ctx}: type");
+    // A `Categorical` (`withheld_reason`) reaches the facade as an Arrow
+    // dictionary, an `Enum` of the words the bank's output lists; the frame's
+    // dtype lists none (its mapping is the process's), so the words are held
+    // row by row below.
+    if matches!(s.dtype(), pl::DataType::Categorical(..)) {
+        assert!(
+            matches!(field.dtype, DType::Enum { .. }),
+            "{ctx}: type {:?} for a Categorical",
+            field.dtype
+        );
+    } else {
+        assert_eq!(field.dtype, dtype_of(s.dtype()), "{ctx}: type");
+    }
     assert_eq!(field.len(), s.len(), "{ctx}: rows");
     let nulls: Vec<bool> = s.is_not_null().iter().map(|v| v == Some(true)).collect();
     let valid: Vec<bool> = (0..field.len()).map(|i| field.is_valid(i)).collect();
