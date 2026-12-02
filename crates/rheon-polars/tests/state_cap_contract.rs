@@ -622,3 +622,30 @@ fn a_setting_past_the_byte_range_is_refused_not_wrapped() {
         );
     }
 }
+
+/// Settings that sized the state against a count ceiling alone (review
+/// 584, X3-3): `hmm`'s states, held to the bytes they take, and
+/// `ewm_moments`' cap, held to the ceiling every kind's is.
+#[test]
+fn a_count_ceiling_is_not_the_only_bound() {
+    let hmm = |k: usize| -> Result<(), String> {
+        let features: Vec<String> = (0..50).map(|i| format!("\"x{i}\"")).collect();
+        let mut s: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "h", "model": {{"type": "hmm", "n_components": {k},
+                "precision_prior": 0.1}}, "features": [{}], "half_life": 50.0}}"#,
+            features.join(", ")
+        ))
+        .unwrap();
+        s.check()
+    };
+    let e = hmm(1024).unwrap_err();
+    assert!(e.contains("transition matrices"), "{e}");
+    assert!(hmm(4).is_ok());
+    let mut s: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewm_moments", "terms": {"m2": {"x0": 2}},
+            "max_state_bytes": 1099511627776}, "features": ["x0"], "half_life": 10.0}"#,
+    )
+    .unwrap();
+    let e = s.check().unwrap_err();
+    assert!(e.contains("at most"), "{e}");
+}

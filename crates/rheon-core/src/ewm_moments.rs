@@ -630,12 +630,12 @@ impl EwmMomentsCfg {
             "ewm_moments",
             self.min_weight,
         ));
-        if self.max_state_bytes == Some(0) {
-            no.refuse(
-                "ewm_moments: max_state_bytes must be above 0, but it is 0. Give a limit in \
-                 bytes, or leave it unset for 256 KB.",
-            );
-        }
+        // Above 0 and at most the ceiling every kind holds it to (review
+        // 584, X3-3: `max_state_bytes = 2**40` was taken).
+        no.take(crate::clock_span::check_max_state_bytes(
+            "ewm_moments",
+            self.max_state_bytes,
+        ));
         self.validate_window(&mut no);
         for (i, t) in self.terms.iter().enumerate() {
             self.validate_term(i, t, &mut no);

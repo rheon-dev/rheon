@@ -270,6 +270,21 @@ impl HmmCfg {
         no.take(Hmm::check_k(self.k));
         // Every size below is read from the features and the states.
         no.stop_here()?;
+        // The chain's bytes, which `n_components` sizes and the count
+        // ceiling alone did not hold (review 584, X3-3): the transition
+        // matrix, its counts and a third `K²`, and each state's moments.
+        let chain = Hmm::chain_bytes(self.k, self.n_features);
+        let cap = self
+            .max_state_bytes()
+            .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
+        if chain > cap {
+            no.refuse(format!(
+                "hmm: n_components = {} over {} features holds {chain} bytes a group in its \
+                 transition matrices and its states' moments, past max_state_bytes of {cap}. \
+                 Lower n_components, or raise max_state_bytes (at most 64 MiB).",
+                self.k, self.n_features
+            ));
+        }
         if !(self.precision_prior.is_finite() && self.precision_prior > 0.0) {
             no.refuse(format!(
                 "hmm: precision_prior must be finite and above 0, but it is {}: each state's \
@@ -757,6 +772,17 @@ impl Hmm {
         self.cap_for_test
             .or_else(|| self.cfg.max_state_bytes())
             .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
+    }
+
+    /// The bytes `k` states over `d` features hold whatever the rows:
+    /// `24 K² + 8 K (d (d + 1)/2 + 2 d)`, three `K²` matrices and each
+    /// state's mean, variances and covariance (review 584, X3-3).
+    pub fn chain_bytes(k: usize, d: usize) -> u64 {
+        let (k, d) = (k as u64, d as u64);
+        let moments = d.saturating_mul(d + 1) / 2 + 2 * d;
+        k.saturating_mul(k)
+            .saturating_mul(24)
+            .saturating_add(k.saturating_mul(8).saturating_mul(moments))
     }
 
     /// Bytes held by one group's fixed-lag smoother for `k` states and lag
