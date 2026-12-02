@@ -298,7 +298,7 @@ def test_a_burst_past_the_cap_on_a_clock_is_refused_at_its_row() -> None:
     row = 8 * (4 + 9 + 1)
     burst = pl.DataFrame({"t": [0.0] * 20, "x": np.arange(20, dtype=float)})
     op = rp.ops.rolling_max("x", window_size=1.0, max_state_bytes=10 * row)
-    with pytest.raises(Exception, match=r"at row 10 \(counting from 0\).*holds 11 rows"):
+    with pytest.raises(Exception, match=r"at row 10 \(counting from 0\).*would hold 11 rows"):
         rp.stream.with_windows(burst, m=op, clock="t", gap_cap=5.0)
     ten = rp.stream.with_windows(burst[:10], m=op, clock="t", gap_cap=5.0)
     assert ten["m"].to_list() == [9.0] * 10
