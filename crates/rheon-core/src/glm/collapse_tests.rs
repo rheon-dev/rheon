@@ -73,31 +73,3 @@ fn one_far_target_does_not_own_the_fit_after_the_refit() {
         "the quadratic pull: worst ratio {quadratic_worst}"
     );
 }
-
-/// The step's cost, ns a row, the rows' deviance against the quadratic,
-/// over 200,000 rows after the refit (`cargo test --release -- --ignored
-/// the_steps_cost --nocapture`).
-#[test]
-#[ignore = "a timing, run by hand in release"]
-fn the_steps_cost() {
-    let rows = canonical_stream(GlmFamily::Gamma, 2.0, 2, 200_000, 0.5, 1);
-    for round in 0..2 {
-        for quadratic in [true, false] {
-            let c = GlmCfg {
-                adaptive_refit: true,
-                ..canonical_cfg(GlmFamily::Gamma, GlmLink::Inverse, 0.0, 2, 0)
-            };
-            let mut m = Glm::new(c).unwrap();
-            m.work.quadratic_pull = quadratic;
-            for (x, y) in &rows[..5_000] {
-                m.step(x, &[Some(*y)], 1.0, 1.0);
-            }
-            let t = std::time::Instant::now();
-            for (x, y) in &rows[5_000..] {
-                m.step(x, &[Some(*y)], 1.0, 1.0);
-            }
-            let ns = t.elapsed().as_nanos() as f64 / (rows.len() - 5_000) as f64;
-            eprintln!("round {round} quadratic {quadratic}: {ns:.1} ns a row");
-        }
-    }
-}
