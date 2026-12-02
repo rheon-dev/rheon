@@ -496,6 +496,150 @@ mod tests {
         }
     }
 
+    /// The uniforms of [`builds_and_scores_as_river_does_on_shared_uniforms`]:
+    /// `u_i = ((i · 0x9E3779B97F4A7C15 mod 2⁶⁴) >> 11) · 2⁻⁵³` from `i = 1`.
+    fn shared_uniforms() -> impl FnMut() -> f64 {
+        let mut i = 0u64;
+        move || {
+            i += 1;
+            ((i.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 11) as f64) * TWO_M53_TEST
+        }
+    }
+    const TWO_M53_TEST: f64 = 1.0 / ((1u64 << 53) as f64);
+
+    /// `river.anomaly.HalfSpaceTrees` (0.26.1) built from the same uniforms:
+    /// its `rng` a `random.Random` whose `random()` returns
+    /// [`shared_uniforms`], so `choices` and `uniform` read them in the order
+    /// `build_node` does; three trees of height 3 over the limits `(0, 1)`,
+    /// `(−2, 3)`, `(10, 10.5)`, window 8. The splits in pre-order, then the
+    /// scores of rows 8 to 39 of the LCG points below, each scored before
+    /// it is learned. `tests/test_half_space_trees.py` recomputes both from
+    /// river and holds them to these constants.
+    const RIVER_SPLITS: [(u32, f64); 21] = [
+        (1, -0.4237620787507361),
+        (2, 10.240247584249852),
+        (0, 0.6457427527495583),
+        (0, 0.8109903369994111),
+        (1, 0.5220108407354258),
+        (2, 10.220742752749558),
+        (0, 0.6067330897489694),
+        (1, 1.8599033699941114),
+        (1, -1.0843218465281057),
+        (1, -1.631461663723903),
+        (2, 10.28386171337419),
+        (0, 0.7329710109982334),
+        (1, 2.0858917224409557),
+        (1, 2.274289936360827),
+        (1, 0.643568818738959),
+        (0, 0.6939613479976445),
+        (1, -1.5791202310457924),
+        (1, -1.1422768699509425),
+        (1, 1.7975228313310663),
+        (0, 0.6549516849970557),
+        (0, 0.8201992692469084),
+    ];
+    const RIVER_SCORES: [f64; 32] = [
+        0.5944444444444444,
+        0.6055555555555556,
+        0.8388888888888889,
+        0.6388888888888888,
+        0.6055555555555556,
+        0.6388888888888888,
+        0.7611111111111111,
+        0.6388888888888888,
+        0.7055555555555555,
+        0.6944444444444444,
+        0.6833333333333333,
+        0.6722222222222223,
+        0.6833333333333333,
+        0.7055555555555555,
+        0.6611111111111111,
+        0.65,
+        0.7222222222222222,
+        0.7222222222222222,
+        0.7333333333333334,
+        0.6111111111111112,
+        0.6333333333333333,
+        0.7777777777777778,
+        0.7777777777777778,
+        0.7777777777777778,
+        0.6722222222222223,
+        0.6833333333333333,
+        0.7611111111111111,
+        0.6722222222222223,
+        0.65,
+        0.6944444444444444,
+        0.6833333333333333,
+        0.7055555555555555,
+    ];
+
+    /// The construction and the scoring match river's to the bit on shared
+    /// uniforms (review 584 M20-13): Philox and Mersenne Twister draw
+    /// different trees, so the trees are built here from one sequence both
+    /// read.
+    #[test]
+    fn builds_and_scores_as_river_does_on_shared_uniforms() {
+        let c = HalfSpaceTreesCfg {
+            n_features: 3,
+            n_trees: 3,
+            height: 3,
+            window_rows: 8,
+            limits: vec![(0.0, 1.0), (-2.0, 3.0), (10.0, 10.5)],
+            ..cfg()
+        };
+        let mut h = HalfSpaceTrees::new(c.clone()).unwrap();
+        (h.feature, h.split) = build_trees_from(&c, shared_uniforms());
+        fn preorder(i: usize, n_int: usize, out: &mut Vec<usize>) {
+            if i < n_int {
+                out.push(i);
+                preorder(2 * i + 1, n_int, out);
+                preorder(2 * i + 2, n_int, out);
+            }
+        }
+        let n_int = c.n_internal();
+        let mut got = Vec::new();
+        for t in 0..c.n_trees {
+            let mut order = Vec::new();
+            preorder(0, n_int, &mut order);
+            got.extend(
+                order
+                    .iter()
+                    .map(|&i| (h.feature[t * n_int + i], h.split[t * n_int + i])),
+            );
+        }
+        assert_eq!(got.len(), RIVER_SPLITS.len());
+        for (k, (g, w)) in got.iter().zip(&RIVER_SPLITS).enumerate() {
+            assert!(
+                g.0 == w.0 && g.1.to_bits() == w.1.to_bits(),
+                "split {k}: {g:?} vs river's {w:?}"
+            );
+        }
+        let mut s = 12_345u64;
+        for row in 0..40 {
+            let x: Vec<f64> = c
+                .limits
+                .iter()
+                .map(|&(a, b)| {
+                    s = s
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1_442_695_040_888_963_407);
+                    a + (b - a) * (((s >> 11) as f64) * TWO_M53_TEST)
+                })
+                .collect();
+            let score = h.step(&x, &[], 1.0, 1.0).pred[0];
+            if row < 8 {
+                assert!(score.is_nan(), "row {row}: the first window withholds");
+            } else {
+                let want = RIVER_SCORES[row - 8];
+                assert_eq!(
+                    score.to_bits(),
+                    want.to_bits(),
+                    "row {row}: {score} vs river's {want}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn first_window_withholds_then_separates_anomalies_and_rebuilds_trees_on_restore() {
         let mut h = HalfSpaceTrees::new(cfg()).unwrap();
