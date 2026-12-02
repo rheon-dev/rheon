@@ -1023,12 +1023,12 @@
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   dependence(features=['x0'], half_life=50.0, targets=['y']):
-    derived.bin_warm_rows = 1280
+    derived.bin_warm_rows = 313
     model.bin_edges = null
     model.bin_rule = "quantile"
     model.bin_warm_rows = null
     model.bin_warm_span = null
-    model.bins = 16
+    model.bins = 5
     model.closed = "right"
     model.decay.Halflife = 50.0
     model.max_state_bytes = null
@@ -1039,7 +1039,7 @@
     model.rank_every_clock = null
     model.rank_every_rows = null
     model.target_bin_edges = null
-    model.target_bins = 16
+    model.target_bins = 5
     model.window_clock = null
     model.window_rows = null
     stream.breaks_half_life = 50.0
@@ -2053,9 +2053,11 @@
     stream.tails_half_life = 10.3933557491
   dependence(features=['x0'], measures=['mi', 'mi_mm', 'spearman', 'kendall', 'xi'], rank_every_rows=5, targets=['y'], window_rows=50), the lines that differ from dependence's:
     derived.bin_warm_rows = 50
+    model.bins = 3
     model.decay.Halflife = "inf"
     model.measures = ["mi", "mi_mm", "spearman", "kendall", "xi"]
     model.rank_every_rows = 5
+    model.target_bins = 3
     model.window_rows = 50
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
@@ -2066,10 +2068,13 @@
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   dependence(closed='both', features=['x0'], measures=['mi', 'spearman', 'xi'], rank_every=5.0, targets=['y'], window_size=30.0), the lines that differ from dependence's:
+    derived.bin_warm_rows = 1280
+    model.bins = 16
     model.closed = "both"
     model.decay.Halflife = "inf"
     model.measures = ["mi", "spearman", "xi"]
     model.rank_every_clock = 5.0
+    model.target_bins = 16
     model.window_clock = 30.0
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
