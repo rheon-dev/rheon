@@ -4265,3 +4265,29 @@ fn sequential_holds_its_level_at_ten_features() {
     let share = f64::from(flagged) / f64::from(cycles);
     assert!(share < 0.09, "{flagged} of {cycles}: {share}");
 }
+
+/// PLAN 584 M15-2. A bandwidth past a span's rows reads no verdict: stable
+/// spans at `ρ = 0.6` of 4, 8 and 10 rows at a bandwidth of 20 flagged (as
+/// many as every one at 10 rows) where the Bartlett estimate of a series
+/// that sums to 0 is near 0; now the flag is null. At a bandwidth the span
+/// holds, the same spans are tested.
+#[test]
+fn a_bandwidth_past_the_spans_rows_reads_no_verdict() {
+    for (t, bw, tested) in [(4usize, 20usize, false), (10, 20, false), (10, 10, true), (20, 20, true)] {
+        let mut n = Normals::new(77);
+        let mut m = CorrChange::new(CorrChangeCfg {
+            span_rows: 20,
+            bandwidth: Some(1),
+            alpha_adjust: "none".into(),
+            ..cfg(2, CorrChangeKind::Monitor)
+        })
+        .unwrap();
+        // The row form refuses a bandwidth past its rows; the statistic's own
+        // rule is read on the spans directly.
+        let rows: Vec<Vec<f64>> = (0..t).map(|_| n.pair(0.6).to_vec()).collect();
+        let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+        m.cfg.bandwidth = Some(bw);
+        let p = m.monitor_pair(&refs, 0, 1, &mut Vec::new());
+        assert_eq!(p.stat.is_finite(), tested, "{t} rows at bandwidth {bw}: {}", p.stat);
+    }
+}

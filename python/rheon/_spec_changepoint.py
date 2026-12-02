@@ -675,7 +675,12 @@ def corrchange(
         ``window_rows`` rows has no lag past ``window_rows - 1``, so a larger
         bandwidth adds no lag. It only flattens the weights toward 1, where
         the centered lags sum to 0, and the long-run variance falls toward 0
-        with them.
+        with them; so under ``window_size``, a span or history of fewer rows
+        than the bandwidth reads no verdict (a null flag). The critical value
+        is the one for a bandwidth small beside the span: at a large share of
+        it the test over-rejects (measured on stable 100-row spans at
+        ``rho = 0.6``, the 5% level: 0.023 at a bandwidth of 10, 0.15 at 50
+        and at 100), so keep it a small share of the rows.
     ``scalar``
         ``"monitor"`` and ``"sequential"``: in place of every pair, test the
         mean of ``u``, the equicorrelation of the standardized row

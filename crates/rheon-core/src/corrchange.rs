@@ -1692,8 +1692,9 @@ impl CorrChange {
             .cfg
             .bandwidth
             .unwrap_or_else(|| ((tf).ln().floor() as usize).max(1));
+        // A bandwidth past the span's rows: no verdict ([`Self::monitor_pair`]).
         let sd = Self::scalar_long_run_sd(&u, gamma);
-        if sd.is_nan() {
+        if sd.is_nan() || gamma > t {
             return (f64::NAN, 0);
         }
         let mut run = 0.0;
@@ -1786,7 +1787,14 @@ impl CorrChange {
             .cfg
             .bandwidth
             .unwrap_or_else(|| ((t as f64).ln().floor() as usize).max(1));
-        if !Self::influence_into(rows, a, b, true, buf) {
+        // A bandwidth past the span's rows has no long-run variance to
+        // read: the Bartlett weights over every lag are then all near 1, and
+        // a series that sums to 0 over the span has an estimate near
+        // `(Σξ)²/T = 0`, so the statistic grows without bound whatever the
+        // rows (a clock span of 4 rows at a bandwidth of 5 flagged 90% of
+        // stable spans, one of 10 at 20, every one). The fixed-`b` theory the
+        // estimate is read under covers `γ ≤ T`: past it, no verdict.
+        if gamma > t || !Self::influence_into(rows, a, b, true, buf) {
             return PairStat::NONE;
         }
         let (xi, d) = buf.split_at(t);
@@ -1826,7 +1834,11 @@ impl CorrChange {
             let u: Vec<f64> = history.iter().map(|r| r[0]).collect();
             let mean = u.iter().sum::<f64>() / m as f64;
             level.push(mean);
-            scale.push(Self::scalar_long_run_sd(&u, gamma));
+            scale.push(if gamma <= m {
+                Self::scalar_long_run_sd(&u, gamma)
+            } else {
+                f64::NAN
+            });
             let v: Vec<f64> = u.iter().map(|x| x - mean).collect();
             nu.push(Self::scale_dof(&v, gamma));
         } else {
@@ -1835,7 +1847,11 @@ impl CorrChange {
             for a in 0..d {
                 for b in (a + 1)..d {
                     level.push(Self::corr_of(history, m, a, b));
-                    let (sd, dof) = if Self::influence_into(history, a, b, false, &mut buf) {
+                    // A bandwidth past the history's rows has no long-run
+                    // variance to read ([`Self::monitor_pair`]): no scale.
+                    let (sd, dof) = if gamma <= m
+                        && Self::influence_into(history, a, b, false, &mut buf)
+                    {
                         let xi = &buf[..m];
                         (Self::bartlett_sd(xi, gamma), Self::scale_dof(xi, gamma))
                     } else {
