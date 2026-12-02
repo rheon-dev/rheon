@@ -238,6 +238,34 @@ fn the_total_cap_refuses_a_group_and_warns_at_half() {
     b.feed(&df, None).unwrap();
 }
 
+/// The caps are the caller's (review 584, P4b-15): a state saved under
+/// larger ones loads under smaller ones only where it fits them, refused in
+/// the caps' words, and a group's cap has the 64 MiB ceiling every group's
+/// has.
+#[test]
+fn a_loaded_state_is_held_to_the_caller_s_caps() {
+    let df = frame(30, 2);
+    let c = cfg(BarKind::Count, None, 100.0);
+    let mut b = Bars::new(c.clone(), df.schema()).unwrap();
+    b.feed(&df, None).unwrap();
+    let bytes = b.save_bytes().unwrap();
+    let groups = b.groups.len() as u64;
+    let one = b.group_bytes(1);
+    assert!(Bars::load_bytes(&bytes, c.clone(), df.schema()).is_ok());
+    let mut small = c.clone();
+    small.max_total_bytes = one * groups - 1;
+    let e = Bars::load_bytes(&bytes, small, df.schema()).err().unwrap();
+    assert!(e.contains("past max_total_bytes"), "{e}");
+    let mut tiny = c.clone();
+    tiny.max_state_bytes = 8;
+    let e = Bars::load_bytes(&bytes, tiny, df.schema()).err().unwrap();
+    assert!(e.contains("past max_state_bytes of 8"), "{e}");
+    let mut huge = c;
+    huge.max_state_bytes = rheon_core::STATE_BYTES_CEILING + 1;
+    let e = Bars::new(huge, df.schema()).err().unwrap();
+    assert!(e.contains("at most"), "{e}");
+}
+
 #[test]
 fn span_past_is_exact_on_each_clock() {
     use Instant::*;

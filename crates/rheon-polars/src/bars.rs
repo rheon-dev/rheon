@@ -668,6 +668,16 @@ impl Bars {
                  of bytes, or leave it out for the default."
             ));
         }
+        // A group's cap means what it means on a spec: at most 64 MiB (review
+        // 584, P4b-15).
+        if bars.cfg.max_state_bytes > rheon_core::STATE_BYTES_CEILING {
+            return Err(format!(
+                "{WHO}: max_state_bytes may be at most {} (64 MiB) a group, but it is {}. Lower \
+                 it: a group's state is held in memory beside every other group's.",
+                rheon_core::STATE_BYTES_CEILING,
+                bars.cfg.max_state_bytes
+            ));
+        }
         let worst = bars.group_bytes(0);
         if worst > bars.cfg.max_state_bytes {
             return Err(format!(
@@ -950,12 +960,33 @@ impl Bars {
         bars.clock_kind = file.clock_kind;
         bars.high_water = file.high_water;
         for (key, g) in file.groups {
-            bars.total_bytes += bars.group_bytes(key.as_str().map_or(0, str::len));
+            let bytes = bars.group_bytes(key.as_str().map_or(0, str::len));
+            // The caps are the caller's, not the state's: a state saved
+            // under larger ones loads under smaller ones only where it fits
+            // them, refused in the caps' words (review 584, P4b-15).
+            if bytes > bars.cfg.max_state_bytes {
+                return Err(format!(
+                    "{WHO}: group {key} of the state holds up to {bytes} bytes, past \
+                     max_state_bytes of {}. Load it with max_state_bytes of at least {bytes}.",
+                    bars.cfg.max_state_bytes
+                ));
+            }
+            bars.total_bytes += bytes;
             if bars.groups.insert(key.clone(), g).is_some() {
                 return Err(format!(
                     "{WHO}: the state is damaged: group {key} is held twice. {START_OVER}"
                 ));
             }
+        }
+        if bars.total_bytes > bars.cfg.max_total_bytes {
+            return Err(format!(
+                "{WHO}: the state's {} groups hold up to {} bytes, past max_total_bytes of {}. \
+                 Load it with max_total_bytes of at least {}.",
+                bars.groups.len(),
+                bars.total_bytes,
+                bars.cfg.max_total_bytes,
+                bars.total_bytes
+            ));
         }
         Ok(bars)
     }
