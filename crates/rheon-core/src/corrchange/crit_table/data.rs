@@ -9,6 +9,8 @@
 //! division by `D̂` cancels; the scale ratio's `d = x̃² − ỹ²` is the same
 //! form. So one table serves every pair and both CUSUMs.
 
+#![allow(clippy::approx_constant)]
+
 /// The levels each row is read at.
 pub(super) const ALPHAS: [f64; 11] = [0.2, 0.1, 0.05, 0.025, 0.01, 0.005, 0.0025, 0.001, 0.0005, 0.00025, 0.0001];
 

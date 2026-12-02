@@ -125,6 +125,8 @@ def emit_rust(path):
     w("//! division by `D̂` cancels; the scale ratio's `d = x̃² − ỹ²` is the same")
     w("//! form. So one table serves every pair and both CUSUMs.")
     w("")
+    w("#![allow(clippy::approx_constant)]")
+    w("")
     w("/// The levels each row is read at.")
     w(f"pub(super) const ALPHAS: [f64; {len(alphas)}] = [{', '.join(repr(a) for a in alphas)}];")
     w("")

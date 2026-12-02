@@ -139,6 +139,11 @@ use serde::{Deserialize, Serialize, Serializer};
 
 mod crit_table;
 
+/// `a > b`, false where either is NaN: a statistic past its critical value.
+fn above(a: f64, b: f64) -> bool {
+    a > b
+}
+
 use crate::since::Since;
 use crate::window_moments::WindowSums;
 use crate::{Decay, EwDiag, SplitMix64, Stamp};
@@ -1923,10 +1928,10 @@ impl CorrChange {
         crit: f64,
         held: &mut bool,
     ) -> Option<(f64, usize)> {
-        if !(p.stat > crit) {
+        if !above(p.stat, crit) {
             return None;
         }
-        if !(p.ratio > crit) {
+        if !above(p.ratio, crit) {
             return Some((p.stat, p.at));
         }
         let (q, at) = self.quadrant_pair(rows, a, b);
@@ -2036,7 +2041,7 @@ impl CorrChange {
             return true;
         }
         if self.cfg.scalar {
-            return !(self.scalar_stat_at(history).0 > crit);
+            return !above(self.scalar_stat_at(history).0, crit);
         }
         let mut buf = Vec::new();
         let mut held = false;
@@ -3000,7 +3005,7 @@ impl CorrChange {
                 self.cfg
                     .monitor_crit_at(rows.len(), gamma, self.cfg.alpha / (m - rank) as f64)
             };
-            if !(p.stat > crit_r) {
+            if !above(p.stat, crit_r) {
                 break;
             }
             let (a, b) = Self::pair_at(self.cfg.n_features, *idx);
