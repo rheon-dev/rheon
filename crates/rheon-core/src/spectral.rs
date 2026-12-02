@@ -1112,6 +1112,17 @@ fn merge(a: &mut Block, b: &Block, cfg: &SpectralCfg) {
 }
 
 impl OnlineModel for Spectral {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before any row is learned, its warm-up; after, a period the rows do not yet identify.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        let reason = if out.n_eff > 0.0 {
+            crate::Reason::NotIdentified
+        } else {
+            crate::Reason::WarmRows
+        };
+        out.withhold_nan(reason);
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],

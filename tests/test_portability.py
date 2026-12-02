@@ -23,23 +23,9 @@ from rheon import polars as rp
 
 TIER = "mixed"
 
-#: `withheld_reason`, an enum over the gates, the warm-up and the condition,
-#: on every model that writes a row (docs/WARMUP-AND-CONVERGENCE.md §3).
-REASON_DTYPE = pl.Enum(
-    [
-        "below_min_settled_frac",
-        "below_min_weight",
-        "above_max_error_inflation",
-        "below_warm_rows",
-        "ill_conditioned",
-        "unstable_rate",
-        "not_identified",
-        "scale_ratio_moved",
-        "not_separated",
-        "level_beyond_sample",
-        "feature_negative",
-    ]
-)
+#: `withheld_reason`, a categorical of the gates, the warm-up and the
+#: condition, on every model that writes a row.
+REASON_DTYPE = pl.Categorical()
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -475,7 +461,7 @@ class TestOutputSchemaStability:
         assert [f.name for f in out.schema["m"].fields] == rp.spec.output_fields(spec)
         idx = rp.spec.output_index(spec)
         names = {
-            REASON_DTYPE: "enum",
+            REASON_DTYPE: "cat",
             pl.Float64: "f64",
             pl.Int64: "i64",
             pl.List(pl.Float64): "list[f64]",
@@ -502,7 +488,7 @@ class TestOutputSchemaStability:
         assert [f.name for f in out.schema["m"].fields] == rp.spec.output_fields(spec)
         idx = rp.spec.output_index(spec)
         names = {
-            REASON_DTYPE: "enum",
+            REASON_DTYPE: "cat",
             pl.Float64: "f64",
             pl.Int64: "i64",
             pl.Boolean: "bool",
@@ -575,7 +561,7 @@ class TestOutputSchemaStability:
         idx = rp.spec.output_index(spec)
         classes = pl.Enum(["neg", "pos"])
         names = {
-            REASON_DTYPE: "enum",
+            REASON_DTYPE: "cat",
             classes: "enum",
             pl.Float64: "f64",
             pl.List(pl.Float64): "list[f64]",
@@ -606,7 +592,7 @@ class TestOutputSchemaStability:
         out = rp.ModelBank([*sides, spec]).fit_predict(_frame().drop("g"))
         assert [f.name for f in out.schema["m"].fields] == rp.spec.output_fields(spec)
         idx = rp.spec.output_index(spec)
-        names = {REASON_DTYPE: "enum", pl.Float64: "f64", pl.Int64: "i64"}
+        names = {REASON_DTYPE: "cat", pl.Float64: "f64", pl.Int64: "i64"}
         for f in out.schema["m"].fields:
             declared = idx.filter(pl.col("field") == f.name)["dtype"].item()
             assert names[f.dtype] == declared, (f, declared)

@@ -57,8 +57,9 @@ model that only the new build has is listed as an addition and passes.
   `dependence` and `ddsketch` under a window of clock units are gated by
   the bank on the weight they read, so such a null is `below_min_weight`,
   not `not_identified`; `ewm_moments`' terms withheld by their own
-  condition are `not_identified`; `ar`, `vector_ar` and `sarima` name every
-  null. Moves: `*.withheld_reason`, `*.weight_sum_<t>` under a window of
+  condition are `not_identified`; `ar`, `vector_ar`, `sarima`, `spectral`,
+  `dependence` and the Hoeffding trees name every null (`below_warm_rows`
+  before a row is learned, `not_identified` after). Moves: `*.withheld_reason`, `*.weight_sum_<t>` under a window of
   clock units.
 - **A row of weight 0 moves no formula target** (PLAN 584 CC1, X5-6): no
   window core is fed it, so its value is in no other row's target and it is
@@ -4050,6 +4051,11 @@ model that only the new build has is listed as an addition and passes.
   416 specs, against 1,296 of 74. Against 2.0.0 every field is identical.
 
 ### Performance
+
+- `withheld_reason` is a `Categorical`: 4 bytes a row of each reason field
+  where its `Enum` held 1 (polars' global categorical codes are `u32`), the
+  price of one dtype across releases (PLAN 584 P4a-6, X1-5); a named `u8`
+  categorical compares unequal to `pl.Categorical`.
 
 - `kalman`'s EKF takes 125 to 278 ns a row at 5 features, 391 to 553 at 20
   (arm64), the UKF 9% to 25% more, the linear filter 3% to 7% (PLAN 584 M1).

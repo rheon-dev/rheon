@@ -363,24 +363,11 @@ class TestAccumulateOnly:
         assert rp.spec.output_fields(bare) == ["weight_sum", "settled_frac", "withheld_reason"]
         bank = rp.ModelBank([bare, full])
         out = bank.fit_predict(df)
-        reasons = [
-            "below_min_settled_frac",
-            "below_min_weight",
-            "above_max_error_inflation",
-            "below_warm_rows",
-            "ill_conditioned",
-            "unstable_rate",
-            "not_identified",
-            "scale_ratio_moved",
-            "not_separated",
-            "level_beyond_sample",
-            "feature_negative",
-        ]
         assert out.schema["c"] == pl.Struct(
             {
                 "weight_sum": pl.Float64,
                 "settled_frac": pl.Float64,
-                "withheld_reason": pl.Enum(reasons),
+                "withheld_reason": pl.Categorical(),
             }
         )
         assert out["c"].struct.field("weight_sum").to_list()[-1] == df.height - 1

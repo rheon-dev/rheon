@@ -57,6 +57,10 @@ def _assert_frames_bit_equal(got: pl.DataFrame, want: pl.DataFrame, label: str =
     assert got.columns == want.columns, f"{label}: columns {got.columns} != {want.columns}"
     assert got.height == want.height, f"{label}: height {got.height} != {want.height}"
     for col in want.columns:
+        # The command line writes a `Categorical` to an IPC file as text, its
+        # one dictionary a column being for all its batches.
+        if want[col].dtype == pl.Categorical and got[col].dtype == pl.String:
+            want = want.with_columns(pl.col(col).cast(pl.String))
         assert got[col].dtype == want[col].dtype, (
             f"{label}.{col}: dtype {got[col].dtype} != {want[col].dtype}"
         )

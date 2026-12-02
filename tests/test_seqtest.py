@@ -813,7 +813,7 @@ class TestEdgeCases:
         idx = rp.spec.output_index(s)
         assert idx["field"].to_list() == rp.spec.output_fields(s)
         tail = ["weight_sum", "settled_frac", "withheld_reason"]
-        assert idx["dtype"].to_list() == ["f64", "f64", "i64", "i64"] * 2 + ["f64", "f64", "enum"]
+        assert idx["dtype"].to_list() == ["f64", "f64", "i64", "i64"] * 2 + ["f64", "f64", "cat"]
         assert idx["kind"].to_list() == ["log_e_pos", "log_e_neg", "n_pos", "n_neg"] * 2 + tail
         assert idx["target"].to_list() == ["d0"] * 4 + ["d1"] * 4 + [None] * 3
         assert idx["half_life"].null_count() == idx.height  # nothing decays
@@ -834,7 +834,7 @@ class TestEdgeCases:
             "i64",
             "f64",
             "f64",
-            "enum",
+            "cat",
         ]
         out = rp.ModelBank([s]).fit_predict(frame(n=5, m=2))
         assert out.schema["m"] == pl.Struct(
@@ -849,21 +849,7 @@ class TestEdgeCases:
                 "n_neg_d1": pl.Int64,
                 "weight_sum": pl.Float64,
                 "settled_frac": pl.Float64,
-                "withheld_reason": pl.Enum(
-                    [
-                        "below_min_settled_frac",
-                        "below_min_weight",
-                        "above_max_error_inflation",
-                        "below_warm_rows",
-                        "ill_conditioned",
-                        "unstable_rate",
-                        "not_identified",
-                        "scale_ratio_moved",
-                        "not_separated",
-                        "level_beyond_sample",
-                        "feature_negative",
-                    ]
-                ),
+                "withheld_reason": pl.Categorical(),
             }
         )
         unnest = rp.ModelBank([s]).fit_predict(frame(n=5, m=2)).rheon.unnest([s])

@@ -354,11 +354,18 @@ def test_a_weight_zero_row_moves_no_formula_targets_extremum(clock: str | None) 
     t = np.cumsum(rng.uniform(0.5, 1.5, n))
     df = pl.DataFrame({"t": t, "x0": x0, "y": y, "w": w})
     big = df.with_columns(y=pl.when(pl.int_range(n) == 100).then(1e6).otherwise(pl.col("y")))
-    target = rp.ops.rolling_max("y", window_size=5.0).alias("hi")
+    target = rp.ops.rolling_max("y", window_size=5.0, reverse=True).alias("hi")
 
     def preds(frame: pl.DataFrame) -> list[Any]:
+        timed: dict[str, Any] = {"clock": clock, "gap_cap": 100.0} if clock else {}
         spec = rp.spec.ewridge(
-            "m", targets=[target], features=["x0"], half_life=50.0, weight="w", clock=clock
+            "m",
+            targets=[target],
+            features=["x0"],
+            half_life=50.0,
+            weight="w",
+            embargo=5.0,
+            **timed,
         )
         return rp.ModelBank([spec]).fit_predict(frame)["m"].struct.field("pred_hi").to_list()
 

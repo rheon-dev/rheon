@@ -335,15 +335,9 @@ def test_t_names_match_the_realized_struct():
         spec = _t_spec(targets=["y", "z"], **kw)
         out = rp.ModelBank([spec]).fit_predict(df)
         assert [f.name for f in out.schema["m"].fields] == rp.spec.output_fields(spec)
-    reasons = out.schema["m"].to_schema()["withheld_reason_y"]
-    assert list(reasons.categories) == [
-        "no_weight",
-        "min_weight",
-        "degenerate_variance",
-        "not_converged",
-        "shape_unidentified",
-        "infinite",
-    ]
+    # A `Categorical`, as every reason column is: one dtype whatever names
+    # a family's list holds.
+    assert out.schema["m"].to_schema()["withheld_reason_y"] == pl.Categorical
 
 
 # Hansen's skewed t: what the bank owes it, as the t's tests above hold the
@@ -458,12 +452,6 @@ def test_skewt_names_match_the_realized_struct():
         names = [f.name for f in out.schema["m"].fields]
         assert names == rp.spec.output_fields(spec)
         assert names[:4] == ["loc_y", "scale_y", "df_y", "lambda_y"]
-    reasons = out.schema["m"].to_schema()["withheld_reason_y"]
-    assert list(reasons.categories) == [
-        "no_weight",
-        "min_weight",
-        "degenerate_variance",
-        "not_converged",
-        "shape_unidentified",
-        "infinite",
-    ]
+    # A `Categorical`, as every reason column is: one dtype whatever names
+    # a family's list holds.
+    assert out.schema["m"].to_schema()["withheld_reason_y"] == pl.Categorical

@@ -32,9 +32,10 @@ _META = {
     "learned_clock",
 }
 
-#: Kinds whose values are null between the rows a span or a block closes on,
-#: by design, not withheld: a block estimator, a scan over a span.
-_SPARSE: set[str] = set()
+#: Kinds whose values are null between the rows a span closes on, by
+#: design, not withheld: ``corrchange``'s scan of disjoint windows reports
+#: where one closes.
+_SPARSE = {"corrchange"}
 
 
 def _frame(name: str) -> pl.DataFrame:
@@ -57,20 +58,23 @@ def _spec(name: str, **more: object):
 
 
 def _forms(name: str) -> list[tuple[str, object]]:
-    """The kind on the row clock with a weight column, and with a clock
-    column and a window of clock units where it takes one."""
+    """The kind on the row clock with a weight column (without one where it
+    takes none), and with a clock column and a window of clock units where
+    it takes one."""
     out: list[tuple[str, object]] = []
-    for label, more in (
-        ("row clock", {"weight": "w"}),
+    for label, choices in (
+        ("row clock", [{"weight": "w"}, {}]),
         (
             "clock window",
-            {"weight": "w", "clock": "t", "gap_cap": 1e9, "window_size": 6.0, "half_life": None},
+            [{"weight": "w", "clock": "t", "gap_cap": 1e9, "window_size": 6.0, "half_life": None}],
         ),
     ):
-        try:
-            out.append((label, _spec(name, **more)))
-        except (TypeError, ValueError):
-            continue
+        for more in choices:
+            try:
+                out.append((label, _spec(name, **more)))
+                break
+            except (TypeError, ValueError):
+                continue
     return out
 
 
@@ -81,7 +85,10 @@ def test_every_null_row_names_its_reason(name):
     for label, spec in forms:
         out = rp.ModelBank([spec]).fit_predict(_frame(name))["m"].struct.unnest()
         values = [c for c in out.columns if c not in _META and not c.startswith("weight_sum_")]
-        assert values, name
+        if not values:
+            # Its minimal spec writes no value (`marginal`, `rcov`): nothing
+            # it holds back.
+            continue
         all_null = pl.all_horizontal(pl.col(c).is_null() for c in values)
         bad = out.with_row_index("row").filter(all_null & pl.col("withheld_reason").is_null())
         assert bad.height == 0, (

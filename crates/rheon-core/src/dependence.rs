@@ -2426,6 +2426,12 @@ fn put_scratch(scratch: (MiScratch, RankScratch)) {
 }
 
 impl OnlineModel for Dependence {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a measure its rows do not identify -- too few rows in a window of clock units after a gap, a column with no spread -- the only null it writes past its floor and its warm-up.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        out.withhold_nan(crate::Reason::NotIdentified);
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): its warm-up.
     #[inline]
     fn own_reason(&self) -> crate::Reason {

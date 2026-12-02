@@ -1365,33 +1365,11 @@ def enum_values_section(cli: Path | None) -> list[str]:
         .struct.field("withheld_reason")
         .dtype
     )
-    assert isinstance(reasons, pl.Enum)
-    out.append("  withheld_reason, in precedence order: " + ", ".join(reasons.categories.to_list()))
-    # `target_not_positive` is in the Enum of the one form that can name it, a
-    # `holt` with a multiplicative season; every other spec's Enum is the
-    # one above (task 488).
-    mul = (
-        rp.ModelBank(
-            [
-                rp.spec.holt(
-                    "m",
-                    targets=["y"],
-                    half_life=10.0,
-                    seasonal="mul",
-                    seasonal_periods=2,
-                    seasonal_half_life=10.0,
-                    start="heuristic",
-                )
-            ]
-        )
-        .fit_predict(pl.DataFrame({"y": [1.0, 2.0]}))["m"]
-        .struct.field("withheld_reason")
-        .dtype
-    )
-    assert isinstance(mul, pl.Enum)
-    out.append(
-        "  withheld_reason of a multiplicative holt season: " + ", ".join(mul.categories.to_list())
-    )
+    # One `Categorical` for every spec, whatever reasons it can name: the
+    # names and their codes are pinned in the Rust list
+    # (`stream/reasons.rs`, `WITHHELD_REASONS`).
+    assert reasons == pl.Categorical
+    out.append("  withheld_reason: Categorical")
     if cli is not None:
         # `output_layout` too (task 278): its key and flag were listed, but not
         # the words they take.

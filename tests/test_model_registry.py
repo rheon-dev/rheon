@@ -708,7 +708,7 @@ def test_output_index_names_every_dtype_it_declares():
         emit_clocks=True,
     )
     seen |= set(rp.spec.output_index(clocks)["dtype"].to_list())
-    documented = {"f64", "bool", "list[f64]", "enum", "i64", "clock"}
+    documented = {"f64", "bool", "list[f64]", "enum", "cat", "i64", "clock"}
     assert seen == documented, seen ^ documented
     doc = rp.spec.output_index.__doc__ or ""
     assert all(f"``{d}``" in doc for d in documented)
@@ -862,7 +862,13 @@ def test_every_models_realized_dtypes_are_the_ones_output_index_declares():
             zip(*(rp.spec.output_index(spec)[c].to_list() for c in ("field", "dtype")), strict=True)
         )
         for field in out.dtype.fields:
-            realized = "enum" if isinstance(field.dtype, pl.Enum) else names.get(field.dtype)
+            realized = (
+                "enum"
+                if isinstance(field.dtype, pl.Enum)
+                else "cat"
+                if field.dtype == pl.Categorical
+                else names.get(field.dtype)
+            )
             if realized != declared[field.name]:
                 mismatched[f"{name}.{field.name}"] = (declared[field.name], str(field.dtype))
     assert not mismatched, mismatched
