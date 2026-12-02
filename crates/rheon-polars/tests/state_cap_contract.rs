@@ -441,3 +441,53 @@ fn rows_held_for_their_labels_are_held_to_the_spec_s_cap() {
         .collect();
     assert_eq!(held.len(), 1, "{said:#?}");
 }
+
+/// `window_budget` and `refit_budget` are settings of the run, not of the
+/// fit (review 584, CC-A2), as `max_state_bytes` is: a state saved under one
+/// loads under another and goes on as a bank built with it does, and a ring
+/// past the caller's refusing budget is refused at the load in the budget's
+/// words, not as damage.
+#[test]
+fn the_window_and_refit_budgets_are_settings_of_the_run() {
+    let windowed = |mib: f64| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "w", "model": {{"type": "ewridge", "ridge": 1e-6, "window_size": 400.0,
+                "window_budget": {{"refuse": {mib}}}}}, "targets": ["y"], "features": ["x"],
+                "half_life": 50.0, "min_weight": 2.0}}"#
+        ))
+        .unwrap()
+    };
+    let frame = |from: usize, n: usize| {
+        let x: Vec<f64> = (from..from + n).map(|i| (i as f64 * 0.37).sin()).collect();
+        let y: Vec<f64> = x.iter().map(|v| 2.0 * v).collect();
+        df!("x" => x, "y" => y).unwrap()
+    };
+    let mut bank = Bank::new(vec![windowed(1.0)]).unwrap();
+    bank.fit_predict(&frame(0, 200)).unwrap();
+    let saved = bank.save_bytes().unwrap();
+    let mut resumed = Bank::load_bytes(&saved, Some(&[windowed(2.0)])).unwrap();
+    let got = resumed.fit_predict(&frame(200, 100)).unwrap();
+    let want = bank.fit_predict(&frame(200, 100)).unwrap();
+    assert_eq!(got, want);
+    let e = Bank::load_bytes(&saved, Some(&[windowed(1e-4)]))
+        .err()
+        .unwrap();
+    assert!(e.contains("above the window_budget of 0.0001 MiB"), "{e}");
+    assert!(!e.contains("damaged"), "{e}");
+    let huber = |mib: f64| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "h", "model": {{"type": "huber", "huber_refit_rows": 50,
+                "refit_budget": {mib}}}, "targets": ["y"], "features": ["x"],
+                "half_life": 50.0, "min_weight": 2.0}}"#
+        ))
+        .unwrap()
+    };
+    let mut bank = Bank::new(vec![huber(64.0)]).unwrap();
+    bank.fit_predict(&frame(0, 20)).unwrap();
+    let saved = bank.save_bytes().unwrap();
+    let mut resumed = Bank::load_bytes(&saved, Some(&[huber(128.0)])).unwrap();
+    assert_eq!(
+        resumed.fit_predict(&frame(20, 60)).unwrap(),
+        bank.fit_predict(&frame(20, 60)).unwrap()
+    );
+}

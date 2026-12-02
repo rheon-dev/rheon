@@ -5086,8 +5086,10 @@ impl Bank {
             // valid state under a larger, so a bank stopped at its cap loads
             // under a larger one and goes on. Each stream holds its restored
             // state to the caller's cap as it is made, in the cap's words.
+            // So are `window_budget` and `refit_budget` (review 584, CC-A2).
             let unsharded = |mut s: Spec| {
                 s.max_state_bytes = None;
+                s.model.clear_run_budgets();
                 if let Some(cap) = s.model.model_max_state_bytes_mut() {
                     *cap = None;
                 }

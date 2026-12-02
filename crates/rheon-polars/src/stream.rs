@@ -1857,6 +1857,22 @@ impl Stream {
         for (_, m) in stream.models.iter_mut() {
             m.set_window_budget(budget);
             m.set_gram_threads(spec.model.gram_threads());
+            // A budget is a setting of the run (review 584, CC-A2): a ring
+            // saved under a larger one and past the caller's refusing one
+            // is refused here, in the budget's words, never as damage.
+            if let Some((bytes, _)) = m.window_over_budget() {
+                let mib = budget.map_or(0.0, |b| b.mib());
+                let held = crate::figures::three_figures(
+                    bytes as f64 / (1024.0 * 1024.0),
+                    crate::figures::Round::Up,
+                );
+                return Err(format!(
+                    "the snapshots its hard window keeps hold {held} MiB, above the window_budget \
+                     of {mib} MiB it is loaded under. Load it with window_budget = {{\"refuse\": \
+                     MiB}} of at least {held} MiB: a budget is a setting of the run, not of the \
+                     fit."
+                ));
+            }
         }
         // And so is the cap on the state the data sizes (review 584, P5-1).
         hold_models_to_cap(spec, &mut stream.models)?;

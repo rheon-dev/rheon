@@ -321,6 +321,41 @@ impl ModelKind {
             .is_some_and(|(window, _)| window.is_some())
     }
 
+    /// Clear the budgets that are settings of the run, not of the fit --
+    /// `window_budget`, the bytes a window's ring may hold, and
+    /// `refit_budget`, the bytes a spec's groups' refits may reserve -- for
+    /// the comparison a load makes (review 584, CC-A2): a ring that fits
+    /// under one budget is a valid ring under a larger one, as a state is
+    /// under a larger `max_state_bytes`, so a bank stopped at its budget
+    /// loads under a larger one and goes on. The ring is held to the
+    /// caller's budget as it is restored; the refits already reserved stay,
+    /// and the caller's budget admits the new groups'.
+    pub fn clear_run_budgets(&mut self) {
+        match self {
+            ModelKind::EwRidge { window_budget, .. }
+            | ModelKind::Lasso { window_budget, .. }
+            | ModelKind::EwCov { window_budget, .. }
+            | ModelKind::EwClass { window_budget, .. }
+            | ModelKind::Ar { window_budget, .. }
+            | ModelKind::Spectral(SpectralSpec { window_budget, .. })
+            | ModelKind::VectorAr(VectorArSpec { window_budget, .. }) => *window_budget = None,
+            ModelKind::Marginal {
+                window_budget,
+                refit_budget,
+                ..
+            } => {
+                *window_budget = None;
+                *refit_budget = None;
+            }
+            ModelKind::Huber { refit_budget, .. }
+            | ModelKind::Quantile { refit_budget, .. }
+            | ModelKind::Sgd { refit_budget, .. }
+            | ModelKind::Glm { refit_budget, .. }
+            | ModelKind::Expectile { refit_budget, .. } => *refit_budget = None,
+            _ => {}
+        }
+    }
+
     /// A windowed kind's `window_size` and `window_budget`; `None` for a kind with
     /// no window to bound.
     pub fn window_parts(&self) -> Option<(Option<f64>, Option<WindowBudgetSpec>)> {
