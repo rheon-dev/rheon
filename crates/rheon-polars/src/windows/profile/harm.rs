@@ -342,7 +342,17 @@ struct Scratch {
 }
 
 thread_local! {
-    static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::new(Scratch::default());
+    static SCRATCH: std::cell::Cell<Option<Box<Scratch>>> = const { std::cell::Cell::new(None) };
+}
+
+/// `f` on this thread's [`Scratch`], lent out for the call and put back
+/// after it (`rheon_core::scratch` says why a thread's buffer is lent, not
+/// borrowed); a call that finds it out, such as a nested one, gets a fresh one.
+fn with_scratch<T>(f: impl FnOnce(&mut Scratch) -> T) -> T {
+    let mut sc = SCRATCH.take().unwrap_or_default();
+    let out = f(&mut sc);
+    SCRATCH.set(Some(sc));
+    out
 }
 
 impl Scratch {
@@ -828,7 +838,7 @@ impl Harm {
         w: f64,
     ) {
         let (at, tau, phi) = row;
-        SCRATCH.with_borrow_mut(|sc| {
+        with_scratch(|sc| {
             self.back.row_basis(phi, &mut sc.y);
             self.back.decay_to(k, tau);
             self.back.add(&sc.y, x, w);
@@ -843,7 +853,7 @@ impl Harm {
     /// time, not decayed to the row read, where a phase whose rows are all
     /// more than 1,074 half-lives old would read nothing.
     pub(super) fn read(&self, def: &ProfileDef, k: &KernelDef, phi: f64) -> f64 {
-        SCRATCH.with_borrow_mut(|sc| {
+        with_scratch(|sc| {
             let mut z = std::mem::take(&mut sc.z);
             basis(def.harmonics, phi, &mut z);
             // A stack with no rows adds nothing, and the other is read at
