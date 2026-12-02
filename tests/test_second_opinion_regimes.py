@@ -40,8 +40,8 @@ import numpy as np
 import polars as pl
 import pytest
 from hmmlearn.hmm import GaussianHMM
-from scipy.special import logsumexp, zeta
-from scipy.stats import kstwobign, multivariate_normal, norm
+from scipy.special import logsumexp
+from scipy.stats import multivariate_normal, norm
 from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
