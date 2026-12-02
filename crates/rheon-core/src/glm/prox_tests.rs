@@ -217,7 +217,8 @@ pub(super) fn full(g: &[f64], k: usize, pen: &[f64]) -> Vec<f64> {
 /// quadratic. Its stationary condition, `(1 − ρ)(p − 1)(G + P)(β₁ − β₀) +
 /// (w (y − μ₁) + n (μ₀ − μ₁)) x̃ = 0` (`μ₁` the mean at the new `η`; `w (μ
 /// − y)/(p − 1)` is the half deviance's slope in `η` under the canonical
-/// link; `ρ = 0` where `η₀` gives no mean), is solved for `β₁ − β₀` by the
+/// link; `ρ = 0` where `η₀` gives no mean, or where the row's share of the
+/// pooled weight, `w/(w + n)`, is past `ADAPTIVE_H_CUT`), is solved for `β₁ − β₀` by the
 /// oracle's LU, which shares no arithmetic with the model's Cholesky, and
 /// the model's move is held to it at `1e-9` relative; and `G`
 /// takes the row at the smaller of the family's own Fisher weights at the
@@ -278,7 +279,11 @@ fn the_exact_step_is_the_minimum_of_the_rows_penalized_deviance() {
                 Some((_, mu0)) if eta0 > 0.0 => {
                     let rho = (q - ga) / q;
                     let n = rho / (q * fam.working(eta0, y).unwrap().w);
-                    (rho, n * (mu0 - mu1))
+                    if w <= ADAPTIVE_H_CUT * (w + n) {
+                        (rho, n * (mu0 - mu1))
+                    } else {
+                        (0.0, 0.0)
+                    }
                 }
                 _ => (0.0, 0.0),
             };
@@ -286,24 +291,35 @@ fn the_exact_step_is_the_minimum_of_the_rows_penalized_deviance() {
             let rhs: Vec<f64> = xt.iter().map(|t| -s * t).collect();
             let want = oracle::solve(&gp, &rhs);
             // The two pulls nearly cancel at the root where the rows' share
-            // is near 1, so the root's own rounding is read at their size.
+            // is near 1, so the root's own rounding is read at their size,
+            // and so is `n`'s, which is `q`'s: a solve's, `κ ε` relative
+            // (`κ` 9e4 and the pulls 1e5 times their sum at `p = 3`'s row
+            // 370, a target 1,000 times its mean).
             let terms = ((w * (y - mu1)).abs() + pooled.abs()) / ((1.0 - rho) * p1);
+            let solve_rel = (4.0 * f64::EPSILON * oracle::condition(&gp)).max(1e-12);
             for (j, wj) in want.iter().enumerate() {
                 let got = b1[j] - b0[j];
                 assert!(
                     (got - wj).abs()
-                        <= 1e-9 * (wj.abs() + b0[j].abs() + 1e-3) + 1e-12 * terms * a[j].abs(),
+                        <= 1e-9 * (wj.abs() + b0[j].abs() + 1e-3) + solve_rel * terms * a[j].abs(),
                     "{family:?} p {p} row {i}: coefficient {j} moved {got:e}, the condition says {wj:e}"
                 );
             }
             let at_eta0 = fam.working(eta0, y).map_or(f64::INFINITY, |wk| wk.w);
             let wmin = at_eta0.min(fam.working(eta1, y).unwrap().w);
+            // `η₁` is read back from the coefficients, which the model's
+            // `u` is not: where its terms cancel (`η₁ = 4.6e-7` from terms
+            // of 1e-2) its rounding, `ε Σ|β x̃|/η₁`, enters `W ∝ η^(−p/(p −
+            // 1))` three times over at `p = 3`.
+            let cancel: f64 =
+                b1.iter().zip(&xt).map(|(b, t)| (b * t).abs()).sum::<f64>() / eta1.abs();
+            let tol = 1e-12 + 8.0 * f64::EPSILON * cancel;
             for i2 in 0..3 {
                 for m2 in 0..=i2 {
                     let want = g0[at(i2, m2)] + w * wmin * xt[i2] * xt[m2];
                     let got = m.gram[0][at(i2, m2)];
                     assert!(
-                        (got - want).abs() <= 1e-12 * want.abs().max(g0[at(i2, m2)].abs()),
+                        (got - want).abs() <= tol * want.abs().max(g0[at(i2, m2)].abs()),
                         "{family:?} p {p} row {i}: G {got:e} vs {want:e}"
                     );
                 }

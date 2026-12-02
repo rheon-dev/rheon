@@ -39,9 +39,16 @@ model that only the new build has is listed as an addition and passes.
   edge for good on 5 of 20 seeds (predictions 51 to 891 times the
   targets). The rows' share of the pull is now `n = ρ/(q W(η))` rows at the
   fit's mean under the family's deviance (the pooled mean `(w y + n μ₀)/(w
-  + n)` where no penalty holds), the penalty's share the quadratic; the
-  canonical grid records each stream's predictions against the batch fit's
-  (`_prediction_drift`). Moves: `glm.*` (inverse and power links).
+  + n)` where no penalty holds), the penalty's share the quadratic, where
+  the row's leverage in that pooled mean, `w/(w + n)`, is at most 1/16; past
+  it the fit does not know the row's mean (a rare category's row, `n` 0.001)
+  and the step stays the quadratic's. An adaptive check under these links
+  commits only while no row owns its fit: the most influential row's
+  one-step deletion moves no row's `ln μ` by more than 1/4 (a far first
+  target's lag behind the batch fit, 14.4 at worst over 20 seeds, now
+  0.21). The canonical grid records each stream's predictions against the
+  batch fit's (`_prediction_drift`), and a far first target past a cap of
+  512 rows. Moves: `glm.*` (inverse and power links).
 - **`gmm`'s components entered at a start's fit keep no Kish size**, as
   moments given at a weight do elsewhere (review 584); `ewm_moments`' lagged
   term's standard error is withheld as `no_lagged_pair`, as the term is.
