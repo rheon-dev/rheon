@@ -35,7 +35,7 @@ import math
 import numbers
 import re
 from datetime import timedelta
-from typing import Any
+from typing import Any, NoReturn
 
 import polars as pl
 
@@ -298,11 +298,11 @@ _OTHER_ROWS = (
 )
 
 
-def _method_refusal(who: str, method: str) -> FormulaError:
-    """The refusal of a method, with the reason that is its own."""
+def _refuse_method(who: str, method: str) -> NoReturn:
+    """Refuse a method, with the reason that is its own."""
     rows = any(method == m or (m.endswith("_") and method.startswith(m)) for m in _OTHER_ROWS)
     rows = rows or method.startswith("rolling")
-    return _refuse(who, f"the method {method}", other_rows=rows)
+    raise _refuse(who, f"the method {method}", other_rows=rows)
 
 
 #: What a refused cast is told: the types a formula casts to.
@@ -335,11 +335,11 @@ _REFUSED_KINDS = {
 }
 
 
-def _kind_refusal(who: str, kind: str) -> FormulaError:
-    """The refusal of a node of :data:`_REFUSED_KINDS`: a selector expands
-    to columns, every other one reads other rows."""
+def _refuse_kind(who: str, kind: str) -> NoReturn:
+    """Refuse a node of :data:`_REFUSED_KINDS`: a selector expands to
+    columns, every other one reads other rows."""
     rows = kind not in ("Selector", "Wildcard")
-    return _refuse(who, _REFUSED_KINDS[kind], other_rows=rows)
+    raise _refuse(who, _REFUSED_KINDS[kind], other_rows=rows)
 
 
 #: Function families Polars serializes under one name, the method in the
@@ -375,7 +375,11 @@ def _literal(v: Any, who: str) -> tuple[Any, str | None]:
             ((dtype, value),) = inner.items()
             if dtype == "Null":
                 return None, None
-            if dtype not in _DTYPES and dtype not in ("Int", "Float", "Str", "Bool"):
+            if (
+                kind == "Scalar"
+                and dtype.startswith(("Int", "UInt", "Float", "Decimal"))
+                and dtype not in _DTYPES
+            ):
                 # A typed literal of a dtype no cast reads (Int128, UInt128,
                 # Float16, a decimal) would lose its type, and with it
                 # Polars' arithmetic, if carried bare.
@@ -428,7 +432,7 @@ def _literal(v: Any, who: str) -> tuple[Any, str | None]:
 
 def _walk(node: Any, who: str, unknown: bool = False) -> Any:
     if isinstance(node, str) and node in _REFUSED_KINDS:
-        raise _kind_refusal(who, node)
+        _refuse_kind(who, node)
     if not isinstance(node, dict) or len(node) != 1:
         raise _refuse(who, "a part of the expression it does not recognize")
     ((kind, body),) = node.items()
@@ -519,14 +523,14 @@ def _walk(node: Any, who: str, unknown: bool = False) -> Any:
         args = [_walk(a, who, unknown) for a in inputs]
         if isinstance(fn, str):
             if fn in _REFUSED_KINDS:
-                raise _kind_refusal(who, fn)
+                _refuse_kind(who, fn)
             if fn in _UNARY and len(args) == 1:
                 return [_UNARY[fn], args[0]]
             if fn == "Log" and len(args) == 2:
                 return ["log", args[0], args[1]]
             if fn == "FillNull" and len(args) == 2:
                 return ["fill_null", args[0], args[1]]
-            raise _method_refusal(who, _method(fn))
+            _refuse_method(who, _method(fn))
         if isinstance(fn, dict) and len(fn) == 1:
             ((name, detail),) = fn.items()
             if name == "Pow" and detail == "Generic" and len(args) == 2:
@@ -546,18 +550,18 @@ def _walk(node: Any, who: str, unknown: bool = False) -> Any:
                 return ["clip", args[0], lo, hi]
             for part in (name, detail):
                 if isinstance(part, str) and part in _REFUSED_KINDS:
-                    raise _kind_refusal(who, part)
+                    _refuse_kind(who, part)
             shown = name
             if name in _FAMILIES and isinstance(detail, str):
                 shown = detail
             elif name in _FAMILIES and isinstance(detail, dict) and detail:
                 shown = str(next(iter(detail)))
-            raise _method_refusal(who, _method(shown))
+            _refuse_method(who, _method(shown))
         if isinstance(fn, dict) and fn:
-            raise _method_refusal(who, _method(str(next(iter(fn)))))
+            _refuse_method(who, _method(str(next(iter(fn)))))
         raise _refuse(who, "a function it does not recognize")
     if kind in _REFUSED_KINDS:
-        raise _kind_refusal(who, kind)
+        _refuse_kind(who, kind)
     raise _refuse(who, "a part of the expression it does not recognize")
 
 

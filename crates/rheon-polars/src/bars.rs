@@ -639,7 +639,8 @@ impl Bars {
                 }
                 (None, _) => {
                     return Err(format!(
-                        "{WHO}: aggregate {:?} names no column to aggregate.",
+                        "{WHO}: aggregate {:?} names no column to aggregate. Give it a column \
+                         of the input, such as pl.col(\"price\").last().",
                         a.name
                     ));
                 }
@@ -860,8 +861,12 @@ impl Bars {
             ));
         }
         if a.call != b.call {
+            // The step-back policy is no part of the comparison (below).
             for k in a.call.keys().chain(b.call.keys()) {
-                if a.call.get(k) != b.call.get(k) && !differs.iter().any(|d| d.starts_with(k)) {
+                if k != "on_step_back"
+                    && a.call.get(k) != b.call.get(k)
+                    && !differs.iter().any(|d| d.starts_with(k))
+                {
                     differs.push(format!(
                         "{k} ({}, here {})",
                         a.call.get(k).map_or("not given", String::as_str),

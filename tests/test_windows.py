@@ -686,6 +686,9 @@ def test_the_tree_round_trips_every_node_kind() -> None:
 
 def test_what_is_not_element_wise_is_refused_by_name() -> None:
     df = ticks(50, 1)
+    # `~` and `is_nan` read the row alone, and are read (P2-8).
+    ok = (~(rp.ops.ewm_mean("x", half_life=2.0) > 0)) & ~pl.col("x").is_nan()
+    assert rp.stream.with_windows(df, y=ok, **CLOCK).height == df.height
     for expr, says in [
         (rp.ops.ewm_mean("x", half_life=2.0).shift(1), "holds the method shift,"),
         (rp.ops.ewm_mean("x", half_life=2.0).cum_sum(), "holds the method cum_sum,"),
@@ -696,7 +699,7 @@ def test_what_is_not_element_wise_is_refused_by_name() -> None:
         (rp.ops.ewm_mean("x", half_life=2.0).over("g"), "holds the method over,"),
         # `Date` is read since review 2026-10-05 (YB1), a date literal's dtype.
         (rp.ops.ewm_mean("x", half_life=2.0).cast(pl.Datetime("us")), 'a cast to "Datetime" \\('),
-        (~(rp.ops.ewm_mean("x", half_life=2.0) > 0), "holds the operator ~,"),
+        (rp.ops.ewm_mean("x", half_life=2.0).log1p(), "holds the method log1p,"),
     ]:
         with pytest.raises(FormulaError, match=says):
             rp.stream.with_windows(df, y=expr, **CLOCK)
@@ -733,7 +736,9 @@ def test_the_refusal_lists_exactly_what_a_formula_reads() -> None:
     every = (
         pl.when((w > 0) & (w >= 1) | (w < 2) & (w <= 3) | (w == 4) | (w != 5) | w.is_null())
         .then(-(((w + 1) - (x * 2) / pl.lit(3.0)) ** 2))
-        .otherwise(w.log(2).exp().abs().sqrt().clip(0.0, 1.0).fill_null(x.is_not_null()))
+        .otherwise(
+            w.log(2).exp().abs().sqrt().clip(0.0, 1.0).fill_null(x.is_not_null() & ~w.is_nan())
+        )
         .cast(pl.Float32)
         .alias("y")
     )

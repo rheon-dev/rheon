@@ -1702,7 +1702,13 @@ def _parse_constraints(
         raise WrongTypeError(msg)
     table = _spec._constraints_table(pair)
     _native.validate_constraints(table["matrix"], table["rhs"], k_slopes, who)
-    return np.asarray(table["matrix"], dtype=float), np.asarray(table["rhs"], dtype=float)
+    r_mat = np.asarray(table["matrix"], dtype=float)
+    rhs = np.asarray(table["rhs"], dtype=float)
+    # A row and its right-hand side scaled together are one constraint, so
+    # each is taken by its largest entry: a row at 1e200 or 1e-200, which
+    # the check accepts, would overflow or underflow the solve's products.
+    scale = np.max(np.abs(r_mat), axis=1)
+    return r_mat / scale[:, None], rhs / scale
 
 
 def _ridge_solves_constrained(

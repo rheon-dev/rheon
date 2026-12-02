@@ -800,6 +800,7 @@ def test_a_load_names_an_edited_aggregate() -> None:
             **kw,
         )
         same = {"open": pl.col("bid").first(), "v": (pl.col("bid") * pl.col("s")).sum()}
+        df = df.with_columns(t=pl.col("t") + 5)
         run(df, load_state=path, **same, **kw)
         for edit in (
             {"open": pl.col("ask").first()},
@@ -842,7 +843,7 @@ def test_every_group_type_writes_its_keys_back_and_final_orders_them(
     df = pl.DataFrame({"t": range(4), "g": pl.Series(keys, dtype=dtype)})
     out = run(df, kind="count", threshold=100, group="g", final=True)
     assert out["g"].dtype == df["g"].dtype
-    assert sorted(out["g"].to_list(), key=str) == sorted(df["g"].to_list(), key=str)
+    assert sorted(out["g"].to_list(), key=str) == sorted(df["g"].unique().to_list(), key=str)
     if dtype.is_integer():
         assert out["g"].to_list() == sorted(keys)  # type: ignore[type-var]
     dates = pl.DataFrame({"t": range(3), "d": pl.Series([3, 1, 2]).cast(pl.Date)})

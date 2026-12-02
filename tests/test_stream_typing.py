@@ -39,7 +39,7 @@ print(a.rows(), b.collect(), c.collect(), d.rows(), e.rows(), f.collect(), g, h)
 
 def test_the_stream_functions_return_the_frame_they_are_given(tmp_path: Path) -> None:
     path = tmp_path / "snippet.py"
-    path.write_text(textwrap.dedent(SNIPPET))
+    path.write_text(textwrap.dedent(SNIPPET), encoding="utf-8")
     out, err, status = api.run(
         [
             "--config-file",

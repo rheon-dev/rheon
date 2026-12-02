@@ -1570,7 +1570,8 @@ def bars(
         if c not in in_schema:
             raise ColumnNotFoundError(
                 f"{who}: an aggregate reads column {c!r}, which the input does not have, only "
-                f"{in_schema.names()}. Aggregate a column of the input."
+                f"{in_schema.names()}. Correct the column's name, or add the column to the "
+                f"input."
             )
     computed.update(inputs)
     call["aggregates"] = ";".join(texts)

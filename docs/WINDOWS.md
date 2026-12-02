@@ -209,7 +209,7 @@ it by name, and chunking the stream cannot change its output:
 
 | | in a formula |
 |---|---|
-| allowed, around at least one operator | columns, literals, arithmetic, negation, comparisons, `&` and `\|`, `log`, `exp`, `abs`, `sqrt`, `pow`, `clip`, `fill_null`, `is_null`, `is_not_null`, `when/then/otherwise`, `cast` and `alias` |
+| allowed, around at least one operator | columns, literals, arithmetic, negation, comparisons, `&` and `\|`, `log`, `exp`, `abs`, `sqrt`, `pow`, `clip`, `fill_null`, `is_null`, `is_not_null`, `is_nan`, `not`, `when/then/otherwise`, `cast` and `alias` |
 | refused by name when the [query](GLOSSARY.md#the-model-bank-and-what-it-reads) is built, since each would depend on where a chunk ended | a `shift`, a cumulative or rolling function, `over` or an aggregation |
 | refused by name when the query is built: write it with Polars' own `with_columns` | a formula with no operator |
 

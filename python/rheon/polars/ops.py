@@ -862,7 +862,7 @@ def ewm_rate(
     that row is at age 0 and weighs 1. On rows that arrive as a Poisson
     process, a point at a random time, the form is unbiased under
     ``closed="left"``. On a regular grid, one row a step ``Δ`` with the
-    same value ``x``, it settles at ``u / (1 - e^(-u))`` times ``x / Δ`` under
+    same value ``x``, it tends to ``u / (1 - e^(-u))`` times ``x / Δ`` under
     the default ``"right"`` and ``u e^(-u) / (1 - e^(-u))`` times it under
     ``"left"``, ``u = Δ · ln 2 / half_life``: about ``1 ± ln 2 · Δ / (2 ·
     half_life)``, 3.5% at a half-life of ten steps, a factor of 1.39 at one

@@ -257,8 +257,8 @@ def test_names_prefix_and_numpy_integers():
         "t_cos1_1d12h",
     ]
     both = t.with_columns(
-        fourier("t", period="1w", harmonics=1),
-        fourier("t", period="1w", harmonics=1, origin=dt.date(2026, 1, 3), prefix="sat"),
+        *fourier("t", period="1w", harmonics=1),
+        *fourier("t", period="1w", harmonics=1, origin=dt.date(2026, 1, 3), prefix="sat"),
     )
     assert {"t_sin1_1w", "sat_sin1_1w"} <= set(both.columns)
     assert t.select(calendar_fourier("t", every="1d", harmonics=1, prefix="c")).columns == [

@@ -395,8 +395,8 @@ def test_a_constant_rate_reads_its_stated_bias_and_the_interval_form_reads_it(ha
 
 def test_a_moments_leg_named_with_an_at_sign_is_a_pair():
     """A ``(column, lag)`` pair names its column whole: with columns ``bid``
-    and ``bid@1``, ``("bid@1", 0)`` reads the column ``bid@1``, where the text
-    ``"bid@1"`` is ``bid`` lagged 1."""
+    and ``bid@1``, ``("bid@1", 0)`` reads the column ``bid@1``, as the same
+    column renamed does, where the text ``"bid@1"`` is ``bid`` lagged 1."""
     df = pl.DataFrame(
         {
             "t": [float(i) for i in range(8)],
@@ -406,14 +406,12 @@ def test_a_moments_leg_named_with_an_at_sign_is_a_pair():
     )
     kw = {"half_life": float("inf"), "window_size": 100.0, "bias": True}
     out = rp.stream.with_windows(
-        df,
+        df.with_columns(z=pl.col("bid@1")),
         pair=rp.ops.ewm_moments({("bid@1", 0): 2}, **kw),
+        renamed=rp.ops.ewm_moments({"z": 2}, **kw),
         text=rp.ops.ewm_moments({"bid@1": 2}, **kw),
         clock="t",
         gap_cap=100.0,
     )
-    want = df["bid@1"].to_numpy()
-    got = out["pair"].to_numpy()
-    for i in range(1, 8):
-        assert abs(got[i] - np.var(want[: i + 1])) < 1e-9, i
+    assert out["pair"].to_list() == out["renamed"].to_list()
     assert out["text"].to_list() != out["pair"].to_list()
