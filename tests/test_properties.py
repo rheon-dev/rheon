@@ -355,21 +355,28 @@ def warmed_streams(
 
 #: The kinds whose first prediction waits on a start past `WARM_ROWS`:
 #: ``sarima``'s estimated start fits once Kish's count of its own rows passes
-#: its parameters and its standard errors are under its bound. Their streams
+#: its parameters and its standard errors are under its bound. And ``glm``,
+#: whose few warm rows can leave a fit whose mean at a far feature is past
+#: the log link's clip, withheld as ``outside_link_range`` (a stream whose
+#: fourth row's feature was 45 after three of 0 and 1 read ``eta`` -30.3
+#: once the second-order term scored its first rows). Their streams
 #: are warmed until the first prediction, and some rows past it, rather than
 #: for a fixed count (`_warmed_until_scored`).
-WARMED_UNTIL_SCORED = frozenset({"sarima"})
+WARMED_UNTIL_SCORED = frozenset({"sarima", "glm"})
 #: The rows past a warm-up's first prediction it keeps, so the drawn rows
 #: after it follow a start already stepping.
 PAST_THE_FIRST = 5
 
 
-def _warmed_until_scored(df: pl.DataFrame, spec: dict, seed: int, sign: str) -> pl.DataFrame:
+def _warmed_until_scored(
+    df: pl.DataFrame, spec: dict, seed: int, sign: str, model: str
+) -> pl.DataFrame:
     """``df`` behind a warm-up of group `g0` grown until the model's first
     prediction, then `PAST_THE_FIRST` rows more: rows a clock unit apart at
     weight 1, ``y0`` the features' mean plus a unit of noise, on the
     stream's side of zero (`SIGNS`). The warm-up is drawn long, fitted once,
-    and cut where its first prediction falls."""
+    and cut where its first prediction falls; a binary target's (`binarize`)
+    is 0/1."""
     rng = np.random.default_rng(seed)
     side = SIGNS[sign]
     n = 2_000
@@ -392,6 +399,7 @@ def _warmed_until_scored(df: pl.DataFrame, spec: dict, seed: int, sign: str) -> 
             "s": ["s0"] * n,
         },
     ).cast(df.schema)
+    head = binarize(head, model)
     field = next(f for f in rp.spec.output_fields(spec) if f.startswith("pred_"))
     preds = rp.ModelBank([spec]).fit_predict(head)["m"].struct.field(field).to_list()
     first = next((i for i, p in enumerate(preds) if p is not None), None)
@@ -714,7 +722,9 @@ class TestUniversalProperties:
             usable = df.select((~_missing("y0")).alias("ok"))["ok"].to_list()
             scored = [i for i in range(df.height) if preds[i] is not None and usable[i]]
             if not scored and model in WARMED_UNTIL_SCORED:
-                df = _warmed_until_scored(df, spec, data.draw(st.integers(0, 2**32 - 1)), sign)
+                df = _warmed_until_scored(
+                    df, spec, data.draw(st.integers(0, 2**32 - 1)), sign, model
+                )
                 base = rp.ModelBank([spec]).fit_predict(df)
                 preds = base["m"].struct.field(field).to_list()
                 y = df["y0"].to_list()
