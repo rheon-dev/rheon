@@ -6943,6 +6943,7 @@ p95 = 0.284726
 
 [group."second_opinion_glm_canonical.canonical_links"]
 tests = [
+    "tests/test_second_opinion_glm_canonical.py::test_a_far_first_target_past_the_refits_cap",
     "tests/test_second_opinion_glm_canonical.py::test_each_stream_over_twenty_seeds[base]",
     "tests/test_second_opinion_glm_canonical.py::test_each_stream_over_twenty_seeds[covariate_order]",
     "tests/test_second_opinion_glm_canonical.py::test_each_stream_over_twenty_seeds[eta_to_the_edge]",
@@ -8608,6 +8609,74 @@ n = 50
 [case."robust_se_types.robust_se_members_oracle.hc2_rel_gap"]
 ideal = 0.0
 n = 50
+
+[case."second_opinion_glm_canonical.canonical_links.base_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.covariate_order_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.first_y_huge_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.first_y_tiny_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.half_life_300_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.heavy_noise_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.log_linear_truth_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.rare_category_near_0_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.target_in_other_units_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.tweedie_3_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.twenty_features_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.weights_with_zeros_prediction_drift"]
+ideal = 0.0
+n = 20
+
+[case."second_opinion_glm_canonical.canonical_links.first_y_huge_past_a_cap_of_512_prediction_drift"]
+ideal = 0.0
+n = 20
 
 # --- raises
 

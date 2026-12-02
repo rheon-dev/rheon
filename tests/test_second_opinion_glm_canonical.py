@@ -237,7 +237,12 @@ def weights_of(n: int, w: np.ndarray | None, half_life: float) -> np.ndarray:
 
 
 def online(
-    p: float, X: np.ndarray, y: np.ndarray, w: np.ndarray | None, half_life: float
+    p: float,
+    X: np.ndarray,
+    y: np.ndarray,
+    w: np.ndarray | None,
+    half_life: float,
+    max_state_bytes: int | None = None,
 ) -> tuple[np.ndarray, int, int, np.ndarray]:
     """The bank's coefficients after the stream, its defaults otherwise; the
     rows of the whole stream with no prediction; and the null predictions
@@ -250,6 +255,8 @@ def online(
     predicts can only add to it. Last, the predictions themselves."""
     cols = {f"x{j}": X[:, j] for j in range(1, X.shape[1])}
     kw: dict[str, object] = {"half_life": half_life}
+    if max_state_bytes is not None:
+        kw["max_state_bytes"] = max_state_bytes
     if w is not None:
         cols["w"] = w
         kw["weight"] = "w"
@@ -272,7 +279,7 @@ def online(
     return coef, unpredicted, nulls, pred
 
 
-def gap(name: str, seed: int) -> tuple[float, int, int, float]:
+def gap(name: str, seed: int, max_state_bytes: int | None = None) -> tuple[float, int, int, float]:
     """The worst coefficient's distance from statsmodels', in its standard
     errors; the rows with no prediction; the null predictions after the
     first finite one; and how far the predictions over the last third sit
@@ -285,7 +292,7 @@ def gap(name: str, seed: int) -> tuple[float, int, int, float]:
     as its fit does."""
     p, X, y, w, half_life = CASES[name](seed)
     b, se = batch(p, X, y, weights_of(len(y), w, half_life))
-    got, unpredicted, nulls, pred = online(p, X, y, w, half_life)
+    got, unpredicted, nulls, pred = online(p, X, y, w, half_life, max_state_bytes)
     tail = slice(2 * len(y) // 3, None)
     eta = X[tail] @ b
     ratio = pred[tail] * np.where(eta > 0, eta, np.nan) ** (1.0 / (p - 1.0))
@@ -295,17 +302,26 @@ def gap(name: str, seed: int) -> tuple[float, int, int, float]:
 
 # --- the essentials --------------------------------------------------------
 
-#: Three cells at seed 0, each held at half as much again as measured
-#: (2026-11-24, macOS arm64): 0.058, 4.36 and 0.051 standard errors, and no
-#: null prediction after the first. Before the exact step the outlier's
-#: seed sat 58 standard errors off with 454 null predictions after it.
-ESSENTIAL = {"base": 0.09, "outlier_at_row_1500": 6.5, "tweedie_1_5_zeros": 0.08}
+#: Four cells, each held at half as much again as measured (macOS arm64):
+#: three at seed 0 (2026-11-24: 0.058, 4.36 and 0.051 standard errors, and
+#: no null prediction after the first; before the exact step the outlier's
+#: seed sat 58 standard errors off with 454 null predictions after it), and
+#: ``rare_category_near_0``'s seed 16 (2026-12-02: 0.43), whose
+#: category's first rows come after the refit commits, where the fit's
+#: ``eta`` at them is an extrapolation: with the exact step's pull taken as
+#: rows at the fit's mean wherever the fit gave one it read 0.85.
+ESSENTIAL = {
+    ("base", 0): 0.09,
+    ("outlier_at_row_1500", 0): 6.5,
+    ("tweedie_1_5_zeros", 0): 0.08,
+    ("rare_category_near_0", 16): 0.65,
+}
 
 
-@pytest.mark.parametrize("name", sorted(ESSENTIAL))
-def test_one_seed_of_three_cases(name):
-    se, _, nulls, _ = gap(name, 0)
-    assert se <= ESSENTIAL[name], se
+@pytest.mark.parametrize(("name", "seed"), sorted(ESSENTIAL))
+def test_one_seed_of_four_cases(name, seed):
+    se, _, nulls, _ = gap(name, seed)
+    assert se <= ESSENTIAL[name, seed], se
     assert nulls == 0, nulls
 
 
@@ -313,51 +329,54 @@ def test_one_seed_of_three_cases(name):
 
 SEEDS = range(20)
 
+#: A refit buffer of 512 rows at two features: 8 bytes x 512 rows x (2 + 2).
+CAP_512 = 8 * 512 * 4
+
 ledger.guard(
     "canonical_links",
-    lambda: [online(*CASES[name](s))[0] for name in CASES for s in (0, 1)],
+    lambda: (
+        [online(*CASES[name](s))[0] for name in CASES for s in (0, 1)]
+        + [online(*CASES["first_y_huge"](s), CAP_512)[0] for s in (0, 1)]
+    ),
     oracles=["statsmodels"],
 )
 
 #: Each case's worst seed of 20, at half as much again as measured
-#: (2026-11-24, macOS arm64; the median seed's in the comment), the
-#: ledger holding the measured values. The cases with a far target are the
-#: widest: the row's curvature enters ``G`` at the fit around it, which a
-#: target 1000 times its mean moves far from the batch fit's.
+#: (2026-12-02, macOS arm64; the median seed's in the comment), the
+#: ledger holding the measured values. The case with a far target after
+#: the refit is the widest: the row's curvature enters ``G`` at the fit
+#: around it, which a target 1000 times its mean moves far from the batch
+#: fit's.
 GRID = {
-    "base": 0.45,  # 0.29 (median 0.07)
-    "first_y_tiny": 0.45,  # 0.27 (0.07)
-    "first_y_huge": 1.8,  # 1.18 (0.79)
-    "outlier_at_row_30": 7.0,  # 4.57 (1.65)
-    "outlier_at_row_1500": 9.5,  # 6.22 (1.04)
-    "eta_to_the_edge": 1.3,  # 0.86 (0.06)
-    "heavy_noise": 0.6,  # 0.38 (0.17)
-    "twenty_features": 1.3,  # 0.85 (0.58)
-    "covariate_order": 0.85,  # 0.54 (0.09)
-    "rare_category_near_0": 1.2,  # 0.85 (0.18): seed 16's rare slope (2026-12-02)
-    "log_linear_truth": 0.55,  # 0.34 (0.07)
-    "weights_with_zeros": 0.5,  # 0.33 (0.12)
-    "target_in_other_units": 0.45,  # 0.29 (0.06)
-    "tweedie_1_5_zeros": 0.55,  # 0.34 (0.09)
-    "tweedie_3": 0.6,  # 0.37 (0.14)
-    "half_life_300": 0.2,  # 0.11 (0.03)
+    "base": 0.31,  # 0.206 (0.058)
+    "first_y_tiny": 0.3,  # 0.199 (0.055)
+    "first_y_huge": 0.72,  # 0.477 (0.083)
+    "outlier_at_row_30": 0.27,  # 0.175 (0.056)
+    "outlier_at_row_1500": 7.95,  # 5.3 (0.54)
+    "eta_to_the_edge": 0.62,  # 0.412 (0.047)
+    "heavy_noise": 0.55,  # 0.363 (0.076)
+    "twenty_features": 0.18,  # 0.115 (0.054)
+    "covariate_order": 0.69,  # 0.459 (0.054)
+    "rare_category_near_0": 0.65,  # 0.432 (0.076)
+    "log_linear_truth": 0.38,  # 0.25 (0.053)
+    "weights_with_zeros": 0.22,  # 0.146 (0.081)
+    "target_in_other_units": 0.32,  # 0.207 (0.058)
+    "tweedie_1_5_zeros": 0.29,  # 0.193 (0.045)
+    "tweedie_3": 0.41,  # 0.268 (0.076)
+    "half_life_300": 0.12,  # 0.074 (0.063)
 }
 
 
 #: Each case's worst seed of ``|ln|`` of the median prediction over the
 #: batch fit's, over the last third of the rows, held at 0.5 (a factor of
-#: 1.65): measured 2026-12-02 (macOS arm64) at most 0.26 on every case but
-#: two, ``outlier_at_row_1500`` among them, which read 6.2 before the exact
-#: step's pull was the rows' own deviance (a fit collapsed to the domain's
-#: edge on 5 of 20 seeds, 3.5 to 6.2). The two left out put the far target
-#: among the rows the refit's commit fits: the committed fit is that batch
-#: fit's, which the far target owns, and ``G`` keeps its curvature, so the
-#: fit stays there. ``first_y_huge`` read a median of 1.63 and a worst of
-#: 14.4 (10.7 before the change), ``outlier_at_row_30`` a median of 0.12 and
-#: a worst of 12.1 on one seed (7.4 before). The ledger records them, so the
-#: change that mends the refit's commit shows as a tightening.
+#: 1.65): measured 2026-12-02 (macOS arm64) at most 0.26 on every case.
+#: ``outlier_at_row_1500`` read 6.2 before the exact step's pull was the
+#: rows' own deviance (a fit collapsed to the domain's edge on 5 of 20
+#: seeds, 3.5 to 6.2); ``first_y_huge`` 14.4 and ``outlier_at_row_30`` 12.1
+#: before an adaptive check under these links committed only while no row
+#: owned its fit (the far target among the committed rows: the recursion
+#: keeps their curvature at the fit the far target owned).
 PRED_DRIFT = 0.5
-FAR_AT_THE_REFIT = ("first_y_huge", "outlier_at_row_30")
 
 
 @pytest.mark.oracle_grid(reason="16 adversarial streams over 20 seeds, a statsmodels fit each")
@@ -372,5 +391,24 @@ def test_each_stream_over_twenty_seeds(name):
     ledger.record("canonical_links", f"{name}_unpredicted", unpredicted, exact=True)
     ledger.record("canonical_links", f"{name}_prediction_drift", drift)
     assert max(gaps) <= GRID[name], (name, np.median(gaps), max(gaps))
-    if name not in FAR_AT_THE_REFIT:
-        assert max(drift) <= PRED_DRIFT, (name, max(drift))
+    assert max(drift) <= PRED_DRIFT, (name, max(drift))
+
+
+@pytest.mark.oracle_grid(
+    reason="a 3,000-row stream over 20 seeds past its refit's cap, a statsmodels fit each"
+)
+def test_a_far_first_target_past_the_refits_cap():
+    """``first_y_huge`` with ``max_state_bytes`` holding 512 rows, recorded
+    and not bounded. No check commits while the far first row owns the fit,
+    so its buffer runs to the cap, which commits whatever the rows say; the
+    recursion after it then keeps the committed rows' curvature at the fit
+    the far row owned, and lags the batch fit by about ``½ ln(N/n₀)`` in the
+    log of the mean (``n₀`` the rows committed, ``N`` the rows since):
+    measured 2026-12-02 (macOS arm64) a median of 0.92 and a worst of 5.26
+    over 20 seeds (``½ ln(3000/512) = 0.88``). The case is the ledger's so
+    that a step whose rows' curvature follows the fit shows as a
+    tightening, and nobody reads the grid's 0.2 for ``first_y_huge`` as the
+    lag gone."""
+    drift = [gap("first_y_huge", s, CAP_512)[3] for s in SEEDS]
+    ledger.record("canonical_links", "first_y_huge_past_a_cap_of_512_prediction_drift", drift)
+    assert np.all(np.isfinite(drift)), drift
