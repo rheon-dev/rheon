@@ -2847,6 +2847,13 @@ impl Bank {
         self.per_group(Stream::solve_failures)
     }
 
+    /// The solves each group's `solve_failures` is drawn from, where its
+    /// model counts them (`lasso`), as [`Self::solve_failures`] lays them
+    /// out: the denominator of a failure rate.
+    pub fn solve_attempts(&self) -> Vec<Vec<(GroupKey, Option<u64>)>> {
+        self.per_group(Stream::solve_attempts)
+    }
+
     /// The EW accumulators behind a spec's fit, per group and decay instance
     /// (docs/ENHANCEMENTS.md E30).
     ///

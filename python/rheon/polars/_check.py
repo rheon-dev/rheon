@@ -91,11 +91,14 @@ MISSING_TARGET_SHARE = 0.5
 PROCESSED_SHARE = 0.5
 #: ``lasso``'s coordinate descent runs out of sweeps on occasional solves of
 #: correlated features past its warm-up (a cap hit while the rows are too few
-#: for the features is not counted); past this share of solved rows (over at
-#: least ``LASSO_MIN_SOLVED_ROWS`` learned rows) it is told
-#: (``solve_failures``).
+#: for the features is not counted). It is told where its share of the
+#: descents run is past this rate by more than chance: the exact binomial
+#: tail of the failures counted, at this rate, is below ``LASSO_FAIL_LEVEL``
+#: (``solve_failures``). The descents are the model's own count, so the rate
+#: is failures over the solves they were drawn from, whatever the solve
+#: schedule; 2 of 2 is told, 2 of 20 is not, with no floor of rows.
 LASSO_FAIL_RATE = 0.05
-LASSO_MIN_SOLVED_ROWS = 20
+LASSO_FAIL_LEVEL = 0.05
 #: ``|mean| / std`` past which a model that centres its features is told its
 #: input keeps few digits of its variation (``level_over_spread``, info).
 LEVEL_INFO = 1e6
@@ -147,10 +150,12 @@ FROZEN_GRID = 0.5
 #: rows: a category or a flag stored as numbers (``few_values``).
 FEW_VALUES = 10
 FEW_VALUES_ROWS = 100
-#: Minimum adjacent observation pairs for the Dickey-Fuller random-walk check
-#: (``random_walk``), using MacKinnon (2010) 5% finite-sample response-surface
-#: critical values :func:`mackinnon_tau_c`.
-RANDOM_WALK_MIN_ROWS = 25
+#: The random-walk check (``random_walk``) tells a column that persists and
+#: cannot be told from a unit root: its lag-1 slope is told from 0 at its own
+#: standard error, ``r sqrt(n - 2) / sqrt(1 - r^2)`` past this ``t`` (the
+#: slope's ``t`` in a regression with a constant, from the lag-1
+#: correlation ``r`` of ``n`` adjacent pairs) ...
+RANDOM_WALK_PERSISTS_T = 1.96
 
 
 def mackinnon_tau_c(n: int) -> float:
@@ -159,6 +164,37 @@ def mackinnon_tau_c(n: int) -> float:
     observations (matching ``statsmodels.tsa.stattools.adfuller``)."""
     inv = 1.0 / float(n)
     return -2.86154 - 2.8903 * inv - 4.234 * inv * inv - 40.04 * inv * inv * inv
+
+
+def _binomial_tail(f: int, n: int, p: float) -> float:
+    """``P(X >= f)`` for ``X ~ Binomial(n, p)``: exact below 10,000 trials,
+    summed in logs, and the normal approximation with continuity
+    correction above."""
+    if f <= 0:
+        return 1.0
+    if f > n:
+        return 0.0
+    if n > 10_000:
+        z = (f - 0.5 - n * p) / math.sqrt(n * p * (1.0 - p))
+        return 0.5 * math.erfc(z / math.sqrt(2.0))
+    lp, lq = math.log(p), math.log1p(-p)
+    below = 0.0
+    for k in range(f):
+        below += math.exp(
+            math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1) + k * lp + (n - k) * lq
+        )
+    return max(0.0, 1.0 - below)
+
+
+def mackinnon_tau_c_1pct(n: int) -> float:
+    """... and its Dickey-Fuller statistic is above MacKinnon's (2010) 1%
+    finite-sample critical value at ``n`` regression observations, constant
+    only (statsmodels' ``adfuller`` row). The check's alarm is a failure to
+    reject, so its miss rate on a true random walk is the level: 1 in 100.
+    With no row count: white noise is flagged at most about 1% of the time at
+    any ``n``, and a random walk from about a dozen pairs."""
+    inv = 1.0 / float(n)
+    return -3.43035 - 6.5393 * inv - 16.786 * inv * inv - 79.433 * inv * inv * inv
 
 
 #: The excess kurtosis, or the largest robust z, at or past which a column's
@@ -307,9 +343,15 @@ def check(
     except ModuleNotFoundError:
         np = None
     failures = {(s, g): n for s, g, n in bank.solve_failures().iter_rows()}
+    # The solves each count is drawn from, where the model keeps them.
+    solves = {
+        (names[i], key): n
+        for i, per_spec in enumerate(bank._native.solve_attempts())
+        for key, n in per_spec
+    }
     found: list[_Finding] = []
     for i in picked:
-        found.extend(_spec_findings(bank, i, keys, failures, np))
+        found.extend(_spec_findings(bank, i, keys, failures, solves, np))
     order = {"error": 0, "warning": 1, "info": 2}
     rank = {n: j for j, n in enumerate(names)}
     found.sort(
@@ -336,6 +378,7 @@ def _spec_findings(
     i: int,
     keys: list[str | None] | None,
     failures: dict[tuple[str, str | None], int],
+    solves: dict[tuple[str, str | None], int | None],
     np: Any,
 ) -> list[_Finding]:
     spec = bank._specs[i]
@@ -701,16 +744,11 @@ def _spec_findings(
             )
         n_fail = failures.get((name, g), 0)
         if kind == "lasso":
-            n_targets = max(1, len(spec.get("targets") or ()))
-            model_cfg = resolved.get("model") or {}
-            penalties = model_cfg.get("penalties")
-            n_penalties = max(1, len(penalties)) if isinstance(penalties, list) else 1
-            hl = spec.get("half_life")
-            n_instances = max(1, len(hl)) if isinstance(hl, list) else 1
-            n_solves = learned * n_targets * n_penalties * n_instances
-            if learned >= LASSO_MIN_SOLVED_ROWS and n_solves > 0:
+            n_solves = solves.get((name, g)) or 0
+            if n_solves > 0 and n_fail > 0:
                 fail_rate = n_fail / float(n_solves)
-                if fail_rate > LASSO_FAIL_RATE:
+                tail = _binomial_tail(n_fail, n_solves, LASSO_FAIL_RATE)
+                if fail_rate > LASSO_FAIL_RATE and tail < LASSO_FAIL_LEVEL:
                     add(
                         "info",
                         "solve_failures",
@@ -1174,8 +1212,18 @@ def _audit_column(r: dict[str, Any], add: Any) -> None:
             "a quantity; one-hot encode a category",
         )
     tau = r["unit_root_t"]
-    if tau is not None and adjacent >= RANDOM_WALK_MIN_ROWS:
-        crit = mackinnon_tau_c(adjacent)
+    ac = r["autocorr"]
+    # The condition a row count stood for: the column persists (its slope is
+    # told from 0) and is not told from a unit root.
+    persists = (
+        ac is not None
+        and math.isfinite(ac)
+        and adjacent > 2
+        and (ac >= 1.0 or ac * math.sqrt(adjacent - 2) / math.sqrt(1.0 - ac * ac)
+             > RANDOM_WALK_PERSISTS_T)
+    )
+    if tau is not None and persists:
+        crit = mackinnon_tau_c_1pct(adjacent)
         if tau > crit:
             add(
                 "warning",
@@ -1186,7 +1234,7 @@ def _audit_column(r: dict[str, Any], add: Any) -> None:
                 crit,
                 f"column {col!r} cannot be told from a random walk in {who} (lag-1 "
                 f"autocorrelation {_fmt(r['autocorr'])}, Dickey-Fuller {_fmt(tau)} "
-                f"vs 5% critical value {_fmt(crit)} at n={adjacent}): a "
+                f"vs 1% critical value {_fmt(crit)} at n={adjacent}): a "
                 "regression of one level on another is spurious; difference it, or "
                 "take its deviation from a moving mean",
             )

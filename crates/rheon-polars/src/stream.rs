@@ -1305,6 +1305,15 @@ impl Stream {
         self.models.iter().map(|(_, m)| m.solve_failures()).sum()
     }
 
+    /// The solves `solve_failures` is drawn from, summed over the
+    /// instances, where the model counts them ([`AnyModel::solve_attempts`]).
+    pub fn solve_attempts(&self) -> Option<u64> {
+        self.models
+            .iter()
+            .map(|(_, m)| m.solve_attempts())
+            .try_fold(0u64, |acc, n| n.map(|n| acc.saturating_add(n)))
+    }
+
     /// The readiness notices raised since the last drain, in instance
     /// order (docs/WARMUP-AND-CONVERGENCE.md §3); each is raised once per
     /// instance for the life of the stream. Under `group_close = "session"`

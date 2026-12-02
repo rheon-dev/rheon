@@ -334,28 +334,61 @@ def _conformal_slots(
                 "Set conformal (such as 0.9 or [0.8, 0.9]) on the spec."
             )
             raise ValueError(msg)
-        # Pair lo/hi rows in output_index order (they are emitted in matching
-        # (instance, level, target, combo) order).
-        for lo_r, hi_r in zip(
-            lo_rows.iter_rows(named=True), hi_rows.iter_rows(named=True), strict=True
-        ):
+        # Each lo field's hi field and prediction by what output_index says
+        # they are about -- the target and the grid point, and for hi the
+        # level -- never by parsing a name: a target named ``close_px`` reads
+        # as a level ``lose`` of a slot ``px`` to the multi-level pattern.
+        grid = ("target", "instance", "ridge", "feature_set", "penalty")
+
+        def key(row: dict[str, Any], *extra: str) -> tuple[Any, ...]:
+            return tuple(row.get(c) for c in (*grid, *extra))
+
+        preds = {
+            key(r): str(r["field"])
+            for r in idx.filter(pl.col("kind") == "pred").iter_rows(named=True)
+        }
+        his = {key(r, "coverage"): str(r["field"]) for r in hi_rows.iter_rows(named=True)}
+        for lo_r in lo_rows.iter_rows(named=True):
             lo_f = str(lo_r["field"])
-            hi_f = str(hi_r["field"])
-            lvl = float(lo_r["coverage"])
-            # Derive corresponding pred_* slot name from lo field name.
-            if (m := _MULTI_LO_RE.match(lo_f)) is not None:
-                pred_name = f"pred_{m.group(2)}"
-            else:
-                pred_name = f"pred_{lo_f.removeprefix('lo_')}"
+            hi_f = his.get(key(lo_r, "coverage"))
+            pred_name = preds.get(key(lo_r))
+            if hi_f is None or pred_name is None:
+                continue
             if pred_name not in pred_map or lo_f not in field_set or hi_f not in field_set:
                 continue
+            lvl = float(lo_r["coverage"])
             target, y_expr = pred_map[pred_name]
             found.append((pred_name, target, lvl, lo_f, hi_f, y_expr))
     else:
-        # Name-only discovery from struct fields.
+        # Name-only discovery from struct fields. The single-level reading
+        # (``hi_<s>`` and ``pred_<s>`` both fields) is tried first, and a
+        # field both readings fit is refused, asking for the spec dict: a
+        # target named ``c…_…`` reads as a multi-level field.
         for f in dtype.fields:
             fname = f.name
-            if (m := _MULTI_LO_RE.match(fname)) is not None:
+            single = _SINGLE_LO_RE.match(fname)
+            multi = _MULTI_LO_RE.match(fname)
+            single_fits = (
+                single is not None
+                and f"hi_{single.group(1)}" in field_set
+                and f"pred_{single.group(1)}" in pred_map
+            )
+            multi_fits = (
+                multi is not None
+                and f"hi_c{multi.group(1)}_{multi.group(2)}" in field_set
+                and f"pred_{multi.group(2)}" in pred_map
+            )
+            if single_fits and multi_fits:
+                msg = (
+                    f"{who}: field {fname!r} of spec {spec_name!r} reads both as a single-level "
+                    "interval and as a multi-level one, so its target and level cannot be told "
+                    "from its name. Pass the spec dict as spec."
+                )
+                raise ValueError(msg)
+            if single_fits:
+                multi = None
+            if multi is not None:
+                m = multi
                 lvl_str, suffix = m.group(1), m.group(2)
                 hi_f = f"hi_c{lvl_str}_{suffix}"
                 pred_name = f"pred_{suffix}"
@@ -366,7 +399,7 @@ def _conformal_slots(
                         continue
                     target, y_expr = pred_map[pred_name]
                     found.append((pred_name, target, lvl, fname, hi_f, y_expr))
-            elif (m := _SINGLE_LO_RE.match(fname)) is not None:
+            elif (m := single) is not None:
                 suffix = m.group(1)
                 hi_f = f"hi_{suffix}"
                 pred_name = f"pred_{suffix}"

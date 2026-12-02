@@ -757,6 +757,16 @@ impl AnyModel {
     /// it counts nothing, not because nothing can fail: `kalman` inverts an
     /// innovation variance, and `ew_cov` solves for `mahal` and
     /// `partial_corr` (review 2026-09-12, S8).
+    /// The solves [`Self::solve_failures`] is drawn from, where the model
+    /// counts them: `lasso`'s coordinate descents, one per target and path
+    /// point of each solve (review 584, P7-4). `None` elsewhere.
+    pub fn solve_attempts(&self) -> Option<u64> {
+        match self {
+            AnyModel::Lasso(m) => Some(m.solve_attempts),
+            _ => None,
+        }
+    }
+
     pub fn solve_failures(&self) -> u64 {
         match self {
             AnyModel::EwRidge(m) => m.solve_failures,

@@ -737,6 +737,18 @@ impl PyModelBank {
 
     /// Per spec, `{group_key_or_None: count}` of jittered/failed solves.
     #[allow(clippy::type_complexity)]
+    /// The solves each group's failures are drawn from, where the model
+    /// counts them (`lasso`), for `check()`'s failure rate.
+    fn solve_attempts(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, Option<u64>)>>> {
+        let this = slf.try_borrow().map_err(|_| busy("solve_attempts"))?;
+        Ok(this
+            .inner
+            .solve_attempts()
+            .into_iter()
+            .map(|per_spec| per_spec.into_iter().map(|(k, n)| (k.0, n)).collect())
+            .collect())
+    }
+
     fn solve_failures(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, u64)>>> {
         let this = slf.try_borrow().map_err(|_| busy("solve_failures"))?;
         Ok(this

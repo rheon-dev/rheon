@@ -3722,9 +3722,11 @@ class ModelBank:
              - 10 distinct values or fewer over 100 usable rows or more
            * - ``random_walk``
              - warning
-             - the Dickey-Fuller statistic is above the MacKinnon (2010) 5%
-               finite-sample critical value (from -2.99 at 25 pairs toward
-               -2.86 asymptotically) over 25 pairs of rows or more
+             - the column persists (its lag-1 slope is told from 0 at
+               ``t > 1.96``) and its Dickey-Fuller statistic is above the
+               MacKinnon (2010) 1% finite-sample critical value (toward
+               -3.43 asymptotically); the alarm misses a true random walk 1
+               time in 100
            * - ``heavy_tails``
              - info
              - an excess kurtosis of 5 or more, or a value 10 robust standard
