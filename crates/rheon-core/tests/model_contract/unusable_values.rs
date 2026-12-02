@@ -17,7 +17,7 @@ const UNUSABLE: [f64; 5] = [
 type Row3 = (Vec<f64>, Vec<Option<f64>>, f64);
 
 fn state_bytes<M: OnlineModel>(m: &M) -> Vec<u8> {
-    rmp_serde::to_vec(&m.state()).unwrap()
+    rmp_serde::to_vec_named(&m.state()).unwrap()
 }
 
 /// The same numbers to the bit, NaN for NaN.

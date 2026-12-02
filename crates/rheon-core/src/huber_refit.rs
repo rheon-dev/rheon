@@ -245,6 +245,12 @@ pub(crate) struct RefitBuf {
     /// encodings.
     #[serde(default)]
     resid: Option<Vec<f64>>,
+    /// Under a refit over a span of the clock whose refit ran and found no
+    /// residual scale (its rows fit to the rounding), the learned rows at
+    /// which it is tried again: twice those it ran on (review 584 M19-8). 0
+    /// for none.
+    #[serde(default)]
+    next_try: u32,
     /// Under a refit over a span of the clock, the stamp of the target's
     /// first learned row (task 538). Last, and written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -298,6 +304,8 @@ struct RefitBufFile {
     #[serde(default)]
     resid: Option<Vec<f64>>,
     #[serde(default)]
+    next_try: u32,
+    #[serde(default)]
     first: Option<crate::Stamp>,
 }
 
@@ -317,6 +325,7 @@ impl From<RefitBufFile> for RefitBuf {
             failed: f.failed,
             over_budget: f.over_budget,
             resid: f.resid,
+            next_try: f.next_try,
             first: f.first,
             median: HeldMedian::new(1),
             reserved: Reserved(false),
@@ -389,6 +398,7 @@ impl RefitBuf {
             failed: false,
             over_budget: false,
             resid: None,
+            next_try: 0,
             first: None,
             median: HeldMedian::new(1),
             reserved: Reserved(false),
@@ -576,7 +586,32 @@ impl RefitBuf {
             self.median.insert(0, e, w);
         }
         self.learned += 1;
-        self.learned >= cap
+        self.learned >= cap || (self.next_try > 0 && self.learned == self.next_try)
+    }
+
+    /// Whether the refit tries again at a later count, its span having run
+    /// (a span refit whose scale was not yet identified).
+    pub(crate) fn retrying(&self) -> bool {
+        !self.done && self.next_try > 0
+    }
+
+    /// A span's refit that found no scale: the rows taken for it handed
+    /// back, the buffer open again, its `|e|` the try's residuals `absr`
+    /// (so the scale read while it waits is the try's), and the next try at
+    /// twice the rows.
+    pub(crate) fn reopen(&mut self, t: Taken, absr: &[f64], nf: usize, cap: u32) {
+        self.rows = t.rows;
+        self.ages = t.ages;
+        self.resid = t.resid.map(|_| absr.to_vec());
+        self.done = false;
+        // The passes reported are the last refit's, the one that frees the
+        // buffer; a try's are counted in the model's failures where they
+        // ran to the cap.
+        self.passes = 0;
+        let next = self.learned.saturating_mul(2);
+        self.next_try = if next < cap { next } else { 0 };
+        self.reserved.0 = false;
+        self.rebuild_median(nf);
     }
 
     /// Room for the buffer's full size, `cap` rows of `nf` features (and
@@ -724,6 +759,7 @@ impl RefitBuf {
     /// from here (its `|e|`, where it kept them, an empty list).
     pub(crate) fn take(&mut self) -> Taken {
         self.done = true;
+        self.next_try = 0;
         // No tree, and no allocation for one.
         self.median = HeldMedian::new(0);
         self.reserved.0 = false;
@@ -750,8 +786,10 @@ impl RefitBuf {
                     .all(|e| *e == NOT_TAKEN || (*e >= 0.0 && e.is_finite()))
         });
         if self.done {
-            return self.rows.is_empty() && self.ages.is_empty() && resid_fit;
+            return self.rows.is_empty() && self.ages.is_empty() && resid_fit && self.next_try == 0;
         }
+        // A try planned past the rows learned and before the cap.
+        let tries_fit = self.next_try == 0 || (self.next_try > self.learned && self.next_try < cap);
         let stride = nf + 4;
         let rows_fit = (self.learned as usize).checked_mul(stride) == Some(self.rows.len())
             && self.learned < cap
@@ -774,6 +812,7 @@ impl RefitBuf {
         rows_fit
             && ages_fit
             && resid_fit
+            && tries_fit
             && !self.abandoned
             && !self.failed
             && !self.over_budget
@@ -1401,6 +1440,24 @@ pub(crate) fn converged(
         size = size.max(terms);
     }
     moved <= REFIT_TOL * scale.unwrap_or(0.0) + REFIT_ROUNDING * size
+}
+
+/// The largest fitted value's terms over the rows, `max_i Σ_j |z_ij β_j|`:
+/// what the rounding of a fitted value scales with ([`REFIT_ROUNDING`]).
+pub(crate) fn fitted_terms(rows: &Rows<'_>, beta: &[f64], intercept: bool) -> f64 {
+    let (head, slopes) = if intercept {
+        (beta[0].abs(), &beta[1..])
+    } else {
+        (0.0, beta)
+    };
+    (0..rows.len())
+        .map(|i| {
+            slopes
+                .iter()
+                .zip(rows.x(i))
+                .fold(head, |acc, (b, x)| acc + (b * x).abs())
+        })
+        .fold(0.0, f64::max)
 }
 
 /// A target's residual scale rebuilt from the converged fit's residuals.

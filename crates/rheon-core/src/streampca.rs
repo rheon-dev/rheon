@@ -73,10 +73,23 @@
 //! and the decay:
 //!
 //! ```text
-//! (N - 1) ln( ((l + m) / 2)^2 / (l m) )  >  9.2103   (chi-squared, 2 df, at 1%)
+//! (N - 1) ln( ((l + m) / 2)^2 / (l m) )  >  (1 + kappa) 9.2103   (chi-squared, 2 df, at 1%)
 //! ```
 //!
-//! for `j` and the component above it, and for `j` and the one below. A
+//! for `j` and the component above it, and for `j` and the one below,
+//! where `1 + kappa` scales the critical value: the statistic is
+//! chi-squared for normal rows and `1 + kappa` times one for an elliptical
+//! law of kurtosis parameter `kappa` (Muirhead and Waternaux 1980), so on
+//! heavy tails the normal test's size grows (measured at a tie, 4,000
+//! draws: multivariate t(8) rows passed 9.21 on 4.6% of draws, t(5) on 13
+//! to 15%). `kappa` is read from the rows themselves, the kept directions'
+//! pooled standardized fourth moment, `1 + kappa = sum m4_j / (3 sum
+//! l_j^2)`, `m4_j` the mean of `(e_j . d)^4` under the recursion the
+//! variance along `e_j` takes; never below the normal's 1, where a lighter
+//! tail would loosen the test on its estimate's small-sample bias alone
+//! (a sample's kurtosis reads low on few rows). With it the size at a tie
+//! was 1.05% at t(5) on 200 rows, 0.78% on 2,000, and 0.90% and 0.97% on
+//! normal rows. A
 //! neighbor of no variance (below the trace's rounding) is told apart once
 //! `N` exceeds the rows that could leave it at none, `N > i + 1` for the
 //! neighbor at index `i`, since `N` rows span at most `N - 1` dimensions.
@@ -207,11 +220,11 @@ impl StreamPcaCfg {
 
     /// The state's bytes as numbers: the weight, its sum of squares, the
     /// mean and its low parts, the variances, the directions and their
-    /// variances: `8 (2 + 3k + q k + q)`.
+    /// variances and fourth moments: `8 (2 + 3k + q k + 2q)`.
     pub fn state_bytes(&self) -> u64 {
         let k = self.n_features as u64;
         let q = self.kept() as u64;
-        8 * (2 + 3 * k + q * k + q)
+        8 * (2 + 3 * k + q * k + 2 * q)
     }
 
     fn cap(&self) -> u64 {
@@ -314,6 +327,10 @@ pub struct StreamPca {
     rows: Vec<f64>,
     /// The variance along each direction, in the mean form.
     vals: Vec<f64>,
+    /// The fourth moment along each direction, `(e_j . d)^4` under the
+    /// recursion its variance takes: the rows' kurtosis the gap test is
+    /// scaled by (the module docs).
+    fourth: Vec<f64>,
     #[serde(skip)]
     scratch: Scratch,
 }
@@ -327,6 +344,7 @@ impl StreamPca {
             q_sum: 0.0,
             rows: vec![0.0; q * k],
             vals: vec![0.0; q],
+            fourth: vec![0.0; q],
             scratch: Scratch::default(),
             cfg,
         })
@@ -368,7 +386,34 @@ impl StreamPca {
     /// docs' rule), from the state as it stands.
     pub fn separated(&self, j: usize) -> bool {
         let tr = self.trace();
-        separated(&self.vals, j, self.n_kish(), tr, self.cfg.n_features) && self.rate_finds(j, tr)
+        let n = self.n_kish();
+        separated(
+            &self.vals,
+            j,
+            n,
+            tr,
+            self.cfg.n_features,
+            self.kurtosis_scale(),
+        ) && self.rate_finds(j, tr)
+    }
+
+    /// `1 + kappa`, the factor by which the rows' tails stretch the gap
+    /// test's statistic (Muirhead and Waternaux 1980): the kept directions'
+    /// pooled standardized fourth moment, `sum m4_j / (3 sum l_j^2)`, read
+    /// as `1` for normal rows and never below it (the module docs). `1`
+    /// before a direction has a variance.
+    pub fn kurtosis_scale(&self) -> f64 {
+        let (mut m4, mut l2) = (0.0, 0.0);
+        for (l, f) in self.vals.iter().zip(&self.fourth) {
+            if *l > 0.0 {
+                m4 += f;
+                l2 += l * l;
+            }
+        }
+        // Infinite where the fourth moments sum past the largest double: no
+        // gap passes then.
+        let r = m4 / (3.0 * l2);
+        if r > 1.0 { r } else { 1.0 }
     }
 
     /// Whether the method's own rate has found component `j` against its
@@ -394,12 +439,13 @@ impl StreamPca {
         }
         let tr = self.trace();
         let n = self.n_kish();
+        let tails = self.kurtosis_scale();
         // The unbiased factor under unequal weights, `W^2 / (W^2 - sum w^2)`
         // (scikit-learn's `n - 1` at unit weights).
         let w2 = w * w;
         let unbias = w2 / (w2 - self.q_sum);
         for j in 0..r {
-            if !(separated(&self.vals, j, n, tr, k) && self.rate_finds(j, tr)) {
+            if !(separated(&self.vals, j, n, tr, k, tails) && self.rate_finds(j, tr)) {
                 continue;
             }
             let e = &self.rows[j * k..(j + 1) * k];
@@ -425,11 +471,23 @@ impl StreamPca {
             // spread starts none.
             self.rows.fill(0.0);
             self.vals.fill(0.0);
+            self.fourth.fill(0.0);
             return;
         }
         if ab <= 0.0 {
             // Nothing added: a carry of exactly 1 leaves every direction.
             return;
+        }
+        // The fourth moment along each direction before the row, under the
+        // recursion its variance takes (`a l + a b p^2`).
+        let k = self.cfg.n_features;
+        for (j, f) in self.fourth.iter_mut().enumerate() {
+            let p = dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d);
+            let p2 = p * p;
+            // A deviation past `1e77` overflows its fourth power: held at
+            // the largest double, a tail as heavy as one can be written,
+            // which withholds the gate rather than reading as normal rows.
+            *f = (a * *f + ab * (p2 * p2)).min(f64::MAX);
         }
         let mut old = std::mem::take(&mut self.scratch.old);
         old.clear();
@@ -622,7 +680,7 @@ pub const PCA_GAP_CRITICAL: f64 = 9.210_340_371_976_184;
 
 /// Whether component `j` of the variances `vals` is told apart from its
 /// neighbors at Kish's `n` and the trace `tr` (the module docs' rule).
-fn separated(vals: &[f64], j: usize, n: f64, tr: f64, k: usize) -> bool {
+fn separated(vals: &[f64], j: usize, n: f64, tr: f64, k: usize, tails: f64) -> bool {
     let lj = vals[j];
     // Above the trace's rounding: a direction of no variance, or of
     // rounding alone, is no direction.
@@ -642,7 +700,7 @@ fn separated(vals: &[f64], j: usize, n: f64, tr: f64, k: usize) -> bool {
             return n > (below + 1) as f64;
         }
         let am = 0.5 * (hi + lo);
-        (n - 1.0) * libm::log(am / hi * (am / lo)) > PCA_GAP_CRITICAL
+        (n - 1.0) * libm::log(am / hi * (am / lo)) > tails * PCA_GAP_CRITICAL
     };
     let above = j == 0 || apart(vals[j - 1], lj, j - 1);
     let below = j + 1 >= vals.len() || apart(lj, vals[j + 1], j + 1);
@@ -819,7 +877,11 @@ impl OnlineModel for StreamPca {
                 let m = *m;
                 crate::model::check_cfg("pca", m.cfg.validate())?;
                 let (k, q) = (m.cfg.n_features, m.cfg.kept());
-                if m.moments.k() != k || m.rows.len() != q * k || m.vals.len() != q {
+                if m.moments.k() != k
+                    || m.rows.len() != q * k
+                    || m.vals.len() != q
+                    || m.fourth.len() != q
+                {
                     return Err(crate::model::damaged(
                         "pca",
                         "its running sums have the wrong shape",
@@ -838,6 +900,7 @@ impl OnlineModel for StreamPca {
                 if !(m.q_sum.is_finite() && m.q_sum >= 0.0)
                     || !(w.is_finite() && w >= 0.0)
                     || !m.vals.iter().all(|v| v.is_finite() && *v >= 0.0)
+                    || !m.fourth.iter().all(|v| v.is_finite() && *v >= 0.0)
                     || !m.moments.means().iter().all(|v| v.is_finite())
                     || !unit_or_zero
                 {

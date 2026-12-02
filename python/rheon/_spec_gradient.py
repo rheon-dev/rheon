@@ -102,7 +102,8 @@ def sgd(
         The learned rows after which each target's first rows are refit to
         their converged Huber fit, once (*The refit of the first rows* in
         Notes). Default ``max(500, 10 * features)`` under ``loss = "huber"``
-        up to 100 features, and off above 100. A count above 0 is taken at
+        up to 100 features, and off above 100, which the bank says once in a
+        warning. A count above 0 is taken at
         any number of features. It is at most ``2 ** 20``, since each
         target's buffer is allocated at its full size at its first learned
         row. ``0`` turns the refit off, leaving
@@ -114,7 +115,9 @@ def sgd(
     ``huber_refit_span``
         The same refit over a span of the clock in place of a count of rows:
         each target's rows from its first learned row through the first row
-        at least ``huber_refit_span`` after it, once they hold a row per coefficient.
+        at least ``huber_refit_span`` after it, once they hold more rows than
+        coefficients, and while their fit leaves no residual scale (rows that
+        lie on it to the rounding) it waits and tries again at twice the rows.
         A number of the clock's units, or of rows where the spec has no clock, or a
         duration such as ``"1h"`` on a temporal clock; finite and above 0.
         The span is read off the rows' exact stamps, and a row of weight 0

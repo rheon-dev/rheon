@@ -1752,6 +1752,51 @@ fn reserve_refits(
     give_up_refits(spec, key, stream, need, false, noticed, notices);
 }
 
+/// The notice, once a bank, that a `huber` or `sgd(loss="huber")` spec
+/// runs without its refit of the first rows because its default turns the
+/// refit off past [`rheon_core::DEFAULT_REFIT_MAX_FEATURES`] features (review
+/// 584 M19-8: the switch was silent). A refit of `10 · features` rows runs
+/// for seconds a target there, and of fewer rows than coefficients is the
+/// ridge's fit; a count given turns it on at any width.
+fn refit_off_by_default(spec: &Spec, noticed: &mut bool, notices: &mut Vec<String>) {
+    use crate::ModelKind as K;
+    let defaulted = match &spec.model {
+        K::Huber {
+            huber_refit_rows: None,
+            huber_refit_span: None,
+            huber_delta,
+            ..
+        } => {
+            // Off for reasons of its own under least squares and the
+            // sum-scale prior.
+            !huber_delta.is_some_and(|d| d.0.is_infinite())
+                && !crate::stream::huber_ridge_scale_sum(spec)
+        }
+        K::Sgd {
+            loss,
+            huber_refit_rows: None,
+            huber_refit_span: None,
+            ..
+        } => loss.as_deref() == Some("huber"),
+        _ => false,
+    };
+    let k = spec.k();
+    if *noticed || !defaulted || k <= rheon_core::DEFAULT_REFIT_MAX_FEATURES {
+        return;
+    }
+    *noticed = true;
+    notices.push(format!(
+        "spec {:?}: its {k} features are past the {} at which the refit of each target's first \
+         rows is on by default, so it fits in one pass alone, and a share of outliers among its \
+         first rows can pull the fit and its residual scale for good. A refit of 10 rows a \
+         feature runs for seconds a target at this width. To refit anyway, give \
+         huber_refit_rows (at least the coefficients, 10 a feature measured best) or \
+         huber_refit_span.",
+        spec.name,
+        rheon_core::DEFAULT_REFIT_MAX_FEATURES,
+    ));
+}
+
 /// Give a new group's refits up past its spec's `refit_budget`, and raise
 /// the notice once a bank: [`reserve_refits`]'s, and under a spec whose
 /// reservations are returned (`returns`; `refit_release`), the resolver's.
@@ -3827,6 +3872,13 @@ impl Bank {
                         let mut stream =
                             Stream::new_for(spec, crate::stream::draw_group_hash(spec, &key))
                                 .map_err(|e| polars_err!(ComputeError: "{}", e))?;
+                        if stream.refit_reservation() == 0 {
+                            refit_off_by_default(
+                                spec,
+                                &mut self.refit_noticed[si],
+                                &mut self.notices,
+                            );
+                        }
                         if !self.derived[si].returns_reservations {
                             reserve_refits(
                                 spec,

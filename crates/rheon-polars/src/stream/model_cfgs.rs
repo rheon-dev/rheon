@@ -1907,7 +1907,7 @@ fn huber_feature_sets(spec: &Spec) -> Vec<(String, Vec<usize>)> {
 }
 
 /// Whether a `huber` spec asks for RLS's sum-scale prior.
-fn huber_ridge_scale_sum(spec: &Spec) -> bool {
+pub(crate) fn huber_ridge_scale_sum(spec: &Spec) -> bool {
     matches!(
         spec.model,
         ModelKind::Huber {

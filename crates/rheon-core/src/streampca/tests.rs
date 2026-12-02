@@ -270,30 +270,30 @@ fn the_eigengap_gate_holds_on_both_sides_of_its_threshold() {
     let tr = 10.0;
     let stat = |n: f64| (n - 1.0) * (25.0f64 / 16.0).ln();
     assert!(stat(21.0) < PCA_GAP_CRITICAL && stat(22.0) > PCA_GAP_CRITICAL);
-    assert!(!separated(&[4.0, 1.0], 0, 21.0, tr, 2));
-    assert!(!separated(&[4.0, 1.0], 1, 21.0, tr, 2));
-    assert!(separated(&[4.0, 1.0], 0, 22.0, tr, 2));
-    assert!(separated(&[4.0, 1.0], 1, 22.0, tr, 2));
+    assert!(!separated(&[4.0, 1.0], 0, 21.0, tr, 2, 1.0));
+    assert!(!separated(&[4.0, 1.0], 1, 21.0, tr, 2, 1.0));
+    assert!(separated(&[4.0, 1.0], 0, 22.0, tr, 2, 1.0));
+    assert!(separated(&[4.0, 1.0], 1, 22.0, tr, 2, 1.0));
     // A middle component needs both neighbors: apart from the one above
     // but not the one below.
-    assert!(!separated(&[16.0, 4.0, 3.5], 1, 22.0, tr, 3));
-    assert!(separated(&[16.0, 4.0, 1.0], 1, 22.0, tr, 3));
+    assert!(!separated(&[16.0, 4.0, 3.5], 1, 22.0, tr, 3, 1.0));
+    assert!(separated(&[16.0, 4.0, 1.0], 1, 22.0, tr, 3, 1.0));
     // The last kept direction has no neighbor below.
-    assert!(separated(&[16.0, 4.0], 1, 22.0, tr, 2));
+    assert!(separated(&[16.0, 4.0], 1, 22.0, tr, 2, 1.0));
     // A neighbor of no variance is told apart once the rows could have
     // given it some: at index 1, `N > 2`.
-    assert!(!separated(&[4.0, 0.0], 0, 2.0, tr, 2));
-    assert!(separated(&[4.0, 0.0], 0, 2.5, tr, 2));
-    assert!(!separated(&[4.0, 2.0, 0.0], 1, 3.0, tr, 3));
-    assert!(separated(&[400.0, 2.0, 0.0], 1, 3.5, tr, 3));
+    assert!(!separated(&[4.0, 0.0], 0, 2.0, tr, 2, 1.0));
+    assert!(separated(&[4.0, 0.0], 0, 2.5, tr, 2, 1.0));
+    assert!(!separated(&[4.0, 2.0, 0.0], 1, 3.0, tr, 3, 1.0));
+    assert!(separated(&[400.0, 2.0, 0.0], 1, 3.5, tr, 3, 1.0));
     // A variance at the trace's rounding is no direction; one just above
     // it is, and is a neighbor of some variance.
     let floor = tr * f64::EPSILON * 2.0;
-    assert!(!separated(&[4.0, floor], 1, 1e6, tr, 2));
-    assert!(separated(&[4.0, floor * 2.0], 1, 1e6, tr, 2));
+    assert!(!separated(&[4.0, floor], 1, 1e6, tr, 2, 1.0));
+    assert!(separated(&[4.0, floor * 2.0], 1, 1e6, tr, 2, 1.0));
     // No weight read yet, or one row.
-    assert!(!separated(&[4.0, 1.0], 0, 0.0, tr, 2));
-    assert!(!separated(&[4.0, 1.0], 0, 1.0, tr, 2));
+    assert!(!separated(&[4.0, 1.0], 0, 0.0, tr, 2, 1.0));
+    assert!(!separated(&[4.0, 1.0], 0, 1.0, tr, 2, 1.0));
 }
 
 /// No count of rows gates the first rows: they are withheld because Kish's
@@ -475,8 +475,8 @@ fn a_state_of_the_wrong_shape_is_refused() {
 }
 
 /// The settings each refused with its remedy, and the state's size checked
-/// against `max_state_bytes` at the call: `8 (2 + 3k + q k + q)` bytes, so
-/// 2,000 features and 13 components (14 kept) hold 272,128 bytes, past the
+/// against `max_state_bytes` at the call: `8 (2 + 3k + q k + 2q)` bytes, so
+/// 2,000 features and 13 components (14 kept) hold 272,240 bytes, past the
 /// default 256 KB, and pass with the cap raised.
 #[test]
 fn the_settings_are_checked_with_their_remedies() {
@@ -529,7 +529,7 @@ fn the_settings_are_checked_with_their_remedies() {
         .contains("min_weight")
     );
     let wide = cfg(2000, 13, PcaMethod::Svd, Decay::Lam(0.9));
-    assert_eq!(wide.state_bytes(), 8 * (2 + 6000 + 14 * 2000 + 14));
+    assert_eq!(wide.state_bytes(), 8 * (2 + 6000 + 14 * 2000 + 28));
     assert!(wide.state_bytes() > PCA_MAX_STATE_BYTES);
     assert!(refused(wide.clone()).contains("past max_state_bytes of 262144"));
     assert!(
@@ -807,4 +807,73 @@ fn sums_no_stream_writes_are_refused_on_load() {
         edit(&mut bad);
         assert!(StreamPca::restore(&bad.state()).is_err(), "edit {i}");
     }
+}
+
+/// A seeded multivariate t row of `k` columns at `df` degrees of freedom
+/// (an elliptical law: one chi-squared mixing the whole row), unit scale.
+fn t_row(k: usize, df: u32, s: &mut u64) -> Vec<f64> {
+    let chi: f64 = (0..df).map(|_| normal(s).powi(2)).sum::<f64>() / df as f64;
+    let f = 1.0 / chi.sqrt();
+    (0..k).map(|_| normal(s) * f).collect()
+}
+
+/// The gate's size at a true tie on heavy-tailed rows (review 584 M19-6):
+/// Anderson's statistic is chi-squared with two degrees of freedom for
+/// normal rows and `1 + kappa` times that for an elliptical law, so at
+/// 9.21 multivariate t(5) rows (kappa = 2) told a tie apart on 13 to 15% of
+/// draws, t(8) on 4.6%. Scaled by the rows' own kurtosis it holds its 1%:
+/// measured over 4,000 draws of two tied columns, t(5) 1.05% at 200 rows
+/// and 0.78% at 2,000, t(8) 1.18% and 0.93%, normal rows 0.90% and 0.97%
+/// (the scale is never below the normal's 1). Both sides here: the model
+/// near 1%, the normal reference far above it on the same draws.
+#[test]
+fn the_gate_holds_its_size_on_heavy_tailed_rows() {
+    let (draws, n) = (1500, 300);
+    let (mut normal_ref, mut model) = (0, 0);
+    for draw in 0..draws {
+        let mut s = 0x9e37_79b9_7f4a_7c15u64 ^ (draw as u64 * 7919 + 11);
+        let mut m =
+            StreamPca::new(cfg(2, 1, PcaMethod::Svd, Decay::Halflife(f64::INFINITY))).unwrap();
+        for _ in 0..n {
+            m.step(&t_row(2, 5, &mut s), &[], 1.0, 1.0);
+        }
+        normal_ref += usize::from(separated(&m.vals, 0, m.n_kish(), m.trace(), 2, 1.0));
+        model += usize::from(m.separated(0));
+        assert!(m.kurtosis_scale() >= 1.0);
+    }
+    let pct = |c: usize| 100.0 * c as f64 / draws as f64;
+    assert!(
+        pct(model) < 2.2,
+        "the gate wrote a tie on {}% of draws",
+        pct(model)
+    );
+    assert!(
+        pct(normal_ref) > 8.0,
+        "the normal reference: {}%",
+        pct(normal_ref)
+    );
+    // Normal rows read a scale of about 1, never below it: the gate is the
+    // normal test there.
+    let mut s = 5u64;
+    let mut m = StreamPca::new(cfg(2, 1, PcaMethod::Svd, Decay::Halflife(f64::INFINITY))).unwrap();
+    for _ in 0..4000 {
+        m.step(&[normal(&mut s), normal(&mut s)], &[], 1.0, 1.0);
+    }
+    assert!(
+        (m.kurtosis_scale() - 1.0).abs() < 0.1,
+        "{}",
+        m.kurtosis_scale()
+    );
+    // t(10)'s is `1 + kappa = 1 + 2/(10 - 4) = 4/3` (a t of fewer degrees
+    // of freedom has no eighth moment, and its sample kurtosis converges
+    // too slowly to hold here: t(5)'s 3 read 2.7 on 200,000 rows).
+    let mut m = StreamPca::new(cfg(2, 1, PcaMethod::Svd, Decay::Halflife(f64::INFINITY))).unwrap();
+    for _ in 0..200_000 {
+        m.step(&t_row(2, 10, &mut s), &[], 1.0, 1.0);
+    }
+    assert!(
+        (m.kurtosis_scale() - 4.0 / 3.0).abs() < 0.08,
+        "{}",
+        m.kurtosis_scale()
+    );
 }

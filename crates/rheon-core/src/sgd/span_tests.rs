@@ -122,12 +122,14 @@ fn the_span_closes_at_its_length_and_not_a_nanosecond_before() {
             "last at {last}"
         );
     }
+    // More rows than coefficients before the span's refit runs (review 584
+    // M19-8): three coefficients, so a fourth row.
     let mut few = Sgd::new(c).unwrap();
-    for (i, (x, y)) in data[..3].iter().enumerate() {
-        few.stamp_next(Stamp::Ns([0, 20, 21][i] * S));
+    for (i, (x, y)) in data[..4].iter().enumerate() {
+        few.stamp_next(Stamp::Ns([0, 20, 21, 22][i] * S));
         few.step(x, y, 1.0, 1.0);
         assert!(
-            few.refit_status().iter().all(|s| s.done == (i == 2)),
+            few.refit_status().iter().all(|s| s.done == (i == 3)),
             "row {i}"
         );
     }

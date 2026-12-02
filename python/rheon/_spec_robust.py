@@ -138,8 +138,9 @@ def huber(
         batch fit does (*The refit of the first rows* in Notes). Default
         ``max(500, 10 * features)`` up to 100 features, and off above 100,
         where a refit of ``10 * features`` rows would run for seconds a
-        target. A count given is taken at any number of features. It is at
-        most ``2 ** 20``, since each target's buffer is allocated at its full
+        target, which the bank says once in a warning. A count given is
+        taken at any number of features. It is at most ``2 ** 20``, since
+        each target's buffer is allocated at its full
         size at its first learned row. ``0`` turns the refit off. A group
         shorter than the count never refits, and holds its rows to the end.
         Off by default, and a count above 0 is refused, beside
@@ -149,7 +150,9 @@ def huber(
     ``huber_refit_span``
         The same refit over a span of the clock in place of a count of rows:
         each target's rows from its first learned row through the first row
-        at least ``huber_refit_span`` after it, once they hold a row per coefficient.
+        at least ``huber_refit_span`` after it, once they hold more rows than
+        coefficients, and while their fit leaves no residual scale (rows that
+        lie on it to the rounding) it waits and tries again at twice the rows.
         A number of the clock's units, or of rows where the spec has no clock, or a
         duration such as ``"1h"`` on a temporal clock; finite and above 0.
         The span is read off the rows' exact stamps, and a row of weight 0

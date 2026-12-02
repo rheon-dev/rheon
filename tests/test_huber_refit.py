@@ -332,3 +332,27 @@ def test_the_refit_budget_gives_up_the_later_groups_and_counts_them(kind):
 def test_the_refit_budget_is_refused_beside_another_loss():
     with pytest.raises(ValueError, match='refit_budget applies only under loss="huber"'):
         rp.spec.sgd("s", targets=["y"], features=["x"], half_life=INF, refit_budget=10.0)
+
+
+@pytest.mark.parametrize("kind", ["huber", "sgd"])
+def test_a_refit_off_by_its_default_past_100_features_is_said(kind):
+    """Past 100 features the default turns the refit of the first rows off
+    (a refit of 10 rows a feature runs for seconds a target there): the bank
+    says so once, and not at 100 features or where a count is given."""
+    rng = np.random.default_rng(584)
+    build = rp.spec.huber if kind == "huber" else rp.spec.sgd
+    loss = {} if kind == "huber" else {"loss": "huber"}
+
+    def said(k: int, **kw) -> list[str]:
+        cols = [f"x{i}" for i in range(k)]
+        df = pl.DataFrame({c: rng.standard_normal(30) for c in cols + ["y"]})
+        b = rp.ModelBank([build("m", targets=["y"], features=cols, half_life=INF, **loss, **kw)])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            b.fit(df)
+        return [str(w.message) for w in caught if "refit" in str(w.message)]
+
+    notices = said(101)
+    assert len(notices) == 1 and "past the 100" in notices[0], notices
+    assert said(100) == []
+    assert said(101, huber_refit_rows=40) == []

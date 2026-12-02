@@ -189,9 +189,9 @@ fn probe_checked<M: OnlineModel + Clone>(
     // Task 47: `clear_lags` drops what is indexed by rows back and *nothing
     // else*. For a model with no such state that is the whole of it, so the
     // bytes must not move; for one with a ring, only the ring may.
-    let before_clear = rmp_serde::to_vec(&m.state()).unwrap();
+    let before_clear = rmp_serde::to_vec_named(&m.state()).unwrap();
     m.clear_lags();
-    let lags_are_a_no_op = rmp_serde::to_vec(&m.state()).unwrap() == before_clear;
+    let lags_are_a_no_op = rmp_serde::to_vec_named(&m.state()).unwrap() == before_clear;
     // Rule 8, here rather than only in `check`, so that every model probed
     // is held to it, the models that assert individually and a model added
     // without its own assertions alike (review S6: `pa` reading the weight

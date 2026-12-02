@@ -53,7 +53,10 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 375] = [
+    const FORMS: [(&str, &[&str]); 376] = [
+        // `pca`'s fourth moments along its directions, the kurtosis its gap
+        // test is scaled by (PLAN 584 M19-6).
+        ("pca", &["model", "StreamPca", "fourth"]),
         // PLAN 584 (M11-1, integration): a window's record of its first
         // learned row after each snapshot, whose weight is its prior.
         ("ew_class_window", &["model", "EwClass", "win", "firsts"]),
