@@ -971,5 +971,5 @@ saves after them, flags off, is held to loading back the same bytes, not to the 
 `bank_autocorr` (`v63/` to `v71/`), `bank_gated` (`v64/` to `v71/`) and `bank_drift_kinds` (`v71/`; a kept ADWIN also
 keeps the range it was built at) are held by `OLD_FORM_KEPT` (`crates/rheon-polars/tests/state_fixtures.rs`). A state
 written by this build sets the flags and reads the new forms from its first row. The current fixtures of all three
-regenerated (on macOS) and freeze the flags set. No layout moved for an old state, and there is no schema bump: 72 is
+regenerated (on macOS). No layout moved for an old state, and there is no schema bump: 72 is
 unreleased.
