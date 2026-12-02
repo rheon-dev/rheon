@@ -100,7 +100,7 @@ def bandit(
     ``max_state_bytes``
         The most bytes a group may hold, at most 64 MiB: per arm the data's
         information matrix, right-hand side and decay, and the
-        eigendecomposition read from it, all fixed by the number of arms and
+        Cholesky factor read from them, all fixed by the number of arms and
         features. Default 256 KiB (``262_144``). Checked when the spec is
         built.
 

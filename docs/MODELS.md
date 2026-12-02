@@ -7171,10 +7171,13 @@ weight_sum ← λ · weight_sum + w
 loses its data at the decay's pace and reads, in the limit, as a fresh arm:
 mean 0 and width `‖z‖ / √ridge`. Had the prior decayed with the data, the
 width of an arm not logged would double every two half-lives without bound,
-recommend that arm on every row, and in the end overflow. Each arm's `D_a`
-is held with its eigendecomposition (Householder and implicit QL, read
-afresh from `D_a` at each logged row and on load), so every read at any
-`g_a` costs `O(d²)` an arm and a logged row `O(d³)` for its one arm. Because `ridge` sits on the
+recommend that arm on every row, and in the end overflow. Each arm is read
+through the Cholesky factor of `A_a` at the row's `g_a`, read afresh from
+`D_a`, `d_a` and `g_a` alone (so a loaded model reads the same bits as one
+that ran on) and kept while the arm's `g_a` does not move: a row costs
+`O(d³)` an arm under a decay and `O(d²)` an arm without one. A computed
+width past `‖z‖ / √ridge` is rounding, which a factor conditioned near the
+doubles' limit can reach, and reads that bound. Because `ridge` sits on the
 sum scale, multiplying every row weight by a constant moves the fit against
 `ridge`, as in `rls`.
 
@@ -7188,7 +7191,7 @@ probability; a zero-weight row shares the next row's draws.
 weight; `min_weight` is checked against the decayed weight of the rows that
 taught an arm, since rows with no reward teach nothing.
 
-**Platforms.** The draws, the eigendecomposition and every read use IEEE
+**Platforms.** The draws, the factor and every read use IEEE
 arithmetic and `sqrt` alone, so a bandit with no decay gives the same bits
 on every platform. Under decay the factor `λ` comes from the platform's
 math library, and the outputs agree across platforms to its last bits.
@@ -7201,7 +7204,8 @@ arm in `arms` order, `[intercept] + features`, indexed by `(arm, term)` in
 
 **State budget.** `max_state_bytes` defaults to 256 KiB (ceiling 64 MiB) and
 is checked eagerly when the spec is built, against the bytes a group holds:
-per arm `D_a`'s upper triangle, `d_a`, `g_a` and the eigendecomposition.
+per arm `D_a`'s upper triangle, `d_a` and `g_a`, and the factor read from
+them (its upper triangle, `R⁻ᵀ g_a d_a` and the `g_a` it was read at).
 
 ### `half_space_trees` — streaming Half-Space Trees anomaly detection
 

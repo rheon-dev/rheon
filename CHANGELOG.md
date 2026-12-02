@@ -31,6 +31,14 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`bandit` reads each arm through the Cholesky factor of `ridge·I + g·D`**
+  at the row's decay, where it took an eigendecomposition of the logged
+  arm's `D` each row (PLAN 584 M7b): 2.7x to 4.4x faster at 4 to 21 terms
+  and three arms (217 against 584, 2,819 against 12,453 ns a row), and
+  closer to an LU solve. LinUCB's and the greedy scores move by up to about
+  5e-10 relative; LinTS's draws change, from the same posterior. Moves:
+  `bandit.arm`, `bandit.score*`, `bandit.p_arm`, `bandit.coef`.
+
 - **Diagnostics, clusters, trees and the clock, from review (PLAN 584 B3).**
   `audit`'s clock window is on the clock as fed and pools on one clock
   (a row window pools to a null estimate); its bytes count its heap;
@@ -3716,6 +3724,17 @@ model that only the new build has is listed as an addition and passes.
   416 specs, against 1,296 of 74. Against 2.0.0 every field is identical.
 
 ### Performance
+
+- **`bandit` costs 1.6x to 2.6x a row what it did before its prior
+  stopped decaying** (review 584 M7): the prior `ridge·I` no longer decays
+  with the data, so a row reads each arm through a factor of `ridge·I +
+  g·D` at its own `g`, `k³/6` an arm under a decay, where the old factor
+  was decayed whole and updated by rotations. That fix is what bounds a
+  forgotten arm's width; the factor is 2.7x to 4.4x cheaper than the
+  eigendecomposition it replaced. On macOS arm64 (release, three arms,
+  `half_life` 1,000, 20,000 rows, the least of five, two runs, load 5.7):
+  LinUCB 138 to 217 ns a row at 4 terms, 325 to 569 at 8, 1,099 to 2,819
+  at 21; LinTS 227 to 316, 482 to 747, 1,577 to 3,279.
 
 - **Since 2.0.0, `ewridge` at 200 features, `corrchange`'s window kind and
   a windowed `ewm_mean` or `ewm_sum` take 9% to 31% fewer instructions a

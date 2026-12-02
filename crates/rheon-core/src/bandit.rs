@@ -13,15 +13,15 @@
 //! ```
 //!
 //! where `z = [1, x]` when `fit_intercept` is true and `z = x` otherwise.
-//! `D_a`'s eigendecomposition `D_a = V diag(e) V'` (Householder and implicit
-//! QL, computed afresh from `D_a` at each pull and on load, so a loaded model
-//! reads the same bits as one that ran on) gives every read at any `g` in
-//! `O(k^2)`:
+//! A row reads each arm through the Cholesky factor of `A_a` at the row's
+//! `g` (`O(k^3)`, kept between rows while that `g` and the arm's state do not
+//! move, and read afresh from the state alone, so a loaded model reads the
+//! same bits as one that ran on):
 //!
 //! ```text
-//! p_i = v_i' z,   c_i = v_i' d_a,   h_i = g e_i + ridge
-//! z' beta_a      = sum_i p_i g c_i / h_i
-//! z' A_a^-1 z    = sum_i p_i^2 / h_i     (at most ||z||^2 / ridge)
+//! A_a = R' R,   u = R^-T (g d_a),   t = R^-T z
+//! z' beta_a      = t' u
+//! z' A_a^-1 z    = ||t||^2               (at most ||z||^2 / ridge)
 //! ```
 //!
 //! A row is scored at the information decayed over its own step, `g_a
@@ -39,7 +39,7 @@
 //!   `s_a = z' beta_a + alpha sqrt(z' A_a^-1 z)` (ties keep the lowest arm).
 //! - [`BanditPolicy::Lints`] (Agrawal and Goyal 2013): `s_a = z' beta~_a` with
 //!   `beta~_a ~ N(beta_a, alpha^2 A_a^-1)`, drawn as
-//!   `z' beta_a + alpha sum_i (p_i / sqrt(h_i)) eps_i`, `eps ~ N(0, I)` from
+//!   `z' beta_a + alpha t' eps`, `eps ~ N(0, I)` from
 //!   Philox4x64-10 lane 1.
 //! - [`BanditPolicy::EpsilonGreedy`]: `s_a = z' beta_a`; with probability
 //!   `epsilon` (Philox lane 0) an arm uniformly, else `argmax_a s_a`, and the
@@ -128,17 +128,16 @@ impl BanditCfg {
     }
 
     /// The bytes a group holds, fixed by the shape: per arm the state's
-    /// `D` (upper triangle), `d` and `g`, and the eigendecomposition read
-    /// from `D` (`k` eigenvalues, `k^2` eigenvector entries, `k`
-    /// projections of `d`), all doubles; and the two weights and the draw
-    /// count.
+    /// `D` (upper triangle), `d` and `g`, and the factor read from them
+    /// (`R`'s upper triangle, `u` and the `g` it was read at), all doubles;
+    /// and the two weights and the draw count.
     pub fn state_bytes(&self) -> u64 {
         let k = self.k_total() as u64;
         let tri = k.saturating_mul(k.saturating_add(1)) / 2;
         let per_arm = tri
-            .saturating_add(k.saturating_mul(k))
-            .saturating_add(k.saturating_mul(3))
+            .saturating_add(k)
             .saturating_add(1)
+            .saturating_mul(2)
             .saturating_mul(8);
         (self.n_arms as u64)
             .saturating_mul(per_arm)
@@ -224,230 +223,76 @@ const fn packed_len(k: usize) -> usize {
     k * (k + 1) / 2
 }
 
-/// The most implicit QL iterations one eigenvalue takes. Convergence is
-/// cubic, and EISPACK's `tql2` settles each eigenvalue in one or two: a
-/// bound on a loop, not on data.
-const MAX_QL_ITERATIONS: usize = 64;
-
-/// The eigendecomposition of an arm's `D`, read from it and never saved.
-#[derive(Debug, Clone, Default, PartialEq)]
-struct Eigen {
-    /// Eigenvalues `e_i`, clamped at 0 (`D` is positive semidefinite).
-    e: Vec<f64>,
-    /// Eigenvectors, column `i` at `v[i * k..(i + 1) * k]`.
-    v: Vec<f64>,
-    /// `c_i = v_i' d`.
-    c: Vec<f64>,
+/// The factor of an arm's `A = ridge I + g D` at one `g`, read from the
+/// state and never saved: `A = R'R` with `R` upper triangular (packed as
+/// `D` is) and `u = R^-T (g d)`, so that for `t = R^-T z`
+/// `z' beta = t' u` and `z' A^-1 z = ||t||^2`.
+#[derive(Debug, Clone)]
+struct Factor {
+    r: Vec<f64>,
+    u: Vec<f64>,
+    /// The `g` the factor was read at; NaN while it holds none.
+    at: f64,
 }
 
-/// `sqrt(a^2 + b^2)` without overflow or underflow, by IEEE arithmetic and
-/// `sqrt` alone: the same bits on every platform, where `f64::hypot` is the
-/// platform's.
+impl Default for Factor {
+    fn default() -> Self {
+        Self {
+            r: Vec::new(),
+            u: Vec::new(),
+            at: f64::NAN,
+        }
+    }
+}
+
+impl Factor {
+    /// Read `A = ridge I + g D` and `u` afresh at `g` from the arm's state,
+    /// by the outer-product Cholesky over `R`'s packed rows (each inner loop
+    /// a contiguous slice). Every Schur complement of `A` is at least
+    /// `ridge` (`A - ridge I` is positive semidefinite), so a pivot below it
+    /// is rounding and reads `ridge`; a NaN pivot stays NaN and nulls the
+    /// row's scores.
+    fn read(&mut self, k: usize, ridge: f64, g: f64, arm: &ArmState) {
+        let r = &mut self.r;
+        r.clear();
+        r.extend(arm.d_info.iter().map(|v| g * v));
+        for i in 0..k {
+            r[base(k, i) + i] += ridge;
+        }
+        for i in 0..k {
+            let di = base(k, i);
+            let piv = r[di + i];
+            let rii = if piv < ridge { ridge } else { piv }.sqrt();
+            r[di + i] = rii;
+            for x in &mut r[di + i + 1..di + k] {
+                *x /= rii;
+            }
+            for j in i + 1..k {
+                let (head, tail) = r.split_at_mut(base(k, j) + j);
+                let rij = head[di + j];
+                for (x, &y) in tail[..k - j].iter_mut().zip(&head[di + j..di + k]) {
+                    *x -= rij * y;
+                }
+            }
+        }
+        self.u.clear();
+        self.u.extend(arm.d_rhs.iter().map(|v| g * v));
+        forward(k, r, &mut self.u);
+        self.at = g;
+    }
+}
+
+/// `t <- R^-T t` for `R` upper triangular and packed: `R' x = t` solved
+/// forward, each step along one of `R`'s rows.
 #[inline]
-fn pythag(a: f64, b: f64) -> f64 {
-    let (a, b) = (a.abs(), b.abs());
-    let (big, small) = if a >= b { (a, b) } else { (b, a) };
-    if big == 0.0 {
-        return 0.0;
-    }
-    let r = small / big;
-    big * (1.0 + r * r).sqrt()
-}
-
-/// `D = V diag(e) V'` for the symmetric `D` held as a packed upper triangle:
-/// Householder's reduction to tridiagonal form and the implicit QL
-/// iteration (EISPACK's `tred2` and `tql2`, in JAMA's form), `O(k^3)` with
-/// no sweeps to count. IEEE arithmetic and `sqrt` alone, so the same bits on
-/// every platform. `a` is scratch: `V` row-major, then the off-diagonal.
-fn symmetric_eigen(k: usize, packed: &[f64], a: &mut Vec<f64>, out: &mut Eigen) {
-    a.clear();
-    a.resize(k * k + k, 0.0);
-    let (a, e) = a.split_at_mut(k * k);
-    out.v.clear();
-    out.v.resize(k * k, 0.0);
-    out.e.clear();
-    out.e.resize(k, 0.0);
-    if k == 0 {
-        return;
-    }
-    // `a` is held transposed, row `j` at `a[j * k..]` the column `j` of
-    // JAMA's form: every inner loop of the reduction then runs along a
-    // contiguous slice, with the same operations in the same order (review
-    // 584 M7b: the bits are the strided form's, held by a test).
+fn forward(k: usize, r: &[f64], t: &mut [f64]) {
     for i in 0..k {
-        for j in i..k {
-            let x = packed[base(k, i) + j];
-            a[j * k + i] = x;
-            a[i * k + j] = x;
+        let di = base(k, i);
+        let ti = t[i] / r[di + i];
+        t[i] = ti;
+        for (x, &rij) in t[i + 1..k].iter_mut().zip(&r[di + i + 1..di + k]) {
+            *x -= rij * ti;
         }
-    }
-    let d = &mut out.e;
-    // tred2: Householder reduction to tridiagonal form, accumulated in `a`.
-    for j in 0..k {
-        d[j] = a[j * k + (k - 1)];
-    }
-    for i in (1..k).rev() {
-        let mut scale = 0.0;
-        let mut h = 0.0;
-        for dk in &d[..i] {
-            scale += dk.abs();
-        }
-        if scale == 0.0 {
-            e[i] = d[i - 1];
-            for j in 0..i {
-                d[j] = a[j * k + (i - 1)];
-                a[j * k + i] = 0.0;
-                a[i * k + j] = 0.0;
-            }
-        } else {
-            for dk in &mut d[..i] {
-                *dk /= scale;
-                h += *dk * *dk;
-            }
-            let mut f = d[i - 1];
-            let mut g = h.sqrt();
-            if f > 0.0 {
-                g = -g;
-            }
-            e[i] = scale * g;
-            h -= f * g;
-            d[i - 1] = f - g;
-            e[..i].fill(0.0);
-            for j in 0..i {
-                f = d[j];
-                a[i * k + j] = f;
-                let row = &a[j * k..j * k + i];
-                g = e[j] + row[j] * f;
-                for ((em, &am), &dm) in e[j + 1..i].iter_mut().zip(&row[j + 1..]).zip(&d[j + 1..i])
-                {
-                    g += am * dm;
-                    *em += am * f;
-                }
-                e[j] = g;
-            }
-            f = 0.0;
-            for j in 0..i {
-                e[j] /= h;
-                f += e[j] * d[j];
-            }
-            let hh = f / (h + h);
-            for j in 0..i {
-                e[j] -= hh * d[j];
-            }
-            for j in 0..i {
-                f = d[j];
-                g = e[j];
-                let row = &mut a[j * k + j..j * k + i];
-                for ((am, &em), &dm) in row.iter_mut().zip(&e[j..i]).zip(&d[j..i]) {
-                    *am -= f * em + g * dm;
-                }
-                d[j] = a[j * k + (i - 1)];
-                a[j * k + i] = 0.0;
-            }
-        }
-        d[i] = h;
-    }
-    for i in 0..k - 1 {
-        a[i * k + (k - 1)] = a[i * k + i];
-        a[i * k + i] = 1.0;
-        let h = d[i + 1];
-        if h != 0.0 {
-            let (lo, hi) = a.split_at_mut((i + 1) * k);
-            let next = &hi[..=i];
-            for (dm, &x) in d[..=i].iter_mut().zip(next) {
-                *dm = x / h;
-            }
-            for j in 0..=i {
-                let row = &mut lo[j * k..j * k + i + 1];
-                let g = next.iter().zip(row.iter()).fold(0.0, |g, (x, y)| g + x * y);
-                for (x, &dm) in row.iter_mut().zip(&d[..=i]) {
-                    *x -= g * dm;
-                }
-            }
-        }
-        a[(i + 1) * k..(i + 1) * k + i + 1].fill(0.0);
-    }
-    for j in 0..k {
-        d[j] = a[j * k + (k - 1)];
-        a[j * k + (k - 1)] = 0.0;
-    }
-    a[(k - 1) * k + (k - 1)] = 1.0;
-    e[0] = 0.0;
-    // The eigenvectors as columns, each contiguous, for the QL rotations:
-    // the transposed `a` is already that layout.
-    out.v.copy_from_slice(a);
-    let v = &mut out.v;
-    // tql2: the implicit QL iteration on the tridiagonal (d, e).
-    for i in 1..k {
-        e[i - 1] = e[i];
-    }
-    e[k - 1] = 0.0;
-    let mut f = 0.0;
-    let mut tst1 = 0.0_f64;
-    let eps = f64::EPSILON;
-    for l in 0..k {
-        tst1 = tst1.max(d[l].abs() + e[l].abs());
-        let mut m = l;
-        while m < k - 1 && e[m].abs() > eps * tst1 {
-            m += 1;
-        }
-        if m > l {
-            for _ in 0..MAX_QL_ITERATIONS {
-                let mut g = d[l];
-                let mut p = (d[l + 1] - g) / (2.0 * e[l]);
-                let mut r = pythag(p, 1.0);
-                if p < 0.0 {
-                    r = -r;
-                }
-                d[l] = e[l] / (p + r);
-                d[l + 1] = e[l] * (p + r);
-                let dl1 = d[l + 1];
-                let mut h = g - d[l];
-                for di in &mut d[l + 2..] {
-                    *di -= h;
-                }
-                f += h;
-                p = d[m];
-                let mut c = 1.0;
-                let mut c2 = c;
-                let mut c3 = c;
-                let el1 = e[l + 1];
-                let mut s = 0.0;
-                let mut s2 = 0.0;
-                for i in (l..m).rev() {
-                    c3 = c2;
-                    c2 = c;
-                    s2 = s;
-                    g = c * e[i];
-                    h = c * p;
-                    r = pythag(p, e[i]);
-                    e[i + 1] = s * r;
-                    s = e[i] / r;
-                    c = p / r;
-                    p = c * d[i] - s * g;
-                    d[i + 1] = h + s * (c * g + s * d[i]);
-                    let (lo, hi) = v.split_at_mut((i + 1) * k);
-                    let (vi, vi1) = (&mut lo[i * k..], &mut hi[..k]);
-                    for (x, y) in vi.iter_mut().zip(vi1.iter_mut()) {
-                        let hy = *y;
-                        *y = s * *x + c * hy;
-                        *x = c * *x - s * hy;
-                    }
-                }
-                p = -s * s2 * c3 * el1 * e[l] / dl1;
-                e[l] = s * p;
-                d[l] = c * p;
-                if e[l].abs() <= eps * tst1 {
-                    break;
-                }
-            }
-        }
-        d[l] += f;
-        e[l] = 0.0;
-    }
-    for x in d.iter_mut() {
-        // `D` is positive semidefinite: a negative eigenvalue is rounding.
-        *x = x.max(0.0);
     }
 }
 
@@ -460,35 +305,19 @@ struct ArmState {
     d_rhs: Vec<f64>,
     /// The decay since the arm's last pull, `g` in `[0, 1]`.
     g: f64,
-    #[serde(skip)]
-    eig: Eigen,
 }
 
 impl ArmState {
     fn new(k: usize) -> Self {
-        let mut arm = Self {
+        Self {
             d_info: vec![0.0; packed_len(k)],
             d_rhs: vec![0.0; k],
             g: 1.0,
-            eig: Eigen::default(),
-        };
-        arm.decompose(k, &mut Vec::new());
-        arm
-    }
-
-    /// Read `D`'s eigendecomposition and `c = V' d` afresh from the state.
-    fn decompose(&mut self, k: usize, scratch: &mut Vec<f64>) {
-        symmetric_eigen(k, &self.d_info, scratch, &mut self.eig);
-        self.eig.c.clear();
-        self.eig.c.resize(k, 0.0);
-        for i in 0..k {
-            let col = &self.eig.v[i * k..(i + 1) * k];
-            self.eig.c[i] = col.iter().zip(&self.d_rhs).map(|(v, d)| v * d).sum();
         }
     }
 
     /// `D <- g D + w z z'`, `d <- g d + w y z`, `g <- 1`.
-    fn fold(&mut self, k: usize, z: &[f64], w: f64, y: f64, scratch: &mut Vec<f64>) {
+    fn fold(&mut self, k: usize, z: &[f64], w: f64, y: f64) {
         let g = self.g;
         for i in 0..k {
             let wzi = w * z[i];
@@ -499,51 +328,21 @@ impl ArmState {
             self.d_rhs[i] = g * self.d_rhs[i] + wzi * y;
         }
         self.g = 1.0;
-        self.decompose(k, scratch);
     }
 
-    /// `p = V' z` into `p`.
-    #[inline]
-    fn project(&self, k: usize, z: &[f64], p: &mut [f64]) {
-        for (i, pi) in p.iter_mut().enumerate() {
-            let col = &self.eig.v[i * k..(i + 1) * k];
-            *pi = col.iter().zip(z).map(|(v, x)| v * x).sum();
-        }
-    }
-
-    /// `z' beta` at decay `g` from `p = V' z`.
-    #[inline]
-    fn mean(&self, g: f64, ridge: f64, p: &[f64]) -> f64 {
-        if g == 0.0 {
-            return 0.0;
-        }
-        p.iter()
-            .zip(&self.eig.e)
-            .zip(&self.eig.c)
-            .map(|((pi, ei), ci)| pi * (g * ci) / (g * ei + ridge))
-            .sum()
-    }
-
-    /// `t_i = p_i / sqrt(g e_i + ridge)` in place: `z' A^-1 z = ||t||^2`.
-    #[inline]
-    fn whiten(&self, g: f64, ridge: f64, p: &mut [f64]) {
-        for (pi, ei) in p.iter_mut().zip(&self.eig.e) {
-            *pi /= (g * ei + ridge).sqrt();
-        }
-    }
-
-    /// The coefficients `beta = sum_i v_i g c_i / (g e_i + ridge)`.
+    /// The coefficients `beta = R^-1 u` at the arm's own `g`.
     fn beta(&self, k: usize, ridge: f64) -> Vec<f64> {
-        let g = self.g;
-        let mut beta = vec![0.0; k];
-        if g == 0.0 {
-            return beta;
-        }
-        for i in 0..k {
-            let f = g * self.eig.c[i] / (g * self.eig.e[i] + ridge);
-            for (b, v) in beta.iter_mut().zip(&self.eig.v[i * k..(i + 1) * k]) {
-                *b += v * f;
-            }
+        let mut f = Factor::default();
+        f.read(k, ridge, self.g, self);
+        let mut beta = f.u;
+        for i in (0..k).rev() {
+            let di = base(k, i);
+            let s: f64 = f.r[di + i + 1..di + k]
+                .iter()
+                .zip(&beta[i + 1..])
+                .map(|(r, b)| r * b)
+                .sum();
+            beta[i] = (beta[i] - s) / f.r[di + i];
         }
         beta
     }
@@ -567,12 +366,22 @@ fn norm(t: &[f64]) -> f64 {
             .sqrt()
 }
 
-/// Reusable per-row scratch buffers (never serialized).
+/// Reusable per-row buffers (never serialized): `z`, `t`, and each arm's
+/// factor, kept while its `g` and its state are unchanged (a row with no
+/// decay, an arm not logged), each a function of the state alone.
 #[derive(Clone, Default)]
 struct BanditWork {
     z: Vec<f64>,
-    p: Vec<f64>,
-    eigen: Vec<f64>,
+    t: Vec<f64>,
+    factors: Vec<Factor>,
+}
+
+impl BanditWork {
+    fn sized(&mut self, k: usize, n_arms: usize) {
+        self.z.resize(k, 0.0);
+        self.t.resize(k, 0.0);
+        self.factors.resize_with(n_arms, Factor::default);
+    }
 }
 
 impl std::fmt::Debug for BanditWork {
@@ -672,15 +481,7 @@ impl Bandit {
 
     /// Score every arm into `out` at the row's own decay `lam` and draw
     /// index `n`, without moving the state.
-    fn score_with(
-        &self,
-        x: &[f64],
-        lam: f64,
-        n: u64,
-        z: &mut [f64],
-        p: &mut [f64],
-        out: &mut Step,
-    ) {
+    fn score_with(&self, x: &[f64], lam: f64, n: u64, work: &mut BanditWork, out: &mut Step) {
         let n_out = self.cfg.n_outputs();
         out.pred.clear();
         out.pred.resize(n_out, f64::NAN);
@@ -693,29 +494,40 @@ impl Bandit {
 
         let k = self.cfg.k_total();
         let ridge = self.cfg.ridge;
+        let BanditWork { z, t, factors } = work;
         self.fill_z(x, z);
         let stream = self.draw_stream();
         let mut normals = stream.reader(LANE_POLICY_NORMAL, n, 0);
+        // `A >= ridge I`, so `sqrt(z' A^-1 z)` is at most this; past it is
+        // rounding, which a factor of conditioning near `1/eps` can reach.
+        let cap = norm(z) / ridge.sqrt();
         let mut best_arm = 0usize;
         let mut best_score = f64::NEG_INFINITY;
-        for (a, st) in self.arms.iter().enumerate() {
+        for ((a, st), f) in self.arms.iter().enumerate().zip(factors.iter_mut()) {
             let g = st.g * lam;
-            st.project(k, z, p);
-            let mean = st.mean(g, ridge, p);
+            if f.at.to_bits() != g.to_bits() {
+                f.read(k, ridge, g, st);
+            }
+            t.copy_from_slice(z);
+            forward(k, &f.r, t);
+            let mean: f64 = t.iter().zip(&f.u).map(|(ti, ui)| ti * ui).sum();
             let s = match self.cfg.policy {
                 BanditPolicy::Linucb => {
                     if self.cfg.alpha > 0.0 {
-                        st.whiten(g, ridge, p);
-                        mean + self.cfg.alpha * norm(p)
+                        let width = norm(t);
+                        mean + self.cfg.alpha * if width > cap { cap } else { width }
                     } else {
                         mean
                     }
                 }
                 BanditPolicy::Lints => {
-                    st.whiten(g, ridge, p);
                     let mut dot = 0.0;
-                    for &ti in p.iter() {
+                    for &ti in t.iter() {
                         dot += ti * normals.next_normal();
+                    }
+                    let width = norm(t);
+                    if width > cap {
+                        dot *= cap / width;
                     }
                     mean + self.cfg.alpha * dot
                 }
@@ -765,17 +577,15 @@ impl Bandit {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
-        let k = self.cfg.k_total();
-        let mut z = vec![0.0; k];
-        let mut p = vec![0.0; k];
+        let mut work = BanditWork::default();
+        work.sized(self.cfg.k_total(), self.cfg.n_arms);
         let mut out = Step::default();
         let lam = self.cfg.decay.factor(d_clock);
         self.score_with(
             x,
             lam,
             self.n_scored.wrapping_add(ahead),
-            &mut z,
-            &mut p,
+            &mut work,
             &mut out,
         );
         out
@@ -797,10 +607,9 @@ impl OnlineModel for Bandit {
         }
         let k = self.cfg.k_total();
         let mut work = std::mem::take(&mut self.work);
-        work.z.resize(k, 0.0);
-        work.p.resize(k, 0.0);
+        work.sized(k, self.cfg.n_arms);
         let lam = self.cfg.decay.factor(d_clock);
-        self.score_with(x, lam, self.n_scored, &mut work.z, &mut work.p, out);
+        self.score_with(x, lam, self.n_scored, &mut work, out);
 
         if lam != 1.0 {
             for arm in &mut self.arms {
@@ -815,7 +624,8 @@ impl OnlineModel for Bandit {
             let reward = y.first().copied().flatten().filter(|&v| crate::usable(v));
             if let (Some(r), Some(a)) = (reward, self.arm_index(y)) {
                 self.fill_z(x, &mut work.z);
-                self.arms[a].fold(k, &work.z, weight, r, &mut work.eigen);
+                self.arms[a].fold(k, &work.z, weight, r);
+                work.factors[a].at = f64::NAN;
                 self.w_learned += weight;
             }
         }
@@ -898,10 +708,6 @@ impl OnlineModel for Bandit {
             }
         }
         let mut m = m;
-        let mut scratch = Vec::new();
-        for arm in &mut m.arms {
-            arm.decompose(k, &mut scratch);
-        }
         m.work = BanditWork::default();
         Ok(m)
     }
