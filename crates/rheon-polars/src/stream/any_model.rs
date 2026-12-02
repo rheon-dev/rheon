@@ -347,6 +347,8 @@ impl AnyModel {
             (AnyModel::Audit(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Krls(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Dependence(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
+            (AnyModel::Realized(m), Some(s)) => *out = m.predict_at(x, y, d_clock, s),
+            (AnyModel::PowerVariation(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             _ => self.predict_into(x, y, d_clock, out),
         }
     }
@@ -399,6 +401,8 @@ impl AnyModel {
             AnyModel::Audit(m) => m.predict_at(x, d_clock, s),
             AnyModel::Krls(m) => m.predict_with_floor_at(x, y, d_clock, floor, s),
             AnyModel::Dependence(m) => m.predict_at(x, d_clock, s),
+            AnyModel::Realized(m) => m.predict_at(x, y, d_clock, s),
+            AnyModel::PowerVariation(m) => m.predict_at(x, d_clock, s),
             _ => self.predict_with_floor(x, y, d_clock, floor),
         }
     }

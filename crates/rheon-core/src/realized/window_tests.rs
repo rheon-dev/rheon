@@ -107,8 +107,9 @@ fn a_window_of_rows_is_the_papers_measures_of_its_returns() {
 /// The rows of a window of `D` clock units, on an irregular clock whose
 /// steps are 64ths, so that many rows are exactly `D` old: under `closed =
 /// "right"` a row exactly `D` old has left, under `"both"` it is kept. At
-/// row `i` the window is that of the row before, and the outputs are the
-/// papers' measures of its returns, on both sides of the edge.
+/// row `i` the window is the rows before it within `D` of its own stamp
+/// (review 584, P3-12), and the outputs are the papers' measures of its
+/// returns, on both sides of the edge.
 #[test]
 fn a_window_of_clock_units_holds_the_rows_of_its_span_on_either_edge() {
     let n = 3_000;
@@ -135,15 +136,17 @@ fn a_window_of_clock_units_holds_the_rows_of_its_span_on_either_edge() {
         let rows: Vec<Row> = (0..n).map(|i| (d[i], vec![Some(r[i])], 1.0)).collect();
         let steps = run(&mut m, &rows);
         for i in 1..n {
-            let last = t[i - 1];
+            let last = t[i];
             let from = (0..i)
                 .find(|&j| {
                     let age = last - t[j];
                     age < span || (closed == WindowClosed::Both && age == span)
                 })
-                .unwrap();
+                .unwrap_or(i);
             ties += usize::from(last - t[from.saturating_sub(1)] == span);
-            if i % 7 == 0 || from > 0 && last - t[from - 1] == span {
+            if from == i {
+                assert_eq!(steps[i].n_eff, 0.0, "row {i}");
+            } else if i % 7 == 0 || from > 0 && last - t[from - 1] == span {
                 hold(
                     &mut worst,
                     gaps(&steps[i].pred, &paper::measures(&r[from..i])),

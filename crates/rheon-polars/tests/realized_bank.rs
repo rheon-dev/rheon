@@ -321,3 +321,42 @@ fn a_burst_warns_once_and_is_refused_at_the_cap() {
     assert!(err.contains(&format!("max_state_bytes of {cap}")), "{err}");
     assert!(bank.take_notices().is_empty(), "the warning is said once");
 }
+
+/// Review 584, P3-12: a row at clock `T` reads the window `(T − D, T]`, as
+/// Polars' `rolling_*_by` does, so a row three hours after the last reads an
+/// empty window, as the first row does, and not the five returns of three
+/// hours before; `power_variation` alike.
+#[test]
+fn a_row_after_a_gap_reads_the_window_at_its_own_stamp() {
+    let df = df!(
+        "g" => ["x"; 6],
+        "t" => [0.0, 1.0, 2.0, 3.0, 4.0, 180.0],
+        "a" => [0.01, -0.02, 0.015, 0.03, -0.01, 0.02],
+        "b" => [0.01, -0.02, 0.015, 0.03, -0.01, 0.02]
+    )
+    .unwrap();
+    let s = spec(r#", "window_size": 5.0"#, r#""half_life": "inf","#);
+    let out = run(&s, &df, 6);
+    let rv = field(&out, "rv_a");
+    assert_eq!(bits(&rv[5..6]), bits(&rv[0..1]), "{rv:?}");
+    assert!(rv[4].is_some_and(|v| v > 0.0), "{rv:?}");
+    let pv: Spec = serde_json::from_str(
+        r#"{"name": "r", "model": {"type": "power_variation", "terms": [{"name": "rv", "powers": [2.0]}],
+            "window_size": 5.0}, "targets": ["a"], "features": [], "clock": "t", "group": "g",
+            "gap_cap": 1e9, "half_life": "inf", "min_weight": 0.0}"#,
+    )
+    .unwrap();
+    let out = run(&pv, &df, 6);
+    let col = out
+        .column("r")
+        .unwrap()
+        .struct_()
+        .unwrap()
+        .fields_as_series();
+    let first = col
+        .iter()
+        .find(|c| c.name().as_str().starts_with("rv"))
+        .unwrap();
+    let v: Vec<Option<f64>> = first.f64().unwrap().iter().collect();
+    assert_eq!(bits(&v[5..6]), bits(&v[0..1]), "{v:?}");
+}
