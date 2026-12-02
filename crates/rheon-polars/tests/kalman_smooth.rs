@@ -510,7 +510,8 @@ fn a_loaded_smoother_of_another_shape_is_refused() {
     let mut bank = Bank::new(vec![s]).unwrap();
     bank.fit_predict(&frame(60, 9)).unwrap();
     let bytes = bank.save_bytes().unwrap();
-    let edited = |edit: &dyn Fn(&mut Vec<(rmpv::Value, rmpv::Value)>)| {
+    type Pairs = Vec<(rmpv::Value, rmpv::Value)>;
+    let edited = |edit: &dyn Fn(&mut Pairs)| {
         let mut v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
         let rmpv::Value::Map(top) = &mut v else {
             panic!("a map")

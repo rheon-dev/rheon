@@ -122,7 +122,11 @@ ADWIN_DEFAULTS = {
 #: The spec's name for each of river's that the spec uses for another
 #: thing: ADWIN's ``clock`` is ``scan_every_rows``, KSWIN's ``window_size``
 #: is ``window_rows``, DDM's ``drift_threshold`` is ``drift_sigmas``.
-RIVER_NAME = {"scan_every_rows": "clock", "window_rows": "window_size", "drift_sigmas": "drift_threshold"}
+RIVER_NAME = {
+    "scan_every_rows": "clock",
+    "window_rows": "window_size",
+    "drift_sigmas": "drift_threshold",
+}
 
 
 def _river(options: dict) -> dict:
