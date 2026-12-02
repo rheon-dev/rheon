@@ -781,3 +781,33 @@ def test_lasso_solve_failures_uses_rate_threshold():
         )
         codes = [r.code for r in found]
         assert ("solve_failures" in codes) == should_fire, (solves, fails, codes)
+
+
+def test_a_vif_and_a_correlation_are_read_against_their_own_noise():
+    """No wait of ten Kish rows a coefficient: a VIF is signal where its
+    ``R²``'s exact ``F`` tail is under the level, and a correlation where
+    its ``t`` is, both sides of each, against scipy's tails."""
+    from scipy.stats import f as f_dist
+    from scipy.stats import t as t_dist
+
+    level = _check.GRAM_LEVEL
+    r2 = 1.0 - 1.0 / 30.0
+    for n in (7.0, 12.0, 40.0):
+        stat = (r2 / 4.0) / ((1.0 - r2) / (n - 5.0))
+        want = f_dist.sf(stat, 4.0, n - 5.0)
+        assert _check._f_sf(stat, 4.0, n - 5.0) == pytest.approx(want, rel=1e-10)
+        assert _check.vif_is_signal(30.0, n, 5) is bool(want < level)
+    assert not _check.vif_is_signal(30.0, 7.0, 5)
+    assert _check.vif_is_signal(30.0, 40.0, 5)
+    # the edge: the n at which a VIF of 30 among five features passes
+    edge = next(
+        n for n in range(6, 200) if f_dist.sf((r2 / 4) / ((1 - r2) / (n - 5)), 4, n - 5) < level
+    )
+    assert not _check.vif_is_signal(30.0, edge - 1.0, 5) and _check.vif_is_signal(
+        30.0, float(edge), 5
+    )
+    for n in (4.0, 9.0):
+        r = 0.99999
+        tt = r * math.sqrt((n - 2.0) / (1.0 - r * r))
+        assert _check.corr_is_signal(r, n) is bool(2.0 * t_dist.sf(tt, n - 2.0) < level)
+    assert not _check.corr_is_signal(0.9999, 2.0)
