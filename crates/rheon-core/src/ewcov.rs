@@ -2850,7 +2850,9 @@ impl Windowed {
     /// The precision prior in sum form of the window cut at `old`
     /// ([`crate::window::FirstRows::prior`]).
     fn prior(&self, old: &crate::Moments) -> Option<f64> {
-        self.firsts.as_ref()?.prior(old.rows?, self.snaps.product(0)?)
+        self.firsts
+            .as_ref()?
+            .prior(old.rows?, self.snaps.product(0)?)
     }
 }
 
@@ -3000,7 +3002,8 @@ impl EwCovModel {
         if old.w == 0.0 {
             return &self.cov;
         }
-        kept.get().of(&self.cov, old, f, old.q.map(|_| 0.0), win.prior(old))
+        kept.get()
+            .of(&self.cov, old, f, old.q.map(|_| 0.0), win.prior(old))
     }
 
     /// The components currently in force, if a refresh has happened.

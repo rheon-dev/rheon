@@ -3746,9 +3746,15 @@ fn a_window_reads_the_prior_its_own_rows_give() {
             let got = m.mahal(&probe);
             let want = fresh.mahal(&probe);
             let what = format!("half-life {half_life} scale {scale}");
-            assert!((got - want).abs() <= 1e-9 * want, "{what}: {got} against {want}");
+            assert!(
+                (got - want).abs() <= 1e-9 * want,
+                "{what}: {got} against {want}"
+            );
             let unit = *at_unit.get_or_insert(got);
-            assert!((got - unit).abs() <= 1e-9 * unit, "{what}: {got} against {unit}");
+            assert!(
+                (got - unit).abs() <= 1e-9 * unit,
+                "{what}: {got} against {unit}"
+            );
         }
     }
 }

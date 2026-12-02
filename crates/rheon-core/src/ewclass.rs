@@ -921,7 +921,13 @@ impl EwClass {
             let firsts = win.firsts.as_ref()?.get(c)?;
             firsts.prior(rows?, now?)
         };
-        for (c, ((cov, old_c), out)) in self.classes.iter().zip(&old.classes).zip(classes).enumerate() {
+        for (c, ((cov, old_c), out)) in self
+            .classes
+            .iter()
+            .zip(&old.classes)
+            .zip(classes)
+            .enumerate()
+        {
             // A class with nothing inside the window scores nothing rather
             // than scoring on rows the window excludes.
             if !crate::window::truncated_into(cov, old_c, f, out, work) {
@@ -934,8 +940,12 @@ impl EwClass {
         if diag.len() != n {
             *diag = self.diag_classes[..n].to_vec();
         }
-        for (c, ((cov, old_c), out)) in
-            self.diag_classes.iter().zip(&old.diag_classes).zip(diag).enumerate()
+        for (c, ((cov, old_c), out)) in self
+            .diag_classes
+            .iter()
+            .zip(&old.diag_classes)
+            .zip(diag)
+            .enumerate()
         {
             if !crate::window::truncated_diag_into(cov, old_c, f, out, work) {
                 crate::window::emptied_diag_into(cov, None, out, work);
@@ -3991,7 +4001,11 @@ mod tests {
             let win = m.win.as_ref().unwrap();
             let held = win.snaps.len();
             for first in win.firsts.as_ref().unwrap() {
-                assert!(first.len() <= held + 1, "row {i}: {} for {held}", first.len());
+                assert!(
+                    first.len() <= held + 1,
+                    "row {i}: {} for {held}",
+                    first.len()
+                );
             }
         }
     }

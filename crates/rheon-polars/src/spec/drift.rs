@@ -67,7 +67,12 @@ impl DriftKind {
                 "max_state_bytes",
                 "range",
             ],
-            Self::Ddm => &["error_above", "error_above_sigma", "warm_start", "drift_sigmas"],
+            Self::Ddm => &[
+                "error_above",
+                "error_above_sigma",
+                "warm_start",
+                "drift_sigmas",
+            ],
             Self::Eddm => &["error_above", "error_above_sigma", "warm_start", "beta"],
             Self::Kswin => &[
                 "alpha",
