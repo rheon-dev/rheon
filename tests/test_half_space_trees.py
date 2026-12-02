@@ -404,7 +404,7 @@ def test_river_on_shared_uniforms_gives_the_rust_tests_constants() -> None:
     """River's trees and scores on the shared uniforms are the constants the
     Rust test holds rheon's construction and scoring to, to the bit: together
     the two say rheon builds and scores as river does on the same draws."""
-    src = (Path(__file__).parents[1] / "crates/rheon-core/src/hst.rs").read_text()
+    src = (Path(__file__).parents[1] / "crates/rheon-core/src/hst.rs").read_text(encoding="utf-8")
     body = src.split("const RIVER_SPLITS")[1]
     splits_src, scores_src = body.split("const RIVER_SCORES")
     want_splits = [

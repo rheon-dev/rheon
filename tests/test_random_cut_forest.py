@@ -42,7 +42,7 @@ import rrcf
 
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 
 def _roc_auc(y_true: np.ndarray, scores: np.ndarray) -> float:

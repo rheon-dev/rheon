@@ -3073,11 +3073,11 @@ their pooled spread, at level `delta` over the cuts scored (Bonferroni), so
 pure noise does not split. The ratio test alone, `merit_preprune = False`, is
 FIMT-DD's rule (Ikonomovska, Gama and Dzeroski 2011) and river's: it has no
 null split, and its tie-break `eps < tau` splits pure noise once enough rows
-have come. Every such one-step test reads only a cut's own two sides, so the
+have come. Every such one-step test reads only a cut's own two sides. So the
 first cut of an interaction no single cut shows, such as `y = sign(x0)
-sign(x1)`, looks exactly like a noise cut: under the default the root of such
-a target does not split, and under `merit_preprune = False` the tie-break
-starts it and the children's cuts then learn it. Every transcendental goes
+sign(x1)`, looks exactly like a noise cut. Under the default the root of such
+a target does not split. Under `merit_preprune = False` the tie-break starts
+it, and the children's cuts then learn it. Every transcendental goes
 through the pure-Rust `libm` crate so splits and states match across
 platforms.
 
