@@ -245,6 +245,17 @@ pub(crate) struct RefitBuf {
     /// encodings.
     #[serde(default)]
     resid: Option<Vec<f64>>,
+    /// The learned rows at which the refit is next tried before its cap
+    /// (review 584 M19-8): the first try at twice the coefficients, then at
+    /// each doubling of the buffer, until two tries agree ([`settled`]); 0
+    /// for none, the refit then waiting for its cap (or its span) alone, as
+    /// a buffer saved before tries were kept does.
+    #[serde(default)]
+    next_try: u32,
+    /// The fit of the last try, which the next is held against; `None`
+    /// before the first.
+    #[serde(default)]
+    last_try: Option<Vec<f64>>,
     /// Under a refit over a span of the clock, the stamp of the target's
     /// first learned row (task 538). Last, and written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -298,6 +309,10 @@ struct RefitBufFile {
     #[serde(default)]
     resid: Option<Vec<f64>>,
     #[serde(default)]
+    next_try: u32,
+    #[serde(default)]
+    last_try: Option<Vec<f64>>,
+    #[serde(default)]
     first: Option<crate::Stamp>,
 }
 
@@ -317,6 +332,8 @@ impl From<RefitBufFile> for RefitBuf {
             failed: f.failed,
             over_budget: f.over_budget,
             resid: f.resid,
+            next_try: f.next_try,
+            last_try: f.last_try,
             first: f.first,
             median: HeldMedian::new(1),
             reserved: Reserved(false),
@@ -389,6 +406,8 @@ impl RefitBuf {
             failed: false,
             over_budget: false,
             resid: None,
+            next_try: 0,
+            last_try: None,
             first: None,
             median: HeldMedian::new(1),
             reserved: Reserved(false),
@@ -576,7 +595,45 @@ impl RefitBuf {
             self.median.insert(0, e, w);
         }
         self.learned += 1;
-        self.learned >= cap
+        self.learned >= cap || (self.next_try > 0 && self.learned == self.next_try)
+    }
+
+    /// The refit's tries planned on a fresh buffer: the first at `first`
+    /// learned rows where that is below `cap` (review 584 M19-8). A buffer
+    /// that has learned a row keeps what it had, so one saved before tries
+    /// were kept goes on to its cap as it would have.
+    pub(crate) fn plan_tries(&mut self, first: u32, cap: u32) {
+        if !self.done && self.learned == 0 && self.next_try == 0 && first < cap {
+            self.next_try = first;
+        }
+    }
+
+    /// Whether the refit tries again at a later count, its span having run
+    /// (a span refit whose scale was not yet identified).
+    pub(crate) fn retrying(&self) -> bool {
+        !self.done && self.next_try > 0
+    }
+
+    /// The fit of the last try, if one ran.
+    pub(crate) fn last_try(&self) -> Option<&[f64]> {
+        self.last_try.as_deref()
+    }
+
+    /// A try that did not settle: the rows taken for it handed back, the
+    /// buffer open again, its `|e|` the try's residuals `absr` (so the
+    /// scale read while it waits is the try's), the try's fit kept for the
+    /// next to be held against, and the next try at twice the rows, or
+    /// none where that reaches `cap` (the cap's own refit then runs).
+    pub(crate) fn reopen(&mut self, t: Taken, absr: &[f64], beta: Vec<f64>, nf: usize, cap: u32) {
+        self.rows = t.rows;
+        self.ages = t.ages;
+        self.resid = t.resid.map(|_| absr.to_vec());
+        self.done = false;
+        self.last_try = Some(beta);
+        let next = self.learned.saturating_mul(2);
+        self.next_try = if next < cap { next } else { 0 };
+        self.reserved.0 = false;
+        self.rebuild_median(nf);
     }
 
     /// Room for the buffer's full size, `cap` rows of `nf` features (and
@@ -724,6 +781,7 @@ impl RefitBuf {
     /// from here (its `|e|`, where it kept them, an empty list).
     pub(crate) fn take(&mut self) -> Taken {
         self.done = true;
+        self.next_try = 0;
         // No tree, and no allocation for one.
         self.median = HeldMedian::new(0);
         self.reserved.0 = false;
@@ -1401,6 +1459,85 @@ pub(crate) fn converged(
         size = size.max(terms);
     }
     moved <= REFIT_TOL * scale.unwrap_or(0.0) + REFIT_ROUNDING * size
+}
+
+/// The Huber fit `beta`'s coefficient standard errors on the buffered
+/// rows, by Huber's sandwich at the rows' decayed weights `v`:
+///
+/// ```text
+/// u_i = r_i / s,  ψ = clip(u, ±δ),  ψ' = 1{|u| ≤ δ}
+/// A   = Σ v_i ψ'_i z_i z_i'       B = s² Σ v_i² ψ_i² z_i z_i'
+/// Cov = A⁻¹ B A⁻¹
+/// ```
+///
+/// the variance of an M-estimator's root (Huber 1967), weighted, as
+/// statsmodels' `RLM` forms it at unit weights up to its small-sample
+/// factor. `None` without a scale, or where `A` is not positive definite
+/// (no row inside the cut along some direction): the fit is then not
+/// identified, and no move is within an error it does not have.
+pub(crate) fn huber_se(
+    rows: &Rows<'_>,
+    beta: &[f64],
+    intercept: bool,
+    delta: f64,
+    scale: Option<f64>,
+) -> Option<Vec<f64>> {
+    let s = scale?;
+    let k = beta.len();
+    let v = rows.decayed_weights();
+    let (mut a, mut b) = (vec![0.0; k * k], vec![0.0; k * k]);
+    let mut z = vec![0.0; k];
+    for (i, &vi) in v.iter().enumerate() {
+        if !(vi > 0.0) {
+            continue;
+        }
+        let x = rows.x(i);
+        if intercept {
+            z[0] = 1.0;
+            z[1..].copy_from_slice(x);
+        } else {
+            z.copy_from_slice(x);
+        }
+        let u = (rows.y(i) - fitted(beta, x, intercept)) / s;
+        let inside = u.abs() <= delta;
+        let psi = u.clamp(-delta, delta);
+        let wa = if inside { vi } else { 0.0 };
+        let wb = vi * vi * psi * psi * s * s;
+        for p in 0..k {
+            for q in 0..k {
+                a[p * k + q] += wa * z[p] * z[q];
+                b[p * k + q] += wb * z[p] * z[q];
+            }
+        }
+    }
+    // `X = A⁻¹ B`, then `Cov = X A⁻¹ = (A⁻¹ X')'`, both symmetric.
+    let (x, attempts) = crate::solve::solve_spd(&a, &b, k, k)?;
+    if attempts > 0 {
+        return None;
+    }
+    let mut xt = vec![0.0; k * k];
+    for p in 0..k {
+        for q in 0..k {
+            xt[q * k + p] = x[p * k + q];
+        }
+    }
+    let (cov, _) = crate::solve::solve_spd(&a, &xt, k, k)?;
+    let se: Vec<f64> = (0..k).map(|j| cov[j * k + j].max(0.0).sqrt()).collect();
+    se.iter().all(|v| v.is_finite()).then_some(se)
+}
+
+/// Whether two tries of a refit agree: no coefficient of the newer fit
+/// `beta` moved from the older `prev` by more than its own standard error
+/// `se` at the newer try. Then the buffered rows determine the robust fit
+/// to within its sampling error, and buffering more moves it no further
+/// than another sample would.
+pub(crate) fn settled(prev: &[f64], beta: &[f64], se: &[f64]) -> bool {
+    prev.len() == beta.len()
+        && beta
+            .iter()
+            .zip(prev)
+            .zip(se)
+            .all(|((b, p), e)| (b - p).abs() <= *e)
 }
 
 /// A target's residual scale rebuilt from the converged fit's residuals.
