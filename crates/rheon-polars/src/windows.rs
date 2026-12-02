@@ -1555,27 +1555,27 @@ impl Queue {
                     // Each operator's sums are anchored at its own last row
                     // that added to them (`then_by`): where its operators'
                     // anchors are one, the discount is taken once.
+                    // The row's anchors start as the last row's, and move
+                    // to the row where it adds to the operator.
+                    let (from, sw) = (last * n, sum_w::<W>());
+                    self.back.at.extend_from_within(from..from + n);
+                    let Stack { at, sums, .. } = &mut self.back;
+                    let (last_ats, ats) = at[from..].split_at_mut(n);
+                    let last_sums = &sums[from * sw..(from + n) * sw];
                     let (mut f_at, mut f) = (f64::NAN, 1.0);
                     for j in 0..n {
-                        let last_at = self.back.at(last, j);
+                        let last_at = last_ats[j];
                         if last_at.to_bits() != f_at.to_bits() {
                             (f_at, f) = (last_at, k.discount_in(tau - last_at, &mut self.decay));
                         }
-                        let (a, a_at) = if self.is_point(j) {
-                            then_by_point(k, f, self.back.sum::<W>(last, j), last_at, own(j), tau)
+                        let sum = Acc::read(&last_sums[j * sw..], W);
+                        let (a, a_at) = if !self.point.is_empty() && self.point[j] {
+                            then_by_point(k, f, sum, last_at, own(j), tau)
                         } else {
-                            then_by(
-                                k,
-                                f,
-                                self.back.sum::<W>(last, j),
-                                last_at,
-                                own(j),
-                                tau,
-                                W && self.var[j],
-                            )
+                            then_by(k, f, sum, last_at, own(j), tau, W && self.var[j])
                         };
                         put::<W>(scratch, j, a);
-                        self.back.at.push(a_at);
+                        ats[j] = a_at;
                     }
                 }
             }
@@ -1708,34 +1708,28 @@ impl Queue {
                     // Each operator's anchor stays at this row where the
                     // newer rows add nothing to it (`then_by`), and is the
                     // newer rows' where they add to it.
+                    let (from, sw) = (newer * n, sum_w::<W>());
+                    self.front.at.extend_from_within(from..from + n);
+                    let Stack { at, sums, .. } = &mut self.front;
+                    let (newer_ats, ats) = at[from..].split_at_mut(n);
+                    let newer_sums = &sums[from * sw..(from + n) * sw];
                     let (mut f_at, mut f) = (f64::NAN, 1.0);
                     for j in 0..n {
-                        let newer_at = self.front.at(newer, j);
+                        let newer_at = newer_ats[j];
                         if newer_at.to_bits() != f_at.to_bits() {
                             (f_at, f) = (newer_at, k.discount_in(newer_at - tau, &mut self.decay));
                         }
-                        let (a, a_at) = if self.is_point(j) {
-                            then_by_point(
-                                k,
-                                f,
-                                self.back.own::<W>(i, j),
-                                tau,
-                                self.front.sum::<W>(newer, j),
-                                newer_at,
-                            )
+                        let (own, newer) = (
+                            self.back.own::<W>(i, j),
+                            Acc::read(&newer_sums[j * sw..], W),
+                        );
+                        let (a, a_at) = if !self.point.is_empty() && self.point[j] {
+                            then_by_point(k, f, own, tau, newer, newer_at)
                         } else {
-                            then_by(
-                                k,
-                                f,
-                                self.back.own::<W>(i, j),
-                                tau,
-                                self.front.sum::<W>(newer, j),
-                                newer_at,
-                                W && self.var[j],
-                            )
+                            then_by(k, f, own, tau, newer, newer_at, W && self.var[j])
                         };
                         put::<W>(scratch, j, a);
-                        self.front.at.push(a_at);
+                        ats[j] = a_at;
                     }
                 }
             }
