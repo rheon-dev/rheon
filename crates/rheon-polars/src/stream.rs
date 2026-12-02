@@ -664,6 +664,15 @@ pub struct Persisted {
     /// before it (task 341, schema 67). Written only by such a stream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_learned: Option<ClockState>,
+    /// Under `label_clock`, the models' own clock: the stamp of the newest
+    /// row they have learned, by its arrival on the stream's capped clock
+    /// (review 584, P4a-2 and P4a-11). A released row is dated by its own
+    /// stamp against it, so a late label is weighed by its row's age, and a
+    /// row only scored reads its distance from it. Before any row is
+    /// learned, the first held row's stamp and the step it arrived with,
+    /// the place the stream began at. Written only by such a stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_newest: Option<(Stamp, f64)>,
     /// Under `label_clock`, the rows accepted with a null label time, which
     /// are scored and never learned. Not written while 0.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
@@ -1764,6 +1773,7 @@ impl Stream {
                 coef_cadence: CoefCadence::default(),
                 restart_fold: None,
                 label_learned: spec.label_clock.as_ref().map(|_| ClockState::new()),
+                label_newest: None,
                 labels_missing: 0,
                 labels_dropped: 0,
             },
@@ -2440,6 +2450,8 @@ impl Stream {
                             parks: false,
                             w: 0.0,
                             zero: Weightless::No,
+                            label_step: None,
+                            age: 0.0,
                         });
                         if keep_elapsed {
                             elapsed.push(None);
@@ -2510,6 +2522,8 @@ impl Stream {
                     parks: false,
                     w: w.unwrap_or(1.0),
                     zero: Weightless::No,
+                    label_step: None,
+                    age: 0.0,
                 });
                 if keep_elapsed {
                     elapsed.push(None);
@@ -2578,6 +2592,8 @@ impl Stream {
                 parks: false,
                 w: w.unwrap_or(1.0),
                 zero: Weightless::No,
+                label_step: None,
+                age: 0.0,
             });
             if keep_elapsed {
                 elapsed.push(adv.elapsed_stamp);
@@ -2656,13 +2672,14 @@ impl Stream {
         let mut held_break = self.persisted.held_break;
         let mut learned = self.persisted.label_learned.clone();
         let (mut missing, mut dropped) = (0, 0);
+        let mut newest = self.persisted.label_newest;
         let mut places = Vec::new();
         let mut labels = LabelRun::of(
             spec,
             cfg,
             self.exact_caps,
             label,
-            &mut learned,
+            (&mut learned, &mut newest),
             &mut missing,
             &mut dropped,
             &mut places,
@@ -2921,7 +2938,10 @@ impl Stream {
             cfg,
             self.exact_caps,
             label,
-            &mut self.persisted.label_learned,
+            (
+                &mut self.persisted.label_learned,
+                &mut self.persisted.label_newest,
+            ),
             &mut self.persisted.labels_missing,
             &mut self.persisted.labels_dropped,
             &mut places,
@@ -3303,6 +3323,20 @@ impl Stream {
                 parks: false,
                 w: 1.0,
                 zero: Weightless::No,
+                // Under `label_clock`, its distance from the newest row
+                // learned on the capped clock of arrivals, as a row the
+                // stream scores reads it (review 584, P4a-2).
+                label_step: spec.label_clock.is_some().then(|| {
+                    let at = weightless::read_stamp(
+                        &self.persisted.clock,
+                        cfg,
+                        &self.exact_caps,
+                        clock.map(|c| c.at(i)),
+                        session.map(|s| s[i]),
+                    );
+                    label_delay::scored_step(self.persisted.label_newest, at, adv.d_clock, cfg)
+                }),
+                age: 0.0,
             };
             // A new session's row under `group_close = "session"` is a fresh
             // stream's first row, as `fit_predict` restarts the stream at the
@@ -3745,6 +3779,17 @@ struct RowPlan {
     /// A row of weight 0, and the state it is scored by: scored, never
     /// learned, in no clock ([`Stream::weightless_plan`]; hard rule 9).
     zero: Weightless,
+    /// Under `label_clock`, a row only scored is scored over its distance
+    /// from the newest label learned: the clock of labels learned advanced
+    /// to the row's clock on a copy, capped once, never below 0 (review
+    /// 584, P4a-2). `None` elsewhere, where the held rows' clock and the
+    /// row's own step give it.
+    label_step: Option<f64>,
+    /// Under `label_clock`, a released row older than the newest row the
+    /// models have learned: its age on the capped clock of arrivals, by
+    /// which its weight is discounted (`w·λ^age`) where it is learned with
+    /// no step (review 584, P4a-11). 0 elsewhere.
+    age: f64,
 }
 
 impl RowPlan {
@@ -4371,6 +4416,13 @@ fn run_instance(
             inst.steps = inst.steps.saturating_add(1);
         }
         let (i, ri, w) = (plan.i, plan.ri, plan.w);
+        // A late label's row older than the newest row learned: weighed by
+        // its age at this instance's decay (review 584, P4a-11).
+        let w = if plan.age > 0.0 {
+            w * inst.decay.factor(plan.age)
+        } else {
+            w
+        };
         let (emit, learn) = (plan.emit, plan.learn);
         if learn && let Some(n) = inst.notified.learned_since_restart.as_mut() {
             *n = n.saturating_add(1);
@@ -4457,10 +4509,18 @@ fn run_instance(
         // forecast one step ahead where the row was several, `hmm` aged its
         // transitions by one step, `kalman` added one step's drift to the
         // row's variance (task 278, D11).
-        let score_d = match held_cap {
-            Some(cap) if !learn => (held + d_clock).min(cap),
+        // Under `label_clock` the row's distance from the newest label
+        // learned, which the schedule read on a copy of that clock
+        // ([`RowPlan::label_step`]; review 584, P4a-2).
+        let score_d = match (plan.label_step, held_cap) {
+            (Some(step), _) if !learn => step,
+            (None, Some(cap)) if !learn => (held + d_clock).min(cap),
             _ => d_clock,
         };
+        debug_assert!(
+            score_d >= 0.0 || score_d.is_nan(),
+            "a step below 0: {score_d}"
+        );
         // The two "not met" notices below read the learned rows'
         // clock alone, as `Stream::readiness` does: the weight they
         // project a ceiling from has neither decayed by nor accumulated

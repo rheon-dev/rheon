@@ -70,9 +70,10 @@ impl Stream {
         let adv = clock_state.clone().advance_scoring(cfg, c, session);
         let d_fresh = fresh.map_or(0.0, |f| f.clone().advance_scoring(cfg, c, session).d_clock);
         let zero = Weightless::of(spec, &adv);
-        // Its own stamp, for a model whose read decides a window's edge.
-        let stamp = spec
-            .reads_at_stamp()
+        // Its own stamp, for a model whose read decides a window's edge,
+        // and under `label_clock` for its distance from the newest row
+        // learned (review 584, P4a-2).
+        let stamp = (spec.reads_at_stamp() || spec.label_clock.is_some())
             .then(|| read_stamp(clock_state, cfg, &self.exact_caps, c, session))
             .flatten();
         RowPlan {
@@ -99,6 +100,8 @@ impl Stream {
             parks: false,
             w: 0.0,
             zero,
+            label_step: None,
+            age: 0.0,
         }
     }
 }

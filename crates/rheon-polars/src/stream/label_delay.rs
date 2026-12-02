@@ -93,6 +93,9 @@ pub(super) struct LabelRun<'a> {
     cfg: rheon_core::ClockCfg,
     caps: ExactCaps,
     learned: &'a mut ClockState,
+    /// The models' own clock: the newest learned row's stamp
+    /// ([`super::Persisted::label_newest`]).
+    newest: &'a mut Option<(Stamp, f64)>,
     max_held: Option<u64>,
     drop_oldest: bool,
     missing: &'a mut u64,
@@ -116,7 +119,7 @@ impl<'a> LabelRun<'a> {
         cfg: &rheon_core::ClockCfg,
         caps: ExactCaps,
         times: Option<&'a LabelTimes>,
-        learned: &'a mut Option<ClockState>,
+        (learned, newest): (&'a mut Option<ClockState>, &'a mut Option<(Stamp, f64)>),
         missing: &'a mut u64,
         dropped: &'a mut u64,
         places: &'a mut Vec<(u32, u32)>,
@@ -127,6 +130,7 @@ impl<'a> LabelRun<'a> {
             cfg: *cfg,
             caps,
             learned: learned.get_or_insert_with(ClockState::new),
+            newest,
             max_held: spec.max_held_rows,
             drop_oldest: spec.drops_oldest_held(),
             missing,
@@ -135,6 +139,28 @@ impl<'a> LabelRun<'a> {
             reads_at_stamp: spec.reads_at_stamp(),
         })
     }
+}
+
+/// The step a row only scored under `label_clock` is read over: its
+/// distance on the stream's capped clock from the newest row the models
+/// have learned (`newest`, its stamp), capped as the gap it spans would be,
+/// as under an `embargo` (review 584, P4a-2). `at` is the row's stamp, `d`
+/// the step it arrives with. Before any row is learned `newest` is the
+/// first held row's stamp and arrival step, the place the stream began. A
+/// running difference of the arrival steps held and the label steps
+/// released carried the first label's delay for the rest of the stream and,
+/// under `gap_cap`, went below 0.
+pub(super) fn scored_step(
+    newest: Option<(Stamp, f64)>,
+    at: Option<Stamp>,
+    d: f64,
+    cfg: &rheon_core::ClockCfg,
+) -> f64 {
+    let step = match (newest, at) {
+        (Some((n, before)), Some(at)) => at.since(n) + before,
+        (None, _) | (_, None) => d,
+    };
+    step.max(0.0).min(cfg.gap_cap)
 }
 
 /// A place in the buffer as a plan carries it: four bytes, which a group's
@@ -359,6 +385,8 @@ impl Stream {
             parks: false,
             w: row.w,
             zero: Weightless::No,
+            label_step: None,
+            age: 0.0,
         };
         // The events of rows skipped since the last accepted one fall before
         // the next accepted row, so they wait with it, across a chunk
@@ -374,6 +402,7 @@ impl Stream {
                 if let Some(lr) = labels.as_deref_mut() {
                     *lr.dropped = lr.dropped.saturating_add(pending.len() as u64);
                     *lr.learned = ClockState::new();
+                    *lr.newest = None;
                 }
                 pending.clear();
                 resolved = 0;
@@ -430,11 +459,15 @@ impl Stream {
                 if let Some(cuts) = front_cuts.as_deref_mut() {
                     cuts[plan.ri] = pending.front().map(|r| r.d_clock - r.d_fresh);
                 }
-                if let Some(lr) = labels.as_deref()
-                    && lr.reads_at_stamp
-                {
-                    plan.stamp =
-                        weightless::read_stamp(lr.learned, &lr.cfg, &lr.caps, plan.clock, None);
+                if let Some(lr) = labels.as_deref() {
+                    // Counted in no clock (hard rule 9): its place is the
+                    // one its step would take, read on a copy.
+                    plan.label_step =
+                        Some(scored_step(*lr.newest, plan.stamp, plan.d_clock, &lr.cfg));
+                    if lr.reads_at_stamp {
+                        plan.stamp =
+                            weightless::read_stamp(lr.learned, &lr.cfg, &lr.caps, plan.clock, None);
+                    }
                 }
                 out.push(plan);
                 continue;
@@ -600,6 +633,13 @@ impl Stream {
         if !plan.reset {
             Self::release_labels(lr, pending, plan, (released, out));
         }
+        if lr.newest.is_none()
+            && let Some(at) = plan.stamp
+        {
+            // The place the stream began, before any row is learned.
+            *lr.newest = Some((at, plan.d_clock));
+        }
+        quiet.label_step = Some(scored_step(*lr.newest, plan.stamp, plan.d_clock, &lr.cfg));
         if lr.reads_at_stamp {
             quiet.stamp = weightless::read_stamp(lr.learned, &lr.cfg, &lr.caps, plan.clock, None);
         }
@@ -662,15 +702,40 @@ impl Stream {
             let adv = lr
                 .learned
                 .advance_stamped(&lr.cfg, &lr.caps, row.label, None, true);
+            // Dated by its arrival, not its label (review 584, P4a-11, as X1-3
+            // revised it): a row newer than the newest learned steps the
+            // models by the capped clock of arrivals between the two, which
+            // is `embargo`'s step where every delay is one; an older row is
+            // learned with no step at its weight discounted by how much
+            // older it is, so only the differences in delay discount, and
+            // the delay every row shares does not shrink the weight the
+            // models report and gate on.
+            let (d_clock, age) = match (*lr.newest, row.stamp) {
+                (Some((n, before)), Some(at)) => {
+                    let ahead = at.since(n) + before;
+                    if ahead >= 0.0 {
+                        *lr.newest = Some((at, 0.0));
+                        (ahead, 0.0)
+                    } else {
+                        (0.0, -ahead)
+                    }
+                }
+                (_, at) => {
+                    if let Some(at) = at {
+                        *lr.newest = Some((at, 0.0));
+                    }
+                    (row.d_clock, 0.0)
+                }
+            };
             released.push(row);
             let row = released.last().expect("pushed");
             out.push(RowPlan {
                 ri: usize::MAX,
                 i: usize::MAX,
                 pending: released.len() - 1,
-                d_clock: adv.d_clock,
+                d_clock,
                 d_fresh: 0.0,
-                elapsed_step: adv.d_clock,
+                elapsed_step: d_clock,
                 stamp: adv.stamp,
                 clock: row.clock,
                 reset: false,
@@ -688,6 +753,8 @@ impl Stream {
                 parks: false,
                 w: row.w,
                 zero: Weightless::No,
+                label_step: None,
+                age,
             });
         }
     }
