@@ -3545,6 +3545,16 @@ fn moments_given_at_a_weight_have_no_kish_size() {
     assert_eq!(empty.q_sum(), Some(0.0));
     let empty = EwCovDiag::from_moments(3, 0.0, &m3, &v3, 1.0).unwrap();
     assert_eq!(empty.q_sum(), Some(0.0));
+    // A mixture's components entered at a start's fit, the same (review
+    // 584, M11-11 (f)).
+    let mut cov = EwCov::at_moments(3, 100.0, &m3, &c9);
+    let mut diag = EwCovDiag::at_moments(3, 100.0, &m3, &v3);
+    assert_eq!((cov.n_kish(), diag.q_sum()), (None, None));
+    cov.update(&[1.0, 2.0, 3.0], 1.0, 1.0);
+    diag.update(&[1.0, 2.0, 3.0], 1.0, 1.0);
+    assert_eq!((cov.n_kish(), diag.q_sum()), (None, None));
+    assert_eq!(EwCov::at_moments(3, 0.0, &m3, &c9).q_sum(), Some(0.0));
+    assert_eq!(EwCovDiag::at_moments(3, 0.0, &m3, &v3).q_sum(), Some(0.0));
 }
 
 /// The unbiased factor `n/(n − 1)` at Kish's size holds where the squared

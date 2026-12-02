@@ -367,7 +367,7 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
     "kalman": _LEAST_SQUARES - {"emit_robust_se"},
     "lasso": {"max_error_inflation"},
     "huber": {"support_coef", "emit_robust_se"},
-    "quantile": {"support_coef"},
+    "quantile": {"support_coef", "emit_robust_se"},
     # Its fits are ewridge's: their standard errors and their noise gate,
     # `sqrt(1 + edf / n_kish)` at the order it predicts from (no one row's
     # leverage: a row's design is partly the model's own lags).

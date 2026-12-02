@@ -16,6 +16,10 @@ inflation, unbiased for the noise under the fit as it is. Held to:
   high leverage the online residuals part from the batch fit's by tens of
   percent, members aside);
 - huber's sandwich against statsmodels ``RLM``'s ψ and ψ' at its fit;
+- quantile's sandwich against statsmodels ``QuantReg``'s ``vcov="robust"``
+  (Epanechnikov kernel, Hall and Sheather's bandwidth);
+- the cluster member against statsmodels ``OLS``'s ``cov_type="cluster"``,
+  each session a cluster;
 - chunk invariance, save/load, feature sets, HAC beside both members, and
   ``max_state_bytes``.
 """
@@ -244,6 +248,153 @@ def test_hubers_sandwich_is_rlms_at_its_fit():
     assert np.all(ols > 1.1 * want), (ols, want)
 
 
+@pytest.mark.parametrize("tau", [0.5, 0.25, 0.8])
+def test_quantiles_sandwich_is_quantregs(tau):
+    """quantile's ``se_coef_hc0`` is statsmodels ``QuantReg``'s
+    ``vcov="robust"`` sandwich (review 584, M10-3): the scores ``τ − 1{e ≤
+    0}`` over the Gram, the whole over the errors' density at the quantile,
+    an Epanechnikov kernel at Hall and Sheather's bandwidth. 5,000 rows of
+    heteroskedastic t(3) noise, no decay. The bank's density is the
+    recursive kernel estimate of its out-of-sample residuals, each row's
+    term at the bandwidth of the rows up to it, and its quartiles are read
+    from sketches; statsmodels' is the final fit's in-sample residuals at
+    one bandwidth. The two agree within 3.4% at the levels 0.5, 0.25 and
+    0.8 (measured 2026-12-02), held at 10%; the least-squares sandwich of
+    the same rows, held apart at ``tau`` = 0.5, keeps the test from passing
+    on a model that ignored the loss."""
+    rng = np.random.default_rng(5844)
+    n, k = 5_000, 2
+    x = rng.normal(size=(n, k))
+    y = 0.3 + x @ [1.0, -0.6] + (1.0 + 0.3 * np.abs(x[:, 0])) * rng.standard_t(3, size=n)
+    df = pl.DataFrame({f"x{j}": x[:, j] for j in range(k)} | {"y": y})
+    spec = rp.spec.quantile(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        quantile=tau,
+        half_life=float("inf"),
+        emit_robust_se=True,
+        coef_every=0.0,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
+    got = _last_list(out["se_coef_hc0"])
+    X = sm.add_constant(x)
+    from statsmodels.regression.quantile_regression import QuantReg
+
+    want = QuantReg(y, X).fit(q=tau, vcov="robust", kernel="epa", bandwidth="hsheather").bse
+    rel = np.abs(got - want) / want
+    print({"tau": tau, "rel": np.round(rel, 4).tolist()})
+    assert np.all(rel < 0.10), rel
+    if tau == 0.5:
+        ols = sm.OLS(y, X).fit(cov_type="HC0").bse
+        assert np.all(np.abs(ols / want - 1.0) > 0.12), (ols, want)
+
+
+def _clustered_frame(seed: int, n: int = 4_000) -> tuple[pl.DataFrame, np.ndarray]:
+    """Rows in sessions of 1 to 30 rows, each sharing a shock and a level of
+    the first feature: the errors correlate within a session."""
+    rng = np.random.default_rng(10_513 + seed)
+    sizes = []
+    while sum(sizes) < n:
+        sizes.append(int(rng.integers(1, 31)))
+    g = np.repeat(np.arange(len(sizes)), sizes)[:n]
+    shock = rng.normal(size=len(sizes))[g]
+    level = rng.normal(size=len(sizes))[g]
+    x0 = level + 0.5 * rng.normal(size=n)
+    x1 = rng.normal(size=n)
+    y = 0.5 + 1.2 * x0 - 0.7 * x1 + shock + 0.5 * rng.normal(size=n)
+    return pl.DataFrame({"x0": x0, "x1": x1, "y": y, "s": g}), g
+
+
+def test_cluster_member_is_statsmodels_cluster():
+    """``se_coef_cluster`` is the cluster-robust sandwich, each session a
+    cluster (review 584, M10-3): statsmodels ``OLS.fit(cov_type="cluster",
+    cov_kwds={"groups": g, "use_correction": False})`` on the same rows,
+    sorted by session. ewridge at ridge 0, no decay, 4,000 rows in sessions
+    of 1 to 30 rows sharing a shock and a feature's level. The bank's meat
+    is of the out-of-sample residuals, statsmodels' of the final fit's;
+    they agree within 1.6% (measured 2026-12-02), held at 5%. A session that
+    shares its shock makes the cluster member read well above ``hc0``,
+    which the test holds too, so it cannot pass on a meat that ignored the
+    clusters."""
+    df, g = _clustered_frame(0)
+    spec = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        ridge=0.0,
+        half_life=float("inf"),
+        session="s",
+        session_gap=1.0,
+        emit_robust_se=True,
+        robust_se_types=["hc0", "cluster"],
+        coef_every=0.0,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
+    got = _last_list(out["se_coef_cluster"])
+    hc0 = _last_list(out["se_coef_hc0"])
+    X = sm.add_constant(df.select(["x0", "x1"]).to_numpy())
+    want = (
+        sm.OLS(df["y"].to_numpy(), X)
+        .fit(cov_type="cluster", cov_kwds={"groups": g, "use_correction": False})
+        .bse
+    )
+    rel = np.abs(got - want) / want
+    print({"rel": np.round(rel, 4).tolist(), "over_hc0": np.round(got / hc0, 2).tolist()})
+    assert np.all(rel < 0.05), rel
+    assert got[0] > 2.0 * hc0[0] and got[1] > 2.0 * hc0[1], (got, hc0)
+
+
+def test_quantile_and_cluster_chunk_invariance_and_save_load():
+    """The quantile sandwich and the cluster member are chunk invariant and
+    continue to the bit through a save and load, with sessions that cross
+    the chunks' edges; the cluster member under decay and beside HAC
+    lags."""
+    df, _ = _clustered_frame(1, n=600)
+    specs = [
+        rp.spec.quantile(
+            "q",
+            targets=["y"],
+            features=["x0", "x1"],
+            quantile=0.3,
+            half_life=30.0,
+            session="s",
+            session_gap=1.0,
+            emit_robust_se=True,
+            robust_se_types=["hc0", "cluster"],
+            coef_every=0.0,
+        ),
+        rp.spec.ewridge(
+            "c",
+            targets=["y"],
+            features=["x0", "x1"],
+            half_life=30.0,
+            session="s",
+            session_gap=1.0,
+            emit_robust_se=True,
+            robust_se_types=["cluster", "hc2"],
+            robust_se_lags=2,
+            coef_every=0.0,
+        ),
+    ]
+    whole = rp.ModelBank(specs).fit_predict(df)
+    bank = rp.ModelBank(specs)
+    chunked = pl.concat([bank.fit_predict(df.slice(i, 41)) for i in range(0, df.height, 41)])
+    b1 = rp.ModelBank(specs)
+    p1 = b1.fit_predict(df.slice(0, 317))
+    p2 = rp.ModelBank.load_bytes(b1.save_bytes()).fit_predict(df.slice(317))
+    resumed = pl.concat([p1, p2])
+    for name, cols in (
+        ("q", ["se_coef_hc0", "se_coef_cluster"]),
+        ("c", ["se_coef_cluster", "se_coef_hc2", "se_coef_hac"]),
+    ):
+        w = whole[name].struct.unnest()
+        for c in cols:
+            assert w[c].drop_nulls().len() > 100, (name, c)
+            assert chunked[name].struct.unnest()[c].equals(w[c], null_equal=True), (name, c)
+            assert resumed[name].struct.unnest()[c].equals(w[c], null_equal=True), (name, c)
+
+
 def test_chunk_invariance_save_load_and_feature_sets():
     """Chunk invariance, save/load bit-identity, feature sets, and HAC
     alongside both members."""
@@ -339,15 +490,17 @@ def test_robust_se_types_and_max_state_bytes_refusals():
     with pytest.raises(ValueError, match='"hc0"'):
         rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=["hc4"])  # type: ignore[list-item]
     # The taxonomy's other spellings are not offered: the builder's words
-    # are "hc0" and "hc2" (a spec read from JSON is refused with each one's
+    # are "hc0", "hc2" and "cluster" (a spec read from JSON is refused with each one's
     # reason, `spec/diagnostics.rs`).
     for retired in ("hc1", "hc3"):
-        with pytest.raises((ValueError, TypeError), match='"hc0" or "hc2"'):
+        with pytest.raises((ValueError, TypeError), match='"hc0", "hc2" or "cluster"'):
             rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=[retired])  # type: ignore[list-item]
     with pytest.raises(ValueError, match="huber keeps none"):
         rp.spec.huber("m", **base, emit_robust_se=True, robust_se_types=["hc2"])
-    with pytest.raises(ValueError, match="density of its errors"):
-        rp.spec.quantile("m", **base, quantile=0.5, emit_robust_se=True)
+    with pytest.raises(ValueError, match="quantile keeps none"):
+        rp.spec.quantile("m", **base, quantile=0.5, emit_robust_se=True, robust_se_types=["hc2"])
+    with pytest.raises(ValueError, match="session is not set"):
+        rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=["cluster"])
     with pytest.raises(ValueError, match="max_state_bytes"):
         rp.spec.ewridge("m", **base, max_state_bytes=100_000)
     with pytest.raises(ValueError, match="max_state_bytes"):

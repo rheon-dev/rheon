@@ -3837,6 +3837,7 @@ struct Instance<'a> {
     o_se_coef: &'a mut Vec<Option<Vec<f64>>>,
     o_se_hc0: &'a mut Vec<Option<Vec<f64>>>,
     o_se_hc2: Option<&'a mut Vec<Option<Vec<f64>>>>,
+    o_se_cluster: Option<&'a mut Vec<Option<Vec<f64>>>>,
     o_se_hac: &'a mut Vec<Option<Vec<f64>>>,
     o_dfbetas: Option<&'a mut Vec<Option<Vec<f64>>>>,
     /// Fixed-lag smoother outputs (`smoothed_coef`, `smoothed_se_coef`, and
@@ -4300,6 +4301,13 @@ fn run_instance(
                     c.clear_lags();
                 }
             }
+            // Each session is one cluster of the cluster-robust member
+            // (review 584, M10-3).
+            if plan.session_changed
+                && let Some(c) = inst.checks.as_deref_mut()
+            {
+                c.close_cluster();
+            }
         }
         if !plan.accept {
             if plan.direct()
@@ -4630,8 +4638,11 @@ fn run_instance(
 
         // A `huber` fit's cuts as the row is scored, before its step moves
         // them: the M-estimator's sandwich reads the row's score at them.
+        // A `quantile` fit is a `Robust` too, with no cut: its sandwich
+        // takes its own scores ([`crate::checks`]).
         let has_huber_cut = inst.checks.is_some()
             && inst.spec.emit_robust_se
+            && matches!(inst.spec.model, ModelKind::Huber { .. })
             && matches!(inst.model.get(), AnyModel::Robust(_));
         if has_huber_cut && let AnyModel::Robust(m) = inst.model.get() {
             sc.huber_cut.clear();
@@ -5676,6 +5687,10 @@ fn run_instance(
                     }
                     if let Some(dst) = inst.o_se_hc2.as_deref_mut() {
                         dst[ri] = c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc2);
+                    }
+                    if let Some(dst) = inst.o_se_cluster.as_deref_mut() {
+                        dst[ri] =
+                            c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Cluster);
                     }
                 } else if let Some(hc0) = c.robust_se(inst.check_cfg, false) {
                     inst.o_se_hc0[ri] = Some(hc0);

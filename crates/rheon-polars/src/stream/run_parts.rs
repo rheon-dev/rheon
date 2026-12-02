@@ -77,6 +77,7 @@ pub(super) fn build_instances<'a>(
                 o_se_coef: &mut out.se_coef[0],
                 o_se_hc0: &mut out.se_coef_hc0[0],
                 o_se_hc2: out.se_coef_hc2.first_mut(),
+                o_se_cluster: out.se_coef_cluster.first_mut(),
                 o_se_hac: &mut out.se_coef_hac[0],
                 o_dfbetas: out.dfbetas.first_mut(),
                 o_smoothed: out.smoothed_coef.first_mut(),
@@ -163,6 +164,7 @@ pub(super) fn build_instances<'a>(
     let mut o_se_coef = out.se_coef.iter_mut();
     let mut o_se_hc0 = out.se_coef_hc0.iter_mut();
     let mut o_se_hc2 = out.se_coef_hc2.iter_mut();
+    let mut o_se_cluster = out.se_coef_cluster.iter_mut();
     let mut o_se_hac = out.se_coef_hac.iter_mut();
     let mut o_dfbetas = out.dfbetas.iter_mut();
     let mut o_smoothed = out.smoothed_coef.iter_mut();
@@ -250,6 +252,7 @@ pub(super) fn build_instances<'a>(
             o_se_coef: o_se_coef.next().expect("one per instance"),
             o_se_hc0: o_se_hc0.next().expect("one per instance"),
             o_se_hc2: o_se_hc2.next(),
+            o_se_cluster: o_se_cluster.next(),
             o_se_hac: o_se_hac.next().expect("one per instance"),
             o_dfbetas: o_dfbetas.next(),
             o_smoothed: o_smoothed.next(),

@@ -131,6 +131,14 @@ pub struct LastRow {
         with = "rheon_core::humanfloat::vec_opt_vec_f64_or_tag"
     )]
     pub dfbetas: Vec<Option<Vec<f64>>>,
+    /// The cluster-robust standard errors under `robust_se_types`'
+    /// `"cluster"`; empty, and not written, without it.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        with = "rheon_core::humanfloat::vec_opt_vec_f64_or_tag"
+    )]
+    pub se_coef_cluster: Vec<Option<Vec<f64>>>,
     /// `kalman`'s fixed-lag smoother under `smooth_lag`; empty, and not
     /// written, without one.
     #[serde(
@@ -254,6 +262,7 @@ impl LastRow {
         take_opt_row(&mut self.se_coef_hc2, &out.se_coef_hc2, ri);
         take_opt_row(&mut self.se_coef_hac, &out.se_coef_hac, ri);
         take_opt_row(&mut self.dfbetas, &out.dfbetas, ri);
+        take_opt_row(&mut self.se_coef_cluster, &out.se_coef_cluster, ri);
         take_opt_row(&mut self.smoothed_coef, &out.smoothed_coef, ri);
         take_opt_row(&mut self.smoothed_se, &out.smoothed_se, ri);
         take_row(&mut self.smoothed_for, &out.smoothed_for, n, ri);
@@ -306,6 +315,7 @@ impl LastRow {
             // A last row saved before `dfbetas` was carried has none, and
             // shows it null.
             out.dfbetas.len() == self.dfbetas.len() || self.dfbetas.is_empty(),
+            out.se_coef_cluster.len() == self.se_coef_cluster.len(),
             out.scored_clock.len() == self.scored_clock.len(),
             out.learned_clock.len() == self.learned_clock.len(),
             out.smoothed_coef.len() == self.smoothed_coef.len(),
@@ -367,6 +377,9 @@ impl LastRow {
             dst[0].clone_from(src);
         }
         for (dst, src) in out.dfbetas.iter_mut().zip(&self.dfbetas) {
+            dst[0].clone_from(src);
+        }
+        for (dst, src) in out.se_coef_cluster.iter_mut().zip(&self.se_coef_cluster) {
             dst[0].clone_from(src);
         }
         for (dst, src) in out.smoothed_coef.iter_mut().zip(&self.smoothed_coef) {

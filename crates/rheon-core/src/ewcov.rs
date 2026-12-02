@@ -604,6 +604,12 @@ impl EwCov {
         debug_assert!(means.len() == k && comoments.len() == k * k && w_sum >= 0.0);
         let mut ew = Self::new(k);
         ew.w_sum = w_sum;
+        // As [`Self::from_moments`]: the squared weights behind a given
+        // weight are not given, so Kish's size is unknown (review 584,
+        // M11-11 (f)).
+        if w_sum > 0.0 {
+            ew.q_sum = crate::sqsum::KishSum::of(None);
+        }
         ew.m.copy_from_slice(means);
         ew.c.copy_from(comoments);
         ew

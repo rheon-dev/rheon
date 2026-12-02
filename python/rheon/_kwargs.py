@@ -109,7 +109,7 @@ class CommonKwargs(TypedDict, total=False):
     emit_robust_se: bool
     robust_se_half_life: float | Duration | None
     robust_se_lags: int | None
-    robust_se_types: list[Literal["hc0", "hc2"]] | None
+    robust_se_types: list[Literal["hc0", "hc2", "cluster"]] | None
     emit_specification: bool
     emit_arch_lm: bool
     arch_lm_lags: int | None

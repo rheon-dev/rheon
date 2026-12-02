@@ -22,7 +22,13 @@ const CANONICAL: [(GlmFamily, GlmLink, f64); 3] = [
     (GlmFamily::Tweedie, GlmLink::Power, 3.0),
 ];
 
-fn canonical_cfg(family: GlmFamily, link: GlmLink, p: f64, nf: usize, refit: u32) -> GlmCfg {
+pub(super) fn canonical_cfg(
+    family: GlmFamily,
+    link: GlmLink,
+    p: f64,
+    nf: usize,
+    refit: u32,
+) -> GlmCfg {
     GlmCfg {
         link,
         var_power: if family == GlmFamily::Tweedie { p } else { 1.5 },
@@ -35,7 +41,7 @@ fn canonical_cfg(family: GlmFamily, link: GlmLink, p: f64, nf: usize, refit: u32
 /// that `η`, and a target of that mean: a Gamma of shape 2; under the
 /// Tweedie at `p < 2` 0 a quarter of the time and an exponential of mean
 /// `μ/0.75` otherwise. `b0` sets how near 0 the `η`s run.
-fn canonical_stream(
+pub(super) fn canonical_stream(
     family: GlmFamily,
     p: f64,
     nf: usize,
@@ -204,12 +210,17 @@ pub(super) fn full(g: &[f64], k: usize, pen: &[f64]) -> Vec<f64> {
     a
 }
 
-/// **The step is the minimum of the row's penalized deviance.** Its
-/// stationary condition, `(G + P)(β₁ − β₀) + w (y − μ₁)/(p − 1) x̃ = 0`
-/// (`μ₁` the mean at the new `η`; `w (μ − y)/(p − 1)` is the half
-/// deviance's slope in `η` under the canonical link), is solved for `β₁ −
-/// β₀` by the oracle's LU, which shares no arithmetic with the model's
-/// Cholesky, and the model's move is held to it at `1e-9` relative; and `G`
+/// **The step is the minimum of the row's penalized deviance.** Along `a
+/// = (G + P)⁻¹x̃`, `q = x̃'a`, the pull to the fit before is the rows'
+/// share `ρ = a'Ga/q` taken as `n = ρ/(q W(η₀))` rows at the fit's mean
+/// `μ₀` under the family's deviance, and the penalty's `1 − ρ` as the
+/// quadratic. Its stationary condition, `(1 − ρ)(p − 1)(G + P)(β₁ − β₀) +
+/// (w (y − μ₁) + n (μ₀ − μ₁)) x̃ = 0` (`μ₁` the mean at the new `η`; `w (μ
+/// − y)/(p − 1)` is the half deviance's slope in `η` under the canonical
+/// link; `ρ = 0` where `η₀` gives no mean, or where the row's share of the
+/// pooled weight, `w/(w + n)`, is past `ADAPTIVE_H_CUT`), is solved for `β₁ − β₀` by the
+/// oracle's LU, which shares no arithmetic with the model's Cholesky, and
+/// the model's move is held to it at `1e-9` relative; and `G`
 /// takes the row at the smaller of the family's own Fisher weights at the
 /// old and the new `η` ([`Family::working`]), `1e-12` relative. Every row
 /// after a refit of 40, under a half-life of 50 rows (so `G` decays first),
@@ -253,28 +264,62 @@ fn the_exact_step_is_the_minimum_of_the_rows_penalized_deviance() {
             let eta0 = dot_aug(&b0, x, true);
             let eta1 = dot_aug(b1, x, true);
             let mu1 = fam.mean(eta1).expect("the step's η gives a mean").1;
-            let s = w * (y - mu1) / p1;
-            let rhs: Vec<f64> = xt.iter().map(|t| -s * t).collect();
             // The exact step holds the intercept as well: its penalty is a
             // pull to the fit before.
             let mut pen = m.work.pen.clone();
             pen[0] = c.ridge;
-            let want = oracle::solve(&full(&g0, 3, &pen), &rhs);
+            let gp = full(&g0, 3, &pen);
+            // The rows' share of the pull along `a = (G + P)⁻¹x̃`, and the
+            // rows it stands for at the fit's mean `μ₀`: `ρ = a'Ga / q`, `n =
+            // ρ/(q W(η₀))`; none where the fit gives no mean.
+            let a = oracle::solve(&gp, &xt);
+            let q: f64 = a.iter().zip(&xt).map(|(u, v)| u * v).sum();
+            let ga: f64 = a.iter().zip(&pen).map(|(u, p)| p * u * u).sum();
+            let (rho, pooled) = match fam.mean(eta0) {
+                Some((_, mu0)) if eta0 > 0.0 => {
+                    let rho = (q - ga) / q;
+                    let n = rho / (q * fam.working(eta0, y).unwrap().w);
+                    if w <= ADAPTIVE_H_CUT * (w + n) {
+                        (rho, n * (mu0 - mu1))
+                    } else {
+                        (0.0, 0.0)
+                    }
+                }
+                _ => (0.0, 0.0),
+            };
+            let s = (w * (y - mu1) + pooled) / ((1.0 - rho) * p1);
+            let rhs: Vec<f64> = xt.iter().map(|t| -s * t).collect();
+            let want = oracle::solve(&gp, &rhs);
+            // The two pulls nearly cancel at the root where the rows' share
+            // is near 1, so the root's own rounding is read at their size,
+            // and so is `n`'s, which is `q`'s: a solve's, `κ ε` relative
+            // (`κ` 9e4 and the pulls 1e5 times their sum at `p = 3`'s row
+            // 370, a target 1,000 times its mean).
+            let terms = ((w * (y - mu1)).abs() + pooled.abs()) / ((1.0 - rho) * p1);
+            let solve_rel = (4.0 * f64::EPSILON * oracle::condition(&gp)).max(1e-12);
             for (j, wj) in want.iter().enumerate() {
                 let got = b1[j] - b0[j];
                 assert!(
-                    (got - wj).abs() <= 1e-9 * (wj.abs() + b0[j].abs() + 1e-3),
+                    (got - wj).abs()
+                        <= 1e-9 * (wj.abs() + b0[j].abs() + 1e-3) + solve_rel * terms * a[j].abs(),
                     "{family:?} p {p} row {i}: coefficient {j} moved {got:e}, the condition says {wj:e}"
                 );
             }
             let at_eta0 = fam.working(eta0, y).map_or(f64::INFINITY, |wk| wk.w);
             let wmin = at_eta0.min(fam.working(eta1, y).unwrap().w);
+            // `η₁` is read back from the coefficients, which the model's
+            // `u` is not: where its terms cancel (`η₁ = 4.6e-7` from terms
+            // of 1e-2) its rounding, `ε Σ|β x̃|/η₁`, enters `W ∝ η^(−p/(p −
+            // 1))` three times over at `p = 3`.
+            let cancel: f64 =
+                b1.iter().zip(&xt).map(|(b, t)| (b * t).abs()).sum::<f64>() / eta1.abs();
+            let tol = 1e-12 + 8.0 * f64::EPSILON * cancel;
             for i2 in 0..3 {
                 for m2 in 0..=i2 {
                     let want = g0[at(i2, m2)] + w * wmin * xt[i2] * xt[m2];
                     let got = m.gram[0][at(i2, m2)];
                     assert!(
-                        (got - want).abs() <= 1e-12 * want.abs().max(g0[at(i2, m2)].abs()),
+                        (got - want).abs() <= tol * want.abs().max(g0[at(i2, m2)].abs()),
                         "{family:?} p {p} row {i}: G {got:e} vs {want:e}"
                     );
                 }
@@ -677,7 +722,7 @@ fn exact_path(c: &GlmCfg, rows: &[(Vec<f64>, f64)], start: Option<&[f64]>) -> Ve
 /// The batch fit of the rows and its standard errors: `β*` by Newton on
 /// full systems solved by the oracle's LU, the errors from the Fisher
 /// information `Σ W x̃x̃'` at `β*` and the Pearson dispersion.
-fn batch_with_se(c: &GlmCfg, rows: &[(Vec<f64>, f64)]) -> (Vec<f64>, Vec<f64>) {
+pub(super) fn batch_with_se(c: &GlmCfg, rows: &[(Vec<f64>, f64)]) -> (Vec<f64>, Vec<f64>) {
     let mut buf = Vec::new();
     for (x, y) in rows {
         buf.extend_from_slice(x);

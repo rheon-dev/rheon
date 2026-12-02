@@ -97,7 +97,9 @@ impl EwCovDiag {
         Self {
             k,
             w_sum,
-            q_sum: Some(0.0),
+            // Unknown behind a given weight, as in `from_moments` (review
+            // 584, M11-11 (f)).
+            q_sum: (w_sum <= 0.0).then_some(0.0),
             prior_scale: 1.0,
             m: means.to_vec(),
             v: variances.to_vec(),

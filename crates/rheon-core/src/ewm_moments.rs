@@ -1961,12 +1961,9 @@ impl EwmMoments {
 
     /// Term `i`'s standard error read from `s` at its scale.
     fn se_of(&self, i: usize, g: &Group, s: &Summary) -> Result<f64, Withheld> {
-        if s.w == 0.0 {
-            return Err(Withheld::NoWeight);
-        }
-        if s.w < self.cfg.min_weight {
-            return Err(Withheld::BelowMinWeight);
-        }
+        // As the term's own gate reads it: a lagged group with no weight has
+        // no pair yet (review 584, M11-5).
+        self.gate(i, s)?;
         self.evaluate(i, s)?;
         let poly = self.influence(i, s);
         let (mut var, mut size) = (0.0, 0.0);

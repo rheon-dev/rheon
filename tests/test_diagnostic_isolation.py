@@ -165,7 +165,7 @@ TAKES: dict[str, frozenset[str]] = {
     "emit_se_coef": LEVERAGE | {"ar", "vector_ar"},
     "emit_influence": LEVERAGE,
     # And `huber`, its M-estimator's sandwich (review 584, M10-3).
-    "emit_robust_se": LEAST_SQUARES | {"huber"},
+    "emit_robust_se": LEAST_SQUARES | {"huber", "quantile"},
     # Bare `emit_feature_health` inherits the fit's memory, so a non-decaying
     # fit needs `feature_health_half_life` explicitly (tested as its own knob).
     "emit_feature_health": WITH_FEATURES - UNDECAYED,

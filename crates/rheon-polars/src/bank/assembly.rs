@@ -263,6 +263,7 @@ fn lists_of<'c>(src: &Source, ch: &'c mut ChunkOut) -> &'c mut [Vec<Option<Vec<f
         Source::SeCoef(_) => &mut ch.se_coef,
         Source::SeCoefHc0(_) => &mut ch.se_coef_hc0,
         Source::SeCoefHc2(_) => &mut ch.se_coef_hc2,
+        Source::SeCoefCluster(_) => &mut ch.se_coef_cluster,
         Source::SeCoefHac(_) => &mut ch.se_coef_hac,
         Source::Dfbetas(_) => &mut ch.dfbetas,
         Source::SmoothedCoef(_) => &mut ch.smoothed_coef,
@@ -323,6 +324,7 @@ impl<'a> Sink<'a> {
                 | Source::SeCoefHc0(_)
                 | Source::SeCoefHc2(_)
                 | Source::SeCoefHac(_)
+                | Source::SeCoefCluster(_)
                 | Source::Dfbetas(_)
                 | Source::SmoothedCoef(_)
                 | Source::SmoothedSe(_)
@@ -717,6 +719,7 @@ fn take_lists(list: &mut Vec<(usize, Vec<f64>)>, src: &Source, ch: &mut ChunkOut
         | Source::SeCoefHc0(mi)
         | Source::SeCoefHc2(mi)
         | Source::SeCoefHac(mi)
+        | Source::SeCoefCluster(mi)
         | Source::Dfbetas(mi)
         | Source::SmoothedCoef(mi)
         | Source::SmoothedSe(mi)

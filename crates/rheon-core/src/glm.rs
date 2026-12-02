@@ -316,7 +316,101 @@
 //! G_t = λ G_{t−1} + w min(W(η), W(u)) x̃x̃'              W(u) alone where η ≤ 0
 //! ```
 //!
-//! ([`prox_root`]). The deviance is convex in `η` under a canonical link,
+//! ([`prox_root`]), where the fit before the row gives no mean, or `G` was
+//! not built at a batch fit of the rows. Where it was (the refit's, or an
+//! adaptive check's installed fit) and the fit gives a mean, `μ₀ = μ(η)`,
+//! the pull is not left a quadratic in `η` (review 584). The rows' part of
+//! it, `x̃'AGAx̃` of `q`, a share `ρ`, is the
+//! expansion at the fit of the rows' own deviance, and the family's
+//! curvature `W(η) = μ^p/(p − 1)²` grows without bound as `η` falls: as a
+//! quadratic it let one Gamma target 1,000 times its mean, after the refit
+//! of a stream at `η = 0.5`, take its `η` to about `1/y` and the whole fit
+//! with it, and every later row then entered `G` at `W = 1/u²`, up to 1e15
+//! where the truth's is 4 to 12, which held the fit at the domain's edge
+//! for the rest of the stream (5 of 20 seeds of a 3,000-row stream, its
+//! predictions 51 to 891 times the targets). So the rows' part is taken as
+//! what it stands for, `n = ρ/(q W(η))` rows at the fit's mean, under the
+//! family's own deviance, and the penalty's, `1 − ρ`, as the quadratic it
+//! is:
+//!
+//! ```text
+//! argmin_u  w d(y, μ(u))/2 + n d(μ₀, μ(u))/2 + (1 − ρ)(u − η)²/(2q)
+//! = the root above at the target ȳ = (w y + n μ₀)/(w + n) and w q/(1 − ρ) in place of w q
+//! ```
+//!
+//! (the deviance's minimum beside `n` rows at `μ₀` is their pooled mean
+//! under a canonical link, [`pooled_root`] where `ρ = 1`). It agrees with
+//! the quadratic to second order in the move, so one steady row is the same
+//! to that order; summed over a stream the third-order term is not small:
+//! the quadratic's intercept sat −0.10 of statsmodels' standard errors
+//! below its fit at 3 coefficients and −0.28 at 21 (the mean signed gap
+//! over 20 seeds), the deviance's −0.01 and −0.002. A far row moves the
+//! mean as `n` rows of the fit's own allow: at row 1,500 the target above
+//! moves its row's mean about three times, not a thousand. Over 20 seeds
+//! the median prediction over the last 1,000 rows against the batch fit's
+//! ran past 2 on none (the worst 1/0.71) where the quadratic's ran to 8.4.
+//!
+//! The form counts `n` rows at the row's own mean, which is what the past
+//! rows are where they sit at its features (one parameter, a category's
+//! own rows). Where they do not, the fit's `η` at the row is an
+//! extrapolation, whose information is Gaussian in `η`, and the quadratic
+//! is the right summary of it: `n` small is exactly that (the Gamma's fit
+//! has a relative variance of `ρ²/n` in `η` there). In a rare category's
+//! eleventh row, at features where the fit's `η` was 0.0006 against a
+//! standard error of 0.02, `n` read 0.001: the deviance's form took the
+//! row as replacing the past, its mean 1,518 → 4.6 where statsmodels' fit
+//! went 1,091 → 31.7 with the row (the quadratic: 1,651 → 45.6), and the
+//! category's slope stayed there, 4.58 standard errors off at the stream's
+//! end against the quadratic's 1.40. So the form holds only where the
+//! row's share of the pooled weight, its leverage in the pooled mean, is
+//! at most the library's line for a determined fit, `w/(w + n) ≤`
+//! [`ADAPTIVE_H_CUT`] (`n ≥ 15 w`: no row moves its own mean more than a
+//! sixteenth of the way to its target), and `n` is finite; elsewhere the
+//! step is the quadratic's, to the bit. The line is free of the target's
+//! units at every power and of the weights' scale, and involves no count
+//! of rows: a stream a million rows long has `n < 1` at a corner it has not
+//! seen. Over 200 seeds of that stream the worst gap fell from 4.58 to 1.32
+//! standard errors with the line anywhere from `n ≥ w/4` to `n ≥ 16 w`.
+//!
+//! **A far target at the refit.** The batch fit re-weights every row at
+//! every pass; the recursion after it keeps each row's curvature at the fit
+//! that scored it. A fit one row owns moves far as later rows dilute that
+//! row, and under these links the curvature goes as `μᵖ`, so the committed
+//! rows then count for more rows the further the fit has moved from them:
+//! one parameter, `n₀` rows committed with a target far above the rest,
+//! and the recursion's mean falls as `N^(−1/2)` where the batch fit's falls
+//! as `N^(−1)`, a lag of `½ ln(N/n₀)` in `ln μ` (measured: 0.22 to 1.27 at
+//! 500 to 3,000 rows after a commit at 256, against 0.33 to 1.23). So under
+//! these links an adaptive check commits (by any of its rules, the plateau's
+//! included) only while no row owns its fit: the row of largest `D_i = (v_i
+//! s_i)² q_i/(1 − h_i)²` (Cook's distance without its dispersion, from the
+//! check's own leverage pass), and its one-step deletion (Pregibon 1981),
+//! `b − d`, `d = (G + P)⁻¹x̃_i v_i s_i/(1 − h_i)`, must move no buffer row's
+//! `ln μ`, `|x̃_j'd|/((p − 1) η_j)`, by more than `√ADAPTIVE_H_CUT` = 1/4, the
+//! line for a determined `ln μ`; a leverage of 1 owns the fit. One solve
+//! and one pass of the buffer a check; nothing a row. A check that does not
+//! commit still installs its fit as before, and the buffer's cap commits
+//! whatever the rows say. On 20 seeds of a 3,000-row Gamma stream whose
+//! first target is 1e6 the lag fell from 1.6 at the median and 14.4 at
+//! worst to 0.21, and with a target 1,000 times its mean at row 30 from
+//! 12.1 at worst to 0.06. It moves the handover, not the cause: a stream
+//! that never stops being owned commits at the cap, and from there lags
+//! as `½ ln(N/n_cap)`; the 0.21 left in that grid is the lag since its
+//! last check at 2,048 rows, `½ ln(3000/2048) = 0.19`. Under
+//! these links a fit that moves far after its refit commits (a far target
+//! that dilutes, a level that drifts without decay) lags the batch fit by
+//! about half the log of how far the batch fit has moved. A very short
+//! half-life holds the commit too, its ordinary rows owning a fit of so few
+//! effective rows: at 10 rows two of four streams had not committed in
+//! 3,000 rows, their buffers growing toward the cap (at 20 rows all four
+//! committed by 1,024).
+//!
+//! A refit given up or failed leaves `G` the
+//! rows' curvature at fits scored from the start, which stand for no rows
+//! at the fit's mean: there the pull stays the quadratic (on the no-refit
+//! Tweedie streams of `glm/prox_tests.rs`, the deviance's form took one
+//! stream of 100 at `p = 1.8` to the domain's edge, 27 standard errors
+//! off). The deviance is convex in `η` under a canonical link,
 //! so `u` lies between `η` and `g(y)`: the step never overshoots the
 //! target, and `u > 0` from any `η`, the start's `η = 0` of a given-up
 //! refit included. The row's curvature enters `G` at the smaller of its
@@ -376,12 +470,16 @@ use crate::{Decay, RefitStatus, Stamp};
 use level::Level;
 
 #[cfg(test)]
+mod collapse_tests;
+#[cfg(test)]
 mod guard_tests;
 mod level;
 #[cfg(test)]
 mod level_tests;
 #[cfg(test)]
 mod mutant_tests;
+#[cfg(test)]
+mod ownership_tests;
 #[cfg(test)]
 mod prox_tests;
 #[cfg(test)]
@@ -925,6 +1023,43 @@ struct Work {
     /// it, to the bit, so the tests that hold the term can fail.
     #[cfg(test)]
     first_order: bool,
+    /// The exact step's pull to the fit before taken whole as the
+    /// quadratic in `η`, the step before the rows' share of it took the
+    /// family's own deviance ([`Glm::prox_learn`]), so the tests that hold
+    /// the deviance's form can fail.
+    #[cfg(test)]
+    quadratic_pull: bool,
+    /// The exact step's deviance form taken wherever the fit gives a mean,
+    /// the row's share of the pooled weight not read ([`Glm::prox_learn`]),
+    /// so the tests that hold that line can fail.
+    #[cfg(test)]
+    ungated_pull: bool,
+    /// An adaptive check's commit under the inverse and power links taken
+    /// whoever owns the fit ([`Glm::run_refit`]), so the tests that hold
+    /// the ownership condition can fail.
+    #[cfg(test)]
+    unowned_commit: bool,
+    /// Every adaptive check's commit before the ownership condition, and
+    /// the deletion's move it read ([`Glm::run_refit`]).
+    #[cfg(test)]
+    checks: Vec<Check>,
+    /// The rows the exact step's pull stood for at the last row that read
+    /// them ([`Glm::prox_learn`]).
+    #[cfg(test)]
+    pooled_n: f64,
+}
+
+/// An adaptive check as the tests read it: the buffer's rows, whether a
+/// rule would commit, whether that rule was the plateau's, and how far the
+/// most influential row's deletion moves a row's `ln μ` (0 where nothing
+/// would commit, or under the log and logit links).
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, Default)]
+struct Check {
+    rows: usize,
+    commit: bool,
+    plateau: bool,
+    moved: f64,
 }
 
 impl PartialEq for Work {
@@ -1539,13 +1674,25 @@ impl Glm {
     /// refit has run or been given up: the row's own penalized deviance
     /// minimised exactly (the module docs, *The exact row step*). With `P
     /// = (G + R I)⁻¹` after the row's decay and `q = x̃'P x̃`, the row's
-    /// `η` moves to the root `u > 0` of [`prox_root`], `β += ((u − η)/q)
-    /// P x̃` (the move held to `max_step`), and `G += w W x̃x̃'`, `W` the
+    /// `η` moves to the root `u > 0` of [`prox_root`] -- where the fit
+    /// gives a mean, the rows' share of the pull taken as rows at it under
+    /// the family's deviance, its target the pooled mean -- `β += ((u −
+    /// η)/q) P x̃` (the move held to `max_step`), and `G += w W x̃x̃'`, `W` the
     /// smaller of the row's Fisher weights at `η` and at `u`. `false` where
     /// the row teaches nothing: a solve that fails (counted), or a root,
     /// weight or update that is not finite. `mean` is the family's mean at
-    /// `η`, read once a row for its prediction too.
-    fn prox_learn(&mut self, j: usize, weight: f64, y: f64, eta: f64, mean: Option<f64>) -> bool {
+    /// `η`, read once a row for its prediction too. `fitted`: `G` was built
+    /// at a batch fit of the target's rows, so its rows stand for rows at
+    /// the fit's mean.
+    fn prox_learn(
+        &mut self,
+        j: usize,
+        weight: f64,
+        y: f64,
+        eta: f64,
+        mean: Option<f64>,
+        fitted: bool,
+    ) -> bool {
         let k = self.cfg.k_total();
         let fam = self.cfg.family();
         // `p − 1`, and `m = 1/(p − 1)`: `μ = u^(−m)`.
@@ -1569,6 +1716,9 @@ impl Glm {
             work.pen[0] = cfg.ridge;
         }
         let solved = solve_ridged(&gram[j], &work.pen, &work.x, k, &mut work.l, &mut work.d);
+        // `Σ P_i a_i²`, `a = (G + P)⁻¹ x̃`: the penalty's share of the pull
+        // along the step (the module docs).
+        let pen_part: f64 = work.pen.iter().zip(&work.d).map(|(p, d)| p * d * d).sum();
         if cfg.fit_intercept {
             work.pen[0] = 0.0;
         }
@@ -1579,7 +1729,52 @@ impl Glm {
         // `q > 0` and finite wherever `c` is ([`prox_root`] has no root
         // otherwise): the row's weight is above 0.
         let q: f64 = work.x.iter().zip(&work.d).map(|(t, d)| t * d).sum();
-        let Some(r) = prox_root(eta, weight * q / p1, y, 1.0 / p1) else {
+        // The rows' share of the pull, `x̃'AGAx̃ / q`, and the rows it stands
+        // for at the fit's mean; none where the fit gives no mean.
+        let rows_share = if fitted && mean.is_some() {
+            ((q - pen_part) / q).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        #[cfg(test)]
+        let rows_share = if work.quadratic_pull { 0.0 } else { rows_share };
+        // The rows the pull stands for, and whether the pull is theirs: the
+        // deviance's form only where the row's share of the pooled weight,
+        // its leverage in the pooled mean `w/(w + n)`, is at most the
+        // library's line for a determined fit (the module docs, *The exact
+        // row step*); elsewhere the fit does not know this row's mean and
+        // the quadratic's call stands. An `n` not finite takes it too.
+        let pooled_rows = match mean {
+            Some(mu0) if rows_share > 0.0 => {
+                let n = rows_share * eta * p1 * p1 / (q * mu0);
+                #[cfg(test)]
+                {
+                    work.pooled_n = n;
+                }
+                let gated = n.is_finite() && weight <= ADAPTIVE_H_CUT * (weight + n);
+                #[cfg(test)]
+                let gated = gated || work.ungated_pull;
+                gated.then_some((mu0, n))
+            }
+            _ => None,
+        };
+        let root = match pooled_rows {
+            Some((mu0, n)) => {
+                let pooled = (weight * y + n * mu0) / (weight + n);
+                if rows_share < 1.0 {
+                    prox_root(
+                        eta,
+                        q * (weight + n) / ((1.0 - rows_share) * p1),
+                        pooled,
+                        1.0 / p1,
+                    )
+                } else {
+                    pooled_root(pooled, p1)
+                }
+            }
+            None => prox_root(eta, weight * q / p1, y, 1.0 / p1),
+        };
+        let Some(r) = root else {
             return false;
         };
         // A root that ran to its pass cap stands, below the root as each
@@ -1695,7 +1890,8 @@ impl Glm {
     /// Target `j`'s refit, on the row that filled its buffer (fixed count or
     /// span), or at an adaptive doubling check (committing once leverage and
     /// Kish criteria hold, a decay/outlier plateau is reached, or the buffer
-    /// hits `max_state_bytes`).
+    /// hits `max_state_bytes`; under the inverse and power links every commit
+    /// but the cap's only while no row owns the fit, [`deletion_move`]).
     fn run_refit(&mut self, j: usize, adaptive_check: bool) {
         let nf = self.cfg.n_features;
         let k = self.cfg.k_total();
@@ -1763,7 +1959,14 @@ impl Glm {
             let (mut q_max, mut q_bulk) = (0.0_f64, 0.0_f64);
             // The information of the rows at or under half the cut.
             let mut g_bulk = vec![0.0; k * (k + 1) / 2];
-            for row in rows.chunks_exact(nf + 2) {
+            // Under the inverse and power links, the row whose deletion
+            // moves the fit furthest in the information norm, `D = (v s)²
+            // q/(1 − h)²` (Cook's distance without its dispersion): its
+            // index and `v s/(1 − h)`, the one-step deletion's multiplier
+            // (`ownership`). A leverage of 1 is owned outright.
+            let influence = !fam.link.defined_at_zero();
+            let (mut d_max, mut top) = (0.0_f64, None);
+            for (i_row, row) in rows.chunks_exact(nf + 2).enumerate() {
                 let v = row[nf + 1];
                 x[off..].copy_from_slice(&row[..nf]);
                 let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
@@ -1788,6 +1991,20 @@ impl Glm {
                 let h = (c * quad).min(1.0);
                 if h > h_max {
                     h_max = h;
+                }
+                if influence {
+                    // At `h = 1` the pull is not finite, and nor is the
+                    // deletion's move: the row owns the fit.
+                    let pull = v * wk.score / (1.0 - h);
+                    let d_i = if h >= 1.0 {
+                        f64::INFINITY
+                    } else {
+                        pull * pull * quad
+                    };
+                    if d_i > d_max {
+                        d_max = d_i;
+                        top = Some((i_row, pull));
+                    }
                 }
                 q_max = q_max.max(quad);
                 edf += h;
@@ -1841,7 +2058,28 @@ impl Glm {
             // installed, and the capped recursion goes on. The commit refits
             // the buffer from its own start, so it depends on neither.
             let commit = primary || bulk_settled || decay_plateau;
-            if commit || 2.0 * edf_alone >= edf {
+            // Under the inverse and power links no commit while one row owns
+            // the fit (the module docs, *A far target at the refit*): the
+            // recursion after it keeps each row's curvature at the fit that
+            // scored it, so a fit one row's deletion would move far is
+            // handed over at a curvature that is wrong for its rows.
+            let moved = match top {
+                Some((i, pull)) if commit => deletion_move(&self.cfg, &b, rows, l, u, i, pull),
+                _ => 0.0,
+            };
+            let owned = moved > ADAPTIVE_H_CUT.sqrt();
+            #[cfg(test)]
+            self.work.checks.push(Check {
+                rows: n_rows,
+                commit,
+                plateau: decay_plateau,
+                moved,
+            });
+            #[cfg(test)]
+            let owned = owned && !self.work.unowned_commit;
+            let installed = commit || 2.0 * edf_alone >= edf;
+            let commit = commit && !owned;
+            if installed {
                 self.gram[j] = g;
                 self.beta[j] = b;
             }
@@ -1888,6 +2126,59 @@ impl Glm {
             }
         }
     }
+}
+
+/// How far the check's fit `b` moves without buffer row `i`, under the
+/// inverse or power link: the one-step fit without it (Pregibon's
+/// deletion) is `b − d`, `d = (G + P)⁻¹ x̃_i · pull`, `pull = v s/(1 − h)`
+/// (its weight, score and leverage at `b`), solved from the factor of `G +
+/// P` in `l`, and the move is the largest over the buffer's rows of the
+/// move of their `ln μ`, `|x̃_j'd|/((p − 1) η_j)`; infinite where `d` is not
+/// finite (a leverage of 1). The row owns the fit past `√ADAPTIVE_H_CUT` =
+/// 1/4, the library's line for a determined `ln μ`. One solve and one pass
+/// of the buffer; `d` is scratch.
+fn deletion_move(
+    cfg: &GlmCfg,
+    b: &[f64],
+    rows: &[f64],
+    l: &[f64],
+    d: &mut Vec<f64>,
+    i: usize,
+    pull: f64,
+) -> f64 {
+    let nf = cfg.n_features;
+    let k = cfg.k_total();
+    let off = usize::from(cfg.fit_intercept);
+    let p1 = variance_power(&cfg.family()) - 1.0;
+    d.resize(k, 0.0);
+    d[0] = 1.0;
+    d[off..].copy_from_slice(&rows[i * (nf + 2)..][..nf]);
+    for r in 0..k {
+        let mut s = d[r];
+        for m in 0..r {
+            s -= l[at(r, m)] * d[m];
+        }
+        d[r] = s / l[at(r, r)];
+    }
+    for r in (0..k).rev() {
+        let mut s = d[r];
+        for m in r + 1..k {
+            s -= l[at(m, r)] * d[m];
+        }
+        d[r] = s / l[at(r, r)];
+    }
+    for v in d.iter_mut() {
+        *v *= pull;
+    }
+    if !d.iter().all(|v| v.is_finite()) {
+        return f64::INFINITY;
+    }
+    rows.chunks_exact(nf + 2)
+        .map(|row| {
+            let eta = dot_aug(b, &row[..nf], cfg.fit_intercept);
+            dot_aug(d, &row[..nf], cfg.fit_intercept).abs() / (p1 * eta)
+        })
+        .fold(0.0, f64::max)
 }
 
 /// The most Newton passes [`prox_root`] takes: a count rather than a test
@@ -2091,6 +2382,14 @@ fn guard_root(eta: f64, wq: f64, p: f64, ln_y: f64) -> (f64, u32) {
         d = mid;
     }
     (d, passes)
+}
+
+/// The row's `η` where the pull to the fit before is the rows' alone
+/// ([`Glm::prox_learn`] with no penalty): the link at the pooled mean,
+/// `u = μ^(1−p)`. `None` where it is not a positive, finite number.
+fn pooled_root(mu: f64, p1: f64) -> Option<Root> {
+    let u = if p1 == 1.0 { 1.0 / mu } else { mu.powf(-p1) };
+    (u > 0.0 && u.is_finite() && mu > 0.0 && mu.is_finite()).then_some(Root { u, mu, passes: 0 })
 }
 
 /// [`prox_root`]'s answer: the row's new `η`, its mean `μ = u^(−m)`, and
@@ -2536,7 +2835,13 @@ impl OnlineModel for Glm {
             };
             if exact {
                 if let Some(t) = teaching {
-                    self.prox_learn(j, weight, t, eta, mean);
+                    // `G` built at a batch fit of the target's rows (its
+                    // refit's, or an adaptive check's installed one), not at
+                    // a refit given up or failed (the module docs).
+                    let fitted = self.refit.get(j).is_some_and(|r| {
+                        (r.done && !r.over_budget && !r.failed) || (!r.done && r.tried > 0)
+                    });
+                    self.prox_learn(j, weight, t, eta, mean, fitted);
                 }
             } else if let Some((t, wk)) = teaching.and_then(|t| Some((t, fam.working(eta, t)?))) {
                 let c = weight * wk.w;

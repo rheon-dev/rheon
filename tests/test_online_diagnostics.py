@@ -411,9 +411,13 @@ def test_robust_se_lags_default_to_the_horizons_twice_its_rows():
 def test_robust_se_is_the_least_squares_fits(build, extra, why):
     with pytest.raises(ValueError, match=f"emit_robust_se needs a least-squares fit.*{why}"):
         build("m", targets=["y"], features=["x0"], half_life=60.0, emit_robust_se=True, **extra)
-    # huber's is the M-estimator's sandwich, its rows weighed by their loss.
+    # huber's and quantile's are their M-estimators' sandwiches, their rows
+    # weighed by their loss.
     for ok in (rp.spec.ewridge, rp.spec.rls, rp.spec.huber):
         ok("m", targets=["y"], features=["x0"], half_life=60.0, emit_robust_se=True)
+    rp.spec.quantile(
+        "m", targets=["y"], features=["x0"], quantile=0.5, half_life=60.0, emit_robust_se=True
+    )
 
 
 def test_robust_se_knobs_need_their_switch():

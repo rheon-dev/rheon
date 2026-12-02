@@ -3622,6 +3622,7 @@ fn conformal_scores_specs() -> Vec<Spec> {
 fn robust_se_types_specs() -> Vec<Spec> {
     [
         r#"{"name": "robust_se_hc", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 10.0, "gap_cap": 50.0, "weight": "w", "min_weight": 0.0, "max_error_inflation": "inf", "coef_every": 0.0, "emit_robust_se": true, "robust_se_types": ["hc0", "hc2"], "robust_se_lags": 2, "max_state_bytes": 131072}"#,
+        r#"{"name": "robust_se_quantile", "model": {"type": "quantile", "quantile": 0.4}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 10.0, "gap_cap": 50.0, "session": "s", "session_gap": 1.0, "coef_every": 0.0, "emit_robust_se": true, "robust_se_types": ["hc0", "cluster"]}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
@@ -3687,8 +3688,9 @@ fn robust_se_types_run(bytes: &[u8], input: &DataFrame) -> Ran {
 }
 
 /// The `bank_robust_se_types` fixture freezes `robust_se_types`,
-/// `max_state_bytes`, the `hc2` meat (`variants`), and `LastRow`'s
-/// `se_coef_hc2` field (hard rule 5: new forms held non-empty).
+/// `max_state_bytes`, the `hc2` meat (`variants`), the cluster member's sums
+/// and a quantile fit's density (`more`), and `LastRow`'s `se_coef_hc2` and
+/// `se_coef_cluster` fields (hard rule 5: new forms held non-empty).
 #[test]
 fn the_robust_se_types_fixture_freezes_its_forms() {
     if regenerating() {
@@ -3716,7 +3718,25 @@ fn the_robust_se_types_fixture_freezes_its_forms() {
             .any(|(p, v)| p.contains(".variants.") && v.as_f64().is_some_and(|x| x != 0.0)),
         "Sandwich variants are empty in the file"
     );
-    for col in [".last_row.se_coef_hc0.", ".last_row.se_coef_hc2."] {
+    // The cluster member's sums and a quantile fit's density (review 584,
+    // M10-3).
+    for part in [
+        ".cluster.closed.",
+        ".cluster.open.",
+        ".density.kde",
+        ".density.pos.",
+    ] {
+        assert!(
+            all.iter()
+                .any(|(p, v)| p.contains(part) && v.as_f64().is_some_and(|x| x != 0.0)),
+            "{part} is empty in the file"
+        );
+    }
+    for col in [
+        ".last_row.se_coef_hc0.",
+        ".last_row.se_coef_hc2.",
+        ".last_row.se_coef_cluster.",
+    ] {
         assert!(
             all.iter()
                 .any(|(p, v)| p.contains(col) && v.as_f64().is_some_and(f64::is_finite)),

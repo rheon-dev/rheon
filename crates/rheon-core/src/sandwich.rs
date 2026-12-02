@@ -122,10 +122,15 @@ fn with_cov<T>(order: usize, f: impl FnOnce(&mut CovScratch) -> T) -> T {
 pub enum RobustSeType {
     Hc0,
     Hc2,
+    /// The cluster-robust member, `se_coef_cluster`: each session a
+    /// cluster, the meat `Σ_g s_g s_g'` of the clusters' score sums
+    /// ([`Sandwich::close_cluster`]).
+    Cluster,
 }
 
 impl RobustSeType {
-    /// Every HC variant in canonical order.
+    /// Every HC variant in canonical order (the cluster member, which needs
+    /// a session, is [`Self::Cluster`] beside them).
     pub const ALL: [Self; 2] = [Self::Hc0, Self::Hc2];
 
     /// The word a spec spells for this variant.
@@ -133,6 +138,7 @@ impl RobustSeType {
         match self {
             Self::Hc0 => "hc0",
             Self::Hc2 => "hc2",
+            Self::Cluster => "cluster",
         }
     }
 
@@ -141,31 +147,330 @@ impl RobustSeType {
         match s {
             "hc0" => Some(Self::Hc0),
             "hc2" => Some(Self::Hc2),
+            "cluster" => Some(Self::Cluster),
             _ => None,
         }
     }
 }
 
 /// The `hc2` meat kept beside [`Sandwich`]'s out-of-sample one (`hc0`),
-/// only where a spec asks for it, so a state without it keeps its bytes.
+/// only where a spec asks for it, so a state without it keeps its bytes;
+/// and, where a spec asks for them, the cluster member's sums and a
+/// quantile fit's density ([`SandwichMore`]). `meat_hc2` is empty where
+/// `hc2` is not asked for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct SandwichVariants {
     /// `Σ ω² (e / ε)² z z'`, row-major `d × d`.
     meat_hc2: Vec<f64>,
     /// Positive-weight rows folded into it: those whose inflation was read.
     meat_folded: u64,
+    /// Last and the sole skipping field, so a state of `hc2` alone keeps
+    /// its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    more: Option<Box<SandwichMore>>,
 }
 
 impl SandwichVariants {
+    fn new(d: usize, hc2: bool) -> Self {
+        Self {
+            meat_hc2: if hc2 { vec![0.0; d * d] } else { Vec::new() },
+            meat_folded: 0,
+            more: None,
+        }
+    }
+
+    fn has_shape(&self, d: usize, hc2: bool) -> bool {
+        self.meat_hc2.len() == if hc2 { d * d } else { 0 }
+            && self.meat_hc2.iter().all(|v| v.is_finite())
+    }
+}
+
+/// The members beyond `hc2` ([`SandwichVariants::more`]), each present only
+/// where the spec asks for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct SandwichMore {
+    cluster: Option<ClusterMeat>,
+    density: Option<QuantileDensity>,
+}
+
+/// The cluster-robust meat (Liang and Zeger 1986; Arellano 1987): with
+/// `s_g = Σ_{t∈g} ω_t e_t z_t` the score sum of cluster `g`,
+///
+/// ```text
+/// M = Σ_g s_g s_g'
+/// ```
+///
+/// Clusters arrive one after another (each session a cluster), so only the
+/// open cluster's `s` is kept beside the closed clusters' sum, both at
+/// their present weights: a row ages the closed sum by `λ²` and `s` by `λ`
+/// and adds its score to `s`; closing the cluster adds `s s'` to the
+/// closed sum. The meat a read takes is `closed + s s'`. Bounded by `d² +
+/// d` numbers whatever the number of clusters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct ClusterMeat {
+    /// `Σ_{closed g} s_g s_g'`, row-major `d × d`.
+    closed: Vec<f64>,
+    /// The open cluster's `s`.
+    open: Vec<f64>,
+    /// Rows folded into the open cluster (0: none open).
+    open_rows: u64,
+    /// Clusters closed with a row in them.
+    clusters: u64,
+}
+
+impl ClusterMeat {
     fn new(d: usize) -> Self {
         Self {
-            meat_hc2: vec![0.0; d * d],
-            meat_folded: 0,
+            closed: vec![0.0; d * d],
+            open: vec![0.0; d],
+            open_rows: 0,
+            clusters: 0,
         }
     }
 
     fn has_shape(&self, d: usize) -> bool {
-        self.meat_hc2.len() == d * d && self.meat_hc2.iter().all(|v| v.is_finite())
+        self.closed.len() == d * d
+            && self.open.len() == d
+            && self.closed.iter().chain(&self.open).all(|v| v.is_finite())
+    }
+
+    fn age(&mut self, lam: f64) {
+        let lam2 = lam * lam;
+        self.closed.iter_mut().for_each(|v| *v *= lam2);
+        self.open.iter_mut().for_each(|v| *v *= lam);
+    }
+
+    /// The meat a read takes: `closed + s s'`; `None` before a row.
+    fn meat(&self) -> Option<Vec<f64>> {
+        if self.open_rows == 0 && self.clusters == 0 {
+            return None;
+        }
+        let d = self.open.len();
+        let mut m = self.closed.clone();
+        for i in 0..d {
+            for j in 0..d {
+                m[i * d + j] += self.open[i] * self.open[j];
+            }
+        }
+        Some(m)
+    }
+
+    fn close(&mut self) {
+        if self.open_rows == 0 {
+            return;
+        }
+        let d = self.open.len();
+        let fits =
+            (0..d).all(|i| (self.closed[i * d + i] + self.open[i] * self.open[i]).is_finite());
+        if fits {
+            for i in 0..d {
+                for j in 0..d {
+                    self.closed[i * d + j] += self.open[i] * self.open[j];
+                }
+            }
+            self.clusters = self.clusters.saturating_add(1);
+        }
+        self.open.iter_mut().for_each(|v| *v = 0.0);
+        self.open_rows = 0;
+    }
+}
+
+/// The octaves each residual sketch of a quantile fit's density keeps
+/// either side of its quartiles ([`EwQuantile::bounded`]): residuals 16
+/// times a quartile or a sixteenth of it fold into the end buckets, which
+/// the quartiles do not read.
+const QUARTILE_BAND_OCTAVES: u32 = 4;
+
+/// The bytes [`QuantileDensity`] holds at most: two bounded sketches, each
+/// at most `2 · 64 · band` buckets beside the two octaves its levels span,
+/// and its few sums.
+const QUANTILE_DENSITY_BYTES: u64 = 2 * (2 * 64 * QUARTILE_BAND_OCTAVES as u64 + 128) * 8 + 128;
+
+/// A quantile fit's density of its errors at the quantile, `f(0)`, for its
+/// sandwich (Powell 1991; Koenker 2005, §3.4): statsmodels' `QuantReg`
+/// `vcov="robust"` with the Epanechnikov kernel and Hall and Sheather's
+/// (1988) bandwidth,
+///
+/// ```text
+/// h_n = n^(−1/3) Φ⁻¹(1 − α/2)^(2/3) (1.5 φ(Φ⁻¹(τ))² / (2 Φ⁻¹(τ)² + 1))^(1/3),   α = 0.05
+/// h   = min(sd(y), IQR(e)/1.34) (Φ⁻¹(τ + h_n) − Φ⁻¹(τ − h_n))
+/// f̂   = Σ ω K(e/h)/h / Σ ω,    K(u) = ¾ (1 − u²) on |u| ≤ 1
+/// ```
+///
+/// read online: each row's term at the bandwidth of the rows up to it
+/// (a recursive kernel estimate, Wolverton and Wagner 1969), `n` the rows'
+/// Kish count, `sd(y)` their weighted standard deviation and `IQR(e)` the
+/// out-of-sample residuals' quartiles, read from two sketches of `|e|`
+/// (one each side of 0) at the levels the quantile's own share `τ` below 0
+/// puts them: `Q(ℓ) = Q₊((ℓ − τ)/(1 − τ))` for `ℓ > τ`, `−Q₋((τ − ℓ)/τ)`
+/// for `ℓ < τ`, 0 at `ℓ = τ`. A row while `τ ± h_n` is not inside `(0, 1)`
+/// or the scale is not above 0 adds no term. The covariance is the
+/// M-estimator's sandwich of the scores `ψ = τ − 1{e ≤ 0}` over `f̂`:
+/// `B⁻¹ M B⁻¹ / f̂²`, `B = Σ ω z z'`, `M = Σ ω² ψ² z z'`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct QuantileDensity {
+    tau: f64,
+    /// `Σ ω K(e/h)/h` and `Σ ω` over the rows with a bandwidth.
+    kde: f64,
+    kde_w: f64,
+    /// `Σ ω` and `Σ ω²` over every folded row, for the Kish count.
+    w: f64,
+    w2: f64,
+    /// `y`'s weighted mean and `Σ ω (y − ȳ)²` (West's update).
+    y_mean: f64,
+    y_ss: f64,
+    /// `e` above 0, and `|e|` at or below 0.
+    pos: crate::EwQuantile,
+    neg: crate::EwQuantile,
+}
+
+/// Hall and Sheather's bandwidth on the probability scale (statsmodels'
+/// `hall_sheather`, `α = 0.05`), from the `libm` crate's functions.
+fn hall_sheather(n: f64, tau: f64) -> f64 {
+    use crate::special::ndtri;
+    // Φ⁻¹(0.975)^(2/3).
+    let z = ndtri(tau);
+    let phi = libm::exp(-0.5 * z * z) / (2.0 * std::f64::consts::PI).sqrt();
+    let num = 1.5 * phi * phi;
+    let den = 2.0 * z * z + 1.0;
+    let z975 = ndtri(0.975);
+    libm::cbrt(z975 * z975) * libm::cbrt(num / den) / libm::cbrt(n)
+}
+
+/// The levels a quantile fit's residual sketches read, `(above 0, below
+/// 0)`: each quartile on the side of 0 the share `τ` puts it.
+fn quartile_levels(tau: f64) -> (Vec<f64>, Vec<f64>) {
+    let (mut pos, mut neg) = (Vec::new(), Vec::new());
+    for l in [0.25, 0.75] {
+        if l > tau {
+            pos.push((l - tau) / (1.0 - tau));
+        } else if l < tau {
+            neg.push((tau - l) / tau);
+        }
+    }
+    (pos, neg)
+}
+
+impl QuantileDensity {
+    fn new(tau: f64) -> Self {
+        let (pos, neg) = quartile_levels(tau);
+        let sketch = |levels: &[f64]| {
+            // A side holding no quartile still keeps a sketch, at the median.
+            let levels = if levels.is_empty() {
+                &[0.5][..]
+            } else {
+                levels
+            };
+            crate::EwQuantile::bounded(levels, QUARTILE_BAND_OCTAVES)
+                .expect("the levels are in (0, 1) and the band in range")
+        };
+        Self {
+            tau,
+            kde: 0.0,
+            kde_w: 0.0,
+            w: 0.0,
+            w2: 0.0,
+            y_mean: 0.0,
+            y_ss: 0.0,
+            pos: sketch(&pos),
+            neg: sketch(&neg),
+        }
+    }
+
+    fn has_shape(&self, tau: f64) -> bool {
+        self.tau == tau
+            && [
+                self.kde,
+                self.kde_w,
+                self.w,
+                self.w2,
+                self.y_mean,
+                self.y_ss,
+            ]
+            .iter()
+            .all(|v| v.is_finite())
+            && self.pos.has_shape()
+            && self.neg.has_shape()
+    }
+
+    fn age(&mut self, lam: f64) {
+        self.kde *= lam;
+        self.kde_w *= lam;
+        self.w *= lam;
+        self.w2 *= lam * lam;
+        self.y_ss *= lam;
+        self.pos.age(lam);
+        self.neg.age(lam);
+    }
+
+    /// The residuals' quartile at `l`, from the sketches.
+    fn quartile(&self, l: f64) -> Option<f64> {
+        let (pos, neg) = quartile_levels(self.tau);
+        if l > self.tau {
+            let i = pos
+                .iter()
+                .position(|&v| v == (l - self.tau) / (1.0 - self.tau))?;
+            self.pos.get(i)
+        } else if l < self.tau {
+            let i = neg.iter().position(|&v| v == (self.tau - l) / self.tau)?;
+            self.neg.get(i).map(|v| -v)
+        } else {
+            Some(0.0)
+        }
+    }
+
+    /// The kernel's bandwidth at the rows folded so far, `None` where it
+    /// has none (the type docs).
+    fn bandwidth(&self) -> Option<f64> {
+        let n = self.w * self.w / self.w2;
+        let hn = hall_sheather(n, self.tau);
+        let (lo, hi) = (self.tau - hn, self.tau + hn);
+        if !(n.is_finite() && lo > 0.0 && hi < 1.0) {
+            return None;
+        }
+        let sd = (self.y_ss / self.w).sqrt();
+        let iqr = self.quartile(0.75)? - self.quartile(0.25)?;
+        let scale = sd.min(iqr / 1.34);
+        use crate::special::ndtri;
+        let h = scale * (ndtri(hi) - ndtri(lo));
+        (h > 0.0 && h.is_finite()).then_some(h)
+    }
+
+    /// One folded row: its out-of-sample residual `e`, its target `y`, the
+    /// step's decay and its weight (positive; `e` and `y` finite).
+    fn fold(&mut self, e: f64, y: f64, lam: f64, w: f64) {
+        self.age(lam);
+        self.w += w;
+        self.w2 += w * w;
+        // West's weighted mean and sum of squares.
+        let d = y - self.y_mean;
+        self.y_mean += d * (w / self.w);
+        self.y_ss += w * d * (y - self.y_mean);
+        if e > 0.0 {
+            self.pos.add(e, w);
+        } else {
+            self.neg.add(-e, w);
+        }
+        if let Some(h) = self.bandwidth() {
+            let u = e / h;
+            let k = if u.abs() <= 1.0 {
+                0.75 * (1.0 - u) * (1.0 + u)
+            } else {
+                0.0
+            };
+            let t = w * k / h;
+            if (self.kde + t).is_finite() {
+                self.kde += t;
+                self.kde_w += w;
+            }
+        }
+    }
+
+    /// `f̂(0)`, `None` before a row with a bandwidth or while every term is
+    /// 0.
+    fn density(&self) -> Option<f64> {
+        let f = self.kde / self.kde_w;
+        (f > 0.0 && f.is_finite()).then_some(f)
     }
 }
 
@@ -224,10 +529,48 @@ impl Sandwich {
     /// `hc0` alone is 2.0.0's, to the byte).
     pub fn with_types(k: usize, intercept: bool, lags: usize, types: &[RobustSeType]) -> Self {
         let mut s = Self::new(k, intercept, lags);
-        if types.contains(&RobustSeType::Hc2) {
-            s.variants = Some(SandwichVariants::new(s.dim()));
+        let d = s.dim();
+        let hc2 = types.contains(&RobustSeType::Hc2);
+        if hc2 {
+            s.variants = Some(SandwichVariants::new(d, true));
+        }
+        if types.contains(&RobustSeType::Cluster) {
+            s.more_mut().cluster = Some(ClusterMeat::new(d));
         }
         s
+    }
+
+    /// This sandwich as a quantile fit's at level `tau` (in `(0, 1)`): its
+    /// scores `ψ = τ − 1{e ≤ 0}` ([`Self::update_quantile`]) and every
+    /// member's covariance over the density of its errors at the quantile
+    /// squared ([`QuantileDensity`]).
+    #[must_use]
+    pub fn with_quantile(mut self, tau: f64) -> Self {
+        self.more_mut().density = Some(QuantileDensity::new(tau));
+        self
+    }
+
+    /// The members beyond `hc2`, made where there are none yet.
+    fn more_mut(&mut self) -> &mut SandwichMore {
+        let d = self.dim();
+        let v = self
+            .variants
+            .get_or_insert_with(|| SandwichVariants::new(d, false));
+        v.more.get_or_insert_with(|| {
+            Box::new(SandwichMore {
+                cluster: None,
+                density: None,
+            })
+        })
+    }
+
+    /// Whether this is a quantile fit's sandwich ([`Self::with_quantile`]).
+    pub fn is_quantile(&self) -> bool {
+        self.more().is_some_and(|m| m.density.is_some())
+    }
+
+    fn more(&self) -> Option<&SandwichMore> {
+        self.variants.as_ref()?.more.as_deref()
     }
 
     /// Heap bytes one `Sandwich` reserves for `(k, intercept, lags, types)`.
@@ -244,12 +587,21 @@ impl Sandwich {
         let base_f64 = 2u64
             .saturating_mul(d2)
             .saturating_add(l.saturating_mul(d2.saturating_add(d)));
-        let extra_f64 = if types.is_some_and(|ts| ts.contains(&RobustSeType::Hc2)) {
-            d2
-        } else {
-            0
-        };
+        let has = |t| types.is_some_and(|ts: &[RobustSeType]| ts.contains(&t));
+        let mut extra_f64 = 0u64;
+        if has(RobustSeType::Hc2) {
+            extra_f64 = extra_f64.saturating_add(d2);
+        }
+        if has(RobustSeType::Cluster) {
+            extra_f64 = extra_f64.saturating_add(d2).saturating_add(d);
+        }
         base_f64.saturating_add(extra_f64).saturating_mul(8)
+    }
+
+    /// The bytes a quantile fit's density adds to [`Self::state_bytes`], at
+    /// most.
+    pub fn quantile_density_bytes() -> u64 {
+        QUANTILE_DENSITY_BYTES
     }
 
     fn dim(&self) -> usize {
@@ -271,13 +623,45 @@ impl Sandwich {
         lags: usize,
         types: Option<&[RobustSeType]>,
     ) -> bool {
+        self.has_shape_full(k, intercept, lags, types, None)
+    }
+
+    /// [`Self::has_shape_with_types`] for a quantile fit's sandwich at
+    /// level `tau` too (`None`: no quantile fit's).
+    pub fn has_shape_full(
+        &self,
+        k: usize,
+        intercept: bool,
+        lags: usize,
+        types: Option<&[RobustSeType]>,
+        tau: Option<f64>,
+    ) -> bool {
         let d = k + usize::from(intercept);
-        let hc2 = types.is_some_and(|ts| ts.contains(&RobustSeType::Hc2));
+        let has = |t| types.is_some_and(|ts: &[RobustSeType]| ts.contains(&t));
+        let (hc2, cluster) = (has(RobustSeType::Hc2), has(RobustSeType::Cluster));
+        let more_ok = match self.more() {
+            None => !cluster && tau.is_none(),
+            Some(m) => {
+                (m.cluster.is_some() || m.density.is_some())
+                    && match &m.cluster {
+                        None => !cluster,
+                        Some(c) => cluster && c.has_shape(d),
+                    }
+                    && match (&m.density, tau) {
+                        (None, None) => true,
+                        (Some(q), Some(t)) => q.has_shape(t),
+                        _ => false,
+                    }
+            }
+        };
         let variants_ok = match &self.variants {
-            None => !hc2,
-            Some(v) => hc2 && v.has_shape(d),
+            None => !hc2 && !cluster && tau.is_none(),
+            Some(v) => {
+                v.has_shape(d, hc2) && (hc2 || v.more.is_some()) && (hc2 || v.meat_folded == 0)
+            }
         };
         variants_ok
+            && more_ok
             && self.k == k
             && self.intercept == intercept
             && self.lags == lags
@@ -308,6 +692,54 @@ impl Sandwich {
         self.ring.iter_mut().flatten().for_each(|v| *v *= lam);
         if let Some(v) = &mut self.variants {
             v.meat_hc2.iter_mut().for_each(|m| *m *= lam2);
+            if let Some(m) = v.more.as_deref_mut() {
+                if let Some(c) = &mut m.cluster {
+                    c.age(lam);
+                }
+                if let Some(q) = &mut m.density {
+                    q.age(lam);
+                }
+            }
+        }
+    }
+
+    /// The open cluster is closed: the next row starts another (a session
+    /// change). Nothing where the cluster member is not kept.
+    pub fn close_cluster(&mut self) {
+        if let Some(c) = self
+            .variants
+            .as_mut()
+            .and_then(|v| v.more.as_deref_mut())
+            .and_then(|m| m.cluster.as_mut())
+        {
+            c.close();
+        }
+    }
+
+    /// A quantile fit's row ([`Self::with_quantile`]): its out-of-sample
+    /// residual `e = y − pred` and its target `y`, folded at the score `ψ
+    /// = τ − 1{e ≤ 0}` (statsmodels' `QuantReg` counts a residual of 0
+    /// below), and the density's sums. A sandwich that is not a quantile
+    /// fit's takes the row as [`Self::update`] does.
+    pub fn update_quantile(&mut self, x: &[f64], e: f64, y: f64, lam: f64, w: f64) {
+        let Some(tau) = self.more().and_then(|m| m.density.as_ref()).map(|q| q.tau) else {
+            return self.update(x, e, lam, w);
+        };
+        let psi = if e > 0.0 { tau } else { tau - 1.0 };
+        let psi = if e.is_finite() { psi } else { f64::NAN };
+        // A row `fold` refuses ages every sum, the density's among them.
+        if self.fold(x, psi, 1.0, lam, w, f64::NAN)
+            && let Some(q) = self
+                .variants
+                .as_mut()
+                .and_then(|v| v.more.as_deref_mut())
+                .and_then(|m| m.density.as_mut())
+        {
+            if y.is_finite() {
+                q.fold(e, y, lam, w);
+            } else {
+                q.age(lam);
+            }
         }
     }
 
@@ -355,6 +787,12 @@ impl Sandwich {
         w: f64,
         inflation: f64,
     ) {
+        self.fold(x, e, bread_w, lam, w, inflation);
+    }
+
+    /// [`Self::update_scored`], `true` where the row was folded and `false`
+    /// where it only aged the sums.
+    fn fold(&mut self, x: &[f64], e: f64, bread_w: f64, lam: f64, w: f64, inflation: f64) -> bool {
         if !(e.is_finite()
             && bread_w.is_finite()
             && bread_w >= 0.0
@@ -362,7 +800,8 @@ impl Sandwich {
             && x.len() == self.k
             && x.iter().all(|v| v.is_finite()))
         {
-            return self.age(lam);
+            self.age(lam);
+            return false;
         }
         if self.intercept && self.origin.is_empty() {
             self.origin = x.to_vec();
@@ -395,17 +834,39 @@ impl Sandwich {
             let read = inflation.is_finite() && inflation >= 1.0;
             let c = if read { 1.0 / inflation } else { 0.0 };
             let extra_fits = self.variants.as_ref().is_none_or(|v| {
-                !read
+                (!read
+                    || v.meat_hc2.is_empty()
                     || (0..d).all(|i| {
                         let ui = c * u[i];
                         (v.meat_hc2[i * d + i] * lam2 + ui * ui).is_finite()
-                    })
+                    }))
+                    && v.more
+                        .as_ref()
+                        .and_then(|m| m.cluster.as_ref())
+                        .is_none_or(|cl| {
+                            (0..d).all(|i| {
+                                let si = cl.open[i] * lam + u[i];
+                                (cl.closed[i * d + i] * lam2 + si * si).is_finite()
+                            })
+                        })
             });
             if !(base_fits && extra_fits) {
-                return self.age(lam);
+                self.age(lam);
+                return false;
             }
             if let Some(v) = &mut self.variants {
-                if read {
+                if let Some(cl) = v.more.as_deref_mut().and_then(|m| m.cluster.as_mut()) {
+                    cl.closed.iter_mut().for_each(|m| *m *= lam2);
+                    for (s, &ui) in cl.open.iter_mut().zip(u.iter()) {
+                        *s = *s * lam + ui;
+                    }
+                    cl.open_rows = cl.open_rows.saturating_add(1);
+                }
+                // A quantile fit's density takes the row from its caller
+                // ([`Self::update_quantile`]), its decay with it.
+                if v.meat_hc2.is_empty() {
+                    // No `hc2` member.
+                } else if read {
                     for i in 0..d {
                         let ui = c * u[i];
                         let at = i * d..(i + 1) * d;
@@ -452,7 +913,8 @@ impl Sandwich {
                 kept.extend_from_slice(u);
                 self.ring.push_front(kept);
             }
-        });
+            true
+        })
     }
 
     /// The covariance of the coefficients over the features `idx`
@@ -474,7 +936,7 @@ impl Sandwich {
         let p = idx.len() + usize::from(self.intercept);
         let (meat, scale) = self.variant_meat_and_scale(kind, p)?;
         with_cov(p, |sc| {
-            self.covariance_with_meat(sc, idx, meat, false, false)?;
+            self.covariance_with_meat(sc, idx, &meat, false, false)?;
             if scale != 1.0 {
                 for v in &mut sc.out {
                     *v *= scale;
@@ -485,12 +947,21 @@ impl Sandwich {
     }
 
     /// Resolve the meat slice and scalar multiplier for a row-time HC variant.
-    fn variant_meat_and_scale(&self, kind: RobustSeType, _p: usize) -> Option<(&[f64], f64)> {
+    fn variant_meat_and_scale(
+        &self,
+        kind: RobustSeType,
+        _p: usize,
+    ) -> Option<(std::borrow::Cow<'_, [f64]>, f64)> {
+        use std::borrow::Cow;
         match kind {
-            RobustSeType::Hc0 => Some((&self.meat, 1.0)),
+            RobustSeType::Hc0 => Some((Cow::Borrowed(&self.meat), 1.0)),
             RobustSeType::Hc2 => {
                 let v = self.variants.as_ref()?;
-                (v.meat_folded > 0).then_some((v.meat_hc2.as_slice(), 1.0))
+                (v.meat_folded > 0 && !v.meat_hc2.is_empty())
+                    .then_some((Cow::Borrowed(v.meat_hc2.as_slice()), 1.0))
+            }
+            RobustSeType::Cluster => {
+                Some((Cow::Owned(self.more()?.cluster.as_ref()?.meat()?), 1.0))
             }
         }
     }
@@ -580,11 +1051,20 @@ impl Sandwich {
         left_t.clear();
         left_t.extend((0..p * p).map(|n| left[(n % p) * p + n / p]));
         solve_kept(left_t, p, p, work, v);
+        // A quantile fit's covariance is over its errors' density at the
+        // quantile squared ([`QuantileDensity`]); none before it has one.
+        let over = match self.more().and_then(|m| m.density.as_ref()) {
+            Some(q) => {
+                let f = q.density()?;
+                1.0 / (f * f)
+            }
+            None => 1.0,
+        };
         // Column-major `v`: entry (i, j) at `j·p + i`; symmetric.
         out.clear();
         out.extend((0..p * p).map(|n| {
             let (i, j) = (n / p, n % p);
-            0.5 * (v[j * p + i] + v[i * p + j])
+            0.5 * (v[j * p + i] + v[i * p + j]) * over
         }));
         if self.intercept && !centred {
             // The intercept in the features' own units is `β₀ − c'β_x`:
@@ -631,7 +1111,7 @@ impl Sandwich {
         let p = idx.len() + off;
         let (meat, scale) = self.variant_meat_and_scale(kind, p)?;
         with_cov(p, |sc| {
-            self.covariance_with_meat(sc, idx, meat, false, false)?;
+            self.covariance_with_meat(sc, idx, &meat, false, false)?;
             self.diag_se(&sc.out, idx, scale)
         })
     }
@@ -1567,5 +2047,221 @@ mod tests {
             wide.covariance(&[0, 1], false),
             plain.covariance(&[0, 1], false)
         );
+    }
+
+    /// A draw uniform on `(0, 1)`.
+    fn unif(st: &mut u64) -> f64 {
+        (lcg(st) + 0.5).max(1e-300)
+    }
+
+    /// `B⁻¹ M B⁻¹` longhand by the oracle's LU, row-major `d × d`.
+    fn sandwich_of(bread: &[f64], meat: &[f64], d: usize) -> Vec<f64> {
+        let mut x_mat = vec![0.0; d * d];
+        for j in 0..d {
+            let col: Vec<f64> = (0..d).map(|i| meat[i * d + j]).collect();
+            for (i, v) in crate::oracle::solve(bread, &col).into_iter().enumerate() {
+                x_mat[i * d + j] = v;
+            }
+        }
+        let mut cov = vec![0.0; d * d];
+        for j in 0..d {
+            let row = &x_mat[j * d..(j + 1) * d];
+            for (i, v) in crate::oracle::solve(bread, row).into_iter().enumerate() {
+                cov[j * d + i] = v;
+            }
+        }
+        cov
+    }
+
+    /// Review 584 (M10-3): **the cluster member is its definition.** Rows
+    /// in 300 sessions of 1 to 9 rows sharing a shock, decayed at unequal weights: the slopes'
+    /// block is `B⁻¹ M B⁻¹` with `M = Σ_g s_g s_g'`, `s_g` each session's
+    /// score sum at its rows' present weights, replayed longhand with the
+    /// oracle's LU; with every row a session of its own it is `hc0` to
+    /// rounding; a sandwich without the member keeps its bytes, and reads
+    /// none.
+    #[test]
+    fn the_cluster_member_is_its_definition() {
+        let (k, d, lam) = (2, 3, 0.999);
+        let mut st = 11u64;
+        let mut m = Sandwich::with_types(k, true, 0, &[RobustSeType::Hc0, RobustSeType::Cluster]);
+        let mut each = m.clone();
+        let mut plain = Sandwich::new(k, true, 0);
+        let mut bread = vec![0.0; d * d];
+        let mut closed = vec![0.0; d * d];
+        let mut open = vec![0.0; d];
+        let mut origin = None;
+        for _ in 0..300 {
+            let len = 1 + (unif(&mut st) * 9.0) as usize;
+            let shock = unif(&mut st) - 0.5;
+            for _ in 0..len {
+                let x = [unif(&mut st) * 2.0 - 1.0, unif(&mut st)];
+                let e = shock + 0.3 * (unif(&mut st) - 0.5);
+                let w = 0.5 + unif(&mut st);
+                m.update(&x, e, lam, w);
+                each.update(&x, e, lam, w);
+                each.close_cluster();
+                plain.update(&x, e, lam, w);
+                let o: [f64; 2] = *origin.get_or_insert(x);
+                let z = [1.0, x[0] - o[0], x[1] - o[1]];
+                for i in 0..d {
+                    for j in 0..d {
+                        bread[i * d + j] = lam * bread[i * d + j] + w * z[i] * z[j];
+                        closed[i * d + j] *= lam * lam;
+                    }
+                    open[i] = lam * open[i] + w * e * z[i];
+                }
+            }
+            m.close_cluster();
+            for i in 0..d {
+                for j in 0..d {
+                    closed[i * d + j] += open[i] * open[j];
+                }
+            }
+            open.iter_mut().for_each(|v| *v = 0.0);
+        }
+        let idx = [0, 1];
+        let want = sandwich_of(&bread, &closed, d);
+        let got = m.covariance_of(&idx, RobustSeType::Cluster).unwrap();
+        for i in 1..d {
+            for j in 1..d {
+                let w = want[i * d + j];
+                assert!(
+                    (got[i * d + j] - w).abs() <= 1e-9 * w.abs().max(1e-12),
+                    "({i},{j}): {} vs {w}",
+                    got[i * d + j]
+                );
+            }
+        }
+        assert!(
+            got[0] > 1.5 * m.covariance_of(&idx, RobustSeType::Hc0).unwrap()[0],
+            "a shock shared by a session's rows widens the cluster member: {} vs {}",
+            got[0],
+            m.covariance_of(&idx, RobustSeType::Hc0).unwrap()[0]
+        );
+        let a = each.covariance_of(&idx, RobustSeType::Cluster).unwrap();
+        let b = each.covariance_of(&idx, RobustSeType::Hc0).unwrap();
+        for (x, y) in a.iter().zip(&b) {
+            assert!((x - y).abs() <= 1e-10 * x.abs().max(1e-12), "{x} vs {y}");
+        }
+        assert_eq!(
+            plain.covariance_of(&idx, RobustSeType::Hc0),
+            m.covariance_of(&idx, RobustSeType::Hc0)
+        );
+        assert!(plain.covariance_of(&idx, RobustSeType::Cluster).is_none());
+        let fresh = Sandwich::with_types(k, true, 0, &[RobustSeType::Cluster]);
+        assert!(fresh.covariance_of(&idx, RobustSeType::Cluster).is_none());
+        assert!(fresh.has_shape_with_types(k, true, 0, Some(&[RobustSeType::Cluster])));
+        assert!(!fresh.has_shape_with_types(k, true, 0, Some(&[RobustSeType::Hc0])));
+        assert!(!plain.has_shape_with_types(k, true, 0, Some(&[RobustSeType::Cluster])));
+        let back: Sandwich = rmp_serde::from_slice(&rmp_serde::to_vec(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+    }
+
+    /// Review 584 (M10-3): **Hall and Sheather's bandwidth is statsmodels'**
+    /// (`hall_sheather(n, q)`, read 2026-12-02), to its last digits.
+    #[test]
+    fn hall_sheathers_bandwidth_is_statsmodels() {
+        for (n, q, want) in [
+            (1000.0, 0.5, 0.097_155_902_620_517_86),
+            (250.0, 0.1, 0.054_923_223_245_267_1),
+            (5000.0, 0.9, 0.020_233_888_444_242_19),
+        ] {
+            let got = hall_sheather(n, q);
+            assert!(
+                (got - want).abs() <= 1e-14 * want,
+                "{n} {q}: {got} vs {want}"
+            );
+        }
+    }
+
+    /// Review 584 (M10-3): **a quantile fit's sandwich is the M-estimator's
+    /// over the density.** Its covariance is `B⁻¹ M B⁻¹ / f̂²`, `M` of the
+    /// scores `τ − 1{e ≤ 0}`, replayed longhand at the density it reads;
+    /// the density of standard normal residuals at their median reads
+    /// `φ(0)` and of uniform ones on `[−1, 1]` at their 0.3 quantile `½`,
+    /// within the kernel's sampling error at 40,000 rows; the residuals'
+    /// quartiles are read on their own sides of 0; a row whose target is
+    /// not finite folds nothing into the density; and it saves and loads.
+    #[test]
+    fn a_quantile_fits_sandwich_is_the_m_estimators_over_the_density() {
+        let (k, d) = (1, 2);
+        let mut st = 5u64;
+        for (tau, dist) in [(0.5, 0), (0.3, 1)] {
+            let mut s = Sandwich::new(k, true, 0).with_quantile(tau);
+            assert!(s.is_quantile());
+            let mut bread = vec![0.0; d * d];
+            let mut meat = vec![0.0; d * d];
+            let mut origin = None;
+            for _ in 0..40_000 {
+                let x = [unif(&mut st) * 4.0];
+                let u = unif(&mut st);
+                let noise = if dist == 0 {
+                    crate::special::ndtri(u)
+                } else {
+                    2.0 * u - 1.0
+                };
+                // Residuals about the noise's own `tau` quantile.
+                let q = if dist == 0 {
+                    crate::special::ndtri(tau)
+                } else {
+                    2.0 * tau - 1.0
+                };
+                let e = noise - q;
+                s.update_quantile(&x, e, 3.0 + 2.0 * x[0] + e, 1.0, 1.0);
+                let o: [f64; 1] = *origin.get_or_insert(x);
+                let z = [1.0, x[0] - o[0]];
+                let psi = if e > 0.0 { tau } else { tau - 1.0 };
+                for i in 0..d {
+                    for j in 0..d {
+                        bread[i * d + j] += z[i] * z[j];
+                        meat[i * d + j] += psi * psi * z[i] * z[j];
+                    }
+                }
+            }
+            let dens = s.more().unwrap().density.as_ref().unwrap();
+            let f = dens.density().unwrap();
+            let truth = if dist == 0 {
+                (-0.5 * crate::special::ndtri(tau).powi(2)).exp()
+                    / (2.0 * std::f64::consts::PI).sqrt()
+            } else {
+                0.5
+            };
+            assert!((f / truth - 1.0).abs() < 0.06, "tau {tau}: {f} vs {truth}");
+            // Each quartile on its own side of 0.
+            let (q1, q3) = (dens.quartile(0.25).unwrap(), dens.quartile(0.75).unwrap());
+            let (w1, w3) = if dist == 0 {
+                let c = crate::special::ndtri(tau);
+                (
+                    crate::special::ndtri(0.25) - c,
+                    crate::special::ndtri(0.75) - c,
+                )
+            } else {
+                (-0.5 - (2.0 * tau - 1.0), 0.5 - (2.0 * tau - 1.0))
+            };
+            assert!(
+                (q1 - w1).abs() < 0.03 && (q3 - w3).abs() < 0.03,
+                "{q1} {q3} vs {w1} {w3}"
+            );
+            let mut want = sandwich_of(&bread, &meat, d);
+            want.iter_mut().for_each(|v| *v /= f * f);
+            let got = s.covariance(&[0], false).unwrap();
+            let w = want[3];
+            assert!((got[3] - w).abs() <= 1e-9 * w, "{} vs {w}", got[3]);
+            let before = dens.clone();
+            s.update_quantile(&[0.5], 0.1, f64::NAN, 1.0, 1.0);
+            let after = s.more().unwrap().density.as_ref().unwrap();
+            assert_eq!((after.kde, after.w), (before.kde, before.w));
+            let back: Sandwich = rmp_serde::from_slice(&rmp_serde::to_vec(&s).unwrap()).unwrap();
+            assert_eq!(back, s);
+            assert!(back.has_shape_full(k, true, 0, None, Some(tau)));
+            assert!(!back.has_shape_full(k, true, 0, None, None));
+            assert!(!Sandwich::new(k, true, 0).has_shape_full(k, true, 0, None, Some(tau)));
+        }
+        // No density yet, no covariance: a quantile fit's errors are over it.
+        let mut s = Sandwich::new(k, true, 0).with_quantile(0.5);
+        s.update_quantile(&[1.0], 0.2, 1.0, 1.0, 1.0);
+        s.update_quantile(&[2.0], -0.2, 1.0, 1.0, 1.0);
+        assert!(s.covariance(&[0], false).is_none());
     }
 }

@@ -1262,7 +1262,7 @@ def _common(
     emit_robust_se: bool = False,
     robust_se_half_life: float | Duration | None = None,
     robust_se_lags: int | None = None,
-    robust_se_types: list[Literal["hc0", "hc2"]] | None = None,
+    robust_se_types: list[Literal["hc0", "hc2", "cluster"]] | None = None,
     emit_specification: bool = False,
     emit_arch_lm: bool = False,
     arch_lm_lags: int | None = None,

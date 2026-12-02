@@ -67,6 +67,26 @@ fn empty_the_scratch(m: &mut EwRidge) {
 
 #[test]
 fn solves_in_a_kept_scratch_are_the_ones_in_a_fresh_scratch() {
+    kept_against_fresh(false);
+}
+
+/// Review 584 (M9-13): **no solve reads a kept list before it writes it.**
+/// The solve no longer clears its lists where their length is unchanged,
+/// so each is right only because every entry is written on every path
+/// before it is read. Here every list the thread lends a solve, and the
+/// model's spare fit, are filled with NaN (`usize::MAX` for an index) to
+/// their lengths before each of the kept model's solves, over the same
+/// grid: standardized, with a column the standardiser drops, kept factors,
+/// feature sets, the sum scale, through the origin, a window, at 3 and 70
+/// features. Every prediction, inflation and state byte is the fresh
+/// scratch's, to the bit.
+#[test]
+fn a_poisoned_scratch_solves_as_a_fresh_one() {
+    kept_against_fresh(true);
+}
+
+fn kept_against_fresh(poison: bool) {
+    let set = |on: bool| super::POISON.set(on && poison);
     let bits = |v: &[f64]| v.iter().map(|p| p.to_bits()).collect::<Vec<_>>();
     for (k, rows) in [(3usize, 300), (70, 90)] {
         for shape in [
@@ -120,16 +140,22 @@ fn solves_in_a_kept_scratch_are_the_ones_in_a_fresh_scratch() {
                         // The kept model reads the lists the fresh one's last
                         // solve left on the thread, another model's; the fresh
                         // one forms its own.
+                        set(true);
                         let a = kept.step(&x, &y, d, w);
+                        set(false);
                         empty_the_scratch(&mut fresh);
                         let b = fresh.step(&x, &y, d, w);
                         assert_eq!(bits(&a.pred), bits(&b.pred), "{case}, row {i}");
                         let (mut ra, mut rb) = (Vec::new(), Vec::new());
+                        set(true);
                         kept.row_error_inflation_into(&x, 1.0, &mut ra);
+                        set(false);
                         fresh.row_error_inflation_into(&x, 1.0, &mut rb);
                         assert_eq!(bits(&ra), bits(&rb), "{case}, row {i}: inflation");
                         if i % 53 == 52 {
+                            set(true);
                             kept.settle_readiness();
+                            set(false);
                             fresh.settle_readiness();
                             // The pending solves it kept are hollow: no factor.
                             assert!(

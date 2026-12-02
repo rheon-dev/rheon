@@ -906,7 +906,8 @@ ENUM_PROBES: list[
     (
         "spec.robust_se_types",
         "ewridge",
-        {"emit_robust_se": True},
+        # `"cluster"` takes each session as a cluster, so it needs one.
+        {"emit_robust_se": True, "session": "s", "session_gap": 1.0},
         "robust_se_types",
         "list",
     ),

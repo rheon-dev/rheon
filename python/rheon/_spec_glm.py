@@ -115,7 +115,10 @@ def glm(
         dispersion 1, Pearson's estimate otherwise) -- or until the rows of
         the last check have kept at most 7.5% of their weight under decay,
         or until the rows ``max_state_bytes`` holds, then commits and frees
-        the buffer. A check that does not commit installs its fit, so the
+        the buffer. Under the inverse and power links no check short of
+        that cap commits while one row owns its fit: while dropping the row
+        that moves the fit most would move some row's ``ln μ`` by more than
+        1/4. A check that does not commit installs its fit, so the
         rows until the next check are learned from it. When ``max_state_bytes`` holds fewer than
         ``2 * k`` rows per target, the default refit is off and ``max_step =
         1`` stands in. ``0`` turns the refit off: each target's level then
