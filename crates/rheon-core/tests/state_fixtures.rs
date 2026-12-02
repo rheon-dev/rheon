@@ -642,6 +642,37 @@ const WINDOW_RIDGE: &[&str] = &["ew_class_window"];
 /// holds from its first row.
 const MATCHED_FROM_LOAD: &[&str] = &["marginal_window_lags"];
 
+/// The `lasso` cases of schema 71 or earlier (review 584, P7-4; proposed as
+/// rule 5's exception for the user, not yet granted): a state keeps its
+/// count of coordinate descents, `solve_attempts`, from schema 72, the trials
+/// `solve_failures` is drawn from, which a kept state holds none of. It loads
+/// with the count at 0 and counts from the load, so it goes on to its frozen
+/// continuation to the bit and converts to the current fixture's state but
+/// for that count ([`without_attempts`]), which the current state holds from
+/// its first row.
+const ATTEMPTS_FROM_LOAD: &[&str] = &[
+    "lasso",
+    "lasso_first_period",
+    "lasso_floor",
+    "lasso_positive",
+    "lasso_window",
+];
+
+/// `v` with the count of coordinate descents taken out of every map
+/// ([`ATTEMPTS_FROM_LOAD`]).
+fn without_attempts(v: &rmpv::Value) -> rmpv::Value {
+    match v {
+        rmpv::Value::Map(m) => rmpv::Value::Map(
+            m.iter()
+                .filter(|(k, _)| k.as_str() != Some("solve_attempts"))
+                .map(|(k, v)| (k.clone(), without_attempts(v)))
+                .collect(),
+        ),
+        rmpv::Value::Array(a) => rmpv::Value::Array(a.iter().map(without_attempts).collect()),
+        v => v.clone(),
+    }
+}
+
 /// `v` with the sides over the matched rows taken out of every map
 /// ([`MATCHED_FROM_LOAD`]).
 fn without_matched(v: &rmpv::Value) -> rmpv::Value {
@@ -1123,6 +1154,15 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                         // A schema-65 window's count is the ring's length
                         // ([`RENUMBERED`]), and its floats are within the bound.
                         renumbered_rule(&case, &saved, &current.bytes(), &at, &what);
+                    } else if schema <= 71 && ATTEMPTS_FROM_LOAD.contains(&f.name) {
+                        // The count of descents starts at the load
+                        // ([`ATTEMPTS_FROM_LOAD`]).
+                        same_but_floats(
+                            &without_attempts(&decode(&saved)),
+                            &without_attempts(&decode(&current.bytes())),
+                            &at,
+                            &what,
+                        );
                     } else {
                         same_but_floats(&decode(&saved), &decode(&current.bytes()), &at, &what);
                     }
@@ -1167,6 +1207,19 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     without_matched(&decode(&saved)),
                     without_matched(&decode(&current.bytes())),
                     "{what}: converted, but for the sides over the matched rows"
+                );
+            } else if schema <= 71 && ATTEMPTS_FROM_LOAD.contains(&f.name) {
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
+                assert_eq!(
+                    without_attempts(&decode(&saved)),
+                    without_attempts(&decode(&current.bytes())),
+                    "{what}: converted, but for the count of descents"
                 );
             } else if schema <= 71 && MOMENTS_GAP.contains(&f.name) {
                 // The moments' gap ([`MOMENTS_GAP`]): today's reading, held

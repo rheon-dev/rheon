@@ -182,6 +182,22 @@ pub const DRIFT_MAX_STATE_BYTES: u64 = 256 * 1024;
 pub const DRIFT_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
 
 impl DriftOptions {
+    /// River's three spellings, read from a state file written before the
+    /// spec took its own names, moved to them: a saved state loads as it
+    /// was, where a new spec that spells them river's way is refused
+    /// ([`Spec::check_drift_kind`]).
+    pub(crate) fn migrate_river_names(&mut self) {
+        if let Some(v) = self.river_clock.take() {
+            self.scan_every_rows = self.scan_every_rows.or(v.as_u64());
+        }
+        if let Some(v) = self.river_window_size.take() {
+            self.window_rows = self.window_rows.or(v.as_u64());
+        }
+        if let Some(v) = self.river_drift_threshold.take() {
+            self.drift_sigmas = self.drift_sigmas.or(v.as_f64());
+        }
+    }
+
     /// The keys given, by name.
     fn given(&self) -> Vec<&'static str> {
         [

@@ -4154,15 +4154,6 @@ impl Instance<'_> {
         if let Some(c) = self.checks.as_deref_mut() {
             *c = Checks::new(spec, self.n_slots);
         }
-        // The rows still held were scored by the model the reset rejected:
-        // each still teaches the rebuilt model when it is released, but its
-        // record, the prediction it was scored with, is the old regime's, so
-        // it folds into none of the restarted diagnostics. A record of NaN
-        // reads as no prediction, which every fold passes over (review 584,
-        // P4a-12).
-        for r in self.score_pred.iter_mut() {
-            r.fill(f64::NAN);
-        }
     }
 }
 

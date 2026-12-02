@@ -4688,7 +4688,12 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             let what = format!("v{schema}/{}", f.name);
             assert_eq!(f.schema, schema, "{what}: a fixture of schema {}", f.schema);
             let kind = kind_of(f);
-            if schema <= 70 && ZERO_WEIGHT_CLOCK.iter().any(|z| z.0 == f.name) {
+            // Review 584, P4a-11 (proposed as a widening of rule 5's
+            // twenty-fifth exception, for the user): a late label's row is
+            // dated by its arrival, so the two label kinds' kept states of
+            // schema 71 continue by the new rule too, held to the bound.
+            let late_label = schema == 71 && LATE_LABEL_DATED.contains(&f.name);
+            if (schema <= 70 || late_label) && ZERO_WEIGHT_CLOCK.iter().any(|z| z.0 == f.name) {
                 zero_weight_clock_rule(&kind, f, &what);
                 continue;
             }
@@ -4839,12 +4844,20 @@ const ZERO_WEIGHT_CLOCK: &[(&str, f64, usize)] = &[
     // 1.67e-1, and 2 other cells (was 1.67e-1 and none).
     ("bank_gated", 0.17, 2),
     // 4.11e-2 for `v67/` and `v68/` (was 2.86e-3), 1.64e-1 for `v69/` and
-    // `v70/`.
-    ("bank_label_clock", 0.17, 0),
+    // `v70/`. Review 584, P4a-11, a late label's row dated by its arrival
+    // (proposed widening, for the user; macOS arm64, 2026-12-01): 1.21e-1
+    // for `v67/` and `v68/`, 2.08e-1 for `v69/` to `v71/`.
+    ("bank_label_clock", 0.21, 0),
     // 1.79e-2 for `v67/` and `v68/` (was 2.86e-3), 1.17e-1 for `v69/` and
-    // `v70/` (was 4.53e-2).
-    ("bank_conformal_auto", 0.12, 0),
+    // `v70/` (was 4.53e-2). P4a-11: 1.88e-1 for `v67/` to `v71/`, and 5
+    // other cells of `waiting`.
+    ("bank_conformal_auto", 0.19, 5),
 ];
+
+/// The label kinds whose kept states of schema 71 continue by the arrival
+/// dating of review 584, P4a-11, and are held to [`ZERO_WEIGHT_CLOCK`]'s
+/// bound rather than converted to the current bytes.
+const LATE_LABEL_DATED: &[&str] = &["bank_label_clock", "bank_conformal_auto"];
 
 /// [`ZERO_WEIGHT_CLOCK`]'s hold on the kept fixture `f` of `kind`.
 fn zero_weight_clock_rule(kind: &Kind, f: &Fixture, what: &str) {
