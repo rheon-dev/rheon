@@ -231,9 +231,10 @@ pub use ddsketch::{
 pub use ddsketch_model::{DdSketchModel, DdSketchModelCfg};
 pub use deco::{Deco, DecoCfg, DecoDynamics};
 pub use dependence::{
-    DEFAULT_BINS as DEPENDENCE_DEFAULT_BINS, default_bins as dependence_default_bins, DEPENDENCE_MAX_BINS, DEPENDENCE_NO_BIN, Dependence,
+    DEFAULT_BINS as DEPENDENCE_DEFAULT_BINS, DEPENDENCE_MAX_BINS, DEPENDENCE_NO_BIN, Dependence,
     DependenceCfg, DependenceMeasure, DependencePair,
     default_bin_warm_rows as dependence_default_bin_warm_rows,
+    default_bins as dependence_default_bins,
 };
 pub use dist_fit::{DistFamily, DistFit, DistFitCfg, DistWithheld};
 pub use drift::{

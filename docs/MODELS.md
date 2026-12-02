@@ -5529,11 +5529,11 @@ across wide feature sets.
   or `lam`), or an exact window (`window_rows` or `window_size`).
 - **`"mi_mm"`**: Miller-Madow bias-corrected mutual information in nats,
   subtracting `(B_xy − B_x − B_y + 1) / (2 N_e)` for non-empty cells and
-  marginals, `N_e = (Σw)²/Σw²` Kish's size of the pair's weights, decayed or
-  inside the window: a weighted proportion's variance has `Σw²/(Σw)²` where a
-  count has `1/N`, so this is the first-order bias at any weights and under a
-  decay, and Miller and Madow's own term (`N_e = N`) at unit weights without
-  one.
+  marginals. `N_e = (Σw)²/Σw²` is Kish's size of the pair's weights, decayed
+  or inside the window. A weighted proportion's variance has `Σw²/(Σw)²`
+  where a count has `1/N`, so the term is the first-order bias at any weights
+  and under a decay. At unit weights without one, `N_e = N`: Miller and
+  Madow's own term.
 - **`"spearman"`, `"kendall"`, `"xi"`**: exact rank correlations over a window
   of positive-weight rows (`window_rows`) or of the clock (`window_size`, with
   `closed="right"` or `"both"`). Rank measures require a window and are refused

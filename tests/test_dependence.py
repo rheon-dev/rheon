@@ -353,9 +353,7 @@ def test_miller_madow_reads_kish_size_under_weights_and_a_window():
     out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"x": x, "y": y, "w": w})).unnest("dep")
     for r in range(2, n):
         lo = max(0, r - 12)
-        ref_mi, ref_mm = _plain_mi_mm(
-            x[lo:r].tolist(), y[lo:r].tolist(), w[lo:r], edges, edges
-        )
+        ref_mi, ref_mm = _plain_mi_mm(x[lo:r].tolist(), y[lo:r].tolist(), w[lo:r], edges, edges)
         assert abs(out["mi_x_y"][r] - ref_mi) < 1e-12
         assert abs(out["mi_mm_x_y"][r] - ref_mm) < 1e-12, r
 

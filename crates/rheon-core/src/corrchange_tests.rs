@@ -4273,7 +4273,12 @@ fn sequential_holds_its_level_at_ten_features() {
 /// holds, the same spans are tested.
 #[test]
 fn a_bandwidth_past_the_spans_rows_reads_no_verdict() {
-    for (t, bw, tested) in [(4usize, 20usize, false), (10, 20, false), (10, 10, true), (20, 20, true)] {
+    for (t, bw, tested) in [
+        (4usize, 20usize, false),
+        (10, 20, false),
+        (10, 10, true),
+        (20, 20, true),
+    ] {
         let mut n = Normals::new(77);
         let mut m = CorrChange::new(CorrChangeCfg {
             span_rows: 20,
@@ -4288,7 +4293,12 @@ fn a_bandwidth_past_the_spans_rows_reads_no_verdict() {
         let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
         m.cfg.bandwidth = Some(bw);
         let p = m.monitor_pair(&refs, 0, 1, &mut Vec::new());
-        assert_eq!(p.stat.is_finite(), tested, "{t} rows at bandwidth {bw}: {}", p.stat);
+        assert_eq!(
+            p.stat.is_finite(),
+            tested,
+            "{t} rows at bandwidth {bw}: {}",
+            p.stat
+        );
     }
 }
 
@@ -4302,7 +4312,11 @@ fn three_columns(t: usize, mid: f64, seed: u64) -> Vec<Vec<f64>> {
             let (a, b, c) = (n.normal(), n.normal(), n.normal());
             let r1: f64 = if late { 0.9 } else { 0.0 };
             let r2: f64 = if late { mid } else { 0.0 };
-            vec![a, r1 * a + (1.0 - r1 * r1).sqrt() * b, r2 * a + (1.0 - r2 * r2).sqrt() * c]
+            vec![
+                a,
+                r1 * a + (1.0 - r1 * r1).sqrt() * b,
+                r2 * a + (1.0 - r2 * r2).sqrt() * c,
+            ]
         })
         .collect()
 }
@@ -4358,15 +4372,27 @@ fn holm_steps_down_past_its_first_pair_on_both_sides() {
     let s01 = probe.monitor_pair(&refs, 0, 1, &mut Vec::new());
     let s02 = probe.monitor_pair(&refs, 0, 2, &mut Vec::new());
     let s12 = probe.monitor_pair(&refs, 1, 2, &mut Vec::new());
-    assert!(s01.stat > s02.stat && s02.stat > s12.stat, "{s01:?} {s02:?} {s12:?}");
+    assert!(
+        s01.stat > s02.stat && s02.stat > s12.stat,
+        "{s01:?} {s02:?} {s12:?}"
+    );
     let at = alpha_at(s02.stat, 2.0, t);
     let (above, below) = (at * 1.02, at / 1.02);
     // The first pair passes `α/3` at both, the second passes `α/3`'s at neither.
     let shift = GRID_SHIFT / (t as f64).sqrt();
     for a in [above, below] {
-        assert!(kolmogorov_quantile(a / 3.0) - shift < s01.stat, "first pair at {a}");
-        assert!(kolmogorov_quantile(a / 3.0) - shift > s02.stat, "second pair at {a}");
-        assert!(s01.ratio < kolmogorov_quantile(a / 3.0) - shift, "a steady ratio");
+        assert!(
+            kolmogorov_quantile(a / 3.0) - shift < s01.stat,
+            "first pair at {a}"
+        );
+        assert!(
+            kolmogorov_quantile(a / 3.0) - shift > s02.stat,
+            "second pair at {a}"
+        );
+        assert!(
+            s01.ratio < kolmogorov_quantile(a / 3.0) - shift,
+            "a steady ratio"
+        );
     }
     assert_eq!(monitor_last(&rows, above, "holm"), (1.0, 2.0));
     assert_eq!(monitor_last(&rows, below, "holm"), (1.0, 1.0));
@@ -4395,7 +4421,11 @@ fn a_held_pair_is_not_counted_and_every_pair_held_reads_null() {
     let crit = kolmogorov_quantile(0.05 / 3.0) - GRID_SHIFT / (t as f64).sqrt();
     assert!(s02.ratio > crit, "column 2's ratio moved: {s02:?}");
     let (flag, count) = monitor_last(&rows, 0.05, "bonferroni");
-    assert_eq!((flag, count), (1.0, 1.0), "(0, 1) flags; (0, 2) and (1, 2) are not counted");
+    assert_eq!(
+        (flag, count),
+        (1.0, 1.0),
+        "(0, 1) flags; (0, 2) and (1, 2) are not counted"
+    );
     // One pair, its correlation steady at 0.6 and column 1's scale tripled
     // at mid-span: its CUSUM passes the value only through the moved ratio,
     // which passes it too, so there is no verdict: flag and count null.

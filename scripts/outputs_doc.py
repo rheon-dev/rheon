@@ -548,9 +548,7 @@ ALSO_NULL: dict[str, str] = {
         "while withheld (which includes the rows held to learn bin edges under `bin_warm_rows` "
         "or `bin_warm_span`), and before `<t>` has any positive-weight row"
     ),
-    "mi_mm_<f>_<t>": (
-        "where `mi_<f>_<t>` is"
-    ),
+    "mi_mm_<f>_<t>": ("where `mi_<f>_<t>` is"),
     "spearman_<f>_<t>": (
         "while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or "
         "`<t>` is constant inside the window"

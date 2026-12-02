@@ -96,9 +96,11 @@
 //!
 //! **The fixed forms** (`start = known | heuristic`, task 488;
 //! `holt/ets.rs`): a season `S` of `m` values over `P` clock units, added or
-//! a factor, and a trend damped by `φ` a clock unit. Every gain is the fixed
-//! one, `g = w·a/(λ + w·a)`, `a = 1 − λ` over the row's step (`a` itself at
-//! `w = 1`), and, with `p` the row's phase `⌊m·(c − c₀)/P⌋ mod m` of its raw
+//! a factor, and a trend damped by `φ` a clock unit. Every gain is a
+//! weighted mean's, `g = w/(λ·W + w)` over the row's step, `W` the weight it
+//! holds, which starts saturated at the stream's cadence, `1/(1 − λ)` at the
+//! first learned step (a phase's at a visit a season), so unit rows at one
+//! step read the fixed `1 − λ` to the bit; and, with `p` the row's phase `⌊m·(c − c₀)/P⌋ mod m` of its raw
 //! clock and `L = l + φ_s·b`, `φ_s = φ(1 − φ^s)/(1 − φ)`:
 //!
 //! ```text
@@ -108,7 +110,7 @@
 //! S'[p] = γ·y − γ·L + (1 − γ)·S[p]  |  γ·y/L + (1 − γ)·S[p]
 //! ```
 //!
-//! `γ` the fixed gain over the clock since phase `p` was last learned.
+//! `γ` the phase's gain over the clock since it was last learned.
 //!
 //! **A row the model cannot learn from is transparent.** A null target, or a
 //! zero weight -- and a weight below the smallest normal double, `2⁻¹⁰²²`,

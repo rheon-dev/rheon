@@ -1037,14 +1037,7 @@ impl Dependence {
                             nb: std::mem::take(nb),
                             ..MiScratch::default()
                         };
-                        let res = mt.read_pair_from_value_ring(
-                            vr,
-                            skip,
-                            j,
-                            t,
-                            mm_n,
-                            &mut scratch,
-                        );
+                        let res = mt.read_pair_from_value_ring(vr, skip, j, t, mm_n, &mut scratch);
                         *na = scratch.na;
                         *nb = scratch.nb;
                         res
@@ -1054,14 +1047,7 @@ impl Dependence {
                             nb: std::mem::take(nb),
                             ..MiScratch::default()
                         };
-                        let res = mt.read_pair_from_bin_ring(
-                            br,
-                            skip,
-                            j,
-                            t,
-                            mm_n,
-                            &mut scratch,
-                        );
+                        let res = mt.read_pair_from_bin_ring(br, skip, j, t, mm_n, &mut scratch);
                         *na = scratch.na;
                         *nb = scratch.nb;
                         res
@@ -1181,7 +1167,12 @@ impl Dependence {
                     }
                 }
             }
-            return (w_sum, tw_buf.as_slice(), tw2_buf.as_slice(), nu_buf.as_slice());
+            return (
+                w_sum,
+                tw_buf.as_slice(),
+                tw2_buf.as_slice(),
+                nu_buf.as_slice(),
+            );
         }
         if skip == 0 {
             return (
@@ -1226,7 +1217,12 @@ impl Dependence {
                 }
             }
         }
-        (w_sum, tw_buf.as_slice(), tw2_buf.as_slice(), nu_buf.as_slice())
+        (
+            w_sum,
+            tw_buf.as_slice(),
+            tw2_buf.as_slice(),
+            nu_buf.as_slice(),
+        )
     }
 
     /// Recompute `w_sum`, `target_w`, `target_rows`, `target_non_unit` for an
@@ -2178,7 +2174,11 @@ thread_local! {
 /// The thread's working space, taken out of it (empty where it is already
 /// out, as in a read inside a step).
 fn take_scratch() -> (MiScratch, RankScratch) {
-    SCRATCH.with(|c| c.try_borrow_mut().map(|mut s| std::mem::take(&mut *s)).unwrap_or_default())
+    SCRATCH.with(|c| {
+        c.try_borrow_mut()
+            .map(|mut s| std::mem::take(&mut *s))
+            .unwrap_or_default()
+    })
 }
 
 /// The working space put back for the thread's next read.

@@ -1268,7 +1268,9 @@ fn midrank_pearson(x: &[f64], y: &[f64]) -> f64 {
 fn entropy_mi(cells: &[f64], bx: usize, by: usize) -> f64 {
     let n: f64 = cells.iter().sum();
     let h = |v: &mut dyn Iterator<Item = f64>| -> f64 {
-        v.filter(|w| *w > 0.0).map(|w| -(w / n) * (w / n).ln()).sum()
+        v.filter(|w| *w > 0.0)
+            .map(|w| -(w / n) * (w / n).ln())
+            .sum()
     };
     let hx = h(&mut (0..bx).map(|a| cells[a * by..(a + 1) * by].iter().sum::<f64>()));
     let hy = h(&mut (0..by).map(|b| (0..bx).map(|a| cells[a * by + b]).sum::<f64>()));

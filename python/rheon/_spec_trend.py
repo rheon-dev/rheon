@@ -331,10 +331,15 @@ def holt(
     with a null target still adds its weight to ``weight_sum``.
 
     **Seasons and damping.** Under ``start = "known"`` or
-    ``"heuristic"`` the level's and trend's gains are the fixed ones: ``α
-    = 1 - λ_l`` over the row's step ``s`` at weight 1. A weighted row's gain
-    is the weighted mean's whose held weight is the one rows at this step
-    saturate at, ``w * α / (λ + w * α)``. A seasonal value is a weighted
+    ``"heuristic"`` the level and the trend are weighted means of their
+    rows: ``α = w / (λ_l W_l + w)`` over the row's step ``s``, ``W_l`` the
+    weight they hold, which starts at the stream's own cadence, ``1 / (1 -
+    λ_l)`` at the first learned step. So unit rows at one step read the
+    fixed ``α = 1 - λ_l`` (statsmodels' recursion to the bit), and a row at
+    the last one's clock, after a gap or of another weight counts as an
+    observation, where a gain read from the step alone gave a row at the
+    last one's clock nothing. ``β`` likewise, over the rows whose step
+    reads a slope. A seasonal value is a weighted
     mean of its visits' rows: ``γ = w / (λ_g W + w)`` with ``W`` its weight,
     decayed over the clock since it was last learned and grown by each
     row, starting at a visit a season's saturation, ``1 / (1 - λ_P)``, so
@@ -355,7 +360,7 @@ def holt(
         S'[p]  = γ * y - γ * L + (1 - γ) * S[p]  (add)
         S'[p]  = γ * y / L + (1 - γ) * S[p]      (mul)
 
-    with ``β = 1 - λ_b`` over ``s``, ``λ_g = 0.5 ** (Δ / h)``, ``Δ`` the
+    with ``β = w / (λ_b W_b + w)`` over ``s``, ``λ_g = 0.5 ** (Δ / h)``, ``Δ`` the
     clock since the phase was last learned (``P`` the first time). The
     slope ``(l' - l) * φ ** s / φ_s`` is ``(l' - l) / s`` undamped and, for
     a row the model forecast exactly, the carried trend ``φ ** s * b`` at

@@ -1849,14 +1849,13 @@ impl CorrChange {
                     level.push(Self::corr_of(history, m, a, b));
                     // A bandwidth past the history's rows has no long-run
                     // variance to read ([`Self::monitor_pair`]): no scale.
-                    let (sd, dof) = if gamma <= m
-                        && Self::influence_into(history, a, b, false, &mut buf)
-                    {
-                        let xi = &buf[..m];
-                        (Self::bartlett_sd(xi, gamma), Self::scale_dof(xi, gamma))
-                    } else {
-                        (f64::NAN, f64::NAN)
-                    };
+                    let (sd, dof) =
+                        if gamma <= m && Self::influence_into(history, a, b, false, &mut buf) {
+                            let xi = &buf[..m];
+                            (Self::bartlett_sd(xi, gamma), Self::scale_dof(xi, gamma))
+                        } else {
+                            (f64::NAN, f64::NAN)
+                        };
                     scale.push(if sd > 0.0 { sd } else { f64::NAN });
                     nu.push(dof);
                 }

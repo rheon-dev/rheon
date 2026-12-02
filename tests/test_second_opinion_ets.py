@@ -439,9 +439,10 @@ class TestFiftySeeds:
 
 
 def _written_out(cfg: dict, clock, ys, ws, steps):
-    """The model from its definitions: the level's and trend's updates a
-    weighted mean whose held weight is the one unit rows at the step
-    saturate at, ``λ/(1 − λ)``; a seasonal value a weighted mean of its
+    """The model from its definitions: the level's and trend's updates
+    weighted means whose weight ``W`` starts at the first learned step's
+    saturation, ``1/(1 − λ)``, and is decayed and grown (PLAN 584 B2,
+    M13-4); a seasonal value a weighted mean of its
     visits' rows, its weight ``W`` starting at a visit's saturation and
     decayed and grown (PLAN 584 M13-4); the damped slope ``(l' − l) φ^s /
     φ_s``; the phase from each row's own clock value against the epoch, in
@@ -459,9 +460,12 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
     def half(s, h):
         return 0.5 ** (s / h) if np.isfinite(h) else 1.0
 
-    def mean(old, new, lam, w):
-        held = lam / (1.0 - lam)
-        return (held * old + w * new) / (held + w)
+    weights = {"level": None, "trend": None}
+
+    def mean(old, new, lam, w, which):
+        held = 1.0 / (1.0 - lam) if weights[which] is None else weights[which]
+        weights[which] = lam * held + w
+        return (lam * held * old + w * new) / (lam * held + w)
 
     for c, y, w, d in zip(clock, ys, ws, steps, strict=True):
         if w == 0.0:
@@ -485,12 +489,12 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
             since = s
             continue
         obs = y / seas[p] if mul else y - (seas[p] if seasonal else 0.0)
-        new_level = mean(big, obs, half(s, cfg["h_level"]), w)
+        new_level = mean(big, obs, half(s, cfg["h_level"]), w, "level")
         if cfg["has_trend"]:
             damped = np.isfinite(cfg["h_damp"])
             carried = slope * (half(s, cfg["h_damp"]) if damped else 1.0)
             rise = (new_level - level) * (half(s, cfg["h_damp"]) / phi_s if damped else 1.0 / s)
-            slope = mean(carried, rise, half(s, cfg["h_trend"]), w)
+            slope = mean(carried, rise, half(s, cfg["h_trend"]), w, "trend")
         if seasonal:
             gap = period if at[p] is None else decayed - at[p]
             seen = y / big if mul else y - big
