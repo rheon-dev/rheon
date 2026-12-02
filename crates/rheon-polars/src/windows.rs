@@ -2666,7 +2666,11 @@ impl Windows {
                 .map(|b| (a, b)),
             None => None,
         };
-        let pre_stepped = if plain.is_none() && self.clock_cfg.on_clock_reset.skips() {
+        // A row that is not a plain step forward has its clocks stepped
+        // before the checks below (`step_clocks` moves nothing until its
+        // result is taken), so a row that resets its group is checked
+        // against the empty state it starts, not the one it discards.
+        let pre_stepped = if plain.is_none() {
             let res = self.step_clocks(Some(gi), row.clock, row.session)?;
             if res.1.skipped_step_back || res.3.skipped_step_back {
                 self.push_stale(gi, seq);
@@ -2676,6 +2680,7 @@ impl Windows {
         } else {
             None
         };
+        let resets = pre_stepped.as_ref().is_some_and(|r| r.1.reset || r.3.reset);
         // The cross-group operators' state with this row, before anything
         // moves: a row that would take an operator past its cap is refused.
         let cross_held = match &self.cross {
@@ -2687,7 +2692,14 @@ impl Windows {
         let said = if self.profiles.is_empty() {
             None
         } else {
-            profile::check_row(&self.profiles, &self.groups[gi], row.clock, row.values, seq)?
+            profile::check_row(
+                &self.profiles,
+                &self.groups[gi],
+                resets,
+                row.clock,
+                row.values,
+                seq,
+            )?
         };
         let (adv, clock, own) = if let Some((a, b)) = plain {
             let adv = self
@@ -4003,6 +4015,13 @@ fn flush_in(p: &mut Parts<'_>, g: &mut Group) {
 fn end_in(p: &mut Parts<'_>, g: &mut Group, how: End) {
     flush_in(p, g);
     g.restart = true;
+    // A profile reads its phase from the absolute clock and weighs its rows
+    // by their absolute age, so nothing in it spans a gap or a session
+    // change: it is kept across a cut, and only a reset, after which ages
+    // mean nothing, empties it.
+    if how == End::Discard {
+        g.profile.clear();
+    }
     let end_tau = g.tau;
     for (ki, k) in p.kernels.iter().enumerate() {
         if k.direction != Direction::Forward {
@@ -4080,7 +4099,6 @@ fn restart_in(g: &mut Group, origin: Option<ClockValue>) {
     g.restart = false;
     g.stamp = None;
     g.pending.clear();
-    g.profile.clear();
     g.seasonal.clear();
 }
 

@@ -222,16 +222,16 @@ def test_a_zoned_clock_reads_the_wall_clock_across_both_daylight_saving_changes(
     close(out["m"], want["mean"])
 
 
-def test_a_week_starts_on_monday_and_an_origin_moves_it():
-    """A week is Monday to Sunday, as Polars truncates one; ``origin="6d"``
-    starts it on Sunday, and ``origin="9h30m"`` a day at 09:30. On a
+def test_a_week_starts_on_monday_and_an_offset_moves_it():
+    """A week is Monday to Sunday, as Polars truncates one; ``offset="6d"``
+    starts it on Sunday, and ``offset="9h30m"`` a day at 09:30. On a
     ``Date`` clock too."""
     df = stream(30, seed=3, groups=1)
     out = run(
         df,
         wk=rp.ops.ewm_profile("x", period="1w", bins=7, half_life=float("inf")),
-        s=rp.ops.ewm_profile("x", period="1w", bins=7, half_life=float("inf"), origin="6d"),
-        o=rp.ops.ewm_profile("x", period="1d", bins=24, half_life=float("inf"), origin="9h30m"),
+        s=rp.ops.ewm_profile("x", period="1w", bins=7, half_life=float("inf"), offset="6d"),
+        o=rp.ops.ewm_profile("x", period="1d", bins=24, half_life=float("inf"), offset="9h30m"),
     )
     week = phase_ns(pl.col("t"), "1w")
     for col, bucket in [
@@ -619,7 +619,11 @@ def statsmodels_profile(
 ) -> tuple[list[float | None], list[float | None]]:
     """Per row: statsmodels' weighted least squares of each group's earlier
     rows on ``CalendarFourier``'s daily basis, read at the row's own time of
-    day: the mean profile, and the fit of ``x²`` less its square."""
+    day: the mean profile, and the variance, statsmodels' ``WLS`` of the
+    squared residuals of its own fit, over the share ``c_B`` of the noise
+    it keeps, written from its definition with the hat matrix. Both are
+    withheld where ``c = 1 − Σ aᵢ²`` is below 0 (a phase past the rows), and
+    the variance where ``c_B`` is not above ``1e-12``."""
     import pandas as pd
     import statsmodels.api as sm
     from statsmodels.tsa.deterministic import CalendarFourier
@@ -645,25 +649,43 @@ def statsmodels_profile(
             continue
         wd = w[keep] * 2.0 ** (-age[keep] / 1e9 / half_life)
         z = design[keep]
-        m = sm.WLS(x[keep], z, weights=wd).fit().predict(design[i : i + 1])[0]
-        s = sm.WLS(x[keep] ** 2, z, weights=wd).fit().predict(design[i : i + 1])[0]
+        fit = sm.WLS(x[keep], z, weights=wd).fit()
+        m = fit.predict(design[i : i + 1])[0]
+        resid = x[keep] - fit.predict(z)
+        vb = sm.WLS(resid**2, z, weights=wd).fit().predict(design[i : i + 1])[0]
+        # The definition of the shares: a = the fit's weights at the row's
+        # phase, H the weighted hat matrix.
+        ginv = np.linalg.inv(z.T @ (wd[:, None] * z))
+        a = wd * (z @ ginv @ design[i])
+        hat = (z @ ginv @ z.T) * wd[None, :]
+        cb = float(np.sum(a * (1 - 2 * np.diag(hat) + np.sum(hat**2, axis=1))))
+        c = 1.0 - float(np.sum(a * a))
+        if c < -1e-12:
+            mean.append(None)
+            var.append(None)
+            continue
         mean.append(float(m))
-        v = float(s - m * m)
+        v = float(vb) / cb if cb > 1e-12 else -1.0
         var.append(v if v >= 0 else None)
     return mean, var
 
 
-@pytest.mark.parametrize(("closed", "window"), [("right", None), ("left", None), ("both", 4)])
+@pytest.mark.parametrize(
+    ("closed", "window", "order"),
+    [("right", None, 2), ("left", None, 2), ("both", 4, 2), ("right", None, 1), ("left", 4, 1)],
+)
 def test_the_harmonic_profile_is_statsmodels_wls_on_a_fourier_basis(
-    closed: str, window: int | None
+    closed: str, window: int | None, order: int
 ):
     """The harmonic form, mean and variance, against statsmodels' ``WLS`` on
     ``CalendarFourier``'s basis of the time of day, weighted by each row's
-    weight and decay, inside the window where there is one."""
+    weight and decay, inside the window where there is one. At one harmonic
+    the stream's daily cycle (three noise deviations high) is where a fit of
+    ``x²`` less the square of the fit of ``x`` was biased by the curve."""
     df = stream(10, seed=31)
     kw: dict[str, Any] = {
         "period": "1d",
-        "harmonics": 2,
+        "harmonics": order,
         "half_life": "3d",
         "weight": "w",
         "closed": closed,
@@ -674,7 +696,7 @@ def test_the_harmonic_profile_is_statsmodels_wls_on_a_fourier_basis(
     out = run(df, m=rp.ops.ewm_profile("x", **kw), v=rp.ops.ewm_profile("x", stat="var", **kw))
     mean, var = statsmodels_profile(
         df,
-        order=2,
+        order=order,
         half_life=3 * 86_400.0,
         closed=closed,
         min_samples=12,
@@ -722,9 +744,10 @@ def test_the_harmonic_variance_is_null_where_the_fit_has_no_freedom_at_the_phase
     v = out["v"].to_list()
     assert v[:6] == [None] * 6, v
     # The fit at each phase is the mean of its two rows (the other phases
-    # pin the rest), so the variance is half their difference, squared.
+    # pin the rest), so their mean square about it is half their difference,
+    # squared, and the share of the noise it keeps is a bucket's 1/2.
     for i in range(6, n):
-        want = ((x[i - 3] - x[i - 6]) / 2) ** 2
+        want = (x[i - 3] - x[i - 6]) ** 2 / 2
         assert v[i] is not None and abs(v[i] - want) < 1e-9 * max(want, 1.0), (i, v[i], want)
     # The mean is read from the fourth row on.
     assert out["m"].to_list()[3] is not None
@@ -766,16 +789,17 @@ def test_the_harmonic_refusals():
         rp.ops.ewm_profile("x", period="1d", half_life="1d", bins=24, harmonics=2)
     with pytest.raises(ValueError, match="harmonics must be a whole number from 1 to 64"):
         rp.ops.ewm_profile("x", period="1d", half_life="1d", harmonics=65)
-    with pytest.raises(ValueError, match="a quantile has no one-pass fit"):
+    with pytest.raises(ValueError, match="a quantile has no one-pass"):
         rp.ops.ewm_profile(
             "x", period="1d", half_life="1d", harmonics=2, stat="quantile", quantile=0.5
         )
 
 
 def test_a_harmonic_window_past_half_its_cap_warns_once_and_past_it_is_refused():
-    """One harmonic: the fit is 120 bytes and each row in the window 160,
-    so a cap of 600 holds three rows; the second takes it past half, which
-    warns once, and a fourth row inside the window is refused by row."""
+    """One harmonic: the mean's fit is 128 bytes and each row in the window
+    168, so a cap of 632 holds three rows; the second takes it past half,
+    which warns once, and a fourth row inside the window is refused by
+    row."""
     from rheon import RheonWarning
 
     def rows(n: int, step: float = 1.0) -> pl.DataFrame:
@@ -792,17 +816,17 @@ def test_a_harmonic_window_past_half_its_cap_warns_once_and_past_it_is_refused()
         "harmonics": 1,
         "half_life": 50.0,
         "window_size": 10.0,
-        "max_state_bytes": 600,
+        "max_state_bytes": 632,
     }
-    with pytest.warns(RheonWarning, match="past half of its max_state_bytes of 600") as caught:
+    with pytest.warns(RheonWarning, match="past half of its max_state_bytes of 632") as caught:
         run(rows(3), m=rp.ops.ewm_profile("x", **kw), _kw={"gap_cap": 1e9})
     assert len([w for w in caught if issubclass(w.category, RheonWarning)]) == 1
     with pytest.raises(
-        Exception, match=r"would hold 760 bytes for one group at row 3 .*max_state_bytes of 600"
+        Exception, match=r"would hold 800 bytes for one group at row 3 .*max_state_bytes of 632"
     ):
         run(rows(4), m=rp.ops.ewm_profile("x", **kw), _kw={"gap_cap": 1e9})
     run(rows(20, step=20.0), m=rp.ops.ewm_profile("x", **kw), _kw={"gap_cap": 1e9})
-    with pytest.raises(Exception, match=r"holds 224 bytes a group, its fit of 2 harmonics"):
+    with pytest.raises(Exception, match=r"holds 208 bytes a group, its fit of 2 harmonics"):
         run(rows(1), m=rp.ops.ewm_profile("x", **{**kw, "harmonics": 2, "max_state_bytes": 200}))
 
 
@@ -816,3 +840,69 @@ def test_a_harmonic_window_bounds_the_state(tmp_path: Path):
         )
         sizes.append(state.stat().st_size)
     assert sizes[1] < 2 * sizes[0], sizes
+
+
+def test_the_harmonic_variance_is_the_noises_under_a_daily_cycle():
+    """One harmonic, a daily cycle ``A cos`` of the hour about a level, unit
+    noise, no decay: the variance read across the day is the noise's, 1, for
+    a cycle of 0, 3 and 10 noise deviations. A fit of ``x²`` less the square
+    of the fit of ``x`` read ``1 − (A²/2) cos 4πφ`` here: null at midnight
+    and 51.7 at six for ``A = 10``."""
+    rng = np.random.default_rng(77)
+    n = 4_000
+    t0 = datetime(2026, 1, 5)
+    minutes = np.sort(rng.integers(0, 60 * 24 * 60, n))
+    hours = (minutes % (60 * 24)) / 60.0
+    for amp in (0.0, 3.0, 10.0):
+        x = 100.0 + amp * np.cos(hours / 24 * 2 * np.pi) + rng.normal(size=n)
+        df = pl.DataFrame(
+            {
+                "t": [t0 + timedelta(minutes=int(m)) for m in minutes],
+                "g": ["a"] * n,
+                "x": x,
+            }
+        )
+        out = run(
+            df,
+            v=rp.ops.ewm_profile(
+                "x", period="1d", harmonics=1, half_life=float("inf"), stat="var", closed="left"
+            ),
+        )
+        v = out["v"].to_numpy()[n // 2 :]
+        assert not np.isnan(v).any(), amp
+        assert abs(float(np.mean(v)) - 1.0) < 0.05, (amp, float(np.mean(v)))
+        assert float(np.max(np.abs(v - 1.0))) < 0.2, (amp, float(np.max(np.abs(v - 1.0))))
+
+
+@pytest.mark.parametrize("cut", ["gap", "session"])
+def test_a_gap_or_a_session_keeps_the_profile(cut: str):
+    """Hourly rows on weekdays only, nights and weekends missing: a gap past
+    ``gap_cap`` (a night) and a session change (a day) cut a window, not a
+    profile, which reads every earlier day's rows of its hour, as Polars'
+    ``group_by`` over the whole frame does."""
+    rows = []
+    rng = np.random.default_rng(5)
+    for day in range(14):
+        d = datetime(2026, 1, 5) + timedelta(days=day)
+        if d.weekday() >= 5:
+            continue
+        for h in range(9, 17):
+            for g in ("a", "b"):
+                rows.append((d + timedelta(hours=h), g, float(rng.normal() + h), 1.0))
+    df = pl.DataFrame(rows, schema=["t", "g", "x", "w"], orient="row").with_columns(
+        pl.col("t").dt.cast_time_unit("us"), s=pl.col("t").dt.date()
+    )
+    kw = {"period": "1d", "bins": 24, "half_life": "30d", "closed": "left"}
+    extra: dict[str, Any] = {"gap_cap": "2h"} if cut == "gap" else {"session": "s"}
+    out = run(
+        df,
+        m=rp.ops.ewm_profile("x", **kw),
+        v=rp.ops.ewm_profile("x", stat="var", **kw),
+        _kw=extra,
+    )
+    bucket = phase_ns(pl.col("t"), "1d") * 24 // DAY
+    want = oracle(df, bucket=bucket, age=TIME_AGE, half_life=30 * 86_400.0, closed="left")
+    close(out["m"], want["mean"])
+    close(out["v"], want["var"])
+    # The second Monday's rows read the week before's.
+    assert out["m"].null_count() == 16

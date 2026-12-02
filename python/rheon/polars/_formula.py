@@ -1212,7 +1212,7 @@ def profile(
     quantile: Any = None,
     window_size: Any = None,
     closed: Any = "right",
-    origin: Any = None,
+    offset: Any = None,
     weight: Any = None,
     min_samples: Any = 1,
     bias: Any = None,
@@ -1237,8 +1237,8 @@ def profile(
         "half_life": _span(who, "half_life", half_life, inf_ok=True),
         "period": _span(who, "period", period, inf_ok=False),
     }
-    if origin is not None:
-        params["origin"] = _origin(who, origin)
+    if offset is not None:
+        params["offset"] = _offset(who, offset)
     if window_size is not None:
         params["window_size"] = _span(who, "window_size", window_size, inf_ok=False)
     if closed not in ("right", "left", "both", "none"):
@@ -1273,11 +1273,10 @@ def profile(
                 f"3 for the daily shape of an hourly series."
             )
             raise WrongTypeError(msg) if wrong else ValueError(msg)
-        if stat == "quantile" or bias is not None:
+        if stat == "quantile":
             raise ValueError(
-                f'{who}: harmonics takes stat "mean", "var" or "std" and no bias: a Fourier '
-                f"fit's variance is the fit of x² less the square of the fit of x, and a "
-                f"quantile has no one-pass fit. Leave out bias or quantile, or give bins."
+                f'{who}: harmonics takes stat "mean", "var" or "std": a quantile has no '
+                f"one-pass Fourier fit. Give bins for a quantile."
             )
         params["harmonics"] = int(harmonics)
     if stat not in PROFILE_STATS:
@@ -1302,7 +1301,7 @@ def profile(
         raise TypeError(
             f'{who}: quantile is given, but only stat="quantile" takes it. Leave out quantile.'
         )
-    if stat in ("var", "std") and harmonics is None:
+    if stat in ("var", "std"):
         if bias is None:
             bias = False
         if not isinstance(bias, bool):
@@ -1485,25 +1484,28 @@ def seasonal_decomposition(
     return operator_column(["mstl" if mstl else "stl", tree, params])
 
 
-def _origin(who: str, value: Any) -> float | str:
-    """A profile's origin: any finite span, 0 or negative included, where
-    every other span is above 0."""
+def _offset(who: str, value: Any) -> float | str:
+    """A profile's offset, Polars' word for a span added to a period's
+    default start: any finite span, 0 or negative included (the phase is a
+    remainder, so every finite span means something), where every other
+    span is above 0."""
     if isinstance(value, numbers.Real) and not isinstance(value, bool):
         if not math.isfinite(value):
             raise ValueError(
-                f"{who}: origin must be finite, but it is {value!r}. Set origin to where the "
-                f'period starts after its default start, such as "9h30m".'
+                f"{who}: offset must be finite, but it is {value!r}. Set offset to how far after "
+                f'its default start the period starts, such as "9h30m".'
             )
         return float(value)
     if isinstance(value, (str, timedelta)) and not isinstance(value, bool):
-        if isinstance(value, timedelta) and value <= timedelta(0):
+        text = duration_text(value, who, "offset")
+        if str(text).strip().lower() in {*_INFINITY, "nan", "reset"}:
             raise ValueError(
-                f"{who}: origin must be above 0 as a duration, but it is {value!r}. Give it as "
-                f'a positive duration within the period, such as "9h30m".'
+                f"{who}: offset must be finite, but it is {value!r}. Set offset to how far after "
+                f'its default start the period starts, such as "9h30m".'
             )
-        return _span(who, "origin", value, inf_ok=False)
+        return str(text)
     raise TypeError(
-        f"{who}: origin must be a number or a duration, but it is of type "
+        f"{who}: offset must be a number or a duration, but it is of type "
         f'{type(value).__name__}. Give it in clock units, or as a duration such as "9h30m".'
     )
 

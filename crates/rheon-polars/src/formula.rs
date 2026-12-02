@@ -191,7 +191,7 @@ pub struct StlParams {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileParams {
     pub period: Span,
-    pub origin: Option<Span>,
+    pub offset: Option<Span>,
     /// The binned form's bins, or 0 for the harmonic form.
     pub bins: u32,
     /// The harmonic form's harmonics, or 0 for the bucketed form.
@@ -421,9 +421,9 @@ impl OpNode {
                 "period".into(),
                 serde_json::to_value(&p.period).expect("a span is JSON"),
             );
-            if let Some(o) = &p.origin {
+            if let Some(o) = &p.offset {
                 m.insert(
-                    "origin".into(),
+                    "offset".into(),
                     serde_json::to_value(o).expect("a span is JSON"),
                 );
             }
@@ -433,7 +433,7 @@ impl OpNode {
                 m.insert("bins".into(), json!(p.bins));
             }
             m.insert("stat".into(), json!(p.stat.name()));
-            if p.harmonics == 0 && matches!(p.stat, ProfileStat::Var | ProfileStat::Std) {
+            if matches!(p.stat, ProfileStat::Var | ProfileStat::Std) {
                 m.insert("bias".into(), json!(self.bias));
             }
             if let Some(w) = &p.weight {
@@ -2365,7 +2365,7 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
         step: None,
         stl: None,
     };
-    let (mut period, mut origin, mut bins, mut stat) = (None, None, None, ProfileStat::Mean);
+    let (mut period, mut offset, mut bins, mut stat) = (None, None, None, ProfileStat::Mean);
     let mut harmonics: Option<u32> = None;
     let (mut weight, mut max_state_bytes) = (None, None);
     let mut bias = None;
@@ -2393,7 +2393,7 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
                 })?;
             }
             "period" => period = Some(span_of(name, k, v)?),
-            "origin" => origin = Some(span_of(name, k, v)?),
+            "offset" => offset = Some(span_of(name, k, v)?),
             "bins" => {
                 bins = Some(
                     v.as_u64()
@@ -2479,7 +2479,7 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
             other => {
                 return Err(format!(
                     "{name}: {other:?} is not one of its parameters, which are period, bins, \
-                     harmonics, half_life, window_size, stat, quantile, closed, origin, weight, \
+                     harmonics, half_life, window_size, stat, quantile, closed, offset, weight, \
                      min_samples, bias and max_state_bytes. Remove {other:?}, or correct its name."
                 ));
             }
@@ -2509,23 +2509,21 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
              positive number of clock units or a duration, such as \"1d\"."
         ));
     }
-    if let Some(o) = &origin
+    if let Some(o) = &offset
         && !o.value().is_finite()
     {
         return Err(format!(
-            "{name}: origin must be finite, but it is {o}. Set origin to where the period \
-             starts after its default start, such as \"9h30m\"."
+            "{name}: offset must be finite, but it is {o}. Set offset to how far after its \
+             default start the period starts, such as \"9h30m\"."
         ));
     }
     let (bins, harmonics) = match (bins, harmonics) {
         (Some(b), None) => (b, 0),
         (None, Some(k)) => {
-            if stat == ProfileStat::Quantile || bias.is_some() {
+            if stat == ProfileStat::Quantile {
                 return Err(format!(
-                    "{name}: harmonics takes stat \"mean\", \"var\" or \"std\" and no bias: \
-                     a Fourier fit's variance is the fit of x² less the square of the fit of \
-                     x, and a quantile has no one-pass fit. Remove bias or quantile, or take \
-                     bins."
+                    "{name}: harmonics takes stat \"mean\", \"var\" or \"std\": a quantile \
+                     has no one-pass Fourier fit. Take bins for a quantile."
                 ));
             }
             (0, k)
@@ -2576,7 +2574,7 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
     op.bias = bias.unwrap_or(false);
     op.profile = Some(Box::new(ProfileParams {
         period,
-        origin,
+        offset,
         bins,
         harmonics,
         stat,

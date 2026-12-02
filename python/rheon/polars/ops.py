@@ -2821,7 +2821,7 @@ def ewm_profile(
     quantile: float | None = None,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
-    origin: float | Duration | None = None,
+    offset: float | Duration | None = None,
     weight: str | pl.Expr | None = None,
     min_samples: int = 1,
     bias: bool | None = None,
@@ -2858,13 +2858,17 @@ def ewm_profile(
         1 to 64, so ``2 · harmonics + 1`` terms. Every row reads one smooth
         curve fitted to every phase's rows, so a phase seen rarely borrows
         from the rest of the period. It takes ``stat`` ``"mean"``, ``"var"``
-        or ``"std"`` and no ``bias``.
+        or ``"std"``.
     ``half_life``
         How fast a row's weight fades with its distance in clock time from the
         row the profile is read at, whatever its phase: a row ``half_life``
-        away weighs half as much, so a phase not seen for a long time weighs
-        little. A number of clock units, a duration on a temporal clock, or
-        ``float("inf")`` for no decay.
+        away weighs half as much as the row read. It sets how the rows of a
+        phase weigh against each other; a phase's read is a ratio in which a
+        common decay cancels, so a bin unseen for a year reads the value it
+        read the day it was last fed, and ``min_samples`` counts its rows
+        ever. ``window_size`` is what drops old rows. A number of clock
+        units, a duration on a temporal clock, or ``float("inf")`` for no
+        decay.
     ``stat``
         ``"mean"`` (the default), ``"var"``, ``"std"`` or ``"quantile"``:
         the weighted mean of each phase's rows, their weighted variance about
@@ -2890,12 +2894,14 @@ def ewm_profile(
         ``"right"`` and ``"none"`` do not; ``"both"`` holds the stamp's rows
         as ``"right"`` does and ``"none"`` leaves them out as ``"left"``
         does.
-    ``origin``
-        Where the period starts after its default start: a duration such as
+    ``offset``
+        How far after its default start the period starts, as Polars'
+        ``group_by_dynamic`` and ``dt.truncate`` name it: a duration such as
         ``"9h30m"`` for a session that opens at 09:30, or ``"6d"`` for a
-        week that starts on Sunday. The default start is midnight, the
-        Monday of a week for a whole number of weeks (as Polars'
-        ``dt.truncate`` starts one), and 0 on a numeric clock.
+        week that starts on Sunday. Any finite span, 0 or negative included:
+        the phase is a remainder, so ``"-2h"`` is ``"22h"`` on a daily
+        period. The default start is midnight, the Monday of a week for any
+        period of a whole number of weeks, and 0 on a numeric clock.
     ``weight``
         Each row's weight: a column name or an element-wise expression of the
         row. ``None`` (the default) weighs every row 1. A row whose weight is
@@ -2909,6 +2915,9 @@ def ewm_profile(
         For ``stat="var"`` or ``"std"`` only. ``False`` (the default)
         corrects the weighted second moment for the weights' number and
         inequality, as :func:`ewm_var` does; ``True`` reports it as it is.
+        In the harmonic form the correction divides by the share ``c_B`` of
+        the noise the fit leaves (Notes), which is a bin's own correction on
+        a bin's basis.
     ``max_state_bytes``
         The most bytes one group's profile may hold, a whole number from 1
         to 64 MiB. Default ``None``, 262,144 (256 KB). A profile holds 56
@@ -2916,12 +2925,14 @@ def ewm_profile(
         bins pass its cap is refused before it reads a row, naming their
         bytes. Under a ``window_size`` each row in a phase's window adds 80
         bytes (104 for a quantile), and a quantile's sketches 8 bytes a
-        sketch bucket. The harmonic form's fit holds ``8 · (p(p + 1)/2 + 2p
-        + 3)`` bytes, ``p = 2 · harmonics + 1`` (224 at two harmonics), and
-        ``8 · p(p + 1)/2`` more for a variance or a standard deviation (344
-        at two harmonics); under a ``window_size`` each row in the window
-        adds the fit's bytes and 40 more (264, and 384 for a variance, at two
-        harmonics), its share of the Grams the window keeps. The
+        sketch bucket. Under a window a bin's rows that have left the window
+        are dropped when a row next reaches the bin, and are counted until
+        then. The harmonic form's fit holds ``8 · (10 · harmonics + 6)``
+        bytes for a mean (208 at two harmonics) and ``8 · (18 · harmonics +
+        7)`` for a variance or a standard deviation (344 at two harmonics);
+        under a ``window_size`` each row in the window adds the fit's bytes
+        and 40 more (248, and 384 for a variance, at two harmonics), its
+        share of the sums the window keeps. The
         run warns once, as a :class:`~rheon.RheonWarning`, when a row takes
         a group past half of the cap, and refuses the row that would take it
         past the cap, naming the row.
@@ -2934,26 +2945,30 @@ def ewm_profile(
     so a phase no row has reached is null; for a variance, also where one
     row's weight fills the phase. The harmonic form is null where its rows
     are fewer than ``min_samples``, where they do not pin the curve down
-    (fewer distinct phases than its terms, or as good as), and, for a
-    variance, where the fit has no freedom left at the phase (below) or
-    where the fit of ``x²`` falls below the square of the fit of ``x``.
+    (fewer distinct phases than its terms, or as good as), where the phase
+    lies beyond the rows (``c(φ) < 0``, Notes), and, for a variance, where
+    the fit has no freedom left at the phase or the fit of the squared
+    residuals is below 0 there.
 
     .. rubric:: Raises
 
     ``TypeError``
         When ``input`` or ``weight`` is neither a column name nor a
-        ``pl.Expr``, ``period``, ``half_life`` or ``origin`` is neither a
-        number nor a duration, ``bins`` or ``max_state_bytes`` is not an
-        integer, ``min_samples`` is not an integer (each a
-        :class:`~rheon.WrongTypeError`), or ``bias`` is not ``True`` or
-        ``False``.
+        ``pl.Expr``, ``period``, ``half_life`` or ``offset`` is neither a
+        number nor a duration, ``bins``, ``harmonics`` or ``max_state_bytes``
+        is not an integer, ``min_samples`` is not an integer (each a
+        :class:`~rheon.WrongTypeError`), ``bias`` is not ``True`` or
+        ``False``, ``quantile`` is given without ``stat="quantile"``, or
+        ``bias`` is given for a mean or a quantile.
     ``ValueError``
         When ``period``, ``half_life`` or ``window_size`` is not above 0,
-        ``bins`` is below 1, ``stat`` or ``closed`` is not one of its
-        words, ``quantile`` is not above 0 and below 1, ``min_samples`` is
-        below 1, or ``max_state_bytes`` is below 1 or above 64 MiB. The run
-        raises an error naming the row that would take a group's state past
-        ``max_state_bytes``.
+        ``offset`` is not finite, ``bins`` is below 1, ``harmonics`` is not
+        from 1 to 64, both or neither of ``bins`` and ``harmonics`` is
+        given, ``harmonics`` is given with ``stat="quantile"``, ``stat`` or
+        ``closed`` is not one of its words, ``quantile`` is not above 0 and
+        below 1, ``min_samples`` is below 1, or ``max_state_bytes`` is below
+        1 or above 64 MiB. The run raises an error naming the row that would
+        take a group's state past ``max_state_bytes``.
 
     .. rubric:: Examples
 
@@ -2998,12 +3013,17 @@ def ewm_profile(
     .. rubric:: Notes
 
     **The phase** is the row's place in the period, read from its own clock
-    alone: ``t − t.dt.truncate(period)``, Polars' own, less the origin. On a
-    clock with a time zone it is read on the wall clock in the column's own
-    zone, as Polars' ``dt`` namespace reads a zoned value: on the day the
-    clocks go forward, 05:00 is phase 5h, though four hours have passed
-    since midnight, so a rush hour stays in its own bin across the
-    change. Without a clock the phase counts the group's rows of weight
+    alone: ``t − t.dt.truncate(period)`` less the offset, for a period
+    Polars truncates from the epoch (a day, an hour) or written in weeks
+    (``"1w"``, ``"2w"``). A period of a whole number of weeks starts on
+    Monday however it is written, ``"7d"``, ``"168h"`` or a ``timedelta``
+    alike, where Polars starts ``"7d"`` at the epoch, a Thursday: one span
+    has one phase here. On a clock with a time zone it is read on the wall
+    clock in the column's own zone, ``w − w.dt.truncate(period)`` with
+    ``w = t.dt.replace_time_zone(None)``, as Polars' ``dt`` namespace reads a
+    zoned value: on the day the clocks go forward, 05:00 is phase 5h, though
+    four hours have passed since midnight, so a rush hour stays in its own
+    bin across the change. Without a clock the phase counts the group's rows of weight
     above 0. Row ``i`` falls in bin ``floor(bins · phase / period)``.
 
     **The statistic.** Each bin keeps the weighted moments of its rows,
@@ -3011,23 +3031,45 @@ def ewm_profile(
     age the clock between it and the row read: ``V1 = Σ w``, ``V2 = Σ w²``,
     the mean ``m = Σ w x / V1`` and ``M2 = Σ w (x − m)²``, in Welford's form.
     The variance is ``M2 / V1`` times ``V1² / (V1² − V2)`` unless ``bias``.
-    A bin decays by the clock whether or not a row falls in it.
+    The decay cancels in each of these ratios, so a bin reads the same from
+    any later row.
+
+    **Gaps and sessions.** A profile is kept across a gap past ``gap_cap``
+    and across a session change: its phase and its weights read the
+    absolute clock, so nothing in it spans the silence, and the night or
+    the weekend before a session's first row leaves each phase's history in
+    place. A reset (a step back past ``restart_after_step_back``, or a
+    session under ``session_gap="reset"``) empties it, since the rows' ages
+    then mean nothing.
 
     **The harmonic form** fits ``f(φ) = a₀ + Σₖ aₖ cos 2πkφ + bₖ sin
     2πkφ`` to the rows by weighted least squares, each row weighed as a
     bin's are, ``φ`` the phase as a share of the period: with the basis
     ``z(φ)``, the Gram ``G = Σ w d z zᵀ`` and ``r = Σ w d z x``, the mean
-    profile is ``z(φ)ᵀ G⁻¹ r``, and the variance the fit of ``x²`` less the
-    square of the fit of ``x``. With ``G₂ = Σ (w d)² z zᵀ``, the share of
-    the rows' noise variance the variance keeps at ``φ`` is ``c(φ) = 1 −
-    z(φ)ᵀ G⁻¹ G₂ G⁻¹ z(φ)``: under rows of equal noise ``σ²`` the variance
-    is ``c(φ) σ²`` on average. Where the fit passes through the rows that
-    weigh at ``φ`` (as many rows as terms, or a phase held by one row while
-    the others have decayed away) ``c(φ)`` is 0 and the variance is 0
-    whatever the noise, its sign rounding's, so it is null where ``c(φ)``
-    is within ``1e-12`` of 0. On the indicator basis of a bin ``c`` is
-    ``(V1² − V2) / V1²``, the bin's own rule. The oracle is statsmodels'
-    ``WLS`` on the same basis.
+    profile is ``z(φ)ᵀ β``, ``β = G⁻¹ r``. The variance is the fit of the
+    squared residuals about that curve on the same basis, ``v(φ) = z(φ)ᵀ
+    G⁻¹ Σ w d z (x − zᵀβ)²``, so it is the noise's whatever the curve's
+    shape; a fit of ``x²`` less the square of the fit of ``x`` is not (for
+    a curve ``A cos 2πφ`` at one harmonic it reads ``σ² − (A²/2) cos 4πφ``
+    at any number of rows). Under rows of equal noise ``σ²`` about a curve
+    the basis holds, ``v(φ)`` is ``c_B(φ) σ²`` on average, with ``c_B(φ) =
+    Σ aᵢ (1 − 2 hᵢ + Σⱼ Hᵢⱼ²)``, ``aᵢ`` the fit's weights at ``φ``, ``H`` the
+    weighted hat matrix and ``hᵢ = Hᵢᵢ``; ``bias=False`` reads ``v / c_B``,
+    unbiased, and ``bias=True`` reads ``v``. On the indicator basis of a bin
+    these are the bin's ``M2 / V1`` and ``(V1² − V2) / V1²``. One pass
+    suffices: products of Fourier terms are Fourier terms, so the residuals'
+    sums follow from the rows' Fourier sums to ``3 · harmonics``.
+
+    A phase the rows do not reach reads nothing. With ``G₂ = Σ (w d)² z
+    zᵀ``, ``c(φ) = 1 − z(φ)ᵀ G⁻¹ G₂ G⁻¹ z(φ)`` is one less the fitted mean's
+    variance at ``φ`` over one row's; below 0 (past ``−1e-12``) the fit there
+    is noisier than a single row (the weights swing either side of 0, far from the
+    rows), and the mean and the variance are null, as a bin no row has
+    reached is. The variance is also null where ``c_B(φ)`` is not above
+    ``1e-12`` (the fit passes through the rows that weigh at ``φ``: as many
+    rows as terms, or a phase held by one row while the others have decayed
+    away). The oracle is statsmodels' ``WLS`` on the same basis, of the
+    squared residuals of its own ``WLS`` fit.
 
     **A window** keeps each phase's rows in two stacks, the oldest with the
     moments of the rows newer than it, so a row leaves by dropping its own,
@@ -3050,7 +3092,7 @@ def ewm_profile(
         quantile=quantile,
         window_size=window_size,
         closed=closed,
-        origin=origin,
+        offset=offset,
         weight=weight,
         min_samples=min_samples,
         bias=bias,

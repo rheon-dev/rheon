@@ -254,7 +254,9 @@ impl Acc {
                         f64::NAN
                     }
                 };
-                var.max(0.0).sqrt()
+                // `max` would make a withheld NaN 0, a value.
+                let var = if var < 0.0 { 0.0 } else { var };
+                var.sqrt()
             }
         }
     }
@@ -1107,5 +1109,24 @@ mod tests {
                 out[3][i]
             );
         }
+    }
+
+    /// P1b-4: the unbiased deviation is withheld (NaN), not 0, where
+    /// `V1^2 - V2` is not above 0, and read on the other side of it.
+    #[test]
+    fn a_deviation_with_no_spread_in_its_weights_is_withheld() {
+        let d = def(CrossStat::Std, false);
+        let mut a = Acc::default();
+        a.add(1.0, 1.0);
+        a.add(3.0, 1e-17);
+        assert!(a.value(&d).is_nan(), "{}", a.value(&d));
+        let mut a = Acc::default();
+        a.add(1.0, 1.0);
+        a.add(3.0, 1e-9);
+        assert!(a.value(&d) > 0.0);
+        let mut a = Acc::default();
+        a.add(1.0, 1e300);
+        a.add(3.0, 1e300);
+        assert!(a.value(&d).is_nan(), "V2 overflows: {}", a.value(&d));
     }
 }

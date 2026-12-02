@@ -622,7 +622,7 @@ fn windows_profile_config() -> WindowsConfig {
     serde_json::from_str(
         r#"{"formulas": [
                {"name": "level", "tree": ["ewm_profile", ["col", "mid"], {"period": "10s", "bins": 5, "half_life": "20s", "weight": ["col", "w"]}]},
-               {"name": "spread", "tree": ["ewm_profile", ["col", "mid"], {"period": "10s", "bins": 5, "half_life": "20s", "stat": "var", "bias": true, "closed": "left", "origin": "3s"}]},
+               {"name": "spread", "tree": ["ewm_profile", ["col", "mid"], {"period": "10s", "bins": 5, "half_life": "20s", "stat": "var", "bias": true, "closed": "left", "offset": "3s"}]},
                {"name": "median", "tree": ["ewm_profile", ["col", "mid"], {"period": "4s", "bins": 2, "half_life": "20s", "stat": "quantile", "quantile": 0.5, "window_size": "5s", "weight": ["col", "w"]}]},
                {"name": "high", "tree": ["ewm_profile", ["col", "mid"], {"period": "10s", "bins": 5, "half_life": "20s", "stat": "quantile", "quantile": 0.9}]}
              ],
