@@ -605,23 +605,39 @@ impl Spec {
         per_instance.saturating_mul(instances)
     }
 
-    /// Whether the robust-SE `max_state_bytes` budget is enforced for this spec.
+    /// Whether the robust-SE `max_state_bytes` budget is enforced for this
+    /// spec: where the reader gave the cap. Whether a state is capped cannot
+    /// depend on whether a key that sets something else is spelled out:
+    /// `robust_se_types=["hc0"]`, the documented default, used to turn the
+    /// cap on (review 584, P3-11). With no cap given, a sandwich past the
+    /// default is said in a notice ([`Self::robust_se_cap_notices`]).
     fn enforces_robust_se_cap(&self) -> bool {
-        self.emit_robust_se
-            && self.has_robust_se()
-            && (self.robust_se_types.is_some() || self.max_state_bytes.is_some())
+        self.emit_robust_se && self.has_robust_se() && self.max_state_bytes.is_some()
     }
 
-    /// Warning raised when the robust-SE state exceeds half of `max_state_bytes`.
+    /// Warning raised when the robust-SE state exceeds half of
+    /// `max_state_bytes`, or, with no cap given, the default cap's bytes.
     pub fn robust_se_cap_notices(&self) -> Vec<String> {
-        if !self.enforces_robust_se_cap() {
+        if !self.emit_robust_se || !self.has_robust_se() {
             return Vec::new();
+        }
+        let bytes = self.robust_se_bytes();
+        if !self.enforces_robust_se_cap() {
+            return if bytes > ROBUST_SE_MAX_STATE_BYTES {
+                vec![format!(
+                    "emit_robust_se holds {bytes} bytes in each group, past the \
+                     {ROBUST_SE_MAX_STATE_BYTES} (256 KiB) a group's state is held to by \
+                     default, and no max_state_bytes caps it. Give max_state_bytes to cap it, \
+                     or lower robust_se_lags or the features."
+                )]
+            } else {
+                Vec::new()
+            };
         }
         let cap = self.max_state_bytes.unwrap_or(ROBUST_SE_MAX_STATE_BYTES);
         if cap == 0 || cap > ROBUST_SE_STATE_BYTES_CEILING {
             return Vec::new();
         }
-        let bytes = self.robust_se_bytes();
         if bytes > cap / 2 && bytes <= cap {
             vec![format!(
                 "emit_robust_se holds {bytes} bytes in each group, past half of max_state_bytes \
@@ -674,25 +690,13 @@ impl Spec {
                 self.model.kind_name()
             ));
         }
-        if self.robust_se_lags.is_some() && !self.emit_robust_se {
-            no.refuse(format!(
-                "spec {name:?}: robust_se_lags applies only when emit_robust_se is on, but \
-                 emit_robust_se is false. Turn on emit_robust_se, or leave out robust_se_lags."
-            ));
-        }
-        if let Some(l) = self.robust_se_lags {
-            no.take(
-                rheon_core::check_lag_ceiling("robust_se_lags", l)
-                    .map_err(|e| format!("spec {name:?}: {e}")),
-            );
-        }
         let mut types_ok = true;
         if let Some(words) = &self.robust_se_types {
             if !self.emit_robust_se {
                 types_ok = false;
                 no.refuse(format!(
                     "spec {name:?}: robust_se_types applies only when emit_robust_se is on, but \
-                     emit_robust_se is false. Turn on emit_robust_se, or leave out \
+                     emit_robust_se is off. Turn on emit_robust_se, or leave out \
                      robust_se_types."
                 ));
             }
@@ -729,7 +733,7 @@ impl Spec {
                 no.refuse(format!(
                     "spec {name:?}: max_state_bytes must be above 0 and at most \
                      {ROBUST_SE_STATE_BYTES_CEILING} (64 MiB), but it is {cap}. Give the bytes a \
-                     group's robust standard errors may hold, or leave it out for 262144 (256 KB)."
+                     group's robust standard errors may hold, or leave it out."
                 ));
             } else if types_ok {
                 let lags = self.robust_se_lags_or_default();
@@ -787,7 +791,7 @@ impl Spec {
             if self.has_robust_se() {
                 no.refuse(format!(
                     "spec {name:?}: max_state_bytes applies on {} only when emit_robust_se is \
-                     on, but emit_robust_se is false. Turn on emit_robust_se, or leave out \
+                     on, but emit_robust_se is off. Turn on emit_robust_se, or leave out \
                      max_state_bytes.",
                     self.model.kind_name()
                 ));

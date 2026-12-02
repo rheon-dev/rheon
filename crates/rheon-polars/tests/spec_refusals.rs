@@ -1992,3 +1992,35 @@ fn isotonic_windows_min_settled_frac_and_bin_refit_rows_follow_one_rule() {
         &["bin_refit_rows must be at most 1048576, but it is 1048577"],
     );
 }
+
+/// Review 584, P3-11: the sandwich's byte cap is the reader's
+/// `max_state_bytes` where given, and is not turned on by writing out
+/// `robust_se_types`' documented default: 96 features take `["hc0"]` as
+/// they take no `robust_se_types`, and a notice says the bytes; the cap,
+/// given, refuses them.
+#[test]
+fn spelling_out_the_default_robust_se_type_turns_no_cap_on() {
+    let features: Vec<String> = (0..96).map(|i| format!("\"x{i}\"")).collect();
+    let spec = |extra: &str| {
+        format!(
+            r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y"],
+                "features": [{}], "half_life": 50.0, "emit_robust_se": true{extra}}}"#,
+            features.join(", ")
+        )
+    };
+    accepted(&spec(""));
+    accepted(&spec(r#", "robust_se_types": ["hc0"]"#));
+    let s: rheon_polars::Spec =
+        serde_json::from_str(&spec(r#", "robust_se_types": ["hc0"]"#)).unwrap();
+    assert!(
+        s.robust_se_cap_notices()
+            .iter()
+            .any(|n| n.contains("no max_state_bytes caps it")),
+        "{:?}",
+        s.robust_se_cap_notices()
+    );
+    refused(
+        &spec(r#", "robust_se_types": ["hc0"], "max_state_bytes": 262144"#),
+        &["emit_robust_se holds 263840 bytes in each group, past max_state_bytes of 262144"],
+    );
+}
