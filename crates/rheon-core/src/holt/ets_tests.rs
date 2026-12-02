@@ -113,6 +113,7 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
     let mut seas = cfg.initial_seasonal.first().cloned().unwrap_or_default();
     let mut at: Vec<Option<f64>> = vec![None; m];
     let mut ws = vec![f64::NAN; m];
+    let (mut wl, mut wb) = (f64::NAN, f64::NAN);
     let (mut clock, mut origin, mut since) =
         (0.0, None, if seasonal { p_len / m as f64 } else { 1.0 });
     let mut preds = Vec::new();
@@ -160,11 +161,16 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
             HoltSeason::Add => y - seas[p],
             HoltSeason::Mul => y / seas[p],
         };
-        let fixed = |old: f64, new: f64, lam: f64| {
-            let held = lam / (1.0 - lam);
-            (held * old + w * new) / (held + w)
+        // The level's and the trend's means: their weight saturated at the
+        // first learned step's cadence, none set by a first step of no
+        // clock (PLAN 584 B2, M13-4).
+        let cadence = |old: f64, new: f64, lam: f64, held: &mut f64| {
+            if held.is_nan() && lam >= 1.0 {
+                return old;
+            }
+            mean(old, new, lam, held)
         };
-        let level = fixed(big_l, deseason, half(s, cfg.level_half_life));
+        let level = cadence(big_l, deseason, half(s, cfg.level_half_life), &mut wl);
         if cfg.trend {
             let (carried, slope) = if cfg.damping_half_life.is_finite() {
                 let decayed = half(s, cfg.damping_half_life);
@@ -172,7 +178,11 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
             } else {
                 (b, (level - l) / s)
             };
-            b = fixed(carried, slope, half(s, cfg.trend_half_life));
+            b = if slope.is_finite() {
+                cadence(carried, slope, half(s, cfg.trend_half_life), &mut wb)
+            } else {
+                carried
+            };
         }
         if seasonal {
             let gap = at[p].map_or(p_len, |t| clock - t);
@@ -686,18 +696,19 @@ fn the_state_is_held_to_its_cap_on_both_sides() {
     assert!(Holt::new(week).is_ok());
 }
 
-/// A row at the clock of the last learned row teaches the level and the
-/// trend nothing (their gains, `1 − λ⁰`, are 0, and a move over no clock has
-/// no slope), and a seasonal value it does: the phase's weighted mean
-/// counts the row (PLAN 584 M13-4).
+/// A row at the clock of the last learned row teaches the trend nothing (a
+/// move over no clock has no slope), and the level and a seasonal value it
+/// does: each is a weighted mean that counts the row (PLAN 584 M13-4; a
+/// gain read from the step alone, `1 − λ⁰`, gave the level nothing).
 #[test]
-fn a_row_at_the_last_rows_clock_teaches_only_the_season() {
+fn a_row_at_the_last_rows_clock_teaches_the_level_and_the_season() {
     for (season, trend, damped) in FORMS {
         let mut m = Holt::new(known(season, trend, damped)).unwrap();
         m.step(&[], &[Some(11.0)], 0.0, 1.0);
         let before = (m.level.clone(), m.trend.clone(), m.season.clone());
         m.step(&[], &[Some(40.0)], 0.0, 1.0);
-        assert_eq!((m.level.clone(), m.trend.clone()), (before.0, before.1));
+        assert_eq!(m.trend, before.1, "{season:?}: no clock, no slope");
+        assert_ne!(m.level, before.0, "{season:?}: the row counts");
         if season == HoltSeason::None {
             assert!(m.season.is_empty());
         } else {
@@ -936,4 +947,40 @@ fn the_bound_holds_the_bytes_a_state_writes() {
             assert!(m.held.iter().all(|h| h.y.capacity() <= m.cfg.start_rows()));
         }
     }
+}
+
+/// PLAN 584 B2 (M13-4 beyond the seasonal values). Rows sharing a clock
+/// each count toward the level, as toward a seasonal value: with four rows
+/// a clock unit the level's error is about half that at one, where a gain
+/// read from the step alone gave the three after the first nothing (the
+/// same error as at one row). At one unit row a step the gain is the fixed
+/// one to the bit (`a_unit_row_takes_the_fixed_gains_to_the_bit`).
+#[test]
+fn rows_sharing_a_clock_each_count_toward_the_level() {
+    let run = |per: usize| {
+        let mut errs = 0.0;
+        for seed in 0..200u64 {
+            let cfg = HoltCfg {
+                n_targets: 1,
+                start: HoltStart::Known,
+                initial_level: vec![5.0],
+                trend: false,
+                level_half_life: 20.0,
+                ..HoltCfg::default()
+            };
+            let mut m = Holt::new(cfg).unwrap();
+            let mut s = 300 + seed;
+            for t in 0..200 {
+                for r in 0..per {
+                    let d = if r == 0 && t > 0 { 1.0 } else { 0.0 };
+                    let y = 5.0 + lcg(&mut s) * 3f64.sqrt();
+                    m.step(&[], &[Some(y)], d, 1.0);
+                }
+            }
+            errs += (m.level()[0] - 5.0).powi(2);
+        }
+        (errs / 200.0).sqrt()
+    };
+    let (one, four) = (run(1), run(4));
+    assert!(four < 0.65 * one, "one a clock unit {one}, four {four}");
 }

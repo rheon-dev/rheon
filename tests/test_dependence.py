@@ -605,7 +605,7 @@ def test_clock_window_temporal_durations_closed_edges_and_held_cap():
         window_size="10s",
         clock="t",
         gap_cap="10s",
-        max_state_bytes=4096,
+        max_state_bytes=4352,
     )
     bank = rp.ModelBank([capped])
     with warnings.catch_warnings(record=True) as caught:

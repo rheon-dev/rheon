@@ -351,8 +351,8 @@ pub(crate) fn kendall_slice(
 }
 
 /// Reusable scratch buffers for Spearman and Chatterjee xi reads so zero heap
-/// allocations happen after warmup.
-#[derive(Debug, Clone, Default)]
+/// allocations happen after warmup. Not state: a clone starts empty.
+#[derive(Debug, Default)]
 pub(crate) struct RankScratch {
     pub(crate) xs: Vec<f64>,
     pub(crate) ys: Vec<f64>,
@@ -368,6 +368,12 @@ pub(crate) struct RankScratch {
     /// before it, each sorted, for xi's tie-averaged numerator.
     pub(crate) grp: Vec<i64>,
     pub(crate) prev_grp: Vec<i64>,
+}
+
+impl Clone for RankScratch {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 /// Gather finite `(x, y)` pairs for `(j, t)` from `ring[skip..]` in oldest-first arrival order.

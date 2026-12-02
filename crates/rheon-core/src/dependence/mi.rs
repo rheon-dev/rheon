@@ -91,7 +91,7 @@ pub(crate) fn check_edges(
 }
 
 /// Scratch buffers reused across MI reads and updates so the hot path allocates nothing.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct MiScratch {
     pub(crate) na: Vec<f64>,
     pub(crate) nb: Vec<f64>,
@@ -100,6 +100,13 @@ pub(crate) struct MiScratch {
     pub(crate) resum: Vec<bool>,
     pub(crate) live_tw: Vec<f64>,
     pub(crate) live_nu: Vec<u64>,
+}
+
+/// Not state: a clone starts empty.
+impl Clone for MiScratch {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 /// Compute plug-in MI (nats) and Miller-Madow MI (when `want_mm`) from one

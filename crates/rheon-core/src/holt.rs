@@ -393,6 +393,16 @@ pub struct Holt {
     /// seasons its definition reads; empty once the start is fitted.
     #[serde(default)]
     held: Vec<ets::Held>,
+    /// Per target, under a fixed form, the weight the level's and the
+    /// trend's weighted means hold, `W` in their gains `w / (λ·W + w)`: a
+    /// known or fitted start is a state whose weight is saturated at the
+    /// stream's cadence, `1/(1 − λ)` at its first learned step (NaN before
+    /// it), `[level, trend]` a target. Empty under the warm start, whose
+    /// gains read `w_level` and `w_trend`, and then not written: the one
+    /// field skipped when empty, last, so a warm state's bytes are the ones
+    /// it had before the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    gain_w: Vec<[f64; 2]>,
     /// The raw clock of the row the next step or prediction is for, handed
     /// by [`OnlineModel::clock_next`]; `None` reads the model's own clock.
     #[serde(skip)]
@@ -424,6 +434,7 @@ impl Holt {
             clock: 0.0,
             origin: None,
             held: Vec::new(),
+            gain_w: Vec::new(),
             next_clock: None,
             not_positive: false,
             cfg,

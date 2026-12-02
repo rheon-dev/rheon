@@ -325,7 +325,7 @@ impl DependenceCfg {
     }
 
     fn base_bytes(&self) -> u64 {
-        std::mem::size_of::<Dependence>() as u64 + (self.n_targets as u64).saturating_mul(24)
+        STRUCT_BYTES + (self.n_targets as u64).saturating_mul(24)
     }
 
     fn max_mi_table_bytes(&self) -> u64 {
@@ -1238,9 +1238,9 @@ impl Dependence {
         let nt = self.cfg.n_targets;
         let nm = self.cfg.measures.len();
         let mut pred = Vec::new();
-        let mut ms = MiScratch::default();
-        let mut rs = RankScratch::default();
+        let (mut ms, mut rs) = take_scratch();
         self.read_into_with_scratch(None, true, &mut pred, &mut ms, &mut rs);
+        put_scratch((ms, rs));
 
         let mi_idx = self
             .cfg
@@ -1496,16 +1496,21 @@ impl Dependence {
     /// step's to the bit.
     fn read_at(&self, now: Option<Stamp>) -> Step {
         let mut out = Step::default();
-        let mut ms = MiScratch::default();
-        let mut rs = RankScratch::default();
+        let (mut ms, mut rs) = take_scratch();
         let expires = now.is_some_and(|s| self.expired_count(s) > 0);
         if expires {
             let mut at = self.clone();
+            (at.mi_scratch, at.rank_scratch) = (ms, rs);
             at.trim_before_read(now.expect("checked"));
+            (ms, rs) = (
+                std::mem::take(&mut at.mi_scratch),
+                std::mem::take(&mut at.rank_scratch),
+            );
             out.n_eff = at.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
         } else {
             out.n_eff = self.read_into_with_scratch(now, false, &mut out.pred, &mut ms, &mut rs);
         }
+        put_scratch((ms, rs));
         out
     }
 
@@ -1781,8 +1786,10 @@ impl Dependence {
     }
 }
 
-impl OnlineModel for Dependence {
-    fn step_into(
+impl Dependence {
+    /// [`OnlineModel::step_into`]'s row, the thread's working space in
+    /// `mi_scratch` and `rank_scratch` while it runs.
+    fn step_inner(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1790,10 +1797,6 @@ impl OnlineModel for Dependence {
         weight: f64,
         out: &mut Step,
     ) {
-        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
-            *out = refused;
-            return;
-        }
         let k = self.cfg.n_features;
         let nt = self.cfg.n_targets;
 
@@ -2067,6 +2070,58 @@ impl OnlineModel for Dependence {
             let cap = self.cfg.cap();
             self.held_cap().note(bytes, cap);
         }
+    }
+}
+
+/// The bytes counted for the model's own struct: a constant of the source,
+/// at or above `size_of::<Dependence>()` (a test holds it), so a derived
+/// warm-up clamped to the cap, and a state's check against the cap, are the
+/// same in every build whatever fields a later one adds (PLAN 584 M14-12).
+pub(crate) const STRUCT_BYTES: u64 = 2048;
+
+thread_local! {
+    /// The working space of a read and of the rank refreshes, one a thread:
+    /// a group's model holds it only while it steps, so it is `O(W)` once a
+    /// worker, not once a group beside every group's capped state, and no
+    /// clone or save carries it (PLAN 584 M14-10).
+    static SCRATCH: std::cell::RefCell<(MiScratch, RankScratch)> =
+        std::cell::RefCell::new((MiScratch::default(), RankScratch::default()));
+}
+
+/// The thread's working space, taken out of it (empty where it is already
+/// out, as in a read inside a step).
+fn take_scratch() -> (MiScratch, RankScratch) {
+    SCRATCH.with(|c| c.try_borrow_mut().map(|mut s| std::mem::take(&mut *s)).unwrap_or_default())
+}
+
+/// The working space put back for the thread's next read.
+fn put_scratch(scratch: (MiScratch, RankScratch)) {
+    SCRATCH.with(|c| {
+        if let Ok(mut s) = c.try_borrow_mut() {
+            *s = scratch;
+        }
+    });
+}
+
+impl OnlineModel for Dependence {
+    fn step_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        (self.mi_scratch, self.rank_scratch) = take_scratch();
+        self.step_inner(x, y, d_clock, weight, out);
+        put_scratch((
+            std::mem::take(&mut self.mi_scratch),
+            std::mem::take(&mut self.rank_scratch),
+        ));
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {

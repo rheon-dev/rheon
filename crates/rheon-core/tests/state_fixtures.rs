@@ -1843,7 +1843,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 326] = [
+    const FORMS: [(&str, &[&str]); 327] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -1863,6 +1863,8 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("holt_season_add", &["model", "Holt", "season_at"]),
         // Each phase's weight, its gain's `W` (584, M13-4).
         ("holt_season_add", &["model", "Holt", "season_w"]),
+        // The level's and the trend's weights, their gains' `W` (584 B2, M13-4).
+        ("holt_season_mul_damped", &["model", "Holt", "gain_w"]),
         (
             "holt_season_add",
             &["model", "Holt", "cfg", "initial_seasonal"],

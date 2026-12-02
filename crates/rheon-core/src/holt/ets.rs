@@ -81,8 +81,7 @@ fn fixed_gain(lam: f64, w: f64) -> f64 {
 /// weight stays), and rows that share a bucket each count, as in the warm
 /// form, where a gain read from the elapsed clock alone gave all but the
 /// first of them nothing: `√r` times the error at `r` rows a bucket. The
-/// level and the trend keep the fixed gain: they have no visit, and no
-/// cadence the model knows before its rows, to saturate at.
+/// level and the trend read the same gain ([`cadence_gain`]).
 fn mean_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
     let sat = 1.0 / (1.0 - lam);
     let held = if held.is_nan() { sat } else { held };
@@ -94,6 +93,23 @@ fn mean_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
         return (if next.is_infinite() { 0.0 } else { 1.0 }, next);
     }
     (w / next, next)
+}
+
+/// The level's and the trend's gain under a fixed form: [`mean_gain`], the
+/// held weight saturated at the stream's own cadence, `1/(1 − λ)` at the
+/// first learned step, where a phase's is at a visit a season. So a stream
+/// of unit rows at one step reads the fixed gain `1 − λ` to the bit
+/// (statsmodels' recursion), and a row that shares the last one's clock,
+/// one after a gap or one of another weight is an observation of a weighted
+/// mean, as in the warm form: a gain read from the step alone gave a row at
+/// the last one's clock exactly nothing. A first step of no clock (or an
+/// infinite half-life) sets no cadence: the fixed gain, 0, and the weight
+/// stays unset.
+fn cadence_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
+    if held.is_nan() && lam >= 1.0 {
+        return (fixed_gain(lam, w), held);
+    }
+    mean_gain(lam, w, held)
 }
 
 impl HoltCfg {
@@ -378,6 +394,9 @@ impl Holt {
         // Each phase's weight is set at its first visit, saturated at a
         // visit a season (`mean_gain`).
         self.season_w = self.season_at.clone();
+        // The level's and the trend's are set at the first learned step
+        // (`cadence_gain`).
+        self.gain_w = vec![[f64::NAN; 2]; n];
         // The initial states stand one step before the first row.
         self.since = vec![self.cfg.first_step(); n];
         // The line fit is the warm start's; a fixed form keeps none.
@@ -413,6 +432,7 @@ impl Holt {
             return self.season.is_empty()
                 && self.season_at.is_empty()
                 && self.season_w.is_empty()
+                && self.gain_w.is_empty()
                 && self.held.is_empty();
         }
         let m = self.cfg.season_periods;
@@ -444,6 +464,8 @@ impl Holt {
             && held_ok
             && self.w_level.len() == n
             && self.w_trend.len() == n
+            && self.gain_w.len() == n
+            && self.gain_w.iter().flatten().all(|w| w.is_nan() || *w > 0.0)
     }
 
     /// Each hold's vectors sized at the start's rows, as a new one is, so a
@@ -659,7 +681,7 @@ impl Holt {
     /// factor would not stay above 0.
     fn learn(&mut self, j: usize, y: f64, w: f64, s: f64, at: f64, p: usize) -> bool {
         let lam_l = decay(s, self.cfg.level_half_life);
-        let g = fixed_gain(lam_l, w);
+        let (g, gw_l) = cadence_gain(lam_l, w, self.gain_w[j][0]);
         let gc = 1.0 - g;
         let l_old = self.level[j];
         let big_l = self.carried(j, s);
@@ -728,7 +750,8 @@ impl Holt {
             };
             self.trend[j] = if ri.is_finite() {
                 let lam_b = decay(s, self.cfg.trend_half_life);
-                let h = fixed_gain(lam_b, w);
+                let (h, gw_b) = cadence_gain(lam_b, w, self.gain_w[j][1]);
+                self.gain_w[j][1] = gw_b;
                 let slope = (level - l_old) * ri;
                 let held_b = lam_b * self.w_trend[j];
                 self.w_trend[j] = held_b + w;
@@ -738,6 +761,7 @@ impl Holt {
             };
         }
         self.level[j] = level;
+        self.gain_w[j][0] = gw_l;
         self.w_level[j] = lam_l * self.w_level[j] + w;
         if self.cfg.season != HoltSeason::None {
             self.season[j][p] = factor;

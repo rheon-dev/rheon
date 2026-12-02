@@ -780,7 +780,7 @@ fn clock_window_closed_edges_predict_at_and_bin_warm_span() {
 #[test]
 fn held_cap_warns_once_at_half_and_refuses_atomically() {
     let sec = ns_of_seconds(1.0).unwrap();
-    let cap = 2_048u64;
+    let cap = 4_096u64;
     let mut m = Dependence::new(DependenceCfg {
         measures: vec![DependenceMeasure::Kendall],
         window_clock: Some(100.0),
@@ -1163,4 +1163,13 @@ fn a_throttled_rank_is_read_again_as_its_sample_grows() {
             );
         }
     }
+}
+
+/// PLAN 584 M14-12. The bytes a model counts for its own struct are a
+/// constant of the source, not the running build's `size_of`: a derived
+/// warm-up clamped to the cap, and a state's check against it, then do not
+/// move when a later build adds a field. The constant holds the struct.
+#[test]
+fn the_struct_is_counted_by_a_constant_that_holds_it() {
+    assert!(std::mem::size_of::<Dependence>() as u64 <= STRUCT_BYTES);
 }
