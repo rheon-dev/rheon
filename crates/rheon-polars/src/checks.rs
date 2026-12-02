@@ -399,21 +399,16 @@ impl Checks {
             ],
             twin: vec![TwinFit::new(spec.k()); on(spec.emit_breaks, spec.m())],
             sandwich: if spec.emit_robust_se {
-                if let Some(types) = spec.robust_se_types_parsed() {
-                    let lags = spec.robust_se_lags_or_default();
-                    (0..n_slots)
-                        .map(|_| Sandwich::with_types(spec.k(), spec.fit_intercept, lags, &types))
-                        .collect()
-                } else {
-                    vec![
-                        Sandwich::new(
-                            spec.k(),
-                            spec.fit_intercept,
-                            spec.robust_se_lags_or_default()
-                        );
-                        n_slots
-                    ]
-                }
+                let lags = spec.robust_se_lags_or_default();
+                let one = match spec.robust_se_types_parsed() {
+                    Some(types) => Sandwich::with_types(spec.k(), spec.fit_intercept, lags, &types),
+                    None => Sandwich::new(spec.k(), spec.fit_intercept, lags),
+                };
+                let one = match spec.robust_se_quantile() {
+                    Some(tau) => one.with_quantile(tau),
+                    None => one,
+                };
+                vec![one; n_slots]
             } else {
                 Vec::new()
             },
@@ -533,9 +528,10 @@ impl Checks {
             && self.twin.iter().all(|t| t.has_shape(k))
             && {
                 let types = spec.robust_se_types_parsed();
+                let tau = spec.robust_se_quantile();
                 self.sandwich
                     .iter()
-                    .all(|s| s.has_shape_with_types(k, spec.fit_intercept, lags, types.as_deref()))
+                    .all(|s| s.has_shape_full(k, spec.fit_intercept, lags, types.as_deref(), tau))
             }
     }
 
@@ -543,6 +539,16 @@ impl Checks {
     /// or a session change -- so none is a lag of the next.
     pub fn clear_lags(&mut self) {
         self.sandwich.iter_mut().for_each(Sandwich::clear_lags);
+        self.clear_lags_rest();
+    }
+
+    /// A session change: the cluster-robust member's open cluster closes
+    /// (each session one cluster).
+    pub fn close_cluster(&mut self) {
+        self.sandwich.iter_mut().for_each(Sandwich::close_cluster);
+    }
+
+    fn clear_lags_rest(&mut self) {
         self.specification
             .iter_mut()
             .for_each(Specification::clear_lags);
@@ -991,6 +997,13 @@ impl Checks {
                         }
                         _ => s.age(lam),
                     },
+                    // A quantile fit's score is `ψ = τ − 1{e ≤ 0}`, over the
+                    // density of its errors at the quantile (review 584,
+                    // M10-3).
+                    None if s.is_quantile() => {
+                        let y = row.preds.get(slot).copied().unwrap_or(f64::NAN) + e;
+                        s.update_quantile(row.xs, e, y, lam, wd);
+                    }
                     None => s.update_inflated(row.xs, e, lam, wd, infl),
                 }
             }

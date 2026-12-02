@@ -8,7 +8,7 @@ use crate::span::Span;
 
 /// The heteroskedasticity-consistent standard-error variants accepted by
 /// `robust_se_types`.
-pub const ROBUST_SE_TYPES: [&str; 2] = ["hc0", "hc2"];
+pub const ROBUST_SE_TYPES: [&str; 3] = ["hc0", "hc2", "cluster"];
 
 /// Default group state cap for robust standard-error accumulators (256 KB).
 pub const ROBUST_SE_MAX_STATE_BYTES: u64 = 256 * 1024;
@@ -457,7 +457,20 @@ impl Spec {
             // scores and their derivative's bread, not the least-squares
             // ones.
             super::ModelKind::Huber { norm, .. } => norm.as_deref().is_none_or(|n| n == "huber"),
+            // The quantile fit's sandwich (review 584, M10-3): its scores
+            // `τ − 1{e ≤ 0}` over the density of its errors at the quantile,
+            // as statsmodels' `QuantReg` reads it.
+            super::ModelKind::Quantile { .. } => true,
             _ => false,
+        }
+    }
+
+    /// A `quantile` fit's level, where its robust standard errors are on:
+    /// its sandwich then keeps the density of its errors at the quantile.
+    pub fn robust_se_quantile(&self) -> Option<f64> {
+        match &self.model {
+            super::ModelKind::Quantile { quantile, .. } if self.emit_robust_se => Some(*quantile),
+            _ => None,
         }
     }
 
@@ -574,7 +587,12 @@ impl Spec {
         let types = self.robust_se_types_parsed();
         let combos = self.combo_features();
         let m = self.m() as u64;
-        let slot_bytes = rheon_core::Sandwich::state_bytes(k, intercept, lags, types.as_deref());
+        let slot_bytes = rheon_core::Sandwich::state_bytes(k, intercept, lags, types.as_deref())
+            .saturating_add(if self.robust_se_quantile().is_some() {
+                rheon_core::Sandwich::quantile_density_bytes()
+            } else {
+                0
+            });
         let per_instance = slot_bytes
             .saturating_mul(m)
             .saturating_mul(combos.len() as u64);
@@ -646,10 +664,6 @@ impl Spec {
                     "its sandwich is the Huber norm's, clamp(e, ±c) over the bread of \
                      1{|e| <= c}, and a redescending norm's score and derivative are others"
                 }
-                ModelKind::Quantile { .. } => {
-                    "a quantile fit's covariance needs the density of its errors at the \
-                     quantile, which it does not estimate"
-                }
                 ModelKind::Glm { .. } => {
                     "a generalized linear fit weighs each row by its family's variance, not as \
                      least squares does"
@@ -695,8 +709,8 @@ impl Spec {
             if words.is_empty() {
                 types_ok = false;
                 no.refuse(format!(
-                    "spec {name:?}: robust_se_types must list at least one type from \"hc0\" \
-                     and \"hc2\", but it is empty. List the types to report, or leave out \
+                    "spec {name:?}: robust_se_types must list at least one type from \"hc0\", \
+                     \"hc2\" and \"cluster\", but it is empty. List the types to report, or leave out \
                      robust_se_types."
                 ));
             }
@@ -716,12 +730,26 @@ impl Spec {
                         &ROBUST_SE_TYPES,
                         w,
                     ));
-                } else if w == "hc2" && matches!(self.model, ModelKind::Huber { .. }) {
+                } else if w == "hc2"
+                    && matches!(
+                        self.model,
+                        ModelKind::Huber { .. } | ModelKind::Quantile { .. }
+                    )
+                {
                     types_ok = false;
                     no.refuse(format!(
                         "spec {name:?}: robust_se_types lists \"hc2\", which divides each \
-                         residual by the fit's own error inflation, and huber keeps none. List \
-                         \"hc0\", huber's M-estimator sandwich, or leave out robust_se_types."
+                         residual by the fit's own error inflation, and {} keeps none. List \
+                         \"hc0\", its M-estimator sandwich, or leave out robust_se_types.",
+                        self.model.kind_name()
+                    ));
+                } else if w == "cluster" && self.session.is_none() {
+                    types_ok = false;
+                    no.refuse(format!(
+                        "spec {name:?}: robust_se_types lists \"cluster\", whose clusters are \
+                         the sessions, one after another, but session is not set. Set session \
+                         to the column whose runs of one value are the clusters, or leave out \
+                         \"cluster\"."
                     ));
                 } else if !seen.insert(w.as_str()) {
                     types_ok = false;

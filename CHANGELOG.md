@@ -31,6 +31,21 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`glm` under the inverse and power links: one far target no longer owns
+  the fit after its refit** (review 584). The exact step's pull to the fit
+  before was a quadratic in `η`, the expansion of the rows' deviance at
+  the fit, and the Gamma's curvature `μ²` has no bound as `η` falls: one
+  target 1,000 times its mean at row 1,500 took the fit to the domain's
+  edge for good on 5 of 20 seeds (predictions 51 to 891 times the
+  targets). The rows' share of the pull is now `n = ρ/(q W(η))` rows at the
+  fit's mean under the family's deviance (the pooled mean `(w y + n μ₀)/(w
+  + n)` where no penalty holds), the penalty's share the quadratic; the
+  canonical grid records each stream's predictions against the batch fit's
+  (`_prediction_drift`). Moves: `glm.*` (inverse and power links).
+- **`gmm`'s components entered at a start's fit keep no Kish size**, as
+  moments given at a weight do elsewhere (review 584); `ewm_moments`' lagged
+  term's standard error is withheld as `no_lagged_pair`, as the term is.
+
 - **A target's Kish size holds at weights whose squares leave the
   doubles** (review 584): its `Σw²` is kept at a power of 4 of its own, as
   the Gram's is, so `ar`'s `select`, `vector_ar`'s reads and `ewridge`'s
@@ -791,9 +806,10 @@ model that only the new build has is listed as an addition and passes.
   - `rp.spec.bandit` fits disjoint per-arm exponentially weighted ridge models (`policy="linucb"` default, `"thompson"`, `"epsilon_greedy"`), emitting out-of-sample `arm`, `score`, `score_<arm>` (and `p_arm` under `"epsilon_greedy"`), with counter-based Philox4x64-10 draws keyed by spec name and step for chunk-invariant reproducibility across platforms. Supports decay (`half_life`/`lam`), frequency weights, `fit_intercept`, and `max_state_bytes` (default 256 KiB, ceiling 64 MiB). Verified against `mabwiser` and longhand definitions across 50 seeds.
   - `rp.spec.half_space_trees` implements Tan, Ting and Liu's Half-Space Trees with fixed tumbling reference/working windows (`n_trees=10`, `height=8`, `window_rows=250`, optional per-feature `limits`, Philox4x64-10 seeding), emitting normalized anomaly `score` in `[0, 1]` after the first tumbling window (`below_warm_rows` until warm). Matches `river.anomaly.HalfSpaceTrees` to the bit on shared trees.
   - `rp.spec.random_cut_forest` implements Guha et al.'s Robust Random Cut Forest (`n_trees=40`, `tree_size=256`, `shingle_size=1`, Philox4x64-10 seeding) with uniform cut dimension selection over bounding-box spans and incremental CoDisp scoring (`score >= 0`, `below_warm_rows` until `shingle_size` consecutive rows fill the buffer). Both anomaly models enforce `max_state_bytes` at spec validation (up to 64 MiB ceiling), ignore zero-weight rows (hard rule 9), and add schema-72 (unreleased) frozen fixtures (`bandit`, `half_space_trees`, `random_cut_forest`, and `bank_bandit_anomaly`).
-- **A second robust standard error, huber's M-estimator sandwich, linear equality constraints, and top-level `max_state_bytes`** (PLAN 512, 516; the user, 2026-11-27; review 584).
-  - `robust_se_types` lists the members to write, from `"hc0"` and `"hc2"`. `se_coef_hc0` is 2.0.0's column on every spec, the out-of-sample residual's meat (HC3's numbers in MacKinnon and White's taxonomy); `se_coef_hc2` divides each residual by the row's own `error_inflation`, unbiased for the noise under the fit as it is: at a half-life of 20 rows it read 0.97 to 1.01 of the coefficients' true variance where `hc0` read 1.07 to 1.09. The in-sample HC0 to HC2 divide by a leverage that holds only where a row's weight is its noise's inverse, and read 0.77 to 0.92 under decay, so `"hc1"` and `"hc3"` are not offered.
-  - `huber` (the Huber norm) takes `emit_robust_se`: its `se_coef_hc0` is the M-estimator's sandwich, the scores `clamp(e, ±c)` over the bread of `1{|e| <= c}` at the cut each row was scored at, held to statsmodels `RLM`'s. `quantile`'s Hall-Sheather errors and cluster-robust errors are not built.
+- **A second robust standard error, the M-estimators' sandwiches, cluster-robust errors, linear equality constraints, and top-level `max_state_bytes`** (PLAN 512, 516; the user, 2026-11-27; review 584).
+  - `robust_se_types` lists the members to write, from `"hc0"`, `"hc2"` and `"cluster"`. `se_coef_hc0` is 2.0.0's column on every spec, the out-of-sample residual's meat (HC3's numbers in MacKinnon and White's taxonomy); `se_coef_hc2` divides each residual by the row's own `error_inflation`, unbiased for the noise under the fit as it is: at a half-life of 20 rows it read 0.97 to 1.01 of the coefficients' true variance where `hc0` read 1.07 to 1.09. The in-sample HC0 to HC2 divide by a leverage that holds only where a row's weight is its noise's inverse, and read 0.77 to 0.92 under decay, so `"hc1"` and `"hc3"` are not offered.
+  - `huber` (the Huber norm) takes `emit_robust_se`: its `se_coef_hc0` is the M-estimator's sandwich, the scores `clamp(e, ±c)` over the bread of `1{|e| <= c}` at the cut each row was scored at, held to statsmodels `RLM`'s. `quantile` takes it too: the scores `tau - 1{e <= 0}` over the Gram, over the errors' density at the quantile squared, a recursive Epanechnikov kernel estimate at Hall and Sheather's bandwidth (its quartiles from two sketches of `|e|`, about 10 KB a slot), within 10% of statsmodels `QuantReg`'s `vcov="robust"`.
+  - `"cluster"` writes `se_coef_cluster`, the cluster-robust sandwich with each session a cluster (it needs `session`; a value that returns after another is a new cluster), `(k+1)^2 + k + 1` numbers a slot whatever the number of sessions, no small-sample factor: statsmodels `OLS`'s `cov_type="cluster"` with `use_correction=False` on sorted clusters, within 5%.
   - `constraints` on `rp.spec.ewridge`, `rp.spec.rls`, and `rheon.gram.solve` imposes exact linear equality constraints `C beta = d` via closed-form KKT / null-space projection on the Gram system (zero extra state bytes for the solver beyond the constraint matrix, compatible with decay, windows, and uncertainty outputs), verified against `statsmodels` `RecursiveLS(constraints=)` and `GLM.fit_constrained`.
   - `max_state_bytes` is promoted to top-level `Spec` / `CommonKwargs` so every model and diagnostic buffer shares one uniform per-group byte-cap parameter (schema 72, unreleased; new frozen fixtures `bank_robust_se_types` and `bank_constrained`).
 - **Streaming and evaluation interval/loss scores, plus asymmetric, multi-level and p-value conformal variants** (PLAN 513, 515; the user, 2026-11-27).

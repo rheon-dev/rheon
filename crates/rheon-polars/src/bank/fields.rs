@@ -138,6 +138,8 @@ pub(super) enum Source {
     SeCoefHc0(usize),
     SeCoefHc2(usize),
     SeCoefHac(usize),
+    /// `se_coef_cluster`, per instance, laid out like `Coef`.
+    SeCoefCluster(usize),
     /// `dfbetas`, per instance, laid out like `Coef` on every scored row.
     Dfbetas(usize),
     /// `scored_clock` and `learned_clock`, one pair per spec, in the clock
@@ -250,6 +252,7 @@ impl FieldMeta {
             | Source::SeCoefHc0(_)
             | Source::SeCoefHc2(_)
             | Source::SeCoefHac(_)
+            | Source::SeCoefCluster(_)
             | Source::Dfbetas(_)
             | Source::SmoothedCoef(_)
             | Source::SmoothedSe(_)
@@ -913,6 +916,9 @@ pub fn output_index(spec: &Spec) -> Vec<FieldMeta> {
                                 }
                                 rheon_core::RobustSeType::Hc2 => {
                                     ("se_coef_hc2", Source::SeCoefHc2(mi))
+                                }
+                                rheon_core::RobustSeType::Cluster => {
+                                    ("se_coef_cluster", Source::SeCoefCluster(mi))
                                 }
                             };
                             fields.push(like(

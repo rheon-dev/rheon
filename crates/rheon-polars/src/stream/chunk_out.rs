@@ -91,6 +91,7 @@ pub struct ChunkOut {
     /// and West's, laid out like `se_coef`.
     pub se_coef_hc0: Vec<Vec<Option<Vec<f64>>>>,
     pub se_coef_hc2: Vec<Vec<Option<Vec<f64>>>>,
+    pub se_coef_cluster: Vec<Vec<Option<Vec<f64>>>>,
     pub se_coef_hac: Vec<Vec<Option<Vec<f64>>>>,
     /// Per-coefficient DFBETAS under `emit_dfbetas`, laid out like `coef`,
     /// written on every scored row (empty when `emit_dfbetas` is false).
@@ -247,6 +248,7 @@ impl ChunkOut {
             se_coef: Vec::new(),
             se_coef_hc0: Vec::new(),
             se_coef_hc2: Vec::new(),
+            se_coef_cluster: Vec::new(),
             se_coef_hac: Vec::new(),
             dfbetas: Vec::new(),
             scored_clock: Vec::new(),
@@ -417,6 +419,15 @@ impl ChunkOut {
         } else {
             lists(&mut self.se_coef_hc2, 0, n_rows);
         }
+        lists(
+            &mut self.se_coef_cluster,
+            if spec.emits_robust_se_type(rheon_core::RobustSeType::Cluster) {
+                n_models
+            } else {
+                0
+            },
+            n_rows,
+        );
         lists(&mut self.se_coef_hac, n_models, n_rows);
         let dfb = if spec.emit_dfbetas && spec.has_row_error_inflation() {
             n_models
@@ -598,6 +609,7 @@ impl ChunkOut {
             &self.se_coef,
             &self.se_coef_hc0,
             &self.se_coef_hc2,
+            &self.se_coef_cluster,
             &self.se_coef_hac,
             &self.dfbetas,
             &self.smoothed_coef,
