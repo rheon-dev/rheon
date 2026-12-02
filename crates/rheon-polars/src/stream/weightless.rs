@@ -6,10 +6,12 @@
 use super::*;
 
 /// Whether a row weighs 0, and if so which state it is scored by: the state
-/// as it stands, a fresh stream's (a session change that starts one), or a
-/// copy blended toward the long run (`session_shrink`) -- the three classes
-/// `predict` scores a row by ([`Stream::predict_chunk`]). The models are
-/// never touched: a fresh or blended state is a copy for the one row.
+/// as it stands, a fresh stream's (a session change that starts one), a
+/// copy blended toward the long run (`session_shrink`) with its lags
+/// cleared, or a copy with its lags cleared (a gap past `gap_cap`) -- the
+/// four classes `predict` scores a row by ([`Stream::predict_chunk`], read
+/// by [`Weightless::of`] for both). The models are never touched: a fresh,
+/// blended or unlagged state is a copy for the one row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Weightless {
     /// A row of positive weight, or one only replayed or scored.
@@ -17,6 +19,24 @@ pub(super) enum Weightless {
     AsIs,
     Fresh,
     Blended,
+    Unlagged,
+}
+
+impl Weightless {
+    /// The class a row only scored falls in, from its step read on a copy
+    /// of the clock: one rule for `predict` and for a row of weight 0
+    /// (review 584, P4a-1), so the two cannot drift apart.
+    pub(super) fn of(spec: &Spec, adv: &rheon_core::ClockAdvance) -> Self {
+        if adv.reset || (adv.session_changed && spec.closes_on_session()) {
+            Weightless::Fresh
+        } else if adv.session_changed {
+            Weightless::Blended
+        } else if adv.capped {
+            Weightless::Unlagged
+        } else {
+            Weightless::AsIs
+        }
+    }
 }
 
 impl Stream {
@@ -49,13 +69,7 @@ impl Stream {
     ) -> RowPlan {
         let adv = clock_state.clone().advance_scoring(cfg, c, session);
         let d_fresh = fresh.map_or(0.0, |f| f.clone().advance_scoring(cfg, c, session).d_clock);
-        let zero = if adv.reset || (adv.session_changed && spec.closes_on_session()) {
-            Weightless::Fresh
-        } else if adv.session_changed {
-            Weightless::Blended
-        } else {
-            Weightless::AsIs
-        };
+        let zero = Weightless::of(spec, &adv);
         // Its own stamp, for a model whose read decides a window's edge.
         let stamp = spec
             .reads_at_stamp()

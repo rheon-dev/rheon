@@ -3308,14 +3308,11 @@ impl Stream {
             // stream's first row, as `fit_predict` restarts the stream at the
             // change; it was scored by the closed session's fit (review
             // 2026-09-12, C19).
-            let class = if adv.reset || (adv.session_changed && spec.closes_on_session()) {
-                fresh
-            } else if adv.session_changed {
-                blended
-            } else if adv.capped {
-                unlagged
-            } else {
-                as_is
+            let class = match Weightless::of(spec, &adv) {
+                Weightless::Fresh => fresh,
+                Weightless::Blended => blended,
+                Weightless::Unlagged => unlagged,
+                Weightless::AsIs | Weightless::No => as_is,
             };
             // Scored against the state as it stands, so the learned clock is
             // the fit's last learned row (task 152); a row a fresh stream
@@ -4351,9 +4348,15 @@ fn run_instance(
         // keeps none pays a null check and not a model's drop.
         let kept_model = match plan.zero {
             Weightless::Fresh => Some(Box::new(Kept::Fresh(Box::new(inst.swap_fresh())))),
-            Weightless::Blended => {
+            // As `predict`'s classes: a session change blends toward the
+            // long run and clears the lags it breaks, a gap past `gap_cap`
+            // clears them (review 584, P4a-1).
+            Weightless::Blended | Weightless::Unlagged => {
                 let mut copy = inst.model.get().clone();
-                copy.blend_toward_long_run();
+                if plan.zero == Weightless::Blended {
+                    copy.blend_toward_long_run();
+                }
+                copy.clear_lags();
                 Some(Box::new(Kept::Model(std::mem::replace(
                     inst.model.get_mut(),
                     copy,
