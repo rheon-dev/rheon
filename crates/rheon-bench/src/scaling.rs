@@ -578,10 +578,12 @@ impl ScaleRun {
         self.blocks - self.next
     }
 
-    /// The bytes of the saved state: msgpack, as a state file holds it.
+    /// The bytes of the saved state: named msgpack, as a state file holds
+    /// it (a state is read by its fields' names; the positional form is not
+    /// supported).
     pub fn state_bytes(&self) -> usize {
         match &self.work {
-            Work::Model { model, .. } => rmp_serde::to_vec(model.as_ref())
+            Work::Model { model, .. } => rmp_serde::to_vec_named(model.as_ref())
                 .expect("a model's state serializes")
                 .len(),
             Work::Bank { bank, .. } | Work::Runner { bank, .. } => {

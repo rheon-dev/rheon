@@ -482,7 +482,7 @@ fn a_model_read_without_restore_steps_as_its_original() {
         for (x, y) in &rows[..100] {
             m.step(x, &[Some(*y)], 1.0, 1.0);
         }
-        let bytes = rmp_serde::to_vec(&m).unwrap();
+        let bytes = rmp_serde::to_vec_named(&m).unwrap();
         let mut back: Sgd = rmp_serde::from_slice(&bytes).unwrap();
         assert!(back.dbuf.is_empty(), "the scratch is not written");
         for (i, (x, y)) in rows[100..].iter().enumerate() {

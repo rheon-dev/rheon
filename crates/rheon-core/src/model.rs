@@ -60,6 +60,15 @@ pub enum CoefVariance {
 
 /// Versioned, serializable model state. The bank wraps this with its own header
 /// (spec, package version) before writing msgpack (docs/PLAN.md §5).
+///
+/// **A state is serialized by name**: named msgpack
+/// (`rmp_serde::to_vec_named`), as every file the library writes is, or JSON.
+/// The positional form (`rmp_serde::to_vec`, a struct as a bare array) is not
+/// supported: a field that is skipped while empty -- the way a state keeps
+/// an optional part it seldom holds out of every file -- takes its place in
+/// the array with it, so a later field that is written slides into the
+/// skipped one's slot, and no reader can tell which. A state read by name
+/// has no such ambiguity, and a field may be added, or skipped, anywhere.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub schema_version: u32,

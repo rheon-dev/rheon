@@ -150,7 +150,7 @@ fn a_save_and_load_mid_buffer_goes_on_to_the_bit() {
     let mut m = Sgd::new(c).unwrap();
     let mut parts = run(&mut m, &data[..30]);
     assert!(m.refit.iter().all(RefitBuf::open));
-    let bytes = rmp_serde::to_vec(&m.state()).unwrap();
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
     let mut back = Sgd::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
     parts.extend(run(&mut back, &data[30..]));
     assert_eq!(bits(&whole), bits(&parts));
@@ -236,7 +236,7 @@ fn a_state_whose_buffers_do_not_fit_does_not_load() {
     let mut m = Sgd::new(cfg(60, false, LearningRate::Constant, Decay::Lam(1.0))).unwrap();
     run(&mut m, &data);
     let loads = |m: &Sgd| {
-        let bytes = rmp_serde::to_vec(&m.state()).unwrap();
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
         rmp_serde::from_slice::<State>(&bytes).is_ok()
     };
     assert!(loads(&m));
@@ -531,7 +531,7 @@ fn a_gap_past_the_decays_underflow_with_a_refit_open() {
             .map(|(i, r)| step(&mut m, i, r))
             .collect();
         assert!(m.refit.iter().all(RefitBuf::open), "cut {cut}");
-        let bytes = rmp_serde::to_vec(&m.state()).unwrap();
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
         let mut back = Sgd::restore(&rmp_serde::from_slice(&bytes).unwrap())
             .unwrap_or_else(|e| panic!("cut {cut}: {e}"));
         parts.extend(

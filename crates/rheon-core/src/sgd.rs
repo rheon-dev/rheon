@@ -1172,13 +1172,16 @@ pub struct Sgd {
     /// rule 5): the gate on an unstable rate, `Σw²/Σw` of the warm-up's
     /// rows, a switch at 22 rows of Kish's count, the level's `w/W > lr`,
     /// and a ridge of `1e-6` in the caller's units without `standardize`.
-    /// Written in the gate's place ([`GainWire`]).
+    /// Written as its own field ([`RULES`]): a state of this build's rules
+    /// writes `rules`, one saved before them writes the gate's sums as
+    /// `gain` and no `rules`.
     #[serde(skip)]
     legacy: bool,
 }
 
-/// The rules a state of this build is fitted under, written last
-/// ([`Sgd::legacy`]).
+/// The rules a state of this build is fitted under, written as the state's
+/// `rules` field ([`Sgd::legacy`]). A state with no `rules` field was saved
+/// before them, and carries the gate's sums as `gain`.
 const RULES: u8 = 1;
 
 impl Serialize for Sgd {
@@ -1206,12 +1209,13 @@ impl Serialize for Sgd {
         st.serialize_field("mad", &self.mad)?;
         st.serialize_field("spread", &self.spread)?;
         st.serialize_field("refit", &self.refit)?;
-        // In the gate's place, a state saved before the cap keeps its sums,
-        // and a state of this build's rules says so ([`Sgd::legacy`]).
+        // A state saved before the cap keeps the gate's sums; a state of
+        // this build's rules says which rules, in a field of its own
+        // ([`Sgd::legacy`]).
         if self.legacy {
             st.serialize_field("gain", &self.gain)?;
         } else {
-            st.serialize_field("gain", &RULES)?;
+            st.serialize_field("rules", &RULES)?;
         }
         st.serialize_field("level", &self.level)?;
         if has_place {
@@ -1251,8 +1255,11 @@ struct SgdV3 {
     spread: TargetSpread,
     #[serde(default)]
     refit: Vec<RefitBuf>,
+    /// The gate's sums, in a state saved before the step's cap (none under
+    /// a configuration that keeps none, and in a state from before schema
+    /// 64); absent in a state of this build's rules.
     #[serde(default)]
-    gain: GainWire,
+    gain: Vec<StepGain>,
     #[serde(default)]
     level: Vec<Level>,
     #[serde(default)]
@@ -1263,24 +1270,11 @@ struct SgdV3 {
     warned: bool,
     #[serde(default)]
     extras: Option<Box<variants::SgdExtras>>,
-}
-
-/// The gate's place in the layout ([`Sgd::legacy`]): the gate's sums in a
-/// state saved before the step's cap (none, under a configuration that
-/// keeps none, and in a state from before schema 64), and the rules a state
-/// of this build is fitted under ([`RULES`]) in one saved since. One field,
-/// so no encoding slides the fields after it, and a byte.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum GainWire {
-    Rules(u8),
-    Sums(Vec<StepGain>),
-}
-
-impl Default for GainWire {
-    fn default() -> Self {
-        Self::Sums(Vec::new())
-    }
+    /// The rules the state is fitted under ([`RULES`]); absent in a state
+    /// saved before them. Last here, where a reader goes by position, so a
+    /// 2.0.0 state its caller wrote positionally reads as it always did.
+    #[serde(default)]
+    rules: Option<u8>,
 }
 
 impl TryFrom<SgdV3> for Sgd {
@@ -1290,10 +1284,18 @@ impl TryFrom<SgdV3> for Sgd {
         let (cfg, scaler, beta, g2, w_sum) = (v.cfg, v.scaler, v.beta, v.g2, v.w_sum);
         let (sig2, wsig, mad, spread) = (v.sig2, v.wsig, v.mad, v.spread);
         let (w_target, warmup, refit, gain) = (v.w_target, v.warmup, v.refit, v.gain);
-        let (legacy, gain) = match gain {
-            GainWire::Sums(g) => (true, g),
-            GainWire::Rules(RULES) => (false, Vec::new()),
-            GainWire::Rules(r) => {
+        let (legacy, gain) = match v.rules {
+            None => (true, gain),
+            Some(RULES) if gain.is_empty() => (false, gain),
+            Some(RULES) => {
+                return Err(
+                    "sgd: its saved state carries both the rules it was fitted under and the \
+                     gate's sums of a state saved before them. Load an undamaged copy of the \
+                     state file, or rebuild it from its input."
+                        .into(),
+                );
+            }
+            Some(r) => {
                 return Err(format!(
                     "sgd: its saved state says it was fitted under rules {r}, which this build \
                      does not know. Load it with the build that wrote it, or rebuild it from its \

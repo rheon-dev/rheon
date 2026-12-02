@@ -210,35 +210,6 @@ fn a_heavy_prior_on_data_at_its_mean_reads_a_number() {
     }
 }
 
-/// BOCPD-4: the compact (positional) msgpack encoding does not round-trip
-/// a state whose skipped field is not its last: no failures, and then a
-/// warm-up's place. Every file the library writes is named msgpack, which
-/// does, so this is the user's call (writing every field always changes the
-/// bytes of every saved state).
-#[test]
-#[should_panic(expected = "compact")]
-fn a_compact_state_with_a_skipped_middle_field_round_trips() {
-    let mut m = Bocpd::new(BocpdCfg {
-        prior_scale: None,
-        warm_clock: Some(5.0),
-        ..cfg(1)
-    })
-    .unwrap();
-    m.stamp_next(crate::Stamp::from(0.0));
-    m.step(&[0.5], &[], 1.0, 1.0);
-    assert!(m.solve_failures == 0 && m.place.is_some());
-    let bytes = rmp_serde::to_vec_named(&m).unwrap();
-    let compact = rmp_serde::from_slice::<Bocpd>(&rmp_serde::to_vec(&m).unwrap());
-    let back = compact
-        .as_ref()
-        .map(|c| rmp_serde::to_vec_named(c).unwrap());
-    assert!(
-        back.as_ref().is_ok_and(|b| *b == bytes),
-        "the compact encoding read back {:?}",
-        compact.err()
-    );
-}
-
 /// BOCPD-2's floor, both sides: from a least value of `2⁻¹²⁷` up a block's
 /// partial products are not read, and below it they are; where each of
 /// them is a normal number the two reads are the same, to the bit.
