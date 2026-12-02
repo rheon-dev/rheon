@@ -1827,7 +1827,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 341] = [
+    const FORMS: [(&str, &[&str]); 343] = [
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2121,6 +2121,10 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("glm_adaptive", &["model", "Glm", "refit", "0", "tried"]),
         ("glm_adaptive", &["model", "Glm", "refit", "0", "kept"]),
         ("glm_adaptive", &["model", "Glm", "x_square"]),
+        // The second-order term's decayed squared weights, under a Poisson
+        // and a binomial fit after their refits (review 584).
+        ("glm_poisson", &["model", "Glm", "w_target_d2"]),
+        ("glm_binomial", &["model", "Glm", "w_target_d2"]),
         // A `hawkes` window in both of its blocks (task 498): the older's
         // forward sums, the newer's sum `B`.
         ("hawkes", &["model", "Hawkes", "q"]),

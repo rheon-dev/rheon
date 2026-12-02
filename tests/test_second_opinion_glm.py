@@ -174,7 +174,10 @@ def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
     its ``W = family.weights(mu)`` and
     ``z = eta + (y - mu) link.deriv(mu)`` from statsmodels' family objects,
     from the level once the rows identify it (``level_identified``,
-    ``level_start``).
+    ``level_start``). Under the Poisson and the binomial the row is
+    statsmodels' step at the target ``y − ½ μ''(η) v``, ``v`` the fit's
+    variance at the row (``row_variance``, ``mu_second``): the second-order
+    term.
     Under the log link the longhand takes the target guard too, its root
     from scipy's ``brentq`` (``longhand`` below). The longhand and the bank
     share no line of arithmetic; they agree to rounding along the whole
@@ -210,8 +213,11 @@ def test_the_recursion_is_the_familys_irls_step_row_by_row(family):
             eta = float(np.clip(x @ b, -30.0, 30.0))
             mu = np.atleast_1d(fam.link.inverse(eta))
             W = float(fam.weights(mu)[0])
-            dz = float((y[i] - mu[0]) * fam.link.deriv(mu)[0])
-            G += W * np.outer(x, x)
+            m2 = mu_second(fam, float(mu[0]))
+            assert m2 is not None
+            yi = y[i] - 0.5 * m2 * row_variance(G + P_row, P_row, x)
+            dz = float((yi - mu[0]) * fam.link.deriv(mu)[0])
+            G = G + W * np.outer(x, x)
             b = b + np.linalg.solve(G + P_row, W * dz * x)
             path.append(b.copy())
     else:
@@ -653,6 +659,36 @@ def buffer_penalty(X: np.ndarray, ridge: float, w: np.ndarray | None = None) -> 
     return np.concatenate([[0.0], np.where(msq > 0, ridge * msq, ridge)])
 
 
+#: The second-order term's bound on the fit's variance at a row, a standard
+#: error of ``eta`` of 1/4 (the Rust module docs, *The second-order term*).
+V_BOUND = 1.0 / 16.0
+
+
+def row_variance(before: np.ndarray, P: np.ndarray, x: np.ndarray) -> float:
+    """The fit's variance at the row with no decay, ``x'A G A x``, ``A = (G
+    + P)⁻¹`` before the row (``before`` = ``G + P``), as ``q − Σ P a²``, ``a =
+    A x`` by ``np.linalg.solve``, at most ``V_BOUND``; the bound where the
+    system before the row is singular (the first learned row, ``q``
+    infinite)."""
+    try:
+        a = np.linalg.solve(before, x)
+    except np.linalg.LinAlgError:
+        return V_BOUND
+    v = float(x @ a) - float(np.diag(P) @ (a * a))
+    return min(max(v, 0.0), V_BOUND) if np.isfinite(v) else V_BOUND
+
+
+def mu_second(fam: sm.families.Family, mu: float) -> float | None:
+    """``μ''(η)``, the mean's second derivative in ``η``, under the two
+    families the second-order term takes: ``μ`` for the Poisson's log link,
+    ``μ (1 − μ)(1 − 2μ)`` for the binomial's logit; ``None`` otherwise."""
+    if isinstance(fam, sm.families.Poisson):
+        return mu
+    if isinstance(fam, sm.families.Binomial):
+        return mu * (1.0 - mu) * (1.0 - 2.0 * mu)
+    return None
+
+
 def score(fam: sm.families.Family, u: float, y: float) -> float:
     """The row's score at ``η = u`` from statsmodels' family objects, ``W
     (z − η) = W (y − μ) g'(μ)``: ``−f'(u)``, ``f`` the half unit deviance."""
@@ -672,7 +708,9 @@ def longhand(
     """The recursion with no cap, row by row: ``G += W x x'``, ``b += (G +
     P)⁻¹ W (z − η) x``, ``P`` the penalty ([`Penalty`]), ``W`` and ``z``
     from statsmodels' family objects, from every coefficient 0 or from
-    ``start`` (``b``, ``G``). With ``guard``, the exact step: at a variance
+    ``start`` (``b``, ``G``). Under the Poisson each row is scored at the
+    target ``y − ½ μ v`` (``row_variance``; the second-order term), the
+    exact step's root included. With ``guard``, the exact step: at a variance
     power of at most 2 every upward row, above it a step whose ``η`` would
     pass ``ln y``, is scaled to land on the root of ``h(u) = u − η − q
     score(u)`` in ``[η, ln y]`` by scipy's ``brentq``, ``q = x'(G + P)⁻¹x``
@@ -708,15 +746,17 @@ def longhand(
         eta = float(np.clip(x @ b, -30.0, 30.0))
         mu = np.atleast_1d(fam.link.inverse(eta))
         W = float(fam.weights(mu)[0])
-        dz = float((y[i] - mu[0]) * fam.link.deriv(mu)[0])
         before = G + P_row
+        m2 = mu_second(fam, float(mu[0]))
+        yi = float(y[i]) if m2 is None else y[i] - 0.5 * m2 * row_variance(before, P_row, x)
+        dz = float((yi - mu[0]) * fam.link.deriv(mu)[0])
         G = G + W * np.outer(x, x)
         kappa = max(kappa, float(np.linalg.cond(G + P_row)))
         d = np.linalg.solve(G + P_row, W * dz * x)
         delta = float(x @ d)
-        past = y[i] > 0 and delta > 0 and eta + delta > np.log(y[i])
+        past = yi > 0 and delta > 0 and eta + delta > np.log(yi)
         above += int(past)
-        upward = y[i] > mu[0] and delta > 0
+        upward = yi > mu[0] and delta > 0
         if guard and (past or (every_upward and upward)):
             # `q` before the row; where no row has given the intercept any
             # curvature it is infinite (the system before the row is
@@ -727,14 +767,14 @@ def longhand(
                 q = np.inf
             if np.isfinite(q) and q > 0:
                 u = brentq(
-                    lambda t, eta=eta, q=q, yi=y[i]: t - eta - q * score(fam, t, yi),
+                    lambda t, eta=eta, q=q, yi=yi: t - eta - q * score(fam, t, yi),
                     eta,
-                    float(np.log(y[i])),
+                    float(np.log(yi)),
                     xtol=XTOL,
                     rtol=RTOL,
                 )
             else:
-                u = float(np.log(y[i]))
+                u = float(np.log(yi))
             slack += (XTOL + RTOL * abs(u)) * float(np.abs(d).max()) / delta
             d = d * ((u - eta) / delta)
             fired += 1

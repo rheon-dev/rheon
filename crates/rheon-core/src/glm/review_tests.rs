@@ -194,7 +194,8 @@ fn glm_1_the_trapezoid_rule_holds_on_non_quadratic_deviances() {
 /// pulls toward 0 as the objective at `P_t` does. The identity, row by row, to 1e-10 of
 /// its terms' size; the documented one misses by far more. It is the
 /// Fisher recursion's, so the target guard is off (a row it scales leaves
-/// the sums as a capped row does; `guard_tests.rs` holds it).
+/// the sums as a capped row does; `guard_tests.rs` holds it), and so is
+/// the second-order term (`second_order_tests.rs` holds it).
 #[test]
 fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
     let lam: f64 = 0.9;
@@ -207,6 +208,7 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
     let k = 3;
     let mut m = Glm::new(c).unwrap().unlevelled();
     m.work.unguarded = true;
+    m.work.first_order = true;
     let full = |g: &[f64], pen: &[f64]| -> Vec<f64> {
         let mut a = vec![0.0; k * k];
         for i in 0..k {

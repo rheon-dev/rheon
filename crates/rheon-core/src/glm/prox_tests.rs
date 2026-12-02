@@ -359,7 +359,8 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
                         w: 1.0,
                         p: variance_power(&fam),
                     });
-                    e.learn(0, wk.w, wk.score, target);
+                    let second = e.second_order(0, &wk, 1.0, lam);
+                    e.learn(0, wk.w, wk.score, target, second);
                 }
                 let what = format!("{family:?} {link:?} refit {refit} {give_up} cap {cap} row {i}");
                 assert_eq!(got.to_bits(), want.to_bits(), "{what}");
@@ -651,7 +652,7 @@ fn fisher_path(c: &GlmCfg, rows: &[(Vec<f64>, f64)], start: &[f64]) -> Vec<f64> 
         m.w_sum = c.decay.factor(1.0) * m.w_sum + 1.0;
         m.work.x[1..].copy_from_slice(x);
         if let Some(wk) = fam.working(eta, *y) {
-            m.learn(0, wk.w, wk.score, None);
+            m.learn(0, wk.w, wk.score, None, None);
         }
     }
     m.beta[0].clone()

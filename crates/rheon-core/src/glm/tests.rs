@@ -167,7 +167,8 @@ fn max_gap(a: &[f64], b: &[f64]) -> f64 {
 /// the size that small penalty allowed.
 /// This is the Fisher recursion's algebra, so the target guard is off
 /// here: a row it scales is scaled as a capped row is (`guard_tests.rs`
-/// holds it).
+/// holds it); and so is the Poisson's second-order term
+/// (`second_order_tests.rs`).
 #[test]
 fn the_increment_form_is_the_sums_form() {
     for family in [GlmFamily::Poisson, GlmFamily::Gamma] {
@@ -178,6 +179,7 @@ fn the_increment_form_is_the_sums_form() {
         };
         let mut m = Glm::new(c.clone()).unwrap().unlevelled();
         m.work.unguarded = true;
+        m.work.first_order = true;
         let fam = c.family();
         let k = 4;
         let mut g = vec![0.0; k * k];

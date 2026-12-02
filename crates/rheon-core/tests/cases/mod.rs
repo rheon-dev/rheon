@@ -2635,6 +2635,37 @@ pub fn all() -> Vec<Case> {
             Targets::GammaDraw(2),
             20
         ),
+        // Poisson and binomial fits under decay, saved after each target's
+        // refit ran: the rows after it take the second-order term, which
+        // reads the decayed squared weights `w_target_d2` (review 584).
+        case!(
+            "glm_poisson",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Poisson,
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Positive(2),
+            40
+        ),
+        case!(
+            "glm_binomial",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Binomial,
+                link: GlmLink::Logit,
+                n_targets: 1,
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Binary,
+            40
+        ),
         // No refit: a Tweedie fit at p = 1.5 held to the step cap, its
         // levels still waiting for rows that identify them.
         case!(

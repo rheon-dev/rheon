@@ -164,6 +164,8 @@ fn aug(x: &[f64]) -> Vec<f64> {
 /// y]`, found by bisection, with `q = x̃'(λG + R I)⁻¹x̃` before the row from
 /// the oracle's LU rather than by Sherman-Morrison; its move is the Fisher
 /// step's direction, `(G_t + R I)⁻¹x̃` by the LU, scaled to that root.
+/// The Poisson's target is `y − ½ μ v`, its second-order term, `v` formed
+/// as `x̃'A G A x̃` by the LU and `ρ` from the model's sums.
 /// Under no decay and a half-life of 50 rows, weights 1 and 2.5. Bounds:
 /// `q` from the Cholesky and Sherman-Morrison against the LU's, a relative
 /// 1e-12 at these conditions, moves the root by less than that over the
@@ -213,8 +215,22 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                 let before = oracle::solve(&full(&g, 3, &held(&pen)), &h);
                 let eta = dot_aug(&before, &x, true);
                 let q = oracle::quad_form(&full(&g, 3, &pen), &xt);
-                let u = bisect(eta, w * q, y.ln(), p);
                 let wk = fam.working(eta, y).unwrap();
+                // The Poisson's row is scored at `y − ½ μ v`, `v` the fit's
+                // variance at the row, `x̃'A G A x̃` with `A = (λG + P)⁻¹`
+                // by the LU (the module docs, *The second-order term*).
+                let y_eff = if family == GlmFamily::Poisson {
+                    let a = oracle::solve(&full(&g, 3, &pen), &xt);
+                    let ga: Vec<f64> = (0..3)
+                        .map(|i| (0..3).map(|j| g[at(i.max(j), i.min(j))] * a[j]).sum())
+                        .collect();
+                    let rho = lam * m.w_target_d2[0] / m.w_target[0];
+                    let v = (rho * oracle::dot(a.iter().copied().zip(ga))).min(ADAPTIVE_H_CUT);
+                    y - 0.5 * wk.mu * v
+                } else {
+                    y
+                };
+                let u = bisect(eta, w * q, y_eff.ln(), p);
                 let mut gt = g.clone();
                 for i in 0..3 {
                     for j in 0..=i {
@@ -234,7 +250,7 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                 m.step(&x, &[Some(y)], 1.0, w);
                 assert_eq!(m.guarded_rows(), fired + 1, "{what}");
                 let got = dot_aug(&m.beta[0], &x, true);
-                assert!(u > eta && u <= y.ln(), "{what}");
+                assert!(u > eta && u <= y_eff.ln(), "{what}");
                 assert!(
                     (got - u).abs() <= 1e-9 * (1.0 + u.abs()),
                     "{what}: eta {got} against the root {u}"

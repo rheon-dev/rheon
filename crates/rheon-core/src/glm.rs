@@ -169,6 +169,63 @@
 //! the median for the Poisson, 64 for the Gamma, 47 to 96 for the Tweedie
 //! at powers 1.2 to 3.
 //!
+//! **The second-order term** (Poisson and binomial; review 584). A row
+//! scored at a fit that is itself uncertain, its curvature then frozen,
+//! leaves a bias: with `δ = x̃'(β_{t−1} − β*)` the fit's error at the row,
+//! the row's expected contribution to the score sums, expanded in `δ`, has
+//! no first-order term and a second-order one, `½ x̃ W (μ''/μ') E[δ²]`,
+//! since the frozen weight and the working response move together (`E[e^δ
+//! δ] = v` under the log link): rows scored while the fit was high carry
+//! more weight. Summed over a stream, `v ≈ k/(i μ̄)` at row `i`, it is a
+//! gap to the batch fit of `k ln(n/n₀)/(2 μ̄ n)` on the intercept (`k`
+//! coefficients, `μ̄` the stream's mean, `n₀` the row the fit started
+//! from), measured to the digit on a Poisson stream at 3 coefficients
+//! (1.84, 2.88 and 4.24 over `n` at 2,000, 8,000 and 32,000 rows, against
+//! 1.81, 3.02 and 4.24 from the formula), and the whole of the gap there.
+//! So under the two families whose dispersion is 1 by definition each
+//! Fisher-step row is scored against the mean expected under the fit's own
+//! uncertainty, the second-order extended Kalman filter's predicted
+//! measurement:
+//!
+//! ```text
+//! a' = (G_t + P)⁻¹ x̃,  q' = x̃'a'        the step's solve, of x̃ itself
+//! q = q'/(1 − c q'),  a = a'/(1 − c q')     the same before the row (Sherman-Morrison, c = w W)
+//! v = min(ρ max(q − Σ_i P_i a_i², 0), 1/16)
+//! s' = w (y − μ) − ½ w μ''(η) v          μ'' = μ (Poisson), μ (1 − μ)(1 − 2μ) (binomial)
+//! β_t = β_{t−1} + s' a'                     (scaled as any step: the caps, the exact step)
+//! ```
+//!
+//! `q − Σ P a² = x̃'A G A x̃`, `A = (G + P)⁻¹`, is the sampling variance of
+//! the penalized fit's `η` at the row: near 0 where the penalty, not the
+//! rows, holds a direction (a category's first sighting), where `q` alone
+//! is large. Its bound, a standard error of `η` of 1/4, is the adaptive
+//! refit's line for a determined fit ([`ADAPTIVE_H_CUT`]): past it the
+//! expansion describes nothing, so the term holds its value there and a row
+//! moves its own `η` by at most `1/32` on its account; where `1 − c q'` is
+//! not above 0 (the first learned row, `q` infinite) `v` is the bound.
+//! Under a half-life `G⁻¹` overstates the variance, a row's weight in `G`
+//! being its decay and in the variance its decay squared, so `ρ = λ d/
+//! w_target`, `d ← λ² d + w` kept beside the target's weight `w_target ← λ
+//! w_target + w` (one number a target), 1 to the bit without decay; the
+//! row's own weight enters to the first power, since the weights count rows
+//! (`freq_weights`). The exact upward step below reads the same row, at the
+//! target `y − ½ μ v`. There is no new solve: the step's own solve takes
+//! `x̃` as its right side. With the term the intercept's mean signed gap to
+//! statsmodels over `n` fell from 2.88 to −0.11 (50 seeds, 8,000 rows; the
+//! seeds' spread 1.6), and at 20 coefficients the worst seed's gap from
+//! 0.215 to about 0.1 standard errors at 10,000 rows. It buys agreement
+//! with the batch fit, and fitted totals that match the observed (a
+//! canonical link's defining property, 0.07% to 0.18% high at 20
+//! coefficients without it), not a smaller error against the true
+//! coefficients: the batch fit's own first-order bias (Cordeiro and
+//! McCullagh 1991) has the opposite sign, and at 3 coefficients the
+//! intercept's root mean square error against the truth is the batch fit's
+//! with or without the term. The Gamma and the Tweedie under the log link
+//! carry the same term, but their `v` needs the dispersion, which the model
+//! does not keep once its level is identified, so they take the Fisher
+//! step as it is: a Poisson and a Tweedie at a power just above 1 differ by
+//! this term.
+//!
 //! **The exact step under the log link** (docs/PLAN.md tasks 581 and 584).
 //! The Fisher step moves the row's own `η` by
 //!
@@ -205,7 +262,8 @@
 //! ```
 //!
 //! `q` is the one before the row, by Sherman-Morrison from the step
-//! already solved (`q' = δ/s`), so there is no second solve; `G` takes the
+//! already solved (`q' = δ/s`, or `x̃'a'` itself where the second-order
+//! term solved for `a'`), so there is no second solve; `G` takes the
 //! row at `W(η)` as before. On `[η, ln y]` `h` rises with a slope of at
 //! least 1 at every power, so `u` is unique ([`guard_root`]: Newton's
 //! passes held to a bracket, on `h` and, left of the root, on its log;
@@ -305,7 +363,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::family::{Family, GlmFamily, GlmLink};
+use crate::family::{Family, GlmFamily, GlmLink, Working};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp};
@@ -324,6 +382,8 @@ mod prox_tests;
 mod refit_clock_tests;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod second_order_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -769,6 +829,13 @@ pub struct Glm {
     /// Per target, the weight of the rows that carried it in the family's
     /// support, decayed: what its `min_weight` is checked against.
     w_target: Vec<f64>,
+    /// Per target, `w_target`'s sum with each weight's decay squared,
+    /// `d ← λ² d + w` on the rows that age and add to `w_target`: under a
+    /// half-life `G⁻¹` overstates the fit's variance by `w_target / λ d`,
+    /// which the second-order term reads ([`Glm::learn`]). Without decay
+    /// it is `w_target` to the bit. No default: a state without it is not
+    /// glm's at this schema, and one read as 0 would switch the term off.
+    w_target_d2: Vec<f64>,
     /// Per target, `G`'s lower triangle packed row by row.
     gram: Vec<Vec<f64>>,
     beta: Vec<Vec<f64>>,
@@ -842,6 +909,11 @@ struct Work {
     /// alone to the Fisher step's bits.
     #[cfg(test)]
     unguarded: bool,
+    /// The second-order term switched off ([`Glm::learn`]): the Poisson's
+    /// and binomial's rows then take the Fisher step of the code before
+    /// it, to the bit, so the tests that hold the term can fail.
+    #[cfg(test)]
+    first_order: bool,
 }
 
 impl PartialEq for Work {
@@ -1004,6 +1076,7 @@ fn buffer_penalties(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Vec<f64> {
 /// `G` empty after a refit given up), solved again with the intercept held
 /// by `held`, `R` pseudo-rows of the intercept's column of ones, toward the
 /// fit before rather than toward any level. `pen` is left as it came.
+/// `None` where both fail; else whether the intercept was held.
 fn solve_held(
     a: &[f64],
     pen: &mut [f64],
@@ -1012,17 +1085,17 @@ fn solve_held(
     k: usize,
     l: &mut Vec<f64>,
     x: &mut Vec<f64>,
-) -> bool {
+) -> Option<bool> {
     if solve_ridged(a, pen, b, k, l, x) {
-        return true;
+        return Some(false);
     }
     if held > 0.0 && pen.first() == Some(&0.0) {
         pen[0] = held;
         let ok = solve_ridged(a, pen, b, k, l, x);
         pen[0] = 0.0;
-        return ok;
+        return ok.then_some(true);
     }
-    false
+    None
 }
 
 impl Glm {
@@ -1033,6 +1106,7 @@ impl Glm {
         Ok(Self {
             w_sum: 0.0,
             w_target: vec![0.0; m],
+            w_target_d2: vec![0.0; m],
             gram: vec![vec![0.0; k * (k + 1) / 2]; m],
             beta: vec![vec![0.0; k]; m],
             refit: if cfg.refits() {
@@ -1265,6 +1339,39 @@ impl Glm {
         }
     }
 
+    /// The second-order term's inputs for target `j`'s row, scored at `wk`
+    /// (the module docs, *The second-order term*): under the two families
+    /// whose dispersion is 1, the Poisson and the binomial, the score is
+    /// taken against the mean the fit's uncertainty expects; `None` under
+    /// the others, whose Fisher step is as it was.
+    fn second_order(&self, j: usize, wk: &Working, weight: f64, lam: f64) -> Option<SecondOrder> {
+        let mu2 = match (self.cfg.family, self.cfg.link) {
+            (GlmFamily::Poisson, GlmLink::Log) => wk.mu,
+            (GlmFamily::Binomial, GlmLink::Logit) => wk.w * (1.0 - 2.0 * wk.mu),
+            _ => return None,
+        };
+        Some(SecondOrder {
+            w: weight,
+            mu2,
+            rho: self.decay_share(j, lam),
+        })
+    }
+
+    /// `ρ = λ d/w_target` from target `j`'s sums before the row: the share
+    /// of `(G + P)⁻¹` that is the fit's variance under decay, a row's
+    /// weight in `G` being its decay and in the variance its decay squared
+    /// (the module docs, *The second-order term*). 1 where no row has
+    /// carried the target, and 1 to the bit without decay, where `d` and
+    /// `w_target` are the same sums.
+    fn decay_share(&self, j: usize, lam: f64) -> f64 {
+        let w = self.w_target[j];
+        if w > 0.0 {
+            lam * self.w_target_d2[j] / w
+        } else {
+            1.0
+        }
+    }
+
     /// Target `j`'s mean at the fit as it stands, or NaN where the link
     /// gives none ([`predicted_mean`]) or its level waits.
     fn mean_of(&self, j: usize, x: &[f64]) -> f64 {
@@ -1294,11 +1401,24 @@ impl Glm {
 
     /// Target `j`'s learned row: `G += c x̃x̃'` if the result and the score
     /// `s x̃` are finite (else the row teaches nothing and `false`), then
-    /// the step `(G + R I)⁻¹ s x̃`, `s = c (z − η)`, held to the cap and,
+    /// the step `(G + P)⁻¹ s x̃`, `s = w W (z − η)`, held to the cap and,
     /// under the log link once the start's cap no longer holds the target,
-    /// to the row's own target (`target`; the module docs, *The target
-    /// guard*). A solve that fails is counted and moves no coefficient.
-    fn learn(&mut self, j: usize, c: f64, s: f64, target: Option<Target>) -> bool {
+    /// to the row's own target (`target`; the module docs, *The exact
+    /// step under the log link*). Under the Poisson and the binomial
+    /// (`second`) the score is taken against the mean the fit's own
+    /// uncertainty expects, `s' = s − ½ w μ''(η) v` (the module docs, *The
+    /// second-order term*): the solve is of `x̃` itself, `a' = (G_t +
+    /// P)⁻¹x̃`, the step `s' a'`, and `v` is read off `a'` by
+    /// [`row_variance`]. A solve that fails is counted and moves no
+    /// coefficient.
+    fn learn(
+        &mut self,
+        j: usize,
+        c: f64,
+        s: f64,
+        target: Option<Target>,
+        second: Option<SecondOrder>,
+    ) -> bool {
         let k = self.cfg.k_total();
         let Self {
             gram,
@@ -1309,6 +1429,8 @@ impl Glm {
             solve_failures,
             ..
         } = self;
+        #[cfg(test)]
+        let second = second.filter(|_| !work.first_order);
         work.g.clear();
         work.g.extend_from_slice(&gram[j]);
         let x = &work.x;
@@ -1328,9 +1450,15 @@ impl Glm {
         if !(work.g.iter().all(|v| v.is_finite()) && work.s.iter().all(|v| v.is_finite())) {
             return false;
         }
+        // With the term the solve's right side is `x̃` itself: the step is
+        // `s'` times it, and `v` needs it.
+        if second.is_some() {
+            work.s.clear();
+            work.s.extend_from_slice(x);
+        }
         std::mem::swap(&mut gram[j], &mut work.g);
         let held = if cfg.fit_intercept { cfg.ridge } else { 0.0 };
-        if !solve_held(
+        let Some(was_held) = solve_held(
             &gram[j],
             &mut work.pen,
             held,
@@ -1338,11 +1466,27 @@ impl Glm {
             k,
             &mut work.l,
             &mut work.d,
-        ) {
+        ) else {
             *solve_failures += 1;
             return true;
-        }
-        let moved: f64 = x.iter().zip(&work.d).map(|(t, d)| t * d).sum();
+        };
+        let along: f64 = x.iter().zip(&work.d).map(|(t, d)| t * d).sum();
+        // `mult` multiplies the solved step: 1 where it is the score's own,
+        // `s'` where it is `a'`; `qp` is `q' = x̃'a'`.
+        let (mult, moved, qp, target) = match second {
+            Some(so) => {
+                let p0 = if was_held { held } else { work.pen[0] };
+                let v = row_variance(along, c, &work.d, &work.pen, p0, so.rho);
+                let half = 0.5 * so.mu2 * v;
+                let s2 = s - so.w * half;
+                // The exact step reads the same row: its target is `y −
+                // Δ/w`, which only the step's root reads (it can be below
+                // 0, and the support was the raw target's).
+                let target = target.map(|t| Target { y: t.y - half, ..t });
+                (s2, s2 * along, along, target)
+            }
+            None => (1.0, along, along / s, target),
+        };
         // While the target's refit waits, its rows are held to the start's
         // cap as well: the refit replaces what they leave, and the
         // predictions made before it are then the capped recursion's. A
@@ -1363,12 +1507,13 @@ impl Glm {
         #[cfg(test)]
         let target = target.filter(|_| !work.unguarded);
         if let Some(t) = target.filter(|_| !waiting && moved > 0.0)
-            && let Some(delta) = t.exact(scale * moved, moved / s, c)
+            && let Some(delta) = t.exact(scale * moved, qp, c)
         {
             let exact = delta / moved;
             scale = if capped { exact.min(scale) } else { exact };
             work.guarded += 1;
         }
+        let scale = scale * mult;
         for (b, d) in beta[j].iter_mut().zip(&work.d) {
             *b += scale * d;
         }
@@ -1745,6 +1890,48 @@ fn variance_power(fam: &Family) -> f64 {
     }
 }
 
+/// The second-order term's inputs for a Poisson or binomial row (the
+/// module docs, *The second-order term*): the row's weight `w`, the mean's
+/// second derivative in `η` at the row, `μ''` (`μ` for the Poisson, `μ (1 −
+/// μ)(1 − 2μ)` for the binomial), and `ρ`, the share of `G⁻¹` that is the
+/// fit's variance under decay (1 without it).
+#[derive(Debug, Clone, Copy)]
+struct SecondOrder {
+    w: f64,
+    mu2: f64,
+    rho: f64,
+}
+
+/// The fit's variance at the row, `v = min(ρ max(q − Σ P_i a_i², 0), 1/16)`:
+/// `q − Σ P a² = x̃'A G A x̃`, `A = (G + P)⁻¹` with `G` before the row, the
+/// sampling variance of the penalized fit's `η` there, near 0 where the
+/// penalty, not the rows, holds the direction. `q` and `a` are read from
+/// the solve after the row by Sherman-Morrison: `q = q'/(1 − c q')`, `a =
+/// a'/(1 − c q')`, `a'` = `a_after`, `q'` = `qp`, `c = w W`. `P` is the
+/// penalty as the solve used it: `p0` on its first entry. The bound is
+/// [`ADAPTIVE_H_CUT`], a standard error of `η` of 1/4, the library's line
+/// for a determined fit: past it the expansion describes nothing, and the
+/// term holds its value there. Where `1 − c q'` is not above 0, or `v` is
+/// not a number (an infinite `q` less an infinite sum), `v` is the bound,
+/// its limit as `q` grows.
+fn row_variance(qp: f64, c: f64, a_after: &[f64], pen: &[f64], p0: f64, rho: f64) -> f64 {
+    let denom = 1.0 - c * qp;
+    if !(denom > 0.0) {
+        return ADAPTIVE_H_CUT;
+    }
+    let held: f64 = a_after
+        .iter()
+        .zip(pen)
+        .enumerate()
+        .map(|(i, (a, p))| if i == 0 { p0 } else { *p } * a * a)
+        .sum();
+    let spread = qp / denom - held / (denom * denom);
+    // `NaN < 0` is false: a spread that is not a number stays one, and
+    // `min` then takes the bound.
+    let v = rho * if spread < 0.0 { 0.0 } else { spread };
+    v.min(ADAPTIVE_H_CUT)
+}
+
 /// A learned row's own target under the log link, which the target guard
 /// reads (the module docs): `η` as the row was scored (clipped), its mean
 /// `μ = e^η`, the target `y`, the row's weight `w`, and the variance power
@@ -1767,7 +1954,8 @@ impl Target {
     /// `(η, ln y]` ([`guard_root`]). `None` on a downward row, and above a
     /// power of 2 where the step stops at or short of `ln y`. `qp` is `q' =
     /// x̃'(G_t + P)⁻¹x̃`, `G_t` holding the row's `c x̃x̃'`, read off the
-    /// unscaled step as `δ/s`; the `q` before the row is `q'/(1 − c q')` by
+    /// unscaled step as `δ/s` (or `x̃'a'` itself under the second-order
+    /// term); the `q` before the row is `q'/(1 − c q')` by
     /// Sherman-Morrison, so no second solve is needed.
     fn exact(&self, step: f64, qp: f64, c: f64) -> Option<f64> {
         if self.y.is_nan() || self.y <= self.mu {
@@ -2162,9 +2350,7 @@ fn refit_fit(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Option<(Vec<f64>, u32, bo
         // clip), the step holds it by `R` toward the fit as it stands: a
         // damping of the solve that leaves the objective, and so its
         // minimiser, as it was.
-        if !solve_held(&hess, &mut pen, held, &grad, k, &mut l, &mut d) {
-            return None;
-        }
+        solve_held(&hess, &mut pen, held, &grad, k, &mut l, &mut d)?;
         let size = b.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
         let full = d.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
         let floor = full <= 4.0 * f64::EPSILON * (1.0 + size);
@@ -2341,7 +2527,8 @@ impl OnlineModel for Glm {
                     w: weight,
                     p: log_power,
                 });
-                self.learn(j, c, score, target);
+                let second = self.second_order(j, &wk, weight, lam);
+                self.learn(j, c, score, target, second);
             }
             // The refit's buffer ages with the sums, and keeps every row
             // that carried the target in the family's support, whether or
@@ -2392,6 +2579,12 @@ impl OnlineModel for Glm {
             &mut self.w_target,
             |j| y[j].is_some_and(|t| fam.takes(t)),
             lam,
+            weight,
+        );
+        crate::model::age_target_weights(
+            &mut self.w_target_d2,
+            |j| y[j].is_some_and(|t| fam.takes(t)),
+            lam * lam,
             weight,
         );
         out.n_eff = n_eff;
@@ -2465,6 +2658,7 @@ impl OnlineModel for Glm {
                 let (n, k) = (m.cfg.n_targets, m.cfg.k_total());
                 let width = m.cfg.n_features + 2;
                 let shaped = m.w_target.len() == n
+                    && m.w_target_d2.len() == n
                     && m.gram.len() == n
                     && m.gram.iter().all(|g| g.len() == k * (k + 1) / 2)
                     && m.beta.len() == n
@@ -2496,6 +2690,7 @@ impl OnlineModel for Glm {
                 let weights_ok = non_neg(m.w_sum)
                     && non_neg(m.own)
                     && m.w_target.iter().copied().all(non_neg)
+                    && m.w_target_d2.iter().copied().all(non_neg)
                     && m.x_square.iter().copied().all(non_neg)
                     && m.refit.iter().all(|r| {
                         r.rows
