@@ -1995,12 +1995,14 @@ fn isotonic_windows_min_settled_frac_and_bin_refit_rows_follow_one_rule() {
 
 /// Review 584, P3-11: the sandwich's byte cap is the reader's
 /// `max_state_bytes` where given, and is not turned on by writing out
-/// `robust_se_types`' documented default: 96 features take `["hc0"]` as
+/// `robust_se_types`' documented default: 128 features take `["hc0"]` as
 /// they take no `robust_se_types`, and a notice says the bytes; the cap,
 /// given, refuses them.
 #[test]
 fn spelling_out_the_default_robust_se_type_turns_no_cap_on() {
-    let features: Vec<String> = (0..96).map(|i| format!("\"x{i}\"")).collect();
+    // hc0 is the base sums' own meat (no member of its own): 2 (k + 1)^2
+    // floats, past 256 KiB from 128 features.
+    let features: Vec<String> = (0..128).map(|i| format!("\"x{i}\"")).collect();
     let spec = |extra: &str| {
         format!(
             r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y"],
@@ -2021,6 +2023,6 @@ fn spelling_out_the_default_robust_se_type_turns_no_cap_on() {
     );
     refused(
         &spec(r#", "robust_se_types": ["hc0"], "max_state_bytes": 262144"#),
-        &["emit_robust_se holds 263840 bytes in each group, past max_state_bytes of 262144"],
+        &["emit_robust_se holds 266256 bytes in each group, past max_state_bytes of 262144"],
     );
 }
