@@ -4081,7 +4081,7 @@
   spec.group_close: monotone, session
   spec.held_overflow: drop_oldest, refuse
   spec.on_step_back: error, skip
-  spec.robust_se_types: hc0, hc2
+  spec.robust_se_types: cluster, hc0, hc2
   spec.session_gap: reset
   bocpd.covariance_type: diag, full
   bocpd.hazard_kind: constant, neg_binomial

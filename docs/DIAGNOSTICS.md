@@ -758,6 +758,7 @@ back, at Bartlett weights that keep the estimate positive.
 | `se_coef_hc0` (`emit_robust_se`) | the sandwich `B⁻¹ M B⁻¹`, `B` the weighted Gram of `(1, x)`, `M` from the raw out-of-sample residual `e²`, which is `e_in / (1 − h)`: White's (1980) sandwich at the meat the taxonomy calls HC3 | a spread that moves with the features |
 | `se_coef_hc2` (`robust_se_types` holding `"hc2"`) | the same sandwich with each residual over the row's own `error_inflation`, `M = Σ w² (e / ε)² z z'` | the same, without the estimation error `e` carries |
 | `se_coef_hac` (`emit_robust_se`) | the primary sandwich with Newey and West's lag products to `robust_se_lags`, weighted `1 − l / (L + 1)` | heteroskedasticity and residuals correlated up to `L` rows apart |
+| `se_coef_cluster` (`robust_se_types` holding `"cluster"`) | the sandwich with `M = Σ_g s_g s_g'`, `s_g` the sum of a session's scores `w e z`: each session a cluster | errors correlated in any way within a session, independent across sessions |
 
 All sit on `coef`'s rows, laid out like `coef`, the intercept first.
 `se_coef_hc0` is one quantity on every spec, 2.0.0's column, whether
@@ -774,7 +775,20 @@ row's weight is the inverse of its noise variance, which decay weights are
 not: they read 0.77 to 0.92 of it. So `robust_se_types` offers `"hc0"` and
 `"hc2"` alone. `huber` (the Huber norm) writes its
 M-estimator's sandwich in `se_coef_hc0`: the scores `clamp(e, ±c)` over
-the bread `Σ w 1{|e| ≤ c} z z'`, `c` the cut each row was scored at.
+the bread `Σ w 1{|e| ≤ c} z z'`, `c` the cut each row was scored at. `quantile` writes its own: the scores `τ − 1{e ≤ 0}` over the Gram, the
+whole over `f(0)²`, the errors' density at the quantile, an Epanechnikov
+kernel estimate at Hall and Sheather's bandwidth `min(sd(y), IQR(e)/1.34) ·
+(Φ⁻¹(τ + h_n) − Φ⁻¹(τ − h_n))`, `h_n` of order `n^(−1/3)`: statsmodels'
+`QuantReg` `vcov="robust"`. Online each row's kernel term is taken at the
+bandwidth of the rows up to it, `n` their Kish count and the quartiles read
+from two sketches of `|e|`, one each side of 0, at the levels `τ` puts them;
+over 5,000 rows of t(3) noise at `τ` of 0.25, 0.5 and 0.8 it read within
+3.4% of statsmodels'. The cluster member takes each session as a cluster,
+so the clusters are runs of one value in the stream, and keeps the open
+cluster's sum beside the closed ones' `Σ s s'`, `(k + 1)² + k + 1` numbers a
+slot however many sessions pass; with no small-sample factor it is
+statsmodels' `cov_type="cluster"` with `use_correction=False` on the rows
+sorted by session (within 1.6% over 4,000 rows).
 Beside `constraints` the sandwich is refused: it is the unconstrained
 fit's, where `se_coef` is the constrained fit's. Each member and lag keeps
 `(k + 1)²` sums per slot. Setting `robust_se_types` or `max_state_bytes`

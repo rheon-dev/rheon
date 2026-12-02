@@ -254,18 +254,18 @@ def test_quantiles_sandwich_is_quantregs(tau):
     ``vcov="robust"`` sandwich (review 584, M10-3): the scores ``τ − 1{e ≤
     0}`` over the Gram, the whole over the errors' density at the quantile,
     an Epanechnikov kernel at Hall and Sheather's bandwidth. 5,000 rows of
-    heteroskedastic t(5) noise, no decay. The bank's density is the
+    heteroskedastic t(3) noise, no decay. The bank's density is the
     recursive kernel estimate of its out-of-sample residuals, each row's
     term at the bandwidth of the rows up to it, and its quartiles are read
     from sketches; statsmodels' is the final fit's in-sample residuals at
-    one bandwidth. The two agree within 6% (measured 2026-12-02), held at
-    10%; the least-squares sandwich of the same rows, held apart at
+    one bandwidth. The two agree within 3.4% at the levels 0.5, 0.25 and
+    0.8 (measured 2026-12-02), held at 10%; the least-squares sandwich of the same rows, held apart at
     ``tau`` = 0.5, keeps the test from passing on a model that ignored the
     loss."""
     rng = np.random.default_rng(5844)
     n, k = 5_000, 2
     x = rng.normal(size=(n, k))
-    y = 0.3 + x @ [1.0, -0.6] + (1.0 + 0.3 * np.abs(x[:, 0])) * rng.standard_t(5, size=n)
+    y = 0.3 + x @ [1.0, -0.6] + (1.0 + 0.3 * np.abs(x[:, 0])) * rng.standard_t(3, size=n)
     df = pl.DataFrame({f"x{j}": x[:, j] for j in range(k)} | {"y": y})
     spec = rp.spec.quantile(
         "m",
@@ -313,7 +313,7 @@ def test_cluster_member_is_statsmodels_cluster():
     sorted by session. ewridge at ridge 0, no decay, 4,000 rows in sessions
     of 1 to 30 rows sharing a shock and a feature's level. The bank's meat
     is of the out-of-sample residuals, statsmodels' of the final fit's;
-    they agree within 3% (measured 2026-12-02), held at 5%. A session that
+    they agree within 1.6% (measured 2026-12-02), held at 5%. A session that
     shares its shock makes the cluster member read well above ``hc0``,
     which the test holds too, so it cannot pass on a meat that ignored the
     clusters."""
@@ -357,7 +357,7 @@ def test_quantile_and_cluster_chunk_invariance_and_save_load():
             targets=["y"],
             features=["x0", "x1"],
             quantile=0.3,
-            half_life=200.0,
+            half_life=30.0,
             session="s",
             session_gap=1.0,
             emit_robust_se=True,
@@ -368,7 +368,7 @@ def test_quantile_and_cluster_chunk_invariance_and_save_load():
             "c",
             targets=["y"],
             features=["x0", "x1"],
-            half_life=100.0,
+            half_life=30.0,
             session="s",
             session_gap=1.0,
             emit_robust_se=True,
@@ -510,17 +510,15 @@ def test_robust_se_types_and_max_state_bytes_refusals():
     with pytest.raises(ValueError, match='"hc0"'):
         rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=["hc4"])  # type: ignore[list-item]
     # The taxonomy's other spellings are not offered: the builder's words
-    # are "hc0" and "hc2" (a spec read from JSON is refused with each one's
+    # are "hc0", "hc2" and "cluster" (a spec read from JSON is refused with each one's
     # reason, `spec/diagnostics.rs`).
     for retired in ("hc1", "hc3"):
-        with pytest.raises((ValueError, TypeError), match='"hc0" or "hc2"'):
+        with pytest.raises((ValueError, TypeError), match='"hc0", "hc2" or "cluster"'):
             rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=[retired])  # type: ignore[list-item]
     with pytest.raises(ValueError, match="huber keeps none"):
         rp.spec.huber("m", **base, emit_robust_se=True, robust_se_types=["hc2"])
     with pytest.raises(ValueError, match="quantile keeps none"):
-        rp.spec.quantile(
-            "m", **base, quantile=0.5, emit_robust_se=True, robust_se_types=["hc2"]
-        )
+        rp.spec.quantile("m", **base, quantile=0.5, emit_robust_se=True, robust_se_types=["hc2"])
     with pytest.raises(ValueError, match="session is not set"):
         rp.spec.ewridge("m", **base, emit_robust_se=True, robust_se_types=["cluster"])
     with pytest.raises(ValueError, match="max_state_bytes"):
