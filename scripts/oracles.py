@@ -595,13 +595,44 @@ def _git(*args: str) -> str:
     ).stdout
 
 
+#: Committed versions of the file that do not parse, each with its reason.
+#: ``history`` leaves out these and no others: any other version that does
+#: not parse fails ``raises`` naming it, so a broken version is never passed
+#: over in silence. The version after each holds every number it would have.
+UNPARSABLE_VERSIONS: dict[str, str] = {
+    "fe4b8c5c945ca5d384104b1ac32bd5b803f45c23": (
+        "the merge of fix-584-B3 took both sides of a conflict in the raises and "
+        "dropped one [[raised]] header, so two entries' keys share a table; "
+        "f555d9563 restored the header and changed no number"
+    ),
+}
+
+
+class UnparsableVersion(ValueError):
+    """A committed version of the ledger does not parse and is not listed in
+    ``UNPARSABLE_VERSIONS``."""
+
+
 def history() -> tuple[list[tuple[str, str]], bool]:
     shallow = _git("rev-parse", "--is-shallow-repository").strip() == "true"
     # Main's own versions, in its order: a branch's commits, which a merge
     # brings in together, are read as the merge's one version, so the order
     # in which a branch's dates fall cannot read as a raise.
     shas = _git("log", "--first-parent", "--reverse", "--format=%H", "--", "oracles.toml").split()
-    return [(s, _git("show", f"{s}:oracles.toml")) for s in shas], shallow
+    versions = []
+    for sha in shas:
+        text = _git("show", f"{sha}:oracles.toml")
+        try:
+            tomllib.loads(text)
+        except tomllib.TOMLDecodeError as e:
+            if sha in UNPARSABLE_VERSIONS:
+                continue
+            raise UnparsableVersion(
+                f"oracles.toml at {sha[:10]} does not parse ({e}); if it cannot be read, "
+                "name it in UNPARSABLE_VERSIONS with its reason"
+            ) from e
+        versions.append((sha, text))
+    return versions, shallow
 
 
 def check_history(versions: list[tuple[str, str]], working: str | None) -> list[str]:
@@ -851,7 +882,11 @@ def _cmd_apply(args: argparse.Namespace) -> int:
 def _cmd_raises(_: argparse.Namespace) -> int:
     doc = load()
     errors = check_file(doc, CHANGELOG.read_text(encoding="utf-8"))
-    versions, shallow = history()
+    try:
+        versions, shallow = history()
+    except UnparsableVersion as e:
+        print(f"::error::{e}")
+        return 1
     errors += check_history(versions, LEDGER.read_text(encoding="utf-8"))
     print(f"oracles.toml: {len(versions)} committed versions read{' (shallow clone)' * shallow}")
     for e in errors:

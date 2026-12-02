@@ -655,6 +655,34 @@ class TestTheRules:
         oracles.history()
         assert calls[1][:3] == ("log", "--first-parent", "--reverse"), calls
 
+    def test_a_version_that_does_not_parse_is_skipped_only_by_name(self, monkeypatch):
+        """A committed version that does not parse fails ``history`` unless
+        ``UNPARSABLE_VERSIONS`` names it with a reason; a named one is left
+        out and the rest are read."""
+        broken = SMALL + '\nkey = "m.g.err.worst"\nkey = "twice"\n'
+        with pytest.raises(tomllib.TOMLDecodeError):
+            tomllib.loads(broken)
+        texts = {"a" * 40: SMALL, "b" * 40: broken, "c" * 40: SMALL}
+
+        def git(*args: str) -> str:
+            if args[0] == "rev-parse":
+                return "false"
+            if args[0] == "log":
+                return "\n".join(texts)
+            return texts[args[1].split(":")[0]]
+
+        monkeypatch.setattr(oracles, "_git", git)
+        with pytest.raises(oracles.UnparsableVersion, match="bbbbbbbbbb"):
+            oracles.history()
+        monkeypatch.setitem(oracles.UNPARSABLE_VERSIONS, "b" * 40, "a test's broken version")
+        versions, _ = oracles.history()
+        assert [s for s, _ in versions] == ["a" * 40, "c" * 40]
+        # A version that parses is read even when named.
+        monkeypatch.setitem(oracles.UNPARSABLE_VERSIONS, "a" * 40, "named but whole")
+        assert len(oracles.history()[0]) == 2
+        for sha, reason in oracles.UNPARSABLE_VERSIONS.items():
+            assert len(sha) == 40 and reason.strip(), sha
+
     def test_a_rerun_on_another_platform_reruns_every_group(self, tmp_path, monkeypatch):
         hashes = tmp_path / "hashes.toml"
         hashes.write_text('[meta]\nplatform = "darwin-arm64"\n\n[hashes]\n', encoding="utf-8")
