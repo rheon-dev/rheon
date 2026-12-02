@@ -987,6 +987,13 @@ The diagnostics add, per slot:
          where one ``R`` cannot be right for all. The paper's false-alarm
          bound holds for a range known before the data; for ``|resid|``,
          which is unbounded, ``R = 1`` does not give it either.
+         ``grace_period`` and ``min_window_length`` are river's, kept for
+         its flags: the cut reads the window's plug-in variance, which is no
+         bound on a few rows, and the two counts stand in for the term that
+         would make it one (the empirical Bernstein bound's
+         ``7 R ln(2/delta) / (3 (n - 1))``). At ``range = 1`` they decide
+         nothing, since the bound is above 1 below about 60 rows; under the
+         window's range they keep the first sub-windows from cutting.
        - ``"ddm"`` and ``"eddm"`` count errors: a row is one where
          ``|resid|`` passes ``error_above``, in the target's units (0.5
          for a probability of a 0/1 target makes an error a
