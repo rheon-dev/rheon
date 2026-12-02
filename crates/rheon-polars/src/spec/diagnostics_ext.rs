@@ -3,7 +3,7 @@
 //! influence). Extracted from `spec.rs` to keep every source file under the
 //! repository size cap.
 
-use super::Spec;
+use super::{ModelKind, Spec};
 
 impl Spec {
     /// Validate diagnostic flags, lag orders, model compatibility, and state

@@ -1026,7 +1026,7 @@ fn best_loglik(
     }
     let obj = |x: &[f64], g: bool| objective(shape, buf, x, g, dead);
     let id = |x: &[f64]| x.to_vec();
-    maximize(&obj, &id, &grid(shape, beta), units).map(|f| f.f)
+    maximize(&obj, &id, &grid(shape, beta), units, None).map(|f| f.f)
 }
 
 /// The start's fit of `buf` and its gate: `Ok` with the accepted start, or
