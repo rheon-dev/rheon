@@ -548,6 +548,12 @@ impl PowerVariation {
         if let Some(at) = self.at(self.handed()) {
             return at.n_eff();
         }
+        self.weight_as_stands()
+    }
+
+    /// The weight as the state stands: every row's, decayed, or the
+    /// window's.
+    fn weight_as_stands(&self) -> f64 {
         self.window.as_ref().map_or(self.w_sum, Window::weight)
     }
 
@@ -736,7 +742,7 @@ impl OnlineModel for PowerVariation {
             self.trim(now);
         }
         self.read_into(&mut out.pred);
-        out.n_eff = self.n_eff();
+        out.n_eff = self.weight_as_stands();
         let f = self.cfg.decay.factor(d_clock);
         self.w_sum = f * self.w_sum + weight;
         for s in &mut self.series {

@@ -492,6 +492,12 @@ impl Realized {
         if let Some(at) = self.at(self.handed()) {
             return at.n_eff();
         }
+        self.weight_as_stands()
+    }
+
+    /// The weight as the state stands: every row's, decayed, or the
+    /// window's.
+    fn weight_as_stands(&self) -> f64 {
         self.window.as_ref().map_or(self.w_sum, Window::weight)
     }
 
@@ -692,7 +698,9 @@ impl OnlineModel for Realized {
         // left by then leave before it reads (hard rules 2 and 8; review 584,
         // P3-12).
         out.extra = None;
-        if self.over.is_some() || (weight > 0.0 && !self.admit_clock_window(d_clock)) {
+        if self.over.is_some()
+            || (weight > 0.0 && self.window.is_some() && !self.admit_clock_window(d_clock))
+        {
             let now = self.peek(d_clock);
             out.n_eff = self.read_at_into(now, y, &mut out.pred);
             if let Some(p) = self.window.as_mut().and_then(|w| w.place.as_mut()) {
@@ -709,7 +717,7 @@ impl OnlineModel for Realized {
             self.trim(now);
         }
         self.read_into(y, &mut out.pred);
-        out.n_eff = self.n_eff();
+        out.n_eff = self.weight_as_stands();
         let f = self.cfg.decay.factor(d_clock);
         self.w_sum = f * self.w_sum + weight;
         for s in &mut self.series {
