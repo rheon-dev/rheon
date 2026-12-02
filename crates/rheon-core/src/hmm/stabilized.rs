@@ -385,6 +385,9 @@ pub struct Stabilized {
     /// from the identity, since a spread `e` of the roots `D` moves `xᵀFx`
     /// by up to `2e√κ` of itself. Infinite (no check) elsewhere.
     spread_cut: f64,
+    /// [`Self::spread_cut`]'s eigenvalues' scratch, kept so a move
+    /// allocates nothing.
+    eig: crate::solve::EigenvaluesWork,
     /// A test's exact recursion: read through co-moments at every width.
     #[cfg(test)]
     pub(crate) comoments: bool,
@@ -504,6 +507,7 @@ impl From<Saved> for Stabilized {
             moves: Vec::new(),
             roots: (Vec::new(), Vec::new()),
             spread_cut: f64::INFINITY,
+            eig: Default::default(),
             #[cfg(test)]
             comoments: false,
         }
@@ -592,6 +596,7 @@ impl Stabilized {
             moves: Vec::with_capacity(d),
             roots: (Vec::new(), Vec::new()),
             spread_cut: f64::INFINITY,
+            eig: Default::default(),
             #[cfg(test)]
             comoments: false,
         }
@@ -775,12 +780,8 @@ impl Stabilized {
                 let (hi, lo) = if i >= j { (i, j) } else { (j, i) };
                 self.held_corr[crate::ewcov::row_at(hi) + lo]
             };
-            let r = faer::Mat::<f64>::from_fn(d, d, at);
-            match r.self_adjoint_eigenvalues(faer::Side::Lower) {
-                Ok(e) if !e.is_empty() => {
-                    let (lo, hi) = e
-                        .iter()
-                        .fold((f64::INFINITY, 0.0_f64), |(a, b), &v| (a.min(v), b.max(v)));
+            match self.eig.extremes(d, at) {
+                Some((lo, hi)) => {
                     if lo > 0.0 && hi.is_finite() {
                         2.0 * TAU / (hi / lo).sqrt()
                     } else {

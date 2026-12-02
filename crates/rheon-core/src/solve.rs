@@ -1361,6 +1361,83 @@ pub(crate) fn self_adjoint_eigen(a: MatRef<'_, f64>) -> Option<(Vec<f64>, Mat<f6
     Some((s, u))
 }
 
+/// The least and largest eigenvalues of a symmetric matrix, with the
+/// matrix, the eigenvalues and faer's scratch kept between calls, so a call
+/// at the size of the last allocates nothing: the per-row path of a model
+/// that reads a condition number now and then (`hmm`'s factored prior).
+/// The eigenvalues are faer's `Mat::self_adjoint_eigenvalues`, at the same
+/// parallelism. It holds nothing a caller reads, so a copy is empty.
+pub(crate) struct EigenvaluesWork {
+    stack: CholWork,
+    a: Mat<f64>,
+    s: Vec<f64>,
+}
+
+impl Default for EigenvaluesWork {
+    fn default() -> Self {
+        Self {
+            stack: CholWork::default(),
+            a: Mat::new(),
+            s: Vec::new(),
+        }
+    }
+}
+
+impl Clone for EigenvaluesWork {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl EigenvaluesWork {
+    /// `(least, largest)` of the `n × n` symmetric matrix whose `(i, j)`
+    /// entry, `j ≤ i`, is `at(i, j)`; `None` where faer's solver fails or
+    /// `n` is 0.
+    pub(crate) fn extremes(
+        &mut self,
+        n: usize,
+        at: impl Fn(usize, usize) -> f64,
+    ) -> Option<(f64, f64)> {
+        use faer::linalg::evd;
+        if n == 0 {
+            return None;
+        }
+        if self.a.nrows() != n {
+            self.a = Mat::zeros(n, n);
+            self.s = vec![0.0; n];
+        }
+        for j in 0..n {
+            for i in j..n {
+                self.a[(i, j)] = at(i, j);
+            }
+        }
+        let par = faer::get_global_parallelism();
+        let req = evd::self_adjoint_evd_scratch::<f64>(
+            n,
+            evd::ComputeEigenvectors::No,
+            par,
+            Default::default(),
+        );
+        let s = faer::diag::DiagMut::from_slice_mut(&mut self.s);
+        evd::self_adjoint_evd(
+            self.a.as_ref(),
+            s,
+            None,
+            par,
+            self.stack.stack(req),
+            Default::default(),
+        )
+        .ok()?;
+        Some(
+            self.s
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| {
+                    (a.min(v), b.max(v))
+                }),
+        )
+    }
+}
+
 /// Solve `A x = B` for symmetric positive definite `A` (row-major `k*k`),
 /// `B` column-major `k x m`. On factorization failure retries with jitter
 /// `eps * trace/k` added to the diagonal (eps escalating), returning
