@@ -2619,7 +2619,11 @@ impl Spec {
                     &self.features,
                     feature_sets.as_deref(),
                 ));
-                if let Some(con) = constraints {
+                let equalities =
+                    super::ewridge_equalities(self.k(), constraints, coef_min, coef_max, *coef_sum);
+                if constraints.is_some()
+                    && let Some(con) = &equalities
+                {
                     if feature_sets.as_ref().is_some_and(|s| !s.is_empty()) {
                         no.refuse(format!(
                             "spec {:?}: constraints cannot be used with feature_sets: each \
@@ -2629,6 +2633,8 @@ impl Spec {
                             self.name
                         ));
                     } else {
+                        // `coef_sum` alone joins the rows as `1ᵀβ = s`, so
+                        // their rank is checked with it.
                         no.take(con.validate("ewridge", self.k()).map_err(|e| {
                             format!(
                                 "spec {:?}: {}",
@@ -2640,12 +2646,15 @@ impl Spec {
                 }
                 if let Some(bcon) = super::slope_constraint(self.k(), coef_min, coef_max, *coef_sum)
                 {
-                    if constraints.is_some() {
+                    if constraints.is_some()
+                        && super::ewridge_bounds(self.k(), coef_min, coef_max, *coef_sum).is_some()
+                    {
                         no.refuse(format!(
-                            "spec {:?}: coef_min, coef_max and coef_sum cannot be used with \
-                             constraints: linear equality constraints and slope bounds solve \
-                             different systems. Leave out constraints, or leave out coef_min, \
-                             coef_max and coef_sum.",
+                            "spec {:?}: coef_min and coef_max cannot be used with constraints: \
+                             a bound makes the fit a quadratic program over the bounds and \
+                             coef_sum, and that solve takes no other equality rows. Leave out \
+                             constraints, or leave out coef_min and coef_max (coef_sum alone \
+                             joins constraints as one more row).",
                             self.name
                         ));
                     }

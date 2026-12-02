@@ -640,7 +640,7 @@ impl Spec {
         if self.emit_robust_se && predicts && !self.has_robust_se() {
             let why = match self.model {
                 ModelKind::EwRidge { .. } => {
-                    "a bounded or fixed-sum ewridge fit's active constraints change with the \
+                    "a bounded ewridge fit's active constraints change with the \
                      data, so a least-squares sandwich does not hold for it"
                 }
                 ModelKind::Kalman { .. } => {

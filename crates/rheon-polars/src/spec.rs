@@ -30,7 +30,7 @@ pub(crate) use kalman::kalman_obs;
 pub use metrics::*;
 mod names;
 mod readiness;
-pub(crate) use readiness::slope_constraint;
+pub(crate) use readiness::{ewridge_bounds, ewridge_equalities, slope_constraint};
 mod smooth;
 
 pub use names::*;
@@ -3479,7 +3479,7 @@ impl Spec {
             // tracks the model where a count of weight cannot, and the
             // `k + 1` rows its first solve needs are the model's own floor
             // (`build_one`), not a setting. An explicit value still floors.
-            // Bounded or fixed-sum fits have no linear least-squares noise gate
+            // Bounded fits have no linear least-squares noise gate
             // and fall through to `min_weight = k + fit_intercept`.
             ModelKind::EwRidge { .. } if !self.ewridge_has_bounds() => 0.0,
             // Fixed centers are ready from the first row.
@@ -4440,7 +4440,7 @@ impl Spec {
         if self.emit_se_coef && !self.has_se_coef() {
             let why = match self.model {
                 ModelKind::EwRidge { .. } => {
-                    "a bounded or fixed-sum ewridge fit's active constraints change with the \
+                    "a bounded ewridge fit's active constraints change with the \
                      data, so a least-squares covariance does not hold for it"
                 }
                 ModelKind::Lasso { .. } => {
