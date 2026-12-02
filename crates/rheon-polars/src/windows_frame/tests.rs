@@ -2585,3 +2585,38 @@ fn a_row_joining_a_settled_stamp_is_refused_by_group() {
         run.feed(&next, None).unwrap();
     }
 }
+
+/// P1a-7: a capped window warns once when a group's queue passes half its
+/// `max_state_bytes`, as a cross operator and a profile do, before the row
+/// that passes the cap is refused.
+#[test]
+fn a_rolling_window_warns_at_half_its_cap() {
+    const CALL: &str = r#"{"formulas": [{"name": "m", "tree": ["rolling_max", ["col", "x"],
+            {"window_size": 1000, "max_state_bytes": 4000}]}], "clock": "t", "gap_cap": 100}"#;
+    let t: Vec<f64> = (0..200).map(f64::from).collect();
+    let df = frame(&t);
+    let mut run = WindowsRun::new(config(CALL), df.schema()).unwrap();
+    let mut warned = Vec::new();
+    let mut refused = None;
+    for i in 0..200 {
+        match run.feed(&df.slice(i, 1), None) {
+            Ok(_) => warned.extend(run.take_warning()),
+            Err(e) => {
+                refused = Some(e.to_string());
+                break;
+            }
+        }
+    }
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(
+        warned[0].contains("rolling_max (in m)")
+            && warned[0].contains("past half of its max_state_bytes of 4000"),
+        "{}",
+        warned[0]
+    );
+    assert!(
+        refused
+            .expect("refused at the cap")
+            .contains("max_state_bytes of")
+    );
+}

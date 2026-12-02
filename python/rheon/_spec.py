@@ -1083,8 +1083,8 @@ def formula_target(who: str, expr: pl.Expr) -> Target | FormulaTarget:
         if _formula.operators(tree):
             raise ValueError(
                 f"{who}: target {quoted(name)} holds no window operator looking ahead (ewm_mean, "
-                "ewm_sum, ewm_rate or ewm_quantile with reverse=True), so it is known at its own "
-                "row. Add it as a column with rp.stream.with_windows in the query before the bank, "
+                "ewm_sum, ewm_rate, ewm_quantile, rolling_max, rolling_min, rolling_quantile or "
+                "rolling_rank with reverse=True), so it is known at its own row. Add it as a column with rp.stream.with_windows in the query before the bank, "
                 "and name that column in targets."
             )
         raise ValueError(

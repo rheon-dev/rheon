@@ -97,8 +97,10 @@ impl Acc {
 
     /// Both point-mass mean segments joined at one anchor: `W = W_a + W_b`,
     /// `m = m_a + (m_b - m_a) * (W_b / W)`, using `(m_b - m_a) / W` for a
-    /// single row (`W_b == 1.0`) so unwindowed streaming matches Polars'
-    /// `ewm_mean(adjust=True)` to the bit.
+    /// single row (`W_b == 1.0`), Polars' own update for a row. It is not
+    /// Polars' `ewm_mean(adjust=True)` to the bit: Polars decays by `1 − α`
+    /// a row where this takes `exp2` of the distance, so the two part by a
+    /// few ulps; the Python suite holds them to `1e-14` relative.
     #[inline]
     pub(super) fn plus_point(self, o: Acc) -> Acc {
         let n = self.n + o.n;

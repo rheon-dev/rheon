@@ -303,8 +303,10 @@ pub(super) fn step_increments(
                                 let ac = value_step(a, o, t).expect("both present");
                                 sums.step(d_clock, ac, d, 1.0);
                             }
-                            // A row missing either time learns nothing, and
-                            // the clock still decays the sums (rule 9).
+                            // A row missing either time is a row of the
+                            // stream with no value: it learns nothing, and
+                            // steps the run's clock as every row does, so
+                            // the sums decay across it.
                             None => sums.step(d_clock, 0.0, 0.0, 0.0),
                         }
                         if op.kind == OpKind::ClockLag {

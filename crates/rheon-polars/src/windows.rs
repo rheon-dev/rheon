@@ -930,6 +930,9 @@ pub enum StateOf {
     Cross,
     /// A profile operator, holding a group's buckets.
     Profile,
+    /// A rolling extremum's, quantile's or rank's window, holding a group's
+    /// rows inside its span; `op` is its kernel.
+    Window,
 }
 
 /// Why a row was refused. The caller names the row in the input.
@@ -2168,6 +2171,13 @@ pub struct Windows {
     state_warned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     state_warning: Option<(usize, u64, u64)>,
+    /// The same for a capped window's queue (`rolling_max` and its kin), as
+    /// `(kernel, bytes, cap)`: the warning at half of `max_state_bytes`
+    /// that a cross operator and a profile give.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    window_warned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window_warning: Option<(usize, u64, u64)>,
     /// Held rows skipped as stale under `on_step_back = "skip"`, ascending by `seq`.
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
     stale_seqs: VecDeque<u64>,
@@ -2390,6 +2400,8 @@ impl Windows {
             seasonals: Arc::new(seasonals),
             state_warned: false,
             state_warning: None,
+            window_warned: false,
+            window_warning: None,
             stale_seqs: VecDeque::new(),
             skipped_run: step_back::TransientSkips::default(),
             n_forward: u32::try_from(n_forward).map_err(|_| "too many kernels")?,
@@ -2550,8 +2562,11 @@ impl Windows {
         if let Some((op, bytes, cap)) = self.cross.as_mut().and_then(|c| c.take_warning()) {
             return Some((StateOf::Cross, op, bytes, cap));
         }
-        let (op, bytes, cap) = self.state_warning.take()?;
-        Some((StateOf::Profile, op, bytes, cap))
+        if let Some((op, bytes, cap)) = self.state_warning.take() {
+            return Some((StateOf::Profile, op, bytes, cap));
+        }
+        let (ki, bytes, cap) = self.window_warning.take()?;
+        Some((StateOf::Window, ki, bytes, cap))
     }
 
     pub fn clock_cfg(&self) -> &ClockCfg {
@@ -2948,6 +2963,7 @@ impl Windows {
         let new_stamp = g.stamp != row.clock || !has_clock;
         // A queue past its extrema's cap: the row is taken and refused after.
         let mut over: Option<(usize, usize)> = None;
+        let mut half: Option<usize> = None;
 
         // Forward kernels: the windows this row reaches past close first --
         // it is not in them -- with the kernel's open row, the last one,
@@ -3008,10 +3024,13 @@ impl Windows {
                     &mut held,
                 );
             }
-            if let Some(limit) = self.derived.cap_rows[ki]
-                && g.queues[ki].len() > limit
-            {
-                over = Some((ki, g.queues[ki].len()));
+            if let Some(limit) = self.derived.cap_rows[ki] {
+                let len = g.queues[ki].len();
+                if len > limit {
+                    over = Some((ki, len));
+                } else if 2 * len > limit && half.is_none() {
+                    half = Some(ki);
+                }
             }
         }
         if !self.derived.forward.is_empty() {
@@ -3111,10 +3130,13 @@ impl Windows {
                 let now = row.clock.unwrap_or(ClockValue::F64(tau));
                 learn_moments(k, ki, &self.ops, &self.moments, g, row.values, now);
             }
-            if let Some(limit) = self.derived.cap_rows[ki]
-                && g.queues[ki].len() > limit
-            {
-                over = Some((ki, g.queues[ki].len()));
+            if let Some(limit) = self.derived.cap_rows[ki] {
+                let len = g.queues[ki].len();
+                if len > limit {
+                    over = Some((ki, len));
+                } else if 2 * len > limit && half.is_none() {
+                    half = Some(ki);
+                }
             }
             if !k.waits() {
                 let complete = k.window_size.is_none_or(|w| tau >= w);
@@ -3178,6 +3200,12 @@ impl Windows {
             self.flush_group(gi);
         }
         self.advance_ready();
+        if let Some(ki) = half.filter(|_| !self.window_warned && over.is_none()) {
+            let q = &self.groups[gi].queues[ki];
+            let cap = extrema::cap_of(&self.kernels[ki], &self.ops, &self.members[ki]).unwrap_or(0);
+            self.window_warned = true;
+            self.window_warning = Some((ki, extrema::queue_bytes(q) as u64, cap));
+        }
         match over {
             Some((ki, rows)) => {
                 let q = &self.groups[gi].queues[ki];

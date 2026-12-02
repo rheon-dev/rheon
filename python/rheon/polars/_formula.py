@@ -1089,8 +1089,7 @@ def _cross(
     """A cross-group operator's node: its stamp (``closed``), a standard
     deviation's ``bias``, a rank's ``method`` and ``descending``, a
     quantile's level and ``interpolation``, its weight's tree and its cap
-    where given. The node carries what the native reader writes back, each
-    default resolved, so the two spell an operator's column alike."""
+    where given, each default resolved."""
     if closed not in ("right", "left"):
         raise ValueError(
             f'{who}: closed must be "right" (the row\'s own stamp) or "left" (the stamp before '
@@ -1224,10 +1223,12 @@ def moments_operator(
     powers: list[int] = []
     lags: list[float | str] = []
     for key, power in legs.items():
-        if not isinstance(key, str) or not key:
+        pair = isinstance(key, tuple) and len(key) == 2 and isinstance(key[0], str) and key[0]
+        if not pair and (not isinstance(key, str) or not key):
             raise TypeError(
-                f"{who}: a leg must be a column's name as text, or a column and its lag written "
-                f'"x@1", but it is {key!r}. Name the leg as text.'
+                f"{who}: a leg must be a column's name as text, a column and its lag written "
+                f'"x@1", or a (column, lag) pair, but it is {key!r}. Name the leg as text, or as '
+                f'a pair such as ("bid@1", 0) for a column whose name holds "@".'
             )
         if isinstance(power, bool) or not isinstance(power, numbers.Integral):
             raise WrongTypeError(
@@ -1239,13 +1240,31 @@ def moments_operator(
                 f"{who}: the leg {key!r} has the power {power}, but a power is a whole number "
                 f"from 1. Give the leg a power of at least 1, or leave the leg out."
             )
-        column: str = key
         lag: float | str = 0.0
-        if "@" in key:
-            head, _, tail = key.rpartition("@")
-            parsed = _lag(who, key, tail)
-            if parsed is not None and head:
-                column, lag = head, parsed
+        if isinstance(key, tuple):
+            # A pair names the column whole, so a name holding "@" is that
+            # column, never a column and its lag.
+            column = key[0]
+            given = key[1]
+            if isinstance(given, bool) or not isinstance(given, (numbers.Real, str)):
+                raise TypeError(
+                    f"{who}: the leg {key!r} has the lag {given!r}, but a lag is a number of "
+                    f"clock units or a duration. Give one, or 0 for the row itself."
+                )
+            parsed = _lag(who, str(key), str(given))
+            if parsed is None:
+                raise ValueError(
+                    f"{who}: the leg {key!r} has the lag {given!r}, which is neither a number "
+                    f'nor a duration. Give a number of clock units, or a duration such as "5s".'
+                )
+            lag = parsed
+        else:
+            column = key
+            if "@" in key:
+                head, _, tail = key.rpartition("@")
+                parsed = _lag(who, key, tail)
+                if parsed is not None and head:
+                    column, lag = head, parsed
         if column.startswith(PREFIX):
             raise _reserved(who, column)
         tree = ["col", column]
@@ -1362,8 +1381,7 @@ def profile(
     who: str = "rp.ops.ewm_profile",
 ) -> pl.Expr:
     """The expression of an ``ewm_profile`` node, each parameter checked
-    here by name, written with the keys the native reader writes back, so
-    the two spell its column alike."""
+    here by name, written with the keys the native reader reads."""
     tree = _input_tree(who, input)
     if half_life is None:
         raise TypeError(
@@ -1521,8 +1539,8 @@ def seasonal_decomposition(
     who: str,
 ) -> pl.Expr:
     """The expression of an ``stl`` or ``mstl`` node, each parameter checked
-    here by name and written with the keys and defaults the native reader
-    writes back, so the two spell its column alike."""
+    here by name and written with the keys the native reader reads, each
+    default resolved."""
     tree = _input_tree(who, input)
     ps = [_whole(who, "periods" if mstl else "period", p, 2) for p in periods]
     if windows is None:

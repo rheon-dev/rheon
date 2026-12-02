@@ -44,7 +44,7 @@ temporal one. Each operator then reads the weighted rows its own way:
 |---|---|---|
 | `rp.ops.ewm_mean` | by default (`adjust=None`), each value is held over the interval ending at its row and weighed by that interval's decayed time, so a burst of rows does not outweigh a quiet period, and a row at a repeated clock value moves no mean. Looking ahead, each value is held until the next row. With `adjust=True`, each row is a point mass weighed by `0.5 ** (age / half_life)` | `ewm_mean_by` (`adjust=None`); Polars' `ewm_mean(adjust=True)` on a row clock (`adjust=True`) |
 | `rp.ops.ewm_sum` | `Σ 0.5 ** (age / half_life) · x`, each row counted once at its own time. Every row at a repeated clock value carries that value's total. A window with no row with a value sums to 0.0 under the default `min_samples=0`, and is null under 1 or more | `ewm_sum_by` on distinct clock values, whose sum at a repeated one runs row by row; `rolling_sum_by`, empty windows included |
-| `rp.ops.ewm_rate` | the sum divided by the decayed time the window covers: a quantity per unit of clock | the sum and the decayed time, each as above |
+| `rp.ops.ewm_rate` | the sum divided by the decayed time the window covers: a quantity per unit of clock. Each row is a point at its own time, so on Poisson arrivals it is unbiased under `closed="left"`, and on a regular grid of step `Δ` it reads about `1 ± ln 2 · Δ / (2 · half_life)` times the rate (above under `"right"`, below under `"left"`). Where each row's value belongs to the interval since the row before, `rp.ops.ewm_mean(x / rp.ops.increment(clock))` is the interval form, unbiased on a grid and about 28% high on Poisson arrivals | the sum and the decayed time, each as above |
 | `rp.ops.ewm_quantile` | each row weighed as `rp.ops.ewm_sum` weighs it ([Quantiles and a robust scale](#quantiles-and-a-robust-scale)) | numpy's weighted quantile (`inverted_cdf`), within 0.78% |
 | `rp.ops.rolling_quantile` | exact quantile of the unweighted values in the window (`window_size` required), kept in an order-statistic tree, with Polars' six `interpolation` rules (`"nearest"`, `"higher"`, `"lower"`, `"midpoint"`, `"linear"`, `"equiprobable"`) | Polars' `rolling_quantile_by`, bit for bit (missing NaN/infinity excluded) |
 | `rp.ops.rolling_rank` | exact rank of each row's value among the window's unweighted values (`window_size` required, `closed="right"` or `"both"`), under `"average"`, `"min"`, `"max"` or `"dense"` | Polars' `rolling_rank_by`, bit for bit (missing NaN/infinity excluded) |
@@ -544,22 +544,31 @@ there is no excess, where the same delay at midnight would be one.
 zone, as Polars' `dt` namespace reads a zoned value.** The rows above are
 at 00:00, 06:00, 12:00 and 18:00 Amsterdam time on each day, and the third
 day is the one the clocks go forward: its 06:00 is five hours after its
-midnight, and still the rush hour's phase. A phase is `t − t.dt.truncate(period)`
-less an `origin`, so a week starts on Monday, as Polars truncates one. A
+midnight, and still the rush hour's phase. A phase is `w − w.dt.truncate(period)`
+less an `offset`, `w` the wall clock (`t.dt.replace_time_zone(None)`), so a
+week written `"1w"` starts on Monday, as Polars truncates one. A period of a
+whole number of weeks starts on Monday however it is written (`"7d"`,
+`"168h"`), where Polars starts `"7d"` at the epoch, a Thursday. A
 calendar period (`"1mo"`) has no fixed length, and is refused.
 
 **A phase is read once it holds `min_samples` rows, 1 by default**, counted
 as `rolling_*_by` counts them, so a phase no row has reached is null.
-Each phase decays by the clock's age, seen or not, so a phase unseen for
-long weighs little against a fresh one. Under a `window_size` each phase
+Each row of a phase weighs by its age, but a phase's read is a ratio in
+which that decay cancels, so a phase unseen for long reads what it read
+when it was last fed; a `window_size` is what drops its old rows. A gap
+past `gap_cap` and a session change keep the profile, since its phase and
+weights read the absolute clock: the night or weekend before a session
+leaves each hour's history in place. A reset empties it. Under a `window_size` each phase
 keeps only its rows inside the window, in two stacks, so a row leaves
 without a subtraction, as it leaves `rp.ops.ewm_mean`'s window. The harmonic
 form is null where its rows do not pin the curve down (fewer distinct
-phases than its `2 · harmonics + 1` terms). Its variance is null where the
-fit of `x²` falls below the square of the fit of `x`. It is null too where
-the fit passes through the rows that weigh at the row's phase, since the
-variance there is 0 whatever the noise, as a bin one row's weight fills
-has none.
+phases than its `2 · harmonics + 1` terms), and where the phase lies
+beyond its rows, where the fit is noisier than one row. Its variance is the
+fit of the squared residuals about the curve, over the share of the noise
+the fit leaves (a bin's own correction on a bin's basis), so it is the
+noise's whatever the curve's shape. It is null where the fit passes
+through the rows that weigh at the row's phase, since the variance there
+is 0 whatever the noise, as a bin one row's weight fills has none.
 
 **A group's state holds its phases, bounded by the period's shape and the
 window, never by the stream's length**, and held to `max_state_bytes`:
@@ -575,8 +584,10 @@ would pass it.
 and cosine of its phase**, in a fixed period (`"1d"`, `"1w"`) or a
 calendar one (`"1mo"`, `"1y"`), as features a regression weighs with its
 other inputs. They are plain Polars expressions with no state, so they
-need no `with_windows`, and they match statsmodels' `Fourier` and
-`CalendarFourier` terms to the last bit. A zoned clock is read on its wall
+need no `with_windows`. They are statsmodels' `Fourier` terms at the same
+reduced phase to the bit, where statsmodels' own terms drift from them over
+many periods (1.8e-12 after 400 daily periods of hourly rows), and
+`CalendarFourier`'s to the bit. A zoned clock is read on its wall
 clock, as a profile's phase is.
 
 **`rp.ops.stl` and `rp.ops.mstl` split a regular series into its trend,
@@ -638,7 +649,7 @@ and weekly seasons on minute rows ask for 1,128,992 bytes, and are refused.
 | you want | use | because |
 |---|---|---|
 | seasonality as inputs to a regression | `rp.ops.fourier`, `rp.ops.calendar_fourier` | no state, no delay; the model weighs the terms with everything else; month, quarter and year periods |
-| a series adjusted by its usual value, spread or quantile at this hour or weekday, now | `rp.ewm_profile` | an online estimate per phase, read on the row itself with no delay; any shape, and a variance or quantile profile |
+| a series adjusted by its usual value, spread or quantile at this hour or weekday, now | `rp.ops.ewm_profile` | an online estimate per phase, read on the row itself with no delay; any shape, and a variance or quantile profile |
 | the trend, the seasons and the remainder as statsmodels computes them | `rp.ops.stl`, `rp.ops.mstl` | the standard decomposition, exact, but each value arrives `lag` rows late and needs a regular step |
 
 ## Basis expansions: splines, hinges and interactions

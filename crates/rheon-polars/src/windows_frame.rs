@@ -2782,6 +2782,34 @@ impl WindowsRun {
         match of {
             StateOf::Cross => self.cross_name(op),
             StateOf::Profile => self.profile_name(op),
+            StateOf::Window => self.window_name(op),
+        }
+    }
+
+    /// The capped operators of kernel `ki` (`rolling_max` and its kin), in
+    /// the reader's words: each with the formulas it is in.
+    fn window_name(&self, ki: usize) -> String {
+        let defs = self.core.ops();
+        let mut names: Vec<String> = Vec::new();
+        for f in &self.k.config.formulas {
+            for op in f.tree.operators() {
+                let key = hidden(op);
+                let Some(&(_, i)) = self.k.columns.iter().find(|(k, _)| *k == key) else {
+                    continue;
+                };
+                if defs
+                    .get(i)
+                    .is_some_and(|d| d.kernel == ki && d.stat.is_capped())
+                {
+                    names.push(format!("{} (in {})", op.kind.name(), f.name));
+                }
+            }
+        }
+        names.dedup();
+        if names.is_empty() {
+            "a rolling window".into()
+        } else {
+            names.join(", ")
         }
     }
 
@@ -2834,6 +2862,11 @@ impl WindowsRun {
                 "a group whose state grows to twice that will be refused",
                 "Raise max_state_bytes, or shorten window_size.",
             ),
+            StateOf::Window => (
+                "the rows of one group's window",
+                "a window that holds twice as many rows will be refused",
+                "Raise max_state_bytes (at most 64 MiB), or shorten window_size.",
+            ),
         };
         Some(format!(
             "{WHO}: {} holds {bytes} bytes for {held}, past half of its max_state_bytes of \
@@ -2863,6 +2896,14 @@ impl WindowsRun {
                              rank, a quantile or a read over neighbors also keeps each row's value. \
                              Raise max_state_bytes, or use closed=\"left\", which holds no row for its \
                              output.",
+                            row(seq)
+                        )
+                    }
+                    StateOf::Window => {
+                        polars_err!(ComputeError:
+                            "{WHO}: {name} would hold {bytes} bytes for one group's window at row \
+                             {} (counting from 0), past its max_state_bytes of {cap}. Shorten \
+                             window_size, or raise max_state_bytes (at most 64 MiB).",
                             row(seq)
                         )
                     }
