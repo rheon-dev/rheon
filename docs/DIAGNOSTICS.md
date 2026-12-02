@@ -769,10 +769,10 @@ it is (its decay, ridge, window and solve cadence), so `hc0` errs large;
 rows, over 2,000 streams, the variance from `hc2` was 0.97 to 1.01 of the
 coefficients' true variance and from `hc0` 1.07 to 1.09. The in-sample
 members HC0 to HC2 divide by the leverage of the every-row unpenalized fit
-at the sandwich's own memory, which is the residual's variance only where
-a row's weight is the inverse of its noise variance; under decay weights
-are not, and they read 0.77 to 0.92 of it, so `robust_se_types` offers
-`"hc0"` and `"hc2"` alone. `huber` (the Huber norm) writes its
+at the sandwich's own memory. That is the residual's variance only where a
+row's weight is the inverse of its noise variance, which decay weights are
+not: they read 0.77 to 0.92 of it. So `robust_se_types` offers `"hc0"` and
+`"hc2"` alone. `huber` (the Huber norm) writes its
 M-estimator's sandwich in `se_coef_hc0`: the scores `clamp(e, ±c)` over
 the bread `Σ w 1{|e| ≤ c} z z'`, `c` the cut each row was scored at.
 Beside `constraints` the sandwich is refused: it is the unconstrained

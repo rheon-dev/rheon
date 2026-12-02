@@ -695,14 +695,14 @@ warm-started primal active-set solver runs on `ewridge`'s solve cadence and
 leaves the intercept unconstrained when `fit_intercept=True`. Setting
 `coef_min=0.0, coef_sum=1.0` fits simplex-constrained convex combinations
 directly. The readiness gate is the unbounded fit's `max_error_inflation` on
-the same moments: the bounded fit is that fit's projection onto a convex set
+the same moments. The bounded fit is that fit's projection onto a convex set
 holding the truth, in the Gram's metric, so it is no further from the truth,
-and the unbounded fit's estimation error bounds its own (a count of a row per
+and the unbounded fit's estimation error bounds its own. A count of a row per
 unknown, at which an unpenalized fit interpolates its rows, said nothing of
-when it was usable). That costs the `k × k` factorization the bounded path
+when it was usable. That costs the `k × k` factorization the bounded path
 otherwise skips, a solve. A column with no spread takes the point of its box
-nearest 0 (its `coef_prior` where given) and the rest meet the sum without it,
-as linear constraints drop such a column; where the Hessian is singular
+nearest 0 (its `coef_prior` where given), and the rest meet the sum without
+it, as linear constraints drop such a column. Where the Hessian is singular
 (collinear columns at `ridge = 0`) the solve starts from the projection of
 zero, so `rheon.gram.solve` gives the same answer on every Gram, and the
 solve is counted in `solve_failures`. Because active constraints change with
@@ -725,10 +725,10 @@ crosses from the parent's to the child's own where `W · var(x_i)` passes
 a feature of spread 0.01 takes `10⁴` times as many. Under `standardize=True`
 the prior pools the level at the child's mean and each slope in its feature's
 spread, `[β₀ + m·β, s∘β]`, toward the parent's: `prior_weight` rows of the
-stream's own design in every unit, and a column with no spread takes the
-parent's slope. When a child group's accumulated weight `W` is small or zero,
-its coefficients borrow smoothly from the parent, a group with none
-predicting the parent's from its first row; `min_weight` defaults to 0, and a
+stream's own design in every unit. A column with no spread takes the parent's
+slope. When a child group's accumulated weight `W` is small or zero,
+its coefficients borrow smoothly from the parent, and a group with none
+predicts the parent's from its first row. `min_weight` defaults to 0; a
 target whose parent gives no prior for a solve reads the plain floor of a row
 per unknown. The child's fit moves on its own solve cadence. Within each chunk the bank runs parent specs
 before children in topological order: predictions on row `t` never see row `t`'s
