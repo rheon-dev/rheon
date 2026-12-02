@@ -125,13 +125,14 @@ fn the_span_closes_at_its_length_and_not_a_nanosecond_before() {
             "last at {last}"
         );
     }
-    // Past its span with two rows, three coefficients wait for a third.
+    // Past its span with two rows, three coefficients wait for a fourth
+    // row: more rows than coefficients (review 584 M19-8).
     let mut few = Robust::new(c).unwrap();
-    for (i, (x, y)) in data[..3].iter().enumerate() {
-        few.stamp_next(Stamp::Ns([0, 20, 21][i] * S));
+    for (i, (x, y)) in data[..4].iter().enumerate() {
+        few.stamp_next(Stamp::Ns([0, 20, 21, 22][i] * S));
         few.step(x, y, 1.0, 1.0);
         assert!(
-            few.refit_status().iter().all(|s| s.done == (i == 2)),
+            few.refit_status().iter().all(|s| s.done == (i == 3)),
             "row {i}"
         );
     }
@@ -603,7 +604,7 @@ fn scale_after_age_span_row_delta_and_step_into_guards() {
 fn a_sparse_target_on_an_irregular_clock_folds_its_ageing_rows() {
     let c = RobustCfg {
         n_targets: 1,
-        refit_clock: Some(200.0),
+        refit_clock: Some(300.0),
         decay: Decay::Halflife(20.0),
         ..base(HUBER, HuberScale::Mad)
     };
@@ -635,4 +636,65 @@ fn a_sparse_target_on_an_irregular_clock_folds_its_ageing_rows() {
     }
     let st = once.refit_status()[0];
     assert!(st.done && st.abandoned, "{st:?}");
+}
+
+/// Review 584 M19-8: a Huber span refit holds more rows than coefficients
+/// (three here), so it never interpolates its rows. A span whose first row
+/// is long past when the second comes used to close on three rows, fit
+/// them exactly, read a scale near `1e-16` and give every later row a
+/// Huber weight near 0; it closes on the fourth, both sides.
+#[test]
+fn a_huber_span_refit_holds_more_rows_than_coefficients() {
+    let c = RobustCfg {
+        refit_clock: Some(10.0),
+        ..base(HUBER, HuberScale::Mad)
+    };
+    let data = rows(8, 4);
+    let mut m = Robust::new(c).unwrap();
+    for (i, (x, y)) in data[..6].iter().enumerate() {
+        let t = if i == 0 { 0 } else { 20 * S + i as i128 * S };
+        m.stamp_next(Stamp::Ns(t));
+        m.step(x, y, 1.0, 1.0);
+        let done = m.refit_status().iter().all(|s| s.done);
+        assert_eq!(done, i >= 3, "row {i}");
+    }
+    for j in 0..2 {
+        let s = m.residual_scale(j).unwrap();
+        assert!(s > 1e-3, "target {j}: scale {s}");
+    }
+}
+
+/// Review 584 M19-8: a span whose rows lie on the fit to the rounding --
+/// a target that is a line in its features over the span -- finds no
+/// residual scale, and its refit waits, the buffer open, until a try at
+/// twice the rows finds one; then it runs and frees the buffer. Before,
+/// the refit ran on the exact rows, its scale at the rounding.
+#[test]
+fn a_span_refit_waits_for_a_residual_scale() {
+    // No ridge, whose shrinkage would leave residuals of its own size.
+    let c = RobustCfg {
+        n_targets: 1,
+        ridge: 0.0,
+        refit_clock: Some(5.0),
+        ..base(HUBER, HuberScale::Mad)
+    };
+    let mut m = Robust::new(c).unwrap();
+    let data = rows(40, 9);
+    for (i, (x, _)) in data.iter().enumerate() {
+        // A line through the span and for six rows after; then noisy.
+        let y = if i < 12 {
+            1.0 + 2.0 * x[0] - x[1]
+        } else {
+            1.0 + 2.0 * x[0] - x[1] + 0.3 * (i as f64 * 0.7).sin()
+        };
+        m.stamp_next(Stamp::Ns(i as i128 * S));
+        m.step(x, &[Some(y)], 1.0, 1.0);
+        let st = m.refit_status()[0];
+        if i < 12 {
+            assert!(!st.done, "row {i}: the refit ran on rows with no scale");
+        }
+    }
+    let st = m.refit_status()[0];
+    assert!(st.done && !st.failed, "{st:?}");
+    assert!(m.residual_scale(0).unwrap() > 1e-3);
 }

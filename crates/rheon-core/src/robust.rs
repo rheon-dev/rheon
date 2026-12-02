@@ -202,7 +202,8 @@ use std::sync::OnceLock;
 
 use crate::ewcov::HeldSteps;
 use crate::huber_refit::{
-    Event, REFIT_PASSES, RefitBuf, Rows, converged, fitted, huber_weights, rebuild_scale, scale_of,
+    Event, REFIT_PASSES, REFIT_ROUNDING, RefitBuf, Rows, converged, fitted, fitted_terms,
+    huber_weights, rebuild_scale, scale_of,
 };
 use crate::model::{Fit, ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::since::Since;
@@ -1930,6 +1931,22 @@ impl Robust {
             self.mad[j] = q;
         }
         self.resolve_target(j, fitted_before);
+        // Under a span, the buffer is kept for a later try while the fit's
+        // residual scale is not identified: at the rounding of the fitted
+        // values, as a span's few rows fit exactly leave it (review 584
+        // M19-8). The next try at twice the rows.
+        if self.cfg.refit_clock.is_some() {
+            for (a, i) in absr.iter_mut().zip(0..n) {
+                *a = (rows.y(i) - fitted(&b, rows.x(i), intercept)).abs();
+            }
+            let s_try = scale_of(self.cfg.huber_scale, &absr, &vs);
+            let identified =
+                s_try.is_some_and(|s| s > REFIT_ROUNDING * fitted_terms(&rows, &b, intercept));
+            if !identified {
+                let cap = self.refit_cap();
+                self.refit[j].reopen(held, &absr, nf, cap);
+            }
+        }
     }
 
     /// Target `j`'s residual scale as the row reads it after `mad.age(lam_scale)`:
@@ -2019,6 +2036,11 @@ impl Robust {
         let Some(b) = self.refit.get_mut(j).filter(|b| b.span_passed(now, span)) else {
             return false;
         };
+        // A span refit that ran and waits for its scale tries again on its
+        // learned rows' count, not on an ageing row.
+        if b.retrying() {
+            return false;
+        }
         if b.learned() >= least {
             return true;
         }
@@ -2076,19 +2098,25 @@ impl Robust {
         };
         let full = b.learn_scored(x, yj, e_abs, weight, lam, lam_scale, cap);
         match (span, now) {
+            // A span refit trying again past its span: at its counts alone.
+            (Some(_), Some(_)) if b.retrying() => full,
             (Some(d), Some(now)) => b.span_due(now, d, least),
             _ => full,
         }
     }
 
-    /// The rows a refit over a span of the clock holds at least: a row per
-    /// coefficient, and under the quantile loss three, the rows its
-    /// warm-up takes as least squares.
+    /// The rows a refit over a span of the clock holds at least: more rows
+    /// than coefficients, so its residuals are not all at the rounding of
+    /// an interpolation (review 584 M19-8: a span closed on `k` rows fit
+    /// them exactly, its scale near `1e-16`, and every later row's Huber
+    /// weight near 0); and under the quantile loss three a coefficient, the
+    /// rows its warm-up takes as least squares. The Huber refit then also
+    /// waits for its scale to be identified ([`Self::refit_target`]).
     fn span_refit_least(&self) -> usize {
         let k = self.cfg.k_total();
         match self.cfg.loss {
             RobustLoss::Quantile { .. } => (WARM_ROWS * k as f64) as usize,
-            _ => k.max(1),
+            _ => k + 1,
         }
     }
 

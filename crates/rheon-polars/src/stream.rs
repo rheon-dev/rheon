@@ -108,13 +108,13 @@ mod model_cfgs;
 use model_cfgs::read_floor;
 mod dist_fit_rows;
 pub use dist_fit_rows::{DistFitRows, dist_withheld};
-pub(crate) use model_cfgs::solve_every_of;
 pub use model_cfgs::{
     BOCPD_HAZARD_ROWS, ar_cfg, audit_cfg, bocpd_cfg, corrchange_cfg, dcc_cfg, ddsketch_cfg,
     deco_block_names, deco_cfg, dist_fit_cfg, expectile_cfg, garch_cfg, glm_cfg, gmm_cfg,
     hawkes_cfg, hmm_cfg, huber_model, isotonic_cfg, pca_cfg, power_variation_cfg, quantile_model,
     rcov_cfg, realized_cfg, sarima_cfg, sgd_model, spectral_cfg, tdigest_cfg,
 };
+pub(crate) use model_cfgs::{huber_ridge_scale_sum, solve_every_of};
 
 /// One grid combo: the rendered label plus the machine values it encodes, so
 /// metadata can never drift from the string (docs/RELEASE-READINESS.md, "What

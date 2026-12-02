@@ -1816,7 +1816,10 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 344] = [
+    const FORMS: [(&str, &[&str]); 345] = [
+        // `pca`'s fourth moments along its directions, the kurtosis its gap
+        // test is scaled by (PLAN 584 M19-6).
+        ("pca", &["model", "StreamPca", "fourth"]),
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),

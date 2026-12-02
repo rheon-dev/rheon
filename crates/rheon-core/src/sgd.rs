@@ -2248,6 +2248,18 @@ impl Sgd {
         let scale = huber_refit::rebuild_scale(&rows, self.mad.get(j), |i| {
             rows.y(i) - huber_refit::fitted(&fit, rows.x(i), intercept)
         });
+        // Under a span, the buffer is kept for a later try while the fit's
+        // residual scale is not identified, as `huber`'s refit decides it
+        // (`Robust::refit_target`; review 584 M19-8).
+        let absr: Vec<f64> = (0..rows.len())
+            .map(|i| (rows.y(i) - huber_refit::fitted(&fit, rows.x(i), intercept)).abs())
+            .collect();
+        let again = self.cfg.refit_clock.is_some() && {
+            let s_try = huber_refit::scale_of(self.cfg.huber_scale, &absr, &rows.scale_weights());
+            !s_try.is_some_and(|sc| {
+                sc > huber_refit::REFIT_ROUNDING * huber_refit::fitted_terms(&rows, &fit, intercept)
+            })
+        };
         match &self.scaler {
             Some(sc) if !self.warmup.switched() => {
                 let s = scales_of(sc, off);
@@ -2289,6 +2301,10 @@ impl Sgd {
             if let Some(enet) = ex.enet.as_mut() {
                 enet.reset_target(j);
             }
+        }
+        if again {
+            let cap = self.cfg.refit_cap();
+            self.refit[j].reopen(held, &absr, self.cfg.n_features, cap);
         }
     }
 
@@ -3180,7 +3196,9 @@ impl Sgd {
     ) {
         let cap = self.cfg.refit_cap();
         let span = self.cfg.refit_clock.zip(now);
-        let least = self.cfg.k_total().max(1);
+        // More rows than coefficients, so a span's refit does not
+        // interpolate its rows (review 584 M19-8).
+        let least = self.cfg.k_total() + 1;
         if span.is_some() {
             let per_refit = 8 * (x.len() + 4) as u64 + 48 * u64::from(!self.mad.is_empty());
             let held: u64 = self.refit.iter().map(RefitBuf::held_bytes).sum();
@@ -3209,6 +3227,7 @@ impl Sgd {
                 Some((yj, e)) => {
                     let full = b.learn_scored(x, *yj, *e, weight, lam, lam_scale, cap);
                     match span {
+                        Some(_) if b.retrying() => full,
                         Some((d, now)) => b.span_due(now, d, least),
                         None => full,
                     }
@@ -3653,7 +3672,7 @@ impl Sgd {
         if !taught.is_empty() {
             let cap = self.cfg.refit_cap();
             let span = self.cfg.refit_clock.zip(now);
-            let least = self.cfg.k_total().max(1);
+            let least = self.cfg.k_total() + 1;
             if span.is_some() {
                 let per_refit = 8 * (x.len() + 4) as u64 + 48 * u64::from(!self.mad.is_empty());
                 let held: u64 = self.refit.iter().map(RefitBuf::held_bytes).sum();
@@ -3682,6 +3701,7 @@ impl Sgd {
                     Some((yj, e)) => {
                         let full = b.learn_scored(x, *yj, *e, weight, lam, lam_scale, cap);
                         match span {
+                            Some(_) if b.retrying() => full,
                             Some((d, now)) => b.span_due(now, d, least),
                             None => full,
                         }

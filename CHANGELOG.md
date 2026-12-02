@@ -31,6 +31,12 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **A Huber refit over a span holds more rows than coefficients** (PLAN 584
+  M19-8), and waits, trying again at twice the rows, while its fit leaves
+  no residual scale; it closed on `k` rows, fit them exactly, and read a
+  scale near `1e-16`. A refit the default turns off past 100 features is
+  said once. Moves: `huber.*`, `sgd.*` under `huber_refit_span`.
+
 - **`pca`'s eigengap gate is scaled by the rows' own kurtosis** (PLAN 584
   M19-6): Anderson's statistic is `1 + κ` times a chi-squared on an
   elliptical law, so at a tie multivariate t(5) rows passed 9.21 on 13 to
