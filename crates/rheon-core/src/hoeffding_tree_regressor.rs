@@ -17,7 +17,13 @@
 //! ```
 //!
 //! Each leaf predicts its weighted target mean (`mean`). With
-//! `merit_preprune = true`, the null split enters at merit `0.0`. Both QO bugs
+//! `merit_preprune = true`, the best cut must also pass the two-sample `t`
+//! test of its sides' means at `delta` over the cuts scored (`means_differ`).
+//! FIMT-DD itself has no null split: its tie-break `eps < tau` splits pure
+//! noise, and that rule is `merit_preprune = false`. No test of a cut's own
+//! two sides tells the first cut of an XOR-like target (every single cut's
+//! sides share one mean) from a noise cut, so under the pre-prune such a
+//! root does not split; without it the tie-break starts it. Both QO bugs
 //! documented against `river`'s `QOSplitter` (off-by-one partition and aliased
 //! left-child accumulator) are fixed here.
 //!

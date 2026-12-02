@@ -588,6 +588,45 @@ fn noise_does_not_split_and_a_signal_does() {
     }
 }
 
+/// An XOR target, `y = sign(x₀) sign(x₁)` plus noise: every single split
+/// leaves both sides' means at 0, as pure noise does, so no test on a
+/// split's own two sides can tell the first split of an XOR from a noise
+/// split. Under `merit_preprune` the root never splits, exactly as it does
+/// not on noise; without it, FIMT-DD's and river's rule, the tie-break
+/// (`eps < tau`) starts a split on whichever feature leads, the children's
+/// splits are then real, and the tree learns the target. Held both ways
+/// (review 584 B3b: the pre-prune's cost, written in the docs).
+#[test]
+fn an_xor_target_starts_only_without_the_preprune() {
+    let grow = |preprune: bool, seed: u64| {
+        let mut m = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+            merit_preprune: preprune,
+            ..default_cfg(2, 1)
+        })
+        .unwrap();
+        let mut s = seed;
+        let mut sse = 0.0;
+        for i in 0..40_000 {
+            let x = [lcg(&mut s), lcg(&mut s)];
+            let y = x[0].signum() * x[1].signum() + 0.3 * lcg(&mut s);
+            let p = m.predict(&x, 1.0).pred[0];
+            if i >= 30_000 {
+                sse += (y - p) * (y - p);
+            }
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        (m.n_leaves(0), sse / 10_000.0)
+    };
+    for seed in 1..=3 {
+        let (leaves, mse) = grow(true, seed);
+        assert_eq!(leaves, 1, "seed {seed}: the pre-prune holds the root");
+        assert!(mse > 0.9, "seed {seed}: the root's mean, mse {mse}");
+        let (leaves, mse) = grow(false, seed);
+        assert!(leaves >= 4, "seed {seed}: {leaves} leaves");
+        assert!(mse < 0.2, "seed {seed}: the tie-break learns the XOR, mse {mse}");
+    }
+}
+
 /// A leaf made at `max_depth` is inactive from its creation (review 584
 /// M20-16), so it never holds an observer slot a shallower leaf needs.
 #[test]
