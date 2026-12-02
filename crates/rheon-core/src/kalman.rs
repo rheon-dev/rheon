@@ -118,22 +118,30 @@
 //! The drift `coef_half_life` derives is matched to EW-RLS at the
 //! information the rows carry, and the prior `p0` is "as uncertain as one
 //! observation" of the rows the stream has: both are measured at the
-//! stream's own weight scale `w̄`, the EW mean weight of the rows a
-//! covariance took (each target's EW weight `wj` over its EW count of
-//! rows), so the drift is `(ln 2 D / h)² / w̄` and the prior `p0 / w̄` in
-//! units of the noise. At a constant weight `w` the steady state is `p² w /
-//! (1 + p w) = c²`, so measured against a weight of 1 the gain was about `c
-//! √w` and the memory `h / √w`: a step in the truth took 51 rows to half
-//! learn at `w = 1` and `coef_half_life` 50, 26 at 4, 6 at 100 and 501 at
-//! 0.01; it takes 51 at each now, and a weight column times a constant moves
-//! no prediction, as it moves none in `ewridge` or `rls`. The prior waits
-//! for the first row that observes its covariance's targets, whose weight is
-//! the scale until a history gives one; the readouts that describe a row
-//! with no weight -- `pred_var`, the forecasts' variances, the readiness --
-//! read the noise of a row at `w̄`. Without a weight column `w̄` is 1 and
-//! nothing of this moves. An explicit `q` is absolute and is not scaled.
-//! A state saved before it has no such setting and goes on as it was
-//! fitted.
+//! stream's own weight scale `w̄`, the EW mean weight of the clock instants
+//! a covariance took, the rows of one instant summed (each target's EW
+//! weight `wj` over its EW count of instants), so the drift is `(ln 2 D /
+//! h)² / w̄` and the prior `p0 / w̄` in units of the noise. The drift is one
+//! step of the clock's, and the rows of one instant are that step's
+//! information together, so weight `k` is the row repeated `k` times at one
+//! instant, as in `ewridge` and `rls`, and the memory on the clock is the
+//! same however many rows share an instant. (Counting rows, `k` copies read
+//! a scale of 1 where the weighted row read `k`: on a stream with a third of
+//! its rows doubled, predictions 11% apart.) The one difference left is the
+//! prior's, which is sized on the first row that observes the covariance,
+//! before the rest of its instant is read. At a constant weight `w` the
+//! steady state is `p² w / (1 + p w) = c²`, so measured against a weight of
+//! 1 the gain was about `c √w` and the memory `h / √w`: a step in the truth
+//! took 51 rows to half learn at `w = 1` and `coef_half_life` 50, 26 at 4, 6
+//! at 100 and 501 at 0.01; it takes 51 at each now, and a weight column
+//! times a constant moves no prediction, as it moves none in `ewridge` or
+//! `rls`. The prior waits for the first row that observes its covariance's
+//! targets, whose weight is the scale until a history gives one; the
+//! readouts that describe a row with no weight -- `pred_var`, the forecasts'
+//! variances, the readiness -- read the noise of a row at `w̄`. Without a
+//! weight column, one row an instant, `w̄` is 1 and nothing of this moves.
+//! An explicit `q` is absolute and is not scaled. A state saved before it
+//! has no such setting and goes on as it was fitted.
 //!
 //! **Reversion (ENHANCEMENTS E41).** `revert_half_life` gives each slot a
 //! reversion half-life `r_i`: between observations the coefficient mean
@@ -666,8 +674,9 @@ pub struct KalmanCfg {
     /// `pred_var`, `se_coef`, `loglik` and `mahal` are calibrated whatever
     /// the leverage and the weights; and the derived drift and the prior are
     /// measured at the stream's own weight scale, the EW mean weight of the
-    /// rows a covariance took, so a weight column times a constant moves no
-    /// prediction. Every model the bank builds sets it; a state saved before
+    /// clock instants a covariance took (the rows of one instant summed), so
+    /// a weight column times a constant moves no prediction and weight `k`
+    /// is `k` copies of the row at one instant. Every model the bank builds sets it; a state saved before
     /// it existed has none and goes on as it was fitted (the EW mean of `w e²`
     /// over `w`, the drift and prior at a weight of 1). The linear filter's,
     /// with `obs_var` or in units of the noise; the nonlinear filters read no
@@ -1043,9 +1052,9 @@ pub struct Kalman {
     wsig: Vec<f64>,
     wj: Vec<f64>,
     /// Per target, under [`KalmanCfg::calibrated_noise`] (the linear
-    /// filter's): the EW count of the rows that observed it, beside `wj`,
-    /// their EW weight, so `wj / wn` is the stream's own weight scale (the
-    /// module doc). Empty otherwise.
+    /// filter's): the EW count of the clock instants that observed it,
+    /// beside `wj`, their rows' EW weight, so `wj / wn` is the stream's own
+    /// weight scale (the module doc). Empty otherwise.
     wn: Vec<f64>,
     #[serde(skip)]
     zbuf: Vec<f64>,
@@ -1073,6 +1082,12 @@ pub struct Kalman {
     /// `share_p`'s noises, sorted to be summed in ascending order.
     #[serde(skip)]
     sumbuf: Vec<f64>,
+    /// Per covariance, whether this row is at a clock instant it was
+    /// already observed at: no clock since its last observation, so the
+    /// weight scale's count takes no new instant (the module doc, "The
+    /// noise estimate").
+    #[serde(skip)]
+    same_instant: Vec<bool>,
     /// This row's noise per target, `R_j` and the `sigma^2` of `Q`.
     #[serde(skip)]
     noise: Vec<f64>,
@@ -1332,6 +1347,7 @@ impl TryFrom<KalmanV4> for Kalman {
             gbuf: vec![],
             qbuf: vec![],
             sumbuf: vec![],
+            same_instant: vec![],
             noise: vec![],
             live: vec![],
             map_a: vec![],
@@ -1416,6 +1432,7 @@ impl Kalman {
             gbuf: vec![],
             qbuf: vec![],
             sumbuf: Vec::with_capacity(m),
+            same_instant: vec![],
             noise: vec![],
             live: vec![],
             map_a: vec![],
@@ -3508,6 +3525,9 @@ impl Kalman {
         // prior on a slot is set once its scale is usable, and an unsized
         // slot takes no noise (CC4).
         let n_p = self.p.len();
+        if self.same_instant.len() != n_p {
+            self.same_instant = vec![false; n_p];
+        }
         for pi in 0..n_p {
             let informs = if self.cfg.share_p {
                 (0..m).any(|j| obs(j).is_some())
@@ -3519,6 +3539,7 @@ impl Kalman {
             }
             let gap = self.elapsed[pi];
             self.elapsed[pi] = 0.0;
+            self.same_instant[pi] = gap == 0.0;
             let sigma2 = self.noise[if self.cfg.share_p { 0 } else { pi }];
             // The prior's weight scale under `calibrated_noise`: the
             // stream's, or on the first row that observes the covariance's
@@ -3683,7 +3704,13 @@ impl Kalman {
             }
             self.wj[j] = lam * self.wj[j] + weight;
             if let Some(n) = self.wn.get_mut(j) {
-                *n = lam * *n + 1.0;
+                // The scale is the EW mean weight of the clock instants that
+                // observed the target, the rows of one instant summed: a
+                // target seen again with no clock since counts no new
+                // instant, so weight `k` is `k` copies of the row at one
+                // instant, as the drift reads one step of the clock.
+                let new_instant = !(self.same_instant[pi] && *n > 0.0);
+                *n = lam * *n + f64::from(u8::from(new_instant));
             }
         }
         // Every target that updated read the same `P z` and the same noise,

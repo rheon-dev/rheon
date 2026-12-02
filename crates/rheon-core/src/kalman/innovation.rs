@@ -385,6 +385,7 @@ impl Kalman {
             gbuf: vec![],
             qbuf: vec![],
             sumbuf: vec![],
+            same_instant: vec![],
             noise: vec![],
             live: vec![],
             map_a: vec![],

@@ -25,7 +25,8 @@ The relations:
 - a weight column of ones is no weight column.
 - weight ``k`` is the row repeated ``k`` times at one clock instant, where
   the model sums weight as a count: ``rls``, ``marginal``, ``ewridge`` with
-  its Kish-reading gate off, ``kalman`` with a fixed ``obs_var``. The other
+  its Kish-reading gate off, ``kalman`` with a fixed ``obs_var`` (past the
+  stream's first instant, where its prior is sized on one row). The other
   kinds read a weight differently by design (a Kish correction, a count of
   rows, a step size: ``tests/test_weight_scale.py``'s table).
 - the order the features are listed in moves no number: each field is the
@@ -140,9 +141,20 @@ RATES = frozenset({"hawkes"})
 #: A capped step is a break by design: ``corrchange`` abandons its span,
 #: ``rcov`` splits the block into stretches, ``ar`` and ``vector_ar`` empty
 #: their lags, ``spectral`` its transform and ``sarima`` its series, fitting
-#: its start again.
+#: its start again; ``realized`` and ``power_variation`` drop the returns a
+#: product or a kernel lag pairs across it, whose rows are not adjacent.
 CAP_IS_A_BREAK = frozenset(
-    {"corrchange", "corrchange_scalar", "rcov", "ar", "spectral", "vector_ar", "sarima"}
+    {
+        "corrchange",
+        "corrchange_scalar",
+        "rcov",
+        "ar",
+        "spectral",
+        "vector_ar",
+        "sarima",
+        "realized",
+        "power_variation",
+    }
 )
 #: The kinds that sum weight as a count, with what makes it exact: the
 #: ewridge readiness gate reads Kish's effective count, which copies change,
@@ -502,7 +514,12 @@ COPIES_RTOL = 1e-12
 )
 def test_a_weight_k_is_k_copies_of_the_row(variant: str, seed: int):
     df = _stream(seed)
-    k = np.where(np.arange(N) % 3 == 0, 2, 1)
+    # The first row is single: kalman sizes its prior at the stream's weight
+    # scale on the first row that observes a target, and before any instant
+    # has closed that scale is the row's own weight, which copies split
+    # (its module doc, "The noise estimate"). From the second instant on the
+    # scale counts the rows of an instant together.
+    k = np.where((np.arange(N) % 3 == 0) & (np.arange(N) > 0), 2, 1)
     weighted = df.with_columns(k=pl.Series(k.astype(np.float64)))
     copies = (
         df.with_row_index("i")

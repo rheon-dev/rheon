@@ -38,7 +38,6 @@ pytestmark = pytest.mark.filterwarnings("ignore::rheon.ReadinessWarning")
 EXCEPTIONS = {
     "rls": "A <- lam A + w z z' starts from delta * I: a sum-scale prior a heavier "
     "stream outweighs sooner (classic RLS regularization)",
-    "kalman": "a row's weight scales its observation's precision: its variance is obs_var / w",
     "sgd": "the gradient is d * z * w: a weight is a step size",
     "sgd_huber_mad": "sgd's: the gradient is d * z * w, a weight is a step size",
     # Its refit reads the weights' ratios alone (weighted least squares and
@@ -53,7 +52,6 @@ EXCEPTIONS = {
     "glm": "a freq weight against a sum-scale ridge, which a heavier stream outweighs sooner",
     "glm_tweedie_cap": "glm's: a freq weight against a sum-scale ridge",
     "hmm": "A <- decay A + w xi against the Dirichlet pseudo-count tau",
-    "seqtest": "it scores ridge against kalman, which moves",
     # Its `sigma` (and `zscore`, which reads it) folds the predictions
     # `min_weight` withholds, down to ewridge's own floor of a row per
     # unknown -- a weight, 3 here, which a stream a hundred times heavier
@@ -76,6 +74,25 @@ EXCEPTIONS = {
     ),
     "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from ridge * I: a sum-scale prior "
     "a heavier stream outweighs sooner (like rls)",
+}
+
+#: ``kalman`` is not among them: a weight is a precision at the stream's own
+#: weight scale, the EW mean weight of its clock instants, which the drift
+#: and the prior are measured against, so a constant factor cancels (and
+#: with it ``seqtest``, which scores ridge against kalman).
+
+#: The specs reaching another path that move where their builder's first
+#: spec does not, and why: each is in the builder's docs.
+REACH_EXCEPTIONS = {
+    # `obs_var` is the noise of a row of weight 1 and an explicit `q` a
+    # drift in the target's own units: neither is measured at the weights'
+    # scale, so rows a hundred times heavier are a hundred times surer
+    # against the same drift.
+    "kalman_shared": "an explicit q is absolute and is not scaled",
+    # The window's precision prior is one row of weight 1 at the window's
+    # start (a model of the window's rows at unit weights), a fixed mass a
+    # heavier stream outweighs sooner, as rls's delta.
+    "ew_class_window": "a window's prior is one unit row at its start",
 }
 
 SCALE = 100.0
@@ -139,4 +156,6 @@ def test_only_the_documented_exceptions_move_with_the_weights_scale():
     builders = {b for name, b, *_ in probe.WORKLOAD if name in EXCEPTIONS}
     for name, builder, *_ in probe.REACH + probe.SINCE_2_0:
         fields = _moved(a, b, name)
-        assert not fields or builder in builders, (name, fields[:4])
+        assert not fields or builder in builders or name in REACH_EXCEPTIONS, (name, fields[:4])
+        if name in REACH_EXCEPTIONS:
+            assert fields, f"{name}: no longer moves; take it off REACH_EXCEPTIONS"

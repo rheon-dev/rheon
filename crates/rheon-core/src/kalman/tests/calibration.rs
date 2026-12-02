@@ -234,3 +234,56 @@ fn a_step_is_half_learned_in_the_same_rows_at_any_weight() {
         assert_eq!(half_time(w), at_one, "w={w}");
     }
 }
+
+/// A weight `k` is the row repeated `k` times at one clock instant: the
+/// weight scale counts the instants that observed a target, the rows of one
+/// instant summed, so the copies' scale is the weighted row's and the drift
+/// and the prior read the same number. Before, the scale counted rows, and
+/// the copies, each of weight 1, read a scale of 1 where the weighted rows
+/// read their mean weight: predictions 12% apart. The first row is single:
+/// the prior is sized on an instant's first row, and a standardized slot's
+/// scale can become usable between two copies, as `tests/test_common_parameters.py`'s
+/// stream also avoids.
+#[test]
+fn a_weight_k_is_k_copies_of_the_row_at_one_instant() {
+    for standardize in [false, true] {
+        for intercept in [false, true] {
+            for obs_var in [None, Some(1.0)] {
+                let mut base = cfg(2, 30.0, true);
+                base.standardize = standardize;
+                base.fit_intercept = intercept;
+                base.emit_mahal = false;
+                if obs_var.is_some() {
+                    base.noise_units = false;
+                    base.obs_var = obs_var;
+                }
+                let mut a = Kalman::new(base.clone()).unwrap();
+                let mut b = Kalman::new(base).unwrap();
+                let mut r = Draws(11);
+                let (mut worst, mut moved): (f64, f64) = (0.0, 0.0);
+                for t in 0..600 {
+                    let x = [1.0 + r.normal(), -2.0 + 3.0 * r.normal()];
+                    let k = if t % 3 == 0 && t > 0 { 2 + t % 2 } else { 1 };
+                    let y = 0.5 + (1.0 + t as f64 / 300.0) * x[0] - x[1] + r.normal();
+                    let d = if t == 0 { 0.0 } else { 1.0 };
+                    let pa = a.step(&x, &[Some(y)], d, k as f64).pred[0];
+                    let pb = b.step(&x, &[Some(y)], d, 1.0).pred[0];
+                    for _ in 1..k {
+                        b.step(&x, &[Some(y)], 0.0, 1.0);
+                    }
+                    assert_eq!(pa.is_nan(), pb.is_nan(), "row {t}");
+                    if pa.is_finite() {
+                        worst = worst.max((pa - pb).abs() / pa.abs().max(1.0));
+                    }
+                    for (ca, cb) in a.coefficients()[0].iter().zip(&b.coefficients()[0]) {
+                        moved = moved.max((ca - cb).abs() / ca.abs().max(1.0));
+                    }
+                }
+                let label =
+                    format!("standardize={standardize} intercept={intercept} obs_var={obs_var:?}");
+                assert!(worst < 1e-12, "{label}: pred {worst}");
+                assert!(moved < 1e-12, "{label}: coef {moved}");
+            }
+        }
+    }
+}

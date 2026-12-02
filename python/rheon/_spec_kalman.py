@@ -478,8 +478,10 @@ def kalman(
     noise ``R_j``, so the covariance itself is ``R_j * P_j``. ``Q`` is the
     process noise in the same units, ``(ln 2 / h_i) ** 2 / w_bar`` from
     ``coef_half_life`` or ``q_i / R_j`` from ``q``, and the prior is
-    ``p0 / w_bar``, with ``w_bar`` the EW mean weight of the rows the target
-    was observed on (1 without a weight column). ``R_j`` is the noise of a
+    ``p0 / w_bar``, with ``w_bar`` the EW mean weight of the clock instants
+    the target was observed at, the rows of one instant summed (1 without a
+    weight column and with one row an instant), so weight ``k`` is the row
+    repeated ``k`` times at one instant. ``R_j`` is the noise of a
     row of weight 1, the EW mean of ``(y_j - z' b_j) ** 2 / v`` over the
     rows the target was predicted on, or ``obs_var``. Under ``obs_var`` the filter runs
     on the covariance itself: ``P_j`` and ``Q`` are ``R_j`` times the above,
