@@ -273,7 +273,12 @@ def dist_fit(
     buffered rows, the normal (``η = λ = 0``) its first guess, once that
     maximum pins both ``ln scale`` and ``λ`` to a standard error of 1/4 and
     its 95% region lies inside the trust radius: 40 to 50 rows of equal
-    weight. Each row after it moves the fit to the same ``θ'`` as the
+    weight. Where that maximum holds the skew on its edge, ``|λ| = 0.99``,
+    the skew's precision is read from its profile likelihood, not from the
+    information there, which grows as ``1/(1 - |λ|)`` toward the edge: its
+    one-sided 95% interval must lie within ``1.96 / 4`` of the edge and
+    within the trust radius along it. Each row after the start
+    moves the fit to the same ``θ'`` as the
     t's, with ``I(θ)`` the skewed t's expected information, which is
     closed, found as the t's is, by Newton's method on the row's observed
     information, also closed. From the fit, with ``G`` the distribution function

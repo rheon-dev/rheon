@@ -5818,7 +5818,9 @@ pub fn all() -> Vec<Case> {
             DistFit::new(dist_fit_skewt_cfg(Some(0.5))).unwrap(),
             0,
             Targets::Linear(2),
-            80
+            // Both targets started (review 584 B3c: a try that holds the
+            // skew on its edge waits for its profile, so they start later).
+            120
         ),
         // PLAN 584-pre: the skewed t after a re-anchor, as the t's.
         case!(
@@ -5828,7 +5830,9 @@ pub fn all() -> Vec<Case> {
             DistFit::new(dist_fit_skewt_cfg(None)).unwrap(),
             0,
             Targets::Trending(2),
-            127
+            // Saved soon after both targets re-anchored (127 before review
+            // 584 B3c moved their starts).
+            385
         ),
         // PLAN 584 M5-4, M5-12f: each family fitted by likelihood on a
         // heavy-tailed, skewed stream with a change of regime at row 300,

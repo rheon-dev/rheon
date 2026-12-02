@@ -31,6 +31,14 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **`dist_fit`'s start reads a coordinate held on a bound by its profile
+  likelihood** (PLAN 584 B3c): the skewed t's information grows as `1/(1 −
+  |λ|)` to its skew's edge, where it read a standard error a seventh of an
+  interior one's. A stream at `λ = 0.3` that started there on 30 rows was
+  not converged 6,000 rows on; it now starts at row 48 and converges by row
+  96. Over 60 streams each of nine skewed-t cases, those not converged at
+  3,000 rows fell from 57 to 18. Moves: `dist_fit.*`.
+
 - **`bandit` reads each arm through the Cholesky factor of `ridge·I + g·D`**
   at the row's decay, where it took an eigendecomposition of the logged
   arm's `D` each row (PLAN 584 M7b): 2.7x to 4.4x faster at 4 to 21 terms

@@ -26,6 +26,16 @@
 //! withholding the rows near the bound). The convergence check is anchored
 //! at the start with no trusted rows, as the t's.
 //!
+//! A maximum held on the skew's edge, `|λ| = 0.99`, has its skew's
+//! precision read from the profile likelihood, not the information there
+//! (`start`): the rows on the short side carry the skew's information with
+//! a factor `1/(1 − |λ|)`, so at the edge it reads a standard error about a
+//! seventh of an interior maximum's at the same rows. 30 rows of a skewed
+//! t(5) at `λ = 0.3` once had their maximum on `(η, λ) = (0, 0.99)`, read
+//! both errors under 1/4 and started there, and the fit was still withheld
+//! as not converged 6,000 rows on; their profile does not pin the edge, and
+//! the stream now starts at row 48, off it, and converges by row 96.
+//!
 //! **Each learned row** of weight `w > 0` moves the fit to the maximum of
 //! the quadratic the rows before it make, at their decayed weight `λW` and
 //! the information at the fit, plus the row's own log density:

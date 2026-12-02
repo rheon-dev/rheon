@@ -646,7 +646,8 @@ fn a_heavy_tail_does_not_collapse_the_scale() {
         // included, and 700 on the fifth, where the trusted sums read the
         // fit as over its bound while the exact decrement was at a third to
         // a half of it (rows 150 to 700): the guard's caution, not the fit's
-        // error.
+        // error. Since the skew's edge is no start (review 584 B3c): 90 to
+        // 323 on seven, 382 on the sixth.
         assert!(not_converged < 720, "{seed}: {not_converged}");
         assert_eq!(m.withheld(0), None, "{seed}");
     }
@@ -674,4 +675,95 @@ fn the_shapes_wald_test_is_judged_from_both_sides() {
         t.kappa = unit / WALD2_95 * k;
         assert_eq!(t.shape_status(&theta, false), want, "{k}");
     }
+}
+
+/// The first row at which the start's try, made row by row as
+/// `try_start` makes it, is taken, and its fit.
+fn first_start(ys: &[f64]) -> Option<(usize, [f64; 4])> {
+    let mut st = Start::default();
+    ys.iter().enumerate().find_map(|(i, &y)| {
+        st.push(y, 1.0, usize::MAX);
+        st.fit(&SkewTLikelihood, None).map(|f| (i + 1, f.0))
+    })
+}
+
+/// A maximum held on the skew's edge is a start only where the likelihood
+/// itself pins it there, from both sides. The first 30 rows of a skewed
+/// t(5) at `λ = 0.3` have their maximum on `(η, λ) = (0, 0.99)`, where the
+/// information, the skew's grown as `1/(1 − |λ|)`, reads the skew's
+/// standard error under 1/4: the start took it, and the stream was still
+/// withheld as not converged 6,000 rows on. The profile at `λ` a trust
+/// radius inside the edge is not below the edge by `χ²₁(0.95)`, so that
+/// try waits; the stream starts off the edge and is converged, at its
+/// maximum, by row 96. The same 30 rows twenty times over pin the edge,
+/// and start there.
+#[test]
+fn a_maximum_on_the_skews_edge_is_a_start_only_where_its_profile_pins_it() {
+    let ys = rows(6000, 900, 5, 0.3, 0.0, 1.0);
+    // The rows' likelihood at row 30 has a maximum on the edge, which the
+    // tries before it, each from the last's maximum, reached; there the
+    // information read both standard errors under 1/4, and the 95% region
+    // of the two free coordinates inside the trust radius: the start took it.
+    let mut st = Start::default();
+    for &y in &ys[..30] {
+        st.push(y, 1.0, usize::MAX);
+    }
+    let mut lo = [f64::NEG_INFINITY, f64::NEG_INFINITY, 0.0, -LAM_MAX];
+    let mut hi = [f64::INFINITY, f64::INFINITY, ETA_MAX, LAM_MAX];
+    // The start those tries took (before review 584 B3c), to 1e-4: a local
+    // maximum of the rows' likelihood (from their median and MAD the
+    // ascent finds an interior one, `λ` 0.5).
+    let near = [-0.1769, 0.0830, 0.0, 0.99];
+    let w = 30.0;
+    let top = st
+        .ascend(&SkewTLikelihood, near, &mut lo, &mut hi, w, 1.0 / w)
+        .expect("a maximum");
+    assert_eq!(
+        (top.theta[2], top.theta[3]),
+        (0.0, LAM_MAX),
+        "{:?}",
+        top.theta
+    );
+    let (_, h, _, _) = exact(&ys[..30], 1.0, &top.theta);
+    let open = [true, true, false, true];
+    for e in [[0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]] {
+        let x = chol_solve(&full(&h), &e, open).unwrap();
+        let se = dot(&e, &x).sqrt();
+        assert!(se < 0.25, "{se}");
+    }
+    assert!(1.0 / w <= crate::dist_fit::trusted::TRUST_RADIUS2 / CHI2_95[1]);
+    // Its profile does not pin it: from that maximum the try waits. The
+    // same rows twenty times over have the same maximum and twenty times
+    // the evidence for it, and there it is a start.
+    let mut twenty = Start::default();
+    for _ in 0..20 {
+        for &y in &ys[..30] {
+            twenty.push(y, 1.0, usize::MAX);
+        }
+    }
+    st.cand = top.theta.to_vec();
+    twenty.cand = top.theta.to_vec();
+    assert!(st.fit(&SkewTLikelihood, None).is_none());
+    let (th, _) = twenty.fit(&SkewTLikelihood, None).expect("a start");
+    assert_eq!(th[3], LAM_MAX, "{th:?}");
+    let (row, th) = first_start(&ys).expect("a start");
+    assert!(row > 30 && th[3].abs() < LAM_MAX, "{row}: {th:?}");
+
+    let mut m = DistFit::new(cfg(f64::INFINITY)).unwrap();
+    let mut last_withheld = 0;
+    for (i, &y) in ys.iter().enumerate() {
+        m.step(&[], &[Some(y)], 1.0, 1.0);
+        if m.withheld(0) == Some(DistWithheld::NotConverged) {
+            last_withheld = i + 1;
+        }
+    }
+    // Measured: the start at row 48 (`λ` 0.53, `η` on its own edge, the
+    // tail's, which is a member), converged from row 96.
+    assert!(last_withheld < 1000, "withheld to row {last_withheld}");
+    let th = theta(&m);
+    let free = free_at(&th, &exact(&ys, 1.0, &th).0, false);
+    let (dec, noise) = exact_decrement(&ys, 1.0, &th, free);
+    // Measured 0.065 against a bound of 9.5.
+    assert!(dec < 0.05 * noise * CHI2_95[3], "{dec}");
+    assert!((th[3] - 0.3).abs() < 0.06, "{th:?}");
 }

@@ -75,12 +75,24 @@
 //! Cauchy's, a member of the family that rows can hold). And both off the
 //! edges of their skew's box, past which each is its one-sided limit (the
 //! inverse Gaussian, the log-normal): a few rows that happened to look
-//! skewed once started a fit there that the rows after it did not move. Both are precisions of the estimate in hand, not counts
-//! of rows: a heavy tail, a short memory or unequal weights take more. A
-//! start inside the first but not the second (35 rows of a skewed t, its
-//! skew's region still as wide as its range) carried the error of its
-//! quadratic for half-lives: the convergence check, rightly, withheld a
-//! normal stream's fit at three times its bound at row 3,000. The trusted
+//! skewed once started a fit there that the rows after it did not move.
+//! Where a maximum holds a coordinate the start pins on a bound that is a
+//! member (the skewed t's skew at `|λ| = 0.99`), the information there is
+//! not the likelihood's curvature toward the inside, so both questions are
+//! asked of the profile likelihood in that coordinate: its one-sided 95%
+//! interval must lie within `z₉₅ · 1/4` of the bound, and within the trust
+//! radius along it. (The skewed t's information grows as `1/(1 − |λ|)` to
+//! its edge, where it read a skew's standard error a seventh of an interior
+//! one's: 30 rows of a skewed t(5) at `λ = 0.3` started there, on the
+//! normal's tail, and were not converged 6,000 rows on. Read as a limit
+//! edge instead, the skew never started a stream whose skew is past the
+//! box: 22 of 60 at `λ = −0.995` in 3,000 rows.) Both are precisions of the
+//! estimate in hand, not counts of rows: a heavy tail, a short memory or
+//! unequal weights take more. A start inside the first but not the second
+//! (35 rows of a skewed t, its skew's region still as wide as its range)
+//! carried the error of its quadratic for half-lives: the convergence
+//! check, rightly, withheld a normal stream's fit at three times its bound
+//! at row 3,000. The trusted
 //! sums of the convergence check start empty at the start's fit: the
 //! buffered rows are not taken as converged there, which is what the check
 //! is to find out. So a fit is first called converged once the rows since
@@ -125,7 +137,7 @@ const AT_MAXIMUM: f64 = 1e-6;
 const NEGLIGIBLE: f64 = 1.0 / 9_007_199_254_740_992.0;
 /// The normal's standard deviation per unit of its median absolute
 /// deviation, `1/Φ⁻¹(¾)`.
-const SD_PER_MAD: f64 = 1.482_602_218_505_602;
+pub(super) const SD_PER_MAD: f64 = 1.482_602_218_505_602;
 /// The bytes a buffered row holds: its value and its weight.
 pub(crate) const ROW_BYTES: u64 = 16;
 
@@ -270,7 +282,7 @@ impl Start {
 
     /// The weighted median of `|y − c|` over the rows (of `y` itself where
     /// `c` is `None`, signed): the lower weighted median.
-    fn median(&self, c: Option<f64>) -> Option<f64> {
+    pub(super) fn median(&self, c: Option<f64>) -> Option<f64> {
         let mut v: Vec<[f64; 2]> = self
             .rows
             .iter()
@@ -345,41 +357,112 @@ impl Start {
         self.cand.clear();
         self.need = 0.0;
         self.wait = libm::ceil(1.0 / kappa) as u64;
+        let top = self.ascend(lik, theta, &mut lo, &mut hi, w, kappa)?;
+        let (theta, free) = (top.theta, top.free);
+        self.cand = theta.to_vec();
+        let info = lik.info(&theta)?;
+        let p = free.iter().filter(|f| **f).count();
+        // Each precision scales as the Kish ratio `κ` at a maximum that holds
+        // still, so the ratio at which all would pass is read off this one:
+        // until the buffer's falls to it, or a Kish size of rows has come
+        // (under a decay it may never), a try would fail again.
+        let mut need = TRUST_RADIUS2 / CHI2_95[p - 1];
+        let i = full::<N, P>(&info);
+        for dir in lik.pinned(&theta) {
+            let own = (dir.iter().filter(|v| **v != 0.0).count() == 1)
+                .then(|| dir.iter().position(|v| *v != 0.0))
+                .flatten();
+            if let Some(k) = own
+                && !free[k]
+                && lo[k] < hi[k]
+            {
+                // A maximum held on a bound of a coordinate it pins is no
+                // stationary point, and the information there is not the
+                // likelihood's curvature toward the inside: the skewed t's
+                // skew carries `1/(1 − |λ|)` of it at its edge, so its
+                // standard error read there was a seventh of an interior
+                // one's (30 rows of a skewed t(5) at `λ = 0.3` started on
+                // `λ = 0.99` and were not converged 6,000 rows on). Both
+                // precisions are read from the likelihood itself instead,
+                // its profile in the coordinate: the coordinate's one-sided
+                // 95% interval must lie within `z₉₅ · START_SE` of the bound,
+                // as a pinned coordinate's would, and within the trust
+                // radius along it in the metric the rows after the start are
+                // stepped in (`δ² / (I⁻¹)_kk ≤ 0.2`), so that a start on the
+                // edge is one the stream's own maximum is near.
+                let open: [bool; N] = std::array::from_fn(|j| free[j] || j == k);
+                let d: [f64; N] = std::array::from_fn(|j| if open[j] { dir[j] } else { 0.0 });
+                let unit = dot(&d, &solve(&i, &d, open)?);
+                if !(unit.is_finite() && unit > 0.0) {
+                    return None;
+                }
+                let reach = (CHI2_95[0].sqrt() * START_SE).min((TRUST_RADIUS2 * unit).sqrt());
+                if !self.edge_pinned(lik, &top, &lo, &hi, k, reach, w, kappa) {
+                    return None;
+                }
+                continue;
+            }
+            let d: [f64; N] = std::array::from_fn(|k| if free[k] { dir[k] } else { 0.0 });
+            let x = solve(&i, &d, free)?;
+            let unit = dot(&d, &x);
+            if !(unit.is_finite() && unit > 0.0) {
+                return None;
+            }
+            need = need.min(START_SE * START_SE / unit);
+        }
+        if !(kappa <= need) {
+            self.need = need;
+            return None;
+        }
+        self.wait = 0;
+        Some((theta, info))
+    }
+
+    /// Fisher scoring from `theta` to the buffer's maximum in the box `lo`,
+    /// `hi` (a cusp's location held there by narrowing it): `None` where it
+    /// stops short of one, or runs to a limit edge of the family.
+    pub(super) fn ascend<const N: usize, const P: usize>(
+        &self,
+        lik: &impl Likelihood<N, P>,
+        mut theta: [f64; N],
+        lo: &mut [f64; N],
+        hi: &mut [f64; N],
+        w: f64,
+        kappa: f64,
+    ) -> Option<Ascent<N>> {
+        let clamp = |th: &mut [f64; N], lo: &[f64; N], hi: &[f64; N]| {
+            for k in 0..N {
+                th[k] = th[k].clamp(lo[k], hi[k]);
+            }
+        };
         let (mut ll, mut g) = self.total(lik, &theta)?;
-        let mut at_max = false;
-        let mut free = [true; N];
         for _ in 0..MAX_ITER {
             let info = lik.info(&theta)?;
-            free = std::array::from_fn(|k| {
+            let free: [bool; N] = std::array::from_fn(|k| {
                 lo[k] < hi[k]
                     && !((theta[k] <= lo[k] && g[k] <= 0.0) || (theta[k] >= hi[k] && g[k] >= 0.0))
             });
             let m = full::<N, P>(&info).map(|r| r.map(|v| v * w));
-            let Some((step, held)) = step_in_box(&theta, &lo, &hi, free, |f| solve(&m, &g, f))
-            else {
-                break;
-            };
-            free = held;
+            let (step, free) = step_in_box(&theta, lo, hi, free, |f| solve(&m, &g, f))?;
             if lik.limit_edges().into_iter().any(|(k, at_lo, at_hi)| {
                 !free[k] && ((at_lo && theta[k] <= lo[k]) || (at_hi && theta[k] >= hi[k]))
             }) {
                 // The rows' maximum runs to an edge of the family's tail that
                 // is a limit of the family, not a fit of it: no start.
-                break;
+                return None;
             }
             let dec = dot(&step, &g);
             if !dec.is_finite() {
-                break;
+                return None;
             }
             if 0.5 * dec <= AT_MAXIMUM * kappa * w {
-                at_max = true;
-                break;
+                return Some(Ascent { theta, ll, free });
             }
             let mut t = 1.0;
             let mut moved = false;
             while t >= MIN_STEP {
                 let mut c: [f64; N] = std::array::from_fn(|k| theta[k] + t * step[k]);
-                clamp(&mut c, &lo, &hi);
+                clamp(&mut c, lo, hi);
                 if let Some((lc, gc)) = self.total(lik, &c)
                     && lc > ll
                 {
@@ -401,47 +484,55 @@ impl Start {
                     hi[0] = theta[0];
                     continue;
                 }
-                break;
-            }
-        }
-        if !at_max {
-            return None;
-        }
-        self.cand = theta.to_vec();
-        let info = lik.info(&theta)?;
-        let p = free.iter().filter(|f| **f).count();
-        // Each precision scales as the Kish ratio `κ` at a maximum that holds
-        // still, so the ratio at which all would pass is read off this one:
-        // until the buffer's falls to it, or a Kish size of rows has come
-        // (under a decay it may never), a try would fail again.
-        let mut need = TRUST_RADIUS2 / CHI2_95[p - 1];
-        // A coordinate's own standard error is read with it free, held at a
-        // bound or not: a maximum that sits on a bound only because the rows
-        // in hand put it there is as uncertain as their information says (60
-        // rows of a skewed t at `λ = −0.4` had their maximum on `λ = −0.99`,
-        // its error ignored, and the fit walked back for a thousand rows).
-        let i = full::<N, P>(&info);
-        for dir in lik.pinned(&theta) {
-            let own = (dir.iter().filter(|v| **v != 0.0).count() == 1)
-                .then(|| dir.iter().position(|v| *v != 0.0))
-                .flatten();
-            let open: [bool; N] =
-                std::array::from_fn(|k| free[k] || (Some(k) == own && lo[k] < hi[k]));
-            let d: [f64; N] = std::array::from_fn(|k| if open[k] { dir[k] } else { 0.0 });
-            let x = solve(&i, &d, open)?;
-            let unit = dot(&d, &x);
-            if !(unit.is_finite() && unit > 0.0) {
                 return None;
             }
-            need = need.min(START_SE * START_SE / unit);
         }
-        if !(kappa <= need) {
-            self.need = need;
-            return None;
-        }
-        self.wait = 0;
-        Some((theta, info))
+        None
     }
+
+    /// Whether the maximum `top`, held on a bound of coordinate `k`, has
+    /// `k`'s one-sided 95% interval within `reach` of the bound: the profile
+    /// maximum with `k` held `reach` inside it is below `top` by the
+    /// likelihood-ratio test's `χ²₁(0.95)`, `2 (ℓ − ℓ_k) / (κ W) ≥
+    /// χ²₁(0.95)` (the statistic of the rows at their Kish size: at unit
+    /// weights `κ W = 1`). A profile that reaches no maximum pins nothing.
+    #[allow(clippy::too_many_arguments)]
+    fn edge_pinned<const N: usize, const P: usize>(
+        &self,
+        lik: &impl Likelihood<N, P>,
+        top: &Ascent<N>,
+        lo: &[f64; N],
+        hi: &[f64; N],
+        k: usize,
+        reach: f64,
+        w: f64,
+        kappa: f64,
+    ) -> bool {
+        let at = if top.theta[k] >= hi[k] {
+            (hi[k] - reach).max(lo[k])
+        } else {
+            (lo[k] + reach).min(hi[k])
+        };
+        let (mut plo, mut phi) = (*lo, *hi);
+        plo[k] = at;
+        phi[k] = at;
+        let mut th = top.theta;
+        th[k] = at;
+        let Some(prof) = self.ascend(lik, th, &mut plo, &mut phi, w, kappa) else {
+            return false;
+        };
+        let lr = 2.0 * (top.ll - prof.ll) / (kappa * w);
+        lr >= CHI2_95[0]
+    }
+}
+
+/// A try's maximum: the fit, the buffer's log likelihood there, and the
+/// coordinates its step left free (a coordinate on a bound its score pushes
+/// out of held).
+pub(super) struct Ascent<const N: usize> {
+    pub(super) theta: [f64; N],
+    pub(super) ll: f64,
+    pub(super) free: [bool; N],
 }
 
 #[cfg(test)]
