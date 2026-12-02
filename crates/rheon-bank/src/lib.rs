@@ -120,6 +120,7 @@
 
 pub mod arrow;
 mod bank;
+pub mod checkpoint;
 mod error;
 mod input;
 mod output;

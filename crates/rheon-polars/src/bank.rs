@@ -4835,8 +4835,8 @@ impl Bank {
                 }
                 Refused::OtherKind(crate::envelope::Kind::Checkpoint) => {
                     "state file: these bytes are a pipeline checkpoint, not a model bank's \
-                     state. Read its stages with rheon.polars.stream.load_checkpoint and load \
-                     the bank's stage."
+                     state. Read its stages with rheon.polars.stream.load_checkpoint (in Rust, \
+                     rheon_bank::checkpoint::load) and load the bank's stage."
                         .to_string()
                 }
                 Refused::OtherKind(_) | Refused::UnknownKind(_) => format!(

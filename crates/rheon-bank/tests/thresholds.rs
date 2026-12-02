@@ -574,3 +574,35 @@ fn a_raw_chunks_clock_meets_the_spec_s_clock_parameters() {
         .to_string();
     assert!(e.contains("a temporal clock"), "{e}");
 }
+
+/// Review 584, P5-5: the crate writes a state to a path atomically, reads
+/// it back, and reads and writes a pipeline checkpoint, whose bank stage
+/// continues as the bank it was saved from.
+#[test]
+fn a_state_and_a_checkpoint_go_to_a_path_and_back() {
+    let dir = std::env::temp_dir().join(format!("rheon-bank-p5-5-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let t = missing_x(120, true);
+    let mut bank = Bank::new(vec![spec(RIDGE)]).unwrap();
+    bank.fit_predict(&t.batch()).unwrap();
+    let path = dir.join("state.rheon");
+    bank.save(&path).unwrap();
+    let loaded = Bank::load(&path, None).unwrap();
+    assert_eq!(loaded.save_bytes().unwrap(), bank.save_bytes().unwrap());
+    let state = bank.save_bytes().unwrap();
+    let ck = dir.join("run.checkpoint");
+    rheon_bank::checkpoint::save(&ck, &[("bank", &state)]).unwrap();
+    let stages = rheon_bank::checkpoint::load(&std::fs::read(&ck).unwrap()).unwrap();
+    assert_eq!(stages.len(), 1);
+    assert_eq!(stages[0].name, "bank");
+    let resumed = Bank::load_bytes(&stages[0].state, None).unwrap();
+    assert_eq!(resumed.save_bytes().unwrap(), state);
+    let e = Bank::load(&dir.join("missing"), None).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Io, "{e:?}");
+    let e = Bank::load_bytes(&std::fs::read(&ck).unwrap(), None).unwrap_err();
+    assert!(
+        e.to_string().contains("rheon_bank::checkpoint::load"),
+        "{e}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
