@@ -1053,7 +1053,7 @@ def test_refusals_for_all_new_options():
         )
     with pytest.raises(ValueError, match="learn=False requires centers"):
         rp.spec.kmeans("k", features=["x0", "x1"], n_clusters=2, learn=False, half_life=10.0)
-    with pytest.raises(ValueError, match="centers has 1 rows, expected n_clusters"):
+    with pytest.raises(ValueError, match=r"centers must hold one center per cluster, n_clusters \(2\), but it holds 1"):
         rp.spec.kmeans(
             "k", features=["x0", "x1"], n_clusters=2, centers=[[0.0, 0.0]], half_life=10.0
         )

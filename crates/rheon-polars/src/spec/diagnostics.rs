@@ -796,9 +796,35 @@ impl Spec {
                     self.model.kind_name()
                 ));
             } else {
+                // Name what does bound the kind's state: a ring sized by its
+                // own budget key, a warm-up's fixed ceiling, or the shape
+                // alone (review 584, P3-19).
+                let bound = match &self.model {
+                    ModelKind::Lasso { .. }
+                    | ModelKind::EwClass { .. }
+                    | ModelKind::EwRidge { .. }
+                    | ModelKind::EwCov { .. }
+                    | ModelKind::Ar { .. }
+                    | ModelKind::Spectral(_)
+                    | ModelKind::VectorAr(_)
+                        if self.model.window_parts().is_some_and(|(w, _)| w.is_some()) =>
+                    {
+                        "whose window's ring is bounded by window_budget"
+                    }
+                    ModelKind::Marginal { .. } => {
+                        "whose rings are bounded by window_budget and bin_budget, and its bin \
+                         refit by refit_budget"
+                    }
+                    ModelKind::Rcov { .. } => "whose block is bounded by block_rows",
+                    ModelKind::KMeans { .. } => {
+                        "whose state is its centers, and whose warm_span start holds rows up \
+                         to a fixed 256 MiB ceiling no setting moves"
+                    }
+                    _ => "whose state has a fixed size for its parameters",
+                };
                 no.refuse(format!(
-                    "spec {name:?}: max_state_bytes does not apply to {}, whose state has a fixed \
-                     size for its parameters. Leave out max_state_bytes.",
+                    "spec {name:?}: max_state_bytes does not apply to {}, {bound}. Leave out \
+                     max_state_bytes.",
                     self.model.kind_name()
                 ));
             }

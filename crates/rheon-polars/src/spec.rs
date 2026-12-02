@@ -219,8 +219,8 @@ pub enum ModelKind {
         /// Threads of the bank's pool the Gram's `k²` work may run on
         /// (docs/PLAN.md tasks 225 and 253): a block's merge under
         /// `gram_block_rows`, the per-row update otherwise. A count is
-        /// capped at the pool's size, `"auto"` is the whole pool, and absent
-        /// is one. The same bits at every count. Skipped when absent, so
+        /// capped at the pool's size, and `"auto"`, the default (absent), is
+        /// the pool's share for the chunk. The same bits at every count. Skipped when absent, so
         /// only a spec that sets it writes it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gram_threads: Option<GramThreads>,
@@ -514,7 +514,8 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
         /// The MiB the refit buffers of all this spec's groups may reserve
-        /// (`Bank`, docs/PLAN.md task 277): absent is 256, `inf` no bound.
+        /// (`Bank`, docs/PLAN.md task 277): absent is [`REFIT_BUDGET_MIB`],
+        /// `inf` no bound.
         /// Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refit_budget: Option<Num>,
@@ -644,7 +645,7 @@ pub enum ModelKind {
         lags: Option<Vec<usize>>,
         /// Threads of the bank's pool the per-row update of the `k × k`
         /// co-moments may run on (docs/PLAN.md tasks 225 and 253), as
-        /// `EwRidge`'s: the same bits at every count, absent is one,
+        /// `EwRidge`'s: the same bits at every count, absent is `"auto"`,
         /// skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gram_threads: Option<GramThreads>,
@@ -2692,10 +2693,9 @@ pub struct Spec {
     /// read 1.0 for every such fit before this), `r2` is the Brier skill
     /// score against the running base rate, and `ic` is the point-biserial
     /// correlation between the probability and the label -- both under
-    /// their usual names, since the formula does not change. There is no
-    /// log loss here; `rheon.eval.metrics(..., binary=True)` adds
-    /// it over the collected frame (a streaming version would put a `ln`
-    /// result into the state, which `docs/PLAN.md` §11a's B4 rule forbids).
+    /// their usual names, since the formula does not change. The streaming
+    /// `log_loss` is `emit_metrics`' (`spec/metrics.rs`), on binary fits
+    /// alone.
     ///
     /// The sign test is about zero for every target, so a target that sits
     /// about 1, such as a plain ratio of two prices, reads 1.0 whatever the
@@ -2724,8 +2724,10 @@ pub struct Spec {
     /// conformal p-value on `|resid| / sigma`. Skipped when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub emit_conformal_p: bool,
-    /// Row window size for `emit_conformal_p` (default 1000 when neither row
-    /// nor clock window is given). Skipped when absent.
+    /// Row window size for `emit_conformal_p` when neither this nor
+    /// `conformal_p_window_size` is given:
+    /// [`Spec::conformal_p_window_rows_or_default`], `ceil(10 · half_life)`
+    /// on a row clock under a finite decay, else 1000. Skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conformal_p_window_rows: Option<usize>,
     /// Clock-span window size for `emit_conformal_p` (mutually exclusive with

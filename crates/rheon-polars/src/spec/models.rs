@@ -672,15 +672,17 @@ impl Spec {
                 if let Some(cs) = centers {
                     if *learn == Some(true) {
                         no.refuse(format!(
-                            "spec {:?}: learn=True cannot be set with centers: given centers are \
-                             frozen. Leave out learn or set learn=False.",
+                            "spec {:?}: learn=True cannot be set with centers, which are frozen: \
+                             given centers are read as they are and never learned. Leave out \
+                             learn, or leave out centers to learn them from the stream.",
                             self.name
                         ));
                     }
                     if *k > 0 && cs.len() != *k {
                         no.refuse(format!(
-                            "spec {:?}: centers has {} rows, expected n_clusters ({}). Pass one \
-                             center per cluster.",
+                            "spec {:?}: centers must hold one center per cluster, n_clusters \
+                             ({2}), but it holds {1}. Pass {2} centers, or set n_clusters to \
+                             {1}.",
                             self.name,
                             cs.len(),
                             k
@@ -689,15 +691,17 @@ impl Spec {
                     if cs.iter().any(|c| c.len() != self.k()) {
                         no.refuse(format!(
                             "spec {:?}: every center in centers must have one coordinate per \
-                             feature ({}). Pass one coordinate per feature for every center.",
+                             feature ({}), but one has another count. Pass one coordinate per \
+                             feature, in the order of features, for every center.",
                             self.name,
                             self.k()
                         ));
                     }
                     if cs.iter().flatten().any(|v| !v.is_finite()) {
                         no.refuse(format!(
-                            "spec {:?}: centers must hold finite numbers. Pass finite coordinates \
-                             in every center.",
+                            "spec {:?}: centers must hold finite numbers, but one coordinate \
+                             is not finite, which no row's distance could be read from. Pass \
+                             finite coordinates in every center.",
                             self.name
                         ));
                     }
@@ -1659,9 +1663,6 @@ impl Spec {
                     );
                 }
             }
-            // Every parameter check is `DecoCfg::validate`'s, so that the
-            // CLI and the bank get the same messages; only
-            // the block *names* are resolved here, where the feature list is.
             ModelKind::Bocpd {
                 hazard,
                 hazard_col,
@@ -1937,8 +1938,10 @@ impl Spec {
                 }
                 no.take(crate::stream::rcov_cfg(self).map(|_| ()));
             }
-            // The configuration checks the blocks by name, a column that is
-            // not a feature among them.
+            // Every parameter check is `DecoCfg::validate`'s, so that the
+            // CLI and the bank get the same messages; the configuration
+            // resolves the blocks by name, a column that is not a feature
+            // among them.
             ModelKind::Deco { .. } => {
                 no.take(crate::stream::deco_cfg(self).map(|_| ()));
             }
@@ -2334,24 +2337,34 @@ impl Spec {
                 if *evidence {
                     if constraints.is_some() {
                         no.refuse(format!(
-                            "spec {:?}: evidence=True cannot be combined with linear constraints. \
-                             Leave constraints out, or set evidence=False.",
+                            "spec {:?}: evidence=True cannot be combined with linear constraints: \
+                             the evidence's fixed point reads the count of well-determined \
+                             parameters, gamma = sum(lambda_i / (lambda_i + alpha)), from the \
+                             unconstrained Gram's spectrum, and a constraint takes directions out \
+                             of the fit that the spectrum still counts. Leave constraints out, or \
+                             set evidence=False.",
                             self.name
                         ));
                     }
                     if coef_min.is_some() || coef_max.is_some() || coef_sum.is_some() {
                         no.refuse(format!(
                             "spec {:?}: evidence=True cannot be combined with coef_min, coef_max \
-                             or coef_sum. Leave out coef_min, coef_max and coef_sum, or set \
-                             evidence=False.",
+                             or coef_sum: the evidence's fixed point reads the count of \
+                             well-determined parameters from the unconstrained Gram's spectrum, \
+                             and a bound or a sum takes directions out of the fit that the \
+                             spectrum still counts. Leave out coef_min, coef_max and coef_sum, or \
+                             set evidence=False.",
                             self.name
                         ));
                     }
                     if prior_from.is_some() || prior_weight.is_some() || !*prior_include_intercept {
                         no.refuse(format!(
                             "spec {:?}: evidence=True cannot be combined with prior_from, \
-                             prior_weight or prior_include_intercept=False. Leave them out, or \
-                             set evidence=False.",
+                             prior_weight or prior_include_intercept=False: the evidence chooses \
+                             the precision of a prior centred on 0, and a hierarchical prior is a \
+                             second prior, with its own centre and weight, that the evidence's \
+                             fixed point does not account for. Leave them out, or set \
+                             evidence=False.",
                             self.name
                         ));
                     }
@@ -2365,7 +2378,10 @@ impl Spec {
                     if *ridge_scale == RidgeScale::Sum {
                         no.refuse(format!(
                             "spec {:?}: evidence=True cannot be combined with \
-                             ridge_scale=\"sum\". Set ridge_scale=\"mean\", or set evidence=False.",
+                             ridge_scale=\"sum\": the evidence chooses the ridge as the ratio \
+                             of its two precisions, in the units of the Gram it maximizes over, \
+                             and a second scale on it would put the fit at a ridge the evidence \
+                             did not choose. Set ridge_scale=\"mean\", or set evidence=False.",
                             self.name
                         ));
                     }
