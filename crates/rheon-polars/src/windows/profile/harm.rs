@@ -80,22 +80,23 @@ use super::super::KernelDef;
 /// floor of the variance's residual share `c_B(φ)`.
 const PIVOT: f64 = 1e-12;
 
-/// Solve `A X = B` for the `p × p` symmetric `a` (row-major) and the
-/// columns of `b` (column-major, `p` a column), by Cholesky with no jitter;
-/// `None` where `A` is not positive definite as [`PIVOT`] reads it.
-fn solve(a: &[f64], b: &[f64], p: usize) -> Option<Vec<f64>> {
+/// The Cholesky factor `L` of the `p × p` symmetric `a` (row-major) into
+/// `l`, with no jitter; `false` where `A` is not positive definite as
+/// [`PIVOT`] reads it.
+fn factor(a: &[f64], p: usize, l: &mut Vec<f64>) -> bool {
     let scale = (0..p).map(|i| a[i * p + i]).fold(0.0, f64::max);
     if !(scale > 0.0 && scale.is_finite()) {
-        return None;
+        return false;
     }
-    let mut l = vec![0.0; p * p];
+    l.clear();
+    l.resize(p * p, 0.0);
     for j in 0..p {
         let mut d = a[j * p + j];
         for k in 0..j {
             d -= l[j * p + k] * l[j * p + k];
         }
         if d.is_nan() || d <= PIVOT * scale {
-            return None;
+            return false;
         }
         let d = d.sqrt();
         l[j * p + j] = d;
@@ -107,22 +108,89 @@ fn solve(a: &[f64], b: &[f64], p: usize) -> Option<Vec<f64>> {
             l[i * p + j] = v / d;
         }
     }
+    true
+}
+
+/// `col ← A⁻¹ col` from `A`'s factor `l`: the forward and the backward
+/// substitution.
+fn solve_col(l: &[f64], col: &mut [f64], p: usize) {
+    for i in 0..p {
+        let mut v = col[i];
+        for k in 0..i {
+            v -= l[i * p + k] * col[k];
+        }
+        col[i] = v / l[i * p + i];
+    }
+    for i in (0..p).rev() {
+        let mut v = col[i];
+        for k in i + 1..p {
+            v -= l[k * p + i] * col[k];
+        }
+        col[i] = v / l[i * p + i];
+    }
+}
+
+/// `A⁻¹` from `A`'s factor `l` into `inv`, column `c` at `inv[c p ..]`: the
+/// bits [`solve_col`] gives each column of the identity. The columns are
+/// solved together, row by row (`x`, row-major, holds them), so each step
+/// is one scaled row taken from another, which runs as a vector; each entry
+/// sees the same operations in the same order as its column's solve. The
+/// forward pass skips the entries above the diagonal of each column, which
+/// are 0 there and leave every entry they meet as it was.
+fn inverse(l: &[f64], p: usize, x: &mut Vec<f64>, inv: &mut Vec<f64>) {
+    x.clear();
+    x.resize(p * p, 0.0);
+    for i in 0..p {
+        let (done, rest) = x.split_at_mut(i * p);
+        let row = &mut rest[..p];
+        row[i] = 1.0;
+        for k in 0..i {
+            let lik = l[i * p + k];
+            let from = &done[k * p..k * p + k + 1];
+            for (r, f) in row[..=k].iter_mut().zip(from) {
+                *r -= lik * f;
+            }
+        }
+        let d = l[i * p + i];
+        for r in &mut row[..=i] {
+            *r /= d;
+        }
+    }
+    for i in (0..p).rev() {
+        let (head, later) = x.split_at_mut((i + 1) * p);
+        let row = &mut head[i * p..];
+        for k in i + 1..p {
+            let lki = l[k * p + i];
+            let from = &later[(k - i - 1) * p..(k - i) * p];
+            for (r, f) in row.iter_mut().zip(from) {
+                *r -= lki * f;
+            }
+        }
+        let d = l[i * p + i];
+        for r in row.iter_mut() {
+            *r /= d;
+        }
+    }
+    inv.clear();
+    inv.resize(p * p, 0.0);
+    for i in 0..p {
+        for c in 0..p {
+            inv[c * p + i] = x[i * p + c];
+        }
+    }
+}
+
+/// Solve `A X = B` for the columns of `b` (column-major, `p` a column);
+/// `None` where `A` is not positive definite.
+#[cfg(test)]
+fn solve(a: &[f64], b: &[f64], p: usize) -> Option<Vec<f64>> {
+    let mut l = Vec::new();
+    if !factor(a, p, &mut l) {
+        return None;
+    }
     let mut x = b.to_vec();
     for col in x.chunks_mut(p) {
-        for i in 0..p {
-            let mut v = col[i];
-            for k in 0..i {
-                v -= l[i * p + k] * col[k];
-            }
-            col[i] = v / l[i * p + i];
-        }
-        for i in (0..p).rev() {
-            let mut v = col[i];
-            for k in i + 1..p {
-                v -= l[k * p + i] * col[k];
-            }
-            col[i] = v / l[i * p + i];
-        }
+        solve_col(&l, col, p);
     }
     Some(x)
 }
@@ -201,8 +269,9 @@ fn on_pair(sums: &[f64], i: usize, j: usize) -> f64 {
 
 /// The product of two Fourier series, of `(a.len() − 1) / 2` and
 /// `(b.len() − 1) / 2` harmonics, as one of their sum.
-fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
-    let mut out = vec![0.0; a.len() + b.len() - 1];
+fn product(a: &[f64], b: &[f64], out: &mut Vec<f64>) {
+    out.clear();
+    out.resize(a.len() + b.len() - 1, 0.0);
     for (i, &x) in a.iter().enumerate() {
         if x == 0.0 {
             continue;
@@ -213,7 +282,6 @@ fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
             }
         }
     }
-    out
 }
 
 /// `Σ ω (Σᵢ aᵢ zᵢ)(Σⱼ bⱼ yⱼ)` for two series `a` and `b`, read from the
@@ -233,8 +301,9 @@ fn on_product(sums: &[f64], a: &[f64], b: &[f64]) -> f64 {
 
 /// The quadratic form `zᵀ Q z` of a symmetric `p × p` `q` (row-major) as a
 /// Fourier series of `2K` harmonics.
-fn quadratic(q: &[f64], p: usize) -> Vec<f64> {
-    let mut out = vec![0.0; 2 * p - 1];
+fn quadratic(q: &[f64], p: usize, out: &mut Vec<f64>) {
+    out.clear();
+    out.resize(2 * p - 1, 0.0);
     for i in 0..p {
         for j in 0..p {
             for (k, c) in pair(i, j) {
@@ -242,7 +311,82 @@ fn quadratic(q: &[f64], p: usize) -> Vec<f64> {
             }
         }
     }
-    out
+}
+
+/// The working arrays of a read, kept between rows so that a row's read
+/// allocates nothing; none of them is state. A thread's reads use them one
+/// at a time.
+#[derive(Debug, Default)]
+struct Scratch {
+    /// `G` and `G₂`, row-major, and `G`'s Cholesky factor.
+    a: Vec<f64>,
+    g2: Vec<f64>,
+    l: Vec<f64>,
+    /// `β` and `g = G⁻¹ z(φ)`.
+    beta: Vec<f64>,
+    g: Vec<f64>,
+    /// `G⁻¹` (by columns) and the rows the inverse is solved in.
+    inv: Vec<f64>,
+    x: Vec<f64>,
+    /// `G⁻¹ G₂` and `M = G⁻¹ G₂ G⁻¹`.
+    t: Vec<f64>,
+    m: Vec<f64>,
+    /// The fitted curve's square and a quadratic form, as series.
+    sq: Vec<f64>,
+    quad: Vec<f64>,
+    /// The basis at the phase read, and at a row's phase.
+    z: Vec<f64>,
+    y: Vec<f64>,
+    /// The two stacks of a window, merged.
+    all: Option<Gram>,
+}
+
+thread_local! {
+    static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::new(Scratch::default());
+}
+
+impl Scratch {
+    /// `c_B(φ) = Σ aᵢ (1 − 2 hᵢ + zᵢᵀ M zᵢ)` (module docs), from `g = G⁻¹
+    /// z(φ)`, `G⁻¹` and `G₂` as [`Gram::read`] left them: `Σ aᵢ = 1`,
+    /// `Σ aᵢ hᵢ = Σ ω² (zᵀg)(zᵀ G⁻¹ z)` and `Σ aᵢ zᵢᵀ M zᵢ = Σ ω (zᵀg)(zᵀ M
+    /// z)`, each a product of series read from `s2` or `s`. Each product of
+    /// matrices adds a scaled row of the right factor at a time, which runs
+    /// as a vector, each entry's terms in the order of its dot product.
+    fn share_b(&mut self, s: &[f64], s2: &[f64], p: usize) -> f64 {
+        // What `Iterator::sum` starts from, so each entry is its sum's bits.
+        let zero = std::iter::empty::<f64>().sum::<f64>();
+        let (inv, g2) = (&self.inv[..], &self.g2[..]);
+        // `t = G⁻¹ G₂`; `inv[i p + k]` is entry `k` of column `i` of the
+        // inverse, read as its row `i` as the dot product read it.
+        self.t.clear();
+        self.t.resize(p * p, zero);
+        for i in 0..p {
+            let row = &mut self.t[i * p..(i + 1) * p];
+            for k in 0..p {
+                let f = inv[i * p + k];
+                for (r, b) in row.iter_mut().zip(&g2[k * p..(k + 1) * p]) {
+                    *r += f * b;
+                }
+            }
+        }
+        // `M = t G⁻¹`.
+        self.m.clear();
+        self.m.resize(p * p, zero);
+        for i in 0..p {
+            let row = &mut self.m[i * p..(i + 1) * p];
+            for k in 0..p {
+                let f = self.t[i * p + k];
+                for (r, b) in row.iter_mut().zip(&inv[k * p..(k + 1) * p]) {
+                    *r += f * b;
+                }
+            }
+        }
+        quadratic(inv, p, &mut self.quad);
+        let lev = on_product(s2, &self.g, &self.quad);
+        quadratic(&self.m, p, &mut self.quad);
+        let spread = on_product(s, &self.g, &self.quad);
+        1.0 - 2.0 * lev + spread
+    }
 }
 
 /// The weighted Fourier sums of `n` rows, seen from `tau` (module
@@ -309,6 +453,7 @@ impl Gram {
     }
 
     /// No rows, shaped as this one.
+    #[cfg(test)]
     fn cleared(&self, tau: f64) -> Gram {
         Gram {
             tau,
@@ -317,6 +462,7 @@ impl Gram {
     }
 
     /// Seen from `tau`, at or after its own.
+    #[cfg(test)]
     fn at(&self, k: &KernelDef, tau: f64) -> Gram {
         if self.n == 0.0 {
             return self.cleared(tau);
@@ -332,6 +478,60 @@ impl Gram {
             u: self.u.iter().map(|v| v * d).collect(),
             tau,
             c: self.c,
+        }
+    }
+
+    /// [`Self::at`] in place: the same products, so the same bits.
+    fn decay_to(&mut self, k: &KernelDef, tau: f64) {
+        if self.n == 0.0 {
+            for v in [&mut self.s, &mut self.s2, &mut self.t, &mut self.u] {
+                v.fill(0.0);
+            }
+            self.c = 0.0;
+        } else {
+            let d = k.discount(tau - self.tau);
+            let dd = d * d;
+            for v in [&mut self.s, &mut self.t, &mut self.u] {
+                for v in v.iter_mut() {
+                    *v *= d;
+                }
+            }
+            for v in &mut self.s2 {
+                *v *= dd;
+            }
+        }
+        self.tau = tau;
+    }
+
+    /// `self.at(k, back.tau).merge(&back)` into `out`, both holding rows:
+    /// [`Self::merge`]'s arithmetic, with `back` read at its own time
+    /// (a discount of 1 exactly) and no array allocated.
+    fn merged_into(&self, k: &KernelDef, back: &Gram, out: &mut Gram) {
+        let at = back.tau;
+        let d = k.discount(at - self.tau);
+        let dd = d * d;
+        let delta = back.c - self.c;
+        let scaled = |out: &mut Vec<f64>, a: &[f64], f: f64| {
+            out.clear();
+            out.extend(a.iter().map(|v| v * f));
+        };
+        scaled(&mut out.s, &self.s, d);
+        scaled(&mut out.s2, &self.s2, dd);
+        scaled(&mut out.t, &self.t, d);
+        scaled(&mut out.u, &self.u, d);
+        out.n = self.n + back.n;
+        out.tau = at;
+        out.c = self.c;
+        for i in 0..out.u.len() {
+            out.u[i] += back.u[i] + delta * (2.0 * back.t[i] + delta * back.s[i]);
+        }
+        for i in 0..out.t.len() {
+            out.t[i] += back.t[i] + delta * back.s[i];
+        }
+        for (a, b) in [(&mut out.s, &back.s), (&mut out.s2, &back.s2)] {
+            for (a, b) in a.iter_mut().zip(b) {
+                *a += b;
+            }
         }
     }
 
@@ -380,6 +580,7 @@ impl Gram {
 
     /// The sum of two seen from one time, the other's sums taken to this
     /// one's shift.
+    #[cfg(test)]
     fn merge(mut self, o: &Gram) -> Gram {
         if o.n == 0.0 {
             return self;
@@ -407,8 +608,9 @@ impl Gram {
     }
 
     /// `G` (from `s`) or `G₂` (from `s2`), `p × p` row-major.
-    fn gram_of(sums: &[f64], p: usize) -> Vec<f64> {
-        let mut a = vec![0.0; p * p];
+    fn gram_of(sums: &[f64], p: usize, a: &mut Vec<f64>) {
+        a.clear();
+        a.resize(p * p, 0.0);
         for i in 0..p {
             for j in i..p {
                 let v = on_pair(sums, i, j);
@@ -416,33 +618,28 @@ impl Gram {
                 a[j * p + i] = v;
             }
         }
-        a
     }
 
     /// The fit at basis `z`: the mean, or the variance, per `def`; NaN where
-    /// it is withheld.
-    fn read(&self, def: &ProfileDef, z: &[f64]) -> f64 {
+    /// it is withheld. `sc` holds the read's working arrays, so that a row's
+    /// read allocates nothing.
+    fn read(&self, def: &ProfileDef, z: &[f64], sc: &mut Scratch) -> f64 {
         if self.n < f64::from(def.min_samples.max(1)) {
             return f64::NAN;
         }
         let p = self.p();
-        let a = Self::gram_of(&self.s, p);
-        // The right-hand sides: the moments of `x − c` and `z`, for `β` and
-        // `g = G⁻¹ z`.
-        let var = def.stat != ProfileStat::Mean;
-        let mut b = self.t[..p].to_vec();
-        b.extend_from_slice(z);
-        if var {
-            // `G⁻¹` too, for `c_B`, from the one factorization.
-            for i in 0..p {
-                b.extend((0..p).map(|j| if i == j { 1.0 } else { 0.0 }));
-            }
-        }
-        let Some(x) = solve(&a, &b, p) else {
+        Self::gram_of(&self.s, p, &mut sc.a);
+        if !factor(&sc.a, p, &mut sc.l) {
             return f64::NAN;
-        };
-        let (beta, rest) = x.split_at(p);
-        let (g, inv) = rest.split_at(p);
+        }
+        // `β = G⁻¹ (moments of x − c)` and `g = G⁻¹ z`, from the one factor.
+        sc.beta.clear();
+        sc.beta.extend_from_slice(&self.t[..p]);
+        solve_col(&sc.l, &mut sc.beta, p);
+        sc.g.clear();
+        sc.g.extend_from_slice(z);
+        solve_col(&sc.l, &mut sc.g, p);
+        let (beta, g) = (&sc.beta[..], &sc.g[..]);
         let dot = |u: &[f64], v: &[f64]| u.iter().zip(v).map(|(u, v)| u * v).sum::<f64>();
         let n_eff = 1.0 / dot(g, z);
         if !(n_eff.is_finite() && n_eff > 0.0) {
@@ -453,13 +650,14 @@ impl Gram {
         // fit through as many rows as terms, read at a row's phase), which a
         // bucket of one row reads too, and rounding puts it either side of
         // 0, so the floor is `−PIVOT`.
-        let g2 = Self::gram_of(&self.s2, p);
+        Self::gram_of(&self.s2, p, &mut sc.g2);
+        let g2 = &sc.g2[..];
         let quad = |m: &[f64], v: &[f64]| {
             (0..p)
                 .map(|i| v[i] * dot(&m[i * p..(i + 1) * p], v))
                 .sum::<f64>()
         };
-        let share = 1.0 - quad(&g2, g);
+        let share = 1.0 - quad(g2, g);
         if share.is_nan() || share < -PIVOT {
             return f64::NAN;
         }
@@ -470,20 +668,20 @@ impl Gram {
         }
         // `q = Σ ω z (x − zᵀβ)²` from the sums: `u − 2 H β + C γ`, `γ` the
         // square of the fitted curve as a series.
-        let sq = product(beta, beta);
-        let q: Vec<f64> = (0..p)
-            .map(|i| {
-                let hb: f64 = (0..p).map(|j| beta[j] * on_pair(&self.t, i, j)).sum();
-                let cg: f64 = sq
-                    .iter()
-                    .enumerate()
-                    .map(|(m, gm)| gm * on_pair(&self.s, i, m))
-                    .sum();
-                self.u[i] - 2.0 * hb + cg
-            })
-            .collect();
-        let v = dot(g, &q);
-        let c_b = Self::share_b(inv, &g2, g, &self.s, &self.s2, p);
+        product(beta, beta, &mut sc.sq);
+        let sq = &sc.sq[..];
+        let mut v = std::iter::empty::<f64>().sum::<f64>();
+        for (i, gi) in g.iter().enumerate() {
+            let hb: f64 = (0..p).map(|j| beta[j] * on_pair(&self.t, i, j)).sum();
+            let cg: f64 = sq
+                .iter()
+                .enumerate()
+                .map(|(m, gm)| gm * on_pair(&self.s, i, m))
+                .sum();
+            v += gi * (self.u[i] - 2.0 * hb + cg);
+        }
+        inverse(&sc.l, p, &mut sc.x, &mut sc.inv);
+        let c_b = sc.share_b(&self.s, &self.s2, p);
         if c_b.is_nan() || c_b <= PIVOT {
             return f64::NAN;
         }
@@ -498,35 +696,14 @@ impl Gram {
         }
     }
 
-    /// `c_B(φ) = Σ aᵢ (1 − 2 hᵢ + zᵢᵀ M zᵢ)` (module docs), `g = G⁻¹ z(φ)`:
-    /// `Σ aᵢ = 1`, `Σ aᵢ hᵢ = Σ ω² (zᵀg)(zᵀ G⁻¹ z)` and `Σ aᵢ zᵢᵀ M zᵢ =
-    /// Σ ω (zᵀg)(zᵀ M z)`, each a product of series read from `s2` or `s`.
-    /// `inv` is `G⁻¹`, its columns `p` at a time (symmetric, so its rows).
-    fn share_b(inv: &[f64], g2: &[f64], g: &[f64], s: &[f64], s2: &[f64], p: usize) -> f64 {
-        // `M = G⁻¹ G₂ G⁻¹`.
-        let mut t = vec![0.0; p * p];
-        for i in 0..p {
-            for j in 0..p {
-                t[i * p + j] = (0..p).map(|k| inv[i * p + k] * g2[k * p + j]).sum();
-            }
-        }
-        let mut m = vec![0.0; p * p];
-        for i in 0..p {
-            for j in 0..p {
-                m[i * p + j] = (0..p).map(|k| t[i * p + k] * inv[k * p + j]).sum();
-            }
-        }
-        let lev = on_product(s2, g, &quadratic(inv, p));
-        let spread = on_product(s, g, &quadratic(&m, p));
-        1.0 - 2.0 * lev + spread
-    }
-
     /// The fit's weight at basis `z`, `1 / (zᵀ G⁻¹ z)`; NaN where `G` is
     /// not positive definite.
     #[cfg(test)]
     fn n_eff(&self, z: &[f64]) -> f64 {
         let p = self.p();
-        match solve(&Self::gram_of(&self.s, p), z, p) {
+        let mut a = Vec::new();
+        Self::gram_of(&self.s, p, &mut a);
+        match solve(&a, z, p) {
             Some(x) => 1.0 / x.iter().zip(z).map(|(x, z)| x * z).sum::<f64>(),
             None => f64::NAN,
         }
@@ -651,11 +828,11 @@ impl Harm {
         w: f64,
     ) {
         let (at, tau, phi) = row;
-        let mut z = Vec::new();
-        self.back.row_basis(phi, &mut z);
-        let mut b = self.back.at(k, tau);
-        b.add(&z, x, w);
-        self.back = b;
+        SCRATCH.with_borrow_mut(|sc| {
+            self.back.row_basis(phi, &mut sc.y);
+            self.back.decay_to(k, tau);
+            self.back.add(&sc.y, x, w);
+        });
         if def.window.is_some() {
             self.rows.push_back(HRow { at, tau, phi, x, w });
         }
@@ -666,23 +843,27 @@ impl Harm {
     /// time, not decayed to the row read, where a phase whose rows are all
     /// more than 1,074 half-lives old would read nothing.
     pub(super) fn read(&self, def: &ProfileDef, k: &KernelDef, phi: f64) -> f64 {
-        let front = self.suffix.front();
-        let at = match (front.filter(|g| g.n > 0.0), self.back.n > 0.0) {
-            (_, true) => self.back.tau,
-            (Some(f), false) => f.tau,
-            (None, false) => return f64::NAN,
-        };
-        let front = front.map_or_else(
-            || Gram {
-                tau: at,
-                ..Gram::empty(def.harmonics, def.keeps_g2())
-            },
-            |g| g.at(k, at),
-        );
-        let all = front.merge(&self.back.at(k, at));
-        let mut z = Vec::with_capacity(def.terms());
-        basis(def.harmonics, phi, &mut z);
-        all.read(def, &z)
+        SCRATCH.with_borrow_mut(|sc| {
+            let mut z = std::mem::take(&mut sc.z);
+            basis(def.harmonics, phi, &mut z);
+            // A stack with no rows adds nothing, and the other is read at
+            // its own time, where its discount is 1 exactly: it is read as
+            // it stands.
+            let v = match (self.suffix.front().filter(|g| g.n > 0.0), self.back.n > 0.0) {
+                (None, false) => f64::NAN,
+                (None, true) => self.back.read(def, &z, sc),
+                (Some(f), false) => f.read(def, &z, sc),
+                (Some(f), true) => {
+                    let mut all = sc.all.take().unwrap_or_else(|| f.clone());
+                    f.merged_into(k, &self.back, &mut all);
+                    let v = all.read(def, &z, sc);
+                    sc.all = Some(all);
+                    v
+                }
+            };
+            sc.z = z;
+            v
+        })
     }
 }
 
@@ -820,7 +1001,7 @@ mod tests {
             harmonics: g.k(),
             ..var_def()
         };
-        g.read(&def, &z)
+        g.read(&def, &z, &mut Scratch::default())
     }
 
     /// The one-pass sums give the definition's fit, variance and shares:
@@ -1020,7 +1201,10 @@ mod tests {
             }
             let all = |f: &Gram, b: &Gram| f.at(&k, tau).merge(&b.at(&k, tau));
             let (mine, reference) = (all(&front, &back), all(&front0, &back0));
-            let (got, want) = (mine.read(&def, &z), reference.read(&def, &z));
+            let (got, want) = (
+                mine.read(&def, &z, &mut Scratch::default()),
+                reference.read(&def, &z, &mut Scratch::default()),
+            );
             assert_eq!(got.is_nan(), want.is_nan(), "row {i}: {got} {want}");
             if !want.is_nan() {
                 let scale = want.max(reference.u[0] / reference.s[0]);
@@ -1205,5 +1389,199 @@ mod tests {
         // A turn-over puts the rows in the front stack; the back is empty.
         h.evict(&def, &k, ClockValue::F64(1e8));
         assert!((h.read(&def, &k, 0.5) - 5.0).abs() < 1e-9);
+    }
+
+    /// The read as 2a9 of PLAN 584 B4 wrote it (f775e934b), each array
+    /// allocated and `G⁻¹` solved column by column: the reference the
+    /// allocation-free read is held to, to the bit.
+    fn read_before(g: &Gram, def: &ProfileDef, z: &[f64]) -> f64 {
+        if g.n < f64::from(def.min_samples.max(1)) {
+            return f64::NAN;
+        }
+        let p = g.p();
+        let gram = |sums: &[f64]| {
+            let mut a = Vec::new();
+            Gram::gram_of(sums, p, &mut a);
+            a
+        };
+        let a = gram(&g.s);
+        let var = def.stat != ProfileStat::Mean;
+        let mut b = g.t[..p].to_vec();
+        b.extend_from_slice(z);
+        if var {
+            for i in 0..p {
+                b.extend((0..p).map(|j| if i == j { 1.0 } else { 0.0 }));
+            }
+        }
+        let Some(x) = solve(&a, &b, p) else {
+            return f64::NAN;
+        };
+        let (beta, rest) = x.split_at(p);
+        let (gz, inv) = rest.split_at(p);
+        let dot = |u: &[f64], v: &[f64]| u.iter().zip(v).map(|(u, v)| u * v).sum::<f64>();
+        let n_eff = 1.0 / dot(gz, z);
+        if !(n_eff.is_finite() && n_eff > 0.0) {
+            return f64::NAN;
+        }
+        let g2 = gram(&g.s2);
+        let quad = |m: &[f64], v: &[f64]| {
+            (0..p)
+                .map(|i| v[i] * dot(&m[i * p..(i + 1) * p], v))
+                .sum::<f64>()
+        };
+        let share = 1.0 - quad(&g2, gz);
+        if share.is_nan() || share < -PIVOT {
+            return f64::NAN;
+        }
+        let dev = dot(beta, z);
+        if def.stat == ProfileStat::Mean {
+            return g.c + dev;
+        }
+        let mut sq = Vec::new();
+        product(beta, beta, &mut sq);
+        let q: Vec<f64> = (0..p)
+            .map(|i| {
+                let hb: f64 = (0..p).map(|j| beta[j] * on_pair(&g.t, i, j)).sum();
+                let cg: f64 = sq
+                    .iter()
+                    .enumerate()
+                    .map(|(m, gm)| gm * on_pair(&g.s, i, m))
+                    .sum();
+                g.u[i] - 2.0 * hb + cg
+            })
+            .collect();
+        let v = dot(gz, &q);
+        let mut t = vec![0.0; p * p];
+        for i in 0..p {
+            for j in 0..p {
+                t[i * p + j] = (0..p).map(|k| inv[i * p + k] * g2[k * p + j]).sum();
+            }
+        }
+        let mut m = vec![0.0; p * p];
+        for i in 0..p {
+            for j in 0..p {
+                m[i * p + j] = (0..p).map(|k| t[i * p + k] * inv[k * p + j]).sum();
+            }
+        }
+        let mut qi = Vec::new();
+        quadratic(inv, p, &mut qi);
+        let lev = on_product(&g.s2, gz, &qi);
+        quadratic(&m, p, &mut qi);
+        let spread = on_product(&g.s, gz, &qi);
+        let c_b = 1.0 - 2.0 * lev + spread;
+        if c_b.is_nan() || c_b <= PIVOT {
+            return f64::NAN;
+        }
+        let v = if def.bias { v } else { v / c_b };
+        if v.is_nan() || v < 0.0 {
+            return f64::NAN;
+        }
+        if def.stat == ProfileStat::Std {
+            v.sqrt()
+        } else {
+            v
+        }
+    }
+
+    /// [`Harm::read`] as it was: both stacks seen from the newer one's time
+    /// by [`Gram::at`] and summed by [`Gram::merge`].
+    fn harm_read_before(h: &Harm, def: &ProfileDef, k: &KernelDef, phi: f64) -> f64 {
+        let front = h.suffix.front();
+        let at = match (front.filter(|g| g.n > 0.0), h.back.n > 0.0) {
+            (_, true) => h.back.tau,
+            (Some(f), false) => f.tau,
+            (None, false) => return f64::NAN,
+        };
+        let front = front.map_or_else(
+            || Gram {
+                tau: at,
+                ..Gram::empty(def.harmonics, def.keeps_g2())
+            },
+            |g| g.at(k, at),
+        );
+        let all = front.merge(&h.back.at(k, at));
+        let mut z = Vec::new();
+        basis(def.harmonics, phi, &mut z);
+        read_before(&all, def, &z)
+    }
+
+    /// The read that allocates nothing gives the bits the read before it
+    /// gave (PLAN 584 B4b: the same operations in the same order, the
+    /// matrix products run a row at a time), and a row's push in place
+    /// leaves the bits a decayed copy left: every stat, `bias` either way,
+    /// with and without a window, at 1 to 8 harmonics, on a curve ten noise
+    /// deviations high read where no row has reached and where many have.
+    #[test]
+    fn the_read_in_place_is_the_read_before_it_to_the_bit() {
+        let same = |a: f64, b: f64| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan());
+        let mut compared = 0;
+        let mut read = 0;
+        for k_h in [1u32, 2, 3, 8] {
+            for window in [None, Some(PhaseSpan::Units(40.0))] {
+                for (stat, bias) in [
+                    (ProfileStat::Mean, false),
+                    (ProfileStat::Var, false),
+                    (ProfileStat::Var, true),
+                    (ProfileStat::Std, false),
+                ] {
+                    let def = ProfileDef {
+                        stat,
+                        bias,
+                        window,
+                        harmonics: k_h,
+                        ..var_def()
+                    };
+                    let k = KernelDef {
+                        half_life: 30.0,
+                        window_size: window.map(|_| 40.0),
+                        ..kernel()
+                    };
+                    let mut h = Harm::new(&def);
+                    let mut before = Harm::new(&def);
+                    let mut u = uniform(u64::from(k_h) * 31 + u64::from(bias));
+                    let mut tau = 0.0;
+                    for _ in 0..400 {
+                        tau += 0.1 + u();
+                        let phi = (tau / 6.0).fract();
+                        let x =
+                            100.0 + 10.0 * (std::f64::consts::TAU * phi).cos() + (u() - 0.5) * 3.0;
+                        let w = 0.5 + u();
+                        let now = ClockValue::F64(tau);
+                        h.evict(&def, &k, now);
+                        before.evict(&def, &k, now);
+                        for at in [phi, (phi + 0.37).fract()] {
+                            let (a, b) = (
+                                h.read(&def, &k, at),
+                                harm_read_before(&before, &def, &k, at),
+                            );
+                            assert!(
+                                same(a, b),
+                                "K={k_h} {stat:?} bias={bias} {window:?}: {a:e} against {b:e}"
+                            );
+                            compared += 1;
+                            read += usize::from(a.is_finite());
+                        }
+                        h.push(&def, &k, (now, tau, phi), x, w);
+                        // The push as it was: a decayed copy, the row added.
+                        let mut y = Vec::new();
+                        before.back.row_basis(phi, &mut y);
+                        let mut b = before.back.at(&k, tau);
+                        b.add(&y, x, w);
+                        before.back = b;
+                        if window.is_some() {
+                            before.rows.push_back(HRow {
+                                at: now,
+                                tau,
+                                phi,
+                                x,
+                                w,
+                            });
+                        }
+                        assert_eq!(format!("{:?}", h.back), format!("{:?}", before.back));
+                    }
+                }
+            }
+        }
+        assert!(read > compared / 2, "{read} of {compared} read");
     }
 }

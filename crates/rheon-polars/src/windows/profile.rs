@@ -171,11 +171,6 @@ impl ProfileDef {
         }
     }
 
-    /// The harmonic form's terms, `2K + 1`.
-    fn terms(&self) -> usize {
-        2 * self.harmonics as usize + 1
-    }
-
     /// Whether the harmonic form keeps the sums a variance reads (the
     /// squared residuals' `t` and `u`, and `s` and `s2` to `3K` harmonics):
     /// for a variance and a standard deviation.
