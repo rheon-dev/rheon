@@ -70,7 +70,7 @@ fn expectile_reports_and_gates_on_the_window_at_the_row() {
     for floor in [5.0, 1.0] {
         let s = last_row(expectile(floor));
         assert_eq!(s.n_eff, 1.0, "floor {floor}: one row in the window at 14.9");
-        assert_eq!(s.target_n_eff, vec![1.0], "floor {floor}");
+        assert_eq!(s.target_weight(0), 1.0, "floor {floor}");
         assert_eq!(
             s.pred[0].is_nan(),
             floor > 1.0,
@@ -155,7 +155,7 @@ fn a_clock_windowed_ddsketch_names_the_level_its_read_does_not_identify() {
                 ahead.withheld, s.withheld,
                 "row {i}: the read without the step"
             );
-            assert_eq!(ahead.target_n_eff, s.target_n_eff, "row {i}");
+            assert_eq!(ahead.target_weight(0), s.target_weight(0), "row {i}");
             named += 1;
         }
     }
@@ -184,7 +184,7 @@ fn isotonic_and_krls_report_the_weight_they_withheld_on() {
     })
     .unwrap();
     let s = last_row(iso);
-    assert_eq!(s.target_n_eff, vec![1.0]);
+    assert_eq!(s.target_weight(0), 1.0);
     assert!(s.pred[0].is_nan());
     let krls = Krls::new(KrlsCfg {
         n_features: 1,
@@ -207,7 +207,7 @@ fn isotonic_and_krls_report_the_weight_they_withheld_on() {
     })
     .unwrap();
     let s = last_row(krls);
-    assert_eq!(s.target_n_eff, vec![1.0]);
+    assert_eq!(s.target_weight(0), 1.0);
     assert!(s.pred[0].is_nan());
 }
 
@@ -242,6 +242,6 @@ fn realized_reads_an_empty_window_after_a_halt() {
     m.stamp_next(Stamp::from(t));
     let s = m.step(&[], &[Some(0.01)], 60.0, 1.0);
     assert_eq!(s.n_eff, 0.0, "the halt emptied the window at the row");
-    assert_eq!(s.target_n_eff, vec![0.0]);
+    assert_eq!(s.target_weight(0), 0.0);
     assert!(s.pred[0].is_nan(), "a floor of 1 withholds an empty window");
 }

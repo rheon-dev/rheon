@@ -241,7 +241,7 @@ fn isotonic_predict_at_floor_reads_the_trimmed_weight_and_on_rows() {
     // The read at the stamp reports the weight it gated on: the window
     // holds weight 4, and trimming at 0.9 drops weight 1 -> 3.
     let at = lo.predict_at(&[1.5], d_edge, stamp_edge);
-    assert_eq!((at.n_eff, at.target_n_eff[0]), (3.0, 3.0));
+    assert_eq!((at.n_eff, at.target_weight(0)), (3.0, 3.0));
 
     // Row-clock preservation.
     let mut rc = Isotonic::new(IsotonicCfg {

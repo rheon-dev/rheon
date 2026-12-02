@@ -349,7 +349,7 @@ fn a_clock_window_keeps_the_rows_of_its_span() {
         // The weight of the rows the fit is read from, those left at the
         // row's stamp (hard rule 8).
         assert_eq!(got.n_eff, held as f64);
-        assert_eq!(got.target_n_eff, vec![held as f64]);
+        assert_eq!(got.target_weight(0), held as f64);
     }
 }
 

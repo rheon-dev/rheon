@@ -28,11 +28,42 @@ pub struct Step {
     /// a window of clock units drops, at the row's stamp, the rows that have
     /// left it, and the read, its `min_weight` gate and `weight_sum` are
     /// then of the rows left (hard rule 8), which the model writes here in
-    /// their place. Empty for a model that keeps only the shared weight.
+    /// their place. Empty for a model that keeps only the shared weight,
+    /// and where every target's is the shared `n_eff` to the bit
+    /// ([`Self::share_weights`]): a reader takes `n_eff` for a target the
+    /// vector does not hold.
     pub target_n_eff: Vec<f64>,
 }
 
+thread_local! {
+    /// The vector [`OnlineModel::step`] reads the targets' weights into:
+    /// kept across its rows, as the bank keeps a `Step`, so a new `Step` a
+    /// row does not make a vector a row of weights its `n_eff` already says
+    /// (rheon-bench's `allocations`).
+    static STEP_WEIGHTS: std::cell::Cell<Vec<f64>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
 impl Step {
+    /// Empty [`Self::target_n_eff`] where every target's weight is `n_eff`
+    /// to the bit: a reader takes `n_eff` for a target the vector does not
+    /// hold, so the report is the same number, and a `Step` made a row
+    /// carries no second vector that says nothing. The vector keeps its
+    /// room for the next row.
+    #[inline]
+    pub fn share_weights(&mut self) {
+        let shared = self.n_eff.to_bits();
+        if self.target_n_eff.iter().all(|w| w.to_bits() == shared) {
+            self.target_n_eff.clear();
+        }
+    }
+
+    /// Target `t`'s weight, as a reader takes it: its own where the step
+    /// holds one, else the shared `n_eff` ([`Self::target_n_eff`]).
+    #[inline]
+    pub fn target_weight(&self, t: usize) -> f64 {
+        self.target_n_eff.get(t).copied().unwrap_or(self.n_eff)
+    }
+
     /// Name `reason` for a null the model wrote, unless a reason is named
     /// already: the first stands, as the model's own wait
     /// ([`OnlineModel::own_reason`]) does before any read's.
@@ -850,7 +881,16 @@ fn refuse<M: OnlineModel>(
     if readable && weighed {
         return step(m, x, &y, d_clock, weight);
     }
-    let out = readable.then(|| m.predict_with(x, &y, d_clock));
+    // The read reports the targets' weights before the row, as a step's
+    // does, where the read itself gives none.
+    let out = readable.then(|| {
+        let mut read = m.predict_with(x, &y, d_clock);
+        if read.target_n_eff.is_empty() {
+            m.target_n_eff_into(&mut read.target_n_eff);
+        }
+        read.share_weights();
+        read
+    });
     let learned = step(m, &vec![0.0; x.len()], &y, d_clock, 0.0);
     out.unwrap_or_else(|| reports_nothing(learned))
 }
@@ -986,9 +1026,25 @@ pub trait OnlineModel: Sized {
     /// One row: the [`Step`] predicted before the row's update, then the
     /// update. The step into a new [`Step`] ([`Self::step_into`]), which a
     /// model does not override.
+    ///
+    /// The targets' weights are read into a vector this thread keeps
+    /// ([`STEP_WEIGHTS`]) and handed back with the `Step` only where they
+    /// say something its `n_eff` does not ([`Step::share_weights`]), so a
+    /// model whose targets all read the shared weight makes one vector a
+    /// row here, its `pred`, as a model that keeps no weight per target.
     fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
-        let mut out = Step::default();
+        let mut out = Step {
+            target_n_eff: STEP_WEIGHTS.take(),
+            ..Step::default()
+        };
         self.step_into(x, y, d_clock, weight, &mut out);
+        let kept = if out.target_n_eff.is_empty() {
+            std::mem::take(&mut out.target_n_eff)
+        } else {
+            let own = out.target_n_eff.clone();
+            std::mem::replace(&mut out.target_n_eff, own)
+        };
+        STEP_WEIGHTS.set(kept);
         out
     }
 
@@ -1027,26 +1083,18 @@ pub trait OnlineModel: Sized {
         // over in place: a buffer taken out and put back was a new vector a
         // row for every such model (rheon-bench's `allocations`). A row with
         // a value that is not usable is refused (`refused_step`), which
-        // writes the `Step` anew: its weights are put in after it.
+        // writes the `Step` anew from the step of the row without them,
+        // weights and all.
         let own = self.own_reason();
         out.withheld = Reason::None;
-        if all_usable(x) & usable(weight) & targets_usable(y) {
-            out.target_n_eff.clear();
-            self.target_n_eff_into(&mut out.target_n_eff);
-            self.step_row_into(x, y, d_clock, weight, out);
-        } else {
-            let mut weights = std::mem::take(&mut out.target_n_eff);
-            weights.clear();
-            self.target_n_eff_into(&mut weights);
-            self.step_row_into(x, y, d_clock, weight, out);
-            if out.target_n_eff.is_empty() {
-                out.target_n_eff = weights;
-            }
-        }
+        out.target_n_eff.clear();
+        self.target_n_eff_into(&mut out.target_n_eff);
+        self.step_row_into(x, y, d_clock, weight, out);
         if own != Reason::None {
             out.withheld = own;
         }
         self.name_nulls(out);
+        out.share_weights();
     }
 
     /// Name the nulls of a read whose cause the model knows from the read
@@ -1098,12 +1146,12 @@ pub trait OnlineModel: Sized {
         if s.target_n_eff.is_empty() {
             self.target_n_eff_into(&mut s.target_n_eff);
         }
+        s.share_weights();
     }
 
     /// The row's step into `out` ([`Self::step_into`]), on a buffer whose
     /// `withheld` is [`Reason::None`] and whose `target_n_eff` holds the
-    /// targets' weights before the row ([`Self::target_n_eff_into`]; empty
-    /// on a row with a value that is not usable): every
+    /// targets' weights before the row ([`Self::target_n_eff_into`]): every
     /// slot of `pred`, `n_eff` and `extra` written whatever `out` held
     /// before, and the read's own reason, and its weights written over those
     /// in place, where the model has them.

@@ -388,8 +388,8 @@ fn exp_4_the_gate_reads_the_weight_the_row_reports() {
         m.stamp_next(Stamp::from(8.0));
         let got = m.step(&x, &[Some(0.0)], 4.0, 1.0);
         assert_eq!(tw[0], 5.0, "the accessor between rows holds the five");
-        assert_eq!((got.n_eff, got.target_n_eff[0]), (1.0, 1.0));
-        assert_eq!((ahead.n_eff, ahead.target_n_eff[0]), (1.0, 1.0));
+        assert_eq!((got.n_eff, got.target_weight(0)), (1.0, 1.0));
+        assert_eq!((ahead.n_eff, ahead.target_weight(0)), (1.0, 1.0));
         assert_eq!(got.pred[0].to_bits(), ahead.pred[0].to_bits());
         if floor <= 1.0 {
             // One row left: the intercept alone fits it, the slope penalized.

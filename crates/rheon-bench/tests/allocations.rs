@@ -223,8 +223,7 @@ fn hmm_builds_its_transition_matrix_once_a_row() {
 
 /// `lasso` copied each target's selection errors a row to take their
 /// argmin (C-2). No solve falls in the counted block, so what is left is
-/// the `Step`: `pred`, `lam_selected` and the targets' weights
-/// (`target_n_eff`). The row cap of 1,800 ends the
+/// the `Step`: `pred` and `lam_selected`. The row cap of 1,800 ends the
 /// first period -- solved on the default schedule (task 278) -- on the
 /// warm-up's 1,800th row, and the next solve is 1,800 rows on, past the
 /// block's last.
@@ -238,7 +237,7 @@ fn lasso_reads_its_selection_errors_in_place() {
         20,
         4,
     );
-    check("lasso k=20, 4 targets", got, 3.0, 6.0);
+    check("lasso k=20, 4 targets", got, 2.0, 6.0);
 }
 
 /// The bank's feature health and specification tests copied the row into
@@ -295,28 +294,25 @@ fn case_per_row(id: &str, into: bool) -> f64 {
 /// what its solves do -- nothing, since they keep their working space
 /// (task 297) -- and `lasso` its solves without its `pred` and
 /// `lam_selected`, two fewer. Each row: the bound through `step_into`, the
-/// bound through `step`, and `step`'s count before the change. A `Step`
-/// reports each target's weight its read gated on (`target_n_eff`), so a
-/// model that keeps one makes that vector through `step` too; into a kept
-/// buffer, nothing.
+/// bound through `step`, and `step`'s count before the change.
 #[test]
 fn the_cheap_models_step_into_a_kept_buffer_without_allocating() {
     for (id, into_bound, step_bound, before) in [
         ("seqtest", 0.0, 1.0, 1.0),
-        ("pa", 0.0, 2.0, 1.0),
+        ("pa", 0.0, 1.0, 1.0),
         ("kmeans", 0.0, 1.0, 1.0),
         ("ew_cov", 0.0, 1.0, 2.0),
-        ("ewridge_k5", 0.0, 2.0, 2.48),
-        ("ewridge_k20", 0.0, 2.0, 2.48),
-        ("sgd", 0.0, 2.0, 1.0),
-        ("sgd_huber", 0.0, 2.0, 1.0),
-        ("holt", 0.0, 2.0, 1.0),
-        ("ftrl", 0.0, 2.0, 1.0),
-        ("rls", 0.0, 2.0, 1.0),
-        ("kalman", 0.0, 2.0, 1.0),
+        ("ewridge_k5", 0.0, 1.0, 2.48),
+        ("ewridge_k20", 0.0, 1.0, 2.48),
+        ("sgd", 0.0, 1.0, 1.0),
+        ("sgd_huber", 0.0, 1.0, 1.0),
+        ("holt", 0.0, 1.0, 1.0),
+        ("ftrl", 0.0, 1.0, 1.0),
+        ("rls", 0.0, 1.0, 1.0),
+        ("kalman", 0.0, 1.0, 1.0),
         ("micro", 0.05, 1.05, 1.05),
-        ("huber_k20", 0.0, 2.0, 1.77),
-        ("lasso_k20", 0.77, 3.77, 2.77),
+        ("huber_k20", 0.0, 1.0, 1.77),
+        ("lasso_k20", 0.77, 2.77, 2.77),
     ] {
         let (step, into) = (case_per_row(id, false), case_per_row(id, true));
         check(&format!("{id} through step_into"), into, into_bound, before);
@@ -1056,20 +1052,27 @@ fn ar_reads_its_system_in_place() {
 /// `glm`, `expectile`'s one pass and `hawkes` allocate nothing a row into a
 /// kept buffer, `garch` nothing but a refit's rare working space (0.001 a
 /// row here, under `warm_rows = 500` and the default refit cadence), and
-/// `step` one more, its `pred`, and one more again where the model keeps
-/// each target's weight, which the `Step` reports (`target_n_eff`). `expectile`'s window refits its rows
+/// `step` one more, its `pred`. `expectile`'s window refits its rows
 /// exactly on each, and the refit forms its lists of sides and the fits
 /// it has met anew each time: 10.18 a row, measured, held here so that no
 /// more come; keeping them is the performance round's.
+///
+/// A `Step` carries each target's own weight only where it is not the
+/// shared one (`Step::share_weights`), so a model whose targets read the
+/// shared weight makes no second vector through `step`. `garch` keeps each
+/// target's own, its start's, which FIGARCH's start, dropping the rows past
+/// its work, moves off the shared weight: through `step` that vector is
+/// the `Step`'s on the 0.513 of this case's rows where they differ (review
+/// 584, CC5), and into a kept buffer, nothing.
 #[test]
 fn the_models_since_2_0_step_into_a_kept_buffer() {
-    for (id, into_bound, vectors) in [
-        ("glm_k20", 0.0, 2.0),
-        ("expectile_k20", 0.0, 2.0),
-        ("hawkes", 0.0, 1.0),
-        ("garch", 0.002, 2.0),
-        ("garch_figarch", 0.002, 2.0),
-        ("expectile_window", 10.19, 2.0),
+    for (id, into_bound, own) in [
+        ("glm_k20", 0.0, 0.0),
+        ("expectile_k20", 0.0, 0.0),
+        ("hawkes", 0.0, 0.0),
+        ("garch", 0.002, 0.0),
+        ("garch_figarch", 0.002, 0.514),
+        ("expectile_window", 10.19, 0.0),
     ] {
         let (step, into) = (case_per_row(id, false), case_per_row(id, true));
         check(
@@ -1081,7 +1084,7 @@ fn the_models_since_2_0_step_into_a_kept_buffer() {
         check(
             &format!("{id} through step"),
             step,
-            into_bound + vectors,
+            into_bound + 1.0 + own,
             into_bound + 1.0,
         );
         assert!(
