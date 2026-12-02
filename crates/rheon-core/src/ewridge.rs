@@ -1375,7 +1375,13 @@ impl EwRidge {
     /// 8): under a `window`, the weight *inside* it, which stops growing once
     /// the window fills. That is what `min_weight` then gates on.
     pub fn n_eff(&self) -> f64 {
-        self.window_weights().map_or(self.acc.cross.w, |(w, _)| w)
+        self.win
+            .as_ref()
+            .and_then(|win| {
+                let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
+                self.acc.window_weight(&old.acc, f)
+            })
+            .unwrap_or(self.acc.cross.w)
     }
 
     /// Per target, Kish's size its errors are read at, as it stands before
@@ -1586,6 +1592,20 @@ impl EwRidge {
         let win = self.win.as_ref()?;
         let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
         self.acc.window_weights(&old.acc, f)
+    }
+
+    /// Each target's weight ([`OnlineModel::target_n_eff_into`]: the
+    /// window's under one) pushed onto `out`, which keeps what it held: the
+    /// step reads it every row into a kept buffer, and `ar` a fit's after
+    /// another's.
+    pub(crate) fn push_target_n_eff(&self, out: &mut Vec<f64>) {
+        let windowed = self.win.as_ref().and_then(|win| {
+            let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
+            self.acc.window_weights_onto(&old.acc, f, out)
+        });
+        if windowed.is_none() {
+            out.extend_from_slice(&self.acc.wj);
+        }
     }
 
     fn solve(&mut self) {
@@ -4665,10 +4685,7 @@ impl OnlineModel for EwRidge {
     }
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
-        match self.window_weights() {
-            Some((_, wj)) => out.extend_from_slice(&wj),
-            None => out.extend_from_slice(&self.acc.wj),
-        }
+        self.push_target_n_eff(out);
         true
     }
 

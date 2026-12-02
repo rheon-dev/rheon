@@ -1105,11 +1105,9 @@ impl OnlineModel for Ar {
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
-        let mut one = Vec::with_capacity(1);
         for fit in &self.fits {
-            // The fit's own: inside the window under one.
-            fit.target_n_eff_into(&mut one);
-            out.push(one[0]);
+            // The fit's own, one target's: inside the window under one.
+            fit.push_target_n_eff(out);
         }
         true
     }

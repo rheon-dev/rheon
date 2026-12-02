@@ -1257,26 +1257,51 @@ impl Acc {
     }
 
     pub(crate) fn window_weights(&self, old: &AccSnap, f: f64) -> Option<(f64, Vec<f64>)> {
+        let mut wj = Vec::new();
+        let w = self.window_weights_onto(old, f, &mut wj)?;
+        Some((w, wj))
+    }
+
+    /// [`Self::window_weights`]' weight over every row alone, with no
+    /// vector of the per-target ones: what `n_eff` reads on every row.
+    pub(crate) fn window_weight(&self, old: &AccSnap, f: f64) -> Option<f64> {
+        if old.cross.w == 0.0 {
+            return None;
+        }
+        let w = self.cross.w - f * old.cross.w;
+        if w <= EMPTY_FRACTION * self.cross.w || !w.is_finite() || !self.holds_rows(old) {
+            return Some(0.0);
+        }
+        Some(w)
+    }
+
+    /// [`Self::window_weights`] with its per-target weights pushed onto
+    /// `out` (nothing pushed where it is `None`), into a caller's kept
+    /// buffer: a row's per-target weights read without a new vector.
+    pub(crate) fn window_weights_onto(
+        &self,
+        old: &AccSnap,
+        f: f64,
+        out: &mut Vec<f64>,
+    ) -> Option<f64> {
         if old.cross.w == 0.0 {
             return None;
         }
         let m = self.wj.len();
         let w = self.cross.w - f * old.cross.w;
         if w <= EMPTY_FRACTION * self.cross.w || !w.is_finite() || !self.holds_rows(old) {
-            return Some((0.0, vec![0.0; m]));
+            out.extend(std::iter::repeat_n(0.0, m));
+            return Some(0.0);
         }
-        let wj = (0..m)
-            .map(|j| {
-                let wj = self.wj[j] - f * old.wj[j];
-                if wj > EMPTY_FRACTION * self.wj[j] && wj.is_finite() && self.holds_rows_of(old, j)
-                {
-                    wj
-                } else {
-                    0.0
-                }
-            })
-            .collect();
-        Some((w, wj))
+        out.extend((0..m).map(|j| {
+            let wj = self.wj[j] - f * old.wj[j];
+            if wj > EMPTY_FRACTION * self.wj[j] && wj.is_finite() && self.holds_rows_of(old, j) {
+                wj
+            } else {
+                0.0
+            }
+        }));
+        Some(w)
     }
 
     /// Mix toward a twin's accumulators as a mixture of the two data sets,

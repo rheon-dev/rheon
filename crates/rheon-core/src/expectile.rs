@@ -2119,8 +2119,8 @@ impl Expectile {
 
 impl OnlineModel for Expectile {
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
-        out.clear();
-        out.extend(self.target_weights());
+        // [`Self::target_weights`], into the caller's buffer.
+        self.weights_into(out);
         true
     }
 

@@ -1022,16 +1022,26 @@ pub trait OnlineModel: Sized {
         weight: f64,
         out: &mut Step,
     ) {
-        // Both read from the state before the row, and put in after it: a
-        // model's row may write its whole `Step` anew.
+        // Both read from the state before the row. The weights go into the
+        // buffer the row reports, which a model whose read moves them writes
+        // over in place: a buffer taken out and put back was a new vector a
+        // row for every such model (rheon-bench's `allocations`). A row with
+        // a value that is not usable is refused (`refused_step`), which
+        // writes the `Step` anew: its weights are put in after it.
         let own = self.own_reason();
-        let mut weights = std::mem::take(&mut out.target_n_eff);
-        weights.clear();
-        self.target_n_eff_into(&mut weights);
         out.withheld = Reason::None;
-        self.step_row_into(x, y, d_clock, weight, out);
-        if out.target_n_eff.is_empty() {
-            out.target_n_eff = weights;
+        if all_usable(x) & usable(weight) & targets_usable(y) {
+            out.target_n_eff.clear();
+            self.target_n_eff_into(&mut out.target_n_eff);
+            self.step_row_into(x, y, d_clock, weight, out);
+        } else {
+            let mut weights = std::mem::take(&mut out.target_n_eff);
+            weights.clear();
+            self.target_n_eff_into(&mut weights);
+            self.step_row_into(x, y, d_clock, weight, out);
+            if out.target_n_eff.is_empty() {
+                out.target_n_eff = weights;
+            }
         }
         if own != Reason::None {
             out.withheld = own;
@@ -1091,10 +1101,12 @@ pub trait OnlineModel: Sized {
     }
 
     /// The row's step into `out` ([`Self::step_into`]), on a buffer whose
-    /// `withheld` is [`Reason::None`] and whose `target_n_eff` is empty:
-    /// every slot of `pred`, `n_eff` and `extra` written whatever `out` held
-    /// before, and the read's own reason and weights where the model has
-    /// them.
+    /// `withheld` is [`Reason::None`] and whose `target_n_eff` holds the
+    /// targets' weights before the row ([`Self::target_n_eff_into`]; empty
+    /// on a row with a value that is not usable): every
+    /// slot of `pred`, `n_eff` and `extra` written whatever `out` held
+    /// before, and the read's own reason, and its weights written over those
+    /// in place, where the model has them.
     fn step_row_into(
         &mut self,
         x: &[f64],
