@@ -666,6 +666,28 @@ const KISH_FLOOR: &[&str] = &["lasso_floor", "lasso_first_period"];
 ///   from these rows, so no output of them is held to a number.
 const NEW_STATISTICS: &[&str] = &["corrchange_monitor", "corrchange_sequential"];
 
+/// The `quantile` cases whose kept states were saved inside the warm-up
+/// under its rule of three rows a coefficient: since review 584 (X2-1) the
+/// warm-up ends where the fit's predictions are known to within the noise,
+/// about two rows a coefficient, so a kept state saved between the two
+/// leaves least squares at once where the old build took more least-squares
+/// rows, and one saved after the old warm-up holds a fit the new rule's
+/// history did not reach. No layout changed. Held as the
+/// [`NEW_STATISTICS`] cases are: a state that converts to the current
+/// fixture's bytes goes on as that fixture does, every output to the bit;
+/// one that does not saves bytes that load back to the same and goes on to
+/// its frozen continuation's `weight_sum` to the bit. Proposed as a
+/// rule-5 exception (`docs/records/STATE-CONTINUATION.md`), for the user's
+/// word: 2.0.0 `quantile` states saved within their first three rows a
+/// coefficient continue under the new warm-up.
+const WARM_UP_BY_VARIANCE: &[&str] = &[
+    "quantile",
+    "quantile_mad",
+    "quantile_refit",
+    "quantile_refit_done",
+    "quantile_refit_span",
+];
+
 /// The windowed `ew_class` cases of schema 71 or earlier (rule 5's
 /// thirty-second exception, the user's, 2026-11-24: "No concern for
 /// continuing differently here"; review 2026-11-23, COV-3): a window's
@@ -1352,7 +1374,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     "{what}: saved, loaded, saved"
                 );
                 counted_zero_weight_rule(&saved, &current.bytes(), &what);
-            } else if NEW_STATISTICS.contains(&f.name) && named(&m.state()) != current.bytes() {
+            } else if (NEW_STATISTICS.contains(&f.name) || WARM_UP_BY_VARIANCE.contains(&f.name))
+                && named(&m.state()) != current.bytes()
+            {
                 // The old detector's cycle ([`NEW_STATISTICS`]): the
                 // sequential case alone, its state the kept one's.
                 assert_eq!(f.name, "corrchange_sequential", "{what}: converts exactly");
@@ -1446,7 +1470,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             // converts to the current fixture's goes on as that fixture does,
             // every output to the bit; one that does not, by its frozen
             // `weight_sum`.
-            let new_statistics = NEW_STATISTICS.contains(&f.name);
+            let new_statistics =
+                NEW_STATISTICS.contains(&f.name) || WARM_UP_BY_VARIANCE.contains(&f.name);
             let exact = new_statistics && named(&m.state()) == current.bytes();
             // The window's ridge ([`WINDOW_RIDGE`]): as the current fixture
             // does with its record of the first rows taken out.

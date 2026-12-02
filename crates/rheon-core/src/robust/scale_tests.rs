@@ -93,7 +93,10 @@ fn digest(cfg: RobustCfg) -> (u64, Vec<f64>) {
 /// and at the default 0.2 it set the band on every row of this stream (its
 /// weight stays near `1/(1 − 0.9914)`, below the `55.9 k` where 0.2 takes
 /// over), so the digest held Apple's `powf` (docs/PLAN.md task 273). The
-/// digest at 0.65 was taken on `b418fc3` too.
+/// quantile digest was retaken when the warm-up came to end by its
+/// predictions' estimation variance rather than at three rows a coefficient
+/// (review 584 X2-1), which moves its first fits; the scale code it guards
+/// did not move.
 ///
 /// Both under the gate that held learning back, as every fit did then and
 /// as a state written before schema 64 goes on (task 278, D10): the stream's
@@ -131,14 +134,14 @@ fn the_rms_scale_and_the_quantile_band_did_not_move() {
             "quantile",
             quantile,
             (
-                0x4428_1619_41eb_e382_u64,
+                0x9ac0_cdf4_439d_3b32_u64,
                 [
-                    4.620933794352661,
-                    1001.2017726626575,
-                    5.228724189582916,
-                    1000.752855779901,
-                    2.613752251894228,
-                    1001.6195467619373,
+                    4.670528189247774,
+                    1001.4405432534571,
+                    5.2512920953932944,
+                    1000.6918676396298,
+                    2.611496056807711,
+                    1001.6111849225164,
                 ],
             ),
         ),

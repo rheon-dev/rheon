@@ -43,6 +43,14 @@ model that only the new build has is listed as an addition and passes.
   not once a buffer, so a stream that never starts no longer pays a fit
   every buffer. Starts near their cut open later. Moves: `garch.*`,
   `dcc.*`, `sarima.*`, `gmm.*`.
+- **`quantile` leaves its least-squares warm-up when its predictions are
+  known to within the noise** (PLAN 584 X2-1): the expected estimation
+  variance of a new row, `σ² (1/n + (k − 1)/(n − k − 1))` over the decayed
+  count of rows, at most `σ²`, about two rows a coefficient, where three
+  rows a coefficient of a decaying count was never reached under a
+  half-life of about `2.1 k` rows and the fit stayed least squares for
+  good (ten features at `half_life=20`: the conditional mean reported as
+  the 0.9 quantile). Moves: `quantile.*`.
 - **A break diagnostic's studentized residual is Student's `t` carried to
   a normal** (PLAN 584 X2-4): `z = Φ⁻¹(F_ν(v/s))` at the spread's Kish
   size `ν`, exactly `N(0, 1)` from the first row with a spread, where `v/s`

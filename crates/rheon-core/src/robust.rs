@@ -51,7 +51,10 @@
 //! row's leverage off the Gram's diagonal; the full leverage `u' A^-1 u`
 //! is review 2026-10-05's (TC1b).
 //!
-//! Under three rows per coefficient of the rows the target was present on,
+//! Until the fit's predictions are known to within the noise -- the
+//! estimation variance of a row it has not seen, `σ² (1/n + (k − 1)/(n − k
+//! − 1))` over `n` rows, at most `σ²`, about two rows a coefficient
+//! ([`Robust::leans`]) --
 //! the quantile fit warms up as ordinary least squares: a Newton step needs a
 //! Hessian, and a band around a fit built from a handful of rows is not one.
 //! And the band is never narrower than `(k/n)^(2/5)` of `s` for the target's
@@ -579,12 +582,14 @@ enum RowUpdate {
     Nudge { nudge: f64 },
 }
 
-/// Rows per coefficient a quantile fit accumulates as ordinary least squares
-/// before it starts taking Newton steps ([`Robust::row_update`]). Measured
-/// (review 2026-09-12, N9): at one row per coefficient the Gram is near
-/// singular and the ridge turns it into coefficients in the hundreds; three
-/// was stable at every bandwidth and feature count tried, and the fit it
-/// leaves is `QuantReg`'s to within one of its standard errors.
+/// Rows per coefficient a quantile fit's refit of its first rows needs
+/// before it is a batch quantile fit rather than the warm-up's least
+/// squares, and the least a quantile span refit closes on (review
+/// 2026-09-12, N9: at one row per coefficient the Gram is near singular and
+/// the ridge turns it into coefficients in the hundreds; three was stable at
+/// every bandwidth and feature count tried). The stream's own warm-up reads
+/// no count: it leaves least squares by the row's leverage
+/// ([`Robust::row_update`]).
 const WARM_ROWS: f64 = 3.0;
 
 impl RobustCfg {
@@ -736,10 +741,9 @@ impl RobustCfg {
                 ));
             }
         }
-        // A quantile fit's refit is of rows past the warm-up: the stream
-        // takes its first three rows a coefficient as least squares, and a
-        // refit among them would leave the rows after it to that warm-up
-        // (`robust::quantile_refit`).
+        // A quantile fit's refit is a batch quantile fit of the first rows,
+        // which three rows a coefficient keep stable (`WARM_ROWS`); a refit
+        // of fewer is the warm-up's least squares (`robust::quantile_refit`).
         if matches!(self.loss, RobustLoss::Quantile { .. })
             && self.refit_rows > 0
             && f64::from(self.refit_rows) < WARM_ROWS * self.k_total() as f64
@@ -747,8 +751,9 @@ impl RobustCfg {
             let least = (WARM_ROWS * self.k_total() as f64) as u64;
             no.refuse(format!(
                 "{kind}: quantile_refit_rows must be 0 or at least {least}, three rows for \
-                 each coefficient, which the fit learns as least squares first, but it is \
-                 {}. Set quantile_refit_rows to {least} or more, or to 0 for no refit.",
+                 each coefficient, the fewest a batch quantile fit of the first rows holds \
+                 steady on, but it is {}. Set quantile_refit_rows to {least} or more, or to \
+                 0 for no refit.",
                 self.refit_rows
             ));
         }
@@ -1657,17 +1662,13 @@ impl Robust {
     /// out-of-sample, and `scale` is the residual scale, `None` until one
     /// exists ([`Self::residual_scale`]).
     /// `present` is the count of the rows this target was present
-    /// on, decayed to the row (`nobs`): under `WARM_ROWS` of them per
-    /// coefficient the quantile fit takes ordinary least-squares rows, since a
-    /// Newton step needs a Hessian to lean on and a band around a fit built
-    /// from a handful of rows is not one. That is the warm-up, and it is what
-    /// rebuilds the fit after a gap or a reset has aged the weight away. Past
-    /// it the band is at least `(k/present)^(2/5)` of `scale` wide, and
-    /// `aged`, the band's own weight decayed to the row in rows of the
-    /// target's mean weight, under one row per coefficient is a fit the data
-    /// has left behind, which takes least-squares rows until the band holds
-    /// rows again (the module docs). Both are counts, so a weight's scale
-    /// reaches neither (docs/PLAN.md task 147).
+    /// on, decayed to the row (`nobs`), and the band is at least
+    /// `(k/present)^(2/5)` of `scale` wide. `leans` says whether the fit has
+    /// a Hessian a Newton step can lean on: its predictions known to within
+    /// the noise ([`Robust::leans`]) and its band holding a row a
+    /// coefficient. Until it does the quantile fit takes ordinary
+    /// least-squares rows. That is the warm-up, and it is what rebuilds the
+    /// fit after a gap or a reset has aged the weight away (the module docs).
     fn row_update(
         &self,
         yj: f64,
@@ -1675,7 +1676,7 @@ impl Robust {
         scale: Option<f64>,
         weight: f64,
         present: f64,
-        aged: f64,
+        leans: bool,
     ) -> RowUpdate {
         match self.cfg.loss {
             RobustLoss::Huber { delta } => {
@@ -1710,7 +1711,7 @@ impl Robust {
                     w: weight,
                     target: yj,
                 };
-                if !pred.is_finite() || present < WARM_ROWS * k || aged < k {
+                if !pred.is_finite() || !leans {
                     return least_squares;
                 }
                 // A band is a width in units of the scale: with none yet
@@ -2009,7 +2010,7 @@ impl Robust {
                     let pj = pred[j * nc + weighing];
                     let scale = self.scale_after_age(j, lam_scale);
                     !matches!(
-                        self.row_update(yj, pj, scale, weight, 0.0, 0.0),
+                        self.row_update(yj, pj, scale, weight, 0.0, false),
                         RowUpdate::Fit { w, .. } if w.is_nan()
                     )
                 }
@@ -2715,6 +2716,32 @@ impl Robust {
         }
     }
 
+    /// Whether a quantile fit leans on its Hessian: the estimation variance
+    /// of its predictions is at most the noise it fits. For `k`
+    /// coefficients fitted by least squares from `n` rows, a row the fit has
+    /// not seen is predicted with variance `σ² (1/n + (k − 1)/(n − k − 1))`
+    /// in expectation (the intercept's `1/n`, and the slopes' Mahalanobis
+    /// distance, `(k − 1) n/(n − k − 1)` for a row new to the covariance its
+    /// rows estimate, Hotelling's), so the fit leans once that is at most
+    /// `σ²`: about two rows a coefficient (seven at three coefficients, 23
+    /// at eleven), where the in-sample leverage `k/n` reads 1 at one. Through
+    /// the origin the `1/n` goes and the slopes are `k`. `n` is the target's
+    /// rows counted one each and decayed, whose reciprocal bounds the
+    /// weights' `Σω²/(Σω)²` from above at unit weights, so the reading
+    /// errs toward waiting. Under a decay the count tops out at `λ/(1 − λ)`:
+    /// the three rows a coefficient this replaced was out of reach under a
+    /// half-life of about `2.1 k` rows, and the fit stayed least squares for
+    /// good (review X2-1); this one needs about `1.4 k`.
+    fn leans(rows: f64, k: usize, intercept: bool) -> bool {
+        let slopes = if intercept { k - 1 } else { k } as f64;
+        let dof = rows - k as f64 - 1.0;
+        if !(dof > 0.0) {
+            return false;
+        }
+        let own = if intercept { 1.0 } else { 0.0 };
+        own + slopes * rows / dof <= rows
+    }
+
     /// How far a unit step moves the nudged row's prediction at the next
     /// solve, the row in `zbuf`: `1 + uᵀA⁻¹u` with an intercept, `u` the
     /// row's centred deviations over the kept columns, scaled, and `uᵀA⁻¹u`
@@ -3295,7 +3322,12 @@ impl OnlineModel for Robust {
             } else {
                 f64::NAN
             };
-            match self.row_update(yj, pj, scale, weight, rows, aged_rows) {
+            // The warm-up's condition, and the band's: a band holding under
+            // a row a coefficient is a fit the data has left behind, which
+            // takes least-squares rows until the band holds rows again.
+            let (k, intercept) = (self.cfg.k_total(), self.cfg.fit_intercept);
+            let leans = Self::leans(rows, k, intercept) && aged_rows >= k as f64;
+            match self.row_update(yj, pj, scale, weight, rows, leans) {
                 // NaN is `inf / inf` from an overflowed residual against an
                 // overflowed scale; such a row cannot be learned from either.
                 // It is a usable row that fails, and counted as present above;

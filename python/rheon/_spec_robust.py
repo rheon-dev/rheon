@@ -587,8 +587,8 @@ def quantile(
         where a refit of ``10 * features`` rows would run for seconds a
         target. A count given is taken up to ``2 ** 20``, since each
         target's buffer is allocated at its full size at its first learned
-        row, but one below three rows a coefficient, the rows the
-        warm-up takes as least squares, is refused. ``0`` turns the refit
+        row, but one below three rows a coefficient, the fewest a batch
+        quantile fit of the first rows holds steady on, is refused. ``0`` turns the refit
         off. A group shorter than the count never refits and holds its rows
         to the end.
     ``quantile_refit_span``
@@ -696,9 +696,10 @@ def quantile(
                    over the band's weight, capped at |e| / (1 + u' A^-1 u)
 
     The cap reads the row's full leverage against ``A``: a nudge brings the
-    row's own prediction at most to its target, and never past it. Under
-    three rows per coefficient, and until a target has an ``s`` above 0,
-    the fit is ordinary least squares (*Warm-up and rebuilding* in Notes).
+    row's own prediction at most to its target, and never past it. Until
+    the fit's predictions are known to within the noise, and until a target
+    has an ``s`` above 0, the fit is ordinary least squares (*Warm-up and
+    rebuilding* in Notes).
 
     .. rubric:: Example
 
@@ -783,10 +784,18 @@ def quantile(
     ``quantile = 0.9`` on normal noise reads 0.895 at ``half_life = 30`` and
     0.900 from 200 up.
 
-    **Warm-up and rebuilding.** Under three rows per coefficient of the rows
-    the target was present on, the fit is ordinary least squares: a Newton
-    step needs a Hessian, and a band around a fit built from a handful of
-    rows is not one. The same rule rebuilds the fit after a gap or a reset
+    **Warm-up and rebuilding.** Until the fit's predictions are known to
+    within the noise, the fit is ordinary least squares: a Newton step needs
+    a Hessian, and a band around a fit built from a handful of rows is not
+    one. A row the fit has not seen is predicted with variance ``σ² (1/n +
+    (k − 1)/(n − k − 1))`` in expectation over ``n`` rows and ``k``
+    coefficients, so the fit leaves least squares where that is at most
+    ``σ²``: about two rows a coefficient, ``n`` the rows the target was
+    present on, counted one each and decayed. Under a ``half_life`` that
+    count tops out at about ``1.44 * half_life`` rows, so the warm-up ends
+    at any half-life above about ``1.4 * k`` rows; a count of three rows a
+    coefficient never ended under about ``2.1 * k``, and the fit stayed
+    least squares. The same rule rebuilds the fit after a gap or a reset
     has aged the weight away. A band holding under one row per coefficient,
     in rows of the target's mean weight, takes least-squares rows too, until
     it holds rows again. That is what rebuilds a fit a row at the input
@@ -796,7 +805,7 @@ def quantile(
     until that weight has decayed to nothing, and each is then a step that
     outgrows the band. From one row up an outside row's step lands inside
     the band, and the floor keeps a band at its steady state well clear of
-    one row, so the rule does not fire in steady state. Both rules count
+    one row, so the band's rule does not fire in steady state. Both rules count
     rows, so a weight's scale reaches neither. Rules that compared the rows'
     weight with a row count would let rows at weight 100 leave the warm-up
     on their first row, where the fit reached 1e51.
