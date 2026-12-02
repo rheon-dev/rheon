@@ -224,9 +224,11 @@ fn the_components_of_one_decomposition_share_its_fit() {
         other.clone(),
         of(StlComponent::Seasonal(0)),
     ];
-    let rows: Vec<_> = (0..160usize)
+    // A null empties an operator's ring (STL is positional), so the nulls
+    // are spaced past the widest window, 28 rows, for the rings to fill.
+    let rows: Vec<_> = (0..320usize)
         .map(|k| {
-            let x = if k % 13 == 5 { f64::NAN } else { value(k) };
+            let x = if k % 47 == 5 { f64::NAN } else { value(k) };
             (
                 k as f64,
                 usize::from(k % 3 == 0),
