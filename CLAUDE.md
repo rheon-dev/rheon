@@ -79,9 +79,10 @@ Workflow (the detail and each rule's reason: `docs/records/AGENT-WORKFLOW.md`):
 
 Two tiers of tests (docs/TESTING.md, "Two tiers"; PLAN task 210). The
 essentials gate each commit while a task is in progress, for speed of
-iteration; **the full suite runs before every push to `main`, always**
-(`scripts/gate.sh --extended`), whatever the essentials said, and CI and a
-release run it too. The defaults are asymmetric: a plain `uv run pytest`
+iteration; **the full tier runs before every push to `main`, always**
+(`scripts/gate.sh --extended`: every test but the oracle grids, which
+`oracles.yml` runs on every push and a release runs on its own sha, and the
+soak), whatever the essentials said, and CI and a release run it too. The defaults are asymmetric: a plain `uv run pytest`
 runs both tiers, but a plain `cargo test` skips the extended Rust tests
 (`#[ignore = "extended: ..."]`), so the full Rust run is `cargo test --
 --include-ignored`.

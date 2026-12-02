@@ -59,6 +59,11 @@ tolerance = 0.02
 # about four times the largest error across both runs and macOS.
 platform = "linux-x86_64"
 tolerance_elsewhere = 0.05
+# A release's sign-off: a number worse by more than this share since the
+# last release fails `release-check` (release.yml) without a [[signoff]]
+# entry naming it and the version. Each raise on the way had its own entry;
+# this holds their sum, as budgets.toml's drift_signoff holds speed's.
+drift_signoff = 0.10
 
 [group."truth_recovery.bocpd_shift"]
 tests = [

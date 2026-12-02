@@ -528,7 +528,7 @@ never rides on the essentials, whatever they said.
 | every push to `main` and every pull request | `mutants.yml`, its pass over the changed lines | every Rust test, the ignored ones included, against each mutant of the changed lines |
 | every push to `main` and every pull request | `budgets.yml`, on Linux | the instruction counts, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main`, weekly, and on dispatch | `oracles.yml`, sharded across parallel jobs on Linux | the oracle grids (`-m oracle_grid`), each case held to the oracle ledger ([The oracle ledger](#the-oracle-ledger)) |
-| before a release | `release.yml`, which runs `ci.yml` and `budgets.yml` | as those two |
+| before a release | `release.yml`, which runs `ci.yml`, `budgets.yml` and `oracles.yml` | as those three, and the oracle ledger's sign-off on its drift since the last release |
 | on their schedules | `polars-canary.yml`; `mutants.yml`'s weekly pass | every test but the soak tests, the oracle grids and the `pins` tests; every Rust test, the ignored ones included, against each mutant of all of `rheon-core` |
 
 **A test is in the essentials unless it is slow, reaches the network or
@@ -819,7 +819,7 @@ own schedule:
 | every push to `main`, weekly, and by hand | `oracles.yml` | the oracle grids (`-m oracle_grid`): the convergence, learning-rate, truth-recovery and long-run grids against third-party batch fits and downloaded datasets, in twelve shards dealt round-robin over the tests (`--oracle-shard`), on Linux; no local run takes them ([Two tiers](#two-tiers)). A last job holds every case each shard recorded to the oracle ledger; the weekly run downloads the datasets afresh ([The oracle ledger](#the-oracle-ledger)) |
 | every push to `main` and pull request, and by hand | `budgets.yml` | the instruction counts under Callgrind, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main` but a docs-only one | `benchmark.yml` | throughput, into the job summary and an artifact, never gating |
-| every release | `release.yml` | the whole of `ci.yml` and of `budgets.yml`; a state written on macOS and continued on Windows and Linux; the suite on the newest Polars the range admits, on the floor of the range and on the newest NumPy, all blocking; the suite on the next Polars major and on NumPy's next release candidate, both advisory |
+| every release | `release.yml` | the whole of `ci.yml`, of `budgets.yml` and of `oracles.yml` (with the ledger's release sign-off); a state written on macOS and continued on Windows and Linux; the suite on the newest Polars the range admits, on the floor of the range and on the newest NumPy, all blocking; the suite on the next Polars major and on NumPy's next release candidate, both advisory |
 | weekly | `ci.yml`, `polars-canary.yml`, `leakcheck.yml`, `benchmark.yml`, `mutants.yml`, `msrv.yml`, `advisories.yml`, `cpu-paths.yml` | the suite again; the suite on the newest py-polars, release candidates included, and on NumPy's next release candidate; the leak check across the boundary with Polars, on Linux and macOS, its control included, and the soak tests; throughput; mutation testing of all of `rheon-core`, as a report; `cargo check` of the workspace on the Rust its `rust-version` declares; both lock files against OSV's published advisories (`scripts/advisories.py`), failing on a vulnerability in a crate the wheel or the command line links and reporting the rest; on Windows, the numeric tests down each CPU path in turn, under Intel SDE and with OpenBLAS's and NumPy's paths pinned ([The machines and the CPU paths](#the-machines-and-the-cpu-paths)) |
 | monthly | `polars-canary.yml` | the suite on the floor of the Polars range, the version `pyproject.toml` declares |
 
@@ -1251,6 +1251,16 @@ of an oracle library in `uv.lock` is measured on the push that carries it.
 The weekly run measures everything when nothing was pushed. It downloads
 each dataset afresh rather than reading the cache, so a set that changed at
 its source is measured too.
+
+**A release runs the grids on its own sha and signs off their drift.**
+`release.yml` calls `oracles.yml` as it calls `ci.yml`, and publishing
+waits on it. Each raise had its own entry, but nothing else holds their
+sum, so the ledger job of a release's call also runs `oracles.py
+release-check VERSION`: every number worse since the last release's
+`oracles.toml` by more than `[meta] drift_signoff` (10%) fails without a
+`[[signoff]]` entry naming its key and the version, with the reason. A
+committed version of the file that does not parse is skipped by `raises`
+only when `UNPARSABLE_VERSIONS` names it with its reason.
 
 **One job fetches every dataset before the grids run.** `oracles.py fetch`
 downloads every set the ledger's groups name in their `dataset` (Rdatasets,

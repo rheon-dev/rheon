@@ -64,3 +64,38 @@ def test_the_checks_see_what_they_are_meant_to():
     assert repeated_headings(text) == ["## [1]: ### Changed x2"]
     assert fragments(text) == ["8: goes on."]
     assert not fragments("## [1]\n\n- an entry:\n\n  ```\n  code\n  ```\n")
+
+
+def _release_notes():
+    import importlib.util
+
+    path = CHANGELOG.parent / "scripts" / "release_notes.py"
+    spec = importlib.util.spec_from_file_location("release_notes", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_sections_release_notes_fit_what_github_publishes():
+    """GitHub cuts a release body at 125,000 characters (1.0.0's notes
+    ended mid-sentence at 124,999). Every section, ``[Unreleased]`` with
+    them, makes notes within 120,000: the section where it fits, else its
+    entries' leads and a link to the whole section."""
+    notes = _release_notes()
+    text = CHANGELOG.read_text(encoding="utf-8")
+    assert "Unreleased" in notes.sections(text)
+    assert not notes.problems(text)
+
+
+def test_a_section_past_the_limit_publishes_its_digest():
+    notes = _release_notes()
+    entry = "- **`m` moves a field** because " + "x" * 1_000 + ".\n"
+    big = "## [9.9.9] — 2099-01-01\n### Fixed\n\n" + entry * 130 + "## [9.9.8] — x\n### Added\n\n" + entry
+    out = notes.notes(big, "9.9.9", "o/r")
+    assert len(out) <= notes.LIMIT and out.count("- **`m` moves a field**") == 130
+    assert "https://github.com/o/r/blob/v9.9.9/CHANGELOG.md" in out and "### Fixed" in out
+    assert notes.notes(big, "9.9.8") == "### Added\n\n" + entry
+    # Leads that pass the limit even as a digest are refused.
+    lead = "- **" + "y" * 1_000 + "** z\n"
+    assert notes.problems("## [9.9.7] — x\n" + lead * 130)

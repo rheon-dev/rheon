@@ -269,6 +269,7 @@ SMALL = """
 [meta]
 tolerance = 0.02
 tolerance_elsewhere = 0.05
+drift_signoff = 0.1
 platform = "linux-x86_64"
 
 [group."m.g"]
@@ -682,6 +683,34 @@ class TestTheRules:
         assert len(oracles.history()[0]) == 2
         for sha, reason in oracles.UNPARSABLE_VERSIONS.items():
             assert len(sha) == 40 and reason.strip(), sha
+
+    def test_a_release_signs_off_the_drift_since_the_last_release(self):
+        """Each raise had its entry; the release holds their sum: a number
+        worse by more than ``drift_signoff`` since the last release needs a
+        ``[[signoff]]`` for the version, and one within it or better does
+        not."""
+        released = tomllib.loads(SMALL)
+        within = tomllib.loads(SMALL.replace("worst = 0.1\n", "worst = 0.109\n"))
+        assert oracles.signoff_failures(released, within, "9.9.0", "v9.8.0") == []
+        past = SMALL.replace("worst = 0.1\n", "worst = 0.2\n")
+        (error,) = oracles.signoff_failures(released, tomllib.loads(past), "9.9.0", "v9.8.0")
+        assert error.startswith("m.g.err.worst: 0.1 -> 0.2 (+100%) since v9.8.0"), error
+        entry = (
+            '\n[[signoff]]\nkey = "m.g.err.worst"\nversion = "9.9.0"\n'
+            'reason = "the price of a change worth having"\n'
+        )
+        signed = tomllib.loads(past + entry)
+        assert oracles.signoff_failures(released, signed, "9.9.0", "v9.8.0") == []
+        assert oracles.signoff_failures(released, signed, "9.10.0", "v9.8.0"), "one version's"
+        better = tomllib.loads(SMALL.replace("worst = 0.1\n", "worst = 0.05\n"))
+        assert oracles.signoff_failures(released, better, "9.9.0", "v9.8.0") == []
+        assert oracles.check_file(signed, "") == []
+        bad = tomllib.loads(past + entry.replace("m.g.err.worst", "m.g.nothing"))
+        assert any("no such number" in e for e in oracles.check_file(bad, ""))
+        # A wider share is a raise of its own.
+        wider = SMALL.replace("drift_signoff = 0.1\n", "drift_signoff = 0.5\n")
+        (error,) = oracles.check_history([("a" * 40, SMALL)], wider)
+        assert error.startswith("working tree: drift_signoff: 0.1 -> 0.5"), error
 
     def test_a_rerun_on_another_platform_reruns_every_group(self, tmp_path, monkeypatch):
         hashes = tmp_path / "hashes.toml"

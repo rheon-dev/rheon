@@ -130,6 +130,24 @@ def test_publishing_waits_for_every_job_and_the_tag_waits_for_publishing():
         assert JOBS[job]["if"] == "inputs.publish", job
 
 
+def test_the_release_is_held_to_the_oracle_ledger_on_its_own_sha():
+    """The grids and their ledger run inside the release, as ci.yml does,
+    with the sign-off on the drift since the last release, and publishing
+    waits on them; the mutation pass is not a release job."""
+    job = JOBS["oracles"]
+    assert job["uses"] == "./.github/workflows/oracles.yml"
+    assert job["with"]["release-check"] == "${{ needs.version.outputs.version }}"
+    assert "oracles" in _needs("publish")
+    oracles = _load("oracles.yml")
+    triggers = oracles.get("on", oracles.get(True))
+    assert "release-check" in triggers["workflow_call"]["inputs"]
+    assert "github.workflow" in oracles["concurrency"]["group"]
+    steps = oracles["jobs"]["ledger"]["steps"]
+    (check,) = [s for s in steps if "release-check" in s.get("run", "")]
+    assert check["if"] == "inputs.release-check != ''"
+    assert not any("mutants" in str(j.get("uses", "")) for j in JOBS.values())
+
+
 def test_numpy_is_tested_at_its_newest_and_its_next_release_candidate():
     """NumPy is the one optional dependency, `numpy>=1.26` with no ceiling,
     and every other job runs on the locked NumPy (the user, 2026-09-30:
@@ -627,6 +645,9 @@ def test_only_the_release_jobs_write():
             assert perms == {"contents": "write"}, job
         elif job == "publish":
             assert perms == {"id-token": "write"}, job
+        elif job == "oracles":
+            # The datasets job reads an earlier run's artifact on a cache miss.
+            assert perms == {"contents": "read", "actions": "read"}, job
         elif job != "ci":
             assert perms == {"contents": "read"}, job
 

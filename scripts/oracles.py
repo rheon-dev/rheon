@@ -44,6 +44,7 @@ tolerance with a ``[[rebased]]`` entry; further needs a ``[[raised]]`` one.
     python scripts/oracles.py check RECORDS... [--expect-shards N] [--measured OUT.json]
     python scripts/oracles.py apply RECORDS...
     python scripts/oracles.py raises
+    python scripts/oracles.py release-check VERSION [--since TAG]
     uv run python scripts/oracles.py rerun [GROUP...]
     uv run python scripts/oracles.py fetch [--rounds N] [--suite] [--annotate error|warning]
     uv run python scripts/oracles.py datasets [--suite] [--digest]
@@ -353,6 +354,9 @@ def numbers(doc: dict) -> dict[str, float]:
     # there lets every case through wider too (review S3).
     if "tolerance_elsewhere" in doc["meta"]:
         out["tolerance_elsewhere"] = float(doc["meta"]["tolerance_elsewhere"])
+    # The share a release passes without a sign-off: wider lets more through.
+    if "drift_signoff" in doc["meta"]:
+        out["drift_signoff"] = float(doc["meta"]["drift_signoff"])
     for case, e in doc.get("case", {}).items():
         ideal = float(e.get("ideal", 0.0))
         floor = float(e.get("floor", 0.0))
@@ -554,6 +558,19 @@ def check_file(doc: dict, changelog: str) -> list[str]:
         if " ".join(str(r["changelog"]).split()).casefold() not in folded:
             errors.append(f"{where}: the CHANGELOG has no line containing {r['changelog']!r}")
     present = numbers(doc)
+    ds = meta.get("drift_signoff")
+    if not (isinstance(ds, float) and 0.0 < ds < 1.0):
+        errors.append(f"drift_signoff = {ds!r}: a share above 0 and below 1")
+    for i, s in enumerate(doc.get("signoff", [])):
+        where = f"[[signoff]] #{i + 1} ({s.get('key', '?')})"
+        lack = {"key", "version", "reason"} - set(s)
+        if lack:
+            errors.append(f"{where} has no {sorted(lack)}")
+            continue
+        if s["key"] not in present:
+            errors.append(f"{where}: no such number")
+        if len(str(s["reason"]).split()) < 4:
+            errors.append(f"{where}: the reason says too little: {s['reason']!r}")
     for i, r in enumerate(doc.get("retired", [])):
         where = f"[[retired]] #{i + 1} ({r.get('key', '?')})"
         lack = {"key", "date", "reason"} - set(r)
@@ -665,6 +682,54 @@ def check_history(versions: list[tuple[str, str]], working: str | None) -> list[
         for k in gone
     ]
     return errors
+
+
+def _version_key(text: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in text.split("+")[0].split("-")[0].split("."))
+
+
+def last_release(version: str) -> str | None:
+    """The newest release tag below ``version``."""
+    tags = [t for t in _git("tag", "--list", "v[0-9]*").split() if t[1:].replace(".", "").isdigit()]
+    older = [t for t in tags if _version_key(t[1:]) < _version_key(version)]
+    return max(older, key=lambda t: _version_key(t[1:])) if older else None
+
+
+def drift(released: dict, doc: dict) -> dict[str, tuple[float, float, float]]:
+    """Every number of the ledger made worse since ``released``, with its
+    share: a gap, floor or tolerance by its rise over the released number
+    (any rise from 0 is a share of infinity), a count by its fall, an ideal
+    by any move."""
+    before, after = numbers(released), numbers(doc)
+    out = {}
+    for k in sorted(set(before) & set(after)):
+        b, a = before[k], after[k]
+        if not worse(k, b, a):
+            continue
+        f = _field(k)
+        if f in FALLS:
+            share = (b - a) / b if b else math.inf
+        elif f in MOVES:
+            share = math.inf
+        else:
+            share = (a - b) / b if b else math.inf
+        out[k] = (b, a, share)
+    return out
+
+
+def signoff_failures(released: dict, doc: dict, version: str, since: str) -> list[str]:
+    """The release sign-off: each number of the ledger worse by more than
+    ``meta.drift_signoff`` since the last release, with no ``[[signoff]]``
+    entry for it and this ``version``. Every raise on the way had its own
+    entry and reason; this holds their sum, which no single raise shows."""
+    limit = float(doc["meta"].get("drift_signoff", 0.0))
+    signed = {s.get("key") for s in doc.get("signoff", []) if s.get("version") == version}
+    return [
+        f"{k}: {b:.6g} -> {a:.6g} ({share:+.0%}) since {since}, past {limit:.0%}: "
+        f"a release needs a [[signoff]] entry for it and {version}"
+        for k, (b, a, share) in drift(released, doc).items()
+        if share > limit and k not in signed
+    ]
 
 
 # --- writing the file --------------------------------------------------------------
@@ -894,6 +959,28 @@ def _cmd_raises(_: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
+def _cmd_release_check(args: argparse.Namespace) -> int:
+    doc = load()
+    since = args.since or last_release(args.version)
+    if since is None:
+        print(f"no release tag below {args.version}: nothing to sign off")
+        return 0
+    try:
+        released = tomllib.loads(_git("show", f"{since}:oracles.toml"))
+    except subprocess.CalledProcessError:
+        print(f"::error::{since} has no oracles.toml to compare with")
+        return 1
+    failures = signoff_failures(released, doc, args.version, since)
+    moved = drift(released, doc)
+    print(
+        f"oracles.toml against {since}: {len(moved)} numbers worse, "
+        f"{len(failures)} past the sign-off share with no [[signoff]] for {args.version}"
+    )
+    for m in failures:
+        print(f"::error::{m}")
+    return 1 if failures else 0
+
+
 def _guard_run(groups: list[str], out: Path) -> dict[str, dict]:
     """Run the hash guard, writing each group's computed hash and verdict."""
     env = dict(os.environ, **{HASHES_OUT: str(out)})
@@ -1098,6 +1185,12 @@ def main(argv: list[str] | None = None) -> int:
     a.set_defaults(fn=_cmd_apply)
     r = sub.add_parser("raises", help="every raise in the file's history has its reason")
     r.set_defaults(fn=_cmd_raises)
+    rc = sub.add_parser(
+        "release-check", help="numbers worse since the last release past the share, signed off"
+    )
+    rc.add_argument("version")
+    rc.add_argument("--since", help="the release to compare with (default: the newest tag below)")
+    rc.set_defaults(fn=_cmd_release_check)
     rr = sub.add_parser("rerun", help="run the oracle grids whose hashes moved, then record")
     rr.add_argument("groups", nargs="*")
     rr.set_defaults(fn=_cmd_rerun)
