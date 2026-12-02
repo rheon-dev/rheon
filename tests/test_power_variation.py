@@ -166,9 +166,10 @@ def test_a_decayed_centered_term_over_its_weight_is_the_long_run_variance():
 
 @pytest.mark.parametrize("closed", ["right", "both"])
 def test_a_clock_window_on_trades_holds_the_rows_of_its_span(closed):
-    """ETCUSDT's trades of a day as tick returns on a temporal clock; a window of ``"5m"`` holds the
-    returns stamped less than 5 minutes before the row before (or exactly 5
-    under ``closed="both"``), and its fields are the definitions on them."""
+    """ETCUSDT's trades of a day as tick returns on a temporal clock; a window of ``"5m"`` read at a
+    row holds the returns before it stamped less than 5 minutes before the
+    row's own stamp (or exactly 5 under ``closed="both"``), ``(T - 5m, T]``
+    as Polars' ``rolling_*_by``, and its fields are the definitions on them."""
     trades = public_quotes_and_trades_or_skip().filter(pl.col("kind") == "trade")
     ticks = (
         trades.group_by("ts", maintain_order=True)
@@ -193,7 +194,7 @@ def test_a_clock_window_on_trades_holds_the_rows_of_its_span(closed):
     ns = ticks["ts"].dt.epoch("ns").to_numpy()
     span = 5 * 60 * 10**9
     for i in range(500, len(r), 2_311):
-        now = ns[i - 1]
+        now = ns[i]
         held = ns[:i] > now - span if closed == "right" else ns[:i] >= now - span
         _check(out.row(i, named=True), r[:i][held], None, ONE_PASS, f"row {i}")
 

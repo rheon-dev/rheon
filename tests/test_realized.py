@@ -121,9 +121,10 @@ def test_a_decay_is_the_weighted_definition_with_kishs_count(h):
 @pytest.mark.parametrize("closed", ["right", "both"])
 def test_a_clock_window_on_trades_holds_the_rows_of_its_span(closed):
     """ETCUSDT's trades of a day, the last price of each 10 seconds as a log
-    return on a temporal clock; a window of ``"30m"`` holds the returns
-    whose stamps are less than 30 minutes before the row before (or exactly
-    30 under ``closed="both"``), and its fields are the papers' measures of
+    return on a temporal clock; a window of ``"30m"`` read at a row holds
+    the returns before it whose stamps are less than 30 minutes before the
+    row's own (or exactly 30 under ``closed="both"``): ``(T - 30m, T]``, as
+    Polars' ``rolling_*_by``; and its fields are the papers' measures of
     them."""
     trades = public_quotes_and_trades_or_skip().filter(pl.col("kind") == "trade")
     bars = (
@@ -147,7 +148,7 @@ def test_a_clock_window_on_trades_holds_the_rows_of_its_span(closed):
     span = 30 * 60 * 1_000_000
     checked = 0
     for i in range(400, len(r), 397):
-        age = ts[i - 1] - ts[:i]
+        age = ts[i] - ts[:i]
         held = (age < span) | ((age == span) if closed == "both" else False)
         row = out.row(i, named=True)
         assert row["weight_sum"] == held.sum(), i
