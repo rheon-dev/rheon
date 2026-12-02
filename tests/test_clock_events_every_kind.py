@@ -443,16 +443,20 @@ STEP_BLIND: frozenset[str] = frozenset(
 #: ``gap_cap`` does: ``rcov``'s block is split there (no product pairs two
 #: returns across it), ``corrchange`` abandons its span, windows or cycle,
 #: and ``ar`` and ``vector_ar`` empty their lags: the values either side
-#: are not adjacent. ``sarima`` starts its series again there, and decays
-#: nothing, so the step a session change takes moves none of its numbers.
+#: are not adjacent; ``realized`` and ``power_variation`` drop the returns a
+#: product or a kernel lag would pair across it. ``sarima`` starts its
+#: series again there, and decays nothing, so the step a session change
+#: takes moves none of its numbers.
 BREAK_AT_A_SESSION: frozenset[str] = frozenset(
-    {"rcov", "corrchange", "ar", "spectral", "vector_ar", "sarima"}
+    {"rcov", "corrchange", "ar", "spectral", "vector_ar", "sarima", "realized", "power_variation"}
 )
 #: Of those, the kinds that also decay: a session change is a break *and*
 #: a step of ``session_gap``, where a rewritten clock is a break only at a
 #: step past ``gap_cap``, which decays by the cap. The two agree only where
 #: the gap is past the cap.
-BREAK_AND_DECAY: frozenset[str] = frozenset({"ar", "spectral", "vector_ar"})
+BREAK_AND_DECAY: frozenset[str] = frozenset(
+    {"ar", "spectral", "vector_ar", "realized", "power_variation"}
+)
 
 
 def rewrite(df: pl.DataFrame, step: float) -> pl.DataFrame:

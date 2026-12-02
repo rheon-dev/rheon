@@ -296,54 +296,34 @@ def test_chunk_invariance_save_load_and_feature_sets():
 
 
 def test_max_state_bytes_cap_refusal_warning_and_raise():
-    """At k=100 with HAC lags, robust SE state exceeds the 256 KB default and
-    is refused; raising max_state_bytes allows it; crossing half warns once."""
+    """At k=100 with HAC lags, robust SE state exceeds 256 KiB: refused where
+    the reader gives ``max_state_bytes`` at that, said in a notice where no
+    cap is given (a cap a 2.0.0 spec did not set is not turned on under it);
+    raising ``max_state_bytes`` allows it; crossing half of a given cap
+    warns once."""
     f100 = [f"x{i}" for i in range(100)]
-    # k=100, intercept=True -> d=101; 2 HAC lags are ~328 KB -> refused under default 256 KB.
-    with pytest.raises(ValueError, match="past max_state_bytes of 262144"):
-        rp.spec.ewridge(
-            "m",
-            targets=["y"],
-            features=f100,
-            half_life=50.0,
-            emit_robust_se=True,
-            robust_se_types=["hc0"],
-            robust_se_lags=2,
+    df100 = pl.DataFrame({c: [0.1, 0.2] for c in f100} | {"y": [1.0, 2.0]})
+
+    def spec(**kw):
+        return rp.spec.ewridge(
+            "m", targets=["y"], features=f100, half_life=50.0, emit_robust_se=True, **kw
         )
+
+    # k=100, intercept=True -> d=101; 2 HAC lags are ~328 KB.
+    with pytest.raises(ValueError, match="past max_state_bytes of 262144"):
+        spec(robust_se_types=["hc0"], robust_se_lags=2, max_state_bytes=262144)
+    uncapped = spec(robust_se_types=["hc0"], robust_se_lags=2)
+    with pytest.warns(rp.ReadinessWarning, match="no max_state_bytes caps it"):
+        rp.ModelBank([uncapped]).fit_predict(df100)
     # Raising max_state_bytes permits the same spec.
-    spec_big = rp.spec.ewridge(
-        "m",
-        targets=["y"],
-        features=f100,
-        half_life=50.0,
-        emit_robust_se=True,
-        robust_se_types=["hc0"],
-        robust_se_lags=2,
-        max_state_bytes=2 * 1024 * 1024,
-    )
+    spec_big = spec(robust_se_types=["hc0"], robust_se_lags=2, max_state_bytes=2 * 1024 * 1024)
     assert spec_big["max_state_bytes"] == 2 * 1024 * 1024
 
-    # k=100, lags=0, both members is 3 (101)^2 doubles, ~245 KB: past half
-    # of 256 KB, so it warns; at 200 KB it is refused.
+    # k=100, lags=0, both members is ~245 KB: past half of 256 KiB, so it
+    # warns under that cap; at 200 KB it is refused.
     with pytest.raises(ValueError, match="past max_state_bytes of 200000"):
-        rp.spec.ewridge(
-            "m",
-            targets=["y"],
-            features=f100,
-            half_life=50.0,
-            emit_robust_se=True,
-            robust_se_types=["hc0", "hc2"],
-            max_state_bytes=200_000,
-        )
-    spec_half = rp.spec.ewridge(
-        "m",
-        targets=["y"],
-        features=f100,
-        half_life=50.0,
-        emit_robust_se=True,
-        robust_se_types=["hc0", "hc2"],
-    )
-    df100 = pl.DataFrame({c: [0.1, 0.2] for c in f100} | {"y": [1.0, 2.0]})
+        spec(robust_se_types=["hc0", "hc2"], max_state_bytes=200_000)
+    spec_half = spec(robust_se_types=["hc0", "hc2"], max_state_bytes=262144)
     with pytest.warns(rp.ReadinessWarning, match="past half of max_state_bytes"):
         rp.ModelBank([spec_half]).fit_predict(df100)
 

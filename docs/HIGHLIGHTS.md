@@ -559,7 +559,7 @@ for block, start, flagged, flags in blocks.sort("block").collect(engine="streami
 
 ```text
 model: covered 0.904 of the targets, half-width 1.56
-fixed: covered 0.895 of the targets, half-width 3.39
+fixed: covered 0.889 of the targets, half-width 3.50
 break test: 0 flags before row 10000, the first after it at row 10474
 flags before any change: 0
 correlation changed at row 5000: flagged at row 5110
@@ -567,8 +567,8 @@ correlation changed at row 10000: flagged at row 10074
 correlation changed at row 15000: flagged at row 15050
 ```
 
-**Both intervals cover 90% of the targets, and the adaptive one is
-narrower, 1.56 against 3.39.** About 300 trades, the last 30 seconds of
+**Both intervals cover about 90% of the targets, and the adaptive one is
+narrower, 1.56 against 3.50.** About 300 trades, the last 30 seconds of
 them, wait for their targets at any time. At the default step, the
 interval learns of each miss 30 seconds late, overshoots and undershoots,
 and is wider on average.

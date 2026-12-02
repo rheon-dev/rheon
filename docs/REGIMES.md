@@ -142,9 +142,9 @@ the streams switch.
 
 | how it was started | mean share in the true state | worst seed |
 |---|---|---|
-| seeded from the rows (`warm_rows`), learning | 0.553 | 0.505 |
+| seeded from the rows (`warm_rows`), learning | 0.553 | 0.506 |
 | true covariances, filter only | 0.979 | 0.966 |
-| true covariances, and go on learning | 0.976 | 0.961 |
+| true covariances, and go on learning | 0.977 | 0.961 |
 | true covariances, filter only, `precision_prior` = 1.0 | 0.580 | 0.521 |
 
 **Seeded from the rows, the filter splits zero-mean rows by direction.**
@@ -175,7 +175,7 @@ given covariance, rescaled as the rows' variances move
 ([`hmm`'s entry in MODELS.md](MODELS.md#hmm--which-regime-are-we-in)). The
 state that wins no rows here, the one at correlation 0.8, goes on reading
 0.8, so the rows that fit neither state well do not teach it the present
-regime. The share learning keeps is 0.976 against the filter's 0.979, and
+regime. The share learning keeps is 0.977 against the filter's 0.979, and
 0.961 in the worst seed against 0.966.
 
 The learned transition matrix is not read back through the public API, so
@@ -202,7 +202,7 @@ which agrees with either state within a row or two.
 |---|---|---|---|---|---|
 | seeded from the rows (`warm_rows`), learning | 0.456 | 0.450 | - | - | 24 of 24 |
 | true covariances, filter only | 0.992 | 0.989 | 12 | 32 | 0 of 24 |
-| true covariances, and go on learning | 0.987 | 0.979 | 12 | 35 | 0 of 24 |
+| true covariances, and go on learning | 0.987 | 0.978 | 10 | 35 | 0 of 24 |
 
 **Seeded from the rows, it follows no switch.** It never holds either
 state for 20 rows running, because it splits the rows by direction, as in
@@ -210,8 +210,8 @@ the table above. Its share is below a half because here the 500 rows before
 seeding count as misses.
 
 **Learning follows a switch about as fast.** With learning on, the median
-switch is held within 12 rows and the longest took 35, and the worst seed's
-share is 0.979. Without learning, no switch took more than 32 rows, and no
+switch is held within 10 rows and the longest took 35, and the worst seed's
+share is 0.978. Without learning, no switch took more than 32 rows, and no
 seed's share fell below 0.989. A state whose regime is away for 1,200 rows
 reads the covariance it was given when the regime comes back.
 

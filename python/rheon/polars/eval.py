@@ -2644,7 +2644,7 @@ def grid_search(
 
     .. code-block:: text
 
-        learning_rate=0.001: mse 3.136, rank 3
+        learning_rate=0.001: mse 3.130, rank 3
         learning_rate=0.01: mse 0.386, rank 2
         learning_rate=0.1: mse 0.304, rank 1
         choosing from earlier rows: mse 0.304

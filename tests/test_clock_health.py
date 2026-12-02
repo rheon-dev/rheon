@@ -236,8 +236,12 @@ def test_what_the_operators_refuse() -> None:
         rp.ops.run_length("x", abs_tol="0")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="holds the operator increment"):
         rp.ops.run_length(rp.ops.increment("x"))
+    # A row operator is a column of the same row and may be an input
+    # (``ewm_mean(run_length("x"))``, the mean freeze); a window operator
+    # may not.
     with pytest.raises(ValueError, match="another window operator"):
-        rp.ops.ewm_mean(rp.ops.run_length("x"), half_life=1.0)
+        rp.ops.ewm_mean(rp.ops.ewm_mean("x", half_life=1.0), half_life=1.0)
+    rp.ops.ewm_mean(rp.ops.run_length("x"), half_life=1.0)
     with pytest.raises(TypeError, match="half_life is required"):
         rp.ops.clock_lag("t", "x", half_life=None)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="half_life must be above 0"):

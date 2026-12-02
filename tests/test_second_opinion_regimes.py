@@ -41,7 +41,7 @@ import polars as pl
 import pytest
 from hmmlearn.hmm import GaussianHMM
 from scipy.special import logsumexp, zeta
-from scipy.stats import kstwobign, multivariate_normal
+from scipy.stats import kstwobign, multivariate_normal, norm
 from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
@@ -251,30 +251,53 @@ class TestHmmIsHmmlearnsAtEveryShape:
 # --- hmm's stabilized prior against scikit-learn's QDA ---------------------------
 
 #: The prior's covariance, by the module's definition (``rheon.spec.hmm``,
-#: *The update*): ``s`` starts at the seeded states' variances pooled by
-#: weight and follows each later row's squared deviation from its state's
-#: mean before the row, every row at weight 1 under no decay. The states here
-#: are so far apart that each row's filtered state is 0 or 1 exactly.
+#: *The update*): the pooled within-state covariance ``S`` starts at the
+#: seeded states' covariances pooled by weight and follows each later row's
+#: deviation from its state's mean before the row, every row at weight 1
+#: under no decay, each coordinate's deviation winsorized at ``sqrt(c psi)``
+#: (Huber's winsorized scale, ``a = 2.376131682770361`` its 95% Gaussian
+#: efficiency, ``c = a**2``, and ``kappa = E[min(Z**2, c)]`` its consistency
+#: factor, here scipy's). ``psi`` is ``S``'s diagonal; under ``"full"`` the
+#: target is ``diag(sqrt psi) R diag(sqrt psi)``, ``R`` the pooled
+#: correlation off the diagonal at ``V / (V + P0)`` of itself, ``V`` the rows
+#: ``S`` is read from; under ``"diag"``, ``diag(psi)``. The states here are
+#: so far apart that each row's filtered state is 0 or 1 exactly.
+_WINSOR_A = 2.376131682770361
+_WINSOR_C = _WINSOR_A**2
+_WINSOR_KAPPA = (2.0 * norm.cdf(_WINSOR_A) - 1.0 - 2.0 * _WINSOR_A * norm.pdf(_WINSOR_A)) + (
+    _WINSOR_C * 2.0 * norm.sf(_WINSOR_A)
+)
 
 
-def prior_scale(x: np.ndarray, state: np.ndarray, warm: int) -> np.ndarray:
-    """``psi`` after the rows: the definition, by hand. The seeding reads the
-    warm-up rows' states; each later row's deviation is from its state's
-    running mean before it."""
+def prior_target(x: np.ndarray, state: np.ndarray, warm: int, cov: str, p0: float) -> np.ndarray:
+    """The prior's target ``Psi`` after the rows: the definition, by hand.
+    The seeding reads the warm-up rows' states; each later row's deviation
+    is from its state's running mean before it."""
     k = int(state.max()) + 1
     w = np.array([np.sum(state[:warm] == c) for c in range(k)], dtype=float)
     mu = np.array([x[:warm][state[:warm] == c].mean(axis=0) for c in range(k)])
-    var = np.array([x[:warm][state[:warm] == c].var(axis=0) for c in range(k)])
-    s = (w[:, None] * var).sum(axis=0) / w.sum()
+    s = (
+        sum(w[c] * np.cov(x[:warm][state[:warm] == c], rowvar=False, bias=True) for c in range(k))
+        / w.sum()
+    )
     v = w.sum()
     for t in range(warm, len(x)):
         c = state[t]
-        e = (x[t] - mu[c]) ** 2
+        dev = x[t] - mu[c]
+        psi = np.diag(s)
+        r = np.minimum(1.0, np.sqrt(_WINSOR_C * psi / np.maximum(dev**2, 1e-300)))
+        clipped = r * dev
         v += 1.0
-        s += (e - s) / v
+        s += (np.outer(clipped, clipped) / _WINSOR_KAPPA - s) / v
         w[c] += 1.0
         mu[c] += (x[t] - mu[c]) / w[c]
-    return s
+    psi = np.diag(s).copy()
+    if cov == "diag":
+        return np.diag(psi)
+    root = np.sqrt(psi)
+    corr = s / np.outer(root, root) * (v / (v + p0))
+    np.fill_diagonal(corr, 1.0)
+    return corr * np.outer(root, root)
 
 
 class TestHmmPriorIsQdasShrinkage:
@@ -283,10 +306,12 @@ class TestHmmPriorIsQdasShrinkage:
     scikit-learn QDA's ``reg_param`` shrinkage with ``reg_param = P0 / (W +
     P0)``, toward ``diag(psi)`` where QDA shrinks toward the identity. QDA
     computes it here from the rows each state learned, in the coordinates
-    ``x / sqrt(psi)`` that make the two targets one (scikit-learn's QDA
-    shrinks the covariance over ``n``, the model's mean form). ``psi`` is the
-    module's own definition (:func:`prior_scale`); the rest is QDA's, and
-    scipy's density of it. Under ``"diag"`` the model reads QDA's diagonal.
+    ``L^-1 x``, ``Psi = L L'``, that make the two targets one (scikit-learn's
+    QDA shrinks the covariance over ``n``, the model's mean form). ``Psi`` is
+    the module's own definition (:func:`prior_target`): the pooled
+    within-state covariance under ``"full"``, its diagonal under ``"diag"``;
+    the rest is QDA's, and scipy's density of it. Under ``"diag"`` the model
+    reads QDA's diagonal.
 
     Each probe row's ``loglik``, ``log sum_l p1_l N(x | mu_l, Sigma_l)`` with
     ``p1`` the row's predicted state, is held to that density within 1e-10
@@ -355,22 +380,22 @@ class TestHmmPriorIsQdasShrinkage:
         ].struct.unnest()
         # The states' own labels: the seeding put state 0 on the first row's.
         assert state[0] == 0
-        psi = prior_scale(x, state, self.WARM)
-        root = np.sqrt(psi)
         p0 = float(self.D) if prior_rows is None else prior_rows
+        chol = np.linalg.cholesky(prior_target(x, state, self.WARM, cov, p0))
         n = np.array([np.sum(state == c) for c in range(2)], dtype=float)
         assert n[0] == n[1]
         p1 = got.select("predicted_state0", "predicted_state1").to_numpy()
 
         def mixture(reg_param: float) -> np.ndarray:
             qda = QuadraticDiscriminantAnalysis(reg_param=reg_param, store_covariance=True)
-            qda.fit(x / root, state)
+            qda.fit(np.linalg.solve(chol, x.T).T, state)
             logf = np.empty((len(probe), 2))
             for c in range(2):
-                sigma = qda.covariance_[c] * np.outer(root, root)
+                sigma = chol @ qda.covariance_[c] @ chol.T
                 if cov == "diag":
                     sigma = np.diag(np.diag(sigma))
-                logf[:, c] = multivariate_normal(mean=qda.means_[c] * root, cov=sigma).logpdf(probe)
+                mean = chol @ qda.means_[c]
+                logf[:, c] = multivariate_normal(mean=mean, cov=sigma).logpdf(probe)
             return logsumexp(np.log(p1) + logf, axis=1)
 
         want = mixture(p0 / (n[0] + p0))
