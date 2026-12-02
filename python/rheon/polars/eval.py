@@ -11,7 +11,7 @@ input's columns plus one output column per spec, whose value in each row is
 a record of the model's fields, or a query of one. :func:`merge_sums` and
 :func:`from_sums` read the frames :func:`sums` makes. :func:`seqtest` can
 also test the sign of plain numeric columns, and :func:`grid_search` runs a
-bank over a query itself. The calls fall into five kinds:
+bank over a query itself. The calls fall into seven kinds:
 
 .. list-table::
    :header-rows: 1
@@ -30,6 +30,18 @@ bank over a query itself. The calls fall into five kinds:
      - :func:`diebold_mariano`, :func:`clark_west`, :func:`seqtest`
      - one chunk, and per key and target the last ``lags`` values and a
        few sums
+   * - one spec against another, conditionally or sequentially
+     - :func:`giacomini_white`, :func:`mean_seqtest`
+     - one chunk, and per key and target the instruments' sums and the last
+       ``lags`` rows of them (at most 256 KiB a key), or a few numbers
+   * - binary probabilities
+     - :func:`classification_metrics`, :func:`reliability_bins`
+     - one chunk, and per key two merging digests and the reliability bins
+       (``classification_metrics``), or the bins alone
+   * - conformal intervals, and :func:`metrics` with ``quantiles``
+     - :func:`interval_metrics`
+     - the query's rows for the slots scored, collected whole: the
+       stratified coverage and the null model's quantile read every row
    * - the long form the scores read
      - :func:`unpack`
      - nothing until the query it returns runs, and then one chunk
@@ -844,9 +856,10 @@ def metrics(
         level, adds ``pinball_q<τ>``, the mean pinball loss
         :math:`\\frac{1}{n} \\sum_i \\max(\\tau (y_i - \\hat{y}_i), (\\tau - 1)(y_i - \\hat{y}_i))`,
         and ``d2_pinball_q<τ>``, the fraction of pinball deviance explained
-        relative to the empirical :math:`\\tau`-quantile of ``y`` over the
-        group (null when fewer than 2 rows or constant ``y``). ``None`` by
-        default.
+        relative to the null model, the weighted :math:`\\tau`-quantile of
+        ``y`` over the group that minimizes the loss (scikit-learn's
+        ``average=True`` form), null when fewer than 2 rows or when the null
+        model's loss is 0. ``None`` by default.
 
     .. rubric:: Returns
 
@@ -872,6 +885,8 @@ def metrics(
     ``mse``, ``rmse``
         The mean squared residual, and its square root, in the target's
         units.
+    ``mae``, ``pinball_q<τ>``, ``d2_pinball_q<τ>``
+        Under ``mae`` and ``quantiles``, as above.
 
     A score that is undefined is null, not an infinity or a NaN that reads
     as a number. Under ``binary``, two columns
@@ -5055,6 +5070,21 @@ def diebold_mariano(
         :func:`seqtest`'s, in compare mode: the targets whose residuals are
         compared (every target the two share by default), and the suffix of
         each side's residual field.
+    ``loss``, ``quantile``, ``linex_a``
+        The loss each residual ``e = y - pred`` is scored by:
+        ``"squared"`` (``e²``, the default), ``"absolute"`` (``|e|``),
+        ``"pinball"`` at ``quantile`` in ``(0, 1)`` (``max(τ e, (τ - 1)
+        e)``), ``"linex"`` at a non-zero ``linex_a`` (``exp(a e) - a e -
+        1``), or a callable that maps a residual expression to a loss
+        expression. The differential is ``d = L(resid_b) - L(resid_a)``.
+    ``reference``
+        The law the statistic is read against: ``"normal"`` (the default,
+        Diebold and Mariano's) or ``"t"``, Student's ``t`` at ``n - 1``
+        degrees of freedom, as Harvey, Leybourne and Newbold read it.
+    ``alternative``
+        ``"two-sided"`` (the default), ``"greater"``, the alternative that
+        ``a`` predicts better (a positive mean differential), or ``"less"``,
+        that ``b`` does.
     ``lags``
         The lags of the Newey-West variance, 0 by default. 0 is right only
         where the differentials are uncorrelated from row to row, which
@@ -5177,8 +5207,9 @@ def diebold_mariano(
 
     .. rubric:: Update equation
 
-    Per target ``t``, the loss differential on a row is ``d = resid_b² -
-    resid_a²``, over the ``n`` rows where both have a residual. With ``d̄``
+    Per target ``t``, the loss differential on a row is ``d = L(resid_b) -
+    L(resid_a)``, ``resid_b² - resid_a²`` under the default squared loss,
+    over the ``n`` rows where both have a residual. With ``d̄``
     its mean, and Bartlett weights ``1 - l / (lags + 1)`` on lags ``l`` up
     to ``lags``:
 
@@ -5220,7 +5251,8 @@ def diebold_mariano(
 
     .. rubric:: Notes
 
-    **This test asks which spec has the smaller mean squared error;**
+    **This test asks which spec has the smaller mean loss (the mean squared
+    error under the default loss);**
     :func:`seqtest` **asks which is closer on more rows.** A spec with rare
     large errors can win the second and lose the first. On a simulated
     stream of 4,999 rows where ``a`` was closer on 3,415 rows but its mean

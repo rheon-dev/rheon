@@ -264,9 +264,17 @@ shows them at work.
     known by then, and held until the first row whose clock reaches its
     label time, exactly at the time included. Then its label is scored
     against the prediction, interval and spread the row was served with,
-    and the row is learned at its label time, so a short delay can be
-    learned before an earlier long one. ``resid`` on the row is its label
-    less that served prediction. ``embargo=d`` is the case
+    and the row is learned then, so a short delay can be learned before an
+    earlier long one. A learned row is dated by its own arrival, not its
+    label time: one newer than every row learned moves the model's clock to
+    its arrival, and one older than the newest learned is learned with no
+    step at its weight times ``0.5 ** (age / half_life)``, its age being how
+    much older it arrived, on the capped clock. So only the differences in
+    delay discount, and a delay every row shares does not shrink the weight
+    the model reports and gates on. A row scored reads its distance from
+    the newest row learned. A window (``window_size``) keeps its rows by
+    their label times. ``resid`` on the row is its label less that served
+    prediction. ``embargo=d`` is the case
     ``label_clock = clock + d``, and gives the same numbers wherever the
     clock adds up exactly. A row with weight 0 is held for nothing and
     releases nothing, as under ``embargo``: it is scored as ``predict``
@@ -284,9 +292,11 @@ shows them at work.
     ``labels_dropped``, as a clock reset's drop is. Rows still held at the
     end are not learned unless the state is saved and resumed. Refused
     beside ``embargo``, a window-expression target, ``group_close``, a
-    ``session`` column and ``drift_action="reset"``, and for ``holt``,
-    ``kalman``, ``hmm`` and ``micro``, whose score reaches from the newest
-    learned row. Cost: a held row is placed in label-time order by
+    ``session`` column and ``drift_action="reset"``; for ``holt``,
+    ``kalman``, ``hmm``, ``micro``, ``hawkes`` and a clock ``bocpd``, whose
+    score reaches from the newest learned row; and for ``ar``,
+    ``vector_ar``, ``sarima``, ``garch`` and ``dcc``, whose prediction reads
+    the newest values learned as its lags. Cost: a held row is placed in label-time order by
     bisection, moving the shorter side of the buffer, 0.006 microseconds a
     row with about 100 rows held and 0.38 with about 800 (Apple M4 Pro).
 ``group``, ``group_close``

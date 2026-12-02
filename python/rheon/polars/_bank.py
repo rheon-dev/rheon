@@ -1278,8 +1278,8 @@ class ModelBank:
         When called, before a row is read:
 
         :class:`~rheon.WrongTypeError`
-            ``chunk_size`` is not a whole number, such as ``2.5``. It is both
-            a ``TypeError`` and a ``ValueError``.
+            ``chunk_size`` is not a whole number, such as ``2.5``. It is a
+            ``TypeError``.
         ``TypeError``
             ``closed_groups`` is neither a string nor a path, or ``batches``
             is neither a query, a frame nor an iterator of frames, such as
@@ -2835,9 +2835,12 @@ class ModelBank:
 
         .. rubric:: Raises
 
+        ``KeyError``
+            ``spec`` is a name the bank does not have.
+        ``IndexError``
+            ``spec`` is a position the bank does not have.
         ``ValueError``
-            If ``spec`` is not a spec of the bank, or is not a ``dependence``
-            spec.
+            ``spec`` is not a ``dependence`` spec.
 
         .. rubric:: Example
 
