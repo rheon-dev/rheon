@@ -26,6 +26,7 @@ def ar(
     snapshot_every: float | Duration | None = None,
     max_rows_between_snapshots: int | None = None,
     window_budget: dict[Literal["thin", "refuse"], float] | None = None,
+    spacing: float | Duration | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """An autoregression for each target, fitted by exponentially weighted
@@ -45,10 +46,10 @@ def ar(
     the clock, in clock units or a duration on a temporal clock;
     ``fit_intercept`` fits the constant ``c``, statsmodels' ``trend="c"``,
     and ``False`` fits none, its ``trend="n"``. A row's ``weight`` scales
-    its evidence. A row of weight 0, or whose target is null, is not a lag:
-    the target's series is its learned values, so the next row's lags are
-    the ones before it, as if it were not there, which is statsmodels'
-    ``missing="drop"``. It is still predicted. ``embargo`` is refused: under
+    its evidence. Without ``spacing``, a row of weight 0, or whose target is
+    null, is not a lag: the target's series is its learned values, so the
+    next row's lags are the ones before it, as if it were not there, which
+    is statsmodels' ``missing="drop"``. It is still predicted. ``embargo`` is refused: under
     a delay the rows it predicts would read older lags than the rows it
     learns from.
 
@@ -57,12 +58,25 @@ def ar(
     ``lags``
         The order ``p``, for the lags ``1, ..., p``, or a list of lags, each
         at least 1 and strictly increasing, such as ``[1, 2, 24]``. Required.
-        A lag counts learned rows of the target, not clock units: the value
-        ``ℓ`` rows back has no meaning on a clock, so the lags are positions
-        in the series and only the decay is on the clock. A session change
+        Without ``spacing`` a lag counts learned rows of the target, and
+        the clock does not enter it: the lags are positions in the series
+        and only the decay is on the clock, the rule for a calendar of business days,
+        where a weekend is no gap. A session change
         or a gap past ``gap_cap`` empties the lags, since the rows on either
         side are no longer adjacent; the fit is kept, and the target's next
         ``max(lags)`` values refill them before it learns again.
+    ``spacing``
+        The clock units of one slot (a duration on a temporal clock, such
+        as ``"1h"``). With it a lag is that many slots of the clock, as
+        :func:`sarima`'s are: a row takes the slot ``round(pos + Δclock /
+        spacing)`` after the last, its place ``pos`` carried so a jittered
+        clock does not drift; a skipped slot, and the slot of a row whose
+        target is null, is a hole; and a row any of whose lags is a hole is
+        neither learned nor predicted (``below_warm_rows``). So after one
+        null hour, ``lags=[1, 2, 24]`` reads lag 24 from 24 hours back or
+        not at all, and a season stays aligned; without ``spacing`` the 24
+        rows after it read lag 24 from 25 hours back, and are learned so.
+        Default none: lags count learned rows.
     ``features``
         Exogenous inputs, the same for every target: their coefficients
         follow the lags'. Each target is its own series, with its own lags
@@ -260,6 +274,8 @@ def ar(
         model["ridge"] = ridge
     if select is not None:
         model["select"] = select
+    if spacing is not None:
+        model["spacing"] = spacing
     return _common(name, model, targets=targets, features=features or [], **common)
 
 

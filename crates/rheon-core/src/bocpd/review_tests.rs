@@ -360,3 +360,52 @@ fn state_3_a_weight_no_stream_writes_is_refused_on_load() {
         );
     }
 }
+
+/// PLAN 584 M16-6: the warm-up waits on its condition, `n_kish ≥ 9`,
+/// read from the held rows' weights, both sides of it; and under
+/// `gaussian` on more rows than features plus one besides. Rows of weight
+/// 4 then 1: Kish's size of `4, 1 × (r − 1)` is `(r + 3)² / (r + 15)`,
+/// 8.33 at 12 rows and 9.14 at 13; `d = 9` full needs 11 rows at equal
+/// weights though 9 meet the scale's condition.
+#[test]
+fn the_warm_up_waits_for_the_scales_precision_by_kishs_size() {
+    let held_at = |c: BocpdCfg, weights: &dyn Fn(usize) -> f64| {
+        let d = c.n_features;
+        let mut g = super::tests::Normals::new(5);
+        let mut m = Bocpd::new(c).unwrap();
+        for t in 0..40 {
+            let x: Vec<f64> = (0..d).map(|_| g.normal()).collect();
+            m.step(&x, &[], 1.0, weights(t));
+            if !m.warming() {
+                return t + 1;
+            }
+        }
+        panic!("never started");
+    };
+    let diag = super::tests::from_the_data(2, BocpdEmission::Diag);
+    assert_eq!(held_at(diag.clone(), &|_| 1.0), 9);
+    let w = |t: usize| if t == 0 { 4.0 } else { 1.0 };
+    let kish = |r: f64| (r + 3.0) * (r + 3.0) / (r + 15.0);
+    assert!(kish(12.0) < 9.0 && kish(13.0) >= 9.0);
+    assert_eq!(held_at(diag, &w), 13);
+    assert_eq!(
+        held_at(
+            super::tests::from_the_data(9, BocpdEmission::Gaussian),
+            &|_| 1.0
+        ),
+        11
+    );
+    assert_eq!(
+        held_at(super::tests::from_the_data(9, BocpdEmission::Diag), &|_| {
+            1.0
+        }),
+        9
+    );
+    // A scale given: the rows set only the mean, `d + 2` of them.
+    let mean_only = BocpdCfg {
+        prior_scale: Some(vec![1.0]),
+        ..super::tests::from_the_data(2, BocpdEmission::Diag)
+    };
+    assert!(!mean_only.warms_by_condition());
+    assert_eq!(held_at(mean_only, &|_| 1.0), 4);
+}

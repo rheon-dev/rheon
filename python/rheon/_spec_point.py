@@ -145,12 +145,25 @@ def hawkes(
         in the observation (before its first, or under a window holding
         none of its events) is struck from the system: its excitation is 0
         at the read, so every intensity is identified without its kernels,
-        its own a rate of 0. Null below ``min_weight``, and while the events
-        do not identify the fit: where a node's events are all at the row's
-        own clock (no clock has passed since them, so their excitation is
-        above 0 at the read and 0 over the observation), or where two of
-        its terms cannot be told apart, as when two nodes' events fall on
-        the same rows.
+        its own null (no event, no rate to read). Null below
+        ``min_weight``; while the events do not identify the fit: where a
+        node's events are all at the row's own clock (no clock has passed
+        since them, so their excitation is above 0 at the read and 0 over
+        the observation), or where two of its terms cannot be told apart, as
+        when two nodes' events fall on the same rows; and at the noise gate,
+        while a node's estimation variance exceeds the noise's: its
+        ``sqrt(1 + p / n)`` above ``max_error_inflation``, by default
+        ``sqrt(2)``, where ``p = 1 + D U`` is the node's parameters (its base
+        rate and a kernel for each decay of each node with an event) and
+        ``n = (Σ w m)² / Σ w m²`` the count of its events, each weighted by
+        its decay ``w`` and mark ``m``. Without a decay that is Kish's
+        effective size of the events, their count at unit marks; under a
+        decay it is at most Kish's size (half of it on a long steady
+        stream), so the gate never opens before Kish's would. Two events
+        give a system that solves, and on the example's process 41 of 200
+        streams read an intensity outside a third to three times the truth
+        before the fifth event; the gate holds a fit until its events are as
+        many as its parameters, a condition of the fit, not a count of rows.
     ``weight_sum``
         The weight the model has accumulated before the row and before the
         row's own decay: every row's weight, an event or not. Under a
@@ -163,9 +176,9 @@ def hawkes(
     ``withheld_reason``
         Why the row's intensities were withheld, null where they were not:
         a reason of the shared gates (:mod:`rheon.spec`), such as
-        ``below_min_weight``, or ``not_identified`` where the events do not
-        identify the fit (``intensity_<t>`` null with ``weight_sum`` past
-        ``min_weight``).
+        ``below_min_weight``, ``above_max_error_inflation`` at the noise
+        gate, or ``not_identified`` where the events do not identify the fit
+        (``intensity_<t>`` null with ``weight_sum`` past ``min_weight``).
     ``coef``
         The fit after the row, per target ``i``: ``mu``, the base rate (per
         unit of the clock, per second on a temporal clock), then

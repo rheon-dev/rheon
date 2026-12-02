@@ -347,11 +347,17 @@ def test_two_nodes_on_the_same_rows_report_nothing():
     df = pl.DataFrame({"t": t, "n0": np.ones(n), "n1": np.ones(n)})
     out = rp.ModelBank([_spec()]).fit_predict(df).unnest("h")
     assert out["intensity_n0"].is_null().all()
-    assert (out["withheld_reason"] == "not_identified").all()
+    # Held by the noise gate while a node's events are no more than its five
+    # parameters, and then by the fit, which they do not identify.
+    reasons = out["withheld_reason"].to_list()
+    assert set(reasons[:8]) <= {"above_max_error_inflation", "not_identified"}
+    assert all(r == "not_identified" for r in reasons[8:]), reasons[:12]
     apart = df.with_columns(pl.Series("n1", (np.arange(n) % 2).astype(float)))
     out = rp.ModelBank([_spec()]).fit_predict(apart).unnest("h")
     assert out["intensity_n0"].drop_nulls().len() > 250
-    assert out.filter(pl.col("intensity_n0").is_not_null())["withheld_reason"].is_null().all()
+    # Past the noise gate's first rows, nothing is withheld.
+    late = out.slice(20)
+    assert late.filter(pl.col("intensity_n0").is_not_null())["withheld_reason"].is_null().all()
 
 
 def test_a_window_without_a_nodes_events_strikes_it():
@@ -370,7 +376,10 @@ def test_a_window_without_a_nodes_events_strikes_it():
     n1 = np.where(~quiet & (rng.uniform(size=n) < 0.5), 0.2 + 2.3 * rng.uniform(size=n), 0.0)
     df = pl.DataFrame({"t": t, "n0": n0, "n1": n1})
     w = 3
-    out = rp.ModelBank([_spec(half_life=INF, window_events=w)]).fit_predict(df).unnest("h")
+    # The noise gate off: three events cannot carry a node's three
+    # parameters, and this test is of the strike.
+    spec = _spec(half_life=INF, window_events=w, max_error_inflation=INF)
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("h")
     marks = _marks(df, 2)
     events = np.flatnonzero(marks.sum(axis=1) > 0)
     silent = np.zeros(n, dtype=bool)
@@ -568,7 +577,9 @@ def test_a_zero_weight_row_counts_in_no_clock(kw):
     row that counted, the zero-weight row is in no window and none of
     ``weight_sum``. It is still predicted."""
     df = _grid(500, 21, weights=True)
-    s = _spec(**kw, weight="w", coef_every=0)
+    # The noise gate off: a window of a few events would hold it back, and
+    # this test is of the clock.
+    s = _spec(**kw, weight="w", coef_every=0, max_error_inflation=INF)
     full = rp.ModelBank([s]).fit_predict(df).unnest("h")
     kept = df.filter(pl.col("w") > 0)
     thin = rp.ModelBank([s]).fit_predict(kept).unnest("h")
@@ -627,6 +638,8 @@ def test_a_temporal_clock_takes_durations(quarter):
         "targets": ["n0", "n1"],
         "clock": "t",
         "half_life": INF,
+        # The noise gate off: a window of a few events would hold it back.
+        "max_error_inflation": INF,
         "weight": "w",
         "coef_every": 0,
     }
@@ -705,3 +718,35 @@ def test_a_temporal_clock_takes_durations(quarter):
         assert a["intensity_n0"].drop_nulls().len() > 200
         terms = bank_t.coef()["term"].to_list()
         assert "alpha_n1_h500ms" in terms and "alpha_n0_h2s" in terms, terms
+
+
+def test_the_noise_gate_holds_a_node_until_its_events_outnumber_its_parameters():
+    """PLAN 584 M16-8: a node's intensity is withheld while ``sqrt(1 + p /
+    n)`` is at or above ``max_error_inflation`` (``sqrt(2)`` by default):
+    ``p = 1 + D U`` its parameters, ``n = (Σ m)² / Σ m²`` its events' count
+    (no decay: Kish's size at their marks), so at unit marks until its
+    events are more than its parameters, the reason
+    ``above_max_error_inflation``. ``max_error_inflation=inf`` reads from
+    the system's first solve, as before."""
+    rng = np.random.default_rng(16)
+    n = 120
+    t = np.cumsum(rng.exponential(0.7, n))
+    ev = (rng.uniform(size=n) < 0.3).astype(float)
+    df = pl.DataFrame({"t": t, "n0": ev})
+    spec = _spec(1, targets=["n0"], kernel_decays=[2.0], half_life=INF)
+    gated = rp.ModelBank([spec]).fit_predict(df).unnest("h")
+    free_spec = _spec(
+        1, targets=["n0"], kernel_decays=[2.0], half_life=INF, max_error_inflation=INF
+    )
+    off = rp.ModelBank([free_spec]).fit_predict(df).unnest("h")
+    # Events before each row (the row's own are not in its fit); p = 2.
+    before = np.r_[0.0, np.cumsum(ev)[:-1]]
+    for row in range(n):
+        got, free = gated["intensity_n0"][row], off["intensity_n0"][row]
+        if free is None:
+            assert got is None, row
+        elif before[row] <= 2:
+            assert got is None, (row, before[row])
+            assert gated["withheld_reason"][row] == "above_max_error_inflation", row
+        else:
+            assert got == free, row

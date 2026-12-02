@@ -742,6 +742,20 @@ impl MiHold {
         }
     }
 
+    /// Feature `j`'s held values with their weights.
+    pub(crate) fn column_x(&self, j: usize, k: usize) -> Vec<(f64, f64)> {
+        (0..self.rows)
+            .map(|r| (self.xs[r * k + j], self.ws[r]))
+            .collect()
+    }
+
+    /// Target `t`'s held values with their weights.
+    pub(crate) fn column_y(&self, t: usize, n_targets: usize) -> Vec<(f64, f64)> {
+        (0..self.rows)
+            .map(|r| (self.ys[r * n_targets + t], self.ws[r]))
+            .collect()
+    }
+
     pub(crate) fn bytes(&self, k: usize, n_targets: usize, decays: bool, clock_win: bool) -> u64 {
         Self::bytes_for(self.rows, k, n_targets, decays, clock_win)
     }

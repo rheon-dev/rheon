@@ -2025,6 +2025,15 @@ model that only the new build has is listed as an addition and passes.
   `sarima.pred`/`coef` with features and missing slots; fixed-form
   `holt.pred` off unit steps or weights; `dependence.mi`/`mi_mm` at default
   bins under a window or decay; `corrchange.flag` (null) there.
+  B2c: `corrchange` monitor's `crit` is its statistic's own quantile at
+  the span's rows and bandwidth (the limit's held Bonferroni shares near
+  0x); a moved ratio reads the quadrant CUSUM; a `sequential` history
+  failing its own test restarts. `hawkes`: noise gate `sqrt(2)`. `bocpd`
+  warms until the scale's relative error is 1/2. `dependence`: margins
+  freeze on their own values; held windows re-learn edges. New:
+  `deco(level="bounded")`, `ar(spacing=)`. Moves: `corrchange.*`,
+  `hawkes.intensity_*`, `hawkes.withheld_reason`, `bocpd.*`,
+  `dependence.mi*`.
 
 - **The incomplete beta and gamma functions in the deep tail** (PLAN 558).
   `betainc`, `gammainc` and `gammaincc` now compute with the core's own

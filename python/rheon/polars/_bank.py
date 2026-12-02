@@ -2862,7 +2862,7 @@ class ModelBank:
 
         .. code-block:: text
 
-            mi=1.09, xi=0.87
+            mi=1.06, xi=0.87
 
         .. rubric:: See also
 

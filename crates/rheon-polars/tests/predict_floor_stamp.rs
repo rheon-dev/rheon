@@ -1092,7 +1092,7 @@ fn hawkes_and_ewm_moments_window_with_min_weight_read_at_stamp() {
             "model": {"type": "hawkes", "kernel_decays": [0.8, 3.0], "window_size": 1.3, "closed": "right"},
             "targets": ["e"], "features": [],
             "clock": "t", "weight": "w", "half_life": "inf", "gap_cap": 100.0,
-            "min_weight": 3.0}"#,
+            "min_weight": 3.0, "max_error_inflation": "inf"}"#,
     )
     .unwrap();
     let (out_h, _) = run_bank(&sp_h, &df, 53);

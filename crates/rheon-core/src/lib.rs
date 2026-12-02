@@ -230,7 +230,7 @@ pub use ddsketch::{
     Mapping as DdSketchMapping, Slot as DdSketchSlot,
 };
 pub use ddsketch_model::{DdSketchModel, DdSketchModelCfg};
-pub use deco::{Deco, DecoCfg, DecoDynamics};
+pub use deco::{Deco, DecoCfg, DecoDynamics, DecoLevel};
 pub use dependence::{
     DEFAULT_BINS as DEPENDENCE_DEFAULT_BINS, DEPENDENCE_MAX_BINS, DEPENDENCE_NO_BIN, Dependence,
     DependenceCfg, DependenceMeasure, DependencePair,

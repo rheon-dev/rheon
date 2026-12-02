@@ -44,9 +44,19 @@
 //! and moves no ring: the next row's lags are the ones before it, as if it
 //! were not there (statsmodels' `missing="drop"`).
 //!
-//! **Lags count learned rows, not clock units.** "The value `ℓ` rows back"
-//! has no meaning on a clock, so the lags are positions in the series of
-//! learned values, and the half-life alone is on the clock. A clock break
+//! **Lags count learned rows, not clock units**, unless `spacing` is set.
+//! Without it "the value `ℓ` rows back" has no meaning on a clock, so the
+//! lags are positions in the series of learned values, and the half-life
+//! alone is on the clock: the right rule on a calendar of business days,
+//! where a weekend is no hole. **With `spacing`** a lag is `ℓ` slots of
+//! `spacing` clock units, as `sarima`'s are: a row takes the slot
+//! `round(pos + d_clock / spacing)` after the last, `pos` the last row's
+//! place carried so a jittered clock does not drift; the slots between, a
+//! row's own slot where its target is null, and a row of weight 0 stepped
+//! here are holes; and a row any of whose lags is a hole is neither learned
+//! nor predicted (its ring is short, `below_warm_rows`), so after one null
+//! hour `lags=[1, 2, 24]` reads lag 24 from 24 hours back or not at all,
+//! never from 25. A season stays aligned. A clock break
 //! (a session change, a gap past `gap_cap`) empties every ring
 //! ([`OnlineModel::clear_lags`]): the rows on either side are no longer
 //! adjacent, and the series starts again, its first `max(lags)` values
@@ -139,6 +149,12 @@ pub struct ArCfg {
     /// At most this many rows between the window's snapshots.
     #[serde(default)]
     pub max_rows_between_snapshots: Option<usize>,
+    /// Clock units a slot: with it a lag is `ℓ` slots of the clock, and a
+    /// null target or a skipped slot is a hole that no lag reads past
+    /// (`sarima`'s rule); without it, `ℓ` learned rows back. Written only
+    /// where set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
 }
 
 /// The criterion an [`Ar`] chooses its order by, with Kish's effective
@@ -198,6 +214,14 @@ impl ArCfg {
             ));
         }
         no.take(crate::model::check_min_weight("ar", self.min_weight));
+        if let Some(sp) = self.spacing
+            && !(sp.is_finite() && sp > 0.0)
+        {
+            no.refuse(format!(
+                "ar: spacing must be finite and above 0, but it is {sp}. Set spacing to the \
+                 clock units between two slots, or leave it out to count lags in learned rows."
+            ));
+        }
         no.take(crate::clock_span::check_max_state_bytes(
             "ar",
             self.max_state_bytes,
@@ -302,6 +326,13 @@ pub struct Ar {
     /// coefficients' variances are read at it.
     #[serde(default)]
     orders: Vec<Option<usize>>,
+    /// Under `spacing`, where the last row sits against the slot it took,
+    /// in slots, carried as `sarima` carries it: a row takes slot
+    /// `round(pos + d_clock / spacing)` after the last, so a jittered clock
+    /// does not drift a slot at a time. 0 without `spacing`, and then not
+    /// written.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pos: f64,
     /// The row's design, kept so a row allocates nothing: not state.
     #[serde(skip)]
     z: Vec<f64>,
@@ -312,6 +343,10 @@ pub struct Ar {
     /// selection, likewise: not state.
     #[serde(skip)]
     work: Work,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// The working space [`Ar`] reads its fits' systems into: kept between
@@ -365,6 +400,7 @@ impl Ar {
             defined: vec![false; cfg.n_targets],
             chosen: vec![Vec::new(); cfg.n_targets],
             orders: vec![None; cfg.n_targets],
+            pos: 0.0,
             cfg,
         })
     }
@@ -716,9 +752,42 @@ impl Ar {
         &self.rings[j]
     }
 
-    /// Whether target `j`'s ring holds every lag.
+    /// Whether target `j`'s ring holds every lag: as many values as the
+    /// deepest lag, and under `spacing` none of the lags a hole.
     fn full(&self, j: usize) -> bool {
-        self.rings[j].len() == self.cfg.max_lag()
+        Self::lags_known(&self.cfg.lags, &self.rings[j], self.cfg.max_lag(), 0)
+    }
+
+    /// Whether every lag of the next row is a value: the ring is `depth`
+    /// long, and the slot `ℓ` back of a row `shift` slots past the ring's
+    /// last is neither a hole (NaN) nor one of the `shift` skipped.
+    fn lags_known(lags: &[usize], ring: &VecDeque<f64>, depth: usize, shift: usize) -> bool {
+        ring.len() == depth
+            && lags
+                .iter()
+                .all(|&l| l > shift && !ring[depth - (l - shift)].is_nan())
+    }
+
+    /// Under `spacing`, the slots a clock step of `d_clock` skips before
+    /// the row's own, and the place it leaves: `round(pos + d_clock /
+    /// spacing) − 1`, `pos` the last row's place carried, none for a step
+    /// at or before the last row's slot (which takes the next and starts
+    /// the grid at itself). 0 without `spacing`.
+    fn skipped(&self, d_clock: f64) -> (usize, f64) {
+        let Some(sp) = self.cfg.spacing else {
+            return (0, 0.0);
+        };
+        let at = self.pos + d_clock / sp;
+        let n = at.round();
+        if n.is_nan() || n < 1.0 {
+            return (0, 0.0);
+        }
+        let skip = if n - 1.0 >= self.cfg.max_lag() as f64 {
+            self.cfg.max_lag()
+        } else {
+            n as usize - 1
+        };
+        (skip, at - n)
     }
 
     /// Target `j`'s design for the next row into `z`: its lags from the
@@ -728,6 +797,7 @@ impl Ar {
         lags: &[usize],
         ring: &VecDeque<f64>,
         depth: usize,
+        shift: usize,
         x: &[f64],
         z: &mut Vec<f64>,
     ) {
@@ -735,9 +805,9 @@ impl Ar {
         if z.len() != total {
             z.resize(total, 0.0);
         }
-        if ring.len() == depth {
+        if Self::lags_known(lags, ring, depth, shift) {
             for (dst, &l) in z[..lags.len()].iter_mut().zip(lags) {
-                *dst = ring[depth - l];
+                *dst = ring[depth - (l - shift)];
             }
         } else {
             z[..lags.len()].fill(0.0);
@@ -789,11 +859,14 @@ impl Ar {
         out.pred.resize(self.cfg.n_targets, f64::NAN);
         out.extra = None;
         out.n_eff = self.n_eff();
+        // Under `spacing`, the slots the step skips first: holes the lags
+        // read as the step will.
+        let (shift, _) = self.skipped(d_clock);
         for j in 0..self.cfg.n_targets {
-            if !self.full(j) || !self.defined[j] {
+            if !Self::lags_known(&self.cfg.lags, &self.rings[j], depth, shift) || !self.defined[j] {
                 continue;
             }
-            Self::design_into(&self.cfg.lags, &self.rings[j], depth, x, &mut z);
+            Self::design_into(&self.cfg.lags, &self.rings[j], depth, shift, x, &mut z);
             out.pred[j] = match self.cfg.select {
                 Some(_) => self.chosen_pred(j, &z),
                 None => self.fits[j].predict(&z, d_clock).pred[0],
@@ -828,9 +901,24 @@ impl OnlineModel for Ar {
         }
         out.extra = None;
         let learns = weight > 0.0;
+        // Under `spacing`, the slots the clock skipped are holes in every
+        // ring, before the row takes its own.
+        let spaced = self.cfg.spacing.is_some();
+        if spaced {
+            let (skip, pos) = self.skipped(d_clock);
+            self.pos = pos;
+            for ring in &mut self.rings {
+                for _ in 0..skip {
+                    if ring.len() == depth {
+                        ring.pop_front();
+                    }
+                    ring.push_back(f64::NAN);
+                }
+            }
+        }
         for (j, target) in y.iter().enumerate() {
-            let full = self.rings[j].len() == depth;
-            Self::design_into(&self.cfg.lags, &self.rings[j], depth, x, &mut self.z);
+            let full = self.full(j);
+            Self::design_into(&self.cfg.lags, &self.rings[j], depth, 0, x, &mut self.z);
             let yj = target.filter(|_| learns);
             // Every fit takes every row, so its weight and its clock are the
             // stream's; only a row with its lags and its target teaches it.
@@ -883,7 +971,9 @@ impl OnlineModel for Ar {
                     self.orders[j] = None;
                 }
             }
-            if let Some(v) = yj {
+            // The row's own value; under `spacing` its slot is kept as a hole
+            // where it has none (a null target, a row of weight 0).
+            if let Some(v) = yj.or(spaced.then_some(f64::NAN)) {
                 let ring = &mut self.rings[j];
                 if ring.len() == depth {
                     ring.pop_front();
@@ -926,6 +1016,7 @@ impl OnlineModel for Ar {
         for ring in &mut self.rings {
             ring.clear();
         }
+        self.pos = 0.0;
     }
 
     /// Each target's coefficients' variances over its noise, its fit's as
@@ -1077,6 +1168,10 @@ impl OnlineModel for Ar {
                         .all(|q| q.is_none_or(|q| q <= m.cfg.lags.len()))
                     && m.rings.len() == m.cfg.n_targets
                     && m.rings.iter().all(|r| r.len() <= depth)
+                    // A hole is a slot of `spacing`, and the place is its.
+                    && (m.cfg.spacing.is_some()
+                        || (m.pos == 0.0 && m.rings.iter().flatten().all(|v| !v.is_nan())))
+                    && m.pos.abs() <= 0.5
                     && m.fits.iter().all(|f| *f.cfg() == want);
                 if !shaped {
                     return Err(crate::model::damaged(

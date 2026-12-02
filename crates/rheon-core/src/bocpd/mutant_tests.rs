@@ -97,13 +97,16 @@ fn each_shape_check_of_a_saved_state_refuses_alone() {
     });
     // A full buffer that should have set the prior, on rows (a span's is
     // closed by the clock, not by a count).
+    // Under the scale's condition (PLAN 584 M16-6): nine rows of equal
+    // weight set it.
+    assert!(warm.cfg.warms_by_condition());
     refused(&warm, "a full warm-up buffer", |m| {
-        while m.warm.len() < m.cfg.warm_rows_or_default() {
+        while m.warm.len() < 9 {
             m.warm.push(warm_row());
         }
     });
     let not_full = |m: &mut Bocpd| {
-        while m.warm.len() < m.cfg.warm_rows_or_default() - 1 {
+        while m.warm.len() < 8 {
             m.warm.push(warm_row());
         }
     };

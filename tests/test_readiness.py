@@ -390,7 +390,7 @@ def test_every_kind_settles_by_the_formula_and_withholds_until_it(name):
         ("kmeans", {"warm_rows": 20}, [("below_min_weight", 4), ("below_warm_rows", 16)]),
         ("hmm", {}, [("below_warm_rows", 240)]),
         ("hmm", {"warm_rows": 50}, [("below_warm_rows", 50)]),
-        ("bocpd", {}, [("below_min_weight", 1), ("below_warm_rows", 3)]),
+        ("bocpd", {}, [("below_min_weight", 1), ("below_warm_rows", 8)]),
     ],
     ids=[
         "ew_cov 0",

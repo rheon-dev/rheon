@@ -851,3 +851,75 @@ def test_target_bin_edges_name_a_target_given_as_a_window_expression():
     )
     by_list = rp.spec.dependence("dep", targets=[fwd], features=["x"], target_bin_edges=[edges])
     assert by_name["model"] == by_list["model"]
+
+
+@pytest.mark.parametrize("closed", ["right", "both"])
+@pytest.mark.parametrize("ranks", [True, False])
+def test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn(closed, ranks):
+    """PLAN 584 M14-14: every value read through a clock window is held to
+    the oracle on the rows whose clock lies in it, row by row: an irregular
+    number clock starting below zero (gaps 0.25 to 3, two exactly the
+    window apart), ``closed`` both ways, MI alone (a window of bins) and
+    with every rank measure (a window of values). Each row reads the rows
+    before it whose clock is within ``window_size`` of its own (``right``:
+    under it; ``both``: at most it): MI against ``mutual_info_score`` on the
+    binned rows at the given edges, Miller-Madow against its definition,
+    Kendall's tau-b, Spearman's rho and Chatterjee's xi against scipy's, and
+    ``weight_sum`` against the rows' count, with ``min_weight`` of 4 gating
+    each read on its own rows."""
+    rng = np.random.default_rng(1414)
+    n = 160
+    gaps = rng.choice([0.25, 0.5, 1.0, 1.5, 3.0], size=n)
+    gaps[40] = 5.0
+    t = -30.0 + np.cumsum(gaps)
+    x = rng.standard_normal(n)
+    y = np.sin(2 * x) + 0.3 * rng.standard_normal(n)
+    span = 10.0
+    # Two rows exactly the window apart, so `closed` decides one of them:
+    # the first row past `t[80] + span` moved back onto it.
+    j = int(np.searchsorted(t, t[80] + span, side="right"))
+    t[j] = t[80] + span
+    edges = [-1.0, -0.3, 0.3, 1.0]
+    measures = ["mi", "mi_mm"] + (["kendall", "spearman", "xi"] if ranks else [])
+    spec = rp.spec.dependence(
+        "d",
+        targets=["y"],
+        features=["x"],
+        measures=measures,
+        bin_edges=[edges],
+        target_bin_edges=[edges],
+        window_size=span,
+        closed=closed,
+        clock="t",
+        gap_cap=100.0,
+        min_weight=4.0,
+        **({"rank_every_rows": 1} if ranks else {}),
+    )
+    out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"t": t, "x": x, "y": y})).unnest("d")
+    checked = 0
+    for i in range(n):
+        age = t[i] - t[:i]
+        inside = (age < span) if closed == "right" else (age <= span)
+        wx, wy = x[:i][inside], y[:i][inside]
+        row = out.row(i, named=True)
+        assert row["weight_sum"] == pytest.approx(float(inside.sum())), f"row {i}"
+        if inside.sum() < 4:
+            assert row["mi_x_y"] is None, f"row {i}"
+            continue
+        xb = np.searchsorted(edges, wx, side="right")
+        yb = np.searchsorted(edges, wy, side="right")
+        want_mi, want_mm = _plain_mi_mm(list(wx), list(wy), [1.0] * len(wx), edges, edges)
+        if math.isnan(want_mi):
+            assert row["mi_x_y"] is None, f"row {i}"
+        else:
+            assert row["mi_x_y"] == pytest.approx(float(mutual_info_score(xb, yb)), abs=1e-12), i
+            assert row["mi_mm_x_y"] == pytest.approx(want_mm, abs=1e-12), f"row {i}"
+        if ranks:
+            tau = sp_stats.kendalltau(wx, wy, variant="b").statistic
+            rho = sp_stats.spearmanr(wx, wy).statistic
+            xi = sp_stats.chatterjeexi(wx, wy).statistic
+            assert row["kendall_x_y"] == pytest.approx(tau, abs=1e-12), f"row {i}"
+            assert row["spearman_x_y"] == pytest.approx(rho, abs=1e-12), f"row {i}"
+            assert row["xi_x_y"] == pytest.approx(xi, abs=1e-12), f"row {i}"
+        checked += 1
+    assert checked > 100

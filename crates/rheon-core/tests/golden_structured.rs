@@ -405,6 +405,7 @@ fn deco_factor_golden() {
         beta: None,
         blocks: Vec::new(),
         min_weight: 3.0,
+        level: Default::default(),
     };
     let data = factor_rows(150);
     let mut m = Deco::new(cfg).unwrap();
@@ -1172,13 +1173,13 @@ const GOLDEN_BOCPD_SHIFT_CLOCK: &[f64] = &[
 ];
 const GOLDEN_CORRCHANGE_BREAK: &[f64] = &[
     1.0806317176843494,
-    1.299838923528649,
+    1.2438161528349676,
     0.0,
     0.9148881178221503,
-    1.299838923528649,
+    1.2438161528349676,
     0.0,
     1.9256181134833392,
-    1.299838923528649,
+    1.2438161528349676,
     1.0,
 ];
 const GOLDEN_DECO_FACTOR: &[f64] = &[

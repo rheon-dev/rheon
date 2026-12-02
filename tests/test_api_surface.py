@@ -945,6 +945,7 @@ ENUM_PROBES: list[
         "word",
         {"linear": {"alpha": 0.05, "beta": 0.9}},
     ),
+    ("deco.level", "deco", {}, "model.level", "word"),
     # A windowed model's `closed` (docs/PLAN.md task 196): two of Polars' four
     # words; `"left"` and `"none"` are refused by name with their reason, and
     # are not taken (review round 5, E2).

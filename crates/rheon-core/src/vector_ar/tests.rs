@@ -877,6 +877,7 @@ fn one_series_is_the_autoregression() {
         window: None,
         window_every: None,
         max_rows_between_snapshots: None,
+        spacing: None,
     })
     .unwrap();
     for t in 0..y.len() {

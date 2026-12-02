@@ -12,7 +12,7 @@
 //! ```text
 //! ξₜ   = x̃ₜỹₜ − (ρ̂/2)(x̃ₜ² + ỹₜ²)
 //! Q    = max_{1≤j≤T} |Σ_{t≤j} ξₜ| / (√T·D̂)
-//! crit = q(1 − α) − 0.5826/√T
+//! crit = the 1 − α quantile of Q's own law at T rows and bandwidth γ
 //! ```
 //!
 //! `x̃`, `ỹ` are the span's rows centred at its means and scaled by its
@@ -32,10 +32,31 @@
 //! the limit `sup|B|` is the law of the sum. The remainder over-rejected:
 //! `ρ̂ⱼ` of a few rows is `±1` at two rows whatever the data, so at `ρ =
 //! 0.9` and `T = 100` a quarter of stable spans flagged, most on their first
-//! rows. The sum has no remainder, so its level holds at every `T` and `ρ`
-//! (0.008 to 0.049 measured, every cell). `crit` is the Kolmogorov
-//! quantile less `GRID_SHIFT/√T`, the shift between a bridge's maximum over
-//! `T` points and its supremum.
+//! rows. The sum has no remainder.
+//!
+//! **The critical value** is the `1 − α` quantile of `Q`'s own law at the
+//! span's `T` rows and bandwidth `γ`, for Gaussian rows (whose law is the
+//! same at every correlation), read from a simulated table
+//! (`corrchange/crit_table.rs`, PLAN 584 M15-2 and M15-7). The limit's
+//! value, the Kolmogorov quantile less `GRID_SHIFT/√T`, read `Q`'s law as
+//! `sup|B|`'s, which it is only as `T` grows with `γ/T → 0`. `D̂` is
+//! estimated under the null from the same rows, so `Q` is bounded (`√T/2`
+//! at bandwidth 1) and its tail thinner: at a Bonferroni share of 45 or
+//! 190 pairs, stable spans of up to 200 rows flagged at `0.00x` to `0.1x`
+//! of their level, and the power went with it. And at a bandwidth that is
+//! a large share of the span, `D̂` is biased toward 0 (Kiefer and
+//! Vogelsang's fixed-`b` limit, whose critical value moves with `γ/T`): at
+//! `γ = T/2` the limit's value flagged 20% of stable 100-row spans, and a
+//! clock span of 4 rows at a bandwidth of 5, 90%. At the table's value the
+//! share of stable Gaussian spans flagged is within 0.9x to 1.1x of the
+//! level at 7 to 300 rows, every bandwidth up to the span's rows and every
+//! level down to `0.05/190`. Two limits are stated: on heavy tails
+//! (multivariate t of 5 degrees) the automatic bandwidth flags 0.5x to 0.7x
+//! of the level and a bandwidth of a quarter of the span or more 1.1x to
+//! 8x at levels of 0.01 and below; on rows with serial dependence the
+//! automatic bandwidth's `⌊ln T⌋` lags miss some of it (an AR(1) of 0.5:
+//! 1.2x to 1.4x of the level, where the limit's value hid it at 0.8x at
+//! 5% and 0.00x below 1%).
 //!
 //! The kernel is WKD's: `D̂₁ = ΣₜΣᵤ k((t−u)/γ_T)VₜVᵤ'` with `k(x) = 1 − |x|`
 //! (their Appendix A.1), so lag `l` is weighted `1 − l/γ` and lag `γ` not at
@@ -115,6 +136,13 @@ use std::collections::VecDeque;
 
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
+
+mod crit_table;
+
+/// `a > b`, false where either is NaN: a statistic past its critical value.
+fn above(a: f64, b: f64) -> bool {
+    a > b
+}
 
 use crate::since::Since;
 use crate::window_moments::WindowSums;
@@ -809,12 +837,37 @@ impl CorrChangeCfg {
         }
     }
 
-    /// `monitor`'s critical value for a span of `t` rows: the Kolmogorov
-    /// quantile at the pair's level less the grid correction
-    /// [`GRID_SHIFT`]`/√t`, since the statistic is a maximum over the span's
-    /// `t` rows and the quantile is of a supremum over a continuum.
+    /// `monitor`'s bandwidth for a span of `t` rows: the configured one, or
+    /// `⌊ln t⌋` (at least 1).
+    fn monitor_gamma(&self, t: usize) -> usize {
+        self.bandwidth
+            .unwrap_or_else(|| ((t as f64).ln().floor() as usize).max(1))
+    }
+
+    /// `monitor`'s critical value for a span of `t` rows at the pair's
+    /// level ([`Self::monitor_crit_at`]).
     fn monitor_crit(&self, t: usize) -> f64 {
-        kolmogorov_quantile(self.pair_alpha()) - GRID_SHIFT / (t as f64).sqrt()
+        self.monitor_crit_at(t, self.monitor_gamma(t), self.pair_alpha())
+    }
+
+    /// `monitor`'s critical value for a span of `t` rows at bandwidth `gamma`
+    /// and level `alpha`: the `1 − alpha` quantile of the statistic's own
+    /// law at those rows and that bandwidth (PLAN 584 M15-2, M15-7;
+    /// [`crit_table`]), where the Kolmogorov quantile less [`GRID_SHIFT`]`/√t`
+    /// read the law of its limit as `t` grows with `γ/t → 0`. The
+    /// statistic divides by `D̂`, estimated under the null from the same
+    /// rows, so it is bounded (`√t/2` at bandwidth 1) and its tail at a
+    /// small level is far thinner than the limit's: at a Bonferroni share
+    /// of 45 pairs the limit's value held stable spans of 100 rows to
+    /// `0.00x` of their level, and their power to a tenth of the
+    /// statistic's own. And at a bandwidth that is a large share of the
+    /// span the estimate is biased toward 0 (a series that sums to 0 over
+    /// the span has a long-run variance near `(Σξ)²/T = 0` as the weights
+    /// near 1): Kiefer and Vogelsang's fixed-`b` limit, whose critical value
+    /// moves with `γ/t`, where the limit's flagged 20% of stable spans at
+    /// `γ = t/2`.
+    fn monitor_crit_at(&self, t: usize, gamma: usize, alpha: f64) -> f64 {
+        crit_table::monitor_crit(t, gamma, alpha)
     }
 
     /// `sequential`'s critical value for a history of `m` rows and a period
@@ -1805,6 +1858,91 @@ impl CorrChange {
         PairStat { stat, at, ratio }
     }
 
+    /// The quadrant CUSUM of the pair `(a, b)` over the span, the verdict
+    /// of a pair whose scale ratio moved (PLAN 584 M15-8):
+    ///
+    /// ```text
+    /// s_t = sign(x_t − med x)·sign(y_t − med y),   stat = max_j |Σ_{t≤j} (s_t − s̄)| / (√T·D̂_s)
+    /// ```
+    ///
+    /// `D̂_s` the Bartlett long-run sd of `s − s̄` at the span's bandwidth.
+    /// `E[s] = (2/π) asin ρ` whatever positive path either column's scale
+    /// takes (a sign does not see a scale), so its CUSUM tests the same null,
+    /// a constant correlation, where the linear one's `ξ` has lost its zero
+    /// mean to the moved ratio. It is the fallback and not the test: with
+    /// steady scales its power is about half the linear one's (0.42 against
+    /// 0.84 at 200 rows, a jump of 0.3 in the correlation). A row on a
+    /// median signs 0. `(NaN, 0)` where `s` has no spread, or a bandwidth
+    /// past the span's rows.
+    fn quadrant_pair<R: AsRef<[f64]>>(&self, rows: &[R], a: usize, b: usize) -> (f64, usize) {
+        let t = rows.len();
+        let gamma = self
+            .cfg
+            .bandwidth
+            .unwrap_or_else(|| ((t as f64).ln().floor() as usize).max(1));
+        if gamma > t || t == 0 {
+            return (f64::NAN, 0);
+        }
+        let median = |c: usize| {
+            let mut v: Vec<f64> = rows.iter().map(|r| r.as_ref()[c]).collect();
+            v.sort_unstable_by(f64::total_cmp);
+            if t % 2 == 1 {
+                v[t / 2]
+            } else {
+                0.5 * (v[t / 2 - 1] + v[t / 2])
+            }
+        };
+        let (mx, my) = (median(a), median(b));
+        let sign = |v: f64| {
+            if v > 0.0 {
+                1.0
+            } else if v < 0.0 {
+                -1.0
+            } else {
+                0.0
+            }
+        };
+        let mut s: Vec<f64> = rows
+            .iter()
+            .map(|r| {
+                let r = r.as_ref();
+                sign(r[a] - mx) * sign(r[b] - my)
+            })
+            .collect();
+        let mean = s.iter().sum::<f64>() / t as f64;
+        s.iter_mut().for_each(|v| *v -= mean);
+        Self::cusum(&s, Self::bartlett_sd(&s, gamma))
+    }
+
+    /// One pair's verdict at `crit`: `Some((stat, at))` where it flags,
+    /// `None` where it does not, and `held` set where it has none. A pair
+    /// over `crit` whose scale ratio moved is read from its quadrant CUSUM
+    /// ([`Self::quadrant_pair`]); only where that has no number either is
+    /// the pair without a verdict.
+    fn pair_verdict<R: AsRef<[f64]>>(
+        &self,
+        rows: &[R],
+        a: usize,
+        b: usize,
+        p: &PairStat,
+        crit: f64,
+        held: &mut bool,
+    ) -> Option<(f64, usize)> {
+        if !above(p.stat, crit) {
+            return None;
+        }
+        if !above(p.ratio, crit) {
+            return Some((p.stat, p.at));
+        }
+        let (q, at) = self.quadrant_pair(rows, a, b);
+        if q.is_nan() {
+            *held = true;
+            None
+        } else {
+            (q > crit).then_some((q, at))
+        }
+    }
+
     /// The pair `(a, b)`, `a < b`, at position `idx` in the order the pairs
     /// are walked (`a` outer, `b` inner).
     fn pair_at(d: usize, mut idx: usize) -> (usize, usize) {
@@ -1889,6 +2027,32 @@ impl CorrChange {
         };
         mon.rebuild(&self.cfg);
         mon
+    }
+
+    /// Whether a `sequential` history passes the constancy test the method
+    /// assumes of it (Wied and Galeano's Assumption 1): `monitor`'s test over
+    /// its rows, at the pair's level, every pair (or `scalar`'s mean) without
+    /// a flag. Its influence series are those the history's scale is formed
+    /// from, so this is one more pass a cycle.
+    fn history_stable(&self, history: &[Vec<f64>]) -> bool {
+        let m = history.len();
+        let crit = self.cfg.monitor_crit(m);
+        if !crit.is_finite() {
+            return true;
+        }
+        if self.cfg.scalar {
+            return !above(self.scalar_stat_at(history).0, crit);
+        }
+        let mut buf = Vec::new();
+        let mut held = false;
+        let d = self.cfg.n_features;
+        (0..d).all(|a| {
+            ((a + 1)..d).all(|b| {
+                let p = self.monitor_pair(history, a, b, &mut buf);
+                self.pair_verdict(history, a, b, &p, crit, &mut held)
+                    .is_none()
+            })
+        })
     }
 
     /// The degrees of freedom of a Bartlett long-run variance of the
@@ -2110,7 +2274,13 @@ impl CorrChange {
             };
             if full {
                 let history: Vec<Vec<f64>> = self.ring.drain(..).collect();
-                self.monitoring = Some(self.begin_monitoring(&history));
+                // A history that fails its own constancy test is no
+                // baseline: one begun inside a transition, as the history
+                // after a flag often is. It is started again from the next
+                // row (PLAN 584 M15-13).
+                if self.history_stable(&history) {
+                    self.monitoring = Some(self.begin_monitoring(&history));
+                }
                 self.first = None;
             }
             return;
@@ -2689,14 +2859,12 @@ impl CorrChange {
                             if p.stat.is_finite() && (stat.is_nan() || p.stat > stat) {
                                 stat = p.stat;
                             }
-                            if p.stat > crit {
-                                if p.ratio > crit {
-                                    held = true;
-                                } else {
-                                    n_flagged += 1;
-                                    if flagged.is_nan() || p.stat > flagged {
-                                        (flagged, at) = (p.stat, p.at);
-                                    }
+                            if let Some((v, j)) =
+                                self.pair_verdict(&rows, a, b, &p, crit, &mut held)
+                            {
+                                n_flagged += 1;
+                                if flagged.is_nan() || v > flagged {
+                                    (flagged, at) = (v, j);
                                 }
                             }
                         }
@@ -2814,8 +2982,8 @@ impl CorrChange {
         let (mut stat, mut flagged, mut at, mut held) = (f64::NAN, f64::NAN, 0, false);
         let mut n_flagged: usize = 0;
         let m = self.cfg.npairs();
-        let shift = GRID_SHIFT / (rows.len() as f64).sqrt();
-        let mut pairs: Vec<(f64, f64, usize, usize)> = Vec::with_capacity(m);
+        let gamma = self.cfg.monitor_gamma(rows.len());
+        let mut pairs: Vec<(PairStat, usize)> = Vec::with_capacity(m);
         let mut idx = 0usize;
         for a in 0..self.cfg.n_features {
             for b in (a + 1)..self.cfg.n_features {
@@ -2824,29 +2992,28 @@ impl CorrChange {
                     if stat.is_nan() || p.stat > stat {
                         stat = p.stat;
                     }
-                    pairs.push((p.stat, p.ratio, p.at, idx));
+                    pairs.push((p, idx));
                 }
                 idx += 1;
             }
         }
-        pairs.sort_unstable_by(|x, y| y.0.total_cmp(&x.0).then_with(|| x.3.cmp(&y.3)));
-        for (rank, &(p_stat, p_ratio, p_at, _)) in pairs.iter().enumerate() {
+        pairs.sort_unstable_by(|x, y| y.0.stat.total_cmp(&x.0.stat).then_with(|| x.1.cmp(&y.1)));
+        for (rank, (p, idx)) in pairs.iter().enumerate() {
             let crit_r = if rank == 0 {
                 crit
             } else {
-                kolmogorov_quantile(self.cfg.alpha / (m - rank) as f64) - shift
+                self.cfg
+                    .monitor_crit_at(rows.len(), gamma, self.cfg.alpha / (m - rank) as f64)
             };
-            if p_stat > crit_r {
-                if p_ratio > crit_r {
-                    held = true;
-                } else {
-                    n_flagged += 1;
-                    if flagged.is_nan() || p_stat > flagged {
-                        (flagged, at) = (p_stat, p_at);
-                    }
-                }
-            } else {
+            if !above(p.stat, crit_r) {
                 break;
+            }
+            let (a, b) = Self::pair_at(self.cfg.n_features, *idx);
+            if let Some((v, j)) = self.pair_verdict(rows, a, b, p, crit_r, &mut held) {
+                n_flagged += 1;
+                if flagged.is_nan() || v > flagged {
+                    (flagged, at) = (v, j);
+                }
             }
         }
         (stat, flagged, at, held, n_flagged)

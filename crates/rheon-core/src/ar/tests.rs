@@ -46,6 +46,7 @@ fn cfg(lags: Vec<usize>, n_features: usize, decay: Decay) -> ArCfg {
         window: None,
         window_every: None,
         max_rows_between_snapshots: None,
+        spacing: None,
     }
 }
 
@@ -1030,4 +1031,98 @@ fn under_a_window_the_check_runs_through_a_refill() {
     let s = m.step(&[x[102]], &[Some(y[102])], 1.0, 1.0);
     assert!(!m.filling());
     assert!(s.pred[0].is_nan(), "the first full row is withheld");
+}
+
+/// PLAN 584 M12-18: with `spacing` a lag is slots of the clock. On a clock
+/// of one unit a row with nothing skipped and no null target it is the
+/// row-counted model to the bit. With a null target and a skipped slot, a
+/// row any of whose lags is a hole is neither learned nor predicted, and
+/// the fit is the least squares fit on the rows whose lags are all values,
+/// at their true slots (here lags `[1, 2, 5]`, so a hole is read up to five
+/// rows on); without `spacing` the same rows splice over the hole.
+#[test]
+fn with_spacing_a_lag_is_slots_and_a_hole_is_never_read_past() {
+    let (x, y) = series(400, 21);
+    let lags = vec![1, 2, 5];
+    let flat = Decay::Halflife(f64::INFINITY);
+    let spaced = ArCfg {
+        spacing: Some(1.0),
+        ..cfg(lags.clone(), 1, flat)
+    };
+    // Nothing missing: the same model.
+    let mut a = Ar::new(cfg(lags.clone(), 1, flat)).unwrap();
+    let mut b = Ar::new(spaced.clone()).unwrap();
+    for t in 0..y.len() {
+        let pa = a.step(&[x[t]], &[Some(y[t])], 1.0, 1.0).pred;
+        let pb = b.step(&[x[t]], &[Some(y[t])], 1.0, 1.0).pred;
+        assert_eq!(pa[0].to_bits(), pb[0].to_bits(), "row {t}");
+    }
+    // A null target at slot 100 and slot 200 skipped by the clock (a step of
+    // 2, jittered by 0.3 around the grid elsewhere).
+    let mut m = Ar::new(spaced).unwrap();
+    let mut held: Vec<Option<f64>> = Vec::new();
+    let mut last = 0.0;
+    for t in 0..y.len() {
+        if t == 200 {
+            held.push(None);
+            continue;
+        }
+        // Slot `t`, jittered by under half a slot.
+        let at = t as f64 + [0.0, 0.2, -0.2][t % 3];
+        let d = if t == 0 { 0.0 } else { at - last };
+        last = at;
+        let yt = (t != 100).then_some(y[t]);
+        let out = m.step(&[x[t]], &[yt], d, 1.0);
+        held.push(yt);
+        let reads_hole = lags.iter().any(|&l| t < l || held[t - l].is_none());
+        if reads_hole {
+            assert!(out.pred[0].is_nan(), "row {t} reads a hole");
+        } else if t > 50 {
+            assert!(out.pred[0].is_finite(), "row {t}");
+        }
+    }
+    // The fit: least squares on the rows whose lags and target are values.
+    let depth = 5;
+    let rows: Vec<usize> = (depth..y.len())
+        .filter(|&t| held[t].is_some() && lags.iter().all(|&l| held[t - l].is_some()))
+        .collect();
+    let k = 1 + lags.len() + 1;
+    let mut aa = vec![0.0; k * k];
+    let mut bb = vec![0.0; k];
+    let z = |t: usize| {
+        let mut z = vec![1.0];
+        z.extend(lags.iter().map(|&l| y[t - l]));
+        z.push(x[t]);
+        z
+    };
+    for i in 0..k {
+        for j in 0..k {
+            aa[i * k + j] = oracle::sum(rows.iter().map(|&t| z(t)[i] * z(t)[j]));
+        }
+        bb[i] = oracle::sum(rows.iter().map(|&t| z(t)[i] * y[t]));
+    }
+    let want = oracle::solve(&aa, &bb);
+    let got = &m.coefficients().unwrap()[0];
+    assert!(rel_gap(got, &want) < 1e-10, "{got:?} vs {want:?}");
+}
+
+/// `spacing` is refused where it is not a finite positive number, and a
+/// state without it holds no hole and no place.
+#[test]
+fn spacing_is_refused_unless_positive_and_a_hole_needs_it() {
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let c = ArCfg {
+            spacing: Some(bad),
+            ..cfg(vec![1], 0, Decay::Halflife(f64::INFINITY))
+        };
+        assert!(Ar::new(c).unwrap_err().contains("spacing must be finite"));
+    }
+    let mut m = Ar::new(cfg(vec![1], 0, Decay::Halflife(f64::INFINITY))).unwrap();
+    m.step(&[], &[Some(1.0)], 1.0, 1.0);
+    let mut s = m.state();
+    let ModelState::Ar(inner) = &mut s.model else {
+        unreachable!()
+    };
+    inner.rings[0][0] = f64::NAN;
+    assert!(Ar::restore(&s).is_err());
 }

@@ -1292,13 +1292,15 @@ def test_the_prior_from_the_first_rows_finds_the_same_breaks_at_any_level(emissi
 
 
 def test_the_first_rows_report_nothing_and_are_replayed():
-    """The `warm_rows` rows (default `d + 2`) are buffered and report null;
-    then the runs see them, so the row after them is read as one more row of
-    a model that saw them all. A prior given whole runs from the first row."""
+    """The rows that set the prior are buffered and report null: by default,
+    where they set the scale, until its relative standard error is 1/2 (nine
+    rows of equal weight, PLAN 584 M16-6); `warm_rows` when given. Then the
+    runs see them, so the row after them is read as one more row of a model
+    that saw them all. A prior given whole runs from the first row."""
     x = stepping(0.0, 1.0, n=50)
     out = run(x)
-    assert out["p_change"][:4].null_count() == 4
-    assert out["p_change"][4:].null_count() == 0
+    assert out["p_change"][:9].null_count() == 9
+    assert out["p_change"][9:].null_count() == 0
     out = run(x, warm_rows=10)
     assert out["p_change"][:10].null_count() == 10
     assert out["p_change"][10:].null_count() == 0
@@ -1837,7 +1839,9 @@ def test_nb_hazard_and_obs_var_refusals(kwargs, message):
 
 def test_known_variance_high_d_warms_up_in_two_rows():
     """Known-variance BOCPD is per-feature Normal-Normal, so its default warm_rows
-    is 2 regardless of feature dimension d, while diag and full keep d + 2."""
+    is 2 regardless of feature dimension d, while diag and full, whose rows set
+    the scale, hold them until its relative standard error is 1/2 (PLAN 584
+    M16-6)."""
     import json
 
     from rheon import _rheon as _native
@@ -1853,8 +1857,8 @@ def test_known_variance_high_d_warms_up_in_two_rows():
         return json.loads(_native.resolved_defaults(_spec._json(spec)))
 
     assert resolved(spec_kv)["derived"]["warm_rows"] == 2
-    assert resolved(spec_diag)["derived"]["warm_rows"] == d + 2
-    assert resolved(spec_full)["derived"]["warm_rows"] == d + 2
+    assert resolved(spec_diag)["derived"]["warm_rows"] == "scale_rel_se_0.5"
+    assert resolved(spec_full)["derived"]["warm_rows"] == "scale_rel_se_0.5"
 
     rng = np.random.default_rng(42)
     df = pl.DataFrame({f: rng.normal(size=10) for f in feats})

@@ -271,7 +271,7 @@ ready](how-to/decide-when-a-model-is-ready.md) shows how to choose one.
 |---|---|---|---|
 | `min_weight` | by model, as the table of defaults gives | `weight_sum` is below it | the weight behind the state |
 | `min_settled_frac` | `0`, off | the model has come less than this fraction of the way toward its steady state under decay | `settled_frac = 1 − 2^(−T / half_life)`, with `T` the decay time the model has seen: `0.5` at one half-life, `0.75` at two, whatever the row rate |
-| `max_error_inflation` | `sqrt(2)` on `ewridge`; off on `rls`, `kalman` and `lasso` | estimation error would inflate the prediction's error over the noise floor by more than this factor | `error_inflation = sqrt(1 + edf / n_kish)`: the effective degrees of freedom the fit used, over Kish's effective sample size behind it |
+| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman` and `lasso` | estimation error would inflate the prediction's error over the noise floor by more than this factor | `error_inflation = sqrt(1 + edf / n_kish)`: the effective degrees of freedom the fit used, over Kish's effective sample size behind it |
 
 **`weight_sum` means the same in every model, so one `min_weight` means
 the same for every spec in a bank.** It is the *weight behind the state*
@@ -6511,8 +6511,13 @@ span reports, per pair:
 ```
 ξ_t  = x̃_t ỹ_t − (ρ̂/2)(x̃_t² + ỹ_t²)
 Q    = max_{1≤j≤T} |Σ_{t≤j} ξ_t| / (√T·D̂)
-crit = q(1 − α) − 0.5826/√T                q the Kolmogorov quantile, 1.3581 at 5%
+crit = the 1 − α quantile of Q's own law at T rows and bandwidth L
 ```
+
+`crit` is read from a table of that law, simulated for Gaussian rows (the
+same at every correlation). The limit's value, the Kolmogorov quantile less
+`0.5826/√T`, held stable spans to a tenth of a Bonferroni share's level at
+up to 200 rows. At a bandwidth of half the span it flagged 20% of them.
 
 The paper's own statistic, `max_j (j/√T)·|ρ̂_j − ρ̂_T| / D̂`, compares the
 correlation of the span's first few rows, `±1` at two rows whatever the data,

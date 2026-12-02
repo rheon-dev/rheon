@@ -52,22 +52,44 @@ def run(df, **kw):
 # --- the monitor -------------------------------------------------------------
 
 
-def test_the_critical_value_is_the_kolmogorov_quantile():
-    """Computed from the series, not pinned: scipy's ``kstwobign``, 1.3581 at
-    5%, 1.6276 at 1%, 1.2239 at 10%, less the grid correction
-    ``-zeta(1/2)/sqrt(2 pi)/sqrt(T)`` (scipy's ``zeta``): the statistic is a
-    maximum over the span's ``T`` rows and the quantile is of a supremum
-    over a continuum."""
+def test_the_critical_value_is_the_statistics_own_law():
+    """PLAN 584 M15-2, M15-7: ``crit`` is the ``1 - alpha`` quantile of the
+    statistic's own law at the span's rows and bandwidth, written out here
+    by numpy: 100,000 spans of 200 Gaussian rows, ``xi`` and its Bartlett
+    deviation at the automatic bandwidth (5) formed as the definition says,
+    their CUSUM's quantile within 0.02 of the model's at 5%, 1% and 10%.
+    The limit's value, scipy's ``kstwobign`` less the grid correction
+    ``-zeta(1/2)/sqrt(2 pi)/sqrt(T)``, is near it at this ``T`` and above it
+    (the law is bounded and thinner tailed than the limit's); and at a
+    bandwidth of half the span the model's value is the larger, the
+    fixed-``b`` law, where the limit's would flag about 20% of stable
+    spans."""
     from scipy.special import zeta
     from scipy.stats import kstwobign
 
+    rng = np.random.default_rng(584)
+    T, g = 200, 5
+    stats = []
+    for _ in range(10):
+        x, y = rng.standard_normal((2, 10_000, T))
+        u = (x - x.mean(1, keepdims=True)) / x.std(1, keepdims=True)
+        v = (y - y.mean(1, keepdims=True)) / y.std(1, keepdims=True)
+        r = (u * v).mean(1, keepdims=True)
+        xi = u * v - r / 2 * (u * u + v * v)
+        lrv = (xi * xi).sum(1) / T
+        for lag in range(1, g):
+            lrv += 2 * (1 - lag / g) * (xi[:, lag:] * xi[:, :-lag]).sum(1) / T
+        stats.append(np.abs(np.cumsum(xi, 1)).max(1) / np.sqrt(T * lrv))
+    stats = np.concatenate(stats)
     shift = -zeta(0.5) / math.sqrt(2 * math.pi)
-    assert shift == pytest.approx(0.5825971579390107, rel=1e-15)
-    for alpha, published in ((0.05, 1.3581), (0.01, 1.6276), (0.10, 1.2239)):
-        want = kstwobign.isf(alpha) - shift / math.sqrt(200)
-        assert kstwobign.isf(alpha) == pytest.approx(published, abs=1e-4)
+    for alpha in (0.05, 0.01, 0.10):
         out = run(pair(200, 0.4), window_rows=200, alpha=alpha, alpha_adjust="none")
-        assert out["crit"][199] == pytest.approx(want, rel=1e-13)
+        crit = out["crit"][199]
+        assert crit == pytest.approx(np.quantile(stats, 1 - alpha), abs=0.02), alpha
+        limit = kstwobign.isf(alpha) - shift / math.sqrt(T)
+        assert limit > crit > limit - 0.1, (alpha, crit, limit)
+    half = run(pair(200, 0.4), window_rows=200, bandwidth=100, alpha_adjust="none")
+    assert half["crit"][199] > 1.5
     # Bonferroni over the pairs takes a smaller level, so a larger value.
     three = run(
         pair(200, 0.4, k=3),
@@ -75,7 +97,8 @@ def test_the_critical_value_is_the_kolmogorov_quantile():
         window_rows=200,
         alpha=0.05,
     )
-    assert three["crit"][199] > 1.3581 - shift / math.sqrt(200)
+    one = run(pair(200, 0.4), window_rows=200, alpha=0.05, alpha_adjust="none")
+    assert three["crit"][199] > one["crit"][199]
 
 
 def test_nothing_is_reported_except_where_a_span_closes():
@@ -915,10 +938,9 @@ def test_the_permutation_knobs_bounds_are_accepted():
 
 def test_alpha_nests_the_flags():
     """A higher level never flags less, row by row. Under ``"monitor"`` the
-    statistic does not read ``alpha`` and the Kolmogorov quantile falls as
-    it rises; the check on the two columns' scale ratio is read at the same
-    level, so a span past the critical value at one level is past it at a
-    higher one, flagged or its flag withheld (null). Under ``"window"`` the
+    statistic does not read ``alpha`` and its critical value falls as it
+    rises, so a span past the critical value at one level is past it at a
+    higher one. Under ``"window"`` the
     same seed gives the same draws, and the level picks a lower order
     statistic of them, so the critical value falls on every row."""
     spans = pl.concat([pair(50, (0.1, 0.7)[i % 2], seed=100 + i) for i in range(80)])
@@ -931,7 +953,10 @@ def test_alpha_nests_the_flags():
         flags, crits = [], []
         for alpha in (0.001, 0.01, 0.05, 0.2, 0.5):
             out = run(frame, alpha=alpha, **kw)
-            past = out["flag"].fill_null(out["stat"].is_not_null() & out["flag"].is_null())
+            # Under "monitor", past the critical value: a pair whose scale
+            # ratio moved takes its verdict from the quadrant CUSUM (PLAN
+            # 584 M15-8), which a level may decide either way.
+            past = (out["stat"] > out["crit"]) if "kind" not in kw else out["flag"]
             flags.append(past.fill_null(False).to_numpy())
             crits.append(out["crit"].to_numpy())
         counts = [int(f.sum()) for f in flags]
@@ -949,8 +974,9 @@ def test_bonferroni_at_alpha_is_none_at_alpha_over_the_pairs(kind, k):
     """``alpha_adjust="bonferroni"`` tests each pair at ``alpha / npairs``,
     so it is ``"none"`` at that level, to the bit, on every field."""
     cols = [f"x{i}" for i in range(k)]
-    # The break mid-span, at row 375, so a span straddles it.
-    df = pl.concat([pair(375, 0.2, seed=9, k=k), pair(525, 0.8, seed=10, k=k)])
+    # The break at row 225: mid-span for "monitor", and inside the first
+    # monitoring period for "sequential", after a stable history.
+    df = pl.concat([pair(225, 0.2, seed=11, k=k), pair(675, 0.8, seed=12, k=k)])
     kw = {"features": cols, "kind": kind, "window_rows": 150}
     adjusted = run(df, alpha=0.05, **kw)
     plain = run(df, alpha=0.05 / (k * (k - 1) // 2), alpha_adjust="none", **kw)
@@ -1026,8 +1052,9 @@ def test_the_monitor_cusum_is_statsmodels_ols_residual_cusum(seed):
     one lag is ``Σξ²/T``. Its p-value is scipy's ``kstwobign``, the limit the
     critical value is read from. And the check on the scale ratio is the
     same CUSUM of ``d = x̃² − ỹ²``: a span whose correlation CUSUM passes
-    the critical value flags where ``d``'s does not, and its flag is
-    withheld (null) where ``d``'s does too -- on streams whose correlation
+    the critical value flags where ``d``'s does not, and where ``d``'s does
+    too the verdict is the quadrant CUSUM's, the same statsmodels CUSUM of
+    ``sign(x − med x)·sign(y − med y)`` about its mean -- on streams whose correlation
     breaks, and whose one column's scale doubles, at spans of 30 to 400
     rows."""
     from statsmodels.stats.diagnostic import breaks_cusumolsresid
@@ -1051,11 +1078,15 @@ def test_the_monitor_cusum_is_statsmodels_ols_residual_cusum(seed):
         q, pval, _ = breaks_cusumolsresid(xi, ddof=0)
         assert stat[c] == pytest.approx(q, rel=1e-12)
         r, _, _ = breaks_cusumolsresid(d, ddof=0)
+        # A moved ratio: the quadrant CUSUM's verdict (PLAN 584 M15-8).
+        sx, sy = (np.column_stack([x, y])[c - span + 1 : c + 1]).T
+        quad = np.sign(sx - np.median(sx)) * np.sign(sy - np.median(sy))
+        qs, _, _ = breaks_cusumolsresid(quad - quad.mean(), ddof=0)
         flag = out["flag"][int(c)]
-        want = bool(q > crit[c] and not r > crit[c])
-        withheld = bool(q > crit[c] and r > crit[c])
-        assert flag is (None if withheld else want), (c, q, r, crit[c], flag)
-        seen.add("withheld" if withheld else str(want))
+        moved = bool(q > crit[c] and r > crit[c])
+        want = bool(qs > crit[c]) if moved else bool(q > crit[c])
+        assert flag is want, (c, q, r, qs, crit[c], flag)
+        seen.add(f"quadrant {want}" if moved else str(want))
     print(span, seen)
 
 
@@ -1424,14 +1455,14 @@ def test_the_block_permutation_null_is_scipys_exact_one(alpha):
     assert out["crit"][n] == pytest.approx(want, abs=1e-14)
 
 
-def test_a_moved_scale_ratio_withholds_the_flag_by_name():
+def test_a_moved_scale_ratio_is_read_from_the_quadrant_cusum():
     """The one condition the linear CUSUM does not remove: with the
     correlation constant and one column's scale doubled half way through a
     span, ``ξ``'s mean moves by ``−(ρ/2)(r_x − r_y)²`` and its CUSUM leaves
     its null law, so at ``rho = 0.9`` it passes the critical value on most
     such spans (0.93 of spans of 1,000 rows, measured). The same CUSUM of
-    ``x̃² − ỹ²`` sees the ratio move, and the flag is withheld: null, named
-    ``scale_ratio_moved`` by ``withheld_reason``. A correlation that breaks
+    ``x̃² − ỹ²`` sees the ratio move, and the verdict is the quadrant
+    CUSUM's, which reads no scale: here no flag. A correlation that breaks
     with both scales steady flags, with no reason; a span where both scales
     double together (a change of clock for the sums) is stable and flags
     neither."""
@@ -1458,10 +1489,12 @@ def test_a_moved_scale_ratio_withholds_the_flag_by_name():
     reason = c["withheld_reason"].cast(pl.String)
     ends = [T - 1, 2 * T - 1, 3 * T - 1]
     assert c["stat"][ends[0]] > c["crit"][ends[0]]
-    assert c["flag"][ends[0]] is None and reason[ends[0]] == "scale_ratio_moved"
+    # Its verdict is the quadrant CUSUM's, which reads no scale: the
+    # correlation held, so no flag (PLAN 584 M15-8).
+    assert c["flag"][ends[0]] is False and reason[ends[0]] is None
     assert c["flag"][ends[1]] is True and reason[ends[1]] is None
     assert c["flag"][ends[2]] is False and reason[ends[2]] is None
-    assert reason.drop_nulls().len() == 1
+    assert reason.drop_nulls().len() == 0
 
 
 # --- task 553: spans on the clock ----------------------------------------------
@@ -1718,37 +1751,38 @@ def _grouped(x, y, **kw):
     return pl.concat([df.select("g", "i"), out["c"].struct.unnest()], how="horizontal")
 
 
-#: Monitor, the share of stable spans flagged: the review's linear CUSUM
-#: against the grid-corrected value, at T = 8 / 20 / 100 / 200 / 1000; the
-#: one-scale row is its guarded figure (correlation flags the ratio does not).
+#: Monitor, the share of stable spans flagged at the critical value of the
+#: statistic's own law (PLAN 584 M15-2, M15-7), at T = 8 / 20 / 100 / 200 /
+#: 1000; the one-scale row reads the quadrant CUSUM where the ratio moved
+#: (M15-8). Measured: `.claude/coord/584/B2c/regrid.py`.
 MONITOR_SIZE = {
-    ("gauss", 0.0): (0.008, 0.017, 0.034, 0.037, 0.049),
-    ("gauss", 0.9): (0.007, 0.017, 0.030, 0.036, 0.044),
-    ("t5", 0.9): (0.007, 0.009, 0.024, 0.029, 0.036),
-    ("garch_hi", 0.6): (0.009, 0.015, 0.034, 0.035, 0.044),
-    ("both_double", 0.0): (0.010, 0.016, 0.028, 0.036, 0.048),
-    ("one_doubles", 0.6): (0.009, 0.019, 0.044, 0.001, 0.000),
+    ("gauss", 0.0): (0.049, 0.055, 0.049, 0.043, 0.055),
+    ("gauss", 0.9): (0.045, 0.045, 0.044, 0.048, 0.045),
+    ("t5", 0.9): (0.049, 0.037, 0.031, 0.033, 0.042),
+    ("garch_hi", 0.6): (0.051, 0.048, 0.051, 0.053, 0.048),
+    ("both_double", 0.0): (0.061, 0.049, 0.044, 0.048, 0.050),
+    ("one_doubles", 0.6): (0.053, 0.046, 0.018, 0.013, 0.016),
 }
 
 #: Monitor power, Gaussian: (from, to, where) -> {T: the review's rate}.
 MONITOR_POWER = {
-    (0.5, 0.7, 0.5): {100: 0.198, 200: 0.430, 500: 0.869},
-    (0.9, 0.7, 0.5): {100: 0.564, 200: 0.922},
-    (0.5, 0.7, 0.1): {500: 0.178},
-    (0.3, 0.6, 0.9): {500: 0.142},
+    (0.5, 0.7, 0.5): {100: 0.249, 200: 0.457, 500: 0.862},
+    (0.9, 0.7, 0.5): {100: 0.606, 200: 0.905},
+    (0.5, 0.7, 0.1): {500: 0.203},
+    (0.3, 0.6, 0.9): {500: 0.16},
 }
 
 #: Sequential, the share of cycles ending in a flag, nothing changed in the
 #: correlation (monitor_rows = window_rows): the review's Fisher-z figures at
 #: m = 50 / 100 / 250 / 1000.
 SEQUENTIAL_SIZE = {
-    ("gauss", 0.0, 0.0): (0.077, 0.069, 0.055, 0.050),
-    ("gauss", 0.6, 0.45): (0.071, 0.060, 0.057, 0.049),
-    ("gauss", 0.9, 0.0): (0.072, 0.064, 0.058, 0.056),
-    ("gauss", 0.9, 0.45): (0.068, 0.060, 0.055, 0.052),
-    ("t5", 0.0, 0.0): (0.121, 0.102, 0.080, 0.071),
-    ("t5", 0.9, 0.45): (0.096, 0.086, 0.067, 0.061),
-    ("garch_wg", 0.5, 0.45): (0.071, 0.072, 0.062, 0.055),
+    ("gauss", 0.0, 0.0): (0.046, 0.045, 0.046, 0.042),
+    ("gauss", 0.6, 0.45): (0.037, 0.033, 0.035, 0.045),
+    ("gauss", 0.9, 0.0): (0.040, 0.044, 0.047, 0.053),
+    ("gauss", 0.9, 0.45): (0.029, 0.024, 0.033, 0.046),
+    ("t5", 0.0, 0.0): (0.061, 0.062, 0.054, 0.049),
+    ("t5", 0.9, 0.45): (0.041, 0.032, 0.040, 0.048),
+    ("garch_wg", 0.5, 0.45): (0.035, 0.043, 0.041, 0.046),
 }
 
 #: Sequential power at m = 250: (from, to, monitored row of the break, gamma)
@@ -1756,13 +1790,16 @@ SEQUENTIAL_SIZE = {
 #: Measured again with the critical value carrying the history scale's
 #: degrees of freedom (PLAN 584 M15-1): the price of holding the level is
 #: 0.885 -> 0.860 and 0.761 -> 0.723 in the two cells of the smallest jump.
+#: And again with a history that fails its own constancy test started again
+#: (M15-13): about one history in twenty is, at the level, so 0.860 -> 0.820
+#: and 1.000 -> 0.952; the size falls with it (t5 at m = 50: 0.121 -> 0.061).
 SEQUENTIAL_POWER = {
-    (0.5, 0.7, 12, 0.0): (0.000, 0.860, 106),
-    (0.5, 0.7, 12, 0.45): (0.013, 0.723, 90),
-    (0.9, 0.7, 62, 0.0): (0.001, 0.998, 46),
-    (0.9, 0.7, 62, 0.45): (0.035, 0.962, 44),
-    (0.5, -0.5, 12, 0.0): (0.000, 1.000, 29),
-    (0.0, 0.5, 62, 0.0): (0.001, 0.984, 73),
+    (0.5, 0.7, 12, 0.0): (0.000, 0.820, 114),
+    (0.5, 0.7, 12, 0.45): (0.004, 0.689, 99),
+    (0.9, 0.7, 62, 0.0): (0.001, 0.948, 49),
+    (0.9, 0.7, 62, 0.45): (0.016, 0.930, 48),
+    (0.5, -0.5, 12, 0.0): (0.000, 0.952, 30),
+    (0.0, 0.5, 62, 0.0): (0.001, 0.937, 76),
 }
 
 

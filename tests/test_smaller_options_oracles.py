@@ -393,8 +393,11 @@ ledger.guard(
 )
 
 
-def _pair_monitor_stats(x: np.ndarray, alpha: float) -> tuple[list[float], list[float]]:
-    """Recompute per-pair monitor stat and scale-ratio stat (matches corrchange.rs)."""
+def _pair_monitor_stats(
+    x: np.ndarray, alpha: float
+) -> tuple[list[float], list[float], list[float]]:
+    """Recompute per-pair monitor stat, scale-ratio stat and quadrant stat
+    (matches corrchange.rs)."""
     t, d = x.shape
     gamma = max(1, int(math.floor(math.log(t))))
 
@@ -411,7 +414,7 @@ def _pair_monitor_stats(x: np.ndarray, alpha: float) -> tuple[list[float], list[
             return float("nan")
         return float(np.max(np.abs(np.cumsum(s)))) / (math.sqrt(t) * sd)
 
-    qs, ratios = [], []
+    qs, ratios, quads = [], [], []
     for a in range(d):
         for b in range(a + 1, d):
             xa = x[:, a] - np.mean(x[:, a])
@@ -423,7 +426,70 @@ def _pair_monitor_stats(x: np.ndarray, alpha: float) -> tuple[list[float], list[
             diff = xa**2 - xb**2
             qs.append(cusum(xi, bartlett_sd(xi)))
             ratios.append(cusum(diff, bartlett_sd(diff)))
-    return qs, ratios
+            # The quadrant CUSUM, a moved ratio's verdict (PLAN 584 M15-8).
+            quad = np.sign(x[:, a] - np.median(x[:, a])) * np.sign(x[:, b] - np.median(x[:, b]))
+            quad = quad - quad.mean()
+            quads.append(cusum(quad, bartlett_sd(quad)))
+    return qs, ratios, quads
+
+
+def _table_crit():
+    """The monitor's critical value at ``t`` rows, bandwidth ``g`` and level
+    ``alpha``: its statistic's own law, the simulated table the model reads
+    (``crates/rheon-core/src/corrchange/crit_table/data.rs``), interpolated
+    as the model does (linear in ``sqrt(-ln alpha)``, in ``g`` up to 8, in
+    ``1/sqrt(t)``). The p-value of a statistic is the level at which it is
+    the critical value (PLAN 584 M15-2, M15-7)."""
+    import re
+    from pathlib import Path
+
+    text = (
+        Path(__file__).parents[1] / "crates/rheon-core/src/corrchange/crit_table/data.rs"
+    ).read_text(encoding="utf-8")
+    alphas = [
+        float(v) for v in re.search(r"ALPHAS: \[f64; \d+\] = \[(.*?)\]", text).group(1).split(",")
+    ]
+    rows = []
+    for m in re.finditer(r"Row \{ t: (\d+), gammas: &\[(.*?)\], crit: &\[(.*?)\] \}", text, re.S):
+        gammas = [float(v) for v in m.group(2).split(",")]
+        crit = [[float(v) for v in r.split(",")] for r in re.findall(r"\[([^\[\]]+)\]", m.group(3))]
+        rows.append((int(m.group(1)), gammas, crit))
+    u = np.sqrt(-np.log(alphas))
+
+    def interp(xs, ys, x):
+        i = min(max(int(np.searchsorted(xs, x, side="right")), 1), len(xs) - 1)
+        return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1])
+
+    def crit(t: int, g: int, alpha: float) -> float:
+        def read(row):
+            rt, gs, cs = row
+            gg = min(max(g if g <= 8 else g * rt / t, gs[0]), gs[-1])
+            per = [interp(u, c, math.sqrt(-math.log(alpha))) for c in cs]
+            return interp(gs, per, gg)
+
+        ts = [r[0] for r in rows]
+        i = int(np.searchsorted(ts, t, side="right"))
+        if i > 0 and ts[i - 1] == t:
+            return read(rows[i - 1])
+        lo, hi = rows[i - 1], rows[i]
+        xl, xh, x = 1 / math.sqrt(lo[0]), 1 / math.sqrt(hi[0]), 1 / math.sqrt(t)
+        return read(lo) + (read(hi) - read(lo)) * (x - xl) / (xh - xl)
+
+    return crit
+
+
+def _p_value(crit, t: int, g: int, q: float) -> float:
+    """The level whose critical value is ``q``, by bisection on ``ln alpha``."""
+    if not math.isfinite(q):
+        return 1.0
+    lo, hi = math.log(1e-12), math.log(0.999)
+    for _ in range(100):
+        mid = 0.5 * (lo + hi)
+        if crit(t, g, math.exp(mid)) > q:
+            lo = mid
+        else:
+            hi = mid
+    return math.exp(0.5 * (lo + hi))
 
 
 @pytest.mark.oracle_grid(
@@ -432,24 +498,29 @@ def _pair_monitor_stats(x: np.ndarray, alpha: float) -> tuple[list[float], list[
 def test_corrchange_holm_matches_statsmodels_multipletests_over_50_seeds():
     rheon_out = _corrchange_grid_outputs()
     alpha = 0.05
-    shift = 0.5826 / math.sqrt(80)
+    t, g = 80, max(1, int(math.floor(math.log(80))))
+    crit = _table_crit()
     flag_mismatches: list[float] = []
     nf_mismatches: list[float] = []
     for seed, (h_flag, h_nf, b_flag, b_nf) in zip(GRID_SEEDS, rheon_out, strict=True):
         x = _corrchange_stream(seed)
-        qs, ratios = _pair_monitor_stats(x, alpha)
-        pvals = [float(stats.kstwobign.sf(q + shift)) for q in qs]
+        qs, ratios, quads = _pair_monitor_stats(x, alpha)
+        pvals = [_p_value(crit, t, g, q) for q in qs]
         rej_holm, _, _, _ = multipletests(pvals, alpha=alpha, method="holm")
-        # Account for scale_ratio_moved withholding on rejected pairs.
+        # A rejected pair whose scale ratio moved takes the quadrant CUSUM's
+        # verdict at its step's value; withheld only where that has none.
         order = np.argsort([-q for q in qs], kind="mergesort")
         m = len(qs)
         kept_holm = 0
         held = False
         for rank, idx in enumerate(order):
             if rej_holm[idx]:
-                crit_r = float(stats.kstwobign.isf(alpha / (m - rank))) - shift
+                crit_r = crit(t, g, alpha / (m - rank))
                 if ratios[idx] > crit_r:
-                    held = True
+                    if not math.isfinite(quads[idx]):
+                        held = True
+                    elif quads[idx] > crit_r:
+                        kept_holm += 1
                 else:
                     kept_holm += 1
         want_flag: bool | None = None if (kept_holm == 0 and held) else (kept_holm > 0)

@@ -704,16 +704,15 @@ fn a_long_run_sd_needs_a_correlation_not_a_count_of_rows() {
     }
 }
 
-/// A short span is tested and cannot flag, by the statistic's own
-/// bound and not by a floor: `ξ` sums to 0 over the span, so by
-/// Cauchy–Schwarz `|Σ_{t≤j} ξ_t| ≤ √(j(T − j)/T)·√(Σξ²)`, and at
-/// bandwidth 1 `D̂ = √(Σξ²/T)`, so the statistic is at most `max_j
-/// √(j(T − j)/T)`. That is under the grid-corrected critical value of
-/// one pair at 5% through `T = 5` (1.095 against 1.098 there) and over
-/// it from 6 (1.225 against 1.120): the bound holds on every span, and
-/// the spans it keeps from flagging are those too short to carry a
-/// verdict. Both sides of the edge, on spans of every kind of data:
-/// Gaussian, a break, a constant level, heavy tails.
+/// A short span is tested at its own law (PLAN 584 M15-2, M15-7): `ξ`
+/// sums to 0 over the span, so by Cauchy–Schwarz `|Σ_{t≤j} ξ_t| ≤ √(j(T −
+/// j)/T)·√(Σξ²)`, and at bandwidth 1 `D̂ = √(Σξ²/T)`, so the statistic is
+/// at most `max_j √(j(T − j)/T)`, on spans of every kind of data:
+/// Gaussian, a break, a constant level, heavy tails. The critical value is
+/// the `1 − α` quantile of the statistic's own law at those rows, so it is
+/// under that bound at every `T` from 3: a span of three rows is tested at
+/// its level, where the limit's value (1.098 at `T = 5`) was over the bound
+/// through `T = 5` and no span that short could flag.
 #[test]
 fn a_short_span_cannot_flag_by_its_own_bound() {
     let m = CorrChange::new(CorrChangeCfg {
@@ -729,7 +728,7 @@ fn a_short_span_cannot_flag_by_its_own_bound() {
             .map(|j| ((j * (t - j)) as f64 / t as f64).sqrt())
             .fold(0.0f64, f64::max);
         let crit = m.cfg.monitor_crit(t);
-        assert_eq!(bound < crit, t <= 5, "T {t}: bound {bound}, crit {crit}");
+        assert!(crit < bound, "T {t}: bound {bound}, crit {crit}");
         for rep in 0..200 {
             let rows: Vec<Vec<f64>> = (0..t)
                 .map(|i| match rep % 4 {
@@ -4324,11 +4323,12 @@ fn three_columns(t: usize, mid: f64, seed: u64) -> Vec<Vec<f64>> {
 /// The level at which a rank's critical value, `q(alpha / m_r) − shift`,
 /// equals `stat`: by bisection on `ln alpha`, the quantile falling in it.
 fn alpha_at(stat: f64, m_r: f64, t: usize) -> f64 {
-    let shift = GRID_SHIFT / (t as f64).sqrt();
+    let c = cfg(3, CorrChangeKind::Monitor);
+    let gamma = c.monitor_gamma(t);
     let (mut lo, mut hi) = (1e-12f64.ln(), 0.999f64.ln());
     for _ in 0..200 {
         let mid = 0.5 * (lo + hi);
-        if kolmogorov_quantile(mid.exp() / m_r) - shift > stat {
+        if c.monitor_crit_at(t, gamma, mid.exp() / m_r) > stat {
             lo = mid;
         } else {
             hi = mid;
@@ -4379,20 +4379,11 @@ fn holm_steps_down_past_its_first_pair_on_both_sides() {
     let at = alpha_at(s02.stat, 2.0, t);
     let (above, below) = (at * 1.02, at / 1.02);
     // The first pair passes `α/3` at both, the second passes `α/3`'s at neither.
-    let shift = GRID_SHIFT / (t as f64).sqrt();
+    let c = |a: f64| probe.cfg.monitor_crit_at(t, probe.cfg.monitor_gamma(t), a);
     for a in [above, below] {
-        assert!(
-            kolmogorov_quantile(a / 3.0) - shift < s01.stat,
-            "first pair at {a}"
-        );
-        assert!(
-            kolmogorov_quantile(a / 3.0) - shift > s02.stat,
-            "second pair at {a}"
-        );
-        assert!(
-            s01.ratio < kolmogorov_quantile(a / 3.0) - shift,
-            "a steady ratio"
-        );
+        assert!(c(a / 3.0) < s01.stat, "first pair at {a}");
+        assert!(c(a / 3.0) > s02.stat, "second pair at {a}");
+        assert!(s01.ratio < c(a / 3.0), "a steady ratio");
     }
     assert_eq!(monitor_last(&rows, above, "holm"), (1.0, 2.0));
     assert_eq!(monitor_last(&rows, below, "holm"), (1.0, 1.0));
@@ -4418,7 +4409,7 @@ fn a_held_pair_is_not_counted_and_every_pair_held_reads_null() {
     })
     .unwrap();
     let s02 = probe.monitor_pair(&refs, 0, 2, &mut Vec::new());
-    let crit = kolmogorov_quantile(0.05 / 3.0) - GRID_SHIFT / (t as f64).sqrt();
+    let crit = probe.cfg.monitor_crit(t);
     assert!(s02.ratio > crit, "column 2's ratio moved: {s02:?}");
     let (flag, count) = monitor_last(&rows, 0.05, "bonferroni");
     assert_eq!(
@@ -4428,18 +4419,21 @@ fn a_held_pair_is_not_counted_and_every_pair_held_reads_null() {
     );
     // One pair, its correlation steady at 0.6 and column 1's scale tripled
     // at mid-span: its CUSUM passes the value only through the moved ratio,
-    // which passes it too, so there is no verdict: flag and count null.
+    // which passes it too, so the verdict is the quadrant CUSUM's (PLAN 584
+    // M15-8): 0, counted 0.
     let mut n = Normals::new(47);
-    let rows: Vec<Vec<f64>> = (0..t)
-        .map(|i| {
-            let mut r = n.pair(0.6);
-            if i >= t / 2 {
-                r[1] *= 3.0;
-            }
-            r
-        })
-        .collect();
-    let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+    let tripled = |n: &mut Normals, f: &dyn Fn(f64) -> f64| -> Vec<Vec<f64>> {
+        (0..t)
+            .map(|i| {
+                let mut r = n.pair(0.6);
+                r[1] = f(r[1]);
+                if i >= t / 2 {
+                    r[1] *= 3.0;
+                }
+                r
+            })
+            .collect()
+    };
     let two = CorrChange::new(CorrChangeCfg {
         span_rows: t,
         alpha_adjust: "none".into(),
@@ -4447,13 +4441,195 @@ fn a_held_pair_is_not_counted_and_every_pair_held_reads_null() {
         ..cfg(2, CorrChangeKind::Monitor)
     })
     .unwrap();
+    let last_of = |rows: &[Vec<f64>]| {
+        let mut m = two.clone();
+        let mut last = Vec::new();
+        for r in rows {
+            last = m.step(r, &[], 1.0, 1.0).pred;
+        }
+        last
+    };
+    let rows = tripled(&mut n, &|v| v);
+    let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
     let p = two.monitor_pair(&refs, 0, 1, &mut Vec::new());
-    let crit = kolmogorov_quantile(0.05) - GRID_SHIFT / (t as f64).sqrt();
+    let crit = two.cfg.monitor_crit(t);
     assert!(p.stat > crit && p.ratio > crit, "{p:?} against {crit}");
-    let mut m = two.clone();
-    let mut last = Vec::new();
-    for r in &rows {
-        last = m.step(r, &[], 1.0, 1.0).pred;
+    let (q, _) = two.quadrant_pair(&refs, 0, 1);
+    assert!(q < crit, "the quadrant CUSUM of a steady correlation: {q}");
+    let last = last_of(&rows);
+    assert_eq!((last[2], last[5]), (0.0, 0.0), "{last:?}");
+    // The second column a monotone map of the first's partner (a cube):
+    // every row's signs agree with the first column's as often as the
+    // correlation says, but here the cube of the first column itself, so
+    // the quadrant series is constant and has no spread: no verdict either
+    // way, flag and count null.
+    let mut n = Normals::new(53);
+    let rows: Vec<Vec<f64>> = (0..t)
+        .map(|i| {
+            let x = n.normal();
+            let y = x * x * x * if i >= t / 2 { 3.0 } else { 1.0 };
+            vec![x, y]
+        })
+        .collect();
+    let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+    let p = two.monitor_pair(&refs, 0, 1, &mut Vec::new());
+    if p.stat > crit && p.ratio > crit {
+        assert!(two.quadrant_pair(&refs, 0, 1).0.is_nan());
+        let last = last_of(&rows);
+        assert!(last[2].is_nan() && last[5].is_nan(), "{last:?}");
     }
-    assert!(last[2].is_nan() && last[5].is_nan(), "{last:?}");
+}
+
+/// PLAN 584 M15-8: a moved scale ratio has a verdict, the quadrant
+/// CUSUM's, which reads no scale. A correlation steady at 0.9 with the
+/// first column's scale doubling at 0.3 of the span: the linear CUSUM's
+/// `ξ` loses its zero mean to the ratio, so without the fallback every such
+/// span had no verdict; the quadrant flags about its level (`α = 0.05`).
+/// With the correlation jumping from 0.5 to 0.8 at the same row it flags
+/// most spans.
+#[test]
+fn a_moved_scale_ratio_is_read_from_the_quadrant_cusum() {
+    let t = 200;
+    let m = CorrChange::new(CorrChangeCfg {
+        span_rows: t,
+        alpha_adjust: "none".into(),
+        ..cfg(2, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let mut n = Normals::new(61);
+    let (mut stable, mut moved, mut verdicts) = (0usize, 0usize, 0usize);
+    let reps = 300;
+    for rep in 0..2 * reps {
+        let jump = rep >= reps;
+        let rows: Vec<Vec<f64>> = (0..t)
+            .map(|i| {
+                let late = i * 10 >= 3 * t;
+                let rho = if jump && late {
+                    0.8
+                } else if jump {
+                    0.5
+                } else {
+                    0.9
+                };
+                let mut r = n.pair(rho);
+                if late {
+                    r[0] *= 2.0;
+                }
+                r
+            })
+            .collect();
+        let mut model = m.clone();
+        let mut last = Vec::new();
+        for r in &rows {
+            last = model.step(r, &[], 1.0, 1.0).pred;
+        }
+        if last[2].is_finite() {
+            verdicts += 1;
+        }
+        if last[2] == 1.0 {
+            if jump {
+                moved += 1;
+            } else {
+                stable += 1;
+            }
+        }
+    }
+    assert_eq!(verdicts, 2 * reps, "every span has a verdict");
+    let size = stable as f64 / reps as f64;
+    assert!(size <= 0.09, "stable spans flagged: {size}");
+    assert!(moved as f64 / reps as f64 >= 0.25, "power: {moved}");
+}
+
+/// The share of stable spans of `t` rows a monitor flags, over `reps`
+/// spans of `d` equicorrelated Gaussian columns at 0.6, each span read as
+/// the model reads it.
+fn monitor_size(c: &CorrChangeCfg, t: usize, d: usize, reps: usize, seed: u64) -> f64 {
+    let m = CorrChange::new(c.clone()).unwrap();
+    let mut n = Normals::new(seed);
+    let mut flagged = 0usize;
+    for _ in 0..reps {
+        let rows: Vec<Vec<f64>> = (0..t).map(|_| equicorrelated(&mut n, d, 0.6)).collect();
+        let refs: Vec<&[f64]> = rows.iter().map(Vec::as_slice).collect();
+        let crit = m.cfg.monitor_crit(t);
+        let mut buf = Vec::new();
+        let mut held = false;
+        let any = (0..d).any(|a| {
+            ((a + 1)..d).any(|b| {
+                let p = m.monitor_pair(&refs, a, b, &mut buf);
+                m.pair_verdict(&refs, a, b, &p, crit, &mut held).is_some()
+            })
+        });
+        flagged += usize::from(any);
+    }
+    flagged as f64 / reps as f64
+}
+
+/// PLAN 584 M15-16 (M15-2, M15-7): the monitor's level, both sides, where
+/// the limit's value did not hold it: at a Bonferroni share of ten pairs
+/// (five features) on spans of 100 rows, where the limit's value flagged
+/// none, and at a configured bandwidth of a quarter and of half the span
+/// of 60 rows (the limit's: 0.4x and 3.9x the level), and of five on a
+/// span of six. Each share of 6,000 stable spans within 0.7x to 1.3x of
+/// 0.05 (Bonferroni over correlated pairs is at or under its level, so its
+/// lower side is wider). The table's own check, 200,000 spans a cell at 7
+/// to 300 rows, is `.claude/coord/584/B2c/size_check.py`.
+#[test]
+#[ignore = "extended: 24,000 simulated spans (about 4 s)"]
+fn the_monitor_holds_its_level_at_a_bonferroni_share_and_a_wide_bandwidth() {
+    let reps = 6000;
+    let five = CorrChangeCfg {
+        span_rows: 100,
+        ..cfg(5, CorrChangeKind::Monitor)
+    };
+    let size = monitor_size(&five, 100, 5, reps, 1);
+    assert!((0.025..=0.065).contains(&size), "ten pairs: {size}");
+    for (t, bw) in [(60, 15), (60, 30), (6, 5)] {
+        // The row form takes spans of 8 rows and more; a clock span reads
+        // the six it holds at the same critical value.
+        let one = CorrChangeCfg {
+            span_rows: t.max(8),
+            bandwidth: Some(bw),
+            alpha_adjust: "none".into(),
+            ..cfg(2, CorrChangeKind::Monitor)
+        };
+        let size = monitor_size(&one, t, 2, reps, 2 + bw as u64);
+        assert!(
+            (0.035..=0.065).contains(&size),
+            "T {t} bandwidth {bw}: {size}"
+        );
+    }
+}
+
+/// PLAN 584 M15-13: a `sequential` history that fails the monitor's test
+/// over its own rows is started again, so a cycle never measures its rows
+/// against a history that straddles a change: a jump inside the first
+/// history is not a baseline, and no monitored row of that cycle is read;
+/// the next history, after the jump, is.
+#[test]
+fn a_history_that_fails_its_own_constancy_test_is_started_again() {
+    let (m_rows, k_rows) = (100, 100);
+    let mut c = seq_cfg(2, m_rows, k_rows, 0.0);
+    c.alpha_adjust = "none".into();
+    let mut m = CorrChange::new(c).unwrap();
+    let mut n = Normals::new(9);
+    let mut first_report = None;
+    for i in 0..400 {
+        // A jump from 0 to 0.9 at row 50, inside the first history.
+        let row = n.pair(if i < 50 { 0.0 } else { 0.9 });
+        let out = m.step(&row, &[], 1.0, 1.0);
+        if out.pred[0].is_finite() && first_report.is_none() {
+            first_report = Some(i);
+        }
+    }
+    // The first history (rows 0..100) fails and is dropped; the second
+    // (100..200) is stable, and its fourth monitored row reports.
+    assert_eq!(first_report, Some(2 * m_rows + 3), "{first_report:?}");
+    // A stable stream's history passes: the first history's monitoring
+    // reports on its fourth row.
+    let mut c = seq_cfg(2, m_rows, k_rows, 0.0);
+    c.alpha_adjust = "none".into();
+    let mut m = CorrChange::new(c).unwrap();
+    let mut n = Normals::new(10);
+    let first = (0..400).find(|_| m.step(&n.pair(0.5), &[], 1.0, 1.0).pred[0].is_finite());
+    assert_eq!(first, Some(m_rows + 3));
 }

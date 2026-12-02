@@ -154,6 +154,16 @@ def dependence(
         expected in each joint cell (shrunk to
         ``window_rows`` under ``window_rows`` and capped to fit
         ``max_state_bytes``). Mutually exclusive with ``bin_warm_span``.
+        Each column's edges rest on its own values: without a window, a
+        column with fewer than this many of its own (Kish's effective count
+        of their weights) when the warm-up ends waits, the rows still held,
+        and its pairs read null until it has them, when its edges are learned
+        from them and its pairs read MI over every row since the start. A
+        held column that would take the state past half ``max_state_bytes``
+        is given up, its pairs null. Under a window whose rows a rank measure
+        holds as values, every column's edges are learned again from the
+        window on the ranks' cadence, so a column that starts late or drifts
+        keeps equal-mass bins of the rows read.
     ``bin_warm_span``
         Clock span held before bin edges are fixed (at least 2 positive-weight
         rows): a number of the clock column's units (rows when the spec has no
@@ -204,11 +214,12 @@ def dependence(
         target: ``mi_<f>_<t>``, ``mi_mm_<f>_<t>``, ``spearman_<f>_<t>``,
         ``kendall_<f>_<t>``, ``xi_<f>_<t>``. Null while MI edges are still
         warming up, before enough observations exist, when a column is constant
-        in the window (for MI, a column whose warm-up placed no bin edge, being
-        null or constant on its rows, reads null for good rather than an MI of
-        0; and a column whose weight in the table sits in one bin, as a
-        drifting column's does once its values leave the learned edges, reads
-        null while it does). The rank
+        in the window (for MI, a column still waiting for its own warm-up
+        values reads null, and one whose edges placed no bin edge, being
+        constant, or given up, reads null for good rather than an MI of 0;
+        and a column whose weight in the table sits in one bin, as a drifting
+        column's does once its values leave edges learned once, reads null
+        while it does). The rank
         measures count rows and do not read the ``weight`` column, while
         ``weight_sum`` and the gate beside them sum it.
     ``weight_sum``
@@ -293,7 +304,7 @@ def dependence(
 
     .. code-block:: text
 
-        mi=1.34, xi=0.87, spearman=+0.04
+        mi=1.26, xi=0.87, spearman=+0.04
 
     .. rubric:: See also
 

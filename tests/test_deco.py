@@ -964,3 +964,111 @@ def test_the_order_of_the_blocks_and_of_their_columns_moves_only_the_names():
     assert checked > 1100
     # Row 7 since PLAN 551, the first with a level: one row's.
     assert past == [7], past
+
+
+# --- the bounded level (PLAN 584 M14-6, M14-15) ------------------------------
+
+
+def _g(rho, n):
+    """`g_n(rho) = E[u]` for `n` Gaussian columns at equicorrelation `rho`,
+    by scipy's quadrature of the Beta(1/2, (n-1)/2) law of the mean
+    direction's share: `u = (n/(n-1)) kB/(1-(1-k)B) - 1/(n-1)`, `k = (1 +
+    (n-1)rho)/(1-rho)`."""
+    from scipy import integrate, stats
+
+    k = (1 + (n - 1) * rho) / (1 - rho)
+    beta = stats.beta(0.5, (n - 1) / 2)
+    share, _ = integrate.quad(lambda b: k * b / (1 - (1 - k) * b) * beta.pdf(b), 0, 1, limit=200)
+    return (n * share - 1) / (n - 1)
+
+
+def test_the_bounded_level_is_g_inverse_of_the_mean_of_u():
+    """`level="bounded"` reads `g_n^-1` of the weighted mean of `u` over the
+    rows whose standardiser is warm, `g_n` scipy's quadrature of the Beta
+    integral: on every row the level's own `g_n` is the mean of `u` the rows
+    before it report, to 1e-9."""
+    df = frame(n=600, k=5, rho=0.4, seed=3)
+    spec = rp.spec.deco("d", features=cols(5), half_life=HALFLIFE, level="bounded")
+    out = run(spec, df)
+    rho = out["rho"].to_numpy()
+    assert np.isfinite(rho[-1])
+    # The model's level against the bounded estimator built from its `u`.
+    u = out["u"].to_numpy()
+    lam = 2.0 ** (-1.0 / HALFLIFE)
+    # The standardiser's Kish size, as the model reads its warm-up.
+    q, w, mean, wm = 1.0, 0.0, np.nan, 0.0
+    checked = 0
+    for i in range(len(u)):
+        # `rho` is read before the row: the mean of the rows before it.
+        if np.isfinite(mean) and i % 50 == 0:
+            assert _g(rho[i], 5) == pytest.approx(mean, abs=1e-9), f"row {i}"
+            checked += 1
+        warm = 5.0 * q < 1.0 - 4.0 * np.finfo(float).eps
+        if warm and np.isfinite(u[i]):
+            wm = lam * wm + 1.0
+            mean = u[i] if np.isnan(mean) else mean + (u[i] - mean) / wm
+        elif wm > 0.0:
+            wm *= lam
+        w_new = lam * w + 1.0
+        a, b = lam * w / w_new, 1.0 / w_new
+        q = a * a * q + b * b
+        w = w_new
+    assert checked > 5
+
+
+@pytest.mark.parametrize("df_t", [None, 4, 3])
+def test_both_levels_on_heavy_tails(df_t):
+    """M14-15: `deco` on its use, returns, whose tails are heavy. Ten
+    equicorrelated columns at 0.5, half-life 100, 6,000 rows, Gaussian and
+    multivariate t of 4 and 3 degrees of freedom (the row over one
+    `sqrt(chi2/df)`), five streams: the root mean square error of each level
+    from row 1,000. The ratio is the Gaussian maximum-likelihood level and
+    holds the Gaussian truth; on the heavy tails, quadratic in the row, it
+    errs more than the bounded level, which reads a statistic that does not
+    see the row's scale."""
+    rmse = {}
+    for level in ("ratio", "bounded"):
+        errs = []
+        for seed in range(5):
+            rng = np.random.default_rng(800 + seed)
+            f = rng.standard_normal((6000, 1))
+            x = np.sqrt(0.5) * f + np.sqrt(0.5) * rng.standard_normal((6000, 10))
+            if df_t is not None:
+                x /= np.sqrt(rng.chisquare(df_t, (6000, 1)) / df_t)
+            df = pl.DataFrame({f"x{i}": x[:, i] for i in range(10)})
+            spec = rp.spec.deco("d", features=cols(10), half_life=100.0, level=level)
+            rho = run(spec, df)["rho"].to_numpy()[1000:]
+            errs.append(np.sqrt(np.mean((rho - 0.5) ** 2)))
+        rmse[level] = float(np.mean(errs))
+    if df_t is None:
+        assert rmse["ratio"] < 0.04 and rmse["bounded"] < 0.05, rmse
+    else:
+        assert rmse["bounded"] < rmse["ratio"] and rmse["bounded"] < 0.05, rmse
+
+
+def test_both_levels_on_a_public_return_panel():
+    """M14-15: the daily log returns of four European indices, 1991 to 1998
+    (R's `EuStockMarkets`, 1,859 returns): each level at the panel's end
+    against the average pairwise correlation of the standardised returns
+    weighted as the level weights them (half-life 250), the equicorrelation
+    such a panel has. The ratio within 0.03 of it; the bounded level, which
+    reads the Gaussian map of the mean of `u`, within 0.06 on returns whose
+    tails are heavier than Gaussian."""
+    import data
+
+    prices = data.rdataset_or_skip("datasets", "EuStockMarkets")
+    r = np.diff(np.log(prices.to_numpy()), axis=0)
+    df = pl.DataFrame({f"x{i}": r[:, i] for i in range(4)})
+    z = standardised(df, half_life=250.0)
+    keep = np.all(np.isfinite(z), axis=1)
+    lam = 2.0 ** (-1.0 / 250.0)
+    w = lam ** np.arange(len(z))[::-1][keep]
+    zk = z[keep]
+    c = (w[:, None, None] * zk[:, :, None] * zk[:, None, :]).sum(0) / w.sum()
+    d = np.sqrt(np.diag(c))
+    corr = c / np.outer(d, d)
+    want = corr[np.triu_indices(4, 1)].mean()
+    for level, tol in (("ratio", 0.03), ("bounded", 0.06)):
+        spec = rp.spec.deco("d", features=cols(4), half_life=250.0, level=level)
+        got = run(spec, df)["rho"].to_numpy()[-1]
+        assert got == pytest.approx(want, abs=tol), (level, got, want)

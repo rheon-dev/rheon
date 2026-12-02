@@ -100,7 +100,7 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
     ("ddsketch", &["window_size"]),
     ("isotonic", &["window_size"]),
     ("ewm_moments", &["lag_tolerance", "window_size"]),
-    ("ar", &["window_size", "snapshot_every"]),
+    ("ar", &["window_size", "snapshot_every", "spacing"]),
     (
         "vector_ar",
         &["solve_every", "window_size", "snapshot_every"],
@@ -596,10 +596,12 @@ impl Spec {
             ModelKind::Ar {
                 window_size,
                 snapshot_every,
+                spacing,
                 ..
             } => {
                 put(&mut out, "window_size", window_size.as_ref());
                 put(&mut out, "snapshot_every", snapshot_every.as_ref());
+                put(&mut out, "spacing", spacing.as_ref());
             }
             ModelKind::VectorAr(v) => {
                 put(&mut out, "solve_every", v.solve_every.as_ref());

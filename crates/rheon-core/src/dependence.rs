@@ -11,8 +11,11 @@
 //!
 //! - **Mutual information (`mi`)**: per pair a joint histogram of weights
 //!   `n_ab` over feature bins `0..b_x` and target bins `0..b_y` (edges fixed
-//!   from `bin_edges`/`target_bin_edges`, or learned once from `bin_warm_rows`
-//!   or `bin_warm_span` via [`crate::edges_from`] and held rows replayed).
+//!   from `bin_edges`/`target_bin_edges`, or learned from `bin_warm_rows`
+//!   or `bin_warm_span` via [`crate::edges_from`] and held rows replayed;
+//!   under a window whose values the model holds for a rank measure, learned
+//!   again from the window on the ranks' cadence and the tables rebuilt,
+//!   [`Dependence::relearn_edges`]).
 //!   Read in nats with `libm::log` at read time only, using the scale-free
 //!   ratio form:
 //!
@@ -885,6 +888,15 @@ impl Dependence {
 
         if let Some(mt) = &self.mi_tables {
             b = b.saturating_add(mt.bytes());
+            if let Some(h) = &self.mi_hold {
+                b = b.saturating_add(MiHold::bytes_for(
+                    h.rows + 1,
+                    k,
+                    nt,
+                    self.cfg.decays(),
+                    clock,
+                ));
+            }
             if let Some(br) = &self.bin_ring {
                 b = b.saturating_add(BinRing::bytes_for(ring_add_len(br.len), k, nt, clock));
             }
@@ -1276,7 +1288,17 @@ impl Dependence {
         let nm = self.cfg.measures.len();
         let mut pred = Vec::new();
         let (mut ms, mut rs) = take_scratch();
-        self.read_into_with_scratch(None, true, &mut pred, &mut ms, &mut rs);
+        // Fresh as the ranks are: MI at the window's edges learned now, not
+        // at the last refresh's (PLAN 584 M14-9).
+        let fresh = (self.val_ring.is_some() && self.mi_tables.is_some()).then(|| {
+            let mut m = self.clone();
+            m.relearn_edges();
+            m
+        });
+        fresh
+            .as_ref()
+            .unwrap_or(self)
+            .read_into_with_scratch(None, true, &mut pred, &mut ms, &mut rs);
         put_scratch((ms, rs));
 
         let mi_idx = self
@@ -1582,7 +1604,172 @@ impl Dependence {
     }
 
     /// Refresh held Spearman and Chatterjee xi values from `val_ring`.
+    /// Under a window whose rows the model holds as values (a rank measure
+    /// beside MI), the learned bin edges again from the window's own values,
+    /// and the tables rebuilt from them (PLAN 584 M14-9): MI does not move
+    /// under a monotone map of either margin, so its natural bins are the
+    /// equal-mass bins of the sample read, and edges learned once from the
+    /// first rows leave a drifting column's mass in one or two bins, MI
+    /// falling toward 0 whatever the dependence. `O(W)` a margin and a pair,
+    /// on the ranks' cadence; nothing is rebuilt where no edge moved. Given
+    /// edges are kept; a window of bins alone (MI without ranks) keeps no
+    /// values to learn from, and its one-bin margins read null.
+    fn relearn_edges(&mut self) {
+        let (Some(vr), Some(mt)) = (&self.val_ring, &self.mi_tables) else {
+            return;
+        };
+        if !self.cfg.windowed() || self.cfg.edges_all_fixed() || vr.len < 2 {
+            return;
+        }
+        let k = self.cfg.n_features;
+        let nt = self.cfg.n_targets;
+        let x_edges: Vec<Vec<f64>> = match &self.cfg.bin_edges {
+            Some(e) => e.clone(),
+            None => (0..k)
+                .map(|j| {
+                    let mut vals: Vec<(f64, f64)> =
+                        (0..vr.len).map(|r| (vr.xs[r * k + j], vr.ws[r])).collect();
+                    crate::edges_from(self.cfg.bin_rule, self.cfg.bins, &mut vals)
+                })
+                .collect(),
+        };
+        let y_edges: Vec<Vec<f64>> = match &self.cfg.target_bin_edges {
+            Some(e) => e.clone(),
+            None => (0..nt)
+                .map(|t| {
+                    let mut vals: Vec<(f64, f64)> =
+                        (0..vr.len).map(|r| (vr.ys[r * nt + t], vr.ws[r])).collect();
+                    crate::edges_from(self.cfg.bin_rule, self.cfg.target_bins, &mut vals)
+                })
+                .collect(),
+        };
+        if x_edges == mt.x_edges && y_edges == mt.y_edges {
+            return;
+        }
+        let mut fresh = MiTables::new(x_edges, y_edges, true);
+        let (mut xb, mut yb) = (Vec::with_capacity(k), Vec::with_capacity(nt));
+        let (mut x_row, mut y_row) = (vec![0.0; k], vec![0.0; nt]);
+        for r in 0..vr.len {
+            for (j, dst) in x_row.iter_mut().enumerate() {
+                *dst = vr.xs[r * k + j];
+            }
+            for (t, dst) in y_row.iter_mut().enumerate() {
+                *dst = vr.ys[r * nt + t];
+            }
+            fresh.bin_row(&x_row, &y_row, &mut xb, &mut yb);
+            fresh.add_binned(&xb, &yb, vr.ws[r]);
+        }
+        self.mi_tables = Some(fresh);
+    }
+
+    /// Whether a margin's own values in the warm-up hold meet the warm-up's
+    /// condition: Kish's effective size of its finite values' weights at the
+    /// warm-up's count (`bin_warm_rows`, or its default from the bins), or two
+    /// values under `bin_warm_span`. A count of the rows stands in for this
+    /// only where every column is on every row (PLAN 584 M14-3).
+    fn margin_ready(&self, vals: &[(f64, f64)]) -> bool {
+        let (s1, s2) = vals
+            .iter()
+            .filter(|(v, w)| v.is_finite() && *w > 0.0)
+            .fold((0.0f64, 0.0f64), |(a, b), (_, w)| (a + w, b + w * w));
+        let kish = if s2 > 0.0 { s1 / s2 * s1 } else { 0.0 };
+        let need = match self.cfg.bin_warm_span {
+            Some(_) => 2.0,
+            None => self.cfg.resolved_bin_warm_rows().unwrap_or(2) as f64,
+        };
+        kish >= need * (1.0 - 1e-12)
+    }
+
+    /// The tables from `x_edges`, `y_edges` and every row of `hold` replayed
+    /// in order with its decay (the unwindowed warm-up's replay), the hold
+    /// kept while a margin is still pending (its edges empty).
+    fn build_from_hold(&mut self, x_edges: Vec<Vec<f64>>, y_edges: Vec<Vec<f64>>, hold: MiHold) {
+        let (k, nt) = (self.cfg.n_features, self.cfg.n_targets);
+        let mut mt = MiTables::new(x_edges, y_edges, false);
+        let (mut xb, mut yb) = (Vec::with_capacity(k), Vec::with_capacity(nt));
+        for r in 0..hold.rows {
+            if !hold.lams.is_empty() {
+                mt.decay(hold.lams[r]);
+            }
+            mt.bin_row(
+                &hold.xs[r * k..(r + 1) * k],
+                &hold.ys[r * nt..(r + 1) * nt],
+                &mut xb,
+                &mut yb,
+            );
+            mt.add_binned(&xb, &yb, hold.ws[r]);
+        }
+        let pending = (0..k).any(|j| self.x_pending(&mt, &hold, j))
+            || (0..nt).any(|t| self.y_pending(&mt, &hold, t));
+        self.mi_tables = Some(mt);
+        self.mi_hold = pending.then_some(hold);
+    }
+
+    /// Whether feature `j` is pending: its edges learned, none placed, and
+    /// its own held values short of the condition.
+    fn x_pending(&self, mt: &MiTables, h: &MiHold, j: usize) -> bool {
+        self.cfg.bin_edges.is_none()
+            && mt.x_edges[j].is_empty()
+            && !self.margin_ready(&h.column_x(j, self.cfg.n_features))
+    }
+
+    /// Whether target `t` is pending, as [`Self::x_pending`].
+    fn y_pending(&self, mt: &MiTables, h: &MiHold, t: usize) -> bool {
+        self.cfg.target_bin_edges.is_none()
+            && mt.y_edges[t].is_empty()
+            && !self.margin_ready(&h.column_y(t, self.cfg.n_targets))
+    }
+
+    /// After a learned row, with margins pending: each pending margin whose
+    /// own values now meet the condition takes its edges from the hold, and
+    /// the tables are rebuilt from the hold; a hold that would pass the
+    /// state's cap gives the pending margins up, their pairs null for good
+    /// (no edge, one bin, MI 0 by construction).
+    fn settle_pending(&mut self) {
+        let Some(h) = &self.mi_hold else {
+            return;
+        };
+        let (k, nt) = (self.cfg.n_features, self.cfg.n_targets);
+        let Some(mt) = &self.mi_tables else {
+            return;
+        };
+        let mut x_edges = mt.x_edges.clone();
+        let mut y_edges = mt.y_edges.clone();
+        let mut moved = false;
+        // A margin pending at the last row (edges empty, short of the
+        // condition then) that meets it now.
+        for (j, e) in x_edges.iter_mut().enumerate() {
+            if self.cfg.bin_edges.is_none() && e.is_empty() {
+                let mut vals = h.column_x(j, k);
+                let before: Vec<(f64, f64)> = vals[..vals.len() - 1].to_vec();
+                if self.margin_ready(&vals) && !self.margin_ready(&before) {
+                    *e = crate::edges_from(self.cfg.bin_rule, self.cfg.bins, &mut vals);
+                    moved = true;
+                }
+            }
+        }
+        for (t, e) in y_edges.iter_mut().enumerate() {
+            if self.cfg.target_bin_edges.is_none() && e.is_empty() {
+                let mut vals = h.column_y(t, nt);
+                let before: Vec<(f64, f64)> = vals[..vals.len() - 1].to_vec();
+                if self.margin_ready(&vals) && !self.margin_ready(&before) {
+                    *e = crate::edges_from(self.cfg.bin_rule, self.cfg.target_bins, &mut vals);
+                    moved = true;
+                }
+            }
+        }
+        if moved {
+            let hold = self.mi_hold.take().expect("pending");
+            self.build_from_hold(x_edges, y_edges, hold);
+        } else if self.state_bytes() > self.cfg.cap() / 2 {
+            // The hold may take half the cap; past it the pending margins
+            // are given up.
+            self.mi_hold = None;
+        }
+    }
+
     fn refresh_periodic_ranks(&mut self) {
+        self.relearn_edges();
         let Some(vr) = &self.val_ring else {
             return;
         };
@@ -1621,6 +1808,10 @@ impl Dependence {
         let clock_win = self.cfg.window_clock.is_some();
 
         let hold = self.mi_hold.take();
+        // Without a window a margin whose own values do not yet meet the
+        // warm-up's condition waits, the hold kept for it (PLAN 584 M14-3).
+        let pending_ok = !windowed && hold.is_some();
+        let ready = |vals: &[(f64, f64)]| !pending_ok || self.margin_ready(vals);
 
         let x_edges: Vec<Vec<f64>> = match &self.cfg.bin_edges {
             Some(e) => e.clone(),
@@ -1633,7 +1824,11 @@ impl Dependence {
                     } else {
                         Vec::new()
                     };
-                    crate::edges_from(self.cfg.bin_rule, self.cfg.bins, &mut vals)
+                    if ready(&vals) {
+                        crate::edges_from(self.cfg.bin_rule, self.cfg.bins, &mut vals)
+                    } else {
+                        Vec::new()
+                    }
                 })
                 .collect(),
         };
@@ -1648,10 +1843,18 @@ impl Dependence {
                     } else {
                         Vec::new()
                     };
-                    crate::edges_from(self.cfg.bin_rule, self.cfg.target_bins, &mut vals)
+                    if ready(&vals) {
+                        crate::edges_from(self.cfg.bin_rule, self.cfg.target_bins, &mut vals)
+                    } else {
+                        Vec::new()
+                    }
                 })
                 .collect(),
         };
+        if pending_ok {
+            self.build_from_hold(x_edges, y_edges, hold.expect("pending_ok"));
+            return;
+        }
 
         let mut mt = MiTables::new(x_edges, y_edges, windowed);
         let mut xb = Vec::with_capacity(k);
@@ -1760,8 +1963,19 @@ impl Dependence {
                 return false;
             }
         } else if let Some(mt) = &self.mi_tables {
-            if self.mi_hold.is_some() || !mt.has_shape(k, nt, windowed, decays) {
+            if !mt.has_shape(k, nt, windowed, decays) {
                 return false;
+            }
+            // A hold beside the tables: a margin pending, without a window.
+            if let Some(h) = &self.mi_hold {
+                if windowed || !h.has_shape(k, nt, decays, clock_win) {
+                    return false;
+                }
+                let pending = (0..k).any(|j| self.x_pending(mt, h, j))
+                    || (0..nt).any(|t| self.y_pending(mt, h, t));
+                if !pending {
+                    return false;
+                }
             }
         } else {
             if self.cfg.edges_all_fixed() {
@@ -2050,6 +2264,16 @@ impl Dependence {
                     &mut self.mi_scratch.y_bins,
                 );
                 mt.add_binned(&self.mi_scratch.x_bins, &self.mi_scratch.y_bins, weight);
+                if let Some(h) = self.mi_hold.as_mut() {
+                    // A margin pending (PLAN 584 M14-3): the row is held too.
+                    h.push(
+                        &x[..k],
+                        &self.y_buf,
+                        weight,
+                        self.cfg.decays().then_some(lam),
+                        None,
+                    );
+                }
                 if let Some(br) = self.bin_ring.as_mut() {
                     br.push(
                         &self.mi_scratch.x_bins,
@@ -2092,6 +2316,9 @@ impl Dependence {
                 } else {
                     self.sync_warmup_window_weights(now);
                 }
+            }
+            if self.mi_tables.is_some() && self.mi_hold.is_some() {
+                self.settle_pending();
             }
         }
 

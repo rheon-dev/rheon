@@ -305,7 +305,8 @@ fn a_window_runs_under_a_256_mib_refusing_budget_unless_told() {
 
 /// The values a model derives from a field left unset, by its documented
 /// rule: `bocpd`'s `nu0` (3 under `diag`, `d + 2` under `gaussian`) and the
-/// first `warm_rows = d + 2` rows' mean and scale, which no build of a spec
+/// first rows' mean and scale (held until the scale's relative standard
+/// error is 1/2, or `warm_rows = d + 2` for the mean alone), which no build of a spec
 /// can show and read "data" (`BocpdCfg`; docs/PLAN.md task 195, U4 and U5);
 /// `rcov`'s pre-averaging window `ceil(theta * n^0.6)` (CKP
 /// Eq. 16, `theta` 1) and ring `ceil(c* * n^0.6)` with BNHLS's Parzen
@@ -319,7 +320,13 @@ fn the_models_derive_what_their_spec_leaves_unset() {
     };
     assert_eq!(
         bocpd("")["derived"],
-        json!({"mean_prior": "data", "degrees_of_freedom_prior": 3.0, "covariance_prior": "data", "warm_rows": 4})
+        json!({"mean_prior": "data", "degrees_of_freedom_prior": 3.0, "covariance_prior": "data", "warm_rows": "scale_rel_se_0.5"})
+    );
+    // Only the mean from the rows: `d + 2` of them (PLAN 584 M16-6 holds
+    // the scale's warm-up to its precision instead, the line above).
+    assert_eq!(
+        bocpd("covariance_prior = [2.0]")["derived"]["warm_rows"],
+        json!(4)
     );
     assert_eq!(
         bocpd("covariance_type = \"full\"\nwarm_rows = 9")["derived"],

@@ -1,3 +1,6 @@
+//! (The noise gate is off in these specs: they hold the window, which the
+//! gate would hold back on its first events.)
+//!
 //! `hawkes` over a window of clock units (`window_size`; docs/PLAN.md tasks
 //! 498 and 538): the bank's window is the core model's, the chunking and a
 //! save change nothing, and a burst of events in one group warns once and
@@ -11,7 +14,8 @@ fn spec(window: &str, extra: &str) -> Spec {
     let text = format!(
         r#"{{"name": "h", "model": {{"type": "hawkes", "kernel_decays": [0.8, 4.0],
             {window}}}, "targets": ["e", "f"], "features": [], "clock": "t", "group": "g",
-            "half_life": "inf", "gap_cap": 1e9, {extra} "min_weight": 0.0}}"#
+            "half_life": "inf", "gap_cap": 1e9, {extra} "min_weight": 0.0,
+            "max_error_inflation": "inf"}}"#
     );
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{text}: {e}"))
 }
@@ -317,7 +321,7 @@ fn a_temporal_clock_takes_durations_as_a_numeric_one_takes_seconds() {
             serde_json::from_str(&format!(
                 r#"{{"name": "h", "model": {{"type": "hawkes", {model}}}, "targets": ["e", "f"],
                     "features": [], "clock": "t", "half_life": "inf", {extra}
-                    "min_weight": 0.0}}"#
+                    "min_weight": 0.0, "max_error_inflation": "inf"}}"#
             ))
             .unwrap()
         };

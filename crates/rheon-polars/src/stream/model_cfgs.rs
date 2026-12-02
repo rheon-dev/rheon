@@ -394,6 +394,7 @@ pub fn ar_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::ArCfg
         window_size,
         snapshot_every,
         max_rows_between_snapshots,
+        spacing,
         ..
     } = &spec.model
     else {
@@ -423,6 +424,7 @@ pub fn ar_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::ArCfg
         window: window_size.as_ref().map(Span::value),
         window_every: snapshot_every.as_ref().map(Span::value),
         max_rows_between_snapshots: max_rows_between_snapshots.map(|r| r as usize),
+        spacing: spacing.as_ref().map(Span::value),
     };
     cfg.validate()?;
     Ok(cfg)
@@ -1594,6 +1596,7 @@ pub fn deco_cfg(spec: &Spec) -> Result<DecoCfg, String> {
         alpha,
         beta,
         blocks,
+        level,
     } = &spec.model
     else {
         return Err(not_a(spec, "deco_cfg", "deco"));
@@ -1609,6 +1612,17 @@ pub fn deco_cfg(spec: &Spec) -> Result<DecoCfg, String> {
                 crate::words_refusal("dynamics", &["ew", "linear"], other)
             ));
             DecoDynamics::Ew
+        }
+    };
+    let level = match level.as_deref() {
+        None | Some("ratio") => rheon_core::DecoLevel::Ratio,
+        Some("bounded") => rheon_core::DecoLevel::Bounded,
+        Some(other) => {
+            no.refuse(format!(
+                "deco: {}",
+                crate::words_refusal("level", &["ratio", "bounded"], other)
+            ));
+            rheon_core::DecoLevel::Ratio
         }
     };
     let blocks = match blocks {
@@ -1680,6 +1694,7 @@ pub fn deco_cfg(spec: &Spec) -> Result<DecoCfg, String> {
         beta: *beta,
         blocks,
         min_weight: spec.min_periods_or_default(),
+        level,
     })
 }
 

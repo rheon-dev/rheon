@@ -375,6 +375,9 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
     # statsmodels' standard errors of its least squares and the noise gate
     # over them.
     "vector_ar": {"emit_se_coef", "max_error_inflation"},
+    # Its fit is a least-squares solve: the gate is its parameters a node
+    # over the count of the node's events (PLAN 584 M16-8).
+    "hawkes": {"max_error_inflation"},
     **{
         name: set()
         for name in (
@@ -397,7 +400,6 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "hmm",
             "rcov",
             "audit",
-            "hawkes",
             "garch",
             "dist_fit",
             "dcc",
