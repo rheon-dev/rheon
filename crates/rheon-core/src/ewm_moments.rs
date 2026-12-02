@@ -631,11 +631,16 @@ impl EwmMomentsCfg {
             self.min_weight,
         ));
         // Above 0 and at most the ceiling every kind holds it to (review
-        // 584, X3-3: `max_state_bytes = 2**40` was taken).
-        no.take(crate::clock_span::check_max_state_bytes(
-            "ewm_moments",
-            self.max_state_bytes,
-        ));
+        // 584, X3-3: `max_state_bytes = 2**40` was taken). `u64::MAX` is the
+        // window operator's, whose rows are its window's whatever their
+        // number, as every other operator's queue holds them; no spec can
+        // give it, since the spec layer holds the key to the ceiling.
+        if self.max_state_bytes != Some(u64::MAX) {
+            no.take(crate::clock_span::check_max_state_bytes(
+                "ewm_moments",
+                self.max_state_bytes,
+            ));
+        }
         self.validate_window(&mut no);
         for (i, t) in self.terms.iter().enumerate() {
             self.validate_term(i, t, &mut no);
