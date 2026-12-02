@@ -5092,10 +5092,20 @@ def diebold_mariano(
         times ``lags`` rows.
     ``harvey_correction``
         ``True`` scales the statistic by Harvey, Leybourne and Newbold's
-        (1997) small-sample factor, which the ``dieboldmariano`` package
-        applies by default and R's ``dm.test`` always applies. Default
-        ``False``: the statistic is Diebold and Mariano's own. Read with
-        ``reference="t"``, as that paper does.
+        (1997) small-sample factor ``sqrt((n + 1 - 2h + h(h - 1)/n) / n)``,
+        taken here at ``h = lags + 1``. Default ``False``: the statistic is
+        Diebold and Mariano's own. Read with ``reference="t"``, as that
+        paper does. The factor was derived for the truncated variance of an
+        ``h``-step forecast at ``h - 1`` lags, the form the
+        ``dieboldmariano`` package and R's ``dm.test`` default to; the
+        variance here is Bartlett's, which counts the overlap's
+        correlations at less than their size, so this is the paper's test
+        only at ``lags=0``. Measured on mean-zero MA(``h - 1``)
+        differentials against ``t(n - 1)`` at 5% (40,000 streams a row):
+        at ``n = 100, h = 5`` the paper's test rejects 6.6%; Bartlett's
+        variance at ``h - 1`` lags with the factor at ``h``, 11.6%; at
+        ``lags = 2h``, which ``lags`` advises, with the factor at ``2h +
+        1``, 8.3%, and with no factor 11.5%.
     ``group``
         :func:`seqtest`'s: the key columns to test each group apart.
     ``half_life``
