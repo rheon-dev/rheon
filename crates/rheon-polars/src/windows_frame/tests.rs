@@ -2549,3 +2549,39 @@ fn a_state_with_a_clock_operator_resumes_another_spelling() {
         assert!(out.equals_missing(&want), "{h}");
     }
 }
+
+/// P2-2: `settle` lets a group's windows waiting on the last stamp out as
+/// they stand, so a later row of that group at that stamp in the same
+/// session is refused, by row, even where the input's first row (another
+/// group's, opening a new session) passes the first-row check. A row of a
+/// group the settle did not read at that stamp is taken.
+#[test]
+fn a_row_joining_a_settled_stamp_is_refused_by_group() {
+    const CALL: &str = r#"{"formulas": [{"name": "b", "tree": ["ewm_mean", ["col", "x"],
+            {"half_life": 2, "window_size": 5}]}], "clock": "t", "gap_cap": 100,
+            "group": "g", "session": "s"}"#;
+    let frame = |g: &[&str], s: &[i64], t: &[f64]| {
+        df!("g" => g, "s" => s, "t" => t, "x" => t.iter().map(|v| v + 1.0).collect::<Vec<_>>())
+            .unwrap()
+    };
+    let first = frame(&["A", "B"], &[1, 1], &[0.0, 3.0]);
+    let mut run = WindowsRun::new(config(CALL), first.schema()).unwrap();
+    run.feed(&first, None).unwrap();
+    run.settle().unwrap();
+    let state = run.save_bytes().unwrap();
+    // A's new session at the stamp passes the first-row check; B's row at
+    // the stamp B's windows were read at is refused.
+    let next = frame(&["A", "B"], &[2, 1], &[3.0, 3.0]);
+    let mut run = WindowsRun::load_bytes(&state, config(CALL), next.schema()).unwrap();
+    let err = run.feed(&next, None).expect_err("refused").to_string();
+    assert!(
+        err.contains("row 1 (counting from 0) is at the last clock value"),
+        "{err}"
+    );
+    // B in a new session at the stamp, or at a later stamp, is taken.
+    for (s, t) in [(2, 3.0), (1, 4.0)] {
+        let next = frame(&["A", "B"], &[2, s], &[3.0, t]);
+        let mut run = WindowsRun::load_bytes(&state, config(CALL), next.schema()).unwrap();
+        run.feed(&next, None).unwrap();
+    }
+}

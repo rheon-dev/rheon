@@ -2877,6 +2877,17 @@ impl WindowsRun {
                     }
                 }
             }
+            Refusal::Settled { seq } => {
+                polars_err!(ComputeError:
+                    "{WHO}: row {} (counting from 0) is at the last clock value the state read, \
+                     of a group whose windows were read there when the state was saved, so it \
+                     may repeat a row the state read, which would come out twice. A file that \
+                     begins inside a run of tied clock values cannot be told from one. Resume \
+                     on the next file, which starts after the last clock value the state read, \
+                     and cut files between clock values rather than inside a run of tied ones.",
+                    row(seq)
+                )
+            }
             Refusal::CrossRefTwice { seq, op, first } => {
                 let name = self.cross_name(op);
                 polars_err!(ComputeError:

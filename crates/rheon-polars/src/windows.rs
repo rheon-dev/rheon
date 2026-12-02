@@ -978,6 +978,10 @@ pub enum Refusal {
         origin: ClockValue,
         now: ClockValue,
     },
+    /// A row of a group at the stamp [`Windows::settle`] read that group's
+    /// backward windows at, in the same session: its windows were already
+    /// let out, so it cannot join them. The row is not taken.
+    Settled { seq: u64 },
 }
 
 /// A segment's sums and how two are joined, in a module of their own.
@@ -2012,6 +2016,11 @@ struct Group {
     pending: Vec<u64>,
     /// The raw clock of the group's last row and of `pending`.
     stamp: Option<ClockValue>,
+    /// The stamp [`Windows::settle`] read this group's waiting backward
+    /// windows at: a later row of the group at it, in the same session, is
+    /// refused, since its windows were let out as they stood.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settled: Option<ClockValue>,
     /// Per backward kernel under `"left"` or `"none"`, the values of the
     /// current stamp's window, per operator of the kernel, read before the
     /// stamp's rows joined.
@@ -2637,6 +2646,7 @@ impl Windows {
             held: vec![f64::NAN; self.ops.len()],
             pending: Vec::new(),
             stamp: None,
+            settled: None,
             stamp_values: self
                 .members
                 .iter()
@@ -2759,6 +2769,17 @@ impl Windows {
             None
         };
         let resets = pre_stepped.as_ref().is_some_and(|r| r.1.reset || r.3.reset);
+        // A row at the stamp `settle` let this group's windows out at, in the
+        // same session, would join windows already read.
+        if let (Some(s), Some(now)) = (self.groups[gi].settled, row.clock) {
+            let same = !s.is_before(now) && !now.is_before(s);
+            let anew = pre_stepped
+                .as_ref()
+                .is_some_and(|r| r.1.reset || r.3.reset || r.3.session_changed);
+            if same && !anew {
+                return Err(Refusal::Settled { seq });
+            }
+        }
         // The cross-group operators' state with this row, before anything
         // moves: a row that would take an operator past its cap is refused.
         let cross_held = match &self.cross {
@@ -2889,6 +2910,7 @@ impl Windows {
         if let Some(clock) = clock {
             g.clock = clock;
         }
+        g.settled = None;
         let restarted = own.reset || own.session_changed || own.capped || g.restart;
         if restarted {
             // Every window of the group was ended above or before: nothing
@@ -3387,6 +3409,9 @@ impl Windows {
     pub fn settle(&mut self) {
         self.scratch();
         for gi in 0..self.groups.len() {
+            if !self.groups[gi].pending.is_empty() {
+                self.groups[gi].settled = self.groups[gi].stamp;
+            }
             self.flush_group(gi);
         }
         self.advance_ready();
