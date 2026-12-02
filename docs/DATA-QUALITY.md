@@ -344,7 +344,7 @@ constant over a stretch, which is the same problem in time.
 | `constant` | warning | a feature, or an audited column, took one value on every row |
 | `frozen` | warning | from an audit: the rows equal to the row before, less those its values' frequencies give by chance, outnumber the changes at the column's smallest step by five standard errors, in a column whose smallest step is less than half its moves |
 | `low_support` | warning | more than half of the smallest coefficient comes from the ridge rather than the data; not repeated for a column already found constant, collinear or shrunk by the ridge |
-| `solve_failures` | warning | a solve needed jitter, or failed and kept the previous fit: constant or collinear features, or too few rows for their number. For `lasso` (`info`), coordinate descent ran out of sweeps on more than 5% of solves across at least 20 learned rows (excluding initial underdetermined Grams); high rates indicate correlated or nearly dependent features |
+| `solve_failures` | warning | a solve needed jitter, or failed and kept the previous fit: constant or collinear features, or too few rows for their number. For `lasso` (`info`), coordinate descent ran out of sweeps on more than 5% of its descents (one per target and penalty of each solve, excluding initial underdetermined Grams), past chance: the binomial tail of the count at 5% is below 5%. High rates indicate correlated or nearly dependent features |
 
 **How `frozen` tells a stale feed from a column that holds still.** A
 column that moves smoothly, seen at its own resolution, repeats the row
@@ -868,11 +868,13 @@ independent rows read about `−sqrt(n)`.
 
 | code | severity | fires when |
 |---|---|---|
-| `random_walk` | warning | from an audit: over 25 or more adjacent pairs, the Dickey-Fuller statistic exceeds the MacKinnon (2010) 5% finite-sample critical value `tau_c(n)` (approaching −2.86 at large `n`) |
+| `random_walk` | warning | from an audit: the column persists (its lag-1 slope is told from 0, `t = r·sqrt(n − 2)/sqrt(1 − r²)` above 1.96) and the Dickey-Fuller statistic exceeds the MacKinnon (2010) 1% finite-sample critical value `tau_c(n)` (approaching −3.43 at large `n`) |
 
-Random walks of 25 to 2,000 rows fail to reject the unit root at the 5%
-critical value on ~95% of draws, while clean stationary shapes of 2,000 rows
-read no higher than −6.5 (even at autocorrelation 0.95). A row counter and a
+The alarm is a failure to reject, so its miss rate on a true random walk is
+the level, 1 in 100. With no count of rows, white noise is flagged at most
+about 1% of the time at any length, since its slope is not told from 0, and
+a random walk is found from about a dozen pairs. Clean stationary shapes of
+2,000 rows read no higher than −6.5 (even at autocorrelation 0.95). A row counter and a
 clock in epoch seconds, fed as columns, are fits with no residual, and read
 `+inf`.
 

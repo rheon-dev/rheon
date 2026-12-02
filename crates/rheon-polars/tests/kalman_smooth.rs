@@ -460,7 +460,7 @@ fn the_bank_reads_the_last_observations_from_the_state() {
             "lam",
             "target",
             "smoothed_for",
-            "withheld",
+            "withheld_reason",
             "smoothed_coef",
             "smoothed_se_coef"
         ]
@@ -497,4 +497,61 @@ fn the_bank_reads_the_last_observations_from_the_state() {
     feed(&mut plain, &df, 300);
     let e = plain.smoothed_tail(0, None).unwrap_err();
     assert!(e.contains("it has no fixed-lag smoother"), "{e}");
+}
+
+/// Review 584, P5-6: a loaded `kalman`'s smoother is held to the spec's
+/// shape: a file whose spec says one lag, or no variances, and whose model
+/// keeps another (a file edited and sealed again, or written by a build
+/// whose spec-to-model mapping differed) is refused as damaged, where it
+/// ran at the file's lag, or panicked at the first row that completed one.
+#[test]
+fn a_loaded_smoother_of_another_shape_is_refused() {
+    let s = spec(r#", "smooth_lag": 4, "emit_smoothed_se": true"#, "");
+    let mut bank = Bank::new(vec![s]).unwrap();
+    bank.fit_predict(&frame(60, 9)).unwrap();
+    let bytes = bank.save_bytes().unwrap();
+    type Pairs = Vec<(rmpv::Value, rmpv::Value)>;
+    let edited = |edit: &dyn Fn(&mut Pairs)| {
+        let mut v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
+        let rmpv::Value::Map(top) = &mut v else {
+            panic!("a map")
+        };
+        let (_, specs) = top
+            .iter_mut()
+            .find(|(k, _)| k.as_str() == Some("specs"))
+            .expect("the specs");
+        let rmpv::Value::Array(specs) = specs else {
+            panic!("a list")
+        };
+        let rmpv::Value::Map(spec) = &mut specs[0] else {
+            panic!("a map")
+        };
+        let (_, model) = spec
+            .iter_mut()
+            .find(|(k, _)| k.as_str() == Some("model"))
+            .expect("the model");
+        let rmpv::Value::Map(model) = model else {
+            panic!("a map")
+        };
+        edit(model);
+        let mut out = Vec::new();
+        rmpv::encode::write_value(&mut out, &v).unwrap();
+        rheon_polars::reseal(&out)
+    };
+    // Loaded as saved: fine.
+    Bank::load_bytes(&bytes, None).unwrap();
+    let lag5 = edited(&|m| {
+        for (k, v) in m.iter_mut() {
+            if k.as_str() == Some("smooth_lag") {
+                *v = rmpv::Value::from(5u64);
+            }
+        }
+    });
+    let no_se = edited(&|m| m.retain(|(k, _)| k.as_str() != Some("emit_smoothed_se")));
+    for (what, file) in [("another lag", lag5), ("no variances", no_se)] {
+        let e = Bank::load_bytes(&file, None)
+            .err()
+            .unwrap_or_else(|| panic!("{what}: loaded"));
+        assert!(e.contains("does not have this spec's shape"), "{what}: {e}");
+    }
 }

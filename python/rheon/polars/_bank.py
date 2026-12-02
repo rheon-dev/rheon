@@ -1278,8 +1278,8 @@ class ModelBank:
         When called, before a row is read:
 
         :class:`~rheon.WrongTypeError`
-            ``chunk_size`` is not a whole number, such as ``2.5``. It is both
-            a ``TypeError`` and a ``ValueError``.
+            ``chunk_size`` is not a whole number, such as ``2.5``. It is a
+            ``TypeError``.
         ``TypeError``
             ``closed_groups`` is neither a string nor a path, or ``batches``
             is neither a query, a frame nor an iterator of frames, such as
@@ -2835,9 +2835,12 @@ class ModelBank:
 
         .. rubric:: Raises
 
+        ``KeyError``
+            ``spec`` is a name the bank does not have.
+        ``IndexError``
+            ``spec`` is a position the bank does not have.
         ``ValueError``
-            If ``spec`` is not a spec of the bank, or is not a ``dependence``
-            spec.
+            ``spec`` is not a ``dependence`` spec.
 
         .. rubric:: Example
 
@@ -2908,7 +2911,7 @@ class ModelBank:
         ``smoothed_for``
             The observation's clock, in the clock column's own type, or its
             row index in the group with no clock column.
-        ``withheld``
+        ``withheld_reason``
             ``"below_min_weight"`` where the spec's ``min_weight`` withheld
             that row's prediction, ``"not_observed"`` for a target its shared
             covariance (``share_p``) had not yet seen, null where the value
@@ -3724,9 +3727,11 @@ class ModelBank:
              - 10 distinct values or fewer over 100 usable rows or more
            * - ``random_walk``
              - warning
-             - the Dickey-Fuller statistic is above the MacKinnon (2010) 5%
-               finite-sample critical value (from -2.99 at 25 pairs toward
-               -2.86 asymptotically) over 25 pairs of rows or more
+             - the column persists (its lag-1 slope is told from 0 at
+               ``t > 1.96``) and its Dickey-Fuller statistic is above the
+               MacKinnon (2010) 1% finite-sample critical value (toward
+               -3.43 asymptotically); the alarm misses a true random walk 1
+               time in 100
            * - ``heavy_tails``
              - info
              - an excess kurtosis of 5 or more, or a value 10 robust standard

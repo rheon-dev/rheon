@@ -812,10 +812,8 @@ impl ModelKind {
         )
     }
 
-    /// True for the models that learn from no target column: `ew_cov`,
-    /// `kmeans`, `gmm`, `micro`, `deco`, `rcov`, `hmm`, `corrchange`, `bocpd`,
-    /// `audit` and `ewm_moments`,
-    /// the list `_spec.py`'s `UNSUPERVISED` keeps too. Their `targets` mirror
+    /// True for the models that learn from no target column, the kinds the
+    /// match below names, the list `_spec.py`'s `UNSUPERVISED` keeps too. Their `targets` mirror
     /// `features[0]` for plumbing, so a target that is also a feature is not
     /// a leak for them -- except the column [`Self::targets_slot_column`]
     /// names, which is read as a target is.

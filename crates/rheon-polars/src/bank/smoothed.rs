@@ -16,7 +16,7 @@ impl Bank {
     /// instance, target and pending observation, oldest first: `spec`,
     /// `group`, `instance`, `half_life`, `lam`, `target`, `smoothed_for`
     /// (the observation's clock, in the clock column's type, or its row
-    /// number with no clock column), `withheld` (`"below_min_weight"`
+    /// number with no clock column), `withheld_reason` (`"below_min_weight"`
     /// where the gate withheld that row's prediction, `"not_observed"` for a
     /// target its shared covariance had not yet seen, null where the value
     /// stands), `smoothed_coef` (laid out like one target's `coef`, null
@@ -103,7 +103,7 @@ impl Bank {
             Column::new("lam".into(), decay.iter().map(|d| d.1).collect::<Vec<_>>()),
             Column::new("target".into(), target),
             labels.into_column(),
-            Column::new("withheld".into(), withheld),
+            Column::new("withheld_reason".into(), withheld),
             lists("smoothed_coef", &coef),
         ];
         if se {

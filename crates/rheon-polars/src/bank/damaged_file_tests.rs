@@ -818,17 +818,17 @@ fn a_json_export_that_is_not_the_state_is_refused_with_its_place() {
     let file: BankFile = rmp_serde::from_slice(&bytes).unwrap();
     let text = serde_json::to_string_pretty(&file).unwrap();
     super::json_is_faithful(&file, &text).unwrap();
-    // The package version, a string, written as null: the read fails there.
+    // The magic, a string, written as null: the read fails there.
     let line = text
         .lines()
-        .position(|l| l.contains("\"package_version\""))
-        .expect("the export names the package version")
+        .position(|l| l.contains("\"magic\""))
+        .expect("the export names the magic")
         + 1;
     let broken = text
         .lines()
         .map(|l| {
-            if l.contains("\"package_version\"") {
-                "  \"package_version\": null,".to_string()
+            if l.contains("\"magic\"") {
+                "  \"magic\": null,".to_string()
             } else {
                 l.to_string()
             }
@@ -839,7 +839,7 @@ fn a_json_export_that_is_not_the_state_is_refused_with_its_place() {
     assert!(
         err.starts_with("ModelBank.write_json: the export dropped a value the state holds")
             && err.contains(", at:\n")
-            && err.contains("\n  >   \"package_version\": null,")
+            && err.contains("\n  >   \"magic\": null,")
             && err.contains("which is a defect in rheon"),
         "{err}"
     );

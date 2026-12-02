@@ -25,8 +25,10 @@
 //! the heads, pops the least, and moves that input's head on. When an
 //! input's chunk is used up the merge stops and asks for that input's next
 //! chunk ([`Merge::pull`] returns its index), since its next row may be the
-//! least. So it holds one chunk of each input and nothing more, however long
-//! the streams are, and the output is a function of the rows alone, never of
+//! least. So it holds one chunk of each input, and, while a run that saves
+//! its state reads on through a tie at the last clock, the rows of that tie
+//! (held, and saved with the state): an input with a long run of one stamp
+//! is held whole there. The output is a function of the rows alone, never of
 //! where the chunks fall: chunk invariance by construction.
 //!
 //! # Disorder
@@ -42,7 +44,12 @@
 //! them (one group without `group`): a step back in a group's merged rows is
 //! refused by the bank's rule too. Within one run of sorted inputs it never
 //! fires; it catches a resumed run whose inputs were cut at different
-//! clocks, and an input that did not start again where the others did.
+//! clocks. A count of restarts is an ordinal of one input's own history,
+//! compared across inputs: it is the day only where every input has rows on
+//! every day. An input with no rows on a day restarts once where the others
+//! restart twice, its later rows sort with the others' rows of the day
+//! before, and no group's merged clock steps back, so nothing is refused
+//! (`merge/tests.rs` pins it).
 //!
 //! # Resuming
 //!
@@ -100,7 +107,9 @@ pub enum Restart {
     Float(f64),
 }
 
-/// The call's settings, which every run of a state must share.
+/// The call's settings. A run that resumes a state is held to its clock,
+/// group, carried columns and step-back policy (`restore` compares them);
+/// `source` and `restart` may change between runs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MergeConfig {
     /// The clock column, in every input.

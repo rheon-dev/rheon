@@ -381,7 +381,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "sgd", "loss": "squared", "learning_rate": 0.005, "schedule": "constant", "standardize": false}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset",
-           "drift_options": {"delta": 0.1, "clock": 3, "grace_period": 5, "max_width": 200}"#,
+           "drift_options": {"delta": 0.1, "scan_every_rows": 3, "grace_period": 5, "max_width": 200}"#,
         ALL,
     ),
     (
@@ -389,7 +389,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "sgd", "loss": "squared", "learning_rate": 0.005, "schedule": "constant", "standardize": false}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "adwin",
-           "drift_options": {"delta": 0.1, "clock": 2, "restart": false, "max_buckets": 2}"#,
+           "drift_options": {"delta": 0.1, "scan_every_rows": 2, "restart": false, "max_buckets": 2}"#,
         ALL,
     ),
     (
@@ -397,7 +397,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "ewridge"}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "ddm", "drift_action": "reset",
-           "drift_options": {"error_above": 0.04, "warm_start": 10, "drift_threshold": 1.5}"#,
+           "drift_options": {"error_above": 0.04, "warm_start": 10, "drift_sigmas": 1.5}"#,
         ALL,
     ),
     (
@@ -413,7 +413,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "ewridge"}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "kswin", "drift_action": "reset",
-           "drift_options": {"alpha": 0.3, "window_size": 24, "stat_size": 8, "seed": 3}"#,
+           "drift_options": {"alpha": 0.3, "window_rows": 24, "stat_size": 8, "seed": 3}"#,
         ALL,
     ),
     (
@@ -421,7 +421,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "ewridge"}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40,
            "emit_drift": true, "drift_kind": "kswin",
-           "drift_options": {"alpha": 0.3, "window_size": 24, "stat_size": 8, "restart": false}"#,
+           "drift_options": {"alpha": 0.3, "window_rows": 24, "stat_size": 8, "restart": false}"#,
         ALL,
     ),
     (
@@ -1589,4 +1589,92 @@ fn without_key(v: &Value, key: &str) -> Value {
         Value::Array(a) => Value::Array(a.iter().map(|v| without_key(v, key)).collect()),
         other => other.clone(),
     }
+}
+
+/// The fields laid out like `coef`, placed by the chunk's end or their
+/// cadence and not by the row.
+const AFTER_THE_UPDATE: &[&str] = &[
+    "coef",
+    "support_coef",
+    "se_coef",
+    "se_coef_hc0",
+    "se_coef_hc1",
+    "se_coef_hc2",
+    "se_coef_hc3",
+    "se_coef_hac",
+];
+
+/// Review 584, P4a-1 and P4a-13: a row of weight 0 is scored as `predict`
+/// scores it on every kind, field for field: the rows about the gap past
+/// every cap (259 to 261, a gap `predict` reads with the lags cleared) and
+/// at each session change (every 40 rows, where a session spec blends or
+/// starts fresh) among them. The zero-weight path had three of `predict`'s
+/// four classes and cleared no lag ring, so a lag model scored the row
+/// after a capped gap from lags `predict` and the next weighted row both
+/// drop.
+#[test]
+#[ignore = "extended: every kind and clock through predict at every zero row"]
+fn every_kinds_zero_weight_row_is_scored_as_predict_scores_it() {
+    let (df, _, weights) = streams();
+    let zeros: Vec<usize> = (1..df.height()).filter(|&i| weights[i] == 0.0).collect();
+    let mut failures = Vec::new();
+    for (name, model, rest, clocks) in SPECS {
+        for clock in *clocks {
+            let spec = spec_of(&spec_text(name, model, rest, *clock));
+            // A delay releases held rows on the stream's own rows, which
+            // `predict` never does; the existing test holds that case.
+            if spec.learns_late().is_some() {
+                continue;
+            }
+            let (out, _) = run(&spec, &df);
+            let mut bank = Bank::new(vec![spec.clone()]).unwrap();
+            let mut fed = 0;
+            for &i in &zeros {
+                if i > fed {
+                    bank.fit_predict_from(&df.slice(fed as i64, i - fed), fed)
+                        .unwrap();
+                    fed = i;
+                }
+                // A group's first row (`g` steps every 50 rows) is one the
+                // bank has not seen, which `predict` reads as no group at
+                // all, where a learning stream starts the group.
+                if spec.group.is_some() && i % 50 == 0 {
+                    continue;
+                }
+                let row = df.slice(i as i64, 1);
+                let scored = DataFrame::new(1, bank.predict(&row).unwrap())
+                    .unwrap()
+                    .unnest([spec.name.as_str()], None)
+                    .unwrap();
+                for col in scored.columns() {
+                    let field = col.name().as_str();
+                    // `coef` and its kin are placed by the chunk's end or
+                    // their cadence, not by the row (rule 3's one exception).
+                    // `kalman`'s likelihood and distance read the row's
+                    // weight, under which a row of weight 0 has none;
+                    // `predict` reads no weight column.
+                    if field.ends_with("_clock")
+                        || field.starts_with("drift")
+                        || field.starts_with("loglik_")
+                        || field.starts_with("mahal_")
+                        || AFTER_THE_UPDATE
+                            .iter()
+                            .any(|c| field == *c || field.starts_with(&format!("{c}@")))
+                    {
+                        continue;
+                    }
+                    let Ok(written) = out.column(field) else {
+                        continue;
+                    };
+                    let (got, want) = (cells(col)[0].clone(), cells(written)[i].clone());
+                    if got != want {
+                        failures.push(format!(
+                            "{name} {clock:?} row {i} {field}: predict {got}, fit_predict {want}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

@@ -184,7 +184,12 @@ def pinball_and_d2_frame(
         frame = df
 
     col_names = quantile_col_names(quantiles)
-    rows_out: list[dict[str, Any]] = []
+    # Each key is kept as a one-row frame of the group's own rows, never
+    # rebuilt from Python objects: a Categorical, an Enum or a nanosecond
+    # clock keeps its dtype, so the join back is on equal dtypes (review
+    # 584, P7-3).
+    parts: list[pl.DataFrame] = []
+    key_schema: dict[str, Any] | None = None
 
     for slot, target, y_expr in slots:
         long = frame.select(
@@ -198,19 +203,26 @@ def pinball_and_d2_frame(
         if prepare is not None:
             long = prepare(long)
         long = weighed_fn(long, weight)
+        key_schema = {k: long.schema[k] for k in keys}
         if long.is_empty():
             continue
-        for key_vals, part in long.group_by(keys, maintain_order=True):
+        for _, part in long.group_by(keys, maintain_order=True):
             y_arr = part["y"].cast(pl.Float64).to_list()
             p_arr = part["pred"].cast(pl.Float64).to_list()
             w_arr = part["__w"].cast(pl.Float64).to_list()
             pos = [i for i, wi in enumerate(w_arr) if wi > 0.0]
             n_pos = len(pos)
-            row: dict[str, Any] = dict(zip(keys, key_vals, strict=True))
+            row: dict[str, Any] = {}
+
+            def keep_row(part: pl.DataFrame = part, row: dict[str, Any] = row) -> None:
+                parts.append(
+                    part.select(keys)
+                    .head(1)
+                    .with_columns(pl.lit(row.get(c), dtype=pl.Float64).alias(c) for c in col_names)
+                )
+
             if n_pos < min_samples:
-                for c in col_names:
-                    row[c] = None
-                rows_out.append(row)
+                keep_row()
                 continue
             y_pos = [y_arr[i] for i in pos]
             p_pos = [p_arr[i] for i in pos]
@@ -230,18 +242,21 @@ def pinball_and_d2_frame(
                     y_null = _weighted_percentile_avg(y_pos, w_pos, q)
                     denom = _pinball_loss_arr(y_pos, y_null, w_pos, q)
                     row[f"d2_pinball_q{lbl}"] = None if denom <= 0.0 else 1.0 - pb / denom
-            rows_out.append(row)
+            keep_row()
 
-    if not rows_out:
+    if not parts:
         schema: dict[str, Any] = {}
         for k in keys:
-            schema[k] = pl.String if k in ("slot", "target") else frame.schema.get(k, pl.Float64)
+            if key_schema is not None:
+                schema[k] = key_schema[k]
+            else:
+                schema[k] = (
+                    pl.String if k in ("slot", "target") else frame.schema.get(k, pl.Float64)
+                )
         for c in col_names:
             schema[c] = pl.Float64
         return pl.DataFrame(schema=schema)
-
-    schema_overrides = {c: pl.Float64 for c in col_names}
-    return pl.DataFrame(rows_out, schema_overrides=schema_overrides)
+    return pl.concat(parts, how="vertical")
 
 
 def _check_positive_int(who: str, name: str, value: object, floor: int = 1) -> int:
@@ -334,29 +349,61 @@ def _conformal_slots(
                 "Set conformal (such as 0.9 or [0.8, 0.9]) on the spec."
             )
             raise ValueError(msg)
-        # Pair lo/hi rows in output_index order (they are emitted in matching
-        # (instance, level, target, combo) order).
-        for lo_r, hi_r in zip(
-            lo_rows.iter_rows(named=True), hi_rows.iter_rows(named=True), strict=True
-        ):
+        # Each lo field's hi field and prediction by what output_index says
+        # they are about -- the target and the grid point, and for hi the
+        # level -- never by parsing a name: a target named ``close_px`` reads
+        # as a level ``lose`` of a slot ``px`` to the multi-level pattern.
+        grid = ("target", "instance", "ridge", "feature_set", "penalty")
+
+        def key(row: dict[str, Any], *extra: str) -> tuple[Any, ...]:
+            return tuple(row.get(c) for c in (*grid, *extra))
+
+        preds = {
+            key(r): str(r["field"])
+            for r in idx.filter(pl.col("kind") == "pred").iter_rows(named=True)
+        }
+        his = {key(r, "coverage"): str(r["field"]) for r in hi_rows.iter_rows(named=True)}
+        for lo_r in lo_rows.iter_rows(named=True):
             lo_f = str(lo_r["field"])
-            hi_f = str(hi_r["field"])
-            lvl = float(lo_r["coverage"])
-            # Derive corresponding pred_* slot name from lo field name.
-            if (m := _MULTI_LO_RE.match(lo_f)) is not None:
-                pred_name = f"pred_{m.group(2)}"
-            else:
-                pred_name = f"pred_{lo_f.removeprefix('lo_')}"
+            hi_f = his.get(key(lo_r, "coverage"))
+            pred_name = preds.get(key(lo_r))
+            if hi_f is None or pred_name is None:
+                continue
             if pred_name not in pred_map or lo_f not in field_set or hi_f not in field_set:
                 continue
+            lvl = float(lo_r["coverage"])
             target, y_expr = pred_map[pred_name]
             found.append((pred_name, target, lvl, lo_f, hi_f, y_expr))
     else:
-        # Name-only discovery from struct fields.
+        # Name-only discovery from struct fields. The single-level reading
+        # (``hi_<s>`` and ``pred_<s>`` both fields) is tried first, and a
+        # field both readings fit is refused, asking for the spec dict: a
+        # target named ``c…_…`` reads as a multi-level field.
         for f in dtype.fields:
             fname = f.name
-            if (m := _MULTI_LO_RE.match(fname)) is not None:
-                lvl_str, suffix = m.group(1), m.group(2)
+            single = _SINGLE_LO_RE.match(fname)
+            multi = _MULTI_LO_RE.match(fname)
+            single_fits = (
+                single is not None
+                and f"hi_{single.group(1)}" in field_set
+                and f"pred_{single.group(1)}" in pred_map
+            )
+            multi_fits = (
+                multi is not None
+                and f"hi_c{multi.group(1)}_{multi.group(2)}" in field_set
+                and f"pred_{multi.group(2)}" in pred_map
+            )
+            if single_fits and multi_fits:
+                msg = (
+                    f"{who}: field {fname!r} of spec {spec_name!r} reads both as a single-level "
+                    "interval and as a multi-level one, so its target and level cannot be told "
+                    "from its name. Pass the spec dict as spec."
+                )
+                raise ValueError(msg)
+            if single_fits:
+                multi = None
+            if multi is not None:
+                lvl_str, suffix = multi.group(1), multi.group(2)
                 hi_f = f"hi_c{lvl_str}_{suffix}"
                 pred_name = f"pred_{suffix}"
                 if hi_f in field_set and pred_name in pred_map:
@@ -366,8 +413,8 @@ def _conformal_slots(
                         continue
                     target, y_expr = pred_map[pred_name]
                     found.append((pred_name, target, lvl, fname, hi_f, y_expr))
-            elif (m := _SINGLE_LO_RE.match(fname)) is not None:
-                suffix = m.group(1)
+            elif single is not None:
+                suffix = single.group(1)
                 hi_f = f"hi_{suffix}"
                 pred_name = f"pred_{suffix}"
                 if hi_f in field_set and pred_name in pred_map:
@@ -477,16 +524,29 @@ def _score_interval_arrays(
     else:
         order = sorted(range(n), key=widths.__getitem__)
         q_sz, r_sz = divmod(n, ssc_bins)
+        # The equal-count cuts, each moved past the run of equal widths it
+        # falls in: a stratum is a set of sizes, so equal sizes share one
+        # (fewer strata where widths repeat), where a cut by position put
+        # rows of one width in two strata by their place in the frame
+        # (review 584, P7-11). Without ties the cuts are MAPIE's.
+        cuts: list[int] = []
+        pos = 0
+        for b_idx in range(ssc_bins - 1):
+            pos += q_sz + (1 if b_idx < r_sz else 0)
+            cut = pos
+            while 0 < cut < n and widths[order[cut]] == widths[order[cut - 1]]:
+                cut += 1
+            if cut < n and (not cuts or cut > cuts[-1]):
+                cuts.append(cut)
         bin_covs: list[float] = []
         valid = True
-        pos = 0
-        for b_idx in range(ssc_bins):
-            sz = q_sz + (1 if b_idx < r_sz else 0)
-            if sz == 0:
+        start = 0
+        for end in [*cuts, n]:
+            b_slice = order[start:end]
+            start = end
+            if not b_slice:
                 valid = False
                 break
-            b_slice = order[pos : pos + sz]
-            pos += sz
             bw = sum(pos_w[i] for i in b_slice)
             if bw <= 0.0:
                 valid = False

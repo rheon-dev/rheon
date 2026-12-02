@@ -162,7 +162,7 @@ impl Buffers {
     /// rows that do not (`Stream::apply_label_delay` returns the plans as
     /// they are for a spec with none).
     pub(super) fn dense(spec: &Spec) -> bool {
-        spec.embargo.is_none() && spec.label_clock.is_none() && !spec.targets.any_formula()
+        spec.learns_late().is_none()
     }
 
     /// `f64` values one row writes across every buffer, for `n_models`

@@ -105,8 +105,25 @@ impl ClockDtype {
         match (self, now) {
             (Self::Int(a), Self::Int(b)) => a != b,
             (Self::Int(_), Self::Numeric) | (Self::Numeric, Self::Int(_)) => true,
+            // A temporal clock steps in seconds of nanoseconds and a number
+            // clock in its own units: a bank that kept one is refused the
+            // other, whichever surface built the chunk (review 584, P5-3).
+            (a, b)
+                if a.is_temporal() != b.is_temporal()
+                    && !matches!((a, b), (Self::Rows, _) | (_, Self::Rows)) =>
+            {
+                true
+            }
             _ => false,
         }
+    }
+
+    /// A `Date`, `Datetime` or `Duration` clock.
+    fn is_temporal(&self) -> bool {
+        matches!(
+            self,
+            Self::Date | Self::Datetime { .. } | Self::Duration { .. }
+        )
     }
 
     /// The column's type as polars names it: what [`Self::array`] makes.

@@ -30,7 +30,7 @@ pub(crate) use kalman::kalman_obs;
 pub use metrics::*;
 mod names;
 mod readiness;
-pub(crate) use readiness::slope_constraint;
+pub(crate) use readiness::{ewridge_bounds, ewridge_equalities, slope_constraint};
 mod smooth;
 
 pub use names::*;
@@ -219,8 +219,8 @@ pub enum ModelKind {
         /// Threads of the bank's pool the Gram's `k²` work may run on
         /// (docs/PLAN.md tasks 225 and 253): a block's merge under
         /// `gram_block_rows`, the per-row update otherwise. A count is
-        /// capped at the pool's size, `"auto"` is the whole pool, and absent
-        /// is one. The same bits at every count. Skipped when absent, so
+        /// capped at the pool's size, and `"auto"`, the default (absent), is
+        /// the pool's share for the chunk. The same bits at every count. Skipped when absent, so
         /// only a spec that sets it writes it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gram_threads: Option<GramThreads>,
@@ -514,7 +514,8 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
         /// The MiB the refit buffers of all this spec's groups may reserve
-        /// (`Bank`, docs/PLAN.md task 277): absent is 256, `inf` no bound.
+        /// (`Bank`, docs/PLAN.md task 277): absent is [`REFIT_BUDGET_MIB`],
+        /// `inf` no bound.
         /// Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refit_budget: Option<Num>,
@@ -644,7 +645,7 @@ pub enum ModelKind {
         lags: Option<Vec<usize>>,
         /// Threads of the bank's pool the per-row update of the `k × k`
         /// co-moments may run on (docs/PLAN.md tasks 225 and 253), as
-        /// `EwRidge`'s: the same bits at every count, absent is one,
+        /// `EwRidge`'s: the same bits at every count, absent is `"auto"`,
         /// skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gram_threads: Option<GramThreads>,
@@ -2704,10 +2705,9 @@ pub struct Spec {
     /// read 1.0 for every such fit before this), `r2` is the Brier skill
     /// score against the running base rate, and `ic` is the point-biserial
     /// correlation between the probability and the label -- both under
-    /// their usual names, since the formula does not change. There is no
-    /// log loss here; `rheon.eval.metrics(..., binary=True)` adds
-    /// it over the collected frame (a streaming version would put a `ln`
-    /// result into the state, which `docs/PLAN.md` §11a's B4 rule forbids).
+    /// their usual names, since the formula does not change. The streaming
+    /// `log_loss` is `emit_metrics`' (`spec/metrics.rs`), on binary fits
+    /// alone.
     ///
     /// The sign test is about zero for every target, so a target that sits
     /// about 1, such as a plain ratio of two prices, reads 1.0 whatever the
@@ -2736,8 +2736,10 @@ pub struct Spec {
     /// conformal p-value on `|resid| / sigma`. Skipped when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub emit_conformal_p: bool,
-    /// Row window size for `emit_conformal_p` (default 1000 when neither row
-    /// nor clock window is given). Skipped when absent.
+    /// Row window size for `emit_conformal_p` when neither this nor
+    /// `conformal_p_window_size` is given:
+    /// [`Spec::conformal_p_window_rows_or_default`], `ceil(10 · half_life)`
+    /// on a row clock under a finite decay, else 1000. Skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conformal_p_window_rows: Option<usize>,
     /// Clock-span window size for `emit_conformal_p` (mutually exclusive with
@@ -3117,6 +3119,24 @@ impl Spec {
     /// (docs/ENHANCEMENTS.md E54)?
     pub fn closes_on_session(&self) -> bool {
         self.group_close.as_deref() == Some("session")
+    }
+
+    /// The setting under which this spec learns a row later than it
+    /// predicts it, named as the reader wrote it: `embargo`, `label_clock`
+    /// or a formula target, which all hold rows the same way (each is
+    /// learned when its target is known), or `None` where every row is
+    /// learned right after it is predicted. One predicate, so a rule that
+    /// is about rows learned late holds for whichever key asks for it.
+    pub fn learns_late(&self) -> Option<&'static str> {
+        if self.embargo.is_some() {
+            Some("embargo")
+        } else if self.label_clock.is_some() {
+            Some("label_clock")
+        } else if self.targets.any_formula() {
+            Some("a formula target")
+        } else {
+            None
+        }
     }
 
     /// Whether a call of this spec's can leave the calling thread for reasons
@@ -4137,15 +4157,6 @@ impl Spec {
                     columns_counted(self.features.len())
                 ));
             }
-        } else if let ModelKind::DistFit { .. } = &self.model {
-            if !self.features.is_empty() {
-                no.refuse(format!(
-                    "spec {name:?}: dist_fit takes no features, but features lists {}: it fits \
-                     a distribution to each target on its own. Put the columns to fit in \
-                     targets, and leave out features.",
-                    columns_counted(self.features.len())
-                ));
-            }
         } else if self.features.is_empty() && !(columns_missing && self.model.is_unsupervised()) {
             columns_missing = true;
             no.refuse(format!(
@@ -4409,19 +4420,9 @@ impl Spec {
                 // Where the decay itself is refused, its own refusal speaks.
                 // Name only what the reader set, and offer decay only to a
                 // model that takes it.
-                // As `decays()` reads it: corrchange decays under scalar=True.
-                let decays_by_kind = match &self.model {
-                    ModelKind::SeqTest { .. }
-                    | ModelKind::Rcov { .. }
-                    | ModelKind::Bocpd { .. }
-                    | ModelKind::Audit { .. }
-                    | ModelKind::Garch { .. }
-                    | ModelKind::HalfSpaceTrees(_)
-                    | ModelKind::RandomCutForest(_)
-                    | ModelKind::Sarima { .. } => false,
-                    ModelKind::CorrChange { scalar, .. } => scalar.unwrap_or(false),
-                    _ => true,
-                };
+                // As `decays()` reads it, from the one list of the kinds that take no
+                // decay.
+                let decays_by_kind = !self.decays_nothing();
                 no.refuse(match (decays_by_kind, self.lam.is_some()) {
                     (true, true) => format!(
                         "spec {name:?}: min_settled_frac waits for the model to come toward its \
@@ -4469,7 +4470,7 @@ impl Spec {
         if self.emit_se_coef && !self.has_se_coef() {
             let why = match self.model {
                 ModelKind::EwRidge { .. } => {
-                    "a bounded or fixed-sum ewridge fit's active constraints change with the \
+                    "a bounded ewridge fit's active constraints change with the \
                      data, so a least-squares covariance does not hold for it"
                 }
                 ModelKind::Lasso { .. } => {

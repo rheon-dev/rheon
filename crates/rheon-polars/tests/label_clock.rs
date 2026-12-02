@@ -439,14 +439,18 @@ fn varied_spec(rest: &str) -> Spec {
 }
 
 /// The doubled stream of `df`: a copy of each row at `t` with weight 0, to
-/// be scored, and a copy at its label time `avail` with its own weight, to
-/// be learned, for a row with a label time, a weight of 0 among them (a
-/// step of the clock that teaches nothing); in order of time, and at one
-/// time in order of arrival, a row's learned copy after its own scored
-/// one: a row is scored before its label can be learned, and a label at a
-/// row's clock is learned before that row if it arrived earlier. Returns
-/// the frame and, for each scored copy, its place and its row.
-fn doubled(df: &DataFrame) -> (DataFrame, Vec<(usize, usize)>) {
+/// be scored, and a copy at its label time `avail`, to be learned, for a
+/// row with a label time, a weight of 0 among them (a row that teaches
+/// nothing); in order of time, and at one time in order of arrival, a row's
+/// learned copy after its own scored one: a row is scored before its label
+/// can be learned, and a label at a row's clock is learned before that row
+/// if it arrived earlier. A learned copy is dated by its row's arrival
+/// (review 584, P4a-11): its clock is the newest arrival learned so far, so
+/// a row newer than every row learned steps the clock to its own arrival,
+/// and an older one steps it by nothing and weighs `w·λ^age`, `age` how
+/// much older it is, at the half-life `half_life`. Returns the frame and,
+/// for each scored copy, its place and its row.
+fn doubled(df: &DataFrame, half_life: f64) -> (DataFrame, Vec<(usize, usize)>) {
     let t: Vec<i64> = df
         .column("t")
         .unwrap()
@@ -472,11 +476,33 @@ fn doubled(df: &DataFrame) -> (DataFrame, Vec<(usize, usize)>) {
     events.sort();
     let idx: Vec<IdxSize> = events.iter().map(|e| e.1 as IdxSize).collect();
     let mut out = df.take(&IdxCa::from_vec("i".into(), idx)).unwrap();
-    let times: Vec<i64> = events.iter().map(|e| e.0).collect();
-    let weights: Vec<f64> = events
-        .iter()
-        .map(|&(_, i, role)| if role == 1 { 0.0 } else { w[i] })
-        .collect();
+    let decay = rheon_polars::rheon_core::Decay::Halflife(half_life);
+    let mut newest: Option<i64> = None;
+    let (mut times, mut weights) = (Vec::new(), Vec::new());
+    for &(at, i, role) in &events {
+        if role == 1 {
+            times.push(at);
+            weights.push(0.0);
+            continue;
+        }
+        // A row of weight 0 is never held, so it moves no date.
+        if w[i] == 0.0 {
+            times.push(newest.unwrap_or(t[i]));
+            weights.push(0.0);
+            continue;
+        }
+        match newest {
+            Some(n) if t[i] < n => {
+                times.push(n);
+                weights.push(w[i] * decay.factor((n - t[i]) as f64));
+            }
+            _ => {
+                newest = Some(t[i]);
+                times.push(t[i]);
+                weights.push(w[i]);
+            }
+        }
+    }
     out.with_column(Series::new("t".into(), times).into_column())
         .unwrap();
     out.with_column(Series::new("w".into(), weights).into_column())
@@ -530,7 +556,12 @@ fn the_served_predictions_are_the_doubled_streams_scored_copies() {
             &df,
             0,
         );
-        let (twice, scored) = doubled(&df);
+        let h: f64 = if half_life == "1.0" {
+            1.0
+        } else {
+            f64::INFINITY
+        };
+        let (twice, scored) = doubled(&df, h);
         let plain = varied_spec(&rest);
         let oracle = run(&plain, &twice, 0);
         let p = preds(&oracle);
@@ -1119,15 +1150,29 @@ fn the_interval_is_the_multiplier_fold_of_the_served_residuals() {
         let (mut m, mut cov, mut cov_w, mut w_mean, mut w_rows, mut nbar, mut given) =
             (f64::NAN, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
         let mut held: Vec<(i64, usize)> = Vec::new();
-        let mut last: Option<i64> = None;
+        let mut newest: Option<i64> = None;
         for i in 0..n {
             let mut due: Vec<(i64, usize)> =
                 held.iter().copied().filter(|h| h.0 <= ts[i]).collect();
             due.sort_unstable();
             held.retain(|h| h.0 > ts[i]);
             for (k, &(label, j)) in due.iter().enumerate() {
-                let d = last.map_or(0.0, |l| (label - l) as f64);
-                last = Some(label);
+                // Dated by its arrival (review 584, P4a-11): a row newer
+                // than the newest learned steps the clock to its arrival; an
+                // older one steps it by nothing and weighs `w·λ^age`.
+                let _ = label;
+                let (d, f) = match newest {
+                    Some(nw) if ts[j] < nw => (0.0, (-((nw - ts[j]) as f64 / half_life)).exp2()),
+                    Some(nw) => {
+                        newest = Some(ts[j]);
+                        ((ts[j] - nw) as f64, 1.0)
+                    }
+                    None => {
+                        newest = Some(ts[j]);
+                        (0.0, 1.0)
+                    }
+                };
+                let wj = w[j] * f;
                 let lam = (-(d / half_life)).exp2();
                 let res = y[j] - pred[j];
                 if !res.is_finite() {
@@ -1139,8 +1184,8 @@ fn the_interval_is_the_multiplier_fold_of_the_served_residuals() {
                 // (rule 5's thirtieth exception).
                 let prev = lam * w_rows;
                 w_rows = prev + 1.0;
-                if w[j] != w_mean {
-                    w_mean = (prev / w_rows) * w_mean + w[j] / w_rows;
+                if wj != w_mean {
+                    w_mean = (prev / w_rows) * w_mean + wj / w_rows;
                 }
                 let waiting = (held.len() + due.len() - k - 1) as f64;
                 if auto && (waiting > 0.0 || nbar != 0.0) {
@@ -1159,14 +1204,14 @@ fn the_interval_is_the_multiplier_fold_of_the_served_residuals() {
                     continue;
                 }
                 let miss = res.abs() > shown[j];
-                let cw = lam * cov_w + w[j];
-                cov = (lam * cov_w * cov + w[j] * f64::from(u8::from(!miss))) / cw;
+                let cw = lam * cov_w + wj;
+                cov = (lam * cov_w * cov + wj * f64::from(u8::from(!miss))) / cw;
                 cov_w = cw;
                 let mut eta = 0.05;
                 if nbar > 0.0 {
                     eta /= 1.0 + 0.05 * g * nbar / 0.5;
                 }
-                m = (m + eta * (w[j] / w_mean) * (f64::from(u8::from(miss)) - alpha)).max(0.0);
+                m = (m + eta * (wj / w_mean) * (f64::from(u8::from(miss)) - alpha)).max(0.0);
             }
             if m.is_finite() && sigma[i].is_finite() && sigma[i] > 0.0 {
                 shown[i] = m * sigma[i];
@@ -1195,4 +1240,47 @@ fn the_interval_is_the_multiplier_fold_of_the_served_residuals() {
     }
     // Under "auto" the start waited for a delay's worth of releases.
     assert!(starts[1] > starts[0] + 20, "{starts:?}");
+}
+
+/// Review 584, P4a-11 as X1-3 revised it: a delay every row shares is the
+/// fit's own age, so it does not shrink the weight the model reports and
+/// gates on. `ew_cov` at a half-life of 10 and a delay of 30 settles here
+/// at a weight above its default `min_weight` of 3, the same to the bit as
+/// under `embargo = 30`; dated by its label, its weight was `λ^30 = 1/8`
+/// of that, under the floor, and it reported nothing for good. And a row only scored is never scored over a step
+/// below 0 (P4a-2): the gaps past `gap_cap` here are capped on the clock
+/// of arrivals, not differenced across two clocks.
+#[test]
+fn a_shared_delay_does_not_shrink_the_weight_reported() {
+    let df = frame(300, 3, None, &|_| Some(30));
+    let spec = |delay: &str| {
+        spec_of(&format!(
+            r#"{{"name": "m", "model": {{"type": "ew_cov"}}, "targets": ["x0"],
+                "features": ["x0", "x1"], "half_life": 10.0, "clock": "t", "gap_cap": 10.0,
+                {delay}}}"#
+        ))
+    };
+    let by_label = run(&spec(r#""label_clock": "avail""#), &df, 0);
+    let by_embargo = run(&spec(r#""embargo": 30"#), &df, 0);
+    let weight = |out: &DataFrame| -> Vec<f64> {
+        out.column("m")
+            .unwrap()
+            .struct_()
+            .unwrap()
+            .field_by_name("weight_sum")
+            .unwrap()
+            .f64()
+            .unwrap()
+            .iter()
+            .map(|v| v.unwrap_or(f64::NAN))
+            .collect()
+    };
+    let (a, b) = (weight(&by_label), weight(&by_embargo));
+    assert_eq!(
+        a.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        b.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    );
+    let kept: Vec<f64> = a[200..].iter().copied().filter(|v| v.is_finite()).collect();
+    let late: f64 = kept.iter().sum::<f64>() / kept.len() as f64;
+    assert!(late > 3.0 && late / 8.0 < 3.0, "{late}");
 }

@@ -37,8 +37,11 @@ use serde::{Deserialize, Serialize};
 use crate::rows::FeatureCol;
 use crate::spec::{ClockScale, ModelKind, Spec};
 
-/// One column of an [`ArrowChunk`], in the form the bank reads it.
+/// One column of an [`ArrowChunk`], in the form the bank reads it. A
+/// caller builds one and does not match on it, so a form added later is no
+/// break (`non_exhaustive`).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum ArrowCol {
     /// A number: null is a NaN to every consumer, so the validity is applied
     /// when the values are read rather than carried alongside.
@@ -147,6 +150,7 @@ impl ArrowCol {
 /// was read, a float32 column was a whole-chunk copy of its own: 160 MB a
 /// chunk at 20,000 rows of 1,000 features.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum NumArray {
     F32(Float32Array),
     I8(Int8Array),
@@ -1513,9 +1517,6 @@ fn check_clocks(df: &DataFrame, specs: &[Spec]) -> PolarsResult<()> {
         };
         let dtype = col.dtype();
         check_label_clock(df, spec, clock, dtype)?;
-        let scale = spec
-            .clock_scale()
-            .map_err(|e| polars_err!(ComputeError: "{}", e))?;
         if matches!(dtype, DataType::Time) {
             polars_bail!(InvalidOperation:
                 "spec {:?}: clock column {:?} is a time of day, which starts again at \
@@ -1528,50 +1529,8 @@ fn check_clocks(df: &DataFrame, specs: &[Spec]) -> PolarsResult<()> {
             polars_bail!(InvalidOperation: "{}",
                 wide_integer_clock(&format!("spec {:?}", spec.name), clock, dtype));
         }
+        check_clock_scale(spec, clock, dtype)?;
         if dtype.is_temporal() {
-            // A slot is `spacing` clock units, and a temporal clock's unit is
-            // a second: left out, `spacing` would make a slot of one second
-            // whatever the rows' cadence, so hourly rows would buffer 3,599
-            // unobserved slots a row and daily ones restart every row. On a
-            // clock that counts rows a slot of one row is the meaning; on a
-            // clock with units there is no cadence the model can assume.
-            if matches!(spec.model, ModelKind::Sarima { spacing: None, .. }) {
-                polars_bail!(ComputeError:
-                    "spec {:?}: clock column {:?} is {}, a temporal clock, and sarima reads one \
-                     slot every spacing of the clock, but spacing is not set, so a slot would \
-                     be one second whatever the rows' cadence. Set spacing to the duration \
-                     between two slots, such as spacing=\"1h\" for hourly rows.",
-                    spec.name, clock, dtype_name(dtype)
-                );
-            }
-            if let ClockScale::Numbers(param @ ("lam" | "q")) = scale {
-                let (instead, what) = if param == "lam" {
-                    ("half_life", "lam is a decay per clock unit")
-                } else {
-                    ("coef_half_life", "q is the noise per clock unit")
-                };
-                polars_bail!(ComputeError:
-                    "spec {:?}: clock column {:?} is {}, a temporal clock, but {}, which has \
-                     no duration form. Leave out {} and \
-                     give {} as a duration, such as \"10m\" or pl.duration(minutes=10), or cast \
-                     the clock to a number of the units you mean, such as with \
-                     pl.col({:?}).dt.epoch(\"s\").cast(pl.Float64) (pl.col({:?}).dt.total_seconds() \
-                     for a Duration).",
-                    spec.name, clock, dtype_name(dtype), what, param, instead, clock, clock
-                );
-            }
-            if let ClockScale::Numbers(param) = scale {
-                polars_bail!(ComputeError:
-                    "spec {:?}: clock column {:?} is {}, a temporal clock, but {} is a plain \
-                     number. A number has no unit, so the unit the column is stored in, such as \
-                     microseconds since 1970, would silently become its unit. Give {} and the other clock \
-                     parameters as durations, such as \"10m\" or pl.duration(minutes=10), or \
-                     cast the clock to a number of the units you mean, such as with \
-                     pl.col({:?}).dt.epoch(\"s\").cast(pl.Float64) (pl.col({:?}).dt.total_seconds() \
-                     for a Duration).",
-                    spec.name, clock, dtype_name(dtype), param, param, clock, clock
-                );
-            }
             // A cap or a late-row threshold finer than the clock's own step
             // cannot act on the data: every step would be cut to the cap, so
             // the clock would count rows, and no step back could be as small
@@ -1662,15 +1621,72 @@ fn check_clocks(df: &DataFrame, specs: &[Spec]) -> PolarsResult<()> {
                     other.name, clock, role, dtype_name(dtype), clock, clock, clock, clock, role
                 );
             }
-        } else if let ClockScale::Durations(param) = scale {
+        }
+    }
+    Ok(())
+}
+
+/// A spec's clock parameters against its clock column's kind: plain
+/// numbers on a temporal clock, or durations on a number clock, would be
+/// read in a unit the spec never gave. The bank's rule, read for every chunk
+/// whatever built it ([`crate::Bank`]'s `clock_forms`): a raw Arrow chunk
+/// meets it as a frame's does (review 584, P5-3).
+pub(crate) fn check_clock_scale(spec: &Spec, clock: &str, dtype: &DataType) -> PolarsResult<()> {
+    let scale = spec
+        .clock_scale()
+        .map_err(|e| polars_err!(ComputeError: "{}", e))?;
+    if dtype.is_temporal() {
+        // A slot is `spacing` clock units, and a temporal clock's unit is
+        // a second: left out, `spacing` would make a slot of one second
+        // whatever the rows' cadence, so hourly rows would buffer 3,599
+        // unobserved slots a row and daily ones restart every row. On a
+        // clock that counts rows a slot of one row is the meaning; on a
+        // clock with units there is no cadence the model can assume.
+        if matches!(spec.model, ModelKind::Sarima { spacing: None, .. }) {
             polars_bail!(ComputeError:
-                "spec {:?}: {} is a duration, but clock column {:?} is {}, which has no unit \
-                 to measure it in. Use a temporal clock, a Datetime, Date or Duration column \
-                 such as pl.from_epoch({:?}, time_unit=\"s\"), or give {} as a number of the \
-                 clock's own units.",
-                spec.name, param, clock, dtype_name(dtype), clock, param
+                "spec {:?}: clock column {:?} is {}, a temporal clock, and sarima reads one \
+                 slot every spacing of the clock, but spacing is not set, so a slot would \
+                 be one second whatever the rows' cadence. Set spacing to the duration \
+                 between two slots, such as spacing=\"1h\" for hourly rows.",
+                spec.name, clock, dtype_name(dtype)
             );
         }
+        if let ClockScale::Numbers(param @ ("lam" | "q")) = scale {
+            let (instead, what) = if param == "lam" {
+                ("half_life", "lam is a decay per clock unit")
+            } else {
+                ("coef_half_life", "q is the noise per clock unit")
+            };
+            polars_bail!(ComputeError:
+                "spec {:?}: clock column {:?} is {}, a temporal clock, but {}, which has \
+                 no duration form. Leave out {} and \
+                 give {} as a duration, such as \"10m\" or pl.duration(minutes=10), or cast \
+                 the clock to a number of the units you mean, such as with \
+                 pl.col({:?}).dt.epoch(\"s\").cast(pl.Float64) (pl.col({:?}).dt.total_seconds() \
+                 for a Duration).",
+                spec.name, clock, dtype_name(dtype), what, param, instead, clock, clock
+            );
+        }
+        if let ClockScale::Numbers(param) = scale {
+            polars_bail!(ComputeError:
+                "spec {:?}: clock column {:?} is {}, a temporal clock, but {} is a plain \
+                 number. A number has no unit, so the unit the column is stored in, such as \
+                 microseconds since 1970, would silently become its unit. Give {} and the other clock \
+                 parameters as durations, such as \"10m\" or pl.duration(minutes=10), or \
+                 cast the clock to a number of the units you mean, such as with \
+                 pl.col({:?}).dt.epoch(\"s\").cast(pl.Float64) (pl.col({:?}).dt.total_seconds() \
+                 for a Duration).",
+                spec.name, clock, dtype_name(dtype), param, param, clock, clock
+            );
+        }
+    } else if let ClockScale::Durations(param) = scale {
+        polars_bail!(ComputeError:
+            "spec {:?}: {} is a duration, but clock column {:?} is {}, which has no unit \
+             to measure it in. Use a temporal clock, a Datetime, Date or Duration column \
+             such as pl.from_epoch({:?}, time_unit=\"s\"), or give {} as a number of the \
+             clock's own units.",
+            spec.name, param, clock, dtype_name(dtype), clock, param
+        );
     }
     Ok(())
 }
@@ -1691,7 +1707,18 @@ fn check_label_clock(
     let Ok(col) = df.column(label) else {
         return Ok(());
     };
-    let ldt = col.dtype();
+    check_label_dtype(spec, label, col.dtype(), clock, dtype)
+}
+
+/// [`check_label_clock`] on the two columns' types, which a raw Arrow
+/// chunk gives too ([`crate::Bank`]'s `clock_forms`; review 584, P5-3).
+pub(crate) fn check_label_dtype(
+    spec: &Spec,
+    label: &str,
+    ldt: &DataType,
+    clock: &str,
+    dtype: &DataType,
+) -> PolarsResult<()> {
     let fits = if dtype.is_temporal() {
         ldt.is_temporal() && !matches!(ldt, DataType::Time)
     } else {

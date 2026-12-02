@@ -395,7 +395,7 @@ impl Stamp {
     /// two temporal stamps' nanoseconds through [`seconds_of_ns`], two raw
     /// stamps' one subtraction (their removed times equal), two integer
     /// stamps' whole difference rounded once beside their fractions'.
-    pub(crate) fn since(self, older: Stamp) -> f64 {
+    pub fn since(self, older: Stamp) -> f64 {
         match (self, older) {
             (Stamp::Ns(a), Stamp::Ns(b)) => seconds_of_ns(a.saturating_sub(b)),
             (Stamp::Raw(a, ra), Stamp::Raw(b, rb)) => (a - b) - (ra - rb),

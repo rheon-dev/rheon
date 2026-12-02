@@ -58,7 +58,7 @@ impl DriftKind {
             Self::PageHinkley | Self::Cusum => &[],
             Self::Adwin => &[
                 "delta",
-                "clock",
+                "scan_every_rows",
                 "max_buckets",
                 "min_window_length",
                 "grace_period",
@@ -67,11 +67,11 @@ impl DriftKind {
                 "max_state_bytes",
                 "range",
             ],
-            Self::Ddm => &["error_above", "warm_start", "drift_threshold"],
+            Self::Ddm => &["error_above", "warm_start", "drift_sigmas"],
             Self::Eddm => &["error_above", "warm_start", "beta"],
             Self::Kswin => &[
                 "alpha",
-                "window_size",
+                "window_rows",
                 "stat_size",
                 "seed",
                 "restart",
@@ -82,17 +82,24 @@ impl DriftKind {
 }
 
 /// `drift_options`: every setting a detector other than `page_hinkley` and
-/// `cusum` takes, by river's names. A key the spec's `drift_kind` does not
-/// read is refused. Written only where given.
+/// `cusum` takes, by river's names but where one of river's is a word the
+/// spec uses for another thing: river's `clock` is `scan_every_rows` (the
+/// spec's `clock` is its clock column), KSWIN's `window_size` is
+/// `window_rows` (a `window_size` is a span of the clock, a count of rows
+/// `window_rows`), and DDM's `drift_threshold` is `drift_sigmas` (the
+/// spec's `drift_threshold` is Page-Hinkley's summed excess). River's three
+/// spellings are refused naming the new one. A key the spec's `drift_kind`
+/// does not read is refused. Written only where given.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DriftOptions {
     /// ADWIN's confidence, in `(0, 1)`. Default 0.002.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delta: Option<f64>,
-    /// ADWIN's rows between scans of its window, at least 1. Default 32.
+    /// ADWIN's rows between scans of its window, at least 1, river's `clock`.
+    /// Default 32.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub clock: Option<u64>,
+    pub scan_every_rows: Option<u64>,
     /// ADWIN's buckets a level, from 1 to 64. Default 5.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_buckets: Option<u64>,
@@ -124,9 +131,10 @@ pub struct DriftOptions {
     /// DDM's and EDDM's rows before a flag. Default 30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warm_start: Option<u64>,
-    /// DDM's standard deviations past the best rate that flag. Default 3.
+    /// DDM's standard deviations past the best rate that flag, river's
+    /// `drift_threshold`. Default 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drift_threshold: Option<f64>,
+    pub drift_sigmas: Option<f64>,
     /// EDDM's ratio to the largest `p' + 2s'` under which it flags, in
     /// `(0, 1]`. Default 0.9.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -134,15 +142,28 @@ pub struct DriftOptions {
     /// KSWIN's test level, in `(0, 1)`. Default 0.005.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<f64>,
-    /// KSWIN's ring of rows, at least twice `stat_size`. Default 100.
+    /// KSWIN's ring of rows, at least twice `stat_size`, river's
+    /// `window_size`. Default 100.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window_size: Option<u64>,
+    pub window_rows: Option<u64>,
     /// KSWIN's rows a sample, at least 1. Default 30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stat_size: Option<u64>,
     /// KSWIN's draw's seed. Default 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
+    /// River's `clock`, read only to be refused naming `scan_every_rows`;
+    /// never written.
+    #[serde(default, rename = "clock", skip_serializing)]
+    pub river_clock: Option<serde_json::Value>,
+    /// River's `window_size`, read only to be refused naming
+    /// `window_rows`; never written.
+    #[serde(default, rename = "window_size", skip_serializing)]
+    pub river_window_size: Option<serde_json::Value>,
+    /// River's `drift_threshold`, read only to be refused naming
+    /// `drift_sigmas`; never written.
+    #[serde(default, rename = "drift_threshold", skip_serializing)]
+    pub river_drift_threshold: Option<serde_json::Value>,
 }
 
 /// `drift_options`' `range`: a number, or the name `"window"`.
@@ -161,11 +182,27 @@ pub const DRIFT_MAX_STATE_BYTES: u64 = 256 * 1024;
 pub const DRIFT_STATE_BYTES_CEILING: u64 = 64 * 1024 * 1024;
 
 impl DriftOptions {
+    /// River's three spellings, read from a state file written before the
+    /// spec took its own names, moved to them: a saved state loads as it
+    /// was, where a new spec that spells them river's way is refused
+    /// ([`Spec::check_drift_kind`]).
+    pub(crate) fn migrate_river_names(&mut self) {
+        if let Some(v) = self.river_clock.take() {
+            self.scan_every_rows = self.scan_every_rows.or(v.as_u64());
+        }
+        if let Some(v) = self.river_window_size.take() {
+            self.window_rows = self.window_rows.or(v.as_u64());
+        }
+        if let Some(v) = self.river_drift_threshold.take() {
+            self.drift_sigmas = self.drift_sigmas.or(v.as_f64());
+        }
+    }
+
     /// The keys given, by name.
     fn given(&self) -> Vec<&'static str> {
         [
             ("delta", self.delta.is_some()),
-            ("clock", self.clock.is_some()),
+            ("scan_every_rows", self.scan_every_rows.is_some()),
             ("max_buckets", self.max_buckets.is_some()),
             ("min_window_length", self.min_window_length.is_some()),
             ("grace_period", self.grace_period.is_some()),
@@ -175,10 +212,10 @@ impl DriftOptions {
             ("max_state_bytes", self.max_state_bytes.is_some()),
             ("error_above", self.error_above.is_some()),
             ("warm_start", self.warm_start.is_some()),
-            ("drift_threshold", self.drift_threshold.is_some()),
+            ("drift_sigmas", self.drift_sigmas.is_some()),
             ("beta", self.beta.is_some()),
             ("alpha", self.alpha.is_some()),
-            ("window_size", self.window_size.is_some()),
+            ("window_rows", self.window_rows.is_some()),
             ("stat_size", self.stat_size.is_some()),
             ("seed", self.seed.is_some()),
         ]
@@ -192,7 +229,7 @@ impl DriftOptions {
         let d = AdwinCfg::default();
         AdwinCfg {
             delta: self.delta.unwrap_or(d.delta),
-            clock: self.clock.unwrap_or(d.clock),
+            clock: self.scan_every_rows.unwrap_or(d.clock),
             max_buckets: self
                 .max_buckets
                 .map_or(d.max_buckets, |m| usize::try_from(m).unwrap_or(usize::MAX)),
@@ -213,7 +250,7 @@ impl DriftOptions {
         KswinCfg {
             alpha: self.alpha.unwrap_or(d.alpha),
             window_size: self
-                .window_size
+                .window_rows
                 .map_or(d.window_size, |w| usize::try_from(w).unwrap_or(usize::MAX)),
             stat_size: self
                 .stat_size
@@ -257,7 +294,7 @@ impl Spec {
             DriftKind::Kswin => DriftDetector::Kswin(Kswin::new(o.kswin())),
             DriftKind::Ddm => DriftDetector::Ddm(ErrorRate {
                 error_above: o.error_above.unwrap_or(f64::INFINITY),
-                detector: Ddm::new(o.warm_start.unwrap_or(30), o.drift_threshold.unwrap_or(3.0)),
+                detector: Ddm::new(o.warm_start.unwrap_or(30), o.drift_sigmas.unwrap_or(3.0)),
             }),
             DriftKind::Eddm => DriftDetector::Eddm(ErrorRate {
                 error_above: o.error_above.unwrap_or(f64::INFINITY),
@@ -323,6 +360,22 @@ impl Spec {
             }
         }
         let o = self.drift_options_or_default();
+        for (river, ours, given) in [
+            ("clock", "scan_every_rows", o.river_clock.is_some()),
+            ("window_size", "window_rows", o.river_window_size.is_some()),
+            (
+                "drift_threshold",
+                "drift_sigmas",
+                o.river_drift_threshold.is_some(),
+            ),
+        ] {
+            if given {
+                no.refuse(format!(
+                    "spec {name:?}: drift_options' {river} is river's name, which the spec uses \
+                     for another thing; here it is {ours}. Give {ours} in its place."
+                ));
+            }
+        }
         let foreign: Vec<&str> = o
             .given()
             .into_iter()
@@ -377,8 +430,8 @@ impl Spec {
                 );
                 at_least(
                     no,
-                    "clock",
-                    o.clock,
+                    "scan_every_rows",
+                    o.scan_every_rows,
                     1,
                     "the rows between two scans, such as 32",
                 );
@@ -444,9 +497,9 @@ impl Spec {
                 );
                 if c.stat_size >= 1 && c.window_size / 2 < c.stat_size {
                     no.refuse(format!(
-                        "spec {name:?}: drift_options' window_size must be at least twice \
+                        "spec {name:?}: drift_options' window_rows must be at least twice \
                          stat_size ({}), but it is {}: each test draws stat_size rows from the \
-                         older window_size - stat_size. Raise window_size, or lower stat_size.",
+                         older window_rows - stat_size. Raise window_rows, or lower stat_size.",
                         u128::from(c.stat_size as u64) * 2,
                         c.window_size
                     ));
@@ -470,12 +523,12 @@ impl Spec {
                     )),
                     Some(_) => {}
                 }
-                if let Some(v) = o.drift_threshold.filter(|v| !(v.is_finite() && *v > 1.0)) {
+                if let Some(v) = o.drift_sigmas.filter(|v| !(v.is_finite() && *v > 1.0)) {
                     no.refuse(format!(
-                        "spec {name:?}: drift_options' drift_threshold must be finite and above \
+                        "spec {name:?}: drift_options' drift_sigmas must be finite and above \
                          1, but it is {}: at 1 or under, the row that sets the best error rate \
                          is already past it, so a stream that never changes flags once a \
-                         warm_start. Set drift_threshold to the standard deviations past the \
+                         warm_start. Set drift_sigmas to the standard deviations past the \
                          best error rate that flag a drift, such as 3.",
                         num_label(v)
                     ));
@@ -518,7 +571,7 @@ impl Spec {
         if bytes > cap {
             let (what, lower) = match self.drift_kind_or_default() {
                 Some(DriftKind::Adwin) => ("ADWIN's window at its max_width", "max_width"),
-                _ => ("KSWIN's ring of window_size rows", "window_size"),
+                _ => ("KSWIN's ring of window_rows rows", "window_rows"),
             };
             no.refuse(format!(
                 "spec {name:?}: the drift detectors would hold up to {bytes} bytes in each \

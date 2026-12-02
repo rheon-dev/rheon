@@ -355,15 +355,15 @@ class TestClassificationMetrics:
         np.testing.assert_allclose(t_row["roc_auc"], 0.5, atol=1e-15)
         np.testing.assert_allclose(t_row["pr_auc"], 0.25, atol=1e-15)
 
-        # Out-of-[0, 1] probabilities still work (clipped for bins, raw for Brier).
+        # Scores outside [0, 1] are no probabilities: the ranking scores
+        # stand and the calibration scores are null (review 584, P7-12).
         oob = pl.DataFrame({"p": [-0.2, 1.3], "y": [0.0, 1.0]})
         oob_cm = rp.eval.classification_metrics(oob, pred="p", target="y", min_samples=1).row(
             0, named=True
         )
         assert oob_cm["roc_auc"] == 1.0
         assert oob_cm["pr_auc"] == 1.0
-        np.testing.assert_allclose(oob_cm["brier"], 0.5 * (0.04 + 0.09), atol=1e-15)
-        np.testing.assert_allclose(oob_cm["ece"], 0.0, atol=1e-15)
+        assert oob_cm["brier"] is None and oob_cm["ece"] is None and oob_cm["mce"] is None
 
     def test_validation_and_refusals(self) -> None:
         df = _make_discrete_frame(5, n=50)
@@ -559,3 +559,21 @@ def test_fifty_seeds_continuous_10k_stream_vs_sklearn() -> None:
     assert w_imb_ap < 1e-2, w_imb_ap
     assert w_ece < 1e-12, w_ece
     assert w_brier < 1e-12, w_brier
+
+
+def test_a_score_outside_the_unit_interval_nulls_the_calibration_scores():
+    """Review 584, P7-12: ``brier`` read the score as given and ``ece`` and
+    ``mce`` read it clipped to [0, 1]; a key with a score outside [0, 1]
+    now reads all three null, its ranking scores kept."""
+    rng = np.random.default_rng(12)
+    n = 400
+    y = (rng.random(n) < 0.5).astype(float)
+    margin = 2.0 * y - 1.0 + rng.normal(size=n)
+    prob = 1.0 / (1.0 + np.exp(-margin))
+    df = pl.DataFrame({"y": y, "m": margin, "p": prob})
+    got_m = rp.eval.classification_metrics(df, pred="m", target="y")
+    got_p = rp.eval.classification_metrics(df, pred="p", target="y")
+    for c in ("ece", "mce", "brier"):
+        assert got_m[c][0] is None, got_m
+        assert got_p[c][0] is not None, got_p
+    assert got_m["roc_auc"][0] == pytest.approx(got_p["roc_auc"][0], abs=1e-12)

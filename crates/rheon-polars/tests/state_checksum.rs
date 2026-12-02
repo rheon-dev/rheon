@@ -431,3 +431,33 @@ fn a_bank_written_before_the_envelope_with_its_cores_goes_on_to_the_bit() {
         );
     }
 }
+
+/// Review 584, P5-17: an enveloped bank file whose version is a schema
+/// from before the envelope (61 to 71) was never written: it is damaged,
+/// on the far side of the threshold from the legacy head at 72.
+#[test]
+fn an_enveloped_file_at_a_schema_before_the_envelope_is_damaged() {
+    let bytes = bank_bytes();
+    for schema in [61u64, 71] {
+        let mut v = rmpv::decode::read_value(&mut &unsealed(&bytes, "version", None)[..]).unwrap();
+        let rmpv::Value::Map(m) = &mut v else {
+            panic!("a map")
+        };
+        for (k, val) in m.iter_mut() {
+            if k.as_str() == Some("version") {
+                *val = schema.into();
+            }
+        }
+        let mut out = Vec::new();
+        rmpv::encode::write_value(&mut out, &v).unwrap();
+        let err = Bank::load_bytes(&rheon_polars::reseal(&out), Some(&specs()))
+            .err()
+            .expect("refused");
+        assert!(
+            err.contains(&format!(
+                "it is damaged (its version {schema} is not one the envelope was written at)"
+            )),
+            "{schema}: {err}"
+        );
+    }
+}

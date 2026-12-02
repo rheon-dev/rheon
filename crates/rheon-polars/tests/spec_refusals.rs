@@ -1792,3 +1792,235 @@ fn an_expectile_window_is_feature_healths_memory_and_garch_is_told_it_does_not_d
     assert!(!e.contains("Set half_life to a finite value"), "{e}");
     assert!(e.contains("min_settled_frac"), "{e}");
 }
+
+/// Review 584, P3-1 and P4a-3: a model whose prediction reads its newest
+/// learned values (`ar`, `vector_ar`, `sarima`, `garch`, `dcc`) refuses a row
+/// learned late whichever key asks for it: `embargo`, `label_clock` or a
+/// formula target. `label_clock` and the formula target were accepted on the
+/// three lag models, and all three on `garch` and `dcc`, which then wrote
+/// the one-step variance after the newest matured return on a row the
+/// delay's span later. Each is accepted with no delay.
+#[test]
+fn a_model_reading_its_newest_learned_values_refuses_every_delay() {
+    let tree = r#"["-", ["rewm_mean", ["col", "y"], {"half_life": 5.0, "window_size": 10.0}], ["col", "y"]]"#;
+    let kinds: [(&str, &str, &str, &str); 5] = [
+        (
+            "ar",
+            r#"{"type": "ar", "lags": 2}"#,
+            r#"["x0", "x1"]"#,
+            r#""half_life": 10.0,"#,
+        ),
+        (
+            "vector_ar",
+            r#"{"type": "vector_ar", "lags": 1}"#,
+            r#"["x0", "x1"]"#,
+            r#""half_life": 10.0,"#,
+        ),
+        (
+            "sarima",
+            r#"{"type": "sarima", "order": [1, 0, 0]}"#,
+            "[]",
+            "",
+        ),
+        ("garch", r#"{"type": "garch", "warm_rows": 50}"#, "[]", ""),
+        (
+            "dcc",
+            r#"{"type": "dcc", "margins": "none", "alpha": 0.05, "beta": 0.9, "warm_rows": 50}"#,
+            "[]",
+            r#""half_life": 50.0,"#,
+        ),
+    ];
+    for (kind, model, features, decay) in kinds {
+        let targets = if kind == "dcc" || kind == "vector_ar" {
+            r#"["y", "z"]"#
+        } else {
+            r#"["y"]"#
+        };
+        let base = |targets: &str, extra: &str| {
+            format!(
+                r#"{{"name": "m", "model": {model}, "targets": {targets}, "features": {features},
+                    {decay} "clock": "t", "gap_cap": 10.0 {extra}}}"#
+            )
+        };
+        accepted(&base(targets, ""));
+        for (by, extra) in [
+            ("embargo", r#", "embargo": 3.0"#),
+            ("label_clock", r#", "label_clock": "avail""#),
+        ] {
+            refused(
+                &base(targets, extra),
+                &[&format!(
+                    "{by} does not apply to {kind}, whose prediction reads"
+                )],
+            );
+        }
+        let formula = if kind == "dcc" || kind == "vector_ar" {
+            format!(r#"[{{"name": "fwd", "formula": {tree}}}, "z"]"#)
+        } else {
+            format!(r#"[{{"name": "fwd", "formula": {tree}}}]"#)
+        };
+        refused(
+            &base(&formula, ""),
+            &[&format!(
+                "a formula target does not apply to {kind}, whose prediction reads"
+            )],
+        );
+    }
+}
+
+/// Review 584, P3-2: ARCH LM, White and Spiegelhalter read residuals as
+/// independent, which a look-ahead target's are not under a horizon of more
+/// than one row; each is refused there and taken at a horizon of 1, and
+/// `horizon_rows` is taken beside any of them alone.
+#[test]
+fn arch_lm_white_and_spiegelhalter_are_refused_under_a_horizon() {
+    for (model, key) in [
+        (r#"{"type": "ewridge"}"#, "emit_arch_lm"),
+        (r#"{"type": "ewridge"}"#, "emit_white"),
+        (r#"{"type": "ftrl"}"#, "emit_spiegelhalter"),
+    ] {
+        refused(
+            &sup(model, &format!(r#", "embargo": 5.0, "{key}": true"#)),
+            &[&format!(
+                "{key} reads its residuals as independent, but under a horizon of 5 rows"
+            )],
+        );
+        refused(
+            &sup(model, &format!(r#", "horizon_rows": 2, "{key}": true"#)),
+            &[&format!("{key} reads its residuals as independent")],
+        );
+        accepted(&sup(model, &format!(r#", "embargo": 1.0, "{key}": true"#)));
+        accepted(&sup(
+            model,
+            &format!(r#", "horizon_rows": 1, "{key}": true"#),
+        ));
+    }
+}
+
+/// Review 584, P3-3: a test whose null is a constant variance or a normal
+/// shape is refused wherever the residual's variance follows the mean,
+/// which is the loss's property and not the builder's: `glm`, a
+/// non-Gaussian `kalman`, `ftrl`'s logistic default, and `sgd`'s logistic
+/// and Poisson losses; each is taken on a squared loss.
+#[test]
+fn a_constant_variance_test_is_refused_where_the_variance_follows_the_mean() {
+    let fits = [
+        (r#"{"type": "glm"}"#, "a glm's"),
+        (
+            r#"{"type": "kalman", "family": "poisson", "q": [0.01, 0.01, 0.01]}"#,
+            "a non-Gaussian kalman's",
+        ),
+        (r#"{"type": "ftrl"}"#, "a logistic fit's"),
+        (
+            r#"{"type": "sgd", "loss": "logistic", "learning_rate": 0.01}"#,
+            "a logistic fit's",
+        ),
+        (
+            r#"{"type": "sgd", "loss": "poisson", "learning_rate": 0.01}"#,
+            "a Poisson fit's",
+        ),
+    ];
+    for key in [
+        "emit_specification",
+        "emit_tails",
+        "emit_white",
+        "emit_arch_lm",
+    ] {
+        for (model, label) in fits {
+            refused(
+                &sup(model, &format!(r#", "{key}": true"#)),
+                &[&format!(
+                    "{key} tests residuals of constant variance and a normal shape, but {label} residuals"
+                )],
+            );
+        }
+        accepted(&sup(
+            r#"{"type": "ewridge"}"#,
+            &format!(r#", "{key}": true"#),
+        ));
+        accepted(&sup(
+            r#"{"type": "ftrl", "loss": "squared"}"#,
+            &format!(r#", "{key}": true"#),
+        ));
+    }
+}
+
+/// Review 584, P3-7 and P3-8: `isotonic`'s window is the diagnostics'
+/// memory, so a windowed fit takes the feature health it was refused with
+/// a reason that said it had no window; `emit_breaks` on a kind whose
+/// absent half-life is `inf` is refused unless it has a window or
+/// `breaks_half_life`; `min_settled_frac` on `tdigest` names the kind's
+/// nature, not a `half_life` that `tdigest` refuses; and `marginal`'s
+/// `bin_refit_rows` has the refit's ceiling.
+#[test]
+fn isotonic_windows_min_settled_frac_and_bin_refit_rows_follow_one_rule() {
+    let iso = |extra: &str| {
+        format!(
+            r#"{{"name": "m", "model": {{"type": "isotonic"{extra}}}, "targets": ["y"],
+                "features": ["x0"], "emit_feature_health": true}}"#
+        )
+    };
+    accepted(&iso(r#", "window_size": 100.0"#));
+    accepted(&iso(r#", "window_rows": 100"#));
+    refused(&iso(""), &["forgets nothing"]);
+    let breaks = |extra: &str| {
+        format!(
+            r#"{{"name": "m", "model": {{"type": "isotonic"{extra}}}, "targets": ["y"],
+                "features": ["x0"], "emit_breaks": true}}"#
+        )
+    };
+    refused(
+        &breaks(""),
+        &["isotonic decays nothing here and keeps no window"],
+    );
+    accepted(&breaks(r#", "window_rows": 100"#));
+    refused(
+        r#"{"name": "m", "model": {"type": "tdigest", "quantiles": [0.25]}, "targets": ["a"],
+            "features": [], "min_settled_frac": 0.5}"#,
+        &["tdigest does not decay"],
+    );
+    let marginal = |rows: u64| {
+        format!(
+            r#"{{"name": "m", "model": {{"type": "marginal", "bins": 4, "bin_stat": "huber",
+                "bin_refit_rows": {rows}}}, "targets": ["y"], "features": ["x0"],
+                "half_life": 10.0}}"#
+        )
+    };
+    accepted(&marginal(1 << 20));
+    refused(
+        &marginal((1 << 20) + 1),
+        &["bin_refit_rows must be at most 1048576, but it is 1048577"],
+    );
+}
+
+/// Review 584, P3-11: the sandwich's byte cap is the reader's
+/// `max_state_bytes` where given, and is not turned on by writing out
+/// `robust_se_types`' documented default: 96 features take `["hc0"]` as
+/// they take no `robust_se_types`, and a notice says the bytes; the cap,
+/// given, refuses them.
+#[test]
+fn spelling_out_the_default_robust_se_type_turns_no_cap_on() {
+    let features: Vec<String> = (0..96).map(|i| format!("\"x{i}\"")).collect();
+    let spec = |extra: &str| {
+        format!(
+            r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y"],
+                "features": [{}], "half_life": 50.0, "emit_robust_se": true{extra}}}"#,
+            features.join(", ")
+        )
+    };
+    accepted(&spec(""));
+    accepted(&spec(r#", "robust_se_types": ["hc0"]"#));
+    let s: rheon_polars::Spec =
+        serde_json::from_str(&spec(r#", "robust_se_types": ["hc0"]"#)).unwrap();
+    assert!(
+        s.robust_se_cap_notices()
+            .iter()
+            .any(|n| n.contains("no max_state_bytes caps it")),
+        "{:?}",
+        s.robust_se_cap_notices()
+    );
+    refused(
+        &spec(r#", "robust_se_types": ["hc0"], "max_state_bytes": 262144"#),
+        &["emit_robust_se holds 263840 bytes in each group, past max_state_bytes of 262144"],
+    );
+}

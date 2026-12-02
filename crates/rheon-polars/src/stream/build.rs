@@ -22,10 +22,10 @@ pub fn draw_slot(spec: &Spec) -> u64 {
     rheon_core::FixedState::default().hash_one(spec.name.as_str())
 }
 
-/// Deterministic 64-bit Philox group coordinate for `(spec, key)`: `0` when
-/// `spec.group.is_none()` or when the spec's model does not consume a Philox
-/// stream (`bandit`, `random_cut_forest`, `half_space_trees`), otherwise
-/// `FixedState::default().hash_one(key)`.
+/// Deterministic 64-bit Philox group coordinate for `(spec, key)`:
+/// `FixedState::default().hash_one(key)` for a grouped spec whose model
+/// draws from a Philox stream (`bandit`, `random_cut_forest` and
+/// `half_space_trees`, the three that do), and `0` for any other spec.
 pub fn draw_group_hash(spec: &Spec, key: &crate::bank::GroupKey) -> u64 {
     if spec.group.is_none()
         || !matches!(
@@ -224,7 +224,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             } else {
                 None
             };
-            let con = constraint(spec.k(), coef_min, coef_max, *coef_sum);
+            let con = crate::spec::ewridge_bounds(spec.k(), coef_min, coef_max, *coef_sum);
             let has_bounds = con.is_some();
             let cfg = EwRidgeCfg {
                 n_features: spec.k(),
@@ -270,7 +270,13 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 window: window.as_ref().map(Span::value),
                 window_every: snapshot_every.as_ref().map(Span::value),
                 max_rows_between_snapshots: max_rows_between_snapshots.map(|r| r as usize),
-                constraints: constraints.clone(),
+                constraints: crate::spec::ewridge_equalities(
+                    spec.k(),
+                    constraints,
+                    coef_min,
+                    coef_max,
+                    *coef_sum,
+                ),
                 evidence: evidence_cfg,
                 constraint: con,
                 prior_weight: *prior_weight,

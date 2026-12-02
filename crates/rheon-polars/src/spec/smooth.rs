@@ -52,8 +52,7 @@ impl Spec {
     /// (`embargo`, `label_clock`, or a formula target), where one arriving row
     /// can release zero, one, or many held rows.
     pub fn smoothed_is_list(&self) -> bool {
-        self.smooth_lag().is_some()
-            && (self.embargo.is_some() || self.label_clock.is_some() || self.targets.any_formula())
+        self.smooth_lag().is_some() && self.learns_late().is_some()
     }
 
     /// Number of `hmm` smoothed state list slots per model instance (`k` for

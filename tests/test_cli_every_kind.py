@@ -162,7 +162,9 @@ OUTPUTS: dict[str, Any] = dict(
     white_interaction_terms=True,
     specification_half_life=40.0,
     ljung_box_lags=3,
-    horizon_rows=2,
+    # 1, where the target does not look ahead: ARCH LM and White read their
+    # residuals as independent and are refused above it (review 584, P3-2).
+    horizon_rows=1,
     emit_tails=True,
     tails_half_life=40.0,
     emit_feature_health=True,
@@ -221,7 +223,9 @@ def full2(**kw: Any) -> dict[str, Any]:
     }
 
 
-#: The checks of a constant, normal residual, which a glm refuses, and the
+#: The checks of a constant, normal residual, which a fit whose variance
+#: follows its mean refuses (a glm, a non-Gaussian kalman, a logistic or a
+#: Poisson fit; review 584, P3-3), and the
 #: mean's checks, which an expectile off the mean refuses, with their knobs.
 NOT_GLM = (
     "emit_specification",
@@ -230,6 +234,9 @@ NOT_GLM = (
     "ljung_box_lags",
     "emit_tails",
     "tails_half_life",
+    "emit_arch_lm",
+    "arch_lm_lags",
+    "specification_half_life",
 )
 NOT_OFF_MEAN = ("emit_calibration", "calibration_half_life", "emit_breaks", "breaks_half_life")
 
@@ -590,17 +597,24 @@ CASES: list[Case] = [
         "sgd_logistic",
         "sgd",
         {
-            **full(
-                loss="logistic",
-                learning_rate=0.05,
-                strict_binary=True,
-                emit_spiegelhalter=True,
+            **without(
+                full(
+                    loss="logistic",
+                    learning_rate=0.05,
+                    strict_binary=True,
+                    emit_spiegelhalter=True,
+                ),
+                NOT_GLM,
             ),
             "targets": ["hit"],
         },
     ),
     Case("sgd_span", "sgd", full(loss="huber", huber_refit_span=40.0, max_state_bytes=200_000)),
-    Case("sgd_poisson", "sgd", {**full(loss="poisson", learning_rate=0.01), "targets": ["hit"]}),
+    Case(
+        "sgd_poisson",
+        "sgd",
+        {**without(full(loss="poisson", learning_rate=0.01), NOT_GLM), "targets": ["hit"]},
+    ),
     Case(
         "sgd_variants",
         "sgd",
@@ -716,14 +730,17 @@ CASES: list[Case] = [
         "ftrl",
         "ftrl",
         {
-            **full(
-                **CLOSE,
-                alpha=0.2,
-                beta=2.0,
-                l1=0.01,
-                l2=0.1,
-                strict_binary=True,
-                emit_spiegelhalter=True,
+            **without(
+                full(
+                    **CLOSE,
+                    alpha=0.2,
+                    beta=2.0,
+                    l1=0.01,
+                    l2=0.1,
+                    strict_binary=True,
+                    emit_spiegelhalter=True,
+                ),
+                NOT_GLM,
             ),
             "targets": ["hit"],
         },
@@ -1367,7 +1384,8 @@ CASES: list[Case] = [
         "dcc_figarch",
         "dcc",
         {
-            **STREAM2,
+            # Without the embargo, which `dcc` refuses (review 584, P4a-3).
+            **{k: v for k, v in STREAM2.items() if k != "embargo"},
             "targets": ["y", "x0"],
             "vol": "figarch",
             "truncation": 50,
@@ -1447,7 +1465,8 @@ CASES: list[Case] = [
         "garch_targeted",
         "garch",
         {
-            **{k: v for k, v in STREAM2.items() if k != "lam"},
+            # Without the embargo, which `garch` refuses (review 584, P4a-3).
+            **{k: v for k, v in STREAM2.items() if k not in ("lam", "embargo")},
             "targets": ["y"],
             "variance_targeting": True,
             "warm_rows": 60,

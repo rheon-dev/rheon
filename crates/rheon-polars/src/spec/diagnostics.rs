@@ -213,6 +213,26 @@ impl Spec {
         self.emit_cooks_distance || self.emit_dfbetas
     }
 
+    /// Whose residuals `y − μ` have a variance that is a function of the
+    /// mean, so a test whose null is a constant variance or a normal shape
+    /// rejects on a stream the model fits exactly, as the label the refusal
+    /// names it by: the loss decides it, not the builder's name. `glm`, a
+    /// non-Gaussian `kalman`, a logistic fit (`ftrl`'s default,
+    /// `sgd(loss="logistic")`) and `sgd(loss="poisson")`.
+    pub fn variance_follows_mean(&self) -> Option<&'static str> {
+        match &self.model {
+            super::ModelKind::Glm { .. } => Some("a glm's"),
+            super::ModelKind::Kalman { .. } if self.kalman_is_non_gaussian() => {
+                Some("a non-Gaussian kalman's")
+            }
+            super::ModelKind::Sgd { loss, .. } if loss.as_deref() == Some("poisson") => {
+                Some("a Poisson fit's")
+            }
+            _ if self.is_logistic() => Some("a logistic fit's"),
+            _ => None,
+        }
+    }
+
     /// Whether this spec's model produces binary probabilities against a 0/1
     /// target (`ftrl` logistic, `sgd(loss="logistic")`, or `glm(family="binomial")`).
     pub fn is_logistic(&self) -> bool {
@@ -326,6 +346,21 @@ impl Spec {
                 self.emit_robust_se,
                 "emit_robust_se",
                 "se_coef_hac's lags default to twice it",
+            ),
+            (
+                self.emit_arch_lm,
+                "emit_arch_lm",
+                "it is refused above 1 row, since it reads its residuals as independent",
+            ),
+            (
+                self.emit_white,
+                "emit_white",
+                "it is refused above 1 row, since it reads its residuals as independent",
+            ),
+            (
+                self.emit_spiegelhalter,
+                "emit_spiegelhalter",
+                "it is refused above 1 row, since it reads its residuals as independent",
             ),
         ]
         .into_iter()
@@ -582,23 +617,39 @@ impl Spec {
         per_instance.saturating_mul(instances)
     }
 
-    /// Whether the robust-SE `max_state_bytes` budget is enforced for this spec.
+    /// Whether the robust-SE `max_state_bytes` budget is enforced for this
+    /// spec: where the reader gave the cap. Whether a state is capped cannot
+    /// depend on whether a key that sets something else is spelled out:
+    /// `robust_se_types=["hc0"]`, the documented default, used to turn the
+    /// cap on (review 584, P3-11). With no cap given, a sandwich past the
+    /// default is said in a notice ([`Self::robust_se_cap_notices`]).
     fn enforces_robust_se_cap(&self) -> bool {
-        self.emit_robust_se
-            && self.has_robust_se()
-            && (self.robust_se_types.is_some() || self.max_state_bytes.is_some())
+        self.emit_robust_se && self.has_robust_se() && self.max_state_bytes.is_some()
     }
 
-    /// Warning raised when the robust-SE state exceeds half of `max_state_bytes`.
+    /// Warning raised when the robust-SE state exceeds half of
+    /// `max_state_bytes`, or, with no cap given, the default cap's bytes.
     pub fn robust_se_cap_notices(&self) -> Vec<String> {
-        if !self.enforces_robust_se_cap() {
+        if !self.emit_robust_se || !self.has_robust_se() {
             return Vec::new();
+        }
+        let bytes = self.robust_se_bytes();
+        if !self.enforces_robust_se_cap() {
+            return if bytes > ROBUST_SE_MAX_STATE_BYTES {
+                vec![format!(
+                    "emit_robust_se holds {bytes} bytes in each group, past the \
+                     {ROBUST_SE_MAX_STATE_BYTES} (256 KiB) a group's state is held to by \
+                     default, and no max_state_bytes caps it. Give max_state_bytes to cap it, \
+                     or lower robust_se_lags or the features."
+                )]
+            } else {
+                Vec::new()
+            };
         }
         let cap = self.max_state_bytes.unwrap_or(ROBUST_SE_MAX_STATE_BYTES);
         if cap == 0 || cap > ROBUST_SE_STATE_BYTES_CEILING {
             return Vec::new();
         }
-        let bytes = self.robust_se_bytes();
         if bytes > cap / 2 && bytes <= cap {
             vec![format!(
                 "emit_robust_se holds {bytes} bytes in each group, past half of max_state_bytes \
@@ -631,7 +682,7 @@ impl Spec {
                      on a slope; se_coef is the constrained fit's"
                 }
                 ModelKind::EwRidge { .. } => {
-                    "a bounded or fixed-sum ewridge fit's active constraints change with the \
+                    "a bounded ewridge fit's active constraints change with the \
                      data, so a least-squares sandwich does not hold for it"
                 }
                 ModelKind::Kalman { .. } => {
@@ -670,25 +721,13 @@ impl Spec {
                 self.model.kind_name()
             ));
         }
-        if self.robust_se_lags.is_some() && !self.emit_robust_se {
-            no.refuse(format!(
-                "spec {name:?}: robust_se_lags applies only when emit_robust_se is on, but \
-                 emit_robust_se is false. Turn on emit_robust_se, or leave out robust_se_lags."
-            ));
-        }
-        if let Some(l) = self.robust_se_lags {
-            no.take(
-                rheon_core::check_lag_ceiling("robust_se_lags", l)
-                    .map_err(|e| format!("spec {name:?}: {e}")),
-            );
-        }
         let mut types_ok = true;
         if let Some(words) = &self.robust_se_types {
             if !self.emit_robust_se {
                 types_ok = false;
                 no.refuse(format!(
                     "spec {name:?}: robust_se_types applies only when emit_robust_se is on, but \
-                     emit_robust_se is false. Turn on emit_robust_se, or leave out \
+                     emit_robust_se is off. Turn on emit_robust_se, or leave out \
                      robust_se_types."
                 ));
             }
@@ -738,7 +777,7 @@ impl Spec {
                 no.refuse(format!(
                     "spec {name:?}: max_state_bytes must be above 0 and at most \
                      {ROBUST_SE_STATE_BYTES_CEILING} (64 MiB), but it is {cap}. Give the bytes a \
-                     group's robust standard errors may hold, or leave it out for 262144 (256 KB)."
+                     group's robust standard errors may hold, or leave it out."
                 ));
             } else if types_ok {
                 let lags = self.robust_se_lags_or_default();
@@ -796,14 +835,40 @@ impl Spec {
             if self.has_robust_se() {
                 no.refuse(format!(
                     "spec {name:?}: max_state_bytes applies on {} only when emit_robust_se is \
-                     on, but emit_robust_se is false. Turn on emit_robust_se, or leave out \
+                     on, but emit_robust_se is off. Turn on emit_robust_se, or leave out \
                      max_state_bytes.",
                     self.model.kind_name()
                 ));
             } else {
+                // Name what does bound the kind's state: a ring sized by its
+                // own budget key, a warm-up's fixed ceiling, or the shape
+                // alone (review 584, P3-19).
+                let bound = match &self.model {
+                    ModelKind::Lasso { .. }
+                    | ModelKind::EwClass { .. }
+                    | ModelKind::EwRidge { .. }
+                    | ModelKind::EwCov { .. }
+                    | ModelKind::Ar { .. }
+                    | ModelKind::Spectral(_)
+                    | ModelKind::VectorAr(_)
+                        if self.model.window_parts().is_some_and(|(w, _)| w.is_some()) =>
+                    {
+                        "whose window's ring is bounded by window_budget"
+                    }
+                    ModelKind::Marginal { .. } => {
+                        "whose rings are bounded by window_budget and bin_budget, and its bin \
+                         refit by refit_budget"
+                    }
+                    ModelKind::Rcov { .. } => "whose block is bounded by block_rows",
+                    ModelKind::KMeans { .. } => {
+                        "whose state is its centers, and whose warm_span start holds rows up \
+                         to a fixed 256 MiB ceiling no setting moves"
+                    }
+                    _ => "whose state has a fixed size for its parameters",
+                };
                 no.refuse(format!(
-                    "spec {name:?}: max_state_bytes does not apply to {}, whose state has a fixed \
-                     size for its parameters. Leave out max_state_bytes.",
+                    "spec {name:?}: max_state_bytes does not apply to {}, {bound}. Leave out \
+                     max_state_bytes.",
                     self.model.kind_name()
                 ));
             }
@@ -905,7 +970,12 @@ impl Spec {
                 window_size,
                 window_rows,
                 ..
-            }) => window_size.as_ref().map(Span::value).or_else(|| {
+            })
+            | super::ModelKind::Isotonic {
+                window_size,
+                window_rows,
+                ..
+            } => window_size.as_ref().map(Span::value).or_else(|| {
                 window_rows
                     .filter(|_| self.clock.is_none())
                     .map(|n| n as f64)

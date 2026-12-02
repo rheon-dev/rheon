@@ -838,3 +838,16 @@ def test_xi_ties_are_scipys_mean_over_random_tie_breaks():
     assert abs(got - np.mean(draws)) < 4 * np.std(draws) / math.sqrt(4000) + 1e-12
     assert abs(got - _xi_tie_averaged(list(x), list(y))) < 1e-14
     assert abs(got) < 0.15
+
+
+def test_target_bin_edges_name_a_target_given_as_a_window_expression():
+    """Review 584, P7-14: a target written as a window expression is named
+    by its output name, as a formula target is read, so its edges are
+    found by that name (and the list form counts it)."""
+    fwd = rp.ops.ewm_mean("y", half_life=5.0, window_size=10.0, reverse=True).alias("y_ahead")
+    edges = [-1.0, 0.0, 1.0]
+    by_name = rp.spec.dependence(
+        "dep", targets=[fwd], features=["x"], target_bin_edges={"y_ahead": edges}
+    )
+    by_list = rp.spec.dependence("dep", targets=[fwd], features=["x"], target_bin_edges=[edges])
+    assert by_name["model"] == by_list["model"]

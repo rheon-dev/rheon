@@ -35,9 +35,67 @@ pub(crate) fn slope_constraint(
     (!c.is_trivial()).then_some(c)
 }
 
+/// Whether `coef_min` and `coef_max` hold a finite bound: the only part of
+/// `ewridge`'s slope constraint that makes the fit a quadratic program. A
+/// sum with no finite bound is one linear equality (review 584, P3-10).
+fn has_finite_bound(coef_min: &Option<FloatOrList>, coef_max: &Option<FloatOrList>) -> bool {
+    let finite = |b: &Option<FloatOrList>| {
+        b.as_ref()
+            .is_some_and(|b| b.to_vec().iter().any(|v| v.is_finite()))
+    };
+    finite(coef_min) || finite(coef_max)
+}
+
+/// `ewridge`'s bounded slope constraint: [`slope_constraint`] where a
+/// finite bound is present, and `None` for a sum alone, which
+/// [`ewridge_equalities`] reads as an equality instead.
+pub(crate) fn ewridge_bounds(
+    k: usize,
+    coef_min: &Option<FloatOrList>,
+    coef_max: &Option<FloatOrList>,
+    coef_sum: Option<f64>,
+) -> Option<rheon_core::Constraint> {
+    if has_finite_bound(coef_min, coef_max) {
+        slope_constraint(k, coef_min, coef_max, coef_sum)
+    } else {
+        None
+    }
+}
+
+/// `ewridge`'s linear equalities: `constraints` as given, with a
+/// `coef_sum = s` that has no finite bound beside it as one more row, `1ᵀβ =
+/// s`. One constraint has one meaning on either spelling: its fit `β_c = Pβ_u
+/// + c` is linear in the targets, so the same readers (the standard errors,
+/// the influence, the noise gate at `edf − q`) and the same default
+/// `min_weight` hold on both (review 584, P3-10).
+pub(crate) fn ewridge_equalities(
+    k: usize,
+    constraints: &Option<rheon_core::LinearConstraints>,
+    coef_min: &Option<FloatOrList>,
+    coef_max: &Option<FloatOrList>,
+    coef_sum: Option<f64>,
+) -> Option<rheon_core::LinearConstraints> {
+    let sum = coef_sum.filter(|_| !has_finite_bound(coef_min, coef_max));
+    match (constraints, sum) {
+        (c, None) => c.clone(),
+        (None, Some(s)) => Some(rheon_core::LinearConstraints {
+            matrix: vec![vec![1.0; k]],
+            rhs: vec![s],
+        }),
+        (Some(c), Some(s)) => {
+            let mut c = c.clone();
+            c.matrix.push(vec![1.0; k]);
+            c.rhs.push(s);
+            Some(c)
+        }
+    }
+}
+
 impl Spec {
-    /// Whether this spec is an `ewridge` with active slope bounds or a fixed
-    /// slope sum (`coef_min`, `coef_max`, `coef_sum`).
+    /// Whether this spec is an `ewridge` with an active slope bound
+    /// (`coef_min`, `coef_max`, with or without `coef_sum`): a quadratic
+    /// program, whose active set changes with the data. A `coef_sum` alone is
+    /// a linear equality ([`ewridge_equalities`]) and not a bound.
     pub fn ewridge_has_bounds(&self) -> bool {
         match &self.model {
             ModelKind::EwRidge {
@@ -45,7 +103,7 @@ impl Spec {
                 coef_max,
                 coef_sum,
                 ..
-            } => slope_constraint(self.k(), coef_min, coef_max, *coef_sum).is_some(),
+            } => ewridge_bounds(self.k(), coef_min, coef_max, *coef_sum).is_some(),
             _ => false,
         }
     }
@@ -92,7 +150,7 @@ impl Spec {
     pub(super) fn no_noise_statistic(&self) -> &'static str {
         match self.model {
             ModelKind::EwRidge { .. } => {
-                "a bounded or fixed-sum ewridge fit is not linear in its targets, so a \
+                "a bounded ewridge fit is not linear in its targets, so a \
                  least-squares fit's uncertainty does not hold for it"
             }
             ModelKind::Sgd { .. } | ModelKind::Pa { .. } | ModelKind::Ftrl { .. } => {
@@ -145,7 +203,7 @@ impl Spec {
     pub(super) fn no_leverage(&self) -> &'static str {
         match self.model {
             ModelKind::EwRidge { .. } => {
-                "a bounded or fixed-sum ewridge fit is not linear in its targets, so a \
+                "a bounded ewridge fit is not linear in its targets, so a \
                  least-squares leverage does not hold for it"
             }
             ModelKind::Lasso { .. } => {
@@ -250,19 +308,8 @@ impl Spec {
                 }
             }
         }
-        let non_gaussian =
-            matches!(self.model, ModelKind::Glm { .. }) || self.kalman_is_non_gaussian();
-        if non_gaussian {
-            let label = if matches!(self.model, ModelKind::Glm { .. }) {
-                "a glm's"
-            } else {
-                "a non-Gaussian kalman's"
-            };
-            let mean_label = if matches!(self.model, ModelKind::Glm { .. }) {
-                "a glm's"
-            } else {
-                "its"
-            };
+        if let Some(label) = self.variance_follows_mean() {
+            let mean_label = "its";
             for (on, key, what) in [
                 (
                     self.emit_specification,
@@ -275,14 +322,25 @@ impl Spec {
                     "emit_tails",
                     "Jarque-Bera's null is a normal residual",
                 ),
+                (
+                    self.emit_white,
+                    "emit_white",
+                    "White's null is a constant variance",
+                ),
+                (
+                    self.emit_arch_lm,
+                    "emit_arch_lm",
+                    "ARCH LM's null is a constant variance, and a squared residual whose \
+                     variance follows a persistent mean is correlated with the last ones",
+                ),
             ] {
                 if on {
                     no.refuse(format!(
                         "spec {name:?}: {key} tests residuals of constant variance and a \
-                         normal shape, but {label} residuals have its family's variance, \
-                         which moves with the mean, and its family's shape, so the test \
-                         rejects on every row of a stream it fits exactly: {what}. Leave \
-                         out {key}; emit_calibration and emit_breaks read {mean_label} mean."
+                         normal shape, but {label} residuals have a variance that moves with \
+                         the mean, and their own shape, so the test rejects on every row of a \
+                         stream it fits exactly: {what}. Leave out {key}; emit_calibration and \
+                         emit_breaks read {mean_label} mean."
                     ));
                 }
             }

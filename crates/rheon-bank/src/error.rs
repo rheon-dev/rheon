@@ -30,6 +30,10 @@ pub enum ErrorKind {
     /// `ValueError`: a clock running backwards, a negative weight, a bank a
     /// refused chunk left unable to go on, and the like.
     Refused,
+    /// The filesystem's own error, reading or writing a state file or a
+    /// checkpoint: a folder that is not there, a file it cannot write. The
+    /// message names the path. A failed save leaves the old file as it was.
+    Io,
 }
 
 /// A refusal, with the message the Python package gives for the same one.

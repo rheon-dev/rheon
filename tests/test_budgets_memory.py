@@ -163,7 +163,8 @@ EXCEPT = {
     "kalman": ONE_SLOT | {"emit_robust_se"},
     "huber": ONE_SLOT | NOT_LEAST_SQUARES,
     "quantile": ONE_SLOT | NOT_LEAST_SQUARES,
-    "ftrl": ONE_SLOT | NOT_LEAST_SQUARES,
+    # A logistic fit's residual variance follows its mean, as a glm's does.
+    "ftrl": ONE_SLOT | NOT_LEAST_SQUARES | {"emit_specification", "emit_tails"},
     "sgd": ONE_SLOT | NOT_LEAST_SQUARES,
     "pa": ONE_SLOT | NOT_LEAST_SQUARES,
     # A glm's residuals are not of constant variance or normal, and an

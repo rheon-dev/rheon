@@ -1962,9 +1962,14 @@ def merge(
     ``pl.concat(frames, how="diagonal").sort(clock, maintain_order=True)``,
     computed a chunk of each stream at a time. Under
     ``restart_after_step_back`` a stream that starts again sorts after every
-    row before it starts again: the rows of each stream's second day come after
-    the first day's rows of every stream, as their own day's. So every stream
-    must start again at the same places, each day in each stream.
+    row before it starts again: its ``k``-th start sorts with every stream's
+    ``k``-th. A day is read from each stream's own count of its starts, which
+    the data cannot check against the others': it is the day only where every
+    stream has rows on every day. A stream with no rows on a day starts again
+    once where the others start twice, and from then on its rows sort with
+    the others' rows of the day before, interleaved by time of day; nothing
+    is refused, since no group's merged clock steps back. Merge streams that
+    start again only where each has rows every day, or one stream at a time.
 
     **Memory.** A stream in clock order has its least row still to come at
     its head, so the least head of all the streams is the next row out. The
@@ -2932,9 +2937,14 @@ def save_checkpoint(
     after the saves has no single point to resume from. A checkpoint holds every
     stage's state in one file. The file is written beside ``path`` under
     another name, flushed to the disk, and renamed over ``path``, so a reader
-    finds the old checkpoint or the new one and never a part of either. Once
-    the call returns, the new one survives a power loss. Commit the offsets
-    after it returns.
+    finds the old checkpoint or the new one and never a part of either. On
+    macOS and Linux, once the call returns, the new one survives a power
+    loss, since the folder is flushed after the rename; commit the offsets
+    after it returns. On Windows, which has no call that flushes a folder,
+    the rename is asked to write through to the disk before it returns; a
+    filesystem that does not take that request, and a Unix filesystem that
+    cannot flush a folder, give the weaker guarantee: a power loss soon
+    after the call may bring back the old checkpoint, whole.
 
     .. rubric:: Parameters
 
@@ -2962,7 +2972,10 @@ def save_checkpoint(
     ``IsADirectoryError``
         ``path`` is a folder.
     ``OSError``
-        The file cannot be written; the file at ``path`` is left as it was.
+        The file cannot be written, or the folder cannot be opened to be
+        flushed; the file at ``path`` is left as it was. Or, once the new
+        file is in place, flushing its folder failed: the message says the
+        new checkpoint is in place and not known to survive a power loss.
 
     .. rubric:: Examples
 

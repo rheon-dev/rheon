@@ -2027,11 +2027,10 @@ enum TextFormat {
 /// The text is Polars' own, `2024-01-01`, `01:02:03.000004000`, and for a
 /// `Datetime` `2024-01-01T00:00:00.000` in a CSV, its unit's digits, and
 /// `2024-01-01T00:00:00+00:00` in NDJSON. An instant with a zone is written
-/// in UTC, with the offset that says so (`+0000` in a CSV, `+00:00` in
-/// NDJSON), where Polars writes the zone's own wall time and offset: the
-/// same instant, which every reader of the format reads back as one. Naming
-/// the zone's rules would link a time zone database into the command line,
-/// which it does not carry (review P3).
+/// as Polars' writers write it, in the zone's own wall time and offset
+/// (`-0500` in a CSV, `-05:00` in NDJSON): Polars' `timezones` feature, which
+/// the workspace links, holds the zones' rules (review 584, P5-9; it was
+/// written in UTC when the command line carried no zone database).
 ///
 /// # Errors
 ///
@@ -2048,14 +2047,12 @@ fn temporal_text(s: &Series, format: TextFormat) -> PolarsResult<Option<Series>>
             };
             let offset = match (tz.is_some(), format) {
                 (false, _) => "",
-                (true, TextFormat::Csv) => "+0000",
-                (true, TextFormat::Ndjson) => "+00:00",
+                (true, TextFormat::Csv) => "%z",
+                (true, TextFormat::Ndjson) => "%:z",
             };
-            // A zoned column's values are UTC instants, which a cast to a
-            // naive one keeps as they are (`crate::arrow::key_text`).
-            let naive = s.cast(&DataType::Datetime(*unit, None))?;
-            naive
-                .datetime()?
+            // A zoned column is formatted in its zone, as Polars' writers
+            // write it.
+            s.datetime()?
                 .to_string(&format!("%Y-%m-%dT%H:%M:%S{fraction}{offset}"))?
                 .into_series()
         }

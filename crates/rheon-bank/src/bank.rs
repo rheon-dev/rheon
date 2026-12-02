@@ -129,6 +129,35 @@ impl Bank {
             .map_err(refused(ErrorKind::State))
     }
 
+    /// The state written to `path` whole or not at all, as the Python
+    /// `ModelBank.save` and the command line write it: a temporary beside
+    /// it, synced and renamed over it, so a crash leaves the old file or the
+    /// new one, never a part. `fs::write` truncates first, and a write cut
+    /// short loses the previous state.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Io`]: the filesystem's, naming the path, the old file
+    /// left as it was; or a bank a refused batch left unable to go on.
+    pub fn save(&self, path: &std::path::Path) -> Result<(), Error> {
+        self.inner
+            .save(path)
+            .map_err(|e| Error::new(ErrorKind::Io, format!("{}: {e}", path.display())))
+    }
+
+    /// A bank from the state file at `path`, as [`Self::load_bytes`] reads
+    /// its bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Io`]: the file cannot be read; [`ErrorKind::State`]: as
+    /// [`Self::load_bytes`].
+    pub fn load(path: &std::path::Path, expected: Option<&[Spec]>) -> Result<Self, Error> {
+        let bytes = std::fs::read(path)
+            .map_err(|e| Error::new(ErrorKind::Io, format!("{}: {e}", path.display())))?;
+        Self::load_bytes(&bytes, expected)
+    }
+
     /// The state as the bytes [`Self::load_bytes`] and the Python
     /// `ModelBank.load` read: the bytes the Python `ModelBank.save_bytes`
     /// writes for the same bank, byte for byte.

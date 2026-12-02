@@ -11,7 +11,7 @@ input's columns plus one output column per spec, whose value in each row is
 a record of the model's fields, or a query of one. :func:`merge_sums` and
 :func:`from_sums` read the frames :func:`sums` makes. :func:`seqtest` can
 also test the sign of plain numeric columns, and :func:`grid_search` runs a
-bank over a query itself. The calls fall into five kinds:
+bank over a query itself. The calls fall into seven kinds:
 
 .. list-table::
    :header-rows: 1
@@ -30,6 +30,18 @@ bank over a query itself. The calls fall into five kinds:
      - :func:`diebold_mariano`, :func:`clark_west`, :func:`seqtest`
      - one chunk, and per key and target the last ``lags`` values and a
        few sums
+   * - one spec against another, conditionally or sequentially
+     - :func:`giacomini_white`, :func:`mean_seqtest`
+     - one chunk, and per key and target the instruments' sums and the last
+       ``lags`` rows of them (at most 256 KiB a key), or a few numbers
+   * - binary probabilities
+     - :func:`classification_metrics`, :func:`reliability_bins`
+     - one chunk, and per key two merging digests and the reliability bins
+       (``classification_metrics``), or the bins alone
+   * - conformal intervals, and :func:`metrics` with ``quantiles``
+     - :func:`interval_metrics`
+     - the query's rows for the slots scored, collected whole: the
+       stratified coverage and the null model's quantile read every row
    * - the long form the scores read
      - :func:`unpack`
      - nothing until the query it returns runs, and then one chunk
@@ -844,9 +856,10 @@ def metrics(
         level, adds ``pinball_q<τ>``, the mean pinball loss
         :math:`\\frac{1}{n} \\sum_i \\max(\\tau (y_i - \\hat{y}_i), (\\tau - 1)(y_i - \\hat{y}_i))`,
         and ``d2_pinball_q<τ>``, the fraction of pinball deviance explained
-        relative to the empirical :math:`\\tau`-quantile of ``y`` over the
-        group (null when fewer than 2 rows or constant ``y``). ``None`` by
-        default.
+        relative to the null model, the weighted :math:`\\tau`-quantile of
+        ``y`` over the group that minimizes the loss (scikit-learn's
+        ``average=True`` form), null when fewer than 2 rows or when the null
+        model's loss is 0. ``None`` by default.
 
     .. rubric:: Returns
 
@@ -872,6 +885,8 @@ def metrics(
     ``mse``, ``rmse``
         The mean squared residual, and its square root, in the target's
         units.
+    ``mae``, ``pinball_q<τ>``, ``d2_pinball_q<τ>``
+        Under ``mae`` and ``quantiles``, as above.
 
     A score that is undefined is null, not an infinity or a NaN that reads
     as a number. Under ``binary``, two columns
@@ -1058,7 +1073,7 @@ def _metrics(
             scored_fn=_scored,
             weighed_fn=_weighed,
         )
-        res = res.join(qdf, on=keys, how="left", maintain_order="left")
+        res = res.join(qdf, on=keys, how="left", maintain_order="left", nulls_equal=True)
     return res
 
 
@@ -1434,7 +1449,7 @@ def window_metrics(
             scored_fn=_scored,
             weighed_fn=_weighed,
         )
-        res = res.join(qdf, on=keys, how="left", maintain_order="left")
+        res = res.join(qdf, on=keys, how="left", maintain_order="left", nulls_equal=True)
     return res
 
 
@@ -1672,9 +1687,11 @@ def classification_metrics(
     the positive and negative centroid distributions. ``pr_auc`` computes
     Average Precision :math:`\sum_k (R_k - R_{k-1}) P_k` stepping from the
     highest score centroid downward. ``ece`` and ``mce`` are exact over
-    ``bins`` uniform bins on ``[0, 1]`` with probabilities clipped to
-    ``[0, 1]``; ``brier`` is the exact weighted mean squared error
-    :math:`\frac{1}{W} \sum_i w_i (p_i - y_i)^2`. Results are bit-for-bit
+    ``bins`` uniform bins on ``[0, 1]``; ``brier`` is the exact weighted mean
+    squared error :math:`\frac{1}{W} \sum_i w_i (p_i - y_i)^2`. A score
+    outside ``[0, 1]`` (a margin, a linear-probability fit reading 1.3) is
+    no probability: the key's ``ece``, ``mce`` and ``brier`` are then null,
+    and its ``roc_auc`` and ``pr_auc``, which read a ranking, stand. Results are bit-for-bit
     identical across chunk sizes on both ``DataFrame`` and ``LazyFrame``.
     """
     return _compute_classification_metrics(
@@ -4492,6 +4509,36 @@ def _hac_query(
     return pl.concat(frames).select(*keys, "target", pl.col("n").cast(pl.Int64), "mean", stat)
 
 
+def _check_ew_gate_reachable(stat: str, half_life: float, min_samples: int, lags: int) -> None:
+    """Refuse a ``half_life`` whose statistic can never be read: the
+    variance's size ``(Σω²)² / Σω⁴`` never passes ``(1 + λ²) / (1 − λ²)``,
+    known at the call, so where that is below ``min_samples`` or below
+    ``4 (lags + 1)`` every row of any stream would be null. An output null
+    on every row is an error in the call, not a result (review 584,
+    P7-6)."""
+    lam2 = 0.5 ** (2.0 / half_life)
+    sup = (1.0 + lam2) / (1.0 - lam2) if lam2 < 1.0 else math.inf
+    need = max(float(min_samples), float(_ROWS_PER_LAG * (lags + 1)))
+    if sup >= need:
+        return
+    # The least half-life whose supremum reaches `need`: (1 + μ)/(1 − μ) =
+    # need at μ = (need − 1)/(need + 1), μ = 0.5^(2/h).
+    mu = (need - 1.0) / (need + 1.0)
+    least = 2.0 * math.log(0.5) / math.log(mu)
+    # Up to three figures, rounded up, so the half-life named passes.
+    scale = 10.0 ** (2 - math.floor(math.log10(least)))
+    least = math.ceil(least * scale) / scale
+    who = "rp.eval.diebold_mariano" if stat == "dm" else "rp.eval.clark_west"
+    msg = (
+        f"{who}: half_life={half_life:.3g} can never be read: the statistic's variance is "
+        f"summed at weights whose size never passes {sup:.3g} rows, below the "
+        f"{int(need)} that min_samples={min_samples} and lags={lags} ask for, so every row "
+        f"would be null. Set half_life to at least {least:.3g}, or lower min_samples or "
+        "lags."
+    )
+    raise ValueError(msg)
+
+
 @overload
 def _ew_test(
     df: pl.DataFrame,
@@ -4552,6 +4599,7 @@ def _ew_test(
     ``min_samples`` and Bartlett effective degrees of freedom
     ``n_eff / (lags + 1) >= 4``.
     """
+    _check_ew_gate_reachable(stat, half_life, min_samples, lags)
     if isinstance(df, pl.LazyFrame):
         return _ew_query(
             df, values, keys, lags, half_life, stat, name, min_samples, harvey_correction
@@ -4816,7 +4864,11 @@ def _ew_chunk(
 
         n = c + j
         w1, w2 = total(lam, n), total(lam2, n)
-        n_eff = (w1 * w1) / w2
+        # The statistic's degrees of freedom are its variance's: `S` is a sum
+        # at weights `ω²`, whose own size is `(Σω²)² / Σω⁴`, about half
+        # Kish's size of the mean (review 584, P7-6).
+        w4 = total(lam2 * lam2, n)
+        n_eff = (w2 * w2) / w4
         df_nw = n_eff / float(lags + 1)
         m = p("m")
         s0 = w2 * (p("v2") + (p("m2") - m) * (p("m2") - m))
@@ -4831,12 +4883,12 @@ def _ew_chunk(
         out_col = _free(taken, f"{stat}_{len(temps)}")
         cut = _ew_rounding(lags, lam2, s0, r, w1, w2)
         # Gate both min_samples and Newey-West Bartlett degrees of freedom on
-        # Kish effective sample size n_eff = (sum w)^2 / sum(w^2), so a long
+        # the variance's size n_eff = (sum w^2)^2 / sum(w^4), so a long
         # stream with tiny half_life (small n_eff) is properly withheld.
         live = (s > cut) & (n_eff >= float(min_samples)) & (df_nw >= float(_ROWS_PER_LAG))
         raw_stat = m * w1 / s.sqrt()
         if harvey_correction:
-            raw_stat = raw_stat * hln_ew_factor_expr(w1, w2, lags)
+            raw_stat = raw_stat * hln_ew_factor_expr(w2, w4, lags)
         got = got.with_columns(pl.when(live).then(raw_stat).alias(out_col))
         base = base.join(got.select(idx, out_col), on=idx, how="left", maintain_order="left")
         fields.append(pl.col(out_col).alias(f"{stat}_{t}"))
@@ -5023,6 +5075,21 @@ def diebold_mariano(
         :func:`seqtest`'s, in compare mode: the targets whose residuals are
         compared (every target the two share by default), and the suffix of
         each side's residual field.
+    ``loss``, ``quantile``, ``linex_a``
+        The loss each residual ``e = y - pred`` is scored by:
+        ``"squared"`` (``e²``, the default), ``"absolute"`` (``|e|``),
+        ``"pinball"`` at ``quantile`` in ``(0, 1)`` (``max(τ e, (τ - 1)
+        e)``), ``"linex"`` at a non-zero ``linex_a`` (``exp(a e) - a e -
+        1``), or a callable that maps a residual expression to a loss
+        expression. The differential is ``d = L(resid_b) - L(resid_a)``.
+    ``reference``
+        The law the statistic is read against: ``"normal"`` (the default,
+        Diebold and Mariano's) or ``"t"``, Student's ``t`` at ``n - 1``
+        degrees of freedom, as Harvey, Leybourne and Newbold read it.
+    ``alternative``
+        ``"two-sided"`` (the default), ``"greater"``, the alternative that
+        ``a`` predicts better (a positive mean differential), or ``"less"``,
+        that ``b`` does.
     ``lags``
         The lags of the Newey-West variance, 0 by default. 0 is right only
         where the differentials are uncorrelated from row to row, which
@@ -5060,10 +5127,20 @@ def diebold_mariano(
         times ``lags`` rows.
     ``harvey_correction``
         ``True`` scales the statistic by Harvey, Leybourne and Newbold's
-        (1997) small-sample factor, which the ``dieboldmariano`` package
-        applies by default and R's ``dm.test`` always applies. Default
-        ``False``: the statistic is Diebold and Mariano's own. Read with
-        ``reference="t"``, as that paper does.
+        (1997) small-sample factor ``sqrt((n + 1 - 2h + h(h - 1)/n) / n)``,
+        taken here at ``h = lags + 1``. Default ``False``: the statistic is
+        Diebold and Mariano's own. Read with ``reference="t"``, as that
+        paper does. The factor was derived for the truncated variance of an
+        ``h``-step forecast at ``h - 1`` lags, the form the
+        ``dieboldmariano`` package and R's ``dm.test`` default to; the
+        variance here is Bartlett's, which counts the overlap's
+        correlations at less than their size, so this is the paper's test
+        only at ``lags=0``. Measured on mean-zero MA(``h - 1``)
+        differentials against ``t(n - 1)`` at 5% (40,000 streams a row):
+        at ``n = 100, h = 5`` the paper's test rejects 6.6%; Bartlett's
+        variance at ``h - 1`` lags with the factor at ``h``, 11.6%; at
+        ``lags = 2h``, which ``lags`` advises, with the factor at ``2h +
+        1``, 8.3%, and with no factor 11.5%.
     ``group``
         :func:`seqtest`'s: the key columns to test each group apart.
     ``half_life``
@@ -5078,8 +5155,9 @@ def diebold_mariano(
         default. Without ``half_life``, a key with fewer rows keeps its
         row, with ``n`` filled and the other three columns null, as Polars
         gives null below its ``min_samples``. With ``half_life``, a key's
-        statistic is null on its rows before its ``min_samples``-th row
-        with a differential. On a key's first rows the statistic is a mean
+        statistic is null while its variance's size, ``(Σ ω²)² / Σ ω⁴``,
+        is below ``min_samples``; a ``half_life`` under which it never
+        reaches it is refused at the call. On a key's first rows the statistic is a mean
         of a few rows over an estimate of its own spread, far from ``N(0,
         1)``: on simulated noise it passed 1.96 on 32% of streams at a
         key's second row and 8% to 9% at its tenth, at ``lags=0``, and on
@@ -5099,19 +5177,22 @@ def diebold_mariano(
 
     With ``half_life``, ``df`` with a record column ``name`` added, holding
     ``dm_<t>`` per target ``t``: null on a row where a side has no
-    residual, on a key's rows before its ``min_samples``-th with a
-    differential and while it has at most ``4 (lags + 1)`` of them (see
-    ``lags``), and where ``S`` is zero but for rounding (see Notes); it has
+    residual, while its variance's size ``(Σ ω²)² / Σ ω⁴`` is below
+    ``min_samples`` or below ``4 (lags + 1)`` (see ``lags``), and where
+    ``S`` is zero but for rounding (see Notes); it has
     a value on every other row. Given a ``LazyFrame``, a ``LazyFrame`` of
     the same, which reads ``df`` one chunk at a time when it runs.
 
     Each row's value is about ``N(0, 1)`` when the two predict equally
-    well, once its weight covers many rows. It rests on about ``2.9 ·
-    half_life`` rows however long the stream (``(1 + λ) / (1 - λ)``, with
-    ``λ`` the weight's decay a row), so keep ``half_life`` well above
-    ``lags`` and above the differentials' memory. On simulated noise it
-    passed 1.96 on 8% of rows at ``half_life=5`` (17% at ``lags=4``), on
-    5% at ``half_life=20`` (8% at ``lags=4``), and on 5% at
+    well, once its weight covers many rows. Its mean rests on about ``2.9
+    · half_life`` rows however long the stream (``(1 + λ) / (1 - λ)``, with
+    ``λ`` the weight's decay a row), and its variance, whose size is its
+    degrees of freedom, on about ``1.44 · half_life`` (``(1 + λ²) / (1 -
+    λ²)``), so keep ``half_life`` well above ``lags`` and above the
+    differentials' memory; at the default ``min_samples`` a ``half_life``
+    below about 20.8 rows can never be read and is refused. On simulated
+    noise it passed 1.96 on 5% of rows at ``half_life=20`` (8% at
+    ``lags=4``), and on 5% at
     ``half_life=100`` (5% to 6% at ``lags=4``). It is one test per row, not a sequential test:
     acting the first time it passes 1.96 is not a test at 5%. Over 2,000
     rows of noise some row past the 30th passed 1.96 on 96% of streams at
@@ -5131,8 +5212,9 @@ def diebold_mariano(
 
     .. rubric:: Update equation
 
-    Per target ``t``, the loss differential on a row is ``d = resid_b² -
-    resid_a²``, over the ``n`` rows where both have a residual. With ``d̄``
+    Per target ``t``, the loss differential on a row is ``d = L(resid_b) -
+    L(resid_a)``, ``resid_b² - resid_a²`` under the default squared loss,
+    over the ``n`` rows where both have a residual. With ``d̄``
     its mean, and Bartlett weights ``1 - l / (lags + 1)`` on lags ``l`` up
     to ``lags``:
 
@@ -5174,7 +5256,8 @@ def diebold_mariano(
 
     .. rubric:: Notes
 
-    **This test asks which spec has the smaller mean squared error;**
+    **This test asks which spec has the smaller mean loss (the mean squared
+    error under the default loss);**
     :func:`seqtest` **asks which is closer on more rows.** A spec with rare
     large errors can win the second and lose the first. On a simulated
     stream of 4,999 rows where ``a`` was closer on 3,415 rows but its mean

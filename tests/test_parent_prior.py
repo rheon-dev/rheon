@@ -1476,3 +1476,49 @@ def test_parent_prior_row_embargo_counts_the_childs_group_rows() -> None:
         # Exact equality, NaN beside NaN as equal (the warm-up predicts none).
         changed = np.flatnonzero(~((base == moved) | (np.isnan(base) & np.isnan(moved))))
         assert changed.size and changed[0] == release, (parent_group, child_group, changed[:4])
+
+
+def test_predict_forwards_each_rows_upstream_prior_through_a_cold_parent() -> None:
+    """Review 584, P5-12: a parent group that has learned no row forwards
+    its own parent's coefficients, and ``predict`` takes them a row at a
+    time as ``fit_predict`` does, so a grandparent grouped by a key that
+    splits the parent's group gives each row its own prior. It forwarded the
+    group's first row's to every row."""
+    rng = np.random.default_rng(584)
+    n = 200
+    a = np.arange(n) % 2
+    x = rng.standard_normal(n)
+    y = np.where(a == 0, 1.0, -1.0) * 2.0 * x + 0.05 * rng.standard_normal(n)
+    first = pl.DataFrame(
+        {
+            "a": a,
+            "b": ["B0"] * (n - 4) + ["B1"] * 4,
+            "c": [f"c{i}" for i in range(n)],
+            "x": x,
+            "y": y,
+            "w": [1.0] * (n - 4) + [0.0] * 4,
+        }
+    )
+    common = dict(targets=["y"], features=["x"], half_life=50.0, ridge=0.05, weight="w")
+    specs = [
+        rp.spec.ewridge("g", group="a", **common),
+        rp.spec.ewridge("p", group="b", prior_from="g", prior_weight=5.0, min_weight=0.0, **common),
+        rp.spec.ewridge("k", group="c", prior_from="p", prior_weight=5.0, min_weight=0.0, **common),
+    ]
+    bank = rp.ModelBank(specs)
+    bank.fit_predict(first)
+    second = pl.DataFrame(
+        {
+            "a": [0, 1, 0, 1],
+            "b": ["B1"] * 4,
+            "c": ["new0", "new1", "new2", "new3"],
+            "x": [1.0, 1.0, 1.0, 1.0],
+            "y": [0.0] * 4,
+            "w": [0.0] * 4,
+        }
+    )
+    scored = bank.predict(second)["k"].struct.field("pred_y").to_list()
+    learned = bank.fit_predict(second)["k"].struct.field("pred_y").to_list()
+    assert scored == learned
+    assert scored[0] is not None and scored[1] is not None
+    assert scored[0] > 0 > scored[1]

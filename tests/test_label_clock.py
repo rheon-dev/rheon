@@ -91,10 +91,12 @@ def gain(alpha):
 def fold(df, pred, coverage=0.9, rate=0.05, auto=False):
     """The served residuals folded in release order: at each accepted row,
     the held rows whose label time the row's clock has reached are released
-    in order of label time and then arrival, each decaying the folds by its
-    step from the label time released before it (capped) and folding
-    `y - pred` at its weight, its interval scored against the radius it was
-    shown; then the row reads `sigma`, its interval `pred ± m·sigma` and the
+    in order of label time and then arrival, each dated by its arrival: a
+    row newer than the newest one learned decays the folds by the clock of
+    arrivals between the two and becomes the newest, an older one decays
+    nothing and folds `y - pred` at its weight times `2^(-age/half_life)`,
+    `age` how much older it is, its interval scored against the radius it
+    was shown; then the row reads `sigma`, its interval `pred ± m·sigma` and the
     coverage, and is held, unless its label time is null. A row of weight 0
     releases nothing and is held for nothing. The multiplier `m` starts at `Φ⁻¹(1 − α/2)` on the
     first release with a residual, unscored, and steps by
@@ -116,7 +118,7 @@ def fold(df, pred, coverage=0.9, rate=0.05, auto=False):
     m, cov, cov_w, w_mean, w_rows, nbar, given = math.nan, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
     g = gain(alpha)
     hits = hit_w = 0.0
-    last = None
+    newest = None  # the arrival clock of the newest row learned
     held = []  # (label, arrival, shown radius)
     sigma, lo, hi, cover, hit_rate = (np.full(n, np.nan) for _ in range(5))
     for i in range(n):
@@ -127,10 +129,19 @@ def fold(df, pred, coverage=0.9, rate=0.05, auto=False):
         # "Score as predict"; review 2026-11-23, STRM-1).
         due = sorted(h for h in held if h[0] <= t[i]) if w[i] > 0.0 else []
         held = [h for h in held if h[0] > t[i]] if w[i] > 0.0 else held
-        for k, (label, j, shown) in enumerate(due):
-            d = 0.0 if last is None else min(float(label - last), GAP_CAP)
-            last = label
+        if newest is None and w[i] > 0.0:
+            # Before any row is learned, the place the stream began.
+            newest = t[i]
+        for k, (_label, j, shown) in enumerate(due):
+            # Dated by its arrival (review 584, P4a-11): only the
+            # differences in delay discount, not the delay every row shares.
+            if t[j] >= newest:
+                d, f = float(t[j] - newest), 1.0
+                newest = t[j]
+            else:
+                d, f = 0.0, math.exp2(-(float(newest - t[j]) / HALF_LIFE))
             lam = math.exp2(-(d / HALF_LIFE))
+            wj = w[j] * f
             r = y[j] - pred[j]
             if not math.isfinite(r):
                 # Served no prediction: no residual, and every fold ages.
@@ -143,15 +154,15 @@ def fold(df, pred, coverage=0.9, rate=0.05, auto=False):
             # The conformal step, against the radius the row was shown. A
             # row of weight 0 is no evidence: it ages the coverage and the
             # count, and takes no step.
-            if w[j] <= 0.0:
+            if wj <= 0.0:
                 cov_w *= lam
                 w_rows *= lam
             else:
                 # The mean weight at the old mean's and the row's shares.
                 prev = lam * w_rows
                 w_rows = prev + 1.0
-                if w[j] != w_mean:
-                    w_mean = (prev / w_rows) * w_mean + w[j] / w_rows
+                if wj != w_mean:
+                    w_mean = (prev / w_rows) * w_mean + wj / w_rows
                 if auto:
                     waiting = len(held) + len(due) - k - 1
                     nbar += (waiting - nbar) / w_rows
@@ -164,21 +175,21 @@ def fold(df, pred, coverage=0.9, rate=0.05, auto=False):
                     cov_w *= lam
                 else:
                     miss = abs(r) > shown
-                    cw = lam * cov_w + w[j]
-                    cov = (lam * cov_w * cov + w[j] * (0.0 if miss else 1.0)) / cw
+                    cw = lam * cov_w + wj
+                    cov = (lam * cov_w * cov + wj * (0.0 if miss else 1.0)) / cw
                     cov_w = cw
                     eta = rate
                     if nbar > 0.0:
                         eta /= 1.0 + rate * g * nbar / 0.5
-                    step = eta * (w[j] / w_mean) * ((1.0 if miss else 0.0) - alpha)
+                    step = eta * (wj / w_mean) * ((1.0 if miss else 0.0) - alpha)
                     m = max(m + step, 0.0)
             # The spread.
-            w_new = lam * rw + w[j]
-            var = (lam * rw * var + w[j] * r * r) / w_new
+            w_new = lam * rw + wj
+            var = (lam * rw * var + wj * r * r) / w_new
             rw = w_new
             # The hit rate, by sign.
-            hit_w = lam * hit_w + w[j]
-            hits = lam * hits + w[j] * float(np.sign(pred[j]) == np.sign(y[j]))
+            hit_w = lam * hit_w + wj
+            hits = lam * hits + wj * float(np.sign(pred[j]) == np.sign(y[j]))
         if rw > 0.0:
             sigma[i] = math.sqrt(max(var, 0.0))
         q = m * sigma[i] if sigma[i] > 0.0 else math.nan

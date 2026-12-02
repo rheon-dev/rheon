@@ -253,27 +253,11 @@ pub(super) fn validate_hoeffding_tree_classifier(
             ));
         }
     }
-    if !bad_classes && let (Ok(sc), Ok(lp)) = (split_criterion, leaf_prediction) {
-        let d = HoeffdingTreeClassifierCfg::default();
-        let cfg = HoeffdingTreeClassifierCfg {
-            n_features: spec.k(),
-            n_classes: t.classes.len(),
-            grace_period: t.grace_period.unwrap_or(d.grace_period),
-            delta: t.delta.unwrap_or(d.delta),
-            tau: t.tau.unwrap_or(d.tau),
-            split_criterion: sc,
-            leaf_prediction: lp,
-            nb_threshold: t.nb_threshold.unwrap_or(d.nb_threshold),
-            n_splits: t.n_splits.unwrap_or(d.n_splits),
-            min_branch_fraction: t.min_branch_fraction.unwrap_or(d.min_branch_fraction),
-            max_share_to_split: t.max_share_to_split.unwrap_or(d.max_share_to_split),
-            merit_preprune: t.merit_preprune.unwrap_or(d.merit_preprune),
-            max_depth: t.max_depth,
-            min_weight: spec.min_periods_or_default(),
-            max_state_bytes: spec.model_max_state_bytes(t.max_state_bytes),
-        };
+    if !bad_classes && split_criterion.is_ok() && leaf_prediction.is_ok() {
+        // The configuration the stream builds, so the check is of it.
         no.take(
-            cfg.validate()
+            hoeffding_tree_classifier_cfg(spec)
+                .map(|_| ())
                 .map_err(|e| prefix_lines(&spec.name, "hoeffding_tree_classifier: ", e)),
         );
     }

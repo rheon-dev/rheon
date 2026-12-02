@@ -856,16 +856,18 @@ def _floor(lags: int) -> int:
 
 
 def _ew_floor(lags: int, half_life: float) -> int:
-    """First row index where Kish effective Bartlett degrees of freedom
-    ``n_eff / (lags + 1)`` reaches 4 under ``half_life``."""
+    """First row index where the variance's size ``(Σω²)² / Σω⁴`` over
+    ``lags + 1`` reaches 4 under ``half_life`` (review 584, P7-6: the
+    statistic's degrees of freedom are its variance's)."""
     lam = 0.5 ** (1.0 / half_life)
     lam2 = lam * lam
+    lam4 = lam2 * lam2
     need = 4.0 * (lags + 1)
     c = 1
     while True:
-        w1 = (1.0 - lam**c) / (1.0 - lam)
         w2 = (1.0 - lam2**c) / (1.0 - lam2)
-        if (w1 * w1) / w2 >= need:
+        w4 = (1.0 - lam4**c) / (1.0 - lam4)
+        if (w2 * w2) / w4 >= need:
             return c - 1
         c += 1
 
@@ -903,7 +905,9 @@ class TestPerRowWhereSIsZeroButForRounding:
 
     @pytest.mark.parametrize("call", list(CALLS))
     @pytest.mark.parametrize("lags", [0, 2])
-    @pytest.mark.parametrize("half_life", [1.0, 5.0, 200.0])
+    # Each half-life one whose gate can open at both lags (review 584,
+    # P7-6: below about 8.6 rows at lags=2 the call is refused).
+    @pytest.mark.parametrize("half_life", [9.0, 20.0, 200.0])
     def test_a_constant_value_and_each_first_row_read_null(
         self, monkeypatch, call, lags, half_life
     ):
@@ -942,7 +946,7 @@ class TestPerRowWhereSIsZeroButForRounding:
     @pytest.mark.parametrize("lags", [0, 2])
     @pytest.mark.parametrize(
         ("level", "spread", "half_life"),
-        [(1e8, 1.0, 20.0), (1.0, 1e-8, 20.0), (1.0, 1e-11, 20.0), (0.0, 1e-8, 5.0),
+        [(1e8, 1.0, 20.0), (1.0, 1e-8, 20.0), (1.0, 1e-11, 20.0), (0.0, 1e-8, 9.0),
          (1.0, 1e-6, 2000.0), (1.0, 1e-6, 200.0)],
     )  # fmt: skip
     def test_a_small_spread_about_a_level_is_its_statistic(

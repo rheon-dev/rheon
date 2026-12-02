@@ -753,6 +753,19 @@ impl PyModelBank {
             .collect())
     }
 
+    /// The solves each group's failures are drawn from, where the model
+    /// counts them (`lasso`), for `check()`'s failure rate.
+    #[allow(clippy::type_complexity)]
+    fn solve_attempts(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, Option<u64>)>>> {
+        let this = slf.try_borrow().map_err(|_| busy("solve_attempts"))?;
+        Ok(this
+            .inner
+            .solve_attempts()
+            .into_iter()
+            .map(|per_spec| per_spec.into_iter().map(|(k, n)| (k.0, n)).collect())
+            .collect())
+    }
+
     /// Per spec, `{group_key_or_None: count}` of jittered/failed solves.
     #[allow(clippy::type_complexity)]
     fn solve_failures(slf: &Bound<'_, Self>) -> PyResult<Vec<Vec<(Option<String>, u64)>>> {
@@ -1410,17 +1423,23 @@ impl PyMerge {
         Ok((PyDataFrame(df), want))
     }
 
-    /// The state's bytes.
+    /// The state's bytes, made without the GIL, as a bank's are (review
+    /// 584, P5-16).
     fn save_bytes(slf: &Bound<'_, Self>) -> PyResult<Vec<u8>> {
         let this = slf.try_borrow().map_err(|_| merge_busy())?;
-        this.inner.save_bytes().map_err(PyValueError::new_err)
+        let inner = &this.inner;
+        slf.py()
+            .detach(|| inner.save_bytes())
+            .map_err(PyValueError::new_err)
     }
 
-    /// The state, written to `path` whole or not at all ([`save_err`]).
+    /// The state, written to `path` whole or not at all ([`save_err`]),
+    /// without the GIL.
     fn save(slf: &Bound<'_, Self>, path: &str) -> PyResult<()> {
         let this = slf.try_borrow().map_err(|_| merge_busy())?;
-        this.inner
-            .save(std::path::Path::new(path))
+        let inner = &this.inner;
+        slf.py()
+            .detach(|| inner.save(std::path::Path::new(path)))
             .map_err(|e| save_err(path, e))
     }
 
@@ -2167,7 +2186,11 @@ fn load_checkpoint(
     py: Python<'_>,
     data: &[u8],
 ) -> PyResult<Vec<(String, &'static str, Py<pyo3::types::PyBytes>)>> {
-    let stages = rheon_polars::load_checkpoint(data).map_err(PyValueError::new_err)?;
+    // The file's hash, its decode and each stage's hash run without the
+    // GIL, as `save_checkpoint` does (review 584, P5-16).
+    let stages = py
+        .detach(|| rheon_polars::load_checkpoint(data))
+        .map_err(PyValueError::new_err)?;
     Ok(stages
         .into_iter()
         .map(|s| {

@@ -1082,10 +1082,10 @@ fn reset_first() -> (Vec<u8>, DataFrame) {
 fn drift_kinds_specs() -> Vec<Spec> {
     [
         r#"{"name": "cusum", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 100.0, "emit_sigma": true, "emit_drift": true, "drift_kind": "cusum", "drift_delta": 0.25, "drift_threshold": 3.0}"#,
-        r#"{"name": "adwin", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset", "drift_options": {"clock": 2, "max_buckets": 2, "max_width": 400}}"#,
+        r#"{"name": "adwin", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset", "drift_options": {"scan_every_rows": 2, "max_buckets": 2, "max_width": 400}}"#,
         r#"{"name": "ddm", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "ddm", "drift_options": {"error_above": 0.15, "warm_start": 10}}"#,
         r#"{"name": "eddm", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "eddm", "drift_options": {"error_above": 0.15, "warm_start": 5, "beta": 0.95}}"#,
-        r#"{"name": "kswin", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "kswin", "drift_options": {"window_size": 40, "stat_size": 12, "alpha": 0.05, "seed": 7, "restart": false}}"#,
+        r#"{"name": "kswin", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "kswin", "drift_options": {"window_rows": 40, "stat_size": 12, "alpha": 0.05, "seed": 7, "restart": false}}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
@@ -1125,8 +1125,8 @@ fn drift_kinds_run(bytes: &[u8], input: &DataFrame) -> Ran {
 /// window's, whose state writes the range and each bucket's extent.
 fn drift_ranges_specs() -> Vec<Spec> {
     [
-        r#"{"name": "fixed", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset", "drift_options": {"clock": 2, "max_buckets": 2, "max_width": 400, "range": 0.5}}"#,
-        r#"{"name": "window", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_options": {"clock": 2, "max_buckets": 2, "max_width": 400, "range": "window", "restart": false}}"#,
+        r#"{"name": "fixed", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_action": "reset", "drift_options": {"scan_every_rows": 2, "max_buckets": 2, "max_width": 400, "range": 0.5}}"#,
+        r#"{"name": "window", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "adwin", "drift_options": {"scan_every_rows": 2, "max_buckets": 2, "max_width": 400, "range": "window", "restart": false}}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
@@ -4844,7 +4844,12 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             let what = format!("v{schema}/{}", f.name);
             assert_eq!(f.schema, schema, "{what}: a fixture of schema {}", f.schema);
             let kind = kind_of(f);
-            if schema <= 70 && ZERO_WEIGHT_CLOCK.iter().any(|z| z.0 == f.name) {
+            // Review 584, P4a-11 (proposed as a widening of rule 5's
+            // twenty-fifth exception, for the user): a late label's row is
+            // dated by its arrival, so the two label kinds' kept states of
+            // schema 71 continue by the new rule too, held to the bound.
+            let late_label = schema == 71 && LATE_LABEL_DATED.contains(&f.name);
+            if (schema <= 70 || late_label) && ZERO_WEIGHT_CLOCK.iter().any(|z| z.0 == f.name) {
                 zero_weight_clock_rule(&kind, f, &what);
                 continue;
             }
@@ -4997,12 +5002,20 @@ const ZERO_WEIGHT_CLOCK: &[(&str, f64, usize)] = &[
     // 1.67e-1, and 2 other cells (was 1.67e-1 and none).
     ("bank_gated", 0.17, 2),
     // 4.11e-2 for `v67/` and `v68/` (was 2.86e-3), 1.64e-1 for `v69/` and
-    // `v70/`.
-    ("bank_label_clock", 0.17, 0),
+    // `v70/`. Review 584, P4a-11, a late label's row dated by its arrival
+    // (proposed widening, for the user; macOS arm64, 2026-12-01): 1.21e-1
+    // for `v67/` and `v68/`, 2.08e-1 for `v69/` to `v71/`.
+    ("bank_label_clock", 0.21, 0),
     // 1.79e-2 for `v67/` and `v68/` (was 2.86e-3), 1.17e-1 for `v69/` and
-    // `v70/` (was 4.53e-2).
-    ("bank_conformal_auto", 0.12, 0),
+    // `v70/` (was 4.53e-2). P4a-11: 1.88e-1 for `v67/` to `v71/`, and 5
+    // other cells of `waiting`.
+    ("bank_conformal_auto", 0.19, 5),
 ];
+
+/// The label kinds whose kept states of schema 71 continue by the arrival
+/// dating of review 584, P4a-11, and are held to [`ZERO_WEIGHT_CLOCK`]'s
+/// bound rather than converted to the current bytes.
+const LATE_LABEL_DATED: &[&str] = &["bank_label_clock", "bank_conformal_auto"];
 
 /// [`ZERO_WEIGHT_CLOCK`]'s hold on the kept fixture `f` of `kind`.
 fn zero_weight_clock_rule(kind: &Kind, f: &Fixture, what: &str) {

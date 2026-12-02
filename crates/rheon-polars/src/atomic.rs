@@ -24,9 +24,10 @@
 //! is not flushed to its directory, so on POSIX a power loss just after it
 //! can leave the old file: "old or new" holds, and "new" is durable once the
 //! directory is, which `AtomicFile::commit_durable` waits for (a pipeline
-//! checkpoint's save). And a process killed between
-//! creating the temporary and renaming it leaves `.name.tmpPID-seq` beside
-//! the destination, which nothing removes.
+//! checkpoint's save). And a process killed between creating the temporary
+//! and renaming it leaves `.name.tmpPID-seq` beside the destination: a later
+//! process of the same pid that meets the name removes it and takes it
+//! (`AtomicFile::create`), and nothing else removes it.
 //!
 //! What a rename does not carry over is said too. The new file is the
 //! temporary, so it has the owner and group a new file gets, not the old
@@ -133,7 +134,24 @@ impl AtomicFile {
         let mut tries = 0;
         loop {
             let tmp = temp_name(&dest, NEXT_TEMP.fetch_add(1, Ordering::Relaxed))?;
-            match create_new(&tmp, &dest) {
+            // A name built from this process's pid and a sequence number it
+            // has not handed out yet belongs to no live writer: a dead
+            // process's of the same pid (a container's pid 1 killed during a
+            // save), or one planted. It is removed -- which never follows a
+            // link -- and taken new, so a restarted process does not pass
+            // over one more name a restart until every save fails (review
+            // 584, P5-8); `O_EXCL` still keeps IO-2's guarantee.
+            let made = match create_new(&tmp, &dest) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    if fs::remove_file(&tmp).is_ok() {
+                        create_new(&tmp, &dest)
+                    } else {
+                        Err(e)
+                    }
+                }
+                made => made,
+            };
+            match made {
                 Ok(file) => {
                     return Ok((
                         file,
@@ -168,10 +186,16 @@ impl AtomicFile {
     /// saving after every small chunk should save less often instead. The
     /// alternative is a state file that is not there after the crash it
     /// exists for.
-    pub(crate) fn commit(mut self) -> io::Result<()> {
+    pub(crate) fn commit(self) -> io::Result<()> {
+        self.commit_with(false)
+    }
+
+    /// [`Self::commit`], the rename written through to the disk where the
+    /// platform's rename can be asked to (`durable`, Windows).
+    fn commit_with(mut self, durable: bool) -> io::Result<()> {
         File::options().write(true).open(&self.tmp)?.sync_all()?;
         keep_mode(&self.dest, &self.tmp)?;
-        rename_over(&self.tmp, &self.dest)?;
+        rename_over(&self.tmp, &self.dest, durable)?;
         self.pending = false;
         Ok(())
     }
@@ -183,30 +207,80 @@ impl AtomicFile {
     /// returns, and an old checkpoint under new offsets would skip the rows
     /// between. It costs a second sync: on macOS arm64 a directory's
     /// `sync_all` (`F_FULLFSYNC`) took 4.0 ms, as a small file's did (PLAN
-    /// 542, the median of 21 after a small write); on Windows
-    /// the standard library cannot sync a directory, so there the rename is
-    /// durable once the filesystem writes its log, and a power loss before
-    /// that brings back the old file, whole.
+    /// 542, the median of 21 after a small write). On Windows, where the
+    /// standard library cannot sync a directory, the rename is asked to
+    /// write through (`MoveFileExW` with `MOVEFILE_WRITE_THROUGH`, which
+    /// Microsoft documents as not returning until the move is on the disk),
+    /// falling back to the plain rename where that is refused.
+    ///
+    /// What can fail without touching the file fails before the rename: the
+    /// directory is opened first, so one that cannot be opened (a folder of
+    /// mode 0300) is refused with the old file in place (review 584, P5-2).
+    /// Once the rename is done the save is done, and only its durability is
+    /// open: a filesystem that cannot sync a directory (`EINVAL`,
+    /// `ENOTSUP`) gives Windows' weaker guarantee and no error, and any
+    /// other failure of the sync is an error whose message says the new
+    /// file is in place and not known to be on the disk.
     pub(crate) fn commit_durable(self) -> io::Result<()> {
         let dir = self
             .dest
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-        self.commit()?;
-        sync_dir(&dir)
+        let handle = open_dir(&dir)?;
+        self.commit_with(true)?;
+        match sync_dir(handle) {
+            Ok(()) => Ok(()),
+            Err(e) if cannot_sync_a_dir(&e) => Ok(()),
+            Err(e) => Err(io::Error::new(
+                e.kind(),
+                format!(
+                    "the new file is in place, but syncing its folder failed, so it is not \
+                     known to survive a power loss: {e}"
+                ),
+            )),
+        }
     }
 }
 
-/// Sync a directory, so a rename inside it is on the disk.
+/// A directory opened to be synced once a rename inside it is done: opened
+/// first, so a directory that cannot be opened refuses the save before it
+/// touches the file.
 #[cfg(unix)]
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
+fn open_dir(dir: &Path) -> io::Result<Option<File>> {
+    File::open(dir).map(Some)
 }
 
 #[cfg(not(unix))]
-fn sync_dir(_dir: &Path) -> io::Result<()> {
-    Ok(())
+fn open_dir(_dir: &Path) -> io::Result<Option<File>> {
+    Ok(None)
+}
+
+/// Sync a directory opened by [`open_dir`], so a rename inside it is on the
+/// disk.
+fn sync_dir(dir: Option<File>) -> io::Result<()> {
+    dir.map_or(Ok(()), |d| d.sync_all())
+}
+
+/// Whether a failed directory sync is the filesystem's own "cannot": a
+/// system call's `EINVAL` or `ENOTSUP`, which some filesystems return for a
+/// directory's `fsync`.
+fn cannot_sync_a_dir(e: &io::Error) -> bool {
+    // Only a Unix opens a directory to sync it, and its `fsync` reports the
+    // system's code, so the code is read rather than the kind std maps it to.
+    matches!(e.raw_os_error(), Some(code) if is_einval_or_enotsup(code))
+}
+
+#[cfg(unix)]
+fn is_einval_or_enotsup(code: i32) -> bool {
+    // EINVAL is 22 on every Unix; ENOTSUP is 45 on macOS and the BSDs, 95
+    // on Linux (where it is EOPNOTSUPP).
+    code == 22 || code == if cfg!(target_os = "linux") { 95 } else { 45 }
+}
+
+#[cfg(not(unix))]
+fn is_einval_or_enotsup(_code: i32) -> bool {
+    false
 }
 
 /// How many times a rename that Windows refused for a moment is tried, and
@@ -230,14 +304,57 @@ const RENAME_PAUSE: std::time::Duration = std::time::Duration::from_millis(12);
 /// about a second, before the error is returned. The temporary stays
 /// whole meanwhile; the destination is never removed first, which would
 /// leave no file at all if the process died between the two steps.
-fn rename_over(tmp: &Path, dest: &Path) -> io::Result<()> {
+fn rename_over(tmp: &Path, dest: &Path, durable: bool) -> io::Result<()> {
     #[cfg(windows)]
     {
+        if durable {
+            match retry_while_held(|| rename_write_through(tmp, dest), std::thread::sleep) {
+                Ok(()) => return Ok(()),
+                // Held past the retries: the plain rename would be too.
+                Err(e) if held_by_another(&e) => return Err(e),
+                // Refused for another reason (a filesystem that does not
+                // take the flag): the plain rename, its weaker guarantee.
+                Err(_) => {}
+            }
+        }
         retry_while_held(|| fs::rename(tmp, dest), std::thread::sleep)
     }
     #[cfg(not(windows))]
     {
+        let _ = durable;
         fs::rename(tmp, dest)
+    }
+}
+
+/// `MoveFileExW(tmp, dest, MOVEFILE_REPLACE_EXISTING |
+/// MOVEFILE_WRITE_THROUGH)`: the rename std makes, and one that does not
+/// return until the move is on the disk, as Microsoft documents the flag.
+/// Its check on Windows is a separate task; [`rename_over`] falls back to
+/// std's rename where it is refused.
+#[cfg(windows)]
+fn rename_write_through(tmp: &Path, dest: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+    }
+    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
+    let (from, to) = (wide(tmp), wide(dest));
+    // SAFETY: both are NUL-terminated wide strings that outlive the call,
+    // which reads them and keeps no pointer.
+    let ok = unsafe {
+        MoveFileExW(
+            from.as_ptr(),
+            to.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
     }
 }
 
@@ -396,6 +513,96 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Review 584, P5-8: a temporary left at this process's next name by a
+    /// dead writer of the same pid -- a file, or a link planted there -- is
+    /// removed and the name taken new, so the save succeeds, writes
+    /// nothing through the link, and leaves no temporary.
+    #[test]
+    fn a_stale_temporary_at_the_next_name_is_taken_over() {
+        let dir = std::env::temp_dir().join(format!("rheon-atomic-stale-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("state.msgpack");
+        fs::write(&dest, b"old").unwrap();
+        let elsewhere = dir.join("elsewhere");
+        fs::write(&elsewhere, b"not to be written").unwrap();
+        for planted_link in [false, true] {
+            let next = NEXT_TEMP.load(Ordering::Relaxed);
+            // The next few names: other tests take some in between.
+            let names: Vec<PathBuf> = (next..next + 64)
+                .map(|n| temp_name(&dest, n).unwrap())
+                .collect();
+            for n in &names {
+                #[cfg(unix)]
+                if planted_link {
+                    std::os::unix::fs::symlink(&elsewhere, n).unwrap();
+                    continue;
+                }
+                let _ = planted_link;
+                fs::write(n, b"a dead writer's").unwrap();
+            }
+            write(&dest, b"new").unwrap();
+            assert_eq!(fs::read(&dest).unwrap(), b"new");
+            assert_eq!(fs::read(&elsewhere).unwrap(), b"not to be written");
+            for n in &names {
+                let _ = fs::remove_file(n);
+            }
+        }
+        let left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
+            .collect();
+        assert!(left.is_empty(), "a temporary was left: {left:?}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Review 584, P5-2: a folder that cannot be opened to be synced
+    /// refuses a durable save before the rename, so the old file is left
+    /// as it was and the error is the filesystem's.
+    #[cfg(unix)]
+    #[test]
+    fn a_durable_save_whose_folder_cannot_be_synced_leaves_the_old_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rheon-atomic-0300-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("checkpoint");
+        fs::write(&dest, b"OLD").unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o300)).unwrap();
+        let (mut f, pending) = AtomicFile::create(&dest).unwrap();
+        f.write_all(b"NEW").unwrap();
+        drop(f);
+        let got = pending.commit_durable();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        // Run as root, the folder opens: nothing to hold then.
+        if let Err(e) = got {
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
+            assert_eq!(fs::read(&dest).unwrap(), b"OLD");
+            assert_eq!(
+                fs::read_dir(&dir).unwrap().count(),
+                1,
+                "a temporary was left"
+            );
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Review 584, P5-2: a filesystem's "cannot sync a folder" is the
+    /// weaker guarantee, not a failure; any other sync error is one.
+    #[test]
+    fn a_folder_that_cannot_be_synced_is_the_weaker_guarantee() {
+        #[cfg(unix)]
+        {
+            let enotsup = if cfg!(target_os = "linux") { 95 } else { 45 };
+            assert!(cannot_sync_a_dir(&io::Error::from_raw_os_error(22)));
+            assert!(cannot_sync_a_dir(&io::Error::from_raw_os_error(enotsup)));
+            // EACCES and EIO are failures of the sync, not the filesystem's "cannot".
+            assert!(!cannot_sync_a_dir(&io::Error::from_raw_os_error(13)));
+            assert!(!cannot_sync_a_dir(&io::Error::from_raw_os_error(5)));
+        }
+        // A kind with no system code is never the filesystem's "cannot".
+        assert!(!cannot_sync_a_dir(&io::Error::other("x")));
+    }
+
     #[test]
     fn a_failed_write_leaves_the_destination_alone() {
         let dir = std::env::temp_dir().join(format!("rheon-atomic-{}", std::process::id()));
@@ -403,32 +610,32 @@ mod tests {
         let dest = dir.join("state.msgpack");
         fs::write(&dest, b"the good state").unwrap();
 
-        // Make creating the temporary fail, by putting a file where it
+        // Make creating the temporary fail, by putting a folder where it
         // goes. That is the same shape as a full disk: the failure happens
-        // on the temporary, before the destination is touched. A taken name
-        // is passed over for the next, up to `TEMP_TRIES` of them, and the
-        // name carries a process-wide sequence number, so block that many
-        // and a few hundred more: other tests in this binary take some in
-        // between. A file, not a directory: Windows refuses to create a
-        // file where a directory stands with ERROR_ACCESS_DENIED
-        // (`PermissionDenied`), not as a name taken, so a directory there
-        // ends the search at once, and on Windows the names passed over
-        // went untested (CI's Windows legs, 2026-11-24). A file there is
-        // `AlreadyExists` on every OS.
+        // on the temporary, before the destination is touched. A file there
+        // is a dead writer's and is taken over (review 584, P5-8); a folder
+        // cannot be removed as a file, so on Unix the name is passed over
+        // for the next, up to `TEMP_TRIES` of them, and the name carries a
+        // process-wide sequence number, so block that many and a few
+        // hundred more: other tests in this binary take some in between.
+        // Windows refuses to create a file where a folder stands with
+        // ERROR_ACCESS_DENIED (`PermissionDenied`), which ends the search at
+        // once; either way the save fails and the file is left as it was.
         let first = NEXT_TEMP.load(Ordering::Relaxed);
         let blockers: Vec<PathBuf> = (first..first + u64::from(TEMP_TRIES) + 512)
             .map(|n| temp_name(&dest, n).unwrap())
             .collect();
         for b in &blockers {
-            fs::write(b, b"taken").unwrap();
+            fs::create_dir(b).unwrap();
         }
 
         let err = write(&dest, b"the new state").unwrap_err();
+        #[cfg(unix)]
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{err}");
         assert_eq!(fs::read(&dest).unwrap(), b"the good state", "{err}");
 
         for b in &blockers {
-            fs::remove_file(b).unwrap();
+            fs::remove_dir(b).unwrap();
         }
         write(&dest, b"the new state").unwrap();
         assert_eq!(fs::read(&dest).unwrap(), b"the new state");

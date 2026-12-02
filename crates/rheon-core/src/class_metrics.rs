@@ -284,6 +284,12 @@ pub struct ClassMetrics {
     weight_neg: f64,
     brier_sum: f64,
     max_state_bytes: u64,
+    /// Usable rows whose score is outside `[0, 1]`: not a probability, so
+    /// `brier`, `ece` and `mce` read null, where they read the score as
+    /// given and as clipped to `[0, 1]` (review 584, P7-12). The ranking
+    /// scores stand.
+    #[serde(default)]
+    n_outside: u64,
 }
 
 /// Coalesce sorted `(score, weight)` points with identical scores into unique
@@ -366,6 +372,7 @@ impl ClassMetrics {
             weight_neg: 0.0,
             brier_sum: 0.0,
             max_state_bytes: cap,
+            n_outside: 0,
         })
     }
 
@@ -432,6 +439,9 @@ impl ClassMetrics {
         }
         validate_binary_label(y)?;
         self.reliability.push_checked(pred, y, w);
+        if !(0.0..=1.0).contains(&pred) {
+            self.n_outside = self.n_outside.saturating_add(1);
+        }
         let diff = pred - y;
         self.brier_sum += w * diff * diff;
         if y == 1.0 {
@@ -472,6 +482,7 @@ impl ClassMetrics {
         self.weight_pos += other.weight_pos;
         self.weight_neg += other.weight_neg;
         self.brier_sum += other.brier_sum;
+        self.n_outside = self.n_outside.saturating_add(other.n_outside);
         Ok(())
     }
 
@@ -561,17 +572,25 @@ impl ClassMetrics {
         Some((ap_num / w_pos).clamp(0.0, 1.0))
     }
 
+    /// Usable rows whose score was outside `[0, 1]`.
+    pub fn n_outside(&self) -> u64 {
+        self.n_outside
+    }
+
+    /// Null where a score was outside `[0, 1]`, which is no probability.
     pub fn ece(&self) -> Option<f64> {
-        self.reliability.ece()
+        self.reliability.ece().filter(|_| self.n_outside == 0)
     }
 
+    /// Null where a score was outside `[0, 1]`, which is no probability.
     pub fn mce(&self) -> Option<f64> {
-        self.reliability.mce()
+        self.reliability.mce().filter(|_| self.n_outside == 0)
     }
 
+    /// Null where a score was outside `[0, 1]`, which is no probability.
     pub fn brier(&self) -> Option<f64> {
         let w = self.weight_sum();
-        (w > 0.0).then(|| self.brier_sum / w)
+        (w > 0.0 && self.n_outside == 0).then(|| self.brier_sum / w)
     }
 
     pub fn pos_rate(&self) -> Option<f64> {

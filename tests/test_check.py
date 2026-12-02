@@ -608,8 +608,8 @@ class TestAuditTenSeeds:
     def test_every_seed_finds_it(self, name):
         make, code, column = cs.AUDIT_PLANTED[name]
         if name == "random_walk":
-            # A 5% Dickey-Fuller test (MacKinnon 2010 tau_c(n)) rejects a true
-            # random walk on 5% of draws by construction (seed 2 has tau=-3.24 < -2.86).
+            # A 1% Dickey-Fuller test (MacKinnon 2010 tau_c(n)) rejects a true
+            # random walk on 1% of draws by construction.
             hits = 0
             for seed in range(1, 10):
                 df = make(seed)
@@ -617,7 +617,7 @@ class TestAuditTenSeeds:
                 bank.fit_predict(df)
                 a = bank.audit().filter(column=column).row(0, named=True)
                 fired = not bank.check().filter(code=code, column=column).is_empty()
-                assert fired == (a["unit_root_t"] > _check.mackinnon_tau_c(a["adjacent"])), seed
+                assert fired == _random_walk_rule(a), seed
                 hits += int(fired)
             assert hits >= 8
             return
@@ -675,97 +675,109 @@ def test_without_numpy_the_gram_checks_say_they_did_not_run(monkeypatch):
     assert rp.ModelBank(specs[:1]).check().is_empty()
 
 
+def _random_walk_rule(a: dict) -> bool:
+    """The rule ``random_walk`` reads, from the audit's own columns: the
+    column persists (its lag-1 slope told from 0) and its Dickey-Fuller
+    statistic is above MacKinnon's 1% value."""
+    n, r, tau = a["adjacent"], a["autocorr"], a["unit_root_t"]
+    if tau is None or r is None or n <= 2:
+        return False
+    persists = r >= 1.0 or r * math.sqrt(n - 2) / math.sqrt(1.0 - r * r) > 1.96
+    return persists and tau > _check.mackinnon_tau_c_1pct(n)
+
+
 def test_mackinnon_tau_c_matches_statsmodels_and_detects_short_random_walk():
-    """B12: MacKinnon (2010) 5% critical values match statsmodels to 1e-12 and
-    detect random walks down to n = 25 adjacent pairs."""
+    """MacKinnon (2010)'s 5% and 1% critical values match statsmodels to
+    1e-12. Review 584, M17-9 and P7-8: ``random_walk`` reads the condition a
+    row count stood for, the column persisting and not told from a unit root,
+    at the 1% level 2.0.0 read: a random walk of 20 rows is found, where the
+    floor of 25 pairs said nothing, and white noise of any length is not."""
     from statsmodels.tsa.adfvalues import mackinnoncrit
 
     for n in (25, 30, 50, 100, 250, 1000, 10_000):
-        want = float(mackinnoncrit(N=1, regression="c", nobs=n)[1])
-        got = _check.mackinnon_tau_c(n)
-        assert got == pytest.approx(want, abs=1e-12, rel=1e-12), (n, got, want)
+        crit = mackinnoncrit(N=1, regression="c", nobs=n)
+        assert _check.mackinnon_tau_c(n) == pytest.approx(float(crit[1]), abs=1e-12, rel=1e-12)
+        assert _check.mackinnon_tau_c_1pct(n) == pytest.approx(float(crit[0]), abs=1e-12, rel=1e-12)
 
-    # A 40-row random walk (39 adjacent pairs, below the old 100-row floor) now triggers.
+    def audited(x: np.ndarray) -> rp.ModelBank:
+        frame = pl.DataFrame({"t": np.arange(len(x), dtype=float), "x": x})
+        bank = rp.ModelBank([rp.spec.audit("a", columns=["x"], clock="t", gap_cap=10.0)])
+        bank.fit_predict(frame)
+        return bank
+
     rng = np.random.default_rng(7)
     rw = np.cumsum(rng.normal(size=40))
-    df40 = pl.DataFrame({"t": np.arange(40, dtype=float), "x": rw})
-    bank40 = rp.ModelBank([rp.spec.audit("a", columns=["x"], clock="t", gap_cap=10.0)])
-    bank40.fit_predict(df40)
+    bank40 = audited(rw)
     f40 = bank40.check().filter(code="random_walk")
     assert f40.height == 1
-    assert f40["threshold"][0] == pytest.approx(_check.mackinnon_tau_c(39), abs=1e-12)
+    assert f40["threshold"][0] == pytest.approx(_check.mackinnon_tau_c_1pct(39), abs=1e-12)
 
-    # Below 25 adjacent pairs stays silent.
-    df20 = df40.head(20)
-    bank20 = rp.ModelBank([rp.spec.audit("a", columns=["x"], clock="t", gap_cap=10.0)])
-    bank20.fit_predict(df20)
-    assert bank20.check().filter(code="random_walk").is_empty()
+    # 20 rows, below the old floor of 25 pairs: the random walk is found.
+    bank20 = audited(rw[:20])
+    a20 = bank20.audit().filter(column="x").row(0, named=True)
+    assert _random_walk_rule(a20)
+    assert bank20.check().filter(code="random_walk").height == 1
+    # White noise: the check is the rule, and fires about 1% of the time.
+    flagged = 0
+    for seed in range(200):
+        bw = audited(np.random.default_rng(1000 + seed).normal(size=12))
+        aw = bw.audit().filter(column="x").row(0, named=True)
+        fired = not bw.check().filter(code="random_walk").is_empty()
+        assert fired == _random_walk_rule(aw), seed
+        flagged += int(fired)
+    assert flagged <= 6, flagged  # about 1% of 200, with room for chance
 
 
 def test_lasso_solve_failures_uses_rate_threshold():
-    """B12: lasso solve_failures triggers on failure rate > 5% (with >= 20 learned
-    rows), not on raw failure count > 10."""
-    # High failure rate (> 5%) on strongly collinear features with tiny max_iter fires.
+    """Review 584, P7-4: lasso's ``solve_failures`` is told by its rate over
+    the model's own count of descents (one per target and penalty of each
+    solve), past the binomial tail at 5%, whatever the solve schedule: at a
+    half-life of 50, 500 and 5,000 rows, where a solve runs every
+    ``half_life / 50`` rows, a lasso whose every solve fails is told, where
+    the rate over rows had gone quiet past 1,000."""
     rng = np.random.default_rng(0)
-    n = 120
+    n = 2000
     x0 = rng.normal(size=n)
     x1 = x0 + 1e-4 * rng.normal(size=n)
     y = 2.0 * x0 - x1 + 0.1 * rng.normal(size=n)
     df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
-    spec = rp.spec.lasso(
-        "las", targets=["y"], features=["x0", "x1"], half_life=50.0, penalties=[1e-4], max_iter=2
-    )
-    bank = rp.ModelBank([spec])
-    bank.fit_predict(df)
-    n_fail = bank.solve_failures()["solve_failures"].item()
-    assert n_fail / n > _check.LASSO_FAIL_RATE
-    f = bank.check().filter(code="solve_failures")
-    assert f.height == 1
-    row = f.row(0, named=True)
-    assert row["severity"] == "info"
-    assert row["threshold"] == _check.LASSO_FAIL_RATE
-    assert row["value"] == pytest.approx(n_fail / n, rel=1e-12)
+    for half_life in (50.0, 500.0, 5000.0):
+        spec = rp.spec.lasso(
+            "las",
+            targets=["y"],
+            features=["x0", "x1"],
+            half_life=half_life,
+            penalties=[1e-4],
+            max_iter=2,
+        )
+        bank = rp.ModelBank([spec])
+        bank.fit_predict(df)
+        n_fail = bank.solve_failures()["solve_failures"].item()
+        solves = bank._native.solve_attempts()[0][0][1]
+        assert solves is not None and 0 < n_fail <= solves, (half_life, n_fail, solves)
+        f = bank.check().filter(code="solve_failures")
+        assert f.height == 1, (half_life, n_fail, solves)
+        row = f.row(0, named=True)
+        assert row["severity"] == "info"
+        assert row["threshold"] == _check.LASSO_FAIL_RATE
+        assert row["value"] == pytest.approx(n_fail / solves, rel=1e-12)
 
-    # Rate-based gate: 11 failures in 10,000,000 learned rows must NOT trigger,
-    # and an early hiccup at < 20 learned rows must NOT trigger.
-    class _ProxyNative:
-        def __init__(self, inner: object, learned: int) -> None:
-            self._inner = inner
-            self._learned = learned
-
-        def __getattr__(self, item: str) -> object:
-            return getattr(self._inner, item)
-
-        def summary(self, specs: list[int], keys: object) -> pl.DataFrame:
-            return self._inner.summary(specs, keys).with_columns(  # type: ignore[attr-defined]
-                pl.lit(self._learned, pl.Int64).alias("rows_learned"),
-                pl.lit(self._learned, pl.Int64).alias("rows_fed"),
-                pl.lit(self._learned, pl.Int64).alias("rows_processed"),
-            )
-
-    class _ProxyBank:
-        def __init__(self, inner: rp.ModelBank, learned: int) -> None:
-            self._inner = inner
-            self._specs = inner._specs
-            self._native = _ProxyNative(inner._native, learned)
-
-        def __getattr__(self, item: str) -> object:
-            return getattr(self._inner, item)
-
+    # The binomial tail decides, with no floor of rows: 2 of 2 is told, 2 of
+    # 20 is not, and 11 of 10,000,000 is not.
     g_key = bank.summary()["group"][0]
-    for learned, fails, should_fire in [
+    for solves, fails, should_fire in [
         (10_000_000, 11, False),
-        (15, 5, False),
-        (100, 5, False),
-        (100, 6, True),
+        (20, 2, False),
+        (2, 2, True),
+        (100, 12, True),
     ]:
-        pb = _ProxyBank(bank, learned)
         found = _check._spec_findings(
-            pb,  # type: ignore[arg-type]
+            bank,
             0,
             None,
             {("las", g_key): fails},
+            {("las", g_key): solves},
             np,
         )
         codes = [r.code for r in found]
-        assert ("solve_failures" in codes) == should_fire, (learned, fails, codes)
+        assert ("solve_failures" in codes) == should_fire, (solves, fails, codes)

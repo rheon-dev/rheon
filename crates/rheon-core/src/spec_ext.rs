@@ -466,4 +466,183 @@ mod tests {
         assert!((got - want).abs() <= 1e-13, "{got} vs {want}");
         assert!(sp.has_shape());
     }
+
+    /// The auxiliary regression's `n_kish · R²` by its definition, from
+    /// rows `(y, xs)` at weights `ω`: the weighted normal equations of `y`
+    /// on `[1, xs]` solved by `crate::oracle`'s LU, which no accumulator
+    /// here runs, and the centred weighted `R²` of the fit.
+    fn lm_by_definition(rows: &[(f64, Vec<f64>, f64)]) -> f64 {
+        let p = rows[0].1.len() + 1;
+        let (mut a, mut b) = (vec![0.0; p * p], vec![0.0; p]);
+        let (mut sw, mut sw2) = (0.0, 0.0);
+        for (y, xs, w) in rows {
+            let z: Vec<f64> = std::iter::once(1.0).chain(xs.iter().copied()).collect();
+            for i in 0..p {
+                b[i] += w * z[i] * y;
+                for j in 0..p {
+                    a[i * p + j] += w * z[i] * z[j];
+                }
+            }
+            sw += w;
+            sw2 += w * w;
+        }
+        let beta = crate::oracle::solve(&a, &b);
+        let ybar = rows.iter().map(|(y, _, w)| w * y).sum::<f64>() / sw;
+        let (mut ss_res, mut ss_tot) = (0.0, 0.0);
+        for (y, xs, w) in rows {
+            let fit = beta[0] + xs.iter().zip(&beta[1..]).map(|(x, c)| x * c).sum::<f64>();
+            ss_res += w * (y - fit) * (y - fit);
+            ss_tot += w * (y - ybar) * (y - ybar);
+        }
+        (sw * sw / sw2) * (1.0 - ss_res / ss_tot)
+    }
+
+    /// Review 584, P3-18: ARCH LM against its auxiliary regression solved by
+    /// the oracle, unweighted and under a decay with weights; `None` up to
+    /// `n_kish = L + 1` and a value one row past it; a cleared ring takes
+    /// `L` rows to refill before a row is folded again; a row whose fourth
+    /// power overflows only ages.
+    #[test]
+    fn arch_lm_is_its_auxiliary_regression_on_both_sides_of_its_threshold() {
+        let lags = 3;
+        for (lam, weighted) in [(1.0, false), (0.5f64.powf(1.0 / 40.0), true)] {
+            let mut st = 5841u64;
+            let mut a = ArchLm::new(lags);
+            let mut e2s: Vec<f64> = Vec::new();
+            let mut rows: Vec<(f64, Vec<f64>, f64)> = Vec::new();
+            for i in 0..120 {
+                let e = lcg(&mut st) * (1.0 + 0.5 * (i % 5) as f64);
+                let w = if weighted {
+                    0.5 + (lcg(&mut st) + 1.0)
+                } else {
+                    1.0
+                };
+                a.update(e, lam, w);
+                for r in &mut rows {
+                    r.2 *= lam;
+                }
+                if e2s.len() >= lags {
+                    let xs: Vec<f64> = e2s[e2s.len() - lags..].iter().rev().copied().collect();
+                    rows.push((e * e, xs, w));
+                }
+                e2s.push(e * e);
+                let n_kish = if rows.is_empty() {
+                    0.0
+                } else {
+                    let sw: f64 = rows.iter().map(|r| r.2).sum();
+                    let sw2: f64 = rows.iter().map(|r| r.2 * r.2).sum();
+                    sw * sw / sw2
+                };
+                match a.lm() {
+                    None => assert!(n_kish <= (lags + 1) as f64 + 1e-9, "row {i}: {n_kish}"),
+                    Some(got) => {
+                        assert!(n_kish > (lags + 1) as f64 - 1e-9, "row {i}: {n_kish}");
+                        let want = lm_by_definition(&rows);
+                        assert!(
+                            (got - want).abs() <= 1e-9 * want.abs().max(1.0),
+                            "lam {lam}, row {i}: {got} vs {want}"
+                        );
+                    }
+                }
+            }
+            assert!(a.lm().is_some());
+        }
+        // Unweighted, undecayed: rows L..2L+1 fill the regression to n = L + 1
+        // (None), the next makes it L + 2 (a value).
+        let mut a = ArchLm::new(lags);
+        let mut st = 5842u64;
+        for _ in 0..(2 * lags + 1) {
+            a.update(lcg(&mut st), 1.0, 1.0);
+        }
+        assert!(a.lm().is_none());
+        a.update(lcg(&mut st), 1.0, 1.0);
+        assert!(a.lm().is_some());
+        // A cleared ring folds no row until it holds L lags again.
+        let before = a.clone();
+        a.clear_lags();
+        for _ in 0..lags {
+            a.update(0.3, 1.0, 1.0);
+        }
+        assert_eq!(a.lm(), before.lm(), "the ring refilling folds nothing");
+        // A row whose e^4 overflows only ages.
+        let held = a.clone();
+        a.update(1e80, 1.0, 1.0);
+        assert_eq!(a.lm(), held.lm());
+    }
+
+    /// Review 584, P3-18: White's test against its auxiliary regression
+    /// solved by the oracle, with and without the cross products, under a
+    /// decay with weights; `None` up to `n_kish = q + 1`.
+    #[test]
+    fn white_is_its_auxiliary_regression_on_both_sides_of_its_threshold() {
+        for interaction in [true, false] {
+            let k = 2;
+            let q = WhiteTest::n_terms(k, interaction);
+            let lam = 0.5f64.powf(1.0 / 60.0);
+            let mut t = WhiteTest::new(k, interaction);
+            let mut rows: Vec<(f64, Vec<f64>, f64)> = Vec::new();
+            let mut st = 5843u64;
+            for i in 0..150 {
+                let x = [lcg(&mut st), lcg(&mut st)];
+                let e = lcg(&mut st) * (1.0 + x[0] * x[0]);
+                let w = 0.5 + (lcg(&mut st) + 1.0);
+                t.update(&x, e, lam, w);
+                for r in &mut rows {
+                    r.2 *= lam;
+                }
+                let terms = if interaction {
+                    vec![x[0], x[1], x[0] * x[0], x[0] * x[1], x[1] * x[1]]
+                } else {
+                    vec![x[0] * x[0], x[1] * x[1]]
+                };
+                rows.push((e * e, terms, w));
+                let sw: f64 = rows.iter().map(|r| r.2).sum();
+                let sw2: f64 = rows.iter().map(|r| r.2 * r.2).sum();
+                let n_kish = sw * sw / sw2;
+                match t.lm(&[0, 1]) {
+                    None => assert!(n_kish <= (q + 1) as f64 + 1e-9, "row {i}: {n_kish}"),
+                    Some(got) => {
+                        let want = lm_by_definition(&rows);
+                        assert!(
+                            (got - want).abs() <= 1e-8 * want.abs().max(1.0),
+                            "interaction {interaction}, row {i}: {got} vs {want}"
+                        );
+                    }
+                }
+            }
+            assert!(t.lm(&[0, 1]).is_some());
+        }
+    }
+
+    /// Review 584, P3-18: Spiegelhalter's `z` under a decay with weights is
+    /// its formula at weights `ω_t = w_t λ^(n − t)`, the denominator's at
+    /// `ω²`, which keeps `Var(z) = 1`.
+    #[test]
+    fn spiegelhalter_under_a_decay_is_its_formula_at_the_decayed_weights() {
+        let lam = 0.5f64.powf(1.0 / 25.0);
+        let mut st = 5844u64;
+        let mut sp = Spiegelhalter::new();
+        let mut rows = Vec::new();
+        for _ in 0..200 {
+            let p = 0.05 + 0.9 * ((lcg(&mut st) + 1.0) * 0.5);
+            let y = if lcg(&mut st) > 0.0 { 1.0 } else { 0.0 };
+            let w = 0.5 + (lcg(&mut st) + 1.0);
+            sp.update(p, y, lam, w);
+            rows.push((p, y, w));
+        }
+        let n = rows.len();
+        let (mut num, mut den) = (0.0, 0.0);
+        for (t, (p, y, w)) in rows.iter().enumerate() {
+            let omega = w * lam.powi((n - 1 - t) as i32);
+            let a = 1.0 - 2.0 * p;
+            num += omega * (y - p) * a;
+            den += omega * omega * a * a * p * (1.0 - p);
+        }
+        let want = num / den.sqrt();
+        let got = sp.z().unwrap();
+        assert!(
+            (got - want).abs() <= 1e-11 * want.abs().max(1.0),
+            "{got} vs {want}"
+        );
+    }
 }

@@ -264,9 +264,17 @@ shows them at work.
     known by then, and held until the first row whose clock reaches its
     label time, exactly at the time included. Then its label is scored
     against the prediction, interval and spread the row was served with,
-    and the row is learned at its label time, so a short delay can be
-    learned before an earlier long one. ``resid`` on the row is its label
-    less that served prediction. ``embargo=d`` is the case
+    and the row is learned then, so a short delay can be learned before an
+    earlier long one. A learned row is dated by its own arrival, not its
+    label time: one newer than every row learned moves the model's clock to
+    its arrival, and one older than the newest learned is learned with no
+    step at its weight times ``0.5 ** (age / half_life)``, its age being how
+    much older it arrived, on the capped clock. So only the differences in
+    delay discount, and a delay every row shares does not shrink the weight
+    the model reports and gates on. A row scored reads its distance from
+    the newest row learned. A window (``window_size``) keeps its rows by
+    their label times. ``resid`` on the row is its label less that served
+    prediction. ``embargo=d`` is the case
     ``label_clock = clock + d``, and gives the same numbers wherever the
     clock adds up exactly. A row with weight 0 is held for nothing and
     releases nothing, as under ``embargo``: it is scored as ``predict``
@@ -284,9 +292,11 @@ shows them at work.
     ``labels_dropped``, as a clock reset's drop is. Rows still held at the
     end are not learned unless the state is saved and resumed. Refused
     beside ``embargo``, a window-expression target, ``group_close``, a
-    ``session`` column and ``drift_action="reset"``, and for ``holt``,
-    ``kalman``, ``hmm`` and ``micro``, whose score reaches from the newest
-    learned row. Cost: a held row is placed in label-time order by
+    ``session`` column and ``drift_action="reset"``; for ``holt``,
+    ``kalman``, ``hmm``, ``micro``, ``hawkes`` and a clock ``bocpd``, whose
+    score reaches from the newest learned row; and for ``ar``,
+    ``vector_ar``, ``sarima``, ``garch`` and ``dcc``, whose prediction reads
+    the newest values learned as its lags. Cost: a held row is placed in label-time order by
     bisection, moving the shorter side of the buffer, 0.006 microseconds a
     row with about 100 rows held and 0.38 with about 800 (Apple M4 Pro).
 ``group``, ``group_close``
@@ -882,7 +892,8 @@ The diagnostics add, per slot:
        - ``"adwin"``, Bifet and Gavaldà's (2007) adaptive window on
          ``|resid|``, flag for flag river's ``drift.ADWIN``: an exponential
          histogram of the last rows (``max_buckets`` buckets of each size,
-         default 5), scanned every ``clock`` rows (32) once it holds more
+         default 5), scanned every ``scan_every_rows`` rows (32, river's
+         ``clock``) once it holds more
          than ``grace_period`` (10), and cut where some split into ``n0``
          older and ``n1`` newer rows, each at least
          ``min_window_length`` (5), has means further apart than
@@ -907,7 +918,8 @@ The diagnostics add, per slot:
          target's units (0.5 for a probability of a 0/1 target makes an
          error a misclassification). DDM (Gama et al. 2004) flags past
          ``warm_start`` rows (default 30) where ``p + s`` passes
-         ``p_min + drift_threshold * s_min`` (default 3, and above 1),
+         ``p_min + drift_sigmas * s_min`` (default 3, and above 1;
+         river's ``drift_threshold``),
          ``p`` the error rate, ``s = sqrt(p * (1 - p) / n)``, and
          ``(p_min, s_min)`` the pair where ``p + s`` was least. EDDM (Baena-García et al. 2006)
          keeps the mean ``p'`` and sample deviation ``s'`` of the rows
@@ -916,8 +928,8 @@ The diagnostics add, per slot:
          its largest value. Each is river's ``drift.binary`` detector,
          flag for flag; river's warning levels are not kept.
        - ``"kswin"``, Raab et al.'s (2020) windowed Kolmogorov-Smirnov
-         test on ``|resid|``: a ring of the last ``window_size`` rows
-         (default 100), each row drawing ``stat_size`` (30) of the older
+         test on ``|resid|``: a ring of the last ``window_rows`` rows
+         (default 100; river's ``window_size``), each row drawing ``stat_size`` (30) of the older
          ones and comparing them with the newest ``stat_size`` by the
          two-sample statistic ``D``; a break where its exact p-value is at
          most ``alpha`` (0.005) and ``D > 0.1``, river's rule. The draw is
@@ -925,7 +937,11 @@ The diagnostics add, per slot:
          algorithm), so a stream draws the same samples however it is
          chunked, and river's own draw is not reproduced.
 
-       Their settings go in ``drift_options``, by river's names; a key the
+       Their settings go in ``drift_options``, by river's names but for
+       three that the spec uses for another thing: river's ``clock`` is
+       ``scan_every_rows``, KSWIN's ``window_size`` is ``window_rows`` and
+       DDM's ``drift_threshold`` is ``drift_sigmas``, and river's spelling
+       of each is refused naming the spec's. A key the
        kind does not read is refused, and so are ``drift_delta`` and
        ``drift_threshold`` beside a kind that does not read them. ADWIN,
        DDM, EDDM and KSWIN count rows, not clock: each statistic is defined
@@ -939,7 +955,7 @@ The diagnostics add, per slot:
        held at the call to ``max_state_bytes`` (default 256 KB a group,
        every slot together, at most 64 MiB): ADWIN's at its ``max_width``,
        ``104 * levels + 104`` bytes at ``max_buckets = 5``, under 2 KB at a
-       million rows; KSWIN's ``8 * window_size + 48``.
+       million rows; KSWIN's ``8 * window_rows + 48``.
    * - ``emit_calibration``
      - ``calibration_slope_<slot>``, ``calibration_intercept_<slot>``,
        ``calibration_wald_<slot>``

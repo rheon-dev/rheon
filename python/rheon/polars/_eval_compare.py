@@ -335,8 +335,9 @@ def hln_ew_factor_expr(w1: pl.Expr, w2: pl.Expr, lags: int) -> pl.Expr:
 # ---------------------------------------------------------------------------
 
 
-def _gw_state_bytes(q: int, lags: int, instrument_lags: int) -> int:
-    return 8 * ((lags + 1) * q * q + q * lags + q + instrument_lags + 2)
+def _gw_state_bytes(q: int, lags: int, instrument_lags: int, horizon: int = 1) -> int:
+    ring = instrument_lags + horizon - 1 if instrument_lags > 0 else 0
+    return 8 * ((lags + 1) * q * q + q * lags + q + ring + 2)
 
 
 def _cholesky_quad_form(mat: list[list[float]], b: list[float]) -> float | None:
@@ -366,11 +367,25 @@ def _cholesky_quad_form(mat: list[list[float]], b: list[float]) -> float | None:
     return sum(v * v for v in y)
 
 
+def _key(vals: Iterable[Any]) -> tuple[Any, ...]:
+    """A group key as a dict key: every NaN the one object ``math.nan``, so
+    a NaN key is one key as Polars' ``group_by`` reads it, where a NaN read
+    a row at a time equalled nothing and opened a state of its own (review
+    584, P7-13)."""
+    return tuple(math.nan if isinstance(v, float) and v != v else v for v in vals)
+
+
 @dataclass
 class _GwState:
     q: int
     lags: int
     instrument_lags: int
+    #: The rows the target looks ahead: the newest differential known when
+    #: row ``t`` is forecast is ``d_{t - horizon}`` (review 584, P7-2).
+    horizon: int = 1
+    #: The decay a row under ``half_life``: lag ``l``'s term of ``Ω`` carries
+    #: ``λ^l``, the weights' ``ω_t ω_{t-l} = λ^l ω_t²`` (review 584, P7-15).
+    lam: float = 1.0
     count: int = 0
     w: float = 0.0
     q_sum: float = 0.0
@@ -382,8 +397,11 @@ class _GwState:
     def __post_init__(self) -> None:
         self.zs = [0.0] * self.q
         self.gam = [[[0.0] * self.q for _ in range(self.q)] for _ in range(self.lags + 1)]
-        self.ring_d = deque(maxlen=self.instrument_lags)
+        self.ring_d = deque(maxlen=self._ring())
         self.zring = deque(maxlen=self.lags)
+
+    def _ring(self) -> int:
+        return self.instrument_lags + self.horizon - 1 if self.instrument_lags > 0 else 0
 
     def step(self, d: float, exog: Sequence[float], lam: float) -> None:
         q = self.q
@@ -397,15 +415,17 @@ class _GwState:
                 for row in g:
                     for j in range(q):
                         row[j] *= lam
-        if len(self.ring_d) < self.instrument_lags:
-            if self.instrument_lags > 0:
-                self.ring_d.append(d)
+        if len(self.ring_d) < self._ring():
+            self.ring_d.append(d)
             return
         z = [0.0] * q
         z[0] = d
         idx = 1
         if self.instrument_lags > 0:
-            for prev in reversed(self.ring_d):
+            # d_{t-h}, ..., d_{t-h-L+1}: the oldest L of the ring, newest
+            # first; the h - 1 after them are not yet known at row t.
+            known = list(self.ring_d)[: self.instrument_lags]
+            for prev in reversed(known):
                 z[idx] = prev * d
                 idx += 1
         for v in exog:
@@ -447,7 +467,7 @@ class _GwState:
         g0 = self.gam[0]
         om = [[g0[i][j] * inv_w for j in range(q)] for i in range(q)]
         for lag in range(1, self.lags + 1):
-            wt = (1.0 - lag / (self.lags + 1.0)) * inv_w
+            wt = (1.0 - lag / (self.lags + 1.0)) * inv_w * self.lam**lag
             gl = self.gam[lag]
             for i in range(q):
                 om_i = om[i]
@@ -516,6 +536,7 @@ def _gw_chunk_rows(
     inst_cols: list[str],
     lags: int,
     instrument_lags: int,
+    horizon: int,
     lam: float,
     min_samples: int,
     name: str,
@@ -553,10 +574,12 @@ def _gw_chunk_rows(
                 exog.append(float(v))
             if not ok:
                 continue
-            key = tuple(kc[i] for kc in key_cols) if keys else ()
+            key = _key(kc[i] for kc in key_cols) if keys else ()
             st = by_key.get(key)
             if st is None:
-                st = _GwState(q=q, lags=lags, instrument_lags=instrument_lags)
+                st = _GwState(
+                    q=q, lags=lags, instrument_lags=instrument_lags, horizon=horizon, lam=lam
+                )
                 by_key[key] = st
             st.step(float(d_val), exog, lam)
             vals[i] = st.stat(min_samples)
@@ -579,6 +602,7 @@ def giacomini_white(
     linex_a: float | None = None,
     lags: int = 0,
     instrument_lags: int = 1,
+    horizon: int = 1,
     instruments: Sequence[str] | None = None,
     group: str | Iterable[str] | None = None,
     half_life: float | None = None,
@@ -601,6 +625,7 @@ def giacomini_white(
     linex_a: float | None = None,
     lags: int = 0,
     instrument_lags: int = 1,
+    horizon: int = 1,
     instruments: Sequence[str] | None = None,
     group: str | Iterable[str] | None = None,
     half_life: None = None,
@@ -623,6 +648,7 @@ def giacomini_white(
     linex_a: float | None = None,
     lags: int = 0,
     instrument_lags: int = 1,
+    horizon: int = 1,
     instruments: Sequence[str] | None = None,
     group: str | Iterable[str] | None = None,
     half_life: float,
@@ -645,6 +671,7 @@ def giacomini_white(
     linex_a: float | None = None,
     lags: int = 0,
     instrument_lags: int = 1,
+    horizon: int = 1,
     instruments: Sequence[str] | None = None,
     group: str | Iterable[str] | None = None,
     half_life: float | None = None,
@@ -676,13 +703,26 @@ def giacomini_white(
         ``"linex"`` (requires non-zero ``linex_a``), or a callable mapping a
         residual Polars expression to a loss expression.
     ``lags``
-        Newey-West Bartlett lag truncation order ``L >= 0`` (0 by default).
+        Newey-West Bartlett lag truncation order ``L >= 0`` of ``Ω``, the
+        variance's (0 by default). It widens the variance and does nothing
+        for the instruments' mean.
     ``instrument_lags``
         Number of lagged loss differentials included in the instrument vector
-        beside the constant (1 by default; 0 gives the unconditional test).
+        beside the constant (1 by default; 0 gives the unconditional test):
+        ``d_{t-horizon}, ..., d_{t-horizon-instrument_lags+1}``.
+    ``horizon``
+        The rows the target looks ahead, 1 by default (a target of the row
+        itself). An instrument must be known when the row is forecast, and
+        the newest differential known then is ``d_{t-horizon}``: under a
+        target summed over the next ``h`` rows, ``d_{t-1}`` shares ``h - 1``
+        shocks with ``d_t``, so with the instruments starting at lag 1 the
+        test rejected an exact null on every stream of 500 rows at ``h = 5``
+        (5% at lag ``h``, measured on 400 streams).
     ``instruments``
         Optional sequence of numeric column names in ``df`` appended to the
-        instrument vector ``h_t``.
+        instrument vector ``h_t``. Each must be known at the row's forecast
+        time: a feature of the row is, a column made from the target is
+        not.
     ``group``
         Optional group column or list of columns to test each group separately.
     ``half_life``
@@ -729,9 +769,16 @@ def giacomini_white(
     values = build_loss_diffs(who, pairs, loss, quantile, linex_a)
     lags_i = _eval._lags(who, lags)
     inst_lags_i = _check_nonneg_int(who, "instrument_lags", instrument_lags)
+    horizon_i = _check_nonneg_int(who, "horizon", horizon)
+    if horizon_i < 1:
+        msg = (
+            f"{who}: horizon must be at least 1, but it is {horizon_i}: it is the rows the "
+            "target looks ahead, 1 for a target of the row itself. Set horizon to 1 or more."
+        )
+        raise ValueError(msg)
     inst_cols = _validate_instruments(who, probe, instruments)
     q = 1 + inst_lags_i + len(inst_cols)
-    state_bytes = _gw_state_bytes(q, lags_i, inst_lags_i)
+    state_bytes = _gw_state_bytes(q, lags_i, inst_lags_i, horizon_i)
     if state_bytes > _GW_CAP_BYTES:
         msg = (
             f"{who}: state per group at q={q} instruments and lags={lags_i} would hold "
@@ -752,6 +799,7 @@ def giacomini_white(
                 inst_cols,
                 lags_i,
                 inst_lags_i,
+                horizon_i,
                 lam,
                 min_samples,
                 name,
@@ -774,6 +822,7 @@ def giacomini_white(
                         inst_cols,
                         lags_i,
                         inst_lags_i,
+                        horizon_i,
                         lam,
                         min_samples,
                         name,
@@ -785,7 +834,17 @@ def giacomini_white(
             return _eval._row_query(df, needed, schema, _step)
         states: dict[str, dict[tuple[Any, ...], _GwState]] = {t: {} for t in values}
         return _gw_chunk_rows(
-            df, values, keys, inst_cols, lags_i, inst_lags_i, lam, min_samples, name, states
+            df,
+            values,
+            keys,
+            inst_cols,
+            lags_i,
+            inst_lags_i,
+            horizon_i,
+            lam,
+            min_samples,
+            name,
+            states,
         )
 
     # Summary mode (DataFrame or streaming LazyFrame).
@@ -826,10 +885,10 @@ def giacomini_white(
                     exog.append(float(v))
                 if not ok:
                     continue
-                key = tuple(kc[i] for kc in key_cols) if keys else ()
+                key = _key(kc[i] for kc in key_cols) if keys else ()
                 st = by_key.get(key)
                 if st is None:
-                    st = _GwState(q=q, lags=lags_i, instrument_lags=inst_lags_i)
+                    st = _GwState(q=q, lags=lags_i, instrument_lags=inst_lags_i, horizon=horizon_i)
                     by_key[key] = st
                     order.append(key)
                 st.step(float(d_val), exog, 1.0)
@@ -957,7 +1016,7 @@ def _mean_seqtest_chunk(
                         )
                         raise RefusedValueError(msg)
                 r = (dv / bound + 1.0) * 0.5
-                key = tuple(kc[i] for kc in key_cols) if keys else ()
+                key = _key(kc[i] for kc in key_cols) if keys else ()
                 grouped_idx.setdefault(key, []).append(i)
                 grouped_r.setdefault(key, []).append(r)
 
@@ -1029,7 +1088,7 @@ def _mean_seqtest_chunk(
                         )
                         raise RefusedValueError(msg)
                 u = dv / bound
-                key = tuple(kc[i] for kc in key_cols) if keys else ()
+                key = _key(kc[i] for kc in key_cols) if keys else ()
                 st_b: _BettingGroup | None = by_key.get(key)
                 if st_b is None:
                     st_b = _BettingGroup()
@@ -1140,7 +1199,33 @@ def mean_seqtest(
 
     Unlike :func:`seqtest`, which tests whether the sign leans one way, this
     tests the mean ``E[d_t]`` directly for observations bounded in
-    ``[-bound, bound]``, remaining valid under optional stopping at every row.
+    ``[-bound, bound]``, remaining valid under optional stopping at every row
+    on one condition: each ``d_t`` has the tested mean given the rows before
+    it. Differentials that persist break it, since the running mean then
+    predicts the next value: over 400 mean-zero streams of 5,000 rows at
+    ``alpha=0.05``, ``reject_<t>`` was true on some row of 2.5% of
+    independent streams, of 99.8% where the differential is an AR(1) at 0.9,
+    and of 75.2% where the target looks 5 rows ahead. Under such errors test
+    one row in each block longer than the errors' memory, as :func:`seqtest`
+    advises.
+
+    Each row ``r = (d / bound + 1) / 2`` is in ``[0, 1]``. Under
+    ``method="cm_eb"`` the running mean is ``μ_t = Σ r / t``, the
+    intrinsic time ``v_t = Σ (r_s - μ_{s-1})²`` (``μ_0 = 1/2``), and the
+    bounds ``μ_t ± b(v_t) / t``, clipped to ``[0, 1]``, where ``b`` is
+    Howard et al.'s gamma-exponential mixture boundary tuned to ``v_opt``
+    (in the units of ``r``, squared, not of ``d``), each side at ``alpha /
+    2``; the bounds are read back in ``d``'s units. Under
+    ``method="betting"`` with ``u = d / bound``, the bets ``λ⁺ = clip(μ /
+    (σ² + μ²), 0, 1/2)`` and ``λ⁻ = clip(-μ / (σ² + μ²), 0, 1/2)`` are
+    taken from the rows before (``μ`` and ``σ²`` their mean and variance of
+    ``u``), and ``log e⁺ += ln(1 + λ⁺ u)``, ``log e⁻ += ln(1 - λ⁻ u)``; a
+    side rejects once its ``log e`` reaches ``ln(2 / alpha)``, each side at
+    ``alpha / 2``.
+
+    ``reject_<t>`` is the row's own reading and can go back to false: the
+    test's rejection is the first row it is true. Under ``clip=True`` the
+    mean tested is the clipped differential's, not ``d``'s.
 
     .. rubric:: Parameters
 

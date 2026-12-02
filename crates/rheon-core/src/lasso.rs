@@ -403,6 +403,12 @@ pub struct Lasso {
     /// number for good is no warm-up, and nor is a window that holds fewer
     /// once rows have aged out of it.
     pub solve_failures: u64,
+    /// Coordinate descents run, one per target and path point of each
+    /// solve: the trials `solve_failures` is drawn from, so its rate is
+    /// failures over descents whatever the solve schedule (review 584,
+    /// P7-4). 0 in a state written before it, which counts from its load.
+    #[serde(default)]
+    pub solve_attempts: u64,
     /// Whether the explicit cadence's first period runs on the default
     /// weight-share schedule (`since::FirstPeriod`; task 278): set by a
     /// spec with a `solve_every` of its own, and cleared on the row that
@@ -584,6 +590,7 @@ impl Lasso {
             rows_since_solve: 0,
             weight_since_solve: 0.0,
             solve_failures: 0,
+            solve_attempts: 0,
             first_period_by_share: false,
             win,
             zbuf: vec![0.0; k_total],
@@ -1089,6 +1096,7 @@ impl Lasso {
         let np = self.cfg.n_lambdas();
         let mut out = vec![vec![vec![0.0; k_total]; np]; self.cfg.n_targets];
         let mut unconverged = 0u64;
+        let mut attempts = 0u64;
 
         // One set of statistics per Gram, for the targets that read it.
         for (g, gram) in grams.iter().enumerate() {
@@ -1171,6 +1179,7 @@ impl Lasso {
                     // that holds the Kish size under the bound for good
                     // is no warm-up). Asked only of a descent that failed:
                     // a solve past its warm-up pays nothing for it.
+                    attempts += 1;
                     if !converged
                         && !crate::gramfit::young(
                             gram.n_kish(),
@@ -1216,6 +1225,7 @@ impl Lasso {
             }
         }
         self.solve_failures += unconverged;
+        self.solve_attempts += attempts;
         self.beta = Some(Fit(out));
         self.since_solve.restart();
         self.rows_since_solve = 0;

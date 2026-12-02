@@ -504,26 +504,43 @@ pub(super) fn collect_live_parent_prior(
             let stream = &parent_states[at];
             if let Some((_, model)) = stream.first_model() {
                 let settled = stream.first_settled();
-                let up = upstream_pre.and_then(|u| {
-                    if u.pre.is_empty() {
-                        None
-                    } else {
-                        u.pre.get(base * width..(base + 1) * width)
+                let upstream = upstream_pre.filter(|u| !u.pre.is_empty());
+                // The upstream prior a parent that has learned nothing
+                // forwards is the row's own, as the learning path's capture
+                // takes it: a grandparent grouped by a key that splits this
+                // parent's group gives its rows different priors (review
+                // 584, P5-12). Without one, every row reads the same.
+                if let Some(u) = upstream {
+                    for (ri, &r) in rows.iter().enumerate() {
+                        let up = u.pre.get((base + ri) * width..(base + ri + 1) * width);
+                        write_ready_coefs(
+                            model,
+                            m,
+                            k_total,
+                            stream.min_weight_floors(),
+                            min_settled,
+                            settled,
+                            up,
+                            &mut tn,
+                            &mut coef_buf,
+                        );
+                        pre[r * width..(r + 1) * width].copy_from_slice(&coef_buf);
                     }
-                });
-                write_ready_coefs(
-                    model,
-                    m,
-                    k_total,
-                    stream.min_weight_floors(),
-                    min_settled,
-                    settled,
-                    up,
-                    &mut tn,
-                    &mut coef_buf,
-                );
-                for &r in rows {
-                    pre[r * width..(r + 1) * width].copy_from_slice(&coef_buf);
+                } else {
+                    write_ready_coefs(
+                        model,
+                        m,
+                        k_total,
+                        stream.min_weight_floors(),
+                        min_settled,
+                        settled,
+                        None,
+                        &mut tn,
+                        &mut coef_buf,
+                    );
+                    for &r in rows {
+                        pre[r * width..(r + 1) * width].copy_from_slice(&coef_buf);
+                    }
                 }
             }
         } else if let Some(up_rows) = upstream_pre

@@ -242,6 +242,25 @@ model that only the new build has is listed as an addition and passes.
   taken. STL components of one call share one fit (two: 1.8 to 0.9 ms a
   row). Moves: `*.pred_*`, `*.resid_*`, `*.coef` of a model whose target
   is a decayed window formula over null rows or under `"left"`/`"none"`.
+- **A row learned late is one condition**: `embargo`, `label_clock` and a
+  formula target are refused alike on `ar`, `vector_ar`, `sarima`, `garch`
+  and `dcc`; ARCH LM, White and Spiegelhalter under a horizon above 1;
+  the constant-variance tests where the variance follows the mean.
+- **`coef_sum` alone is one linear equality**, as `constraints`: its
+  readers and default `min_weight` too. Moves: `ewridge.*`.
+- **`label_clock` dates a row by its arrival**: a row older than the newest
+  learned weighs `λ^age`; a scored row's step is its distance from the
+  newest row learned. Equal delays still give `embargo`'s numbers. Moves:
+  `*.pred_*`, `*.weight_sum`, `*.settled_frac`, `*.sigma_*`, `*.lo_*`,
+  `*.hi_*`.
+- **A zero-weight row is scored as `predict` scores it** across a capped
+  gap (lags cleared) and behind the watermark under `on_step_back="skip"`.
+  Moves: `*.pred_*`, `*.resid_*`.
+- **The command line writes a zoned instant in its zone's wall time** in
+  CSV and NDJSON, as Polars' writers do, where it wrote UTC: the same instant.
+- **`rp.eval` tests under `half_life` gate on their variance's size**,
+  about half Kish's; an unreachable gate is refused. `check()`'s lasso
+  rate counts descents; `random_walk` reads its condition at 1%.
 
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse

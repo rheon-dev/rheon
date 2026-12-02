@@ -235,7 +235,11 @@ pub fn checkpoint_bytes(stages: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
 /// # Errors
 ///
 /// What [`checkpoint_bytes`] refuses, as `InvalidInput`; or the
-/// filesystem's own error, the old file left as it was.
+/// filesystem's own error, the old file left as it was -- a folder that
+/// cannot be opened to be synced among them, checked before the rename.
+/// Once the rename is done, only a failed sync of the folder is an error,
+/// and its message says the new checkpoint is in place and not known to be
+/// on the disk; a filesystem that cannot sync a folder is no error.
 pub fn save_checkpoint(path: &Path, stages: &[(&str, &[u8])]) -> io::Result<()> {
     check_stages(stages).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     let (file, pending) = crate::atomic::AtomicFile::create(path)?;
@@ -450,6 +454,15 @@ mod tests {
         rmpv::encode::write_value(&mut newer, &v).unwrap();
         let err = load_checkpoint(&crate::reseal(&newer)).unwrap_err();
         assert!(err.contains("newer than the 1"), "{err}");
+        // And the older side of the version (review 584, P5-17): 0 was
+        // never written.
+        if let rmpv::Value::Map(m) = &mut v {
+            m[2].1 = 0.into();
+        }
+        let mut older = Vec::new();
+        rmpv::encode::write_value(&mut older, &v).unwrap();
+        let err = load_checkpoint(&crate::reseal(&older)).unwrap_err();
+        assert!(err.contains("its version 0 was never written"), "{err}");
     }
 
     /// Review 2026-11-23, STATE-1: a stage cut short after its head, with

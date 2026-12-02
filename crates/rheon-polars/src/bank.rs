@@ -223,6 +223,15 @@ fn default_format_version() -> u32 {
 }
 
 /// Stable, platform-independent 64-bit hash for session-change detection.
+///
+/// A session change is decided by this hash alone: two consecutive session
+/// values whose hashes collide read as one session, so `group_close =
+/// "session"` does not close and `session_gap = "reset"` does not reset.
+/// By chance that is 2^-64 a pair; FNV-1a's collisions can be made at will,
+/// which is why group keys confirm a hash match by their text
+/// (`bank/groups.rs`). Sessions keep that exposure until the stream keeps
+/// the last session's text to confirm by, a layout addition for a later
+/// schema (review 584, P5-13).
 const fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut i = 0;
@@ -2148,7 +2157,10 @@ struct BankFile<S = FileStates> {
     /// Bank file layout (see [`BANK_FORMAT_VERSION`]). Absent in v1 files.
     #[serde(default = "default_format_version")]
     format_version: u32,
-    package_version: String,
+    // The package version is not written (review 584, P5-10): no loader read
+    // it, and it made every bank fixture regenerate at each release, so the
+    // re-save check held trivially in the commit that bumped it. A file
+    // that has one loads, its value passed over.
     specs: Vec<Spec>,
     /// Per spec: (group key, stream state) pairs.
     states: S,
@@ -2487,7 +2499,20 @@ impl Bank {
     /// No specs; two with the same name; a spec [`Spec::validate`] refuses
     /// or whose model cannot be built from its parameters -- the message
     /// names the spec and the parameter, as the Python builders' do.
-    pub fn new(mut specs: Vec<Spec>) -> Result<Self, String> {
+    pub fn new(specs: Vec<Spec>) -> Result<Self, String> {
+        // A spec 2.0.0 took and this release refuses is refused for a new
+        // bank only: a state saved with one loads, and is told
+        // ([`Spec::refit_budget_runs_nothing`]).
+        for s in &specs {
+            if s.refit_budget_runs_nothing() {
+                return Err(s.refit_budget_runs_nothing_words());
+            }
+        }
+        Self::built(specs)
+    }
+
+    /// [`Self::new`] without the refusals a loaded state is spared.
+    fn built(mut specs: Vec<Spec>) -> Result<Self, String> {
         if specs.is_empty() {
             return Err(
                 "specs: the list of specs is empty, and a bank needs at least one. \
@@ -2862,6 +2887,13 @@ impl Bank {
         self.per_group(Stream::solve_failures)
     }
 
+    /// The solves each group's `solve_failures` is drawn from, where its
+    /// model counts them (`lasso`), as [`Self::solve_failures`] lays them
+    /// out: the denominator of a failure rate.
+    pub fn solve_attempts(&self) -> Vec<Vec<(GroupKey, Option<u64>)>> {
+        self.per_group(Stream::solve_attempts)
+    }
+
     /// The EW accumulators behind a spec's fit, per group and decay instance
     /// (docs/ENHANCEMENTS.md E30).
     ///
@@ -3079,7 +3111,9 @@ impl Bank {
     }
 
     /// The output struct as it stood on the last row each stream of a spec
-    /// learned from, per group (docs/PLAN.md task 34): the sorted group keys
+    /// predicted, per group (docs/PLAN.md task 34) -- the last row accepted,
+    /// a row of weight 0 among them, which learned nothing and carries no
+    /// `coef`: the sorted group keys
     /// and a struct column with one row for each, in that order -- the row
     /// [`Bank::fit_predict`] reported for that row, field for field,
     /// including `coef` when the row carried it. It travels with the state,
@@ -3591,6 +3625,27 @@ impl Bank {
         Vec<Option<crate::stream::ClockDtype>>,
         Vec<Option<crate::stream::ClockDtype>>,
     )> {
+        // The clock's kind against the spec's clock parameters and its
+        // label column, for every chunk however it was built: a frame's
+        // adapter says it first in its own words, and a raw Arrow chunk
+        // meets the same rule here (review 584, P5-3). A float column is
+        // the type a raw chunk gives no name for.
+        for s in &self.specs {
+            let Some(c) = s.clock.as_deref().filter(|c| chunk.has(c)) else {
+                continue;
+            };
+            let dtype = chunk.clock_dtype(c).unwrap_or(DataType::Float64);
+            crate::arrow::check_clock_scale(s, c, &dtype)?;
+            if let Some(label) = s
+                .label_clock
+                .as_ref()
+                .map(|l| l.column())
+                .filter(|l| chunk.has(l))
+            {
+                let ldt = chunk.clock_dtype(label).unwrap_or(DataType::Float64);
+                crate::arrow::check_label_dtype(s, label, &ldt, c, &dtype)?;
+            }
+        }
         let forms: Vec<_> = self
             .specs
             .iter()
@@ -3609,8 +3664,9 @@ impl Bank {
                         polars_bail!(ComputeError:
                             "spec {:?}: clock column {:?} was {} and is now {}, but a stream \
                              keeps the type its clock began with, since an integer clock steps in \
-                             integers and writes its fields in its own width, and a float clock \
-                             steps in doubles. Cast the column back to {}.",
+                             integers and writes its fields in its own width, a float clock \
+                             steps in doubles, and a temporal clock in seconds. Cast the column \
+                             back to {}.",
                             s.name,
                             c,
                             crate::arrow::dtype_name(&was.dtype()),
@@ -4701,7 +4757,6 @@ impl Bank {
             format_version: format_version_for(&self.specs),
             rows_fed: self.rows_fed,
             schema_version: rheon_core::SCHEMA_VERSION,
-            package_version: env!("CARGO_PKG_VERSION").to_string(),
             specs: self.specs.clone(),
             states,
             closed: self.closed.clone(),
@@ -4837,8 +4892,8 @@ impl Bank {
                 }
                 Refused::OtherKind(crate::envelope::Kind::Checkpoint) => {
                     "state file: these bytes are a pipeline checkpoint, not a model bank's \
-                     state. Read its stages with rheon.polars.stream.load_checkpoint and load \
-                     the bank's stage."
+                     state. Read its stages with rheon.polars.stream.load_checkpoint (in Rust, \
+                     rheon_bank::checkpoint::load) and load the bank's stage."
                         .to_string()
                 }
                 Refused::OtherKind(_) | Refused::UnknownKind(_) => format!(
@@ -4929,6 +4984,13 @@ impl Bank {
         }
         // Past the header a refusal is damage (`file_encoding::damaged`).
         let mut file: BankFile = rmp_serde::from_slice(bytes).map_err(file_encoding::damaged)?;
+        // A file written before `drift_options` took the spec's own names
+        // for river's three loads under them.
+        for s in file.specs.iter_mut() {
+            if let Some(o) = s.drift_options.as_mut() {
+                o.migrate_river_names();
+            }
+        }
         if format_version.is_none() {
             check_format(file.format_version)?;
         }
@@ -5042,7 +5104,18 @@ impl Bank {
             ));
         }
         let specs_len = specs.len();
-        let mut bank = Bank::new(specs)?;
+        let kept_unused_budget: Vec<String> = specs
+            .iter()
+            .filter(|s| s.refit_budget_runs_nothing())
+            .map(|s| {
+                format!(
+                    "{} A state saved with it still loads; a new bank refuses it.",
+                    s.refit_budget_runs_nothing_words()
+                )
+            })
+            .collect();
+        let mut bank = Bank::built(specs)?;
+        bank.notices.extend(kept_unused_budget);
         // A stream saved after a call that learned and then failed keeps the
         // notices that call raised (`Notified::pending`), in any group of any
         // spec: the first call that completes takes every stream's, as the

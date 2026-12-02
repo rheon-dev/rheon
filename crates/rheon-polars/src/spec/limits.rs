@@ -8,6 +8,51 @@
 use super::{ModelKind, Spec};
 
 impl Spec {
+    /// The `refit_budget` of a `huber`, `quantile` or `sgd(loss="huber")`
+    /// spec whose settings run no refit (a refit count of 0, an infinite
+    /// cut, the sum-scale prior): it bounds nothing, as on `glm` and
+    /// `expectile`, where the model's configuration refuses it. On these
+    /// three, which 2.0.0 released, a state saved with one must still load,
+    /// so a new bank refuses it ([`crate::Bank::new`]) and a loaded one is
+    /// told by a notice (review 584, X5-6's SPEC-10 (3)).
+    pub fn refit_budget_runs_nothing(&self) -> bool {
+        let (ModelKind::Huber { refit_budget, .. }
+        | ModelKind::Quantile { refit_budget, .. }
+        | ModelKind::Sgd { refit_budget, .. }) = &self.model
+        else {
+            return false;
+        };
+        if refit_budget.is_none() {
+            return false;
+        }
+        let inf = rheon_core::Decay::Halflife(f64::INFINITY);
+        let built = match &self.model {
+            ModelKind::Huber { .. } => crate::stream::huber_model(self, inf),
+            ModelKind::Quantile { .. } => crate::stream::quantile_model(self, inf),
+            _ => crate::stream::sgd_model(self, inf),
+        };
+        match built {
+            Ok(crate::stream::AnyModel::Robust(m)) => {
+                m.cfg().refit_rows == 0 && m.cfg().refit_clock.is_none()
+            }
+            Ok(crate::stream::AnyModel::Sgd(m)) => {
+                m.cfg().refit_rows == 0 && m.cfg().refit_clock.is_none()
+            }
+            _ => false,
+        }
+    }
+
+    /// What a `refit_budget` that bounds nothing is told, in the words of
+    /// `glm`'s and `expectile`'s refusal.
+    pub(crate) fn refit_budget_runs_nothing_words(&self) -> String {
+        format!(
+            "spec {:?}: refit_budget bounds the memory of the refit of each group's first rows, \
+             but with these settings the spec runs no refit, so it bounds nothing. Leave \
+             refit_budget out, or turn the refit on.",
+            self.name
+        )
+    }
+
     /// The refusals, in the order a spec meets them: `min_weight` first, as
     /// a common parameter, and then the model's own.
     pub(super) fn refuse_values_that_mean_nothing(&self) -> Result<(), String> {
@@ -47,6 +92,9 @@ impl Spec {
                 quantile_refit_rows,
                 ..
             } => Some(("quantile_refit_rows", *quantile_refit_rows)),
+            // `marginal`'s bin refit reserves its rows the same way, three
+            // buffers of them (review 584, P3-8).
+            ModelKind::Marginal { bin_refit_rows, .. } => Some(("bin_refit_rows", *bin_refit_rows)),
             _ => None,
         };
         if let Some((key, Some(rows))) = refit_rows
