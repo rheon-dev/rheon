@@ -598,7 +598,7 @@ impl Bandit {
 }
 
 impl OnlineModel for Bandit {
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

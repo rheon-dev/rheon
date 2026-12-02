@@ -537,7 +537,7 @@ impl OnlineModel for Pa {
     /// The step, into the caller's buffer (task 270, M-4). One copy of the
     /// step with and without `average`, whose prediction and fold are cold
     /// calls beside it (review 584, M6-7).
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -851,6 +851,8 @@ impl OnlineModel for Pa {
             }),
         }
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff,
             extra: None,

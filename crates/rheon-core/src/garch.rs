@@ -970,6 +970,7 @@ impl Garch {
         out.n_eff = self.w_sum;
         out.extra = None;
         if self.cfg.refuses_inputs(x) {
+            out.withhold(crate::Reason::FeatureNegative);
             return;
         }
         for j in 0..self.cfg.n_targets {
@@ -981,7 +982,21 @@ impl Garch {
 }
 
 impl OnlineModel for Garch {
-    fn step_into(
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): its start: buffering before a try, for want of an effect, or for a fit at its optimum.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.starting() {
+            crate::Reason::WarmRows
+        } else if self.no_effect() {
+            crate::Reason::NotIdentified
+        } else if self.not_converged() {
+            crate::Reason::NotConverged
+        } else {
+            crate::Reason::None
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1011,6 +1026,7 @@ impl OnlineModel for Garch {
             let zeros = vec![0.0; x.len()];
             self.step_into(&zeros, y, d_clock, 0.0, out);
             out.pred.fill(f64::NAN);
+            out.withhold(crate::Reason::FeatureNegative);
             return;
         }
         let handed = self.next.take();

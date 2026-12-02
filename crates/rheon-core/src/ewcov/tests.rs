@@ -346,6 +346,7 @@ fn nothing_older_than_the_window_can_move_the_answer() {
             pred: vec![],
             n_eff: 0.0,
             extra: None,
+            ..Default::default()
         };
         for i in 0..200 {
             // 200 rows one clock unit apart. The last report is read at

@@ -30,6 +30,21 @@ fn same_step(kind: &str, i: usize, p: &Step, s: &Step) {
         }
         (u, v) => assert_eq!(u, v, "{kind}: extra at row {i}"),
     }
+    // The report of why: the read's, so the same in both, but for the one
+    // reason that names the row's update, which only a step makes.
+    if s.withheld != Reason::TargetNotPositive {
+        assert_eq!(
+            p.withheld, s.withheld,
+            "{kind}: withheld at row {i}: predict said {:?}, step said {:?}",
+            p.withheld, s.withheld
+        );
+    }
+    let bits = |w: &[f64]| w.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(
+        bits(&p.target_n_eff),
+        bits(&s.target_n_eff),
+        "{kind}: target weights at row {i}"
+    );
 }
 
 /// Over a stream with missing targets, zero-weight rows, uneven weights and
@@ -160,7 +175,7 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
             Some(f) => (0..targets).map(|j| f(&m, j)).collect(),
             None => vec![None; targets],
         };
-        let p = m.predict_with(&x, &y, d);
+        let p = m.predict_reported(&x, &y, d);
         let step = m.step(&x, &y, d, w);
         if let Some(sl) = identified_slot {
             // The rule, per target and row: the slot is a number exactly where
@@ -232,6 +247,11 @@ fn predict_is_the_step_naming_waits<M: OnlineModel + Clone>(
         // on a stream whose components differ, with the same weights and
         // gaps.
         0
+    } else if matches!(kind, "realized" | "power_variation") {
+        // A window of 12.5 clock units under this stream's gaps of 25 is
+        // empty at the row each gap ends on, which reads it there (hard rule
+        // 8), and reports nothing until its rows are back.
+        250
     } else {
         300
     };

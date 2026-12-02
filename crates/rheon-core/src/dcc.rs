@@ -1222,7 +1222,21 @@ fn delta_or_zero(qbar: &[f64], nbar: &[f64], k: usize, work: &mut Vec<f64>) -> O
 }
 
 impl OnlineModel for Dcc {
-    fn step_into(
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): its start, its margins' and its own: buffering, for want of an effect, or for a fit at its optimum.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.starting() {
+            crate::Reason::WarmRows
+        } else if self.no_effect() {
+            crate::Reason::NotIdentified
+        } else if self.not_converged() {
+            crate::Reason::NotConverged
+        } else {
+            crate::Reason::None
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         _x: &[f64],
         y: &[Option<f64>],

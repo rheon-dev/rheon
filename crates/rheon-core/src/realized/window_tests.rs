@@ -135,7 +135,9 @@ fn a_window_of_clock_units_holds_the_rows_of_its_span_on_either_edge() {
         let rows: Vec<Row> = (0..n).map(|i| (d[i], vec![Some(r[i])], 1.0)).collect();
         let steps = run(&mut m, &rows);
         for i in 1..n {
-            let last = t[i - 1];
+            // The window at the row's own stamp (hard rule 8): the rows that
+            // have left by then are out of the row's read.
+            let last = t[i];
             let from = (0..i)
                 .find(|&j| {
                     let age = last - t[j];

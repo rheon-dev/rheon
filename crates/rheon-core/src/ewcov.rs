@@ -3832,7 +3832,7 @@ impl crate::OnlineModel for EwCovModel {
     }
 
     /// The step, into the caller's buffer (task 270, M-4).
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

@@ -1112,7 +1112,7 @@ fn merge(a: &mut Block, b: &Block, cfg: &SpectralCfg) {
 }
 
 impl OnlineModel for Spectral {
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

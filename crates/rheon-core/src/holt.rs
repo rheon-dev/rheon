@@ -582,6 +582,16 @@ impl Holt {
 }
 
 impl OnlineModel for Holt {
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): a heuristic start holding a target's first rows.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.heuristic_start() && self.starting() {
+            crate::Reason::WarmRows
+        } else {
+            crate::Reason::None
+        }
+    }
+
     /// Each target's weight is its level's, decayed over the clock since the
     /// target was last observed: the rows it was present on (S2).
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
@@ -595,7 +605,7 @@ impl OnlineModel for Holt {
         true
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         _x: &[f64],
         y: &[Option<f64>],
@@ -631,6 +641,11 @@ impl OnlineModel for Holt {
             self.fixed_step(y, d_clock, weight, pred);
             out.n_eff = n_eff;
             out.extra = None;
+            // A row a multiplicative form predicted and could not learn from:
+            // what it withholds is the row's update, which only a step makes.
+            if self.not_positive() {
+                out.withhold(crate::Reason::TargetNotPositive);
+            }
             return;
         }
         // The decays for a target observed on the previous row, where `s` is
@@ -840,6 +855,8 @@ impl OnlineModel for Holt {
             }
         }
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff,
             extra: None,

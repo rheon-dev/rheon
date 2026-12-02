@@ -3447,6 +3447,16 @@ impl Sgd {
 }
 
 impl OnlineModel for Sgd {
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): a target's rate past its stability bound, in a state saved before the step's cap.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.unstable() && self.unstable_targets().iter().any(|u| *u) {
+            crate::Reason::UnstableRate
+        } else {
+            crate::Reason::None
+        }
+    }
+
     /// A refit over a span of the clock reads the row's stamp (task 538).
     fn stamp_next(&mut self, stamp: crate::Stamp) {
         if let Some(p) = self.place.as_mut() {
@@ -3480,7 +3490,7 @@ impl OnlineModel for Sgd {
     /// so a change to the step is a change to all of them (review 584,
     /// M6-7: the step had three hand-kept copies, with no test holding them
     /// equal).
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

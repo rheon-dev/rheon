@@ -2889,6 +2889,16 @@ fn matvec(p: &[f64], z: &[f64], out: &mut [f64]) {
 }
 
 impl OnlineModel for Kalman {
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): its unsized priors, sized from its first rows.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.sizing() {
+            crate::Reason::WarmRows
+        } else {
+            crate::Reason::None
+        }
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         out.extend_from_slice(&self.wj);
@@ -3129,7 +3139,7 @@ impl OnlineModel for Kalman {
         Some(crate::CoefVariance::Absolute(per))
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -3138,7 +3148,14 @@ impl OnlineModel for Kalman {
         out: &mut Step,
     ) {
         if !self.cfg.obs.is_linear() {
+            // Read before the row moves the prior: a nonlinear fit that gives
+            // no mean at the row's features, which the rows do not identify
+            // there (review 584, M1-1). The row still teaches it.
+            let undefined = self.mean_undefined_at(x, d_clock);
             self.step_nonlinear(x, y, d_clock, weight, out);
+            if undefined {
+                out.withhold(crate::Reason::NotIdentified);
+            }
             return;
         }
         // The form read once a row, and the row stepped in it: each loop
@@ -3168,7 +3185,11 @@ impl OnlineModel for Kalman {
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
         if !self.cfg.obs.is_linear() {
-            return self.predict_nonlinear(x, d_clock);
+            let mut out = self.predict_nonlinear(x, d_clock);
+            if self.mean_undefined_in(&out.pred, x, d_clock) {
+                out.withhold(crate::Reason::NotIdentified);
+            }
+            return out;
         }
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
@@ -3272,7 +3293,13 @@ impl OnlineModel for Kalman {
             .then(|| crate::model::Extra::Kalman {
                 values: vec![f64::NAN; self.cfg.extra_width()],
             });
-        Step { pred, n_eff, extra }
+        Step {
+            pred,
+            n_eff,
+            extra,
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
+        }
     }
 
     fn predict_with(&self, x: &[f64], y: &[Option<f64>], d_clock: f64) -> Step {

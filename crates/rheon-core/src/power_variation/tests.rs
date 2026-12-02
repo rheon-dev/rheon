@@ -311,7 +311,9 @@ fn a_window_of_the_clock_is_the_definition_on_its_returns() {
             if i == 0 {
                 return (vec![], vec![], 0.0);
             }
-            let now = clock[i - 1];
+            // The window at the row's own stamp (hard rule 8): the rows
+            // that have left by then are out of the row's read.
+            let now = clock[i];
             let lo = (0..i)
                 .find(|&j| match closed {
                     WindowClosed::Right => now - clock[j] < 5.0,

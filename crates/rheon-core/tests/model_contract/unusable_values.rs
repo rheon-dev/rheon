@@ -46,6 +46,8 @@ fn same_bits(a: &Step, b: &Step) -> bool {
         && a.pred.iter().zip(&b.pred).all(|(u, v)| same_number(*u, *v))
         && same_number(a.n_eff, b.n_eff)
         && extra
+        && a.withheld == b.withheld
+        && same(&a.target_n_eff, &b.target_n_eff)
 }
 
 /// `step_into` on one kept buffer, reset to another row's answer every
@@ -142,6 +144,8 @@ fn stale_step(which: usize) -> Step {
         pred: vec![7.25; 13],
         n_eff: -3.5,
         extra: Some(extra),
+        withheld: Reason::OnBound,
+        target_n_eff: vec![-2.5; 3],
     }
 }
 
@@ -245,9 +249,14 @@ fn refuses_unusable_values<M: OnlineModel + Clone>(
                 "{kind}: {what}: the step reported {s:?}"
             );
             step_into_is_step(m, (&xb, y, d, 1.0), kind, &what);
+            // Each read with the model's report of why, as a step makes it.
+            let reported = |mut p: Step| {
+                m.report_read(&mut p);
+                p
+            };
             for (how, p) in [
-                ("predict", m.predict(&xb, d)),
-                ("predict_with", m.predict_with(&xb, y, d)),
+                ("predict", reported(m.predict(&xb, d))),
+                ("predict_with", m.predict_reported(&xb, y, d)),
             ] {
                 assert!(
                     same_bits(&p, &s),
@@ -312,7 +321,7 @@ fn refuses_unusable_values<M: OnlineModel + Clone>(
     let refused_state = refused_state.unwrap_or(zero_state);
     for bad in UNUSABLE {
         let what = format!("weight {bad:e}");
-        let p = m.predict_with(x, y, d);
+        let p = m.predict_reported(x, y, d);
         step_into_is_step(m, (x, y, d, bad), kind, &what);
         let mut c = m.clone();
         let s = c.step(x, y, d, bad);

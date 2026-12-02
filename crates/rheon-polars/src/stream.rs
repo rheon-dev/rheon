@@ -835,49 +835,6 @@ pub fn settled_weight(weight: f64, first: f64, settled: f64, steps: f64) -> f64 
     }
 }
 
-/// A model's own wait ([`AnyModel::own_wait`]), as the code of the reason
-/// it withholds a row under (0 for none): a row reads the wait once, before
-/// its step, and says the code where nothing earlier withheld it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum OwnWait {
-    None = 0,
-    Seeding = REASON_WARM_ROWS,
-    NotIdentified = REASON_NOT_IDENTIFIED,
-    NotSeparated = REASON_NOT_SEPARATED,
-    NotConverged = REASON_NOT_CONVERGED,
-    AboveMaxStateBytes = REASON_ABOVE_MAX_STATE_BYTES,
-    OnBound = REASON_ON_BOUND,
-}
-
-impl OwnWait {
-    /// `gmm`'s wait before its start, each condition by its own name.
-    fn of_gmm(w: rheon_core::GmmWait) -> Self {
-        use rheon_core::GmmWait as W;
-        match w {
-            W::WarmUp => Self::Seeding,
-            W::NotIdentified => Self::NotIdentified,
-            W::NotSeparated => Self::NotSeparated,
-            W::Moving => Self::NotConverged,
-            W::OverCap => Self::AboveMaxStateBytes,
-        }
-    }
-
-    /// `sarima`'s wait for a start fitted and withheld, each condition by
-    /// its own name: they have different remedies (difference the series or
-    /// add its mean; wait; drop a factor or a feature; raise the cap).
-    fn of_sarima(w: rheon_core::SarimaWait) -> Self {
-        use rheon_core::SarimaWait as W;
-        match w {
-            W::Filling | W::Buffering => Self::Seeding,
-            W::NotConverged => Self::NotConverged,
-            W::OnBound => Self::OnBound,
-            W::NotIdentified => Self::NotIdentified,
-            W::AtCap => Self::AboveMaxStateBytes,
-        }
-    }
-}
-
 mod reasons;
 pub use reasons::withheld_reasons;
 use reasons::*;
@@ -4191,28 +4148,13 @@ fn run_instance(
     // every other kind pays a branch on each, where reading the kind from the
     // model each row cost it a dispatch apiece (about 30 instructions a row,
     // PLAN 548 to 505).
-    let waits = inst.model.get().waits();
     let is_dcc = matches!(inst.model.get(), AnyModel::Dcc(_));
-    let is_corrchange = matches!(inst.model.get(), AnyModel::CorrChange(_));
     let is_list_sm = !inst.o_smoothed_for_list.is_empty();
     let has_smoother = !inst.o_smoothed_for.is_empty() || is_list_sm;
     let is_kalman_sm = inst.o_smoothed.is_some() || inst.o_smoothed_list.is_some();
-    let is_hawkes = matches!(inst.model.get(), AnyModel::Hawkes(_));
-    let is_pca = matches!(inst.spec.model, ModelKind::Pca { .. });
-    let is_isotonic = matches!(inst.spec.model, ModelKind::Isotonic { .. });
-    let is_glm = matches!(inst.spec.model, ModelKind::Glm { .. });
-    let is_krls = matches!(inst.spec.model, ModelKind::Krls(_));
-    // The models that read their own lags: a prediction whose lags are not
-    // in hand (a `sarima` differencing that reads a slot not observed or a
-    // feature not known; a ring short after a break) is null by the row.
-    let reads_lags = matches!(
-        inst.spec.model,
-        ModelKind::Sarima { .. } | ModelKind::Ar { .. } | ModelKind::VectorAr(_)
-    );
-    let has_levels = matches!(
-        inst.model.get(),
-        AnyModel::TDigest(_) | AnyModel::DdSketch(_)
-    );
+    // A read that decides a window's edge at the row's stamp: its weights
+    // before the row are not the ones it reads ([`ModelKind::reads_at_stamp`]).
+    let reads_at_stamp = inst.spec.model.reads_at_stamp();
     let hit_test = if poisson {
         HitTest::Undefined
     } else if binary_loss {
@@ -4239,7 +4181,6 @@ fn run_instance(
     let is_kalman = matches!(inst.model.get(), AnyModel::Kalman(_));
     let is_audit = matches!(inst.model.get(), AnyModel::Audit(_));
     let is_bandit = matches!(inst.spec.model, ModelKind::Bandit(_));
-    let is_holt = matches!(inst.model.get(), AnyModel::Holt(_));
     let has_conformal_delay =
         inst.conformal.is_some() || inst.conformal_multi.is_some() || inst.conformal_p.is_some();
     let need_sigma = !inst.o_sigma.is_empty()
@@ -4421,10 +4362,6 @@ fn run_instance(
         {
             m.clock_next(c);
         }
-        // Each target's own weight, read before the step: the rows it was
-        // present on, as `n_eff` is the rows the model saw (review 2026-09-12,
-        // S2). `false` for a model that keeps only the shared one.
-        let own_weights = inst.model.get().target_n_eff_into(&mut sc.tn);
         // The readiness statistics, read before the row like everything
         // else a row is gated on (docs/WARMUP-AND-CONVERGENCE.md §2): how
         // settled the instance is, and the noise gate's ratio per slot where
@@ -4552,35 +4489,12 @@ fn run_instance(
             let fit = settled_frac(inst.check_cfg.ready(), *inst.decay_time);
             !inst.model.get().scaler_warming() && (fit.is_nan() || settled_enough(fit))
         };
-        // Read before the step, which may seed the model on this row, or
-        // fit a start that waited on its evidence: the row itself was still
-        // read by the unseeded model, and reports nothing.
-        let own_reason = if waits {
-            inst.model.get().own_wait() as u8
-        } else {
-            0
-        };
-        // So, for the same reason, is whether the fit this row is predicted
-        // from was withheld as too ill-conditioned to carry a digit: the
-        // step may solve again on this row, and the reason names the fit
-        // the prediction came from (task 278, D4).
-        let ill = inst.model.get().ill_conditioned();
-        // And which targets' rates were past their stability bound, read
-        // from the state before the step, as the model's own gate reads it
-        // (task 278, D8).
-        let unstable = inst.model.get().unstable_targets();
-        // And whether a quantile level is past what the rows before this one
-        // identify (task 544): read before the step, as the levels are.
-        let beyond = has_levels && inst.model.get().beyond_sample();
-        // And whether the row's inputs are ones the model refuses: a
-        // GARCH-X's input below 0 under GARCH or GJR, a row it reports
-        // nothing for and learns at weight 0.
-        let negative = inst.model.get().refuses_inputs(xs);
-        // And whether a nonlinear `kalman` gives no mean at the row's
-        // features: its prior's index is 0 or below under the inverse or
-        // power link (review 584, M1-1). The row still teaches it.
-        let no_mean = is_kalman
-            && matches!(inst.model.get(), AnyModel::Kalman(k) if k.mean_undefined_at(xs, score_d));
+        // Why the model withholds what it withholds is the model's to say,
+        // in its step's report (`Step::withheld`): it knows at the read that
+        // writes the null, where a reading of its state before or after the
+        // step only re-derives it, and is wrong where the read is of rows
+        // the state no longer holds, as a window of clock units at the
+        // row's stamp (review 584, P4a-5).
 
         // The residual spread folds each slot's own prediction, whether or
         // not a readiness gate withholds it from the output
@@ -4608,14 +4522,16 @@ fn run_instance(
             let top = min_weight.iter().copied().fold(0.0, f64::max);
             if top > 0.0 {
                 let d = if learn { d_clock } else { score_d };
-                let short = if own_weights {
-                    sc.tn.iter().any(|&w| w < top)
-                } else {
-                    inst.model.get().n_eff() < top
-                } || matches!(
-                    inst.model.get(),
-                    AnyModel::Isotonic(m) if m.trims_below(d, plan.stamp, top)
-                );
+                // A read at the row's stamp may read fewer rows than the
+                // weights before it say, so it is read below its floor on
+                // every row: which rows have left by the stamp is the
+                // model's read to decide, not a second reading of it here.
+                let short = reads_at_stamp
+                    || if inst.model.get().target_n_eff_into(&mut sc.tn) {
+                        sc.tn.iter().any(|&w| w < top)
+                    } else {
+                        inst.model.get().n_eff() < top
+                    };
                 if short {
                     let floor = read_floor(inst.spec, min_weight);
                     if let Some(m) = inst.model.learning() {
@@ -4679,7 +4595,11 @@ fn run_instance(
         } else {
             // A row only scored, of weight 0 or held for its label, read at
             // its stamp where the model's read decides a window's edge, or
-            // at its raw clock where a seasonal `holt` reads its phase.
+            // at its raw clock where a seasonal `holt` reads its phase. A
+            // read into the kept buffer in place leaves the report of why to
+            // `report_read` below, so the buffer's last row's goes first.
+            step.withheld = rheon_core::Reason::None;
+            step.target_n_eff.clear();
             if let AnyModel::Kalman(k) = inst.model.get() {
                 k.predict_with_weight_into(xs, &sc.ys, score_d, w, step);
             } else if let AnyModel::Bandit(b) = inst.model.get() {
@@ -4702,6 +4622,9 @@ fn run_instance(
                     .get()
                     .predict_at_with_prior_into(xs, &sc.ys, score_d, stamp, pre_row, step);
             }
+            // The read's report of why, as a step makes it: the model's
+            // own wait and its targets' weights where the read gave none.
+            inst.model.get().report_read(step);
             if !is_kalman_sm
                 && has_smoother
                 && let AnyModel::Hmm(m) = inst.model.get()
@@ -4716,8 +4639,6 @@ fn run_instance(
             m.clear_step_priors();
         }
         let n_slots = step.pred.len();
-        // Read from the step's own report, before a gate below nulls it.
-        let ratio_moved = is_corrchange && inst.model.get().withheld_by_its_row(&step.pred);
         // A regression's forecasts at horizons ride after its predictions
         // (`holt`, `kalman`): the model's row inflation is one a prediction,
         // so the forecasts' slots read none, and a held row's record keeps
@@ -4725,7 +4646,6 @@ fn run_instance(
         if has_row_infl && sc.row_infl.len() < n_slots {
             sc.row_infl.resize(n_slots, f64::NAN);
         }
-        let unidentified = is_hawkes && inst.model.get().not_identified_by_its_row(step);
         // `ew_cov` has no targets; its slots are statistics, so every one
         // maps to "target 0" for the warmup check. Slot `s` belongs to target
         // `s / nc`; the passes below walk the slots in groups of `nc` rather
@@ -4774,11 +4694,16 @@ fn run_instance(
         // of them is formed: a `Vec` on every row cost the bank's cheapest
         // case 2.5% of its instructions (task 353), for a notice said once.
         let mut unmet_floor = false;
+        // Each target's weight as the row's read gated on it, its own
+        // where the model keeps one (review 2026-09-12, S2), else the shared
+        // `n_eff`: the step's report, so a window of clock units is read at
+        // the row's stamp (review 584, M22-3 (c)).
+        let own_weights = !step.target_n_eff.is_empty();
         if keep && !kept {
             let below = (0..step.pred.len().div_ceil(nc)).any(|tj| {
-                let weight = match sc.tn.get(tj) {
-                    Some(&w) if own_weights => w,
-                    _ => step.n_eff,
+                let weight = match step.target_n_eff.get(tj) {
+                    Some(&w) => w,
+                    None => step.n_eff,
                 };
                 step_n_eff_below(weight, min_weight, tj)
             });
@@ -4787,9 +4712,9 @@ fn run_instance(
             }
         }
         for (tj, group) in step.pred.chunks_mut(nc).enumerate() {
-            let weight = match sc.tn.get(tj) {
-                Some(&w) if own_weights => w,
-                _ => step.n_eff,
+            let weight = match step.target_n_eff.get(tj) {
+                Some(&w) => w,
+                None => step.n_eff,
             };
             let below = step_n_eff_below(weight, min_weight, tj);
             if below {
@@ -4908,98 +4833,23 @@ fn run_instance(
                 }
             }
         }
-        // The model's own warm-up: the rows it holds to seed itself from
-        // report nothing, and say so, where no gate above has (no model
-        // with a noise gate seeds itself). It is a count of learned rows,
-        // not of weight, so it is not `min_weight`'s: a decayed weight can
-        // sit above the floor for every row of it.
-        //
-        // So it is for a fit withheld because the rows so far do not identify
-        // it: `garch`'s and `dcc`'s start waiting for rows that tell its
-        // process from a constant one. No model that waits so has an
-        // ill-conditioned or unstable fit, which are read below, so the one
-        // read names both.
+        // The model's own reason for what it withheld (`Step::withheld`),
+        // where no gate above has named the row: its warm-up, a start
+        // waiting on rows that identify or settle its fit, a fit past the
+        // condition that keeps a digit, a read its rows do not identify. A
+        // gate that withholds the whole slot reads a fit the model withheld
+        // as not a number, so it never claims the model's null in its place.
         if reason == 0 {
-            reason = own_reason;
-        }
-        // So, read from the row's own report, for a `hawkes` fit its events
-        // do not identify, which no gate above withheld.
-        if reason == 0 && unidentified {
-            reason = REASON_NOT_IDENTIFIED;
-        }
-        // A fit withheld because its system was past the condition at which
-        // a solve keeps a digit, where no gate above has withheld the row.
-        // The noise gate reads such a slot as not a number, so it does not
-        // claim it; the model's own null is then named for what it is.
-        if reason == 0 && ill {
-            reason = REASON_ILL_CONDITIONED;
-        }
-        // A quantile level the rows before the row do not identify, where no
-        // gate above has withheld it: the model's own null, named.
-        if reason == 0 && beyond {
-            reason = REASON_BEYOND_SAMPLE;
+            reason = code_of(step.withheld);
         }
         // A target withheld because its learning rate is past its stability
-        // bound, where no gate above has withheld the row; said once an
-        // instance, with the way out.
-        if let Some(tj) = unstable.iter().position(|u| *u) {
-            if reason == 0 {
-                reason = REASON_UNSTABLE_RATE;
-            }
-            if !inst.notified.unstable {
-                inst.notified.unstable = true;
-                let target = inst.spec.targets.get(tj).map_or("", String::as_str);
-                inst.notified.raise(unstable_rate_notice(inst.spec, target));
-            }
-        }
-        // A `corrchange` flag withheld because the two columns' scale ratio
-        // moved inside the span, where no gate above has withheld the row.
-        if reason == 0 && ratio_moved {
-            reason = REASON_SCALE_RATIO;
-        }
-        // A `pca` component its model withheld because the data does not
-        // yet tell it apart from a neighbor, where no gate above has
-        // withheld the row: such a component is the only null a `pca` row
-        // writes past its floor.
-        if reason == 0 && is_pca && step.pred.iter().any(|p| p.is_nan()) {
-            reason = REASON_NOT_SEPARATED;
-        }
-        // A row whose inputs the model refuses, where nothing above has
-        // withheld it: a GARCH-X's input below 0 under GARCH or GJR.
-        if reason == 0 && negative {
-            reason = REASON_NEGATIVE_INPUT;
-        }
-        // A nonlinear `kalman` whose fit gives no mean at the row's
-        // features, where no gate above has withheld the row: the rows do
-        // not identify a mean there.
-        if reason == 0 && no_mean {
-            reason = REASON_NOT_IDENTIFIED;
-        }
-        // An `isotonic` fit read beyond the rows that identify it, where no
-        // gate above has withheld the row: its only null past its floor.
-        if reason == 0 && (is_isotonic || is_krls) && step.pred.iter().any(|p| p.is_nan()) {
-            reason = REASON_NOT_IDENTIFIED;
-        }
-        // A `glm` fit whose link gives no mean at the row (review 584,
-        // M10-15), where nothing above was withheld: its only null past its
-        // floor.
-        if reason == 0 && is_glm && step.pred.iter().any(|p| p.is_nan()) {
-            reason = REASON_OUTSIDE_LINK;
-        }
-        // A model that reads its own lags, whose prediction the lags it
-        // needs could not form, where nothing above named the row: the
-        // values the prediction reads are not in hand, as in its warm-up.
-        if reason == 0 && reads_lags && step.pred.iter().any(|p| p.is_nan()) {
-            reason = REASON_WARM_ROWS;
-        }
-        // A row a multiplicative `holt` form could not learn from, its
-        // prediction standing (task 488), where nothing above was withheld.
-        if reason == 0
-            && is_holt
-            && learn
-            && matches!(inst.model.get(), AnyModel::Holt(m) if m.not_positive())
-        {
-            reason = REASON_NOT_POSITIVE;
+        // bound: said once an instance, with the way out.
+        if step.withheld == rheon_core::Reason::UnstableRate && !inst.notified.unstable {
+            inst.notified.unstable = true;
+            let unstable = inst.model.get().unstable_targets();
+            let tj = unstable.iter().position(|u| *u).unwrap_or(0);
+            let target = inst.spec.targets.get(tj).map_or("", String::as_str);
+            inst.notified.raise(unstable_rate_notice(inst.spec, target));
         }
         // The noise gate has not been met: the stream has all but settled,
         // the gate has withheld every row for a further half-life, and the
@@ -5526,9 +5376,9 @@ fn run_instance(
                 .chunks_exact_mut(n_rows.max(1))
                 .enumerate()
             {
-                o[ri] = match sc.tn.get(t_i) {
-                    Some(&w) if own_weights => w,
-                    _ => step.n_eff,
+                o[ri] = match step.target_n_eff.get(t_i) {
+                    Some(&w) => w,
+                    None => step.n_eff,
                 };
             }
             inst.o_settled[ri] = settled;

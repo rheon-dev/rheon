@@ -727,7 +727,7 @@ impl HoeffdingTreeRegressor {
 }
 
 impl OnlineModel for HoeffdingTreeRegressor {
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

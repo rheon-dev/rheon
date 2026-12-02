@@ -634,10 +634,11 @@ impl<'a> Sink<'a> {
             .zip(&arrays)
             .map(|(f, a)| {
                 let field = ArrowField::new(f.field.as_str().into(), a.dtype().clone(), true);
-                // The reason, a class and a selected slot are each an `Enum`
-                // over their names: the metadata is what tells polars so
-                // (`column::enum_metadata`).
-                if let Some(names) = &f.categories {
+                // A class and a selected slot are each an `Enum` over their
+                // names: the metadata is what tells polars so
+                // (`column::enum_metadata`). A reason is a `Categorical`,
+                // which a string dictionary with none is.
+                if let Some(names) = f.categories.as_ref().filter(|_| !f.is_reason()) {
                     let names: Vec<&str> = names.iter().map(String::as_str).collect();
                     field.with_metadata(crate::column::enum_metadata(&names))
                 } else {

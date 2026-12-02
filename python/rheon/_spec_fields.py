@@ -160,9 +160,10 @@ def output_index(spec: dict[str, Any]) -> pl.DataFrame:
         The type the bank declares to Polars before the first row is read:
         ``f64``, ``bool``, ``list[f64]``, ``list[list[f64]]`` (embargoed
         ``kalman`` smoothed coefficients and standard errors), ``enum`` (an
-        ``Enum`` of its values in their order: ``withheld_reason``'s, an
-        ``ew_class`` spec's ``classes`` for ``class``, a grid's slots for
-        ``selected_<t>``), ``i64`` (every integer: a count, a state, a row
+        ``Enum`` of its values in their order: an ``ew_class`` spec's
+        ``classes`` for ``class``, a grid's slots for ``selected_<t>``),
+        ``cat`` (a ``Categorical``: ``withheld_reason``, one dtype whatever
+        reasons a release names), ``i64`` (every integer: a count, a state, a row
         index, an id or a cluster label), ``clock`` (``scored_clock``,
         ``learned_clock`` and ``smoothed_for``, in the clock column's own
         type), or ``list[clock]`` (embargoed ``smoothed_for``).

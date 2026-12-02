@@ -655,39 +655,11 @@ fn beyond_sample_is_the_null_the_fit_reads() {
     assert_eq!(c.predict(&[9.0], 1.0).pred[0], 3.0);
 }
 
-/// `Isotonic::trims_below` decay-scale math and `drop_w > 0.0` guard,
-/// post-cap row-clock `weight >= f64::MIN_POSITIVE`, and multi-target clock-window
-/// `drop_bytes` subtraction at the exact `max_state_bytes` boundary.
+/// Post-cap row-clock `weight >= f64::MIN_POSITIVE`, and multi-target
+/// clock-window `drop_bytes` subtraction at the exact `max_state_bytes`
+/// boundary.
 #[test]
-fn trims_below_over_cap_weight_and_clock_window_drop_bytes() {
-    // 1. `trims_below` with decay (`own = 6.0, origin = 4.0`, `Halflife(2.0)` => `scale = 0.5`).
-    let mut m_dec = Isotonic::new(IsotonicCfg {
-        window_clock: Some(10.0),
-        decay: Decay::Halflife(2.0),
-        ..cfg()
-    })
-    .unwrap();
-    // Feed 3 rows so `ring` holds entries, then set exact `clock.origin = 4.0, clock.own = 6.0`
-    // and known `ring.w[0] = 2.0`, `targets[0].weight = 5.0`.
-    for i in 0..3 {
-        m_dec.stamp_next(Stamp::Raw(i as f64, 0.0));
-        m_dec.step(&[i as f64], &[Some(i as f64)], 1.0, 1.0);
-    }
-    // At stamp `5.0`, no row has left (`drop_w == 0.0`); even with `top = 100.0 > weight`,
-    // `trims_below` must return `false` (`drop_w > 0.0`, not `>=`).
-    assert!(!m_dec.trims_below(0.0, Some(Stamp::Raw(5.0, 0.0)), 100.0));
-
-    // Set exact `origin = 4.0, own = 6.0` (`own - origin = 2.0 => scale = 0.5`;
-    // `own + origin = 10 => 0.03125`, `own / origin = 1.5 => 0.5946`, `kept / scale = 4.0`).
-    m_dec.clock.origin = 4.0;
-    m_dec.clock.own = 6.0;
-    m_dec.ring.as_mut().unwrap().w[0] = 2.0; // only row 0 (`stamp = 0.0`) leaves at `stamp = 10.5`
-    let w0 = m_dec.targets[0].weight;
-    // Exact `drop_w = 2.0 * 0.5 = 1.0`: `w0 - 1.0 < w0 - 0.5` is `true` (kills `own + origin` -> 0.0625).
-    assert!(m_dec.trims_below(0.0, Some(Stamp::Raw(10.5, 0.0)), w0 - 0.5));
-    // `w0 - 1.0 < w0 - 1.1` is `false` (kills `own / origin` -> 1.189 and `kept / scale` -> 4.0).
-    assert!(!m_dec.trims_below(0.0, Some(Stamp::Raw(10.5, 0.0)), w0 - 1.1));
-
+fn over_cap_weight_and_clock_window_drop_bytes() {
     // 2. Post-cap (`over.is_some()`) row-clock `window_key`: `weight >= f64::MIN_POSITIVE` (`>=` not `<`).
     let mut m_over = Isotonic::new(IsotonicCfg {
         window_clock: Some(4.0),

@@ -771,18 +771,12 @@ fn under_a_window_n_eff_is_the_weight_inside_it() {
         let mut m = Hawkes::new(c).unwrap();
         let mut held: VecDeque<(f64, f64)> = VecDeque::new();
         for (i, (d, y)) in rows.iter().enumerate() {
-            // The weight inside the window as the last row left it, before
-            // this row's own clock step (hard rule 8).
-            let want: f64 = held.iter().map(|(_, w)| w).sum();
+            // The accessor between rows: the weight inside the window as the
+            // last row left it.
+            let stored: f64 = held.iter().map(|(_, w)| w).sum();
             assert!(
-                (m.n_eff() - want).abs() < 1e-12,
+                (m.n_eff() - stored).abs() < 1e-12,
                 "kind {kind} row {i}: accessor"
-            );
-            let s = m.step(&[], y, *d, weight(i));
-            assert!(
-                (s.n_eff - want).abs() < 1e-12,
-                "kind {kind} row {i}: {} against {want}",
-                s.n_eff
             );
             // A row of weight 0 handed to the model ages it as any row
             // does: the stream hands it none (hard rule 9).
@@ -791,6 +785,16 @@ fn under_a_window_n_eff_is_the_weight_inside_it() {
                 1 => held.retain(|(t, _)| line[i].0 - t < 3.0),
                 _ => held.retain(|(t, _)| line[i].0 - t <= 3.0),
             }
+            // The row's: the weight of the events its intensities are read
+            // from, a clock window's after the rows that have left it at
+            // the row (hard rule 8).
+            let want: f64 = held.iter().map(|(_, w)| w).sum();
+            let s = m.step(&[], y, *d, weight(i));
+            assert!(
+                (s.n_eff - want).abs() < 1e-12,
+                "kind {kind} row {i}: {} against {want}",
+                s.n_eff
+            );
             if weight(i) > 0.0 && line[i].1.iter().any(|v| *v > 0.0) {
                 held.push_back((line[i].0, weight(i)));
                 if kind == 0 && held.len() > 9 {

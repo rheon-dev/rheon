@@ -2387,7 +2387,17 @@ impl Bocpd {
 }
 
 impl crate::OnlineModel for Bocpd {
-    fn step_into(
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): its prior warming on its first rows.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.warming() {
+            crate::Reason::WarmRows
+        } else {
+            crate::Reason::None
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -2479,6 +2489,8 @@ impl crate::OnlineModel for Bocpd {
         }
         if self.warming() {
             return crate::Step {
+                withheld: crate::Reason::None,
+                target_n_eff: Vec::new(),
                 pred: vec![f64::NAN; Self::n_outputs_for(self.cfg.n_features)],
                 n_eff: self.n_eff,
                 extra: None,
@@ -2487,6 +2499,8 @@ impl crate::OnlineModel for Bocpd {
         let (moved, next) = self.before_row(y, d_clock);
         let joint = moved.as_deref().unwrap_or(self.logjoint.as_slice());
         crate::Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred: self.read(x, joint, next, 1.0, None).0,
             n_eff: self.n_eff,
             extra: None,
@@ -5849,6 +5863,7 @@ mod tests {
             pred,
             n_eff: m.n_eff,
             extra: None,
+            ..Default::default()
         };
         if weight <= 0.0 {
             if let Some(moved) = moved {

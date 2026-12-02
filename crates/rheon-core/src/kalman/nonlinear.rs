@@ -1436,12 +1436,20 @@ impl Kalman {
         if self.cfg.obs.link.defined_at_zero() || !crate::model::all_usable(x) {
             return false;
         }
-        let pred = crate::model::OnlineModel::predict(self, x, d_clock);
+        let pred = self.predict_nonlinear(x, d_clock);
+        self.mean_undefined_in(&pred.pred, x, d_clock)
+    }
+
+    /// [`Self::mean_undefined_at`] for a read whose predictions are `pred`.
+    pub(super) fn mean_undefined_in(&self, pred: &[f64], x: &[f64], d_clock: f64) -> bool {
+        if self.cfg.obs.link.defined_at_zero() || !crate::model::all_usable(x) {
+            return false;
+        }
         let k = self.cfg.k_total();
         let zs = self.anchored(x);
         let reverts = self.cfg.reverts();
         (0..self.cfg.n_targets).any(|j| {
-            if !pred.pred[j].is_nan() || !self.predicts(j) {
+            if !pred.get(j).is_some_and(|p| p.is_nan()) || !self.predicts(j) {
                 return false;
             }
             let mut b = self.beta[j].clone();
@@ -1677,6 +1685,8 @@ impl Kalman {
         let per = 3 * self.cfg.horizons.len();
         pred.resize(m * (1 + per), f64::NAN);
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff,
             extra: None,

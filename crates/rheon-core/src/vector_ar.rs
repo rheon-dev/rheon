@@ -794,7 +794,27 @@ impl VectorAr {
 }
 
 impl OnlineModel for VectorAr {
-    fn step_into(
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a prediction whose lags are not in hand, as in its warm-up.
+    #[inline]
+    fn name_nulls(&self, out: &mut crate::Step) {
+        out.withhold_nan(crate::Reason::WarmRows);
+    }
+
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): its ring short of its lags, from the start or after a break, then a fit its rows do not identify.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.filling() {
+            crate::Reason::WarmRows
+        } else if self.not_identified() {
+            crate::Reason::NotIdentified
+        } else if false {
+            crate::Reason::NotConverged
+        } else {
+            crate::Reason::None
+        }
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

@@ -1398,7 +1398,19 @@ impl Gmm {
 }
 
 impl OnlineModel for Gmm {
-    fn step_into(
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): its start, by the condition that holds it.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        self.wait().map_or(crate::Reason::None, |w| match w {
+            GmmWait::WarmUp => crate::Reason::WarmRows,
+            GmmWait::NotIdentified => crate::Reason::NotIdentified,
+            GmmWait::NotSeparated => crate::Reason::NotSeparated,
+            GmmWait::Moving => crate::Reason::NotConverged,
+            GmmWait::OverCap => crate::Reason::AboveMaxStateBytes,
+        })
+    }
+
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1434,6 +1446,8 @@ impl OnlineModel for Gmm {
         let lam = self.cfg.decay.factor(d_clock);
         self.write(self.read_after(x, lam).as_ref(), self.n, &mut pred);
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff: self.n,
             extra: None,

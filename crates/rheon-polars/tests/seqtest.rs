@@ -141,7 +141,7 @@ fn the_fields_and_their_dtypes() {
     );
     let idx = output_index(&spec);
     let dtypes: Vec<&str> = idx.iter().map(|f| f.dtype.as_str()).collect();
-    assert_eq!(dtypes, ["f64", "f64", "i64", "i64", "f64", "f64", "enum"]);
+    assert_eq!(dtypes, ["f64", "f64", "i64", "i64", "f64", "f64", "cat"]);
     assert!(idx.iter().all(|f| f.half_life.is_none() && f.lam.is_none()));
     assert_eq!(idx[0].target.as_deref(), Some("y"));
     assert_eq!(idx[0].kind, "log_e_pos");

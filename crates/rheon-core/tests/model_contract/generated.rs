@@ -2144,10 +2144,7 @@ fn realized() {
     assert!((r.after_gap - (r.before_gap * 0.5f64.powi(10) + 1.0)).abs() < 1e-9);
     assert!(r.roundtrips);
     // Under a window `n_eff` is the weight inside it (hard rule 8): the six
-    // rows' of a window of six, the thirteen of a span of 12.5 units a step
-    // apart; a gap does not move a window of rows, and a gap past the clock
-    // window's span empties it at the row the gap ends on, after that row
-    // reports.
+    // rows' of a window of six; a gap does not move a window of rows.
     let r = probe_windowed(
         Realized::new(realized_rows_cfg()).unwrap(),
         2,
@@ -2156,12 +2153,16 @@ fn realized() {
     assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 6.0]);
     assert_eq!(r.after_gap, r.before_gap, "a gap does not move the window");
     assert!(r.roundtrips);
+    // Under a span of 12.5 units a step apart a row reads the twelve rows
+    // left at its stamp (hard rule 8), and the row a gap past the span ends
+    // on reads an empty window.
     let r = probe_windowed(
         Realized::new(realized_clock_cfg()).unwrap(),
         2,
         Some(&Realized::n_eff),
     );
-    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 13.0]);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 12.0]);
+    assert_eq!(r.before_gap, 0.0, "the gap emptied the window at its row");
     assert!(r.roundtrips);
 }
 
@@ -2280,12 +2281,16 @@ fn power_variation() {
     assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 6.0]);
     assert_eq!(r.after_gap, r.before_gap, "a gap does not move the window");
     assert!(r.roundtrips);
+    // Under a span of 12.5 units a step apart a row reads the twelve rows
+    // left at its stamp (hard rule 8), and the row a gap past the span ends
+    // on reads an empty window.
     let r = probe_windowed(
         PowerVariation::new(power_variation_clock_cfg()).unwrap(),
         2,
         Some(&PowerVariation::n_eff),
     );
-    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 13.0]);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 12.0]);
+    assert_eq!(r.before_gap, 0.0, "the gap emptied the window at its row");
     assert!(r.roundtrips);
 }
 

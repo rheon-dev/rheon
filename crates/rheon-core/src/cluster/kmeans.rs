@@ -1609,8 +1609,18 @@ fn lloyd(
 }
 
 impl OnlineModel for KMeans {
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): seeding: the rows it holds to place its centres.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.seeded() {
+            crate::Reason::None
+        } else {
+            crate::Reason::WarmRows
+        }
+    }
+
     /// The step, into the caller's buffer (task 270, M-4).
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -1759,6 +1769,8 @@ impl OnlineModel for KMeans {
         let mut pred = Vec::new();
         self.score_into(x, self.near(x, valid), self.moments.w, &mut pred);
         Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
             pred,
             n_eff: self.moments.w,
             extra: None,

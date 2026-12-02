@@ -4529,6 +4529,16 @@ impl EwRidge {
 }
 
 impl OnlineModel for EwRidge {
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): a fit solved past the condition at which a solve keeps a digit, which the next read reads.
+    #[inline]
+    fn own_reason(&self) -> crate::Reason {
+        if self.ill_conditioned() {
+            crate::Reason::IllConditioned
+        } else {
+            crate::Reason::None
+        }
+    }
+
     fn set_solve_share(&mut self, share: Option<f64>) {
         self.cfg.solve_share = share;
     }
@@ -4902,7 +4912,7 @@ impl OnlineModel for EwRidge {
     }
 
     /// The step, into the caller's buffer (task 270, M-4).
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

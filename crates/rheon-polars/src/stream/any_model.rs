@@ -347,6 +347,8 @@ impl AnyModel {
             (AnyModel::Audit(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Krls(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
             (AnyModel::Dependence(m), Some(s)) => *out = m.predict_at(x, d_clock, s),
+            (AnyModel::Realized(m), Some(s)) => *out = m.predict_at(y, d_clock, s),
+            (AnyModel::PowerVariation(m), Some(s)) => *out = m.predict_at(d_clock, s),
             _ => self.predict_into(x, y, d_clock, out),
         }
     }
@@ -399,6 +401,8 @@ impl AnyModel {
             AnyModel::Audit(m) => m.predict_at(x, d_clock, s),
             AnyModel::Krls(m) => m.predict_with_floor_at(x, y, d_clock, floor, s),
             AnyModel::Dependence(m) => m.predict_at(x, d_clock, s),
+            AnyModel::Realized(m) => m.predict_at(y, d_clock, s),
+            AnyModel::PowerVariation(m) => m.predict_at(d_clock, s),
             _ => self.predict_with_floor(x, y, d_clock, floor),
         }
     }
@@ -593,155 +597,12 @@ impl AnyModel {
         }
     }
 
-    /// The model's own wait, if it is in one, and so reports nothing:
-    /// [`OwnWait::Seeding`] while it holds its first rows to seed itself
-    /// from, its `warm_rows` -- `kmeans`' centres, `hmm`'s states, `bocpd`'s
-    /// prior, `kalman`'s unsized priors, the rows `garch`'s start
-    /// buffers for a target, and the rows before `deco`'s standardiser is
-    /// warm enough for its level to learn; [`OwnWait::NotIdentified`] while a fit is
-    /// withheld because its rows do not identify the model -- `garch`'s
-    /// start, whose likelihood did not tell the variance process from a
-    /// constant variance, and `dcc`'s, whose did not tell the correlation's
-    /// recursion from constant correlation, so they buffer more rows;
-    /// [`OwnWait::NotConverged`] while `garch`'s start (or a `dcc` margin's)
-    /// waits on a fit not at its optimum by its Newton decrement;
-    /// `gmm`'s start by the condition that held it (`OwnWait::of_gmm`); and
-    /// a `glm` with no refit whose target's level its rows do not yet
-    /// identify (`rheon_core::Glm::level_waits`). One
-    /// dispatch a row answers each.
-    /// Whether the model is one of the kinds [`Self::own_wait`] can answer
-    /// for, so a row of every other kind is spared the dispatch. Keep it in
-    /// step with that match: a kind missing here never reports its wait.
-    pub fn waits(&self) -> bool {
-        matches!(
-            self,
-            AnyModel::KMeans(_)
-                | AnyModel::Gmm(_)
-                | AnyModel::Hmm(_)
-                | AnyModel::Bocpd(_)
-                | AnyModel::Kalman(_)
-                | AnyModel::Deco(_)
-                | AnyModel::Garch(_)
-                | AnyModel::Dcc(_)
-                | AnyModel::VectorAr(_)
-                | AnyModel::Ar(_)
-                | AnyModel::Dependence(_)
-                | AnyModel::HalfSpaceTrees(_)
-                | AnyModel::RandomCutForest(_)
-                | AnyModel::Sarima(_)
-                | AnyModel::Glm(_)
-        ) || matches!(self, AnyModel::Holt(m) if m.heuristic_start())
-    }
-
-    #[inline]
-    pub fn own_wait(&self) -> OwnWait {
-        match self {
-            AnyModel::KMeans(m) if !m.seeded() => OwnWait::Seeding,
-            AnyModel::Hmm(m) if !m.seeded() => OwnWait::Seeding,
-            AnyModel::Bocpd(m) if m.warming() => OwnWait::Seeding,
-            AnyModel::Kalman(m) if m.sizing() => OwnWait::Seeding,
-            AnyModel::Deco(m) if m.warming() => OwnWait::Seeding,
-            // A level still short of the floor on its own weight, the rows
-            // it learned since the standardiser was warm: its warm-up, as
-            // before it had a value (`weight_sum`, every row's, is past it).
-            AnyModel::Deco(m) if m.level_short() => OwnWait::Seeding,
-            // A `holt` heuristic start holding a target's first rows.
-            AnyModel::Holt(m) if m.starting() => OwnWait::Seeding,
-            // `garch`'s start and `dcc`'s, its margins' and its own, wait
-            // three ways: buffering before a try, for want of an effect, or
-            // for a fit at its optimum.
-            AnyModel::Garch(m) => {
-                Self::start_wait(m.starting(), || m.no_effect(), || m.not_converged())
-            }
-            // `ar`'s and `vector_ar`'s rings, short of their lags from the
-            // start or after a break, and then a fit its rows do not
-            // identify.
-            AnyModel::VectorAr(m) => Self::start_wait(m.filling(), || m.not_identified(), || false),
-            AnyModel::Ar(m) => Self::start_wait(m.filling(), || m.not_identified(), || false),
-            AnyModel::Dependence(m) if m.warming() => OwnWait::Seeding,
-            AnyModel::Dcc(m) => {
-                Self::start_wait(m.starting(), || m.no_effect(), || m.not_converged())
-            }
-            AnyModel::Gmm(m) => m.wait().map_or(OwnWait::None, OwnWait::of_gmm),
-            AnyModel::HalfSpaceTrees(m) if m.warming() => OwnWait::Seeding,
-            AnyModel::RandomCutForest(m) if m.warming() => OwnWait::Seeding,
-            // `sarima`'s start: buffering, or a fit withheld at its gate.
-            AnyModel::Sarima(m) if m.starting() => OwnWait::Seeding,
-            AnyModel::Sarima(m) => m.held().map_or(OwnWait::None, OwnWait::of_sarima),
-            // A `glm` with no refit while a target's level waits for rows
-            // that identify it.
-            AnyModel::Glm(m) if m.level_waits() => OwnWait::NotIdentified,
-            _ => OwnWait::None,
-        }
-    }
-
-    /// A start's wait by its cause: buffering before its first try, a fit
-    /// its rows did not identify, or one not at its optimum.
-    #[inline]
-    fn start_wait(
-        starting: bool,
-        no_effect: impl FnOnce() -> bool,
-        not_converged: impl FnOnce() -> bool,
-    ) -> OwnWait {
-        if starting {
-            OwnWait::Seeding
-        } else if no_effect() {
-            OwnWait::NotIdentified
-        } else if not_converged() {
-            OwnWait::NotConverged
-        } else {
-            OwnWait::None
-        }
-    }
-
-    /// Whether the row's own report withheld part of what it reports, read
-    /// from the step's predictions: `corrchange`'s flag, withheld where
-    /// every pair over the critical value is one whose two columns' scale
-    /// ratio moved inside the span (`rheon_core::CorrChange::flag_withheld`).
-    /// Every other model withholds no part of a report by the row itself.
-    pub fn withheld_by_its_row(&self, pred: &[f64]) -> bool {
-        match self {
-            AnyModel::CorrChange(_) => rheon_core::CorrChange::flag_withheld(pred),
-            _ => false,
-        }
-    }
-
-    /// Whether the model refuses the row's inputs `xs`, and so reports
-    /// nothing for it: `garch`'s, an input below 0 under GARCH or GJR
-    /// ([`rheon_core::GarchCfg::refuses_inputs`]). Every other model reads
-    /// any finite feature.
-    pub fn refuses_inputs(&self, xs: &[f64]) -> bool {
-        match self {
-            AnyModel::Garch(m) => m.cfg().refuses_inputs(xs),
-            _ => false,
-        }
-    }
-
-    /// Whether the row's report was withheld because its events do not
-    /// identify the fit, read from the step's own report: `hawkes`'
-    /// intensities, not numbers with its weight at `min_weight`, where its
-    /// least-squares system was singular or too near it -- a node with no
-    /// excitation over the observation, as before its first event or in a
-    /// window that holds none of its events, or two terms the events cannot
-    /// tell apart (`rheon_core::Hawkes::not_identified`). Every other model
-    /// that waits so names its wait before the step ([`Self::own_wait`]).
-    pub fn not_identified_by_its_row(&self, step: &rheon_core::Step) -> bool {
-        match self {
-            AnyModel::Hawkes(m) => m.not_identified(step),
-            _ => false,
-        }
-    }
-
-    /// Whether a slot's fit is withheld because the system it was solved
-    /// from is past the condition at which a solve keeps a digit:
-    /// `ewridge`'s, whose normal equations can factorize past it
-    /// (`rheon_core::SpdFactor::carries_no_digit`). Every other model
-    /// solves nothing of the kind.
-    pub fn ill_conditioned(&self) -> bool {
-        match self {
-            AnyModel::EwRidge(m) => m.ill_conditioned(),
-            _ => false,
-        }
+    /// Complete a read without the step with the model's report of why
+    /// it withholds ([`rheon_core::OnlineModel::report_read`]): its own
+    /// wait, the nulls it names from the read, and its targets' weights
+    /// where the read gave none.
+    pub fn report_read(&self, step: &mut rheon_core::Step) {
+        dispatch!(self, m => m.report_read(step))
     }
 
     /// Per target, whether its predictions are withheld because its recent
@@ -756,33 +617,6 @@ impl AnyModel {
         match self {
             AnyModel::Sgd(m) if m.unstable() => m.unstable_targets(),
             _ => Vec::new(),
-        }
-    }
-
-    /// Whether some level a `tdigest` reads is withheld because the rows
-    /// before it do not identify it: past the plotting position of the
-    /// smallest or largest row (`rheon_core::TDigestModel::beyond_sample`).
-    /// Read from the state, so it names the levels the next row reads. A
-    /// bank row asks only of the two kinds here (`run_instance`'s
-    /// `has_levels`, decided once an instance): keep that in step with
-    /// this match.
-    pub fn beyond_sample(&self) -> bool {
-        match self {
-            AnyModel::TDigest(m) => m.beyond_sample(),
-            AnyModel::DdSketch(m) => m.beyond_sample(),
-            _ => false,
-        }
-    }
-
-    /// [`Self::beyond_sample`] for a row at `stamp`, from a clock window as
-    /// it will stand at the row (`rheon_core::DdSketchModel::beyond_sample_at`):
-    /// the rows that age out at the row leave before its read, so the state
-    /// as it stands can identify a level the row's read does not. For the
-    /// stream to read the reason with, in place of [`Self::beyond_sample`].
-    pub fn beyond_sample_at(&self, stamp: Option<Stamp>) -> bool {
-        match (self, stamp) {
-            (AnyModel::DdSketch(m), Some(s)) => m.beyond_sample_at(s),
-            _ => self.beyond_sample(),
         }
     }
 

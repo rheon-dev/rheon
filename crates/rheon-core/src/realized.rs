@@ -141,11 +141,13 @@
 //! empties, so their rounding is of the window, not of every row the stream
 //! dropped. `D` is read on the rows' exact stamps ([`crate::Stamp`]) under
 //! `closed`: `Right`, the default, drops a row exactly `D` old, `Both` keeps
-//! it. As under a decay, a row reports from the window as it stood after
-//! the row before; the rows that have left by its own clock leave after it
-//! reports. A window forgets by dropping, so it takes no decay. `weight_sum`
-//! and each target's own weight are then the weights inside the window
-//! (hard rule 8), and its `n` Kish's count of them.
+//! it. A row reports from the window as it stands at the row's own stamp:
+//! the rows that have left by then leave before it reports, so nothing it
+//! reads is older than `D`, and after a halt longer than the window it reads
+//! an empty window, which no floor can mistake for a live one. A window
+//! forgets by dropping, so it takes no decay. `weight_sum` and each
+//! target's own weight are then the weights of the rows the row reads (hard
+//! rule 8), and its `n` Kish's count of them.
 //!
 //! **`lm_window_rows = K`**, Lee and Mykland's window, takes `σ_i` from the `K −
 //! 1` returns of the target before row `i` alone, their `K − 2` products,
@@ -514,6 +516,64 @@ impl Realized {
 
     /// Each target's outputs into `pred`, from the state as it stands, for
     /// a row whose returns are `y`.
+    /// The row's report from the state as it stands: the estimators, the
+    /// weights they are of, and `n_eff`.
+    fn read_here(&self, y: &[Option<f64>], out: &mut Step) {
+        self.read_into(y, &mut out.pred);
+        out.n_eff = self.n_eff();
+        out.extra = None;
+        out.target_n_eff.clear();
+        out.target_n_eff
+            .extend(self.series.iter().map(Series::weight));
+    }
+
+    /// The place of a row `d_clock` after the last in a clock window, read
+    /// and not taken; `None` without one.
+    fn peek(&self, d_clock: f64) -> Option<Stamp> {
+        self.window
+            .as_ref()
+            .and_then(|w| w.place.as_ref())
+            .map(|p| p.peek(d_clock))
+    }
+
+    /// The report of a row at `now` that moves nothing: from a clock window
+    /// as it stands at the row, the rows that have left by then out, on a
+    /// copy where any has.
+    fn read_ahead(&self, now: Option<Stamp>, y: &[Option<f64>], out: &mut Step) {
+        if let (Some(now), Some(span)) = (now, self.cfg.window_clock)
+            && self
+                .window
+                .as_ref()
+                .and_then(|w| w.rows.front())
+                .and_then(|h| h.stamp)
+                .is_some_and(|s| self.cfg.closed.has_left(now, s, span))
+        {
+            let mut at = self.clone();
+            at.trim(now);
+            at.read_here(y, out);
+            return;
+        }
+        self.read_here(y, out);
+    }
+
+    /// [`OnlineModel::predict_with`] for a row whose place on the clock the
+    /// caller knows, `stamp`, as [`OnlineModel::stamp_next`] hands a step's:
+    /// a clock window drops the rows that have left at that stamp, exactly
+    /// as the row's step would. Without a clock window the stamp is not read.
+    pub fn predict_at(&self, y: &[Option<f64>], d_clock: f64, stamp: Stamp) -> Step {
+        if let Some(refused) = crate::model::refused_predict_with(self, &[], y, d_clock) {
+            return refused;
+        }
+        let mut out = Step::default();
+        let now = self
+            .window
+            .as_ref()
+            .and_then(|w| w.place.as_ref())
+            .map(|_| stamp);
+        self.read_ahead(now, y, &mut out);
+        out
+    }
+
     fn read_into(&self, y: &[Option<f64>], pred: &mut Vec<f64>) {
         pred.clear();
         for (j, s) in self.series.iter().enumerate() {
@@ -606,7 +666,7 @@ impl Realized {
 }
 
 impl OnlineModel for Realized {
-    fn step_into(
+    fn step_row_into(
         &mut self,
         _x: &[f64],
         y: &[Option<f64>],
@@ -621,26 +681,21 @@ impl OnlineModel for Realized {
             *out = refused;
             return;
         }
-        // Read before the row's return and before its decay, or before the
-        // rows that leave a window at this row have left (hard rules 2 and
-        // 8).
-        self.read_into(y, &mut out.pred);
-        out.n_eff = self.n_eff();
-        out.extra = None;
-        if self.over.is_some() {
+        // A row past the cap, or one the cap refuses, moves nothing: it
+        // reads the window as it would stand at the row, on a copy.
+        let peek = self.peek(d_clock);
+        if self.over.is_some()
+            || (weight > 0.0 && self.window.is_some() && !self.admit_clock_window(d_clock))
+        {
+            self.read_ahead(peek, y, out);
             if let Some(p) = self.window.as_mut().and_then(|w| w.place.as_mut()) {
                 p.discard_next();
             }
             return;
         }
-        if weight > 0.0 && self.window.is_some() && !self.admit_clock_window(d_clock) {
-            return;
-        }
-        let f = self.cfg.decay.factor(d_clock);
-        self.w_sum = f * self.w_sum + weight;
-        for s in &mut self.series {
-            s.decay(f);
-        }
+        // The rows that have left a clock window by the row's stamp leave
+        // before the row reads it: nothing it reports is older than the
+        // window (review 584, M22-3 (b)).
         let now = self
             .window
             .as_mut()
@@ -648,6 +703,14 @@ impl OnlineModel for Realized {
             .map(|p| p.step(d_clock));
         if let Some(now) = now {
             self.trim(now);
+        }
+        // Read before the row's return and before its decay (hard rules 2
+        // and 8); a window takes no decay.
+        self.read_here(y, out);
+        let f = self.cfg.decay.factor(d_clock);
+        self.w_sum = f * self.w_sum + weight;
+        for s in &mut self.series {
+            s.decay(f);
         }
         // A row of weight 0 learns nothing, and keeps the last returns as
         // they are (hard rule 9).
@@ -690,18 +753,15 @@ impl OnlineModel for Realized {
     }
 
     /// The row's returns are read for `lm` and its flag, the row's own
-    /// statistic; every other output is of the returns before the row.
+    /// statistic; every other output is of the returns before the row, in
+    /// a clock window as it stands at the row's place on the clock.
     fn predict_with(&self, _x: &[f64], y: &[Option<f64>], d_clock: f64) -> Step {
         if let Some(refused) = crate::model::refused_predict_with(self, &[], y, d_clock) {
             return refused;
         }
-        let mut pred = Vec::with_capacity(self.n_outputs());
-        self.read_into(y, &mut pred);
-        Step {
-            pred,
-            n_eff: self.n_eff(),
-            extra: None,
-        }
+        let mut out = Step::default();
+        self.read_ahead(self.peek(d_clock), y, &mut out);
+        out
     }
 
     /// A session's edge or a capped gap: each target's last returns and

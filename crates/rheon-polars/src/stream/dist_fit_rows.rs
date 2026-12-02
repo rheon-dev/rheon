@@ -114,7 +114,7 @@ impl OnlineModel for DistFitRows {
         self.model.target_n_eff_into(out)
     }
 
-    fn step_into(
+    fn step_row_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],

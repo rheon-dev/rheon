@@ -1861,9 +1861,8 @@ class ModelBank:
         row carried it. Rows come in
         spec order, then in :meth:`groups`' order. Specs with different fields
         are stacked into one frame, so a field a spec does not write is null
-        on its rows; ``withheld_reason`` is then strings where the specs'
-        ``Enum`` types differ (a ``gmm`` spec's holds two reasons of its
-        own), and an ``Enum`` otherwise. The row is the last one the model predicted, whether or
+        on its rows; ``withheld_reason`` is a ``Categorical``, as every
+        spec's is. The row is the last one the model predicted, whether or
         not it learned from it: a row of weight 0 or with a null target
         replaces it, and a skipped row does not. A group whose every row so
         far was skipped is a row of nulls.
@@ -1948,22 +1947,6 @@ class ModelBank:
                     ]
                 ).unnest(names[i])
             )
-        # A `gmm` spec's `withheld_reason` is an `Enum` with two reasons of its
-        # own, and Polars stacks no two Enums of different categories: where
-        # the specs' differ, the column is written as strings.
-        for column in {c for f in frames for c, t in f.schema.items() if isinstance(t, pl.Enum)}:
-            seen = {
-                tuple(t.categories.to_list())
-                for f in frames
-                if isinstance(t := f.schema.get(column), pl.Enum)
-            }
-            if len(seen) > 1:
-                frames = [
-                    f.with_columns(pl.col(column).cast(pl.String))
-                    if isinstance(f.schema.get(column), pl.Enum)
-                    else f
-                    for f in frames
-                ]
         return pl.concat(frames, how="diagonal_relaxed")
 
     def summary(

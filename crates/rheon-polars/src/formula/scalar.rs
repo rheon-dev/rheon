@@ -600,7 +600,9 @@ impl Invert {
             DataType::Float64,
             DataType::UInt32,
             DataType::UInt32,
-            DataType::String,
+            // A `Categorical`, as every `withheld_reason` is: one dtype
+            // whatever reasons a release names.
+            DataType::from_categories(Categories::global()),
         ];
         DataType::Struct(
             INVERT_DETAIL_FIELDS
@@ -672,7 +674,9 @@ impl Invert {
             hi.into_series(),
             evals.into_series(),
             bound.into_series(),
-            reason.into_series(),
+            reason
+                .into_series()
+                .cast(&DataType::from_categories(Categories::global()))?,
         ];
         let fields: Vec<Series> = fields
             .into_iter()

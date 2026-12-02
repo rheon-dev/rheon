@@ -450,12 +450,23 @@ impl DdSketchModel {
     /// The levels and their tail means, target by target (the quantiles at
     /// `2 nl j + l`, the tail means at `2 nl j + nl + l`), NaN where a level
     /// is withheld.
+    ///
+    /// The read reports the weights it gated on and why it withheld a
+    /// level, from the rows it read: a clock window's read is of the rows
+    /// left at the row's stamp, which the state before the row may not be
+    /// (rows 13 apart under a window of 25: two rows held, one read; review
+    /// 584, M21-2).
     fn read_into(&self, out: &mut Step) {
         let nl = self.cfg.levels.len();
         out.pred.clear();
         out.pred.resize(self.cfg.n_targets * 2 * nl, f64::NAN);
         out.n_eff = self.w_sum;
         out.extra = None;
+        out.target_n_eff.clear();
+        out.target_n_eff.extend_from_slice(&self.target_w);
+        if self.beyond_sample() {
+            out.withhold(crate::Reason::LevelBeyondSample);
+        }
         for (j, s) in self.sketches.iter().enumerate() {
             let n = self.effective_rows(j);
             if !self.cfg.levels.iter().any(|&p| level_identified(p, n)) {
@@ -710,7 +721,7 @@ impl DdSketchModel {
 }
 
 impl OnlineModel for DdSketchModel {
-    fn step_into(
+    fn step_row_into(
         &mut self,
         _x: &[f64],
         y: &[Option<f64>],
