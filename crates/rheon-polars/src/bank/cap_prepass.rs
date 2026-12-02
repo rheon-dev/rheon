@@ -6,10 +6,13 @@
 //! first on a copy of its state, which is dropped: only near the cap does a
 //! group pay for the copy. The rows held for their labels (`embargo`, a
 //! formula target, `label_clock`) are checked the same way against a
-//! `max_state_bytes` the spec gives (review 584, P4a-8). A spec whose rows read another spec's output this
-//! chunk (`prior_from`, `compare`) or start a fresh stream within it (a
-//! session close) is not replayed; there the run's own refusal stops the
-//! bank, and the state saved before the chunk loads under a larger cap.
+//! `max_state_bytes` the spec gives (review 584, P4a-8). A spec that closes
+//! its groups on a session change is replayed span by span, a fresh stream
+//! at each boundary, as the run does. A spec whose rows read another spec's
+//! output of this chunk (`prior_from`, `compare`) is not replayed: its copy
+//! would need the parents' outputs of the chunk, which only the layered run
+//! makes; there the run's own refusal stops the bank, and the state saved
+//! before the chunk loads under a larger cap.
 use super::*;
 use refusals::over_state_cap_before;
 
@@ -50,11 +53,16 @@ pub(super) fn refusal(
             // each: the refusal is then the same at any chunking.
             let row_by_row = stream.held_rows_could_pass(spec, idx.len());
             let sc = &cols[*si];
-            if spec.closes_on_session() && sc.session.is_some() {
-                return None;
-            }
             let gh = crate::stream::draw_group_hash(spec, key);
             let mut copy = Stream::restore_owned_for(spec, gh, stream.save()).ok()?;
+            // A session close splits the rows as the run splits them: the
+            // span before each boundary, then a fresh stream's rows.
+            let bounds = match (spec.closes_on_session(), sc.session.as_deref()) {
+                (true, Some(sess)) => {
+                    super::session_bounds(&copy, sess, sc.weight.as_deref(), idx.len(), *base)
+                }
+                _ => Vec::new(),
+            };
             let coef_at = crate::stream::last_accepted_for_chunk(
                 &copy,
                 &cfgs[*si],
@@ -62,7 +70,7 @@ pub(super) fn refusal(
                 sc.clock.as_ref(),
                 sc.session.as_deref(),
                 sc.weight.as_deref(),
-                &[],
+                &bounds,
                 *base,
                 idx.len(),
             );
@@ -71,8 +79,14 @@ pub(super) fn refusal(
             let run_rows = ChunkOut::run_rows(spec, n_models, n_slots);
             let mut rows = FeatureRows::pooled();
             let mut off = 0;
+            let mut next_bound = 0;
             while off < idx.len() {
-                let run = &idx[off..idx.len().min(off + if row_by_row { 1 } else { run_rows })];
+                if bounds.get(next_bound) == Some(&off) {
+                    next_bound += 1;
+                    copy = Stream::new_for(spec, gh).ok()?;
+                }
+                let end = bounds.get(next_bound).copied().unwrap_or(idx.len());
+                let run = &idx[off..end.min(off + if row_by_row { 1 } else { run_rows })];
                 let mut out = run_buffers(None, spec, n_models, n_slots, run.len());
                 sc.features.rows_into(&mut rows, *base + off, run.len());
                 copy.process_chunk_with_prior(

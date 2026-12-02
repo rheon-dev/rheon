@@ -491,3 +491,31 @@ fn the_window_and_refit_budgets_are_settings_of_the_run() {
         bank.fit_predict(&frame(20, 60)).unwrap()
     );
 }
+
+/// A spec that closes its groups on a session change is replayed span by
+/// span on the pre-pass (review 584, CC-A2): a chunk whose second session
+/// would take the fresh stream past its cap is refused whole, the bank as it
+/// was, and the same rows in two chunks refuse at the same row.
+#[test]
+fn a_session_close_is_held_to_the_cap_on_the_pre_pass() {
+    let cap = Hawkes::clock_state_bytes(2, 2, 150);
+    let mut s = hawkes(cap);
+    s.session = Some("s".into());
+    s.group_close = Some("session".into());
+    let frame = |sess: &str, from: usize, n: usize| {
+        let mut f = burst("a", from, n);
+        f.with_column(Column::new("s".into(), vec![sess; n]))
+            .unwrap();
+        f
+    };
+    let mut bank = Bank::new(vec![s.clone()]).unwrap();
+    bank.fit_predict(&frame("d1", 0, 100)).unwrap();
+    let before = bank.save_bytes().unwrap();
+    // The first session closes at the second's first row; the second holds
+    // more than the cap.
+    let mut chunk = frame("d1", 100, 20);
+    chunk.vstack_mut(&frame("d2", 120, 200)).unwrap();
+    let e = bank.fit_predict(&chunk).unwrap_err().to_string();
+    assert!(e.contains("learned none of it"), "{e}");
+    assert_eq!(bank.save_bytes().unwrap(), before, "the bank is as it was");
+}
