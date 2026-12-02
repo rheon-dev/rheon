@@ -114,14 +114,14 @@ impl Level {
         // `Var(ȳ) ≤ (cut · scale)²`, `Var(ȳ) = σ² Σw²/(Σw)²`: the most
         // the spread `σ² = φ V(ȳ)` may be.
         let most = (LEVEL_SE_CUT * scaled).powi(2) / self.w2;
-        if !(most > 0.0) {
+        if most.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
             return false;
         }
         match fam.family {
             GlmFamily::Poisson | GlmFamily::Binomial => fam.variance(ybar) <= most,
             _ => {
                 let nu = sw * sw / self.w2 - 1.0;
-                if !(nu > 0.0) {
+                if nu.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
                     return false;
                 }
                 let spread = (self.wy2 - swy * ybar).max(0.0) / (sw - self.w2 / sw);

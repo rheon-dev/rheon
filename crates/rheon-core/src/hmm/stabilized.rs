@@ -781,13 +781,7 @@ impl Stabilized {
                 self.held_corr[crate::ewcov::row_at(hi) + lo]
             };
             match self.eig.extremes(d, at) {
-                Some((lo, hi)) => {
-                    if lo > 0.0 && hi.is_finite() {
-                        2.0 * TAU / (hi / lo).sqrt()
-                    } else {
-                        0.0
-                    }
-                }
+                Some((lo, hi)) if lo > 0.0 && hi.is_finite() => 2.0 * TAU / (hi / lo).sqrt(),
                 _ => 0.0,
             }
         } else {

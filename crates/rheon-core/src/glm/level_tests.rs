@@ -92,9 +92,9 @@ fn an_estimated_dispersion_is_held_to_its_bound() {
 /// 6/(π² k²)`, `k = 1 + log₂ n`. Two rows `1 ± d` have `ȳ = 1`, `s² =
 /// 2d²`, `ν = 1` and `k = 2` (`α = 0.0076`), and the cut puts `s*² =
 /// (ȳ/4)² · 2 = 1/8`, so the bound is `16 d² ≤ q`, `q` the `χ²_1`
-/// quantile at `α`, 9.071018e-5 by `scipy.stats.chi2.ppf(6 * 0.05 / (pi**2
-/// * 4), 1)`: `d = 0.0023810`. A hair under it is identified at the
-/// second row; a hair over waits.
+/// quantile at `α`, 9.071018e-5 by `scipy.stats.chi2.ppf(6 * 0.05 /
+/// (pi**2 * 4), 1)`: `d = 0.0023810`. A hair under it is identified at
+/// the second row; a hair over waits.
 #[test]
 fn the_dispersions_bound_either_side() {
     let q = 9.071_018_331e-5;
