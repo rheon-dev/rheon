@@ -1589,6 +1589,13 @@ impl EwRidge {
         // pool thread waiting on a parallel factorization takes other work)
         // forms its own and leaves them for the next.
         let mut bufs = SOLVE_BUFS.take().unwrap_or_default();
+        #[cfg(test)]
+        if POISON.get() {
+            bufs.poison();
+            for b in self.spare_fit.get().iter_mut() {
+                b.fill(f64::NAN);
+            }
+        }
         self.solve_in(&mut view, &mut bufs);
         SOLVE_BUFS.set(Some(bufs));
         self.view.put(view);
@@ -3774,6 +3781,15 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Every list a solve on this thread is lent ([`SOLVE_BUFS`]) and the
+    /// model's spare fit filled with NaN, or `usize::MAX`, to its length
+    /// before each solve (review 584, M9-13): a list read before it is
+    /// written then shows in the outputs or panics.
+    static POISON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// What a solve works in: the lists it formed and dropped each time, a
 /// dozen allocations a solve at five features. One set a thread
 /// ([`SOLVE_BUFS`]), written in full before each is read, so a solve gives
@@ -3791,6 +3807,44 @@ struct SolveBufs {
     r: Vec<Vec<f64>>,
     parts: Parts,
     qp: QpWork,
+}
+
+#[cfg(test)]
+impl SolveBufs {
+    /// Every list to its length in NaN or `usize::MAX` ([`POISON`]).
+    fn poison(&mut self) {
+        let Self {
+            combos,
+            readers,
+            zidx,
+            sup0,
+            cert,
+            r,
+            parts,
+            qp,
+        } = self;
+        combos.fill((usize::MAX, usize::MAX));
+        for v in [readers, zidx, &mut parts.cols, &mut parts.pos] {
+            v.fill(usize::MAX);
+        }
+        for v in [
+            sup0,
+            cert,
+            &mut parts.scale,
+            &mut parts.a,
+            &mut parts.b,
+            &mut parts.bs,
+            &mut parts.sol,
+            &mut parts.out,
+            &mut parts.kept_s,
+            &mut parts.mean,
+        ] {
+            v.fill(f64::NAN);
+        }
+        r.iter_mut().for_each(|v| v.fill(f64::NAN));
+        parts.quads.iter_mut().for_each(|(_, _, q)| q.poison());
+        qp.poison();
+    }
 }
 
 /// Cached `factor.inverse_diagonal(kk)` on a solved [`System`]: populated

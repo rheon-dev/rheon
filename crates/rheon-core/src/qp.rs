@@ -93,6 +93,41 @@ pub struct QpWork {
 }
 
 impl QpWork {
+    /// Every number list to its length in NaN, every index list in
+    /// `usize::MAX` (`ewridge`'s poisoned solves, review 584, M9-13).
+    #[cfg(test)]
+    pub(crate) fn poison(&mut self) {
+        for v in [
+            &mut self.e,
+            &mut self.h,
+            &mut self.c,
+            &mut self.lo,
+            &mut self.hi,
+            &mut self.a,
+            &mut self.y,
+            &mut self.g,
+            &mut self.p,
+            &mut self.y_target,
+            &mut self.h_ff,
+            &mut self.l_ff,
+            &mut self.rhs_f,
+            &mut self.v_f,
+            &mut self.w_f,
+            &mut self.a_f,
+            &mut self.g_f,
+            &mut self.mat,
+            &mut self.lin,
+            &mut self.scales,
+            &mut self.lo_s,
+            &mut self.hi_s,
+            &mut self.a_s,
+            &mut self.init,
+        ] {
+            v.fill(f64::NAN);
+        }
+        self.free.fill(usize::MAX);
+    }
+
     /// Drop buffers that grew past `max_entries` (for thread-local reuse).
     pub(crate) fn trim(&mut self, max_entries: usize) {
         for v in [

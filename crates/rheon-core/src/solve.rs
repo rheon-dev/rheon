@@ -2456,6 +2456,19 @@ pub(crate) fn clamp_rounding(v: f64) -> f64 {
 pub(crate) struct QuadWork(Option<Mat<f64>>);
 
 impl QuadWork {
+    /// The kept matrix's every entry NaN (`ewridge`'s poisoned solves,
+    /// review 584, M9-13).
+    #[cfg(test)]
+    pub(crate) fn poison(&mut self) {
+        if let Some(m) = &mut self.0 {
+            for j in 0..m.ncols() {
+                for i in 0..m.nrows() {
+                    m[(i, j)] = f64::NAN;
+                }
+            }
+        }
+    }
+
     /// The order of the kept column, `None` before the first call.
     pub(crate) fn order(&self) -> Option<usize> {
         self.0.as_ref().map(Mat::nrows)
