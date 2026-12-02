@@ -1687,9 +1687,11 @@ def classification_metrics(
     the positive and negative centroid distributions. ``pr_auc`` computes
     Average Precision :math:`\sum_k (R_k - R_{k-1}) P_k` stepping from the
     highest score centroid downward. ``ece`` and ``mce`` are exact over
-    ``bins`` uniform bins on ``[0, 1]`` with probabilities clipped to
-    ``[0, 1]``; ``brier`` is the exact weighted mean squared error
-    :math:`\frac{1}{W} \sum_i w_i (p_i - y_i)^2`. Results are bit-for-bit
+    ``bins`` uniform bins on ``[0, 1]``; ``brier`` is the exact weighted mean
+    squared error :math:`\frac{1}{W} \sum_i w_i (p_i - y_i)^2`. A score
+    outside ``[0, 1]`` (a margin, a linear-probability fit reading 1.3) is
+    no probability: the key's ``ece``, ``mce`` and ``brier`` are then null,
+    and its ``roc_auc`` and ``pr_auc``, which read a ranking, stand. Results are bit-for-bit
     identical across chunk sizes on both ``DataFrame`` and ``LazyFrame``.
     """
     return _compute_classification_metrics(

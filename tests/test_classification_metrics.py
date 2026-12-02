@@ -559,3 +559,21 @@ def test_fifty_seeds_continuous_10k_stream_vs_sklearn() -> None:
     assert w_imb_ap < 1e-2, w_imb_ap
     assert w_ece < 1e-12, w_ece
     assert w_brier < 1e-12, w_brier
+
+
+def test_a_score_outside_the_unit_interval_nulls_the_calibration_scores():
+    """Review 584, P7-12: ``brier`` read the score as given and ``ece`` and
+    ``mce`` read it clipped to [0, 1]; a key with a score outside [0, 1]
+    now reads all three null, its ranking scores kept."""
+    rng = np.random.default_rng(12)
+    n = 400
+    y = (rng.random(n) < 0.5).astype(float)
+    margin = 2.0 * y - 1.0 + rng.normal(size=n)
+    prob = 1.0 / (1.0 + np.exp(-margin))
+    df = pl.DataFrame({"y": y, "m": margin, "p": prob})
+    got_m = rp.eval.classification_metrics(df, pred="m", target="y")
+    got_p = rp.eval.classification_metrics(df, pred="p", target="y")
+    for c in ("ece", "mce", "brier"):
+        assert got_m[c][0] is None, got_m
+        assert got_p[c][0] is not None, got_p
+    assert got_m["roc_auc"][0] == pytest.approx(got_p["roc_auc"][0], abs=1e-12)
