@@ -260,3 +260,58 @@ fn m10_15_a_log_mean_past_the_clip_is_withheld() {
         &past[400..410]
     );
 }
+
+/// Hard rule 9 beside a null target: **a row whose target is null teaches
+/// what a row of weight 0 does**, nothing, and every later row is the same
+/// to rounding. The penalty's scales are the mean squares of the rows that
+/// teach; read from every row of positive weight, a null target's features
+/// moved the penalty and with it every later fit (the binomial stream's
+/// predictions 0.2% apart).
+#[test]
+fn a_null_target_teaches_what_a_zero_weight_row_does() {
+    for family in [GlmFamily::Binomial, GlmFamily::Poisson, GlmFamily::Gamma] {
+        for adaptive_refit in [false, true] {
+            // A binomial outcome is whether the Poisson stream's count
+            // passes 1.
+            let source = if family == GlmFamily::Gamma {
+                family
+            } else {
+                GlmFamily::Poisson
+            };
+            let rows: Vec<(Vec<f64>, f64)> = stream_of(source, 3, 400, 9)
+                .into_iter()
+                .map(|(x, y)| match family {
+                    GlmFamily::Binomial => (x, f64::from(u8::from(y > 1.0))),
+                    _ => (x, y),
+                })
+                .collect();
+            let c = GlmCfg {
+                adaptive_refit,
+                decay: Decay::Halflife(50.0),
+                ..cfg_of(family, 2, 0)
+            };
+            let run = |null: bool| {
+                let mut m = Glm::new(c.clone()).unwrap();
+                rows.iter()
+                    .enumerate()
+                    .map(|(i, (x, y))| {
+                        let xs: Vec<f64> = x.iter().map(|v| 3.0 * v).collect();
+                        let (t, w) = match i {
+                            21 if null => (None, 1.0),
+                            21 => (Some(*y), 0.0),
+                            _ => (Some(*y), 1.0),
+                        };
+                        m.step(&xs, &[t], 1.0, w).pred[0]
+                    })
+                    .collect::<Vec<f64>>()
+            };
+            let (a, b) = (run(true), run(false));
+            for (i, (p, q)) in a.iter().zip(&b).enumerate().skip(22) {
+                assert!(
+                    (p.is_nan() && q.is_nan()) || (p - q).abs() <= 1e-9 * q.abs().max(1e-12),
+                    "{family:?} adaptive={adaptive_refit} row {i}: {p} vs {q}"
+                );
+            }
+        }
+    }
+}

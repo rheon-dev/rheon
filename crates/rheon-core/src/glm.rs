@@ -22,9 +22,12 @@
 //! fit that scored it.
 //!
 //! **The penalty** `P_t` is diagonal: 0 on the intercept and `R s_i` on
-//! slope `i`, `s_i` the feature's mean square over the rows of positive
-//! weight, decayed as `n_eff` is (`s' = s + f (x² − s)`, `f = w/(λ n_eff +
-//! w)`). So `R` is `R` pseudo-rows of each feature's own size, and the fit
+//! slope `i`, `s_i` the feature's mean square over the rows that teach a
+//! target (of positive weight, the target in the family's support),
+//! decayed on the clock (`s' = s + f (x² − s)`, `f = w/(λ W + w)`, `W`
+//! those rows' weight): the rows the fit is of, so a null target's row
+//! moves the penalty no more than a row of weight 0 does (hard rule 9).
+//! So `R` is `R` pseudo-rows of each feature's own size, and the fit
 //! of `x` and of `1000 x` predict the same: a ridge in the features' raw
 //! units all but ignored a feature of spread 0.001 for hundreds of
 //! thousands of rows. The intercept is left out, as in `ewridge`,
@@ -848,11 +851,16 @@ pub struct Glm {
     /// point), refits that failed or ran to their pass cap, and exact row
     /// steps whose root ran to its pass cap.
     pub(crate) solve_failures: u64,
-    /// Per feature, its weighted mean square over the rows of positive
-    /// weight, decayed as `n_eff` is. The penalty on each slope is `R` times
-    /// it ([`penalty_of`]), so that `R` is `R` pseudo-rows in every
-    /// feature's own units.
+    /// Per feature, its weighted mean square over the rows that teach a
+    /// target (a row of positive weight whose target is in the family's
+    /// support), decayed on the clock. The penalty on each slope is `R`
+    /// times it ([`penalty_of`]), so that `R` is `R` pseudo-rows in every
+    /// feature's own units, read from the rows the fit is of: a row with a
+    /// null target moves it no more than a row of weight 0 (hard rule 9).
     x_square: Vec<f64>,
+    /// The weight of the rows [`Self::x_square`] is the mean square of,
+    /// decayed on every row.
+    x_weight: f64,
     /// Under a refit over a span of the clock: the clock summed from the
     /// rows' steps, a row's place where no stamp is handed.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -1119,6 +1127,7 @@ impl Glm {
             },
             solve_failures: 0,
             x_square: vec![0.0; cfg.n_features],
+            x_weight: 0.0,
             own: 0.0,
             over: None,
             warned: false,
@@ -1610,18 +1619,22 @@ impl Glm {
         true
     }
 
-    /// The features' mean squares take the row (a row of positive weight;
-    /// its features finite, as a stepped row's are), decayed as `n_eff` is,
-    /// `v' = v + f (x² − v)`, `f = w / (λ n_eff + w)`, and the penalty's
-    /// diagonal is read from them into `work.pen`.
+    /// The features' mean squares take the row (a row that teaches a
+    /// target, `weight` its weight, 0 for a row that teaches none; its
+    /// features finite, as a stepped row's are), decayed on the clock, `v'
+    /// = v + f (x² − v)`, `f = w / (λ W + w)` with `W` their weight, and the
+    /// penalty's diagonal is read from them into `work.pen`.
     fn learn_scales(&mut self, x: &[f64], lam: f64, weight: f64) {
         penalties_into(&self.cfg, &self.x_square, &mut self.work.pen_before);
-        let total = lam * self.w_sum + weight;
+        let total = lam * self.x_weight + weight;
         if weight > 0.0 && total > 0.0 && x.iter().all(|v| v.is_finite()) {
             let f = weight / total;
             for (v, &xi) in self.x_square.iter_mut().zip(x) {
                 *v += f * (xi * xi - *v);
             }
+            self.x_weight = total;
+        } else {
+            self.x_weight *= lam;
         }
         penalties_into(&self.cfg, &self.x_square, &mut self.work.pen);
     }
@@ -2470,7 +2483,10 @@ impl OnlineModel for Glm {
         });
         let p = self.cfg.k_total();
         let log_power = variance_power(&fam);
-        self.learn_scales(x, lam, weight);
+        // The penalty's scales are the fit's rows': a row teaches no target
+        // with a null one, or one outside the family's support.
+        let teaches = y.iter().take(m).any(|t| t.is_some_and(|t| fam.takes(t)));
+        self.learn_scales(x, lam, if teaches { weight } else { 0.0 });
         let adaptive = self.cfg.adaptive_refit;
         for (j, &yj) in y.iter().enumerate().take(m) {
             let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
@@ -2696,6 +2712,7 @@ impl OnlineModel for Glm {
                     && m.w_target.iter().copied().all(non_neg)
                     && m.w_target_d2.iter().copied().all(non_neg)
                     && m.x_square.iter().copied().all(non_neg)
+                    && non_neg(m.x_weight)
                     && m.refit.iter().all(|r| {
                         r.rows
                             .chunks_exact(width)

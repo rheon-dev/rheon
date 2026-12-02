@@ -37,11 +37,12 @@ model that only the new build has is listed as an addition and passes.
   read the noise too large by the mean leverage (1.85 times at 20
   coefficients and `coef_half_life` 20) and put the mean squared `mahal` at
   50.7 under weights of 1 or 100 (1.00 now). The drift and `p0` are measured
-  at the EW mean weight, so a weight column times a constant moves no
-  prediction. Moves: `kalman.se_coef`, `kalman.forecast_var_*`,
+  at the EW mean weight of the clock instants, an instant's rows summed,
+  so a weight column times a constant moves no prediction and weight `k`
+  is `k` copies at one instant. Moves: `kalman.se_coef`, `kalman.forecast_var_*`,
   `kalman.loglik_*`, `kalman.mahal_*`, `kalman.smoothed_se_coef`,
   `kalman.error_inflation_*`; every `kalman` field under a weight column
-  whose mean is not 1 or an explicit `q`.
+  whose mean is not 1, rows sharing an instant, or an explicit `q`.
 - **`kalman`'s EKF and UKF start the level from the first observation and
   take the iterated step** (PLAN 584 M1-1): from a start of 0 with one
   linearized step, counts of mean 50 first predicted 4.4e10 and the inverse
@@ -165,8 +166,9 @@ model that only the new build has is listed as an addition and passes.
 - **`glm` penalizes each slope in its feature's units and not the
   intercept, takes the exact step on every upward log-link row, and its
   adaptive refit commits only once the rows determine the fit** (review
-  584). The ridge is `R` times each feature's mean square, so `x` and
-  `1000 x` fit alike; the unpenalized intercept no longer pulls a 0.1% rate
+  584). The ridge is `R` times each feature's mean square over the rows
+  that teach a target (a null target's row moves it no more than a row of
+  weight 0), so `x` and `1000 x` fit alike; the unpenalized intercept no longer pulls a 0.1% rate
   to 1.6 times itself. A refit check needs no penalty pseudo-row to hold
   more than 1/16 of its coefficient and, under the log and logit links,
   each row's `η` to a quarter of a unit (16 rows of zeros committed and
