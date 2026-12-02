@@ -11,7 +11,9 @@ pub(super) fn is_zero_u64(v: &u64) -> bool {
 #[derive(Debug, Clone, Default)]
 pub(super) struct TransientSkips {
     pub(super) rows: u64,
-    pub(super) groups: Vec<usize>,
+    /// The groups that skipped a row this run, a set so a skip costs one
+    /// lookup, not a search of the list (review 584, P4b-15).
+    pub(super) groups: std::collections::HashSet<usize>,
 }
 
 impl PartialEq for TransientSkips {
@@ -38,9 +40,7 @@ impl Windows {
         self.stale_seqs.push_back(seq);
         self.groups[gi].skipped_step_back = self.groups[gi].skipped_step_back.saturating_add(1);
         self.skipped_run.rows = self.skipped_run.rows.saturating_add(1);
-        if !self.skipped_run.groups.contains(&gi) {
-            self.skipped_run.groups.push(gi);
-        }
+        self.skipped_run.groups.insert(gi);
         self.advance_ready();
     }
 

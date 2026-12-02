@@ -338,6 +338,7 @@ fn step_back_counts_and_damaged_states() {
             clock_kind: f.clock_kind,
             groups: f.groups.clone(),
             high_water: f.high_water.clone(),
+            skipped_closed: f.skipped_closed,
             checksum: Some(crate::checksum::Trailer::Patched),
         };
         f.checksum = Some(crate::checksum::Trailer::Patched);
@@ -729,4 +730,42 @@ fn p6_7_a_limited_finish_leaves_the_bars_past_it_open() {
     assert_eq!(rest.height(), 1);
     assert_eq!(rest.column("g").unwrap().str().unwrap().get(0), Some("b"));
     assert_eq!(rest.column("bar").unwrap().i64().unwrap().get(0), Some(1));
+}
+
+/// The stale rows a monotone close's closed groups dropped stay in the
+/// state's total, which the run's notice reads (review 584, P4b-15).
+#[test]
+fn the_skip_total_keeps_the_closed_groups() {
+    let mut c = cfg(BarKind::Count, None, 2.0);
+    c.monotone = true;
+    c.on_step_back = Some("skip".into());
+    let days = 20;
+    let mut t = Vec::new();
+    let mut g = Vec::new();
+    for d in 0..days {
+        for clock in [1.0, 3.0, 2.0, 4.0] {
+            t.push(clock);
+            g.push(d as i64);
+        }
+    }
+    let n = t.len();
+    let df = df!(
+        "t" => t,
+        "g" => g,
+        "x" => vec![1.0; n],
+        "n" => vec![1.0; n],
+    )
+    .unwrap();
+    let mut bars = Bars::new(c.clone(), df.schema()).unwrap();
+    bars.feed(&df, None).unwrap();
+    assert_eq!(bars.total_skipped_step_back(), days);
+    let said = bars.take_step_back_notices();
+    assert!(
+        said[0].contains(&format!("across {days} groups"))
+            && said[0].contains(&format!("{days} in all in the state")),
+        "{said:?}"
+    );
+    let bytes = bars.save_bytes().unwrap();
+    let loaded = Bars::load_bytes(&bytes, c, df.schema()).unwrap();
+    assert_eq!(loaded.total_skipped_step_back(), days);
 }

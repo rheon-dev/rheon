@@ -414,6 +414,11 @@ struct BarsFile {
     groups: Vec<(GroupKey, Group)>,
     #[serde(default)]
     high_water: Option<GroupKey>,
+    /// Stale rows dropped in groups a monotone close has closed, so the
+    /// count the state keeps stays a total (review 584, P4b-15); absent
+    /// when none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    skipped_closed: u64,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     checksum: Option<crate::checksum::Trailer>,
 }
@@ -439,6 +444,8 @@ pub struct Bars {
     /// key (a group's first skip of the run flags it).
     skipped_step_back_run: u64,
     skipped_groups_run: u64,
+    /// Stale rows dropped in groups a monotone close has closed.
+    skipped_closed: u64,
 }
 
 /// The call's entry that names the kind of value each aggregate read: an
@@ -661,6 +668,7 @@ impl Bars {
             notices: Vec::new(),
             skipped_step_back_run: 0,
             skipped_groups_run: 0,
+            skipped_closed: 0,
         };
         if bars.cfg.max_state_bytes == 0 || bars.cfg.max_total_bytes == 0 {
             return Err(format!(
@@ -725,33 +733,36 @@ impl Bars {
     pub fn take_step_back_notices(&mut self) -> Vec<String> {
         let rows = std::mem::take(&mut self.skipped_step_back_run);
         let groups = std::mem::take(&mut self.skipped_groups_run);
-        for g in self.groups.values_mut() {
-            g.skipped_run = false;
-        }
         if rows == 0 {
             return Vec::new();
         }
+        for g in self.groups.values_mut() {
+            g.skipped_run = false;
+        }
         let row_word = if rows == 1 { "row" } else { "rows" };
+        let all = self.total_skipped_step_back();
         let msg = if self.cfg.group.is_some() {
             let grp_word = if groups == 1 { "group" } else { "groups" };
             format!(
                 "{WHO}: skipped {rows} stale {row_word} across {groups} {grp_word} under \
-                 on_step_back=\"skip\" (clock stepped backward; stale rows dropped)."
+                 on_step_back=\"skip\" (clock stepped backward; stale rows dropped), {all} in \
+                 all in the state."
             )
         } else {
             format!(
                 "{WHO}: skipped {rows} stale {row_word} under on_step_back=\"skip\" (clock \
-                 stepped backward; stale rows dropped)."
+                 stepped backward; stale rows dropped), {all} in all in the state."
             )
         };
         vec![msg]
     }
 
-    /// The stale rows the open groups have dropped, over the stream.
+    /// The stale rows dropped over the stream, the groups a monotone close
+    /// has closed included.
     pub fn total_skipped_step_back(&self) -> u64 {
         self.groups
             .values()
-            .fold(0u64, |acc, g| acc.saturating_add(g.skipped))
+            .fold(self.skipped_closed, |acc, g| acc.saturating_add(g.skipped))
     }
 
     /// The stale rows each open group has dropped, by group key.
@@ -803,6 +814,7 @@ impl Bars {
             clock_kind: self.clock_kind,
             groups,
             high_water: self.high_water.clone(),
+            skipped_closed: self.skipped_closed,
             checksum: Some(crate::checksum::Trailer::Patched),
         };
         let mut out = rmp_serde::to_vec_named(&file).map_err(|e| e.to_string())?;
@@ -959,6 +971,7 @@ impl Bars {
         }
         bars.clock_kind = file.clock_kind;
         bars.high_water = file.high_water;
+        bars.skipped_closed = file.skipped_closed;
         for (key, g) in file.groups {
             let bytes = bars.group_bytes(key.as_str().map_or(0, str::len));
             // The caps are the caller's, not the state's: a state saved
@@ -1151,6 +1164,7 @@ impl Bars {
                         closed.sort();
                         for k in closed {
                             if let Some(mut g) = self.groups.remove(&k) {
+                                self.skipped_closed = self.skipped_closed.saturating_add(g.skipped);
                                 self.total_bytes = self.total_bytes.saturating_sub(
                                     self.group_bytes(k.as_str().map_or(0, str::len)),
                                 );

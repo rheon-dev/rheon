@@ -175,6 +175,25 @@ impl ChunkKeys {
         }
     }
 
+    /// The text lengths of the keys the chunk adds, each with whether a
+    /// row has made its group yet; the first one's text for a message.
+    pub(crate) fn fresh_keys(&self) -> (Vec<(usize, bool)>, Option<String>) {
+        let text = |k: &Key| match k {
+            Key::Null => None,
+            Key::Int(v) => Some(v.to_string()),
+            Key::Text(t) => Some(t.clone()),
+        };
+        let lens = self
+            .fresh
+            .iter()
+            .map(|f| (text(&f.key).map_or(0, |t| t.len()), f.group.is_some()))
+            .collect();
+        let first = self.fresh.first().map(|f| {
+            text(&f.key).map_or_else(|| "the null group".to_string(), |t| format!("group {t:?}"))
+        });
+        (lens, first)
+    }
+
     /// The group of row `i`: made, if the core has none yet.
     #[inline]
     pub(crate) fn group(&mut self, core: &mut Windows, i: usize) -> usize {

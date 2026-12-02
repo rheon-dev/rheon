@@ -2718,6 +2718,53 @@ impl Windows {
             return gi;
         }
         let gi = self.groups.len();
+        let group = self.fresh_group();
+        self.groups.push(group);
+        match key {
+            Some(k) => {
+                self.index.insert(k.to_string(), gi);
+            }
+            None => self.null_group = Some(gi),
+        }
+        gi
+    }
+
+    /// The bytes a group's state takes when it is made, its key apart: the
+    /// group and the vectors it is made with, as the groups' total counts
+    /// it (review 584, P2-9). Fixed by the call; what its windows hold as
+    /// rows come is held to each operator's own `max_state_bytes`.
+    pub fn group_bytes(&self) -> u64 {
+        let g = self.fresh_group();
+        let rows = |v: &[Vec<f64>]| {
+            v.iter()
+                .map(|r| std::mem::size_of::<Vec<f64>>() + 8 * r.len())
+                .sum::<usize>()
+        };
+        (std::mem::size_of::<Group>()
+            + g.queues.len() * std::mem::size_of::<Queue>()
+            + g.open.len() * std::mem::size_of::<Option<(u64, f64, i64)>>()
+            + rows(&g.open_x)
+            + rows(&g.open_held)
+            + rows(&g.stamp_values)
+            + 8 * (g.closed.len() + g.last_valued.len() + g.held.len())
+            + g.moments.len() * std::mem::size_of::<MomentsRun>()
+            // The index's entry beside the key's text.
+            + std::mem::size_of::<String>()
+            + 16) as u64
+    }
+
+    /// The count of groups and the bytes of their keys' text.
+    pub fn group_keys_len(&self) -> (usize, u64) {
+        let text = self
+            .index
+            .keys()
+            .map(|k| k.len() as u64)
+            .fold(0, u64::saturating_add);
+        (self.groups.len(), text)
+    }
+
+    /// A group as it is made, before its first row.
+    fn fresh_group(&self) -> Group {
         let queues = (0..self.kernels.len())
             .map(|ki| {
                 let (ext, later) = self.ext_of(ki);
@@ -2731,7 +2778,7 @@ impl Windows {
                 )
             })
             .collect();
-        self.groups.push(Group {
+        Group {
             clock: ClockState::new(),
             tau: 0.0,
             origin: None,
@@ -2770,14 +2817,7 @@ impl Windows {
             profile: Vec::new(),
             seasonal: Vec::new(),
             skipped_step_back: 0,
-        });
-        match key {
-            Some(k) => {
-                self.index.insert(k.to_string(), gi);
-            }
-            None => self.null_group = Some(gi),
         }
-        gi
     }
 
     /// Both clocks stepped on copies by a row's clock and session, for the

@@ -853,3 +853,45 @@ fn restart_int_is_exact_past_104_days_and_2_to_53() {
     let mut mi = merge_of(std::slice::from_ref(&di_gt), ci);
     mi.push(0, di_gt).unwrap();
 }
+
+/// The groups' total (review 584, P6-10): set, the chunk that would open a
+/// group past it is refused, naming the group; left at its default, a few
+/// groups say nothing; a state loaded past a cap is refused.
+#[test]
+fn the_groups_total_refuses_past_a_cap_set() {
+    let input = |from: usize, n: usize| {
+        df!(
+            "t" => (from..from + n).map(|i| i as f64).collect::<Vec<_>>(),
+            "g" => (from..from + n).map(|i| format!("k{i}")).collect::<Vec<_>>(),
+        )
+        .unwrap()
+    };
+    let mut c = cfg("t");
+    c.group = Some("g".into());
+    let first = input(0, 4);
+    let one = merge_of(&[first.clone()], c.clone()).group_bytes(2);
+    let mut m = merge_of(&[first.clone()], c.clone())
+        .with_max_total_bytes(Some(3.5 * one as f64))
+        .unwrap();
+    let e = m.push(0, first.clone()).unwrap_err().to_string();
+    assert!(e.contains("group \"k3\""), "{e}");
+    assert!(e.contains("past max_total_bytes"), "{e}");
+    let mut m = merge_of(&[first.clone()], c.clone())
+        .with_max_total_bytes(Some(4.0 * one as f64))
+        .unwrap();
+    let out = drive(&mut m, &[vec![first.clone()]], None, true);
+    assert_eq!(out.height(), 3, "the last clock is held");
+    assert_eq!(m.total_bytes(), 4 * one);
+    let bytes = m.save_bytes().unwrap();
+    let loaded = Merge::load_bytes(
+        &bytes,
+        names(1),
+        vec![first.schema().as_ref().clone()],
+        c.clone(),
+    )
+    .unwrap();
+    assert!(loaded.with_max_total_bytes(Some(2.0 * one as f64)).is_err());
+    let mut quiet = merge_of(&[first.clone()], c);
+    drive(&mut quiet, &[vec![first]], None, false);
+    assert!(quiet.take_notices().is_empty());
+}

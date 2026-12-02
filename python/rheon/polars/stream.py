@@ -503,6 +503,7 @@ def refresh_time(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -523,6 +524,7 @@ def refresh_time(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -543,6 +545,7 @@ def refresh_time(
     load_state: State | bytes | None = None,
     save_state: State | None = None,
     max_total_bytes: float | None = None,
+    group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
     """Put series that tick at their own times on a common grid of refresh times.
 
@@ -620,6 +623,13 @@ def refresh_time(
         1 GiB, said in a warning at half of it and at it, and not refused.
         Set, the row that would open a group past it is refused, naming the
         group. Not saved with the state.
+    ``group_close``
+        ``"monotone"``: a row of a greater ``group`` key closes every group
+        before it, its grids and clock dropped with any point it had not
+        completed, which holds a key that only grows, such as a day, to one
+        group at a time. Keys must then come in ascending order, as numbers
+        for an integer column and as text otherwise, and none may be null.
+        Default ``None``.
 
     .. rubric:: Returns
 
@@ -823,6 +833,19 @@ def refresh_time(
         )
         raise WrongTypeError(msg)
     skip_step_back = _check_on_step_back(on_step_back, "rp.stream.refresh_time") == "skip"
+    if group_close not in (None, "monotone"):
+        msg = (
+            f'rp.stream.refresh_time: group_close must be "monotone" or None, but it is '
+            f"{group_close!r}. Set it to one of those, or leave it out."
+        )
+        raise ValueError(msg)
+    if group_close is not None and group is None:
+        msg = (
+            'rp.stream.refresh_time: group_close="monotone" closes each group when a greater '
+            "key arrives, but no group is given. Give group, or leave out group_close."
+        )
+        raise ValueError(msg)
+    monotone = group_close == "monotone"
     checked = _check_chunk_size(chunk_size, "rp.stream.refresh_time")
     rows = checked if checked is not None else _native.default_chunk_size()
     # The two plan checks a bank makes of its input, made here of this one's,
@@ -856,9 +879,20 @@ def refresh_time(
                 age,
                 skip_step_back,
                 max_total_bytes,
+                monotone,
             )
         return _native.RefreshTime(
-            names, series, clock, value, group, pairs, keep, age, skip_step_back, max_total_bytes
+            names,
+            series,
+            clock,
+            value,
+            group,
+            pairs,
+            keep,
+            age,
+            skip_step_back,
+            max_total_bytes,
+            monotone,
         )
 
     # The schema is what the operator says it is, taken from a run over no
@@ -1745,6 +1779,7 @@ def merge(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -1760,6 +1795,7 @@ def merge(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -1777,6 +1813,7 @@ def merge(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -1794,6 +1831,7 @@ def merge(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -1809,6 +1847,7 @@ def merge(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.LazyFrame | pl.DataFrame: ...
 
 
@@ -1823,6 +1862,7 @@ def merge(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
     """Merge streams that each run in clock order into one stream in clock
     order, every row kept.
@@ -1888,6 +1928,14 @@ def merge(
         The path of a file to save the state to once the streams are read,
         or the slice of the output is. Default ``None``: save nothing
         (Notes).
+    ``max_total_bytes``
+        The bytes the groups' states may hold in all; ``float("inf")`` for no
+        bound. Under ``group`` each group holds its last clock, its key and
+        each ``carry`` column's value, a hundred bytes or so fixed by the
+        call, and a key that only grows, such as a day, adds one for each.
+        ``None``, the default, is 1 GiB, said in a warning at half of it and
+        at it, and not refused. Set, the chunk that would open a group past
+        it is refused, naming the group. Not saved with the state.
 
     .. rubric:: Returns
 
@@ -2081,7 +2129,9 @@ def merge(
                 f"{type(c).__name__}. Name each column to carry as text, as in carry=['bid']."
             )
     skip_step_back = _check_on_step_back(on_step_back, who) == "skip"
-    settings = (clock, source, group, restart, restart_text, carried, skip_step_back)
+    settings = (
+        clock, source, group, restart, restart_text, carried, skip_step_back, max_total_bytes
+    )
 
     def build() -> _native.Merge:
         if loaded is not None:
@@ -2408,6 +2458,7 @@ def with_windows(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
     **named: pl.Expr,
 ) -> pl.LazyFrame: ...
 
@@ -2427,6 +2478,7 @@ def with_windows(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
     **named: pl.Expr,
 ) -> pl.DataFrame: ...
 
@@ -2445,6 +2497,7 @@ def with_windows(
     chunk_size: int | None = None,
     load_state: State | bytes | None = None,
     save_state: State | None = None,
+    max_total_bytes: float | None = None,
     **named: pl.Expr,
 ) -> pl.LazyFrame | pl.DataFrame:
     """Add columns of formulas over the window operators, computed over a stream
@@ -2510,6 +2563,17 @@ def with_windows(
     ``save_state``
         The path of a file to save the state to once the input is fed, or the
         slice of the output is. Default ``None``: save nothing (Notes).
+    ``max_total_bytes``
+        The bytes the groups' states may hold in all; ``float("inf")`` for no
+        bound. Under ``group`` each group holds its clock and each operator's
+        running state, fixed by the call (about 530 bytes for one
+        ``ewm_mean``, more with each operator and column it reads), beside
+        the rows its windows hold, which each operator's own
+        ``max_state_bytes`` bounds; a key that only grows, such as an order
+        id, adds a group for each. ``None``, the default, is 1 GiB, said in a
+        warning at half of it and at it, and not refused. Set, a chunk that
+        would open groups past it is refused before any of its rows is
+        learned. Not saved with the state.
     ``**named``
         Formulas by keyword, each named by its keyword. The seven clock keywords
         (``clock`` to ``group``) are the call's clock settings, not output
@@ -2846,8 +2910,8 @@ def with_windows(
 
     def build() -> _native.Windows:
         if loaded is not None:
-            return _native.Windows.load_bytes(loaded, config_json, empty)
-        return _native.Windows(config_json, empty)
+            return _native.Windows.load_bytes(loaded, config_json, empty, max_total_bytes)
+        return _native.Windows(config_json, empty, max_total_bytes)
 
     # Built once now, so a formula or a column that cannot run is reported
     # while the plan is built, as polars reports its own errors.

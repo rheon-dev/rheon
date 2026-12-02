@@ -2620,3 +2620,52 @@ fn a_rolling_window_warns_at_half_its_cap() {
             .contains("max_state_bytes of")
     );
 }
+
+/// The run's groups' total (review 584, P2-9): set, a chunk that would open
+/// groups past it is refused whole, before any of its rows is learned, so
+/// the run goes on from where it was; at its default it is said, not
+/// refused; a state loaded past a cap is refused.
+#[test]
+fn the_groups_total_refuses_a_chunk_past_a_cap_set() {
+    let cfg = config(
+        r#"{"formulas": [{"name": "f", "tree": ["ewm_mean", ["col", "x"],
+            {"half_life": 1}]}], "clock": "t", "gap_cap": 100, "group": "g"}"#,
+    );
+    let rows = |from: usize, n: usize| {
+        df!(
+            "t" => (from..from + n).map(|i| i as f64).collect::<Vec<_>>(),
+            "x" => (from..from + n).map(|i| i as f64).collect::<Vec<_>>(),
+            "g" => (from..from + n).map(|i| format!("k{}", i / 2)).collect::<Vec<_>>(),
+        )
+        .unwrap()
+    };
+    let probe = WindowsRun::new(cfg.clone(), rows(0, 1).schema()).unwrap();
+    let one = probe.group_bytes(2);
+    assert!(one > 100, "{one}");
+    let mut run = WindowsRun::new(cfg.clone(), rows(0, 1).schema())
+        .unwrap()
+        .with_max_total_bytes(Some(5.5 * one as f64))
+        .unwrap();
+    run.feed(&rows(0, 8), None).unwrap();
+    assert_eq!(run.total_bytes(), 4 * one);
+    let before = run.save_bytes().unwrap();
+    let e = run.feed(&rows(8, 4), None).unwrap_err().to_string();
+    assert!(e.contains("opens 2 new groups"), "{e}");
+    assert!(e.contains("learned none of it"), "{e}");
+    assert_eq!(run.save_bytes().unwrap(), before, "the run is as it was");
+    // A cap one group larger takes the next group, as one built with it.
+    let mut wide = WindowsRun::load_bytes(&before, cfg.clone(), rows(0, 1).schema())
+        .unwrap()
+        .with_max_total_bytes(Some(6.0 * one as f64))
+        .unwrap();
+    wide.feed(&rows(8, 4), None).unwrap();
+    assert!(
+        WindowsRun::load_bytes(&before, cfg.clone(), rows(0, 1).schema())
+            .unwrap()
+            .with_max_total_bytes(Some(2.0 * one as f64))
+            .is_err()
+    );
+    let mut quiet = WindowsRun::new(cfg, rows(0, 1).schema()).unwrap();
+    quiet.feed(&rows(0, 8), None).unwrap();
+    assert!(quiet.take_notices().is_empty());
+}
