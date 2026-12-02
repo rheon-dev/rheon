@@ -779,28 +779,19 @@ fn brute(
                             f64::NAN
                         }
                     }
-                    Stat::ExactQuantile => {
-                        let mut ord = OrdSide::default();
-                        for &(x, _) in &weighed {
-                            ord.insert(x);
-                        }
-                        ord.quantile(
-                            op.quantile.unwrap(),
-                            op.interpolation.unwrap_or(Interp::Nearest),
-                            None,
-                        )
-                    }
-                    Stat::ExactRank => {
-                        let mut ord = OrdSide::default();
-                        for &(x, _) in &weighed {
-                            ord.insert(x);
-                        }
-                        ord.rank(
-                            value(s.rows[a], op.input),
-                            op.rank_method.unwrap_or(RankMethod::Average),
-                            None,
-                        )
-                    }
+                    // From the window's values sorted, by the formulas
+                    // (`exact_order.rs`'s header), sharing nothing with
+                    // the order tree (P1a-5).
+                    Stat::ExactQuantile => exact_quantile_bf(
+                        &weighed,
+                        op.quantile.unwrap(),
+                        op.interpolation.unwrap_or(Interp::Nearest),
+                    ),
+                    Stat::ExactRank => exact_rank_bf(
+                        &weighed,
+                        value(s.rows[a], op.input),
+                        op.rank_method.unwrap_or(RankMethod::Average),
+                    ),
                     Stat::Rate => {
                         let m = mass_bf(k, 0.0, 0.0, span).abs();
                         let m = if k.direction == Direction::Backward {
@@ -816,6 +807,52 @@ fn brute(
     }
     let _ = (&stretch_of, &tau_of);
     Ok(t)
+}
+
+/// The exact quantile of the window's values at `q` under `interp`, from
+/// the values sorted (`-0.0` before `0.0`), `h = (n − 1) q`.
+fn exact_quantile_bf(weighed: &[(f64, f64)], q: f64, interp: Interp) -> f64 {
+    let mut v: Vec<f64> = weighed.iter().map(|p| p.0).collect();
+    if v.is_empty() {
+        return f64::NAN;
+    }
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    let h = (n - 1) as f64 * q;
+    let (lo, hi) = (h.floor() as usize, h.ceil() as usize);
+    match interp {
+        Interp::Nearest => v[(h + 0.5).floor() as usize],
+        Interp::Lower => v[lo],
+        Interp::Higher => v[hi],
+        Interp::Midpoint => (v[lo] + v[hi]) / 2.0,
+        Interp::Linear => (h - h.floor()) * (v[hi] - v[lo]) + v[lo],
+        Interp::Equiprobable => {
+            let k = ((n as f64) * q).ceil() as usize;
+            v[k.max(1) - 1]
+        }
+    }
+}
+
+/// The exact rank of `x` among the window's values: with `l` values below
+/// it, `e` equal (`-0.0` and `0.0` tied) and `d` distinct values below it.
+fn exact_rank_bf(weighed: &[(f64, f64)], x: f64, method: RankMethod) -> f64 {
+    if x.is_nan() {
+        return f64::NAN;
+    }
+    let vals: Vec<f64> = weighed.iter().map(|p| p.0).collect();
+    let l = vals.iter().filter(|&&v| v < x).count() as f64;
+    let e = vals.iter().filter(|&&v| v == x).count() as f64;
+    let mut below: Vec<f64> = vals.iter().copied().filter(|&v| v < x).collect();
+    below.sort_by(f64::total_cmp);
+    below.dedup_by(|a, b| a == b);
+    let d = below.len() as f64;
+    match method {
+        RankMethod::Average => l + (e + 1.0) / 2.0,
+        RankMethod::Min => l + 1.0,
+        RankMethod::Max => l + e,
+        RankMethod::Dense => d + 1.0,
+        RankMethod::Ordinal => unreachable!("a rolling rank refuses ordinal"),
+    }
 }
 
 /// The quantile at `p` of `(value, weight)` pairs as the sketch defines
@@ -1111,8 +1148,84 @@ fn all_kernels() -> (Vec<KernelDef>, Vec<OpDef>) {
         };
         ops.push(extremum(ki, Stat::Max, Partial::Keep, 1));
         ops.push(extremum(ki, Stat::Min, partial, 2));
+        // P1a-5: the exact quantile, each interpolation across the kernels,
+        // and the exact rank where the row's own stamp is in its window.
+        if window.is_some() {
+            let interps = [
+                Interp::Nearest,
+                Interp::Higher,
+                Interp::Lower,
+                Interp::Midpoint,
+                Interp::Linear,
+                Interp::Equiprobable,
+            ];
+            for (i, level) in [(ki % 6, 0.5), ((ki + 3) % 6, 0.3)] {
+                ops.push(OpDef {
+                    interpolation: Some(interps[i]),
+                    quantile: Some(level),
+                    ..extremum(ki, Stat::ExactQuantile, partial, 1)
+                });
+            }
+            let own_in = match direction {
+                Direction::Backward => closed.near(Direction::Backward),
+                Direction::Forward => matches!(closed, Closed::Left | Closed::Both),
+            };
+            if own_in {
+                let methods = [
+                    RankMethod::Average,
+                    RankMethod::Min,
+                    RankMethod::Max,
+                    RankMethod::Dense,
+                ];
+                ops.push(OpDef {
+                    rank_method: Some(methods[ki % 4]),
+                    ..extremum(ki, Stat::ExactRank, partial, 1)
+                });
+            }
+        }
     }
     (kernels, ops)
+}
+
+/// P1a-5: a kernel of one operator runs the one-operator loops
+/// (`forward_step_one_narrow_mean`, `run_forward_one_narrow`,
+/// `run_group_queue_one_narrow`), which a grid of several operators never
+/// reaches: a lone mean each way under each `closed`, a lone sum and rate
+/// under a window, each against the definition.
+#[test]
+fn a_lone_operator_matches_its_definition() {
+    let mut cases = Vec::new();
+    for direction in [Direction::Backward, Direction::Forward] {
+        for closed in [Closed::Right, Closed::Left, Closed::Both, Closed::Neither] {
+            cases.push((direction, closed, Stat::Mean, Some(5.0)));
+        }
+        cases.push((direction, Closed::Right, Stat::Sum, Some(4.0)));
+        cases.push((direction, Closed::Left, Stat::Rate, Some(6.0)));
+    }
+    cases.push((Direction::Backward, Closed::Right, Stat::Mean, None));
+    for (i, (direction, closed, stat, window)) in cases.into_iter().enumerate() {
+        let kernels = vec![KernelDef {
+            direction,
+            half_life: 3.0,
+            window_size: window,
+            window_ns: window.map(ns_of),
+            closed,
+            since: None,
+        }];
+        let ops = vec![OpDef {
+            min_samples: if stat == Stat::Sum { 0 } else { 1 },
+            ..extremum(0, stat, Partial::Keep, 1)
+        }];
+        for (seed, groups, sessions, grid) in [(31u64, 1, false, false), (32, 3, true, true)] {
+            let rows = if grid {
+                grid_stream(seed + i as u64, 300, groups, sessions, true)
+            } else {
+                stream(seed + i as u64, 300, groups, false, sessions)
+            };
+            let c = cfg(8.0, sessions.then_some(SessionGap::Gap(2.0)), None);
+            assert_matches_brute(&kernels, &ops, c, &rows, seed);
+        }
+    }
 }
 
 fn extremum(kernel: usize, stat: Stat, partial: Partial, min_samples: u32) -> OpDef {

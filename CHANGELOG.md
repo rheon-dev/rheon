@@ -31,6 +31,24 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **PLAN 584 B4** (windows, formulas, profiles, bars; unreleased surfaces
+  unless a Moves line says otherwise). `ewm_profile`'s harmonic variance is
+  the fit of the squared residuals about the curve over its noise share
+  `c_B` (`bias=True` reads it uncorrected), unbiased whatever the curve's
+  shape; the harmonic mean and variance are null at a phase past the rows;
+  a gap or a session change keeps a profile; a windowed bin and the
+  harmonic fit read where their sums are anchored. Formulas: `UInt64`
+  literals exact, `not` and `is_nan` nodes, a row operator may feed a window
+  operator, `rp.ops.norm_cdf` in `invert` (Black-76), inverts may run alone,
+  `since` is held to a boolean always, a respelled duration resumes a state
+  holding a row operator's column. A capped rolling window warns at half
+  its cap. Bars: `nan_min`/`nan_max`, `time_known`, a cut bar's `carry`,
+  weight-0 rows move no clock, load checks. `fourier`/`calendar_fourier`
+  take `harmonics`, `every`, `prefix`. `cross_std` is null, not 0.0, where
+  its weights have no spread. Moves: `ewm_profile` harmonic variance
+  (all), windowed bins' last bits; bars outputs (new column, `carry`,
+  `nan_*`, signed zeros, sums past 2^1020); `cross_std` at `V1² <= V2`.
+
 - **`dist_fit`'s t and skewed t judge convergence by the trusted-share
   decrement**, the guard the GED, Johnson's SU and the normal inverse
   Gaussian already use (PLAN 584-pre), with the GED's two fixes: the trusted
@@ -189,8 +207,8 @@ model that only the new build has is listed as an addition and passes.
   `lm_window` → `lm_window_rows` and `lm_beta` → `lm_alpha` (the significance, one minus the old confidence);
   `rp.spec.kalman` `alpha`/`beta`/`kappa` → `ukf_alpha`/`ukf_beta`/`ukf_kappa`;
   `rp.spec.huber(huber_norm -> norm)`; `rp.spec.ewm_moments(se -> emit_se)`;
-  `ModelBank.vector_ar(stderr -> se)`; `rp.ops.ewm_profile(offset -> origin,
-  buckets -> bins)`; `rp.corr.epps_invert(L -> lags)`;
+  `ModelBank.vector_ar(stderr -> se)`; `rp.ops.ewm_profile(buckets -> bins)`
+  (its `offset`, Polars' word, kept); `rp.corr.epps_invert(L -> lags)`;
   `rp.eval.classification_metrics`/`reliability_bins(n_bins -> bins)`;
   `rp.ops.bspline`/`natural_spline`/`hinge(col -> input)` and
   `interactions(sep -> separator)`; `rp.spec.hmm`
@@ -296,15 +314,14 @@ model that only the new build has is listed as an addition and passes.
   stamp's rows** (PLAN 567). At the end of the whole input, the windows
   looking back that waited on the last stamp (under `closed="right"` or
   `"both"`) were held in the state and came out with the next run. A run
-  resumed on an input that starts at that stamp is refused, so no row can
-  join them: they are now read as they stand, and the rows whose windows
+  resumed on an input whose row of a group so read is at that stamp, in the
+  same session, is refused by row, so no row can join them: they are now
+  read as they stand, and the rows whose windows
   have all resolved leave with this run, the last stamp's included. Only the
   rows with a window looking ahead still open are saved. One run equals any
   split into saved runs, to the bit, at every split point between stamps;
-  the windows state's format is unchanged. With `group` the refusal needed
-  no extension: the stream's clock refuses a row at any group's last stamp
-  that follows a later row, as a step back. A run that the slice `head(n)`
-  stopped holds its rows as before.
+  each such group keeps the stamp it was read at. A run that the slice
+  `head(n)` stopped holds its rows as before.
 - **A zero-weight row leaves the clock where it was**, in the wording of
   the docs: the `weight` parameter's, `embargo`'s, `rows_zero_weight`'s and
   two Notes said it advanced the clock. The behavior is as it was.

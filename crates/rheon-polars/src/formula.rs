@@ -26,7 +26,14 @@
 //! 0) and `["clock_lag", arrival, {"event": e, "half_life": h}]` and
 //! `["clock_drift", ...]` of the same form, and
 //! `["clock_step", time, {"half_life": h, "stat": s}]` (with a `bias`
-//! where `s` is `"var"` or `"std"`). Nothing else is read, so a
+//! where `s` is `"var"` or `"std"`). The same `[name, input, {params}]`
+//! form reads the extrema (`rolling_max`, `rolling_min` and their
+//! `rrolling_*`), the exact `rolling_quantile` and `rolling_rank` (and
+//! `rrolling_*`), the five cross-group operators (`cross_mean`,
+//! `cross_std`, `cross_rank`, `cross_quantile`, `cross_ref`),
+//! `ewm_profile`, `stl` and `mstl`; `["invert", f, equals, lo, hi,
+//! {params}]` is the root of an equation of the row (`formula/scalar.rs`).
+//! Nothing else is read, so a
 //! `shift`, a `cum_sum`, a rolling window or an aggregation -- which would
 //! depend on the chunking (hard rule 3) -- is refused by name, at build time.
 
