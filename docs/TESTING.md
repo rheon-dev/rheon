@@ -1268,12 +1268,12 @@ each dataset afresh rather than reading the cache, so a set that changed at
 its source is measured too.
 
 **A release runs the grids on its own sha and signs off their drift.**
-`release.yml` calls `oracles.yml` as it calls `ci.yml`, and publishing
-waits on it. Each raise had its own entry, but nothing else holds their
-sum, so the ledger job of a release's call also runs `oracles.py
-release-check VERSION`: every number worse since the last release's
-`oracles.toml` by more than `[meta] drift_signoff` (10%) fails without a
-`[[signoff]]` entry naming its key and the version, with the reason. A
+`release.yml` runs `oracles.yml` as it runs `ci.yml`, and publishing
+waits on it. Each number made worse had its own `[[raised]]` entry, but
+nothing holds their total. So for a release the ledger job also runs
+`oracles.py release-check VERSION`. A number worse than in the last release's `oracles.toml` by more
+than `[meta] drift_signoff` (10%) fails it. Only a `[[signoff]]` entry
+naming its key and the version, with the reason, lets it pass. A
 committed version of the file that does not parse is skipped by `raises`
 only when `UNPARSABLE_VERSIONS` names it with its reason.
 
