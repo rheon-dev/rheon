@@ -441,7 +441,7 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             "a harmonic window's front Grams",
             |p, v| {
                 p.contains(".harm.suffix.")
-                    && p.contains(".g.")
+                    && p.contains(".s.")
                     && v.as_f64().is_some_and(|f| f != 0.0)
             },
         ),
