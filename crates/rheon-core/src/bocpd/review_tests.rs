@@ -210,7 +210,7 @@ fn a_heavy_prior_on_data_at_its_mean_reads_a_number() {
     }
 }
 
-/// BOCPD-4: the compact (positional) msgpack encoding does not round-trip
+/// DEFECT: BOCPD-4. The compact (positional) msgpack encoding does not round-trip
 /// a state whose skipped field is not its last: no failures, and then a
 /// warm-up's place. Every file the library writes is named msgpack, which
 /// does, so this is the user's call (writing every field always changes the

@@ -85,8 +85,9 @@ def problems(text: str) -> list[str]:
         size = len(notes(text, name))
         if size > LIMIT:
             out.append(
-                f"CHANGELOG.md's [{name}] makes notes of {size:,} characters even as a digest "
-                f"of its entries' leads, past the {LIMIT:,} a release can publish: shorten the leads"
+                f"CHANGELOG.md's [{name}] makes notes of {size:,} characters even as a "
+                f"digest of its entries' leads, past the {LIMIT:,} a release can publish: "
+                "shorten the leads"
             )
     return out
 

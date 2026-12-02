@@ -341,7 +341,7 @@ def test_drawdown_is_the_formula_around_the_peak() -> None:
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "rule 9 for formula targets: a spec's window core reads every row of the frame, a row "
+        "DEFECT: ROLLING-EXTREMA-RULE-9. A spec's window core reads every row of the frame, a row "
         "of weight 0 included, so its value moves a target's extremum and it counts a unit on "
         "the row clock. Recorded, not fixed here: the rule belongs to the engine, for every "
         "operator at once."
