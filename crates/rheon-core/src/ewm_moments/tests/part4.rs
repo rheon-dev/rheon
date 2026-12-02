@@ -607,3 +607,25 @@ fn the_refusals_name_the_problem() {
         .is_ok()
     );
 }
+
+/// Review 584 (M11-5): **a lagged term's standard error with no pair yet
+/// says so, as the term does**, where it read `no_weight`.
+#[test]
+fn a_lagged_terms_error_with_no_pair_says_so() {
+    let t = MomentTerm {
+        name: "lagmean".into(),
+        powers: vec![(Leg::lagged(0, 2.0), 1)],
+        kind: MomentKind::Raw,
+        bias: true,
+    };
+    let mut lagged = EwmMoments::new(EwmMomentsCfg {
+        clocked: true,
+        emit_se: true,
+        ..base(Decay::Halflife(f64::INFINITY), vec![t])
+    })
+    .unwrap();
+    lagged.stamp_next(Stamp::from(0.0));
+    lagged.update_row(&[1.0], 1.0, 1.0);
+    let none = Err(Withheld::NoLaggedPair);
+    assert_eq!(lagged.read(), [none, none]);
+}
