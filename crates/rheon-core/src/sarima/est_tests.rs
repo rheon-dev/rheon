@@ -599,7 +599,7 @@ fn a_fit_with_no_finite_likelihood_has_not_converged() {
     let shape = m.cfg().shape().unwrap();
     let buf = &m.est[0].buf;
     assert!(matches!(
-        est::fit(&shape, buf, est::MAX_SE),
+        est::fit(&shape, buf, est::MAX_SE, 1),
         Err(SarimaWait::NotConverged)
     ));
 }

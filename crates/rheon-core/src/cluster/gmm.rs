@@ -39,7 +39,12 @@
 //!    try's two fits, scored on the rows added since, which neither saw,
 //!    give `2 n' (ℓ̄_K − ℓ̄_{K−1}) ≥ delta_bic` (`ℓ̄` a fit's weighted mean
 //!    log-density on those rows, `n'` their Kish size): twice a
-//!    prequential log Bayes factor, on BIC's own scale. BIC is asymptotic
+//!    prequential log Bayes factor, on BIC's own scale. A start opens once,
+//!    so the held-out factor's evidence is spent over its tries: the `j`-th
+//!    held-out test needs `delta_bic + 2 ln (j (j + 1))`, a Bayes factor
+//!    `j (j + 1)` times larger, so by Ville's inequality the chance any try
+//!    passes where `K − 1` components are the truth is at most
+//!    `e^{−delta_bic/2}` over the whole wait, not that much each try. BIC is asymptotic
 //!    in `n / p`; a buffer of half again as many rows as parameters can
 //!    pass it with a component pinned to a few rows, a likelihood
 //!    singularity BIC rewards, while the held-out score is valid at any
@@ -478,12 +483,25 @@ pub struct Gmm {
     /// where it gave none (or `K` is 1).
     last_fewer: Option<Fit>,
     wait: GmmWait,
+    /// The held-out tests of condition 2 made and not passed: the next is
+    /// the `held_out_tests + 1`-th, read at its share of the evidence.
+    #[serde(default)]
+    held_out_tests: u32,
     /// The weight of the rows learned, by the shared recursion
     /// `n ← λ n + w` (hard rule 8).
     n: f64,
 }
 
 const LN_2PI: f64 = 1.837_877_066_409_345_3;
+
+/// The `j`-th held-out test's cut (from 1) on twice the log Bayes factor:
+/// `delta_bic + 2 ln (j (j + 1))`, the factor `j (j + 1)` times
+/// `e^{delta_bic/2}`, so the levels `e^{−delta_bic/2} / (j (j + 1))` sum to
+/// `e^{−delta_bic/2}` over every try (the module docs, condition 2).
+pub(crate) fn held_out_cut(delta_bic: f64, j: u32) -> f64 {
+    let j = f64::from(j.max(1));
+    delta_bic + 2.0 * libm::log(j * (j + 1.0))
+}
 
 impl Gmm {
     pub fn new(cfg: GmmCfg) -> Result<Self, String> {
@@ -498,6 +516,7 @@ impl Gmm {
             last_fit: None,
             last_fewer: None,
             wait: GmmWait::WarmUp,
+            held_out_tests: 0,
             n: 0.0,
         })
     }
@@ -828,7 +847,8 @@ impl Gmm {
                 return;
             };
             let margin = kish(new_w) * (held_out - mean_loglik(cfg, prev_fewer, new_x, new_w));
-            if !(2.0 * margin >= cfg.delta_bic) {
+            self.held_out_tests = self.held_out_tests.saturating_add(1);
+            if !(2.0 * margin >= held_out_cut(cfg.delta_bic, self.held_out_tests)) {
                 self.wait = GmmWait::NotSeparated;
                 return;
             }

@@ -118,12 +118,16 @@
 //!   Σw/Σw²` (`f₀` the normal's at the mean square, or the t's with its
 //!   shape fitted and held to the same optimum rule as the fit; the
 //!   weights at Kish's count, so scaling them changes nothing), reaches χ²
-//!   at 0.999 for the degrees of freedom the process adds to one constant
-//!   variance: 2 for GARCH(1,1), free or targeted (`α = β = 0`), 13.8; 3
-//!   for GJR and EGARCH (`α = γ = β = 0`) and FIGARCH, 16.3 (`d = 0` and `φ
-//!   = β` are two equations, but leave its four parameters one variance,
-//!   `ω/(1 − β)`, so three of them are the process's); and one more for
-//!   each input (`π = 0`);
+//!   for the degrees of freedom the process adds to one constant variance
+//!   (2 for GARCH(1,1), free or targeted, `α = β = 0`; 3 for GJR and EGARCH,
+//!   `α = γ = β = 0`, and FIGARCH, whose `d = 0` and `φ = β` are two
+//!   equations but leave its four parameters one variance, `ω/(1 − β)`;
+//!   and one more for each input, `π = 0`) at the try's share of the level
+//!   0.001 spent over all the start's tries: `0.001 / (j (j + 1))` at the
+//!   `j`-th, so the chance a stream with no process ever starts is at most
+//!   0.001 however long it waits, where a fixed level a try would make it
+//!   near certain. For GARCH(1,1) the cut is 15.2 at the first try, 17.4
+//!   at the second, 23.2 at the tenth;
 //! - its parameters are localized by the asymptotic standard errors of
 //!   the start's expected information at Kish's count (for a t, the
 //!   t's exact block; for a skewed t's `λ`, the outer product of its
@@ -166,8 +170,9 @@
 //! of the set meets as one inside it does; the optimizer reaches a face's
 //! optimum by the same projected step. A try short of it, or with no finite
 //! likelihood, waits as `not_converged`. A try that does not start keeps its
-//! buffer: the next comes once as many new rows have come as it held, so
-//! twice the rows while `max_state_bytes` holds them (each target's share
+//! buffer: the next comes once as many new rows have come as had come in
+//! all at it, so at each doubling of the rows seen: twice the rows while
+//! `max_state_bytes` holds them (each target's share
 //! of it, [`GARCH_MAX_STATE_BYTES`] by default: 16,372 rows for one target
 //! of a form without inputs, 8,181 each for two), and from then on the
 //! latest rows the share holds, the oldest leaving as each new one comes.

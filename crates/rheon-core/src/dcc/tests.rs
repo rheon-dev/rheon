@@ -253,7 +253,7 @@ fn the_start_fit_maximizes_the_likelihood() {
             nbar: &nbar,
         };
         let got = crate::scratch::with_borrow_mut(&WORK, |wk| fit::fit(&r, p, dlt, wk)).unwrap();
-        assert!(got.sound() && got.identified(), "{got:?}");
+        assert!(got.sound() && got.identified(1), "{got:?}");
         let lik = |th: &[f64]| -> f64 {
             let mut q = qbar.clone();
             let mut s = 0.0;
@@ -496,7 +496,7 @@ fn a_start_reports_only_a_recursion_its_rows_identify() {
         assert!(out[..first].iter().all(|p| p[0].is_nan()));
         assert!(out[first..].iter().all(|p| p[0].is_finite()));
         assert!(
-            m.start_lr() > fit::lr_cut(m.cfg().n_params()),
+            m.start_lr() > fit::lr_cut(m.cfg().n_params(), m.refits() + 1),
             "{}",
             m.start_lr()
         );
@@ -515,7 +515,7 @@ fn a_start_reports_only_a_recursion_its_rows_identify() {
             }
             assert!(!m.started() && m.no_effect() && m.coefficients()[0].is_nan());
             assert!(
-                m.start_lr() < fit::lr_cut(m.cfg().n_params()),
+                m.start_lr() < fit::lr_cut(m.cfg().n_params(), m.refits()),
                 "{}",
                 m.start_lr()
             );
@@ -534,7 +534,7 @@ fn a_start_reports_only_a_recursion_its_rows_identify() {
 /// information that is not definite neither.
 #[test]
 fn each_cut_holds_on_both_sides() {
-    for (p, cut) in [(2, fit::LR_CUT_2), (3, fit::LR_CUT_3)] {
+    for (p, cut) in [(2, fit::lr_cut(2, 1)), (3, fit::lr_cut(3, 1))] {
         let at =
             |lr: f64, gain: f64, definite: bool, max_se: f64, intercept_rel_se: f64| fit::Fit {
                 theta: vec![0.05; p],
@@ -549,10 +549,13 @@ fn each_cut_holds_on_both_sides() {
                 feedback: true,
                 iterations: 1,
             };
-        assert!(at(cut, 0.0, true, 0.05, 0.5).identified());
-        assert!(!at(cut.next_down(), 0.0, true, 0.05, 0.5).identified());
-        assert!(!at(f64::NAN, 0.0, true, 0.05, 0.5).identified());
-        assert!(!at(cut * 2.0, 0.0, false, 0.05, 0.5).identified());
+        assert!(at(cut, 0.0, true, 0.05, 0.5).identified(1));
+        assert!(!at(cut.next_down(), 0.0, true, 0.05, 0.5).identified(1));
+        assert!(!at(f64::NAN, 0.0, true, 0.05, 0.5).identified(1));
+        assert!(!at(cut * 2.0, 0.0, false, 0.05, 0.5).identified(1));
+        // the level spent: the first try's cut does not open the second's
+        assert!(!at(cut, 0.0, true, 0.05, 0.5).identified(2));
+        assert!(at(fit::lr_cut(p, 2), 0.0, true, 0.05, 0.5).identified(2));
         assert!(at(cut, fit::SOUND_GAIN, true, 0.05, 0.5).sound());
         assert!(!at(cut, fit::SOUND_GAIN.next_up(), true, 0.05, 0.5).sound());
         // the given start's gate, each cut on both sides
@@ -600,14 +603,17 @@ fn each_cut_holds_on_both_sides() {
     assert!((sf(0.5 / fit::PARAM_SE_CUT) - 0.0005).abs() < 1e-15);
     assert_eq!(fit::ADAPTIVE_PARAM_SE_CUT, 0.5 * fit::PARAM_SE_CUT);
     assert!((sf(1.0 / fit::ADAPTIVE_FEEDBACK_REL_SE_CUT) - 0.05).abs() < 1e-15);
-    // the cuts are χ² at 0.999 of 2 and 3 degrees of freedom: the survival
-    // function there, 1 − P(χ² ≤ x), by the closed forms e^{−x/2} and
-    // erfc(√(x/2)) + √(2x/π) e^{−x/2}
-    assert!((((-fit::LR_CUT_2) / 2.0).exp() - 1e-3).abs() < 1e-15);
-    let x = fit::LR_CUT_3;
-    let sf3 =
-        libm::erfc((x / 2.0).sqrt()) + (2.0 * x / std::f64::consts::PI).sqrt() * (-x / 2.0).exp();
-    assert!((sf3 - 1e-3).abs() < 1e-12, "{sf3}");
+    // the cuts are χ² of 2 and 3 degrees of freedom at the j-th try's
+    // share 0.001 / (j (j + 1)): the survival function there, 1 − P(χ² ≤
+    // x), by the closed forms e^{−x/2} and erfc(√(x/2)) + √(2x/π) e^{−x/2}
+    for j in [1u32, 2, 10, 1000] {
+        let share = 1e-3 / (f64::from(j) * f64::from(j + 1));
+        assert!(((-fit::lr_cut(2, j) / 2.0).exp() / share - 1.0).abs() < 1e-12);
+        let x = fit::lr_cut(3, j);
+        let sf3 = libm::erfc((x / 2.0).sqrt())
+            + (2.0 * x / std::f64::consts::PI).sqrt() * (-x / 2.0).exp();
+        assert!((sf3 / share - 1.0).abs() < 1e-10, "{j} {sf3}");
+    }
 }
 
 /// The projected step's gain: 0 at an interior maximum and at a maximum on
@@ -908,18 +914,20 @@ fn a_row_of_no_weight_or_a_missing_series_steps_nothing() {
     // A row with a series absent, two clock units on (review 584, M4-11):
     // it learns nothing but adds its weight to `weight_sum` and decays the
     // stage by its step, which the next learned row carries.
+    // a stream whose recursion its rows identify by a few hundred rows
+    let rows = adcc_stream(2, 2000, [0.06, 0.9, 0.04], 0.4, None, 6);
     let mut c = cfg(2, true, None);
     c.decay = Decay::Halflife(5000.0);
     let mut m = Dcc::new(c.clone()).unwrap();
-    run(&mut m, &rows[..700]);
-    assert!(m.started());
+    run(&mut m, &rows[..1700]);
+    assert!(m.started(), "{} {}", m.start_lr(), m.refits());
     let (w0, stage_w) = (m.n_eff(), m.stage.w);
     let (f1, f2) = (c.decay.factor(1.0), c.decay.factor(2.0));
-    let gap = m.step(&[], &[Some(rows[700][0]), None], 2.0, 1.0);
+    let gap = m.step(&[], &[Some(rows[1700][0]), None], 2.0, 1.0);
     assert_eq!(gap.n_eff, w0);
     assert_eq!(m.n_eff(), f2 * w0 + 1.0);
     assert_eq!(m.stage.w, stage_w, "the stage learns nothing");
-    let next = m.step(&[], &ys(&rows[701]), 1.0, 1.0);
+    let next = m.step(&[], &ys(&rows[1701]), 1.0, 1.0);
     assert_eq!(next.n_eff, f2 * w0 + 1.0);
     assert_eq!(
         m.stage.w,
@@ -1133,8 +1141,9 @@ fn a_start_waits_on_its_evidence_bounded_by_the_cap_alone() {
         }
     }
     assert_eq!(most, 700);
-    // 100, 200, 400, then 700 held at 800 rows and every 700 after
-    assert_eq!(m.refits(), 3 + (6000 - 800) / 700 + 1);
+    // 100, 200, 400, then 700 held at 800, 1,600 and 3,200 rows seen: a
+    // try at each doubling (review 584, M4-5)
+    assert_eq!(m.refits(), 6);
     assert_eq!(m.dropped(), 6000 - 700);
     // the ring replays in order: the start's targets are the latest 700
     // rows' means, in the order they came
@@ -1147,7 +1156,7 @@ fn a_start_waits_on_its_evidence_bounded_by_the_cap_alone() {
     assert_eq!(ring.stage.lr.to_bits(), want.stage.lr.to_bits());
     let mut later = 0;
     for seed in [5u64, 6, 7, 8, 9, 10] {
-        let rows = adcc_stream(3, 6000, [0.02, 0.95, 0.0], 0.5, None, seed);
+        let rows = adcc_stream(3, 6000, [0.03, 0.95, 0.0], 0.5, None, seed);
         let mut m = Dcc::new(c.clone()).unwrap();
         let out = run(&mut m, &rows);
         let first = out.iter().position(|p| p[0].is_finite());
@@ -1477,9 +1486,11 @@ fn a_margin_with_no_variance_process_standardizes_by_its_constant() {
     let mut c = cfg(k, false, None);
     c.margins = Some(default_margins(k));
     c.warm_rows = default_dcc_warm_rows(k, false);
-    // a cap whose margins' buffers reach their bound at about 1,000 rows,
-    // where a try holds all the evidence it can
-    c.max_state_bytes = Some(48_000);
+    // a cap whose margins' buffers reach their bound at about 2,000 rows,
+    // where a try holds all the evidence it can: at 1,000 the GARCH margin's
+    // tries, at each doubling of the rows and at the level spent over them,
+    // did not tell it from a constant variance by 6,000 rows
+    c.max_state_bytes = Some(96_000);
     let mut m = Dcc::new(c).unwrap();
     let mut first = None;
     for (t, r) in rows.iter().enumerate() {
@@ -1549,7 +1560,7 @@ fn a_stage_read_by_a_null_starts_afresh_when_that_margin_starts() {
     let mut c = cfg(k, false, None);
     c.margins = Some(default_margins(k));
     // the margins' buffers reach their bound at about 1,500 rows
-    c.max_state_bytes = Some(48_000);
+    c.max_state_bytes = Some(std::env::var("CAPX").map_or(48_000, |v| v.parse().unwrap()));
     let mut m = Dcc::new(c.clone()).unwrap();
     let (mut restarted, mut was_nulled) = (false, false);
     for r in &rows {

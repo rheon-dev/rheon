@@ -38,7 +38,9 @@ pub(super) struct Series {
     /// identify, one short of its optimum, or none with a finite
     /// likelihood.
     pub refits: u32,
-    /// The rows the buffer held at the last try; 0 before one.
+    /// The rows buffered in all at the last try, those the buffer let go
+    /// at its bound included; 0 before one. The next try comes once as
+    /// many more have come.
     #[serde(default)]
     pub tried: u64,
     /// The rows buffered since the last try; 0 before one.
@@ -339,7 +341,11 @@ impl Series {
         let wait = |series: &mut Self, withheld: Option<Vec<f64>>| {
             series.theta = withheld.unwrap_or_else(|| vec![f64::NAN; cfg.n_params()]);
             series.refits = series.refits.saturating_add(1);
-            series.tried = series.buffer.len() as u64;
+            // the rows buffered in all, kept and let go: past the cap the
+            // tries still come at each doubling of the rows seen, so a
+            // stream that never starts pays a try's passes over the buffer
+            // once a doubling, not once a buffer (review 584, M4-5)
+            series.tried = series.buffer.len() as u64 + series.dropped;
             series.since = 0;
         };
         let got = match got {
@@ -351,7 +357,12 @@ impl Series {
             None => return wait(self, None),
             // No evidence of a variance process, or inputs the fit cannot tell
             // apart: withheld.
-            Some(f) if !identified(cfg.vol, cfg.q(), f.lr) || f.collinear => {
+            // The level is spent over the tries: this one is the
+            // `refits + 1`-th.
+            Some(f)
+                if !identified(cfg.vol, cfg.q(), f.lr, self.refits.saturating_add(1))
+                    || f.collinear =>
+            {
                 return wait(self, Some(f.theta));
             }
             // Not at its optimum: never stepped from. Checked before the

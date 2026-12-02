@@ -71,7 +71,10 @@
 //! concentrated out and enters neither the prediction nor the step), and
 //! each factor pair (`phi_p` with `theta_q`, `Phi_P` with `Theta_Q`) is
 //! supported: the likelihood-ratio statistic against the fit with the pair
-//! removed, at Kish's count, at least χ²₂'s 0.999 point (a cancelling pair
+//! removed, at Kish's count, at least χ²₂'s point at the try's share of the
+//! level 0.001 spent over the start's tries, `0.001 / (j (j + 1))` at the
+//! `j`-th, so retrying cannot make a pair the rows do not support pass in
+//! the end (a cancelling pair
 //! is a ridge whose curvature is not small everywhere, so the standard
 //! errors alone pass a fit that lands near the unit circle). Last, a
 //! factor of one coefficient has `|par| + 2 se < 1`, its standard error's
@@ -1005,10 +1008,17 @@ fn one_coefficient_factor(shape: &Shape, i: usize) -> Option<bool> {
     None
 }
 
-/// The likelihood-ratio cut a factor pair must pass to be kept, χ² of two
-/// restrictions at 0.999, `−2 ln 0.001`: the cut `garch`'s start holds its
-/// process to against a constant variance.
-pub(crate) const PAIR_LR_CUT: f64 = 13.815_510_557_964_274;
+/// The level a factor pair's likelihood-ratio test holds over all the
+/// start's tries: a start opens once, so the level is spent over its tries
+/// ([`crate::special::spent_level`]), as `garch`'s start spends its own.
+pub(crate) const PAIR_LEVEL: f64 = 1e-3;
+
+/// The likelihood-ratio cut a factor pair must pass to be kept at the
+/// `j`-th try of the start (from 1): χ² of two restrictions at `0.001 / (j
+/// (j + 1))`, `−2 ln` of it: 15.2 at the first try, 23.2 at the tenth.
+pub(crate) fn pair_lr_cut(j: u32) -> f64 {
+    crate::special::chi2_isf(crate::special::spent_level(PAIR_LEVEL, j), 2.0)
+}
 
 /// The concentrated log-likelihood the best fit of `shape` reaches on
 /// `buf`, from its own grid: what a pair's likelihood-ratio test compares
@@ -1034,7 +1044,9 @@ fn best_loglik(
 /// error accepted: an ARMA coefficient's as it is, a regressor's
 /// standardized. A regressor whose every observed value is 0 has its
 /// coefficient held at 0 and is not checked: it carries no information.
-pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64) -> Result<Accepted, SarimaWait> {
+/// `j` is the try's place among the start's tries, from 1, which sets the
+/// share of the level its pair test is read at ([`pair_lr_cut`]).
+pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Accepted, SarimaWait> {
     let n = shape.n();
     let (sd_x, rms_x, dead, sd_w) = spreads(shape, buf);
     let beta = ols(shape, buf, &dead);
@@ -1148,7 +1160,7 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64) -> Result<Accepted, S
         units_r.resize(reduced.n(), 1.0);
         let lr = best_loglik(&reduced, buf, &units_r, &beta, &dead)
             .map_or(f64::INFINITY, |f0| 2.0 * (found.f - f0) * scale);
-        if lr.is_nan() || lr < PAIR_LR_CUT {
+        if lr.is_nan() || lr < pair_lr_cut(j) {
             return Err(SarimaWait::NotIdentified);
         }
     }
@@ -1322,6 +1334,10 @@ pub(crate) struct Est {
     /// again once the buffer has turned over by the retry's growth.
     #[serde(default)]
     pub since: u64,
+    /// The fits tried that were not accepted: the next is the `tries + 1`-th,
+    /// which reads its pair test at that try's share of the level.
+    #[serde(default)]
+    pub tries: u32,
 }
 
 impl Est {
@@ -1334,6 +1350,7 @@ impl Est {
             wait: SarimaWait::Filling,
             run: None,
             since: 0,
+            tries: 0,
         }
     }
 
@@ -1402,7 +1419,7 @@ impl Est {
             return;
         }
         self.since = 0;
-        match fit(shape, &self.buf, bound) {
+        match fit(shape, &self.buf, bound, self.tries.saturating_add(1)) {
             Ok(a) => {
                 self.run = Some(Run::of(a));
                 self.buf = Buffer::default();
@@ -1410,6 +1427,7 @@ impl Est {
             Err(why) => {
                 self.wait = why;
                 self.next_try = kish * RETRY_GROWTH;
+                self.tries = self.tries.saturating_add(1);
             }
         }
     }

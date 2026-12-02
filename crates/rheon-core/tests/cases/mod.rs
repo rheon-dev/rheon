@@ -5305,6 +5305,24 @@ pub fn all() -> Vec<Case> {
             Targets::None,
             40
         ),
+        // Two diagonal components at a `delta_bic` of 0 over 100 rows of the
+        // two blobs the rows' shifts make: a try past BIC and its held-out
+        // test that has not yet stopped moving, so the count of held-out
+        // tests that spends its evidence is written above 0 (review X1-6).
+        case!(
+            "gmm_held_out",
+            "Gmm",
+            Gmm,
+            Gmm::new(GmmCfg {
+                decay: decay(),
+                delta_bic: 0.0,
+                ..GmmCfg::new(3, 2, GmmCovariance::Diag)
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            100
+        ),
         // Two series' transforms at three frequencies.
         case!(
             "spectral",

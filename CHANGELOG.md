@@ -31,6 +31,25 @@ model that only the new build has is listed as an addition and passes.
 
 ### Changed
 
+- **A start retried until it passes holds its level over all its tries**
+  (PLAN 584 CC7): `garch`'s and `dcc`'s likelihood-ratio test and
+  `sarima`'s factor-pair test read the `j`-th try at `0.001 / (j (j +
+  1))` (cut 15.2 at the first try for two restrictions, 23.2 at the tenth,
+  where 13.8 held every try), and `gmm`'s held-out test needs `delta_bic +
+  2 ln (j (j + 1))`, so a stream with nothing to find starts with chance
+  at most the level however long it waits (it was 0.07 for one `garch`
+  target and 0.31 for ten `dcc` series by a million rows). Past their
+  cap, `garch`'s and `dcc`'s tries come at each doubling of the rows seen,
+  not once a buffer, so a stream that never starts no longer pays a fit
+  every buffer. Starts near their cut open later. Moves: `garch.*`,
+  `dcc.*`, `sarima.*`, `gmm.*`.
+- **A break diagnostic's studentized residual is Student's `t` carried to
+  a normal** (PLAN 584 X2-4): `z = Φ⁻¹(F_ν(v/s))` at the spread's Kish
+  size `ν`, exactly `N(0, 1)` from the first row with a spread, where `v/s`
+  read as a normal from ten Kish rows had variance 1.29 at ten and above 1
+  for good under a memory. Moves: `*.studentized_*`, `*.cusum_*`,
+  `*.break_wald_*`.
+
 - **`kalman`'s noise estimate is the model's noise, and a weight is a
   precision at the stream's own scale** (PLAN 584 M1-2, M1-4): `σ²` is the
   EW mean of `e² / (z'P⁻z + 1/w)`, a row counting once, not of `w e²`, which

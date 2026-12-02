@@ -24,9 +24,11 @@
 //!   Newton decrement `½ gᵀG⁻¹g` inside the set, and on a face of it the
 //!   step the face allows, so an optimum on a bound is one;
 //! - **identified**: the likelihood-ratio statistic against constant
-//!   correlation, `2 (f(θ̂) − f(0))`, at least χ² at 0.999 for the
-//!   restrictions constant correlation puts on the recursion -- `a = b = 0`
-//!   for DCC, 2, cut 13.8; `a = b = g = 0` for ADCC, 3, cut 16.3 -- and `G`
+//!   correlation, `2 (f(θ̂) − f(0))`, at least χ² for the restrictions
+//!   constant correlation puts on the recursion -- `a = b = 0` for DCC, 2;
+//!   `a = b = g = 0` for ADCC, 3 -- at the try's share of 0.001 spent over
+//!   the tries (`0.001 / (j (j + 1))`, [`crate::special::spent_level`];
+//!   cuts 15.2 and 17.7 at the first try), and `G`
 //!   positive definite. At the null `b` is not identified (`a` is 0), so the
 //!   statistic's law is not quite χ² of the restrictions; the cut is the
 //!   one the GARCH margins' start uses for the same ridge, and it is
@@ -187,10 +189,8 @@ pub(super) struct Fit {
 /// short of one predicts orders of magnitude more.
 pub(super) const SOUND_GAIN: f64 = 1e-6;
 
-/// χ² at 0.999 for 2 and 3 restrictions: `−2 ln 0.001` and
-/// `chi2.ppf(0.999, 3)`.
-pub(super) const LR_CUT_2: f64 = 13.815_510_557_964_274;
-pub(super) const LR_CUT_3: f64 = 16.266_236_196_238_13;
+/// The level the start's likelihood-ratio test holds over all its tries.
+pub(super) const START_LEVEL: f64 = 1e-3;
 
 /// Largest asymptotic standard error on a unit-width `[0, 1)` parameter
 /// domain a start may step from: `1 / (2 Φ⁻¹(0.9995)) = 1 / (2 √χ²₁(0.999))
@@ -219,9 +219,10 @@ pub(super) const ADAPTIVE_FEEDBACK_REL_SE_CUT: f64 = 1.0 / 1.644_853_626_951_472
 pub(super) const ADAPTIVE_INTERCEPT_REL_SE_CUT: f64 = INTERCEPT_REL_SE_CUT;
 
 /// The cut of the likelihood-ratio statistic for `p` parameters, each a
-/// restriction of constant correlation.
-pub(super) fn lr_cut(p: usize) -> f64 {
-    if p == 3 { LR_CUT_3 } else { LR_CUT_2 }
+/// restriction of constant correlation, at the `j`-th try (from 1): χ²_p
+/// at `0.001 / (j (j + 1))`.
+pub(super) fn lr_cut(p: usize, j: u32) -> f64 {
+    crate::special::chi2_isf(crate::special::spent_level(START_LEVEL, j), p as f64)
 }
 
 impl Fit {
@@ -230,10 +231,11 @@ impl Fit {
         self.gain <= SOUND_GAIN
     }
 
-    /// Its rows tell the recursion from constant correlation (the module
-    /// docs); a statistic that is not a number does not.
-    pub(super) fn identified(&self) -> bool {
-        self.definite && self.lr >= lr_cut(self.theta.len())
+    /// Its rows tell the recursion from constant correlation at the `j`-th
+    /// try's share of the level (the module docs); a statistic that is not
+    /// a number does not.
+    pub(super) fn identified(&self, j: u32) -> bool {
+        self.definite && self.lr >= lr_cut(self.theta.len(), j)
     }
 
     /// Every parameter is localized inside its unit domain `[0, 1)` (`a`,
