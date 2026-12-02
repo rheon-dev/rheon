@@ -1032,12 +1032,16 @@ def _source(
             wanted = set(with_columns) | needed
             plan = plan.select([c for c in in_schema if c in wanted])
         bank = make_bank()
-        made.append(bank)
         # One run, however polars chunks it: the stale rows a run skips
         # under `on_step_back="skip"` are said once, at its end (`source`
         # below), as the stream functions say them, and not once a chunk, so
-        # `chunk_size` changes no warning either (review 584, P6-13).
-        bank._native.set_defer_step_back(True)
+        # `chunk_size` changes no warning either (review 584, P6-13). Only a
+        # run that learns skips rows; a `predict` reads the caller's bank
+        # under a shared borrow, which other threads' predicts hold at the
+        # same time, so it leaves the bank's setting alone.
+        if step == "fit_predict":
+            made.append(bank)
+            bank._native.set_defer_step_back(True)
         seen = 0
         closed: list[pl.DataFrame] = []
         # A closed group's row is read into `closed_groups=` or saved with
