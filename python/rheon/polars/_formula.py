@@ -113,6 +113,7 @@ def norm_cdf_node(x: Any) -> pl.Expr:
         )
     return pl.struct(x.alias(NORM_CDF_ARG), pl.col(NORM_CDF_COLUMN))
 
+
 #: An invert's node: its head, its four parts and its parameters.
 INVERT_ARITY = 6
 
@@ -333,6 +334,7 @@ _REFUSED_KINDS = {
     "RollingExprBy": "a rolling function",
 }
 
+
 def _kind_refusal(who: str, kind: str) -> FormulaError:
     """The refusal of a node of :data:`_REFUSED_KINDS`: a selector expands
     to columns, every other one reads other rows."""
@@ -393,13 +395,16 @@ def _literal(v: Any, who: str) -> tuple[Any, str | None]:
                     "a literal that is inf or nan",
                     " (for a clip with one bound, leave the other out)",
                 )
-            if isinstance(value, int) and not isinstance(value, bool):
-                if not -(2**63) <= value < 2**64:
-                    raise _refuse(
-                        who,
-                        f"the integer literal {value}",
-                        " (an integer literal must fit in Int64 or UInt64)",
-                    )
+            if (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and not -(2**63) <= value < 2**64
+            ):
+                raise _refuse(
+                    who,
+                    f"the integer literal {value}",
+                    " (an integer literal must fit in Int64 or UInt64)",
+                )
             if isinstance(value, (bool, int, float, str)):
                 # A typed numeric literal keeps its type through a cast, so
                 # its dtype and last bits are Polars' own (task 159, F3), and

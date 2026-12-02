@@ -313,15 +313,23 @@ def test_a_forward_quantile_and_rank_are_the_backward_over_the_reversed_stream(
     fwd = rp.stream.with_windows(
         df,
         q=rp.ops.rolling_quantile(
-            "x", quantile=0.3, window_size=w, interpolation=interpolation, closed=closed,
-            reverse=True, partial="keep",
+            "x",
+            quantile=0.3,
+            window_size=w,
+            interpolation=interpolation,
+            closed=closed,
+            reverse=True,
+            partial="keep",
         ),
         **kw,
     )
     back = rp.stream.with_windows(
         rev,
         q=rp.ops.rolling_quantile(
-            "x", quantile=0.3, window_size=w, interpolation=interpolation,
+            "x",
+            quantile=0.3,
+            window_size=w,
+            interpolation=interpolation,
             closed=MIRROR[closed],
         ),
         **kw,
@@ -335,7 +343,11 @@ def test_a_forward_quantile_and_rank_are_the_backward_over_the_reversed_stream(
             fr = rp.stream.with_windows(
                 df,
                 r=rp.ops.rolling_rank(
-                    "x", window_size=w, method=method, closed=closed, reverse=True,
+                    "x",
+                    window_size=w,
+                    method=method,
+                    closed=closed,
+                    reverse=True,
                     partial="keep",
                 ),
                 **kw,
@@ -367,7 +379,9 @@ def test_a_constant_rate_reads_its_stated_bias_and_the_interval_form_reads_it(ha
         rl=rp.ops.ewm_rate("x", half_life=half_life, closed="left"),
         i=rp.ops.ewm_mean(pl.col("x") / rp.ops.increment("t"), half_life=half_life),
         ia=rp.ops.ewm_mean(
-            pl.col("x") / rp.ops.increment("t"), half_life=half_life, window_size=5.0,
+            pl.col("x") / rp.ops.increment("t"),
+            half_life=half_life,
+            window_size=5.0,
             reverse=True,
         ),
         clock="t",
@@ -384,8 +398,11 @@ def test_a_moments_leg_named_with_an_at_sign_is_a_pair():
     and ``bid@1``, ``("bid@1", 0)`` reads the column ``bid@1``, where the text
     ``"bid@1"`` is ``bid`` lagged 1."""
     df = pl.DataFrame(
-        {"t": [float(i) for i in range(8)], "bid": [1.0, 3, 2, 5, 4, 6, 5, 8],
-         "bid@1": [9.0, 1, 7, 2, 8, 3, 9, 4]}
+        {
+            "t": [float(i) for i in range(8)],
+            "bid": [1.0, 3, 2, 5, 4, 6, 5, 8],
+            "bid@1": [9.0, 1, 7, 2, 8, 3, 9, 4],
+        }
     )
     kw = {"half_life": float("inf"), "window_size": 100.0, "bias": True}
     out = rp.stream.with_windows(
