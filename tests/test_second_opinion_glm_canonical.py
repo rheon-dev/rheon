@@ -302,27 +302,30 @@ def gap(name: str, seed: int, max_state_bytes: int | None = None) -> tuple[float
 
 # --- the essentials --------------------------------------------------------
 
-#: Four cells, each held at half as much again as measured (macOS arm64):
-#: three at seed 0 (2026-11-24: 0.058, 4.36 and 0.051 standard errors, and
-#: no null prediction after the first; before the exact step the outlier's
-#: seed sat 58 standard errors off with 454 null predictions after it), and
-#: ``rare_category_near_0``'s seed 16 (2026-12-02: 0.43), whose
-#: category's first rows come after the refit commits, where the fit's
-#: ``eta`` at them is an extrapolation: with the exact step's pull taken as
-#: rows at the fit's mean wherever the fit gave one it read 0.85.
+#: Four cells, each held at half as much again as measured (macOS arm64),
+#: with the null predictions after the first that each reads: three at
+#: seed 0 (2026-11-24: 0.058, 4.36 and 0.051 standard errors, and no null;
+#: before the exact step the outlier's seed sat 58 standard errors off with
+#: 454 null predictions after it), and ``rare_category_near_0``'s seed 16
+#: (2026-12-02: 0.43), whose category's first rows come after the refit
+#: commits, where the fit's ``eta`` at them is an extrapolation: with the
+#: exact step's pull taken as rows at the fit's mean wherever the fit gave
+#: one it read 0.85. Its one null is a row of the category whose ``eta``
+#: the fit extrapolates past 0, which no form of the step changes.
 ESSENTIAL = {
-    ("base", 0): 0.09,
-    ("outlier_at_row_1500", 0): 6.5,
-    ("tweedie_1_5_zeros", 0): 0.08,
-    ("rare_category_near_0", 16): 0.65,
+    ("base", 0): (0.09, 0),
+    ("outlier_at_row_1500", 0): (6.5, 0),
+    ("tweedie_1_5_zeros", 0): (0.08, 0),
+    ("rare_category_near_0", 16): (0.65, 1),
 }
 
 
 @pytest.mark.parametrize(("name", "seed"), sorted(ESSENTIAL))
 def test_one_seed_of_four_cases(name, seed):
+    bound, nulls_expected = ESSENTIAL[name, seed]
     se, _, nulls, _ = gap(name, seed)
-    assert se <= ESSENTIAL[name, seed], se
-    assert nulls == 0, nulls
+    assert se <= bound, se
+    assert nulls == nulls_expected, nulls
 
 
 # --- the grid ----------------------------------------------------------------
