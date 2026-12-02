@@ -289,7 +289,9 @@ CASES: list[Case] = [
         "ewridge_long",
         "ewridge",
         full2(
-            **LS,
+            # Robust errors are refused beside constraints (the sandwich is
+            # the unconstrained fit's): those keys ride the plain cases.
+            **{k: v for k, v in LS.items() if "robust_se" not in k},
             ridge=0.01,
             ridge_scale="sum",
             coef_prior=[[0.0, 1.0, -0.5], [0.0, 0.0, 0.0]],
@@ -298,7 +300,6 @@ CASES: list[Case] = [
             session_gap=30.0,
             max_rows_between_solves=4,
             constraints=([[1.0, 1.0, 1.0]], [1.0]),
-            robust_se_types=["hc0", "hc1", "hc2", "hc3"],
             max_state_bytes=512 * 1024,
         ),
     ),
@@ -399,15 +400,16 @@ CASES: list[Case] = [
             **LS,
             delta=0.5,
             coef_prior=[[0.0, 1.0, -0.5, 0.0], [0.0, 0.0, 0.0, 0.0]],
+            robust_se_types=["hc0", "hc2"],
+            max_state_bytes=512 * 1024,
         ),
     ),
     Case(
         "rls2",
         "rls",
         full2(
-            **LS,
+            **{k: v for k, v in LS.items() if "robust_se" not in k},
             constraints=([[1.0, 1.0, 1.0]], [1.0]),
-            robust_se_types=["hc0", "hc1", "hc2", "hc3"],
             max_state_bytes=512 * 1024,
         ),
     ),
@@ -2242,8 +2244,19 @@ CASES += [
         ),
     ),
     Case("huber2", "huber", full2(max_rows_between_solves=4, ridge_scale="sum")),
-    # The refit is refused beside ridge_scale "sum", so a case of its own.
-    Case("huber3", "huber", full(huber_refit_rows=40, refit_budget=8)),
+    # The refit is refused beside ridge_scale "sum", so a case of its own;
+    # and huber's M-estimator sandwich, with its lags and memory.
+    Case(
+        "huber3",
+        "huber",
+        full(
+            huber_refit_rows=40,
+            refit_budget=8,
+            emit_robust_se=True,
+            robust_se_lags=2,
+            robust_se_half_life=60.0,
+        ),
+    ),
     # Task 538: the refit over a span of the clock.
     Case("huber_span", "huber", full(huber_refit_span=40.0, max_state_bytes=200_000)),
     # A budget below one group's buffer: every refit is given up.
