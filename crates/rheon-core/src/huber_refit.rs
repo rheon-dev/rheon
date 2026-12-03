@@ -1422,6 +1422,20 @@ pub(crate) fn converged(
     let Some(before) = before else {
         return false;
     };
+    let (moved, size) = pass_move(rows, intercept, before, after);
+    moved <= REFIT_TOL * scale.unwrap_or(0.0) + REFIT_ROUNDING * size
+}
+
+/// A pass's move from `before` to `after` as [`converged`] reads it: the
+/// largest move of a buffered row's fitted value, `max_i |z_i'(β' − β)|`,
+/// and the largest fitted value's terms at `after`, `max_i Σ_j |z_ij β'_j|`,
+/// what that move's rounding scales with.
+pub(crate) fn pass_move(
+    rows: &Rows<'_>,
+    intercept: bool,
+    before: &[f64],
+    after: &[f64],
+) -> (f64, f64) {
     let step: Vec<f64> = after.iter().zip(before).map(|(q, p)| q - p).collect();
     let (mut moved, mut size) = (0.0_f64, 0.0_f64);
     for i in 0..rows.len() {
@@ -1438,7 +1452,7 @@ pub(crate) fn converged(
             .fold(head, |acc, (b, xi)| acc + (b * xi).abs());
         size = size.max(terms);
     }
-    moved <= REFIT_TOL * scale.unwrap_or(0.0) + REFIT_ROUNDING * size
+    (moved, size)
 }
 
 /// The largest fitted value's terms over the rows, `max_i Σ_j |z_ij β_j|`:

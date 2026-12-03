@@ -492,6 +492,53 @@ fn a_far_level_moves_the_refit_by_rounding_alone() {
     assert!(over.is_empty(), "{over:#?}");
 }
 
+/// The refit runs to its fit's rounding at any level, so the MAD sketch it
+/// anchors at the converged residuals' weighted median is anchored, under a
+/// level shift, within a residual's rounding at that level of the anchor at
+/// 0 (`Robust::refit_done`). Stopping at the first pass whose move was
+/// inside the rounding band left the fit up to the band's width from its
+/// minimum, a few hundred units in the last place of the level, and the
+/// anchor up to 31 units of the level apart over these streams (1.8 under
+/// the rule; the bound is 8): every bucket edge moved by
+/// that, rows near one crossed it, and the band moved by a bucket (review
+/// 584: 724 units of the level in the convergence class's level shift).
+/// A state saved before the rule keeps the old stop, to the bit
+/// (`warm_by_variance` false).
+#[test]
+fn a_far_level_anchors_the_scale_within_a_residuals_rounding() {
+    let n = 500;
+    let (mut worst, mut over) = (0.0f64, Vec::new());
+    for seed in 0..20u64 {
+        for tau in [0.5, 0.9] {
+            let data = stream(n, 100 + seed, 0, 1, false);
+            let top = data
+                .iter()
+                .fold(0.0f64, |m, (_, y, _)| m.max(y[0].unwrap().abs()));
+            let anchor = |level: f64| {
+                let shifted: Vec<Row> = data
+                    .iter()
+                    .map(|(x, y, w)| (*x, vec![y[0].map(|v| v + level)], *w))
+                    .collect();
+                let mut m = Robust::new(base(tau, Decay::Lam(1.0), n as u32)).unwrap();
+                run(&mut m, &shifted);
+                assert!(m.refit_status()[0].done, "{level}");
+                m.mad[0].anchor().unwrap()
+            };
+            let at0 = anchor(0.0);
+            for level in [1e6, -1e9f64] {
+                let unit = f64::EPSILON / 2.0 * (level.abs() + top);
+                let off = (anchor(level) - at0).abs() / unit;
+                worst = worst.max(off);
+                if off > 8.0 {
+                    over.push(format!("seed {seed}, tau {tau}, {level}: {off:.1} units"));
+                }
+            }
+        }
+    }
+    println!("worst: {worst} units");
+    assert!(over.is_empty(), "{over:#?}");
+}
+
 /// The warm-up's bound is three rows a coefficient, counted one each and
 /// decayed: at a count of nine rows without decay -- exactly the bound, two
 /// features and an intercept -- the refit runs; at twenty rows decayed by

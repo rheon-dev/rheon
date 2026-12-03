@@ -1004,7 +1004,9 @@ pub struct Robust {
     /// estimation variance ([`Robust::leans`]; review 584, X2-1): set on
     /// every quantile fit this build makes, and `false` in a state saved
     /// before the rule, which goes on under the three rows a coefficient it
-    /// was saved under, to the bit. Always written, and before the fields a
+    /// was saved under, to the bit. It sets the refit's stop the same way
+    /// (`Robust::refit_done`): a state saved before keeps its stop at the
+    /// first move inside the rounding band. Always written, and before the fields a
     /// state may leave out, so the positional encoding keeps its places.
     #[serde(default)]
     warm_by_variance: bool,

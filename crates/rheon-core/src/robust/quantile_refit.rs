@@ -44,8 +44,9 @@
 //! which moves every prediction toward its row by up to the band's width.
 //! The passes run until the full step moves no buffered row's fitted value
 //! by more than [`crate::huber_refit::REFIT_TOL`] of the pass's scale `s`,
-//! past the fitted values' rounding (`huber`'s rule,
-//! [`crate::huber_refit::converged`]), or until no step along it lowers `F`
+//! or by a move inside the fitted values' rounding that is not under half
+//! the last pass's, rounding and no longer convergence
+//! (`Robust::refit_done`), or until no step along it lowers `F`
 //! past `F`'s rounding (`Robust::damped`), or [`REFIT_PASSES`]; one that
 //! takes them all is counted in the model's `solve_failures`, as `huber`'s
 //! refit is.
@@ -60,7 +61,10 @@
 //! the stream's warm-up), is left as the stream built it.
 
 use super::{Robust, RowUpdate, WARM_ROWS};
-use crate::huber_refit::{REFIT_PASSES, Rows, converged, fitted, rebuild_scale, scale_of};
+use crate::huber_refit::{
+    REFIT_PASSES, REFIT_ROUNDING, REFIT_TOL, Rows, converged, fitted, pass_move, rebuild_scale,
+    scale_of,
+};
 
 /// What a pass of the refit does to the buffered rows.
 #[derive(Debug, Clone, Copy)]
@@ -158,6 +162,8 @@ impl Robust {
         let (mut passes, mut solved) = (0u32, false);
         // The fit a pass replaced, whose vector the next pass writes over.
         let mut spare = Vec::new();
+        // The last pass's kind and the move it made ([`Self::refit_done`]).
+        let mut last: Option<(usize, f64)> = None;
         for _ in 0..REFIT_PASSES {
             passes += 1;
             let mut scale = None;
@@ -179,11 +185,12 @@ impl Robust {
                     }
                 },
             };
-            count_pass(match pass {
+            let kind = match pass {
                 Pass::LeastSquares => 0,
                 Pass::Newton(_) => 1,
                 Pass::Majorize(_) => 2,
-            });
+            };
+            count_pass(kind);
             match pass {
                 Pass::LeastSquares => self.replay_rows(j, &rows, &mut z, |i| RowUpdate::Fit {
                     w: rows.w(i),
@@ -215,7 +222,7 @@ impl Robust {
             }
             self.scratch = sc;
             solved = true;
-            let done = converged(&rows, intercept, beta.as_deref(), &next, scale);
+            let done = self.refit_done(&rows, beta.as_deref(), &next, scale, kind, &mut last);
             let (fit, stalled) = match (pass, beta.take()) {
                 (Pass::Newton(h), Some(b)) if !done => {
                     match self.damped(j, &rows, &v, &r, &b, next, h, tau) {
@@ -284,6 +291,50 @@ impl Robust {
         // replay: the next solve or nudge builds it again.
         *self.systems.slot(self.cfg.n_targets, j) = None;
         self.resolve_target(j, fitted_before);
+    }
+
+    /// Whether the refit stops after a pass of kind `kind` from `before` to
+    /// `after`: its move, the largest move of a buffered row's fitted value,
+    /// is at most [`REFIT_TOL`] of the pass's scale -- or, past that, inside
+    /// the band rounding alone can leave moving, a few hundred units in the
+    /// last place of the fitted values' terms ([`REFIT_ROUNDING`]), and no
+    /// smaller than the last pass's of the same kind. Passes that are still
+    /// converging shrink their moves; rounding does not. So the refit runs
+    /// to the fit's rounding at any level, where stopping at the first move
+    /// inside the band stopped as far from the minimum as the band is wide,
+    /// a few hundred units in the last place of the level: the fit then
+    /// differed under a level shift by that much, and so did the residuals
+    /// the scale's sketch is anchored at, by up to 5e-6 of their size, which
+    /// moved rows across its buckets' edges and the band by a bucket
+    /// (review 584's level-shift test, 724 units in the last place of a
+    /// level of 1e9). At a level near 0 the band is far inside the
+    /// tolerance and the rule is [`converged`]'s. A state saved before it
+    /// (`warm_by_variance` false) keeps [`converged`]'s, to the bit.
+    fn refit_done(
+        &self,
+        rows: &Rows<'_>,
+        before: Option<&[f64]>,
+        after: &[f64],
+        scale: Option<f64>,
+        kind: usize,
+        last: &mut Option<(usize, f64)>,
+    ) -> bool {
+        let intercept = self.cfg.fit_intercept;
+        if !self.warm_by_variance {
+            return converged(rows, intercept, before, after, scale);
+        }
+        let Some(before) = before else {
+            *last = None;
+            return false;
+        };
+        let (moved, size) = pass_move(rows, intercept, before, after);
+        let tol = REFIT_TOL * scale.unwrap_or(0.0);
+        let stopped = match *last {
+            Some((k, prev)) => k == kind && moved >= 0.5 * prev,
+            None => false,
+        };
+        *last = Some((kind, moved));
+        moved <= tol || (moved <= tol + REFIT_ROUNDING * size && stopped)
     }
 
     /// The band's half-width at fit `b`, the residuals written into `r`:

@@ -199,12 +199,12 @@ pub const FIXTURE: crate::cases::Fixture = crate::cases::Fixture {
     pred: &[
         0x4002f872ae7bdbb6, 0x400d4d6c553937ff, 0x3ff0532f1d9832a5, 0x3ff0306c11a74956,
         0x3ff4a7e400f0223a, 0x3ff85da4088e33b4, 0x3ff0d8cb0cad78d1, 0x3ff0e88ef0e13f48,
-        0x4005ce8f05ee07b7, 0x40117995a0803cd2, 0x3ff1655a0ef661ca, 0x3ff1e6b04f5c03da,
-        0x3ff5058e68007d9c, 0x3ff8fd9858beab87, 0x4009a58ff766e1d7, 0x40155093d08e9f80,
-        0xbfc325dfc3cc3f82, 0xbff6017f2e2fd629, 0xbfb8a47c03b584bc, 0xbff3d69d2e9ad007,
-        0xbff473a0842c62cb, 0xc00ccb24ed9cf832, 0x3ff7fd2382f98fa2, 0x3fff5510ccd6716a,
-        0x40018fe3f66259f7, 0x400ab9e99a131094, 0x3fec8876a906a6e0, 0x3fe8d1ed4a187f6b,
-        0xbfe2b29e0bd11542, 0xc00120e7da85a9d8, 0xbfd52d3d98119da4, 0xbffb319a938cfef7,
+        0x4005ce8f05ee07b7, 0x40117995a0803cd2, 0x3ff1655a0ef66120, 0x3ff1e6b04f5c032e,
+        0x3ff5058e68007f96, 0x3ff8fd9858bead85, 0x4009a58ff766e1eb, 0x40155093d08e9f8a,
+        0xbfc325dfc3cbdd08, 0xbff6017f2e2fc9ce, 0xbfb8a47c03b57108, 0xbff3d69d2e9acec8,
+        0xbff473a0842c5e23, 0xc00ccb24ed9cf5db, 0x3ff7fd2382f98ab9, 0x3fff5510ccd66c86,
+        0x40018fe3f6625667, 0x400ab9e99a130d06, 0x3fec8876a906a2fb, 0x3fe8d1ed4a187b80,
+        0xbfe2b29e0bd103d9, 0xc00120e7da85a57d, 0xbfd52d3d98117724, 0xbffb319a938cf549,
     ],
     n_eff: &[
         0x4024d8dfaed00369, 0x4023737ab2ce0d23, 0x40242604b9bb3201, 0x4023cc99f4e8313f,

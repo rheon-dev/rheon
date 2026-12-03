@@ -161,7 +161,11 @@ functions or window operators, outside the `Moves:` grammar.
   rows a coefficient of a decaying count was never reached under a
   half-life of about `2.1 k` rows and the fit stayed least squares for
   good (ten features at `half_life=20`: the conditional mean reported as
-  the 0.9 quantile). Moves: `quantile.*`.
+  the 0.9 quantile). Its refit of the first rows runs to its fit's
+  rounding at any level, where it stopped at the first move inside a
+  band a few hundred ulps of the level wide: under a level of `1e9` the
+  MAD's anchor moved 31 ulps of the level and the band by a bucket.
+  Moves: `quantile.*`.
 - **`check()` reads a young Gram and a short column by their own
   uncertainty, not a count of rows** (PLAN 584 X2-9, P7-8): `collinear`
   and `leakage` where the VIF's exact `F` or the correlation's `t` at the
