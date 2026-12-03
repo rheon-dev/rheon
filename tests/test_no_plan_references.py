@@ -553,6 +553,78 @@ def test_the_command_lines_help_cites_nothing(rheon_cli):
     assert not found, "\n".join(found)
 
 
+#: The items of other workspace crates that `rheon-bank` re-exports, by the
+#: file that defines each: `cargo doc -p rheon-bank` shows their doc comments
+#: as its own, so a reader of that page meets them.
+BANK_REEXPORTS: dict[str, tuple[str, ...]] = {
+    "crates/rheon-polars/src/arrow.rs": ("enum ArrowCol", "enum NumArray"),
+    "crates/rheon-polars/src/checkpoint.rs": ("struct Stage",),
+    "crates/rheon-polars/src/envelope.rs": ("enum Kind",),
+    "crates/rheon-polars/src/lib.rs": ("use polars::VERSION as POLARS_VERSION",),
+}
+
+
+def _doc_comments(lines: list[str], start: int, end: int) -> list[str]:
+    return [
+        line.strip()[3:] for line in lines[start:end] if line.strip().startswith(("///", "//!"))
+    ]
+
+
+def _item_docs(source: str, item: str) -> list[str]:
+    """The doc comments of ``item`` in ``source``: those above it, those of
+    its body, and those of each ``impl`` block of it."""
+    lines = source.splitlines()
+    name = item.split()[-1]
+    found: list[str] = []
+    heads = [i for i, line in enumerate(lines) if re.match(rf"pub {re.escape(item)}\b", line)]
+    heads += [i for i, line in enumerate(lines) if re.match(rf"impl(<[^>]*>)? {name}\b", line)]
+    assert heads, item
+    for head in heads:
+        top = head
+        while top > 0 and lines[top - 1].strip().startswith(("///", "#[")):
+            top -= 1
+        end = head
+        if lines[head].rstrip().endswith("{"):
+            while lines[end] != "}":
+                end += 1
+        found += _doc_comments(lines, top, end + 1)
+    return found
+
+
+def bank_docs() -> Iterator[tuple[str, str]]:
+    """Every doc comment `cargo doc -p rheon-bank` shows: each of the
+    crate's own files, the module docs of `rheon-polars`'s `arrow.rs`, whose
+    types the crate's `arrow` module is, and each item the crate re-exports
+    from another crate of the workspace."""
+    for path in sorted((REPO / "crates" / "rheon-bank" / "src").glob("**/*.rs")):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for text in _doc_comments(lines, 0, len(lines)):
+            yield path.relative_to(REPO).as_posix(), text
+    arrow = (REPO / "crates" / "rheon-polars" / "src" / "arrow.rs").read_text(encoding="utf-8")
+    for line in arrow.splitlines():
+        if line.startswith("//!"):
+            yield "crates/rheon-polars/src/arrow.rs", line[3:]
+    for where, items in BANK_REEXPORTS.items():
+        source = (REPO / where).read_text(encoding="utf-8")
+        for item in items:
+            for text in _item_docs(source, item):
+                yield where, text
+
+
+def test_the_rheon_bank_docs_cite_nothing():
+    """`rheon-bank` is the one Rust crate a program outside the repository
+    depends on, and the README sends its reader to `cargo doc -p rheon-bank
+    --open`, which shows its doc comments and those of the items it
+    re-exports from `rheon-polars`. `ArrowCol`'s cited a record and two
+    tasks there (review 584, X4-15). The other crates' doc comments are read
+    beside the plan by whoever changes the code, and may keep theirs."""
+    found = list(bank_docs())
+    assert len(found) > 300, len(found)
+    assert {where for where, _ in found} >= set(BANK_REEXPORTS), "an item was not found"
+    hits = [f"{where}: {hit}: {text.strip()}" for where, text in found for hit in citations(text)]
+    assert not hits, "\n".join(hits)
+
+
 #: The labels a record gives its own points: rules `R1`, facts `F5`, checks
 #: `C8b`, and its numbered sections `§4`.
 RECORD_LABEL = re.compile(r"\b[RFC][0-9]+b?\b|§ ?[0-9]")

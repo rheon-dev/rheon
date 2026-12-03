@@ -1,5 +1,4 @@
-//! A chunk as Arrow, and the polars adapter that makes one (docs/PLAN.md
-//! task 86).
+//! A chunk as Arrow, and the polars adapter that makes one.
 //!
 //! The bank reads a chunk in exactly two forms: numbers as `f64`, and keys as
 //! text. [`ArrowChunk`] is that, and nothing more -- a caller holding Arrow
@@ -16,7 +15,7 @@
 //! -- stays in the bank, because it is true whoever supplies the data.
 //!
 //! A dtype the role cannot take is refused as `InvalidOperation`, the kind
-//! [`crate::is_wrong_type`] reads (task 355), and every other refusal here
+//! [`crate::is_wrong_type`] reads, and every other refusal here
 //! as `ComputeError`; the text alone is what either displays.
 
 use polars::prelude::*;
@@ -53,10 +52,10 @@ pub enum ArrowCol {
     /// A key or a label, as text.
     Str(Utf8ViewArray),
     /// A signed integer: a group key, kept as an integer so the bank can
-    /// bucket on the value itself -- no cast, no hash, no collision to
-    /// document (docs/records/PERFORMANCE-LOG.md P11) -- or an integer clock, kept as
-    /// an integer so its steps are taken in integers (docs/PLAN.md task
-    /// 200).
+    /// bucket on the value itself, with no cast to text and no hash, so two
+    /// keys never share a bucket by a hash collision; or an integer clock,
+    /// kept as an integer so its steps are taken in integers, exact where a
+    /// value past 2^53 would round as an `f64`.
     I64(Int64Array),
     /// The same, unsigned, for a `u64` column whose values do not fit an
     /// `i64`.
@@ -64,13 +63,12 @@ pub enum ArrowCol {
     /// A temporal clock, as nanoseconds since the Unix epoch whatever the
     /// source column's unit. Kept as an integer so the gap between two rows
     /// is taken in integers and a nanosecond timestamp's gaps stay exact
-    /// for the stream's life ([`rheon_core::ClockValue`], docs/PLAN.md
-    /// task 88). Read only as a clock: a temporal column in any other role
+    /// for the stream's life ([`rheon_core::ClockValue`]). Read only as a
+    /// clock: a temporal column in any other role
     /// is refused before the chunk is built.
     Nanos(Int64Array),
-    /// A boolean, read only by a formula target's expression (docs/PLAN.md
-    /// task 104; review R1, D2): every other role takes a boolean as a
-    /// number.
+    /// A boolean, read only by a formula target's expression, which reads
+    /// it as true or false: every other role takes a boolean as a number.
     Bool(BooleanArray),
     /// A list of float64 numbers per row, read by `ewridge`'s dynamic
     /// `coef_prior` column.
