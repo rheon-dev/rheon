@@ -8,7 +8,9 @@ the value it moves about, drifts or jumps, and wants the fit to keep up.
 the fit reaches a new level only as fast as its steps carry it. To keep
 `pa` up, give it a larger cap on its step, or a target with the level
 taken out. To keep `sgd` up under its Huber loss, give the scale that
-clips its steps a shorter memory (`huber_scale_half_life`).
+clips its steps a shorter memory (`huber_scale_half_life`). For a series
+with a season, such as an hourly load, `sarima` takes the level and the
+season out itself.
 
 ## Prerequisites
 
@@ -201,6 +203,53 @@ mad_20        10.34          1.41  440
 Under `"mad"` at the fit's half-life, the error over rows 200-400 is
 seven times the error under `"rms"`. A scale's half-life of 100, a fifth
 of the fit's, brings it near the `"rms"` fit's.
+
+## Let `sarima` difference a seasonal series
+
+**`sarima` differences the series itself, so a level that wanders and a
+season that repeats leave its fit.** It is statsmodels' `SARIMAX` estimated
+as the stream runs: `order=(p, d, q)` takes `d` differences from slot to
+slot, and `seasonal_order=(P, D, Q, s)` takes `D` differences a season of
+`s` slots apart. Each row's `pred_<t>` is the next slot predicted from the
+slots before it. The model does not decay, so it takes no `half_life`.
+
+1. **Give the spec `order` and `seasonal_order`,** such as `(0, 1, 1)` and
+   `(0, 1, 1, 24)` for an hourly series with a daily season, the
+   airline model.
+2. **Run the query, and read `pred_<t>` and `resid_<t>`.** The rows of its
+   start, held until the fit's standard errors are below `max_se`, have
+   none.
+
+This code makes 4,000 hours of a level that wanders, a daily shape and
+noise, and compares `sarima` with the same hour a day before:
+
+```python
+import numpy as np
+
+# 4,000 hours: a level that wanders as a random walk, plus a daily shape, plus noise.
+rng = np.random.default_rng(12)
+n = 4_000
+hour = np.arange(n)
+level = np.cumsum(0.3 * rng.standard_normal(n))
+y = level + 5 * np.sin(2 * np.pi * hour / 24) + rng.standard_normal(n)
+pl.DataFrame({"hour": hour, "load": y}).write_parquet("load.parquet")
+
+# A seasonal ARIMA that differences the series by the day and by the hour itself.
+seasonal = rp.spec.sarima("seasonal", targets=["load"], order=(0, 1, 1), seasonal_order=(0, 1, 1, 24))
+out = pl.scan_parquet("load.parquet").rheon.fit_predict([seasonal]).collect()
+resid = out["seasonal"].struct.field("resid_load")
+naive = out["load"] - out["load"].shift(24)                     # predicting each hour by the same hour a day before
+print(f"rows predicted {resid.count()} of {out.height}")
+print(f"mean squared error from row 1,000: sarima {(resid[1000:] ** 2).mean():.2f}, the value a day before {(naive[1000:] ** 2).mean():.2f}")
+```
+
+```text
+rows predicted 3867 of 4000
+mean squared error from row 1,000: sarima 1.39, the value a day before 3.82
+```
+
+The noise alone has a mean squared error of 1. The fit is within 0.4 of
+it, where the value a day before carries a day of the level's wander.
 
 ## Check the result
 

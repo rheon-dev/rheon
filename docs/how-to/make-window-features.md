@@ -328,6 +328,58 @@ BBB: a row every 0.97 s lately, mid 99.09 against its 90% quantile 99.57, last m
 `clock_step` reads in seconds on a temporal clock. A quote row has no
 price, so its `sign` is null and adds nothing to the signed volume.
 
+## Solve an equation of the row for a feature
+
+Some features are the root of an equation of the row's columns, such as
+an option's implied volatility: the volatility at which a pricing formula
+gives the quoted price. `rp.ops.invert` solves it on every row, in Rust,
+with no Python call a row. `rp.ops.unknown()` stands for the quantity
+solved for, and composes with Polars' operators and `rp.ops.norm_cdf` as
+a column does.
+
+1. **Write the equation's left side as a Polars expression of
+   `x = rp.ops.unknown()`.**
+2. **Call `rp.ops.invert(f, equals, lo, hi, increasing=...)`,** with the
+   value to solve for (a column name or a number), a bracket `[lo, hi]`
+   that holds the root, and whether `f` rises or falls with `x` over it.
+3. **Compute it with `.rheon.with_windows`,** alone or beside other
+   operators. A row whose root the bracket does not hold, or whose input
+   is missing, gives null; `detail=True` says why in `withheld_reason`.
+
+This code prices three calls at known volatilities, then solves for the
+volatilities from the prices:
+
+```python
+from math import erf, log, sqrt
+
+def black76_call(f, k, t, vol):                        # an undiscounted call on a forward, by Black's formula
+    d1 = (log(f / k) + 0.5 * vol * vol * t) / (vol * sqrt(t))
+    n = lambda z: 0.5 * (1 + erf(z / sqrt(2)))
+    return f * n(d1) - k * n(d1 - vol * sqrt(t))
+
+# Three quotes, each priced at a volatility the code then forgets.
+vols = [0.15, 0.25, 0.40]
+quotes = pl.DataFrame({"forward": [100.0, 100.0, 100.0], "strike": [90.0, 100.0, 120.0], "years": [0.5, 1.0, 2.0]})
+quotes = quotes.with_columns(price=pl.Series([black76_call(f, k, t, v) for (f, k, t), v in zip(quotes.rows(), vols)]))
+
+# The same formula as a Polars expression of the unknown volatility x.
+x = rp.ops.unknown()
+d1 = ((pl.col("forward") / pl.col("strike")).log() + 0.5 * x * x * pl.col("years")) / (x * pl.col("years").sqrt())
+price = pl.col("forward") * rp.ops.norm_cdf(d1) - pl.col("strike") * rp.ops.norm_cdf(d1 - x * pl.col("years").sqrt())
+
+# Solve price(x) = the quoted price for x in [0.01, 3], on every row.
+implied = quotes.rheon.with_windows(vol=rp.ops.invert(price, "price", 0.01, 3.0, increasing=True))
+print(implied["vol"].round(6).to_list())
+```
+
+```text
+[0.15, 0.25, 0.4]
+```
+
+Each volatility comes back to six places. The root is given within about its
+tolerance, `abs_tol` (`2e-12` by default), of where the formula crosses the
+price.
+
 ## Rows the output holds back or leaves out
 
 `with_windows` returns each row once every window over it has its value

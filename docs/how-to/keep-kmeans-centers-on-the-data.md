@@ -4,7 +4,8 @@
 This how-to is for anyone who fits `kmeans` to a stream whose clusters
 come and go, and wants every center to sit on a cluster that still has
 rows. It sets `init`, which places the centers at the start, and
-`dead_frac`, which moves a center whose cluster has vanished.
+`dead_frac`, which moves a center whose cluster has vanished, and says
+when to fit `gmm`, a Gaussian mixture, in its place.
 
 ## Prerequisites
 
@@ -103,6 +104,51 @@ center's radius as if they sat at the cut. So that radius widens until
 the center learns them and moves toward them. The Notes of `kmeans`'s
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kmeans)
 give the rule, under *Far rows, split and merge*.
+
+## Fit a mixture where the clusters differ in spread
+
+`kmeans` puts a row in the cluster of its nearest center, so where one
+cluster is much wider than another, the wide cluster's rows near the tight
+one's center are put in the tight one. `gmm` fits a Gaussian mixture by
+online EM, each component with its own spread and orientation, and puts a
+row in the component most likely to have drawn it. It also writes each
+component's probability, `p_<j>`, and the row's log-density, `loglik`,
+which is an anomaly score read before the row is learned.
+
+1. **Replace `kmeans(n_clusters=K)` with `gmm(n_components=K)`,** and give
+   `seed` for the same start on every run. It starts from batch EM once
+   its rows identify and separate the components.
+2. **Read `cluster`, the most likely component, and `p_<j>` on each
+   row.**
+
+This code makes a tight cluster and one five times as wide, and labels the
+rows with each model:
+
+```python
+# Two clusters: a tight one at (0, 0) and a wide one at (3, 0), five times its spread.
+rng = np.random.default_rng(14)
+n = 6_000
+truth = rng.integers(0, 2, n)
+spread = np.where(truth == 0, 0.4, 2.0)[:, None]
+points = np.where(truth[:, None] == 0, [0.0, 0.0], [3.0, 0.0]) + spread * rng.standard_normal((n, 2))
+pl.DataFrame({"a": points[:, 0], "b": points[:, 1], "truth": truth}).write_parquet("spreads.parquet")
+
+# k-means, which reads the distance to each center, and a mixture, which reads each cluster's spread too.
+inf = float("inf")
+specs = [
+    rp.spec.kmeans("kmeans", features=["a", "b"], n_clusters=2, half_life=inf),
+    rp.spec.gmm("gmm", features=["a", "b"], n_components=2, half_life=inf, seed=0),
+]
+out = pl.scan_parquet("spreads.parquet").rheon.fit_predict(specs).collect().slice(1_000)
+for name in ("kmeans", "gmm"):
+    agree = (out[name].struct.field("cluster") == out["truth"]).mean()     # the labels are numbered as seeded
+    print(f"{name}: {max(agree, 1 - agree):.1%} of the rows after the first 1,000 in their true cluster")
+```
+
+```text
+kmeans: 82.7% of the rows after the first 1,000 in their true cluster
+gmm: 96.9% of the rows after the first 1,000 in their true cluster
+```
 
 ## Check that it worked
 

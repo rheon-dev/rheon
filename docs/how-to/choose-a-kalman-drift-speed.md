@@ -112,6 +112,50 @@ for every coefficient can be searched with a builder and `param_grid`
 instead, as [Choose a setting that takes no
 list](../CALIBRATION.md#choose-a-setting-that-takes-no-list) shows.
 
+## Read the coefficients again with later rows
+
+A filter's `coef` on a row is estimated from the rows up to it. Where the
+question is what a coefficient was at a row, and not what to predict
+with, the rows after it help too. `smooth_lag=L` runs a fixed-lag smoother
+beside the filter: on the row that completes `L` observations after an
+earlier one, it writes that earlier row's coefficients estimated from
+every row up to this one. The predictions stay the filter's, to the bit.
+
+1. **Give the spec `smooth_lag=L`,** the observations to wait for each
+   estimate.
+2. **Read `smoothed_coef` and `smoothed_for_<t>`, the clock of the row it
+   is for,** on each row.
+3. **At the end of the stream, read the last `L` observations, which no
+   row smoothed, with `bank.smoothed_tail(spec)`.**
+
+This code reads `x0`'s slope on the rows of the first recipe, filtered and
+smoothed 50 observations later, against the slope planted there:
+
+```python
+# The filter that let x0's slope alone drift, with a smoother 50 observations behind it.
+smoothed = rp.spec.kalman("smoothed", coef_half_life=[inf, 30.0, inf], smooth_lag=50,
+                          coef_every=0, **common)                    # coef on every row
+bank = rp.ModelBank([smoothed])
+out = bank.fit_predict(pl.read_parquet("drift.parquet")).select("t", pl.col("smoothed").struct.unnest())
+
+# x0's slope at each row: the filter's, from the rows up to it, and the smoother's, from 50 more.
+filtered = out.select(t="t", filtered=pl.col("coef").list.get(1))
+later = out.select(t="smoothed_for_y", smoothed=pl.col("smoothed_coef").list.get(1)).drop_nulls()
+truth = pl.DataFrame({"t": np.arange(len(b), dtype=float), "truth": b})          # the slope planted on each row
+both = filtered.join(later, on="t").join(truth, on="t")
+for col in ("filtered", "smoothed"):
+    print(f"{col}: mean |slope - truth| {both.select((pl.col(col) - pl.col('truth')).abs().mean()).item():.4f}")
+print(f"the last observations, which no later row smoothed: {bank.smoothed_tail('smoothed').height} rows of smoothed_tail")
+```
+
+```text
+filtered: mean |slope - truth| 0.1049
+smoothed: mean |slope - truth| 0.0797
+the last observations, which no later row smoothed: 50 rows of smoothed_tail
+```
+
+The 50 later rows take a quarter off the slope's error.
+
 ## Forget a feature that is active only now and then
 
 **For a feature that is active only now and then, give its coefficient a

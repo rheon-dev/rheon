@@ -5,7 +5,7 @@ This how-to is for anyone who wants to know what a linear model on a
 stream leaves out: a lag, a spread that follows a feature, or a
 curvature. It runs the specification
 tests on the model's residuals, reads which one fires, and adds the
-feature that fixes it.
+feature that fixes it. It also finds a cycle the residuals still hold.
 
 ## Prerequisites
 
@@ -149,6 +149,59 @@ Choose the fix by the test that fires:
 | `ljung_box` | a lag in the residuals, or a half-life too long for a moving relationship | add the lag as a feature, made with Polars' `shift` in the query before the bank, or shorten the half-life. To read one lag as a correlation, turn on `emit_autocorr=True`: `autocorr_<t>` correlates each residual with the one `resid_autocorr_lag` predicted rows back (1 by default), and reads near 0 with nothing missing |
 | `ramsey_reset` | a curvature | add a square, a product, or a transform of the feature that carries it, made with Polars' `with_columns` in the query before the bank |
 | `breusch_pagan` | a spread that moves with a feature | keep the fit, whose coefficients are still right. On `ewridge` or `rls`, turn on `emit_robust_se=True` and read `se_coef_hc0` in place of `se_coef` ([Check a coefficient's standard error](check-standard-errors.md)). For a more efficient fit, on any model, weight each row by the inverse of its expected variance, in a column the spec names as `weight=` |
+
+## Find a cycle the residuals still hold
+
+A season the model has no feature for, such as a daily rhythm in an hourly
+series, stays in its residuals. `spectral` reads the power of a column at
+the periods you name, from an exponentially weighted Fourier transform on
+the clock; with no decay on an even clock it is scipy's `periodogram` at
+those frequencies. A period whose power stands far above the others is a
+cycle to add, such as with `rp.ops.fourier` terms of that period.
+
+1. **Make the residual a column after the bank,** with
+   `pl.col(spec).struct.field("resid_<t>")`.
+2. **Chain a second `.rheon.fit_predict` with a `spectral` spec on it,**
+   whose `periods` are the cycles to test, in clock units.
+3. **Read `power_p<k>_<t>`, the power at the `k`-th period, on the last
+   row.**
+
+This code fits a ridge that misses a daily cycle, and reads its residuals'
+power at a day, a week and half a day:
+
+```python
+# y = x0 + a daily cycle of amplitude 1 + noise, one row an hour; the ridge reads x0 alone.
+rng = np.random.default_rng(21)
+n = 5_000
+hour = np.arange(n, dtype=float)
+x0 = rng.standard_normal(n)
+y = x0 + np.sin(2 * np.pi * hour / 24) + rng.standard_normal(n)
+pl.DataFrame({"hour": hour, "x0": x0, "y": y}).write_parquet("hourly.parquet")
+
+# 1 and 2. The ridge's residuals, and their power at a day, a week and half a day.
+ridge = rp.spec.ewridge("ridge", targets=["y"], features=["x0"], clock="hour", gap_cap=5.0, half_life=500.0)
+cycles = rp.spec.spectral("cycles", targets=["resid"], periods=[24.0, 168.0, 12.0], clock="hour", gap_cap=5.0, half_life=1_000.0)
+out = (
+    pl.scan_parquet("hourly.parquet")
+    .rheon.fit_predict([ridge])
+    .with_columns(resid=pl.col("ridge").struct.field("resid_y"))
+    .rheon.fit_predict([cycles])
+    .collect()
+)
+# 3. The power at each period on the last row.
+last = out["cycles"].struct.unnest().row(-1, named=True)
+for k, period in enumerate([24, 168, 12]):
+    print(f"period {period:>3} hours: power {last[f'power_p{k}_resid']:.1f}")
+```
+
+```text
+period  24 hours: power 1356.2
+period 168 hours: power 1.2
+period  12 hours: power 0.4
+```
+
+The power at 24 hours is a thousand times the others': the daily cycle is
+what the ridge misses.
 
 ## Check that it worked
 

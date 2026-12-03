@@ -6,7 +6,8 @@ stream, such as `drift_threshold`, and wants it to hold its false-alarm
 rate. It measures the residuals' tails over a stretch known to be stable,
 sets `drift_threshold` from them, and counts each detector's flags. It
 also measures the tails of a series itself, with a distribution fitted to
-it or a sketch of its quantiles.
+it or a sketch of its quantiles, and forecasts a return's variance, its
+jumps and its correlation with another.
 
 ## Prerequisites
 
@@ -190,6 +191,106 @@ read the 1% quantile within 0.15 of the true −4.54. The fit's shortfall,
 rows past the quantile alone. Where the shape is unknown, the sketch makes
 no assumption, and the fit says how well its shape holds through `pit_<t>`
 and `log_score_<t>`.
+
+## Forecast a return's variance, its jumps and its correlation
+
+Heavy tails in returns are often a variance that moves: calm rows and
+wild ones in turn. Three models read that, each from the rows before the
+row:
+
+| the question | the model | what it writes |
+|---|---|---|
+| how large will the next return be? | `garch` | `var_<t>`, the next row's variance; `forecast_rows=[h]` adds `var_h<h>_<t>`, the variance `h` rows on, and `var_sum_h<h>_<t>`, the sum over them |
+| how much did it move, and did it jump? | `realized` | `rv_<t>`, the realized variance over a window, `bv_<t>`, the bipower variation, which leaves jumps out, and `lm_jump_<t>`, Lee and Mykland's test of the row's own return |
+| how do two returns move together, row by row? | `dcc` | `corr_<a>_<b>`, each pair's correlation, each series standardized by its own GARCH |
+
+1. **Name the returns in `targets`.** `garch` and `dcc` buffer a start
+   and fit it by likelihood once its rows identify the process, so their
+   first rows are null.
+2. **Give `realized` a window,** `window_rows` or `window_size`, and
+   `half_life=float("inf")`.
+3. **Give `dcc` its `alpha` and `beta` to hold them,** or leave them out to
+   learn them. Learned, they are withheld (`not_identified`) until the
+   rows tell a moving correlation from a constant one.
+
+This code makes two GARCH(1,1) series whose shocks correlate at 0.5, with
+a jump planted in the first:
+
+```python
+# Two return series, each a GARCH(1,1) at (0.05, 0.08, 0.9), whose shocks correlate at 0.5,
+# and a jump of 20 in the first at row 15,000.
+rng = np.random.default_rng(3)
+n = 20_000
+z = rng.standard_normal((n, 2)) @ np.linalg.cholesky([[1.0, 0.5], [0.5, 1.0]]).T
+s, r, var = np.full(2, 2.5), np.zeros((n, 2)), np.zeros(n)
+for i in range(n):
+    var[i] = s[0]                                       # the first series' true variance at row i
+    r[i] = np.sqrt(s) * z[i]
+    s = 0.05 + 0.08 * r[i] ** 2 + 0.9 * s
+r[15_000, 0] += 20.0
+pl.DataFrame({"r1": r[:, 0], "r2": r[:, 1], "true_var": var}).write_parquet("pair.parquet")
+
+# Each row's variance forecast, the realized variance over the last 100 returns, and the correlation.
+specs = [
+    rp.spec.garch("garch", targets=["r1"], forecast_rows=[5]),                    # next row, and the 5 rows after
+    rp.spec.realized("realized", targets=["r1"], window_rows=100, half_life=float("inf")),
+    rp.spec.dcc("dcc", targets=["r1", "r2"], alpha=0.02, beta=0.95, half_life=float("inf")),   # given, not learned
+]
+out = pl.scan_parquet("pair.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
+g = out.select("row", "true_var", pl.col("garch").struct.unnest()).filter(pl.col("row").is_between(5_000, 14_000))
+print(f"garch: mean |var - true variance| / true variance {((g['var_r1'] - g['true_var']).abs() / g['true_var']).mean():.3f}")
+jumps = out.filter(pl.col("realized").struct.field("lm_jump_r1"))["row"]
+print(f"realized: {jumps.len()} rows flagged as a jump, row 15,000 among them: {15_000 in jumps}")
+corr = out["dcc"].struct.field("corr_r1_r2")
+print(f"dcc: correlation over the last 5,000 rows {corr[-5_000:].mean():.2f}; null on {corr.null_count()} rows")
+```
+
+```text
+garch: mean |var - true variance| / true variance 0.012
+realized: 6 rows flagged as a jump, row 15,000 among them: True
+dcc: correlation over the last 5,000 rows 0.49; null on 2112 rows
+```
+
+`garch`'s forecast is within 1.2% of the variance the series was drawn
+with. `realized` flags the planted jump, and five of the other 19,999
+rows by chance (`lm_alpha` sets how often). The correlation is null on the
+rows of the margins' starts and its own.
+
+## Track a column's skew and kurtosis
+
+`ewm_moments` keeps the moments of a column as the stream runs, each term
+a name of your choosing and a table from a column to its power. Under
+`kind="standardized"`, `{"wait": 3}` is the skew and `{"wait": 4}` the
+kurtosis (3 for a normal, not the excess). A leg written `"x@k"` is the
+column `k` rows back, so `{"x": 1, "x@1": 1}` is the first autocorrelation.
+
+1. **Name each term in `terms`, and give `kind="standardized"`** for a
+   skew, a kurtosis or a correlation; `"central"`, the default, gives the
+   moment itself.
+2. **Give `half_life`, or `window_rows` for a window,** and read each term
+   by its name on each row, from the rows before it.
+
+This code reads the skew and the kurtosis of a skewed series:
+
+```python
+# 50,000 waiting times from a gamma distribution of shape 2: skew 1.41, kurtosis 6.
+rng = np.random.default_rng(15)
+pl.DataFrame({"wait": rng.gamma(2.0, 1.0, 50_000)}).write_parquet("waits.parquet")
+
+# The skew and the kurtosis of the column, every row counting the same.
+shape = rp.spec.ewm_moments(
+    "shape", terms={"skew": {"wait": 3}, "kurtosis": {"wait": 4}},   # each term: a column to a power
+    kind="standardized", half_life=float("inf"),
+)
+last = pl.scan_parquet("waits.parquet").rheon.fit_predict([shape]).collect()["shape"].struct.unnest().row(-1, named=True)
+print(f"skew {last['skew']:.2f}, kurtosis {last['kurtosis']:.2f}")
+```
+
+```text
+skew 1.39, kurtosis 5.81
+```
+
+Both are within 0.2 of the gamma distribution's own.
 
 ## Check that it worked
 
