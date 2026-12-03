@@ -338,20 +338,20 @@ pub struct MarginalLags {
     ring_y: VecDeque<Vec<Option<f64>>>,
     /// The lags the cross moments are kept at, a subsequence of `lags`;
     /// `None` is every lag, which is what a state written before E70 holds
-    /// (docs/PLAN.md task 123). Last, and not skipped, so both encodings
-    /// read a state without it (`tests/state_encoding.rs`).
+    /// (docs/PLAN.md task 123). `default`, so a state saved without it
+    /// reads as `None` (`tests/state_encoding.rs`).
     #[serde(default)]
     cross_lags: Option<Vec<usize>>,
     /// The feature's autocovariance kept once per feature, over every
     /// learned row, where it is kept per target otherwise
     /// ([`crate::FeatureMomentLayout::Shared`], docs/PLAN.md task 125): `cxx`
-    /// is `p` a lag, not `p·T`. Last, and not skipped, as `cross_lags` is.
+    /// is `p` a lag, not `p·T`. `default`, as `cross_lags` is.
     #[serde(default)]
     shared: bool,
     /// Under a `window`, the origin the moments are taken about
     /// ([`LagOrigin`]); `None` for the running means as they stood, which a
     /// spec without a window takes, and a windowed state saved before the
-    /// origin existed keeps. Last, and not skipped, as `shared` is.
+    /// origin existed keeps. `default`, as `shared` is.
     #[serde(default)]
     origin: Option<LagOrigin>,
 }
@@ -384,14 +384,15 @@ pub struct LagMoments {
     cxy: Vec<Vec<f64>>,
     cyx: Vec<Vec<f64>>,
     /// The lagged sides' sums about the origin ([`LagOrigin`]), empty where
-    /// the moments are about the running means. Last, and not skipped.
+    /// the moments are about the running means. `default`, so a state saved
+    /// without them reads them empty.
     #[serde(default)]
     bx: Vec<Vec<f64>>,
     #[serde(default)]
     by: Vec<Vec<f64>>,
     /// The sides over the matched rows ([`LagOrigin`]'s `matched`), empty
     /// where the moments are about the running means or the state was
-    /// saved before them. Last, and not skipped.
+    /// saved before them. `default`, as `bx` is.
     #[serde(default)]
     matched: Vec<f64>,
 }

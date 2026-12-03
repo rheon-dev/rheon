@@ -189,8 +189,7 @@ pub struct HoltCfg {
     /// The forecasts' horizons, each a span of the clock `Δ ≥ 0` past the
     /// row read, in its units: the forecast `l + b·(s + Δ)` and its integral
     /// over the span (see the module docs). Empty reports none; skipped
-    /// then, so a configuration of before it is written as it was, and,
-    /// being the last field, a state written as an array keeps its places.
+    /// then, so a configuration of before it is written as it was.
     #[serde(
         default,
         rename = "forecast_spans",
@@ -400,9 +399,8 @@ pub struct Holt {
     /// known or fitted start is a state whose weight is saturated at the
     /// stream's cadence, `1/(1 − λ)` at its first learned step (NaN before
     /// it), `[level, trend]` a target. Empty under the warm start, whose
-    /// gains read `w_level` and `w_trend`, and then not written: the one
-    /// field skipped when empty, last, so a warm state's bytes are the ones
-    /// it had before the field.
+    /// gains read `w_level` and `w_trend`, and then not written, so a warm
+    /// state's bytes are the ones it had before the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     gain_w: Vec<[f64; 2]>,
     /// The raw clock of the row the next step or prediction is for, handed

@@ -373,8 +373,9 @@ impl DistFitCfg {
 /// Its fields are written in this order, `t`, `skewt`, `ged`, `jsu` and `nig` only
 /// where a family needs them (the `Serialize` below): each family's own,
 /// with an empty one for each optional field before it (`t` empty then
-/// `skewt` under the skewed t), so a file written field by field in place of
-/// by name (msgpack's compact form) still reads each into its own field.
+/// `skewt` under the skewed t). The empty ones kept the retired positional
+/// encoding readable; a state is read by name now (review 584, CC3), and
+/// they stay because they set the bytes saved states hold.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct DistFit {
     cfg: DistFitCfg,
@@ -410,8 +411,8 @@ impl Serialize for DistFit {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
         // Each optional field is written where it or a later one is not
-        // empty, so a positional (compact) file keeps every field in its own
-        // place: an empty one stands in for each before it.
+        // empty, an empty one standing in for each before it: the layout
+        // saved states hold (the type's docs say why it is kept).
         let with_nig = !self.nig.is_empty();
         let with_jsu = with_nig || !self.jsu.is_empty();
         let with_ged = with_jsu || !self.ged.is_empty();

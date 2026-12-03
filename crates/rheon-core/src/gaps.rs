@@ -860,11 +860,8 @@ pub(crate) struct Acc {
     /// holds, waiting for the block's merge ([`Held`]; docs/PLAN.md task
     /// 257). Schema 62. Written only while a block holds a target's rows. A
     /// state file is written with `rmp_serde::to_vec_named`, a map read back
-    /// by name, so where a skipped field sits does not move the file. Kept
-    /// last for the compact encoding, `rmp_serde::to_vec`, which some
-    /// round-trip tests use (`tests/state_encoding.rs`): it writes a struct
-    /// as an array, positionally, and there a field that skips anywhere but
-    /// the end slides the fields after it.
+    /// by name, so where a skipped field sits does not move the file
+    /// (`tests/state_encoding.rs`).
     #[serde(default, skip_serializing_if = "Held::is_empty")]
     pub(crate) held: Held,
 }
@@ -1917,8 +1914,7 @@ pub(crate) struct AccSnap {
     /// task 136), so the Gram export under a window reports the window's
     /// target means, variances and Kish counts. `None` in a snapshot written
     /// before them: a state file is a map read by name, which reads the
-    /// absent key as `None`; and last, so the compact, positional encoding
-    /// some round-trip tests use reads one too.
+    /// absent key as `None`.
     #[serde(default)]
     pub(crate) tm: Option<TargetMoments>,
 }

@@ -177,7 +177,8 @@ pub enum CoefVariance {
 }
 
 /// Versioned, serializable model state. The bank wraps this with its own header
-/// (spec, package version) before writing msgpack (docs/PLAN.md §5).
+/// (its magic, kind, schema and format versions, and the specs) before
+/// writing msgpack (docs/PLAN.md §5).
 ///
 /// **A state is serialized by name**: named msgpack
 /// (`rmp_serde::to_vec_named`), as every file the library writes is, or JSON.

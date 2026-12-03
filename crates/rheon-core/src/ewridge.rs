@@ -203,11 +203,9 @@ pub struct EwRidgeCfg {
     /// exponential. A half-life grid is one model instance per entry, so each
     /// carries its own ring.
     ///
-    /// **Last, with `window_every` and `max_rows_between_snapshots`, and
-    /// they must stay last.** The compact msgpack encoding writes a struct as
-    /// an *array*, so a `skip_serializing_if` field anywhere but the end
-    /// shifts every field after it when absent: only the row cap skips, and
-    /// `window` and `window_every` are written as nil.
+    /// Written even when absent (as nil), as `window_every` is; the row cap
+    /// skips when absent ([`EwRidgeCfg`]'s `Serialize`), the layout every
+    /// saved state holds.
     #[serde(default)]
     pub window: Option<f64>,
     /// Clock units between the snapshots the window is computed from, as
@@ -232,8 +230,10 @@ pub struct EwRidgeCfg {
     /// **Serialization rule:** Custom `Serialize` uses a monotonic trailing
     /// field chain (`max_rows_between_snapshots` -> `constraints` -> `evidence`
     /// -> `constraint`), skipping trailing `None` fields so pre-existing states
-    /// keep bit-identical bytes while positional compact msgpack never shifts a
-    /// later field into an earlier slot.
+    /// keep bit-identical bytes. The chain once kept the positional encoding
+    /// from shifting a later field into an earlier slot; a state is read by
+    /// name now (review 584, CC3), and the chain stays because it sets the
+    /// bytes saved states hold.
     #[serde(default)]
     pub constraints: Option<LinearConstraints>,
     /// Empirical-Bayes (MacKay) evidence maximization at solve time, with
@@ -752,11 +752,8 @@ pub struct EwRidge {
     /// are read back by name, and `skip_serializing_if` decides only whether
     /// this key is written, so where a field sits does not move the file's
     /// layout (review round 10, S4-1; the v63 fixtures open with field-name
-    /// keys). Kept last all the same: the compact encoding, `rmp_serde::to_vec`,
-    /// writes a struct as an array, positionally, and some round-trip tests
-    /// here (`state_roundtrip_continues_identically`) use it, where a field
-    /// that skips anywhere but the end shifts the fields after it -- "invalid
-    /// type: boolean, expected f64" is what that looks like.
+    /// keys). The positional form, `rmp_serde::to_vec`, is not supported
+    /// (`crate::State`).
     #[serde(default)]
     win: Option<Windowed>,
     /// Posterior precision and covariance kept from the last evidence solve

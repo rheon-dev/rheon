@@ -397,9 +397,8 @@ pub struct GarchCfg {
     pub horizons: Vec<usize>,
     /// The multiply-adds a target's forecasts may take a row: the largest
     /// horizon times one step's work ([`horizons::step_cost`]). `None` is
-    /// [`HORIZON_WORK`]. Neither field is skipped when empty, so a state
-    /// written as an array (`rmp_serde::to_vec`) keeps its positions. A
-    /// state of before it was renamed holds `max_horizon_work`.
+    /// [`HORIZON_WORK`]. Neither field is skipped when empty. A state of
+    /// before it was renamed holds `max_horizon_work`.
     #[serde(default, alias = "max_horizon_work")]
     pub max_forecast_work: Option<u64>,
     /// `weight_sum` before a row reports, each target's own.

@@ -166,9 +166,9 @@ pub struct LassoCfg {
     ///
     /// **The encoding.** Custom `Serialize` below skips `positive` (and
     /// `max_rows_between_snapshots` when `None`) whenever `positive` is false,
-    /// keeping existing compact and named msgpack bytes identical; when
-    /// `positive` is true, `max_rows_between_snapshots` is written explicitly
-    /// so positional compact msgpack indices never shift.
+    /// keeping existing bytes identical; when `positive` is true,
+    /// `max_rows_between_snapshots` is written explicitly, the layout every
+    /// state saved since holds.
     #[serde(default)]
     pub window: Option<f64>,
     /// Clock units between the window's snapshots, `0` every row; with
@@ -451,8 +451,8 @@ pub struct Lasso {
     /// cadence alone, to the bit.
     #[serde(default)]
     first_period_by_share: bool,
-    /// The hard-cutoff window, when the spec asks for one. Last, for the
-    /// reason `LassoCfg::window` gives.
+    /// The hard-cutoff window, when the spec asks for one; skipped when
+    /// absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     win: Option<Windowed>,
     #[serde(skip)]

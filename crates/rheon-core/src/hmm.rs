@@ -195,14 +195,13 @@ pub struct HmmCfg {
     /// (docs/PLAN.md task 538): the learned rows from the first through
     /// the first at least this many clock units after it, once they are at
     /// least `k` ([`crate::clock_span::start_due`]), held to
-    /// [`crate::KMeans::WARM_BUDGET_MIB`] as they come. Last, and written
-    /// only when set, so a state without it keeps its bytes.
+    /// [`crate::KMeans::WARM_BUDGET_MIB`] as they come. Written only when
+    /// set, so a state without it keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warm_clock: Option<f64>,
     /// Optional extensions (`smooth_lag`, `max_state_bytes`, `params`,
-    /// `means_weight`, `covariance_prior`, `covariance_weight`), kept in one trailing
-    /// field so pre-existing states keep their exact bytes and compact
-    /// msgpack stays positional-safe.
+    /// `means_weight`, `covariance_prior`, `covariance_weight`), kept in one
+    /// field so pre-existing states keep their exact bytes.
     #[serde(default)]
     pub extras: Option<Box<HmmCfgExtras>>,
 }
@@ -705,8 +704,8 @@ pub struct Hmm {
     /// One accumulator per state under `diag`, its variances alone; empty
     /// under the other shapes. Empty in a state saved before schema 66,
     /// whose `diag` states were whole in `states`: it loads as their
-    /// diagonals (`restore`). Written always, after the fields it follows:
-    /// the compact encoding is positional, and only a last field may skip.
+    /// diagonals (`restore`). Written always, as every state saved since
+    /// holds it.
     #[serde(default)]
     pub(super) diag_states: Vec<EwCovDiag>,
     /// The `full` shape's per-state factors between rows; see [`Factors`].
@@ -716,12 +715,10 @@ pub struct Hmm {
     /// states are seeded: each state as its weight, means and the Cholesky
     /// factor of its matrix, moved by each learned row ([`EwFactor`]), and
     /// [`Self::states`] empty. Empty in every other shape and width, and
-    /// before the seeding. Written always since schema 70, after the
-    /// fields it follows: the compact encoding is positional, and only a
-    /// last field may skip. A state of schema 69 wrote it only where it was
-    /// not empty, its last field then, and loads with it empty where it is
-    /// absent. A `full` state of schema 68 or earlier at that width holds
-    /// co-moments, and loads as their factor (`restore`).
+    /// before the seeding. Written always since schema 70. A state of
+    /// schema 69 wrote it only where it was not empty, and loads with it
+    /// empty where it is absent. A `full` state of schema 68 or earlier at
+    /// that width holds co-moments, and loads as their factor (`restore`).
     #[serde(default)]
     pub(super) factor_states: Vec<EwFactor>,
     /// Stabilized forgetting of the states' covariances ([`Stabilized`]):

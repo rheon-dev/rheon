@@ -366,12 +366,9 @@ pub struct EwCov {
     /// an effective size that is wrong by the length of the history. Such a
     /// state keeps reporting `None`, which is the honest answer.
     ///
-    /// Written even when `None` (as nil). A state file is a map read by name
-    /// (`rmp_serde::to_vec_named`), where a skipped field moves nothing; the
-    /// compact encoding some round-trip tests use is positional, and there a
-    /// field that skips anywhere but last slides the fields after it
-    /// (`crates/rheon-core/tests/state_encoding.rs`). `pending` is the one
-    /// that skips, and it is last.
+    /// Written even when `None` (as nil), as every state saved since holds
+    /// it. A state is read by name (`crates/rheon-core/tests/state_encoding.rs`),
+    /// where a skipped field moves nothing.
     ///
     /// Kept beside a power of two of its own ([`crate::sqsum::KishSum`]):
     /// at weights of `1e-200` every square was 0, and Kish's size absent
@@ -460,15 +457,9 @@ pub struct EwCov {
     /// schedule, and a model emitting per-row statistics would flush every
     /// row for nothing (docs/PLAN.md task 71).
     ///
-    /// **Last, and it must stay last for the compact encoding.** A state
-    /// file is written with `rmp_serde::to_vec_named`, a map read back by
-    /// name, so where a field sits does not move the file. The compact
-    /// encoding some round-trip tests use, `rmp_serde::to_vec`, writes a
-    /// struct as a bare array, so a `skip_serializing_if` field anywhere else
-    /// slides everything after it there: put here first, this decoded
-    /// `precision_scale`'s float into `Pending`'s slot and broke six
-    /// round-trip tests (`crates/rheon-core/tests/state_encoding.rs` states
-    /// the rule).
+    /// Skipped while off. A state is written with
+    /// `rmp_serde::to_vec_named`, a map read back by name, so where a field
+    /// sits does not move the file (`crates/rheon-core/tests/state_encoding.rs`).
     #[serde(default, skip_serializing_if = "Pending::is_off")]
     pending: Pending,
 }
@@ -2230,10 +2221,8 @@ pub struct EwCovCfg {
     /// exponential -- this is not a flat window. Absent for the ordinary
     /// accumulator, which is what every state written before task 63 has.
     ///
-    /// **Last, with `window_every` and `max_rows_between_snapshots`**: a
-    /// state file is a map read by name, but the compact encoding some
-    /// round-trip tests use is positional, so only the row cap, the last,
-    /// skips when absent, and these two are written as nil.
+    /// Written even when absent (as nil), as `window_every` is; the row cap
+    /// skips when absent ([`EwCovCfg`]'s `Serialize`).
     #[serde(default)]
     pub window: Option<f64>,
     /// Clock units between the snapshots the window is computed from, as
@@ -2261,7 +2250,7 @@ pub struct EwCovCfg {
     /// `var`, `std`, `cov`, `corr`, `partial_corr`, `mahal` and the
     /// components read the shrunk matrix, and `"shrinkage"` in `stats`
     /// emits `s` ([`crate::Shrinkage`]). Absent for none, every output and
-    /// every state byte as without it. Last, and skipped when absent.
+    /// every state byte as without it. Skipped when absent.
     ///
     /// The state adds Kish's size, 8 bytes, and under Ledoit and Wolf's
     /// intensity the rows' fourth moments, `8 (p + 1)` bytes; a given target
@@ -2276,10 +2265,10 @@ pub struct EwCovCfg {
 impl Serialize for EwCovCfg {
     /// The derived layout, field for field, except at the tail: the row cap
     /// and the shrinkage each skip when absent, and the row cap is written
-    /// as nil when the shrinkage follows it. A state file is a map read by
-    /// name, where a skip moves nothing; the compact encoding some
-    /// round-trip tests use is positional, where only a trailing field may
-    /// skip (`crates/rheon-core/tests/state_encoding.rs`). Without
+    /// as nil when the shrinkage follows it. That nil kept the retired
+    /// positional encoding's slots; a state is read by name now, where a
+    /// skip moves nothing (`crates/rheon-core/tests/state_encoding.rs`), and
+    /// the nil stays because it sets the bytes saved states hold. Without
     /// shrinkage the bytes are the ones the derive wrote before it.
     fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
@@ -2675,12 +2664,9 @@ pub struct EwCovModel {
     /// of the last refresh, the decayed clock held exactly (task 180).
     since_pca: Since,
     /// Lagged cross-moments, when the spec asks for lags (E56). Written as
-    /// `nil` when absent. A state file is a map read by name; the compact
-    /// encoding some round-trip tests use is positional, so there at most one
-    /// field may be skipped and it must be the last, which is `win`. With
-    /// both skipped, a windowed model without lags decoded its window into
-    /// this slot in that encoding (review 2026-09-18, B6; the byte change
-    /// rides on `SCHEMA_VERSION` 11).
+    /// `nil` when absent, as every state saved since schema 11 holds it: the
+    /// nil kept the retired positional encoding's slots (review 2026-09-18,
+    /// B6), and a state is read by name now.
     #[serde(default)]
     lag: Option<crate::EwLagCov>,
     /// The hard-cutoff window, when the spec asks for one (docs/PLAN.md §13).
@@ -2693,7 +2679,7 @@ pub struct EwCovModel {
     /// What the shrinkage reads beside the moments ([`crate::ShrinkState`]),
     /// when the spec asks for shrinkage (docs/PLAN.md task 511). Absent
     /// otherwise and skipped, so a model without it writes the bytes it
-    /// did before shrinkage existed. Last.
+    /// did before shrinkage existed.
     #[serde(default)]
     shrink: Option<crate::ShrinkState>,
     /// The features' standard deviations a row's correlations divide by,
@@ -2730,10 +2716,9 @@ struct ShrunkWork {
 
 impl Serialize for EwCovModel {
     /// The derived layout, except at the tail: `win` and `shrink` each skip
-    /// when absent, and `win` is written as nil when `shrink` follows it,
-    /// so the compact encoding's positions hold ([`EwCovCfg`]'s
-    /// `Serialize` says why). Without shrinkage the bytes are the ones the
-    /// derive wrote before it.
+    /// when absent, and `win` is written as nil when `shrink` follows it
+    /// ([`EwCovCfg`]'s `Serialize` says why it is kept). Without shrinkage
+    /// the bytes are the ones the derive wrote before it.
     fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
         #[serde(rename = "EwCovModel")]
@@ -2846,8 +2831,7 @@ struct Windowed {
     /// weight is the precision prior over a window cut there
     /// ([`crate::window::FirstRows`]). `None` in a state saved before it,
     /// which reads a window's prior as one unit row at its start, as it was
-    /// saved under. Last, and not skipped, so both encodings read a state
-    /// without it.
+    /// saved under (rule 5's forty-third exception).
     #[serde(default)]
     firsts: Option<crate::window::FirstRows>,
 }

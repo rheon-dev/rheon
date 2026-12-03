@@ -241,8 +241,7 @@ pub(crate) struct RefitBuf {
     over_budget: bool,
     /// Each learned row's one-pass `|e|`, in the rows' order, under the
     /// MAD; `None` under the RMS, and in a buffer saved before schema 65.
-    /// Last, and `default`, so a buffer written before it reads in both
-    /// encodings.
+    /// `default`, so a buffer written before it reads as `None`.
     #[serde(default)]
     resid: Option<Vec<f64>>,
     /// Under a refit over a span of the clock whose refit ran and found no
@@ -252,7 +251,7 @@ pub(crate) struct RefitBuf {
     #[serde(default)]
     next_try: u32,
     /// Under a refit over a span of the clock, the stamp of the target's
-    /// first learned row (task 538). Last, and written only when set.
+    /// first learned row (task 538). Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     first: Option<crate::Stamp>,
     /// The `|e|` held, in a tree by size at the weights the scale's decays

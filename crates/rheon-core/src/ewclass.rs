@@ -152,11 +152,8 @@ pub struct EwClassCfg {
     /// one `O(k^3)` factorization per class per row. `"diagonal"` and
     /// `"shared"` do not factorize per class and are unaffected.
     ///
-    /// **Last, with `window_every` and `max_rows_between_snapshots`, and
-    /// they must stay last for the compact encoding**: a state file is a map
-    /// read by name (`rmp_serde::to_vec_named`), but the compact encoding
-    /// some round-trip tests use writes a struct as an array, so only the
-    /// last, the row cap, skips when absent.
+    /// Written even when absent (as nil), as `window_every` is; the row cap
+    /// skips when absent ([`EwClassCfg`]'s `Serialize`).
     #[serde(default)]
     pub window: Option<f64>,
     /// Clock units between the window's snapshots, `0` every row; with
@@ -177,8 +174,8 @@ pub struct EwClassCfg {
     /// Ledoit and Wolf's or OAS ([`crate::Shrinkage`]); `tied` pools the
     /// shrunk class matrices by the priors. The ridge `precision_prior`
     /// is added after, as without shrinkage. Refused under `diag`. Absent
-    /// for none, every output and state byte as without it. Last, and
-    /// skipped when absent.
+    /// for none, every output and state byte as without it. Skipped when
+    /// absent.
     #[serde(default)]
     pub shrinkage: Option<crate::Shrinkage>,
 }
@@ -186,9 +183,9 @@ pub struct EwClassCfg {
 impl Serialize for EwClassCfg {
     /// The derived layout, except at the tail: the row cap and the
     /// shrinkage each skip when absent, and the row cap is written as nil
-    /// when the shrinkage follows it, so the compact encoding's positions
-    /// hold (`crate::EwCovCfg`'s `Serialize` says why). Without shrinkage
-    /// the bytes are the ones the derive wrote before it.
+    /// when the shrinkage follows it (`crate::EwCovCfg`'s `Serialize` says
+    /// why it is kept). Without shrinkage the bytes are the ones the derive
+    /// wrote before it.
     fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
         #[serde(rename = "EwClassCfg")]
@@ -612,7 +609,7 @@ pub struct EwClass {
     opts: Option<EwClassOpts>,
     /// What each class's shrinkage reads beside its moments, in label order
     /// ([`crate::ShrinkState`]), when the spec asks for shrinkage
-    /// (docs/PLAN.md task 511). Absent otherwise and skipped. Last.
+    /// (docs/PLAN.md task 511). Absent otherwise and skipped.
     #[serde(default)]
     shrink: Option<Vec<crate::ShrinkState>>,
     /// The `full` shape's per-class factors between rows; see [`Factors`].
@@ -626,10 +623,9 @@ pub struct EwClass {
 impl Serialize for EwClass {
     /// The derived layout, except at the tail: `win`, `opts` and `shrink`
     /// each skip when absent and a later one is absent too, and an earlier
-    /// one is written as nil (or its absence) when a later one follows it,
-    /// so the compact encoding's positions hold ([`EwClassCfg`]'s
-    /// `Serialize` says why). Without options or shrinkage the bytes are
-    /// the ones the derive wrote before them.
+    /// one is written as nil (or its absence) when a later one follows it
+    /// ([`EwClassCfg`]'s `Serialize` says why it is kept). Without options or
+    /// shrinkage the bytes are the ones the derive wrote before them.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let tail = if self.shrink.is_some() {
             3
@@ -666,8 +662,7 @@ struct Windowed {
     /// the class's precision prior over a window cut there
     /// ([`crate::window::FirstRows`]). `None` in a state saved before it,
     /// which reads a window's prior as one unit row at its start, as it was
-    /// saved under. Last, and not skipped, so both encodings read a state
-    /// without it.
+    /// saved under (rule 5's forty-third exception).
     #[serde(default)]
     firsts: Option<Vec<crate::window::FirstRows>>,
 }

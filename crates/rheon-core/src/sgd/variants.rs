@@ -111,8 +111,8 @@ impl EnetState {
 /// `schedule == Optimal` is enabled. `None` when none of those options is set,
 /// adding zero bytes to existing serialized states.
 ///
-/// Fields inside `SgdExtras` never skip serialization so positional compact
-/// msgpack (`rmp_serde::to_vec`) always round-trips any combination cleanly.
+/// Fields inside `SgdExtras` never skip serialization, the layout every
+/// state saved since holds.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SgdExtras {
     #[serde(default)]

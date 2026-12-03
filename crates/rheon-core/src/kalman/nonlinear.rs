@@ -684,8 +684,8 @@ impl Serialize for VecF64OrTag<'_> {
 /// (`noise_units`, `forecast_spans`, `obs`, `coef_prior`, `emit_loglik`,
 /// `emit_mahal`, `calibrated_noise`) when at their defaults so every existing `kalman` state file
 /// keeps its exact bytes, while always writing every earlier optional field
-/// whenever a later one is written so compact positional msgpack
-/// (`rmp_serde::to_vec`) round-trips cleanly.
+/// whenever a later one is written: the layout saved states hold
+/// ([`Kalman`]'s `Serialize` says why the rule is kept).
 impl Serialize for KalmanCfg {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;

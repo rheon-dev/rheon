@@ -87,8 +87,7 @@ pub(super) struct Series {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub xbar: Vec<f64>,
     /// GARCH-X: the start's rows' inputs, `q` a row in the buffer's order,
-    /// until it is fitted. Last, so a state written as an array keeps its
-    /// places when it is empty and not written.
+    /// until it is fitted. Empty without inputs, and then not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub xbuf: Vec<f64>,
 }
