@@ -390,6 +390,18 @@ impl Store {
             .map(|((&r, &w), &k)| (r, w, Some(k) == self.floor))
     }
 
+    /// The buckets as `(representative, weight)`, ascending by key, empty
+    /// ones skipped: [`Self::reps_and_weights`] for a store with no floor,
+    /// whose buckets none of them are collapsed, read without their keys.
+    fn reps_and_weights_whole(&self) -> impl DoubleEndedIterator<Item = (f64, f64)> + '_ {
+        debug_assert!(self.floor.is_none());
+        self.reps
+            .iter()
+            .zip(&self.w)
+            .filter(|(_, w)| **w > 0.0)
+            .map(|(&r, &w)| (r, w))
+    }
+
     /// Every bucket's weight times `f` in `(0, 1)`, one rounding each; a
     /// bucket whose weight underflows to 0 is removed (a store without a
     /// window, which holds no row counts).
@@ -680,6 +692,29 @@ impl DdSketch {
         self.pos.reps_and_weights().rev().chain(zero).chain(neg)
     }
 
+    /// [`Self::ascending`] for a sketch that never collapsed, without the
+    /// mark no bucket carries.
+    fn ascending_whole(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        let neg = self
+            .neg
+            .reps_and_weights_whole()
+            .rev()
+            .map(|(r, w)| (-r, w));
+        let zero = (self.zero_w > 0.0).then_some((0.0, self.zero_w));
+        neg.chain(zero).chain(self.pos.reps_and_weights_whole())
+    }
+
+    /// [`Self::descending`] for a sketch that never collapsed.
+    fn descending_whole(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        let zero = (self.zero_w > 0.0).then_some((0.0, self.zero_w));
+        let neg = self.neg.reps_and_weights_whole().map(|(r, w)| (-r, w));
+        self.pos
+            .reps_and_weights_whole()
+            .rev()
+            .chain(zero)
+            .chain(neg)
+    }
+
     /// Decay the sketch by `f` in `(0, 1)`: every bucket's weight and the
     /// zero count times `f`, each rounded once (the decayed form; a windowed
     /// sketch takes no decay).
@@ -720,6 +755,24 @@ impl DdSketch {
             return vec![None; levels.len()];
         }
         let total = self.weight();
+        // A sketch that never collapsed has no bucket to mark, so its walks
+        // read no key and carry no mark: every read is the one below with
+        // each mark false, to the bit, at a fifth of the instructions less
+        // a row (`ddsketch`'s instruction-count case).
+        if !self.collapsed() {
+            return levels
+                .iter()
+                .map(|&p| {
+                    let (q, es_lower) = Self::walk_whole(self.ascending_whole(), p * total);
+                    let es = if p < 0.5 {
+                        es_lower
+                    } else {
+                        Self::walk_whole(self.descending_whole(), (1.0 - p) * total).1
+                    };
+                    Some((q, es))
+                })
+                .collect();
+        }
         let stated = |(v, collapsed): (f64, bool)| if collapsed { f64::NAN } else { v };
         levels
             .iter()
@@ -741,6 +794,20 @@ impl DdSketch {
     /// and the mean of the first `m` of weight, the end bucket's in part;
     /// whether the end bucket is a collapsed one, and whether any it took
     /// weight from is.
+    /// [`Self::walk`] over buckets none of which is collapsed.
+    fn walk_whole(buckets: impl Iterator<Item = (f64, f64)>, m: f64) -> (f64, f64) {
+        let (mut before, mut sum, mut last) = (0.0, 0.0, 0.0);
+        for (r, c) in buckets {
+            last = r;
+            if before + c >= m {
+                return (r, (sum + (m - before) * r) / m);
+            }
+            before += c;
+            sum += c * r;
+        }
+        (last, sum / before)
+    }
+
     fn walk(buckets: impl Iterator<Item = (f64, f64, bool)>, m: f64) -> (f64, f64, bool, bool) {
         let (mut before, mut sum, mut last, mut any) = (0.0, 0.0, (0.0, false), false);
         for (r, c, collapsed) in buckets {

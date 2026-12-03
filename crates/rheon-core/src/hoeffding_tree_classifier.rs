@@ -558,13 +558,14 @@ impl HoeffdingTreeClassifier {
             return None;
         }
         let nc = self.cfg.n_classes;
+        let scored = Self::nb_scored(&self.cfg, leaf);
         let mut best: Option<usize> = None;
         let mut best_v = f64::NEG_INFINITY;
         for c in 0..nc {
             if leaf.counts[c] <= 0.0 {
                 continue;
             }
-            let v = Self::nb_log_score(&self.cfg, leaf, x, c, tot);
+            let v = Self::nb_log_score(&self.cfg, leaf, x, c, tot, scored);
             if v > best_v {
                 best_v = v;
                 best = Some(c);
@@ -580,12 +581,17 @@ impl HoeffdingTreeClassifier {
     /// a class of one row scored at its prior alone against the others' sums
     /// of log densities, and won on enough features); a density that
     /// overflows to `-inf` counts as `-inf`.
+    ///
+    /// `scored` is [`Self::nb_scored`]'s mask for the leaf, read once for
+    /// every class's score: which features every class with weight can
+    /// score depends on the leaf alone.
     fn nb_log_score(
         cfg: &HoeffdingTreeClassifierCfg,
         leaf: &ClfLeaf,
         x: &[f64],
         c: usize,
         tot: f64,
+        scored: Option<u64>,
     ) -> f64 {
         let (nc, k) = (cfg.n_classes, cfg.n_features);
         let mut v = libm::log(leaf.counts[c] / tot);
@@ -600,9 +606,11 @@ impl HoeffdingTreeClassifier {
                     }
                     continue;
                 }
-                let scored =
-                    (0..nc).all(|cc| leaf.counts[cc] <= 0.0 || obs[f * nc + cc].var() > 0.0);
-                if scored {
+                let takes = match scored {
+                    Some(mask) => (mask >> f) & 1 == 1,
+                    None => Self::nb_scores_feature(leaf, obs, nc, f),
+                };
+                if takes {
                     v += obs[f * nc + c].log_pdf(xf);
                 }
             }
@@ -610,24 +618,51 @@ impl HoeffdingTreeClassifier {
         v
     }
 
+    /// Whether naive Bayes scores feature `f` in `leaf`: every class with
+    /// weight has a positive variance on it ([`Self::nb_log_score`]).
+    #[inline]
+    fn nb_scores_feature(leaf: &ClfLeaf, obs: &[GaussianObs], nc: usize, f: usize) -> bool {
+        (0..nc).all(|cc| leaf.counts[cc] <= 0.0 || obs[f * nc + cc].var() > 0.0)
+    }
+
+    /// The features naive Bayes scores in `leaf` ([`Self::nb_scores_feature`])
+    /// as the bits of a mask, read once a row rather than once for each
+    /// class. `None` past 64 features, or without observers or under
+    /// river's rule, where [`Self::nb_log_score`] asks feature by feature.
+    fn nb_scored(cfg: &HoeffdingTreeClassifierCfg, leaf: &ClfLeaf) -> Option<u64> {
+        let (nc, k) = (cfg.n_classes, cfg.n_features);
+        let obs = leaf.obs.as_deref()?;
+        if !cfg.merit_preprune || k > 64 {
+            return None;
+        }
+        Some((0..k).fold(0u64, |mask, f| {
+            mask | (u64::from(Self::nb_scores_feature(leaf, obs, nc, f)) << f)
+        }))
+    }
+
     /// Write `[class, p_0, ..., p_{C-1}]` into `out` without allocating.
-    fn score_into(&self, x: &[f64], out: &mut Step) {
+    ///
+    /// Returns the naive Bayes class it read, where it read the leaf's
+    /// naive Bayes scores: [`Self::nb_class`] of the same leaf and row,
+    /// which the step that learns the row then need not score again.
+    fn score_into(&self, x: &[f64], out: &mut Step) -> Option<Option<usize>> {
         let nc = self.cfg.n_classes;
         out.n_eff = self.w_sum;
         out.extra = None;
         out.pred.clear();
         if self.labeled_weight < self.cfg.min_weight || self.labeled_weight <= 0.0 {
             out.pred.resize(1 + nc, f64::NAN);
-            return;
+            return None;
         }
         let leaf = &self.leaves[self.leaf_of(x)];
         let tot = leaf.total();
         if tot <= 0.0 {
             out.pred.resize(1 + nc, f64::NAN);
-            return;
+            return None;
         }
         out.pred.resize(1 + nc, 0.0);
         if self.use_nb(leaf) {
+            let scored = Self::nb_scored(&self.cfg, leaf);
             let mut best = 0usize;
             let mut mx = f64::NEG_INFINITY;
             for c in 0..nc {
@@ -635,16 +670,19 @@ impl HoeffdingTreeClassifier {
                     out.pred[1 + c] = f64::NEG_INFINITY;
                     continue;
                 }
-                let v = Self::nb_log_score(&self.cfg, leaf, x, c, tot);
+                let v = Self::nb_log_score(&self.cfg, leaf, x, c, tot, scored);
                 out.pred[1 + c] = v;
                 if v > mx {
                     mx = v;
                     best = c;
                 }
             }
+            // `nb_class`'s answer: the first class of the greatest score,
+            // none where no score is above minus infinity.
+            let nb = (mx > f64::NEG_INFINITY).then_some(best);
             if !mx.is_finite() {
                 out.pred.fill(f64::NAN);
-                return;
+                return Some(nb);
             }
             let mut norm = 0.0;
             for c in 0..nc {
@@ -655,7 +693,7 @@ impl HoeffdingTreeClassifier {
             }
             if !(norm.is_finite() && norm > 0.0) {
                 out.pred.fill(f64::NAN);
-                return;
+                return Some(nb);
             }
             out.pred[0] = best as f64;
             for c in 0..nc {
@@ -666,6 +704,7 @@ impl HoeffdingTreeClassifier {
                     0.0
                 };
             }
+            Some(nb)
         } else {
             let mut best = 0usize;
             for c in 1..nc {
@@ -677,6 +716,7 @@ impl HoeffdingTreeClassifier {
             for c in 0..nc {
                 out.pred[1 + c] = leaf.counts[c] / tot;
             }
+            None
         }
     }
 
@@ -1030,7 +1070,7 @@ impl OnlineModel for HoeffdingTreeClassifier {
             return;
         }
         // Out-of-sample prediction before any update (hard rule 2).
-        self.score_into(x, out);
+        let mut read_nb = self.score_into(x, out);
         // Zero-weight (or subnormal) rows learn nothing and touch no counter (hard rule 9).
         if weight < f64::MIN_POSITIVE {
             return;
@@ -1051,6 +1091,8 @@ impl OnlineModel for HoeffdingTreeClassifier {
             && self.rows_learned.is_multiple_of(self.recheck_interval())
         {
             self.enforce_cap();
+            // The cap may have changed the leaf the read scored.
+            read_nb = None;
         }
         let mut node = self.root;
         let mut parent: Option<usize> = None;
@@ -1081,7 +1123,12 @@ impl OnlineModel for HoeffdingTreeClassifier {
                     maj = cand;
                 }
             }
-            let nb_pred = self.nb_class(&self.leaves[li], x);
+            // The read before the row scored this leaf for this row, where
+            // it read naive Bayes at all: the same scores, so the same class.
+            let nb_pred = match read_nb {
+                Some(nb) => nb,
+                None => self.nb_class(&self.leaves[li], x),
+            };
             let leaf = &mut self.leaves[li];
             if tot == 0.0 || maj == c {
                 leaf.mc_correct += weight;
@@ -1116,7 +1163,7 @@ impl OnlineModel for HoeffdingTreeClassifier {
             return refused;
         }
         let mut out = Step::default();
-        self.score_into(x, &mut out);
+        let _ = self.score_into(x, &mut out);
         out
     }
 

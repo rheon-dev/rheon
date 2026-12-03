@@ -68,11 +68,11 @@ rss = 0.30
 
 [instructions.ewridge_k5]
 what = "ewridge, 5 features, 1 target, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 2223991
+budget = 2388293
 
 [instructions.ewridge_k20]
 what = "ewridge, 20 features, 1 target, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 5840808
+budget = 6009056
 
 [instructions.ewridge_k200]
 what = "ewridge, 200 features, 1 target, half-life 1000, min_weight 200, the default schedule: AnyModel::step_into, into one kept Step"
@@ -80,7 +80,7 @@ budget = 262110578
 
 [instructions.ewridge_gram_t10]
 what = "ewridge, 50 features, 10 targets, gram_block_rows 64, pairwise, a solve every 400: AnyModel::step_into, into one kept Step, the targets folded into the block's merge"
-budget = 13525796
+budget = 13878377
 
 [instructions.huber_k20]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale: AnyModel::step_into, into one kept Step"
@@ -108,38 +108,38 @@ budget = 2970772
 
 [instructions.sgd_huber_refit]
 what = "sgd, 20 features, Huber loss in the MAD scale, learning rate 0.01, standardized, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 31454774
+budget = 32560979
 
 [instructions.pa]
 what = "pa, 20 features, standardized: AnyModel::step_into, into one kept Step"
-budget = 2105938
+budget = 2015180
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.glm_k20]
 what = "glm, Poisson, 20 features, ridge 1, the default refit of the first 210 rows in the warm-up: AnyModel::step_into, into one kept Step"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 38942226
+budget = 72847844
 [instructions.expectile_k20]
 what = "expectile at 0.9, 20 features, half-life 1000, the default refit of the first 210 rows in the warm-up: AnyModel::step_into, into one kept Step"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 37868026
+budget = 40491026
 [instructions.expectile_window]
 what = "expectile at 0.9, 5 features, a window of 500 rows refit exactly on every row, warm-started: AnyModel::step_into, into one kept Step"
-budget = 790066058
+budget = 849639140
 
 [instructions.seqtest]
 what = "seqtest on one column's sign: AnyModel::step_into, into one kept Step"
-budget = 395356
+budget = 420356
 
 [instructions.bocpd]
 what = "bocpd, 4 features, diagonal, max_run 200, prune below 1e-6: AnyModel::step_into, into one kept Step"
-budget = 10184554
+budget = 23908477
 
 [instructions.kmeans]
 what = "kmeans, 4 features, 8 clusters, standardized: AnyModel::step_into, into one kept Step"
-budget = 3205518
+budget = 3269850
 
 [instructions.micro]
 what = "micro, 4 features, eps 1: AnyModel::step_into, into one kept Step"
@@ -147,7 +147,7 @@ budget = 1808214
 
 [instructions.kalman]
 what = "kalman, 20 features, coef half-life 2000: AnyModel::step_into, into one kept Step"
-budget = 11225214
+budget = 11768214
 
 [instructions.kalman_smooth_k5]
 what = "kalman, 5 features, coef half-life 2000, smooth_lag 10 with emit_smoothed_se: AnyModel::step_into, into one kept Step"
@@ -159,27 +159,27 @@ budget = 526487726
 
 [instructions.kalman_ekf_k5]
 what = "kalman EKF, Poisson log, 5 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 4166062
+budget = 6051242
 
 [instructions.kalman_ekf_k20]
 what = "kalman EKF, Poisson log, 20 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 12698642
+budget = 14723962
 
 [instructions.kalman_ukf_scalar_k5]
 what = "kalman UKF (scalar_index), Poisson log, 5 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 4435837
+budget = 5144002
 
 [instructions.kalman_ukf_scalar_k20]
 what = "kalman UKF (scalar_index), Poisson log, 20 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 12962167
+budget = 14458846
 
 [instructions.kalman_ukf_merwe_k5]
 what = "kalman UKF (merwe), Poisson log, 5 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 7862010
+budget = 8872906
 
 [instructions.kalman_ukf_merwe_k20]
 what = "kalman UKF (merwe), Poisson log, 20 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 51271814
+budget = 54603214
 
 [instructions.ew_cov]
 what = "ew_cov, 20 features, mean, std and corr: AnyModel::step_into, into one kept Step"
@@ -187,11 +187,11 @@ budget = 8206026
 
 [instructions.ew_cov_k5]
 what = "ew_cov, 5 features, mean, std and corr, no shrinkage (the shrinkage's control): AnyModel::step_into, into one kept Step"
-budget = 1760026
+budget = 1812026
 
 [instructions.ew_cov_lw_k5]
 what = "ew_cov, 5 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
-budget = 3210026
+budget = 3287026
 
 [instructions.ew_cov_lw]
 what = "ew_cov, 20 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
@@ -199,7 +199,7 @@ budget = 13772026
 
 [instructions.lasso_k20]
 what = "lasso, 20 features, 1 target, half-life 1000, penalties 0.1, 0.01 and 0, the default cadence: AnyModel::step_into, into one kept Step"
-budget = 12909598
+budget = 13821873
 
 [instructions.corrchange_monitor_w2500]
 what = "corrchange monitor, 4 features (6 pairs), a span of 2,500 rows closing once in the block: AnyModel::step"
@@ -219,7 +219,7 @@ budget = 218029
 
 [instructions.bank_seqtest]
 what = "Bank::fit_predict of one frame, seqtest: every per-row step of the bank around the cheapest model"
-budget = 2309042
+budget = 2253343
 
 [instructions.bank_ewridge_k5]
 what = "Bank::fit_predict of one frame, ewridge with 5 features"
@@ -227,26 +227,26 @@ budget = 5514913
 
 [instructions.bank_seqtest_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, seqtest, on a pool of one thread: what a (spec, group) task costs whatever its rows"
-budget = 10736830
+budget = 11032352
 
 [instructions.bank_ewridge_k5_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, ewridge with 5 features and a solve every 4 rows, on a pool of one thread"
-budget = 15680772
+budget = 16235463
 
 [instructions.bank_ew_cov_wide_t1]
 what = "Bank::fit_predict of one frame of 8,192 rows, ew_cov's 230 statistics, on a pool of one thread: each run copied into the output as it ends, after the next is learned"
-budget = 94836157
+budget = 92607338
 
 # Added with PLAN 591: no budget until CI's first count, which
 # `scripts/budgets.py apply` writes. The two count the same polls into banks
 # in the same state, so their difference is what the plain columns add.
 [instructions.poll_plain_12]
 what = "rheon-bank: two polls of 12 banks (ewridge or rls, 2 to 5 features, trips as groups, a Datetime clock, an embargo), 50 to 200 rows a bank a poll, on a pool of one thread: each call a Batch built from the runner's Vecs, fit_predict, the output as plain vectors"
-budget = 57339647
+budget = 58818783
 
 [instructions.poll_arrow_12]
 what = "rheon-bank: poll_plain_12's polls into banks in the same state, each call a fit_predict_arrow of Arrow arrays built before the count, the struct arrays as they come"
-budget = 54345491
+budget = 55795691
 
 # Added with the review of 2026-10-23 (task 270 (e)): no budget until CI's
 # first count, which `scripts/budgets.py apply` writes.
@@ -257,26 +257,26 @@ budget = 7194026
 
 [instructions.quantile]
 what = "quantile, the median, 20 features, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 13661658
+budget = 13952470
 
 [instructions.quantile_refit]
 what = "quantile, the median, 20 features, half-life 1000, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 46716819
+budget = 43698680
 
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 3630540
+budget = 3756553
 
 [instructions.holt]
 what = "holt, level and trend of one column, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 587026
+budget = 644234
 
 [instructions.marginal]
 what = "marginal, 20 features against one target, half-life 1000: AnyModel::step_into, into one kept Step"
 
 # Task 272 (c): no budget until CI's first count, which
 # `scripts/budgets.py apply` writes.
-budget = 831026
+budget = 855026
 [instructions.marginal_bins_huber]
 what = "marginal, 20 features against one target, four given bins a feature under bin_stat huber, half-life 1000: AnyModel::step_into, into one kept Step"
 budget = 3693873
@@ -291,7 +291,7 @@ budget = 3265278
 
 [instructions.hmm]
 what = "hmm, 4 features, 2 states, full covariance, precision prior 1: AnyModel::step_into, into one kept Step"
-budget = 8001333
+budget = 9214630
 
 [instructions.rcov]
 what = "rcov, 4 features, kernel, the rows a block takes in: AnyModel::step_into, into one kept Step"
@@ -299,15 +299,15 @@ budget = 24375035
 
 [instructions.hawkes]
 what = "hawkes, one node, three kernels: AnyModel::step_into, into one kept Step, a 4 x 4 solve a row; its budget is CI's first count (locally 1,735,679)"
-budget = 3224700
+budget = 3389710
 
 [instructions.garch]
 what = "garch, one series after its start: AnyModel::step_into, into one kept Step, a 3 x 3 step a row; its budget is CI's first count (locally 1,735,679)"
-budget = 4255019
+budget = 4450248
 
 [instructions.pca]
 what = "pca, one component of 20 features by the incremental SVD: AnyModel::step_into, into one kept Step, a few Jacobi sweeps over 3 rows of 20 a row; its budget is CI's first count"
-budget = 7250929
+budget = 7718929
 
 [instructions.garch_figarch]
 what = "garch, FIGARCH of 1,000 lags after its start: AnyModel::step_into, its O(M) pass of the weights and their derivatives a row; its budget is CI's first count (locally 1,735,679)"
@@ -315,23 +315,23 @@ budget = 64557955
 
 [instructions.dcc]
 what = "dcc, three series, the asymmetric model learned after its start, no margins: AnyModel::step_into, into one kept Step, R's 3 x 3 factor and inverse and three R⁻¹ ∂R a row; its budget is CI's first count"
-budget = 13984078
+budget = 11956392
 
 [instructions.dcc_margins]
 what = "dcc, three series through GARCH margins, the asymmetric model learned after both starts: AnyModel::step_into, three GARCH steps and the correlation's a row; its budget is CI's first count"
-budget = 26293935
+budget = 24789055
 
 [instructions.realized]
 what = "realized, two series under a decay with Lee and Mykland's window of 100: AnyModel::step_into, into one kept Step, seven compensated sums and a ring a series a row; its budget is CI's first count"
-budget = 2615026
+budget = 3007546
 
 [instructions.power_variation]
 what = "power_variation, two series under a decay, a sum of squares, normalized bipower variation, a centered Parzen sum of 20 lags, a flat-top Bartlett sum of 10 and squares of ten-step returns: AnyModel::step_into, into one kept Step, eleven compensated sums, a ring of 10 raw returns and of 201 ten-step returns a series a row; its budget is CI's first count"
-budget = 15058050
+budget = 15716570
 
 [instructions.tdigest]
 what = "tdigest, one column at compression 100, three levels: AnyModel::step_into, a merge of a copy of its buffer a row; its budget is CI's first count"
-budget = 125997385
+budget = 47842257
 
 [instructions.isotonic]
 what = "isotonic, one target on one feature over a window of 200 rows under a decay, read at the nearer end beyond them: AnyModel::step_into, a sorted insert and a whole pool-adjacent-violators pass over the window a row; its budget is CI's first count"
@@ -339,14 +339,14 @@ budget = 18257837
 
 [instructions.ddsketch]
 what = "ddsketch, one column at the default relative_accuracy, three levels: AnyModel::step_into, a walk of its live buckets a row for the levels and tail means; its budget is CI's first count"
-budget = 16534463
+budget = 16202382
 [instructions.ar]
 what = "ar, an AR(5) with no features: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 6 x 6 Gram and its Cholesky a row; its budget is CI's first count"
-budget = 9815026
+budget = 12263026
 
 [instructions.vector_ar]
 what = "vector_ar, a VAR(2) of three series with a Granger test, solving every row: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 10 x 10 Gram, the fit's solve and one Cholesky factor read for the test a row; its budget is CI's first count"
-budget = 26482569
+budget = 27593378
 
 [instructions.krls]
 what = "krls, ALD mode on 5 features with 50 dictionary atoms and no decay: AnyModel::step_into, into one kept Step, kernel evaluations, dictionary triangular solve and Givens update of the whitened Gram Cholesky factor a row; its budget is CI's first count"
@@ -354,31 +354,31 @@ budget = 59143571
 [instructions.dependence]
 what = "dependence, ten features against one target over a window of 200 rows with 16x16 MI, Miller-Madow, incremental Kendall and periodic Spearman and xi every 10 rows: AnyModel::step_into, into one kept Step; its budget is CI's first count"
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 379806887
+budget = 455138426
 [instructions.hoeffding_tree_classifier]
 what = "hoeffding_tree_classifier, three classes over 8 features at grace_period=200 (NBA leaf prediction): AnyModel::step_into, tree traversal, Gaussian NB scoring and per-(feature, class) observer updates; its budget is CI's first count"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 9715725
+budget = 8619372
 [instructions.hoeffding_tree_regressor]
 what = "hoeffding_tree_regressor, one target over 8 features at grace_period=200 and max_slots=32: AnyModel::step_into, tree traversal, leaf mean prediction and bounded quantization observer updates; its budget is CI's first count"
-budget = 1927097
+budget = 2061934
 
 [instructions.spectral]
 what = "spectral, sixteen periods on an even clock: AnyModel::step_into, into one kept Step, a rotation and an add a period a row; its budget is CI's first count"
-budget = 3116419
+budget = 3363419
 
 [instructions.sarima]
 what = "sarima, an ARMA(1,1) with a seasonal ARMA(1,1) at a season of 24, no features, after its start: AnyModel::step_into, into one kept Step, its lags' rings and a step of the 4 x 4 information and the parameters a row; its budget is CI's first count"
-budget = 13919945
+budget = 8427576
 
 [instructions.audit_continuous]
 what = "audit, one continuous column, 256 counters: AnyModel::step_into, into one kept Step, past the cap on nearly every row"
-budget = 847018
+budget = 880161
 
 [instructions.bocpd_full]
 what = "bocpd, 4 features, full covariance, max_run 200, prune below 1e-6: AnyModel::step_into, into one kept Step"
-budget = 16875863
+budget = 27159493
 
 [instructions.ew_cov_lags]
 what = "ew_cov, 20 features, mean and cov, lags 1-5: AnyModel::step_into, into one kept Step"
@@ -390,23 +390,23 @@ budget = 12192205
 
 [instructions.window_ewm_mean_w10k]
 what = "WindowsRun::feed of one frame, ewm_mean over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window: a mean cutting its oldest row's held interval on every row; held within 2x of window_ewm_sum_w10k"
-budget = 1751470
+budget = 1827796
 
 [instructions.window_ewm_sum_w10k]
 what = "WindowsRun::feed of one frame, ewm_sum over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window"
-budget = 1117347
+budget = 1174464
 
 [instructions.window_ewm_quantile_w10k]
 what = "WindowsRun::feed of one frame, ewm_quantile at 0.5 over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window: the sketches walked an octave at a time on every row"
-budget = 4332321
+budget = 4439886
 
 [instructions.window_ewm_quantile_running]
 what = "WindowsRun::feed of one frame, ewm_quantile at 0.5 of abs(x0) with no window, half-life 1000: the running sketch an EW-MAD reads, one value added and the sketch walked on every row"
-budget = 2552147
+budget = 2668926
 
 [instructions.window_ewm_sum_groups10k]
 what = "WindowsRun::feed of one frame, ewm_sum of x0 with no window, half-life 1000, grouped by g over 10,000 groups, one row of each in turn, each row its own stamp, gap_cap 1e12 (no group is ever cut), after a warm-up of two rows a group: a row resolves the one group pending, whatever the groups behind it"
-budget = 2221103
+budget = 2329058
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.window_invert_cubic]
@@ -415,17 +415,17 @@ budget = 9027503
 
 [instructions.bars_volume]
 what = "Bars::feed of one frame, volume bars of 1,000 over sizes of 1 to 100 (about 20 rows a bar), with the open, high, low and close of the price, the volume and the rows: the exact running total, the crossing test and six aggregates a row, about 50 bars closed into the output; its budget is CI's first count (locally 1,735,679)"
-budget = 1683322
+budget = 1613211
 
 [instructions.bars_volume_groups100]
 what = "Bars::feed of one frame, as bars_volume, grouped over 100 groups, one row of each in turn after a warm-up of 20 rows a group: a row finds its group's open bar, about half the groups close one; its budget is CI's first count (locally 2,276,447)"
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 2223846
+budget = 2162114
 [instructions.window_ewm_mean_running]
 what = "WindowsRun::feed of one frame, ewm_mean of x0 with no window, half-life 1000: the running mean, the baseline of window_clock_step_running"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 585439
+budget = 632333
 [instructions.window_clock_step_running]
 what = "WindowsRun::feed of one frame, clock_step of the clock t with stat mean, half-life 1000, ungrouped: the decayed mean of the clock's steps, a row operator run before the empty clock-only window core; its difference from window_ewm_mean_running is a row of the clock step above a running mean"
 budget = 1739908
@@ -3351,3 +3351,379 @@ to = 4.125
 date = 2026-12-02
 reason = "the reason column is a Categorical (review 584, X1-5 and P4a-6): an Enum of one release's reasons was another dtype at each release that added one, so outputs of two releases would not stack, join or compare; polars' global Categorical holds a row as a u32 code where the Enum held a u8, 3 bytes more a row of each reason field (its validity bit as before); a named u8 Categories was measured too (polars 1.37 and 2.1) and compares unequal to pl.Categorical and does not stack with a user's Categorical, so the global one is kept"
 changelog = "`withheld_reason` is a `Categorical`: 4 bytes a row"
+
+[[raised]]
+key = "instructions.ar"
+from = 9815026
+to = 12263026
+date = 2026-12-03
+reason = "review 584 M12 (3898fb900): the Gram's definiteness is checked by a Cholesky factorization after every learned row, not only until first definite, since decay can take a definite Gram back below the floor; with the noise gate, arm64 +21% at the B2 merges, and the step's report (CC5) +6% more; CI's Linux count 9,906,026 -> 12,263,026 against 3d174eac1 (+23.8%)"
+changelog = "`ar` checks its fit's Gram for definiteness after every learned row"
+
+[[raised]]
+key = "instructions.audit_continuous"
+from = 847018
+to = 880161
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 856,161 -> 880,161 against 3d174eac1 (+2.8%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.bank_ewridge_k5_groups"
+from = 15680772
+to = 16235463
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 15,910,628 -> 16,235,463 against 3d174eac1 (+2.0%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.bank_seqtest_groups"
+from = 10736830
+to = 11032352
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 10,738,928 -> 11,032,352 against 3d174eac1 (+2.7%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.bocpd"
+from = 10184554
+to = 23908477
+date = 2026-12-03
+reason = "review 584 M16-6 (8d9d78d4c): the warm-up holds the rows that set the prior's scale until its relative standard error is 1/2 (9 rows at equal weight, 6 before at 4 features); on the case's blob stream the wider prior finds fewer breaks and about twice the run lengths stay live. arm64 9.05 -> 20.41 million a block at 8d9d78d4c, +0.3% at its parent; live runs at the block's ends 9 and 5 before it, 12 and 18 after; CI's Linux count 10,182,058 -> 23,908,477 against 3d174eac1 (+134.8%)"
+changelog = "`bocpd`'s default warm-up holds more rows, and the prior it sets keeps more run lengths live"
+
+[[raised]]
+key = "instructions.bocpd_full"
+from = 16875863
+to = 27159493
+date = 2026-12-03
+reason = "review 584 M16-6 (8d9d78d4c), as bocpd's: the prior's scale set to a relative standard error of 1/2 keeps more run lengths live on the case's blob stream, each factoring a 4 x 4 scale a row. arm64 15.28 -> 24.82 million at 8d9d78d4c, -0.1% at its parent; live runs 5 and 2 before it, 5 and 13 after; CI's Linux count 16,561,904 -> 27,159,493 against 3d174eac1 (+64.0%)"
+changelog = "`bocpd`'s default warm-up holds more rows, and the prior it sets keeps more run lengths live"
+
+[[raised]]
+key = "instructions.dependence"
+from = 379806887
+to = 455138426
+date = 2026-12-03
+reason = "review 584 M14-9 and M14-7 (B2c, B2d): a held window's bin edges learned again where a margin has drifted (checked at the ranks' cadence, which B2d took from 13.4 to 5.2 microseconds a row) and the Miller-Madow term at Kish's size; arm64 +21% at d14470add, flat after; CI's Linux count 379,806,873 -> 455,138,426 against 3d174eac1 (+19.8%)"
+changelog = "`dependence` learns a held window's bin edges again where a margin has drifted from them"
+
+[[raised]]
+key = "instructions.ew_cov_k5"
+from = 1760026
+to = 1812026
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 1,760,026 -> 1,812,026 against 3d174eac1 (+3.0%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.ew_cov_lw_k5"
+from = 3210026
+to = 3287026
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 3,210,026 -> 3,287,026 against 3d174eac1 (+2.4%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.ewridge_gram_t10"
+from = 13525796
+to = 13878377
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 13,417,441 -> 13,878,377 against 3d174eac1 (+3.4%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.ewridge_k20"
+from = 5840808
+to = 6009056
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 5,851,575 -> 6,009,056 against 3d174eac1 (+2.7%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.ewridge_k5"
+from = 2223991
+to = 2388293
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 2,236,428 -> 2,388,293 against 3d174eac1 (+6.8%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.expectile_k20"
+from = 37868026
+to = 40491026
+date = 2026-12-03
+reason = "review 584 M8 (335703345): expectile shares glm's penalty from the features' mean squares; arm64 +8.0% at the B1 merges; CI's Linux count 37,697,026 -> 40,491,026 against 3d174eac1 (+7.4%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.expectile_window"
+from = 790066058
+to = 849639140
+date = 2026-12-03
+reason = "review 584 M8 (335703345): expectile shares glm's penalty from the features' mean squares; arm64 +8.6% at the B1 merges, CC1 (the window at the row's stamp) +2%; CI's Linux count 790,145,398 -> 849,639,140 against 3d174eac1 (+7.5%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.ftrl"
+from = 3630540
+to = 3756553
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 3,642,553 -> 3,756,553 against 3d174eac1 (+3.1%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.garch"
+from = 4255019
+to = 4450248
+date = 2026-12-03
+reason = "review 584 M3 and M4 (the start's gates on one level, X5-6's power-of-two scale): arm64 +6.5% at the M4 merge b1bdda4a4, +0.2% at the head after CC7 (690045569); CI's Linux count +4.6%, the part of it arm64 does not show unexplained (the allocator's share is the likeliest); CI's Linux count 4,255,019 -> 4,450,248 against 3d174eac1 (+4.6%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.glm_k20"
+from = 38942226
+to = 72847844
+date = 2026-12-03
+reason = "review 584 B1b (5321bb2d7): before each row is scored the fit is re-solved at the penalty the row's features set, a second factorization of the 21-coefficient system every row under the log link; it stops a slope fitted on a feature's small first values being carried onto its first value of usual size (138 standard errors from the batch fit at 300 rows on a no-refit stream without it). arm64 37.1 -> 70.9 million a block, the re-solve's commit alone 37.8 -> 69.6 (expectile, which shares the penalty, unmoved by it); CI's Linux count 38,477,234 -> 72,847,844 against 3d174eac1 (+89.3%)"
+changelog = "`glm` under the log and logit links factors its system twice a row"
+
+[[raised]]
+key = "instructions.hawkes"
+from = 3224700
+to = 3389710
+date = 2026-12-03
+reason = "review 584 M16-8, M16-3 (B2, B2c): hawkes' noise gate over its events' count and a node with no event struck from its system; arm64 +3.9%, CC1/CC5 +1.3%; CI's Linux count 3,243,700 -> 3,389,710 against 3d174eac1 (+4.5%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.hmm"
+from = 8001333
+to = 9214630
+date = 2026-12-03
+reason = "review 584 M2 (cd7af8890, 0208f01b8): the prior under full targets the pooled within-state covariance, a factor form moving its prior on the coordinates' spread, each state's scale on a winsorized deviation; arm64 +13.7% at the B1 merges, +0.5% CC5; CI's Linux count 7,993,102 -> 9,214,630 against 3d174eac1 (+15.3%)"
+changelog = "`hmm`'s prior under `full` targets the pooled within-state covariance"
+
+[[raised]]
+key = "instructions.hoeffding_tree_regressor"
+from = 1927097
+to = 2061934
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 1,953,524 -> 2,061,934 against 3d174eac1 (+5.5%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.holt"
+from = 587026
+to = 644234
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 587,026 -> 700,026 against 3d174eac1 (+19.2%); less this change's skip of the level's decay where the target was seen on the row before (bit for bit, arm64 668,048 -> 614,805): 644,234, CI's count times that ratio, an estimate until CI counts it"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.kalman"
+from = 11225214
+to = 11768214
+date = 2026-12-03
+reason = "review 584 M1 (the noise estimate the model's own, the weight scale in clock instants): the linear filter's share, arm64 +2.1% at the M1 merge, CC5 +1.8%; CI's Linux count 11,225,214 -> 11,768,214 against 3d174eac1 (+4.8%)"
+changelog = "`kalman`'s EKF takes 125 to 278 ns a row at 5 features"
+
+[[raised]]
+key = "instructions.kalman_ekf_k20"
+from = 12698642
+to = 14723962
+date = 2026-12-03
+reason = "review 584 M1-1: the iterated EKF step to the index's rounding; arm64 +16.8% at the M1 merge, CC5 +1.7%; CI's Linux count 12,698,642 -> 14,723,962 against 3d174eac1 (+15.9%)"
+changelog = "`kalman`'s EKF takes 125 to 278 ns a row at 5 features"
+
+[[raised]]
+key = "instructions.kalman_ekf_k5"
+from = 4166062
+to = 6051242
+date = 2026-12-03
+reason = "review 584 M1-1 (72dcf8a27, 31a65d069): the iterated EKF step takes Newton's step on the row's own curvature until the step reaches the index's rounding, where one Fisher step was taken; arm64 +47% at the M1 merge 6ff458aa7, CC5 +5%; CI's Linux count 4,166,062 -> 6,051,242 against 3d174eac1 (+45.2%)"
+changelog = "`kalman`'s EKF takes 125 to 278 ns a row at 5 features"
+
+[[raised]]
+key = "instructions.kalman_ukf_merwe_k20"
+from = 51271814
+to = 54603214
+date = 2026-12-03
+reason = "review 584 M1-1: the unscented filter's iterated step; arm64 +5.7% at the M1 merge, CC5 +0.4%; CI's Linux count 51,271,814 -> 54,603,214 against 3d174eac1 (+6.5%)"
+changelog = "`kalman`'s EKF takes 125 to 278 ns a row at 5 features"
+
+[[raised]]
+key = "instructions.kalman_ukf_merwe_k5"
+from = 7862010
+to = 8872906
+date = 2026-12-03
+reason = "review 584 M1-1: the unscented filter's iterated step; arm64 +11.1% at the M1 merge, CC5 +2.7%; CI's Linux count 7,862,010 -> 8,872,906 against 3d174eac1 (+12.9%)"
+changelog = "`kalman`'s EKF takes 125 to 278 ns a row at 5 features"
+
+[[raised]]
+key = "instructions.kalman_ukf_scalar_k20"
+from = 12962167
+to = 14458846
+date = 2026-12-03
+reason = "review 584 M1-1: the unscented filter's iterated step; arm64 +10.8% at the M1 merge, CC5 +1.7%; CI's Linux count 12,962,167 -> 14,458,846 against 3d174eac1 (+11.6%)"
+changelog = "`kalman`'s EKF takes 125 to 278 ns a row at 5 features"
+
+[[raised]]
+key = "instructions.kalman_ukf_scalar_k5"
+from = 4435837
+to = 5144002
+date = 2026-12-03
+reason = "review 584 M1-1: the unscented filter's iterated step; arm64 +13.5% at the M1 merge, CC5 +4.9%; CI's Linux count 4,435,837 -> 5,144,002 against 3d174eac1 (+16.0%)"
+changelog = "`kalman`'s EKF takes 125 to 278 ns a row at 5 features"
+
+[[raised]]
+key = "instructions.kmeans"
+from = 3205518
+to = 3269850
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 3,242,850 -> 3,269,850 against 3d174eac1 (+0.8%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.lasso_k20"
+from = 12909598
+to = 13821873
+date = 2026-12-03
+reason = "review 584 M7-6 (89756a86f): lasso's floor reads its Gram's Kish size; arm64 +5% at the B merges, CC5 +1%; CI's Linux count 12,928,218 -> 13,821,873 against 3d174eac1 (+6.9%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.marginal"
+from = 831026
+to = 855026
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 831,026 -> 855,026 against 3d174eac1 (+2.9%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.pca"
+from = 7250929
+to = 7718929
+date = 2026-12-03
+reason = "review 584 M19-6 (B3d): pca's test reads its critical value from the kurtosis (size 13-15% to about 1%); arm64 +4.5% at d14470add, CC5 +2%; CI's Linux count 7,251,929 -> 7,718,929 against 3d174eac1 (+6.4%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.poll_arrow_12"
+from = 54345491
+to = 55795691
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 54,405,421 -> 55,795,691 against 3d174eac1 (+2.6%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.poll_plain_12"
+from = 57339647
+to = 58818783
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 57,515,215 -> 58,818,783 against 3d174eac1 (+2.3%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.power_variation"
+from = 15058050
+to = 15716570
+date = 2026-12-03
+reason = "review 584 M4-1 (the products' squared-weight sums, as realized's) and CC1/CC2 (25ae53c52, f062b0e10: the window read at the row's own stamp, one span clock); arm64 +3.2%; CI's Linux count 15,127,050 -> 15,716,570 against 3d174eac1 (+3.9%)"
+changelog = "`realized` reads Lee and Mykland's flag against Student's t of the products behind sigma"
+
+[[raised]]
+key = "instructions.quantile"
+from = 13661658
+to = 13952470
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 13,840,434 -> 13,952,470 against 3d174eac1 (+0.8%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.realized"
+from = 2615026
+to = 3007546
+date = 2026-12-03
+reason = "review 584 M4-1 (ec5a1fe4c): Lee and Mykland's flag read against Student's t, the products' squared weights kept beside their sums, arm64 +6.9%; and CC1 (25ae53c52), the clock window read at the row's own stamp, +7%; CI's Linux count 2,646,026 -> 3,007,546 against 3d174eac1 (+13.7%)"
+changelog = "`realized` reads Lee and Mykland's flag against Student's t of the products behind sigma"
+
+[[raised]]
+key = "instructions.seqtest"
+from = 395356
+to = 420356
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 396,356 -> 420,356 against 3d174eac1 (+6.1%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.sgd_huber_refit"
+from = 31454774
+to = 32560979
+date = 2026-12-03
+reason = "review 584 M6 (9f05ded98) and M19-8 (B3): sgd's capped step and the Huber span refit's rule; arm64 +1.7% at the M6 merge and +1.1% after; CI's Linux count 31,631,662 -> 32,560,979 against 3d174eac1 (+2.9%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.spectral"
+from = 3116419
+to = 3363419
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52; 4bf437a05 took part back): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; CI's Linux count 3,116,419 -> 3,363,419 against 3d174eac1 (+7.9%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.vector_ar"
+from = 26482569
+to = 27593378
+date = 2026-12-03
+reason = "review 584 M12-5 (3898fb900): vector_ar reads its fits' noise gate; arm64 +3.6% at the B2 merges, CC5 +1.3%; CI's Linux count 26,206,569 -> 27,593,378 against 3d174eac1 (+5.3%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.window_ewm_mean_running"
+from = 585439
+to = 632333
+date = 2026-12-03
+reason = "review 584 WIN-8 (B4, B4c): a windowed operator keeps its own anchor, so a null in one column no longer drifts another's; arm64 +4.8% at the B4 merges, CC +1.4%; CI's Linux count 585,439 -> 632,333 against 3d174eac1 (+8.0%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.window_ewm_mean_w10k"
+from = 1751470
+to = 1827796
+date = 2026-12-03
+reason = "review 584 WIN-8 (B4, B4c) and CC5: the window's per-operator anchor and the rows' reports; arm64 -1.0% at the head, CI's Linux count +4.4%; CI's Linux count 1,751,470 -> 1,827,796 against 3d174eac1 (+4.4%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.window_ewm_quantile_running"
+from = 2552147
+to = 2668926
+date = 2026-12-03
+reason = "review 584 WIN-8 (B4, B4c): a windowed operator keeps its own anchor; arm64 +2.9% at the B4 merges, +3.2% at the head; CI's Linux count 2,554,899 -> 2,668,926 against 3d174eac1 (+4.5%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.window_ewm_quantile_w10k"
+from = 4332321
+to = 4439886
+date = 2026-12-03
+reason = "review 584 WIN-8 (B4, B4c): a windowed operator keeps its own anchor; arm64 +2.0% at the head; CI's Linux count 4,324,687 -> 4,439,886 against 3d174eac1 (+2.7%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.window_ewm_sum_groups10k"
+from = 2221103
+to = 2329058
+date = 2026-12-03
+reason = "review 584 WIN-8 (B4, B4c): a windowed operator keeps its own anchor; arm64 +4.7% at the B4 merges, +4.0% at the head; CI's Linux count 2,213,245 -> 2,329,058 against 3d174eac1 (+5.2%)"
+changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[raised]]
+key = "instructions.window_ewm_sum_w10k"
+from = 1117347
+to = 1174464
+date = 2026-12-03
+reason = "review 584 WIN-8 (B4, B4c): a windowed operator keeps its own anchor; arm64 +0.8% at the head, CI's Linux count +4.6%; CI's Linux count 1,122,342 -> 1,174,464 against 3d174eac1 (+4.6%)"
+changelog = "The review's other fixes cost 2% to 8% a row"

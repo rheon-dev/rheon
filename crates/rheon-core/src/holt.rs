@@ -239,6 +239,17 @@ pub const HOLT_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 /// The most `max_state_bytes` may be set to: 64 MiB.
 pub const HOLT_STATE_BYTES_CEILING: u64 = crate::clock_span::STATE_BYTES_CEILING;
 
+/// The decay over `s` clock units at half-life `h`, `2^(−s/h)`; an
+/// infinite half-life forgets nothing.
+#[inline]
+fn decay_over(s: f64, h: f64) -> f64 {
+    if h.is_infinite() {
+        1.0
+    } else {
+        (-(s / h)).exp2()
+    }
+}
+
 /// The seasonal component of a `holt` fit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -501,14 +512,10 @@ impl Holt {
     /// `(λ_l, λ_b)`, the level's and the trend's decay over `s` clock units
     /// since the last observation; an infinite half-life forgets nothing.
     fn decays(&self, s: f64) -> (f64, f64) {
-        let f = |h: f64| {
-            if h.is_infinite() {
-                1.0
-            } else {
-                (-(s / h)).exp2()
-            }
-        };
-        (f(self.cfg.level_half_life), f(self.cfg.trend_half_life))
+        (
+            decay_over(s, self.cfg.level_half_life),
+            decay_over(s, self.cfg.trend_half_life),
+        )
     }
 
     pub fn cfg(&self) -> &HoltCfg {
@@ -594,12 +601,17 @@ impl OnlineModel for Holt {
     /// target was last observed: the rows it was present on (S2).
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
-        out.extend(
-            self.w_level
-                .iter()
-                .zip(&self.since)
-                .map(|(&w, &s)| w * self.decays(s).0),
-        );
+        out.extend(self.w_level.iter().zip(&self.since).map(|(&w, &s)| {
+            // A target observed on the row before has aged by nothing:
+            // `2^-0` is 1 and `w · 1` is `w`, so the level's decay is
+            // read only where the target has missed rows, and the
+            // trend's, which this weight does not read, never.
+            if s == 0.0 {
+                w
+            } else {
+                w * decay_over(s, self.cfg.level_half_life)
+            }
+        }));
         true
     }
 
