@@ -2220,6 +2220,12 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`dist_fit` gives the same bits on every platform** (PLAN 585): its
+  decay is the `libm` crate's `exp2`, and its squares and fourth powers
+  are products, not `powi`, which on Windows is the C library's `pow`. A
+  fit by likelihood starts where its optimizer stops at the rounding, so
+  one Windows image's last bits had moved the GED's shape by 9·10⁻⁹. No
+  bit moves on macOS or Linux. Moves: `dist_fit.*`.
 - A `kalman` state with a smoother writes no smoother's pending row (PLAN
   584 M1-8).
 - **`hmm`'s fixed-lag smoother reads each lagged row through the matrix it

@@ -666,3 +666,87 @@ fn one_far_value_holds_the_nig_until_its_pull_is_within_the_noise() {
         }
     }
 }
+
+/// `dist_fit` calls no platform math library: its decay is
+/// `Decay::portable_factor`, every `ln`, `exp` and `pow` of its families
+/// and of the special functions they read is the `libm` crate's, and a
+/// power is a product, since `powi` is the C library's `pow` on Windows.
+/// A fit by likelihood starts where its optimizer's comparisons at the
+/// rounding stop, so a platform's last bit chose the GED's fit on one
+/// Windows image (shape 9·10⁻⁹ apart at row 600 of its golden). This finds
+/// a call that would bring one back on the platform the change is made on.
+#[test]
+fn no_platform_math_library_is_called() {
+    let files = [
+        ("dist_fit.rs", include_str!("../dist_fit.rs")),
+        ("fit4.rs", include_str!("fit4.rs")),
+        ("ged.rs", include_str!("ged.rs")),
+        ("ged/fit.rs", include_str!("ged/fit.rs")),
+        ("johnson_su.rs", include_str!("johnson_su.rs")),
+        ("nig.rs", include_str!("nig.rs")),
+        ("skew_t.rs", include_str!("skew_t.rs")),
+        ("skewt_fit.rs", include_str!("skewt_fit.rs")),
+        ("start.rs", include_str!("start.rs")),
+        ("student_t.rs", include_str!("student_t.rs")),
+        ("t_fit.rs", include_str!("t_fit.rs")),
+        ("trusted.rs", include_str!("trusted.rs")),
+        ("special.rs", include_str!("../special.rs")),
+        ("special/gamma.rs", include_str!("../special/gamma.rs")),
+        ("special/normal.rs", include_str!("../special/normal.rs")),
+        ("special/bessel.rs", include_str!("../special/bessel.rs")),
+        ("special/beta.rs", include_str!("../special/beta.rs")),
+    ];
+    let platform = [
+        ".ln(",
+        ".ln_1p(",
+        ".log(",
+        ".log2(",
+        ".log10(",
+        ".exp(",
+        ".exp2(",
+        ".exp_m1(",
+        ".powf(",
+        ".powi(",
+        ".sin(",
+        ".cos(",
+        ".tan(",
+        ".sinh(",
+        ".cosh(",
+        ".tanh(",
+        ".asin(",
+        ".acos(",
+        ".atan(",
+        ".atan2(",
+        ".cbrt(",
+        ".hypot(",
+        "f64::ln",
+        "f64::exp",
+        "f64::pow",
+        "decay.factor(",
+    ];
+    for (name, src) in files {
+        // the library's code: a file's own tests come after this mark, once
+        // the one-line declarations of test modules kept in files of their
+        // own are set aside
+        let mut kept = String::new();
+        let mut lines = src.lines().peekable();
+        while let Some(line) = lines.next() {
+            let declared = lines
+                .peek()
+                .is_some_and(|next| next.trim_start().starts_with("mod ") && next.ends_with(';'));
+            if line.trim() == "#[cfg(test)]" && declared {
+                lines.next();
+                continue;
+            }
+            kept.push_str(line);
+            kept.push('\n');
+        }
+        let code = kept.split("#[cfg(test)]").next().unwrap();
+        for call in platform {
+            assert!(
+                !code.contains(call),
+                "{name} calls `{call}`: route it through `libm` or `Decay::portable_factor`"
+            );
+        }
+    }
+}

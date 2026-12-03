@@ -271,12 +271,14 @@ fn lm_statistic(m: &EwDiag, s3: f64, s4: f64, kappa: f64, fixed_loc: bool) -> f6
         let rho32 = rho * libm::sqrt(rho);
         (
             s3 * rho32 - 2.0 * nu * nu * nu,
-            s4 * rho * rho + 4.0 * nu * s3 * rho32 + 6.0 * nu * nu * rho + nu.powi(4) - 3.0,
+            s4 * rho * rho + 4.0 * nu * s3 * rho32 + 6.0 * nu * nu * rho + (nu * nu) * (nu * nu)
+                - 3.0,
         )
     } else {
         (s3, s4 - 3.0)
     };
-    (skew * skew / 6.0 + kurt.max(0.0).powi(2) / 24.0) / kappa
+    let kurt = kurt.max(0.0);
+    (skew * skew / 6.0 + kurt * kurt / 24.0) / kappa
 }
 
 /// The standardized third and fourth moments `(S, R)` after the row `x` of

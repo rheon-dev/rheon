@@ -92,10 +92,11 @@ pub(crate) fn expected_info(nu: f64) -> [f64; 6] {
     let i_mm = nu * nu * libm::exp(ln_gamma(2.0 - g) - ln_gamma(g));
     let i_ss = nu;
     let i_sn = -g * (1.0 + digamma(g + 1.0));
-    let i_nn = g
-        * g
-        * (g * (g + 1.0) * (digamma(g + 2.0).powi(2) + trigamma(g + 2.0))
-            - g * g * digamma(g + 1.0).powi(2));
+    // Squares as products, not `powi`: on Windows `powi` is the C
+    // library's `pow` (LLVM has no `__powidf2` there), whose last bits are
+    // the platform's, and the fit's start is decided at the rounding.
+    let (d1, d2) = (digamma(g + 1.0), digamma(g + 2.0));
+    let i_nn = g * g * (g * (g + 1.0) * (d2 * d2 + trigamma(g + 2.0)) - g * g * (d1 * d1));
     [i_mm, 0.0, 0.0, i_ss, i_sn, i_nn]
 }
 

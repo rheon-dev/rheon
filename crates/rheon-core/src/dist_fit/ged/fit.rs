@@ -206,7 +206,7 @@ fn obs_at(y: f64, theta: &[f64; 3]) -> Option<[f64; 6]> {
     let o_ma = -(t / z) * (1.0 + a * u) / s;
     let o_ss = a * a * t;
     let o_sa = -t * (1.0 + a * u);
-    let o_aa = g * g + 2.0 * g * g * g * digamma(g) + g.powi(4) * trigamma(g) + t * u * u;
+    let o_aa = g * g + 2.0 * g * g * g * digamma(g) + (g * g) * (g * g) * trigamma(g) + t * u * u;
     let o = [o_mm, o_ms, o_ma, o_ss, o_sa, o_aa];
     o.iter().all(|v| v.is_finite()).then_some(o)
 }

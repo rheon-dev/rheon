@@ -1072,7 +1072,12 @@ treats the math library's last bits its own way.** `exp`, `ln`, `exp2` and
 `powf` differ in their last bits between Apple's library, glibc and each
 Windows build's `ucrtbase.dll`. A pure-Rust copy, the `libm` crate, gives
 the same bits everywhere, but measured 1.4 times as slow for `exp` and
-`exp2` and 3.5 to 4.5 times for `powf`.
+`exp2` and 3.5 to 4.5 times for `powf`. On Windows `powi` is one of
+them: LLVM has no `__powidf2` there, so a `powi` whose exponent it cannot
+see as a constant, which is every call in a debug build, is the C
+library's `pow`. Elsewhere it is an exact chain of products. A square or a
+fourth power that must be the same bits everywhere, in a module or in a
+test's stream, is written as a product.
 
 **rheon-core calls the platform's library, and the copy only where one of
 four cases needs it** (the user, 2026-11-29: a precise match between

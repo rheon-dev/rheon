@@ -1246,7 +1246,14 @@ fn since_2_0_frame() -> DataFrame {
     let mut g = Vec::new();
     for i in 0..SINCE_N {
         var = omega + (alpha + if prev < 0.0 { gamma } else { 0.0 }) * prev * prev + beta * var;
-        let chi2: f64 = (0..nu as usize).map(|_| normal().powi(2)).sum();
+        // A square as a product: `powi` is the C library's `pow` on
+        // Windows, which once moved this frame there.
+        let chi2: f64 = (0..nu as usize)
+            .map(|_| {
+                let n = normal();
+                n * n
+            })
+            .sum();
         prev = var.sqrt() * normal() / (chi2 / nu).sqrt() * ((nu - 2.0) / nu).sqrt();
         clock += ((r() + 1.0) * 3.0).floor() * 0.25;
         let (x0, x1) = (r(), r());

@@ -100,11 +100,13 @@ fn per_row(value: Value, k: usize, m: usize) -> f64 {
 /// [`per_row`], through `AnyModel::step_into` into one kept `Step` where
 /// `into`, as the bank steps a model.
 fn per_row_with(value: Value, k: usize, m: usize, into: bool) -> f64 {
-    let nonneg = value
+    let kind = value
         .get("model")
         .and_then(|v| v.get("type"))
         .and_then(|v| v.as_str())
-        == Some("glm");
+        .unwrap_or_default()
+        .to_owned();
+    let nonneg = kind == "glm";
     let mut model = model(value);
     let mut s = 7u64;
     let rows: Vec<(Vec<f64>, Vec<Option<f64>>)> = (0..WARM + ROWS)
@@ -125,16 +127,34 @@ fn per_row_with(value: Value, k: usize, m: usize, into: bool) -> f64 {
     let mut kept = rheon_polars::rheon_core::Step::default();
     // One row into the buffer before the count, which sizes it.
     model.step_into(&rows[WARM - 1].0, &rows[WARM - 1].1, 1.0, 0.0, &mut kept);
+    // Each row's count and what its `Step` reported, kept in room made
+    // before the count, so that a bound past on one platform names the rows
+    // that allocated and whether they carried their own target weights.
+    let mut each: Vec<(usize, usize, usize)> = Vec::with_capacity(ROWS);
     let before = calls();
-    for (x, y) in &rows[WARM..] {
-        if into {
+    for (i, (x, y)) in rows[WARM..].iter().enumerate() {
+        let at = calls();
+        let weights = if into {
             model.step_into(x, y, 1.0, 1.0, &mut kept);
-            std::hint::black_box(&kept);
+            std::hint::black_box(&kept).target_n_eff.len()
         } else {
-            std::hint::black_box(model.step(x, y, 1.0, 1.0));
-        }
+            std::hint::black_box(model.step(x, y, 1.0, 1.0))
+                .target_n_eff
+                .len()
+        };
+        each.push((i, calls() - at, weights));
     }
-    (calls() - before) as f64 / ROWS as f64
+    let total = calls() - before;
+    let fewest = each.iter().map(|e| e.1).min().unwrap_or(0);
+    let more: Vec<_> = each.iter().filter(|e| e.1 > fewest).take(8).collect();
+    if !more.is_empty() {
+        let how = if into { "step_into" } else { "step" };
+        eprintln!(
+            "{kind} through {how}, rows past {fewest} allocations (row, allocations, own \
+             target weights): {more:?}"
+        );
+    }
+    total as f64 / ROWS as f64
 }
 
 fn check(what: &str, got: f64, bound: f64, before: f64) {

@@ -14,10 +14,13 @@ fn ulps(got: f64, want: f64) -> f64 {
     (got - want).abs() / ulp
 }
 
-/// The log-spaced grid `lo · r^k` up to `hi`.
+/// The log-spaced grid `lo · r^k` up to `hi`, from the `libm` crate's
+/// `pow`: the same points on every platform. The platform's `powf`, and
+/// `powi`, which on Windows is the C library's `pow`, put them an ulp or
+/// so apart there, and an ulp of `x` moved the worst case found.
 fn grid(lo: f64, hi: f64, n: usize) -> Vec<f64> {
-    let r = (hi / lo).powf(1.0 / (n - 1) as f64);
-    (0..n).map(|k| lo * r.powi(k as i32)).collect()
+    let r = libm::pow(hi / lo, 1.0 / (n - 1) as f64);
+    (0..n).map(|k| lo * libm::pow(r, k as f64)).collect()
 }
 
 #[test]
@@ -63,16 +66,20 @@ fn the_incomplete_gamma_meets_its_closed_forms() {
         // corrected to first order (the rounded root alone moves erfc by
         // `x` ulps out here).
         let s = x.sqrt();
-        let s_lo = s.mul_add(-s, x) / (2.0 * s);
+        let s_lo = libm::fma(s, -s, x) / (2.0 * s);
         let slope = std::f64::consts::FRAC_2_SQRT_PI * libm::exp(-x) * s_lo;
         worst[2] = worst[2].max(ulps(gammaincc(0.5, x), libm::erfc(s) - slope));
         worst[3] = worst[3].max(ulps(gammainc(0.5, x), libm::erf(s) + slope));
     }
-    // The bounds are the measured worst (5, 5, 18, 6 ulps, x86-64 Linux,
-    // 2026-11-23) rounded up: the closed forms are themselves the `libm`
-    // crate's, within an ulp or two, and erf's argument is corrected for
-    // its root's rounding only to first order.
-    for (w, bound) in worst.iter().zip([8.0, 8.0, 24.0, 8.0]) {
+    // The bounds are the measured worst, 4, 4, 34 and 5 ulps, the same on
+    // every platform: the grid, the closed forms (the `libm` crate's, within
+    // an ulp or two) and the functions call no platform library, and erf's
+    // argument is corrected for its root's rounding only to first order.
+    // The 34 is `Q(1/2, x)`'s own error at x = 1.8498212623808483 (against
+    // 200-bit mpmath, the closed form there is exact); the platforms' grids
+    // of `powf` and `powi` had missed that point on macOS and Linux (18
+    // ulps on x86-64 Linux, 2026-11-23); Windows' grid measured 34.
+    for (w, bound) in worst.iter().zip([4.0, 4.0, 34.0, 5.0]) {
         assert!(*w <= bound, "{w} ulps against {bound}");
     }
     // Integer a: Q(n, x) = e⁻ˣ Σ_{k<n} xᵏ/k!.

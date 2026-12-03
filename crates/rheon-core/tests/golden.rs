@@ -5980,7 +5980,14 @@ fn heavy_signature(family: DistFamily) -> Vec<f64> {
     let mut out = Vec::new();
     for i in 0..1_000 {
         let z = normal();
-        let chi: f64 = (0..4).map(|_| normal().powi(2)).sum();
+        // A square as a product: `powi` is the C library's `pow` on
+        // Windows, whose last bits are the platform's.
+        let chi: f64 = (0..4)
+            .map(|_| {
+                let n = normal();
+                n * n
+            })
+            .sum();
         let t = z / libm::sqrt(chi / 4.0);
         let step = m.step(&[], &[Some(1.0 + 2.0 * t + 0.6 * t.abs())], 1.0, 1.0);
         if matches!(i, 300 | 600 | 999) {

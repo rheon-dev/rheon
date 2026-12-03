@@ -339,6 +339,14 @@ fn the_first_learned_row_takes_the_bound() {
 /// switch on, digested and held to the digest the build before the term
 /// (b6ebef9b4) gives for the same streams. The Gamma and the Tweedie take
 /// no term: their own goldens and fixtures hold their bits.
+///
+/// The streams pass through the platform's `exp` (the links' inverses)
+/// and `exp2` (the decay), whose last bits differ between Apple's library,
+/// glibc and each Windows build's, so the digest is the platform's that
+/// the build before the term ran on, macOS on arm64, and is held there.
+/// What it holds, the switch restoring the old step's arithmetic, is the
+/// same code on every platform; elsewhere the streams still run, every
+/// number finite.
 #[test]
 fn the_term_off_is_the_fisher_step_to_the_bit() {
     let mut h = 0xcbf2_9ce4_8422_2325_u64;
@@ -357,13 +365,18 @@ fn the_term_off_is_the_fisher_step_to_the_bit() {
         m.work.first_order = true;
         for (i, (x, y)) in stream(family, 400, 5).iter().enumerate() {
             let w = (i % 5) as f64 * 0.5;
-            eat(m.step(x, &[Some(*y)], 1.0, w).pred[0]);
+            let p = m.step(x, &[Some(*y)], 1.0, w).pred[0];
+            assert!(p.is_finite() || i == 0, "{family:?} row {i}: {p}");
+            eat(p);
         }
         for b in m.beta.iter().chain(&m.gram).flatten() {
+            assert!(b.is_finite(), "{family:?}: {b}");
             eat(*b);
         }
     }
-    assert_eq!(h, FIRST_ORDER_DIGEST);
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        assert_eq!(h, FIRST_ORDER_DIGEST);
+    }
 }
 
 /// [`the_term_off_is_the_fisher_step_to_the_bit`]'s digest, from the build

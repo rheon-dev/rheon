@@ -595,6 +595,12 @@ fn lcg(s: &mut u64) -> f64 {
 /// of six uniforms on [-1, 1] has variance 2, so it over the root of 2. Sums
 /// and one correctly rounded square root, so the same bits on every
 /// platform.
+/// `v²` as a product: `powi` is the C library's `pow` on Windows, whose
+/// last bits are the platform's, and a case's rows are compared to the bit.
+fn square(v: f64) -> f64 {
+    v * v
+}
+
 fn gauss(s: &mut u64) -> f64 {
     (0..6).map(|_| lcg(s)).sum::<f64>() / 2f64.sqrt()
 }
@@ -675,7 +681,7 @@ impl Case {
                     Targets::GammaDraw(t) => (0..t)
                         .map(|j| {
                             let mean = (2.0 + 0.8 * x0 - 0.4 * x1) * (1.0 + j as f64);
-                            let chi: f64 = (0..8).map(|_| gauss(&mut s).powi(2)).sum();
+                            let chi: f64 = (0..8).map(|_| square(gauss(&mut s))).sum();
                             (!null).then_some(mean * chi / 8.0)
                         })
                         .collect(),
@@ -708,7 +714,7 @@ impl Case {
                     Targets::HeavyTailed(t) => (0..t)
                         .map(|j| {
                             let z = gauss(&mut s);
-                            let chi: f64 = (0..3).map(|_| gauss(&mut s).powi(2)).sum();
+                            let chi: f64 = (0..3).map(|_| square(gauss(&mut s))).sum();
                             let tt = z / (chi / 3.0).sqrt();
                             let (level, scale) = if i < 300 { (0.0, 1.0) } else { (5.0, 3.0) };
                             let k = 1.0 + j as f64;

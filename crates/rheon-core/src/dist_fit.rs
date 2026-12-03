@@ -100,6 +100,18 @@
 //! read the ratio `Σω²/W²`, never a square of a weight, which under
 //! `10⁻¹⁵⁴` would be 0.
 //!
+//! **The same numbers on every platform.** The decay, `exp2` and `pow`,
+//! and every `ln`, `exp` and `pow` of the families' densities, scores and
+//! quantiles are the `libm` crate's, not the platform's math library, and
+//! each square or fourth power is a product, not `powi`, which on Windows
+//! is the C library's `pow`. A fit by likelihood starts where its
+//! optimizer's comparisons at the rounding stop, and the online steps
+//! after it carry that start on: one unit in the last place of one row's
+//! target at row 10 of a heavy-tailed stream moved the GED's shape at row
+//! 450 by 3·10⁻⁶ of itself. So the platform's last bits would choose the
+//! fit, and here a row's outputs and the state are the same bits
+//! everywhere.
+//!
 //! **State**, per target, in bytes: the moments' 32; the t's and the GED's
 //! 136 more, the skewed t's 192, Johnson's SU's and the NIG's 288; and,
 //! for a family fitted by likelihood, its start's buffered rows until it
@@ -905,7 +917,7 @@ impl DistFit {
         } else {
             weight
         };
-        let lam = self.cfg.decay.factor(d_clock);
+        let lam = self.cfg.decay.portable_factor(d_clock);
         self.w_sum = lam * self.w_sum + weight;
         let shift = self.cfg.floc.unwrap_or(0.0);
         let fixed_loc = self.cfg.floc.is_some();
