@@ -138,7 +138,15 @@ def test_lee_myklands_statistic_and_flag_are_intradayjumptests(n, step, by, per,
     ``β = 0.95``; the planted jumps are flagged and most rows are not, so
     both sides of the threshold are met. ``realized``'s own flag at
     ``lm_alpha = 0.05`` reads its own ``n``, the returns before the row, and
-    agrees with ``intradayJumpTest``'s wherever the two thresholds do."""
+    Student's t of the ``K - 2`` products behind ``σ`` where
+    ``intradayJumpTest`` reads the normal: scipy's t is its oracle away from
+    the threshold (``ref.flags``), and it agrees with ``intradayJumpTest``'s
+    flag wherever the two rules do. At ``K = 10`` the t has about 6 degrees
+    of freedom, so a row the normal flags may stand below the t's critical
+    value (row 91 of the first case: ``c |lm|`` 5.04 against the normal's
+    3.55 and the t's 7.00, task 585); the guard once read the normal's
+    threshold as ``realized``'s own, which it has not been since the flag
+    read the t."""
     r = ref.sv_returns(n, 7 + k, True)
     p, _, rr = _prices_and_returns(r)
     out = _lm_hf(ro.FloatVector(p), step, by, per, k)
@@ -155,7 +163,16 @@ def test_lee_myklands_statistic_and_flag_are_intradayjumptests(n, step, by, per,
     assert hf_flags and len(hf_flags) < n // 20, sorted(hf_flags)
     for at in (0.3, 0.7):
         assert int(at * n) in hf_flags, at
+    sides = {"agree": 0, "the t alone withholds": 0}
     for i in range(k, n):
-        own = C * ref.critical(i, 0.95)
-        if (C * abs(lm[i]) > own) == (i in hf_flags):
-            assert flag[i] == (i in hf_flags), i
+        m = min(i - 1, k - 2)
+        near = [ref.flags(lm[i] * (1 + s * 1e-9), i, m, 0.95) for s in (-1, 1)]
+        if near[0] != near[1]:
+            continue
+        assert flag[i] == near[0], i
+        if near[0] == (i in hf_flags):
+            sides["agree"] += 1
+        else:
+            assert i in hf_flags and not flag[i], i
+            sides["the t alone withholds"] += 1
+    assert sides["agree"] > n // 2, sides

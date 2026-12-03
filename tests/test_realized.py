@@ -211,6 +211,40 @@ def test_lee_myklands_statistic_and_its_flag():
     assert lax["lm_jump_r"].sum() > out["lm_jump_r"].sum()
 
 
+def test_at_a_short_window_the_flag_reads_the_t_not_the_normal():
+    """At ``K = 10`` ``σ`` is the mean of 8 products, and the flag's t has
+    ``2·8 / (π²/4 + π - 3)``, about 6, degrees of freedom: row 91 of a
+    390-return day, ``c |lm|`` 5.04, passes the paper's normal critical
+    value (3.55 for its 91 returns; ``highfrequency``'s ``intradayJumpTest``
+    reads 3.89 for the day's 391 prices) but not the t's 7.00, so it is not
+    flagged. The R oracle's guard read the normal's threshold as the flag's
+    own and failed there (task 585). Every row away from the t's threshold
+    is scipy's t, on both sides, and the largest planted jumps are flagged."""
+    n, k = 390, 10
+    r = ref.sv_returns(n, 7 + k, True)
+    spec = rp.spec.realized("v", targets=["r"], half_life=INF, lm_window_rows=k, lm_alpha=0.05)
+    out = _fit(spec, _frame(r))
+    lm = out["lm_r"].to_numpy()[:n]
+    flag = out["lm_jump_r"].to_list()[:n]
+    c = math.sqrt(2 / math.pi)
+    assert c * abs(lm[91]) > c * ref.critical(91, 0.95)
+    assert c * abs(lm[91]) > c * ref.critical(n + 1, 0.95)
+    assert not ref.flags(lm[91], 91, k - 2, 0.95)
+    assert flag[91] is False
+    sides = {True: 0, False: 0, "normal alone": 0}
+    for i in range(k, n):
+        m = min(i - 1, k - 2)
+        near = [ref.flags(lm[i] * (1 + s * 1e-9), i, m, 0.95) for s in (-1, 1)]
+        if near[0] == near[1]:
+            assert flag[i] == near[0], i
+            sides[flag[i]] += 1
+            if not flag[i] and c * abs(lm[i]) > c * ref.critical(i, 0.95):
+                sides["normal alone"] += 1
+    assert sides[True] >= 4 and sides[False] > n // 2 and sides["normal alone"] >= 1, sides
+    for at in (0.3, 0.7):
+        assert flag[int(at * n)], at
+
+
 KWS = [
     {"half_life": 40.0, "lm_window_rows": 30},
     {"half_life": INF, "window_rows": 60},
