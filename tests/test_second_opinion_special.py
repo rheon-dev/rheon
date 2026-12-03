@@ -7,6 +7,7 @@ the closed forms and identities (``crates/rheon-core/src/special/tests.rs``).
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import numpy as np
@@ -179,7 +180,12 @@ class TestSpecialFunctionsAreScipys:
         a_g, b_g, x_g = np.meshgrid(self.SHAPES, self.SHAPES, np.geomspace(1e-6, 0.999, 60))
         for name, oracle, bound in (
             ("beta_inc", sc.betainc, 48.0),  # measured 8.5 (t), 41.0 (general)
-            ("beta_inc_c", sc.betaincc, 240.0),  # scipy's second opinion: 221 on macOS
+            # scipy's second opinion, whose gap is scipy's: 221 on macOS and
+            # under 240 on Linux, 299 on Windows, where scipy's `betaincc` and
+            # `beta.pdf` call the MSVC C library's elementary functions;
+            # rheon's reads only the `libm` crate, the same on every platform,
+            # and its own bound is mpmath's, below.
+            ("beta_inc_c", sc.betaincc, 320.0 if sys.platform == "win32" else 240.0),
         ):
             for a, b, x in ((a_t, 0.5, x_t), (a_g, b_g, x_g)):
                 aa, bb, xx, got = self._call(name, a, b, x)
