@@ -4053,21 +4053,21 @@ def pa(
          - ``eps = 0.1``
          - ``eps = 0.5``
        * - 0.978
-         - 1.15
-         - 0.33
-         - 0.57
-         - 0.06
+         - 1.16
+         - 0.34
+         - 0.59
+         - 0.07
        * - 0.99998
          - 0.14
          - 0.14
-         - 65 (25 to 347)
-         - 1,496
+         - 36 (21 to 335)
+         - 1,195
 
     At R² 0.978 the default tube, 0.067 noise standard deviations, damps
     nothing, and a cap of 1 binds on few rows of a target of spread 2: a cap
     of 0.1 or a wider tube damps more. At R² 0.99998 the default tube is 2.2
     noise standard deviations and no cap binds. A tube of 0.1 (22 of them)
-    or 0.5 holds the fit wherever it first lands, from 25 to 347 noise
+    or 0.5 holds the fit wherever it first lands, from 21 to 335 noise
     variances over 20 seeds at 0.1. Over 108 streams and the three modes,
     the default had the smallest worst regret (R² from 0.5 to 0.99998, a
     level of 0 or plus or minus 1,000, a half-life of 50, 500 or none, one
@@ -4079,13 +4079,13 @@ def pa(
     **On a level that moves, give a larger c or difference the target.**
     The fit starts from zero coefficients, and a ``pa1`` cap of 1 moves the
     intercept about one unit a row. On a target falling from 1,000 to -1,000
-    at 0.5 a row (half-life 200, noise 0.3), the intercept stood at 51.5 at
-    row 50 and 401 at row 400, and met the level near row 670. With the
+    at 0.5 a row (half-life 200, noise 0.3), the intercept stood at 51.6 at
+    row 50 and 401 at row 400, and met the level near row 680. With the
     level as a feature too, the capped steps, mapped into the caller's units
     through the scaler, swung the fit far past the level instead. A drift
     that the intercept carries alone keeps a lag at any ``c``: 2.2 on
     average over rows 800 to 1,600 at ``c = 1000``. About half of it is the
-    tube, ``eps * sigma``, whose ``sigma`` holds the drift (97 to 143 here).
+    tube, ``eps * sigma``, whose ``sigma`` holds the drift (97 to 135 here).
     With ``eps = 0`` the lag was 1.1. Differencing the target and the moving
     features, ``y - y.shift(1)``, takes the level out of the fit: the level
     is then the last row's ``y`` plus the predicted change, and the change

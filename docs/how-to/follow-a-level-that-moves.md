@@ -37,7 +37,7 @@ the default fit lags behind.
 On a target falling from 1,000 to −1,000 at 0.5 a row, at a
 [half-life](../GLOSSARY.md#time) of 200 rows and noise 0.3, three runs
 show the cap's effect. With the intercept alone fitting the level, the
-default's intercept met the level near row 670. With the level as a
+default's intercept met the level near row 680. With the level as a
 feature too, the default cap's steps swung the fit far past the level
 instead, because each step is taken on the standardized features
 (`standardize=True`, the default) and mapped back into the caller's

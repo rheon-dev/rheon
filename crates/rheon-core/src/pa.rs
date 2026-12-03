@@ -59,7 +59,9 @@
 //! seeds): at R² 0.978 the defaults (`eps = 0.01`, `C = 1`) leave 1.15,
 //! `C = 0.1` 0.33, `eps = 0.1` 0.57 and `eps = 0.5` 0.06; at R² 0.99998 the
 //! defaults and `C = 0.1` leave 0.14, `eps = 0.1` 65 (25 to 347 over 20
-//! seeds) and `eps = 0.5` 1,496. The sweep kept `eps = 0.01` by the
+//! seeds) and `eps = 0.5` 1,496 (re-measured on 2026-12-02 with the warm-up
+//! by its condition: 1.16, 0.34, 0.59, 0.07; 0.14, 0.14, 36 (21 to 335) and
+//! 1,195; the `pa` docstring's Notes hold these). The sweep kept `eps = 0.01` by the
 //! smallest worst regret over 108 streams and the three modes. The
 //! residual's spread capped by the target's, measured beside `σ_y`, kept a
 //! start-up residual in its spread for ever without decay, and under PA-II

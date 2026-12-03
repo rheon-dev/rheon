@@ -68,12 +68,13 @@ MODELS.md](MODELS.md#bocpd--how-long-has-this-regime-lasted)).
 [§1](#1-does-hmm-recover-the-stream-that-made-it) measures the `hmm`
 case.
 
-**`corrchange`'s monitor is under its nominal size, and as powerful as its
+**`corrchange`'s monitor is at or under its nominal size, and as powerful as its
 paper.** Wied, Krämer and Dehling (WKD) tabulate its size and power for
 "i.i.d. bivariate `t_5` innovations". The monitor here is the linear form of
 their test, the CUSUM their proof reduces the statistic to. At 20,000 draws
-a cell its size is 0.029 to 0.046 against the nominal 0.05, at or under
-their Table 1 in every cell, and its size-adjusted power is within 0.023 of
+a cell its size is 0.033 to 0.051 against the nominal 0.05. Read as their
+`t_5` with a shared scale, it is under their Table 1 in five cells of six,
+and its size-adjusted power is within 0.023 of
 their Table 2 on the `t_5` design
 ([§2](#2-is-the-monitor-the-size-its-paper-says),
 [§3](#3-and-is-it-the-power-its-paper-says)).
@@ -235,27 +236,29 @@ so both are measured, with Gaussian pairs beside them:
 
 | T    | rho  | WKD Table 1 | t5 shared scale | t5 independent | Gaussian |
 |------|------|-------------|-----------------|----------------|----------|
-| 500  | -0.5 | 0.040       | 0.030           | 0.035          | 0.044    |
-| 500  | 0.0  | 0.035       | 0.029           | 0.037          | 0.041    |
-| 500  | 0.5  | 0.041       | 0.029           | 0.035          | 0.042    |
-| 1000 | -0.5 | 0.038       | 0.031           | 0.040          | 0.042    |
-| 1000 | 0.0  | 0.034       | 0.032           | 0.040          | 0.043    |
-| 1000 | 0.5  | 0.039       | 0.033           | 0.036          | 0.046    |
+| 500  | -0.5 | 0.040       | 0.036           | 0.041          | 0.051    |
+| 500  | 0.0  | 0.035       | 0.033           | 0.043          | 0.048    |
+| 500  | 0.5  | 0.041       | 0.033           | 0.041          | 0.048    |
+| 1000 | -0.5 | 0.038       | 0.034           | 0.043          | 0.046    |
+| 1000 | 0.0  | 0.034       | 0.036           | 0.044          | 0.047    |
+| 1000 | 0.5  | 0.039       | 0.036           | 0.041          | 0.050    |
 
 The table holds 20,000 replications per cell, at a nominal level of 0.05,
 where a rate from 20,000 draws has a standard error of 0.0015. Each draw is
 one span of `T` rows, tested once with `alpha_adjust="none"`.
 
-**Under the shared-scale reading, the size is 0.029 to 0.033, at or under
-WKD's Table 1 in every cell.** The linear form is the more conservative of
+**Under the shared-scale reading, the size is 0.033 to 0.036, under
+WKD's Table 1 in every cell but one,** `T = 1000` at `rho = 0`, where it
+is 0.002 above, about one standard error. The linear form is the more conservative of
 the two on heavy tails. Its sums and its denominator are made of the same
 rows, so a few large rows lift the denominator as much as the sums they
 enter. And it forms no correlation of a span's first few rows, where WKD's
 statistic gained rejections at every distribution.
-Neither reading is liberal: no `t_5` cell is above 0.040.
+Neither reading is liberal: no `t_5` cell is above 0.044.
 
-**On Gaussian pairs the size is 0.041 to 0.046**, a little under the
-nominal 0.05. `tests/test_corrchange.py` holds the test to that level on
+**On Gaussian pairs the size is 0.046 to 0.051**, about the nominal
+0.05: under it in four cells, and 0.050 and 0.051, within a standard
+error of it, in the other two. `tests/test_corrchange.py` holds the test to that level on
 Gaussian pairs at `T = 500`, for `rho` of 0 and 0.5, and again at 0.5 with
 one column multiplied by 100. Its extended tier holds the size at 8 to 1000
 rows, at correlations up to 0.9, on `t_5`, GARCH and scales that double.

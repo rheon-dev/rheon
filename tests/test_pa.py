@@ -367,7 +367,7 @@ def test_the_trade_off_the_docstring_states():
     stds. At R² 0.99998 the default's band is 2.2 noise stds and no cap
     binds: 0.14 at the defaults and at `c = 0.1` alike, where `eps = 0.1`'s
     band, 22 noise stds, holds the fit wherever it first lands inside it
-    (task 207: a median of 65, from 25 to 347 over 20 seeds). The values are
+    (re-measured 2026-12-02: a median of 36, from 21 to 335 over 20 seeds). The values are
     held with room."""
     default = _excess_over_the_noise(0.978)
     capped = _excess_over_the_noise(0.978, c=0.1)
