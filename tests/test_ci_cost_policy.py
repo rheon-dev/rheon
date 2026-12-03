@@ -80,7 +80,17 @@ class TestEveryJobIsBounded:
     #: 2026-10-13, and one was cancelled at 120 after its tests had passed;
     #: `windows-2022`'s two-thread legs took 2.4 to 2.9 hours by 2026-10-28,
     #: and one was cancelled at 180 two minutes short of passing.
-    LONGER_WHILE_PUBLIC = {("ci.yml", "test"): 300}
+    #: The release's wheel builds and its suites on the newest, floor and next
+    #: Polars and NumPy: in 2.1.0's release run (47128644124) the Intel macOS
+    #: wheel alone took 1h43m and the suites were cut at 60 minutes, 75-85%
+    #: done; a release is dispatched by hand, a few times a year.
+    LONGER_WHILE_PUBLIC = {
+        ("ci.yml", "test"): 300,
+        ("release.yml", "build"): 240,
+        ("release.yml", "next-polars"): 150,
+        ("release.yml", "floor-polars"): 150,
+        ("release.yml", "next-numpy"): 150,
+    }
 
     @pytest.mark.parametrize("name", sorted(ALL))
     def test_every_job_has_a_timeout(self, name):
