@@ -130,7 +130,7 @@ def dist_fit(
         Per target: the fit's distribution function at the row's own value,
         and the log of its density there. Null where the target is.
     ``withheld_reason_<t>``
-        Per target, why the target's fields above are null, as an ``Enum``:
+        Per target, why the target's fields above are null, a ``Categorical``:
         ``no_weight`` (nothing learned yet, or a weight the decay has aged
         to nothing), ``min_weight`` (under the floor) or
         ``degenerate_variance`` (every value learned was the same, or equal

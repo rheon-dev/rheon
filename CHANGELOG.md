@@ -25,7 +25,10 @@ workload that reaches every model with the newest release's, bit for bit,
 on Linux, macOS and Windows (`scripts/compare_release.py`). It reads the
 `Moves:` clauses of the entries above that release's section, and fails
 on a field that moved, or went, that none of them names. A field or a
-model that only the new build has is listed as an addition and passes.
+model that only the new build has is listed as an addition and passes. The
+comparison runs no helper function, so a helper's move (`rheon.gram`,
+`rp.eval`, `rheon.corr`, `rp.ops`) is stated in its entry as `Helpers move:` and the
+functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
@@ -63,14 +66,19 @@ model that only the new build has is listed as an addition and passes.
   clock units.
 - **A row of weight 0 moves no formula target** (PLAN 584 CC1, X5-6): no
   window core is fed it, so its value is in no other row's target and it is
-  no row of a row clock (hard rule 9). Moves: every formula target's value,
-  and every output after it, on a stream with rows of weight 0.
+  no row of a row clock (hard rule 9). Every formula target's value moves,
+  and every output after it, on a stream with rows of weight 0. Moves:
+  `*.pred_*`, `*.resid_*`, `*.coef`, `*.weight_sum`, on such a stream.
 - **A model state is serialized by name** (PLAN 584 CC3, M22-6): named
   msgpack, as every file the library writes, or JSON. The positional form
   (`rmp_serde::to_vec`) is not supported: a field skipped while empty
   slides a later one into its slot, which 31 structs could do, the clock in
   every bank file among them. 2.0.0's own fixtures in that form still load
-  but for `deco` and `lasso`. `sgd` writes its rules as a field, `rules`.
+  but for `deco` and `lasso`: **a `deco` or `lasso` core state that a
+  Rust caller of 2.0.0 wrote positionally does not load.** No file the
+  library writes is affected: a bank file, `ModelBank.save` and
+  `save_bytes`, the command line's state and every Python path write the
+  named form, which loads. `sgd` writes its rules as a field, `rules`.
 - **One span clock** (PLAN 584 CC2, M22-4, M22-5, P3-12): every window
   over the clock keys a row by its own stamp, on the row clock too, where
   a skipped row takes its row number (`isotonic`, `expectile`, `ddsketch`,
@@ -97,7 +105,7 @@ model that only the new build has is listed as an addition and passes.
   command line's `max_total_bytes`. Rows held under `embargo` are counted,
   and said past 256 KiB a group where no cap is given (P4a-8).
   `refresh_time(max_total_bytes=)` bounds its groups the same way (P4b-7).
-  `bars` holds a loaded state to the caller's caps (P4b-15). Moves: nothing at
+  `bars` holds a loaded state to the caller's caps (P4b-15). No output moves at
   the defaults.
 - **A group's `max_state_bytes` is the group's in all** (PLAN 584 X3-2):
   where a spec gives it, its robust SE, feature KS (now every instance's),
@@ -107,8 +115,8 @@ model that only the new build has is listed as an addition and passes.
   given keeps each part's default. `hmm`'s states are held to their bytes,
   `ewm_moments`' cap to the 64 MiB ceiling, a restored `micro` to
   `max_clusters`, and nine kinds' byte checks saturate instead of wrapping
-  (X3-3, X3-4). Moves: specs that give `max_state_bytes` beside a grid or a
-  second part refuse at the share.
+  (X3-3, X3-4). No output moves; specs that give `max_state_bytes` beside a
+  grid or a second part refuse at the share.
 - **Totals and closes for the stream operators** (PLAN 584 P2-9, P6-10,
   P4b-15): `merge` and `with_windows` take `max_total_bytes` (1 GiB, said;
   refused where set; `with_windows` refuses the chunk whole);
@@ -117,8 +125,8 @@ model that only the new build has is listed as an addition and passes.
   step-back notice says the state's total of skipped rows, a monotone
   close's closed groups kept. `window_budget` and `refit_budget` are
   settings of the run, left out of a load's comparison. The state-cap
-  pre-pass replays a session-closing spec span by span. Moves: the skip
-  notice's text.
+  pre-pass replays a session-closing spec span by span. No output moves;
+  the skip notice's text does.
 - **`ddsketch` collapses at its cap** (PLAN 584 X3-7): DDSketch's bounded
   form merges the smallest magnitudes of the sketch with the most buckets
   where a row would pass `max_state_bytes`, and the run goes on; a level
@@ -131,7 +139,7 @@ model that only the new build has is listed as an addition and passes.
   and feature sets' systems, `lasso`'s `penalties` and `micro`'s
   `max_clusters`: past 256 KiB (and their default's bytes) a notice says
   so where no `max_state_bytes` is given; where one is, a setting past it
-  is refused. Moves: nothing.
+  is refused. No output moves.
 - **A start retried until it passes holds its level over all its tries**
   (PLAN 584 CC7): `garch`'s and `dcc`'s likelihood-ratio test and
   `sarima`'s factor-pair test read the `j`-th try at `0.001 / (j (j +
@@ -177,7 +185,8 @@ model that only the new build has is listed as an addition and passes.
   linearized step, counts of mean 50 first predicted 4.4e10 and the inverse
   link died on a first Gamma target above 3. A row whose index has no mean
   is `not_identified`. `filter="ekf"`/`"ukf"` with a Gaussian identity
-  observation is refused (M1-9). Moves: every nonlinear `kalman` field.
+  observation is refused (M1-9). Every nonlinear `kalman` field moves; none
+  was in a release.
 - **`kalman`'s `coef_prior` under `standardize` is the caller's prior**
   (PLAN 584 M1-3); it was 17.2 off at the first row on a feature of mean 10.
   Moves: `kalman.*` with `coef_prior`. A huge `p0` in the covariance form
@@ -196,8 +205,8 @@ model that only the new build has is listed as an addition and passes.
   the curvature's metric, then Newton on the face. The constant-variance
   fit with a t is held to the same optimum rule as the fit. A start
   waiting on a fit short of its optimum is withheld as `not_converged` (a
-  new category in `garch`'s and `dcc`'s `withheld_reason` `Enum`, at
-  `gmm`'s code for it), no longer `below_warm_rows`. A waiting start's
+  reason of the one `withheld_reason` list, the word `gmm` names), no
+  longer `below_warm_rows`. A waiting start's
   buffer that grew again after a ring is put back in order first; it
   fitted its rows out of order. EGARCH's upper variance bound reads the
   running mean square beside the 0.94-weighted one and grows as `hi (1 +
@@ -581,9 +590,9 @@ model that only the new build has is listed as an addition and passes.
   was `5.6e-16`. `c(φ)` is `1 − Σ aᵢ²` for the fit's weights at the phase,
   which sum to 1, so it is below 0 where the fit reaches across a gap
   between its rows; such a read is not 0 by construction and is kept. A
-  mean, and the bucket form, do not move. Moves: an
-  `ewm_profile` variance or standard deviation with `harmonics`, null at a
-  phase whose fit has no freedom (none was in a release).
+  mean, and the bucket form, do not move. Helpers move: `rp.ops.ewm_profile`'s
+  variance or standard deviation with `harmonics`, null at a phase whose
+  fit has no freedom (none was in a release).
 
 - **The names added since 2.0.0 follow one grammar** (PLAN 589; the user,
   2026-11-29). None of them was in a release, so none is read under its old
@@ -646,14 +655,20 @@ model that only the new build has is listed as an addition and passes.
     `ceil(grace_period) * max(1, n_active_leaves)`; `conformal_p_window_rows`
     scales to `ceil(10 * h)` under finite row-clock `half_life`;
     `diebold_mariano`, `clark_west`, and `giacomini_white` gate HAC degrees of
-    freedom and `min_samples` on Kish `n_eff` under `half_life`; `metrics`,
-    `interval_metrics`, and `pinball` exclude zero-weight rows from
+    freedom and `min_samples` on Kish `n_eff` under `half_life`; `metrics`
+    (its `pinball` loss too) and `interval_metrics` exclude zero-weight rows from
     `min_samples` and `ssc`; and `ModelBank.check()` uses MacKinnon finite-sample
     critical values down to `n = 25` and a 5% Lasso solve-failure rate.
+    At a `bins` other than 16 `marginal`'s edges move, and with them every
+    column of `ModelBank.marginal()`; `bin_warm_rows=1000` restores 2.0.0's.
+    Helpers move: `rp.eval.metrics`, `rp.eval.diebold_mariano`,
+    `rp.eval.clark_west`, on rows of weight 0 or under `half_life`. Moves: `marginal.*`, `bocpd.*`.
 
 - **Pre-release parameter naming consistency across unreleased post-2.0.0
   APIs** (PLAN 588): renamed 15 unreleased parameter surfaces for cross-library
-  consistency without touching any stable 2.0.0 parameter:
+  consistency without touching any stable 2.0.0 parameter (`rheon.corr` is
+  unstable, so `epps_invert`'s `L`, which 2.0.0 had, is renamed, and `L=`
+  now fails with a `TypeError`):
   `rp.stream.merge(by -> group)`; `rp.ops.stl`/`mstl(window -> window_rows)`;
   `CommonKwargs` `feature_ks_window`/`feature_ks_recent` →
   `feature_ks_window_rows`/`feature_ks_recent_rows`; `rp.spec.realized`
@@ -739,7 +754,7 @@ model that only the new build has is listed as an addition and passes.
   moved, which takes `ξ` off its null law (0.93 of spans of 1,000 rows
   flagged at 0.9 with one scale doubling, nothing else moving), the flag
   is withheld, null, and `withheld_reason` names it `scale_ratio_moved`, a
-  new reason, last in precedence. (2) `kind="sequential"` compares the
+  new reason, named where no bank gate withheld the row. (2) `kind="sequential"` compares the
   monitored rows' correlation with the history's on Fisher's scale, each
   at its own variance: `((k − 3)/√(m − 3))·|atanh ρ̂_k − atanh ρ̂_h|·(1 −
   ρ̂_h²)/D̂` against Wied and Galeano's boundary at `b = (k − 3)/(m − 3)`,
@@ -758,8 +773,8 @@ model that only the new build has is listed as an addition and passes.
   kind's `perm_block`. A state saved by an earlier build loads as it was
   and goes on under the new statistics; what it keeps of the old ones is
   where they flagged (the count since the last flag, and a sequential
-  cycle's start). The new reason is a new category of every model's
-  `withheld_reason` Enum, every value as it was. Moves: `corrchange.stat`,
+  cycle's start). The new reason is a new word of the one `withheld_reason`
+  `Categorical`, every value as it was. Moves: `corrchange.stat`,
   `corrchange.crit`, `corrchange.flag`, `corrchange.since_flag`,
   `corrchange.since_change`, `*.withheld_reason`.
 
@@ -842,8 +857,8 @@ model that only the new build has is listed as an addition and passes.
   or `save_state`, and `ModelBank.save`, `save_bytes`, `write_json`, `load`
   and `load_bytes` of a bank holding a formula target, no longer issue
   `UnstableWarning` under `RHEON_WARN_UNSTABLE=1`. A formula target's
-  written form in a TOML config stays unstable, and the command line's
-  notice now names the TOML file alone.
+  written form in a TOML config is stable too, so the command line gives no
+  notice for it.
 
 - **The build and development py-polars moves 2.0.0 -> 2.1.0** (task 540).
   The declared range `>=1.37.0,<3` is unchanged: rust `polars` 0.55.2 and
@@ -960,9 +975,54 @@ model that only the new build has is listed as an addition and passes.
   weighted likelihood, with a convergence guard; the skewed t's `lambda` is
   released only where the joint Wald test of `(df, lambda)` against the normal
   identifies the skew. Checked against scipy's and arch's weighted fits, and
-  against mpmath where scipy is inexact. Its limit: a skewed t whose skew is
-  near its bound (`|lambda|` near 0.99) withholds 41 to 53 percent of rows as
-  `not_converged`, against 12 percent at 0.9.
+  against mpmath where scipy is inexact. `es_levels` names the shortfalls'
+  levels, `floc` fixes the location as scipy's `fit(floc=)` does. Its limit:
+  a short memory, where sampling noise alone moves a fit by its trust
+  radius: at a half-life of 20 rows on t(4) streams the t withheld 8% to
+  14% of its rows as `not_converged`, the skewed t 22% to 28%.
+
+- **`sarima`, a seasonal ARIMA with exogenous features, estimated online**
+  (task 487): for each target statsmodels' `SARIMAX(order, seasonal_order,
+  trend="n")`, its `features` the `exog`. A start maximizes the conditional
+  sum of squares on the buffered slots and is accepted where every
+  coefficient's standard error, each feature's standardized, is at most
+  `max_se` (0.1) and each factor pair passes a likelihood-ratio test at
+  χ²₂'s 0.999 point; a recursive step a slot follows it. `params` filters
+  at given parameters by the exact Kalman filter instead.
+  `enforce_stationarity` and `enforce_invertibility` (on) hold the factors
+  as `SARIMAX`'s transforms do; `spacing` is the clock units a slot (required
+  on a temporal clock), a null target a slot not observed. No decay. Each
+  row reports `pred_<t>` and `resid_<t>` before it is learned, `coef` the
+  parameters. State before the start `9 (2 + k)` bytes a buffered slot, then
+  `9 (n + 2 + n² + L (6 + 2k))` a target, held to `max_state_bytes`. Held to
+  `SARIMAX.fit` within the accepted standard errors over fifty seeds, and to
+  `SARIMAX.filter` at given parameters (schema 72; fixtures
+  `sarima_buffering`, `sarima_filling`, `sarima_estimated`).
+- **`gmm`, a Gaussian mixture learned one row at a time** (task 506):
+  `n_components` components over `features`, `covariance_type` `"full"`,
+  `"diag"`, `"spherical"` or `"tied"`, named as scikit-learn's
+  `GaussianMixture` names them (`reg_covar`, `n_init`, `seed`, `max_iter`,
+  `tol`). A start by batch EM from seeded k-means++ starts is taken once the
+  fit with `n_components` beats the fit with one fewer by `delta_bic` (10)
+  of BIC and its components are told apart; the mean form of online EM
+  follows. Each row reports, before it is learned, `cluster`, `loglik`, the
+  Mahalanobis `dist` and the responsibilities `p_<j>`; `coef` each
+  component's weight, mean and covariance. State `24 (3K + Kk + c)` bytes
+  and the start's buffer, `8 (k + 1)` a row, held to `max_state_bytes`.
+  Held to scikit-learn's `GaussianMixture` for each covariance type
+  (schema 72; fixtures `gmm`, `gmm_diag`, `gmm_spherical`, `gmm_tied`,
+  `gmm_buffer`, `gmm_full_buffer`, `gmm_held_out`).
+- **`rp.ops.invert` and `rp.ops.unknown`: an equation of the row solved for
+  one unknown** (task 563): `rp.ops.invert(f, equals, lo, hi,
+  increasing=...)` gives, row by row, the `x` in `[lo, hi]` where
+  `f(x) = equals`, `f` a Polars expression in `rp.ops.unknown()` (or a
+  function returning one) of `+ - * /`, `**`, `abs`, `exp`, `log`, `sqrt`,
+  `rp.ops.norm_cdf` and columns, evaluated in Rust with no Python call a
+  row. A root is given only where the function's own rounding fixes it to
+  `abs_tol` and `rel_tol`, else null, never clipped to the bracket;
+  `detail=True` gives the certified bracket, the evaluations and a
+  `withheld_reason`. Computed by `rp.stream.with_windows`. Held to scipy's
+  `brentq` on a seeded monotone closed form.
 
 - **A supported Rust interface to the model bank: the `rheon-bank` crate**
   (PLAN 591), for a Rust program that runs the bank without Python, such as
@@ -983,7 +1043,7 @@ model that only the new build has is listed as an addition and passes.
     `take_notices` complete it, under one `Error` with a `kind`. The batch
     goes through the same frame adapter and the same bank calls as the
     Python package's, so the outputs are the same to the bit: held so on a
-    realistic stream of seven model kinds, on every frozen bank state's
+    realistic stream of six model kinds, on every frozen bank state's
     continuation, and by a Python test that continues a state saved here in
     a Rust program and loads the state it saves back.
   - **Arrow**, in `rheon_bank::arrow`: an `ArrowChunk` of `polars-arrow`
@@ -1075,7 +1135,7 @@ model that only the new build has is listed as an addition and passes.
   - **`hmm` and `bocpd` extensions** (PLAN 522, 523): `hmm` adds fixed-lag
     smoothed probabilities (`smooth_lag`), `covariance_type="spherical"`,
     partial parameter learning (`params` `"t"`/`"m"`/`"c"`), and conjugate prior
-    weights (`means_weight`, `covars_prior`, `covars_weight`); `bocpd` adds
+    weights (`means_weight`, `covariance_prior`, `covariance_weight`); `bocpd` adds
     negative-binomial run-length hazard (`hazard_kind="neg_binomial"`,
     `hazard_k`, `hazard_p`), known-variance normal-normal conjugate emission
     (`obs_var`), and atomic runtime `HeldCap` under top-level `max_state_bytes`.
@@ -1087,20 +1147,21 @@ model that only the new build has is listed as an addition and passes.
     importance-invariant updates (`invariant=True`), verified against
     `scikit-learn` and `statsmodels`.
   - **Smaller options across existing models** (PLAN 525): `kmeans` fixed
-    `centers`/`learn`/`emit_distances`/`emit_inertia`, `ew_class` fixed
+    `centers`/`learn`/`emit_distances`/`emit_inertia` (`n_clusters` then
+    optional, `len(centers)`), `ew_class` fixed
     `priors`/`reg_param`/`var_smoothing`, `holt` `start="known"` with
     `forecast_spans`, `corrchange` Holm-Bonferroni (`alpha_adjust="holm"`) and
     `emit_n_flagged`, and standalone rolling two-sample KS feature health
-    (`feature_ks_window`, `feature_ks_recent`) bounded by top-level
+    (`feature_ks_window_rows`, `feature_ks_recent_rows`) bounded by top-level
     `max_state_bytes`.
 
 - **Nonlinear observation filters (EKF and UKF) on `kalman`** (PLAN 497):
   `rp.spec.kalman` accepts GLM observation `family` (`"gaussian"`, `"poisson"`,
-  `"gamma"`, `"binomial"`, `"tweedie"`), `link`, `dispersion`, `tweedie_power`,
+  `"gamma"`, `"binomial"`, `"tweedie"`), `link`, `dispersion`, `var_power`,
   `filter` (`"ekf"` or `"ukf"`), `ukf_rule` (`"scalar_index"` default — 4.07×
   faster than `"merwe"` at `k = 20` on arm64 and feature-order invariant — or
-  `"merwe"` with `alpha`/`beta`/`kappa`), and `ukf_noise` (`"exact"` or
-  `"plugin"`). Composes with fixed-lag RTS smoothing (`smooth_lag`), uses
+  `"merwe"` with `ukf_alpha`/`ukf_beta`/`ukf_kappa`), and `ukf_noise`
+  (`"expected"` or `"plugin"`). Composes with fixed-lag RTS smoothing (`smooth_lag`), uses
   pure-Rust `libm` transcendentals, leaves linear `kalman` bit-identical, and
   matches `filterpy` within `1.32e-15` across 9 × 50-seed oracle grids
   (x86-64/aligned timings owed at task 583).
@@ -1149,9 +1210,9 @@ model that only the new build has is listed as an addition and passes.
   leave), and Chatterjee's xi (`"xi"`, ties in `x` broken deterministically by
   arrival order). Ratio-form MI uses `libm::log` for cross-platform bit
   stability, with per-cell row counts and cancellation resumming under windows.
-  Bin edges may be fixed upfront (`bin_edges`, `target_bin_edges`) or learned
-  once from `bin_warm_rows` (default `min(1000, window_rows)` under
-  `window_rows`, else `1000`) or `bin_warm_span` clock units under `"quantile"`
+  The tables take `bins` and `target_bins` bins. Bin edges may be fixed upfront (`bin_edges`, `target_bin_edges`) or learned (`bin_rule`, `"quantile"` or `"fixed"`)
+  once from `bin_warm_rows` (default
+  `max(ceil(125 max(B_x, B_y)² / 32), 5 B_x B_y)`) or `bin_warm_span` clock units under `"quantile"`
   or `"fixed"`. Rank measures run over `window_rows` or `window_size`
   (`closed="right"` or `"both"`), with periodic per-row refresh for Spearman
   and xi via `rank_every_rows` / `rank_every`; `ModelBank.dependence(spec,
@@ -1167,11 +1228,11 @@ model that only the new build has is listed as an addition and passes.
   45.0 µs/row (98.2 KiB) ranks at `rank_every_rows=10` (260.5 µs at 1), and
   54.5 µs/row (130.6 KiB) combined at `rank_every_rows=10` (269.3 µs at 1).
 - **`hoeffding_tree_classifier` and `hoeffding_tree_regressor`: online Hoeffding trees under a per-group byte cap** (PLAN 503; the user, 2026-11-27).
-  - `rp.spec.hoeffding_tree_classifier` fits Domingos and Hulten's Very Fast Decision Tree (VFDT) with per-feature per-class Gaussian observers (`n_splits = 10`), information-gain, Gini or Hellinger (2-class) splits, and majority-class, naive Bayes or adaptive naive Bayes (`"adaptive"`, default) leaf predictions. Writes `ew_class`'s outputs (`class`, `p_<label>` per declared class, `weight_sum`, `settled_frac`, `withheld_reason`) with no `coef`. Uses null-split merit `0.0` under `merit_preprune = True`, leaves zero-weight rows out of every count and observer bound (hard rule 9), and keeps deactivated leaves permanently inactive.
+  - `rp.spec.hoeffding_tree_classifier` fits Domingos and Hulten's Very Fast Decision Tree (VFDT) with per-feature per-class Gaussian observers (`n_splits = 10`), information-gain, Gini or Hellinger (2-class) splits (`split_criterion`; `min_branch_fraction` a side's least share, `max_share_to_split` the majority share past which a leaf does not try), and majority-class, naive Bayes or adaptive naive Bayes (`"adaptive"`, default) leaf predictions, naive Bayes from a leaf weight of `nb_threshold`; both trees take `max_depth`. Writes `ew_class`'s outputs (`class`, `p_<label>` per declared class, `weight_sum`, `settled_frac`, `withheld_reason`) with no `coef`. Uses null-split merit `0.0` under `merit_preprune = True`, leaves zero-weight rows out of every count and observer bound (hard rule 9), and keeps deactivated leaves permanently inactive.
   - `rp.spec.hoeffding_tree_regressor` fits an incremental mean-leaf regression tree per target with bounded Quantization Observers (`radius = 0.25`, `max_slots = 32`) and variance-reduction splits (`min_child_weight = 5.0`), scoring the exact symmetric partition `{slots <= i - 1} | {slots >= i}` via prefix/suffix merges with unaliased child statistics. Supports multiple targets, sparse nulls, formula targets, and all residual diagnostics (linear-only readings refused, no `coef`).
   - Both models enforce `max_state_bytes` (default 256 KiB, ceiling 64 MiB; multi-target regressors divide the group cap equally across targets; `hoeffding_tree_regressor` warns when `len(features) >= 20` and `max_state_bytes < 1 MiB`) by pausing splits and deactivating the lowest-promise leaves' observers (rechecked every `ceil(grace_period) * max(1, active leaves)` learned rows, persisted in state) rather than refusing rows. Both take frequency weights, refuse `half_life`, `lam`, `min_settled_frac` and hard windows, and route every transcendental through pure-Rust `libm` for cross-platform bit-identity. Two `ModelState` variants added in schema 72 (unreleased) with frozen fixtures (`hoeffding_tree_classifier`, `hoeffding_tree_classifier_capped`, `hoeffding_tree_regressor`, `hoeffding_tree_regressor_capped`, and `bank_hoeffding_tree`).
 - **`bandit`, `half_space_trees` and `random_cut_forest`: contextual bandits and streaming anomaly detectors** (PLAN 504, 507; the user, 2026-11-27).
-  - `rp.spec.bandit` fits disjoint per-arm exponentially weighted ridge models whose data decays and whose ridge prior does not (`policy="linucb"` default, `"lints"`, `"epsilon_greedy"`), emitting out-of-sample `arm`, `score`, `score_<arm>` (and `p_arm` under `"epsilon_greedy"`), with counter-based Philox4x64-10 draws keyed by spec name, each decision of positive weight drawing afresh, for chunk-invariant reproducibility. Supports decay (`half_life`/`lam`), frequency weights, `fit_intercept`, and `max_state_bytes` (default 256 KiB, ceiling 64 MiB). Verified against `mabwiser` and longhand definitions across 50 seeds.
+  - `rp.spec.bandit` fits disjoint per-arm exponentially weighted ridge models whose data decays and whose ridge prior does not (`arms` the arms it chooses among, `arm` the column of each row's logged arm, `reward` its logged reward's; `policy="linucb"` default, `"lints"`, `"epsilon_greedy"`), emitting out-of-sample `arm`, `score`, `score_<arm>` (and `p_arm` under `"epsilon_greedy"`), with counter-based Philox4x64-10 draws keyed by spec name, each decision of positive weight drawing afresh, for chunk-invariant reproducibility. Supports decay (`half_life`/`lam`), frequency weights, `fit_intercept`, and `max_state_bytes` (default 256 KiB, ceiling 64 MiB). Verified against `mabwiser` and longhand definitions across 50 seeds.
   - `rp.spec.half_space_trees` implements Tan, Ting and Liu's Half-Space Trees with fixed tumbling reference/working windows (`n_trees=10`, `height=8`, `window_rows=250`, optional per-feature `limits`, Philox4x64-10 seeding), emitting normalized anomaly `score` in `[0, 1]` after the first tumbling window (`below_warm_rows` until warm). Matches `river.anomaly.HalfSpaceTrees` to the bit on shared trees.
   - `rp.spec.random_cut_forest` implements Guha et al.'s Robust Random Cut Forest (`n_trees=40`, `tree_size=256`, `shingle_size=1`, Philox4x64-10 seeding) with the cut dimension drawn in proportion to its bounding-box span and incremental CoDisp scoring (`score >= 0`, `below_warm_rows` until `shingle_size` consecutive rows fill the buffer). Both anomaly models enforce `max_state_bytes` at spec validation (up to 64 MiB ceiling), ignore zero-weight rows (hard rule 9), and add schema-72 (unreleased) frozen fixtures (`bandit`, `half_space_trees`, `random_cut_forest`, and `bank_bandit_anomaly`).
 - **A second robust standard error, the M-estimators' sandwiches, cluster-robust errors, linear equality constraints, and top-level `max_state_bytes`** (PLAN 512, 516; the user, 2026-11-27; review 584).
@@ -1255,9 +1316,8 @@ model that only the new build has is listed as an addition and passes.
   integers on a temporal or integer clock. A multiplicative season's row
   whose target, or whose level or factor after the update, would be 0 or
   below is predicted and not learned, with the new `withheld_reason`
-  `target_not_positive`, the one reason that stands beside a prediction. Only that
-  form's `withheld_reason` Enum holds the category, so every other spec's
-  output, a `holt` without a season included, keeps its dtype. `max_state_bytes`
+  `target_not_positive`, the one reason that stands beside a prediction, a
+  word of the one `withheld_reason` `Categorical`, so no spec's dtype moves. `max_state_bytes`
   (256 KB) bounds the state, 16 bytes a seasonal value a target and the
   heuristic start's held rows, and refuses a spec past it with the bytes
   it needs. Multiplicative trends, learned parameters and the error type
@@ -1270,7 +1330,7 @@ model that only the new build has is listed as an addition and passes.
   lags the model keeps itself, with the features as exogenous regressors in
   every equation and the constant under `fit_intercept`. Its fit is one
   `ewridge` over the regressors and the targets, solved on the regressors on
-  `ewridge`'s schedule and defaults, so its running means hold the targets'
+  `ewridge`'s schedule and defaults (`solve_every`, `max_rows_between_solves`), so its running means hold the targets'
   co-moments beside the regressors'. Each declared test
   (`causality=[{"caused": ..., "causing": ...}]`) writes its statistic and
   p-value on every row, read at the last solve from one Cholesky factor
@@ -1313,7 +1373,9 @@ model that only the new build has is listed as an addition and passes.
   slot and counts in no lag; a value describing a row `min_weight` withheld
   is null. The ring's bytes are held to `max_state_bytes` (256 KB a group by
   default, 64 MiB at most) when the spec is built. Refused under
-  `covariance_form="square_root"` and beside `embargo` or `label_clock`.
+  `covariance_form="square_root"`; beside `embargo`, `label_clock` or a
+  formula target, where a row can release several held rows, the smoothed
+  fields are lists, one element a released row.
   `ModelBank.smoothed_tail` reads the last `L` observations from the state.
   Exact against the whole-prefix smoother written from the filter's pairs
   with LU gains: within 2.3e-15 on a random walk and 1.6e-13 under
@@ -1412,7 +1474,7 @@ model that only the new build has is listed as an addition and passes.
   `rp.stream.refresh_time(..., age=True)`, so that how stale a value may be
   is a threshold the user writes in Polars, such as
   `pl.col("bid_age") <= pl.duration(seconds=1)`. Under `carry`, each column
-  named is filled forward over the merged rows of each `by` group, as
+  named is filled forward over the merged rows of each `group`, as
   Polars' `forward_fill` fills it (a null is no value, so the value before
   it goes on), and a column `<c>_age` gives the row's clock less the clock
   of the row the value came from, by Polars' own subtraction of the clock's
@@ -1433,14 +1495,15 @@ model that only the new build has is listed as an addition and passes.
   since the last point, one value a column (or a series) a group, whatever
   the stream's length (the scaling cells `merge.carry_groups`,
   `merge.carry_history`, `refresh.age_groups` and `refresh.age_history`).
-  Neither state's version moves: a state without the option writes the
+  The merge state's version does not move, and the refresh state's is 3
+  at this release (2.0.0 wrote 1 and 2): a state without the option writes the
   bytes it did, and one saved with it loads only into a call with it (and
   the reverse), refused by name; frozen fixtures `merge_carry`,
   `refresh_time_age` and `refresh_time_age_held` hold each new form. The
   how-to [Merge streams by the clock](docs/how-to/merge-streams-by-the-clock.md)
   gains a staleness example. Its cost on arm64 (M4 Pro, best of 5, load 3,
   the dev-wheel build): carrying two columns of two streams of 2M rows each
-  takes 45 ns a row against 25 without, and 60 against 38 under `by` over
+  takes 45 ns a row against 25 without, and 60 against 38 under `group` over
   100 groups, about 10 ns a row a column; a merge state of 100 groups
   grows from 3.1 KB to 14 KB with two columns carried. `age=True` takes 51
   ns a tick against 46 on a joint grid of four series, and 182 against 155
@@ -1470,15 +1533,15 @@ model that only the new build has is listed as an addition and passes.
   as a feature of itself. A null learns nothing; a clock break, session
   change or reset empties the ring. A group's state is its ring, `8 W + 24`
   bytes, refused past `max_state_bytes` (256 KB) when the run is built.
-  Windows state 14, within bank schema 72: a 13 state loads as a 14
-  without a ring. They live in `rheon.polars.ops` alone.
+  The windows state's version moves (15 at this release), and an older
+  one loads as one without a ring. They live in `rheon.polars.ops` alone.
 - **`rp.ops.ewm_profile`: a column's EW mean, variance, standard deviation or
   quantile by each row's phase of a period** (PLAN 560), read at the row's
   own phase, one profile per group, in `rp.stream.with_windows`. The
   phase is Polars' `t − t.dt.truncate(period)` less an `offset`, on the
   wall clock of the clock column's own time zone, so a rush hour keeps its
   phase across a daylight-saving change; a week starts on Monday; a
-  calendar period (`"1mo"`) is refused. `buckets=` keeps a weighted
+  calendar period (`"1mo"`) is refused. `bins=` keeps a weighted
   Welford mean and variance per phase, or `ewm_quantile`'s sketch for a
   quantile; `harmonics=` fits a Fourier series of `x` and `x²` by EW least
   squares, its variance the fit of `x²` less the fit of `x` squared,
@@ -1523,8 +1586,8 @@ model that only the new build has is listed as an addition and passes.
   queue is bounded by `max_state_bytes` (256 KB a group, at most 64 MiB):
   refused when the query is built on the row clock, at the row that passes
   it on a clock; a row costs 112 bytes for one extremum on its own window.
-  The windows state is version 13, which reads a 12 as a 13 without an
-  extremum; the bank's schema stays 72, which no release has written.
+  The windows state's version moves (15 at this release), and an older one
+  loads as one without an extremum; the bank's schema stays 72, which no release has written.
   A row of weight 0 in a spec's formula target still moves its window, as
   every operator's does (recorded by a test expected to fail).
 - **`rp.stream.bars`: threshold-triggered bars** (PLAN 562). A stream
@@ -1579,8 +1642,8 @@ model that only the new build has is listed as an addition and passes.
   a group's own, computed a row at a time beside `rp.ops.increment` in
   `with_windows`, and costs 48 bytes (a run) or 88 (a drift) a group. Held
   to Polars' `rle`, numpy's weighted mean and statsmodels' `WLS`. A window
-  run's state moves to version 14; a version-13 state loads as one without
-  these.
+  run's state version moves (15 at this release); an older state loads as
+  one without these.
 - **`rp.ops.clock_step`: a decayed statistic of a time's steps** (PLAN 564,
   part 3). Each row's step is its time less the time before it in its
   group, and `rp.ops.clock_step(time, half_life=, stat=)` gives the steps'
@@ -1596,7 +1659,8 @@ model that only the new build has is listed as an addition and passes.
   `diff()` on a clock of one unit a row, to statsmodels' `DescrStatsW` on a
   temporal clock, chunk invariance and a save at every row. A group's state
   holds the moments' settings and one summary beside the increment's
-  previous value, written in the windows state's version 14.
+  previous value, written in the windows state's version (15 at this
+  release).
 - **`rp.stream.merge`: streams that each run in clock order, merged into one
   stream in clock order** (PLAN 541). It takes any number of frames or
   queries, by position or in a dict of name to frame, and gives every row
@@ -1702,7 +1766,7 @@ model that only the new build has is listed as an addition and passes.
   `rp.ops.ewm_moments`** (PLAN 554). A new spec kind,
   `rheon.spec.ewm_moments(name, terms=...)`, names its terms: each maps its
   legs, a column or a column lagged `k` back (`"x@1"`, `"x@5m"` on a
-  temporal clock), to a power, and reads it as a central, raw or
+  temporal clock, paired within `lag_tolerance`), to a power, and reads it as a central, raw or
   standardized moment or a cumulant (`kind`), plug-in or unbiased to order
   4 (`bias`, each statistic's Polars default), with its standard error
   under `emit_se=True`, decayed or over `window_rows` or `window_size`. Skew,
@@ -1721,8 +1785,8 @@ model that only the new build has is listed as an addition and passes.
   moves a byte. No output of another model moves.
 
 - **`spectral`, the power of each target at chosen periods** (task 491):
-  an exponentially weighted Fourier transform on the clock (a row a clock
-  unit without a clock column), read as scipy's `periodogram` with the
+  an exponentially weighted Fourier transform on the clock (`spacing` the clock
+  units between rows, scipy's `1/fs`; a row a clock unit without a clock column), read as scipy's `periodogram` with the
   decay's amplitudes as the window: `scaling` `"density"` (the default) or
   `"spectrum"`, the weighted mean removed under `detrend`. A direct
   transform at the periods given, `O(F)` a row, no FFT; its `sin` and
@@ -1792,8 +1856,8 @@ model that only the new build has is listed as an addition and passes.
   no state file moves a byte where a spec gives what it gave before; per row
   `huber` and `sgd` with their default refit are level (arm64 release, best
   of 7, 20 features: 179.8 against 179.0 ns and 134.1 against 131.6 ns).
-  `marginal`'s `bin_warm_rows` and `bin_refit_rows`, and `corrchange`'s
-  `window_rows` and `monitor_rows`, take no clock form yet.
+  `marginal`'s `bin_warm_rows` and `bin_refit_rows` take no clock form
+  (`corrchange` takes `window_size` and `monitor_span`, below).
 
 - **`refit_span` for `glm` and `expectile`: the first rows' refit over a span
   of the clock** (task 538), beside `refit_rows`' count, so a temporal
@@ -1888,8 +1952,9 @@ model that only the new build has is listed as an addition and passes.
   `β = (G + r·(W/S)·D)⁻¹c`, `r` the `ridge` on the slopes (default 1e-6,
   which keeps a constant or duplicated feature solvable from the first
   row; 0 the exact fit); a row's own update cannot move its residual
-  across zero, so one solve a row is the whole step. Each target's first `max(200, 10k)`
-  rows are refit exactly once (`refit_rows`, under `refit_budget`), the
+  across zero, so one solve a row is the whole step. Each target's first rows
+  are refit exactly once (`refit_rows`; by default from `max(16, 2k)` rows,
+  doubling until the fit is determined by them, under `refit_budget`), the
   sums rebuilt at the sides the exact fit gives them; or a window of the
   last `window_rows` rows, or of the last `window_size` of the clock (a
   number or a duration, its edge by `closed`), is refit exactly on every
@@ -1920,8 +1985,9 @@ model that only the new build has is listed as an addition and passes.
   one Fisher-scoring step on the penalized likelihood, `G = λG + wW·zzᵀ`,
   `β += (G + R·I)⁻¹·wW(z̃ − η)·z`, each row's weight frozen at the fit that
   scored it; the prediction is the mean, made before the row. Each target's
-  first `max(200, 10k)` learned rows are refit to convergence by penalized
-  IRLS (`refit_rows`, under `refit_budget`), since without a start 23 and
+  first learned rows are refit to convergence by penalized IRLS
+  (`refit_rows`; by default from `max(16, 2k)` rows, doubling until the fit
+  is determined by them, under `refit_budget`), since without a start 23 and
   34 of 50 Poisson and Gamma streams at 20 coefficients stuck or ran away;
   while the buffer fills its rows are held to a step of 1 in their own
   linear predictor, and `max_step` is the alternative with no buffer, at
@@ -1950,10 +2016,11 @@ model that only the new build has is listed as an addition and passes.
   `coef` holds the parameters.
   The parameters are learned by a recursive Gauss-Newton step on each row's
   score, `θ ← Proj_H(θ + a H⁻¹ g)`, projected onto the process's set in
-  `H`'s own metric, after a start of `warm_rows` rows (2,000) or a
-  `warm_span` of the clock fitted by the model's own projected Newton; a
-  start that did not converge or sits on a bound doubles its rows and
-  refits, at most twice. A t's `ν` is stepped as `ln(ν − 2)`. Variance
+  `H`'s own metric, after a start of `warm_rows` rows (by default
+  `max(64, next_power_of_two(8 n_free))`, doubling) or a `warm_span` of the
+  clock fitted by the model's own projected Newton; a start that did not
+  converge or sits on a bound waits for as many new rows as it held, with
+  no count of tries. A t's `ν` is stepped as `ln(ν − 2)`. Variance
   targeting is an option of `garch` with normal innovations, with a
   Huber-clipped score; it forecasts worse than the free `ω` on persistent
   series. EGARCH's guard keeps its filter contracting: `α ≥ |γ|`, `α ≤ 1`,
@@ -1981,10 +2048,8 @@ model that only the new build has is listed as an addition and passes.
   component its variance, its share, its loadings and the row's score, read
   before the row; a component is withheld until the test of the equality of
   its eigenvalue with a neighbor's passes at 1% at Kish's effective size,
-  with a new `withheld_reason`, `"not_separated"`: every model's
-  `withheld_reason` enum gains the category after the six before it, and
-  no value moves: the release comparison reads the new category as the
-  field's dtype moving. Moves: `*.withheld_reason`. Checked against
+  with a new `withheld_reason`, `"not_separated"`, a word of the one
+  `Categorical`, and no other value moves. Checked against
   `IncrementalPCA` (7.0e-13 rad), `PCA` and `eigh` on the weighted rows
   (1.4e-14 rad), and, for the stochastic two, their definitions and their
   convergence to `PCA`. No window: none of the three can remove a row.
@@ -2036,7 +2101,7 @@ model that only the new build has is listed as an addition and passes.
   lagged by the caller. Under GARCH and GJR `π ≥ 0` and an input must be at
   least 0, so the variance stays positive: a row whose input is below 0
   reports nothing and is learned as a row of weight 0, named by a new
-  `withheld_reason`, `feature_negative`, after `not_identified`. Under EGARCH
+  `withheld_reason`, `feature_negative`. Under EGARCH
   `π` and the input take any sign. The start's test against constant
   variance takes one more restriction an input (`π = 0`; 16.3 for `garch`
   with one, χ² at 0.999), a `π` at 0 is no bound that makes a start wait,
@@ -2051,8 +2116,7 @@ model that only the new build has is listed as an addition and passes.
   288 bytes for `garch` with two inputs, 168 with none. A spec with no
   inputs writes the state it wrote, to the byte, and its outputs do not
   move. `withheld_reason`'s new
-  name changes its Enum's categories in every model's output. Moves:
-  `*.withheld_reason`.
+  word is one of the one `Categorical`'s. Moves: `*.withheld_reason`.
 - **`hawkes`, a self-exciting point process** (task 498): each target a
   node, a value above 0 on a row an event of that mark; exponential kernels
   at the given `kernel_decays`. Each row reports every node's
@@ -2086,8 +2150,8 @@ model that only the new build has is listed as an addition and passes.
   variations `bv` and `tv` (which leave jumps out), the tripower quarticity
   `tq` and Barndorff-Nielsen and Shephard's adjusted ratio test `bns`, and
   of its own return Lee and Mykland's statistic `lm` (the return over the
-  volatility of the returns before it, `lm_window = K` returns of its own or
-  the measures') and its flag `lm_jump` at confidence `lm_beta` (0.99). No
+  volatility of the returns before it, `lm_window_rows = K` returns of its own or
+  the measures') and its flag `lm_jump` at significance `lm_alpha` (0.01). No
   small-sample factor, as the papers: a window of `W` returns holds `W - 1`
   products and `W - 2` triples. The count of returns `n` both tests read is
   Kish's effective count of the returns' weights, decayed or in a window;
@@ -2098,7 +2162,7 @@ model that only the new build has is listed as an addition and passes.
   The sums are TwoSum-compensated pairs: a day of 23,400 returns keeps the
   rounding of its terms, and a window takes a leaving jump back exactly.
   State `8 + 144 m` bytes for `m` targets; a window `32` and `16 + 56 m` a
-  row; `lm_window` `16 (K - 2) + 32` a target. Against R's `highfrequency`
+  row; `lm_window_rows` `16 (K - 2) + 32` a target. Against R's `highfrequency`
   and `yuima` and Python's `hfvol` (test-only; R's through rpy2 in its own
   `r-oracles` group and CI job, the `r_oracle` marker), with their
   small-sample factors divided out: RV and BV to a few units in the last
@@ -2210,14 +2274,15 @@ model that only the new build has is listed as an addition and passes.
   1,492 to 512. `ln P(a, x)`, which `cm_eb` reads, is in log space below
   `x = a + 1`, so it stays finite where `P` underflows (at `a = 150`,
   `x = 10⁻⁶`). `ln Γ`, `ψ` and `ψ′` are one copy, unchanged to the bit.
-  `Moves:` the callers' outputs: `student_t_sf` 1,950 to 54 ulps (its
+  The callers' outputs move: `student_t_sf` 1,950 to 54 ulps (its
   p-values in `rheon.polars` evaluations, `special_student_t_sf`); `chi2_sf`
   189 to 9 ulps (`special_chi2_sf`); `special_betainc`, `special_gammainc`,
   `special_gammaincc`. Four points move away from mpmath, all in the tail:
   `betainc` at `a = b = 150`, `x ≈ 0.0085` (289 to 512 ulps, value 5e-223);
   `gammaincc` at `a = 150`, `x = 700` (121 to 144); `student_t_sf` at
   `df = 4`, `t = 30` (1 to 8); `gammainc` at `a = 0.43`, `x = 1.7e-6`
-  (3 to 7). The test bound for each function is its new maximum over its grid.
+  (3 to 7). These are raw ulps on that grid; the tests hold each function to
+  its gap scaled by the problem's condition number, at its measured worst.
 
 - **A bank fed only Rust Arrow chunks writes a nanosecond clock's fields
   as instants** (PLAN 591). An `ArrowChunk` whose clock is
@@ -2353,6 +2418,8 @@ model that only the new build has is listed as an addition and passes.
   window decay memos before the `MASS_SCALE_FROM` branch to recover
   `audit_continuous` and `window_ewm_*` instruction counts, and tightened
   `window_clock_step_running` by −44.02% (`3,107,954` to `1,739,908`).
+  Of these, `DIAG-10 (2)` alone moves an output: the clock step of a scored
+  row after a late scored row. Moves: `*.scored_clock`.
 
 - **FIGARCH start identification uses `SE(d)` at `α = 0.001` instead of fixed
   row floors** (GARCH-8 (2); the user, 2026-11-27). Removed FIGARCH's
@@ -2372,7 +2439,7 @@ model that only the new build has is listed as an addition and passes.
   583), with bit-identical outputs and a v9–v14 loader that verifies and
   strips the legacy stand-in cleanly.
 
-- **Atomic span and window state-cap enforcement across all 16 `HeldCap`
+- **Atomic span and window state-cap enforcement across all twenty `HeldCap`
   models** (SPAN-2, SPAN-3, REG-11). Checking `max_state_bytes` now runs
   read-only across all targets and post-expiry window bytes before mutating
   any online state, clock, or earlier target buffer; once over cap, subsequent
@@ -2399,7 +2466,8 @@ model that only the new build has is listed as an addition and passes.
   state bytes or bumping `WINDOWS_VERSION`. Where `t * ln 2 / h < 2^-53`,
   mass reads the linear scaled interval `t * scale` directly, and
   `Stat::Rate` uses clock-unit `clock_mass` with an overflow guard. Below
-  `half_life = 2^511` no bit moves.
+  `half_life = 2^511` no bit moves. Helpers move: `rp.ops.ewm_mean`,
+  `rp.ops.ewm_var`, `rp.ops.ewm_std`, `rp.ops.ewm_rate`, at those half-lives.
 
 - **Remaining core state-file load checks** (STATE-3). State restoration
   now verifies span/window byte caps on load (`glm`, `expectile`, `sgd`,
@@ -2447,7 +2515,7 @@ model that only the new build has is listed as an addition and passes.
   row's own `η` by `δ = q' w μ^(1−p) (y − μ)` (`q' = x̃'(G + R I)⁻¹x̃`, `p`
   the variance power, 1 for the Poisson and 2 for the Gamma): downward by
   less than 1, but upward by an amount that grows as `y μ^(1−p)` without
-  bound as `μ` falls. With `refit_rows = 0` and `step_cap = inf`, over 100
+  bound as `μ` falls. With `refit_rows = 0` and `max_step = inf`, over 100
   seeded streams of 300 rows at 3 coefficients, the coefficients passed 10
   on 0, 17, 0, 1, 7, 35 and 64 of them (Poisson, Gamma, Tweedie at `p` 1.2,
   1.5, 1.8, 2.5, 3); under the default spec, whose cap is off after its
@@ -2578,7 +2646,7 @@ model that only the new build has is listed as an addition and passes.
   `null` made `resolved_defaults` and the state's JSON export refuse. A
   refit's count given beside its span is refused at 0 too (the span ran and
   the 0 was ignored). A feature named `intercept` is refused only by the
-  twelve models whose fit names its own constant so (`audit`, `bocpd`,
+  fourteen models whose fit names its own constant so (`audit`, `bocpd`,
   `corrchange`, `deco`, `rcov` and `marginal` refused it). `sgd` names
   `huber_refit_span` and `max_state_bytes` with its other Huber parameters
   under another loss, and a span refit at an infinite cut is named by its
@@ -2590,7 +2658,7 @@ model that only the new build has is listed as an addition and passes.
   support is refused naming the row, as a column target is, where the model
   skipped the row and still counted its weight. A bank file of another
   model is told by its `type`, and a formula target with no operator
-  looking ahead is told all six that do. No output moves.
+  looking ahead is told all eight that do. No output moves.
 - **State files and checkpoints** (the same review). `save_checkpoint`
   refuses a stage whose checksum is missing (a state cut short, or damaged
   in its last bytes), which replaced the good checkpoint on disk, and a
@@ -2635,7 +2703,8 @@ model that only the new build has is listed as an addition and passes.
   damaged at its load; a short list panicked at the next row (WIN-11). A
   quantile's state is checked for the weights a row's removal puts back
   and for a weight with no anchor (WIN-7). On the suite's long-window and
-  definition streams no output moves by a bit.
+  definition streams no output moves by a bit. Helpers move:
+  `rp.ops.ewm_quantile`, past 1074 half-lives from a null end row.
 
 - **A window read far from its values weighs them by their own masses**
   (review 2026-11-23, PLAN 578d, WIN-1 and WIN-2 (3)). The decayed mass of
@@ -2696,7 +2765,8 @@ model that only the new build has is listed as an addition and passes.
   exact scaling by `2^512` left it under `2^-512`, and the product forgot
   everything before it: a window's snapshot then read a factor of 0 for
   one of `2^-513`, and an emptied window kept its history. Two scalings
-  keep it; a subnormal factor still forgets.
+  keep it; a subnormal factor still forgets. Moves: `*.pred_*`, `*.resid_*`,
+  `*.coef`, for a windowed spec whose product of decays passes `2^-512`.
 
 - **A correlation of columns near `1e80` or `1e-85` is read** (review
   2026-11-23, CWIN-2). `corrchange`'s statistic, its critical value and its
@@ -2704,7 +2774,7 @@ model that only the new build has is listed as an addition and passes.
   overflowed (every correlation 0, so 0 against a critical value of 0) or
   underflowed (NaN). Where the product is not a normal double the two
   roots are taken apart; elsewhere the bits are as before. Moves:
-  `corrchange.stat`, `corrchange.crit`.
+  `corrchange.stat`, `corrchange.crit`, `corrchange.flag`, `corrchange.since_*`.
 - **`garch` at its edges: the start's line search, EGARCH's guard and
   bounds, the t's score far out, the bounds that keep a variance positive,
   the projection in an ill-conditioned metric, and a damaged state**
@@ -2797,7 +2867,7 @@ model that only the new build has is listed as an addition and passes.
   whose intensities are null with its weight at `min_weight` now names
   `not_identified` in `withheld_reason`, where it named nothing: before
   every node's first event, a window without a node's events, and two
-  nodes whose events fall on the same rows. The `Enum` is unchanged.
+  nodes whose events fall on the same rows.
   Moves: `hawkes.intensity_*`, `hawkes.coef`, `hawkes.withheld_reason`.
 - **`ewm_moments`, `realized` and `power_variation` recover from a value at
   the input bound.** A moment or a power of a value near `1e100` passes
@@ -2885,7 +2955,8 @@ model that only the new build has is listed as an addition and passes.
 
 - **Weights too small to square in a double count as rows** (review
   2026-11-23, REG-12). Kish's count `(Σw)² / Σw²` is the same at every
-  scale of the weights, but below about `1.5·10^-154` each `w²` was 0.
+  scale of the weights, but below about `1.5·10^-154` each `w²` was
+  subnormal, and below about `2·10^-162` it was 0.
   `sgd`'s and `pa`'s warm-up then never switched, `sgd`'s level never
   warmed, `rls`'s Kish ratio (and with it `se_coef` and the error
   inflation) was absent, and every accumulator's Kish size, which
@@ -2909,7 +2980,7 @@ model that only the new build has is listed as an addition and passes.
   that forgot everything the mean is the row's, to the bit. A row whose
   history keeps more than `2^-52` of the weight moves no bit. Moves:
   `ewridge.*`, `lasso.*`, `ew_cov.*`, `ew_class.*`, `sgd.*`, `huber.*`,
-  `quantile.*`, `kalman.*`, `hmm.*`, `deco.*`, `corrchange.*`.
+  `quantile.*`, `kalman.*`, `hmm.*`, `deco.*`, `corrchange.*`, `*.autocorr_*`.
 - **Kish's size holds across a long decay** (review 2026-11-23, COV-4). A
   step of no weight decays the weight by `λ` and the squared weights by
   `λ²`, which across 538 half-lives is below the doubles: `Σw²` faded to 0
@@ -2996,7 +3067,8 @@ model that only the new build has is listed as an addition and passes.
   variance is not above 0, where two negative ones read a correlation;
   `loss` refuses a `z_mse` `n` that is not a number above 3 and a `mu` of
   the wrong length, and is `nan` for a `qlike` pair not both positive
-  definite and a `minvar` forecast that is not.
+  definite and a `minvar` forecast that is not. Helpers move:
+  `rheon.corr.nearest` on a negative definite input.
 - **Refusals** (review 2026-11-23, REFRESH-1, REFRESH-2, REGIME-1, MARG-2,
   COV-2): `rp.stream.refresh_time` resumed on a clock of the other kind is
   refused before the points a state held come out (they came out cast to
@@ -3018,7 +3090,8 @@ model that only the new build has is listed as an addition and passes.
   another pair that matched. `gram.subset` of a Gram with no targets gives
   `cross_moments` the subset's width. `gram.solve_subsets` refuses a
   position that is not a whole number, where `True` read as 1 and `0.5`
-  as 0.
+  as 0. Helpers move: `rheon.corr.absorption` and `rheon.corr.spectral` of
+  a matrix whose halves differ.
 
 - **`ewridge` under `target_gaps="pairwise"` reads each target's errors at
   its own rows** (review 2026-11-23, REG-13). Its slopes solve the Gram
@@ -3039,7 +3112,7 @@ model that only the new build has is listed as an addition and passes.
   `within=True` too. A part's moments for a target it has no weight on are
   now read as 0, and the merge with it is the other parts alone for that
   target. The Grams `ModelBank.gram()` returns hold 0 there and merge as
-  before.
+  before. Helpers move: `rheon.gram.merge` of such a Gram.
 
 - **`rheon.gram.coef_stats` counts an intercept off the fit in the
   residuals** (review 2026-11-23, MATH-4). Its residual variance was the
@@ -3047,7 +3120,9 @@ model that only the new build has is listed as an addition and passes.
   intercept was not least squares' `ȳ − m'b` read as fitting better than
   they do: `[100, 2]` on `y = 2x` gave `r2` 1 and `sigma2` 0. It is now
   their mean square, with the intercept's error squared added, which is 0
-  to a rounding for the coefficients `rheon.gram.solve` returns.
+  to a rounding for the coefficients `rheon.gram.solve` returns. Helpers
+  move: `rheon.gram.coef_stats`'s `r2`, `sigma2` and standard errors, at
+  ordinary inputs, by that rounding and more for other coefficients.
 
 - **`huber` and `quantile` refuse a state whose refit span has no place on
   the clock** (review 2026-11-23, REG-16). A refit over a span of the
@@ -3076,6 +3151,7 @@ model that only the new build has is listed as an addition and passes.
   every rung failed, so the fit was counted a failure. The first rung now
   adds nothing whatever the base, and the base is the sum of each entry
   over `k` where the trace is infinite. A finite trace keeps its bits.
+  Moves: `*.coef`, `*.pred_*`, `*.resid_*`, at such a trace.
 
 - **The weighted LARS path holds at penalty weights near the ends of the
   doubles** (review 2026-11-23, MATH-8). The path with a penalty weight
@@ -3121,7 +3197,7 @@ model that only the new build has is listed as an addition and passes.
   was skipped, but not one whose square fits while the sum it joins does
   not: two gradients of `1.2·10^154` left the sum infinite. Under `ftrl`
   the step from it made the coefficient NaN for good; under
-  `sgd(learning_rate="adagrad")` with an infinite `clip_gradient` the
+  `sgd(schedule="adagrad")` with an infinite `clip_gradient` the
   slot's steps were 0 for good, and NaN after a gap past the decay's
   underflow. Such a row is now skipped as the square's check skips one:
   under `ftrl` by a bound on the largest sum, which also refuses a step
@@ -3208,6 +3284,8 @@ model that only the new build has is listed as an addition and passes.
   cap of 2, counts 10, 8, 6 and 2, read a `top_count` of `2^63 - 1` and an
   `equal_by_chance` of `5e35`, and the merged state no longer loaded. That
   counter now goes, as Misra-Gries' merge drops each one at the cut.
+  `ModelBank.audit()`'s `top_count` and `equal_by_chance` move after such a
+  merge; no output field does.
 - **An `adwin` detector takes its window's sum and spread again from the
   buckets left when it drops one** (review 2026-11-23, DRIFT-2). It took
   the dropped bucket's share out of them, as river does, and that
@@ -3238,15 +3316,21 @@ model that only the new build has is listed as an addition and passes.
   of 0, and sums that are not finite or a spread below 0. The review's
   endless loop on an empty top level was gone before this change, which
   bounded that loop; the window stayed past its cap instead.
-- **A `glm` refuses `emit_specification` and `emit_tails`, and an
-  `expectile` at a level other than 0.5 refuses `emit_calibration` and
-  `emit_breaks`** (review 2026-11-23, DIAG-11). Each test's null fails on
-  such a fit by construction. A `glm`'s residuals have its family's
-  variance and shape: on a stream a Poisson fit fits exactly,
+- **A fit whose residuals' variance follows its mean refuses
+  `emit_specification` and `emit_tails`, and an `expectile` at a level
+  other than 0.5 refuses `emit_calibration` and `emit_breaks`** (review
+  2026-11-23, DIAG-11; PLAN 584 P3-3). Each test's null fails on such a fit
+  by construction. The loss decides it, not the builder: `glm`, a
+  non-Gaussian `kalman`, a logistic fit (`ftrl`'s default loss,
+  `sgd(loss="logistic")`) and `sgd(loss="poisson")`. Their residuals have
+  the family's variance and shape: on a stream a Poisson fit fits exactly,
   Breusch-Pagan and Jarque-Bera rejected on every row and RESET on a
   quarter. An expectile off the mean has residuals whose mean is not 0: at
-  0.9 the calibration's Wald and the CUSUM rejected on every row. Both
-  models are new in this release, so no released spec is refused.
+  0.9 the calibration's Wald and the CUSUM rejected on every row. **2.0.0
+  accepted `emit_specification=True` or `emit_tails=True` on `ftrl` and on
+  a logistic or Poisson `sgd`; such a spec is now refused, naming the
+  switch**: leave it out, since every row it wrote rejected. `glm`,
+  `expectile` and the `kalman` families are new in this release.
 - **`emit_tails` reads null where the doubles cannot hold its moments, and
   a residual whose fourth power overflows no longer breaks the saved state**
   (review 2026-11-23, DIAG-4). After a gap of about 538 half-lives `Σω²`
@@ -3255,7 +3339,8 @@ model that only the new build has is listed as an addition and passes.
   NaN; and a residual past about `1.2e77`, inside the input bound, made
   `m_4` infinite, after which the saved state no longer loaded. Each of
   the three reads null there, and such a residual only ages the sums. No
-  output in the doubles' normal range moves.
+  output in the doubles' normal range moves. Moves: `*.jarque_bera_*`,
+  `*.skew_*`, `*.kurtosis_*`, at such residuals.
 - **`rp.eval.window_metrics` windows an `Int64` or `Duration` clock without
   wrapping** (review 2026-11-23, PY-1). An `Int64` clock near its least
   value, windowed by 10, had its window start wrap to near its greatest;
@@ -3264,7 +3349,8 @@ model that only the new build has is listed as an addition and passes.
   by a second started at -267.7 years. The window's edge is now the clock
   less its floor remainder, in the clock's own units where `every` is a
   whole number of them, and a window that would start before the least
-  value the clock's type holds is refused by name.
+  value the clock's type holds is refused by name. Helpers move:
+  `rp.eval.window_metrics`' window starts on such clocks.
 - **`micro`'s and the conformal band's mean weight no longer cancel**
   (review 2026-11-23, CLUST-3; the user, 2026-11-23: "Exception 30, full
   fix"). After a row of weight `1e16`, a gap of 60 half-lives and a row of
@@ -3295,7 +3381,8 @@ model that only the new build has is listed as an addition and passes.
   now only ages the sums. RESET read about a first prediction far from
   where the predictions settle (`1e4` to `1e6` away) still reads null:
   its powers' moments lose the curvature in rounding there, which a
-  change of origin, not of the solve, would fix.
+  change of origin, not of the solve, would fix. Moves: `*.breusch_pagan_*`,
+  `*.ramsey_reset_*`, after such a row.
 - **`page_hinkley` and `cusum` read a residual whose ratio to its scale
   overflows as a drift, and keep reading past an overflow** (review
   2026-11-23, DRIFT-6). A finite residual over a scale near `1e-250` read
@@ -3304,7 +3391,8 @@ model that only the new build has is listed as an addition and passes.
   a Page-Hinkley excess that overflowed below left its statistic NaN for
   good. The ratio is now the largest double, which flags; a step of 0 adds
   nothing to CUSUM; and Page-Hinkley starts its sums again at such a low,
-  where its statistic is 0. No finite path moves.
+  where its statistic is 0. No finite path moves. Moves: `*.drift_*`, at
+  such a residual.
 - **`drift_kind="ddm"` refuses a `drift_threshold` of 1 or under**
   (review 2026-11-23, DRIFT-7). DDM flags where `p + s` passes `p_min +
   drift_threshold · s_min`, and the row that sets the minimum has `p + s =
@@ -3328,6 +3416,7 @@ model that only the new build has is listed as an addition and passes.
   is read from the lower tail where that rounding happens, and every other
   level keeps its bits. A weight that is not a finite number above 0 only
   ages the band, as a weight of 0 does, for a caller of the Rust type.
+  Moves: `*.lo_*`, `*.hi_*`, `*.coverage_*`, at such a level.
 - **`emit_metrics` and `emit_influence` keep a saved state loadable after a
   prediction far past its target** (review 2026-11-23, DIAG-12). No bound
   holds a prediction, and one near `1e160` squared past the largest double
@@ -3335,12 +3424,14 @@ model that only the new build has is listed as an addition and passes.
   null and the saved state no longer loaded. Such a row is aged and not
   scored. And an error inflation past `1.34e154`, whose square overflowed,
   read the influence infinite; it is read as `e·sqrt(1 − 1/infl²)` there.
+  Moves: `*.r2_*`, `*.ic_*`, `*.influence_*`, after such a row.
 - **An audit's `unit_root_t` reads a lagged spread near the smallest or
   the largest doubles** (review 2026-11-23, AUDIT-3, in part). On `[0,
   1e-155, 0, 1]` the Dickey-Fuller standard error's denominator underflowed
   and the ratio overflowed, `se` read infinite and the statistic `-0.0`
   where it is `-0.577`. Where either leaves the normal doubles the ratio is
-  taken in its square roots; elsewhere it keeps its bits. The moments'
+  taken in its square roots; elsewhere it keeps its bits (`ModelBank.audit()`'s
+  `unit_root_t` moves at such a spread; no output field does). The moments'
   scale for values near `1e-81`, which still corrupts `kurtosis` there, is
   not changed in this release.
 - **`drift_kind="adwin"` takes a `range`** (review 2026-11-23, DRIFT-1;
@@ -3389,6 +3480,7 @@ model that only the new build has is listed as an addition and passes.
   power overflows (a residual near `1e100` against a spread near `1e-80`),
   and a row whose twin-fit products overflow (a weight and a feature near
   the input bound), only age the sums, where they left them infinite.
+  Moves: `*.studentized_*`, `*.cusum_*`, `*.break_wald_*`, after such a row.
 - **A loaded state's conformal bands are held to a shape their rows run
   on** (review 2026-11-23, DIAG-10). A damaged file whose band held a
   negative multiplier, a coverage past 1 or a weight that is not a number
@@ -3417,6 +3509,10 @@ model that only the new build has is listed as an addition and passes.
   whole. Nothing later can join it, so it now gives its value. A window
   reaching past the last row stays null. A formula target of a spec learns
   those rows' targets, which it did not. Only those windows' values move.
+  Helpers move: `rp.ops.ewm_sum`, `rp.ops.ewm_mean`, `rp.ops.ewm_rate`,
+  `rp.ops.ewm_quantile` with `reverse=True`. Moves: `*.pred_*`, `*.resid_*`,
+  `*.coef`, `*.weight_sum`, for a spec whose formula target looks ahead, from
+  its group's last rows on.
 
 - **`pca` under `"oja"` writes a component only where its rate has found
   it** (Fable's W13 review, C1). The eigengap test is of two eigenvalue
@@ -3567,9 +3663,9 @@ model that only the new build has is listed as an addition and passes.
   chi-squared at 0.999 for the restrictions constant variance puts on the
   process, 13.8 for `garch` and the targeted form (2) and 16.3 for `gjr`,
   `egarch` and `figarch` (3); a t's shape is fitted in both. A withheld
-  start doubles its rows at most twice, as an unsound one does, then
-  buffers afresh; its rows report nothing, named `not_identified`, a new
-  `withheld_reason` (after `unstable_rate`), and the start's own rows are
+  start waits for more rows, as an unsound one does (with no count of
+  tries, as a later entry says); its rows report nothing, named `not_identified`, a new
+  `withheld_reason`, and the start's own rows are
   now named `below_warm_rows`, where they were named nothing. On returns
   with no conditional variance it withheld every first start of 500, 1,000
   and 2,000 rows (900 series) and 899 of 900 series for all 10,000 of
@@ -3591,8 +3687,8 @@ model that only the new build has is listed as an addition and passes.
   1.9 to 2.6 times with a t, which fits the constant-variance null's shape
   too (2,000 rows: 2.2 ms for `garch`, 70 ms with a t, 144 with a skewed
   t, once a start, on arm64); a row after the start costs what it did. The
-  new reason is a new category of every model's `withheld_reason` Enum,
-  every value of the other models as it was. Moves: `garch.*`,
+  new reason is a word of the one `withheld_reason` `Categorical`, every
+  value of the other models as it was. Moves: `garch.*`,
   `*.withheld_reason`.
 
 - **`glm`'s refit gives the same fit on every platform** (W9's CI on
@@ -3743,7 +3839,8 @@ model that only the new build has is listed as an addition and passes.
   chunk's finer instant before 1970 was truncated toward 1970, to a time
   after the row's own (`23:59:59.999` became `00:00:00.000`). It is
   floored, as Polars' cast to the coarser unit floors it. The fit reads
-  nanoseconds and does not move.
+  nanoseconds and does not move. Moves: `*.learned_clock`, `*.scored_clock`,
+  on such rows.
 - **A command-line run under `group_close` keeps nothing of a closed
   group** (review P5). Its closing lines kept an entry for every group it
   ever saw, about 190 bytes each, so a `--no-output --closed-groups` run
@@ -3791,7 +3888,7 @@ model that only the new build has is listed as an addition and passes.
   after a clock gap longer than the window is counted the same way. Only this
   count moves: predictions, coefficients and every emitted column are as
   before, and a state saved by an earlier build continues to the bit except
-  for it. Moves: `lasso.solve_failures`.
+  for it: a `ModelBank.summary()` column, which no output field carries.
 - **`sgd` and `pa` with `standardize` come back from a long clock gap.**
   The row is standardized against moments that include it, and after a gap
   of about 53 half-lives or more the history's share of those moments, `a`,
@@ -3866,7 +3963,7 @@ model that only the new build has is listed as an addition and passes.
   covariance to exactly 0 (about 540 reversion half-lives, 1,075 in the
   square root). It read the covariance before the transition and gave
   `z·b` at a `b` shrunk to nothing, where the step, which reads it after,
-  withheld. Moves: `kalman.pred_*`.
+  withheld. Moves: `kalman.pred_*`, `kalman.resid_*`.
 - `holt` reads a weight below the smallest normal double, `2⁻¹⁰²²`, as 0:
   the row advances the clock and learns nothing. Its gains multiply by kept
   reciprocals, and a first row of weight `1e-310` made the line fit's `1/Q`
@@ -3966,7 +4063,9 @@ model that only the new build has is listed as an addition and passes.
   conformal band, checks and `learned_clock`, so its `min_settled_frac`
   gate opened on a model that had seen nothing. It now reads what `predict`
   reads for it, a fresh stream's, and `predict`'s `learned_clock` on such a
-  row is null too. No row of positive weight moves.
+  row is null too. No row of positive weight moves. Moves:
+  `*.settled_frac`, `*.sigma_*`, `*.learned_clock`, `*.ic_*`, `*.r2_*`,
+  `*.hit_rate_*`, `*.lo_*`, `*.hi_*`, on such a row.
 - **`summary()["weight_sum_settled"]` leaves out the rows of weight 0**
   (review 2026-11-23, STRM-3). The ceiling's first-row term took the
   rows' mean weight over every row processed, the rows of weight 0
@@ -4091,7 +4190,9 @@ model that only the new build has is listed as an addition and passes.
   noise of a gap stays off a diffuse intercept in the readouts, as in the
   update (KAL-5), and the intercept's variance in the current coordinates
   and the prior quadratic form read a rounding below 0 as 0 (KAL-7).
-  Elsewhere, to the bit.
+  KAL-5 and KAL-7 reach the covariance form 2.0.0 had: a diffuse
+  intercept's readouts after a gap, and a variance rounded below 0.
+  Elsewhere, to the bit. Moves: `kalman.*`, in those cases.
 - **`kalman` under `standardize` reads the moments' own gap** (review
   2026-11-23, KAL-6). On a row more than a half-life after the moments
   last moved, the moments read their history at no less than the row's
@@ -4106,7 +4207,7 @@ model that only the new build has is listed as an addition and passes.
   missing targets longer than a half-life move from the first such row
   the floor bound on; elsewhere, to the bit. A state saved before this
   change reads the clock since a target was observed until its next row
-  of weight above 0. Moves: `kalman.pred_*`, `kalman.coef`.
+  of weight above 0. Moves: `kalman.pred_*`, `kalman.resid_*`, `kalman.coef`.
 - **A window's mean keeps the digits of its spread at a level** (review
   2026-11-23, CWIN-3). A mean over a `window` is the running mean less a
   snapshot's, formed as `(w_now·m − f·w_old·m_old) / w`, whose rounding is
@@ -4124,7 +4225,8 @@ model that only the new build has is listed as an addition and passes.
   band, the drift scale, `emit_selected` and `emit_averaged`), `ewridge`'s
   residual variance and `lasso`'s selection errors (the bank fixture's
   `sigma_y` by one ulp). Moves: `*.sigma_*`, `*.zscore_*`, `*.lo_*`,
-  `*.hi_*`, `*.coverage_*`, `*.pred_*`, `ewridge.*`, `lasso.*`.
+  `*.hi_*`, `*.coverage_*`, `*.pred_*`, `*.drift_*`, `*.selected_*`,
+  `ewridge.*`, `lasso.*`.
 - **`bocpd` keeps its joint a number** (review 2026-11-23, BOCPD-1,
   BOCPD-3 and BOCPD-5). A run that cannot have produced a row has
   tempered likelihood `π⁰ = 1` under `robust` and at a row of no share,
@@ -4137,7 +4239,7 @@ model that only the new build has is listed as an addition and passes.
   the same at `ψ₀ = 1e308` as at `1e308 · 2⁻¹⁰⁰⁰`. The log of a product
   of `ψₙ` reads its partial products where a value is below `2⁻¹²⁷`: one
   that passed through the subnormals was 0.4 off (BOCPD-2). Elsewhere, to
-  the bit.
+  the bit. Moves: `bocpd.*`, at those priors and rows.
 
 ### Tests and documents
 
@@ -4161,7 +4263,7 @@ model that only the new build has is listed as an addition and passes.
   mutation report as a survivor does. The x86-64 wheels the VM checks time
   are built as the release builds them, with AVX2 and FMA.
 - The guides name the frame namespace `rheon` throughout, the output
-  reference lists every `withheld_reason` and `garch`'s `forecast_<t>`, and
+  reference lists every `withheld_reason` and `garch`'s `var_h<h>_<t>`, and
   the model lists and counts in the guides and docstrings match the
   builders.
 
@@ -4178,7 +4280,8 @@ model that only the new build has is listed as an addition and passes.
   decade's age, a reset after a step back in each of the 23 kinds that read
   a clock, and every spec run again with each group's first row at weight 0,
   with it null, and saved mid-stream, loaded and continued: 6,158 fields of
-  416 specs, against 1,296 of 74. Against 2.0.0 every field is identical.
+  416 specs, against 1,296 of 74. Against 2.0.0 every field that moves is
+  declared by an entry of this release.
 
 ### Performance
 
