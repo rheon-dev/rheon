@@ -194,7 +194,7 @@ bits when a sum is taken in another order, each declared with its size. So
 pin the minor as well if your numbers must not move. 2.1.0 also changed the
 meaning of some 2.0.0 outputs, each named in [Meanings changed in
 2.1.0](#meanings-changed-in-210).
-`rheon~=2.0.0` pins the current minor: it takes that minor's patch
+`rheon~=2.1.0` pins the current minor: it takes that minor's patch
 releases and stops before the next minor.
 [Reproduce an earlier version's fit](how-to/reproduce-an-earlier-versions-fit.md)
 shows how to get back an earlier release's numbers where a setting gives
@@ -279,7 +279,7 @@ change](#what-each-kind-of-release-may-change).**
 The maintainer chose to release them as 2.1.0 all the same. Each is in the
 CHANGELOG under *Changed*, with the outputs it moves. Only `bocpd`'s
 `hazard` has a setting that gives back 2.0.0's reading. To keep 2.0.0's
-numbers for the rest, pin `rheon~=2.0.0`:
+numbers for the rest, stay on 2.0, as `rheon>=2.0,<2.1`:
 
 | feature | what changed | to read it as 2.0.0 did |
 |---|---|---|
@@ -289,10 +289,12 @@ numbers for the rest, pin `rheon~=2.0.0`:
 | a row of weight 0 | on every model, a query: predicted, learned from by nothing, and in no clock | no setting |
 | `hmm` under `"full"` and `"diag"`, in a model that learns | forgets each state's covariance toward a prior, where it kept a ridge that decayed with the state's data | no setting |
 | `withheld_reason` | a `Categorical` with one fixed list of reasons, where it was an `Enum` of each spec's own reasons | no setting; every value is as it was |
+| `emit_specification` or `emit_tails` on `ftrl`, or on `sgd` with `loss="logistic"` or `"poisson"` | refused, naming the switch: the residuals' variance follows the mean, so each test rejected on every row | no setting; leave the switch out |
 
 **A cap that 2.1.0 adds to a 2.0.0 feature warns at its default and refuses
-only where you set it.** So a call that 2.0.0 ran still runs. A cap that
-refuses at its default waits for the next major release.
+only where you set it.** So a call that 2.0.0 ran still runs, but for the
+switches the table above names. A cap that refuses at its default waits
+for the next major release.
 
 ### Defaults changed in a minor release
 

@@ -32,6 +32,8 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+## [2.1.0] — 2026-12-02
+
 ### Changed
 
 - **`withheld_reason` is a `Categorical`, one list of reasons with fixed

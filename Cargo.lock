@@ -3416,7 +3416,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-bank"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "polars",
  "polars-arrow",
@@ -3429,7 +3429,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-bench"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "faer",
  "gungraun",
@@ -3445,7 +3445,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-cli"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "clap",
  "mimalloc",
@@ -3458,7 +3458,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "dashu-float",
  "faer",
@@ -3478,7 +3478,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-polars"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -3505,7 +3505,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-py"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "polars",
  "polars-utils",
