@@ -243,7 +243,7 @@ change to one shows as a diff in the snapshot:
 | surface | what is API | how a change would break you |
 |---|---|---|
 | output field names, the largest surface | every field name you read from a spec's output column, as `out["m"].struct.field("pred_y")`: `pred_y__r0.000001@h100`, `resid_y__r0.5@h100`, `abs_resid_q0.95_y0`, `weight_sum@h500`. They are built from ridge values, half-life suffixes, feature-set labels, quantile levels and target names | a new output, a renamed suffix or a float rendered another way fails as a `StructFieldNotFoundError` in your pipeline |
-| the spec constructors | the thirty-six model builders of `rheon.spec`, every keyword's name and every default. The keywords are keyword-only, so their order is not API | a renamed keyword is refused, naming the new one ([How an old name is refused](#how-an-old-name-is-refused)) |
+| the spec constructors | the forty-seven model builders of `rheon.spec`, every keyword's name and every default. The keywords are keyword-only, so their order is not API | a renamed keyword is refused, naming the new one ([How an old name is refused](#how-an-old-name-is-refused)) |
 | defaults | every default, whether a builder sets it in Python or the bank resolves it in Rust from a keyword left as `None` | no error: it silently changes your numbers, which is worse than breaking your code |
 | state files and the TOML config | a state file's layout and version, and every key of a run config, a spec and each model type | a file or a config that loaded before is refused |
 
@@ -309,8 +309,9 @@ fit's numbers, and each can be set back to its old value:
 | `quantile_refit_rows` | 1.4.0 | off | 500 | `quantile_refit_rows=0` |
 | `bin_refit_rows` | 1.4.0 | off | `max(500, 30 · bins)` | `bin_refit_rows=0` |
 | `hmm`'s `warm_rows` | 1.4.0 | 50 | 1,000 | `warm_rows=50` |
-| `refit_budget` | the release after 1.4.0 | 256 MiB | 320 MiB | `refit_budget=256` |
-| `corrchange(kind="window")`'s `permute_every_rows` | the release after 1.4.0 | 50 | `window_rows` | `permute_every_rows=50` |
+| `refit_budget` | 1.5.0 | 256 MiB | 320 MiB | `refit_budget=256` |
+| `corrchange(kind="window")`'s `permute_every_rows` | 1.5.0 | 50 | `window_rows` | `permute_every_rows=50` |
+| `marginal`'s `bin_warm_rows` | 2.1.0 | 1,000 | `ceil(125 · bins² / 32)`, at least `bins`, cut to the rows `bin_budget` holds: 1,000 at 16 bins | `bin_warm_rows=1000` |
 
 **`huber_scale` moved from `"rms"` to `"mad"` in 1.3.0.** It is the scale
 `huber` and `sgd(loss="huber")` draw their cut in, and Huber's loss caps a
@@ -361,7 +362,7 @@ their true state, and 1,000 rows put 0.95. `warm_rows=50` sets the old
 count. A group a saved state had already seeded is past its warm-up, so
 the new count does not reach it.
 
-**The release after 1.4.0 increased `refit_budget` from 256 to 320 MiB.**
+**1.5.0 increased `refit_budget` from 256 to 320 MiB.**
 The budget bounds the rows that the refits of all of a spec's groups hold.
 Each group reserves the most its refit can hold when the bank first sees
 it. The group whose reservation would pass the budget keeps its one-pass
@@ -393,6 +394,18 @@ the old schedule of draws. A saved state keeps the value it was saved
 with, given or a default. So a bank saved under the old default goes on
 redrawing every 50 rows, and a group it first sees after the load redraws
 every `window_rows` rows.
+
+**2.1.0 made `marginal`'s `bin_warm_rows` follow `bins`.** The bins' edges
+are quantiles of the first `bin_warm_rows` learned rows. An edge at
+probability `q` read from `n` rows is off by `sqrt(q (1 - q) / n)` in rank,
+most at the median edge. So the rows that hold every edge within a quarter
+of a bin grow with the square of `bins`: `ceil(125 · bins² / 32)`. That is
+the old 1,000 at the default 16 bins, so a spec that leaves `bins` at 16
+fits as before. At 4 bins the bins are learned from 63 rows, and at 64 from
+16,000, where 1,000 rows put the median edge half a bin off. Where
+`bin_budget` cannot hold that many rows, the default is cut to the rows it
+can, and the bank says so in a warning. `bin_warm_rows=1000` restores the
+old count.
 
 ### How an old name is refused
 
@@ -497,18 +510,19 @@ new spelling (see [How an old name is refused](#how-an-old-name-is-refused)).
 
 ### State files across releases
 
-**A state file a 1.x build saved loads in every 1.x build after it, and a
-state file a 0.x release saved does not load in 1.0.** A
+**A state file a build of 1.0 or later saved loads in every 1.x and 2.x
+build after it, and a state file a 0.x release saved does not load in 1.0
+or later.** A
 [state](GLOSSARY.md#saving-and-serving) is everything a bank has learned.
-The oldest layout a build loads stays at 1.0's for the whole 1.x series,
-and each change to a state's layout ships a loader for the layout before
+The oldest layout a build loads stays at 1.0's for the whole 1.x and 2.x
+series, and each change to a state's layout ships a loader for the layout before
 it. A 0.x state is refused by its schema version, with an error that says
 to fit the bank again on its input ([A bank's state and resuming
 it](explanation/state-and-resuming.md)). The 0.x releases wrote schema 14
 (0.10.0), 17 (0.11.1), 19 (0.12.0) and 20 (0.13.0), all below 1.0's 61,
-so every 1.x release refuses each file they saved.
+so every release from 1.0 on refuses each file they saved.
 
-**A saved state of each kind, frozen in the test suite, checks the 1.x
+**A saved state of each kind, frozen in the test suite, checks this
 promise three ways,** apart from the states of a model whose computation a
 release changed. The current layout's
 frozen states load, continue to the bit, and save back byte for byte. A
@@ -522,7 +536,7 @@ gives the reasons.
 **Where a release changed how a model computes, most states saved before
 it keep the rule they were fitted under and go on to the bit.** The cases
 that do not are described in the CHANGELOG entry of the release that made
-the change, or in this list:
+the change. Those of the releases up to 1.5.0 are also in this list:
 
 | a state saved by | holding | how it goes on after the load |
 |---|---|---|
@@ -544,11 +558,11 @@ the change, or in this list:
 are held to the same promise,** a formula target inside a bank's state too.
 
 **The state files of every release on PyPI are checked against each new
-release before it ships.** The 1.x releases are read from PyPI, so a
+release before it ships.** The releases from 1.0 on are read from PyPI, so a
 release is checked from the moment it is uploaded. Each spec of a fixed
 workload is fitted under each release on the first half of a stream and
 saved. The new release must refuse each 0.x file by its version, with the
-message to "fit it on its input". It must load each 1.x file and go on
+message to "fit it on its input". It must load each file of 1.0 or later and go on
 over the second half to the bit, against its own fit of both halves. Two
 cases differ by design: the states of a model whose computation a release
 changed, and the specs whose numbers a CHANGELOG entry moved since that release. An
