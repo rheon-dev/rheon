@@ -280,6 +280,28 @@ def glm(
     √(a² + 4wq))/2``, ``a = η - w q y``; for the Tweedie it is found by
     Newton's method. ``max_step`` holds ``|u - η|``.
 
+    That pull toward ``β`` is a quadratic in ``η``, and it stays one where
+    the fit before the row gives no mean or ``G`` was not built at a batch
+    fit of the rows. Where it was (the refit's fit, or an adaptive check's)
+    and the fit gives a mean ``μ₀``, the rows' part of the pull, a share
+    ``ρ = x̃'PGPx̃/q`` of ``q``, is taken under the family's own deviance,
+    as ``n = ρ/(q W(η))`` rows at ``μ₀``, and the penalty's part, ``1 -
+    ρ``, as the quadratic it is:
+
+    .. code-block:: text
+
+        u = argmin  w d(y, μ(u))/2 + n d(μ₀, μ(u))/2 + (1 - ρ)(u - η)²/(2q)
+
+    which is the root above at the pooled target ``ȳ = (w y + n μ₀)/(w +
+    n)``, with ``w q/(1 - ρ)`` in place of ``w q`` (where ``ρ = 1``, the
+    link at ``ȳ``). This form holds only where the row's share of the
+    pooled weight is at most a sixteenth, ``w/(w + n) ≤ 1/16``, and ``n`` is
+    finite; elsewhere the step is the quadratic's. The quadratic lets the
+    curvature ``W(η) = μ^p/(p - 1)²``, which grows without bound as ``η``
+    falls, carry one far target's row and the whole fit to the edge of the
+    link's domain; the deviance's form moves the row's mean as ``n`` rows
+    at the fit's mean allow.
+
     .. rubric:: Example
 
     This code fits a count whose log mean is ``0.5 + 0.3 x``, and prints
@@ -430,6 +452,16 @@ def glm(
     target 1000 times its mean the median seed was 0.8 to 1.6 off and the
     worst 6.2, with at most 16 null predictions after the refit, where the
     Fisher step left 58 standard errors and up to 933 null predictions.
+    The recursion keeps each row's curvature at the fit that scored it, so
+    a fit that one far row owns lags the batch fit by about ``½ ln(N/n₀)``
+    in ``ln μ`` as later rows dilute that row (``n₀`` the rows committed).
+    So under these links an adaptive refit commits only while no row owns
+    its fit: deleting its most influential row (Cook's distance without the
+    dispersion), by Pregibon's one-step deletion, must move no buffered
+    row's ``ln μ`` by more than 1/4. On a 3,000-row Gamma stream whose first
+    target is 1e6, over 20 seeds, the lag fell from 1.6 at the median and
+    14.4 at worst to 0.21. A stream that never stops being owned commits at
+    the buffer's cap, and lags from there.
 
     **The state** is ``k(k+1)/2 + k + 1`` numbers a target and each
     feature's mean square and, until a target's refit runs, ``features +
