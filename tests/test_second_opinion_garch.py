@@ -56,8 +56,9 @@ its optimum over the set, where `arch`'s optimum lies outside it. At 500 rows a
 start can converge to a lower local maximum the grid's best point chose
 (2 of 650 short by more than 0.01 nats, at most one a cell), held at two a
 cell. A start waits until its likelihood-ratio statistic against constant
-variance reaches chi-squared at 0.999 for its restrictions (2 for
-`garch`, 3 for `gjr`, `egarch` and `figarch`); that wait is held to
+variance reaches chi-squared for its restrictions (2 for `garch`, 3 for
+`gjr`, `egarch` and `figarch`) at its try's share of the level 0.001 spent
+over the tries, 0.0005 at the first; that wait is held to
 `arch`'s own test, its GARCH fit against its `ConstantVariance` fit, and
 withholds no 2,000-row start of these truths.
 """
@@ -106,9 +107,12 @@ LO = {
     "garch_skewt": ("garch", "skewt", (0.10, 0.10, 0.80)),
     "gjr_t": ("gjr", "t", (0.10, 0.05, 0.10, 0.80)),
 }
-#: The likelihood-ratio statistic's cut, chi-squared at 0.999 for the
-#: restrictions constant variance puts on each process.
-LR_CUT = {"garch": float(chi2.ppf(0.999, 2)), "gjr": float(chi2.ppf(0.999, 3))}
+#: The likelihood-ratio statistic's cut at a start's first try, every
+#: test of it here: chi-squared for the restrictions constant variance puts
+#: on each process, at the first try's share of the level 0.001 the bank
+#: spends over its tries, `0.001 / (j (j + 1))` at the `j`-th.
+FIRST_TRY_LEVEL = 0.001 / 2.0
+LR_CUT = {"garch": float(chi2.isf(FIRST_TRY_LEVEL, 2)), "gjr": float(chi2.isf(FIRST_TRY_LEVEL, 3))}
 LR_CUT["egarch"] = LR_CUT["figarch"] = LR_CUT["gjr"]
 ABS_Z = math.sqrt(2.0 / math.pi)
 
@@ -1037,12 +1041,71 @@ def test_the_default_start_is_arch_fit_of_its_rows_at_high_persistence(form):
     assert got["short_in_set"] <= SHORT_IN_SET, (form, got)
 
 
+#: The default start's localization cuts (no `warm_rows`, no `warm_span`):
+#: the dynamics at half the explicit width, `ω` and the shock feedback at
+#: half their cuts, the mean reversion `1 - P` at `1 / Φ⁻¹(0.975)`.
+DEFAULT_MEAN_REV_REL_SE_CUT = 1.0 / float(norm.ppf(0.975))
+
+
+def arch_default_ratio(vol: str, r: np.ndarray) -> float:
+    """The worst ratio of `arch`'s classic standard errors on `r` to the
+    default start's cuts, for the normal GARCH and GJR forms (`nan` for
+    another): over 1, `arch`'s own errors say the rows do not localize the
+    fit as the default asks."""
+    if vol not in ("garch", "gjr"):
+        return math.nan
+    o = 1 if vol == "gjr" else 0
+    res = arch_model(r, mean="Zero", vol="GARCH", p=1, o=o, q=1, rescale=False).fit(
+        disp="off", cov_type="classic", options={"maxiter": 1000}
+    )
+    p = np.asarray(res.params, dtype=float)
+    cov = np.asarray(res.param_cov, dtype=float)
+    se = np.sqrt(np.maximum(0.0, np.diag(cov)))
+    ratios = [se[i] / (0.5 * PARAM_SE_CUT) for i in range(1, len(p))]
+    cf = np.zeros(len(p))
+    cf[1] = 1.0
+    if vol == "gjr":
+        cf[2] = 0.5
+    cp = cf.copy()
+    cp[-1] = 1.0
+    fb, mr = float(cf @ p), 1.0 - float(cp @ p)
+    ratios.append((se[0] / p[0]) / (0.5 * OMEGA_REL_SE_CUT) if p[0] > 0 else math.inf)
+    ratios.append(
+        math.sqrt(cf @ cov @ cf) / fb / (0.5 * FEEDBACK_REL_SE_CUT) if fb > 0 else math.inf
+    )
+    if mr > 1e-4 * (1 + 1e-6):  # the persistence margin is a bound, not tested
+        ratios.append(math.sqrt(cp @ cov @ cp) / mr / DEFAULT_MEAN_REV_REL_SE_CUT)
+    return max(ratios)
+
+
+#: How far under its cut `arch`'s ratio may read and still confirm a wait:
+#: the bank's errors are from the expected information, `arch`'s classic
+#: ones from the observed, the margin `lr_agreement` gives the same reading.
+CONFIRMS_A_WAIT = 0.80
+
+
 @pytest.mark.oracle_grid(reason="20 seeds of 4 persistent truths, default starts and arch fits")
 @pytest.mark.parametrize("form", sorted(PERSISTENT))
 def test_twenty_default_starts_at_high_persistence(form):
+    """Twenty seeds of each persistent truth: a start's fit is the best
+    over the bank's set by `arch`'s likelihood within `SHORT_IN_SET`, and a
+    seed with no start in its 16,000 rows waits where `arch` confirms it:
+    on the rows of its last try, `arch`'s classic errors put the default's
+    localization at least `CONFIRMS_A_WAIT` of its cut. (At persistence
+    0.995 two seeds wait past 8,192 rows on `1 - P`, one to 32,768.)"""
+    vol = PERSISTENT[form][0]
+    first = EXPLICIT.get(form, 64)
     gots = [default_start(form, s) for s in range(20)]
     started = [g for g in gots if g["short"] is not None]
-    assert len(started) == len(gots), (form, [g["first"] for g in gots])
+    unconfirmed = []
+    for s, g in enumerate(gots):
+        if g["short"] is None:
+            r = simulate_persistent(form, 16_000, s)
+            last = first * 2 ** int(math.log2((len(r) - 1) // first))
+            ratio = arch_default_ratio(vol, r[:last]) if form not in EXPLICIT else math.nan
+            if not ratio >= CONFIRMS_A_WAIT:
+                unconfirmed.append((s, g["first"], last, ratio))
+    assert not unconfirmed, (form, unconfirmed)
     over = sum(g["short_in_set"] > SHORT_IN_SET for g in started)
     ledger.record("arch_grids", f"default_start_{form}_over_bound", [over], exact=True)
     assert over == 0, (form, over)
