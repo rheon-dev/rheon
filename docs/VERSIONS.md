@@ -191,7 +191,9 @@ in your requirements, as `rheon~=2.0` or `rheon>=2,<3`.**
 A minor release adds models, parameters, outputs and functions, and breaks
 nothing stable. It can also correct numbers that were wrong, or move last
 bits when a sum is taken in another order, each declared with its size. So
-pin the minor as well if your numbers must not move.
+pin the minor as well if your numbers must not move. 2.1.0 also changed the
+meaning of some 2.0.0 outputs, which [Meanings changed in
+2.1.0](#meanings-changed-in-210) lists.
 `rheon~=2.0.0` pins the current minor: it takes that minor's patch
 releases and stops before the next minor.
 [Reproduce an earlier version's fit](how-to/reproduce-an-earlier-versions-fit.md)
@@ -218,9 +220,9 @@ in any minor release:
 
 | | what it covers |
 |---|---|
-| **stable** | everything in `rheon.__all__` and `rheon.polars.__all__`; the `rheon.spec` constructors, their keywords and their defaults; the functions of the helper modules `rp.eval`, `rheon.gram`, `rp.ops` and `rp.stream`; the `.rheon` namespace; the [output field names](how-to/find-an-output-field.md); the columns, and their types, of the frames a bank and `rheon.spec` return, and of the closed-groups frame; the words each string-valued parameter takes; the TOML config keys and the compact list-tree written form of a formula target; the command line's flags, its exit status and the files it writes; and the environment variables the package reads |
+| **stable** | everything in `rheon.__all__` and `rheon.polars.__all__`; the `rheon.spec` constructors, their keywords and their defaults; the functions of the helper modules `rp.eval`, `rheon.gram`, `rp.ops` and `rp.stream`; the `.rheon` namespace; the [output field names](how-to/find-an-output-field.md); the columns, and their types, of the frames a bank and `rheon.spec` return, and of the closed-groups frame; the words each string-valued parameter takes; the TOML config keys and the compact list-tree written form of a formula target; the command line's flags, its exit status and the files it writes; the environment variables the package reads; and the Rust crate `rheon-bank`'s public items, the one Rust crate a program outside this repository depends on, from the repository at a release tag. Its plain-column interface names no Polars or Arrow type. Its `arrow` module's types are `polars-arrow`'s at the exact Polars version rheon pins, so they change whenever a release moves that pin |
 | **unstable** | the Arrow export: `fit_predict_arrow`, `predict_arrow` and `ArrowStruct`; and the modules `rp.sim` and `rheon.corr`. Each says so in its docstring, and warns with `UnstableWarning` when used with `RHEON_WARN_UNSTABLE=1` set |
-| **not stable** | any name that starts with an underscore, apart from the two columns `rp.stream.embargo` adds, `_online_role` and `_online_role_weight`, which are stable; the Rust crates (`rheon-core`, `rheon-polars`, `rheon-cli` and `rheon-py`), which are not published to crates.io, so nothing outside this repository builds against them; a model's numbers within the 1e-12 tolerance its stored reference results are held to, which depend on the platform and the Polars version; and the text the command line prints (its summary, readiness warnings and errors) and the timing lines `RHEON_TIMING=1` asks for, which are written for a person and may be reworded in a minor release |
+| **not stable** | any name that starts with an underscore, apart from the two columns `rp.stream.embargo` adds, `_online_role` and `_online_role_weight`, which are stable; the other Rust crates (`rheon-core`, `rheon-polars`, `rheon-cli` and `rheon-py`), which a program reaches through `rheon-bank` or the Python package, never directly; a model's numbers within the 1e-12 tolerance its stored reference results are held to, which depend on the platform and the Polars version; and the text the command line prints (its summary, readiness warnings and errors) and the timing lines `RHEON_TIMING=1` asks for, which are written for a person and may be reworded in a minor release |
 
 **Each unstable part is unstable for a reason that a promise would make
 costly.** The Arrow export's input side still arrives
@@ -268,6 +270,29 @@ the model's stated definition, the update equations its docstring gives:
 | a stable name renamed | major: the old name is refused, naming the new one, as [How an old name is refused](#how-an-old-name-is-refused) says |
 | a default or a meaning changed, or a stable name removed | major |
 | a change to an unstable part | minor, declared in the CHANGELOG |
+
+### Meanings changed in 2.1.0
+
+**2.1.0 changes the meaning of some 2.0.0 outputs and defaults, which
+[What each kind of release may
+change](#what-each-kind-of-release-may-change) gives to a major release.**
+The maintainer chose to release them as 2.1.0 all the same. Each is in the
+CHANGELOG under *Changed*, with the outputs it moves. Only `bocpd`'s
+`hazard` has a setting that gives back 2.0.0's reading. To keep 2.0.0's
+numbers for the rest, pin `rheon~=2.0.0`:
+
+| feature | what changed | to read it as 2.0.0 did |
+|---|---|---|
+| `deco`'s `rho` | the ratio of the weighted means of a row's mean off-diagonal product and its mean square, where it was the weighted mean of that ratio taken row by row | no setting |
+| `corrchange`'s `monitor` and `sequential` | other statistics: a linear CUSUM against a grid-corrected critical value, and Fisher's `z` detector | no setting |
+| a number `hazard` in `bocpd`, with no clock or on a numeric one | a span of the clock, as every other clock parameter is, where it read as rows | give it as `hazard_rows` |
+| a row of weight 0 | on every model, a query: predicted, learned from by nothing, and in no clock | no setting |
+| `hmm` under `"full"` and `"diag"`, in a model that learns | forgets each state's covariance toward a prior, where it kept a ridge that decayed with the state's data | no setting |
+| `withheld_reason` | a `Categorical` with one fixed list of reasons, where it was an `Enum` of each spec's own reasons | no setting; every value is as it was |
+
+**A cap that 2.1.0 adds to a 2.0.0 feature warns at its default and refuses
+only where you set it.** So a call that 2.0.0 ran still runs. A cap that
+refuses at its default waits for the next major release.
 
 ### Defaults changed in a minor release
 

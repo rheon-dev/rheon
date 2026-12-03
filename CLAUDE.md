@@ -109,12 +109,23 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    the next release need not load, so regenerate the fixtures (`PRINT_STATE_FIXTURES=1`)
    and raise both minimums instead of writing a loader. From 1.0 (decided 2026-10-06,
    PLAN §18 D1): the minimums stay at 1.0's schema, and each layout change copies the
-   current sets to `v<N>/`, ships a loader and regenerates the current sets. The bank
-   fixture carries the package version, so it is regenerated at every version bump.
+   current sets to `v<N>/`, ships a loader and regenerates the current sets. A bank
+   file carries no package version (one written with it loads, the value passed
+   over), so a version bump regenerates no fixture (review 584, P5-10).
    `ModelState`'s variant names are frozen: they are the file's tags.
-   Thirty-seven exceptions, each the user's, are numbered and stated in full in
-   `docs/records/STATE-CONTINUATION.md` ("rule 5's Nth exception" means its Nth);
-   a new one is added there and counted here.
+   A saved state is owed three things, in three tiers (review 584, X1-10):
+   (a) always, with no exception possible: it loads, re-saves bytes that load back
+   the same, and no field is read under another meaning; a state that fails this is
+   a bug. (b) A change that alters no definition (an order of sums, a kernel)
+   continues to the bit, or within a measured bound that its CHANGELOG entry states
+   and a test holds on a state that reaches it. (c) A change of definition continues
+   under the new definition from what the state holds, and its CHANGELOG entry says
+   what continues and what restarts; where there is a real alternative (keep the old
+   form for old states, or switch), the choice is the user's. Tiers (b) and (c) apply
+   whether or not a frozen fixture reaches the change. Each relaxation of the frozen
+   fixtures' checks is the user's, numbered and stated in full in
+   `docs/records/STATE-CONTINUATION.md` ("rule 5's Nth exception" means its Nth).
+   Forty-four exceptions are there; a new one is added there and counted here.
 6. No `unsafe` in `rheon-core`. f64 everywhere.
 7. Commit after each completed task in `docs/PLAN.md`, with the task number in the message.
 8. **`n_eff` -- the models' accessor, emitted as `weight_sum` -- means the same thing in
@@ -127,13 +138,12 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    and in its accessor -- because that is what the fit is read from (review 2026-09-12,
    pattern D; `lasso`, `ew_class`, `marginal` and `ew_cov`'s accessor each said otherwise
    in one of those three places). The weight a row reports, and every floor it is held
-   to, is the weight of the rows its reported fit is read from: under a window of clock
-   units, the window at the row's own stamp, the rows that have left by then out -- a
-   decay scales every sum alike and moves no fit, a trim changes which rows the fit is of
-   (review 584, M22-3). The accessor between rows is the stored weight. A model whose
-   coefficients do not decay (`pa`, `sgd`)
-   still decays `n_eff`, so after a gap `min_weight` can withhold a fit exactly as good as
-   before it; `ewridge`'s mean-form fit does not move on a gap either, so this is the
+   to, is the weight of the rows its reported fit is read from. Under a window of clock
+   units, that is the window at the row's own stamp, without the rows that have left it
+   by then: a trim changes which rows the fit is of, where a decay scales every sum
+   alike and moves no fit (review 584, M22-3). Between rows, the accessor reads the
+   stored weight. A model whose coefficients do not decay (`pa`, `sgd`) still decays
+   `n_eff`, so after a gap `min_weight` can withhold a fit exactly as good as before it; `ewridge`'s mean-form fit does not move on a gap either, so this is the
    library's convention, not one model's quirk (review 2026-09-12, D10). Each target's
    `min_weight` is checked against that target's own weight where the model keeps one
    (S2); the emitted `weight_sum` is the shared weight either way.
@@ -141,7 +151,12 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
    was": the next row decays as if the zero-weight row were not there (the user,
    2026-11-21: "This is always true on every model"). It is still predicted, and it counts
    in no clock: not a row clock, a row-counted span or window, a `gap_cap`, a step-back or
-   session rule, or `n_eff`. This holds including
+   session rule, or `n_eff`. On a row clock it is in no lag ring, season or phase
+   either: a row that must keep its place there takes a null target, not a weight of 0.
+   The cut is at exactly 0: any weight above 0, however small, makes a row that takes
+   its step and its slot, so a computed weight that underflows to 0 changes kind
+   (review 584, X1-11; `rule_9s_cut_is_at_exactly_zero` in
+   `crates/rheon-polars/tests/zero_weight.rs` stands on both sides). This holds including
    as the *first* row of a stream, where `lam*w_sum + w` is 0 and the mean-form update's
    `a` and `b` are both 0/0. Guard every such division; an unguarded one poisons the state
    with a NaN that never washes out.
@@ -154,6 +169,18 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
   and window) beside today's. A worker who finds a change would break any of this stops
   and brings it to the user. An earlier rejection may be reopened on these terms; one
   that failed on measurement or correctness stays closed without new evidence.
+- **Call the platform's math library, and the pure-Rust `libm` crate only where a case
+  needs it** (the user, 2026-11-29: "usually a precise match between platforms is not
+  worth a performance degradation unless there are other factors involved or the
+  difference is very large"). A last-bit difference between platforms is harmless where
+  the output is a continuous function of it. It matters in four cases: a comparison at
+  the rounding decides a discrete outcome (a convergence stop at an optimum, a choice
+  between fits that tie, a split test); the difference accumulates with the rows (a
+  phase that runs on); bytes are compared (held rows); or the function has no platform
+  counterpart (a special function). A module that calls the copy names its case in its
+  module docs. Bit identity across platforms is not a case by itself: without one of
+  the four, use the platform's function, unless a timing shows the copy costs nothing
+  (review 584, X1-8; `docs/TESTING.md`, "The math library's last bits").
 - **A libm result (`ln`, `exp`, `powf`, ...) may sit in the state** (the user,
   2026-11-20). Such a field continues to the bit on the same OS. Across OSes that field
   alone is compared within the smallest tolerance that passes, stated in ulps beside the
@@ -171,8 +198,20 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
   uncertainty at the rows in hand, a statistic valid at every sample size
   (self-normalised, exact finite-sample), or calibration. `garch`'s start is the pattern:
   it waits on a likelihood-ratio test and judges convergence by the decrement.
-- **Output-moving speed changes**: under 5 ulps and faster, take it; above 5 ulps, or a
-  change not measured in ulps, is the user's call (`scripts/compare_outputs.py` reports ulps).
+- **Output-moving speed changes are judged in three steps** (the user, 2026-11-20, and
+  the yardstick accepted 2026-11-29). (1) At most 5 ulps of the output and faster: take
+  it (`scripts/compare_outputs.py` reports ulps). (2) Otherwise compute both forms' error
+  against an exact evaluation of the same doubles (exact rationals, or a high-precision
+  value): no worse and faster, take it. Ulps of the output are no measure where it is
+  formed by subtraction (`resid`, a z-score near 0), which moves by thousands of its own
+  ulps when its inputs move by one. (3) A real loss of accuracy for speed is read on the
+  yardstick, the error against the statistic's own standard error on realistic streams.
+  Under about 1e-3 of a standard error it is cosmetic, and speed decides. A categorical
+  failure (NaN, a null pattern, a runaway, a wrong sign), or more than about 0.1 of a
+  standard error, is correctness, and speed does not weigh. Between the two, it is the
+  user's. A fix that moves outputs past 5 ulps is settled by an oracle first (a
+  third-party library, a simulation's true parameters, an exact recursion); only a
+  question the oracle leaves open goes to the user (review 584, X1-9).
 
 - **Budgets only tighten** (`budgets.toml`; task 251, the user, 2026-10-11:
   "we want to avoid slipping by 5% repeatedly"). A failure says *over its

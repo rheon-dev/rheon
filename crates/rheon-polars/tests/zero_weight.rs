@@ -1678,3 +1678,97 @@ fn every_kinds_zero_weight_row_is_scored_as_predict_scores_it() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Hard rule 9's cut is at exactly 0, so a test stands on both sides of it
+/// (review 584, X1-11 and X1-12). One row, row 50, at weight 0 and at the
+/// smallest positive double, beside the stream without it. At 0 the other
+/// rows read as the stream without row 50 does, to the bit, on a row clock
+/// and on a clock of time. Above 0, however little, row 50 is a row. On the
+/// row clock it takes a step: row 52 reads the history before row 50
+/// decayed by one step more than at 0 (`weight_sum`), and row 51 reads row
+/// 50's target as its first lag (`ar`). On a clock of time it takes no
+/// step of its own: the decay over its two steps is the decay over their
+/// sum, so row 52 reads as at 0 within rounding.
+#[test]
+fn rule_9s_cut_is_at_exactly_zero() {
+    const AT: usize = 50;
+    let n = 120;
+    let mut r = lcg(29);
+    let (mut x0, mut y) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    let mut prev = 0.0;
+    for _ in 0..n {
+        let x = r();
+        prev = 0.6 * prev + x + 0.1 * r();
+        x0.push(x);
+        y.push(prev);
+    }
+    let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let weighted = |w_at: f64| {
+        let w: Vec<f64> = (0..n).map(|i| if i == AT { w_at } else { 1.0 }).collect();
+        df!("t" => t.clone(), "x0" => x0.clone(), "y" => y.clone(), "w" => w).unwrap()
+    };
+    let (zero, tiny) = (weighted(0.0), weighted(f64::from_bits(1)));
+    let mask = BooleanChunked::from_iter_values("m".into(), (0..n).map(|i| i != AT));
+    let without = zero.filter(&mask).unwrap();
+    let weights: Vec<f64> = (0..n).map(|i| if i == AT { 0.0 } else { 1.0 }).collect();
+    let f = |out: &DataFrame, field: &str, i: usize| {
+        out.column(field).unwrap().f64().unwrap().get(i).unwrap()
+    };
+    let lam = 0.5f64.powf(1.0 / 10.0);
+    // One chunk each, so `coef`, placed at a chunk's end, is on the same row.
+    let run = |spec: &Spec, df: &DataFrame| try_run(spec, df, &[df.height()]).unwrap();
+    for (clock, entry) in [
+        ("rows", ""),
+        ("number", r#", "clock": "t", "gap_cap": 100"#),
+    ] {
+        let ridge = spec_of(&format!(
+            r#"{{"name": "r", "model": {{"type": "ewridge"}}, "targets": ["y"], "features": ["x0"], "half_life": 10, "weight": "w"{entry}}}"#
+        ));
+        let ar = spec_of(&format!(
+            r#"{{"name": "a", "model": {{"type": "ar", "lags": [1], "ridge": 0.01}}, "targets": ["y"], "features": ["x0"], "half_life": 10, "weight": "w"{entry}}}"#
+        ));
+        for spec in [&ridge, &ar] {
+            let (at_zero, _) = run(spec, &zero);
+            let (gone, _) = run(spec, &without);
+            let parts = parted(&at_zero, &weights, &gone);
+            assert!(
+                parts.is_empty(),
+                "{} on {clock}, weight 0: {parts:?}",
+                spec.name
+            );
+        }
+        let (at_zero, _) = run(&ridge, &zero);
+        let (at_tiny, _) = run(&ridge, &tiny);
+        let (w0, wt) = (
+            f(&at_zero, "weight_sum", AT + 2),
+            f(&at_tiny, "weight_sum", AT + 2),
+        );
+        let want = if clock == "rows" {
+            // At 0, row 52 reads `λ·S + w₅₁`, with `S` what row 51 reads;
+            // above 0, `λ²·S + w₅₁`.
+            w0 - lam * (1.0 - lam) * f(&at_zero, "weight_sum", AT + 1)
+        } else {
+            w0
+        };
+        assert!(
+            (wt - want).abs() <= 1e-12 * want,
+            "ewridge on {clock}, the smallest weight: row 52's weight_sum {wt}, want {want} (at 0: {w0})"
+        );
+        if clock == "rows" {
+            assert!(
+                (wt - w0).abs() > 1e-3 * w0,
+                "a row of the smallest weight took no step"
+            );
+        }
+        let (at_zero, _) = run(&ar, &zero);
+        let (at_tiny, _) = run(&ar, &tiny);
+        let (p0, pt) = (f(&at_zero, "pred_y", AT + 1), f(&at_tiny, "pred_y", AT + 1));
+        if clock == "rows" {
+            assert!(
+                (p0 - pt).abs() > 1e-6,
+                "ar on rows: row 51 predicts {pt} with row 50 at the smallest weight and {p0} \
+                 at 0, so row 50 took no lag slot"
+            );
+        }
+    }
+}
