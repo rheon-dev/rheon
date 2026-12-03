@@ -600,7 +600,9 @@ def test_the_new_withheld_reason_category_is_declared_by_this_changelog():
     assert not compare.same(old, new)
     moved = compare.first_difference(old, new)
     assert moved == "Enum categories: gone [], new ['not_separated'], every value equal", moved
-    ours = [d for d in declared if "not_separated" in d.reason]
+    # Since `withheld_reason` became one `Categorical` with fixed codes, the
+    # entry that says so declares the dtype move for every model at once.
+    ours = [d for d in declared if "one list of reasons with fixed" in d.reason]
     assert len(ours) == 1, [d.line for d in ours]
     for kind in ("ewridge", "kmeans", "pca", "garch"):
         assert ours[0].covers(kind, "withheld_reason"), kind

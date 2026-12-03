@@ -221,12 +221,15 @@ a jump planted in the first:
 # and a jump of 20 in the first at row 15,000.
 rng = np.random.default_rng(3)
 n = 20_000
+# The shocks, correlated at 0.5.
 z = rng.standard_normal((n, 2)) @ np.linalg.cholesky([[1.0, 0.5], [0.5, 1.0]]).T
+# The two variance recursions, row by row.
 s, r, var = np.full(2, 2.5), np.zeros((n, 2)), np.zeros(n)
 for i in range(n):
     var[i] = s[0]                                       # the first series' true variance at row i
     r[i] = np.sqrt(s) * z[i]
     s = 0.05 + 0.08 * r[i] ** 2 + 0.9 * s
+# The jump, and the file the query reads.
 r[15_000, 0] += 20.0
 pl.DataFrame({"r1": r[:, 0], "r2": r[:, 1], "true_var": var}).write_parquet("pair.parquet")
 
@@ -237,6 +240,7 @@ specs = [
     rp.spec.dcc("dcc", targets=["r1", "r2"], alpha=0.02, beta=0.95, half_life=float("inf")),   # given, not learned
 ]
 out = pl.scan_parquet("pair.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
+# Each model's reading against the truth.
 g = out.select("row", "true_var", pl.col("garch").struct.unnest()).filter(pl.col("row").is_between(5_000, 14_000))
 print(f"garch: mean |var - true variance| / true variance {((g['var_r1'] - g['true_var']).abs() / g['true_var']).mean():.3f}")
 jumps = out.filter(pl.col("realized").struct.field("lm_jump_r1"))["row"]
