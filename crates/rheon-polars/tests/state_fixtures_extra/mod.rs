@@ -1295,7 +1295,22 @@ fn file_of(kind: &Kind) -> String {
     out
 }
 
-/// Rewrites every fixture when `PRINT_STATE_FIXTURES=1`.
+/// `text` with its writer's line taken out: what two platforms' files of
+/// the same bytes and frames share.
+fn without_writer(text: &str) -> String {
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with("writer:"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Rewrites the fixtures when `PRINT_STATE_FIXTURES` is set: with `1`, every
+/// fixture whose bytes or frames this build writes otherwise, leaving a file
+/// that is the same but for its writer as it was written (a file another
+/// platform wrote keeps its label where nothing moved it), and removing the
+/// files of fixtures gone; with names, `PRINT_STATE_FIXTURES=bank,bank_refit`,
+/// those alone. A kept set under `v<N>/` is not touched; no index: `build.rs`
+/// discovers the files on the next build.
 #[test]
 fn regenerate_when_asked() {
     if !regenerating() {
@@ -1303,26 +1318,60 @@ fn regenerate_when_asked() {
     }
     let dir = dir();
     std::fs::create_dir_all(&dir).unwrap();
-    // Every current fixture is rewritten and any other removed (a kept set
-    // under `v<N>/` is not touched); no index: `build.rs` discovers the
-    // files on the next build.
-    for entry in std::fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_file() && path.extension().is_some_and(|e| e == "rs") {
-            std::fs::remove_file(path).unwrap();
+    let all = kinds();
+    let named = named_fixtures();
+    if let Some(names) = &named {
+        let unknown: Vec<&String> = names
+            .iter()
+            .filter(|n| !all.iter().any(|k| k.name == n.as_str()))
+            .collect();
+        assert!(
+            unknown.is_empty(),
+            "PRINT_STATE_FIXTURES names no fixture {unknown:?}"
+        );
+    } else {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            if path.is_file()
+                && path.extension().is_some_and(|e| e == "rs")
+                && !all.iter().any(|k| k.name == stem)
+            {
+                std::fs::remove_file(path).unwrap();
+            }
         }
     }
-    for kind in &kinds() {
+    let (mut wrote, mut kept) = (0, 0);
+    for kind in &all {
+        if named
+            .as_ref()
+            .is_some_and(|n| !n.iter().any(|n| n == kind.name))
+        {
+            kept += 1;
+            continue;
+        }
+        let path = dir.join(format!("{}.rs", kind.name));
         let text = file_of(kind);
-        std::fs::write(dir.join(format!("{}.rs", kind.name)), &text).unwrap();
+        if named.is_none()
+            && std::fs::read_to_string(&path)
+                .is_ok_and(|old| without_writer(&old) == without_writer(&text))
+        {
+            kept += 1;
+            continue;
+        }
+        std::fs::write(&path, &text).unwrap();
         println!("wrote {}.rs ({} bytes)", kind.name, text.len());
+        wrote += 1;
     }
     // A run that rewrote the files tested nothing: the other tests return
     // early under the variable. It fails, so it never stands for a test run
     // (review S20: a broken build regenerated its fixtures and passed).
     panic!(
-        "PRINT_STATE_FIXTURES=1 rewrote the current fixtures and tested nothing; run again \
-         without it to test them"
+        "PRINT_STATE_FIXTURES rewrote {wrote} fixtures, left {kept} as written, and tested \
+         nothing; run again without it to test them"
     );
 }
 

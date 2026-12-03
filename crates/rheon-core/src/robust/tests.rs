@@ -852,7 +852,10 @@ fn a_quantile_fit_is_the_same_at_a_hundred_times_the_weight() {
 
 /// N9: under the warm-up a quantile fit is ordinary least squares, bit for
 /// bit -- a Newton step needs a Hessian, and a band around a fit built from
-/// a handful of rows is not one.
+/// a handful of rows is not one. No row leans while the rows are not past
+/// the coefficients (`Robust::leans` reads no variance there), and the fit
+/// parts from least squares once a row's leverage reads its prediction to
+/// within the noise.
 #[test]
 fn a_quantile_fit_warms_up_as_least_squares() {
     let mut qc = cfg(2, 1, RobustLoss::Quantile { tau: 0.7 });
@@ -861,31 +864,83 @@ fn a_quantile_fit_warms_up_as_least_squares() {
     lc.min_weight = 0.0;
     let (mut q, mut l) = (Robust::new(qc).unwrap(), Robust::new(lc).unwrap());
     let mut s = 91u64;
-    // `WARM_ROWS` per coefficient is nine rows here, so the tenth is the
-    // first the quantile fit takes a step on.
+    let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    let mut parted = None;
     for i in 0..12 {
         let x = [lcg(&mut s), lcg(&mut s)];
         let y = 0.5 + x[0] - 0.25 * x[1] + 0.3 * lcg(&mut s);
         let d = if i == 0 { 0.0 } else { 1.0 };
         let qs = q.step(&x, &[Some(y)], d, 1.0);
         let ls = l.step(&x, &[Some(y)], d, 1.0);
-        if (1..9).contains(&i) {
-            // To the bit, NaN on the rows under a row per coefficient,
-            // which both models' floor withholds.
-            let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        if (1..=7).contains(&i) {
+            // three coefficients: the fit leans from seven rows on, so the
+            // first rows' predictions are least squares to the bit
             assert_eq!(
                 bits(&qs.pred),
                 bits(&ls.pred),
                 "row {i} is inside the warm-up"
             );
             assert_eq!(qs.pred[0].is_finite(), i >= 3, "row {i}: the floor");
+        } else if parted.is_none() && bits(&qs.pred) != bits(&ls.pred) {
+            parted = Some(i);
         }
     }
-    assert_ne!(
-        q.coefficients().unwrap()[0],
-        l.coefficients().unwrap()[0],
-        "and it parts from least squares once the band is in force"
+    assert_eq!(
+        parted,
+        Some(8),
+        "parts from least squares at the row after the seventh, \
+        before the three rows a coefficient a count once held it to"
     );
+}
+
+/// Both sides of the warm-up's condition: the expected estimation
+/// variance `(own + slopes n/(n − k − 1)) / n` against 1: at three
+/// coefficients with an intercept `n² − 7n + 4 >= 0`, first met at `n =
+/// (7 + √33)/2 ≈ 6.372`; through the origin at three slopes `3n/(n − 4) <=
+/// n`, first at seven; never with the rows not past the coefficients.
+#[test]
+fn the_warm_up_leans_where_its_predictions_read_the_noise() {
+    let edge = (7.0 + 33f64.sqrt()) / 2.0;
+    assert!(Robust::leans(edge * (1.0 + 1e-12), 3, true));
+    assert!(!Robust::leans(edge * (1.0 - 1e-12), 3, true));
+    assert!(Robust::leans(7.0, 3, false));
+    assert!(!Robust::leans(7.0f64.next_down(), 3, false));
+    assert!(!Robust::leans(4.0, 3, true));
+    assert!(!Robust::leans(f64::NAN, 3, true));
+    // eleven coefficients: 22.46 rows, where three a coefficient was 33
+    assert!(Robust::leans(22.5, 11, true) && !Robust::leans(22.4, 11, true));
+}
+
+/// X2-1 (review 584): under a half-life whose decayed count of rows never
+/// reaches three a coefficient (ten features and an intercept at a half-life
+/// of 20 rows: the count tops out at 28.4 of the 33), the fit is a quantile
+/// fit, not least squares for good: the 0.9 quantile's coverage on Gaussian
+/// noise is near 0.9, where least squares covers about half. At a half-life
+/// whose count passes it (200) both read the quantile.
+#[test]
+fn a_short_half_life_leaves_the_warm_up() {
+    for (half_life, short) in [(20.0, true), (200.0, false)] {
+        let mut qc = cfg(10, 1, RobustLoss::Quantile { tau: 0.9 });
+        qc.decay = Decay::Halflife(half_life);
+        let mut q = Robust::new(qc).unwrap();
+        let mut s = 7u64;
+        let normal = |s: &mut u64| (0..12).map(|_| lcg(s)).sum::<f64>();
+        let (mut covered, mut n) = (0usize, 0usize);
+        for i in 0..6000 {
+            let x: Vec<f64> = (0..10).map(|_| lcg(&mut s)).collect();
+            let y = 1.0 + x.iter().sum::<f64>() * 0.3 + normal(&mut s);
+            let out = q.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+            if i >= 1000 && out.pred[0].is_finite() {
+                n += 1;
+                covered += usize::from(y <= out.pred[0]);
+            }
+        }
+        let share = covered as f64 / n as f64;
+        assert!(n > 4000, "{half_life}: {n}");
+        // a short memory's fit is noisier, so its coverage less exact
+        let room = if short { 0.08 } else { 0.03 };
+        assert!((share - 0.9).abs() < room, "{half_life}: covers {share}");
+    }
 }
 
 #[test]
@@ -1021,39 +1076,6 @@ fn a_bad_solve_share_is_refused() {
         let mut c = cfg(2, 1, huber);
         c.solve_share = Some(f);
         c.validate().unwrap();
-    }
-}
-
-/// The warm-up is `WARM_ROWS` rows per coefficient, and no more: with
-/// three coefficients the row with nine before it is the first Newton
-/// step, so the tenth row's prediction is the first to part from least
-/// squares.
-#[test]
-fn the_warm_up_ends_at_three_rows_per_coefficient() {
-    let mut qc = cfg(2, 1, RobustLoss::Quantile { tau: 0.7 });
-    qc.min_weight = 0.0;
-    let mut lc = cfg(2, 1, RobustLoss::Huber { delta: 1e9 });
-    lc.min_weight = 0.0;
-    let (mut q, mut l) = (Robust::new(qc).unwrap(), Robust::new(lc).unwrap());
-    let mut s = 91u64;
-    for i in 0..=10 {
-        let x = [lcg(&mut s), lcg(&mut s)];
-        let y = 0.5 + x[0] - 0.25 * x[1] + 0.3 * lcg(&mut s);
-        let d = if i == 0 { 0.0 } else { 1.0 };
-        let (qs, ls) = (
-            q.step(&x, &[Some(y)], d, 1.0),
-            l.step(&x, &[Some(y)], d, 1.0),
-        );
-        if i == 10 {
-            assert_ne!(qs.pred, ls.pred, "the ninth row was a Newton step");
-        } else if i > 0 {
-            let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
-            assert_eq!(
-                bits(&qs.pred),
-                bits(&ls.pred),
-                "row {i} follows least-squares rows only"
-            );
-        }
     }
 }
 
@@ -1677,7 +1699,14 @@ fn update_of(
     } else {
         0.0
     };
-    m.row_update(y, pred, scale, w, rows, aged_rows)
+    let k = m.cfg.k_total();
+    let warm_done = if m.warm_by_variance {
+        Robust::leans(rows, k, m.cfg.fit_intercept)
+    } else {
+        rows >= WARM_ROWS * k as f64
+    };
+    let leans = warm_done && aged_rows >= k as f64;
+    m.row_update(y, pred, scale, w, rows, leans)
 }
 
 /// Whether target 0's next row, `y` scored at `pred` at weight `w` after

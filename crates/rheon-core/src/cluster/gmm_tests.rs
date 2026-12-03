@@ -133,7 +133,8 @@ fn one_cluster_asked_for_two_never_starts() {
 /// starts a separated pair, replayed with `delta_bic` just above and just
 /// below twice the held-out margin of the last try's two fits on the rows
 /// since. Above it the start is deferred as not separated, though the
-/// in-sample BIC passes it by more; below it the start is taken.
+/// in-sample BIC passes it by more; below it the start is taken. The cut
+/// is `delta_bic` plus the try's share of the spent evidence.
 #[test]
 fn the_held_out_margin_defers_a_start_below_delta_bic_and_takes_one_above() {
     let rows = stream(4000, 2, 1);
@@ -172,9 +173,14 @@ fn the_held_out_margin_defers_a_start_below_delta_bic_and_takes_one_above() {
         -2.0 * n * mean_loglik(&cfg, f, &xs, &ws) + p as f64 * n.ln()
     };
     assert!(bic(&one, 1) - bic(&fit, 2) > 2.0 * margin * 1.01);
+    // The test is the `held_out_tests + 1`-th: its cut is `delta_bic + 2 ln
+    // (j (j + 1))`, the evidence spent over the tries (review X1-6).
+    let j = before.held_out_tests + 1;
+    let spent = held_out_cut(0.0, j);
+    assert!(j == 1 || spent > 2.0 * 2f64.ln(), "{j} {spent}");
     for (scale, starts) in [(1.0 + 1e-9, false), (1.0 - 1e-9, true)] {
         let mut g = before.clone();
-        g.cfg.delta_bic = 2.0 * margin * scale;
+        g.cfg.delta_bic = (2.0 * margin - spent) * scale;
         g.learn(&rows[at], 1.0, 1.0);
         assert_eq!(g.started(), starts, "{scale}");
         if !starts {
@@ -530,4 +536,22 @@ fn a_damaged_weight_is_refused_on_load() {
     let mut bad = g.clone();
     bad.next_try = 0;
     assert!(!bad.has_shape());
+}
+
+/// The held-out test's evidence is spent over the tries: the `j`-th cut is
+/// `delta_bic + 2 ln (j (j + 1))`, so the Bayes factors' thresholds are
+/// `e^{delta_bic/2} j (j + 1)` and their levels by Ville's inequality sum
+/// to `e^{−delta_bic/2}` over every try (review X1-6).
+#[test]
+fn the_held_out_cut_spends_its_level_over_the_tries() {
+    let levels: f64 = (1..=100_000u32)
+        .map(|j| (-0.5 * held_out_cut(10.0, j)).exp())
+        .sum();
+    assert!(
+        levels < (-5.0f64).exp() && levels > 0.9999 * (-5.0f64).exp(),
+        "{levels}"
+    );
+    assert_eq!(held_out_cut(10.0, 0), held_out_cut(10.0, 1));
+    assert!((held_out_cut(10.0, 1) - (10.0 + 2.0 * 2f64.ln())).abs() < 1e-12);
+    assert!(held_out_cut(10.0, 2) > held_out_cut(10.0, 1));
 }

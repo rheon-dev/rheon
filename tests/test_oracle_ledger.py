@@ -18,6 +18,7 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import re
 import sys
 import tomllib
 import warnings
@@ -236,6 +237,54 @@ def test_every_module_with_a_grid_registers_or_is_pending():
     assert not stale, f"ledger.PENDING lists modules that register or hold no grid: {stale}"
 
 
+#: Kinds with no ledger group, each with why: where the oracle agrees to
+#: rounding, a tight fixed bound in the test does the ledger's job, since
+#: no drift fits under it.
+LEDGER_EXEMPT: dict[str, str] = {
+    "ar": "statsmodels' AutoReg and WLS agree to rounding: a fixed tight bound",
+    "spectral": "scipy's periodogram and lombscargle agree to rounding",
+    "ewm_moments": "scipy, pandas and Polars agree to rounding",
+    "hawkes": "the fit is held to tick's to rounding; its statistical cases are seeds",
+    "power_variation": "the realized measures are closed forms held to rounding",
+    "seqtest": "no library computes it; the longhand is the definition",
+}
+#: Kinds whose oracle is statistical, so a bound has room, and that have no
+#: 50-seed twin in `test_second_opinion_grids.py` yet (review X5-9). Only
+#: shrinks: a kind leaves once its group is in the ledger.
+LEDGER_PENDING: frozenset[str] = frozenset(
+    {"gmm", "dist_fit", "tdigest", "ddsketch", "vector_ar", "random_cut_forest"}
+)
+
+
+def _kinds() -> list[str]:
+    text = (REPO / "crates/rheon-polars/src/spec/kind.rs").read_text(encoding="utf-8")
+    body = re.search(r"KINDS: &'static \[&'static str\] = &\[(.*?)\];", text, re.S)
+    assert body, "ModelKind::KINDS"
+    return re.findall(r'"([a-z_]+)"', body.group(1))
+
+
+def test_every_kind_has_a_ledger_group_or_says_why_not():
+    """Drift inside a statistical oracle's bound is visible only in the
+    ledger: each kind has a group named for it, or an exemption whose
+    oracle agrees to rounding, or is pending its grid (review X5-9)."""
+    kinds = _kinds()
+    assert len(kinds) > 40, kinds
+    groups = list(DOC["group"])
+
+    def has_group(k: str) -> bool:
+        return any(re.search(rf"(^|[._]){re.escape(k)}($|[._])", g) for g in groups)
+
+    missing = [
+        k for k in kinds if not has_group(k) and k not in LEDGER_EXEMPT.keys() | LEDGER_PENDING
+    ]
+    assert not missing, missing
+    stale = sorted(
+        k for k in LEDGER_EXEMPT.keys() | LEDGER_PENDING if has_group(k) or k not in kinds
+    )
+    assert not stale, f"has a group now, or no such kind: drop it from the lists: {stale}"
+    assert len(LEDGER_PENDING) <= 6
+
+
 def test_the_ledger_the_hashes_and_the_guards_name_the_same_groups():
     ledger_groups = set(DOC.get("group", {}))
     hashed = set(HASHES.get("hashes", {}))
@@ -269,6 +318,7 @@ SMALL = """
 [meta]
 tolerance = 0.02
 tolerance_elsewhere = 0.05
+drift_signoff = 0.1
 platform = "linux-x86_64"
 
 [group."m.g"]
@@ -533,12 +583,42 @@ class TestTheRules:
         narrow = {**_m("m.g.tiny", 9e-13, 1e-16), "floor": 1e-13}
         assert set(_status(self.doc, narrow).values()) == {"ok"}
         # `apply` writes nothing of it; a new case takes the test's floor.
-        cases = {"m.g.tiny": wide, "m.g.new": {**_m("m.g.new", 1e-14, 1e-15), "floor": 1e-11}}
+        derived = {"floor": 1e-11, "floor_derived": "a test's stated rounding bound"}
+        cases = {"m.g.tiny": wide, "m.g.new": {**_m("m.g.new", 1e-14, 1e-15), **derived}}
         groups = {"m.g": {"oracles": {"scikit-learn": "1.9.1"}, "dataset": "", "tests": []}}
         verdicts = oracles.judge_all(self.doc, cases, groups)
         new = tomllib.loads(oracles.apply(SMALL, self.doc, cases, groups, verdicts)[0])["case"]
         assert new["m.g.tiny"] == self.doc["case"]["m.g.tiny"]
         assert new["m.g.new"]["floor"] == 1e-11
+
+    def test_a_floor_is_measured_or_derived(self):
+        """A floor more than eight times the gap measured on the ledger's
+        platform lets the error grow that far unseen: refused, for a case in
+        the ledger and a new one, unless the test names the bound it is."""
+        loose = _m("m.g.tiny", 1e-14, 1e-15)
+        assert _status(self.doc, loose) == {"m.g.tiny": "over"}
+        assert set(_status(self.doc, _m("m.g.tiny", 2e-13, 1e-15)).values()) == {"ok"}
+        derived = {**loose, "floor_derived": "n u for a sum of n terms"}
+        assert set(_status(self.doc, derived).values()) == {"ok"}
+        # Another platform's run is not the measurement the rule reads.
+        assert set(_status(self.doc, {**loose, "platform": "darwin-arm64"}).values()) == {"ok"}
+        new = {**_m("m.g.new", 1e-14, 1e-15), "floor": 1e-12}
+        groups = {"m.g": {"oracles": {"scikit-learn": "1.9.1"}, "dataset": "", "tests": []}}
+        verdicts = oracles.judge_all(self.doc, {"m.g.new": new}, groups)
+        assert [v.status for v in verdicts if v.key == "m.g.new"] == ["over"]
+        text, _ = oracles.apply(SMALL, self.doc, {"m.g.new": new}, groups, verdicts)
+        assert "m.g.new" not in tomllib.loads(text)["case"]
+
+    def test_the_pending_loose_floors_only_shrink(self):
+        """Each pending case is still in the ledger with a floor past the
+        multiple: one tightened or derived leaves the list, and the list
+        never grows past the 108 it began with."""
+        assert len(oracles.LOOSE_FLOORS_PENDING) <= 108
+        for case in sorted(oracles.LOOSE_FLOORS_PENDING):
+            e = DOC["case"].get(case)
+            assert e is not None and "worst" in e, f"{case}: gone from the ledger; drop it"
+            gap = abs(e["worst"] - e.get("ideal", 0.0))
+            assert e.get("floor", 0.0) > oracles.FLOOR_MULTIPLE * gap, f"{case}: fixed; drop it"
 
     def test_a_case_tolerance_added_or_widened_needs_an_entry(self):
         # A case with no tolerance has the file's: one of its own above it is
@@ -655,6 +735,62 @@ class TestTheRules:
         oracles.history()
         assert calls[1][:3] == ("log", "--first-parent", "--reverse"), calls
 
+    def test_a_version_that_does_not_parse_is_skipped_only_by_name(self, monkeypatch):
+        """A committed version that does not parse fails ``history`` unless
+        ``UNPARSABLE_VERSIONS`` names it with a reason; a named one is left
+        out and the rest are read."""
+        broken = SMALL + '\nkey = "m.g.err.worst"\nkey = "twice"\n'
+        with pytest.raises(tomllib.TOMLDecodeError):
+            tomllib.loads(broken)
+        texts = {"a" * 40: SMALL, "b" * 40: broken, "c" * 40: SMALL}
+
+        def git(*args: str) -> str:
+            if args[0] == "rev-parse":
+                return "false"
+            if args[0] == "log":
+                return "\n".join(texts)
+            return texts[args[1].split(":")[0]]
+
+        monkeypatch.setattr(oracles, "_git", git)
+        with pytest.raises(oracles.UnparsableVersion, match="bbbbbbbbbb"):
+            oracles.history()
+        monkeypatch.setitem(oracles.UNPARSABLE_VERSIONS, "b" * 40, "a test's broken version")
+        versions, _ = oracles.history()
+        assert [s for s, _ in versions] == ["a" * 40, "c" * 40]
+        # A version that parses is read even when named.
+        monkeypatch.setitem(oracles.UNPARSABLE_VERSIONS, "a" * 40, "named but whole")
+        assert len(oracles.history()[0]) == 2
+        for sha, reason in oracles.UNPARSABLE_VERSIONS.items():
+            assert len(sha) == 40 and reason.strip(), sha
+
+    def test_a_release_signs_off_the_drift_since_the_last_release(self):
+        """Each raise had its entry; the release holds their sum: a number
+        worse by more than ``drift_signoff`` since the last release needs a
+        ``[[signoff]]`` for the version, and one within it or better does
+        not."""
+        released = tomllib.loads(SMALL)
+        within = tomllib.loads(SMALL.replace("worst = 0.1\n", "worst = 0.109\n"))
+        assert oracles.signoff_failures(released, within, "9.9.0", "v9.8.0") == []
+        past = SMALL.replace("worst = 0.1\n", "worst = 0.2\n")
+        (error,) = oracles.signoff_failures(released, tomllib.loads(past), "9.9.0", "v9.8.0")
+        assert error.startswith("m.g.err.worst: 0.1 -> 0.2 (+100%) since v9.8.0"), error
+        entry = (
+            '\n[[signoff]]\nkey = "m.g.err.worst"\nversion = "9.9.0"\n'
+            'reason = "the price of a change worth having"\n'
+        )
+        signed = tomllib.loads(past + entry)
+        assert oracles.signoff_failures(released, signed, "9.9.0", "v9.8.0") == []
+        assert oracles.signoff_failures(released, signed, "9.10.0", "v9.8.0"), "one version's"
+        better = tomllib.loads(SMALL.replace("worst = 0.1\n", "worst = 0.05\n"))
+        assert oracles.signoff_failures(released, better, "9.9.0", "v9.8.0") == []
+        assert oracles.check_file(signed, "") == []
+        bad = tomllib.loads(past + entry.replace("m.g.err.worst", "m.g.nothing"))
+        assert any("no such number" in e for e in oracles.check_file(bad, ""))
+        # A wider share is a raise of its own.
+        wider = SMALL.replace("drift_signoff = 0.1\n", "drift_signoff = 0.5\n")
+        (error,) = oracles.check_history([("a" * 40, SMALL)], wider)
+        assert error.startswith("working tree: drift_signoff: 0.1 -> 0.5"), error
+
     def test_a_rerun_on_another_platform_reruns_every_group(self, tmp_path, monkeypatch):
         hashes = tmp_path / "hashes.toml"
         hashes.write_text('[meta]\nplatform = "darwin-arm64"\n\n[hashes]\n', encoding="utf-8")
@@ -709,7 +845,7 @@ class TestTheCheckCommand:
     one 3% better fails naming the number to tighten to, and one within 2%
     passes."""
 
-    rest = (_m("m.g.ari", 0.9, 0.95, ideal=1.0), _m("m.g.tiny", 1e-14, 1e-15))
+    rest = (_m("m.g.ari", 0.9, 0.95, ideal=1.0), _m("m.g.tiny", 2e-13, 1e-15))
 
     def test_within_the_tolerance_passes(self, tmp_path):
         code, out = _check(tmp_path, _m("m.g.err", 0.101, 0.0495), *self.rest)
@@ -821,3 +957,20 @@ def test_the_oracle_workflow_records_every_shard_and_checks_the_ledger():
     assert "oracles.py raises" in runs
     assert f"oracles.py check records --expect-shards {n} --measured measured.json" in runs
     assert "uv " not in runs, "the check needs no project environment"
+
+
+def test_every_kind_has_a_row_in_the_oracle_coverage_inventory():
+    """The coverage record is kept by hand, which is how three kinds landed
+    without a row (review X5-15): each kind has one in its inventory."""
+    lines = (REPO / "docs/records/ORACLE-COVERAGE.md").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.startswith("## 2. Inventory"))
+    end = next(i for i, ln in enumerate(lines) if ln.startswith("### 2.11"))
+    firsts = [
+        ln.split("|")[1] for ln in lines[start:end] if ln.startswith("|") and ln.count("|") > 3
+    ]
+    missing = [
+        k
+        for k in _kinds()
+        if not any(re.search(rf"`(po\.|rp\.)?{re.escape(k)}[(`]", f) for f in firsts)
+    ]
+    assert not missing, missing

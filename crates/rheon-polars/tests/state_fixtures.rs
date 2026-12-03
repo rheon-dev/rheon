@@ -236,7 +236,15 @@ fn previous_sets() -> Vec<(u32, &'static [&'static Fixture])> {
 const TOL: f64 = 1e-12;
 
 fn regenerating() -> bool {
-    std::env::var("PRINT_STATE_FIXTURES").is_ok_and(|v| v == "1")
+    std::env::var("PRINT_STATE_FIXTURES").is_ok_and(|v| !v.is_empty() && v != "0")
+}
+
+/// The fixtures `PRINT_STATE_FIXTURES` names: `None` for `1`, every one;
+/// otherwise its comma-separated names, so a change to one model rewrites
+/// that model's files and no other.
+fn named_fixtures() -> Option<Vec<String>> {
+    let v = std::env::var("PRINT_STATE_FIXTURES").ok()?;
+    (v != "1").then(|| v.split(',').map(|n| n.trim().to_owned()).collect())
 }
 
 fn writer() -> String {
@@ -4971,6 +4979,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 || old_form_kept(f.name, schema)
                 || moved_by_the_mean_weight(schema, f.name)
                 || rules_before_584(schema, f.name)
+                || quantile_warm_kept(schema, f.name)
             {
                 // Rule 5's fifteenth exception: the queue's sums hold the old
                 // form's bits for the rows before the save, so the state this
@@ -5008,7 +5017,15 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             {
                 assert_eq!(name, frozen_name, "{what}");
                 let kept_frame = from_ipc(want);
-                let want = moved_since(&kept_frame, &from_ipc(now));
+                // A kept `quantile` goes on under its old warm-up, so the
+                // fields moved since are not the current fixture's, whose fit
+                // the new warm-up made: they are not held.
+                let since = if quantile_warm_kept(schema, f.name) {
+                    got.clone()
+                } else {
+                    from_ipc(now)
+                };
+                let want = moved_since(&kept_frame, &since);
                 let want = if seeded_lag0(schema, f.name) {
                     fallback_cells(&kept_frame, &want, got)
                 } else {
@@ -5359,6 +5376,24 @@ fn rules_before_584(schema: u32, name: &str) -> bool {
             "bank_regression_variants",
             "bank_refit",
             "bank_refit_64",
+        ]
+        .contains(&name)
+}
+
+/// The kept bank fixtures with a `quantile` instance saved before review
+/// 584's warm-up (X2-1), which ends where the fit's predictions are known
+/// to within the noise rather than at three rows a coefficient: each such
+/// fit goes on under the rule it was saved under (`warm_by_variance`
+/// false), to the bit of the frozen frames, and keeps it when saved, so the
+/// bank saves bytes that load back the same, not the current fixture's.
+/// The fields [`MOVED_SINCE`] takes from the current fixture read that
+/// fixture's other fit, so they are not held for these.
+fn quantile_warm_kept(schema: u32, name: &str) -> bool {
+    schema <= 71
+        && [
+            "bank_diagnosed",
+            "bank_robust_se_types",
+            "bank_calibration_clock_embargo",
         ]
         .contains(&name)
 }

@@ -160,6 +160,29 @@ pub fn chi2_sf(x: f64, df: f64) -> f64 {
     gammaincc(0.5 * df, 0.5 * x)
 }
 
+/// The `x` with `P(χ²_df > x) = q`: the chi-square distribution's upper
+/// quantile, `2 Q⁻¹(df/2, q)`. `+∞` at `q = 0`, `0` at `q = 1`, NaN for
+/// `df ≤ 0` or `q` outside `[0, 1]`.
+pub fn chi2_isf(q: f64, df: f64) -> f64 {
+    if !(df > 0.0 && df.is_finite()) {
+        return f64::NAN;
+    }
+    2.0 * gamma_q_inv(0.5 * df, q)
+}
+
+/// The level of the `j`-th test (`j` from 1) of a gate that opens once and
+/// is retried until it does, when the gate's level `alpha` is spent over
+/// all its tries: `α_j = α / (j (j + 1))`. The levels sum to `α` over any
+/// number of tries, so the chance the gate ever opens where it should not
+/// is at most `α` however long it waits, with no assumption on how the
+/// tries depend on each other (Bonferroni over the sequence). A gate read
+/// at a fixed level on each try opens on a stream with nothing to find
+/// with chance `1 − (1 − α)^tries`, which tends to 1. `j = 0` reads as 1.
+pub fn spent_level(alpha: f64, j: u32) -> f64 {
+    let j = f64::from(j.max(1));
+    alpha / (j * (j + 1.0))
+}
+
 /// `P(F > f)` for `F ~ F(d1, d2)`: NaN where a degree of freedom is not
 /// positive or `f` is not a number, 1 at `f <= 0`, 0 at `f = ∞`. With `x =
 /// d1 f / (d1 f + d2)` the upper tail is `1 − I_x(d1/2, d2/2)`, read as the
@@ -372,6 +395,36 @@ pub fn cm_eb_chunk(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The spent levels sum to the gate's level over any number of tries,
+    /// and the χ² cut of each is the quantile its survival function gives
+    /// back: at two restrictions `−2 ln α_j`, X1-6's 15.2, 17.4, 23.2 at
+    /// tries 1, 2 and 10; at three, scipy's `chi2.isf(0.0005, 3)`.
+    #[test]
+    fn a_spent_level_sums_to_the_gate_and_its_cut_is_the_quantile() {
+        let total: f64 = (1..=100_000).map(|j| spent_level(0.001, j)).sum();
+        assert!(total < 0.001 && total > 0.001 * (1.0 - 1e-5), "{total}");
+        assert_eq!(spent_level(0.001, 0), spent_level(0.001, 1));
+        for (j, want) in [(1, 15.201_804_919_084_164), (2, 17.399_029_496_420_383)] {
+            let got = chi2_isf(spent_level(0.001, j), 2.0);
+            assert!((got - want).abs() <= 1e-12 * want, "{j}: {got}");
+        }
+        let ten = chi2_isf(spent_level(0.001, 10), 2.0);
+        assert!((ten - 23.2).abs() < 0.05, "{ten}");
+        let three = chi2_isf(0.0005, 3.0);
+        assert!(
+            (three - 17.729_996_228_945_925).abs() <= 1e-10 * three,
+            "{three}"
+        );
+        for df in [1.0, 2.0, 3.0, 5.0, 11.0] {
+            for q in [0.05, 1e-3, 1e-6, 1e-12] {
+                let x = chi2_isf(q, df);
+                assert!((chi2_sf(x, df) / q - 1.0).abs() < 1e-10, "{df} {q} {x}");
+            }
+        }
+        assert!(chi2_isf(0.5, 0.0).is_nan());
+        assert_eq!(chi2_isf(0.0, 2.0), f64::INFINITY);
+    }
 
     #[test]
     fn ln_gamma_and_digamma_known_values() {

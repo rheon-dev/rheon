@@ -335,9 +335,17 @@ def test_a_re_run_finds_the_release_and_finishes_it(tmp_path):
 
 
 def test_the_release_notes_are_the_changelogs_section_then_the_wheel_sizes(staged):
-    (staged / "artifacts" / "notes").mkdir()
-    (staged / "artifacts" / "notes" / "notes.md").write_text(
-        "rheon 9.9.9\n\n### Added\n", encoding="utf-8"
+    """The release's body is the version's section where it fits in what
+    GitHub shows (scripts/release_notes.py), then the wheels' sizes."""
+    import os
+    import shutil
+
+    repo = staged / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(REPO / "scripts" / "release_notes.py", repo / "scripts" / "release_notes.py")
+    (repo / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## [9.9.9] — 2099-01-01\n\n### Added\n\n- **a**\n\n## [9.9.8] — x\n",
+        encoding="utf-8",
     )
     res = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", _run("release", "the notes")],
@@ -346,7 +354,8 @@ def test_the_release_notes_are_the_changelogs_section_then_the_wheel_sizes(stage
         text=True,
         encoding="utf-8",
         check=False,
+        env={**os.environ, "VERSION": "9.9.9", "GITHUB_REPOSITORY": "o/r"},
     )
     assert res.returncode == 0, res.stderr
     notes = (staged / "release-notes.md").read_text(encoding="utf-8")
-    assert notes == "rheon 9.9.9\n\n### Added\n\n### Wheel sizes\n"
+    assert notes == "rheon 9.9.9\n### Added\n\n- **a**\n\n### Wheel sizes\n"

@@ -26,8 +26,11 @@
 //! PRINT_STATE_FIXTURES=1 cargo test -p rheon-core --test state_fixtures
 //! ```
 //!
-//! rewrites every file under `tests/state_fixtures/` from the cases in
-//! `tests/cases/mod.rs`, and a run without the variable checks them. No
+//! rewrites every file under `tests/state_fixtures/` whose case no longer
+//! gives it (other bytes, or a continuation past the cross-platform bound)
+//! from the cases in `tests/cases/mod.rs`, leaving the rest as written,
+//! writer and all; `PRINT_STATE_FIXTURES=<case>[,<case>]` rewrites those
+//! cases alone. A run without the variable checks them. No
 //! index lists the files: `build.rs` discovers every `<case>.rs` there, and
 //! every one under each `v<N>/`, on each build, so two branches that each
 //! add a case add two files and edit no shared list. A
@@ -663,6 +666,21 @@ const KISH_FLOOR: &[&str] = &["lasso_floor", "lasso_first_period"];
 ///   from these rows, so no output of them is held to a number.
 const NEW_STATISTICS: &[&str] = &["corrchange_monitor", "corrchange_sequential"];
 
+/// The `quantile` cases whose kept states were saved before review 584's
+/// warm-up (X2-1), which ends where the fit's predictions are known to
+/// within the noise, about two rows a coefficient, where it ended at three:
+/// such a state holds no `warm_by_variance` and goes on under the rule it
+/// was saved under, to the bit of its frozen continuation, and saves so,
+/// so it saves bytes that load back the same, not the current fixture's,
+/// whose fit this build reached under the new rule.
+const WARM_UP_BY_VARIANCE: &[&str] = &[
+    "quantile",
+    "quantile_mad",
+    "quantile_refit",
+    "quantile_refit_done",
+    "quantile_refit_span",
+];
+
 /// The windowed `ew_class` cases of schema 71 or earlier (rule 5's
 /// thirty-second exception, the user's, 2026-11-24: "No concern for
 /// continuing differently here"; review 2026-11-23, COV-3): a window's
@@ -806,7 +824,46 @@ const TOL: f64 = 1e-12;
 const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-core --test state_fixtures";
 
 fn regenerating() -> bool {
-    std::env::var("PRINT_STATE_FIXTURES").is_ok_and(|v| v == "1")
+    std::env::var("PRINT_STATE_FIXTURES").is_ok_and(|v| !v.is_empty() && v != "0")
+}
+
+/// The cases `PRINT_STATE_FIXTURES` names: `None` for `1`, every case;
+/// otherwise its comma-separated case names, so a fixer who changed one
+/// model rewrites that model's files and no other.
+fn named_cases() -> Option<Vec<String>> {
+    let v = std::env::var("PRINT_STATE_FIXTURES").ok()?;
+    (v != "1").then(|| v.split(',').map(|n| n.trim().to_owned()).collect())
+}
+
+/// Whether the fixture written for `case`, as this build compiled it in,
+/// is still what the case gives: the same state bytes, and a continuation
+/// within the bound a reader on another writer's platform is held to
+/// (exact on the writer's own). Such a file is left as written, its writer
+/// and its last bits with it, when every case is regenerated (review X5-11).
+fn still_holds(case: &Case) -> bool {
+    let Some(f) = frozen::ALL.iter().find(|f| f.name == case.name) else {
+        return false;
+    };
+    let (m, _) = saved(case);
+    if named(&m.state()) != f.bytes() {
+        return false;
+    }
+    let Ok(mut m) = load(case, &f.bytes()) else {
+        return false;
+    };
+    let tol = if f.writer == writer() { 0.0 } else { TOL };
+    f.rows().iter().zip(f.outs()).all(|(row, want)| {
+        let got = m.step(row);
+        got.pred.len() == want.pred.len()
+            && got.extra.len() == want.extra.len()
+            && got
+                .pred
+                .iter()
+                .zip(&want.pred)
+                .chain([(&got.n_eff, &want.n_eff)])
+                .chain(got.extra.iter().zip(&want.extra))
+                .all(|(g, w)| agree(*g, *w, tol))
+    })
 }
 
 fn case_of(f: &Fixture) -> Case {
@@ -1166,7 +1223,7 @@ fn a_kept_schema_without_its_set_on_disk_is_refused() {
 /// when written -- and, loaded then saved, writes the current schema's
 /// fixture bytes of the same case: the same case over the same rows, so
 /// the converted state is the one this build writes, field for field (the
-/// exact-conversion check). The sets must share a writer, since a libm
+/// exact-conversion check), where the two files share a writer: a libm
 /// bit in a decayed sum differs by platform. Nothing to run before 1.0,
 /// where no set is kept.
 #[test]
@@ -1189,12 +1246,19 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 .unwrap_or_else(|| {
                     panic!("{what}: the current set has no fixture of that case; a kept case stays")
                 });
-            assert_eq!(
-                current.writer, f.writer,
-                "{what}: written on {}, the current set on {}: the sets are written on one \
-                 platform, or their bytes differ in libm's last bit",
-                f.writer, current.writer
-            );
+            // The exact conversion compares bytes, and a libm bit in a
+            // decayed sum differs by platform: it is held where the case's
+            // kept fixture and its current one share a writer, and skipped
+            // with a note where they do not, so the current set can be
+            // regenerated on another platform (review X5-11).
+            let same_writer = current.writer == f.writer;
+            if !same_writer {
+                eprintln!(
+                    "{what}: written on {}, the current fixture on {}: the exact conversion \
+                     is not checked for this case",
+                    f.writer, current.writer
+                );
+            }
             let windowed = holds_a_window(&f.bytes());
             let moved = MOVED.iter().find(|(n, _)| *n == f.name).map(|&(_, b)| b);
             let renumbered = RENUMBERED
@@ -1218,6 +1282,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             // A `garch` of 71 within a start that cleared its rows goes on
             // under the current start rule ([`KEPT_START`]).
             let kept_start = schema < 72 && KEPT_START.contains(&f.name);
+            // A `quantile` of 71 or earlier keeps its warm-up's rule
+            // ([`WARM_UP_BY_VARIANCE`]).
+            let warm_rule_kept = schema < 72 && WARM_UP_BY_VARIANCE.contains(&f.name);
             // A weighted `sgd` or `pa` under `standardize` of 68 or earlier
             // reads its rows in the stream's own unit of weight since review
             // C1 ([`READ_ANEW`]); a set of 69 was written by C1's read.
@@ -1237,7 +1304,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 );
                 let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
                 started_fresh_rule(&kept, &decode(&saved), &decode(&current.bytes()), &what);
-            } else if under_prior || restarted || kept_start {
+            } else if under_prior || restarted || kept_start || warm_rule_kept {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
                 assert!(
@@ -1400,7 +1467,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if renumbered.is_some() {
                 assert_eq!(schema, 65, "{what}: RENUMBERED is for schema 65's windows");
                 renumbered_rule(&case, &named(&m.state()), &current.bytes(), &|_| 0.0, &what);
-            } else {
+            } else if same_writer {
                 assert!(
                     named(&m.state()) == current.bytes(),
                     "{what}: loaded, the state does not save the current schema's fixture bytes \
@@ -3343,7 +3410,12 @@ fn file_of(case: &Case) -> String {
     out
 }
 
-/// Rewrites every fixture when `PRINT_STATE_FIXTURES=1`.
+/// Rewrites the fixtures when `PRINT_STATE_FIXTURES` is set: with `1`,
+/// every case whose file no longer holds ([`still_holds`]) and none that
+/// does, so a file another platform wrote keeps its writer and its bits
+/// where nothing moved them, and the files of cases gone are removed; with
+/// case names, `PRINT_STATE_FIXTURES=garch_started,dcc_started`, those
+/// cases' files alone.
 #[test]
 fn regenerate_when_asked() {
     if !regenerating() {
@@ -3351,24 +3423,53 @@ fn regenerate_when_asked() {
     }
     let dir = dir();
     std::fs::create_dir_all(&dir).unwrap();
-    for entry in std::fs::read_dir(&dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "rs") {
-            std::fs::remove_file(path).unwrap();
+    let cases = all();
+    let named = named_cases();
+    if let Some(names) = &named {
+        let unknown: Vec<&String> = names
+            .iter()
+            .filter(|n| !cases.iter().any(|c| c.name == n.as_str()))
+            .collect();
+        assert!(
+            unknown.is_empty(),
+            "PRINT_STATE_FIXTURES names no case {unknown:?}"
+        );
+    } else {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            if path.extension().is_some_and(|e| e == "rs") && !cases.iter().any(|c| c.name == stem)
+            {
+                std::fs::remove_file(&path).unwrap();
+                println!("removed {stem}.rs: no case of that name");
+            }
         }
     }
     // No index: `build.rs` discovers the files on the next build.
-    for case in &all() {
+    let (mut wrote, mut kept) = (0, 0);
+    for case in &cases {
+        let chosen = match &named {
+            Some(names) => names.iter().any(|n| n == case.name),
+            None => !still_holds(case),
+        };
+        if !chosen {
+            kept += 1;
+            continue;
+        }
         let text = file_of(case);
         std::fs::write(dir.join(format!("{}.rs", case.name)), &text).unwrap();
         println!("wrote {}.rs ({} bytes)", case.name, text.len());
+        wrote += 1;
     }
     // A run that rewrote the files tested nothing: the other tests return
     // early under the variable. It fails, so it never stands for a test run
     // (review S20: a broken build regenerated its fixtures and passed).
     panic!(
-        "PRINT_STATE_FIXTURES=1 rewrote the current fixtures and tested nothing; run again \
-         without it to test them"
+        "PRINT_STATE_FIXTURES rewrote {wrote} fixtures, left {kept} as written, and tested \
+         nothing; run again without it to test them"
     );
 }
 
@@ -3858,7 +3959,13 @@ fn started_fresh_rule(kept: &rmpv::Value, saved: &rmpv::Value, current: &rmpv::V
             .collect()
     };
     let keys = |m: &[(String, rmpv::Value)]| m.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>();
-    let (s, c) = (model(saved), model(current));
+    let (s, mut c) = (model(saved), model(current));
+    // A kept state goes on under the warm-up it was saved under and writes
+    // no `warm_by_variance` (`WARM_UP_BY_VARIANCE`), which a quantile fit
+    // of this build writes.
+    if !s.iter().any(|(k, _)| k == "warm_by_variance") {
+        c.retain(|(k, _)| k != "warm_by_variance");
+    }
     assert_eq!(keys(&s), keys(&c), "{what}: the current layout");
     let get = |m: &[(String, rmpv::Value)], k: &str| {
         m.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
@@ -4639,5 +4746,56 @@ fn dist_fit_t_and_skewt_reanchored_hold_a_moved_anchor() {
                 "{name} target {j}: an empty trusted score"
             );
         }
+    }
+}
+
+/// The largest number any key named `key` holds anywhere in `v`.
+fn most_under_key(v: &rmpv::Value, key: &str) -> f64 {
+    match v {
+        rmpv::Value::Map(m) => m
+            .iter()
+            .map(|(k, x)| {
+                let own = if k.as_str() == Some(key) {
+                    x.as_f64()
+                        .or_else(|| x.as_u64().map(|u| u as f64))
+                        .or_else(|| x.as_bool().map(|b| f64::from(u8::from(b))))
+                        .unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                own.max(most_under_key(x, key))
+            })
+            .fold(0.0, f64::max),
+        rmpv::Value::Array(a) => a.iter().map(|x| most_under_key(x, key)).fold(0.0, f64::max),
+        _ => 0.0,
+    }
+}
+
+/// A start whose level is spent over its tries counts them in the state
+/// (review X1-6): `sarima`'s `tries` and `gmm`'s `held_out_tests` are
+/// written above 0 by a fixture that waited, so the form a waiting start
+/// takes is frozen; and a quantile fit's `warm_by_variance` is written true
+/// (review X2-1), the kept sets holding its old form.
+#[test]
+fn the_spent_levels_try_counts_are_written() {
+    if regenerating() {
+        return;
+    }
+    for (prefix, key) in [
+        ("sarima", "tries"),
+        ("gmm", "held_out_tests"),
+        ("quantile", "warm_by_variance"),
+    ] {
+        let most = frozen::ALL
+            .iter()
+            .filter(|f| f.name.starts_with(prefix))
+            .map(|f| {
+                most_under_key(
+                    &rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap(),
+                    key,
+                )
+            })
+            .fold(0.0, f64::max);
+        assert!(most > 0.0, "no {prefix} fixture writes a {key} above 0");
     }
 }

@@ -71,10 +71,14 @@ name: Mutants
 # job, however large the diff: a larger diff makes more shards, not larger
 # ones. Each step prints the disk before the run and the most it used.
 #
-# Scope: rheon-core, and rheon-polars' span.rs, whose duration parser its own
-# Rust tests pin. cargo-mutants runs the Rust tests only, so the rest of
-# rheon-polars and rheon-py, which the pytest suite covers through the
-# extension, would report most mutants as survivors when they are not.
+# Scope: rheon-core, and on the changed lines rheon-polars too. cargo-mutants
+# runs the Rust tests only; rheon-polars' windows engine, formula reader,
+# bars, merge, spec layer and stream have Rust tests of their own, so their
+# lines are mutated, but much of the crate is held by the pytest suite
+# through the extension, so its survivors are reported apart and fail
+# nothing until the backlog is sized (scripts/mutants_report.py, ADVISORY;
+# `span.rs`, pinned by its own tests, fails as rheon-core does). A dispatch
+# with `base` at the last release sizes it. rheon-py has no Rust tests.
 #
 # COST POLICY (ci.yml): the weekly pass is ninety-six shards of up to six
 # hours, so it runs on its schedule only while the repo is public, and by hand.
@@ -126,7 +130,7 @@ env:
   # spaces and expands no glob, so `**` reaches cargo-mutants as written.
   CHANGED_SCOPE: >-
     --in-diff changed.diff --package rheon-core --package rheon-polars
-    --file crates/rheon-core/src/** --file crates/rheon-polars/src/span.rs
+    --file crates/rheon-core/src/** --file crates/rheon-polars/src/**
 
 jobs:
   # The memory scope every run uses, proven on the runner it runs on: inside

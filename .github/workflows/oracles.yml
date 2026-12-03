@@ -30,20 +30,37 @@ name: Oracles
 # pushed, and downloads the datasets afresh instead of reading the cache, so
 # a dataset that changed at its source is measured too (the `datasets` job
 # says how an outage at a source is survived).
+#
+# A release calls this workflow (release.yml's `oracles` job, in publish's
+# needs) with `release-check`, so the release is held to the ledger on its
+# own sha by the same jobs a push runs, and the `ledger` job adds the
+# sign-off: a number worse since the last release by more than
+# `drift_signoff` fails without a [[signoff]] entry for the version.
 on:
   push:
     branches: [main]
   schedule:
     - cron: "37 4 * * 0" # Sundays, 04:37 UTC: the full sweep
   workflow_dispatch:
+    inputs:
+      release-check:
+        description: "The version about to be released: fail on a number past the sign-off since the last release"
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      release-check:
+        type: string
+        default: ""
 
 # Least privilege: no token scope by default, granted per job.
 permissions: {}
 
 # A second run tells you nothing the newer one will not; the weekly sweep
-# keeps a group of its own, so a push does not cancel its fresh downloads.
+# keeps a group of its own, so a push does not cancel its fresh downloads,
+# and a release's call has its caller's, as ci.yml's and budgets.yml's do.
 concurrency:
-  group: oracles-${{ github.event_name }}-${{ github.ref }}
+  group: oracles-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -264,6 +281,11 @@ jobs:
       # Standard library only: no project environment to build.
       - name: hold every case to the ledger
         run: python3 scripts/oracles.py check records --expect-shards 12 --measured measured.json
+      - name: the release's sign-off on the ledger's drift since the last release
+        if: inputs.release-check != ''
+        env:
+          RELEASE: ${{ inputs.release-check }}
+        run: python3 scripts/oracles.py release-check "$RELEASE"
       # For `python scripts/oracles.py apply measured.json`: the new cases,
       # the tightenings and the versions this run settles.
       - name: the measurements

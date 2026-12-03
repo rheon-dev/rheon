@@ -59,6 +59,11 @@ tolerance = 0.02
 # about four times the largest error across both runs and macOS.
 platform = "linux-x86_64"
 tolerance_elsewhere = 0.05
+# A release's sign-off: a number worse by more than this share since the
+# last release fails `release-check` (release.yml) without a [[signoff]]
+# entry naming it and the version. Each raise on the way had its own entry;
+# this holds their sum, as budgets.toml's drift_signoff holds speed's.
+drift_signoff = 0.10
 
 [group."truth_recovery.bocpd_shift"]
 tests = [
@@ -5225,7 +5230,7 @@ n = 50
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed"]
 ideal = 0.0
 worst = 0.00544047
-p95 = 0.00336418
+p95 = 0.0036
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se"]
@@ -11547,3 +11552,11 @@ reason = "The case counted null predictions after the first finite one, which wa
 key = "second_opinion_glm_canonical.canonical_links.weights_with_zeros_nulls"
 date = 2026-12-01
 reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed.p95"
+from = 0.00336418
+to = 0.0036
+date = 2026-12-02
+reason = "review 584 (X2-1): the quantile warm-up ends where a new row's expected estimation variance is at most the noise's, about two rows a coefficient, where it ended at three rows a coefficient of a decayed count, which a half-life under about 2.1 k rows never reached; under the huge ridge the fit leaves least squares a few rows sooner and its 95th-percentile gap to statsmodels' smoothed fit at 20,000 rows rose 6.8% on darwin-arm64 (0.0035925), its worst seed unmoved within the tolerance"
+changelog = "leaves its least-squares warm-up when its predictions are"

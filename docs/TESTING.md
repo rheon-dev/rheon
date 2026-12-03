@@ -199,6 +199,16 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | `ddsketch` | the `ddsketch` package's buckets and reads, `crick`, and the exact quantiles within the sketch's `relative_accuracy` (`tests/test_ddsketch.py`) | every bucket exactly; reads within 2 ulps |
 | `hoeffding_tree_classifier` | `river`'s `HoeffdingTreeClassifier` across binary and multiclass streams, information gain and Gini, majority / naive Bayes / adaptive naive Bayes leaf predictions, plus a 50-seed oracle-ledger grid (`tests/test_hoeffding_tree_classifier.py`) | ~1e-12 on standard non-capping streams (pure-Rust `libm::erf` vs platform `math.erf`) |
 | `hoeffding_tree_regressor` | independent longhand bounded-QO reference, `river`'s `VarianceReductionSplitCriterion` component parity, and a 50-seed oracle-ledger tail-MAE grid against `river`'s `HoeffdingTreeRegressor(splitter=TEBSTSplitter())` (`tests/test_hoeffding_tree_regressor.py`) | 1e-13 against the fixed-QO definition; beats or stays within band of unbounded TE-BST |
+| `sarima` | statsmodels' `SARIMAX`: its filter at given parameters to the last bits (`test_sarima_filter.py`), and the estimator against `SARIMAX.fit` over fifty seeds (`test_sarima.py::test_fifty_seeds_are_sarimax_fit_within_the_gates_bound`) | 0 ulps (the filter); the start gate's bound |
+| `gmm` | scikit-learn's `GaussianMixture` after one pass of online EM (`test_second_opinion_gmm.py`) and over fifty seeds (`test_gmm.py::test_fifty_seeds_end_within_the_bands_of_scikit_learns_fit`); the weighted EM step under decay written out | 0.02 on weights, 0.06 on means, 0.08 on covariances |
+| `dist_fit` | scipy's weighted maxima and densities of `t`, `johnsonsu`, `norminvgauss`, `gennorm`, and arch's `SkewStudent` (`test_second_opinion_nig.py`, `test_second_opinion_skewt.py`); each field's definition at the fit (`test_dist_fit.py`) | within the start's stated bound (0.3 to 3 times χ²) |
+| `vector_ar` | statsmodels' `VAR` with no decay, its impulse responses, variance decomposition and Granger tests (`test_vector_ar.py`, `test_second_opinion_vector_ar_irf.py`) | 1e-8 |
+| `krls` | scikit-learn's `KernelRidge` on a window, and `Nystroem` plus ridge where the dictionary is capped (`test_krls.py`) | 1e-10 |
+| `isotonic` | the longhand fit of the rows before each row, to the bit, and scikit-learn's `IsotonicRegression` within its fused rounding (`test_isotonic.py`) | 0 ulps; 1e-14 |
+| `dependence` | scikit-learn's `mutual_info_score`, scipy's `entropy`, `spearmanr` and `kendalltau`, Chatterjee's xi from its definition (`test_dependence.py`) | 1e-14 |
+| `bandit` | `mabwiser`'s `MAB` for LinUCB and epsilon-greedy, row by row (`test_bandit.py`) | 1e-11 |
+| `half_space_trees` | river's `anomaly.HalfSpaceTrees` on shared uniforms, mass and score to the bit, and its ROC-AUC on planted anomalies (`test_half_space_trees.py`, ledger `half_space_trees.river`) | 0 ulps |
+| `random_cut_forest` | CoDisp against its closed form in three unequal spans, and against `rrcf`'s batch-built trees within Monte Carlo error (`test_random_cut_forest.py`) | exact; Monte Carlo error |
 | `rp.ops.stl`, `rp.ops.mstl` | the method in 50-digit arithmetic (`tests/reference_stl.py`), with `B`, the first-order bound of a double evaluation's rounding, read off the run by reverse differentiation; statsmodels' `STL` and `MSTL` as a second opinion, whose build for arm64 fuses some multiply-adds (`tests/test_stl.py`) | `B` (0.12 of it measured); statsmodels within `2B` |
 | `ewm_moments` | scipy, statsmodels and Polars' rolling moments, through the numpy reference the core is held to (`tests/test_reference_ewm_moments.py`) | 1e-13 |
 | `seqtest` | `reference.seqtest_ref`, the paper's betting recursion in scalar code, and its closed form where the clip never binds (`tests/test_seqtest.py`) | 1e-12, relative |
@@ -528,7 +538,7 @@ never rides on the essentials, whatever they said.
 | every push to `main` and every pull request | `mutants.yml`, its pass over the changed lines | every Rust test, the ignored ones included, against each mutant of the changed lines |
 | every push to `main` and every pull request | `budgets.yml`, on Linux | the instruction counts, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main`, weekly, and on dispatch | `oracles.yml`, sharded across parallel jobs on Linux | the oracle grids (`-m oracle_grid`), each case held to the oracle ledger ([The oracle ledger](#the-oracle-ledger)) |
-| before a release | `release.yml`, which runs `ci.yml` and `budgets.yml` | as those two |
+| before a release | `release.yml`, which runs `ci.yml`, `budgets.yml` and `oracles.yml` | as those three, and the oracle ledger's sign-off on its drift since the last release |
 | on their schedules | `polars-canary.yml`; `mutants.yml`'s weekly pass | every test but the soak tests, the oracle grids and the `pins` tests; every Rust test, the ignored ones included, against each mutant of all of `rheon-core` |
 
 **A test is in the essentials unless it is slow, reaches the network or
@@ -819,7 +829,7 @@ own schedule:
 | every push to `main`, weekly, and by hand | `oracles.yml` | the oracle grids (`-m oracle_grid`): the convergence, learning-rate, truth-recovery and long-run grids against third-party batch fits and downloaded datasets, in twelve shards dealt round-robin over the tests (`--oracle-shard`), on Linux; no local run takes them ([Two tiers](#two-tiers)). A last job holds every case each shard recorded to the oracle ledger; the weekly run downloads the datasets afresh ([The oracle ledger](#the-oracle-ledger)) |
 | every push to `main` and pull request, and by hand | `budgets.yml` | the instruction counts under Callgrind, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main` but a docs-only one | `benchmark.yml` | throughput, into the job summary and an artifact, never gating |
-| every release | `release.yml` | the whole of `ci.yml` and of `budgets.yml`; a state written on macOS and continued on Windows and Linux; the suite on the newest Polars the range admits, on the floor of the range and on the newest NumPy, all blocking; the suite on the next Polars major and on NumPy's next release candidate, both advisory |
+| every release | `release.yml` | the whole of `ci.yml`, of `budgets.yml` and of `oracles.yml` (with the ledger's release sign-off); a state written on macOS and continued on Windows and Linux; the suite on the newest Polars the range admits, on the floor of the range and on the newest NumPy, all blocking; the suite on the next Polars major and on NumPy's next release candidate, both advisory |
 | weekly | `ci.yml`, `polars-canary.yml`, `leakcheck.yml`, `benchmark.yml`, `mutants.yml`, `msrv.yml`, `advisories.yml`, `cpu-paths.yml` | the suite again; the suite on the newest py-polars, release candidates included, and on NumPy's next release candidate; the leak check across the boundary with Polars, on Linux and macOS, its control included, and the soak tests; throughput; mutation testing of all of `rheon-core`, as a report; `cargo check` of the workspace on the Rust its `rust-version` declares; both lock files against OSV's published advisories (`scripts/advisories.py`), failing on a vulnerability in a crate the wheel or the command line links and reporting the rest; on Windows, the numeric tests down each CPU path in turn, under Intel SDE and with OpenBLAS's and NumPy's paths pinned ([The machines and the CPU paths](#the-machines-and-the-cpu-paths)) |
 | monthly | `polars-canary.yml` | the suite on the floor of the Polars range, the version `pyproject.toml` declares |
 
@@ -1204,7 +1214,12 @@ largest error measured on macOS arm64 and on two of CI's Linux x86-64
 runs. Two runs are needed because GitHub's runners vary in CPU and faer
 picks its SIMD kernel by the CPU at run time: the same code read some
 round-off cases up to 7 times apart on two Linux runs (2026-10-26 and
-2026-10-27).
+2026-10-27). `check` and `apply` refuse a floor more than eight times the
+gap measured on the ledger's platform, unless the test names the rounding
+bound it is (`ledger.record(..., floor_derived="...")`): a round decimal
+floor far above the error lets that error grow a thousandfold unseen. The
+cases past it when the rule came in are listed in `oracles.py`'s
+`LOOSE_FLOORS_PENDING`, which only shrinks.
 
 **The numbers are CI's, measured on Linux x86-64.** `[meta] platform`
 names the platform, and `check` judges every push there, so the whole 2%
@@ -1251,6 +1266,16 @@ of an oracle library in `uv.lock` is measured on the push that carries it.
 The weekly run measures everything when nothing was pushed. It downloads
 each dataset afresh rather than reading the cache, so a set that changed at
 its source is measured too.
+
+**A release runs the grids on its own sha and signs off their drift.**
+`release.yml` runs `oracles.yml` as it runs `ci.yml`, and publishing
+waits on it. Each number made worse had its own `[[raised]]` entry, but
+nothing holds their total. So for a release the ledger job also runs
+`oracles.py release-check VERSION`. A number worse than in the last release's `oracles.toml` by more
+than `[meta] drift_signoff` (10%) fails it. Only a `[[signoff]]` entry
+naming its key and the version, with the reason, lets it pass. A
+committed version of the file that does not parse is skipped by `raises`
+only when `UNPARSABLE_VERSIONS` names it with its reason.
 
 **One job fetches every dataset before the grids run.** `oracles.py fetch`
 downloads every set the ledger's groups name in their `dataset` (Rdatasets,

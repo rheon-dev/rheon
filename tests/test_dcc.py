@@ -406,12 +406,14 @@ def test_a_series_with_no_variance_process_is_a_constant_variance_margin():
     rows its cap holds (homoskedastic, as a pegged rate is) is standardized
     by the mean of its squared returns before the row, so the pair's
     correlation reports; its own variance stays null. One such margin used
-    to silence every pair for good. The cap here holds about 1,500 rows of
-    each margin's start."""
+    to silence every pair for good. The cap here holds about 3,000 rows of
+    each margin's start: at 1,500 the GARCH margin's tries, at each doubling
+    of the rows seen and at the level spent over them, did not tell it from
+    a constant variance by 6,000 rows."""
     z = _z(6000, 31, k=2, theta=(0.04, 0.93, 0.0))
     x = _returns(z, 31)
     df = pl.DataFrame({"a": x[:, 0], "b": 2.0 * z[:, 1]})
-    spec = rp.spec.dcc("m", targets=["a", "b"], half_life=float("inf"), max_state_bytes=48_000)
+    spec = rp.spec.dcc("m", targets=["a", "b"], half_life=float("inf"), max_state_bytes=96_000)
     out = _out(spec, df)
     assert out["var_b"].is_null().all()
     assert out["var_a"].is_not_null().any()

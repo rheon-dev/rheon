@@ -43,6 +43,17 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+#: Files whose survivors are reported but fail nothing yet. rheon-polars is
+#: in the changed lines' scope since 2026-12-02: its windows engine, formula
+#: reader, bars, merge, spec layer and stream grew Rust tests of their own,
+#: which only a mutation pass can hold to their lines. Much of the crate is
+#: still held by the pytest suite alone, which cargo-mutants cannot run, so
+#: its survivors are listed apart until a pass over the crate has sized the
+#: backlog and each that only pytest kills has its `pytest` entry in the
+#: tolerated list; `span.rs`, pinned by its own Rust tests from the start,
+#: fails as rheon-core does.
+ADVISORY = ("crates/rheon-polars/src/",)
+FAILING_IN_ADVISORY = ("crates/rheon-polars/src/span.rs",)
 EQUIVALENTS = REPO / "scripts" / "mutants_equivalent.toml"
 TOLERATED = REPO / "scripts" / "mutants_tolerated.toml"
 
@@ -147,6 +158,7 @@ def report(
     survivors: dict[str, list[str]] = defaultdict(list)
     excused: list[str] = []
     kept: dict[str, list[str]] = defaultdict(list)
+    advisory: dict[str, list[str]] = defaultdict(list)
     # A `loop` entry names a mutant that hangs, so it matches a timeout and
     # nothing else; every other kind matches a survivor.
     loops = [t for t in tolerated if t["kind"] == "loop"]
@@ -173,18 +185,22 @@ def report(
             excused.append(f"- {where} {what}: {' '.join(e['why'].split())}")
         elif t is not None:
             kept[t["kind"]].append(f"- {where} {what}: {' '.join(t['why'].split())}")
+        elif m["file"].startswith(ADVISORY) and m["file"] not in FAILING_IN_ADVISORY:
+            advisory[m["file"]].append(f"- {where} {what}")
         else:
             survivors[m["file"]].append(f"- {where} {what}")
     # A timeout no `loop` entry names fails as a survivor does: a mutant that
     # hangs every test, or slows it tenfold, is one no test caught.
     missed = sum(len(v) for v in survivors.values()) + len(hung)
     n_kept = sum(len(v) for v in kept.values())
+    n_advisory = sum(len(v) for v in advisory.values())
     lines = [
         "## Mutation testing",
         "",
         f"{len(results)} mutants: {counts['CaughtMutant']} caught, "
         f"{missed - len(hung)} survived, {len(excused)} equivalent, {n_kept} tolerated, "
-        f"{counts['Timeout']} timed out ({len(hung)} untolerated), "
+        + (f"{n_advisory} survived where only reported, " if n_advisory else "")
+        + f"{counts['Timeout']} timed out ({len(hung)} untolerated), "
         f"{counts['Unviable']} unviable.",
     ]
     if not results and not short:
@@ -200,6 +216,14 @@ def report(
         lines += ["", "### Survivors: a change here would pass every test", ""]
         for file in sorted(survivors):
             lines += [f"**{file}** ({len(survivors[file])})", *sorted(survivors[file]), ""]
+    if advisory:
+        lines += [
+            "",
+            "### Survivors reported, not yet failing (rheon-polars, held mostly by pytest)",
+            "",
+        ]
+        for file in sorted(advisory):
+            lines += [f"**{file}** ({len(advisory[file])})", *sorted(advisory[file]), ""]
     if hung:
         lines += [
             "",

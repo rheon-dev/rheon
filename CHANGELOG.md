@@ -132,7 +132,34 @@ model that only the new build has is listed as an addition and passes.
   `max_clusters`: past 256 KiB (and their default's bytes) a notice says
   so where no `max_state_bytes` is given; where one is, a setting past it
   is refused. Moves: nothing.
-
+- **A start retried until it passes holds its level over all its tries**
+  (PLAN 584 CC7): `garch`'s and `dcc`'s likelihood-ratio test and
+  `sarima`'s factor-pair test read the `j`-th try at `0.001 / (j (j +
+  1))` (cut 15.2 at the first try for two restrictions, 23.2 at the tenth,
+  where 13.8 held every try), and `gmm`'s held-out test needs `delta_bic +
+  2 ln (j (j + 1))`, so a stream with nothing to find starts with chance
+  at most the level however long it waits (it was 0.07 for one `garch`
+  target and 0.31 for ten `dcc` series by a million rows). Past their
+  cap, `garch`'s and `dcc`'s tries come at each doubling of the rows seen,
+  not once a buffer, so a stream that never starts no longer pays a fit
+  every buffer. Starts near their cut open later. Moves: `garch.*`,
+  `dcc.*`, `sarima.*`, `gmm.*`.
+- **`quantile` leaves its least-squares warm-up when its predictions are
+  known to within the noise** (PLAN 584 X2-1): the expected estimation
+  variance of a new row, `σ² (1/n + (k − 1)/(n − k − 1))` over the decayed
+  count of rows, at most `σ²`, about two rows a coefficient, where three
+  rows a coefficient of a decaying count was never reached under a
+  half-life of about `2.1 k` rows and the fit stayed least squares for
+  good (ten features at `half_life=20`: the conditional mean reported as
+  the 0.9 quantile). Moves: `quantile.*`.
+- **`check()` reads a young Gram and a short column by their own
+  uncertainty, not a count of rows** (PLAN 584 X2-9, P7-8): `collinear`
+  and `leakage` where the VIF's exact `F` or the correlation's `t` at the
+  Kish size is past five standard errors' level, where they waited for ten
+  Kish rows a coefficient; `few_values` once Good and Turing's bound on the
+  chance of an unseen value, distinct values over rows, is at most 5%, where
+  it waited for 100 rows. The random-walk check no longer divides by zero
+  on a column alternating at a lag-1 correlation of −1.
 - **`kalman`'s noise estimate is the model's noise, and a weight is a
   precision at the stream's own scale** (PLAN 584 M1-2, M1-4): `σ²` is the
   EW mean of `e² / (z'P⁻z + 1/w)`, a row counting once, not of `w e²`, which

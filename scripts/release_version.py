@@ -10,7 +10,10 @@ it. The example pin in docs/VERSIONS.md, ``rheon~=X.Y.0`` under *This
 package's own versioning*, must name the version's minor, so a minor release
 cannot leave it telling readers to stay on the last one.
 
-With ``--publish``, nothing may be left under the CHANGELOG's
+With ``--publish``, no confirmed defect may be held as a passing test
+(``scripts/defects.py`` counts the ``DEFECT:`` markers), the version's
+release notes must fit in what a GitHub release shows
+(``scripts/release_notes.py``), and nothing may be left under the CHANGELOG's
 ``[Unreleased]``: the tag's notes are the version's section, so an entry left
 behind would ship without its line. And the tag ``v<version>`` must not exist
 yet: release tags are immutable (the ruleset "release tags are immutable"),
@@ -39,6 +42,22 @@ import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+
+
+def _sibling(name: str):
+    """A module beside this one, whether this runs as a script or is loaded
+    by path from a test."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+release_notes = _sibling("release_notes")
+defects = _sibling("defects")
 
 
 def versions(root: Path = REPO) -> dict[str, str | None]:
@@ -158,6 +177,23 @@ def problems(root: Path = REPO, *, publish: bool = False, tag_exists=None) -> li
             f"`## [{version}]` before publishing, since the tag's notes are that section"
         )
     if publish:
+        try:
+            size = len(release_notes.notes(changelog, version))
+        except KeyError:
+            size = 0
+        if size > release_notes.LIMIT:
+            out.append(
+                f"the release notes of {version} are {size:,} characters even as a digest, "
+                f"past the {release_notes.LIMIT:,} a GitHub release shows"
+            )
+        pinned = defects.pins(root)
+        if pinned:
+            out.append(
+                f"{len(pinned)} confirmed defects are held as passing tests "
+                f"(`{defects.MARK}` markers): "
+                + ", ".join(pinned)
+                + "; a pinned defect past the release is a shipped one: fix them first"
+            )
         ahead = newer_than(version, root)
         if ahead:
             out.append(

@@ -149,12 +149,16 @@ def record(
     *,
     ideal: float = 0.0,
     floor: float = 0.0,
+    floor_derived: str = "",
     exact: bool = False,
 ) -> tuple[float, float]:
     """Record one quantity a grid bounds, one value a seed (or one value):
     its worst and its 95th percentile by the gap ``|value - ideal|``, which
     it returns. ``floor`` is a gap below which differences are round-off:
-    a gap under it counts as it. ``exact`` marks a count -- rows of delay,
+    a gap under it counts as it. It is measured, at most eight times the
+    worst gap on the ledger's platform, or derived: ``floor_derived`` names
+    the rounding bound it is, and ``oracles.py check`` refuses a floor that
+    is neither. ``exact`` marks a count -- rows of delay,
     cap hits, alarms -- which the ledger holds with no tolerance: one more
     on the worst seed is a regression, however large the count."""
     gid = group_id(_module_name(), name)
@@ -181,6 +185,7 @@ def record(
             "n": n,
             "ideal": float(ideal),
             "floor": float(floor),
+            **({"floor_derived": floor_derived} if floor_derived else {}),
             **({"tolerance": 0.0} if exact else {}),
             "test": nodeid,
             "oracles": versions(group.oracles),

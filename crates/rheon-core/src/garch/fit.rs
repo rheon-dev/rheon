@@ -434,22 +434,13 @@ fn garch_grid(gjr: bool, v: f64) -> Vec<Vec<f64>> {
 /// orders above the one and five below the other is decided by no last bit.
 pub(super) const SOUND_DECREMENT: f64 = 1e-6;
 
-/// The likelihood-ratio statistic's cut, χ² at 0.999, for 2 to 11
-/// restrictions ([`restrictions`]): `chi2.ppf(0.999, r)` at `LR_CUTS[r −
-/// 2]`, 2 being `−2 ln 0.001`. Each is held by its survival function in the
-/// tests.
-const LR_CUTS: [f64; 10] = [
-    13.815_510_557_964_274,
-    16.266_236_196_238_13,
-    18.466_826_952_903_17,
-    20.515_005_652_432_873,
-    22.457_744_484_825_323,
-    24.321_886_347_856_854,
-    26.124_481_558_376_14,
-    27.877_164_871_256_568,
-    29.588_298_445_074_42,
-    31.264_133_620_239_985,
-];
+/// The level a start's likelihood-ratio test holds over all its tries
+/// together: a start opens once and the recursion runs for good, so a
+/// level read afresh at each try would open on a stream with no process
+/// with chance `1 − (1 − α)^tries`, near 1 over a long wait (review X1-6:
+/// 0.07 by a million rows for one target at the default cap). The level
+/// is spent over the tries ([`crate::special::spent_level`]).
+pub(super) const START_LEVEL: f64 = 1e-3;
 
 /// The likelihood-ratio statistic's degrees of freedom: the parameters a
 /// form's process adds to one constant variance. `α = β = 0` for
@@ -466,13 +457,19 @@ pub(super) fn restrictions(vol: GarchVol, q: usize) -> usize {
     }
 }
 
-/// The likelihood-ratio statistic a start must reach before its fit is
-/// stepped from: χ² of [`restrictions`] at 0.999.
-pub(super) fn lr_cut(vol: GarchVol, q: usize) -> f64 {
-    LR_CUTS[restrictions(vol, q) - 2]
+/// The likelihood-ratio statistic the `j`-th try of a start (from 1) must
+/// reach before its fit is stepped from: χ² of [`restrictions`] at the
+/// try's share of [`START_LEVEL`], `α / (j (j + 1))`. For GARCH(1,1) 15.2
+/// at the first try, 17.4 at the second, 23.2 at the tenth and 41.4 at the
+/// thousandth; a GARCH(1,1) at ordinary parameters offers hundreds at one
+/// buffer, so the price falls on processes at the edge of detection late
+/// in a long wait.
+pub(super) fn lr_cut(vol: GarchVol, q: usize, j: u32) -> f64 {
+    let r = restrictions(vol, q) as f64;
+    crate::special::chi2_isf(crate::special::spent_level(START_LEVEL, j), r)
 }
 
-/// χ²₁ at 0.999, `(Φ⁻¹(0.9995))²`, the 1-df companion to [`LR_CUTS`].
+/// χ²₁ at 0.999, `(Φ⁻¹(0.9995))²`, the localization cuts' 1-df quantile.
 /// Held by its survival function `erfc(√(x/2)) = 0.001` in the tests.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) const CHI2_1_999: f64 = 10.827_566_170_662_733;
@@ -862,10 +859,10 @@ pub(super) fn params_se_identified(
     }
 }
 
-/// Whether a start's rows identify its process: its likelihood-ratio
-/// statistic at least [`lr_cut`] (not a number does not).
-pub(super) fn identified(vol: GarchVol, q: usize, lr: f64) -> bool {
-    lr >= lr_cut(vol, q)
+/// Whether the `j`-th try's rows identify its process: its
+/// likelihood-ratio statistic at least [`lr_cut`] (not a number does not).
+pub(super) fn identified(vol: GarchVol, q: usize, lr: f64, j: u32) -> bool {
+    lr >= lr_cut(vol, q, j)
 }
 
 /// The floor of the relative pivot rule ([`pivots_clear`]) the start's

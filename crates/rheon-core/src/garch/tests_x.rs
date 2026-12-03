@@ -250,15 +250,15 @@ fn chi2_sf(x: f64, r: usize) -> f64 {
 }
 
 #[test]
-fn the_cut_is_chi2_at_0999_for_2_plus_q_restrictions() {
+fn the_first_tries_cut_is_chi2_at_its_share_for_2_plus_q_restrictions() {
     for q in 0..=MAX_INPUTS {
         assert_eq!(restrictions(GarchVol::Garch, q), 2 + q);
         assert_eq!(restrictions(GarchVol::Gjr, q), 3 + q);
         assert_eq!(restrictions(GarchVol::Egarch, q), 3 + q);
         for vol in X_FORMS {
             let r = restrictions(vol, q);
-            let p = chi2_sf(lr_cut(vol, q), r);
-            assert!((p - 1e-3).abs() < 1e-14, "{vol:?} q {q}: {p}");
+            let p = chi2_sf(lr_cut(vol, q, 1), r);
+            assert!((p / 5e-4 - 1.0).abs() < 1e-11, "{vol:?} q {q}: {p}");
         }
     }
 }

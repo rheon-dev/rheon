@@ -111,8 +111,11 @@ COLLINEAR = 30.0
 #: ``|corr(feature, target)|`` at or past which a feature is the target, or
 #: nearly (``leakage``).
 LEAKAGE = 0.9999
-#: The Gram's checks wait for this many Kish rows per coefficient.
-KISH_PER_COEF = 10.0
+#: The chance by which a Gram's finding may be noise: a variance inflation
+#: factor's or a correlation's exact test against no relation at the Kish
+#: size, at the one-sided normal tail ``SIGMAS`` standard errors out, so a
+#: young Gram is read by its own uncertainty and no count of rows.
+GRAM_LEVEL = 0.5 * math.erfc(SIGMAS / math.sqrt(2.0))
 #: ``ridge / var`` at or past which the ridge takes a fifth of a coefficient
 #: (``ridge_shrinks``).
 RIDGE_OVER_VAR = 0.25
@@ -146,16 +149,66 @@ FROZEN_SIGMAS = 5.0
 #: hour, a regime, a price in ticks, a count), where a repeat is one of its
 #: steps and an atom cannot be told.
 FROZEN_GRID = 0.5
-#: At most this many distinct values over at least ``FEW_VALUES_ROWS`` usable
-#: rows: a category or a flag stored as numbers (``few_values``).
+#: At most this many distinct values, the set of them complete: a category or
+#: a flag stored as numbers (``few_values``). The set is complete where the
+#: chance the next row brings a value not yet seen is small: Good and
+#: Turing's estimate of that chance is the share of rows whose value was seen
+#: once, at most the distinct values over the rows, held under
+#: ``FEW_VALUES_UNSEEN`` (a flag's two values over 40 rows, ten over 200).
 FEW_VALUES = 10
-FEW_VALUES_ROWS = 100
+FEW_VALUES_UNSEEN = 0.05
 #: The random-walk check (``random_walk``) tells a column that persists and
 #: cannot be told from a unit root: its lag-1 slope is told from 0 at its own
 #: standard error, ``r sqrt(n - 2) / sqrt(1 - r^2)`` past this ``t`` (the
 #: slope's ``t`` in a regression with a constant, from the lag-1
 #: correlation ``r`` of ``n`` adjacent pairs) ...
 RANDOM_WALK_PERSISTS_T = 1.96
+
+
+def _f_sf(f: float, d1: float, d2: float) -> float:
+    """``P(F > f)`` for ``F ~ F(d1, d2)``: ``I_x(d2/2, d1/2)`` at ``x = d2 /
+    (d2 + d1 f)``; NaN where a degree of freedom is not positive."""
+    if not (d1 > 0.0 and d2 > 0.0) or math.isnan(f):
+        return math.nan
+    if f <= 0.0:
+        return 1.0
+    if math.isinf(f):
+        return 0.0
+    from rheon import _rheon as _native
+
+    return float(_native.special_betainc(0.5 * d2, 0.5 * d1, d2 / (d2 + d1 * f)))
+
+
+def vif_is_signal(vif: float, n: float, p: int) -> bool:
+    """Whether a variance inflation factor is told from sampling noise: a
+    feature's ``R_j² = 1 − 1/VIF`` on the other ``p − 1`` of ``p`` features
+    has ``(R²/(p − 1)) / ((1 − R²)/(n − p))`` distributed as ``F(p − 1, n −
+    p)`` where it has no relation to them, ``n`` the Kish size, so the factor
+    is signal where that tail is under ``GRAM_LEVEL``. This replaced a wait
+    for ten Kish rows a coefficient, the events-per-variable rule of thumb:
+    a VIF of 30 among five features at ``n = 7`` has a tail of 0.066 and is
+    not flagged, and at ``n = 40`` one of 2.5e-25 is."""
+    if not (vif > 1.0 and n > p and p >= 2):
+        return False
+    r2 = 1.0 - 1.0 / vif
+    if r2 >= 1.0:
+        return True
+    f = (r2 / (p - 1)) / ((1.0 - r2) / (n - p))
+    return _f_sf(f, p - 1.0, n - p) < GRAM_LEVEL
+
+
+def corr_is_signal(r: float, n: float) -> bool:
+    """Whether a correlation is told from none at Kish size ``n``: ``t = r
+    sqrt((n − 2)/(1 − r²))`` is Student's ``t`` with ``n − 2`` degrees of
+    freedom under none, its two-sided tail under ``GRAM_LEVEL``."""
+    if not n > 2.0:
+        return False
+    if abs(r) >= 1.0:
+        return True
+    from rheon import _rheon as _native
+
+    t = abs(r) * math.sqrt((n - 2.0) / (1.0 - r * r))
+    return 2.0 * float(_native.special_student_t_sf(t, n - 2.0)) < GRAM_LEVEL
 
 
 def mackinnon_tau_c(n: int) -> float:
@@ -900,7 +953,7 @@ def _gram_findings(
         group = g["group"]
         live = [f for f in features if (group, f) not in flagged and _variance(g, f) > 0.0]
         n_kish = g["n_kish"]
-        if n_kish is None or n_kish < KISH_PER_COEF * (len(features) + 1):
+        if n_kish is None:
             continue
         if len(live) >= 2:
             vif = np.asarray(pg.vif(g, features=live), dtype=float)
@@ -911,7 +964,10 @@ def _gram_findings(
                 kappa = pg.condition(g, features=live)["kappa"]
             j = int(np.argmax(vif))
             stat = max(float(vif[j]), float(kappa))
-            if stat > COLLINEAR:
+            # Belsley's index and the largest VIF read one direction of the
+            # design; that direction is told from noise by the F of the
+            # larger of the two read as an inflation factor.
+            if stat > COLLINEAR and vif_is_signal(stat, n_kish, len(live)):
                 corr = pg.correlation(pg.subset(g, live))
                 np.fill_diagonal(corr, 0.0)
                 a, b = np.unravel_index(int(np.nanargmax(np.abs(corr))), corr.shape)
@@ -927,7 +983,7 @@ def _gram_findings(
                 j = cols.index(f)
                 vx = float(g["comoments"][j][j])
                 corr = float(g["cross_centered"][t][j]) / math.sqrt(vx * vy)
-                if abs(corr) >= LEAKAGE:
+                if abs(corr) >= LEAKAGE and corr_is_signal(corr, n_kish):
                     key = (group, f, target)
                     worst_leak[key] = max(worst_leak.get(key, 0.0), min(abs(corr), 1.0))
     sev = "info" if kind == "ew_cov" else "warning"
@@ -1199,7 +1255,7 @@ def _audit_column(r: dict[str, Any], add: Any) -> None:
             "other value: if it stands for missing, make it null; if it is real, a "
             "model may want an indicator for it",
         )
-    if few and n >= FEW_VALUES_ROWS:
+    if few and n > 0 and distinct / n <= FEW_VALUES_UNSEEN:
         add(
             "info",
             "few_values",
@@ -1214,11 +1270,13 @@ def _audit_column(r: dict[str, Any], add: Any) -> None:
     tau = r["unit_root_t"]
     ac = r["autocorr"]
     # The condition a row count stood for: the column persists (its slope is
-    # told from 0) and is not told from a unit root.
+    # told from 0, above it: a column alternating at a lag-1 correlation of
+    # -1 divided by 0 here) and is not told from a unit root.
     persists = (
         ac is not None
         and math.isfinite(ac)
         and adjacent > 2
+        and ac > 0.0
         and (
             ac >= 1.0
             or ac * math.sqrt(adjacent - 2) / math.sqrt(1.0 - ac * ac) > RANDOM_WALK_PERSISTS_T

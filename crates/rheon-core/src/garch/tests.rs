@@ -1098,13 +1098,15 @@ fn no_platform_math_library_is_called() {
     }
 }
 
-/// The likelihood-ratio cut is χ² at 0.999 for the restrictions constant
-/// variance puts on each form: the survival function of χ²₂, `e^{−x/2}`,
-/// and of χ²₃, `erfc(√(x/2)) + √(2x/π) e^{−x/2}`, are 0.001 there, to
-/// rounding. A statistic at the cut passes, one a hair under it, or not a
-/// number, does not.
+/// The likelihood-ratio cut is χ² for the restrictions constant variance
+/// puts on each form, at the try's share of 0.001 spent over the tries,
+/// `0.001 / (j (j + 1))`: the survival function of χ²₂, `e^{−x/2}`, and
+/// of χ²₃, `erfc(√(x/2)) + √(2x/π) e^{−x/2}`, are that share there, to
+/// rounding, and the shares sum to 0.001. A statistic at the cut passes,
+/// one a hair under it, or not a number, does not; the same statistic that
+/// opens the first try's gate is held at a later one's (review X1-6).
 #[test]
-fn the_lr_cut_is_chi_squared_at_its_restrictions() {
+fn the_lr_cut_is_chi_squared_at_its_restrictions_and_its_tries_share() {
     use super::fit::{identified, lr_cut, restrictions};
     let survival = |df: usize, x: f64| match df {
         2 => libm::exp(-0.5 * x),
@@ -1122,12 +1124,26 @@ fn the_lr_cut_is_chi_squared_at_its_restrictions() {
     ] {
         let df = restrictions(vol, 0);
         assert_eq!(df, if vol == GarchVol::Garch { 2 } else { 3 }, "{vol:?}");
-        let cut = lr_cut(vol, 0);
-        assert!((survival(df, cut) - 0.001).abs() < 1e-15, "{vol:?}: {cut}");
-        assert!(identified(vol, 0, cut), "{vol:?}");
-        assert!(!identified(vol, 0, cut.next_down()), "{vol:?}");
-        assert!(!identified(vol, 0, f64::NAN), "{vol:?}");
+        let mut spent = 0.0;
+        for j in [1u32, 2, 3, 10, 1000] {
+            let share = 0.001 / (f64::from(j) * f64::from(j + 1));
+            let cut = lr_cut(vol, 0, j);
+            assert!(
+                (survival(df, cut) / share - 1.0).abs() < 1e-12,
+                "{vol:?} {j}: {cut}"
+            );
+            assert!(identified(vol, 0, cut, j), "{vol:?}");
+            assert!(!identified(vol, 0, cut.next_down(), j), "{vol:?}");
+            assert!(!identified(vol, 0, f64::NAN, j), "{vol:?}");
+            assert!(
+                j == 1 || !identified(vol, 0, lr_cut(vol, 0, 1), j),
+                "{vol:?} {j}"
+            );
+            spent += share;
+        }
+        assert!(spent < 0.001);
     }
+    assert!((lr_cut(GarchVol::Garch, 0, 1) - 15.2).abs() < 0.01);
 }
 
 /// FIGARCH's `SE(d)` cut is `1 / (2 Φ⁻¹(0.9995)) = 1 / (2 √χ²₁(0.999))`:
@@ -1368,7 +1384,7 @@ fn the_lr_statistic_is_twice_the_gain_at_kish_scale() {
             "{vol:?} {dist:?}"
         );
         assert!(
-            got.lr > 2.0 * lr_cut(vol, 0),
+            got.lr > 2.0 * lr_cut(vol, 0, 1),
             "{vol:?} {dist:?}: {}",
             got.lr
         );
@@ -1415,7 +1431,7 @@ fn a_start_waits_under_the_lr_cut_and_starts_over_it() {
             };
             let mut m = Garch::new(c).unwrap();
             let out = run(&mut m, &ys[..=n], &vec![1.0; n + 1]);
-            let pass = identified(vol, 0, lr) && start_fit.se_ok;
+            let pass = identified(vol, 0, lr, 1) && start_fit.se_ok;
             sides[usize::from(pass)] += 1;
             assert_eq!(m.started()[0], pass, "{vol:?} {n}: {lr}");
             assert_eq!(m.no_effect(), !pass, "{vol:?} {n}: {lr}");
@@ -1428,7 +1444,8 @@ fn a_start_waits_under_the_lr_cut_and_starts_over_it() {
 
 /// A start whose rows hold no variance process waits on its evidence with
 /// no count of tries (review W13, A2, for `garch`): each try keeps its
-/// buffer, the next comes once as many new rows have come as it held, the
+/// buffer, the next comes once as many new rows have come as had come in
+/// all at it, the
 /// buffer grows to what `max_state_bytes` holds and then keeps the latest
 /// rows, the oldest leaving. It is never cleared, never past the cap, and
 /// the wait is named on every row from the first try.
@@ -1437,7 +1454,7 @@ fn a_start_waits_on_its_evidence_bounded_by_the_cap_alone() {
     let mut c = cfg(GarchVol::Gjr, GarchDist::Normal);
     c.warm_rows = 100;
     c.max_state_bytes = Some(Garch::state_bytes(&c, 700));
-    let ys: Vec<f64> = (0..6000)
+    let ys: Vec<f64> = (0..6100)
         .map(|t| if t % 2 == 0 { 1.0 } else { -1.0 })
         .collect();
     let mut m = Garch::new(c.clone()).unwrap();
@@ -1455,17 +1472,18 @@ fn a_start_waits_on_its_evidence_bounded_by_the_cap_alone() {
         assert!(m.coefficients()[0].iter().all(|v| v.is_nan()), "{t}");
     }
     assert_eq!(most, 700);
-    // tries at 100, 200 and 400 rows, then at 800 on the latest 700, and
-    // every 700 after
-    assert_eq!(m.start_report()[0].0, 3 + (6000 - 800) / 700 + 1);
-    assert_eq!(m.series[0].dropped, 6000 - 700);
+    // tries at each doubling of the rows seen: 100, 200 and 400 rows,
+    // then 800, 1,600 and 3,200 on the latest 700, the next at 6,400 (review 584, M4-5: a
+    // try every 700 rows paid a fit's passes over the buffer a buffer)
+    assert_eq!(m.start_report()[0].0, 6);
+    assert_eq!(m.series[0].dropped, 6100 - 700);
     // the weight is the buffer's: the rows let go took theirs with them
     assert_eq!(m.series[0].w_sum, 700.0);
     // the ring replays in order: a try on it is a try on its rows, oldest
     // first
     let s = &m.series[0];
     assert!(s.head > 0, "the ring sits at its start");
-    let want: Vec<f64> = (6000 - 700..6000).map(|t| ys[t]).collect();
+    let want: Vec<f64> = (6100 - 700..6100).map(|t| ys[t]).collect();
     let mut ring: Vec<f64> = s.buffer.iter().map(|r| r[0]).collect();
     ring.rotate_left(s.head);
     assert_eq!(ring, want);

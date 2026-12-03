@@ -1179,7 +1179,20 @@ def _kalman_ref_forecasts(st, j, zs, spans, hl, rh, q, obs_var, units, calibrate
     return np.array(rows)
 
 
-def _row_update(y, pred, scale, weight, present, aged, kt, loss, delta, tau, eps):
+def _leans(present, kt, intercept):
+    """Whether a quantile fit has left its warm-up: the expected estimation
+    variance of a new row, ``(own + slopes n / (n - k - 1)) / n`` over ``n``
+    rows (``own`` the intercept's 1, ``slopes`` the other coefficients),
+    is at most 1 (review 584, X2-1)."""
+    dof = present - kt - 1.0
+    if not dof > 0.0:
+        return False
+    own = 1.0 if intercept else 0.0
+    slopes = kt - 1 if intercept else kt
+    return own + slopes * present / dof <= present
+
+
+def _row_update(y, pred, scale, weight, present, aged, kt, loss, delta, tau, eps, intercept=True):
     """What a row does to a target's accumulators, mirroring `robust.rs`'s
     `row_update` (docs/PLAN.md section 4.5).
 
@@ -1188,9 +1201,10 @@ def _row_update(y, pred, scale, weight, present, aged, kt, loss, delta, tau, eps
     ``eps * scale``, linearised at the fit the row was scored with: inside the
     band a least-squares row with target ``y + 2h(tau - 1/2)``, outside it
     ``2h * psi(r) * z`` into the cross-moment and no weight in the Gram at all.
-    Under three rows per coefficient of the rows the target was present on
-    (``present``, a decayed count of them) the fit is warming up and every row
-    is an ordinary least-squares one (review 2026-09-12, N9), and past it the
+    Until the fit's predictions are known to within the noise over the rows
+    the target was present on (``present``, a decayed count of them;
+    :func:`_leans`) the fit is warming up and every row is an ordinary
+    least-squares one (review 2026-09-12, N9; review 584, X2-1), and past it the
     band is at least ``(kt / present) ** 0.4`` of ``scale`` (the second review's
     F3). A band holding under one row per coefficient (``aged``, its weight
     decayed to the row, in rows of the target's mean weight) is a fit the data
@@ -1212,7 +1226,7 @@ def _row_update(y, pred, scale, weight, present, aged, kt, loss, delta, tau, eps
         cut = delta * scale
         a = abs(y - pred)
         return "fit", weight * (1.0 if (a <= cut or a == 0.0) else cut / a), y
-    if np.isnan(pred) or present < 3.0 * kt or aged < kt or scale is None:
+    if np.isnan(pred) or not _leans(present, kt, intercept) or aged < kt or scale is None:
         return "fit", weight, y
     h = scale * max(eps, (kt / present) ** 0.4)
     r = y - pred
@@ -1600,6 +1614,7 @@ def robust_ref(
                 huber_delta,
                 quantile,
                 quantile_eps,
+                fit_intercept,
             )
             # The rows the refit's buffer learns: a nudge or a fit of
             # positive weight, at the row's raw weight.

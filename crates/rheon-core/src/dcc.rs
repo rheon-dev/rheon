@@ -80,9 +80,13 @@
 //! **A start reports only a recursion its rows identify**, judged by the
 //! condition, not by a count of rows. Its fit is withheld unless the
 //! likelihood-ratio statistic against constant correlation (`a = b = 0`,
-//! and `g = 0`), at Kish's count of the weights, reaches χ² at 0.999 for
-//! those restrictions -- 13.8 for DCC's two, 16.3 for ADCC's three -- and
-//! the information there is positive definite; a buffer whose `Q̄` is not
+//! and `g = 0`), at Kish's count of the weights, reaches χ² for those
+//! restrictions at the try's share of the level 0.001 spent over all the
+//! start's tries, `0.001 / (j (j + 1))` at the `j`-th -- 15.2 for DCC's two
+//! and 17.7 for ADCC's three at the first, 23.2 and 25.2 at the tenth -- so
+//! a stream with no correlation dynamics starts with chance at most 0.001
+//! however long it waits, where a fixed level a try makes that near
+//! certain; and the information there is positive definite; a buffer whose `Q̄` is not
 //! positive definite past its rounding (fewer rows than series, a series
 //! constant over them, or two the same: `dcc::mat::definite`) is withheld
 //! too, and so is one whose learned parameters' Kish count is not above
@@ -102,10 +106,12 @@
 //! passes but is not at its optimum, the gain its projected Newton step
 //! predicts over `10⁻⁶` nats (the Newton decrement inside the set), is not
 //! stepped from either. A try that does not start keeps its
-//! buffer: the next waits for as many new rows as it held, so twice the
-//! rows while the cap holds them, and from then on the latest rows the
-//! cap holds, the oldest leaving as each new one comes ([`Dcc::dropped`]
-//! counts them), each try on rows the last did not see. Nothing is cleared,
+//! buffer: the next waits for as many new rows as had come in all at it,
+//! so twice the rows while the cap holds them, and from then on the latest
+//! rows the cap holds, the oldest leaving as each new one comes
+//! ([`Dcc::dropped`] counts them), each try at a doubling of the rows seen:
+//! a stream that never starts pays a try's passes over its buffer once a
+//! doubling, not once a buffer. Nothing is cleared,
 //! which could not cure a shortage of rows, and no count of tries ends the
 //! wait. While a fit is withheld the bank names the wait `not_identified`
 //! ([`Dcc::no_effect`]); a fit short of its optimum alone is the start's
@@ -953,8 +959,9 @@ impl Dcc {
         s.since += 1;
         let rows = s.rows(&self.cfg);
         // The first try at the start's rows or span; each later one once
-        // as many rows have come as the try before held: twice its rows
-        // while the cap holds them, then the latest rows it holds, renewed.
+        // as many rows have come as had come in all at the try before:
+        // twice its rows while the cap holds them, then the latest rows it
+        // holds at each doubling of the rows seen.
         let due = if s.tried > 0 {
             s.since >= s.tried
         } else {
@@ -1059,7 +1066,7 @@ impl Dcc {
                     return Err(true);
                 };
                 self.stage.lr = got.lr;
-                if !got.identified() {
+                if !got.identified(self.stage.refits.saturating_add(1)) {
                     return Err(true);
                 }
                 if !got.sound() {
@@ -1128,7 +1135,8 @@ impl Dcc {
         let s = &mut self.stage;
         s.withheld = withheld;
         s.refits = s.refits.saturating_add(1);
-        s.tried = rows;
+        // the rows seen in all, kept and let go (review 584, M4-5)
+        s.tried = rows + s.dropped;
         s.since = 0;
     }
 

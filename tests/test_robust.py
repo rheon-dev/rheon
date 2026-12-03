@@ -451,7 +451,11 @@ class TestTheQuantileFitsDefinition:
             f = np.array(fit_rows, dtype=int)
             fw = lam ** (t - f)
             band_w = float(fw.sum())
-            if not np.isfinite(pred[t]) or rows < 3 * k or band_w < k or scale is None:
+            # the warm-up ends where a new row's expected estimation variance,
+            # (1 + (k - 1) n / (n - k - 1)) / n, is at most 1 (review 584, X2-1)
+            dof = rows - k - 1.0
+            warm = dof <= 0.0 or 1.0 + (k - 1) * rows / dof > rows
+            if not np.isfinite(pred[t]) or warm or band_w < k or scale is None:
                 kinds.append("ols")
                 fit_rows.append(t)
             else:

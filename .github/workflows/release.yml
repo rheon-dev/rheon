@@ -106,6 +106,24 @@ jobs:
     permissions:
       contents: read
 
+  # The oracle grids and their ledger (oracles.yml), on this sha: every
+  # case's error against its third-party oracle held to oracles.toml, which
+  # only tightens, and the sign-off on the ledger's drift since the last
+  # release. The gate leaves the grids out for their length, so without this
+  # a release would rest on someone having read the Oracles run of its sha.
+  # `actions: read` is the datasets job's (.github/actions/last-datasets).
+  # The mutation pass stays outside the release: its changed-lines report
+  # is read with each push.
+  oracles:
+    name: oracles
+    needs: version
+    uses: ./.github/workflows/oracles.yml
+    with:
+      release-check: ${{ needs.version.outputs.version }}
+    permissions:
+      contents: read
+      actions: read
+
   # A source distribution, so a platform with no wheel above can still build
   # from source (it needs a Rust toolchain, which is exactly why the wheel
   # matrix is wide). The job then builds it as such a user would, from the
@@ -789,6 +807,7 @@ jobs:
       - version
       - ci
       - budgets
+      - oracles
       - baseline
       - sdist
       - build
@@ -928,11 +947,21 @@ jobs:
           done
           cp artifacts/budgets-baseline/budgets-baseline.json release/
           ls -la release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
       - name: the notes
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          cat artifacts/notes/notes.md > release-notes.md
+          # The tag's annotation keeps the whole section; the release's body
+          # is the section where it fits in what GitHub shows, else its
+          # digest with a link to the section (scripts/release_notes.py).
+          printf 'rheon %s\n' "$VERSION" > release-notes.md
+          python3 repo/scripts/release_notes.py "$VERSION" --repo "$GITHUB_REPOSITORY" >> release-notes.md
           printf '\n' >> release-notes.md
           cat artifacts/wheel-sizes/sizes.md >> release-notes.md
+          wc -c release-notes.md
       - name: create the release
         env:
           GH_TOKEN: ${{ github.token }}
