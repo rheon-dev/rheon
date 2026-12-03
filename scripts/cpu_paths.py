@@ -233,9 +233,13 @@ def _sde(sde: str, sde_args: str) -> list[str]:
 def main(argv: Sequence[str] | None = None) -> int:
     # Plain newlines on Windows too: a path a step reads with `$(...)` or a
     # line it appends to `$GITHUB_ENV` would otherwise end in a carriage
-    # return, which the shell keeps.
+    # return, which the shell keeps. UTF-8 on both streams: the lines relayed
+    # from a test binary may carry text Windows' console encoding, cp1252,
+    # cannot encode, and a print of it would fail the step there.
     if isinstance(sys.stdout, io.TextIOWrapper):
-        sys.stdout.reconfigure(newline="\n")
+        sys.stdout.reconfigure(newline="\n", encoding="utf-8")
+    if isinstance(sys.stderr, io.TextIOWrapper):
+        sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("lib-tests")
