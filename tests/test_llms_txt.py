@@ -48,7 +48,7 @@ KINDS = set(_native.model_kinds())
 def test_it_names_no_model_that_does_not_exist():
     """A hallucinated builder in the file that exists to prevent hallucination
     would be the worst of both."""
-    named = set(re.findall(r"(?:rp|rheon)\.spec\.([a-z_]+)", TEXT))
+    named = set(re.findall(r"(?:rp|rheon)\.spec\.([a-z_]+)", TEXT)) - {"to_json"}
     assert named, "llms.txt names no builder as rp.spec.<name> or rheon.spec.<name>"
     assert named <= BUILDERS, f"llms.txt names {sorted(named - BUILDERS)}"
     quoted_types = set(re.findall(r'type = "([a-z_]+)"', TEXT))
@@ -112,8 +112,11 @@ def test_the_docs_build_carries_it():
 
 
 def test_it_stays_an_index():
-    """An index an agent reads in one gulp, not a second copy of the README."""
-    assert len(TEXT.encode("utf-8")) < 12_000, "llms.txt is growing into a document"
+    """An index an agent reads in one gulp, not a second copy of the README.
+    The cap was 12,000 bytes until the release that added 25 models, the
+    `rheon-bank` crate and some 30 operators, whose names an agent needs
+    (review X4-8); it rose to 13,000 for them."""
+    assert len(TEXT.encode("utf-8")) < 13_000, "llms.txt is growing into a document"
 
 
 def test_it_names_every_field_whose_schedule_follows_the_chunking():

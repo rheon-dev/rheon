@@ -1,9 +1,10 @@
 # rheon
 
-> Streaming / online regression, clustering and regime models for Polars. A Rust core,
-> reachable three ways with identical numerics: a chunk-fed `ModelBank` (its `fit`
-> chunks a `LazyFrame`), a `LazyFrame` query that streams, and the `rheon`
-> command line over files. Memory grows with the models' state and the rows a delay or
+> Streaming / online models for Polars: regression, time series, volatility, moments,
+> sketches, clustering, trees, regimes, bandits and anomaly detectors. A Rust core, reachable four ways with
+> identical numerics: a chunk-fed `ModelBank` (its `fit` chunks a `LazyFrame`), a
+> `LazyFrame` query that streams, the `rheon` command line over files, and the
+> `rheon-bank` Rust crate. Memory grows with the models' state and the rows a delay or
 > window holds, never with the rows passed, so a model fits a stream larger than RAM.
 
 Python 3.12+. `pip install "rheon[polars]"`, which brings `polars>=1.37.0,<3`;
@@ -62,7 +63,9 @@ bank.save("bank.state")
   `gap_cap`, `session` / `session_gap` and `restart_after_step_back` say what happens
   across a gap, a session boundary or a clock that steps back. A step back is
   refused unless `restart_after_step_back` is set and the step is larger, which resets
-  the model. One no larger is a late row, refused.
+  the model. One no larger is a late row, refused, or under `on_step_back="skip"`
+  dropped: its output is null and its group learns nothing from it. Nothing is
+  buffered or put back in order.
 - **A `clock` needs a `gap_cap`.** A spec that names a clock and no cap is refused:
   "gap_cap is required when clock is given". The cap is the most one step between two
   rows can age the state, in the clock's units, so a gap such as a weekend does not
@@ -100,6 +103,10 @@ namespace: Polars hands a stateful user expression its whole column, so it canno
 A state file is versioned msgpack, written atomically, and loads on macOS, Linux and
 Windows alike.
 
+The `rheon-bank` Rust crate (a git dependency at a release tag) runs the same bank
+from Rust, to the bit, on the same state files, reading specs that
+`rheon.spec.to_json(specs)` writes; `cargo doc -p rheon-bank --open` shows the calls.
+
 ## Start here
 
 - [Every feature](https://github.com/rheon-dev/rheon/blob/main/docs/FEATURES.md): each model, function, method, shared
@@ -128,17 +135,18 @@ Windows alike.
 - [Evaluation](https://rheon-dev.github.io/rheon/eval.html)
 - [Gram accessors](https://rheon-dev.github.io/rheon/gram.html)
 - [Correlation toolkit](https://rheon-dev.github.io/rheon/corr.html)
-- [Stream transforms](https://rheon-dev.github.io/rheon/stream.html)
-- [Window operators](https://rheon-dev.github.io/rheon/ops.html): `rp.ops.ewm_mean`,
-  `rp.ops.ewm_sum`, `rp.ops.ewm_rate`, `rp.ops.ewm_quantile` (each looking ahead under `reverse=True`),
-  `rp.ops.ewm_var`, `rp.ops.ewm_std`, `rp.ops.ewm_moments` (one term of the moments of one or more
-  columns, each perhaps lagged: a skew, a kurtosis, a cumulant, an autocorrelation)
-  -- Polars expressions over a stream's clock -- and
-  `rp.ops.increment`, a column's step from its last value, and `rp.ops.tick_sign`, the tick
-  rule's sign of that step, all run by
-  `lf.rheon.with_windows(*exprs, **named, clock=...)` in one pass. A look-ahead one
-  is also a spec's target, learned once its window has passed: `fit_predict`
-  refuses an `embargo` shorter than its `window_size`
+- [Stream transforms](https://rheon-dev.github.io/rheon/stream.html): `rp.stream.merge`,
+  `refresh_time`, `bars` (tick, volume, dollar, imbalance), `with_windows`, `embargo`
+- [Window operators](https://rheon-dev.github.io/rheon/ops.html), run by
+  `lf.rheon.with_windows(*exprs, clock=...)` in one pass: `rp.ops.ewm_mean`, `ewm_sum`,
+  `ewm_rate`, `ewm_quantile` (ahead under `reverse=True`), `ewm_var`, `ewm_std`,
+  `ewm_moments`; `rolling_max`, `rolling_min`, `rolling_quantile`, `rolling_rank`;
+  across groups at one clock value `cross_mean`, `cross_std`, `cross_quantile`,
+  `cross_rank`, `cross_ref`; `ewm_profile`, `stl`, `mstl`; `clock_step`, `clock_lag`,
+  `clock_drift`, `run_length`, `increment`, `tick_sign`. A look-ahead one is also a
+  target: `fit_predict` refuses an `embargo` shorter than its `window_size`.
+  Element-wise: `fourier`, `calendar_fourier`, `bspline`, `natural_spline`, `hinge`,
+  `interactions`, `invert`
 - [Simulation](https://rheon-dev.github.io/rheon/sim.html)
 
 ## Tutorials

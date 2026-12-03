@@ -144,7 +144,7 @@ steps back: 0
 
 **The bank refuses a chunk in which a group's clock steps back within a
 session, and learns none of it, unless `restart_after_step_back` is set
-below the step.** It checks every group's clock in every
+below the step or `on_step_back="skip"` drops the late rows.** It checks every group's clock in every
 spec over the whole chunk before it learns a row. So a refused chunk
 leaves the bank as it was. `predict` learns nothing, so it never refuses a
 row for its clock.
@@ -172,6 +172,7 @@ it on a bank that starts with nothing learned. Choose the fix by what caused the
 | input that overlaps what a saved state has learned, such as a rerun of the day | drop the rows the state has learned with `bank.skip_learned(frame)`, or `--skip-learned` on the command line ([Resume from a saved state](resume-from-a-saved-state.md#resume-on-input-that-overlaps-the-state)) |
 | the start of a new session, such as the next trading day | set the spec's `session=` to the column whose value changes there, and `session_gap=` to the clock step to apply at the change, or `"reset"`: the clock may step back where a session starts ([Handle sessions, gaps and steps back](handle-sessions-gaps-and-steps-back.md)) |
 | a stream that starts over, such as a replayed day or a feed that started again | set `restart_after_step_back` below the step: the model resets at a step back larger than the setting, and the bank still refuses one no larger |
+| a few rows a feed delivers late, which the model may do without | set the spec's `on_step_back="skip"`: each late row's output is null, its group learns nothing from it and its clock stays where it was, other groups go on, `bank.summary()` counts it in `clock_backwards`, and one `ReadinessWarning` a chunk says how many were skipped. The row is not held and put back in order, so its target is lost to the model: sort the rows when every row should count |
 
 This code feeds ten rows of `df` with the row at `t = 6` two rows late,
 then the same rows sorted, then a day replayed from its start under a

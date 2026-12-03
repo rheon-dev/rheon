@@ -124,8 +124,9 @@ number.
 
 ### Rows a second for each model
 
-Here are rows a second for every model at its usual settings, all under
-these conditions:
+Here are rows a second for each of the twenty-two models 2.0.0 had, at its
+usual settings, all under these conditions. The models added since are not
+timed here yet: `scripts/benchmark.py` has no case for them.
 
 | | |
 |---|---|
