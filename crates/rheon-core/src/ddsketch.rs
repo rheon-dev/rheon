@@ -664,7 +664,11 @@ impl DdSketch {
     /// The buckets in value order as `(representative, weight,
     /// collapsed)`.
     fn ascending(&self) -> impl Iterator<Item = (f64, f64, bool)> + '_ {
-        let neg = self.neg.reps_and_weights().rev().map(|(r, w, c)| (-r, w, c));
+        let neg = self
+            .neg
+            .reps_and_weights()
+            .rev()
+            .map(|(r, w, c)| (-r, w, c));
         let zero = (self.zero_w > 0.0).then_some((0.0, self.zero_w, false));
         neg.chain(zero).chain(self.pos.reps_and_weights())
     }

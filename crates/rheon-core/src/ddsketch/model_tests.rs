@@ -520,7 +520,11 @@ fn the_buckets_collapse_at_the_cap_as_the_rows_go_in() {
     assert_eq!(m.n_eff(), rows as f64, "every row learned");
     assert_eq!(m.sketch(0).weight(), rows as f64, "every weight kept");
     let last = m.step(&[], &[Some(x)], 1.0, 1.0);
-    assert!(last.pred[0].is_nan() && !last.pred[2].is_nan(), "{:?}", last.pred);
+    assert!(
+        last.pred[0].is_nan() && !last.pred[2].is_nan(),
+        "{:?}",
+        last.pred
+    );
     assert_eq!(last.withheld, crate::Reason::LevelCollapsed);
     let back = DdSketchModel::restore(&m.state()).unwrap();
     assert_eq!(back, m);

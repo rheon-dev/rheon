@@ -1279,13 +1279,24 @@ fn ddsketch_model_cap_is_atomic() {
     let weight = |m: &DdSketchModel| (m.sketch(0).weight(), m.sketch(1).weight());
     let before = weight(&mu);
     mu.step(&[], &[Some(next_x), Some(next_x * g)], 2.0, 1.0);
-    assert_eq!(mu.state_over_cap(), None, "ddsketch_unbounded: a summary collapses");
-    assert!(mu.bytes() <= cap_u, "ddsketch_unbounded: {} > {cap_u}", mu.bytes());
+    assert_eq!(
+        mu.state_over_cap(),
+        None,
+        "ddsketch_unbounded: a summary collapses"
+    );
+    assert!(
+        mu.bytes() <= cap_u,
+        "ddsketch_unbounded: {} > {cap_u}",
+        mu.bytes()
+    );
     assert!(mu.sketch(0).collapsed() || mu.sketch(1).collapsed());
     let after = weight(&mu);
     for (a, b) in [(after.0, before.0), (after.1, before.1)] {
         let want = b * 0.95f64.powf(2.0) + 1.0;
-        assert!((a - want).abs() <= 1e-12 * want, "ddsketch_unbounded: {a} {want}");
+        assert!(
+            (a - want).abs() <= 1e-12 * want,
+            "ddsketch_unbounded: {a} {want}"
+        );
     }
 
     // Case B: `window_clock` where an expired row leaves at the breaching row's

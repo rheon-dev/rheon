@@ -497,16 +497,16 @@ impl DdSketchModel {
     /// sketch has collapsed as far as it can ([`DdSketch::least_len_with`]).
     fn least_bytes_with(&self, slots: &[Option<Slot>]) -> u64 {
         let per = crate::ddsketch::Store::bucket_bytes(self.cfg.windowed());
-        let (now, least) = self
-            .sketches
-            .iter()
-            .zip(slots)
-            .fold((0u64, 0u64), |(now, least), (s, slot)| {
-                (
-                    now + s.buckets_len() as u64,
-                    least + s.least_len_with(*slot) as u64,
-                )
-            });
+        let (now, least) =
+            self.sketches
+                .iter()
+                .zip(slots)
+                .fold((0u64, 0u64), |(now, least), (s, slot)| {
+                    (
+                        now + s.buckets_len() as u64,
+                        least + s.least_len_with(*slot) as u64,
+                    )
+                });
         let ring = if self.cfg.window_clock.is_some() {
             self.cfg.ring_row_bytes()
         } else {

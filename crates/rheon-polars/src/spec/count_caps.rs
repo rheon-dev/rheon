@@ -126,7 +126,10 @@ impl Spec {
             let combos = crate::stream::combos(self).len() as u64;
             if combos > 1 {
                 let d = (k as u64).saturating_add(1);
-                let one = d.saturating_mul(d).saturating_mul(16).saturating_mul(instances);
+                let one = d
+                    .saturating_mul(d)
+                    .saturating_mul(16)
+                    .saturating_mul(instances);
                 parts.push(Part {
                     setting: "ridge and feature_sets",
                     bytes: one.saturating_mul(combos),
@@ -145,13 +148,15 @@ impl Spec {
             let d = (k as u64).saturating_add(1);
             let mut each = 0u64;
             if self.emit_calibration {
-                each = each.saturating_add(lags.saturating_mul(6).saturating_add(8).saturating_mul(8));
+                each =
+                    each.saturating_add(lags.saturating_mul(6).saturating_add(8).saturating_mul(8));
             }
             if self.emit_breaks {
                 each = each.saturating_add(lags.saturating_mul(48));
             }
             if self.emit_specification {
-                each = each.saturating_add(lags.saturating_mul(d.saturating_mul(d)).saturating_mul(8));
+                each =
+                    each.saturating_add(lags.saturating_mul(d.saturating_mul(d)).saturating_mul(8));
             }
             if each > 0 {
                 parts.push(Part {
@@ -183,7 +188,12 @@ impl Spec {
             });
         }
         if self.emit_autocorr && self.resid_autocorr_lag.is_some() {
-            let bytes_at = |l: usize| (l as u64).saturating_add(1).saturating_mul(8).saturating_mul(slots);
+            let bytes_at = |l: usize| {
+                (l as u64)
+                    .saturating_add(1)
+                    .saturating_mul(8)
+                    .saturating_mul(slots)
+            };
             parts.push(Part {
                 setting: "resid_autocorr_lag",
                 bytes: bytes_at(self.resid_autocorr_lag_or_default()),

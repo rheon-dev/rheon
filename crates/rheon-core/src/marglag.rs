@@ -572,7 +572,11 @@ pub fn marginal_lag_bytes(p: usize, t: usize, lags: &[usize], cross_lags: Option
     let ring = max.saturating_mul(p.saturating_add(t).saturating_mul(8).saturating_add(48));
     let sums = l
         .saturating_mul(t.saturating_add(p.saturating_mul(t)))
-        .saturating_add(n_cross.saturating_mul(2).saturating_mul(p.saturating_mul(t)))
+        .saturating_add(
+            n_cross
+                .saturating_mul(2)
+                .saturating_mul(p.saturating_mul(t)),
+        )
         .saturating_mul(8);
     ring.saturating_add(sums)
 }

@@ -2258,7 +2258,12 @@ fn the_collapsed_sketch_form_is_written() {
         collapsed.iter().all(|&n| n > 0),
         "a floor in each target's sketch: {collapsed:?}"
     );
-    for name in ["ddsketch", "ddsketch_rows", "ddsketch_clock", "ddsketch_decayed"] {
+    for name in [
+        "ddsketch",
+        "ddsketch_rows",
+        "ddsketch_clock",
+        "ddsketch_decayed",
+    ] {
         assert!(floors(name).iter().all(|&n| n == 0), "{name}");
     }
 }
