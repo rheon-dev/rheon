@@ -14,7 +14,7 @@ weight 0 is predicted, but the model learns nothing from it and it moves no
 clock: the next row decays as if it were not there
 ([Hold a row back](hold-a-row-back.md)).
 
-**A row of weight 0 is a query, and any weight above 0 makes a row.** On a
+**Weight 0 makes a row a query, and any weight above 0 keeps it a row.** On a
 clock of row numbers, a row of weight 0 takes no step and no place: a lag
 of one row reads the row before it, and a season or a phase passes over
 it. A row of weight `1e-300` learns almost nothing, but it is a row: every

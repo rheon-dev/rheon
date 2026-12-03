@@ -192,8 +192,8 @@ A minor release adds models, parameters, outputs and functions, and breaks
 nothing stable. It can also correct numbers that were wrong, or move last
 bits when a sum is taken in another order, each declared with its size. So
 pin the minor as well if your numbers must not move. 2.1.0 also changed the
-meaning of some 2.0.0 outputs, which [Meanings changed in
-2.1.0](#meanings-changed-in-210) lists.
+meaning of some 2.0.0 outputs, each named in [Meanings changed in
+2.1.0](#meanings-changed-in-210).
 `rheon~=2.0.0` pins the current minor: it takes that minor's patch
 releases and stops before the next minor.
 [Reproduce an earlier version's fit](how-to/reproduce-an-earlier-versions-fit.md)
@@ -273,9 +273,9 @@ the model's stated definition, the update equations its docstring gives:
 
 ### Meanings changed in 2.1.0
 
-**2.1.0 changes the meaning of some 2.0.0 outputs and defaults, which
-[What each kind of release may
-change](#what-each-kind-of-release-may-change) gives to a major release.**
+**2.1.0 changes the meaning of some 2.0.0 outputs and defaults, changes
+that need a major release by the rule in [What each kind of release may
+change](#what-each-kind-of-release-may-change).**
 The maintainer chose to release them as 2.1.0 all the same. Each is in the
 CHANGELOG under *Changed*, with the outputs it moves. Only `bocpd`'s
 `hazard` has a setting that gives back 2.0.0's reading. To keep 2.0.0's
