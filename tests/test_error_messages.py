@@ -1880,7 +1880,8 @@ def test_a_step_back_past_292_years_is_said_at_its_length():
 def test_a_ddsketch_past_its_cap_names_relative_accuracy():
     """Review 584, M21-10: the cap's notice told the reader to "raise
     alpha", a parameter ``ddsketch`` names ``relative_accuracy`` since the
-    naming pass, so following it met the unknown-field refusal."""
+    naming pass, so following it met the unknown-field refusal. At the cap
+    the sketch collapses now (X3-7), and the notice at half says so."""
     import warnings
 
     n = 4_000
@@ -1888,7 +1889,9 @@ def test_a_ddsketch_past_its_cap_names_relative_accuracy():
     spec = rp.spec.ddsketch("d", targets=["y"], quantiles=[0.5], max_state_bytes=8_192)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(ValueError, match="max_state_bytes") as e:
-            rp.ModelBank([spec]).fit_predict(df)
-    said = [str(e.value)] + [str(w.message) for w in caught if "max_state_bytes" in str(w.message)]
-    assert all("Raise relative_accuracy" in s and "alpha" not in s for s in said), said
+        rp.ModelBank([spec]).fit_predict(df)
+    said = [str(w.message) for w in caught if "max_state_bytes" in str(w.message)]
+    assert said, "the notice at half"
+    assert all(
+        "Raise relative_accuracy" in s and "alpha" not in s and "collapses" in s for s in said
+    ), said

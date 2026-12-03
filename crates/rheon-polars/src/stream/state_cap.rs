@@ -233,6 +233,19 @@ pub(crate) fn cap_words(_spec: &Spec) -> (&'static str, &'static str) {
 pub(super) fn state_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String {
     let (window, shorten, what) = window_words(spec);
     let (called, raise) = cap_words(spec);
+    // A sketch's buckets are a summary: at the cap they collapse, and only
+    // a clock window's rows are refused.
+    if let ModelKind::DdSketch {
+        window_size: None, ..
+    } = &spec.model
+    {
+        return format!(
+            "the state holds {bytes} bytes, past half of {called} ({cap}), and it grows with the \
+             {what} inside {window}. At {cap} bytes the sketch collapses its buckets of \
+             smallest magnitude, and a level read from them is null as level_collapsed. \
+             {shorten}{raise}, to keep every level."
+        );
+    }
     format!(
         "the state holds {bytes} bytes, past half of {called} ({cap}), and it grows with the \
          {what} inside {window}. At {cap} bytes the bank stops and refuses the run. \

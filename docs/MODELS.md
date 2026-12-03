@@ -5772,11 +5772,11 @@ are checked against `max_state_bytes` as the rows go in, said past half of
 it.
 
 **At the cap the sketch collapses**, as DDSketch's bounded form does
-(Masson, Rim and Lee, section 2.3): the sketch with the most buckets merges
+(Masson, Rim and Lee, section 2.3). The sketch with the most buckets merges
 the two of its larger store with the smallest magnitudes into one, and a
 value below that bucket goes to it from then on. A sketch's size is its
 accuracy, so it gives the accuracy up where the values are smallest and
-keeps it elsewhere: every weight stays, so every rank is exact, and a level
+keeps it elsewhere. Every weight stays, so every rank is exact, and a level
 read from a bucket above the merged one is within `α` as before. A level
 read from the merged bucket, or whose tail takes in any of its weight, is
 null with `withheld_reason` `level_collapsed`. Under a window, a row leaving

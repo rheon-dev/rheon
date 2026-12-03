@@ -530,7 +530,10 @@ class TestTheCap:
         assert tight["weight_sum"].equals(roomy["weight_sum"])
         collapsed = tight["withheld_reason"].cast(pl.String) == "level_collapsed"
         assert collapsed.sum() > 10_000
-        assert tight.filter(collapsed)["q0.05_y"].null_count() == collapsed.sum()
+        # The lower tail below the 0.05 level holds the smallest values, so
+        # its mean takes in the merged bucket first, before its level does.
+        assert tight.filter(collapsed)["es0.05_y"].null_count() == collapsed.sum()
+        assert tight.filter(collapsed)["q0.05_y"].null_count() > 10_000
         high = tight["q0.99_y"].is_not_null()
         assert high.sum() > 19_000
         assert tight.filter(high)["q0.99_y"].equals(roomy.filter(high)["q0.99_y"])
