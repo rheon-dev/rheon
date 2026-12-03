@@ -319,10 +319,29 @@ ledger.guard(
 )
 
 
+#: The EW weight of the noise estimate at ``half_life=500``, a row counting once.
+SHARED_LAM = 2.0 ** (-1.0 / 500.0)
+#: The bank's standard errors against filterpy's at the noise filterpy's own
+#: innovations estimate: measured 1.2e-3 (y0) and 4.4e-5 (y1) at worst over
+#: 50 seeds on darwin-arm64, the rest the two filters' starts (filterpy's
+#: proper prior at 0 against the bank's diffuse intercept) fading at the
+#: half-life; 2.0.0's noise estimate, the EW mean of e^2, read 2.5e-2.
+SE_OVER_INNOVATION_BOUND = 5e-3
+
+
 def test_each_targets_se_is_its_own_filters_over_fifty_seeds():
     """The ratio of the bank's standard errors to filterpy's at each
     target's own noise, past the first 2,000 rows: its median within 0.05
-    of 1 and its 1% and 99% quantiles within 0.15, on every seed."""
+    of 1 and its 1% and 99% quantiles within 0.15, on every seed.
+
+    The ratio is ``sqrt(sigma^2 estimated / r)`` on every row, so its 1%
+    and 99% quantiles cannot reach 1 for any estimate of the noise: over
+    the 1,443 rows a half-life of 500 weighs, an unbiased one has a ratio of
+    standard deviation 0.019. The case that holds the estimate itself
+    (``y{j}_se_over_innovation_estimate``) compares the bank with filterpy's
+    standard errors at the noise estimated from filterpy's own innovations,
+    the EW mean of ``e^2 r / S`` (each ``e^2 / S`` is a chi-square(1) draw
+    when the filter is right), and is held to 5e-3."""
     stats: dict[str, list[float]] = {}
     for seed in SEEDS:
         Z, ys, frame = shared_rows(seed)
@@ -332,15 +351,30 @@ def test_each_targets_se_is_its_own_filters_over_fifty_seeds():
             kf.x = np.zeros((3, 1))
             kf.P = np.eye(3) * r
             own = np.empty((len(Z), 3))
+            noise = np.empty(len(Z))
+            m, w = 0.0, 0.0
             for i in range(len(Z)):
                 kf.predict(Q=np.eye(3) * r * (np.log(2.0) / SHARED_H) ** 2)
                 kf.update(ys[f"y{j}"][i], R=r, H=Z[i][None, :])
                 own[i] = np.sqrt(np.diag(kf.P))
+                w *= SHARED_LAM
+                m = (w * m + float(kf.y[0, 0]) ** 2 * r / float(kf.S[0, 0])) / (w + 1.0)
+                w += 1.0
+                noise[i] = m
             ratio = se[2000:, 3 * j : 3 * j + 3] / own[2000:]
             lo, hi = np.quantile(ratio, [0.01, 0.99])
             for name, v in (("median", np.median(ratio)), ("q01", lo), ("q99", hi)):
                 stats.setdefault(f"y{j}_{name}_ratio", []).append(float(v))
+            sharp = ratio / np.sqrt(noise[2000:, None] / r)
+            stats.setdefault(f"y{j}_se_over_innovation_estimate", []).append(
+                float(np.max(np.abs(sharp - 1.0)))
+            )
     for case, values in stats.items():
+        if case.endswith("_se_over_innovation_estimate"):
+            ledger.record("kalman_share_p_se", case, values)
+            print(f"{case}: worst {max(values):.3e}")
+            assert max(values) <= SE_OVER_INNOVATION_BOUND, (case, max(values))
+            continue
         ledger.record("kalman_share_p_se", case, values, ideal=1.0)
         gap = np.abs(np.asarray(values) - 1.0)
         print(f"{case}: worst gap {gap.max():.4f}")

@@ -865,7 +865,10 @@ ADVERSE: dict[str, dict[tuple[str, float], float]] = {
     # roughly, so without decay the gap to the same rows' least squares falls
     # at a rate (held below) from a level the first steps set: measured 0.734
     # (outliers), 18.1 (wild: a clipped first step of lr times 1e3), 1.18,
-    # 0.0236 and 20.0 at 8,000 rows, each falling as 1/n from 2,000. Under a
+    # 0.0236 and 20.0 at 8,000 rows, each falling as 1/n from 2,000. In the
+    # wild cell that 1/n is mostly the oracle's own: least squares on these
+    # rows sits about 3e4 / n off the truth in its intercept (three targets
+    # 1e4 off), so the cell also records the gap to the truth. Under a
     # half-life, 0.0199 to 0.0206 for every kind, beside 0.0200 clean.
     "sgd:squared": {
         ("outliers", INF): 1.1,
@@ -963,6 +966,12 @@ def test_front_loaded_adversity(key, kind, half_life):
     _record(key, f"{kind}_{h}_at_{last_cut}", values)
     if np.isinf(half_life) and key in ("sgd:squared", "pa"):
         _record(key, f"{kind}_{h}_at_{first_cut}", p.to_oracle[first_cut].values)
+        # The gap to the truth beside the gap to least squares on the same
+        # rows: least squares takes in the adverse rows too (wild targets
+        # 1e4 off put about 3e4 / n in its intercept), so a fit nearer the
+        # truth can read further from it.
+        for cut in ADVERSE_CUTS:
+            _record(key, f"{kind}_{h}_truth_at_{cut}", p.to_truth[cut].values)
     if unit is not None:
         print("  (the gap to the oracle in units of the stopping rule's bound)")
     assert touched >= 3, "the adversity is there"

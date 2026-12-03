@@ -8631,6 +8631,94 @@ n = 20
 ideal = 0.0
 n = 20
 
+[case."convergence.pa.cauchy_inf_truth_at_2000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.pa.cauchy_inf_truth_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.pa.outliers_inf_truth_at_2000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.pa.outliers_inf_truth_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.pa.shift_inf_truth_at_2000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.pa.shift_inf_truth_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.pa.t2_inf_truth_at_2000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.pa.t2_inf_truth_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.pa.wild_inf_truth_at_2000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.pa.wild_inf_truth_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.sgd_squared.cauchy_inf_truth_at_2000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.sgd_squared.cauchy_inf_truth_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.sgd_squared.outliers_inf_truth_at_2000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.sgd_squared.outliers_inf_truth_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.sgd_squared.shift_inf_truth_at_2000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.sgd_squared.shift_inf_truth_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.sgd_squared.t2_inf_truth_at_2000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.sgd_squared.t2_inf_truth_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.sgd_squared.wild_inf_truth_at_2000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.sgd_squared.wild_inf_truth_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."second_opinion_grids.kalman_share_p_se.y0_se_over_innovation_estimate"]
+ideal = 0.0
+n = 50
+
+[case."second_opinion_grids.kalman_share_p_se.y1_se_over_innovation_estimate"]
+ideal = 0.0
+n = 50
+
 # --- raises
 
 [[raised]]
@@ -11055,7 +11143,7 @@ key = "convergence.sgd_epsilon_insensitive.break_regime_at_12.worst"
 from = 0.0791146
 to = 0.0860884
 date = 2026-12-01
-reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; at the later marks the worst seed moves by 5 to 12%, and where the seeds were compared (the 0.9 quantile's marks, the median's level break) their mean moved within its paired standard error: each seed's first rows are redrawn"
 changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
 
 [[raised]]
@@ -11063,7 +11151,7 @@ key = "convergence.sgd_quantile.break_level_at_12.worst"
 from = 0.0397286
 to = 0.0423292
 date = 2026-12-01
-reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; at the later marks the worst seed moves by 5 to 12%, and where the seeds were compared (the 0.9 quantile's marks, the median's level break) their mean moved within its paired standard error: each seed's first rows are redrawn"
 changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
 
 [[raised]]
@@ -11071,7 +11159,7 @@ key = "convergence.sgd_quantile.break_level_at_12.p95"
 from = 0.031926
 to = 0.0362264
 date = 2026-12-01
-reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; at the later marks the worst seed moves by 5 to 12%, and where the seeds were compared (the 0.9 quantile's marks, the median's level break) their mean moved within its paired standard error: each seed's first rows are redrawn"
 changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
 
 [[raised]]
@@ -11079,7 +11167,7 @@ key = "convergence.sgd_quantile.break_slope_at_12.worst"
 from = 0.0350817
 to = 0.038584
 date = 2026-12-01
-reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; at the later marks the worst seed moves by 5 to 12%, and where the seeds were compared (the 0.9 quantile's marks, the median's level break) their mean moved within its paired standard error: each seed's first rows are redrawn"
 changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
 
 [[raised]]
@@ -11103,7 +11191,7 @@ key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_1.worst"
 from = 0.397802
 to = 0.455988
 date = 2026-12-01
-reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; the worst of the ten orders reads 11 to 15% higher after passes 1 to 3, falling to 1.6% by pass 16, while the mean over the orders is 6 to 8% lower and the median 11 to 22% lower (by mechanism and the capped rows' count; not reverted alone)"
 changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
 
 [[raised]]
@@ -11111,7 +11199,7 @@ key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_1.p95"
 from = 0.397802
 to = 0.455988
 date = 2026-12-01
-reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; the worst of the ten orders reads 11 to 15% higher after passes 1 to 3, falling to 1.6% by pass 16, while the mean over the orders is 6 to 8% lower and the median 11 to 22% lower (by mechanism and the capped rows' count; not reverted alone)"
 changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
 
 [[raised]]
@@ -11119,7 +11207,7 @@ key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_2.worst"
 from = 0.36907
 to = 0.417747
 date = 2026-12-01
-reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; the worst of the ten orders reads 11 to 15% higher after passes 1 to 3, falling to 1.6% by pass 16, while the mean over the orders is 6 to 8% lower and the median 11 to 22% lower (by mechanism and the capped rows' count; not reverted alone)"
 changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
 
 [[raised]]
@@ -11127,7 +11215,7 @@ key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_2.p95"
 from = 0.36907
 to = 0.417747
 date = 2026-12-01
-reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; the worst of the ten orders reads 11 to 15% higher after passes 1 to 3, falling to 1.6% by pass 16, while the mean over the orders is 6 to 8% lower and the median 11 to 22% lower (by mechanism and the capped rows' count; not reverted alone)"
 changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
 
 [[raised]]
@@ -11135,7 +11223,7 @@ key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_3.worst"
 from = 0.330394
 to = 0.368108
 date = 2026-12-01
-reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; the worst of the ten orders reads 11 to 15% higher after passes 1 to 3, falling to 1.6% by pass 16, while the mean over the orders is 6 to 8% lower and the median 11 to 22% lower (by mechanism and the capped rows' count; not reverted alone)"
 changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
 
 [[raised]]
@@ -11143,7 +11231,7 @@ key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_3.p95"
 from = 0.330394
 to = 0.368108
 date = 2026-12-01
-reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; the worst of the ten orders reads 11 to 15% higher after passes 1 to 3, falling to 1.6% by pass 16, while the mean over the orders is 6 to 8% lower and the median 11 to 22% lower (by mechanism and the capped rows' count; not reverted alone)"
 changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
 
 [[raised]]
@@ -11151,7 +11239,7 @@ key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_4.worst"
 from = 0.295159
 to = 0.324523
 date = 2026-12-01
-reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; the worst of the ten orders reads 11 to 15% higher after passes 1 to 3, falling to 1.6% by pass 16, while the mean over the orders is 6 to 8% lower and the median 11 to 22% lower (by mechanism and the capped rows' count; not reverted alone)"
 changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
 
 [[raised]]
@@ -11159,7 +11247,7 @@ key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_4.p95"
 from = 0.295159
 to = 0.324523
 date = 2026-12-01
-reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; each pass's excess loss reads about 13% higher, falling at the same rate (by mechanism; not reverted alone)"
+reason = "review 584 (M6-1): inv_scaling from 0.5 on abalone's eight standardized features has a gain lr*|z|^2 of about 9 / sqrt(1 + n), past 1 until about row 80 and on wide rows after, where the cap takes normalized LMS's step in place of the overshooting one; the worst of the ten orders reads 11 to 15% higher after passes 1 to 3, falling to 1.6% by pass 16, while the mean over the orders is 6 to 8% lower and the median 11 to 22% lower (by mechanism and the capped rows' count; not reverted alone)"
 changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
 
 [[raised]]
@@ -11167,7 +11255,7 @@ key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000.worst"
 from = 0.0307295
 to = 0.038734
 date = 2026-12-01
-reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; at the later marks the worst seed moves by 5 to 12%, and where the seeds were compared (the 0.9 quantile's marks, the median's level break) their mean moved within its paired standard error: each seed's first rows are redrawn"
 changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
 
 [[raised]]
@@ -11175,7 +11263,7 @@ key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000.worst"
 from = 0.00146736
 to = 0.00163477
 date = 2026-12-01
-reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; at the later marks the worst seed moves by 5 to 12%, and where the seeds were compared (the 0.9 quantile's marks, the median's level break) their mean moved within its paired standard error: each seed's first rows are redrawn"
 changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
 
 [[raised]]
@@ -11183,7 +11271,7 @@ key = "learning_rate.schedules.sgd_quantile_inv_scaling_at_10000.worst"
 from = 0.00412455
 to = 0.00436383
 date = 2026-12-01
-reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; the later marks move by 5 to 12%"
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known (row 24 at the earliest, later on heavy tails) and the level's running-mean step lasts until the target's spread is known, about 23 rows where 22 rows of Kish's count were read; measured on darwin-arm64, the 0.9 quantile at row 1,000 reads 0.0387, where the level's 11-row rule of the mean's own precision read 0.108 and 22 rows 0.052; at the later marks the worst seed moves by 5 to 12%, and where the seeds were compared (the 0.9 quantile's marks, the median's level break) their mean moved within its paired standard error: each seed's first rows are redrawn"
 changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weight"
 
 [[raised]]
@@ -11560,3 +11648,78 @@ to = 0.0036
 date = 2026-12-02
 reason = "review 584 (X2-1): the quantile warm-up ends where a new row's expected estimation variance is at most the noise's, about two rows a coefficient, where it ended at three rows a coefficient of a decayed count, which a half-life under about 2.1 k rows never reached; under the huge ridge the fit leaves least squares a few rows sooner and its 95th-percentile gap to statsmodels' smoothed fit at 20,000 rows rose 6.8% on darwin-arm64 (0.0035925), its worst seed unmoved within the tolerance"
 changelog = "leaves its least-squares warm-up when its predictions are"
+
+[[signoff]]
+key = "second_opinion_grids.kalman_share_p_se.y0_q01_ratio.p95"
+version = "2.1.0"
+reason = "the ratio is sqrt(sigma^2_j estimated / r_j) on every row (the three coefficients' ratios agree to 3e-15), and the estimate is now the model's: the bank's standard errors equal filterpy's times the root of the EW mean of filterpy's own e^2 r / S to 1.2e-3 from row 2,000 (3e-4 from 3,000), where 2.0.0's stood up to 2.5% above it. An unbiased estimate over the 1,443 rows a half-life of 500 weighs has a ratio of standard deviation 0.0186, so its 1% quantile reads 0.969 a seed and the worst of 50 seeds' gap 0.051 to 0.071 (the 5% and 95% points over 20,000 simulated streams of chi-square(1) draws): 0.056 and 0.055 measured. 2.0.0's 0.037 and 0.035 are below what an unbiased estimate reads, held there by its bias of +2.0%, which the 99% quantile paid (its gap 0.096 to 0.072). The ideal of 1 is the median's, not a quantile's"
+
+[[signoff]]
+key = "second_opinion_grids.kalman_share_p_se.y0_q01_ratio.worst"
+version = "2.1.0"
+reason = "the ratio is sqrt(sigma^2_j estimated / r_j) on every row (the three coefficients' ratios agree to 3e-15), and the estimate is now the model's: the bank's standard errors equal filterpy's times the root of the EW mean of filterpy's own e^2 r / S to 1.2e-3 from row 2,000 (3e-4 from 3,000), where 2.0.0's stood up to 2.5% above it. An unbiased estimate over the 1,443 rows a half-life of 500 weighs has a ratio of standard deviation 0.0186, so its 1% quantile reads 0.969 a seed and the worst of 50 seeds' gap 0.051 to 0.071 (the 5% and 95% points over 20,000 simulated streams of chi-square(1) draws): 0.056 and 0.055 measured. 2.0.0's 0.037 and 0.035 are below what an unbiased estimate reads, held there by its bias of +2.0%, which the 99% quantile paid (its gap 0.096 to 0.072). The ideal of 1 is the median's, not a quantile's"
+
+[[signoff]]
+key = "second_opinion_grids.kalman_share_p_se.y1_q01_ratio.p95"
+version = "2.1.0"
+reason = "the ratio is sqrt(sigma^2_j estimated / r_j) on every row (the three coefficients' ratios agree to 3e-15), and the estimate is now the model's: the bank's standard errors equal filterpy's times the root of the EW mean of filterpy's own e^2 r / S to 1.2e-3 from row 2,000 (3e-4 from 3,000), where 2.0.0's stood up to 2.5% above it. An unbiased estimate over the 1,443 rows a half-life of 500 weighs has a ratio of standard deviation 0.0186, so its 1% quantile reads 0.969 a seed and the worst of 50 seeds' gap 0.051 to 0.071 (the 5% and 95% points over 20,000 simulated streams of chi-square(1) draws): 0.056 and 0.055 measured. 2.0.0's 0.037 and 0.035 are below what an unbiased estimate reads, held there by its bias of +2.0%, which the 99% quantile paid (its gap 0.096 to 0.072). The ideal of 1 is the median's, not a quantile's"
+
+[[signoff]]
+key = "second_opinion_grids.kalman_share_p_se.y1_q01_ratio.worst"
+version = "2.1.0"
+reason = "the ratio is sqrt(sigma^2_j estimated / r_j) on every row (the three coefficients' ratios agree to 3e-15), and the estimate is now the model's: the bank's standard errors equal filterpy's times the root of the EW mean of filterpy's own e^2 r / S to 1.2e-3 from row 2,000 (3e-4 from 3,000), where 2.0.0's stood up to 2.5% above it. An unbiased estimate over the 1,443 rows a half-life of 500 weighs has a ratio of standard deviation 0.0186, so its 1% quantile reads 0.969 a seed and the worst of 50 seeds' gap 0.051 to 0.071 (the 5% and 95% points over 20,000 simulated streams of chi-square(1) draws): 0.056 and 0.055 measured. 2.0.0's 0.037 and 0.035 are below what an unbiased estimate reads, held there by its bias of +2.0%, which the 99% quantile paid (its gap 0.096 to 0.072). The ideal of 1 is the median's, not a quantile's"
+
+[[signoff]]
+key = "convergence.sgd_squared.wild_inf_at_2000.worst"
+version = "2.1.0"
+reason = "the worst seed (22) moved away from least squares because it moved toward the truth: least squares on these rows is itself 23.9 off the truth at 2,000 rows (three targets 1e4 off put 3e4 / n in its intercept), and the fit's gap to the truth there fell from 5.14 to 2.38 (1.22 to 0.55 at 8,000 rows). Seed by seed the gap to least squares is unchanged (median ratio 1.000, quartiles 0.998 and 1.001, 17 of 50 seeds higher, the p95 17.18 to 17.04, the mean +0.9% with a paired standard error of 1.6%) and the median gap to the truth falls from 5.23 to 4.23. In 47 of 50 seeds the number is the intercept's: the oracle's own 3e4 / n beside a fit within 0.22 of the truth. All of it is what the first rows leave and falls as 1 / n (26.2 to 6.3 from 2,000 to 8,000 rows; on 50 other streams 2.1 times 3e4 / n at every mark to 128,000 rows), so the drift's share is the same at every row count and its size falls as 1 / n"
+
+[[signoff]]
+key = "convergence.sgd_squared.wild_inf_at_8000.worst"
+version = "2.1.0"
+reason = "the worst seed (22) moved away from least squares because it moved toward the truth: least squares on these rows is itself 23.9 off the truth at 2,000 rows (three targets 1e4 off put 3e4 / n in its intercept), and the fit's gap to the truth there fell from 5.14 to 2.38 (1.22 to 0.55 at 8,000 rows). Seed by seed the gap to least squares is unchanged (median ratio 1.000, quartiles 0.998 and 1.001, 17 of 50 seeds higher, the p95 17.18 to 17.04, the mean +0.9% with a paired standard error of 1.6%) and the median gap to the truth falls from 5.23 to 4.23. In 47 of 50 seeds the number is the intercept's: the oracle's own 3e4 / n beside a fit within 0.22 of the truth. All of it is what the first rows leave and falls as 1 / n (26.2 to 6.3 from 2,000 to 8,000 rows; on 50 other streams 2.1 times 3e4 / n at every mark to 128,000 rows), so the drift's share is the same at every row count and its size falls as 1 / n"
+
+[[signoff]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_1.p95"
+version = "2.1.0"
+reason = "the worst of the ten orders (order 0, the worst in 2.0.0 too) reads 14.6, 13.2 and 11.4% higher after passes 1 to 3 and 1.6% higher after 16; the mean over the orders is 6 to 8% lower after each of the first twelve passes (4% after 16) and the median 11 to 22% lower after passes 1 to 3 (an order reads 0.43 to 1.45 times 2.0.0's after pass 1, six of ten higher). By the whole set's moments the cap binds on 32 to 43 rows of the first pass, 7 to 14 of them at a gain past 2, where the uncapped step left the row's own residual larger than it found it, and on one row of each later pass (1 + |z|^2 = 564, a gain of 3.9, 2.9 and 2.4). AdaGrad's fit on the same orders, which no cap touches, moved under 3%. With ten orders the p95 is the worst order"
+
+[[signoff]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_1.worst"
+version = "2.1.0"
+reason = "the worst of the ten orders (order 0, the worst in 2.0.0 too) reads 14.6, 13.2 and 11.4% higher after passes 1 to 3 and 1.6% higher after 16; the mean over the orders is 6 to 8% lower after each of the first twelve passes (4% after 16) and the median 11 to 22% lower after passes 1 to 3 (an order reads 0.43 to 1.45 times 2.0.0's after pass 1, six of ten higher). By the whole set's moments the cap binds on 32 to 43 rows of the first pass, 7 to 14 of them at a gain past 2, where the uncapped step left the row's own residual larger than it found it, and on one row of each later pass (1 + |z|^2 = 564, a gain of 3.9, 2.9 and 2.4). AdaGrad's fit on the same orders, which no cap touches, moved under 3%. With ten orders the p95 is the worst order"
+
+[[signoff]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_2.p95"
+version = "2.1.0"
+reason = "the worst of the ten orders (order 0, the worst in 2.0.0 too) reads 14.6, 13.2 and 11.4% higher after passes 1 to 3 and 1.6% higher after 16; the mean over the orders is 6 to 8% lower after each of the first twelve passes (4% after 16) and the median 11 to 22% lower after passes 1 to 3 (an order reads 0.43 to 1.45 times 2.0.0's after pass 1, six of ten higher). By the whole set's moments the cap binds on 32 to 43 rows of the first pass, 7 to 14 of them at a gain past 2, where the uncapped step left the row's own residual larger than it found it, and on one row of each later pass (1 + |z|^2 = 564, a gain of 3.9, 2.9 and 2.4). AdaGrad's fit on the same orders, which no cap touches, moved under 3%. With ten orders the p95 is the worst order"
+
+[[signoff]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_2.worst"
+version = "2.1.0"
+reason = "the worst of the ten orders (order 0, the worst in 2.0.0 too) reads 14.6, 13.2 and 11.4% higher after passes 1 to 3 and 1.6% higher after 16; the mean over the orders is 6 to 8% lower after each of the first twelve passes (4% after 16) and the median 11 to 22% lower after passes 1 to 3 (an order reads 0.43 to 1.45 times 2.0.0's after pass 1, six of ten higher). By the whole set's moments the cap binds on 32 to 43 rows of the first pass, 7 to 14 of them at a gain past 2, where the uncapped step left the row's own residual larger than it found it, and on one row of each later pass (1 + |z|^2 = 564, a gain of 3.9, 2.9 and 2.4). AdaGrad's fit on the same orders, which no cap touches, moved under 3%. With ten orders the p95 is the worst order"
+
+[[signoff]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_3.p95"
+version = "2.1.0"
+reason = "the worst of the ten orders (order 0, the worst in 2.0.0 too) reads 14.6, 13.2 and 11.4% higher after passes 1 to 3 and 1.6% higher after 16; the mean over the orders is 6 to 8% lower after each of the first twelve passes (4% after 16) and the median 11 to 22% lower after passes 1 to 3 (an order reads 0.43 to 1.45 times 2.0.0's after pass 1, six of ten higher). By the whole set's moments the cap binds on 32 to 43 rows of the first pass, 7 to 14 of them at a gain past 2, where the uncapped step left the row's own residual larger than it found it, and on one row of each later pass (1 + |z|^2 = 564, a gain of 3.9, 2.9 and 2.4). AdaGrad's fit on the same orders, which no cap touches, moved under 3%. With ten orders the p95 is the worst order"
+
+[[signoff]]
+key = "learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_3.worst"
+version = "2.1.0"
+reason = "the worst of the ten orders (order 0, the worst in 2.0.0 too) reads 14.6, 13.2 and 11.4% higher after passes 1 to 3 and 1.6% higher after 16; the mean over the orders is 6 to 8% lower after each of the first twelve passes (4% after 16) and the median 11 to 22% lower after passes 1 to 3 (an order reads 0.43 to 1.45 times 2.0.0's after pass 1, six of ten higher). By the whole set's moments the cap binds on 32 to 43 rows of the first pass, 7 to 14 of them at a gain past 2, where the uncapped step left the row's own residual larger than it found it, and on one row of each later pass (1 + |z|^2 = 564, a gain of 3.9, 2.9 and 2.4). AdaGrad's fit on the same orders, which no cap touches, moved under 3%. With ten orders the p95 is the worst order"
+
+[[signoff]]
+key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000.worst"
+version = "2.1.0"
+reason = "the worst seed alone moved: at 1,000 rows seed 13 reads 0.0387 where it read 0.0305, while seed 3, 2.0.0's worst, fell from 0.0307 to 0.0278; over the 50 seeds the mean excess is 1.3% lower (paired standard error 4.8%), the p95 6.6% lower, the median ratio 0.93, and 21 seeds read higher. At 10,000 rows seed 24 reads 11% higher, the mean 0.5% higher (1.7%), the p95 7.9% lower, 24 seeds higher; at 100,000 rows the worst is 3.7% higher and the mean 1.9% lower. The quantile step is a sign times the rate and is not capped; the warm-up's switch and the level's step change every seed's first rows, and no part of the distribution moved against the fit"
+
+[[signoff]]
+key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000.worst"
+version = "2.1.0"
+reason = "the worst seed alone moved: at 1,000 rows seed 13 reads 0.0387 where it read 0.0305, while seed 3, 2.0.0's worst, fell from 0.0307 to 0.0278; over the 50 seeds the mean excess is 1.3% lower (paired standard error 4.8%), the p95 6.6% lower, the median ratio 0.93, and 21 seeds read higher. At 10,000 rows seed 24 reads 11% higher, the mean 0.5% higher (1.7%), the p95 7.9% lower, 24 seeds higher; at 100,000 rows the worst is 3.7% higher and the mean 1.9% lower. The quantile step is a sign times the rate and is not capped; the warm-up's switch and the level's step change every seed's first rows, and no part of the distribution moved against the fit"
+
+[[signoff]]
+key = "convergence.sgd_quantile.break_level_at_12.p95"
+version = "2.1.0"
+reason = "a p95 of 50 seeds of a sign step's wander about the decayed fit, 2,400 rows past the break at a settled rate of 2 / 290: its sampling error is 9% of it (bootstrap of the seeds' values). The seeds' mean moved +2.0% with a paired standard error of 3.2%, the geometric mean ratio is 0.998, 26 of 50 seeds read higher, and the worst seed (14 on both) +6.5%. On 50 other streams of the same design the same p95 moved -12% (0.0408 to 0.0358) and the mean -3.5%. The first rows of each path differ, and two sign-step paths stay a fraction of a step apart for good, so each seed's value is redrawn within the same distribution"
