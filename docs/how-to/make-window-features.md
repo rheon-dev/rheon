@@ -264,6 +264,70 @@ AAA: volume_rate's median 1.61, rate_trend's median 1.51
 BBB: volume_rate's median 1.59, rate_trend's median 1.52
 ```
 
+## Choose the operator for the feature
+
+`rp.ops` has an operator for each kind of look back, and each runs in the
+same `.rheon.with_windows` call as the decayed means above. The exact
+rolling, cross-group and seasonal operators keep a state per group that
+their `max_state_bytes` bounds.
+
+| the feature | the operator |
+|---|---|
+| a decayed mean, spread, sum, rate or quantile | `ewm_mean`, `ewm_std`, `ewm_var`, `ewm_sum`, `ewm_rate`, `ewm_quantile` |
+| a skew, a kurtosis or an autocorrelation | `ewm_moments` |
+| the exact highest, lowest, quantile or rank of the values in a window of the clock, as Polars' `rolling_*_by` gives them | `rolling_max`, `rolling_min`, `rolling_quantile`, `rolling_rank` |
+| a row against every group's row at the same clock value, such as a symbol's return against the market's | `cross_mean`, `cross_std`, `cross_quantile`, `cross_rank`, and `cross_ref` for one reference group's value |
+| a seasonal profile, such as the typical spread of each hour of the day, read at the row's own hour | `ewm_profile` |
+| the trend, season and remainder of a regular series, read a few rows late | `stl`, and `mstl` for several seasons |
+| the sine and cosine of the row's phase in a period or a calendar unit, which need no window | `fourier`, `calendar_fourier` |
+| how evenly rows arrive, how late they arrive, and how long a value has held | `clock_step`, `clock_lag`, `clock_drift`, `run_length` |
+| a trade's side by the tick rule, and a column's step from its last value | `tick_sign`, `increment` |
+
+[How a window operator weighs the rows near each row](../WINDOWS.md) gives
+each one's definition and the library it matches.
+
+1. **Pick the operator from the table, and write it as a formula,** as in
+   step 1 of [Add the features as columns before the
+   bank](#add-the-features-as-columns-before-the-bank).
+2. **Pass it to `.rheon.with_windows` with the clock keywords,** beside
+   any other operator.
+
+This code reads four of them on `trades.parquet` from [Example
+data](../EXAMPLE-DATA.md): the last minute's highest trade, the last five
+minutes' 90% quantile of the mid, each trade's side by the tick rule, and
+how often rows arrive:
+
+```python
+clock = dict(clock="ts", gap_cap="5m", group="symbol")
+more = (
+    pl.scan_parquet("trades.parquet")
+    .rheon.with_windows(
+        high_1m=rp.ops.rolling_max("price", window_size="1m"),                   # the last minute's highest trade
+        mid_q90=rp.ops.rolling_quantile("mid", quantile=0.9, window_size="5m"),  # the last five minutes' 90% quantile
+        sign=rp.ops.tick_sign("price"),                                          # +1 a buy, -1 a sell, by the tick rule
+        step=rp.ops.clock_step("ts", half_life="1m"),                            # the decayed mean step between rows
+        **clock,
+    )
+    .collect()
+)
+# Each symbol's last row, and its volume signed by the tick rule.
+last = more.group_by("symbol").agg(
+    pl.col("step", "mid", "mid_q90", "high_1m").last(),
+    signed=(pl.col("sign") * pl.col("quantity")).sum(),
+)
+for r in last.sort("symbol").iter_rows(named=True):
+    print(f"{r['symbol']}: a row every {r['step']:.2f} s lately, mid {r['mid']:.2f} against its 90% quantile "
+          f"{r['mid_q90']:.2f}, last minute's high {r['high_1m']:.2f}, signed volume {r['signed']:+.0f}")
+```
+
+```text
+AAA: a row every 1.04 s lately, mid 99.12 against its 90% quantile 99.58, last minute's high 99.22, signed volume -116
+BBB: a row every 0.97 s lately, mid 99.09 against its 90% quantile 99.57, last minute's high 99.26, signed volume -102
+```
+
+`clock_step` reads in seconds on a temporal clock. A quote row has no
+price, so its `sign` is null and adds nothing to the signed volume.
+
 ## Rows the output holds back or leaves out
 
 `with_windows` returns each row once every window over it has its value

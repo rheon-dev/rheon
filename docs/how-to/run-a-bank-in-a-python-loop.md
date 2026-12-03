@@ -3,7 +3,7 @@
 
 This how-to is for anyone who feeds a model bank from a Python loop of
 their own, and wants to read the bank between chunks or drop the groups
-that have gone quiet.
+that have gone quiet, or to run the same loop from a Rust program.
 
 A [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) fits a set
 of models, one for each
@@ -121,3 +121,63 @@ dropped 1; left: ['b1', 'b2', 'b3']
 
 `b0`, last seen at `t = 396`, was quiet for more than 2 units of `t` at
 `t = 399`, so it is the one dropped.
+
+## Run the same loop from a Rust program
+
+The `rheon-bank` Rust crate runs this bank without Python: it takes
+columns as Rust slices and returns each output field as a vector, equal to
+this package's to the bit, since it runs the same bank. It reads the specs
+as JSON and the state files `ModelBank.save` writes, so a bank fitted here
+can be served from Rust.
+
+1. **Write the specs as JSON with `rheon.spec.to_json(specs)`,** and save
+   the bank with `bank.save(path)`.
+2. **Add the crate to the Rust program's `Cargo.toml` from the repository,
+   at a release tag.** It is not on crates.io.
+3. **Read the specs with `Spec::list_from_json`, load the state with
+   `Bank::load_bytes`, and feed it a `Batch` of columns** with
+   `fit_predict`, `fit` or `predict`, as the Python bank is fed.
+4. **Read its documentation with `cargo doc -p rheon-bank --open`** in a
+   checkout: each call, and which of its interfaces moves when rheon takes
+   a new Polars.
+
+This code writes the specs and the state for the Rust program. It uses
+`ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
+
+```python
+spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"],
+                       clock="t", half_life=600.0, gap_cap=300.0, group="stock_id")
+with open("specs.json", "w") as f:                        # 1. the specs, as the crate reads them
+    f.write(rp.spec.to_json([spec]))
+bank = rp.ModelBank([spec])
+bank.fit(pl.scan_parquet("ticks.parquet"))
+bank.save("ridge.state")                                   # 1. the state, as the crate reads it
+```
+
+The Rust program depends on the crate at the tag of the release it reads
+(2.):
+
+```toml
+[dependencies]
+rheon-bank = { git = "https://github.com/rheon-dev/rheon", tag = "<release tag>" }
+```
+
+and scores a new row of stock `b1` from the saved state (3.):
+
+```rust
+use rheon_bank::{Bank, Batch, Column, Spec};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let specs = Spec::list_from_json(&std::fs::read_to_string("specs.json")?)?;
+    let bank = Bank::load_bytes(&std::fs::read("ridge.state")?, Some(specs.as_slice()))?;
+    let row = Batch::new(&[
+        Column::f64("t", &[400.0]),
+        Column::str("stock_id", &["b1"]),
+        Column::f64("x0", &[0.5]),
+        Column::f64("x1", &[-0.2]),
+    ])?;
+    let out = bank.predict(&row)?;                         // learns nothing, and needs no target
+    println!("pred_y {:?}", out[0].field("pred_y").and_then(|f| f.f64_at(0)));
+    Ok(())
+}
+```

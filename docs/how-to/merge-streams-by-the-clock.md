@@ -6,7 +6,8 @@ times, such as quotes and trades read from files of their own, who wants
 them as one stream in clock order before a bank or a window run. It merges
 them with `rp.stream.merge`, which keeps every row at its own clock and
 tags it with its stream, and resumes the merge when the streams arrive in
-parts. To put such series on a common grid instead, one row per instant
+parts. It also aggregates a stream into bars, one row for each run of rows
+whose count or volume reaches a threshold. To put such series on a common grid instead, one row per instant
 every series has ticked by, see [Align series that tick at their own
 times](align-series-that-tick-at-their-own-times.md).
 
@@ -180,6 +181,75 @@ The state is one small file: each stream's last clock, the merged rows'
 last clock in each group, and the rows held, those of one clock value.
 `rp.stream.save_checkpoint` saves it beside a bank's state as one file, as
 [Resume a window run](resume-a-window-run.md) does with a window run's.
+
+## Aggregate a stream into bars
+
+`rp.stream.bars` turns a stream of trades into tick, volume, dollar or
+imbalance bars: a bar is one output row for a run of consecutive rows,
+and it closes at the row where the run's count, sum or signed sum reaches
+a threshold. A bank, or a window run, then reads the bars as any other
+stream, such as a statistic over the last 50 bars. It holds one open bar a
+group, however long the stream.
+
+1. **Call `rp.stream.bars` with the stream, its `clock`, a `kind` and a
+   `threshold`.** `kind="count"` closes a bar every `threshold` rows.
+   `kind="sum"` closes one each time the running sum of `quantity` passes a
+   multiple of `threshold`, and carries the part past it into the next bar.
+   `kind="imbalance"` closes one once the signed sum of `quantity` within
+   the bar reaches `threshold` either way, with each row's sign in
+   `quantity`, such as `rp.ops.tick_sign` gives. `quantity=pl.col("price") * pl.col("size")`
+   makes dollar bars.
+2. **Name each column of a bar as a keyword, with its Polars
+   aggregation** over the bar's rows: `first`, `last`, `min`, `max`, `sum`,
+   `count` or `pl.len()`, with element-wise arithmetic around them, such as
+   a VWAP.
+3. **Give `final=True` when the input is the whole stream,** so the bar
+   still open at its end comes out, with `complete` false. Without it the
+   open bar stays in the state for the next run (`save_state=`).
+4. **Read the bars.** Each row has the `group` column, `bar` (the bar's
+   index in its group), `time_open` and `time_close` (the clocks of its
+   first and last row), `complete`, and the aggregates.
+
+This code makes volume bars of 200 units from six trades:
+
+```python
+from datetime import datetime
+
+def at(second):                                        # a time on the morning of 2 May 2024
+    return datetime(2024, 5, 2, 9, 30, second)
+
+# Six trades of one symbol, in clock order.
+pl.DataFrame({
+    "symbol": ["AAA"] * 6,
+    "ts": [at(s) for s in (0, 1, 3, 4, 6, 8)],
+    "price": [10.00, 10.02, 10.01, 10.03, 10.05, 10.04],
+    "size": [100, 80, 150, 40, 120, 90],
+}).write_parquet("aaa.parquet")
+
+# 1 to 3. A bar each time 200 units have traded, the part past it carried into the next.
+volume_bars = rp.stream.bars(
+    pl.scan_parquet("aaa.parquet"), clock="ts", kind="sum", threshold=200, quantity="size",
+    group="symbol", final=True,                                      # the whole stream: emit the open bar at its end
+    close=pl.col("price").last(),
+    vwap=(pl.col("price") * pl.col("size")).sum() / pl.col("size").sum(),
+    trades=pl.len(),
+).collect()
+# 4. One row a bar.
+for r in volume_bars.iter_rows(named=True):
+    print(f"bar {r['bar']}: {r['time_open'].time()} to {r['time_close'].time()}, trades {r['trades']}, "
+          f"close {r['close']:.2f}, vwap {r['vwap']:.3f}, complete {r['complete']}")
+```
+
+```text
+bar 0: 09:30:00 to 09:30:03, trades 3, close 10.01, vwap 10.009, complete True
+bar 1: 09:30:04 to 09:30:06, trades 2, close 10.05, vwap 10.045, complete True
+bar 2: 09:30:08 to 09:30:08, trades 1, close 10.04, vwap 10.040, complete False
+```
+
+The first bar closes at 09:30:03, where 330 units have traded, and carries
+130 into the second, which closes at 09:30:06 at 490. A trade larger than
+the threshold stays whole in one bar. Every parameter is in `bars`'
+[docstring](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.bars).
 
 ## Check that it worked
 

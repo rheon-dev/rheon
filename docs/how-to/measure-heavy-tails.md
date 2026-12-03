@@ -4,7 +4,9 @@
 This how-to is for anyone who sets a threshold on a model's residuals on a
 stream, such as `drift_threshold`, and wants it to hold its false-alarm
 rate. It measures the residuals' tails over a stretch known to be stable,
-sets `drift_threshold` from them, and counts each detector's flags.
+sets `drift_threshold` from them, and counts each detector's flags. It
+also measures the tails of a series itself, with a distribution fitted to
+it or a sketch of its quantiles.
 
 ## Prerequisites
 
@@ -137,6 +139,57 @@ Choose by the excess kurtosis measured over the stable stretch:
 
 Where single large residuals move the fit itself, fit a robust model,
 `huber` or `quantile`, which limits how far one row moves it.
+
+## Measure a series' own tails
+
+To read how heavy a series' own tails are, such as a return's, and how
+large its rare values run, fit a distribution to it or keep a sketch of
+its quantiles. Each gives every row a reading from the rows before it.
+
+1. **Choose the model.** `dist_fit` fits a distribution by weighted
+   maximum likelihood: `family="t"` for Student's t, whose degrees of
+   freedom `df_<t>` measure the tails (the lower, the heavier), or `"skewt"`,
+   `"ged"`, `"johnsonsu"` or `"nig"` for other shapes. `tdigest` assumes no
+   shape and reads the quantiles from a merging t-digest, which grows with
+   its `compression` and not with the rows.
+2. **List the levels.** `quantiles=[0.01]` writes `q0.01_<t>`, the 1%
+   quantile, and on `dist_fit` `es_levels=[0.01]` writes `es0.01_<t>`, the
+   mean of the values below it, the expected shortfall. `tdigest` writes
+   both for each of its `quantiles`.
+3. **Give `half_life`** for a reading that follows a changing series, or
+   `float("inf")` to weigh every row the same.
+
+This code fits both to a series with Student's t tails:
+
+```python
+# 50,000 values of Student's t at 3 degrees of freedom: its 1% quantile is -4.54, and the mean below it -7.00.
+rng = np.random.default_rng(8)
+pl.DataFrame({"r": rng.standard_t(3, 50_000)}).write_parquet("returns.parquet")
+
+# 1. A Student's t fitted to the series, and a t-digest of it; every row counts the same.
+fit = rp.spec.dist_fit("fit", targets=["r"], family="t", quantiles=[0.01], es_levels=[0.01],
+                       half_life=float("inf"))
+sketch = rp.spec.tdigest("sketch", targets=["r"], quantiles=[0.01])
+out = pl.scan_parquet("returns.parquet").rheon.fit_predict([fit, sketch]).collect()
+
+# 2. Each one's reading at the last row, from the rows before it.
+f = out["fit"].struct.unnest().row(-1, named=True)
+s = out["sketch"].struct.unnest().row(-1, named=True)
+print(f"t fit: df {f['df_r']:.2f}, 1% quantile {f['q0.01_r']:.2f}, mean below it {f['es0.01_r']:.2f}")
+print(f"t-digest: 1% quantile {s['q0.01_r']:.2f}, mean below it {s['es0.01_r']:.2f}")
+```
+
+```text
+t fit: df 2.92, 1% quantile -4.61, mean below it -7.20
+t-digest: 1% quantile -4.69, mean below it -7.41
+```
+
+The fit finds the 3 degrees of freedom the series was drawn with, and both
+read the 1% quantile within 0.15 of the true −4.54. The fit's shortfall,
+−7.20, is nearer the true −7.00 than the sketch's, which reads the 500
+rows past the quantile alone. Where the shape is unknown, the sketch makes
+no assumption, and the fit says how well its shape holds through `pit_<t>`
+and `log_score_<t>`.
 
 ## Check that it worked
 

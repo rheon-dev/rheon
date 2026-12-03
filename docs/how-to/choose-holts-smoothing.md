@@ -5,7 +5,8 @@ This how-to is for anyone who fits `holt`, the baseline that extrapolates
 a target's own level and trend, and needs to set how fast each forgets. It
 sets the level's memory with `half_life`, the trend's with
 `trend_half_life`, and turns the trend off with `trend=False` for a flat
-prediction.
+prediction. It also reads the fit's forecast several spans of the clock
+ahead.
 
 ## Prerequisites
 
@@ -189,6 +190,46 @@ A level half-life of 8 rows with a trend half-life of 25 ranks first.
 The trend forgets faster than its default, four times the level's, because
 the planted slope wanders. Choosing from earlier rows earned 1.1342
 against the 1.1331 the winner shows over the same rows.
+
+## Forecast several spans ahead
+
+`pred_<t>` is the forecast of the row itself. `forecast_spans` adds the
+forecast a span `Δ` of the clock past each row, `forecast_h<Δ>_<t>`, and
+its integral over the span, `forecast_sum_h<Δ>_<t>`, such as the total of
+the next 10 units. Each is read before the row is learned, as `pred_<t>`
+is. A span is on the clock, never a count of rows, since the clock of the
+rows to come is not known. `kalman` takes `forecast_spans` too, and
+`garch` takes `forecast_rows` for its variance.
+
+1. **Give the spec `forecast_spans=[10, 100]`,** a list of spans in clock
+   units, or a duration such as `"30d"` on a temporal clock. A dict names
+   each one's fields.
+2. **Run the query, and read `forecast_h10_<t>` and
+   `forecast_sum_h10_<t>` on each row.**
+
+This code forecasts the line of [Make the prediction
+flat](#make-the-prediction-flat) 10 and 100 units past each row, and
+reads the forecasts at its last row:
+
+```python
+# The line's level and trend, and forecasts 10 and 100 clock units past each row.
+ahead = rp.spec.holt("ahead", targets=["y"], clock="t", gap_cap=10.0, half_life=80.0,
+                     trend_half_life=float("inf"), forecast_spans=[10, 100])
+out = pl.scan_parquet("line.parquet").rheon.fit_predict([ahead]).collect()
+last = out.select("t", pl.col("ahead").struct.unnest()).row(-1, named=True)
+for span in (10, 100):
+    truth = 10.0 + 0.05 * (last["t"] + span)                     # the planted line, span units past the last row
+    print(f"{span:>3} past t = {last['t']:.0f}: forecast {last[f'forecast_h{span}_y']:.2f}, "
+          f"the line {truth:.2f}; summed over the span {last[f'forecast_sum_h{span}_y']:.1f}")
+```
+
+```text
+ 10 past t = 2999: forecast 160.51, the line 160.45; summed over the span 1602.6
+100 past t = 2999: forecast 165.01, the line 164.95; summed over the span 16250.7
+```
+
+Both forecasts are within 0.06 of the line. `forecast_spans` is refused
+beside `seasonal`, `damping_half_life` or `start="heuristic"`.
 
 ## Check the result
 

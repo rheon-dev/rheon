@@ -5,7 +5,8 @@ This how-to is for anyone who watches several columns of a stream and
 wants to flag the rows that are far from the rest once the columns'
 correlations are allowed for. Such a row can have every column in range,
 with only the combination odd. It uses `ew_cov`'s Mahalanobis distance and
-a threshold from the distances seen before each row.
+a threshold from the distances seen before each row, and two tree
+detectors for rows whose columns no mean and covariance describe.
 
 ## Prerequisites
 
@@ -95,6 +96,67 @@ Each planted column sits 1.5 of its standard deviations from its mean,
 which a check of one column at a time passes. Its distance is about twice
 the threshold, because `x0` and `x1` moved apart where they almost always
 move together.
+
+## Flag rows that no mean and covariance describe
+
+A distance from the mean flags a row far from the center of the data. Where
+the rows lie on a curve or in clusters, the odd row can sit at the center,
+and its distance is the smallest of all. `half_space_trees` and
+`random_cut_forest` score each row by how isolated it is among the rows
+before it, with no model of their shape. Each writes `score`, read before
+the row is learned, higher for a row more isolated.
+
+1. **Choose the detector.** `half_space_trees` is the faster, in fixed
+   memory, and scores in `[0, 1]`. It needs each feature's range in
+   `limits`, `{"u": (-5.0, 5.0)}`; a feature left out is taken to lie in
+   `(0, 1)`. `random_cut_forest` needs no range, and `shingle_size=k`
+   scores each run of `k` rows together, for a pattern in time.
+2. **Name the columns in `features`,** and give `seed` for the same trees
+   on every run.
+3. **Run the query, and flag the rows whose `score` is high,** such as
+   above a quantile of the scores before them. `half_space_trees` scores no
+   row of its first window, `window_rows` (250 by default).
+
+This code puts points on a ring of radius 3, and four at its center, where
+no point of the ring lies:
+
+```python
+# Points on a ring of radius 3, and four planted at its center, where no point of the ring lies.
+rng = np.random.default_rng(4)
+n = 5_000
+angle = rng.uniform(0, 2 * np.pi, n)
+u = 3 * np.cos(angle) + 0.2 * rng.standard_normal(n)
+v = 3 * np.sin(angle) + 0.2 * rng.standard_normal(n)
+center = [1_500, 2_500, 3_500, 4_500]
+u[center], v[center] = 0.0, 0.0
+pl.DataFrame({"u": u, "v": v}).write_parquet("ring.parquet")
+
+# Two tree detectors and the distance from the mean, on the same rows.
+specs = [
+    rp.spec.half_space_trees("hst", features=["u", "v"], limits={"u": (-5.0, 5.0), "v": (-5.0, 5.0)}, seed=1),
+    rp.spec.random_cut_forest("rcf", features=["u", "v"], seed=1),
+    rp.spec.ew_cov("mv", features=["u", "v"], half_life=1_000.0, stats=["mahal"], precision_prior=1e-6),
+]
+scored = pl.scan_parquet("ring.parquet").with_row_index("row").rheon.fit_predict(specs).collect().select(
+    "row", hst=pl.col("hst").struct.field("score"), rcf=pl.col("rcf").struct.field("score"),
+    mahal=pl.col("mv").struct.field("mahal"),
+)
+# For each planted row, the share of the rows that score higher on each detector.
+higher = scored.with_columns((1 - pl.col(c).rank() / pl.col(c).count()).alias(c) for c in ("hst", "rcf", "mahal"))
+for r in higher.filter(pl.col("row").is_in(center)).iter_rows(named=True):
+    print(f"row {r['row']}: rows scoring higher: hst {r['hst']:.1%}, rcf {r['rcf']:.1%}, mahal {r['mahal']:.1%}")
+```
+
+```text
+row 1500: rows scoring higher: hst 2.7%, rcf 0.4%, mahal 100.0%
+row 2500: rows scoring higher: hst 4.1%, rcf 0.5%, mahal 100.0%
+row 3500: rows scoring higher: hst 0.1%, rcf 0.3%, mahal 99.9%
+row 4500: rows scoring higher: hst 0.1%, rcf 0.4%, mahal 99.9%
+```
+
+Both tree detectors put each planted row among the top 5% of scores, and
+the forest among the top 0.5%. The distance from the mean puts each among
+the lowest: the ring's center is its mean.
 
 ## Check that it worked
 

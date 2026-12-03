@@ -216,6 +216,63 @@ Fifty rows after each switch, `bocpd` dates the new regime to within three
 rows of the truth. Without `transition` and `transition_prior`, the filter
 puts 58% of the rows in their true regime.
 
+## Choose an action with a bandit
+
+**A bandit recommends an action, an arm, on each row from the row's
+features, and learns from a log of the arms taken and what each paid.**
+`bandit` keeps one linear fit of the reward per arm and recommends the arm
+whose score is highest, read before the row is learned. Its `policy` sets
+how far it explores an arm it knows little of: `"linucb"`, the default,
+adds a confidence bonus, `"lints"` draws the fit from its uncertainty, and
+`"epsilon_greedy"` picks an arm at random with probability `epsilon` and
+writes each row's probability in `p_arm`.
+
+1. **Name the context columns in `features`, the logged arm's column in
+   `arm`, every arm in `arms`, and the reward's column in `reward`.** A
+   row whose arm or reward is null is scored and teaches nothing.
+2. **Read `arm`, the recommended arm, and `score_<arm>`, each arm's score,
+   on each row.**
+
+This code makes a log in which each arm was picked at random, and arm `a`
+pays more where `x0` is positive:
+
+```python
+import numpy as np
+
+# A log of 4,000 offers, each arm picked at random: "a" pays 1 + x0 on average, "b" pays 1 - x0.
+rng = np.random.default_rng(9)
+n = 4_000
+x0 = rng.standard_normal(n)
+logged = rng.choice(["a", "b"], n)
+reward = 1.0 + np.where(logged == "a", x0, -x0) + 0.5 * rng.standard_normal(n)
+pl.DataFrame({"x0": x0, "offer": logged, "paid": reward}).write_parquet("offers.parquet")
+
+# One linear fit of the reward per arm, and an arm recommended on each row before it is learned.
+chooser = rp.spec.bandit("chooser", features=["x0"], arm="offer", arms=["a", "b"], reward="paid",
+                         policy="linucb", half_life=float("inf"))
+out = pl.scan_parquet("offers.parquet").rheon.fit_predict([chooser]).collect()
+
+# How often the recommendation is the arm that pays more on average, by quarter of the log.
+best = pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b"))
+right = out.with_row_index("row").select(
+    quarter=pl.col("row") // 1_000,
+    right=pl.col("chooser").struct.field("arm").cast(pl.String) == best,
+)
+for quarter, share in right.group_by("quarter").agg(pl.col("right").mean()).sort("quarter").iter_rows():
+    print(f"rows {quarter * 1_000:>5} to {quarter * 1_000 + 999}: the better arm recommended on {share:.1%}")
+```
+
+```text
+rows     0 to 999: the better arm recommended on 99.2%
+rows  1000 to 1999: the better arm recommended on 99.9%
+rows  2000 to 2999: the better arm recommended on 100.0%
+rows  3000 to 3999: the better arm recommended on 100.0%
+```
+
+The recommendation is read from logged rewards alone, so it is only as good
+as the log's coverage of each arm. A log whose arms were chosen by an
+earlier policy, and not at random, favors the arms it chose.
+
 ## Check the choice against a baseline
 
 **Test whether the model you chose predicts closer than a simpler one,
