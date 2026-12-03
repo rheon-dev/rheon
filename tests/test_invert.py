@@ -57,7 +57,7 @@ def test_the_detail_struct_names_its_fields_and_types():
             "hi": pl.Float64,
             "evaluations": pl.UInt32,
             "bound": pl.UInt32,
-            "withheld_reason": pl.String,
+            "withheld_reason": pl.Categorical,
         }
     )
     rows = d["d"].struct.unnest()
