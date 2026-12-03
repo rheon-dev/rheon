@@ -862,10 +862,8 @@ impl Dcc {
             self.stage.repairs = repairs;
             self.nulled.fill(false);
         }
-        for j in 0..k {
-            if g.no_effect_at_bound(j) {
-                self.nulled[j] = true;
-            }
+        for (j, held) in self.nulled[..k].iter_mut().enumerate() {
+            *held |= g.no_effect_at_bound(j);
         }
     }
 
