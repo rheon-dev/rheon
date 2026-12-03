@@ -710,8 +710,7 @@ pub(crate) struct Level {
 }
 
 /// `w2_scale` and `done` written only where one of them holds something,
-/// `w2_scale` before `done`, so a level that keeps neither keeps its bytes
-/// in both encodings.
+/// `w2_scale` before `done`, so a level that keeps neither keeps its bytes.
 impl Serialize for Level {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;

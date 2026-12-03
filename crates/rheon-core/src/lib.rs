@@ -1136,7 +1136,7 @@ pub use window::{
 ///
 ///   Also at 72, before any release carried it (2026-11-23, PLAN 569):
 ///   `ftrl` takes `standardize`, its cfg's flag and its `scaler` and
-///   `warmup` written last and only when on, so a state without it, every
+///   `warmup` written only when on, so a state without it, every
 ///   one an earlier build wrote, keeps its bytes and loads to the bit. The
 ///   new forms are the cases `ftrl_standardized` (past the warm-up's count)
 ///   and `ftrl_standardized_warming` (inside it, through the origin).

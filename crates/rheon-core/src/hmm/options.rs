@@ -8,8 +8,9 @@
 //! - Suffix-trimmed `Serialize` for [`super::HmmCfg`] and [`super::Hmm`]:
 //!   a field is written where it holds something or a later field is
 //!   written, so a state with no field in the middle skipped keeps its
-//!   bytes, and every combination of old and new optional fields
-//!   round-trips through both named and compact msgpack encodings.
+//!   bytes. The suffix rule once kept the positional encoding readable; a
+//!   state is read by name now (review 584, CC3), and the rule stays
+//!   because it sets the bytes saved states hold.
 
 use serde::{Deserialize, Serialize};
 
@@ -143,9 +144,8 @@ impl HmmParams {
     }
 }
 
-/// Optional configuration extensions held in one trailing field on [`HmmCfg`]
-/// so pre-existing states keep their exact layout and compact msgpack has no
-/// interior skipped fields.
+/// Optional configuration extensions held in one field on [`HmmCfg`] so
+/// pre-existing states keep their exact layout.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HmmCfgExtras {
     /// Fixed-lag smoothing lag `L >= 1` in seeded learned rows.
@@ -599,8 +599,8 @@ fn check_psd_prior(block: &[f64], d: usize, state: Option<usize>, no: &mut crate
 ///   derived `Serialize` (`warm_clock` skipped when `None`), so every frozen
 ///   fixture from `v61..v71` and current `v72` writes the exact same bytes.
 /// - When `extras` is `Some` (and non-empty), emits `warm_clock` explicitly
-///   (even if `None`) before `extras`, so compact positional msgpack never
-///   slides `extras` into `warm_clock`'s slot.
+///   (even if `None`) before `extras`, the layout every state saved since
+///   holds (the module docs say why the suffix rule is kept).
 impl Serialize for HmmCfg {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -637,18 +637,17 @@ impl Serialize for HmmCfg {
 /// Custom `Serialize` for [`Hmm`]:
 ///
 /// Only a suffix of the trailing optional fields is skipped: each is
-/// written where it holds something or any later one is written, so the
-/// compact encoding never slides a field into an earlier one's slot. A
-/// state whose skipped fields were already a suffix keeps its bytes.
+/// written where it holds something or any later one is written (the
+/// module docs say why). A state whose skipped fields were already a suffix
+/// keeps its bytes.
 impl Serialize for Hmm {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
         let has_extras = self.extras.as_deref().is_some_and(|e| !e.is_empty());
         // A suffix is trimmed, never a field in the middle: each field is
-        // written where it holds something or a later one is written, so
-        // the compact encoding, which is positional, reads every field back
-        // in its place (review 584, M2-12: `tied` under a `warm_span` wrote
-        // no prior and then its place).
+        // written where it holds something or a later one is written (review
+        // 584, M2-12: `tied` under a `warm_span` wrote no prior and then its
+        // place), the layout saved states hold.
         let w_warned = has_extras || self.warned;
         let w_over = w_warned || self.over.is_some();
         let w_first = w_over || self.warm_first.is_some();

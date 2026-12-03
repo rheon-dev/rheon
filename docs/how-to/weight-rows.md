@@ -14,6 +14,16 @@ weight 0 is predicted, but the model learns nothing from it and it moves no
 clock: the next row decays as if it were not there
 ([Hold a row back](hold-a-row-back.md)).
 
+**Weight 0 makes a row a query, and any weight above 0 keeps it a row.** On a
+clock of row numbers, a row of weight 0 takes no step and no place: a lag
+of one row reads the row before it, and a season or a phase passes over
+it. A row of weight `1e-300` learns almost nothing, but it is a row: every
+sum decays by its step, and it takes its place in every lag and season. So
+the cut is at exactly 0, and a computed weight that underflows to 0 turns
+a row into a query. To keep a row's place in the lags without learning
+from it, make its target null instead, with Polars' `with_columns` in the
+query before the bank.
+
 ## Prerequisites
 
 These steps need the library and a column of weights:

@@ -261,8 +261,8 @@ pub(crate) struct BinScales {
     mad: Vec<EwQuantile>,
     /// The deviations held while the refit waits; `None` once it has run
     /// or was given up, with the refit off, and in a state written before
-    /// schema 65, whose sketches took every deviation. Last, and
-    /// `default`, so a state written before it reads in both encodings.
+    /// schema 65, whose sketches took every deviation. `default`, so a
+    /// state written before it reads as `None`.
     #[serde(default)]
     held: Option<Box<HeldDevs>>,
 }
@@ -714,8 +714,7 @@ pub struct MarginalBins {
     mean_lo: Vec<f64>,
     /// Under [`BinStat::Huber`], per cell the weight its rows count for,
     /// `Ω`, undecayed like `w` (the module doc); empty under the mean.
-    /// `default`, and not skipped: only one field may skip in the compact
-    /// encoding, and `BinCfg::budget_mib` is that one.
+    /// `default`, and not skipped, as every state saved since holds it.
     #[serde(default)]
     om: Vec<f64>,
     /// Under [`BinStat::Huber`], each target's location and scale; `None`
@@ -1778,10 +1777,8 @@ pub struct BinCfg {
     pub mad_anchor: bool,
     /// The MiB the warm-up hold and the histogram may each take before the
     /// model refuses to build; `None` is [`DEFAULT_BUDGET_MIB`], and
-    /// infinity is no bound (docs/PLAN.md task 131). **Last, and the one
-    /// field that skips**, so a state written without it reads in both
-    /// encodings and a spec that does not set it keeps its bytes
-    /// (`tests/state_encoding.rs`).
+    /// infinity is no bound (docs/PLAN.md task 131). Skipped when absent,
+    /// so a spec that does not set it keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_mib: Option<f64>,
 }

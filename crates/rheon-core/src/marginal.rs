@@ -131,12 +131,8 @@ pub struct MarginalCfg {
     /// cutoff: a row older than this contributes nothing (docs/PLAN.md §13).
     /// Inside the window the weights are still exponential.
     ///
-    /// **Last, with `window_every` and `max_rows_between_snapshots`, and
-    /// they must stay last for the compact encoding**: a state file is a map
-    /// read by name (`rmp_serde::to_vec_named`), but the compact encoding
-    /// some round-trip tests use writes a struct as an array, so there a
-    /// `skip_serializing_if` field anywhere else shifts what follows it.
-    /// Only the row cap, the last, skips.
+    /// Written even when absent (as nil), as `window_every` is; only the
+    /// row cap skips when absent, the layout every saved state holds.
     #[serde(default)]
     pub window: Option<f64>,
     /// Clock units between the window's snapshots, `0` every row; with
@@ -429,22 +425,20 @@ pub struct Marginal {
     /// bytes to every `Marginal`, which pushes the vectors the per-row loop
     /// reads further apart and costs a stream that uses neither feature
     /// (docs/records/PERFORMANCE-LOG.md §17). `default` so
-    /// a state written before E66 loads with none, but **not** skipped: only
-    /// the last field may skip, and that is `win`. Two skipping fields in a
-    /// row are ambiguous in the compact encoding, which writes a struct as an
-    /// array -- with this one skipped and `win` present, `win`'s value lands
-    /// in this slot. `tests/state_encoding.rs` holds the rule down.
+    /// a state written before E66 loads with none, and not skipped, as
+    /// every state saved since holds it (with it skipped and `win` present,
+    /// the retired positional encoding read `win`'s value in this slot,
+    /// `tests/state_encoding.rs`).
     #[serde(default)]
     lag: Option<Box<crate::MarginalLags>>,
     /// Binned target moments (E67), when the spec asks for bins. Boxed for
-    /// the reason `lag` gives; `default` and not skipped for the other
-    /// reason it gives.
+    /// the reason `lag` gives; `default` and not skipped, as `lag` is.
     #[serde(default)]
     bins: Option<Box<Binned>>,
     /// What each mean in `mx` and `my` leaves out: each is a pair no step
     /// is rounded off, as `ew_cov`'s are, so the pairs still agree with it to
     /// the bit ([`crate::comp`]; docs/PLAN.md task 101). One per mean.
-    /// Ahead of `win`, which skips and must stay last.
+    /// Ahead of `win`, as every saved state holds them.
     mx_lo: Vec<f64>,
     my_lo: Vec<f64>,
     /// Per (target, feature) pair and per target, the value it has held on
@@ -455,10 +449,10 @@ pub struct Marginal {
     x_runs: crate::Runs,
     y_runs: crate::Runs,
     /// Per target, its learned rows so far: what its runs' start rows count
-    /// in, and what the window's snapshot records. Ahead of `win`.
+    /// in, and what the window's snapshot records.
     rows_t: Vec<u64>,
-    /// The hard-cutoff window, when the spec asks for one. Last, for the
-    /// reason `MarginalCfg::window` gives.
+    /// The hard-cutoff window, when the spec asks for one; skipped when
+    /// absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     win: Option<Windowed>,
     /// Rows whose pair work waits for a sharded flush
@@ -495,8 +489,8 @@ struct MarginalMoments {
     /// The lag moments, under a `window` with `lags` (docs/PLAN.md task 137):
     /// `6L·T + 3(L + C)·p·T` doubles beside the `(3p + 5)·T` above (the
     /// lagged sides' sums about the origin, `crate::LagOrigin`, and the
-    /// sides over the matched rows among them), `C` the cross lags. Last, and not skipped, so both encodings read a snapshot
-    /// without it.
+    /// sides over the matched rows among them), `C` the cross lags.
+    /// `default`, so a snapshot saved without it reads as `None`.
     #[serde(default)]
     lag: Option<crate::LagMoments>,
 }

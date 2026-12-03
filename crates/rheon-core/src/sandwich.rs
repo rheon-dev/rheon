@@ -164,8 +164,7 @@ struct SandwichVariants {
     meat_hc2: Vec<f64>,
     /// Positive-weight rows folded into it: those whose inflation was read.
     meat_folded: u64,
-    /// Last and the sole skipping field, so a state of `hc2` alone keeps
-    /// its bytes.
+    /// Skipped when absent, so a state of `hc2` alone keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     more: Option<Box<SandwichMore>>,
 }
@@ -493,9 +492,8 @@ pub struct Sandwich {
     /// The last `lags` scores `u = ω e z`, newest first, at their present
     /// weights.
     ring: VecDeque<Vec<f64>>,
-    /// Optional row-time HC0–HC2 state; last and the sole skipping field on
-    /// `Sandwich` so compact and named msgpack both round-trip cleanly and
-    /// pre-existing states keep identical bytes.
+    /// Optional row-time HC0–HC2 state; skipped when absent, so pre-existing
+    /// states keep identical bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     variants: Option<SandwichVariants>,
 }

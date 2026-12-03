@@ -756,9 +756,7 @@ pub struct Snapshots<S: Pack + Footprint + Clone> {
     /// summed clock, which a per-row factor `e` ulps off parts from them
     /// by about `d·e` ulps over `d` rows. Empty before the first learned
     /// row, and in a state saved before it, whose snapshots carry none and
-    /// are decayed forward by the summed clock as they were. Last of the
-    /// written fields: a state file is a map read by name, but the compact
-    /// encoding some round-trip tests use is positional.
+    /// are decayed forward by the summed clock as they were.
     #[serde(default)]
     decay: Products,
     /// The budget, and a refusing budget's overrun: configuration the caller
@@ -1225,13 +1223,9 @@ pub struct Moments {
     /// `None` in a snapshot written before it, which then holds nothing.
     #[serde(default)]
     pub rows: Option<u64>,
-    /// The Kish sum, where the accumulator keeps one. Last, and the only
-    /// skipped field: a state file is a map read by name, but the compact
-    /// encoding some round-trip tests use is positional, and there a snapshot
-    /// without it decoded `m` into this slot (review 2026-09-18, B7; no
-    /// model writes one today, `EwCov::new` starts `q_sum` at `Some(0)`,
-    /// so this is the rule kept rather than a failure seen; the byte change
-    /// rides on `SCHEMA_VERSION` 11).
+    /// The Kish sum, where the accumulator keeps one; skipped when absent
+    /// (no model writes one today: `EwCov::new` starts `q_sum` at
+    /// `Some(0)`). A state is read by name, so where it sits does not matter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub q: Option<f64>,
 }

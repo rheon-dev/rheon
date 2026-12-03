@@ -171,8 +171,8 @@ pub(super) struct Smoother {
     /// The label [`Kalman::label_next`] hands the next row, which that row's
     /// `begin` takes: a hand-off within one row, never state, so never
     /// written. Skipped on write only, it sat before `clock`, and the
-    /// positional encoding, which has no names, read `clock`'s number in
-    /// its place (review 584, M1-8).
+    /// retired positional encoding, which has no names, read `clock`'s
+    /// number in its place (review 584, M1-8).
     #[serde(skip)]
     next: Option<ClockValue>,
     clock: f64,

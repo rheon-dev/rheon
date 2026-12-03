@@ -570,11 +570,9 @@ pub struct KMeans {
     n_merges: u64,
     n_dead: u64,
     /// The seeding's `lloyd` runs that stopped at [`LLOYD_MAX_ITERS`]
-    /// passes short of a fixed point. Last, and skipped when zero, so a
-    /// state that never hit the cap writes the bytes it always did and no
-    /// schema bump is owed (`bocpd`'s `solve_failures` keeps the same rule):
-    /// the compact encoding writes a struct as an array, where a skipped
-    /// field anywhere but the end would shift the fields after it.
+    /// passes short of a fixed point. Skipped when zero, so a state that
+    /// never hit the cap writes the bytes it always did and no schema bump
+    /// is owed (`bocpd`'s `solve_failures` keeps the same rule).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub solve_failures: u64,
     /// Under a span of the clock (task 538), the model's place on it, the

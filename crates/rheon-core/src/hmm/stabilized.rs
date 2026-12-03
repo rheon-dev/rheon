@@ -427,8 +427,8 @@ struct SavedPooled {
 }
 
 /// Each field written where it holds something or a later one is written:
-/// only a suffix is skipped, so the compact encoding reads every field in
-/// its place.
+/// only a suffix is skipped, the layout saved states hold (`super::options`'
+/// module docs say why it is kept).
 impl Serialize for Saved {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;

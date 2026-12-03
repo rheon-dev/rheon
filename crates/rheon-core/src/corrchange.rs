@@ -353,8 +353,8 @@ pub struct CorrChangeCfg {
     pub boundary_gamma: f64,
     /// `window`: the permutation critical value redrawn every this many
     /// clock units as well as every `permute_every_rows` reports, whichever
-    /// comes first (docs/PLAN.md task 538); `0` is every report. Last, and
-    /// written only when set.
+    /// comes first (docs/PLAN.md task 538); `0` is every report. Written
+    /// only when set.
     // `inf` is a setting, so its JSON is a tag (review 2026-11-23, SPEC-4:
     // written as `null`, the spec's defaults and the state's JSON refused).
     #[serde(
@@ -926,8 +926,7 @@ struct Monitoring {
     /// w_l²)` from its own influence series (`κ̂` its kurtosis, `w_l` the
     /// Bartlett weights): what the scale `σ̂` the detector divides by is
     /// worth. Empty in a period begun before it was kept, which goes on with
-    /// the scale read as known, as it did. Written always, ahead of the
-    /// fields written only where kept, so the positional encoding reads it.
+    /// the scale read as known, as it did. Written always.
     #[serde(default)]
     nu: Vec<f64>,
     /// The history's rows, `m`, under a clock span (docs/PLAN.md task 553),

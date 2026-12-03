@@ -219,7 +219,6 @@ pub(crate) struct Start {
     /// `Σ ω` over the rows, kept as they come, leave and age, so a row's
     /// negligible check reads no pass over the buffer. `None` in a state
     /// saved before it was kept: the sum of the rows, taken once.
-    /// Last, so a state written by position without it still reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) total: Option<f64>,
 }

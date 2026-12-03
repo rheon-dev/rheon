@@ -179,9 +179,9 @@ pub const STEP_ROUNDING: f64 = 8.0;
 /// Configuration for `audit`'s optional HyperLogLog++ distinct-count sketch,
 /// optional sliding window, and per-group state byte cap.
 ///
-/// Carried as a single optional trailing field on [`AuditCfg`] (omitted when
-/// `None`) so audits without HLL++ or `max_state_bytes` keep byte-identical
-/// serialization in both named and compact encodings.
+/// Carried as a single optional field on [`AuditCfg`] (omitted when `None`)
+/// so audits without HLL++ or `max_state_bytes` keep the bytes they always
+/// had.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AuditDistinctCfg {
     /// HyperLogLog++ precision `p` in `8..=16` (`2^p` registers per column).
@@ -729,7 +729,7 @@ impl CoMoments {
 /// 65,536, a `BTreeMap` 98 / 111 / 131, this map 59 / 52 / 58 (review
 /// 2026-10-23, F-2; `Audit::step` alone, one continuous column). The
 /// file keeps the `Vec`'s form, the `(key, count)` pairs ascending by key, so
-/// a state's bytes are what they were in both encodings (`CountsFile`),
+/// a state's bytes are what they were (`CountsFile`),
 /// and whatever is summed over the counters is summed in that order. A file
 /// whose pairs are out of order or repeat a key loads with `unordered` set,
 /// and `has_shape` refuses it, as it did the `Vec`.
@@ -1665,9 +1665,9 @@ pub struct Audit {
     clock: ClockAudit,
     /// The next row starts afresh: no step before it, no row before it.
     fresh: bool,
-    /// Optional HLL++ sketches and sliding-window state. Last and omitted
-    /// when `distinct_precision` is `None`, preserving every existing audit
-    /// fixture byte for byte in both named and compact encodings. Boxed so
+    /// Optional HLL++ sketches and sliding-window state. Omitted when
+    /// `distinct_precision` is `None`, preserving every existing audit
+    /// fixture byte for byte. Boxed so
     /// non-HLL `Audit` stays compact and `step_into` tests one pointer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hll: Option<Box<AuditHllState>>,

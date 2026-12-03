@@ -6,8 +6,9 @@
 //!   256 KiB, ceiling 64 MiB).
 //! - Known-variance predictive log-density and posterior mean helpers.
 //! - Suffix-trimmed `Serialize` for [`super::BocpdCfg`] and [`super::Bocpd`]
-//!   preserving pre-existing fixture bytes while keeping every new combination
-//!   round-trip-safe in both named and compact msgpack encodings.
+//!   preserving pre-existing fixture bytes. Its no-holes rule once kept the
+//!   positional encoding readable; a state is read by name now (review 584,
+//!   CC3), and the rule stays because it sets the bytes saved states hold.
 
 use serde::{Deserialize, Serialize};
 
@@ -487,7 +488,8 @@ impl Bocpd {
 ///   so every `v61..v71` and current `v72` fixture (`bocpd_warm_span` included)
 ///   is byte-identical.
 /// - When `extras` is `Some` (and non-empty), emits `hazard_on_clock`,
-///   `warm_clock`, and `extras` without holes so compact msgpack never slides.
+///   `warm_clock`, and `extras` without holes, as every state saved since
+///   holds them.
 impl Serialize for BocpdCfg {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;

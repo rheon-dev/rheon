@@ -1172,8 +1172,10 @@ struct KalmanV4 {
 /// the smoother next, only where one was asked for, and the weight scale's
 /// counts last, only under [`KalmanCfg::calibrated_noise`]. Where a later field
 /// is written so is every one before it (the gap as `None` where it is the
-/// default), so the positional encoding, which has no names, never reads one
-/// in the other's place.
+/// default). That rule kept the retired positional encoding, which has no
+/// names, from reading one field in another's place; a state is read by
+/// name now (review 584, CC3), and the rule stays because it sets the bytes
+/// saved states hold.
 impl Serialize for Kalman {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;

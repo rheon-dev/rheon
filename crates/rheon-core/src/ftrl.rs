@@ -279,9 +279,8 @@ pub struct Ftrl {
     #[serde(skip)]
     rawbuf: Vec<f64>,
     /// Running feature means and variances, exactly when `standardize` is
-    /// on (docs/PLAN.md task 569). Last and skipped when absent, with
-    /// `warmup` after it, so a state without a scaler keeps its bytes in
-    /// both encodings.
+    /// on (docs/PLAN.md task 569). Skipped when absent, as `warmup` is, so a
+    /// state without a scaler keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scaler: Option<EwDiag>,
     /// The scaler's unit of weight, one row's of the stream, and Kish's

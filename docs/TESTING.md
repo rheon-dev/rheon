@@ -605,7 +605,7 @@ missing or extended:
 | 3, chunk invariance | `tests/test_bank.py::TestChunkInvariance::test_chunked_equals_single`, `tests/test_semantics_all_models.py::TestUniversalInvariants::test_chunk_invariance`, `crates/rheon-polars/tests/bank.rs::chunk_invariance`, `crates/rheon-polars/tests/summary.rs::chunking_cannot_move_a_bit` |
 | 5, frozen fixtures | `crates/rheon-core/tests/state_fixtures.rs::every_fixture_goes_on_to_the_bit`, `crates/rheon-core/tests/state_fixtures.rs::every_fixture_saves_its_bytes_again`, `crates/rheon-polars/tests/state_fixtures.rs::every_fixture_loads_goes_on_to_the_bit_and_saves_its_bytes_again` |
 | 8, `weight_sum` | `crates/rheon-core/tests/model_contract/models.rs::ewridge` and each model's probe beside it, which hold the accessor and the reported weight to the one recursion; `tests/test_semantics_all_models.py::TestWarmup::test_n_eff_is_reported_before_the_update`, `tests/test_semantics_all_models.py::TestWarmup::test_min_weight_reads_the_weight_before_the_rows_decay` |
-| 9, a zero weight | `crates/rheon-core/tests/model_contract/models.rs::ewridge` and each model's probe beside it, which run `zero_weight_rows_leave_no_nan` (a row of weight 0 handed to a model directly); `crates/rheon-polars/tests/zero_weight.rs`, every kind at the bank on three clocks against the stream without such rows, to the bit (a row of weight 0 counts in no clock); `tests/test_edge_cases.py::TestWeights` |
+| 9, a zero weight | `crates/rheon-core/tests/model_contract/models.rs::ewridge` and each model's probe beside it, which run `zero_weight_rows_leave_no_nan` (a row of weight 0 handed to a model directly); `crates/rheon-polars/tests/zero_weight.rs`, every kind at the bank on three clocks against the stream without such rows, to the bit (a row of weight 0 counts in no clock), and `rule_9s_cut_is_at_exactly_zero` on both sides of 0: a row at the smallest positive weight takes its step and its lag slot on a row clock; `tests/test_edge_cases.py::TestWeights` |
 
 The build holds rule 4 and rule 6's ban on `unsafe`: `rheon-core`'s manifest has no Polars
 dependency and forbids `unsafe_code`. Rule 7 is a practice.
@@ -1070,17 +1070,38 @@ when.
 **No test takes a blanket tolerance for the platform: each kind of test
 treats the math library's last bits its own way.** `exp`, `ln`, `exp2` and
 `powf` differ in their last bits between Apple's library, glibc and each
-Windows build's `ucrtbase.dll`. rheon-core calls the platform's own. A
-pure-Rust copy, the `libm` crate, would give the same bits everywhere, but
-measured 1.4 times as slow for `exp` and `exp2` and 3.5 to 4.5 times for
-`powf`, and was declined. `garch` alone calls the `libm` crate's `ln`,
-`exp` and `ln_1p` and no platform's (the user, 2026-11-22). Its start's
-optimizer, on a short start whose likelihood is flat along a ridge, stops
-where its last comparisons at the rounding left it. So another platform's
-last bits gave another fit, up to 28% away, and its steps after the start
-carry a difference through a nearly singular information matrix. Its goldens and
-state fixtures are held to the bit on every platform, and
-`no_platform_math_library_is_called` finds a platform call in its code.
+Windows build's `ucrtbase.dll`. A pure-Rust copy, the `libm` crate, gives
+the same bits everywhere, but measured 1.4 times as slow for `exp` and
+`exp2` and 3.5 to 4.5 times for `powf`.
+
+**rheon-core calls the platform's library, and the copy only where one of
+four cases needs it** (the user, 2026-11-29: a precise match between
+platforms is usually not worth a slowdown, unless other factors are
+involved or the difference is very large). A last-bit difference is
+harmless where the output is a continuous function of it. It matters
+where:
+
+| case | an example |
+|---|---|
+| a comparison at the rounding decides a discrete outcome | a convergence stop at an optimum, a choice between fits that tie, a split test |
+| the difference accumulates with the rows | a phase that runs on with the stream |
+| bytes are compared | rows held and compared by their bits |
+| the function has no platform counterpart | a special function, such as `erf` or the gamma function |
+
+`garch` is the first case (the user, 2026-11-22). Its start's optimizer,
+on a short start whose likelihood is flat along a ridge, stops where its
+last comparisons at the rounding left it. So another platform's last bits
+gave another fit, up to 28% away, and its steps after the start carry a
+difference through a nearly singular information matrix. It calls the
+copy's `ln`, `exp` and `ln_1p`, its goldens and state fixtures are held to
+the bit on every platform, and `no_platform_math_library_is_called` finds
+a platform call in its code. Bit identity across platforms is not a case
+by itself. A module that calls the copy names its case in its module docs;
+without one, it calls the platform's function, unless a timing shows the
+copy costs nothing there. Some modules added since 2.0.0 call the copy
+and name no case yet, so `git grep -l 'libm::' crates/rheon-core/src`
+lists more modules than the cases account for.
+
 So a test is one of three kinds:
 
 | kind | what it compares | how it is held |

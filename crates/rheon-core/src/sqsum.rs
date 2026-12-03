@@ -174,9 +174,7 @@ pub(crate) fn is_zero(s: &i32) -> bool {
 /// A sum of squared weights that may be absent (a state written before Kish
 /// sums were kept), with its power of two: `Σw² = q · 4^s`. Written as the
 /// plain `q` while `s` is 0 -- the bytes it had before the power was kept,
-/// in both the named and the positional encoding -- and as `[q, s]`
-/// otherwise, which a load reads either way. One field, so no encoding
-/// slides the fields after it.
+/// -- and as `[q, s]` otherwise, which a load reads either way.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct KishSum {
     pub(crate) q: Option<f64>,

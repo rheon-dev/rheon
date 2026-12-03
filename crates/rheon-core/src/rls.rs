@@ -136,9 +136,8 @@ pub struct RlsCfg {
     pub coef_prior: Option<Vec<Vec<f64>>>,
     pub min_weight: f64,
     /// Linear equality constraints `R β = r` on the slope coefficients
-    /// (never the intercept). Last, and the sole skipping field on `RlsCfg`,
-    /// so compact and named msgpack both round-trip cleanly and pre-existing
-    /// states keep bit-identical bytes.
+    /// (never the intercept). Skipped when absent, so pre-existing states
+    /// keep bit-identical bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constraints: Option<LinearConstraints>,
 }
@@ -221,8 +220,7 @@ pub struct Rls {
     /// `s2`'s power of two, `s₂ = s2 · 4^s2_scale` ([`crate::sqsum`]): 0,
     /// and not written, while the weights square to doubles; at weights of
     /// `1e-200` the squares were 0 and the Kish ratio absent for good
-    /// (review 2026-11-23, REG-12). Schema 72; last, for the compact
-    /// encoding.
+    /// (review 2026-11-23, REG-12). Schema 72.
     #[serde(default, skip_serializing_if = "crate::sqsum::is_zero")]
     s2_scale: i32,
 }

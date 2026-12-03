@@ -362,13 +362,13 @@ pub struct BocpdCfg {
     /// `hazard` is `τ`, the expected clock time between changepoints: the
     /// step of `d` clock units into a row carries the chance `1 −
     /// exp(−d/τ)` of a break, applied before the row is read (the module
-    /// docs). Last, and left out where it is false, so a state with a
+    /// docs). Left out where it is false, so a state with a
     /// per-row hazard writes the bytes it always did; a state from before
     /// it reads as a per-row hazard, which it was.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hazard_on_clock: bool,
     /// The warm-up over a span of the clock (task 538; `bocpd/span.rs`).
-    /// Last, and written only when set.
+    /// Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warm_clock: Option<f64>,
     /// Optional extensions (`nb_hazard`, `obs_var`, `max_state_bytes`).
@@ -1366,10 +1366,7 @@ pub struct Bocpd {
     /// The mean weight of the rows learned from, and their count: a row
     /// teaches at its weight over this mean, so a weight's scale moves
     /// nothing (task 147). Nothing here decays, so neither
-    /// does this. Ahead of `solve_failures`, which skips when it is zero: a
-    /// state file is a map read by name, where the order does not matter,
-    /// but the compact, positional encoding some round-trip tests use needs
-    /// a skipping field last.
+    /// does this. A state is read by name, so where it sits does not matter.
     #[serde(default)]
     w_mean: f64,
     #[serde(default)]

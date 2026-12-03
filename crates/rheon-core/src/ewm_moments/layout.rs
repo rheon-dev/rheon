@@ -205,7 +205,7 @@ pub(crate) struct Summary {
     pub m_lo: Vec<f64>,
     pub c: Vec<f64>,
     pub r: Vec<f64>,
-    /// Last, and written only where it is not 0, so a state whose moments
+    /// Written only where it is not 0, so a state whose moments
     /// fit a double is written as it was before the scale.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub e: i32,

@@ -35,8 +35,7 @@ pub struct Runs {
     #[serde(default)]
     start: Vec<u64>,
     /// No run is kept ([`Self::off`]). `false` in a state written before
-    /// it, which so keeps tracking: the side that is always right. Last,
-    /// and not skipped, so both encodings read a state without it.
+    /// it, which so keeps tracking: the side that is always right.
     #[serde(default)]
     off: bool,
 }

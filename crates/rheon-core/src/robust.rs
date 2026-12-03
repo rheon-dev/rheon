@@ -458,8 +458,8 @@ pub struct RobustCfg {
     ///
     /// Custom `Serialize` skips this field (and `refit_clock`/`max_state_bytes`
     /// when `None`) whenever `norm` is `Huber`, keeping existing bytes
-    /// identical; when non-default, all trailing fields are written explicitly
-    /// so positional compact msgpack never shifts.
+    /// identical; when non-default, all trailing fields are written
+    /// explicitly, the layout every state saved since holds.
     #[serde(default)]
     pub norm: HuberNorm,
 }
@@ -935,8 +935,7 @@ pub struct Robust {
     ybar_lo: Vec<f64>,
     /// Each target's band system, kept from its last solve or nudge for the
     /// nudges that follow ([`BandSystems`]): state since schema 33 (task
-    /// 170), empty in a state written before it. Before the two fields that
-    /// are skipped, which must stay last.
+    /// 170), empty in a state written before it.
     #[serde(default)]
     systems: BandSystems,
     /// Per target, the threshold its own weight is checked against, as a
@@ -988,9 +987,7 @@ pub struct Robust {
     /// held it at 20 (review 2026-11-23, REG-18; the user's decision,
     /// "Scales from every row"). Empty otherwise. Schema 72: a state of 71
     /// or earlier holds none, and starts one at its first row after the
-    /// load (rule 5's twenty-ninth exception). Written always, before the
-    /// fields that are written only when they hold something, so the
-    /// compact encoding does not slide it.
+    /// load (rule 5's twenty-ninth exception). Written always.
     #[serde(default)]
     spread: Vec<crate::EwDiag>,
     /// Each target's scales from `spread` as they stood at its last row

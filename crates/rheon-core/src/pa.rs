@@ -276,8 +276,7 @@ pub struct Pa {
     /// `eps` is in (the module docs; docs/PLAN.md task 202).
     spread: TargetSpread,
     /// Decay-weighted Polyak–Ruppert average of the live iterates when
-    /// [`PaCfg::average`] is true; `None` otherwise. Last, so compact msgpack
-    /// skips nothing before it.
+    /// [`PaCfg::average`] is true; `None` otherwise, and then not written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     avg: Option<crate::sgd::variants::AvgState>,
     /// The row the model sees, `[1, z]`: the features as they stand, or

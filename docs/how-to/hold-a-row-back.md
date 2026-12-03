@@ -31,13 +31,15 @@ as `1e300` never reaches a model. A sentinel inside that range, such as
 bank ([Check a stream's data quality](check-data-quality.md) finds one). A clock value cannot be null, and is refused by row
 instead ([What the bank refuses](../MODELS.md#what-the-bank-refuses)). A
 null target is one of three ways to keep a model from learning a row,
-beside a weight of 0 and `predict`:
+beside a weight of 0 and `predict`, and a skipped row is the fourth case
+of the table:
 
 | | the row is predicted | the clock advances | the fit moves | `weight_sum` | use it to |
 |---|---|---|---|---|---|
 | **a null target** | yes | yes | not that target's, except under `target_gaps="pairwise"` | counts the row. In a regression model the target's own weight only decays, so a long stretch of nulls can take that target below its `min_weight` | leave a target out |
 | **weight `0`** | yes | no | no | frozen | predict rows inside the stream without learning them |
 | **`predict`** | yes | no | no | frozen | serve ([Serve from a saved state](serve-from-a-saved-state.md)) |
+| **a skipped row** (a null feature or weight) | no | not at the row: the next row learned steps from the last row learned, so its step spans the skipped row | no | frozen | let a row with an unusable value pass |
 
 Choose the way by what the row should still do: move the clock and count in
 `weight_sum`, or neither. A row of weight 0 is predicted as `predict`

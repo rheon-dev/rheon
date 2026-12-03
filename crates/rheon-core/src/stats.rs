@@ -200,7 +200,7 @@ pub struct EwQuantile {
     below: Vec<f64>,
     /// A bounded sketch's band: the octaves kept either side of its levels'
     /// buckets (`None`: no bound, every sketch saved without the field).
-    /// Last, so the array encoding of a sketch without it is unchanged.
+    /// Skipped when absent, so a sketch without it keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     band: Option<u32>,
     /// An anchored sketch's anchor ([`EwQuantile`]'s "The anchor"): `None`
@@ -208,9 +208,7 @@ pub struct EwQuantile {
     /// `Some(a)` buckets `v / a`, `a = 1` the grid fixed at 1; `Some(0.0)`,
     /// only in a sketch saved before schema 65, buckets in units of the
     /// first value it takes, which has not come. Only a bounded sketch is
-    /// anchored, so the field is present only where `band` is, and the
-    /// array encoding never reads it in `band`'s place: the two skip
-    /// together, the anchor last.
+    /// anchored, so the field is present only where `band` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     anchor: Option<f64>,
     /// Whether a [`Self::reset`] leaves the sketch awaiting its first value
@@ -218,8 +216,7 @@ pub struct EwQuantile {
     /// "Where the anchor is set"): `true` only in an anchored sketch
     /// restored from a state of schema 64 or earlier, whose build anchored
     /// that way. Present only where it is `true`, so only where `anchor`
-    /// is, and last: the array encoding skips the three together from the
-    /// end.
+    /// is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     anchor_by_first_value: bool,
 }

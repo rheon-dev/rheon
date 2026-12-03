@@ -42,8 +42,8 @@ pub struct EwDiag {
 /// The wire layout, checked on the way in. `deny_unknown_fields` is load-
 /// bearing: an `EwCov` carries these names among its own, and without it a
 /// map-encoded `EwCov` would deserialize as an `EwDiag` with `k²`
-/// "variances", silently. The shape check covers the array encoding the
-/// same way.
+/// "variances", silently. The shape check would cover an array encoding
+/// the same way, though a state is read by name.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EwDiagWire {

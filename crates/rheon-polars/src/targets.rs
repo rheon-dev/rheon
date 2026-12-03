@@ -189,9 +189,10 @@ enum Written {
 /// A string or a table, each read by its own rules, so a table with a
 /// misspelt key says which key -- where an untagged enum says only that
 /// nothing matched. A table is a map, never a positional array: its absent
-/// fields are skipped, so an array would be ambiguous (the compact-encoding
-/// rule, `rheon-core`'s `tests/state_encoding.rs`), and a spec is written
-/// named.
+/// fields are skipped, so an array would be ambiguous (a skipped field
+/// slides the ones after it, the reason `rheon-core`'s
+/// `tests/state_encoding.rs` gives for reading a state by name), and a spec
+/// is written named.
 impl<'de> Deserialize<'de> for Written {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         struct V;
