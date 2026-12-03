@@ -269,7 +269,7 @@ budget = 3756553
 
 [instructions.holt]
 what = "holt, level and trend of one column, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 644234
+budget = 670026
 
 [instructions.marginal]
 what = "marginal, 20 features against one target, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -287,7 +287,7 @@ budget = 36955252
 
 [instructions.deco]
 what = "deco, 20 features, ew dynamics: AnyModel::step_into, into one kept Step"
-budget = 3265278
+budget = 3331278
 
 [instructions.hmm]
 what = "hmm, 4 features, 2 states, full covariance, precision prior 1: AnyModel::step_into, into one kept Step"
@@ -339,7 +339,7 @@ budget = 18257837
 
 [instructions.ddsketch]
 what = "ddsketch, one column at the default relative_accuracy, three levels: AnyModel::step_into, a walk of its live buckets a row for the levels and tail means; its budget is CI's first count"
-budget = 16202382
+budget = 16966959
 [instructions.ar]
 what = "ar, an AR(5) with no features: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 6 x 6 Gram and its Cholesky a row; its budget is CI's first count"
 budget = 12263026
@@ -359,7 +359,7 @@ budget = 455138426
 what = "hoeffding_tree_classifier, three classes over 8 features at grace_period=200 (NBA leaf prediction): AnyModel::step_into, tree traversal, Gaussian NB scoring and per-(feature, class) observer updates; its budget is CI's first count"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 8619372
+budget = 7483399
 [instructions.hoeffding_tree_regressor]
 what = "hoeffding_tree_regressor, one target over 8 features at grace_period=200 and max_slots=32: AnyModel::step_into, tree traversal, leaf mean prediction and bounded quantization observer updates; its budget is CI's first count"
 budget = 2061934
@@ -3728,6 +3728,30 @@ date = 2026-12-03
 reason = "review 584 WIN-8 (B4, B4c): a windowed operator keeps its own anchor; arm64 +0.8% at the head, CI's Linux count +4.6%; CI's Linux count 1,122,342 -> 1,174,464 against 3d174eac1 (+4.6%)"
 changelog = "The review's other fixes cost 2% to 8% a row"
 
+[[raised]]
+key = "instructions.holt"
+from = 644234
+to = 670026
+date = 2026-12-03
+reason = "the raise before this one for review 584 CC5 was an estimate, CI's count at 14b9f6c7c (700,026) times arm64's ratio for the skip of the level's decay where the target was seen on the row before (668,048 -> 614,805); CI's Linux count with the skip, at b47827f98, is 670,026: +14.1% against 3d174eac1's 587,026, the same reason"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.deco"
+from = 3265278
+to = 3331278
+date = 2026-12-03
+reason = "review 584 CC5 (f71add18b, merged at 25ae53c52): the step reads its own withheld reason and each target's weight before the row, a read the bank made on every row before and the model case, which counts the step alone, now counts; B2's deco fixes flat; CI's Linux count at b47827f98, 3,331,278 (+2.02% over its budget, the tolerance 2%)"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[raised]]
+key = "instructions.ddsketch"
+from = 16202382
+to = 16966959
+date = 2026-12-03
+reason = "review 584 X3-7 (ddsketch collapses at its cap), what remains after cc742a96b's fix for a sketch with no floor (arm64 19.18 -> 15.63 million, 15.13 before X3-7, +3.3%): cc742a96b set the budget to CI's count at 14b9f6c7c times arm64's ratio for the fix, 16,202,382, an estimate; CI's Linux count at b47827f98 is 16,966,959, +2.6% over the budget before that estimate (16,534,463)"
+changelog = "15.1 million before the collapse"
+
 [[signoff]]
 key = "instructions.bocpd"
 version = "2.1.0"
@@ -3743,7 +3767,7 @@ changelog = "`bocpd`'s default warm-up holds more rows, and the prior it sets ke
 [[signoff]]
 key = "instructions.holt"
 version = "2.1.0"
-reason = "+20.4% since 2.0.0 (535,026 -> 644,234, CI's 700,026 at 14b9f6c7c times arm64's ratio for this change's skip of the level's decay, an estimate until CI counts it), each step a feature or a fix: 2.0.0 -> 3d174eac1 +9.7% (the forecasts at horizons, +11% of its small step with none asked for, less the 4% their own pass took back); review 584 CC5 (25ae53c52), the step's report of its reason and its target's weight, the level's weight decayed over the clock since the target was last seen, which the bank read every row before and the case, which counts the step alone, now counts: +25% on arm64, of which the power of two a row is skipped where the target was seen on the row before (this change, bit for bit): arm64 533,893 -> 668,048 at the head, 614,805 with the skip"
+reason = "+25.2% since 2.0.0 (535,026 -> 670,026, CI's count at b47827f98, with this change's skip of the level's decay; 644,234 was its estimate by arm64's ratio), each step a feature or a fix: 2.0.0 -> 3d174eac1 +9.7% (the forecasts at horizons, +11% of its small step with none asked for, less the 4% their own pass took back); review 584 CC5 (25ae53c52), the step's report of its reason and its target's weight, the level's weight decayed over the clock since the target was last seen, which the bank read every row before and the case, which counts the step alone, now counts: +25% on arm64, of which the power of two a row is skipped where the target was seen on the row before (this change, bit for bit): arm64 533,893 -> 668,048 at the head, 614,805 with the skip"
 changelog = "A model's step reports why it withheld and each target's weight"
 
 [[signoff]]
@@ -3755,7 +3779,7 @@ changelog = "A model's step reports why it withheld and each target's weight"
 [[signoff]]
 key = "instructions.deco"
 version = "2.1.0"
-reason = "+10.8% since 2.0.0 (3,006,026 -> 3,329,278), each step a fix: 2.0.0 -> 3d174eac1 +8.7% (PLAN 551's ratio level, +5.9%, the user's twenty-sixth exception; review 578h's REG-7 and COV-4 guards, +2.3%); review 584 +1.9% (CC5's report of the step's reason and weights; B2's deco fixes flat), within its budget"
+reason = "+10.8% since 2.0.0 (3,006,026 -> 3,331,278, CI's count at b47827f98), each step a fix: 2.0.0 -> 3d174eac1 +8.7% (PLAN 551's ratio level, +5.9%, the user's twenty-sixth exception; review 578h's REG-7 and COV-4 guards, +2.3%); review 584 +2.0% (CC5's report of the step's reason and weights; B2's deco fixes flat)"
 changelog = "`deco`'s ratio level costs 3-4% a row unblocked"
 
 [[signoff]]

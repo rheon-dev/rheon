@@ -4368,11 +4368,11 @@ functions or window operators, outside the `Moves:` grammar.
   (review 584, CC5): the weights the bank read before each row are now
   read by the step, so the model cases, which count the step alone, count
   that read too. In CI's Linux counts against 3d174eac1: `holt` +19%
-  before its entry above (about +10% after it, by arm64's ratio),
-  `spectral` +8% (each row's slots read for the null a reason names),
-  `seqtest` +6%, `ewridge` +3% to +7%, `ew_cov`,
-  `ftrl`, `marginal`, `kalman`'s linear filter, `kmeans`, `audit` and the
-  Hoeffding regressor +1% to +7%; the bank's cases, whose rows read the
+  before its entry above (+14% after it), `spectral` +8% (each row's
+  slots read for the null a reason names), `seqtest` +6%, `ewridge` +3% to
+  +7%, `ew_cov`, `ftrl`, `marginal`, `deco`, `kalman`'s linear filter,
+  `kmeans`, `audit` and the Hoeffding regressor +1% to +7%; the bank's
+  cases, whose rows read the
   weights before as well, +2% to +3% with the reason column (a
   `Categorical`, above).
 
