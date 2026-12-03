@@ -880,9 +880,9 @@ row's weight, decayed as the rows are, what a fresh model fed the
 window's rows reads. Each windowed `ew_cov` and `ew_class` keeps, beside
 its snapshots, a record of the first learned row after each
 (`FirstRows`: the snapshot's row count, the row's weight and the decay
-product at it, 32 bytes a class a snapshot). A state saved without the
-record (every kept set) reads the unit row as before and so goes on to
-the bit; the current fixtures regenerated.
+product at it, 32 bytes a class a snapshot). The current fixtures
+regenerated. A state saved without the record (every kept set) is the
+forty-third exception's, not this one's.
 
 A thirty-third, the user's (2026-11-24: "No concern for continuing
 differently here"; PLAN 578h, review 2026-11-23 COV-5): `rcov`'s kernel
@@ -980,8 +980,25 @@ reservations of the refits that ran before the save are returned) and `bank_regr
 reservation is held and the field is not written) regenerated (on macOS). No layout moved; the field's meaning
 did, from schema 72 (rheon-core's SCHEMA_VERSION note).
 
+A thirty-eighth, the user's (2026-12-01, granting it; PLAN 584, review
+M7-6): `lasso`'s floor reads the fit's Kish size, `(Σw)²/Σw²`, where it
+read the count of rows ever learned, so the selection scores a target, and
+its first solve falls, once the Gram's Kish size reaches a row per
+coefficient; under a decay that is a row or two later than the count. No
+layout changed. A kept state is past its first solve, so it loads as it
+was and continues to the bit of its frozen continuation, and saves bytes
+that load back the same. The current fixture's state, run from the same
+rows by this build, scored and solved those first rows otherwise, so a
+kept state no longer re-saves to the current fixture's bytes, and no
+loader can make it: the rows that would decide the first solve anew are
+not in it. The kept `lasso_floor` and `lasso_first_period` of `v64/` to
+`v71/` (`rheon-core`; 2.0.0 wrote schema 67) are held to that by
+`KISH_FLOOR` (`crates/rheon-core/tests/state_fixtures.rs`). The current
+fixtures of both regenerated (on macOS). There is no schema bump: 72 is
+unreleased.
+
 A thirty-ninth, the user's (2026-12-01, granting it on the thirty-sixth's
-grounds; PLAN 584, review M8; the thirty-eighth is `lasso`'s): the kept schema-71 fixtures `v71/glm_refit`
+grounds; PLAN 584, review M8): the kept schema-71 fixtures `v71/glm_refit`
 and `v71/expectile`, `v71/expectile_clock_window`, `v71/expectile_refit`,
 `v71/expectile_refit_done` and `v71/expectile_window` (`rheon-core`) are
 deleted, and `KEPT_COUNTS` holds `v71/` at 96. `glm`'s penalty now reads
@@ -1009,3 +1026,69 @@ keeps the range it was built at) are held by `OLD_FORM_KEPT` (`crates/rheon-pola
 written by this build sets the flags and reads the new forms from its first row. The current fixtures of all three
 regenerated (on macOS). No layout moved for an old state, and there is no schema bump: 72 is
 unreleased.
+
+A forty-first, the user's (2026-12-02, granting it; PLAN 584, review P7-4):
+a `lasso` state keeps, from schema 72, its count of coordinate descents,
+`solve_attempts`, the trials `solve_failures` is drawn from, so a failure
+rate can be read off the state. A state of schema 71 or earlier holds no
+such count, and the descents before its save are not in it, so no loader
+can know it: it loads with the count at 0 and counts from the load. Its
+continuation is to the bit of its frozen continuation, and it converts to
+the current fixture's state but for that count, which the current state
+holds from its first row. The kept `lasso`, `lasso_first_period`,
+`lasso_floor`, `lasso_positive` and `lasso_window` of `v61/` to `v71/`
+(those that exist in each set; `rheon-core`) are held to that by
+`ATTEMPTS_FROM_LOAD` and `without_attempts`
+(`crates/rheon-core/tests/state_fixtures.rs`). The current fixtures freeze
+the count. There is no schema bump: 72 is unreleased.
+
+A forty-second, the user's (2026-12-02, granting it; PLAN 584, review
+P4a-11 as revised by X1-3), a widening of the twenty-fifth: under
+`label_clock`, a late label's row is dated by its arrival. A row older than
+the newest row learned weighs `λ^age` relative to that newest row, and a
+scored row's step is its distance from the newest row learned, where the
+row's own label time was read; equal delays still give `embargo`'s numbers.
+A kept bank state of the two label kinds was written under the old dating,
+and the rows before its save are not in it, so it continues by the new rule
+from what it holds: held, as the twenty-fifth's are, to saving bytes that
+load back the same and to its frozen frames within a bound, not to the bit
+(`crates/rheon-polars/tests/state_fixtures.rs`, `ZERO_WEIGHT_CLOCK` and
+`LATE_LABEL_DATED`). The bounds, measured on macOS arm64 on 2026-12-01 and
+rounded up: `bank_label_clock` 0.21 (1.21e-1 for `v67/` and `v68/`, 2.08e-1
+for `v69/` to `v71/`), `bank_conformal_auto` 0.19 (1.88e-1 for `v67/` to
+`v71/`, and 5 other cells of `waiting`). The schema-71 sets, which converted
+to the current bytes under the twenty-fifth, are held by the bound too. The
+current fixtures of both regenerated.
+
+A forty-third, the user's (2026-12-02: its own number, not part of the
+thirty-second; PLAN 584, the coordinator's ruling on review M11-1): a
+windowed `ew_cov` or `ew_class` now reads its precision prior as its first
+learned row in the window at that row's weight, decayed as the rows are,
+from a record kept beside each snapshot (`FirstRows`; the thirty-second's
+last paragraph). A state of schema 71 or earlier holds no such record, and
+the rows before its save are not in it, so no loader can build one: it
+reads the one unit row at the window's start it was saved under, until its
+window's edge is a snapshot taken after the load. It loads, saves bytes
+that load back the same, and converts to the current fixture's bytes but
+for the record (`without_firsts`). The kept `ew_cov_window` of `v61/` to
+`v71/` goes on to its frozen continuation to the bit (`NO_FIRSTS_RECORD`);
+the kept `ew_class_window` of the same sets goes on as the current fixture
+does with its record taken out, every output to the bit (`WINDOW_RIDGE`;
+`crates/rheon-core/tests/state_fixtures.rs`). Its continuation is so not
+what this build reaches from the same rows with a record, which reads the
+first row's weight in place of the unit row's.
+
+A forty-fourth, the user's (2026-12-02, granting it; PLAN 584, CC1: reviews
+M16-5 and M22-3; hard rule 8): under a window of clock units, a model's
+read, its reported weight and every floor it is held to are those of the
+window at the row's own stamp, the rows that have left by then out.
+`hawkes` and `expectile` reported and gated on the window before the rows
+that left at the row; `realized` and `power_variation` read the window as
+the row before left it. No layout changed, so a kept state converts to the
+current fixture's bytes exactly; its frozen continuation, read the old way,
+is not what it is held to: it goes on as the current fixture does, every
+output to the bit (`WINDOW_AT_STAMP`,
+`crates/rheon-core/tests/state_fixtures.rs`). Of the four cases only
+`v71/hawkes_clock_window` is kept: `v71/expectile_clock_window` went under
+the thirty-ninth, and the other two cases are new since schema 71. There
+is no schema bump: 72 is unreleased.

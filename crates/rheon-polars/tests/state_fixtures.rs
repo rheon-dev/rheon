@@ -4928,8 +4928,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             let what = format!("v{schema}/{}", f.name);
             assert_eq!(f.schema, schema, "{what}: a fixture of schema {}", f.schema);
             let kind = kind_of(f);
-            // Review 584, P4a-11 (proposed as a widening of rule 5's
-            // twenty-fifth exception, for the user): a late label's row is
+            // Review 584, P4a-11 (rule 5's forty-second exception, the
+            // user's, 2026-12-02, a widening of the twenty-fifth): a late label's row is
             // dated by its arrival, so the two label kinds' kept states of
             // schema 71 continue by the new rule too, held to the bound.
             let late_label = schema == 71 && LATE_LABEL_DATED.contains(&f.name);
@@ -5088,7 +5088,7 @@ const ZERO_WEIGHT_CLOCK: &[(&str, f64, usize)] = &[
     ("bank_gated", 0.17, 2),
     // 4.11e-2 for `v67/` and `v68/` (was 2.86e-3), 1.64e-1 for `v69/` and
     // `v70/`. Review 584, P4a-11, a late label's row dated by its arrival
-    // (proposed widening, for the user; macOS arm64, 2026-12-01): 1.21e-1
+    // (rule 5's forty-second exception; macOS arm64, 2026-12-01): 1.21e-1
     // for `v67/` and `v68/`, 2.08e-1 for `v69/` to `v71/`.
     ("bank_label_clock", 0.21, 0),
     // 1.79e-2 for `v67/` and `v68/` (was 2.86e-3), 1.17e-1 for `v69/` and
@@ -5099,7 +5099,8 @@ const ZERO_WEIGHT_CLOCK: &[(&str, f64, usize)] = &[
 
 /// The label kinds whose kept states of schema 71 continue by the arrival
 /// dating of review 584, P4a-11, and are held to [`ZERO_WEIGHT_CLOCK`]'s
-/// bound rather than converted to the current bytes.
+/// bound rather than converted to the current bytes (rule 5's forty-second
+/// exception, the user's, 2026-12-02).
 const LATE_LABEL_DATED: &[&str] = &["bank_label_clock", "bank_conformal_auto"];
 
 /// [`ZERO_WEIGHT_CLOCK`]'s hold on the kept fixture `f` of `kind`.

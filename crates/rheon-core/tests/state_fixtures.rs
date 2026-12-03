@@ -634,8 +634,8 @@ const BEFORE_THE_BOUND: &[&str] = &[
 /// frozen continuation, and saves bytes that load back the same. The
 /// current fixture's state, run from the same rows by this build, scored
 /// and solved those first rows otherwise, so a kept state is not held to
-/// its bytes. The sets `v64/` to `v71/`. Proposed as an exception to rule
-/// 5, for the user's word.
+/// its bytes. The sets `v64/` to `v71/`. Rule 5's thirty-eighth
+/// exception, the user's, 2026-12-01.
 const KISH_FLOOR: &[&str] = &["lasso_floor", "lasso_first_period"];
 
 /// The `corrchange` cases whose statistics were replaced with no layout
@@ -677,7 +677,8 @@ const NEW_STATISTICS: &[&str] = &["corrchange_monitor", "corrchange_sequential"]
 /// and a kept state holds no record of: it reads the unit row as it was
 /// saved under, so it converts to the current fixture's bytes but for the
 /// record ([`without_firsts`]), and goes on to the bit as the current
-/// fixture does with its record taken out.
+/// fixture does with its record taken out (rule 5's forty-third exception,
+/// the user's, 2026-12-02).
 const WINDOW_RIDGE: &[&str] = &["ew_class_window"];
 
 /// The cases under a window of clock units whose read is now of the window
@@ -689,8 +690,8 @@ const WINDOW_RIDGE: &[&str] = &["ew_class_window"];
 /// converts to the current fixture's bytes exactly; its frozen
 /// continuation, read the old way, is not what it is held to: it goes on as
 /// the current fixture does, every output to the bit. A continuation that
-/// moves by design on a kept state: rule 5's exception for it is the
-/// user's to grant (PENDING, raised with the CC1 fix).
+/// moves by design on a kept state: rule 5's forty-fourth exception, the
+/// user's, 2026-12-02.
 const WINDOW_AT_STAMP: &[&str] = &[
     "hawkes_clock_window",
     "expectile_clock_window",
@@ -702,7 +703,9 @@ const WINDOW_AT_STAMP: &[&str] = &[
 /// (schemas 61 to 71) hold no record of a window's first learned rows
 /// ([`WINDOW_RIDGE`]): `ew_cov_window`. Such a state reads the unit row it
 /// was saved under, so it goes on to its frozen continuation to the bit,
-/// and converts to the current fixture's bytes but for the record.
+/// and converts to the current fixture's bytes but for the record. Rule
+/// 5's forty-third exception, the user's, 2026-12-02, which covers
+/// [`WINDOW_RIDGE`]'s kept states' missing record too.
 const NO_FIRSTS_RECORD: &[&str] = &["ew_cov_window"];
 
 /// `v` with every window's record of its first learned rows taken out
@@ -732,8 +735,8 @@ fn without_firsts(v: &rmpv::Value) -> rmpv::Value {
 /// holds from its first row.
 const MATCHED_FROM_LOAD: &[&str] = &["marginal_window_lags"];
 
-/// The `lasso` cases of schema 71 or earlier (review 584, P7-4; proposed as
-/// rule 5's exception for the user, not yet granted): a state keeps its
+/// The `lasso` cases of schema 71 or earlier (review 584, P7-4; rule 5's
+/// forty-first exception, the user's, 2026-12-02): a state keeps its
 /// count of coordinate descents, `solve_attempts`, from schema 72, the trials
 /// `solve_failures` is drawn from, which a kept state holds none of. It loads
 /// with the count at 0 and counts from the load, so it goes on to its frozen
@@ -789,8 +792,8 @@ fn without_matched(v: &rmpv::Value) -> rmpv::Value {
 /// that load back to the same, to its frozen continuation's `weight_sum` to
 /// the bit, and to a null wherever that continuation has one, since the
 /// start is still waiting. No release wrote such a state: `garch` is new
-/// since 2.0.0, whose schema was 67. Proposed as rule 5's twenty-eighth
-/// exception (`docs/records/STATE-CONTINUATION.md`), for the user's word.
+/// since 2.0.0, whose schema was 67. Rule 5's twenty-eighth exception, the
+/// user's, 2026-11-23 (`docs/records/STATE-CONTINUATION.md`).
 const KEPT_START: &[&str] = &[
     "garch_egarch",
     "garch_figarch",
@@ -1051,10 +1054,9 @@ fn the_fixtures_cover_the_schemas_this_build_loads() {
 /// holds 96: rule 5's thirty-sixth exception (the user's, 2026-11-24)
 /// removed `glm_cap` and `glm_refit_done` from it, states no release wrote
 /// whose generating streams the log link's target guard now fires on; the
-/// thirty-eighth (proposed by PLAN 584, M8, awaiting the user's word)
-/// removes `glm_refit` and the five `expectile` states, models no release
-/// has (2.0.0's schema was 67), whose penalty, score and one-pass layout
-/// moved.
+/// thirty-ninth (the user's, 2026-12-01; PLAN 584, M8) removes `glm_refit`
+/// and the five `expectile` states, models no release has (2.0.0's schema
+/// was 67), whose penalty, score and one-pass layout moved.
 const KEPT_COUNTS: &[(u32, usize)] = &[
     (61, 41),
     (62, 42),
