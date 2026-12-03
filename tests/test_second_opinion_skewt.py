@@ -101,6 +101,33 @@ def _log_density(y: np.ndarray, loc: float, scale: float, eta: float, lam: float
     )
 
 
+#: The forward-difference gradient L-BFGS-B reads (a step of about 1e-8)
+#: carries errors of about 1e-8 times the objective, here of order 1; its
+#: projected gradient at the optimum is held at a hundred times that.
+GRAD_TOL = 1e-6
+
+
+def _at_optimum(
+    r: optimize.OptimizeResult, bounds: list[tuple[float | None, float | None]]
+) -> bool:
+    """L-BFGS-B's own flag, or a stop at the optimum it does not flag: its
+    line search ends `ABNORMAL` when no step along its direction lowers the
+    objective, which at the optimum is the last bits of a sum of several
+    thousand `logpdf`s, and those bits follow numpy's and scipy's kernels
+    for the CPU (the same starts converge on macOS arm64 and stop so on
+    Linux x86-64 and Windows). Such a stop counts only where the gradient,
+    projected onto the bounds, is at its finite difference's precision."""
+    if r.success:
+        return True
+    g = np.array(r.jac, dtype=float)
+    for i, (lo, hi) in enumerate(bounds):
+        if (lo is not None and r.x[i] <= lo and g[i] > 0.0) or (
+            hi is not None and r.x[i] >= hi and g[i] < 0.0
+        ):
+            g[i] = 0.0
+    return r.status == 2 and float(np.max(np.abs(g))) <= GRAD_TOL
+
+
 def _maximum(
     y: np.ndarray, om: np.ndarray, floc: float | None
 ) -> tuple[tuple[float, float, float, float], float]:
@@ -132,7 +159,7 @@ def _maximum(
         )
         if best is None or r.fun < best.fun:
             best = r
-    assert best is not None and best.success, best
+    assert best is not None and _at_optimum(best, bounds), best
     p = best.x
     loc = float(p[0]) if floc is None else floc
     return (loc, float(np.exp(p[-3])), float(p[-2]), float(p[-1])), -best.fun * om.sum()
