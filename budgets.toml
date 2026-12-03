@@ -2919,7 +2919,7 @@ changelog = "Window operators: a chunk's formulas that are bare operators no lon
 [[signoff]]
 key = "instructions.hmm"
 version = "2.1.0"
-reason = "+18.2% since 2.0.0 (6,764,026 -> 7,993,102), the price of the stabilized prior (rule 5's twenty-second exception, the user's decision of 2026-11-20): under full and diag each state forgets its covariance toward a stabilized prior, which recovers a returning regime the decaying ridge lost and ends three NaN faults. arm64: 6,218,816 -> 7,396,883 a block (+18.9%), of which the merge ea67e9d6 (hmm's stabilized forgetting) +14.7% (6,271,819 -> 7,195,883) and a287dd58 (REG-7 and COV-4, the guards for a history the decay all but forgot) +1.4%; 9de0b5c0 (the factor cache keeps its slots) took back 79 a row. No further bit-identical recovery found"
+reason = "+18.2% since 2.0.0 (6,764,026 -> 7,993,102), the price of the stabilized prior (rule 5's twenty-second exception, the user's decision of 2026-11-20): under full and diag each state forgets its covariance toward a stabilized prior, which recovers a returning regime the decaying ridge lost and ends three NaN faults. arm64: 6,218,816 -> 7,396,883 a block (+18.9%), of which the merge ea67e9d6 (hmm's stabilized forgetting) +14.7% (6,271,819 -> 7,195,883) and a287dd58 (REG-7 and COV-4, the guards for a history the decay all but forgot) +1.4%; 9de0b5c0 (the factor cache keeps its slots) took back 79 a row. No further bit-identical recovery found; now +36.2% (-> 9,214,630): review 584 M2 (cd7af8890, 0208f01b8: the prior under full targets the pooled within-state covariance, a factor form moving its prior on the coordinates' spread, each state's scale on a winsorized deviation) +15.3% more, arm64 +13.7% at the B1 merges"
 changelog = "`hmm`'s stabilized prior costs time under"
 
 [[signoff]]
@@ -2937,7 +2937,7 @@ changelog = "The bank pays under 1% a row for each of the target-weight field"
 [[signoff]]
 key = "instructions.bank_seqtest_groups"
 version = "2.1.0"
-reason = "+11.3% since 2.0.0 (9,652,503 -> 10,741,928), the same per-row bank work as bank_seqtest's sign-off over 10 groups: a row of weight 0 counting in no clock (3c410d0d) +3.1%; the merges 49-61 of 9dc4d2ec's line (the smoother checks, vector_ar's arms, ewridge's solve counter) and the target-weight field (73665942) +6.0%; the per-group step-back policy (b975c3ec) +2.3%. arm64 9,454,534 -> 10,385,587 (+9.8%)"
+reason = "+11.3% since 2.0.0 (9,652,503 -> 10,741,928), the same per-row bank work as bank_seqtest's sign-off over 10 groups: a row of weight 0 counting in no clock (3c410d0d) +3.1%; the merges 49-61 of 9dc4d2ec's line (the smoother checks, vector_ar's arms, ewridge's solve counter) and the target-weight field (73665942) +6.0%; the per-group step-back policy (b975c3ec) +2.3%. arm64 9,454,534 -> 10,385,587 (+9.8%); now +14.3% (-> 11,032,352): review 584 +2.7% (CC5's report of the step's reason and weights and the Categorical reason column)"
 changelog = "The per-group step-back policy costs the bank about 2% a row"
 
 [[signoff]]
@@ -3727,3 +3727,39 @@ to = 1174464
 date = 2026-12-03
 reason = "review 584 WIN-8 (B4, B4c): a windowed operator keeps its own anchor; arm64 +0.8% at the head, CI's Linux count +4.6%; CI's Linux count 1,122,342 -> 1,174,464 against 3d174eac1 (+4.6%)"
 changelog = "The review's other fixes cost 2% to 8% a row"
+
+[[signoff]]
+key = "instructions.bocpd"
+version = "2.1.0"
+reason = "+120.6% since 2.0.0 (10,838,815 -> 23,908,477), the price of a fix: review 584 M16-6 (8d9d78d4c) holds the warm-up's rows until the prior's scale has a relative standard error of 1/2 (9 rows of equal weight where 6 were held at four features); on the case's blob stream the wider prior finds fewer breaks and about twice the run lengths stay live (12 to 18 at the block's ends, against 9 to 5 before it), the whole of the move on arm64 (9,047,564 -> 20,405,945 at 8d9d78d4c, its parent +0.3% on 3d174eac1). 2.0.0 -> 3d174eac1 was -6.1% (the 1.6.0-era gains, the overflow guards' +3-5%)"
+changelog = "`bocpd`'s default warm-up holds more rows, and the prior it sets keeps more run lengths live"
+
+[[signoff]]
+key = "instructions.bocpd_full"
+version = "2.1.0"
+reason = "+66.0% since 2.0.0 (16,362,446 -> 27,159,493), the price of a fix: review 584 M16-6 (8d9d78d4c), as bocpd's: the prior's scale set to a relative standard error of 1/2 keeps more run lengths live on the case's stream (5 to 13 at the block's ends, against 5 to 2 before it), each factoring a 4 x 4 scale a row; +62.4% on arm64 at 8d9d78d4c, -0.1% at its parent; 2.0.0 -> 3d174eac1 +1.2%"
+changelog = "`bocpd`'s default warm-up holds more rows, and the prior it sets keeps more run lengths live"
+
+[[signoff]]
+key = "instructions.holt"
+version = "2.1.0"
+reason = "+20.4% since 2.0.0 (535,026 -> 644,234, CI's 700,026 at 14b9f6c7c times arm64's ratio for this change's skip of the level's decay, an estimate until CI counts it), each step a feature or a fix: 2.0.0 -> 3d174eac1 +9.7% (the forecasts at horizons, +11% of its small step with none asked for, less the 4% their own pass took back); review 584 CC5 (25ae53c52), the step's report of its reason and its target's weight, the level's weight decayed over the clock since the target was last seen, which the bank read every row before and the case, which counts the step alone, now counts: +25% on arm64, of which the power of two a row is skipped where the target was seen on the row before (this change, bit for bit): arm64 533,893 -> 668,048 at the head, 614,805 with the skip"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[signoff]]
+key = "instructions.ewridge_k5"
+version = "2.1.0"
+reason = "+12.7% since 2.0.0 (2,119,477 -> 2,388,293): 2.0.0 -> 3d174eac1 +5.5% (review 578h's guards for a history the decay all but forgot, +4.3%, less the NaN slots' and the all-row mean's gains); review 584 CC5 (25ae53c52, part taken back at 4bf437a05), the step's report of its reason and its target's weight: +6.9% on arm64 (2,071,989 -> 2,227,920), CI +6.8% against 3d174eac1; the bank's grouped case moved +2.0% over the same commits (bank_ewridge_k5_groups), its rows having read the weight before"
+changelog = "A model's step reports why it withheld and each target's weight"
+
+[[signoff]]
+key = "instructions.deco"
+version = "2.1.0"
+reason = "+10.8% since 2.0.0 (3,006,026 -> 3,329,278), each step a fix: 2.0.0 -> 3d174eac1 +8.7% (PLAN 551's ratio level, +5.9%, the user's twenty-sixth exception; review 578h's REG-7 and COV-4 guards, +2.3%); review 584 +1.9% (CC5's report of the step's reason and weights; B2's deco fixes flat), within its budget"
+changelog = "`deco`'s ratio level costs 3-4% a row unblocked"
+
+[[signoff]]
+key = "instructions.bank_ewridge_k5_groups"
+version = "2.1.0"
+reason = "+10.5% since 2.0.0 (14,690,746 -> 16,235,463), the bank's per-row work as bank_seqtest's sign-off has it over ten groups (a row of weight 0 counting in no clock, the step check's bound on the clock's caps, the target-weight field, the per-group step-back policy: +8.3% to 3d174eac1), and review 584's +2.0% (CC5's report of the step's reason and the Categorical reason column; the weights the bank read itself before are read by the step)"
+changelog = "The per-group step-back policy costs the bank about 2% a row"
