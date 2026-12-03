@@ -11,7 +11,7 @@ rheon fits models online, one row at a time, with bounded memory over
 unlimited data. It is written in Rust, and its online least squares
 consumes over ten million rows a second on 20 factors from a parquet file
 on an M4 MacBook Pro. There are dozens of models, each checked against
-slower libraries by nearly twenty thousand tests, and by comparison fits
+slower libraries by tens of thousands of tests, and by comparison fits
 over every parameter on more than a dozen public data sets and far more
 generated data.
 
@@ -316,9 +316,9 @@ These hold for every spec, however a bank is run:
 | **unusable values** | in a feature, target or weight, NaN, ±inf and any magnitude above `1e100` count as null, so a sentinel such as `1e300` never reaches a model. A sentinel inside that range, such as `-999`, does, and [`bank.check()`](docs/how-to/check-data-quality.md) flags one that recurs. A null target leaves the row predicted and the clock moving, and a null feature or weight skips the row: no prediction, and nothing learned ([Hold a row back](docs/how-to/hold-a-row-back.md)) |
 | **zero weights** | a row of weight 0 is predicted, but the model learns nothing from it and it moves no clock: the next row decays as if it were not there ([Weight rows](docs/how-to/weight-rows.md)) |
 | **one `weight_sum`** | `weight_sum` means the same in every model, so one `min_weight` means the same for every spec in a bank ([`weight_sum`: the weight behind a prediction](docs/explanation/warm-up-and-readiness.md#weight_sum-the-weight-behind-a-prediction)) |
-| **a clock policy** | a spec with a clock caps each step at `gap_cap`, and applies `session_gap` at a session boundary. A step back the model would learn from is refused, naming the row, unless `restart_after_step_back` makes it a reset ([Handle sessions, gaps and steps back](docs/how-to/handle-sessions-gaps-and-steps-back.md)) |
+| **a clock policy** | a spec with a clock caps each step at `gap_cap`, and applies `session_gap` at a session boundary. A step back the model would learn from is refused, naming the row, unless `restart_after_step_back` makes it a reset, or `on_step_back="skip"` drops the late row with every output null and nothing learned ([Handle sessions, gaps and steps back](docs/how-to/handle-sessions-gaps-and-steps-back.md)) |
 | **named mistakes** | every keyword is checked against its type when the spec is built, and a missing column is reported, with the spec that wanted it and the role it had there, before the bank learns any row |
-| **tested** | 2,653 Rust tests and 7,211 Python cases (counted on 2026-10-24), held to independent libraries such as scikit-learn, statsmodels and river and to adversarial streams, run on Linux and Windows at every push and on macOS every week ([How the library is tested](docs/explanation/how-the-library-is-tested.md)) |
+| **tested** | 5,984 Rust tests and 25,967 Python cases, counted on 2026-12-02 as the `#[test]` lines under `crates/` and by `uv run pytest --collect-only -q`, held to independent libraries such as scikit-learn, statsmodels and river and to adversarial streams, run on Linux and Windows at every push and on macOS every week ([How the library is tested](docs/explanation/how-the-library-is-tested.md)) |
 | **a stable API** | from 1.0, a minor release adds to the API, fixes numbers that were wrong, and may rename a stable part while the old name keeps working. Only a major release removes a stable part or changes a default or a meaning, apart from a few defaults that minor releases changed, each listed with the setting that restores it ([Versions and the Polars pin](docs/VERSIONS.md#this-packages-own-versioning)) |
 
 ### Install
@@ -394,8 +394,8 @@ capability the tasks use, with the step that shows it.** The tasks use
 moving averages whose rows drop out past a window) forward and back,
 `embargo`, two-stage regressions, and many column combinations and specs
 in one pass. They also use change detection, selection made out-of-sample,
-scores that merge, robust fits, exact resume, trees around an online
-model, and intervals when targets arrive late. On tick data, they align
+scores that merge, robust fits, exact resume, and intervals when targets
+arrive late. On tick data, they align
 series that trade at their own times, and fit locally along any clock:
 time, traded volume or trade size.
 
@@ -434,7 +434,7 @@ defines every word the documents use for the library.
 
 ## Models
 
-rheon has forty-six models in five families, and each family
+rheon has forty-seven models in five families, and each family
 answers one kind of question about a stream. A spec's clock, grouping and
 warm-up mean the same whichever model it names ([What every spec
 takes](docs/MODELS.md#what-every-spec-takes)), and [Choose a
@@ -442,9 +442,9 @@ model](docs/how-to/choose-a-model.md) says which to start with:
 
 | family | the question it answers | its models |
 |---|---|---|
-| [Linear models](docs/MODELS.md#linear-models) | what will the target be? | `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `sgd`, `pa`, `ftrl`, `glm`, `expectile`, `holt`, `ar`, `isotonic`, `krls`, `vector_ar`, `hoeffding_tree_regressor` |
-| [Moments and correlation](docs/MODELS.md#moments-and-correlation) | how do these columns vary and move together? | `ew_cov`, `pca`, `ewm_moments`, `marginal`, `dependence`, `deco`, `rcov`, `audit`, `spectral`, `garch`, `dcc`, `realized`, `power_variation`, `tdigest`, `ddsketch` |
-| [Clustering and classification](docs/MODELS.md#clustering-and-classification) | which group does this row belong to? | `kmeans`, `micro`, `ew_class`, `hoeffding_tree_classifier` |
+| [Linear models](docs/MODELS.md#linear-models) | what will the target be? | `ewridge`, `rls`, `lasso`, `kalman`, `huber`, `quantile`, `sgd`, `pa`, `ftrl`, `glm`, `expectile`, `holt`, `ar`, `sarima`, `isotonic`, `krls`, `vector_ar`, `hoeffding_tree_regressor` |
+| [Moments and correlation](docs/MODELS.md#moments-and-correlation) | how do these columns vary and move together? | `ew_cov`, `pca`, `ewm_moments`, `marginal`, `dependence`, `deco`, `rcov`, `audit`, `spectral`, `garch`, `dist_fit`, `dcc`, `realized`, `power_variation`, `tdigest`, `ddsketch` |
+| [Clustering and classification](docs/MODELS.md#clustering-and-classification) | which group does this row belong to? | `kmeans`, `gmm`, `micro`, `ew_class`, `hoeffding_tree_classifier` |
 | [Sequential tests and regimes](docs/MODELS.md#sequential-tests-and-regimes) | has something held, or changed, and which regime is the stream in? | `seqtest`, `corrchange`, `bocpd`, `hmm`, `hawkes` |
 | [Bandits and anomaly detection](docs/MODELS.md#bandits-and-anomaly-detection) | which action should this row take, or is this row anomalous? | `bandit`, `half_space_trees`, `random_cut_forest` |
 
@@ -460,7 +460,11 @@ chunks another engine hands the bank cannot change the numbers.
 **When a spec names a `clock`, sort the rows by it before the bank, because
 rheon neither buffers nor reorders rows that arrive late.** A row
 that steps back on the clock is refused, unless its step back is larger
-than `restart_after_step_back`, which resets the model. When a new input
+than `restart_after_step_back`, which resets the model. With
+`on_step_back="skip"`, a late row is dropped in place of the refusal: its
+output is null, its group learns nothing from it, and
+`ModelBank.summary()` counts it in `clock_backwards`. The row is not put
+back in order, so its target is lost to the model. When a new input
 overlaps the rows a saved state has learned, `ModelBank.skip_learned`
 drops them before the bank ([Resume from a saved
 state](docs/how-to/resume-from-a-saved-state.md)). A target that
@@ -468,13 +472,20 @@ arrives late can be held back with [`embargo`](docs/how-to/learn-targets-known-l
 `clock`, `gap_cap`, `restart_after_step_back` and `session` describe time
 *within* a stream, and none of them waits for a late row.
 
-Three functions of `rp.stream` prepare a stream before the bank.
-`rp.stream.refresh_time` puts series that tick at their own times on one refresh
-grid ([Align series that tick at their own
+Five functions of `rp.stream` prepare a stream before the bank.
+`rp.stream.merge` merges streams that each run in clock order, such as
+quotes and trades read from files of their own, into one stream in clock
+order, every row kept. `rp.stream.refresh_time` puts series that tick at
+their own times on one refresh grid ([Align series that tick at their own
 times](docs/how-to/align-series-that-tick-at-their-own-times.md)).
-`rp.stream.with_windows` computes exponentially weighted means, variances,
-sums, rates and quantiles over a window of the clock ([Make features that
-look back over the stream](docs/how-to/make-window-features.md)).
+`rp.stream.bars` aggregates the rows into tick, volume, dollar or
+imbalance bars, each closing when its count or sum reaches a threshold.
+`rp.stream.with_windows` computes the window operators of `rp.ops` over the
+clock ([Make features that look back over the stream](docs/how-to/make-window-features.md)).
+They include exponentially weighted means, variances, quantiles and moments,
+rolling maxima, minima, quantiles and ranks, and means and ranks across the
+groups at one clock value. Others give seasonal profiles, STL
+decompositions, and the clock's own steps and lags.
 `rp.stream.embargo` doubles a stream so that each row's target is learned
 a set delay after its row ([Learn targets known
 late](docs/how-to/learn-targets-known-late.md)). rheon
@@ -483,8 +494,8 @@ deliberately does **not** provide the rest:
 | not provided | use instead |
 |---|---|
 | connectors or ingestion | a Polars reader in the query before the bank, such as `pl.scan_parquet`, or `pl.scan_arrow_c_stream` for a database ([Feed a bank from a database](docs/how-to/feed-a-bank-from-a-database.md)) |
-| windows beyond those, such as a tumbling or sliding aggregation of any function, and asof or interval joins | Polars' `group_by_dynamic`, `rolling`, `join_asof` or `join_where` in the query before the bank, or a streaming framework such as [Pathway](https://pathway.com) |
-| watermarks or a late-arrival policy | rows put in clock order before the bank, by Polars' `sort` or by a stream processor |
+| windows beyond those, such as a calendar-bucketed aggregation or a rolling window of a function of your own, and asof or interval joins | Polars' `group_by_dynamic`, `rolling`, `join_asof` or `join_where` in the query before the bank, or a streaming framework such as [Pathway](https://pathway.com) |
+| watermarks, or a late-arrival policy that holds late rows and puts them back in order (`on_step_back="skip"` only drops them) | rows put in clock order before the bank, by Polars' `sort` or by a stream processor |
 | distributed execution | one process, whose threads share the work by spec and group ([Use more cores](docs/how-to/use-more-cores.md)) |
 
 ## Contributing and license

@@ -28,7 +28,7 @@ which models keep each, and why.
 
 ## The models at a glance
 
-The forty-six models fall into five families, and each family answers one
+The forty-seven models fall into five families, and each family answers one
 kind of question about a stream. Each name links its builder's reference
 page, which gives its keywords and their defaults, and *entry* links its
 entry on this page. [Choose a model](how-to/choose-a-model.md) says which
@@ -4721,7 +4721,8 @@ for z in rng.standard_normal(20_000):
     r.append(e)
 pl.DataFrame({"r": r}).write_parquet("returns.parquet")
 
-# Fit it, a row at a time after the start of 2,000 rows.
+# Fit it: a start fitted by likelihood once its rows identify the process,
+# then a step a row.
 model = rp.spec.garch("g", targets=["r"])
 bank = rp.ModelBank([model])
 bank.fit(pl.scan_parquet("returns.parquet"))
@@ -5061,10 +5062,6 @@ from 0 to −1,000.
 closed form, so it moves with `loc` and `scale` alone. A series with
 heavier tails than the normal's has a shortfall past it; a `pit` near 0 or
 1 more often than its level says is how that shows.
-
-## Clustering and classification
-
-These models put a label on each row: a cluster found in the features alone,
 
 #### The generalized error distribution
 

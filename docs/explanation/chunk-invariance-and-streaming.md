@@ -121,7 +121,8 @@ from. To keep rows from being learned, give them weight 0 in place of a
 filter, as [Hold a row
 back](../how-to/hold-a-row-back.md#keep-a-model-from-learning-rows-in-a-query)
 shows. They are
-still predicted, and the clock still moves through them.
+still predicted, but they take no clock step: the next row the model learns
+decays as if they were not there.
 
 **A column computed in the
 [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) just before a

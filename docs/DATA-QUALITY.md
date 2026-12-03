@@ -116,8 +116,9 @@ standard error, such as a `ReadinessWarning`.
 
 **A model skips a row on which any feature or the weight is missing.** A
 null, a NaN, an infinity or a magnitude past `1e100` all count as missing.
-The row's outputs are null, its clock still advances, and nothing is
-learned from it. In `ewridge`, `lasso` and `ew_cov`, which keep one matrix
+The row's outputs are null, nothing is learned from it, and the model takes
+no clock step at it: the step at the next row it learns is measured from
+the last row it did not skip. In `ewridge`, `lasso` and `ew_cov`, which keep one matrix
 of running sums over every column, the whole row is lost to every column,
 not only to the one with the gap. With gaps in 30% of one feature's rows,
 30% of the rows are lost to all of them. With 1,000 columns in one model,
@@ -474,8 +475,8 @@ z is undefined (`None`). `heavy_tails` fires on the column's
 kurtosis, 16.4, and reports it as its value. Left alone, `rls`'s slope on `x1`, 0.5 in the
 data, wandered past 1e13 while the feed was stopped. When `x1` moved
 again, its predictions were off by trillions. With the stale rows made
-null, `rls` skips them, the clock still advances, and `gap_cap` caps the
-step after the stretch at 5 rows of decay. The slope stays at 0.481 and
+null, `rls` skips them, the next row it learns steps across the whole
+stretch on the clock, and `gap_cap` caps that step at 5 rows of decay. The slope stays at 0.481 and
 the error after the feed returns is 0.234, near the noise of 0.2. An
 `ewridge` on the frozen data, left alone, is as good: its ridge does not
 fade, and it centers each feature. It raises a `ReadinessWarning`, on

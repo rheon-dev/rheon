@@ -47,7 +47,8 @@ explains why.
    changes only which rows come out. To keep the bank from learning some
    rows, give them weight `0` in place of a filter ([Hold a row
    back](hold-a-row-back.md#keep-a-model-from-learning-rows-in-a-query)).
-   They are still predicted, and the clock still moves through them.
+   They are still predicted, but they take no clock step: the next row the
+   model learns decays as if they were not there.
 2. **Move a `with_columns` whose columns the bank does not read to after
    the bank.**
 3. **For a column the bank reads, run the bank in a Python loop over the
