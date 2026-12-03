@@ -210,8 +210,9 @@ jobs:
     needs: version
     runs-on: ${{ matrix.os }}
     # Cold, the slowest runner (Intel macOS) needs ~40 min for the wheel and
-    # ~30 for the CLI; Windows ~35 and ~25. 90 was cut by the first rehearsal.
-    timeout-minutes: 120
+    # ~30 for the CLI; Windows ~35 and ~25. 90 was cut by the first rehearsal;
+    # 120 by 2.1.0 (run 47128644124: the Intel macOS wheel alone took 1h43m).
+    timeout-minutes: 240
     permissions:
       contents: read
     strategy:
@@ -543,7 +544,7 @@ jobs:
   next-polars:
     name: the suite on ${{ matrix.leg }} polars
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     permissions:
       contents: read
     # The floor Python, so the interpreter is not a second thing that moves:
@@ -648,7 +649,7 @@ jobs:
   floor-polars:
     name: the suite on the floor of the polars range
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     permissions:
       contents: read
     env:
@@ -677,7 +678,7 @@ jobs:
   next-numpy:
     name: the suite on ${{ matrix.leg }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     permissions:
       contents: read
     env:
