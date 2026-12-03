@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import io
 import json
 import math
 import os
@@ -1317,7 +1318,22 @@ def _cmd_fetch(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def utf8_output() -> None:
+    """Make stdout and stderr write UTF-8 whatever the console's encoding.
+
+    A report quotes the ledger's notes and the tests' names and messages, which may
+    carry Greek letters and mathematical signs. Windows' default console encoding,
+    cp1252, has no ``λ`` or ``≥``, so a plain ``print`` of such text raises
+    ``UnicodeEncodeError`` there and the run fails on its report rather than on what it
+    reports. A stream something else put in place (pytest's capture) is left alone.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
+    utf8_output()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check", help="hold a run's records to the ledger")

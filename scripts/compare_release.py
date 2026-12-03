@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import io
 import json
 import os
 import re
@@ -321,7 +322,22 @@ def declarations(changelog: str, since: str) -> tuple[list[Declaration], list[st
     return found, errors
 
 
+def utf8_output() -> None:
+    """Make stdout and stderr write UTF-8 whatever the console's encoding.
+
+    The report quotes the CHANGELOG's reasons, which carry Greek letters and
+    mathematical signs. Windows' default console encoding, cp1252, has no ``λ`` or
+    ``≥``, so a plain ``print`` of such text raises ``UnicodeEncodeError`` there and the
+    run fails on its report rather than on what it reports. A stream something else put
+    in place (pytest's capture) is left alone.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main() -> int:
+    utf8_output()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--against", help="the released version; default the newest on PyPI")
     ap.add_argument("--report", action="store_true", help="exit 0 whatever differs")
