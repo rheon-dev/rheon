@@ -4,7 +4,8 @@
 This how-to is for anyone who has run a bank over a stream and wants to
 score its predictions afterward: per spec, per group or over windows of
 the clock. It also scores an output too large to hold in memory, by
-passing the query in place of its result.
+passing the query in place of its result, and scores the probabilities a
+classifier predicts.
 
 ## Prerequisites
 
@@ -236,6 +237,64 @@ pred_ret: 59988 rows, R² 0.7899
 Given the spec, the call scores `pred_ret` against `y`, and reads the
 same R² as the ridge of the first recipe, which fits `y` under its own
 name.
+
+## Score predicted probabilities
+
+A model that predicts the probability of a 0/1 target, such as `ftrl` with
+its default logistic loss, is scored by how well it ranks the rows and how
+well its probabilities match the share of rows that come out 1.
+`rp.eval.classification_metrics` gives both. It keeps a bounded digest of
+each class's scores, so it streams an output too large to hold, as
+`metrics` does.
+
+1. **Run the query, or pass the query itself.**
+2. **Call `rp.eval.classification_metrics(out, spec)`.** It returns
+   `roc_auc` and `pr_auc`, which read how the predictions rank the rows,
+   and `brier`, the mean squared error of the probabilities. `ece` is the
+   mean gap between the predicted and the realized share of 1s over
+   `bins` (10 by default) equal bins of `[0, 1]`, each weighed by its rows,
+   and `mce` the largest. Pass `pred=` and `target=` in place of the spec
+   to score two plain columns.
+3. **Call `rp.eval.reliability_bins(out, spec, bins=)` for the table behind
+   `ece`:** each bin's mean prediction, `mean_pred`, beside its share of
+   1s, `mean_actual`, which is a reliability diagram's points.
+
+This code makes 20,000 rows whose target is 1 with a probability set by
+two features, and fits `ftrl` to them:
+
+```python
+import numpy as np
+
+# A 0/1 target, 1 with probability 1 / (1 + exp(-(1.5 x0 - x1))).
+rng = np.random.default_rng(5)
+n = 20_000
+x0, x1 = rng.standard_normal((2, n))
+p_true = 1 / (1 + np.exp(-(1.5 * x0 - 1.0 * x1)))
+pl.DataFrame({"x0": x0, "x1": x1, "up": (rng.random(n) < p_true).astype(float)}).write_parquet("clicks.parquet")
+
+# 1. A logistic fit of the target, a probability on each row before it is learned.
+clf = rp.spec.ftrl("clf", targets=["up"], features=["x0", "x1"], half_life=2_000.0)
+out = pl.scan_parquet("clicks.parquet").rheon.fit_predict([clf]).collect()
+
+# 2. How well the probabilities rank the rows, and how close they are.
+s = rp.eval.classification_metrics(out, clf).row(0, named=True)
+print(f"roc_auc {s['roc_auc']:.3f}, brier {s['brier']:.3f}, ece {s['ece']:.3f}")
+# 3. Each bin's mean prediction against its share of 1s.
+for b in rp.eval.reliability_bins(out, clf, bins=5).iter_rows(named=True):
+    print(f"predicted {b['mean_pred']:.2f}, realized {b['mean_actual']:.2f}")
+```
+
+```text
+roc_auc 0.846, brier 0.160, ece 0.014
+predicted 0.10, realized 0.09
+predicted 0.30, realized 0.27
+predicted 0.50, realized 0.50
+predicted 0.70, realized 0.72
+predicted 0.89, realized 0.90
+```
+
+Each bin's share of 1s is within 0.03 of what was predicted for it, and
+`ece` puts the mean gap at 0.014.
 
 ## Check that it worked
 

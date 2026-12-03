@@ -4,14 +4,19 @@
 This how-to is for anyone with two models fitted on the same stream who
 wants to know whether one predicts better than the other, or only seemed
 to. It tests whether their errors differ with Diebold and Mariano's test, or
-with Clark and West's when one model nests the other. A test by betting
-gives evidence that can be read at any row.
+with Clark and West's when one model nests the other, and with Giacomini and
+White's whether what is known before a row says which model will do better
+on it. A test by betting, and bounds on the mean difference, give evidence
+that can be read at any row.
 
 ## Prerequisites
 
 These steps need the library and two models' predictions on the same rows:
 
 - rheon installed with Polars, and numpy to make the examples' data.
+- [Example data](../EXAMPLE-DATA.md) built, for the examples that read
+  `df`: in it, `ret`'s slope on `signal_a` is 0.8 on rows 0 to 199 and
+  −0.8 from row 200.
 - Two [specs](../GLOSSARY.md#the-model-bank-and-what-it-reads) fitted in
   the same [bank](../GLOSSARY.md#the-model-bank-and-what-it-reads), so
   their output columns sit side by side on each row. The tests read each
@@ -120,6 +125,58 @@ streams each, gives the same picture. Where the extra coefficient is 0.05, Diebo
 Mariano's test found the larger model better on 0% to 3% of the streams,
 and Clark and West's on 36% to 47%. Where it is 0, Clark and West's test
 rejected on 2% to 6%.
+
+## Test whether one model is better at some times
+
+Diebold and Mariano's test asks whether one model's mean loss over the
+stream is lower. Giacomini and White's asks whether what is known before a
+row predicts which model will do better on it, such as how the two did on
+the row before. So it finds a model that is better in one regime and
+worse in another, where the two means can cancel. [Comparing two
+models](../DIAGNOSTICS.md#comparing-two-models) defines the other tests.
+
+1. **Fit both specs in one bank, and run the query.**
+2. **Call `rp.eval.giacomini_white(out, a=, b=)`.** It regresses the
+   difference of the two losses on a constant and its own last
+   `instrument_lags` values (1 by default), and returns the Wald statistic
+   `gw`, its degrees of freedom `df` and its `p_value`. A `p_value` below
+   0.05 says, at the 5% level, that the difference is predictable or not
+   zero on average.
+3. **Give `instruments=` the columns known when a row is predicted,** such
+   as a feature of the row, to test whether they predict the difference
+   too. A column made from the target is not known then.
+4. **For a target that looks `h` rows ahead, give `horizon=h` and `lags=`,**
+   as for the two tests above, since the last `h − 1` differences are not
+   yet known when the row is predicted.
+
+This code fits a ridge whose rows all count the same and a Kalman filter
+whose coefficient may drift, on `ret`, whose slope on `signal_a` flips at
+row 200. It uses `df` from [Example data](../EXAMPLE-DATA.md):
+
+```python
+# The two fits of ret on signal_a, whose slope flips at row 200.
+common = dict(targets=["ret"], features=["signal_a"], clock="t", gap_cap=10.0)
+specs = [
+    rp.spec.ewridge("ridge", half_life=float("inf"), **common),                # every row counts the same
+    rp.spec.kalman("kalman", half_life=50.0, coef_half_life=20.0, **common),   # a coefficient that may drift
+]
+pair = df.rheon.fit_predict(specs)
+
+# Is kalman's loss lower on average, and is it predictably lower given the row before?
+dm = rp.eval.diebold_mariano(pair, a="kalman", b="ridge").row(0, named=True)
+gw = rp.eval.giacomini_white(pair, a="kalman", b="ridge").row(0, named=True)
+print(f"Diebold-Mariano: dm {dm['dm']:.2f}, p_value {dm['p_value']:.3f}")
+print(f"Giacomini-White: gw {gw['gw']:.1f} on {gw['df']} degrees of freedom, p_value {gw['p_value']:.5f}")
+```
+
+```text
+Diebold-Mariano: dm 4.29, p_value 0.000
+Giacomini-White: gw 18.7 on 2 degrees of freedom, p_value 0.00009
+```
+
+Both tests find the Kalman filter better. The two degrees of freedom are
+the constant and the last difference: after the flip, the filter's lead on
+one row says it leads on the next.
 
 ## Read the comparison on every row
 
@@ -232,6 +289,32 @@ predict. By `t = 100` its evidence has fallen back to
 
 For two specs' output already in a frame, `rp.eval.seqtest(out, a=, b=)`
 computes the same evidence in Polars expressions.
+
+**To read the size of the difference at every row, and not only its sign,
+call `rp.eval.mean_seqtest(out, a=, b=, bound=)`.** It keeps bounds on the
+mean difference of the two losses, `b`'s less `a`'s, that hold at the 5%
+level however often you read them, under the same condition as a
+`seqtest`. `bound` is a number no difference can pass. Give
+`loss="absolute"` to bound it by the largest error you expect, since a
+squared loss's bound is that error squared. Each row writes `mean_<t>`,
+`lower_<t>`, `upper_<t>`, and `reject_<t>`, true while the bounds exclude
+zero. This code reads `pair`, the ridge and the Kalman filter fitted
+on `df` above:
+
+```python
+# The mean gain in absolute error of kalman over ridge, with bounds valid at every row.
+seq = rp.eval.mean_seqtest(pair, a="kalman", b="ridge", loss="absolute", bound=10.0)
+last = seq["mean_seqtest"].struct.unnest().row(-1, named=True)
+print(f"mean gain {last['mean_ret']:.2f}, between {last['lower_ret']:.2f} and {last['upper_ret']:.2f} at the last row")
+```
+
+```text
+mean gain 0.16, between -0.13 and 0.44 at the last row
+```
+
+Bounds that hold at every row are wider than a test read once, and the
+absolute loss weighs the flip's large misses less than the squared one. So
+after 400 rows the bounds do not yet exclude a gain of 0.
 
 [`seqtest`](../MODELS.md#seqtest--a-sequential-test-of-a-sign-by-betting)
 states how its evidence grows, and why `ln 20` is the 5% level at any row.

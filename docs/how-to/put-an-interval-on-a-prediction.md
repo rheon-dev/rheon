@@ -118,6 +118,44 @@ all three.
 long-run coverage is the number asked for, whatever the residuals do, and
 the interval moves with `sigma` between steps.
 
+## Score a conformal interval in one call
+
+`rp.eval.interval_metrics(out, spec)` scores a spec's `conformal`
+intervals from its output column, so the coverage and width of step 5 need
+no expressions of your own. Pass the spec dict, so the call reads the
+nominal coverage from it.
+
+1. **Call `rp.eval.interval_metrics(out, spec)`** on the output of
+   [Put an interval on each prediction](#put-an-interval-on-each-prediction),
+   past its first rows.
+2. **Read `coverage` against `nominal_coverage`.** `mean_width` is the
+   interval's mean width, `lo` to `hi`. `winkler` is Winkler's interval
+   score, the width plus `2 / (1 − coverage)` times each miss's distance
+   outside the interval: lower is better. `ssc` is the lowest coverage
+   among `ssc_bins` (3 by default) equal groups of rows sorted by width.
+   An `ssc` well below `coverage` says the narrow intervals miss more often
+   than the wide ones.
+3. **Give `window_rows=` to score each run of that many rows apart,** or
+   `group=` to score each group.
+
+This code reads `out` and `specs` from the first example:
+
+```python
+# The conformal intervals of both streams, scored.
+for spec in specs:
+    row = rp.eval.interval_metrics(out, spec).row(0, named=True)
+    print(f"{spec['name']:6} coverage {row['coverage']:.3f} of {row['nominal_coverage']}, "
+          f"mean width {row['mean_width']:.2f}, winkler {row['winkler']:.2f}, ssc {row['ssc']:.3f}")
+```
+
+```text
+gauss  coverage 0.900 of 0.9, mean width 3.31, winkler 4.14, ssc 0.874
+t3     coverage 0.900 of 0.9, mean width 2.75, winkler 4.46, ssc 0.880
+```
+
+The Student's t interval is narrower and covers as often, but its misses
+lie farther out, so its Winkler score is the higher of the two.
+
 ## Keep the coverage when targets arrive late
 
 Under `embargo` or `label_clock`, a row's target arrives after the row was
