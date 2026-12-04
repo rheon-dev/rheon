@@ -609,6 +609,30 @@ class TestTheRules:
         text, _ = oracles.apply(SMALL, self.doc, {"m.g.new": new}, groups, verdicts)
         assert "m.g.new" not in tomllib.loads(text)["case"]
 
+    def test_a_floor_is_held_to_the_largest_gap_measured(self):
+        """One CI runner reads a round-off case several times under another,
+        so the gap is the larger of this run's and the ledger's: a floor 7x
+        the recorded gap but 12x this run's passes; one 9x the recorded gap
+        and more of this run's fails, whichever run is smaller."""
+        floor = 1e-12
+
+        def ledger(worst: float) -> dict:
+            return tomllib.loads(SMALL.replace("worst = 1e-14\n", f"worst = {worst!r}\n"))
+
+        run = _m("m.g.tiny", floor / 12, 1e-15)
+        assert set(_status(ledger(floor / 7), run).values()) == {"ok"}
+        assert _status(ledger(floor / 9), run) == {"m.g.tiny": "over"}
+        # This run's gap justifies it alone where the ledger's is smaller.
+        assert set(_status(ledger(floor / 12), _m("m.g.tiny", floor / 7, 1e-15)).values()) == {"ok"}
+        # The message names both gaps and the largest one the floor is held to.
+        doc = ledger(floor / 9)
+        cases = {"m.g.tiny": run}
+        groups = {"m.g": {"oracles": run["oracles"], "dataset": "", "tests": []}}
+        (why,) = [v.message for v in oracles.judge_all(doc, cases, groups) if v.status == "over"]
+        assert "9 times the largest gap measured" in why
+        assert f"this run's, {oracles._fmt(floor / 12)}" in why
+        assert f"the ledger's, {oracles._fmt(floor / 9)}" in why
+
     def test_the_pending_loose_floors_only_shrink(self):
         """Each pending case is still in the ledger with a floor past the
         multiple: one tightened or derived leaves the list, and the list

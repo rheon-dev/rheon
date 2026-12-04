@@ -185,7 +185,10 @@ def written(v: float, ideal: float = 0.0) -> float:
 #: of the worst gap on the ledger's platform, where GitHub's runners read
 #: round-off cases up to 7 times apart -- or derived, a rounding bound the
 #: test names with ``floor_derived=``. A floor more than this many times the
-#: measured gap is neither, and lets a case's error grow that far unseen.
+#: largest gap measured -- this run's or the one the ledger records from an
+#: earlier run on its platform, since a sibling runner's CPU reads the same
+#: round-off case several times higher -- is neither, and lets a case's
+#: error grow that far unseen.
 FLOOR_MULTIPLE = 8.0
 #: The cases whose floor passed ``FLOOR_MULTIPLE`` times their gap when the
 #: rule came in (2026-12-02), each to be re-measured or derived. The list
@@ -305,19 +308,30 @@ LOOSE_FLOORS_PENDING: frozenset[str] = frozenset(
 )
 
 
-def loose_floor(case: str, measured: dict, floor: float) -> str | None:
-    """Why ``floor`` is no floor for ``case``'s measurement, or None."""
+def loose_floor(case: str, measured: dict, floor: float, entry: dict | None = None) -> str | None:
+    """Why ``floor`` is no floor for ``case``'s measurement, or None.
+
+    The gap it is held to is the larger of this run's and the worst the
+    ledger's ``entry`` records: CI's runners differ in CPU, and faer picks
+    its SIMD kernel by the CPU, so one runner reads a round-off case up to
+    seven times under another. A floor within the multiple of either
+    measurement is measured; one past it of both is not."""
     if floor <= 0 or measured.get("floor_derived") or case in LOOSE_FLOORS_PENDING:
         return None
-    gap = abs(float(measured["worst"]) - float(measured.get("ideal", 0.0)))
+    now = abs(float(measured["worst"]) - float(measured.get("ideal", 0.0)))
+    recorded = 0.0
+    if entry is not None and "worst" in entry:
+        recorded = abs(float(entry["worst"]) - float(entry.get("ideal", 0.0)))
+    gap = max(now, recorded)
     if floor <= FLOOR_MULTIPLE * gap:
         return None
     times = f"{floor / gap:,.0f} times" if gap else "above a gap of 0, any multiple of"
+    which = f"this run's, {_fmt(now)}, and the ledger's, {_fmt(recorded)}"
     return (
-        f"{case}: its floor {_fmt(floor)} is {times} the gap measured, {_fmt(gap)}: more than "
-        f"{FLOOR_MULTIPLE:g} times is neither measured nor derived. Tighten it to at most "
-        f"{_fmt(FLOOR_MULTIPLE * gap)} in the test and the ledger, or pass "
-        "`floor_derived=` naming the rounding bound it is"
+        f"{case}: its floor {_fmt(floor)} is {times} the largest gap measured, {_fmt(gap)} "
+        f"({which}): more than {FLOOR_MULTIPLE:g} times is neither measured nor derived. "
+        f"Tighten it to at most {_fmt(FLOOR_MULTIPLE * gap)} in the test and the ledger, or "
+        "pass `floor_derived=` naming the rounding bound it is"
     )
 
 
@@ -335,7 +349,7 @@ def judge_case(
     here = not home or platform == home
     if here:
         floor_now = float((entry or {}).get("floor", measured.get("floor", 0.0)))
-        why = loose_floor(case, measured, floor_now)
+        why = loose_floor(case, measured, floor_now, entry)
         if why:
             return [Verdict(case, "over", why)]
     if entry is None or "worst" not in entry:
