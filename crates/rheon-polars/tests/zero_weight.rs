@@ -146,12 +146,16 @@ fn frame() -> DataFrame {
 /// process from a constant variance, which on a linear target such as `y` it
 /// never does: there every output was null, on the stream with zero-weight
 /// rows and without.
+///
+/// The normal draws take `ln` and `cos` from the `libm` crate, as
+/// `state_portability`'s do, so the stream is the same bits on every OS
+/// rather than the platform math library's, whose last bits differ.
 fn gjr_returns(n: usize) -> Vec<f64> {
     let mut r = lcg(2);
     let mut normal = move || {
         // Box-Muller from two uniforms in (0, 1].
         let (u, v) = ((r() + 1.0) / 2.0, (r() + 1.0) / 2.0);
-        (-2.0 * (1.0 - u).ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+        (-2.0 * libm::log(1.0 - u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
     };
     let (omega, alpha, gamma, beta, nu) = (0.05, 0.25, 0.20, 0.40, 8.0);
     let (mut var, mut prev) = (omega / (1.0 - alpha - gamma / 2.0 - beta), 0.0f64);
@@ -936,10 +940,21 @@ fn try_run(spec: &Spec, df: &DataFrame, lens: &[usize]) -> Result<(DataFrame, Va
 }
 
 /// Every value of a column, as bits where it is a number and as text
-/// otherwise, so that two columns compare to the bit, nulls included.
+/// otherwise, so that two columns compare to the bit, nulls included. A
+/// reason (`Categorical`) is read by its word: its `AnyValue`'s debug form
+/// carries the process-wide mapping's size, which other rows and tests grow
+/// between two reads of the same word.
 fn cells(c: &Column) -> Vec<String> {
     let s = c.as_materialized_series();
     match s.dtype() {
+        DataType::Categorical(..) => s
+            .cast(&DataType::String)
+            .unwrap()
+            .str()
+            .unwrap()
+            .iter()
+            .map(|v| v.map_or("null".into(), |v| format!("{v:?}")))
+            .collect(),
         DataType::Float64 => s
             .f64()
             .unwrap()

@@ -157,6 +157,14 @@ fn run(spec: Spec, df: &DataFrame) -> Fields {
                     });
                     (name, rows.collect(), vec![])
                 }
+                // A reason (`Categorical`) by its word: its `AnyValue`'s debug
+                // form carries the process-wide mapping's size, which other
+                // tests grow between two reads of the same word.
+                DataType::Categorical(..) => {
+                    let words = s.cast(&DataType::String).unwrap();
+                    let text = words.str().unwrap().iter().map(|v| format!("{v:?}"));
+                    (name, vec![], text.collect())
+                }
                 _ => {
                     let text = (0..s.len()).map(|i| format!("{:?}", s.get(i).unwrap()));
                     (name, vec![], text.collect())

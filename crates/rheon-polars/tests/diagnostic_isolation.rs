@@ -346,8 +346,13 @@ fn fields(spec: Spec, df: &DataFrame) -> Vec<Series> {
 
 /// A series as its exact contents: a float by its bits (so `-0.0` and `0.0`
 /// differ), a list by its lengths and its values' bits, anything else by its
-/// `AnyValue`'s text.
+/// `AnyValue`'s text, and a reason (`Categorical`) by its word: its
+/// `AnyValue`'s debug form carries the process-wide mapping's size, which
+/// other tests grow between two reads of the same word.
 fn bits(s: &Series) -> Vec<String> {
+    if matches!(s.dtype(), DataType::Categorical(..)) {
+        return bits(&s.cast(&DataType::String).unwrap());
+    }
     if let Ok(f) = s.f64() {
         return f
             .iter()
