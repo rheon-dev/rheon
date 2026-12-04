@@ -46,6 +46,17 @@ TIER = "mixed"
 ULPS = 8.0
 BURN = 500
 
+#: Why ``arma_24``'s floor of ``ULPS`` is no multiple of one runner's gap:
+#: the two filters differ only in the order of their sums, so the gap is a
+#: rounding band that moves with the platform's BLAS (0 ulps on one Linux
+#: runner, 2 on macOS arm64 and on another Linux run), and a floor at one
+#: runner's 0 would fail the others.
+ARMA_24_BAND = (
+    "8 ulps: the cross-platform rounding band of the (1,0,1)(1,0,1,24) filter's "
+    "predictions; platforms measure 0 to 2 ulps, and a floor at a runner's 0 "
+    "would fail the others"
+)
+
 #: Every row's gap from the first, as a share of the largest ``|w|``: the
 #: two starts' solutions of the Lyapunov equation differ by up to about
 #: 1.3e-14 of it on the grid's specs (statsmodels' the less exact).
@@ -444,6 +455,12 @@ def test_fifty_seeds_of_each_spec_are_within_the_bound():
     for spec in GRID_SPECS:
         order, seasonal, params = SPECS[spec]
         runs = [_ulps(order, seasonal, params, 2000, seed) for seed in GRID_SEEDS]
-        ledger.record("filter_grid", f"{spec}_ulps", [r[0] for r in runs], floor=ULPS)
+        ledger.record(
+            "filter_grid",
+            f"{spec}_ulps",
+            [r[0] for r in runs],
+            floor=ULPS,
+            floor_derived=ARMA_24_BAND if spec == "arma_24" else "",
+        )
         for seed, r in zip(GRID_SEEDS, runs, strict=True):
             _holds(*r, f"{spec}, seed {seed}")

@@ -2010,7 +2010,7 @@ ideal = 0.0
 worst = 2.74667e-09
 p95 = 2.26737e-09
 n = 20
-floor = 7.3e-09
+floor = 6.5e-09
 
 [case."convergence.ewridge.prior_inf_at_8000"]
 ideal = 0.0
@@ -4656,7 +4656,7 @@ ideal = 0.0
 worst = 9.59317e-11
 p95 = 9.59317e-11
 n = 1
-floor = 2.3e-10
+floor = 2e-10
 
 [case."convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_unstandardized"]
 ideal = 0.0

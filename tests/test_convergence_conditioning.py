@@ -157,10 +157,12 @@ STRD_SOLVABLE = tuple(n for n in STRD_LINEAR if n != "Filip")
 # rounding, so each has a floor, about four times the largest of the errors
 # measured on macOS arm64 and on two of CI's Linux x86-64 runs, whose
 # runners vary in CPU (2026-10-28), and the group's hash keeps every bit.
-# A floor is at most eight times the gap CI's Linux run measures: three
-# Wampler Gram cases came down (wampler2 unstandardized, wampler3 and
-# wampler5 standardized) when 2.1.0's release run (47204514299) read
-# 5.9e-11, 1.0e-10 and 3.0e-11.
+# A floor is at most eight times the smallest gap measured on any
+# platform, and at least the largest: three Wampler Gram cases came down
+# (wampler2 unstandardized to 4.7e-10, wampler3 standardized to 8.2e-10,
+# wampler5 standardized to 2e-10) from what 2.1.0's release runs on Linux
+# (5.9e-11, 1.0e-10, 3.0e-11), macOS arm64 (1.0e-10, 1.9e-10, 2.6e-11) and
+# the ledger's earlier Linux runs (2.9e-10, 2.1e-10, 9.6e-11) read.
 
 #: Each case's floor.
 NIST_FLOORS: dict[str, float] = {
@@ -212,7 +214,7 @@ NIST_FLOORS: dict[str, float] = {
     "wampler4_rls": 2.9e-11,
     "wampler5_ewridge": 3.4e-10,
     "wampler5_ewridge_standardized": 5.3e-11,
-    "wampler5_gram_standardized": 2.3e-10,
+    "wampler5_gram_standardized": 2e-10,
     "wampler5_gram_unstandardized": 3.9e-10,
     "wampler5_rls": 2.9e-09,
 }
