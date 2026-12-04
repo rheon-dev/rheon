@@ -268,10 +268,16 @@ impl HoltCfg {
         }
         let bytes = self.state_bytes();
         if bytes > self.cap() {
+            // A cap above the ceiling is no remedy: the raise is named only
+            // where it is legal.
+            let raise = if bytes <= HOLT_STATE_BYTES_CEILING {
+                format!(", or raise max_state_bytes to at least {bytes}")
+            } else {
+                String::new()
+            };
             no.refuse(format!(
                 "holt: its state would hold {bytes} bytes, past max_state_bytes of {}, with {} \
-                 targets, seasonal_periods {}{}. Set max_state_bytes to {bytes} or more, or \
-                 lower seasonal_periods.",
+                 targets, seasonal_periods {}{}. Lower seasonal_periods{raise}.",
                 self.cap(),
                 self.n_targets,
                 self.season_periods,

@@ -219,11 +219,18 @@ impl GmmCfg {
         let fixed = self.fixed_bytes();
         let need = self.rows_to_identify();
         let min_bytes = fixed.saturating_add(need.saturating_mul(self.row_bytes()));
+        // A cap above the ceiling is no remedy: the raise is named only
+        // where it is legal.
+        let raise = if min_bytes <= crate::STATE_BYTES_CEILING {
+            format!(", or raise max_state_bytes to at least {min_bytes}")
+        } else {
+            String::new()
+        };
         if fixed.saturating_add(self.row_bytes()) > self.max_state_bytes {
             return Err(format!(
                 "gmm: {} components of {} features hold {fixed} bytes in their parameters and \
-                 the fits the start keeps, past max_state_bytes of {}. Raise max_state_bytes to \
-                 at least {min_bytes}, or give fewer components or features.",
+                 the fits the start keeps, past max_state_bytes of {}. Give fewer components or \
+                 features{raise}.",
                 self.n_components, self.n_features, self.max_state_bytes
             ));
         }
@@ -235,8 +242,8 @@ impl GmmCfg {
             return Err(format!(
                 "gmm: the start's buffer holds {rows} rows under max_state_bytes of {}, and \
                  {} components of {} features need more than {} rows each to be identified \
-                 ({need} in all), so it could never start. Raise max_state_bytes to at least \
-                 {min_bytes}, or give fewer components or features, or a smaller covariance type.",
+                 ({need} in all), so it could never start. Give fewer components or \
+                 features, or a smaller covariance type{raise}.",
                 self.max_state_bytes,
                 self.n_components,
                 self.n_features,

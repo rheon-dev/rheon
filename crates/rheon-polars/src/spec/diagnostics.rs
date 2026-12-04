@@ -905,15 +905,13 @@ impl Spec {
             if line.contains(&words) {
                 return line.to_string();
             }
-            let mentions_part =
-                line.contains(&p_paren) || line.contains(&p_of) || line.contains(&p_bare);
             let mut s = line.to_string();
-            let mut touched = mentions_part;
-            if mentions_part {
-                s = s
-                    .replace(&p_paren, &share_label)
-                    .replace(&p_of, &share_label)
-                    .replace(&p_bare, &share_label);
+            let mut touched = false;
+            for p in [&p_paren, &p_of, &p_bare] {
+                if let Some(r) = replace_number_phrase(&s, p, &share_label) {
+                    s = r;
+                    touched = true;
+                }
             }
             for (prefix, lower) in [
                 ("Raise max_state_bytes to at least ", false),
@@ -1644,6 +1642,27 @@ fn retired_robust_se_type(w: &str) -> Option<&'static str> {
         ),
         _ => None,
     }
+}
+
+/// `s` with every `phrase` that ends a number replaced by `with`, or `None`
+/// where there is none: a phrase whose number runs on into more digits
+/// names another number (a share of 13 is not the head of 131072).
+fn replace_number_phrase(s: &str, phrase: &str, with: &str) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut from = 0;
+    for (at, _) in s.match_indices(phrase) {
+        let end = at + phrase.len();
+        if s[end..].starts_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        out.push_str(&s[from..at]);
+        out.push_str(with);
+        from = end;
+    }
+    (from > 0).then(|| {
+        out.push_str(&s[from..]);
+        out
+    })
 }
 
 /// Scale a single-share `max_state_bytes` floor hint in a refusal message to

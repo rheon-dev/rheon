@@ -694,7 +694,7 @@ def test_the_state_is_held_to_max_state_bytes_on_both_sides():
     )
     need = 2048 + (91 + 27 * 8760 + 41 * 5 * 8760)
     frame = pl.DataFrame({"y": [1.0, 2.0]})
-    with pytest.raises(Exception, match=f"Set max_state_bytes to {need} or more"):
+    with pytest.raises(Exception, match=f"raise max_state_bytes to at least {need}"):
         rp.ModelBank([rp.spec.holt("h", **kw)]).fit_predict(frame)
     rp.ModelBank([rp.spec.holt("h", max_state_bytes=need, **kw)]).fit_predict(frame)
     with pytest.raises(Exception, match="max_state_bytes"):

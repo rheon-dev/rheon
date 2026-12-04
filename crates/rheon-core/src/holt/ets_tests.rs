@@ -662,7 +662,7 @@ fn the_state_is_held_to_its_cap_on_both_sides() {
     assert_eq!(bytes, 2048 + 3 * (91 + 27 * 8760 + 41 * 5 * 8760));
     let refused = Holt::new(cfg.clone()).map(|_| ()).unwrap_err();
     assert!(
-        refused.contains(&format!("Set max_state_bytes to {bytes} or more")),
+        refused.contains(&format!("raise max_state_bytes to at least {bytes}")),
         "{refused}"
     );
     assert!(

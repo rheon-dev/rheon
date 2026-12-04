@@ -399,21 +399,32 @@ impl Spec {
                 {
                     let bytes = n_rings.saturating_mul(ConformalPRing::bytes_for(w));
                     if bytes > cap {
+                        // A cap above the ceiling is no remedy: the raise is
+                        // named only where it is legal.
+                        let raise = if bytes <= STATE_BYTES_CEILING {
+                            format!(", or raise max_state_bytes to at least {bytes}")
+                        } else {
+                            String::new()
+                        };
                         let msg = format!(
                             "spec {name:?}: emit_conformal_p with conformal_p_window_rows = {w} \
                              holds up to {bytes} bytes a group across {n_rings} slot(s), past \
-                             max_state_bytes of {cap}. Lower conformal_p_window_rows, or raise \
-                             max_state_bytes to at least {bytes} (at most 64 MiB)."
+                             max_state_bytes of {cap}. Lower conformal_p_window_rows{raise}."
                         );
                         no.refuse(self.rewrite_part_cap_refusal(msg));
                     }
                 } else if clocked {
                     let fixed = n_rings.saturating_mul(CONFORMAL_P_FIXED_BYTES);
                     if fixed > cap {
+                        let raise = if fixed <= STATE_BYTES_CEILING {
+                            format!(", or raise max_state_bytes to at least {fixed}")
+                        } else {
+                            String::new()
+                        };
                         let msg = format!(
                             "spec {name:?}: emit_conformal_p holds {fixed} fixed bytes a group \
-                             across {n_rings} slot(s), past max_state_bytes of {cap}. Raise \
-                             max_state_bytes to at least {fixed} (at most 64 MiB)."
+                             across {n_rings} slot(s), past max_state_bytes of {cap}. Give fewer targets, half-lives or grid \
+                             points{raise}."
                         );
                         no.refuse(self.rewrite_part_cap_refusal(msg));
                     }

@@ -321,12 +321,23 @@ pub(crate) fn over_state_cap_message(
                      run, not of the fit, so the state goes on under it."
                 )
             } else {
-                format!(
-                    "{window} holds {bytes} bytes in the state file, above {given}. \
-                     Loading this shared layout would need max_state_bytes of at least {need}, \
-                     above the {} (64 MiB) limit.",
-                    rheon_core::STATE_BYTES_CEILING
-                )
+                // Where the cap is split, the total a share of `bytes`
+                // needs is above the ceiling; where it is not, `bytes` is.
+                let ceiling = rheon_core::STATE_BYTES_CEILING;
+                if spec.cap_share_words().is_some() {
+                    format!(
+                        "{window} holds {bytes} bytes in the state file, above {given}. A share \
+                         of {bytes} needs max_state_bytes of {need} in all, past the {ceiling} \
+                         (64 MiB) a group's cap may be, so no max_state_bytes within the limit \
+                         holds this state."
+                    )
+                } else {
+                    format!(
+                        "{window} holds {bytes} bytes in the state file, above {given} and past \
+                         the {ceiling} (64 MiB) a group's cap may be, so no max_state_bytes \
+                         within the limit holds this state."
+                    )
+                }
             }
         }
     }

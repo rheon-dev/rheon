@@ -1171,7 +1171,7 @@ fn shared_cap_floor_errors_prescribe_true_total_max_state_bytes() {
 
     // 6. Ceiling overflow never prescribes an illegal value above 64 MiB.
     let huge_iso: Spec = serde_json::from_str(
-        r#"{"name": "big", "model": {"type": "isotonic", "window_rows": 1200000},
+        r#"{"name": "big", "model": {"type": "isotonic", "window_rows": 700000},
             "targets": ["y"], "features": ["x0"], "clock": "t",
             "gap_cap": 1000.0, "embargo": 10.0, "max_state_bytes": 67108864}"#,
     )
@@ -1208,4 +1208,202 @@ fn shared_cap_floor_errors_prescribe_true_total_max_state_bytes() {
         Bank::load_bytes(&saved, Some(&[load_spec(need)])).is_ok(),
         "reloading with prescribed AtLoad total {need} failed: {load_err}"
     );
+}
+
+/// The numbers a refusal prescribes for `max_state_bytes`: each that follows
+/// "max_state_bytes to", "max_state_bytes to at least" or "max_state_bytes
+/// of at least".
+fn prescribed_caps(e: &str) -> Vec<u64> {
+    let mut out = Vec::new();
+    for needle in [
+        "max_state_bytes to at least ",
+        "max_state_bytes of at least ",
+        "max_state_bytes to ",
+    ] {
+        for (at, _) in e.match_indices(needle) {
+            let digits: String = e[at + needle.len()..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            if let Ok(n) = digits.parse() {
+                out.push(n);
+            }
+        }
+    }
+    out
+}
+
+/// Under a cap shared between parts, every kind's refusal speaks of the
+/// group's `max_state_bytes`: outside the share's own words it never calls
+/// the share `max_state_bytes`, and every number it prescribes is a total
+/// that clears the problem when followed -- each larger than the cap it
+/// was refused under, never above the 64 MiB ceiling -- with one byte below
+/// the last refused. Two shares come from a half-life grid where the kind
+/// decays, else from `emit_conformal_p` or an `embargo`, whichever it takes.
+#[test]
+fn every_kind_s_refusal_under_a_shared_cap_prescribes_a_total() {
+    let ceiling = rheon_core::STATE_BYTES_CEILING;
+    let mut followed = Vec::new();
+    let mut silent = Vec::new();
+    let mut unshared = Vec::new();
+    let mut fits = Vec::new();
+    for model in KINDS {
+        let plain = spec(model, r#""max_state_bytes": 3145728, "#).unwrap();
+        if !(plain.model.takes_model_max_state_bytes() && plain.model_state_cap().is_some()) {
+            continue;
+        }
+        let grid = |extra: &str, cap: u64| {
+            let mut s = spec(model, &format!(r#"{extra}"max_state_bytes": {cap}, "#)).unwrap();
+            if extra.is_empty() {
+                s.half_life = serde_json::from_str("[50.0, 200.0]").unwrap();
+            }
+            s
+        };
+        let two = [
+            "",
+            r#""clock": "t", "gap_cap": 1e9, "emit_conformal_p": true, "conformal_p_window_rows": 50, "#,
+            r#""clock": "t", "gap_cap": 1e9, "embargo": 10.0, "#,
+        ]
+        .into_iter()
+        .filter(|extra| !extra.is_empty() || plain.half_life.is_some())
+        .find(|extra| {
+            let s = grid(extra, 3 << 20);
+            s.cap_share_words().is_some() && Bank::new(vec![s]).is_ok()
+        });
+        let Some(extra) = two else {
+            unshared.push(model.to_string());
+            continue;
+        };
+        let mut cap = 64_u64;
+        let mut last = None;
+        if Bank::new(vec![grid(extra, cap)]).is_ok() {
+            fits.push(model.to_string());
+            continue;
+        }
+        for _ in 0..6 {
+            let s = grid(extra, cap);
+            let part = s.part_cap().unwrap();
+            let Err(e) = Bank::new(vec![s.clone()]) else {
+                break;
+            };
+            let words = s.cap_share_words().unwrap();
+            for line in e.lines().filter(|l| !l.contains(&words)) {
+                for named in [
+                    format!("max_state_bytes of {part}"),
+                    format!("max_state_bytes ({part})"),
+                    format!("max_state_bytes {part}"),
+                ] {
+                    let at = line.find(&named);
+                    let next = at.and_then(|a| line[a + named.len()..].chars().next());
+                    assert!(
+                        at.is_none() || next.is_some_and(|c| c.is_ascii_digit()),
+                        "{model}: names the share as max_state_bytes: {line}"
+                    );
+                }
+            }
+            let Some(&want) = prescribed_caps(&e).iter().max() else {
+                break;
+            };
+            assert!(want > cap, "{model}: prescribes {want} under {cap}: {e}");
+            assert!(want <= ceiling, "{model}: prescribes {want}: {e}");
+            last = Some(want);
+            cap = want;
+        }
+        match last {
+            Some(n) => {
+                assert!(
+                    Bank::new(vec![grid(extra, n)]).is_ok(),
+                    "{model}: {n} as prescribed still refused"
+                );
+                assert!(
+                    Bank::new(vec![grid(extra, n - 1)]).is_err(),
+                    "{model}: {} passes, below the {n} prescribed",
+                    n - 1
+                );
+                followed.push(model.to_string());
+            }
+            None => silent.push(model.to_string()),
+        }
+    }
+    eprintln!(
+        "followed to acceptance: {followed:?}\nrefused with no number: {silent:?}\n\
+         no form with two shares: {unshared:?}\nheld in 64 bytes: {fits:?}"
+    );
+    assert!(!followed.is_empty());
+}
+
+/// A share's number is rewritten only where it ends: under a share of 13
+/// bytes, a line that also names a cap of 131072 keeps that number.
+#[test]
+fn a_share_is_not_rewritten_inside_a_longer_number() {
+    let s: Spec = serde_json::from_str(
+        r#"{"name": "s", "model": {"type": "isotonic"}, "targets": ["y"], "features": ["x0"],
+            "clock": "t", "gap_cap": 1000.0, "embargo": 10.0, "max_state_bytes": 26}"#,
+    )
+    .unwrap();
+    assert_eq!(s.part_cap(), Some(13));
+    let got = s.rewrite_part_cap_refusal(
+        "m: holds 20 bytes, past max_state_bytes of 13; a group like it holds \
+         max_state_bytes of 131072, max_state_bytes 13 and max_state_bytes 1300."
+            .to_string(),
+    );
+    assert!(got.contains("past its share of 13 bytes;"), "{got}");
+    assert!(got.contains("max_state_bytes of 131072"), "{got}");
+    assert!(got.contains("its share of 13 bytes and"), "{got}");
+    assert!(got.contains("max_state_bytes 1300"), "{got}");
+}
+
+/// A refusal never prescribes a `max_state_bytes` above the 64 MiB
+/// ceiling, an illegal value: below it the raise is named with its number,
+/// above it the raise is left out. Unshared, so nothing rewrites the text.
+#[test]
+fn a_refusal_names_a_raise_only_below_the_ceiling() {
+    let ceiling = rheon_core::STATE_BYTES_CEILING;
+    let gmm_features = |d: usize| {
+        let f: Vec<String> = (0..d).map(|i| format!("\"x{i}\"")).collect();
+        format!(
+            r#"{{"name": "g", "model": {{"type": "gmm", "n_components": 3}}, "targets": [],
+                "features": [{}], "half_life": 50.0, "max_state_bytes": 400}}"#,
+            f.join(", ")
+        )
+    };
+    let cases = [
+        (
+            "isotonic",
+            r#"{"name": "i", "model": {"type": "isotonic", "window_rows": 200}, "targets": ["y"],
+                "features": ["x0"], "half_life": 50.0, "max_state_bytes": 4096}"#
+                .to_string(),
+            r#"{"name": "i", "model": {"type": "isotonic", "window_rows": 20000000},
+                "targets": ["y"], "features": ["x0"], "half_life": 50.0,
+                "max_state_bytes": 4096}"#
+                .to_string(),
+        ),
+        ("gmm", gmm_features(3), gmm_features(1000)),
+        (
+            "emit_conformal_p",
+            r#"{"name": "c", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0"],
+                "half_life": 50.0, "emit_conformal_p": true, "conformal_p_window_rows": 500,
+                "max_state_bytes": 4096}"#
+                .to_string(),
+            r#"{"name": "c", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0"],
+                "half_life": 50.0, "emit_conformal_p": true,
+                "conformal_p_window_rows": 20000000, "max_state_bytes": 4096}"#
+                .to_string(),
+        ),
+    ];
+    for (what, below, above) in cases {
+        let mut s: Spec = serde_json::from_str(&below).unwrap();
+        assert!(s.cap_share_words().is_none(), "{what}");
+        let e = s.check().expect_err(what);
+        let named = prescribed_caps(&e);
+        assert!(
+            !named.is_empty() && named.iter().all(|&n| n > 400 && n <= ceiling),
+            "{what}: {e}"
+        );
+        let mut s: Spec = serde_json::from_str(&above).unwrap();
+        let e = s.check().unwrap_err();
+        assert!(e.contains("max_state_bytes"), "{what}: {e}");
+        assert!(prescribed_caps(&e).is_empty(), "{what}: {e}");
+        assert!(!e.contains("at most 64 MiB"), "{what}: {e}");
+    }
 }
