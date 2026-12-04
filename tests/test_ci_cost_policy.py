@@ -79,13 +79,16 @@ class TestEveryJobIsBounded:
     #: Windows legs' Rust build took 33 to 78 minutes from a warm cache on
     #: 2026-10-13, and one was cancelled at 120 after its tests had passed;
     #: `windows-2022`'s two-thread legs took 2.4 to 2.9 hours by 2026-10-28,
-    #: and one was cancelled at 180 two minutes short of passing.
+    #: and one was cancelled at 180 two minutes short of passing; 2.1.0's
+    #: release run (47204514299) cancelled the macOS, Python 3.14 leg at
+    #: 300, so it has 355, GitHub's 360 less five minutes, until task 592
+    #: shards the macOS legs.
     #: The release's wheel builds and its suites on the newest, floor and next
     #: Polars and NumPy: in 2.1.0's release run (47128644124) the Intel macOS
     #: wheel alone took 1h43m and the suites were cut at 60 minutes, 75-85%
     #: done; a release is dispatched by hand, a few times a year.
     LONGER_WHILE_PUBLIC = {
-        ("ci.yml", "test"): 300,
+        ("ci.yml", "test"): 355,
         ("release.yml", "build"): 240,
         ("release.yml", "next-polars"): 150,
         ("release.yml", "floor-polars"): 150,

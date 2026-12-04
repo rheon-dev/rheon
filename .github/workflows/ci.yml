@@ -171,15 +171,18 @@ jobs:
       contents: read
       # The oracle runs' dataset artifact (.github/actions/last-datasets).
       actions: read
-    # 300 minutes while the repository is public, where minutes are free; 120
+    # 355 minutes while the repository is public, where minutes are free; 120
     # if it is ever private again, where Windows bills twice and macOS ten
     # times. The Windows legs' Rust build alone took 33 to 78 minutes on
     # 2026-10-13 from a warm cache (one cancelled at 120 after its tests had
     # passed), uv sync about 18 and pytest 10 to 18. `windows-2022` runs its
     # Rust tests at two threads and took 2.4 to 2.9 hours a run by 2026-10-28,
     # when one leg was cancelled at 180 with its Rust tests passed and pytest
-    # 28 minutes into a 30-minute run; GitHub's own limit is 360.
-    timeout-minutes: ${{ github.event.repository.private && 120 || 300 }}
+    # 28 minutes into a 30-minute run. In 2.1.0's release run (47204514299)
+    # the macOS, Python 3.14 leg was cancelled at 300 (00:13 to 05:14 UTC),
+    # so it has GitHub's own limit of 360 less five minutes. Splitting the
+    # macOS legs into shards is the real fix (PLAN task 592).
+    timeout-minutes: ${{ github.event.repository.private && 120 || 355 }}
     strategy:
       fail-fast: false
       matrix:
