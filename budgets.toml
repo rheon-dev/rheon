@@ -1590,7 +1590,7 @@ linux = { budget = 198.3633 }
 [rss.bocpd_runs]
 windows = { budget = 17.043 }
 darwin = { budget = 18.25 }
-linux = { budget = 25.1485 }
+linux = { budget = 33.1055 }
 
 [memory.glm]
 "abs_resid_q0.1_hit" = { budget = 8.125 }
@@ -3787,3 +3787,11 @@ key = "instructions.bank_ewridge_k5_groups"
 version = "2.1.0"
 reason = "+10.5% since 2.0.0 (14,690,746 -> 16,235,463), the bank's per-row work as bank_seqtest's sign-off has it over ten groups (a row of weight 0 counting in no clock, the step check's bound on the clock's caps, the target-weight field, the per-group step-back policy: +8.3% to 3d174eac1), and review 584's +2.0% (CC5's report of the step's reason and the Categorical reason column; the weights the bank read itself before are read by the step)"
 changelog = "The per-group step-back policy costs the bank about 2% a row"
+
+[[raised]]
+key = "rss.bocpd_runs.linux"
+from = 25.1485
+to = 33.1055
+date = 2026-12-04
+reason = "review 584's bank-wide changes, not the test job's shards: each standard run is a child interpreter of its own, so a shard cannot change what it holds (arm64: 23.6 MiB with the test run alone, 23.1 after 127 other tests in the process, 23.2 to 23.6 as the bare child). CI's Linux reads at Python 3.12: 26.6 to 26.8 at 2.0.0, 28.1 to 29.3 by 3d174eac1, 31.5 and 31.2 after the review's fixes (b47827f98, fa1cf8756, before the shards), 33.1 in release run 47336142302 (bfa5373ab, the lesser of two reads). The same step moved every bank run's Linux peak by 1.7 to 3.2 MiB (ew_cov_wide, ewridge_10_targets, ewridge_window) and this run's on macOS by 0.3, Windows' not at all; on the smallest run that is +7%. M16-6's warm-up (8d9d78d4c) is not it: on one arm64 build, warm_rows=6 (the warm-up before it) and the default read 23.3 to 23.6 MiB alike, since max_run=200 caps the live runs either way. Of the case's 23.3 MiB on arm64, 3.7 is freed pages the allocator keeps for 10 s, which this run does not switch off"
+changelog = "every bank run's peak on Linux rose 1.7 to 3.2 MiB"

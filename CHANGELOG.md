@@ -4316,6 +4316,14 @@ functions or window operators, outside the `Moves:` grammar.
   least of five fresh setups, load 3 to 7) 37.1 to 70.9 million, of which
   the re-solve's commit 37.8 to 69.6.
 
+- **The smallest peak-memory run, `bocpd` over 50,000 rows, reads 33 MiB
+  on Linux where 2.0.0 read 27** (review 584): with the round's changes
+  every bank run's peak on Linux rose 1.7 to 3.2 MiB (CI's runs at Python
+  3.12), which on this run is +7%; on macOS it rose 0.3 MiB and on Windows
+  not at all. `bocpd`'s new warm-up is not the cause: the run caps its live
+  run lengths at 200 either way, and on arm64 the old warm-up and the new
+  read the same peak.
+
 - **`bocpd`'s default warm-up holds more rows, and the prior it sets keeps
   more run lengths live** (review 584, M16-6): the rows that set the
   prior's scale are held until its relative standard error is 1/2 (Kish's

@@ -6615,8 +6615,8 @@ p95 = 1.17559
 [case."second_opinion_garch.arch_grids.wait_clear_share"]
 ideal = 1.0
 n = 1
-worst = 0.9210526
-p95 = 0.9210526
+worst = 0.9263158
+p95 = 0.9263158
 tolerance = 0.06
 
 [case."second_opinion_garch.arch_grids.wait_differs_from_arch"]
