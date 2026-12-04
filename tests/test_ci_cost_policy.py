@@ -88,13 +88,14 @@ class TestEveryJobIsBounded:
     #: The release's wheel builds and its suites on the newest, floor and next
     #: Polars and NumPy: in 2.1.0's release run (47128644124) the Intel macOS
     #: wheel alone took 1h43m and the suites were cut at 60 minutes, 75-85%
-    #: done; a release is dispatched by hand, a few times a year.
+    #: done, and in run 47336142302 the newest NumPy and Polars suites ran past
+    #: 2 hours on slow runners; a release is dispatched by hand, a few times a year.
     LONGER_WHILE_PUBLIC = {
         ("ci.yml", "test"): 355,
         ("release.yml", "build"): 240,
-        ("release.yml", "next-polars"): 150,
-        ("release.yml", "floor-polars"): 150,
-        ("release.yml", "next-numpy"): 150,
+        ("release.yml", "next-polars"): 240,
+        ("release.yml", "floor-polars"): 240,
+        ("release.yml", "next-numpy"): 240,
     }
 
     @pytest.mark.parametrize("name", sorted(ALL))

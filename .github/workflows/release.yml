@@ -552,7 +552,7 @@ jobs:
   next-polars:
     name: the suite on ${{ matrix.leg }} polars
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event.repository.private && 60 || 150 }}
+    timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:
       contents: read
     # The floor Python, so the interpreter is not a second thing that moves:
@@ -659,7 +659,7 @@ jobs:
   floor-polars:
     name: the suite on the floor of the polars range
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event.repository.private && 60 || 150 }}
+    timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:
       contents: read
     env:
@@ -690,7 +690,7 @@ jobs:
   next-numpy:
     name: the suite on ${{ matrix.leg }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event.repository.private && 60 || 150 }}
+    timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:
       contents: read
     env:
