@@ -958,6 +958,9 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`Bank::is_broken`** in `rheon-polars` and `rheon-bank` (PLAN 585): whether
+  a chunk was refused after the bank learned part of it, after which every
+  call is refused until a saved state is loaded.
 - **`dist_fit`: an online distribution fit per target** (PLAN 558). The
   family is `"normal"` (the weighted mean and variance), `"t"` (Student's t,
   with `df_<t>`) or `"skewt"` (Hansen's skewed t, with `df_<t>` and
@@ -2220,6 +2223,27 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **The state-cap pre-pass covers `prior_from` children** (PLAN 585):
+  when a child that takes its prior from another spec could pass its
+  `max_state_bytes`, its ancestors are replayed on copies first, so a chunk
+  it would pass is refused whole with nothing learned, where the run used
+  to refuse it after the parents had learned and leave the bank broken.
+  Rows held for their labels are held to a given cap on the run path too,
+  where the pre-pass does not replay the spec (a `compare` spec), not only
+  on the pre-pass. No output moves.
+- **A held-row refusal names a remedy the spec accepts** (PLAN 585): it
+  said "give max_held_rows" whatever held the rows, a setting refused
+  beside `embargo` or a formula target. It now names the embargo, the
+  formula targets' look-ahead, or under `label_clock` label times nearer
+  their rows or `max_held_rows` with `held_overflow="drop_oldest"`; it
+  prints the `label_clock` column by name, and the notice past the default
+  names the same remedies.
+- **A refusal under a shared cap names the share as a share and the total
+  that passes** (PLAN 585): a model's or a ring's refusal under a cap split
+  between parts said "past max_state_bytes" of the share and asked for a
+  raise to the share's need, which failed again when followed. It now says
+  the share and the `max_state_bytes` at which that part fits, the same at a
+  load; no value above the 64 MiB ceiling is ever prescribed.
 - **`dist_fit` gives the same bits on every platform** (PLAN 585): its
   decay is the `libm` crate's `exp2`, and its squares and fourth powers
   are products, not `powi`, which on Windows is the C library's `pow`. A
