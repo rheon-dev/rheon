@@ -399,21 +399,23 @@ impl Spec {
                 {
                     let bytes = n_rings.saturating_mul(ConformalPRing::bytes_for(w));
                     if bytes > cap {
-                        no.refuse(format!(
+                        let msg = format!(
                             "spec {name:?}: emit_conformal_p with conformal_p_window_rows = {w} \
                              holds up to {bytes} bytes a group across {n_rings} slot(s), past \
                              max_state_bytes of {cap}. Lower conformal_p_window_rows, or raise \
-                             max_state_bytes (at most 64 MiB)."
-                        ));
+                             max_state_bytes to at least {bytes} (at most 64 MiB)."
+                        );
+                        no.refuse(self.rewrite_part_cap_refusal(msg));
                     }
                 } else if clocked {
                     let fixed = n_rings.saturating_mul(CONFORMAL_P_FIXED_BYTES);
                     if fixed > cap {
-                        no.refuse(format!(
+                        let msg = format!(
                             "spec {name:?}: emit_conformal_p holds {fixed} fixed bytes a group \
                              across {n_rings} slot(s), past max_state_bytes of {cap}. Raise \
-                             max_state_bytes (at most 64 MiB)."
-                        ));
+                             max_state_bytes to at least {fixed} (at most 64 MiB)."
+                        );
+                        no.refuse(self.rewrite_part_cap_refusal(msg));
                     }
                 }
             }

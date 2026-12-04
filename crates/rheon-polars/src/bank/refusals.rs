@@ -312,11 +312,23 @@ pub(crate) fn over_state_cap_message(
              saved now loads under a larger one and takes the chunk."
         ),
         // The load prefixes the spec and the group.
-        CapFound::AtLoad => format!(
-            "{window} holds {bytes} bytes in the state file, above {given}. \
-             Load it with max_state_bytes of at least {bytes}: the cap is a setting of the run, \
-             not of the fit, so the state goes on under it."
-        ),
+        CapFound::AtLoad => {
+            let need = spec.total_cap_for_part(bytes);
+            if need <= rheon_core::STATE_BYTES_CEILING {
+                format!(
+                    "{window} holds {bytes} bytes in the state file, above {given}. \
+                     Load it with max_state_bytes of at least {need}: the cap is a setting of the \
+                     run, not of the fit, so the state goes on under it."
+                )
+            } else {
+                format!(
+                    "{window} holds {bytes} bytes in the state file, above {given}. \
+                     Loading this shared layout would need max_state_bytes of at least {need}, \
+                     above the {} (64 MiB) limit.",
+                    rheon_core::STATE_BYTES_CEILING
+                )
+            }
+        }
     }
 }
 

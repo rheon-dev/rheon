@@ -233,7 +233,7 @@ impl IsotonicCfg {
             return Err(format!(
                 "isotonic: a group's {} fits and their window may hold {most} bytes, past \
                  max_state_bytes {cap}. Shorten window_rows, fit fewer targets in this spec, \
-                 or raise max_state_bytes.",
+                 or raise max_state_bytes to at least {most}.",
                 self.n_targets
             ));
         }

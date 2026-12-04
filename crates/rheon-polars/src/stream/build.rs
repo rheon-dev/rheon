@@ -102,13 +102,9 @@ pub fn build_models_for(spec: &Spec, group_hash: u64) -> Result<Vec<(String, Any
             // line; the spec names them once.
             let m = build_one_for(spec, decay, group_hash).map_err(|e| {
                 // The cap a model was refused under may be its share of
-                // the group's (review 584, X3-2): say so.
-                let e = match spec.cap_share_words() {
-                    Some(w) if e.contains("max_state_bytes") => {
-                        format!("{} ({w}).", e.trim_end_matches('.'))
-                    }
-                    _ => e,
-                };
+                // the group's (review 584, X3-2): translate the share and
+                // floor to the group's total `max_state_bytes`.
+                let e = spec.rewrite_part_cap_refusal(e);
                 let mut no = rheon_core::Refusals::new();
                 no.take(Err(e));
                 crate::spec::render_refusal(&spec.name, spec.model.kind_name(), &no).unwrap_err()

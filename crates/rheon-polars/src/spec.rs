@@ -4800,7 +4800,14 @@ impl Spec {
             }
         }
         self.validate_output_switches(name, decays.as_deref(), no);
-        self.validate_model(no);
+        let mut model_no = rheon_core::Refusals::new();
+        self.validate_model(&mut model_no);
+        for problem in model_no.problems() {
+            no.refuse(self.rewrite_part_cap_refusal(problem.clone()));
+        }
+        if model_no.stopped() {
+            let _ = no.stop_here();
+        }
         Ok(())
     }
 }

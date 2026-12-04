@@ -861,6 +861,86 @@ impl Spec {
         ))
     }
 
+    /// Total group `max_state_bytes` needed so each shared part receives at
+    /// least `part_need` bytes after deducting `settings_parts`.
+    pub fn total_cap_for_part(&self, part_need: u64) -> u64 {
+        let settings = self
+            .settings_parts()
+            .iter()
+            .map(|&(_, b)| b)
+            .fold(0, u64::saturating_add);
+        let shares = self
+            .shared_parts()
+            .iter()
+            .map(|&(_, n)| n)
+            .sum::<u64>()
+            .max(1);
+        part_need.saturating_mul(shares).saturating_add(settings)
+    }
+
+    /// Translate a model or part refusal that checked against [`Self::part_cap`]
+    /// so it never misnames the divided share as `max_state_bytes` and reports
+    /// the true total `max_state_bytes` floor required for the group.
+    pub fn rewrite_part_cap_refusal(&self, msg: String) -> String {
+        let Some(words) = self.cap_share_words() else {
+            return msg;
+        };
+        let Some(cap) = self.state_cap_given() else {
+            return msg;
+        };
+        if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING {
+            return msg;
+        }
+        let Some(part) = self.part_cap() else {
+            return msg;
+        };
+        if part >= cap || !msg.contains("max_state_bytes") {
+            return msg;
+        }
+        let p_paren = format!("max_state_bytes ({part})");
+        let p_of = format!("max_state_bytes of {part}");
+        let p_bare = format!("max_state_bytes {part}");
+        let share_label = format!("its share of {part} bytes");
+        let rewrite_line = |line: &str| -> String {
+            if line.contains(&words) {
+                return line.to_string();
+            }
+            let mentions_part =
+                line.contains(&p_paren) || line.contains(&p_of) || line.contains(&p_bare);
+            let mut s = line.to_string();
+            let mut touched = mentions_part;
+            if mentions_part {
+                s = s
+                    .replace(&p_paren, &share_label)
+                    .replace(&p_of, &share_label)
+                    .replace(&p_bare, &share_label);
+            }
+            for (prefix, lower) in [
+                ("Raise max_state_bytes to at least ", false),
+                ("raise max_state_bytes to at least ", true),
+                ("Raise max_state_bytes to ", false),
+            ] {
+                if let Some(rewritten) =
+                    rewrite_cap_floor_hint(&s, prefix, lower, |n| self.total_cap_for_part(n))
+                {
+                    s = rewritten;
+                    touched = true;
+                    break;
+                }
+            }
+            if touched {
+                format!("{} ({words}).", s.trim_end_matches('.'))
+            } else {
+                s
+            }
+        };
+        if msg.contains('\n') {
+            msg.lines().map(rewrite_line).collect::<Vec<_>>().join("\n")
+        } else {
+            rewrite_line(&msg)
+        }
+    }
+
     /// Per-combo active feature indices for `ewridge`/`huber` feature sets, or
     /// all features for every other model.
     pub fn combo_features(&self) -> Vec<Vec<usize>> {
@@ -1564,6 +1644,52 @@ fn retired_robust_se_type(w: &str) -> Option<&'static str> {
         ),
         _ => None,
     }
+}
+
+/// Scale a single-share `max_state_bytes` floor hint in a refusal message to
+/// the total group `max_state_bytes` required under shared-cap division.
+fn rewrite_cap_floor_hint(
+    s: &str,
+    prefix: &str,
+    lower: bool,
+    scale: impl Fn(u64) -> u64,
+) -> Option<String> {
+    let start = s.find(prefix)?;
+    let num_start = start + prefix.len();
+    let digits_len = s[num_start..]
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .count();
+    if digits_len == 0 {
+        return None;
+    }
+    let need: u64 = s[num_start..num_start + digits_len].parse().ok()?;
+    let total = scale(need);
+    let after = &s[num_start + digits_len..];
+    let (after_trimmed, had_or_more) = match after.strip_prefix(" or more") {
+        Some(rest) => (rest, true),
+        None => (after, false),
+    };
+    let replacement = if total <= rheon_core::STATE_BYTES_CEILING {
+        if had_or_more {
+            format!("{prefix}{total} or more")
+        } else {
+            format!("{prefix}{total}")
+        }
+    } else if lower {
+        format!(
+            "reduce this part's size (raising max_state_bytes would need at least {total} bytes, \
+             above the {} (64 MiB) limit)",
+            rheon_core::STATE_BYTES_CEILING
+        )
+    } else {
+        format!(
+            "This layout needs at least {total} bytes of max_state_bytes in all (above the {} \
+             (64 MiB) limit); reduce this part's size",
+            rheon_core::STATE_BYTES_CEILING
+        )
+    };
+    Some(format!("{}{replacement}{after_trimmed}", &s[..start]))
 }
 
 #[cfg(test)]

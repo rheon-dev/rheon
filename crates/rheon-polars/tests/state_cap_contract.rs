@@ -1033,3 +1033,179 @@ fn a_held_row_refusal_names_only_what_the_spec_takes() {
             .unwrap_or_else(|c| panic!("{e}\nnames what the spec refuses: {c}"));
     }
 }
+
+/// Divided `part_cap` floor errors must never misname the divided share as
+/// `max_state_bytes` and must report the true total group `max_state_bytes`
+/// needed so setting `max_state_bytes` to the prescribed number actually
+/// passes validation and construction across `hoeffding_tree_regressor`,
+/// `hoeffding_tree_classifier`, `isotonic`, `gmm`, `emit_conformal_p`, and
+/// `AtLoad`.
+#[test]
+fn shared_cap_floor_errors_prescribe_true_total_max_state_bytes() {
+    let extract_at_least = |err: &str| -> u64 {
+        for needle in [
+            "Raise max_state_bytes to at least ",
+            "raise max_state_bytes to at least ",
+            "Load it with max_state_bytes of at least ",
+        ] {
+            if let Some(pos) = err.find(needle) {
+                let tail = &err[pos + needle.len()..];
+                let digits: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
+                if !digits.is_empty() {
+                    return digits.parse::<u64>().unwrap();
+                }
+            }
+        }
+        panic!("expected an actionable floor hint in: {err}");
+    };
+
+    // 1. HoeffdingTreeRegressor (58 features + embargo -> 2 shares)
+    let f58: Vec<String> = (0..58).map(|i| format!("\"x{i}\"")).collect();
+    let htr_json = |cap: u64| {
+        format!(
+            r#"{{"name": "htr", "model": {{"type": "hoeffding_tree_regressor"}},
+                "targets": ["y"], "features": [{}], "clock": "t",
+                "gap_cap": 1000.0, "embargo": 40.0, "max_state_bytes": {cap}}}"#,
+            f58.join(", ")
+        )
+    };
+    let mut s: Spec = serde_json::from_str(&htr_json(26_214)).unwrap();
+    let err = s.check().unwrap_err();
+    assert!(err.contains("its share of 13107 bytes"), "{err}");
+    assert!(!err.contains("max_state_bytes (13107)"), "{err}");
+    assert!(err.contains("max_state_bytes of 26214"), "{err}");
+    let need = extract_at_least(&err);
+    assert!(
+        need >= 38_790,
+        "expected doubled total floor, got {need}: {err}"
+    );
+    let mut ok: Spec = serde_json::from_str(&htr_json(need)).unwrap();
+    ok.check().unwrap();
+    Bank::new(vec![ok]).unwrap();
+    let mut too_small: Spec = serde_json::from_str(&htr_json(need - 1)).unwrap();
+    assert!(too_small.check().is_err());
+
+    // 2. HoeffdingTreeClassifier (20 features + embargo -> 2 shares)
+    let f20: Vec<String> = (0..20).map(|i| format!("\"x{i}\"")).collect();
+    let htc_json = |cap: u64| {
+        format!(
+            r#"{{"name": "htc", "model": {{"type": "hoeffding_tree_classifier",
+                "classes": ["a", "b"]}}, "targets": ["y"], "features": [{}],
+                "clock": "t", "gap_cap": 1000.0, "embargo": 40.0,
+                "max_state_bytes": {cap}}}"#,
+            f20.join(", ")
+        )
+    };
+    let mut s: Spec = serde_json::from_str(&htc_json(1_000)).unwrap();
+    let err = s.check().unwrap_err();
+    assert!(err.contains("its share of 500 bytes"), "{err}");
+    assert!(!err.contains("max_state_bytes (500)"), "{err}");
+    let need = extract_at_least(&err);
+    let mut ok: Spec = serde_json::from_str(&htc_json(need)).unwrap();
+    ok.check().unwrap();
+    Bank::new(vec![ok]).unwrap();
+    let mut too_small: Spec = serde_json::from_str(&htc_json(need - 1)).unwrap();
+    assert!(too_small.check().is_err());
+
+    // 3. Isotonic (window_rows = 200 + embargo -> 2 shares)
+    let iso_json = |cap: u64| {
+        format!(
+            r#"{{"name": "iso", "model": {{"type": "isotonic", "window_rows": 200}},
+                "targets": ["y"], "features": ["x0"], "clock": "t",
+                "gap_cap": 1000.0, "embargo": 40.0, "max_state_bytes": {cap}}}"#
+        )
+    };
+    let mut s: Spec = serde_json::from_str(&iso_json(4_000)).unwrap();
+    let err = s.check().unwrap_err();
+    assert!(err.contains("its share of 2000 bytes"), "{err}");
+    assert!(!err.contains("max_state_bytes 2000"), "{err}");
+    let need = extract_at_least(&err);
+    let mut ok: Spec = serde_json::from_str(&iso_json(need)).unwrap();
+    ok.check().unwrap();
+    Bank::new(vec![ok]).unwrap();
+    let mut too_small: Spec = serde_json::from_str(&iso_json(need - 1)).unwrap();
+    assert!(too_small.check().is_err());
+
+    // 4. GMM (2 half-lives -> 2 shares), both the fixed-bytes and rows-to-identify floors
+    let gmm_json = |cap: u64| {
+        format!(
+            r#"{{"name": "g", "model": {{"type": "gmm", "n_components": 3}},
+                "targets": [], "features": ["x0", "x1", "x2"], "clock": "t",
+                "half_life": [10.0, 20.0], "gap_cap": 1000.0, "max_state_bytes": {cap}}}"#
+        )
+    };
+    for start_cap in [400u64, 2_400u64] {
+        let mut s: Spec = serde_json::from_str(&gmm_json(start_cap)).unwrap();
+        let err = s.check().unwrap_err();
+        let part = start_cap / 2;
+        assert!(err.contains(&format!("its share of {part} bytes")), "{err}");
+        assert!(
+            !err.contains(&format!("max_state_bytes of {part}")),
+            "{err}"
+        );
+        let need = extract_at_least(&err);
+        let mut ok: Spec = serde_json::from_str(&gmm_json(need)).unwrap();
+        ok.check().unwrap();
+        Bank::new(vec![ok]).unwrap();
+        let mut too_small: Spec = serde_json::from_str(&gmm_json(need - 1)).unwrap();
+        assert!(too_small.check().is_err());
+    }
+
+    // 5. `emit_conformal_p` under embargo (2 shares)
+    let conf_json = |cap: u64| {
+        format!(
+            r#"{{"name": "c", "model": {{"type": "ewridge"}},
+                "targets": ["y"], "features": ["x0"], "clock": "t",
+                "half_life": 30.0, "gap_cap": 1000.0, "embargo": 10.0,
+                "emit_conformal_p": true, "conformal_p_window_rows": 500,
+                "max_state_bytes": {cap}}}"#
+        )
+    };
+    let mut s: Spec = serde_json::from_str(&conf_json(4_000)).unwrap();
+    let err = s.check().unwrap_err();
+    assert!(err.contains("its share of 2000 bytes"), "{err}");
+    let need = extract_at_least(&err);
+    let mut ok: Spec = serde_json::from_str(&conf_json(need)).unwrap();
+    ok.check().unwrap();
+    Bank::new(vec![ok]).unwrap();
+
+    // 6. Ceiling overflow never prescribes an illegal value above 64 MiB.
+    let huge_iso: Spec = serde_json::from_str(
+        r#"{"name": "big", "model": {"type": "isotonic", "window_rows": 1200000},
+            "targets": ["y"], "features": ["x0"], "clock": "t",
+            "gap_cap": 1000.0, "embargo": 10.0, "max_state_bytes": 67108864}"#,
+    )
+    .unwrap();
+    let mut huge_iso = huge_iso;
+    let herr = huge_iso.check().unwrap_err();
+    assert!(herr.contains("above the 67108864 (64 MiB) limit"), "{herr}");
+    assert!(!herr.contains("to at least"), "{herr}");
+
+    // 7. `CapFound::AtLoad` under shared cap prescribes total `max_state_bytes`.
+    let load_spec = |cap: u64| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "ewridge", "ridge": 0.1}},
+                "targets": ["y"], "features": ["x0"], "clock": "t",
+                "half_life": 50.0, "gap_cap": 1000.0, "embargo": 10.0,
+                "emit_conformal_p": true, "conformal_p_window_size": 5000.0,
+                "max_state_bytes": {cap}}}"#
+        ))
+        .unwrap()
+    };
+    let n = 400usize;
+    let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let x0: Vec<f64> = (0..n).map(|i| (i as f64 * 0.2).sin()).collect();
+    let y: Vec<f64> = x0.iter().map(|&v| 1.0 + 2.0 * v).collect();
+    let df = df! { "t" => t, "x0" => x0, "y" => y }.unwrap();
+    let mut bank = Bank::new(vec![load_spec(1 << 20)]).unwrap();
+    bank.fit_predict(&df).unwrap();
+    let saved = bank.save_bytes().unwrap();
+    let load_err = Bank::load_bytes(&saved, Some(&[load_spec(4_096)]))
+        .err()
+        .expect("expected AtLoad refusal");
+    let need = extract_at_least(&load_err);
+    assert!(
+        Bank::load_bytes(&saved, Some(&[load_spec(need)])).is_ok(),
+        "reloading with prescribed AtLoad total {need} failed: {load_err}"
+    );
+}
