@@ -428,7 +428,10 @@ diagnostics (`emit_robust_se`, the feature KS rings, `emit_arch_lm`,
 by each model instance (one a half-life), the conformal p-value rings, the
 calibration's clock rings and the rows held for their labels. So a grid of
 eight half-lives holds the cap, not eight times it, and a refusal names the
-share. With no cap given, each part keeps the 256 KiB default.
+share. `max_held_rows` makes the held rows a settings-sized part instead:
+that many rows at the most bytes a held row takes, summed with the
+diagnostics, so the model keeps the rest rather than half. With no cap
+given, each part keeps the 256 KiB default.
 
 Where each kind's state goes past its settings:
 
@@ -448,7 +451,7 @@ Where each kind's state goes past its settings:
 | `kalman`, `hmm` | a smoother's ring | settings | `max_state_bytes` |
 | `hmm` | its states' transition matrices and moments | settings | `max_state_bytes` |
 | `holt`, `pca`, `bandit`, `half_space_trees`, `random_cut_forest`, `rcov`, `ar`, `spectral`, `vector_ar`, `realized`, `power_variation` | their rings, components, arms, trees and sums | settings | `max_state_bytes`, or the default settings' own bytes where those are larger |
-| any spec under `embargo`, `label_clock` or a formula target | the rows held until their labels are known | data | `max_state_bytes` where given; past the default it is said |
+| any spec under `embargo`, `label_clock` or a formula target | the rows held until their labels are known | data | `max_state_bytes` where given; past the default it is said. Under `max_held_rows`, settings: the rows times the most a held row takes, past it a chunk refused |
 | any spec with `emit_conformal_p` on a clock, or `emit_calibration` under a clock `embargo` | the residuals inside the window | data | its share of `max_state_bytes` |
 
 The stream operators keep a state a group too, and each takes

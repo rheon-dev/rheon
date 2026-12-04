@@ -427,7 +427,9 @@ impl Stream {
         rows.saturating_add(preds)
     }
 
-    /// The most one held row adds to [`Self::held_row_bytes`] under `spec`.
+    /// The most one held row adds to [`Self::held_row_bytes`] under `spec`:
+    /// [`Spec::held_row_bytes_bound`] at this stream's models' width, or
+    /// the record it holds at its front where that is longer.
     pub fn held_row_bound(&self, spec: &Spec) -> u64 {
         let slots = self
             .persisted
@@ -436,28 +438,72 @@ impl Stream {
             .map(|q| q.front().map_or(0, Vec::len))
             .sum::<usize>();
         let per_instance = std::mem::size_of::<Vec<f64>>() * self.models.len();
-        (std::mem::size_of::<PendingRow>()
+        let seen = (std::mem::size_of::<PendingRow>()
             + 8 * spec.k()
             + 16 * spec.m()
             + per_instance
-            + 8 * slots.max(self.models.len() * spec.m())) as u64
+            + 8 * slots.max(self.models.len() * spec.m())) as u64;
+        seen.max(spec.held_row_bytes_for(self.n_slots()))
+    }
+
+    /// What the rows held for their labels are held to, in bytes, where
+    /// the spec gives `max_state_bytes`: their own part where
+    /// `max_held_rows` sizes it ([`Spec::held_rows_part`], read here at this
+    /// stream's own models, so a chunk builds no model to read it), else
+    /// their share. `None` with no cap given: rheon 2.0.0 held these rows
+    /// with no cap, so the default only notices (`bank::total`).
+    fn held_rows_cap(&self, spec: &Spec) -> Option<u64> {
+        spec.state_cap_given()?;
+        match spec.max_held_rows.filter(|_| spec.holds_rows()) {
+            Some(n) => Some(n.saturating_mul(spec.held_row_bytes_for(self.n_slots()))),
+            None => spec.part_cap(),
+        }
     }
 
     /// Whether `rows` more rows held could take the held rows past the cap
-    /// the spec gives; `None` where it gives none (2.0.0 held these rows with
-    /// no cap, so the default only notices; `bank::total`).
+    /// the spec gives, or past `max_held_rows` where the pre-pass holds it
+    /// ([`Spec::held_rows_bound`]). With neither given, false: 2.0.0 held
+    /// these rows with no cap, so the default only notices (`bank::total`).
     pub fn held_rows_could_pass(&self, spec: &Spec, rows: usize) -> bool {
+        let by_rows = spec.held_rows_bound().is_some_and(|max| {
+            (self.persisted.pending.len() as u64).saturating_add(rows as u64) > max
+        });
+        by_rows || self.held_bytes_could_pass(spec, rows)
+    }
+
+    /// The byte half of [`Self::held_rows_could_pass`], which the pre-pass
+    /// reads after each row, since the rows held rise and fall within a run.
+    /// False under `max_held_rows`: the rows are then held to that many, and
+    /// their bytes to that many times the most a row takes, which is the
+    /// part of the cap they were given.
+    pub fn held_bytes_could_pass(&self, spec: &Spec, rows: usize) -> bool {
         spec.holds_rows()
-            && spec.part_cap().is_some_and(|cap| {
+            && spec.max_held_rows.is_none()
+            && self.held_rows_cap(spec).is_some_and(|cap| {
                 self.held_row_bytes()
                     .saturating_add(self.held_row_bound(spec).saturating_mul(rows as u64))
                     > cap
             })
     }
 
+    /// The rows held past `max_held_rows` at any point of the last run,
+    /// where the pre-pass holds it: `(held, max)`.
+    pub fn held_rows_past_bound(&self, spec: &Spec) -> Option<(u64, u64)> {
+        let max = spec.held_rows_bound()?;
+        let held = self.held_peak.max(self.persisted.pending.len()) as u64;
+        (held > max).then_some((held, max))
+    }
+
     /// The held rows past the cap the spec gives: `(held, cap)`.
     pub fn held_rows_over(&self, spec: &Spec) -> Option<(u64, u64)> {
-        let cap = spec.part_cap().filter(|_| spec.holds_rows())?;
+        let cap = self.held_rows_cap(spec).filter(|_| spec.holds_rows())?;
+        // Under `max_held_rows` the count bounds the bytes, with no walk.
+        if spec.max_held_rows.is_some()
+            && (self.persisted.pending.len() as u64).saturating_mul(self.held_row_bound(spec))
+                <= cap
+        {
+            return None;
+        }
         let held = self.held_row_bytes();
         (held > cap).then_some((held, cap))
     }

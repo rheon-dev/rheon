@@ -225,6 +225,13 @@ impl Spec {
     /// `emit_conformal_p` (and `emit_calibration` per-slot accumulators).
     pub(super) fn conformal_p_ring_count(&self) -> u64 {
         let n_models = self.decays().map_or(1, |d| d.len()).max(1);
+        (n_models as u64).saturating_mul(self.slots_per_instance() as u64)
+    }
+
+    /// The output slots of one model instance: each target times the
+    /// combinations a grid holds (ridges and feature sets, penalties), and
+    /// the forecast slots.
+    pub(super) fn slots_per_instance(&self) -> usize {
         let nc = match &self.model {
             ModelKind::EwRidge {
                 ridge,
@@ -241,8 +248,7 @@ impl Spec {
             ModelKind::Lasso { penalties, .. } => penalties.len().max(1),
             _ => 1,
         };
-        let n_slots = self.m().max(1) * nc + self.forecast_slots();
-        (n_models as u64).saturating_mul(n_slots as u64)
+        self.m().max(1) * nc + self.forecast_slots()
     }
 
     /// Per-ring byte budget for each `(instance, slot)` `ConformalPRing`.

@@ -891,7 +891,8 @@ class ModelBank:
             - a ``label_clock`` time is before its row's clock, or a group's
               rows waiting for their ``label_clock`` times would pass
               ``max_held_rows`` under ``held_overflow="refuse"``, the
-              default;
+              default, or a group's rows held under an ``embargo`` would
+              pass ``max_held_rows``;
             - a formula target's ``embargo`` is shorter than its longest
               look-ahead ``window_size``;
             - a chunk would take a hard window's snapshots past a

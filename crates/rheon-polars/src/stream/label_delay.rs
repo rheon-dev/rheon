@@ -256,6 +256,27 @@ pub enum LabelRefusal {
     Full { row: usize, held: u64 },
 }
 
+/// The most rows held at once over a run whose plans
+/// [`Stream::apply_label_delay`] wrote, from the `before` held as it began:
+/// a reset empties the buffer, each replay takes a row out, and each
+/// buffered row puts one in, after the rows its arrival released.
+pub(super) fn held_peak(before: usize, plans: &[RowPlan]) -> usize {
+    let (mut held, mut peak) = (before, before);
+    for plan in plans {
+        if plan.reset {
+            held = 0;
+        }
+        if !plan.direct() {
+            held = held.saturating_sub(1);
+        }
+        if plan.buffered {
+            held += 1;
+            peak = peak.max(held);
+        }
+    }
+    peak
+}
+
 fn yes() -> bool {
     true
 }

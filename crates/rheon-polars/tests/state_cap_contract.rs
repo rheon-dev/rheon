@@ -979,26 +979,31 @@ fn held_refusal(holds: &str, target: &str) -> String {
 /// rows: the embargo, a formula target's look-ahead, both, or a
 /// `label_clock`. Every setting the remedy names that the spec does not
 /// already give is added to it, and the spec still checks; `max_held_rows`,
-/// which only `label_clock` takes, is named nowhere else; and a
-/// `label_clock` is printed by its column, not as Rust writes the enum.
+/// which a delay takes (`embargo` or `label_clock`), is not named for a
+/// formula target alone; and a `label_clock` is printed by its column, not
+/// as Rust writes the enum.
 #[test]
 fn a_held_row_refusal_names_only_what_the_spec_takes() {
     let formula = r#"{"name": "fy", "formula": ["rrolling_max", ["col", "y"],
         {"window_size": 50.0}]}"#;
     // The value of each setting a remedy can name, to add it with.
     let settings = [
-        ("max_held_rows", "10"),
+        ("max_held_rows", "1"),
         ("held_overflow", r#""drop_oldest""#),
         ("embargo", "10.0"),
         ("label_clock", r#""avail""#),
         ("horizon_rows", "10"),
     ];
     for (holds, target, remedy) in [
-        (r#""embargo": 5000.0, "#, r#""y""#, "Shorten the embargo"),
+        (
+            r#""embargo": 5000.0, "#,
+            r#""y""#,
+            "Shorten the embargo, or give max_held_rows, which sizes the held rows' part",
+        ),
         (
             r#""embargo": 50.0, "#,
             formula,
-            "Shorten the embargo or the formula targets' look-ahead",
+            "Shorten the embargo or the formula targets' look-ahead, or give max_held_rows",
         ),
         (
             r#""label_clock": "avail", "#,
@@ -1013,7 +1018,7 @@ fn a_held_row_refusal_names_only_what_the_spec_takes() {
         assert!(!e.contains("One("), "{e}");
         if holds.contains("label_clock") {
             assert!(e.contains(r#"label_clock = "avail""#), "{e}");
-        } else {
+        } else if holds.is_empty() {
             assert!(!e.contains("max_held_rows"), "{e}");
         }
         // The remedy is what follows the bytes and the cap.
@@ -1406,4 +1411,506 @@ fn a_refusal_names_a_raise_only_below_the_ceiling() {
         assert!(prescribed_caps(&e).is_empty(), "{what}: {e}");
         assert!(!e.contains("at most 64 MiB"), "{what}: {e}");
     }
+}
+
+// --- task H: the rows held for their labels as a part of the cap of their own ---
+
+/// A frame of `n` rows from `from` on a clock `t` that every kind of
+/// [`KINDS`] reads: features `x0`, `x1`, targets `y`, `z` and `arm`.
+fn kinds_frame(from: usize, n: usize) -> DataFrame {
+    let t: Vec<f64> = (from..from + n).map(|i| i as f64).collect();
+    let x0: Vec<f64> = t.iter().map(|v| (v * 0.37).sin()).collect();
+    let x1: Vec<f64> = t.iter().map(|v| (v * 0.11).cos()).collect();
+    let y: Vec<f64> = x0
+        .iter()
+        .zip(&x1)
+        .zip(&t)
+        .map(|((a, b), v)| 1.0 + 2.0 * a - b + 0.3 * (v * 1.7).sin())
+        .collect();
+    let z: Vec<f64> = y.iter().zip(&x0).map(|(a, b)| 0.5 * a + b).collect();
+    let arm: Vec<&str> = (from..from + n)
+        .map(|i| if i % 2 == 0 { "a" } else { "b" })
+        .collect();
+    let g: Vec<&str> = vec!["a"; n];
+    df! { "t" => t, "x0" => x0, "x1" => x1, "y" => y, "z" => z, "arm" => arm, "g" => g }.unwrap()
+}
+
+/// [`kinds_frame`] with the target `y` as `model` reads it: a class
+/// label for a classifier, a count for `glm`'s Poisson family.
+fn kind_frame(model: &str, from: usize, n: usize) -> DataFrame {
+    let mut df = kinds_frame(from, n);
+    if model.contains("class") {
+        let y: Vec<&str> = (from..from + n)
+            .map(|i| if (i / 3) % 2 == 0 { "a" } else { "b" })
+            .collect();
+        df.replace("y", Series::new("y".into(), y).into()).unwrap();
+    } else if model.contains("glm") {
+        let y: Vec<f64> = (from..from + n).map(|i| (i % 5) as f64).collect();
+        df.replace("y", Series::new("y".into(), y).into()).unwrap();
+    }
+    df
+}
+
+/// The diagnostics that lengthen a held row's record, alone and together.
+const RECORD_PARTS: &[&str] = &[
+    "",
+    r#""conformal": 0.9, "#,
+    r#""conformal": [0.8, 0.9], "#,
+    r#""conformal": 0.9, "conformal_symmetric": false, "#,
+    r#""emit_conformal_p": true, "#,
+    r#""emit_error_inflation": true, "#,
+    r#""emit_drift": true, "#,
+    r#""conformal": [0.8, 0.9], "emit_conformal_p": true, "emit_error_inflation": true, "emit_drift": true, "#,
+];
+
+/// `Spec::held_row_bytes_bound`, the most bytes a row held for its label
+/// takes from the spec alone, is an upper bound of what each held row does
+/// take, over every kind that holds rows under an `embargo` and every
+/// diagnostic that lengthens the record kept with it, on one instance and a
+/// grid of two; and it is near, within two doubles of the bytes, since it
+/// counts the parts the spec turns on and the width a model built for the
+/// spec predicts. A kind refused an `embargo` by its spec is named there.
+#[test]
+fn a_held_row_never_takes_more_than_its_bound() {
+    let mut swept = std::collections::BTreeSet::new();
+    let mut parts_swept = 0;
+    for model in KINDS {
+        for extra in RECORD_PARTS {
+            for grid in [false, true] {
+                let mut s = spec(
+                    model,
+                    &format!(r#""clock": "t", "gap_cap": 1e9, "embargo": 40.0, {extra}"#),
+                )
+                .unwrap();
+                if grid {
+                    if s.half_life.is_none() {
+                        continue;
+                    }
+                    s.half_life = serde_json::from_str("[20.0, 50.0]").unwrap();
+                }
+                if s.check().is_err() {
+                    // A kind the embargo or the diagnostic does not apply to.
+                    continue;
+                }
+                let bound = s.held_row_bytes_bound();
+                let mut bank = Bank::new(vec![s]).unwrap();
+                bank.fit_predict(&kind_frame(model, 0, 120))
+                    .unwrap_or_else(|e| panic!("{model} {extra} {grid}: {e}"));
+                for (rows, bytes) in bank.held_rows_by_group(0) {
+                    // Forty rows inside the embargo, a hundred and twenty fed.
+                    assert_eq!(rows, 40, "{model} {extra} {grid}");
+                    let per = bytes / rows as u64;
+                    assert_eq!(bytes % rows as u64, 0, "{model} {extra} {grid}");
+                    assert!(
+                        per <= bound && bound - per <= 16,
+                        "{model} {extra} {grid}: {per} bytes a held row, bound {bound}"
+                    );
+                }
+                swept.insert(*model);
+                parts_swept += 1;
+            }
+        }
+    }
+    // Every kind but the five whose prediction reads the newest values
+    // learned as lags, `audit`, which has no target to wait for, and
+    // `rcov`, whose spec here closes its groups, which cannot release rows.
+    let not = ["ar", "vector_ar", "sarima", "garch", "dcc", "audit", "rcov"];
+    for model in KINDS {
+        let named = not.iter().any(|k| model.contains(&format!("\"{k}\"")));
+        let why = spec(model, r#""clock": "t", "gap_cap": 1e9, "embargo": 40.0, "#)
+            .unwrap()
+            .check()
+            .err();
+        assert_eq!(swept.contains(model), !named, "{model}: {why:?}");
+    }
+    assert!(parts_swept > 150, "{parts_swept}");
+}
+
+/// A stream of 400 rows on a clock `t`, one a clock unit but for two
+/// bursts, of thirty rows at a tenth of a unit apart and thirty at a
+/// twentieth, so the rows held under an embargo of twenty units rise from
+/// about twenty to their peak inside the second burst and fall back. With
+/// `zeros`, every third row of each burst has weight 0. Rows from `from`.
+fn burst_rows(zeros: bool, from: usize, to: usize) -> DataFrame {
+    let mut t = Vec::new();
+    let mut at = 0.0;
+    for i in 0..400 {
+        at += match i {
+            100..130 => 0.1,
+            250..280 => 0.05,
+            _ => 1.0,
+        };
+        t.push(at);
+    }
+    let w: Vec<f64> = (0..400)
+        .map(|i| {
+            let burst = (100..130).contains(&i) || (250..280).contains(&i);
+            if zeros && burst && i % 3 == 0 {
+                0.0
+            } else {
+                1.0
+            }
+        })
+        .collect();
+    let x: Vec<f64> = (0..400).map(|i| (i as f64 * 0.37).sin()).collect();
+    let y: Vec<f64> = x
+        .iter()
+        .enumerate()
+        .map(|(i, v)| 1.0 + 2.0 * v + 0.1 * (i as f64 * 1.3).cos())
+        .collect();
+    df! { "t" => &t[from..to], "w" => &w[from..to], "x" => &x[from..to], "y" => &y[from..to] }
+        .unwrap()
+}
+
+/// An `ewridge` on `x` and `y` under an embargo of twenty clock units, with
+/// the further keys `extra`.
+fn held_spec(extra: &str) -> Spec {
+    serde_json::from_str(&format!(
+        r#"{{"name": "e", "model": {{"type": "ewridge", "ridge": 1e-6}}, "targets": ["y"],
+            "features": ["x"], "clock": "t", "gap_cap": 1e9, "half_life": 50.0,
+            "weight": "w", "embargo": 20.0, {extra}"min_weight": 2.0}}"#
+    ))
+    .unwrap()
+}
+
+/// What a bank of `spec` gives over the rows fed in chunks of `chunk`: its
+/// outputs, each column the chunks' in one, and its saved bytes; or the
+/// first row of the chunk it refused, the refusal, and what it gave before.
+type Fed = Result<(Vec<Series>, Vec<u8>), (usize, String, Vec<Series>, Vec<u8>)>;
+
+fn feed(spec: &Spec, zeros: bool, chunk: usize, prepass: bool) -> Fed {
+    let mut bank = Bank::new(vec![spec.clone()]).unwrap();
+    bank.set_window_prepass(prepass);
+    let mut out: Vec<Series> = Vec::new();
+    let mut at = 0;
+    while at < 400 {
+        let to = (at + chunk).min(400);
+        match bank.fit_predict(&burst_rows(zeros, at, to)) {
+            Ok(cols) => {
+                if out.is_empty() {
+                    out = cols
+                        .iter()
+                        .map(|c| c.as_materialized_series().clone())
+                        .collect();
+                } else {
+                    for (o, c) in out.iter_mut().zip(&cols) {
+                        o.append(c.as_materialized_series()).unwrap();
+                    }
+                }
+            }
+            Err(e) => {
+                assert_eq!(bank.is_broken(), !prepass, "{e}");
+                let bytes = if prepass {
+                    bank.save_bytes().unwrap()
+                } else {
+                    Vec::new()
+                };
+                return Err((at, e.to_string(), out, bytes));
+            }
+        }
+        at = to;
+    }
+    Ok((out, bank.save_bytes().unwrap()))
+}
+
+/// The most rows the stream holds at once, read after each row fed alone.
+fn peak_held(spec: &Spec, zeros: bool) -> (usize, usize) {
+    let mut bank = Bank::new(vec![spec.clone()]).unwrap();
+    let (mut peak, mut at) = (0, 0);
+    for i in 0..400 {
+        bank.fit_predict(&burst_rows(zeros, i, i + 1)).unwrap();
+        let held = bank.held_rows_by_group(0).first().map_or(0, |g| g.0);
+        if held > peak {
+            (peak, at) = (held, i);
+        }
+    }
+    (peak, at)
+}
+
+/// `max_held_rows` under `embargo` (review 584, task H), on both sides of
+/// the peak the stream itself reaches, read row by row. At the peak it
+/// changes nothing: every chunking gives the outputs and the saved state of
+/// the stream with no bound, and the rows mature -- the model learns them
+/// and predicts. One below it, every chunking refuses the chunk that holds
+/// the row that would pass it, learning none of it, the bank as it was:
+/// what it gave before is the unbounded stream's first rows, and it saves.
+/// Without the pre-pass the run's own guard stops the bank there, broken.
+/// A row of weight 0 is held for nothing (hard rule 9), so the bursts'
+/// rows of weight 0 take no room: the peak is the one the stream without
+/// them reaches, and the bound at it holds.
+#[test]
+fn max_held_rows_under_an_embargo_on_both_sides_of_the_peak() {
+    let free = held_spec("");
+    let (peak, at) = peak_held(&free, true);
+    let mut dropped = burst_rows(false, 0, 400);
+    let keep: Vec<bool> = (0..400)
+        .map(|i| {
+            let burst = (100..130).contains(&i) || (250..280).contains(&i);
+            !(burst && i % 3 == 0)
+        })
+        .collect();
+    dropped = dropped
+        .filter(&BooleanChunked::from_slice("k".into(), &keep))
+        .unwrap();
+    let mut alone = Bank::new(vec![free.clone()]).unwrap();
+    let mut peak_without = 0;
+    for i in 0..dropped.height() {
+        alone.fit_predict(&dropped.slice(i as i64, 1)).unwrap();
+        peak_without = peak_without.max(alone.held_rows_by_group(0)[0].0);
+    }
+    assert_eq!(peak, peak_without, "a row of weight 0 took room");
+    assert!((250..280).contains(&at) && peak > 30, "peak {peak} at {at}");
+
+    let (whole, bytes) = feed(&free, true, 400, true).unwrap();
+    let pred = whole[0].struct_().unwrap().field_by_name("pred_y").unwrap();
+    let pred = pred.f64().unwrap();
+    assert!(
+        pred.len() - pred.null_count() > 300,
+        "nothing learned: {pred:?}"
+    );
+
+    let at_peak = held_spec(&format!(r#""max_held_rows": {peak}, "#));
+    let below = held_spec(&format!(r#""max_held_rows": {}, "#, peak - 1));
+    for chunk in [1, 7, 60, 400] {
+        // `coef` rides on each chunk's last row, so a chunking is compared
+        // with the same chunking unbounded, and every other field with the
+        // whole stream.
+        let (free_got, _) = feed(&free, true, chunk, true).unwrap();
+        let (got, saved) = feed(&at_peak, true, chunk, true).unwrap();
+        assert!(
+            got.iter().zip(&free_got).all(|(a, b)| a.equals_missing(b)),
+            "chunk {chunk}: the bound at the peak moved an output"
+        );
+        let fields = |s: &Series| s.struct_().unwrap().fields_as_series();
+        for (a, b) in fields(&got[0]).iter().zip(fields(&whole[0]).iter()) {
+            if !a.name().contains("coef") {
+                assert!(a.equals_missing(b), "chunk {chunk}: {} moved", a.name());
+            }
+        }
+        // A row bound is a setting of the run: the state saved under it
+        // loads with none and is the unbounded stream's, to the byte.
+        let loaded = Bank::load_bytes(&saved, Some(std::slice::from_ref(&free))).unwrap();
+        assert_eq!(loaded.save_bytes().unwrap(), bytes, "chunk {chunk}");
+        let (from, e, before, saved) = feed(&below, true, chunk, true).unwrap_err();
+        assert!(
+            from <= at && at < from + chunk,
+            "chunk {chunk}: refused from {from}: {e}"
+        );
+        assert!(
+            e.contains(&format!("above max_held_rows = {}", peak - 1)),
+            "{e}"
+        );
+        assert!(e.contains("learned none of it"), "{e}");
+        assert!(!e.contains("drop"), "{e}");
+        assert!(
+            before
+                .iter()
+                .zip(&free_got)
+                .all(|(a, b)| from == 0 || a.equals_missing(&b.slice(0, from))),
+            "chunk {chunk}"
+        );
+        assert!(!saved.is_empty());
+    }
+    // Without the pre-pass, the run's guard.
+    let (_, e, _, _) = feed(&below, true, 400, false).unwrap_err();
+    assert!(
+        e.contains("stopped after learning part of the chunk"),
+        "{e}"
+    );
+}
+
+/// `max_held_rows` is a part of the group's cap its setting sizes (review
+/// 584, task H), not a share: beside a model it takes the rows times the
+/// most a row takes, the model keeps the rest, and the cap is the group's
+/// in all. Without it the two split what the settings leave. Refused at the
+/// call with its bytes where the part does not fit: under `embargo`, where
+/// the setting is new, against the default cap too; under `label_clock`,
+/// where rheon 2.0.0 took it with no byte cap, only against a cap given.
+#[test]
+fn max_held_rows_is_a_part_of_the_cap_its_setting_sizes() {
+    let cap: u64 = 1 << 20;
+    // A model whose own state reads the cap, beside the held rows.
+    let iso = |extra: &str| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "i", "model": {{"type": "isotonic", "window_rows": 200}},
+                "targets": ["y"], "features": ["x"], "clock": "t", "gap_cap": 1e9,
+                "half_life": 50.0, "embargo": 20.0, {extra}"min_weight": 2.0}}"#
+        ))
+        .unwrap()
+    };
+    let bound = iso("").held_row_bytes_bound();
+    let split = iso(&format!(r#""max_state_bytes": {cap}, "#));
+    assert_eq!(split.model_state_cap(), Some(cap / 2));
+    let n = 3000u64;
+    let sized = iso(&format!(
+        r#""max_state_bytes": {cap}, "max_held_rows": {n}, "#
+    ));
+    assert_eq!(sized.settings_parts(), vec![("max_held_rows", n * bound)]);
+    assert!(
+        sized
+            .shared_parts()
+            .iter()
+            .all(|(what, _)| !what.contains("held"))
+    );
+    assert_eq!(sized.model_state_cap(), Some(cap - n * bound));
+    let words = sized.cap_share_words().unwrap();
+    assert!(
+        words.contains(&format!("max_held_rows's {} bytes", n * bound)),
+        "{words}"
+    );
+    let mut ok = sized.clone();
+    ok.check().unwrap();
+
+    // Past the cap given, both sides of it.
+    let bound = held_spec("").held_row_bytes_bound();
+    let fits = cap / bound;
+    let mut at = held_spec(&format!(
+        r#""max_state_bytes": {cap}, "max_held_rows": {fits}, "#
+    ));
+    at.check().unwrap();
+    let mut over = held_spec(&format!(
+        r#""max_state_bytes": {cap}, "max_held_rows": {}, "#,
+        fits + 1
+    ));
+    let e = over.check().unwrap_err();
+    assert!(
+        e.contains(&format!(
+            "max_held_rows = {} holds up to {} bytes",
+            fits + 1,
+            (fits + 1) * bound
+        )),
+        "{e}"
+    );
+    assert!(e.contains(&format!("past max_state_bytes of {cap}")), "{e}");
+    // Under `embargo` with no cap given, the default holds it.
+    let default = rheon_core::DEFAULT_STATE_BYTES;
+    let mut free = held_spec(&format!(r#""max_held_rows": {}, "#, default / bound));
+    free.check().unwrap();
+    let mut free = held_spec(&format!(r#""max_held_rows": {}, "#, default / bound + 1));
+    let e = free.check().unwrap_err();
+    assert!(e.contains("the default max_state_bytes of 262144"), "{e}");
+    // Under `label_clock` only a cap given does.
+    let label = |extra: &str| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "l", "model": {{"type": "ewridge", "ridge": 1e-6}}, "targets": ["y"],
+                "features": ["x"], "clock": "t", "gap_cap": 1e9, "half_life": 50.0,
+                "label_clock": "avail", "max_held_rows": 1000000, {extra}"min_weight": 2.0}}"#
+        ))
+        .unwrap()
+    };
+    label("").check().unwrap();
+    let e = label(&format!(r#""max_state_bytes": {cap}, "#))
+        .check()
+        .unwrap_err();
+    assert!(e.contains("max_held_rows = 1000000 holds up to"), "{e}");
+    // `drop_oldest` under `embargo` is refused, why named; `"refuse"` is
+    // the default said aloud; neither applies with no delay.
+    let e = held_spec(r#""max_held_rows": 10, "held_overflow": "drop_oldest", "#)
+        .check()
+        .unwrap_err();
+    assert!(e.contains("does not work beside embargo"), "{e}");
+    held_spec(r#""max_held_rows": 10, "held_overflow": "refuse", "#)
+        .check()
+        .unwrap();
+    let mut none: Spec = serde_json::from_str(
+        r#"{"name": "n", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x"],
+            "max_held_rows": 10}"#,
+    )
+    .unwrap();
+    let e = none.check().unwrap_err();
+    assert!(
+        e.contains("under label_clock or embargo, but neither is set"),
+        "{e}"
+    );
+}
+
+/// The model of the bus stream the bound was asked for, scaled down: its
+/// state needs more than the default cap, `isotonic` over a window of rows,
+/// and beside it the rows held under the embargo take more than half the
+/// group's `max_state_bytes`. Without `max_held_rows` it cannot be
+/// configured: with no cap given the model is refused its default, and
+/// with one the held rows get half of it and are refused as they reach it.
+/// With `max_held_rows` the held rows are given their part, the model keeps
+/// the rest, and the stream runs to the end, learning.
+fn bus_case(cap: u64, window: u64, embargo: u64, rows: usize, chunk: usize) {
+    let make = |extra: &str| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "bus", "model": {{"type": "isotonic", "window_rows": {window}}},
+                "targets": ["y"], "features": ["x"], "clock": "t", "gap_cap": 1e9,
+                "half_life": "inf", "embargo": {embargo}.0, {extra}"min_weight": 2.0}}"#
+        ))
+        .unwrap()
+    };
+    let frame = |from: usize, n: usize| {
+        let t: Vec<f64> = (from..from + n).map(|i| i as f64).collect();
+        let x: Vec<f64> = t
+            .iter()
+            .map(|v| ((v * 0.37).sin() * 1000.0).round())
+            .collect();
+        let y: Vec<f64> = x.iter().map(|v| v / 500.0 + 1.0).collect();
+        df!("t" => t, "x" => x, "y" => y).unwrap()
+    };
+    // The model alone needs more than the default.
+    let e = make("").check().unwrap_err();
+    assert!(e.contains("max_state_bytes"), "{e}");
+    let bound = make("").held_row_bytes_bound();
+    let held = (embargo + 1) * bound;
+    assert!(
+        2 * held > cap,
+        "the held rows need {held}, not past half of {cap}"
+    );
+    // With a cap, the held rows' half refuses them.
+    let mut bank = Bank::new(vec![make(&format!(r#""max_state_bytes": {cap}, "#))]).unwrap();
+    let mut at = 0;
+    let refused = loop {
+        match bank.fit_predict(&frame(at, chunk)) {
+            Ok(_) => at += chunk,
+            Err(e) => break e.to_string(),
+        }
+        assert!(at < rows, "never refused");
+    };
+    assert!(
+        refused.contains("until their labels are known"),
+        "{refused}"
+    );
+    assert!(refused.contains("give max_held_rows"), "{refused}");
+    // With `max_held_rows`, it runs.
+    let s = make(&format!(
+        r#""max_state_bytes": {cap}, "max_held_rows": {}, "#,
+        embargo + 1
+    ));
+    let model = s.model_state_cap().unwrap();
+    assert!(
+        model > rheon_core::DEFAULT_STATE_BYTES && model + held <= cap,
+        "{model}"
+    );
+    let mut bank = Bank::new(vec![s]).unwrap();
+    let mut learned = 0;
+    for at in (0..rows).step_by(chunk) {
+        let out = bank.fit_predict(&frame(at, chunk)).unwrap();
+        let pred = out[0].struct_().unwrap().field_by_name("pred_y").unwrap();
+        learned += pred.len() - pred.null_count();
+    }
+    let (n_held, bytes) = bank.held_rows_by_group(0)[0];
+    assert_eq!(n_held as u64, embargo, "{n_held}");
+    assert!(2 * bytes > cap, "held {bytes} of {cap}");
+    assert!(learned > rows - embargo as usize - chunk, "{learned}");
+    assert!(
+        bank.take_notices()
+            .iter()
+            .all(|n| !n.contains("labels are known"))
+    );
+}
+
+#[test]
+fn a_model_past_its_default_beside_held_rows_past_half_the_cap_runs() {
+    bus_case(2 << 20, 8000, 5000, 12_000, 1000);
+}
+
+/// The field case at full size: a group's whole 64 MiB, the rows held
+/// under the embargo above 32 MiB of it.
+#[test]
+#[ignore = "extended: 170,000 rows, about 40 MiB held (7.8 s)"]
+fn the_bus_stream_at_full_size_runs() {
+    bus_case(64 << 20, 40_000, 150_000, 170_000, 10_000);
 }

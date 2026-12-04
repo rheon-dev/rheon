@@ -254,8 +254,18 @@ shows them at work.
     nothing: it is scored as ``predict`` scores it, from the rows learned
     before it, so it does not see a label that matured at its own clock,
     and a later row at an earlier clock is never scored by a model that
-    learned a label still held there. Units: clock units, or without a
-    ``clock`` the group's rows, a skipped row included.
+    learned a label still held there. The held rows are part of the
+    group's state, which ``max_state_bytes`` bounds in all: without
+    ``max_held_rows`` they split what is left with the model's instances,
+    half each beside one model. ``max_held_rows`` bounds them by count and
+    gives them a part of the cap of their own, that many rows at the most
+    bytes a held row takes, said at the call; the model keeps the rest.
+    Give it where the rows held over the embargo need more than their
+    share, or a model more than half. A chunk that would hold more is
+    refused, the bank as it was. ``held_overflow="drop_oldest"`` is refused
+    beside an embargo: every row waits the same delay, so the row that
+    arrived first is the next to be learned. Units: clock units, or without
+    a ``clock`` the group's rows, a skipped row included.
 ``label_clock``, ``max_held_rows``, ``held_overflow``
     Why: when each label arrives at a time of its own, a flight's delay at
     its landing, one delay for every row learns some labels before they are

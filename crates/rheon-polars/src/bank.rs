@@ -1460,6 +1460,13 @@ fn process<'s>(
                                 outs.push((si, Err(over_state_cap(spec, key, bytes, cap, owner))));
                                 break 'segments;
                             }
+                            if let Some((held, max)) = stream.held_rows_past_bound(spec) {
+                                outs.push((
+                                    si,
+                                    Err(refusals::over_held_rows(spec, key, held, max, false)),
+                                ));
+                                break 'segments;
+                            }
                             if let Some((bytes, cap)) = stream.held_rows_over(spec) {
                                 outs.push((
                                     si,
@@ -5174,6 +5181,12 @@ impl Bank {
             // So are `window_budget` and `refit_budget` (review 584, CC-A2).
             let unsharded = |mut s: Spec| {
                 s.max_state_bytes = None;
+                // So is a row bound that refuses, past which nothing is
+                // learned differently (review 584, task H); one that drops
+                // the oldest row changes what is learned.
+                if !s.drops_oldest_held() {
+                    s.max_held_rows = None;
+                }
                 s.model.clear_run_budgets();
                 if let Some(cap) = s.model.model_max_state_bytes_mut() {
                     *cap = None;

@@ -51,6 +51,45 @@ pub(super) fn over_state_cap_before(
     polars_err!(ComputeError: "{}", text)
 }
 
+/// The error for a group that would hold more rows for their labels than
+/// `max_held_rows` under `embargo` (review 584, task H): the rows past the
+/// setting are refused, never dropped, since every row waits the same delay
+/// and the row that arrived first is the next to be learned. `before`: found
+/// on the pre-pass's copy, the bank as it was; else as the rows went in.
+pub(super) fn over_held_rows(
+    spec: &Spec,
+    key: &GroupKey,
+    held: u64,
+    max: u64,
+    before: bool,
+) -> PolarsError {
+    let group = super::group_label(spec, key);
+    let why = spec.embargo.as_ref().map_or_else(
+        || "its formula targets' look-ahead".to_string(),
+        |e| format!("embargo = {e}"),
+    );
+    let name = &spec.name;
+    let text = if before {
+        format!(
+            "spec {name:?}{group}: it would hold {held} rows until their labels are known \
+             ({why}), above max_held_rows = {max}, so the bank refused the chunk and learned none \
+             of it. Shorten the embargo, or raise max_held_rows with max_state_bytes to hold its \
+             rows beside the model's state: both are settings of the run, so the bank saved now \
+             loads under larger ones and takes the chunk."
+        )
+    } else {
+        format!(
+            "spec {name:?}{group}: it would hold {held} rows until their labels are known \
+             ({why}), above max_held_rows = {max}, so the bank stopped after learning part of the \
+             chunk, and learned none of the rows from the one that would have passed it. Shorten \
+             the embargo, or raise max_held_rows with max_state_bytes to hold its rows beside the \
+             model's state: both are settings of the run, so the state saved before this chunk \
+             loads under larger ones; feed it this chunk again."
+        )
+    };
+    polars_err!(ComputeError: "{}", text)
+}
+
 /// Where a state past `max_state_bytes` was found, which decides what the
 /// bank did and the way back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,15 +134,21 @@ pub(crate) fn over_state_cap_message(
         format!("the default max_state_bytes of {cap}, which a spec gets when it sets none")
     };
     let (window, shorten) = if owner == crate::stream::StateCapOwner::HeldRows {
-        // The remedy is the one this spec accepts: `max_held_rows` is
-        // `label_clock`'s alone, and only with `drop_oldest` does it keep a
-        // byte cap from refusing (a plain row bound refuses sooner).
+        // The remedy is the one this spec accepts. Under `label_clock`
+        // only `drop_oldest` keeps a byte cap from refusing (a plain row
+        // bound refuses sooner); under `embargo`, `max_held_rows` sizes the
+        // held rows' part of the cap, so the model keeps the rest (task H).
         let (why, shorten) = match (&spec.embargo, &spec.label_clock) {
             (Some(e), _) if spec.targets.any_formula() => (
                 format!("embargo = {e}"),
-                "Shorten the embargo or the formula targets' look-ahead",
+                "Shorten the embargo or the formula targets' look-ahead, or give max_held_rows, \
+                 which sizes the held rows' part of the cap apart from the model's",
             ),
-            (Some(e), _) => (format!("embargo = {e}"), "Shorten the embargo"),
+            (Some(e), _) => (
+                format!("embargo = {e}"),
+                "Shorten the embargo, or give max_held_rows, which sizes the held rows' part of \
+                 the cap apart from the model's",
+            ),
             (None, Some(l)) => (
                 format!("label_clock = {}", label_columns(l)),
                 "Give label times nearer their rows, or give max_held_rows with \

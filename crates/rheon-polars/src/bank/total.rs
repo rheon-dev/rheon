@@ -116,6 +116,18 @@ impl Bank {
             .saturating_add(notices)
     }
 
+    /// For each group of the `si`-th spec, the rows it holds for their
+    /// labels and the bytes they take, as the cap counts them: what the
+    /// tests hold [`Spec::held_row_bytes_bound`] against.
+    #[doc(hidden)]
+    pub fn held_rows_by_group(&self, si: usize) -> Vec<(usize, u64)> {
+        self.states.get(si).map_or_else(Vec::new, |hm| {
+            hm.values()
+                .map(|s| (s.persisted.pending.len(), s.held_row_bytes()))
+                .collect()
+        })
+    }
+
     /// The refusal of a chunk that would take the bank past a
     /// `max_total_bytes` the caller set, its `new` groups admitted: before
     /// any row is learned, so the bank is left as it was.
@@ -177,17 +189,21 @@ impl Bank {
                         // refusal's, `refusals::over_state_cap_message`).
                         let shorten = match (&spec.embargo, &spec.label_clock) {
                             (Some(_), _) if spec.targets.any_formula() => {
-                                "shorten the embargo or the look-ahead"
+                                "with max_held_rows to size the held rows' part of it, or \
+                                 shorten the embargo or the look-ahead"
                             }
-                            (Some(_), _) => "shorten the embargo",
-                            (None, Some(_)) => "give label times nearer their rows",
-                            (None, None) => "shorten the look-ahead",
+                            (Some(_), _) => {
+                                "with max_held_rows to size the held rows' part of it, or \
+                                 shorten the embargo"
+                            }
+                            (None, Some(_)) => "or give label times nearer their rows",
+                            (None, None) => "or shorten the look-ahead",
                         };
                         self.notices.push(format!(
                             "spec {:?}: a group holds {held} bytes of rows until their labels \
                              are known, past the {} a group's state is held to where \
                              max_state_bytes is not given, which a future major release refuses. \
-                             Give max_state_bytes to choose the cap, or {shorten}.",
+                             Give max_state_bytes to choose the cap, {shorten}.",
                             spec.name,
                             rheon_core::DEFAULT_STATE_BYTES
                         ));

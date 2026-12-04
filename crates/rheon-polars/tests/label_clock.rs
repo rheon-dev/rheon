@@ -900,7 +900,8 @@ fn every_refusal_beside_it_names_the_setting_and_the_remedy() {
         ),
         (
             r#""model": {"type": "ewridge"}, "max_held_rows": 4"#,
-            "max_held_rows applies only under label_clock",
+            "max_held_rows applies only where rows are held for a delay, under label_clock or \
+             embargo",
         ),
         (
             r#""model": {"type": "ewridge"}, "label_clock": "avail", "max_held_rows": 0"#,

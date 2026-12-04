@@ -445,6 +445,16 @@ class TestRefusals:
         with pytest.raises(ValueError, match="above max_held_rows = 2"):
             rp.ModelBank([spec(max_held_rows=2)]).fit_predict(df)
 
+    def test_a_full_buffer_under_an_embargo(self):
+        # The row bound holds under `embargo` too, by refusing the chunk; a
+        # drop of the oldest row, the next to be learned there, is refused.
+        df = frame(n=200, seed=6)
+        under = spec(label_clock=None, embargo=20.0, max_held_rows=3)
+        with pytest.raises(ValueError, match="above max_held_rows = 3"):
+            rp.ModelBank([under]).fit_predict(df)
+        with pytest.raises(ValueError, match='held_overflow="drop_oldest" does not work beside'):
+            rp.ModelBank([{**under, "held_overflow": "drop_oldest"}])
+
     def test_a_label_column_of_another_kind_than_the_clock(self):
         df = frame(n=50, seed=7).with_columns(avail=pl.col("avail").cast(pl.String))
         with pytest.raises(TypeError, match='label_clock column "avail" is String'):

@@ -3046,8 +3046,14 @@ pub struct Spec {
     /// differ. Not written while `None`, so no other spec's bytes move.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_clock: Option<LabelClock>,
-    /// The most rows a group may hold for their label times; `None` holds
-    /// any number. Past it, `held_overflow` decides.
+    /// The most rows a group may hold for their labels, under `label_clock`
+    /// or `embargo`; `None` holds any number. Past it, `held_overflow`
+    /// decides under `label_clock`; under `embargo` the chunk is refused.
+    /// Given beside `max_state_bytes`, the rows are a part of the group's
+    /// cap of their own, sized by this setting at the most bytes a held row
+    /// takes ([`Spec::held_row_bytes_bound`]), and the model's state keeps
+    /// the rest, where without it the two split what the settings leave
+    /// (review 584, task H).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_held_rows: Option<u64>,
     /// `"refuse"` (the default) or `"drop_oldest"` ([`HELD_OVERFLOW`]).

@@ -6,7 +6,9 @@
 //! first on a copy of its state, which is dropped: only near the cap does a
 //! group pay for the copy. The rows held for their labels (`embargo`, a
 //! formula target, `label_clock`) are checked the same way against a
-//! `max_state_bytes` the spec gives (review 584, P4a-8). A spec that closes
+//! `max_state_bytes` the spec gives (review 584, P4a-8), and under `embargo`
+//! against `max_held_rows` (task H): the copy runs the release rule itself,
+//! so the bound is held by the one rule that holds and releases the rows. A spec that closes
 //! its groups on a session change is replayed span by span, a fresh stream
 //! at each boundary, as the run does. When a `prior_from` child is at risk,
 //! its ancestor specs are replayed on copies in topological layer order first
@@ -202,7 +204,8 @@ pub(super) fn refusal(
             // The rows held for their labels rise and fall within a run, so
             // near their cap the copy runs a row at a time and is read after
             // each: the refusal is then the same at any chunking.
-            let row_by_row = stream.held_rows_could_pass(spec, idx.len());
+            // `max_held_rows` is read from the run's own peak (`held_peak`).
+            let row_by_row = stream.held_bytes_could_pass(spec, idx.len());
             let sc = &cols[*si];
             let prior_rows = gathered_priors[*si].as_ref().or(sc.prior.as_ref());
             let gh = crate::stream::draw_group_hash(spec, key);
@@ -267,6 +270,9 @@ pub(super) fn refusal(
                 }
                 if let Some((bytes, cap, owner)) = copy.state_over_cap() {
                     return Some(over_state_cap_before(spec, key, bytes, cap, owner));
+                }
+                if let Some((held, max)) = copy.held_rows_past_bound(spec) {
+                    return Some(refusals::over_held_rows(spec, key, held, max, true));
                 }
                 if let Some((bytes, cap)) = copy.held_rows_over(spec) {
                     return Some(over_state_cap_before(

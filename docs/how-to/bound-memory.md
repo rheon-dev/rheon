@@ -256,7 +256,7 @@ in flight have bounds of their own.**
 |---|---|---|
 | the groups a bank keeps | `group_close`, or `bank.drop_groups(...)` | [Bound the memory of many groups](fit-one-model-per-group.md#bound-the-memory-of-many-groups) |
 | a hard window's snapshots | `window_budget` | [Cap the snapshots' memory](forget-rows-past-a-window.md#cap-the-snapshots-memory) |
-| the rows a delay holds | the `embargo` or the `label_clock` delay, times the rows' rate; `max_held_rows` caps the rows `label_clock` holds in each group | [Learn targets known late](learn-targets-known-late.md) |
+| the rows a delay holds | the `embargo` or the `label_clock` delay, times the rows' rate; `max_held_rows` caps the rows held in each group, and beside `max_state_bytes` gives them a part of the cap of their own, so the model keeps the rest | [Learn targets known late](learn-targets-known-late.md) |
 | the chunks in flight | `chunk_size` | [Set the chunk size](set-the-chunk-size.md) |
 | the open bars of `rp.stream.bars` | `max_state_bytes` (one group's open bar, refused when the call is built or when a group's key takes it past), `max_total_bytes` (the groups together, 1 GiB by default, with a warning at half), and `group_close="monotone"` for a key that only grows, such as a day | the docstring of `rp.stream.bars` |
 | the groups of `rp.stream.refresh_time` and `rp.stream.merge` | no setting yet: each keeps a small state for every group it has seen, a few hundred bytes for a few series, so a `group` that only grows, such as a trading day, grows the state with the stream; group by a key with a bounded number of values, or run each day as its own query | the docstrings of `rp.stream.refresh_time` and `rp.stream.merge` |

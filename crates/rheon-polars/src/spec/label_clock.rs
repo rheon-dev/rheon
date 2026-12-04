@@ -62,7 +62,9 @@ impl<'de> Deserialize<'de> for LabelClock {
 
 /// What a full buffer of held rows does: `"refuse"` the chunk (the
 /// default), or `"drop_oldest"`, which drops the held row that arrived
-/// first and counts it in `labels_dropped`.
+/// first and counts it in `labels_dropped`. Under `embargo` only
+/// `"refuse"`: every row waits the same delay, so the row that arrived first
+/// is the next to be learned.
 pub const HELD_OVERFLOW: [&str; 2] = ["refuse", "drop_oldest"];
 
 impl Spec {
@@ -77,19 +79,8 @@ impl Spec {
         let name = &self.name;
         // Every problem at once: none of these reads what another refuses.
         let mut no = rheon_core::Refusals::new();
+        self.check_held_bound(&mut no);
         let Some(label) = &self.label_clock else {
-            for (param, given) in [
-                ("max_held_rows", self.max_held_rows.is_some()),
-                ("held_overflow", self.held_overflow.is_some()),
-            ] {
-                if given {
-                    no.refuse(format!(
-                        "spec {name:?}: {param} applies only under label_clock, which holds \
-                         each row until its target becomes known, but label_clock is not set. \
-                         Give label_clock, or leave {param} out."
-                    ));
-                }
-            }
             return no.finish();
         };
         if let LabelClock::PerTarget(cols) = label {
@@ -202,6 +193,29 @@ impl Spec {
                 self.model.kind_name()
             ));
         }
+        no.finish()
+    }
+
+    /// `max_held_rows` and `held_overflow`: where rows are held for a
+    /// delay, under `label_clock` or `embargo` (review 584, task H), and
+    /// what a full buffer does.
+    fn check_held_bound(&self, no: &mut rheon_core::Refusals) {
+        let name = &self.name;
+        if self.label_clock.is_none() && self.embargo.is_none() {
+            for (param, given) in [
+                ("max_held_rows", self.max_held_rows.is_some()),
+                ("held_overflow", self.held_overflow.is_some()),
+            ] {
+                if given {
+                    no.refuse(format!(
+                        "spec {name:?}: {param} applies only where rows are held for a delay, \
+                         under label_clock or embargo, but neither is set. Give one, or leave \
+                         {param} out."
+                    ));
+                }
+            }
+            return;
+        }
         if self.max_held_rows == Some(0) {
             no.refuse(format!(
                 "spec {name:?}: max_held_rows must be at least 1, but it is 0, which holds no \
@@ -218,8 +232,19 @@ impl Spec {
                 &HELD_OVERFLOW,
                 o,
             ));
+        } else if self.label_clock.is_none() && self.drops_oldest_held() {
+            // Every row waits the same delay, so the row that arrived first
+            // is the next to be learned: dropping it, under a steady rate
+            // past the bound, drops every row before it matures, and the
+            // model learns nothing.
+            no.refuse(format!(
+                "spec {name:?}: held_overflow=\"drop_oldest\" does not work beside embargo, \
+                 where every row waits the same delay, so the row that arrived first is the \
+                 next to be learned, and while rows arrive faster than max_held_rows over the \
+                 embargo every row is dropped before it is learned. Raise max_held_rows, or \
+                 shorten the embargo, and leave held_overflow out to refuse a chunk past it."
+            ));
         }
-        no.finish()
     }
 }
 

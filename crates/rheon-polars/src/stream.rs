@@ -103,7 +103,7 @@ pub use any_model::AnyModel;
 mod build;
 pub use build::{build_models, build_models_for, draw_group_hash};
 use build::{build_one_for, constraint, huber_scale_of, resid_window};
-pub(crate) use build::{default_bin_warm, init_rule};
+pub(crate) use build::{default_bin_warm, init_rule, outputs_per_instance};
 mod model_cfgs;
 use model_cfgs::read_floor;
 mod dist_fit_rows;
@@ -283,7 +283,7 @@ impl HeldBreak {
 
 mod label_delay;
 pub use label_delay::PendingRow;
-use label_delay::{LabelRun, held_kind};
+use label_delay::{LabelRun, held_kind, held_peak};
 
 /// A spec's `embargo` as the release compares the elapsed clock with it
 /// (docs/PLAN.md task 176): its clock units, and its integer nanoseconds
@@ -1026,6 +1026,11 @@ pub struct Stream {
     /// The bytes the bank's total last read of this group's data-sized parts
     /// (`bank::total`), carried across a session's fresh stream. Not state.
     pub(crate) held_noted: u64,
+    /// The most rows the last run held for their labels at once, a row's
+    /// own included before the next releases any: what `max_held_rows`
+    /// under `embargo` is held to on the pre-pass's copy, whatever the run's
+    /// length (review 584, task H). Not state.
+    pub(crate) held_peak: usize,
 }
 
 /// How the bank follows a group's refit reservation through one chunk, for
@@ -1695,6 +1700,7 @@ impl Stream {
             skipped_in_run: false,
             refit_watch: RefitWatch::default(),
             held_noted: 0,
+            held_peak: 0,
         })
         .inspect(|stream| {
             // The bank replays only the rings of a spec that says it keeps
@@ -2845,6 +2851,7 @@ impl Stream {
             &mut self.persisted.labels_dropped,
             &mut places,
         );
+        let held_before = self.persisted.pending.len();
         let released = Self::apply_label_delay(
             self.embargo,
             &mut self.persisted.pending,
@@ -2857,6 +2864,9 @@ impl Stream {
             keep_cuts.then_some(&mut front_cuts),
             labels.as_mut(),
         );
+        if self.embargo.is_some() {
+            self.held_peak = held_peak(held_before, &plans);
+        }
 
         // A released row whose formula target resolved with a value, and
         // whose plain targets gave none at its row, is learned from now

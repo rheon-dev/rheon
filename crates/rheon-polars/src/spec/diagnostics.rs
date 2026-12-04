@@ -675,6 +675,66 @@ impl Spec {
         self.embargo.is_some() || self.label_clock.is_some() || self.targets.any_formula()
     }
 
+    /// The most bytes one row held for its label takes, from the spec
+    /// alone (the width of a prediction read from one model built for it):
+    /// the row (its features and targets), and for each model
+    /// instance the record of what the row was scored with -- its
+    /// prediction for each slot and, where a diagnostic reads them at the
+    /// release, the conformal radius or each level's two offsets, the
+    /// spread `emit_conformal_p` scales by, the row's own error inflation
+    /// and the prediction before the gates. An upper bound: a part a model
+    /// cannot give (a row inflation it does not compute) is counted all
+    /// the same (review 584, task H; `state_cap_contract.rs` holds it over
+    /// every kind against the bytes a held row takes).
+    pub fn held_row_bytes_bound(&self) -> u64 {
+        let width =
+            crate::stream::outputs_per_instance(self).unwrap_or_else(|| self.slots_per_instance());
+        self.held_row_bytes_for(width)
+    }
+
+    /// [`Self::held_row_bytes_bound`] for instances whose prediction is
+    /// `width` slots wide.
+    pub fn held_row_bytes_for(&self, width: usize) -> u64 {
+        let instances = self.decays().map_or(1, |d| d.len()).max(1) as u64;
+        let multi = if self.uses_multi_conformal() {
+            2 * self.conformal_level_count() as u64
+        } else {
+            0
+        };
+        let parts = 1
+            + u64::from(self.uses_legacy_conformal())
+            + multi
+            + u64::from(self.emit_conformal_p)
+            + u64::from(self.reads_row_inflation())
+            + u64::from(!self.model.predicts_no_target());
+        let record = (std::mem::size_of::<Vec<f64>>() as u64)
+            .saturating_add((width as u64).saturating_mul(parts).saturating_mul(8));
+        let row = std::mem::size_of::<crate::stream::PendingRow>() as u64
+            + 8 * self.k() as u64
+            + 16 * self.m() as u64;
+        row.saturating_add(instances.saturating_mul(record))
+    }
+
+    /// The bytes `max_held_rows` holds the rows held for their labels to,
+    /// in a group: the rows times [`Self::held_row_bytes_bound`]. A part of
+    /// the group's cap of its own, sized by the setting (review 584, task
+    /// H), where without it the held rows share what the settings leave.
+    pub fn held_rows_part(&self) -> Option<u64> {
+        self.max_held_rows
+            .filter(|_| self.holds_rows())
+            .map(|n| n.saturating_mul(self.held_row_bytes_bound()))
+    }
+
+    /// The row bound held on a copy of the group before the chunk is
+    /// learned (`bank::cap_prepass`): `max_held_rows` under `embargo` or a
+    /// formula target. Under `label_clock` the bank checks it on the
+    /// chunk's schedule ([`crate::Stream::check_labels`]), where
+    /// `held_overflow` decides.
+    pub fn held_rows_bound(&self) -> Option<u64> {
+        self.max_held_rows
+            .filter(|_| self.label_clock.is_none() && self.holds_rows())
+    }
+
     /// `max_state_bytes` as given: on the spec, or inside `model`, where a
     /// spec written before the key moved to the spec carries it (the spec
     /// refuses both). The one reading of the key (review 584, CC4): the
@@ -728,7 +788,8 @@ impl Spec {
     /// The parts of a group's state that its settings size and that read
     /// the group's cap, each with its bytes in a group, over every instance
     /// and slot: the robust standard errors' sandwiches, the feature KS
-    /// rings, ARCH LM's and White's sums. The one account of them (review
+    /// rings, ARCH LM's and White's sums, and the rows `max_held_rows`
+    /// holds for their labels. The one account of them (review
     /// 584, X3-2): together they and the parts the data sizes are held to
     /// one `max_state_bytes`.
     pub fn settings_parts(&self) -> Vec<(&'static str, u64)> {
@@ -757,6 +818,9 @@ impl Spec {
                 "emit_white",
                 slots().saturating_mul(rheon_core::WhiteTest::state_bytes(self.k(), full) as u64),
             ));
+        }
+        if let Some(bytes) = self.held_rows_part() {
+            parts.push(("max_held_rows", bytes));
         }
         parts
     }
@@ -788,7 +852,8 @@ impl Spec {
         if self.uses_calibration_clock_hac() {
             parts.push(("the calibration's clock rings", 1));
         }
-        if self.holds_rows() {
+        // `max_held_rows` makes the held rows a part the settings size.
+        if self.holds_rows() && self.held_rows_part().is_none() {
             parts.push(("rows held for their labels", 1));
         }
         parts
@@ -1257,13 +1322,46 @@ impl Spec {
                 .map(|(what, b)| format!("{what} {b}"))
                 .collect();
             no.refuse(format!(
-                "spec {:?}: the diagnostics' state holds {total} bytes in each group ({}), past \
-                 max_state_bytes of {cap}, which is the group's in all. Turn one of them off, \
-                 lower its lags or window, or raise max_state_bytes (at most 64 MiB).",
+                "spec {:?}: the parts its settings size hold {total} bytes in each group ({}), \
+                 past max_state_bytes of {cap}, which is the group's in all. Turn one of them \
+                 off, lower its lags, window or rows, or raise max_state_bytes (at most 64 MiB).",
                 self.name,
                 each.join(", ")
             ));
         }
+    }
+
+    /// The rows `max_held_rows` holds, at the most bytes a row takes,
+    /// against the group's cap (review 584, task H): a part its settings
+    /// size, refused at the call with its bytes, never as the rows go in.
+    /// Under `embargo` the setting is new, so a spec that gives no
+    /// `max_state_bytes` is held to the default; under `label_clock`, where
+    /// rheon 2.0.0 took it with no byte cap, only to a cap the spec gives.
+    pub(super) fn check_held_rows_part(&self, no: &mut rheon_core::Refusals) {
+        let (Some(rows), Some(bytes)) = (self.max_held_rows, self.held_rows_part()) else {
+            return;
+        };
+        let given = self.state_cap_given();
+        let Some(cap) = given.or_else(|| self.label_clock.is_none().then(|| self.state_cap()))
+        else {
+            return;
+        };
+        if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING || bytes <= cap {
+            return;
+        }
+        let what = if given.is_some() {
+            format!("max_state_bytes of {cap}")
+        } else {
+            format!("the default max_state_bytes of {cap}, which a spec gets when it sets none")
+        };
+        no.refuse(format!(
+            "spec {:?}: max_held_rows = {rows} holds up to {bytes} bytes of rows in each group \
+             until their labels are known, {} a row, past {what}, which is the group's in all. \
+             Lower max_held_rows, or raise max_state_bytes (at most 64 MiB) to hold the rows \
+             beside the model's state.",
+            self.name,
+            self.held_row_bytes_bound()
+        ));
     }
 
     /// Validate top-level `Spec::max_state_bytes` placement across all model kinds.

@@ -958,6 +958,16 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`max_held_rows` under `embargo`, the held rows a part of the cap of their
+  own** (PLAN 585 H): beside `max_state_bytes` the rows held for their labels
+  split what the settings leave with the model, so a model past its default
+  beside a held queue past half the cap (32 MiB at the ceiling) could not be
+  configured. Under `embargo` or `label_clock`, `max_held_rows` now counts
+  the rows inside the cap as that many at the most bytes a held row takes,
+  said at the call, and the model keeps the rest; under `embargo` a chunk
+  past it is refused whole, and `held_overflow="drop_oldest"` is refused.
+  A bound that refuses is a setting of the run, left out of a load's
+  comparison. No output moves.
 - **`Bank::is_broken`** in `rheon-polars` and `rheon-bank` (PLAN 585): whether
   a chunk was refused after the bank learned part of it, after which every
   call is refused until a saved state is loaded.
@@ -2232,9 +2242,9 @@ functions or window operators, outside the `Moves:` grammar.
   where the pre-pass does not replay the spec (a `compare` spec), not only
   on the pre-pass. No output moves.
 - **A held-row refusal names a remedy the spec accepts** (PLAN 585): it
-  said "give max_held_rows" whatever held the rows, a setting refused
-  beside `embargo` or a formula target. It now names the embargo, the
-  formula targets' look-ahead, or under `label_clock` label times nearer
+  said "give max_held_rows" whatever held the rows, a setting then refused
+  beside `embargo` or a formula target. It now names the embargo and
+  `max_held_rows`, the formula targets' look-ahead, or under `label_clock` label times nearer
   their rows or `max_held_rows` with `held_overflow="drop_oldest"`; it
   prints the `label_clock` column by name, and the notice past the default
   names the same remedies.

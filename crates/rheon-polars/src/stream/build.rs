@@ -163,6 +163,21 @@ pub(super) fn build_one(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
 }
 
 /// [`build_one`] for a specific group's Philox coordinate `group_hash`.
+/// The width of one model instance's prediction, read from a model built
+/// for `spec` with no held-row bound and the largest cap, so the probe needs
+/// no bound of its own and no cap refuses it (review 584, task H). `None`
+/// where the spec builds no model, which its own check then names.
+pub(crate) fn outputs_per_instance(spec: &Spec) -> Option<usize> {
+    let mut probe = spec.clone();
+    probe.max_held_rows = None;
+    probe.max_state_bytes = Some(rheon_core::STATE_BYTES_CEILING);
+    if let Some(cap) = probe.model.model_max_state_bytes_mut() {
+        *cap = None;
+    }
+    let (_, decay) = probe.decays().ok()?.into_iter().next()?;
+    build_one_for(&probe, decay, 0).ok().map(|m| m.n_outputs())
+}
+
 pub(super) fn build_one_for(
     spec: &Spec,
     decay: Decay,

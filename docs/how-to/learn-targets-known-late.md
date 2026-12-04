@@ -91,6 +91,7 @@ edges:**
 | at a clock break | nothing is released early. A clock break's own effect, such as a lag ring's clearing or `session_shrink`'s blend, waits with the row after it, and runs when that row is learned. A reset drops the rows still waiting |
 | at the end of the stream | the rows still waiting are not learned, unless the state is saved and another run resumes from it |
 | in the state | the waiting rows are saved with it: one row's values for each row inside the delay, in each group |
+| how many rows wait | as many as arrive inside the delay. Under `max_state_bytes` they split what is left of the cap with the model, half each beside one model. `max_held_rows` bounds them per group and gives them a part of the cap of their own, that many rows at the most bytes a held row takes, so the model keeps the rest: give it when the rows inside the delay need more than half the cap, or the model does. Past it the chunk is refused, the bank as it was. `held_overflow="drop_oldest"` is refused here, since every row waits the same delay and the row that arrived first is the next to be learned |
 | row by row | `emit_clocks=True`, on any model, writes `scored_clock` and `learned_clock` |
 
 ## Give each row its own target time
