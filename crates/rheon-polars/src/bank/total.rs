@@ -173,11 +173,21 @@ impl Bank {
                         && !self.total.held_said.get(si).copied().unwrap_or(true)
                     {
                         self.total.held_said[si] = true;
+                        // What holds the rows names the remedy (the
+                        // refusal's, `refusals::over_state_cap_message`).
+                        let shorten = match (&spec.embargo, &spec.label_clock) {
+                            (Some(_), _) if spec.targets.any_formula() => {
+                                "shorten the embargo or the look-ahead"
+                            }
+                            (Some(_), _) => "shorten the embargo",
+                            (None, Some(_)) => "give label times nearer their rows",
+                            (None, None) => "shorten the look-ahead",
+                        };
                         self.notices.push(format!(
                             "spec {:?}: a group holds {held} bytes of rows until their labels \
                              are known, past the {} a group's state is held to where \
                              max_state_bytes is not given, which a future major release refuses. \
-                             Give max_state_bytes to choose the cap, or shorten the embargo.",
+                             Give max_state_bytes to choose the cap, or {shorten}.",
                             spec.name,
                             rheon_core::DEFAULT_STATE_BYTES
                         ));

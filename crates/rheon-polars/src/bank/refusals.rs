@@ -64,6 +64,14 @@ pub(crate) enum CapFound {
     AtLoad,
 }
 
+/// The column or columns a `label_clock` reads, as the caller wrote them.
+fn label_columns(l: &crate::spec::LabelClock) -> String {
+    match l {
+        crate::spec::LabelClock::One(c) => format!("{c:?}"),
+        crate::spec::LabelClock::PerTarget(cs) => format!("{cs:?}"),
+    }
+}
+
 /// The words of [`over_state_cap`], wherever the state was found past its
 /// cap. A cap is a setting of the run, not of the fit (review 584, P5-1), so
 /// every way back keeps the fit: a state saved before the chunk loads under
@@ -87,14 +95,28 @@ pub(crate) fn over_state_cap_message(
         format!("the default max_state_bytes of {cap}, which a spec gets when it sets none")
     };
     let (window, shorten) = if owner == crate::stream::StateCapOwner::HeldRows {
-        let why = match (&spec.embargo, &spec.label_clock) {
-            (Some(e), _) => format!("embargo = {e}"),
-            (None, Some(l)) => format!("label_clock = {l:?}"),
-            (None, None) => "its formula targets' look-ahead".to_string(),
+        // The remedy is the one this spec accepts: `max_held_rows` is
+        // `label_clock`'s alone, and only with `drop_oldest` does it keep a
+        // byte cap from refusing (a plain row bound refuses sooner).
+        let (why, shorten) = match (&spec.embargo, &spec.label_clock) {
+            (Some(e), _) if spec.targets.any_formula() => (
+                format!("embargo = {e}"),
+                "Shorten the embargo or the formula targets' look-ahead",
+            ),
+            (Some(e), _) => (format!("embargo = {e}"), "Shorten the embargo"),
+            (None, Some(l)) => (
+                format!("label_clock = {}", label_columns(l)),
+                "Give label times nearer their rows, or give max_held_rows with \
+                 held_overflow=\"drop_oldest\", which drops the row that arrived first",
+            ),
+            (None, None) => (
+                "its formula targets' look-ahead".to_string(),
+                "Shorten the formula targets' look-ahead",
+            ),
         };
         (
             format!("the rows it holds until their labels are known ({why})"),
-            "Shorten the embargo, or give max_held_rows",
+            shorten,
         )
     } else if owner == crate::stream::StateCapOwner::CalibrationClock {
         let emb = spec

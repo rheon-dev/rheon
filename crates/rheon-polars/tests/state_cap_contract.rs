@@ -922,10 +922,7 @@ fn a_prior_from_childs_cap_is_held_on_both_sides_of_its_threshold() {
 /// the pre-pass on and off give the same outputs and the same saved bytes.
 #[test]
 fn a_parents_session_close_inside_the_chunk_replays_as_the_run() {
-    let (first, second) = (
-        chain_frame(0, 8, Some(200)),
-        chain_frame(8, 600, Some(200)),
-    );
+    let (first, second) = (chain_frame(0, 8, Some(200)), chain_frame(8, 600, Some(200)));
     let cap = least_cap_taken(true, &first, &second);
     eprintln!("session close: the chain takes the chunk from a child cap of {cap}");
     let mut on = chain_bank(cap, true, true, &first);
@@ -944,5 +941,95 @@ fn a_parents_session_close_inside_the_chunk_replays_as_the_run() {
         .fit_predict(&second)
         .unwrap_err()
         .to_string();
-    assert!(e.contains("learned none of it"), "the child is at risk: {e}");
+    assert!(
+        e.contains("learned none of it"),
+        "the child is at risk: {e}"
+    );
+}
+
+/// A frame of `n` rows on a clock `t`, a feature `x` and a target `y`, with
+/// a label time `avail` far after each row.
+fn held_frame(n: usize) -> DataFrame {
+    let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let avail: Vec<f64> = t.iter().map(|&v| v + 5000.0).collect();
+    let x: Vec<f64> = (0..n).map(|i| (i as f64 * 0.13).sin()).collect();
+    let y: Vec<f64> = x.iter().map(|&v| 1.0 + 2.0 * v).collect();
+    df! { "t" => t, "avail" => avail, "x" => x, "y" => y }.unwrap()
+}
+
+/// The refusal of a spec whose held rows pass `max_state_bytes` of 2,048,
+/// the spec written as JSON with `holds` naming what holds the rows.
+fn held_refusal(holds: &str, target: &str) -> String {
+    let s: Spec = serde_json::from_str(&format!(
+        r#"{{"name": "m", "model": {{"type": "ewridge", "ridge": 0.1}},
+            "targets": [{target}], "features": ["x"], "clock": "t",
+            "half_life": 30.0, "gap_cap": 100.0, {holds}"max_state_bytes": 2048}}"#
+    ))
+    .unwrap();
+    // A formula target with no embargo runs only learning, its rows
+    // learned once their windows close.
+    Bank::new(vec![s])
+        .unwrap()
+        .fit_predict_from_with(&held_frame(80), 0, holds.is_empty())
+        .unwrap_err()
+        .to_string()
+}
+
+/// A held-row refusal names a remedy the spec takes, whatever holds its
+/// rows: the embargo, a formula target's look-ahead, both, or a
+/// `label_clock`. Every setting the remedy names that the spec does not
+/// already give is added to it, and the spec still checks; `max_held_rows`,
+/// which only `label_clock` takes, is named nowhere else; and a
+/// `label_clock` is printed by its column, not as Rust writes the enum.
+#[test]
+fn a_held_row_refusal_names_only_what_the_spec_takes() {
+    let formula = r#"{"name": "fy", "formula": ["rrolling_max", ["col", "y"],
+        {"window_size": 50.0}]}"#;
+    // The value of each setting a remedy can name, to add it with.
+    let settings = [
+        ("max_held_rows", "10"),
+        ("held_overflow", r#""drop_oldest""#),
+        ("embargo", "10.0"),
+        ("label_clock", r#""avail""#),
+        ("horizon_rows", "10"),
+    ];
+    for (holds, target, remedy) in [
+        (r#""embargo": 5000.0, "#, r#""y""#, "Shorten the embargo"),
+        (
+            r#""embargo": 50.0, "#,
+            formula,
+            "Shorten the embargo or the formula targets' look-ahead",
+        ),
+        (
+            r#""label_clock": "avail", "#,
+            r#""y""#,
+            "Give label times nearer their rows, or give max_held_rows with \
+             held_overflow=\"drop_oldest\"",
+        ),
+        ("", formula, "Shorten the formula targets' look-ahead"),
+    ] {
+        let e = held_refusal(holds, target);
+        assert!(e.contains(remedy), "{holds}{target}: {e}");
+        assert!(!e.contains("One("), "{e}");
+        if holds.contains("label_clock") {
+            assert!(e.contains(r#"label_clock = "avail""#), "{e}");
+        } else {
+            assert!(!e.contains("max_held_rows"), "{e}");
+        }
+        // The remedy is what follows the bytes and the cap.
+        let advice = &e[e.find("Shorten").or_else(|| e.find("Give")).unwrap()..];
+        let added: String = settings
+            .iter()
+            .filter(|(k, _)| advice.contains(k) && !holds.contains(k))
+            .map(|(k, v)| format!(r#""{k}": {v}, "#))
+            .collect();
+        let mut with: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "ewridge", "ridge": 0.1}},
+                "targets": [{target}], "features": ["x"], "clock": "t",
+                "half_life": 30.0, "gap_cap": 100.0, {holds}{added}"max_state_bytes": 2048}}"#
+        ))
+        .unwrap();
+        with.check()
+            .unwrap_or_else(|c| panic!("{e}\nnames what the spec refuses: {c}"));
+    }
 }
