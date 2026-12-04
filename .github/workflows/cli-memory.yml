@@ -90,6 +90,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/linux-build-prep
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       # As in ci.yml: real-time scanning inspects every file a cargo build
       # writes, and every parquet file the runs write. Best-effort.
       - name: exclude the build and the data from Defender (Windows)
@@ -101,6 +102,7 @@ jobs:
         with:
           cache-on-failure: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
 
       - name: build the command line (release)
         shell: bash

@@ -112,6 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
       # The loaders need numpy and polars, not this library: no build.
@@ -174,6 +175,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       # Before the cache restore and before `uv sync`, as in ci.yml: the
       # restored target/ does not fit the image's free disk, and the
       # rustflags must be in place before anything compiles.
@@ -183,6 +185,7 @@ jobs:
         with:
           cache-on-failure: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
       # The public datasets the grids read (Rdatasets, NIST StRD, LIBSVM,
@@ -236,12 +239,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: free disk and use a leaner linker (Linux)
         uses: ./.github/actions/linux-build-prep
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
       - name: R and its packages

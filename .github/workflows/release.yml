@@ -65,6 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: publishing is from main only
         if: inputs.publish && github.ref != 'refs/heads/main'
         run: |
@@ -142,7 +143,9 @@ jobs:
       # workspace's `rust-version` admits: the one every other job uses,
       # not whichever the image carries.
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       # PyPI shows README.md as the project page, where a relative link to
       # another file resolves against pypi.org and is a 404. Rewritten to the
       # repository at the tag this run will create (the sha, rehearsing)
@@ -280,6 +283,7 @@ jobs:
       - name: the machine this job ran on
         uses: ./.github/actions/machine-report
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # A timed-out or failed job still leaves a valid compile behind;
@@ -295,6 +299,8 @@ jobs:
       # the Intel macOS job in the first rehearsal.
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       # PyPI shows README.md as the project page, where a relative link to
       # another file resolves against pypi.org and is a 404. Rewritten to the
       # repository at the tag this run will create (the sha, rehearsing)
@@ -492,6 +498,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # No Python here either: `rheon-polars` has no pyo3 in its tree and
       # the test is pure Rust. The `uv sync` this used to run built the
@@ -527,6 +534,7 @@ jobs:
       - name: the machine this job ran on
         uses: ./.github/actions/machine-report
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -599,7 +607,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
 
       # Same treatment as ci.yml's test job and the canary's: linking this
       # workspace's polars-laden test binaries exhausts the runner without it.
@@ -657,7 +667,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: free disk and use a leaner linker
         uses: ./.github/actions/linux-build-prep
       - name: the floor, from pyproject.toml
@@ -709,7 +721,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: free disk and use a leaner linker
         uses: ./.github/actions/linux-build-prep
       - run: uv sync ${{ matrix.prerelease }} --upgrade-package numpy
@@ -1010,6 +1024,7 @@ jobs:
       - name: the machine this job ran on
         uses: ./.github/actions/machine-report
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: install from PyPI and run it
         shell: bash
         env:

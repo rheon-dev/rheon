@@ -106,6 +106,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -117,6 +118,7 @@ jobs:
           # found." Build artifacts from a failed test run are still valid.
           cache-on-failure: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
 
@@ -237,6 +239,7 @@ jobs:
       - name: the machine this job ran on
         uses: ./.github/actions/machine-report
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       # MUST precede the cache restore. The Ubuntu image starts with 9.3 GB
       # free, and the restored `target/` does not fit: the job died with
       # "No space left on device" *inside* rust-cache, so hard that the runner
@@ -272,6 +275,7 @@ jobs:
           # found." Build artifacts from a failed test run are still valid.
           cache-on-failure: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
 
@@ -472,6 +476,7 @@ jobs:
       - name: the machine this job ran on
         uses: ./.github/actions/machine-report
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       # Before the cache and before anything compiles, as in `test`.
       - name: free disk and use a leaner linker (Linux)
         if: runner.os == 'Linux'
@@ -485,6 +490,7 @@ jobs:
         with:
           cache-on-failure: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
       - run: uv sync --locked --no-install-project

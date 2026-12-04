@@ -122,11 +122,13 @@ jobs:
           # qemu-user runs the tests as another CPU, when asked.
           packages: ${{ inputs.qemu_cpu != '' && 'qemu-user' || '' }}
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: branch
           cache-on-failure: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
 
       # The two commits, short, for the artifacts' names; a bad layout or an
       # unknown base fails here, before an hour of building.

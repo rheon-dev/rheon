@@ -119,6 +119,7 @@ jobs:
       - name: the machine this job ran on
         uses: ./.github/actions/machine-report
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       # As in ci.yml: real-time scanning inspects every file a cargo build
       # writes. Best-effort; never fail the job over it.
       - name: exclude the build from Defender (Windows)
@@ -129,6 +130,7 @@ jobs:
         with:
           cache-on-failure: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
 
       # Intel SDE is free of charge "for any type of use" under the Intel
       # Simplified Software License, which permits redistributing it
@@ -245,6 +247,7 @@ jobs:
       - name: the machine this job ran on
         uses: ./.github/actions/machine-report
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: exclude the build from Defender (Windows)
         continue-on-error: true
         run: |
@@ -253,6 +256,7 @@ jobs:
         with:
           cache-on-failure: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
       - run: uv sync --locked
