@@ -256,4 +256,55 @@ fn the_stream_covers_every_kind_of_output_field() {
     let pred = out[0].field("pred_y").unwrap();
     let have = (0..pred.len()).filter(|&i| pred.is_valid(i)).count();
     assert!(have > 300 && have < 600, "{have} of 600 predicted");
+    assert!(!bank.is_broken());
+}
+
+#[test]
+fn prior_from_cap_refusal_keeps_rheon_bank_unbroken() {
+    let specs = Spec::list_from_json(
+        r#"[
+            {"name": "parent", "model": {"type": "ewridge", "ridge": 0.1},
+             "targets": ["y"], "features": ["x"], "clock": "t",
+             "half_life": 50.0, "gap_cap": 1000.0, "embargo": 5000.0},
+            {"name": "child", "model": {"type": "ewridge", "ridge": 0.1,
+             "prior_from": "parent", "prior_weight": 5.0},
+             "targets": ["y"], "features": ["x"], "clock": "t",
+             "half_life": 50.0, "gap_cap": 1000.0, "embargo": 5000.0,
+             "max_state_bytes": 4096}
+        ]"#,
+    )
+    .unwrap();
+    let mut bank = Bank::new(specs).unwrap();
+    assert!(!bank.is_broken());
+
+    let make = |start: usize, n: usize| {
+        let t: Vec<f64> = (start..start + n).map(|i| i as f64).collect();
+        let x: Vec<f64> = (start..start + n)
+            .map(|i| (i as f64 * 0.25).sin())
+            .collect();
+        let y: Vec<f64> = x.iter().map(|&v| 1.0 + 2.0 * v).collect();
+        (t, x, y)
+    };
+    let (t0, x0, y0) = make(0, 4);
+    let b0 = rheon_bank::Batch::new(&[
+        rheon_bank::Column::f64("t", &t0),
+        rheon_bank::Column::f64("x", &x0),
+        rheon_bank::Column::f64("y", &y0),
+    ])
+    .unwrap();
+    bank.fit_predict(&b0).unwrap();
+    assert!(!bank.is_broken());
+    let saved = bank.save_bytes().unwrap();
+
+    let (t1, x1, y1) = make(4, 80);
+    let b1 = rheon_bank::Batch::new(&[
+        rheon_bank::Column::f64("t", &t1),
+        rheon_bank::Column::f64("x", &x1),
+        rheon_bank::Column::f64("y", &y1),
+    ])
+    .unwrap();
+    let err = bank.fit_predict(&b1).unwrap_err();
+    assert!(err.to_string().contains("learned none of it"), "{err}");
+    assert!(!bank.is_broken());
+    assert_eq!(bank.save_bytes().unwrap(), saved);
 }

@@ -649,3 +649,132 @@ fn a_count_ceiling_is_not_the_only_bound() {
     let e = s.check().unwrap_err();
     assert!(e.contains("at most"), "{e}");
 }
+
+/// A `prior_from` child that would exceed its state cap (via held rows or a
+/// clocked conformal p-value ring) is caught by `cap_prepass` before any
+/// layer learns, leaving both parent and child unmutated and `!bank.is_broken()`.
+#[test]
+fn prior_from_child_past_cap_is_refused_before_learning_and_not_broken() {
+    let df = |start: usize, n: usize| {
+        let t: Vec<f64> = (start..start + n).map(|i| i as f64).collect();
+        let x: Vec<f64> = (start..start + n)
+            .map(|i| (i as f64 * 0.17).sin())
+            .collect();
+        let y: Vec<f64> = x.iter().map(|&v| 1.0 + 2.0 * v).collect();
+        let g: Vec<&str> = (start..start + n)
+            .map(|i| if i % 2 == 0 { "a" } else { "b" })
+            .collect();
+        df! { "t" => t, "x" => x, "y" => y, "g" => g }.unwrap()
+    };
+
+    // Case 1: 3-layer chain (grandparent -> parent -> child) where the child's
+    // embargo held-rows exceed its cap.
+    let specs_held = |child_cap: u64| -> Vec<Spec> {
+        vec![
+            serde_json::from_str(
+                r#"{"name": "gp", "model": {"type": "ewridge", "ridge": 0.1},
+                    "targets": ["y"], "features": ["x"], "clock": "t",
+                    "half_life": 50.0, "gap_cap": 1000.0, "embargo": 5000.0}"#,
+            )
+            .unwrap(),
+            serde_json::from_str(
+                r#"{"name": "parent", "model": {"type": "ewridge", "ridge": 0.1,
+                    "prior_from": "gp", "prior_weight": 5.0},
+                    "targets": ["y"], "features": ["x"], "clock": "t",
+                    "half_life": 50.0, "gap_cap": 1000.0, "embargo": 5000.0}"#,
+            )
+            .unwrap(),
+            serde_json::from_str(&format!(
+                r#"{{"name": "child", "model": {{"type": "ewridge", "ridge": 0.1,
+                    "prior_from": "parent", "prior_weight": 5.0}},
+                    "targets": ["y"], "features": ["x"], "group": "g", "clock": "t",
+                    "half_life": 50.0, "gap_cap": 1000.0, "embargo": 5000.0,
+                    "max_state_bytes": {child_cap}}}"#
+            ))
+            .unwrap(),
+        ]
+    };
+    let mut bank = Bank::new(specs_held(4_096)).unwrap();
+    assert!(!bank.is_broken());
+    bank.fit_predict(&df(0, 6)).unwrap();
+    assert!(!bank.is_broken());
+    let before = bank.save_bytes().unwrap();
+
+    let err = bank.fit_predict(&df(6, 80)).unwrap_err().to_string();
+    assert!(err.contains("child"), "{err}");
+    assert!(err.contains("learned none of it"), "{err}");
+    assert!(
+        !bank.is_broken(),
+        "pre-pass refusal must not mark bank broken"
+    );
+    assert_eq!(
+        bank.save_bytes().unwrap(),
+        before,
+        "neither parent nor child may mutate on pre-pass refusal"
+    );
+    // Raising the cap on load lets the saved bank consume the same chunk.
+    let mut raised = Bank::load_bytes(&before, Some(&specs_held(1 << 20))).unwrap();
+    assert!(!raised.is_broken());
+    raised.fit_predict(&df(6, 80)).unwrap();
+
+    // Case 2: `prior_from` child with a clocked `emit_conformal_p` ring past cap.
+    let specs_conf = |child_cap: u64| -> Vec<Spec> {
+        vec![
+            serde_json::from_str(
+                r#"{"name": "parent", "model": {"type": "ewridge", "ridge": 0.1},
+                    "targets": ["y"], "features": ["x"], "clock": "t",
+                    "half_life": 50.0, "gap_cap": 1000.0}"#,
+            )
+            .unwrap(),
+            serde_json::from_str(&format!(
+                r#"{{"name": "child", "model": {{"type": "ewridge", "ridge": 0.1,
+                    "prior_from": "parent", "prior_weight": 5.0}},
+                    "targets": ["y"], "features": ["x"], "group": "g", "clock": "t",
+                    "half_life": 50.0, "gap_cap": 1000.0,
+                    "emit_conformal_p": true, "conformal_p_window_size": 5000.0,
+                    "max_state_bytes": {child_cap}}}"#
+            ))
+            .unwrap(),
+        ]
+    };
+    let mut bank2 = Bank::new(specs_conf(4_096)).unwrap();
+    bank2.fit_predict(&df(0, 8)).unwrap();
+    let before2 = bank2.save_bytes().unwrap();
+    let err2 = bank2.fit_predict(&df(8, 600)).unwrap_err().to_string();
+    assert!(err2.contains("child"), "{err2}");
+    assert!(err2.contains("learned none of it"), "{err2}");
+    assert!(!bank2.is_broken());
+    assert_eq!(bank2.save_bytes().unwrap(), before2);
+    let mut raised2 = Bank::load_bytes(&before2, Some(&specs_conf(1 << 20))).unwrap();
+    raised2.fit_predict(&df(8, 600)).unwrap();
+}
+
+/// `Bank::is_broken()` transitions `false -> true` when an in-chunk refusal
+/// latches `broken` (including the `AsRowsGoIn` `held_rows_over` guard when
+/// pre-pass is disabled), matching `refuse_if_broken()`.
+#[test]
+fn is_broken_latches_on_mid_chunk_refusal_including_held_rows_fallback() {
+    let spec: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewridge", "ridge": 0.1},
+            "targets": ["y"], "features": ["x"], "clock": "t",
+            "half_life": 50.0, "gap_cap": 1000.0, "embargo": 5000.0,
+            "max_state_bytes": 4096}"#,
+    )
+    .unwrap();
+    let mut bank = Bank::new(vec![spec]).unwrap();
+    bank.set_window_prepass(false);
+    assert!(!bank.is_broken());
+    assert!(bank.refuse_if_broken().is_ok());
+
+    let n = 80usize;
+    let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let x: Vec<f64> = (0..n).map(|i| (i as f64 * 0.2).sin()).collect();
+    let y: Vec<f64> = x.iter().map(|&v| 1.0 + v).collect();
+    let df = df! { "t" => t, "x" => x, "y" => y }.unwrap();
+
+    let err = bank.fit_predict(&df).unwrap_err().to_string();
+    assert!(err.contains("after learning part of the chunk"), "{err}");
+    assert!(bank.is_broken());
+    assert!(bank.refuse_if_broken().is_err());
+    assert!(bank.save_bytes().is_err());
+}

@@ -313,6 +313,17 @@ impl Bank {
         self.inner.rows_fed()
     }
 
+    /// Whether a previous batch was refused after the bank had learned part of
+    /// it.
+    ///
+    /// A broken bank refuses every further [`Self::fit`], [`Self::predict`],
+    /// [`Self::fit_predict`], and [`Self::save_bytes`] call until the caller
+    /// reloads a saved state or builds a new bank.
+    #[must_use]
+    pub fn is_broken(&self) -> bool {
+        self.inner.is_broken()
+    }
+
     /// Forget these groups -- in every spec, or in spec `spec` (an index in
     /// spec order) -- and return how many groups' states went. A group seen
     /// again after it is dropped starts cold, as a group never seen does.

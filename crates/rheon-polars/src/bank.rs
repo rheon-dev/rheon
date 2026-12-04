@@ -1460,6 +1460,19 @@ fn process<'s>(
                                 outs.push((si, Err(over_state_cap(spec, key, bytes, cap, owner))));
                                 break 'segments;
                             }
+                            if let Some((bytes, cap)) = stream.held_rows_over(spec) {
+                                outs.push((
+                                    si,
+                                    Err(over_state_cap(
+                                        spec,
+                                        key,
+                                        bytes,
+                                        cap,
+                                        crate::stream::StateCapOwner::HeldRows,
+                                    )),
+                                ));
+                                break 'segments;
+                            }
                         }
                         Err(refusal) => {
                             outs.push((si, Err(backwards_clock(spec, refusal, input_rows))));
@@ -3487,6 +3500,14 @@ impl Bank {
         self.fail_after_learning = true;
     }
 
+    /// Whether a previous chunk was refused after the bank had learned part of
+    /// it. When `true`, every entry point refuses further calls until the
+    /// caller reloads a saved state or builds a fresh bank.
+    #[must_use]
+    pub fn is_broken(&self) -> bool {
+        self.broken.is_some()
+    }
+
     /// Refuse to go on from a chunk refused after some of it was learned
     /// (the `broken` field). Every entry point asks first, before it reads
     /// the chunk, so a broken bank says so whatever else is wrong with the
@@ -4266,7 +4287,17 @@ impl Bank {
         // cap refuses the chunk whole too, the bank left as it was (review
         // 584, P5-1; `cap_prepass`).
         if self.window_prepass
-            && let Some(e) = cap_prepass::refusal(&work, specs, derived, cfgs, &cols, &formulas)
+            && let Some(e) = cap_prepass::refusal(
+                &work,
+                specs,
+                derived,
+                &self.layers,
+                &layouts,
+                n,
+                cfgs,
+                &cols,
+                &formulas,
+            )
         {
             drop(work);
             for (si, cores) in snapshot {
