@@ -778,3 +778,171 @@ fn is_broken_latches_on_mid_chunk_refusal_including_held_rows_fallback() {
     assert!(bank.refuse_if_broken().is_err());
     assert!(bank.save_bytes().is_err());
 }
+
+/// Two chunks of the `prior_from` chain below: a clock `t`, one feature,
+/// a target linear in it, two groups and, where `sessions` is given, a
+/// session column that changes every `sessions` rows.
+fn chain_frame(start: usize, n: usize, sessions: Option<usize>) -> DataFrame {
+    let t: Vec<f64> = (start..start + n).map(|i| i as f64).collect();
+    let x: Vec<f64> = (start..start + n)
+        .map(|i| (i as f64 * 0.17).sin())
+        .collect();
+    let y: Vec<f64> = x.iter().map(|&v| 1.0 + 2.0 * v).collect();
+    let g: Vec<&str> = (start..start + n)
+        .map(|i| if i % 2 == 0 { "a" } else { "b" })
+        .collect();
+    let mut df = df! { "t" => t, "x" => x, "y" => y, "g" => g }.unwrap();
+    if let Some(every) = sessions {
+        let s: Vec<i64> = (start..start + n).map(|i| (i / every) as i64).collect();
+        df.with_column(Column::new("s".into(), s)).unwrap();
+    }
+    df
+}
+
+/// A grandparent, a parent that takes its prior from it and a grouped child
+/// that takes its prior from the parent, all three under an embargo that
+/// holds every row of the chunks, the child alone given `max_state_bytes`.
+/// Where `session_close` is set, the parent instead closes its groups on a
+/// session change; a group that closes cannot hold rows for an embargo, and
+/// a child cannot hold rows longer than its parent, so there the parent and
+/// the child learn each row as it comes, and the child's state at risk is a
+/// clocked conformal p-value ring.
+fn chain_specs(child_cap: u64, session_close: bool) -> Vec<Spec> {
+    let (parent_close, child_holds) = if session_close {
+        (
+            r#", "group": "g", "session": "s", "group_close": "session""#,
+            r#""emit_conformal_p": true, "conformal_p_window_size": 5000.0"#,
+        )
+    } else {
+        (r#", "embargo": 5000.0"#, r#""embargo": 5000.0"#)
+    };
+    vec![
+        serde_json::from_str(
+            r#"{"name": "gp", "model": {"type": "ewridge", "ridge": 0.1},
+                "targets": ["y"], "features": ["x"], "clock": "t",
+                "half_life": 50.0, "gap_cap": 1000.0, "embargo": 5000.0}"#,
+        )
+        .unwrap(),
+        serde_json::from_str(&format!(
+            r#"{{"name": "parent", "model": {{"type": "ewridge", "ridge": 0.1,
+                "prior_from": "gp", "prior_weight": 5.0}},
+                "targets": ["y"], "features": ["x"], "clock": "t",
+                "half_life": 50.0, "gap_cap": 1000.0{parent_close}}}"#
+        ))
+        .unwrap(),
+        serde_json::from_str(&format!(
+            r#"{{"name": "child", "model": {{"type": "ewridge", "ridge": 0.1,
+                "prior_from": "parent", "prior_weight": 5.0}},
+                "targets": ["y"], "features": ["x"], "group": "g", "clock": "t",
+                "half_life": 50.0, "gap_cap": 1000.0, {child_holds},
+                "max_state_bytes": {child_cap}}}"#
+        ))
+        .unwrap(),
+    ]
+}
+
+/// A bank of the chain under `cap` that has taken `first`, the pre-pass on
+/// or off.
+fn chain_bank(cap: u64, session_close: bool, prepass: bool, first: &DataFrame) -> Bank {
+    let mut bank = Bank::new(chain_specs(cap, session_close)).unwrap();
+    bank.set_window_prepass(prepass);
+    bank.fit_predict(first).unwrap();
+    bank
+}
+
+/// The least child cap under which the chain, the pre-pass on, takes
+/// `second` after `first`, found by bisection between a cap the chunk passes
+/// and one it does not.
+fn least_cap_taken(session_close: bool, first: &DataFrame, second: &DataFrame) -> u64 {
+    let taken = |cap: u64| {
+        chain_bank(cap, session_close, true, first)
+            .fit_predict(second)
+            .is_ok()
+    };
+    let (mut lo, mut hi) = (4_096_u64, 1_u64 << 20);
+    assert!(!taken(lo) && taken(hi), "the bracket holds the threshold");
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if taken(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
+
+fn outputs_equal(a: &[Column], b: &[Column]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.name() == y.name()
+                && x.as_materialized_series()
+                    .equals_missing(y.as_materialized_series())
+        })
+}
+
+/// Both sides of the held-row threshold of a `prior_from` child, located by
+/// the run itself. At the least cap the chunk is taken, the ancestors'
+/// replay on copies disturbs nothing: the bank with the pre-pass gives the
+/// outputs and the saved bytes of the bank without it, so the priors the
+/// child's copy saw are the run's. One byte below, the pre-pass refuses the
+/// chunk with nothing learned and the bank as it was, while without it the
+/// run's own guard refuses it after the ancestors learned, and the bank is
+/// broken.
+#[test]
+fn a_prior_from_childs_cap_is_held_on_both_sides_of_its_threshold() {
+    let (first, second) = (chain_frame(0, 6, None), chain_frame(6, 80, None));
+    let cap = least_cap_taken(false, &first, &second);
+    eprintln!("held rows: the chain takes the chunk from a child cap of {cap}");
+
+    let mut on = chain_bank(cap, false, true, &first);
+    let mut off = chain_bank(cap, false, false, &first);
+    let (out_on, out_off) = (
+        on.fit_predict(&second).unwrap(),
+        off.fit_predict(&second).unwrap(),
+    );
+    assert!(outputs_equal(&out_on, &out_off), "cap {cap}");
+    assert_eq!(on.save_bytes().unwrap(), off.save_bytes().unwrap());
+
+    let mut on = chain_bank(cap - 1, false, true, &first);
+    let before = on.save_bytes().unwrap();
+    let e = on.fit_predict(&second).unwrap_err().to_string();
+    assert!(e.contains("learned none of it"), "cap {}: {e}", cap - 1);
+    assert!(!on.is_broken());
+    assert_eq!(on.save_bytes().unwrap(), before);
+
+    let mut off = chain_bank(cap - 1, false, false, &first);
+    let e = off.fit_predict(&second).unwrap_err().to_string();
+    assert!(e.contains("after learning part of the chunk"), "{e}");
+    assert!(off.is_broken());
+}
+
+/// The ancestors' replay splits a parent's copy at a session close inside
+/// the chunk as the run splits the parent: with the child at its threshold,
+/// the pre-pass on and off give the same outputs and the same saved bytes.
+#[test]
+fn a_parents_session_close_inside_the_chunk_replays_as_the_run() {
+    let (first, second) = (
+        chain_frame(0, 8, Some(200)),
+        chain_frame(8, 600, Some(200)),
+    );
+    let cap = least_cap_taken(true, &first, &second);
+    eprintln!("session close: the chain takes the chunk from a child cap of {cap}");
+    let mut on = chain_bank(cap, true, true, &first);
+    let mut off = chain_bank(cap, true, false, &first);
+    let (out_on, out_off) = (
+        on.fit_predict(&second).unwrap(),
+        off.fit_predict(&second).unwrap(),
+    );
+    assert!(outputs_equal(&out_on, &out_off), "cap {cap}");
+    assert_eq!(on.save_bytes().unwrap(), off.save_bytes().unwrap());
+    assert!(
+        on.closed_groups(Some(1), false).unwrap().height() > 0,
+        "the parent closed a group inside the chunk"
+    );
+    let e = chain_bank(cap - 1, true, true, &first)
+        .fit_predict(&second)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("learned none of it"), "the child is at risk: {e}");
+}
