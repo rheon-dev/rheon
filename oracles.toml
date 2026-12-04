@@ -376,7 +376,7 @@ n = 100
 
 [case."learning_rate.constant_rate.excess_at_100"]
 ideal = 0.0
-worst = 5.66923
+worst = 5.53727
 p95 = 5.08886
 n = 50
 
@@ -436,8 +436,8 @@ n = 10
 
 [case."learning_rate.libsvm_passes.a9a_sgd_pass_1"]
 ideal = 0.0
-worst = 0.00963039
-p95 = 0.00963039
+worst = 0.00915151
+p95 = 0.00915151
 n = 10
 
 [case."learning_rate.libsvm_passes.a9a_sgd_pass_2"]
@@ -646,7 +646,7 @@ n = 50
 
 [case."learning_rate.schedules.sgd_logistic_inv_scaling_at_1000"]
 ideal = 0.0
-worst = 0.00504297
+worst = 0.00517195
 p95 = 0.00368735
 n = 50
 
@@ -683,19 +683,19 @@ n = 50
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000"]
 ideal = 0.0
 worst = 0.038734
-p95 = 0.0297867
+p95 = 0.0278227
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000"]
 ideal = 0.0
 worst = 0.00163477
-p95 = 0.00123721
+p95 = 0.00113919
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000"]
 ideal = 0.0
-worst = 0.000490733
-p95 = 0.00035155
+worst = 0.000508657
+p95 = 0.00034068
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_inv_scaling_at_1000"]
@@ -707,12 +707,12 @@ n = 50
 [case."learning_rate.schedules.sgd_quantile_inv_scaling_at_10000"]
 ideal = 0.0
 worst = 0.00436383
-p95 = 0.00359374
+p95 = 0.00349422
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_inv_scaling_at_100000"]
 ideal = 0.0
-worst = 0.00256265
+worst = 0.00250427
 p95 = 0.00124279
 n = 50
 
@@ -1030,7 +1030,7 @@ tolerance = 0.0
 [case."truth_recovery.bocpd_shift.dating_error_2sd"]
 ideal = 0.0
 worst = 2.0
-p95 = 2.0
+p95 = 1.0
 n = 50
 tolerance = 0.0
 
@@ -1043,43 +1043,43 @@ tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.delay_1sd"]
 ideal = 0.0
-worst = 63.0
-p95 = 38.0
+worst = 35.0
+p95 = 26.0
 n = 50
 tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.delay_2sd"]
 ideal = 0.0
-worst = 10.0
-p95 = 9.0
+worst = 9.0
+p95 = 7.0
 n = 50
 tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.delay_3sd"]
 ideal = 0.0
-worst = 6.0
-p95 = 5.0
+worst = 5.0
+p95 = 4.0
 n = 50
 tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.false_alarms_1sd"]
 ideal = 0.0
-worst = 140.0
-p95 = 140.0
+worst = 119.0
+p95 = 119.0
 n = 1
 tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.false_alarms_2sd"]
 ideal = 0.0
-worst = 140.0
-p95 = 140.0
+worst = 119.0
+p95 = 119.0
 n = 1
 tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.false_alarms_3sd"]
 ideal = 0.0
-worst = 140.0
-p95 = 140.0
+worst = 119.0
+p95 = 119.0
 n = 1
 tolerance = 0.0
 
@@ -2010,7 +2010,7 @@ ideal = 0.0
 worst = 2.74667e-09
 p95 = 2.26737e-09
 n = 20
-floor = 1.1e-08
+floor = 7.3e-09
 
 [case."convergence.ewridge.prior_inf_at_8000"]
 ideal = 0.0
@@ -3555,20 +3555,20 @@ floor = 3.5e-13
 
 [case."convergence.sgd_epsilon_insensitive.break_level_at_8"]
 ideal = 0.0
-worst = 0.0678142
+worst = 0.0699528
 p95 = 0.0657814
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.break_regime_at_12"]
 ideal = 0.0
 worst = 0.0860884
-p95 = 0.0692039
+p95 = 0.0720438
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.break_slope_at_8"]
 ideal = 0.0
-worst = 0.0719897
-p95 = 0.0686168
+worst = 0.074638
+p95 = 0.06603
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.break_variance_at_12"]
@@ -3579,7 +3579,7 @@ n = 50
 
 [case."convergence.sgd_epsilon_insensitive.consistency_at_2000"]
 ideal = 0.0
-worst = 0.0391423
+worst = 0.0381254
 p95 = 0.0320276
 n = 50
 
@@ -3592,13 +3592,13 @@ n = 50
 [case."convergence.sgd_epsilon_insensitive.consistency_at_500"]
 ideal = 0.0
 worst = 0.0873278
-p95 = 0.0717266
+p95 = 0.0692414
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.consistency_at_8000"]
 ideal = 0.0
 worst = 0.0161435
-p95 = 0.013702
+p95 = 0.0140384
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.large_level_at_8000"]
@@ -3615,8 +3615,8 @@ n = 50
 
 [case."convergence.sgd_epsilon_insensitive.start_200_at_3200"]
 ideal = 0.0
-worst = 0.0845456
-p95 = 0.074393
+worst = 0.0791356
+p95 = 0.0693964
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.start_inf_truth_at_2000"]
@@ -3861,26 +3861,26 @@ n = 50
 
 [case."convergence.sgd_logistic.consistency_at_2000"]
 ideal = 0.0
-worst = 1.73621
-p95 = 1.21217
+worst = 0.274073
+p95 = 0.142067
 n = 50
 
 [case."convergence.sgd_logistic.consistency_at_32000"]
 ideal = 0.0
-worst = 0.31677
-p95 = 0.232624
+worst = 0.0264558
+p95 = 0.0229031
 n = 50
 
 [case."convergence.sgd_logistic.consistency_at_500"]
 ideal = 0.0
-worst = 2.56825
-p95 = 2.06819
+worst = 0.467995
+p95 = 0.363629
 n = 50
 
 [case."convergence.sgd_logistic.consistency_at_8000"]
 ideal = 0.0
-worst = 0.801228
-p95 = 0.563158
+worst = 0.0712983
+p95 = 0.0582223
 n = 50
 
 [case."convergence.sgd_logistic.start_200_at_3200"]
@@ -3891,26 +3891,26 @@ n = 50
 
 [case."convergence.sgd_logistic.start_inf_truth_at_2000"]
 ideal = 0.0
-worst = 2.97241
-p95 = 2.7122
+worst = 1.62092
+p95 = 1.53352
 n = 50
 
 [case."convergence.sgd_logistic.start_inf_truth_at_32000"]
 ideal = 0.0
-worst = 0.338397
-p95 = 0.336551
+worst = 0.202884
+p95 = 0.193852
 n = 50
 
 [case."convergence.sgd_logistic.start_inf_truth_at_500"]
 ideal = 0.0
-worst = 4.32459
-p95 = 4.23716
+worst = 2.77116
+p95 = 2.63017
 n = 50
 
 [case."convergence.sgd_logistic.start_inf_truth_at_8000"]
 ideal = 0.0
-worst = 1.11498
-p95 = 1.08714
+worst = 0.617865
+p95 = 0.58968
 n = 50
 
 [case."convergence.sgd_poisson.break_level_at_8"]
@@ -3933,26 +3933,26 @@ n = 50
 
 [case."convergence.sgd_poisson.consistency_at_2000"]
 ideal = 0.0
-worst = 0.305498
-p95 = 0.103888
+worst = 0.0816827
+p95 = 0.053782
 n = 50
 
 [case."convergence.sgd_poisson.consistency_at_32000"]
 ideal = 0.0
-worst = 0.0964295
-p95 = 0.0315511
+worst = 0.023548
+p95 = 0.0186167
 n = 50
 
 [case."convergence.sgd_poisson.consistency_at_500"]
 ideal = 0.0
-worst = 0.425606
-p95 = 0.171839
+worst = 0.140913
+p95 = 0.0916968
 n = 50
 
 [case."convergence.sgd_poisson.consistency_at_8000"]
 ideal = 0.0
-worst = 0.166823
-p95 = 0.0528737
+worst = 0.0395579
+p95 = 0.0253684
 n = 50
 
 [case."convergence.sgd_poisson.start_200_at_3200"]
@@ -3963,26 +3963,26 @@ n = 50
 
 [case."convergence.sgd_poisson.start_inf_truth_at_2000"]
 ideal = 0.0
-worst = 1.08273
+worst = 1.01176
 p95 = 0.954529
 n = 50
 
 [case."convergence.sgd_poisson.start_inf_truth_at_32000"]
 ideal = 0.0
-worst = 0.432967
-p95 = 0.346088
+worst = 0.363293
+p95 = 0.323563
 n = 50
 
 [case."convergence.sgd_poisson.start_inf_truth_at_500"]
 ideal = 0.0
-worst = 1.37642
+worst = 1.29528
 p95 = 1.26398
 n = 50
 
 [case."convergence.sgd_poisson.start_inf_truth_at_8000"]
 ideal = 0.0
-worst = 0.659048
-p95 = 0.579324
+worst = 0.591947
+p95 = 0.564881
 n = 50
 
 [case."convergence.sgd_quantile.break_level_at_12"]
@@ -4000,7 +4000,7 @@ n = 50
 [case."convergence.sgd_quantile.break_slope_at_12"]
 ideal = 0.0
 worst = 0.038584
-p95 = 0.0345888
+p95 = 0.0321442
 n = 50
 
 [case."convergence.sgd_quantile.break_variance_at_12"]
@@ -4011,38 +4011,38 @@ n = 50
 
 [case."convergence.sgd_quantile.consistency_at_2000"]
 ideal = 0.0
-worst = 0.242075
-p95 = 0.114906
+worst = 0.228453
+p95 = 0.105827
 n = 50
 
 [case."convergence.sgd_quantile.consistency_at_32000"]
 ideal = 0.0
-worst = 0.0200004
-p95 = 0.0109955
+worst = 0.0179441
+p95 = 0.0098643
 n = 50
 
 [case."convergence.sgd_quantile.consistency_at_500"]
 ideal = 0.0
-worst = 0.525263
-p95 = 0.278177
+worst = 0.496833
+p95 = 0.258758
 n = 50
 
 [case."convergence.sgd_quantile.consistency_at_8000"]
 ideal = 0.0
-worst = 0.0769567
-p95 = 0.0395978
+worst = 0.0695597
+p95 = 0.0383461
 n = 50
 
 [case."convergence.sgd_quantile.large_level_at_8000"]
 ideal = 0.0
-worst = 0.042653
-p95 = 0.027637
+worst = 0.0351637
+p95 = 0.026569
 n = 50
 
 [case."convergence.sgd_quantile.level_zero_at_8000"]
 ideal = 0.0
-worst = 0.042653
-p95 = 0.027637
+worst = 0.0351637
+p95 = 0.026569
 n = 50
 
 [case."convergence.sgd_quantile.start_200_at_3200"]
@@ -4114,24 +4114,24 @@ n = 50
 [case."convergence.sgd_rates.quantile_power_0_5_at_2000"]
 ideal = 0.0
 worst = 0.13471
-p95 = 0.0908481
+p95 = 0.092902
 n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_32000"]
 ideal = 0.0
-worst = 0.0558645
+worst = 0.0526512
 p95 = 0.0515399
 n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_500"]
 ideal = 0.0
-worst = 0.149401
-p95 = 0.142518
+worst = 0.142297
+p95 = 0.128769
 n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_8000"]
 ideal = 0.0
-worst = 0.0755933
+worst = 0.0774109
 p95 = 0.0616824
 n = 50
 
@@ -4179,8 +4179,8 @@ n = 50
 
 [case."convergence.sgd_squared.consistency_at_2000"]
 ideal = 0.0
-worst = 0.028896
-p95 = 0.0182088
+worst = 0.0161999
+p95 = 0.0152606
 n = 50
 
 [case."convergence.sgd_squared.consistency_at_32000"]
@@ -4191,25 +4191,25 @@ n = 50
 
 [case."convergence.sgd_squared.consistency_at_500"]
 ideal = 0.0
-worst = 0.0784736
-p95 = 0.0660432
+worst = 0.0669959
+p95 = 0.0392818
 n = 50
 
 [case."convergence.sgd_squared.consistency_at_8000"]
 ideal = 0.0
 worst = 0.00797237
-p95 = 0.00688701
+p95 = 0.0063379
 n = 50
 
 [case."convergence.sgd_squared.large_level_at_8000"]
 ideal = 0.0
-worst = 0.00773999
+worst = 0.00734022
 p95 = 0.00711583
 n = 50
 
 [case."convergence.sgd_squared.level_zero_at_8000"]
 ideal = 0.0
-worst = 0.00773999
+worst = 0.00734022
 p95 = 0.00711583
 n = 50
 
@@ -4288,7 +4288,7 @@ n = 50
 [case."convergence.sgd_squared.t2_inf_at_2000"]
 ideal = 0.0
 worst = 0.0730613
-p95 = 0.0338774
+p95 = 0.0303894
 n = 50
 
 [case."convergence.sgd_squared.t2_inf_at_8000"]
@@ -4312,7 +4312,7 @@ n = 50
 [case."convergence.sgd_squared.wild_inf_at_8000"]
 ideal = 0.0
 worst = 6.31843
-p95 = 4.43232
+p95 = 4.54715
 n = 50
 
 [case."convergence_conditioning.nist_ewridge_rls_gram.filip_rls"]
@@ -4558,7 +4558,7 @@ ideal = 0.0
 worst = 2.93057e-10
 p95 = 2.93057e-10
 n = 1
-floor = 1.2e-09
+floor = 4.7e-10
 
 [case."convergence_conditioning.nist_ewridge_rls_gram.wampler2_rls"]
 ideal = 0.0
@@ -4586,7 +4586,7 @@ ideal = 0.0
 worst = 2.10976e-10
 p95 = 2.10976e-10
 n = 1
-floor = 8.5e-10
+floor = 8.2e-10
 
 [case."convergence_conditioning.nist_ewridge_rls_gram.wampler3_gram_unstandardized"]
 ideal = 0.0
@@ -4656,7 +4656,7 @@ ideal = 0.0
 worst = 9.59317e-11
 p95 = 9.59317e-11
 n = 1
-floor = 3.9e-10
+floor = 2.3e-10
 
 [case."convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_unstandardized"]
 ideal = 0.0
@@ -5133,13 +5133,13 @@ n = 50
 
 [case."oracles.quantile_eps.eps_0_5_n_5000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.0444493
-p95 = 0.0331394
+worst = 0.0421391
+p95 = 0.0310256
 n = 50
 
 [case."oracles.quantile_eps.eps_0_5_n_80000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.0114648
+worst = 0.0110707
 p95 = 0.00778801
 n = 50
 
@@ -5236,7 +5236,7 @@ n = 50
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se"]
 ideal = 0.0
 worst = 0.179133
-p95 = 0.107118
+p95 = 0.109483
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_quantreg_se"]
@@ -5253,13 +5253,13 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed"]
 ideal = 0.0
-worst = 0.0118157
-p95 = 0.0103028
+worst = 0.0121077
+p95 = 0.0105418
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se"]
 ideal = 0.0
-worst = 0.196856
+worst = 0.201721
 p95 = 0.158364
 n = 50
 
@@ -5278,13 +5278,13 @@ n = 50
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed"]
 ideal = 0.0
 worst = 0.00305384
-p95 = 0.00233735
+p95 = 0.00238819
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed_in_se"]
 ideal = 0.0
 worst = 0.190958
-p95 = 0.150702
+p95 = 0.15398
 n = 50
 
 [case."oracles.quantile_mixed_scales.tau_0_5_standardized_se"]
@@ -5320,8 +5320,8 @@ n = 1
 
 [case."truth_recovery.bocpd_tcpd.quality_control_3_f1"]
 ideal = 1.0
-worst = 0.666667
-p95 = 0.666667
+worst = 0.8
+p95 = 0.8
 n = 1
 
 [case."truth_recovery.bocpd_tcpd.run_log_f1"]
@@ -5414,8 +5414,8 @@ n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y0_median_ratio"]
 ideal = 1.0
-worst = 1.0440838
-p95 = 1.0372012
+worst = 0.9688516
+p95 = 0.9774109
 n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y0_q01_ratio"]
@@ -5426,14 +5426,14 @@ n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y0_q99_ratio"]
 ideal = 1.0
-worst = 1.0959328
-p95 = 1.0690589
+worst = 1.0720578
+p95 = 1.0459702
 n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y1_median_ratio"]
 ideal = 1.0
-worst = 1.0398131
-p95 = 1.0338176
+worst = 0.9730444
+p95 = 0.9824099
 n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y1_q01_ratio"]
@@ -5444,8 +5444,8 @@ n = 50
 
 [case."second_opinion_grids.kalman_share_p_se.y1_q99_ratio"]
 ideal = 1.0
-worst = 1.0843006
-p95 = 1.0724636
+worst = 1.0609542
+p95 = 1.0502161
 n = 50
 
 [case."second_opinion_grids.marglag_acf.bartlett_phi_y_0_8_xx"]
@@ -5640,7 +5640,7 @@ p95 = 0.040873
 [case."second_opinion_hmm.hmm_batch_limit.transitions_over_tolerance"]
 ideal = 0.0
 n = 50
-worst = 0.118761
+worst = 0.122669
 p95 = 0.106121
 
 [case."second_opinion_hmm.hmm_online_em.error_over_tolerance"]
@@ -5739,50 +5739,50 @@ dataset = ""
 [case."convergence.glm.break_level_at_12"]
 ideal = 0.0
 n = 50
-worst = 0.00167432
-p95 = 0.00115833
+worst = 0.00116317
+p95 = 0.000898004
 
 [case."convergence.glm.break_regime_at_12"]
 ideal = 0.0
 n = 50
-worst = 0.0319232
-p95 = 0.0254385
+worst = 0.0246889
+p95 = 0.0184337
 
 [case."convergence.glm.break_slope_at_12"]
 ideal = 0.0
 n = 50
-worst = 0.00241687
-p95 = 0.00186434
+worst = 0.00145574
+p95 = 0.00114201
 
 [case."convergence.glm.consistency_at_2000"]
 ideal = 0.0
 n = 50
-worst = 0.00364724
-p95 = 0.00163478
+worst = 0.00305155
+p95 = 0.00120001
 
 [case."convergence.glm.consistency_at_32000"]
 ideal = 0.0
 n = 50
-worst = 0.000417268
-p95 = 0.000253538
+worst = 0.000379723
+p95 = 0.000174993
 
 [case."convergence.glm.consistency_at_500"]
 ideal = 0.0
 n = 50
-worst = 0.0135284
-p95 = 0.00757233
+worst = 0.00403481
+p95 = 0.00321036
 
 [case."convergence.glm.consistency_at_8000"]
 ideal = 0.0
 n = 50
-worst = 0.00128203
-p95 = 0.000600322
+worst = 0.00116478
+p95 = 0.000298589
 
 [case."convergence.glm.start_200_at_3200"]
 ideal = 0.0
 n = 50
-worst = 0.00529491
-p95 = 0.00318918
+worst = 0.00362162
+p95 = 0.00290891
 
 [case."convergence.glm.start_inf_at_32000"]
 ideal = 0.0
@@ -5843,8 +5843,8 @@ p95 = 0.000115439
 [case."convergence.expectile.consistency_at_500"]
 ideal = 0.0
 n = 50
-worst = 0.018688
-p95 = 0.0116733
+worst = 0.00465084
+p95 = 0.00168717
 
 [case."convergence.expectile.consistency_at_8000"]
 ideal = 0.0
@@ -5966,7 +5966,7 @@ dataset = ""
 ideal = 0.0
 n = 50
 worst = 1.16594
-p95 = 0.633817
+p95 = 0.563997
 
 [case."second_opinion_dcc.dcc_batch.adcc2_outside_2se"]
 ideal = 0.0
@@ -6346,6 +6346,10 @@ tests = [
     "tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000]",
     "tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-500]",
     "tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds",
+    "tests/test_second_opinion_garch.py::test_twenty_default_starts_at_high_persistence[egarch_lev]",
+    "tests/test_second_opinion_garch.py::test_twenty_default_starts_at_high_persistence[garch_995]",
+    "tests/test_second_opinion_garch.py::test_twenty_default_starts_at_high_persistence[garch_999]",
+    "tests/test_second_opinion_garch.py::test_twenty_default_starts_at_high_persistence[gjr_99]",
 ]
 oracles = { "arch" = "9.0.0" }
 dataset = ""
@@ -6611,8 +6615,8 @@ p95 = 1.17559
 [case."second_opinion_garch.arch_grids.wait_clear_share"]
 ideal = 1.0
 n = 1
-worst = 0.9026316
-p95 = 0.9026316
+worst = 0.9210526
+p95 = 0.9210526
 tolerance = 0.06
 
 [case."second_opinion_garch.arch_grids.wait_differs_from_arch"]
@@ -6625,20 +6629,20 @@ p95 = 0.0
 [case."second_opinion_glm.glum_twenty.gamma_100000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.0991161
-p95 = 0.0991161
+worst = 0.0576416
+p95 = 0.0576416
 
 [case."second_opinion_glm.glum_twenty.gamma_100000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.0968934
-p95 = 0.0968934
+worst = 0.0568711
+p95 = 0.0568711
 
 [case."second_opinion_glm.glum_twenty.gamma_10000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.152232
-p95 = 0.152232
+worst = 0.148759
+p95 = 0.148759
 
 [case."second_opinion_glm.glum_twenty.gamma_10000_to_statsmodels"]
 ideal = 0.0
@@ -6649,50 +6653,50 @@ p95 = 0.145282
 [case."second_opinion_glm.glum_twenty.poisson_100000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.126098
-p95 = 0.126098
+worst = 0.0231505
+p95 = 0.0231505
 
 [case."second_opinion_glm.glum_twenty.poisson_100000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.125039
-p95 = 0.125039
+worst = 0.0233462
+p95 = 0.0233462
 
 [case."second_opinion_glm.glum_twenty.poisson_10000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.228974
-p95 = 0.228974
+worst = 0.100279
+p95 = 0.100279
 
 [case."second_opinion_glm.glum_twenty.poisson_10000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.226407
-p95 = 0.226407
+worst = 0.101776
+p95 = 0.101776
 
 [case."second_opinion_glm.glum_twenty.tweedie_100000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.181405
-p95 = 0.181405
+worst = 0.0580941
+p95 = 0.0580941
 
 [case."second_opinion_glm.glum_twenty.tweedie_100000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.180566
-p95 = 0.180566
+worst = 0.0582592
+p95 = 0.0582592
 
 [case."second_opinion_glm.glum_twenty.tweedie_10000_to_glum"]
 ideal = 0.0
 n = 5
-worst = 0.28702
-p95 = 0.28702
+worst = 0.105033
+p95 = 0.105033
 
 [case."second_opinion_glm.glum_twenty.tweedie_10000_to_statsmodels"]
 ideal = 0.0
 n = 5
-worst = 0.284726
-p95 = 0.284726
+worst = 0.105942
+p95 = 0.105942
 
 [group."second_opinion_glm_canonical.canonical_links"]
 tests = [
@@ -6720,178 +6724,210 @@ dataset = ""
 [case."second_opinion_glm_canonical.canonical_links.base"]
 ideal = 0.0
 n = 20
-worst = 0.297383
-p95 = 0.255085
+worst = 0.205722
+p95 = 0.197526
 
 [case."second_opinion_glm_canonical.canonical_links.base_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 64.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.covariate_order"]
 ideal = 0.0
 n = 20
-worst = 0.743191
-p95 = 0.356182
+worst = 0.459046
+p95 = 0.231567
 
 [case."second_opinion_glm_canonical.canonical_links.covariate_order_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 64.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge"]
 ideal = 0.0
 n = 20
-worst = 0.790715
+worst = 0.412074
 p95 = 0.272517
 
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 64.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge"]
 ideal = 0.0
 n = 20
-worst = 1.17866
-p95 = 1.16369
+worst = 0.476595
+p95 = 0.140869
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 76.0
+p95 = 75.0
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_tiny"]
 ideal = 0.0
 n = 20
-worst = 0.298736
-p95 = 0.252359
+worst = 0.198744
+p95 = 0.196085
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_tiny_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 64.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.half_life_300"]
 ideal = 0.0
 n = 20
-worst = 0.109844
-p95 = 0.0874313
+worst = 0.0737392
+p95 = 0.0736139
 
 [case."second_opinion_glm_canonical.canonical_links.half_life_300_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 64.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.heavy_noise"]
 ideal = 0.0
 n = 20
 worst = 0.361623
-p95 = 0.290429
+p95 = 0.136939
 
 [case."second_opinion_glm_canonical.canonical_links.heavy_noise_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 64.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.log_linear_truth"]
 ideal = 0.0
 n = 20
-worst = 0.266391
-p95 = 0.249631
+worst = 0.249609
+p95 = 0.176792
 
 [case."second_opinion_glm_canonical.canonical_links.log_linear_truth_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 64.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500"]
 ideal = 0.0
 n = 20
-worst = 6.21617
-p95 = 6.14881
+worst = 5.29597
+p95 = 1.72518
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 67.0
+p95 = 65.0
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30"]
 ideal = 0.0
 n = 20
-worst = 5.00582
-p95 = 2.85152
+worst = 0.175176
+p95 = 0.173789
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 77.0
+p95 = 72.0
 
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0"]
 ideal = 0.0
 n = 20
-worst = 0.538431
-p95 = 0.452334
+worst = 0.431705
+p95 = 0.29488
 
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 65.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.target_in_other_units"]
 ideal = 0.0
 n = 20
-worst = 0.292221
-p95 = 0.245663
+worst = 0.207305
+p95 = 0.198765
 
 [case."second_opinion_glm_canonical.canonical_links.target_in_other_units_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 64.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros"]
 ideal = 0.0
 n = 20
-worst = 0.29802
-p95 = 0.228359
+worst = 0.193449
+p95 = 0.159294
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 64.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_3"]
 ideal = 0.0
 n = 20
-worst = 0.392124
-p95 = 0.281881
+worst = 0.268459
+p95 = 0.260235
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_3_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 64.0
+p95 = 64.0
 
 [case."second_opinion_glm_canonical.canonical_links.twenty_features"]
 ideal = 0.0
 n = 20
-worst = 0.372317
-p95 = 0.368782
+worst = 0.114611
+p95 = 0.100999
 
 [case."second_opinion_glm_canonical.canonical_links.twenty_features_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 336.0
+p95 = 336.0
 
 [case."second_opinion_glm_canonical.canonical_links.weights_with_zeros"]
 ideal = 0.0
 n = 20
-worst = 0.255551
-p95 = 0.234697
+worst = 0.145791
+p95 = 0.131001
 
 [case."second_opinion_glm_canonical.canonical_links.weights_with_zeros_unpredicted"]
 ideal = 0.0
 n = 20
 tolerance = 0.0
+worst = 55.0
+p95 = 55.0
 
 [group."second_opinion_glm.log_link_guard"]
 tests = [
@@ -6909,8 +6945,8 @@ dataset = ""
 [case."second_opinion_glm.log_link_guard.gamma"]
 ideal = 0.0
 n = 100
-worst = 3.34477
-p95 = 1.10503
+worst = 1.33655
+p95 = 0.867339
 
 [case."second_opinion_glm.log_link_guard.gamma_runaways"]
 ideal = 0.0
@@ -6922,8 +6958,8 @@ p95 = 0.0
 [case."second_opinion_glm.log_link_guard.poisson"]
 ideal = 0.0
 n = 100
-worst = 5.52919
-p95 = 0.850297
+worst = 0.828113
+p95 = 0.416079
 
 [case."second_opinion_glm.log_link_guard.poisson_runaways"]
 ideal = 0.0
@@ -6935,8 +6971,8 @@ p95 = 0.0
 [case."second_opinion_glm.log_link_guard.tweedie_1_2"]
 ideal = 0.0
 n = 100
-worst = 1.35849
-p95 = 0.871524
+worst = 0.677689
+p95 = 0.468099
 
 [case."second_opinion_glm.log_link_guard.tweedie_1_2_runaways"]
 ideal = 0.0
@@ -6948,8 +6984,8 @@ p95 = 0.0
 [case."second_opinion_glm.log_link_guard.tweedie_1_5"]
 ideal = 0.0
 n = 100
-worst = 1.60708
-p95 = 1.10177
+worst = 0.788526
+p95 = 0.53515
 
 [case."second_opinion_glm.log_link_guard.tweedie_1_5_runaways"]
 ideal = 0.0
@@ -6961,8 +6997,8 @@ p95 = 0.0
 [case."second_opinion_glm.log_link_guard.tweedie_1_8"]
 ideal = 0.0
 n = 100
-worst = 1.54239
-p95 = 0.913685
+worst = 1.10071
+p95 = 0.651113
 
 [case."second_opinion_glm.log_link_guard.tweedie_1_8_runaways"]
 ideal = 0.0
@@ -6974,8 +7010,8 @@ p95 = 0.0
 [case."second_opinion_glm.log_link_guard.tweedie_2_5"]
 ideal = 0.0
 n = 100
-worst = 4.8818
-p95 = 2.58447
+worst = 2.57824
+p95 = 1.58234
 
 [case."second_opinion_glm.log_link_guard.tweedie_2_5_runaways"]
 ideal = 0.0
@@ -6987,8 +7023,8 @@ p95 = 0.0
 [case."second_opinion_glm.log_link_guard.tweedie_3_0"]
 ideal = 0.0
 n = 100
-worst = 14.3372
-p95 = 5.82738
+worst = 3.74724
+p95 = 2.22975
 
 [case."second_opinion_glm.log_link_guard.tweedie_3_0_runaways"]
 ideal = 0.0
@@ -7353,13 +7389,13 @@ p95 = 1.02206e-16
 [case."hoeffding_tree_regressor.river_accuracy.tail_mae_excess_vs_tebst"]
 ideal = 0.0
 n = 50
-worst = 0.207383
+worst = 0.216939
 p95 = 0.144674
 
 [case."hoeffding_tree_regressor.river_accuracy.tail_mae_rheon"]
 ideal = 0.0
 n = 50
-worst = 0.506267
+worst = 0.523909
 p95 = 0.471421
 
 [group."bandit.mabwiser"]
@@ -8352,201 +8388,281 @@ p95 = 5.26446
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_egarch_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_egarch_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_egarch_985_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_egarch_985_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_egarch_985_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 1.0
+p95 = 1.0
 
 [case."second_opinion_garch.arch_grids.start_hi_figarch_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_skewt_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_skewt_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_skewt_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_t_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_t_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_garch_t_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_gjr_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_gjr_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_gjr_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_gjr_t_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_gjr_t_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_gjr_t_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_egarch_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_egarch_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_egarch_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 1.0
+p95 = 1.0
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_skewt_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_skewt_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_skewt_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_t_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_t_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_garch_t_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_gjr_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_gjr_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_gjr_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_gjr_t_1000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_gjr_t_2000_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_lo_gjr_t_500_over_bound"]
 ideal = 0.0
 n = 1
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 [group."robust_se_types.robust_se_members_oracle"]
 tests = [
@@ -8558,166 +8674,276 @@ dataset = ""
 [case."robust_se_types.robust_se_members_oracle.hc0_rel_gap"]
 ideal = 0.0
 n = 50
+worst = 0.029427
+p95 = 0.021169
 
 [case."robust_se_types.robust_se_members_oracle.hc2_rel_gap"]
 ideal = 0.0
 n = 50
+worst = 0.0109594
+p95 = 0.0101383
 
 [case."second_opinion_glm_canonical.canonical_links.base_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.0107359
+p95 = 0.00975676
 
 [case."second_opinion_glm_canonical.canonical_links.covariate_order_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.0277855
+p95 = 0.0187242
 
 [case."second_opinion_glm_canonical.canonical_links.eta_to_the_edge_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.0105372
+p95 = 0.00843709
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.211075
+p95 = 0.210834
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_tiny_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.0106218
+p95 = 0.00986296
 
 [case."second_opinion_glm_canonical.canonical_links.half_life_300_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.0486725
+p95 = 0.0347049
 
 [case."second_opinion_glm_canonical.canonical_links.heavy_noise_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.0167062
+p95 = 0.0160115
 
 [case."second_opinion_glm_canonical.canonical_links.log_linear_truth_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.0104741
+p95 = 0.009567
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.261081
+p95 = 0.134306
 
 [case."second_opinion_glm_canonical.canonical_links.outlier_at_row_30_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.0547268
+p95 = 0.0377604
 
 [case."second_opinion_glm_canonical.canonical_links.rare_category_near_0_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.00814223
+p95 = 0.00523827
 
 [case."second_opinion_glm_canonical.canonical_links.target_in_other_units_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.010716
+p95 = 0.00977028
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.0116422
+p95 = 0.00915422
 
 [case."second_opinion_glm_canonical.canonical_links.tweedie_3_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.00602336
+p95 = 0.00520527
 
 [case."second_opinion_glm_canonical.canonical_links.twenty_features_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.00545951
+p95 = 0.00274292
 
 [case."second_opinion_glm_canonical.canonical_links.weights_with_zeros_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 0.0137171
+p95 = 0.0118752
 
 [case."second_opinion_glm_canonical.canonical_links.first_y_huge_past_a_cap_of_512_prediction_drift"]
 ideal = 0.0
 n = 20
+worst = 5.2568
+p95 = 4.78217
 
 [case."convergence.pa.cauchy_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
+worst = 1.4939
+p95 = 1.24453
 
 [case."convergence.pa.cauchy_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
+worst = 1.4939
+p95 = 0.866074
 
 [case."convergence.pa.outliers_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
+worst = 1.17891
+p95 = 0.823991
 
 [case."convergence.pa.outliers_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.832777
+p95 = 0.827053
 
 [case."convergence.pa.shift_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
+worst = 1.19841
+p95 = 0.85014
 
 [case."convergence.pa.shift_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.84247
+p95 = 0.840554
 
 [case."convergence.pa.t2_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
+worst = 1.24688
+p95 = 0.912314
 
 [case."convergence.pa.t2_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.889862
+p95 = 0.866728
 
 [case."convergence.pa.wild_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
+worst = 2.35122
+p95 = 1.94575
 
 [case."convergence.pa.wild_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.630616
+p95 = 0.584766
 
 [case."convergence.sgd_squared.cauchy_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
+worst = 5.59485
+p95 = 1.77167
 
 [case."convergence.sgd_squared.cauchy_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.661482
+p95 = 0.398348
 
 [case."convergence.sgd_squared.outliers_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
+worst = 1.65555
+p95 = 1.38278
 
 [case."convergence.sgd_squared.outliers_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.418641
+p95 = 0.345256
 
 [case."convergence.sgd_squared.shift_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
+worst = 1.29217
+p95 = 1.26922
 
 [case."convergence.sgd_squared.shift_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.0957157
+p95 = 0.0920345
 
 [case."convergence.sgd_squared.t2_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
+worst = 0.0549145
+p95 = 0.04139
 
 [case."convergence.sgd_squared.t2_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.0196897
+p95 = 0.0172193
 
 [case."convergence.sgd_squared.wild_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
+worst = 25.5904
+p95 = 16.3835
 
 [case."convergence.sgd_squared.wild_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
+worst = 6.80254
+p95 = 3.98694
 
 [case."second_opinion_grids.kalman_share_p_se.y0_se_over_innovation_estimate"]
 ideal = 0.0
 n = 50
+worst = 0.00121986
+p95 = 0.0012046
 
 [case."second_opinion_grids.kalman_share_p_se.y1_se_over_innovation_estimate"]
 ideal = 0.0
 n = 50
+worst = 4.40844e-05
+p95 = 4.21327e-05
+
+[case."second_opinion_garch.arch_grids.default_start_egarch_lev_over_bound"]
+ideal = 0.0
+worst = 0.0
+p95 = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.default_start_garch_995_over_bound"]
+ideal = 0.0
+worst = 0.0
+p95 = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.default_start_garch_999_over_bound"]
+ideal = 0.0
+worst = 0.0
+p95 = 0.0
+n = 1
+tolerance = 0.0
+
+[case."second_opinion_garch.arch_grids.default_start_gjr_99_over_bound"]
+ideal = 0.0
+worst = 0.0
+p95 = 0.0
+n = 1
+tolerance = 0.0
 
 # --- raises
 
@@ -11648,6 +11874,150 @@ to = 0.0036
 date = 2026-12-02
 reason = "review 584 (X2-1): the quantile warm-up ends where a new row's expected estimation variance is at most the noise's, about two rows a coefficient, where it ended at three rows a coefficient of a decayed count, which a half-life under about 2.1 k rows never reached; under the huge ridge the fit leaves least squares a few rows sooner and its 95th-percentile gap to statsmodels' smoothed fit at 20,000 rows rose 6.8% on darwin-arm64 (0.0035925), its worst seed unmoved within the tolerance"
 changelog = "leaves its least-squares warm-up when its predictions are"
+
+[[raised]]
+key = "convergence.sgd_epsilon_insensitive.break_level_at_8.worst"
+from = 0.0678142
+to = 0.0699528
+date = 2026-12-04
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known and the level's running-mean step until the target's spread is known, so each seed's first rows are redrawn; a tail statistic of 50 seeds (the 2.1.0 drift sign-offs compared seed by seed: no distribution moved against the fit). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance; the same runs tightened 5 of the group's numbers"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weig"
+
+[[raised]]
+key = "convergence.sgd_epsilon_insensitive.break_regime_at_12.p95"
+from = 0.0692039
+to = 0.0720438
+date = 2026-12-04
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known and the level's running-mean step until the target's spread is known, so each seed's first rows are redrawn; a tail statistic of 50 seeds (the 2.1.0 drift sign-offs compared seed by seed: no distribution moved against the fit). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance; the same runs tightened 5 of the group's numbers"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weig"
+
+[[raised]]
+key = "convergence.sgd_epsilon_insensitive.break_slope_at_8.worst"
+from = 0.0719897
+to = 0.074638
+date = 2026-12-04
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known and the level's running-mean step until the target's spread is known, so each seed's first rows are redrawn; a tail statistic of 50 seeds (the 2.1.0 drift sign-offs compared seed by seed: no distribution moved against the fit). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance; the same runs tightened 5 of the group's numbers"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weig"
+
+[[raised]]
+key = "convergence.sgd_epsilon_insensitive.consistency_at_8000.p95"
+from = 0.013702
+to = 0.0140384
+date = 2026-12-04
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known and the level's running-mean step until the target's spread is known, so each seed's first rows are redrawn; a tail statistic of 50 seeds (the 2.1.0 drift sign-offs compared seed by seed: no distribution moved against the fit). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance; the same runs tightened 5 of the group's numbers"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weig"
+
+[[raised]]
+key = "convergence.sgd_rates.quantile_power_0_5_at_2000.p95"
+from = 0.0908481
+to = 0.092902
+date = 2026-12-04
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known and the level's running-mean step until the target's spread is known, so each seed's first rows are redrawn; a quantile step is a sign times the rate, which no cap touches, and this is a tail statistic of 50 seeds. CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance; the same runs tightened 3 of the group's numbers"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weig"
+
+[[raised]]
+key = "convergence.sgd_rates.quantile_power_0_5_at_8000.worst"
+from = 0.0755933
+to = 0.0774109
+date = 2026-12-04
+reason = "review 584 (M6-3, M6-9): the warm-up's switch waits until each feature's variance is known and the level's running-mean step until the target's spread is known, so each seed's first rows are redrawn; a quantile step is a sign times the rate, which no cap touches, and this is a tail statistic of 50 seeds. CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance; the same runs tightened 3 of the group's numbers"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weig"
+
+[[raised]]
+key = "convergence.sgd_squared.wild_inf_at_8000.p95"
+from = 4.43232
+to = 4.54715
+date = 2026-12-04
+reason = "review 584 (M6-1, M6-3): the step's cap and the warm-up's switch move what the first rows leave, a transient washing out as 1/n (the worst at 8,000 rows was raised and signed off for 2.1.0 on the same cause). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance; the same runs tightened 8 of the group's numbers"
+changelog = "`sgd` caps each row's shared rate so its step cannot overshoot its own row"
+
+[[raised]]
+key = "hoeffding_tree_regressor.river_accuracy.tail_mae_excess_vs_tebst.worst"
+from = 0.207383
+to = 0.216939
+date = 2026-12-04
+reason = "the regressor now tests a split against none under merit_preprune, so a cut whose two sides do not differ is not taken; the stream's x0&x2 interaction shows no main effect at its first cut, and its tail MAE rises (the p95 was raised on the same cause, traced by merit_preprune=false; the median excess stays 0). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance"
+changelog = "the regressor tests a split against none"
+
+[[raised]]
+key = "hoeffding_tree_regressor.river_accuracy.tail_mae_rheon.worst"
+from = 0.506267
+to = 0.523909
+date = 2026-12-04
+reason = "the regressor now tests a split against none under merit_preprune, so a cut whose two sides do not differ is not taken; the stream's x0&x2 interaction shows no main effect at its first cut, and its tail MAE rises (the p95 was raised on the same cause, traced by merit_preprune=false; the median excess stays 0). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance"
+changelog = "the regressor tests a split against none"
+
+[[raised]]
+key = "learning_rate.schedules.sgd_logistic_inv_scaling_at_1000.worst"
+from = 0.00504297
+to = 0.00517195
+date = 2026-12-04
+reason = "review 584 (M6-1, M6-3, M6-9): the step's cap and the warm-up's switch redraw each seed's first rows; the worst of 50 seeds moves while the seeds' mean does not (the 2.1.0 drift sign-offs: at 100,000 rows the 0.9 quantile's worst 3.7% higher and its mean 1.9% lower). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance; the same runs tightened 5 of the group's numbers"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weig"
+
+[[raised]]
+key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000.worst"
+from = 0.000490733
+to = 0.000508657
+date = 2026-12-04
+reason = "review 584 (M6-1, M6-3, M6-9): the step's cap and the warm-up's switch redraw each seed's first rows; the worst of 50 seeds moves while the seeds' mean does not (the 2.1.0 drift sign-offs: at 100,000 rows the 0.9 quantile's worst 3.7% higher and its mean 1.9% lower). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance; the same runs tightened 5 of the group's numbers"
+changelog = "`sgd`, `pa` and `ftrl` under `standardize` take one row's weight as the scaler's mean weig"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se.p95"
+from = 0.107118
+to = 0.109483
+date = 2026-12-04
+reason = "review 584 (X2-1): the quantile warm-up ends where a new row's expected estimation variance is at most the noise's, so under the huge ridge the fit leaves least squares a few rows sooner (the 20,000 rows' p95 was raised on the same cause, 6.8% on darwin-arm64). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance"
+changelog = "leaves its least-squares warm-up when its predictions are"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.worst"
+from = 0.0118157
+to = 0.0121077
+date = 2026-12-04
+reason = "review 584 (X2-1): the quantile warm-up ends where a new row's expected estimation variance is at most the noise's, so under the huge ridge the fit leaves least squares a few rows sooner (the 20,000 rows' p95 was raised on the same cause, 6.8% on darwin-arm64). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance"
+changelog = "leaves its least-squares warm-up when its predictions are"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.p95"
+from = 0.0103028
+to = 0.0105418
+date = 2026-12-04
+reason = "review 584 (X2-1): the quantile warm-up ends where a new row's expected estimation variance is at most the noise's, so under the huge ridge the fit leaves least squares a few rows sooner (the 20,000 rows' p95 was raised on the same cause, 6.8% on darwin-arm64). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance"
+changelog = "leaves its least-squares warm-up when its predictions are"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se.worst"
+from = 0.196856
+to = 0.201721
+date = 2026-12-04
+reason = "review 584 (X2-1): the quantile warm-up ends where a new row's expected estimation variance is at most the noise's, so under the huge ridge the fit leaves least squares a few rows sooner (the 20,000 rows' p95 was raised on the same cause, 6.8% on darwin-arm64). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance"
+changelog = "leaves its least-squares warm-up when its predictions are"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed.p95"
+from = 0.00233735
+to = 0.00238819
+date = 2026-12-04
+reason = "review 584 (X2-1): the quantile warm-up ends where a new row's expected estimation variance is at most the noise's, so under the huge ridge the fit leaves least squares a few rows sooner (the 20,000 rows' p95 was raised on the same cause, 6.8% on darwin-arm64). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance"
+changelog = "leaves its least-squares warm-up when its predictions are"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed_in_se.p95"
+from = 0.150702
+to = 0.15398
+date = 2026-12-04
+reason = "review 584 (X2-1): the quantile warm-up ends where a new row's expected estimation variance is at most the noise's, so under the huge ridge the fit leaves least squares a few rows sooner (the 20,000 rows' p95 was raised on the same cause, 6.8% on darwin-arm64). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance"
+changelog = "leaves its least-squares warm-up when its predictions are"
+
+[[raised]]
+key = "second_opinion_hmm.hmm_batch_limit.transitions_over_tolerance.worst"
+from = 0.118761
+to = 0.122669
+date = 2026-12-04
+reason = "review 584 (M2-2, M2-3): under full each state forgets toward the pooled within-state covariance, so the online limit sits another distance from Baum-Welch's fit (the means' and covariances' worst seeds were raised on the same cause; the change buys 0.93 of rows in their true state where 0.51 were). CI's linux-x86_64 runs on b47827f98 (47128284352) and ddeeff045 (47204514299) read the same number, 2 to 4% past the ledger, the first Linux measurement since that change, which was raised from darwin-arm64's runs where this number sat inside the other platform's tolerance"
+changelog = "forgets each state toward the pooled within-state"
 
 [[signoff]]
 key = "second_opinion_grids.kalman_share_p_se.y0_q01_ratio.p95"

@@ -157,6 +157,10 @@ STRD_SOLVABLE = tuple(n for n in STRD_LINEAR if n != "Filip")
 # rounding, so each has a floor, about four times the largest of the errors
 # measured on macOS arm64 and on two of CI's Linux x86-64 runs, whose
 # runners vary in CPU (2026-10-28), and the group's hash keeps every bit.
+# A floor is at most eight times the gap CI's Linux run measures: three
+# Wampler Gram cases came down (wampler2 unstandardized, wampler3 and
+# wampler5 standardized) when 2.1.0's release run (47204514299) read
+# 5.9e-11, 1.0e-10 and 3.0e-11.
 
 #: Each case's floor.
 NIST_FLOORS: dict[str, float] = {
@@ -194,11 +198,11 @@ NIST_FLOORS: dict[str, float] = {
     "wampler2_ewridge": 3.8e-10,
     "wampler2_ewridge_standardized": 6.2e-10,
     "wampler2_gram_standardized": 4.2e-10,
-    "wampler2_gram_unstandardized": 1.2e-09,
+    "wampler2_gram_unstandardized": 4.7e-10,
     "wampler2_rls": 2.5e-13,
     "wampler3_ewridge": 4.8e-10,
     "wampler3_ewridge_standardized": 7.2e-10,
-    "wampler3_gram_standardized": 8.5e-10,
+    "wampler3_gram_standardized": 8.2e-10,
     "wampler3_gram_unstandardized": 7.7e-10,
     "wampler3_rls": 3.6e-13,
     "wampler4_ewridge": 3.9e-10,
@@ -208,7 +212,7 @@ NIST_FLOORS: dict[str, float] = {
     "wampler4_rls": 2.9e-11,
     "wampler5_ewridge": 3.4e-10,
     "wampler5_ewridge_standardized": 5.3e-11,
-    "wampler5_gram_standardized": 3.9e-10,
+    "wampler5_gram_standardized": 2.3e-10,
     "wampler5_gram_unstandardized": 3.9e-10,
     "wampler5_rls": 2.9e-09,
 }

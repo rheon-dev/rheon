@@ -1468,7 +1468,9 @@ def test_huber_is_never_captured_short_of_breakdown(key, share, half_life):
 #: arm64 and on two of CI's Linux x86-64 runs, whichever is largest
 #: (2026-10-28; GitHub's runners vary in CPU and faer picks its SIMD kernel
 #: by the CPU, so two Linux runs read some of these up to 7 times apart;
-#: docs/TESTING.md, "The oracle ledger").
+#: docs/TESTING.md, "The oracle ledger"). A floor is at most eight times
+#: the gap CI's Linux run measures: ``ewridge.prior_inf_at_500`` came down
+#: from 1.1e-8 when 2.1.0's release run (47204514299) read 9.2e-10.
 ROUND_OFF: dict[str, float] = {
     "ewridge.break_level_at_1": 1.1e-13,
     "ewridge.break_regime_at_1": 9.4e-13,
@@ -1490,7 +1492,7 @@ ROUND_OFF: dict[str, float] = {
     "ewridge.prior_200_at_8000": 4.5e-09,
     "ewridge.prior_inf_at_2000": 6.5e-09,
     "ewridge.prior_inf_at_32000": 1.3e-08,
-    "ewridge.prior_inf_at_500": 1.1e-08,
+    "ewridge.prior_inf_at_500": 7.3e-09,
     "ewridge.prior_inf_at_8000": 4.7e-09,
     "ewridge.shift_500_at_8000": 5.7e-14,
     "ewridge.shift_inf_at_8000": 1.2e-13,
