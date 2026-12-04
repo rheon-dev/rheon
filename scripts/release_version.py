@@ -80,6 +80,7 @@ def versions(root: Path = REPO) -> dict[str, str | None]:
         .get("version"),
         "Cargo.toml rheon-core pin": deps.get("rheon-core", {}).get("version"),
         "Cargo.toml rheon-polars pin": deps.get("rheon-polars", {}).get("version"),
+        "Cargo.toml rheon-bank pin": deps.get("rheon-bank", {}).get("version"),
         "python/rheon/__init__.py": match(r'^__version__ = "([^"]+)"', init),
         "docs/VALIDATION.md": match(r"rheon (\d+\.\d+\.\d+\S*)", validation),
     }
