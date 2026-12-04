@@ -541,7 +541,7 @@ def test_ci_restores_the_suites_datasets_before_it_runs():
     job = _workflow("ci.yml")["jobs"]["test"]
     assert job["permissions"] == {"contents": "read", "actions": "read"}
     steps = job["steps"]
-    sync = _index(steps, lambda s: s.get("run") == "uv sync --locked")
+    sync = _index(steps, lambda s: s.get("run") == "uv sync --locked --no-install-project")
     key = _index(steps, lambda s: s.get("id") == "data-key")
     assert "oracles.py datasets --suite --digest" in steps[key]["run"]
     assert "runner.os" in steps[key]["run"] and steps[key]["shell"] == "bash"
@@ -551,7 +551,10 @@ def test_ci_restores_the_suites_datasets_before_it_runs():
     save = _index(steps, lambda s: "actions/cache/save@" in _uses(s))
     pytest_step = _index(steps, lambda s: s.get("name") == "pytest")
     assert sync < key < restore < last < fetch < save < pytest_step
-    miss = "steps.data-cache.outputs.cache-hit != 'true'"
+    # In pytest's shards: the Rust tests' part reads none of the sets.
+    shards = "matrix.part != 'rust'"
+    assert steps[key]["if"] == shards and steps[restore]["if"] == shards
+    miss = f"{shards} && steps.data-cache.outputs.cache-hit != 'true'"
     assert steps[last]["if"] == miss and steps[fetch]["if"] == miss
     assert "oracles.py fetch --suite" in steps[fetch]["run"]
     assert steps[fetch]["continue-on-error"] is True

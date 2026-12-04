@@ -897,8 +897,9 @@ def test_the_runs_measurements_become_the_release_asset_the_next_release_reads()
     ci_upload = next(
         s for s in CI["jobs"]["test"]["steps"] if s.get("name") == "keep the memory measurements"
     )
-    assert (
-        ci_upload["with"]["name"] == "budgets-memory-${{ matrix.os }}-python-${{ matrix.python }}"
+    # One artifact a shard; `*` in the pattern above takes the OS and part.
+    assert ci_upload["with"]["name"] == (
+        "budgets-memory-${{ matrix.os }}-part-${{ matrix.part }}-python-${{ matrix.python }}"
     )
     instructions = _load("budgets.yml")["jobs"]["instructions"]
     kept = next(s for s in instructions["steps"] if s.get("name") == "keep the counts")

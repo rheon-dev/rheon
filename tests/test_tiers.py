@@ -27,7 +27,7 @@ from hypothesis import settings
 
 import tiers
 
-TIER = "essential"
+TIER = "mixed"
 
 REPO = Path(__file__).resolve().parents[1]
 TIERS = {"essential", "extended", "mixed", "soak", "oracle_grid"}
@@ -353,20 +353,54 @@ def test_mutation_testing_runs_the_extended_rust_tests_too():
     assert 'cargo mutants "${args[@]}" -- -- --include-ignored' in script
 
 
-# --- the oracle grids: on CI, every test in exactly one shard ----------------
+# --- the shards: on CI, every test in exactly one shard ----------------------
 
 
-def test_the_oracle_shards_deal_every_test_exactly_once():
-    from conftest import oracle_shard
+def test_the_shards_deal_every_test_exactly_once():
+    from conftest import shard
 
     ids = [f"tests/test_x.py::test_{i}[{i % 5}]" for i in range(37)]
-    shards = [oracle_shard(f"{i}/12", ids) for i in range(1, 13)]
-    assert sum(len(s) for s in shards) == len(ids)
-    assert set().union(*shards) == set(ids)
-    assert max(len(s) for s in shards) - min(len(s) for s in shards) <= 1
+    for n in (1, 2, 3, 4, 12):
+        shards = [shard(f"{i}/{n}", ids) for i in range(1, n + 1)]
+        assert sum(len(s) for s in shards) == len(ids)
+        assert set().union(*shards) == set(ids)
+        assert max(len(s) for s in shards) - min(len(s) for s in shards) <= 1
     for bad in ("0/12", "13/12"):
         with pytest.raises(pytest.UsageError):
-            oracle_shard(bad, ids)
+            shard(bad, ids)
+
+
+def _collected(*args: str) -> list[str]:
+    """The node ids ``pytest --collect-only`` keeps, in a child process."""
+    import sys
+
+    import child
+
+    out = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *args],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=child.env(),
+        check=False,
+    )
+    assert out.returncode == 0, out.stdout[-3000:] + out.stderr[-3000:]
+    return [line for line in out.stdout.splitlines() if "::" in line]
+
+
+@pytest.mark.extended(reason="four collections of a test module, each a child interpreter")
+def test_the_shards_partition_what_pytest_collects():
+    """End to end, through the hook ``ci.yml``'s and ``oracles.yml``'s jobs
+    call: the shards of a collection are disjoint and together are the
+    collection, after the run's own ``-m`` selection, so no test is lost to
+    every job and none runs in two."""
+    files = ("tests/test_tiers.py", "tests/test_offline_skips.py")
+    whole = _collected(*files)
+    assert len(whole) > 20, whole
+    shards = [_collected(*files, "--shard", f"{i}/3") for i in (1, 2, 3)]
+    assert sorted(t for s in shards for t in s) == sorted(whole)
+    assert all(shards), [len(s) for s in shards]
 
 
 def test_the_oracle_workflow_runs_every_shard_of_the_grids():
@@ -377,9 +411,9 @@ def test_the_oracle_workflow_runs_every_shard_of_the_grids():
     shards = job["strategy"]["matrix"]["shard"]
     n = len(shards)
     assert shards == list(range(1, n + 1)), shards
-    (run,) = [s["run"] for s in job["steps"] if "--oracle-shard" in str(s.get("run", ""))]
+    (run,) = [s["run"] for s in job["steps"] if "--shard" in str(s.get("run", ""))]
     assert "-m oracle_grid" in run, run
-    assert f"--oracle-shard ${{{{ matrix.shard }}}}/{n}" in run, run
+    assert f"--shard ${{{{ matrix.shard }}}}/{n}" in run, run
     assert f"of {n}" in job["name"], job["name"]
     # workflow_call: a release runs the grids on its own sha (release.yml).
     assert set(wf[True] if True in wf else wf["on"]) == {

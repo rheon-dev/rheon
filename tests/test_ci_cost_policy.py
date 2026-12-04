@@ -81,8 +81,10 @@ class TestEveryJobIsBounded:
     #: `windows-2022`'s two-thread legs took 2.4 to 2.9 hours by 2026-10-28,
     #: and one was cancelled at 180 two minutes short of passing; 2.1.0's
     #: release run (47204514299) cancelled the macOS, Python 3.14 leg at
-    #: 300, so it has 355, GitHub's 360 less five minutes, until task 592
-    #: shards the macOS legs.
+    #: 300, so it has 355, GitHub's 360 less five minutes. Since task 585
+    #: each leg is split into parts sized for about two hours on the
+    #: slowest runner seen (`TestTheSuiteIsSplitIntoParts`), and 355 is the
+    #: headroom a release, which waits for every part, keeps.
     #: The release's wheel builds and its suites on the newest, floor and next
     #: Polars and NumPy: in 2.1.0's release run (47128644124) the Intel macOS
     #: wheel alone took 1h43m and the suites were cut at 60 minutes, 75-85%
@@ -478,7 +480,7 @@ class TestPythonVersions:
         # Strings: a bare 3.10 in YAML is the float 3.1.
         assert all(isinstance(v, str) for v in matrix["python"]), matrix["python"]
         assert matrix["python"] == [floor, declared[-1]], matrix["python"]
-        extra = [e["python"] for e in matrix.get("include", [])]
+        extra = sorted({e["python"] for e in matrix.get("include", [])})
         assert all(e.get("os") == "ubuntu-latest" for e in matrix.get("include", []))
         assert sorted(matrix["python"] + extra, key=lambda v: int(v.split(".")[1])) == declared
 
@@ -523,16 +525,36 @@ class TestPythonVersions:
         `continue-on-error`, for a report nobody read (review 2026-10-06,
         CI17). The figure now comes from one leg's own pytest run, Linux at
         the floor Python, so it costs that run's instrumentation and no
-        second run, and that run gates as every leg's does."""
+        second run, and that run gates as every leg's does. The leg runs in
+        shards, so each writes its data and the `coverage` job reports them
+        combined, never failing the run."""
         floor, _ = self._declared()
         steps = CI["jobs"]["test"]["steps"]
-        suites = [s for s in steps if str(s.get("run", "")).startswith("uv run pytest")]
+        suites = [s for s in steps if str(s.get("run", "")).startswith("uv run --no-sync pytest")]
         assert len(suites) == 1, [s.get("name") for s in suites]
         (suite,) = suites
-        assert "continue-on-error" not in suite and "if" not in suite
+        assert "continue-on-error" not in suite and suite["if"] == "matrix.part != 'rust'"
         run = " ".join(suite["run"].split())
-        assert "--cov=rheon" in run, run
+        assert "--cov=rheon --cov-report=" in run, run
         assert "runner.os == 'Linux'" in run and f"matrix.python == '{floor}'" in run, run
+        data = suite["env"]["COVERAGE_FILE"]
+        assert data == "${{ runner.temp }}/coverage/.coverage.${{ matrix.part }}", data
+        (keep,) = [s for s in steps if s.get("name") == "keep the coverage data"]
+        assert keep["with"]["path"] == "${{ runner.temp }}/coverage"
+        # The data file's name starts with a dot.
+        assert keep["with"]["include-hidden-files"] is True
+        assert keep["with"]["name"] == "coverage-data-${{ matrix.part }}"
+        assert f"matrix.python == '{floor}'" in keep["if"] and "always()" in keep["if"]
+        job = CI["jobs"]["coverage"]
+        assert job["needs"] == "test" and job["runs-on"] == "ubuntu-latest"
+        assert job["env"]["UV_PYTHON"] == floor
+        (fetch,) = [s for s in job["steps"] if "download-artifact" in str(s.get("uses", ""))]
+        assert fetch["with"]["pattern"] == "coverage-data-*"
+        (report,) = [s for s in job["steps"] if "coverage combine" in str(s.get("run", ""))]
+        assert "coverage report" in report["run"]
+        # A report: no step of it can fail the run.
+        for step in (fetch, report):
+            assert step["continue-on-error"] is True
 
     def test_the_canary_varies_polars_alone(self):
         """The canary holds that only one thing may vary in it, yet its Python
@@ -555,6 +577,126 @@ class TestPythonVersions:
                 cond = step.get("if", "")
                 assert "runner.os == 'Linux'" in cond, (label, cond)
                 assert f"matrix.python == '{floor}'" in cond, (label, cond)
+                # One shard of that leg, the first.
+                assert "matrix.part == 1" in cond, (label, cond)
+
+
+class TestTheSuiteIsSplitIntoParts:
+    """Each OS and Python's work runs in parts (task 585): the Rust tests
+    once per OS, at the floor Python, and pytest in `SHARDS` shards, so no
+    job nears its limit on a slow runner. In 2.1.0's release runs a macOS
+    leg ran `uv sync`, `cargo test` and the whole suite in one job on a
+    3-core M1 runner and was cancelled at 300 minutes. The split must not
+    lose a test: every OS and Python the matrix runs gets every shard."""
+
+    JOB = CI["jobs"]["test"]
+
+    @classmethod
+    def _shards(cls, os_label: str) -> int:
+        """The job's `SHARDS` expression, evaluated for one runner label."""
+        expr = cls.JOB["env"]["SHARDS"].removeprefix("${{").removesuffix("}}")
+        expr = re.sub(r"startsWith\(matrix\.os, '([^']+)'\)", r"os.startswith('\1')", expr)
+        expr = expr.replace("&&", " and ").replace("||", " or ")
+        return eval(expr, {"os": os_label})  # noqa: S307
+
+    @classmethod
+    def _expand(cls, oses: list[str]) -> list[tuple[str, str, object]]:
+        """The jobs GitHub makes of the matrix for an `os` list: the cross
+        product, less `exclude` (a partial match excludes), plus `include`
+        (here each entry overwrites `python`, so each is a job of its own)."""
+        m = cls.JOB["strategy"]["matrix"]
+        jobs = [
+            {"os": o, "python": p, "part": part}
+            for o in oses
+            for p in m["python"]
+            for part in m["part"]
+        ]
+        jobs = [
+            j for j in jobs if not any(all(j[k] == v for k, v in e.items()) for e in m["exclude"])
+        ]
+        for extra in m["include"]:
+            assert extra["python"] not in m["python"], extra
+            jobs.append(dict(extra))
+        return [(j["os"], j["python"], j["part"]) for j in jobs]
+
+    @pytest.mark.parametrize("event", ["workflow_dispatch", "push", "schedule"])
+    def test_every_os_and_python_gets_every_shard_and_the_rust_tests_once(self, event):
+        floor, declared = TestPythonVersions._declared()
+        jobs = self._expand(_evaluate("test", event, False))
+        assert len(jobs) == len(set(jobs)), jobs
+        legs = {(o, p) for o, p, _ in jobs}
+        for o, p in legs:
+            shards = sorted(part for oo, pp, part in jobs if (oo, pp) == (o, p) and part != "rust")
+            assert shards == list(range(1, self._shards(o) + 1)), (o, p, shards)
+        rust = sorted((o, p) for o, p, part in jobs if part == "rust")
+        assert rust == sorted((o, floor) for o in {o for o, _ in legs}), rust
+        # The legs the matrix had before its split: every OS at the floor and
+        # the newest, and every Python between on Linux.
+        assert {p for o, p in legs if o == "ubuntu-latest"} == set(declared)
+        assert all({(o, floor), (o, declared[-1])} <= legs for o, _ in legs)
+
+    def test_the_slow_runners_get_more_shards(self):
+        """By 2.1.0's release runs: pytest took over 160 minutes a macOS leg
+        on the M1 runner, 105 a Windows leg, 137 the Linux floor leg under
+        coverage."""
+        assert self._shards("macos-latest") == 4
+        assert self._shards("windows-latest") == self._shards("windows-2022") == 3
+        assert self._shards("ubuntu-latest") == 2
+
+    def test_each_step_runs_in_its_parts_alone(self):
+        """`cargo test` in the Rust part alone; the extension, the datasets
+        and pytest in the shards alone; pytest takes its shard of `SHARDS`;
+        and no `uv run` syncs, since the sync leaves the project out and a
+        sync inside `uv run` would build it again."""
+        steps = self.JOB["steps"]
+        runs = [s for s in steps if str(s.get("run", "")).strip()]
+        for step in runs:
+            for line in step["run"].splitlines():
+                if "uv run" in line and not line.lstrip().startswith("#"):
+                    assert "uv run --no-sync" in line, line
+        syncs = [s["run"] for s in runs if s["run"].startswith("uv sync")]
+        assert syncs[0] == "uv sync --locked --no-install-project", syncs
+        (cargo,) = [s for s in runs if "cargo test" in s["run"]]
+        assert cargo["if"] == "matrix.part == 'rust'"
+        rust_only = {"cargo test"}
+        shard_only = {
+            "build the extension",
+            "pytest",
+            "the datasets' key",
+            "the cached datasets",
+            "the datasets the newest oracle run kept",
+            "fetch every dataset the suite reads",
+            "OpenMP for XGBoost and LightGBM (macOS)",
+            "keep the memory measurements",
+            "keep the coverage data",
+        }
+        named = {s.get("name"): s for s in steps}
+        assert rust_only | shard_only <= set(named), sorted(set(named) - {None})
+        for name in shard_only:
+            assert "matrix.part != 'rust'" in named[name]["if"], (name, named[name].get("if"))
+        (pytest_step,) = [s for s in runs if s["run"].startswith("uv run --no-sync pytest")]
+        assert "--shard ${{ matrix.part }}/${{ env.SHARDS }}" in pytest_step["run"]
+        assert "matrix.part" in self.JOB["name"] and "matrix.python" in self.JOB["name"]
+
+    def test_each_shards_memory_measurements_reach_the_release(self):
+        """Each shard uploads its own artifact (one name per job), and
+        release.yml's `baseline` reads `budgets-memory-*-python-<floor>`,
+        which every shard's name matches."""
+        import fnmatch
+
+        (keep,) = [s for s in self.JOB["steps"] if s.get("name") == "keep the memory measurements"]
+        name = keep["with"]["name"]
+        assert "${{ matrix.part }}" in name and "${{ matrix.os }}" in name, name
+        release = ALL["release.yml"]["jobs"]["baseline"]
+        (merge,) = [s for s in release["steps"] if "budgets.py baseline" in str(s.get("run", ""))]
+        assert 'artifacts/budgets-memory-*-python-"$floor"/*.json' in merge["run"]
+        floor, _ = TestPythonVersions._declared()
+        for o, p, part in self._expand(_evaluate("test", "workflow_dispatch", False)):
+            if part == "rust":
+                continue
+            got = name.replace("${{ matrix.os }}", o).replace("${{ matrix.python }}", p)
+            got = got.replace("${{ matrix.part }}", str(part))
+            assert fnmatch.fnmatch(got, f"budgets-memory-*-python-{floor}") == (p == floor), got
 
 
 class TestMutationTesting:

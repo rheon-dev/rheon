@@ -23,7 +23,9 @@ name: CI
 #   anything else                 ->  ubuntu only
 #
 # Windows is two images wherever it runs, Server 2025 and Server 2022 (see
-# the matrix), so a public push is seven legs and the full set is nine.
+# the matrix), so a public push is seven legs and the full set is nine. Each
+# leg runs in parts (PARTS, in the test job): a public push is 21 test jobs
+# and the full set 30.
 #
 # The switch is `github.event.repository.private`, tested with `== false` so a
 # missing field -- an event whose payload has no repository -- falls to the
@@ -166,8 +168,29 @@ jobs:
   # than a clean ENOSPC. Removing the unused Android SDK, .NET and GHC recovers
   # 21 GB (9.3 -> 30 GB free) and the build passes. `lld` stays because it also
   # links large Rust binaries faster and in less RSS, but it was not the fix.
+  #
+  # PARTS. Each OS and Python's work is split across jobs, so none nears its
+  # limit on a slow runner: the Rust tests in a part of their own, once per
+  # OS, and pytest in shards (`--shard I/N`, tests/conftest.py: every N-th
+  # of the collected tests in node-id order, so each test runs in exactly
+  # one shard and a slow parametrized family is dealt one case to a shard).
+  # In 2.1.0's release runs (47204514299, 47285303338) a macOS leg on a
+  # 3-core M1 runner spent 38 minutes in `uv sync`, 81 to 87 in `cargo
+  # test` and more than 160 in pytest, two hours of it in
+  # tests/test_second_opinion_hmm.py, which took 15 minutes on the 5-core
+  # M2 Pro runner of a healthy day; one leg was cancelled at 300 minutes.
+  # Per part on that M1 runner, by those timings: the Rust tests about 95
+  # minutes; a pytest shard about 45 to build the extension and the CLI
+  # (`rheon_cli` builds it once a session), plus its quarter of the suite,
+  # about 50. Hence four shards on macOS, three on Windows (pytest 105
+  # minutes a leg, the extension 27) and two on Linux (137 at the floor,
+  # under coverage).
+  #
+  # The Rust tests leave rheon-py out (below), so no Python is in their
+  # build and they run once per OS, at the floor Python; the Python tests run
+  # on every OS and Python the matrix names, as before.
   test:
-    name: test (${{ matrix.os }}, Python ${{ matrix.python }})
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.part == 'rust' && 'Rust' || format('pytest {0}', matrix.part) }})
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -175,15 +198,13 @@ jobs:
       actions: read
     # 355 minutes while the repository is public, where minutes are free; 120
     # if it is ever private again, where Windows bills twice and macOS ten
-    # times. The Windows legs' Rust build alone took 33 to 78 minutes on
-    # 2026-10-13 from a warm cache (one cancelled at 120 after its tests had
-    # passed), uv sync about 18 and pytest 10 to 18. `windows-2022` runs its
-    # Rust tests at two threads and took 2.4 to 2.9 hours a run by 2026-10-28,
-    # when one leg was cancelled at 180 with its Rust tests passed and pytest
-    # 28 minutes into a 30-minute run. In 2.1.0's release run (47204514299)
-    # the macOS, Python 3.14 leg was cancelled at 300 (00:13 to 05:14 UTC),
-    # so it has GitHub's own limit of 360 less five minutes. Splitting the
-    # macOS legs into shards is the real fix (PLAN task 592).
+    # times. Before the parts above, a whole leg ran in one job: the Windows
+    # legs' Rust build alone took 33 to 78 minutes on 2026-10-13 from a
+    # warm cache, `windows-2022`'s two-thread legs 2.4 to 2.9 hours by
+    # 2026-10-28, and in 2.1.0's release run (47204514299) the macOS, Python
+    # 3.14 leg was cancelled at 300. A part is sized for about two hours on
+    # the slowest runner seen, so the limit is headroom for a slower day
+    # than that: a release waits for every part.
     timeout-minutes: ${{ github.event.repository.private && 120 || 355 }}
     strategy:
       fail-fast: false
@@ -215,11 +236,34 @@ jobs:
         # PYTHON, at the top: the floor and the newest everywhere, and every
         # version between on Linux. Quoted, since YAML reads 3.10 as 3.1.
         python: ["3.12", "3.14"]
+        # PARTS, above: `rust`, then pytest's shards 1 to SHARDS (the job's
+        # env). The exclusions leave each OS its count of shards and the
+        # Rust tests at the floor alone; tests/test_ci_cost_policy.py
+        # expands the matrix and holds every OS and Python to all of its
+        # shards.
+        part: [rust, 1, 2, 3, 4]
+        exclude:
+          - python: "3.14"
+            part: rust
+          - os: ubuntu-latest
+            part: 3
+          - os: ubuntu-latest
+            part: 4
+          - os: windows-latest
+            part: 4
+          - os: windows-2022
+            part: 4
         include:
           - os: ubuntu-latest
             python: "3.13"
+            part: 1
+          - os: ubuntu-latest
+            python: "3.13"
+            part: 2
     env:
       UV_PYTHON: ${{ matrix.python }}
+      # pytest's shards on this OS: PARTS, above.
+      SHARDS: ${{ startsWith(matrix.os, 'macos') && 4 || startsWith(matrix.os, 'windows') && 3 || 2 }}
       # What the suite downloads (tests/data.py, tests/public_benchmarks.py):
       # Binance's days, NIST, Rdatasets and the benchmark sets. The quotes'
       # CSVs are left out: the parquet beside them is what a test reads.
@@ -248,11 +292,11 @@ jobs:
       # only began failing once a cache existed to restore. Removing the unused
       # Android SDK, .NET and GHC recovers 21 GB.
       #
-      # It must also precede `uv sync`, for a different reason: rustflags are
-      # part of cargo's fingerprint, so writing them later invalidated that
-      # build and made `maturin develop --release` recompile the workspace --
-      # 18 minutes of duplication, against Windows' 31 seconds for the same
-      # step. One position satisfies both.
+      # It must also precede the first build, for a different reason:
+      # rustflags are part of cargo's fingerprint, so writing them later
+      # invalidated that build and made `maturin develop --release` recompile
+      # the workspace -- 18 minutes of duplication, against Windows' 31
+      # seconds for the same step. One position satisfies both.
       - name: free disk and use a leaner linker (Linux)
         if: runner.os == 'Linux'
         uses: ./.github/actions/linux-build-prep
@@ -279,7 +323,11 @@ jobs:
         with:
           enable-cache: true
 
-      - run: uv sync --locked
+      # The project left out, as in `bits`: a plain sync built the extension
+      # (38 minutes on the M1 runner) and `maturin develop --release` built
+      # it again on top. Each `uv run` below says `--no-sync`, so none
+      # installs the project behind the build step's back.
+      - run: uv sync --locked --no-install-project
 
       # The public datasets the suite reads, before it runs, so a test does
       # not skip for an outage at a source. Fränti's server timed out from
@@ -293,23 +341,26 @@ jobs:
       # warns by name, and its tests fail rather than skip (the pytest
       # step's RHEON_DATASETS_RESTORED); the cache is saved only
       # once every set is in hand, so an entry is never short of one.
+      # The Rust tests read none of them.
       - name: the datasets' key
         id: data-key
+        if: matrix.part != 'rust'
         shell: bash
         # `tr`: Python's print ends the line with CR LF on Windows.
         run: echo "key=test-data-${{ runner.os }}-$(uv run --no-sync python scripts/oracles.py datasets --suite --digest | tr -d '\r')" >> "$GITHUB_OUTPUT"
       - name: the cached datasets
         id: data-cache
+        if: matrix.part != 'rust'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DATASET_PATHS }}
           key: ${{ steps.data-key.outputs.key }}
       - name: the datasets the newest oracle run kept
-        if: steps.data-cache.outputs.cache-hit != 'true'
+        if: matrix.part != 'rust' && steps.data-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/last-datasets
       - name: fetch every dataset the suite reads
         id: data-fetch
-        if: steps.data-cache.outputs.cache-hit != 'true'
+        if: matrix.part != 'rust' && steps.data-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         run: uv run --no-sync python scripts/oracles.py fetch --suite --rounds 1 --annotate warning
       - name: keep them for the next run
@@ -324,7 +375,7 @@ jobs:
       # Without it, tests/_site/libomp.py loads scikit-learn's bundled copy
       # under that name; Homebrew's is the runtime a user installs.
       - name: OpenMP for XGBoost and LightGBM (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.part != 'rust'
         run: brew install libomp
 
       # Every package but rheon-py. With it in the build, pyo3-polars turns
@@ -357,19 +408,25 @@ jobs:
       # threads (2026-11-08, PLAN task 362). Every x86 build keeps that kernel, the faster product (PLAN
       # task 264); the Windows alternatives are measured in PLAN task 263.
       - name: cargo test
-        run: uv run cargo test --workspace --exclude rheon-py --no-fail-fast --locked -- --include-ignored ${{ runner.os == 'Windows' && '--test-threads=2' || '' }}
+        if: matrix.part == 'rust'
+        run: uv run --no-sync cargo test --workspace --exclude rheon-py --no-fail-fast --locked -- --include-ignored ${{ runner.os == 'Windows' && '--test-threads=2' || '' }}
 
       - name: disk after the build
         if: always() && runner.os == 'Linux'
         run: df -h /
 
       - name: build the extension
-        run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
+        if: matrix.part != 'rust'
+        run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
 
-      # Coverage is measured on one leg's own run, Linux at the floor Python,
-      # and reported, never gating (docs/records/TESTING-LOG.md T-D4): a step of its own
-      # ran the whole suite a second time on every OS, `continue-on-error`
-      # (review 2026-10-06, CI17). The run itself gates as on every leg.
+      # This part's shard of the suite (PARTS, above).
+      #
+      # Coverage is measured on Linux at the floor Python, on its shards' own
+      # runs, and reported, never gating (docs/records/TESTING-LOG.md T-D4):
+      # a step of its own ran the whole suite a second time on every OS,
+      # `continue-on-error` (review 2026-10-06, CI17). Each shard writes its
+      # data, and the `coverage` job below reports them combined. The run
+      # itself gates as on every leg.
       #
       # The extended tier, everything: pyproject's addopts leave out the
       # soak alone, and the Hypothesis profile is `extended` unless
@@ -382,7 +439,8 @@ jobs:
       # output field on every leg, and each platform's peak resident memory
       # on its floor Python (reported on the others). Their measurements go
       # to the job summary and, as JSON, to the artifact below, for
-      # `scripts/budgets.py apply`.
+      # `scripts/budgets.py apply`; each is one test, so one shard of a leg
+      # writes it.
       #
       # Windows' peak is held on `windows-latest` alone, the newer image,
       # and reported on `windows-2022`. Both wrote the one `rss.*.windows`
@@ -392,6 +450,7 @@ jobs:
       # each would tighten the budget below the other.
       # The second image is there for its math library, not its memory.
       - name: pytest
+        if: matrix.part != 'rust'
         env:
           RHEON_BUDGETS_OUT: ${{ runner.temp }}/budgets
           RHEON_RSS_HELD: ${{ matrix.os != 'windows-2022' }}
@@ -399,28 +458,79 @@ jobs:
           # means every copy failed: it fails, naming the set
           # (tests/offline_skips.py).
           RHEON_DATASETS_RESTORED: "1"
-        run: uv run pytest ${{ runner.os == 'Linux' && matrix.python == '3.12' && '--cov=rheon --cov-report=term' || '' }}
+          COVERAGE_FILE: ${{ runner.temp }}/coverage/.coverage.${{ matrix.part }}
+        run: uv run --no-sync pytest --shard ${{ matrix.part }}/${{ env.SHARDS }} ${{ runner.os == 'Linux' && matrix.python == '3.12' && '--cov=rheon --cov-report=' || '' }}
 
-      - name: keep the memory measurements
-        if: always()
+      - name: keep the coverage data
+        if: always() && runner.os == 'Linux' && matrix.python == '3.12' && matrix.part != 'rust'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: budgets-memory-${{ matrix.os }}-python-${{ matrix.python }}
-          path: ${{ runner.temp }}/budgets
+          name: coverage-data-${{ matrix.part }}
+          path: ${{ runner.temp }}/coverage
+          include-hidden-files: true
           if-no-files-found: warn
+
+      # Each shard's own artifact; release.yml's `baseline` reads them as
+      # `budgets-memory-*-python-<floor>`, every shard of each OS's floor.
+      - name: keep the memory measurements
+        if: always() && matrix.part != 'rust'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: budgets-memory-${{ matrix.os }}-part-${{ matrix.part }}-python-${{ matrix.python }}
+          path: ${{ runner.temp }}/budgets
+          if-no-files-found: ignore
 
       # The API reference (docs/reference): Sphinx over the docstrings, -W so
       # a docstring that is not valid reStructuredText fails the job. It
       # imports the package, hence here, after the extension is built, and
-      # once, on Linux at the floor Python: the Pages artifact can be
-      # uploaded only once a run. The HTML is what the `docs` job publishes.
+      # once, on Linux at the floor Python, in its first shard: the Pages
+      # artifact can be uploaded only once a run. The HTML is what the
+      # `docs` job publishes. `--inexact` adds the docs group and keeps the
+      # extension the build step installed.
       - name: sphinx (warnings are errors)
-        if: runner.os == 'Linux' && matrix.python == '3.12'
-        run: uv run --group docs sphinx-build -W docs/reference docs/_build/html
+        if: runner.os == 'Linux' && matrix.python == '3.12' && matrix.part == 1
+        run: |
+          uv sync --locked --no-install-project --group docs --inexact
+          uv run --no-sync sphinx-build -W docs/reference docs/_build/html
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
-        if: runner.os == 'Linux' && matrix.python == '3.12'
+        if: runner.os == 'Linux' && matrix.python == '3.12' && matrix.part == 1
         with:
           path: docs/_build/html
+
+  # The Python coverage, reported and never gating: Linux at the floor
+  # Python runs the suite in shards, each under `--cov`, so the figure is
+  # their data combined, in the job summary. It reads source files alone,
+  # so no build; and it waits for every part, since `needs` takes the whole
+  # matrix. A step that fails here fails no run: the figure is a report.
+  coverage:
+    name: Python coverage (Linux, Python 3.12, its shards combined)
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+        with:
+          enable-cache: true
+      - run: uv sync --locked --no-install-project
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: coverage-data-*
+          path: coverage
+          merge-multiple: true
+      - name: the suite's coverage, every shard's data combined
+        continue-on-error: true
+        run: |
+          uv run --no-sync coverage combine coverage
+          uv run --no-sync coverage report
+          uv run --no-sync coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
 
   # Every output against the newest release's, bit for bit, on each OS: a
   # commit that moves a number fails here, at the commit that moved it,

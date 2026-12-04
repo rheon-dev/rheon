@@ -12,7 +12,7 @@ name: Oracles
 # job). Read this workflow's conclusion after each push with the others'.
 #
 # Each shard takes every SHARDS-th of the selected tests in node-id order
-# (`--oracle-shard I/N`, tests/conftest.py), so every test is in exactly one
+# (`--shard I/N`, tests/conftest.py), so every test is in exactly one
 # shard however the modules grow, and a module's or a model's cells spread
 # across the jobs. Within a shard pytest-xdist runs them on the runner's
 # cores. `uv run pytest -m oracle_grid` runs them all locally;
@@ -169,8 +169,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Twelve, so the shards and ci.yml's legs fit the account's 20
-        # concurrent jobs in one wave.
+        # Twelve, chosen when the shards and ci.yml's seven push legs fit
+        # the account's 20 concurrent jobs in one wave. ci.yml's legs now
+        # run in parts (its test job's PARTS), so a push's jobs queue past
+        # 20 either way.
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -208,7 +210,7 @@ jobs:
         # offline fails, naming the set (tests/offline_skips.py).
         env:
           RHEON_DATASETS_RESTORED: "1"
-        run: uv run pytest -m oracle_grid -q -rfEsxX -n 4 --dist worksteal --oracle-shard ${{ matrix.shard }}/12
+        run: uv run pytest -m oracle_grid -q -rfEsxX -n 4 --dist worksteal --shard ${{ matrix.shard }}/12
       # Written only when every test of the shard ran, so the ledger job
       # judges a case missing only when every shard finished.
       - name: mark the shard finished
