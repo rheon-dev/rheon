@@ -441,12 +441,21 @@ fn frame() -> DataFrame {
 /// such as `y` has no conditional variance, so `garch`'s start, which waits
 /// until a likelihood-ratio test tells the process from a constant variance,
 /// never comes and its state holds no fit to carry across the save.
+///
+/// The normal draws take `ln` and `cos` from the `libm` crate, so the
+/// returns are the same bits on every OS. The read leg compares a state
+/// written from the writer's stream with one built here from this OS's, and
+/// the platforms' own `ln` and `cos` differ in their last bits (Apple's
+/// from the crate's on 51 of these 500 rows): `garch`'s fit, flat in the t's
+/// shape, carried those bits to a shape 2e-11 apart, relative, 300 rows on
+/// (release run of 2026-12-03, Windows). `garch` itself calls no platform
+/// math, so with the same rows in, its state is the same bits on every OS.
 fn gjr_returns(n: usize) -> Vec<f64> {
     let mut r = lcg(4);
     let mut normal = move || {
         // Box-Muller from two uniforms in (0, 1].
         let (u, v) = ((r() + 1.0) / 2.0, (r() + 1.0) / 2.0);
-        (-2.0 * (1.0 - u).ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+        (-2.0 * libm::log(1.0 - u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
     };
     let (omega, alpha, gamma, beta) = (0.05, 0.35, 0.25, 0.30);
     let (mut var, mut prev) = (omega / (1.0 - alpha - gamma / 2.0 - beta), 0.0f64);
@@ -479,6 +488,48 @@ fn ticks() -> DataFrame {
         v.push(100.0 + r());
     }
     df!("series" => series, "t" => t, "v" => v).unwrap()
+}
+
+/// The streams are the same bits on every OS: their numbers are arithmetic
+/// on a seeded integer generator, `sqrt` and the `libm` crate, and no
+/// platform math library, whose last bits differ between OSes. The read leg
+/// rebuilds the stream on its own OS and compares a state written on
+/// another, so a column drawn through the platform's `ln` would part the two
+/// by more than the hand-off's tolerance however exactly each model carried
+/// its state. The pin is the FNV-1a hash of every number's bits, a null as
+/// `u64::MAX`, column by column, and it is checked on every OS CI runs.
+#[test]
+fn the_streams_are_the_same_bits_on_every_os() {
+    fn fnv(df: &DataFrame) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for c in df.columns() {
+            for v in c.as_materialized_series().f64().unwrap().iter() {
+                for b in v.map_or(u64::MAX, f64::to_bits).to_le_bytes() {
+                    h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
+        h
+    }
+    let numbers = |df: DataFrame| {
+        let keep: Vec<_> = df
+            .columns()
+            .iter()
+            .filter(|c| c.dtype() == &DataType::Float64)
+            .map(|c| c.name().clone())
+            .collect();
+        df.select(keep).unwrap()
+    };
+    assert_eq!(
+        format!("{:016x}", fnv(&numbers(frame()))),
+        "697ac516cf7f077a",
+        "the bank's stream"
+    );
+    assert_eq!(
+        format!("{:016x}", fnv(&numbers(ticks()))),
+        "2b3b44c8ab37129f",
+        "the refresh_time stream"
+    );
 }
 
 fn refresh_cols() -> RefreshCols<'static> {
