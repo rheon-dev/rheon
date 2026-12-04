@@ -4297,6 +4297,11 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **The wheels grew with the new models**: 33 to 40 MB to download and 92
+  to 130 MB installed across the platforms' wheels (the release run's
+  measurement), where the README's row for 2.0.0 said 25 to 32 MB and 71 to
+  105 MB. The Windows wheel is the largest on both counts.
+
 - **`glm` under the log and logit links factors its system twice a row**
   (review 584, B1b): before it scores a row it re-solves the fit at the
   penalty the row's features set, so a slope fitted while its feature had
