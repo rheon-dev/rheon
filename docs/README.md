@@ -68,6 +68,7 @@ mechanism.
 | [how-to/align-series-that-tick-at-their-own-times.md](how-to/align-series-that-tick-at-their-own-times.md) | you have series observed at instants of their own — how to put them on one refresh grid with `rp.stream.refresh_time` and fit on its changes |
 | [how-to/merge-streams-by-the-clock.md](how-to/merge-streams-by-the-clock.md) | you have several streams, such as quotes and trades, each in clock order — how to merge them into one stream in clock order with `rp.stream.merge`, and resume the merge when they arrive in parts |
 | [how-to/fit-on-factor-residuals.md](how-to/fit-on-factor-residuals.md) | you fit factor ridges and want their out-of-sample residuals as features of a second ridge with a target that looks ahead |
+| [how-to/make-seasonal-features.md](how-to/make-seasonal-features.md) | your target has a daily or weekly pattern — how to give a model Fourier terms of the day and week with `rp.ops.fourier`, or each hour's profile learned from the stream with `rp.ops.ewm_profile` |
 | **How-tos: saving, resuming and serving** | |
 | [how-to/save-a-state.md](how-to/save-a-state.md) | you want to keep what a bank learned in a file, from a bank object, a query or the command line — how to save it and load it back |
 | [how-to/resume-from-a-saved-state.md](how-to/resume-from-a-saved-state.md) | you have a saved state and want the bank to go on learning, from Python or the command line — including on input that overlaps what it learned |
