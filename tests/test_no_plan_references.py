@@ -163,6 +163,7 @@ FILES: list[str] = [
     "docs/tutorials/fit-save-and-serve.md",
     *sorted(str(p.relative_to(REPO)) for p in REFERENCE.glob("*.rst")),
     "docs/how-to/choose-a-model.md",
+    "docs/how-to/fit-a-curve-with-splines.md",
     "docs/how-to/close-groups.md",
     "docs/how-to/feed-a-bank-from-a-database.md",
     "docs/how-to/find-an-output-field.md",
