@@ -14,11 +14,16 @@
 #   summary      every artifact collated into one markdown table (the job summary and the
 #                perf586-summary artifact).
 #
+# The graph: plan -> build-linux -> counts, time-linux; plan -> build-macos -> time-macos;
+# plan -> rss, massif (each skipped when vm-tools/perf-586/skip.txt names an earlier run,
+# whose artifacts summary collates instead); summary after all, whatever finished. Linux's
+# measuring never waits on macOS's builds, and a failed build costs only its own pair.
+#
 # The lesson of x86-583 (run 46155207249, cancelled at 13 h 44 min): one job did
 # everything. Here the binaries are built once per (os, build, layout) and shared as
 # artifacts, every measuring job is a shard well under its timeout, and no Python wheel
 # shares a job with native timing. Expected (cold, no cache of target/): build 20-35 min
-# Linux, 30-50 min macOS-intel; counts 25-50 min a shard; time 30-60 min a shard; rss
+# Linux, 31-72 min macOS-intel (run 47517780977; 180 allowed); counts 25-50 min a shard; time 30-60 min a shard; rss
 # 25-35 min a sha; massif 30-50 min. About 100 jobs against the account's 20 concurrent
 # (5 macOS), so 4-5 hours end to end, the macOS-intel timing the long pole.
 #
@@ -55,24 +60,50 @@ jobs:
     timeout-minutes: 10
     outputs:
       rss: ${{ steps.rss.outputs.matrix }}
+      skip-rss: ${{ steps.skip.outputs.rss }}
+      skip-massif: ${{ steps.skip.outputs.massif }}
+      reuse: ${{ steps.skip.outputs.reuse }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: the cases and the harness
         run: python3 vm-tools/perf-586/cases.py check
+      # vm-tools/perf-586/skip.txt: `<part> <run id>` a line, part rss or massif. That part
+      # does not run again; `summary` collates its artifacts from the named run instead.
+      - name: the parts done in an earlier run
+        id: skip
+        run: |
+          set -euo pipefail
+          rss=false massif=false reuse=""
+          f=vm-tools/perf-586/skip.txt
+          if [ -f "$f" ]; then
+            while read -r part run _ || [ -n "${part:-}" ]; do
+              case "$part" in
+                ''|'#'*) continue ;;
+                rss) rss=true ;;
+                massif) massif=true ;;
+                *) echo "::error::$f: no part $part (rss or massif)"; exit 1 ;;
+              esac
+              [[ "$run" =~ ^[0-9]+$ ]] || { echo "::error::$f: $part needs the run id to take its artifacts from"; exit 1; }
+              reuse="$reuse $part:$run"
+            done < "$f"
+          fi
+          echo "skip rss: $rss; skip massif: $massif; reuse:${reuse:- none}"
+          { echo "rss=$rss"; echo "massif=$massif"; echo "reuse=${reuse# }"; } >> "$GITHUB_OUTPUT"
       - name: I3's shas
         id: rss
         run: echo "matrix=$(python3 vm-tools/perf-586/cases.py rss-matrix)" >> "$GITHUB_OUTPUT"
 
-  # The harness at each build, in each layout, on each OS: one binary a job.
-  build:
+  # The harness at each build, in each layout: one binary a job, a job per OS so that
+  # Linux's measuring starts on Linux's builds alone.
+  build-linux:
     needs: plan
     name: build ${{ matrix.build.name }} ${{ matrix.layout }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 60  # 12-23 min in run 47517780977
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15-intel]
+        os: [ubuntu-24.04]
         build:
           - { name: v200, sha: 5122b435eab9430d7c721b846835df143b4f933c }
           - { name: pre584, sha: 3d174eac1d2d5b8647c4909ad56c5da9caaeaa0f }
@@ -125,9 +156,71 @@ jobs:
             ${{ runner.temp }}/out/alignment.*.txt
           if-no-files-found: warn
 
+  # The same on Intel macOS. Its four-core runners took 31-72 min a build and cut three
+  # off at 90 (run 47517780977); the profile stays release, as on the M4.
+  build-macos:
+    needs: plan
+    name: build ${{ matrix.build.name }} ${{ matrix.layout }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+        build:
+          - { name: v200, sha: 5122b435eab9430d7c721b846835df143b4f933c }
+          - { name: pre584, sha: 3d174eac1d2d5b8647c4909ad56c5da9caaeaa0f }
+          - { name: v210, sha: 143eb1f238eb69f7cec3bf71f7c1ad2a5ab08f83 }
+        layout: [default, aligned]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/machine-report
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.build.sha }}
+          path: src
+      # The toolchain budgets.toml pins, for every sha: src's rust-toolchain.toml names
+      # `stable`, which RUSTUP_TOOLCHAIN overrides, as budgets.yml does.
+      - name: the pinned toolchain
+        id: pins
+        run: |
+          toolchain=$(sed -n 's/^toolchain = "\(.*\)"$/\1/p' budgets.toml)
+          test -n "$toolchain"
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+        with:
+          toolchain: ${{ steps.pins.outputs.toolchain }}
+      # The registry only: twelve target/ directories would evict main's caches.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src
+          shared-key: perf586-${{ matrix.os }}
+          cache-targets: "false"
+          save-if: ${{ matrix.build.name == 'v210' && matrix.layout == 'default' }}
+      - name: build
+        run: bash vm-tools/perf-586/build.sh "${{ matrix.build.name }}" src "${{ matrix.layout }}" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf586-bin-${{ matrix.os }}-${{ matrix.build.name }}-${{ matrix.layout }}
+          path: ${{ runner.temp }}/out/perf586.${{ matrix.build.name }}.${{ matrix.layout }}
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf586-manifest-${{ matrix.os }}-${{ matrix.build.name }}-${{ matrix.layout }}
+          path: |
+            ${{ runner.temp }}/out/manifest.*.tsv
+            ${{ runner.temp }}/out/alignment.*.txt
+          if-no-files-found: warn
+
   # I1: Callgrind, cases sharded six ways at each build.
   counts:
-    needs: build
+    needs: build-linux
+    # Run on what was built: a failed build fails only its own downloads.
+    if: ${{ !cancelled() && needs.build-linux.result != 'skipped' }}
     name: counts ${{ matrix.build }} ${{ matrix.shard }}/6
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -181,16 +274,19 @@ jobs:
           path: ${{ runner.temp }}/counts/
           if-no-files-found: warn
 
-  # I2: ABBA, each job one (runner, layout, replica, shard), both pairs of its shard.
-  time:
-    needs: build
+  # I2: ABBA, each job one (runner, layout, replica, shard), both pairs of its shard;
+  # Linux on Linux's builds alone, macOS on macOS's.
+  time-linux:
+    needs: build-linux
+    # Run on what was built: a failed build fails only its own downloads.
+    if: ${{ !cancelled() && needs.build-linux.result != 'skipped' }}
     name: time ${{ matrix.os }} ${{ matrix.layout }} r${{ matrix.replica }} ${{ matrix.shard }}/4
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15-intel]
+        os: [ubuntu-24.04]
         layout: [default, aligned]
         replica: [1, 2]
         shard: [1, 2, 3, 4]
@@ -217,6 +313,14 @@ jobs:
             ids=$(python3 vm-tools/perf-586/cases.py list --build "$build" \
               --shard "${{ matrix.shard }}/4" --part t --base "$pair")
             [ -n "$ids" ] || continue
+            # A build that failed leaves its pair untimed, said in the artifact, not the job.
+            for f in "bins/perf586.$pair.${{ matrix.layout }}" "bins/perf586.v210.${{ matrix.layout }}"; do
+              if [ ! -f "$f" ]; then
+                echo "::warning::$pair not timed: no $f (its build failed)"
+                echo "$pair: not timed, no $(basename "$f") (its build failed)" >> "$out/missing.txt"
+                continue 2
+              fi
+            done
             # shellcheck disable=SC2086
             python3 vm-tools/perf-586/ab_586.py --pair "$pair" --rounds 6 --reps 5 --out "$out" --label "$label" \
               --a "bins/perf586.$pair.${{ matrix.layout }}" --b "bins/perf586.v210.${{ matrix.layout }}" $ids
@@ -236,9 +340,66 @@ jobs:
           path: ${{ runner.temp }}/time/
           if-no-files-found: warn
 
+  time-macos:
+    needs: build-macos
+    # Run on what was built: a failed build fails only its own downloads.
+    if: ${{ !cancelled() && needs.build-macos.result != 'skipped' }}
+    name: time ${{ matrix.os }} ${{ matrix.layout }} r${{ matrix.replica }} ${{ matrix.shard }}/4
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+        layout: [default, aligned]
+        replica: [1, 2]
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/machine-report
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: perf586-bin-${{ matrix.os }}-*-${{ matrix.layout }}
+          path: bins
+          merge-multiple: true
+      - name: ABBA, 6 rounds of 5 fresh setups, with the identical-binary control
+        run: |
+          set -euo pipefail
+          chmod +x bins/perf586.*
+          out=$RUNNER_TEMP/time
+          mkdir -p "$out"
+          { if [ "$RUNNER_OS" = Linux ]; then lscpu; else sysctl machdep.cpu hw.memsize hw.ncpu; fi
+            echo; uptime; } > "$out/machine.txt" 2>&1 || true
+          label="${{ matrix.os }} ${{ matrix.layout }} replica ${{ matrix.replica }} shard ${{ matrix.shard }}/4"
+          for pair in v200 pre584; do
+            build=$([ "$pair" = v200 ] && echo v200 || echo v210)
+            # Ids are [a-z0-9_]: word splitting is safe (and macOS's bash 3.2 has no mapfile).
+            ids=$(python3 vm-tools/perf-586/cases.py list --build "$build" \
+              --shard "${{ matrix.shard }}/4" --part t --base "$pair")
+            [ -n "$ids" ] || continue
+            # A build that failed leaves its pair untimed, said in the artifact, not the job.
+            for f in "bins/perf586.$pair.${{ matrix.layout }}" "bins/perf586.v210.${{ matrix.layout }}"; do
+              if [ ! -f "$f" ]; then
+                echo "::warning::$pair not timed: no $f (its build failed)"
+                echo "$pair: not timed, no $(basename "$f") (its build failed)" >> "$out/missing.txt"
+                continue 2
+              fi
+            done
+            # shellcheck disable=SC2086
+            python3 vm-tools/perf-586/ab_586.py --pair "$pair" --rounds 6 --reps 5 --out "$out" --label "$label" \
+              --a "bins/perf586.$pair.${{ matrix.layout }}" --b "bins/perf586.v210.${{ matrix.layout }}" $ids
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf586-time-${{ matrix.os }}-${{ matrix.layout }}-r${{ matrix.replica }}-s${{ matrix.shard }}
+          path: ${{ runner.temp }}/time/
+          if-no-files-found: warn
+
   # I3: a release extension at each sha of review 584's line, its standard runs' peaks.
   rss:
     needs: plan
+    if: needs.plan.outputs.skip-rss != 'true'
     name: rss ${{ matrix.n }} ${{ matrix.short }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -272,12 +433,26 @@ jobs:
           enable-cache: false
       # As ci.yml builds the extension whose peak it holds: the project left out of the
       # sync, then `maturin develop --release`.
+      # A first-parent merge on the line may not compile (06-08 in run 47517780977: E0061
+      # in rheon-core): its column says so and the bisect reads around it.
       - name: the sha's environment and extension
+        id: ext
+        continue-on-error: true
         working-directory: src
         run: |
           uv sync --locked --no-install-project
           uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
+      - name: does not build
+        if: steps.ext.outcome == 'failure'
+        env:
+          PERF586_SHA: ${{ matrix.sha }}
+          LABEL: ${{ matrix.n }} ${{ matrix.short }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/rss"
+          python3 -c 'import json, os, sys; json.dump({"label": os.environ["LABEL"], "sha": os.environ["PERF586_SHA"], "build": "does not build", "versions": {}, "cases": {}}, open(sys.argv[1], "w"), indent=1)' "$RUNNER_TEMP/rss/rss.json"
+          echo "::warning::$LABEL does not build; recorded as such"
       - name: the standard runs, three times each
+        if: steps.ext.outcome == 'success'
         env:
           PERF586_SHA: ${{ matrix.sha }}
         run: |
@@ -295,6 +470,7 @@ jobs:
   # I3: Massif on one bank run, at the two ends of the line, one case a job.
   massif:
     needs: plan
+    if: needs.plan.outputs.skip-massif != 'true'
     name: massif ${{ matrix.build.name }} ${{ matrix.case }}
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -359,8 +535,8 @@ jobs:
 
   # Everything in one markdown table, whatever finished.
   summary:
-    needs: [counts, time, rss, massif]
-    if: always()
+    needs: [plan, counts, time-linux, time-macos, rss, massif]
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -395,6 +571,19 @@ jobs:
         with:
           pattern: perf586-manifest-*
           path: all
+      # The parts skip.txt skipped: their artifacts from the run it names.
+      - name: the skipped parts' artifacts
+        if: needs.plan.outputs.reuse != ''
+        continue-on-error: true
+        env:
+          REUSE: ${{ needs.plan.outputs.reuse }}
+        run: |
+          set -euo pipefail
+          for r in $REUSE; do
+            part=${r%%:*} run=${r#*:}
+            echo "perf586-$part-* from run $run"
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -p "perf586-$part-*" -D all
+          done
       # CI's own count at v210 (the Budgets run on its push), to calibrate I1 against.
       - name: the Budgets count at v210
         continue-on-error: true

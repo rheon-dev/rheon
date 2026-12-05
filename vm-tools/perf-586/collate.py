@@ -215,7 +215,17 @@ def section_rss(root: Path) -> list[str]:
            "Each cell: the median of the repeats (min-max). A jump of a median beyond the previous row's range is bold.", "",
            "| n | sha | subject | " + " | ".join(names) + " | polars |", "|---|---|---|" + "---:|" * len(names) + "---|"]  # fmt: skip
     prev: dict[str, list[float]] = {}
-    for n, sha, d in sorted(docs):
+    have = {sha[:9] for _, sha, _ in docs}
+    # A sha with no rss.json (its job failed before writing one) keeps its row, in order.
+    rows: list[tuple[str, str, dict | None]] = [(n, sha, d) for n, sha, d in docs]
+    rows += [(n, sha9, None) for sha9, (n, _) in subjects.items() if sha9 not in have]
+    for n, sha, d in sorted(rows, key=lambda r: r[0]):
+        subj = subjects.get(sha[:9], ("", ""))[1][:60]
+        if d is None or d.get("build"):  # "does not build": the bisect reads around it
+            word = d["build"] if d else "no result"
+            cells = " | ".join(word for _ in names)
+            out.append(f"| {n} | {sha[:9]} | {subj} | {cells} | - |")
+            continue
         cells = []
         for c in names:
             x = d["cases"].get(c)

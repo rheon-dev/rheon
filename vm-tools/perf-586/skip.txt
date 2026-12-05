@@ -1,0 +1,8 @@
+# PLAN 586 I0: the parts a push does not run again, `<part> <run id>` a line (part: rss or
+# massif). The plan job reads this; `summary` collates the skipped part's artifacts from
+# the named run. Delete a line to measure that part afresh.
+#
+# Run 47517780977: rss 01-05 and 09-27 and all eight massif jobs finished; rss 06-08 are
+# first-parent merges that do not compile (E0061 in rheon-core), so they show "no result".
+rss 47517780977
+massif 47517780977
