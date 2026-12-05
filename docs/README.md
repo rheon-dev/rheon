@@ -102,6 +102,7 @@ mechanism.
 | [how-to/keep-hmm-states-on-their-regimes.md](how-to/keep-hmm-states-on-their-regimes.md) | you fit `hmm` to name regimes — how to give a sticky transition prior and keep an extreme row from capturing a state |
 | [how-to/read-a-sequential-test.md](how-to/read-a-sequential-test.md) | you run `seqtest` — how to reject the first time its evidence reaches ln 20, one- or two-sided, however often you look |
 | [how-to/filter-counts-or-probabilities-with-kalman.md](how-to/filter-counts-or-probabilities-with-kalman.md) | your target is a count or a 0/1 outcome whose coefficients move — how to track them with `kalman`'s Poisson or binomial `family` through an extended or unscented filter, and choose `q` from the errors |
+| [how-to/cluster-with-a-gaussian-mixture.md](how-to/cluster-with-a-gaussian-mixture.md) | you cluster rows whose clusters differ in size, spread or orientation — how to fit `gmm`, choose its components and their shape from its out-of-sample log-density, and flag the rows no component describes |
 | **How-tos: checking the data and the model** | |
 | [how-to/check-data-quality.md](how-to/check-data-quality.md) | you have fitted a bank and want to know what is wrong with the data, with `bank.check()` and an `audit` spec, and how to fix it |
 | [how-to/decide-when-a-model-is-ready.md](how-to/decide-when-a-model-is-ready.md) | you serve predictions from a model's first rows — how to read why a prediction is withheld, choose a readiness gate, and act on a readiness warning |
