@@ -12,9 +12,12 @@ These steps need the library and a least-squares fit:
 
 - rheon installed with Polars, and numpy to make the example's data.
 - A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) of `ewridge`
-  or `rls`, the two models that take `emit_robust_se`. `kalman` takes
-  `emit_se_coef` alone ([What each costs, and which models take
+  or `rls`, which take `emit_se_coef` and `emit_robust_se`. `huber` and
+  `quantile` take `emit_robust_se` alone, and `kalman` takes `emit_se_coef`
+  alone ([What each costs, and which models take
   it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
+- For errors correlated within a session: a column whose runs of one value
+  are the sessions, such as the trading day.
 - For a [target](../GLOSSARY.md#the-model-bank-and-what-it-reads) that
   looks ahead: its horizon in rows. Without a clock, the spec's `embargo=`
   gives it. With a clock, give `horizon_rows=`, the rows the target looks
@@ -107,6 +110,76 @@ where there is none. `se_coef_hc0` is no better, because the residuals'
 spread does not move with `x`: their fault is correlation. `se_coef_hac`
 reads 0.0504, near the true spread, and rejects on 8%.
 
+## Read a session's errors as one cluster
+
+Rows of one trading day often share a shock that no feature carries, such
+as the day's news. Their residuals are then correlated with each other, at
+any distance inside the day, and independent across days. Where a feature
+also has a level that changes from day to day, a t that counts each row as
+independent is too large. `se_coef_cluster` takes each session as one
+cluster, so it reads the day's errors as one draw.
+
+1. **Name the session column:** `session=` with the column, and
+   `session_gap=` with the clock step to put at each change of session.
+   Each run of one value is a cluster, so a value that comes back after
+   another starts a new one.
+2. **Turn on `emit_robust_se=True` and give
+   `robust_se_types=["hc0", "cluster"]`.** Each row that carries `coef`
+   gains `se_coef_cluster` beside `se_coef_hc0`.
+3. **Run the query, and compare `se_coef_cluster` with `se_coef`.** Where
+   it is much larger, the errors are correlated within the sessions.
+
+This code fits 100 streams of 40 days, 50 rows a day. The feature and the
+noise each have a part that all the day's rows share, and the true slope is 0:
+
+```python
+# 100 streams of 40 days, 50 rows a day. x has a level that changes from day to day, and the noise
+# a shock that all the day's rows share. The target's true slope on x is 0.
+rng = np.random.default_rng(7)
+streams, days, per_day = 100, 40, 50
+frames = []
+for s in range(streams):
+    day = np.repeat(np.arange(days), per_day)
+    x = rng.standard_normal(days)[day] + 0.5 * rng.standard_normal(days * per_day)
+    y = rng.standard_normal(days)[day] + rng.standard_normal(days * per_day)
+    frames.append(pl.DataFrame({"stream": s, "day": day, "x": x, "y": y}))
+pl.concat(frames).write_parquet("days.parquet")
+by_day = pl.scan_parquet("days.parquet")
+
+# 1 and 2. One slope per stream, with its plain, HC0 and cluster-robust standard errors.
+model = rp.spec.ewridge(
+    "m", targets=["y"], features=["x"], half_life=float("inf"), group="stream",
+    session="day", session_gap=0.0,  # each day a cluster; the clock does not step between days
+    emit_se_coef=True, emit_robust_se=True, robust_se_types=["hc0", "cluster"],
+)
+# 3. Each stream's slope and standard errors at its last row, and how often each rejects the true 0.
+out = by_day.rheon.fit_predict([model]).collect()
+last = out.group_by("stream", maintain_order=True).last().select(pl.col("m").struct.unnest())
+slope = last.select(
+    coef=pl.col("coef").list.get(1),  # [intercept, x]
+    se=pl.col("se_coef").list.get(1),
+    hc0=pl.col("se_coef_hc0").list.get(1),
+    cluster=pl.col("se_coef_cluster").list.get(1),
+)
+print(f"the slope's spread over the {streams} streams: {slope['coef'].std():.4f}")
+for se in ["se", "hc0", "cluster"]:
+    rejected = (slope["coef"] / slope[se]).abs().gt(1.96).mean()
+    print(f"{se:7} median {slope[se].median():.4f}, |t| > 1.96 on {rejected:.0%} of the streams")
+```
+
+```text
+the slope's spread over the 100 streams: 0.1283
+se      median 0.0290, |t| > 1.96 on 66% of the streams
+hc0     median 0.0286, |t| > 1.96 on 67% of the streams
+cluster median 0.1195, |t| > 1.96 on 9% of the streams
+```
+
+`se_coef` and `se_coef_hc0` put the slope's spread at about 0.029, where
+it is 0.128, so a t that reads them finds a slope on two thirds of the
+streams. `se_coef_cluster` reads 0.1195 and rejects on 9%. It takes no
+small-sample factor, and 40 sessions are few clusters, so it reads a
+little small. Read it where a stream holds many sessions.
+
 ## Choose the standard error to read
 
 Read the standard error whose assumptions the residuals meet:
@@ -116,6 +189,17 @@ Read the standard error whose assumptions the residuals meet:
 | from a target that looks ahead | `se_coef_hac` | `robust_se_lags` at least the horizon in rows; it defaults to twice it |
 | with a spread that moves with the features | `se_coef_hc0` | |
 | from a one-step target, independent and of one spread | `se_coef` | |
+| with a spread that moves with the features, under a short half-life | `se_coef_hc2` | `robust_se_types=["hc0", "hc2"]` |
+| correlated within a session, independent across sessions | `se_coef_cluster` | `robust_se_types=["hc0", "cluster"]` and `session=` |
+| from `huber` or `quantile` | `se_coef_hc0`, the model's own sandwich | `emit_robust_se=True` |
+
+`se_coef_hc0` reads each row's out-of-sample residual, which carries the
+error of the fit that predicted it as well as the noise. So under a short
+half-life it reads a little large. `se_coef_hc2` divides each residual by
+the row's own error inflation, which takes that error out. `huber`'s
+`se_coef_hc0` is its M-estimator's sandwich, with each residual clamped at
+the Huber cut. `quantile`'s is the quantile regression's sandwich, over
+the errors' density at the quantile. Neither takes `"hc2"`.
 
 On a one-step target, `breusch_pagan` and `ljung_box` test those two
 assumptions: turn on
@@ -143,5 +227,6 @@ with `se_coef`:
 |---|---|---|
 | `se_coef_hac` near `se_coef` | the residuals are not correlated at the lags tested | read either |
 | `se_coef_hac` several times `se_coef` | the residuals are correlated, as a target that looks ahead makes them | read `se_coef_hac` |
+| `se_coef_cluster` several times `se_coef` | the errors are correlated within the sessions | read `se_coef_cluster` |
 | a `ReadinessWarning` that the horizon is 0 | the spec has a clock and an `embargo`, but no `horizon_rows` | give `horizon_rows=`, the rows the target looks ahead |
 | a `ReadinessWarning` that the lags stop at 64 | the horizon read from `embargo` is past 32 rows | give `horizon_rows=`, which takes twice its value in lags, whatever they cost, or set `se_coef_hac`'s lags alone with `robust_se_lags` |

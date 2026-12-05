@@ -2,8 +2,8 @@
 # Find what a model misses
 
 This how-to is for anyone who wants to know what a linear model on a
-stream leaves out: a lag, a spread that follows a feature, or a
-curvature. It runs the specification
+stream leaves out: a lag, a spread that follows a feature or clusters in
+time, or a curvature. It runs the specification
 tests on the model's residuals, reads which one fires, and adds the
 feature that fixes it. It also finds a cycle the residuals still hold.
 
@@ -13,8 +13,8 @@ These steps need the library and a linear model:
 
 - rheon installed with Polars, and numpy to make the example's data.
 - A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) of one of the
-  linear models, such as `ewridge`, which take `emit_specification`
-  and `emit_autocorr`. [What each costs, and which models take
+  linear models, such as `ewridge`, which take `emit_specification`,
+  `emit_arch_lm`, `emit_white` and `emit_autocorr`. [What each costs, and which models take
   it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it) lists
   them.
 - For a [target](../GLOSSARY.md#the-model-bank-and-what-it-reads) that
@@ -148,7 +148,89 @@ Choose the fix by the test that fires:
 |---|---|---|
 | `ljung_box` | a lag in the residuals, or a half-life too long for a moving relationship | add the lag as a feature, made with Polars' `shift` in the query before the bank, or shorten the half-life. To read one lag as a correlation, turn on `emit_autocorr=True`: `autocorr_<t>` correlates each residual with the one `resid_autocorr_lag` predicted rows back (1 by default), and reads near 0 with nothing missing |
 | `ramsey_reset` | a curvature | add a square, a product, or a transform of the feature that carries it, made with Polars' `with_columns` in the query before the bank |
-| `breusch_pagan` | a spread that moves with a feature | keep the fit, whose coefficients are still right. On `ewridge` or `rls`, turn on `emit_robust_se=True` and read `se_coef_hc0` in place of `se_coef` ([Check a coefficient's standard error](check-standard-errors.md)). For a more efficient fit, on any model, weight each row by the inverse of its expected variance, in a column the spec names as `weight=` |
+| `breusch_pagan` or `white` | a spread that moves with a feature | keep the fit, whose coefficients are still right. On `ewridge` or `rls`, turn on `emit_robust_se=True` and read `se_coef_hc0` in place of `se_coef` ([Check a coefficient's standard error](check-standard-errors.md)). For a more efficient fit, on any model, weight each row by the inverse of its expected variance, in a column the spec names as `weight=` |
+| `arch_lm` | a spread that clusters in time: a large residual follows a large one | keep the fit, whose coefficients are still right. To forecast the spread itself, fit [`garch`](../MODELS.md#garch--how-large-will-the-next-return-be) |
+
+## Test the spread for clusters and squares
+
+`breusch_pagan` sees a spread that moves with a feature in a straight
+line. Two tests see what it misses. Engle's ARCH LM test, `arch_lm_<t>`,
+regresses each squared residual on the squares before it, so it finds a
+spread that clusters in time, as returns' does. White's test,
+`white_<t>`, regresses the squared residual on the features, their
+squares and their products, so it finds a spread that grows with a
+feature on both sides of 0.
+
+1. **Turn on `emit_arch_lm=True`, `emit_white=True`, or both.** They
+   read at `specification_half_life`, as `emit_specification`'s tests do.
+2. **Set `arch_lm_lags`** to the number of past squares to regress on, 10
+   by default. Set
+   `white_interaction_terms=False` to leave out the products, for a spec
+   with many features.
+3. **Compare each median with its 5% value:** 18.3 for `arch_lm` at 10
+   lags, and `chi2(d − 1)`'s for `white`, `d` the number of terms it
+   regresses on, the constant included. With two features, their squares
+   and their product, `d − 1` is 5, and the 5% value 11.07.
+
+This code plants a spread that clusters and one that grows with `x0²`,
+and reads the four tests on each:
+
+```python
+# y = 1.0 x0 + 0.5 x1 + noise, with the noise's spread set three ways.
+rng = np.random.default_rng(6)
+n = 10_000
+x0, x1, e = rng.standard_normal((3, n))
+arch = np.zeros(n)  # noise whose variance is 0.2 + 0.7 times the row before's square
+for i in range(1, n):
+    arch[i] = np.sqrt(0.2 + 0.7 * arch[i - 1] ** 2) * e[i]
+base = 1.0 * x0 + 0.5 * x1
+pl.DataFrame(
+    {
+        "x0": x0,
+        "x1": x1,
+        "y_clean": base + e,
+        "y_cluster": base + arch,  # a spread that clusters in time
+        "y_square": base + e * np.sqrt(0.2 + x0**2),  # a spread that grows with x0 either side of 0
+    }
+).write_parquet("spread.parquet")
+
+
+# 1 and 2. A ridge with the specification tests, ARCH LM at 10 lags, and White's with products.
+def spread_spec(name, target):
+    return rp.spec.ewridge(
+        name, targets=[target], features=["x0", "x1"], half_life=1_000.0,
+        emit_specification=True, emit_arch_lm=True, emit_white=True,
+    )
+
+
+spread_specs = [spread_spec(k, f"y_{k}") for k in ("clean", "cluster", "square")]
+out = pl.scan_parquet("spread.parquet").rheon.fit_predict(spread_specs).slice(6_000).collect()
+
+# 3. Each statistic's median, past the fit's first 6,000 rows.
+tests = ["ljung_box", "breusch_pagan", "arch_lm", "white"]
+print(f"{'spec':8} " + " ".join(f"{t:>13}" for t in tests))
+for s in spread_specs:
+    name, y = s["name"], s["targets"][0]
+    medians = out.select(pl.col(name).struct.unnest()).select(pl.col(f"{t}_{y}").median() for t in tests)
+    print(f"{name:8} " + " ".join(f"{v:>13.1f}" for v in medians.row(0)))
+```
+
+```text
+spec         ljung_box breusch_pagan       arch_lm         white
+clean             13.3           2.0           7.4           6.7
+cluster           23.7           2.3         705.3           5.1
+square            10.4           3.4           3.7         555.2
+```
+
+On the clean stream every median is below its 5% value. The clustered
+spread lights `arch_lm` at 705.3, nearly 40 times its 5% value of 18.3,
+and `breusch_pagan` and `white` stay quiet, since the spread follows no
+feature. `ljung_box` reads 23.7, above its 18.3: the large residuals of
+a cluster sway its correlations, though the residuals carry no lag. The
+spread that grows with `x0²` lights `white` at 555.2, where
+`breusch_pagan` reads 3.4, below its 5% value of 5.99, because a straight
+line in `x0` cannot follow a spread that is the same at `−x0` as at
+`x0`.
 
 ## Find a cycle the residuals still hold
 
@@ -214,5 +296,5 @@ Where a test stays high:
 | what you see | what it means | what to do |
 |---|---|---|
 | `ljung_box` high on a target that looks ahead | the residuals overlap by construction | give `horizon_rows=` or `embargo=`, so it tests lags past the horizon |
-| `breusch_pagan` quiet, and a spread you suspect | the spread is symmetric in a feature, as `\|x0\|`, which it cannot see | read `ramsey_reset`, whose `pred²` carries `x0²` |
+| `breusch_pagan` quiet, and a spread you suspect | the spread is symmetric in a feature, as `\|x0\|`, which it cannot see | turn on `emit_white=True`, whose squares carry `x0²` |
 | `ramsey_reset` quiet, and a curvature you suspect | the curvature is in a feature the prediction barely uses | add the feature's square as a feature, as `curve_fixed` does |

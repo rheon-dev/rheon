@@ -38,8 +38,8 @@ models](../DIAGNOSTICS.md#comparing-two-models) defines both statistics.
 3. **For two models that are not nested, call
    `rp.eval.diebold_mariano(out, a=, b=)`.** It returns `dm`, positive
    when `a` predicts closer, and its two-sided `p_value`. For a one-sided
-   test at 5% that `a` predicts closer, read `dm > 0` with
-   `p_value < 0.10`.
+   test that `a` predicts closer, give `alternative="greater"`, and read
+   `p_value` below 0.05.
 4. **For two nested models, call `rp.eval.clark_west(out, big=, small=)`.**
    It returns a one-sided `p_value`: below 0.05, the larger model predicts
    better at the 5% level.
@@ -56,6 +56,18 @@ models](../DIAGNOSTICS.md#comparing-two-models) defines both statistics.
    statistic.
 6. **Pass `group=` to either call** for one test per
    [group](../GLOSSARY.md#the-model-bank-and-what-it-reads).
+7. **Give `diebold_mariano` the loss you score the models by,** where it
+   is not the squared error: `loss="absolute"`, `loss="pinball"` with
+   `quantile=` for two quantile fits, or `loss="linex"` with `linex_a=`
+   for an error that costs more on one side. A callable that maps a
+   residual expression to a loss expression serves any other.
+8. **On a short stream, give `diebold_mariano`
+   `harvey_correction=True` and `reference="t"`.** The statistic is then
+   scaled by Harvey, Leybourne and Newbold's small-sample factor and read
+   against Student's t at `n − 1` degrees of freedom, as their paper
+   reads it. It is their test only at `lags=0`. Past that, the variance
+   here is Bartlett's, which counts the correlations between rows at less
+   than their size, where theirs counts them in full.
 
 This code compares two nested models on 200 streams, one group each. On
 half of them the larger model's extra coefficient is 0.05, and on the
@@ -92,7 +104,7 @@ big = rp.spec.ewridge("big", features=["x0", "x1"], **common)
 out = nested.rheon.fit_predict([small, big]).collect()
 
 # 3 to 6. One test of each kind per stream: does big predict better than small?
-dm = rp.eval.diebold_mariano(out, a="big", b="small", group="stream")
+dm = rp.eval.diebold_mariano(out, a="big", b="small", group="stream", alternative="greater")
 cw = rp.eval.clark_west(out, big="big", small="small", group="stream")
 tests = (
     out.group_by("stream").agg(pl.col("c").first())
@@ -101,7 +113,7 @@ tests = (
 )
 # The share of streams on which each test finds big better, by the true c.
 found = tests.group_by("c").agg(
-    diebold_mariano=((pl.col("dm") > 0) & (pl.col("dm_p") < 0.10)).mean(),  # one-sided at 5%
+    diebold_mariano=(pl.col("dm_p") < 0.05).mean(),  # one-sided at 5%
     clark_west=(pl.col("cw_p") < 0.05).mean(),
 )
 for c_, dm_share, cw_share in found.sort("c", descending=True).iter_rows():

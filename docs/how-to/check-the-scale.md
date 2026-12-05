@@ -15,7 +15,9 @@ These steps need the library and a linear model:
   linear models, such as `ewridge`, `rls` or `kalman`, which take
   `emit_calibration`. [What each costs, and which models
   take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)
-  lists them.
+  lists them. For a probability, a logistic model, `ftrl`,
+  `sgd(loss="logistic")` or `glm(family="binomial")`, which take
+  `emit_spiegelhalter`.
 - For a [target](../GLOSSARY.md#the-model-bank-and-what-it-reads) that
   looks ahead, the spec's `horizon_rows=` (with a clock) or `embargo=`
   (without one), so the calibration's test allows for residuals that
@@ -122,6 +124,72 @@ since most of that noise varies from row to row, and no single multiplier
 removes it. The steady fit's slope is 1.00, flagged on no row, and
 rescaling changes nothing.
 
+## Read a probability's calibration
+
+A logistic model's probability is calibrated when the target is 1 on a
+share `p` of the rows it predicts `p` for. A fit that learns too slowly
+keeps its probabilities near 0.5, and one that learns too fast pushes them
+toward 0 and 1. Spiegelhalter's test sums `(y − p)(1 − 2p)` over the rows,
+over its standard deviation, so it reads near 0 for calibrated
+probabilities. It is positive where they are too extreme and negative
+where they are too timid. [Is it scaled
+right?](../DIAGNOSTICS.md#is-it-scaled-right) defines it.
+
+1. **Turn on `emit_spiegelhalter=True` in the spec.** Each row gains
+   `spiegelhalter_<t>`, the test's z, read before the row at
+   `calibration_half_life`.
+2. **Run the query, and read the rows from where the test starts,** as
+   for the slope.
+3. **Read the z's median, and the share of rows where `|z|` passes
+   1.96,** the test's 5% value.
+
+This code fits a 0/1 target with `ftrl` at three learning-rate scales,
+`alpha`, and prints each fit's z, the share of rows its test flags, and
+its log loss:
+
+```python
+# A 0/1 target, 1 with probability 1 / (1 + exp(-(1.5 x0 - x1))).
+rng = np.random.default_rng(2)
+n = 20_000
+x0, x1 = rng.standard_normal((2, n))
+p = 1 / (1 + np.exp(-(1.5 * x0 - x1)))
+pl.DataFrame({"x0": x0, "x1": x1, "y": (rng.random(n) < p).astype(float)}).write_parquet("coin.parquet")
+
+# 1 and 2. Three logistic fits, each with Spiegelhalter's test: too slow, steady and too fast.
+common = dict(targets=["y"], features=["x0", "x1"], half_life=2_000.0, emit_spiegelhalter=True)
+specs = [
+    rp.spec.ftrl("timid", alpha=0.01, **common),
+    rp.spec.ftrl("steady", alpha=0.5, **common),
+    rp.spec.ftrl("jumpy", alpha=5.0, **common),
+]
+out = pl.scan_parquet("coin.parquet").rheon.fit_predict(specs).slice(10_000).collect()
+
+# 3. Each fit's z, the share of rows it flags, and its log loss over the same rows.
+print(f"{'spec':7} {'z':>6} {'|z| > 1.96':>11} {'log loss':>9}")
+for spec in specs:
+    rows = out.select("y", pl.col(spec["name"]).struct.unnest())
+    z, flagged, log_loss = rows.select(
+        z=pl.col("spiegelhalter_y").median(),
+        flagged=(pl.col("spiegelhalter_y").abs() > 1.96).mean(),
+        log_loss=-(pl.col("y") * pl.col("pred_y").log() + (1 - pl.col("y")) * (1 - pl.col("pred_y")).log()).mean(),
+    ).row(0)
+    print(f"{spec['name']:7} {z:>+6.1f} {flagged:>11.0%} {log_loss:>9.3f}")
+```
+
+```text
+spec         z  |z| > 1.96  log loss
+timid    -14.7        100%     0.508
+steady    +0.7          0%     0.494
+jumpy     +9.5        100%     0.524
+```
+
+The timid fit's z is −14.7: at `alpha=0.01` its coefficients are still
+short of the truth, so its probabilities sit too near 0.5. The jumpy fit's
+is +9.5: at `alpha=5.0` each row moves the coefficients far, so its
+probabilities overshoot toward 0 and 1. Both are flagged on every row,
+and both have a higher log loss than the steady fit, whose z of +0.7 is
+flagged on no row.
+
 ## Fix a fit that is the wrong size
 
 Choose the fix by what the calibration shows over many half-lives:
@@ -130,6 +198,8 @@ Choose the fix by what the calibration shows over many half-lives:
 |---|---|---|
 | a slope above 1 | the predictions are too small: a ridge shrank them, or a learning rate is too small | rescale by the calibration, as step 4 does, or lower the `ridge`, or increase a gradient fit's step size, such as `sgd`'s `learning_rate` or `ftrl`'s `alpha` |
 | a slope below 1 | the predictions are too large: a fit with too many coefficients for its memory follows its own noise | lengthen the half-life, or fit fewer features. Rescaling recovers little |
+| a probability's z well above 0 | the probabilities are too extreme: each row moves the coefficients too far | lower the learning rate, such as `ftrl`'s `alpha` or `sgd`'s `learning_rate` |
+| a probability's z well below 0 | the probabilities are too timid: the coefficients have not reached the truth | increase the learning rate |
 | a slope of 1, and a high error | the model is calibrated but missing information, which no rescaling repairs | look for what it misses ([Find what a model misses](find-what-the-model-misses.md)) |
 
 ## Check that it worked

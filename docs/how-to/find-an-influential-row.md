@@ -12,7 +12,8 @@ These steps need the library and a fit that reads a row's leverage:
 
 - rheon installed with Polars, and numpy to make the example's data.
 - A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) of `ewridge`,
-  `rls` or `kalman`, the three models that take `emit_influence`.
+  `rls` or `kalman`, the three models that take `emit_influence`,
+  `emit_cooks_distance` and `emit_dfbetas`.
 
 ## Rank the rows by influence
 
@@ -96,6 +97,58 @@ each moved `x0`'s coefficient by 0.11 to 0.12 in one row. The next row
 reads −0.55. Among the 8,997 clean rows from row 1,000 on, the largest
 reads 0.55 and the 99.9th percentile 0.30. Step 3's cutoff of 0.41 flags
 every planted row and two clean rows, rows 2,360 and 3,593.
+
+## See which coefficient a row moved
+
+`influence_<t>` says how far a row moved the fit, but not which
+coefficient it moved. DFBETAS says that: one number a coefficient, the
+move the row made in it over its standard error. Cook's distance is a
+second scale for the whole move, the one statsmodels' `OLSInfluence`
+reports. [Which row moved it?](../DIAGNOSTICS.md#which-row-moved-it)
+defines both.
+
+1. **Turn on `emit_dfbetas=True`, and `emit_cooks_distance=True` for
+   Cook's distance.** Each row gains `dfbetas`, laid out like `coef`, and
+   `cooks_distance_<t>`. Both read at `influence_half_life`, as
+   `influence_<t>` does, and start on the same row.
+2. **Unnest the output** with `.rheon.unnest`, so that `dfbetas` becomes
+   one column a coefficient, `dfbetas_<t>_<term>`.
+3. **Read each flagged row's DFBETAS,** and compare each with the clean
+   rows' largest.
+
+This code reads the three planted rows' DFBETAS on the stream above:
+
+```python
+# 1 and 2. The same ridge, with Cook's distance and each coefficient's DFBETAS, unnested.
+which = rp.spec.ewridge(
+    "w", targets=["y"], features=["x0", "x1"], half_life=200.0,
+    emit_influence=True, emit_cooks_distance=True, emit_dfbetas=True,
+)
+out = prints.rheon.fit_predict([which]).rheon.unnest([which]).collect().slice(1_000)
+
+# 3. The planted rows' Cook's distance and DFBETAS, beside the clean rows' largest.
+fields = ["cooks_distance_y", "dfbetas_y_intercept", "dfbetas_y_x0", "dfbetas_y_x1"]
+print(f"{'':>9} " + " ".join(f"{f:>19}" for f in fields))
+for row in out.filter(pl.col("row").is_in(bad)).select("row", *fields).iter_rows():
+    print(f"row {row[0]:>5} " + " ".join(f"{v:>+19.2f}" for v in row[1:]))
+largest = out.filter(~pl.col("row").is_in(bad)).select(pl.col(fields).abs().max()).row(0)
+print("clean max " + " ".join(f"{v:>19.2f}" for v in largest))
+```
+
+```text
+             cooks_distance_y dfbetas_y_intercept        dfbetas_y_x0        dfbetas_y_x1
+row  2500               +1.25               -0.29               -1.97               -0.43
+row  6000               +1.35               -0.34               -2.08               -0.30
+row  8200               +1.48               -0.18               -2.15               -0.38
+clean max                0.19                0.25                0.63                0.44
+```
+
+Each planted row moved `x0`'s coefficient by about 2 of its standard
+errors, three times the largest move of any clean row, 0.63. Their moves
+in the intercept and in `x1`'s coefficient sit inside the clean rows'
+range, so the bad prints moved `x0`'s coefficient alone, which is where
+they were planted. Cook's distance ranks the rows as `influence_<t>` does,
+at 1.25 to 1.48 against the clean rows' 0.19 at most.
 
 ## Decide what a flagged row is
 
