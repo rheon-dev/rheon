@@ -158,6 +158,7 @@ FILES: list[str] = [
     "docs/how-to/choose-a-covariance-type.md",
     "docs/how-to/read-a-sequential-test.md",
     "docs/how-to/keep-hmm-states-on-their-regimes.md",
+    "docs/how-to/filter-counts-or-probabilities-with-kalman.md",
     "docs/tutorials/stream-from-parquet.md",
     "docs/tutorials/local-fit-with-a-clock.md",
     "docs/tutorials/fit-save-and-serve.md",
