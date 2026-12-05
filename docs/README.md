@@ -130,6 +130,12 @@ mechanism.
 | [how-to/choose-a-changepoint-hazard.md](how-to/choose-a-changepoint-hazard.md) | you fit `bocpd` and want to choose its `hazard`, priors and `robust_beta` — how to score each by its out-of-sample log-likelihood with `grid_search(scoring="loglik")` |
 | [how-to/choose-among-a-grid-online.md](how-to/choose-among-a-grid-online.md) | you fit a spec over a grid of settings — how to let it choose or average the grid's predictions as the stream runs, with `emit_selected` and `emit_averaged` |
 | [how-to/choose-settings-by-hand.md](how-to/choose-settings-by-hand.md) | you hold a bank's output for a grid and want to choose from it yourself — how to choose on one half with `rp.eval.metrics` and report on the other |
+| **How-tos: distributions, quantiles and events** | |
+| [how-to/fit-a-distribution-to-a-target.md](how-to/fit-a-distribution-to-a-target.md) | you need a band, a value at risk or an expected shortfall for a series — how to fit `dist_fit`, choose its family by the tails, and check how often rows fall past their own quantile |
+| [how-to/track-a-columns-quantiles.md](how-to/track-a-columns-quantiles.md) | you watch a column's percentiles and tail means as it streams — how to keep them in bounded memory with `tdigest`, or with `ddsketch` over a window that follows a change |
+| [how-to/model-events-that-trigger-more-events.md](how-to/model-events-that-trigger-more-events.md) | your events come in bursts — how to fit `hawkes`, read how many events each event causes and how fast its effect fades, and read the intensity between events |
+| [how-to/fit-a-generalized-linear-model.md](how-to/fit-a-generalized-linear-model.md) | your target is a positive amount, a 0/1 outcome or an amount with exact zeros — how to fit `glm` with the Gamma, binomial or Tweedie family |
+| [how-to/predict-an-expectile.md](how-to/predict-an-expectile.md) | you plan for the high side of a target and want it to weigh how far the high rows go — how to fit `expectile`, and how it differs from `quantile` |
 | **Reference** | |
 | [MODELS.md](MODELS.md) | you are choosing a model, or want to know how one learns — each model's entry under its family: when to reach for it, its update rule, its parameters and what it is checked against |
 | [OUTPUTS.md](OUTPUTS.md) | you want to know what a model writes into its column — each model's fields, generated from the code and checked against it, with where each optional output is shown, such as the diagnostics on [DIAGNOSTICS.md](DIAGNOSTICS.md) |
