@@ -5358,6 +5358,16 @@ impl Bank {
                 if found < crate::stream::HELD_PRIOR_FROM_SCHEMA {
                     crate::stream::give_old_held_rows_no_prior(&bank.specs[si], &mut st.persisted);
                 }
+                // Before 73 a robust sandwich's bread folded the rows its
+                // meat did, from readiness, and kept no coverage sums: they
+                // are seeded at 0, a scale of 1 (task 622; rule 5's
+                // forty-seventh exception).
+                if found < crate::checks::COVER_FROM_SCHEMA {
+                    st.persisted
+                        .checks
+                        .iter_mut()
+                        .for_each(crate::checks::Checks::seed_cover);
+                }
                 let gh = crate::stream::draw_group_hash(&bank.specs[si], &key);
                 let stream = Stream::restore_owned_for(&bank.specs[si], gh, st).map_err(|e| {
                     // The where of every refusal a stream's restore says.

@@ -172,9 +172,13 @@ class TestAnInfiniteMemoryIsTheRunOnceOracle:
         for t in (800, 1_100, 1_499):
             k = ok[: t + 1]
             Xk, ek = X[: t + 1][k], resid[: t + 1][k]
-            bi = np.linalg.inv(Xk.T @ Xk)
+            # The bread is every learned row's, the first ones too; the
+            # meat, folded from readiness, is read over its share of the rows.
+            bi = np.linalg.inv(X[: t + 1].T @ X[: t + 1])
+            share = (t + 1) / k.sum()
             for nlags, field in ((0, "se_coef_hc0"), (lags, "se_coef_hac")):
-                want = np.sqrt(np.diag(bi @ S_hac_simple(Xk * ek[:, None], nlags=nlags) @ bi))
+                meat = S_hac_simple(Xk * ek[:, None], nlags=nlags)
+                want = np.sqrt(np.diag(bi @ meat @ bi) * share)
                 # Measured 2026-10-25: 6e-15 relative at most.
                 np.testing.assert_allclose(out[field][t].to_numpy(), want, rtol=1e-10)
                 checked += 1

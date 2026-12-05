@@ -99,9 +99,11 @@ def test_hc0_is_2_0_0s_column_with_or_without_robust_se_types():
 def test_hc0_and_hc2_are_their_definitions(kind: str):
     """On a weighted, decayed stream, ``hc0`` and ``hc2`` match the sandwich
     replayed from the stream's own out-of-sample residuals and error
-    inflations to 1e-11: ``B = Σ λ^age w z z'``, ``M₀ = Σ λ^(2 age) w² e² z z'``
-    and ``M₂`` the same at ``(e / ε)²``; ``hc2`` below ``hc0`` (every
-    inflation is above 1)."""
+    inflations to 1e-11: the bread ``B = Σ λ^age w z z'`` over every row the
+    fit learned, the meats ``M₀ = Σ λ^(2 age) w² e² z z'`` and ``M₂`` the
+    same at ``(e / ε)²`` over the rows from readiness with a residual (and
+    an inflation), each read times the squared weight of the bread's rows
+    over its own; ``hc2`` below ``hc0`` (every inflation is above 1)."""
     rng = np.random.default_rng(51201)
     n, k = 300, 3
     x = rng.normal(size=(n, k))
@@ -127,27 +129,32 @@ def test_hc0_and_hc2_are_their_definitions(kind: str):
     bread = np.zeros((p, p))
     m0 = np.zeros((p, p))
     m2 = np.zeros((p, p))
+    s_all = s0 = s2 = 0.0
     for i in range(n):
         wi, ei = w[i], resids[i]
-        # The diagnostics age on every learned row of positive weight and
-        # fold once ready (95% settled).
+        # Every learned row of positive weight folds into the bread; the
+        # meats fold once ready (95% settled), a row with a residual.
         if wi == 0.0:
             continue
         bread *= lam
         m0 *= lam * lam
         m2 *= lam * lam
+        s_all, s0, s2 = (lam * lam * v for v in (s_all, s0, s2))
+        z = np.concatenate([[1.0], x[i]])
+        bread += wi * np.outer(z, z)
+        s_all += wi * wi
         ready = np.isfinite(settled[i]) and settled[i] >= 0.95 - 1e-15 and np.isfinite(ei)
         if ready:
-            z = np.concatenate([[1.0], x[i]])
             m0 += (wi * ei) ** 2 * np.outer(z, z)
+            s0 += wi * wi
             if np.isfinite(infl[i]) and infl[i] >= 1.0:
                 m2 += (wi * ei / infl[i]) ** 2 * np.outer(z, z)
-            bread += wi * np.outer(z, z)
+                s2 += wi * wi
 
     binv = np.linalg.inv(bread)
     ref = {
-        "hc0": np.sqrt(np.diag(binv @ m0 @ binv)),
-        "hc2": np.sqrt(np.diag(binv @ m2 @ binv)),
+        "hc0": np.sqrt(np.diag(binv @ m0 @ binv) * s_all / s0),
+        "hc2": np.sqrt(np.diag(binv @ m2 @ binv) * s_all / s2),
     }
     got = {t: _last_list(out[f"se_coef_{t}"]) for t in ("hc0", "hc2")}
     for t in ("hc0", "hc2"):

@@ -136,10 +136,15 @@ class TestRlsRobustStandardErrorsAreTheSandwich:
             keep = np.isfinite(resid[: t + 1]) & (omega > 0) & ready[: t + 1]
             assert keep.sum() >= 40, keep.sum()
             Xk, ek, om = X[: t + 1][keep], resid[: t + 1][keep], omega[keep]
-            bread = np.linalg.inv((Xk * om[:, None]).T @ Xk)
+            # The bread is every learned row's; the meat, folded from
+            # readiness, is read over its share of the squared weight.
+            learned = omega > 0
+            Xl, ol = X[: t + 1][learned], omega[learned]
+            bread = np.linalg.inv((Xl * ol[:, None]).T @ Xl)
+            share = np.sum(ol**2) / np.sum(om**2)
             for nlags, field in ((0, "se_coef_hc0"), (lags, "se_coef_hac")):
                 S = S_hac_simple(Xk * (om * ek)[:, None], nlags=nlags)
-                want = np.sqrt(np.diag(bread @ S @ bread))
+                want = np.sqrt(np.diag(bread @ S @ bread) * share)
                 np.testing.assert_allclose(out[field][t].to_numpy(), want, rtol=1e-10)
                 checked += 1
         assert checked == 6

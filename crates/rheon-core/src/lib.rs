@@ -1196,6 +1196,16 @@ pub use window::{
 ///   goes on to the bit. On one row an instant the two counts are the same
 ///   numbers, so such a state converts to the current bytes exactly. The form
 ///   with the two counts apart is the case `kalman_tied`.
+///   Also at 73 (2026-12-05, PLAN 622): a fit's robust sandwich (a bank's
+///   `emit_robust_se`) folds every row the fit learns into its bread and,
+///   from readiness, a row with a residual into its meat, and keeps
+///   `cover`, the squared weights `Σ ω²` of the bread's rows, the meat's
+///   and the `hc2` meat's, each meat read over its share. A sandwich of 72
+///   or earlier folded both from readiness and has no `cover`: it loads with
+///   the three at 0, a scale of 1, so its standard errors at the load are
+///   72's, and its bread takes every learned row from the load (rule 5's
+///   forty-seventh exception). The calibration's and the specification
+///   tests' sandwiches keep no `cover` and their bytes.
 pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

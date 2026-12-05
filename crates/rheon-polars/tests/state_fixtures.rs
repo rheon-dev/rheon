@@ -231,6 +231,10 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// `v72/bank_held_prior` was written by rheon 2.1.0 itself: its held rows
 /// keep no prior, the loader gives each NaN, and it is held to rule 5's
 /// forty-fifth exception ([`held_prior::kept_rows_given_no_prior`]).
+/// From 73 too a robust sandwich's bread folds every row the fit learns,
+/// and keeps the coverage sums its meat is read over (PLAN 622): a kept
+/// bank with `emit_robust_se` loads with them at 0, a scale of 1, and is
+/// held to rule 5's forty-seventh exception ([`robust_cover::COVER_SEEDED`]).
 ///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
@@ -3524,6 +3528,11 @@ fn kinds() -> Vec<Kind> {
             run: robust_se_types_run,
         },
         Kind {
+            name: "bank_robust_se_warming",
+            first: robust_cover::first,
+            run: robust_cover::run,
+        },
+        Kind {
             name: "bank_constrained",
             first: constrained_first,
             run: constrained_run,
@@ -4861,7 +4870,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
     assert_eq!(
         kinds.into_iter().collect::<Vec<_>>(),
         [
-            ("bank", 41),
+            ("bank", 42),
             ("bars", 4),
             ("checkpoint", 1),
             ("merge", 4),
@@ -5035,6 +5044,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     again == unhex(current.state) || resaved == again,
                     "{what}: saved, loaded, saved"
                 );
+            } else if robust_cover::seeded(schema, f.name) {
+                robust_cover::rule(&kind, &again, current, f, &what);
             } else if !windowed {
                 assert!(
                     again == unhex(current.state),
@@ -5842,6 +5853,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
 mod extra;
 #[path = "state_fixtures_extra/held_prior.rs"]
 mod held_prior;
+#[path = "state_fixtures_extra/robust_cover.rs"]
+mod robust_cover;
 #[path = "state_fixtures_extra/step_back.rs"]
 mod step_back_fixtures;
 use extra::dir;

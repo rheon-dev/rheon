@@ -1147,3 +1147,35 @@ either, one row of `cusum_sq_y` a number where the release's is NaN); every
 other field goes on as the release's to the bit. A file of an earlier
 release has no `calibrated_noise`, reads its readouts at a weight of 1 as
 it did, and is not touched.
+
+A forty-seventh, the user's (2026-12-05, granting it as proposed; PLAN 622,
+on U3, "switch"): from schema 73 a fit's robust sandwich (`emit_robust_se`)
+folds every row the fit learns into its bread, and its meat, folded from
+readiness as before, is read times `S_all / S_ready`, the squared weights
+`Σ ω²` of the bread's rows over the meat's (and over the `hc2` meat's for
+`hc2`), which it keeps as `cover`. A state of schema 72 or earlier kept a
+bread of the meat's rows alone, from readiness, and no such sums; the rows
+before its save are gone, so no loader can build the bread this build
+reaches from the same stream. It loads with `S_all = S_ready = 0` (and the
+`hc2` sum 0), read as a scale of 1, so its standard errors at the load are
+the ones it was saved with; from the load its bread folds every learned
+row and the sums count the rows learned since. While every such row folds
+into both bread and meat, the two sums are equal and the scale exactly 1;
+a row the bread alone takes after the load (a learned row with no residual)
+moves the scale by the post-load rows' share alone, the loaded rows counting
+equally in both, until they decay out. A meat with no row beside a bread
+with some reads no covariance (no member is written before readiness). The
+kept `v72/bank_robust_se_types` loads, saves bytes that load back the same,
+converts to the current fixture's bytes but for its robust sandwiches and
+the robust standard errors its last row keeps (`without_robust_sandwich`),
+and goes on to its frozen continuation to the bit (`COVER_SEEDED`,
+`crates/rheon-polars/tests/state_fixtures.rs`); `bank_diagnosed`, the other
+kept kind with a robust sandwich, holds a window and so is held to no
+current bytes, and goes on to the bit as well. The released files of 2.1.0
+and earlier with a robust sandwich (`full_ewridge`, `full_rls`) are moved
+specs of the release (`DECLARED`, `tests/test_released_state.py`): they go
+on as the release's own continuation does, to the bit, not as this build's
+own, whose bread holds the rows before the release's readiness. The current
+fixtures were regenerated, and `bank_robust_se_warming`, a bank saved before
+readiness with a bread and no meat, is new at 73. Schema 73, shared with the
+forty-fifth and forty-sixth: no release wrote a 73 state.

@@ -420,6 +420,17 @@ DECLARED: dict[tuple[str, str], str] = {
     # goes on from them under the new one.
     ("full_kalman", "2.1.0"): "the next release, Fixed: `kalman` reads one row's noise for a "
     "row's readouts",
+    # PLAN 622 (the next release's Fixed, and rule 5's forty-seventh
+    # exception, the user's, 2026-12-05): a robust sandwich's bread folds
+    # every row the fit learns, its meat from readiness, read over its share
+    # of the squared weight. A release's file kept a bread of the meat's rows
+    # alone and no such sums: it loads with the sums at 0, a scale of 1, and
+    # goes on from its own bread, so its robust standard errors are the
+    # release's own continuation's, not this build's own.
+    ("full_ewridge", "2.1.0"): "the next release, Fixed: the robust standard errors' bread "
+    "folds every row the fit learns",
+    ("full_rls", "2.1.0"): "the next release, Fixed: the robust standard errors' bread "
+    "folds every row the fit learns",
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's

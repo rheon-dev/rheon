@@ -143,6 +143,38 @@ functions or window operators, outside the `Moves:` grammar.
   that reads a row's inflation (the breaks' recursive residual, the tails,
   `influence`).
 
+- **The robust standard errors' bread folds every row the fit learns; their
+  meat, from readiness, is read over its share of the squared weight**
+  (PLAN 622). The sandwich folded bread and meat alike only once the stream
+  was 95% of the way to its steady state, so its bread was a fit's of the
+  rows since then, not the fit's, which had learned every row: on 1,000
+  streams at a half-life of 50 rows, `se_coef_hc0²` read 39 times the
+  slope's variance 3 rows after readiness, 9.3 times 12 rows after and 1.12
+  times 182 rows after (the 15-30% excess the how-to pass found at 400
+  rows). Now `B` folds every learned row (a row whose target is missing is
+  not learned), `M` folds a row with a residual from readiness as before (a
+  residual before it carries the fit's warm-up: on `rls` far from its prior,
+  folded from the first row it read 87 times the variance), and each meat is
+  read times `Σ ω²` over the bread's rows over `Σ ω²` over its own: 0.96 to
+  1.10 from 3 rows after readiness, statsmodels' weighted HC0 on the same
+  decayed rows 1.07 to 1.20 of it (the out-of-sample residuals read above
+  the in-sample ones). `huber` folds a row into its bread once the row is
+  scored with a cut, its `ψ'` read from the residual; a `quantile` fit's
+  density folds every residual, before readiness too: folded from
+  readiness alone, its first rows after it read 4.1 times its settled
+  level, and now 1.2 times. No
+  member is written before readiness, as before; from it, each is written
+  from its first ready row. State: schema 73 (shared with the entries
+  above); a sandwich keeps three numbers more, `cover` (24 bytes a slot).
+  A state of 2.1.0 or earlier loads with them at 0, a scale of 1: its
+  standard errors at the load are the ones it was saved with, its bread
+  folds every learned row from the load, and while each row after the load
+  folds into both bread and meat it goes on to the bit as 2.1.0 would (rule
+  5's forty-seventh exception). The calibration's and the specification
+  tests' sandwiches are untouched. Moves: `ewridge.se_coef_h*`,
+  `ewridge.se_coef_cluster*`, `rls.se_coef_h*`, `rls.se_coef_cluster*`,
+  `huber.se_coef_hc0*`, `quantile.se_coef_hc0*`, `quantile.se_coef_cluster*`.
+
 - **`dist_fit`'s docs said a fit withheld as `not_converged` after a change
   of regime reports again in about one half-life; it takes several** (PLAN
   623). One half-life holds after a far move on a stream whose law has not
