@@ -6,7 +6,7 @@ a target's own level and trend, and needs to set how fast each forgets. It
 sets the level's memory with `half_life`, the trend's with
 `trend_half_life`, and turns the trend off with `trend=False` for a flat
 prediction. It also reads the fit's forecast several spans of the clock
-ahead.
+ahead, and starts the fit from a level and trend known in advance.
 
 ## Prerequisites
 
@@ -230,6 +230,58 @@ for span in (10, 100):
 
 Both forecasts are within 0.06 of the line. `forecast_spans` is refused
 beside `seasonal`, `damping_half_life` or `start="heuristic"`.
+
+## Start from a known level and trend
+
+By default `holt` starts with no weight: its first row sets the level, and
+its first few rows' level and trend rest on one or two rows. Where the
+level and trend are known before the stream starts, from an earlier fit or
+from another library, `start="known"` begins from them. Every gain is then
+the fixed one from the first row, `α = 1 − 2^(−1/half_life)` for the
+level, as in statsmodels' `ExponentialSmoothing`.
+
+1. **Give `start="known"`, with `initial_level` and `initial_trend`,**
+   the states one clock unit before the first row. `initial_trend` is per
+   unit of the clock, where statsmodels' is per row. Give a list of each
+   for several targets.
+2. **Give `min_weight=0`.** The model's weight starts at 0, so the
+   default `min_weight` withholds the first row, although the known start
+   predicts it.
+3. **Leave the half-lives as you chose them.** They set the gains, as
+   they do for the default start.
+4. **Run the query, and read the first rows' predictions.**
+
+This code fits the line of [Make the prediction
+flat](#make-the-prediction-flat) from the default start and from the
+line's own level and trend, and compares their errors over the first rows:
+
+```python
+# 1 to 3. The default start, and a start from the line's level and trend one unit before the first row.
+common = dict(targets=["y"], clock="t", gap_cap=10.0, half_life=80.0, trend_half_life=320.0, min_weight=0.0)
+specs = [
+    rp.spec.holt("warm", **common),
+    rp.spec.holt("known", start="known", initial_level=9.95, initial_trend=0.05, **common),
+]
+out = pl.scan_parquet("line.parquet").rheon.fit_predict(specs).collect()
+
+# 4. Each start's mean squared error over the first rows and over the rest (the noise alone: 1.00).
+for name in ("warm", "known"):
+    err = out.select(sq=(pl.col("y") - pl.col(name).struct.field("pred_y")) ** 2)["sq"]
+    print(f"{name:>5}: first prediction {out[name].struct.field('pred_y')[0]}, mse rows 0-9 {err[:10].mean():.2f}, "
+          f"rows 10-99 {err[10:100].mean():.2f}, rows 100 on {err[100:].mean():.2f}")
+```
+
+```text
+ warm: first prediction None, mse rows 0-9 3.21, rows 10-99 0.96, rows 100 on 1.01
+known: first prediction 10.0, mse rows 0-9 1.22, rows 10-99 0.88, rows 100 on 1.01
+```
+
+The default start has no prediction for the first row, which only sets
+its level, and its next nine miss by three times the noise, while its
+trend rests on a few noisy rows. The known start predicts the first row
+at the line's 10.0, and its first ten rows miss by about the noise. From
+row 100 on the two starts predict alike, since both have forgotten where
+they began.
 
 ## Check the result
 
