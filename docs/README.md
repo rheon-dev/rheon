@@ -54,6 +54,7 @@ mechanism.
 | [how-to/fit-a-count-target.md](how-to/fit-a-count-target.md) | your target is a count, and you want a Poisson fit with `sgd` |
 | [how-to/bound-the-coefficients.md](how-to/bound-the-coefficients.md) | you need a regression's slopes held to bounds or to a fixed total, with `coef_min`, `coef_max` and `coef_sum` |
 | [how-to/follow-a-level-that-moves.md](how-to/follow-a-level-that-moves.md) | you fit `pa` or `sgd` on a target whose level moves, and want the fit to keep up |
+| [how-to/calibrate-a-score-with-isotonic-regression.md](how-to/calibrate-a-score-with-isotonic-regression.md) | your classifier's score orders rows well but is not a probability — how to calibrate it with `isotonic`, bound its state by rounding the score, and keep it current with a window or a half-life |
 | [how-to/fit-a-curve-with-splines.md](how-to/fit-a-curve-with-splines.md) | your target bends with a feature and you want to keep a linear model — how to expand the feature with `rp.ops.natural_spline` or `bspline`, change a slope at a known threshold with `hinge`, and add products of features with `interactions` |
 | **How-tos: time, order and late targets** | |
 | [how-to/handle-sessions-gaps-and-steps-back.md](how-to/handle-sessions-gaps-and-steps-back.md) | you fit a model with a clock on a stream with session boundaries, quiet spells or replays — how to choose what each does to the fit |
