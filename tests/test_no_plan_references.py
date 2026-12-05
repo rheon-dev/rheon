@@ -167,6 +167,7 @@ FILES: list[str] = [
     "docs/how-to/fit-a-curve-with-splines.md",
     "docs/how-to/fit-a-nonlinear-relation-with-kernel-ridge.md",
     "docs/how-to/grow-a-decision-tree-on-the-stream.md",
+    "docs/how-to/choose-an-action-with-a-contextual-bandit.md",
     "docs/how-to/close-groups.md",
     "docs/how-to/feed-a-bank-from-a-database.md",
     "docs/how-to/find-an-output-field.md",
