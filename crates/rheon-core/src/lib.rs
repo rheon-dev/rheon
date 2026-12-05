@@ -1172,7 +1172,18 @@ pub use window::{
 ///   held every one it ever made, under a spec that returns a reservation
 ///   as the group's refit runs. A bank of 71 or earlier loads with it read
 ///   off its groups, the refits still waiting; the layout is the same.
-pub const SCHEMA_VERSION: u32 = 72;
+/// - 73 (2026-12-05, PLAN 626): under a column `coef_prior`, each row a
+///   bank holds for its label (`embargo`, `label_clock`, a formula target)
+///   keeps its own row's prior after its features, and is learned with it
+///   at its release, where 72 learned it with the releasing row's value,
+///   which could hold that row's target before its prediction (hard rule
+///   2). No model's own state moved, nor a held row's without a column
+///   prior. A bank file of 72 loads with each such held row given no prior
+///   (NaN, a null in the column), the rows after it learned with their
+///   own; every other file loads as it did, to the bit, and re-saves the
+///   current fixture's bytes. Schema 72's fixtures are kept
+///   (`tests/state_fixtures/v72/`).
+pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

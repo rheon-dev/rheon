@@ -5352,7 +5352,12 @@ impl Bank {
         // the decoded states and the streams are not all held at once.
         let states = std::mem::take(&mut file.states);
         for (si, groups) in states.into_iter().enumerate() {
-            for (key, st) in groups {
+            for (key, mut st) in groups {
+                // Before 73 a held row kept no column `coef_prior` of its
+                // own: it is given none (task 626).
+                if found < crate::stream::HELD_PRIOR_FROM_SCHEMA {
+                    crate::stream::give_old_held_rows_no_prior(&bank.specs[si], &mut st.persisted);
+                }
                 let gh = crate::stream::draw_group_hash(&bank.specs[si], &key);
                 let stream = Stream::restore_owned_for(&bank.specs[si], gh, st).map_err(|e| {
                     // The where of every refusal a stream's restore says.

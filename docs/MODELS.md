@@ -805,9 +805,10 @@ pass it on in its coefficients. Passing a
 column name as `coef_prior="<col>"` paired with `prior_weight` supplies the same
 row-varying prior mean from a `List(Float64)` column in the input frame. A
 row's value there is the prior after that row, and may hold the row's
-target. Under `embargo`, `label_clock` or a formula target, the rows a row
-releases would be learned with its value before it is scored, so a new bank
-refuses a column prior beside them. Where the targets are formulas over window
+target. Under `embargo`, `label_clock` or a formula target, a row held for
+its label keeps its own value and is learned with it at its release, not
+with the releasing row's. So no row's value reaches a prediction before
+that row's target is known. Where the targets are formulas over window
 operators, a parent and child resolve them alike only under one `group`,
 `clock` and clock policy, which a new bank requires. On a row behind the
 parent's own clock, a stale row skipped or a row of weight 0, the parent's

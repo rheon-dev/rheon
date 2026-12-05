@@ -1,10 +1,11 @@
-//! What a new bank refuses and a loaded state is spared (tasks 625 (1),
-//! (3) and (4); review 2026-12-05, IMP-01, IMP-02 and THY-01). Each is a
-//! combination 2.1.0 took and ran, giving a prediction that read the row's
-//! own target, a test that counted nothing, or a prior of another
-//! quantity. A state saved with one must still load and re-save (rule 5,
-//! tier (a)), so [`super::Bank::new`] refuses it and a load is told by a
-//! notice, as [`crate::spec::Spec::refit_budget_runs_nothing`]'s refusal is.
+//! What a new bank refuses and a loaded state is spared (tasks 625 (3)
+//! and (4); review 2026-12-05, IMP-02 and THY-01). Each is a combination
+//! 2.1.0 took and ran, giving a test that counted nothing or a prior of
+//! another quantity. (625 (1), a column `coef_prior` beside a delay, was
+//! refused here until task 626 kept each held row's own prior.) A state
+//! saved with one must still load and re-save (rule 5, tier (a)), so
+//! [`super::Bank::new`] refuses it and a load is told by a notice, as
+//! [`crate::spec::Spec::refit_budget_runs_nothing`]'s refusal is.
 
 use super::SpecDerived;
 use crate::span::Span;
@@ -15,7 +16,6 @@ use crate::spec::{SessionGapSpec, Spec};
 pub(super) fn refusals(specs: &[Spec], derived: &[SpecDerived]) -> Vec<String> {
     let mut out = Vec::new();
     for (si, spec) in specs.iter().enumerate() {
-        out.extend(column_prior_beside_a_delay(spec));
         if let (Some((a, b)), Some(cmp)) = (derived[si].compare, spec.model.compares()) {
             out.extend(side_with_a_formula_target(spec, "a", cmp.a, &specs[a]));
             out.extend(side_with_a_formula_target(spec, "b", cmp.b, &specs[b]));
@@ -25,51 +25,6 @@ pub(super) fn refusals(specs: &[Spec], derived: &[SpecDerived]) -> Vec<String> {
         }
     }
     out
-}
-
-/// A delay as the spec gives it, for a message: the parameter and its
-/// value, as Python writes it.
-fn span_set(key: &str, s: &Span) -> String {
-    if s.is_duration() {
-        format!("{key}={:?}", s.label())
-    } else {
-        format!("{key}={s}")
-    }
-}
-
-/// A column `coef_prior` beside a delay (task 625 (1)). The column's value on
-/// a row is a prior after that row: it may already hold the row's target,
-/// as an upstream spec's `coef` does, so the stream applies it only once the
-/// row is scored. Under an `embargo`, a `label_clock` or a formula target a
-/// row is learned when a later row releases it, and the stream learns the
-/// released rows with the releasing row's value before it scores that row:
-/// its own target reached its prediction (`pred_y[5]` went from 0 to 999.998
-/// under `embargo=5` when only that row's column changed).
-fn column_prior_beside_a_delay(spec: &Spec) -> Option<String> {
-    let col = spec.model.coef_prior_column()?;
-    let (delay, remedy) = if let Some(e) = &spec.embargo {
-        (span_set("embargo", e), "leave out embargo".to_string())
-    } else if let Some(l) = &spec.label_clock {
-        (
-            format!("label_clock={:?}", l.column()),
-            "leave out label_clock".to_string(),
-        )
-    } else {
-        let t = spec.targets.defs().iter().find(|t| t.is_formula())?;
-        (
-            format!("the formula target {:?}", t.name),
-            "give the target as a column".to_string(),
-        )
-    };
-    Some(format!(
-        "spec {:?}: coef_prior as a column ({col:?}) cannot be used beside {delay}. The column's \
-         value on a row may already hold that row's target, as an upstream spec's coef does, so \
-         it is applied only after the row is scored; but under a delay the rows a row releases \
-         are learned with its value before it is scored, and its target would reach its own \
-         prediction. Shrink toward an upstream spec of the same bank with prior_from, which \
-         holds the two delays apart, or {remedy}.",
-        spec.name
-    ))
 }
 
 /// A `seqtest` side whose compared target is a formula (task 625 (3)). A

@@ -222,6 +222,12 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// zero-weight row in no clock (PLAN 539), so [`ZERO_WEIGHT_CLOCK`] is for
 /// the sets before it.
 ///
+/// 72 kept since 73 gave each row held for its label under a column
+/// `coef_prior` its own row's prior (task 626). No kept file holds a column
+/// prior beside a delay, so every kept kind converts to the current bytes
+/// exactly. `bank_held_prior`, the form, is new at 73 and has no kept
+/// file; the loader of a 72 file holding one is `held_prior_loader.rs`'s.
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -3529,6 +3535,11 @@ fn kinds() -> Vec<Kind> {
             run: parent_prior_run,
         },
         Kind {
+            name: "bank_held_prior",
+            first: held_prior::first,
+            run: held_prior::run,
+        },
+        Kind {
             name: "bank_conformal_scores",
             first: conformal_scores_first,
             run: conformal_scores_run,
@@ -4687,6 +4698,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (69, 18),
     (70, 18),
     (71, 19),
+    (72, 71),
 ];
 
 /// The one place a set lacks a case of the set before it: the window
@@ -4845,7 +4857,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
     assert_eq!(
         kinds.into_iter().collect::<Vec<_>>(),
         [
-            ("bank", 40),
+            ("bank", 41),
             ("bars", 4),
             ("checkpoint", 1),
             ("merge", 4),
@@ -4860,7 +4872,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
     for (s, (kind, version)) in stages.iter().zip([
         ("refresh_time", 3),
         ("windows", 15),
-        ("bank", 72),
+        ("bank", u64::from(SCHEMA_VERSION)),
         ("merge", 1),
     ]) {
         assert_eq!(
@@ -4904,6 +4916,19 @@ fn every_current_fixture_is_written_in_the_envelope() {
     for (schema, set) in previous_sets() {
         for f in set {
             let bytes = unhex(f.state);
+            if schema >= 72 {
+                // In the envelope, a bank file at its own schema.
+                let (kind, version) = kind_of(f.name);
+                let version = if kind == "bank" {
+                    u64::from(schema)
+                } else {
+                    version
+                };
+                let head = Some(("rheon-state".to_owned(), kind.to_owned(), version));
+                assert_eq!(envelope_head(&bytes), head, "v{schema}/{}", f.name);
+                assert!(sealed(&bytes), "v{schema}/{}", f.name);
+                continue;
+            }
             assert_eq!(envelope_head(&bytes), None, "v{schema}/{}", f.name);
             let want = schema == 71 && !f.name.starts_with("refresh_time");
             assert_eq!(sealed(&bytes), want, "v{schema}/{}", f.name);
@@ -5805,6 +5830,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
 
 #[path = "state_fixtures_extra/mod.rs"]
 mod extra;
+#[path = "state_fixtures_extra/held_prior.rs"]
+mod held_prior;
 #[path = "state_fixtures_extra/step_back.rs"]
 mod step_back_fixtures;
 use extra::dir;

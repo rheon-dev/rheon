@@ -1,5 +1,5 @@
-//! What a new bank refuses and a loaded state is spared (task 625 (1), (3)
-//! and (4); review 2026-12-05, IMP-01, IMP-02, THY-01): each refusal names
+//! What a new bank refuses and a loaded state is spared (task 625 (3) and
+//! (4); review 2026-12-05, IMP-02, THY-01): each refusal names
 //! the setting and the way out, and a state 2.1.0 saved with one still
 //! loads, re-saves byte for byte, and is told by a notice (rule 5, tier (a)).
 use crate::{Bank, Spec};
@@ -27,44 +27,19 @@ fn refused(specs: Vec<Spec>) -> String {
     e.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Task 626 lifted 625 (1)'s refusal: each held row keeps its own column
+/// value, so a column prior goes beside every delay.
 #[test]
-fn a_column_prior_beside_a_delay_is_refused_naming_the_delay_and_the_way_out() {
-    // Undelayed, the column is a prior after the row and is accepted.
+fn a_column_prior_beside_a_delay_is_taken() {
     Bank::new(vec![column_prior("")]).expect("no delay");
-    let e = refused(vec![column_prior(r#", "embargo": 5"#)]);
-    assert!(
-        e.starts_with(
-            r#"spec "d": coef_prior as a column ("pc") cannot be used beside embargo=5."#
-        ),
-        "{e}"
-    );
-    assert!(
-        e.ends_with(
-            "Shrink toward an upstream spec of the same bank with prior_from, which holds the \
-             two delays apart, or leave out embargo."
-        ),
-        "{e}"
-    );
-    let e = refused(vec![column_prior(r#", "label_clock": "lt""#)]);
-    assert!(e.contains(r#"beside label_clock="lt"."#), "{e}");
-    assert!(e.ends_with("or leave out label_clock."), "{e}");
-}
-
-#[test]
-fn a_column_prior_beside_a_formula_target_is_refused() {
-    let s = spec(&format!(
+    Bank::new(vec![column_prior(r#", "embargo": 5"#)]).expect("an embargo");
+    Bank::new(vec![column_prior(r#", "label_clock": "lt""#)]).expect("label_clock");
+    Bank::new(vec![spec(&format!(
         r#"{{"name": "d", "model": {{"type": "ewridge", "coef_prior": "pc", "prior_weight": 5.0}},
             "targets": [{FWD}], "features": ["x"], "clock": "t", "gap_cap": 100,
-            "half_life": 50, "embargo": 5}}"#
-    ));
-    // The embargo is named first; without one the formula is.
-    let e = refused(vec![s.clone()]);
-    assert!(e.contains("beside embargo=5."), "{e}");
-    let mut no_embargo = s;
-    no_embargo.embargo = None;
-    let e = refused(vec![no_embargo]);
-    assert!(e.contains(r#"beside the formula target "fwd"."#), "{e}");
-    assert!(e.ends_with("or give the target as a column."), "{e}");
+            "half_life": 50}}"#
+    ))])
+    .expect("a formula target");
 }
 
 /// A side over the forward target, and the test comparing two of them.
@@ -156,8 +131,7 @@ fn a_prior_from_pair_with_windowed_targets_needs_one_clock_policy() {
 #[test]
 fn a_state_saved_with_a_refused_combination_loads_resaves_and_is_told() {
     // Built as 2.1.0 built it, without the refusals a load spares.
-    let mut specs = pair("", r#", "group": "g""#);
-    specs.push(column_prior(r#", "embargo": 5"#));
+    let specs = pair("", r#", "group": "g""#);
     let saved = Bank::resuming(specs)
         .expect("2.1.0 took it")
         .save_bytes()
@@ -178,10 +152,6 @@ fn a_state_saved_with_a_refused_combination_loads_resaves_and_is_told() {
     };
     assert!(
         said(r#"spec "c": prior_from="p" shares the formula target"#),
-        "{notices:?}"
-    );
-    assert!(
-        said(r#"spec "d": coef_prior as a column ("pc")"#),
         "{notices:?}"
     );
     // A new bank over the same specs is refused.

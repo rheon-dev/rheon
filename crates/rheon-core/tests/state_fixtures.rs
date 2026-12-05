@@ -295,6 +295,10 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// current bytes. The ratio's forms are the cases `deco`, `deco_linear` and
 /// `deco_warming`.
 ///
+/// 72 kept since 73 (task 626): a bank's row held for its label keeps its
+/// own column `coef_prior`. No model's state moved, so every kept case
+/// converts to the current bytes exactly and continues to the bit.
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -1126,6 +1130,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (69, 85),
     (70, 86),
     (71, 96),
+    (72, 310),
 ];
 
 /// The names one set holds that the next does not, each set given as a
@@ -4278,7 +4283,7 @@ fn the_sides_over_the_matched_rows_are_written() {
             );
         }
     }
-    for (schema, set) in previous_sets() {
+    for (schema, set) in previous_sets().into_iter().filter(|(s, _)| *s < 72) {
         for f in set.iter().filter(|f| f.name == "marginal_window_lags") {
             let v = decoded(f);
             let mut out = Vec::new();

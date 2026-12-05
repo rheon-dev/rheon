@@ -44,6 +44,13 @@ pub struct PendingRow {
     #[serde(default)]
     pub stamp: Option<Stamp>,
     pub w: f64,
+    /// The row's features, then, under a column `coef_prior`, the row's own
+    /// prior ([`Spec::held_prior_width`] floats, NaN where the column was
+    /// null), which the row is learned with at its release (task 626,
+    /// schema 73): in the row's one allocation, so a held row costs
+    /// `8 x width` bytes more under a column prior and nothing more
+    /// without one. Learned with the releasing row's value, as before 73,
+    /// a row's target reached the releasing row's own prediction.
     pub xs: Vec<f64>,
     /// `None` for a target that was null on the row.
     pub ys: Vec<Option<f64>>,
@@ -82,6 +89,79 @@ pub struct PendingRow {
     /// apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<ClockValue>,
+}
+
+impl PendingRow {
+    /// The row's features, `prior` being [`Spec::held_prior_width`].
+    #[inline]
+    pub fn features(&self, prior: usize) -> &[f64] {
+        &self.xs[..self.xs.len() - prior]
+    }
+
+    /// The row's own column `coef_prior`, `prior` floats wide: what it is
+    /// learned with at its release.
+    #[inline]
+    pub fn own_prior(&self, prior: usize) -> &[f64] {
+        &self.xs[self.xs.len() - prior..]
+    }
+}
+
+/// The schema from which a held row keeps its own column `coef_prior`
+/// (task 626).
+pub const HELD_PRIOR_FROM_SCHEMA: u32 = 73;
+
+/// The loader of a stream saved before [`HELD_PRIOR_FROM_SCHEMA`] under a
+/// column `coef_prior` (rule 5; the user's U3, 2026-12-05): each row it
+/// holds is given no prior of its own, NaN, what a null in the column
+/// gives, so it is learned as a row whose column was null. The build that
+/// saved it kept no row's own value, and the value it would have applied,
+/// the releasing row's, may hold that row's target: applied before the row
+/// is scored, it is the leak the layout change ends. A row whose features
+/// are not the spec's is left for [`Stream::restore`] to refuse as damage.
+pub fn give_old_held_rows_no_prior(spec: &Spec, p: &mut Persisted) {
+    let (nf, width) = (spec.k(), spec.held_prior_width());
+    if width == 0 {
+        return;
+    }
+    for r in p.pending.iter_mut().filter(|r| r.xs.len() == nf) {
+        r.xs.reserve_exact(width);
+        r.xs.resize(nf + width, f64::NAN);
+    }
+}
+
+/// The source of each held row's own column `coef_prior`: the chunk's
+/// column, read at the row's `ri`, and the floats a row keeps of it
+/// ([`Spec::held_prior_width`]). `None` for a spec without a column prior.
+#[derive(Clone, Copy)]
+pub(super) struct HeldPrior<'a> {
+    pub(super) view: Option<PriorView<'a>>,
+    pub(super) width: usize,
+}
+
+impl<'a> HeldPrior<'a> {
+    /// For `spec`, read from `view`: `None` where the spec keeps no prior a
+    /// row.
+    pub(super) fn of(spec: &Spec, view: Option<PriorView<'a>>) -> Option<Self> {
+        let width = spec.held_prior_width();
+        (width > 0).then_some(HeldPrior { view, width })
+    }
+}
+
+/// A held row's values: its features, then its own prior where the spec
+/// keeps one (NaN where the chunk gives none), in one allocation of
+/// exactly their length.
+fn held_xs(features: &FeatureRows, i: usize, prior: Option<HeldPrior<'_>>, ri: usize) -> Vec<f64> {
+    let row = features.row(i);
+    let Some(p) = prior else {
+        return row.to_vec();
+    };
+    let mut xs = Vec::with_capacity(row.len() + p.width);
+    xs.extend_from_slice(row);
+    match p.view.and_then(|v| v.post_at(ri)) {
+        Some(own) if own.len() == p.width => xs.extend_from_slice(own),
+        _ => xs.resize(row.len() + p.width, f64::NAN),
+    }
+    xs
 }
 
 /// What `label_clock` hands the release (task 341): each row's label time,
@@ -358,6 +438,9 @@ impl Stream {
         // Under `label_clock`, each row's label time and what the release
         // keeps with it (task 341); `None` elsewhere.
         mut labels: Option<&mut LabelRun<'_>>,
+        // Under a column `coef_prior`, each row's own value, kept with the
+        // row it is held with (task 626); `None` elsewhere.
+        prior: Option<HeldPrior<'_>>,
     ) -> Vec<PendingRow> {
         if embargo.is_none() && formulas.is_none() && labels.is_none() {
             return Vec::new();
@@ -518,7 +601,7 @@ impl Stream {
                     held_break,
                     (&plan, quiet),
                     elapsed,
-                    features,
+                    (features, prior),
                     targets,
                     (&mut released, &mut out),
                 );
@@ -555,7 +638,7 @@ impl Stream {
                 d_fresh: plan.d_fresh,
                 stamp: plan.stamp,
                 w: plan.w,
-                xs: features.row(i).to_vec(),
+                xs: held_xs(features, i, prior, plan.ri),
                 ys: targets
                     .iter()
                     .map(|t| Some(t[i]).filter(|v| usable(*v)))
@@ -646,7 +729,7 @@ impl Stream {
         held_break: &mut HeldBreak,
         (plan, mut quiet): (&RowPlan, RowPlan),
         elapsed: &[Option<Stamp>],
-        features: &FeatureRows,
+        features: (&FeatureRows, Option<HeldPrior<'_>>),
         targets: &[Vec<f64>],
         (released, out): (&mut Vec<PendingRow>, &mut Vec<RowPlan>),
     ) {
@@ -788,7 +871,7 @@ impl Stream {
         (plan, quiet): (&RowPlan, RowPlan),
         label: ClockValue,
         elapsed: &[Option<Stamp>],
-        features: &FeatureRows,
+        (features, prior): (&FeatureRows, Option<HeldPrior<'_>>),
         targets: &[Vec<f64>],
         out: &mut Vec<RowPlan>,
     ) {
@@ -802,7 +885,7 @@ impl Stream {
                 d_fresh: 0.0,
                 stamp: plan.stamp,
                 w: plan.w,
-                xs: features.row(i).to_vec(),
+                xs: held_xs(features, i, prior, plan.ri),
                 ys: targets
                     .iter()
                     .map(|t| Some(t[i]).filter(|v| usable(*v)))

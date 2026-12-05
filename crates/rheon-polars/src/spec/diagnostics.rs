@@ -675,9 +675,23 @@ impl Spec {
         self.embargo.is_some() || self.label_clock.is_some() || self.targets.any_formula()
     }
 
+    /// The floats a row held for its label keeps of its own column
+    /// `coef_prior`: one prior a target, `k + fit_intercept` long, under a
+    /// column prior, and none otherwise (task 626). A held row is learned
+    /// at its release with the prior its own row gave, not the releasing
+    /// row's, which may already hold that row's target.
+    pub fn held_prior_width(&self) -> usize {
+        if self.model.coef_prior_column().is_some() {
+            self.m() * (self.k() + usize::from(self.fit_intercept))
+        } else {
+            0
+        }
+    }
+
     /// The most bytes one row held for its label takes, from the spec
     /// alone (the width of a prediction read from one model built for it):
-    /// the row (its features and targets), and for each model
+    /// the row (its features, its own column `coef_prior` and its targets),
+    /// and for each model
     /// instance the record of what the row was scored with -- its
     /// prediction for each slot and, where a diagnostic reads them at the
     /// release, the conformal radius or each level's two offsets, the
@@ -710,7 +724,7 @@ impl Spec {
         let record = (std::mem::size_of::<Vec<f64>>() as u64)
             .saturating_add((width as u64).saturating_mul(parts).saturating_mul(8));
         let row = std::mem::size_of::<crate::stream::PendingRow>() as u64
-            + 8 * self.k() as u64
+            + 8 * (self.k() + self.held_prior_width()) as u64
             + 16 * self.m() as u64;
         row.saturating_add(instances.saturating_mul(record))
     }

@@ -439,7 +439,7 @@ impl Stream {
             .sum::<usize>();
         let per_instance = std::mem::size_of::<Vec<f64>>() * self.models.len();
         let seen = (std::mem::size_of::<PendingRow>()
-            + 8 * spec.k()
+            + 8 * (spec.k() + spec.held_prior_width())
             + 16 * spec.m()
             + per_instance
             + 8 * slots.max(self.models.len() * spec.m())) as u64;

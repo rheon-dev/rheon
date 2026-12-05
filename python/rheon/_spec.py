@@ -1572,10 +1572,12 @@ def ewridge(
           is scored. Give that upstream spec ``coef_every=0``, which writes
           its ``coef`` on every row: by default it is written on each
           group's last row of each chunk alone, and a prior read from it
-          would change with where the chunks break. A new bank refuses
-          a column prior beside ``embargo``, ``label_clock`` or a formula
-          target, where the rows a row releases would be learned with its
-          value before it is scored; use ``prior_from`` there.
+          would change with where the chunks break. Under ``embargo``,
+          ``label_clock`` or a formula target, a row held until its label is
+          known keeps its own value, and is learned with it at its release,
+          not with the releasing row's. So a value that holds a row's target
+          reaches no prediction before that target is known. A held row
+          keeps 8 bytes for each of the value's floats.
 
         Default none, which shrinks toward zero.
     ``session_shrink``

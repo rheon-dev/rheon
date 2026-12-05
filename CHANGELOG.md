@@ -34,19 +34,38 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **A column `coef_prior` beside `embargo`, `label_clock` or a formula
-  target is refused by a new bank** (PLAN 625 (1); review 2026-12-05,
-  IMP-01). A row's column value is the prior after that row, and may hold
-  its target, as an upstream spec's `coef` does; under a delay the rows a
-  row releases were learned with its value before it was scored, so the
-  row's own target reached its prediction (`pred_y` at row 5 went from 0.0
-  to 999.998 under `embargo=5` when only that row's column changed). Use
-  `prior_from`, which holds the two delays apart. A state saved with the
-  combination still loads, re-saves byte for byte and runs as before, and
-  says so in a notice; a run of the command line that resumes such a state
-  is not refused either. The docstring now says to give an upstream spec
-  `coef_every=0`, whose `coef` is otherwise written only on each group's
-  last row of a chunk, so a prior read from it moved with the chunking.
+- **A row held for its label under a column `coef_prior` is learned with
+  its own row's prior** (PLAN 626, which replaces 625 (1)'s interim refusal;
+  review 2026-12-05, IMP-01). A row's column value is the prior after that
+  row, and may hold its target, as an upstream spec's `coef` does. Under
+  `embargo`, `label_clock` or a formula target, 2.1.0 learned the rows a row
+  released with the releasing row's value, before that row was scored, so
+  its own target reached its prediction (`pred_y` at row 5 went from 0.0 to
+  999.998 under `embargo=5` when only that row's column changed). Each held
+  row now keeps its own value after its features and is learned with it at
+  its release, so a row's value reaches no prediction before the row is
+  learned. The oracle: the delayed bank's coefficients after each row equal,
+  to the bit, an undelayed bank's over the same rows (a formula target
+  written out first) after the row released last. Moves: `ewridge.*` with a
+  column `coef_prior` beside a delay, from the first row released.
+  Schema 73: under a column prior, a held row is `8 x width` bytes larger,
+  `width` the targets times the features and intercept (256 to 280 bytes
+  for one target over two features, 280 to 328 for two), in its existing
+  allocation, and the held rows' bound and `max_held_rows`'s part count it;
+  no other state moved, and every other 72 file loads and re-saves to the
+  bit. A 2.1.0 state holding such rows loads with each row it holds given
+  no prior (NaN, a null in the column): its own value was never saved, and
+  the releasing row's is the leak. The model goes on as saved; those rows
+  alone are learned with no prior, and every row after them with its own.
+  Cost (arm64, load 7-9, ABBA against 2.1.0, an `embargo` of 20 rows over
+  200,000 rows in chunks of 10,000, best of five): the same allocations a
+  row (3.03 without a prior, 6.53 with one), and medians 2% slower (495 to
+  508 ns a row without a prior, 653 to 668 with one), inside each build's
+  own spread across runs (3% without a prior, 7% with one). The build
+  measured holds PLAN 625 too. Not measured on x86-64.
+  The docstring now says to give an upstream spec `coef_every=0`, whose
+  `coef` is otherwise written only on each group's last row of a chunk, so
+  a prior read from it moved with the chunking.
 - **A `prior_from` parent read at a row behind its own clock hands its
   child no prior** (PLAN 625 (2); review 2026-12-05, THY-01). A pooled
   parent that skipped a stale row (`on_step_back="skip"`), or scored a row
@@ -64,7 +83,9 @@ functions or window operators, outside the `Moves:` grammar.
   known only once its window closes, so the side writes no residual on the
   row it scores, and the test counted nothing on any row, with no warning.
   Write the formula out with `rp.stream.with_windows` and compare on that
-  column. A saved state loads and is told, as above.
+  column. A state saved with the combination still loads, re-saves byte
+  for byte and runs as before, and says so in a notice; a run of the
+  command line that resumes such a state is not refused either.
 - **A `prior_from` pair whose targets are formulas over window operators
   needs one clock policy** (PLAN 625 (4); review 2026-12-05, IMP-02): each
   spec resolves its formulas over its own groups on its own clock, so a
@@ -72,7 +93,7 @@ functions or window operators, outside the `Moves:` grammar.
   symbols, another quantity under the same text. A new bank refuses a
   parent whose `group`, `clock`, `gap_cap`, `session`, `session_gap`,
   `restart_after_step_back` or `on_step_back` differs, naming each
-  difference. A saved state loads and is told, as above.
+  difference. A saved state loads and is told, as the `seqtest`'s is.
 - **`rp.stream.embargo` on a float clock** (PLAN 627; review 2026-12-05,
   THY-02). Where `clock + delay` rounds back to `clock`, as a delay of 100
   does on epoch nanoseconds in a `Float64` (steps of 256 at today's dates),
