@@ -3,8 +3,9 @@
 
 This how-to is for anyone who classifies rows with `ew_class` and must choose
 what each class keeps: `covariance_type`, scikit-learn's word for the shape
-of each class's covariance. It also sets `window_size` when the classes
-move, and `embargo` when each row's class arrives late.
+of each class's covariance. It shrinks each covariance when the rows are
+few for the features, fixes the class priors, and sets `window_size` when
+the classes move and `embargo` when each row's class arrives late.
 
 ## Prerequisites
 
@@ -82,6 +83,108 @@ Where the classes differ only in their correlation, `"tied"` and `"diag"`
 do no better than a coin, and `"full"` classifies four rows in five right.
 Where they differ only in location, the three shapes classify about as many
 rows right, so `"tied"` or `"diag"` does the same work with less.
+
+## Shrink each class's covariance when the rows are few
+
+**When a class's weight in rows is not many times the number of
+features, its sample covariance is noisy, and `"full"` classifies worse
+than the simpler shapes. Shrink it with `shrinkage`.** Each class's
+covariance `C` is then used as `(1 − s)·C + s·μ·I`, with `μ` the class's
+mean variance. `"ledoit_wolf"` and `"oas"` estimate the intensity `s`
+from the class's own moments. A number from 0 to 1 fixes it.
+
+1. **Give `shrinkage="oas"` or `"ledoit_wolf"`** on `"full"` or
+   `"tied"`. Under `"tied"` the pooled covariance is shrunk once. The
+   spec refuses `shrinkage` under `"diag"`, and `"ledoit_wolf"` beside
+   `window_size`.
+2. **Or give `reg_param`,** scikit-learn's
+   `QuadraticDiscriminantAnalysis(reg_param=...)`, which shrinks toward
+   the identity at a fixed weight, in the features' units. Under `"diag"`,
+   give `var_smoothing`, `GaussianNB`'s floor on every variance. Each is
+   refused beside `shrinkage` and beside the other.
+3. **Keep `precision_prior`.** It is still added after the shrinkage, so
+   that a class seen once has a covariance to invert.
+
+This code makes two classes 0.25 apart in each of 30 features, under a
+half-life of 200 rows, about 290 rows of weight shared by both classes:
+
+```python
+# Two classes whose means differ by 0.25 in each of 30 features.
+rng = np.random.default_rng(18)
+n, k = 6_000, 30
+label = rng.integers(0, 2, n)
+names = [f"x{j}" for j in range(k)]
+X = rng.standard_normal((n, k)) + np.outer(label, np.full(k, 0.25))
+pl.DataFrame(X, schema=names).with_columns(kind=np.array(["a", "b"])[label]).write_parquet("wide.parquet")
+
+# 1 and 2. The full shape plain, shrunk two ways, and regularized; and the simpler shapes beside them.
+base = dict(features=names, label="kind", classes=["a", "b"], precision_prior=0.1, half_life=200.0)
+specs = [
+    rp.spec.ew_class("full", **base),
+    rp.spec.ew_class("full_oas", shrinkage="oas", **base),
+    rp.spec.ew_class("full_ledoit_wolf", shrinkage="ledoit_wolf", **base),
+    rp.spec.ew_class("full_reg_param", reg_param=0.5, **base),
+    rp.spec.ew_class("tied", covariance_type="tied", **base),
+    rp.spec.ew_class("diag", covariance_type="diag", **base),
+]
+out = pl.scan_parquet("wide.parquet").rheon.fit_predict(specs).collect().tail(5_000)
+for spec in specs:
+    print(f"{spec['name']:>16}: {(out[spec['name']].struct.field('class') == out['kind']).mean():.3f} right")
+```
+
+```text
+            full: 0.658 right
+        full_oas: 0.745 right
+full_ledoit_wolf: 0.746 right
+  full_reg_param: 0.715 right
+            tied: 0.736 right
+            diag: 0.741 right
+```
+
+Shrunk, `"full"` classifies as many rows right as the simpler shapes,
+where plain it falls far below them.
+
+## Fix the class priors
+
+**By default a row's class weighs each class by its share of the rows
+so far. Give `priors` to weigh them by fixed shares instead,** as
+scikit-learn's `priors=` does. Equal priors put more rows in a rare
+class: more of its rows are found, at the cost of more rows put in it
+wrongly.
+
+1. **Give `priors` a list aligned with `classes`, or a dict from each
+   class to its share,** summing to 1.
+2. **Score the rare class on its own,** by the share of its rows found
+   and the share of the rows put in it that belong there.
+
+This code makes a class that holds a tenth of the rows:
+
+```python
+# A rare class b, a tenth of the rows, its mean shifted from a's.
+rng = np.random.default_rng(19)
+label = (rng.random(n) < 0.1).astype(int)
+xy = rng.standard_normal((n, 2)) + np.outer(label, [1.5, 1.0])
+pl.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "kind": np.array(["a", "b"])[label]}).write_parquet("rare.parquet")
+
+# 1. The shares the rows show, and equal priors.
+base = dict(features=["x", "y"], label="kind", classes=["a", "b"], precision_prior=0.1, half_life=float("inf"))
+specs = [rp.spec.ew_class("empirical", **base), rp.spec.ew_class("equal", priors=[0.5, 0.5], **base)]
+out = pl.scan_parquet("rare.parquet").rheon.fit_predict(specs).collect().tail(5_000)
+
+# 2. Each spec's share right, and on the rare class the share found and the share right of those it named.
+for spec in specs:
+    named, truth = out[spec["name"]].struct.field("class") == "b", out["kind"] == "b"
+    print(f"{spec['name']:>9}: {(out[spec['name']].struct.field('class') == out['kind']).mean():.3f} right; "
+          f"b found {(named & truth).sum() / truth.sum():.3f}, b named right {(named & truth).sum() / named.sum():.3f}")
+```
+
+```text
+empirical: 0.913 right; b found 0.355, b named right 0.708
+    equal: 0.821 right; b found 0.804, b named right 0.358
+```
+
+Equal priors find more than twice as many of the rare class's rows, and name it
+wrongly more often. Choose by what a missed row costs against a false one.
 
 ## Give `window_size` when the classes move
 
@@ -178,6 +281,7 @@ probability, `p_<class>`.
 | what you see | what it means | what to do |
 |---|---|---|
 | `"tied"` or `"diag"` far below `"full"` | the classes differ in their spread or their correlation, which those shapes do not keep | keep `"full"` |
+| `"full"` far below `"tied"` or `"diag"` | the rows are few for the features, so each class's covariance is noisy | give `shrinkage="oas"` |
 | `class` near a coin's rate on rows long after a change | the class means moved, and the history averages the old places with the new | give `window_size` |
 | `class` and every `p_<class>` null on the first rows | `weight_sum` is below `min_weight`, or no class has been seen | read the rows after the warm-up |
 | `class` null for longer than the warm-up | under an `embargo`, no class is learned until that much clock has passed | read the rows after the embargo and the warm-up |

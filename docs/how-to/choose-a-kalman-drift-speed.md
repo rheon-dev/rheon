@@ -6,7 +6,9 @@ coefficients drift, and needs to set how fast each coefficient may move.
 It chooses `coef_half_life` per coefficient from the stream's own errors,
 makes a coefficient forget between bursts of its feature with
 `revert_half_life`, and sets how far a prediction past the data may move.
-It also sets the process noise outright, with `q=`.
+It also sets the process noise outright, with `q=`, scores the speeds by
+their log-likelihood, and starts the coefficients from a prior with
+`coef_prior`.
 
 ## Prerequisites
 
@@ -111,6 +113,39 @@ error of the spec ranked 1 sits at the noise's variance. A single speed
 for every coefficient can be searched with a builder and `param_grid`
 instead, as [Choose a setting that takes no
 list](../CALIBRATION.md#choose-a-setting-that-takes-no-list) shows.
+
+### Score the speeds by their log-likelihood
+
+**To rank the speeds on the spread of each prediction as well as its
+mean, give `emit_loglik=True` and score with `scoring="loglik"`.** Each
+row's `loglik_<t>` is the log of the normal density the filter gave the
+row's target before it learned the row. A speed that drifts too fast
+widens that density, and one too slow misses its center, so both lose.
+
+1. **Add `emit_loglik=True` to every spec.** It is written for the
+   linear filter under the normal family, the default.
+2. **Pass `scoring="loglik"` to `rp.eval.grid_search`.** The highest
+   `loglik` a row ranks 1.
+
+This code scores four speeds for `x0`'s slope on the first recipe's file:
+
+```python
+# x0's slope alone drifts, at four speeds, each spec writing its log-likelihood.
+scored = dict(common, emit_loglik=True)
+speeds = [rp.spec.kalman(f"x0_only_{h:g}", coef_half_life=[inf, h, inf], **scored) for h in (3.0, 30.0, 300.0, 3_000.0)]
+table = rp.eval.grid_search(pl.scan_parquet("drift.parquet"), speeds, scoring="loglik")
+for spec, loglik, rank in table.filter(kind="candidate").select("spec", "loglik", "rank").iter_rows():
+    print(f"{spec:>12}: loglik {loglik:.4f} a row, rank {rank}")
+```
+
+```text
+   x0_only_3: loglik -1.4632 a row, rank 3
+  x0_only_30: loglik -1.4173 a row, rank 1
+ x0_only_300: loglik -1.4464 a row, rank 2
+x0_only_3000: loglik -1.6585 a row, rank 4
+```
+
+The log-likelihood ranks first the same speed the squared error did, 30.
 
 ## Read the coefficients again with later rows
 
@@ -327,6 +362,57 @@ The planted variance predicts closest. It is close to the process noise
 that `coef_half_life=30` gives, `(ln 2 / 30)²` or about 0.0005 in units of
 the noise's variance, the speed that ranked 1 in the first recipe.
 
+## Start the coefficients from a prior
+
+**To start the filter from coefficients you already know, such as
+yesterday's fit, give `coef_prior` and set how sure you are with `p0`.**
+`coef_prior` takes one list per target, the intercept first, in the
+features' own units. `p0` is each slope's prior variance in units of the
+noise, 1 by default. Without a prior the slopes start at 0.
+
+1. **Give `coef_prior=[[intercept, slope_1, ...]]`,** one list per target.
+2. **Give `p0` below 1 for a prior you trust,** such as 0.01, and above 1
+   for one you trust less.
+3. **For a prior you barely trust, a `p0` of about 1e8 or more, give
+   `covariance_form="square_root"`.** The default form loses half the
+   digits of `P` at such a `p0`, and warns from about 7e7. The square-root
+   form keeps them, at a cost in time on every row.
+
+This code starts a filter on 300 new rows of the first recipe's
+coefficients, with no prior, with a prior it trusts, and with one it
+barely trusts:
+
+```python
+# 300 new rows with the coefficients the first recipe ended near: 2, 1 and 0.5.
+rng = np.random.default_rng(6)
+x0, x1, e = rng.standard_normal((3, 300))
+pl.DataFrame({"t": np.arange(300, dtype=float), "x0": x0, "x1": x1, "y": 2.0 + x0 + 0.5 * x1 + e}).write_parquet("new.parquet")
+
+# 1 to 3. No prior, a prior at p0 = 0.01, and the same prior at p0 = 1e9 in the square-root form.
+start = dict(common, coef_half_life=[inf, 30.0, inf])
+known = [[2.0, 1.0, 0.5]]
+specs = [
+    rp.spec.kalman("no_prior", **start),
+    rp.spec.kalman("trusted", coef_prior=known, p0=0.01, **start),
+    rp.spec.kalman("barely_trusted", coef_prior=known, p0=1e9, covariance_form="square_root", **start),
+]
+out = pl.scan_parquet("new.parquet").rheon.fit_predict(specs).collect()
+
+# Each filter's error on its first 50 predictions and on the rest, beside the noise's variance.
+for spec in specs:
+    resid = out[spec["name"]].struct.field("resid_y").drop_nulls()
+    print(f"{spec['name']:>14}: mse {(resid[:50] ** 2).mean():.3f} on the first 50, {(resid[50:] ** 2).mean():.3f} after (noise 1)")
+```
+
+```text
+      no_prior: mse 0.934 on the first 50, 0.971 after (noise 1)
+       trusted: mse 0.814 on the first 50, 0.971 after (noise 1)
+barely_trusted: mse 0.945 on the first 50, 0.971 after (noise 1)
+```
+
+The trusted prior predicts closest over the first rows. After them the
+three filters agree, since the rows outweigh any prior.
+
 ## Check the result
 
 **Read each coefficient's path against what you know of it.** With
@@ -343,3 +429,11 @@ and the `choice` row says what choosing between them earned. [Why the best
 error over a grid is
 optimistic](../explanation/grids-and-instances.md#why-the-best-error-over-a-grid-is-optimistic)
 explains why to report that row.
+
+**Check that each prediction's spread is right with `emit_mahal=True`.**
+`mahal_<t>` is the row's residual over the standard deviation the filter
+gave it, before the row. Where the drift and the noise are right, about
+10% of rows lie past 1.645, and the mean of `mahal_<t>²` is near 1. A
+share far from 10% says the spread is wrong. A share near it does not
+rank the speeds, since the noise estimate adapts to a wrong speed too:
+rank them by the log-likelihood.

@@ -5,7 +5,9 @@ This how-to is for anyone who wants each row to count in a fit by a weight
 from a scale of its target that a few wild values do not move, such as
 `1 / scale²`.
 It makes the scale with `rp.ops.ewm_quantile` from the targets already known
-on each row, so a row's own target never sets its weight.
+on each row, so a row's own target never sets its weight. It also reads
+`huber`'s own scale of its residuals, and chooses the `norm` by which
+`huber` weighs each row in its fit.
 
 ## Prerequisites
 
@@ -232,6 +234,72 @@ print(f"rows skipped for a null weight: {bank.summary()['rows_skipped'][0]}")
 huber_scale_y on the last row: 0.506; the noise's spread is 0.5
 rows skipped for a null weight: 4
 ```
+
+## Give a wild residual no weight in the model's own fit
+
+**`huber` weighs each row in its fit by a function of `u = |e| / s`, the
+row's residual over the robust scale, and `norm` chooses the function.**
+The default, `"huber"`, never weighs a row 0, so a share of rows that are
+all wild in one direction still pulls the fit. The four redescending
+norms, `"tukey"`, `"andrews"`, `"hampel"` and `"ramsay"`, weigh a row less
+the further it misses, down to 0 past their cut (`"ramsay"` decays toward
+0 and never reaches it). They match `statsmodels.robust.norms`, and the
+[`rheon.spec.huber`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.huber)
+docstring gives each function.
+
+1. **Give `norm` one of the redescending norms** where wild rows can
+   lean one way, such as bad prints above the market. Leave `huber_delta`
+   at the norm's own default, 4.685 for `"tukey"`, unless you want a
+   different cut.
+2. **Give `huber_scale_half_life` where the level can move.** A row past
+   a redescending cut weighs 0 in the fit but still enters the scale, so
+   after a shift larger than the cut the fit follows only once the scale
+   has grown to meet it. A short scale memory makes that wait short.
+3. **Read the fit and `huber_scale_<t>`** as the last section does.
+
+The recipe plants a line `1 + 2·x` with noise of spread 0.5, and a tenth of
+its rows 10 too high. This code builds its own data:
+
+```python
+import numpy as np
+
+# y = 1 + 2·x plus noise of spread 0.5, with a tenth of the rows 10 too high.
+rng = np.random.default_rng(14)
+n = 10_000
+x, e = rng.standard_normal((2, n))
+bad = rng.random(n) < 0.1
+pl.DataFrame({"x": x, "y": 1.0 + 2.0 * x + 0.5 * e + np.where(bad, 10.0, 0.0), "bad": bad}).write_parquet("prints.parquet")
+
+# 1. One huber spec per norm, beside least squares.
+norms = ["huber", "tukey", "andrews", "hampel", "ramsay"]
+common = dict(targets=["y"], features=["x"], half_life=2_000.0)
+bank = rp.ModelBank([rp.spec.ewridge("least_squares", **common)]
+                    + [rp.spec.huber(norm, norm=norm, emit_huber_scale=True, **common) for norm in norms])
+out = pl.concat(bank.fit_predict_batches(pl.scan_parquet("prints.parquet")))
+
+# 3. Each fit's last intercept, its robust scale, and its error on the good rows after the first 2,000.
+intercepts = dict(bank.coef().filter(term="intercept").select("spec", "coef").iter_rows())
+good = out.with_row_index().filter(~pl.col("bad"), pl.col("index") >= 2_000)
+for name in ["least_squares", *norms]:
+    line = f"{name:>13}: intercept {intercepts[name]:.3f} (planted 1)"
+    line += f", mse on the good rows {(good[name].struct.field('resid_y') ** 2).mean():.4f} (noise 0.25)"
+    if name != "least_squares":
+        line += f", scale {out[name].struct.field('huber_scale_y')[-1]:.3f}"
+    print(line)
+```
+
+```text
+least_squares: intercept 2.028 (planted 1), mse on the good rows 1.2502 (noise 0.25)
+        huber: intercept 1.103 (planted 1), mse on the good rows 0.2581 (noise 0.25), scale 0.563
+        tukey: intercept 1.004 (planted 1), mse on the good rows 0.2474 (noise 0.25), scale 0.546
+      andrews: intercept 1.004 (planted 1), mse on the good rows 0.2474 (noise 0.25), scale 0.547
+       hampel: intercept 1.003 (planted 1), mse on the good rows 0.2474 (noise 0.25), scale 0.549
+       ramsay: intercept 1.012 (planted 1), mse on the good rows 0.2475 (noise 0.25), scale 0.547
+```
+
+The bad rows lift least squares' intercept by about 1, a tenth of 10, and
+Huber's norm by 0.1. The redescending norms give them no weight, or
+almost none under `"ramsay"`, and land within 0.012 of the planted 1.
 
 ## Check the result
 

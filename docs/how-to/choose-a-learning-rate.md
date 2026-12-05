@@ -5,7 +5,8 @@ This how-to is for anyone who fits one of the models that take a step on
 every row, `sgd`, `ftrl` or `pa`, and needs to choose how large each step
 is. A larger step follows a change sooner, and a smaller one averages more
 rows. It sets `sgd`'s `learning_rate`, `ftrl`'s `alpha`, and the `mode`
-that caps `pa`'s step.
+that caps `pa`'s step, and shows the settings that make the rate matter
+less: `average`, `schedule="optimal"` and `invariant`.
 
 ## Prerequisites
 
@@ -142,6 +143,148 @@ settings](../CALIBRATION.md#choose-a-half-life-with-rpevalgrid_search)
 chooses on a coefficient wandering at the same speed.
 With a shorter memory each step chases the noise, and with a longer one
 the coefficient has moved on before the fit catches up.
+
+### Average the steps, and let the half-life set the memory
+
+**`average=True` serves the average of the coefficients' recent values in
+place of the latest one, so a large rate's steps are smoothed by the
+half-life.** The average is weighted by the spec's decay, so `half_life`
+sets how many steps it remembers, and the rate matters much less. `sgd`
+and `pa` both take it. Under `half_life=float("inf")` it is
+scikit-learn's `SGDRegressor(average=True)`.
+
+1. **Give `average=True` and the `half_life` you would give a fit of
+   running sums.** A coefficient that wanders needs a half-life short
+   enough to follow it.
+2. **Give a rate at the large end of the useful range, such as 0.1.**
+   The average absorbs the noise of the larger steps.
+3. **Search the half-life, not the rate, if you search at all.**
+
+This code searches the rates of the last recipe again, on the same file,
+with and without the average, at a half-life of 100 rows:
+
+```python
+# The same rates, each with the latest coefficients and with their average over a half-life of 100 rows.
+rates = {"learning_rate": [0.001, 0.003, 0.01, 0.03, 0.1, 0.3]}
+for average in (False, True):
+    sgd = functools.partial(rp.spec.sgd, targets=["y"], features=["x0", "x1"], half_life=100.0, average=average)
+    table = rp.eval.grid_search(pl.scan_parquet("slow.parquet"), sgd, rates)
+    mse = " ".join(f"{m:.4f}" for m in table.filter(kind="candidate")["mse"])
+    print(f"average={average!s:<5}: mse {mse}")
+```
+
+```text
+average=False: mse 1.0762 1.0265 1.0260 1.0578 1.1987 1.6615
+average=True : mse 1.0955 1.0375 1.0241 1.0229 1.0248 1.0281
+```
+
+Without the average, the error at a rate of 0.3 is 60% above the best.
+With it, every rate from 0.01 to 0.3 lands within 1% of the best, and
+the best is lower than without it.
+
+### Let the rate fall on a stream that holds still
+
+**On a stream whose coefficients hold still, `schedule="optimal"` lets
+the rate fall as the rows accumulate, so the fit keeps improving.** It is
+Bottou's schedule, `1 / (α·(t0 + t))`, with `α = l1 + l2`, as in
+scikit-learn's `SGDRegressor(learning_rate="optimal")`. The penalty sets
+the rate, so the spec refuses a `learning_rate` beside it. `l1` zeroes
+the slopes of features that carry nothing, as an elastic net does.
+
+1. **Give `schedule="optimal"` and a penalty, `l1`, `l2` or both, whose
+   sum `α` is above 0.** Leave `learning_rate` out.
+2. **Choose `α` large enough that the rate is stable early.** The rate
+   falls below 0.26, which is stable at five standardized features, only
+   after about `1 / (α · 0.26)` rows: 385 rows at `α = 0.01`, and 38,000
+   at scikit-learn's default of `1e-4`. Until then each step is capped.
+3. **Give `half_life=float("inf")`.** A falling rate stops following a
+   coefficient that moves.
+
+This code fits six features, of which two carry weight, on a stream that
+holds still:
+
+```python
+# y = x0 + 0.5·x1 plus noise of variance 1; x2 to x5 carry nothing.
+rng = np.random.default_rng(11)
+n = 30_000
+X, e = rng.standard_normal((n, 6)), rng.standard_normal(n)
+names = [f"x{j}" for j in range(6)]
+pl.DataFrame({**dict(zip(names, X.T)), "y": X[:, 0] + 0.5 * X[:, 1] + e}).write_parquet("still.parquet")
+
+# The default constant rate, Bottou's schedule at two penalties, and the larger one as an L1.
+common = dict(targets=["y"], features=names, half_life=float("inf"), coef_every=0)
+specs = [
+    rp.spec.sgd("constant", **common),
+    rp.spec.sgd("optimal_l2_1e-4", schedule="optimal", l2=1e-4, **common),
+    rp.spec.sgd("optimal_l1_1e-2", schedule="optimal", l1=1e-2, **common),
+]
+out = pl.scan_parquet("still.parquet").rheon.fit_predict(specs).collect()
+
+# The error over the last 10,000 rows, beside the noise's variance, and the last slopes.
+for spec in specs:
+    fit = out[spec["name"]].struct
+    mse = (fit.field("resid_y")[-10_000:] ** 2).mean()
+    slopes = ", ".join(f"{c:.2f}" for c in fit.field("coef")[-1][1:])
+    print(f"{spec['name']:>15}: mse {mse:.4f} (noise 1); slopes {slopes}")
+```
+
+```text
+       constant: mse 1.0284 (noise 1); slopes 0.99, 0.47, -0.03, 0.02, 0.11, 0.09
+optimal_l2_1e-4: mse 2.2390 (noise 1); slopes 0.83, -0.12, 0.60, 0.09, -0.51, 0.12
+optimal_l1_1e-2: mse 0.9964 (noise 1); slopes 0.96, 0.49, 0.00, 0.00, 0.00, 0.00
+```
+
+At `α = 0.01` the falling rate leaves the error at the noise's variance,
+and `l1` puts the four empty slopes at exactly 0. At `α = 1e-4` the rate
+is still capped after 30,000 rows, and the error is twice the noise's.
+
+### Take a heavy row's step in one piece
+
+**Where rows carry weights, `invariant=True` takes a row of weight `w`
+as the limit of many small steps, so a heavy row never overshoots.** The
+step is Karampatziakis and Langford's,
+`-expm1(-η·w·‖z‖²) / ‖z‖²` along the residual, as in Vowpal Wabbit's
+`--invariant`. It takes the squared loss and any schedule but
+`"adagrad"`.
+
+1. **Give the spec its `weight` column and `invariant=True`.**
+2. **Choose the rate as before.** The invariant step changes how far a
+   heavy row moves the fit, not the memory of a row of weight 1.
+
+This code gives each row a weight drawn from a log-normal, from about
+0.05 to 20 for most rows:
+
+```python
+# y = 1 + 2·x0 − x1 plus noise of variance 0.09, each row with a log-normal weight.
+rng = np.random.default_rng(21)
+n = 20_000
+x0, x1, e = rng.standard_normal((3, n))
+w = rng.lognormal(0.0, 1.5, n)
+pl.DataFrame({"x0": x0, "x1": x1, "w": w, "y": 1 + 2 * x0 - x1 + 0.3 * e}).write_parquet("weighted.parquet")
+
+# The same sgd at three rates, with the plain step and with the invariant one.
+common = dict(targets=["y"], features=["x0", "x1"], half_life=float("inf"), weight="w")
+specs = [rp.spec.sgd(f"lr_{r:g}_{'invariant' if inv else 'plain'}", learning_rate=r, invariant=inv, **common)
+         for r in (0.01, 0.1, 0.5) for inv in (False, True)]
+out = pl.scan_parquet("weighted.parquet").rheon.fit_predict(specs).collect()
+
+# The error after the first 1,000 rows, beside the noise's variance.
+for spec in specs:
+    mse = (out[spec["name"]].struct.field("resid_y")[1_000:] ** 2).mean()
+    print(f"{spec['name']:>17}: mse {mse:.4f} (noise 0.09)")
+```
+
+```text
+    lr_0.01_plain: mse 0.1099 (noise 0.09)
+lr_0.01_invariant: mse 0.1044 (noise 0.09)
+     lr_0.1_plain: mse 0.1504 (noise 0.09)
+ lr_0.1_invariant: mse 0.1348 (noise 0.09)
+     lr_0.5_plain: mse 0.1822 (noise 0.09)
+ lr_0.5_invariant: mse 0.1650 (noise 0.09)
+```
+
+At each rate the invariant step lowers the error, by 5% at a rate of
+0.01 and by about 10% at the larger rates.
 
 ## Choose `ftrl`'s `alpha`
 

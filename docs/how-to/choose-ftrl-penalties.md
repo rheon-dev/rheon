@@ -3,8 +3,10 @@
 
 This how-to is for anyone who fits `ftrl`, the logistic or sparse linear
 regression that takes one gradient step a row, and finds its fit shrunk
-toward zero. It works out how hard the penalties `beta`, `l1` and `l2`
-shrink the fit under a half-life, and how to shrink it less.
+toward zero, or zeroing the wrong features. It works out how hard the
+penalties `beta`, `l1` and `l2` shrink the fit under a half-life, how to
+shrink it less, and how to make `l1` judge every feature in the same
+units with `standardize=True`.
 
 ## Prerequisites
 
@@ -100,6 +102,63 @@ half_life 1000,   light: fitted 4.995, 5 / (1 + 0.0007) = 4.997 (planted 5)
 At the default penalties and a half-life of 100 rows, the fit stands 7%
 below the planted 5. Lighter penalties, or a half-life ten times longer,
 bring it within 1%.
+
+## Put the penalties in each feature's units of spread
+
+**Without `standardize`, `l1` judges each coefficient in its feature's
+own units, so it zeroes a feature measured in thousandths that one
+measured in thousands would clear with noise alone.** `standardize=True`
+runs the update on each feature divided by its running standard
+deviation, so `l1`, `l2`, `alpha` and `beta` act on every feature in units
+of its spread. `coef` is still reported in the features' own units. The
+default is `False`, the update of rheon 2.0.0, so that no earlier output
+moves.
+
+1. **Set `standardize=True` when the features' scales differ,** or when
+   you do not know them in advance.
+2. **Choose `l1` once, for features of spread 1.** It then zeroes a
+   coefficient by its evidence, whatever the feature's units.
+
+The recipe plants a 0/1 target that depends on three features measured in
+thousandths, beside seven of noise measured in thousands. This code
+builds its own data:
+
+```python
+# A 0/1 target moved by x0 to x2, in thousandths, beside x3 to x9, noise in thousands.
+rng = np.random.default_rng(8)
+n, k = 20_000, 10
+z = rng.standard_normal((n, k))
+logit = z[:, :3] @ np.array([1.5, -1.0, 1.0])
+up = (rng.random(n) < 1.0 / (1.0 + np.exp(-logit))).astype(float)
+names = [f"x{i}" for i in range(k)]
+pl.DataFrame(z * np.array([1e-3] * 3 + [1e3] * 7), schema=names).with_columns(up=up).write_parquet("units.parquet")
+
+# The same ftrl and l1, on the features as they stand and standardized.
+specs = [
+    rp.spec.ftrl(name, targets=["up"], features=names, half_life=float("inf"), l1=300.0,
+                 standardize=standardize, strict_binary=True)
+    for name, standardize in (("as_they_stand", False), ("standardized", True))
+]
+bank = rp.ModelBank(specs)
+out = pl.concat(bank.fit_predict_batches(pl.scan_parquet("units.parquet")))
+
+# The features each fit kept, and how often it classed the second half's rows right, out-of-sample.
+for spec in specs:
+    slopes = bank.coef().filter(pl.col("spec") == spec["name"], pl.col("term") != "intercept")
+    kept = slopes.filter(pl.col("coef") != 0.0)["term"].to_list()
+    p_up = out[spec["name"]].struct.field("pred_up")
+    hits = ((p_up > 0.5).cast(pl.Float64) == out["up"])[n // 2:].mean()
+    print(f"{spec['name']:>13}: kept {kept}; classed right {hits:.2f}")
+```
+
+```text
+as_they_stand: kept ['x3', 'x4', 'x5', 'x6', 'x7', 'x8', 'x9']; classed right 0.50
+ standardized: kept ['x0', 'x1', 'x2']; classed right 0.78
+```
+
+On the features as they stand, `l1` zeroed the three that move the
+probability and kept the seven of noise, so the fit classes no better
+than a coin. Standardized, it kept exactly the three.
 
 ## Check the result
 

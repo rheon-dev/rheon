@@ -7,7 +7,8 @@ as the stream runs or afterwards from the Grams one pass leaves. On the
 stream, the `lasso` model picks its penalty as it runs: you set the
 `penalties` to try, how the penalty in force is ranked
 (`select_half_life`), and how many sweeps each descent may take
-(`max_iter`). From a [Gram](../GLOSSARY.md#fitting-a-model), you walk the
+(`max_iter`). You can also hold every slope at or above 0 (`positive`).
+From a [Gram](../GLOSSARY.md#fitting-a-model), you walk the
 path knot by knot with `rheon.gram.lars_path`, and choose a penalty by its
 error on weeks held out with `rheon.gram.lasso_path`. A knot is a penalty at
 which the set of columns with a coefficient other than 0 changes.
@@ -178,6 +179,57 @@ max_iter_10000: 0 descents ran out of sweeps
 
 At the default of 100 sweeps, thousands of descents stop short. At
 1,000 and at 10,000, every descent reaches its tolerance.
+
+## Keep every slope at or above 0
+
+**Where a negative coefficient has no meaning, as a fund's weight in an
+index has none, give `positive=True`.** Each step of the descent then
+holds every slope at or above 0, and the intercept stays free. It
+matches scikit-learn's `Lasso(positive=True)`. At a small penalty an
+unconstrained lasso can give a noise feature a small negative weight,
+which the constraint keeps at 0.
+
+1. **Give `positive=True` beside the `penalties`.** Nothing else
+   changes: the penalty in force is still ranked as before.
+2. **Read `bank.coef()`** for the slopes at each penalty, each at least 0.
+
+The recipe tracks an index that holds 0.6 of one fund and 0.4 of another,
+from five funds, one nearly a copy of the first. This code builds its own
+data:
+
+```python
+# Five funds' returns; the index holds 0.6 of f0 and 0.4 of f1, and f2 is nearly f0.
+rng = np.random.default_rng(13)
+n = 2_000
+f = rng.standard_normal((n, 5))
+f[:, 2] = f[:, 0] + 0.3 * rng.standard_normal(n)
+index = 0.6 * f[:, 0] + 0.4 * f[:, 1] + 0.5 * rng.standard_normal(n)
+funds = [f"f{i}" for i in range(5)]
+pl.DataFrame(f, schema=funds).with_columns(index=index).write_parquet("funds.parquet")
+
+# 1. The same lasso, with signed slopes and with every slope at least 0.
+common = dict(targets=["index"], features=funds, half_life=500.0, penalties=[0.03, 0.01, 0.003])
+bank = rp.ModelBank([rp.spec.lasso("signed", **common), rp.spec.lasso("positive", positive=True, **common)])
+bank.fit(pl.scan_parquet("funds.parquet"))
+
+# 2. Each fit's weights at each penalty, and the funds it holds short.
+weights = bank.coef().filter(pl.col("term") != "intercept")
+for (spec, penalty), rows in weights.group_by("spec", "penalty", maintain_order=True):
+    held = ", ".join(f"{t} {c:.3f}" for t, c in rows.select("term", "coef").iter_rows() if c != 0.0)
+    print(f"{spec:>8} at {penalty:<5g}: {held}")
+```
+
+```text
+  signed at 0.03 : f0 0.581, f1 0.350
+  signed at 0.01 : f0 0.601, f1 0.370
+  signed at 0.003: f0 0.608, f1 0.377, f3 -0.005, f4 -0.003
+positive at 0.03 : f0 0.581, f1 0.350
+positive at 0.01 : f0 0.601, f1 0.370
+positive at 0.003: f0 0.608, f1 0.377
+```
+
+At the smallest penalty, the signed fit holds the two noise funds short.
+Under `positive=True` it keeps the planted pair alone.
 
 ## Choose columns on a Gram's lasso path
 
