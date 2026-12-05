@@ -86,13 +86,13 @@ for r in out.filter(pl.col("row").is_in(planted)).iter_rows(named=True):
 
 ```text
 flagged 53 of 5000 rows
-row 1500: x0 +1.5 sd, x1 -1.5 sd; mahal 6.8 > 3.4: True
+row 1500: x0 +1.5 sd, x1 -1.4 sd; mahal 6.8 > 3.4: True
 row 2500: x0 +1.5 sd, x1 -1.5 sd; mahal 7.1 > 3.3: True
 row 3500: x0 +1.5 sd, x1 -1.5 sd; mahal 7.0 > 3.4: True
 row 4500: x0 +1.5 sd, x1 -1.5 sd; mahal 6.7 > 3.4: True
 ```
 
-Each planted column sits 1.5 of its standard deviations from its mean,
+Each planted column sits about 1.5 of its standard deviations from its mean,
 which a check of one column at a time passes. Its distance is about twice
 the threshold, because `x0` and `x1` moved apart where they almost always
 move together.
