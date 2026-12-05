@@ -134,6 +134,81 @@ which reads the target and the features alone, finds them beside every
 model with features alike. Beside `holt`, which has only a level to
 compare, it found 20% of them at a memory of 50.
 
+## Choose a drift detector
+
+`drift` is one flag a target, from a detector on the residuals. The
+default, Page and Hinkley's, sums how far `|resid| / sigma` rises above
+its mean, and found none of the three breaks above. `drift_kind` keeps
+another detector in its place, each set by `drift_options` under river's
+names:
+
+| `drift_kind` | what it reads | what it finds |
+|---|---|---|
+| `"page_hinkley"`, the default | `\|resid\| / sigma` | a rise in the residuals' level |
+| `"cusum"` | `resid / sigma`, Page's two-sided CUSUM | a shift either way |
+| `"adwin"` | `\|resid\|`, Bifet and Gavaldà's adaptive window | a change in the errors' mean |
+| `"kswin"` | `\|resid\|`, a Kolmogorov-Smirnov test of the newest rows against older ones | a change in the errors' distribution |
+| `"ddm"`, `"eddm"` | the rate of rows whose error passes `error_above` or `error_above_sigma` | a rise in the error rate, as of a classifier |
+
+1. **Set `drift_kind`** beside `emit_drift=True`.
+2. **Give `drift_options` the detector's settings,** such as
+   `{"delta": 0.002}` for ADWIN or `{"alpha": 0.005}` for KSWIN. A key the
+   detector does not read is refused. `"cusum"` reads `drift_delta` and
+   `drift_threshold`, as Page and Hinkley's does. `"ddm"` and `"eddm"`
+   need `error_above` or `error_above_sigma` in `drift_options`.
+3. **Count each detector's flags before a break you know of,** as the
+   code below does, since each false-alarms at a rate of its own.
+
+This code runs four detectors on the three streams above, and counts each
+one's flags on the 2,000 rows before the break and on the 1,000 rows after
+it:
+
+```python
+# 1 and 2. One ridge per stream and detector, at each detector's defaults.
+detectors = ["page_hinkley", "cusum", "adwin", "kswin"]
+drift_specs = [
+    rp.spec.ewridge(
+        f"{kind}_{detector}", targets=[f"y_{kind}"], features=["x0", "x1"], half_life=200.0,
+        emit_drift=True, drift_kind=detector,
+    )
+    for kind in streams
+    for detector in detectors
+]
+out = broken.rheon.fit_predict(drift_specs).collect()
+
+# 3. Each detector's flags on rows 1,000-2,999, before the break, and on rows 3,000-3,999, after it.
+print(f"{'break':9}" + "".join(f"{d:>16}" for d in detectors))
+for kind in streams:
+    cells = []
+    for detector in detectors:
+        drift = out.select("row", flag=pl.col(f"{kind}_{detector}").struct.field(f"drift_y_{kind}"))
+        before = drift.filter(pl.col("row").is_between(1_000, at - 1) & pl.col("flag")).height
+        after_break = drift.filter(pl.col("row").is_between(at, at + 999) & pl.col("flag"))
+        first = after_break["row"].min()
+        cells.append(f"{before} | {after_break.height}" + ("" if first is None else f" @{first}"))
+    print(f"{kind:9}" + "".join(f"{c:>16}" for c in cells))
+```
+
+```text
+break        page_hinkley           cusum           adwin           kswin
+mean                0 | 0     5 | 5 @3024           0 | 0           3 | 0
+variance            0 | 0     5 | 6 @3023     0 | 1 @3107     3 | 1 @3027
+slope               0 | 0     5 | 3 @3024           0 | 0           3 | 0
+```
+
+Each cell is the flags before the break, then after it, and the first
+row after it that flagged. The shifted intercept and the moved slope
+enlarge the residuals only while the ridge, at a half-life of 200 rows,
+relearns them, and no detector here told those rows from its false
+alarms. The doubled noise is a change in the residuals
+that no fit absorbs. ADWIN found it 107 rows in, with no flag before it.
+KSWIN found it 27 rows in, but flagged 9 of the 6,000 rows before the
+breaks, since its `alpha` is one row's test and it tests every row. The
+CUSUM, at its default threshold of 5, flagged as often before the
+breaks as after them, so its first flag after says nothing. Increase
+`drift_threshold` for fewer false alarms, or lower KSWIN's `alpha` in
+`drift_options`, and count them again.
+
 ## Date a break with a test run once
 
 A fit that does not forget (`half_life=float("inf")`) runs each break test
@@ -276,6 +351,17 @@ defines its three kinds and its statistic.
 
 3. **Run the query, and read the rows where `flag` is true.** Each reports
    `stat` and the `crit` it passed.
+4. **On a clock, give `window_size=` and `monitor_span=` in clock units,**
+   in place of `window_rows` and `monitor_rows`, such as `"5m"` on a
+   temporal clock. The history then ends at its first row at least
+   `window_size` after its start, however many rows that is, and
+   `max_state_bytes` bounds the rows it may hold.
+5. **With many columns, set `alpha_adjust="holm"`.** `alpha` is spread
+   over the pairs of columns: by default each pair is tested at `alpha`
+   over the number of pairs, Bonferroni's adjustment. Holm's step-down
+   tests the pairs in order of their evidence at a level that rises as
+   each is passed, so it flags at least the pairs Bonferroni's does, at
+   the same chance of any false flag.
 
 This code makes two columns that start to correlate at 0.7 at row 560, 60
 rows into the first cycle's monitored rows, and prints the rows each
