@@ -110,9 +110,8 @@ of each chunk.
 **A Rust program reads the same checkpoint.** The `rheon-bank` crate's
 `checkpoint::load` returns each stage's name and bytes, and a bank's stage
 loads with `Bank::load_bytes`, so a job can move between Python and Rust
-at any checkpoint. [Run the same loop from a Rust
-program](run-a-bank-in-a-python-loop.md#run-the-same-loop-from-a-rust-program)
-shows the crate.
+at any checkpoint. [Run a bank from Rust](run-a-bank-from-rust.md) shows
+the crate.
 
 ## Check the result
 

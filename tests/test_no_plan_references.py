@@ -158,6 +158,7 @@ FILES: list[str] = [
     "docs/how-to/aggregate-ticks-into-bars.md",
     "docs/how-to/watch-a-feeds-timing.md",
     "docs/how-to/checkpoint-a-pipeline-of-stages.md",
+    "docs/how-to/run-a-bank-from-rust.md",
     "docs/how-to/keep-kmeans-centers-on-the-data.md",
     "docs/how-to/choose-micro-eps.md",
     "docs/how-to/choose-a-covariance-type.md",
