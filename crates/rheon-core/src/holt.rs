@@ -401,7 +401,7 @@ pub struct Holt {
     /// weight, which is phase 0. `None` before it.
     #[serde(default)]
     origin: Option<crate::ClockValue>,
-    /// Per target, the rows the heuristic start holds until it has the
+    /// Per target, the buckets the heuristic start holds until it has the
     /// seasons its definition reads; empty once the start is fitted.
     #[serde(default)]
     held: Vec<ets::Held>,

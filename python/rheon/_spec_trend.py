@@ -128,18 +128,25 @@ def holt(
         row. ``"heuristic"`` holds a target's first rows (10 without a
         season, else 5 seasons, or more where ``m`` is small), fits the
         initial states to them as statsmodels' ``initialization_method=
-        "heuristic"`` does, then learns those rows from those states; they
-        are withheld as ``below_warm_rows``. Its line is fitted against the
-        rows' clocks, so its trend is per unit of the clock as everywhere else;
-        statsmodels fits it against the row index, a trend per row. Its
-        moving average and phase means are over a season of rows, which is
-        a season of the clock only at one row a bucket: with a season the
-        start holds on, its oldest row going, while two held rows share a
-        bucket (a bucket with no row, a null target, is passed over). As
-        statsmodels', the line is fitted to the moving average, whose first
-        value sits ``⌊m/2⌋`` rows in, so its level reads ``⌊m/2⌋`` buckets
-        of trend high. With several targets the reason can stand beside a
-        fitted target's prediction while another still holds.
+        "heuristic"`` does, then learns those rows from those states. The
+        definition reads one value a bucket, ``P / m`` of the clock: rows
+        sharing a bucket are held as one value, their weighted mean, at
+        their summed weight and the clock of the last of them, so several
+        rows a bucket start as statsmodels does on the buckets' means. On a
+        clock that leaves phases empty, 7 values a week on rows from Monday
+        to Friday, the start reads the series with those phases taken out,
+        a season of the 5 phases it visits (so 25 values, 5 seasons of
+        them), and an empty phase starts at 0 under ``"add"`` or 1 under
+        ``"mul"`` until a row reaches it. Its line is fitted against the
+        values' clocks, so its trend is per unit of the clock as everywhere
+        else; statsmodels fits it against the row index, a trend per row.
+        As statsmodels', the line is fitted to the moving average, whose
+        first value sits half a season in, so its level reads that many
+        buckets of trend high. The held rows are withheld as
+        ``below_min_weight`` where ``min_weight`` is above 0, since the
+        target has learned no weight yet, else as ``below_warm_rows``. With
+        several targets the reason can stand beside a fitted target's
+        prediction while another still holds.
     ``initial_level``, ``initial_trend``, ``initial_seasonal``
         The known start's states, the state one step before the first row (a
         season's bucket, or without a season one unit of the clock, a second
@@ -155,8 +162,8 @@ def holt(
         The bytes the model's state may hold, the heuristic start's held
         rows included: 256 KB by default, at most 64 MiB. As written, a
         season takes 27 bytes a value a target, the heuristic start 41
-        bytes a held row a target until it is fitted, and the field names
-        2 KiB.
+        bytes a held bucket a target until it is fitted, and the field
+        names 2 KiB.
 
     .. rubric:: Output
 

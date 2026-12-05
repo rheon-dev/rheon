@@ -32,6 +32,32 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A seasonal `holt` with `start="heuristic"` starts on a clock that is not
+  one row a bucket** (PLAN 613, review 2026-12-05 THY-18). With several rows
+  in a bucket (`P / m` of the clock) the start held on for good, its oldest
+  row going, every row withheld; the held rows sharing a bucket are now one
+  value, their weighted mean at their summed weight and the clock of the
+  last of them, so the start reads one value a bucket as statsmodels'
+  heuristic does, and is statsmodels' on the buckets' means (within the 16
+  ulps it is held to at one row a bucket). On a clock that leaves phases
+  empty (rows Monday to Friday under 7 values a week) the mean of a phase
+  with no value was `0/0` and the start never came either; it now reads the
+  series with those phases taken out, a season of the phases the rows visit
+  (5 seasons of them: 25 rows from Monday to Friday), as statsmodels does on
+  that series, and an empty phase starts at 0 (`"add"`) or 1 (`"mul"`). And
+  the fitted states stand one step before the first held row, as the
+  definition reads them: a target's rows before it without a value (a null
+  target, a weight of 0, a later target of several) no longer carry the
+  level that many steps of trend away from the line the start fitted (8
+  null rows moved the 11th row's prediction by 0.99 on a series rising 0.5 a
+  row). A stream at one row a bucket from its first row, every phase
+  visited, moves by no bit; the release comparison's workload has none of
+  these streams. States saved by 2.1.0 load, and a hold saved with several
+  rows of a bucket apart is joined when the start next fits. Moves:
+  `holt.*`.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

@@ -13,10 +13,11 @@ use serde::{Deserialize, Serialize};
 use super::{HOLT_MAX_STATE_BYTES, HOLT_STATE_BYTES_CEILING, Holt, HoltCfg, HoltSeason, HoltStart};
 use crate::ClockValue;
 
-/// The rows the heuristic start holds for a target, until it has the
-/// seasons its definition reads: each row's value, weight, step since the
-/// row before (the start's first step for the first), decayed clock and
-/// phase.
+/// The buckets the heuristic start holds for a target, until it has the
+/// seasons its definition reads: each bucket's value (the weighted mean of
+/// its rows), weight (theirs summed), step (the clock from the last row of
+/// the bucket before to its own last row), decayed clock (its last row's)
+/// and phase. Without a season each row is its own.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Held {
     pub(crate) y: Vec<f64>,
@@ -45,6 +46,66 @@ impl Held {
             at: Vec::with_capacity(rows),
             phase: Vec::with_capacity(rows),
         }
+    }
+
+    /// Hold a row: `y` at weight `w`, `s` clock units after the last held
+    /// row, at decayed clock `at` and phase `p`. With a season, `half` is
+    /// half its span, and a row of the last held row's phase less than
+    /// `half` after it is in its bucket and joins it: two rows of one phase
+    /// in different buckets are at least `(m − 1)·P/m ≥ P/2` apart, and
+    /// two in one bucket less than `P/m ≤ P/2`, at every `m ≥ 2`. The clock
+    /// is the one the model is stepped on, so a gap past `gap_cap` reads
+    /// as the cap here too. The bucket's value moves to the weighted mean
+    /// of its rows, its weight is theirs summed, and its step and clock run
+    /// to the row's; a row in a new bucket is held as it comes, so at one
+    /// row a bucket every bucket is its row to the bit.
+    fn join(&mut self, y: f64, w: f64, s: f64, at: f64, p: u32, half: Option<f64>) {
+        let last = self.phase.len().checked_sub(1);
+        if let (Some(half), Some(k)) = (half, last)
+            && self.phase[k] == p
+            && s < half
+        {
+            // Every held row has a weight above 0 (one of 0 is not held),
+            // so the sum is above 0 and the share at most 1.
+            let total = self.w[k] + w;
+            self.y[k] += (y - self.y[k]) * (w / total);
+            self.w[k] = total;
+            self.step[k] += s;
+            self.at[k] = at;
+            return;
+        }
+        self.y.push(y);
+        self.w.push(w);
+        self.step.push(s);
+        self.at.push(at);
+        self.phase.push(p);
+    }
+
+    /// The hold with any rows of one bucket joined ([`Self::join`]), sized
+    /// at `rows`: itself where none are, as in every hold this model has
+    /// joined as it went, so only a state saved before the rows were joined
+    /// by bucket is rebuilt.
+    fn joined(self, half: Option<f64>, rows: usize) -> Self {
+        let Some(h) = half else {
+            return self;
+        };
+        let joins =
+            (1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self.step[i] < h);
+        if !joins {
+            return self;
+        }
+        let mut out = Self::with_capacity(rows);
+        for i in 0..self.y.len() {
+            out.join(
+                self.y[i],
+                self.w[i],
+                self.step[i],
+                self.at[i],
+                self.phase[i],
+                half,
+            );
+        }
+        out
     }
 }
 
@@ -112,6 +173,18 @@ fn cadence_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
     mean_gain(lam, w, held)
 }
 
+/// The values the heuristic start reads for a season of `m`: statsmodels'
+/// `k` seasons, the fewer of 5 and the values', raised to leave 10
+/// seasonally adjusted values (`10 + 2⌊m/2⌋`). Increasing in `m`: 10, 12,
+/// 15, then `5m`.
+fn start_rows_of(m: usize) -> usize {
+    let m = m.max(1);
+    // Saturating (review 584, X3-4): a season of 2^62 wrapped `5 m` and
+    // the bytes to a few, and the build then asked for 2^62 values.
+    let min_obs = (m / 2).saturating_mul(2).saturating_add(10);
+    5.max(min_obs.div_ceil(m)).saturating_mul(m)
+}
+
 impl HoltCfg {
     /// Whether this config is one of the fixed forms: a start other than
     /// the warm one.
@@ -146,11 +219,7 @@ impl HoltCfg {
         if self.season == HoltSeason::None {
             return 10;
         }
-        let m = self.season_periods.max(1);
-        // Saturating (review 584, X3-4): a season of 2^62 wrapped `5 m` and
-        // the bytes to a few, and the build then asked for 2^62 values.
-        let min_obs = (m / 2).saturating_mul(2).saturating_add(10);
-        5.max(min_obs.div_ceil(m)).saturating_mul(m)
+        start_rows_of(self.season_periods)
     }
 
     /// The bytes the state holds at most as msgpack writes it, the
@@ -780,39 +849,83 @@ impl Holt {
     }
 
     /// Hold target `j`'s row for the heuristic start, and fit the start
-    /// once it holds the rows the definition reads.
+    /// once it holds the buckets the definition reads. A row in the bucket
+    /// of the last held one joins it ([`Held::join`]).
     fn hold(&mut self, j: usize, y: f64, w: f64, s: f64, at: f64, p: usize) {
-        let held = &mut self.held[j];
-        held.y.push(y);
-        held.w.push(w);
-        held.step.push(s);
-        held.at.push(at);
-        held.phase.push(p as u32);
+        let half = self.season_half();
+        self.held[j].join(y, w, s, at, p as u32, half);
         self.since[j] = 0.0;
-        if held.y.len() >= self.cfg.start_rows() {
+        if self.holds_enough(&self.held[j]) {
             self.fit_start(j);
         }
     }
 
-    /// statsmodels' `_initialization_heuristic` on target `j`'s held rows,
-    /// then those rows replayed through the recursion from the states it
-    /// gives. A held row's seasonal mean is its phase's.
+    /// Whether a hold has the buckets the start reads: the start's values
+    /// for a season of the `m'` phases its buckets visit
+    /// ([`heuristic`]), which is the config's `start_rows` where they visit
+    /// every phase, and fewer where some are never visited (25 on rows from
+    /// Monday to Friday under 7 values a week, 5 seasons of the 5 visited
+    /// days, as the definition reads the series with the empty days taken
+    /// out). A season of `v` phases is read at `start_rows_of(v)` buckets,
+    /// so a hold of `n` reads at most `v` phases where that is `n`; the
+    /// phases are counted only there, the visited ones only growing as
+    /// buckets are added, and the count stops past `v`.
+    fn holds_enough(&self, held: &Held) -> bool {
+        let n = held.y.len();
+        let full = self.cfg.start_rows();
+        if n >= full {
+            return true;
+        }
+        let m = self.cfg.season_periods;
+        if self.cfg.season == HoltSeason::None || m < 2 {
+            return false;
+        }
+        // The most phases a start on `n` values reads: `start_rows_of` is
+        // at least `5v` and increasing, so it is at most `n/5`.
+        let mut v = (n / 5).min(m - 1);
+        while v > 0 && start_rows_of(v) > n {
+            v -= 1;
+        }
+        if v == 0 || start_rows_of(v) != n {
+            return false;
+        }
+        let mut seen = vec![false; m];
+        let mut visited = 0;
+        for &p in held.phase.iter().rev() {
+            let p = p as usize;
+            if !seen[p] {
+                seen[p] = true;
+                visited += 1;
+                if visited > v {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Half a season's span, the clock within which two rows of one phase
+    /// are in one bucket ([`Held::join`]); `None` without a season, which
+    /// has no buckets.
+    fn season_half(&self) -> Option<f64> {
+        (self.cfg.season != HoltSeason::None).then(|| self.cfg.span() / 2.0)
+    }
+
+    /// statsmodels' `_initialization_heuristic` on target `j`'s held
+    /// buckets, then those buckets replayed through the recursion from the
+    /// states it gives.
     fn fit_start(&mut self, j: usize) {
         let held = std::mem::take(&mut self.held[j]);
+        // The definition reads one value a bucket. A state saved before the
+        // held rows were joined by bucket may hold several rows of one
+        // bucket: they are joined first, and the start holds on while
+        // fewer buckets than the definition reads remain.
+        let held = held.joined(self.season_half(), self.cfg.start_rows());
+        if !self.holds_enough(&held) {
+            self.held[j] = held;
+            return;
+        }
         let m = self.cfg.season_periods;
-        // The definition's moving average and phase means are over a
-        // season of rows, which is a season of the clock only where the
-        // held rows are one a bucket. Where two held rows share a bucket
-        // (several rows a bucket), the start holds on, the oldest row
-        // going, until they do not. A bucket with no row (a null target)
-        // is passed over, as the definition, which has no missing values,
-        // would read the rows given it.
-        let one_a_bucket = self.cfg.season == HoltSeason::None
-            || held
-                .at
-                .windows(2)
-                .zip(held.phase.windows(2))
-                .all(|(c, p)| p[0] != p[1] || c[1] - c[0] >= self.cfg.span());
         let (level, trend, season) = heuristic(
             &held.y,
             &held.phase,
@@ -823,16 +936,16 @@ impl Holt {
         );
         // A multiplicative start the rows could not size (a moving average
         // of 0 or below cannot be, since every held value is above 0, but
-        // a factor's mean of 0 can only come of an overflow) holds on.
-        if !one_a_bucket
-            || !level.is_finite()
+        // a factor's mean of 0 can only come of an overflow), or a start
+        // whose arithmetic overflowed, holds on.
+        if !level.is_finite()
             || !trend.is_finite()
             || season.iter().any(|v| !v.is_finite())
             || (self.cfg.season == HoltSeason::Mul
                 && (level <= 0.0 || season.iter().any(|&v| v <= 0.0)))
         {
-            // Bounded: the oldest row goes, and the next row held fits
-            // again on the rows after it.
+            // Bounded: the oldest bucket goes, and the next bucket held fits
+            // again on the buckets after it.
             let mut held = held;
             held.y.remove(0);
             held.w.remove(0);
@@ -851,40 +964,65 @@ impl Holt {
         }
         self.seen[j] = true;
         for i in 0..held.y.len() {
-            // A replayed row the guard refuses is not learned, as it would
+            // The fitted states stand one step before the first held bucket,
+            // as the definition reads them (`heuristic`): the first is
+            // learned over that step, not over the clock since the stream
+            // began, which leading rows without a value of this target (a
+            // later target, a null, a weight of 0) had lengthened, carrying
+            // the level that many steps of trend away from the line the
+            // definition fitted. Each later bucket is learned over the clock
+            // since the one before.
+            let step = if i == 0 {
+                self.cfg.first_step()
+            } else {
+                held.step[i]
+            };
+            // A replayed bucket the guard refuses is not learned, as it would
             // not have been had the start been known.
             if self.learn(
                 j,
                 held.y[i],
                 held.w[i],
-                held.step[i] + self.since[j],
+                step + self.since[j],
                 held.at[i],
                 held.phase[i] as usize,
             ) {
                 self.since[j] = 0.0;
             } else {
-                self.since[j] += held.step[i];
+                self.since[j] += step;
             }
         }
     }
 }
 
 /// statsmodels' heuristic start (Hyndman and Athanasopoulos, *Forecasting:
-/// principles and practice*, §2.6) on `y`: with a season, the centred
-/// moving average over a season (`2×m` when `m` is even), the rows
-/// detrended by it, their mean per phase normalized to a mean of 0 (add)
-/// or 1 (mul), and the average's values in place of the rows; then the
-/// least-squares line through the first 10 against their clocks `at`, in
-/// steps of `step` (`first_step`) from one step before the first of them,
-/// `x = (at − at₀)/step + 1`: its intercept the level and its slope over
-/// `step` the trend, a trend per clock unit as the model's is everywhere
-/// else. On rows one step apart `x` is statsmodels' `1..10` and the start
-/// its own; regressed on the row index, as statsmodels does, the slope was
-/// a change a row, stored as a change a clock unit, 34 off on the first
-/// prediction of an hourly series on a clock in seconds. As statsmodels',
-/// the line is fitted to the moving average, whose first value sits at row
-/// `⌊m/2⌋`, so the level reads `⌊m/2⌋` steps of trend high: the
-/// definition's own bias, kept for parity. `(level, trend, seasonal)`.
+/// principles and practice*, §2.6) on `y`, one value a bucket: with a
+/// season, the centred moving average over a season (`2×m` when `m` is
+/// even), the values detrended by it, their mean per phase normalized to a
+/// mean of 0 (add) or 1 (mul), and the average's values in place of the
+/// values; then the least-squares line through the first 10 against their
+/// clocks `at`, in steps of `step` (`first_step`) from one step before the
+/// first of them, `x = (at − at₀)/step + 1`: its intercept the level and its
+/// slope over `step` the trend, a trend per clock unit as the model's is
+/// everywhere else. On rows one step apart `x` is statsmodels' `1..10` and
+/// the start its own; regressed on the row index, as statsmodels does, the
+/// slope was a change a row, stored as a change a clock unit, 34 off on the
+/// first prediction of an hourly series on a clock in seconds. As
+/// statsmodels', the line is fitted to the moving average, whose first
+/// value sits at row `⌊m/2⌋`, so the level reads `⌊m/2⌋` steps of trend
+/// high: the definition's own bias, kept for parity.
+///
+/// A season whose buckets are not all visited -- 7 values a week on rows
+/// from Monday to Friday -- is read as the definition reads the series
+/// with the empty phases taken out: its season is the `m'` phases the
+/// values visit, so the moving average runs over `m'` values, one of each
+/// visited phase, and removes the season as the definition's does
+/// (averaged over `m`, it would hold two Mondays and no Saturday). A phase
+/// with no detrended value starts at the season's neutral value, 0 (add)
+/// or 1 (mul), and the others are normalized among themselves, so the
+/// season's mean is still 0 or 1; the mean of no values, `0/0`, held the
+/// start off for good. With every phase visited, `m' = m` and the
+/// arithmetic is as it was. `(level, trend, seasonal)`.
 pub(crate) fn heuristic(
     y: &[f64],
     phase: &[u32],
@@ -898,20 +1036,27 @@ pub(crate) fn heuristic(
     let mut base: Vec<f64> = y.to_vec();
     if season != HoltSeason::None {
         let n = y.len();
-        // `rolling(m, center=True).mean()`: the window at `i` reaches
-        // `⌊m/2⌋` rows back; for an even `m`, `shift(-1).rolling(2)`
+        // `m'`, the phases the values visit: the season the moving average
+        // runs over.
+        let mut visited = vec![false; m];
+        for &p in phase {
+            visited[p as usize] = true;
+        }
+        let mv = visited.iter().filter(|v| **v).count().max(1);
+        // `rolling(m', center=True).mean()`: the window at `i` reaches
+        // `⌊m'/2⌋` values back; for an even `m'`, `shift(-1).rolling(2)`
         // averages it with the next.
-        let back = m / 2;
+        let back = mv / 2;
         let ma = |i: usize| -> f64 {
-            if i < back || i + (m - 1 - back) >= n {
+            if i < back || i + (mv - 1 - back) >= n {
                 return f64::NAN;
             }
             let lo = i - back;
-            y[lo..lo + m].iter().sum::<f64>() / m as f64
+            y[lo..lo + mv].iter().sum::<f64>() / mv as f64
         };
         let trend: Vec<f64> = (0..n)
             .map(|i| {
-                if m.is_multiple_of(2) {
+                if mv.is_multiple_of(2) {
                     if i == 0 {
                         f64::NAN
                     } else {
@@ -937,13 +1082,26 @@ pub(crate) fn heuristic(
             sums[p] += v;
             counts[p] += 1;
         }
+        let neutral = if season == HoltSeason::Add { 0.0 } else { 1.0 };
         seasonal = sums
             .iter()
             .zip(&counts)
-            .map(|(s, &c)| s / c as f64)
+            .map(|(s, &c)| if c == 0 { neutral } else { s / c as f64 })
             .collect();
-        let mean = seasonal.iter().sum::<f64>() / m as f64;
-        for v in &mut seasonal {
+        // The mean over the phases with a value, in phase order: over all
+        // `m` where each has one.
+        let with = counts.iter().filter(|c| **c > 0).count();
+        let mean = seasonal
+            .iter()
+            .zip(&counts)
+            .filter(|(_, c)| **c > 0)
+            .map(|(v, _)| v)
+            .sum::<f64>()
+            / with as f64;
+        for (v, &c) in seasonal.iter_mut().zip(&counts) {
+            if c == 0 {
+                continue;
+            }
             if season == HoltSeason::Add {
                 *v -= mean;
             } else {

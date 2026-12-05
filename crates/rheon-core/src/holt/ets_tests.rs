@@ -893,28 +893,243 @@ fn rows_sharing_a_bucket_each_count() {
     assert!(four < 0.7 * one, "one a bucket {one}, four {four}");
 }
 
-/// PLAN 584 M13-1. The heuristic start's moving average and phase means
-/// are over a season of rows, a season of the clock only where the held
-/// rows are one a bucket: with two rows a bucket, the start holds on.
-#[test]
-fn the_heuristic_start_waits_for_one_row_a_bucket() {
-    let cfg = HoltCfg {
+/// A heuristic start, the trend on, a season of `m` over `period` clock
+/// units, every half-life finite.
+fn heuristic_cfg(season: HoltSeason, m: usize, period: f64) -> HoltCfg {
+    HoltCfg {
         n_targets: 1,
         trend: true,
         start: HoltStart::Heuristic,
-        season: HoltSeason::Add,
-        season_periods: 4,
-        period: 4.0,
-        seasonal_half_life: 20.0,
+        season,
+        season_periods: m,
+        period,
+        level_half_life: 5.0,
+        trend_half_life: 20.0,
+        seasonal_half_life: 4.0 * period,
         ..HoltCfg::default()
-    };
-    let need = cfg.start_rows();
-    let mut m = Holt::new(cfg).unwrap();
-    for i in 0..3 * need {
-        let d = if i == 0 { 0.0 } else { 0.5 };
-        m.step(&[], &[Some(20.0 + i as f64)], d, 1.0);
     }
-    assert!(m.starting(), "two rows a bucket never start");
+}
+
+/// Task 613. Rows sharing a bucket are held as one value a bucket, the
+/// weighted mean of its rows, at their summed weight and the clock of its
+/// last row, so the start reads one value a bucket as its definition does,
+/// and starts at the first row of the bucket that completes its buckets;
+/// at two rows a bucket and more it held on for good, the oldest row going.
+#[test]
+fn rows_sharing_a_bucket_are_held_as_one_value_a_bucket() {
+    for season in [HoltSeason::Add, HoltSeason::Mul] {
+        let cfg = heuristic_cfg(season, 4, 4.0);
+        let need = cfg.start_rows();
+        let mut model = Holt::new(cfg).unwrap();
+        let mut s = 21u64;
+        let mut last = 0.0;
+        let mut clock = 0.0;
+        let mut want: Vec<(f64, f64, f64, f64)> = Vec::new();
+        let mut started_at = None;
+        for k in 0..need + 3 {
+            // One to three rows a bucket, a quarter of a unit apart.
+            let rows = 1 + k % 3;
+            let (mut swy, mut sw) = (0.0, 0.0);
+            for r in 0..rows {
+                let c = k as f64 + 0.25 * r as f64;
+                let d = if k == 0 && r == 0 { 0.0 } else { c - clock };
+                clock = c;
+                let y = 20.0 + 0.3 * k as f64 + [1.0, -2.0, 0.5, 0.5][k % 4] + 0.4 * lcg(&mut s);
+                let w = [1.0, 0.5, 2.0][(k + r) % 3];
+                let pred = model.step(&[], &[Some(y)], d, w).pred[0];
+                if started_at.is_none() {
+                    assert!(pred.is_nan(), "{season:?} bucket {k} row {r}: held");
+                    if !model.starting() {
+                        started_at = Some((k, r));
+                    }
+                } else {
+                    assert!(pred.is_finite(), "{season:?} bucket {k} row {r}");
+                }
+                swy += w * y;
+                sw += w;
+            }
+            if k + 1 < need {
+                let step = if k == 0 { f64::NAN } else { clock - last };
+                want.push((swy / sw, sw, step, clock));
+                let h = &model.held[0];
+                assert_eq!(h.y.len(), k + 1, "{season:?}: one value a bucket");
+                for (i, &(y, w, st, at)) in want.iter().enumerate() {
+                    assert!(
+                        off(h.y[i], y) < 1e-14,
+                        "{season:?} bucket {i}: {} {y}",
+                        h.y[i]
+                    );
+                    assert_eq!(
+                        (h.w[i], h.at[i], h.phase[i] as usize),
+                        (w, at, i % 4),
+                        "{season:?} bucket {i}"
+                    );
+                    if i > 0 {
+                        assert_eq!(h.step[i], st, "{season:?} bucket {i}");
+                    }
+                }
+            }
+            last = clock;
+        }
+        assert_eq!(started_at, Some((need - 1, 0)), "{season:?}");
+    }
+}
+
+/// THY-18 (review 2026-12-05). A season whose rows leave buckets empty --
+/// 7 values a week on rows from Monday to Friday, or to Saturday -- starts
+/// once it holds the start's values for a season of the days it visits,
+/// where the mean of no values held it off for good; each phase no value
+/// reaches starts at the neutral 0 or 1 and stays there, and the start on
+/// the visited phases is the definition's own on the series with the empty
+/// phases taken out and the period reduced to the phases it visits, to the
+/// bit.
+#[test]
+fn a_season_with_empty_buckets_starts_neutral_there() {
+    for days in [5usize, 6] {
+        for season in [HoltSeason::Add, HoltSeason::Mul] {
+            let neutral = if season == HoltSeason::Add { 0.0 } else { 1.0 };
+            let cfg = heuristic_cfg(season, 7, 7.0);
+            // The start's values for a season of the visited days: 25 and
+            // 30, where a season of 7 reads 35.
+            let need = heuristic_cfg(season, days, days as f64).start_rows();
+            assert_eq!(need, 5 * days);
+            let mut model = Holt::new(cfg).unwrap();
+            let mut s = 5u64;
+            let (mut ys, mut ats, mut phases) = (Vec::new(), Vec::new(), Vec::new());
+            let mut prev: Option<f64> = None;
+            let mut n = 0;
+            for day in 0..7 * 40 {
+                if day % 7 >= days {
+                    continue;
+                }
+                let c = day as f64;
+                let y = 30.0
+                    + 0.1 * c
+                    + [2.0, 1.0, 0.0, -1.0, -2.0, 0.5, 0.0][day % 7]
+                    + 0.3 * lcg(&mut s);
+                let pred = model
+                    .step(&[], &[Some(y)], prev.map_or(0.0, |p| c - p), 1.0)
+                    .pred[0];
+                prev = Some(c);
+                n += 1;
+                assert_eq!(pred.is_nan(), n <= need, "{days} {season:?} row {n}");
+                if n <= need {
+                    ys.push(y);
+                    ats.push(c);
+                    phases.push((day % 7) as u32);
+                }
+            }
+            for p in days..7 {
+                assert_eq!(model.seasonal(0)[p], neutral, "{days} {season:?} phase {p}");
+            }
+            let (l7, b7, s7) = super::ets::heuristic(&ys, &phases, &ats, season, 7, 1.0);
+            let (l, b, s) = super::ets::heuristic(&ys, &phases, &ats, season, days, 1.0);
+            assert_eq!(l7.to_bits(), l.to_bits(), "{days} {season:?}");
+            assert_eq!(b7.to_bits(), b.to_bits(), "{days} {season:?}");
+            assert_eq!(s7[..days], s[..], "{days} {season:?}");
+            assert!(s7[days..].iter().all(|v| *v == neutral));
+            let mean = s7.iter().sum::<f64>() / 7.0;
+            assert!((mean - neutral).abs() < 1e-14, "{days} {season:?}: {mean}");
+        }
+    }
+}
+
+/// THY-18 (review 2026-12-05), the replay's first step. The fitted states
+/// stand one step before the first held value, as the definition reads
+/// them: rows before it without a value of the target (here 8 null rows of
+/// weight 1, two seasons) do not carry its level 8 steps of trend on, so
+/// from the start on the stream predicts as the same rows without them, to
+/// the bit, with a season and without.
+#[test]
+fn the_start_stands_one_step_before_its_first_value() {
+    for season in [HoltSeason::None, HoltSeason::Add] {
+        let cfg = if season == HoltSeason::None {
+            HoltCfg {
+                start: HoltStart::Heuristic,
+                level_half_life: 5.0,
+                trend_half_life: 20.0,
+                ..HoltCfg::default()
+            }
+        } else {
+            heuristic_cfg(season, 4, 4.0)
+        };
+        let (mut a, mut b) = (Holt::new(cfg.clone()).unwrap(), Holt::new(cfg).unwrap());
+        for i in 0..8 {
+            a.step(&[], &[None], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        let mut s = 8u64;
+        let mut predicted = 0;
+        for i in 0..80 {
+            let y = 10.0 + 0.5 * i as f64 + [1.0, -1.0, 0.5, -0.5][i % 4] + 0.2 * lcg(&mut s);
+            let pa = a.step(&[], &[Some(y)], 1.0, 1.0).pred[0];
+            let pb = b
+                .step(&[], &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0)
+                .pred[0];
+            assert_eq!(
+                pa.to_bits(),
+                pb.to_bits(),
+                "{season:?} row {i}: {pa} vs {pb}"
+            );
+            predicted += usize::from(pa.is_finite());
+        }
+        assert!(predicted > 50, "{season:?}");
+    }
+}
+
+/// A hold saved before rows were joined by bucket, several rows of one
+/// bucket held apart, is joined when the start next fits and holds on until
+/// it has the buckets the definition reads: from there it is the hold that
+/// joined as it went, to the bit.
+#[test]
+fn a_hold_of_rows_not_joined_is_joined_at_the_fit() {
+    let cfg = heuristic_cfg(HoltSeason::Add, 4, 4.0);
+    let rows: Vec<(f64, f64, f64)> = {
+        let mut s = 31u64;
+        (0..120)
+            .map(|i| {
+                let c = 0.5 * i as f64;
+                let y =
+                    15.0 + 0.2 * c + [1.0, -2.0, 0.5, 0.5][(c as usize) % 4] + 0.3 * lcg(&mut s);
+                (y, if i == 0 { 0.0 } else { 0.5 }, [1.0, 2.0, 0.5][i % 3])
+            })
+            .collect()
+    };
+    let (mut a, mut b) = (Holt::new(cfg.clone()).unwrap(), Holt::new(cfg).unwrap());
+    let cut = 17;
+    let mut raw = super::ets::Held::default();
+    for &(y, d, w) in &rows[..cut] {
+        a.step(&[], &[Some(y)], d, w);
+        let (s, at, p) = (
+            b.since[0] + d,
+            b.clock + d,
+            b.phase(ClockValue::F64(b.clock + d)) as u32,
+        );
+        b.step(&[], &[Some(y)], d, w);
+        raw.y.push(y);
+        raw.w.push(w);
+        raw.step.push(s);
+        raw.at.push(at);
+        raw.phase.push(p);
+    }
+    assert!(
+        raw.y.len() > a.held[0].y.len(),
+        "rows of one bucket held apart"
+    );
+    b.held[0] = raw;
+    for (i, &(y, d, w)) in rows[cut..].iter().enumerate() {
+        let (pa, pb) = (a.step(&[], &[Some(y)], d, w), b.step(&[], &[Some(y)], d, w));
+        assert_eq!(
+            pa.pred[0].to_bits(),
+            pb.pred[0].to_bits(),
+            "row {}",
+            cut + i
+        );
+    }
+    assert!(!a.starting());
+    assert_eq!(
+        rmp_serde::to_vec_named(&a.state()).unwrap(),
+        rmp_serde::to_vec_named(&b.state()).unwrap()
+    );
 }
 
 /// PLAN 584 M13-16. The state's bound holds the bytes a state writes, fresh,
