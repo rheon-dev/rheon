@@ -2236,9 +2236,12 @@ fn proof(id: &str) {
                     run.model.step_into(x, y, d, w, &mut run.step);
                     predicted += usize::from(run.step.pred.iter().any(|p| p.is_finite()));
                     extras += usize::from(run.step.extra.is_some());
-                    *withheld
-                        .entry(format!("{:?}", run.step.withheld))
-                        .or_default() += 1;
+                    // `Step::withheld` came with review 584
+                    #[cfg(not(any(perf586_v200, perf586_pre584)))]
+                    let reason = format!("{:?}", run.step.withheld);
+                    #[cfg(any(perf586_v200, perf586_pre584))]
+                    let reason = String::from("(no Step::withheld before 584)");
+                    *withheld.entry(reason).or_default() += 1;
                 }
                 println!(
                     "{id:<36} model{}: predicted {predicted}/{}  extra {extras}/{}  n_eff {:.1}  withheld {withheld:?}  {}",
