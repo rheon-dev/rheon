@@ -143,6 +143,18 @@ functions or window operators, outside the `Moves:` grammar.
   that reads a row's inflation (the breaks' recursive residual, the tails,
   `influence`).
 
+- **`dist_fit`'s docs said a fit withheld as `not_converged` after a change
+  of regime reports again in about one half-life; it takes several** (PLAN
+  623). One half-life holds after a far move on a stream whose law has not
+  changed. After the law changes, the rows the guard vouches for are all of
+  the new law, and at the whole sample's maximum their mean score pulls
+  against the older rows', so the verdict returns only once the older rows
+  have decayed out of the pull: 3.5 half-lives on t(4) returns whose scale
+  doubled at a half-life of 1,000, while scipy's maximum of the same decayed
+  likelihood stayed within 4% of the bound of the fit. The guard is
+  unchanged; the docstring, MODELS.md's t and GED sections, and a test
+  holding the mechanism say so.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

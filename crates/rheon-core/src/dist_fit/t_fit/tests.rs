@@ -814,3 +814,92 @@ fn a_tail_a_hair_inside_its_bound_and_pushed_out_is_judged_at_the_bound() {
     assert!(judged * 4 >= inside * 3, "{judged} of {inside}");
     assert_eq!(before, 0);
 }
+
+/// After the spread of a stream changes, the fit stays near the maximum of
+/// the whole decayed sample, but the guard withholds it for several
+/// half-lives, not one: the rows it vouches for, those learned since the
+/// fit last moved far, are all of the new spread, and at the whole sample's
+/// maximum their mean score is not 0 but pulls against the older rows'.
+/// Read as the whole sample's, it is over the bound until the older rows
+/// have decayed out of the pull. t(4) rows at a half-life of 250, the scale
+/// doubled from row 2,000; at each check the guard withholds, the exact
+/// decrement of every row is under a tenth of the bound, and past the
+/// trusted share of a half, with every trusted row learned after the
+/// change, that of the trusted rows alone is over it.
+#[test]
+fn a_change_of_spread_is_withheld_while_the_new_rows_pull_against_the_old() {
+    let hl = 250.0;
+    let lam = Decay::Halflife(hl).factor(1.0);
+    for seed in [11, 12, 13] {
+        let mut r = Lcg(seed);
+        let ys: Vec<f64> = (0..4_000)
+            .map(|i| if i < 2_000 { 1.0 } else { 2.0 } * r.t(4))
+            .collect();
+        let mut m = DistFit::new(DistFitCfg {
+            floc: Some(0.0),
+            ..cfg(hl)
+        })
+        .unwrap();
+        let (mut first, mut last_withheld, mut checked) = (0, 0, 0);
+        for (i, &y) in ys.iter().enumerate() {
+            m.step(&[], &[Some(y)], 1.0, 1.0);
+            let Some(st) = m.t[0].fit.as_ref() else {
+                continue;
+            };
+            if st.w_t == 0.0 {
+                first = i + 1;
+            }
+            let k = i + 1;
+            if k == 2_000 {
+                // Settled before the change: the start's wait is over.
+                assert_ne!(
+                    m.withheld(0),
+                    Some(DistWithheld::NotConverged),
+                    "seed {seed}"
+                );
+            }
+            if k <= 2_000 || m.withheld(0) != Some(DistWithheld::NotConverged) {
+                continue;
+            }
+            last_withheld = k;
+            if k % 25 != 0 {
+                continue;
+            }
+            let rows: Vec<(f64, f64)> = (0..k)
+                .map(|j| (ys[j], lam.powi((k - 1 - j) as i32)))
+                .collect();
+            let (dec, bound) = m.t[0].exact_decrement(&rows, true).unwrap();
+            assert!(dec < 0.1 * bound, "seed {seed} row {k}: {dec} vs {bound}");
+            let w = m.fit[0].n_eff();
+            if st.w_t >= 0.5 * w && first > 2_000 {
+                // Once every trusted row is of the new spread (before the
+                // re-anchor, the transport's own error after a drift can
+                // hold the verdict too): the trusted rows' own score at the
+                // fit, read as the verdict reads `G_T`, as the whole
+                // weight's decrement.
+                let trusted: Vec<(f64, f64)> = rows[first..].to_vec();
+                let (g, _) = exact_gradient(&trusted, &st.theta);
+                let scaled = g.map(|v| v * w / st.w_t);
+                let (lo, hi) = bounds(&st.theta, true);
+                let (t_dec, p) = trusted::exact_box_decrement(
+                    &scaled,
+                    &info_at(w, &st.theta),
+                    &st.theta,
+                    &lo,
+                    &hi,
+                )
+                .unwrap();
+                let t_bound = CHI2_95[p - 1] * m.t[0].kappa * w;
+                assert!(t_dec > t_bound, "seed {seed} row {k}: {t_dec} vs {t_bound}");
+                checked += 1;
+            }
+        }
+        let span = (last_withheld - 2_000) as f64 / hl;
+        eprintln!(
+            "seed {seed}: withheld to {span:.2} half-lives after the change, {checked} checks past the half"
+        );
+        assert!(span > 1.5, "seed {seed}: {span}");
+        assert!(span < 4.5, "seed {seed}: {span}");
+        assert!(checked > 0, "seed {seed}");
+    }
+}

@@ -70,6 +70,21 @@
 //! which at `s = ½` is exactly the bound's 5%: the half. After a move, the
 //! verdict returns once the weight learned since exceeds the weight before
 //! it: one half-life under decay, a doubling without.
+//!
+//! **After a change of law, longer.** The `(1 − s)/s` reading takes the
+//! untrusted rows' mean score to be the trusted rows', which holds where the
+//! rows are alike. After the stream's law changes, the trusted rows are all
+//! of the new law, and at the whole sample's maximum their mean score is not
+//! 0 but the opposite of the older rows'. Read as the whole sample's, it
+//! passes only once the older rows have decayed out of the pull. On t(4)
+//! rows whose scale doubled under a half-life of 1,000, the verdict withheld
+//! 3.5 half-lives, every check of it at an exact whole-sample decrement under
+//! 4% of the bound (`a_change_of_spread_is_withheld_while_the_new_rows_pull_against_the_old`;
+//! PLAN 623). About half a half-life of it came before the re-anchor, where
+//! the drift's transport error held `G_T`'s tail coordinate three noise
+//! units from the exact trusted sum; the rest is the pull. The guard takes
+//! nothing on trust about the rows it cannot transport, so it pays this in
+//! withholding rather than assume them.
 
 /// `χ²_p`'s 0.95 quantile, `p = 1, …, 4` (`scipy.stats.chi2.ppf(0.95, p)`).
 pub(super) const CHI2_95: [f64; 4] = [

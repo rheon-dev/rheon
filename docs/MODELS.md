@@ -4907,9 +4907,18 @@ fit is further from the likelihood's maximum than sampling noise alone
 would put it, every field is null with `not_converged`. The check reads that
 distance from the rows learned since the fit last moved far, carried to the
 fit as it stands, and only while those rows hold half the weight. So after
-the start, and again after a far move such as a change of regime, the fit
-reports once the rows learned since hold half the weight: one half-life
-under decay. While a Wald test
+the start, and again after a far move on a stream whose law has not
+changed, the fit reports once the rows learned since hold half the weight:
+one half-life under decay. After the stream's law changes it waits longer.
+The rows it reads are then all of the new law, and at the whole sample's
+maximum their mean score is not 0: they pull toward the new law, and the
+older rows pull back. Read as the whole sample's score, theirs passes only
+once the older rows have decayed out of the pull. On t(4) returns whose
+scale doubled, at a half-life of 1,000 rows, that took 3.5 half-lives,
+while scipy's maximum of the same decayed likelihood stayed within 4% of
+the bound of the fit throughout. A scale that rose by half took 1.6
+half-lives, and one that quadrupled 4.8. At a half-life of 250 rows a
+doubling took 3.0 to 3.5 half-lives on three streams. While a Wald test
 cannot tell the tail from the normal's (`η = 0` is on the boundary, where
 the statistic's law is `½χ²₀ + ½χ²₁`), every field that reads the tail is
 null with `shape_unidentified`. `loc` and `scale` are then the normal's
@@ -5092,7 +5101,8 @@ The standard deviation is `scale · √(Γ(3/ν)/Γ(1/ν))`.
 The shape is fitted by Fisher scoring on each row. A target reports a fit only
 while the weight its fit has learned since its anchor is at least half the total.
 A regime change under decay therefore withholds the fit (`not_converged`) until
-the new regime carries that weight. A shape at the normal's value is
+the new regime carries that weight, and longer, as under the t: until the
+older rows have decayed out of the pull against the new. A shape at the normal's value is
 `shape_unidentified`: `loc` and `scale` report, and `nu_<t>` does not.
 
 #### Johnson's SU

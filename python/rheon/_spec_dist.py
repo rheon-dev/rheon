@@ -489,8 +489,16 @@ def dist_fit(
     converged while those rows hold at least half the weight and their mean
     score, scaled to the whole weight, passes the test. Its start trusts no
     row, so the fit reports once the rows learned since it hold half the
-    weight; after a far move, once the rows learned since hold half the
-    weight again, one half-life under decay. Its tail is identified while the Wald statistic
+    weight; after a far move on a stream whose law has not changed, once the
+    rows learned since hold half the weight again, one half-life under decay.
+    After the law changes it waits longer. Those rows are then all of the
+    new law, and at the whole sample's maximum their mean score is not 0
+    but pulls against the older rows', so it passes only once the older rows
+    have decayed out of the pull. On t(4) returns whose scale doubled, at a
+    half-life of 1,000 rows, that took 3.5 half-lives (1.6 for a scale that
+    rose by half, 4.8 for one that quadrupled), while scipy's maximum of the
+    same decayed likelihood stayed within 4% of the bound of the fit
+    throughout the doubling. Its tail is identified while the Wald statistic
     ``η² / Var(η)``, ``Var(η) = [(W I(θ))⁻¹]_ηη Σω²/W``, is above 2.7055:
     ``η = 0`` is the normal, on the boundary of the parameters, where the
     statistic's law is ``½χ²₀ + ½χ²₁`` (Self and Liang, 1987), whose 95%
