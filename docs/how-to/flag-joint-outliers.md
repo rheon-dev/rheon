@@ -97,6 +97,65 @@ which a check of one column at a time passes. Its distance is about twice
 the threshold, because `x0` and `x1` moved apart where they almost always
 move together.
 
+## Choose the half-life by the log-density
+
+The threshold flags about one row in a hundred at any half-life, so the
+share flagged cannot choose it. A half-life too long keeps a correlation
+that has moved, and one too short reads a noisy covariance. `loglik` is
+the row's Gaussian log-density under the mean and covariance read before
+it, `−(k ln 2π + ln|S| + mahal²) / 2`. Its mean over the rows is higher
+for the covariance that predicted them better.
+
+1. **Add `"loglik"` to `stats`,** beside `"mahal"`. It needs
+   `precision_prior`, as `mahal` does.
+2. **Give the bank one spec per half-life to try,** each with its own
+   name.
+3. **Run the query, and average each spec's `loglik` over the rows after
+   the first few half-lives.**
+4. **Flag the rows with the half-life whose mean is highest.**
+
+This code makes two columns whose correlation moves from 0.9 to −0.5 at row
+5,000, and tries five half-lives:
+
+```python
+# Two columns that correlate at 0.9 until row 5,000, and at -0.5 after it.
+rng = np.random.default_rng(8)
+n = 10_000
+rho = np.where(np.arange(n) < 5_000, 0.9, -0.5)
+a, b = rng.standard_normal((2, n))
+pl.DataFrame({"x0": a, "x1": rho * a + np.sqrt(1 - rho**2) * b}).write_parquet("drift.parquet")
+
+# 1 and 2. One spec per half-life, each with the log-density beside the distance.
+specs = [
+    rp.spec.ew_cov(f"hl{h:.0f}", features=["x0", "x1"], half_life=h, stats=["mahal", "loglik"],
+                   precision_prior=1e-6, mahal_quantiles=[0.99])
+    for h in (10.0, 30.0, 100.0, 300.0, 3_000.0)
+]
+out = pl.scan_parquet("drift.parquet").rheon.fit_predict(specs).slice(1_000).collect()
+
+# 3. Each half-life's mean log-density, and the share of rows its threshold flags.
+for spec in specs:
+    fields = pl.col(spec["name"]).struct
+    mean_loglik, flagged = out.select(
+        fields.field("loglik").mean(), (fields.field("mahal") > fields.field("mahal_q0.99")).mean()
+    ).row(0)
+    print(f"half-life {spec['name'][2:]:>5}: mean loglik {mean_loglik:.3f}, flagged {flagged:.1%}")
+```
+
+```text
+half-life    10: mean loglik -2.471, flagged 2.8%
+half-life    30: mean loglik -2.407, flagged 1.6%
+half-life   100: mean loglik -2.395, flagged 1.3%
+half-life   300: mean loglik -2.419, flagged 1.0%
+half-life  3000: mean loglik -2.684, flagged 1.3%
+```
+
+The half-life of 100 rows predicts the rows best. At 3,000 rows the
+covariance still holds much of the correlation of 0.9 long after it moved,
+and at 10 rows it reads a noisy covariance from too few rows. The share
+flagged stays between 1% and 3% at every half-life, so only the
+log-density tells them apart.
+
 ## Flag rows that no mean and covariance describe
 
 A distance from the mean flags a row far from the center of the data. Where
