@@ -669,8 +669,11 @@ fn new_case(id: &str) -> Option<Case> {
                 s["drift_threshold"] = json!(50.0);
             }
             if matches!(kind, "ddm" | "eddm") {
-                // the binary detectors read an error: a residual past 1 sigma
-                s["drift_options"] = json!({"error_above_sigma": 1.0});
+                // the binary detectors read an error: a residual past 0.2 in the
+                // target's units (about a third of rows; the noise is 0.3
+                // uniform). `error_above_sigma` came with review 584, and
+                // pre584's default (infinity) counts no errors at all.
+                s["drift_options"] = json!({"error_above": 0.2});
             }
             case(id, "P2", B, s, lin).beside("bref_ewridge_k5")
         }
@@ -911,8 +914,11 @@ fn new_case(id: &str) -> Option<Case> {
             // window) only for the informations, which take one
             let measure = &id["dep_".len()..];
             let mut model = match measure {
-                "mi" | "decay" => json!({"type": "dependence", "measures": ["mi", "mi_mm"],
-                                         "bins": 16, "bin_warm_rows": 50}),
+                "mi" => json!({"type": "dependence", "measures": ["mi", "mi_mm"],
+                               "bins": 16, "bin_warm_rows": 50}),
+                // under a decay "mi" alone: pre584 refuses Miller-Madow with a decay
+                "decay" => json!({"type": "dependence", "measures": ["mi"],
+                                  "bins": 16, "bin_warm_rows": 50}),
                 "spearman" | "xi" => json!({"type": "dependence", "measures": [measure],
                                             "rank_every_rows": 10}),
                 _ => json!({"type": "dependence", "measures": [measure]}),
