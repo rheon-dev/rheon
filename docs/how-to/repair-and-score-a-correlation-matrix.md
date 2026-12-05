@@ -23,6 +23,8 @@ These steps need the library, numpy and a matrix:
   group](../GLOSSARY.md#saving-and-serving)'s row ([Close groups and read
   each one's row](close-groups.md)). `rheon.gram.correlation` turns a
   [Gram](../GLOSSARY.md#fitting-a-model) into one.
+- To shrink a covariance as it is estimated, a stream of columns for an
+  [`ew_cov`](../MODELS.md#ew_cov--exponentially-weighted-moments) spec.
 
 ## Repair a matrix, then shrink it and tell it from noise
 
@@ -71,6 +73,77 @@ repaired: smallest eigenvalue within 1e-8 of 0: True, moved by 0.120
 noise edges for 50 series over 2,000 rows: 0.709 to 1.341
 standard error of a correlation of 0.3 over 2,000 rows: 0.0204
 ```
+
+## Shrink a covariance as the stream runs
+
+An `ew_cov` spec with a short half-life over many columns reads its
+covariance from few effective rows, so its smallest eigenvalues are too
+small and its largest too large. `ew_cov` can shrink the covariance on
+every row, `(1 − s) S + s T`, before it writes any second moment. The
+target `T` is `μ I`, with `μ` the mean variance, and `s` is the intensity.
+`var`, `std`, `cov`, `corr`, `partial_corr`, `mahal` and the components all
+read the shrunk matrix, and `mean` is unchanged.
+
+1. **Give the spec `shrinkage=`.** `"ledoit_wolf"` and `"oas"` estimate
+   `s` on each row from the moments, by the formulas of scikit-learn's
+   `LedoitWolf` and `OAS`. A number from 0 to 1 fixes `s`, and `shrinkage_target=`, a
+   `k × k` matrix in the features' units, replaces `μ I` for a fixed `s`.
+2. **Add `"shrinkage"` to `stats`** to write `s` on each row.
+3. **Score each setting's matrix with `rheon.corr.loss`,** against the
+   matrix the rows realized, or a known one.
+
+This code makes 20 columns that each pair correlate at 0.3, fits them at a
+half-life of 30 rows with no shrinkage and three kinds, and scores each
+setting's correlation matrix on every hundredth row against the true one:
+
+```python
+import polars as pl
+from rheon import polars as rp
+
+# 20 columns, each pair correlated at 0.3.
+rng = np.random.default_rng(5)
+n, k = 4_000, 20
+true = np.full((k, k), 0.3) + 0.7 * np.eye(k)
+cols = [f"x{i}" for i in range(k)]
+pl.DataFrame(rng.standard_normal((n, k)) @ np.linalg.cholesky(true).T, schema=cols).write_parquet("wide.parquet")
+
+# 1 and 2. A short half-life, with no shrinkage and with three kinds.
+settings = {"none": None, "ledoit_wolf": "ledoit_wolf", "oas": "oas", "fixed_0_2": 0.2}
+specs = [
+    rp.spec.ew_cov(name, features=cols, half_life=30.0, stats=["corr"])
+    if s is None
+    else rp.spec.ew_cov(name, features=cols, half_life=30.0, stats=["corr", "shrinkage"], shrinkage=s)
+    for name, s in settings.items()
+]
+rows = pl.scan_parquet("wide.parquet").rheon.fit_predict(specs).collect().gather_every(100, offset=1_000).to_dicts()
+
+# 3. Each setting's mean intensity, and its matrix's mean loss against the true one.
+def corr_matrix(fields):
+    r = np.eye(k)
+    for i in range(k):
+        for j in range(i + 1, k):
+            r[i, j] = r[j, i] = fields[f"corr_x{i}_x{j}"]
+    return r
+
+for name in settings:
+    s = np.mean([row[name].get("shrinkage", 0.0) for row in rows])
+    loss = np.mean([rp.corr.loss(corr_matrix(row[name]), true) for row in rows])
+    print(f"{name:>11}: mean s {s:.2f}, mean qlike {loss:.4f}")
+```
+
+```text
+       none: mean s 0.00, mean qlike 2.9644
+ledoit_wolf: mean s 0.15, mean qlike 1.5858
+        oas: mean s 0.15, mean qlike 1.5822
+  fixed_0_2: mean s 0.20, mean qlike 1.2892
+```
+
+A half-life of 30 rows gives a covariance of about 87 effective rows for
+190 correlations, and unshrunk it loses 2.96 a row. Ledoit-Wolf and OAS
+each shrink by about 0.15 and halve that loss. A fixed intensity of 0.2
+does better still on this stream, but it is a choice made knowing the
+answer. The estimated intensities need no tuning, and move with the
+effective rows.
 
 ## Score a predicted correlation matrix
 
