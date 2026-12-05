@@ -88,6 +88,30 @@ def test_refresh_time_monotone_close_holds_one_day_and_says_the_skips() -> None:
         )
 
 
+def test_refresh_time_load_refuses_a_close_the_state_was_not_saved_with(tmp_path) -> None:
+    """The state does not record the close, so it is read off the state: one
+    saved under ``group_close="monotone"`` keeps the greatest key, and one
+    saved without it holds every day's group. Each loads under its own close
+    and is refused under the other, where it loaded and then never closed a
+    group again."""
+    df = _ticks(5)
+    kw = dict(series="series", names=["a", "b"], clock="t", value="v", group="day")
+    kw |= dict(on_step_back="skip")
+    closed, open_ = tmp_path / "closed.state", tmp_path / "open.state"
+    with pytest.warns(rp.ReadinessWarning):
+        rp.stream.refresh_time(df, **kw, group_close="monotone", save_state=closed)
+    with pytest.warns(rp.ReadinessWarning):
+        rp.stream.refresh_time(df, **kw, save_state=open_)
+    more = _ticks(7).filter(pl.col("day") >= 5)
+    with pytest.raises(ValueError, match='saved with group_close="monotone"'):
+        rp.stream.refresh_time(more, **kw, load_state=closed)
+    with pytest.raises(ValueError, match="holds 5 groups"):
+        rp.stream.refresh_time(more, **kw, group_close="monotone", load_state=open_)
+    with pytest.warns(rp.ReadinessWarning):
+        rp.stream.refresh_time(more, **kw, group_close="monotone", load_state=closed)
+        rp.stream.refresh_time(more, **kw, load_state=open_)
+
+
 def test_merge_takes_max_total_bytes() -> None:
     """A cap set refuses the stream that opens groups past it, naming one."""
     left = pl.DataFrame({"t": [float(i) for i in range(20)], "g": [f"k{i}" for i in range(20)]})

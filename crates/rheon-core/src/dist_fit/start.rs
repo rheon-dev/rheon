@@ -267,6 +267,18 @@ impl Start {
         self.total = Some(total);
     }
 
+    /// Hold the buffer to `bound` rows, the oldest leaving first, as a row
+    /// past the bound would take them: a load under a smaller cap
+    /// ([`crate::OnlineModel::set_state_cap`]).
+    pub(crate) fn trim(&mut self, bound: usize) {
+        while self.rows.len() > bound {
+            let r = self.rows.pop_front().expect("a row");
+            if let Some(t) = self.total.as_mut() {
+                *t -= r[1];
+            }
+        }
+    }
+
     /// Whether the numbers are of a kind a buffer holds: finite values and
     /// positive finite weights, a fit of `n` coordinates or none.
     pub(super) fn sound(&self, n: usize) -> bool {

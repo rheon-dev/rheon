@@ -2729,6 +2729,23 @@ impl Windows {
         gi
     }
 
+    /// The bytes the groups hold now: each at what it was made with
+    /// ([`Self::group_bytes`]), its windows' queues at the bytes their caps
+    /// count, and the rows whose windows wait. What a bank's total counts a
+    /// formula target's core at, read once a chunk for the groups it
+    /// touched (task 624).
+    pub fn held_bytes(&self) -> u64 {
+        let made = self.group_bytes();
+        self.groups
+            .iter()
+            .map(|g| {
+                let queues = g.queues.iter().map(extrema::queue_bytes).sum::<usize>();
+                let waiting = g.waiting.len() * std::mem::size_of::<Wait>() + 8 * g.pending.len();
+                made.saturating_add((queues + waiting) as u64)
+            })
+            .fold(0, u64::saturating_add)
+    }
+
     /// The bytes a group's state takes when it is made, its key apart: the
     /// group and the vectors it is made with, as the groups' total counts
     /// it (review 584, P2-9). Fixed by the call; what its windows hold as

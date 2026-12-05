@@ -898,3 +898,61 @@ fn a_marginals_finished_refit_returns_its_reservation() {
         assert_eq!(given_up(&b), vec![0, 0, 0], "chunks of {chunk}");
     }
 }
+
+/// [`spec`] that keeps each reservation for the bank's life: it resets a
+/// group's model on drift, which would refit again.
+fn keeping(budget: &str) -> Spec {
+    let mut s = spec(budget, 50);
+    s.emit_drift = true;
+    s.drift_action = Some("reset".into());
+    s
+}
+
+/// Under a spec that keeps each reservation for the bank's life, a dropped
+/// group gives its reservation back too (task 630's follow-up): it was kept
+/// because a group's model rebuilt refits again, and a dropped group cannot
+/// rebuild. Under a budget of one group's reservation, group 0 refits and
+/// is dropped, and group 1 then refits as in a bank that never saw group 0;
+/// not dropped, group 0 keeps the budget, and group 1 gives its refit up.
+/// The figure given back is what a fresh group of the spec reserves, which
+/// is what the group reserved as it first appeared, its refit run or not.
+#[test]
+fn a_dropped_group_returns_a_kept_reservation() {
+    let key = |g: &str| rheon_polars::GroupKey(Some(g.into()));
+    let first = runs(&[(0, 80)]);
+    let then = runs(&[(1, 80)]);
+    let mut fresh = Bank::new(vec![keeping("0.025")]).unwrap();
+    let want = feed(&mut fresh, &then, then.height());
+    assert_eq!(given_up(&fresh), vec![0]);
+    let mut kept = Bank::new(vec![keeping("0.025")]).unwrap();
+    feed(&mut kept, &first, first.height());
+    feed(&mut kept, &then, 7);
+    assert_eq!(given_up(&kept), vec![0, 2], "group 0 holds the budget");
+    let mut bank = Bank::new(vec![keeping("0.025")]).unwrap();
+    feed(&mut bank, &first, first.height());
+    assert_eq!(bank.drop_groups(&[key("0")], None), Ok(1));
+    let got = feed(&mut bank, &then, 7);
+    assert_eq!(given_up(&bank), vec![0], "group 1 refits");
+    assert_eq!(preds(&got), preds(&want));
+}
+
+/// The same spec under `group_close = "monotone"`: each new group's first
+/// row closes every other group, which gives its kept reservation back, so
+/// the new group is admitted against its own alone, at every chunking,
+/// as under a spec that returns its reservations.
+#[test]
+fn a_monotone_close_returns_a_kept_reservation_at_every_chunking() {
+    let close = |budget: &str| {
+        let mut s = keeping(budget);
+        s.group_close = Some("monotone".into());
+        s
+    };
+    let df = runs(&[(0, 30), (1, 80), (2, 30), (3, 30), (4, 80), (5, 60)]);
+    let mut free = Bank::new(vec![close("\"inf\"")]).unwrap();
+    let want = feed(&mut free, &df, df.height());
+    for chunk in [1, 7, 29, 30, 31, 50, 110, 111, df.height()] {
+        let mut b = Bank::new(vec![close("0.025")]).unwrap();
+        let got = feed(&mut b, &df, chunk);
+        assert_eq!(preds(&got), preds(&want), "chunks of {chunk}");
+    }
+}

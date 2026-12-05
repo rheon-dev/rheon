@@ -103,7 +103,7 @@ pub use any_model::AnyModel;
 mod build;
 pub use build::{build_models, build_models_for, draw_group_hash};
 use build::{build_one_for, constraint, huber_scale_of, resid_window};
-pub(crate) use build::{default_bin_warm, init_rule, outputs_per_instance};
+pub(crate) use build::{default_bin_warm, first_model_builds, init_rule, outputs_per_instance};
 mod model_cfgs;
 use model_cfgs::read_floor;
 mod dist_fit_rows;
@@ -2136,6 +2136,11 @@ impl Stream {
             p.restart_fold = None;
         }
         stream.persisted = p;
+        // The rows held for their labels at the caller's caps, as every
+        // other part of the state is (`hold_models_to_cap`): a state past
+        // them is refused here in the cap's own words, where it loaded and
+        // then refused every chunk (review 2026-12-05, IMP-04).
+        state_cap::hold_held_rows_to_cap(spec, &stream)?;
         Ok(stream)
     }
 

@@ -341,10 +341,20 @@ class ModelBank:
         """The bytes the bank holds in all, as ``max_total_bytes`` counts them.
 
         Every group of every spec at the bytes its settings fix (a fresh
-        group's state as the state file writes it) and the parts of it the
-        data sizes at the bytes their own caps count, the closed groups
-        waiting to be read, and the notices not yet taken. The groups' parts
-        are read after each chunk for the groups it touched.
+        group's numbers, and its settings-sized diagnostics at the most they
+        hold), the parts of it its rows grow at the bytes their own caps count
+        (rows held for their labels, windows over the clock, a formula
+        target's window, a tree's leaves, a forest's points, a sketch's
+        centroids, live runs, a start's or a refit's buffer), the closed
+        groups waiting to be read, and the notices not yet taken. The groups'
+        parts are read after each chunk for the groups it touched.
+
+        These are the bytes of the numbers a state holds, not the process's
+        memory nor the state file's size: the file adds each field's name and
+        ran 0.7 to 2.5 times the count on the kinds whose rows grow their
+        state, and the live heap, which adds the allocator's slack and each
+        vector's spare room, 1.1 to 2.2 times it (measured on arm64 at each
+        kind's fullest state).
 
         .. rubric:: Returns
 

@@ -413,6 +413,19 @@ own cap bounds nothing while the count of groups is the data's, as it is
 under a key of order ids or of days, so the total is the cap that bounds
 memory.
 
+Both caps count the bytes of the numbers a state holds, each part as its
+own check counts it: a fresh group's numbers, each settings-sized part at
+the most it holds, and each part the rows grow (held rows, a window over
+the clock, a formula target's window, a tree's leaves, a forest's points,
+a sketch's centroids, live runs, a start's or a refit's buffer) at what it
+holds now. That is neither the process's memory nor the state file's size.
+The file writes each field's name beside its number, and ran 0.7 to 2.5
+times the count on the kinds whose rows grow their state. The live heap
+adds the allocator's slack and each vector's spare room, and ran 1.1 to
+2.2 times it. Both were measured on arm64 at each kind's fullest state. So
+leave room above the total for the heap, and size a disk for the files by
+the file, not the count.
+
 Each part of a group's state is one of three kinds, and the kind decides
 where it is checked:
 
@@ -424,7 +437,10 @@ where it is checked:
 
 A cap given on a spec is the group's in all. Its settings-sized
 diagnostics (`emit_robust_se`, the feature KS rings, `emit_arch_lm`,
-`emit_white`) are summed against it, and what they leave is shared evenly
+`emit_white`) and the settings sized by a count (the lags of `ew_cov` and
+`marginal`, `rcov`'s rings, `lasso`'s penalties, `micro`'s clusters, a ridge
+grid's systems, the diagnostics' lags) are summed against it, and what they
+leave is shared evenly
 by each model instance (one a half-life), the conformal p-value rings, the
 calibration's clock rings and the rows held for their labels. So a grid of
 eight half-lives holds the cap, not eight times it, and a refusal names the
@@ -443,6 +459,7 @@ Where each kind's state goes past its settings:
 | the same, over a span of the clock (`*_refit_span`) | the rows the span holds | data | `max_state_bytes` |
 | `hawkes`, `expectile`, `realized`, `power_variation`, `isotonic`, `krls`, `dependence`, `corrchange`, `ddsketch`, `ewm_moments` | a window over a span of the clock | data | `max_state_bytes` |
 | `garch`, `dcc` | a start's buffer | data | `max_state_bytes` |
+| `dist_fit` under a family fitted by likelihood | a start's buffer | data | its share of `max_state_bytes`: past it the oldest row leaves |
 | `kmeans`, `hmm`, `bocpd` | a warm-up over `warm_span` | data | `max_state_bytes` |
 | `bocpd` | its live runs | data | `max_run` and `max_state_bytes` |
 | `isotonic` | distinct feature values | data | `max_state_bytes`: the run is refused |

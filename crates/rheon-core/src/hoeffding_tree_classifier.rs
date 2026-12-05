@@ -1192,6 +1192,12 @@ impl OnlineModel for HoeffdingTreeClassifier {
         self.cfg.max_state_bytes = cap;
     }
 
+    /// The tree's packed bytes as its cap holds them: its structure and a
+    /// reserve for each active leaf's observers.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.reserved_bytes())
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::HoeffdingTreeClassifier(Box::new(self.clone())))
     }

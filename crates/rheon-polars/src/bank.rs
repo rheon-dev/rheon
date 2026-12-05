@@ -1754,10 +1754,23 @@ use refusals::over_budget_message;
 pub(crate) use refusals::{CLOCK_ORDER_HOW_TO, clock_amount};
 use refusals::{backwards_clock, non_finite_step, over_budget, over_state_cap};
 
-/// A group of a spec that returns its reservations leaving the bank,
-/// dropped or closed: the bytes its refit still holds reserved come back.
-fn give_back(reserved: &mut f64, stream: &Stream) {
-    *reserved = (*reserved - refit_release::held(stream)).max(0.0);
+/// A group leaving the bank, dropped or closed: the bytes it holds reserved
+/// come back. Under a spec that returns each reservation as the refit runs,
+/// that is its refit's while the refit waits. Under one that keeps each for
+/// the bank's life, because a rebuilt model refits again, it is what the
+/// group reserved as it first appeared -- the reservation of a fresh group of
+/// the spec, which is the same at any row -- unless it gave its refit up
+/// and reserved nothing: a group that has left cannot rebuild (task 630's
+/// follow-up).
+fn give_back(spec: &Spec, returns: bool, reserved: &mut f64, stream: &Stream, gh: u64) {
+    let held = if returns {
+        refit_release::held(stream)
+    } else if spec.model.refit_budget_mib().is_some() && !stream.refit_over_budget() {
+        Stream::new_for(spec, gh).map_or(0.0, |s| s.refit_reservation() as f64)
+    } else {
+        0.0
+    };
+    *reserved = (*reserved - held).max(0.0);
 }
 
 /// A new group's refit buffers against its spec's `refit_budget`
@@ -2725,6 +2738,7 @@ impl Bank {
             layers,
             total: total::Total {
                 fixed: specs_fixed,
+                held: vec![0; n_specs],
                 held_said: vec![false; n_specs],
                 ..Default::default()
             },
@@ -2910,12 +2924,15 @@ impl Bank {
                 // said, not dropped with it (task 333).
                 if let Some(mut stream) = hm.swap_remove(key) {
                     say_notices(&mut self.notices, &self.specs[si], key, &mut stream);
-                    self.total.held = self.total.held.saturating_sub(stream.held_noted);
-                    // Its refit's reservation, where the spec returns them,
-                    // goes back with it.
-                    if self.derived[si].returns_reservations {
-                        give_back(&mut self.refit_reserved[si], &stream);
-                    }
+                    self.total.held[si] = self.total.held[si].saturating_sub(stream.held_noted);
+                    // Its refit's reservation goes back with it.
+                    give_back(
+                        &self.specs[si],
+                        self.derived[si].returns_reservations,
+                        &mut self.refit_reserved[si],
+                        &stream,
+                        crate::stream::draw_group_hash(&self.specs[si], key),
+                    );
                     dropped += 1;
                 }
                 // The group's window core goes with its stream, so a group
@@ -3941,7 +3958,23 @@ impl Bank {
                                 &mut self.notices,
                             );
                         }
-                        if !self.derived[si].returns_reservations {
+                        if !self.derived[si].returns_reservations && spec.closes_monotone() {
+                            // Its first row closes every other group of the
+                            // spec, each giving its reservation back
+                            // (`give_back`), so it is admitted against its
+                            // own alone, as under a returning spec, whatever
+                            // the chunking (task 630's follow-up).
+                            let mut alone = 0.0;
+                            reserve_refits(
+                                spec,
+                                &key,
+                                &mut stream,
+                                &mut alone,
+                                &mut self.refit_noticed[si],
+                                &mut self.notices,
+                            );
+                            self.refit_reserved[si] += alone;
+                        } else if !self.derived[si].returns_reservations {
                             reserve_refits(
                                 spec,
                                 &key,
@@ -4289,7 +4322,7 @@ impl Bank {
                         *base + start,
                         formulas[*si].as_ref().map(|b| b.targets(key)),
                     ) {
-                        return Some(over_budget(spec, key, bytes, cadence, Some(row)));
+                        return Some((row, *si, over_budget(spec, key, bytes, cadence, Some(row))));
                     }
                 }
                 None
@@ -4297,12 +4330,22 @@ impl Bank {
             let keeps = |(si, ..): &(usize, &GroupKey, &[usize], usize, &mut Stream)| {
                 specs[*si].model.keeps_window_ring()
             };
+            // The first row in the input any group's ring would pass its
+            // budget at, the spec's index breaking a tie: every chunking
+            // names the same row, as the clock's checks above do (review
+            // 2026-12-05, IMP-19 (2); PLAN 539).
             let over = if par() {
-                work.par_iter().filter(|w| keeps(w)).find_map_first(replay)
+                work.par_iter()
+                    .filter(|w| keeps(w))
+                    .filter_map(replay)
+                    .reduce_with(first)
             } else {
-                work.iter().filter(|w| keeps(w)).find_map(replay)
+                work.iter()
+                    .filter(|w| keeps(w))
+                    .filter_map(replay)
+                    .reduce(first)
             };
-            if let Some(e) = over {
+            if let Some((_, _, e)) = over {
                 drop(work);
                 for (si, cores) in snapshot {
                     self.resolvers[si].restore(cores);
@@ -4597,13 +4640,18 @@ impl Bank {
                 let stream = self.states[si]
                     .swap_remove(&key)
                     .expect("key came from the map");
-                self.total.held = self.total.held.saturating_sub(stream.held_noted);
+                self.total.held[si] = self.total.held[si].saturating_sub(stream.held_noted);
                 // The reservation of a refit still waiting comes back at
                 // the close, as the next group's admission took it
-                // (`refit_release::admit_alone`).
-                if self.derived[si].returns_reservations {
-                    give_back(&mut self.refit_reserved[si], &stream);
-                }
+                // (`refit_release::admit_alone`); under a spec that keeps
+                // them, the group's reservation, as a drop's.
+                give_back(
+                    &self.specs[si],
+                    self.derived[si].returns_reservations,
+                    &mut self.refit_reserved[si],
+                    &stream,
+                    crate::stream::draw_group_hash(&self.specs[si], &key),
+                );
                 closed.extend(close_rows(si, &self.specs[si], &key, &stream, at));
             }
             self.high_water[si] = Some(max_key);

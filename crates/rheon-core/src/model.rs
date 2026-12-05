@@ -1384,6 +1384,20 @@ pub trait OnlineModel: Sized {
         None
     }
 
+    /// The bytes the state holds now, as the model's own accountant counts
+    /// them, for a model whose rows grow its state within what its settings
+    /// or its cap allow and stop there -- a tree's leaves, a forest's
+    /// points, a sketch's centroids, live runs, atoms, a start's buffer --
+    /// so that it is not a state the cap refuses ([`Self::held_state`]) but
+    /// is not the size of a fresh one either. What the bank's total counts
+    /// the model at, in place of [`Self::held_state`]'s bytes where both are
+    /// given (2.1.0 counted such a group at a fresh group's bytes, 40-730
+    /// times below its file). `None` for a model whose state its settings
+    /// fix at the first row.
+    fn grown_bytes(&self) -> Option<u64> {
+        None
+    }
+
     /// The most one learned row can add to [`Self::held_state`]'s bytes, so
     /// a caller knows before it runs `n` rows whether they could take the
     /// state past its cap: if so it runs them on a copy first and refuses
@@ -1574,6 +1588,7 @@ pub trait OnlineModel: Sized {
     fn restore_owned(s: State) -> Result<Self, StateError> {
         Self::restore(&s)
     }
+
     fn n_targets(&self) -> usize;
     fn n_features(&self) -> usize;
     /// Number of prediction slots (`n_targets * grid combos`; usually `n_targets`).

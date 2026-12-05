@@ -62,6 +62,22 @@ pub(crate) struct TargetWindows {
     proto: Option<WindowsRun>,
 }
 
+impl TargetWindows {
+    /// The bytes group `key`'s core holds: its run's, or, loaded and not yet
+    /// resumed, its saved bytes'. What the bank's total counts it at beside
+    /// the group's stream (review 2026-12-05, IMP-18 (2)).
+    pub(crate) fn held_bytes(&self, key: &GroupKey) -> u64 {
+        // A spec with no formula target has no core: no key is hashed.
+        if self.runs.is_empty() && self.saved.is_empty() {
+            return 0;
+        }
+        match self.runs.get(key) {
+            Some(run) => run.held_bytes(),
+            None => self.saved.get(key).map_or(0, |b| b.len() as u64),
+        }
+    }
+}
+
 /// From this many groups a chunk's groups resolve on the pool's threads
 /// whatever its rows: a group's fixed cost -- its rows taken, its core's
 /// bookkeeping, and where a formula's inputs could not be evaluated once for

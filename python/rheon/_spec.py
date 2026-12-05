@@ -4578,7 +4578,8 @@ def marginal(
         the refit holds over all of a spec's groups, in MiB, 320 by default
         and ``float("inf")`` for no bound. Each new group reserves its hold
         when it first appears, and returns it on the row its refit runs,
-        unless the spec can start a group's model over (as for
+        unless the spec can start a group's model over, and when the group
+        is dropped or closed under ``group_close="monotone"`` (as for
         :func:`huber`). A new group whose hold would take those held at its
         first row past the bound keeps the one pass. A readiness warning says
         so once, and :meth:`rheon.polars.ModelBank.summary`'s

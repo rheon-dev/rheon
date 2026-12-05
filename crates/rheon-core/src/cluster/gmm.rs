@@ -1425,6 +1425,11 @@ impl Gmm {
 }
 
 impl OnlineModel for Gmm {
+    /// The fixed state and the start's buffer as it stands.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.cfg.fixed_bytes().saturating_add(self.buffer_bytes()))
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): its start, by the condition that holds it.
     #[inline]
     fn own_reason(&self) -> crate::Reason {

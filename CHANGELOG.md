@@ -71,6 +71,90 @@ functions or window operators, outside the `Moves:` grammar.
   off the groups whose refits still wait. Moves, on groups that gave their
   refit up before: `huber.*`, `quantile.*`, `sgd.*`, `glm.*`,
   `expectile.*`, `marginal.*`.
+- **The bank's total counts what a grown group holds** (PLAN 624):
+  `max_total_bytes` and `total_bytes()` counted every group at a fresh
+  group's bytes beside the parts a cap refuses past, so a model whose rows
+  grow its state within its settings or its own cap was counted 40 to 730
+  times below its file: `random_cut_forest`'s points, the Hoeffding trees'
+  leaves, `bocpd`'s live runs, `krls`' atoms, `tdigest`'s centroids,
+  `sarima`'s, `garch`'s, `dcc`'s and `gmm`'s start buffers, `dependence`'s
+  and `audit`'s tables and sketches, `rcov`'s rings, the MAD sketches of
+  `huber`, `quantile` and `sgd(loss="huber")` and their refit buffers, and
+  the refit buffer of `glm`, `expectile` or `marginal` while it waits (at
+  the most it holds, what `refit_budget` reserves). Under
+  `max_total_bytes=1e6`, ten groups of `random_cut_forest` saved 24.6 MB and
+  kept learning. Each is now counted at its own figure, a formula target's
+  window core at the rows it holds (review 2026-12-05, IMP-18 (2)), and a
+  spec's settings-sized diagnostics at the most they hold. A bank that sets
+  `max_total_bytes` and passed it uncounted is refused the next chunk, the
+  bank as it was; at the default the notices at half of 1 GiB and at it
+  come sooner. The refusal names the spec that holds the most, its groups'
+  data-sized parts counted, where it named the one with the most fresh
+  bytes (IMP-18 (3)). The docs now say what the caps count: the numbers'
+  bytes, which the file ran 0.7 to 2.5 times and the heap 1.1 to 2.2 times
+  on arm64. No output moves.
+- **The held rows' bound reads a model built at the ceiling** (PLAN 653,
+  IMP-03): the width of a model's prediction, which `max_held_rows` sizes
+  each held row by, was read from a model built under half the 64 MiB
+  ceiling or less; a model whose settings-sized state was past that (a
+  `ddsketch` with a long `window_rows`) refused there, and the width fell
+  back to one slot, so the group could hold its rows past its cap. The
+  bound now reads the model at the ceiling, and a spec whose model does not
+  build there is refused at the call. A spec held near its cap may now be
+  refused where 2.1.0 took it.
+- **A count-held setting takes `max_state_bytes`, summed with the rest**
+  (PLAN 653, IMP-05): the notice for `ew_cov`'s and `marginal`'s lags,
+  `rcov`'s rings, `lasso`'s penalties, `micro`'s clusters, a ridge grid's
+  systems and the diagnostics' lags told the caller to give
+  `max_state_bytes`, which the spec then refused. It is now taken, and
+  those settings' bytes are summed with the other settings-sized parts
+  against it, where they were left out and the model's share computed as if
+  they were not there. A spec that gives a cap beside such a setting and a
+  diagnostic whose sum passes the cap is now refused at the call.
+- **`dist_fit` takes `max_state_bytes`** (PLAN 653, IMP-06 (1)): its start's
+  buffered rows are held to the spec's cap, which it refused as "a fixed
+  size" while its own refusal said to raise it. Each half-life of a grid
+  holds its share, where each read the whole cap beside the held rows, and
+  a load holds the buffers to the caller's cap at once, the oldest rows
+  leaving as a row past the bound would take them, where the cap a state
+  was built with was kept. A state of 2.1.0 continues under the cap it is
+  loaded with: its buffers as saved where they fit, cut to the new bound
+  where they do not. Moves, under a likelihood family beside `embargo` and
+  `max_state_bytes` on a grid, or loaded under a smaller cap: `dist_fit.*`
+  until the start.
+- **A load holds the held rows to the caller's caps** (PLAN 654, IMP-04): a
+  state holding more rows for their labels than the call's `max_held_rows`,
+  or more bytes of them than its `max_state_bytes` gives them, loaded, and
+  then every chunk was refused, a one-row chunk with no label included. It
+  is now refused at the load, naming the rows or the bytes in the file and
+  the setting that holds them. `held_overflow="refuse"`, the default
+  written out, now loads a bank saved without it.
+- **The pre-passes name the first row's group at any chunking** (PLAN 654,
+  IMP-19 (2)): where two groups of a chunk would pass their caps (the
+  state's, the held rows', a window's budget) at different rows, the
+  refusal named the group the pre-pass ran first, the longest, so a cut
+  between the two rows named the other (hard rule 3). It now names the
+  group that passes at the chunk's first row, the spec's index breaking a
+  tie, as the clock's checks do; a copy that passes within a run of rows is
+  run again a row at a time to find the row, a cost paid only on a refusal.
+  The chunk refused is the same, and no output moves.
+- **`refresh_time` refuses a state saved under another `group_close`**
+  (PLAN 654, IMP-23 (2)): the file does not say whether the monotone close
+  was on, and a state saved under it and loaded without it never closed a
+  group again, growing with every key. The close is read off the state: one
+  saved under it keeps the greatest key and one group, one saved without it
+  no greatest key. A load under the other close is refused, naming it.
+- **A kept reservation comes back when its group leaves** (PLAN 630's
+  follow-up): under a spec that keeps each refit reservation for the
+  bank's life (`restart_after_step_back`, `session_gap="reset"`,
+  `group_close="session"`, `drift_action="reset"`), because a rebuilt model
+  refits again, a group dropped or closed by `group_close="monotone"` kept
+  its reservation, though a group that has left cannot rebuild. It now
+  gives back what it reserved as it first appeared, unless it gave its
+  refit up; under the monotone close each new group is admitted against its
+  own reservation alone, as under a spec that returns them, whatever the
+  chunking. Moves, on groups that gave their refit up before: `huber.*`,
+  `quantile.*`, `sgd.*`, `glm.*`, `expectile.*`, `marginal.*`.
 
 ## [2.1.0] — 2026-12-02
 

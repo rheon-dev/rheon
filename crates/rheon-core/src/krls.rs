@@ -729,6 +729,11 @@ impl Krls {
 pub const KRLS_HEADER_BYTES: u64 = 1024;
 
 impl OnlineModel for Krls {
+    /// The dictionary or the window as it stands.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.bytes())
+    }
+
     /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a fit its rows do not identify at the row, the only null it writes past its floor.
     #[inline]
     fn name_nulls(&self, out: &mut crate::Step) {

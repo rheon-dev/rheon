@@ -3059,6 +3059,12 @@ pub struct Spec {
     /// `"refuse"` (the default) or `"drop_oldest"` ([`HELD_OVERFLOW`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_overflow: Option<String>,
+    /// The cap a model built only to read its prediction's width is given
+    /// in place of the group's share ([`Spec::model_state_cap`]): the
+    /// ceiling, which no model built under the spec's own cap can pass
+    /// (review 2026-12-05, IMP-03). Never set by a caller, never written.
+    #[serde(skip)]
+    pub(crate) probe_model_cap: Option<u64>,
     /// One state per key.
     #[serde(default)]
     pub group: Option<String>,
@@ -3129,6 +3135,11 @@ impl Spec {
         }
         if self.on_step_back.as_deref() == Some("error") {
             self.on_step_back = None;
+        }
+        // The default written out is the default: a bank saved without it
+        // loads under a spec that gives it (review 2026-12-05, IMP-04).
+        if self.held_overflow.as_deref() == Some("refuse") {
+            self.held_overflow = None;
         }
     }
 

@@ -2418,6 +2418,11 @@ impl Audit {
 }
 
 impl OnlineModel for Audit {
+    /// The state as it stands: its sketches and their live entries.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.state_bytes())
+    }
+
     /// Count the row: every column's value, the pairs', the clock's step, and
     /// any enabled HyperLogLog++ sketch. A row of weight 0 counts nothing,
     /// its clock step included (hard rule 9: it is still predicted, counts in

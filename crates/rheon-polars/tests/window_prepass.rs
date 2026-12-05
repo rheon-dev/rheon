@@ -114,7 +114,16 @@ fn prepass_against_the_ring(spec: &Spec, df: &DataFrame, size: usize) -> Option<
                             "",
                         ),
                 );
-                assert_eq!(a, b, "piece {k}: the two refusals differ");
+                // Where both groups pass in the piece, the pre-pass names
+                // the one that passes at the piece's first row, the same at
+                // any chunking (review 2026-12-05, IMP-19 (2)), and the run
+                // the one its tasks met first: the words are the same
+                // either side of the group.
+                let anon = |s: &str| {
+                    s.replace(r#"group "g0""#, "group")
+                        .replace(r#"group "g1""#, "group")
+                };
+                assert_eq!(anon(&a), anon(&b), "piece {k}: the two refusals differ");
                 assert!(a.contains("window_budget"), "{a}");
                 assert_eq!(
                     with.save_bytes().unwrap(),

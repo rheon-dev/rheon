@@ -798,6 +798,12 @@ impl OnlineModel for HoeffdingTreeRegressor {
         self.cfg.max_state_bytes = cap;
     }
 
+    /// The trees' packed bytes as its cap holds them: their structure and a
+    /// reserve for each active leaf's observers.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.reserved_bytes())
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::HoeffdingTreeRegressor(Box::new(self.clone())))
     }

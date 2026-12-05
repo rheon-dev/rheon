@@ -3497,6 +3497,19 @@ impl OnlineModel for Sgd {
         self.cfg.max_state_bytes = cap;
     }
 
+    /// The MAD's sketches under `loss = "huber"`, whose buckets the
+    /// residuals' spread places within their band, and the refit's buffers
+    /// as they hold their rows, over a count of rows or a span of the clock.
+    fn grown_bytes(&self) -> Option<u64> {
+        let mad = self
+            .mad
+            .iter()
+            .map(crate::EwQuantile::held_bytes)
+            .sum::<u64>();
+        let refit = self.refit.iter().map(RefitBuf::held_bytes).sum::<u64>();
+        Some(mad.saturating_add(refit))
+    }
+
     fn held_state(&self) -> Option<(u64, u64)> {
         self.cfg.refit_clock.is_some().then(|| {
             let held = self.refit.iter().map(RefitBuf::held_bytes).sum();

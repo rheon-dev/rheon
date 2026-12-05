@@ -73,17 +73,24 @@ impl RandomCutForestCfg {
 
     /// Fixed per-group state bytes at full capacity (`tree_size` points).
     pub fn state_bytes(&self) -> u64 {
+        self.state_bytes_at(self.tree_size)
+    }
+
+    /// The state's bytes with `points` points in each tree, its ring of
+    /// `tree_size` point slots whole: [`Self::state_bytes`] at `tree_size`.
+    pub fn state_bytes_at(&self, points: usize) -> u64 {
         let Some(d) = self.d_eff() else {
             return u64::MAX;
         };
         let d = d as u64;
         let ts = self.tree_size as u64;
+        let pts = points.min(self.tree_size) as u64;
         let nt = self.n_trees as u64;
         let branch = 28u64.saturating_add(16u64.saturating_mul(d));
         let leaf = 12u64;
-        let per_tree = ts
+        let per_tree = pts
             .saturating_mul(branch)
-            .saturating_add(ts.saturating_add(1).saturating_mul(leaf));
+            .saturating_add(pts.saturating_add(1).saturating_mul(leaf));
         let ring = ts.saturating_mul(8u64.saturating_mul(d).saturating_add(8));
         let shingle = (self.shingle_size.saturating_sub(1) as u64)
             .saturating_mul(self.n_features as u64)
@@ -820,6 +827,11 @@ impl RandomCutForest {
 }
 
 impl OnlineModel for RandomCutForest {
+    /// The forest at the points it holds now, its ring of point slots whole.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.cfg.state_bytes_at(self.fifo.len()))
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): its warm-up.
     #[inline]
     fn own_reason(&self) -> crate::Reason {

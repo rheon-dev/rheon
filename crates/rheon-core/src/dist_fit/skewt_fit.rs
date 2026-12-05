@@ -381,6 +381,17 @@ impl Likelihood<4, 10> for SkewTLikelihood {
 }
 
 impl SkewTFit {
+    /// The start's buffer, whose rows the group's cap bounds
+    /// ([`super::DistFitCfg::start_rows`]).
+    pub(crate) fn start_mut(&mut self) -> &mut Start {
+        &mut self.start
+    }
+
+    /// The rows the start's buffer holds.
+    pub(crate) fn start_len(&self) -> usize {
+        self.start.rows.len()
+    }
+
     pub(super) fn new() -> Self {
         Self {
             kappa: 0.0,

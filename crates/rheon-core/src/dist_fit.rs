@@ -1042,7 +1042,48 @@ impl DistFit {
     }
 }
 
+impl DistFit {
+    /// The rows every target's start buffers now.
+    fn start_rows_held(&self) -> usize {
+        self.t.iter().map(TFit::start_len).sum::<usize>()
+            + self.skewt.iter().map(SkewTFit::start_len).sum::<usize>()
+            + self.ged.iter().map(GedFit::start_len).sum::<usize>()
+            + self.jsu.iter().map(Fit4::start_len).sum::<usize>()
+            + self.nig.iter().map(Fit4::start_len).sum::<usize>()
+    }
+}
+
 impl OnlineModel for DistFit {
+    /// The group's cap, a setting of the run: a state saved under another
+    /// goes on under this one, each start's buffer held at once to the rows
+    /// its share now holds, the oldest leaving first as they would at the
+    /// next row (review 2026-12-05, IMP-06: the cap a state was built with
+    /// was kept whatever the caller gave).
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        self.cfg.max_state_bytes = cap;
+        let bound = self.cfg.start_rows();
+        self.t.iter_mut().for_each(|f| f.start_mut().trim(bound));
+        self.skewt
+            .iter_mut()
+            .for_each(|f| f.start_mut().trim(bound));
+        self.ged.iter_mut().for_each(|f| f.start_mut().trim(bound));
+        self.jsu.iter_mut().for_each(|f| f.start_mut().trim(bound));
+        self.nig.iter_mut().for_each(|f| f.start_mut().trim(bound));
+    }
+
+    /// A family fitted by likelihood: the fits and the starts' buffered
+    /// rows, against the group's cap. The buffers are held under it by
+    /// their own bound, the oldest row leaving as a new one comes, so a row
+    /// never takes the state past it. `None` for the normal family, whose
+    /// state its settings fix.
+    fn held_state(&self) -> Option<(u64, u64)> {
+        self.cfg.family.fitted_by_likelihood().then(|| {
+            let fixed = self.cfg.n_targets as u64 * self.cfg.target_bytes() + 16;
+            let rows = self.start_rows_held() as u64 * start::ROW_BYTES;
+            (fixed.saturating_add(rows), self.cfg.cap())
+        })
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         out.extend(self.fit.iter().map(EwDiag::n_eff));
