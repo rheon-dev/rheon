@@ -155,6 +155,7 @@ FILES: list[str] = [
     "docs/how-to/merge-streams-by-the-clock.md",
     "docs/how-to/make-seasonal-features.md",
     "docs/how-to/compare-each-group-with-the-others.md",
+    "docs/how-to/aggregate-ticks-into-bars.md",
     "docs/how-to/keep-kmeans-centers-on-the-data.md",
     "docs/how-to/choose-micro-eps.md",
     "docs/how-to/choose-a-covariance-type.md",
