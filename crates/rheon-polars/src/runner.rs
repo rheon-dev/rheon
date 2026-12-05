@@ -580,7 +580,13 @@ impl RunConfig {
         // chunk. `Bank::new` fills each spec before it checks it
         // (`Spec::check`); a validation of its own here refused a spec the
         // bank would have filled (review 2026-09-12, S25).
-        let bank = Bank::new(self.specs.clone())?;
+        // A run that resumes a saved state is not refused what a load spares
+        // (`Bank::resuming`): the state's own load says it.
+        let bank = if self.load_state.is_some() {
+            Bank::resuming(self.specs.clone())?
+        } else {
+            Bank::new(self.specs.clone())?
+        };
         // And what the bank refuses at the first chunk of a run that keeps
         // its predictions, a formula target's embargo short of its window:
         // the dry run passed it and the run then refused it (task 154).

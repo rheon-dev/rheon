@@ -803,7 +803,16 @@ embargo needs a parent with the same `group`. A parent counting the whole
 bank's rows would learn each target before the child's group releases it and
 pass it on in its coefficients. Passing a
 column name as `coef_prior="<col>"` paired with `prior_weight` supplies the same
-row-varying prior mean from a `List(Float64)` column in the input frame. Both
+row-varying prior mean from a `List(Float64)` column in the input frame. A
+row's value there is the prior after that row, and may hold the row's
+target, so a new bank refuses a column prior beside `embargo`, `label_clock`
+or a formula target, where the rows a row releases would be learned with its
+value before it is scored. Where the targets are formulas over window
+operators, a parent and child resolve them alike only under one `group`,
+`clock` and clock policy, which a new bank requires. On a row behind the
+parent's own clock, a stale row skipped or a row of weight 0, the parent's
+fit has learned a later clock's targets, and the child takes no prior from
+it. Both
 modes compose with `standardize=True`, `fit_intercept=False`, `ridge_scale`,
 `window_size`, linear `constraints`, and slope bounds (`coef_min`, `coef_max`,
 `coef_sum`), and update `se_coef`, `error_inflation`, and `support_coef` with

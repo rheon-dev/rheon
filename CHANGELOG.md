@@ -32,6 +32,62 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A column `coef_prior` beside `embargo`, `label_clock` or a formula
+  target is refused by a new bank** (PLAN 625 (1); review 2026-12-05,
+  IMP-01). A row's column value is the prior after that row, and may hold
+  its target, as an upstream spec's `coef` does; under a delay the rows a
+  row releases were learned with its value before it was scored, so the
+  row's own target reached its prediction (`pred_y` at row 5 went from 0.0
+  to 999.998 under `embargo=5` when only that row's column changed). Use
+  `prior_from`, which holds the two delays apart. A state saved with the
+  combination still loads, re-saves byte for byte and runs as before, and
+  says so in a notice; a run of the command line that resumes such a state
+  is not refused either. The docstring now says to give an upstream spec
+  `coef_every=0`, whose `coef` is otherwise written only on each group's
+  last row of a chunk, so a prior read from it moved with the chunking.
+- **A `prior_from` parent read at a row behind its own clock hands its
+  child no prior** (PLAN 625 (2); review 2026-12-05, THY-01). A pooled
+  parent that skipped a stale row (`on_step_back="skip"`), or scored a row
+  of weight 0 the clock would refuse as a step back, gave a grouped child
+  the fit it held there, which had learned another group's label from a
+  later clock: a child's first prediction for a symbol read 100.0, a label
+  released only at ts=10, at ts=2. The parent now captures nothing on such
+  a row, so the child takes no prior there and commits none from it; its
+  prediction equals that of a twin whose parent never saw the later rows.
+  The plan a row is scheduled by keeps its size (144 bytes). Moves:
+  `ewridge.*` with `prior_from`, on a child's rows behind its parent's
+  clock and on the child's next row of that group.
+- **A `seqtest` whose side has a formula target is refused by a new
+  bank** (PLAN 625 (3); review 2026-12-05, THY-01): a formula target is
+  known only once its window closes, so the side writes no residual on the
+  row it scores, and the test counted nothing on any row, with no warning.
+  Write the formula out with `rp.stream.with_windows` and compare on that
+  column. A saved state loads and is told, as above.
+- **A `prior_from` pair whose targets are formulas over window operators
+  needs one clock policy** (PLAN 625 (4); review 2026-12-05, IMP-02): each
+  spec resolves its formulas over its own groups on its own clock, so a
+  pooled parent of a grouped child resolved a per-symbol markout across the
+  symbols, another quantity under the same text. A new bank refuses a
+  parent whose `group`, `clock`, `gap_cap`, `session`, `session_gap`,
+  `restart_after_step_back` or `on_step_back` differs, naming each
+  difference. A saved state loads and is told, as above.
+- **`rp.stream.embargo` on a float clock** (PLAN 627; review 2026-12-05,
+  THY-02). Where `clock + delay` rounds back to `clock`, as a delay of 100
+  does on epoch nanoseconds in a `Float64` (steps of 256 at today's dates),
+  the merge put each row's learn copy before its own predict copy, and a
+  bank learned the row before predicting it. The query now refuses such a
+  row when it runs, as the integer clock's strict cast does, and so a sum
+  past the largest double or a clock that is not finite. A `Float32` clock
+  is added in `Float64`, and both copies' clocks come back as `Float64`:
+  its epoch seconds have steps of 128, which a delay of 30 vanished into.
+  On the predict copy a weight a bank cannot use (null, NaN, infinite, past
+  `1e100`, below 0) is kept rather than made 0, so the bank skips or
+  refuses the row as under a spec's own `embargo`, where a `2e100` or a
+  `-1.0` was served. No stream that held its delay moves, but the `Float32`
+  clock's dtype.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

@@ -76,6 +76,7 @@ impl Stream {
         let stamp = (spec.reads_at_stamp() || spec.label_clock.is_some())
             .then(|| read_stamp(clock_state, cfg, &self.exact_caps, c, session))
             .flatten();
+        let behind = steps_back(clock_state, cfg, &self.exact_caps, c, session);
         RowPlan {
             ri,
             i,
@@ -90,6 +91,7 @@ impl Stream {
             session_changed: false,
             backwards: false,
             stale: false,
+            behind,
             capped: false,
             accept,
             want_coef: false,
@@ -117,11 +119,35 @@ pub(super) fn read_stamp(
     session: Option<u64>,
 ) -> Option<Stamp> {
     let adv = clock.clone().advance_stamped(cfg, caps, c, session, true);
-    if adv.backwards.is_none() && !adv.skipped_step_back {
+    if !refused_as_step_back(&adv) {
         return adv.stamp;
     }
     clock
         .clone()
         .advance_stamped(cfg, caps, clock.last_clock(), session, true)
         .stamp
+}
+
+/// Whether the clock, learning a row at `c`, would refuse it as a step back
+/// or skip it as stale: the case [`read_stamp`] reads at the last learned
+/// row's stamp instead.
+fn refused_as_step_back(adv: &rheon_core::ClockAdvance) -> bool {
+    adv.backwards.is_some() || adv.skipped_step_back
+}
+
+/// Whether a row only scored at `c` sits behind the last learned row's
+/// clock, by the rule the clock would refuse or skip it by were it learned
+/// ([`refused_as_step_back`]): a restart a step back starts is no such row,
+/// since it is scored by a fresh state. Only a clock below the last
+/// learned row's can be one, so the step is read on a copy only for such a
+/// row; the rest, nearly every row of weight 0, pay one comparison.
+pub(super) fn steps_back(
+    clock: &ClockState,
+    cfg: &rheon_core::ClockCfg,
+    caps: &rheon_core::ExactCaps,
+    c: Option<ClockValue>,
+    session: Option<u64>,
+) -> bool {
+    let below = matches!((c, clock.last_clock()), (Some(c), Some(p)) if c.is_before(p));
+    below && refused_as_step_back(&clock.clone().advance_stamped(cfg, caps, c, session, true))
 }

@@ -2419,6 +2419,7 @@ impl Stream {
                     session_changed: false,
                     backwards: true,
                     stale: true,
+                    behind: true,
                     capped: false,
                     accept: false,
                     want_coef: false,
@@ -2488,6 +2489,7 @@ impl Stream {
                 session_changed: adv.session_changed,
                 backwards: below && !adv.session_changed,
                 stale: false,
+                behind: false,
                 capped: adv.capped,
                 accept,
                 want_coef,
@@ -3218,6 +3220,7 @@ impl Stream {
                 session_changed: false,
                 backwards: false,
                 stale: false,
+                behind: false,
                 // Scoring moves nothing, the lag ring included: the classes
                 // below give the row a *copy* of the model in the state a
                 // learning stream would have reached before reading it, its
@@ -3665,6 +3668,13 @@ struct RowPlan {
     backwards: bool,
     /// Skipped as a stale backward step under `on_step_back = "skip"`.
     stale: bool,
+    /// Read at a clock behind the last accepted row's: a stale row skipped,
+    /// or a row of weight 0 the clock would refuse as a step back
+    /// ([`weightless::read_stamp`]'s case). The state it reads has learned
+    /// rows from a later clock, so a `prior_from` parent captures nothing on
+    /// it (task 625 (2); review 2026-12-05, THY-01): a grouped child read
+    /// there a fit that had learned another group's later label.
+    behind: bool,
     /// The clock jumped further than `gap_cap`, so the delta the models
     /// see is the ceiling. Anything lagged by *rows* is stale
     /// (`OnlineModel::clear_lags`, docs/PLAN.md task 47).
@@ -4289,7 +4299,10 @@ fn run_instance(
             }
         }
         if !plan.accept {
+            // A row behind the parent's clock captures nothing: the state
+            // has learned rows from a later clock (`RowPlan::behind`).
             if plan.direct()
+                && !plan.behind
                 && plan.ri < n_rows
                 && let Some((cap, row_start)) = capture.as_mut()
             {
@@ -4467,7 +4480,9 @@ fn run_instance(
             }
         });
         // Parent capture: pre-row coefficients before learning/updating this row.
+        // None on a row behind the parent's clock (`RowPlan::behind`).
         if emit
+            && !plan.behind
             && ri < n_rows
             && let Some((cap, row_start)) = capture.as_mut()
         {
@@ -5625,8 +5640,12 @@ fn run_instance(
             }
         }
         // Parent capture: post-row coefficients after learning, clock advance,
-        // zero-weight restore, and any drift reset.
-        if let Some((cap, row_start)) = capture.as_mut() {
+        // zero-weight restore, and any drift reset. None after a row behind
+        // the parent's clock (`RowPlan::behind`): the child that learns its
+        // row there would carry the later fit on as its prior.
+        if !(emit && plan.behind)
+            && let Some((cap, row_start)) = capture.as_mut()
+        {
             let target_ri = if emit { ri } else { plan.drift_ri };
             if target_ri < n_rows {
                 let held_after = inst.pending_clock.as_deref().copied().unwrap_or(0.0);

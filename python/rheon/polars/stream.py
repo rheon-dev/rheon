@@ -129,6 +129,33 @@ _INTEGER_CLOCKS = (
 )
 
 
+#: The largest magnitude a bank reads as a value: past it a feature, target
+#: or weight is missing, as a null is (``rheon_core::INPUT_BOUND``).
+_INPUT_BOUND = 1e100
+
+
+def _landing_after(clock: pl.Expr, later: pl.Expr, name: str, delay: float) -> pl.Expr:
+    """``later``, refused when the plan runs on a row where it is not a finite
+    number above ``clock``: a learn copy there would be merged at or before
+    its own row's prediction.
+
+    Polars has no expression that raises, so the refusal is a strict cast of
+    the message to a number, made only on such a row: the cast fails there,
+    with the message among the values it names, and nowhere else.
+    """
+    lands_at_or_before = (~later.is_finite() | (later <= clock)).fill_null(False)
+    msg = (
+        f"rp.stream.embargo: on clock column {name!r}, a row's clock plus delay {delay!r} is not "
+        "a finite number above the clock. Where a float has too few digits for the delay, as "
+        "epoch nanoseconds in a Float64 do, the sum rounds back to the clock, and the row's "
+        "lesson would come before its own prediction; a sum past the largest float, or a clock "
+        "that is not finite, has no place after the row. Subtract an origin from the clock, so "
+        "that its values are small, or give the clock as a Datetime or an integer."
+    )
+    refused = pl.when(lands_at_or_before).then(pl.lit(msg)).cast(pl.Float64, strict=True)
+    return pl.when(lands_at_or_before.not_()).then(later).otherwise(refused)
+
+
 @overload
 def embargo(
     lf: pl.LazyFrame,
@@ -190,11 +217,17 @@ def embargo(
         the learn copy's clock is the column plus the delay: a ``Date`` clock
         takes whole days, where ``"12h"`` would be cut to nothing. On an
         integer clock a whole ``delay``, ``5.0`` as well as ``5``, keeps the
-        clock's dtype.
+        clock's dtype. On a ``Float32`` clock the learn copy's clock is
+        added in ``Float64``, and both copies' clocks come back as
+        ``Float64``: a ``Float32`` holding epoch seconds has steps of 128
+        seconds, which a shorter delay would vanish into.
     ``weight``
         An existing weight column, of any numeric dtype, to carry onto the
-        learn rows and set to 0 on the predict rows. It comes back as
-        ``Float64``, the number a bank reads it as. The default, ``None``, adds
+        learn rows and set to 0 on the predict rows. A weight a bank cannot
+        use, one that is null, NaN, infinite, past ``1e100`` or below 0, is
+        kept on the predict row too, so the bank skips or refuses that row as
+        it does under a spec's ``embargo``, rather than serving it. It comes
+        back as ``Float64``, the number a bank reads it as. The default, ``None``, adds
         a weight column named ``role + "_weight"``: 1 on learn rows and 0 on
         predict rows. Pass that name to the spec's ``weight=``.
     ``role``
@@ -214,8 +247,9 @@ def embargo(
          - carrying
        * - a predict row
          - ``clock``
-         - its weight forced to 0, so the model predicts it and learns
-           nothing from it
+         - its weight set to 0, so the model predicts it and learns
+           nothing from it (a weight a bank cannot use is kept, as
+           ``weight`` says)
        * - a learn row
          - ``clock + delay``
          - the same features and target at the row's own weight (1 without
@@ -256,7 +290,13 @@ def embargo(
     ``polars.exceptions.InvalidOperationError``
         When the query runs, if an integer clock within ``delay`` of its dtype's
         top cannot hold its learn copy. Polars names the column, where wrapping
-        the clock around would put the learn copy before the stream.
+        the clock around would put the learn copy before the stream. And on a
+        float clock, where a row's ``clock + delay`` is not a finite number
+        above its clock: epoch nanoseconds in a ``Float64`` have steps of 256
+        at today's dates, so a delay of 100 rounds back to the clock and the
+        row's lesson would come before its own prediction. The error's text
+        says so. Subtract an origin from the clock, or give it as a
+        ``Datetime`` or an integer.
     :class:`~rheon.polars.ConsumedSourceWarning`
         A warning, not an error, issued as the query is built when the input
         reads a source written in Python (Notes).
@@ -384,7 +424,19 @@ def embargo(
             )
             raise ValueError(msg)
         later = pl.col(clock) + delay
-        if schema[clock].is_integer():
+        if schema[clock].is_float():
+            # A float clock's learn copy must land after its row, or the
+            # merge puts the row's lesson before its own prediction (hard
+            # rule 2). Where `clock + delay` rounds back to `clock` -- epoch
+            # nanoseconds in a Float64, epoch seconds in a Float32 -- or
+            # overflows, it did, in silence (task 627; review 2026-12-05,
+            # THY-02). A narrower float is added in Float64, which holds a
+            # Float32's every value exactly and has 29 more bits for the sum;
+            # and the copy that cannot land after its row is refused when
+            # the plan runs, as the integer clock's strict cast is.
+            wide_clock = pl.col(clock).cast(pl.Float64)
+            later = _landing_after(wide_clock, wide_clock + delay, clock, delay)
+        elif schema[clock].is_integer():
             # The learn copy's clock must keep the column's dtype, or the
             # merge of the two copies dies in a SchemaError; `delay=5.0`, the
             # example above, did (review 2026-10-05, YB3).
@@ -451,6 +503,21 @@ def embargo(
     # both, so the two schemas agree whatever the column's dtype; `w * 0.0`
     # beside an integer `w` died in the merge (review round 4, YB2).
     weight_value = pl.col(weight).cast(pl.Float64) if weight is not None else None
+    # The predict copy learns nothing, so a usable weight is 0 there; a
+    # weight a bank cannot use -- null, NaN, infinite, past 1e100, or below
+    # 0 -- is passed through, so that the bank skips or refuses the row as
+    # a spec's own `embargo` does, where `w * 0.0` made a `2e100` or a `-1.0`
+    # into a weight of 0 and served the row (task 627).
+    predict_weight = (
+        pl.when((weight_value >= 0.0) & (weight_value <= _INPUT_BOUND))
+        .then(pl.lit(0.0))
+        .otherwise(weight_value)
+        if weight_value is not None
+        else pl.lit(0.0)
+    )
+    # A narrower float clock is held in Float64 in both copies, as its
+    # learn copy's sum is (above), so the two merge on one dtype.
+    float_widened = schema[clock].is_float() and schema[clock] != pl.Float64
     # The two helper columns take names the input does not hold: fixed
     # names made a polars error of an input that held them (review
     # 2026-11-23, PY-7).
@@ -460,8 +527,9 @@ def embargo(
         order, key = f"_{order}", f"_{key}"
     predict = lazy.with_columns(
         pl.lit("predict").alias(role),
-        (weight_value * 0.0 if weight_value is not None else pl.lit(0.0)).alias(wcol),
+        predict_weight.alias(wcol),
         pl.lit(1, pl.UInt8).alias(order),
+        *([pl.col(clock).cast(pl.Float64)] if float_widened else []),
     )
     learn = lazy.with_columns(
         pl.lit("learn").alias(role),

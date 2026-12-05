@@ -1026,6 +1026,99 @@ class TestEmbargoItself:
         doc = " ".join((stream.embargo.__doc__ or "").split())
         assert "reads its input twice" in doc
 
+    # Task 627 (review 2026-12-05, THY-02): on a float clock `clock + delay`
+    # can round back to `clock`, and the merge then put the row's learn copy,
+    # first at a tie, before its own predict copy (hard rule 2).
+
+    @pytest.mark.parametrize("lazy", [False, True])
+    def test_a_float_clock_whose_delay_rounds_away_is_refused_when_the_plan_runs(self, lazy):
+        """Epoch nanoseconds in a Float64 have steps of 256 at 1.79e18, so a
+        delay of 100 rounded back to the clock: the row's lesson was merged
+        before its own prediction, and a bank's first predict row read a
+        weight of 1. The refusal comes when the plan runs, as the integer
+        clock's does, and says why and what to do."""
+        df = pl.DataFrame({"t": [1.79e18, 1.79e18 + 1024.0], "x": [1.0, 1.0], "y": [50.0, -50.0]})
+        assert df["t"][0] + 100.0 == df["t"][0]
+        if lazy:
+            # Built without a refusal: whether a row's sum moved is known
+            # only as the rows go through.
+            run = stream.embargo(df.lazy(), clock="t", delay=100.0).collect
+        else:
+
+            def run() -> pl.DataFrame:
+                return stream.embargo(df, clock="t", delay=100.0)
+
+        # 2.1.0 gave learn, predict, learn, predict: each row's lesson first.
+        with pytest.raises(pl.exceptions.InvalidOperationError) as e:
+            run()
+        words = " ".join(str(e.value).split())
+        assert "rp.stream.embargo: on clock column 't', a row's clock plus delay 100.0" in words
+        assert "the row's lesson would come before its own prediction" in words
+        assert "Subtract an origin from the clock" in words
+        # Past the largest double, and a clock that is not finite.
+        for t, delay in (([1e308, 1.5e308], 1e308), ([0.0, float("inf")], 1.0)):
+            with pytest.raises(pl.exceptions.InvalidOperationError, match="not a finite number"):
+                stream.embargo(pl.DataFrame({"t": t, "x": [1.0, 1.0]}), clock="t", delay=delay)
+
+    def test_a_float32_clock_is_added_in_float64(self):
+        """A Float32 holding epoch seconds has steps of 128 at 1.79e9, so a
+        delay of 30 rounded back to the clock as well. Added in Float64, which
+        holds every Float32 exactly, the learn copy lands at the clock plus
+        the delay, after its own prediction, and both copies' clocks come
+        back as Float64."""
+        t32 = pl.Series("t", [1.79e9, 1.79e9 + 512.0], dtype=pl.Float32)
+        df = pl.DataFrame({"t": t32, "x": [1.0, 1.0], "y": [50.0, -50.0]})
+        out = stream.embargo(df, clock="t", delay=30.0)
+        assert out.schema["t"] == pl.Float64
+        t64 = t32.cast(pl.Float64).to_list()
+        assert out.select("t", stream.ROLE).rows() == [
+            (t64[0], "predict"),
+            (t64[0] + 30.0, "learn"),
+            (t64[1], "predict"),
+            (t64[1] + 30.0, "learn"),
+        ]
+        # Through a bank, the first prediction has learned nothing.
+        s = spec(weight="_online_role_weight", gap_cap=1e30, half_life=1e30, min_weight=0.5)
+        scored = rp.ModelBank([s]).fit_predict(out).filter(pl.col(stream.ROLE) == "predict")
+        assert scored["m"].struct.field("weight_sum").to_list() == [0.0, 1.0]
+
+    def test_a_float_clock_that_holds_its_delay_is_unchanged(self):
+        """A valid float stream moves nothing: the documented example."""
+        out = stream.embargo(pl.DataFrame({"t": [0.0, 1.0, 2.0]}), clock="t", delay=1.0)
+        assert out.schema["t"] == pl.Float64
+        assert out.rows() == [
+            (0.0, 0.0, "predict"),
+            (1.0, 1.0, "learn"),
+            (1.0, 0.0, "predict"),
+            (2.0, 1.0, "learn"),
+            (2.0, 0.0, "predict"),
+            (3.0, 1.0, "learn"),
+        ]
+
+    def test_an_unusable_weight_is_kept_on_the_predict_copy(self):
+        """``w * 0.0`` made ``2e100`` (past the bound a bank reads a value
+        to) and ``-1.0`` into a weight of 0 on the predict copy, which a bank
+        then served, where a spec's own ``embargo`` skips the first and
+        refuses the second at the row. A usable weight is still 0 there, and
+        a null or a NaN stays as it was."""
+        w = [2e100, -1.0, float("nan"), None, 3.0, 0.0, 1e100]
+        n = len(w)
+        df = pl.DataFrame({"t": [float(i) for i in range(n)], "w": w, "x": [1.0] * n})
+        out = stream.embargo(df, clock="t", delay=0.5, weight="w")
+        got = out.filter(pl.col(stream.ROLE) == "predict")["w"].to_list()
+        assert got[:2] == [2e100, -1.0]
+        assert math.isnan(got[2])
+        assert got[3:] == [None, 0.0, 0.0, 0.0]
+        learn = out.filter(pl.col(stream.ROLE) == "learn")["w"].to_list()
+        assert learn[:2] == [2e100, -1.0] and learn[3:] == [None, 3.0, 0.0, 1e100]
+        # A bank refuses the negative weight at the predict copy, before it
+        # serves the row, as it does under the spec's own embargo.
+        s = spec(weight="w", gap_cap=5.0)
+        with pytest.raises(
+            ValueError, match="has the value -1 at row 2 .*a weight must be at least 0"
+        ):
+            rp.ModelBank([s]).fit_predict(out.head(3).with_columns(y=pl.col("x")))
+
 
 # ---------------------------------------------------------------------------
 # Every kind that takes an embargo (task 278, batch 15)
