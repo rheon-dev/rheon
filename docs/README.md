@@ -61,6 +61,7 @@ mechanism.
 | [how-to/fit-locally-along-a-feature.md](how-to/fit-locally-along-a-feature.md) | you want a fit of the rows near each value of a feature, such as a curve — how to sort by the feature and use it as the clock, with `half_life` as the bandwidth |
 | [how-to/learn-targets-known-late.md](how-to/learn-targets-known-late.md) | your target is known only some time after its row, and you want each row predicted where it sits and learned once its target is known |
 | [how-to/aggregate-ticks-into-bars.md](how-to/aggregate-ticks-into-bars.md) | you have a stream of trades and want volume, dollar, tick or imbalance bars in place of time bars — how to make them with `rp.stream.bars`, sign trades with `rp.ops.tick_sign`, and go on a file at a time |
+| [how-to/checkpoint-a-pipeline-of-stages.md](how-to/checkpoint-a-pipeline-of-stages.md) | your run chains stages that each keep a state, such as window features and a bank — how to save them as one file with `rp.stream.save_checkpoint`, written whole or not at all, and resume every stage from it with `load_checkpoint` |
 | **How-tos: features and targets** | |
 | [how-to/make-window-features.md](how-to/make-window-features.md) | you want features that look back over the stream, made as columns before the bank |
 | [how-to/make-a-target-that-looks-ahead.md](how-to/make-a-target-that-looks-ahead.md) | you want a target computed from the rows after each row, as a column or as a formula target the bank holds until its window closes |
