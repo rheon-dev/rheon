@@ -1,0 +1,415 @@
+# PLAN 586 I0: the performance round's Intel side, on GitHub's x86-64 runners (no VM).
+# A throwaway: it lives on vm-tools/perf-586 only and never reaches main.
+#
+#   I1  counts   Callgrind with cache and branch simulation (ubuntu-24.04), every case of
+#                vm-tools/perf-586/cases.tsv at v200 (2.0.0's cases), pre584 and v210, with
+#                callgrind_annotate's per-function profiles kept.
+#   I2  time     ABBA wall time with an identical-binary control, the 2.0.0 cases v200
+#                against v210 and the new ones pre584 against v210, on ubuntu-24.04 and
+#                macos-15-intel, in both code layouts, two replicas; each figure labelled
+#                with its CPU. perf stat if the runner has a PMU.
+#   I3  rss      Linux peak resident memory of the bank's standard runs at each of review
+#                584's merges (vm-tools/perf-586/rss-shas.txt), each run three times, and
+#       massif   Massif at the two ends (3d174eac1, v2.1.0), whose peak trees `summary` diffs.
+#   summary      every artifact collated into one markdown table (the job summary and the
+#                perf586-summary artifact).
+#
+# The lesson of x86-583 (run 46155207249, cancelled at 13 h 44 min): one job did
+# everything. Here the binaries are built once per (os, build, layout) and shared as
+# artifacts, every measuring job is a shard well under its timeout, and no Python wheel
+# shares a job with native timing. Expected (cold, no cache of target/): build 20-35 min
+# Linux, 30-50 min macOS-intel; counts 25-50 min a shard; time 30-60 min a shard; rss
+# 25-35 min a sha; massif 30-50 min. About 100 jobs against the account's 20 concurrent
+# (5 macOS), so 4-5 hours end to end, the macOS-intel timing the long pole.
+#
+# Every job pins its image (ubuntu-24.04, not -latest: 26.04's tmpfs /tmp quota and
+# sudo-rs broke mutants), logs its machine (machine-report) and reads one toolchain, the
+# one budgets.toml pins, so a count differs between builds by code alone.
+name: perf 586 (Intel side)
+
+on:
+  push:
+    branches: [vm-tools/perf-586]
+
+permissions:
+  contents: read
+
+# A re-push replaces the run: its builds would be of a harness or case list since changed.
+concurrency:
+  group: perf-586-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  UV_PYTHON: "3.12"
+  V200_SHA: 5122b435eab9430d7c721b846835df143b4f933c
+  PRE584_SHA: 3d174eac1d2d5b8647c4909ad56c5da9caaeaa0f
+  V210_SHA: 143eb1f238eb69f7cec3bf71f7c1ad2a5ab08f83
+
+jobs:
+  # The case table's form and the harness's presence, before an hour of building; and
+  # I3's shas as a matrix.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      rss: ${{ steps.rss.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: the cases and the harness
+        run: python3 vm-tools/perf-586/cases.py check
+      - name: I3's shas
+        id: rss
+        run: echo "matrix=$(python3 vm-tools/perf-586/cases.py rss-matrix)" >> "$GITHUB_OUTPUT"
+
+  # The harness at each build, in each layout, on each OS: one binary a job.
+  build:
+    needs: plan
+    name: build ${{ matrix.build.name }} ${{ matrix.layout }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel]
+        build:
+          - { name: v200, sha: 5122b435eab9430d7c721b846835df143b4f933c }
+          - { name: pre584, sha: 3d174eac1d2d5b8647c4909ad56c5da9caaeaa0f }
+          - { name: v210, sha: 143eb1f238eb69f7cec3bf71f7c1ad2a5ab08f83 }
+        layout: [default, aligned]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/machine-report
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.build.sha }}
+          path: src
+      - name: free disk and use a leaner linker (Linux)
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/linux-build-prep
+      # The toolchain budgets.toml pins, for every sha: src's rust-toolchain.toml names
+      # `stable`, which RUSTUP_TOOLCHAIN overrides, as budgets.yml does.
+      - name: the pinned toolchain
+        id: pins
+        run: |
+          toolchain=$(sed -n 's/^toolchain = "\(.*\)"$/\1/p' budgets.toml)
+          test -n "$toolchain"
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+        with:
+          toolchain: ${{ steps.pins.outputs.toolchain }}
+      # The registry only: twelve target/ directories would evict main's caches.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src
+          shared-key: perf586-${{ matrix.os }}
+          cache-targets: "false"
+          save-if: ${{ matrix.build.name == 'v210' && matrix.layout == 'default' }}
+      - name: build
+        run: bash vm-tools/perf-586/build.sh "${{ matrix.build.name }}" src "${{ matrix.layout }}" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf586-bin-${{ matrix.os }}-${{ matrix.build.name }}-${{ matrix.layout }}
+          path: ${{ runner.temp }}/out/perf586.${{ matrix.build.name }}.${{ matrix.layout }}
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf586-manifest-${{ matrix.os }}-${{ matrix.build.name }}-${{ matrix.layout }}
+          path: |
+            ${{ runner.temp }}/out/manifest.*.tsv
+            ${{ runner.temp }}/out/alignment.*.txt
+          if-no-files-found: warn
+
+  # I1: Callgrind, cases sharded six ways at each build.
+  counts:
+    needs: build
+    name: counts ${{ matrix.build }} ${{ matrix.shard }}/6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [v200, pre584, v210]
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/machine-report
+      - name: Valgrind and the frozen clock's library
+        uses: ./.github/actions/linux-build-prep
+        with:
+          packages: valgrind faketime
+          update-lists: "true"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: perf586-bin-ubuntu-24.04-${{ matrix.build }}-default
+          path: bins
+      # budgets.yml's frozen clock, shown to work: Polars draws its maps' hash seed from
+      # the time since the epoch, which moved a bank case's count by up to 2%.
+      - name: the frozen clock
+        id: clock
+        env:
+          FROZEN_AT: "2026-01-01 00:00:00"
+          TZ: UTC
+        run: |
+          valgrind --version
+          lib="$(dpkg -L libfaketime | grep '/libfaketime\.so\.1$')"
+          frozen="$(LD_PRELOAD="$lib" FAKETIME="$FROZEN_AT" date -u '+%F %T')"
+          echo "libfaketime: $lib; date under it: $frozen"
+          test "$frozen" = "$FROZEN_AT"
+          echo "lib=$lib" >> "$GITHUB_OUTPUT"
+      - name: count the shard's cases
+        env:
+          LD_PRELOAD: ${{ steps.clock.outputs.lib }}
+          FAKETIME: "2026-01-01 00:00:00"
+          FAKETIME_DONT_FAKE_MONOTONIC: "1"
+          NO_FAKE_STAT: "1"
+        run: |
+          chmod +x bins/perf586.*
+          { lscpu; echo; uptime; } > machine.txt 2>&1 || true
+          python3 vm-tools/perf-586/counts.py --bin "bins/perf586.${{ matrix.build }}.default" \
+            --build "${{ matrix.build }}" --shard "${{ matrix.shard }}/6" --out "$RUNNER_TEMP/counts"
+          cp machine.txt "$RUNNER_TEMP/counts/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf586-counts-${{ matrix.build }}-s${{ matrix.shard }}
+          path: ${{ runner.temp }}/counts/
+          if-no-files-found: warn
+
+  # I2: ABBA, each job one (runner, layout, replica, shard), both pairs of its shard.
+  time:
+    needs: build
+    name: time ${{ matrix.os }} ${{ matrix.layout }} r${{ matrix.replica }} ${{ matrix.shard }}/4
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel]
+        layout: [default, aligned]
+        replica: [1, 2]
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/machine-report
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: perf586-bin-${{ matrix.os }}-*-${{ matrix.layout }}
+          path: bins
+          merge-multiple: true
+      - name: ABBA, 6 rounds of 5 fresh setups, with the identical-binary control
+        run: |
+          set -euo pipefail
+          chmod +x bins/perf586.*
+          out=$RUNNER_TEMP/time
+          mkdir -p "$out"
+          { if [ "$RUNNER_OS" = Linux ]; then lscpu; else sysctl machdep.cpu hw.memsize hw.ncpu; fi
+            echo; uptime; } > "$out/machine.txt" 2>&1 || true
+          label="${{ matrix.os }} ${{ matrix.layout }} replica ${{ matrix.replica }} shard ${{ matrix.shard }}/4"
+          for pair in v200 pre584; do
+            build=$([ "$pair" = v200 ] && echo v200 || echo v210)
+            # Ids are [a-z0-9_]: word splitting is safe (and macOS's bash 3.2 has no mapfile).
+            ids=$(python3 vm-tools/perf-586/cases.py list --build "$build" \
+              --shard "${{ matrix.shard }}/4" --part t --base "$pair")
+            [ -n "$ids" ] || continue
+            # shellcheck disable=SC2086
+            python3 vm-tools/perf-586/ab_586.py --pair "$pair" --rounds 6 --reps 5 --out "$out" --label "$label" \
+              --a "bins/perf586.$pair.${{ matrix.layout }}" --b "bins/perf586.v210.${{ matrix.layout }}" $ids
+          done
+      # Hardware counters where the runner exposes a PMU: probed once, Linux, one job a shard.
+      - name: perf stat (probe, then the shard's cases)
+        if: runner.os == 'Linux' && matrix.replica == 1
+        continue-on-error: true
+        run: |
+          ids=$(python3 vm-tools/perf-586/cases.py list --build v210 --shard "${{ matrix.shard }}/4" --part t)
+          # shellcheck disable=SC2086
+          bash vm-tools/perf-586/perfstat.sh bins "${{ matrix.layout }}" "$RUNNER_TEMP/time/perfstat" $ids
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf586-time-${{ matrix.os }}-${{ matrix.layout }}-r${{ matrix.replica }}-s${{ matrix.shard }}
+          path: ${{ runner.temp }}/time/
+          if-no-files-found: warn
+
+  # I3: a release extension at each sha of review 584's line, its standard runs' peaks.
+  rss:
+    needs: plan
+    name: rss ${{ matrix.n }} ${{ matrix.short }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.rss) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/machine-report
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+          path: src
+      - name: free disk and use a leaner linker (Linux)
+        uses: ./.github/actions/linux-build-prep
+      # One toolchain for every sha, so the peak moves with the code alone.
+      - name: the pinned toolchain
+        id: pins
+        run: |
+          toolchain=$(sed -n 's/^toolchain = "\(.*\)"$/\1/p' budgets.toml)
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10
+        with:
+          toolchain: ${{ steps.pins.outputs.toolchain }}
+      # No uv cache: 27 lock files would be 27 entries, evicting main's.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10
+        with:
+          enable-cache: false
+      # As ci.yml builds the extension whose peak it holds: the project left out of the
+      # sync, then `maturin develop --release`.
+      - name: the sha's environment and extension
+        working-directory: src
+        run: |
+          uv sync --locked --no-install-project
+          uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
+      - name: the standard runs, three times each
+        env:
+          PERF586_SHA: ${{ matrix.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/rss"
+          src/.venv/bin/python vm-tools/perf-586/rss_586.py --src src --repeats 3 \
+            --label "${{ matrix.n }} ${{ matrix.short }}" --out "$RUNNER_TEMP/rss/rss.json"
+          { lscpu; free -m; uptime; } > "$RUNNER_TEMP/rss/machine.txt" 2>&1 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf586-rss-${{ matrix.n }}-${{ matrix.short }}
+          path: ${{ runner.temp }}/rss/
+          if-no-files-found: warn
+
+  # I3: Massif on one bank run, at the two ends of the line, one case a job.
+  massif:
+    needs: plan
+    name: massif ${{ matrix.build.name }} ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        build:
+          - { name: pre584, sha: 3d174eac1d2d5b8647c4909ad56c5da9caaeaa0f }
+          - { name: v210, sha: 143eb1f238eb69f7cec3bf71f7c1ad2a5ab08f83 }
+        case: [bocpd_runs, ew_cov_wide, ewridge_10_targets, ewridge_window]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/machine-report
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.build.sha }}
+          path: src
+      - name: free disk, a leaner linker and Valgrind
+        uses: ./.github/actions/linux-build-prep
+        with:
+          packages: valgrind
+          update-lists: "true"
+      - name: the pinned toolchain
+        id: pins
+        run: |
+          toolchain=$(sed -n 's/^toolchain = "\(.*\)"$/\1/p' budgets.toml)
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10
+        with:
+          toolchain: ${{ steps.pins.outputs.toolchain }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10
+        with:
+          enable-cache: false
+      - name: the sha's environment and extension
+        working-directory: src
+        run: |
+          uv sync --locked --no-install-project
+          uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
+      - name: Massif, pages as heap
+        env:
+          PYTHONMALLOC: malloc
+        run: |
+          set -euo pipefail
+          out=$RUNNER_TEMP/massif
+          mkdir -p "$out"
+          py=src/.venv/bin/python
+          "$py" vm-tools/perf-586/massif_586.py prepare --src src --case "${{ matrix.case }}" --dir "$out/in"
+          PYTHONPATH="$PWD/src/tests/_site" valgrind --tool=massif --pages-as-heap=yes --depth=40 --threshold=0.2 \
+            --max-snapshots=200 --massif-out-file="$out/massif.out" \
+            "$py" vm-tools/perf-586/massif_586.py run --dir "$out/in" | tee "$out/run.txt"
+          ms_print "$out/massif.out" > "$out/ms_print.txt"
+          rm -rf "$out/in"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf586-massif-${{ matrix.build.name }}-${{ matrix.case }}
+          path: ${{ runner.temp }}/massif/
+          if-no-files-found: warn
+
+  # Everything in one markdown table, whatever finished.
+  summary:
+    needs: [counts, time, rss, massif]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read  # CI's Budgets count of v210, for I1's calibration
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # a part that uploaded nothing leaves its section empty
+        with:
+          pattern: perf586-counts-*
+          path: all
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # a part that uploaded nothing leaves its section empty
+        with:
+          pattern: perf586-time-*
+          path: all
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # a part that uploaded nothing leaves its section empty
+        with:
+          pattern: perf586-rss-*
+          path: all
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # a part that uploaded nothing leaves its section empty
+        with:
+          pattern: perf586-massif-*
+          path: all
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # a part that uploaded nothing leaves its section empty
+        with:
+          pattern: perf586-manifest-*
+          path: all
+      # CI's own count at v210 (the Budgets run on its push), to calibrate I1 against.
+      - name: the Budgets count at v210
+        continue-on-error: true
+        run: |
+          id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow budgets.yml --commit "$V210_SHA" \
+            --status success --json databaseId -q '.[0].databaseId')
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n "budgets-instructions-$V210_SHA" -D calib
+      - name: collate
+        run: |
+          calib=()
+          [ -f calib/measured.json ] && calib=(--calibration calib/measured.json)
+          python3 vm-tools/perf-586/collate.py --in all "${calib[@]}" > SUMMARY.md
+          cat SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf586-summary
+          path: SUMMARY.md

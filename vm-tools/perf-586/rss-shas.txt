@@ -1,0 +1,30 @@
+# I3's shas: review 584's first-parent line from its base 3d174eac1 to v2.1.0 143eb1f23,
+# every merge on it plus the columns of .claude/coord/584/budgets-bisect.txt, oldest first.
+# <n> <sha> <subject>
+01 3d174eac1d2d5b8647c4909ad56c5da9caaeaa0f WAVE-19 fix: dist_fit's docstring says 'solved again' (re-solve is a retired word)
+02 6ff458aa7da400cc9d3776ccbe217a1a2e099e39 PLAN 584: merge fix-584-M1
+03 b1bdda4a4f01c97a8804cd97b529c3de6330bba6 PLAN 584: merge fix-584-M4
+04 9f50aa10793ba4947d6fc600be4f98358513551a PLAN 584: merge fix-584-M6
+05 b1d14a2610e3adb6d8ce115ca355f251ef556710 PLAN 584: merge fix-584-B1
+06 328cbb3c526bff16b44e2c6a6a63abb7abe9c01d PLAN 584: merge fix-584-B2
+07 d6915e584540a420f87a49100502edc3d8082d01 PLAN 584: merge fix-584-B4
+08 4a2533c9c8bc5d102b6e46a6688b0227f9ce0f4e PLAN 584: merge fix-584-B5
+09 3906afcda9b5dbbb977e2f48addd876ff9943091 PLAN 584: merge fix-584-B4 (B4c)
+10 fe4b8c5c945ca5d384104b1ac32bd5b803f45c23 PLAN 584: merge fix-584-B3
+11 ce86bc03cca9a22815ed58f1beaeedb2b5c7b9ab PLAN 584: merge fix-584-B2
+12 a42aeac32a4b10c206b5570b6259f3a0765549f4 PLAN 584 (integration): cargo fmt
+13 4117a67a7f4d99ebe62483823373e6db589899a3 PLAN 584: merge fix-584-B1
+14 82bdafcbeb1d73227db01899107c85b4c65878e6 PLAN 584: merge fix-584-B2d
+15 c48a4b42fbb789aacd3a0fab01d3889b6053a68d PLAN 584: merge fix-584-B3
+16 d14470add8dd32a51dfd65e8f92fff819443431f PLAN 584 (integration): schema-72 fixtures regenerated on the merged tree (gmm's at-moment
+17 25ae53c524877649fad19e3b0a27ed1612b3309b PLAN 584: merge cc-B
+18 f062b0e10748e914ca8be27e5b507fec65659541 PLAN 584: merge cc-C
+19 1ecbf896634bb62c0985d264ef69d0c1012caf9d PLAN 584: merge cc-A
+20 4bf437a056e0d2b82be3839d4dea0d6a85dfca91 PLAN 584 CC5 (step allocations): a Step carries each target's own weight only where it is 
+21 e76502a61bea07597afd7d3d03775140df626e08 PLAN 584 X3-7: ddsketch collapses at its cap, as DDSketch's bounded form does: where a row
+22 3d0500f68b5a18acae8573d83b47d6287aac40a9 PLAN 584: merge cc-D
+23 ad35a4a8a0ee9c4cfced16020c57e371cfd04bc5 PLAN 584: merge docs-A
+24 14b9f6c7c5597430e0734ef3816392ce11b8386d PLAN 584 P4a-6: invert's detail struct reads its reason as the global Categorical (the gat
+25 c5b47e4db4f9caa3f6d3f28f8dc2a0a51d7341fb PLAN 585: merge rel-fix (CI clippy 1.100, Windows UTF-8 output, realized R oracle test)
+26 f0ec120da2b8666c77740df0c2b779a18b1938be PLAN 585: merge rel-budgets (three regressions fixed bit-identical, raises with causes, ti
+27 143eb1f238eb69f7cec3bf71f7c1ad2a5ab08f83 PLAN 585 H: max_held_rows under embargo, the held rows a settings-sized part of the group'
