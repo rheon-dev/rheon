@@ -1180,6 +1180,20 @@ impl OnlineModel for Garch {
             ModelState::Garch(m) => {
                 let m = (**m).clone();
                 crate::model::check_cfg("garch", m.cfg.validate())?;
+                // Named apart from the rest of the shape: EGARCH's guard,
+                // cutting a step from a point it broke, once kept the four
+                // parameters of the form and dropped the inputs'
+                // coefficients, and a state saved on that row holds too few.
+                if let Some(s) = m.series.iter().find(|s| s.theta.len() != m.cfg.n_params()) {
+                    return Err(crate::model::damaged(
+                        "garch",
+                        format!(
+                            "a series holds {} parameters where its spec has {}",
+                            s.theta.len(),
+                            m.cfg.n_params()
+                        ),
+                    ));
+                }
                 let shaped = m.series.len() == m.cfg.n_targets
                     && m.series.iter().all(|s| s.has_shape(&m.cfg));
                 if !shaped {

@@ -977,7 +977,7 @@ pub enum Refusal {
     /// this row, `now`, is past the largest double, each step being finite:
     /// the policy time a window's edges and masses are read from has no
     /// value (review 2026-11-23, WIN-9). As [`Refusal::OverCap`], the row is
-    /// taken, the run is refused, and the core is not to be fed again.
+    /// not taken: the core holds the rows before it, and may be fed again.
     Span {
         seq: u64,
         origin: ClockValue,
@@ -2966,6 +2966,33 @@ impl Windows {
             });
             self.refuse_over_cap(gi, row, now, ends, seq)?;
         }
+        // The policy time from the group's origin, before anything moves: a
+        // distance past the largest double is refused with the row not
+        // taken, as a cap is (review 2026-12-05, IMP-11: the row was taken
+        // first, and a core fed or finished after the refusal held one row
+        // more than its caller). A row that starts the group's windows over
+        // measures from itself; every event that does so is counted here,
+        // a silent group's cut at its widest, so no row is refused that
+        // would start over.
+        if let (Some(now), Some(origin)) = (row.clock, self.groups[gi].origin)
+            && !elapsed(now, origin).is_finite()
+        {
+            let g = &self.groups[gi];
+            let cap = self.clock_cfg.gap_cap;
+            let starts_over = g.restart
+                || pre_stepped.as_ref().is_some_and(|r| {
+                    r.1.reset
+                        || r.1.session_changed
+                        || r.1.capped
+                        || r.3.reset
+                        || r.3.session_changed
+                        || r.3.capped
+                })
+                || (cap.is_finite() && g.last_raw.is_some_and(|l| past_cap(now, l, cap)));
+            if !starts_over {
+                return Err(Refusal::Span { seq, origin, now });
+            }
+        }
         let (adv, clock, own) = if let Some((a, b)) = plain {
             let adv = self
                 .shared
@@ -3089,6 +3116,8 @@ impl Windows {
             // edge by the sum's noise (review R1, C2).
             g.tau = elapsed(now, origin);
             if !g.tau.is_finite() {
+                // Refused above, before the row was taken; kept for a case
+                // that check did not foresee.
                 return Err(Refusal::Span { seq, origin, now });
             }
         } else {

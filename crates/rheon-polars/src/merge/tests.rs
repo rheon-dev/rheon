@@ -895,3 +895,114 @@ fn the_groups_total_refuses_past_a_cap_set() {
     drive(&mut quiet, &[vec![first]], None, false);
     assert!(quiet.take_notices().is_empty());
 }
+
+/// Review 2026-12-05, IMP-09: under `skip`, a group's row that steps back
+/// inside the setting is dropped from the part its block gives the pull.
+/// Where it was the part's last row, the picks ran in the parts' order and
+/// the rows were taken whole, the dropped row with them: a frame one row
+/// taller than its source names, refused, at the chunk sizes that end a
+/// chunk on that row alone.
+#[test]
+fn a_skipped_row_at_a_parts_end_is_dropped_however_the_chunks_fall() {
+    let mut c = cfg("t");
+    c.group = Some("g".into());
+    c.restart = Some(Restart::Float(10.0));
+    c.restart_text = Some("10".into());
+    c.skip_step_back = true;
+    let input = |t: &[f64], g: &[&str]| {
+        df!("t" => t, "g" => g, "x" => (0..t.len() as i64).collect::<Vec<_>>()).unwrap()
+    };
+    // the input starts again at 1 (a step back of 19); x then steps back
+    // from 20 to 15 inside the setting, and that row is skipped
+    let three = input(&[20.0, 1.0, 15.0], &["x", "y", "x"]);
+    let four = input(&[20.0, 1.0, 15.0, 16.0], &["x", "y", "x", "y"]);
+    for (df, want) in [(three, vec![0i64, 1]), (four, vec![0, 1, 3])] {
+        for sizes in [&[100usize][..], &[1], &[2], &[3], &[2, 1]] {
+            let ins = [df.clone()];
+            let mut m = merge_of(&ins, c.clone());
+            let out = drive(&mut m, &[chunked(&df, sizes)], None, false);
+            let x: Vec<i64> = out
+                .column("x")
+                .unwrap()
+                .i64()
+                .unwrap()
+                .into_no_null_iter()
+                .collect();
+            assert_eq!(x, want, "{sizes:?}");
+            assert_eq!(out.column("source").unwrap().len(), out.height());
+        }
+    }
+    // Random inputs whose groups step back, each skipped or a start again:
+    // every chunking and pull is the run that takes one row a pull, and a
+    // part cut by another input's head ends on a skipped row too.
+    let mut r = lcg(17);
+    for _ in 0..60 {
+        let ins: Vec<DataFrame> = (0..2)
+            .map(|_| {
+                let n = (r() % 12) as usize;
+                let (mut t, mut ts, mut gs) = (30.0, Vec::new(), Vec::new());
+                for _ in 0..n {
+                    t += match r() % 6 {
+                        0 => -25.0,
+                        1 => -3.0,
+                        k => k as f64 - 2.0,
+                    };
+                    ts.push(t);
+                    gs.push(["a", "b"][(r() % 2) as usize]);
+                }
+                input(&ts, &gs)
+            })
+            .collect();
+        let schemas = || {
+            ins.iter()
+                .map(|d| d.schema().as_ref().clone())
+                .collect::<Vec<_>>()
+        };
+        // one row a pull: no pull's picks run past a skipped row
+        let want = drive_by(
+            &mut Merge::new(names(2), schemas(), c.clone()).unwrap(),
+            &chunkings_of(&ins, &[1]),
+            Some(1),
+        );
+        for sizes in [&[100usize][..], &[1], &[2], &[3], &[3, 1, 2]] {
+            for limit in [None, Some(1), Some(2), Some(3)] {
+                let mut m = Merge::new(names(2), schemas(), c.clone()).unwrap();
+                let got = drive_by(&mut m, &chunkings_of(&ins, sizes), limit);
+                assert!(
+                    got.equals_missing(&want),
+                    "{sizes:?} {limit:?}: {got} {want}"
+                );
+            }
+        }
+    }
+}
+
+fn chunkings_of(ins: &[DataFrame], sizes: &[usize]) -> Vec<Vec<DataFrame>> {
+    ins.iter().map(|d| chunked(d, sizes)).collect()
+}
+
+/// [`drive`] with each pull taking at most `limit` rows, until every input
+/// ends.
+fn drive_by(m: &mut Merge, chunks: &[Vec<DataFrame>], limit: Option<usize>) -> DataFrame {
+    let mut next = vec![0usize; chunks.len()];
+    let mut out = DataFrame::empty_with_schema(m.schema());
+    loop {
+        let (df, want) = m.pull(limit, false).unwrap();
+        let full = limit.is_some_and(|l| df.height() >= l);
+        out.vstack_mut(&df).unwrap();
+        let Some(i) = want else {
+            if full {
+                continue;
+            }
+            break;
+        };
+        match chunks[i].get(next[i]) {
+            Some(c) => {
+                m.push(i, c.clone()).unwrap();
+                next[i] += 1;
+            }
+            None => m.end(i),
+        }
+    }
+    out
+}

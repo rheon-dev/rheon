@@ -32,6 +32,68 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`garch(vol="egarch")` with `features` no longer panics after a heavy
+  row of an extreme residual** (review 2026-12-05, THY-03; PLAN 628). Where
+  a step broke EGARCH's guard from a point the row's residual broke too,
+  the cut shrank `(α, γ, β)` and returned the four parameters of the form
+  alone, dropping the inputs' coefficients; the next row panicked slicing
+  them. The cut now keeps every parameter past `β` as the step left it. A
+  state saved on such a row, which holds too few parameters, is refused
+  by name ("a series holds 4 parameters where its spec has 5"). No output
+  moves: the rows after the cut panicked before.
+- **`rp.stream.merge(on_step_back="skip")` no longer fails, or keeps a
+  skipped row, where the skipped row ends a chunk or a part of a pull**
+  (review 2026-12-05, IMP-09; PLAN 629). The pull took its rows whole
+  when its picks ran in order, the dropped row with them: a `ShapeMismatch`
+  at some chunk sizes and not at others, and where a pull picked one row,
+  the skipped row came out beside it. No output of a run that finished
+  moves.
+- **A resumed `rp.stream.merge(carry=...)` carries nothing across a group
+  that starts again** (review 2026-12-05, THY-21; PLAN 629). A run whose
+  inputs were cut at different clocks could step a group back past
+  `restart_after_step_back` within a day on the next run, and the rows
+  after the start read the value from before it, older on the clock than
+  they are. The first row after the start now drops the group's value, as
+  the documentation says. Moves the carried column and its age on those
+  rows only.
+- **`cross_rank`, `cross_quantile` and a cross operator with `neighbors`,
+  under `closed="left"` and `on_step_back="skip"`, save a state that loads**
+  (review 2026-12-05, IMP-10; PLAN 629). A stale row inside the open
+  stamp goes out with the stamp's rows, and its mark with it; the load's
+  check counted it as a row of the stamp and called the state damaged.
+  The check is exact from the first row still held and allows, before
+  it, for rows whose marks went out. States written by 2.1.0 load. No
+  output moves.
+- **The window run refuses a clock past the largest double from its
+  start before it takes the row** (review 2026-12-05, IMP-11; PLAN 629),
+  as it does a row past a cap. It took the row first, so a run finished
+  or fed after the refusal held one row more than its frames: a panic, or
+  the next row named one place too far on. Only a direct user of the
+  window core could reach it; `rp.stream.with_windows` stops at the first
+  refusal. No output moves.
+- **`rp.ops.ewm_mean(adjust=True, reverse=True)` on null rows whose next
+  values are more than about 1,074 half-lives on reads their mean, not
+  0.0** (review 2026-12-05, THY-21; PLAN 629). The null rows' empty sums
+  met the later values' discounted to a weight of 0, or to a few bits of
+  a subnormal, and kept their own 0.0 or lost the later rows' proportions.
+  Looking ahead, a nearer stretch that adds nothing now leaves the sums
+  where the later rows anchor them, the mirror of the fix looking back in
+  2.1.0, and empty sums take the other side's mean whatever its weight.
+  Held to Polars' `ewm_mean(adjust=True)` over the valued rows reversed
+  and to the exact weighted mean. Helpers move: `rp.ops.ewm_mean` with
+  `adjust=True` and `reverse=True`, on rows whose window's values are
+  that far on.
+
+### Tests and documents
+
+- **The GARCH-X second opinion no longer holds EGARCH to `α ≥ |γ|`**
+  (review 2026-12-05, THY-34; PLAN 628). The model's box has had no such
+  face since 2.1.0; scipy's reference kept it, which bound nothing at the
+  test's truth but would have been wrong where `|γ| > α`. It is dropped,
+  and a truth with `|γ| > α` (`α = 0.05`, `γ = −0.15`) is added.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

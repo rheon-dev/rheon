@@ -505,17 +505,25 @@ impl Cross {
     /// of the open stamp, `[first, next_seq)` excluding skipped stale rows,
     /// and its stamp before as a table of distinct values ascending, each
     /// counting more rows than the last.
+    ///
+    /// Under `"left"` alone a stamp's rows go out as they come, and a stale
+    /// row's mark goes out with its row: below `held_first` the marks are
+    /// gone, so there a stamp keeps from none of its rows to all of them
+    /// (review 2026-12-05, IMP-10, where a state saved so was refused). From
+    /// `held_first` on the count is exact.
     pub(super) fn check_rows(
         &self,
         next_seq: u64,
+        held_first: u64,
         stale: &std::collections::VecDeque<u64>,
     ) -> Result<(), String> {
         let is_stale = |s: u64| !stale.is_empty() && stale.binary_search(&s).is_ok();
-        let open_seqs: Vec<u64> = self.open.map_or_else(Vec::new, |(_, first)| {
-            (first..next_seq).filter(|&s| !is_stale(s)).collect()
-        });
-        let open = open_seqs.len();
         let first = self.open.map_or(next_seq, |(_, f)| f);
+        // The rows from `seen` on are known; the `unsure` before them are
+        // out, each a row of the stamp or a stale one.
+        let seen = first.max(held_first).min(next_seq);
+        let unsure = seen.saturating_sub(first) as usize;
+        let tail: Vec<u64> = (seen..next_seq).filter(|&s| !is_stale(s)).collect();
         for (j, def) in self.defs.iter().enumerate() {
             let kept = if def.neighbors.is_some() {
                 Some(self.nb_open[j].len())
@@ -525,19 +533,25 @@ impl Cross {
                 None
             };
             if let Some(kept) = kept
-                && kept != open
+                && (kept < tail.len() || kept - tail.len() > unsure)
             {
+                let open = if unsure == 0 {
+                    tail.len().to_string()
+                } else {
+                    format!("{} to {}", tail.len(), tail.len() + unsure)
+                };
                 return Err(format!(
                     "its cross-group operator {j} keeps {kept} rows of a stamp of {open}"
                 ));
             }
             let t = &self.prev_rows[j];
+            let nb = &self.nb_open[j];
+            let lead = nb.len().saturating_sub(tail.len());
             let in_order = t.windows(2).all(|p| p[0].0 < p[1].0 && p[0].1 < p[1].1)
                 && t.first().is_none_or(|f| f.1 >= 1.0)
-                && self.nb_open[j]
-                    .iter()
-                    .zip(&open_seqs)
-                    .all(|(r, &s)| r.seq == s)
+                && nb[lead..].iter().zip(&tail).all(|(r, &s)| r.seq == s)
+                && nb[..lead].iter().all(|r| r.seq >= first && r.seq < seen)
+                && nb[..lead].windows(2).all(|p| p[0].seq < p[1].seq)
                 && self.refs[j].is_none_or(|(s, _)| s >= first && s < next_seq && !is_stale(s))
                 && self.nb_prev[j]
                     .windows(2)
@@ -1128,5 +1142,78 @@ mod tests {
         a.add(1.0, 1e300);
         a.add(3.0, 1e300);
         assert!(a.value(&d).is_nan(), "V2 overflows: {}", a.value(&d));
+    }
+
+    /// Review 2026-12-05, IMP-10: under `on_step_back = "skip"` and
+    /// `"left"` alone, a stale row inside the open stamp goes out with the
+    /// stamp's rows, and its mark with it; the core's check, which a load
+    /// runs, then counted it as a row of the stamp and called the state
+    /// damaged. With the stale row first, inside and last in its stamp, the
+    /// check holds after every row and drain, and the state round-trips.
+    #[test]
+    fn a_stale_row_gone_out_of_an_open_left_stamp_checks() {
+        let base = CrossDef {
+            weight: None,
+            closed: CrossClosed::Left,
+            ..def(CrossStat::Rank, false)
+        };
+        let defs = vec![
+            base.clone(),
+            CrossDef {
+                stat: CrossStat::Quantile,
+                ..base.clone()
+            },
+            CrossDef {
+                stat: CrossStat::Mean,
+                neighbors: Some(0),
+                ..base
+            },
+        ];
+        let cfg = ClockCfg {
+            gap_cap: 1e9,
+            on_clock_reset: rheon_core::OnClockReset::Skip,
+            ..ClockCfg::default()
+        };
+        let names = ["a", "b", "c", "d"];
+        let list: Vec<Option<String>> = names.iter().map(|n| Some((*n).to_string())).collect();
+        for at in 1..=3 {
+            let mut core = Windows::with_cross(Vec::new(), Vec::new(), defs.clone(), cfg).unwrap();
+            core.set_grouped(true);
+            for t in [10.0, 20.0] {
+                let mut stamp: Vec<(f64, &str)> = vec![(t, "a"), (t, "b"), (t, "c")];
+                stamp.insert(at, (t - 5.0, "d"));
+                for (i, (clock, g)) in stamp.into_iter().enumerate() {
+                    let gi = core.group(Some(g));
+                    let lists = [Some(list.as_slice())];
+                    core.push(&super::super::RowIn {
+                        group: gi,
+                        clock: Some(ClockValue::F64(clock)),
+                        session: None,
+                        values: &[i as f64, 1.0],
+                        accept: true,
+                        lists: &lists,
+                    })
+                    .unwrap();
+                    let _ = core.drain();
+                    core.check().unwrap_or_else(|e| panic!("{at} {t} {i}: {e}"));
+                    let bytes = rmp_serde::to_vec_named(&core).unwrap();
+                    let back: Windows = rmp_serde::from_slice(&bytes).unwrap();
+                    back.check().unwrap();
+                    assert_eq!(rmp_serde::to_vec_named(&back).unwrap(), bytes);
+                }
+            }
+            assert_eq!(core.total_skipped_step_back(), 2, "{at}");
+            // a stamp keeping more rows than it has is still refused
+            let mut bad = core.clone();
+            // (all four of the open stamp's rows are out, the stale one with
+            // them: it keeps from none to four)
+            if let Some(c) = bad.cross.as_mut() {
+                let extra = c.open_rows[0][0];
+                c.open_rows[0].push(extra);
+                c.open_rows[0].push(extra);
+            }
+            let e = bad.check().unwrap_err();
+            assert!(e.contains("keeps 5 rows of a stamp of 0 to 4"), "{at}: {e}");
+        }
     }
 }

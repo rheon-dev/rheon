@@ -539,3 +539,76 @@ fn the_config_refuses_inputs_where_none_is_defined() {
     }
     assert_eq!(m.bytes(), Garch::state_bytes(&c, 10));
 }
+
+/// Review 2026-12-05, THY-03: where neither end of a step keeps EGARCH's
+/// guard, the cut shrinks `(α, γ, β)` and keeps every other parameter. It
+/// once returned the four of the form alone, and the next row panicked
+/// slicing the inputs' coefficients out of them.
+#[test]
+fn a_cut_from_a_broken_point_keeps_the_inputs_coefficients() {
+    use super::guard::{BINS, admits, bin, cut};
+    let mut tail = vec![0.0; BINS];
+    tail[bin(6.0)] = 1.0;
+    for q in [1, 2] {
+        let mut to = vec![-0.02, 1.0, 1.0, 0.9];
+        to.extend((0..q).map(|i| 0.05 - 0.08 * i as f64));
+        assert!(!admits(&to, &tail));
+        let got = cut(&to, &to, &tail);
+        assert_eq!(got.len(), 4 + q, "{got:?}");
+        assert!(admits(&got, &tail), "{got:?}");
+        let t = got[1] / to[1];
+        assert!(t > 0.0 && t < 1.0, "{got:?}");
+        assert!(got[2] == t * to[2] && got[3] == t * to[3]);
+        assert_eq!(got[0], to[0]);
+        assert_eq!(got[4..], to[4..], "the inputs' coefficients moved");
+    }
+}
+
+/// THY-03 on a stream: an EGARCH-X series of strong news and persistence
+/// met, once started, by one heavy row of an extreme residual. The step
+/// breaks the guard from a point the row's residual broke too, so the
+/// cut's third branch runs; the rows after it go on with every parameter.
+#[test]
+fn an_egarch_x_stream_through_a_heavy_extreme_row_goes_on() {
+    use super::guard::{BOUND, admits, mean_log_mu};
+    let q = 1;
+    let th = [0.02, 0.5, -0.3, 0.9, 0.1];
+    let n = 3_000;
+    let c = GarchCfg {
+        warm_rows: 300,
+        ..cfg_x(GarchVol::Egarch, q)
+    };
+    let mut reached = 0;
+    for seed in 0..3u64 {
+        let xs = inputs(GarchVol::Egarch, q, n, 2 * seed);
+        let e = simulate(GarchVol::Egarch, &th, &xs, q, n, 2 * seed + 1);
+        let (_, mut m) = run(&c, &e, &xs);
+        assert!(m.started()[0], "{seed}");
+        let before = m.series[0].theta.clone();
+        m.step(&[0.0], &[Some(-500.0)], 1.0, 1e6);
+        let theta = m.series[0].theta.clone();
+        assert_eq!(theta.len(), 4 + q, "{seed}: {theta:?}");
+        // the cut's third branch: the point before the step breaks the
+        // guard on the residuals the row left, and the cut lands on its edge
+        let zb = &m.series[0].zbins;
+        if !admits(&before, zb) && (mean_log_mu(&theta, zb) - BOUND).abs() < 1e-6 {
+            reached += 1;
+        }
+        for (t, y) in [0.1, 0.2, -0.1].into_iter().enumerate() {
+            let st = m.step(&[0.0], &[Some(y)], 1.0, 1.0);
+            assert!(st.pred[0].is_finite(), "{seed} {t}: {:?}", st.pred);
+        }
+        // and the state after it loads
+        let r = Garch::restore(&m.state()).unwrap();
+        assert_eq!(r, m);
+        // a state whose series holds the four of the form alone is refused
+        // by name
+        m.series[0].theta.truncate(4);
+        let err = Garch::restore(&m.state()).unwrap_err().to_string();
+        assert!(
+            err.contains("holds 4 parameters where its spec has 5"),
+            "{err}"
+        );
+    }
+    assert!(reached > 0, "no seed reached the cut's third branch");
+}

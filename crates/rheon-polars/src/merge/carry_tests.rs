@@ -263,6 +263,61 @@ fn a_group_whose_merged_rows_start_again_carries_nothing_from_before() {
     assert_eq!(got.column("x_age").unwrap().null_count(), 4);
 }
 
+/// Review 2026-12-05, THY-21 (2): the same, where the value was read at a
+/// clock no later than the row's after the start again. The group's last
+/// row (60) is later than its value (45); the next run's rows at 50 and 55
+/// step back past the setting and start the group again, and once read 45's
+/// value as theirs, its clock on the other side of the start. Both sides of
+/// the value's clock (`key <= k` here, `key > k` above), at every chunking.
+#[test]
+fn a_group_started_again_carries_nothing_read_before_at_any_clock() {
+    let mut c = cfg("t");
+    c.restart = Some(Restart::Float(5.0));
+    c.restart_text = Some("5".into());
+    c.carry = vec!["x".into()];
+    let f = |t: &[f64], x: &[Option<f64>]| df!("t" => t, "x" => x).unwrap();
+    let a1 = f(&[45.0], &[Some(1.0)]);
+    let b1 = f(&[60.0, 100.0], &[None, None]);
+    let ins = [a1.clone(), b1.clone()];
+    let schemas = || {
+        ins.iter()
+            .map(|d| d.schema().as_ref().clone())
+            .collect::<Vec<_>>()
+    };
+    for sizes in [&[100usize][..], &[1], &[2]] {
+        let mut m = merge_of(&ins, c.clone());
+        let first = drive(&mut m, &chunkings(&ins, sizes), None, true);
+        let x: Vec<Option<f64>> = first.column("x").unwrap().f64().unwrap().iter().collect();
+        assert_eq!(x, [Some(1.0), Some(1.0)], "{sizes:?}");
+        let state = m.save_bytes().unwrap();
+        // a's next rows, and one more of the group's after the start again
+        // with a value of its own, carried to the row after it
+        let a2 = f(&[50.0, 55.0, 56.0, 57.0], &[None, None, Some(7.0), None]);
+        let b2 = f(&[], &[]);
+        let rest = [a2, b2];
+        let mut m = Merge::load_bytes(&state, names(2), schemas(), c.clone()).unwrap();
+        let got = drive(&mut m, &chunkings(&rest, sizes), None, false);
+        let t: Vec<Option<f64>> = got.column("t").unwrap().f64().unwrap().iter().collect();
+        // the row held at the first run's last clock goes out last
+        assert_eq!(
+            t,
+            [Some(50.0), Some(55.0), Some(56.0), Some(57.0), Some(100.0)]
+        );
+        let x: Vec<Option<f64>> = got.column("x").unwrap().f64().unwrap().iter().collect();
+        assert_eq!(
+            x,
+            [None, None, Some(7.0), Some(7.0), Some(7.0)],
+            "{sizes:?}"
+        );
+        let age: Vec<Option<f64>> = got.column("x_age").unwrap().f64().unwrap().iter().collect();
+        assert_eq!(
+            age,
+            [None, None, Some(0.0), Some(1.0), Some(44.0)],
+            "{sizes:?}"
+        );
+    }
+}
+
 /// The age is Polars' subtraction of the clock's dtype: its dtype and its
 /// value, on every clock a merge takes.
 #[test]

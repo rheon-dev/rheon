@@ -951,3 +951,57 @@ fn a_clock_past_the_largest_double_from_its_origin_is_refused() {
     }
     core.check().unwrap();
 }
+
+/// Review 2026-12-05, THY-21 (1): the point-mass mean (`adjust=True`)
+/// looking ahead from null rows whose next values are `gap` half-lives on.
+/// Past 1,074 half-lives their weights from the null rows are 0, and the
+/// null rows' empty sums met them and kept their own: the mean read 0.0.
+/// The mean is a ratio of weights alone, the values' own `1, ½, ¼, ⅛`,
+/// `11.8`, at every gap; the first valued row reads it too.
+#[test]
+fn a_point_mean_looking_ahead_from_null_rows_across_any_gap_is_its_values() {
+    let vals = [10.0, 20.0, 5.0, 7.0];
+    let want = (10.0 + 20.0 / 2.0 + 5.0 / 4.0 + 7.0 / 8.0) / 1.875;
+    for gap in [10.0, 1072.0, 1073.0, 1074.0, 1075.0, 1100.0, 3000.0] {
+        let w = gap + 12.0;
+        let mut rows = vec![(0.0, NAN), (1.0, NAN)];
+        for (i, &v) in vals.iter().enumerate() {
+            rows.push((1.0 + gap + i as f64, v));
+        }
+        rows.push((rows[rows.len() - 1].0 + w + 1.0, 0.0));
+        let (out, _) = outputs(
+            vec![kernel(Direction::Forward, 1.0, Some(w), Closed::Both)],
+            vec![op(0, Stat::PointMean)],
+            clock(1e9),
+            &rows,
+        );
+        for (i, &m) in out[0][..3].iter().enumerate() {
+            close(m, want, &format!("gap {gap}, row {i}"));
+        }
+    }
+}
+
+/// THY-21 (1) at the sums: a point-mass mean's sums of no row joined to a
+/// mean whose weight was discounted to 0 take that mean, from either side;
+/// joined to sums of rows, a weight of 0 adds nothing.
+#[test]
+fn an_empty_point_mean_joined_to_one_of_no_weight_takes_its_value() {
+    let gone = Acc {
+        s: 13.5,
+        w: 0.0,
+        n: 2.0,
+        ..Acc::default()
+    };
+    let got = Acc::default().plus_point(gone);
+    assert_eq!((got.s, got.w, got.n), (13.5, 0.0, 2.0));
+    let got = gone.plus_point(Acc::default());
+    assert_eq!((got.s, got.w, got.n), (13.5, 0.0, 2.0));
+    let held = Acc {
+        s: 4.0,
+        w: 1.0,
+        n: 1.0,
+        ..Acc::default()
+    };
+    let got = held.plus_point(gone);
+    assert_eq!((got.s, got.w, got.n), (4.0, 1.0, 3.0));
+}

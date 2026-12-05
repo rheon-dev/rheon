@@ -251,6 +251,28 @@ def test_a_value_is_carried_within_its_day():
     assert got.filter(pl.col("d") == 2)["bid"].to_list()[:2] == [None, None]
 
 
+@pytest.mark.parametrize("chunk_size", [None, 1, 2])
+def test_a_resumed_group_started_again_carries_nothing_from_before(tmp_path, chunk_size):
+    """A resumed run whose inputs were cut at different clocks: ``a`` read
+    to 45 with a value, ``b`` to 60 and 100 without. The next run's ``a``
+    steps back to 50 and 55, past the setting of 5 from 60, and starts the
+    group again; its rows once carried 45's value, whose clock is no later
+    than theirs but is on the other side of the start."""
+    f = lambda t, x: pl.DataFrame({"t": t, "x": x}, schema={"t": pl.Float64, "x": pl.Float64})  # noqa: E731
+    kw = {"clock": "t", "carry": "x", "restart_after_step_back": 5.0, "chunk_size": chunk_size}
+    state = tmp_path / "m.state"
+    first = rp.stream.merge(
+        {"a": f([45.0], [1.0]), "b": f([60.0, 100.0], [None, None])}, save_state=state, **kw
+    )
+    assert first["x"].to_list() == [1.0, 1.0]
+    got = rp.stream.merge(
+        {"a": f([50.0, 55.0, 56.0], [None, None, 7.0]), "b": f([], [])}, load_state=state, **kw
+    )
+    assert got["t"].to_list() == [50.0, 55.0, 56.0, 100.0]
+    assert got["x"].to_list() == [None, None, 7.0, 7.0]
+    assert got["x_age"].to_list() == [None, None, 0.0, 44.0]
+
+
 def test_staleness_is_a_threshold_on_the_age():
     """The how-to's example: trades priced against a quote no older than a
     second, written in Polars."""
