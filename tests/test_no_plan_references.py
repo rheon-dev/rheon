@@ -161,6 +161,7 @@ FILES: list[str] = [
     "docs/how-to/filter-counts-or-probabilities-with-kalman.md",
     "docs/how-to/cluster-with-a-gaussian-mixture.md",
     "docs/how-to/find-the-periods-in-a-series.md",
+    "docs/how-to/shrink-each-groups-fit-toward-a-parent.md",
     "docs/tutorials/stream-from-parquet.md",
     "docs/tutorials/local-fit-with-a-clock.md",
     "docs/tutorials/fit-save-and-serve.md",
