@@ -715,3 +715,186 @@ fn drawn_arrivals_admit_the_same_groups_at_every_chunking() {
         "only {returned} of 12 seeds returned a reservation"
     );
 }
+
+/// The rows of [`frame`] for groups given as `(key, rows)`, each group's
+/// rows together, in the order given.
+fn runs(groups: &[(i64, usize)]) -> DataFrame {
+    let g: Vec<i64> = groups
+        .iter()
+        .flat_map(|&(k, n)| std::iter::repeat_n(k, n))
+        .collect();
+    sequence(&g)
+}
+
+/// [`spec`] closing each group once a larger key arrives.
+fn monotone(budget: &str) -> Spec {
+    let mut s = spec(budget, 50);
+    s.group_close = Some("monotone".into());
+    s
+}
+
+/// The column of the first spec's output, as numbers.
+fn preds(out: &DataFrame) -> Vec<Option<f64>> {
+    out.column("m")
+        .unwrap()
+        .struct_()
+        .unwrap()
+        .field_by_name("pred_y")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .iter()
+        .collect()
+}
+
+/// A dropped group gives its reservation back (review 2026-12-05, IMP-08):
+/// under a budget of one group's reservation, group 0 drops with its refit
+/// still waiting on its 50 rows, and group 1, arriving after the drop,
+/// refits, exactly as in a bank that never saw group 0. Before, the
+/// dropped group's reservation was kept for the bank's life, and every
+/// later group gave its refit up. A file saved with that reservation kept
+/// is healed when it loads: the reservations of a spec that returns them
+/// are those of the groups whose refits still wait.
+#[test]
+fn a_dropped_group_returns_its_reservation() {
+    let key = |g: &str| rheon_polars::GroupKey(Some(g.into()));
+    let first = runs(&[(0, 30)]);
+    let then = runs(&[(1, 80)]);
+    let mut fresh = Bank::new(vec![spec("0.025", 50)]).unwrap();
+    let want = feed(&mut fresh, &then, then.height());
+    assert_eq!(given_up(&fresh), vec![0]);
+    let mut bank = Bank::new(vec![spec("0.025", 50)]).unwrap();
+    feed(&mut bank, &first, first.height());
+    assert_eq!(bank.drop_groups(&[key("0")], None), Ok(1));
+    let dropped = bank.save_bytes().unwrap();
+    let got = feed(&mut bank, &then, 7);
+    assert_eq!(given_up(&bank), vec![0], "group 1 refits");
+    assert_eq!(preds(&got), preds(&want));
+    // the file of a bank that kept the dropped group's reservation
+    let file = rmpv::decode::read_value(&mut &dropped[..]).unwrap();
+    let mut v = file.clone();
+    let rmpv::Value::Map(map) = &mut v else {
+        panic!("a bank file is a map")
+    };
+    let each = 2 * rheon_polars::rheon_core::refit_reservation(1, 50, true);
+    let entry = rmpv::Value::Array(vec![rmpv::Value::from(0), rmpv::Value::F64(each as f64)]);
+    match map
+        .iter_mut()
+        .find(|(k, _)| k.as_str() == Some("refit_reserved"))
+    {
+        Some((_, reserved)) => *reserved = rmpv::Value::Array(vec![entry]),
+        None => map.push((
+            rmpv::Value::from("refit_reserved"),
+            rmpv::Value::Array(vec![entry]),
+        )),
+    }
+    let mut out = Vec::new();
+    rmpv::encode::write_value(&mut out, &v).unwrap();
+    let leaked = rheon_polars::reseal(&out);
+    let mut healed = Bank::load_bytes(&leaked, Some(&[spec("0.025", 50)])).unwrap();
+    assert!(
+        healed.save_bytes().unwrap() == dropped,
+        "healed at the load"
+    );
+    let got = feed(&mut healed, &then, then.height());
+    assert_eq!(given_up(&healed), vec![0]);
+    assert_eq!(preds(&got), preds(&want));
+}
+
+/// Under `group_close = "monotone"` a group closes at the first row of a
+/// larger key, and its reservation comes back on that row: every new
+/// group's first row closes every other group of the spec, so each group
+/// is admitted against its own reservation alone, whatever the chunking
+/// and across a save. Under a budget of one group's reservation, groups of
+/// 30 rows (their refits of 50 still waiting when they close) between
+/// groups of 80 (which refit) give the outputs of a bank with no budget.
+/// Before, a closed group's reservation was kept for the bank's life, and
+/// every group after the first gave its refit up.
+#[test]
+fn a_monotone_close_returns_the_closed_groups_reservation() {
+    let df = runs(&[(0, 30), (1, 80), (2, 30), (3, 30), (4, 80), (5, 60)]);
+    let mut free = Bank::new(vec![monotone("\"inf\"")]).unwrap();
+    let want = feed(&mut free, &df, df.height());
+    let mut bank = Bank::new(vec![monotone("0.025")]).unwrap();
+    let whole = feed(&mut bank, &df, df.height());
+    assert_eq!(preds(&whole), preds(&want));
+    assert!(
+        bank.take_notices()
+            .iter()
+            .all(|n| !n.contains("refit_budget")),
+        "no group gave its refit up"
+    );
+    for chunk in [1, 7, 29, 30, 31, 50, 110, 111] {
+        let mut b = Bank::new(vec![monotone("0.025")]).unwrap();
+        assert!(
+            feed(&mut b, &df, chunk).equals_missing(&whole),
+            "chunks of {chunk}"
+        );
+    }
+    for cut in [29, 30, 31, 80, 140, 171, 250] {
+        let mut a = Bank::new(vec![monotone("0.025")]).unwrap();
+        let mut got = feed(&mut a, &df.slice(0, cut), 13);
+        let bytes = a.save_bytes().unwrap();
+        let mut b = Bank::load_bytes(&bytes, Some(&[monotone("0.025")])).unwrap();
+        let rest = df.height() - cut;
+        got.vstack_mut(&feed(&mut b, &df.slice(cut as i64, rest), 17))
+            .unwrap();
+        assert!(got.equals_missing(&whole), "saved at row {cut}");
+    }
+    // The other side: a budget just short of one group's reservation
+    // (21,600 bytes against 0.02 MiB, 20,972) admits none, at every
+    // chunking, the notice raised once.
+    let mut short = Bank::new(vec![monotone("0.02")]).unwrap();
+    let none = feed(&mut short, &df, df.height());
+    assert_ne!(preds(&none), preds(&want), "group 1's refit moves it");
+    let refit: Vec<String> = short
+        .take_notices()
+        .into_iter()
+        .filter(|n| n.contains("refit_budget"))
+        .collect();
+    assert_eq!(refit.len(), 1, "{refit:?}");
+    assert!(refit[0].contains("at group \"0\""), "{}", refit[0]);
+    for chunk in [1, 30, 31, 111] {
+        let mut b = Bank::new(vec![monotone("0.02")]).unwrap();
+        assert!(
+            feed(&mut b, &df, chunk).equals_missing(&none),
+            "short, chunks of {chunk}"
+        );
+    }
+}
+
+/// A `marginal`'s Huber bins reserve their refit's rows, and a refit that
+/// has run gives them back, as `huber`'s does: under a budget of one
+/// group's 9,120 bytes, groups of 100 rows one after another, each refit of
+/// 60 rows run before the next group arrives, all refit, at every chunking.
+/// Before, the bytes given back were read once the refit had run, when the
+/// bins reserve nothing, so the first group's reservation was kept for the
+/// bank's life and every later group gave its refit up.
+#[test]
+fn a_marginals_finished_refit_returns_its_reservation() {
+    let df = runs(&[(0, 100), (1, 100), (2, 100)]);
+    let spec = || -> Spec {
+        serde_json::from_str(
+            r#"{"name": "m", "model": {"type": "marginal", "bin_edges": [[-0.5, 0.5]],
+                "bin_stat": "huber", "bin_refit_rows": 60, "refit_budget": 0.01},
+                "targets": ["y"], "features": ["x"], "group": "g", "half_life": 50.0}"#,
+        )
+        .unwrap()
+    };
+    let mut free = Bank::new(vec![spec()]).unwrap();
+    let whole = feed(&mut free, &df, df.height());
+    assert_eq!(given_up(&free), vec![0, 0, 0]);
+    assert!(
+        free.take_notices()
+            .iter()
+            .all(|n| !n.contains("refit_budget"))
+    );
+    for chunk in [1, 7, 60, 61, 100, 101] {
+        let mut b = Bank::new(vec![spec()]).unwrap();
+        assert!(
+            feed(&mut b, &df, chunk).equals_missing(&whole),
+            "chunks of {chunk}"
+        );
+        assert_eq!(given_up(&b), vec![0, 0, 0], "chunks of {chunk}");
+    }
+}

@@ -23,6 +23,15 @@
 //! needs only the rows before its first, so waves run only while the
 //! budget is full and some group of the chunk is still waiting.
 //!
+//! A group that leaves the bank with its refit still waiting gives its
+//! reservation back as it leaves: dropped (`Bank::drop_groups`), between
+//! calls; or closed under `group_close = "monotone"`, on the first row of
+//! the next larger key. That row is the next new group's first, and it
+//! closes every other group of the spec, so a new group there is admitted
+//! against its own reservation alone ([`admit_alone`]), a rule on rows
+//! whatever the chunking (review 2026-12-05, IMP-08). The figure is the
+//! groups' own ([`waiting`]), and a file is read so.
+//!
 //! A spec whose groups' models can start over -- `restart_after_step_back`,
 //! `session_gap = "reset"`, `group_close = "session"`, `drift_action =
 //! "reset"` -- keeps each reservation for the bank's life: a rebuilt model
@@ -37,17 +46,22 @@ use rheon_core::{ClockCfg, SessionGap};
 use super::{GroupKey, Released, Spec, give_up_refits};
 use crate::stream::{RefitWatch, Stream};
 
-/// The first schema whose bank file holds the reservations outstanding,
-/// where a file before it holds every reservation the bank ever made.
-pub(super) const RETURNED_FROM_SCHEMA: u32 = 72;
-
 /// The bytes the groups whose refits still wait have reserved: what a
 /// returning spec's reservations are, read off its groups.
 pub(super) fn waiting<'s>(streams: impl Iterator<Item = &'s Stream>) -> f64 {
-    streams
-        .filter(|s| !s.refit_over_budget() && s.refit_pending())
-        .map(|s| s.refit_reservation() as f64)
-        .sum()
+    streams.map(held).sum()
+}
+
+/// The bytes one group of a returning spec holds reserved: its refit's,
+/// while the refit waits and was not given up. What the group gives back
+/// when it leaves the bank -- dropped, or closed -- with its refit still
+/// waiting.
+pub(super) fn held(stream: &Stream) -> f64 {
+    if !stream.refit_over_budget() && stream.refit_pending() {
+        stream.refit_reservation() as f64
+    } else {
+        0.0
+    }
 }
 
 /// One `(spec, group)` task of a chunk, as [`super::process`] takes it.
@@ -61,6 +75,18 @@ pub(super) fn returns_reservations(spec: &Spec, cfg: &ClockCfg) -> bool {
         && !matches!(cfg.session_gap, Some(SessionGap::Reset))
         && !spec.closes_on_session()
         && spec.drift_action.as_deref() != Some("reset")
+}
+
+/// A new group of a returning spec whose groups close in the order of
+/// their keys (`group_close = "monotone"`): its first row closes every
+/// other group of the spec, each giving its reservation back on that row,
+/// so it is admitted against its own reservation alone, its reservation
+/// added (`true`), or held back for [`Deferral`] to give up (`false`).
+pub(super) fn admit_alone(spec: &Spec, stream: &Stream, reserved: &mut f64) -> bool {
+    let mut alone = 0.0;
+    let admitted = admit_at_once(spec, stream, &mut alone, false);
+    *reserved += alone;
+    admitted
 }
 
 /// A new group of a returning spec as the bank first sees it: admitted

@@ -32,6 +32,46 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`dcc` reads a margin's transition row as it predicted it** (PLAN 631):
+  which series a row reads by its constant-variance null is now read from
+  the margins as the row finds them, before they learn it. On the row a
+  margin first reached its bound with no variance process, and on the row
+  it later found its process, the step read the margins after learning the
+  row, so its residual, and the row's `loglik`, differed from what
+  `predict_with` gave for the same row (one row each), and a row the
+  prediction could not standardize was learned. The stage that read a
+  series by its null now starts afresh at the end of the row that series'
+  margin starts on, so the next row is read from the fresh stage, where it
+  was read from the stage fitted on the other standardization. A margin
+  whose later try does not converge holds the stage until its next try, as
+  before, now said in the docstring. Moves: `dcc.corr_*`, `dcc.loglik`.
+- **A formula target outside a non-Gaussian `kalman`'s support is refused
+  by row** (PLAN 630), as a column target is and as a `glm`'s formula
+  target was: the model skipped such a row while its weight still counted.
+  The chunk is refused whole. No output moves on a stream it takes.
+- **A loaded bank keeps a group's open windows through a refused chunk**
+  (PLAN 630): a formula target's window core, resumed at its group's first
+  chunk, was taken out of the loaded state before it was read, so a chunk
+  it refused (a column of another type) lost it, and the next chunk started
+  that group's windows empty, its held rows never resolving. The core is
+  now taken only once it has loaded. No output moves on a stream it takes.
+- **A refit's reservation comes back when its group leaves or its refit
+  runs** (PLAN 630): under a spec that returns each reservation as the
+  refit runs, a group dropped (`drop_groups`) or closed by
+  `group_close="monotone"` with its refit still waiting kept its
+  reservation for the bank's life, so later groups gave their refits up;
+  and a `marginal`'s Huber bins gave back nothing once their refit had run,
+  as the bytes were read after it. Each is now returned, the drop between
+  calls and the monotone close on the next key's first row, which closes
+  every other group of the spec, so a new group there is admitted against
+  its own reservation alone, whatever the chunking. A file saved by 2.1.0
+  that kept such a reservation is healed when it loads: the figure is read
+  off the groups whose refits still wait. Moves, on groups that gave their
+  refit up before: `huber.*`, `quantile.*`, `sgd.*`, `glm.*`,
+  `expectile.*`, `marginal.*`.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed

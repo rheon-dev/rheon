@@ -903,6 +903,12 @@ impl Garch {
             .flatten()
     }
 
+    /// Whether target `j`'s start has been fitted ([`Self::started`]'s
+    /// `j`th, read without a `Vec`).
+    pub fn started_at(&self, j: usize) -> bool {
+        self.series.get(j).is_some_and(|s| s.started)
+    }
+
     /// Whether each target's start has been fitted.
     pub fn started(&self) -> Vec<bool> {
         self.series.iter().map(|s| s.started).collect()

@@ -1330,6 +1330,14 @@ fn process<'s>(
             // returns if the refit finishes here.
             let watch = std::mem::take(&mut stream.refit_watch);
             let mut waiting = watch.track && stream.refit_pending();
+            // What it gives back is what it reserved, read while the refit
+            // waits: a model may reserve nothing once its refit has run
+            // (`marginal`'s bins).
+            let reservation = if waiting {
+                stream.refit_reservation() as f64
+            } else {
+                0.0
+            };
             let mut released: Option<Released> = None;
             // The group's last accepted row in the chunk, which `coef` rides
             // on without a cadence, whichever run or session span it is in.
@@ -1443,7 +1451,7 @@ fn process<'s>(
                                 released = Some(Released {
                                     si,
                                     row: if one { run[0] } else { usize::MAX },
-                                    bytes: stream.refit_reservation() as f64,
+                                    bytes: reservation,
                                 });
                             }
                             match sink {
@@ -1745,6 +1753,12 @@ pub(crate) use refusals::outside_support;
 use refusals::over_budget_message;
 pub(crate) use refusals::{CLOCK_ORDER_HOW_TO, clock_amount};
 use refusals::{backwards_clock, non_finite_step, over_budget, over_state_cap};
+
+/// A group of a spec that returns its reservations leaving the bank,
+/// dropped or closed: the bytes its refit still holds reserved come back.
+fn give_back(reserved: &mut f64, stream: &Stream) {
+    *reserved = (*reserved - refit_release::held(stream)).max(0.0);
+}
 
 /// A new group's refit buffers against its spec's `refit_budget`
 /// (docs/PLAN.md task 277), under a spec that keeps each reservation for
@@ -2897,6 +2911,11 @@ impl Bank {
                 if let Some(mut stream) = hm.swap_remove(key) {
                     say_notices(&mut self.notices, &self.specs[si], key, &mut stream);
                     self.total.held = self.total.held.saturating_sub(stream.held_noted);
+                    // Its refit's reservation, where the spec returns them,
+                    // goes back with it.
+                    if self.derived[si].returns_reservations {
+                        give_back(&mut self.refit_reserved[si], &stream);
+                    }
                     dropped += 1;
                 }
                 // The group's window core goes with its stream, so a group
@@ -3931,6 +3950,14 @@ impl Bank {
                                 &mut self.refit_noticed[si],
                                 &mut self.notices,
                             );
+                        } else if spec.closes_monotone() {
+                            if !refit_release::admit_alone(
+                                spec,
+                                &stream,
+                                &mut self.refit_reserved[si],
+                            ) {
+                                held_back[si].insert(key.clone());
+                            }
                         } else if !refit_release::admit_at_once(
                             spec,
                             &stream,
@@ -4571,6 +4598,12 @@ impl Bank {
                     .swap_remove(&key)
                     .expect("key came from the map");
                 self.total.held = self.total.held.saturating_sub(stream.held_noted);
+                // The reservation of a refit still waiting comes back at
+                // the close, as the next group's admission took it
+                // (`refit_release::admit_alone`).
+                if self.derived[si].returns_reservations {
+                    give_back(&mut self.refit_reserved[si], &stream);
+                }
                 closed.extend(close_rows(si, &self.specs[si], &key, &stream, at));
             }
             self.high_water[si] = Some(max_key);
@@ -5406,14 +5439,14 @@ impl Bank {
                 }
             }
         }
-        // Before schema 72 a reservation was kept for the bank's life. Under
-        // a spec that now returns it as the refit runs (`refit_release`),
-        // the groups hold the reservations of the refits still waiting.
-        if found < refit_release::RETURNED_FROM_SCHEMA {
-            for (si, hm) in bank.states.iter().enumerate() {
-                if bank.derived[si].returns_reservations {
-                    bank.refit_reserved[si] = refit_release::waiting(hm.values());
-                }
+        // Under a spec that returns each reservation as the refit runs
+        // (`refit_release`), the groups hold the reservations of the refits
+        // still waiting, and the figure is read off them: before schema 72
+        // a reservation was kept for the bank's life, and a file of 2.1.0
+        // kept a dropped or closed group's for good.
+        for (si, hm) in bank.states.iter().enumerate() {
+            if bank.derived[si].returns_reservations {
+                bank.refit_reserved[si] = refit_release::waiting(hm.values());
             }
         }
         // A file from before the counter existed: every spec sees every row,

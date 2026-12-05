@@ -152,8 +152,10 @@ def dcc(
         standardized by its constant variance, the mean of its squared
         returns before the row, so its pairs' correlations still report.
         If the margin later finds its process, the correlation starts
-        afresh from that row, so no fit reads a series standardized two
-        ways.
+        afresh after that row, so no fit reads a series standardized two
+        ways. A margin whose later try does not converge standardizes
+        neither way, and the correlation learns nothing until that
+        margin's next try.
     ``corr_<a>_<b>``
         Per pair of targets: their correlation given the rows before the
         row, read before the row is learned. Null before the correlation's

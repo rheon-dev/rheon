@@ -5155,9 +5155,11 @@ holds, its buffer at its bound, that series is a constant-variance margin.
 Its residual is the return over the root of the mean of its squared
 returns before the row. Its own variance stays null, and its pairs still
 report. If that
-margin later finds its process, the correlation starts afresh from that
+margin later finds its process, the correlation starts afresh after that
 row, its start and all, so no fit or step reads a series standardized two
-ways; while every margin finds its process, nothing changes. The margins' start doubles adaptively from 64 rows by default and reports no
+ways; while every margin finds its process, nothing changes. A margin
+whose later try does not converge standardizes neither way, and the
+correlation learns nothing until that margin's next try. The margins' start doubles adaptively from 64 rows by default and reports no
 variance. The correlation's start then doubles from
 `max(64, next_power_of_two(2 k))` rows and reports no correlation. After them,
 every row reports each series' variance, each pair's correlation and the row's
