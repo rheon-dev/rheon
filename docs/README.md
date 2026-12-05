@@ -101,6 +101,12 @@ mechanism.
 | [how-to/choose-a-covariance-type.md](how-to/choose-a-covariance-type.md) | you class rows with `ew_class` — how to choose `covariance_type`, and give `window_size` when classes move and `embargo` when they arrive late |
 | [how-to/keep-hmm-states-on-their-regimes.md](how-to/keep-hmm-states-on-their-regimes.md) | you fit `hmm` to name regimes — how to give a sticky transition prior and keep an extreme row from capturing a state |
 | [how-to/read-a-sequential-test.md](how-to/read-a-sequential-test.md) | you run `seqtest` — how to reject the first time its evidence reaches ln 20, one- or two-sided, however often you look |
+| **How-tos: forecasting a series and its volatility** | |
+| [how-to/forecast-a-series-from-its-own-past.md](how-to/forecast-a-series-from-its-own-past.md) | you predict a series' next value from its last values — how to fit `ar` and let `select` choose how many lags |
+| [how-to/forecast-a-seasonal-series.md](how-to/forecast-a-seasonal-series.md) | your series has a daily or weekly cycle — how to fit `sarima` with a seasonal difference, and read what its parameters say about the season |
+| [how-to/forecast-a-returns-variance.md](how-to/forecast-a-returns-variance.md) | you size a position or a risk limit by the next return's variance — how to fit `garch`, forecast a return several rows long with `forecast_rows`, and add an input known before the return |
+| [how-to/forecast-the-correlation-between-returns.md](how-to/forecast-the-correlation-between-returns.md) | you hedge one series with another — how to forecast each pair's correlation for the next row with `dcc`, and test it against a constant correlation |
+| [how-to/measure-realized-variance-and-jumps.md](how-to/measure-realized-variance-and-jumps.md) | you have intraday returns — how to measure each day's variance with and without jumps with `realized`, flag the jumps, and measure under noise in the prices with `power_variation`'s realized kernel |
 | **How-tos: checking the data and the model** | |
 | [how-to/check-data-quality.md](how-to/check-data-quality.md) | you have fitted a bank and want to know what is wrong with the data, with `bank.check()` and an `audit` spec, and how to fix it |
 | [how-to/decide-when-a-model-is-ready.md](how-to/decide-when-a-model-is-ready.md) | you serve predictions from a model's first rows — how to read why a prediction is withheld, choose a readiness gate, and act on a readiness warning |
