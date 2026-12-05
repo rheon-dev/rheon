@@ -239,7 +239,10 @@ series, stays in its residuals. `spectral` reads the power of a column at
 the periods you name, from an exponentially weighted Fourier transform on
 the clock; with no decay on an even clock it is scipy's `periodogram` at
 those frequencies. A period whose power stands far above the others is a
-cycle to add, such as with `rp.ops.fourier` terms of that period.
+cycle to add, such as with `rp.ops.fourier` terms of that period, as
+[Make seasonal features](make-seasonal-features.md) shows. [Find the
+periods in a series](find-the-periods-in-a-series.md) reads a series' own
+cycles the same way.
 
 1. **Make the residual a column after the bank,** with
    `pl.col(spec).struct.field("resid_<t>")`.

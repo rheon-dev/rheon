@@ -125,7 +125,7 @@ and 1.10 are here.
 | `pred_<t>` null for hundreds of rows, `not_identified` | a standard error of the start's fit is past `max_se`, often for an order the series does not hold | lower an order, or give a larger `max_se` to accept a rougher start |
 | `withheld_reason` `on_bound` | the start's fit sits on a unit root | difference the series, with `d=1` or `D=1`, or add a constant feature for its mean |
 | the season misaligned after a missing hour | without `spacing`, a slot is a row | give `spacing` on a temporal clock |
-| errors well above `sigma2` | the season's length or the orders do not fit the series | check the season's length with [Find what a model misses](find-what-the-model-misses.md#find-a-cycle-the-residuals-still-hold) |
+| errors well above `sigma2` | the season's length or the orders do not fit the series | check the season's length with [Find the periods in a series](find-the-periods-in-a-series.md), or the cycles the errors still hold with [Find what a model misses](find-what-the-model-misses.md#find-a-cycle-the-residuals-still-hold) |
 
 A model fitted offline with statsmodels can be run online by giving its
 parameters as `params`. Every parameter is in `sarima`'s
@@ -134,4 +134,5 @@ and each field in [OUTPUTS.md](../OUTPUTS.md#sarima). [Follow a level that
 moves](follow-a-level-that-moves.md#let-sarima-difference-a-seasonal-series)
 lets `sarima` difference a level that wanders, and [Forecast a series from
 its own past](forecast-a-series-from-its-own-past.md) fits a series with
-no season.
+no season. [Make seasonal features](make-seasonal-features.md) gives a
+linear model the cycle as features instead.

@@ -220,4 +220,6 @@ mean of zscore squared 0.996; share past 1.96 0.0494
 Every parameter, among them `warm_rows`, `variance_targeting` and
 `max_state_bytes`, is in `garch`'s
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.garch),
-and each field in [OUTPUTS.md](../OUTPUTS.md#garch).
+and each field in [OUTPUTS.md](../OUTPUTS.md#garch). [Measure realized
+variance and jumps](measure-realized-variance-and-jumps.md) measures the
+variance a day held from its intraday returns.

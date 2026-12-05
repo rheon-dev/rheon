@@ -173,7 +173,9 @@ one's center are put in the tight one. `gmm` fits a Gaussian mixture by
 online EM, each component with its own spread and orientation, and puts a
 row in the component most likely to have drawn it. It also writes each
 component's probability, `p_<j>`, and the row's log-density, `loglik`,
-which is an anomaly score read before the row is learned.
+which is an anomaly score read before the row is learned. [Cluster with a
+Gaussian mixture](cluster-with-a-gaussian-mixture.md) chooses its
+components and their covariance.
 
 1. **Replace `kmeans(n_clusters=K)` with `gmm(n_components=K)`,** and give
    `seed` for the same start on every run. It starts from batch EM once

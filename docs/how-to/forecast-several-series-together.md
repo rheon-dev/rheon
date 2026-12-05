@@ -19,7 +19,8 @@ These steps need the library and the series:
   with any series null.
 - [`ar`](../MODELS.md#ar--an-autoregression-on-the-targets-own-past), the
   autoregression of each series on its own past, which the recipe fits
-  beside `vector_ar`.
+  beside `vector_ar`. [Forecast a series from its own
+  past](forecast-a-series-from-its-own-past.md) shows how to fit it.
 - The parameters of
   [`rheon.spec.vector_ar`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.vector_ar)
   and of

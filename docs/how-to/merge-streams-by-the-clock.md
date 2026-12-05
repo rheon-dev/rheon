@@ -181,6 +181,8 @@ The state is one small file: each stream's last clock, the merged rows'
 last clock in each group, and the rows held, those of one clock value.
 `rp.stream.save_checkpoint` saves it beside a bank's state as one file, as
 [Resume a window run](resume-a-window-run.md) does with a window run's.
+[Checkpoint a pipeline of stages](checkpoint-a-pipeline-of-stages.md)
+saves and resumes several stages this way.
 
 ## Aggregate a stream into bars
 
@@ -189,7 +191,8 @@ imbalance bars: a bar is one output row for a run of consecutive rows,
 and it closes at the row where the run's count, sum or signed sum reaches
 a threshold. A bank, or a window run, then reads the bars as any other
 stream, such as a statistic over the last 50 bars. It holds one open bar a
-group, however long the stream.
+group, however long the stream. [Aggregate ticks into
+bars](aggregate-ticks-into-bars.md) chooses the bar and its threshold.
 
 1. **Call `rp.stream.bars` with the stream, its `clock`, a `kind` and a
    `threshold`.** `kind="count"` closes a bar every `threshold` rows.

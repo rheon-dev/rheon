@@ -145,4 +145,8 @@ Every parameter is in `spectral`'s
 [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.spectral),
 and the fields in [OUTPUTS.md](../OUTPUTS.md#spectral). [Find what a
 model misses](find-what-the-model-misses.md#find-a-cycle-the-residuals-still-hold)
-reads the cycles a model's residuals still hold.
+reads the cycles a model's residuals still hold. Once you know the
+periods, [Make seasonal features](make-seasonal-features.md) gives a
+model each cycle as features, and [Forecast a seasonal
+series](forecast-a-seasonal-series.md) forecasts the series with a
+seasonal ARIMA.

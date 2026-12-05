@@ -169,4 +169,6 @@ and UKF)](../MODELS.md#nonlinear-observations-ekf-and-ukf) gives the two
 filters' update equations, and how they were measured against the exact
 posterior.
 [Fit a count target](fit-a-count-target.md) fits a count whose
-coefficients hold still.
+coefficients hold still, and [Fit a generalized linear
+model](fit-a-generalized-linear-model.md) a probability or a positive
+amount whose coefficients hold still.

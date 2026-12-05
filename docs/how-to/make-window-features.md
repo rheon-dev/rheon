@@ -284,7 +284,12 @@ their `max_state_bytes` bounds.
 | a trade's side by the tick rule, and a column's step from its last value | `tick_sign`, `increment` |
 
 [How a window operator weighs the rows near each row](../WINDOWS.md) gives
-each one's definition and the library it matches.
+each one's definition and the library it matches. Four of the table's
+tasks have a how-to of their own: [Make seasonal
+features](make-seasonal-features.md), [Compare each group with the
+others](compare-each-group-with-the-others.md), [Watch a feed's
+timing](watch-a-feeds-timing.md) and, for `tick_sign`, [Aggregate ticks
+into bars](aggregate-ticks-into-bars.md).
 
 1. **Pick the operator from the table, and write it as a formula,** as in
    step 1 of [Add the features as columns before the

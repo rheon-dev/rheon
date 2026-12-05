@@ -167,3 +167,7 @@ read. Every parameter is in the docstrings of
 [`calendar_fourier`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.calendar_fourier)
 and
 [`ewm_profile`](https://rheon-dev.github.io/rheon/ops.html#rheon.polars.ops.ewm_profile).
+[Find the periods in a series](find-the-periods-in-a-series.md) finds
+which periods a series holds, and [Forecast a seasonal
+series](forecast-a-seasonal-series.md) forecasts the series itself with a
+seasonal ARIMA.
