@@ -32,18 +32,20 @@ export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
 export CARGO_PROFILE_RELEASE_STRIP=none
 export CARGO_TARGET_DIR=${RUNNER_TEMP:-$out/..}/target-$layout
 
-# RUSTFLAGS replaces the config's target rustflags, so on Linux the aligned build names
-# lld itself; the default build leaves RUSTFLAGS unset and takes lld from the config.
-# v0 mangling on the aligned build only: the alignment check finds our functions by
-# their `_R...rheon` names (as run_x86_583.sh's did).
+# The harness leaves out what a sha does not have by `--cfg perf586_<name>` (2.0.0: no
+# bars, poll or state accountant; pre584: no held_state/state_row_bytes), so every build
+# sets RUSTFLAGS. RUSTFLAGS replaces the config's target rustflags, so on Linux each build
+# names lld itself. v0 mangling on the aligned build only: the alignment check finds our
+# functions by their `_R...rheon` names (as run_x86_583.sh's did).
 unset RUSTFLAGS
+flags="--cfg perf586_$name"
 if [ "$layout" = aligned ]; then
-  flags="-C llvm-args=-align-all-functions=6 -C symbol-mangling-version=v0"
-  if [ "$(uname -s)" = Linux ]; then flags="$flags -C link-arg=-fuse-ld=lld"; fi
-  export RUSTFLAGS=$flags
+  flags="$flags -C llvm-args=-align-all-functions=6 -C symbol-mangling-version=v0"
 elif [ "$layout" != default ]; then
   echo "::error::layout must be default or aligned, not $layout"; exit 1
 fi
+if [ "$(uname -s)" = Linux ]; then flags="$flags -C link-arg=-fuse-ld=lld"; fi
+export RUSTFLAGS=$flags
 
 start=$(date +%s)
 (cd "$src" && cargo build --release --locked -p rheon-bench --example perf586)
