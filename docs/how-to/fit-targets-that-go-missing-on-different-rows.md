@@ -117,6 +117,56 @@ the weight still sits on the rows before the step. `a` has no gaps, so
 `"pairwise"` and `"own_rows"` read its fit from the same rows, and give it
 the same slope.
 
+## Read the weight each target's floor reads
+
+A spec's `min_weight` withholds a prediction until the model has learned
+enough rows. Each target is held to its own weight, the weight of the rows
+it was present on, so an often-null target reports later than the others.
+`weight_sum` counts every row, so a row can show `weight_sum` above
+`min_weight` beside `withheld_reason = "below_min_weight"`.
+`emit_target_weight=True` writes the number below the floor.
+
+1. **Give the spec `emit_target_weight=True`.** Each row gains
+   `weight_sum_<t>` beside `weight_sum`, the weight target `<t>`'s
+   `min_weight` read on that row. It has `weight_sum`'s meaning: the
+   weight before the row and before its own decay.
+2. **Run the query, and read `weight_sum_<t>` where `pred_<t>` is null.**
+   A target's weight that falls while `weight_sum` holds is a target that
+   has stopped arriving.
+
+This code fits both targets above in one `ewridge` spec with
+`min_weight=200`, and prints each target's weight and prediction around
+row 3,000, where `b` goes missing:
+
+```python
+# 1. Both targets, a floor of 200 rows' weight, and each target's own weight.
+gated = rp.spec.ewridge("gated", targets=["a", "b"], min_weight=200.0, emit_target_weight=True, **common)
+out = pl.scan_parquet("two_targets.parquet").rheon.fit_predict([gated]).collect()
+
+# 2. Each target's weight and prediction, before and after b goes missing.
+rows = out.select("t", pl.col("gated").struct.unnest()).filter(pl.col("t").is_in([2_999.0, 3_500.0, 4_000.0, 5_999.0]))
+fields = ["weight_sum", "weight_sum_a", "weight_sum_b", "pred_b", "withheld_reason"]
+print(f"{'row':<5} " + " ".join(f"{f:>16}" for f in fields))
+for t, *values in rows.select("t", *fields).iter_rows():
+    shown = [f"{v:>16.1f}" if isinstance(v, float) else f"{v!s:>16}" for v in values]
+    print(f"{t:<5.0f} " + " ".join(shown))
+```
+
+```text
+row         weight_sum     weight_sum_a     weight_sum_b           pred_b  withheld_reason
+2999             710.6            710.6            710.6             -0.6             None
+3500             716.2            716.2            355.3             -0.9             None
+4000             719.0            719.0            177.6             None below_min_weight
+5999             721.7            721.7             11.1             None below_min_weight
+```
+
+From row 3,000 on, `b`'s weight halves every 500 rows, the half-life, since
+no row teaches `b` anything. It passes below 200 shortly before row 4,000,
+and `b`'s prediction is withheld from there. `weight_sum` and `a`'s weight
+stay near 720, since `a` is present on every row. The bank also warns that
+`b`'s floor has not been met for a half-life. `withheld_reason` is one
+field for the row, and reads `below_min_weight` when any target is held.
+
 ## Check the result
 
 **Read each target's coefficients with `bank.coef()`,** filtered by its

@@ -98,6 +98,75 @@ coefficient on `x1` passes 1 at row 1,352, 52.6 half-lives in, and by the
 time the feed returns it has blown up. The feature-health flag came about
 a thousand rows before the coefficient ran away.
 
+## Test whether a feature's shape moved
+
+A feature can keep its mean and its spread and still change: a price
+that once moved by any amount now moves only by whole ticks, or a sensor
+that saturates. `spread_ratio` and `mean_shift` read the first two moments
+alone, so they miss it. A two-sample Kolmogorov-Smirnov test compares the
+whole distribution of a feature's older rows with its newest.
+
+1. **Give `feature_ks_window_rows=W` and `feature_ks_recent_rows=R`.** Each
+   row gains `ks_stat_<feature>` and `ks_p_<feature>`: the test of the
+   `W − R` older rows of the last `W` against the newest `R`, read before
+   the row. The fields are null until `W` rows of positive weight have
+   arrived. The test needs no `emit_feature_health`, and works under
+   `half_life=inf`.
+2. **Run the query.**
+3. **Flag the rows where `ks_p_<feature>` falls below 0.01.** The test
+   assumes the rows are independent, so a persistent feature, such as an
+   AR(1) at 0.9, passes it on half its rows or more. [Are its features
+   healthy?](../DIAGNOSTICS.md#are-its-features-healthy) defines the
+   fields, and the docstring of `rheon.spec` gives the rates measured.
+
+This code turns `x1` from a normal column into a coin of −1 and +1 at row
+3,000, with the same mean and spread, and counts the rows each check
+flags:
+
+```python
+# x1 normal until row 3,000, then a coin of -1 and +1: the same mean and spread, in another shape.
+rng = np.random.default_rng(5)
+n = 6_000
+x0, x1 = rng.standard_normal((2, n))
+x1[3_000:] = rng.choice([-1.0, 1.0], n - 3_000)
+y = x0 + 0.5 * x1 + 0.2 * rng.standard_normal(n)
+pl.DataFrame({"t": np.arange(n, dtype=float), "x0": x0, "x1": x1, "y": y}).write_parquet("shape.parquet")
+
+# 1 and 2. The spread and level beside a test of the shape: the 400 rows before the last 200, against those 200.
+model = rp.spec.ewridge(
+    "m", targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=200.0,
+    emit_feature_health=True, feature_ks_window_rows=600, feature_ks_recent_rows=200,
+)
+out = pl.scan_parquet("shape.parquet").rheon.fit_predict([model]).rheon.unnest([model]).collect()
+
+# 3. The rows each check flags, from row 600, where the test starts: before the change, while the window spans it, and after.
+stretch = pl.when(pl.col("t") < 3_000).then(pl.lit("600-2999")).when(pl.col("t") < 3_600).then(pl.lit("3000-3599")).otherwise(pl.lit("3600-5999"))
+for f in ("x0", "x1"):
+    flags = out.filter(pl.col("t") >= 600).group_by(stretch.alias("rows"), maintain_order=True).agg(
+        shape=(pl.col(f"ks_p_{f}") < 0.01).sum(),
+        spread=((pl.col(f"spread_ratio_{f}") < 0.5) | (pl.col(f"spread_ratio_{f}") > 2.0)).sum(),
+        level=(pl.col(f"mean_shift_{f}").abs() > 0.3).sum(),
+    )
+    for rows, shape, spread, level in flags.iter_rows():
+        print(f"{f} rows {rows:>9}: shape {shape:>3}, spread {spread}, level {level}")
+```
+
+```text
+x0 rows  600-2999: shape   0, spread 0, level 0
+x0 rows 3000-3599: shape   0, spread 0, level 0
+x0 rows 3600-5999: shape   0, spread 0, level 0
+x1 rows  600-2999: shape   0, spread 0, level 0
+x1 rows 3000-3599: shape 417, spread 0, level 0
+x1 rows 3600-5999: shape  32, spread 0, level 0
+```
+
+Neither the spread nor the level flags `x1` on any row. The test flags it
+on 417 of the 600 rows whose window holds rows from both sides of the
+change, from row 3,066 on. Once the whole window holds the coin, the
+test compares the coin with itself, and flags 32 of 2,400 rows, 1.3%,
+near the rate an unchanged feature gives at this cutoff. The flag says the
+shape moved, not that it stays moved: read the stretch it covers.
+
 ## Fix a feature that went wrong
 
 Choose the fix by which field flagged:

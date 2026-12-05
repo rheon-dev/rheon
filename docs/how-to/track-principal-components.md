@@ -99,6 +99,63 @@ The planted share is the factor's variance and one unit of noise along it,
 10, over the total, 13. The scores miss the factor by the noise each
 column adds along the loadings.
 
+## Track the components of many columns
+
+`ew_cov` keeps the `k × k` covariance, and each refresh decomposes it in
+O(k³) time. `rheon.spec.pca` keeps only the components, so its state grows
+with the components times the columns, and it updates them on every row.
+Use it where the columns are too many for the covariance to be kept per
+group, such as hundreds of columns in each of many groups.
+
+1. **Build `rheon.spec.pca(name, features=[...])` with `n_components`,**
+   the components to write. Each row gains the same `pc<j>_*` fields as
+   `ew_cov`'s, read before the row is learned.
+2. **Keep the default `method="svd"`,** the incremental singular value
+   decomposition. `"ccipca"` and `"oja"` are stochastic approximations
+   that converge toward the components. The docstring of
+   [`rheon.spec.pca`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pca)
+   gives each update.
+3. **Read `withheld_reason`** where a component's fields are null.
+   `"not_separated"` means the rows do not yet tell that component's
+   variance from a neighbor's, so its direction is not identified.
+
+This code plants two factors that move 200 columns, and reads the
+components with `pca` and with `ew_cov`, beside the state each keeps:
+
+```python
+# 200 columns moved by two factors, of variance 16 and 4, along known directions, with noise of 1 in each column.
+rng = np.random.default_rng(9)
+n, k = 5_000, 200
+wide = [f"c{i}" for i in range(k)]
+directions = np.linalg.qr(rng.standard_normal((k, 2)))[0].T
+x = (rng.standard_normal((n, 2)) * [4.0, 2.0]) @ directions + rng.standard_normal((n, k))
+pl.DataFrame(x, schema=wide).write_parquet("wide.parquet")
+
+# 1 and 2. The two components learned a row at a time, and the same from ew_cov's covariance.
+pc = rp.spec.pca("pc", features=wide, half_life=2_000.0, n_components=2)
+cov = rp.spec.ew_cov("cov", features=wide, half_life=2_000.0, stats=[], pca=2, pca_every=500.0)
+for spec in (pc, cov):
+    bank = rp.ModelBank([spec])
+    last = pl.concat(bank.fit_predict_batches(pl.scan_parquet("wide.parquet"))).row(-1, named=True)[spec["name"]]
+    found = [
+        abs(np.array([last[f"pc{j}_loading_{c}"] for c in wide]) @ directions[j])   # 1 where it is the planted direction
+        for j in range(2)
+    ]
+    print(f"{spec['name']:>3}: variances {last['pc0_var']:.1f} {last['pc1_var']:.1f}, "
+          f"|cos| to the planted {found[0]:.3f} {found[1]:.3f}, state {bank.total_bytes():,} bytes")
+```
+
+```text
+ pc: variances 17.5 5.0, |cos| to the planted 0.999 0.994, state 26,160 bytes
+cov: variances 17.6 5.0, |cos| to the planted 0.999 0.993, state 378,965 bytes
+```
+
+The planted variances along the two directions are 17 and 5, each
+factor's and one unit of noise. Both specs find them, and each component
+lies within a few degrees of its planted direction. `pca`'s state is a
+fourteenth of `ew_cov`'s, and the gap grows with the columns, since one
+grows as `k` and the other as `k²`.
+
 ## Check that it worked
 
 **On data with a planted factor, compare the loadings, the share and the
