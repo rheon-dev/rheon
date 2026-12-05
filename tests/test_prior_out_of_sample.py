@@ -21,7 +21,7 @@ import pytest
 
 import rheon.polars as rp
 
-TIER = "mixed"
+TIER = "essential"
 
 
 def _column_prior_frame(v5: float, n: int = 16) -> pl.DataFrame:

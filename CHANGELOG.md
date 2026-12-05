@@ -57,6 +57,8 @@ functions or window operators, outside the `Moves:` grammar.
   no prior (NaN, a null in the column): its own value was never saved, and
   the releasing row's is the leak. The model goes on as saved; those rows
   alone are learned with no prior, and every row after them with its own.
+  A file 2.1.0 wrote is frozen and held to this (rule 5's forty-fifth
+  exception): it goes on to the bit as the same state with NaN priors.
   Cost (arm64, load 7-9, ABBA against 2.1.0, an `embargo` of 20 rows over
   200,000 rows in chunks of 10,000, best of five): the same allocations a
   row (3.03 without a prior, 6.53 with one), and medians 2% slower (495 to

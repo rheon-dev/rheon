@@ -1092,3 +1092,26 @@ output to the bit (`WINDOW_AT_STAMP`,
 `v71/hawkes_clock_window` is kept: `v71/expectile_clock_window` went under
 the thirty-ninth, and the other two cases are new since schema 71. There
 is no schema bump: 72 is unreleased.
+
+A forty-fifth, the user's (2026-12-05, granting it; PLAN 626, review
+2026-12-05 IMP-01; hard rule 2): under a column `coef_prior` beside
+`embargo`, `label_clock` or a formula target, a row held for its label
+keeps its own row's prior after its features and is learned with it at its
+release (schema 73), where 2.1.0 (schema 72) kept none and learned a
+released row with the releasing row's value, before that row was scored.
+A 72 state holding such rows loads with each held row given no prior (NaN,
+what a null in the column gives): its own value was never saved, and the
+releasing row's is the leak. `v72/bank_held_prior` is the file rheon 2.1.0
+itself wrote (from a detached checkout of v2.1.0, with this build's
+generator of the case), an embargo, a `label_clock` and a formula target
+each holding rows with a prior. It is held to loading through the 72
+loader, to each held row keeping its features alone and being given NaN,
+to going on to the bit as the same state written at 73 with those NaN
+priors does (the bytes it saves at once and every frame of its
+continuation), and to saving bytes that load back the same. It is not
+held to its own frozen frames, which 2.1.0 wrote by learning each released
+row with the releasing row's prior, nor to the current fixture's bytes,
+whose rows before the save were learned with their own
+(`held_prior::kept_rows_given_no_prior`,
+`crates/rheon-polars/tests/state_fixtures.rs`). Every other kept case of
+schema 72 converts to the current bytes exactly.

@@ -223,10 +223,11 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// the sets before it.
 ///
 /// 72 kept since 73 gave each row held for its label under a column
-/// `coef_prior` its own row's prior (task 626). No kept file holds a column
-/// prior beside a delay, so every kept kind converts to the current bytes
-/// exactly. `bank_held_prior`, the form, is new at 73 and has no kept
-/// file; the loader of a 72 file holding one is `held_prior_loader.rs`'s.
+/// `coef_prior` its own row's prior (task 626). Every kept kind but one
+/// converts to the current bytes exactly. `v72/bank_held_prior` was written
+/// by rheon 2.1.0 itself: its held rows keep no prior, the loader gives
+/// each NaN, and it is held to rule 5's forty-fifth exception
+/// ([`held_prior::kept_rows_given_no_prior`]).
 ///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
@@ -4698,7 +4699,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (69, 18),
     (70, 18),
     (71, 19),
-    (72, 71),
+    (72, 72),
 ];
 
 /// The one place a set lacks a case of the set before it: the window
@@ -4975,6 +4976,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             let late_label = schema == 71 && LATE_LABEL_DATED.contains(&f.name);
             if (schema <= 70 || late_label) && ZERO_WEIGHT_CLOCK.iter().any(|z| z.0 == f.name) {
                 zero_weight_clock_rule(&kind, f, &what);
+                continue;
+            }
+            if held_prior::given_none(schema, f.name) {
+                held_prior::kept_rows_given_no_prior(f, &what);
                 continue;
             }
             let (again, frames) =
