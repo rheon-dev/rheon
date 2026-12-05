@@ -3986,9 +3986,10 @@ def _filterpy_run(
     ``R`` (1 in units of the noise), a row counting once; the derived drift
     and the prior are over ``w_bar``, the EW mean weight of the rows
     observed before the row (the row's own on the first); ``P`` is sized on
-    the first observed row, no slot before it; the readiness statistic reads
-    the noise of a row at ``w_bar``; and before a residual the row's noise is
-    its innovation squared times its weight.
+    the first observed row, no slot before it; the row's error inflation
+    reads the noise of the row at its own weight, ``R / w`` (at ``w_bar``, the
+    mean row weight here, for a row of weight 0: PLAN 633); and before a
+    residual the row's noise is its innovation squared times its weight.
 
     Every row runs filterpy's ``predict`` with the transition ``F = diag(2^(-d
     / r)) A``, ``A`` the change of coordinates the row before made (``F[i]``
@@ -4082,7 +4083,8 @@ def _filterpy_run(
         P_prior = Fi @ kf.P @ Fi.T
         if sized.any() and held > 0.0:
             prior = P_prior + np.diag(np.where(sized, noise_of(held, w_held) * gap2(gap), 0.0))
-            infl[i] = np.sqrt(1.0 + w_held * (z @ prior @ z) / (1.0 if units else held))
+            w_read = w[i] if cal and w[i] > 0.0 else w_held
+            infl[i] = np.sqrt(1.0 + w_read * (z @ prior @ z) / (1.0 if units else held))
         Q = (
             np.diag(np.where(sized, noise_of(s2, w_held) * gap2(gap), 0.0))
             if seen

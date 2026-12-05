@@ -5872,7 +5872,7 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // with its centered term read in double-double (M4-9). Each one's clock
     // window (the third of each three) moved again with its read at the
     // row's own stamp, the rows that have left by then out (review 584, CC1).
-    // Every one moved with schema 73 (task 626), the version each state
+    // Every one moved with schema 73 (tasks 626 and 633), the version each state
     // carries; no byte of a model's own state moved.
     let want: [u64; 9] = [
         0xb00b_f00e_a367_e5ed,

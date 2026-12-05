@@ -413,6 +413,13 @@ DECLARED: dict[tuple[str, str], str] = {
     # not hold, so it loads with its level restarted (`RESTARTED_LEVEL`).
     ("deco", "2.0.0"): "the next release, Changed: `deco`'s `rho` is the ratio of the "
     "weighted means",
+    # PLAN 633 (the next release's Fixed): `kalman` reads a row's
+    # `error_inflation` at the row's own weight, where 2.1.0 read the weight
+    # scale of the clock instants. The probe's rows are weighted, so a
+    # diagnosed file of 2.1.0, whose breaks' sums read the old inflation,
+    # goes on from them under the new one.
+    ("full_kalman", "2.1.0"): "the next release, Fixed: `kalman` reads one row's noise for a "
+    "row's readouts",
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's
@@ -433,6 +440,41 @@ UNDER_THE_PRIOR: dict[str, str] = {"hmm": "2.0.0"}
 #: on the null rows and the release's value on the rest; the last `coef` is
 #: a number where the release's is.
 RESTARTED_LEVEL: dict[str, str] = {"deco": "2.0.0"}
+
+#: The moved specs whose rows' `error_inflation` reads the row's own weight
+#: since a release (PLAN 633; rule 5's forty-sixth exception, the user's, on
+#: U3, "switch"), by the releases whose files it covers, the first
+#: and the last: those that wrote `calibrated_noise`, which read the noise of
+#: a row at the weight scale of the clock instants (a file of an earlier
+#: release reads it at a weight of 1 and goes on as it was fitted). The
+#: filter's state is the release's, so `error_inflation_*` is this build's
+#: own continuation's to the bit; the diagnostics that fold a row's
+#: recursive residual, its residual over that inflation (`INFLATION_FOLDED`),
+#: go on from the sums the release's inflation made in the first half, so
+#: they are neither the release's nor this build's own and are held to
+#: nothing but being there; every other field goes on as the release's to
+#: the bit.
+READ_AT_THE_ROW: dict[str, tuple[str, str]] = {"full_kalman": ("2.1.0", "2.1.0")}
+
+
+def _read_at_the_row(name: str, version: str) -> bool:
+    """Whether a file of ``version`` of ``name`` is `READ_AT_THE_ROW`'s."""
+    if version == THIS_BUILD or name not in READ_AT_THE_ROW:
+        return False
+    first, last = READ_AT_THE_ROW[name]
+    return _version(first) <= _version(version) <= _version(last)
+
+
+#: The fields of a diagnosed spec read from a row's recursive residual.
+INFLATION_FOLDED = (
+    "studentized_",
+    "cusum_",
+    "cusum_sq_",
+    "skew_",
+    "kurtosis_",
+    "jarque_bera_",
+    "influence_",
+)
 
 #: The fields of the conformal interval, which a release's file goes on in
 #: under this build's multiplier (`DECLARED`'s task 368 entry): each group's
@@ -1069,6 +1111,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "prior": 0,
         "restart": 0,
         "new_statistics": 0,
+        "row_weight": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1083,7 +1126,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
             else None
         )
         rule = dict(within=_within(name, version), young=young)
-        if name in ZERO_WEIGHT_MOVED:
+        if name in ZERO_WEIGHT_MOVED and _version(version) <= _version("2.0.0"):
             rule["within"] = max(rule["within"], ZERO_WEIGHT_WITHIN)
         if (
             _version(version) <= _version("1.4.0")
@@ -1153,6 +1196,23 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 mine, want = _learned_clock_kept(
                     _plain(mine), _plain(want), name, built[name], second, wrong, used
                 )
+            if table == "rows" and _read_at_the_row(name, version):
+                # Read at the row's own weight (`READ_AT_THE_ROW`).
+                used["row_weight"] += 1
+                own = rp.ModelBank(specs)
+                own.fit_predict(probe.stream().head(probe.HALF))
+                ours = _plain(own.fit_predict(second).select(name))
+                mine = _plain(mine)
+                infl = [c for c in mine.columns if c.startswith(f"{name}.error_inflation_")]
+                folded = [
+                    c for c in mine.columns if c.split(".", 1)[-1].startswith(INFLATION_FOLDED)
+                ]
+                assert infl and folded, (name, mine.columns)
+                wrong[f"{name}.rows' error_inflation"] = _differences(
+                    mine.select(infl), ours.select(infl), against="this build's own"
+                )
+                mine = mine.drop(infl + folded)
+                want = _plain(want).drop(infl + folded)
             held = rule if table == "rows" else {k: v for k, v in rule.items() if k != "converted"}
             wrong[f"{name}.{table}"] = _differences(mine, want, counted=used, **held)
         # The rows were compared: the release wrote them, all of them.
@@ -1182,6 +1242,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         assert used.get("learned_clock", 0) > 0, used
     restarted = [n for n in names if _version(version) <= _version(RESTARTED_LEVEL.get(n, "0.0.0"))]
     assert bool(used["restart"]) == bool(restarted), used
+    reread = [n for n in names if _read_at_the_row(n, version)]
+    assert used["row_weight"] == len(reread), used
     wrong = {k: v for k, v in wrong.items() if v}
     assert not wrong, "\n".join(f"{k}: {line}" for k, v in sorted(wrong.items()) for line in v)
 

@@ -610,9 +610,14 @@ def kalman(
     scale, so multiplying a weight column by a constant moves no
     prediction: at a weight of 1 throughout, a step in the truth is half
     learned in 51 rows at ``coef_half_life=50``, and at 100 throughout in 51
-    too, where read against a weight of 1 it took 6. ``pred_var``, the
-    forecasts' variances and ``error_inflation`` read the noise of a row at
-    that scale.
+    too, where read against a weight of 1 it took 6. A row's
+    ``error_inflation``, and the gate ``max_error_inflation`` reads, take
+    the noise of that row at its own weight; a row of weight 0 and the
+    forecasts' variances take the noise of a row at the mean row weight. So
+    several rows at one clock instant each read one row's noise: with 100
+    unit-weight rows at one instant, a row at ``x = 3`` reads an
+    ``error_inflation`` of 1.05, where read against the instant's summed
+    weight it read 3.35 and was withheld at ``max_error_inflation=2``.
 
     Under ``coef_half_life`` the noise is a scale, not a weight: the gain
     never reads the noise estimate. The model's noise is one constant per

@@ -488,6 +488,11 @@ pub enum Targets {
     /// `n` linear targets, exactly 0 on every fifth row (`-0.0` for the
     /// second): a sketch's zero count, beside the stores.
     Zeroed(usize),
+    /// [`Targets::Linear`]'s targets, three rows to a clock instant: every
+    /// row but each third takes a step of 0, so a model that counts the
+    /// instants apart from the rows (`kalman`'s weight scale) holds two
+    /// different counts.
+    Tied(usize),
 }
 
 /// The process of a [`Targets::Garch`] stream.
@@ -671,8 +676,10 @@ impl Case {
                 let signal = 1.5 * x0 - 0.75 * x1 + 0.25;
                 let noise = 0.1 * lcg(&mut s);
                 let null = i % 11 == 7;
+                let tied = matches!(self.targets, Targets::Tied(_));
                 let d = match i {
                     0 => 0.0,
+                    _ if tied && i % 3 != 0 => 0.0,
                     _ if i % 23 == 13 => 9.0,
                     _ => 1.0,
                 };
@@ -708,7 +715,7 @@ impl Case {
                             .map(|j| (!null).then_some(f64::from(u8::from(events[j]))))
                             .collect()
                     }
-                    Targets::Linear(t) => (0..t)
+                    Targets::Linear(t) | Targets::Tied(t) => (0..t)
                         .map(|j| (!null).then_some(signal * (1.0 + j as f64) + noise - j as f64))
                         .collect(),
                     Targets::HeavyTailed(t) => (0..t)
@@ -1663,6 +1670,27 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             K,
             Targets::Linear(2),
+            40
+        ),
+        // Three rows to a clock instant (schema 73; review 2026-12-05,
+        // THY-10): the instants' count `wn` and the rows' count `wr` part,
+        // so the forecasts' variances, read at the mean row weight `wj /
+        // wr`, are not those at the instants' scale `wj / wn` that the
+        // drift and the prior read.
+        case!(
+            "kalman_tied",
+            "Kalman",
+            Kalman,
+            Kalman::new(KalmanCfg {
+                noise_units: true,
+                min_weight_holds_learning: false,
+                horizons: vec![0.0, 2.5],
+                calibrated_noise: true,
+                ..kalman_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Tied(2),
             40
         ),
         // The noise as the model's and a weight as a precision (schema 72,

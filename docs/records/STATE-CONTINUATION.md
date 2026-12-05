@@ -1115,3 +1115,35 @@ whose rows before the save were learned with their own
 (`held_prior::kept_rows_given_no_prior`,
 `crates/rheon-polars/tests/state_fixtures.rs`). Every other kept case of
 schema 72 converts to the current bytes exactly.
+
+A forty-sixth, the user's (2026-12-05, granting it, on U3, "switch": each
+old state continues under the new definition, seeded to reproduce its
+numbers at the switch; PLAN 633, review 2026-12-05 THY-10): under
+`calibrated_noise`, `kalman` keeps the rows' EW count `wr` beside the
+instants' `wn` from schema 73, so a readout of one row reads one row's
+noise. A state of schema 72 holds no `wr` and loads with it seeded from
+`wn`, which reproduces 2.1.0's readouts at the load; the rows' count takes
+over as the rows decay in, and every other field goes on to the bit. Where
+a kept state's rows put two at one instant, the current fixture's `wr`
+counts them both and the seeded one does not: `v72/kalman_smooth_break`
+(its first case row shares the instant of the last row its build steps)
+loads, saves bytes that load back the same, converts to the current
+fixture's bytes but for `wr` (`without_rows_count`), holds `wr = wn`, and
+goes on to its frozen continuation to the bit, since it emits no forecast
+(`ROWS_COUNT_FROM_LOAD`, `crates/rheon-core/tests/state_fixtures.rs`). Every
+other kept case has one row an instant and converts exactly. Schema 73,
+shared with the forty-fifth: no release wrote a 73 state.
+The same switch moves the released states' check (`tests/test_released_state.py`,
+`READ_AT_THE_ROW`): a row's `error_inflation` reads its own weight, and the
+probe's rows are weighted, so `full_kalman`'s file of 2.1.0 (the release
+that wrote `calibrated_noise`) goes on with `error_inflation_*` equal to
+this build's own continuation to the bit, its filter state being the
+release's; the diagnostics that fold a row's recursive residual
+(`INFLATION_FOLDED`: `studentized`, `cusum`, `cusum_sq`, `skew`,
+`kurtosis`, `jarque_bera`, `influence`) go on from sums the release's
+inflation made, neither the release's nor this build's own, and are held to
+nothing but being there (measured 2026-12-05: up to 0.12 of `1 + |v|` from
+either, one row of `cusum_sq_y` a number where the release's is NaN); every
+other field goes on as the release's to the bit. A file of an earlier
+release has no `calibrated_noise`, reads its readouts at a weight of 1 as
+it did, and is not touched.

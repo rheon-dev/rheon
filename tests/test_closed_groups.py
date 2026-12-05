@@ -1064,7 +1064,8 @@ def test_schema_version_is_current():
     the checksum a bank's and a window run's file ends with (no layout of a
     model moved, so 70 loads too), 72 for the envelope every state file is
     written in, and 73 for the column ``coef_prior`` each row held for its
-    label keeps (task 626)."""
+    label keeps (task 626) and ``kalman``'s count of the rows beside its
+    count of the clock instants (task 633)."""
     assert rp.schema_version() == 73
 
 

@@ -1183,6 +1183,19 @@ pub use window::{
 ///   own; every other file loads as it did, to the bit, and re-saves the
 ///   current fixture's bytes. Schema 72's fixtures are kept
 ///   (`tests/state_fixtures/v72/`).
+///   Also at 73 (2026-12-05, PLAN 633; review 2026-12-05, THY-10):
+///   `kalman` under `calibrated_noise` keeps `wr`, each target's EW count of the rows of
+///   weight above 0 that observed it, beside `wn`, the count of the clock
+///   instants, written after it. A readout of one row reads one row's
+///   noise: the row's own weight where it is scored, else the mean row
+///   weight `wj / wr`, where 72 read the instants' scale `wj / wn`, which
+///   on a stream with several rows an instant is the instant's summed
+///   weight. A state of 72 or earlier has no `wr` and loads with it seeded
+///   from `wn` (the user's U3, "switch"): its readouts at the load are 72's,
+///   and the rows' count takes over as the rows decay in; every other field
+///   goes on to the bit. On one row an instant the two counts are the same
+///   numbers, so such a state converts to the current bytes exactly. The form
+///   with the two counts apart is the case `kalman_tied`.
 pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

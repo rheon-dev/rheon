@@ -2590,3 +2590,6 @@ mod prior_coords;
 // Review 584's M1-1 and M1-5: the nonlinear filters' start and iterated
 // step on targets far from a mean of 1.
 mod nonlinear_start;
+// Review 2026-12-05 THY-10 (PLAN 633): several rows at one clock instant,
+// each read at one row's weight.
+mod tied;

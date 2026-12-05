@@ -325,10 +325,14 @@ class TestTheHardRules:
     @pytest.mark.parametrize("kind", ROW_FIELD_KINDS)
     def test_a_zero_weight_row_and_a_null_target_learn_nothing(self, kind):
         """A zero-weight row and a null target teach the statistic nothing:
-        the row reads the same either way. The zero-weight row also counts
-        in no clock (hard rule 9), so the rows after it read as the stream
-        without it, where the null target's row is still a step.
-        (Unstandardized, since a null target's features still teach
+        the rows before read the same either way. The zero-weight row also
+        counts in no clock (hard rule 9), so the rows after it read as the
+        stream without it, where the null target's row is still a step.
+        `kalman` reads a row's own error inflation at the row's own weight,
+        so on the row itself the null target's row, of weight ``w``, reads
+        the noise ``R / w`` and the zero-weight row, of no weight to read,
+        the noise of a row at the mean row weight (PLAN 633): the two part
+        there. (Unstandardized, since a null target's features still teach
         `kalman`'s standardizer.)"""
         df = frame(120)
         zero = df.with_columns(
@@ -350,7 +354,9 @@ class TestTheHardRules:
         a = unnest(rp.ModelBank([s]).fit_predict(zero))["error_inflation_y"].to_numpy()
         b = unnest(rp.ModelBank([s]).fit_predict(null))["error_inflation_y"].to_numpy()
         c = unnest(rp.ModelBank([s]).fit_predict(gone))["error_inflation_y"].to_numpy()
-        np.testing.assert_array_equal(a[:51], b[:51])
+        upto = 50 if kind == "kalman" else 51
+        np.testing.assert_array_equal(a[:upto], b[:upto])
+        assert np.isfinite(a[50]) and np.isfinite(b[50])
         np.testing.assert_array_equal(np.delete(a, 50), c)
         assert np.isfinite(a[51])
 

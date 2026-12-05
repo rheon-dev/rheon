@@ -4522,7 +4522,7 @@ fn run_instance(
         let has_infl = max_infl.is_finite()
             && inst.model.get().error_inflation_gate_with_prior_into(
                 xs,
-                score_d,
+                (score_d, w),
                 pre_row,
                 &mut sc.infl,
                 max_infl,
@@ -4532,7 +4532,7 @@ fn run_instance(
         let has_row_infl = reads_row_infl
             && inst.model.get().row_error_inflation_with_prior_into(
                 xs,
-                score_d,
+                (score_d, w),
                 pre_row,
                 &mut sc.row_infl,
             );

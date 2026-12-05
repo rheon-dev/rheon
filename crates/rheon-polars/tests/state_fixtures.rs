@@ -223,11 +223,14 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// the sets before it.
 ///
 /// 72 kept since 73 gave each row held for its label under a column
-/// `coef_prior` its own row's prior (task 626). Every kept kind but one
-/// converts to the current bytes exactly. `v72/bank_held_prior` was written
-/// by rheon 2.1.0 itself: its held rows keep no prior, the loader gives
-/// each NaN, and it is held to rule 5's forty-fifth exception
-/// ([`held_prior::kept_rows_given_no_prior`]).
+/// `coef_prior` its own row's prior (task 626), and `kalman` under
+/// `calibrated_noise` the rows' EW count `wr` beside the instants' `wn`
+/// (PLAN 633; `rheon-core`'s `kalman_tied`), which a 72 bank's `kalman`
+/// loads seeded from `wn`; no kept bank has two rows at one instant. Every
+/// kept kind but one converts to the current bytes exactly.
+/// `v72/bank_held_prior` was written by rheon 2.1.0 itself: its held rows
+/// keep no prior, the loader gives each NaN, and it is held to rule 5's
+/// forty-fifth exception ([`held_prior::kept_rows_given_no_prior`]).
 ///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
@@ -4914,6 +4917,8 @@ fn every_current_fixture_is_written_in_the_envelope() {
         }
     }
     assert!(cores > 0, "a core held across the save");
+    // The sets before 72 wrote no envelope, and only 71's were sealed; the
+    // sets from 72 are in it and sealed, as the current set is.
     for (schema, set) in previous_sets() {
         for f in set {
             let bytes = unhex(f.state);

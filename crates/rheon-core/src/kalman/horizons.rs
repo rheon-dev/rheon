@@ -63,9 +63,9 @@ impl Kalman {
     /// noise in the gain, `quad + σ²_j` otherwise; NaN before there is a
     /// noise.
     pub(super) fn variance_of(&self, j: usize, quad: f64) -> f64 {
-        // The noise of a row at the stream's weight scale, `R / w̄`: 1 but
-        // under `calibrated_noise` with a weight column (the module doc).
-        let w = self.scale_of(if self.cfg.share_p { 0 } else { j });
+        // The noise of a row at the mean row weight, `R / w̄`: 1 but under
+        // `calibrated_noise` with a weight column (the module doc).
+        let w = self.readout_weight(if self.cfg.share_p { 0 } else { j }, None);
         match self.cfg.obs_var {
             Some(r) => quad + r / w,
             // `P` in units of the noise: the target's own noise scales it,

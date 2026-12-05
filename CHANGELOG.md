@@ -110,6 +110,38 @@ functions or window operators, outside the `Moves:` grammar.
   refuses the row as under a spec's own `embargo`, where a `2e100` or a
   `-1.0` was served. No stream that held its delay moves, but the `Float32`
   clock's dtype.
+- **`kalman` reads one row's noise for a row's readouts, not the summed
+  weight of the rows at its clock instant** (PLAN 633; review 2026-12-05,
+  THY-10; a regression in 2.1.0). 2.1.0 measured the drift and `p0` at the
+  EW mean weight of the clock instants, an instant's rows summed, and read
+  `error_inflation`, its gate and the forecasts' variances at the same
+  scale: with `K` rows an instant a row's noise read `K` times too small.
+  100 unit-weight rows at one instant, then a row at `x = 3`: 2.0.0 read an
+  `error_inflation` of 1.0498, 2.1.0 3.3472 and withheld the row under
+  `max_error_inflation = 2`; it reads 1.04978 now, 2.0.0's to 7.5e-6 (the
+  drift keeps 2.1.0's scale, so not to the bit). At 50 rows an instant for
+  40 instants: 1.00252 (2.0.0 1.00252, 2.1.0 1.11915). One unit-weight row
+  an instant moves nothing. The drift and the prior keep the instants'
+  scale. A row being scored reads its own weight (`error_inflation` and
+  the gate); a row of weight 0, `pred_var` and the forecasts' variances
+  read the EW mean weight of a row. Against statsmodels' univariate
+  filter at 1, 4 and 25 weighted rows an instant, a row's innovation
+  variance read from `error_inflation` agrees to 7e-16 (2.1.0's was up to
+  8.1 times off; under a weight column 53% off at one row an instant), and
+  against a longhand recursion to 1e-10; calibrated: the mean squared
+  innovation over that variance is 1.00 at 1, 5 and 20 rows an instant
+  (within 0.015), where 2.1.0's was 0.94 at 5 and 0.92 at 20. `pred_var`
+  of a nonlinear filter whose level waits for its start is NaN, as its
+  prediction is. A state saved by 2.1.0 has no count of rows: it loads
+  with it seeded from its count of instants, so its readouts at the load
+  are 2.1.0's, and the rows' count takes over as the rows decay in; its
+  coefficients, `P` and noise go on to the bit (schema 73; rule 5's
+  forty-sixth exception holds the kept files to this). Moves:
+  `kalman.error_inflation_*` under a weight column or with rows sharing an
+  instant, `kalman.forecast_var_*` with rows sharing an instant, and
+  `kalman.*` on those streams under `max_error_inflation` or a diagnostic
+  that reads a row's inflation (the breaks' recursive residual, the tails,
+  `influence`).
 
 ## [2.1.0] — 2026-12-02
 

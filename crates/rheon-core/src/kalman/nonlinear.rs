@@ -1559,7 +1559,9 @@ impl Kalman {
         (0..self.cfg.n_targets)
             .map(|j| {
                 let pi = if self.cfg.share_p { 0 } else { j };
-                if self.is_unsized_as::<false>(pi) {
+                // As `predicts`: no prediction, so no variance of one, while
+                // the covariance is unsized or the level waits for its start.
+                if self.is_unsized_as::<false>(pi) || self.level_open(pi) {
                     return f64::NAN;
                 }
                 let p = self.covariance_now(pi);
