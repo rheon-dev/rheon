@@ -1,6 +1,10 @@
 //! Grams of disjoint row sets pooled into the Gram of their union, on a
 //! subset of the columns: `rheon.gram.merge`'s arithmetic, entry
-//! for entry, so the two agree to the bit where the parts are the same.
+//! for entry, so the two agree where the parts are the same, to the bit
+//! but for the spread term's square (`spread_weight`): Python squares
+//! the pooled weight as `total**2`, this as `total * total`, and the two
+//! differ in the last bit about once in 750 merges (measured 2026-12-06),
+//! so the spread term, and the co-moments with it, can part by that ulp.
 //!
 //! Chan, Golub and LeVeque's update, folding the parts in in order: with
 //! the weights `W_a`, `W_b` and the mean gap `d = m_b − m_a`,
@@ -170,7 +174,8 @@ fn kish(tw: f64, qt: f64, s: f64) -> f64 {
 /// product or the square leaves the doubles: past `1.3e154` or below
 /// `1.5e-154` the plain form is `inf / inf` or `0 / 0` (review 2026-11-23,
 /// REG-14). The plain form wherever it is a number, so a merge in range
-/// keeps its bits, and `rheon.gram.merge`'s with them.
+/// keeps its bits. `rheon.gram.merge` forms the same quotient over
+/// `total**2`, which can differ from `total * total` in its last bit.
 #[inline]
 fn spread_weight(w: f64, wb: f64, total: f64) -> f64 {
     let plain = w * wb / (total * total);
