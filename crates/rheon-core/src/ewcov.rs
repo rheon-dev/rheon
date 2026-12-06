@@ -3036,7 +3036,7 @@ impl EwCovModel {
             cov.comoments().packed(),
             cov.k(),
             n,
-            st.fourth().map(crate::Fourth::f),
+            st.fourth().map(crate::Fourth::scaled),
         )
     }
 

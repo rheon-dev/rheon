@@ -754,3 +754,39 @@ def test_the_noise_gate_holds_a_node_until_its_events_outnumber_its_parameters()
             assert gated["withheld_reason"][row] == "above_max_error_inflation", row
         else:
             assert got == free, row
+
+
+@pytest.mark.parametrize("big", [1e6, 1e8, 1e10])
+@pytest.mark.parametrize("kw", [{"window_events": 50}, {"window_size": 40.0}])
+def test_a_large_mark_that_has_left_the_window_moves_nothing(big, kw):
+    """A mark of ``big`` among marks near 1, once it has left the window,
+    is no part of the fit: every row after it reads what the same stream
+    with that mark at 1 reads, to ``1e-9`` of the largest intensity, nulls
+    in the same places. What
+    its subtraction left in the sums (``ε·1e16`` against a diagonal of
+    about 50 at ``1e8``) once moved the intensities by up to 6.9 times
+    for a window of rows."""
+    rng = np.random.default_rng(11)
+    n = 220
+    t = np.cumsum(rng.exponential(1.0, n))
+    n1 = np.where(rng.uniform(size=n) < 0.5, 0.5 + rng.uniform(size=n), 0.0)
+
+    def run(mark: float) -> pl.DataFrame:
+        n0 = np.ones(n)
+        n0[5] = mark
+        df = pl.DataFrame({"t": t, "n0": n0, "n1": n1})
+        spec = _spec(half_life=INF, **kw)
+        return rp.ModelBank([spec]).fit_predict(df).unnest("h")
+
+    a, b = run(big), run(1.0)
+    after = (
+        np.arange(n) > 5 + kw["window_events"]
+        if "window_events" in kw
+        else t - t[5] > kw["window_size"] + 1.0
+    )
+    for col in ("intensity_n0", "intensity_n1"):
+        x, y = a[col].to_numpy()[after], b[col].to_numpy()[after]
+        assert np.array_equal(np.isnan(x), np.isnan(y)), col
+        ok = ~np.isnan(y)
+        assert ok.sum() > 100, col
+        assert np.max(np.abs(x[ok] - y[ok])) <= 1e-9 * np.max(np.abs(y[ok])), col

@@ -347,8 +347,9 @@ def spectral(
         ``detrend="constant"`` removes the mean. Default True.
     ``max_state_bytes``
         The bytes a group's state may hold: ``8 (4F + 3)`` a target for
-        ``F`` periods, ``8 (6F + 4)`` under ``method="lomb_scargle"``. Default
-        256 KB; at most 64 MiB.
+        ``F`` periods, ``8 (6F + 4)`` under ``method="lomb_scargle"``, and
+        ``8 (6F + 5)`` with ``detrend``, its anchor. Default 256 KB; at most
+        64 MiB.
     ``window_size``
         Clock units of history the transform holds, a hard cutoff: the
         sliding-window transform of the rows less than this old, a number of

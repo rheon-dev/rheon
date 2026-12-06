@@ -1069,7 +1069,7 @@ impl EwClass {
         } else {
             st.kish()
         };
-        let s = crate::shrink::intensity(sh, packed, k, n, st.fourth().map(crate::Fourth::f));
+        let s = crate::shrink::intensity(sh, packed, k, n, st.fourth().map(crate::Fourth::scaled));
         let target = match sh {
             crate::Shrinkage::Fixed { target, .. } => target.as_deref(),
             _ => None,
@@ -1101,6 +1101,14 @@ impl EwClass {
         let k = self.cfg.n_features;
         pooled.clear();
         pooled.resize(k * (k + 1) / 2, 0.0);
+        // The classes' fourth moments at the largest of their powers of two
+        // (`crate::shrink::Fourth`), each taken to it exactly.
+        let at = seen
+            .iter()
+            .filter_map(|&c| self.shrink.as_ref()?.get(c)?.fourth())
+            .map(|f| f.scaled().1)
+            .max()
+            .unwrap_or(0);
         let (mut w_sum, mut q_sum, mut fourth) = (0.0, 0.0, Some(0.0));
         for &c in seen {
             let pi = weights[c] / total;
@@ -1122,12 +1130,15 @@ impl EwClass {
                 _ => q_sum = f64::NAN,
             }
             fourth = match (fourth, st.and_then(crate::shrink::ShrinkState::fourth)) {
-                (Some(acc), Some(f)) => Some(acc + pi * f.f()),
+                (Some(acc), Some(f)) => {
+                    let (fc, sc) = f.scaled();
+                    Some(acc + pi * crate::sqsum::ldexp(fc, 4 * i64::from(sc - at)))
+                }
                 _ => None,
             };
         }
         let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);
-        let s = crate::shrink::intensity(sh, pooled, k, n, fourth);
+        let s = crate::shrink::intensity(sh, pooled, k, n, fourth.map(|f| (f, at)));
         let target = match sh {
             crate::Shrinkage::Fixed { target, .. } => target.as_deref(),
             _ => None,

@@ -3649,8 +3649,16 @@ def ew_cov(
     row of weight 0 moves no shrunk output; under ``window_size`` it is the
     hard window's ``W`` and ``Q``.
 
+    ``F`` is a fourth power of the deviations, past the largest double from
+    deviations of about ``1e77``, which the inputs may reach. So ``F`` and
+    ``E[|z|**2 z]`` move to a power of two of their own before a row would
+    take them past ``2**700``, and back once they fit again: the intensity is
+    the same at every scale of the deviations, and a stream that never
+    leaves the doubles reads the same bits either way.
+
     What it costs. ``"ledoit_wolf"`` keeps ``F`` and ``E[|z|**2 z]`` beside
-    the moments, ``8 * (p + 1)`` bytes, and steps them with each learned row,
+    the moments, ``8 * (p + 1)`` bytes, and their power of two, 4 bytes
+    written only while it is not 0, and steps them with each learned row,
     which about doubles the row's arithmetic; every estimator keeps ``n``,
     8 bytes; a ``shrinkage_target`` is ``8 * p * (p + 1) / 2`` bytes of the
     configuration. None of it grows with the stream. Each row then reads

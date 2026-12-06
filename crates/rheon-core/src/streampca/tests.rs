@@ -877,3 +877,176 @@ fn the_gate_holds_its_size_on_heavy_tailed_rows() {
         m.kurtosis_scale()
     );
 }
+
+/// `ccipca` on rows `2^e` times others (review 2026-12-05, THY-14): the
+/// same stream in other units, so the directions are the same and the
+/// variances `4^e` times. Its update is a variance times a unit vector,
+/// whose squared norm passes the largest double from variances of about
+/// `1e154`: at `2^200` (rows near `1e61`) the plain norm holds and gives
+/// the bits of the unscaled stream; at `2^256`, `2^260` and `2^328` (rows
+/// near `1e77`, `1e78` and `3e99`, every direction zeroed and withheld as
+/// not separated before) it is taken at the vector's largest entry, within
+/// rounding of them.
+#[test]
+fn ccipca_reads_the_same_stream_at_every_scale() {
+    let k = 4;
+    let mut stream = Stream::new(&[9.0, 4.0, 1.0, 0.5], 31);
+    let rows: Vec<Vec<f64>> = (0..3_000).map(|_| stream.row()).collect();
+    let run = |e: i64| {
+        let mut m = StreamPca::new(cfg(k, 2, PcaMethod::Ccipca, Decay::Halflife(500.0))).unwrap();
+        for x in &rows {
+            let x: Vec<f64> = x.iter().map(|v| crate::sqsum::ldexp(*v, e)).collect();
+            m.step(&x, &[], 1.0, 1.0);
+        }
+        let (dirs, vals) = m.directions();
+        let sep = (m.separated(0), m.separated(1));
+        (dirs.to_vec(), vals.to_vec(), sep)
+    };
+    let (d0, v0, s0) = run(0);
+    assert_eq!(s0, (true, true));
+    for (e, exact) in [(200, true), (256, false), (260, false), (328, false)] {
+        let (d, v, s) = run(e);
+        assert_eq!(s, s0, "2^{e}");
+        for (a, b) in d.iter().zip(&d0) {
+            if exact {
+                assert_eq!(a.to_bits(), b.to_bits(), "2^{e}");
+            } else {
+                assert!((a - b).abs() < 1e-12, "2^{e}: {a} against {b}");
+            }
+        }
+        for (a, b) in v.iter().zip(&v0) {
+            let back = crate::sqsum::ldexp(*a, -2 * e);
+            assert!((back - b).abs() <= 1e-12 * b, "2^{e}: {back} against {b}");
+            if exact {
+                assert_eq!(back.to_bits(), b.to_bits());
+            }
+        }
+    }
+}
+
+/// The gap test's tail factor on rows `2^e` times others: the same stream
+/// in other units, so the same kurtosis, to the bit, at every scale. At
+/// `2^120` the fourth powers stay inside the doubles and the scale stays 0;
+/// at `2^260` and `2^328` they pass the largest double and are kept at a
+/// power of two. Before, the fourth moments were held at the largest double
+/// and the variances' squares passed it, so the factor read 1, normal rows,
+/// on t(10) rows whose factor is about 4/3, and the gate stood at the
+/// normal test's size. Every method.
+#[test]
+fn the_tail_factor_is_the_same_at_every_scale() {
+    for method in [PcaMethod::Svd, PcaMethod::Ccipca, PcaMethod::Oja] {
+        let mut s = 17u64;
+        let rows: Vec<Vec<f64>> = (0..3_000).map(|_| t_row(3, 10, &mut s)).collect();
+        let run = |e: i64| {
+            let mut m = StreamPca::new(cfg(3, 2, method, Decay::Halflife(400.0))).unwrap();
+            let mut tails = Vec::new();
+            for x in &rows {
+                let x: Vec<f64> = x.iter().map(|v| crate::sqsum::ldexp(*v, e)).collect();
+                m.step(&x, &[], 1.0, 1.0);
+                tails.push(m.kurtosis_scale());
+            }
+            (tails, m.fourth_scale, m.fourth.clone())
+        };
+        let (t0, s0, f0) = run(0);
+        assert_eq!(s0, 0);
+        assert!(t0[2_999] > 1.1, "{method:?}: {}", t0[2_999]);
+        for e in [120, 260, 328] {
+            let (t, sc, f) = run(e);
+            assert_eq!(sc != 0, e > 200, "{method:?} 2^{e}: scale {sc}");
+            // `ccipca`'s own step takes its norm at the vector's largest
+            // entry past variances of about `1e154`, within rounding of the
+            // plain one: its directions, and so the factor, agree to
+            // rounding there, and to the bit elsewhere.
+            let exact = e < 256 || method != PcaMethod::Ccipca;
+            for (i, (a, b)) in t.iter().zip(&t0).enumerate() {
+                if exact {
+                    assert_eq!(
+                        a.to_bits(),
+                        b.to_bits(),
+                        "{method:?} 2^{e}, row {i}: {a} {b}"
+                    );
+                } else {
+                    assert!(
+                        (a - b).abs() <= 1e-12 * b,
+                        "{method:?} 2^{e}, row {i}: {a} {b}"
+                    );
+                }
+            }
+            for (a, b) in f.iter().zip(&f0) {
+                let back = crate::sqsum::ldexp(*a, 4 * (i64::from(sc) - e));
+                if exact {
+                    assert_eq!(back.to_bits(), b.to_bits(), "{method:?} 2^{e}");
+                } else {
+                    assert!(
+                        (back - b).abs() <= 1e-10 * b,
+                        "{method:?} 2^{e}: {back} {b}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A row far out among ordinary ones, `1e30` times them, in two units:
+/// as given, where its fourth power stays inside the doubles, and `2^170`
+/// times, where it reaches about `1e81` and its fourth power passes the
+/// largest double. The scale moves on that row and comes back to 0 once the
+/// decay has forgotten it; the tail factor and the gate read the same, to
+/// the bit, on every row in both units. Before, the far row's fourth
+/// moment was held at the largest double over a variance whose square
+/// passed it, and the factor read 1 where the plain stream's is above 1.4.
+#[test]
+fn a_far_row_reads_the_same_in_any_unit_and_the_scale_comes_home() {
+    let mut s = 3u64;
+    let mut rows: Vec<Vec<f64>> = (0..200)
+        .map(|_| vec![3.0 * normal(&mut s), normal(&mut s)])
+        .collect();
+    rows.push(vec![1e30, -1e30]);
+    rows.extend((0..3_000).map(|_| vec![3.0 * normal(&mut s), normal(&mut s)]));
+    let run = |e: i64| {
+        let mut m = StreamPca::new(cfg(2, 1, PcaMethod::Svd, Decay::Halflife(4.0))).unwrap();
+        let mut read = Vec::new();
+        for x in &rows {
+            let x: Vec<f64> = x.iter().map(|v| crate::sqsum::ldexp(*v, e)).collect();
+            m.step(&x, &[], 1.0, 1.0);
+            read.push((m.kurtosis_scale(), m.separated(0), m.fourth_scale));
+        }
+        read
+    };
+    let (plain, far) = (run(0), run(170));
+    assert!(plain.iter().all(|r| r.2 == 0));
+    assert!(plain[201].0 > 1.4, "{}", plain[201].0);
+    assert!(far[200].2 > 0 && far[200..260].iter().all(|r| r.2 > 0));
+    assert_eq!(far.last().unwrap().2, 0, "the scale came home");
+    for (i, (a, b)) in far.iter().zip(&plain).enumerate() {
+        assert_eq!(a.0.to_bits(), b.0.to_bits(), "row {i}: {} {}", a.0, b.0);
+        assert_eq!(a.1, b.1, "row {i}");
+    }
+}
+
+/// The scale is state: written only while it is not 0, so an ordinary
+/// stream's state keeps its bytes, and one past the doubles continues to
+/// the bit after a save and a load; a scale no row reaches is refused.
+#[test]
+fn the_fourth_moments_scale_is_saved_and_checked() {
+    let mut s = 9u64;
+    let mut m = StreamPca::new(cfg(2, 1, PcaMethod::Svd, Decay::Halflife(50.0))).unwrap();
+    for _ in 0..30 {
+        m.step(&[3.0 * normal(&mut s), normal(&mut s)], &[], 1.0, 1.0);
+    }
+    let plain = rmp_serde::to_vec_named(&m.state()).unwrap();
+    assert!(!String::from_utf8_lossy(&plain).contains("fourth_scale"));
+    m.step(&[1e90, 1e89], &[], 1.0, 1.0);
+    assert!(m.fourth_scale > 0);
+    let st = m.state();
+    let mut back = StreamPca::restore(&st).unwrap();
+    for _ in 0..20 {
+        let x = [3.0 * normal(&mut s), normal(&mut s)];
+        let (a, b) = (m.step(&x, &[], 1.0, 1.0), back.step(&x, &[], 1.0, 1.0));
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+    }
+    assert_eq!(m, back);
+    let mut bad = m.clone();
+    bad.fourth_scale = -1;
+    assert!(StreamPca::restore(&bad.state()).is_err());
+}

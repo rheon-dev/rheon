@@ -306,6 +306,62 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// exception ([`ROWS_COUNT_FROM_LOAD`]). The form with the counts apart is
 /// the case `kalman_tied`.
 ///
+/// Also 72 kept since 73 (PLAN 635; review 2026-12-05, THY-08): `glm`
+/// keeps each target's mean squares of the features and their weight,
+/// where 72 kept one shared by the targets. A multi-target state of 72
+/// loads with the shared ones copied to each target; every kept case has
+/// its targets null on the same rows, so each converts to the current
+/// bytes exactly and continues to the bit. A single target's are written
+/// as before. The form with the targets' scales apart is the case
+/// `glm_null_target` ([`glm_keeps_each_targets_scales`]).
+///
+/// Also 72 kept since 73 (PLAN 639; review 2026-12-05, THY-27 (1)):
+/// `spectral` under Lomb-Scargle with `detrend` keeps each target's sums
+/// about an anchor, written only once one is not 0. A 72 state has none,
+/// and loads with every anchor 0, which are 72's sums exactly: every kept
+/// spectral case is at no level, so each converts to the current bytes
+/// exactly and continues to the bit. The form with anchors is the cases
+/// `spectral_ls_level` and `spectral_window_level`
+/// ([`spectral_keeps_each_targets_anchor`]).
+///
+/// Also 72 kept since 73 (PLAN 641; review 2026-12-05, THY-23): `gmm`
+/// under `tied` keeps the shared covariance as the components' covariances
+/// summed at their weights, `pooled`, where 72 kept every row's moments,
+/// `total`, and read the shared covariance as the total less the
+/// components' spread about the total mean. A 72 state loads with `pooled`
+/// set to the covariance 72 read, in 72's arithmetic. The kept case
+/// `gmm_tied` is of one component, whose mean is the total's, so the
+/// spread is 0 and the total's steps are the pooled steps: it converts to
+/// the current bytes exactly and continues to the bit. The form with two
+/// components is the case `gmm_tied_pair`
+/// ([`gmm_tied_keeps_its_pooled_covariance`]).
+///
+/// Also 72 kept since 73 (PLAN 646; review 2026-12-05, THY-14): Ledoit and
+/// Wolf's fourth moments (`ew_cov`, `ew_class`) are kept at a power of two
+/// of their own, `s`, written only when it is not 0. A 72 state has none
+/// and loads at 0, its sums exactly; every kept case's sums are inside the
+/// doubles, so each converts to the current bytes exactly and continues to
+/// the bit. The form with a power is the case `ew_cov_lw_far`
+/// ([`ledoit_wolfs_fourth_moments_keep_their_power`]).
+///
+/// Also 72 kept since 73 (PLAN 680): `pca`'s fourth moments along its
+/// directions, the kurtosis its gap test is scaled by, are kept at a power
+/// of two of their own, `fourth_scale`, written only when it is not 0. A
+/// 72 state has none and loads at 0, its sums exactly; every kept case's
+/// sums are inside the doubles, so each converts to the current bytes
+/// exactly and continues to the bit. The form with a power is the case
+/// `pca_far` ([`pcas_fourth_moments_keep_their_power`]).
+///
+/// Also 72 kept since 73 (PLAN 678; rule 5's fiftieth exception, the
+/// user's, 2026-12-06): `expectile` under a ridge reads each slope's penalty
+/// from its feature's spread at the rows' raw weights, kept in
+/// `raw_moments`, where 72 read it at the sides' weights its sums hold. A
+/// 72 state loads with them seeded from those sums, so its penalty at the
+/// load is the one it was saved with ([`MOMENTS_SEEDED`]). Every kept case
+/// but the windows (which keep no moments and convert exactly) is under a
+/// ridge at `tau = 0.8`, so none converts to the current bytes. The form
+/// without an intercept is the case `expectile_ridge_no_intercept`.
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -807,6 +863,56 @@ fn without_rows_count(v: &rmpv::Value) -> rmpv::Value {
         v => v.clone(),
     }
 }
+
+/// The `quantile` cases of schema 72 (PLAN 651; review 2026-12-05,
+/// THY-25; rule 5's forty-ninth exception, the user's, 2026-12-06): a
+/// quantile fit's warm-up reads Kish's size of its rows' weights from schema
+/// 73, from `wsq`, their squared weights decayed as their count is, which a
+/// kept state holds none of and whose rows are gone. It loads without them
+/// and goes on under the rule it was saved under, its warm-up reading the
+/// rows' count: it goes on to its frozen continuation to the bit and saves
+/// bytes that load back the same, `wsq` empty. The case's rows are weighted
+/// (0, 0.5, 1 and 2.5), so the current fixture's fit, whose warm-up read
+/// Kish's size of them from the first row, is another: a kept state is not
+/// held to its bytes.
+const SQUARES_FROM_LOAD: &[&str] = &[
+    "quantile",
+    "quantile_mad",
+    "quantile_refit",
+    "quantile_refit_done",
+    "quantile_refit_span",
+];
+
+/// The `expectile` cases of schema 72 under a ridge at a level other than
+/// 1/2 (PLAN 678; rule 5's fiftieth exception, the user's, 2026-12-06, on
+/// U3, "switch, seeded"): from schema 73 the one pass reads each slope's
+/// penalty from its feature's spread at the rows' raw weights, which it
+/// keeps (`raw_moments`), where 72 read the spread at the sides' weights its
+/// sums hold. A kept state has none and its rows are gone: it loads with
+/// them seeded from its sums -- each feature's side-weighted mean and
+/// spread -- so its penalty, and its fit, at the load are 2.1.0's; the rows
+/// it learns after come in at their raw weights. The rows before the save
+/// were fitted under the old penalty, so the current fixture's state, whose
+/// rows were fitted under the new one from the first fit, is another: a
+/// kept state is held to loading, to its seeded moments being its sums', to
+/// saving bytes that load back the same, and to its continuation within
+/// [`MOMENTS_SEEDED_BOUND`] of the frozen one.
+const MOMENTS_SEEDED: &[&str] = &[
+    "expectile",
+    "expectile_adaptive",
+    "expectile_refit",
+    "expectile_refit_clock",
+    "expectile_refit_done",
+];
+
+/// How far a [`MOMENTS_SEEDED`] case's continuation may part from its
+/// frozen one, by [`agree`]'s measure (relative to `1 + |pred|`): at the
+/// cases' ridge of 1e-6 the penalty's spread moves the fit by about that
+/// share of itself. On these rows the largest gap was 3.7e-6
+/// (`expectile_refit_done`; 2.0e-6, 5.2e-7, 3.5e-6 and 3.1e-6 for the
+/// others in the list's order), measured 2026-12-06 on macOS arm64; the
+/// bound is 2.7 times the largest. `weight_sum` goes on to the bit.
+const MOMENTS_SEEDED_BOUND: f64 = 1e-5;
 
 /// `v` with the count of coordinate descents taken out of every map
 /// ([`ATTEMPTS_FROM_LOAD`]).
@@ -1487,6 +1593,31 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     count(&theirs, "wr"),
                     "{what}: now converts exactly"
                 );
+            } else if schema == 72 && MOMENTS_SEEDED.contains(&f.name) {
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                let ours = rmpv::decode::read_value(&mut &saved[..]).unwrap();
+                moments_seeded_rule(&kept, &ours, &what);
+                assert!(saved != current.bytes(), "{what}: now converts exactly");
+            } else if schema == 72 && SQUARES_FROM_LOAD.contains(&f.name) {
+                let saved = named(&m.state());
+                let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    named(&again.state()) == saved,
+                    "{what}: saved, loaded, saved"
+                );
+                let ours = rmpv::decode::read_value(&mut &saved[..]).unwrap();
+                assert!(
+                    at(&ours, &["model", "Robust", "wsq"])
+                        .and_then(|v| v.as_array())
+                        .is_some_and(|v| v.is_empty()),
+                    "{what}: the count kept"
+                );
+                assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if schema <= 71 && ATTEMPTS_FROM_LOAD.contains(&f.name) {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1637,6 +1768,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     tol
                 };
                 let base = read_anew.map_or(tol, |b| tol.max(b));
+                // Seeded moments ([`MOMENTS_SEEDED`]): the predictions within
+                // the bound, `weight_sum` (the last number) to the bit.
+                let seeded = schema == 72 && MOMENTS_SEEDED.contains(&f.name);
                 let tol = moved.map_or(base, |b| base.max(b));
                 let got = m.step(row);
                 // A `garch` of before the horizons reported one forecast
@@ -1712,6 +1846,11 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                         // A moved case's bound on the slots it covers
                         // ([`MOVED_ONLY`]), the unmoved tolerance elsewhere.
                         let tol = moved.map_or(tol, |b| moved_slot_bound(f.name, b, base, n));
+                        let tol = if seeded && n < got.pred.len() {
+                            tol.max(MOMENTS_SEEDED_BOUND)
+                        } else {
+                            tol
+                        };
                         match &within {
                             Some((b, slots)) if slots.contains(&n) => tol.max(*b),
                             _ => tol,
@@ -2109,6 +2248,59 @@ fn every_variant_and_every_case_has_a_fixture() {
             c.name
         );
     }
+}
+
+/// A [`MOMENTS_SEEDED`] state's moments, as loaded and saved, are the kept
+/// state's sums: per target, beside an intercept each feature's mean (`G`'s
+/// first column) then its spread (`G`'s diagonal), without one its mean
+/// square (the diagonal); every other field the kept state's.
+fn moments_seeded_rule(kept: &rmpv::Value, ours: &rmpv::Value, what: &str) {
+    let model = |v: &rmpv::Value| at(v, &["model", "Expectile"]).cloned().unwrap();
+    let (old, new) = (model(kept), model(ours));
+    let icpt = at(&old, &["cfg", "fit_intercept"]).and_then(|v| v.as_bool()) == Some(true);
+    let nf = at(&old, &["cfg", "n_features"])
+        .and_then(|v| v.as_u64())
+        .unwrap() as usize;
+    let gram = at(&old, &["gram"]).and_then(|v| v.as_array()).unwrap();
+    let got = at(&new, &["raw_moments"])
+        .and_then(|v| v.as_array())
+        .unwrap();
+    assert_eq!(got.len(), gram.len(), "{what}: a target's moments each");
+    let tri = |i: usize, j: usize| i * (i + 1) / 2 + j;
+    for (g, r) in gram.iter().zip(got) {
+        let g: Vec<f64> = g
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        let want: Vec<f64> = if icpt {
+            (1..=nf)
+                .map(|i| g[tri(i, 0)])
+                .chain((1..=nf).map(|i| g[tri(i, i)]))
+                .collect()
+        } else {
+            (0..nf).map(|i| g[tri(i, i)]).collect()
+        };
+        let r: Vec<f64> = r
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&r), bits(&want), "{what}: seeded from the sums");
+    }
+    let without = |v: &rmpv::Value| match v {
+        rmpv::Value::Map(m) => rmpv::Value::Map(
+            m.iter()
+                .filter(|(k, _)| k.as_str() != Some("raw_moments"))
+                .cloned()
+                .collect(),
+        ),
+        v => v.clone(),
+    };
+    assert_eq!(without(&new), without(&old), "{what}: the rest as kept");
 }
 
 /// `v` at a path of map keys, or `None` where a key is absent.
@@ -4882,4 +5074,258 @@ fn the_spent_levels_try_counts_are_written() {
             .fold(0.0, f64::max);
         assert!(most > 0.0, "no {prefix} fixture writes a {key} above 0");
     }
+}
+
+/// `glm` keeps each target's mean squares and their weight (PLAN 635;
+/// review 2026-12-05, THY-08): `glm_null_target`, the second target null
+/// on a stretch, writes `n_targets` sets of `n_features` mean squares and
+/// a list of one weight a target, the two targets' apart; a single
+/// target's (`glm_binomial`) writes one set and one number, as schema 72
+/// did, and so does every kept multi-target case of 72, its shared set.
+#[test]
+fn glm_keeps_each_targets_scales() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |f: &crate::cases::Fixture| -> rmpv::Value {
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let floats = |v: &rmpv::Value, key: &str| -> Vec<f64> {
+        let field = at(v, &["model", "Glm", key]).unwrap_or_else(|| panic!("no {key}"));
+        match field {
+            rmpv::Value::Array(a) => a.iter().map(|x| x.as_f64().unwrap()).collect(),
+            x => vec![x.as_f64().unwrap()],
+        }
+    };
+    let is_list =
+        |v: &rmpv::Value| at(v, &["model", "Glm", "x_weight"]).is_some_and(|w| w.is_array());
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| -> rmpv::Value {
+        decoded(
+            set.iter()
+                .find(|f| f.name == name)
+                .unwrap_or_else(|| panic!("no {name}")),
+        )
+    };
+    let split = named(frozen::ALL, "glm_null_target");
+    let (square, weight) = (floats(&split, "x_square"), floats(&split, "x_weight"));
+    assert!(is_list(&split));
+    assert_eq!(
+        (square.len(), weight.len()),
+        (4, 2),
+        "{square:?} {weight:?}"
+    );
+    assert!(
+        square[..2] != square[2..],
+        "the targets' mean squares part: {square:?}"
+    );
+    assert!(weight[0] > weight[1] && weight[1] > 0.0, "{weight:?}");
+    let one = named(frozen::ALL, "glm_binomial");
+    assert!(!is_list(&one));
+    assert_eq!(floats(&one, "x_square").len(), 2);
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    for name in ["glm_refit", "glm_adaptive", "glm_poisson", "glm_level"] {
+        let v = named(kept, name);
+        assert!(!is_list(&v), "v72/{name}");
+        assert_eq!(floats(&v, "x_square").len(), 2, "v72/{name}");
+        let now = named(frozen::ALL, name);
+        let (a, b) = (floats(&now, "x_square"), floats(&now, "x_weight"));
+        assert_eq!((a.len(), b.len()), (4, 2), "{name}");
+        assert!(
+            a[..2] == a[2..] && b[0] == b[1],
+            "{name}: its targets share their rows"
+        );
+    }
+}
+
+/// `spectral` keeps each target's anchor under Lomb-Scargle with `detrend`
+/// (PLAN 639; review 2026-12-05, THY-27 (1)): `spectral_ls_level` and
+/// `spectral_window_level`, two series at levels of `1e6` and `2e6`, write
+/// one anchor a target, each near its level and apart from 0; every
+/// ordinary case, and every spectral case of 72, writes none, which is the
+/// anchor at 0 and the bytes as they were.
+#[test]
+fn spectral_keeps_each_targets_anchor() {
+    if regenerating() {
+        return;
+    }
+    let anchors = |f: &crate::cases::Fixture| -> Option<Vec<f64>> {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", "Spectral", "anchors"]).map(|a| {
+            a.as_array()
+                .expect("a list")
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect()
+        })
+    };
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| {
+        *set.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    for name in ["spectral_ls_level", "spectral_window_level"] {
+        let a = anchors(named(frozen::ALL, name)).unwrap_or_else(|| panic!("{name}: none"));
+        assert_eq!(a.len(), 2, "{name}: {a:?}");
+        for (j, r) in a.iter().enumerate() {
+            let level = 1e6 * (1.0 + j as f64);
+            assert!(*r != 0.0 && (r - level).abs() < 10.0, "{name}: {a:?}");
+        }
+    }
+    for name in ["spectral", "spectral_ls", "spectral_window"] {
+        assert!(anchors(named(frozen::ALL, name)).is_none(), "{name}");
+    }
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    for name in ["spectral", "spectral_ls", "spectral_window"] {
+        assert!(anchors(named(kept, name)).is_none(), "v72/{name}");
+    }
+}
+
+/// `gmm` under `tied` keeps its pooled covariance (PLAN 641; review
+/// 2026-12-05, THY-23): `gmm_tied` and `gmm_tied_pair` write a `pooled`
+/// triangle, `k (k + 1) / 2` numbers, and no `total`, `gmm_tied_pair` of
+/// two components; schema 72's `gmm_tied` writes the `total` and no
+/// `pooled`.
+#[test]
+fn gmm_tied_keeps_its_pooled_covariance() {
+    if regenerating() {
+        return;
+    }
+    let tied = |f: &crate::cases::Fixture| -> rmpv::Value {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", "Gmm", "comps", "Tied"])
+            .unwrap_or_else(|| panic!("{}: a started tied mixture", f.name))
+            .clone()
+    };
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| {
+        *set.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    for (name, kk) in [("gmm_tied", 1), ("gmm_tied_pair", 2)] {
+        let t = tied(named(frozen::ALL, name));
+        let pooled = at(&t, &["pooled"]).and_then(|p| p.as_array().cloned());
+        assert_eq!(pooled.map(|p| p.len()), Some(6), "{name}");
+        assert!(at(&t, &["total"]).is_none(), "{name}");
+        let comps = at(&t, &["comps"]).and_then(|c| c.as_array().cloned());
+        assert_eq!(comps.map(|c| c.len()), Some(kk), "{name}");
+    }
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    let t = tied(named(kept, "gmm_tied"));
+    assert!(at(&t, &["total"]).is_some() && at(&t, &["pooled"]).is_none());
+}
+
+/// Ledoit and Wolf's fourth moments keep their power of two (PLAN 646;
+/// review 2026-12-05, THY-14): `ew_cov_lw_far`, saved five rows after a
+/// value at the input bound, writes `s` above 0; `ew_cov_lw`, ordinary, and
+/// schema 72's `ew_cov_lw` write none.
+#[test]
+fn ledoit_wolfs_fourth_moments_keep_their_power() {
+    if regenerating() {
+        return;
+    }
+    let power = |f: &crate::cases::Fixture| -> Option<i64> {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", "EwCovModel", "shrink", "fourth", "s"]).map(|s| s.as_i64().unwrap())
+    };
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| {
+        *set.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    assert!(power(named(frozen::ALL, "ew_cov_lw_far")).is_some_and(|s| s > 0));
+    assert_eq!(power(named(frozen::ALL, "ew_cov_lw")), None);
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    assert_eq!(power(named(kept, "ew_cov_lw")), None);
+}
+
+/// `pca`'s fourth moments keep their power of two (PLAN 680): `pca_far`,
+/// saved five rows after a value at the input bound, writes
+/// `fourth_scale` above 0; `pca`, ordinary, and schema 72's `pca` write
+/// none.
+#[test]
+fn pcas_fourth_moments_keep_their_power() {
+    if regenerating() {
+        return;
+    }
+    let power = |f: &crate::cases::Fixture| -> Option<i64> {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", "StreamPca", "fourth_scale"]).map(|s| s.as_i64().unwrap())
+    };
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| {
+        *set.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    assert!(power(named(frozen::ALL, "pca_far")).is_some_and(|s| s > 0));
+    assert_eq!(power(named(frozen::ALL, "pca")), None);
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    assert_eq!(power(named(kept, "pca")), None);
+}
+
+/// A quantile fit keeps its rows' squared weights (PLAN 651; review
+/// 2026-12-05, THY-25): `quantile_uneven`, whose rows' weights are the
+/// case's to the eighth power, holds Kish's size of its rows, `wobs²/wsq`,
+/// at under half their count, the warm-up's edge (6.37 rows at three
+/// coefficients) between them; `quantile` holds them apart at the case's
+/// weights; Huber keeps none, and schema 72's `quantile` wrote none.
+#[test]
+fn a_quantile_fit_keeps_its_squared_weights() {
+    if regenerating() {
+        return;
+    }
+    let robust = |f: &crate::cases::Fixture| -> rmpv::Value {
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", "Robust"]).unwrap().clone()
+    };
+    let floats = |v: &rmpv::Value, key: &str| -> Vec<f64> {
+        at(v, &[key])
+            .and_then(|v| v.as_array())
+            .unwrap_or_else(|| panic!("no {key}"))
+            .iter()
+            .map(|x| x.as_f64().unwrap())
+            .collect()
+    };
+    let named = |set: &[&'static crate::cases::Fixture], name: &str| {
+        *set.iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    let edge = (7.0 + 33f64.sqrt()) / 2.0;
+    for (name, apart) in [("quantile_uneven", 0.5), ("quantile", 1.0)] {
+        let m = robust(named(frozen::ALL, name));
+        let (w, n, q) = (floats(&m, "wobs"), floats(&m, "nobs"), floats(&m, "wsq"));
+        assert_eq!(q.len(), 2, "{name}");
+        for j in 0..2 {
+            let kish = w[j] * w[j] / q[j];
+            assert!(
+                kish < apart * n[j] && kish < n[j],
+                "{name}: {kish} of {}",
+                n[j]
+            );
+            if name == "quantile_uneven" {
+                assert!(kish < edge && n[j] > edge, "{name}: {kish}, {}", n[j]);
+            }
+        }
+    }
+    assert!(floats(&robust(named(frozen::ALL, "huber")), "wsq").is_empty());
+    let (_, kept) = previous_sets()
+        .into_iter()
+        .find(|(s, _)| *s == 72)
+        .expect("schema 72's set");
+    assert!(at(&robust(named(kept, "quantile")), &["wsq"]).is_none());
 }

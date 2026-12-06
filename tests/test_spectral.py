@@ -121,6 +121,43 @@ def test_lomb_scargle_is_scipys_with_the_decay_as_weights(detrend, h):
         assert out["power_p0_y"][-1] > 10 * out["power_p1_y"][-1]
 
 
+@pytest.mark.parametrize("window", [None, 150.0])
+@pytest.mark.parametrize("h", [float("inf"), 90.0])
+@pytest.mark.parametrize("level", [1e5, 1e8])
+def test_lomb_scargle_at_a_level_is_scipys(level, h, window):
+    """A series at a level of ``1e5`` or ``1e8`` (a cycle of amplitude 1 and
+    noise of 1 on it) reads the power of its spread: scipy's
+    ``lombscargle(τ, x - x̄, 2π/period, normalize=True, weights=a,
+    floating_mean=True)`` of the rows before each read (inside the window
+    under one), centred first as ``precenter=True`` did, which the floating
+    mean does not see. It was withheld on every row from ``1e5``."""
+    n = 1200
+    rng = np.random.default_rng(13)
+    t = np.cumsum(rng.uniform(0.2, 1.8, n))
+    w = rng.uniform(0.5, 1.5, n)
+    y = level + np.sin(2 * np.pi * t / 8) + rng.normal(size=n)
+    df = pl.DataFrame({"t": t, "y": y, "w": w})
+    periods = [8.0, 21.0, 1.3]
+    spec = rp.spec.spectral(
+        "s", targets=["y"], periods=periods, method="lomb_scargle", window_size=window,
+        clock="t", gap_cap=10.0, weight="w", half_life=h,
+    )  # fmt: skip
+    out = _out(spec, df)
+    reads = 0
+    for end in (60, 700, n - 1):
+        keep = np.arange(end) if window is None else np.flatnonzero(t[end - 1] - t[:end] < window)
+        tau, x = t[keep], y[keep]
+        a = w[keep] * 0.5 ** ((tau[-1] - tau) / h)
+        want = lombscargle(
+            tau, x - x.mean(), 2 * np.pi / np.array(periods), normalize=True, weights=a,
+            floating_mean=True,
+        )  # fmt: skip
+        got = [out[f"power_p{j}_y"][end] for j in range(len(periods))]
+        assert got == pytest.approx(list(want), rel=1e-9), end
+        reads += 1
+    assert reads == 3
+
+
 def test_lomb_scargle_takes_a_period_past_the_even_clocks_limit():
     """A period below twice ``spacing`` is refused for a periodogram and
     taken for Lomb-Scargle; an infinite one is refused, by the spec for

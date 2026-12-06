@@ -34,6 +34,292 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`expectile`'s one pass reads its penalty at the rows' own weights**
+  (PLAN 678). Under a ridge, each slope's penalty is `ridge` times the
+  target's weight times its feature's spread. The exact refit and the
+  batch definition read that spread at the rows' own weights; the one pass
+  read it from its sums, at the sides' weights `w a`, where at a tail level
+  the heavy side's rows count `τ/(1 − τ)` times the rest. So after a refit
+  the one pass solved another penalized problem than the one the refit had
+  just solved: one row after a refit at a ridge of 0.3, on weighted rows
+  under decay, 2.1.0 stood 0.014 to 0.19 of the batch fit's own sampling
+  error from the penalized minimiser of every row (scipy), and up to 0.74
+  without an intercept. Each target now keeps its features' means and
+  spreads at the raw weights (their mean squares without an intercept), by
+  Welford's recursion at `w/W`, rebuilt from the rows at a refit, and the
+  one pass reads its penalty from them: one row after a refit it is the
+  penalized fit of every row on the sides it holds them, to `3e-15`, and
+  the batch minimiser wherever that puts each row on the same side. At a
+  ridge of 0 nothing moves, nor under a window, which keeps no sums; at
+  `τ = 0.5` the two spreads are the same numbers on the one pass, and after
+  an explicit `refit_rows` part in their last bits. State: schema 73
+  (shared with the entries above); `16 n_features` bytes a target beside an
+  intercept, `8 n_features` without one, under a ridge above 0 and outside
+  a window, counted against `max_state_bytes`: at 2 features, 32 bytes a
+  target beside the 128 its sums take, `8 (p(p + 1)/2 + 2p + 4)` for `p`
+  coefficients. A state of 2.1.0 under a ridge
+  at a level other than 0.5 holds no such moments, and its rows are gone:
+  it loads with them seeded from its sums, so its penalty and its fit at
+  the load are the ones it was saved with, and the rows after it come in
+  at their raw weights; a refit still to run rebuilds them from its rows.
+  On the kept 2.1.0 states, at the default ridge, it goes on within
+  `1e-5` of `1 + |pred|` of the release's own continuation (`2.1e-5` in a
+  coefficient, `6.1e-5` in a diagnosed file's tail quantile of its
+  residuals), and it is not the state this build reaches from the same
+  rows.
+  Speed, arm64, release, best of 7 runs of 200,000 weighted rows at
+  `τ = 0.8` under the default ridge and a half-life of 1,000 rows,
+  interleaved with an identical-binary control (load 7-8), `k = 3, 8`:
+  98.5, 289.4 ns a row before, 100.2, 299.5 after (control 97.7, 281.9);
+  with every function aligned to 64 bytes 98.4, 295.7 and 99.5, 298.0
+  (control 96.3, 292.8): at most 1-3.5%, inside the control's spread under
+  the aligned layout, the `2 n_features` more numbers a row's step updates.
+  Moves: `expectile.*` on streams under a ridge (the default `1e-6`
+  included) at a level other than 0.5, from each target's first fit.
+
+- **`quantile`'s warm-up counts the rows its weights carry** (PLAN 651;
+  review 2026-12-05, THY-25). Until a quantile fit's predictions are known
+  to within the noise, about two rows a coefficient, it takes ordinary
+  least-squares rows, and it counted those rows one each, whatever their
+  weights: eight rows at `1e-12` and one at 1 read as nine rows, where
+  what the fit knows is about one row's worth, and the fit took quantile
+  steps from a fit it could not lean on. The warm-ups of `glm`,
+  `expectile` and `bocpd` read Kish's size of their rows. The fit now keeps each target's
+  squared raw weights beside its count, decayed as the count is, and the
+  warm-up reads Kish's size `(Σ λᵃ ω)²/Σ λᵃ ω²`, each row counted at its
+  decay as a frequency: the rows' decayed count, to the bit, at unit
+  weights (and at weights of 0 and 1), and about the rows of weight where
+  a few carry it. On a stream with one row in four at weight 1 and the rest
+  at `1e-9`, no decay, every prediction to the 25th row, where Kish's size
+  passes the edge, is statsmodels' `WLS` of the rows before it, within
+  `4e-10` from the ninth, once three rows of weight determine it; 2.1.0
+  parted from it at the eighth, by 0.06, and by up to 3.3 by the 12th, the
+  noise's spread being about 1. The band's floor, `(k/n)^(2/5)` of
+  the scale, and the band's own rows still read the count; `huber` reads no
+  count and keeps no squares. State: schema 73 (shared with the entries
+  above); 8 bytes a target under `quantile`. A quantile state of 2.1.0 or
+  earlier has no squares, and its rows are gone: it loads without them and
+  goes on under the rule it was saved under, its warm-up reading its rows'
+  count, exactly as the release continues it, until a reset rebuilds the
+  model; on weighted rows it is not the state this build reaches from the
+  same rows.
+  Speed, arm64, release, best of 7 runs of 200,000 rows, interleaved with
+  an identical-binary control (load 4-8), `k = 3, 8`, unit weights: 238.6,
+  454.9 ns a row before, 243.9, 479.9 after (control 241.1, 460.3); with
+  every function aligned to 64 bytes 247.4, 464.9 and 245.3, 467.5
+  (control 248.2, 458.5): no change that holds across both layouts.
+  Moves: `quantile.*` on streams whose weights differ, from the row where
+  their Kish size and their count part across the warm-up's edge.
+
+- **`pca`'s gap test reads its rows' tails past `1e77`** (PLAN 680). The
+  test that tells a component from its neighbors scales its critical value
+  by `1 + kappa`, the rows' pooled standardized fourth moment along the
+  kept directions, `Σ m4_j / (3 Σ l_j²)`. A fourth power passes the largest
+  double from a deviation of about `1e77` along a direction, inside the
+  inputs' range: `m4_j` was then held at the largest double and, once the
+  variances' squares passed it too, the ratio read 0 and the factor 1, the
+  normal rows' value, whatever the tails, on every method; the code's own
+  comment said such rows withheld the gate. The `m4_j` are now kept at a
+  power of two of their own, moved by an exact power of two before a step
+  would leave the doubles (each projection of the row at most `2^200` and
+  each moment at most `2^900` there) and back to 0 once they fit, and the
+  ratio is read with its numerator and denominator taken by one power of
+  two. Rows `2^260` and `2^328` times a t(10) stream read the factor of the
+  stream itself, to the bit under `svd` and `oja`, and within `1e-12` under
+  `ccipca`, whose own step takes its norm at the vector's largest entry
+  there (2.1.0: 1 where the stream's is about 1.4); a row `1e30` times its
+  neighbors, at `2^170`, moves the power and brings it home as the decay
+  forgets it, every row's factor and gate the plain stream's to the bit.
+  Ordinary streams are untouched: the plain step is the one 2.1.0 ran
+  wherever its moments stayed inside the doubles. State: schema 73 (shared
+  with the entries above); the power is written only when it is not 0, so
+  every other state writes the bytes it did, and a 2.1.0 state loads at 0,
+  its moments exactly; one whose moments were held at the largest double
+  goes on from that moment, a tail as heavy as one can be written. Speed,
+  arm64, release, best of 7 runs of 200,000 rows, interleaved with an
+  identical-binary control (load 4-8): `ccipca` at `k = 3, 10` 128.1,
+  184.3 ns a row before and 130.7, 185.3 after (control 127.7, 183.8);
+  `svd` at `k = 10` 486.4 and 511.8 (control 486.6), but 504.9 and 496.4
+  (control 504.2) with every function aligned to 64 bytes, so a layout
+  effect: no change that holds across both layouts. Moves: `pca.*` after a
+  row whose projection on a kept direction passes about `1e77`.
+
+- **`ew_cov(shrinkage="ledoit_wolf")` and `pca(method="ccipca")` read
+  rows past `1e77`** (PLAN 646; review 2026-12-05, THY-14). Inputs up to
+  `1e100` are legal, but a fourth power of a deviation passes the largest
+  double from about `1e77`. Ledoit and Wolf's fourth moment `F` (in
+  `ew_cov` and `ew_class`) then became infinite or not a number for good,
+  and the intensity read 0, silently, on every later row: after two rows at
+  `±1e80` among 198 near 1 with no decay, 0 on every row where the
+  definition, in exact rationals, gives 0.83 to 0.99. `F` and `E[|z|² z]`
+  are now kept at a power of two of their own, moved by an exact power of
+  two before a row would take a term past `2^702` (while `|d|²` and `tr C`
+  are at most `2^300` and `F` at most `2^700` the step is the plain one)
+  and back to 0 once they fit; the intensity is read from `C` at the same
+  power, so it is the same at every scale: the exact definition to `1e-12`
+  on that stream, and on rows `2^160` and `2^260` times an ordinary stream
+  the bits of the ordinary one. A state whose `F` had already left the
+  doubles restarts its fourth moments at the next row. `pca(method=
+  "ccipca")`'s update is a variance times a unit vector, whose squared norm
+  passed the largest double from variances of about `1e154`: every
+  component was zeroed and withheld as `not_separated`, at scales of `1e77`
+  and up. Where the plain `|v|²` is not finite or is 0, the norm is now taken
+  at the vector's largest entry, `m √(Σ (v_i / m)²)`: rows `2^256` to `2^328`
+  times an ordinary stream give its variances times `4^e` and its loadings
+  to `1e-12`. (The gap test's tail factor read 1 at such scales, its
+  fourth moments held at the largest double; the entry above reads it at
+  every scale.)
+  Ordinary streams are untouched: against 2.1.0, 90 streams (`ew_cov` with
+  `ledoit_wolf`, weighted and not, `ew_class` with it, `pca` under `ccipca`
+  and `svd`, at no decay, half-lives of 50 and 3, about 0, at `1e3`, and
+  with two rows at `1e40`, `1e70` and `1e76`) give every output to the bit.
+  State: schema 73 (shared with the entries above); the power of two is
+  written only when it is not 0, so every other state writes the bytes it
+  did and a 2.1.0 state loads at 0. Speed, arm64, release, best of 7 runs of
+  200,000 rows, interleaved with an identical-binary control (load 5-7):
+  `ledoit_wolf` at `p = 2, 5, 20` 69.1, 95.4, 301.9 ns a row before and
+  68.3, 93.0, 306.0 after (control 68.3, 93.6, 301.6); `ccipca` at `k = 3,
+  10` 120.4, 183.2 and 121.0, 182.3 (control 122.0, 182.3): no measurable
+  change. Moves: `ew_cov.shrinkage`, `ew_cov.var_*`, `ew_cov.cov_*`,
+  `ew_cov.corr_*`, `ew_class.*` under `shrinkage="ledoit_wolf"` after a
+  row whose fourth power passes the largest double; `pca.*` under
+  `method="ccipca"` at variances past about `1e154` or below about
+  `1e-162`.
+
+- **A `gmm` whose covariance no longer factorizes says so, and starts
+  over** (PLAN 641; review 2026-12-05, THY-23). Where a covariance with
+  `reg_covar` failed its Cholesky factor, every row from there was null
+  with no `withheld_reason`, for good: the read failed for every row, each
+  row only aged the components, which moves no ratio between them, and the
+  weight kept growing, so the restart after a long gap never came. Under
+  `covariance_type="tied"` this happened on two components past about
+  `1e7` noise scales apart: 3,968 of 4,000 rows scored at `1e7`, 2 at
+  `1e8`, none at `3e9`. Such a row now reads `ill_conditioned`, and a row
+  of weight there sends the model back to its start, the first row of a
+  new buffer, with its weight from that row; the rows after it are
+  withheld for the start's own reasons until a fit starts again. A row of
+  weight 0 is named and learns nothing. A model whose covariances
+  factorize, as every ordinary stream's do, is untouched. Moves:
+  `gmm.*` on the rows from a covariance that does not factorize.
+
+- **`gmm(covariance_type="tied")` keeps its shared covariance at any
+  separation** (PLAN 641; review 2026-12-05, THY-23). The shared covariance
+  was read as every row's moments less the components' spread about the
+  overall mean: two numbers the size of that spread, which kept about
+  `(separation / σ)² ε` of it, so two components `1e8` noise scales apart
+  were scored on 2 rows of 8,000. It is now kept as the components'
+  covariances summed at their weights, `C_W = Σ_j W_j C_j / W`: each row
+  adds each component's step, `(λ W_j / W_j') (w r_j / W') d_j d_jᵀ`, on
+  the decay `λ W / W'` of what is held, the sum of their West updates, in
+  which nothing cancels. Against the pooled within-component scatter at
+  hard responsibilities (scikit-learn's `LinearDiscriminantAnalysis
+  .covariance_` from the labels, and the exact co-moments in Rust), one
+  pass of 8,000 rows with no decay is off by `3e-15` at `1e4` noise scales
+  (2.1.0: `3e-8`), `1e-12` at `1e8` (2.1.0: `0.49`, every row from the start
+  null) and `9e-8` at `1e12`, the input's own resolution at that level
+  (2.1.0: `8e6`); scikit-learn's `GaussianMixture(covariance_type="tied")`,
+  whose M-step itself cancels as `(separation / σ)² ε`, agrees within that
+  at `10` and `1e4`. On ordinary streams of two or three components 7 noise
+  scales apart, every output moves by at most `8e-12` relative, the
+  clusters not at all; one component, and every other covariance type,
+  give every output to the bit of 2.1.0. State: schema 73 (shared with the
+  entries above); the shared covariance is `k (k + 1) / 2` numbers where the
+  total's moments were `k² + 2k` and a few counts, so a tied state is
+  `8 (K 2k + k (k + 1) / 2)` bytes. A 2.1.0 state loads with the shared
+  covariance it read, to the bit, and goes on in the new form; of one
+  component it continues to the bit. Speed, arm64, release, best of 7 runs
+  of 200,000 rows, 2.1.0's form and this one interleaved with an
+  identical-binary control (load 4.5-6): `k = 2, K = 2` 853 ns a row
+  before, 835 after (control 826); `k = 5, K = 4` 1,581 and 1,581 (control
+  1,543); `k = 10, K = 3` 1,712 and 1,632 (control 1,620); `k = 20, K = 2`
+  2,534 and 2,165 (control 2,169). Moves: `gmm.loglik`, `gmm.dist`,
+  `gmm.p_*`, `gmm.cluster`, `gmm.withheld_reason`, `gmm.coef` under
+  `covariance_type="tied"` with two or more components.
+
+- **A windowed `hawkes` forgets a large mark once it has left** (PLAN 640;
+  review 2026-12-05, THY-27 (2)). Dropping the window's oldest row takes
+  back what it added by subtraction, which rounds at about `ε` times the
+  mark's products: a mark of `1e8` among marks near 1, leaving a window of
+  50 rows, left `Q` off by about 1 against a diagonal of 50, and the
+  intensities of the rows after it off by up to 6.9 times (23 of them
+  withheld as `not_identified`), until the window's older block was next
+  formed, up to one window later; at `1e10` all 46 were withheld. Where a
+  leaving mark's square is past `2^25 = 1/(2√ε)` times what its node's
+  diagonal `Q_jj` keeps, past which the subtraction's bound `2ε m²` would
+  exceed `√ε` of it, `R`, `b` and `Q` are now formed afresh from the rows
+  the window holds, in both blocks, at once. The system after it is the
+  definition's over the window's events (`hawkes_system`, double sums in
+  closed form) to `1e-9`, under `window_events` and `window_size`, for
+  marks of `1e6` to `1e10`, and a stream's intensities after the mark has
+  left equal, to `1e-9` of the largest, those of the same stream with that
+  mark at 1. Marks within a factor of about 5,800 of the rest never reach
+  it: against 2.1.0, windowed streams of unit marks, of log-normal sizes
+  (a spread of 1.5) and with one mark of `1e3` give every output to the
+  bit. No state changes. Speed, arm64, release, best of 7 runs of 200,000
+  rows, two nodes, two decays, 2.1.0's code and this one interleaved with
+  an identical-binary control (load 2-4): a window of 50 events 263-265 ns
+  a row before, 267-272 after (control 264-265); of 500, 261-262 before,
+  265-269 after (control 267), about 2%, the test of each dropped row's
+  marks. Moves: `hawkes.*` under `window_events` or `window_size` on the
+  rows after a mark whose square is past `2^25` times its node's remaining
+  sum of squared marks leaves the window.
+
+- **`spectral(method="lomb_scargle")` reads a series at a level, and a
+  window's total goes with a large value as it leaves** (PLAN 639; review
+  2026-12-05, THY-27 (1)). Under `detrend` the power does not see a
+  series' level, but its sums did: the spread is `S − B²/A`, two numbers
+  the size of the level squared, which keeps about `ε (L/σ)²` of it. A
+  cycle with noise on an uneven clock read `3e-7` off the definition at a
+  level of `1e5` on its 40th row, and a series at a level of `1e5` spreads
+  or more was null on every row (`not_identified`), where the guard
+  against a target with no spread found too few digits. Each target's sums are now kept about an anchor, which
+  stays 0 until the raw sum of squares passes `2^26 = 1/√ε` times the
+  spread, where the subtraction would keep less than half a double's
+  digits: on the row that first departs from rows of one value, past it,
+  the anchor moves to that value and the sums to 0, exactly; sums that have
+  a spread and pass it (a series that reaches a level after a decay forgets
+  its start) are moved to their mean, under a window where the total is
+  written afresh. At `1e5` and `1e8`, with and without a decay and a
+  window, the power is scipy's `lombscargle(normalize=True, weights=a,
+  floating_mean=True)` of the rows less their mean (the centring
+  `precenter=True` did) to `1e-9`, and the definition over the rows, by
+  faer's LU, to `2e-11`; at `1e12` within `ε·L` of it, the first row held
+  to its mean's rounding, an ulp of the level, as the input itself is.
+  Also, under `window_size`, taking a leaving block out of the running
+  total rounds at a few `ε` of the block's sums, which a value far above
+  the rest made larger than the window that remained until the total was
+  next written afresh, up to two windows later: a value of `1e9` among
+  values near 3 left the power at `0.0014` against `0.0032`. A block whose
+  `Σ a`, `Σ a²` or, under Lomb-Scargle, `Σ a x²` is past `2^25 = 1/(2√ε)`
+  times the window's (the last against the window's spread where it has
+  one) now has the total written afresh at once, where the subtraction's
+  bound would exceed `√ε` of what remains: within `1e-12` of the
+  definition after a value of `1e9` or a weight of `1e12` leaves. The
+  periodogram keeps no `Σ a x²`, so a value far above the rest is not
+  tested there; what it leaves is linear in it, `ε` of its size. Ordinary
+  streams do not reach either multiple and are untouched: against 2.1.0,
+  108 streams (Lomb-Scargle and the periodogram, two targets, with and
+  without `detrend`, a decay and a window, at levels of 0, 3 and `1e3`, a
+  random walk at 100, a run of one value before the series varies, and a
+  value of `1e4` among values near 3) give every output to the bit. State:
+  schema 73 (shared with the entries above); `anchors`, one number a
+  target, is written only once one is not 0, so a state at no level writes
+  the bytes it did, and a 2.1.0 state loads with every anchor 0, its sums
+  exactly, and goes on as it did until its sums reach a level;
+  `max_state_bytes` counts the anchor, `8 (6F + 5)` a target under
+  Lomb-Scargle with `detrend` where it counted `8 (6F + 4)`. In memory, an
+  empty list (24 bytes) a model. Speed, arm64, release, best of 7 runs of
+  200,000 rows, two targets, 2.1.0's code and this one interleaved with an
+  identical-binary control (load 2-4): four frequencies 91-95 ns a row
+  before, 93-96 after (control 95-98), no measurable change; one frequency
+  47-49 before, 49-50 after (control 50), about 1 ns a target; a window of
+  100 clock units 1,501-1,506 before, 1,512-1,516 after (control
+  1,515-1,519), 0.7%. Moves: `spectral.power_*` and
+  `spectral.withheld_reason` under `method="lomb_scargle"` with `detrend`
+  for a series whose raw sum of squares passes `2^26` times its spread;
+  `spectral.power_*` under `window_size` after a block past `2^25` times
+  the window leaves it.
+
 - **A row held for its label under a column `coef_prior` is learned with
   its own row's prior** (PLAN 626, which replaces 625 (1)'s interim refusal;
   review 2026-12-05, IMP-01). A row's column value is the prior after that
@@ -137,11 +423,12 @@ functions or window operators, outside the `Moves:` grammar.
   are 2.1.0's, and the rows' count takes over as the rows decay in; its
   coefficients, `P` and noise go on to the bit (schema 73; rule 5's
   forty-sixth exception holds the kept files to this). Moves:
-  `kalman.error_inflation_*` under a weight column or with rows sharing an
-  instant, `kalman.forecast_var_*` with rows sharing an instant, and
-  `kalman.*` on those streams under `max_error_inflation` or a diagnostic
-  that reads a row's inflation (the breaks' recursive residual, the tails,
-  `influence`).
+  `kalman.error_inflation_*`, `kalman.forecast_var_*` and `kalman.*`: the
+  first under a weight column or with rows sharing an instant, the second
+  with rows sharing an instant, and every field on those streams under
+  `max_error_inflation` or a diagnostic that reads a row's inflation (the
+  breaks' recursive residual, `studentized_*` and `cusum*`, the tails'
+  `skew_*`, `kurtosis_*` and `jarque_bera_*`, and `influence_*`).
 
 - **`kalman`'s `ukf_rule="merwe"` keeps its posterior positive definite,
   its mean in the link's range and its noise a variance** (PLAN 634; review
@@ -216,6 +503,53 @@ functions or window operators, outside the `Moves:` grammar.
   tests' sandwiches are untouched. Moves: `ewridge.se_coef_h*`,
   `ewridge.se_coef_cluster*`, `rls.se_coef_h*`, `rls.se_coef_cluster*`,
   `huber.se_coef_hc0*`, `quantile.se_coef_hc0*`, `quantile.se_coef_cluster*`.
+
+- **A multi-target `glm` fits each target from its own rows: a row with a
+  target null moves nothing of that target** (PLAN 635; review 2026-12-05,
+  THY-08). Each slope's penalty is `ridge` times its feature's mean square,
+  and that mean square was one for all the targets, taken from every row
+  that carried any target; the fit of each target was re-solved at the new
+  penalty on every such row. So a target's fit moved on rows where it was
+  null, at a penalty its own rows had not set. Two Poisson targets, the
+  second null while the feature was `±100`, then both present at `±1` up to
+  the refit at 25 rows: on the next rows, the second null again, its slope
+  went `0.4790` (its own rows' fit), `0.4885`, `0.4980`, `0.5075`, 2% a
+  row, past the truth of 0.5. Each target now keeps its own mean squares,
+  read from the rows that carry it, and is re-solved only on those rows: on
+  that stream the slope stays at `0.4790`. Each target of a model equals,
+  to the bit, a model of that target alone over the same rows (row by row,
+  predictions and coefficients, under the refit by count, by span and
+  adaptive, with and without decay, under each link), and its refit is
+  statsmodels' `GLM` fit of its own rows (within `1e-4` of its standard
+  errors at a negligible ridge; at `ridge = 1` statsmodels' penalized score
+  vanishes at the coefficients after the refit and on every null row after
+  it, where 2.1.0's Newton step there was `3e-3` to `5e-3` on the first
+  null row). Also, the
+  fixed-count refit handed over its curvature with every buffered row's
+  Fisher weight, a row past the log or logit link's clip (`|η| > 30`, a
+  Poisson mean past `1.07e13`) at its clipped `e³⁰`, where the fit it
+  hands over gives such a row none: `G` now leaves it out, as the refit's
+  own objective and the adaptive refit's check do. A model of one target
+  moves only by the latter, and only on a stream with such a row. State:
+  schema 73 (shared with the entries above); `n_features + 1` numbers more
+  a target past the first, `m` targets over `n_features` features: a fresh
+  state of 4 targets over 8 features writes 2,876 bytes where it wrote
+  2,630. In memory, `(m − 1) n_features` doubles more, and the weights are
+  a list (24 bytes in the model where one number took 8, and `m` doubles
+  on the heap). A model of one target writes the bytes it did. A multi-target state of 2.1.0 loads with
+  its shared set copied to each target, so each target's penalty at the
+  load is the one it was saved with; it goes on to the bit while its
+  targets are null on the same rows, and each target takes only its own
+  rows from the first row where they part. Speed, arm64, release, best of
+  5 runs of 200,000 rows, 8 features, interleaved with an identical-binary
+  control (load 5-6): one target 685-696 ns a row before, 693-718 after,
+  the control 690-701, no measurable change; four targets all present
+  2,764-2,771 before, 2,662-2,750 after (control 2,657-2,759); four
+  targets each null on 30% of rows 2,285-2,341 before, 1,933-1,980 after
+  (15% faster: the re-solve runs only on a target's own rows). Moves:
+  `glm.*` with two or more targets where a row carries one target and not
+  another; `glm.*` under `refit_rows` where a buffered row's `η` at the fit
+  is past the link's clip.
 
 - **`dist_fit`'s docs said a fit withheld as `not_converged` after a change
   of regime reports again in about one half-life; it takes several** (PLAN

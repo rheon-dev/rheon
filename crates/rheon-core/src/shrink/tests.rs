@@ -521,7 +521,7 @@ fn the_intensity_reads_what_each_estimator_needs() {
         oas(2, tr, f2, Some(5.0))
     );
     assert_eq!(
-        intensity(&Shrinkage::LedoitWolf, &c, 2, Some(5.0), Some(30.0)),
+        intensity(&Shrinkage::LedoitWolf, &c, 2, Some(5.0), Some((30.0, 0))),
         ledoit_wolf(2, tr, f2, 30.0, Some(5.0))
     );
     assert!(Shrinkage::LedoitWolf.needs_fourth());
@@ -531,4 +531,86 @@ fn the_intensity_reads_what_each_estimator_needs() {
     assert!(!st.fits(&Shrinkage::LedoitWolf, 2));
     assert!(!st.fits(&Shrinkage::Oas, 3));
     assert!(ShrinkState::new(&Shrinkage::Oas, 3).fits(&Shrinkage::Oas, 3));
+}
+
+/// Rows `2^e` times `base`, every one exactly.
+fn scaled_rows(base: &[Vec<f64>], e: i64) -> Vec<Vec<f64>> {
+    base.iter()
+        .map(|r| r.iter().map(|v| crate::sqsum::ldexp(*v, e)).collect())
+        .collect()
+}
+
+/// The fourth moments at a power of two (review 2026-12-05, THY-14): rows
+/// `2^e` times others are the same stream in other units, so every number
+/// kept is the other's times an exact power of two and the intensity is the
+/// same, to the bit. Both sides of the plain step's bounds: at `2^120`
+/// (`|d|²` near `2^240`, `f` near `2^480`) the scale stays 0; at `2^160`
+/// (`|d|²` past `2^300`) and `2^260` (fourth powers past the largest
+/// double, which left `f` infinite or not a number for good) it moves.
+#[test]
+fn the_fourth_moments_are_the_same_stream_at_every_scale() {
+    let base = rows(5, 80, 3, 2.0);
+    let w: Vec<f64> = (0..80).map(|k| 0.5 + 0.25 * (k % 3) as f64).collect();
+    let lam = 0.93;
+    let (c1, f1, n1) = learn(&base, lam, &w);
+    for (e, moved) in [(120, false), (160, true), (260, true)] {
+        let (c2, f2, n2) = learn(&scaled_rows(&base, e), lam, &w);
+        assert_eq!(f2.s != 0, moved, "2^{e}: scale {}", f2.s);
+        let s = i64::from(f2.s);
+        assert_eq!(
+            f2.f.to_bits(),
+            crate::sqsum::ldexp(f1.f, 4 * (e - s)).to_bits(),
+            "2^{e}"
+        );
+        for (a, b) in f2.t.iter().zip(&f1.t) {
+            assert_eq!(a.to_bits(), crate::sqsum::ldexp(*b, 3 * (e - s)).to_bits());
+        }
+        assert_eq!(n1, n2);
+        let read = |c: &EwCov, f: &Fourth, n| {
+            intensity(
+                &Shrinkage::LedoitWolf,
+                c.comoments().packed(),
+                3,
+                n,
+                Some(f.scaled()),
+            )
+        };
+        let (s1, s2) = (read(&c1, &f1, n1), read(&c2, &f2, n2));
+        assert!(s1 > 0.0 && s1 < 1.0, "{s1}");
+        assert_eq!(s1.to_bits(), s2.to_bits(), "2^{e}");
+    }
+}
+
+/// Rows past the doubles' fourth powers among ordinary ones: the scale
+/// moves for them and comes back to 0 once their share has decayed, and the
+/// moments are then the two-pass definition's over the ordinary rows (the
+/// large ones' weight `16^-300` times `1e320`, nothing beside them). A
+/// state written before the scale was kept, its `f` past the doubles,
+/// starts its fourth moments again from the next row, finite.
+#[test]
+fn a_scale_moved_by_large_rows_comes_back_to_zero() {
+    let mut xs = rows(6, 10, 2, 1.0);
+    xs.push(vec![1e80, -0.5e80]);
+    xs.push(vec![-1e80, 0.5e80]);
+    let tail = rows(7, 300, 2, 1.0);
+    xs.extend(tail.iter().cloned());
+    let lam = 1.0 / 16.0;
+    let w = vec![1.0; xs.len()];
+    let (_, f, _) = learn(&xs[..13], lam, &w);
+    assert!(
+        f.s > 0 && f.f.is_finite() && f.f() == f64::INFINITY,
+        "{f:?}"
+    );
+    let (_, f, _) = learn(&xs, lam, &w);
+    assert_eq!(f.s, 0);
+    let tp = two_pass(&tail, lam, &w[..tail.len()]);
+    assert!(rel(f.f, tp.f) < 1e-12, "{} against {}", f.f, tp.f);
+    // A state whose `f` left the doubles.
+    let mut old = Fourth::new(2);
+    old.f = f64::NAN;
+    old.t = vec![f64::INFINITY, 1.0];
+    let mut cu = Vec::new();
+    let c = [1.0, 0.0, 1.0];
+    old.learn(&c, &[0.5, -0.5], 0.9, 0.1, &mut cu);
+    assert!(old.f.is_finite() && old.t.iter().all(|v| v.is_finite()) && old.s == 0);
 }

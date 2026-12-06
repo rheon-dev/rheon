@@ -277,6 +277,16 @@ it for the buffer and the window, refused with the bytes named.
 3. **`tied`'s state:** each component's `C_j`, pooled at the read
    (recommended: no cancellation, the full state's size), or one total
    covariance less the between-component scatter (smaller, cancels)?
+   *Revisited 2026-12-06 (PLAN 641; review 2026-12-05, THY-23):* the
+   second was built, and lost the shared covariance past about `1e7`
+   noise scales of separation (every row null, with no reason). A third
+   form this question did not consider replaced it: one pooled
+   co-moment `C_W`, the components' West updates summed (the update is
+   linear in each scatter), `k (k + 1) / 2` numbers with no subtraction
+   and no `C_j`. Measured per row on arm64 at 0.85-1.00 of the total's
+   (identical-binary control 0.98-1.02); the oracle is the pooled
+   within-class scatter (`LinearDiscriminantAnalysis.covariance_`), to
+   `1e-12` at `1e8` noise scales where the old form was `0.49` off.
 4. **The prior:** one shared `μ⁰` and `d I` (`k + 1` f64), or a
    per-component prior at the start's parameters (doubles the full
    state; the study's collapse runs used it)? And `τ`'s default: 0.01

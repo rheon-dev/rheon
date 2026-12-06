@@ -3686,22 +3686,22 @@ const GOLDEN_EWM_MOMENTS_WINDOW: &[f64] = &[
 ];
 const GOLDEN_GLM_ADAPTIVE: &[f64] = &[0.9284927463230411, 1.6493863575440313, 1.333324153174109];
 const GOLDEN_EXPECTILE_ADAPTIVE: &[f64] = &[
-    0.2872271640093196,
-    2.238385860014108,
-    -0.025334452068020513,
-    0.29748360685723635,
-    1.5010144306152822,
-    -0.7626980901414837,
+    0.2872272027783371,
+    2.238386374921915,
+    -0.02533444695469364,
+    0.2974836141401697,
+    1.5010145670327595,
+    -0.7626981494934905,
 ];
 const GOLDEN_GLM: &[f64] = &[0.7953459585578762, 1.775570462338833, 1.129734523392347];
 const GOLDEN_GLM_CAP: &[f64] = &[f64::NAN, 2.5303388121021406, 1.136134069840389];
 const GOLDEN_EXPECTILE: &[f64] = &[
-    0.2872271640093199,
-    2.238280866197891,
-    -0.025375140188582418,
-    0.2974278966970813,
-    1.5009373686197527,
-    -0.7627745719764837,
+    0.2872272027783377,
+    2.2382814276574305,
+    -0.025375137779422796,
+    0.2974279049902375,
+    1.5009375214145098,
+    -0.7627746382539174,
 ];
 const GOLDEN_EXPECTILE_WINDOW: &[f64] = &[
     0.17140230333420894,
@@ -3912,11 +3912,17 @@ const GOLDEN_HUBER: &[f64] = &[0.2431909931355622, 2.2046451423295514, -0.064912
 // leverage is the row's full one against the band system, where it was the
 // Gram's diagonal; the early rows' band Gram is not diagonal, so the bound
 // they bind moved, and the three values by 5.1e-4, 4.6e-4 and 1.5e-3 of
-// themselves. The QuantReg oracles hold.
+// themselves. The QuantReg oracles hold. Regenerated again 2026-12-06
+// (PLAN 651; review 2026-12-05, THY-25): the warm-up reads Kish's size of
+// the rows' weights, which this stream's 0.5, 1 and 1.5 hold below their
+// count, so the fit leaves least squares later; the three values moved by
+// 9.8e-3, 5.0e-5 and 5.6e-3 of themselves. The QuantReg oracles hold, and
+// statsmodels' WLS holds the warm-up (`tests/test_second_opinion_quantile_
+// warmup.py`).
 const GOLDEN_QUANTILE: &[f64] = &[
-    0.2740163943310654,
-    2.2403212956018432,
-    -0.019104000908185356,
+    0.27133392962321334,
+    2.240208338111016,
+    -0.018996321592984144,
 ];
 // Regenerated for the code review's C24 (2026-09-15), this and the next:
 // under a half-life the proximal term is a decayed sum of its own, where `n`

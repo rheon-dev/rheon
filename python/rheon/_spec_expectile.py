@@ -60,7 +60,8 @@ def expectile(
     ``ridge``
         The penalty ``ridge * W * Σ s_i β_i²`` on the slopes beside the
         loss, ``W`` the target's weight and ``s_i`` each feature's spread
-        about its mean (its mean square without an intercept): ``ridge``
+        about its mean at the rows' weights (its mean square without an
+        intercept), whichever side of the fit they fall on: ``ridge``
         pseudo-rows' share of the weight in every feature's own units, so
         the fit of ``x``, of ``1000 * x`` and of ``x + 10_000`` predict the
         same. Default ``1e-6``, which keeps every solve defined from the
@@ -214,10 +215,16 @@ def expectile(
         G    = G + (w a / S) (x̃x̃' - G)
         c    = c + (w a / S) (x̃ y - c)
         W    = λ W + w
+        s    = (1 - w / W) (s + (w / W) (x - μ)²)
+        μ    = μ + (w / W) (x - μ)
         β    = (G + ridge (W / S) D)⁻¹ c
 
     ``G`` and ``c`` are per target, since each target's rows fall on their
-    own sides; ``D`` is the slopes' diagonal, the intercept unpenalized.
+    own sides; ``D`` is the slopes' diagonal of ``s``, each feature's spread
+    at the rows' own weights ``w``, not the sides' ``w a`` (its mean square
+    ``s + (w / W) (x² - s)`` without an intercept), the intercept
+    unpenalized. The refit reads the same spreads, so one row after it the
+    one pass is the penalized fit of every row on the side it holds it.
     Under a window, and at the refit, ``β`` is instead the exact minimiser
     of ``Σ v a(r) r² + ridge V |slopes|²`` over the rows held, ``v`` their
     weights and ``V`` their sum:

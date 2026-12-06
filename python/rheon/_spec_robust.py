@@ -790,8 +790,11 @@ def quantile(
     one. A row the fit has not seen is predicted with variance ``σ² (1/n +
     (k − 1)/(n − k − 1))`` in expectation over ``n`` rows and ``k``
     coefficients, so the fit leaves least squares where that is at most
-    ``σ²``: about two rows a coefficient, ``n`` the rows the target was
-    present on, counted one each and decayed. Under a ``half_life`` that
+    ``σ²``: about two rows a coefficient, ``n`` Kish's size of the rows the
+    target was present on, ``(Σw)² / Σw²`` over their weights with each
+    row's decay as its count, so the rows' decayed count at equal weights,
+    and about one row where one row carries the weight however many of
+    little weight surround it. Under a ``half_life`` that
     count tops out at about ``1.44 * half_life`` rows, so the warm-up ends
     at any half-life above about ``1.4 * k`` rows; a count of three rows a
     coefficient never ended under about ``2.1 * k``, and the fit stayed

@@ -95,8 +95,11 @@ fn digest(cfg: RobustCfg) -> (u64, Vec<f64>) {
 /// over), so the digest held Apple's `powf` (docs/PLAN.md task 273). The
 /// quantile digest was retaken when the warm-up came to end by its
 /// predictions' estimation variance rather than at three rows a coefficient
-/// (review 584 X2-1), which moves its first fits; the scale code it guards
-/// did not move.
+/// (review 584 X2-1), which moves its first fits; and again when that
+/// warm-up came to read Kish's size of its rows' weights rather than their
+/// count (review 2026-12-05, THY-25), which the stream's irregular weights
+/// reach: the first pick 4.6705 became 4.7639. The scale code it guards did
+/// not move either time.
 ///
 /// Both under the gate that held learning back, as every fit did then and
 /// as a state written before schema 64 goes on (task 278, D10): the stream's
@@ -134,14 +137,14 @@ fn the_rms_scale_and_the_quantile_band_did_not_move() {
             "quantile",
             quantile,
             (
-                0x9ac0_cdf4_439d_3b32_u64,
+                0xca15_36a3_47a4_cbaf_u64,
                 [
-                    4.670528189247774,
-                    1001.4405432534571,
-                    5.2512920953932944,
-                    1000.6918676396298,
-                    2.611496056807711,
-                    1001.6111849225164,
+                    4.763891743712097,
+                    1001.8300689509248,
+                    5.2465211975285495,
+                    1000.7538580482978,
+                    2.6119226156221513,
+                    1001.6222625534116,
                 ],
             ),
         ),

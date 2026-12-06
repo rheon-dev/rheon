@@ -6,6 +6,7 @@ and unequal weights, to the papers' definitions written two-pass.
 
 from __future__ import annotations
 
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -344,3 +345,55 @@ class TestClassShrinkageIsScikitLearns:
             want = np.exp(ell - ell.max()) / np.exp(ell - ell.max()).sum()
             got = [out[f"p_{c}"][i] for c in range(self.NC)]
             np.testing.assert_allclose(got, want, rtol=0, atol=1e-10)
+
+
+def _exact_lw(x: np.ndarray, age_weights: list[Fraction]) -> float:
+    """``_paper_lw`` in exact rationals: the rows' fourth powers pass the
+    largest double from deviations of about ``1e77``, which the inputs may
+    reach."""
+    rows = [[Fraction(v) for v in r] for r in x]
+    p = len(rows[0])
+    total = sum(age_weights)
+    omega = [w / total for w in age_weights]
+    kish = total**2 / sum(w * w for w in age_weights)
+    m = [sum(o * r[i] for o, r in zip(omega, rows, strict=True)) for i in range(p)]
+    z = [[r[i] - m[i] for i in range(p)] for r in rows]
+    s = [
+        [sum(o * zk[a] * zk[b] for o, zk in zip(omega, z, strict=True)) for b in range(p)]
+        for a in range(p)
+    ]
+    mu = sum(s[a][a] for a in range(p)) / p
+    d2 = sum((s[a][b] - (mu if a == b else 0)) ** 2 for a in range(p) for b in range(p)) / p
+    b_bar2 = (
+        sum(
+            o * sum((zk[a] * zk[b] - s[a][b]) ** 2 for a in range(p) for b in range(p)) / p
+            for o, zk in zip(omega, z, strict=True)
+        )
+        / kish
+    )
+    return float(min(b_bar2, d2) / d2) if d2 > 0 else 0.0
+
+
+def test_ledoit_wolf_reads_rows_whose_fourth_powers_pass_the_doubles():
+    """Two rows at ``±1e80`` among rows near 1, no decay: their fourth
+    powers, ``1e320``, are past the largest double, and the fourth moment
+    that held them was infinite or not a number for good, so the intensity
+    read 0 from then on. Kept at a power of two of its own, it is the
+    definition in exact rationals on every row: near ``(n - 2) / n`` with
+    the two rows in ``n`` (their rank-one spread is most of ``S``, and most
+    of its error), never 0 or 1."""
+    rng = np.random.default_rng(0)
+    n = 200
+    a = rng.normal(size=n)
+    x = np.column_stack([a, 0.6 * a + 0.8 * rng.normal(size=n)])
+    x[10] = [1e80, -0.5e80]
+    x[11] = [-1e80, 0.5e80]
+    spec = rp.spec.ew_cov(
+        "m", features=["x0", "x1"], stats=["shrinkage"], half_life=float("inf"), min_weight=0,
+        shrinkage="ledoit_wolf",
+    )  # fmt: skip
+    got = _shrunk_out(spec, x)["shrinkage"].to_numpy()
+    for i in [12, 13, 50, 120, 199]:
+        want = _exact_lw(x[:i], [Fraction(1)] * i)
+        assert 0.0 < want < 1.0, (i, want)
+        assert abs(got[i] - want) < 1e-12, (i, got[i], want)

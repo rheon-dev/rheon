@@ -81,7 +81,8 @@ def glm(
     ``ridge``
         ``R``, the penalty ``Σ R s_i β_i²/2`` on the slopes beside the sum of
         the rows' half deviances, ``s_i`` each feature's weighted mean
-        square over the rows, decayed as ``weight_sum`` is: above 0. So ``R``
+        square over the rows that carry the target, decayed as
+        ``weight_sum`` is, each target its own: above 0. So ``R``
         is ``R`` pseudo-rows of each feature's own size, and the fit of
         ``x`` and of ``1000 * x`` predict the same. Default 1: one
         pseudo-row, beside a few hundred rows a small share of a standard
@@ -463,11 +464,11 @@ def glm(
     14.4 at worst to 0.21. A stream that never stops being owned commits at
     the buffer's cap, and lags from there.
 
-    **The state** is ``k(k+1)/2 + k + 1`` numbers a target and each
-    feature's mean square and, until a target's refit runs, ``features +
-    2`` numbers a buffered row: ``refit_rows`` rows, or under the adaptive
-    default as many as ``max_state_bytes`` holds (256 KB a group by
-    default, all targets together). The buffers are the one part whose size
+    **The state** is ``k(k+1)/2 + k + 1`` numbers a target, ``features +
+    1`` more a target for its features' mean squares and, until a target's
+    refit runs, ``features + 2`` numbers a buffered row: ``refit_rows``
+    rows, or under the adaptive default as many as ``max_state_bytes``
+    holds (256 KB a group by default, all targets together). The buffers are the one part whose size
     is not the model's shape. Each group reserves its cap against
     ``refit_budget`` as the bank first sees it and returns it as its refit
     runs, so the default budget of 320 MiB lets 1,280 groups wait on their

@@ -248,10 +248,42 @@ pub(crate) fn shrink_into(c: &[f64], k: usize, s: f64, target: Option<&[f64]>, d
 ///
 /// with `C` the co-moments before the row. A row of weight 0 (`a = 1`,
 /// `b = 0`) leaves both to the bit.
+///
+/// **At a power of two.** `f` is a fourth power of the deviations, past the
+/// largest double from deviations of about `1e77`, which the inputs may
+/// reach, and a sum that left the doubles stayed infinite, or not a number,
+/// for good. So both are kept as the moments of `z · 2^-s`, `t · 8^s` and
+/// `f · 16^s`, beside the exponent `s`. While `|d|²` and `tr C` are at most
+/// `2^300` and `f` at most `2^700`, no term of the step passes `2^702`, and
+/// `s` is 0: every operation is the plain one, to the bit, and a state
+/// writes no `s`, the bytes it had before. Past them the scale moves first,
+/// by an exact power of two, to where the row's `|d|` and `√tr C` are at
+/// most `2^128`, `f` at most `2^700` and `|t|` at most `2^525`, and back to
+/// 0 once those hold there. A product of exact powers of two rounds as the
+/// plain one does, so a stream that never leaves the doubles reads the same
+/// bits either way.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fourth {
     pub(crate) t: Vec<f64>,
     pub(crate) f: f64,
+    #[serde(default, skip_serializing_if = "crate::sqsum::is_zero")]
+    pub(crate) s: i32,
+}
+
+/// `2^300`: the plain step's bound on `|d|²` and `tr C`.
+const PLAIN_SQ: f64 = f64::from_bits((300 + 1023) << 52);
+/// `2^700`: the plain step's bound on `f`.
+const PLAIN_F: f64 = f64::from_bits((700 + 1023) << 52);
+
+/// The least `n` with `x ≤ 2^(limit + per n)`, `x`'s binary exponent read
+/// by `frexp`, below 0 where `x` is under `2^limit`; where `x` is 0, one
+/// that bounds no scale.
+pub(crate) fn steps_past(x: f64, limit: i64, per: i64) -> i64 {
+    if x.is_nan() || x <= 0.0 {
+        return -100_000;
+    }
+    let (_, e) = crate::held_median::frexp(x);
+    -((limit - e).div_euclid(per))
 }
 
 impl Fourth {
@@ -259,20 +291,30 @@ impl Fourth {
         Self {
             t: vec![0.0; k],
             f: 0.0,
+            s: 0,
         }
     }
 
-    /// Whether it is of `k` features.
+    /// Whether it is of `k` features, at a scale a row in the doubles
+    /// takes it to.
     pub fn has_shape(&self, k: usize) -> bool {
-        self.t.len() == k
+        self.t.len() == k && (0..=1200).contains(&self.s)
     }
 
-    /// The weighted mean of `|x − m|⁴`.
+    /// The weighted mean of `|x − m|⁴`: infinite past the largest double,
+    /// where [`Self::scaled`] holds it.
     pub fn f(&self) -> f64 {
-        self.f
+        crate::sqsum::ldexp(self.f, 4 * i64::from(self.s))
     }
 
-    /// The weighted mean of `|x − m|² (x − m)`.
+    /// The weighted mean of `|x − m|⁴` at its power of two, `(f, s)`: the
+    /// mean is `f · 16^s`.
+    pub fn scaled(&self) -> (f64, i32) {
+        (self.f, self.s)
+    }
+
+    /// The weighted mean of `|x − m|² (x − m)`, at the power `8^s` of
+    /// [`Self::scaled`]'s `s`.
     pub fn t(&self) -> &[f64] {
         &self.t
     }
@@ -284,6 +326,16 @@ impl Fourth {
         if b == 0.0 && a == 1.0 {
             return;
         }
+        if self.s == 0 && self.learn_plain(c, d, a, b, cu) {
+            return;
+        }
+        self.learn_scaled(c, d, a, b, cu);
+    }
+
+    /// [`Self::learn`] at scale 0, `true` where it took the step: `false`,
+    /// nothing written, where a term could pass the doubles.
+    #[inline]
+    fn learn_plain(&mut self, c: &[f64], d: &[f64], a: f64, b: f64, cu: &mut Vec<f64>) -> bool {
         let k = d.len();
         // `u = b d` in the first half of `cu`, and `C u` in the second,
         // from the packed lower rows, each entry read once: row `i`'s
@@ -319,12 +371,96 @@ impl Fourth {
             tu += self.t[i] * ui;
             dd += d[i] * d[i];
         }
+        // Not inside, a NaN included.
+        let inside = dd <= PLAIN_SQ && tr <= PLAIN_SQ && self.f <= PLAIN_F;
+        if !inside {
+            return false;
+        }
         let nb = 1.0 - b;
         let nb2 = nb * nb;
         let row3 = b * nb2 * nb * dd;
         for i in 0..k {
             let ui = u[i];
             self.t[i] = a * (self.t[i] - tr * ui - 2.0 * cu[i] - uu * ui) + row3 * d[i];
+        }
+        self.f =
+            a * (self.f + 4.0 * ucu + uu * uu - 4.0 * tu + 2.0 * uu * tr) + b * nb2 * nb2 * dd * dd;
+        true
+    }
+
+    /// [`Self::learn`] at a power of two: the scale moved first to where the
+    /// row and the moments held fit (the type's docs), then the plain step's
+    /// arithmetic on `d · 2^-s` and `C · 4^-s`. Moments that left the
+    /// doubles before the scale was kept (a state of an earlier build) are
+    /// restarted at 0 from this row.
+    #[cold]
+    #[inline(never)]
+    fn learn_scaled(&mut self, c: &[f64], d: &[f64], a: f64, b: f64, cu: &mut Vec<f64>) {
+        let k = d.len();
+        if !(self.f.is_finite() && self.t.iter().all(|v| v.is_finite())) {
+            self.t.fill(0.0);
+            self.f = 0.0;
+            self.s = 0;
+        }
+        let dd: f64 = d.iter().map(|v| v * v).sum();
+        let tr: f64 = (0..k).map(|i| c[row_at(i) + i]).sum();
+        let held = i64::from(self.s);
+        let tmax = self.t.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        let to = [
+            steps_past(dd.max(tr), 256, 2),
+            held + steps_past(self.f, 700, 4),
+            held + steps_past(tmax, 525, 3),
+        ]
+        .into_iter()
+        .fold(0, i64::max);
+        if to != held {
+            let by = to - held;
+            for v in &mut self.t {
+                *v = crate::sqsum::ldexp(*v, -3 * by);
+            }
+            self.f = crate::sqsum::ldexp(self.f, -4 * by);
+            self.s = to as i32;
+        }
+        let sd = crate::sqsum::ldexp(1.0, -to);
+        let sc = sd * sd;
+        cu.clear();
+        cu.extend(d.iter().map(|di| b * (di * sd)));
+        cu.resize(2 * k, 0.0);
+        let (u, cu) = cu.split_at_mut(k);
+        let mut tr = 0.0;
+        for i in 0..k {
+            let at = row_at(i);
+            let row = &c[at..at + i];
+            let ui = u[i];
+            let (head, rest) = cu.split_at_mut(i);
+            let mut acc = 0.0;
+            for ((h, &cij), &uj) in head.iter_mut().zip(row).zip(&u[..i]) {
+                let cij = cij * sc;
+                acc += cij * uj;
+                *h += cij * ui;
+            }
+            let cii = c[at + i] * sc;
+            tr += cii;
+            rest[0] += acc + cii * ui;
+        }
+        let mut uu = 0.0;
+        let mut ucu = 0.0;
+        let mut tu = 0.0;
+        let mut dd = 0.0;
+        for i in 0..k {
+            let ui = u[i];
+            let di = d[i] * sd;
+            uu += ui * ui;
+            ucu += ui * cu[i];
+            tu += self.t[i] * ui;
+            dd += di * di;
+        }
+        let nb = 1.0 - b;
+        let nb2 = nb * nb;
+        let row3 = b * nb2 * nb * dd;
+        for i in 0..k {
+            let ui = u[i];
+            self.t[i] = a * (self.t[i] - tr * ui - 2.0 * cu[i] - uu * ui) + row3 * (d[i] * sd);
         }
         self.f =
             a * (self.f + 4.0 * ucu + uu * uu - 4.0 * tu + 2.0 * uu * tr) + b * nb2 * nb2 * dd * dd;
@@ -354,7 +490,8 @@ impl ShrinkState {
         }
     }
 
-    /// Whether it holds what `shrinkage` reads, of `k` features.
+    /// Whether it holds what `shrinkage` reads, of `k` features (the fourth
+    /// moments at a scale a row in the doubles takes them to).
     pub fn fits(&self, shrinkage: &Shrinkage, k: usize) -> bool {
         match &self.fourth {
             Some(f) => shrinkage.needs_fourth() && f.has_shape(k),
@@ -375,13 +512,16 @@ impl ShrinkState {
 
 /// The intensity `shrinkage` gives the co-moments `c` (packed lower rows,
 /// `k × k`), with Kish's size `n` and the rows' fourth moments `fourth`
-/// (Ledoit and Wolf's alone reads them).
+/// (Ledoit and Wolf's alone reads them), at its power of two: `(f, s)`, the
+/// mean `f · 16^s` ([`Fourth::scaled`]). At `s` other than 0, `‖C‖²_F` may
+/// be past the doubles, and the intensity, the same at every scale of the
+/// deviations, is read from `C · 4^-s` beside `f`.
 pub(crate) fn intensity(
     shrinkage: &Shrinkage,
     c: &[f64],
     k: usize,
     n: Option<f64>,
-    fourth: Option<f64>,
+    fourth: Option<(f64, i32)>,
 ) -> f64 {
     match shrinkage {
         Shrinkage::Fixed { intensity, .. } => *intensity,
@@ -389,13 +529,19 @@ pub(crate) fn intensity(
             let (tr, frob2) = trace_and_frobenius(c, k);
             oas(k, tr, frob2, n)
         }
-        Shrinkage::LedoitWolf => {
-            let (tr, frob2) = trace_and_frobenius(c, k);
-            match fourth {
-                Some(f) => ledoit_wolf(k, tr, frob2, f, n),
-                None => f64::NAN,
+        Shrinkage::LedoitWolf => match fourth {
+            Some((f, 0)) => {
+                let (tr, frob2) = trace_and_frobenius(c, k);
+                ledoit_wolf(k, tr, frob2, f, n)
             }
-        }
+            Some((f, s)) => {
+                let sc = crate::sqsum::ldexp(1.0, -2 * i64::from(s));
+                let at: Vec<f64> = c.iter().map(|v| v * sc).collect();
+                let (tr, frob2) = trace_and_frobenius(&at, k);
+                ledoit_wolf(k, tr, frob2, f, n)
+            }
+            None => f64::NAN,
+        },
     }
 }
 

@@ -1,19 +1,19 @@
 use super::*;
 
-fn lcg(s: &mut u64) -> f64 {
+pub(super) fn lcg(s: &mut u64) -> f64 {
     *s = s
         .wrapping_mul(6364136223846793005)
         .wrapping_add(1442695040888963407);
     ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
 }
 
-fn normal(s: &mut u64) -> f64 {
+pub(super) fn normal(s: &mut u64) -> f64 {
     let (u, v) = (lcg(s), lcg(s));
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
 /// A level of 3, a cycle of period 8 and one of period 3.2, and noise.
-fn signal(n: usize, seed: u64) -> Vec<f64> {
+pub(super) fn signal(n: usize, seed: u64) -> Vec<f64> {
     let mut s = seed;
     (0..n)
         .map(|i| {
@@ -25,7 +25,7 @@ fn signal(n: usize, seed: u64) -> Vec<f64> {
         .collect()
 }
 
-fn cfg(freqs: Vec<f64>, decay: Decay) -> SpectralCfg {
+pub(super) fn cfg(freqs: Vec<f64>, decay: Decay) -> SpectralCfg {
     SpectralCfg {
         n_targets: 1,
         frequencies: freqs,
@@ -46,7 +46,7 @@ fn cfg(freqs: Vec<f64>, decay: Decay) -> SpectralCfg {
 /// The definition written out over the rows, by a direct sum with every
 /// amplitude `w λ^{age}` and every phase `2π f τ` taken from the row's own
 /// clock, sharing no recursion with the model; `trig` is the `sin`/`cos`.
-fn longhand(
+pub(super) fn longhand(
     f: f64,
     x: &[f64],
     tau: &[f64],
@@ -81,7 +81,7 @@ fn longhand(
 }
 
 /// The model's own trigonometry, `rotation`, as the longhand reads it.
-fn platform(t: f64) -> (f64, f64) {
+pub(super) fn platform(t: f64) -> (f64, f64) {
     let [c, s] = rotation(t);
     (s, c)
 }
@@ -282,7 +282,7 @@ fn it_refuses_its_settings() {
 /// on `cos θ`, `sin θ` (and a constant with `detrend`), `θ = 2π f τ`, by
 /// faer's LU (`crate::oracle`), with every amplitude `w λ^{age}`; its
 /// explained share of the weighted sum of squares, centred with `detrend`.
-fn ls_longhand(f: f64, x: &[f64], tau: &[f64], w: &[f64], h: f64, detrend: bool) -> f64 {
+pub(super) fn ls_longhand(f: f64, x: &[f64], tau: &[f64], w: &[f64], h: f64, detrend: bool) -> f64 {
     let t = *tau.last().unwrap();
     let a: Vec<f64> = (0..x.len())
         .map(|s| w[s] * (-(t - tau[s]) / h).exp2())
@@ -409,7 +409,7 @@ fn lomb_scargle_withholds_an_undetermined_fit() {
 
 /// Under Lomb-Scargle a period below twice `spacing` is taken, an even
 /// clock's limit that does not apply, and an infinite one is refused; the
-/// state holds `8 (6F + 4)` a target, and goes on to the bit.
+/// state holds `8 (6F + 5)` a target with `detrend`, and goes on to the bit.
 #[test]
 fn lomb_scargle_settings_and_state() {
     let c = SpectralCfg {
@@ -417,7 +417,7 @@ fn lomb_scargle_settings_and_state() {
         ..cfg(vec![0.1, 3.0], Decay::Halflife(40.0))
     };
     let mut m = Spectral::new(c.clone()).unwrap();
-    assert_eq!(Spectral::state_bytes(&c), 8 * (6 * 2 + 4) + 8);
+    assert_eq!(Spectral::state_bytes(&c), 8 * (6 * 2 + 5) + 8);
     let e = Spectral::new(SpectralCfg {
         frequencies: vec![0.0],
         ..c.clone()
@@ -441,7 +441,7 @@ fn lomb_scargle_settings_and_state() {
 }
 
 /// A spectrum over a hard window of `w` clock units, a snapshot every row.
-fn windowed(
+pub(super) fn windowed(
     freqs: Vec<f64>,
     h: f64,
     w: f64,
@@ -458,7 +458,7 @@ fn windowed(
 }
 
 /// The clock of each row from its step.
-fn clocks(steps: &[f64]) -> Vec<f64> {
+pub(super) fn clocks(steps: &[f64]) -> Vec<f64> {
     steps
         .iter()
         .scan(0.0, |c, d| {

@@ -1192,7 +1192,9 @@ def _leans(present, kt, intercept):
     return own + slopes * present / dof <= present
 
 
-def _row_update(y, pred, scale, weight, present, aged, kt, loss, delta, tau, eps, intercept=True):
+def _row_update(
+    y, pred, scale, weight, present, aged, kt, loss, delta, tau, eps, intercept=True, kish=None
+):
     """What a row does to a target's accumulators, mirroring `robust.rs`'s
     `row_update` (docs/PLAN.md section 4.5).
 
@@ -1202,8 +1204,10 @@ def _row_update(y, pred, scale, weight, present, aged, kt, loss, delta, tau, eps
     band a least-squares row with target ``y + 2h(tau - 1/2)``, outside it
     ``2h * psi(r) * z`` into the cross-moment and no weight in the Gram at all.
     Until the fit's predictions are known to within the noise over the rows
-    the target was present on (``present``, a decayed count of them;
-    :func:`_leans`) the fit is warming up and every row is an ordinary
+    the target was present on (``kish``, Kish's size of their weights, each
+    row's decay its frequency, ``(Σ λᵃ ω)² / Σ λᵃ ω²``, which is ``present``,
+    their decayed count, at equal weights; :func:`_leans`) the fit is
+    warming up and every row is an ordinary
     least-squares one (review 2026-09-12, N9; review 584, X2-1), and past it the
     band is at least ``(kt / present) ** 0.4`` of ``scale`` (the second review's
     F3). A band holding under one row per coefficient (``aged``, its weight
@@ -1226,7 +1230,8 @@ def _row_update(y, pred, scale, weight, present, aged, kt, loss, delta, tau, eps
         cut = delta * scale
         a = abs(y - pred)
         return "fit", weight * (1.0 if (a <= cut or a == 0.0) else cut / a), y
-    if np.isnan(pred) or not _leans(present, kt, intercept) or aged < kt or scale is None:
+    n = present if kish is None else kish
+    if np.isnan(pred) or not _leans(n, kt, intercept) or aged < kt or scale is None:
         return "fit", weight, y
     h = scale * max(eps, (kt / present) ** 0.4)
     r = y - pred
@@ -1499,6 +1504,9 @@ def robust_ref(
             # The same rows counted one each: what the warm-up and the band's
             # floor read (task 147).
             "nobs": np.zeros(m),
+            # Their weights' squares, decayed alike: Kish's size of the rows,
+            # ``wobs² / wsq``, is what the warm-up reads (PLAN 651).
+            "wsq": np.zeros(m),
             # The rows with weight each target was present on, to the
             # model's floor of a row per coefficient.
             "seen": np.zeros(m),
@@ -1584,6 +1592,7 @@ def robust_ref(
                 st["wj"][j] *= lam
                 st["wobs"][j] = present
                 st["nobs"][j] = rows
+                st["wsq"][j] *= lam
                 if standardize:
                     spread_update(j, X[i], lam, 0.0)
                 continue
@@ -1591,6 +1600,9 @@ def robust_ref(
             if standardize:
                 spread_update(j, X[i], lam, w[i] if w[i] > 0.0 else 0.0)
             st["nobs"][j] = rows + (1.0 if w[i] > 0.0 else 0.0)
+            squares = lam * st["wsq"][j]
+            st["wsq"][j] = squares + (w[i] * w[i] if w[i] > 0.0 else 0.0)
+            kish = min(rows, present * (present / squares)) if squares > 0.0 else rows
             if w[i] > 0.0:
                 st["seen"][j] = min(st["seen"][j] + 1.0, kt)
             # The residual scale exists once it is finite and above 0.
@@ -1615,6 +1627,7 @@ def robust_ref(
                 quantile,
                 quantile_eps,
                 fit_intercept,
+                kish,
             )
             # The rows the refit's buffer learns: a nudge or a fit of
             # positive weight, at the row's raw weight.

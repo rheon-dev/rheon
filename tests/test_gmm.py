@@ -110,6 +110,26 @@ def test_it_takes_no_targets():
         rp.spec.gmm("g", targets=["a"], features=["a", "b"], n_components=2)  # type: ignore[call-arg]
 
 
+@pytest.mark.parametrize("sep", [1e7, 1e8, 3e9])
+def test_a_tied_pair_far_apart_scores_every_row_after_its_start(sep: float):
+    """Two components ``sep`` noise scales apart under ``tied``: the shared
+    covariance read as the total less the components' spread about the
+    total mean kept ``(sep / σ)² ε`` of it, so from about ``1e7`` every row
+    was null with no reason, even after rows at unit scale. The pooled
+    covariance cancels nothing: every row after the start is scored."""
+    rng = np.random.default_rng(7)
+    z = rng.integers(0, 2, 4000)
+    x = rng.standard_normal((4000, 2)) + sep * z[:, None]
+    tail = rng.standard_normal((1000, 2))
+    df = pl.DataFrame(np.vstack([x, tail]), schema=["a", "b"])
+    out = fields(df, n_components=2, covariance_type="tied")
+    start = int(out["cluster"].is_not_null().arg_true()[0])
+    after = out[start:]
+    assert after["cluster"].null_count() == 0
+    assert after["withheld_reason"].null_count() == after.height
+    assert out[:start]["withheld_reason"].null_count() == 0
+
+
 # -- the weighted EM step under decay, written out longhand -------------------
 
 H = 50.0
@@ -163,16 +183,59 @@ def longhand(x, w, lam, pi, mu, cov, n, kind):
     return np.array(logf), big_w / big_w.sum(), mu, c + REG * np.eye(k)
 
 
+def longhand_tied(x, w, lam, pi, mu, cov, n):
+    """``longhand`` under ``tied``: one covariance ``C_W``, the components'
+    covariances summed at their weights over the total, each row adding
+    each component's step, ``(λ W_j / W_j') (w r_j / W') d_j d_j'``, on its
+    decay ``λ W / W'``. Returns each row's log-density and the parameters
+    at the end."""
+    k = x.shape[1]
+    big_w = np.asarray(pi) * n
+    mu = np.array(mu, dtype=float)
+    c = np.array(cov, dtype=float) - REG * np.eye(k)
+    logf = []
+    for xi, wi, li in zip(x, w, lam, strict=True):
+        s = c + REG * np.eye(k)
+        sign, ld = np.linalg.slogdet(s)
+        logp = np.array(
+            [
+                np.log(big_w[j] / big_w.sum())
+                - 0.5 * (k * np.log(2 * np.pi) + ld + (xi - mu[j]) @ np.linalg.solve(s, xi - mu[j]))
+                for j in range(len(big_w))
+            ]
+        )
+        top = logp.max()
+        lf = top + np.log(np.exp(logp - top).sum())
+        r = np.exp(logp - lf)
+        logf.append(lf)
+        new = li * big_w + wi * r
+        if new.sum() > 0.0:
+            step = sum(
+                (li * big_w[j] / new[j])
+                * (wi * r[j] / new.sum())
+                * np.outer(xi - mu[j], xi - mu[j])
+                for j in range(len(big_w))
+                if wi * r[j] > 0.0
+            )
+            c = (li * big_w.sum() / new.sum()) * c + step
+        for j in range(len(big_w)):
+            if new[j] > 0.0:
+                mu[j] = mu[j] + (wi * r[j] / new[j]) * (xi - mu[j])
+        big_w = new
+    return np.array(logf), big_w / big_w.sum(), mu, c + REG * np.eye(k)
+
+
 def components(row: list[float], kind: str, k: int = 2):
     """A component's weight, mean and covariance (``k x k``) from its
     ``coef`` row."""
     weight, mu = row[0], np.array(row[1 : 1 + k])
     rest = row[1 + k :]
-    full = np.array([[rest[0], rest[1]], [rest[1], rest[2]]]) if kind == "full" else None
+    whole = kind in ("full", "tied")
+    full = np.array([[rest[0], rest[1]], [rest[1], rest[2]]]) if whole else None
     return weight, mu, np.diag(rest) if full is None else full
 
 
-@pytest.mark.parametrize("kind", ["full", "diag"])
+@pytest.mark.parametrize("kind", ["full", "diag", "tied"])
 def test_each_row_is_the_weighted_em_step_under_decay_written_out(kind: str):
     df = clocked_pair(1500)
     spec = rp.spec.gmm(
@@ -184,7 +247,7 @@ def test_each_row_is_the_weighted_em_step_under_decay_written_out(kind: str):
     t0 = int(started[0])
     # The parameters after row t0 - 1, the start, and the weight then.
     rows = out["coef"][t0 - 1].to_list()
-    per = 3 + (3 if kind == "full" else 2)
+    per = 3 + (2 if kind == "diag" else 3)
     parts = [components(rows[j * per : (j + 1) * per], kind) for j in range(2)]
     pi = [p[0] for p in parts]
     mu = [p[1] for p in parts]
@@ -200,7 +263,11 @@ def test_each_row_is_the_weighted_em_step_under_decay_written_out(kind: str):
         if wi > 0.0:
             span[i], last = min(t[i] - last, CAP), t[i]
     lam = (0.5 ** (span / H))[t0:]
-    logf, pi_end, mu_end, cov_end = longhand(x, w, lam, pi, mu, cov, n, kind)
+    if kind == "tied":
+        logf, pi_end, mu_end, shared = longhand_tied(x, w, lam, pi, mu, cov[0], n)
+        cov_end = [shared, shared]
+    else:
+        logf, pi_end, mu_end, cov_end = longhand(x, w, lam, pi, mu, cov, n, kind)
     got = out["loglik"].to_numpy()[t0:]
     assert np.allclose(got, logf, rtol=1e-9, atol=1e-9), np.abs(got - logf).max()
     last = out["coef"][-1].to_list()

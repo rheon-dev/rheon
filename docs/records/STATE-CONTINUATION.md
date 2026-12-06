@@ -1179,3 +1179,82 @@ own, whose bread holds the rows before the release's readiness. The current
 fixtures were regenerated, and `bank_robust_se_warming`, a bank saved before
 readiness with a bread and no meat, is new at 73. Schema 73, shared with the
 forty-fifth and forty-sixth: no release wrote a 73 state.
+
+A forty-ninth, the user's (2026-12-06, granting it, on option (b), "keep
+the old count for old states"; PLAN 651, review 2026-12-05 THY-25 (2)):
+from schema 73 a `quantile` fit's warm-up reads Kish's size of its rows,
+`(Σ λᵃ ω)²/Σ λᵃ ω²`, from `wsq`, each target's squared raw weights decayed
+as its count of rows `nobs` is, where it read that count; at unit weights,
+and at weights of 0 and 1, the two are the same numbers to the bit. A
+quantile state of schema 72 or earlier holds no squares and its rows are
+gone, so no loader can give it the squares this build reaches from the same
+stream. It loads with `wsq` empty and goes on under the rule it was saved
+under, its warm-up reading `nobs`, exactly as its release continues it,
+until a reset rebuilds the model; it saves `wsq` empty, which loads back
+the same. On weighted rows the current fixture's fit, whose warm-up read
+Kish's size from the first row, is another state: the kept
+`v72/quantile`, `quantile_mad`, `quantile_refit`, `quantile_refit_done`
+and `quantile_refit_span` (`rheon-core`) and
+`v72/bank_calibration_clock_embargo` (`rheon-polars`) load, continue to
+their frozen continuations to the bit, and save bytes that load back the
+same, but do not save the current fixtures' bytes (`SQUARES_FROM_LOAD`,
+`crates/rheon-core/tests/state_fixtures.rs`; `quantile_count_kept`,
+`crates/rheon-polars/tests/state_fixtures.rs`). `v72/bank_robust_se_types`,
+already held under the forty-seventh to the current bytes but for its
+robust sandwiches, is held to them but for its quantile's squared weights
+too (`robust_cover`), the rest of its state converting exactly.
+`v72/bank_diagnosed` holds a window and is held to no current bytes. The
+released files of 2.1.0 of `quantile` and `full_quantile`, whose probe rows
+are weighted, are moved specs of the release (`DECLARED`,
+`tests/test_released_state.py`): they go on as the release's own
+continuation does, to the bit, not as this build's own. Huber reads no
+count and keeps no squares; every kept `huber` case converts exactly.
+Schema 73, shared with the forty-fifth to forty-seventh: no release wrote
+a 73 state.
+
+A fiftieth, the user's (2026-12-06, granting it, on U3, "switch, seeded";
+PLAN 678, found in 636): from schema 73 `expectile`'s one pass under a
+ridge reads each slope's penalty, `r (W/S)` times its feature's spread,
+from the spread at the rows' raw weights, which each target keeps beside
+its sums (`raw_moments`: each feature's mean and spread beside an
+intercept, its mean square without one, by Welford's recursion at `w/W`),
+where 2.1.0 (schema 72) read the spread at the sides' weights `w a` its
+sums hold. The refit and the batch definition read the raw weights, so one
+row after a refit the old one pass stood up to 0.74 of the batch fit's
+sampling error from it at a ridge of 0.3; the new one is the penalized fit
+of every row at the sides it holds them on. At `τ = 1/2`, and at a ridge of
+0, the two read the same numbers, and a state at either, or under a window
+(which keeps no sums), keeps no moments and converts exactly. A state of
+schema 72 under a ridge at another level holds no raw moments, and its rows
+are gone: it loads with them seeded from its sums -- each feature's
+side-weighted mean and spread, or its mean square -- so its penalty and its
+fit at the load are the ones it was saved with; the rows it learns after
+come in at their raw weights, and a refit that has not run rebuilds the
+moments from its rows. Its rows before the save were fitted under the old
+penalty, so it is not the state this build reaches from the same rows. The
+kept `v72/expectile`, `expectile_adaptive`, `expectile_refit`,
+`expectile_refit_clock` and `expectile_refit_done` (`rheon-core`, ridge
+1e-6 at `τ = 0.8`) are held to loading, to their moments being their sums'
+(and every other field the kept state's), to saving bytes that load back
+the same, and to going on within 1e-5 of `1 + |pred|` of their frozen
+continuations, `weight_sum` to the bit (measured 2026-12-06 on macOS arm64:
+3.7e-6 at most; `MOMENTS_SEEDED`, `crates/rheon-core/tests/state_fixtures.rs`).
+`v72/bank_refit_span` (`rheon-polars`, its `expectile` spec) is held to
+loading, to its expectile's moments being its sums', to saving bytes that
+load back the same, and to its `expectile` spec's predictions, residuals and
+coefficients within 5e-5 of `1 + |frozen|` of its frozen frames (2.1e-5 at
+most, a coefficient; the predictions under 1e-5), every other field and
+spec to the bit (`moments_seeded`, `crates/rheon-polars/tests/state_fixtures.rs`).
+The released files of 2.1.0 of `expectile`, `expectile_refit_span` and
+`full_expectile` (`tests/test_released_state.py`; the last two the user's,
+2026-12-06, widening this exception to them) are moved specs of the release
+(`DECLARED`): each goes on from its seeded moments within a bound of
+`1 + |v|` of the release's own continuation (`WITHIN`), not to the bit and
+not as this build's own: `expectile` and `expectile_refit_span` within 1e-5
+(2.4e-6 at most measured, in `resid_y`), `full_expectile` within 2e-4 (6.1e-5
+measured, in `abs_resid_q0.1_y` on two rows; its predictions 3.1e-6, its
+diagnostics 1.5e-5).
+`v72/expectile_window` and `v72/expectile_clock_window` convert exactly. The
+current fixtures were regenerated, and `expectile_ridge_no_intercept`, the
+form without an intercept, is new at 73. Schema 73, shared with the
+forty-fifth to forty-ninth: no release wrote a 73 state.

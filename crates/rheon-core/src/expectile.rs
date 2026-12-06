@@ -24,8 +24,10 @@
 //! weights, its features' means `m` and their centred co-moments `C`, the
 //! target's mean `ȳ` and the centred cross-moments `c`, the asymmetric
 //! weight `S` and its coefficients `β` (Welford's recursion, so a feature
-//! far from 0 against its spread keeps its digits). Row `t`, of weight `w`
-//! and clock step `Δ`, `λ = 2^(−Δ/half_life)`:
+//! far from 0 against its spread keeps its digits); under a ridge, at the
+//! rows' raw weights, each feature's mean `μ` and spread `s` (its mean
+//! square without an intercept), which the penalty reads. Row `t`, of
+//! weight `w` and clock step `Δ`, `λ = 2^(−Δ/half_life)`:
 //!
 //! ```text
 //! pred = x̃'β                    r = y − pred       (out of sample: before the update)
@@ -36,7 +38,9 @@
 //! m'   = m + f d,  ȳ' = ȳ + f e
 //! C'   = (1 − f)(C + f d d'),  c' = (1 − f)(c + f d e)
 //! W'   = λ W + w                (the raw weight of the target's rows; n_eff is every row's)
-//! β_s' = (C' + r (W'/S') diag(C'))⁻¹ c',   β₀' = ȳ' − m''β_s'
+//! g    = w / W',  u = x − μ
+//! μ'   = μ + g u,  s' = (1 − g)(s + g u²)    (each feature; without an intercept s' = s + g (x² − s))
+//! β_s' = (C' + r (W'/S') diag(s'))⁻¹ c',   β₀' = ȳ' − m''β_s'
 //! ```
 //!
 //! `r` is the `ridge`, on the slopes alone (the intercept unpenalized), each
@@ -52,9 +56,14 @@
 //! its own diagonal. Without an intercept the sums are the mean-form `G =
 //! E[x x']` and `c = E[x y]`, and `s_i` each feature's mean square. The
 //! refits minimise the same penalized loss, `W` the weight of the rows they
-//! hold and `s_i` each feature's spread at those rows' raw weights (the
-//! one pass's is at the sides' weights its sums hold, which differ by the
-//! asymmetry alone).
+//! hold and `s_i` each feature's spread at those rows' raw weights, and the
+//! one pass reads the same spreads: so one row after a refit, its fit is
+//! the penalized fit of every row at the sides it holds them on, and where
+//! the batch fit puts them there, the batch fit. Read at the sides' weights
+//! instead, a tail level's spread is mostly the heavy side's, and the fit
+//! one row after a refit stood up to 0.74 of the batch fit's sampling error
+//! from it at a ridge of 0.3. At `τ = 1/2` every side weighs 1/2, `S = W/2`,
+//! and the two spreads are the same numbers.
 //!
 //! A row's own update cannot move its residual across zero: `β' − β = w a
 //! (S'G')⁻¹ x̃ r`, so `r_after = r (1 − w a h)`, `h = x̃'(S'G')⁻¹x̃`, and `0 ≤ w
@@ -73,7 +82,9 @@
 //! buffer, after its update, they are fitted exactly (below) at their
 //! decayed weights, warm-started at the one-pass fit; the sums are rebuilt
 //! with each row's side judged at the converged fit (`S = Σ v a`, the means
-//! and centred moments at the weights `v a`), and the buffer freed.
+//! and centred moments at the weights `v a`; under a ridge `μ` and `s` at
+//! the weights `v`, as the refit's penalty read them), and the buffer
+//! freed.
 //! **The adaptive refit**, the default away from `τ = 1/2` (at 1/2 the one
 //! pass is the decayed least-squares fit to rounding, and a refit would
 //! change last bits only), needs no count: the buffer grows by doubling
@@ -134,8 +145,10 @@
 //!
 //! **The state.** Per target, `p(p+1)/2 + 2p + 4` numbers (the means and
 //! `C` packed, `c`, `β`, `S`, the target's weight, its row count and
-//! whether it has a fit), and the shared weight and clock; under a window
-//! only `β` and the flags, the fit being the window's. The parts the data
+//! whether it has a fit), under a ridge `2 n_features` more beside an
+//! intercept (`μ` and `s`) or `n_features` without one, and the shared
+//! weight and clock; under a window only `β` and the flags, the fit being
+//! the window's. The parts the data
 //! could size are bounded at the call: a refit buffer of `k + 2` numbers a
 //! row a target -- `refit_rows` rows, or under the adaptive default up to
 //! `max_state_bytes`, 256 KB a group, sums included, which a spec's
@@ -157,6 +170,8 @@ use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schem
 use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp, WindowClosed};
 
+#[cfg(test)]
+mod moments_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
@@ -207,14 +222,18 @@ fn is_false(v: &bool) -> bool {
 }
 
 /// Maximum rows per target that fit inside a group byte cap `cap` beside
-/// Expectile's fixed sums.
+/// Expectile's fixed sums, the features' raw moments among them under a
+/// `ridge` above 0.
 pub fn adaptive_expectile_refit_cap_rows(
     n_features: usize,
     n_targets: usize,
     fit_intercept: bool,
+    ridge: f64,
     cap: u64,
 ) -> u32 {
-    let fixed = Expectile::sums_bytes(n_features, n_targets, fit_intercept, false);
+    let fixed = Expectile::sums_bytes(n_features, n_targets, fit_intercept, false).saturating_add(
+        Expectile::moments_bytes(n_features, n_targets, fit_intercept, false, ridge),
+    );
     let row = 8u64
         .saturating_mul(n_targets.max(1) as u64)
         .saturating_mul((n_features as u64).saturating_add(2));
@@ -234,12 +253,13 @@ pub fn default_expectile_adaptive_refit(
     windowed: bool,
     cap: u64,
     tau: f64,
+    ridge: f64,
 ) -> bool {
     if windowed || tau == 0.5 {
         return false;
     }
     let k = (n_features + usize::from(fit_intercept)).max(1) as u32;
-    adaptive_expectile_refit_cap_rows(n_features, n_targets, fit_intercept, cap)
+    adaptive_expectile_refit_cap_rows(n_features, n_targets, fit_intercept, ridge, cap)
         >= 2u32.saturating_mul(k)
 }
 
@@ -252,12 +272,13 @@ pub fn default_expectile_refit_rows(
     fit_intercept: bool,
     windowed: bool,
     cap: u64,
+    ridge: f64,
 ) -> u32 {
     if windowed {
         return 0;
     }
     let k = (n_features + usize::from(fit_intercept)).max(1) as u32;
-    let fits = adaptive_expectile_refit_cap_rows(n_features, n_targets, fit_intercept, cap);
+    let fits = adaptive_expectile_refit_cap_rows(n_features, n_targets, fit_intercept, ridge, cap);
     let rows = DEFAULT_EXPECTILE_REFIT_ROWS
         .max(10u32.saturating_mul(k))
         .min(fits);
@@ -337,8 +358,35 @@ impl ExpectileCfg {
             self.n_features,
             self.n_targets,
             self.fit_intercept,
+            self.ridge,
             self.cap(),
         )
+    }
+
+    /// The bytes of the sums, the features' raw moments among them under a
+    /// ridge ([`Expectile::sums_bytes`], [`Expectile::moments_bytes`]).
+    pub fn sums_bytes(&self) -> u64 {
+        let (k, m, w) = (self.n_features, self.n_targets, self.windowed());
+        Expectile::sums_bytes(k, m, self.fit_intercept, w).saturating_add(Expectile::moments_bytes(
+            k,
+            m,
+            self.fit_intercept,
+            w,
+            self.ridge,
+        ))
+    }
+
+    /// Whether each target keeps its features' moments at the rows' raw
+    /// weights: under a ridge, which reads them, and outside a window,
+    /// whose refit reads its rows.
+    fn keeps_moments(&self) -> bool {
+        self.ridge > 0.0 && !self.windowed()
+    }
+
+    /// The numbers of one target's raw moments: each feature's mean and
+    /// spread beside an intercept, its mean square without one.
+    fn moments_len(&self) -> usize {
+        self.n_features * if self.fit_intercept { 2 } else { 1 }
     }
 
     /// The bytes the settings fix: the sums, a refit buffer at its full
@@ -348,7 +396,7 @@ impl ExpectileCfg {
         let (k, m) = (self.n_features, self.n_targets);
         // Saturating (review 584, X3-4): `window_rows = 737869762948382065`
         // wrapped to 9 bytes a row and built.
-        Expectile::sums_bytes(k, m, self.fit_intercept, self.windowed())
+        self.sums_bytes()
             .saturating_add(
                 (8 * m as u64)
                     .saturating_mul(u64::from(self.refit_rows))
@@ -513,7 +561,7 @@ impl ExpectileCfg {
         let (k, m) = (self.n_features, self.n_targets);
         let mut s = format!(
             "{} bytes of sums for {}",
-            Expectile::sums_bytes(k, m, self.fit_intercept, self.windowed()),
+            self.sums_bytes(),
             crate::model::count(m, "target")
         );
         if self.refit_rows > 0 {
@@ -719,6 +767,14 @@ pub struct Expectile {
     gram: Vec<Vec<f64>>,
     /// Per target, `c`; empty under a window.
     cross: Vec<Vec<f64>>,
+    /// Per target under a ridge, its features' moments at the rows' raw
+    /// weights, which the penalty reads ([`Expectile::solve`]): beside an
+    /// intercept each feature's mean and then each one's spread about it,
+    /// without one each feature's mean square, by Welford's recursion at `f
+    /// = w/W'`. Empty at a ridge of 0, which reads none, and under a
+    /// window, whose refit reads its rows; so such a state writes none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    raw_moments: Vec<Vec<f64>>,
     beta: Vec<Vec<f64>>,
     fitted: Vec<bool>,
     /// Per target, the rows of positive weight learned, one each.
@@ -924,25 +980,46 @@ impl Fit {
     /// `r` pseudo-rows' share of the weight in every feature's own units; 0
     /// on the intercept. Read at the raw weights, not at the sides', so the
     /// refit's loss is one convex function whose minimiser the passes seek;
-    /// the one pass reads the spread at the sides' weights its sums hold
-    /// (`r (W/S) G_ii`), which differ from these by the asymmetry alone.
+    /// the one pass reads the same spreads, kept at the raw weights
+    /// ([`Expectile::learn_moments`]) and rebuilt here at a refit
+    /// ([`Fit::moments_into`]).
     fn set_penalty(&mut self, p: usize) {
         self.pen.clear();
         self.pen.resize(p, 0.0);
         if self.ridge <= 0.0 {
             return;
         }
+        let mut mom = Vec::new();
+        let Some(v) = self.moments_into(p, &mut mom) else {
+            return;
+        };
+        let (off, q) = (usize::from(self.icpt), p - usize::from(self.icpt));
+        for (t, &spread) in mom[mom.len() - q..].iter().enumerate() {
+            self.pen[t + off] = self.ridge * v * penalty_scale(spread);
+        }
+    }
+
+    /// The features' moments over the rows held at their raw weights `v`,
+    /// into `out` in [`Expectile::raw_moments`]' layout: beside an
+    /// intercept each feature's weighted mean and then its spread about it,
+    /// `Σ v (z − m)² / V`, without one its mean square `Σ v z² / V`; and
+    /// `V = Σ v`, `None` (and `out` untouched) where `V` is not above 0 and
+    /// finite.
+    fn moments_into(&self, p: usize, out: &mut Vec<f64>) -> Option<f64> {
         let n = self.n();
         let v: f64 = self.v.iter().sum();
         if !(v > 0.0 && v.is_finite()) {
-            return;
+            return None;
         }
-        for q in usize::from(self.icpt)..p {
-            let mean = if self.icpt {
-                (0..n).map(|i| self.v[i] * self.z[i * p + q]).sum::<f64>() / v
-            } else {
-                0.0
-            };
+        let off = usize::from(self.icpt);
+        out.clear();
+        if self.icpt {
+            out.extend(
+                (off..p).map(|q| (0..n).map(|i| self.v[i] * self.z[i * p + q]).sum::<f64>() / v),
+            );
+        }
+        for q in off..p {
+            let mean = if self.icpt { out[q - off] } else { 0.0 };
             let spread = (0..n)
                 .map(|i| {
                     let d = self.z[i * p + q] - mean;
@@ -950,8 +1027,9 @@ impl Fit {
                 })
                 .sum::<f64>()
                 / v;
-            self.pen[q] = self.ridge * v * penalty_scale(spread);
+            out.push(spread);
         }
+        Some(v)
     }
 
     /// The WLS fit at the sides `b` gives (`None` for least squares, every
@@ -1372,6 +1450,11 @@ impl Expectile {
             s: vec![0.0; sums],
             gram: vec![vec![0.0; k * (k + 1) / 2]; sums],
             cross: vec![vec![0.0; k]; sums],
+            raw_moments: if cfg.keeps_moments() {
+                vec![vec![0.0; cfg.moments_len()]; m]
+            } else {
+                Vec::new()
+            },
             beta: vec![vec![0.0; k]; m],
             fitted: vec![false; m],
             rows: vec![0; m],
@@ -1465,8 +1548,7 @@ impl Expectile {
             return 0;
         }
         if self.cfg.refit_clock.is_some() {
-            let (k, m) = (self.cfg.n_features, self.cfg.n_targets);
-            let sums = Self::sums_bytes(k, m, self.cfg.fit_intercept, false);
+            let sums = self.cfg.sums_bytes();
             return usize::try_from(self.cfg.cap().saturating_sub(sums)).unwrap_or(usize::MAX);
         }
         if self.cfg.adaptive_refit {
@@ -1487,7 +1569,8 @@ impl Expectile {
             .fold(0u64, |acc, r| acc.saturating_add(r.rows.len() as u64));
         let add = (extra as u64).saturating_mul((k as u64).saturating_add(2));
         let stamps = (m as u64).saturating_mul(std::mem::size_of::<Option<Stamp>>() as u64);
-        Self::sums_bytes(k, m, self.cfg.fit_intercept, false)
+        self.cfg
+            .sums_bytes()
             .saturating_add(held.saturating_add(add).saturating_mul(8))
             .saturating_add(stamps)
     }
@@ -1515,7 +1598,9 @@ impl Expectile {
     /// The bytes of the sums: per target `8 (p(p+1)/2 + 2p + 4)` -- under a
     /// window `8 (p + 3)`, `β`, its weight, its row count and its flag --
     /// and the shared weight and clock, `8 · 6` and two stamps
-    /// ([`std::mem::size_of`] a [`Stamp`], an `Option` of one each).
+    /// ([`std::mem::size_of`] a [`Stamp`], an `Option` of one each). A
+    /// ridge above 0 adds the features' raw moments, [`Self::moments_bytes`]
+    /// ([`ExpectileCfg::sums_bytes`] is the two together).
     pub fn sums_bytes(
         n_features: usize,
         n_targets: usize,
@@ -1530,6 +1615,24 @@ impl Expectile {
         };
         let stamp = std::mem::size_of::<Option<Stamp>>() as u64;
         8 * (n_targets as u64 * per + 6) + 2 * stamp
+    }
+
+    /// The bytes of the features' moments at the rows' raw weights, which
+    /// the penalty reads: under a `ridge` above 0 and outside a window, per
+    /// target `8 · 2 n_features` beside an intercept (each feature's mean
+    /// and spread) and `8 n_features` without one (its mean square); else 0.
+    pub fn moments_bytes(
+        n_features: usize,
+        n_targets: usize,
+        fit_intercept: bool,
+        windowed: bool,
+        ridge: f64,
+    ) -> u64 {
+        if windowed || ridge <= 0.0 || ridge.is_nan() {
+            return 0;
+        }
+        let per = n_features as u64 * if fit_intercept { 2 } else { 1 };
+        8u64.saturating_mul(n_targets as u64).saturating_mul(per)
     }
 
     /// The bytes of one row a window holds: its features, its targets and
@@ -1669,6 +1772,38 @@ impl Expectile {
         }
     }
 
+    /// Target `j`'s features' moments at the raw weights take the row, of
+    /// weight `w`, `W` the target's weight with the row's in it: `f = w/W`,
+    /// beside an intercept `d = x − m`, `s' = (1 − f)(s + f d²)`, `m' = m +
+    /// f d`; without one `q' = q + f (x² − q)`. Written as the side-weighted
+    /// recursion's diagonal is ([`Self::learn`]), so at `τ = 1/2`, where
+    /// every side weighs 1/2 and `S = W/2`, the two are the same numbers.
+    fn learn_moments(&mut self, j: usize, w: f64) {
+        let Some(mom) = self.raw_moments.get_mut(j) else {
+            return;
+        };
+        let total = self.w_target[j];
+        if !(w > 0.0 && total > 0.0) {
+            return;
+        }
+        let f = w / total;
+        let nf = self.cfg.n_features;
+        let off = usize::from(self.cfg.fit_intercept);
+        let x = &self.work.x[off..];
+        if self.cfg.fit_intercept {
+            let (mean, spread) = mom.split_at_mut(nf);
+            for ((m, s), xi) in mean.iter_mut().zip(spread.iter_mut()).zip(x) {
+                let d = xi - *m;
+                *s = (1.0 - f) * (*s + f * d * d);
+                *m += f * (xi - *m);
+            }
+        } else {
+            for (q, xi) in mom.iter_mut().zip(x) {
+                *q += f * (xi * xi - *q);
+            }
+        }
+    }
+
     /// Target `j`'s one-pass update at the asymmetric weight `c = w a`
     /// (the module docs): with an intercept the means and the centred
     /// moments by Welford's recursion, `d = x − m`, `e = y − ȳ`, `m' = m + f
@@ -1722,10 +1857,13 @@ impl Expectile {
     }
 
     /// Target `j`'s fit from its sums, `β = (G + r (W/S) D)⁻¹ c`, `W` its
-    /// rows' raw weight and `D` the slopes' diagonal of their spreads: with
-    /// an intercept the slopes solve the centred system `(C + r (W/S)
-    /// diag(C)) β_s = c` and the intercept is `ȳ − m'β_s`; without one
-    /// `diag` reads the mean squares. From its first row under a ridge and
+    /// rows' raw weight and `D` the slopes' diagonal of their features'
+    /// spreads at those raw weights ([`Self::learn_moments`]), as the
+    /// refit and the batch definition read them: with an intercept the
+    /// slopes solve the centred system `(C + r (W/S) D) β_s = c` and the
+    /// intercept is `ȳ − m'β_s`; without one `D` reads the mean squares. In
+    /// sums form that is `S C + r W D`, the penalty `r W s_i` of the module
+    /// docs. From its first row under a ridge and
     /// once it has a row per coefficient without one; where the system is
     /// not positive definite -- a history forgotten to its last row -- the
     /// fit before stands.
@@ -1755,7 +1893,9 @@ impl Expectile {
                 for m in 0..=i {
                     a[at(i, m)] = g[at(i + 1, m + 1)];
                 }
-                a[at(i, i)] += pen * penalty_scale(g[at(i + 1, i + 1)]);
+                if pen > 0.0 {
+                    a[at(i, i)] += pen * penalty_scale(self.raw_moments[j][q + i]);
+                }
             }
             b.clear();
             b.extend_from_slice(&c[1..]);
@@ -1771,8 +1911,10 @@ impl Expectile {
         } else {
             a.clear();
             a.extend_from_slice(g);
-            for i in 0..k {
-                a[at(i, i)] += pen * penalty_scale(g[at(i, i)]);
+            if pen > 0.0 {
+                for i in 0..k {
+                    a[at(i, i)] += pen * penalty_scale(self.raw_moments[j][i]);
+                }
             }
             if chol_solve(a, c, k, l, d) {
                 self.beta[j].copy_from_slice(d);
@@ -1831,6 +1973,9 @@ impl Expectile {
             self.s[j] = s_sum;
             self.gram[j] = g;
             self.cross[j] = c;
+            if let Some(mom) = self.raw_moments.get_mut(j) {
+                fit.moments_into(p, mom);
+            }
             self.beta[j] = got.beta;
             self.fitted[j] = true;
             if primary || bulk_settled || decay_plateau {
@@ -1857,6 +2002,12 @@ impl Expectile {
         self.s[j] = s_sum;
         self.gram[j] = g;
         self.cross[j] = c;
+        // The raw moments rebuilt from the rows too, as the refit's penalty
+        // read them: the running ones' rounding, or a seeded state's moments
+        // ([`OnlineModel::restore`]), give way to the rows'.
+        if let Some(mom) = self.raw_moments.get_mut(j) {
+            self.work.fit.moments_into(p, mom);
+        }
         self.beta[j] = got.beta;
         self.fitted[j] = true;
     }
@@ -2077,6 +2228,7 @@ impl Expectile {
             } else {
                 0.5
             };
+            self.learn_moments(j, weight);
             self.learn(j, t, weight * a, lam);
             if let Some(r) = self.refit.get_mut(j).filter(|r| !r.done) {
                 for row in r.rows.chunks_exact_mut(nf + 2) {
@@ -2242,10 +2394,41 @@ impl OnlineModel for Expectile {
         check_schema(s)?;
         match &s.model {
             ModelState::Expectile(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
                 crate::model::check_cfg("expectile", m.cfg.validate())?;
                 let (n, k) = (m.cfg.n_targets, m.cfg.k_total());
                 let sums = if m.cfg.windowed() { 0 } else { n };
+                // Schema 72's loader (PLAN 678): a state of 72 or earlier
+                // read each slope's penalty from its feature's spread at the
+                // sides' weights its sums hold, and keeps no moments at the
+                // raw weights. It loads with them seeded from those sums --
+                // each feature's side-weighted mean and spread, or its mean
+                // square without an intercept -- so its penalty at the load
+                // is the one it was saved with; from there the rows it learns
+                // come in at their raw weights, and a refit still to run
+                // rebuilds the moments from its rows.
+                if s.schema_version < 73
+                    && m.cfg.keeps_moments()
+                    && m.raw_moments.is_empty()
+                    && m.gram.len() == n
+                    && m.gram.iter().all(|g| g.len() == k * (k + 1) / 2)
+                {
+                    let (icpt, nf) = (m.cfg.fit_intercept, m.cfg.n_features);
+                    m.raw_moments = m
+                        .gram
+                        .iter()
+                        .map(|g| {
+                            if icpt {
+                                (1..=nf)
+                                    .map(|i| g[at(i, 0)])
+                                    .chain((1..=nf).map(|i| g[at(i, i)]))
+                                    .collect()
+                            } else {
+                                (0..nf).map(|i| g[at(i, i)]).collect()
+                            }
+                        })
+                        .collect();
+                }
                 let width = m.cfg.n_features + 2;
                 let shaped = m.w_target.len() == n
                     && m.s.len() == sums
@@ -2253,6 +2436,8 @@ impl OnlineModel for Expectile {
                     && m.gram.iter().all(|g| g.len() == k * (k + 1) / 2)
                     && m.cross.len() == sums
                     && m.cross.iter().all(|c| c.len() == k)
+                    && m.raw_moments.len() == if m.cfg.keeps_moments() { n } else { 0 }
+                    && m.raw_moments.iter().all(|r| r.len() == m.cfg.moments_len())
                     && m.beta.len() == n
                     && m.beta.iter().all(|b| b.len() == k)
                     && m.fitted.len() == n
@@ -2284,7 +2469,14 @@ impl OnlineModel for Expectile {
                 // gap), and a clock window or span refit with buffered rows
                 // stays within `max_state_bytes`.
                 let non_neg = |v: f64| v.is_finite() && v >= 0.0;
+                // A spread or a mean square is at least 0, a mean finite.
+                let nf = m.cfg.n_features;
+                let means = if m.cfg.fit_intercept { nf } else { 0 };
                 let weights_ok = non_neg(m.w_sum)
+                    && m.raw_moments.iter().all(|r| {
+                        r[..means].iter().all(|v| v.is_finite())
+                            && r[means..].iter().copied().all(non_neg)
+                    })
                     && m.w_target.iter().copied().all(non_neg)
                     && m.s.iter().copied().all(non_neg)
                     && non_neg(m.clock.carry)

@@ -23,6 +23,26 @@
 //! are derived state: a state loaded mid-stream refactorizes to the same
 //! bits. A component of no weight takes no row (`π_j = 0`).
 //!
+//! **`tied`.** One covariance every component shares, the M-step's
+//! `Σ_j Σ_i r_ij (x_i − μ_j)(x_i − μ_j)ᵀ / N`: the components' covariances
+//! summed at their weights, `C_W = Σ_j W_j C_j / W`, `W = Σ_j W_j`. The step
+//! above is linear in each component's scatter `W_j C_j`, so their sum takes
+//! every component's step at once, in `k (k + 1) / 2` numbers and with no
+//! `C_j` kept:
+//!
+//! ```text
+//! C_W' = (λ W / W') C_W + Σ_j (λ W_j / W_j') (w r_j / W') δ_j δ_jᵀ,   W' = Σ_j W_j'
+//! read:  Σ̂ = C_W + reg_covar · I
+//! ```
+//!
+//! Every term is a weight times a square, so nothing cancels at any
+//! separation of the components. A component with `w r_j = 0` adds nothing
+//! (and its `W_j'` may be 0, so its term is not formed); with `W' = 0` the
+//! row is the decay alone of nothing, and `C_W` stays. The form read as the
+//! total covariance less the components' spread about the total mean lost
+//! the shared covariance once `(separation / σ)² ε` reached 1, past about
+//! `1e7` noise scales.
+//!
 //! **The start.** Online EM needs a start, and the start's weight decides
 //! the fit, so the model buffers its learned rows (bounded by
 //! `max_state_bytes`) and fits batch EM to the buffer at each doubling of
@@ -313,9 +333,8 @@ pub enum GmmWait {
 /// The components, each a mean-form accumulator. `spherical` keeps each
 /// component's `k` variances and reads their mean, which the step moves
 /// exactly as the M-step's mean of the diagonal; `tied` keeps each
-/// component's weight and mean, and every row's moments in `total`, from
-/// which the shared covariance is read as the total less the components'
-/// spread about the total mean.
+/// component's weight and mean, and the shared covariance `C_W` (the
+/// module docs) in `pooled`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Comps {
     Full(Vec<EwCov>),
@@ -323,7 +342,22 @@ enum Comps {
     Spherical(Vec<EwCovDiag>),
     Tied {
         comps: Vec<EwCovDiag>,
-        total: Box<EwCov>,
+        /// `C_W`, the components' covariances summed at their weights over
+        /// the total, as its lower triangle by rows, `k (k + 1) / 2`.
+        /// Empty in a state of schema 72, which [`Gmm::restore`] fills
+        /// from `total`.
+        #[serde(default)]
+        pooled: Vec<f64>,
+        /// Schema 72's form: every row's moments, from which the shared
+        /// covariance was read as the total less the components' spread
+        /// about the total mean. Read once, at the load, into `pooled`, and
+        /// never written.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total: Option<Box<EwCov>>,
+        /// Each component's deviation from its mean before the row: not
+        /// state.
+        #[serde(skip)]
+        dev: crate::ewcov::Scratch,
     },
 }
 
@@ -352,14 +386,72 @@ impl Comps {
                     e.update(x, lam, at(j));
                 }
             }
-            Comps::Tied { comps, total } => {
+            Comps::Tied {
+                comps, pooled, dev, ..
+            } => {
+                pool(pooled, &mut dev.0, comps, x, lam, at);
                 for (j, e) in comps.iter_mut().enumerate() {
                     e.update(x, lam, at(j));
                 }
-                total.update(x, lam, if resp.is_some() { w } else { 0.0 });
             }
         }
     }
+}
+
+/// `tied`'s step of `C_W` (the module docs), before the components take
+/// theirs: `c` the lower triangle by rows, `v(j)` component `j`'s weight
+/// `w r_j` for the row. Each component of weight adds `g_j δ_j δ_jᵀ`,
+/// `g_j = (λ W_j / W_j') (v_j / W')`, the first on the decay `λ W / W'` of
+/// what is held, in the order of the products of `EwCov`'s step, so one
+/// component of all the weight takes its step to the bit. `O(K' k²)` for
+/// the `K'` components of weight: one where the components are apart.
+fn pool(
+    c: &mut [f64],
+    d: &mut Vec<f64>,
+    comps: &[EwCovDiag],
+    x: &[f64],
+    lam: f64,
+    v: impl Fn(usize) -> f64,
+) {
+    let (mut before, mut after) = (0.0, 0.0);
+    for (j, e) in comps.iter().enumerate() {
+        before += e.n_eff();
+        after += lam * e.n_eff() + v(j);
+    }
+    // No weight held and none added (hard rule 9): `C_W` stays.
+    if !(after > 0.0) {
+        return;
+    }
+    let a = lam * before / after;
+    let mut decayed = false;
+    for (j, e) in comps.iter().enumerate() {
+        let vj = v(j);
+        if !(vj > 0.0) {
+            continue;
+        }
+        let wj = lam * e.n_eff();
+        let g = (wj / (wj + vj)) * (vj / after);
+        d.clear();
+        d.extend(x.iter().enumerate().map(|(i, &xi)| e.deviation(i, xi)));
+        let mut at = 0;
+        for (i, &di) in d.iter().enumerate() {
+            let g_di = g * di;
+            let row = &mut c[at..=at + i];
+            if decayed {
+                for (cj, &dj) in row.iter_mut().zip(d.iter()) {
+                    *cj += g_di * dj;
+                }
+            } else {
+                for (cj, &dj) in row.iter_mut().zip(d.iter()) {
+                    *cj = a * *cj + g_di * dj;
+                }
+            }
+            at += i + 1;
+        }
+        decayed = true;
+    }
+    // A row no component took (its read failed, or of weight 0) is the
+    // decay alone, which moves no mean-form covariance: `C_W` stays.
 }
 
 /// The read of one covariance with `reg_covar`: its factor, its variances
@@ -465,6 +557,12 @@ pub struct GmmRead {
     pub log_density: f64,
     pub dist: f64,
 }
+
+/// A read the state cannot give, whatever the row: a covariance with
+/// `reg_covar` that does not factorize. Reported as
+/// [`crate::Reason::IllConditioned`], and the model starts again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Unfactored;
 
 /// A Gaussian mixture by online EM.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -609,23 +707,20 @@ impl Gmm {
                     covs.push((0..k).map(|i| e.comoment(i)).sum::<f64>() / k as f64);
                 }
             }
-            Comps::Tied { comps: c, total: t } => {
-                // The total less the components' spread about the total mean:
-                // `Σ_j π_j (μ_j − m)(μ_j − m)ᵀ`, never `m mᵀ`, which cancels.
+            Comps::Tied {
+                comps: c, pooled, ..
+            } => {
                 for e in c {
                     means.extend_from_slice(e.means());
                 }
-                let m = t.means();
-                covs = (0..k * k).map(|i| t.cov(i / k, i % k)).collect();
-                for (j, &p) in weights.iter().enumerate() {
-                    let mu = &means[j * k..(j + 1) * k];
-                    for a in 0..k {
-                        for b in a..k {
-                            let v = covs[a * k + b] - p * (mu[a] - m[a]) * (mu[b] - m[b]);
-                            covs[a * k + b] = v;
-                            covs[b * k + a] = v;
-                        }
+                covs = vec![0.0; k * k];
+                let mut at = 0;
+                for i in 0..k {
+                    for (j, &v) in pooled[at..=at + i].iter().enumerate() {
+                        covs[i * k + j] = v;
+                        covs[j * k + i] = v;
                     }
+                    at += i + 1;
                 }
             }
         }
@@ -642,13 +737,24 @@ impl Gmm {
     /// The row's read from the current components, or `None` before the
     /// start or where no component can score it.
     pub fn read(&self, x: &[f64]) -> Option<GmmRead> {
-        let comps = self.comps.as_ref()?;
+        self.read_checked(x).ok().flatten()
+    }
+
+    /// [`Self::read`], telling a read the state cannot give from one the
+    /// row cannot take: [`Unfactored`] where a covariance with `reg_covar`
+    /// does not factorize, which no row can be scored against; `Ok(None)`
+    /// before the start, with no weight, or where no component scores the
+    /// row.
+    fn read_checked(&self, x: &[f64]) -> Result<Option<GmmRead>, Unfactored> {
+        let Some(comps) = self.comps.as_ref() else {
+            return Ok(None);
+        };
         let (k, kk) = (self.cfg.n_features, self.cfg.n_components);
         let reg = self.cfg.reg_covar;
         let mass = comps.mass();
         let total: f64 = mass.iter().sum();
         if total <= 0.0 {
-            return None;
+            return Ok(None);
         }
         let mut logp = vec![f64::NEG_INFINITY; kk];
         let mut quad = vec![f64::NAN; kk];
@@ -658,8 +764,8 @@ impl Gmm {
         // once a row.
         let shared = match comps {
             Comps::Spherical(_) | Comps::Tied { .. } => {
-                let fit = self.moments()?;
-                Some(Scorer::all(&self.cfg, &fit.covs, &fit.weights)?)
+                let fit = self.moments().ok_or(Unfactored)?;
+                Some(Scorer::all(&self.cfg, &fit.covs, &fit.weights).ok_or(Unfactored)?)
             }
             _ => None,
         };
@@ -686,7 +792,7 @@ impl Gmm {
                             m[i * k + l] = e.cov(i, l) + if i == l { reg } else { 0.0 };
                         }
                     }
-                    let f = SpdFactor::of(&m, k)?;
+                    let f = SpdFactor::of(&m, k).ok_or(Unfactored)?;
                     (f.log_det(), f.quad_forms(&delta, k, 1)[0])
                 }
                 Comps::Diag(c) => {
@@ -704,14 +810,16 @@ impl Gmm {
             quad[j] = q;
             logp[j] = (mass[j] / total).ln() - 0.5 * (k as f64 * LN_2PI + log_det + q);
         }
-        let (resp, log_density) = normalize(&logp)?;
+        let Some((resp, log_density)) = normalize(&logp) else {
+            return Ok(None);
+        };
         let cluster = argmax(&resp);
-        Some(GmmRead {
+        Ok(Some(GmmRead {
             resp,
             cluster,
             log_density,
             dist: quad[cluster].sqrt(),
-        })
+        }))
     }
 
     /// Learns a row of weight `w` after a decay `lam`: the online EM step
@@ -719,8 +827,45 @@ impl Gmm {
     /// start. A direct caller's row of weight 0 decays the weights and
     /// learns nothing; a stream hands the model none.
     pub fn learn(&mut self, x: &[f64], w: f64, lam: f64) {
-        let read = self.read(x);
-        self.learn_read(x, w, lam, read.as_ref());
+        let read = self.read_checked(x);
+        self.learn_checked(x, w, lam, read);
+    }
+
+    /// [`Self::learn_read`] from a read that may have failed for the state:
+    /// where a covariance does not factorize, no row can be scored against
+    /// the components again (they are aged by every row they cannot score,
+    /// which moves no ratio between them), so a row of weight goes back to
+    /// the start, the first of a new buffer, and the rows from there are
+    /// withheld until a fit starts again. A row of weight 0 learns nothing
+    /// and leaves the components as they are (hard rule 9).
+    fn learn_checked(
+        &mut self,
+        x: &[f64],
+        w: f64,
+        lam: f64,
+        read: Result<Option<GmmRead>, Unfactored>,
+    ) {
+        match read {
+            Ok(read) => self.learn_read(x, w, lam, read.as_ref()),
+            Err(Unfactored) if w > 0.0 => {
+                self.restart();
+                self.learn_read(x, w, 1.0, None);
+            }
+            Err(Unfactored) => self.learn_read(x, w, lam, None),
+        }
+    }
+
+    /// Back to the start: no components, an empty buffer, no weight.
+    fn restart(&mut self) {
+        self.comps = None;
+        self.buf_x.clear();
+        self.buf_w.clear();
+        self.next_try = 1;
+        self.since_try = 0;
+        self.last_fit = None;
+        self.last_fewer = None;
+        self.wait = GmmWait::WarmUp;
+        self.n = 0.0;
     }
 
     /// [`Self::learn`] with the row's read already taken from the state
@@ -731,15 +876,7 @@ impl Gmm {
         // goes back to its start, with the row the first of a new buffer.
         let held = self.comps.is_some() || !self.buf_w.is_empty();
         if held && w > 0.0 && lam * self.n <= w * f64::MIN_POSITIVE {
-            self.comps = None;
-            self.buf_x.clear();
-            self.buf_w.clear();
-            self.next_try = 1;
-            self.since_try = 0;
-            self.last_fit = None;
-            self.last_fewer = None;
-            self.wait = GmmWait::WarmUp;
-            self.n = 0.0;
+            self.restart();
             return self.learn_read(x, w, 1.0, None);
         }
         self.n = lam * self.n + w;
@@ -912,28 +1049,12 @@ impl Gmm {
                     .collect(),
             ),
             GmmCovariance::Tied => {
-                // The total's moments: the shared covariance plus the
-                // components' spread about their weighted mean.
-                let w: f64 = fit.mass.iter().sum();
-                let mut m = vec![0.0; k];
-                for j in 0..kk {
-                    for (v, mu) in m.iter_mut().zip(&fit.means[j * k..(j + 1) * k]) {
-                        *v += fit.mass[j] * mu;
-                    }
-                }
-                m.iter_mut().for_each(|v| *v /= w);
-                let mut c = fit.covs[..k * k].to_vec();
-                for j in 0..kk {
-                    let p = fit.mass[j] / w;
-                    let mu = &fit.means[j * k..(j + 1) * k];
-                    for a in 0..k {
-                        for b in a..k {
-                            let v = c[a * k + b] + p * (mu[a] - m[a]) * (mu[b] - m[b]);
-                            c[a * k + b] = v;
-                            c[b * k + a] = v;
-                        }
-                    }
-                }
+                // The shared covariance's lower triangle, each entry taken
+                // from the upper one, as the batch M-step sums it.
+                let pooled = (0..k)
+                    .flat_map(|i| (0..=i).map(move |j| (i, j)))
+                    .map(|(i, j)| fit.covs[j * k + i])
+                    .collect();
                 let diag: Vec<f64> = (0..k).map(|i| fit.covs[i * k + i]).collect();
                 Comps::Tied {
                     comps: order
@@ -943,7 +1064,9 @@ impl Gmm {
                             EwCovDiag::at_moments(k, fit.mass[j], mu, &diag).without_runs()
                         })
                         .collect(),
-                    total: Box::new(EwCov::at_moments(k, w, &m, &c).without_runs()),
+                    pooled,
+                    total: None,
+                    dev: crate::ewcov::Scratch::default(),
                 }
             }
         };
@@ -1332,11 +1455,11 @@ impl Gmm {
 
     /// The row's read after a decay `lam`: none where the decay leaves the
     /// history below the smallest normal double, which the row forgets.
-    fn read_after(&self, x: &[f64], lam: f64) -> Option<GmmRead> {
+    fn read_after(&self, x: &[f64], lam: f64) -> Result<Option<GmmRead>, Unfactored> {
         if lam * self.n < f64::MIN_POSITIVE {
-            return None;
+            return Ok(None);
         }
-        self.read(x)
+        self.read_checked(x)
     }
 
     /// The row's slots from its read, NaN where it is withheld.
@@ -1349,6 +1472,52 @@ impl Gmm {
             pred[2] = r.dist;
             pred[GMM_LEAD_SLOTS..].copy_from_slice(&r.resp);
         }
+    }
+
+    /// Schema 72's `tied` state into 73's: `C_W` is the covariance 72
+    /// read, `C − Σ_j π_j (μ_j − m)(μ_j − m)ᵀ` from the total's moments, in
+    /// 72's arithmetic, so the first read after the load is 72's to the bit.
+    /// Where the total held the components' covariance whole (one
+    /// component, whose mean is the total's), it continues to the bit.
+    fn pool_total(&mut self) {
+        let k = self.cfg.n_features;
+        let Some(Comps::Tied {
+            comps,
+            pooled,
+            total,
+            ..
+        }) = self.comps.as_mut()
+        else {
+            return;
+        };
+        let Some(t) = total.take() else {
+            return;
+        };
+        if !pooled.is_empty() || !t.has_shape(k) {
+            // Both forms, or a total of another shape: left for the shape
+            // check to refuse.
+            *total = Some(t);
+            return;
+        }
+        let mass: Vec<f64> = comps.iter().map(EwCovDiag::n_eff).collect();
+        let sum: f64 = mass.iter().sum();
+        let m = t.means();
+        let mut covs: Vec<f64> = (0..k * k).map(|i| t.cov(i / k, i % k)).collect();
+        for (j, e) in comps.iter().enumerate() {
+            let p = if sum > 0.0 { mass[j] / sum } else { 0.0 };
+            let mu = e.means();
+            for a in 0..k {
+                for b in a..k {
+                    let v = covs[a * k + b] - p * (mu[a] - m[a]) * (mu[b] - m[b]);
+                    covs[a * k + b] = v;
+                    covs[b * k + a] = v;
+                }
+            }
+        }
+        *pooled = (0..k)
+            .flat_map(|i| (0..=i).map(move |j| (i, j)))
+            .map(|(i, j)| covs[i * k + j])
+            .collect();
     }
 
     fn has_shape(&self) -> bool {
@@ -1370,11 +1539,17 @@ impl Gmm {
                     && c.len() == kk
                     && c.iter().all(|e| e.has_shape(k))
             }
-            Some(Comps::Tied { comps, total }) => {
+            Some(Comps::Tied {
+                comps,
+                pooled,
+                total,
+                ..
+            }) => {
                 self.cfg.covariance == GmmCovariance::Tied
                     && comps.len() == kk
                     && comps.iter().all(|e| e.has_shape(k))
-                    && total.has_shape(k)
+                    && pooled.len() == k * (k + 1) / 2
+                    && total.is_none()
             }
         };
         // The last try's fits are scored on the rows since, so each holds
@@ -1406,9 +1581,7 @@ impl Gmm {
             Some(Comps::Diag(c) | Comps::Spherical(c)) => {
                 c.iter().all(EwCovDiag::has_valid_weights)
             }
-            Some(Comps::Tied { comps, total }) => {
-                comps.iter().all(EwCovDiag::has_valid_weights) && total.has_valid_weights()
-            }
+            Some(Comps::Tied { comps, .. }) => comps.iter().all(EwCovDiag::has_valid_weights),
         };
         comps
             && weights
@@ -1454,13 +1627,20 @@ impl OnlineModel for Gmm {
         // Decay moves no weight ratio, mean or covariance, so the read
         // before it is the read after it: `predict`'s.
         let read = self.read_after(x, lam);
-        self.write(read.as_ref(), n_before, &mut out.pred);
+        self.write(
+            read.as_ref().ok().and_then(Option::as_ref),
+            n_before,
+            &mut out.pred,
+        );
+        if read.is_err() {
+            out.withhold(crate::Reason::IllConditioned);
+        }
         let w = if weight.is_finite() && weight > 0.0 {
             weight
         } else {
             0.0
         };
-        self.learn_read(x, w, lam, read.as_ref());
+        self.learn_checked(x, w, lam, read);
         out.n_eff = n_before;
         out.extra = None;
     }
@@ -1471,9 +1651,18 @@ impl OnlineModel for Gmm {
         }
         let mut pred = Vec::new();
         let lam = self.cfg.decay.factor(d_clock);
-        self.write(self.read_after(x, lam).as_ref(), self.n, &mut pred);
+        let read = self.read_after(x, lam);
+        self.write(
+            read.as_ref().ok().and_then(Option::as_ref),
+            self.n,
+            &mut pred,
+        );
         Step {
-            withheld: crate::Reason::None,
+            withheld: if read.is_err() {
+                crate::Reason::IllConditioned
+            } else {
+                crate::Reason::None
+            },
             target_n_eff: Vec::new(),
             pred,
             n_eff: self.n,
@@ -1495,8 +1684,15 @@ impl OnlineModel for Gmm {
         check_schema(s)?;
         match &s.model {
             ModelState::Gmm(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
                 crate::model::check_cfg("gmm", m.cfg.check())?;
+                // Schema 72's loader (PLAN 641): `tied`'s shared covariance
+                // read the way 72 read it, the total less the components'
+                // spread about the total mean, once, as `C_W`. A state of 73
+                // holds no total.
+                if s.schema_version < 73 {
+                    m.pool_total();
+                }
                 if !m.has_shape() {
                     return Err(crate::model::damaged(
                         "gmm",
@@ -1529,3 +1725,7 @@ impl OnlineModel for Gmm {
 #[cfg(test)]
 #[path = "gmm_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "gmm_tied_tests.rs"]
+mod tied_tests;

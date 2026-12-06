@@ -1206,6 +1206,41 @@ pub use window::{
 ///   72's, and its bread takes every learned row from the load (rule 5's
 ///   forty-seventh exception). The calibration's and the specification
 ///   tests' sandwiches keep no `cover` and their bytes.
+///   Also at 73 (2026-12-05, PLAN 635; review 2026-12-05, THY-08): `glm`
+///   keeps each target's mean squares of the features and their weight,
+///   `x_square` of `n_targets * n_features` numbers and `x_weight` a list
+///   of one a target, each read from the rows that carry its target, where
+///   72 kept one set shared by the targets and so re-solved a target's fit
+///   on rows where it was null. A model of one target writes its set and
+///   its number as 72 did, to the byte. A multi-target state of 72 loads
+///   with the shared set and weight copied to each target, so each
+///   target's penalty at the load is 72's; it goes on to the bit while its
+///   targets are null on the same rows, and from the first row where one
+///   is null and another is not, each target takes only its own rows. The
+///   form with the targets' sets apart is the case `glm_null_target`.
+///   Also at 73 (2026-12-05, PLAN 639; review 2026-12-05, THY-27 (1)):
+///   `spectral` under Lomb-Scargle with `detrend` keeps each target's sums
+///   about an anchor, `anchors`, one a target, written only once one is
+///   not 0 (the sums at a level, their raw sum of squares past `2^26`
+///   times their spread). A 72 state has none and loads with every anchor
+///   0, which are its sums exactly; it goes on as 72 did until its sums
+///   reach a level, which no series within about 8,000 spreads of 0 does. The form with anchors is the cases
+///   `spectral_ls_level` and `spectral_window_level`.
+///   Also at 73 (2026-12-06, PLAN 641; review 2026-12-05, THY-23): `gmm`
+///   under `tied` keeps its shared covariance as the components'
+///   covariances summed at their weights, `pooled`, a lower triangle of
+///   `k (k + 1) / 2`, each row adding each component's step, where 72 kept
+///   every row's moments, `total`, and read the total less the components'
+///   spread about the total mean, which cancelled past about `1e7` noise
+///   scales of separation. A 72 state loads with `pooled` the covariance
+///   72 read, once, in 72's arithmetic. The form with two components is
+///   the case `gmm_tied_pair`.
+///   Also at 73 (2026-12-06, PLAN 646; review 2026-12-05, THY-14): Ledoit
+///   and Wolf's fourth moments (`shrink::Fourth`, in `ew_cov` and
+///   `ew_class`) are kept at a power of two of their own, `s`, written only
+///   when it is not 0; past deviations of about `1e77` their fourth powers
+///   left the doubles for good. A 72 state loads at 0, its sums exactly.
+///   The form with a power is the case `ew_cov_lw_far`.
 pub const SCHEMA_VERSION: u32 = 73;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

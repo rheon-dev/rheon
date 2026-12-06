@@ -547,16 +547,22 @@ def gmm(
     its diagonal. ``"spherical"`` keeps the diagonal too and reads one
     variance, its mean, as scikit-learn's M-step does:
     ``Σ_j = (tr C_j / k + reg_covar) I``. ``"tied"`` keeps each component's
-    weight and mean, and the moments of every row, ``W``, ``m`` and ``C``,
-    in the same recursion at weight ``w``; it reads the shared covariance
-    as the total less the components' spread about the total mean:
+    weight and mean, and one covariance, the M-step's
+    ``Σ_j Σ_i r_ij (x_i - μ_j)(x_i - μ_j)' / N``: the components'
+    covariances summed at their weights, ``C_W = Σ_j W_j C_j / W`` with
+    ``W = Σ_j W_j``. The step above is linear in each component's scatter
+    ``W_j C_j``, so their sum takes every component's step at once, with no
+    ``C_j`` kept:
 
     .. code-block:: text
 
-        Σ = C - Σ_j π_j (μ_j - m)(μ_j - m)' + reg_covar * I
+        C_W' = (λ W / W') C_W + Σ_j (λ W_j / W_j') (w r_j / W') d_j d_j'
+        W'   = Σ_j W_j'          d_j = x - μ_j          Σ = C_W + reg_covar * I
 
-    which is the M-step's ``Σ_j Σ_i r_ij (x_i - μ_j)(x_i - μ_j)' / N``
-    without forming ``m m'``, whose cancellation it avoids.
+    Each term is a weight times a square, so nothing cancels however far
+    apart the components are; read as every row's moments less the
+    components' spread about the overall mean, it would keep only about
+    ``(separation / σ)**2 * 2.2e-16`` of the covariance.
 
     .. rubric:: Example
 
@@ -656,7 +662,10 @@ def gmm(
     so a cluster that stops getting rows loses weight and its ``π_j`` falls
     toward 0; it is still scored, and takes rows again if they return near
     it. A history decayed below the smallest normal double is forgotten:
-    the model starts over from an empty buffer. Before the start, under a
+    the model starts over from an empty buffer. So does a model whose
+    covariance with ``reg_covar`` no longer factorizes, against which no
+    row can be scored: that row is withheld as ``"ill_conditioned"``, and
+    the rows after it for the start's own reasons. Before the start, under a
     half-life of ``h`` rows the buffer's Kish size cannot pass ``(1 + λ) /
     (1 − λ)``, about ``2.9 h``, so condition 1 needs that ceiling past the
     rows it asks for.
@@ -667,8 +676,8 @@ def gmm(
     * k)`` under ``"diag"`` and ``"spherical"``. After the start the state
     is each component's mean and covariance, ``8 * n_components * (k + k (k
     + 1) / 2)`` bytes under ``"full"``, ``8 * n_components * 2 k`` under
-    ``"diag"`` and ``"spherical"``, and ``8 * (n_components * 2 k + k + k
-    (k + 1) / 2)`` under ``"tied"``, with a few numbers a component beside
+    ``"diag"`` and ``"spherical"``, and ``8 * (n_components * 2 k + k (k +
+    1) / 2)`` under ``"tied"``, with a few numbers a component beside
     them; before it, the buffer, at most ``max_state_bytes``.
     """
     model: dict[str, Any] = {

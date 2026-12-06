@@ -318,3 +318,44 @@ def test_the_one_pass_after_a_refit_under_decay_stands_within_the_batch_fits_sam
     rms = float(np.sqrt(np.sum(v * gap * gap) / np.sum(v)))
     kish = np.sum(v) ** 2 / np.sum(v * v)
     assert rms <= 2.0 * np.sqrt(k / kish), (rms, np.sqrt(k / kish))
+
+
+@pytest.mark.parametrize("tau", [0.2, 0.9])
+def test_one_row_after_a_refit_the_one_pass_is_the_penalized_batch_fit(tau):
+    """Under a ridge that binds (0.3), on weighted rows under a half-life
+    of 200 rows, the first 120 rows refit exactly, then one row more: the
+    one pass reads each slope's penalty from its feature's spread at the
+    rows' own weights, as the refit and the batch definition do, so its fit
+    is the penalized minimiser of every row (scipy, ``penalized``) wherever
+    that minimiser puts every row on the side the one pass holds it: the
+    refit's sides for its rows, and the new row's at the fit before it.
+    Where a row near the fit trades sides in the batch fit, the gap is a
+    small share of the batch fit's own sampling error, ``sqrt(k / n_kish)``
+    residual scales. Read at the sides' weights, as 2.1.0 read it, the gap
+    on these rows was 0.014 to 0.19 of that sampling error (measured
+    2026-12-06 with the 2.1.0 wheel)."""
+    k, rows, h, ridge = 3, 120, 200.0, 0.3
+    agree, worst = 0, 0.0
+    seeds = range(6)
+    for seed in seeds:
+        X, y = design(k, rows + 1, 60 + seed)
+        y = y + 25.0
+        rng = np.random.default_rng([678, seed])
+        wt = rng.uniform(0.25, 2.25, rows + 1)
+        s = spec(k, tau, half_life=h, refit_rows=rows, ridge=ridge, weight="w")
+        before = coef_after(s, frame(X[:rows], y[:rows], w=wt[:rows]))
+        got = coef_after(s, frame(X, y, w=wt))
+        v = wt * 0.5 ** ((rows - np.arange(rows + 1)) / h)
+        want = penalized(X, y, v, tau, ridge)
+        held = y - X @ before > 0
+        if np.array_equal(held, y - X @ want > 0):
+            agree += 1
+            assert rel(got, want) < 1e-8, (seed, got, want)
+        r = y - X @ want
+        scale = np.sqrt(np.sum(v * r * r) / np.sum(v))
+        gap = X @ (got - want) / scale
+        rms = np.sqrt(np.sum(v * gap * gap) / np.sum(v))
+        kish = np.sum(v) ** 2 / np.sum(v * v)
+        worst = max(worst, float(rms / np.sqrt(k / kish)))
+    assert 2 * agree >= len(seeds), agree
+    assert worst <= 0.02, worst

@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 376] = [
+    const FORMS: [(&str, &[&str]); 385] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1027,13 +1027,49 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "gmm_spherical",
             &["model", "Gmm", "comps", "Spherical", "0", "w_sum"],
         ),
+        // A quantile fit's squared weights, which its warm-up reads Kish's
+        // size from (PLAN 651): at the case's weights, and far apart from
+        // the count.
+        ("quantile", &["model", "Robust", "wsq"]),
+        ("quantile_uneven", &["model", "Robust", "wsq"]),
+        // `expectile`'s features' moments at the rows' raw weights under a
+        // ridge (PLAN 678): each feature's mean and spread beside an
+        // intercept, its mean square without one; at weights 0 to 2.5.
+        ("expectile", &["model", "Expectile", "raw_moments", "0"]),
+        (
+            "expectile_refit_done",
+            &["model", "Expectile", "raw_moments", "1"],
+        ),
+        (
+            "expectile_ridge_no_intercept",
+            &["model", "Expectile", "raw_moments", "0"],
+        ),
+        // `pca`'s fourth moments at a power of two (PLAN 680), after a
+        // value at the input bound.
+        ("pca_far", &["model", "StreamPca", "fourth_scale"]),
+        // Ledoit and Wolf's fourth moments at a power of two (PLAN 646),
+        // after a value at the input bound.
+        (
+            "ew_cov_lw_far",
+            &["model", "EwCovModel", "shrink", "fourth", "s"],
+        ),
+        // `tied`'s pooled covariance (PLAN 641), where 72 kept a total,
+        // of one component and of two.
         (
             "gmm_tied",
-            &["model", "Gmm", "comps", "Tied", "total", "w_sum"],
+            &["model", "Gmm", "comps", "Tied", "pooled", "0"],
         ),
         (
             "gmm_tied",
             &["model", "Gmm", "comps", "Tied", "comps", "0", "w_sum"],
+        ),
+        (
+            "gmm_tied_pair",
+            &["model", "Gmm", "comps", "Tied", "pooled", "5"],
+        ),
+        (
+            "gmm_tied_pair",
+            &["model", "Gmm", "comps", "Tied", "comps", "1", "w_sum"],
         ),
         // Review 584 M19-14: `Comps::Diag`, a krls decay pending on a null
         // row, and the krls state's own fields.

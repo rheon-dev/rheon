@@ -395,6 +395,36 @@ fn restore_tiny<M: OnlineModel + 'static>(s: &State) -> Result<Box<dyn Run>, Str
         .map_err(|e| e.to_string())
 }
 
+/// A model fed every weight to its eighth power: the case's 0, 1/2, 1 and
+/// 5/2 become 0, 2^-8, 1 and about 1526, exactly, so a row in nine carries
+/// most of the weight and Kish's size of the rows is a few where their
+/// count is many: the `quantile` warm-up's squared weights hold that apart
+/// (PLAN 651).
+struct UnevenWeights<M>(M);
+
+impl<M: OnlineModel> Run for UnevenWeights<M> {
+    fn step(&mut self, r: &Row) -> Out {
+        let w2 = r.w * r.w;
+        let w4 = w2 * w2;
+        let s = self.0.step(&r.x, &r.y, r.d, w4 * w4);
+        Out {
+            pred: s.pred,
+            n_eff: s.n_eff,
+            extra: Vec::new(),
+        }
+    }
+
+    fn state(&self) -> State {
+        self.0.state()
+    }
+}
+
+fn restore_uneven<M: OnlineModel + 'static>(s: &State) -> Result<Box<dyn Run>, String> {
+    M::restore(s)
+        .map(|m| Box::new(UnevenWeights(m)) as Box<dyn Run>)
+        .map_err(|e| e.to_string())
+}
+
 fn restore_accumulator(s: &State) -> Result<Box<dyn Run>, String> {
     check_schema(s).map_err(|e| e.to_string())?;
     match &s.model {
@@ -424,6 +454,10 @@ pub enum Targets {
     /// `n` positive targets: each linear target squared, plus 0.1 -- a
     /// Gamma or Tweedie amount for `glm`.
     Positive(usize),
+    /// The same, the first target on every row and the others null on the
+    /// rows from the second number to before the third: a stretch where
+    /// one target teaches and the others do not.
+    PositiveGap(usize, usize, usize),
     /// `n` Gamma draws of shape 4 at a mean linear in the features
     /// (`(2 + 0.8 x0 - 0.4 x1) (1 + j)`, positive on this stream): the
     /// target `glm` is fitted to, drawn from its family. The draw is a sum
@@ -435,6 +469,10 @@ pub enum Targets {
     /// moves the line by its length), so a model with a trend has one to
     /// find.
     Trending(usize),
+    /// The same at a level of `1e6 (1 + j)` in place of `10 (1 + j)`: a
+    /// level `1e5` times the series' steps, at which a spectrum's sums are
+    /// kept about an anchor (PLAN 639).
+    AtLevel(usize),
     /// `n` nodes of a discrete-time self-exciting process: node `j` has an
     /// event on a row with probability `0.1 + 0.25 R_j + 0.05 R_other`
     /// (at most 0.9), `R` each node's events before the row decayed by 0.6 a
@@ -692,9 +730,14 @@ impl Case {
                             (!null).then_some(mean * chi / 8.0)
                         })
                         .collect(),
-                    Targets::Trending(t) => (0..t)
+                    Targets::Trending(t) | Targets::AtLevel(t) => (0..t)
                         .map(|j| {
-                            let level = 10.0 * (1.0 + j as f64);
+                            let base = if matches!(self.targets, Targets::AtLevel(_)) {
+                                1e6
+                            } else {
+                                10.0
+                            };
+                            let level = base * (1.0 + j as f64);
                             let slope = 0.5 + 0.25 * j as f64;
                             (!null).then_some(level + slope * clock + 5.0 * noise)
                         })
@@ -762,6 +805,12 @@ impl Case {
                         .map(|j| {
                             let v = signal * (1.0 + j as f64) + noise - j as f64;
                             (!null).then_some(v * v + 0.1)
+                        })
+                        .collect(),
+                    Targets::PositiveGap(t, from, to) => (0..t)
+                        .map(|j| {
+                            let v = signal * (1.0 + j as f64) + noise - j as f64;
+                            (!null && (j == 0 || !(from..to).contains(&i))).then_some(v * v + 0.1)
                         })
                         .collect(),
                     Targets::Binary => {
@@ -2270,6 +2319,22 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // Rows of very unequal weight (PLAN 651): saved where Kish's size
+        // of the rows keeps the warm-up their count has passed, the
+        // squared weights far from the count.
+        Case {
+            name: "quantile_uneven",
+            variant: "Robust",
+            build: || {
+                Box::new(UnevenWeights(
+                    Robust::new(robust_cfg(RobustLoss::Quantile { tau: 0.75 })).unwrap(),
+                ))
+            },
+            restore: restore_uneven::<Robust>,
+            n_features: K,
+            targets: Targets::Linear(2),
+            before: 40,
+        },
         // The quantile band drawn in the MAD, each target's sketch of `|e|`
         // in the state, and `min_weight` withholding the output alone
         // (schema 64, docs/PLAN.md task 278, D-Q and D10); `quantile` is the
@@ -2449,6 +2514,24 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             3,
             Targets::None,
+            40
+        ),
+        // A value at the input bound five rows before the save: its fourth
+        // power passes the largest double, so Ledoit and Wolf's fourth
+        // moments are held at a power of two (PLAN 646).
+        case!(
+            "ew_cov_lw_far",
+            "EwCovModel",
+            EwCovModel,
+            EwCovModel::new(EwCovCfg {
+                stats: vec![EwCovStat::Var, EwCovStat::Corr, EwCovStat::Shrinkage],
+                mahal_quantiles: Vec::new(),
+                shrinkage: Some(rheon_core::Shrinkage::LedoitWolf),
+                ..ew_cov_cfg()
+            })
+            .unwrap(),
+            3,
+            Targets::BoundAt(35),
             40
         ),
         case!(
@@ -2841,6 +2924,23 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             K,
             Targets::Positive(2),
+            40
+        ),
+        // Poisson, the second target null on a stretch of rows after both
+        // refits ran: each target's penalty is read from its own rows'
+        // mean squares, which part on that stretch (PLAN 635).
+        case!(
+            "glm_null_target",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                family: GlmFamily::Poisson,
+                refit_rows: 10,
+                ..glm_cfg(0)
+            })
+            .unwrap(),
+            K,
+            Targets::PositiveGap(2, 24, 34),
             40
         ),
         case!(
@@ -4443,6 +4543,24 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // Without an intercept under a ridge that binds (PLAN 678): each
+        // target's features' mean squares at the rows' raw weights, which
+        // the penalty reads, rebuilt at the refit and carried on past it,
+        // on weighted rows.
+        case!(
+            "expectile_ridge_no_intercept",
+            "Expectile",
+            Expectile,
+            Expectile::new(ExpectileCfg {
+                fit_intercept: false,
+                ridge: 0.3,
+                ..expectile_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
         // A full window of twelve rows, the fit its exact refit.
         case!(
             "expectile_window",
@@ -4660,6 +4778,18 @@ pub fn all() -> Vec<Case> {
             StreamPca::new(pca_cfg(PcaMethod::Ccipca)).unwrap(),
             3,
             Targets::None,
+            40
+        ),
+        // A value at the input bound five rows before the save: its fourth
+        // power along a direction passes the largest double, so the gap
+        // test's fourth moments are held at a power of two (PLAN 680).
+        case!(
+            "pca_far",
+            "StreamPca",
+            StreamPca,
+            StreamPca::new(pca_cfg(PcaMethod::Svd)).unwrap(),
+            3,
+            Targets::BoundAt(35),
             40
         ),
         // Oja's rule with a gain of its own.
@@ -5280,8 +5410,8 @@ pub fn all() -> Vec<Case> {
             40
         ),
         // One spherical component and one tied, started within the rows:
-        // the spherical's `k` variances, and tied's total beside each
-        // component's weight and mean.
+        // the spherical's `k` variances, and tied's pooled covariance beside
+        // each component's weight and mean.
         case!(
             "gmm_spherical",
             "Gmm",
@@ -5307,6 +5437,24 @@ pub fn all() -> Vec<Case> {
             3,
             Targets::None,
             40
+        ),
+        // Two tied components at a `delta_bic` of 0 over the two blobs the
+        // rows' shifts make, started within the rows: the pooled covariance
+        // takes both components' steps, each row's at its responsibility
+        // (PLAN 641).
+        case!(
+            "gmm_tied_pair",
+            "Gmm",
+            Gmm,
+            Gmm::new(GmmCfg {
+                decay: decay(),
+                delta_bic: 0.0,
+                ..GmmCfg::new(3, 2, GmmCovariance::Tied)
+            })
+            .unwrap(),
+            3,
+            Targets::None,
+            200
         ),
         // A buffer of 60 rows, full, of eight components it cannot yet
         // identify: it keeps its newest rows and tries on each renewal, the
@@ -5429,6 +5577,57 @@ pub fn all() -> Vec<Case> {
             .unwrap(),
             0,
             Targets::Linear(2),
+            40
+        ),
+        // Two series' Lomb-Scargle sums at a level of 1e6 and 2e6, about
+        // an anchor each: its first row's value, where the second row
+        // found the sums at a level (PLAN 639).
+        case!(
+            "spectral_ls_level",
+            "Spectral",
+            Spectral,
+            Spectral::new(SpectralCfg {
+                n_targets: 2,
+                frequencies: vec![0.2, 0.7],
+                spacing: 1.0,
+                decay: decay(),
+                method: rheon_core::SpectralMethod::LombScargle,
+                scaling: SpectralScaling::Density,
+                detrend: true,
+                min_weight: 0.0,
+                max_state_bytes: None,
+                window: None,
+                window_every: None,
+                max_rows_between_snapshots: None,
+            })
+            .unwrap(),
+            0,
+            Targets::AtLevel(2),
+            40
+        ),
+        // The same over a window of 15 clock units: every block's sums
+        // about the anchor.
+        case!(
+            "spectral_window_level",
+            "Spectral",
+            Spectral,
+            Spectral::new(SpectralCfg {
+                n_targets: 2,
+                frequencies: vec![0.2, 0.5],
+                spacing: 1.0,
+                decay: decay(),
+                method: rheon_core::SpectralMethod::LombScargle,
+                scaling: SpectralScaling::Density,
+                detrend: true,
+                min_weight: 0.0,
+                max_state_bytes: None,
+                window: Some(15.0),
+                window_every: None,
+                max_rows_between_snapshots: Some(3),
+            })
+            .unwrap(),
+            0,
+            Targets::AtLevel(2),
             40
         ),
         // Two series' transforms over a window of 15 clock units: its

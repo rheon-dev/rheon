@@ -344,7 +344,7 @@ readiness fields:
 | field | on | what it holds |
 |---|---|---|
 | `settled_frac` | every model but `marginal`, `rcov` and `audit` | how far the model has come toward its steady state under decay |
-| `withheld_reason` | every model but `marginal`, `rcov` and `audit` | why `pred_y` is null, or null when it is not: `below_min_settled_frac`, `below_min_weight`, `above_max_error_inflation`, `below_warm_rows` (the rows `kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for a target's start, the rows a `holt` heuristic start holds, the rows before `kalman` has sized any of a target's coefficients, standardized with no intercept, and the rows before `deco`'s standardizer holds more than five effective rows, while it has no level), `ill_conditioned` (an `ewridge` fit whose normal equations are too nearly singular to keep a digit), `unstable_rate` (an `sgd` target whose learning rate is past its stability bound, in a state saved before each step's rate was capped), `not_identified` (a `garch` start whose rows do not tell its variance process from a constant variance, an `isotonic` fit read at a feature beyond the rows before it, or a `krls` fit before its first learned row or after a clock window empties), `scale_ratio_moved` (a `corrchange` flag withheld on a span whose two columns' scale ratio moved), `not_separated` (a `pca` component the data does not yet tell apart from a neighbor, or a `gmm` start whose components do not beat one fewer by `delta_bic`), `level_beyond_sample` (a `tdigest` or `ddsketch` level past what the rows before it identify, `feature_negative` (a `garch` row under GARCH or GJR whose input is below 0, `target_not_positive` (a multiplicative `holt` season's row predicted and not learned, its target or its update 0 or below: the one reason beside a prediction, and in that form's `enum` alone), `not_converged` (a `gmm` start whose fit still moves between tries) or `above_max_state_bytes` (a `gmm` buffer at its bound with no start), in that order of precedence; the last two are in a `gmm` spec's `Enum` alone |
+| `withheld_reason` | every model but `marginal`, `rcov` and `audit` | why `pred_y` is null, or null when it is not: `below_min_settled_frac`, `below_min_weight`, `above_max_error_inflation`, `below_warm_rows` (the rows `kmeans`, `hmm` and `bocpd` hold to seed themselves from, the rows `garch` buffers for a target's start, the rows a `holt` heuristic start holds, the rows before `kalman` has sized any of a target's coefficients, standardized with no intercept, and the rows before `deco`'s standardizer holds more than five effective rows, while it has no level), `ill_conditioned` (an `ewridge` fit whose normal equations are too nearly singular to keep a digit, or a `gmm` whose covariance with `reg_covar` no longer factorizes, which starts over), `unstable_rate` (an `sgd` target whose learning rate is past its stability bound, in a state saved before each step's rate was capped), `not_identified` (a `garch` start whose rows do not tell its variance process from a constant variance, an `isotonic` fit read at a feature beyond the rows before it, or a `krls` fit before its first learned row or after a clock window empties), `scale_ratio_moved` (a `corrchange` flag withheld on a span whose two columns' scale ratio moved), `not_separated` (a `pca` component the data does not yet tell apart from a neighbor, or a `gmm` start whose components do not beat one fewer by `delta_bic`), `level_beyond_sample` (a `tdigest` or `ddsketch` level past what the rows before it identify, `feature_negative` (a `garch` row under GARCH or GJR whose input is below 0, `target_not_positive` (a multiplicative `holt` season's row predicted and not learned, its target or its update 0 or below: the one reason beside a prediction, and in that form's `enum` alone), `not_converged` (a `gmm` start whose fit still moves between tries) or `above_max_state_bytes` (a `gmm` buffer at its bound with no start), in that order of precedence; the last two are in a `gmm` spec's `Enum` alone |
 | `error_inflation_y` | `ewridge`, `rls`, `kalman`, under `emit_error_inflation` | the row's own estimation variance over the noise: high on a row leaning on a direction the data never showed, at one triangular solve a row |
 | `support_coef` | `ewridge`, `huber`, `quantile`, beside `coef` | each coefficient's data share, `1 - ridge * (S^-1)_jj` on the system the solve inverts. A duplicated pair of features reads 0.5 each |
 | `se_coef` | `ewridge`, `rls`, `kalman`, under `emit_se_coef`, beside `coef` | each coefficient's standard error in its own units: `sigma` times the fit's own covariance, `kalman`'s posterior exactly. A report, not a gate; it errs large in warm-up and under a ridge |
@@ -1716,24 +1716,29 @@ takes](#what-every-spec-takes).
 `x`, `y`, `w` are as in the [notation table](#models). Each target keeps,
 at the asymmetric weights, the features' means `m` and their centered
 moments `C`, the target's mean `ȳ` and the centered cross-moments `c`, and
-the asymmetric weight `S`; `λ` is the decay over the clock since the last
-row that counted:
+the asymmetric weight `S`. At the rows' own weights it keeps the weight `W`
+and each feature's mean `μ` and spread `s`. `λ` is the decay over the clock
+since the last row that counted:
 
 ```
 pred = β₀ + xᵀβ_s             r = y − pred       (before the update)
 a    = a(r), or ½ before the target's first fit
 S    = λ S + w a              f = w a / S
-W    = λ W + w
+W    = λ W + w                g = w / W
 d    = x − m                  e = y − ȳ
 m    = m + f d                ȳ = ȳ + f e
 C    = (1 − f)(C + f d dᵀ)    c = (1 − f)(c + f d e)
-β_s  = (C + ridge (W / S) diag(C))⁻¹ c        β₀ = ȳ − mᵀβ_s
+s    = (1 − g)(s + g (x − μ)²)          μ = μ + g (x − μ)
+β_s  = (C + ridge (W / S) diag(s))⁻¹ c        β₀ = ȳ − mᵀβ_s
 ```
 
 `ridge` penalizes each slope by the target's weight `W` times its
 feature's spread, the intercept spared, so it is `ridge` pseudo-rows'
 share in every feature's own units and the fit of `x`, of `1000·x` and of
-`x + 10⁴` predict the same. Its default, 1e-6, keeps every solve defined
+`x + 10⁴` predict the same. The spread is read at the rows' own weights,
+whichever side of the fit they fall on, as the exact refit below reads it.
+So one row after the refit, the one pass is the penalized fit of every row
+on the side it holds it. The default `ridge`, 1e-6, keeps every solve defined
 from the first row; at 0 the fit is the exact loss's and waits for a row
 per coefficient. The centered moments keep the digits of a feature far
 from 0 against its spread.
@@ -4393,18 +4398,35 @@ spread over enough of a cycle to tell a cosine from a sine, the power is
 null. It equals scipy's `lombscargle(normalize=True, weights=a,
 floating_mean=detrend)` of the rows to 1e-9.
 
+With `detrend` the power does not see the series' level, but raw sums do:
+the spread is `S − B²/A`, a difference of two numbers the size of the level
+squared, so a series far from 0 keeps few digits of it. Each target's sums
+are therefore kept about an anchor, which stays at 0 until the raw sum of
+squares passes `2^26` times the spread (past it the difference would keep
+less than half a double's digits). A series at a level from its first rows
+is anchored at its first value, exactly, on the row that first departs from
+it. One that reaches a level later, after the decay forgets its first rows,
+is moved to its mean then, and under a window where the total is written
+afresh. A series within about 8,000 spreads of 0 is never anchored and is
+read exactly as before. A series at `1e5` or `1e8` with a spread of 1 equals
+scipy's power of the same rows less their mean to 1e-9.
+
 **A window.** Under `window_size` the power is of the rows less than
 `window_size` old alone, the sliding-window transform: with no decay,
 scipy's `periodogram` of the window's rows. The rows are kept in blocks,
 closed on `snapshot_every` and `max_rows_between_snapshots` (every row by
 default), each block's sums referred to its own origin, the clock of its
-first row. A closed block is turned once to a reference origin and added
-to a running total; it leaves whole once its first row is past the window.
-The reference moves once it is two windows old and the total is written
-afresh, so no sum is turned row after row. Over ten million rows, with
-the clock starting near 0 or near 2^40, the power is within 1e-12 of the
-direct sum over the window's rows. `closed` and `window_budget` are as
-`ewridge`'s.
+first row. A closed block is turned once to a reference origin and added to
+a running total; it leaves whole once its first row is past the window. The
+reference moves once it is two windows old and the total is written afresh,
+so no sum is turned row after row. Over ten million rows, with the clock
+starting near 0 or near 2^40, the power is within 1e-12 of the direct sum
+over the window's rows. Taking a block out of the total rounds at a few `ε`
+of the block's sums. So a block whose weight, squared weight or (under
+Lomb-Scargle) sum of squared values is past `2^25` times the window's has
+the total written afresh at once. Under Lomb-Scargle a value a billion times
+the rest then leaves nothing behind once it has left. `closed` and
+`window_budget` are as `ewridge`'s.
 
 #### Example
 
@@ -6076,6 +6098,21 @@ W'_j  = λW_j + w r_j                                    μ'_j = μ_j + (w r_j /
 C'_j  = (λW_j / W'_j)(C_j + (w r_j / W'_j)(x − μ_j)(x − μ_j)ᵀ)
 ```
 
+Under `covariance_type="tied"` the components share one covariance, the
+batch M-step's `Σ_j W_j C_j / W` (`W = Σ_j W_j`). The step above is linear
+in each component's scatter `W_j C_j`, so their sum takes every component's
+step at once, with no `C_j` kept:
+
+```
+C'_W = (λW / W')C_W + Σ_j (λW_j / W'_j)(w r_j / W')(x − μ_j)(x − μ_j)ᵀ     Σ = C_W + reg_covar · I
+```
+
+Each term is a weight times a square, so nothing cancels however far apart
+the components are. The other way to keep it is every row's moments less the
+components' spread about the overall mean. That subtracts two numbers the
+size of the spread, and keeps about `(separation / σ)² ε` of the shared
+covariance: two components `1e8` noise scales apart lost it entirely.
+
 Until it starts, the model buffers its rows and fits batch EM to them each
 time the buffer doubles. It starts once every component is identified, the
 fit beats one fewer component by `delta_bic`, and the fit has stopped moving
@@ -7378,13 +7415,19 @@ observes the interval `(T − D, T]` (from the first row, until there are `D`
 units of it), so a stretch with no event in it is observed as one. Either
 way dropping a row takes back exactly what it added, through the sums of its
 excitation of the later rows, which are kept in two blocks so that no sum is
-rescaled by a growing exponential. No row's time is held as the clock's
-sum: a row holds its gap to the row before it, so a gap of 0.25 after a
-quiet stretch of `1e16` is kept, where `1e16 + 0.25` would round to `1e16`. A fit with `window_size` agrees with
-tick refit on the events inside the span to 1e-14 of the largest
-coefficient. Give one of the two: they are two windows, and the fit holds
-one. The span is a number of the clock's units, or of rows where the spec
-has no clock, or a duration on a temporal clock.
+rescaled by a growing exponential. Taking a mark back rounds at about `ε`
+times its square. Past `2^25` times what its node's own sum of squared marks
+keeps, that rounding would exceed half a double's digits of it, so where a
+leaving mark's square is past it, the sums are formed afresh from the rows
+the window holds. A mark of `1e8` among marks near 1 then leaves nothing
+behind once it has left, where it moved the intensities by up to 6.9 times
+for a window of rows. No row's time is held as the clock's sum: a row holds
+its gap to the row before it, so a gap of 0.25 after a quiet stretch of
+`1e16` is kept, where `1e16 + 0.25` would round to `1e16`. A fit with
+`window_size` agrees with tick refit on the events inside the span to 1e-14
+of the largest coefficient. Give one of the two: they are two windows, and
+the fit holds one. The span is a number of the clock's units, or of rows
+where the spec has no clock, or a duration on a temporal clock.
 
 **The window's edge.** A row leaves a `window_size` window at the first row
 that finds it `D` old, before that row's intensity is read, decided on the
