@@ -77,6 +77,17 @@ functions or window operators, outside the `Moves:` grammar.
   that category refused. `GbdtSampler.ref_matrix` releases the GIL while it
   computes the cuts. No output moves.
 
+- **`dist_fit(family="skewt")`'s shortfall in the deep tail** (PLAN 679):
+  at a level so near 0 that the density at the quantile is below the
+  normal doubles (below about `1e-200` beside a heavy tail), it underflowed
+  and the shortfall read `−a/b` of the standardized shape, above its own
+  quantile (`−0.31` against a quantile of `−1.8e30` at `ν = 10`, `λ = 0.2`,
+  `α = 1e-300`); the density over the level is now taken whole there,
+  `exp(ln f − ln α)`, as the Student's t's is. Held to mpmath's integral
+  of the density to 1e-10 relative. Every level whose density is a normal
+  double moves no bit. Moves: `dist_fit.es*`, under `family="skewt"` at
+  such levels.
+
 ## [2.1.0] — 2026-12-02
 
 ### Changed
