@@ -32,6 +32,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`rheon.gram.merge` pools Grams at any weight scale** (task 682).
+  It squared the parts' weights as they stood, so a pooled weight below
+  about `1.5e-162` (a decayed stream, or a Gram built by hand) raised
+  `ZeroDivisionError`, one past `1.3e154` raised `OverflowError`, and a
+  merge with `within=True` lost its `n_kish`. Each sum of squared weights is
+  now read over a power of two near the weights, as `rheon_core`'s merge
+  reads it, so a merge at any power-of-two scale is the merge at unit scale
+  to the bit, and in range the numbers are unchanged. A part with weight for
+  a target but a `target_n_kish` of NaN or 0 leaves that target's size NaN,
+  where it counted the part's weight and none of its rows (a row of weight
+  1,000 whose size was NaN beside a row of weight 10 read 10,201 rows). A part of weight 0 adds nothing, where its NaN
+  moments made the pool NaN. Helpers move: `rheon.gram.merge`, beside a part
+  of weight 0, by a rounding (the other parts' moments are kept as they
+  are, not multiplied by their weight and divided again).
+
 ### Tests and documents
 
 - **Formulas and statements the code contradicted, corrected** (task 658).

@@ -565,6 +565,18 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
     ``target_weights``, and its ``cross_centered`` as the co-moments do, with
     the gaps between the parts' column means and target means.
 
+    **Weights of any size.** ``Q = W**2 / n_kish`` is read back from each
+    part, and each target's from ``target_n_kish``, over ``s**2``, with
+    ``s`` the power of two at or below the largest weight among the parts:
+    a power of two divides exactly, so within the doubles' range the sizes
+    are the plain form's to the bit, and a weight below ``1.5e-154`` or
+    past ``1.3e154``, whose square leaves the doubles, still pools. Where
+    a product such as ``W_a * C_a`` would leave them, the weights are read
+    as shares, ``(W_a / W) * C_a``. A part of weight 0 adds nothing, even
+    where its moments are ``nan``. A part with weight for a target but no
+    Kish size for it (``nan``, or 0) leaves that target's ``target_n_kish``
+    ``nan``: the size cannot count the part's weight and none of its rows.
+
     **Each part enters centered at its own means**, never as a raw sum that
     a mean is subtracted from afterwards, so data far from zero keep their
     digits. The parts are folded in one at a time, so the rounding grows
@@ -700,13 +712,14 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
     w = float(parts[0]["weight_sum"])
     mean = np.asarray(parts[0]["means"], dtype=float).copy()
     como = matrix(parts[0]).copy()
-    q = _q_of(parts[0])
+    scale, tscale = _kish_scales(np, parts)
+    q = _q_of(parts[0], scale)
     tw = np.asarray(parts[0]["target_weights"], dtype=float).copy()
     cross = np.asarray(parts[0]["cross_moments"], dtype=float).copy()
     by_target = _opt(np, parts[0].get("means_by_target"))
     tmean = _opt(np, parts[0]["target_means"])
     tvar = _opt(np, parts[0]["target_vars"])
-    tq = _target_q(np, parts[0])
+    tq = _target_q(np, parts[0], tscale)
     _, icept = _feature_slots(parts[0], None)
     cc = _opt(np, parts[0].get("cross_centered"))
     ybar = _ybar_of(np, parts[0], icept)
@@ -714,15 +727,19 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
     for p in parts[1:]:
         wb = float(p["weight_sum"])
         total = w + wb
-        if total > 0.0:
+        if total > 0.0 and wb != 0.0:
             mb = np.asarray(p["means"], dtype=float)
-            d = mb - mean
             cb = matrix(p)
-            spread = np.outer(d, d)[iu] if packed else np.outer(d, d)
-            como = (w * como + wb * cb) / total + (w * wb / total**2) * spread
-            mean = mean + (wb / total) * d
+            if w == 0.0:
+                # The first part with weight is its moments as they are.
+                como, mean = cb.copy(), mb.copy()
+            else:
+                d = mb - mean
+                spread = np.outer(d, d)[iu] if packed else np.outer(d, d)
+                como = _blend(np, w, como, wb, cb, total) + _spread_weight(w, wb, total) * spread
+                mean = mean + (wb / total) * d
         w = total
-        q = None if q is None else _add_opt(q, _q_of(p))
+        q = None if q is None else _add_opt(q, _q_of(p, scale))
 
         twb = np.asarray(p["target_weights"], dtype=float)
         crossb = np.asarray(p["cross_moments"], dtype=float)
@@ -743,10 +760,16 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
             tmean = np.where(here, tmean + b * d, tmb)
         else:
             tmean = tvar = None
-        tq = None if tq is None else _add_opt(tq, _target_q(np, p))
+        tq = None if tq is None else _add_opt(tq, _target_q(np, p, tscale))
         if cross.size or crossb.size:
-            scale = np.divide(1.0, ttotal, out=np.zeros_like(ttotal), where=live)
-            cross = (tw[:, None] * cross + twb[:, None] * crossb) * scale[:, None]
+            inv = np.divide(1.0, ttotal, out=np.zeros_like(ttotal), where=live)
+            plain = (tw[:, None] * cross + twb[:, None] * crossb) * inv[:, None]
+            # In shares where a product leaves the doubles, as the
+            # co-moments' blend reads them.
+            a = np.divide(tw, ttotal, out=np.zeros_like(ttotal), where=live)
+            b = np.divide(twb, ttotal, out=np.zeros_like(ttotal), where=live)
+            off = ~np.isfinite(plain) & np.isfinite(cross) & np.isfinite(crossb)
+            cross = np.where(off, a[:, None] * cross + b[:, None] * crossb, plain)
         # Each target's column means pool over its own rows, by its weights,
         # and its centred cross-moments as the co-moments do: each part's,
         # weighted, plus the product of the gaps between the parts' column
@@ -779,7 +802,7 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
         "columns": cols,
         "targets": targets,
         "weight_sum": w,
-        "n_kish": None if q is None or q <= 0.0 else w * w / q,
+        "n_kish": _kish_of(w, q, scale),
         "means": mean,
         "comoments": como,
         "cross_moments": cross,
@@ -788,9 +811,7 @@ def merge(grams: Sequence[Gram], *, within: bool = False) -> Gram:
         "target_weights": tw,
         "target_means": tmean,
         "target_vars": tvar,
-        "target_n_kish": None
-        if tq is None
-        else np.divide(tw * tw, tq, out=np.full_like(tq, np.nan), where=tq > 0.0),
+        "target_n_kish": None if tq is None else _target_kish(np, tw, tq, tscale),
         # A lagged cross-moment pairs a row with the row `l` back *in its own
         # part*, and the pairing across a part boundary is exactly what no
         # part holds. There is no Chan-style update for it, so a pooled Gram
@@ -880,19 +901,20 @@ def _merge_within(np: Any, parts: list[Gram], cols: list[str], targets: list[str
 
     w = float(parts[0]["weight_sum"])
     como = matrix(parts[0]).copy()
-    q = _q_of(parts[0])
+    scale, tscale = _kish_scales(np, parts)
+    q = _q_of(parts[0], scale)
     for p in parts[1:]:
         wb = float(p["weight_sum"])
         total = w + wb
         if total > 0.0:
-            como = (w * como + wb * matrix(p)) / total
+            como = _blend(np, w, como, wb, matrix(p), total)
         w = total
-        q = None if q is None else _add_opt(q, _q_of(p))
+        q = None if q is None else _add_opt(q, _q_of(p, scale))
 
     tw = np.asarray(parts[0]["target_weights"], dtype=float).copy()
     m = len(tw)
     tvar = _opt(np, parts[0]["target_vars"])
-    tq = _target_q(np, parts[0])
+    tq = _target_q(np, parts[0], tscale)
     cc = _centred_rows(np, parts[0], icept, m, k)
     for p in parts[1:]:
         twb = np.asarray(p["target_weights"], dtype=float)
@@ -904,7 +926,7 @@ def _merge_within(np: Any, parts: list[Gram], cols: list[str], targets: list[str
         tvb = _held(np, there, _opt(np, p["target_vars"]))
         tvar = _held(np, here, tvar)
         tvar = None if tvar is None or tvb is None else a * tvar + b * tvb
-        tq = None if tq is None else _add_opt(tq, _target_q(np, p))
+        tq = None if tq is None else _add_opt(tq, _target_q(np, p, tscale))
         cc = a[:, None] * _held(np, here, cc) + b[:, None] * _held(
             np, there, _centred_rows(np, p, icept, m, k)
         )
@@ -921,7 +943,7 @@ def _merge_within(np: Any, parts: list[Gram], cols: list[str], targets: list[str
         "columns": cols,
         "targets": targets,
         "weight_sum": w,
-        "n_kish": None if q is None or q <= 0.0 else w * w / q,
+        "n_kish": _kish_of(w, q, scale),
         "means": means,
         "comoments": como,
         "cross_moments": cc.copy(),
@@ -930,9 +952,7 @@ def _merge_within(np: Any, parts: list[Gram], cols: list[str], targets: list[str
         "target_weights": tw,
         "target_means": np.zeros(m),
         "target_vars": tvar,
-        "target_n_kish": None
-        if tq is None
-        else np.divide(tw * tw, tq, out=np.full_like(tq, np.nan), where=tq > 0.0),
+        "target_n_kish": None if tq is None else _target_kish(np, tw, tq, tscale),
         "lags": None,
         "lag_comoments": None,
         "within_parts": sum(
@@ -1124,26 +1144,104 @@ def _add_opt(a: Any, b: Any) -> Any:
     return None if b is None else a + b
 
 
-def _q_of(g: Gram) -> float | None:
-    """`sum(w**2)` behind the feature moments, back out of `n_kish`: 0 for a
-    part that learned nothing, whose `n_kish` is None for want of a weight
-    to divide by, not for want of the sums."""
+def _pow2_below(v: float) -> float:
+    """The power of two at or below ``v``, 1 where ``v`` is not a positive
+    normal double: a scale a weight is read over, which divides it exactly."""
+    if math.isfinite(v) and v >= sys.float_info.min:
+        return math.ldexp(1.0, math.frexp(v)[1] - 1)
+    return 1.0
+
+
+def _kish_scales(np: Any, parts: list[Gram]) -> tuple[float, Any]:
+    """The scales each sum of squared weights is read at: the power of two
+    at or below the largest ``weight_sum`` of any part, and per target the
+    one at or below its largest target weight. A weight read over its scale
+    is near 1, so its square neither underflows below ``1.5e-154`` nor
+    overflows past ``1.3e154``, and a power of two divides exactly, so in
+    that range every Kish size is the unscaled form's to the bit (as
+    ``rheon_core::gramfit::merge`` reads them)."""
+    top = max((float(p["weight_sum"]) for p in parts), default=0.0)
+    tws = np.stack([np.asarray(p["target_weights"], dtype=float) for p in parts])
+    ttop = np.nan_to_num(np.nanmax(np.where(np.isnan(tws), 0.0, tws), axis=0), posinf=0.0)
+    return _pow2_below(top), np.array([_pow2_below(float(v)) for v in ttop])
+
+
+def _q_of(g: Gram, s: float) -> float | None:
+    """`sum(w**2)` behind the feature moments over ``s**2``, back out of
+    `n_kish`: 0 for a part that learned nothing, whose `n_kish` is None for
+    want of a weight to divide by, not for want of the sums."""
     w = float(g["weight_sum"])
     if w == 0.0:
         return 0.0
     nk = g.get("n_kish")
     if nk is None or not nk > 0.0:
         return None
-    return w * w / float(nk)
+    ws = w / s
+    return ws * ws / float(nk)
 
 
-def _target_q(np: Any, g: Gram) -> Any:
+def _kish_of(w: float, q: float | None, s: float) -> float | None:
+    """Kish's size ``W**2 / Q`` from ``Q`` over ``s**2``: None where the sum
+    is unknown or holds nothing."""
+    if q is None or not q > 0.0:
+        return None
+    ws = w / s
+    return ws * ws / q
+
+
+def _target_q(np: Any, g: Gram, s: Any) -> Any:
+    """Each target's `sum(w**2)` over its scale ``s**2``, back out of
+    `target_n_kish`: 0 where the part has no weight for the target, and NaN
+    where it has weight but no Kish size (NaN, or 0: it could not count its
+    rows), so the merged size is unknown rather than one that counts the
+    part's weight and none of its rows."""
     nk = g.get("target_n_kish")
     if nk is None:
         return None
     nk = np.asarray(nk, dtype=float)
-    tw = np.asarray(g["target_weights"], dtype=float)
-    return np.divide(tw * tw, nk, out=np.zeros_like(tw), where=np.isfinite(nk) & (nk > 0.0))
+    ws = np.asarray(g["target_weights"], dtype=float) / s
+    known = np.isfinite(nk) & (nk > 0.0)
+    q = np.divide(ws * ws, nk, out=np.full_like(ws, np.nan), where=known)
+    return np.where(ws > 0.0, q, 0.0)
+
+
+def _target_kish(np: Any, tw: Any, tq: Any, s: Any) -> Any:
+    """Each target's Kish size from its weight and its `Q` over its scale
+    squared: NaN where `Q` is unknown or holds nothing."""
+    ws = tw / s
+    return np.divide(ws * ws, tq, out=np.full_like(tq, np.nan), where=tq > 0.0)
+
+
+def _spread_weight(w: float, wb: float, total: float) -> float:
+    """The spread term's weight ``w wb / total**2``, read in shares where the
+    product or the square leaves the doubles (past ``1.3e154`` or below
+    ``1.5e-154``), and in the plain form wherever it is a number, so a merge
+    in range keeps its bits. The square is Python's ``total**2``, which can
+    differ from ``total * total`` in the last bit; it is kept so that a
+    merge in range keeps the bits it had."""
+    try:
+        tt = total**2
+    except OverflowError:
+        tt = math.inf
+    plain = w * wb / tt if tt > 0.0 else math.nan
+    if math.isfinite(plain) and plain > 0.0:
+        return plain
+    return (w / total) * (wb / total)
+
+
+def _blend(np: Any, w: float, a: Any, wb: float, b: Any, total: float) -> Any:
+    """``(w a + wb b) / total``, read in shares where a product leaves the
+    doubles; ``a`` alone where ``wb`` is 0 and ``b`` alone where ``w`` is,
+    so a part that adds nothing adds nothing even where its moments are NaN."""
+    if wb == 0.0:
+        return a
+    if w == 0.0:
+        return np.array(b, dtype=float, copy=True)
+    plain = (w * a + wb * b) / total
+    off = ~np.isfinite(plain) & np.isfinite(a) & np.isfinite(b)
+    if off.any():
+        plain = np.where(off, (w / total) * a + (wb / total) * b, plain)
+    return plain
 
 
 @renamed_keywords("rheon.gram.subset", {"cols": "columns"})
