@@ -518,3 +518,40 @@ def test_rheon_polars_survivors_are_reported_apart_and_span_rs_fails(tmp_path):
     assert "span.rs:3:9" in text.split("### Survivors reported")[0]
     workflow = (Path(report_mod.REPO) / ".github/workflows/mutants.yml").read_text(encoding="utf-8")
     assert "--file crates/rheon-polars/src/**" in workflow
+
+
+def test_a_rheon_polars_timeout_fails_though_its_survivors_are_apart(tmp_path):
+    """The decision on review 2026-12-05, IMP-26 (1): a `rheon-polars`
+    mutant that times out fails the report, though its survivors are listed
+    apart. Survivors are apart because much of the crate is held by pytest
+    alone, which cargo-mutants cannot run; a timeout means a Rust test did
+    reach the mutated line and hung or slowed tenfold on it, which that
+    reason does not cover. A `loop` entry excuses one, as anywhere."""
+    run = _run(tmp_path, [("", 3, "replace < with <=")])
+    data = json.loads((run / "outcomes.json").read_text(encoding="utf-8"))
+    m = data["outcomes"][-1]["scenario"]["Mutant"]
+    m["file"] = "crates/rheon-polars/src/stream.rs"
+    m["name"] = "crates/rheon-polars/src/stream.rs:3:9: replace < with <= in f"
+    data["outcomes"][-1]["summary"] = "Timeout"
+    (run / "outcomes.json").write_text(json.dumps(data), encoding="utf-8")
+    text, missed = report_mod.report([run], root=tmp_path, equivalents=[], tolerated=[])
+    assert missed == 1, text
+
+
+def test_every_mutants_listing_in_ci_checks_its_exit_code():
+    """Each `cargo mutants --list` in a step under `set +e` is followed by a
+    check of its exit code (the others stop on a failure by GitHub's default
+    `bash -e`): a listing that failed wrote an empty `listed.txt`, which
+    reads as a shard dealt nothing (review 2026-12-05, IMP-26 (2): the
+    weekly pass had no check)."""
+    lines = (REPO / ".github/workflows/mutants.yml").read_text(encoding="utf-8").splitlines()
+    listings = [i for i, line in enumerate(lines) if "cargo mutants --list" in line]
+    unchecked = 0
+    for i in listings:
+        start = max(j for j in range(i) if lines[j].strip() == "run: |")
+        if not any(line.strip() == "set +e" for line in lines[start:i]):
+            continue  # the step's shell stops on a failed command
+        unchecked += 1
+        after = "\n".join(lines[i + 1 : i + 4])
+        assert "code=$?" in after and 'exit "$code"' in after, lines[i]
+    assert unchecked >= 2

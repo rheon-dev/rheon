@@ -1590,6 +1590,13 @@ name two that share a line -- with the reason no input can tell it from
 the original. The weekly pass over all of `rheon-core`, 11,138 mutants on
 2026-10-03, reports its survivors without failing on them.
 
+The rest of `rheon-polars/src/` is in the changed lines' scope too, with its
+survivors listed apart and failing nothing, since much of that crate is held
+by the pytest suite alone, which cargo-mutants cannot run. A mutant there
+that times out still fails the report, as anywhere (decided 2026-12-05):
+a timeout means a Rust test reached the mutated line and hung or slowed
+tenfold on it, which the reason for listing survivors apart does not cover.
+
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
 `scripts/mutants_tolerated.toml` names 73, in 68 entries, each with its kind

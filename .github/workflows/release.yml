@@ -68,8 +68,10 @@ jobs:
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: publishing is from main only
         if: inputs.publish && github.ref != 'refs/heads/main'
+        env:
+          REF: ${{ github.ref }}
         run: |
-          echo "::error::a release is published from main, not ${{ github.ref }}"
+          echo "::error::a release is published from main, not $REF"
           exit 1
       - id: v
         name: the version agrees everywhere, and its tag is new

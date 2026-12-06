@@ -190,7 +190,11 @@ def report(
         else:
             survivors[m["file"]].append(f"- {where} {what}")
     # A timeout no `loop` entry names fails as a survivor does: a mutant that
-    # hangs every test, or slows it tenfold, is one no test caught.
+    # hangs every test, or slows it tenfold, is one no test caught. In
+    # rheon-polars too, where survivors are only listed (decided 2026-12-05,
+    # review IMP-26 (1), beside task 527): those are apart because pytest,
+    # which cargo-mutants cannot run, holds much of the crate, but a timeout
+    # means a Rust test reached the mutated line and hung on it.
     missed = sum(len(v) for v in survivors.values()) + len(hung)
     n_kept = sum(len(v) for v in kept.values())
     n_advisory = sum(len(v) for v in advisory.values())

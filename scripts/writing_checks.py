@@ -792,7 +792,8 @@ def _parts(node: ast.expr, scope: dict[str, ast.expr]) -> list[tuple[str, str]] 
         left, right = _parts(node.left, scope), _parts(node.right, scope)
         return None if left is None or right is None else left + right
     if isinstance(node, ast.IfExp):
-        return _parts(node.body, scope)
+        # Two messages, not one: `_readings` reads each branch.
+        return None
     if (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
@@ -807,6 +808,24 @@ def _parts(node: ast.expr, scope: dict[str, ast.expr]) -> list[tuple[str, str]] 
     if isinstance(node, ast.Name | ast.Call | ast.Attribute | ast.Subscript):
         return [("ph", ast.unparse(node))]
     return None
+
+
+def _readings(node: ast.expr, scope: dict[str, ast.expr]) -> list[list[tuple[str, str]]] | None:
+    """Each message ``node`` can be, as :func:`_parts`: a conditional
+    ``a if c else b`` is both branches' messages, a sum each pairing of its
+    sides' readings; None when a static reading cannot tell one of them."""
+    if isinstance(node, ast.IfExp):
+        body, orelse = _readings(node.body, scope), _readings(node.orelse, scope)
+        return None if body is None or orelse is None else body + orelse
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _readings(node.left, scope), _readings(node.right, scope)
+        if left is None or right is None:
+            return None
+        return [a + b for a in left for b in right]
+    if isinstance(node, ast.Name) and node.id in scope:
+        return _readings(scope[node.id], {k: v for k, v in scope.items() if k != node.id})
+    parts = _parts(node, scope)
+    return None if parts is None else [parts]
 
 
 @dataclass
@@ -893,11 +912,11 @@ def python_messages(src: str, path: str) -> tuple[list[Message], list[Unread]]:
                     record(node.args[0], node.lineno, "error", scope)
 
     def record(arg: ast.expr, line: int, kind: str, scope: dict[str, ast.expr]) -> None:
-        parts = _parts(arg, scope)
-        if parts is None or all(k == "ph" for k, _ in parts):
+        readings = _readings(arg, scope)
+        if readings is None or any(all(k == "ph" for k, _ in p) for p in readings):
             unread.append(Unread(path, line, ast.unparse(arg)))
         else:
-            found.append(Message(path, line, kind, parts))
+            found.extend(Message(path, line, kind, p) for p in readings)
 
     visit(tree, {})
     for fn in ast.walk(tree):

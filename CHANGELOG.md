@@ -78,6 +78,11 @@ functions or window operators, outside the `Moves:` grammar.
   created through its own handle and refuses one replaced under it; and a
   temporary a killed writer left is removed once unmodified for a week,
   on the first save of its destination by a later process.
+- **The import-time CPU check's machine code starts with `endbr64`**
+  (PLAN 652): each of its four `cpuid` and `xgetbv` stubs is reached by an
+  indirect call, which a process under indirect branch tracking (CET's
+  IBT) allows only onto that landing pad. Every other CPU reads it as a
+  no-op.
 
 ## [2.1.0] — 2026-12-02
 

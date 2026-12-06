@@ -23,10 +23,10 @@ The design, the 14 feature names and the machine code are Polars'
 (MIT, Copyright (c) 2014 Anders Høst): a few bytes that run ``cpuid`` from
 Python through ``ctypes``. The bytes here were assembled again from the
 instructions listed beside them, and the code around them is written afresh,
-with four additions: a leaf is read only when the CPU reports it, AVX/AVX2/FMA
+with five additions: a leaf is read only when the CPU reports it, AVX/AVX2/FMA
 also check ``OSXSAVE`` and ``XCR0`` YMM state through ``xgetbv``, executable
-memory is allocated write-then-execute on both POSIX and Windows, and a failure
-to read is silent.
+memory is allocated write-then-execute on both POSIX and Windows, each stub
+starts with the ``endbr64`` landing pad, and a failure to read is silent.
 """
 
 from __future__ import annotations
@@ -81,11 +81,17 @@ _XCR0_YMM_MASK = 0x6
 #: extensions do not require YMM state in XCR0.
 _YMM_FEATURES = frozenset({"avx", "avx2", "fma"})
 
+# Each stub is reached by an indirect call through ``ctypes``, so each starts
+# with ``endbr64``, the landing pad a process under indirect branch tracking
+# (CET's IBT) requires there; a CPU without CET reads it as a no-op, in the
+# hint-NOP space ``0f 1e``.
+#
 # ``void cpuid(uint32_t out[4], uint32_t leaf, uint32_t subleaf)``: leaf in
 # eax, subleaf in ecx, and eax, ebx, ecx, edx stored to ``out``. System V
 # (Linux, macOS): out, leaf, subleaf arrive in rdi, esi, edx.
 # fmt: off
 _POSIX_CODE = bytes([
+    0xf3, 0x0f, 0x1e, 0xfa,  # endbr64
     0x53,                    # push   %rbx
     0x89, 0xf0,              # mov    %esi,%eax
     0x89, 0xd1,              # mov    %edx,%ecx
@@ -99,6 +105,7 @@ _POSIX_CODE = bytes([
 ])
 # Windows x64: out, leaf, subleaf arrive in rcx, edx, r8d.
 _WINDOWS_CODE = bytes([
+    0xf3, 0x0f, 0x1e, 0xfa,  # endbr64
     0x53,                    # push   %rbx
     0x89, 0xd0,              # mov    %edx,%eax
     0x49, 0x89, 0xc9,        # mov    %rcx,%r9
@@ -117,12 +124,14 @@ _WINDOWS_CODE = bytes([
 # slot is touched).
 # System V (Linux, macOS): xcr arrives in edi.
 _POSIX_XGETBV_CODE = bytes([
+    0xf3, 0x0f, 0x1e, 0xfa,  # endbr64
     0x89, 0xf9,              # mov    %edi,%ecx
     0x0f, 0x01, 0xd0,        # xgetbv
     0xc3,                    # ret
 ])
 # Windows x64: xcr arrives in ecx.
 _WINDOWS_XGETBV_CODE = bytes([
+    0xf3, 0x0f, 0x1e, 0xfa,  # endbr64
     0x0f, 0x01, 0xd0,        # xgetbv
     0xc3,                    # ret
 ])
